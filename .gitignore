@@ -24,6 +24,10 @@ go.work.sum
 /bin/
 /.test-artifacts/
 
+# Local planning and manual tests
+/TODO.md
+/test.sh
+
 # IDE and editor metadata
 /.idea/
 /.vscode/
