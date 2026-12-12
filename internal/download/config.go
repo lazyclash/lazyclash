@@ -1,4 +1,4 @@
-// Package download applies one download method to all Mihomo requests.
+// Package download routes client update checks, Mihomo downloads and GEO setup.
 package download
 
 import (
@@ -168,11 +168,18 @@ func (c Config) URL(original string) (string, error) {
 		return "", err
 	}
 	c = c.Normalized()
-	if _, err := webURL(original); err != nil {
+	u, err := webURL(original)
+	if err != nil {
 		return "", diagnostic.New("diagnostic.network.resultURL", "invalid download request URL")
 	}
 	result := original
 	if c.Method == MethodAccelerated {
+		// A third-party accelerator sees the entire nested URL. Restrict it
+		// to public GitHub requests and never silently switch to direct.
+		if u.Scheme != "https" || (u.Host != "github.com" && u.Host != "api.github.com") ||
+			u.User != nil || u.RawQuery != "" || u.ForceQuery {
+			return "", diagnostic.New("diagnostic.network.resultURL", "invalid download request URL")
+		}
 		result = c.Prefix + original
 	}
 	if _, err := webURL(result); err != nil {

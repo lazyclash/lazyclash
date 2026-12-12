@@ -1,4 +1,3 @@
-// Package download applies one download method to all Mihomo requests.
 package download
 
 import (

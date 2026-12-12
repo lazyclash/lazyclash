@@ -41,7 +41,7 @@ func TestFilePreviewMasksPrivatePathsCredentialsAndQueries(t *testing.T) {
 		{Config{Method: MethodAccelerated, Prefix: "https://accelerator.example.invalid/private-path/proxy/"}, original, "https://accelerator.example.invalid/[redacted]/proxy/" + original},
 		{Config{Method: MethodAccelerated, Prefix: "https://accelerator.example.invalid/%70rivate-token/"}, original, "https://accelerator.example.invalid/[redacted]/" + original},
 		{Config{}, original + "?token=private-query", original + "?[redacted]"},
-		{Config{Method: MethodAccelerated, Prefix: "https://accelerator.example.invalid/"}, "https://private-user:private-pass@files.example.invalid/private-path?token=private-query", "https://accelerator.example.invalid/https://files.example.invalid/[redacted]?[redacted]"},
+		{Config{}, "https://private-user:private-pass@files.example.invalid/private-path?token=private-query", "https://files.example.invalid/[redacted]?[redacted]"},
 	} {
 		preview, err := tc.cfg.FilePreview(tc.original, version, asset)
 		if err != nil || preview != tc.want {

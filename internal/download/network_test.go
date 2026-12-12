@@ -399,3 +399,18 @@ func TestEnvironmentStatusWithholdsProxyCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestAccelerationRejectsNonGitHubAndPrivateURLs(t *testing.T) {
+	cfg := Config{Method: MethodAccelerated, Prefix: "https://mirror.example/"}
+	for _, raw := range []string{
+		"https://github.com.example.org/file",
+		"http://github.com/file",
+		"https://github.com:8080/file",
+		"https://private-user:private-pass@github.com/file",
+		"https://api.github.com/repos/example?token=private-token",
+	} {
+		if got, err := cfg.URL(raw); got != "" || err == nil || strings.Contains(err.Error(), "private-") {
+			t.Errorf("expected a redacted error, got %q, %v", got, err)
+		}
+	}
+}
