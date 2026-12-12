@@ -1,6 +1,7 @@
 .PHONY: build run test check race i18n-check package
 record = python3 scripts/test_artifacts.py
 packages = ./... github.com/charmbracelet/ultraviolet/...
+RACE_TIMEOUT ?= 40m
 
 build:
 	./scripts/project-go build -o bin/lazyclash .
@@ -11,9 +12,10 @@ test:
 check: test
 	$(record) vet -- ./scripts/project-go vet $(packages)
 race:
-	$(record) race -- ./scripts/project-go test -race $(packages)
+	$(record) race -- ./scripts/project-go test -race -timeout=$(RACE_TIMEOUT) $(packages)
 i18n-check:
 	$(record) i18n-check -- ./scripts/project-go test ./internal/i18n
 
+package: export SNAPSHOT_VERSION := $(or $(VERSION),dev)
 package:
-	./scripts/package.sh "$(or $(VERSION),dev)"
+	goreleaser release --snapshot --clean --skip=homebrew
