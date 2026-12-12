@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -56,7 +58,7 @@ func equalRaw(a, b []byte) bool {
 // document are guarded independently so a metadata edit cannot erase newer
 // YAML or reopen an old catalog snapshot.
 func (r Repository) Save(lib Library, expected []byte) error {
-	if len(lib.ProfileOrder) > 0 {
+	if lib.refreshID == "" && len(lib.ProfileOrder) > 0 {
 		lib.ProfileOrder = lib.OrderedProfileIDs()
 	}
 	if err := lib.validate(); err != nil {
@@ -81,20 +83,11 @@ func (r Repository) Save(lib Library, expected []byte) error {
 		return err
 	}
 	tx := documentTransaction{PreviousIndex: contentsHash(current), NextIndex: Hash(next)}
-	for _, id := range prior.OrderedProfileIDs() {
-		if _, retained := lib.Profiles[id]; !retained {
-			if err := r.checkProfileDirectory(id); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			tx.Removed = append(tx.Removed, id)
-		}
+	ids, err := r.planProfiles(&tx, lib, prior)
+	if err != nil {
+		return err
 	}
-	for _, id := range lib.OrderedProfileIDs() {
-		if _, existed := prior.Profiles[id]; !existed {
-			tx.Added = append(tx.Added, id)
-		}
-	}
-	changes, err := r.documentChanges(lib, prior)
+	changes, err := r.documentChanges(lib, prior, ids)
 	if err != nil {
 		return err
 	}
@@ -124,6 +117,50 @@ func (r Repository) Save(lib Library, expected []byte) error {
 	}
 	err = apply()
 	return errors.Join(err, r.recoverDocuments())
+}
+
+// A scoped save must never derive profile additions or deletions from a
+// subset of documents. Only the target source and metadata can change.
+func (r Repository) planProfiles(tx *documentTransaction, lib, prior Library) ([]string, error) {
+	if id := lib.refreshID; id != "" {
+		next, exists := lib.Profiles[id]
+		old, indexed := prior.Profiles[id]
+		if !exists || !indexed || next.Spec.Source == "" || next.Spec.Core != old.Spec.Core ||
+			next.Spec.OverridesDisabled != old.Spec.OverridesDisabled || lib.Global.OverridesDisabled != prior.Global.OverridesDisabled ||
+			!slices.Equal(lib.ProfileOrder, prior.ProfileOrder) || len(lib.Profiles) != len(prior.Profiles) {
+			return nil, documentConflict()
+		}
+		for other, record := range prior.Profiles {
+			if other == id {
+				continue
+			}
+			next := lib.Profiles[other]
+			// RFC3339 offsets outside the local zone can decode into distinct
+			// location pointers even when the stored timestamps are identical.
+			if next.UpdatedAt != record.UpdatedAt && next.UpdatedAt.Format(time.RFC3339Nano) == record.UpdatedAt.Format(time.RFC3339Nano) {
+				next.UpdatedAt = record.UpdatedAt
+			}
+			if next != record {
+				return nil, documentConflict()
+			}
+		}
+		return []string{id}, nil
+	}
+	for _, id := range prior.OrderedProfileIDs() {
+		if _, retained := lib.Profiles[id]; !retained {
+			if err := r.checkProfileDirectory(id); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+			tx.Removed = append(tx.Removed, id)
+		}
+	}
+	ids := lib.OrderedProfileIDs()
+	for _, id := range ids {
+		if _, existed := prior.Profiles[id]; !existed {
+			tx.Added = append(tx.Added, id)
+		}
+	}
+	return ids, nil
 }
 
 func (r Repository) prepareTransaction(tx *documentTransaction, changes []documentChange) error {

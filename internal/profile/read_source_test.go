@@ -3,10 +3,32 @@ package profile
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestLocalSourceIdentityUntilCommit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "source.yaml")
+	if err := os.WriteFile(path, []byte("rules: []"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ReadSource(t.Context(), path, "", 0, nil)
+	if err != nil || !s.StillAvailable(path) {
+		t.Fatal("lost a valid local source", err)
+	}
+	if err := os.Rename(path, path+".previous"); err != nil {
+		t.Fatal(err)
+	}
+	if s.StillAvailable(path) {
+		t.Fatal("accepted a retired source")
+	}
+	if err := os.WriteFile(path, s.Raw, 0600); err != nil || s.StillAvailable(path) {
+		t.Fatal("accepted a replacement", err)
+	}
+}
 
 func TestSubscriptionRedirectDoesNotForwardTokenInReferer(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

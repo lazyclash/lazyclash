@@ -100,6 +100,7 @@ type Library struct {
 	ProfileOrder []string          `json:"profile_order,omitempty"`
 	Global       Override          `json:"global,omitzero"`
 	observed     map[documentKey]documentObservation
+	refreshID    string // restrict Save to this existing source and its metadata
 }
 
 type Repository struct{ Root string }
@@ -258,10 +259,33 @@ func (r Repository) readIndex() ([]byte, error) {
 	return readOptional(filepath.Join(r.Root, IndexFile))
 }
 
-func (r Repository) Load() (Library, []byte, error) {
+// LocalSourcePaths returns the files a future refresh could read. Retiring a
+// generation must not recover a pending library write or a source candidate.
+func (r Repository) LocalSourcePaths() ([]string, error) {
+	if err := checkManagedDir(r.Root, filepath.Join(r.Root, profilesDirectory), r.pendingPath()); !errors.Is(err, os.ErrNotExist) {
+		return nil, documentConflict()
+	}
+	lib, _, err := r.readLibraryIndex()
+	if err != nil {
+		return nil, err
+	}
+	var sources []string
+	for _, record := range lib.Profiles {
+		if !IsRemoteSource(record.Address) {
+			sources = append(sources, record.Address)
+		}
+	}
+	return sources, nil
+}
+
+func (r Repository) loadIndex() (Library, []byte, error) {
 	if err := r.recoverDocuments(); err != nil {
 		return Library{}, nil, err
 	}
+	return r.readLibraryIndex()
+}
+
+func (r Repository) readLibraryIndex() (Library, []byte, error) {
 	raw, err := r.readIndex()
 	if err != nil {
 		return Library{}, nil, err
@@ -270,6 +294,55 @@ func (r Repository) Load() (Library, []byte, error) {
 	if err != nil {
 		return Library{}, nil, err
 	}
+	return lib, raw, nil
+}
+
+// Index exposes metadata by value. Without the optional documents it cannot
+// be used for building a recipe or passed to Save.
+type Index struct {
+	repo Repository
+	lib  Library
+}
+
+func (r Repository) LoadIndex() (Index, error) {
+	lib, _, err := r.loadIndex()
+	return Index{repo: r, lib: lib}, err
+}
+
+func (i Index) OrderedProfileIDs() []string { return i.lib.OrderedProfileIDs() }
+
+func (i Index) ResolveID(reference string) (string, error) { return i.lib.ResolveID(reference) }
+
+// PrepareDownload is called under the application lock, including when
+// capturing an entire batch. Only reconcile candidates for requested IDs.
+func (i Index) PrepareDownload(id string) (Record, bool) {
+	record, ok := i.lib.Profiles[id]
+	if ok {
+		_ = i.repo.recoverSourceCandidate(id)
+	}
+	return record, ok
+}
+
+func (r Repository) Load() (Library, []byte, error) {
+	return r.loadLibrary("")
+}
+
+// LoadForRefresh keeps the complete index for name uniqueness and ordering,
+// but only reads the documents needed to validate this source. A concurrently
+// removed ID is absent from Profiles, just as in Load.
+func (r Repository) LoadForRefresh(id string) (Library, []byte, error) {
+	if !ValidID(id) {
+		return Library{}, nil, documentConflict()
+	}
+	return r.loadLibrary(id)
+}
+
+func (r Repository) loadLibrary(refreshID string) (Library, []byte, error) {
+	lib, raw, err := r.loadIndex()
+	if err != nil {
+		return Library{}, nil, err
+	}
+	lib.refreshID = refreshID
 	lib.observed = make(map[documentKey]documentObservation)
 	read := func(key documentKey) string {
 		raw, err := r.readDocument(key)
@@ -277,7 +350,8 @@ func (r Repository) Load() (Library, []byte, error) {
 		return string(raw)
 	}
 	lib.Global.Overrides = read(documentKey{Kind: overrideDocument})
-	for id, record := range lib.Profiles {
+	load := func(id string) {
+		record := lib.Profiles[id]
 		// Residue is not the accepted source. Keep unrecognized content for
 		// inspection rather than making it block the catalog or other IDs.
 		_ = r.recoverSourceCandidate(id)
@@ -287,12 +361,22 @@ func (r Repository) Load() (Library, []byte, error) {
 		record.Spec.Groups = read(documentKey{id, groupsDocument})
 		lib.Profiles[id] = record
 	}
+	if refreshID == "" {
+		for id := range lib.Profiles {
+			load(id)
+		}
+	} else if _, ok := lib.Profiles[refreshID]; ok {
+		load(refreshID)
+	}
 	return lib, raw, nil
 }
 
 // DocumentError returns a filesystem problem for optional documents in this
 // scope, without making an unrelated damaged profile prevent a catalog read.
 func (l Library) DocumentError(id string) error {
+	if l.refreshID != "" && id != "" && id != l.refreshID {
+		return documentConflict()
+	}
 	for _, kind := range []documentKind{overrideDocument, rulesDocument, proxiesDocument, groupsDocument} {
 		if err := l.observed[documentKey{id, kind}].err; err != nil {
 			return err

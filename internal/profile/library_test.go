@@ -249,11 +249,14 @@ func TestRepositoryRejectsUnrecognizedIndexAndEmbeddedYAML(t *testing.T) {
 func TestSourceStagingAndInterruptedPromotionPreservePublishedSource(t *testing.T) {
 	r, lib, index, original := publishedRepository(t)
 	next := []byte("proxies: [{name: candidate, type: direct}]\n")
-	cleanup, err := r.StageSource(primaryID, next)
+	revision, cleanup, err := r.StageSource(primaryID, Hash(original), next)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanup()
+	if revision != Hash(next) {
+		t.Fatal("staging returned the wrong revision")
+	}
 	scope := filepath.Join(r.Root, profilesDirectory, primaryID)
 	candidate := filepath.Join(scope, sourceCandidateFile)
 	if got, err := os.ReadFile(candidate); err != nil || !bytes.Equal(got, next) {
@@ -267,7 +270,7 @@ func TestSourceStagingAndInterruptedPromotionPreservePublishedSource(t *testing.
 	}
 	cleanup()
 	entry := lib.Profiles[primaryID]
-	entry.Spec.Revision, entry.Spec.Source = Hash(next), string(next)
+	entry.Spec.Revision, entry.Spec.Source = revision, string(next)
 	lib.Profiles[primaryID] = entry
 	newIndex, err := encodeIndex(lib)
 	if err != nil {

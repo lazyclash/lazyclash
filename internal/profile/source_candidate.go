@@ -116,31 +116,44 @@ func readSourceReceipt(path string) (sourceReceipt, []byte, error) {
 	return receipt, raw, nil
 }
 
-// StageSource reserves an exact private same-directory path and records its
-// identity before copying any downloaded bytes into it. Unlike a large write
-// through store.Replace, there is no untracked temporary file with YAML if
-// the process dies before the write completes.
-func (r Repository) StageSource(id string, raw []byte) (cleanup func(), err error) {
+// StageSource returns the downloaded revision and a cleanup function. When the
+// accepted revision is unchanged, no private copy is needed. Save still checks
+// the accepted file against the index and compares it with the downloaded bytes.
+func (r Repository) StageSource(id, acceptedRevision string, raw []byte) (string, func(), error) {
 	if len(raw) == 0 || len(raw) > MaxDocumentSize {
-		return nil, documentTooLarge()
+		return "", nil, documentTooLarge()
 	}
 	path, sidecar, err := r.candidatePaths(id)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if err := r.recoverSourceCandidate(id); err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		if err != nil {
-			return nil, err
+	// Recovery leaves live reservations alone, including a receipt created
+	// just before the YAML file. Neither path may be in use on either branch.
+	for _, name := range []string{path, sidecar} {
+		if _, err := os.Lstat(name); err == nil {
+			return "", nil, documentConflict()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", nil, err
 		}
-		return nil, documentConflict()
+	}
+	revision := Hash(raw)
+	if revision == acceptedRevision {
+		return revision, func() {}, nil
 	}
 	stage := sourceReceipt{
 		Version: sourceCandidateVersion, Process: sourceCandidateProcess, Token: candidateNonce(),
-		Revision: Hash(raw), Size: len(raw),
+		Revision: revision, Size: len(raw),
 	}
+	cleanup, err := r.writeSourceCandidate(id, path, sidecar, stage, raw)
+	return revision, cleanup, err
+}
+
+// Record the identity of an exclusively reserved file before copying any
+// downloaded bytes so a crash cannot leave an untracked temporary with YAML.
+func (r Repository) writeSourceCandidate(id, path, sidecar string, stage sourceReceipt, raw []byte) (cleanup func(), err error) {
 	var published []byte
 	publish := func() error {
 		next, err := json.Marshal(stage)

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -16,6 +17,17 @@ import (
 type Source struct {
 	Raw     []byte
 	Headers http.Header
+	local   os.FileInfo
+}
+
+// StillAvailable rechecks a local source after the caller reacquires the
+// instance lock. A generation used as an import could have been retired.
+func (s Source) StillAvailable(address string) bool {
+	if s.local == nil {
+		return true
+	}
+	now, err := os.Lstat(address)
+	return err == nil && os.SameFile(s.local, now)
 }
 
 // retryableSourceError retains only a sanitized diagnostic. Raw transport
@@ -114,9 +126,13 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 	if !filepath.IsAbs(source) {
 		return Source{}, diagnostic.New("diagnostic.source.address", "subscription source must be an HTTP(S) URL or absolute file path")
 	}
-	raw, err := store.Read(source)
+	var raw []byte
+	info, err := os.Lstat(source)
+	if err == nil {
+		raw, err = store.ReadObserved(source, info, store.MaxReadSize)
+	}
 	if err != nil {
 		return Source{}, diagnostic.New("diagnostic.source.readFile", "cannot read subscription file")
 	}
-	return Source{Raw: raw}, nil
+	return Source{Raw: raw, local: info}, nil
 }

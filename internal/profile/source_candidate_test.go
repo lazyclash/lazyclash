@@ -30,6 +30,61 @@ func writeCrashReceipt(t *testing.T, path string, stage sourceReceipt) {
 	}
 }
 
+func TestUnchangedSourceStillChecksCandidateOwnership(t *testing.T) {
+	for _, state := range []string{"free", "interrupted", "live receipt", "unrecognized YAML", "invalid receipt"} {
+		t.Run(state, func(t *testing.T) {
+			r, _, _, original := publishedRepository(t)
+			path, receipt, err := r.candidatePaths(primaryID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			accepted := Hash(original)
+			switch state {
+			case "interrupted", "live receipt":
+				process := sourceCandidateProcess
+				if state == "interrupted" {
+					process = candidateNonce()
+				}
+				writeCrashReceipt(t, receipt, sourceReceipt{
+					Version: sourceCandidateVersion, Process: process, Token: candidateNonce(),
+					Revision: accepted, Size: len(original),
+				})
+			case "unrecognized YAML":
+				if err := os.WriteFile(path, original, sourceCandidateMode); err != nil {
+					t.Fatal(err)
+				}
+			case "invalid receipt":
+				if err := os.WriteFile(receipt, []byte("invalid"), sourceCandidateMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == "free" || state == "interrupted" {
+				revision, cleanup, err := r.StageSource(primaryID, accepted, original)
+				if err != nil || revision != accepted {
+					t.Fatal("could not reuse the accepted revision", err)
+				}
+				defer cleanup()
+				assertCandidateAbsent(t, path, receipt)
+				return
+			}
+			occupied := receipt
+			if state == "unrecognized YAML" {
+				occupied = path
+			}
+			before, err := os.ReadFile(occupied)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, cleanup, err := r.StageSource(primaryID, accepted, original); err == nil || cleanup != nil {
+				t.Fatal("unchanged download bypassed a conflicting reservation")
+			}
+			if after, err := os.ReadFile(occupied); err != nil || !bytes.Equal(before, after) {
+				t.Fatal("changed an existing reservation", err)
+			}
+		})
+	}
+}
+
 func TestLiveSourceCandidateSurvivesNestedRepositoryLoadAndCleanupIsIdempotent(t *testing.T) {
 	r, _, _, original := publishedRepository(t)
 	candidate, sidecar, err := r.candidatePaths(primaryID)
@@ -37,7 +92,7 @@ func TestLiveSourceCandidateSurvivesNestedRepositoryLoadAndCleanupIsIdempotent(t
 		t.Fatal(err)
 	}
 	first := []byte("# new raw source\nrules: ['MATCH,DIRECT']\n")
-	cleanup, err := r.StageSource(primaryID, first)
+	_, cleanup, err := r.StageSource(primaryID, Hash(original), first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +109,7 @@ func TestLiveSourceCandidateSurvivesNestedRepositoryLoadAndCleanupIsIdempotent(t
 	cleanup()
 	assertCandidateAbsent(t, candidate, sidecar)
 	next := []byte("# later stage\n")
-	cleanupNext, err := r.StageSource(primaryID, next)
+	_, cleanupNext, err := r.StageSource(primaryID, Hash(original), next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +233,7 @@ func TestCandidateCleanupDoesNotRemoveUnrecognizedFilesOrScanForSubscriptions(t 
 				}
 			}
 			if state != "unindexed directory" {
-				if cleanup, err := r.StageSource(id, []byte("mode: rule\n")); err == nil || cleanup != nil {
+				if _, cleanup, err := r.StageSource(id, "", []byte("mode: rule\n")); err == nil || cleanup != nil {
 					t.Fatal("stage would overwrite unrecognized candidate data", err)
 				}
 			}

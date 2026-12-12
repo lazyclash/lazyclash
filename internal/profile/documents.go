@@ -151,10 +151,18 @@ type documentChange struct {
 	before, after []byte
 }
 
-func (r Repository) documentChanges(lib, prior Library) ([]documentChange, error) {
+func (r Repository) documentChanges(lib, prior Library, ids []string) ([]documentChange, error) {
 	var changes []documentChange
 	customization := func(key documentKey, value string) error {
-		observed := lib.observed[key]
+		observed, ok := lib.observed[key]
+		if lib.refreshID != "" {
+			// Refresh uses the latest edits for validation only. In particular
+			// it must not clean up an existing empty optional document.
+			if !ok || observed.text != value {
+				return documentConflict()
+			}
+			return observed.err
+		}
 		if observed.text == value && (value != "" || !observed.exists) {
 			return nil
 		}
@@ -178,7 +186,7 @@ func (r Repository) documentChanges(lib, prior Library) ([]documentChange, error
 	if err := customization(documentKey{Kind: overrideDocument}, lib.Global.Overrides); err != nil {
 		return nil, err
 	}
-	for _, id := range lib.OrderedProfileIDs() {
+	for _, id := range ids {
 		record := lib.Profiles[id]
 		previous, indexed := prior.Profiles[id]
 		if !indexed {
