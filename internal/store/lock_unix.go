@@ -22,43 +22,33 @@ func Lock(ctx context.Context, root string) (func(), error) {
 // LockFile acquires an exclusive lock on a named file within root.
 // Lock files remain in place so waiters always contend on the same inode.
 func LockFile(ctx context.Context, root, basename string) (func(), error) {
+	return lockFile(ctx, root, basename, unix.LOCK_EX, true)
+}
+
+// TryLockFile takes an exclusive named lock without waiting for existing holders.
+func TryLockFile(ctx context.Context, root, basename string) (func(), error) {
+	return lockFile(ctx, root, basename, unix.LOCK_EX, false)
+}
+
+// TrySharedLockFile allows other shared holders, but never waits for an
+// exclusive lock. Like LockFile, it creates a stable lock file if needed.
+func TrySharedLockFile(ctx context.Context, root, basename string) (func(), error) {
+	return lockFile(ctx, root, basename, unix.LOCK_SH, false)
+}
+
+func lockFile(ctx context.Context, root, basename string, mode int, wait bool) (func(), error) {
 	if basename == "" || basename == "." || basename == ".." || strings.ContainsRune(basename, filepath.Separator) {
 		return nil, os.ErrInvalid
 	}
 	if err := Dir(root); err != nil {
 		return nil, err
 	}
-	fd, err := unix.Open(filepath.Join(root, basename), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	fd, err := unix.Open(filepath.Join(root, basename), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), "lazyclash lock")
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		f.Close()
-		return nil, diagnostic.New("diagnostic.store.lockFile", "application lock must be a regular file")
-	}
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if err := ctx.Err(); err != nil {
-			f.Close()
-			return nil, err
-		}
-		err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
-		if err == nil {
-			return func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = f.Close() }, nil
-		}
-		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EAGAIN) {
-			f.Close()
-			return nil, err
-		}
-		select {
-		case <-ctx.Done():
-			f.Close()
-			return nil, ctx.Err()
-		case <-ticker.C:
-		}
-	}
+	return acquireFileLock(ctx, f, mode, wait)
 }
 
 // ReadLock synchronizes observations with managed mutations without creating a
@@ -91,10 +81,15 @@ func readLock(ctx context.Context, root string, wait bool) (func(), error) {
 		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), "lazyclash read lock")
+	return acquireFileLock(ctx, f, unix.LOCK_SH, wait)
+}
+
+func acquireFileLock(ctx context.Context, f *os.File, mode int, wait bool) (func(), error) {
 	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
 		f.Close()
 		return nil, diagnostic.New("diagnostic.store.lockFile", "application lock must be a regular file")
 	}
+	fd := int(f.Fd())
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -102,7 +97,7 @@ func readLock(ctx context.Context, root string, wait bool) (func(), error) {
 			f.Close()
 			return nil, err
 		}
-		err := unix.Flock(fd, unix.LOCK_SH|unix.LOCK_NB)
+		err := unix.Flock(fd, mode|unix.LOCK_NB)
 		if err == nil {
 			return func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = f.Close() }, nil
 		}

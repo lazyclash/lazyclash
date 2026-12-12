@@ -4,6 +4,7 @@ package store
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,23 +78,78 @@ func Dir(path string) error {
 	return nil
 }
 
+// MaxReadSize also bounds files that must be re-read by the default guards.
+const MaxReadSize = 16 << 20
+
+// ErrFileSize indicates that a managed file exceeds the operation's limit.
+var ErrFileSize = diagnostic.New("diagnostic.store.fileSize", "managed file exceeds size limit")
+
 func Read(path string) ([]byte, error) {
+	return readWithLimit(path, MaxReadSize)
+}
+
+func readWithLimit(path string, limit int64) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
+	return ReadObserved(path, info, limit)
+}
+
+// ReadObserved opens the regular file inspected with Lstat, including any
+// caller-specific ownership checks. Detect replacement and size changes while
+// reading without allocating more than one byte beyond the observed size.
+func ReadObserved(path string, info os.FileInfo, limit int64) ([]byte, error) {
+	if info == nil || !info.Mode().IsRegular() {
 		return nil, diagnostic.New("diagnostic.store.readRegular", "refusing to read a non-regular managed file")
 	}
-	if info.Size() > 16<<20 {
-		return nil, diagnostic.New("diagnostic.store.fileSize", "managed file exceeds size limit")
+	size := info.Size()
+	if size < 0 || size > limit || size >= int64(^uint(0)>>1) {
+		return nil, ErrFileSize
 	}
-	return os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	now, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(info, now) || size != now.Size() || info.Mode() != now.Mode() {
+		return nil, changedDuringRead()
+	}
+	data := make([]byte, size+1)
+	n, err := io.ReadFull(f, data)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, err
+	}
+	if int64(n) != size {
+		return nil, changedDuringRead()
+	}
+	return data[:n], nil
+}
+
+func changedDuringRead() error {
+	return diagnostic.New("diagnostic.store.changedRead", "managed file changed while reading")
 }
 
 // Replace uses expected bytes as a compare-and-swap guard. nil means the path
 // must not exist; an existing user file is never silently overwritten.
 func Replace(path string, data, expected []byte, mode os.FileMode) error {
+	return replace(path, data, expected, mode, MaxReadSize)
+}
+
+// ReplaceWithLimit bounds both the new data and the read of the expected
+// contents. Use the same limit for recovery and RemoveWithLimit.
+func ReplaceWithLimit(path string, data, expected []byte, mode os.FileMode, limit int64) error {
+	if int64(len(data)) > limit {
+		return ErrFileSize
+	}
+	return replace(path, data, expected, mode, limit)
+}
+
+func replace(path string, data, expected []byte, mode os.FileMode, limit int64) error {
 	if expected == nil {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			if err != nil {
@@ -102,7 +158,7 @@ func Replace(path string, data, expected []byte, mode os.FileMode) error {
 			return diagnostic.New("diagnostic.store.noOverwrite", "file already exists; refusing to overwrite")
 		}
 	} else {
-		old, err := Read(path)
+		old, err := readWithLimit(path, limit)
 		if err != nil {
 			return err
 		}
@@ -140,10 +196,16 @@ func Replace(path string, data, expected []byte, mode os.FileMode) error {
 // Like Replace, this is guarded against accidental edits, not a hostile process
 // running under the same UID.
 func Remove(path string, expected []byte) error {
+	return RemoveWithLimit(path, expected, MaxReadSize)
+}
+
+// RemoveWithLimit keeps Remove's regular-file and exact-content checks when
+// the caller uses a different size limit for its managed files.
+func RemoveWithLimit(path string, expected []byte, limit int64) error {
 	if expected == nil {
 		return diagnostic.New("diagnostic.store.expectedContents", "refusing to remove a file without expected contents")
 	}
-	actual, err := Read(path)
+	actual, err := readWithLimit(path, limit)
 	if err != nil {
 		return err
 	}

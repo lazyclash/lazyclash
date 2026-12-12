@@ -141,3 +141,46 @@ func TestReadLockCancelledAbsentNamespaceDoesNotCreateStorage(t *testing.T) {
 		t.Fatalf("cancelled read lock created storage: %v", err)
 	}
 }
+
+func TestNamedReservationsDoNotBlockTheNamespace(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	const name = "updates.lock"
+	first, err := TrySharedLockFile(ctx, root, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := TrySharedLockFile(ctx, root, name)
+	if err != nil {
+		first()
+		t.Fatal(err)
+	}
+	unlock, err := Lock(ctx, root)
+	if err != nil {
+		first()
+		second()
+		t.Fatal(err)
+	}
+	unlock()
+	busy := func(acquire func(context.Context, string, string) (func(), error)) {
+		t.Helper()
+		release, err := acquire(ctx, root, name)
+		if release != nil {
+			release()
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EAGAIN) {
+			t.Fatalf("want nonblocking lock conflict; got %v", err)
+		}
+	}
+	busy(TryLockFile)
+	first()
+	busy(TryLockFile)
+	second()
+	exclusive, err := TryLockFile(ctx, root, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exclusive()
+	busy(TrySharedLockFile)
+}
