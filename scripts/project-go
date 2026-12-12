@@ -9,6 +9,7 @@ import sys
 
 
 CACHE_LIMIT = 10_000_000_000
+TUI_TEST_FLAGS = "-gcflags=github.com/nelvko/lazyclash/internal/tui=-dwarf=false"
 
 
 def main():
@@ -25,12 +26,19 @@ def main():
         sys.exit(f"Refusing to manage a symbolic link as the Go build cache: {cache}")
     cache.mkdir(mode=0o700, exist_ok=True)
     env = {**os.environ, "GOCACHE": str(cache)}
+    args = sys.argv[1:]
+    # Avoid writing DWARF into every revision of the large TUI test archive.
+    # Leave explicit compiler flags (e.g. for a debugger) alone.
+    if args[:1] == ["test"] and "-gcflags" not in env.get("GOFLAGS", "") and not any(
+        arg.lstrip("-").split("=", 1)[0] == "gcflags" for arg in args
+    ):
+        args.insert(1, TUI_TEST_FLAGS)
 
     # The lock stays outside GOCACHE so go clean never replaces its inode.
     with (project / "go-build.lock").open("ab") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         # Keep the lease alive if the wrapper exits before the Go process.
-        status = subprocess.run(["go", *sys.argv[1:]], env=env, pass_fds=(lock.fileno(),)).returncode
+        status = subprocess.run(["go", *args], env=env, pass_fds=(lock.fileno(),)).returncode
         fcntl.flock(lock, fcntl.LOCK_UN)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

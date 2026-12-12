@@ -1,64 +1,17 @@
-# Repository Guidelines
+# lazyclash
 
-## Project Structure & Module Organization
+Go 1.26+ 的 Mihomo 管理器，以 TUI 为主。项目仍处于早期，允许为明确需求重构，不做旧版兼容或自动迁移。
 
-lazyclash is a Go 1.26+ Mihomo proxy manager with a TUI-first interface.
+## 开发边界
 
-- `main.go`: executable entry point.
-- `internal/cli/` and `internal/tui/`: Cobra commands and one Bubble Tea program. Both call shared `internal/app/` use cases. Do not invoke the CLI from the TUI.
-- `internal/tui/pages/`: Overview, Proxies, Profiles, Connections, Rules, Logs, and Settings. Pages own local interactions and rendering. The root TUI coordinates navigation, shared runtime observations, and dialogs. `components/`, `layout/`, and `theme/` share controls, cell geometry, and terminal styles.
-- `internal/preferences/`: per-instance preference data and atomic edits. `internal/netprobe/`: HTTP site and exit-address observations.
-- `internal/profile/`: Profile metadata, snapshots, and bounded reads of local or remote subscription sources. `internal/mihomo/` builds and validates core configuration. Its `controller`, `release`, and `geodata` packages handle the control protocol, release downloads, and default database assets.
-- `internal/service/`, `internal/download/`, `internal/store/`: systemd services and per-instance built-in core supervision, download networking, and scope-specific atomic storage/locking.
-- `internal/service/tun/`: Linux host TUN resource claims and lifecycle hooks.
-- `internal/procfs/` reads Linux process, namespace, and socket metadata. Its callers own process, session, and listener policy.
-- Tests live beside source as `*_test.go`. `scripts/` contains development and verification tools; `docs/` explains architecture and behavior. Generated binaries and diagnostics belong in ignored `bin/` and `.test-artifacts/`.
+- Cobra CLI 和 Bubble Tea TUI 共用 `internal/app` 用例，TUI 不调用 CLI。数据和协议逻辑归各业务包。包职责见[架构说明](docs/architecture.md)和[依赖检查](internal/architecture_test.go)。
+- 页面负责局部交互和渲染，根 TUI 协调导航、共享运行状态和弹窗。优先复用 Charm Bubbles v2，遵循[操作按钮顺序与焦点规则](docs/tui-modals.md#操作按钮顺序)，危险确认默认聚焦安全退出项。
+- 用户实例和 root 系统实例相互独立，`sudo lazyclash` 不复制或切换用户数据。系统实例用专用非 root 身份运行 Mihomo。普通代理无额外权限，明确确认开启 host TUN 后才授予 `CAP_NET_ADMIN` 和 `CAP_NET_RAW`。
+- Linux 由 systemd 引导时使用 systemd，否则由每个实例的内置监护进程托管。管理事务中断后，在下次调用时恢复。详见[权限边界](docs/permissions.md)和[运行生命周期](docs/runtime-lifecycle.md)。
+- 运行实验使用隔离数据目录和专用服务名。切勿提交订阅凭据、API 密钥、原始配置或未脱敏日志。
 
-## Build, Test, and Development Commands
+## 验证与交付
 
-- `make build`: build `bin/lazyclash`; `go run .`: run locally.
-- `make package VERSION=dev`: produce Linux amd64/arm64 archives and SHA256SUMS in `bin/packages/`.
-- `make test`: run all Go tests.
-- `make check`: run tests and vet for the main module and the pinned Ultraviolet dependency.
-- `make race`: run tests with the race detector.
-- `python3 -m unittest discover -s scripts -p 'test_*.py'`: test terminal-screen parsing, download auditing, build caching, and test artifact retention.
-- `./scripts/dev.sh VM_NAME`: enter an existing dedicated OrbStack Linux VM; each `lazyclash` invocation cross-builds the latest code on macOS before running.
-
-## Coding Style & Naming Conventions
-
-Use `gofmt` with tab indentation. Use short lowercase package names, exported `MixedCase`, unexported `mixedCase`, and descriptive `snake_case.go` filenames. Keep shared use-case orchestration in `internal/app/` and put data and protocol operations in their owning packages. Use the existing `charm.land/*/v2` dependencies in the TUI.
-
-## Testing Guidelines
-
-Use Go's standard `testing` package, descriptive `TestBehavior` names, table-driven cases, `t.TempDir()`, local HTTP fixtures, and fake services. Cover cancellation, stale results, rollback, and credential redaction where relevant; no numeric coverage threshold is configured.
-
-Standalone core integration requires `LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo`. For Linux changes, explicitly run `./scripts/verify-linux.sh "$VM"`; user Mihomo/systemd/PTY verification uses `./scripts/e2e.sh "$VM"`. Dual-scope and host TUN verification uses `./scripts/service-scopes-e2e.sh "$VM" /absolute/packaged/lazyclash /absolute/vm/mihomo`. Read `docs/verification.md` first. Cross-compilation alone is not runtime verification.
-
-## Commit & Pull Request Guidelines
-
-Follow existing Conventional Commits: `feat(tui): add local profile path completion`, `test(settings): ...`, or `chore: ...`. Keep subjects imperative and commits focused.
-
-PRs should explain behavior changes, link relevant issues, and list verification results and limitations. Include terminal screenshots and tested dimensions for TUI changes. Update affected documentation.
-
-## Security & Configuration
-
-Linux installs use systemd when the host boots with it and per-instance built-in supervision otherwise. Ordinary users manage only their user proxy; root manages an independent system instance under `/var/lib/lazyclash/<service-name>`, with a dedicated non-root Mihomo identity. `sudo lazyclash` never copies or switches user data. Host-only TUN requires explicit confirmation; ordinary system proxying has no extra capabilities, while TUN grants only `CAP_NET_ADMIN` and `CAP_NET_RAW`. Units directly start Mihomo and invoke finite lifecycle commands from the same protected lazyclash executable. The built-in manager uses the same executable for a detached per-instance supervisor that starts only with the core and exits on Stop. Interrupted management journals recover on the next invocation. Do not add legacy compatibility or automatic migration.
-
-Use isolated data directories and dedicated service names for runtime experiments. Never commit subscription credentials, API secrets, raw profiles, or unredacted logs.
-
-## Agent Instructions
-
-@/Users/nelvko/.codex/RTK.md
-
-Prefer suitable Charm Bubbles components for TUI work; implement and encapsulate custom components only when none fits.
-
-Follow the [TUI action order](docs/tui-modals.md#操作按钮顺序) in pages and dialogs. Keep Tab navigation in visual order and focus a safe exit when opening a dangerous confirmation.
-
-遵循 karpathy-guidelines，但需注意：
-
-1. 架构设计优先考虑正确性、可维护性和明确的扩展需求。
-2. 不为假设性的未来需求过度设计。
-3. 对已确定的未来需求，允许合理抽象和预留扩展点。
-4. 项目处于早期开发阶段，不以兼容旧实现或最小 Diff 为首要目标。
-5. 发现现有设计不合理时，主动提出重构或重写方案。
-6. 实现完成后必须验证功能，而不是仅保证代码能编译。
+- 按改动验证实际行为。`make check` 对主模块和固定的 Ultraviolet 依赖运行测试与 vet，竞态检查用 `make race`。脚本测试用 `python3 -m unittest discover -s scripts -p 'test_*.py'`。
+- Linux 改动先读[验证指南](docs/verification.md)，在专用 VM 运行 `./scripts/verify-linux.sh "$VM"`。涉及用户服务或真实终端时运行 `./scripts/e2e.sh "$VM"`，双作用域或 host TUN 按指南运行 `service-scopes-e2e.sh`。交叉编译不能替代运行验证。
+- 使用 Conventional Commits。同步更新受影响的文档，PR 说明验证结果与限制，TUI 改动附终端截图和测试尺寸。

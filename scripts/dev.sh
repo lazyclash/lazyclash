@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Open an OrbStack Linux shell where lazyclash builds on macOS before each run.
+# Open an OrbStack Linux shell that checks for changes on macOS before each run.
 set -euo pipefail
 
 usage() {
   printf 'Usage: %s [ORBSTACK_VM]\n' "$0"
   printf 'Without an argument, select the single lazyclash or lazyclash-* VM.\n'
-  printf 'Enter the VM; each lazyclash invocation builds the latest code on macOS.\n'
+  printf 'Enter the VM; lazyclash rebuilds on macOS when needed.\n'
 }
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
   usage
@@ -78,19 +78,17 @@ set -euo pipefail
 root=$1
 goarch=$2
 output_dir="$root/bin/linux-$goarch"
-stage=$(mktemp "$output_dir/.lazyclash-build.XXXXXX")
-trap 'rm -f -- "$stage"' EXIT
-printf 'Building lazyclash for Linux/%s…\n' "$goarch" >&2
-(cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" ./scripts/project-go build -o "$stage" .)
-chmod 755 "$stage"
-mv -f -- "$stage" "$output_dir/lazyclash"
+# A stable target lets Go match the existing build ID and skip linking.
+printf 'Checking lazyclash for Linux/%s…\n' "$goarch" >&2
+cd "$root"
+CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" ./scripts/project-go build -o "$output_dir/lazyclash" .
 BUILD
 
 exec "$output_dir/lazyclash" "$@"
 LAUNCHER
 chmod 755 "$launcher_dir/lazyclash"
 
-printf 'Entering %s. Type lazyclash to build and run the latest code; exit to return to macOS.\n' "$vm"
+printf 'Entering %s. Type lazyclash to run the latest code; exit to return to macOS.\n' "$vm"
 # Only this shell receives the launcher directory in PATH. Normal lazyclash data
 # and service defaults apply; no shell startup files or services are modified.
 exec orb -m "$vm" -p -w "$root" sh -ec '

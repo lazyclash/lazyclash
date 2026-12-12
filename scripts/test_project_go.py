@@ -19,6 +19,7 @@ class ProjectGoTest(unittest.TestCase):
             **os.environ,
             "XDG_CACHE_HOME": str(root),
             "GOCACHE": str(root / "unrelated"),
+            "GOFLAGS": "",
             "PATH": str(root) + os.pathsep + os.environ["PATH"],
             "RECORD": str(self.record),
             "BLOCKS": "9765625",  # exactly 10 decimal GB in 1 KiB blocks
@@ -37,8 +38,24 @@ esac
             path.write_text("#!/bin/sh\n" + body)
             path.chmod(0o755)
 
-    def go(self, command):
-        return subprocess.run([WRAPPER, command], env=self.env, capture_output=True, timeout=10)
+    def go(self, *args):
+        return subprocess.run([WRAPPER, *args], env=self.env, capture_output=True, timeout=10)
+
+    def test_tui_debug_info_is_omitted_only_for_default_test_builds(self):
+        self.assertEqual(self.go("test", "./...").returncode, 0)
+        self.assertEqual(self.go("test", "-c", "./internal/tui").returncode, 0)
+        self.assertEqual(self.go("build", ".").returncode, 0)
+        self.assertEqual(self.go("test", "-gcflags=all=-N", "./internal/tui").returncode, 0)
+        self.env["GOFLAGS"] = "-gcflags=all=-l"
+        self.assertEqual(self.go("test", "./internal/tui").returncode, 0)
+        flags = "-gcflags=github.com/nelvko/lazyclash/internal/tui=-dwarf=false"
+        self.assertEqual(self.record.read_text().splitlines(), [
+            f"{self.cache} test {flags} ./...",
+            f"{self.cache} test {flags} -c ./internal/tui",
+            f"{self.cache} build .",
+            f"{self.cache} test -gcflags=all=-N ./internal/tui",
+            f"{self.cache} test ./internal/tui",
+        ])
 
     def test_cache_is_private_and_pruned_only_over_limit(self):
         self.assertEqual(self.go("build").returncode, 0)
