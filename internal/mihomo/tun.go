@@ -5,12 +5,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"regexp"
-
-	"gopkg.in/yaml.v3"
+	"slices"
 )
 
 // TUNResources reserves a private device, routing table and eleven consecutive
-// policy-rule priorities. sing-tun owns that priority range while auto-route runs.
+// policy-rule priorities. The Linux network worker owns the entire reservation.
 type TUNResources struct {
 	Device string `json:"device"`
 	Table  int    `json:"table"`
@@ -29,7 +28,29 @@ func ManagedTUN(serviceName string) (TUNResources, error) {
 	}, nil
 }
 
-// WithTUN applies the application's explicitly authorized host traffic policy.
+const (
+	TUNIPv4      = "198.18.0.1/30"
+	TUNIPv6      = "fdfe:dcba:9876::1/126"
+	TUNMTU       = 1500
+	ipv6Key      = "ipv6"
+	dnsEnableKey = "enable"
+)
+
+type tunDNSDefault struct {
+	key     string
+	servers []string
+}
+
+var tunDNSDefaults = [...]tunDNSDefault{
+	{"nameserver", []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}},
+	{"default-nameserver", []string{"1.1.1.1", "8.8.8.8"}},
+}
+
+// A missing or null upstream takes the fallback. An explicit empty sequence
+// is a value supplied by the profile and remains available for core validation.
+func (d tunDNSDefault) missing(dns map[string]any) bool { return dns[d.key] == nil }
+
+// WithTUN applies the application's managed listener policy.
 // Subscription fields never authorize network administration. DNS interception
 // stays inside the TUN; this policy does not change the host resolver settings.
 func WithTUN(raw []byte, enabled bool, serviceName string) ([]byte, error) {
@@ -37,28 +58,32 @@ func WithTUN(raw []byte, enabled bool, serviceName string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !enabled {
+	if enabled {
+		if err := cfg.enableTUN(serviceName); err != nil {
+			return nil, err
+		}
+	} else {
 		cfg["tun"] = map[string]any{"enable": false}
-		return yaml.Marshal(cfg)
 	}
+	return cfg.encode()
+}
+
+func (cfg configDocument) enableTUN(serviceName string) error {
 	r, err := ManagedTUN(serviceName)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	cfg["ipv6"] = true
+	cfg[ipv6Key] = true
 	cfg["tun"] = map[string]any{
 		"enable":                true,
 		"device":                r.Device,
-		"stack":                 "mixed",
-		"mtu":                   1500,
-		"auto-route":            true,
+		"stack":                 "gvisor",
+		"mtu":                   TUNMTU,
+		"auto-route":            false,
 		"auto-redirect":         false,
 		"auto-detect-interface": true,
-		"strict-route":          true,
-		"iproute2-table-index":  r.Table,
-		"iproute2-rule-index":   r.Rule,
-		"inet4-address":         []string{"198.18.0.1/30"},
-		"inet6-address":         []string{"fdfe:dcba:9876::1/126"},
+		"inet4-address":         []string{TUNIPv4},
+		"inet6-address":         []string{TUNIPv6},
 		"dns-mode":              "disabled",
 		"dns-hijack":            []string{"any:53", "tcp://any:53"},
 	}
@@ -66,16 +91,15 @@ func WithTUN(raw []byte, enabled bool, serviceName string) ([]byte, error) {
 	if dns == nil {
 		dns = make(map[string]any)
 	}
-	dns["enable"] = true
-	dns["listen"] = ""
-	if dns["nameserver"] == nil {
-		dns["nameserver"] = []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}
-	}
-	if dns["default-nameserver"] == nil {
-		dns["default-nameserver"] = []string{"1.1.1.1", "8.8.8.8"}
+	dns[dnsEnableKey] = true
+	dns[dnsListenKey] = ""
+	for _, upstream := range tunDNSDefaults {
+		if upstream.missing(dns) {
+			dns[upstream.key] = slices.Clone(upstream.servers)
+		}
 	}
 	cfg["dns"] = dns
-	return yaml.Marshal(cfg)
+	return nil
 }
 
 // WithoutTUN removes host TUN from an already applied configuration. This
@@ -85,9 +109,9 @@ func WithoutTUN(raw []byte, settings GeneralSettings) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := settings.apply(cfg, false); err != nil {
+	if err := settings.apply(cfg, settings.fields(false)); err != nil {
 		return nil, err
 	}
 	cfg["tun"] = map[string]any{"enable": false}
-	return yaml.Marshal(cfg)
+	return cfg.encode()
 }

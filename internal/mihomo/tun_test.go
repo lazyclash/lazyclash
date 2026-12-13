@@ -26,7 +26,7 @@ func TestTUNRequiresManagedAuthorizationAndUsesPrivateResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	tun := cfg["tun"].(map[string]any)
-	if tun["device"] != first.Device || tun["iproute2-table-index"] != first.Table || tun["iproute2-rule-index"] != first.Rule || tun["auto-redirect"] != false || tun["dns-mode"] != "disabled" {
+	if tun["device"] != first.Device || tun["iproute2-table-index"] != nil || tun["iproute2-rule-index"] != nil || tun["stack"] != "gvisor" || tun["auto-route"] != false || tun["auto-redirect"] != false || tun["dns-mode"] != "disabled" {
 		t.Fatalf("unexpected TUN policy: %#v", tun)
 	}
 	disabled, err := WithTUN(enabled, false, "lazyclash-first")

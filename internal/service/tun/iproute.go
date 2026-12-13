@@ -8,15 +8,16 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
-
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
 )
 
 type tunLink struct {
-	Index int    `json:"ifindex"`
-	Name  string `json:"ifname"`
-	Alias string `json:"ifalias"`
+	Index int      `json:"ifindex"`
+	Flags []string `json:"flags"`
+	MTU   int      `json:"mtu"`
+	Name  string   `json:"ifname"`
+	Alias string   `json:"ifalias"`
 	Info  struct {
 		Kind string `json:"info_kind"`
 	} `json:"linkinfo"`
@@ -25,6 +26,7 @@ type tunLink struct {
 
 type linkAddress struct {
 	Family string `json:"family"`
+	Local  string `json:"local"`
 	Scope  string `json:"scope"`
 }
 
@@ -40,13 +42,13 @@ func (t Lifecycle) command(ctx context.Context, args ...string) ([]byte, error) 
 	}
 	ip, err := syscmd.LookPath("ip")
 	if err != nil {
-		return nil, fmt.Errorf("host TUN requires iproute2: %w", err)
+		return nil, fmt.Errorf("TUN requires iproute2: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, ip, args...)
 	cmd.Env = []string{"PATH=/usr/sbin:/sbin:/usr/bin:/bin", "LANG=C"}
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("inspect or clean TUN network resources using iproute2: %w", err)
+		return nil, fmt.Errorf("ip %s: %w", args, err)
 	}
 	return out, nil
 }
@@ -95,44 +97,9 @@ func normalizeRule(entry map[string]any) {
 	}
 }
 
-// The policy is fixed by WithTUN. Before readiness has recorded exact rules,
-// only these sing-tun-generated signatures can be attributed to this instance.
-func startupRulesOwned(rules []json.RawMessage, family string, r mihomo.TUNResources) bool {
-	var expected []map[string]any
-	add := func(offset int, fields map[string]any) {
-		fields["priority"] = r.Rule + offset
-		if fields["src"] == nil {
-			fields["src"] = "all"
-		}
-		expected = append(expected, fields)
-	}
-	add(10, map[string]any{"nop": true})
-	if family == "-4" {
-		add(0, map[string]any{"dst": "198.18.0.0", "dstlen": 30, "table": r.Table})
-		add(1, map[string]any{"not": true, "dport": 53, "table": 254, "suppress_prefixlen": 0})
-		add(1, map[string]any{"iif": r.Device, "goto": r.Rule + 10})
-		add(2, map[string]any{"not": true, "iif": "lo", "table": r.Table})
-		add(2, map[string]any{"iif": "lo", "src": "0.0.0.0", "table": r.Table})
-		add(2, map[string]any{"iif": "lo", "src": "198.18.0.0", "srclen": 30, "table": r.Table})
-	} else {
-		// With IPv4 only, strict-route blocks IPv6 at the first priority.
-		add(0, map[string]any{"action": "unreachable"})
-		add(0, map[string]any{"not": true, "dport": 53, "table": 254, "suppress_prefixlen": 0})
-		add(0, map[string]any{"iif": r.Device, "goto": r.Rule + 10})
-		add(0, map[string]any{"iif": "lo", "src": "::", "srclen": 1, "goto": r.Rule + 10})
-		add(0, map[string]any{"iif": "lo", "src": "8000::", "srclen": 1, "goto": r.Rule + 10})
-		add(1, map[string]any{"iif": "lo", "src": "fdfe:dcba:9876::", "srclen": 126, "table": r.Table})
-		add(2, map[string]any{"table": r.Table})
-	}
-	encoded := make([]json.RawMessage, len(expected))
-	for i, entry := range expected {
-		encoded[i], _ = json.Marshal(entry)
-	}
-	return rulesSubset(rules, encoded)
-}
-
-func (t Lifecycle) rules(ctx context.Context, family string, r mihomo.TUNResources) ([]json.RawMessage, error) {
-	raw, err := t.command(ctx, "-j", family, "rule", "show")
+func (t Lifecycle) rules(ctx context.Context, family string, r mihomo.TUNResources, checkReferences bool) ([]json.RawMessage, error) {
+	// Numeric output also identifies tables named in the host's rt_tables.
+	raw, err := t.command(ctx, "-j", "-N", family, "rule", "show")
 	if err != nil {
 		return nil, err
 	}
@@ -151,13 +118,22 @@ func (t Lifecycle) rules(ctx context.Context, family string, r mihomo.TUNResourc
 			normalizeRule(entry)
 			canonical, _ := json.Marshal(entry)
 			out = append(out, canonical)
+		} else if checkReferences {
+			// A rule at an unrelated priority can already point at our empty
+			// table or jump into the reserved range. Publishing would silently
+			// change its behavior. Such rules never belong in the deletion set.
+			table, _ := tableNumber(entry["table"])
+			jump, _ := entry["goto"].(float64)
+			if table == r.Table || int(jump) >= r.Rule && int(jump) <= r.Rule+10 {
+				return nil, fmt.Errorf("TUN conflict: existing policy references routing table %d or priorities %d-%d", r.Table, r.Rule, r.Rule+10)
+			}
 		}
 	}
 	return out, nil
 }
 
 func (t Lifecycle) routes(ctx context.Context, family string, r mihomo.TUNResources) ([]json.RawMessage, error) {
-	raw, err := t.command(ctx, "-j", family, "route", "show", "table", "all")
+	raw, err := t.command(ctx, "-j", "-N", family, "route", "show", "table", "all")
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +149,10 @@ func (t Lifecycle) routes(ctx context.Context, family string, r mihomo.TUNResour
 		}
 		table, ok := tableNumber(entry["table"])
 		if ok && table == r.Table {
+			// A disappearing queue changes linkdown, not route ownership.
+			if flags, ok := entry["flags"].([]any); ok {
+				entry["flags"] = slices.DeleteFunc(flags, func(v any) bool { return v == "linkdown" })
+			}
 			canonical, _ := json.Marshal(entry)
 			out = append(out, canonical)
 		}
@@ -186,12 +166,17 @@ func (t Lifecycle) vacant(ctx context.Context, r mihomo.TUNResources) error {
 		return err
 	}
 	for _, link := range links {
+		for _, addr := range link.Addresses {
+			if reservedAddress(addr.Local) {
+				return fmt.Errorf("TUN conflict: %s uses a managed TUN address range", link.Name)
+			}
+		}
 		if link.Info.Kind == "tun" || link.Name == r.Device {
 			return fmt.Errorf("TUN conflict: network interface %s already exists; an administrator must stop its owner before enabling TUN", link.Name)
 		}
 	}
 	for _, family := range []string{"-4", "-6"} {
-		rules, err := t.rules(ctx, family, r)
+		rules, err := t.rules(ctx, family, r, true)
 		if err != nil {
 			return err
 		}
@@ -206,8 +191,6 @@ func (t Lifecycle) vacant(ctx context.Context, r mihomo.TUNResources) error {
 	return nil
 }
 
-// CheckConflict is a non-mutating preflight for the UI. Prepare repeats it under
-// the coordination lock, so a competing start cannot race the check.
 func rulesSubset(current, recorded []json.RawMessage) bool {
 	available := make([]string, len(recorded))
 	for i := range recorded {
@@ -222,7 +205,3 @@ func rulesSubset(current, recorded []json.RawMessage) bool {
 	}
 	return true
 }
-
-// Cleanup runs after every unit exit, including failed startup and SIGKILL.
-// It only deletes resources reserved by this invocation, and refuses changed
-// interface identities or rules added after successful readiness.

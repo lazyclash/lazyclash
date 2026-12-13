@@ -1,5 +1,7 @@
 # Linux TUN 实验记录
 
+> 本文保留设计与实验时的评估。现行行为以[权限边界](permissions.md)和[运行生命周期](runtime-lifecycle.md)为准。普通用户使用 UID 范围，root 的独立系统实例经确认使用整机范围。
+
 2026-12-07 · [架构决策、目标配置和实施流程](linux-tun-architecture-2026-12-07.md)
 
 以下数值来自本次测试。**实机**包括在 Linux 内核上执行的最小 Demo。特定 Demo 的成功与整个产品的集成验收分开记录。本文只使用实验地址、受控服务和摘要。
@@ -19,7 +21,7 @@
 
 ## 四种身份与已有产品
 
-**实机**　使用 `lazyclash install --bin <所选版本>`、`start`、`status --json`，通过已有 `scripts/fixture` 的设置用例改互不冲突的监听端口。测试中为 A、B 和无 sudo 账号预先启用 linger，用新账号另测不启用 linger 的行为。源码中的管理接口和真实 systemd 均参与这组测试。
+**实机**　按当前命令名复现时使用 `lazyclash core install --bin <所选版本>`、`core start`、`status --json`，通过已有 `scripts/fixture` 的设置用例改互不冲突的监听端口。测试中为 A、B 和无 sudo 账号预先启用 linger，用新账号另测不启用 linger 的行为。源码中的管理接口和真实 systemd 均参与这组测试。
 
 | 管理者 | 普通代理运行 EUID/EGID | 权威路径前缀 | 复测时的版本、PID、mixed 端口 |
 | --- | --- | --- | --- |

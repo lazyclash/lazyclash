@@ -16,15 +16,31 @@ import (
 )
 
 type tunClaim struct {
-	Home, Service, Instance, Invocation string
-	Resources                           mihomo.TUNResources
-	IfIndex                             int
-	Alias                               string
-	Ready                               bool
-	TCPProbe                            tcpProbeResult `json:",omitempty"`
-	Rules4, Rules6                      []json.RawMessage
-	Routes4, Routes6                    []json.RawMessage
+	Service, Instance, Invocation string
+	OwnerUID, CoreUID             int
+	Grant                         string
+	Resources                     mihomo.TUNResources
+	IfIndex                       int
+	Alias                         string
+	Zone                          int
+	Filter                        string
+	Ready                         bool
+	Routes4, Routes6              []json.RawMessage
 }
+
+func (c tunClaim) valid() bool {
+	r, err := mihomo.ManagedTUN(c.Service)
+	return err == nil && c.Resources == r && validID.MatchString(c.Instance) &&
+		validInvocation.MatchString(c.Invocation) && c.Zone >= 1024 && c.Zone < 65535 &&
+		c.OwnerUID >= 0 && c.CoreUID > 0 && (c.OwnerUID == 0 || c.CoreUID == c.OwnerUID) &&
+		c.IfIndex >= 0 && c.Alias == "lazyclash:"+c.Instance+":"+c.Invocation &&
+		(!c.Ready || (c.IfIndex != 0 && c.Filter != ""))
+}
+
+var (
+	validID         = regexp.MustCompile(`^[a-f0-9]{24}$`)
+	validInvocation = regexp.MustCompile(`^[a-f0-9]{32}$`)
+)
 
 func (t Lifecycle) base() string {
 	if t.root != "" {
@@ -60,22 +76,11 @@ func (t Lifecycle) validate() error {
 	if !privileged {
 		return fmt.Errorf("TUN lifecycle requires root on Linux")
 	}
-	if !filepath.IsAbs(t.Home) || !regexp.MustCompile(`^[a-f0-9]{24}$`).MatchString(t.InstanceID) {
+	if !validID.MatchString(t.InstanceID) || !validInvocation.MatchString(t.invocation) || t.ownerUID < 0 || t.coreUID <= 0 || t.ownerUID != 0 && t.ownerUID != t.coreUID {
 		return fmt.Errorf("invalid TUN installation identity")
 	}
 	_, err := mihomo.ManagedTUN(t.Name)
 	return err
-}
-
-func (t Lifecycle) invocationID() (string, error) {
-	id := t.invocation
-	if id == "" {
-		id = os.Getenv("INVOCATION_ID")
-	}
-	if !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(id) {
-		return "", fmt.Errorf("TUN lifecycle requires a valid service invocation ID")
-	}
-	return id, nil
 }
 
 func (t Lifecycle) path() (string, error) {
@@ -124,8 +129,7 @@ func (t Lifecycle) claim() (tunClaim, []byte, error) {
 	if json.Unmarshal(raw, &claim) != nil || claim.Instance == "" || claim.Service == "" || claim.Invocation == "" {
 		return claim, nil, fmt.Errorf("invalid TUN ownership record; administrator inspection required")
 	}
-	expected, resourceErr := mihomo.ManagedTUN(claim.Service)
-	if resourceErr != nil || claim.Resources != expected || !filepath.IsAbs(claim.Home) || !regexp.MustCompile(`^[a-f0-9]{24}$`).MatchString(claim.Instance) || !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(claim.Invocation) || claim.IfIndex < 0 || (claim.IfIndex > 0 && claim.Alias != "lazyclash:"+claim.Instance+":"+claim.Invocation) {
+	if !claim.valid() {
 		return claim, nil, fmt.Errorf("invalid TUN resource ownership; administrator inspection required")
 	}
 	return claim, raw, nil
@@ -144,9 +148,9 @@ func (t Lifecycle) save(c tunClaim, old []byte) error {
 }
 
 func (t Lifecycle) ownsInstallation(c tunClaim) bool {
-	return c.Instance == t.InstanceID && c.Home == t.Home && c.Service == t.Name
+	return c.Instance == t.InstanceID && c.OwnerUID == t.ownerUID && c.CoreUID == t.coreUID && c.Service == t.Name && c.Grant == t.grant
 }
 
-func (t Lifecycle) owns(c tunClaim, invocation string) bool {
-	return t.ownsInstallation(c) && c.Invocation == invocation
+func (t Lifecycle) owns(c tunClaim) bool {
+	return t.ownsInstallation(c) && t.invocation == c.Invocation
 }
