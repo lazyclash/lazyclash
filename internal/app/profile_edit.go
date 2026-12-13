@@ -22,6 +22,7 @@ type profileEditJournal struct {
 	Installation, Applied, Scope, OldBuild, NewBuild, NewState string
 	Previous                                                   profileEditState
 	PreviousSource                                             []byte `json:"previous_source,omitempty"`
+	SourceOnly                                                 bool   `json:"source_only,omitempty"`
 }
 
 type profileEditState struct {
@@ -119,7 +120,7 @@ func (a *App) commitCustomizationWithReload(ctx context.Context, lib profile.Lib
 		next := lib.Profiles[scope]
 		next.Validated = target != ""
 		next.ValidationFailure = profile.ValidationFailure{}
-		next.ValidatedGlobal = lib.Global.ValidationStamp()
+		next.ValidatedGlobal = m.validationStamp(lib.Global)
 		next.EditNotices = built.notices
 		lib.Profiles[scope] = next
 	}
@@ -127,19 +128,26 @@ func (a *App) commitCustomizationWithReload(ctx context.Context, lib profile.Lib
 	if activeChange && m.Build == nil {
 		return missingPinnedRecipe()
 	}
+	var published generationFiles
 	commit := func() error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if activeChange {
-			return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate, reload)
+			update := generationUpdate{apply: reload, published: &published}
+			return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate, update)
 		}
 		return a.library().Save(lib, old)
 	}
 	if source != nil {
-		return a.commitProfileSourceEdit(source, commit)
+		err = a.commitProfileSourceEdit(source, commit)
+	} else {
+		err = commit()
 	}
-	return commit()
+	if err == nil && activeChange {
+		a.retainGenerations(target, published)
+	}
+	return err
 }
 
 func (a *App) checkGlobalOverride(ctx context.Context, lib profile.Library, previous profile.Override, m manifest) error {
@@ -176,10 +184,13 @@ func missingPinnedRecipe() error {
 	return diagnostic.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
 }
 
-func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate, reload controller.ConfigUpdate) error {
+func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate, update generationUpdate) error {
 	journal := profileEditJournal{
 		Installation: m.ID, Applied: m.Applied, Scope: scope,
-		OldBuild: m.Build.fingerprint(), NewBuild: built.recipe.fingerprint(), Previous: previous, NewState: editState(lib, scope).fingerprint(),
+		// An incoming source can also change only metadata. In either case
+		// rollback must not rewrite any customization documents.
+		SourceOnly: scope != "" && lib.Profiles[scope].Spec.Source != "",
+		OldBuild:   m.Build.fingerprint(), NewBuild: built.recipe.fingerprint(), Previous: previous, NewState: editState(lib, scope).fingerprint(),
 	}
 	if scope != "" && previous.Record.Spec.Revision != lib.Profiles[scope].Spec.Revision {
 		source, err := a.library().ReadSource(scope, previous.Record.Spec.Revision)
@@ -204,7 +215,7 @@ func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old [
 		return errors.Join(err, a.recoverProfileEdit())
 	}
 	m.Build, m.EditNotices = &built.recipe, built.notices
-	if err = a.publishProfileRefreshCandidate(ctx, target, m, built.config, candidate, reload); err != nil {
+	if err = a.publishProfileRefreshUpdate(ctx, target, m, built.config, candidate, update); err != nil {
 		// Generation recovery must finish first while its journal exists.
 		if _, journalErr := os.Lstat(filepath.Join(a.Home, "apply-pending.json")); !errors.Is(journalErr, os.ErrNotExist) {
 			return err
@@ -248,7 +259,8 @@ func (a *App) recoverProfileEdit() error {
 	var p profileEditJournal
 	conflict := diagnostic.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
 	if json.Unmarshal(raw, &p) != nil || (p.Applied != "default" && !profile.ValidID(p.Applied)) ||
-		(p.Scope != "" && (!profile.ValidID(p.Scope) || p.Scope != p.Applied)) || p.OldBuild == p.NewBuild {
+		(p.Scope != "" && (!profile.ValidID(p.Scope) || p.Scope != p.Applied)) ||
+		(p.SourceOnly && p.Scope == "") || p.OldBuild == p.NewBuild {
 		return conflict
 	}
 	m, _, err := a.load()
@@ -258,19 +270,27 @@ func (a *App) recoverProfileEdit() error {
 	if m.ID != p.Installation || m.Applied != p.Applied || m.Build == nil {
 		return conflict
 	}
-	lib, old, err := a.library().Load()
+	var lib profile.Library
+	var old []byte
+	if p.SourceOnly {
+		lib, old, err = a.library().LoadForRefresh(p.Scope)
+	} else {
+		lib, old, err = a.library().Load()
+	}
 	if err != nil {
 		return err
 	}
 	current := editState(lib, p.Scope)
+	// The same RFC3339 offset may decode to different time.Location pointers.
+	state := current.fingerprint()
 	switch m.Build.fingerprint() {
 	case p.NewBuild:
-		if current.fingerprint() != p.NewState {
+		if state != p.NewState {
 			return conflict
 		}
 	case p.OldBuild:
-		if current != p.Previous {
-			if current.fingerprint() != p.NewState {
+		if state != p.Previous.fingerprint() {
+			if state != p.NewState {
 				return conflict
 			}
 			if p.Scope != "" && p.Previous.Record.Spec.Revision != current.Record.Spec.Revision {
@@ -278,6 +298,12 @@ func (a *App) recoverProfileEdit() error {
 					return conflict
 				}
 				p.Previous.Record.Spec.Source = string(p.PreviousSource)
+			} else if p.SourceOnly {
+				source, err := a.library().ReadSource(p.Scope, current.Record.Spec.Revision)
+				if err != nil {
+					return err
+				}
+				p.Previous.Record.Spec.Source = string(source)
 			}
 			p.Previous.restore(&lib, p.Scope)
 			if err := a.library().Save(lib, old); err != nil {

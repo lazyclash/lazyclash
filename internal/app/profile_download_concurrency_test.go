@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -219,5 +220,92 @@ func TestConcurrentFirstImportsSelectOnlyTheFirstSaved(t *testing.T) {
 	}
 	if m, _, err := a.load(); err != nil || m.Applied != fast.ID || svc.active || len(svc.actions) != 0 {
 		t.Fatalf("late import changed the selected profile or started the core: selected=%q actions=%v err=%v", m.Applied, svc.actions, err)
+	}
+}
+
+func TestRefreshAllProfilesRereadsCurrentDocumentsAndBatchTargets(t *testing.T) {
+	for _, action := range []string{"rename and edit", "delete next", "replace next address", "reorder"} {
+		t.Run(action, func(t *testing.T) {
+			a, peer, _, source := concurrentProfileApps(t, 2)
+			if err := addTestSubscription(t.Context(), a, "first", source.url); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "local.yaml")
+			write(t, path, []byte(initialSubscription))
+			if err := addTestSubscription(t.Context(), a, "next", path); err != nil {
+				t.Fatal(err)
+			}
+			first, next := testProfileID(t, a, "first"), testProfileID(t, a, "next")
+			if err := a.RelocateProfile(t.Context(), first, next, false); err != nil {
+				t.Fatal(err)
+			}
+			var summary ProfileRefreshSummary
+			finish := source.pause(t, func(ctx context.Context) error {
+				var err error
+				summary, err = a.RefreshAllProfiles(ctx)
+				return err
+			})
+			const global = "dns:\n  ipv6: true\n"
+			const scoped = "log-level: warning\n"
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			want := ProfileRefreshSummary{Updated: 2}
+			switch action {
+			case "rename and edit":
+				if err := setTestProfileName(ctx, peer, first, "renamed"); err != nil {
+					t.Fatal(err)
+				}
+				if err := editProfileOverrides(t, peer, "", []byte(global)); err != nil {
+					t.Fatal(err)
+				}
+				if err := editProfileOverrides(t, peer, first, []byte(scoped)); err != nil {
+					t.Fatal(err)
+				}
+			case "delete next":
+				if err := peer.DeleteProfileWithReplacement(ctx, next, ""); err != nil {
+					t.Fatal(err)
+				}
+				want = ProfileRefreshSummary{Updated: 1, Failed: 1}
+			case "replace next address":
+				path = filepath.Join(t.TempDir(), "replacement.yaml")
+				write(t, path, []byte(thirdSubscription))
+				if err := setTestProfileAddress(ctx, peer, next, path); err != nil {
+					t.Fatal(err)
+				}
+				want = ProfileRefreshSummary{Updated: 1, Failed: 1}
+			case "reorder":
+				if err := peer.RelocateProfile(ctx, next, first, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := finish(); (err == nil) != (want.Failed == 0) || summary != want {
+				t.Fatalf("batch result: %+v, %v", summary, err)
+			}
+			lib, _, err := a.library().Load()
+			if err != nil || lib.Profiles[first].Spec.Revision != digest([]byte(secondSubscription)) {
+				t.Fatal("first download did not commit", err)
+			}
+			switch action {
+			case "rename and edit":
+				m, _, err := a.load()
+				if err != nil || lib.Profiles[first].Name != "renamed" || m.Applied != first ||
+					m.Build == nil || m.Build.GlobalOverride != global || m.Build.Recipe == nil || m.Build.Recipe.Overrides != scoped ||
+					m.Build.Recipe.Revision != lib.Profiles[first].Spec.Revision {
+					t.Fatal("download overwrote concurrent metadata or used old overrides", err)
+				}
+			case "delete next":
+				if _, ok := lib.Profiles[next]; ok {
+					t.Fatal("batch resurrected a deleted profile")
+				}
+			case "replace next address":
+				if record := lib.Profiles[next]; record.Address != path || record.Spec.Revision != digest([]byte(thirdSubscription)) {
+					t.Fatal("batch replaced a concurrent source change")
+				}
+			case "reorder":
+				if !slices.Equal(lib.OrderedProfileIDs(), []string{next, first}) {
+					t.Fatal("batch restored the old order")
+				}
+			}
+		})
 	}
 }

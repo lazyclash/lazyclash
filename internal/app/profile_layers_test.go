@@ -47,6 +47,27 @@ func TestGlobalOverrideAppliesToBuiltinFromFreshInstallAndRetainsDisabledContent
 	}
 }
 
+func TestDNSPolicyReorderingReloadsButReformattingDoesNot(t *testing.T) {
+	a, svc := installedApp(t)
+	if err := editProfileOverrides(t, a, "", []byte("dns: {nameserver-policy: {z.example: 192.0.2.1, a.example: 192.0.2.2}}")); err != nil {
+		t.Fatal(err)
+	}
+	svc.active = true
+	reloads := 0
+	onProfileReload(t, a, func() int {
+		reloads++
+		return http.StatusNoContent
+	})
+	formatted := []byte("dns:\n  nameserver-policy:\n    z.example: '192.0.2.1' # first\n    a.example: 192.0.2.2\n")
+	if err := editProfileOverrides(t, a, "", formatted); err != nil || reloads != 0 {
+		t.Fatalf("format-only change: reloads=%d, err=%v", reloads, err)
+	}
+	reversed := []byte("dns: {nameserver-policy: {a.example: 192.0.2.2, z.example: 192.0.2.1}}")
+	if err := editProfileOverrides(t, a, "", reversed); err != nil || reloads != 1 || len(svc.actions) != 0 {
+		t.Fatalf("policy order change: reloads=%d, actions=%v, err=%v", reloads, svc.actions, err)
+	}
+}
+
 func TestBuiltinProfileCannotBeCustomized(t *testing.T) {
 	a, _ := testApp(t)
 	ctx := t.Context()

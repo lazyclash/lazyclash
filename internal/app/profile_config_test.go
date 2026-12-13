@@ -220,6 +220,12 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 	if err != nil || len(lib.Profiles) != 1 || lib.Profiles[fixtureProfileID(lib, "secondary")].Name != "secondary" {
 		t.Fatal("deleting one profile changed another profile", err)
 	}
+	assertMissing(t, filepath.Dir(snapshotPath))
+	if !bytes.Equal(read(t, pinned), selectedSource) {
+		t.Fatal("profile deletion changed the previous generation's independent recovery input")
+	}
+	secondary := filepath.Join(a.Home, "installation", retentionTarget(t, a), generationRecipeSourceFile)
+	secondarySource := read(t, secondary)
 	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "secondary"), "default"); err != nil {
 		t.Fatal(err)
 	}
@@ -231,9 +237,9 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 	if err != nil || len(lib.Profiles) != 0 || bytes.Contains(raw, []byte("\"subscriptions\"")) || len(svc.actions) != 0 {
 		t.Fatal("deletion left source metadata or changed service state", err)
 	}
-	assertMissing(t, filepath.Dir(snapshotPath))
-	if !bytes.Equal(read(t, pinned), selectedSource) {
-		t.Fatal("profile deletion changed the independent generation recovery input")
+	assertMissing(t, filepath.Dir(pinned))
+	if !bytes.Equal(read(t, secondary), secondarySource) {
+		t.Fatal("switching to default lost the most recent subscription pin")
 	}
 	if err := a.DeleteProfileWithReplacement(t.Context(), "default", ""); err == nil {
 		t.Fatal("deleted the reserved default profile")

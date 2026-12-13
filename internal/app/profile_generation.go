@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -19,11 +18,7 @@ import (
 // The caller holds the instance lock. m contains the updated recipe, and SHA
 // still identifies the previously published effective configuration.
 func (a *App) publishProfileRefresh(ctx context.Context, old string, m manifest, cfg []byte) error {
-	return a.publishProfileRefreshCandidate(ctx, old, m, cfg, nil, controller.Client.Reload)
-}
-
-func (a *App) publishProfileRefreshCandidate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate, update controller.ConfigUpdate) error {
-	return a.publishProfileRefreshUpdate(ctx, old, m, cfg, candidate, generationUpdate{apply: update})
+	return a.publishProfileRefreshUpdate(ctx, old, m, cfg, nil, generationUpdate{apply: controller.Client.Reload})
 }
 
 func (a *App) publishProfileRefreshUpdate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate, update generationUpdate) error {
@@ -38,12 +33,12 @@ func (a *App) publishProfileRefreshUpdate(ctx context.Context, old string, m man
 				return err
 			}
 		}
-		base := filepath.Join(a.Home, "installation")
-		next, err := a.writeGeneration(base, m, cfg)
+		tx, err := a.stageGeneration(old, m, cfg, candidate)
 		if err != nil {
 			return err
 		}
-		return store.Switch(filepath.Join(base, "current"), next, old)
+		defer tx.discard()
+		return update.complete(tx, tx.publish())
 	}
 	status, err := a.profileServiceStatus(ctx)
 	if err != nil {
@@ -57,6 +52,20 @@ type generationUpdate struct {
 	modePatch bool // Only the routing mode can differ, so recovery can verify it in place.
 	// Check the actual service impact before creating a generation or journal.
 	authorize func(status service.Status, restart bool) (bool, error)
+	// A surrounding profile transaction owns retention until it too commits.
+	published *generationFiles
+}
+
+func (update generationUpdate) complete(tx *generationChange, err error) error {
+	if err != nil {
+		return err
+	}
+	if update.published != nil {
+		*update.published = tx.files
+	} else {
+		tx.app.retainGenerations(tx.Old, tx.files)
+	}
+	return nil
 }
 
 func (a *App) publishProfileGeneration(ctx context.Context, old string, m manifest, cfg []byte, status service.Status, update generationUpdate, candidate *geoCandidate) error {
@@ -99,54 +108,24 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 			return err
 		}
 	}
-	base := filepath.Join(a.Home, "installation")
-	current := filepath.Join(base, "current")
-	next, err := a.writeGeneration(base, m, cfg)
+	tx, err := a.stageApply(old, m, cfg, candidate)
 	if err != nil {
 		return err
 	}
-	keep := false
-	defer func() {
-		if !keep {
-			_ = os.RemoveAll(filepath.Join(base, next))
-		}
-	}()
-	p := pending{Old: old, New: next, Active: status.Active, HotReload: hot, ModePatch: status.Active && hot && update.modePatch, Geo: change}
-	if p.OldGuard, err = a.generationGuard(old); err != nil {
-		return err
-	}
-	if p.NewGuard, err = a.generationGuard(next); err != nil {
-		return err
-	}
+	defer tx.discard()
+	tx.Active, tx.HotReload, tx.Geo = status.Active, hot, change
+	tx.ModePatch = status.Active && hot && update.modePatch
 	if err := a.checkProfileProcess(ctx, status); err != nil {
 		return err
 	}
-	if err := a.checkGeoUndoDestination(p); err != nil {
+	if err := tx.begin(); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(p)
-	journal := filepath.Join(a.Home, "apply-pending.json")
-	if err := store.Replace(journal, raw, nil, 0600); err != nil {
-		// Replace may have published the journal before a directory sync failed.
-		if _, statErr := os.Lstat(journal); statErr == nil {
-			keep = true
-		}
-		return err
-	}
-	keep = true
 	rollback := func(cause error) error {
 		// A recovery can need a full controller request followed by readiness.
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		recoveryErr := a.recover(cleanup)
-		if recoveryErr == nil {
-			target, err := os.Readlink(current)
-			if err != nil || target != old {
-				recoveryErr = diagnostic.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
-			} else {
-				keep = false
-			}
-		}
+		recoveryErr := tx.restore(cleanup)
 		if !hot {
 			if recoveryErr != nil {
 				return diagnostic.New("diagnostic.recovery.profileSwitch", "profile switch failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
@@ -166,19 +145,17 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 		}
 		return diagnostic.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
 	}
-	previous := old
 	if change != nil {
-		if err := a.installGeoCandidate(ctx, current, &p, &raw, candidate); err != nil {
+		if err := a.installGeoCandidate(ctx, tx.current, &tx.pending, &tx.raw, candidate); err != nil {
 			return rollback(err)
 		}
-		previous = geoBarrier(p.Old)
 	}
-	if err := store.Switch(current, next, previous); err != nil {
+	if err := tx.publish(); err != nil {
 		return rollback(err)
 	}
 	if status.Active {
 		if hot {
-			err = a.applyProfileReady(ctx, m, status, &p, &raw, update.apply)
+			err = a.applyProfileReady(ctx, m, status, &tx.pending, &tx.raw, update.apply)
 		} else {
 			err = a.restartReady(ctx, m)
 		}
@@ -191,14 +168,7 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 	if err := ctx.Err(); err != nil {
 		return rollback(err)
 	}
-	if change != nil {
-		// Once readiness is confirmed, cleanup is retryable without the undo files.
-		return a.commitGeoJournal(&p, &raw)
-	}
-	if err := store.Remove(journal, raw); err != nil {
-		return rollback(err)
-	}
-	return nil
+	return update.complete(tx, tx.finish(rollback))
 }
 
 func (a *App) checkProfileProcess(ctx context.Context, expected service.Status) error {
@@ -226,7 +196,7 @@ func (a *App) setReloadProcess(p *pending, raw *[]byte, process *reloadProcess) 
 	next := *p
 	next.Reloading = process
 	encoded, _ := json.Marshal(next)
-	if err := store.Replace(filepath.Join(a.Home, "apply-pending.json"), encoded, *raw, 0600); err != nil {
+	if err := store.Replace(filepath.Join(a.Home, applyJournalName), encoded, *raw, 0600); err != nil {
 		return err
 	}
 	*p, *raw = next, encoded
@@ -249,12 +219,24 @@ func (a *App) trackedReload(ctx context.Context, expected service.Status, p *pen
 	if err := a.checkProfileProcess(ctx, expected); err != nil {
 		return err
 	}
+	if reserved := p.reloadRevision; reserved != "" {
+		p.reloadRevision = ""
+		current, err := a.controllerRevisionLocked()
+		if err != nil {
+			return err
+		}
+		if string(current) != reserved {
+			return generationChanged()
+		}
+	} else if err := a.invalidateControllerReadsLocked(); err != nil {
+		return err
+	}
 	target := profileProcess(expected)
 	if err := a.setReloadProcess(p, raw, &target); err != nil {
 		return err
 	}
-	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
-	defer finishDelayChange()
+	finishProxyChange := a.beginProxyChange(proxyCoreScope)
+	defer finishProxyChange()
 	replied, err := request()
 	if replied {
 		if journalErr := a.setReloadProcess(p, raw, nil); journalErr != nil {
@@ -281,7 +263,22 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 		}
 	}
 	if p.Reloading == nil || *p.Reloading != profileProcess(status) {
-		if p.ModePatch {
+		if p.TUNChange != nil {
+			c, networkErr := a.networkFor(m.ID, p.TUNChange.Operation)
+			if networkErr != nil {
+				return networkErr
+			}
+			if stopRequested {
+				if err := a.Service.Action(ctx, "stop"); err != nil {
+					return err
+				}
+				return c.Cleanup(ctx)
+			}
+			if err := stageTUNNetwork(ctx, c, m.TUN); err != nil {
+				return err
+			}
+			err = a.applyTUNReady(ctx, c, m, status, p, raw)
+		} else if p.ModePatch {
 			err = a.restoreRunningMode(ctx, m, status, p, raw)
 		} else if p.ListenerPatch {
 			err = a.patchSettingsReady(ctx, candidate, m, status, p, raw)

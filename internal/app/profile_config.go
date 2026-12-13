@@ -123,12 +123,12 @@ func (a *App) buildProfileRecipe(ctx context.Context, record buildRecord, m mani
 
 // Use the generation's immutable inputs. Library edits and downloads may be
 // newer than the profile that the user actually applied.
-func (a *App) buildAppliedRecipe(m manifest) ([]byte, error) {
+func (a *App) buildAppliedRecipe(ctx context.Context, m manifest) (profileBuild, error) {
 	if m.Build == nil || m.Build.Profile != m.Applied ||
 		(m.Applied != "default" && (m.Build.Recipe == nil || m.Build.Recipe.Core != "mihomo")) {
-		return nil, missingPinnedRecipe()
+		return profileBuild{}, missingPinnedRecipe()
 	}
-	return a.buildRecipe(*m.Build, m)
+	return a.buildProfileRecipe(ctx, *m.Build, m, false)
 }
 
 func (a *App) buildRecipe(record buildRecord, m manifest) ([]byte, error) {
@@ -140,7 +140,7 @@ func (a *App) buildRecipeView(record buildRecord, m manifest, preview bool) ([]b
 	var view mihomo.ConfigEditView
 	opts := mihomo.BuildOptions{
 		Controller: m.Controller, Secret: m.Secret, MixedPort: m.Port, Listeners: m.Listeners,
-		ProxyUsers: m.proxyUsers, AccessRules: &m.accessRules, General: m.CoreSettings,
+		ProxyUsers: m.proxyUsers, AccessRules: &m.accessRules, General: m.CoreSettings, DNSOverride: m.DNSOverride,
 		Mode: m.Mode, TUN: m.TUN, ServiceName: a.Name, GlobalOverride: []byte(record.GlobalOverride),
 	}
 	if record.Profile == "default" {

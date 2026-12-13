@@ -101,11 +101,11 @@ func (a *App) subscriptionProxyClient(ctx context.Context, target profileDownloa
 			return profileDownloadChanged()
 		}
 		if target.id != "" {
-			lib, _, err := a.library().Load()
+			index, err := a.library().LoadIndex()
 			if err != nil {
 				return err
 			}
-			record, ok := lib.Profiles[target.id]
+			record, ok := index.PrepareDownload(target.id)
 			if !ok || downloadTarget(current.ID, target.id, record) != target {
 				return profileDownloadChanged()
 			}

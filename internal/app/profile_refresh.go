@@ -24,7 +24,7 @@ type profileDownloadTarget struct {
 func downloadTarget(installation, id string, record profile.Record) profileDownloadTarget {
 	return profileDownloadTarget{
 		installation: installation, id: id, address: record.Address,
-		userAgent: record.UserAgent, revision: record.Spec.Revision, updatedAt: record.UpdatedAt, proxyUpdates: record.ProxyUpdates,
+		userAgent: record.UserAgent, revision: record.Spec.Revision, updatedAt: record.UpdatedAt.UTC(), proxyUpdates: record.ProxyUpdates,
 	}
 }
 
@@ -59,18 +59,18 @@ func (a *App) refreshProfile(ctx context.Context, reference string, batchTarget 
 		if err != nil {
 			return err
 		}
-		lib, _, err := a.library().Load()
+		index, err := a.library().LoadIndex()
 		if err != nil {
 			return err
 		}
 		id := reference
 		if batchTarget == nil {
-			id, err = lib.ResolveID(reference)
+			id, err = index.ResolveID(reference)
 			if err != nil {
 				return err
 			}
 		}
-		entry, ok := lib.Profiles[id]
+		entry, ok := index.PrepareDownload(id)
 		if !ok {
 			return diagnostic.New("diagnostic.profile.chooseUpdate", "choose a saved profile to update")
 		}
@@ -102,13 +102,13 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 		if err != nil {
 			return err
 		}
-		lib, old, err := a.library().Load()
+		id := request.target.id
+		lib, old, err := a.library().LoadForRefresh(id)
 		if err != nil {
 			return err
 		}
-		id := request.target.id
 		previous, ok := lib.Profiles[id]
-		if !ok || downloadTarget(m.ID, id, previous) != request.target {
+		if !ok || downloadTarget(m.ID, id, previous) != request.target || !download.source.StillAvailable(request.address) {
 			return profileDownloadChanged()
 		}
 		if request.settings != nil {
@@ -117,13 +117,13 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 			}
 			request.settings.applyMetadata(&lib)
 		}
-		removeCandidate, err := a.library().StageSource(id, download.source.Raw)
+		revision, removeCandidate, err := a.library().StageSource(id, previous.Spec.Revision, download.source.Raw)
 		if err != nil {
 			return err
 		}
 		defer removeCandidate()
 		entry := lib.Profiles[id]
-		entry.Spec.Revision, entry.UpdatedAt = profile.Hash(download.source.Raw), time.Now().UTC()
+		entry.Spec.Revision, entry.UpdatedAt = revision, time.Now().UTC()
 		entry.Spec.Source = string(download.source.Raw)
 		entry.Quota = profile.ParseQuota(download.source.Headers)
 		entry.Address, entry.UserAgent = request.address, request.userAgent
@@ -152,32 +152,40 @@ type ProfileRefreshSummary struct {
 // downloads if another fails. Cancellation stops the remaining downloads.
 func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, error) {
 	var summary ProfileRefreshSummary
-	var lib profile.Library
-	var installation string
+	type item struct {
+		name   string
+		target profileDownloadTarget
+	}
+	var batch []item
 	err := a.locked(ctx, func() error {
 		m, _, err := a.profileImportTarget()
 		if err != nil {
 			return err
 		}
-		installation = m.ID
-		lib, _, err = a.library().Load()
-		return err
+		index, err := a.library().LoadIndex()
+		if err != nil {
+			return err
+		}
+		for _, id := range index.OrderedProfileIDs() {
+			record, _ := index.PrepareDownload(id)
+			batch = append(batch, item{record.Name, downloadTarget(m.ID, id, record)})
+		}
+		return nil
 	})
 	if err != nil {
 		return summary, err
 	}
 	var failures []error
-	for _, id := range lib.OrderedProfileIDs() {
+	for _, entry := range batch {
 		if err := ctx.Err(); err != nil {
 			return summary, errors.Join(append(failures, err)...)
 		}
-		target := downloadTarget(installation, id, lib.Profiles[id])
-		if result, err := a.refreshProfile(ctx, id, &target); err != nil {
+		if result, err := a.refreshProfile(ctx, entry.target.id, &entry.target); err != nil {
 			if ctx.Err() != nil && diagnostic.CancellationOnly(err) {
 				return summary, errors.Join(append(failures, err)...)
 			}
 			summary.Failed++
-			failures = append(failures, diagnostic.New("diagnostic.profile.namedError", "%s: %w", profile.DisplayName(lib.Profiles[id].Name, id), err))
+			failures = append(failures, diagnostic.New("diagnostic.profile.namedError", "%s: %w", profile.DisplayName(entry.name, entry.target.id), err))
 		} else {
 			summary.Updated++
 			if result.RetriedThroughMihomo {

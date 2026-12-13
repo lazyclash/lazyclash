@@ -139,6 +139,8 @@ func TestWriteLocalProfileDocumentRollsBackAndCanRetry(t *testing.T) {
 	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
 		t.Fatal(err)
 	}
+	base := filepath.Join(a.Home, "installation")
+	earlier := filepath.Join(base, retentionTarget(t, a))
 	if err := a.Apply(t.Context(), "work"); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +150,8 @@ func TestWriteLocalProfileDocumentRollsBackAndCanRetry(t *testing.T) {
 	}
 	_, oldTarget, _ := a.load()
 	_, oldIndex, _ := a.library().Load()
+	history := filepath.Join(base, generationHistoryFile)
+	committed := read(t, history)
 	unchanged := func(want []byte) {
 		t.Helper()
 		_, index, err := a.library().Load()
@@ -156,6 +160,9 @@ func TestWriteLocalProfileDocumentRollsBackAndCanRetry(t *testing.T) {
 		}
 		if !bytes.Equal(read(t, path), want) {
 			t.Fatal("failed save changed the source")
+		}
+		if !bytes.Equal(read(t, history), committed) || existingDir(earlier) != nil {
+			t.Fatal("failed save changed generation history")
 		}
 		assertMissing(t, filepath.Join(a.Home, profileSourceEditJournalName))
 	}
@@ -194,6 +201,10 @@ func TestWriteLocalProfileDocumentRollsBackAndCanRetry(t *testing.T) {
 		t.Fatal("retry should publish the same source and runtime revision", err)
 	}
 	assertMissing(t, filepath.Join(a.Home, profileSourceEditJournalName))
+	assertMissing(t, earlier)
+	if !bytes.Equal(read(t, filepath.Join(base, oldTarget, generationRecipeSourceFile)), original) {
+		t.Fatal("successful retry lost its predecessor")
+	}
 }
 
 func TestInterruptedLocalProfileDocumentWriteRestoresOnlyItsOwnChanges(t *testing.T) {

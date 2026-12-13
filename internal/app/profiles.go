@@ -92,18 +92,18 @@ func (a *App) applyProfileLocked(ctx context.Context, lib profile.Library, old [
 	}
 	built, err := a.buildProfile(ctx, lib, name, m, false)
 	if err != nil {
-		return a.recordProfileValidation(ctx, lib, old, name, built.notices, err)
+		return a.recordProfileValidation(ctx, lib, old, name, m, built.notices, err)
 	}
 	candidate, err := a.prepareProfileCandidate(ctx, name, m, built.config)
 	if err != nil {
-		return a.recordProfileValidation(ctx, lib, old, name, built.notices, err)
+		return a.recordProfileValidation(ctx, lib, old, name, m, built.notices, err)
 	}
 	defer candidate.Close()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	// Engine validation is complete even when the subsequent reload fails.
-	if err := a.recordProfileValidation(ctx, lib, old, name, built.notices, nil); err != nil {
+	if err := a.recordProfileValidation(ctx, lib, old, name, m, built.notices, nil); err != nil {
 		return err
 	}
 	return a.publishProfileSelection(ctx, target, m, built, status, candidate)
@@ -162,10 +162,6 @@ func (a *App) profileInfo(lib profile.Library, name string, m manifest, installe
 		Kind: "local", Origin: "Local file",
 		HasOverrides: entry.Spec.Overrides != "",
 	}
-	if entry.ValidatedGlobal == lib.Global.ValidationStamp() {
-		info.Validated, info.ValidationFailure = entry.Validated, entry.ValidationFailure
-		info.EditNotices = entry.EditNotices
-	}
 	if quota := entry.Quota; quota != (profile.Quota{}) {
 		info.Quota = &quota
 	}
@@ -175,9 +171,16 @@ func (a *App) profileInfo(lib profile.Library, name string, m manifest, installe
 	if installed && m.Applied == name {
 		record, err := a.recipeRecord(lib, name)
 		info.Pending = err != nil || m.Build == nil || m.Build.fingerprint() != record.fingerprint()
-		if !info.Pending && entry.ValidatedGlobal != lib.Global.ValidationStamp() {
+		if !info.Pending {
+			// A published generation already passed validation. An older
+			// cached failure can reappear when a DNS policy is reverted.
 			info.Validated, info.EditNotices = true, m.EditNotices
+			return info, nil
 		}
+	}
+	if entry.ValidatedGlobal == m.validationStamp(lib.Global) {
+		info.Validated, info.ValidationFailure = entry.Validated, entry.ValidationFailure
+		info.EditNotices = entry.EditNotices
 	}
 	return info, nil
 }

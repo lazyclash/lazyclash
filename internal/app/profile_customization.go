@@ -205,7 +205,7 @@ func (a *App) customizationDraft(lib profile.Library, id string, m manifest, ins
 		Documents:             entry.Spec.Customization,
 		GlobalOverrideEnabled: global.Effective() != "", ProfileOverrideEnabled: local.Effective() != "",
 		HasGlobalOverride: global.Overrides != "", HasProfileOverride: local.Overrides != "",
-		Applied: applied, Pending: pending, Validated: applied && !pending || entry.Validated && entry.ValidatedGlobal == global.ValidationStamp(),
+		Applied: applied, Pending: pending, Validated: applied && !pending || entry.Validated && entry.ValidatedGlobal == m.validationStamp(global),
 	}
 	out.Edits, err = decodeProfileEdits(entry.Spec.Customization)
 	if err != nil {

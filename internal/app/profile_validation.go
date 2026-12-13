@@ -2,13 +2,30 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
+
+// DNS overrides and TUN affect validation and the list of fields masked by
+// instance policy. Keep only a digest of private resolver addresses in the index.
+func (m manifest) validationStamp(global profile.Override) string {
+	stamp := global.ValidationStamp()
+	if !m.DNSOverride.Enabled && !m.TUN {
+		return stamp
+	}
+	dns := m.DNSOverride
+	if !dns.Enabled {
+		dns = mihomo.DNSOverride{}
+	}
+	raw, _ := json.Marshal([]any{stamp, dns, m.TUN})
+	return digest(raw)
+}
 
 // ValidateSavedProfile retries the stored revision with the current instance
 // settings. It neither fetches the source nor publishes a runtime generation.
@@ -31,12 +48,12 @@ func (a *App) ValidateSavedProfile(ctx context.Context, id string) error {
 
 func (a *App) checkSavedProfile(ctx context.Context, lib profile.Library, old []byte, id string, m manifest) error {
 	built, err := a.buildProfile(ctx, lib, id, m, true)
-	return a.recordProfileValidation(ctx, lib, old, id, built.notices, err)
+	return a.recordProfileValidation(ctx, lib, old, id, m, built.notices, err)
 }
 
 // Called under the management lock, only for the exact snapshot that was
 // checked. A subsequent deployment error is separate from this result.
-func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, old []byte, id string, notices int, checkErr error) error {
+func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, old []byte, id string, m manifest, notices int, checkErr error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -53,7 +70,7 @@ func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, 
 	}
 	entry := lib.Profiles[id]
 	failure := validationFailure(checkErr)
-	stamp := lib.Global.ValidationStamp()
+	stamp := m.validationStamp(lib.Global)
 	if entry.Validated == (checkErr == nil) && entry.ValidationFailure == failure && entry.ValidatedGlobal == stamp && entry.EditNotices == notices {
 		return checkErr
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestProfileSnapshotProvidesSafeCardMetadata(t *testing.T) {
@@ -148,6 +149,28 @@ func TestRefreshAllProfilesPreservesIndependentSuccessesAndReloadsOnlyTheCurrent
 	info, err := a.ProfileDetails(t.Context(), "z-updated")
 	if err != nil || info.Pending {
 		t.Fatal("updated selected profile was not applied", err)
+	}
+}
+
+func TestRefreshAllProfilesComparesStoredTimestampValues(t *testing.T) {
+	a, _ := installedApp(t)
+	addFixtureProfile(t, a, "first")
+	addFixtureProfile(t, a, "second")
+	lib, raw, err := a.library().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A fixed offset outside the local zone can yield a different location
+	// pointer every time a snapshot is decoded.
+	for id, entry := range lib.Profiles {
+		entry.UpdatedAt = entry.UpdatedAt.In(time.FixedZone("provider", 5*3600+15*60))
+		lib.Profiles[id] = entry
+	}
+	if err := a.library().Save(lib, raw); err != nil {
+		t.Fatal(err)
+	}
+	if summary, err := a.RefreshAllProfiles(t.Context()); err != nil || summary.Updated != 2 || summary.Failed != 0 {
+		t.Fatalf("identical timestamps blocked a refresh: %+v, %v", summary, err)
 	}
 }
 

@@ -85,7 +85,7 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 		if err != nil {
 			return err
 		}
-		if m.ID != installation {
+		if m.ID != installation || !download.source.StillAvailable(draft.Address) {
 			return profileDownloadChanged()
 		}
 		lib, old, err := a.library().Load()

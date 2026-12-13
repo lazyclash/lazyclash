@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -468,6 +469,9 @@ func TestFailedSelectedRefreshKeepsSourceUntilRetryAndPreservesPinnedOverrides(t
 	if err != nil {
 		t.Fatal(err)
 	}
+	addFixtureProfile(t, a, "other")
+	unrelated := filepath.Join(filepath.Dir(savedSourcePath(t, a, "other")), "groups.yaml")
+	write(t, unrelated, nil)
 	reloads := observeActiveRefresh(t, a, svc, nil)
 	svc.verifyErr = errors.New("unit unavailable")
 	raw := []byte("rules: ['MATCH,REJECT']\n")
@@ -476,6 +480,9 @@ func TestFailedSelectedRefreshKeepsSourceUntilRetryAndPreservesPinnedOverrides(t
 	original := read(t, sourcePath)
 	if err := a.Refresh(t.Context(), "active"); err == nil {
 		t.Fatal("failed live apply reported success")
+	}
+	if info, err := os.Stat(unrelated); err != nil || info.Size() != 0 {
+		t.Fatal("failed refresh changed another profile's empty document", err)
 	}
 	lib, _, err := a.library().Load()
 	if err != nil || lib.Profiles[fixtureProfileID(lib, "active")].Spec.Revision != digest(original) || string(read(t, sourcePath)) != string(original) {
@@ -496,5 +503,62 @@ func TestFailedSelectedRefreshKeepsSourceUntilRetryAndPreservesPinnedOverrides(t
 	info, err := a.ProfileDetails(t.Context(), "active")
 	if err != nil || info.Pending {
 		t.Fatal("retry left a pending override", err)
+	}
+}
+
+func TestInterruptedSelectedRefreshPreservesNonlocalTimestamp(t *testing.T) {
+	for _, afterSave := range []bool{false, true} {
+		t.Run(map[bool]string{false: "before-index", true: "after-metadata-only"}[afterSave], func(t *testing.T) {
+			a, _ := installedApp(t)
+			addFixtureProfile(t, a, "active")
+			if err := a.Apply(t.Context(), "active"); err != nil {
+				t.Fatal(err)
+			}
+			m, _, err := a.load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			lib, old, err := a.library().Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			prev := lib.Profiles[m.Applied]
+			prev.UpdatedAt = prev.UpdatedAt.In(time.FixedZone("provider", 5*3600+15*60))
+			lib.Profiles[m.Applied] = prev
+			if err := a.library().Save(lib, old); err != nil {
+				t.Fatal(err)
+			}
+			next := prev
+			next.UpdatedAt = prev.UpdatedAt.Add(time.Hour)
+			lib, old, err = a.library().LoadForRefresh(m.Applied)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next.Spec.Source = string(read(t, savedSourcePath(t, a, "active")))
+			lib.Profiles[m.Applied] = next
+			raw, err := json.Marshal(profileEditJournal{
+				Installation: m.ID, Applied: m.Applied, Scope: m.Applied,
+				OldBuild: m.Build.fingerprint(), NewBuild: "pending", SourceOnly: true,
+				Previous: profileEditState{Record: prev}, NewState: profileEditState{Record: next}.fingerprint(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(a.Home, profileEditJournalName)
+			write(t, file, raw)
+			if afterSave {
+				if err := a.library().Save(lib, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := a.locked(t.Context(), func() error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			assertMissing(t, file)
+			restored, _, err := a.library().Load()
+			if err != nil || !restored.Profiles[m.Applied].UpdatedAt.Equal(prev.UpdatedAt) {
+				t.Fatal("refresh metadata was not restored", err)
+			}
+		})
 	}
 }

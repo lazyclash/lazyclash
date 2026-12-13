@@ -23,11 +23,11 @@ func writeAppliedPinFixture(t *testing.T, a *App) (manifest, string) {
 	m.Build = &buildRecord{Profile: runtimePinFixtureID, Recipe: &pinnedProfileRecipe{
 		Core: "mihomo", Revision: digest([]byte(source)), Source: source,
 	}}
-	cfg, err := a.buildAppliedRecipe(m)
+	built, err := a.buildAppliedRecipe(t.Context(), m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, cfg)
+	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, built.config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,9 +64,9 @@ func TestSubscriptionRuntimeReadsOnlyItsPrivateGenerationPin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg, err := a.buildAppliedRecipe(applied)
-			if err != nil || !bytes.Contains(cfg, []byte("runtime-pin.invalid")) || bytes.Contains(cfg, []byte("new-unselected.invalid")) {
-				t.Fatalf("generation did not rebuild its own accepted source: %s, %v", cfg, err)
+			built, err := a.buildAppliedRecipe(t.Context(), applied)
+			if err != nil || !bytes.Contains(built.config, []byte("runtime-pin.invalid")) || bytes.Contains(built.config, []byte("new-unselected.invalid")) {
+				t.Fatalf("generation did not rebuild its own accepted source: %s, %v", built.config, err)
 			}
 		})
 		if test == "changed saved file" {
