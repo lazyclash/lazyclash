@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing.T) {
-	for _, scenario := range []string{"commit", "interrupted-before-commit"} {
+	for _, scenario := range []string{"commit", "port taken after stop", "interrupted-before-commit"} {
 		t.Run(scenario, func(t *testing.T) {
 			a, svc := installedApp(t)
 			ctx := t.Context()
@@ -45,28 +46,59 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				t.Fatalf("missing GeoData restart in reviewed settings: restart=%v err=%v", plan.RestartRequired, err)
 			}
 			journal := filepath.Join(a.Home, "apply-pending.json")
-			wantPort, wantPrefs, wantDB := next.MixedPort, proposed, replacement
-			if scenario == "commit" {
+			wantPort, wantPrefs, wantDB := current.MixedPort, previous, original
+			switch scenario {
+			case "commit":
+				wantPort, wantPrefs, wantDB = next.MixedPort, proposed, replacement
 				result, err := a.ApplyTerminalSettings(ctx, plan, previous, proposed)
 				if err != nil || !result.Changed || !result.Restarted || result.Settings.MixedPort != next.MixedPort {
-					t.Fatalf("combined terminal save: %+v, err=%v", result, err)
+					t.Fatalf("combined terminal save: changed=%v restarted=%v port=%d err=%v", result.Changed, result.Restarted, result.Settings.MixedPort, err)
 				}
-			} else {
+			case "port taken after stop":
+				// Force the race between the initial review and the final
+				// port check, after GeoData has already been staged.
+				addr := fmt.Sprintf("127.0.0.1:%d", next.MixedPort)
+				var owner net.Listener
+				svc.actionHook = func(_ context.Context, action string) error {
+					if action == "stop" && owner == nil {
+						var err error
+						owner, err = net.Listen("tcp", addr)
+						if err != nil {
+							return err
+						}
+						t.Cleanup(func() { _ = owner.Close() })
+					}
+					return nil
+				}
+				_, err := a.ApplyTerminalSettings(ctx, plan, previous, proposed)
+				var occupied *occupiedListener
+				if owner == nil || !errors.As(err, &occupied) || occupied.endpoint.Address != addr {
+					t.Fatalf("late port conflict not reported: %v", err)
+				}
+			case "interrupted-before-commit":
 				// Capture a real journal after installing the new port and database.
 				interrupted := errors.New("management process interrupted")
 				svc.actionHook = func(_ context.Context, action string) error {
 					if action == "restart" {
-						panic(interrupted)
+						// Do not mistake a compensating restart for publication.
+						target, err := os.Readlink(filepath.Join(a.Home, "installation", "current"))
+						if err != nil {
+							return err
+						}
+						if target != old && generationName.MatchString(target) {
+							panic(interrupted)
+						}
 					}
 					return nil
 				}
 				func() {
 					defer func() {
-						if recover() != interrupted {
-							t.Fatal("did not reach the cold restart")
+						if p := recover(); p != nil && p != interrupted {
+							panic(p)
 						}
 					}()
-					_, _ = a.ApplyTerminalSettings(ctx, plan, previous, proposed)
+					_, err := a.ApplyTerminalSettings(ctx, plan, previous, proposed)
+					t.Fatalf("did not reach the candidate restart: %v", err)
 				}()
 				svc.actionHook = nil
 				var p pending
@@ -89,10 +121,9 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				if _, err := a.Snapshot(ctx); err != nil {
 					t.Fatal(err)
 				}
-				wantPort, wantPrefs, wantDB = current.MixedPort, previous, original
 			}
 			m, generation, err := a.load()
-			if err != nil || m.Port != wantPort || (generation == old) != (scenario == "interrupted-before-commit") ||
+			if err != nil || m.Port != wantPort || (generation != old) != (scenario == "commit") ||
 				!svc.active || !bytes.Equal(read(t, db), wantDB) {
 				t.Fatalf("port, GeoData, or service state diverged: port=%d generation=%q active=%v err=%v", m.Port, generation, svc.active, err)
 			}

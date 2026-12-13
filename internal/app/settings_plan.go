@@ -172,15 +172,13 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		return plan, m, target, nil, err
 	}
 	active := proposed.activeListeners()
-	effective, err := mihomo.EffectiveListeners(raw, active.controller(), secret, active.MixedPort, active.ListenerOptions, users, active.AccessRules)
+	effective, err := mihomo.EffectiveListeners(mihomo.BuildOptions{
+		Base: raw, Controller: active.controller(), Secret: secret, MixedPort: active.MixedPort,
+		Listeners: active.ListenerOptions, ProxyUsers: users, AccessRules: &active.AccessRules,
+		TUN: m.TUN, ServiceName: a.Name,
+	})
 	if err != nil {
 		return plan, m, target, nil, err
-	}
-	if m.TUN {
-		effective, err = mihomo.WithTUN(effective, true, a.Name)
-		if err != nil {
-			return plan, m, target, nil, err
-		}
 	}
 	if authChanged {
 		plan.Proposed.ProxyUserCount = len(users)

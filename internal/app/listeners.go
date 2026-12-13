@@ -71,7 +71,7 @@ func (a *App) checkListenerFiles(ctx context.Context, next RuntimeSettings) erro
 	return a.checkControlSocket(ctx)
 }
 
-func (a *App) controlSocketOwner() (int, error) {
+func (a *App) controlSocketOwner(socket string) (int, error) {
 	uid := os.Geteuid()
 	if s := a.systemService(); s != nil {
 		var err error
@@ -80,7 +80,6 @@ func (a *App) controlSocketOwner() (int, error) {
 			return 0, err
 		}
 	}
-	socket := a.controlSocket()
 	dir, err := os.Lstat(filepath.Dir(socket))
 	private := diagnostic.New("diagnostic.settings.socketPrivate", "the Unix socket requires an existing private directory accessible only to the Mihomo account")
 	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0700 {
@@ -103,11 +102,14 @@ func (a *App) inspectControlSocket(ctx context.Context, allowRunning bool) (os.F
 	if err := a.checkControlSocketLength(); err != nil {
 		return nil, err
 	}
-	uid, err := a.controlSocketOwner()
+	return a.inspectSocketAt(ctx, a.controlSocket(), allowRunning)
+}
+
+func (a *App) inspectSocketAt(ctx context.Context, socket string, allowRunning bool) (os.FileInfo, error) {
+	uid, err := a.controlSocketOwner(socket)
 	if err != nil {
 		return nil, err
 	}
-	socket := a.controlSocket()
 	info, err := os.Lstat(socket)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

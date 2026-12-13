@@ -465,7 +465,7 @@ func TestCoreSettingsValidationAndNoopPreserveGeneration(t *testing.T) {
 
 func TestTUNTemporarilyOverridesSavedIPv6(t *testing.T) {
 	a, svc := installedApp(t)
-	a.Service = &tunService{fakeService: svc}
+	attachTUN(t, a, svc)
 	if err := a.SetTUN(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +487,7 @@ func TestTUNCanBeDisabledWithoutPinnedInputs(t *testing.T) {
 	for _, missing := range []string{"source", "recipe"} {
 		t.Run(missing, func(t *testing.T) {
 			a, svc := installedApp(t)
-			a.Service = &tunService{fakeService: svc}
+			attachTUN(t, a, svc)
 			addFixtureProfile(t, a, "profile")
 			if err := a.Apply(t.Context(), "profile"); err != nil {
 				t.Fatal(err)

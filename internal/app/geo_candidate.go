@@ -25,6 +25,7 @@ type geoCandidate struct {
 	Before, After map[string]string // Runtime filenames, including case and MMDB aliases, to content hashes.
 	Sources       map[string]string // Logical database type to source identity.
 	stage         string
+	assetFreeSHA  string // For the exact validation input, never a list of private paths.
 }
 
 func (c *geoCandidate) Close() {
@@ -183,9 +184,13 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 // any second pass that checks whether rollback can use these exact files.
 func (a *App) validateGeoCandidateConfig(ctx context.Context, bin string, cfg []byte, c *geoCandidate) error {
 	_, _, live := a.paths()
-	raw, err := mihomo.ValidationConfig(cfg, live)
+	raw, assets, err := mihomo.ValidationConfig(cfg, live)
 	if err != nil {
 		return err
+	}
+	c.assetFreeSHA = ""
+	if len(assets) == 0 {
+		c.assetFreeSHA = digest(cfg)
 	}
 	config := filepath.Join(c.stage, "config.yaml")
 	if err := os.WriteFile(config, raw, 0600); err != nil {

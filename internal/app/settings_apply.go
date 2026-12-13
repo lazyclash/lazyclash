@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -14,7 +12,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 // ApplyRuntimeSettings accepts only a reviewed, unchanged plan. The persistent
@@ -113,32 +110,18 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	}
 	change := planGeoTransition(m.GeoSources, checked.geo)
 	m.GeoSources = checked.geo.Sources
-	base := filepath.Join(a.Home, "installation")
-	next, err := a.writeGeneration(base, m, checked.config)
+	tx, err := a.stageApply(old, m, checked.config, checked.geo)
 	if err != nil {
 		return err
 	}
-	keep := false
-	defer func() {
-		if !keep {
-			_ = os.RemoveAll(filepath.Join(base, next))
-		}
-	}()
-	oldGuard, err := a.generationGuard(old)
-	if err != nil {
-		return err
-	}
-	newGuard, err := a.generationGuard(next)
-	if err != nil {
-		return err
-	}
+	defer tx.discard()
 	// Validation may be slow; inspect again immediately before authorizing
 	// any live change. A different running process needs a new user review.
 	status, err := a.Service.Inspect(ctx)
 	if err != nil {
 		return err
 	}
-	identity, _ := json.Marshal([]any{a.Home, a.Name, old, oldGuard, m.BinarySHA, status.Active, status.State, profileProcess(status)})
+	identity, _ := json.Marshal([]any{a.Home, a.Name, old, tx.OldGuard, m.BinarySHA, status.Active, status.State, profileProcess(status)})
 	if digest(identity) != fresh.guard {
 		return diagnostic.New("diagnostic.settings.checkChanged", "service changed while checking the settings; review them again")
 	}
@@ -149,44 +132,31 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	// A saved address edited while paused changes only the manifest.
 	// No live patch or recovery restart is needed for that generation switch.
 	hot := fresh.Active && !fresh.RestartRequired && (fresh.accountsChanged || fresh.Current.activeListeners() != active)
-	p := pending{Old: old, New: next, Active: hot || fresh.RestartRequired, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged, Geo: change}
-	p.PreviousTerminalDefault, p.PreviousTerminalBypass = originalPrefs.changedFields(nextPrefs)
-	if err := a.checkGeoUndoDestination(p); err != nil {
+	tx.Active, tx.HotReload, tx.Geo = hot || fresh.RestartRequired, hot, change
+	tx.ListenerPatch = hot && !fresh.accountsChanged
+	tx.PreviousTerminalDefault, tx.PreviousTerminalBypass = originalPrefs.changedFields(nextPrefs)
+	if err := tx.begin(); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(p)
-	journal := filepath.Join(a.Home, "apply-pending.json")
-	if err := store.Replace(journal, raw, nil, 0600); err != nil {
-		_, statErr := os.Lstat(journal)
-		keep = statErr == nil
-		return err
-	}
-	keep = true
 	rollback := func(cause error) error {
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		recoveryErr := a.recover(cleanup)
+		recoveryErr := tx.restore(cleanup)
 		if recoveryErr != nil {
 			if !hot {
 				return errors.Join(cause, recoveryErr)
 			}
 			return diagnostic.New("diagnostic.profile.reloadRecovery", "reload failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
 		}
-		// A directory sync failure can be reported after the journal was removed.
-		// Never unlink the generation that current still references.
-		target, linkErr := os.Readlink(filepath.Join(base, "current"))
-		keep = linkErr != nil || target != old
-		if hot && !keep {
+		if hot {
 			return diagnostic.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
 		}
 		return cause
 	}
-	current, previous := filepath.Join(base, "current"), old
 	if change != nil {
-		if err := a.installGeoCandidate(ctx, current, &p, &raw, checked.geo); err != nil {
+		if err := a.installGeoCandidate(ctx, tx.current, &tx.pending, &tx.raw, checked.geo); err != nil {
 			return rollback(err)
 		}
-		previous = geoBarrier(old)
 	} else if fresh.RestartRequired {
 		if err := a.Service.Action(ctx, "stop"); err != nil {
 			return rollback(err)
@@ -205,17 +175,17 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 			return rollback(err)
 		}
 	}
-	if p.ListenerPatch {
-		if err := a.patchSettingsReady(ctx, oldManifest, m, status, &p, &raw); err != nil {
+	if tx.ListenerPatch {
+		if err := a.patchSettingsReady(ctx, oldManifest, m, status, &tx.pending, &tx.raw); err != nil {
 			return rollback(err)
 		}
 	}
-	if err := store.Switch(current, next, previous); err != nil {
+	if err := tx.publish(); err != nil {
 		return rollback(err)
 	}
 	switch {
 	case hot && fresh.accountsChanged:
-		if err := a.applyProfileReady(ctx, m, status, &p, &raw, controller.Client.Reload); err != nil {
+		if err := a.applyProfileReady(ctx, m, status, &tx.pending, &tx.raw, controller.Client.Reload); err != nil {
 			return rollback(err)
 		}
 		if err := a.confirmSettings(ctx, oldManifest, m, status); err != nil {
@@ -241,13 +211,10 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err := a.saveTerminalPreferencesLocked(ctx, enabled, bypass); err != nil {
 		return rollback(err)
 	}
-	if change != nil {
-		if err := a.commitGeoJournal(&p, &raw); err != nil {
-			return err
-		}
-	} else if err := store.Remove(journal, raw); err != nil {
-		return rollback(err)
+	if err := tx.finish(rollback); err != nil {
+		return err
 	}
+	a.retainGenerations(tx.Old, tx.files)
 	*result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controllerAddress, Restarted: fresh.RestartRequired, HotApplied: hot, Changed: true}
 	port := result.Settings.LoopbackMixedPort()
 	var desktopErr error
@@ -265,7 +232,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	} else if err != nil {
 		return errors.Join(desktopErr, err)
 	}
-	if publishErr := publishTerminalEndpoint(endpoint); publishErr != nil {
+	if publishErr := publishTerminalEndpoint(context.WithoutCancel(ctx), endpoint); publishErr != nil {
 		return errors.Join(desktopErr, diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))
 	}
 	return desktopErr

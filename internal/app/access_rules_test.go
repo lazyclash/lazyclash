@@ -21,7 +21,10 @@ func seedDeployedAccess(t *testing.T, a *App, users []string, rules mihomo.Acces
 		t.Fatal(err)
 	}
 	_, config, _ := a.paths()
-	cfg, err := mihomo.EffectiveListeners(read(t, config), m.Controller, m.Secret, m.Port, m.Listeners, users, rules)
+	cfg, err := mihomo.EffectiveListeners(mihomo.BuildOptions{
+		Base: read(t, config), Controller: m.Controller, Secret: m.Secret, MixedPort: m.Port,
+		Listeners: m.Listeners, ProxyUsers: users, AccessRules: &rules,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

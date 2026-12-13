@@ -113,7 +113,7 @@ func TestKeepAliveRestartFailureRestoresPreviousListenerPolicy(t *testing.T) {
 		return nil
 	}
 	proposal := requireKeepAliveReview(t, a, "keep-alive-idle", "90")
-	if err := a.ConfirmKeepAliveSetting(t.Context(), proposal); !errors.Is(err, rejected) {
+	if _, err := a.SaveCoreSettings(t.Context(), proposal.edit, proposal.confirmation); !errors.Is(err, rejected) {
 		t.Fatalf("change returned %v, want original restart error", err)
 	}
 	if !svc.active || len(svc.actions) != 2 {
@@ -122,19 +122,39 @@ func TestKeepAliveRestartFailureRestoresPreviousListenerPolicy(t *testing.T) {
 	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 }
 
-func requireKeepAliveReview(t *testing.T, a *App, key, value string) KeepAliveRestartConfirmation {
-	t.Helper()
-	proposal, err := a.SetKeepAliveSetting(t.Context(), key, value)
-	if err != nil || proposal == nil {
-		t.Fatalf("%s=%s: expected restart confirmation, got %v", key, value, err)
-	}
-	return *proposal
+type reviewedCoreEdit struct {
+	edit         CoreSettingsEdit
+	confirmation *CoreRestartConfirmation
 }
 
-func requireStaleKeepAliveReview(t *testing.T, a *App, proposal KeepAliveRestartConfirmation) {
+func keepAliveEdit(t *testing.T, a *App, key, value string) CoreSettingsEdit {
 	t.Helper()
-	err := a.ConfirmKeepAliveSetting(t.Context(), proposal)
-	if issue, ok := errors.AsType[*diagnostic.Error](err); !ok || issue.Code != "diagnostic.settings.keepAliveReviewChanged" {
+	m, generation, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := m.CoreSettings.With(key, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := next.KeepAlive()
+	return CoreSettingsEdit{Generation: generation, KeepAlive: &k}
+}
+
+func requireKeepAliveReview(t *testing.T, a *App, key, value string) reviewedCoreEdit {
+	t.Helper()
+	edit := keepAliveEdit(t, a, key, value)
+	confirmation, err := a.SaveCoreSettings(t.Context(), edit, nil)
+	if err != nil || confirmation == nil {
+		t.Fatalf("%s=%s: expected restart confirmation, got %v", key, value, err)
+	}
+	return reviewedCoreEdit{edit, confirmation}
+}
+
+func requireStaleKeepAliveReview(t *testing.T, a *App, proposal reviewedCoreEdit) {
+	t.Helper()
+	_, err := a.SaveCoreSettings(t.Context(), proposal.edit, proposal.confirmation)
+	if issue, ok := errors.AsType[*diagnostic.Error](err); !ok || issue.Code != "diagnostic.settings.coreEditChanged" {
 		t.Fatalf("expected stale confirmation, got %v", err)
 	}
 }
@@ -143,7 +163,7 @@ func TestKeepAliveSaveOnlyAsksBeforeRestart(t *testing.T) {
 	a, svc := installedApp(t)
 	save := func(key, value string) {
 		t.Helper()
-		if proposal, err := a.SetKeepAliveSetting(t.Context(), key, value); err != nil || proposal != nil {
+		if proposal, err := a.SaveCoreSettings(t.Context(), keepAliveEdit(t, a, key, value), nil); err != nil || proposal != nil {
 			t.Fatalf("%s=%s: expected immediate save, got proposal=%v error=%v", key, value, proposal != nil, err)
 		}
 	}
@@ -169,19 +189,19 @@ func TestKeepAliveSaveOnlyAsksBeforeRestart(t *testing.T) {
 	if _, target, err := a.load(); err != nil || target != old || len(svc.actions) > 0 {
 		t.Fatalf("preview changed live generation or restarted: actions=%v error=%v", svc.actions, err)
 	}
-	if err := a.ConfirmKeepAliveSetting(t.Context(), proposal); err != nil {
+	if _, err := a.SaveCoreSettings(t.Context(), proposal.edit, proposal.confirmation); err != nil {
 		t.Fatal(err)
 	}
 	requireStaleKeepAliveReview(t, a, proposal)
 	save("keep-alive-idle", "90") // Disabled keepalive ignores listener timing.
 	m, _, err = a.load()
-	if err != nil || m.CoreSettings.DisableKeepAlive != "on" || m.CoreSettings.KeepAliveIdle != "90" || !slices.Equal(svc.actions, []string{"restart"}) {
+	if err != nil || m.CoreSettings.DisableKeepAlive != "on" || m.CoreSettings.KeepAliveIdle != "15" || !slices.Equal(svc.actions, []string{"restart"}) {
 		t.Fatalf("confirmed edit or subsequent safe save failed: actions=%v err=%v", svc.actions, err)
 	}
 }
 
 func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
-	for _, name := range []string{"setting", "value", "GEO setting", "generation", "reinstalled", "PID", "reused PID", "stopped", "zero"} {
+	for _, name := range []string{"setting", "value", "missing setting", "generation", "reinstalled", "PID", "reused PID", "stopped", "zero"} {
 		t.Run(name, func(t *testing.T) {
 			a, svc := installedApp(t)
 			svc.active = true
@@ -190,11 +210,11 @@ func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
 			proposal := requireKeepAliveReview(t, a, "keep-alive-idle", "90")
 			switch name {
 			case "setting":
-				proposal.key = "keep-alive-interval"
+				proposal.edit.KeepAlive.Interval = "90"
 			case "value":
-				proposal.value = "120"
-			case "GEO setting":
-				proposal.key, proposal.value = "geo-auto-update", "on"
+				proposal.edit.KeepAlive.Idle = "120"
+			case "missing setting":
+				proposal.edit.KeepAlive = nil
 			case "generation":
 				if err := a.SetCoreSetting(t.Context(), "profile.store-fake-ip", "on"); err != nil {
 					t.Fatal(err)
@@ -217,7 +237,7 @@ func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
 			case "stopped":
 				status = service.Status{State: "inactive"}
 			case "zero":
-				proposal = KeepAliveRestartConfirmation{}
+				proposal.confirmation = &CoreRestartConfirmation{}
 			}
 			_, old, err := a.load()
 			if err != nil {
@@ -233,7 +253,13 @@ func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
 
 func TestKeepAliveReviewIncludesGeoRestart(t *testing.T) {
 	a, svc := installedApp(t)
-	if err := a.SetCoreSetting(t.Context(), "disable-keep-alive", "on"); err != nil {
+	settings := availableSettings(t)
+	settings.MixedPort = 0
+	plan, err := a.PrepareRuntimeSettings(t.Context(), settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
 		t.Fatal(err)
 	}
 	svc.active = true
@@ -246,7 +272,7 @@ func TestKeepAliveReviewIncludesGeoRestart(t *testing.T) {
 	a.Validate = func(ctx context.Context, _, _, dir string) error {
 		return os.WriteFile(filepath.Join(dir, "GeoSite.dat"), validated, 0600)
 	}
-	// With keepalive disabled, changing a timer only needs a restart for the GEO change.
+	// Without managed listeners, changing a timer only needs a restart for the GEO change.
 	proposal := requireKeepAliveReview(t, a, "keep-alive-idle", "30")
 	validated = bytes.ReplaceAll(original, []byte("example.com"), []byte("example.net"))
 	requireStaleKeepAliveReview(t, a, proposal)
@@ -256,7 +282,7 @@ func TestKeepAliveReviewIncludesGeoRestart(t *testing.T) {
 		t.Fatal("preview or stale review touched the live files or service")
 	}
 	validated = updated
-	if err := a.ConfirmKeepAliveSetting(t.Context(), proposal); err != nil {
+	if _, err := a.SaveCoreSettings(t.Context(), proposal.edit, proposal.confirmation); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(read(t, live), updated) || !slices.Equal(svc.actions, []string{"stop", "restart"}) {

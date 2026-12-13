@@ -135,7 +135,7 @@ func (a *App) saveGeoJournal(p *pending, raw *[]byte) error {
 	if err != nil {
 		return err
 	}
-	if err := store.Replace(filepath.Join(a.Home, "apply-pending.json"), next, *raw, 0600); err != nil {
+	if err := store.Replace(filepath.Join(a.Home, applyJournalName), next, *raw, 0600); err != nil {
 		return err
 	}
 	*raw = next
@@ -151,6 +151,17 @@ func (a *App) commitGeoJournal(p *pending, raw *[]byte) error {
 }
 
 func (a *App) finishGeoJournal(p pending, raw []byte) error {
+	path := filepath.Join(a.Home, applyJournalName)
+	if _, err := readRecoveryJournal(path, raw); err != nil {
+		return err
+	}
+	target := p.Old
+	if p.Geo.Committed {
+		target = p.New
+	}
+	if err := a.checkGenerationOwner(target, applyJournalName); err != nil {
+		return err
+	}
 	dir := a.geoUndoDirectory(p)
 	if p.Geo.Committed && len(p.Geo.Untracked) != 0 {
 		if err := existingDir(dir); err != nil {
@@ -176,7 +187,7 @@ func (a *App) finishGeoJournal(p pending, raw []byte) error {
 	} else if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
-	return store.Remove(filepath.Join(a.Home, "apply-pending.json"), raw)
+	return store.Remove(path, raw)
 }
 
 func (a *App) installGeoCandidate(ctx context.Context, current string, p *pending, raw *[]byte, c *geoCandidate) error {

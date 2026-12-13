@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -33,36 +34,45 @@ func serveConfigReadback(a *App, body string) {
 	})}
 }
 
+// The settings are probed again after validation and after stopping the
+// service. Port zero lets unrelated HTTP clients reuse our released TCP
+// ports during that gap. Stay below the default Linux and macOS ephemeral
+// ranges and give concurrent test processes independent starting points.
+var settingsPortStart = rand.Uint32()
+var settingsPortOffset atomic.Uint32
+
 func availableSettings(t *testing.T) RuntimeSettings {
 	t.Helper()
-	for range 16 {
-		mixed, err := net.Listen("tcp", "127.0.0.1:0")
+	settings := RuntimeSettings{AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}}
+	for range 64 {
+		const span = 1 << 14
+		port := span + int((settingsPortStart+settingsPortOffset.Add(1))%span)
+		addr := fmt.Sprintf("127.0.0.1:%d", port)
+		tcp, err := net.Listen("tcp", addr)
+		if errors.Is(err, syscall.EADDRINUSE) {
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		udp, err := net.ListenPacket("udp", mixed.Addr().String())
+		udp, err := net.ListenPacket("udp", addr)
 		if err != nil {
-			mixed.Close()
-			// A free TCP port can already belong to a UDP listener.
+			tcp.Close()
 			if errors.Is(err, syscall.EADDRINUSE) {
 				continue
 			}
 			t.Fatal(err)
 		}
-		defer mixed.Close()
+		defer tcp.Close()
 		defer udp.Close()
-		controller, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		if settings.MixedPort == 0 {
+			settings.MixedPort = port
+			continue
 		}
-		defer controller.Close()
-		return RuntimeSettings{
-			AccessRules:    mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs},
-			MixedPort:      mixed.Addr().(*net.TCPAddr).Port,
-			ControllerPort: controller.Addr().(*net.TCPAddr).Port,
-		}
+		settings.ControllerPort = port
+		return settings
 	}
-	t.Fatal("could not reserve both TCP and UDP for a loopback proxy port")
+	t.Fatal("could not find two free TCP and UDP loopback ports")
 	return RuntimeSettings{}
 }
 
@@ -220,7 +230,7 @@ func TestRuntimeSettingsPlanRejectsMutationOtherHomeAndChangedProcess(t *testing
 			}
 			switch mode {
 			case "mutated":
-				plan.Proposed.MixedPort++
+				plan.Proposed.MixedPort = availableSettings(t).MixedPort
 			case "other-home":
 				a, svc = installedApp(t)
 			case "process":
@@ -577,7 +587,9 @@ func TestSettingsKeepHiddenPortsOutOfChangesAndPreserveTheirValues(t *testing.T)
 			if changes["port"] != 80 || redirChanged != (tc.wantRedir == 0) || tproxyChanged != (tc.wantTProxy == 0) {
 				t.Fatalf("incorrect port changes: %v", changes)
 			}
-			raw, err := mihomo.EffectiveListeners([]byte(mihomo.DefaultProfile), "127.0.0.1:9097", "fixture", 0, draft.ListenerOptions, nil, mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs})
+			raw, err := mihomo.EffectiveListeners(mihomo.BuildOptions{
+				Base: []byte(mihomo.DefaultProfile), Controller: "127.0.0.1:9097", Secret: "fixture", Listeners: draft.ListenerOptions,
+			})
 			var cfg map[string]any
 			if err != nil || yaml.Unmarshal(raw, &cfg) != nil || cfg["redir-port"] != tc.wantRedir || cfg["tproxy-port"] != tc.wantTProxy {
 				t.Fatal("generated YAML lost hidden port values or omitted explicit zero", err)

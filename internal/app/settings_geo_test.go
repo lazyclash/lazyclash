@@ -108,10 +108,9 @@ func TestTUNEditKeepsValidatedGeoRepairAcrossPolicyFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, svc := installedApp(t)
-			manager := &tunService{fakeService: svc}
-			a.Service = manager
+			manager := attachTUN(t, a, svc)
 			svc.active = tc.active
-			serveConfigReadback(a, `{"mode":"rule","tun":{"enable":true}}`)
+
 			_, config, data := a.paths()
 			original := read(t, config)
 			asset := testfixture.GeoSite()
@@ -140,7 +139,7 @@ func TestTUNEditKeepsValidatedGeoRepairAcrossPolicyFailure(t *testing.T) {
 			}
 			err := a.SetTUN(t.Context(), true)
 			m, _, loadErr := a.load()
-			if (err != nil) != tc.reject || loadErr != nil || validations != 3 || m.TUN == tc.reject || manager.policy != m.TUN || svc.active != tc.active {
+			if (err != nil) != tc.reject || loadErr != nil || validations != 3 || m.TUN == tc.reject || manager.policy != (m.TUN && tc.active) || svc.active != tc.active {
 				t.Fatalf("repaired TUN transition: policy=%v validations=%d load=%v error=%v", manager.policy, validations, loadErr, err)
 			}
 			if !bytes.Equal(read(t, filepath.Join(data, "GeoSite.dat")), asset) ||

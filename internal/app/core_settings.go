@@ -24,10 +24,6 @@ func (s *runningGeoSchedule) pending(status service.Status, desired mihomo.Gener
 // SetCoreSetting updates one instance preference under the lock so concurrent
 // edits to different settings compose.
 func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
-	return a.setCoreSetting(ctx, key, value, nil)
-}
-
-func (a *App) setCoreSetting(ctx context.Context, key, value string, review *keepAliveReview) error {
 	return a.locked(ctx, func() error {
 		m, target, err := a.load()
 		if err != nil {
@@ -38,27 +34,19 @@ func (a *App) setCoreSetting(ctx context.Context, key, value string, review *kee
 			return err
 		}
 		if next == m.CoreSettings {
-			return review.withoutRestart()
-		}
-		deployed, err := a.readGenerationConfig(target, m.SHA)
-		if err != nil {
-			return err
+			return nil
 		}
 		previous := m.CoreSettings
 		m.CoreSettings = next
-		cfg, err := mihomo.WithGeneralSettings(deployed, next, m.TUN)
+		cfg, err := a.generalSettingsConfig(target, m)
 		if err != nil {
 			return err
 		}
-		var candidate *geoCandidate
-		if digest(cfg) != m.SHA {
-			bin, _, _ := a.paths()
-			candidate, err = a.prepareGeoCandidate(ctx, bin, m, cfg)
-			if err != nil {
-				return err
-			}
-			defer candidate.Close()
+		candidate, err := a.checkCoreChange(ctx, m, cfg)
+		if err != nil {
+			return err
 		}
+		defer candidate.Close()
 		if previous.GeoAutoUpdate != next.GeoAutoUpdate || previous.GeoUpdateInterval != next.GeoUpdateInterval {
 			status, err := a.profileServiceStatus(ctx)
 			if err != nil {
@@ -73,14 +61,22 @@ func (a *App) setCoreSetting(ctx context.Context, key, value string, review *kee
 			return a.publishProfileGeneration(ctx, target, m, cfg, status, generationUpdate{apply: controller.Client.Reload}, candidate)
 		}
 		change := generationUpdate{apply: controller.ConfigUpdateForSetting(key, next)}
-		if review != nil {
-			change.authorize = func(status service.Status, restart bool) (bool, error) {
-				if !restart {
-					return true, review.withoutRestart()
-				}
-				return review.authorize(a, target, cfg, status, candidate)
-			}
-		}
 		return a.publishProfileRefreshUpdate(ctx, target, m, cfg, candidate, change)
 	})
+}
+
+func (a *App) generalSettingsConfig(target string, m manifest) ([]byte, error) {
+	deployed, err := a.readGenerationConfig(target, m.SHA)
+	if err != nil {
+		return nil, err
+	}
+	return mihomo.WithGeneralSettings(deployed, m.CoreSettings, m.TUN)
+}
+
+func (a *App) checkCoreChange(ctx context.Context, m manifest, cfg []byte) (*geoCandidate, error) {
+	if digest(cfg) == m.SHA {
+		return nil, nil
+	}
+	bin, _, _ := a.paths()
+	return a.prepareGeoCandidate(ctx, bin, m, cfg)
 }
