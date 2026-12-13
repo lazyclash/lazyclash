@@ -56,7 +56,52 @@ func runHookShell(t *testing.T, shell, body string) {
 		t.Fatalf("%s failed: %v\n%s\nbody:\n%s", shell, err, output, body)
 	}
 }
-func TestHooksFirstSourceRestoresExactEnvironment(t *testing.T) {
+func TestHooksOffClearsAddressesAndRestoresBypass(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		t.Run(shell, func(t *testing.T) {
+			script, dir := hookFixture(t, shell)
+			if shell == "fish" {
+				runHookShell(t, shell, fmt.Sprintf(`for name in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+    set -gx $name old
+end
+set -gu no_proxy 'corp.example'
+set -gx NO_PROXY ''
+source %s; or exit 1
+test "$http_proxy" = http://127.0.0.1:17891; or exit 2
+printf '1 2 0 127.0.0.1 0 0\n' > %s/request
+__lazyclash_sync
+for name in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY LAZYCLASH_SHELL_BYPASS_BASE
+    not set -q $name; or exit 3
+end
+test "$no_proxy" = corp.example; and not set -qgx no_proxy; or exit 4
+set -qgx NO_PROXY; and test "$NO_PROXY" = ''; or exit 5
+set -gx HTTP_PROXY manual
+printf '1 3 0 127.0.0.1 0 0\n' > %s/request
+__lazyclash_sync
+test "$HTTP_PROXY" = manual; or exit 6
+exit 0`, hookQuote(script), hookQuote(dir), hookQuote(dir)))
+			} else {
+				runHookShell(t, shell, fmt.Sprintf(`export http_proxy=old https_proxy=old all_proxy=old HTTP_PROXY=old HTTPS_PROXY=old ALL_PROXY=old
+no_proxy=corp.example
+export NO_PROXY=''
+. %s || exit 1
+[ "$http_proxy" = http://127.0.0.1:17891 ] || exit 2
+printf '1 2 0 127.0.0.1 0 0\n' > %s/request
+__lazyclash_sync
+[ -z "${http_proxy+x}${https_proxy+x}${all_proxy+x}${HTTP_PROXY+x}${HTTPS_PROXY+x}${ALL_PROXY+x}${LAZYCLASH_SHELL_BYPASS_BASE+x}" ] || exit 3
+[ "$no_proxy" = corp.example ] || exit 4
+python3 -c 'import os; assert "no_proxy" not in os.environ and os.environ["NO_PROXY"] == ""' || exit 5
+export HTTP_PROXY=manual
+printf '1 3 0 127.0.0.1 0 0\n' > %s/request
+__lazyclash_sync
+[ "$HTTP_PROXY" = manual ] || exit 6
+exit 0`, hookQuote(script), hookQuote(dir), hookQuote(dir)))
+			}
+		})
+	}
+}
+
+func TestHooksUninstallRestoresExactEnvironment(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
 			script, dir := hookFixture(t, shell)
@@ -77,7 +122,7 @@ source %s; or exit 14
 printf '1 2 127.0.0.1 17892\n' > %s/endpoint
 __lazyclash_sync
 test "$http_proxy" = http://127.0.0.1:17892; or exit 15
-printf '1 2 0 127.0.0.1 17892 0\n' > %s/request
+printf '1 2 0 127.0.0.1 17892 1\n' > %s/request
 __lazyclash_sync
 test "$http_proxy" = 'original
 quote"value'; or exit 16
@@ -106,7 +151,7 @@ export no_proxy='old, localhost' NO_PROXY='UPPER,old'
 printf '1 2 127.0.0.1 17892\n' > %s/endpoint
 __lazyclash_sync
 [ "$http_proxy" = http://127.0.0.1:17892 ] || exit 15
-printf '1 2 0 127.0.0.1 17892 0\n' > %s/request
+printf '1 2 0 127.0.0.1 17892 1\n' > %s/request
 __lazyclash_sync
 [ "$http_proxy" = 'original
 quote"value' ] || exit 16
@@ -219,16 +264,18 @@ source %s; or exit 4
 test (functions --handlers | string match -r '__lazyclash_prompt' | count) = 1; or exit 5
 printf '1 2 0 127.0.0.1 17891 0\n' > %s/request
 __lazyclash_sync
-test "$HTTP_PROXY" = 'universal original'; or exit 6
-not set -qg HTTP_PROXY; or exit 7
+test -z "$HTTP_PROXY"; or exit 6
+python3 -c 'import os; assert not os.getenv("HTTP_PROXY")'; or exit 7
 set -qUx HTTP_PROXY; or exit 8
 test "$no_proxy" = universal.example; or exit 9
 test (fish_prompt) = 'original prompt'; or exit 10
+set -eg HTTP_PROXY
+test "$HTTP_PROXY" = 'universal original'; or exit 11
 exit 0
 `, hookQuote(script), hookQuote(script), hookQuote(dir)))
 }
 
-func TestHooksMissingEndpointRetainsLatestPortButOffStillRestores(t *testing.T) {
+func TestHooksMissingEndpointRetainsLatestPortButOffStillClears(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
 			script, dir := hookFixture(t, shell)
@@ -287,31 +334,31 @@ func TestReadonlyPromptConfigurationDoesNotClaimLoaded(t *testing.T) {
 	}
 }
 
-func TestHooksRestoreKeepsLaterEditsAndDeletionsAcrossPortChanges(t *testing.T) {
+func TestHooksOffKeepsLaterEditsAndDeletionsAcrossPortChanges(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
 			script, dir := hookFixture(t, shell)
 			if shell == "fish" {
 				runHookShell(t, shell, fmt.Sprintf(`set -gx HTTPS_PROXY company
 source %s; or exit 1
-set -gx NO_PROXY edited; set -eg all_proxy
+set -gx NO_PROXY edited; set -gx http_proxy manual; set -eg all_proxy
 printf '1 2 127.0.0.1 17892\n' > %s/endpoint
 __lazyclash_sync
 test "$HTTPS_PROXY" = http://127.0.0.1:17892; or exit 2
 printf '1 2 0 127.0.0.1 0 0\n' > %s/request
 __lazyclash_sync
-test "$HTTPS_PROXY" = company; and test "$NO_PROXY" = edited; and not set -q all_proxy
+not set -q HTTPS_PROXY; and test "$http_proxy" = manual; and test "$NO_PROXY" = edited; and not set -q all_proxy
 exit $status`, hookQuote(script), hookQuote(dir), hookQuote(dir)))
 			} else {
 				runHookShell(t, shell, fmt.Sprintf(`export HTTPS_PROXY=company
 . %s || exit 1
-export NO_PROXY=edited; unset all_proxy
+export NO_PROXY=edited http_proxy=manual; unset all_proxy
 printf '1 2 127.0.0.1 17892\n' > %s/endpoint
 __lazyclash_sync
 [ "$HTTPS_PROXY" = http://127.0.0.1:17892 ] || exit 2
 printf '1 2 0 127.0.0.1 0 0\n' > %s/request
 __lazyclash_sync
-[ "$HTTPS_PROXY" = company ] && [ "$NO_PROXY" = edited ] && [ "${all_proxy+x}" != x ]
+[ "${HTTPS_PROXY+x}" != x ] && [ "$http_proxy" = manual ] && [ "$NO_PROXY" = edited ] && [ "${all_proxy+x}" != x ]
 exit $?`, hookQuote(script), hookQuote(dir), hookQuote(dir)))
 			}
 		})

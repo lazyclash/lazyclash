@@ -53,7 +53,7 @@ func TestShellPTYDriver(t *testing.T) {
 	case "bypass":
 		err = m.PublishBypass(endpoint.Namespace, "corp.test,10.0.0.0/8")
 	case "port":
-		err = m.PublishEndpoint(endpoint)
+		err = m.PublishEndpoint(t.Context(), endpoint)
 	default:
 		t.Fatalf("unknown PTY helper action %q", action)
 	}

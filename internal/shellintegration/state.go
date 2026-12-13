@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -45,41 +46,17 @@ func (m *Manager) stateLockContext(ctx context.Context) (func(), error) {
 	return store.Lock(ctx, m.StateDir)
 }
 
-func (m *Manager) session(owner Identity, id string) (ownerRecord, error) {
-	var record ownerRecord
-	if !validID(id) {
-		return record, fmt.Errorf("invalid shell session identifier")
-	}
-	err := readJSON(filepath.Join(m.sessionDir(id), "owner.json"), &record)
-	if err != nil {
-		return record, err
-	}
-	if record.SessionID != id || record.Owner != owner {
-		return ownerRecord{}, fmt.Errorf("shell session belongs to a different shell process")
-	}
-	return record, nil
-}
-
-var errReloadShellHook = errors.New("Shell Integration has changed; reload its startup hook in this shell before changing terminal proxy settings")
-
 func (m *Manager) checkedLoadedSession(owner Identity) (ownerRecord, bool, error) {
 	marker, present := os.LookupEnv(SessionVariable)
 	if !present {
 		return ownerRecord{}, false, nil
 	}
-	// A bare ID came from an older hook. Recognize its owner only to offer
-	// reloading. The in-memory hook still holds the original proxy snapshot.
-	oldHook := validID(marker)
-	id := marker
-	if !oldHook {
-		pid, parsed, err := parseSessionMarker(marker)
-		if err != nil {
-			return ownerRecord{}, false, err
-		}
-		if pid != owner.PID {
-			return ownerRecord{}, false, nil
-		}
-		id = parsed
+	pid, id, err := parseSessionMarker(marker)
+	if err != nil {
+		return ownerRecord{}, false, err
+	}
+	if pid != owner.PID {
+		return ownerRecord{}, false, nil
 	}
 	var record ownerRecord
 	if err := readJSON(filepath.Join(m.sessionDir(id), "owner.json"), &record); err != nil {
@@ -90,9 +67,6 @@ func (m *Manager) checkedLoadedSession(owner Identity) (ownerRecord, bool, error
 	}
 	if record.Owner != owner {
 		return ownerRecord{}, false, nil
-	}
-	if oldHook {
-		return record, false, errReloadShellHook
 	}
 	return record, true, nil
 }
@@ -164,19 +138,10 @@ func (m *Manager) Current() (Status, error) {
 	if installation == "outdated" {
 		return status, nil
 	}
-	if record, loaded, loadErr := m.checkedLoadedSession(owner); errors.Is(loadErr, errReloadShellHook) && status.Installed {
-		request, err := m.readRequest(record.SessionID)
-		if err != nil {
-			return status, err
-		}
-		status.State, status.Pending = "pending", true
-		status.Desired, status.Revision, status.MixedPort = request.Enabled, request.Revision, request.Port
-		status.Detail = loadErr.Error()
-		status.ActivationCommand = m.ActivationCommand(owner.Shell)
-		return status, nil
-	} else if loadErr != nil {
+	if record, loaded, loadErr := m.checkedLoadedSession(owner); loadErr != nil {
 		status.State = "error"
-		status.Detail = loadErr.Error()
+		status.Diagnostic = diagnostic.New("diagnostic.shell.sessionRead", "Could not verify the current shell session: %w", loadErr)
+		status.Detail = status.Diagnostic.Error()
 		return status, nil
 	} else if loaded {
 		status.Loaded = true
@@ -209,30 +174,24 @@ func (m *Manager) Current() (Status, error) {
 		ack, err := m.readAcknowledgment(record.SessionID)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			status.State = "error"
-			status.Detail = err.Error()
+			status.Detail, status.Diagnostic = err.Error(), err
 			return status, nil
 		}
 		if err == nil {
 			status.HookConfirmed = true
 			status.Applied = ack.Enabled && ack.Error == 0 && appliedEnvironment(ack.Port, ack.AuthHash, endpoint.Bypass)
-			// Updating the startup file does not replace functions already loaded in the shell.
-			missingAuthHook := endpoint.AuthHash != "" && !ack.CredentialHook
-			missingBypassHook := endpoint.Bypass != "" && ack.Enabled && !strings.HasPrefix(os.Getenv("LAZYCLASH_SHELL_BYPASS_BASE"), record.SessionID+"|")
-			if request.Enabled && (missingAuthHook || missingBypassHook) && status.Installed {
-				status.State, status.Pending = "pending", true
-				status.ActivationCommand = m.ActivationCommand(owner.Shell)
-				return status, nil
-			}
 			if ack.Error != 0 {
 				status.State = "error"
-				status.Detail = "the shell hook could not apply or restore proxy variables"
+				status.Diagnostic = diagnostic.New("diagnostic.shell.hookFailed", "The shell could not update proxy variables. Check for read-only variables.")
+				status.Detail = status.Diagnostic.Error()
 				return status, nil
 			}
 			if request.Detach && ack.Detached {
 				status.State = "off"
 				return status, nil
 			}
-			if ack.Revision == request.Revision && ack.Enabled == request.Enabled && (!request.Enabled || ack.Port == status.MixedPort && ack.AuthHash == endpoint.AuthHash) {
+			matches := ack.Enabled == request.Enabled && (!request.Enabled || ack.Port == status.MixedPort && ack.AuthHash == endpoint.AuthHash)
+			if ack.Revision == request.Revision && matches {
 				if !request.Enabled {
 					status.State = "off"
 					return status, nil
@@ -246,6 +205,10 @@ func (m *Manager) Current() (Status, error) {
 				status.State = "customized"
 				return status, nil
 			}
+			// Preserve the pending protocol state until the hook acknowledges
+			// this revision. A matching older receipt can still prove that
+			// returning to the prompt will not switch the proxy.
+			status.RevisionOnly = !request.Detach && !ack.Detached && ack.Revision < request.Revision && matches && (!request.Enabled || status.Applied)
 		}
 		if request.Enabled {
 			status.State = "enabling"
@@ -324,9 +287,17 @@ func (m *Manager) readRequest(id string) (Request, error) {
 func (m *Manager) readAcknowledgment(id string) (Acknowledgment, error) {
 	data, err := privateRead(filepath.Join(m.sessionDir(id), "ack"))
 	if err != nil {
-		return Acknowledgment{}, err
+		if errors.Is(err, os.ErrNotExist) {
+			return Acknowledgment{}, err
+		}
+		return Acknowledgment{}, diagnostic.New("diagnostic.shell.ackRead", "Could not read the shell acknowledgment: %w", err)
 	}
-	return parseACK(data)
+	ack, err := parseACK(data)
+	if err != nil {
+		// A malformed record is not a failure report. Do not echo untrusted fields.
+		return Acknowledgment{}, diagnostic.New("diagnostic.shell.ackInvalid", "The shell acknowledgment is invalid. The proxy variable changes could not be verified.")
+	}
+	return ack, nil
 }
 
 func (m *Manager) Set(enabled bool, endpoint Endpoint) error {
@@ -393,13 +364,9 @@ func (m *Manager) Set(enabled bool, endpoint Endpoint) error {
 	return jsonFile(m.pendingPath(owner), pending)
 }
 
-// Attach runs only while an initialization script is being sourced. The caller
-// passes an existing identifier only when its private in-process state exists.
-func (m *Manager) Attach(shell string, pid int, existingSession ...string) (Attachment, error) {
-	return m.AttachWithDefault(shell, pid, "", existingSession...)
-}
-
-func (m *Manager) AttachWithDefault(shell string, pid int, namespace string, existingSession ...string) (Attachment, error) {
+// Attach creates a session on first source. Repeated source reuses the
+// session held by the shell without calling the helper again.
+func (m *Manager) Attach(shell string, pid int, namespace string) (Attachment, error) {
 	owner, err := m.sourceOwner(shell, pid)
 	if err != nil {
 		return Attachment{}, err
@@ -410,12 +377,6 @@ func (m *Manager) AttachWithDefault(shell string, pid int, namespace string, exi
 	}
 	defer unlock()
 	m.gcLocked()
-	if len(existingSession) > 0 && existingSession[0] != "" {
-		if record, err := m.session(owner, existingSession[0]); err == nil {
-			return Attachment{record.SessionID, m.sessionDir(record.SessionID), filepath.Join(m.sessionDir(record.SessionID), "endpoint")}, nil
-		}
-		return Attachment{}, fmt.Errorf("existing shell integration session is no longer valid; keep the current environment and check terminal proxy settings")
-	}
 	id, err := randomID()
 	if err != nil {
 		return Attachment{}, err
@@ -454,7 +415,7 @@ func (m *Manager) AttachWithDefault(shell string, pid int, namespace string, exi
 		return Attachment{}, err
 	}
 	// The durable intent is retained until the hook ACKs successful synchronization.
-	// On the next observation GC completes that migration; failures stay recoverable.
+	// GC removes the pending request only after successful synchronization.
 	return Attachment{id, dir, filepath.Join(dir, "endpoint")}, nil
 }
 
@@ -556,33 +517,40 @@ func (m *Manager) TakeNotice() (string, error) {
 
 // PublishEndpoint changes port information for existing sessions in this scope;
 // disabling the mixed listener restores those shells at their next prompt.
-func (m *Manager) PublishEndpoint(endpoint Endpoint) error {
+func (m *Manager) PublishEndpoint(ctx context.Context, endpoint Endpoint) error {
 	if err := validEndpoint(endpoint, false); err != nil {
 		return err
 	}
-	return m.publish(endpoint.Namespace, func(Endpoint) Endpoint { return endpoint })
+	return m.publish(ctx, endpoint.Namespace, func(Endpoint) Endpoint { return endpoint })
 }
 
 // PublishBypass updates the active and pending records without requiring a new
 // listener probe or changing the port of any session.
 func (m *Manager) PublishBypass(namespace, bypass string) error {
-	return m.publish(namespace, func(previous Endpoint) Endpoint {
+	return m.publish(context.Background(), namespace, func(previous Endpoint) Endpoint {
 		previous.Bypass = bypass
 		return previous
 	})
 }
 
-func (m *Manager) publish(namespace string, next func(Endpoint) Endpoint) error {
+func (m *Manager) publish(ctx context.Context, namespace string, next func(Endpoint) Endpoint) error {
 	if _, err := os.Lstat(filepath.Join(m.StateDir, "sessions")); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	unlock, err := m.stateLock()
+	// Respect cancellation while waiting. Once publication starts, finish the
+	// pass so existing and pending sessions see the same change.
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	unlock, err := m.stateLockContext(wait)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(filepath.Join(m.StateDir, "sessions"))
 	if err != nil {
 		return err

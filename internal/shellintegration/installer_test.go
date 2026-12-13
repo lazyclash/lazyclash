@@ -78,6 +78,41 @@ func TestInstallBashUsesActualLoginPriority(t *testing.T) {
 	}
 }
 
+func TestInstallationDetectsShadowedStartupFile(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh"} {
+		t.Run(shell, func(t *testing.T) {
+			m := installerManager(t)
+			old := filepath.Join(m.HomeDir, ".profile")
+			next := filepath.Join(m.HomeDir, ".bash_profile")
+			if shell == "zsh" {
+				old = filepath.Join(m.HomeDir, ".zshrc")
+				next = filepath.Join(m.HomeDir, "custom", ".zshrc")
+			}
+			writeStartup(t, old, "# original\n")
+			if err := m.Install(shell); err != nil {
+				t.Fatal(err)
+			}
+			installed := startupValue(t, old)
+			writeStartup(t, next, "# new login\n")
+			if shell == "zsh" {
+				t.Setenv("ZDOTDIR", filepath.Dir(next))
+			}
+			if state, err := m.installationState(shell); state != "conflict" || err == nil || !strings.Contains(err.Error(), old) {
+				t.Fatalf("expected a conflict naming the old entry, got %s, %v", state, err)
+			}
+			if err := m.Install(shell); err == nil || startupValue(t, old) != installed || startupValue(t, next) != "# new login\n" {
+				t.Fatal("moved a startup reference without approval")
+			}
+			if err := m.removeInstallation(); err != nil {
+				t.Fatal(err)
+			}
+			if startupValue(t, old) != "# original\n" || startupValue(t, next) != "# new login\n" {
+				t.Fatal("uninstall must remove only the previously installed reference")
+			}
+		})
+	}
+}
+
 func TestInstallIdempotentPreservesConfigAndPermissions(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
@@ -465,28 +500,74 @@ func TestInstallMetadataRequiresPrivateFiles(t *testing.T) {
 
 func TestInstallLargeStartupRecovery(t *testing.T) {
 	m := installerManager(t)
-	rc := filepath.Join(m.HomeDir, ".bashrc")
-	original := strings.Repeat("# existing plugin configuration\n", 4000)
+	rc := filepath.Join(m.HomeDir, ".zshrc")
+	original := strings.Repeat("# note\n", 960000)
 	writeStartup(t, rc, original)
 	if err := m.prepareInstallDirs(); err != nil {
 		t.Fatal(err)
 	}
-	journal, err := m.planInstall("bash", "/bin/lazyclash")
+	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(journal)
-	if len(raw) < 64*1024 {
-		t.Fatal("fixture must exceed hook state limit")
-	}
-	if err := store.Replace(m.installJournalPath("bash"), raw, nil, 0600); err != nil {
+	journal, err := m.planInstall("zsh", executable)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Install("bash"); err != nil {
+	raw, err := json.Marshal(journal)
+	if err != nil || len(raw) <= store.MaxReadSize || len(raw) > maxInstallMetadata {
+		t.Fatalf("expected journal larger than ordinary managed files, size=%d, err=%v", len(raw), err)
+	}
+	path := m.installJournalPath("zsh")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := startupValue(t, rc); !strings.HasPrefix(got, original) {
-		t.Fatal("large rc content changed")
+	if _, err := store.Read(path); !errors.Is(err, store.ErrFileSize) {
+		t.Fatalf("ordinary managed-file limit changed: %v", err)
+	}
+	if err := m.Install("zsh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("completed journal retained: %v", err)
+	}
+	if got := startupValue(t, rc); !strings.HasPrefix(got, original) || strings.Count(got, "# >>> lazyclash") != 1 {
+		t.Fatal("large startup file changed outside its new reference")
+	}
+}
+
+func TestInstallRejectsOversizedChangesBeforePublication(t *testing.T) {
+	for _, tc := range []struct {
+		name, shell string
+		files       []string
+		size        int64
+	}{
+		{"appended startup file", "zsh", []string{".zshrc"}, store.MaxReadSize},
+		{"combined journal", "bash", []string{".bashrc", ".profile"}, 10 << 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := installerManager(t)
+			for _, file := range tc.files {
+				path := filepath.Join(m.HomeDir, file)
+				writeStartup(t, path, "# user settings\n")
+				if err := os.Truncate(path, tc.size); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := m.Install(tc.shell); !errors.Is(err, store.ErrFileSize) {
+				t.Fatalf("expected size error: %v", err)
+			}
+			for _, file := range tc.files {
+				if info, err := os.Stat(filepath.Join(m.HomeDir, file)); err != nil || info.Size() != tc.size {
+					t.Fatalf("changed startup file %s: %v, %v", file, info, err)
+				}
+			}
+			for _, path := range []string{m.installJournalPath(tc.shell), m.installReceiptPath(tc.shell), m.IntegrationPath(tc.shell)} {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("oversized transaction published %s: %v", path, err)
+				}
+			}
+		})
 	}
 }
 
@@ -637,7 +718,7 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 	if ok, err := m.Installation("bash"); !ok || err != nil {
 		t.Fatalf("pending terminal cannot source installation: %t %v", ok, err)
 	}
-	attachment, err := m.Attach("bash", owner.PID)
+	attachment, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -708,5 +789,54 @@ func TestFishInstallUsesResolvedXDGRoots(t *testing.T) {
 				t.Fatalf("touched another config root: %v", err)
 			}
 		})
+	}
+}
+
+func TestStablePackageEntry(t *testing.T) {
+	prefix, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(prefix, "bin/lazyclash")
+	image := filepath.Join(prefix, "Caskroom/lazyclash/0.1.0/lazyclash")
+	for _, path := range []string{entry, image} {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(image, nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(image, entry); err != nil {
+		t.Fatal(err)
+	}
+	if stableEntry(image) != entry {
+		t.Fatal("hook would follow versioned Cask path")
+	}
+	if stableEntry(filepath.Join(prefix, "Caskroom/lazyclash/other/lazyclash")) == entry {
+		t.Fatal("wrong version selected")
+	}
+}
+
+func TestMissingClientPathOffersHookRepair(t *testing.T) {
+	m := installerManager(t)
+	if err := m.prepareInstallDirs(); err != nil {
+		t.Fatal(err)
+	}
+	j, err := m.planInstall("bash", filepath.Join(m.HomeDir, "Caskroom/lazyclash/old/lazyclash"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.commitInstall(j); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := m.installationState("bash"); err != nil || state != "outdated" {
+		t.Fatalf("missing path: %s %v", state, err)
+	}
+	if err := m.install("bash", true); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := m.installationState("bash"); err != nil || state != "installed" {
+		t.Fatalf("repair: %s %v", state, err)
 	}
 }

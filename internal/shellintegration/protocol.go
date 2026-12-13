@@ -62,17 +62,14 @@ func requestBytes(r Request) []byte {
 func parseACK(data []byte) (Acknowledgment, error) {
 	var result Acknowledgment
 	f := strings.Fields(string(data))
-	if (len(f) != 6 && len(f) != 7) || f[0] != "1" {
+	if len(f) != 7 || f[0] != "1" {
 		return result, fmt.Errorf("invalid terminal proxy acknowledgment")
 	}
-	if len(f) == 7 {
-		result.CredentialHook = true
-		if f[6] != "-" && !validAuthHash(f[6]) {
+	if f[6] != "-" {
+		if !validAuthHash(f[6]) {
 			return result, fmt.Errorf("invalid acknowledgment credential fingerprint")
 		}
-		if f[6] != "-" {
-			result.AuthHash = f[6]
-		}
+		result.AuthHash = f[6]
 	}
 	var err error
 	result.Revision, err = strconv.ParseUint(f[1], 10, 64)

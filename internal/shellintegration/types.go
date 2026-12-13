@@ -39,6 +39,9 @@ type Status struct {
 	Diagnostic        error  `json:"-"`
 	Revision          uint64 `json:"revision"`
 	MixedPort         int    `json:"mixed_port,omitempty"`
+	// The shell still needs to acknowledge a newer revision, but its
+	// confirmed state already matches the request (for example after Undo).
+	RevisionOnly bool `json:"-"`
 }
 
 type Attachment struct {
@@ -82,11 +85,10 @@ type Request struct {
 }
 
 type Acknowledgment struct {
-	Revision       uint64
-	Enabled        bool
-	Port           int
-	Detached       bool
-	Error          int
-	AuthHash       string
-	CredentialHook bool // The in-memory hook can resolve authenticated URLs.
+	Revision uint64
+	Enabled  bool
+	Port     int
+	Detached bool
+	Error    int
+	AuthHash string
 }

@@ -41,7 +41,8 @@ __lazyclash_matches() {
     local key=$1
     [[ ${parameters[$key]-} == scalar-export && ${(P)key} == "$2" ]]
 }
-__lazyclash_restore() {
+# Off clears managed addresses. Only uninstall restores the full snapshot.
+__lazyclash_release() {
     emulate -L zsh
     [[ ${__lazyclash_taken:-0} == 1 ]] || return 0
     local __lc_name __lc_i=1
@@ -51,7 +52,8 @@ __lazyclash_restore() {
             __lc_i=$((__lc_i+1))
             continue
         fi
-        if [[ ${__lazyclash_old_present[__lc_i]} == 1 ]]; then
+        if [[ ( $1 == 1 || $__lc_name == no_proxy || $__lc_name == NO_PROXY ) &&
+              ${__lazyclash_old_present[__lc_i]} == 1 ]]; then
             typeset -g "$__lc_name=${__lazyclash_old_values[__lc_i]}" || return 1
             if [[ ${__lazyclash_old_exported[__lc_i]} == 1 ]]; then typeset -gx "$__lc_name"; else typeset -g +x "$__lc_name"; fi
         else unset "$__lc_name" || return 1; fi
@@ -125,7 +127,7 @@ __lazyclash_sync() {
             done
             __lazyclash_applied=1; __lazyclash_port=$__lc_port
         else __lc_error=1; fi
-    elif __lazyclash_restore; then __lazyclash_applied=0; __lazyclash_port=0
+    elif __lazyclash_release "$__lc_detach"; then __lazyclash_applied=0; __lazyclash_port=0
     else __lc_error=1; fi
     (umask 077; printf '1 %s %s %s %s %s %s\n' "$__lc_rev" "${__lazyclash_applied:-0}" "${__lazyclash_port:-0}" "$__lc_detach" "$__lc_error" "${__lc_auth:--}" > "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" && command mv -f -- "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" "$__lazyclash_dir/ack") || return 0
     if [[ $__lc_error == 0 ]]; then

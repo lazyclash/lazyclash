@@ -48,7 +48,7 @@ end
 function __lazyclash_matches --argument-names name expected
     set -qgx $name; and test (count $$name) = 1; and test "$$name" = "$expected"
 end
-function __lazyclash_restore
+function __lazyclash_release --argument-names detach
     test "$__lazyclash_taken" = 1; or return 0
     set -l __lc_i 1
     for __lc_name in $__lazyclash_names
@@ -56,6 +56,14 @@ function __lazyclash_restore
         set -l last "__lazyclash_last_$__lc_name"
         if not __lazyclash_matches $__lc_name "$$last"
             printf 'Kept %s\n' "$__lc_name" >&2
+        else if test "$detach" = 0; and not contains -- $__lc_name no_proxy NO_PROXY
+            # Fish exports the universal value to children even with an
+            # unexported global shadow. Mask it here without changing other shells.
+            if set -qUx $__lc_name
+                set -gx $__lc_name ""
+            else
+                set -eg $__lc_name
+            end
         else if test "$__lazyclash_old_present[$__lc_i]" = 1
             if test "$__lazyclash_old_exported[$__lc_i]" = 1
                 set -gx $__lc_name $$__lc_old
@@ -166,7 +174,7 @@ function __lazyclash_sync
         else
             set __lc_error 1
         end
-    else if __lazyclash_restore
+    else if __lazyclash_release "$__lc_detach"
         set -g __lazyclash_applied 0
         set -g __lazyclash_port 0
     else

@@ -5,11 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +27,9 @@ var integrationScripts embed.FS
 
 const installReceiptVersion = 1
 
+// A journal holds both versions of each startup file, base64-encoded.
+const maxInstallMetadata = 48 << 20
+
 var ErrUninstallPending = errors.New("uninstall pending: another live terminal still needs its first source; initialization files have been preserved")
 var ErrInstallPending = errors.New("Shell Integration has an unfinished transaction; retry installation or uninstall")
 
@@ -41,6 +44,7 @@ type installReceipt struct {
 	Shell      string             `json:"shell"`
 	Script     string             `json:"script"`
 	ScriptHash string             `json:"script_hash"`
+	Executable string             `json:"executable"`
 	References []installReference `json:"references"`
 }
 
@@ -141,7 +145,13 @@ func (m *Manager) installationState(shell string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !bytes.HasPrefix(script, []byte(header)) {
+	// A different installation may still own a working hook. Repair it only
+	// if the recorded entry disappeared or its script template changed.
+	if !bytes.HasPrefix(script, []byte(header)) || !filepath.IsAbs(receipt.Executable) {
+		return "outdated", nil
+	}
+	entry, err := os.Stat(receipt.Executable)
+	if err != nil || !entry.Mode().IsRegular() || entry.Mode().Perm()&0111 == 0 {
 		return "outdated", nil
 	}
 	return "installed", nil
@@ -197,11 +207,7 @@ func (m *Manager) install(shell string, outdatedOnly bool) error {
 			return err
 		}
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	executable, err = filepath.Abs(executable)
+	executable, err := integrationExecutable()
 	if err != nil {
 		return err
 	}
@@ -223,6 +229,35 @@ func (m *Manager) prepareInstallDirs() error {
 		return err
 	}
 	return secureDir(m.installMetadata())
+}
+
+// Homebrew removes version directories during upgrades. Prefer its stable
+// entry only when it resolves to this exact image. Do not resolve a different
+// installation from PATH or store an arbitrary wrapper in a startup file.
+func integrationExecutable() (string, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return stableEntry(path), nil
+}
+
+func stableEntry(path string) string {
+	for _, marker := range []string{"/Caskroom/lazyclash/", "/Cellar/lazyclash/", "/lib/node_modules/lazyclash/", "/lib/node_modules/@nelvko/lazyclash-linux-"} {
+		prefix, _, ok := strings.Cut(path, marker)
+		if !ok || prefix == "" {
+			continue
+		}
+		entry := filepath.Join(prefix, "bin/lazyclash")
+		if actual, err := filepath.EvalSymlinks(entry); err == nil && actual == path {
+			return entry
+		}
+	}
+	return path
 }
 
 // The template fingerprint is independent of the executable's install path.
@@ -264,7 +299,8 @@ func (m *Manager) planInstall(shell, executable string) (installJournal, error) 
 			return journal, err
 		}
 		journal.Receipt = receipt
-		if !bytes.Equal(before, script) {
+		if !bytes.Equal(before, script) || receipt.Executable != executable {
+			journal.Receipt.Executable = executable
 			journal.Receipt.ScriptHash = installerHash(script)
 			journal.Changes = append(journal.Changes, installChange{Path: path, Before: before, After: script, Exists: before != nil, Mode: 0600})
 		}
@@ -273,7 +309,7 @@ func (m *Manager) planInstall(shell, executable string) (installJournal, error) 
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return journal, err
 	}
-	journal.Receipt = installReceipt{Version: installReceiptVersion, Shell: shell, Script: path, ScriptHash: installerHash(script)}
+	journal.Receipt = installReceipt{Version: installReceiptVersion, Shell: shell, Script: path, Executable: executable, ScriptHash: installerHash(script)}
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return journal, err
@@ -332,10 +368,14 @@ func (m *Manager) startupPaths(shell string) ([]string, error) {
 		// Do not create .bash_profile when that would shadow an existing .profile.
 		for _, name := range []string{".bash_profile", ".bash_login", ".profile"} {
 			path := filepath.Join(m.HomeDir, name)
-			if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			info, err := os.Lstat(path)
+			if errors.Is(err, os.ErrNotExist) {
 				continue
 			} else if err != nil {
 				return nil, err
+			}
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("refusing non-regular or symlink shell file: %s", path)
 			}
 			f, err := os.Open(path)
 			if errors.Is(err, os.ErrPermission) {
@@ -398,7 +438,7 @@ func readStartup(path string) ([]byte, os.FileMode, bool, error) {
 	if info.Mode().Perm()&0022 != 0 {
 		return nil, 0, false, fmt.Errorf("shell file is writable by another user: %s", path)
 	}
-	data, err := store.Read(path)
+	data, err := store.ReadObserved(path, info, store.MaxReadSize)
 	return data, info.Mode(), true, err
 }
 
@@ -429,8 +469,17 @@ func (m *Manager) inspectInstallation(receipt *installReceipt) ([]byte, []instal
 	if err == nil && installerHash(script) != receipt.ScriptHash {
 		return nil, nil, diagnostic.New("diagnostic.shell.scriptConflict", "the integration script %s has local changes; move it to a backup location and retry", receipt.Script)
 	}
+	// Even an intact reference may no longer load after a higher-priority
+	// Bash login file appears or ZDOTDIR changes. Leave both paths alone.
+	paths, err := m.startupPaths(receipt.Shell)
+	if err != nil {
+		return nil, nil, err
+	}
 	var missing []installChange
 	for i, ref := range receipt.References {
+		if !slices.Contains(paths, ref.Path) {
+			return nil, nil, diagnostic.New("diagnostic.shell.startupMoved", "the recorded startup file %s is no longer selected by this shell; check the startup files before reinstalling", ref.Path)
+		}
 		raw, mode, exists, err := readStartup(ref.Path)
 		if err != nil {
 			return nil, nil, err
@@ -442,15 +491,6 @@ func (m *Manager) inspectInstallation(receipt *installReceipt) ([]byte, []instal
 		if found || hasIntegrationReference(raw, receipt.Script) {
 			return nil, nil, referenceConflict(ref.Path)
 		}
-		// A previous login file or ZDOTDIR can differ from today's startup path.
-		// In particular, recreating .bash_profile could shadow an existing .profile.
-		paths, err := m.startupPaths(receipt.Shell)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !slices.Contains(paths, ref.Path) {
-			return nil, nil, diagnostic.New("diagnostic.shell.startupMoved", "the recorded startup file %s is no longer selected by this shell; check the startup files before reinstalling", ref.Path)
-		}
 		var change installChange
 		receipt.References[i], change = m.appendReference(receipt.Shell, ref.Path, raw, mode, exists)
 		missing = append(missing, change)
@@ -458,15 +498,43 @@ func (m *Manager) inspectInstallation(receipt *installReceipt) ([]byte, []instal
 	return script, missing, nil
 }
 
+// Check both versions of every file and prepare the receipt before publishing
+// a transaction or resuming one. Bash can have two individually valid startup
+// files whose combined payload already exceeds the journal limit.
+func (j installJournal) preflight() (receipt []byte, err error) {
+	payload := 0
+	for _, c := range j.Changes {
+		if len(c.Before) > store.MaxReadSize || len(c.After) > store.MaxReadSize {
+			return nil, store.ErrFileSize
+		}
+		payload += base64.StdEncoding.EncodedLen(len(c.Before)) + base64.StdEncoding.EncodedLen(len(c.After))
+		if payload > maxInstallMetadata {
+			return nil, store.ErrFileSize
+		}
+	}
+	if j.Uninstall {
+		return nil, nil
+	}
+	receipt, err = json.MarshalIndent(j.Receipt, "", "  ")
+	if len(receipt) > maxInstallMetadata {
+		return nil, store.ErrFileSize
+	}
+	return receipt, err
+}
+
 func (m *Manager) commitInstall(journal installJournal) error {
-	raw, err := json.MarshalIndent(journal, "", "  ")
+	receipt, err := journal.preflight()
 	if err != nil {
 		return err
 	}
-	if err := store.Replace(m.installJournalPath(journal.Shell), raw, nil, 0600); err != nil {
+	raw, err := json.Marshal(journal)
+	if err != nil {
 		return err
 	}
-	return m.finishInstall(journal, raw)
+	if err := store.ReplaceWithLimit(m.installJournalPath(journal.Shell), raw, nil, 0600, maxInstallMetadata); err != nil {
+		return err
+	}
+	return m.finishInstall(journal, raw, receipt)
 }
 
 func (m *Manager) recoverInstall(shell string) error {
@@ -481,7 +549,11 @@ func (m *Manager) recoverInstall(shell string) error {
 	if json.Unmarshal(raw, &journal) != nil || journal.Version != installReceiptVersion || journal.Shell != shell || journal.Receipt.Shell != shell || journal.Receipt.Script != m.IntegrationPath(shell) {
 		return errors.New("invalid Shell Integration journal; preserving files")
 	}
-	return m.finishInstall(journal, raw)
+	receipt, err := journal.preflight()
+	if err != nil {
+		return err
+	}
+	return m.finishInstall(journal, raw, receipt)
 }
 
 // Startup backups/journals can be larger than hook state, but remain private.
@@ -497,26 +569,10 @@ func readInstallMetadata(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() || !owned(info) || info.Mode().Perm()&0077 != 0 {
 		return nil, fmt.Errorf("unsafe private Shell Integration metadata: %s", path)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	after, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(info, after) {
-		return nil, errors.New("Shell Integration metadata changed while reading")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, 48<<20+1))
-	if err == nil && len(data) > 48<<20 {
-		err = errors.New("oversized Shell Integration installation metadata")
-	}
-	return data, err
+	return store.ReadObserved(path, info, maxInstallMetadata)
 }
 
-func (m *Manager) finishInstall(journal installJournal, raw []byte) error {
+func (m *Manager) finishInstall(journal installJournal, raw, receipt []byte) error {
 	for i, change := range journal.Changes {
 		if !filepath.IsAbs(change.Path) || change.Path == m.installJournalPath(journal.Shell) || change.Path == m.installReceiptPath(journal.Shell) {
 			return errors.New("invalid shell startup transaction path")
@@ -569,22 +625,16 @@ func (m *Manager) finishInstall(journal installJournal, raw []byte) error {
 	}
 	if journal.Uninstall {
 		if old != nil {
-			if err := store.Remove(path, old); err != nil {
+			if err := store.RemoveWithLimit(path, old, maxInstallMetadata); err != nil {
 				return err
 			}
 		}
-	} else {
-		receipt, err := json.MarshalIndent(journal.Receipt, "", "  ")
-		if err != nil {
+	} else if !bytes.Equal(receipt, old) {
+		if err := store.ReplaceWithLimit(path, receipt, old, 0600, maxInstallMetadata); err != nil {
 			return err
 		}
-		if old == nil || !bytes.Equal(receipt, old) {
-			if err := store.Replace(path, receipt, old, 0600); err != nil {
-				return err
-			}
-		}
 	}
-	return store.Remove(m.installJournalPath(journal.Shell), raw)
+	return store.RemoveWithLimit(m.installJournalPath(journal.Shell), raw, maxInstallMetadata)
 }
 
 // Existing user configuration directories need not be private, but must not be

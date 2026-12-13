@@ -49,7 +49,7 @@ func ackState(t *testing.T, m *Manager, id string, request Request, failed bool)
 	if failed {
 		code = 1
 	}
-	data := fmt.Appendf(nil, "1 %d %d %d %d %d\n", request.Revision, bit(request.Enabled), request.Port, bit(request.Detach), code)
+	data := fmt.Appendf(nil, "1 %d %d %d %d %d -\n", request.Revision, bit(request.Enabled), request.Port, bit(request.Detach), code)
 	if err := atomicFile(filepath.Join(m.sessionDir(id), "ack"), data); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestPendingFirstSourceUsesLatestIntentAndRequiresApplicationACK(t *testing.
 	if notice, err = m.TakeNotice(); err != nil || notice != "" {
 		t.Fatalf("updated intent repeated notice %q %v", notice, err)
 	}
-	attachment, err := m.Attach("bash", owner.PID)
+	attachment, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +163,63 @@ func TestPendingFirstSourceUsesLatestIntentAndRequiresApplicationACK(t *testing.
 	}
 }
 
+func TestUndoBeforePromptDistinguishesRevisionFromEnvironmentChange(t *testing.T) {
+	owner := testOwner(100)
+	m := stateManager(t, owner)
+	if err := m.InstallCurrent(); err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.Attach("bash", owner.PID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep := Endpoint{Namespace: "instance", Host: "127.0.0.1", Port: 7890}
+	loadedState(t, m, a.SessionID, ep.Port)
+	check := func(state string, revisionOnly bool) {
+		t.Helper()
+		got, err := m.Current()
+		if err != nil || got.State != state || got.RevisionOnly != revisionOnly {
+			t.Fatalf("want %s, revision only=%v, got %+v, %v", state, revisionOnly, got, err)
+		}
+	}
+	ack := func() {
+		t.Helper()
+		request, err := m.readRequest(a.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ackState(t, m, a.SessionID, request, false)
+	}
+	set := func(enabled bool) {
+		t.Helper()
+		if err := m.Set(enabled, ep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("disabling", false) // No observation yet.
+	ack()
+	set(true)
+	check("enabling", false)
+	set(false)
+	check("disabling", true)
+	ack()
+	check("off", false)
+	set(true)
+	ack()
+	check("on", false)
+	set(false)
+	check("disabling", false)
+	set(true)
+	check("enabling", true)
+	ep.Port++
+	set(true)
+	check("enabling", false)
+	ep.Port--
+	t.Setenv("http_proxy", "custom")
+	set(true)
+	check("enabling", false)
+}
+
 func TestSessionsAndPendingAreIsolatedEvenWithInheritedMarker(t *testing.T) {
 	one, two := testOwner(100), testOwner(200)
 	m := stateManager(t, one)
@@ -176,7 +233,7 @@ func TestSessionsAndPendingAreIsolatedEvenWithInheritedMarker(t *testing.T) {
 	if err := m.Set(true, endpoint); err != nil {
 		t.Fatal(err)
 	}
-	first, err := m.Attach("bash", one.PID)
+	first, err := m.Attach("bash", one.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +254,7 @@ func TestSessionsAndPendingAreIsolatedEvenWithInheritedMarker(t *testing.T) {
 	if err != nil || after != firstRequest {
 		t.Fatalf("second terminal changed first: %+v %v", after, err)
 	}
-	second, err := n.Attach("bash", two.PID)
+	second, err := n.Attach("bash", two.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +273,7 @@ func TestSessionsAndPendingAreIsolatedEvenWithInheritedMarker(t *testing.T) {
 		t.Fatalf("first terminal changed second: %+v %v", unchanged, err)
 	}
 	endpoint.Port = 8899
-	if err = m.PublishEndpoint(endpoint); err != nil {
+	if err = m.PublishEndpoint(t.Context(), endpoint); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{first.SessionID, second.SessionID} {
@@ -245,7 +302,7 @@ func TestPortPublicationRequiresNewACKAndDetectsExternalEnvironmentChanges(t *te
 	if err := m.Set(true, ep); err != nil {
 		t.Fatal(err)
 	}
-	attachment, err := m.Attach("bash", owner.PID)
+	attachment, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +313,7 @@ func TestPortPublicationRequiresNewACKAndDetectsExternalEnvironmentChanges(t *te
 	ackState(t, m, attachment.SessionID, r, false)
 	loadedState(t, m, attachment.SessionID, 7890)
 	ep.Port = 8899
-	if err = m.PublishEndpoint(ep); err != nil {
+	if err = m.PublishEndpoint(t.Context(), ep); err != nil {
 		t.Fatal(err)
 	}
 	s, err := m.Current()
@@ -277,8 +334,16 @@ func TestPortPublicationRequiresNewACKAndDetectsExternalEnvironmentChanges(t *te
 	}
 	ackState(t, m, attachment.SessionID, r, true)
 	s, err = m.Current()
-	if err != nil || s.State != "error" || s.Detail == "" {
+	if err != nil || s.State != "error" || !s.HookConfirmed || s.Detail == "" || s.Diagnostic == nil {
 		t.Fatalf("failed hook acknowledgment was treated as a user edit: %+v %v", s, err)
+	}
+	// A damaged receipt does not establish that the shell executed the request.
+	if err := atomicFile(filepath.Join(m.sessionDir(attachment.SessionID), "ack"), []byte("1 damaged 0 0 0 0 -\n")); err != nil {
+		t.Fatal(err)
+	}
+	s, err = m.Current()
+	if err != nil || s.State != "error" || s.HookConfirmed || s.Diagnostic == nil || s.Revision == 0 || strings.Contains(s.Detail, "damaged") {
+		t.Fatalf("invalid receipt was treated as a failed hook or exposed its contents: %+v %v", s, err)
 	}
 }
 
@@ -308,14 +373,14 @@ func TestAuthenticatedSessionFollowsCredentialChangesOnSamePort(t *testing.T) {
 	if err := m.Set(true, ep); err != nil {
 		t.Fatal(err)
 	}
-	attachment, err := m.Attach("bash", owner.PID)
+	attachment, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	loadedState(t, m, attachment.SessionID, ep.Port)
 	ackState(t, m, attachment.SessionID, Request{Revision: 1}, false)
-	if s, err := m.Current(); err != nil || s.State != "pending" || s.ActivationCommand == "" {
-		t.Fatal("already-open shell with older functions needs to source the updated hook")
+	if s, err := m.Current(); err != nil || s.State != "enabling" || s.Applied {
+		t.Fatalf("proxy enabled before authenticated acknowledgment: %+v %v", s, err)
 	}
 	checkApplied := func(user *url.Userinfo) {
 		t.Helper()
@@ -351,7 +416,7 @@ func TestAuthenticatedSessionFollowsCredentialChangesOnSamePort(t *testing.T) {
 	if value, err := m.HookUserinfo(ep.Port, oldHash); value != "" || err == nil {
 		t.Fatal("stale endpoint resolved a replacement credential")
 	}
-	if err := m.PublishEndpoint(ep); err != nil {
+	if err := m.PublishEndpoint(t.Context(), ep); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := m.Current(); err != nil || s.State != "enabling" || !s.Desired {
@@ -380,7 +445,7 @@ func TestCorruptStateDoesNotCreateDisableRequestOrConsumeIntent(t *testing.T) {
 	if err := m.Set(true, ep); err != nil {
 		t.Fatal(err)
 	}
-	a, err := m.Attach("bash", owner.PID)
+	a, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +476,7 @@ func TestUninstallWaitsForCurrentShellRestorationACK(t *testing.T) {
 	if err := m.Set(true, Endpoint{Host: "127.0.0.1", Port: 7890}); err != nil {
 		t.Fatal(err)
 	}
-	a, err := m.Attach("bash", owner.PID)
+	a, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +541,7 @@ func TestLoadedOtherTerminalKeepsWorkingAfterUninstall(t *testing.T) {
 	if err := m.Set(true, ep); err != nil {
 		t.Fatal(err)
 	}
-	a, err := m.Attach("bash", one.PID)
+	a, err := m.Attach("bash", one.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +553,7 @@ func TestLoadedOtherTerminalKeepsWorkingAfterUninstall(t *testing.T) {
 	if err = m.FinalizeAttach(a.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	b, err := n.Attach("bash", two.PID)
+	b, err := n.Attach("bash", two.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +596,7 @@ func TestGCRetainsLiveSessionsAndExpiresDeadOrOldPending(t *testing.T) {
 	if err := jsonFile(m.pendingPath(owner), p); err != nil {
 		t.Fatal(err)
 	}
-	a, err := m.Attach("bash", owner.PID)
+	a, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +660,7 @@ func TestProtocolRejectsMalformedRecords(t *testing.T) {
 			t.Fatalf("accepted %q", value)
 		}
 	}
-	for _, value := range []string{"", "1 0 1 7890 0 0", "1 1 1 65536 0 0", "1 1 1 7890 3 0", "1 1 1 7890 0 256"} {
+	for _, value := range []string{"", "1 1 1 7890 0 0", "1 1 1 7890 0 0 bad", "1 0 1 7890 0 0 -", "1 1 1 65536 0 0 -", "1 1 1 7890 3 0 -", "1 1 1 7890 0 256 -"} {
 		if _, err := parseACK([]byte(value)); err == nil {
 			t.Fatalf("accepted %q", value)
 		}
@@ -646,7 +711,7 @@ func TestNewRejectsLinebreakInFramedIntegrationPaths(t *testing.T) {
 func TestGCRemovesInterruptedSessionTemporariesAndPreservesUnknownFiles(t *testing.T) {
 	owner := testOwner(100)
 	m := stateManager(t, owner)
-	a, err := m.Attach("bash", owner.PID)
+	a, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -661,7 +726,7 @@ func TestGCRemovesInterruptedSessionTemporariesAndPreservesUnknownFiles(t *testi
 		t.Fatalf("interrupted temporaries prevented cleanup: %v", err)
 	}
 	m.alive = func(Identity) bool { return true }
-	a, err = m.Attach("bash", owner.PID)
+	a, err = m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +767,7 @@ func TestDisablingMixedListenerRestoresOnlyItsTerminalSessions(t *testing.T) {
 	if err := m.Set(true, endpoint); err != nil {
 		t.Fatal(err)
 	}
-	id, err := m.Attach("bash", owner.PID)
+	id, err := m.Attach("bash", owner.PID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +775,7 @@ func TestDisablingMixedListenerRestoresOnlyItsTerminalSessions(t *testing.T) {
 	if err != nil || !request.Enabled {
 		t.Fatal("session was not enabled", err)
 	}
-	if err := m.PublishEndpoint(Endpoint{Namespace: "other", Host: endpoint.Host}); err != nil {
+	if err := m.PublishEndpoint(t.Context(), Endpoint{Namespace: "other", Host: endpoint.Host}); err != nil {
 		t.Fatal(err)
 	}
 	current, err := m.readRequest(id.SessionID)
@@ -718,7 +783,7 @@ func TestDisablingMixedListenerRestoresOnlyItsTerminalSessions(t *testing.T) {
 		t.Fatal("another instance disabled the shell", err)
 	}
 	endpoint.Port = 0
-	if err := m.PublishEndpoint(endpoint); err != nil {
+	if err := m.PublishEndpoint(t.Context(), endpoint); err != nil {
 		t.Fatal(err)
 	}
 	current, err = m.readRequest(id.SessionID)
@@ -736,7 +801,7 @@ func TestNewTerminalDefaultWaitsForItsInstanceAndHonorsExplicitOff(t *testing.T)
 		if enabled {
 			namespace = ep.Namespace
 		}
-		session, err := m.AttachWithDefault("bash", owner.PID, namespace)
+		session, err := m.Attach("bash", owner.PID, namespace)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -749,7 +814,7 @@ func TestNewTerminalDefaultWaitsForItsInstanceAndHonorsExplicitOff(t *testing.T)
 			}
 		}
 		check(enabled, 0)
-		if err := m.PublishEndpoint(ep); err != nil {
+		if err := m.PublishEndpoint(t.Context(), ep); err != nil {
 			t.Fatal(err)
 		}
 		check(enabled, 0)
@@ -787,6 +852,7 @@ func TestSessionMarkerRejectsInvalidAndInheritedState(t *testing.T) {
 		wantError    bool
 	}{
 		{"empty", "", true},
+		{"missing PID", id, true},
 		{"inherited without state", "200:" + id, false},
 		{"matching PID without state", "100:" + id, true},
 		{"invalid PID", "+100:" + id, true},
