@@ -29,15 +29,8 @@ import (
 )
 
 func main() {
-	// A user-scope operation may restart the core. Hand the detached child
-	// to the colocated product, preserving its startup gate and environment.
-	if len(os.Args) > 1 && os.Args[1] == "__service" && os.Geteuid() != 0 {
-		exe, err := os.Executable()
-		if err == nil {
-			err = syscall.Exec(filepath.Join(filepath.Dir(exe), "lazyclash"), os.Args, os.Environ())
-		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	if len(os.Args) > 1 && (os.Args[1] == "__tun" || os.Args[1] == "__service") {
+		os.Exit(cli.Run("", "", os.Args[1:]))
 	}
 	home := flag.String("home", "", "Dedicated test data directory")
 	name := flag.String("service-name", "", "Dedicated test service")
@@ -86,6 +79,14 @@ func output[T any](v T, err error) error {
 
 func run(ctx context.Context, a *app.App, args []string) error {
 	switch args[0] {
+	case "generation-stats":
+		if len(args) == 1 {
+			stats, err := a.GenerationStats(ctx)
+			if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+				return fmt.Errorf("cannot inspect configuration generations: %w", pathErr.Err)
+			}
+			return output(stats, err)
+		}
 	case "upgrade-local":
 		if len(args) == 2 {
 			return upgradeLocal(ctx, a, args[1])
@@ -135,15 +136,25 @@ func run(ctx context.Context, a *app.App, args []string) error {
 		if len(args) == 2 {
 			return a.SetMode(ctx, args[1])
 		}
-	case "autostart":
-		if len(args) == 2 && (args[1] == "enable" || args[1] == "disable") {
-			return a.SetAutostart(ctx, args[1] == "enable")
-		}
 	case "tun":
 		if len(args) == 2 && args[1] == "off" {
 			return a.SetTUN(ctx, false)
 		}
-		if len(args) == 5 && args[1] == "on" && args[2] == "--scope" && args[3] == "host" && args[4] == "--confirm-host" {
+		if len(args) == 2 && (args[1] == "grant" || args[1] == "revoke") && os.Geteuid() != 0 {
+			snapshot, err := a.Snapshot(ctx)
+			if err != nil {
+				return err
+			}
+			cmd, err := a.TUNAuthorization(ctx, args[1] == "revoke", snapshot.TUNReview())
+			if err != nil || cmd == nil {
+				return err
+			}
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			return cmd.Run()
+		}
+		if len(args) == 5 && args[1] == "on" && args[2] == "--scope" &&
+			(os.Geteuid() == 0 && args[3] == "host" && args[4] == "--confirm-host" ||
+				os.Geteuid() != 0 && args[3] == "uid" && args[4] == "--confirm-uid") {
 			return a.SetTUN(ctx, true)
 		}
 	case "profile":
