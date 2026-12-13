@@ -101,7 +101,7 @@ func (b *Builtin) Inspect(ctx context.Context) (Status, error) {
 	} else if err != nil {
 		return st, err
 	}
-	reg, _, err := b.registration(true)
+	reg, _, err := b.registration()
 	if err != nil {
 		return st, err
 	}
@@ -173,9 +173,6 @@ func (b *Builtin) actionCmd(action string) *exec.Cmd {
 }
 
 func (b *Builtin) runHook(ctx context.Context, action, token string) error {
-	if b.ServiceScope() != System {
-		return nil
-	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	cmd := b.actionCmd(action)
@@ -341,7 +338,7 @@ func (b *Builtin) Action(ctx context.Context, action string) error {
 		return err
 	}
 	defer unlock()
-	reg, _, err := b.registration(action == "stop")
+	reg, _, err := b.registration()
 	if err != nil {
 		return err
 	}

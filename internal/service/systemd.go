@@ -4,7 +4,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,7 +62,6 @@ type Status struct {
 type Systemd struct {
 	Name             string
 	Scope            Scope
-	TUN              bool
 	Lifecycle        string
 	Home             string
 	UnitDir          string
@@ -183,6 +181,30 @@ func (s *Systemd) CheckPersistent(ctx context.Context) error {
 		return diagnostic.New("diagnostic.service.linger", "persistent user service requires linger; run loginctl enable-linger %d (administrator authorization may be required), then retry", os.Getuid())
 	}
 	return nil
+}
+
+// LingerAuthorization prepares an interactive loginctl command only for
+// this account. A nil command means another session already enabled linger.
+// SetAutostart still checks logind again before recording any new intent.
+func (s *Systemd) LingerAuthorization(ctx context.Context) (*exec.Cmd, error) {
+	if s.Scope != User || CurrentScope() != User || os.Getuid() != os.Geteuid() {
+		return nil, errors.New("linger requires the current user")
+	}
+	status, err := s.Inspect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if status.EnableState != "disabled" || !status.LingerKnown {
+		return nil, errors.New("cannot confirm service or linger state")
+	}
+	if status.Linger {
+		return nil, nil
+	}
+	path, err := syscmd.LookPath("loginctl")
+	if err != nil {
+		return nil, err
+	}
+	return exec.CommandContext(ctx, path, "enable-linger", strconv.Itoa(os.Getuid())), nil
 }
 
 func (s *Systemd) linger(ctx context.Context) (known, enabled bool) {
@@ -336,8 +358,6 @@ func (s *Systemd) BackendName() string { return SystemdBackend }
 
 func (s *Systemd) ServiceScope() Scope { return s.scope() }
 
-func (s *Systemd) BindTUN(enabled bool) { s.TUN = enabled }
-
 func (s *Systemd) Account() string { return serviceAccount(s.Name) }
 
 func (s *Systemd) Identity() (int, int, error) { return ServiceIdentity(s.Name) }
@@ -367,19 +387,24 @@ func (s *Systemd) content(bin, config, data string) (string, error) {
 	if scope == System {
 		target = "multi-user.target"
 		content += "User=" + s.Account() + "\nGroup=" + s.Account() + "\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\nReadWritePaths=" + paths[2] + "\nCapabilityBoundingSet=\nAmbientCapabilities=\n"
-		if s.TUN {
-			content += "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW\nAmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW\n"
+	}
+	if s.Lifecycle != "" {
+		lifecycle, err := quoteArg(s.Lifecycle)
+		if err != nil {
+			return "", err
 		}
-		if s.Lifecycle != "" {
-			lifecycle, err := quoteArg(s.Lifecycle)
-			if err != nil {
-				return "", err
-			}
-			home, err := quoteArg(s.Home)
-			if err != nil {
-				return "", err
-			}
-			content += "ExecStartPre=+:" + lifecycle + " __service prepare --home " + home + " --service-name " + s.Name + "\nExecStartPost=+:" + lifecycle + " __service ready --home " + home + " --service-name " + s.Name + "\nExecStopPost=+:" + lifecycle + " __service cleanup --home " + home + " --service-name " + s.Name + "\n"
+		home, err := quoteArg(s.Home)
+		if err != nil {
+			return "", err
+		}
+		prefix := ":"
+		if scope == System {
+			// The hooks verify root-owned installation state. The core itself
+			// always runs as the dedicated account, including while TUN is on.
+			prefix = "+:"
+		}
+		for _, hook := range [][2]string{{"ExecStartPre", "prepare"}, {"ExecStartPost", "ready"}, {"ExecStopPost", "cleanup"}} {
+			content += hook[0] + "=" + prefix + lifecycle + " __service " + hook[1] + " --home " + home + " --service-name " + s.Name + "\n"
 		}
 	}
 	return content + "\n[Install]\nWantedBy=" + target + "\n", nil
@@ -503,17 +528,24 @@ func verifyFile(path, expected string) error {
 // RemoveOwned removes only this installation's unit. It is safe to call after
 // an unsuccessful Install which left no unit. No process is stopped.
 func (s *Systemd) RemoveOwned(ctx context.Context, bin, config, data string) error {
+	registration, err := s.Registration()
+	if err != nil || registration.Identity == "" {
+		return err
+	}
+	return s.RemoveRegistered(ctx, bin, config, data, registration)
+}
+
+// RemoveRegistered keeps the uninstall transaction's original identity across
+// manager queries, even if a new unit with the same contents appears.
+func (s *Systemd) RemoveRegistered(ctx context.Context, bin, config, data string, registration Registration) error {
 	if err := s.Verify(ctx, bin, config, data); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
 		return err
 	}
 	expected, err := s.content(bin, config, data)
 	if err != nil {
 		return err
 	}
-	return s.remove(ctx, expected)
+	return s.remove(ctx, expected, registration)
 }
 
 // Remove rolls back only a unit created by Install on this Systemd instance.
@@ -522,34 +554,29 @@ func (s *Systemd) Remove(ctx context.Context) error {
 	if s.installedContent == "" {
 		return diagnostic.New("diagnostic.service.noInstalledUnit", "no service unit was installed by this operation")
 	}
-	return s.remove(ctx, s.installedContent)
+	registration, err := s.Registration()
+	if err != nil || registration.Identity == "" {
+		return err
+	}
+	return s.remove(ctx, s.installedContent, registration)
 }
 
-func (s *Systemd) remove(ctx context.Context, expected string) error {
+func (s *Systemd) remove(ctx context.Context, expected string, registration Registration) error {
 	name, err := s.unit()
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(s.UnitDir, name)
-	if err := verifyFile(path, expected); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+	check := func() error {
+		if err := s.checkStoppedForRemoval(ctx, name, "loaded"); err != nil {
+			return err
 		}
-		return err
+		if err := verifyFile(path, expected); err != nil {
+			return err
+		}
+		return registration.check(s.Registration())
 	}
-	status, err := s.Inspect(ctx)
-	if err != nil {
-		return diagnostic.New("diagnostic.service.checkRemoval", "check service before removal: %w", err)
-	}
-	if status.PID != 0 {
-		return diagnostic.New("diagnostic.service.ownsProcess", "service still owns a process; refusing to remove its installation")
-	}
-	switch status.State {
-	case "inactive", "failed", "not-found":
-	default:
-		return diagnostic.New("diagnostic.service.activeRemoval", "service is running or changing state; refusing to remove its installation")
-	}
-	if err := ctx.Err(); err != nil {
+	if err := check(); err != nil {
 		return err
 	}
 	// Remove activation links before deleting the owned definition. Leaving a
@@ -558,17 +585,15 @@ func (s *Systemd) remove(ctx context.Context, expected string) error {
 	if _, err := s.command(ctx, "systemctl", "--user", "disable", name); err != nil {
 		return diagnostic.New("diagnostic.service.disableRemoval", "disable activation before removing service: %w", err)
 	}
-	if err := verifyFile(path, expected); err != nil {
+	// A manual start or replacement during disable must preserve the unit.
+	if err := check(); err != nil {
 		return err
 	}
 	if err := os.Remove(path); err != nil {
 		return diagnostic.New("diagnostic.service.removeUnit", "remove service unit: %w", err)
 	}
 	s.installedContent = ""
-	if _, err := s.command(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
-		return diagnostic.New("diagnostic.service.reloadRemoval", "reload after service removal: %w", err)
-	}
-	return nil
+	return s.ReloadRemoved(ctx)
 }
 
 func (s *Systemd) Action(ctx context.Context, action string) error {
@@ -605,8 +630,8 @@ func (s *Systemd) Action(ctx context.Context, action string) error {
 	return nil
 }
 
-// ResetFailedOwned lets rollback recover from a crashing new binary exhausting
-// systemd's start limit. It applies only to the exact managed unit.
+// ResetFailedOwned clears the start limit and restart counter on this unit only.
+// It is used during rollback and for explicit starts after ownership checks.
 func (s *Systemd) ResetFailedOwned(ctx context.Context, bin, config, data string) error {
 	if err := s.Verify(ctx, bin, config, data); err != nil {
 		return err
@@ -616,67 +641,9 @@ func (s *Systemd) ResetFailedOwned(ctx context.Context, bin, config, data string
 		return err
 	}
 	if _, err := s.command(ctx, "systemctl", "--user", "reset-failed", name); err != nil {
-		return diagnostic.New("diagnostic.service.resetFailed", "reset failed state before service recovery: %w", err)
+		return diagnostic.New("diagnostic.service.resetFailed", "reset systemd service failure and start counters: %w", err)
 	}
 	return nil
-}
-
-// SetTUNPolicy updates only an exactly owned unit and never starts it.
-func (s *Systemd) SetTUNPolicy(ctx context.Context, enabled bool, bin, config, data string) error {
-	if s.Scope != System {
-		if enabled {
-			return fmt.Errorf("TUN requires root's system service")
-		}
-		return nil
-	}
-	if s.TUN == enabled {
-		return nil
-	}
-	if err := s.Verify(ctx, bin, config, data); err != nil {
-		return err
-	}
-	old, err := s.content(bin, config, data)
-	if err != nil {
-		return err
-	}
-	previous := s.TUN
-	s.TUN = enabled
-	next, err := s.content(bin, config, data)
-	if err != nil {
-		s.TUN = previous
-		return err
-	}
-	path := filepath.Join(s.UnitDir, s.Name+".service")
-	if err := store.Replace(path, []byte(next), []byte(old), 0600); err != nil {
-		s.TUN = previous
-		return err
-	}
-	if _, err := s.command(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
-		s.TUN = previous
-		undo := store.Replace(path, []byte(old), []byte(next), 0600)
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, reload := s.command(cleanup, "systemctl", "--user", "daemon-reload")
-		return errors.Join(err, undo, reload)
-	}
-	return nil
-}
-
-// VerifyForStop identifies either complete managed policy without trusting a
-// possibly damaged configuration. Stop must remain possible during recovery.
-func (s *Systemd) VerifyForStop(ctx context.Context, bin, config, data string) error {
-	if s.Scope != System {
-		return s.Verify(ctx, bin, config, data)
-	}
-	original := s.TUN
-	for _, enabled := range []bool{original, !original} {
-		s.TUN = enabled
-		if err := s.Verify(ctx, bin, config, data); err == nil {
-			return nil
-		}
-	}
-	s.TUN = original
-	return s.Verify(ctx, bin, config, data)
 }
 
 // SetEnabled changes only boot/login activation; it never starts or stops the

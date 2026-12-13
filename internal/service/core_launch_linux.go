@@ -46,7 +46,7 @@ func ConfigureCoreLauncher(cmd *exec.Cmd, scope Scope) error {
 // ExecSupervisedCore is called in the disposable launch process. Linux mount,
 // capability and parent-death settings are per thread, so this goroutine must
 // stay on its OS thread through exec. On error that thread exits with it.
-func ExecSupervisedCore(scope Scope, uid, gid int, tun bool, bin, config, data string) error {
+func ExecSupervisedCore(scope Scope, uid, gid int, bin, config, data string) error {
 	parent, err := strconv.Atoi(os.Getenv("LAZYCLASH_SUPERVISOR_PID"))
 	if err != nil || parent <= 1 || os.Getppid() != parent {
 		return errors.New("core launcher lost its supervisor")
@@ -58,8 +58,8 @@ func ExecSupervisedCore(scope Scope, uid, gid int, tun bool, bin, config, data s
 	if scope != CurrentScope() || !dedicatedID(uid) || (scope == System && !dedicatedID(gid)) {
 		return errors.New("invalid core execution identity")
 	}
-	if scope == User && (tun || uid != os.Geteuid() || gid != os.Getegid()) {
-		return errors.New("user proxy requires the current identity and disabled TUN")
+	if scope == User && (uid != os.Geteuid() || gid != os.Getegid()) {
+		return errors.New("user proxy requires the current identity")
 	}
 	if err := mihomo.SafeExecutable(bin); err != nil {
 		return err
@@ -74,7 +74,7 @@ func ExecSupervisedCore(scope Scope, uid, gid int, tun bool, bin, config, data s
 		if err := isolateCoreFilesystem(data); err != nil {
 			return fmt.Errorf("protect the core filesystem in a private mount namespace: %w", err)
 		}
-		if err := dropCorePrivileges(uid, gid, tun); err != nil {
+		if err := dropCorePrivileges(uid, gid); err != nil {
 			return fmt.Errorf("enter the dedicated core identity: %w", err)
 		}
 	}
@@ -96,11 +96,7 @@ func ExecSupervisedCore(scope Scope, uid, gid int, tun bool, bin, config, data s
 	return unix.Exec(bin, []string{bin, "-d", data, "-f", config}, env)
 }
 
-func dropCorePrivileges(uid, gid int, tun bool) error {
-	var mask uint32
-	if tun {
-		mask = 1<<unix.CAP_NET_ADMIN | 1<<unix.CAP_NET_RAW
-	}
+func dropCorePrivileges(uid, gid int) error {
 	// Probe the kernel's capability range rather than assuming a fixed upper
 	// bound from the headers used to build this executable.
 	for cap := uintptr(0); ; cap++ {
@@ -111,21 +107,10 @@ func dropCorePrivileges(uid, gid int, tun bool) error {
 		if err != nil {
 			return err
 		}
-		if mask&(uint32(1)<<cap) != 0 {
-			if present == 0 {
-				return errors.New("host is missing a required TUN capability")
-			}
-			continue
-		}
 		if present != 0 {
 			if err := unix.Prctl(unix.PR_CAPBSET_DROP, cap, 0, 0, 0); err != nil {
 				return err
 			}
-		}
-	}
-	if tun {
-		if err := unix.Prctl(unix.PR_SET_KEEPCAPS, 1, 0, 0, 0); err != nil {
-			return err
 		}
 	}
 	if err := unix.Setgroups(nil); err != nil {
@@ -138,16 +123,9 @@ func dropCorePrivileges(uid, gid int, tun bool) error {
 		return err
 	}
 	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	caps := [2]unix.CapUserData{{Effective: mask, Permitted: mask, Inheritable: mask}, {}}
+	var caps [2]unix.CapUserData
 	if err := unix.Capset(&header, &caps[0]); err != nil {
 		return err
-	}
-	if tun {
-		for _, cap := range []uintptr{unix.CAP_NET_ADMIN, unix.CAP_NET_RAW} {
-			if err := unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_RAISE, cap, 0, 0); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }

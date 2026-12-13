@@ -302,7 +302,7 @@ func TestRemoveOwnedAllowsAbsentAndRemovesExactUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.run = func(context.Context, string, ...string) ([]byte, error) {
-		return []byte("FragmentPath=" + path + "\nDropInPaths=\nLoadState=loaded\nActiveState=inactive\n"), nil
+		return []byte("FragmentPath=" + path + "\nDropInPaths=\nLoadState=loaded\nActiveState=inactive\nMainPID=0\n"), nil
 	}
 	if err := s.Remove(context.Background()); err == nil {
 		t.Fatal("unrelated operation could remove unit")
@@ -328,7 +328,7 @@ func TestRemoveOwnedPreservesRunningOrTransitioningService(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
-				return []byte("FragmentPath=" + path + "\nDropInPaths=\nLoadState=loaded\nActiveState=" + state + "\n"), nil
+				return []byte("FragmentPath=" + path + "\nDropInPaths=\nLoadState=loaded\nActiveState=" + state + "\nMainPID=0\n"), nil
 			}
 			if err := s.RemoveOwned(context.Background(), "/mihomo", "/config", "/data"); err == nil {
 				t.Fatal("removed service which could still own a process")
@@ -515,5 +515,51 @@ func TestRemoveOwnedClearsActivationBeforeDeletingUnit(t *testing.T) {
 				t.Fatalf("unit was not preserved/removed correctly: %v", statErr)
 			}
 		})
+	}
+}
+
+func TestLingerAuthorizationOnlyPreparesCurrentUserCommand(t *testing.T) {
+	s, calls := testManager(t)
+	s.Scope = System
+	if cmd, err := s.LingerAuthorization(t.Context()); err == nil || cmd != nil || len(*calls) != 0 {
+		t.Fatal("system manager must never request linger")
+	}
+	s.Scope = User
+	if CurrentScope() != User {
+		if cmd, err := s.LingerAuthorization(t.Context()); err == nil || cmd != nil || len(*calls) != 0 {
+			t.Fatal("root must not request linger for a user unit")
+		}
+		return
+	}
+	unit, linger := "disabled", "unknown"
+	s.run = func(_ context.Context, command string, args ...string) ([]byte, error) {
+		if command == "systemctl" {
+			return []byte("LoadState=loaded\nUnitFileState=" + unit + "\n"), nil
+		}
+		if command != "loginctl" || args[0] != "show-user" {
+			t.Fatalf("unexpected mutation during preparation: %s %v", command, args)
+		}
+		return []byte("Linger=" + linger + "\n"), nil
+	}
+	if cmd, err := s.LingerAuthorization(t.Context()); err == nil || cmd != nil {
+		t.Fatal("unknown linger state must fail closed")
+	}
+	linger = "yes"
+	if cmd, err := s.LingerAuthorization(t.Context()); err != nil || cmd != nil {
+		t.Fatal("already enabled linger must skip authorization")
+	}
+	unit, linger = "enabled", "no"
+	if cmd, err := s.LingerAuthorization(t.Context()); err == nil || cmd != nil {
+		t.Fatal("changed activation state must invalidate the request")
+	}
+	if _, err := os.Stat("/usr/bin/loginctl"); err != nil {
+		t.Skip("loginctl not installed")
+	}
+	unit = "disabled"
+	t.Setenv("PATH", t.TempDir())
+	cmd, err := s.LingerAuthorization(t.Context())
+	if err != nil || cmd == nil || !filepath.IsAbs(cmd.Path) || filepath.Base(cmd.Path) != "loginctl" ||
+		!reflect.DeepEqual(cmd.Args[1:], []string{"enable-linger", strconv.Itoa(os.Getuid())}) || cmd.Process != nil {
+		t.Fatalf("unexpected authorization command: %v, %v", cmd, err)
 	}
 }

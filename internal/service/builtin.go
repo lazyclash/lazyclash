@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync/atomic"
 	"syscall"
 
 	"github.com/nelvko/lazyclash/internal/store"
@@ -18,7 +17,6 @@ import (
 
 type Builtin struct {
 	Home, Name string
-	tun        atomic.Bool
 }
 
 func NewBuiltin(home, name string) *Builtin    { return &Builtin{Home: home, Name: name} }
@@ -28,14 +26,12 @@ func (b *Builtin) Identity() (int, int, error) { return ServiceIdentity(b.Name) 
 func (b *Builtin) PrepareIdentity(ctx context.Context) error {
 	return PrepareServiceIdentity(ctx, b.Name)
 }
-func (b *Builtin) BindTUN(enabled bool) { b.tun.Store(enabled) }
 
 type builtinRegistration struct {
 	Instance string `json:"instance"`
 	Home     string `json:"home"`
 	Name     string `json:"service"`
 	Scope    Scope  `json:"scope"`
-	TUN      bool   `json:"tun"`
 }
 
 func (b *Builtin) dir() string              { return filepath.Join(b.Home, "builtin-service") }
@@ -125,10 +121,10 @@ func (b *Builtin) expected(bin, config, data string) (builtinRegistration, error
 	if id.Backend != BuiltinBackend {
 		return builtinRegistration{}, errors.New("installation belongs to a different service manager")
 	}
-	return builtinRegistration{Instance: id.ID, Home: b.Home, Name: b.Name, Scope: b.ServiceScope(), TUN: b.tun.Load()}, nil
+	return builtinRegistration{Instance: id.ID, Home: b.Home, Name: b.Name, Scope: b.ServiceScope()}, nil
 }
 
-func (b *Builtin) registration(allowEitherPolicy bool) (builtinRegistration, []byte, error) {
+func (b *Builtin) registration() (builtinRegistration, []byte, error) {
 	raw, err := b.read(b.registrationPath())
 	if err != nil {
 		return builtinRegistration{}, nil, err
@@ -141,11 +137,8 @@ func (b *Builtin) registration(allowEitherPolicy bool) (builtinRegistration, []b
 	if json.Unmarshal(raw, &actual) != nil {
 		return builtinRegistration{}, nil, errors.New("invalid builtin service registration")
 	}
-	if allowEitherPolicy && expected.Scope == System {
-		expected.TUN = actual.TUN
-	}
 	canonical, _ := json.Marshal(expected)
-	if !bytes.Equal(canonical, raw) || (actual.Scope != System && actual.TUN) {
+	if !bytes.Equal(canonical, raw) {
 		return builtinRegistration{}, nil, errors.New("builtin service registration differs from the installed instance")
 	}
 	return actual, raw, nil
@@ -158,9 +151,6 @@ func (b *Builtin) Install(ctx context.Context, bin, config, data string) error {
 	expected, err := b.expected(bin, config, data)
 	if err != nil {
 		return err
-	}
-	if expected.TUN && expected.Scope != System {
-		return errors.New("host TUN requires a system instance")
 	}
 	if err := b.privateDir(true); err != nil {
 		return err
@@ -176,28 +166,19 @@ func (b *Builtin) Verify(ctx context.Context, bin, config, data string) error {
 	if _, err := b.expected(bin, config, data); err != nil {
 		return err
 	}
-	_, _, err := b.registration(false)
+	_, _, err := b.registration()
 	return err
 }
 
-func (b *Builtin) VerifyForStop(ctx context.Context, bin, config, data string) error {
-	if err := ctx.Err(); err != nil {
+func (b *Builtin) RemoveOwned(ctx context.Context, bin, config, data string) error {
+	registration, err := b.Registration()
+	if err != nil || registration.Identity == "" {
 		return err
 	}
-	if _, err := b.expected(bin, config, data); err != nil {
-		return err
-	}
-	reg, _, err := b.registration(true)
-	if err == nil {
-		b.tun.Store(reg.TUN)
-	}
-	return err
+	return b.RemoveRegistered(ctx, bin, config, data, registration)
 }
 
-func (b *Builtin) SetTUNPolicy(ctx context.Context, enabled bool, bin, config, data string) error {
-	if enabled && b.ServiceScope() != System {
-		return errors.New("host TUN requires a system instance")
-	}
+func (b *Builtin) RemoveRegistered(ctx context.Context, bin, config, data string, registration Registration) error {
 	if err := b.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
@@ -206,50 +187,11 @@ func (b *Builtin) SetTUNPolicy(ctx context.Context, enabled bool, bin, config, d
 		return err
 	}
 	defer unlock()
-	reg, old, err := b.registration(false)
+	reg, old, err := b.registration()
 	if err != nil {
 		return err
 	}
-	if reg.TUN == enabled {
-		return nil
-	}
-	if err := b.recoverLocked(ctx, reg); err != nil {
-		return err
-	}
-	state, err := b.Inspect(ctx)
-	if err != nil {
-		return err
-	}
-	if state.PID != 0 || state.SupervisorPID != 0 {
-		return errors.New("stop the builtin service before changing TUN permissions")
-	}
-	reg.TUN = enabled
-	next, _ := json.Marshal(reg)
-	if err := store.Replace(b.registrationPath(), next, old, 0600); err != nil {
-		return err
-	}
-	b.BindTUN(enabled)
-	return nil
-}
-
-func (b *Builtin) RemoveOwned(ctx context.Context, bin, config, data string) error {
-	_, err := b.read(b.registrationPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err = b.VerifyForStop(ctx, bin, config, data); err != nil {
-		return err
-	}
-	unlock, err := store.Lock(ctx, b.dir())
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	reg, old, err := b.registration(true)
-	if err != nil {
+	if err := registration.check(b.Registration()); err != nil {
 		return err
 	}
 	if err := b.recoverLocked(ctx, reg); err != nil {
@@ -263,10 +205,16 @@ func (b *Builtin) RemoveOwned(ctx context.Context, bin, config, data string) err
 		return errors.New("builtin service is still running")
 	}
 	if raw, err := b.read(b.statePath()); err == nil {
+		if err := registration.check(b.Registration()); err != nil {
+			return err
+		}
 		if err := store.Remove(b.statePath(), raw); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := registration.check(b.Registration()); err != nil {
 		return err
 	}
 	// The directory's lock inode is retained across install/remove so waiting
@@ -285,7 +233,7 @@ func (b *Builtin) Recover(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	reg, _, err := b.registration(true)
+	reg, _, err := b.registration()
 	if err != nil {
 		return err
 	}

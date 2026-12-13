@@ -19,6 +19,7 @@ type builtinWatch struct {
 	service *Builtin
 	state   builtinState
 	raw     []byte
+	retries []time.Time
 }
 
 func (w *builtinWatch) save() error { return w.service.writeState(w.state, &w.raw) }
@@ -27,7 +28,7 @@ func (b *Builtin) Supervise(ctx context.Context) error {
 	if err := awaitLaunchFD(); err != nil {
 		return err
 	}
-	reg, _, err := b.registration(true)
+	reg, _, err := b.registration()
 	if err != nil {
 		return err
 	}
@@ -59,8 +60,24 @@ func (b *Builtin) Supervise(ctx context.Context) error {
 	return w.run(ctx)
 }
 
+// Each watch starts with a manual launch. Only retries after a failed
+// attempt count towards the limit, even if all launches happen in a minute.
+func (w *builtinWatch) allowLaunch(retry bool, now time.Time) bool {
+	if !retry {
+		return true
+	}
+	for len(w.retries) > 0 && now.Sub(w.retries[0]) >= time.Minute {
+		w.retries = w.retries[1:]
+	}
+	if len(w.retries) >= 5 {
+		return false
+	}
+	w.retries = append(w.retries, now)
+	w.state.Restarts++
+	return true
+}
+
 func (w *builtinWatch) run(ctx context.Context) error {
-	var launches []time.Time
 	var lastError error
 	for {
 		if ctx.Err() != nil {
@@ -73,17 +90,9 @@ func (w *builtinWatch) run(ctx context.Context) error {
 			lastError = err
 			break
 		}
-		now := time.Now()
-		for len(launches) > 0 && now.Sub(launches[0]) > time.Minute {
-			launches = launches[1:]
-		}
-		if len(launches) >= 5 {
+		if !w.allowLaunch(lastError != nil, time.Now()) {
 			w.state.Result = "start-limit-hit"
 			break
-		}
-		launches = append(launches, now)
-		if lastError != nil {
-			w.state.Restarts++
 		}
 		w.state.Invocation = newToken()
 		w.state.State = "activating"

@@ -11,6 +11,6 @@ func ConfigureCoreLauncher(*exec.Cmd, Scope) error {
 	return errors.New("builtin core launching requires Linux")
 }
 
-func ExecSupervisedCore(Scope, int, int, bool, string, string, string) error {
+func ExecSupervisedCore(Scope, int, int, string, string, string) error {
 	return errors.New("builtin core launching requires Linux")
 }

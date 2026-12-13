@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -36,6 +37,39 @@ func installBuiltinFixture(t *testing.T) *Builtin {
 	return b
 }
 
+func TestBuiltinLimitsOnlyAutomaticRetries(t *testing.T) {
+	var w builtinWatch
+	start := time.Now()
+	if !w.allowLaunch(false, start) || w.state.Restarts != 0 {
+		t.Fatal("initial launch counted as a retry")
+	}
+	for i := 1; i <= 5; i++ {
+		if !w.allowLaunch(true, start.Add(time.Duration(i)*2*time.Second)) {
+			t.Fatalf("retry %d rejected", i)
+		}
+	}
+	if w.allowLaunch(true, start.Add(time.Minute)) || w.state.Restarts != 5 {
+		t.Fatal("limit must run from the first retry, not the initial launch")
+	}
+	if !w.allowLaunch(true, start.Add(time.Minute+2*time.Second)) || w.state.Restarts != 6 {
+		t.Fatal("first retry should have expired")
+	}
+}
+
+func TestBuiltinRegistrationHasNoTUNPolicy(t *testing.T) {
+	b := installBuiltinFixture(t)
+	_, raw, err := b.registration()
+	if err != nil || strings.Contains(string(raw), `"tun":`) {
+		t.Fatalf("unexpected builtin permissions: %s %v", raw, err)
+	}
+	if err := os.WriteFile(b.registrationPath(), append(raw[:len(raw)-1], []byte(`,"tun":true}`)...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Verify(t.Context(), b.bin(), b.config(), b.data()); err == nil {
+		t.Fatal("accepted changed registration")
+	}
+}
+
 func TestBuiltinRefusesForeignRegistrationAndPreservesRuntimeTree(t *testing.T) {
 	b := installBuiltinFixture(t)
 	if err := b.Verify(t.Context(), b.bin(), b.config(), b.data()); err != nil {
@@ -47,7 +81,7 @@ func TestBuiltinRefusesForeignRegistrationAndPreservesRuntimeTree(t *testing.T) 
 	if err := b.Available(t.Context()); err == nil {
 		t.Fatal("existing registration reported available")
 	}
-	reg, old, err := b.registration(false)
+	reg, old, err := b.registration()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +152,7 @@ func TestBuiltinNeverLaunchesWithoutCommittedIdentity(t *testing.T) {
 
 func TestBuiltinCleanRecoveryAfterSupervisorDisappears(t *testing.T) {
 	b := installBuiltinFixture(t)
-	reg, _, err := b.registration(false)
+	reg, _, err := b.registration()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +182,7 @@ func TestBuiltinCleanRecoveryAfterSupervisorDisappears(t *testing.T) {
 
 func TestBuiltinPreservesRunInOtherNetworkNamespace(t *testing.T) {
 	b := installBuiltinFixture(t)
-	reg, _, err := b.registration(false)
+	reg, _, err := b.registration()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,4 +202,45 @@ func TestBuiltinPreservesRunInOtherNetworkNamespace(t *testing.T) {
 	if err != nil || string(raw) != string(original) {
 		t.Fatalf("changed foreign state: %v", err)
 	}
+}
+
+func TestBuiltinRemovalRechecksRegistrationAfterLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := installBuiltinFixture(t)
+		registration, err := b.Registration()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, original, err := b.registration()
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock, err := store.Lock(t.Context(), b.dir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan error, 1)
+		go func() {
+			result <- b.RemoveRegistered(t.Context(), b.bin(), b.config(), b.data(), registration)
+		}()
+		synctest.Wait()
+		select {
+		case err := <-result:
+			unlock()
+			t.Fatalf("removal bypassed the control lock: %v", err)
+		default:
+		}
+		// Publish an identical registration while removal waits for the lock.
+		err = store.Replace(b.registrationPath(), original, original, 0600)
+		unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := <-result; err == nil {
+			t.Fatal("removed the replacement registration")
+		}
+		if err := b.Verify(t.Context(), b.bin(), b.config(), b.data()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,56 +30,48 @@ func TestSystemScopeUsesSystemManagerWithoutLinger(t *testing.T) {
 	}
 }
 
-func TestSystemPolicyGrantsCapabilitiesOnlyForTUNAndRollsBackReload(t *testing.T) {
-	s, _ := testManager(t)
-	s.Scope = System
-	s.Home = "/var/lib/lazyclash/test"
-	s.Lifecycle = s.Home + "/installation/lazyclash"
-	bin, config, data := "/managed/mihomo", "/managed/current/config.yaml", "/managed/runtime"
-	if err := s.Install(t.Context(), bin, config, data); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(s.UnitDir, s.Name+".service")
-	original, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(original), "User="+s.Account()) || strings.Contains(string(original), "CAP_NET_ADMIN") || !strings.Contains(string(original), "WantedBy=multi-user.target") || !strings.Contains(string(original), "ExecStopPost=+:") {
-		t.Fatal("system proxy policy is incomplete")
-	}
-	failReload := false
-	s.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if args[0] == "daemon-reload" && failReload {
-			failReload = false
-			return nil, errors.New("reload failed")
+func TestBothManagersRunUnprivilegedAndKeepFixedLifecycleHooks(t *testing.T) {
+	for _, scope := range []Scope{User, System} {
+		s, _ := testManager(t)
+		s.Scope = scope
+		s.Home = "/var/lib/lazyclash/test"
+		s.Lifecycle = s.Home + "/installation/lazyclash"
+		bin, config, data := "/managed/mihomo", "/managed/current/config.yaml", "/managed/runtime"
+		if err := s.Install(t.Context(), bin, config, data); err != nil {
+			t.Fatal(err)
 		}
-		return []byte("FragmentPath=" + path + "\nDropInPaths=\nNeedDaemonReload=no\n"), nil
-	}
-	failReload = true
-	if err := s.SetTUNPolicy(t.Context(), true, bin, config, data); err == nil {
-		t.Fatal("failed reload accepted")
-	}
-	after, _ := os.ReadFile(path)
-	if s.TUN || string(after) != string(original) {
-		t.Fatal("failed capability reload not rolled back")
-	}
-	if err := s.SetTUNPolicy(t.Context(), true, bin, config, data); err != nil {
-		t.Fatal(err)
-	}
-	enabled, _ := os.ReadFile(path)
-	if !s.TUN || !strings.Contains(string(enabled), "AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW") {
-		t.Fatal("TUN policy missing capabilities")
-	}
-	// A fresh process can still stop a known TUN unit with damaged config.
-	s.TUN = false
-	if err := s.VerifyForStop(t.Context(), bin, config, data); err != nil || !s.TUN {
-		t.Fatalf("TUN stop ownership: %v", err)
-	}
-	if err := s.SetTUNPolicy(t.Context(), false, bin, config, data); err != nil {
-		t.Fatal(err)
-	}
-	after, _ = os.ReadFile(path)
-	if s.TUN || string(after) != string(original) {
-		t.Fatal("TUN disable did not restore bounded proxy policy")
+		path := filepath.Join(s.UnitDir, s.Name+".service")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unit := string(raw)
+		prefix := ":"
+		if scope == System {
+			prefix = "+:"
+			if !strings.Contains(unit, "User="+s.Account()) || !strings.Contains(unit, "WantedBy=multi-user.target") || !strings.Contains(unit, "CapabilityBoundingSet=\nAmbientCapabilities=\n") {
+				t.Fatal("missing dedicated system account or capability boundary")
+			}
+		}
+		for _, hook := range []string{"ExecStartPre", "ExecStartPost", "ExecStopPost"} {
+			if !strings.Contains(unit, hook+"="+prefix) {
+				t.Fatalf("bad %s hook scope for %s", hook, scope)
+			}
+		}
+		if strings.Contains(unit, "CAP_NET_") || !strings.Contains(unit, "NoNewPrivileges=true") {
+			t.Fatal("Mihomo gained network capabilities")
+		}
+		s.run = func(context.Context, string, ...string) ([]byte, error) {
+			return []byte("FragmentPath=" + path + "\nDropInPaths=\nNeedDaemonReload=no\n"), nil
+		}
+		if err := s.Verify(t.Context(), bin, config, data); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(raw, []byte("AmbientCapabilities=CAP_NET_ADMIN\n")...), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Verify(t.Context(), bin, config, data); err == nil {
+			t.Fatal("accepted privileged unit")
+		}
 	}
 }
