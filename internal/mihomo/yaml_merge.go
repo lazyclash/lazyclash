@@ -12,6 +12,9 @@ func mergeMapping(dst, src map[string]any) {
 
 func mergeValue(previous, override any) any {
 	switch value := override.(type) {
+	case dnsPolicy:
+		prior, _ := previous.(dnsPolicy)
+		return prior.merge(value)
 	case map[string]any:
 		if prior, ok := previous.(map[any]any); ok {
 			for key, child := range value {

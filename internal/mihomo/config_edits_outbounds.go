@@ -33,8 +33,8 @@ func applyConfigEdits(cfg map[string]any, edits ConfigEdits, view *ConfigEditVie
 			replaceOutboundEntries(cfg, "proxy-groups", groups.rows)
 		}
 		if view != nil {
-			view.BaseProxies, view.Proxies, view.ProxyEditorRows = proxies.base, proxies.rows, proxies.editor
-			view.BaseGroups, view.Groups, view.GroupEditorRows = groups.base, groups.rows, groups.editor
+			view.Proxies, view.ProxyEditorRows = proxies.rows, proxies.editor
+			view.Groups, view.GroupEditorRows = groups.rows, groups.editor
 			view.GroupMemberNames = outboundMemberNames(proxies.rows, groups.rows)
 		}
 	}
@@ -45,7 +45,6 @@ func applyConfigEdits(cfg map[string]any, edits ConfigEdits, view *ConfigEditVie
 }
 
 type outboundRows struct {
-	base   []OutboundRow
 	rows   []OutboundRow
 	editor []OutboundRow
 }
@@ -69,9 +68,6 @@ func prepareOutboundRows(cfg map[string]any, key, editKey string, edits []Outbou
 			return outboundRows{}, invalidEntryError(key, i)
 		}
 		row := OutboundRow{Name: name, Fields: fields, Source: view.source(key)}
-		if view != nil {
-			result.base = append(result.base, row)
-		}
 		index, edited := indexes[name]
 		if !edited {
 			result.rows = append(result.rows, row)

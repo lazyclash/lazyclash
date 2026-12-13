@@ -45,6 +45,9 @@ const (
 	EditSourceOverlay       EditSource = "profile-override"
 	EditSourceGlobalOverlay EditSource = "global-override"
 	EditSourceCustom        EditSource = "custom"
+	EditSourceSettings      EditSource = "settings"
+	EditSourceTUN           EditSource = "tun"
+	EditSourceTUNDefault    EditSource = "tun-default"
 )
 
 type RulePosition string
@@ -76,23 +79,26 @@ type EditNotice struct {
 	Message string
 }
 
-// ConfigEditView records the editable route definitions before and after edits.
+// FieldOwnership identifies the last YAML layer and the policy that wins.
+// Input is empty if the layer supplied no value. No configuration data is kept.
+type FieldOwnership struct {
+	Input, Effective EditSource
+}
+
+// ConfigEditView records the effective routes and their editable source anchors.
 // Fields may contain private configuration values and are only for inspection on demand.
 type ConfigEditView struct {
-	BaseRules        []RuleRow
 	Rules            []RuleRow
 	RuleEditorRows   []RuleRow // Effective order including suppressed source rows at their anchors.
-	BaseProxies      []OutboundRow
 	Proxies          []OutboundRow
 	ProxyEditorRows  []OutboundRow // Effective order with suppressed source anchors retained.
-	BaseGroups       []OutboundRow
 	Groups           []OutboundRow
 	GroupEditorRows  []OutboundRow // Effective order with suppressed source anchors retained.
 	GroupMemberNames []string
 	Notices          []EditNotice
-	Managed          []string
+	Managed          []string // Sorted authored override paths superseded by policy.
+	Ownership        map[string]FieldOwnership
 
-	overlay            map[string]EditSource
 	outboundReferences map[string][]OutboundReference
 }
 
@@ -164,8 +170,8 @@ func configEditsSize() error {
 }
 
 func (v *ConfigEditView) source(key string) EditSource {
-	if v != nil && v.overlay[key] != "" {
-		return v.overlay[key]
+	if v != nil && v.Ownership[key].Input != "" {
+		return v.Ownership[key].Input
 	}
 	return EditSourceBase
 }

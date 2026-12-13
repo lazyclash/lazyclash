@@ -162,13 +162,14 @@ ipv6: false
 		!reflect.DeepEqual(report.Managed, []string{"dns.listen", "ipv6", "mixed-port"}) {
 		t.Fatalf("missing instance precedence or managed-field report: %v", report.Managed)
 	}
-	if report.BaseRules[0].Source != EditSourceOverlay || report.Rules[0].Source != EditSourceCustom {
+	if len(report.RuleEditorRows) != 2 || report.RuleEditorRows[1].Source != EditSourceOverlay ||
+		report.Rules[0].Source != EditSourceCustom {
 		t.Fatal("missing rule provenance")
 	}
 	opts.Overrides = nil
 	opts.Base = []byte("rules: [MATCH]")
 	_, report, err = BuildWithReport(opts)
-	if err != nil || report.BaseRules[0].Source != EditSourceGlobalOverlay {
+	if err != nil || len(report.RuleEditorRows) != 2 || report.RuleEditorRows[1].Source != EditSourceGlobalOverlay {
 		t.Fatal("missing global rule provenance", err)
 	}
 }

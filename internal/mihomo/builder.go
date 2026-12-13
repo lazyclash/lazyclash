@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
@@ -25,6 +23,7 @@ type BuildOptions struct {
 	AccessRules        *AccessRules // nil uses the fresh instance policy.
 	Mode               string
 	General            GeneralSettings
+	DNSOverride        DNSOverride
 	TUN                bool
 	ServiceName        string
 }
@@ -48,7 +47,22 @@ func build(opts BuildOptions, report *ConfigEditView) ([]byte, error) {
 	if err != nil {
 		return nil, diagnostic.New("diagnostic.config.sourceLayer", "original configuration: %w", err)
 	}
-	if err := applyOverrideLayers(cfg, opts.GlobalOverride, opts.Overrides, report); err != nil {
+	if opts.General == (GeneralSettings{}) {
+		opts.General = DefaultGeneralSettings()
+	}
+	mode := cmp.Or(opts.Mode, DefaultMode)
+	dns, err := opts.DNSOverride.fields()
+	if err != nil {
+		return nil, err
+	}
+	policy := instancePolicy{
+		general:   opts.General.fields(opts.TUN),
+		dns:       dns,
+		listeners: opts.listenerFields(),
+		tun:       opts.TUN,
+	}
+	policy.general["mode"] = mode
+	if err := applyOverrideLayers(cfg, opts.GlobalOverride, opts.Overrides, policy, report); err != nil {
 		return nil, err
 	}
 	if err := validateContainers(cfg); err != nil {
@@ -64,15 +78,13 @@ func build(opts BuildOptions, report *ConfigEditView) ([]byte, error) {
 	if _, err := configMode(cfg); err != nil {
 		return nil, err
 	}
-	mode := cmp.Or(opts.Mode, DefaultMode)
 	if !ValidMode(mode) {
 		return nil, diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
 	}
-	cfg["mode"] = mode
-	if opts.General == (GeneralSettings{}) {
-		opts.General = DefaultGeneralSettings()
+	if err := opts.General.apply(cfg, policy.general); err != nil {
+		return nil, err
 	}
-	if err := opts.General.apply(cfg, opts.TUN); err != nil {
+	if err := cfg.applyDNSOverride(policy.dns); err != nil {
 		return nil, err
 	}
 	if err := applyGeoDefaults(cfg); err != nil {
@@ -87,22 +99,10 @@ func build(opts BuildOptions, report *ConfigEditView) ([]byte, error) {
 	if err := validateReferences(cfg); err != nil {
 		return nil, err
 	}
-	raw, err := yaml.Marshal(cfg)
-	if err != nil {
-		return nil, diagnostic.New("diagnostic.config.buildEncoding", "cannot encode Mihomo build inputs")
-	}
-	rules := AccessRules{LANAllowedIPs: DefaultLANAllowedIPs}
-	if opts.AccessRules != nil {
-		rules = *opts.AccessRules
-	}
-	out, err := EffectiveListeners(raw, opts.Controller, opts.Secret, opts.MixedPort, opts.Listeners, opts.ProxyUsers, rules)
-	if err != nil {
+	if err := opts.applyListeners(cfg, policy.listeners); err != nil {
 		return nil, err
 	}
-	if opts.TUN {
-		return WithTUN(out, true, opts.ServiceName)
-	}
-	return out, nil
+	return cfg.encode()
 }
 
 // On reload Mihomo defaults an omitted mode to the previous process value.

@@ -4,14 +4,12 @@ package mihomo
 import (
 	"bytes"
 	"context"
-	"io"
+	"maps"
 	"net"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
@@ -37,76 +35,72 @@ func Effective(raw []byte, controller, secret string, mixedPort int) ([]byte, er
 	if err := loopbackAddress(controller); err != nil {
 		return nil, err
 	}
-	return EffectiveListeners(raw, controller, secret, mixedPort, ListenerOptions{}, nil, AccessRules{LANAllowedIPs: DefaultLANAllowedIPs})
+	return EffectiveListeners(BuildOptions{Base: raw, Controller: controller, Secret: secret, MixedPort: mixedPort})
 }
 
-// EffectiveListeners reapplies the instance's reviewed settings to routing inputs.
-func EffectiveListeners(raw []byte, controller, secret string, mixedPort int, listeners ListenerOptions, proxyUsers []string, rules AccessRules) ([]byte, error) {
-	if len(bytes.TrimSpace(raw)) == 0 || len(raw) > MaxConfigSize {
-		return nil, diagnostic.New("diagnostic.config.yamlSize", "Mihomo YAML must be nonempty and at most 8 MiB")
-	}
-	if err := listeners.Validate(controller, secret, mixedPort); err != nil {
-		return nil, err
-	}
-	cfg, err := decodeConfig(raw)
+// EffectiveListeners reapplies only listener, access and authorized TUN
+// settings to the deployed Base. Routing and general settings stay pinned.
+func EffectiveListeners(opts BuildOptions) ([]byte, error) {
+	cfg, err := decodeConfig(opts.Base)
 	if err != nil {
 		return nil, err
 	}
-	listeners.BindAddress, _ = NormalizeBindAddress(listeners.ConfiguredBindAddress()) // Validated above.
-	listeners.apply(cfg, controller, secret, mixedPort, proxyUsers)
-	rules.SetPrefixes(cfg)
-	for _, k := range []string{"listeners", "tunnels"} {
-		if k == "listeners" {
-			if listeners, ok := cfg[k].([]any); ok {
-				for _, listener := range listeners {
-					if entry, ok := listener.(map[string]any); ok && entry["type"] == "tun" {
-						return nil, diagnostic.New("diagnostic.config.tunListener", "this profile contains a TUN listener; managed TUN must be explicitly authorized in lazyclash settings")
-					}
-				}
+	if err := opts.applyListeners(cfg, opts.listenerFields()); err != nil {
+		return nil, err
+	}
+	return cfg.encode()
+}
+
+func (opts BuildOptions) listenerFields() map[string]any {
+	rules := AccessRules{LANAllowedIPs: DefaultLANAllowedIPs}
+	if opts.AccessRules != nil {
+		rules = *opts.AccessRules
+	}
+	return opts.Listeners.fields(opts.Controller, opts.Secret, opts.MixedPort, opts.ProxyUsers, rules)
+}
+
+const dnsListenKey = "listen"
+
+func (opts BuildOptions) applyListeners(cfg configDocument, fields map[string]any) error {
+	listeners := opts.Listeners
+	if err := listeners.Validate(opts.Controller, opts.Secret, opts.MixedPort); err != nil {
+		return err
+	}
+	if entries, ok := cfg["listeners"].([]any); ok {
+		for _, listener := range entries {
+			var kind any
+			switch entry := listener.(type) {
+			case map[string]any:
+				kind = entry["type"]
+			case map[any]any:
+				kind = entry["type"]
+			}
+			if kind == "tun" {
+				return diagnostic.New("diagnostic.config.tunListener", "this profile contains a TUN listener; managed TUN must be explicitly authorized in lazyclash settings")
 			}
 		}
-		cfg[k] = []any{}
 	}
-	for _, k := range []string{"tun", "tuic-server", "iptables", "ntp"} {
-		cfg[k] = map[string]any{"enable": false}
-	}
+	fields["bind-address"], _ = NormalizeBindAddress(listeners.ConfiguredBindAddress()) // Validated above.
+	maps.Copy(cfg, fields)
+	listeners.applyTLS(cfg)
 	// Resolver settings may be required to reach the subscription's nodes even
-	// without a public DNS listener. Own the listener, not the resolver policy.
+	// without a public DNS listener. This boundary also applies to overrides.
 	switch value, exists := cfg["dns"]; {
 	case !exists:
-		cfg["dns"] = map[string]any{"enable": false, "listen": ""}
+		cfg["dns"] = map[string]any{"enable": false, dnsListenKey: ""}
 	case value != nil:
 		dns, ok := value.(map[string]any)
 		if !ok {
-			return nil, diagnostic.New("diagnostic.config.dnsMapping", "invalid Mihomo DNS configuration: expected a mapping")
+			return diagnostic.New("diagnostic.config.dnsMapping", "invalid Mihomo DNS configuration: expected a mapping")
 		}
-		dns["listen"] = ""
+		dns[dnsListenKey] = ""
 	}
 
-	out, err := yaml.Marshal(cfg)
-	if err != nil {
-		return nil, diagnostic.New("diagnostic.config.encode", "cannot encode Mihomo YAML")
+	// Listener fields reset unmanaged TUN settings before any explicit grant.
+	if opts.TUN {
+		return cfg.enableTUN(opts.ServiceName)
 	}
-	if len(out) > MaxConfigSize {
-		return nil, diagnostic.New("diagnostic.config.yamlSize", "Mihomo YAML must be nonempty and at most 8 MiB")
-	}
-	return out, nil
-}
-
-func decodeConfig(raw []byte) (map[string]any, error) {
-	if len(bytes.TrimSpace(raw)) == 0 || len(raw) > MaxConfigSize {
-		return nil, diagnostic.New("diagnostic.config.yamlSize", "Mihomo YAML must be nonempty and at most 8 MiB")
-	}
-	var cfg map[string]any
-	d := yaml.NewDecoder(bytes.NewReader(raw))
-	if err := d.Decode(&cfg); err != nil || cfg == nil {
-		return nil, diagnostic.New("diagnostic.config.yamlMapping", "invalid Mihomo YAML: expected one mapping with unique keys")
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
-		return nil, diagnostic.New("diagnostic.config.yamlDocuments", "invalid Mihomo YAML: multiple documents are not supported")
-	}
-	return cfg, nil
+	return nil
 }
 
 func ValidMode(mode string) bool {
@@ -144,7 +138,7 @@ func WithMode(raw []byte, mode string) ([]byte, error) {
 		return nil, err
 	}
 	cfg["mode"] = mode
-	return yaml.Marshal(cfg)
+	return cfg.encode()
 }
 
 func ConfigTUN(raw []byte) (bool, error) {
@@ -152,6 +146,10 @@ func ConfigTUN(raw []byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return configTUN(cfg)
+}
+
+func configTUN(cfg configDocument) (bool, error) {
 	tun, ok := cfg["tun"].(map[string]any)
 	if !ok && cfg["tun"] != nil {
 		return false, diagnostic.New("diagnostic.config.tun", "invalid Mihomo TUN configuration")

@@ -56,8 +56,6 @@ proxy-groups:
 		{"editor groups", view.GroupEditorRows, []string{"start-group", "kept-group", "hidden-group", "tail-group"}},
 		{"effective proxies", view.Proxies, []string{"start-node", "first", "last", "end-node"}},
 		{"effective groups", view.Groups, []string{"start-group", "kept-group", "tail-group"}},
-		{"source proxies", view.BaseProxies, []string{"first", "hidden-node", "last"}},
-		{"source groups", view.BaseGroups, []string{"kept-group", "hidden-group", "tail-group"}},
 	} {
 		if got := outboundRowNames(tc.rows); !slices.Equal(got, tc.want) {
 			t.Errorf("%s = %v, want %v", tc.name, got, tc.want)

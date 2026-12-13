@@ -131,6 +131,10 @@ func NormalizePrefixes(text string) (string, error) {
 
 // ConfigProxyAccess reads the deployed accounts and source networks in one pass.
 func ConfigProxyAccess(raw []byte) ([]string, AccessRules, error) {
+	return configProxyAccess(func(v any) error { return yaml.Unmarshal(raw, v) })
+}
+
+func configProxyAccess(decode func(any) error) ([]string, AccessRules, error) {
 	var cfg struct {
 		Authentication []string `yaml:"authentication"`
 		Allowed        []string `yaml:"lan-allowed-ips"`
@@ -138,7 +142,7 @@ func ConfigProxyAccess(raw []byte) ([]string, AccessRules, error) {
 		Skip           []string `yaml:"skip-auth-prefixes"`
 	}
 	cfg.Allowed = prefixLines(DefaultLANAllowedIPs)
-	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+	if err := decode(&cfg); err != nil {
 		return nil, AccessRules{}, diagnostic.New("diagnostic.settings.coreOption", "invalid Mihomo general setting or value")
 	}
 	var rules AccessRules

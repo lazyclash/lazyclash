@@ -28,9 +28,6 @@ func applyRuleEdits(cfg map[string]any, edits RuleEdits, view *ConfigEditView) e
 	hasRemoved := false
 	for _, rule := range rules {
 		row := RuleRow{Text: rule, Source: view.source("rules")}
-		if view != nil {
-			view.BaseRules = append(view.BaseRules, row)
-		}
 		// Only source rows are suppressible, even if an addition has the same text.
 		if _, removed := removeByText[row.Text]; !removed {
 			rows = append(rows, row)

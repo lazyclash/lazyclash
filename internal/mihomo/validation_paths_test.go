@@ -3,6 +3,7 @@ package mihomo
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -11,6 +12,11 @@ func TestValidationConfigOnlyRebasesRuntimeAssets(t *testing.T) {
 proxies:
 - {type: ssh, name: /runtime/id, username: /runtime/id, private-key: /runtime/id}
 - {type: wireguard, private-key: /runtime/id}
+- type: ssh
+  private-key: |
+    -----BEGIN EXAMPLE-----
+    sample
+    -----END EXAMPLE-----
 - {type: ssh, PRIVATE_KEY: /runtime/alias}
 - {type: tailscale, state-dir: /runtime/state}
 - {type: zerotier, planet: /runtime/planet, state-dir: /runtime-extra/state}
@@ -23,7 +29,7 @@ proxy-providers:
 rule-providers: {local: {type: file, path: /runtime/rules.yaml}}
 geox-url: {geosite: "https://example.test/runtime/site.dat"}
 `)
-	out, err := ValidationConfig(raw, "/runtime")
+	out, original, err := ValidationConfig(raw, "/runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +47,23 @@ geox-url: {geosite: "https://example.test/runtime/site.dat"}
 	if err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatal("changed a non-path field or failed to map a native asset path", err)
 	}
-	same, err := ValidationConfig(out, "/runtime")
+	same, rebased, err := ValidationConfig(out, "/runtime")
 	if err != nil || !bytes.Equal(out, same) {
 		t.Fatalf("reprocessing a candidate changed it: %v", err)
+	}
+	assets := []string{"/runtime/cert.pem", "/runtime/key.pem", "/runtime/id", "/runtime/alias",
+		"/runtime/state", "/runtime-extra/state", "/runtime/planet", "/runtime/client.pem",
+		"/runtime/key.pem", "/runtime/embedded.pem", "/runtime/rules.yaml"}
+	if !slices.Equal(original, assets) || !slices.Equal(rebased, assets) {
+		t.Fatalf("changed asset paths: %q -> %q", original, rebased)
+	}
+}
+
+func TestValidationConfigAmbiguousAssetKeys(t *testing.T) {
+	raw := []byte("proxies: [{type: ssh, PRIVATE_KEY: /other/a, private_key: /other/b}]")
+	out, assets, err := ValidationConfig(raw, "/runtime")
+	slices.Sort(assets)
+	if err != nil || !bytes.Equal(out, raw) || !slices.Equal(assets, []string{"/other/a", "/other/b"}) {
+		t.Fatalf("lost a possible native path: %q, %v", assets, err)
 	}
 }

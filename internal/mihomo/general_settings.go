@@ -2,6 +2,7 @@ package mihomo
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -41,6 +42,10 @@ func DefaultGeneralSettings() GeneralSettings {
 // ResolveApplied fills unset selections from the verified generation that was
 // actually deployed. Its profile may since have been edited or refreshed.
 func (s GeneralSettings) ResolveApplied(raw []byte) (GeneralSettings, error) {
+	return s.resolveApplied(func(v any) error { return yaml.Unmarshal(raw, v) })
+}
+
+func (s GeneralSettings) resolveApplied(decode func(any) error) (GeneralSettings, error) {
 	if s.validate() == nil {
 		return s, nil
 	}
@@ -66,7 +71,7 @@ func (s GeneralSettings) ResolveApplied(raw []byte) (GeneralSettings, error) {
 		FindProcessMode: defaults.FindProcessMode, ETagSupport: defaults.ETagSupport == "on",
 		GeoUpdateInterval: 24, GeodataLoader: defaults.GeodataLoader,
 	}
-	if err := yaml.Unmarshal(raw, &applied); err != nil {
+	if err := decode(&applied); err != nil {
 		return s, invalidGeneralSetting()
 	}
 	// Mihomo accepts memc as an alias. With a nonpositive interval its
@@ -116,6 +121,33 @@ func toggleValue(enabled bool) string {
 		return "on"
 	}
 	return "off"
+}
+
+// KeepAliveSettings groups the values captured when a proxy listener starts.
+type KeepAliveSettings struct {
+	Enabled        bool
+	Idle, Interval string
+}
+
+func (s GeneralSettings) KeepAlive() KeepAliveSettings {
+	return KeepAliveSettings{s.DisableKeepAlive == "off", s.KeepAliveIdle, s.KeepAliveInterval}
+}
+
+func (s GeneralSettings) WithKeepAlive(k KeepAliveSettings) (GeneralSettings, error) {
+	next := s
+	next.DisableKeepAlive = toggleValue(!k.Enabled)
+	if k.Enabled {
+		if k.Idle != "" {
+			next.KeepAliveIdle = canonicalInterval(k.Idle)
+		}
+		if k.Interval != "" {
+			next.KeepAliveInterval = canonicalInterval(k.Interval)
+		}
+	}
+	if err := next.validate(); err != nil {
+		return s, err
+	}
+	return next, nil
 }
 
 // With validates a single edit and keeps all unrelated selections.
@@ -214,17 +246,15 @@ func WithGeneralSettings(raw []byte, s GeneralSettings, tun bool) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	if err := s.apply(cfg, tun); err != nil {
+	if err := s.apply(cfg, s.fields(tun)); err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(cfg)
+	return cfg.encode()
 }
 
-func (s GeneralSettings) apply(cfg map[string]any, tun bool) error {
-	if err := s.validate(); err != nil {
-		return err
-	}
-	cfg["ipv6"] = tun || s.IPv6 == "on"
+func (s GeneralSettings) fields(tun bool) map[string]any {
+	cfg := make(map[string]any)
+	cfg[ipv6Key] = tun || s.IPv6 == "on"
 	cfg["unified-delay"] = s.UnifiedDelay == "on"
 	cfg["tcp-concurrent"] = s.TCPConcurrent == "on"
 	cfg["disable-keep-alive"] = s.DisableKeepAlive == "on"
@@ -236,6 +266,16 @@ func (s GeneralSettings) apply(cfg map[string]any, tun bool) error {
 	cfg["geo-auto-update"] = s.GeoAutoUpdate == "on"
 	cfg["geo-update-interval"], _ = strconv.Atoi(s.GeoUpdateInterval)
 	cfg["geodata-loader"] = s.GeodataLoader
+	return cfg
+}
+
+const storeFakeIPKey = "store-fake-ip"
+
+func (s GeneralSettings) apply(cfg, fields map[string]any) error {
+	if err := s.validate(); err != nil {
+		return err
+	}
+	maps.Copy(cfg, fields)
 	profile, ok := cfg["profile"].(map[string]any)
 	if !ok {
 		if cfg["profile"] != nil {
@@ -244,6 +284,6 @@ func (s GeneralSettings) apply(cfg map[string]any, tun bool) error {
 		profile = make(map[string]any)
 		cfg["profile"] = profile
 	}
-	profile["store-fake-ip"] = s.StoreFakeIP == "on"
+	profile[storeFakeIPKey] = s.StoreFakeIP == "on"
 	return nil
 }

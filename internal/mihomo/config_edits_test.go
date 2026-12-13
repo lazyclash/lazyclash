@@ -44,7 +44,9 @@ rules: ['AND,((DOMAIN,example.com),(NETWORK,tcp)),route', 'MATCH,DIRECT']
 			if err == nil || !strings.Contains(err.Error(), tc.reason) || strings.Contains(err.Error(), "private-node") {
 				t.Fatalf("unexpected error %v", err)
 			}
-			if tc.name == "removed node referenced by group" && (len(view.BaseProxies) != 1 || len(view.Proxies) != 0 || len(view.Groups) != 1) {
+			if tc.name == "removed node referenced by group" &&
+				(len(view.ProxyEditorRows) != 1 || !view.ProxyEditorRows[0].Removed ||
+					len(view.Proxies) != 0 || len(view.Groups) != 1) {
 				t.Fatal("preview discarded rows needed to repair a dangling reference")
 			}
 		})

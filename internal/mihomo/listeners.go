@@ -56,7 +56,8 @@ var controllerTLSFields = []string{"certificate", "private-key", "client-auth-ty
 // ControlSocketName is relative to the instance's stable Mihomo -d directory.
 const ControlSocketName = "control.sock"
 
-func (o ListenerOptions) apply(cfg map[string]any, controller, secret string, mixedPort int, proxyUsers []string) {
+func (o ListenerOptions) fields(controller, secret string, mixedPort int, proxyUsers []string, rules AccessRules) map[string]any {
+	cfg := make(map[string]any)
 	cfg["external-controller"], cfg["secret"] = controller, secret
 	cfg["external-controller-tls"], cfg["external-controller-unix"] = o.HTTPSAddress, ControlSocketName
 	cfg["external-controller-routing-mark"], cfg["external-doh-server"] = o.RoutingMark, o.DoHPath
@@ -74,7 +75,16 @@ func (o ListenerOptions) apply(cfg map[string]any, controller, secret string, mi
 		}
 	}
 	cfg["external-controller-cors"] = map[string]any{"allow-origins": origins, "allow-private-network": o.AllowPrivateNetwork}
-	tls, _ := cfg["tls"].(map[string]any)
+	rules.SetPrefixes(cfg)
+	cfg["listeners"], cfg["tunnels"] = []any{}, []any{}
+	for _, key := range []string{"tun", "tuic-server", "iptables", "ntp"} {
+		cfg[key] = map[string]any{"enable": false}
+	}
+	return cfg
+}
+
+func (o ListenerOptions) applyTLS(cfg map[string]any) {
+	tls := stringMapping(cfg["tls"])
 	for _, key := range controllerTLSFields {
 		delete(tls, key)
 	}

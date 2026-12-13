@@ -38,8 +38,8 @@ func decodeOverride(raw []byte) (map[string]any, error) {
 	if !standardYAMLTags(&doc) {
 		return nil, diagnostic.New("diagnostic.config.overrideTag", "YAML overrides only accept standard YAML tags")
 	}
-	var fields map[string]any
-	if err := doc.Decode(&fields); err != nil || fields == nil {
+	fields, err := configFields(&doc)
+	if err != nil || fields == nil {
 		return nil, invalid()
 	}
 	for _, key := range []string{"set", "prepend-rules", "append-rules"} {
@@ -65,7 +65,7 @@ func standardYAMLTags(node *yaml.Node) bool {
 	return true
 }
 
-func applyOverrideLayers(cfg map[string]any, global, profile []byte, report *ConfigEditView) error {
+func applyOverrideLayers(cfg map[string]any, global, profile []byte, policy instancePolicy, report *ConfigEditView) error {
 	instance, err := decodeOverride(global)
 	if err != nil {
 		return diagnostic.New("diagnostic.config.globalOverrideLayer", "global YAML override: %w", err)
@@ -77,58 +77,90 @@ func applyOverrideLayers(cfg map[string]any, global, profile []byte, report *Con
 	mergeMapping(cfg, instance)
 	mergeMapping(cfg, local)
 	if report != nil {
-		report.overlay = make(map[string]EditSource)
-		for _, key := range []string{"rules", "proxies", "proxy-groups"} {
-			if _, exists := local[key]; exists {
-				report.overlay[key] = EditSourceOverlay
-			} else if _, exists := instance[key]; exists {
-				report.overlay[key] = EditSourceGlobalOverlay
-			}
-		}
-		report.Managed = authoredManagedFields(instance, local)
+		policy.describe(cfg, instance, local, report)
 	}
 	return nil
 }
 
-// These paths are assigned by the instance's policy when generating a config.
-var managedOverridePaths = []string{
-	"mode", "external-controller", "secret", "mixed-port", "port", "socks-port", "redir-port", "tproxy-port",
-	"allow-lan", "bind-address", "authentication", "lan-allowed-ips", "lan-disallowed-ips", "skip-auth-prefixes",
-	"routing-mark", "external-controller-routing-mark", "external-controller-tls", "external-controller-unix",
-	"external-controller-pipe", "external-controller-cors", "external-doh-server", "external-ui", "external-ui-name",
-	"external-ui-url", "ss-config", "vmess-config", "interface-name", "listeners", "tunnels", "tun", "tuic-server",
-	"iptables", "ntp", "dns.listen", "ipv6", "unified-delay", "tcp-concurrent", "disable-keep-alive", "log-level",
-	"find-process-mode", "etag-support", "keep-alive-idle", "keep-alive-interval", "geo-auto-update",
-	"geo-update-interval", "geodata-loader", "profile.store-fake-ip",
+// These are the same assignments applied by the builder, not a second list of
+// managed YAML keys. Compute ownership before validation so drafts retain it.
+type instancePolicy struct {
+	general, listeners, dns map[string]any
+	tun                     bool
 }
 
-func authoredManagedFields(layers ...map[string]any) []string {
-	var managed []string
-	for _, path := range managedOverridePaths {
-		if anyLayerDefines(layers, path) {
-			managed = append(managed, path)
+func (p instancePolicy) describe(cfg, global, local map[string]any, report *ConfigEditView) {
+	report.Ownership = make(map[string]FieldOwnership)
+	record := func(path string, owner EditSource) {
+		var source EditSource
+		switch {
+		case !definesField(cfg, path):
+			// A later layer can replace an entire mapping with null.
+		case definesField(local, path):
+			source = EditSourceOverlay
+		case definesField(global, path):
+			source = EditSourceGlobalOverlay
+		default:
+			source = EditSourceBase
+		}
+		if owner == "" {
+			owner = source
+		} else if source == EditSourceOverlay || source == EditSourceGlobalOverlay {
+			report.Managed = append(report.Managed, path)
+		}
+		report.Ownership[path] = FieldOwnership{Input: source, Effective: owner}
+	}
+	for _, path := range []string{"rules", "proxies", "proxy-groups"} {
+		record(path, "")
+	}
+	for key := range p.general {
+		if key == ipv6Key && p.tun {
+			record(key, EditSourceTUN)
+		} else {
+			record(key, EditSourceSettings)
 		}
 	}
+	for key := range p.listeners {
+		record(key, EditSourceSettings)
+	}
+	// These mappings are edited by key, not replaced wholesale.
+	record("profile."+storeFakeIPKey, EditSourceSettings)
+	record("dns."+dnsListenKey, EditSourceSettings)
 	for _, name := range controllerTLSFields {
-		if path := "tls." + name; anyLayerDefines(layers, path) {
-			managed = append(managed, path)
-		}
+		record("tls."+name, EditSourceSettings)
 	}
-	slices.Sort(managed)
-	return managed
+	for _, key := range []string{dnsEnableKey, "enhanced-mode", ipv6Key} {
+		var owner EditSource
+		if key == dnsEnableKey && p.tun {
+			owner = EditSourceTUN
+		} else if _, ok := p.dns[key]; ok {
+			owner = EditSourceSettings
+		}
+		record("dns."+key, owner)
+	}
+	dns, _ := cfg["dns"].(map[string]any)
+	for _, upstream := range tunDNSDefaults {
+		// Match deployment order: apply the instance field first, then
+		// let TUN supply only missing upstreams.
+		var owner EditSource
+		layer := dns
+		if _, ok := p.dns[upstream.key]; ok {
+			owner, layer = EditSourceSettings, p.dns
+		}
+		if p.tun && upstream.missing(layer) {
+			owner = EditSourceTUNDefault
+		}
+		record("dns."+upstream.key, owner)
+	}
+	slices.Sort(report.Managed)
 }
 
-func anyLayerDefines(layers []map[string]any, path string) bool {
+func definesField(layer map[string]any, path string) bool {
 	parent, child, nested := strings.Cut(path, ".")
-	for _, layer := range layers {
-		value, exists := layer[parent]
-		if nested {
-			fields, _ := value.(map[string]any)
-			_, exists = fields[child]
-		}
-		if exists {
-			return true
-		}
+	value, exists := layer[parent]
+	if nested {
+		fields, _ := value.(map[string]any)
+		_, exists = fields[child]
 	}
-	return false
+	return exists
 }
