@@ -1,20 +1,17 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
-
-	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
 // RemoveCore removes an explicitly stopped, disabled installation. Profiles,
@@ -30,7 +27,13 @@ func (a *App) RemoveInstalledCore(ctx context.Context, observed RuntimeSettings)
 }
 
 func (a *App) removeCore(ctx context.Context, observedID *string) error {
-	return a.locked(ctx, func() error {
+	return a.lockedAfterRecovery(ctx, func(removedID string) error {
+		if removedID != "" {
+			if observedID != nil && *observedID != removedID {
+				return removalSelectionChanged()
+			}
+			return nil
+		}
 		if err := a.requireService(); err != nil {
 			return err
 		}
@@ -39,70 +42,53 @@ func (a *App) removeCore(ctx context.Context, observedID *string) error {
 			return err
 		}
 		if observedID != nil && *observedID != m.ID {
-			return diagnostic.New("diagnostic.removal.installationChanged", "reopen the core details to confirm the current installation before uninstalling")
+			return removalSelectionChanged()
 		}
-		_, runtimeRaw, err := a.loadRuntimeRecord(m)
+		registration, err := a.Service.Registration()
 		if err != nil {
 			return err
 		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+		if registration.Identity == "" {
+			return os.ErrNotExist
+		}
+		if err := a.checkRemovableService(ctx); err != nil {
 			return err
 		}
-		status, err := a.Service.Inspect(ctx)
+		j, err := a.prepareRemoval(ctx, m, registration)
 		if err != nil {
 			return err
-		}
-		if status.Active || status.PID != 0 || status.State != "inactive" && status.State != "failed" {
-			return diagnostic.New("diagnostic.removal.stopFirst", "stop the managed core before uninstalling; the service is running or changing state")
-		}
-		if status.Enabled || strings.HasPrefix(status.EnableState, "enabled") {
-			return diagnostic.New("diagnostic.removal.disableFirst", "open lazyclash and disable service autostart in Settings before uninstalling")
-		}
-		base := filepath.Join(a.Home, "installation")
-		staleSocket, err := a.inspectControlSocket(ctx, false)
-		if err != nil {
-			return diagnostic.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
-		}
-		tree, err := a.removalTree(m, staleSocket)
-		if err != nil {
-			return diagnostic.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := a.Service.RemoveOwned(ctx, bin, config, data); err != nil {
+		raw, err := a.saveRemoval(j, nil)
+		if err != nil {
 			return err
 		}
-		if err := a.clearStop(); err != nil {
-			return diagnostic.New("diagnostic.removal.stopIntentCleanup", "core manager registration removed, but saved stop intent needs manual cleanup: %w", err)
-		}
-		// Once the owned unit is removed, finish local cleanup even if the UI
-		// closes. Refuse to delete files changed outside the application lock.
-		currentTree, err := installationTreeWithSocket(base, staleSocket)
-		if err != nil || !maps.Equal(tree, currentTree) {
-			return errors.Join(diagnostic.New("diagnostic.removal.filesChanged", "core manager registration removed, but installation files changed; files preserved for manual cleanup"), err)
-		}
-		runtimePath := filepath.Join(a.Home, "runtime-state.json")
-		if runtimeRaw != nil {
-			current, err := store.Read(runtimePath)
-			if err != nil || !bytes.Equal(current, runtimeRaw) {
-				return errors.Join(diagnostic.New("diagnostic.removal.runtimeChanged", "core manager registration removed, but runtime state changed; installation preserved for manual cleanup"), err)
-			}
-			if err := os.Remove(runtimePath); err != nil {
-				return diagnostic.New("diagnostic.removal.runtimeCleanup", "core manager registration removed, but runtime state needs manual cleanup: %w", err)
-			}
-		} else if _, err := os.Lstat(runtimePath); !errors.Is(err, os.ErrNotExist) {
-			return errors.Join(diagnostic.New("diagnostic.removal.newRuntime", "core manager registration removed, but a new runtime state appeared; installation preserved for manual cleanup"), err)
-		}
-		if err := os.RemoveAll(base); err != nil {
-			return diagnostic.New("diagnostic.removal.installationCleanup", "core manager registration removed, but installation files need manual cleanup: %w", err)
-		}
-		if err := store.SyncDir(a.Home); err != nil {
-			return diagnostic.New("diagnostic.removal.sync", "core removed, but syncing the data directory failed: %w", err)
-		}
-		return a.releaseUserInstance()
+		return a.unregisterAndRetire(ctx, j, raw)
 	})
+}
+
+func removalSelectionChanged() error {
+	return diagnostic.New("diagnostic.removal.installationChanged", "reopen the core details to confirm the current installation before uninstalling")
+}
+
+func (a *App) checkRemovableService(ctx context.Context) error {
+	bin, config, data := a.paths()
+	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+		return err
+	}
+	status, err := a.Service.Inspect(ctx)
+	if err != nil {
+		return err
+	}
+	if !serviceStopped(status) {
+		return diagnostic.New("diagnostic.removal.stopFirst", "stop the managed core before uninstalling; the service is running or changing state")
+	}
+	if status.Enabled || strings.HasPrefix(status.EnableState, "enabled") {
+		return diagnostic.New("diagnostic.removal.disableFirst", "open lazyclash and turn off Start on Boot in Settings → Core Management before uninstalling")
+	}
+	return nil
 }
 
 func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]string, error) {
@@ -111,6 +97,11 @@ func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]s
 	if err != nil {
 		return nil, err
 	}
+	target := strings.TrimPrefix(tree["current"], "symlink:")
+	if !generationName.MatchString(target) || tree[target+"/config.yaml"] != "file:"+owner.SHA ||
+		tree["mihomo"] != "file:"+owner.BinarySHA || tree[service.InstanceFile] == "" {
+		return nil, removalChanged()
+	}
 	expected := ""
 	if staleSocket != nil {
 		expected = "control socket"
@@ -118,14 +109,20 @@ func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]s
 	if tree[filepath.Join("runtime", mihomo.ControlSocketName)] != expected {
 		return nil, diagnostic.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
 	}
+	record, err := service.ReadInstance(base)
+	if err != nil || record.ID != owner.ID || record.Backend != owner.Backend {
+		return nil, errors.New("installation identity changed before removal")
+	}
 	for path, kind := range tree {
 		switch {
 		case path == "." || path == "mihomo" || path == "current" || path == "runtime" || path == "generations" || strings.HasPrefix(path, "runtime/"):
-		case a.systemService() != nil && path == "lazyclash" && owner.LifecycleSHA != "" && kind == "file:"+owner.LifecycleSHA:
+		case path == "lazyclash" && owner.LifecycleSHA != "" && kind == "file:"+owner.LifecycleSHA:
 		case path == service.InstanceFile:
-			record, err := service.ReadInstance(base)
-			if err != nil || record.ID != owner.ID || record.Backend != owner.Backend {
-				return nil, errors.New("installation identity changed before removal")
+			// Checked above along with the generation history identity.
+		case path == generationHistoryFile:
+			_, raw, err := a.readGenerationHistory(base, record)
+			if err != nil || raw == nil || kind != "file:"+digest(raw) {
+				return nil, removalChanged()
 			}
 		case generationName.MatchString(path) && kind == "directory":
 			raw, err := store.Read(filepath.Join(base, path, "manifest.json"))
@@ -133,7 +130,7 @@ func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]s
 				return nil, err
 			}
 			var m manifest
-			if json.Unmarshal(raw, &m) != nil || m.ID != owner.ID || m.Service != owner.Service || m.Backend != owner.Backend ||
+			if tree[path+"/manifest.json"] != "file:"+digest(raw) || json.Unmarshal(raw, &m) != nil || m.ID != owner.ID || m.Service != owner.Service || m.Backend != owner.Backend ||
 				tree[path+"/config.yaml"] != "file:"+m.SHA || !generationRecipeSourceInTree(tree, filepath.Join(base, path), path, m, false) {
 				return nil, diagnostic.New("diagnostic.removal.foreignGeneration", "installation contains a changed or foreign configuration generation; files preserved")
 			}

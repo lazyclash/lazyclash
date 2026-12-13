@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -35,15 +37,42 @@ type pending struct {
 	Old, New                string
 	Active                  bool
 	OldGuard, NewGuard      string `json:",omitempty"`
+
+	// A forward reload consumes this once. Recovery must obtain its own revision.
+	reloadRevision string
 }
 
 func cleanupContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 20*time.Second)
 }
 
-// Read-only observers must leave an interrupted generation for a managing process.
+const (
+	applyJournalName   = "apply-pending.json"
+	coreJournalName    = "core-pending.json"
+	installJournalName = "install-pending.json"
+)
+
+// Read-only observers must leave interrupted transactions for a managing process.
 func (a *App) hasRecoveryJournal() (bool, error) {
-	for _, name := range []string{"core-pending.json", "apply-pending.json", "install-pending.json", profileEditJournalName, profileSourceEditJournalName} {
+	return a.hasRecoveryJournalExcept("")
+}
+
+func (a *App) hasRecoveryJournalExcept(owner string) (bool, error) {
+	if pending, err := a.hasGenerationJournalExcept(owner); err != nil || pending {
+		return pending, err
+	}
+	return a.journalExists(owner, profileEditJournalName, profileSourceEditJournalName)
+}
+
+func (a *App) hasGenerationJournalExcept(owner string) (bool, error) {
+	return a.journalExists(owner, coreJournalName, applyJournalName, installJournalName, removalJournalName)
+}
+
+func (a *App) journalExists(owner string, names ...string) (bool, error) {
+	for _, name := range names {
+		if name == owner {
+			continue
+		}
 		if _, err := os.Lstat(filepath.Join(a.Home, name)); err == nil {
 			return true, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -53,13 +82,24 @@ func (a *App) hasRecoveryJournal() (bool, error) {
 	return false, nil
 }
 
+func (a *App) checkGenerationJournals(owner string) error {
+	if pending, err := a.hasGenerationJournalExcept(owner); err != nil || pending {
+		return errors.Join(err, generationChanged())
+	}
+	return nil
+}
+
 func (a *App) recover(ctx context.Context) error {
+	return a.recoverWithApply(ctx, nil)
+}
+
+func (a *App) recoverWithApply(ctx context.Context, expected []byte) error {
 	if b, ok := a.Service.(interface{ Recover(context.Context) error }); ok {
 		if err := b.Recover(ctx); err != nil {
 			return err
 		}
 	}
-	if err := a.recoverGenerations(ctx); err != nil {
+	if err := a.recoverGenerations(ctx, expected); err != nil {
 		return err
 	}
 	if err := a.recoverProfileEdit(); err != nil {
@@ -68,18 +108,23 @@ func (a *App) recover(ctx context.Context) error {
 	return a.recoverProfileSourceEdit()
 }
 
-func (a *App) recoverGenerations(ctx context.Context) error {
-	if err := a.recoverCore(ctx); err != nil {
-		return err
+func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
+	if expected == nil {
+		if err := a.recoverCore(ctx, nil); err != nil {
+			return err
+		}
 	}
 	// A pending apply is always rolled back after interruption. The old complete
 	// generation remains available until the new service has passed readiness.
-	path := filepath.Join(a.Home, "apply-pending.json")
-	raw, err := store.Read(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return a.recoverInstall(ctx)
+	path := filepath.Join(a.Home, applyJournalName)
+	raw, err := readRecoveryJournal(path, expected)
+	if expected == nil && errors.Is(err, os.ErrNotExist) {
+		return a.recoverInstall(ctx, nil)
 	}
 	if err != nil {
+		return err
+	}
+	if err := a.checkGenerationJournals(applyJournalName); err != nil {
 		return err
 	}
 	var p pending
@@ -107,7 +152,7 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 	if (p.ListenerPatch || p.ModePatch) && (!p.HotReload || !p.Active || p.ListenerPatch && p.ModePatch) {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
-	if p.HotReload && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
+	if p.HotReload && (p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if (p.PreviousTerminalDefault != nil || p.PreviousTerminalBypass != nil) && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
@@ -118,7 +163,7 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 			return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 		}
 	}
-	if p.TUNChange != nil && (p.OldGuard == "" || p.NewGuard == "") {
+	if p.TUNChange != nil && (!p.HotReload || p.ListenerPatch || p.ModePatch || !tun.ValidOperation(p.TUNChange.Operation) || p.OldGuard == "" || p.NewGuard == "") {
 		return errors.New("TUN recovery requires guarded generations")
 	}
 	if p.OldGuard != "" || p.NewGuard != "" {
@@ -131,8 +176,21 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 		if barrier {
 			loaded = p.Old
 		}
-		if _, _, err := a.loadGeneration(loaded); err != nil {
+		loadedManifest, _, err := a.loadGeneration(loaded)
+		if err != nil {
 			return diagnostic.New("diagnostic.recovery.installationChanged", "recovery installation changed; preserving files and journal: %w", err)
+		}
+		if change := p.TUNChange; change != nil {
+			// Both policies must come from verified generations before the
+			// journal can restore the previous network session.
+			other, expected, alternate := p.New, change.Old, change.New
+			if loaded == p.New {
+				other, expected, alternate = p.Old, change.New, change.Old
+			}
+			second, _, err := a.loadGeneration(other)
+			if err != nil || change.Old == change.New || loadedManifest.TUN != expected || second.TUN != alternate {
+				return errors.New("invalid TUN transition")
+			}
 		}
 		for target, expected := range map[string]string{p.Old: p.OldGuard, p.New: p.NewGuard} {
 			actual, err := a.generationGuard(target)
@@ -141,23 +199,8 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 			}
 		}
 		bin, config, data := a.paths()
-		if p.TUNChange == nil {
-			if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-				return err
-			}
-		} else {
-			if p.TUNChange.Old == p.TUNChange.New {
-				return errors.New("invalid TUN transition")
-			}
-			if err := a.verifyForStop(ctx, bin, config, data); err != nil {
-				return err
-			}
-			if err := a.Service.Action(ctx, "stop"); err != nil {
-				return err
-			}
-			if err := a.setTUNPolicy(ctx, p.TUNChange.Old); err != nil {
-				return err
-			}
+		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+			return err
 		}
 	}
 	if p.Geo != nil {
@@ -233,6 +276,9 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 	if p.Geo != nil {
 		return a.finishGeoJournal(p, raw)
 	}
+	if err := a.checkGenerationOwner(p.Old, applyJournalName); err != nil {
+		return err
+	}
 	return store.Remove(path, raw)
 }
 func (a *App) retryGeoStartLimit(ctx context.Context, m manifest, readyErr error) error {
@@ -240,9 +286,7 @@ func (a *App) retryGeoStartLimit(ctx context.Context, m manifest, readyErr error
 	// limit. Only a failed, loaded unit needs reset-failed.
 	status, inspectErr := a.Service.Inspect(ctx)
 	if inspectErr == nil && status.State == "failed" && status.Result == "start-limit-hit" {
-		if s, ok := a.Service.(interface {
-			ResetFailedOwned(context.Context, string, string, string) error
-		}); ok {
+		if s, ok := a.Service.(startLimitResetter); ok {
 			bin, config, data := a.paths()
 			if err := s.ResetFailedOwned(ctx, bin, config, data); err != nil {
 				return errors.Join(readyErr, err)
@@ -253,9 +297,19 @@ func (a *App) retryGeoStartLimit(ctx context.Context, m manifest, readyErr error
 	return readyErr
 }
 
-func (a *App) recoverInstall(ctx context.Context) error {
-	path := filepath.Join(a.Home, "install-pending.json")
+// A live transaction knows the exact bytes it published. Only independent
+// recovery may discover a journal without an expected value.
+func readRecoveryJournal(path string, expected []byte) ([]byte, error) {
 	raw, err := store.Read(path)
+	if err == nil && expected != nil && !bytes.Equal(raw, expected) {
+		return nil, diagnostic.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
+	}
+	return raw, err
+}
+
+func (a *App) recoverInstall(ctx context.Context, expected []byte) error {
+	path := filepath.Join(a.Home, installJournalName)
+	raw, err := readRecoveryJournal(path, expected)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -283,14 +337,21 @@ func (a *App) recoverInstall(ctx context.Context) error {
 		if err := a.Service.RemoveOwned(ctx, bin, config, data); err != nil {
 			return diagnostic.New("diagnostic.recovery.rollback", "installation rollback: %w", err)
 		}
+		if _, err := readRecoveryJournal(path, raw); err != nil {
+			return err
+		}
 		if err := os.RemoveAll(filepath.Join(a.Home, "installation")); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Remove(path); err != nil {
-		return err
+	err = store.Remove(path, raw)
+	if err != nil {
+		// Once unlinked there is no journal to retry releasing the binding.
+		if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
+			return err
+		}
 	}
-	return a.releaseUserInstance()
+	return errors.Join(err, a.releaseUserInstance())
 }

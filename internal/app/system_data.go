@@ -250,6 +250,10 @@ func (a *App) validateBinaryConfig(ctx context.Context, bin, config, data string
 // ExecStopPost can clean up even when the next-start configuration is damaged.
 func (a *App) lifecycleIdentity() (string, error) {
 	installation := filepath.Join(a.Home, "installation")
+	if os.Geteuid() != 0 {
+		record, err := service.ReadInstance(installation)
+		return record.ID, err
+	}
 	if err := trustedRootAncestors(installation); err != nil {
 		return "", err
 	}

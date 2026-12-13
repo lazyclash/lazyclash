@@ -23,8 +23,8 @@ type removalService struct {
 func (s removalService) Inspect(ctx context.Context) (service.Status, error) {
 	return s.status, ctx.Err()
 }
-func (s removalService) RemoveOwned(ctx context.Context, bin, config, data string) error {
-	if err := s.fakeService.RemoveOwned(ctx, bin, config, data); err != nil {
+func (s removalService) RemoveRegistered(ctx context.Context, bin, config, data string, registered service.Registration) error {
+	if err := s.fakeService.RemoveRegistered(ctx, bin, config, data, registered); err != nil {
 		return err
 	}
 	if s.removeHook != nil {

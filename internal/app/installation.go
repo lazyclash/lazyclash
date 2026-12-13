@@ -9,9 +9,12 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"syscall"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
@@ -41,6 +44,7 @@ type manifest struct {
 	accessRules        mihomo.AccessRules     // Instance policy read from the verified config.
 	proxyUsers         []string               // Read from the verified config; never duplicate passwords in the manifest.
 	CoreSettings       mihomo.GeneralSettings `json:"core_settings"`
+	DNSOverride        mihomo.DNSOverride     `json:"dns_override,omitzero"`
 	GeoScheduleAtStart *runningGeoSchedule    `json:"geo_schedule_at_start,omitempty"`
 	GeoSources         map[string]string      `json:"geo_sources,omitempty"`
 	SHA                string                 `json:"config_sha256"`
@@ -136,8 +140,12 @@ func fileDigest(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	return hashContents(f)
+}
+
+func hashContents(r io.Reader) (string, error) {
 	h := sha256.New()
-	_, err = io.Copy(h, f)
+	_, err := io.Copy(h, r)
 	return hex.EncodeToString(h.Sum(nil)), err
 }
 
@@ -224,17 +232,13 @@ func (a *App) loadGeneration(target string) (manifest, string, error) {
 	if err := readGenerationRecipeSource(filepath.Join(dir, target), &m, a.systemService() != nil); err != nil {
 		return m, "", err
 	}
-	m.proxyUsers, m.accessRules, err = mihomo.ConfigProxyAccess(cfg)
+	applied, err := mihomo.ReadAppliedConfig(cfg, m.Mode, m.CoreSettings)
 	if err != nil {
 		return m, "", err
 	}
-	if m.Mode == "" {
-		m.Mode, err = mihomo.ConfigMode(cfg)
-		if err != nil {
-			return m, "", err
-		}
-	}
-	m.CoreSettings, err = m.CoreSettings.ResolveApplied(cfg)
+	m.proxyUsers, m.accessRules = applied.ProxyUsers, applied.AccessRules
+	m.Mode, m.CoreSettings = applied.Mode, applied.General
+	m.DNSOverride, err = m.DNSOverride.Normalize()
 	if err != nil {
 		return m, "", err
 	}
@@ -261,7 +265,7 @@ func (a *App) loadGeneration(target string) (manifest, string, error) {
 	if err := m.Listeners.Validate(m.Controller, m.Secret, m.Port); err != nil {
 		return m, "", diagnostic.New("diagnostic.installation.controllerSettings", "invalid managed controller settings")
 	}
-	if err := a.bindTUN(m, cfg); err != nil {
+	if err := a.validateTUN(m, applied.TUN); err != nil {
 		return m, "", err
 	}
 	return m, target, nil
@@ -278,62 +282,99 @@ func (a *App) readGenerationConfig(target, sha string) ([]byte, error) {
 	return cfg, nil
 }
 
-func (a *App) writeGeneration(base string, m manifest, config []byte) (string, error) {
+type generationFiles struct {
+	target, manifestSHA string
+	info                fs.FileInfo
+	generationReceipt
+}
+
+func (a *App) createGeneration(base string, m manifest, config []byte) (generationFiles, error) {
 	target := "generations/g-" + randomID()
 	dir := filepath.Join(base, target)
 	if err := store.Dir(filepath.Join(base, "generations")); err != nil {
-		return "", err
+		return generationFiles{}, err
 	}
 	if err := os.Mkdir(dir, 0700); err != nil {
-		return "", err
+		return generationFiles{}, err
 	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return generationFiles{}, err
+	}
+	// Remove only files we successfully created. A failed sync can leave
+	// a file of uncertain ownership, which must not be swept up recursively.
+	files := map[string][]byte{}
 	complete := false
 	defer func() {
-		if !complete {
-			_ = os.RemoveAll(dir)
+		if complete {
+			return
 		}
+		if now, err := os.Lstat(dir); err != nil || !os.SameFile(now, info) {
+			return
+		}
+		for name, content := range files {
+			_ = store.Remove(filepath.Join(dir, name), content)
+		}
+		_ = os.Remove(dir)
 	}()
+	write := func(name string, content []byte) error {
+		if err := store.Replace(filepath.Join(dir, name), content, nil, 0600); err != nil {
+			return err
+		}
+		files[name] = content
+		return nil
+	}
 	m.SHA = digest(config)
 	required, err := m.expectsRecipeSource()
 	if err != nil {
-		return "", err
+		return generationFiles{}, err
 	}
 	if required {
 		if !m.Build.Recipe.validSource() {
-			return "", missingPinnedRecipe()
+			return generationFiles{}, missingPinnedRecipe()
 		}
-		if err := store.Replace(filepath.Join(dir, generationRecipeSourceFile), []byte(m.Build.Recipe.Source), nil, 0600); err != nil {
-			return "", err
+		if err := write(generationRecipeSourceFile, []byte(m.Build.Recipe.Source)); err != nil {
+			return generationFiles{}, err
 		}
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return "", err
+		return generationFiles{}, err
 	}
-	if len(raw) > 16<<20 {
-		return "", diagnostic.New("diagnostic.installation.buildRecordSize", "configuration build record exceeds the managed file size limit")
+	if len(raw) > store.MaxReadSize {
+		return generationFiles{}, diagnostic.New("diagnostic.installation.buildRecordSize", "configuration build record exceeds the managed file size limit")
 	}
-	if err := store.Replace(filepath.Join(dir, "config.yaml"), config, nil, 0600); err != nil {
-		return "", err
+	if err := write("config.yaml", config); err != nil {
+		return generationFiles{}, err
 	}
-	if err := store.Replace(filepath.Join(dir, "manifest.json"), raw, nil, 0600); err != nil {
-		return "", err
+	if err := write("manifest.json", raw); err != nil {
+		return generationFiles{}, err
 	}
 	for _, path := range []string{base, filepath.Join(base, "generations"), dir} {
 		if err := a.systemDirectory(path); err != nil {
-			return "", err
+			return generationFiles{}, err
 		}
 	}
 	if err := a.systemFile(filepath.Join(dir, "config.yaml"), 0640); err != nil {
-		return "", err
+		return generationFiles{}, err
 	}
 	// Persist the new directory entry before a journal/current pointer can
 	// depend on it. Syncing the generation itself does not sync its parent.
 	if err := store.SyncDir(filepath.Join(base, "generations")); err != nil {
-		return "", err
+		return generationFiles{}, err
 	}
 	complete = true
-	return target, nil
+	sum := digest(raw)
+	tree := map[string]string{".": "directory", "config.yaml": "file:" + m.SHA, "manifest.json": "file:" + sum}
+	if required {
+		tree[generationRecipeSourceFile] = "file:" + m.Build.Recipe.Revision
+	}
+	result := generationFiles{target: target, manifestSHA: sum, info: info}
+	result.Guard = generationTreeDigest(tree)
+	if m.Build != nil {
+		result.Stamp = generationStamp(dir, m.ID, target)
+	}
+	return result, nil
 }
 
 // existingDir is deliberately read-only. A damaged installation must not be
@@ -356,23 +397,60 @@ func installationTree(base string) (map[string]string, error) {
 }
 
 func installationTreeWithSocket(base string, staleSocket fs.FileInfo) (map[string]string, error) {
+	root, err := openTreeRoot(base, "")
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return inspectTree(root, removalIdentity(staleSocket), nil)
+}
+
+// OpenRoot follows a symlink in its argument. Check the actual handle and
+// the named directory before walking any contents.
+func openTreeRoot(dir, expected string) (*os.Root, error) {
+	named, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !named.IsDir() || expected != "" && removalIdentity(named) != expected {
+		return nil, generationChanged()
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	info, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, named) {
+		root.Close()
+		return nil, errors.Join(err, generationChanged())
+	}
+	return root, nil
+}
+
+func inspectTree(root *os.Root, socket string, observed map[string]fs.FileInfo) (map[string]string, error) {
 	tree := make(map[string]string)
-	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(root.FS(), ".", func(rel string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(base, path)
+		info, err := root.Lstat(rel)
 		if err != nil {
 			return err
+		}
+		if entry.Type() != info.Mode().Type() {
+			return generationChanged()
+		}
+		if observed != nil {
+			observed[rel] = info
 		}
 		switch {
-		case entry.IsDir():
+		case info.IsDir():
 			tree[rel] = "directory"
-		case entry.Type()&os.ModeSymlink != 0:
+		case info.Mode()&os.ModeSymlink != 0:
 			if rel != "current" {
 				return diagnostic.New("diagnostic.installation.unexpectedSymlink", "installation contains an unexpected symbolic link")
 			}
-			target, err := os.Readlink(path)
+			target, err := root.Readlink(rel)
 			if err != nil {
 				return err
 			}
@@ -380,22 +458,28 @@ func installationTreeWithSocket(base string, staleSocket fs.FileInfo) (map[strin
 				return diagnostic.New("diagnostic.installation.currentTarget", "installation current target is invalid")
 			}
 			tree[rel] = "symlink:" + target
-		case entry.Type().IsRegular():
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
+		case info.Mode().IsRegular():
 			if info.Size() > 256<<20 {
 				return diagnostic.New("diagnostic.installation.fileSize", "installation file exceeds size limit")
 			}
-			hash, err := fileDigest(path)
+			f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 			if err != nil {
 				return err
 			}
+			defer f.Close()
+			if opened, err := f.Stat(); err != nil || !os.SameFile(info, opened) {
+				return errors.Join(err, generationChanged())
+			}
+			hash, err := hashContents(io.LimitReader(f, info.Size()+1))
+			if err != nil {
+				return err
+			}
+			if after, err := f.Stat(); err != nil || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+				return errors.Join(err, generationChanged())
+			}
 			tree[rel] = "file:" + hash
-		case staleSocket != nil && rel == filepath.Join("runtime", mihomo.ControlSocketName) && entry.Type()&os.ModeSocket != 0:
-			info, err := entry.Info()
-			if err != nil || !os.SameFile(info, staleSocket) {
+		case socket != "" && rel == filepath.Join("runtime", mihomo.ControlSocketName) && info.Mode()&os.ModeSocket != 0:
+			if removalIdentity(info) != socket {
 				return diagnostic.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
 			}
 			tree[rel] = "control socket"
@@ -449,6 +533,61 @@ func (a *App) generationGuard(target string) (string, error) {
 	if tree["manifest.json"] != "file:"+digest(raw) || tree["config.yaml"] != "file:"+digest(config) || !generationRecipeSourceInTree(tree, dir, "", m, true) {
 		return "", diagnostic.New("diagnostic.settings.generationCheckChanged", "configuration changed while checking its generation; review again")
 	}
+	return generationTreeDigest(tree), nil
+}
+
+func generationTreeDigest(tree map[string]string) string {
 	identity, _ := json.Marshal(tree)
-	return digest(identity), nil
+	return digest(identity)
+}
+
+// Read and remove through the same directory handle. Verify every entry
+// before the first unlink, then reject replacements during child-first cleanup.
+func removeVerifiedFiles(dir, identity, socket string, verify func(map[string]string) error) error {
+	root, err := openTreeRoot(dir, identity)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	observed := make(map[string]fs.FileInfo)
+	tree, err := inspectTree(root, socket, observed)
+	if err != nil {
+		return err
+	}
+	if err := verify(tree); err != nil {
+		return err
+	}
+	return removeObservedFiles(root, dir, observed)
+}
+
+func removeObservedFiles(root *os.Root, dir string, observed map[string]fs.FileInfo) error {
+	checkRoot := func() error {
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() || !os.SameFile(info, observed["."]) {
+			return errors.Join(err, removalFilesChanged())
+		}
+		return nil
+	}
+	if err := checkRoot(); err != nil {
+		return err
+	}
+	for _, name := range slices.Backward(slices.Sorted(maps.Keys(observed))) {
+		if name == "." {
+			continue
+		}
+		before := observed[name]
+		now, err := root.Lstat(name)
+		if err != nil || !os.SameFile(before, now) || before.Mode() != now.Mode() ||
+			!now.IsDir() && (before.Size() != now.Size() || !before.ModTime().Equal(now.ModTime())) {
+			return errors.Join(err, removalFilesChanged())
+		}
+		if err := root.Remove(name); err != nil {
+			return err
+		}
+	}
+	if err := checkRoot(); err != nil {
+		return err
+	}
+	// Never unlink a symlink if the final name changes after the check.
+	return syscall.Rmdir(dir)
 }

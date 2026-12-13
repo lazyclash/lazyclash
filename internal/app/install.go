@@ -79,6 +79,11 @@ func (a *App) installFreshLocked(ctx context.Context, stagedBin, version string,
 		return err
 	}
 	defer os.RemoveAll(stage.path)
+	raw, err := json.Marshal(installJournal{manifest: stage.manifest, Tree: stage.tree})
+	if err != nil {
+		return err
+	}
+	journal := filepath.Join(a.Home, "install-pending.json")
 	if err := a.bindUserInstance(); err != nil {
 		return err
 	}
@@ -87,15 +92,21 @@ func (a *App) installFreshLocked(ctx context.Context, stagedBin, version string,
 		if !installed {
 			c, cancel := cleanupContext()
 			defer cancel()
-			if err := a.recoverInstall(c); err != nil {
+			if err := a.recoverInstall(c, raw); err != nil {
 				result = errors.Join(result, diagnostic.New("diagnostic.install.recoveryPending", "installation recovery remains pending: %w", err))
 			} else if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
 				result = errors.Join(result, a.releaseUserInstance())
 			}
 		}
 	}()
-	if err := a.publishFreshInstallationLocked(ctx, stage); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if err := store.Replace(journal, raw, nil, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(stage.path, final); err != nil {
+		return errors.Join(err, store.Remove(journal, raw))
 	}
 	if err := store.SyncDir(a.Home); err != nil {
 		return err
@@ -109,10 +120,11 @@ func (a *App) installFreshLocked(ctx context.Context, stagedBin, version string,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(a.Home, "install-pending.json")); err != nil {
+	if err := store.Remove(journal, raw); err != nil {
 		return err
 	}
 	installed = true
+	a.retainGenerations("", stage.generation)
 	if progress != nil {
 		progress("Mihomo installed.")
 	}
@@ -120,9 +132,10 @@ func (a *App) installFreshLocked(ctx context.Context, stagedBin, version string,
 }
 
 type stagedInstallation struct {
-	path     string
-	manifest manifest
-	tree     map[string]string
+	path       string
+	manifest   manifest
+	tree       map[string]string
+	generation generationFiles
 }
 
 // stageFreshInstallation builds a complete installation around the verified
@@ -151,14 +164,14 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, stagedBin 
 	if err := a.systemFile(bin, 0750); err != nil {
 		return stagedInstallation{}, err
 	}
-	record, err := json.Marshal(service.InstanceRecord{ID: m.ID, Backend: m.Backend})
+	record, err := json.Marshal(service.InstanceRecord{ID: m.ID, Backend: m.Backend, TUNKey: randomID() + randomID()})
 	if err != nil {
 		return stagedInstallation{}, err
 	}
 	if err := store.Replace(filepath.Join(stage, service.InstanceFile), record, nil, 0600); err != nil {
 		return stagedInstallation{}, err
 	}
-	if a.systemService() != nil {
+	if _, systemd := a.Service.(*service.Systemd); a.systemService() != nil || systemd {
 		executable, err := os.Executable()
 		if err != nil {
 			return stagedInstallation{}, err
@@ -203,7 +216,7 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, stagedBin 
 	if err != nil {
 		return stagedInstallation{}, err
 	}
-	target, err := a.writeGeneration(stage, m, cfg)
+	generation, err := a.createGeneration(stage, m, cfg)
 	if err != nil {
 		return stagedInstallation{}, err
 	}
@@ -216,10 +229,10 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, stagedBin 
 	if progress != nil {
 		progress("Validating runtime configuration…")
 	}
-	if err := a.validateBinaryConfig(ctx, bin, filepath.Join(stage, target, "config.yaml"), filepath.Join(stage, "runtime")); err != nil {
+	if err := a.validateBinaryConfig(ctx, bin, filepath.Join(stage, generation.target, "config.yaml"), filepath.Join(stage, "runtime")); err != nil {
 		return stagedInstallation{}, err
 	}
-	if err := store.Switch(filepath.Join(stage, "current"), target, ""); err != nil {
+	if err := store.Switch(filepath.Join(stage, "current"), generation.target, ""); err != nil {
 		return stagedInstallation{}, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -230,23 +243,5 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, stagedBin 
 		return stagedInstallation{}, err
 	}
 	prepared = true
-	return stagedInstallation{path: stage, manifest: m, tree: tree}, nil
-}
-
-// publishFreshInstallationLocked records recovery information before moving
-// the complete tree into place. After success, the caller must recover failures
-// until service registration succeeds and the journal is removed.
-func (a *App) publishFreshInstallationLocked(ctx context.Context, stage stagedInstallation) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	raw, _ := json.Marshal(installJournal{manifest: stage.manifest, Tree: stage.tree})
-	journal := filepath.Join(a.Home, "install-pending.json")
-	if err := store.Replace(journal, raw, nil, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(stage.path, filepath.Join(a.Home, "installation")); err != nil {
-		return errors.Join(err, os.Remove(journal))
-	}
-	return nil
+	return stagedInstallation{path: stage, manifest: m, tree: tree, generation: generation}, nil
 }

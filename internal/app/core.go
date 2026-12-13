@@ -403,40 +403,42 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 		return err
 	}
 	m.Version = version
-	next, err := a.writeGeneration(base, m, cfg)
+	tx, err := a.stageGeneration(old, m, cfg, candidate)
 	if err != nil {
 		return err
 	}
+	defer tx.discard()
 	oldManifest, err := store.Read(filepath.Join(base, old, "manifest.json"))
 	if err != nil {
 		return err
 	}
-	newManifest, err := store.Read(filepath.Join(base, next, "manifest.json"))
-	if err != nil {
-		return err
-	}
-	j := coreJournal{Old: old, New: next, Backup: "core-backup-" + randomID(), OldBinarySHA: oldSHA, NewBinarySHA: m.BinarySHA, OldManifestSHA: digest(oldManifest), NewManifestSHA: digest(newManifest), ConfigSHA: digest(cfg), Service: a.Name, ID: m.ID, Restart: restart}
+	j := coreJournal{Old: old, New: tx.New, Backup: "core-backup-" + randomID(), OldBinarySHA: oldSHA, NewBinarySHA: m.BinarySHA, OldManifestSHA: digest(oldManifest), NewManifestSHA: tx.files.manifestSHA, ConfigSHA: digest(cfg), Service: a.Name, ID: m.ID, Restart: restart}
 	backup := filepath.Join(base, j.Backup)
 	if err := os.Link(bin, backup); err != nil {
 		return err
 	}
-	journal := filepath.Join(a.Home, "core-pending.json")
+	journal := filepath.Join(a.Home, coreJournalName)
 	raw, _ := json.Marshal(j)
 	if err := store.SyncDir(base); err != nil {
 		return errors.Join(err, os.Remove(backup))
 	}
 	if err := store.Replace(journal, raw, nil, 0600); err != nil {
-		return errors.Join(err, os.Remove(backup))
+		// A failed sync may follow publication. Keep the referenced backup.
+		if _, statErr := os.Lstat(journal); errors.Is(statErr, os.ErrNotExist) {
+			return errors.Join(err, os.Remove(backup))
+		}
+		return err
 	}
-	committed := false
+	tx.adoptJournal(coreJournalName, raw)
+	rollback := true
 	defer func() {
-		if !committed {
+		if rollback {
 			if progress != nil {
 				progress(download.Progress{Stage: "rollback", Detail: "Restoring the previous Mihomo binary and service state"})
 			}
 			c, cancel := cleanupContext()
 			defer cancel()
-			result = errors.Join(result, a.recoverCore(c))
+			result = errors.Join(result, a.recoverCore(c, raw))
 		}
 	}()
 	if err := ctx.Err(); err != nil {
@@ -448,7 +450,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 	if err := store.SyncDir(base); err != nil {
 		return err
 	}
-	if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
+	if err := tx.publish(); err != nil {
 		return err
 	}
 	if restart {
@@ -472,22 +474,30 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 	j.Committed = true
 	complete, _ := json.Marshal(j)
 	if err := store.Replace(journal, complete, raw, 0600); err != nil {
+		// The committed marker may already be visible despite a failed sync.
+		// Never start rollback against a different record.
+		_, checkErr := readRecoveryJournal(journal, raw)
+		rollback = checkErr == nil
 		return err
 	}
-	committed = true
-	if err := a.recoverCore(ctx); err != nil {
+	rollback = false
+	if err := a.recoverCore(ctx, complete); err != nil {
 		return diagnostic.New("diagnostic.recovery.coreCleanup", "new binary installed; recovery cleanup remains pending: %w", err)
 	}
+	a.retainGenerations(tx.Old, tx.files)
 	return nil
 }
 
-func (a *App) recoverCore(ctx context.Context) error {
-	journal := filepath.Join(a.Home, "core-pending.json")
-	raw, err := store.Read(journal)
-	if errors.Is(err, os.ErrNotExist) {
+func (a *App) recoverCore(ctx context.Context, expected []byte) error {
+	journal := filepath.Join(a.Home, coreJournalName)
+	raw, err := readRecoveryJournal(journal, expected)
+	if expected == nil && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := a.checkGenerationJournals(coreJournalName); err != nil {
 		return err
 	}
 	var j coreJournal
@@ -524,7 +534,7 @@ func (a *App) recoverCore(ctx context.Context) error {
 	if err := a.requireService(); err != nil {
 		return err
 	}
-	if err := a.verifyForStop(ctx, bin, config, data); err != nil {
+	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
 	info, err := os.Lstat(bin)
@@ -554,6 +564,9 @@ func (a *App) recoverCore(ctx context.Context) error {
 		backupExists = true
 		backupInfo = candidate
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := readRecoveryJournal(journal, raw); err != nil {
 		return err
 	}
 	if j.Committed {
@@ -597,9 +610,7 @@ func (a *App) recoverCore(ctx context.Context) error {
 			return err
 		}
 		if stopped == nil && (!intent.Desired.Known || intent.Desired.Running) {
-			if svc, ok := a.Service.(interface {
-				ResetFailedOwned(context.Context, string, string, string) error
-			}); ok {
+			if svc, ok := a.Service.(startLimitResetter); ok {
 				if err := svc.ResetFailedOwned(ctx, bin, config, data); err != nil {
 					return diagnostic.New("diagnostic.upgrade.rollbackRestart", "previous Mihomo files restored, but service recovery failed; rollback journal retained: %w", err)
 				}
@@ -616,7 +627,27 @@ func (a *App) recoverCore(ctx context.Context) error {
 			}
 		}
 	}
+	// Restart and readiness can take time. Verify the rollback inputs
+	// again before releasing the backup or either journal reference.
+	final := j.Old
+	if j.Committed {
+		final = j.New
+	}
+	if err := a.checkGenerationOwner(final, coreJournalName); err != nil {
+		return err
+	}
+	if _, err := readRecoveryJournal(journal, raw); err != nil {
+		return err
+	}
 	if backupExists {
+		if now, err := os.Lstat(backup); err != nil || !os.SameFile(now, backupInfo) {
+			return errors.Join(err, generationChanged())
+		}
+		if j.Restart && !j.Committed {
+			if hash, err := fileDigest(backup); err != nil || hash != j.OldBinarySHA {
+				return errors.Join(err, generationChanged())
+			}
+		}
 		if err := os.Remove(backup); err != nil {
 			return err
 		}
@@ -624,13 +655,13 @@ func (a *App) recoverCore(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := os.Remove(journal); err != nil {
-		return err
-	}
-	if err := store.SyncDir(a.Home); err != nil {
+	if err := store.Remove(journal, raw); err != nil {
 		return err
 	}
 	if !j.Committed {
+		if err := a.checkGenerationOwner(j.Old, ""); err != nil {
+			return err
+		}
 		return removeStagedGeneration(filepath.Join(base, j.New), j.NewManifestSHA, j.ConfigSHA)
 	}
 	return nil
@@ -674,7 +705,12 @@ func removeStagedGeneration(path, manifestSHA, configSHA string) error {
 	if err != nil || digest(cfg) != configSHA || readGenerationRecipeSource(path, &m, false) != nil {
 		return changed
 	}
-	return os.RemoveAll(path)
+	for _, entry := range entries {
+		if err := os.Remove(filepath.Join(path, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return os.Remove(path)
 }
 
 func regexpCoreBackup(name string) bool {
