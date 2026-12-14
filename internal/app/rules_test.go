@@ -16,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/store"
 )
 
 func TestRulesUnavailableStatesDoNotQueryController(t *testing.T) {
@@ -192,21 +194,45 @@ func (s rulesOwnerService) Verify(ctx context.Context, bin, config, data string)
 	return s.Services.Verify(ctx, bin, config, data)
 }
 
-func TestRulesRejectResponseAfterProcessInstallationOrOwnershipChanges(t *testing.T) {
-	for _, change := range []string{"process", "installation", "ownership"} {
+// Keep the config bytes and process identical: only the published generation moves.
+func switchRuntimeGeneration(t *testing.T, a *App) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var next string
+	if err := a.locked(ctx, func() error {
+		m, old, err := a.load()
+		if err != nil {
+			return err
+		}
+		_, config, _ := a.paths()
+		base := filepath.Join(a.Home, "installation")
+		next, err = a.writeGeneration(base, m, read(t, config))
+		if err != nil {
+			return err
+		}
+		return store.Switch(filepath.Join(base, "current"), next, old)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return next
+}
+
+func TestRulesRejectResponseAfterCoreChanges(t *testing.T) {
+	for _, change := range []string{"process", "installation", "ownership", "generation"} {
 		t.Run(change, func(t *testing.T) {
 			a, svc := installedApp(t)
 			svc.active = true
 			var changed atomic.Bool
 			if change == "ownership" {
 				a.Service = rulesOwnerService{Services: svc, changed: &changed}
-			} else if change == "process" {
+			} else if change == "process" || change == "generation" {
 				a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
 					pid := 101
 					if changed.Load() {
 						pid = 202
 					}
-					return service.Status{Active: true, State: "active", PID: pid}, ctx.Err()
+					return service.Status{Active: true, State: "active", PID: pid, StartTimestampMonotonic: 1234}, ctx.Err()
 				}}
 			}
 			started, release := make(chan struct{}), make(chan struct{})
@@ -227,7 +253,9 @@ func TestRulesRejectResponseAfterProcessInstallationOrOwnershipChanges(t *testin
 			case <-time.After(time.Second):
 				t.Fatal("rules request did not start")
 			}
-			if change == "installation" {
+			if change == "generation" {
+				switchRuntimeGeneration(t, a)
+			} else if change == "installation" {
 				if err := a.locked(t.Context(), func() error {
 					m, target, err := a.load()
 					if err != nil {
@@ -248,6 +276,12 @@ func TestRulesRejectResponseAfterProcessInstallationOrOwnershipChanges(t *testin
 			once.Do(func() { close(release) })
 			select {
 			case got := <-done:
+				if change == "generation" {
+					var d *diagnostic.Error
+					if got.err != nil || got.value.State != "unavailable" || !errors.As(got.value.Diagnostic, &d) || d.Code != "diagnostic.snapshot.changedRules" {
+						t.Fatalf("generation change did not invalidate the response: %+v, %v", got.value, got.err)
+					}
+				}
 				if got.err == nil && (got.value.State == "ready" || got.value.Rules != nil) {
 					t.Fatalf("old rules survived %s change: %+v", change, got.value)
 				}

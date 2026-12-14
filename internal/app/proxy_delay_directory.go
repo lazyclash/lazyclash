@@ -2,26 +2,23 @@ package app
 
 import (
 	"encoding/json"
-	"maps"
-	"sync"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 // ProxyDelaySource ties a proxy directory to the process and configuration that
 // supplied it. Revision advances on in-process reloads, including rollbacks.
 type ProxyDelaySource struct {
-	Installation, Generation string
-	PID                      int
-	Started, Revision        uint64
+	ConfigSource
+	Revision uint64
 }
 
 type ProxyDelayKey struct {
 	Source                ProxyDelaySource
 	Name, Provider, Route string
-	URL                   string
-	Timeout               time.Duration
+	preferences.DelaySettings
 }
 
 type ProxyDelayTarget struct {
@@ -33,59 +30,11 @@ type ProxyDelayTarget struct {
 
 func (t ProxyDelayTarget) Key() ProxyDelayKey { return t.key }
 
-type proxyDelayScope struct{ kind, name string }
-
-type proxyDelayRevision struct {
-	version uint64
-	changes int
-}
-
-type proxyDelayMutations struct {
-	mu      sync.Mutex
-	sources map[proxyDelayScope]proxyDelayRevision
-}
-
-var proxyDelayCore = proxyDelayScope{}
-
-// Changes hold no scheduler or application locks while the core is doing I/O.
-func (a *App) beginProxyDelayChange(scope proxyDelayScope) func() {
-	m := &a.proxyDelayMutations
-	advance := func(delta int) {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if m.sources == nil {
-			m.sources = make(map[proxyDelayScope]proxyDelayRevision)
-		}
-		if scope == proxyDelayCore && delta > 0 {
-			for key, revision := range m.sources {
-				if key != proxyDelayCore && revision.changes == 0 {
-					delete(m.sources, key)
-				}
-			}
-		}
-		revision := m.sources[scope]
-		revision.version++
-		revision.changes += delta
-		m.sources[scope] = revision
-	}
-	advance(1)
-	return func() { advance(-1) }
-}
-
-func (a *App) proxyDelayRevisions() map[proxyDelayScope]proxyDelayRevision {
-	m := &a.proxyDelayMutations
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return maps.Clone(m.sources)
-}
-
 type proxyDelayHop struct {
-	Name, Provider, ID string
-	Now, Dialer        string
-	Updated            time.Time
-	Reference          bool
-	ProviderRevision   uint64
-	SelectionRevision  uint64
+	proxyMemberIdentity
+	Now, Dialer       string
+	Reference         bool
+	SelectionRevision uint64
 }
 
 // ProxyDelayDirectory resolves route identities once per authoritative snapshot.
@@ -98,9 +47,10 @@ type ProxyDelayDirectory struct {
 
 func NewProxyDelayDirectory(snapshot Snapshot) *ProxyDelayDirectory {
 	d := &ProxyDelayDirectory{}
-	source, revisions := snapshot.ProxyDelaySource, snapshot.proxyDelayRevisions
-	delayURL := snapshot.ClientSettings.DelayURL()
-	if snapshot.ProxyMembersDiagnostic != nil || snapshot.proxyDelayPartial || revisions[proxyDelayCore].changes > 0 ||
+	revisions := snapshot.proxyRevisions
+	source := proxyDelaySource(snapshot.Source, revisions)
+	settings := snapshot.ClientSettings.DelaySettings()
+	if snapshot.ProxyMembersDiagnostic != nil || snapshot.proxyDelayPartial || revisions[proxyCoreScope].changes > 0 ||
 		source.Installation != "" && (source.Generation != snapshot.Generation || source.PID != snapshot.Service.PID || source.Started != snapshot.Service.StartTimestampMonotonic) {
 		return d
 	}
@@ -128,7 +78,7 @@ func NewProxyDelayDirectory(snapshot Snapshot) *ProxyDelayDirectory {
 			}
 			encoded, _ := json.Marshal(path)
 			key := ProxyDelayKey{Source: source, Name: name, Provider: path[0].Provider, Route: string(encoded),
-				URL: delayURL, Timeout: controller.ProxyDelayTimeout}
+				DelaySettings: settings}
 			target := ProxyDelayTarget{Group: group.Name, Name: name, key: key, path: path}
 			rows[name], d.keys[key] = target, true
 			d.groups[group.Name] = append(d.groups[group.Name], target)
@@ -153,16 +103,13 @@ func proxyDelayPath(snapshot Snapshot, groups map[string]controller.Group, membe
 				return nil, false
 			}
 		}
-		provider := snapshot.proxyDelayRevisions[proxyDelayScope{"provider", member.Provider}]
-		selection := snapshot.proxyDelayRevisions[proxyDelayScope{"selection", name}]
+		provider := snapshot.proxyRevisions[proxyScope{"provider", member.Provider}]
+		selection := snapshot.proxyRevisions[proxyScope{"selection", name}]
 		if provider.changes > 0 || isGroup && selection.changes > 0 {
 			return nil, false
 		}
-		hop := proxyDelayHop{Name: name, Provider: member.Provider, ID: member.Proxy.ID, Reference: isGroup,
-			Dialer: member.Proxy.DialerProxy, ProviderRevision: provider.version}
-		if hop.ID == "" {
-			hop.Updated = member.ProviderUpdatedAt.UTC()
-		}
+		hop := proxyDelayHop{proxyMemberIdentity: memberIdentity(name, member, provider.version),
+			Reference: isGroup, Dialer: member.Proxy.DialerProxy}
 		if isGroup {
 			hop.SelectionRevision = selection.version
 			hop.Now = reference.Now

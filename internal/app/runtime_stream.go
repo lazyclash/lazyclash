@@ -39,6 +39,12 @@ type RuntimeEvent struct {
 	Err          error
 }
 
+// ConfigSource is meaningful for ready status events. Metric streams remain
+// attached to the process across configuration changes.
+func (e RuntimeEvent) ConfigSource() ConfigSource {
+	return processIdentity(e.Installation, e.Snapshot.Service).config(e.Snapshot.Generation)
+}
+
 type runtimeInspection struct {
 	snapshot RuntimeSnapshot
 	client   controller.Client

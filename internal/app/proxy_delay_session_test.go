@@ -281,7 +281,7 @@ func TestProxyDelaySessionRejectsATargetFromBeforeReload(t *testing.T) {
 		}
 	})}
 	old, _ := delaySessionDirectory(t, a).Target("MAIN", "HK")
-	finish := a.beginProxyDelayChange(proxyDelayCore)
+	finish := a.beginProxyChange(proxyCoreScope)
 	finish()
 	session := a.NewProxyDelaySession(t.Context())
 	t.Cleanup(func() { session.Close(); session.Wait() })
@@ -301,7 +301,7 @@ func TestProxyDelaySessionRejectsATargetFromBeforeReload(t *testing.T) {
 func delaySessionDirectory(t *testing.T, a *App) *ProxyDelayDirectory {
 	t.Helper()
 	snapshot, err := a.Snapshot(t.Context())
-	if err != nil || snapshot.APIError != "" || snapshot.ProxyDelaySource.Installation == "" {
+	if err != nil || snapshot.APIError != "" || snapshot.Source.Installation == "" {
 		t.Fatalf("snapshot without verified proxy data: %s, %v", snapshot.APIError, err)
 	}
 	return NewProxyDelayDirectory(snapshot)

@@ -159,11 +159,23 @@ func TestStreamRuntimeSourcesAdvanceIndependentlyAndVersionIsCached(t *testing.T
 			gotVersion = event.Snapshot.RunningVersion == "v1.19.33"
 		}
 	}
-	// Let two ownership checks run. Neither periodic status checking nor quiet
-	// logs should reopen a source or request the same instance's version again.
-	deadline := time.Now().Add(3 * time.Second)
-	for inspections.Load() < 4 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	// A reload and subsequent status checks must advance the snapshot,
+	// not reconnect healthy streams or request the same version again.
+	next := switchRuntimeGeneration(t, a)
+	deadline := time.After(4 * time.Second)
+	reloaded := false
+	for !reloaded || inspections.Load() < 4 {
+		select {
+		case event := <-events:
+			if event.Instance != first.Instance {
+				t.Fatal("configuration generation change replaced the runtime session")
+			}
+			if event.Source == RuntimeStatus && event.Snapshot.Generation == next {
+				reloaded = true
+			}
+		case <-deadline:
+			t.Fatal("runtime inspections did not observe the hot reload")
+		}
 	}
 	for path, count := range counts {
 		if count.Load() != 1 {

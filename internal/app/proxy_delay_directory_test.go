@@ -16,9 +16,9 @@ func proxyDelayDirectorySnapshot() Snapshot {
 		ProviderUpdatedAt: time.Unix(100, 0),
 	}
 	return Snapshot{
-		Generation:       "generation-a",
-		Service:          service.Status{PID: 42, StartTimestampMonotonic: 100},
-		ProxyDelaySource: ProxyDelaySource{Installation: "owned", Generation: "generation-a", PID: 42, Started: 100},
+		Generation: "generation-a",
+		Service:    service.Status{PID: 42, StartTimestampMonotonic: 100},
+		Source:     ConfigSource{Installation: "owned", Generation: "generation-a", PID: 42, Started: 100},
 		Groups: []controller.Group{
 			{Name: "main", Type: "Selector", All: []string{"leaf", "selector", "detour", "provider-node", "leaf", "ambiguous", "reject"}},
 			{Name: "other", Type: "Selector", All: []string{"leaf", "provider-node", "selector"}},
@@ -139,7 +139,7 @@ func TestProxyDelayDirectoryRejectsStaleOrIncompleteSnapshots(t *testing.T) {
 		{"reused PID", func(s *Snapshot) { s.Service.StartTimestampMonotonic++ }},
 		{"partial directory", func(s *Snapshot) { s.proxyDelayPartial = true }},
 		{"mutation in progress", func(s *Snapshot) {
-			s.proxyDelayRevisions = map[proxyDelayScope]proxyDelayRevision{proxyDelayCore: {changes: 1}}
+			s.proxyRevisions = map[proxyScope]proxyRevision{proxyCoreScope: {changes: 1}}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -214,6 +214,9 @@ func TestRuleProviderReadAndUpdateCancellationReleaseRequests(t *testing.T) {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("provider cancellation lost: %v", err)
 				}
+				if strings.Contains(err.Error(), "may have taken effect") != (phase == "update") {
+					t.Fatalf("wrong cancellation outcome at %s: %v", phase, err)
+				}
 			case <-time.After(time.Second):
 				t.Fatal("provider operation did not cancel promptly")
 			}
@@ -247,6 +250,10 @@ func TestRuleProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *tes
 						return service.Status{Active: true, State: "active", PID: pid}, ctx.Err()
 					}}
 				}
+				core, err := a.inspectConfigRuntime(t.Context())
+				if err != nil || core.State != "ready" {
+					t.Fatal("expected an active fixture", err)
+				}
 				started, release := make(chan struct{}), make(chan struct{})
 				var once sync.Once
 				defer once.Do(func() { close(release) })
@@ -279,7 +286,7 @@ func TestRuleProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *tes
 						snapshot, err := a.RuleProviders(t.Context())
 						done <- observation{snapshot, err}
 					} else {
-						done <- observation{err: a.UpdateRuleProvider(t.Context(), "fixture")}
+						done <- observation{err: a.UpdateObservedRuleProvider(t.Context(), "fixture", core.source)}
 					}
 				}()
 				select {
@@ -330,6 +337,8 @@ func TestRuleProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *tes
 						}
 					} else if got.err == nil {
 						t.Fatalf("stale provider update reported success after %s change", change)
+					} else if strings.Contains(got.err.Error(), "may have taken effect") != (phase == "update") {
+						t.Fatalf("incorrect write outcome for %s: %v", phase, got.err)
 					}
 				case <-time.After(time.Second):
 					t.Fatal("provider operation did not finish after response release")

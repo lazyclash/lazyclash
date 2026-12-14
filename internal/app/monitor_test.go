@@ -93,7 +93,7 @@ func TestRuntimeUnavailableStatesNeverContactController(t *testing.T) {
 			if err := a.CloseConnection(t.Context(), monitorConnectionID); err == nil {
 				t.Fatal("close accepted an unavailable owned service")
 			}
-			if err := a.CloseAllConnections(t.Context()); err == nil {
+			if err := a.CloseAllConnections(t.Context(), ConfigSource{}); err == nil {
 				t.Fatal("bulk close accepted an unavailable or unowned service")
 			}
 			if calls.Load() != 0 {
@@ -401,6 +401,45 @@ func TestCloseConnectionRechecksExactIDWithoutCloseAll(t *testing.T) {
 	}
 }
 
+func observedConnectionsSource(t *testing.T, a *App) ConfigSource {
+	t.Helper()
+	current, err := a.inspectConfigRuntime(t.Context())
+	if err != nil || current.State != "ready" {
+		t.Fatalf("expected live service, state=%s err=%v", current.State, err)
+	}
+	return current.source
+}
+
+func TestObservedConnectionCommandsRecheckProcessBeforeControllerAccess(t *testing.T) {
+	a, svc := installedApp(t)
+	svc.active = true
+	var requests atomic.Int32
+	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	source := observedConnectionsSource(t, a)
+	otherInstall, otherPID, otherStart := source, source, source
+	otherInstall.Installation += "-new"
+	otherPID.PID++
+	otherStart.Started++
+	for _, stale := range []ConfigSource{otherInstall, otherPID, otherStart} {
+		if err := a.CloseAllConnections(t.Context(), stale); err == nil {
+			t.Error("bulk close accepted a different process")
+		}
+		if err := a.CloseObservedConnection(t.Context(), monitorConnectionID, time.Now(), stale); err == nil {
+			t.Error("single close accepted a different process")
+		}
+	}
+	if requests.Load() != 0 {
+		t.Fatal("stale actions contacted a replacement process")
+	}
+	source.Generation += "-before-reload"
+	if err := a.CloseAllConnections(t.Context(), source); err != nil || requests.Load() != 1 {
+		t.Fatalf("hot reload of the same process prevented close: %v", err)
+	}
+}
+
 func TestCloseObservedConnectionRechecksStartBeforeDeleting(t *testing.T) {
 	current := monitorConnection(monitorConnectionID)
 	for _, test := range []struct {
@@ -432,7 +471,7 @@ func TestCloseObservedConnectionRechecksStartBeforeDeleting(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 				}
 			})
-			err := a.CloseObservedConnection(t.Context(), current.ID, test.observed)
+			err := a.CloseObservedConnection(t.Context(), current.ID, test.observed, observedConnectionsSource(t, a))
 			if reads.Load() != 1 || (err == nil) != test.wantDelete || deletes.Load() > 1 || (deletes.Load() == 1) != test.wantDelete {
 				t.Fatalf("observed=%v live=%v: reads=%d deletes=%d err=%v", test.observed, test.live, reads.Load(), deletes.Load(), err)
 			}
@@ -453,7 +492,7 @@ func TestCloseAllConnectionsUsesBulkEndpointWithoutListingRows(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	if err := a.CloseAllConnections(t.Context()); err != nil {
+	if err := a.CloseAllConnections(t.Context(), observedConnectionsSource(t, a)); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 {
@@ -476,7 +515,8 @@ func TestCloseAllConnectionsHoldsManagementLockUntilCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- a.CloseAllConnections(ctx) }()
+	source := observedConnectionsSource(t, a)
+	go func() { done <- a.CloseAllConnections(ctx, source) }()
 	select {
 	case <-started:
 	case <-time.After(time.Second):
@@ -526,7 +566,7 @@ func TestCloseAllConnectionsHTTPFailureDoesNotExposeResponse(t *testing.T) {
 				w.WriteHeader(code)
 				_, _ = w.Write([]byte("private-response-secret"))
 			})
-			err := a.CloseAllConnections(t.Context())
+			err := a.CloseAllConnections(t.Context(), observedConnectionsSource(t, a))
 			if err == nil || strings.Contains(err.Error(), "private-") {
 				t.Fatalf("unsafe bulk close HTTP error: %v", err)
 			}

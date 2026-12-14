@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -222,6 +223,9 @@ func TestProxyProviderReadAndUpdateCancellationReleaseRequests(t *testing.T) {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("provider cancellation lost: %v", err)
 				}
+				if strings.Contains(err.Error(), "may have taken effect") != (phase == "update") {
+					t.Fatalf("wrong cancellation outcome at %s: %v", phase, err)
+				}
 			case <-time.After(time.Second):
 				t.Fatal("provider operation did not cancel promptly")
 			}
@@ -234,6 +238,47 @@ func TestProxyProviderReadAndUpdateCancellationReleaseRequests(t *testing.T) {
 				t.Fatal("cancelling provider operation controlled the service")
 			}
 		})
+	}
+}
+
+func TestProviderUpdateReservesMembersDuringFinalCheck(t *testing.T) {
+	a, svc := installedApp(t)
+	svc.active = true
+	ctx := t.Context()
+	checkLock := func(phase string, wantLocked bool) {
+		t.Helper()
+		unlock, err := store.TryReadLock(ctx, a.Home)
+		if err == nil {
+			unlock()
+		} else if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			t.Fatal(err)
+		}
+		if (err != nil) != wantLocked {
+			t.Fatalf("application lock during %s = %v, want %v", phase, err != nil, wantLocked)
+		}
+	}
+	scope := proxyScope{"provider", "fixture"}
+	err := a.updateProvider(ctx, nil, providerUpdate{
+		discover: func(controller.Client, context.Context) error {
+			checkLock("discovery", false)
+			return nil
+		},
+		beginLocked: func() func() {
+			checkLock("reservation", true)
+			return a.beginProxyChange(scope)
+		},
+		send: func(controller.Client, context.Context) error {
+			checkLock("PUT", false)
+			if a.proxyRevisions()[scope].changes != 1 {
+				t.Fatal("member was not reserved before PUT")
+			}
+			return nil
+		},
+		runtimeFailure: proxyProviderRuntimeError,
+		changed:        errors.New("unexpected runtime change"),
+	})
+	if got := a.proxyRevisions()[scope]; err != nil || got.changes != 0 || got.version != 2 {
+		t.Fatalf("reservation not released: %+v, err=%v", got, err)
 	}
 }
 
@@ -257,6 +302,10 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 						}
 						return status, ctx.Err()
 					}}
+				}
+				core, err := a.inspectConfigRuntime(t.Context())
+				if err != nil || core.State != "ready" {
+					t.Fatal("expected an active fixture", err)
 				}
 				started, release := make(chan struct{}), make(chan struct{})
 				var once sync.Once
@@ -290,7 +339,7 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 						snapshot, err := a.ProxyProviders(t.Context())
 						done <- observation{snapshot, err}
 					} else {
-						done <- observation{err: a.UpdateProxyProvider(t.Context(), "fixture")}
+						done <- observation{err: a.UpdateObservedProxyProvider(t.Context(), "fixture", core.source)}
 					}
 				}()
 				select {
@@ -300,6 +349,10 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 				defer cancel()
+				pending := a.proxyRevisions()[proxyScope{"provider", "fixture"}]
+				if (pending.changes > 0) != (phase == "update") {
+					t.Fatalf("unexpected member reservation during %s: %+v", phase, pending)
+				}
 				var changeErr error
 				if change == "stop" {
 					changeErr = a.Control(ctx, "stop")
@@ -341,6 +394,8 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 						}
 					} else if got.err == nil {
 						t.Fatalf("stale provider update reported success after %s change", change)
+					} else if strings.Contains(got.err.Error(), "may have taken effect") != (phase == "update") {
+						t.Fatalf("incorrect write outcome for %s: %v", phase, got.err)
 					}
 				case <-time.After(time.Second):
 					t.Fatal("provider operation did not finish after response release")

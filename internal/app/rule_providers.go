@@ -12,17 +12,27 @@ import (
 type RuleProviderSnapshot struct {
 	State      string
 	Providers  []controller.RuleProvider
+	Source     ConfigSource `json:"-"`
 	ObservedAt time.Time
 	Error      string
 	Diagnostic error `json:"-"`
 }
 
 func (a *App) RuleProviders(ctx context.Context) (RuleProviderSnapshot, error) {
-	s, providers, err := readProviders(a, ctx, controller.Client.RuleProviders, diagnostic.New("diagnostic.runtime.ruleProvidersChanged", "core changed while loading rule providers; refresh to read its current providers"))
-	return RuleProviderSnapshot{State: s.State, Providers: providers, ObservedAt: s.ObservedAt, Error: s.Error, Diagnostic: s.Diagnostic}, err
+	s, providers, err := readConfigRuntime(a, ctx, controller.Client.RuleProviders, diagnostic.New("diagnostic.runtime.ruleProvidersChanged", "core changed while loading rule providers; refresh to read its current providers"))
+	return RuleProviderSnapshot{State: s.State, Providers: providers, Source: s.source, ObservedAt: s.ObservedAt, Error: s.Error, Diagnostic: s.Diagnostic}, err
 }
 
 func (a *App) UpdateRuleProvider(ctx context.Context, name string) error {
+	return a.updateRuleProvider(ctx, name, nil)
+}
+
+// UpdateObservedRuleProvider rejects names from an obsolete controller list.
+func (a *App) UpdateObservedRuleProvider(ctx context.Context, name string, source ConfigSource) error {
+	return a.updateRuleProvider(ctx, name, &source)
+}
+
+func (a *App) updateRuleProvider(ctx context.Context, name string, expected *ConfigSource) error {
 	if strings.TrimSpace(name) == "" {
 		return diagnostic.New("diagnostic.api.ruleProviderName", "rule provider name must not be empty")
 	}
@@ -42,7 +52,14 @@ func (a *App) UpdateRuleProvider(ctx context.Context, name string) error {
 		}
 		return diagnostic.New("diagnostic.api.ruleProviderUnavailable", "rule provider is no longer available; refresh the provider list")
 	}
-	return updateProvider(a, ctx, discover, func(client controller.Client, ctx context.Context) error { return client.UpdateRuleProvider(ctx, name) }, ruleProviderRuntimeError, diagnostic.New("diagnostic.runtime.ruleProviderChanged", "core changed during the rule provider update; refresh and retry"))
+	return a.updateProvider(ctx, expected, providerUpdate{
+		discover: discover,
+		send: func(client controller.Client, ctx context.Context) error {
+			return client.UpdateRuleProvider(ctx, name)
+		},
+		runtimeFailure: ruleProviderRuntimeError,
+		changed:        diagnostic.New("diagnostic.runtime.ruleProviderChanged", "The core or configuration changed. Refresh the rule provider list."),
+	})
 }
 
 func ruleProviderRuntimeError(s RuntimeSnapshot) error {

@@ -240,38 +240,28 @@ func (s *ProxyDelayScheduler) Invalidate(match func(ProxyDelayTarget) bool) {
 	}
 }
 
-// Abort finishes active runs with one shared error. The next Start is free to
-// retry after the caller verifies the controller. Issued requests still drain.
-func (s *ProxyDelayScheduler) Abort(err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.abort(err, nil)
-}
-
+// A late failure from a retired attempt cannot cancel its replacement.
 func (s *ProxyDelayScheduler) abortCurrent(ctx context.Context, err error) {
-	job, _ := ctx.Value(proxyDelayJobContextKey{}).(*proxyDelayJob)
-	if job == nil {
+	failed, _ := ctx.Value(proxyDelayJobContextKey{}).(*proxyDelayJob)
+	if failed == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.running[job.key] == job && s.jobs[job.key] == job {
-		s.abort(err, &job.key.Source)
+	if s.running[failed.key] != failed || s.jobs[failed.key] != failed {
+		return
 	}
-}
-
-func (s *ProxyDelayScheduler) abort(err error, source *ProxyDelaySource) {
 	if s.ctx.Err() != nil {
 		s.closeLocked()
 		return
 	}
 	for _, run := range s.runs {
-		if !run.update.Done && (source == nil || run.source == *source) {
+		if !run.update.Done && run.source == failed.key.Source {
 			run.update.Err = err
 		}
 	}
 	for _, job := range s.jobs {
-		if source == nil || job.key.Source == *source {
+		if job.key.Source == failed.key.Source {
 			s.invalidate(job)
 		}
 	}

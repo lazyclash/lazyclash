@@ -33,7 +33,7 @@ func TestProxyDelayChecksCurrentProcessWithoutFullServiceInspection(t *testing.T
 	}
 	inspect := &delayProcessInspector{Services: services, status: service.Status{Active: true, PID: 123, StartTimestampMonotonic: 456}}
 	a.Service = inspect
-	target := ProxyDelayTarget{key: ProxyDelayKey{Source: ProxyDelaySource{Installation: "owned", Generation: generation, PID: 123, Started: 456}}}
+	target := ProxyDelayTarget{key: ProxyDelayKey{Source: ProxyDelaySource{ConfigSource: ConfigSource{Installation: "owned", Generation: generation, PID: 123, Started: 456}}}}
 	if err := a.checkProxyDelayProcess(t.Context(), target); err != nil {
 		t.Fatalf("current process was rejected: %v", err)
 	}

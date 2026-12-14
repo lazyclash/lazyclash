@@ -11,13 +11,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/service"
 )
 
 const proxyDelayPreparationTimeout = 9 * time.Second
 
 type proxyDelayPreparation struct {
-	url       string
+	settings  preferences.DelaySettings
 	source    ProxyDelaySource
 	observed  time.Time
 	client    controller.Client
@@ -60,9 +59,8 @@ func proxyDelayTargetChanged() error {
 	return errors.Join(proxyNodeUnavailable(), errProxyDelayTargetChanged)
 }
 
-func proxyDelaySource(id runtimeIdentity, generation string, revisions map[proxyDelayScope]proxyDelayRevision) ProxyDelaySource {
-	return ProxyDelaySource{Installation: id.installation, Generation: generation, PID: id.pid,
-		Started: id.started, Revision: revisions[proxyDelayCore].version}
+func proxyDelaySource(source ConfigSource, revisions map[proxyScope]proxyRevision) ProxyDelaySource {
+	return ProxyDelaySource{ConfigSource: source, Revision: revisions[proxyCoreScope].version}
 }
 
 // All workers from a submitted run share one directory read. Concurrent runs
@@ -74,7 +72,7 @@ func (s *proxyDelaySession) prepare(ctx context.Context, target ProxyDelayTarget
 		withinRun := !current.observed.Before(target.submittedAt)
 		shared := current.err == nil && current.directory != nil && current.directory.Contains(target.key) &&
 			!current.observed.Before(target.submittedAt.Add(-250*time.Millisecond))
-		if current.url == target.key.URL && current.source == target.key.Source && (withinRun || shared) {
+		if current.settings == target.key.DelaySettings && current.source == target.key.Source && (withinRun || shared) {
 			s.mu.Unlock()
 			return current
 		}
@@ -113,19 +111,19 @@ func (a *App) prepareProxyDelay(ctx context.Context, source ProxyDelaySource) pr
 		if state.State != "ready" {
 			return proxyRuntimeError(state)
 		}
-		revisions := a.proxyDelayRevisions()
-		current := proxyDelaySource(id, state.Generation, revisions)
-		if source.Installation != "" && source != current || revisions[proxyDelayCore].changes > 0 {
+		revisions := a.proxyRevisions()
+		current := proxyDelaySource(id.config(state.Generation), revisions)
+		if source.Installation != "" && source != current || revisions[proxyCoreScope].changes > 0 {
 			return proxyDelayCoreChanged()
 		}
 		prefs, _, err := preferences.Read(a.SettingsDir)
 		if err != nil {
 			return err
 		}
-		prepared.client, prepared.url = client, prefs.Client.DelayURL()
+		prepared.client, prepared.settings = client, prefs.Client.DelaySettings()
 		snapshot.ClientSettings = prefs.Client
-		snapshot.ProxyDelaySource = current
-		snapshot.Generation, snapshot.Service, snapshot.proxyDelayRevisions = state.Generation, state.Service, revisions
+		snapshot.Source = current.ConfigSource
+		snapshot.Generation, snapshot.Service, snapshot.proxyRevisions = state.Generation, state.Service, revisions
 		return nil
 	})
 	if prepared.err != nil {
@@ -152,7 +150,7 @@ func (s *proxyDelaySession) execute(ctx context.Context, target ProxyDelayTarget
 	if err := s.app.checkProxyDelayTarget(target); err != nil {
 		return controller.ProxyDelay{}, err
 	}
-	if err := s.app.checkProxyDelayURL(ctx, target.key.URL); err != nil {
+	if err := s.app.checkProxyDelaySettings(ctx, target.key.DelaySettings); err != nil {
 		return controller.ProxyDelay{}, err
 	}
 	prepared := s.prepare(ctx, target)
@@ -179,15 +177,15 @@ func (a *App) executeProxyDelay(ctx context.Context, client controller.Client, t
 	if err := proxyDelayRequestAllowed(ctx); err != nil {
 		return controller.ProxyDelay{}, err
 	}
-	if err := a.checkProxyDelayURL(ctx, target.key.URL); err != nil {
+	if err := a.checkProxyDelaySettings(ctx, target.key.DelaySettings); err != nil {
 		return controller.ProxyDelay{}, err
 	}
 	var result controller.ProxyDelay
 	var err error
 	if provider := target.key.Provider; provider != "" {
-		result, err = client.TestProviderProxyDelay(ctx, provider, target.Name, target.key.URL)
+		result, err = client.TestProviderProxyDelay(ctx, provider, target.Name, target.key.URL, target.key.Timeout)
 	} else {
-		result, err = client.TestProxyDelay(ctx, target.Name, target.key.URL)
+		result, err = client.TestProxyDelay(ctx, target.Name, target.key.URL, target.key.Timeout)
 	}
 	if ctx.Err() != nil {
 		return controller.ProxyDelay{}, ctx.Err()
@@ -197,44 +195,38 @@ func (a *App) executeProxyDelay(ctx context.Context, client controller.Client, t
 	if checkErr := a.checkProxyDelayProcess(checkCtx, target); checkErr != nil {
 		return controller.ProxyDelay{}, checkErr
 	}
+	// A failed probe needs no further controller requests, but its error
+	// belongs to the same target and request settings as a successful result.
+	if err == nil {
+		err = checkProxyDelayObjects(checkCtx, client, target)
+	}
+	if checkErr := a.checkProxyDelayTarget(target); checkErr != nil {
+		return controller.ProxyDelay{}, checkErr
+	}
+	if checkErr := a.checkProxyDelaySettings(checkCtx, target.key.DelaySettings); checkErr != nil {
+		return controller.ProxyDelay{}, checkErr
+	}
 	if err != nil {
-		return controller.ProxyDelay{}, err
-	}
-	if err := checkProxyDelayObjects(checkCtx, client, target); err != nil {
-		return controller.ProxyDelay{}, err
-	}
-	if err := a.checkProxyDelayTarget(target); err != nil {
-		return controller.ProxyDelay{}, err
-	}
-	if err := a.checkProxyDelayURL(checkCtx, target.key.URL); err != nil {
 		return controller.ProxyDelay{}, err
 	}
 	return result, nil
 }
 
-// A queued or in-flight measurement must still belong to the saved URL,
+// A queued or in-flight measurement must still match the saved URL and timeout,
 // even if another invocation changed it without changing the core generation.
-func (a *App) checkProxyDelayURL(ctx context.Context, expected string) error {
+func (a *App) checkProxyDelaySettings(ctx context.Context, expected preferences.DelaySettings) error {
 	prefs, err := a.ReadPreferences(ctx)
 	if err != nil {
 		return err
 	}
-	if prefs.Client.DelayURL() != expected {
+	if prefs.Client.DelaySettings() != expected {
 		return proxyDelayTargetChanged()
 	}
 	return nil
 }
 
 func (a *App) checkProxyDelayProcess(ctx context.Context, target ProxyDelayTarget) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	inspect := a.Service.Inspect
-	if process, ok := a.Service.(interface {
-		InspectProcess(context.Context) (service.Status, error)
-	}); ok {
-		inspect = process.InspectProcess
-	}
-	state, err := inspect(ctx)
+	state, err := a.inspectProcess(ctx)
 	if err != nil {
 		return proxyDelayRuntimeError{err}
 	}
@@ -253,24 +245,16 @@ func (a *App) checkProxyDelayTarget(target ProxyDelayTarget) error {
 	if err != nil || source.Installation == "" || generation != source.Generation {
 		return proxyDelayCoreChanged()
 	}
-	m := &a.proxyDelayMutations
+	m := &a.proxyMutations
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if revision := m.sources[proxyDelayCore]; revision.changes != 0 || revision.version != source.Revision {
+	if !m.currentLocked(proxyCoreScope, source.Revision) {
 		return proxyDelayCoreChanged()
 	}
 	for _, hop := range target.path {
-		if hop.Provider != "" {
-			revision := m.sources[proxyDelayScope{"provider", hop.Provider}]
-			if revision.changes != 0 || revision.version != hop.ProviderRevision {
-				return proxyDelayTargetChanged()
-			}
-		}
-		if hop.Reference {
-			revision := m.sources[proxyDelayScope{"selection", hop.Name}]
-			if revision.changes != 0 || revision.version != hop.SelectionRevision {
-				return proxyDelayTargetChanged()
-			}
+		if hop.Provider != "" && !m.currentLocked(proxyScope{"provider", hop.Provider}, hop.ProviderRevision) ||
+			hop.Reference && !m.currentLocked(proxyScope{"selection", hop.Name}, hop.SelectionRevision) {
+			return proxyDelayTargetChanged()
 		}
 	}
 	return nil
@@ -282,23 +266,11 @@ func checkProxyDelayObjects(ctx context.Context, client controller.Client, targe
 	reads, closeReads := client.ReadSession()
 	defer closeReads()
 	for _, hop := range target.path {
-		if hop.Provider != "" && hop.ID == "" && !hop.Updated.IsZero() {
-			updated, err := reads.ProxyProviderUpdatedAt(ctx, hop.Provider)
-			if err != nil {
-				return err
-			}
-			if !updated.Equal(hop.Updated) {
-				return proxyDelayTargetChanged()
-			}
-		}
-		if !hop.Reference && hop.Dialer == "" && hop.ID == "" {
-			continue
-		}
-		object, err := reads.ProxyDelayObject(ctx, hop.Provider, hop.Name)
+		object, matches, err := hop.observe(ctx, reads, hop.Reference || hop.Dialer != "")
 		if err != nil {
 			return err
 		}
-		if hop.ID != "" && object.ID != hop.ID || hop.Reference && object.Now != hop.Now || object.DialerProxy != hop.Dialer {
+		if !matches || hop.Reference && object.Now != hop.Now || object.DialerProxy != hop.Dialer {
 			return proxyDelayTargetChanged()
 		}
 	}

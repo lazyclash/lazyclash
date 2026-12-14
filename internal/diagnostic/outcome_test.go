@@ -8,7 +8,7 @@ import (
 )
 
 func TestRequiresAttentionTraversesJoinedDiagnostics(t *testing.T) {
-	for _, code := range []string{"diagnostic.recovery.serviceFailed", "diagnostic.install.recoveryPending", "diagnostic.upgrade.rollbackRestart", "diagnostic.upgrade.rollbackVersion", "diagnostic.upgrade.recoveryPending", "diagnostic.runtime.stopInspection", "diagnostic.refresh_state", "diagnostic.wizard_refresh"} {
+	for _, code := range []string{"diagnostic.recovery.serviceFailed", "diagnostic.install.recoveryPending", "diagnostic.upgrade.rollbackRestart", "diagnostic.upgrade.rollbackVersion", "diagnostic.upgrade.recoveryPending", "diagnostic.runtime.stopInspection", "diagnostic.runtime.providerUnconfirmed", "diagnostic.api.selectConfirm", "diagnostic.api.selectUncertain", "diagnostic.refresh_state", "diagnostic.wizard_refresh"} {
 		t.Run(code, func(t *testing.T) {
 			err := errors.Join(
 				New("diagnostic.download.timeout", "download failed: %w", context.Canceled),
@@ -38,6 +38,8 @@ func TestCancellationOnlyRequiresEveryCauseToBeCancellation(t *testing.T) {
 		{"joined cancellations", errors.Join(context.Canceled, fmt.Errorf("download: %w", context.Canceled)), true},
 		{"saved source still needs runtime update", New("diagnostic.profile.refreshNotApplied", "source saved: %w", context.Canceled), false},
 		{"canceled reload with recovery failure", New("diagnostic.profile.reloadRecovery", "recovery incomplete: %w", errors.Join(context.Canceled, errors.New("recovery failed"))), false},
+		{"provider lost reply", New("diagnostic.runtime.providerUnconfirmed", "update interrupted: %w", context.Canceled), false},
+		{"selection confirmation interrupted", New("diagnostic.api.selectConfirm", "confirmation interrupted: %w", context.Canceled), false},
 		{"timeout", context.DeadlineExceeded, false},
 		{"ordinary error", errors.New("context canceled"), false},
 		{"cleanup failed", errors.Join(context.Canceled, errors.New("cleanup failed")), false},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -12,54 +13,13 @@ import (
 type RuleSnapshot struct {
 	State      string
 	Rules      []controller.Rule
+	Source     ConfigSource `json:"-"`
 	ObservedAt time.Time
 	Error      string
 	Diagnostic error `json:"-"`
 }
 
 func (a *App) Rules(ctx context.Context) (RuleSnapshot, error) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	var before RuntimeSnapshot
-	var client controller.Client
-	var identity runtimeIdentity
-	err := a.locked(ctx, func() error {
-		var err error
-		before, client, identity, err = a.inspectRuntimeLocked(ctx)
-		return err
-	})
-	s := RuleSnapshot{State: before.State, Error: before.Error, Diagnostic: before.Diagnostic, ObservedAt: before.ObservedAt}
-	if err != nil || s.State != "ready" {
-		return s, err
-	}
-	// HTTP runs without the application lock so stopping the service or leaving
-	// the page can interrupt a slow request. Recheck the owner and process before
-	// returning a successful list, just as with runtime sampling.
-	rules, queryErr := client.Rules(ctx)
-	if ctx.Err() != nil {
-		return s, ctx.Err()
-	}
-	err = a.locked(ctx, func() error {
-		current, _, currentID, err := a.inspectRuntimeLocked(ctx)
-		if err != nil {
-			return err
-		}
-		s.State, s.Error, s.ObservedAt = current.State, current.Error, time.Now()
-		s.Diagnostic = current.Diagnostic
-		if current.State != "ready" {
-			return nil
-		}
-		if currentID != identity {
-			s.State, s.Error = "unavailable", "Core changed while loading rules; refresh to read its current rules"
-			return nil
-		}
-		if queryErr != nil {
-			s.State, s.Error = "unavailable", queryErr.Error()
-			s.Diagnostic = queryErr
-			return nil
-		}
-		s.Rules = rules
-		return nil
-	})
-	return s, err
+	s, rules, err := readConfigRuntime(a, ctx, controller.Client.Rules, diagnostic.New("diagnostic.snapshot.changedRules", "Core changed while loading rules; refresh to read its current rules"))
+	return RuleSnapshot{State: s.State, Rules: rules, Source: s.source, ObservedAt: s.ObservedAt, Error: s.Error, Diagnostic: s.Diagnostic}, err
 }

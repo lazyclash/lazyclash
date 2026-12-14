@@ -42,6 +42,35 @@ type runtimeIdentity struct {
 	started      uint64
 }
 
+func processIdentity(installation string, s service.Status) runtimeIdentity {
+	return runtimeIdentity{installation: installation, pid: s.PID, started: s.StartTimestampMonotonic}
+}
+
+// ConfigSource is the credential-free identity of a live controller list.
+// A hot reload changes its generation without replacing the process.
+type ConfigSource struct {
+	Installation, Generation string
+	PID                      int
+	Started                  uint64
+}
+
+func (id runtimeIdentity) config(generation string) ConfigSource {
+	return ConfigSource{Installation: id.installation, Generation: generation, PID: id.pid, Started: id.started}
+}
+
+// inspectProcess checks for a restart inside an already verified runtime.
+func (a *App) inspectProcess(ctx context.Context) (service.Status, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	inspect := a.Service.Inspect
+	if process, ok := a.Service.(interface {
+		InspectProcess(context.Context) (service.Status, error)
+	}); ok {
+		inspect = process.InspectProcess
+	}
+	return inspect(ctx)
+}
+
 // inspectRuntimeLocked checks ownership before exposing the local controller.
 // The caller holds the application lock; no metric stream is opened here.
 func (a *App) inspectRuntimeLocked(ctx context.Context) (RuntimeSnapshot, controller.Client, runtimeIdentity, error) {
@@ -76,7 +105,7 @@ func (a *App) inspectRuntimeLocked(ctx context.Context) (RuntimeSnapshot, contro
 	}
 	s.State = "ready"
 	s.Generation = generation
-	id := runtimeIdentity{installation: m.ID, pid: s.Service.PID, started: s.Service.StartTimestampMonotonic}
+	id := processIdentity(m.ID, s.Service)
 	return s, a.client(m, s.Service.PID), id, nil
 }
 
@@ -151,10 +180,11 @@ func (a *App) Runtime(ctx context.Context) (RuntimeSnapshot, error) {
 			return nil
 		}
 		if currentID != identity {
-			s = RuntimeSnapshot{State: "unavailable", Service: current.Service, ObservedAt: time.Now(), Error: "Core changed while sampling; reconnecting on the next refresh"}
+			changed := runtimeChanged()
+			s = RuntimeSnapshot{State: "unavailable", Service: current.Service, ObservedAt: time.Now(), Error: changed.Error(), Diagnostic: changed}
 			return nil
 		}
-		s.Service = current.Service
+		s.Service, s.Generation = current.Service, current.Generation
 		if versionErr != nil {
 			s = RuntimeSnapshot{State: "unavailable", Service: current.Service, ObservedAt: time.Now(), Error: versionErr.Error(), Diagnostic: versionErr}
 			return nil
@@ -182,52 +212,39 @@ func runtimeError(s RuntimeSnapshot) error {
 	return diagnostic.New("diagnostic.runtime.notRunning", "Mihomo is not running; start it before viewing connections")
 }
 
+func runtimeChanged() error {
+	return diagnostic.New("diagnostic.snapshot.changedRuntime", "Core changed while sampling; reconnecting on the next refresh")
+}
+
 func (a *App) Connections(ctx context.Context) (controller.ConnectionSnapshot, error) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	var s RuntimeSnapshot
-	var client controller.Client
-	err := a.locked(ctx, func() error {
-		var err error
-		s, client, _, err = a.inspectRuntimeLocked(ctx)
-		return err
-	})
+	s, connections, err := readConfigRuntime(a, ctx, controller.Client.Connections, runtimeChanged())
 	if err != nil {
 		return controller.ConnectionSnapshot{}, err
 	}
 	if s.State != "ready" {
-		return controller.ConnectionSnapshot{}, runtimeError(s)
+		return controller.ConnectionSnapshot{}, runtimeError(s.RuntimeSnapshot)
 	}
-	return client.Connections(ctx)
+	return connections, nil
 }
 
 // CloseConnection serializes the ownership check and exact-ID close against
 // local service/configuration changes. A disappearing connection is reported
 // without closing another one.
 func (a *App) CloseConnection(ctx context.Context, id string) error {
-	return a.closeConnection(ctx, id, nil)
+	return a.closeConnection(ctx, id, nil, nil)
 }
 
 // CloseObservedConnection checks the lifetime shown in the inspector against
 // the live controller, even if it has since reused the same ID.
-func (a *App) CloseObservedConnection(ctx context.Context, id string, start time.Time) error {
-	return a.closeConnection(ctx, id, &start)
+func (a *App) CloseObservedConnection(ctx context.Context, id string, start time.Time, source ConfigSource) error {
+	return a.closeConnection(ctx, id, &start, &source)
 }
 
-func (a *App) closeConnection(ctx context.Context, id string, start *time.Time) error {
+func (a *App) closeConnection(ctx context.Context, id string, start *time.Time, source *ConfigSource) error {
 	if !controller.ValidConnectionID(id) {
 		return diagnostic.New("diagnostic.runtime.connectionID", "invalid connection ID")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	return a.locked(ctx, func() error {
-		s, client, _, err := a.inspectRuntimeLocked(ctx)
-		if err != nil {
-			return err
-		}
-		if s.State != "ready" {
-			return runtimeError(s)
-		}
+	return a.withConnectionController(ctx, source, func(ctx context.Context, client controller.Client) error {
 		connections, err := client.Connections(ctx)
 		if err != nil {
 			return err
@@ -241,19 +258,29 @@ func (a *App) closeConnection(ctx context.Context, id string, start *time.Time) 
 	})
 }
 
-// CloseAllConnections serializes the ownership check and bulk close against
-// local service/configuration changes, using the core's bulk endpoint.
-func (a *App) CloseAllConnections(ctx context.Context) error {
+// CloseAllConnections applies only to the process the user inspected.
+func (a *App) CloseAllConnections(ctx context.Context, source ConfigSource) error {
+	return a.withConnectionController(ctx, &source, func(ctx context.Context, client controller.Client) error {
+		return client.CloseAllConnections(ctx)
+	})
+}
+
+// Recheck the process under the management lock, including time spent waiting
+// for the lock. Live connections survive a configuration reload.
+func (a *App) withConnectionController(ctx context.Context, source *ConfigSource, run func(context.Context, controller.Client) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	return a.locked(ctx, func() error {
-		s, client, _, err := a.inspectRuntimeLocked(ctx)
+		s, client, id, err := a.inspectRuntimeLocked(ctx)
 		if err != nil {
 			return err
 		}
 		if s.State != "ready" {
 			return runtimeError(s)
 		}
-		return client.CloseAllConnections(ctx)
+		if source != nil && (source.Installation != id.installation || source.PID != id.pid || source.Started != id.started) {
+			return diagnostic.New("diagnostic.runtime.connectionCoreChanged", "core changed, review the current connections before closing")
+		}
+		return run(ctx, client)
 	})
 }
