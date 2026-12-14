@@ -1,72 +1,76 @@
-// Package clientrelease reads public release metadata for the LazyClash
-// client. It does not select package assets or install anything.
+// Package clientrelease checks and installs stable lazyclash client releases.
 package clientrelease
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/download"
 )
 
 const (
-	endpoint       = "https://api.github.com/repos/nelvko/lazyclash/releases/latest"
-	releasePage    = "https://github.com/nelvko/lazyclash/releases/tag/"
-	checkTimeout   = 8 * time.Second
-	maxResponse    = 1 << 20
-	maxNoteLines   = 8
-	maxNoteRunes   = 560
-	maxVersionSize = 80
+	endpoint     = "https://api.github.com/repos/nelvko/lazyclash/releases/latest"
+	releasePage  = "https://github.com/nelvko/lazyclash/releases/tag/"
+	checkTimeout = 8 * time.Second
+	maxResponse  = 1 << 20
+	maxNoteLines = 8
+	maxNoteRunes = 560
 )
 
-type Status uint8
+type Status string
 
 const (
-	Unavailable Status = iota
-	NoStableRelease
-	RateLimited
-	Malformed
-	NotComparable
-	Current
-	Ahead
-	Newer
+	Unavailable     Status = "unavailable"
+	NoStableRelease Status = "no-stable-release"
+	RateLimited     Status = "rate-limited"
+	Malformed       Status = "malformed"
+	NotComparable   Status = "incomparable"
+	Current         Status = "current"
+	Ahead           Status = "ahead"
+	Newer           Status = "available"
 )
 
 type Result struct {
-	Status Status
-	Latest string
-	Notes  string
-	URL    string
+	Status         Status `json:"status"`
+	CurrentVersion string `json:"installedVersion"`
+	Latest         string `json:"latestVersion,omitempty"`
+	Notes          string `json:"notes,omitempty"`
+	URL            string `json:"url,omitempty"`
+	Source         string `json:"source"`
+	Command        string `json:"command,omitempty"`
+	CanInstall     bool   `json:"canInstall"`
 }
 
-// Check queries the official, public GitHub repository without credentials. Use
-// the existing environment-proxy transport, never Mihomo's selected network
-// settings. Do not follow redirects to another endpoint.
-func Check(ctx context.Context, current string) Result {
-	if stableParts(current) == nil {
+// Check uses the selected download route for public release metadata only.
+// Links shown to the user always point to the official GitHub release.
+func Check(ctx context.Context, current string, cfg download.Config) Result {
+	if !buildinfo.IsStable(current) {
 		return Result{Status: NotComparable}
 	}
-	client, err := download.NewClient(download.Config{Method: download.MethodEnvironment}, checkTimeout)
+	source, err := cfg.URL(endpoint)
+	if err != nil {
+		return Result{Status: Unavailable}
+	}
+	client, err := download.NewClient(cfg, checkTimeout)
 	if err != nil {
 		return Result{Status: Unavailable}
 	}
 	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return check(ctx, current, client)
+	return check(ctx, current, source, client)
 }
 
-func check(ctx context.Context, current string, client *http.Client) Result {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+func check(ctx context.Context, current, source string, client *http.Client) Result {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
 		return Result{Status: Unavailable}
 	}
@@ -79,6 +83,10 @@ func check(ctx context.Context, current string, client *http.Client) Result {
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusNotFound:
+		// A mirror may not support the releases API at all.
+		if source != endpoint {
+			return Result{Status: Unavailable}
+		}
 		return Result{Status: NoStableRelease}
 	case http.StatusTooManyRequests:
 		return Result{Status: RateLimited}
@@ -112,44 +120,24 @@ func check(ctx context.Context, current string, client *http.Client) Result {
 		return Result{Status: Newer, Latest: release.Tag, Notes: shortNotes(release.Body),
 			URL: releasePage + url.PathEscape(release.Tag)}
 	case Ahead:
-		return Result{Status: Ahead}
+		return Result{Status: Ahead, Latest: release.Tag}
 	default:
-		return Result{Status: Current}
+		return Result{Status: Current, Latest: release.Tag}
 	}
-}
-
-// The stable subset of SemVer: the three mandatory numeric components and
-// optional build metadata (ignored for precedence). Reject prereleases,
-// shortened versions, and numeric leading zeroes. An optional v is a tag
-// convention, not part of the version.
-var stableVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
-
-func stableParts(version string) []string {
-	if len(version) > maxVersionSize {
-		return nil
-	}
-	return stableVersion.FindStringSubmatch(version)
 }
 
 func compareStable(current, latest string) Status {
-	local, remote := stableParts(current), stableParts(latest)
-	if local == nil || remote == nil {
+	order, ok := buildinfo.CompareStable(current, latest)
+	switch {
+	case !ok:
 		return NotComparable
+	case order < 0:
+		return Newer
+	case order > 0:
+		return Ahead
+	default:
+		return Current
 	}
-	for i := 1; i <= 3; i++ {
-		a, b := local[i], remote[i]
-		order := cmp.Compare(len(a), len(b))
-		if order == 0 {
-			order = cmp.Compare(a, b)
-		}
-		switch order {
-		case -1:
-			return Newer
-		case 1:
-			return Ahead
-		}
-	}
-	return Current
 }
 
 // Do not interpret Markdown or allow release metadata to emit terminal

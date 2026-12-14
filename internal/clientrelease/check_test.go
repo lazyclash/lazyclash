@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
+
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -57,7 +61,7 @@ func TestStableVersions(t *testing.T) {
 		{"1.10.1", "v1.10.0", Ahead},
 		{"1.10.0+local.01", "v1.10.0+github", Current},
 		{"v99999999999999999999.0.0", "v100000000000000000000.0.0", Newer},
-		{"0.1.0-dev", "v1.0.0", NotComparable},
+		{"dev", "v1.0.0", NotComparable},
 		{"v1.0.0", "1.1.0-beta", NotComparable},
 		{"v1.0.0", "v1.1", NotComparable},
 		{"v1.0.0", "v1.01.0", NotComparable},
@@ -80,7 +84,7 @@ func TestClientCheckUsesOfficialTagAndSafeShortNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := check(t.Context(), "v1.0.0", fixtureClient(t, http.StatusOK, nil, string(raw)))
+	got := check(t.Context(), "v1.0.0", endpoint, fixtureClient(t, http.StatusOK, nil, string(raw)))
 	if got.Status != Newer || got.Latest != "v1.1.0" ||
 		got.URL != "https://github.com/nelvko/lazyclash/releases/tag/v1.1.0" {
 		t.Fatalf("unexpected release: %+v", got)
@@ -127,7 +131,7 @@ func TestClientCheckStatus(t *testing.T) {
 		{"oversize", 200, nil, strings.Repeat(" ", maxResponse+1), Malformed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := check(t.Context(), "v1.0.0", fixtureClient(t, test.status, test.headers, test.body))
+			got := check(t.Context(), "v1.0.0", endpoint, fixtureClient(t, test.status, test.headers, test.body))
 			if got.Status != test.want || got.Notes != "" || got.URL != "" {
 				t.Fatalf("got %+v, expected only status %v", got, test.want)
 			}
@@ -136,8 +140,8 @@ func TestClientCheckStatus(t *testing.T) {
 }
 
 func TestCheckDevDoesNotContactNetwork(t *testing.T) {
-	for _, local := range []string{"0.1.0-dev", "dev", "unknown", "v1.0.0-rc.1", ""} {
-		if got := Check(nil, local); got.Status != NotComparable {
+	for _, local := range []string{"dev", "unknown", "v1.0.0-rc.1", ""} {
+		if got := Check(nil, local, download.Config{}); got.Status != NotComparable {
 			t.Fatalf("%q: dev/unknown build got %+v", local, got)
 		}
 	}
@@ -147,14 +151,76 @@ func TestCheckNetworkFailureAndCancellation(t *testing.T) {
 	netErr := &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("network fixture")
 	})}
-	if got := check(t.Context(), "v1.0.0", netErr); got.Status != Unavailable {
+	if got := check(t.Context(), "v1.0.0", endpoint, netErr); got.Status != Unavailable {
 		t.Fatalf("network error rendered as %+v", got)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	local := fixtureClient(t, http.StatusOK, nil, `{"tag_name":"v2.0.0"}`)
-	if got := check(ctx, "v1.0.0", local); got.Status != Unavailable {
+	if got := check(ctx, "v1.0.0", endpoint, local); got.Status != Unavailable {
 		t.Fatalf("canceled check rendered as %+v", got)
+	}
+}
+
+func TestCheckThroughAcceleratorKeepsOfficialLink(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.RequestURI != "/proxy/"+endpoint || r.Header.Get("Authorization") != "" {
+			t.Error("expected only the public release metadata request")
+		}
+		_, _ = io.WriteString(w, `{"tag_name":"v2.0.0","html_url":"https://mirror.invalid/"}`)
+	}))
+	defer server.Close()
+	cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL + "/proxy"}
+	got := Check(t.Context(), "v1.0.0", cfg)
+	if got.Status != Newer || got.URL != releasePage+"v2.0.0" {
+		t.Fatalf("unexpected accelerated result: %+v", got)
+	}
+}
+
+func TestAcceleratorFailureDoesNotClaimNoReleaseOrFollowRedirects(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/unexpected" {
+					t.Error("followed accelerator redirect")
+				}
+				w.Header().Set("Location", "/unexpected")
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+			cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL}
+			if got := Check(t.Context(), "v1.0.0", cfg); got.Status != Unavailable {
+				t.Fatalf("unexpected accelerator failure result: %+v", got)
+			}
+		})
+	}
+}
+
+func TestCheckRespectsSelectedProxy(t *testing.T) {
+	for _, method := range []string{download.MethodProxy, download.MethodEnvironment} {
+		t.Run(method, func(t *testing.T) {
+			var requests atomic.Int32
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodConnect || r.Host != "api.github.com:443" {
+					t.Error("unexpected proxy destination")
+				}
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			defer proxy.Close()
+			t.Setenv("NO_PROXY", "")
+			t.Setenv("no_proxy", "")
+			t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+			cfg := download.Config{Method: method}
+			if method == download.MethodEnvironment {
+				t.Setenv("HTTPS_PROXY", proxy.URL)
+			} else {
+				cfg.ProxyURL = proxy.URL
+			}
+			if got := Check(t.Context(), "v1.0.0", cfg); got.Status != Unavailable || requests.Load() != 1 {
+				t.Fatalf("proxy failure: got %+v after %d requests", got, requests.Load())
+			}
+		})
 	}
 }
