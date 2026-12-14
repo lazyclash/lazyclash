@@ -193,14 +193,20 @@ rules: ["MATCH,PROXY"]
 	if err != nil {
 		t.Fatal(err)
 	}
-	var members []string
+	var original, added []string
 	for _, group := range groups {
-		if group.Name == "PROXY" {
-			members = group.All
+		switch group.Name {
+		case "PROXY":
+			original = group.All
+		case "CUSTOM-ROUTE":
+			added = group.All
 		}
 	}
-	if !slices.Equal(members, []string{"DIRECT", "REJECT", "fixture-node", "custom-node"}) {
-		t.Fatalf("Mihomo group did not expose the expected new member: %v", members)
+	if !slices.Equal(original, []string{"DIRECT", "REJECT", "fixture-node"}) {
+		t.Fatalf("adding a group changed the original group's members: %v", original)
+	}
+	if !slices.Equal(added, []string{"custom-node", "DIRECT"}) {
+		t.Fatalf("Mihomo did not expose the new group with its configured members: %v", added)
 	}
 	assertIntegrationSelection(t, ctx, client, "REJECT")
 	reload(invalidPath, http.StatusBadRequest)

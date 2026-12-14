@@ -91,6 +91,12 @@ func (e *apiHTTPError) Error() string     { return e.err.Error() }
 func (e *apiHTTPError) Unwrap() error     { return e.err }
 func (e *apiHTTPError) Diagnostic() error { return e.err }
 
+// RequestRejected distinguishes an explicit HTTP rejection from a lost reply.
+func RequestRejected(err error) bool {
+	var status *apiHTTPError
+	return errors.As(err, &status)
+}
+
 type apiBody struct {
 	io.ReadCloser
 	closeIdle func()
@@ -152,34 +158,69 @@ func (c Client) Groups(ctx context.Context) ([]Group, error) {
 }
 
 func (c Client) Select(ctx context.Context, group, node string) error {
-	groups, err := c.Groups(ctx)
+	prepared, err := c.PrepareSelection(ctx, group, node)
 	if err != nil {
 		return err
 	}
-	found := false
+	return prepared.Apply(ctx)
+}
+
+// Selectable reports whether the controller accepts manual member changes.
+func (g Group) Selectable() bool { return g.Type == "Selector" }
+
+// Identical names may occur more than once when a group uses several providers.
+func (g Group) MemberCount(node string) int {
+	count := 0
+	for _, name := range g.All {
+		if name == node {
+			count++
+		}
+	}
+	return count
+}
+
+type PreparedSelection struct {
+	Occurrences int
+	Apply       func(context.Context) error
+}
+
+// PrepareSelection validates membership first so the caller can recheck its
+// runtime before submitting and confirming the exact selection it inspected.
+func (c Client) PrepareSelection(ctx context.Context, group, node string) (PreparedSelection, error) {
+	groups, err := c.Groups(ctx)
+	if err != nil {
+		return PreparedSelection{}, err
+	}
 	for _, g := range groups {
 		if g.Name != group {
 			continue
 		}
-		if g.Type != "Selector" {
-			return diagnostic.New("diagnostic.api.automaticGroup", "this group is selected automatically by Mihomo")
+		if !g.Selectable() {
+			return PreparedSelection{}, diagnostic.New("diagnostic.api.automaticGroup", "this group is selected automatically by Mihomo")
 		}
-		for _, n := range g.All {
-			if n == node {
-				found = true
-				break
-			}
+		if count := g.MemberCount(node); count > 0 {
+			return PreparedSelection{
+				Occurrences: count,
+				Apply:       func(ctx context.Context) error { return c.selectAndConfirm(ctx, group, node) },
+			}, nil
 		}
 	}
-	if !found {
-		return diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
-	}
-	payload, _ := json.Marshal(map[string]string{"name": node})
-	_, err = c.request(ctx, http.MethodPut, proxyControllerPath("", group), payload)
-	if err != nil {
+	return PreparedSelection{}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+}
+
+func (c Client) selectAndConfirm(ctx context.Context, group, node string) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	groups, err = c.Groups(ctx)
+	payload, _ := json.Marshal(map[string]string{"name": node})
+	_, err := c.request(ctx, http.MethodPut, proxyControllerPath("", group), payload)
+	if err != nil {
+		if RequestRejected(err) {
+			return err
+		}
+		return diagnostic.New("diagnostic.api.selectUncertain", "The selection may have taken effect. Check the proxy list. %w", err)
+	}
+	groups, err := c.Groups(ctx)
 	if err != nil {
 		return diagnostic.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", err)
 	}
@@ -307,8 +348,7 @@ func (c Client) applyConfigRequest(ctx context.Context, method, path string, pay
 	defer cancel()
 	response, err := c.open(ctx, method, path, payload)
 	if err != nil {
-		var status *apiHTTPError
-		return errors.As(err, &status), err
+		return RequestRejected(err), err
 	}
 	_ = response.Close()
 	return true, nil

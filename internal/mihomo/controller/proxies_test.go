@@ -65,13 +65,13 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 		{
 			name: "top-level", path: "/proxies/" + url.PathEscape(node) + "/delay",
 			test: func(client Client, ctx context.Context) (ProxyDelay, error) {
-				return client.TestProxyDelay(ctx, node, targetURL)
+				return client.TestProxyDelay(ctx, node, targetURL, 12*time.Second)
 			},
 		},
 		{
 			name: "provider", path: "/providers/proxies/" + url.PathEscape(provider) + "/" + url.PathEscape(node) + "/healthcheck",
 			test: func(client Client, ctx context.Context) (ProxyDelay, error) {
-				return client.TestProviderProxyDelay(ctx, provider, node, targetURL)
+				return client.TestProviderProxyDelay(ctx, provider, node, targetURL, 12*time.Second)
 			},
 		},
 	}
@@ -96,7 +96,7 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 					if r.Method != http.MethodGet || r.URL.EscapedPath() != route.path {
 						t.Errorf("bad method/path: %s %s", r.Method, r.URL)
 					}
-					if r.Header.Get("Authorization") != "Bearer delay-secret" || r.URL.Query().Get("url") != targetURL || r.URL.Query().Get("timeout") != "5000" || len(r.URL.Query()) != 2 {
+					if r.Header.Get("Authorization") != "Bearer delay-secret" || r.URL.Query().Get("url") != targetURL || r.URL.Query().Get("timeout") != "12000" || len(r.URL.Query()) != 2 {
 						t.Errorf("bad test request: %s", r.URL)
 					}
 					w.WriteHeader(tt.status)
@@ -118,7 +118,7 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 	}
 }
 
-func TestProxyDelayObjectUsesEscapedNamedRoutes(t *testing.T) {
+func TestProxyObjectUsesEscapedNamedRoutes(t *testing.T) {
 	node, provider := " HK /?中文 ", "集合 /#% 1"
 	for _, tt := range []struct {
 		name, provider, node, path, body string
@@ -143,7 +143,7 @@ func TestProxyDelayObjectUsesEscapedNamedRoutes(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer server.Close()
-			proxy, err := (Client{BaseURL: server.URL, Secret: "test-secret"}).ProxyDelayObject(t.Context(), tt.provider, tt.node)
+			proxy, err := (Client{BaseURL: server.URL, Secret: "test-secret"}).ProxyObject(t.Context(), tt.provider, tt.node)
 			if proxy.ID != tt.wantID || proxy.Now != tt.wantNow || (err != nil) != tt.wantError || (err != nil && strings.Contains(err.Error(), "private-")) {
 				t.Fatalf("proxy=%+v err=%v", proxy, err)
 			}
@@ -185,10 +185,10 @@ func TestProxyDelayTransportTimeoutIsNotControllerUnavailable(t *testing.T) {
 		unavailable bool
 	}{
 		{"delay", func() error {
-			_, err := client.TestProxyDelay(t.Context(), "private-node", DefaultProxyDelayURL)
+			_, err := client.TestProxyDelay(t.Context(), "private-node", DefaultProxyDelayURL, ProxyDelayTimeout)
 			return err
 		}, "diagnostic.api.requestTimeout", false},
-		{"metadata", func() error { _, err := client.ProxyDelayObject(t.Context(), "source", "private-node"); return err }, "diagnostic.api.requestTimeout", false},
+		{"metadata", func() error { _, err := client.ProxyObject(t.Context(), "source", "private-node"); return err }, "diagnostic.api.requestTimeout", false},
 		{"ordinary controller call", func() error { return client.Ping(t.Context()) }, "diagnostic.api.unreachable", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -206,7 +206,7 @@ func TestProxyDelayCancellationDoesNotBecomeTimeout(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	result, err := (Client{BaseURL: server.URL}).TestProxyDelay(ctx, "HK", DefaultProxyDelayURL)
+	result, err := (Client{BaseURL: server.URL}).TestProxyDelay(ctx, "HK", DefaultProxyDelayURL, ProxyDelayTimeout)
 	if !errors.Is(err, context.DeadlineExceeded) || result.State != "" || ProxyDelayControllerUnavailable(err) {
 		t.Fatalf("caller deadline became test result: %+v %v", result, err)
 	}

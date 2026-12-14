@@ -124,22 +124,22 @@ type ProxyDelay struct {
 	URL   string
 }
 
-func (c Client) TestProxyDelay(ctx context.Context, node, targetURL string) (ProxyDelay, error) {
+func (c Client) TestProxyDelay(ctx context.Context, node, targetURL string, timeout time.Duration) (ProxyDelay, error) {
 	if node == "" {
 		return ProxyDelay{URL: targetURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
-	return c.testProxyDelay(ctx, proxyControllerPath("", node)+"/delay", targetURL)
+	return c.testProxyDelay(ctx, proxyControllerPath("", node)+"/delay", targetURL, timeout)
 }
 
-func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node, targetURL string) (ProxyDelay, error) {
+func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node, targetURL string, timeout time.Duration) (ProxyDelay, error) {
 	if strings.TrimSpace(provider) == "" || node == "" {
 		return ProxyDelay{URL: targetURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
-	return c.testProxyDelay(ctx, proxyControllerPath(provider, node)+"/healthcheck", targetURL)
+	return c.testProxyDelay(ctx, proxyControllerPath(provider, node)+"/healthcheck", targetURL, timeout)
 }
 
-// ProxyDelayObject reads the live metadata of an adapter by name.
-func (c Client) ProxyDelayObject(ctx context.Context, provider, node string) (Proxy, error) {
+// ProxyObject reads the live metadata of an adapter by name.
+func (c Client) ProxyObject(ctx context.Context, provider, node string) (Proxy, error) {
 	if node == "" || (provider != "" && strings.TrimSpace(provider) == "") {
 		return Proxy{}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
@@ -196,21 +196,21 @@ func ProxyDelayControllerUnavailable(err error) bool {
 	}
 }
 
-func (c Client) testProxyDelay(ctx context.Context, path, targetURL string) (ProxyDelay, error) {
+func (c Client) testProxyDelay(ctx context.Context, path, targetURL string, timeout time.Duration) (ProxyDelay, error) {
 	result := ProxyDelay{URL: targetURL}
 	// A delay GET changes core history. Use a fresh connection so the
 	// transport cannot replay it after an error on a reused read connection.
 	c.readSession = nil
 	c.delayRequest = true
-	// Allow the core's five-second timer to produce its authoritative HTTP 504
+	// Allow the core's probe timer to produce its authoritative HTTP 504
 	// before our bounded HTTP request expires. Preserve the caller's deadline.
 	client := &http.Client{}
 	if c.HTTP != nil {
 		*client = *c.HTTP
 	}
-	client.Timeout = ProxyDelayTimeout + 2*time.Second
+	client.Timeout = timeout + 2*time.Second
 	c.HTTP = client
-	query := url.Values{"url": {targetURL}, "timeout": {strconv.FormatInt(ProxyDelayTimeout.Milliseconds(), 10)}}
+	query := url.Values{"url": {targetURL}, "timeout": {strconv.FormatInt(timeout.Milliseconds(), 10)}}
 	raw, err := c.request(ctx, http.MethodGet, path+"?"+query.Encode(), nil)
 	result.Time = time.Now()
 	if err != nil {

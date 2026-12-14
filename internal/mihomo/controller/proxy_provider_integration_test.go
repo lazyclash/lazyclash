@@ -234,7 +234,7 @@ rules: ['MATCH,PROXY']
 	checkObject := func(node, provider string) Proxy {
 		t.Helper()
 		member := checkMember(node, provider)
-		proxy, err := client.ProxyDelayObject(ctx, provider, node)
+		proxy, err := client.ProxyObject(ctx, provider, node)
 		if err != nil || proxy.Name != member.Proxy.Name || proxy.Type != member.Proxy.Type || proxy.ID != member.Proxy.ID {
 			t.Fatalf("real controller returned the wrong named proxy metadata for %s/%s: %v", provider, node, err)
 		}
@@ -249,12 +249,12 @@ rules: ['MATCH,PROXY']
 	}
 	checkObject("static-node", "")
 	initialRetained := checkObject("retained-node", "remote")
-	_, err = client.TestProxyDelay(ctx, "old-node", DefaultProxyDelayURL)
+	_, err = client.TestProxyDelay(ctx, "old-node", DefaultProxyDelayURL, ProxyDelayTimeout)
 	var status *apiHTTPError
 	if !errors.As(err, &status) || status.status != http.StatusNotFound {
 		t.Fatal("ordinary delay route did not report provider-only node as missing")
 	}
-	delay, err := client.TestProviderProxyDelay(ctx, "remote", "old-node", DefaultProxyDelayURL)
+	delay, err := client.TestProviderProxyDelay(ctx, "remote", "old-node", DefaultProxyDelayURL, ProxyDelayTimeout)
 	if err != nil || delay.State != "failed" || delay.Delay != 0 || delay.Time.IsZero() {
 		t.Fatal("provider delay route did not report the isolated SOCKS connection failure")
 	}
