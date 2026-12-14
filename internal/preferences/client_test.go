@@ -15,7 +15,7 @@ import (
 func TestClientSettingsDefaultsAndValidation(t *testing.T) {
 	var defaults ClientSettings
 	if defaults.UserAgent() != profile.DefaultSourceUserAgent() || defaults.Timeout() != 45*time.Second ||
-		defaults.DelayURL() != controller.DefaultProxyDelayURL {
+		defaults.DelayURL() != controller.DefaultProxyDelayURL || defaults.DelayTimeout() != 5*time.Second {
 		t.Fatalf("wrong initial defaults: %+v", defaults)
 	}
 	for _, tc := range []struct {
@@ -24,6 +24,7 @@ func TestClientSettingsDefaultsAndValidation(t *testing.T) {
 	}{
 		{SubscriptionUserAgent, []string{"private\r\nX-Test: value", "\x1bbad", strings.Repeat("字", 180)}},
 		{SubscriptionTimeout, []string{"0", "-1", "+1", "1.0", "1s", "２", "301", "1 2", "1\n"}},
+		{ManualDelayTimeout, []string{"0", "-1", "+1", "1.0", "1s", "２", "61", "1 2", "1\n"}},
 		{ManualDelayEndpoint, []string{"example.test", "file:///a", "https:/x", "https://", "https://x:", "https://x:65536",
 			"http://user:secret@x/", "https://x/#", "https://x/#private", "https://x/a\u202eb", "https://x/\tprivate", strings.Repeat("x", 2049)}},
 	} {
@@ -34,7 +35,7 @@ func TestClientSettingsDefaultsAndValidation(t *testing.T) {
 		}
 	}
 	valid := map[ClientSetting]string{SubscriptionUserAgent: "Fixture/custom (test)", SubscriptionTimeout: "1",
-		ManualDelayEndpoint: "http://[::1]:8080/probe?status=204"}
+		ManualDelayEndpoint: "http://[::1]:8080/probe?status=204", ManualDelayTimeout: "60"}
 	p := defaults
 	for key, value := range valid {
 		next, err := p.With(key, " "+value+" ")
@@ -42,6 +43,9 @@ func TestClientSettingsDefaultsAndValidation(t *testing.T) {
 			t.Fatalf("invalid save %s=%q: %+v %v", key, value, next, err)
 		}
 		p = next
+	}
+	if p.DelayTimeout() != time.Minute || p.Timeout() != time.Second {
+		t.Fatalf("timeouts should remain independent: %+v", p)
 	}
 	for key := range valid {
 		next, err := p.With(key, "")
@@ -52,6 +56,19 @@ func TestClientSettingsDefaultsAndValidation(t *testing.T) {
 	}
 	if p != defaults {
 		t.Fatalf("reset did not restore defaults: %+v", p)
+	}
+}
+
+func TestManualDelayTimeoutValidatesStoredSeconds(t *testing.T) {
+	for _, seconds := range []int{-1, 61} {
+		_, err := (ClientSettings{ManualDelayTimeoutSeconds: seconds}).normalized()
+		if err == nil {
+			t.Fatalf("accepted invalid stored timeout %d", seconds)
+		}
+	}
+	p, err := (ClientSettings{ManualDelayTimeoutSeconds: 1}).With(ManualDelayTimeout, "5")
+	if err != nil || p != (ClientSettings{}) {
+		t.Fatalf("explicit default was stored as an override: %+v %v", p, err)
 	}
 }
 

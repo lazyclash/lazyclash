@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
@@ -34,7 +36,7 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 	}))
 	defer server.Close()
 	a.HTTP = server.Client()
-	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionUserAgent, "Global-One"); err != nil {
+	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: "Global-One"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := createTestProfile(ctx, a, ProfileDraft{Name: "inherited", Address: server.URL + "/inherited"}); err != nil {
@@ -61,10 +63,10 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 	}
 	local := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, local, []byte("rules: ['MATCH,DIRECT']\n"))
-	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionTimeout, "1"); err != nil {
+	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionTimeout, Value: "1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionUserAgent, "Global-Two"); err != nil {
+	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: "Global-Two"}); err != nil {
 		t.Fatal(err)
 	}
 	if *inherited.Load() != "Global-One" || *explicit.Load() != "Own/1" || svc.active {
@@ -84,7 +86,7 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 		t.Fatal("configured timeout did not preserve the prior subscription", err)
 	}
 	slow.Store(false)
-	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionUserAgent, ""); err != nil {
+	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: ""}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Refresh(ctx, "inherited"); err != nil || *inherited.Load() != profile.DefaultSourceUserAgent() {
@@ -96,10 +98,23 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 	}
 }
 
-func TestManualProxyDelayURLIsRevalidatedAndSharedByBatch(t *testing.T) {
+func TestManualProxyDelaySettingsAreRevalidatedAndSharedByBatch(t *testing.T) {
+	t.Run("URL", func(t *testing.T) {
+		const url = "https://delay.test/check?code=204"
+		testManualProxyDelaySetting(t, preferences.ManualDelayEndpoint, url, url, 5*time.Second, http.StatusOK)
+	})
+	// Stale errors must neither replace a sample nor abort other tests as a
+	// controller-wide failure.
+	for _, code := range []int{http.StatusOK, http.StatusNotFound, http.StatusUnauthorized} {
+		t.Run("timeout/"+http.StatusText(code), func(t *testing.T) {
+			testManualProxyDelaySetting(t, preferences.ManualDelayTimeout, "12", controller.DefaultProxyDelayURL, 12*time.Second, code)
+		})
+	}
+}
+
+func testManualProxyDelaySetting(t *testing.T, key preferences.ClientSetting, value, wantURL string, wantTimeout time.Duration, firstStatus int) {
 	a, svc := installedApp(t)
 	svc.active = true
-	const newURL = "https://delay.test/check?code=204"
 	entered, released := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -113,20 +128,27 @@ func TestManualProxyDelayURLIsRevalidatedAndSharedByBatch(t *testing.T) {
 		default:
 			if strings.HasSuffix(r.URL.Path, "/delay") {
 				n := calls.Add(1)
-				if r.URL.Query().Get("timeout") != "5000" {
-					t.Error("manual timeout was changed")
-				}
+				response := proxyTestResponse(r, `{"delay":31}`)
 				if n == 1 {
+					if r.URL.Query().Get("timeout") != "5000" {
+						t.Error("wrong default delay timeout")
+					}
 					close(entered)
 					select {
 					case <-released:
+						response.StatusCode = firstStatus
 					case <-r.Context().Done():
 						return nil, r.Context().Err()
 					}
-				} else if r.URL.Query().Get("url") != newURL {
-					t.Errorf("batch sent the old endpoint: %s", r.URL.Query().Get("url"))
+				} else {
+					if r.URL.Query().Get("url") != wantURL || r.URL.Query().Get("timeout") != strconv.FormatInt(wantTimeout.Milliseconds(), 10) {
+						t.Errorf("batch sent the wrong request: %v", r.URL.Query())
+					}
+					if deadline, ok := r.Context().Deadline(); !ok || time.Until(deadline) <= wantTimeout {
+						t.Error("HTTP deadline did not allow for the configured probe timeout")
+					}
 				}
-				return proxyTestResponse(r, `{"delay":31}`), nil
+				return response, nil
 			}
 			if observed := proxyObservationResponse(r, delayProxyFixture); observed != nil {
 				return observed, nil
@@ -143,12 +165,12 @@ func TestManualProxyDelayURLIsRevalidatedAndSharedByBatch(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("manual probe never reached the controller")
 	}
-	if _, err := a.SaveClientSetting(t.Context(), preferences.ManualDelayEndpoint, newURL); err != nil {
+	if _, err := a.SaveClientSettings(t.Context(), preferences.ClientEdit{Key: key, Value: value}); err != nil {
 		t.Fatal(err)
 	}
 	close(released)
 	first := waitDelaySessionRuns(t, session, id)[id]
-	if len(first.Targets) != 1 || first.Targets[0].State != ProxyDelayCancelled || first.Targets[0].Result.Delay != 0 {
+	if first.Err != nil || len(first.Targets) != 1 || first.Targets[0].State != ProxyDelayCancelled || first.Targets[0].Result.Delay != 0 {
 		t.Fatalf("old measurement was accepted: %+v", first)
 	}
 	staleID := startDelaySessionRun(t, session, old)
@@ -160,8 +182,8 @@ func TestManualProxyDelayURLIsRevalidatedAndSharedByBatch(t *testing.T) {
 	batch := make([]ProxyDelayTarget, 0, 2)
 	for _, target := range fresh {
 		if target.Name == "HK" || target.Name == "DIRECT" {
-			if target.Key().URL != newURL || target.Key().Source != old.Key().Source {
-				t.Fatalf("URL should change without replacing the core: %+v", target.Key())
+			if target.Key().URL != wantURL || target.Key().Timeout != wantTimeout || target.Key().Source != old.Key().Source {
+				t.Fatalf("probe settings should change without replacing the core: %+v", target.Key())
 			}
 			batch = append(batch, target)
 		}
@@ -202,8 +224,27 @@ func TestManualProxyDelayURLIsRevalidatedAndSharedByBatch(t *testing.T) {
 		t.Fatalf("batch did not use two fresh targets: %+v", results)
 	}
 	for _, sample := range results {
-		if sample.Result.URL != newURL || sample.Result.Delay != 31 {
+		if sample.Result.URL != wantURL || sample.Result.Delay != 31 {
 			t.Fatalf("unexpected batch result: %+v", sample)
 		}
+	}
+}
+
+func TestClientSettingsCommitTogether(t *testing.T) {
+	a, _ := installedApp(t)
+	agent := preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: "Agent/1"}
+	timeout := preferences.ClientEdit{Key: preferences.SubscriptionTimeout, Value: "301"}
+	if _, err := a.SaveClientSettings(t.Context(), agent, timeout); err == nil {
+		t.Fatal("accepted invalid timeout")
+	}
+	if p, err := a.ReadPreferences(t.Context()); err != nil || p.Client.SubscriptionUserAgent != "" {
+		t.Fatal("invalid pair partially saved", err)
+	}
+	timeout.Value = "60"
+	if _, err := a.SaveClientSettings(t.Context(), agent, timeout); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := a.ReadPreferences(t.Context()); err != nil || p.Client.SubscriptionUserAgent != agent.Value || p.Client.TimeoutSeconds() != 60 {
+		t.Fatal("pair not persisted", err)
 	}
 }

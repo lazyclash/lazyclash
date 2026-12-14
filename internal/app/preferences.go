@@ -28,12 +28,12 @@ func (a *App) SaveNetworkPreferences(ctx context.Context, cfg download.Config) e
 	})
 }
 
-// SaveClientSetting atomically changes only the requested setting. Operations
+// SaveClientSettings atomically changes only the requested fields. Operations
 // already in flight keep their own request policy and no runtime is restarted.
-func (a *App) SaveClientSetting(ctx context.Context, key preferences.ClientSetting, value string) (preferences.ClientSettings, error) {
+func (a *App) SaveClientSettings(ctx context.Context, edits ...preferences.ClientEdit) (preferences.ClientSettings, error) {
 	var saved preferences.ClientSettings
 	err := preferences.Edit(ctx, a.Home, a.SettingsDir, func(p *preferences.Values) error {
-		next, err := p.Client.With(key, value)
+		next, _, err := p.Client.Apply(edits...)
 		if err != nil {
 			return err
 		}
@@ -73,7 +73,7 @@ func (a *App) SaveThemePreference(ctx context.Context, theme string) error {
 
 func (a *App) SaveStartPagePreference(ctx context.Context, page string) error {
 	if !slices.Contains(preferences.StartPages(), page) {
-		return diagnostic.New("startPage.unsupported", "Unknown startup page")
+		return diagnostic.New("startPage.unsupported", "Unknown start page")
 	}
 	return preferences.Edit(ctx, a.Home, a.SettingsDir, func(p *preferences.Values) error { p.StartPage = page; return nil })
 }

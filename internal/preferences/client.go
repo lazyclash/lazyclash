@@ -20,9 +20,12 @@ const (
 	SubscriptionUserAgent      ClientSetting = "settings.app.userAgent"
 	SubscriptionTimeout        ClientSetting = "settings.app.timeout"
 	ManualDelayEndpoint        ClientSetting = "settings.app.delayURL"
+	ManualDelayTimeout         ClientSetting = "settings.app.delayTimeout"
 	DefaultSubscriptionSeconds               = 45
-	maxSubscriptionSeconds                   = 300
-	maxDefaultUserAgentBytes                 = 512
+	DefaultManualDelaySeconds                = int(controller.ProxyDelayTimeout / time.Second)
+	MaxSubscriptionSeconds                   = 300
+	MaxManualDelaySeconds                    = 60 // Keep milliseconds within Mihomo's uint16 delay range.
+	MaxDefaultUserAgentBytes                 = 512
 	MaxManualDelayURLBytes                   = 2048
 )
 
@@ -32,6 +35,7 @@ type ClientSettings struct {
 	SubscriptionUserAgent      string `json:",omitempty"`
 	SubscriptionTimeoutSeconds int    `json:",omitempty"`
 	ManualDelayURL             string `json:",omitempty"`
+	ManualDelayTimeoutSeconds  int    `json:",omitempty"`
 }
 
 func (p ClientSettings) UserAgent() string {
@@ -59,6 +63,27 @@ func (p ClientSettings) DelayURL() string {
 	return controller.DefaultProxyDelayURL
 }
 
+func (p ClientSettings) DelayTimeoutSeconds() int {
+	if p.ManualDelayTimeoutSeconds != 0 {
+		return p.ManualDelayTimeoutSeconds
+	}
+	return DefaultManualDelaySeconds
+}
+
+func (p ClientSettings) DelayTimeout() time.Duration {
+	return time.Duration(p.DelayTimeoutSeconds()) * time.Second
+}
+
+// DelaySettings identifies the effective request shared by single and batch probes.
+type DelaySettings struct {
+	URL     string
+	Timeout time.Duration
+}
+
+func (p ClientSettings) DelaySettings() DelaySettings {
+	return DelaySettings{URL: p.DelayURL(), Timeout: p.DelayTimeout()}
+}
+
 // Value returns the saved override, not its resolved default.
 func (p ClientSettings) Value(key ClientSetting) string {
 	switch key {
@@ -70,49 +95,72 @@ func (p ClientSettings) Value(key ClientSetting) string {
 		}
 	case ManualDelayEndpoint:
 		return p.ManualDelayURL
+	case ManualDelayTimeout:
+		if p.ManualDelayTimeoutSeconds != 0 {
+			return strconv.Itoa(p.ManualDelayTimeoutSeconds)
+		}
 	}
 	return ""
 }
 
+type ClientEdit struct {
+	Key   ClientSetting
+	Value string
+}
+
+// Apply returns the first invalid field so a form can focus it without
+// committing any preceding edits.
+func (p ClientSettings) Apply(edits ...ClientEdit) (ClientSettings, ClientSetting, error) {
+	for _, edit := range edits {
+		next, err := p.With(edit.Key, edit.Value)
+		if err != nil {
+			return ClientSettings{}, edit.Key, err
+		}
+		p = next
+	}
+	return p, "", nil
+}
+
 func (p ClientSettings) With(key ClientSetting, value string) (ClientSettings, error) {
+	var err error
 	switch key {
 	case SubscriptionUserAgent:
 		p.SubscriptionUserAgent = value
 	case SubscriptionTimeout:
-		value = strings.Trim(value, " \t")
-		p.SubscriptionTimeoutSeconds = 0
-		if value != "" {
-			if len(value) > 3 || strings.ContainsFunc(value, func(r rune) bool { return r < '0' || r > '9' }) {
-				return ClientSettings{}, invalidSubscriptionTimeout()
-			}
-			n, err := strconv.Atoi(value)
-			if err != nil || n == 0 {
-				return ClientSettings{}, invalidSubscriptionTimeout()
-			}
-			p.SubscriptionTimeoutSeconds = n
-		}
+		p.SubscriptionTimeoutSeconds, err = parseTimeout(value, MaxSubscriptionSeconds)
 	case ManualDelayEndpoint:
 		p.ManualDelayURL = value
+	case ManualDelayTimeout:
+		p.ManualDelayTimeoutSeconds, err = parseTimeout(value, MaxManualDelaySeconds)
 	default:
-		return ClientSettings{}, diagnostic.New("settings.app.invalidField", "Unknown app setting")
+		return ClientSettings{}, diagnostic.New("settings.app.invalidField", "Unknown setting in General")
+	}
+	if err != nil {
+		return ClientSettings{}, err
 	}
 	return p.normalized()
 }
 
 func (p ClientSettings) normalized() (ClientSettings, error) {
-	if len(p.SubscriptionUserAgent) > maxDefaultUserAgentBytes {
-		return ClientSettings{}, diagnostic.New("diagnostic.source.longUserAgent", "User-Agent cannot exceed %d bytes", maxDefaultUserAgentBytes)
+	if len(p.SubscriptionUserAgent) > MaxDefaultUserAgentBytes {
+		return ClientSettings{}, diagnostic.New("diagnostic.source.longUserAgent", "User-Agent cannot exceed %d bytes", MaxDefaultUserAgentBytes)
 	}
 	ua, err := profile.NormalizeUserAgent(p.SubscriptionUserAgent)
 	if err != nil {
 		return ClientSettings{}, err
 	}
 	p.SubscriptionUserAgent = ua
-	if p.SubscriptionTimeoutSeconds < 0 || p.SubscriptionTimeoutSeconds > maxSubscriptionSeconds {
-		return ClientSettings{}, invalidSubscriptionTimeout()
+	if p.SubscriptionTimeoutSeconds < 0 || p.SubscriptionTimeoutSeconds > MaxSubscriptionSeconds {
+		return ClientSettings{}, invalidTimeout(MaxSubscriptionSeconds)
 	}
 	if p.SubscriptionTimeoutSeconds == DefaultSubscriptionSeconds {
 		p.SubscriptionTimeoutSeconds = 0
+	}
+	if p.ManualDelayTimeoutSeconds < 0 || p.ManualDelayTimeoutSeconds > MaxManualDelaySeconds {
+		return ClientSettings{}, invalidTimeout(MaxManualDelaySeconds)
+	}
+	if p.ManualDelayTimeoutSeconds == DefaultManualDelaySeconds {
+		p.ManualDelayTimeoutSeconds = 0
 	}
 	delay, err := normalizeManualDelayURL(p.ManualDelayURL)
 	if err != nil {
@@ -125,8 +173,20 @@ func (p ClientSettings) normalized() (ClientSettings, error) {
 	return p, nil
 }
 
-func invalidSubscriptionTimeout() error {
-	return diagnostic.New("settings.app.invalidTimeout", "Enter a whole number of seconds from 1 to %d", maxSubscriptionSeconds)
+func parseTimeout(value string, limit int) (int, error) {
+	value = strings.Trim(value, " \t")
+	if value == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(value, 10, 16)
+	if err != nil || len(value) > 3 || n == 0 || n > uint64(limit) {
+		return 0, invalidTimeout(limit)
+	}
+	return int(n), nil
+}
+
+func invalidTimeout(limit int) error {
+	return diagnostic.New("settings.app.invalidTimeout", "Enter a whole number of seconds from 1 to %d", limit)
 }
 
 func normalizeManualDelayURL(value string) (string, error) {
