@@ -327,10 +327,10 @@ func TestLostModePatchReplyFencesOnlyItsRunningProcess(t *testing.T) {
 	}
 }
 
-func TestUserServiceTUNBoundary(t *testing.T) {
+func TestUnsupportedManagerTUNBoundary(t *testing.T) {
 	a, svc := installedApp(t)
 	before, _ := installationTree(filepath.Join(a.Home, "installation"))
-	if err := a.SetTUN(t.Context(), true); err == nil || !strings.Contains(err.Error(), "user service") {
+	if err := a.SetTUN(t.Context(), true); err == nil || !strings.Contains(err.Error(), "requires Linux") {
 		t.Fatal("TUN enable did not expose its unsupported privilege boundary", err)
 	}
 	if err := a.SetTUN(t.Context(), false); err != nil {

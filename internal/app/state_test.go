@@ -128,16 +128,97 @@ func TestAutostartIsDurableIndependentOfCurrentProcess(t *testing.T) {
 	}
 }
 
-func TestMissingLingerBlocksStartBeforeIntentOrAction(t *testing.T) {
-	a, s := installedApp(t)
-	a.Service = &preferenceService{fakeService: s, persistentErr: errors.New("enable linger explicitly")}
-	if err := a.Control(t.Context(), "start"); err == nil {
-		t.Fatal("nonpersistent runtime accepted")
+func TestManualControlDoesNotRequireLinger(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		a, s := installedApp(t)
+		svc := &preferenceService{fakeService: s, enabled: enabled, persistentErr: errors.New("linger not confirmed")}
+		a.Service = svc
+		for i, action := range []string{"start", "restart", "stop"} {
+			if err := a.Control(t.Context(), action); err != nil {
+				t.Fatalf("%s with autostart=%v: %v", action, enabled, err)
+			}
+			if len(s.actions) != i+1 || s.actions[i] != action {
+				t.Fatalf("unexpected service actions: %v", s.actions)
+			}
+			snap, err := a.Snapshot(t.Context())
+			running := action != "stop"
+			if err != nil || !snap.Desired.Known || snap.Desired.Running != running || snap.Service.Active != running ||
+				snap.Desired.Autostart != enabled || snap.Service.Enabled != enabled || snap.Operation.State != "complete" {
+				t.Fatalf("%s with autostart=%v: intent=%+v service=%+v err=%v", action, enabled, snap.Desired, snap.Service, err)
+			}
+		}
 	}
-	if len(s.actions) != 0 {
-		t.Fatalf("unexpected action: %v", s.actions)
+}
+
+type manualStartService struct {
+	*upgradeStartLimitService
+}
+
+func (s manualStartService) Inspect(ctx context.Context) (service.Status, error) {
+	if s.blocked {
+		if len(s.actions) == 0 {
+			return service.Status{State: "failed", Result: "signal", Restarts: 6}, ctx.Err()
+		}
+		return service.Status{State: "failed", Result: "start-limit-hit"}, ctx.Err()
 	}
-	assertMissing(t, filepath.Join(a.Home, "runtime-state.json"))
+	return s.fakeService.Inspect(ctx)
+}
+
+func TestManualStartClearsOnlyOwnedLaunchCounters(t *testing.T) {
+	a, fake := installedApp(t)
+	bin, config, data := a.paths()
+	s := manualStartService{&upgradeStartLimitService{fakeService: fake, bin: bin, blocked: true}}
+	a.Service = s
+	for _, step := range []struct {
+		action        string
+		calls, resets int
+	}{
+		{"start", 1, 2}, // Failed after repeated crashes, then ready.
+		{"start", 2, 2}, // Already running.
+		{"restart", 3, 3},
+		{"stop", 4, 3},
+		{"start", 5, 4},
+	} {
+		if err := a.Control(t.Context(), step.action); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.actions) != step.calls || s.resets != step.resets || s.resetArgs != [3]string{bin, config, data} {
+			t.Fatalf("%s: actions=%v resets=%d args=%v", step.action, s.actions, s.resets, s.resetArgs)
+		}
+	}
+}
+
+func TestManualStartDoesNotLoopOrResetUnrelatedFailures(t *testing.T) {
+	for _, scenario := range []string{"preflight", "ordinary failure", "reset failed", "still limited"} {
+		t.Run(scenario, func(t *testing.T) {
+			a, fake := installedApp(t)
+			bin, _, _ := a.paths()
+			s := manualStartService{&upgradeStartLimitService{fakeService: fake, bin: bin}}
+			a.Service = s
+			wantCalls, wantResets := 0, 0
+			switch scenario {
+			case "preflight":
+				s.blocked = true
+				a.Validate = func(context.Context, string, string, string) error { return errors.New("invalid config") }
+			case "ordinary failure":
+				s.actionHook = func(context.Context, string) error { return errors.New("start failed") }
+				wantCalls = 1
+			case "reset failed":
+				s.blocked, s.resetErr = true, errors.New("reset refused")
+				wantCalls, wantResets = 0, 1
+			case "still limited":
+				s.actionHook = func(context.Context, string) error {
+					s.blocked = true
+					return errors.New("start rejected")
+				}
+				wantCalls, wantResets = 2, 1
+			}
+			err := a.Control(t.Context(), "start")
+			if err == nil || len(s.actions) != wantCalls || s.resets != wantResets || s.resetErr != nil && !errors.Is(err, s.resetErr) {
+				t.Fatalf("unexpected recovery: actions=%v resets=%d error=%v", s.actions, s.resets, err)
+			}
+		})
+	}
 }
 
 func TestStartRevalidatesConfigurationBeforeChangingIntent(t *testing.T) {
@@ -260,5 +341,19 @@ func TestStartWaitsForProxyListenerAfterAPIBecomesReady(t *testing.T) {
 	}
 	if attempts < 2 || !s.active {
 		t.Fatal("API availability was mistaken for proxy readiness")
+	}
+}
+
+func TestAutostartRechecksLingerBeforeSavingIntent(t *testing.T) {
+	a, s := installedApp(t)
+	svc := &preferenceService{fakeService: s, persistentErr: errors.New("linger not confirmed")}
+	a.Service = svc
+	if err := a.SetAutostart(t.Context(), true); !errors.Is(err, svc.persistentErr) || svc.enabled {
+		t.Fatalf("enabled without persistence: %v", err)
+	}
+	assertMissing(t, filepath.Join(a.Home, "runtime-state.json"))
+	svc.enabled = true
+	if err := a.SetAutostart(t.Context(), false); err != nil || svc.enabled {
+		t.Fatalf("disable should not require linger: %v", err)
 	}
 }

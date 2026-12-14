@@ -11,10 +11,10 @@ func TestCapabilitiesFollowManagedServiceScope(t *testing.T) {
 		t.Run(string(scope), func(t *testing.T) {
 			a := &App{Service: &service.Systemd{Scope: scope}}
 			c := a.serviceCapabilities()
-			if c.Backend != service.SystemdBackend || !c.Autostart.Supported || c.Scope != string(scope) || !c.Runtime.Supported || c.TUN.Supported != (scope == service.System) {
+			if c.Backend != service.SystemdBackend || !c.Autostart.Supported || c.Scope != string(scope) || !c.Runtime.Supported || !c.TUN.Supported || !c.TUNLiveSwitch || c.TUNAuthorized != (scope == service.System) {
 				t.Fatalf("unexpected scope capabilities: %+v", c)
 			}
-			if scope == service.User && c.TUN.Reason == "" {
+			if (scope == service.User && c.TUNScope != "uid") || (scope == service.System && c.TUNScope != "host") {
 				t.Fatal("user scope omitted the host TUN boundary")
 			}
 		})

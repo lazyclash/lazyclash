@@ -28,11 +28,10 @@ type Services interface {
 	BackendName() string
 	Check(context.Context) error
 	Available(context.Context) error
+	Registration() (service.Registration, error)
+	VerifyRemoved(context.Context) error
 	Inspect(context.Context) (service.Status, error)
-	Install(context.Context, string, string, string) error
-	Verify(context.Context, string, string, string) error
-	RemoveOwned(context.Context, string, string, string) error
-	Action(context.Context, string) error
+	service.Managed
 }
 
 type App struct {
@@ -41,20 +40,21 @@ type App struct {
 	Service                 Services
 	PlatformError           error
 	// Replacements are narrow seams for deterministic business/HTTP tests.
-	Version             func(context.Context, string) (string, error)
-	Validate            func(context.Context, string, string, string) error
-	HTTP                *http.Client
-	controlClient       func(manifest) controller.Client
-	proxyDelayMutations proxyDelayMutations
-	CheckPorts          func(controller string, mixedPort int) error
-	ProbeProxy          func(context.Context, int) error
-	ProbeUDP            func(int, []int) bool
-	Resolve             func(context.Context, string, download.Config) (release.Info, error)
-	QueryLatest         func(context.Context, mihomo.Channel, download.Config) (string, error)
-	DownloadRelease     func(context.Context, string, release.Info, download.Config, func(download.Progress)) error
-	DownloadGeo         func(context.Context, string, string, download.Config, func(download.Progress)) error
-	TestFile            func(context.Context, release.Info, download.Config) error
-	DiskSpace           func(string) (uint64, error)
+	Version         func(context.Context, string) (string, error)
+	Validate        func(context.Context, string, string, string) error
+	HTTP            *http.Client
+	controlClient   func(manifest) controller.Client
+	tunNetwork      func(string, string) (tunControl, error)
+	proxyMutations  proxyMutations
+	CheckPorts      func(controller string, mixedPort int) error
+	ProbeProxy      func(context.Context, int) error
+	ProbeUDP        func(int, []int) bool
+	Resolve         func(context.Context, string, download.Config) (release.Info, error)
+	QueryLatest     func(context.Context, mihomo.Channel, download.Config) (string, error)
+	DownloadRelease func(context.Context, string, release.Info, download.Config, func(download.Progress)) error
+	DownloadGeo     func(context.Context, string, string, download.Config, func(download.Progress)) error
+	TestFile        func(context.Context, release.Info, download.Config) error
+	DiskSpace       func(string) (uint64, error)
 }
 
 func New(home, name string) (*App, error) {
@@ -97,17 +97,22 @@ func selectCoreManager(home, name string) (Services, error) {
 	if err != nil {
 		return nil, err
 	}
+	return managerForBackend(home, name, backend)
+}
+
+func managerForBackend(home, name, backend string) (Services, error) {
 	if backend == service.BuiltinBackend {
 		return service.NewBuiltin(home, name), nil
+	}
+	if backend != service.SystemdBackend {
+		return nil, errors.New("unknown core manager")
 	}
 	s, err := service.New(name)
 	if err != nil {
 		return nil, err
 	}
-	if s.Scope == service.System {
-		s.Home = home
-		s.Lifecycle = filepath.Join(installation, "lazyclash")
-	}
+	s.Home = home
+	s.Lifecycle = filepath.Join(home, "installation", "lazyclash")
 	return s, nil
 }
 
@@ -173,6 +178,12 @@ func (a *App) backendName() string {
 }
 
 func (a *App) locked(ctx context.Context, fn func() error) error {
+	return a.lockedAfterRecovery(ctx, func(string) error { return fn() })
+}
+
+// A repeated uninstall must recognize completion of its original request.
+// Only this entry point holds the account binding lock before the home lock.
+func (a *App) lockedAfterRecovery(ctx context.Context, fn func(removedID string) error) error {
 	var needsBinding bool
 	if a.userBinding != "" {
 		unlock, err := store.Lock(ctx, a.userBinding)
@@ -201,6 +212,10 @@ func (a *App) locked(ctx context.Context, fn func() error) error {
 			return err
 		}
 	}
+	removedID, err := a.recoverRemovalLocked(ctx)
+	if err != nil {
+		return err
+	}
 	if err := a.cleanGeoCandidates(); err != nil {
 		return err
 	}
@@ -216,5 +231,5 @@ func (a *App) locked(ctx context.Context, fn func() error) error {
 			}
 		}
 	}
-	return fn()
+	return fn(removedID)
 }

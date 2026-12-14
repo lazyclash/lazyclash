@@ -46,15 +46,24 @@ func TestInstalledCoreOSReadsExecutableBuildInfo(t *testing.T) {
 type fakeService struct {
 	active                           bool
 	installs, removes                int
+	removed                          bool
 	actions                          []string
 	installErr, removeErr, verifyErr error
 	installHook                      func()
 	actionHook                       func(context.Context, string) error
 }
 
-func (s *fakeService) BackendName() string                 { return service.SystemdBackend }
-func (s *fakeService) Check(ctx context.Context) error     { return ctx.Err() }
-func (s *fakeService) Available(ctx context.Context) error { return ctx.Err() }
+func (s *fakeService) BackendName() string                     { return service.SystemdBackend }
+func (s *fakeService) Check(ctx context.Context) error         { return ctx.Err() }
+func (s *fakeService) Available(ctx context.Context) error     { return ctx.Err() }
+func (s *fakeService) VerifyRemoved(ctx context.Context) error { return s.Available(ctx) }
+func (s *fakeService) Registration() (service.Registration, error) {
+	r := service.Registration{Path: "fixture"}
+	if !s.removed {
+		r.Identity = "installed"
+	}
+	return r, nil
+}
 func (s *fakeService) Inspect(ctx context.Context) (service.Status, error) {
 	state := "inactive"
 	if s.active {
@@ -64,6 +73,7 @@ func (s *fakeService) Inspect(ctx context.Context) (service.Status, error) {
 }
 func (s *fakeService) Install(ctx context.Context, bin, config, data string) error {
 	s.installs++
+	s.removed = false
 	if s.installHook != nil {
 		s.installHook()
 	}
@@ -78,11 +88,18 @@ func (s *fakeService) Verify(ctx context.Context, bin, config, data string) erro
 	}
 	return s.verifyErr
 }
+func (s *fakeService) RemoveRegistered(ctx context.Context, bin, config, data string, registered service.Registration) error {
+	if current, err := s.Registration(); err != nil || current != registered {
+		return removalChanged()
+	}
+	return s.RemoveOwned(ctx, bin, config, data)
+}
 func (s *fakeService) RemoveOwned(ctx context.Context, bin, config, data string) error {
 	s.removes++
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	s.removed = s.removeErr == nil
 	return s.removeErr
 }
 func (s *fakeService) Action(ctx context.Context, action string) error {

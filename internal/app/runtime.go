@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/service/tun"
-
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -33,11 +31,6 @@ func (a *App) registerService(ctx context.Context) error {
 		return err
 	}
 	bin, config, data := a.paths()
-	if a.systemService() != nil {
-		if err := tun.PrepareRuntime(); err != nil {
-			return err
-		}
-	}
 	return a.Service.Install(ctx, bin, config, data)
 }
 
@@ -91,8 +84,10 @@ func (a *App) probeProxyHost(ctx context.Context, host string, port int) error {
 	return conn.Close()
 }
 
+const coreReadyTimeout = 10 * time.Second
+
 func (a *App) waitReady(ctx context.Context, m manifest) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, coreReadyTimeout)
 	defer cancel()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -149,8 +144,8 @@ func (a *App) restartReady(ctx context.Context, m manifest) error {
 	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
-	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
-	defer finishDelayChange()
+	finishProxyChange := a.beginProxyChange(proxyCoreScope)
+	defer finishProxyChange()
 	if err := a.Service.Action(ctx, "restart"); err != nil {
 		return err
 	}
@@ -181,6 +176,25 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if err := a.requireService(); err != nil {
 		return err
 	}
+	j, raw, removalErr := a.pendingRemoval()
+	if removalErr == nil && raw != nil {
+		removalErr = a.cancelRegisteredRemoval(j, raw)
+	}
+	if removalErr != nil {
+		// Only the home lock is held. Preserve the evidence needed for
+		// removal, but let an explicit stop reach a verified service.
+		if action != "stop" {
+			return removalErr
+		}
+		bin, config, data := a.paths()
+		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+			return errors.Join(removalErr, err)
+		}
+		if err := a.stopAndInspect(ctx); err != nil {
+			return errors.Join(removalErr, err)
+		}
+		return errors.Join(diagnostic.New("diagnostic.runtime.stopInspection", "stop was requested, but saved runtime state needs inspection"), removalErr, a.reconcileManagedDesktop(ctx, 0))
+	}
 	if action == "stop" {
 		if err := a.stopLocked(ctx); err != nil {
 			return err
@@ -190,8 +204,8 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if err := a.recover(ctx); err != nil {
 		return err
 	}
-	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
-	defer finishDelayChange()
+	finishProxyChange := a.beginProxyChange(proxyCoreScope)
+	defer finishProxyChange()
 	return a.startOrRestartLocked(ctx, action)
 }
 
@@ -214,7 +228,9 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.checkPersistent(ctx); err != nil {
+	// A login session is enough for manual start and restart. Only boot
+	// activation requires a user manager that runs independently of login.
+	if err := a.Service.Check(ctx); err != nil {
 		return err
 	}
 	if m.TUN {
@@ -273,18 +289,40 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	if err := a.clearStop(); err != nil {
 		return a.finishOperation(r, raw, err)
 	}
+	// After the last automatic retry systemd can retain the process result
+	// (e.g. "signal") instead of reporting "start-limit-hit".
+	resetter, canReset := a.Service.(startLimitResetter)
+	resetBeforeStart := canReset && (status.State == "failed" ||
+		status.Active && status.Restarts > 0 && (action == "restart" || needsGeo))
+	if resetBeforeStart {
+		if err := resetter.ResetFailedOwned(ctx, bin, config, data); err != nil {
+			return a.finishOperation(r, raw, err)
+		}
+	}
 	if needsGeo {
 		if err := a.publishPreparedGeo(ctx, target, m, configBytes, status, candidate); err != nil {
 			return a.finishOperation(r, raw, err)
 		}
 	}
 	if !needsGeo || !status.Active {
-		if err := a.Service.Action(ctx, action); err != nil {
+		err := a.Service.Action(ctx, action)
+		if err != nil && canReset && !resetBeforeStart && ctx.Err() == nil {
+			err = a.retryLimitedStart(ctx, action, resetter, err)
+		}
+		if err != nil {
 			return a.finishOperation(r, raw, err)
 		}
 	}
 	if err := a.waitReady(ctx, m); err != nil {
 		return a.finishOperation(r, raw, err)
+	}
+	// systemd counts manual launches too. Give the newly started core a
+	// fresh crash budget, but never reset it on an idempotent start or
+	// while joining an automatic restart already in progress.
+	if canReset && (action == "restart" || needsGeo && status.Active || serviceStopped(status)) {
+		if err := resetter.ResetFailedOwned(ctx, bin, config, data); err != nil {
+			return a.finishOperation(r, raw, err)
+		}
 	}
 	if err := a.finishOperation(r, raw, a.markHasRunLocked(ctx)); err != nil {
 		return err
@@ -292,34 +330,28 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	return a.syncRunningDesktopLocked(ctx)
 }
 
+type startLimitResetter interface {
+	ResetFailedOwned(context.Context, string, string, string) error
+}
+
+// An inactive unit may be unloaded, so only reset if systemd rejects
+// the job for rate limiting. Retry once, never after a readiness failure.
+func (a *App) retryLimitedStart(ctx context.Context, action string, svc startLimitResetter, err error) error {
+	status, inspectErr := a.Service.Inspect(ctx)
+	if inspectErr != nil || status.State != "failed" || status.Result != "start-limit-hit" {
+		return err
+	}
+	bin, config, data := a.paths()
+	if resetErr := svc.ResetFailedOwned(ctx, bin, config, data); resetErr != nil {
+		return errors.Join(err, resetErr)
+	}
+	return a.Service.Action(ctx, action)
+}
+
 func geoCandidateNeedsPublication(c *geoCandidate, m manifest) bool {
 	return !maps.Equal(c.Before, c.After) || !maps.Equal(c.Sources, m.GeoSources)
 }
-func (a *App) Select(ctx context.Context, group, node string) error {
-	return a.locked(ctx, func() error {
-		if err := a.requireService(); err != nil {
-			return err
-		}
-		m, _, err := a.load()
-		if err != nil {
-			return err
-		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-			return err
-		}
-		status, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		if !status.Active {
-			return diagnostic.New("diagnostic.runtime.selectStopped", "start the managed service before selecting a node")
-		}
-		finishDelayChange := a.beginProxyDelayChange(proxyDelayScope{"selection", group})
-		defer finishDelayChange()
-		return a.client(m, status.PID).Select(ctx, group, node)
-	})
-}
+
 func (a *App) Port(ctx context.Context) (int, error) {
 	var port int
 	err := a.locked(ctx, func() error {

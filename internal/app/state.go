@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -121,11 +122,11 @@ func (a *App) finishOperation(r runtimeRecord, raw []byte, cause error) error {
 // the user from stopping an already running, positively identified service.
 func (a *App) stopLocked(ctx context.Context) error {
 	bin, config, data := a.paths()
-	if err := a.verifyForStop(ctx, bin, config, data); err != nil {
+	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
-	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
-	defer finishDelayChange()
+	finishProxyChange := a.beginProxyChange(proxyCoreScope)
+	defer finishProxyChange()
 	markerErr := a.rememberStop()
 	m, _, stateErr := a.load()
 	if stateErr != nil && markerErr == nil {
@@ -158,14 +159,7 @@ func (a *App) stopLocked(ctx context.Context) error {
 			}
 		}
 	}
-	stopErr := a.Service.Action(ctx, "stop")
-	if stopErr == nil {
-		s, err := a.Service.Inspect(ctx)
-		stopErr = err
-		if err == nil && (s.Active || s.PID != 0 || s.SupervisorPID != 0 || (s.State != "inactive" && s.State != "failed" && s.State != "not-found")) {
-			stopErr = diagnostic.New("diagnostic.runtime.stopIncomplete", "service has not fully stopped; inspect status and retry Stop")
-		}
-	}
+	stopErr := a.stopAndInspect(ctx)
 	if stateErr != nil || markerErr != nil {
 		return errors.Join(diagnostic.New("diagnostic.runtime.stopInspection", "stop was requested, but saved runtime state needs inspection"), stateErr, markerErr, stopErr)
 	}
@@ -175,6 +169,18 @@ func (a *App) stopLocked(ctx context.Context) error {
 	// Saved stop intent suppresses restarting the previous generation. Recovery
 	// errors are reported after stopping, preserving their files for inspection.
 	return a.finishOperation(r, raw, errors.Join(a.markHasRunLocked(ctx), a.recover(ctx)))
+}
+
+func (a *App) stopAndInspect(ctx context.Context) error {
+	stopErr := a.Service.Action(ctx, "stop")
+	if stopErr == nil {
+		s, err := a.Service.Inspect(ctx)
+		stopErr = err
+		if err == nil && (s.Active || s.PID != 0 || s.SupervisorPID != 0 || (s.State != "inactive" && s.State != "failed" && s.State != "not-found")) {
+			stopErr = diagnostic.New("diagnostic.runtime.stopIncomplete", "service has not fully stopped; inspect status and retry Stop")
+		}
+	}
+	return stopErr
 }
 
 // checkPersistent is a Linux integration capability; test
@@ -198,9 +204,32 @@ func runtimeDrift(d DesiredState, s service.Status, apiError string, supportsAut
 		return "Stopped was requested, but the service is running or changing state; retry Stop"
 	}
 	if supportsAutostart && d.Autostart != s.Enabled {
-		return "The saved autostart preference differs from the service manager; apply Enable or Disable again"
+		return "The saved Start on Boot setting differs from the service manager. Turn it on or off again."
 	}
 	return ""
+}
+
+// LingerAuthorization is only requested after explicit confirmation. Release
+// the installation lock before logind can ask the user for authentication.
+func (a *App) LingerAuthorization(ctx context.Context) (*exec.Cmd, error) {
+	var command *exec.Cmd
+	err := a.locked(ctx, func() error {
+		svc, ok := a.Service.(*service.Systemd)
+		if !ok || svc.ServiceScope() != service.User {
+			return errors.New("linger requires a systemd user instance")
+		}
+		if _, _, err := a.load(); err != nil {
+			return err
+		}
+		bin, config, data := a.paths()
+		if err := svc.Verify(ctx, bin, config, data); err != nil {
+			return err
+		}
+		var err error
+		command, err = svc.LingerAuthorization(ctx)
+		return err
+	})
+	return command, err
 }
 
 // SetAutostart changes boot activation independently of the current process.

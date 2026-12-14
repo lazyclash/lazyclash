@@ -195,9 +195,6 @@ func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg downlo
 			if stopped != nil || intent.Desired.Known && !intent.Desired.Running {
 				return diagnostic.New("diagnostic.upgrade.runtimeDrift", "service is running despite saved stop intent; use Start or Stop to resolve the state before upgrading")
 			}
-			if err := a.checkPersistent(ctx); err != nil {
-				return err
-			}
 		}
 		_, err = a.installCoreLocked(ctx, plan, cfg, progress, true)
 		if err != nil {

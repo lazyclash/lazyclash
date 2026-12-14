@@ -251,6 +251,7 @@ func TestUpgradeCorePinsReviewedVersionAndPreservesStoppedState(t *testing.T) {
 
 func TestUpgradeCoreRunningServiceRestartsAfterAtomicPublication(t *testing.T) {
 	a, svc := updateFixture(t, "v1.19.33")
+	a.Service = &preferenceService{fakeService: svc, persistentErr: errors.New("linger not confirmed")}
 	svc.active = true
 	check := checkedUpgrade(t, a)
 	bin, _, _ := a.paths()

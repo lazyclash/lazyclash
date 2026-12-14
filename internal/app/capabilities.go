@@ -12,19 +12,23 @@ type Capability struct {
 }
 
 type Capabilities struct {
-	Scope       string     `json:"scope"`
-	Backend     string     `json:"backend,omitempty"`
-	Runtime     Capability `json:"runtime"`
-	Autostart   Capability `json:"autostart"`
-	TUN         Capability `json:"tun"`
-	SystemProxy Capability `json:"system_proxy"`
+	Scope           string     `json:"scope"`
+	Backend         string     `json:"backend,omitempty"`
+	Runtime         Capability `json:"runtime"`
+	Autostart       Capability `json:"autostart"`
+	TUN             Capability `json:"tun"`
+	TUNScope        string     `json:"tun_scope,omitempty"`
+	TUNAuthorized   bool       `json:"tun_authorized"`
+	TUNNeedsInstall bool       `json:"tun_needs_install,omitempty"`
+	TUNLiveSwitch   bool       `json:"tun_live_switch"`
+	SystemProxy     Capability `json:"system_proxy"`
 }
 
 type autostartService interface {
 	SetEnabled(context.Context, bool) error
 }
 
-// The service scope controls host TUN authorization independently of the backend.
+// The manager selects the instance. The platform selects supported TUN operations.
 func (a *App) serviceCapabilities() Capabilities {
 	_, canEnable := a.Service.(autostartService)
 	backend := a.backendName()
@@ -33,14 +37,17 @@ func (a *App) serviceCapabilities() Capabilities {
 		Backend:   backend,
 		Runtime:   Capability{Supported: a.Service != nil},
 		Autostart: Capability{Supported: canEnable && backend != service.BuiltinBackend},
-		TUN:       Capability{Reason: "TUN controls host traffic and requires a root-managed system service; the user service supports ordinary HTTP/SOCKS proxying"},
+		TUN:       Capability{Reason: "Managed TUN requires Linux"},
 	}
 	if backend == service.BuiltinBackend {
 		c.Autostart.Reason = "The built-in supervisor does not configure startup at boot"
 	}
-	if s, ok := a.Service.(interface{ ServiceScope() service.Scope }); ok && s.ServiceScope() == service.System {
-		c.Scope = "system"
+	if s, ok := a.Service.(interface{ ServiceScope() service.Scope }); ok {
 		c.TUN = Capability{Supported: true}
+		c.TUNScope, c.TUNLiveSwitch = "uid", true
+		if s.ServiceScope() == service.System {
+			c.Scope, c.TUNScope, c.TUNAuthorized = "system", "host", true
+		}
 	}
 	if a.Service == nil {
 		c.Runtime.Reason = "Core management requires Linux"
