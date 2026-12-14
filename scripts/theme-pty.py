@@ -138,34 +138,41 @@ def empty_shortcut(terminal, underlying):
         raise AssertionError("Ctrl+N opened an empty surface or left the original page\n" + screen)
 
 
-def exercise_notifications(terminal, output, profile):
-    # Three independent commands share a cause, but retain their own context.
-    # The uninstalled guards do not touch a service or query a release.
-    # Settings accepts all three service shortcuts. Overview reserves r.
-    terminal.key(b"7")
-    terminal.wait("General")
+def check_service_shortcuts(terminal):
     empty_shortcut(terminal, "General")
-    error = "Mihomo is not installed"
-    terminal.key(b"s")
-    terminal.wait(error)
-    terminal.wait("Start service")
-    terminal.key(b"r")
-    terminal.wait("Restart service")
-    settle(terminal)
+    for key in (b"s", b"r", b"x"):
+        terminal.key(key)
+        settle(terminal)
+        screen = terminal.screen.text()
+        if any(label in screen for label in ("Start service:", "Restart service:", "Stop service:")):
+            raise AssertionError("An unqualified key reached service control\n" + screen)
+
+
+def exercise_notifications(terminal, output, profile):
+    # Each file is missing. Three explicit updates share a cause but must
+    # retain the identity of the subscription and preserve newest-first order.
+    contexts = []
+    for y, row in enumerate(terminal.screen.cells):
+        if SMOKE.PROFILE_UPDATE_ICON not in row:
+            continue
+        x = row.index(SMOKE.PROFILE_UPDATE_ICON)
+        card = re.search(r"Lab-\d{2}", "".join(row[:x]))
+        if card:
+            context = "Update · " + card[0] + ":"
+            terminal.click(x, y)
+            terminal.wait(context)
+            settle(terminal)
+            contexts.insert(0, context)
+            if len(contexts) == 3:
+                break
     screen = terminal.screen.text()
-    for context in ("Start service", "Restart service"):
-        if context + ": " + error not in screen:
-            raise AssertionError("Missing self-contained error message for " + context + "\n" + screen)
-    if "Error · Settings" in screen or "Details" in screen:
+    if (len(contexts) != 3 or screen.count("subscription file") != 3 or
+            not all(label + " cannot read" in screen for label in contexts)):
+        raise AssertionError("Missing subscription or error context\n" + screen)
+    if "Error · Profiles" in screen or "Details" in screen:
         raise AssertionError("A complete error with a repeated cause added a title or details\n" + screen)
-    if screen.index("Restart service:") >= screen.index("Start service:"):
+    if sorted(contexts, key=screen.index) != contexts:
         raise AssertionError("Newest error did not appear first")
-    terminal.key(b"x")
-    terminal.wait("Stop service:")
-    settle(terminal)
-    screen = terminal.screen.text()
-    if not all(label in screen for label in ("Start service:", "Restart service:", "Stop service:")):
-        raise AssertionError("Three short errors should fit on a tall terminal\n" + screen)
     terminal.key(b"\x0e")
     settle(terminal)
     if "Expand" in terminal.screen.text() or "Notifications" in terminal.screen.text():
@@ -173,19 +180,19 @@ def exercise_notifications(terminal, output, profile):
     save_screen(terminal, output, profile, "notification-stack")
     for columns, rows in SIZES + [(40, 24), (40, 13)]:
         terminal.resize(columns, rows)
-        terminal.wait("Stop service:")
+        terminal.wait(contexts[0])
         settle(terminal)
         close, _ = error_corner(terminal)
-        if "Stop service:" not in "".join(terminal.screen.cells[close[1]]):
+        if contexts[0] not in "".join(terminal.screen.cells[close[1]]):
             raise AssertionError("Newest error lost priority on resize\n" + terminal.screen.text())
         save_screen(terminal, output, profile, f"notification-{columns}x{rows}")
-    for context in ("Stop service:", "Restart service:", "Start service:"):
+    for context in contexts:
         terminal.wait(context)
         close, _ = error_corner(terminal)
         click_close(terminal, close)
         terminal.wait_absent(context)
     terminal.resize(160, 45)
-    empty_shortcut(terminal, "General")
+    empty_shortcut(terminal, "Profiles")
 
 
 def exercise_profile_forms(terminal, output, profile):
@@ -193,7 +200,7 @@ def exercise_profile_forms(terminal, output, profile):
     terminal.wait("Profiles")
     terminal.key(b"a")
     terminal.key(b"1243\r")
-    validation = "subscription source must be"
+    validation = "Enter an HTTP(S) URL"
     terminal.wait(validation)
     terminal.wait("1243")
     if "Error ·" in terminal.screen.text() or "Expand" in terminal.screen.text():
@@ -230,9 +237,13 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
         path = few if i <= 2 else source
         subprocess.run([*command, "profile", "add", str(path), "--name", f"Lab-{i:02d}"],
                        check=True, capture_output=True, timeout=10)
+    # Default order is by opaque stable ID, independent of display name.
+    records = subprocess.run([*command, "profile", "list"], check=True, capture_output=True, timeout=10)
+    names = [item["name"] for item in json.loads(records.stdout)]
+    first, last = names[0], names[-1]
     terminal.key(b"g")
     terminal.key(b"3")
-    terminal.wait("Lab-01")
+    terminal.wait(first)
     terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON)
     success = "Profiles updated: 18"
     for columns, rows in ((160, 45), (40, 24)):
@@ -280,7 +291,7 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
             if not line:
                 break
             body.append(line)
-        expected = "Lab-01: cannot read subscription file Lab-02: cannot read subscription file"
+        expected = " ".join(f"{name}: cannot read subscription file" for name in names if name in ("Lab-01", "Lab-02"))
         if lines[0] != summary or " ".join(body) != expected or "Details" in terminal.screen.text():
             raise AssertionError("Expected the batch counts and only the two failures\n" + terminal.screen.text())
         save_screen(terminal, output, profile, f"profiles-update-failed-{columns}x{rows}")
@@ -291,6 +302,8 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     terminal.wait("Overview")
     terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON)
     source.unlink()
+    settle(terminal)
+    exercise_notifications(terminal, output, profile)
     terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON, click=True)
     terminal.wait("18 failed")
     terminal.key(b"7")
@@ -301,11 +314,11 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     terminal.click_text("Details")
     terminal.wait_absent("Details")
     close, content = error_corner(terminal)
-    if content[0] != "18 failed" or "Lab-01: cannot read subscription file" not in " ".join(" ".join(content[1:]).split()):
+    if content[0] != "18 failed" or f"{first}: cannot read subscription file" not in " ".join(" ".join(content[1:]).split()):
         raise AssertionError("Expected only the failure count above the per-profile reasons\n" + terminal.screen.text())
     save_screen(terminal, output, profile, "notification-detail-160x24")
     terminal.key(b"\x1b[F")  # End
-    terminal.wait("Lab-18")
+    terminal.wait(last)
     if terminal.screen.cells[close[1]][close[0]] != "×":
         raise AssertionError("Scrolling the wide detail displaced its close button")
     terminal.key(b"\x1b")
@@ -317,20 +330,20 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     terminal.wait("Details")
     focus_notice(terminal, "Enter Details")
     terminal.key(b"\r")
-    terminal.wait("Lab-01")
+    terminal.wait(first)
     close, _ = error_corner(terminal)
     save_screen(terminal, output, profile, "notification-detail-40x24")
-    if "Lab-18" in terminal.screen.text():
+    if last in terminal.screen.text():
         raise AssertionError("Long detail did not require scrolling at 40×24")
     for _ in range(40):
         terminal.mouse_event(65, close[0], close[1] + 1)
-        if "Lab-18" in terminal.screen.text():
+        if last in terminal.screen.text():
             break
-    terminal.wait("Lab-18")
+    terminal.wait(last)
     if terminal.screen.cells[close[1]][close[0]] != "×":
         raise AssertionError("Scrolling the narrow detail displaced its close button")
     click_close(terminal, close)
-    terminal.wait_absent("Lab-18")
+    terminal.wait_absent(last)
     terminal.wait_absent("×")
     empty_shortcut(terminal, "Settings")
     terminal.resize(160, 45)
@@ -372,13 +385,11 @@ def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bi
     with tempfile.TemporaryDirectory(prefix="lazyclash-theme-pty-") as temporary:
         home = Path(temporary) / ("lazyclash" if colors_only else "home")
         prefs = ((Path(temporary) / "config" / "lazyclash") if colors_only else home) / "settings.json"
-        initial_prefs = None
-        if not colors_only:
-            # Keep the notification stack empty until the fixture generates
-            # its first error. The missing-core overview checks for a release.
-            home.mkdir()
-            initial_prefs = json.dumps({"StartPage": "settings"})
-            prefs.write_text(initial_prefs)
+        # The palette check measures the normal overview, including its
+        # header. The first-run artwork has its own onboarding PTY suite.
+        initial_prefs = json.dumps({"HasRun": True} if colors_only else {"StartPage": "settings"})
+        prefs.parent.mkdir(parents=True, exist_ok=True)
+        prefs.write_text(initial_prefs)
         service = "lazyclash-theme-" + uuid.uuid4().hex[:12]
         instance = UserInstance(binary, home, service)
         product = (["/usr/bin/env", f"XDG_DATA_HOME={temporary}", f"XDG_CONFIG_HOME={temporary}/config", str(binary)]
@@ -401,7 +412,7 @@ def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bi
                 check_overview_colors(terminal.screen, profile)
             else:
                 terminal.wait("General", after=mark)
-                exercise_notifications(terminal, output, profile)
+                check_service_shortcuts(terminal)
                 with instance.stopped_core(mihomo_bin):
                     terminal.key(b"g")
                     terminal.wait("Stopped")

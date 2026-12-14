@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	mistCanvas    = "#eef2f5"
+	MistCanvas    = "#eef2f5"
 	mistSidebar   = "#e0e6eb"
 	MistCard      = "#e2e8ee"
 	MistSelection = "#d0e1ed"
@@ -65,15 +65,19 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 			light: terminalSwatch{lipgloss.Color(light), light256, light16},
 		}
 	}
-	add(Background, 236, 0, mistCanvas, 255, 15)
-	add(ShellBackground, 236, 0, mistCanvas, 255, 15)
+	add(Background, 236, 0, MistCanvas, 255, 15)
+	add(ShellBackground, 236, 0, MistCanvas, 255, 15)
 	add(Panel, 235, 0, MistCard, 254, 7)
+	add(SettingsRowHover, 234, 0, "#dae2e9", 253, 7)
 	add(YAMLEditorBackground, 236, 0, MistCard, 254, 7)
 	add(IncrementalRuleAddedBackground, 236, 0, "#d8ecdd", 194, 7)
 	add(IncrementalRuleRemovedBackground, 238, 0, "#f6dadd", 224, 7)
 	add(GridCardBackground, 235, 0, MistCard, 254, 7)
 	add(Raised, 237, 0, "#f8fafb", 231, 15)
 	add(ModalBackground, 237, 0, "#f8fafb", 231, 15)
+	add(ModalRowHover, 236, 0, "#e4ecf2", 254, 7)
+	add(ModalRowHighlight, 235, 0, MistSelection, 189, 7)
+	add(ModalRowSelected, 24, 4, "#bfd6eb", 153, 7)
 	add(TooltipBackground, 233, 0, "#cfdae3", 252, 7)
 	add(SidebarBackground, 234, 0, mistSidebar, 253, 7)
 	add(InputBackground, 235, 0, "#f8fafb", 231, 15)
@@ -92,6 +96,7 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(WebsiteSlowLatency, 222, 11, "#756019", 58, 5)
 	add(Focus, 215, 11, MistAmber, 58, 5)
 	add(SelectionBackground, 240, 4, MistSelection, 189, 7)
+	add(SelectEmphasis, 153, 14, MistBlue, 24, 4)
 	add(HoverBackground, 238, 0, "#d9e4eb", 253, 7)
 	add(PrimaryButtonBackground, 68, 14, MistBlue, 24, 4)
 	add(ButtonSecondaryBackground, 239, 0, "#bbcddc", 251, 7)
@@ -119,6 +124,11 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(ProxyNodeEmphasizedSlow, 222, 11, MistBlue, 24, 4)
 	add(ProxyNodeEmphasizedError, 224, 9, MistRed, 124, 1)
 	add(SwitchOnThumb, 117, 6, MistBlue, 24, 4)
+	// The outer half of the thumb is drawn directly on the card or dialog.
+	// On Mist, use dark ink against both that surface and the blue rail.
+	add(CapsuleOnRail, 67, 4, "#6ba6d4", 74, 4)
+	add(CapsuleOnRailHover, 68, 4, "#509aca", 75, 4)
+	add(CapsuleThumb, 231, 15, MistBody, 237, 0)
 	add(NoticeSlate, 24, 4, "#d0dce5", 253, 7)
 	add(NoticeText, 255, 15, MistBody, 237, 0)
 	add(NoticeCheck, 194, 10, MistGreen, 22, 0)
@@ -134,6 +144,7 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	}
 	addApproximate(SettingsRowHighlight, "#d9e4eb", 253, 7)
 	addApproximate(TrafficDownloadColor, MistBlue, 24, 4)
+	addSwitchColors(swatches)
 	return swatches
 }()
 

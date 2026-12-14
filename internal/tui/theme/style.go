@@ -17,6 +17,9 @@ const (
 	GridCardBackground      = "#29323a"
 	Raised                  = "#3a424a"
 	ModalBackground         = "#313b46"
+	ModalRowHover           = "#29333d"
+	ModalRowHighlight       = "#212d39"
+	ModalRowSelected        = "#405971"
 	TooltipBackground       = "#171d24"
 	SidebarBackground       = "#1d2227"
 	InputBackground         = "#282b2f"
@@ -34,6 +37,7 @@ const (
 	Focus                   = "#f9ae58"
 	SelectionBackground     = "#4c5864"
 	SelectionForeground     = Foreground
+	SelectEmphasis          = "#a8d2ff" // Keep arrows and checkmarks legible on highlighted select backgrounds.
 	HoverBackground         = "#3c444c"
 	PrimaryButtonBackground = "#5c99d6"
 	PrimaryButtonForeground = SidebarBackground
@@ -70,13 +74,30 @@ const (
 	ProxyNodeEmphasizedSlow     = "#ffcc83"
 	ProxyNodeEmphasizedError    = "#f8b5b8"
 
-	SwitchOnThumb = "#a8cff2"
+	SwitchOnThumb      = "#a8cff2"
+	CapsuleOnRail      = "#528ac3"
+	CapsuleOnRailHover = "#5b94d6"
+	CapsuleThumb       = "#f8fbff"
 )
 
 const (
 	BackdropBackground = SidebarBackground
 	BackdropText       = Disabled
 )
+
+// Neutral fields stand out from both a card and a raised dialog.
+func SelectSurface(parent string, hovered, inactive bool) string {
+	if inactive {
+		return parent
+	}
+	if hovered {
+		return ButtonHoverBackground
+	}
+	if parent == ModalBackground || parent == Raised {
+		return Panel
+	}
+	return Raised
+}
 
 func FilledFieldSurface(hovered, inactive bool) string {
 	if inactive {
@@ -93,14 +114,21 @@ func Render(s, foreground, background string, dimmed bool) string {
 		return Backdrop(s)
 	}
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(foreground)).Background(lipgloss.Color(background))
-	// Nested spans reset all SGR attributes. Restore the enclosing surface after
-	// each span so padding and plain text keep their card/modal background.
-	probe := style.Render("x")
-	open, _, _ := strings.Cut(probe, "x")
-	if open != "" {
-		s = strings.NewReplacer("\x1b[0m", "\x1b[0m"+open, "\x1b[m", "\x1b[m"+open).Replace(s)
+	if strings.Contains(s, "\x1b[") {
+		open, _, _ := strings.Cut(style.Render("x"), "x")
+		s = RestoreAfterReset(s, open)
 	}
 	return style.Render(s)
+}
+
+// RestoreAfterReset keeps the enclosing surface or underline across nested
+// spans. Only full SGR resets clear all attributes.
+func RestoreAfterReset(s, open string) string {
+	if open == "" {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\x1b[0m", "\x1b[0m"+open)
+	return strings.ReplaceAll(s, ansi.ResetStyle, ansi.ResetStyle+open)
 }
 
 // Flatten the dashboard's nested styles to an opaque backdrop before compositing the dialog.
@@ -108,7 +136,10 @@ func Backdrop(screen string) string {
 	return Render(ansi.Strip(screen), BackdropText, BackdropBackground, false)
 }
 
-const SettingsRowHighlight = "#353d45"
+const (
+	SettingsRowHover     = "#1d2731"
+	SettingsRowHighlight = "#353d45"
+)
 
 const (
 	IncrementalRuleAddedBackground   = "#2c473c"

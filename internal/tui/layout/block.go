@@ -16,6 +16,14 @@ type Region struct {
 	InputWidth int
 	// A trailing dropdown grows a wider popup to the left of its face.
 	SelectRight bool
+	// The final line contains a switch, sometimes after a wrapped caption.
+	Switch bool `json:"-"`
+	// Leading cells that accept clicks without triggering hover feedback.
+	HoverInset uint8 `json:"-"`
+	// Cards require their title row (one-based) to identify the action.
+	// Other hit areas can extend the card but cannot identify it on their own.
+	TitleRow    uint8 `json:"-"`
+	PointerOnly bool  `json:"-"`
 }
 
 func Clip(r Region, x, y, w, h int) (Region, bool) {
@@ -25,6 +33,15 @@ func Clip(r Region, x, y, w, h int) (Region, bool) {
 	r.W, r.H = right-r.X, bottom-r.Y
 	if r.X != original.X || r.Y != original.Y || r.W != original.W || r.H != original.H {
 		r.InputWidth = 0
+		r.HoverInset = uint8(max(0, int(r.HoverInset)-(r.X-original.X)))
+		if r.TitleRow != 0 {
+			title := original.Anchor().Y
+			if title < r.Y || title >= bottom {
+				r.TitleRow, r.PointerOnly = 0, true
+			} else {
+				r.TitleRow = uint8(title - r.Y + 1)
+			}
+		}
 		if !r.Tooltip.TextAnchor.Empty() {
 			visible := original.TooltipTextRect().Intersect(image.Rectangle{Min: image.Pt(r.X, r.Y), Max: image.Pt(right, bottom)})
 			if visible.Empty() {
@@ -43,6 +60,21 @@ func Overlap(a, b Region) bool {
 type Block struct {
 	Lines   []string
 	Targets []Region
+}
+
+// ClipRows keeps the already formatted rows in [start, end) and clips their
+// hit regions in place. Targets retain logical Y coordinates for scrolling.
+func (b *Block) ClipRows(width, start, end int) {
+	start = min(max(0, start), len(b.Lines))
+	end = min(max(start, end), len(b.Lines))
+	b.Lines = b.Lines[start:end:end]
+	visible := b.Targets[:0]
+	for _, target := range b.Targets {
+		if clipped, ok := Clip(target, 0, start, width, end-start); ok {
+			visible = append(visible, clipped)
+		}
+	}
+	b.Targets = visible
 }
 
 func (b *Block) Append(block Block) {
