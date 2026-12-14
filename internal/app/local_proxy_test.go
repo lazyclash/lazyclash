@@ -3,7 +3,23 @@ package app
 import (
 	"fmt"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
+
+func TestTerminalPortIssueDoesNotInferRestrictionsFromSavedSettings(t *testing.T) {
+	var saved RuntimeSettings
+	saved.AllowLAN, saved.BindAddress = true, "192.0.2.1"
+	saved.LANDisallowedIPs = "127.0.0.1/32"
+	cfg := controller.Configuration{MixedPort: new(18789)}
+	if port, _, issue := saved.observedLoopbackPorts(cfg); port != 0 || issue != 0 {
+		t.Fatalf("saved restrictions presented as live observations: port=%d issue=%d", port, issue)
+	}
+	cfg.LANDisallowedIPs = []string{"127.0.0.1/32"}
+	if _, _, issue := saved.observedLoopbackPorts(cfg); issue != TerminalAccessDenied {
+		t.Fatalf("a confirmed exclusion should take priority over a saved binding: %d", issue)
+	}
+}
 
 func TestRunningLoopbackPortUsesLiveBindingAndFilters(t *testing.T) {
 	const local = `,"allow-lan":false,"bind-address":"192.0.2.10"`
@@ -35,7 +51,7 @@ func TestRunningLoopbackPortUsesLiveBindingAndFilters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if shell, desktop := manifestSettings(m).observedLoopbackPorts(cfg); shell != tc.terminal || desktop != tc.desktop {
+			if shell, desktop, _ := manifestSettings(m).observedLoopbackPorts(cfg); shell != tc.terminal || desktop != tc.desktop {
 				t.Fatalf("observed shell=%d desktop=%d, want %d and %d", shell, desktop, tc.terminal, tc.desktop)
 			}
 			for _, check := range []struct {

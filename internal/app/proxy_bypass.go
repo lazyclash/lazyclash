@@ -28,6 +28,13 @@ func (p BypassPreview) Effective(scope localproxy.BypassScope, custom string) st
 	return list
 }
 
+// BypassApplied requires a matching desktop readback. The proxy can be on
+// while the previous list is still active after a failed reconciliation.
+func (s SystemProxyStatus) BypassApplied() bool {
+	p := s.Bypass
+	return s.State == "on" && !p.Hidden && !p.Reversed && p.Current == p.Effective(localproxy.SystemBypass, p.Custom)
+}
+
 func terminalBypassPreview(custom string, status shellintegration.Status) BypassPreview {
 	current, hidden := localproxy.DisplayBypass(os.Getenv("no_proxy"), os.Getenv("NO_PROXY"))
 	preview := BypassPreview{Custom: custom, Current: current, Inherited: current, Hidden: hidden}

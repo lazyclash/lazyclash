@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -28,7 +29,7 @@ func (a *App) terminalProxyStatus() shellintegration.Status {
 	}
 	s, err := m.Current()
 	if err != nil {
-		s.Detail = err.Error()
+		s.Detail, s.Diagnostic = err.Error(), err
 		s.State = "error"
 		if errors.Is(err, shellintegration.ErrInstallPending) {
 			s.State = "incomplete" // Enabling can resume this interrupted installation.
@@ -37,9 +38,21 @@ func (a *App) terminalProxyStatus() shellintegration.Status {
 	return s
 }
 
-// SetTerminalProxy saves intent for the calling shell. Only that shell's hook
-// can apply it or restore the original environment after the TUI returns.
+// SetTerminalProxy saves intent without changing the core's lifecycle.
 func (a *App) SetTerminalProxy(ctx context.Context, enabled bool) error {
+	return a.setTerminalProxy(ctx, enabled, false)
+}
+
+// EnsureTerminalProxy starts a stopped core if necessary. Only the calling
+// shell's hook can apply the request when the prompt returns.
+func (a *App) EnsureTerminalProxy(ctx context.Context) (shellintegration.Status, error) {
+	if err := a.setTerminalProxy(ctx, true, true); err != nil {
+		return shellintegration.Status{}, err
+	}
+	return a.terminalProxyStatus(), nil
+}
+
+func (a *App) setTerminalProxy(ctx context.Context, enabled, startIfStopped bool) error {
 	m, err := shellintegration.New()
 	if err != nil {
 		return err
@@ -50,7 +63,7 @@ func (a *App) SetTerminalProxy(ctx context.Context, enabled bool) error {
 		return err
 	}
 	if s.State == "unsupported" {
-		return fmt.Errorf("terminal proxy: %s", s.Detail)
+		return diagnostic.New("diagnostic.shell.interactive", "Terminal proxy requires an interactive Bash, Zsh or Fish session on Linux")
 	}
 	if !enabled {
 		if err := ctx.Err(); err != nil {
@@ -58,18 +71,25 @@ func (a *App) SetTerminalProxy(ctx context.Context, enabled bool) error {
 		}
 		return m.Set(false, a.terminalEndpoint(0))
 	}
+	if startIfStopped && !s.Loaded && s.Diagnostic != nil {
+		return s.Diagnostic
+	}
 	if !s.Installed && !s.Loaded {
-		// Validate before changing startup files, then observe again after the
-		// installation: another management process may have changed the port.
-		if err := a.locked(ctx, func() error { _, err := a.terminalEndpointLocked(ctx); return err }); err != nil {
+		// Check the endpoint before editing startup files. A concurrent stop
+		// during installation must win, so only the first check may start it.
+		if err := a.locked(ctx, func() error {
+			_, err := a.terminalEndpointLocked(ctx, startIfStopped)
+			return err
+		}); err != nil {
 			return err
 		}
 		if err := m.Install(s.Shell); err != nil {
 			return err
 		}
+		startIfStopped = false
 	}
 	return a.locked(ctx, func() error {
-		endpoint, err := a.terminalEndpointLocked(ctx)
+		endpoint, err := a.terminalEndpointLocked(ctx, startIfStopped)
 		if err != nil {
 			return err
 		}
@@ -80,15 +100,43 @@ func (a *App) SetTerminalProxy(ctx context.Context, enabled bool) error {
 	})
 }
 
-func (a *App) terminalEndpointLocked(ctx context.Context) (shellintegration.Endpoint, error) {
-	if err := a.requireService(); err != nil {
-		return shellintegration.Endpoint{}, err
+func (a *App) startTerminalCoreLocked(ctx context.Context, m manifest, status service.Status) error {
+	if status.State == "activating" {
+		return a.waitReady(ctx, m)
 	}
-	m, _, err := a.load()
+	if !serviceStopped(status) {
+		return diagnostic.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
+	}
+	settings := manifestSettings(m)
+	if settings.MixedPort == 0 {
+		return diagnostic.New("diagnostic.settings.mixedDisabled", "enable a mixed proxy port before exporting shell proxy settings")
+	}
+	if settings.LoopbackMixedPort() == 0 {
+		return terminalLoopbackUnavailable()
+	}
+	finish := a.beginProxyChange(proxyCoreScope)
+	defer finish()
+	return a.startOrRestartLocked(ctx, "start")
+}
+
+// Inspect and probe under the same lock. A live core with a failed probe must
+// never be restarted. Only an explicit enable may start a stopped core.
+func (a *App) terminalEndpointLocked(ctx context.Context, startIfStopped bool) (shellintegration.Endpoint, error) {
+	m, status, err := a.proxyCoreLocked(ctx)
+	if startIfStopped && a.installationAbsent(err) {
+		return shellintegration.Endpoint{}, diagnostic.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
+	}
 	if err != nil {
 		return shellintegration.Endpoint{}, err
 	}
-	port, err := a.liveLoopbackPort(ctx, m, false)
+	if startIfStopped && !status.Active {
+		if err := a.startTerminalCoreLocked(ctx, m, status); err != nil {
+			return shellintegration.Endpoint{}, err
+		}
+		// Starting can publish a new generation. Verify its actual listener.
+		return a.terminalEndpointLocked(ctx, false)
+	}
+	port, err := a.liveLoopbackPort(ctx, m, status, false)
 	if err != nil {
 		return shellintegration.Endpoint{}, err
 	}
@@ -120,12 +168,12 @@ func (a *App) probeTerminalEndpoint(ctx context.Context, port int, users []strin
 	return endpoint, err
 }
 
-func publishTerminalEndpoint(endpoint shellintegration.Endpoint) error {
+func publishTerminalEndpoint(ctx context.Context, endpoint shellintegration.Endpoint) error {
 	m, err := shellintegration.New()
 	if err != nil {
 		return err
 	}
-	return m.PublishEndpoint(endpoint)
+	return m.PublishEndpoint(ctx, endpoint)
 }
 
 // UpdateTerminalIntegration refreshes managed startup files without toggling the session.
@@ -257,7 +305,7 @@ func (a *App) ResolveTerminalDefault(ctx context.Context, m *shellintegration.Ma
 	if pending {
 		return errors.New("terminal proxy is waiting for installation recovery")
 	}
-	endpoint, err := a.terminalEndpointLocked(ctx)
+	endpoint, err := a.terminalEndpointLocked(ctx, false)
 	if err != nil {
 		return err
 	}

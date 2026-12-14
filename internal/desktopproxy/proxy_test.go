@@ -138,6 +138,30 @@ func TestReconcileCannotAcquireOrReplaceAnExternalProxy(t *testing.T) {
 	}
 }
 
+func TestClearingUnappliedDesktopRecordKeepsOriginalSettings(t *testing.T) {
+	ctx := t.Context()
+	m, f := newFake(t)
+	original := maps.Clone(f.live)
+	if err := m.update(ctx, "one", 17890, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	f.live = original // The desktop has already returned to its original settings.
+	f.beforeWrite = func() { t.Fatal("cleanup must not write desktop settings") }
+	if err := m.update(ctx, "two", 0, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.inspect(ctx, "one")
+	if err != nil || !s.Owned || s.Applied || s.Conflict {
+		t.Fatalf("another instance cleared the record: %+v, %v", s, err)
+	}
+	if err := m.update(ctx, "one", 0, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := m.inspect(ctx, "one"); err != nil || s.Owned || s.Conflict {
+		t.Fatalf("record remains after cleanup: %+v, %v", s, err)
+	}
+}
+
 func TestInterruptedPortChangeRecoversFromObservedTransaction(t *testing.T) {
 	for _, committed := range []bool{false, true} {
 		t.Run(map[bool]string{true: "after_commit", false: "before_commit"}[committed], func(t *testing.T) {

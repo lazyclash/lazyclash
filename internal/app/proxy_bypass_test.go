@@ -65,3 +65,24 @@ func TestBypassPreviewSeparatesShellOriginalFromManagedValues(t *testing.T) {
 		t.Fatal("preview escaped into machine status")
 	}
 }
+
+func TestSystemBypassAppliedRequiresMatchingReadback(t *testing.T) {
+	preview := BypassPreview{Custom: "office.test", Inherited: "work.test"}
+	preview.Current = preview.Effective(localproxy.SystemBypass, preview.Custom)
+	s := SystemProxyStatus{State: "on", Bypass: preview}
+	if !s.BypassApplied() {
+		t.Fatal("matching desktop configuration was not confirmed")
+	}
+	for _, mutate := range []func(*SystemProxyStatus){
+		func(s *SystemProxyStatus) { s.State = "off" },
+		func(s *SystemProxyStatus) { s.Bypass.Hidden = true },
+		func(s *SystemProxyStatus) { s.Bypass.Reversed = true },
+		func(s *SystemProxyStatus) { s.Bypass.Custom = "changed.test" },
+	} {
+		current := s
+		mutate(&current)
+		if current.BypassApplied() {
+			t.Fatalf("unconfirmed readback presented as applied: %+v", current)
+		}
+	}
+}

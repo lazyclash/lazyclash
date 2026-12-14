@@ -15,38 +15,48 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/service"
+)
+
+// TerminalPortIssue records what the live listener observation established.
+// A zero port alone can also mean that the observation is missing.
+type TerminalPortIssue uint8
+
+const (
+	TerminalPortDisabled TerminalPortIssue = iota + 1
+	TerminalBindExcluded
+	TerminalAccessDenied
+	TerminalProbeFailed
 )
 
 // LoopbackMixedPort checks the IPv4 loopback binding and source rules for the
 // local mixed endpoint. Clients supply credentials separately when required.
 func (s RuntimeSettings) LoopbackMixedPort() int {
-	if s.ProxyDialHost() != localproxy.Host {
-		return 0
-	}
-	loopback := netip.MustParseAddr(localproxy.Host)
-	contains := func(networks string) bool {
-		for _, network := range strings.Fields(networks) {
-			if prefix, err := netip.ParsePrefix(network); err == nil && prefix.Contains(loopback) {
-				return true
-			}
-		}
-		return false
-	}
-	if !contains(s.LANAllowedIPs) || contains(s.LANDisallowedIPs) {
+	if s.ProxyDialHost() != localproxy.Host || !containsLoopback(s.LANAllowedIPs) || containsLoopback(s.LANDisallowedIPs) {
 		return 0
 	}
 	return s.MixedPort
 }
 
+func containsLoopback(networks string) bool {
+	loopback := netip.MustParseAddr(localproxy.Host)
+	for _, network := range strings.Fields(networks) {
+		if prefix, err := netip.ParsePrefix(network); err == nil && prefix.Contains(loopback) {
+			return true
+		}
+	}
+	return false
+}
+
 // Desktop publication requires the live binding and access policy. Shell
 // integration can use saved values for fields omitted by older control APIs.
 // A negative port indicates incomplete evidence, zero a confirmed exclusion.
-func (s RuntimeSettings) observedLoopbackPorts(cfg controller.Configuration) (terminal, desktop int) {
+func (s RuntimeSettings) observedLoopbackPorts(cfg controller.Configuration) (terminal, desktop int, issue TerminalPortIssue) {
 	if cfg.MixedPort == nil {
-		return -1, -1
+		return -1, -1, 0
 	}
 	if *cfg.MixedPort == 0 {
-		return 0, 0
+		return 0, 0, TerminalPortDisabled
 	}
 	s.MixedPort = *cfg.MixedPort
 	if cfg.AllowLAN != nil {
@@ -62,10 +72,22 @@ func (s RuntimeSettings) observedLoopbackPorts(cfg controller.Configuration) (te
 		s.LANDisallowedIPs = strings.Join(cfg.LANDisallowedIPs, "\n")
 	}
 	port := s.LoopbackMixedPort()
-	if cfg.AllowLAN == nil || cfg.BindAddress == nil || cfg.LANAllowedIPs == nil || cfg.LANDisallowedIPs == nil {
-		return port, -1
+	bindingKnown := cfg.AllowLAN != nil && cfg.BindAddress != nil
+	filtersKnown := cfg.LANAllowedIPs != nil && cfg.LANDisallowedIPs != nil
+	// Saved fallbacks may guide publication, but cannot prove a live restriction.
+	if port == 0 {
+		switch {
+		case bindingKnown && s.ProxyDialHost() != localproxy.Host:
+			issue = TerminalBindExcluded
+		case cfg.LANAllowedIPs != nil && !containsLoopback(s.LANAllowedIPs),
+			cfg.LANDisallowedIPs != nil && containsLoopback(s.LANDisallowedIPs):
+			issue = TerminalAccessDenied
+		}
 	}
-	return port, port
+	if !bindingKnown || !filtersKnown {
+		return port, -1, issue
+	}
+	return port, port, issue
 }
 
 func terminalLoopbackUnavailable() error {
@@ -78,25 +100,30 @@ func (a *App) proxyNamespace() string {
 }
 
 func (a *App) runningLoopbackPortLocked(ctx context.Context, requireLivePolicy bool) (int, error) {
-	if err := a.requireService(); err != nil {
-		return 0, err
-	}
-	manifest, _, err := a.load()
+	m, status, err := a.proxyCoreLocked(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return a.liveLoopbackPort(ctx, manifest, requireLivePolicy)
+	return a.liveLoopbackPort(ctx, m, status, requireLivePolicy)
 }
 
-func (a *App) liveLoopbackPort(ctx context.Context, manifest manifest, requireLivePolicy bool) (int, error) {
+func (a *App) proxyCoreLocked(ctx context.Context) (manifest, service.Status, error) {
+	if err := a.requireService(); err != nil {
+		return manifest{}, service.Status{}, err
+	}
+	m, _, err := a.load()
+	if err != nil {
+		return manifest{}, service.Status{}, err
+	}
 	bin, config, data := a.paths()
 	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return 0, err
+		return manifest{}, service.Status{}, err
 	}
 	status, err := a.Service.Inspect(ctx)
-	if err != nil {
-		return 0, err
-	}
+	return m, status, err
+}
+
+func (a *App) liveLoopbackPort(ctx context.Context, manifest manifest, status service.Status, requireLivePolicy bool) (int, error) {
 	if !status.Active {
 		return 0, fmt.Errorf("start Mihomo before enabling a local proxy")
 	}
@@ -104,7 +131,7 @@ func (a *App) liveLoopbackPort(ctx context.Context, manifest manifest, requireLi
 	if err != nil {
 		return 0, err
 	}
-	port, desktop := manifestSettings(manifest).observedLoopbackPorts(cfg)
+	port, desktop, _ := manifestSettings(manifest).observedLoopbackPorts(cfg)
 	if requireLivePolicy {
 		port = desktop
 	}

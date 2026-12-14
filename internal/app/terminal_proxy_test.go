@@ -15,10 +15,84 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
 	"golang.org/x/sys/unix"
 )
+
+func TestTerminalProxyExplicitEnableStartsOnlyOnceAndUsesLivePort(t *testing.T) {
+	a, svc := installedApp(t)
+	serveConfigReadback(a, `{"mixed-port":18789,"mode":"rule","tun":{"enable":false}}`)
+	ctx := t.Context()
+	for range 2 {
+		err := a.locked(ctx, func() error {
+			endpoint, err := a.terminalEndpointLocked(ctx, true)
+			if err == nil && endpoint != a.terminalEndpoint(18789) {
+				t.Fatalf("unexpected live endpoint: %+v", endpoint)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !svc.active || strings.Join(svc.actions, ",") != "start" {
+		t.Fatalf("repeated enable changed core lifecycle: %v", svc.actions)
+	}
+	// A failed listener check is not evidence of a stopped service.
+	a.ProbeProxy = func(context.Context, int) error { return errTerminalAuthRequired }
+	if _, err := a.terminalEndpointLocked(ctx, true); !errors.Is(err, errTerminalAuthRequired) || len(svc.actions) != 1 {
+		t.Fatalf("failed probe caused a restart or was ignored: %v %v", err, svc.actions)
+	}
+}
+
+func TestTerminalProxyExplicitEnableRejectsUnsafeStarts(t *testing.T) {
+	for _, name := range []string{"uninstalled", "foreign", "changing", "supervisor", "disabled", "start failed"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			a, svc := testApp(t)
+			if name != "uninstalled" {
+				if err := installTestCore(ctx, a, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantAction := ""
+			switch name {
+			case "foreign":
+				svc.verifyErr = errors.New("foreign service")
+			case "changing":
+				a.Service = removalService{fakeService: svc, status: service.Status{State: "deactivating"}}
+			case "supervisor":
+				a.Service = removalService{fakeService: svc, status: service.Status{State: "failed", SupervisorPID: 19}}
+			case "disabled":
+				current, err := a.GetRuntimeSettings(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next := current
+				next.MixedPort = 0
+				plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, next)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
+					t.Fatal(err)
+				}
+			case "start failed":
+				wantAction = "start"
+				svc.actionHook = func(context.Context, string) error { return errors.New("start failed") }
+			}
+			if endpoint, err := a.terminalEndpointLocked(ctx, true); err == nil || endpoint.Port != 0 ||
+				strings.Join(svc.actions, ",") != wantAction || svc.active {
+				t.Fatalf("endpoint port=%d, err=%v, actions=%v", endpoint.Port, err, svc.actions)
+			}
+			if name == "uninstalled" {
+				assertMissing(t, filepath.Join(a.Home, "installation"))
+			}
+		})
+	}
+}
 
 func TestTerminalProxyEndpointRequiresOwnedRunningCoreAndObservedPort(t *testing.T) {
 	for _, tc := range []struct {
@@ -43,7 +117,7 @@ func TestTerminalProxyEndpointRequiresOwnedRunningCoreAndObservedPort(t *testing
 			probed := 0
 			a.ProbeProxy = func(_ context.Context, port int) error { probed = port; return nil }
 			err := a.locked(t.Context(), func() error {
-				e, err := a.terminalEndpointLocked(t.Context())
+				e, err := a.terminalEndpointLocked(t.Context(), false)
 				if err == nil && (e.Port != 18789 || e.Host != "127.0.0.1" || e.Namespace == "") {
 					t.Fatal(e)
 				}
@@ -65,6 +139,15 @@ func TestTerminalProxyEndpointRequiresOwnedRunningCoreAndObservedPort(t *testing
 // A slow shell-state write must not let another application operation commit
 // newer ports before this observation publishes its old port.
 func TestTerminalProxyObservationPublishesBeforeReleasingApplicationLock(t *testing.T) {
+	checkTerminalPublicationLock(t, false)
+}
+
+func TestCancelledSnapshotReleasesInstanceWhileWaitingForShell(t *testing.T) {
+	checkTerminalPublicationLock(t, true)
+}
+
+func checkTerminalPublicationLock(t *testing.T, cancelWaiting bool) {
+	t.Helper()
 	cache, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +159,8 @@ func TestTerminalProxyObservationPublishesBeforeReleasingApplicationLock(t *test
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+	readCtx, stopRead := context.WithCancel(ctx)
+	defer stopRead()
 	unlock, err := store.Lock(ctx, state)
 	if err != nil {
 		t.Fatal(err)
@@ -88,11 +173,16 @@ func TestTerminalProxyObservationPublishesBeforeReleasingApplicationLock(t *test
 	a, svc := installedApp(t)
 	svc.active = true
 	observed := make(chan struct{})
+	a.ProbeProxy = func(context.Context, int) error {
+		// HTTP is outside the instance lock. The endpoint probe and publish
+		// form its final, serialized section.
+		close(observed)
+		return nil
+	}
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/configs":
 			fmt.Fprint(w, `{"mode":"rule","tun":{"enable":false},"mixed-port":18789}`)
-			close(observed)
 		case "/proxies":
 			fmt.Fprint(w, `{"proxies":{}}`)
 		default:
@@ -100,7 +190,7 @@ func TestTerminalProxyObservationPublishesBeforeReleasingApplicationLock(t *test
 		}
 	})
 	done := make(chan error, 1)
-	go func() { _, err := a.Snapshot(ctx); done <- err }()
+	go func() { _, err := a.Snapshot(readCtx); done <- err }()
 	select {
 	case <-observed:
 	case <-ctx.Done():
@@ -113,6 +203,21 @@ func TestTerminalProxyObservationPublishesBeforeReleasingApplicationLock(t *test
 	case <-acquired:
 		t.Fatal("observation released application lock before publishing endpoint")
 	case <-time.After(150 * time.Millisecond):
+	}
+	if cancelWaiting {
+		stopRead()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancelled publication: %v", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("cancelled snapshot kept waiting for the shell lock")
+		}
+		if err := <-writer; err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
 	unlock()
 	unlock = nil
@@ -246,7 +351,7 @@ func TestAuthenticatedTerminalUsesFirstAccountAndManualCopyUsesSelectedAccount(t
 	serveConfigReadback(a, fmt.Sprintf(`{"mode":"rule","tun":{"enable":false},"mixed-port":%d}`, port))
 	a.ProbeProxy = func(context.Context, int) error { return errTerminalAuthRequired }
 	ctx := t.Context()
-	endpoint, err := a.terminalEndpointLocked(ctx)
+	endpoint, err := a.terminalEndpointLocked(ctx, false)
 	expected := a.terminalEndpoint(port)
 	_, config, _ := a.paths()
 	expected.UseCredentials(config, url.UserPassword("first", "secret"))
@@ -287,7 +392,7 @@ func TestAuthenticatedTerminalUsesFirstAccountAndManualCopyUsesSelectedAccount(t
 			t.Fatal("stale account, port, or authentication decision returned a credential")
 		}
 	}
-	endpoint, err = a.terminalEndpointLocked(ctx)
+	endpoint, err = a.terminalEndpointLocked(ctx, false)
 	if err != nil || endpoint != a.terminalEndpoint(port) {
 		t.Fatal("exempt loopback should use an anonymous endpoint")
 	}

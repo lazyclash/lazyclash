@@ -71,7 +71,11 @@ func TestSystemProxyStatusRequiresDesktopAndCoreReadback(t *testing.T) {
 		t.Fatal(s)
 	}
 	live.Owned = false
-	if s := systemProxyStatus(live, 18900, nil); s.CanDisable || s.CanEnable {
+	if s := systemProxyStatus(live, 18900, nil); s.State != "conflict" || s.CanDisable || s.CanEnable {
+		t.Fatal(s)
+	}
+	live.Conflict = false
+	if s := systemProxyStatus(live, 18900, nil); s.State != "off" || s.CanDisable || !s.CanEnable {
 		t.Fatal(s)
 	}
 	if s := systemProxyStatus(live, 18900, errors.New("read failed")); s.State != "error" || s.Detail == "" {
