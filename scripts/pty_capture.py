@@ -7,22 +7,33 @@ import unicodedata
 DEFAULT_STYLE = ("#d8dee9", "#303841", False, 0)
 
 
+def _cjk_faces(load):
+    # PingFang defaults to HK, which can leave some zh-Hans glyphs blank.
+    # A collection may put the heavier face before the regular one.
+    regular = None
+    bold = {}
+    for index in range(32):
+        try:
+            face = load(index)
+        except OSError:
+            if index == 0:
+                raise
+            break
+        family, weight = face.getname()
+        if index == 0 or ("SC" in family and weight == "Regular"):
+            regular = face
+        if weight in ("Bold", "Semibold", "SemiBold", "W6"):
+            bold[family] = face
+    return regular, bold.get(regular.getname()[0], regular)
+
+
 def png(screen, path, font_path, cjk_path, size):
     from PIL import Image, ImageDraw, ImageFont
     font = ImageFont.truetype(str(font_path), size)
-    cjk = ImageFont.truetype(str(cjk_path), size) if cjk_path else font
     if cjk_path and cjk_path.suffix.lower() == ".ttc":
-        # macOS PingFang's default face is HK and contains blank glyphs for
-        # some simplified characters. Prefer the SC regular face for zh-Hans.
-        for index in range(32):
-            try:
-                candidate = ImageFont.truetype(str(cjk_path), size, index=index)
-            except OSError:
-                break
-            family, weight = candidate.getname()
-            if "SC" in family and weight == "Regular":
-                cjk = candidate
-                break
+        cjk, cjk_bold = _cjk_faces(lambda index: ImageFont.truetype(str(cjk_path), size, index=index))
+    else:
+        cjk = cjk_bold = ImageFont.truetype(str(cjk_path), size) if cjk_path else font
     emoji_path = Path("/System/Library/Fonts/Apple Color Emoji.ttc")
     emoji = ImageFont.truetype(str(emoji_path), 20) if emoji_path.is_file() else None
     bold = font
@@ -43,6 +54,9 @@ def png(screen, path, font_path, cjk_path, size):
     # Terminals fall back to a symbol font for the one-cell information icon.
     # Menlo has no circled i; its CJK fallback contains the glyph at full width.
     info_font = cjk.font_variant(size=cell_w)
+    # Menlo lacks the locate and paste icons used in Proxies and Profiles.
+    symbols_path = Path("/System/Library/Fonts/Apple Symbols.ttf")
+    symbols = ImageFont.truetype(str(symbols_path), cell_w + 2) if symbols_path.is_file() else None
     image = Image.new("RGB", (screen.columns * cell_w, screen.rows * cell_h), DEFAULT_STYLE[1])
     draw = ImageDraw.Draw(image)
     for y, row in enumerate(screen.cells):
@@ -53,7 +67,10 @@ def png(screen, path, font_path, cjk_path, size):
             cells = 2 if unicodedata.east_asian_width(text[0]) in "WF" else 1
             left, top = x * cell_w, y * cell_h
             draw.rectangle((left, top, left + cells * cell_w - 1, top + cell_h - 1), fill=bg)
-            chosen = cjk if ord(text[0]) >= 0x2E80 else (bold if heavy else font)
+            if ord(text[0]) >= 0x2E80:
+                chosen = cjk_bold if heavy else cjk
+            else:
+                chosen = bold if heavy else font
             if 0x2800 <= ord(text[0]) <= 0x28FF:
                 dots = ord(text[0]) - 0x2800
                 radius = max(1, cell_w // 10)
@@ -72,10 +89,11 @@ def png(screen, path, font_path, cjk_path, size):
                     draw.line((left, center_y, center_x, center_y), fill=fg)
                 if text in "─┌└├┬┴┼":
                     draw.line((center_x, center_y, left + cell_w - 1, center_y), fill=fg)
-            elif text == "ⓘ" and cjk_path:
-                x0, y0, x1, y1 = info_font.getbbox(text)
+            elif (text == "ⓘ" and cjk_path) or (text in ("⌖", "⎘") and symbols):
+                face = info_font if text == "ⓘ" else symbols
+                x0, y0, x1, y1 = face.getbbox(text)
                 draw.text((left + (cell_w - x1 - x0) // 2, top + (cell_h - y1 - y0) // 2),
-                          text, font=info_font, fill=fg)
+                          text, font=face, fill=fg)
             elif text == "💤" and emoji:
                 draw.text((left + max(0, (cells * cell_w - 20) // 2), top + max(0, (cell_h - 20) // 2)),
                           text, font=emoji, embedded_color=True)
@@ -84,13 +102,21 @@ def png(screen, path, font_path, cjk_path, size):
             elif text in ("▆", "▂"):
                 height = round(cell_h * (3 if text == "▆" else 1) / 4)
                 draw.rectangle((left, top + cell_h - height, left + cell_w - 1, top + cell_h - 1), fill=fg)
-            elif text in ("▄", "▀", "▗", "▝"):
+            elif text in ("▄", "▀", "▗", "▝", "▖", "▘"):
                 first_x = left + round(cell_w / 2) if text in ("▗", "▝") else left
+                last_x = left + (max(1, round(cell_w / 2)) if text in ("▖", "▘") else cell_w) - 1
                 half_height = cell_h // 2
-                first_y = top if text in ("▀", "▝") else top + cell_h - half_height
-                draw.rectangle((first_x, first_y, left + cell_w - 1, first_y + half_height - 1), fill=fg)
+                first_y = top if text in ("▀", "▝", "▘") else top + cell_h - half_height
+                draw.rectangle((first_x, first_y, last_x, first_y + half_height - 1), fill=fg)
             elif text == "▌":
                 draw.rectangle((left, top, left + max(1, round(cell_w / 2)) - 1, top + cell_h - 1), fill=fg)
+            elif text in ("\ue0b6", "\ue0b4"):
+                # Match the cell-sized Powerline shapes of terminals with
+                # built-in glyphs, even when the capture font lacks them.
+                x0 = left if text == "\ue0b6" else left - cell_w
+                start = 90 if text == "\ue0b6" else 270
+                draw.pieslice((x0, top, x0 + 2 * cell_w - 1, top + cell_h - 1),
+                              start, start + 180, fill=fg)
             else:
                 # The selected font already paints the text glyph. Some Pillow
                 # backends otherwise draw VS15 itself as a missing glyph.

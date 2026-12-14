@@ -13,6 +13,20 @@ import pty_checks
 
 
 class CaptureTests(unittest.TestCase):
+    def test_cjk_bold_uses_the_same_family_as_the_regular_face(self):
+        def faces(*names):
+            fonts = [Mock(getname=Mock(return_value=name)) for name in names]
+            regular, bold = pty_capture._cjk_faces(Mock(side_effect=[*fonts, OSError()]))
+            return regular.getname(), bold.getname()
+
+        sc = ("PingFang SC", "Regular")
+        heavy = ("PingFang SC", "Semibold")
+        self.assertEqual(faces(("PingFang HK", "Regular"), heavy, sc), (sc, heavy))
+        self.assertEqual(faces(heavy, sc), (sc, heavy))
+        self.assertEqual(faces(sc, ("PingFang HK", "Bold")), (sc, sc))
+        regular, bold = ("Hiragino Sans GB", "W3"), ("Hiragino Sans GB", "W6")
+        self.assertEqual(faces(regular, bold), (regular, bold))
+
     def terminal(self):
         return SimpleNamespace(raw=bytearray(b"\x1b[31mraw\xe4\xb8"),
                                screen=SimpleNamespace(text=lambda: "current screen"), settle=Mock())
@@ -78,6 +92,65 @@ class CaptureTests(unittest.TestCase):
             output = Path(directory)
             pty_capture.capture_failure(terminal, output)
             self.assertEqual((output / "failed.ansi").read_bytes(), terminal.raw)
+
+
+class ControlChecks(unittest.TestCase):
+    def test_button_text_preserves_label_offsets(self):
+        text = "›\ue0b6规则集合\ue0b4 [Update]  最新 ↓"
+        normalized = pty_checks.button_text(text)
+        self.assertEqual(normalized, "›[规则集合] [Update]  最新 ↓")
+        self.assertEqual(normalized.index("最新"), text.index("最新"))
+
+    def test_segment_faces_include_optional_padding_and_wrapped_rows(self):
+        titles = {"rule": (3, 0, 4), "global": (12, 0, 6), "direct": (2, 1, 6)}
+        screen = SimpleNamespace(cells=[list("\ue0b6  Rule   \ue0b6 Global \ue0b4"), list("\ue0b6 Direct \ue0b4")])
+        self.assertEqual(pty_checks.segmented_faces(titles, screen=screen),
+                         {"rule": (0, 0, 10), "global": (10, 0, 10), "direct": (0, 1, 10)})
+
+        wrapped = {"rule": (3, 0, 4), "global": (2, 1, 6), "direct": (2, 2, 6)}
+        screen = SimpleNamespace(cells=[list("   Rule   "), list("* Global  "), list("  Direct  ")])
+        self.assertEqual(pty_checks.segmented_faces(wrapped, screen=screen),
+                         {"rule": (0, 0, 10), "global": (0, 1, 10), "direct": (0, 2, 10)})
+
+    def test_segment_faces_center_visible_counts_with_fixed_slots(self):
+        counts = {"active": "9".ljust(6), "closed": "1200".ljust(6)}
+        titles = {"active": (3, 0, 6), "closed": (17, 0, 6)}
+        self.assertEqual(pty_checks.segmented_faces(titles, counts),
+                         {"active": (0, 0, 15), "closed": (15, 0, 15)})
+        titles = {"active": (4, 0, 6), "closed": (20, 0, 6)}
+        screen = SimpleNamespace(cells=[list("\ue0b6   Active 9    \ue0b4   Closed 1200  \ue0b4")])
+        self.assertEqual(pty_checks.segmented_faces(titles, counts, screen=screen),
+                         {"active": (0, 0, 17), "closed": (17, 0, 17)})
+
+    def test_segment_fill_checks_caps_and_body_in_their_own_color_channels(self):
+        titles = {"a": (1, 0, 1), "b": (4, 0, 1)}
+        cells = list("\ue0b6A\ue0b4 B\ue0b4")
+        styles = [("blue", "panel", False, 0), ("ink", "blue", True, 0),
+                  ("blue", "rail", False, 0), ("ink", "rail", False, 0),
+                  ("ink", "rail", False, 0), ("rail", "panel", False, 0)]
+        terminal = SimpleNamespace(screen=SimpleNamespace(cells=[cells], styles=[styles]))
+
+        def check():
+            pty_checks.check_segmented_selection(terminal, titles, "a", "truecolor")
+
+        check()
+        styles[1] = ("ink", "blue", True, 1)
+        pty_checks.check_segmented_selection(terminal, titles, "a", "truecolor", focused="a")
+        cells[0], styles[0] = "›", ("focus", "panel", False, 0)
+        with self.assertRaisesRegex(AssertionError, "lost an end cap"):
+            check()
+        cells[0], styles[0] = "\ue0b6", ("blue", "panel", False, 0)
+        styles[2] = ("blue", "rail", False, 1)
+        with self.assertRaisesRegex(AssertionError, "underline only the title"):
+            check()
+        styles[2] = ("blue", "rail", False, 0)
+        for col in (2, 3, 5):
+            with self.subTest(column=col):
+                old = styles[col]
+                styles[col] = ("wrong", "wrong", False, 0)
+                with self.assertRaisesRegex(AssertionError, "incomplete segment fill"):
+                    check()
+                styles[col] = old
 
 
 class ColorTests(unittest.TestCase):
