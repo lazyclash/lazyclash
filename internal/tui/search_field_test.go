@@ -72,7 +72,7 @@ func TestSearchFieldsLeaveAltMatchingShortcutsUnbound(t *testing.T) {
 		enabled func(Model) bool
 	}{
 		{"connections", func(m Model) bool {
-			return m.connections.caseSensitive || m.connections.wholeWord || m.connections.regex
+			return m.connections.CaseSensitive || m.connections.WholeWord || m.connections.Regex
 		}},
 		{"rules", func(m Model) bool { return m.rules.CaseSensitive || m.rules.WholeWord || m.rules.Regex }},
 		{"logs", func(m Model) bool {
@@ -107,6 +107,13 @@ func TestSearchFieldPaddingClicksFocusInput(t *testing.T) {
 				m, id := searchFieldModel(t, page, size[0], size[1])
 				for _, edge := range []int{0, 2} {
 					field := findTarget(t, m, id)
+					if size[0] == 40 {
+						if field.H != 1 {
+							t.Fatalf("expected a compact search action: %+v", field)
+						}
+						m, _ = click(m, field)
+						field = findTarget(t, m, id)
+					}
 					if field.H != 3 {
 						t.Fatalf("search field should occupy three rows: %+v", field)
 					}
@@ -128,6 +135,13 @@ func TestSearchFieldLogsShortWindowRetainsVisibleTargets(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			width, height := size[0], size[1]
 			m, id := searchFieldModel(t, "logs", width, height)
+			if width == 40 {
+				entry := findTarget(t, m, id)
+				if entry.H != 1 {
+					t.Fatalf("short window did not start with a compact search control: %+v", entry)
+				}
+				m, _ = click(m, entry)
+			}
 			if m.dashboardOptions().BodyTopRows != 0 {
 				t.Fatal("fixture did not use the short-window toolbar fallback")
 			}
@@ -211,7 +225,7 @@ func TestSearchFieldFixedControlsAlignWithFrame(t *testing.T) {
 						t.Fatalf("table sort should be below search and compact sort above: field=%+v control=%+v", field, control)
 					}
 				} else if page == "logs" {
-					if field.InputWidth != components.InputTextWidth(field.W, components.SearchControlWidth(m.logs.MatchingButtons(m.logControls())), true) {
+					if field.InputWidth != components.InputTextWidth(field.W, components.MatchControlsWidth, true) {
 						t.Fatalf("logs input width does not match its search options: %+v", field)
 					}
 					if control.Y == field.Y+1 {
@@ -282,12 +296,16 @@ func TestSearchFieldOutlineKeepsSurfaceAndPlaceholderReadable(t *testing.T) {
 	m, id := searchFieldModel(t, "rules", 120, 32)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	input := m.rules.Search
+	input.Placeholder = "筛选条件"
+	render := func() layout.Block {
+		return m.searchControls().SearchField(input, id, searchClearID(id), 40, layout.Block{}, false)
+	}
 	input.Blur()
 	m.focus, m.hover = "content", ""
-	blurred := m.searchField(id, "筛选条件", input, 40, false)
+	blurred := render()
 	input.Focus()
 	m.focus = id
-	focused := m.searchField(id, "筛选条件", input, 40, false)
+	focused := render()
 	for _, field := range []layout.Block{blurred, focused} {
 		if len(field.Lines) != 3 || ansi.Strip(field.Lines[0]) != "╭"+strings.Repeat("─", 38)+"╮" || ansi.Strip(field.Lines[2]) != "╰"+strings.Repeat("─", 38)+"╯" {
 			t.Fatal("search field lost its rounded outline")
@@ -300,7 +318,7 @@ func TestSearchFieldOutlineKeepsSurfaceAndPlaceholderReadable(t *testing.T) {
 		t.Fatal("focus did not distinguish the input outline")
 	}
 	m.noColor = true
-	plain := m.searchField(id, "筛选条件", input, 40, false)
+	plain := render()
 	if !strings.HasPrefix(ansi.Strip(plain.Lines[0]), "╭") || !strings.Contains(ansi.Strip(plain.Lines[1]), "筛选条件") {
 		t.Fatal("uncolored input lost its boundary or readable placeholder")
 	}
@@ -357,10 +375,10 @@ func TestSearchFieldPageFooterKeepsSearchShortcut(t *testing.T) {
 						want = "/ 搜索"
 					}
 					footer := ansi.Strip(strings.Split(m.View().Content, "\n")[size[1]-1])
-					if !strings.Contains(footer, m.tr("dashboard.footer.hideHints")) || strings.Contains(footer, "…") {
+					if size[0] >= 60 && !strings.Contains(footer, m.tr("dashboard.footer.hideHints")) || strings.Contains(footer, "…") {
 						t.Fatalf("footer lost its toggle or cut a shortcut mid-item: %q", footer)
 					}
-					if size[0] >= 60 && !strings.Contains(footer, want) {
+					if !strings.Contains(footer, want) {
 						t.Fatal("removing the input prefix hid the page's search shortcut")
 					}
 				})
@@ -376,8 +394,14 @@ func TestSearchFieldKeepsClearAndTrailingOptionsStableAcrossColorAndFocus(t *tes
 			m.colorProfile = colorprofile.TrueColor
 			m.rules.CaseSensitive, m.rules.WholeWord = true, true
 			m.layout()
-			frame := findTarget(t, m, id)
-			caseTarget, wordTarget, regexTarget := findTarget(t, m, "rules.case"), findTarget(t, m, "rules.word"), findTarget(t, m, "rules.regex")
+			controls := func() [4]layout.Region {
+				return [4]layout.Region{findTarget(t, m, id), findTarget(t, m, "rules.case"), findTarget(t, m, "rules.word"), findTarget(t, m, "rules.regex")}
+			}
+			idle := controls()
+			m.rules.Editing = true
+			m.layout()
+			editor := controls()
+			frame, caseTarget := editor[0], editor[1]
 			for _, noColor := range []bool{false, true} {
 				for _, value := range []string{"", "needle"} {
 					for _, focus := range []string{id, "rules.case", "rules.clear"} {
@@ -391,7 +415,11 @@ func TestSearchFieldKeepsClearAndTrailingOptionsStableAcrossColorAndFocus(t *tes
 							m.rules.Search.Blur()
 						}
 						m.layout()
-						if findTarget(t, m, id) != frame || findTarget(t, m, "rules.case") != caseTarget || findTarget(t, m, "rules.word") != wordTarget || findTarget(t, m, "rules.regex") != regexTarget {
+						expect := editor
+						if !m.rules.Editing && value == "" {
+							expect = idle
+						}
+						if controls() != expect {
 							t.Fatalf("noColor=%t value=%q focus=%s moved the editor or matching controls", noColor, value, focus)
 						}
 						if value == "" {

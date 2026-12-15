@@ -18,8 +18,13 @@ func TestSearchControlsKeepCompactSelectionAndFocusReadableWithoutColor(t *testi
 	m := rulesModel(t, &fakeBackend{})
 	m.noColor = false
 	baseline := m.rulesView().FilterButtons()
-	if len(baseline.Targets) != 3 || ansi.Strip(baseline.Lines[0]) != " Aa ab .*" {
+	if len(baseline.Targets) != 3 || ansi.Strip(baseline.Lines[0]) != " Aa ab .*" || components.SearchControlWidth(baseline) != components.MatchControlsWidth {
 		t.Fatalf("matching options are not a compact three-option group: %+v", baseline)
+	}
+	for i, hit := range baseline.Targets {
+		if hit.X != 3*i || hit.W != 3 {
+			t.Fatalf("option %s has a misplaced status cell or label: %+v", hit.ID, hit)
+		}
 	}
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
 		m.colorProfile = profile
@@ -58,8 +63,8 @@ func TestSearchControlsKeepCompactSelectionAndFocusReadableWithoutColor(t *testi
 		}
 	}
 	m.busy = true
-	if len(m.rulesView().FilterButtons().Targets) != 0 {
-		t.Fatal("busy matching options remained clickable")
+	if block := m.rulesView().FilterButtons(); len(block.Targets) != 0 || components.SearchControlWidth(block) != components.MatchControlsWidth {
+		t.Fatal("busy options moved or remained clickable")
 	}
 }
 
@@ -71,7 +76,7 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 				m.locale = i18n.New(language)
 				layout := m.rulesView().SearchBar()
 				fieldWidth, _ := layout.SearchGeometry(width)
-				fieldRows := components.InputRows(fieldWidth, layout.MatchingWidth, true)
+				fieldRows := components.InputRows(fieldWidth, components.MatchControlsWidth, true)
 				wrapped := width < 34
 				wantRows := fieldRows
 				if wrapped {

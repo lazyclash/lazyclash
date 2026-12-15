@@ -40,11 +40,12 @@ func TestListSearchBarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						baseline = m.connectionFilterBar(width)
 						m.connections.search.SetValue("one")
 						bar = m.connectionFilterBar(width)
-						searchID, scopeID, total, count = "conn.search", "conn.closed", "2", "1 / 2"
+						searchID, scopeID, total, count = "conn.search", "conn.closed", "", "1 / 2"
 					} else {
 						m := redesignedLogsModel(width, 24, 12)
 						defer m.stopRuntime()
 						m.locale = i18n.New(language)
+						m.focus = "logs.search"
 						baseline = logBar(m, width)
 						setLogQuery(&m, "event-001")
 						bar = logBar(m, width)
@@ -72,13 +73,16 @@ func TestListSearchBarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						bar   layout.Block
 						label string
 					}{{baseline, total}, {bar, count}} {
+						if page == "logs" {
+							if !strings.HasSuffix(strings.TrimSpace(ansi.Strip(candidate.bar.Lines[countY])), candidate.label) && !strings.HasSuffix(strings.TrimSpace(ansi.Strip(candidate.bar.Lines[countY])), candidate.label+" 条") {
+								t.Fatalf("missing log count %q beside controls: %q", candidate.label, candidate.bar.Lines[countY])
+							}
+							continue
+						}
 						got := strings.TrimSpace(ansi.Cut(ansi.Strip(candidate.bar.Lines[countY]), countX, width))
 						if got != candidate.label {
 							t.Fatalf("count = %q, want %q", got, candidate.label)
 						}
-					}
-					if width == 26 && countY < search.Y+search.H {
-						t.Fatal("count did not wrap below search at 26 cells")
 					}
 					inline := scope.Y == search.Y+1
 					if width == 160 && !inline || width <= 40 && inline {
@@ -88,13 +92,34 @@ func TestListSearchBarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						if scope.X+scope.W > search.X || countY != search.Y+1 || countX < search.X+search.W+2 {
 							t.Fatalf("expected scope, input and count in reading order: scope=%+v search=%+v count=%d,%d", scope, search, countX, countY)
 						}
-					} else if scope.Y+scope.H > search.Y || countY != search.Y+1 && countY < search.Y+search.H {
-						t.Fatalf("stacked scope or count overlaps search frame: scope=%+v search=%+v count=%d,%d", scope, search, countX, countY)
+					} else if page == "logs" {
+						if scope.Y+scope.H > search.Y || countY != scope.Y || countX < scope.X+scope.W {
+							t.Fatalf("stacked log count must share the level row: scope=%+v search=%+v count=%d,%d", scope, search, countX, countY)
+						}
+					} else if scope.Y+scope.H > search.Y {
+						t.Fatalf("stacked scope overlaps search frame: scope=%+v search=%+v", scope, search)
 					}
 					if page == "connections" && width < connections.TableMinWidth {
 						sort := listSearchTarget(t, bar.Targets, "conn.sort")
 						if sort.Y+sort.H > search.Y || sort.Y == scope.Y && sort.X < scope.X+scope.W+2 {
 							t.Fatalf("stacked sort must sit with scope above search: sort=%+v scope=%+v search=%+v", sort, scope, search)
+						}
+						// A short count cannot borrow the sort row if a six-digit
+						// count would have to move below the input on refresh.
+						countWidth := ansi.StringWidth(count)
+						switch {
+						case sort.Y > scope.Y && sort.X+sort.W < width-connectionRatioWidth:
+							if countY != sort.Y || countX != width-countWidth || search.W != width {
+								t.Fatalf("expected right-aligned count beside sort and full-width search: count=%d,%d search=%+v", countX, countY, search)
+							}
+						case width <= 32:
+							if countX != 0 || countY != search.Y+search.H {
+								t.Fatalf("expected count immediately below search, got %d,%d", countX, countY)
+							}
+						default:
+							if countY != search.Y+1 || countX < search.X+search.W+2 {
+								t.Fatalf("expected count to the right of search, got %d,%d", countX, countY)
+							}
 						}
 					} else if page == "logs" && hasAction(bar.Targets, "logs.view") {
 						t.Fatal("log toolbar still exposes a view toggle")
@@ -113,6 +138,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 				m := redesignedLogsModel(width, 24, 12)
 				defer m.stopRuntime()
 				m.locale = i18n.New(language)
+				m.focus = "logs.search"
 				baseline := logBar(m, width)
 				ctx, generation := m.runtime.ctx, m.runtime.generation
 				for _, total := range []int{12, 99, 100, logs.RetainedLimit} {

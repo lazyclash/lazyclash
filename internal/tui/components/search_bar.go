@@ -9,13 +9,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-// Pages supply their existing controls and Bubbles input. Reserve space for
-// the longest count so typing does not shift the toolbar.
+// SearchBar lays out a Bubbles input with the three MatchOptions toggles.
+// Pages supply scope, actions and the widest count so typing never moves the field.
 type SearchBar struct {
-	Scope, Functions          layout.Block
-	CountWidth, MatchingWidth int
-	Stacked                   bool
-	Surface, CountID          string
+	Scope, Functions layout.Block
+	CountWidth       int
+	Stacked          bool
+	Surface, CountID string
 }
 
 func (bar SearchBar) SearchGeometry(width int) (fieldWidth, offset int) {
@@ -29,27 +29,32 @@ func (bar SearchBar) SearchGeometry(width int) (fieldWidth, offset int) {
 		suffix += bar.CountWidth + 2
 	}
 	fieldWidth = min(MaxInputWidth, width-offset-suffix)
-	if !bar.Stacked && len(bar.Scope.Lines) == 1 && fieldWidth >= 24 &&
-		(bar.MatchingWidth == 0 || inputFieldInlineTrailing(fieldWidth, bar.MatchingWidth, true)) {
+	if !bar.Stacked && len(bar.Scope.Lines) == 1 && inputFieldInlineTrailing(fieldWidth, MatchControlsWidth, true) {
 		return fieldWidth, offset
 	}
 	// Keep the entire input on the next row. Reserve an inline count only
 	// when doing so leaves useful text space and the matching options fit.
 	fieldWidth = width - bar.CountWidth - 2
-	if bar.CountWidth == 0 || fieldWidth < 12 ||
-		bar.MatchingWidth > 0 && !inputFieldInlineTrailing(fieldWidth, bar.MatchingWidth, true) {
+	if bar.CountWidth == 0 || !inputFieldInlineTrailing(fieldWidth, MatchControlsWidth, true) {
 		fieldWidth = width
 	}
 	return min(MaxInputWidth, fieldWidth), 0
 }
 
+func (bar SearchBar) InputWidth(width int) int {
+	fieldWidth, _ := bar.SearchGeometry(width)
+	return InputTextWidth(fieldWidth, MatchControlsWidth, true)
+}
+
 func (bar SearchBar) stackedFunctionPosition(width int) (x, y int) {
 	y = max(0, len(bar.Scope.Lines)-1)
 	if len(bar.Scope.Lines) > 0 {
-		x = ansi.StringWidth(bar.Scope.Lines[y]) + 2
-	}
-	if x+SearchControlWidth(bar.Functions) > width {
-		x, y = 0, len(bar.Scope.Lines)
+		end := ansi.StringWidth(bar.Scope.Lines[y])
+		room := width - end - SearchControlWidth(bar.Functions)
+		if room < 0 {
+			return 0, len(bar.Scope.Lines)
+		}
+		x = end + min(2, room)
 	}
 	return x, y
 }
@@ -59,7 +64,7 @@ func (bar SearchBar) stackedFunctionPosition(width int) (x, y int) {
 func (bar SearchBar) Rows(width int) int {
 	width = max(1, width)
 	fieldWidth, offset := bar.SearchGeometry(width)
-	rows := InputRows(fieldWidth, bar.MatchingWidth, true)
+	rows := InputRows(fieldWidth, MatchControlsWidth, true)
 	if offset == 0 {
 		_, y := bar.stackedFunctionPosition(width)
 		rows += max(len(bar.Scope.Lines), y+len(bar.Functions.Lines))

@@ -34,53 +34,39 @@ func searchCursorColumn(input textinput.Model) (int, bool) {
 // activeInputField follows the same modal priority as renderLayout. An input
 // behind another surface cannot claim the terminal cursor.
 func (m *Model) activeInputField() (textinput.Model, string, bool) {
-	if m.busy || m.quitting || m.notification.panel.open || m.menu.IsOpen() || m.sidebarOpen {
+	if m.busy || m.quitting {
 		return textinput.Model{}, "", false
 	}
-	if m.ports.open {
-		if m.ports.step == "edit" {
+	layer := m.inputLayer()
+	if m.hiddenDialog(layer) {
+		return textinput.Model{}, "", false
+	}
+	switch layer {
+	case layerMenu:
+		input, field, ok := m.menu.SearchField()
+		return input, field.ID, ok
+	case layerPorts:
+		if m.ports.step == "edit" && !m.ports.access.bindMenu.open {
 			if input := m.ports.field(m.ports.focus); input != nil {
 				return *input, m.ports.focus, true
 			}
 		}
 		return textinput.Model{}, "", false
-	}
-	if m.settings.Number.ID != "" {
+	case layerNumber:
 		return m.settings.Number.Input, m.settings.Number.ID, true
-	}
-	if m.wizard.open || m.wizard.networkOpen {
+	case layerWizard:
 		if input := m.wizardInput(); input != nil {
 			return *input, m.wizard.focus, true
 		}
 		return textinput.Model{}, "", false
-	}
-	if m.form == "website-editor" {
-		if input := m.websiteEditorInput(); input != nil {
-			return *input, m.focus, true
-		}
-		return textinput.Model{}, "", false
-	}
-	if m.form == "runtime-config" {
-		input := m.profileDialogs.runtimeConfig.input
-		return input, runtimeSearchID, input.Focused()
-	}
-	if c := &m.profileDialogs.customization; m.form == customizationForm && c.incrementalPage() && c.page.focus == incrementalFilter {
-		input := c.incremental.filter
-		return input, incrementalFilter, input.Focused()
-	}
-	if m.form != "" {
-		if m.profileFieldsForm() {
-			if input := m.profileCreateActive(); input != nil && input.Focused() {
-				return *input, profileCreateFieldID(m.profileDialogs.fields.field), true
-			}
-		} else if m.form != "tun-confirm" && m.form != "website-list" && m.input.Focused() {
-			return m.input, "import-input", true
-		}
-		return textinput.Model{}, "", false
-	}
-	if m.providersOpen {
+	case layerProviders:
 		input, editing := m.providers.Input()
 		return input, "providers.search", editing && m.focus == "providers.search"
+	case layerForm:
+		return m.activeFormInput()
+	case layerPage:
+	default:
+		return textinput.Model{}, "", false
 	}
 	if m.inlineInputActive() {
 		return *m.inlineField(m.focus), m.focus, true
@@ -100,12 +86,47 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 	return textinput.Model{}, "", false
 }
 
+func (m *Model) activeFormInput() (textinput.Model, string, bool) {
+	if m.form == "website-editor" {
+		if input := m.websiteEditorInput(); input != nil {
+			return *input, m.focus, true
+		}
+		return textinput.Model{}, "", false
+	}
+	if m.form == clientPreferenceForm {
+		if input := m.textFormInput(m.inputFocus); input != nil {
+			return *input, m.inputFocus, input.Focused()
+		}
+		return textinput.Model{}, "", false
+	}
+	if m.form == "runtime-config" {
+		input := m.profileDialogs.runtimeConfig.input
+		return input, runtimeSearchID, input.Focused()
+	}
+	if c := &m.profileDialogs.customization; m.form == customizationForm && c.IncrementalPage() && c.Page.Focus == incrementalFilter {
+		input := c.incremental.filter
+		return input, incrementalFilter, input.Focused()
+	}
+	if m.profileFieldsForm() {
+		if input := m.profileCreateActive(); input != nil && input.Focused() {
+			return *input, profileCreateFieldID(m.profileDialogs.fields.field), true
+		}
+	} else if m.form != "tun-confirm" && m.form != lingerForm && m.form != "website-list" && m.input.Focused() {
+		return m.input, "import-input", true
+	}
+	return textinput.Model{}, "", false
+}
+
 func (m *Model) inputCursor() *tea.Cursor {
 	input, id, editing := m.activeInputField()
 	if !editing {
 		return nil
 	}
-	for _, field := range m.targets {
+	targets := m.targets
+	if _, search, ok := m.menu.SearchField(); ok {
+		targets = []layout.Region{search}
+	}
+	for _, field := range targets {
 		if field.ID != id || field.H != 1 && field.H != 3 || field.InputWidth <= 0 {
 			continue
 		}

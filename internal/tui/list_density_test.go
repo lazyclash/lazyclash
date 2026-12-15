@@ -61,21 +61,28 @@ func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
 
 func TestRulesRowsHaveNoSeparatorAndPreserveMatchOrder(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.Snapshot.Rules = []controller.Rule{sampleRules()[2], sampleRules()[0], sampleRules()[1]}
+	long := sampleRules()[0]
+	long.Payload = strings.Repeat("example.", 10)
+	m.rules.Snapshot.Rules = []controller.Rule{sampleRules()[2], long, sampleRules()[1]}
 	for _, width := range []int{56, 76, 95, 135} {
 		body := m.rulesView().Window(width, 0, -1)
-		wantHeight := 2
-		if width >= 80 {
-			wantHeight = 1
+		heights := []int{1, 1, 1}
+		if width < 80 {
+			heights[1] = 2
 		}
-		if body.Total != 3*wantHeight || len(body.Targets) != 3 {
-			t.Fatalf("width %d retained separator rows: total=%d", width, body.Total)
+		if len(body.Targets) != len(heights) {
+			t.Fatalf("width %d: unexpected targets %v", width, body.Targets)
 		}
+		y := 0
 		for index, id := range []string{"rule.2", "rule.0", "rule.1"} {
 			target := body.Targets[index]
-			if target.ID != id || target.Y != index*wantHeight || target.H != wantHeight {
+			if target.ID != id || target.Y != y || target.H != heights[index] {
 				t.Fatalf("width %d reordered or misplaced %s: %+v", width, id, target)
 			}
+			y += target.H
+		}
+		if body.Total != y || len(body.Lines) != y {
+			t.Fatalf("width %d retained separator rows: total=%d want=%d", width, body.Total, y)
 		}
 	}
 }

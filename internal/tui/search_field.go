@@ -1,12 +1,6 @@
 package tui
 
-import (
-	"charm.land/bubbles/v2/textinput"
-
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
-)
+import "github.com/nelvko/lazyclash/internal/tui/components"
 
 func searchClearID(id string) string {
 	switch id {
@@ -22,27 +16,6 @@ func searchClearID(id string) string {
 	return ""
 }
 
-func (m *Model) searchField(id, placeholder string, input textinput.Model, width int, invalid bool) layout.Block {
-	return m.searchFieldWithControls(id, placeholder, input, layout.Block{}, width, invalid)
-}
-
-// Search fields use the same surface as their containing page or dialog. Their
-// outline and trailing controls own a single bounded region, capped at 60 cells.
-func (m *Model) searchFieldWithControls(id, placeholder string, input textinput.Model, controls layout.Block, width int, invalid bool) layout.Block {
-	input.Placeholder = placeholder
-	clearID := searchClearID(id)
-	return components.Input(input, components.InputOptions{
-		ID: id, ClearID: clearID, Surface: theme.Background, Width: min(components.MaxInputWidth, max(1, width)),
-		Focused: m.focus == id, Hovered: m.hover == id, Invalid: invalid,
-		Disabled:     m.busy || m.quitting,
-		ClearFocused: m.focus == clearID, ClearHovered: m.hover == clearID, Trailing: controls,
-	})
-}
-
-func (m *Model) searchControlOptions(id string) components.ButtonOptions {
-	return m.searchControls().Button(id)
-}
-
 func (m *Model) filterToolbarRows(width int) int {
 	if m.page == "logs" {
 		return m.logs.ToolbarRows(width, m.logControls())
@@ -51,5 +24,5 @@ func (m *Model) filterToolbarRows(width int) int {
 }
 
 func (m *Model) searchControls() components.ControlState {
-	return components.ControlState{Focus: m.focus, Hover: m.hover, Plain: m.buttonPlain(), Dim: m.dashboardDimmed(), Disabled: m.busy || m.quitting}
+	return components.ControlState{PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Plain: m.buttonPlain(), Dim: m.dashboardDimmed(), Disabled: m.busy || m.quitting}
 }

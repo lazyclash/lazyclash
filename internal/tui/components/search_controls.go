@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -39,10 +40,11 @@ func SearchCountFieldWidth(width, total int) int {
 }
 
 func AppendSearchCount(b *layout.Block, width, fieldWidth int, count, surface string) bool {
-	if count == "" || fieldWidth+2+ansi.StringWidth(count) > width {
+	if count == "" || len(b.Lines) == 0 || fieldWidth+2+ansi.StringWidth(count) > width {
 		return false
 	}
-	b.Lines[1] += theme.Render("  "+count, theme.Muted, surface, false)
+	row := min(1, len(b.Lines)-1)
+	b.Lines[row] += theme.Render("  "+count, theme.Muted, surface, false)
 	return true
 }
 
@@ -54,35 +56,70 @@ func SearchControlWidth(controls layout.Block) int {
 }
 
 type ControlState struct {
+	PointerFocus         PointerFocus
 	Focus, Hover         string
 	Surface              string
 	Plain, Dim, Disabled bool
 }
 
+func (s ControlState) KeyboardFocus() string { return s.PointerFocus.Keyboard(s.Focus) }
+
 func (s ControlState) Button(id string) ButtonOptions {
-	return ButtonOptions{Surface: cmp.Or(s.Surface, theme.Background), Focused: s.Focus == id, Hovered: s.Hover == id, Plain: s.Plain, Dim: s.Dim}
+	return ButtonOptions{Surface: cmp.Or(s.Surface, theme.Background), Focused: s.KeyboardFocus() == id, Hovered: s.Hover == id, Plain: s.Plain, Dim: s.Dim}
 }
 
-func MatchingButtons(state ControlState, prefix string, caseSensitive, wholeWord, regular bool) layout.Block {
+// InputExit returns the Tab direction or zero for Enter and Escape.
+// The editor decides which of those keys commits its draft.
+func InputExit(key tea.KeyPressMsg) (step int, done bool) {
+	switch key.String() {
+	case "enter", "esc":
+		return 0, true
+	case "tab":
+		return 1, true
+	case "shift+tab":
+		return -1, true
+	}
+	return 0, false
+}
+
+func (s ControlState) SearchField(input textinput.Model, id, clearID string, width int, trailing layout.Block, invalid bool) layout.Block {
+	return Input(input, InputOptions{
+		ID: id, ClearID: clearID, Surface: cmp.Or(s.Surface, theme.Background), Width: min(MaxInputWidth, max(1, width)),
+		Focused: s.Focus == id, Hovered: s.Hover == id, Invalid: invalid, Disabled: s.Disabled,
+		ClearFocused: s.KeyboardFocus() == clearID, ClearHovered: s.Hover == clearID, Trailing: trailing,
+	})
+}
+
+const (
+	caseLabel  = "Aa"
+	wordLabel  = "ab"
+	regexLabel = ".*"
+
+	// Each fixed ASCII label has one leading cell for status or focus.
+	MatchControlsWidth = len(" " + caseLabel + " " + wordLabel + " " + regexLabel)
+)
+
+func (options MatchOptions) Buttons(state ControlState, prefix string) layout.Block {
 	var b layout.Block
-	line := ""
+	line, x := "", 0
 	for _, item := range []struct {
 		id, label, help string
 		selected        bool
 	}{
-		{prefix + ".case", "Aa", "tooltip.matchCase", caseSensitive},
-		{prefix + ".word", "ab", "tooltip.wholeWord", wholeWord},
-		{prefix + ".regex", ".*", "tooltip.regex", regular},
+		{prefix + ".case", caseLabel, "tooltip.matchCase", options.CaseSensitive},
+		{prefix + ".word", wordLabel, "tooltip.wholeWord", options.WholeWord},
+		{prefix + ".regex", regexLabel, "tooltip.regex", options.Regex},
 	} {
 		o := state.Button(item.id)
 		o.Disabled = state.Disabled
 		o.Selected = item.selected
-		value := renderSearchToggle(item.label, o)
+		line += renderSearchToggle(item.label, o)
 		if !o.Disabled {
-			hit := layout.Region{ID: item.id, X: ansi.StringWidth(line), W: ansi.StringWidth(value), H: 1}
+			width := 1 + len(item.label)
+			hit := layout.Region{ID: item.id, X: x, W: width, H: 1}
 			b.Targets = append(b.Targets, hit.WithTooltip(item.help))
+			x += width
 		}
-		line += value
 	}
 	b.Lines = []string{line}
 	return b
@@ -107,12 +144,12 @@ func renderSearchToggle(label string, o ButtonOptions) string {
 		marker = "*"
 	}
 	if o.Focused && !o.Disabled {
-		marker = "›"
+		marker = IconFocus
 		if o.Plain && o.Selected {
 			marker = "+"
 		}
 	}
-	face := lipgloss.NewStyle().Bold(o.Selected).Underline(label == "ab").Render(label)
+	face := lipgloss.NewStyle().Bold(o.Selected).Underline(label == wordLabel).Render(label)
 	surface := cmp.Or(o.Surface, theme.Background)
 	return theme.Render(marker, theme.Focus, surface, o.Dim) + theme.Render(face, foreground, surface, o.Dim)
 }

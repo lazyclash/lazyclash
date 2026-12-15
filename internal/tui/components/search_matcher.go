@@ -2,24 +2,42 @@ package components
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
-func SearchMatcher(query string, caseSensitive, wholeWord, regular bool) (func(string) bool, error) {
+// MatchOptions is comparable so page caches can include every matching mode.
+type MatchOptions struct {
+	CaseSensitive, WholeWord, Regex bool
+}
+
+func (o *MatchOptions) Toggle(prefix, id string) bool {
+	switch id {
+	case prefix + ".case":
+		o.CaseSensitive = !o.CaseSensitive
+	case prefix + ".word":
+		o.WholeWord = !o.WholeWord
+	case prefix + ".regex":
+		o.Regex = !o.Regex
+	default:
+		return false
+	}
+	return true
+}
+
+func (o MatchOptions) Matcher(query string) (func(string) bool, error) {
 	pattern := strings.TrimSpace(query)
 	if pattern == "" {
 		return func(string) bool { return true }, nil
 	}
-	if !regular {
+	if !o.Regex {
 		pattern = regexp.QuoteMeta(pattern)
 	}
-	if wholeWord {
+	if o.WholeWord {
 		// Boundaries belong to the expression so alternatives can satisfy them:
 		// a|ab must still match the complete word "ab". Go's \b is ASCII-only.
 		pattern = `(?:^|[^\p{L}\p{N}_])(?:` + pattern + `)(?:$|[^\p{L}\p{N}_])`
 	}
-	if !caseSensitive {
+	if !o.CaseSensitive {
 		pattern = "(?i)" + pattern
 	}
 	re, err := regexp.Compile(pattern)
@@ -27,11 +45,4 @@ func SearchMatcher(query string, caseSensitive, wholeWord, regular bool) (func(s
 		return nil, err
 	}
 	return re.MatchString, nil
-}
-
-// MatchRuleFields evaluates each field independently. The displayed number is
-// one-based; index:<n> also accepts the zero-based position from Mihomo's API.
-func MatchRuleFields(match func(string) bool, kind, payload, target string, index int) bool {
-	return match(kind) || match(payload) || match(target) ||
-		match("#"+strconv.Itoa(index+1)) || match("index:"+strconv.Itoa(index))
 }

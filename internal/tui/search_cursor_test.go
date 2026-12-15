@@ -15,6 +15,25 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
+func TestOnlyPaintedSearchUsesTheAvailableCells(t *testing.T) {
+	m, _ := proxiesModel(t, 120, 32)
+	m.focusProxySearch()
+	m.proxies.Search.SetValue(strings.Repeat("汉a", 40))
+	m.proxies.Search.SetCursor(24)
+	m.connections.search.SetWidth(9)
+	m.rules.Search.SetWidth(11)
+	for _, width := range []int{40, 80, 115, 160} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
+		hit := findTarget(t, m, "proxies.search")
+		if m.proxies.Search.Width() != hit.InputWidth || m.proxies.Search.Position() != 24 {
+			t.Fatalf("width %d: input %d / visible %d, position %d", width, m.proxies.Search.Width(), hit.InputWidth, m.proxies.Search.Position())
+		}
+		if m.connections.search.Width() != 9 || m.rules.Search.Width() != 11 {
+			t.Fatal("painting a proxy search resized another page's editor")
+		}
+	}
+}
+
 func TestSearchCursorColumnUsesBubblesVisibleCells(t *testing.T) {
 	for _, test := range []struct {
 		name, value string
