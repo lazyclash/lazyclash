@@ -34,13 +34,15 @@ type switchFixture struct {
 	width, height    int
 	profile          colorprofile.Profile
 	pending, unknown string
+	status           components.StatusControl
 }
 
 func newSwitchFixture(english bool) switchFixture {
 	m := switchFixture{width: 80, height: 24, profile: colorprofile.TrueColor, pending: "切换中…", unknown: "状态未知"}
-	m.controls[1] = components.Switch{Variant: components.SwitchStatus, On: true, OnLabel: "运行中", OffLabel: "已停止"}
+	m.controls[1].On = true
+	m.status = components.StatusControl{OnLabel: "运行中", OffLabel: "已停止"}
 	if english {
-		m.controls[1].OnLabel, m.controls[1].OffLabel = "Running", "Stopped"
+		m.status.OnLabel, m.status.OffLabel = "Running", "Stopped"
 		m.pending, m.unknown = "Switching…", "Unknown"
 	}
 	return m
@@ -58,12 +60,22 @@ func (m *switchFixture) request(index int, desired bool) tea.Cmd {
 		result.on = control.On
 	}
 	m.failNext = false
-	control.Pending, control.Message = true, m.pending
+	control.Pending = true
 	return tea.Tick(time.Second, func(time.Time) tea.Msg { return result })
 }
 
 func (m switchFixture) face(index int) string {
-	return m.controls[index].View(components.SwitchOptions{Surface: theme.Panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII})
+	opts := components.SwitchOptions{Surface: theme.Panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII}
+	if index == 0 {
+		return m.controls[index].View(opts)
+	}
+	m.status.Toggle = m.controls[index]
+	if m.status.Toggle.Pending {
+		m.status.Message = m.pending
+	} else if m.status.Toggle.Disabled {
+		m.status.Message = m.unknown
+	}
+	return m.status.View(opts)
 }
 
 const switchFixtureFirstRow = 2
@@ -80,7 +92,7 @@ func (m switchFixture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		control := &m.controls[msg.index]
-		control.On, control.Pending, control.Message = msg.on, false, ""
+		control.On, control.Pending = msg.on, false
 		if msg.failed {
 			m.failures++
 		}
@@ -97,10 +109,6 @@ func (m switchFixture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.generation[m.focus]++
 			control.On, control.Pending = false, false
 			control.Disabled = msg.String() == "?"
-			control.Message = ""
-			if control.Disabled {
-				control.Message = m.unknown
-			}
 		default:
 			if on, ok := control.KeyIntent(msg, true); ok {
 				cmd := m.request(m.focus, on)
