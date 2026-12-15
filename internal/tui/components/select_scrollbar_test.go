@@ -21,14 +21,14 @@ func TestSelectScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
 	for i := range 12 {
 		items = append(items, MenuItem{ID: strconv.Itoa(i), Label: "节点 " + strconv.Itoa(i)})
 	}
-	d := Select{Value: "11", Items: items, FieldFace: true, MatchFieldWidth: true, ShowCursor: true}
+	d := Select{Value: "11", Items: items, Layout: SelectField}
 	anchor := layout.Region{ID: "selector", X: 3, W: 16, H: 1}
 	var m Menu
 	d.Show(&m, anchor)
 	check := func(wantRail string, wantOffset int) string {
 		t.Helper()
-		screen := m.View("", 24, 9, 9, true)
-		assertMenuCanvas(t, screen, 24, 9)
+		screen := m.View("", 24, 7, 7, true)
+		assertMenuCanvas(t, screen, 24, 7)
 		right := m.bounds.X + m.bounds.W - 1
 		var rail strings.Builder
 		for row := range m.optionCount {
@@ -37,7 +37,7 @@ func TestSelectScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
 				t.Fatalf("option %d hit geometry changed: %+v", m.offset+row, region)
 			}
 		}
-		if m.bounds.X != anchor.X || m.bounds.W != anchor.W || m.optionY != anchor.Y+anchor.H+1 ||
+		if m.bounds.X != anchor.X || m.bounds.W != anchor.W || m.optionY != anchor.Y+anchor.H ||
 			rail.String() != wantRail || m.offset != wantOffset || strings.ContainsAny(ansi.Strip(screen), "↑↓") {
 			t.Fatalf("offset=%d rail=%q bounds=%+v\n%s", m.offset, rail.String(), m.bounds, screen)
 		}
@@ -72,9 +72,32 @@ func TestSelectScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
 	}
 }
 
+func TestSelectReturnsBothBorderRowsToShortLists(t *testing.T) {
+	d := Select{Items: selectMenuItems(), Value: "info"}
+	for _, y := range []int{0, 4} {
+		var m Menu
+		d.Show(&m, layout.Region{X: 1, Y: y, W: 12, H: 1})
+		screen := m.View("", 24, 5, 5, true)
+		if !m.framed || m.bounds.H != 4 || m.optionCount != 4 || m.optionY != m.bounds.Y ||
+			(y == 0 && m.optionY != 1) || (y == 4 && m.optionY != 0) {
+			t.Fatalf("four choices must fit on four rows at y=%d: %+v\n%s", y, m.bounds, screen)
+		}
+		for i, item := range d.Items {
+			r := m.OptionRegion(i)
+			if r.Y != m.optionY+i || selectEdgeCell(screen, r.X-1, r.Y) != "│" || selectEdgeCell(screen, r.X+r.W, r.Y) != "│" {
+				t.Fatalf("missing side borders at option %d: %+v\n%s", i, r, screen)
+			}
+			copy := m
+			if result := copy.Mouse(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft}); result.Action != item.ID {
+				t.Fatalf("clicked %q, got %+v", item.ID, result)
+			}
+		}
+	}
+}
+
 func TestSelectScrollbarSkipsLongNameDetailsAboveAndBelow(t *testing.T) {
 	d := Select{
-		Value: "long", FieldFace: true, MatchFieldWidth: true,
+		Value: "long", Layout: SelectField,
 		Items: []MenuItem{{ID: "long", Label: strings.Repeat("很长的名称", 30)}},
 	}
 	for i := range 20 {
@@ -89,7 +112,7 @@ func TestSelectScrollbarSkipsLongNameDetailsAboveAndBelow(t *testing.T) {
 			(m.bounds.Y < y) != (y == 18) || selectEdgeCell(screen, right, m.optionY) != "┃" {
 			t.Fatalf("did not exercise an overflowing dropdown with details at y=%d\n%s", y, screen)
 		}
-		for row := m.bounds.Y + 1; row < m.bounds.Y+m.bounds.H-1; row++ {
+		for row := m.bounds.Y; row < m.bounds.Y+m.bounds.H; row++ {
 			if row >= m.optionY && row < m.optionY+m.optionCount {
 				continue
 			}
@@ -108,7 +131,7 @@ func TestSelectScrollbarSkipsLongNameDetailsAboveAndBelow(t *testing.T) {
 
 func TestScrollbarLeavesFittingAndUnframedSelectsAndActionMenusUnchanged(t *testing.T) {
 	items := []MenuItem{{ID: "a", Label: "One"}, {ID: "b", Label: "Two"}, {ID: "c", Label: "Three"}}
-	d := Select{Value: "a", Items: items, ShowCursor: true}
+	d := Select{Value: "a", Items: items}
 	var m Menu
 	d.Show(&m, layout.Region{ID: "dropdown", W: 6, H: 1})
 	view := ansi.Strip(m.View("", 24, 9, 9, true))
@@ -128,7 +151,7 @@ func TestScrollbarLeavesFittingAndUnframedSelectsAndActionMenusUnchanged(t *test
 	}
 }
 
-func TestMenuNavigationStopsOnlyInOverflowingSelects(t *testing.T) {
+func TestSelectNavigationStopsAtEndsEvenWhenAllOptionsFit(t *testing.T) {
 	items := []MenuItem{
 		{ID: "disabled-first", Label: "Off", DisabledReason: "Unavailable"},
 		{ID: "first", Label: "A"},
@@ -143,7 +166,7 @@ func TestMenuNavigationStopsOnlyInOverflowingSelects(t *testing.T) {
 		overflow      bool
 		framed        bool
 	}{
-		{"framed overflow", 40, 6, true, true, true},
+		{"framed overflow", 40, 5, true, true, true},
 		{"frameless overflow", 10, 2, true, true, false},
 		{"fitting dropdown", 40, 14, true, false, true},
 		{"overflowing action menu", 40, 5, false, true, true},
@@ -160,9 +183,8 @@ func TestMenuNavigationStopsOnlyInOverflowingSelects(t *testing.T) {
 			if m.framed != tc.framed || (m.optionCount < len(items)) != tc.overflow {
 				t.Fatalf("wrong test geometry: framed=%v, option rows=%d", m.framed, m.optionCount)
 			}
-			clamp := tc.selector && tc.overflow
 			upAtFirst, downAtLast := "last", "first"
-			if clamp {
+			if tc.selector {
 				upAtFirst, downAtLast = "first", "last"
 			}
 			selected := func(want string) {

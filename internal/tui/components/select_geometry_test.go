@@ -35,14 +35,19 @@ func TestSelectLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
 		for i := 1; i < len(d.Items); i++ {
 			target := tea.MouseClickMsg{X: m.bounds.X + 2, Y: firstY + i, Button: tea.MouseLeft}
 			m.Mouse(tea.MouseMotionMsg(target))
-			view := ansi.Strip(m.View("", 29, 23, 22, true))
-			if m.optionY != firstY || m.optionCount != len(d.Items) || m.selected != i ||
-				!strings.Contains(view, d.Items[i].Label[len(prefix):]) || strings.Join(m.detail.lines, "") != d.Items[i].Label {
-				t.Fatalf("hover failed to display the selected full label or moved its target at y=%d:\n%s", y, view)
+			m.View("", 29, 23, 22, true)
+			if m.selected != i-1 || m.optionY != firstY {
+				t.Fatal("hover moved the keyboard choice or the option rows")
 			}
 			copy := m
 			if result := copy.Mouse(target); result.Action != d.Items[i].ID {
-				t.Fatalf("hover and click at same coordinates chose different items: %+v", result)
+				t.Fatalf("click did not choose the pointed option: %+v", result)
+			}
+			m.Key(menuSpecial(tea.KeyDown))
+			view := ansi.Strip(m.View("", 29, 23, 22, true))
+			if m.optionY != firstY || m.optionCount != len(d.Items) || m.selected != i ||
+				!strings.Contains(view, d.Items[i].Label[len(prefix):]) || strings.Join(m.detail.lines, "") != d.Items[i].Label {
+				t.Fatalf("browsing failed to display the selected full label or moved its target at y=%d:\n%s", y, view)
 			}
 			copy = m
 			target.Y = m.detail.y + len(m.detail.lines) - 1

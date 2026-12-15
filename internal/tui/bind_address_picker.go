@@ -17,7 +17,7 @@ const (
 	bindAllID        = "ports.bindAll"
 	bindOptionPrefix = "ports.bindOption."
 	// The option frame, cursor, checkmark and their padding surround each label.
-	bindChoiceGutter = 7
+	bindChoiceGutter = components.SelectOptionGutter
 )
 
 // The address picker fits wrapped options into the dialog document and shares its viewport.
@@ -31,9 +31,9 @@ type bindMenuState struct {
 func (m *bindMenuState) move(delta int) {
 	index := m.selected
 	if index < 0 && delta < 0 {
-		index = 0
+		index = len(m.items) // A manual address may have no matching option.
 	}
-	m.selected = (index + delta + len(m.items)) % len(m.items)
+	m.selected = min(max(0, index+delta), len(m.items)-1)
 }
 
 func (m *bindMenuState) dismiss() {
@@ -61,8 +61,7 @@ func (m *Model) initBindMenu(addresses []app.BindAddressOption) {
 	}
 }
 
-func (m *Model) openBindMenu() {
-	p := &m.ports
+func (p *portsState) openBindMenu() {
 	menu := &p.access.bindMenu
 	value, _ := mihomo.NormalizeBindAddress(p.field(bindAddressID).Value())
 	menu.open, menu.selected, menu.offset = len(menu.items) != 0, -1, 0
@@ -75,33 +74,31 @@ func (m *Model) openBindMenu() {
 	p.focus, p.reveal = bindAddressID, true
 }
 
-func (m *Model) pickBindAddress(address string) {
-	p := &m.ports
+func (p *portsState) pickBindAddress(address string) {
 	p.field(bindAddressID).SetValue(address)
 	p.access.bindMenu.dismiss()
 	p.focus, p.reveal, p.err = bindAddressID, true, ""
 }
 
-func (m *Model) activateBindControl(id string) bool {
-	menu := &m.ports.access.bindMenu
+func (p *portsState) activateBindControl(id string) bool {
+	menu := &p.access.bindMenu
 	switch {
 	case id == bindMenuID && menu.open:
 		menu.dismiss()
-		m.ports.focus = bindAddressID
+		p.focus = bindAddressID
 	case id == bindMenuID || id == bindAddressID:
-		m.openBindMenu()
+		p.openBindMenu()
 	case id == bindAllID:
-		m.pickBindAddress("*")
+		p.pickBindAddress("*")
 	case strings.HasPrefix(id, bindOptionPrefix):
-		m.pickBindAddress(strings.TrimPrefix(id, bindOptionPrefix))
+		p.pickBindAddress(strings.TrimPrefix(id, bindOptionPrefix))
 	default:
 		return false
 	}
 	return true
 }
 
-func (m *Model) bindMenuKey(key string) bool {
-	p := &m.ports
+func (p *portsState) bindMenuKey(key string) bool {
 	menu := &p.access.bindMenu
 	if !p.access.allowLAN || p.focus != bindAddressID || len(menu.items) == 0 {
 		return false
@@ -109,11 +106,20 @@ func (m *Model) bindMenuKey(key string) bool {
 	switch key {
 	case "down", "up":
 		if !menu.open {
-			m.openBindMenu()
+			p.openBindMenu()
 		} else if key == "down" {
 			menu.move(1)
 		} else {
 			menu.move(-1)
+		}
+		p.reveal = true
+	case "home", "end":
+		if !menu.open {
+			return false
+		}
+		menu.selected = 0
+		if key == "end" {
+			menu.selected = len(menu.items) - 1
 		}
 		p.reveal = true
 	case "enter", "esc":
@@ -121,7 +127,7 @@ func (m *Model) bindMenuKey(key string) bool {
 			return false
 		}
 		if key == "enter" && menu.selected >= 0 {
-			m.pickBindAddress(menu.items[menu.selected].ID)
+			p.pickBindAddress(menu.items[menu.selected].ID)
 		} else {
 			menu.dismiss()
 		}
@@ -144,34 +150,52 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 		return
 	}
 	labels := make([][]string, len(menu.items))
+	total := 0
 	for i, item := range menu.items {
 		labels[i] = strings.Split(ansi.Wrap(item.Text(), d.width-bindChoiceGutter, ":"), "\n")
+		total += len(labels[i])
 	}
-	end := menu.fitBindChoices(labels, max(2, min(5, m.height-14)))
+	room := max(2, min(5, m.height-14))
+	fullFrame := total <= room
+	if !fullFrame {
+		room += 2
+	}
+	end, rows := menu.fitBindChoices(labels, room)
 	top := len(d.lines)
-	frame := components.SelectFrameColor(m.markSelectFocus())
-	d.lines = append(d.lines, components.MenuEdge(d.width, true, menu.offset > 0, frame))
+	frame := theme.Border
+	if fullFrame {
+		d.lines = append(d.lines, components.MenuEdge(d.width, true, false, frame))
+	}
 	edge := theme.Render("│", frame, theme.Raised, false)
+	firstRow := len(d.lines)
+	rail := components.SelectScrollbar(rows, menu.offset, end-menu.offset, len(menu.items))
 	for i := menu.offset; i < end; i++ {
 		item := menu.items[i]
-		d.targets = append(d.targets, layout.Region{ID: bindOptionPrefix + item.ID, Y: len(d.lines), W: d.width, H: len(labels[i])})
+		id := bindOptionPrefix + item.ID
+		d.targets = append(d.targets, layout.Region{ID: id, X: 1, Y: len(d.lines), W: d.width - 2, H: len(labels[i])})
 		for line, label := range labels[i] {
 			item.Label = label
-			row := (components.Select{ShowCursor: true}).OptionRow(item, d.width-2, i == menu.selected, d.plain, line)
-			d.lines = append(d.lines, edge+row+edge)
+			row := components.SelectOptionRow(item, d.width-2, i == menu.selected, m.hover == id, line)
+			right := edge
+			if len(rail) > 0 {
+				right = rail[len(d.lines)-firstRow]
+			}
+			d.lines = append(d.lines, edge+row+right)
 		}
 		if i == menu.selected {
 			d.focusedRowEnd = len(d.lines)
 		}
 	}
-	d.lines = append(d.lines, components.MenuEdge(d.width, false, end < len(menu.items), frame))
+	if fullFrame {
+		d.lines = append(d.lines, components.MenuEdge(d.width, false, false, frame))
+	}
 	d.optionList = layout.Region{Y: top, W: d.width, H: len(d.lines) - top}
 }
 
 // Scroll by whole options, counting wrapped lines against the available height.
-func (menu *bindMenuState) fitBindChoices(labels [][]string, height int) int {
+func (menu *bindMenuState) fitBindChoices(labels [][]string, height int) (end, used int) {
 	first := max(0, min(menu.offset, menu.selected))
-	end, used := first, 0
+	end = first
 	for end < len(labels) {
 		if end > first && used+len(labels[end]) > height {
 			if end > menu.selected {
@@ -189,5 +213,5 @@ func (menu *bindMenuState) fitBindChoices(labels [][]string, height int) int {
 		used += len(labels[first])
 	}
 	menu.offset = first
-	return end
+	return end, used
 }

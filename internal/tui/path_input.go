@@ -3,10 +3,12 @@ package tui
 import (
 	"os"
 	"strings"
+
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func (m *Model) pathForm() bool {
-	return m.form == "source" || (m.profileFieldsForm() && m.profileDialogs.fields.field == profileCreateSource)
+	return m.form == "source" || (m.profileFieldsForm() && m.profileDialogs.fields.source.Focused() && !m.privateProfileSource())
 }
 
 func (m *Model) pathInputValue() string {
@@ -29,12 +31,16 @@ func (m *Model) setPathInputValue(value string) {
 // A directory continues browsing; only a file can reach the import use case.
 func (m *Model) browsePathDirectory() bool {
 	value := strings.TrimSpace(m.pathInputValue())
-	if value == "" || strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
+	if value == "" || profile.IsRemoteSource(value) {
 		return false
 	}
-	path, err := resolveLocalPath(value)
+	path, err := normalizeProfileSource(value)
 	if err != nil {
-		m.failure = m.localizeError(err)
+		if m.profileFieldsForm() {
+			m.profileSourceError(m.localizeError(err))
+		} else {
+			m.failure = m.localizeError(err)
+		}
 		return true
 	}
 	if info, err := os.Stat(path); err == nil && info.IsDir() {

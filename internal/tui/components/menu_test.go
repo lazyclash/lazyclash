@@ -79,6 +79,9 @@ func TestActionMenuKeyboardSkipsDisabledItemsAndReturnsAction(t *testing.T) {
 		t.Fatal("Up did not wrap to the last available action")
 	}
 	m.Key(menuSpecial(tea.KeyHome))
+	if result := m.Key(tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true}); result != (MenuResult{}) || !m.open || m.SelectedItem().ID != "apply" {
+		t.Fatalf("holding Enter accepted or moved the pending selection: %+v", result)
+	}
 	if result := m.Key(menuSpecial(tea.KeyEnter)); result.Action != "apply" || !result.Closed || m.open {
 		t.Fatalf("selection did not return a stable action and close: %+v", result)
 	}

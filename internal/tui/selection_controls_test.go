@@ -6,13 +6,16 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
+func TestOverviewModeSegmentsStayCenteredWhenWrapped(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, plain := range []bool{false, true} {
 			for _, width := range []int{20, 40, 60, 160} {
@@ -121,7 +124,7 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 				for _, mode := range []string{"rule", "global", "direct"} {
 					widest = max(widest, ansi.StringWidth(m.tr("dashboard.mode."+mode)))
 				}
-				want := "*" + strings.Repeat(" ", (widest-ansi.StringWidth(label))/2) + label
+				want := "* " + strings.Repeat(" ", (widest-ansi.StringWidth(label))/2) + label
 				for _, block := range []layout.Block{overview, proxy} {
 					if !strings.Contains(ansi.Strip(strings.Join(block.Lines, "\n")), want) {
 						t.Fatalf("missing selected mode %q in %v", want, block.Lines)
@@ -142,6 +145,78 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestProxySegmentsReserveTitleAndKeepActionGap(t *testing.T) {
+	m, _ := proxyDirectModel(t, 80)
+	m.height = 24
+	directionCleanup(t, &m)
+	m.switchGlyphs = switchGlyphs{left: true, right: true}
+	m.locale = i18n.New(i18n.Chinese)
+	for _, width := range []int{80, 120, 160} {
+		m.width = width
+		m.layout()
+		first := findTarget(t, m, "mode.rule")
+		last := findTarget(t, m, "mode.direct")
+		action := findTarget(t, m, "proxies.providers")
+		row := strings.Split(ansi.Strip(m.screen), "\n")[first.Y]
+		if width == 80 && !strings.Contains(row, "lazyClash ▎ 代理") {
+			t.Fatalf("extra padding displaced the compact page title: %q", row)
+		}
+		if width >= 120 && first.W != 8 || first.W != last.W || last.Y != action.Y || action.X-last.X-last.W != 4 {
+			t.Fatalf("unexpected proxy header at %d: %q", width, row)
+		}
+	}
+}
+
+func TestOverviewSegmentsHoverAndFocusStayIndependent(t *testing.T) {
+	m := ready(newOverviewPTYBackend("running").fakeBackend)
+	directionCleanup(t, &m)
+	m.locale, m.colorProfile, m.noColor = i18n.New(i18n.Chinese), colorprofile.TrueColor, false
+	m.switchGlyphs = switchGlyphs{left: true, right: true}
+	m.width, m.height, m.page, m.focus = 120, 32, "overview", "mode.direct"
+	m.layout()
+	selected, other := findTarget(t, m, "mode.rule"), findTarget(t, m, "mode.global")
+	if selected.W != 8 || other.X != selected.X+8 {
+		t.Fatal("overview should use the 24-cell rail")
+	}
+	m, _ = update(m, tea.MouseMotionMsg{X: other.X + 1, Y: other.Y})
+	cells := themeViewCells(m)
+	expectThemeColor(t, "running mode", cells.CellAt(selected.X+2, selected.Y).Style.Bg, theme.PrimaryButtonBackground)
+	expectThemeColor(t, "hovered mode", cells.CellAt(other.X+2, other.Y).Style.Bg, theme.ButtonHoverBackground)
+	expectThemeColor(t, "hovered label", cells.CellAt(other.X+2, other.Y).Style.Fg, theme.Foreground)
+	if m.focus != "mode.direct" || findTarget(t, m, other.ID) != other || m.snapshot.Mode.Actual != "rule" {
+		t.Fatal("hover changed the focus, hit region or routing mode")
+	}
+}
+
+func TestConnectionSegmentsPreserveFieldAndSortSpace(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{})
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		m.locale = i18n.New(lang)
+		for width := 20; width <= 140; width++ {
+			m.switchGlyphs = switchGlyphs{}
+			square, _ := m.connectionSearchBar(width)
+			m.switchGlyphs = switchGlyphs{left: true, right: true}
+			after, _ := m.connectionSearchBar(width)
+			before := after
+			control := m.connectionViewControl()
+			control.Size = components.SegmentedCompact
+			before.Scope = control.Layout(width)
+			beforeWidth, beforeOffset := before.SearchGeometry(width)
+			field, offset := after.SearchGeometry(width)
+			if w, x := square.SearchGeometry(width); field != w || offset != x {
+				t.Fatalf("glyph detection moved the field at %s/%d", lang, width)
+			}
+			if field != beforeWidth || (offset == 0) != (beforeOffset == 0) || before.Rows(width) != after.Rows(width) {
+				t.Fatalf("padding displaced the field or sorting action at %s/%d", lang, width)
+			}
+			if width == 140 && components.SearchControlWidth(after.Scope) != components.SearchControlWidth(before.Scope)+4 {
+				t.Fatal("the two segments should use spare space on wide screens")
+			}
 		}
 	}
 }

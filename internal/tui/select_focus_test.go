@@ -7,19 +7,36 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func assertOptionHover(t *testing.T, m Model, row layout.Region) {
+	t.Helper()
+	cells := uv.NewScreenBuffer(m.width, m.height)
+	uv.NewStyledString(m.screen).Draw(cells, cells.Bounds())
+	for x := row.X; x < row.X+row.W; x++ {
+		cell := cells.CellAt(x, row.Y)
+		if cell.Width == 0 { // Continuation cell of a wide glyph.
+			continue
+		}
+		if cell.Style.Underline != uv.UnderlineNone {
+			t.Fatalf("hover underlined the option at (%d, %d)", x, row.Y)
+		}
+		expectThemeColor(t, "option hover background", cell.Style.Bg, theme.ButtonHoverBackground)
+	}
+}
 
 func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 	for _, tc := range []struct {
-		name, theme string
-		profile     colorprofile.Profile
-		wantCursor  bool
+		name, theme  string
+		profile      colorprofile.Profile
+		markOwnerRow bool
 	}{
 		{"Mist ANSI16", preferences.ThemeLight, colorprofile.ANSI, true},
 		{"Mariana ANSI16", preferences.ThemeDark, colorprofile.ANSI, false},
@@ -41,7 +58,7 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				caption := ansi.Strip(ansi.Cut(line, 0, trigger.X))
 				return strings.Contains(strings.Join(strings.Fields(caption), " "), "› "+m.tr("dashboard.language.title"))
 			}
-			if tc.wantCursor && !ownerMarker() {
+			if tc.markOwnerRow && !ownerMarker() {
 				t.Fatal("closed language selector has no keyboard focus marker")
 			}
 			if tc.theme == preferences.ThemeLight && tc.profile == colorprofile.TrueColor {
@@ -50,18 +67,16 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				gap := screen.CellAt(field.X-1, field.Y).Style.Bg
 				face := screen.CellAt(field.X+components.SelectGutter, field.Y).Style.Bg
 				expectThemeColor(t, "space between setting name and trigger", gap, theme.MistCard)
-				if face == nil || rgba(face) == rgba(gap) {
-					t.Fatal("keyboard focus merged the dropdown face into its settings card")
-				}
+				expectThemeColor(t, "dropdown keeps its field background", face, "#f8fafb")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if !m.menu.IsOpen() || tc.wantCursor && ownerMarker() {
+			if !m.menu.IsOpen() || tc.markOwnerRow && ownerMarker() {
 				t.Fatal("opening the menu did not transfer visible focus to the popup")
 			}
 			m, _ = update(m, special(tea.KeyHome))
 			popupRow := func(index int) string {
-				b := m.menu.Bounds()
-				row := strings.Split(m.View().Content, "\n")[b.Y+1+index]
+				b := m.menu.OptionRegion(index)
+				row := strings.Split(m.View().Content, "\n")[b.Y]
 				return ansi.Cut(row, b.X, b.X+b.W)
 			}
 			before := popupRow(1)
@@ -69,7 +84,7 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 			m, _ = update(m, special(tea.KeyDown))
 			after := popupRow(1)
 			saved := ansi.Strip(popupRow(0))
-			if m.menu.Bounds() != bounds || m.menu.SelectedIndex() != 1 || before == after || strings.Contains(ansi.Strip(after), "›") != tc.wantCursor ||
+			if m.menu.Bounds() != bounds || m.menu.SelectedIndex() != 1 || before == after || !strings.Contains(ansi.Strip(after), "› ") ||
 				strings.Contains(saved, "›") || !strings.Contains(saved, "✓") || strings.Contains(ansi.Strip(after), "✓") {
 				t.Fatalf("arrow navigation did not indicate the pending option: before %q, after %q", before, after)
 			}
@@ -82,7 +97,7 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				}
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.menu.IsOpen() || m.focus != "settings.language" || tc.wantCursor && !ownerMarker() {
+			if m.menu.IsOpen() || m.focus != "settings.language" || tc.markOwnerRow && !ownerMarker() {
 				t.Fatal("closing the menu did not restore focus to its field")
 			}
 		})
@@ -110,5 +125,84 @@ func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
 				t.Fatal("Tab returned to the address action without a visible row marker")
 			}
 		})
+	}
+}
+
+func TestSettingsSelectArrowContrast(t *testing.T) {
+	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
+			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+			directionCleanup(t, &m)
+			m.page, m.focus, m.width, m.height = "settings", "settings.language", 120, 32
+			m.theme, m.colorProfile, m.noColor = preference, profile, false
+			m.layout()
+			hit := findTarget(t, m, "settings.theme")
+			x := hit.X + hit.W - 2
+			for _, hovered := range []bool{false, true} {
+				if hovered {
+					m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
+				}
+				cells := themeViewCells(m)
+				arrow := cells.CellAt(x, hit.Y)
+				if arrow.Content != components.IconSelectClosed || arrow.Style.Fg == nil || arrow.Style.Bg == nil {
+					t.Fatalf("missing dropdown arrow or colors for %s/%v", preference, profile)
+				}
+				if ratio := terminalContrast(arrow.Style.Fg, arrow.Style.Bg); ratio < 4.5 {
+					t.Errorf("%s/%v hovered=%t: arrow contrast %.2f:1, want at least 4.5:1", preference, profile, hovered, ratio)
+				}
+			}
+		}
+	}
+}
+
+func TestSelectCheckAndScrollbarColors(t *testing.T) {
+	d := components.Select{Value: "DIRECT", Layout: components.SelectField}
+	for _, name := range strings.Fields("Auto DIRECT Work Group Proxy Office Home One Two Three Four Five") {
+		d.Items = append(d.Items, components.MenuItem{ID: name, Label: name})
+	}
+	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
+			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
+				m := Model{width: 24, height: 8, theme: preference, colorProfile: profile}
+				d.Show(&m.menu, layout.Region{ID: "policy", X: 2, W: 16, H: 1})
+				check := func(ink string) {
+					t.Helper()
+					m.screen = m.renderMenu("", m.height)
+					cells := themeViewCells(m)
+					row := m.menu.OptionRegion(1)
+					mark := cells.CellAt(row.X+row.W-1, row.Y)
+					focus := m.menu.OptionRegion(m.menu.SelectedIndex())
+					cursor := cells.CellAt(focus.X, focus.Y)
+					if mark.Content != "✓" || cursor.Content != "›" {
+						t.Fatalf("missing check or keyboard marker: %q %q", mark.Content, cursor.Content)
+					}
+					if profile == colorprofile.ASCII {
+						if mark.Style.Fg != nil || cursor.Style.Fg != nil {
+							t.Fatal("monochrome menu retained color")
+						}
+						return
+					}
+					light := preference == preferences.ThemeLight
+					if rgba(mark.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(ink), profile, light)) ||
+						rgba(cursor.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(theme.Focus), profile, light)) {
+						t.Fatal("check or focus marker lost its semantic color")
+					}
+					if ratio := terminalContrast(mark.Style.Fg, mark.Style.Bg); ratio < 4.5 {
+						t.Errorf("check on %s: contrast %.2f:1, want at least 4.5:1", ink, ratio)
+					}
+					b := m.menu.Bounds()
+					left, right := cells.CellAt(b.X, b.Y+b.H-1), cells.CellAt(b.X+b.W-1, b.Y+b.H-1)
+					if left.Content != "│" || right.Content != "│" || rgba(left.Style.Fg) != rgba(right.Style.Fg) ||
+						cells.CellAt(b.X+b.W-1, b.Y).Content != "┃" {
+						t.Fatal("scroll thumb or matching side borders missing from the long select")
+					}
+				}
+				check(theme.SelectEmphasis)
+				m.menu.Key(special(tea.KeyHome))
+				check(theme.Accent)
+				m.menu.Mouse(tea.MouseMotionMsg(menuMouse(m.menu, 1, tea.MouseLeft)))
+				check(theme.SelectEmphasis)
+			})
+		}
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func completionDirectory(t *testing.T) string {
@@ -150,7 +152,15 @@ func TestPathCompletionBoundsLargeDirectoriesAndListGeometry(t *testing.T) {
 	if len(completion.matches) != maxPathMatches || !completion.limited {
 		t.Fatal("large directory was not bounded")
 	}
+	completion.move(-1)
+	if completion.index != 0 {
+		t.Fatal("Up wrapped to the last path")
+	}
 	completion.move(maxPathMatches - 1)
+	completion.move(1)
+	if completion.index != maxPathMatches-1 {
+		t.Fatal("Down wrapped to the first path")
+	}
 	for _, width := range []int{1, 8, 40} {
 		for _, rows := range []int{1, 3, 5} {
 			lines := completion.view(width, rows)
@@ -164,6 +174,19 @@ func TestPathCompletionBoundsLargeDirectoriesAndListGeometry(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestPathCompletionFocusColorOnlyMarksTheCursor(t *testing.T) {
+	p := pathCompletion{active: true, matches: []pathMatch{{label: "dir/", directory: true}}}
+	m := Model{width: 16, height: 2, screen: p.view(16, 2)[0]}
+	cells := themeViewCells(m)
+	cursor, label := cells.CellAt(0, 0), cells.CellAt(2, 0)
+	if cursor.Content != "›" || label.Content != "d" {
+		t.Fatalf("unexpected candidate: %q", ansi.Strip(m.screen))
+	}
+	expectThemeColor(t, "path cursor", cursor.Style.Fg, theme.Focus)
+	expectThemeColor(t, "path label", label.Style.Fg, theme.SelectionForeground)
+	expectThemeColor(t, "path highlight", label.Style.Bg, theme.SelectionBackground)
 }
 
 func TestResolveLocalPathPreservesURLsAndExpandsLocalPaths(t *testing.T) {

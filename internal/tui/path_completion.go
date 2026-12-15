@@ -13,6 +13,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -81,7 +83,7 @@ func (p *pathCompletion) update(msg pathMatchesMsg) bool {
 
 func (p *pathCompletion) move(delta int) {
 	if len(p.matches) > 0 {
-		p.index = (p.index + delta%len(p.matches) + len(p.matches)) % len(p.matches)
+		p.index = min(max(0, p.index+delta), len(p.matches)-1)
 	}
 }
 
@@ -126,7 +128,8 @@ func (p pathCompletion) view(width, rows int, locales ...i18n.Localizer) []strin
 			foreground = theme.Accent
 		}
 		if i == p.index {
-			prefix, foreground, background = "› ", theme.Focus, theme.SelectionBackground
+			foreground, background = theme.SelectionForeground, theme.SelectionBackground
+			prefix = theme.Render(components.IconFocus+" ", theme.Focus, background, false)
 		}
 		lines = append(lines, theme.Render(layout.Pad(prefix+match.label, width), foreground, background, false))
 	}
@@ -142,7 +145,7 @@ func (p pathCompletion) view(width, rows int, locales ...i18n.Localizer) []strin
 
 func resolveLocalPath(value string) (string, error) {
 	value = strings.TrimSpace(value)
-	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
+	if profile.IsRemoteSource(value) {
 		return value, nil
 	}
 	if value == "" {
