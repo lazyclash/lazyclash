@@ -4,6 +4,8 @@ import (
 	"image"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -81,6 +83,127 @@ func TestTooltipHoverDelayAndKeyboardOwnership(t *testing.T) {
 	}
 }
 
+func TestTooltipHoverTiming(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tip := tooltipState{anchors: []layout.Region{
+			{ID: "a", Tooltip: layout.Tooltip{Owner: "a", Text: "A"}},
+			{ID: "b", Tooltip: layout.Tooltip{Owner: "b", Text: "B"}},
+		}}
+		hover := func(id string) tea.Cmd { return tip.motion(id, image.Point{}) }
+		waitFor := func(id string, delay time.Duration) {
+			t.Helper()
+			start := time.Now()
+			cmd := hover(id)
+			if cmd == nil || tip.open != "" && !tip.keyboard {
+				t.Fatalf("expected a pending hover on %q, open=%q", id, tip.open)
+			}
+			if !tip.showAfterDelay(cmd().(tooltipDelayMsg)) || tip.open != id {
+				t.Fatalf("hover did not show %q", id)
+			}
+			if elapsed := time.Since(start); elapsed != delay {
+				t.Fatalf("hover on %q took %v, want %v", id, elapsed, delay)
+			}
+		}
+
+		hover("a") // Passing over an icon before it opens does not shorten the delay.
+		time.Sleep(100 * time.Millisecond)
+		waitFor("b", 500*time.Millisecond)
+		waitFor("a", 150*time.Millisecond)
+		hover("")
+		time.Sleep(300 * time.Millisecond)
+		waitFor("b", 150*time.Millisecond)
+		hover("")
+		time.Sleep(301 * time.Millisecond)
+		waitFor("a", 500*time.Millisecond)
+		hover("")
+		waitFor("a", 500*time.Millisecond)
+
+		// An interrupted switch must not extend the original grace period.
+		hover("b")
+		time.Sleep(100 * time.Millisecond)
+		hover("")
+		time.Sleep(210 * time.Millisecond)
+		waitFor("b", 500*time.Millisecond)
+		hover("")
+		tip.dismiss()
+		waitFor("a", 500*time.Millisecond)
+		tip.key(special(tea.KeyF1), "b", false)
+		waitFor("a", 500*time.Millisecond)
+	})
+}
+
+func TestTooltipFocusDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tip := tooltipState{anchors: []layout.Region{
+			{ID: "icon", Tooltip: layout.Tooltip{Text: "Action", OnFocus: true}},
+			{ID: "label", Tooltip: layout.Tooltip{Text: "Details"}},
+		}}
+		if tip.delayFocus("label") != nil {
+			t.Fatal("a hover-only label scheduled a keyboard tooltip")
+		}
+		start := time.Now()
+		cmd := tip.delayFocus("icon")
+		if cmd == nil || tip.open != "" {
+			t.Fatal("keyboard focus should schedule a tooltip without opening it")
+		}
+		request := cmd().(*tooltipFocusMsg)
+		if elapsed := time.Since(start); elapsed != 150*time.Millisecond {
+			t.Fatalf("focus delay = %v", elapsed)
+		}
+		if !tip.showFocused(request, "icon") || tip.open != "icon" || !tip.keyboard {
+			t.Fatal("the delayed tooltip should belong to keyboard focus")
+		}
+	})
+}
+
+func TestTooltipFocusCancelsStaleTimers(t *testing.T) {
+	m := headerModel("profiles", 80, 24)
+	m.snapshot.ConfigReady = true
+	m.focus = "profiles.update-all"
+	m.layout()
+	back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	m, _ = update(m, back)
+	first := m.tooltip.pendingFocus
+	m, _ = update(m, special(tea.KeyTab))
+	second := m.tooltip.pendingFocus
+	m, _ = update(m, back)
+	current := m.tooltip.pendingFocus
+	if first == nil || second == nil || current == nil || m.focus != "profiles.runtime" {
+		t.Fatal("expected three keyboard visits to the profile icons")
+	}
+	for _, stale := range []*tooltipFocusMsg{first, second} {
+		m, _ = update(m, stale)
+		if m.tooltip.open != "" || m.tooltip.pendingFocus != current {
+			t.Fatal("an earlier visit interfered with the current focus delay")
+		}
+	}
+	for _, k := range []tea.KeyPressMsg{key("?"), key("？"), special(tea.KeyF1)} {
+		next, _ := update(m, k)
+		if next.tooltip.open != next.focus || !next.tooltip.keyboard {
+			t.Fatal("explicit help should open immediately")
+		}
+		next, _ = update(next, special(tea.KeyEscape))
+		next, _ = update(next, current)
+		if next.tooltip.open != "" {
+			t.Fatal("a delayed tooltip reopened dismissed help")
+		}
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, current)
+	if m.tooltip.open != "" || m.focus != "profiles.runtime" {
+		t.Fatal("Escape should cancel pending help and keep focus")
+	}
+}
+
+func finishFocusTooltip(t *testing.T, m Model) Model {
+	t.Helper()
+	if m.tooltip.pendingFocus == nil || m.tooltip.open != "" {
+		t.Fatalf("expected delayed tooltip for %q, open=%q", m.tooltipFocus(), m.tooltip.open)
+	}
+	m, _ = update(m, m.tooltip.pendingFocus)
+	return m
+}
+
 func TestFocusedGroupTestTooltipDismissalAndActivation(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	const action = "proxies.test.0"
@@ -90,11 +213,12 @@ func TestFocusedGroupTestTooltipDismissalAndActivation(t *testing.T) {
 			break
 		}
 	}
+	m = finishFocusTooltip(t, m)
 	if m.focus != action || m.tooltip.open != action || m.tooltip.bounds.W == 0 {
 		t.Fatalf("Tab did not open the focused group test tooltip: focus=%q tip=%q", m.focus, m.tooltip.open)
 	}
 	rows := strings.Split(ansi.Strip(m.screen), "\n")
-	if footer := rows[len(rows)-1]; !strings.Contains(footer, m.tr("navigation.proxies.action.testGroup")) || !strings.Contains(footer, m.tr("tooltip.dismiss")) {
+	if footer := rows[len(rows)-1]; !strings.Contains(footer, "Enter/"+m.tr("navigation.proxies.testKey")) || !strings.Contains(footer, m.tr("tooltip.dismiss")) {
 		t.Fatalf("expected activation and tooltip dismissal keys in footer: %q", footer)
 	}
 	m, _ = update(m, special(tea.KeyEscape))
@@ -121,6 +245,7 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 		m.layout()
 		viewer := findTarget(t, m, "profiles.runtime")
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m = finishFocusTooltip(t, m)
 		label := m.tr("profiles.runtime_title")
 		assertShown := func() {
 			t.Helper()
@@ -147,6 +272,7 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 		}
 		m, _ = update(m, special(tea.KeyEscape))
 		m, _ = update(m, special(tea.KeyTab))
+		m = finishFocusTooltip(t, m)
 		if m.tooltip.open != "profiles.update-all" {
 			t.Fatal("Tab did not replace the dismissed description with the next icon's")
 		}
@@ -181,13 +307,10 @@ func TestProfileCardRefreshTooltipMatchesSource(t *testing.T) {
 			m.locale = i18n.New(lang)
 			m.width, m.height = 120, 32
 			m.layout()
-			for _, tc := range []struct{ id, labelKey string }{
-				{"profiles.refresh.0", "profile_menu.update"},
-				{"profiles.refresh.1", "profile_menu.update"},
-			} {
-				tip := m.tooltip.focused(tc.id).Tooltip
-				if tip.Text != m.tr(tc.labelKey) || !tip.OnFocus {
-					t.Fatalf("%s showed %q, want %q on focus", tc.id, tip.Text, m.tr(tc.labelKey))
+			for _, id := range []string{"profiles.refresh.0", "profiles.refresh.1"} {
+				tip := m.tooltip.focused(id).Tooltip
+				if tip.Text != m.tr("profiles.update") || !tip.OnFocus {
+					t.Fatalf("%s showed %q, want %q on focus", id, tip.Text, m.tr("profiles.update"))
 				}
 			}
 		})
@@ -280,7 +403,7 @@ func TestDialogIconHelpBelongsToTheOpenInspector(t *testing.T) {
 		t.Fatal("opening the inspector should leave its close control ready for input")
 	}
 	m, _ = update(m, key("？"))
-	if m.tooltip.open != close.ID || m.tooltip.bounds.H == 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("tooltip.closeDetail")) {
+	if m.tooltip.open != close.ID || m.tooltip.bounds.H == 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("tooltip.close")) {
 		t.Fatal("help described a background control instead of the inspector")
 	}
 	m, _ = update(m, special(tea.KeyEscape))

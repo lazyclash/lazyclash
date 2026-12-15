@@ -5,17 +5,21 @@ import (
 	"errors"
 	"time"
 
-	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 )
 
-var toggleKeyHintsKey = bubbleskey.NewBinding(bubbleskey.WithKeys("ctrl+t"), bubbleskey.WithHelp("Ctrl+T", ""))
+var toggleKeyHintsKey = shortcuts.HideHints.Binding
 
 type keyHintsState struct {
 	hidden, pending bool
+	showPending     bool
 	generation      uint64
 	originPage      string
 }
+
+type keyHintsProgressMsg struct{ generation uint64 }
 
 type keyHintsSavedMsg struct {
 	generation uint64
@@ -58,9 +62,12 @@ func (m *Model) acceptKeyHintsSaved(msg keyHintsSavedMsg) tea.Cmd {
 	if !m.keyHints.pending || msg.generation != m.keyHints.generation {
 		return nil
 	}
-	m.keyHints.pending = false
+	m.keyHints.pending, m.keyHints.showPending = false, false
 	if m.keyHints.hidden != msg.hidden {
 		m.keyHints.hidden = msg.hidden
+		if m.page == "settings" && m.keyHints.originPage == "settings" {
+			m.animateSwitch("key-hints.toggle", !msg.hidden)
+		}
 		m.revealContentFocus()
 	}
 	const key = "key-hints.save"

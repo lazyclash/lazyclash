@@ -1,15 +1,64 @@
 package tui
 
 import (
+	"image"
 	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+// Check only the cells the box would cover. A wide glyph counts even when
+// only its first or last cell falls inside the box.
+func tooltipSpaceFree(rows []string, box layout.Region) bool {
+	for y := box.Y; y < box.Y+box.H && y < len(rows); y++ {
+		line := rows[y]
+		var state byte
+		for x := 0; x < box.X+box.W && line != ""; {
+			seq, width, n, next := ansi.DecodeSequence(line, state, nil)
+			if width > 0 && x+width > box.X && seq != " " {
+				return false
+			}
+			x, line, state = x+width, line[n:], next
+		}
+	}
+	return true
+}
+
+func (m *Model) tooltipBelow(above, below layout.Region, height int, icon image.Rectangle) bool {
+	if above.H < height || below.H < height {
+		return below.H > above.H
+	}
+	rows := strings.Split(m.screen, "\n")
+	freeAbove, freeBelow := tooltipSpaceFree(rows, above), tooltipSpaceFree(rows, below)
+	if freeAbove != freeBelow {
+		return freeBelow
+	}
+	// Prefer above on a tie, except when continuing along the same toolbar.
+	// Adjacent buttons may have up to two cells of padding between hitboxes.
+	prev := m.tooltip.belowIcon
+	return !icon.Empty() && !prev.Empty() && prev.Min.Y == icon.Min.Y &&
+		icon.Min.X <= prev.Max.X+2 && prev.Min.X <= icon.Max.X+2
+}
+
+// Keep hyphenated YAML keys together when wrapping a list of settings.
+func configKeyLines(keys string, width int) []string {
+	var lines []string
+	for _, key := range strings.Fields(keys) {
+		last := len(lines) - 1
+		if last >= 0 && ansi.StringWidth(lines[last]+"  "+key) <= width {
+			lines[last] += "  " + key
+		} else {
+			lines = append(lines, key)
+		}
+	}
+	return lines
+}
 
 // renderTooltip leaves the anchor exposed so the pointer can stay on it.
 // Notifications keep their foreground.
@@ -26,6 +75,9 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		textRect := anchor.TooltipTextRect()
 		top = max(top, textRect.Min.Y-anchor.Tooltip.AboveRows)
 		anchor = layout.Region{X: textRect.Min.X, Y: textRect.Min.Y, W: textRect.Dx(), H: textRect.Dy()}
+	} else {
+		// Place the hint against the painted row, independent of clickable padding.
+		anchor = anchor.Anchor()
 	}
 	avoidAbove := anchor.Tooltip.AvoidAbove
 	anchor, visible := layout.Clip(anchor, area.X, top, area.W, bottom-top)
@@ -33,6 +85,10 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		return m.screen, layout.Region{}
 	}
 
+	var icon image.Rectangle
+	if anchor.Tooltip.OnFocus && anchor.H == 1 {
+		icon = image.Rect(anchor.X, anchor.Y, anchor.X+anchor.W, anchor.Y+1)
+	}
 	// Extend the placement bounds, but not the actual pointer/focus hitbox.
 	skip := min(avoidAbove, anchor.Y-top)
 	anchor.Y -= skip
@@ -66,20 +122,38 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		}
 	}
 
-	lines := strings.Split(lipgloss.Wrap(content, contentWidth, "/"), "\n")
-	rowsAbove, rowsBelow := anchor.Y-top-2*edge, bottom-anchorBottom-2*edge
-	bodyRows := min(len(lines), rowsBelow)
-	y := anchorBottom
-	// A name only uses the gap above if the entire tooltip fits there.
-	// Other controls may use a partial hint above if even one line won't fit below.
-	if len(lines) <= rowsAbove || (!alignText && rowsBelow < 1) {
-		bodyRows = min(len(lines), rowsAbove)
-		y = anchor.Y - bodyRows - 2*edge
+	if anchor.Tooltip.HasConfigKey {
+		if i := strings.LastIndexByte(content, '\n'); i >= 0 {
+			keys := configKeyLines(content[i+1:], contentWidth)
+			if !m.lowColor() {
+				for j, line := range keys {
+					keys[j] = theme.Render(line, theme.Muted, background, false)
+				}
+			}
+			content = content[:i+1] + strings.Join(keys, "\n")
+		}
 	}
+	lines := strings.Split(lipgloss.Wrap(content, contentWidth, "/"), "\n")
+	height := len(lines) + 2*edge
+	above := layout.Region{X: x, W: width, H: min(height, anchor.Y-top)}
+	above.Y = anchor.Y - above.H
+	below := layout.Region{X: x, Y: anchorBottom, W: width, H: min(height, bottom-anchorBottom)}
+	// A text anchor reserves the row above the name for complete hints only.
+	if alignText && above.H < height {
+		above.H = 0
+	}
+	bounds := above
+	if m.tooltipBelow(above, below, height, icon) {
+		bounds = below
+	}
+	m.tooltip.belowIcon = image.Rectangle{}
+	bodyRows := bounds.H - 2*edge
 	if bodyRows < 1 {
 		return m.screen, layout.Region{}
 	}
-	bounds := layout.Region{X: x, Y: y, W: width, H: bodyRows + 2*edge}
+	if bounds.Y == anchorBottom {
+		m.tooltip.belowIcon = icon
+	}
 	surface := components.NewSurface(bounds, m.width, m.height, background, edge != 0)
 	for i, line := range lines[:bodyRows] {
 		if i == bodyRows-1 && len(lines) > bodyRows {

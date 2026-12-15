@@ -21,13 +21,16 @@ func TestFirstInstallPageHintsFollowAvailableActions(t *testing.T) {
 				{"rules", "content", "/", "↑↓"},
 				{"connections", "content", "v", "p"},
 				{"logs", "logs.list", "l", "v"},
-				{"settings", "settings.language", "Enter", "←→"},
 			} {
 				m.page, m.focus = tc.page, tc.focus
 				hint := m.contextHelp()
 				if !hintHasKey(hint, tc.present) || hintHasKey(hint, tc.absent) {
 					t.Errorf("%s %d %s: unexpected footer %q", language, width, tc.page, hint)
 				}
+			}
+			m.page, m.focus = "settings", "settings.language"
+			if hint := m.contextHelp(); !hintHasKey(hint, "Enter") || hintHasKey(hint, "←→") != (width == 120) {
+				t.Errorf("%s %d settings: unexpected footer %q", language, width, hint)
 			}
 			m.page, m.focus = "overview", "setup.install"
 			m.wizard.updateCheck.LatestVersion = ""

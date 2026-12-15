@@ -3,7 +3,6 @@ package tui
 import (
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
@@ -13,7 +12,7 @@ import (
 func (m *Model) controlActionHelp(label string) string {
 	if m.page == "settings" {
 		width := dashboardBodyWidth(m.dashboardOptions())
-		if width >= settingspage.ColumnsMinWidth && m.snapshot.Installed {
+		if width >= settingspage.ColumnsMinWidth {
 			return m.tr("settings.columnsActionHelp", label)
 		}
 		return m.tr("settings.actionHelp", label)
@@ -22,6 +21,23 @@ func (m *Model) controlActionHelp(label string) string {
 }
 
 func (m *Model) profilesContextHelp() string {
+	profiles := profileview.IDs(m.snapshot.Profiles)
+	keys := m.profilesKeyHelp(len(profiles))
+	if m.hover == "" || !m.snapshot.Installed || !m.profileMenuAvailable() || m.profilesUI.Drag.Active() {
+		return keys
+	}
+	// A click on the title also selects the card. Its drag grip never does.
+	index, ok := profilepage.ActionIndex(m.hover, profilepage.DragPrefix, len(profiles))
+	if !ok {
+		index, ok = profilepage.ActionIndex(m.hover, "profile.", len(profiles))
+	}
+	if ok && profiles[index] != m.snapshot.Applied {
+		return m.tr("navigation.profiles.click") + " " + m.tr("profile_menu.use") + " · " + keys
+	}
+	return keys
+}
+
+func (m *Model) profilesKeyHelp(count int) string {
 	if m.focus == "profiles.url" {
 		if !m.profilesUI.PasteDeadline.IsZero() {
 			return m.tr("profiles.clipboard_waiting")
@@ -31,9 +47,8 @@ func (m *Model) profilesContextHelp() string {
 		}
 		return m.tr("navigation.profiles.importing")
 	}
-	profiles := profileview.IDs(m.snapshot.Profiles)
 	base := m.tr("navigation.profiles.controls")
-	if m.profilesNeedCore() && len(profiles) == 0 {
+	if m.profilesNeedCore() && count == 0 {
 		base = m.tr("navigation.hints.back")
 	}
 
@@ -57,19 +72,20 @@ func (m *Model) profilesContextHelp() string {
 	case "profiles.runtime":
 		action = m.tr("profiles.view_runtime")
 	case "profiles.update-all":
-		if len(profileview.IDs(m.snapshot.Profiles)) > 0 {
+		if count > 0 {
 			return m.tr("navigation.updateProfiles")
 		}
 	case "page.refresh":
 		return m.tr("navigation.refresh")
 	}
-	if _, ok := profilepage.ActionIndex(m.focus, "profile.", len(profiles)); ok {
+	if _, ok := profilepage.ActionIndex(m.focus, "profile.", count); ok {
 		return m.tr("navigation.profiles")
 	}
 	for _, item := range []struct{ prefix, label string }{
-		{"profiles.validate.", "profiles.retry_validation"}, {"profiles.menu.", "navigation.controls.menu"}, {"profiles.refresh.", "profiles.update"},
+		{"profiles.validate.", "profiles.retry_validation"}, {"profiles.refresh.", "profiles.update"},
+		{"profiles.menu.", "navigation.controls.menu"},
 	} {
-		if _, ok := profilepage.ActionIndex(m.focus, item.prefix, len(profiles)); ok {
+		if _, ok := profilepage.ActionIndex(m.focus, item.prefix, count); ok {
 			action = m.tr(item.label)
 			break
 		}
@@ -80,9 +96,28 @@ func (m *Model) profilesContextHelp() string {
 	return "Enter " + action + " · " + base
 }
 
+func (m *Model) overviewLinkLabel(id string) string {
+	switch id {
+	case "core.manage":
+		if m.snapshotReady && m.snapshot.Installed && !m.quitting {
+			return m.tr("navigation.controls.manageCore")
+		}
+	case "network.configure":
+		return m.tr("dashboard.network.configure")
+	case "card.profiles":
+		return m.tr(overview.ProfileActionLabel(&m.snapshot))
+	case "card.proxies":
+		return m.tr("navigation.controls.openProxies")
+	}
+	return ""
+}
+
 func (m *Model) overviewContextHelp() string {
 	if hint := m.overviewFrame().WebsiteHelp(); hint != "" {
 		return hint
+	}
+	if label := m.overviewLinkLabel(m.focus); label != "" {
+		return m.controlActionHelp(label)
 	}
 	if m.focus == "ip.refresh" {
 		if !m.snapshotReady || !m.overviewFrame().IPRefreshAvailable() {
@@ -99,26 +134,21 @@ func (m *Model) overviewContextHelp() string {
 		}
 		return m.tr("navigation.overview.readOnlyCard")
 	}
-	if m.focus == "core.manage" {
-		if !m.snapshotReady || !m.snapshot.Installed || m.quitting {
-			return m.tr("navigation.controls.browse")
-		}
-		return m.controlActionHelp(m.tr("navigation.controls.manageCore"))
-	}
-	if control, ok := m.overviewFrame().Switch(m.focus); ok {
+	frame := m.overviewFrame()
+	if control, ok := frame.Switch(m.focus); ok {
 		if !control.Enabled() {
 			return m.tr("navigation.controls.browse")
 		}
 		var off, on string
 		switch m.focus {
 		case "core.toggle":
-			off, on = "dashboard.settings.stop", "dashboard.settings.start"
+			off, on = "dashboard.settings.stop", frame.CoreStartLabel()
 		case "system.toggle":
-			off, on = "system.disable", "system.enable"
-			if m.snapshot.SystemProxy.State == "conflict" {
-				off = "system.release"
-			}
+			return m.controlActionHelp(m.tr(m.navigationOptions().networkView().DesktopAction()))
 		case "terminal.toggle":
+			if m.navigationOptions().networkView().TerminalStatus().Waiting {
+				return m.controlActionHelp(m.tr("dashboard.network.undo"))
+			}
 			off, on = "navigation.controls.disableTerminal", "navigation.controls.enableTerminal"
 		case "tun.toggle":
 			off, on = "navigation.controls.disableTUN", "navigation.controls.reviewTUN"
@@ -136,27 +166,18 @@ func (m *Model) settingsContextHelp() string {
 	if settingspage.IsTabID(m.focus) {
 		return m.tr("settings.tabHelp")
 	}
-	if m.page == "settings" {
-		hint := ""
-		switch m.focus {
-		case "settings.geoAutoUpdate", "settings.geoUpdateInterval":
-			hint = "settings.geoRestart"
-		case "settings.storeFakeIP":
-			hint = "settings.fakeIPHint"
-		case "settings.etagSupport":
-			hint = "settings.etagHint"
-		case "settings.findProcessMode":
-			hint = "settings.processHint"
-		}
-		if hint != "" {
-			return m.controlActionHelp(m.tr(m.focus)) + " · " + m.tr(hint)
-		}
+	if m.page == "settings" && (m.focus == "settings.geoAutoUpdate" || m.focus == "settings.geoUpdateInterval") {
+		return m.controlActionHelp(m.tr(m.focus)) + " · " + m.tr("settings.geoRestart")
+	}
+	if _, ok := clientSettings[m.focus]; ok {
+		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	}
 	switch m.focus {
+	case settingspage.GeoID:
+		label = settingspage.GeoAction(m.snapshot.Service.Active, false)
 	case "settings.copyProxyAddress":
-		return m.controlActionHelp(m.tr(settingspage.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount)))
-	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.geoUpdateInterval",
-		string(preferences.SubscriptionUserAgent), string(preferences.SubscriptionTimeout), string(preferences.ManualDelayEndpoint):
+		return m.controlActionHelp(m.tr(settingspage.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount, "settings.copyPlainProxyAddress")))
+	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.tcpKeepAlive", "settings.dnsOverride":
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	case "settings.language":
 		label = "settings.chooseLanguage"
@@ -164,14 +185,16 @@ func (m *Model) settingsContextHelp() string {
 		label = "settings.chooseStartPage"
 	case "settings.theme":
 		label = "settings.chooseTheme"
+	case settingspage.AboutID:
+		label = "about.title"
 	case "editor.configure":
 		label = "settings.editEditor"
-	case "settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.etagSupport":
+	case "settings.ipv6", "settings.tcpConcurrent", "settings.storeFakeIP", "settings.unifiedDelay", "settings.etagSupport":
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
 	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader":
 		return m.controlActionHelp(m.tr("settings.chooseCoreSetting", m.tr(m.focus)))
 	case "key-hints.toggle":
-		if m.keyHints.pending {
+		if m.keyHints.showPending {
 			return m.tr("settings.coreSaving", m.tr("dashboard.interface.keyHints"))
 		}
 		label = "navigation.controls.hideHints"
@@ -180,25 +203,22 @@ func (m *Model) settingsContextHelp() string {
 		}
 	case "runtime-settings":
 		label = "navigation.controls.editPorts"
-	case "network.configure":
-		label = "dashboard.network.configure"
 	case "network.systemDetails":
 		label = "network.systemConfig.title"
 	case "network.terminalDetails":
 		label = "network.terminalConfig.title"
 	case "network.tunDetails":
-		label = "network.tunConfig.title"
-	case "network.returnOverview":
+		label = m.navigationOptions().networkView().TUNSettingsTitleKey()
+	case settingsSectionsID:
+		return m.tr("navigation.controls.activate", m.tr("settings.jump"))
+	case "network.returnOverview", "settings.returnOverview":
 		label = "dashboard.website.back"
-	case "card.profiles":
-		label = overview.ProfileActionLabel(&m.snapshot)
-		if m.snapshot.Applied != "" {
-			label = "navigation.controls.openProfiles"
-		}
-	case "card.proxies":
-		label = "navigation.controls.openProxies"
+	case overview.ProfileRefreshID:
+		label = "profiles.update"
 	case overview.ReapplyModeID:
 		label = "dashboard.overview.reapplyMode"
+	case overview.RouteMemberID:
+		label = "dashboard.overview.switchMember"
 	case overview.RouteGroupID:
 		label = "navigation.controls.viewGroup"
 	case "network":
@@ -218,12 +238,7 @@ func (m *Model) settingsContextHelp() string {
 		label = "dashboard.action.restart"
 	case settingspage.AutostartID:
 		label = settingspage.AutostartHint(m.snapshot.Service.Enabled)
-	case "terminal.updateIntegration":
-		label = "dashboard.network.updateIntegration"
-	case "terminal.manual":
-		label = m.navigationOptions().networkView().ManualStatusKey()
-	case "terminal.activation":
-		label = "terminal.activationAction"
+
 	}
 	if strings.HasPrefix(m.focus, "mode.") {
 		label = "navigation.controls.applyMode"

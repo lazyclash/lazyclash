@@ -129,16 +129,20 @@ func TestPortsHintsDistinguishCancelReviewAndApply(t *testing.T) {
 }
 
 func TestDialogHintsUseOneScreenRowAndRespectVisibility(t *testing.T) {
-	for _, kind := range []string{"terminal", "wizard", "providers", "profile-delete"} {
+	for _, kind := range []string{"terminal", "terminal-port", "wizard", "providers", "profile-delete"} {
 		t.Run(kind, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{"work"}}})
 			var button, hint string
 			switch kind {
-			case "terminal":
+			case "terminal", "terminal-port":
 				load := m.openNetworkConfig("terminal")
 				m, _ = update(m, actionCmd(t, load)())
-				m.ports.mixed.SetValue("8888")
-				button, hint = "ports.cancel", "Enter "+m.tr("profile_settings.save")
+				button, hint = "ports.cancel", "Enter "+m.tr("access.proxyTitle")
+				if kind == "terminal-port" {
+					m.openTerminalPorts()
+					m.ports.mixed.SetValue("8888")
+					hint = "Enter " + m.tr("network.terminalConfig.confirm")
+				}
 			case "wizard":
 				m.openNetwork()
 				button, hint = "back", "Esc"

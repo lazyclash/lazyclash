@@ -54,11 +54,25 @@ func TestKeyHintsSwitchWaitsForSaveAndRejectsRepeatedInputs(t *testing.T) {
 	m := ready(b.fakeBackend)
 	m.backend = b
 	m.page, m.focus, m.width, m.height = "settings", "key-hints.toggle", 160, 45
+	m.settings.PointerFocus = true
 	m.layout()
 	hit := findTarget(t, m, m.focus)
+	before := m.screen
 	m, first := click(m, hit)
 	if m.keyHints.hidden || !m.keyHints.pending || m.busy || hasAction(m.targets, hit.ID) {
 		t.Fatal("the pending switch must retain the visible footer and prevent another click")
+	}
+	if m.screen != before {
+		t.Fatal("a short save changed the key hints switch or footer before readback")
+	}
+	m, _ = update(m, keyHintsProgressMsg{generation: 0})
+	if m.keyHints.showPending || m.screen != before {
+		t.Fatal("an outdated timer displayed progress for a newer save")
+	}
+	progress := keyHintsProgressMsg{generation: m.keyHints.generation}
+	m, _ = update(m, progress)
+	if !m.keyHints.showPending || !strings.Contains(m.screen, "◌") || m.targetVisible(hit.ID) {
+		t.Fatal("a slow save must show progress and keep the switch locked")
 	}
 	m, _ = update(m, ctrlT())
 	m, _ = update(m, special(tea.KeyEnter))
@@ -71,8 +85,13 @@ func TestKeyHintsSwitchWaitsForSaveAndRejectsRepeatedInputs(t *testing.T) {
 		t.Fatal("stale completion changed a pending switch")
 	}
 	m = finishKeyHintsSave(t, m, first)
-	if m.keyHints.pending || !m.keyHints.hidden || !b.prefs.HideKeyHints {
+	if m.keyHints.pending || m.keyHints.showPending || !m.keyHints.hidden || !b.prefs.HideKeyHints {
 		t.Fatal("the switch did not adopt the persisted preference")
+	}
+	after := m.screen
+	m, _ = update(m, progress)
+	if m.keyHints.showPending || m.screen != after {
+		t.Fatal("a late timer displayed progress after the save completed")
 	}
 }
 

@@ -3,48 +3,51 @@ package tui
 import (
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 )
 
-func (m *Model) connectionsContextHelp() string {
+func (m *Model) connectionsContextHelp() string { return m.connectionHints().String() }
+
+func (m *Model) connectionHints() shortcuts.Hints {
 	tr := m.tr
 	if m.connections.editing {
-		return tr("navigation.connections.searching")
+		return shortcuts.Legend(tr("navigation.connections.searching"))
 	}
 	if m.connections.confirming {
 		action := "cancel"
 		if m.focus == "conn.confirm" {
 			action = "confirm"
 		}
-		return tr("navigation.connections.confirming", tr("navigation.connections.action."+action))
+		return shortcuts.Legend(tr("navigation.connections.confirming", tr("navigation.connections.action."+action)))
 	}
 	if m.focus == "conn.close-all" {
 		if m.canCloseAllConnections() {
-			return tr("connections.close_all_hint")
+			return shortcuts.Legend(tr("connections.close_all_hint"))
 		}
-		return tr("navigation.connections.controls")
+		return shortcuts.Legend(tr("navigation.connections.controls"))
 	}
 	if m.connections.detail != nil {
-		parts := []string{}
+		var parts shortcuts.Hints
 		if m.focus == "conn.back" {
-			parts = append(parts, tr("navigation.connections.action.back"))
+			parts.Add(shortcuts.Activate, tr("navigation.connections.action.back"))
 		} else if m.focus == "conn.close" && m.canCloseDetail() {
-			parts = append(parts, tr("navigation.connections.action.close"))
+			parts.Add(shortcuts.Activate, tr("navigation.connections.action.close"))
 		}
-		parts = append(parts, tr("navigation.connections.detail"))
-		return strings.Join(parts, " · ")
+		parts.Group(tr("navigation.connections.detail"))
+		return parts
 	}
-	parts := []string{}
+	var parts shortcuts.Hints
 	action := ""
 	switch m.focus {
 	case "conn.retry":
-		parts = append(parts, tr("empty.connections.retry_hint"))
+		parts.Group(tr("empty.connections.retry_hint"))
 	case "conn.search":
 		action = "search"
 	case "conn.clear":
 		action = "clear"
 	case "conn.reset-filter":
-		parts = append(parts, tr("empty.clear_filters_hint"))
+		parts.Group(tr("empty.clear_filters_hint"))
 	case "conn.case", "conn.word", "conn.regex":
 		action = strings.TrimPrefix(m.focus, "conn.")
 	case "conn.active":
@@ -53,7 +56,7 @@ func (m *Model) connectionsContextHelp() string {
 		action = "closed"
 	case "conn.clear-history":
 		if m.canClearConnectionHistory() {
-			action = "clear_history"
+			return shortcuts.Legend(tr("navigation.connections.action.clear_history") + " · " + tr("connections.clear_history_scope"))
 		}
 	case "conn.sort":
 		action = "sort"
@@ -77,27 +80,25 @@ func (m *Model) connectionsContextHelp() string {
 	}
 	list := m.filteredConnections()
 	canClose := false
-	for _, c := range list {
-		id := m.connectionRowKey(c)
-		if m.focus == "connection."+id {
+	focused, row := strings.CutPrefix(m.focus, "connection.")
+	if index := m.selectedConnectionIndex(list); index >= 0 {
+		if row && focused == m.connections.selected {
 			action = "details"
 		}
 		// A paused list can still include a connection that has ended.
-		if !m.connections.closedView && m.connections.selected == id {
-			canClose = m.connectionActive(c)
-		}
+		canClose = !m.connections.closedView && m.connectionActive(list.At(index))
 	}
 	if action != "" {
-		parts = append(parts, tr("navigation.connections.action."+action))
+		parts.Add(shortcuts.Activate, tr("navigation.connections.action."+action))
 	}
-	parts = append(parts, tr("navigation.connections.search"))
+	parts.Add(shortcuts.Search, tr("navigation.connections.search"))
 	if m.connections.closedView {
-		parts = append(parts, tr("navigation.connections.active"))
+		parts.Add(shortcuts.ConnectionView, tr("navigation.connections.active"))
 	} else {
-		parts = append(parts, tr("navigation.connections.closed"))
+		parts.Add(shortcuts.ConnectionView, tr("navigation.connections.closed"))
 	}
 	if len(list) > 0 {
-		parts = append(parts, tr("navigation.connections.browse"))
+		parts.Group(tr("navigation.connections.browse"))
 	}
 	if m.canSortConnections() {
 		sortHint := tr("navigation.connections.sort")
@@ -105,16 +106,16 @@ func (m *Model) connectionsContextHelp() string {
 			// The selected column can disappear when the terminal is resized.
 			sortHint += " (" + m.connections.sort.Label(m.connections.sortReversed, m.locale) + ")"
 		}
-		parts = append(parts, sortHint)
+		parts.Add(shortcuts.Sort, sortHint)
 	}
 	if m.connections.capture.Paused() {
-		parts = append(parts, tr("navigation.connections.resume"))
+		parts.Add(shortcuts.PauseConnections, tr("navigation.connections.resume"))
 	} else if m.connectionSnapshot() != nil {
-		parts = append(parts, tr("navigation.connections.pause"))
+		parts.Add(shortcuts.PauseConnections, tr("navigation.connections.pause"))
 	}
 	if canClose {
-		parts = append(parts, tr("navigation.connections.review"))
+		parts.Add(shortcuts.ReviewConnection, tr("navigation.connections.review"))
 	}
-	parts = append(parts, tr("navigation.connections.controls"))
-	return strings.Join(parts, " · ")
+	parts.Group(tr("navigation.connections.controls"))
+	return parts
 }

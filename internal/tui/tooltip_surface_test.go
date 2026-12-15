@@ -56,6 +56,80 @@ func TestTooltipSurfacePlacement(t *testing.T) {
 	}
 }
 
+func TestTooltipPrefersFreeCellsAndMoreCompleteText(t *testing.T) {
+	m := Model{width: 20, height: 8, colorProfile: colorprofile.TrueColor}
+	area := layout.Region{W: m.width, H: m.height}
+	anchor := layout.Region{X: 9, Y: 4, W: 1, H: 1}
+	// The four-cell box starts at column 7. Either half of a wide glyph matters.
+	for _, tc := range []struct {
+		name         string
+		above, below string
+		wantY        int
+	}{
+		{"blank on both sides", "", "", 2},
+		{"label outside box", "left", "", 2},
+		{"wide glyph at left edge", "      界", "", 5},
+		{"wide glyph at right edge", "          界", "", 5},
+		{"text below", "", "       x", 2},
+		{"text on both sides", "       x", "       y", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := make([]string, m.height)
+			rows[2], rows[6] = tc.above, tc.below
+			for i, line := range rows {
+				rows[i] = theme.Render(layout.Pad(line, m.width), theme.Foreground, theme.Panel, false)
+			}
+			m.screen = strings.Join(rows, "\n")
+			_, box := m.renderTooltip("AB\nCD", anchor, area, nil)
+			if box.Y != tc.wantY || box.H != 2 {
+				t.Fatalf("got %+v, want two lines at y=%d", box, tc.wantY)
+			}
+		})
+	}
+	for _, tc := range []struct{ anchorY, wantY int }{{2, 3}, {5, 0}} {
+		anchor.Y = tc.anchorY
+		screen, box := m.renderTooltip("A\nB\nC\nD\nE\nF", anchor, area, nil)
+		if box.H != 5 || box.Y != tc.wantY || !strings.Contains(ansi.Strip(screen), "…") {
+			t.Fatalf("expected five rows and truncation at y=%d, got %+v", tc.wantY, box)
+		}
+	}
+}
+
+func TestTooltipKeepsAdjacentIconsOnTheSameSideWhenTied(t *testing.T) {
+	for _, keyboard := range []bool{false, true} {
+		m := Model{width: 40, height: 7, colorProfile: colorprofile.TrueColor}
+		area := layout.Region{W: m.width, H: m.height}
+		icon := func(id string, x int) layout.Region {
+			return layout.Region{ID: id, X: x, Y: 3, W: 4, H: 1, Tooltip: layout.Tooltip{Text: "Go", OnFocus: true}}
+		}
+		first, next, far := icon("first", 4), icon("next", 10), icon("far", 30)
+		tip := &m.tooltip
+		tip.anchors = []layout.Region{first, next, far}
+		m.screen = "\n\n     x\n\n\n\n"
+		show := func(hit layout.Region, wantY int) {
+			t.Helper()
+			if keyboard {
+				tip.leaveIcon()
+				tip.delayFocus(hit.ID)
+				tip.showFocused(tip.pendingFocus, hit.ID)
+			} else {
+				tip.motion(hit.ID, image.Pt(hit.X, hit.Y))
+				tip.showAfterDelay(tip.generation)
+			}
+			_, box := m.renderTooltip(hit.Tooltip.Text, hit, area, nil)
+			if tip.open != hit.ID || box.Y != wantY {
+				t.Fatalf("keyboard=%v icon=%s got %+v, want y=%d", keyboard, hit.ID, box, wantY)
+			}
+		}
+		show(first, 4)
+		show(next, 4)
+		show(far, 2)
+		show(first, 4)
+		m.screen = "\n\n     x\n\n           y\n\n"
+		show(next, 2) // A free side takes priority over consistency.
+	}
+}
+
 func TestTooltipSurfacePlacementAtName(t *testing.T) {
 	m := Model{width: 20, height: 10, colorProfile: colorprofile.TrueColor}
 	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
