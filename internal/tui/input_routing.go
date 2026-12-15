@@ -2,70 +2,127 @@ package tui
 
 import tea "charm.land/bubbletea/v2"
 
-// Forward text and Bubbles cursor messages to the active editor. Bracketed
-// paste never runs shortcuts, and transient overlays can suppress paste.
+// inputLayer selects the same owner for shortcuts, mouse events, pasted
+// text and the terminal cursor. A popup owns input before its parent editor.
+type inputLayer uint8
+
+const (
+	layerPage inputLayer = iota
+	layerMenu
+	layerPorts
+	layerWizard
+	layerNotice
+	layerForm
+	layerProviders
+	layerConnection
+	layerNumber
+	layerDrawer
+)
+
+func (m *Model) inputLayer() inputLayer {
+	switch {
+	case m.menu.IsOpen():
+		return layerMenu
+	case m.ports.open:
+		return layerPorts
+	case m.wizard.open || m.wizard.networkOpen:
+		return layerWizard
+	case m.notification.panel.open:
+		return layerNotice
+	case m.form != "":
+		return layerForm
+	case m.providersOpen:
+		return layerProviders
+	case m.page == "connections" && (m.connections.detail != nil || m.connections.confirming):
+		return layerConnection
+	case m.settings.Number.ID != "":
+		return layerNumber
+	case m.sidebarOpen:
+		return layerDrawer
+	default:
+		return layerPage
+	}
+}
+
+// A resize notice has replaced the form. There is no visible input until
+// the layout can expose its controls again.
+func (m *Model) hiddenDialog(layer inputLayer) bool {
+	if layer == layerPorts {
+		// A copy notification can still have a target over the resize notice.
+		return len(m.ports.controls) == 0
+	}
+	return (layer == layerWizard || layer == layerForm) && len(m.targets) == 0
+}
+
+// Bracketed paste is text, never a sequence of shortcuts.
 func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 	paste, pasted := msg.(tea.PasteMsg)
-	switch {
-	case m.settings.Number.ID != "":
-		return m.updateCoreNumber(msg)
-	case pasted && (m.notification.panel.open || m.menu.IsOpen()):
+	layer := m.inputLayer()
+	// Bubbles also delivers clipboard data asynchronously in private messages.
+	if m.hiddenDialog(layer) {
 		return nil
-	case m.providersOpen:
+	}
+	switch layer {
+	case layerMenu:
+		return m.menu.SearchInput(msg)
+	case layerNumber:
+		return m.updateCoreNumber(msg)
+	case layerProviders:
 		frame := m.providerFrame()
 		return m.applyProviderFrame(frame, frame.UpdateInput(msg))
-	case m.ports.open:
+	case layerPorts:
 		return m.updatePortsInput(msg)
-	case m.wizard.open || m.wizard.networkOpen:
+	case layerWizard:
 		return m.updateWizardInput(msg)
-	case m.inlineInputActive():
-		return m.updateInlineInput(msg)
-	case m.form == "website-editor":
-		return m.updateWebsiteEditorInput(msg)
-	case m.form == customizationForm:
-		return m.customizationTextInput(msg)
-	case m.form == "runtime-config":
-		return m.profileDialogs.runtimeConfig.updateInput(msg)
-	case m.form == "profile-document":
-		return m.inlineProfileEditorInput(msg)
-	case m.form == clientUpdateForm || m.form == "website-list" || m.form == "tun-confirm" || m.form == "profile-delete":
-		return nil
-	case m.form != "":
+	case layerForm:
 		return m.forwardFormInput(msg, pasted)
-	case m.page == "profiles" && m.focus == "profiles.url":
-		if pasted && !m.busy && !m.quitting && !m.sidebarOpen {
+	case layerPage:
+		if m.inlineInputActive() {
+			return m.updateInlineInput(msg)
+		}
+		if m.page != "profiles" || m.focus != "profiles.url" {
+			return m.forwardPageSearch(msg, pasted)
+		}
+		if m.busy || m.quitting {
+			return nil
+		}
+		if !m.inputVisible("profiles.url") {
+			if pasted {
+				return m.focusProfileURL()
+			}
+			return nil
+		}
+		if pasted {
 			return m.profilesUI.Paste(paste)
 		}
-		if !pasted {
-			var cmd tea.Cmd
-			m.profilesUI.URL, cmd = m.profilesUI.URL.Update(msg)
-			return cmd
-		}
+		var cmd tea.Cmd
+		m.profilesUI.URL, cmd = m.profilesUI.URL.Update(msg)
+		return cmd
 	}
-	return m.forwardPageSearch(msg, pasted)
+	return nil
 }
 
 func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
+	switch m.form {
+	case clientPreferenceForm:
+		return m.updateTextForm(msg)
+	case "website-editor":
+		return m.updateWebsiteEditorInput(msg)
+	case customizationForm:
+		return m.customizationTextInput(msg)
+	case "runtime-config":
+		return m.profileDialogs.runtimeConfig.updateInput(msg)
+	case "profile-document":
+		return m.inlineProfileEditorInput(msg)
+	case clientUpdateForm, "website-list", "tun-confirm", lingerForm, "profile-delete":
+		return nil
+	}
 	var cmd tea.Cmd
 	if m.profileFieldsForm() {
-		input := m.profileCreateActive()
-		if input == nil || m.busy || m.quitting {
+		if m.busy || m.quitting {
 			return nil
 		}
-		if !pasted {
-			*input, cmd = input.Update(msg)
-			return cmd
-		}
-		m.profileDialogs.fields.manualScroll = false
-		before := input.Value()
-		*input, cmd = input.Update(msg)
-		if before != input.Value() {
-			m.failure = ""
-			if m.profileDialogs.fields.field == profileCreateSource {
-				m.paths.reset()
-			}
-		}
-		return cmd
+		return m.updateProfileInput(msg)
 	}
 	if pasted && (!m.input.Focused() || m.busy || m.quitting) {
 		return nil
@@ -81,21 +138,21 @@ func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 func (m *Model) forwardPageSearch(msg tea.Msg, pasted bool) tea.Cmd {
 	var cmd tea.Cmd
 	switch {
-	case m.proxies.Editing:
+	case m.page == "proxies" && m.proxies.Editing:
 		frame := m.proxyFrame()
 		cmd = frame.UpdateSearchInput(msg, pasted)
 		return tea.Batch(m.applyProxyFrame(frame), cmd)
-	case m.connections.editing:
+	case m.page == "connections" && m.connections.editing:
 		m.connections.search, cmd = m.connections.search.Update(msg)
 		if pasted {
 			m.reconcileConnections()
 		}
-	case m.rules.Editing:
+	case m.page == "rules" && m.rules.Editing:
 		cmd = m.rules.UpdateInput(msg)
 		if pasted {
 			m.reconcileRules()
 		}
-	case m.logs.Editing():
+	case m.page == "logs" && m.logs.Editing():
 		cmd = m.applyLogs(m.logs.UpdateInput(msg, m.focus))
 	}
 	return cmd

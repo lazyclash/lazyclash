@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -132,9 +131,7 @@ func (m *Model) ctrlCNotice(screen string) (string, int) {
 func (m *Model) ctrlCHasDraft() bool {
 	c := &m.profileDialogs.customization
 	if m.form == customizationForm || c.viewerTitle != "" || c.returnFromDoc {
-		e := &c.incremental
-		if c.incrementalChanged() || e.rule.Value() != "" || e.name.Value() != "" || e.links.Value() != "" ||
-			len(e.picked) > 0 || c.page.name == "input" && c.text.Value() != "" {
+		if c.Dirty || c.incrementalChanged() || c.Page.Name == "input" && c.text.Value() != "" {
 			return true
 		}
 	}
@@ -152,14 +149,14 @@ func (m *Model) ctrlCHasDraft() bool {
 	case "editor-preference":
 		return m.input.Value() != m.editorPreference
 	case clientPreferenceForm:
-		return m.input.Value() != m.snapshot.ClientSettings.Value(m.clientSetting)
+		return len(m.clientEdits()) != 0
 	case "website-editor":
 		e := &m.websiteEditor
 		return e.address.Value() != e.original.URL || e.name.Value() != e.original.Name
 	}
 	if p := &m.ports; p.open {
-		if p.copyParent != nil {
-			p = p.copyParent
+		if p.parent != nil && m.ctrlCPortsDraft(p.parent) {
+			return true
 		}
 		if !p.applied && m.ctrlCPortsDraft(p) {
 			return true
@@ -186,12 +183,11 @@ func (m *Model) ctrlCHasDraft() bool {
 func (m *Model) ctrlCPortsDraft(p *portsState) bool {
 	switch p.kind {
 	case "terminal":
-		return p.terminalPreferencesChanged() ||
-			p.step != "loading" && p.step != "load-error" && p.mixed.Value() != strconv.Itoa(p.current.MixedPort)
+		return p.terminal.changed(p.current.MixedPort)
 	case "system":
-		return p.bypassChanged()
+		return p.desktop.changed()
 	case "tun":
-		return p.tunOriginal != p.tunEnabled
+		return p.tun.changed()
 	case "auth":
 		prefixes, err := m.proxyAuthPrefixes()
 		return err != nil || m.proxyAuthChanged(prefixes)

@@ -222,7 +222,8 @@ func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 			}
 		}
 		if headerRow < 0 || headerRow+1 >= len(lines) || !strings.Contains(ansi.Strip(lines[headerRow]), "alpha") ||
-			!strings.Contains(ansi.Strip(lines[headerRow]), "DIR") || !strings.Contains(ansi.Strip(lines[headerRow+1]), "Selector") {
+			strings.Contains(ansi.Strip(lines[headerRow]), "DIR") || !strings.Contains(ansi.Strip(lines[headerRow+1]), "DIR") ||
+			!strings.HasPrefix(strings.TrimSpace(ansi.Strip(lines[headerRow+1])), "Selector ") {
 			t.Fatalf("group targets do not align with the name and route at %d columns: %q", width, body)
 		}
 		m.page = "profiles"
@@ -232,7 +233,7 @@ func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 		body, hits = m.pageBody(width)
 		lines = strings.Split(body, "\n")
 		for _, r := range hits {
-			if r.ID == "profile.0" && (r.H != 4 || r.Y+r.H > len(lines) || !strings.Contains(ansi.Strip(lines[r.Y]), "work")) {
+			if r.ID == "profile.0" && (r.H != m.profileView().Grid(width).CardHeight || r.Y+r.H > len(lines) || !strings.Contains(ansi.Strip(lines[r.Anchor().Y]), "work")) {
 				t.Fatalf("wrapped import explanation shifted profile target: %+v", r)
 			}
 		}
@@ -377,23 +378,23 @@ func TestOverviewFollowsGroupOrderAndSelection(t *testing.T) {
 		{Name: "Work", Type: "Selector", Now: "work-node"},
 	}}
 	snapshot.Service.Active = true
-	for _, tc := range []struct{ selected, want string }{
-		{"", "Media ▾ → media-node"},
-		{"PROXY", "PROXY ▾ → proxy-node"},
-		{"Work", "Work ▾ → work-node"},
-		{"GLOBAL", "Media ▾ → media-node"},
-		{"missing", "Media ▾ → media-node"},
+	for _, tc := range []struct{ selected, group, member string }{
+		{"", "Media", "media-node"},
+		{"PROXY", "PROXY", "proxy-node"},
+		{"Work", "Work", "work-node"},
+		{"GLOBAL", "Media", "media-node"},
+		{"missing", "Media", "media-node"},
 	} {
 		card := overviewFrame(dashboardOptions{Snapshot: snapshot, SelectedGroup: tc.selected}).Card("overview.card.dashboard.control.routingMode", 80)
 		value := ansi.Strip(strings.Join(card.Lines, "\n"))
-		if !strings.Contains(value, tc.want) {
+		if !strings.Contains(value, tc.group+" ▾") || !strings.Contains(value, tc.member) {
 			t.Fatalf("selected %q: %s", tc.selected, value)
 		}
 	}
 	m := ready(&fakeBackend{snapshot: snapshot})
 	setProxyTestGroup(&m, "Work")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
-	if !strings.Contains(ansi.Strip(m.View().Content), "Work ▾ → work-node") {
+	if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "Work ▾") || !strings.Contains(screen, "work-node") {
 		t.Fatal("model did not pass session group selection to Overview")
 	}
 }

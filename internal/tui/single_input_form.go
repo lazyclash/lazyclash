@@ -1,9 +1,9 @@
 package tui
 
 import (
-	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -18,13 +18,37 @@ const (
 	formSubmitID = "form.submit"
 )
 
-func (m *Model) focusFormInput(id string) tea.Cmd {
-	m.inputFocus = id
-	if id == formInputID {
-		return m.input.Focus()
+func (m *Model) textFormInput(id string) *textinput.Model {
+	if m.form == clientPreferenceForm {
+		for i, key := range m.clientSetting.keys {
+			if id == string(key) {
+				return &m.clientSetting.inputs[i]
+			}
+		}
+	} else if id == formInputID {
+		return &m.input
 	}
-	m.input.Blur()
 	return nil
+}
+
+func (m *Model) focusFormInput(id string) tea.Cmd {
+	if current := m.textFormInput(m.inputFocus); current != nil {
+		current.Blur()
+	}
+	m.inputFocus = id
+	if input := m.textFormInput(id); input != nil {
+		return input.Focus()
+	}
+	return nil
+}
+
+func (m *Model) textFormField(id string, input *textinput.Model, width int, compact, invalid bool) layout.Block {
+	*input = components.PrepareInput(*input, components.InputTextWidth(width, 0, true), modalBackground, invalid)
+	return components.Input(*input, components.InputOptions{
+		ID: id, ClearID: id + ".clear", Width: width, Surface: modalBackground, Compact: compact,
+		ClearHovered: m.hover == id+".clear", ClearFocused: m.inputFocus == id+".clear",
+		Focused: input.Focused(), Hovered: m.hover == id, Invalid: invalid, Disabled: m.busy || m.quitting,
+	})
 }
 
 func (m *Model) formSubmitLabel() string {
@@ -34,24 +58,26 @@ func (m *Model) formSubmitLabel() string {
 	return m.tr("profiles.add")
 }
 
-func (m *Model) singleInputFooter(width int) layout.Block {
+func (m *Model) textFormFooter(width int) layout.Block {
 	cancel := m.modalButton(formCancelID, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.inputFocus)
 	submit := m.modalButton(formSubmitID, m.formSubmitLabel(), components.ButtonPrimary, m.inputFocus)
 	cancel.Options.Disabled, submit.Options.Disabled = m.busy || m.quitting, m.busy || m.quitting
 	return components.FooterButtons(width, cancel, submit)
 }
 
-func (m *Model) singleInputHelp() string {
+func (m *Model) textFormHelp() string {
 	if m.busy || m.quitting {
 		return m.tr("navigation.hints.quit")
 	}
 	label := m.formSubmitLabel()
-	switch m.inputFocus {
-	case formClearID:
+	switch {
+	case strings.HasSuffix(m.inputFocus, ".clear"):
 		label = m.tr("navigation.hints.clear")
-	case formCancelID:
+	case m.inputFocus == formCancelID:
 		label = m.tr("profiles.create_cancel")
-	case formInputID:
+	case m.form == clientPreferenceForm && m.inputFocus == string(m.clientSetting.keys[0]):
+		label = m.tr("settings.app.next")
+	case m.inputFocus == formInputID:
 		if m.pathForm() {
 			if value, ok := m.paths.selectedPath(); ok && value != strings.TrimSpace(m.input.Value()) {
 				return m.tr("navigation.hints.completePath")
@@ -61,15 +87,15 @@ func (m *Model) singleInputHelp() string {
 	return m.tr("navigation.hints.form", label)
 }
 
-func (m *Model) singleInputKey(k tea.KeyPressMsg) tea.Cmd {
+func (m *Model) textFormKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
 	if m.busy || m.quitting {
 		return nil
 	}
 	if key == "esc" {
-		return m.singleInputAction(formCancelID)
+		return m.textFormAction(formCancelID)
 	}
-	if m.width < 24 || m.modalHeight() < 6 {
+	if m.width < 24 || m.modalHeight() < 6 || m.hiddenDialog(layerForm) {
 		return nil
 	}
 	switch key {
@@ -81,22 +107,30 @@ func (m *Model) singleInputKey(k tea.KeyPressMsg) tea.Cmd {
 				return nil
 			}
 		}
-		controls := []string{formInputID}
-		if m.input.Value() != "" {
-			controls = append(controls, formClearID)
+		var controls []string
+		add := func(id string) {
+			controls = append(controls, id)
+			if m.textFormInput(id).Value() != "" {
+				controls = append(controls, id+".clear")
+			}
+		}
+		if m.form == clientPreferenceForm {
+			for _, key := range m.clientSetting.keys {
+				add(string(key))
+			}
+		} else {
+			add(formInputID)
 		}
 		controls = append(controls, formCancelID, formSubmitID)
-		delta := 1
-		if key == "shift+tab" {
-			delta = -1
-		}
-		i := slices.Index(controls, m.inputFocus)
-		return m.focusFormInput(controls[(i+delta+len(controls))%len(controls)])
+		return m.focusFormInput(components.NextFocus(controls, m.inputFocus, key == "shift+tab"))
 	case "enter":
-		if m.input.Focused() {
-			return m.singleInputAction(formSubmitID)
+		if m.form == clientPreferenceForm && m.inputFocus == string(m.clientSetting.keys[0]) {
+			return m.focusFormInput(string(m.clientSetting.keys[1]))
 		}
-		return m.singleInputAction(m.inputFocus)
+		if m.textFormInput(m.inputFocus) != nil {
+			return m.textFormAction(formSubmitID)
+		}
+		return m.textFormAction(m.inputFocus)
 	case "up", "down":
 		if m.input.Focused() && m.pathForm() {
 			delta := 1
@@ -107,25 +141,38 @@ func (m *Model) singleInputKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if !m.input.Focused() {
+	return m.updateTextForm(k)
+}
+
+func (m *Model) updateTextForm(msg tea.Msg) tea.Cmd {
+	input := m.textFormInput(m.inputFocus)
+	if input == nil || !input.Focused() || m.busy || m.quitting {
 		return nil
 	}
-	before := m.input.Value()
+	before := input.Value()
 	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(k)
-	if before != m.input.Value() {
+	*input, cmd = input.Update(msg)
+	if before != input.Value() {
 		m.failure = ""
 	}
 	return cmd
 }
 
-func (m *Model) singleInputAction(id string) tea.Cmd {
+func (m *Model) textFormAction(id string) tea.Cmd {
 	if m.busy || m.quitting {
 		return nil
 	}
-	switch id {
-	case formInputID:
+	if m.textFormInput(id) != nil {
 		return m.focusFormInput(id)
+	}
+	if field, clear := strings.CutSuffix(id, ".clear"); clear && m.form == clientPreferenceForm {
+		if input := m.textFormInput(field); input != nil {
+			input.Reset()
+			m.failure = ""
+			return m.focusFormInput(field)
+		}
+	}
+	switch id {
 	case formClearID:
 		_, cmd := m.clearInputField(id)
 		return cmd
@@ -158,17 +205,8 @@ func (m *Model) submitPathForm() tea.Cmd {
 	if m.browsePathDirectory() {
 		return m.focusFormInput(formInputID)
 	}
-	value := strings.TrimSpace(m.input.Value())
-	if value == "" {
-		m.failure = m.tr("profiles.source_required")
-		return m.focusFormInput(formInputID)
-	}
-	source, err := resolveLocalPath(value)
+	source, err := normalizeProfileSource(m.input.Value())
 	if err != nil {
-		m.failure = m.localizeError(err)
-		return m.focusFormInput(formInputID)
-	}
-	if err := validateProfileSource(source); err != nil {
 		m.failure = m.localizeError(err)
 		return m.focusFormInput(formInputID)
 	}

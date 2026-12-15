@@ -1,13 +1,14 @@
 package tui
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestEditorPreferenceCanBeSetAndReturnedToAutomatic(t *testing.T) {
@@ -114,17 +115,16 @@ func TestEditorDialogKeepsFeedbackAboveActionButtons(t *testing.T) {
 				for i, line := range lines {
 					lines[i] = strings.TrimSpace(ansi.Cut(line, field.X, field.X+field.W))
 				}
-				headings := lines[:field.Y]
-				if !slices.Contains(headings, m.tr("settings.editorCommand")) || slices.Contains(headings, m.tr("settings.editor")) {
-					t.Fatalf("%s %v: expected a single editor command heading: %q", language, size, headings)
+				icon := findTarget(t, Model{targets: hits}, layout.TooltipPrefix+formInputID)
+				if !strings.HasPrefix(lines[icon.Y], m.tr("settings.editorCommand")+" ⓘ") || icon.Tooltip.Text != m.tr("settings.editorHint") {
+					t.Fatalf("%s %v: missing editor help: %q", language, size, lines)
 				}
-				feedback := lines[field.Y+field.H]
-				message := m.tr("settings.editorHint")
-				if failure != "" {
-					message = failure
-				}
-				if feedback == "" || !strings.HasPrefix(message, strings.TrimSuffix(feedback, "…")) {
-					t.Fatalf("%s %v: missing feedback below field: %q", language, size, feedback)
+				if failure == "" {
+					if !strings.Contains(strings.Join(lines, "\n"), m.tr("settings.editorBlank")) || strings.Contains(ansi.Strip(view), "$VISUAL") {
+						t.Fatalf("%s %v: expected only the short editor rule: %q", language, size, lines)
+					}
+				} else if feedback := lines[field.Y+field.H]; feedback == "" || !strings.HasPrefix(failure, strings.TrimSuffix(feedback, "…")) {
+					t.Fatalf("%s %v: missing error below field: %q", language, size, feedback)
 				}
 				cancel := findTarget(t, Model{targets: hits}, formCancelID)
 				save := findTarget(t, Model{targets: hits}, formSubmitID)

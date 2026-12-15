@@ -53,7 +53,7 @@ func TestCtrlCPreservesEditableYAMLDraftSelectionAndFooter(t *testing.T) {
 			m = assertCtrlCOnlyWarns(t, m)
 			for range len(m.targets) {
 				m, _ = update(m, special(tea.KeyTab))
-				focus := m.profileDialogs.customization.page.focus
+				focus := m.profileDialogs.customization.Page.Focus
 				if source {
 					focus = m.profileDialogs.editor.inline.focus
 				}
@@ -73,7 +73,7 @@ func TestCtrlCPreservesEditableYAMLDraftSelectionAndFooter(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyEscape))
 			if source && !m.profileDialogs.editor.inline.discardPrompt() ||
-				!source && m.profileDialogs.customization.confirmation != "discard" {
+				!source && m.profileDialogs.customization.Confirmation != "discard" {
 				t.Fatal("Escape no longer opened the discard confirmation")
 			}
 			m = assertCtrlCOnlyWarns(t, m)

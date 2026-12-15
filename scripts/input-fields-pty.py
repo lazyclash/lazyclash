@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import time
 
-from pty_checks import check_color_profile
+from pty_checks import check_color_profile, load_labels
 
 
 SIZES = ((160, 45), (80, 24), (60, 20), (40, 16))
@@ -131,11 +131,11 @@ def assert_geometry(terminal, state, profile, allow_hidden=False):
     assert 0 <= cursor["x"] < width and 0 <= cursor["y"] < height, cursor
     rows, styles = terminal.screen.cells, terminal.screen.styles
     y, x = field["Y"] + field["H"] // 2, field["X"]
-    if state["scenario"] in ("inline-local", "inline-version"):
+    if state["scenario"] in ("inline-local", "inline-version", "wizard-local", "wizard-version"):
         assert field["H"] == 1, "installation field is not a single row"
-        assert rows[y][x] == "›", "focused installation field has no focus marker"
         field_styles = styles[y][x:x + field["W"]]
         if profile == "truecolor":
+            assert rows[y][x:x + 2] == ["›", " "], "focused installation field has no focus marker"
             # Valid installation fields use their fill and focus marker;
             # only validation errors add an underline.
             assert not any(style[3] for style in field_styles), "valid installation field added an underline"
@@ -143,14 +143,15 @@ def assert_geometry(terminal, state, profile, allow_hidden=False):
             assert all(style[1] == fill for style in field_styles), "installation field fill is discontinuous"
             assert fill != styles[y][x - 1][1], "installation field does not stand out from its card"
         else:
+            assert rows[y][x:x + 2] == ["[", "›"], "plain installation field lost its opening boundary or focus"
             assert rows[y][x + field["W"] - 1] == "]", "plain installation field has no closing boundary"
             assert not any(style[3] for style in field_styles), "plain installation field emitted an underline"
     else:
+        right = x + field["W"] - 1
+        assert rows[y][x] == rows[y][right] == "│", "input text must stay between the side borders"
         if field["H"] == 3:
-            assert rows[field["Y"]][x] == "╭", "shared rounded frame is absent"
-            assert rows[field["Y"] + 2][x] == "╰", "shared rounded frame bottom is clipped"
-        else:
-            assert rows[y][x] == "│", "compact frame is absent"
+            assert (rows[y - 1][x], rows[y - 1][right]) == ("╭", "╮"), "shared rounded frame is absent"
+            assert (rows[y + 1][x], rows[y + 1][right]) == ("╰", "╯"), "shared rounded frame bottom is clipped"
         assert styles[y][x + 2][1] == styles[y][x - 1][1], "input interior does not match its surrounding surface"
     assert_clear_layout(terminal, state)
     return True
@@ -201,6 +202,21 @@ def exercise(preview, args, output, language, profile, scenario):
         state = wait_state(terminal, report, lambda s: s["position"] == 3, "left arrow did not move the editor")
         assert_cursor_cell(terminal, state, "•" if scenario == "masked-form" else "文")
         preview.capture(terminal, output, "unicode-middle", args)
+
+        if scenario in ("ports-mixed", "ports-controller"):
+            terminal.resize(20, 8)
+            state = wait_state(terminal, report, lambda s: (s["width"], s["height"]) == (20, 8),
+                               "resize notice did not replace the network editor")
+            assert not state.get("cursor") and not state.get("field"), "hidden network field is still active"
+            terminal.key(b"9")
+            paste(terminal, "8")
+            state = state_now(terminal, report)
+            assert state["value_hash"] == hashed(value) and state["position"] == 3, "hidden network draft changed"
+            preview.capture(terminal, output, "resize-notice", args)
+            terminal.resize(160, 45)
+            state = wait_state(terminal, report, lambda s: s["width"] == 160 and s.get("cursor"),
+                               "network editor did not recover focus after resize")
+            assert state["value_hash"] == hashed(value) and state["position"] == 3, "resize lost the draft"
 
         terminal.key(b"\x01\x0b")
         long_value = "中文abcdefgh" * 24 + "VISIBLE-TAIL"
@@ -290,6 +306,14 @@ def exercise(preview, args, output, language, profile, scenario):
         raw = bytes(terminal.raw)
         assert re.search(rb"\x1b\[[56] q", raw), "PTY output never selected a native bar cursor"
         check_color_profile(raw, profile, require_rgb=profile == "truecolor")
+        labels = load_labels(language)
+        terminal.key(b"\x03")
+        if scenario.startswith("search-"):
+            terminal.wait(labels["navigation.ctrl_c.exit"])
+        elif scenario == "profile-url":
+            terminal.wait(labels["navigation.ctrl_c.discard"])
+        else:
+            terminal.wait("Ctrl+C")
         terminal.exit(b"\x03")
         final = json.loads(report.read_text())
         assert final["writes"] == 0, "editing or clearing mutated the backend"
