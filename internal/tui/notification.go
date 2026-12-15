@@ -160,7 +160,7 @@ func (m *Model) syncNotification() {
 	if source.busy && n.retainDialog {
 		item.Critical = true
 	}
-	item.Silent = !item.Critical && !op.profileImport && (kind == "info" && op.Key != settingspage.GeoID || kind == "done" && !op.announcesSuccess(m.page))
+	item.Silent = !item.Critical && !op.profileImport && (kind == "info" && op.Key != settingspage.GeoID || kind == "done" && !m.announcesSuccess(op))
 	if kind == "working" && !item.Critical {
 		item.showAfter = time.Now().Add(500 * time.Millisecond)
 		if index >= 0 && n.items[index].Kind == "working" {
@@ -298,8 +298,8 @@ func (m *Model) dismissNotificationID(id uint64) {
 			c := &m.profileDialogs.customization
 			if c.saveNoticeID == id {
 				c.saveNoticeID = 0
-				if c.page.focus == workspaceSaveCloseID(id) {
-					c.page.focus = customIncrementalEdit
+				if c.Page.Focus == workspaceSaveCloseID(id) {
+					c.Page.Focus = customIncrementalEdit
 				}
 			}
 		} else if item.Operation == n.operation.ID {
@@ -418,7 +418,7 @@ func (m *Model) heldNotification() *notificationOverlay {
 		if slices.ContainsFunc(card.Targets, func(target layout.Region) bool {
 			return target.ID == m.focus || m.ports.open && target.ID == m.ports.focus ||
 				m.form == customizationForm && card.itemID == m.profileDialogs.customization.saveNoticeID &&
-					target.ID == m.profileDialogs.customization.page.focus
+					target.ID == m.profileDialogs.customization.Page.Focus
 		}) {
 			return card
 		}
@@ -449,19 +449,25 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	if slices.ContainsFunc(items, scoped) {
 		items = slices.DeleteFunc(slices.Clone(items), scoped)
 	}
-	o := dashboardOptions{settingsTab: m.settings.Tab, appSettingsTab: m.settings.AppTab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible()}
+	o := dashboardOptions{settingsTab: m.settings.Tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible()}
+	m.configureInstallScreen(&o)
 	o.heldNotice = m.heldNotification()
-	o.clientUpdatePending = m.clientUpdate.request != nil
+	o.NotificationStyle = m.notificationStyle()
+	o.CapsuleSwitches = m.switchGlyphs.capsule()
+	o.PlainSwitches = m.plainSwitch()
+	if len(m.switchMotion.slides) > 0 || m.switchGraphics.available() {
+		o.switchMotion = &m.switchMotion
+	}
 	o.Snapshot = m.snapshot
 	if m.page == "profiles" {
 		o.StateUnavailable = !m.snapshotReady || m.snapshotStale
 	}
 	o.KeyHintsPending = m.keyHints.pending
+	o.ShowKeyHintsPending = m.keyHints.showPending
 	if m.busy {
 		o.PendingOperation = m.notification.operation.Key
 	}
 	o.Now = time.Now()
-	o.geoMaintenanceBusy = o.PendingOperation == settingspage.GeoID
 	if m.settings.Number.ID != "" {
 		o.coreNumber = &m.settings.Number
 	}
@@ -486,7 +492,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		o.CoreAction = "install"
 		if m.wizard.readingInstallStatus() {
 			o.StateUnavailable = true
-		} else if m.wizard.transfers.geoStarted || (m.wizard.plan.Local != "" && m.wizard.progress.Stage == "done") {
+		} else if m.wizard.coreInstalled() {
 			o.CoreAction = "finish-install"
 		} else if m.wizard.downloadingCore() && !m.wizard.cancelling {
 			o.CoreAction = "download-core"
@@ -508,6 +514,12 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		rows := m.connectionToolbarRows(g.width)
 		if g.height >= rows+2 {
 			o.BodyTopRows = rows
+		}
+	}
+	if m.scene.waking {
+		g := dashboardGeometry(o)
+		if g.width >= 46 && g.height >= 15 {
+			o.firstStartRows = min(12, g.height-10)
 		}
 	}
 	return o

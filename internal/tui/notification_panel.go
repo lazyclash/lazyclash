@@ -136,7 +136,7 @@ func (p *notificationPanel) renderContents(items []Notification, width, height i
 		}
 		buttonWidth := ansi.StringWidth(button)
 		p.bounds = layout.Region{X: width - right - buttonWidth, Y: y, W: buttonWidth, H: 1}
-		p.targets = []layout.Region{layout.Region{ID: options.Focus, X: p.bounds.X, Y: y, W: buttonWidth, H: 1}.WithTooltip("tooltip.closeDetail")}
+		p.targets = []layout.Region{layout.Region{ID: options.Focus, X: p.bounds.X, Y: y, W: buttonWidth, H: 1}.WithTooltip("tooltip.close")}
 		return button, p.targets
 	}
 	for _, item := range items {
@@ -182,7 +182,7 @@ func (p *notificationPanel) renderDetail(item Notification, locale i18n.Localize
 
 	rows := strings.Split(p.viewport.View(), "\n")
 	rows[0] = layout.Pad(rows[0], p.viewport.Width()) + close
-	p.targets = append(p.targets, layout.Region{ID: id, X: p.bounds.X + 2 + p.viewport.Width(), Y: p.contentY, W: closeWidth, H: 1}.WithTooltip("tooltip.dismissNotice"))
+	p.targets = append(p.targets, layout.Region{ID: id, X: p.bounds.X + 2 + p.viewport.Width(), Y: p.contentY, W: closeWidth, H: 1}.WithTooltip("tooltip.close"))
 	blank := theme.Render(strings.Repeat(" ", w), paint.foreground, paint.background, false)
 	for i, row := range rows {
 		rows[i] = theme.Render("  "+layout.Pad(row, inner)+"  ", paint.foreground, paint.background, false)
@@ -195,11 +195,11 @@ func (p *notificationPanel) renderDetail(item Notification, locale i18n.Localize
 func (p *notificationPanel) scrollIndicator() string {
 	switch {
 	case !p.viewport.AtTop() && !p.viewport.AtBottom():
-		return "↕"
+		return components.IconScrollBoth
 	case !p.viewport.AtBottom():
-		return "↓"
+		return components.IconScrollDown
 	case !p.viewport.AtTop():
-		return "↑"
+		return components.IconScrollUp
 	}
 	return ""
 }

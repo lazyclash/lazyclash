@@ -63,7 +63,7 @@ func TestPortsMissingPostOperationSnapshotDoesNotPresentPreviousRuntimeAsKnown(t
 	m.ports = newPortsState()
 	m.ports.open = true
 	m.newJob("ports-apply")
-	m, _ = update(m, portsMsg{id: m.id, kind: "apply", refreshError: errors.New("unavailable")})
+	m, _ = update(m, portsMsg{id: m.id, kind: "apply", saveOutcome: saveOutcome{committed: true, refreshError: errors.New("unavailable")}})
 	if m.snapshot.ServiceError == "" || m.snapshot.Service.State != "unknown" {
 		t.Fatal("ports result retained a known runtime state after its final observation failed")
 	}
@@ -123,7 +123,7 @@ func TestCriticalPortsFailureSurvivesDialogWithoutChangingCommittedOutcome(t *te
 	m.ports = newPortsState()
 	m.ports.open, m.ports.returnFocus = true, "runtime-settings"
 	m.newJob("ports-apply")
-	m, _ = update(m, portsMsg{id: m.id, kind: "apply", refreshError: errors.New("final observation unavailable")})
+	m, _ = update(m, portsMsg{id: m.id, kind: "apply", saveOutcome: saveOutcome{committed: true, refreshError: errors.New("final observation unavailable")}})
 	if !m.ports.applied || len(m.notification.items) != 1 || !m.notification.items[0].Critical {
 		t.Fatal("refresh failure changed the committed port result or lost its uncertainty notification")
 	}

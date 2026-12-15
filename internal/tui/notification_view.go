@@ -25,10 +25,27 @@ type notificationOverlay struct {
 	Content string
 	Bounds  layout.Region
 	Targets []layout.Region
+	covered []string
 	itemID  uint64
 	compact bool
 	area    layout.Region
 	IDs     []uint64
+}
+
+// Use the same occlusion decision for keyboard activation and pointer hits.
+// The user can read the covering notice before choosing to dismiss it.
+func coveringNotice(cards []notificationOverlay, id string) string {
+	for _, card := range cards {
+		if !slices.Contains(card.covered, id) {
+			continue
+		}
+		for _, target := range card.Targets {
+			if strings.HasPrefix(target.ID, "notification.close.") {
+				return target.ID
+			}
+		}
+	}
+	return ""
 }
 
 func (card *notificationOverlay) position(x, y int) {
@@ -468,8 +485,9 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 		bodyRows--
 	}
 	inlineCancel := cancel != "" && maxHeight == 1
+	cancelIcon := inlineCancel && ansi.StringWidth(cancel)+closeWidth+beforeBody+trailing+6 > maxWidth
 	if inlineCancel {
-		if ansi.StringWidth(cancel)+closeWidth+beforeBody+trailing+6 > maxWidth {
+		if cancelIcon {
 			cancel = paint.button(cancelID, "■", components.ButtonIcon, maxWidth, o)
 		}
 		closeWidth += ansi.StringWidth(cancel)
@@ -501,10 +519,12 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 	preview := linesFor(body, maxBodyWidth-closeWidth, maxBodyWidth)
 	truncated := len(preview) > bodyRows
 	details := ""
+	detailsIcon := false
 	if truncated {
 		details = paint.button(detailsID, o.Locale.T("notification.details"), components.ButtonFlatLabel, maxWidth, o)
-		if ansi.StringWidth(details) > (maxBodyWidth-closeWidth)/2 {
-			details = paint.button(detailsID, "⋯", components.ButtonFlatLabel, maxWidth, o)
+		detailsIcon = ansi.StringWidth(details) > (maxBodyWidth-closeWidth)/2
+		if detailsIcon {
+			details = paint.button(detailsID, components.IconMore, components.ButtonFlatLabel, maxWidth, o)
 		}
 		width = min(maxWidth, max(width, desiredFirst+ansi.StringWidth(details)))
 		bodyWidth = width - beforeBody - trailing
@@ -530,17 +550,18 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 	}
 	var lines []string
 	var targets []layout.Region
+	face := components.Notification{Style: o.NotificationStyle, Foreground: paint.foreground, Background: paint.background, Signal: paint.signal}
 	fill := func(row string) string {
-		return theme.Render(layout.Pad(row, width), paint.foreground, paint.background, false)
+		return face.Row(row, width, leading)
 	}
 	padded := !compact && len(preview)+2 <= bodyRows
 	if padded {
 		lines = append(lines, fill(""))
 	}
-	row := strings.Repeat(" ", leading) + prefix + layout.Pad(preview[0], firstWidth)
+	row := prefix + layout.Pad(preview[0], firstWidth)
 	if details != "" {
 		hit := layout.Region{ID: detailsID, X: beforeBody + firstWidth, Y: len(lines), W: ansi.StringWidth(details), H: 1}
-		if strings.Contains(details, "⋯") {
+		if detailsIcon {
 			hit = hit.WithTooltip("tooltip.noticeDetails")
 		}
 		targets = append(targets, hit)
@@ -548,7 +569,7 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 	}
 	if inlineCancel {
 		hit := layout.Region{ID: cancelID, X: width - trailing - closeWidth, Y: len(lines), W: ansi.StringWidth(cancel), H: 1}
-		if strings.Contains(cancel, "■") {
+		if cancelIcon {
 			hit = hit.WithTooltip("tooltip.cancelTask")
 		}
 		targets = append(targets, hit)
@@ -556,14 +577,14 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 		closeWidth -= ansi.StringWidth(cancel)
 		cancel = ""
 	}
-	targets = append(targets, layout.Region{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1}.WithTooltip("tooltip.dismissNotice"))
+	targets = append(targets, layout.Region{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1}.WithTooltip("tooltip.close"))
 	lines = append(lines, fill(row+close))
 	for _, line := range preview[1:] {
-		lines = append(lines, fill(strings.Repeat(" ", beforeBody)+line))
+		lines = append(lines, fill(strings.Repeat(" ", beforeBody-leading)+line))
 	}
 	if cancel != "" {
 		targets = append(targets, layout.Region{ID: cancelID, X: leading, Y: len(lines), W: ansi.StringWidth(cancel), H: 1})
-		lines = append(lines, fill(strings.Repeat(" ", leading)+cancel))
+		lines = append(lines, fill(cancel))
 	}
 	if padded {
 		lines = append(lines, fill(""))

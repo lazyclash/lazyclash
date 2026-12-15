@@ -16,6 +16,22 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+func TestSingleRowCancelIconKeepsNotificationSurface(t *testing.T) {
+	o := dashboardOptions{Busy: true, Locale: i18n.New(i18n.Chinese), Hover: "notification.cancel.7"}
+	card := notificationCard(Notification{ID: 7, Kind: "working", Message: "Task"}, o, 18, 1, true)
+	hit := findTarget(t, Model{targets: card.Targets}, o.Hover)
+	screen := uv.NewScreenBuffer(card.Bounds.W, 1)
+	uv.NewStyledString(card.Content).Draw(screen, screen.Bounds())
+	for x := hit.X; x < hit.X+hit.W; x++ {
+		expectThemeColor(t, "cancel surface", screen.CellAt(x, 0).Style.Bg, theme.NoticeSlate)
+	}
+	icon := screen.CellAt(hit.X+3, 0)
+	if icon.Content != "■" {
+		t.Fatalf("unexpected cancel icon %q", icon.Content)
+	}
+	expectThemeColor(t, "cancel icon", icon.Style.Fg, theme.NoticeErrorMark)
+}
+
 func TestNotificationSuccessPaintsOneSurfaceThroughItsControls(t *testing.T) {
 	for _, compact := range []bool{false, true} {
 		item := Notification{ID: 7, Kind: "done", Message: "Saved"}
@@ -97,17 +113,20 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 func TestNotificationDetailsKeepsItsLabelOnHover(t *testing.T) {
 	item := Notification{ID: 1, Kind: "done", Message: strings.Repeat("Long message. ", 16)}
 	for _, tc := range []struct {
-		width int
-		want  string
+		width     int
+		want, tip string
 	}{
-		{54, "Details"},
-		{16, "⋯"},
+		{54, "Details", ""},
+		{16, "⋯", "tooltip.noticeDetails"},
 	} {
 		o := dashboardOptions{Locale: i18n.New(i18n.English), PlainButtons: true, Hover: "notification.details.1"}
 		card := notificationCard(item, o, tc.width, 2, true)
 		var face string
 		for _, hit := range card.Targets {
 			if hit.ID == o.Hover {
+				if hit.Tooltip.MessageKey != tc.tip {
+					t.Fatalf("details at width %d: tooltip %q, want %q", tc.width, hit.Tooltip.MessageKey, tc.tip)
+				}
 				row := strings.Split(card.Content, "\n")[hit.Y]
 				face = strings.TrimSpace(ansi.Strip(ansi.Cut(row, hit.X, hit.X+hit.W)))
 			}

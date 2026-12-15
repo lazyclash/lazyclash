@@ -5,8 +5,9 @@ func (m *Model) markOperationStateUnknown() {
 	message := m.tr("notification.state_unknown")
 	m.snapshot.ServiceError, m.snapshot.ServiceDiagnostic = message, nil
 	m.snapshot.Service.State = "unknown"
-	m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
+	m.discardRuntimeLists()
 	m.snapshot.APIError, m.snapshot.APIDiagnostic = message, nil
+	clearTUNObservation(&m.snapshot)
 	m.snapshot.Mode.Actual = ""
 	m.snapshot.RunningVersion = ""
 }
