@@ -30,6 +30,70 @@ func expectActionFill(t *testing.T, m Model, id, label, fill string) {
 	}
 }
 
+func TestCompactIconsKeepTheirParentSurface(t *testing.T) {
+	for _, tc := range []struct {
+		page, id, glyph, hover string
+	}{
+		{"proxies", "proxies.providers", "≡", theme.Accent},
+		{"rules", "rules.providers", "≡", theme.Accent},
+		{"settings", "network.returnOverview", "‹", theme.Accent},
+		{"connections", "conn.pause", "Ⅱ", theme.Accent},
+		{"logs", "logs.clear", "×", theme.Error},
+		{"logs", "logs.follow", "▶", theme.Accent},
+		{"logs", "logs.latest", "↓", theme.Accent},
+		{"profiles", "profiles.update-all", "↻", theme.Accent},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			m := headerModel(tc.page, 20, 18)
+			m.locale = i18n.New(i18n.English)
+			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			if tc.page == "settings" {
+				m.settings.Shortcut = "settings.network"
+			}
+			m.layout()
+			hit := findTarget(t, m, tc.id)
+			for _, hover := range []bool{false, true} {
+				ink := theme.Muted
+				if hover {
+					m.hover, ink = tc.id, tc.hover
+					m.layout()
+				}
+				if findTarget(t, m, tc.id) != hit {
+					t.Fatal("hover moved the icon target")
+				}
+				screen := themeViewCells(m)
+				found := false
+				for x := hit.X; x < hit.X+hit.W; x++ {
+					cell := screen.CellAt(x, hit.Y)
+					expectThemeColor(t, "button surface", cell.Style.Bg, theme.Background)
+					if cell.Content == tc.glyph {
+						found = true
+						expectThemeColor(t, "icon", cell.Style.Fg, ink)
+					}
+				}
+				if !found {
+					t.Fatalf("expected compact glyph %s", tc.glyph)
+				}
+			}
+		})
+	}
+}
+
+func TestCompactHeaderKeepsPrimaryAndDangerFills(t *testing.T) {
+	m := headerModel("connections", 20, 18)
+	m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+	m.hover = "conn.close-all"
+	m.layout()
+	expectActionFill(t, m, "conn.close-all", "×", theme.ButtonDangerHoverBackground)
+	m.page, m.snapshot.Service.Active, m.snapshot.Service.State = "logs", false, "inactive"
+	m.snapshot.ConfigReady, m.hover = true, "core.start"
+	m.layout()
+	expectActionFill(t, m, "core.start", "▶", theme.ButtonPrimaryHoverBackground)
+	m.snapshot.Installed, m.hover = false, "card.install"
+	m.layout()
+	expectActionFill(t, m, "card.install", "↓", theme.ButtonPrimaryHoverBackground)
+}
+
 func TestOverviewInstallActionUsesPrimaryFill(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
@@ -87,15 +151,15 @@ func TestDeleteGlobalOverrideConfirmationUsesDangerFillWithSafeDefault(t *testin
 	m.hover = ""
 	m.layout()
 	expectActionFill(t, m, customOverrideDelete, m.tr("customization.workspace.delete"), theme.Panel)
-	m.profileDialogs.customization.dirty = true
+	m.profileDialogs.customization.Dirty = true
 	m, cmd := click(m, findTarget(t, m, customOverrideDelete))
-	if cmd != nil || m.profileDialogs.customization.page.name == "confirm" || b.overrideWrites != 0 || m.failure != m.tr("customization.finish_draft") {
+	if cmd != nil || m.profileDialogs.customization.Page.Name == "confirm" || b.overrideWrites != 0 || m.failure != m.tr("customization.finish_draft") {
 		t.Fatal("opening confirmation bypassed the unsaved draft guard")
 	}
-	m.profileDialogs.customization.dirty = false
+	m.profileDialogs.customization.Dirty = false
 
 	m, _ = click(m, findTarget(t, m, customOverrideDelete))
-	if c := m.profileDialogs.customization; c.page.name != "confirm" || c.page.focus != customBack {
+	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != customBack {
 		t.Fatal("Delete override did not default to Cancel")
 	}
 	m.hover = ""
@@ -104,7 +168,7 @@ func TestDeleteGlobalOverrideConfirmationUsesDangerFillWithSafeDefault(t *testin
 	expectActionFill(t, m, customSave, m.tr("customization.delete"), theme.Error)
 
 	m, cmd = update(m, special(tea.KeyEnter))
-	if cmd != nil || b.overrideWrites != 0 || m.profileDialogs.customization.page.name == "confirm" {
+	if cmd != nil || b.overrideWrites != 0 || m.profileDialogs.customization.Page.Name == "confirm" {
 		t.Fatal("Enter on default Cancel deleted the override")
 	}
 	m, _ = click(m, findTarget(t, m, customOverrideDelete))
@@ -122,9 +186,9 @@ func TestDiscardCustomizationConfirmationKeepsQuietDangerStyle(t *testing.T) {
 	m = profileMenuRightClick(t, m, "profile.0")
 	m, cmd := chooseProfileMenuItem(t, m, "customize")
 	m = acceptCustomizationFixture(t, m, cmd)
-	m.profileDialogs.customization.dirty = true
+	m.profileDialogs.customization.Dirty = true
 	m, _ = update(m, special(tea.KeyEscape))
-	if c := m.profileDialogs.customization; c.page.name != "confirm" || c.page.focus != customBack {
+	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != customBack {
 		t.Fatal("dirty edit did not open the confirmation focused on Cancel")
 	}
 	expectActionFill(t, m, customSave, m.tr("customization.discard"), theme.Panel)

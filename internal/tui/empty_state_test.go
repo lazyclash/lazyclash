@@ -161,7 +161,7 @@ func TestInitialSnapshotFailureIsNotAnEmptyOrLoadingLivePage(t *testing.T) {
 				}
 			}
 			m.focus = "snapshot.retry"
-			if m.contextHelp() != m.tr("navigation.default") {
+			if m.contextHelp() != m.controlActionHelp(m.tr("empty.retry")) {
 				t.Fatal("snapshot retry advertised an unrelated page action")
 			}
 			cmd := m.activate("snapshot.retry")

@@ -208,3 +208,27 @@ func TestCredentialEditorDropsStaleLoad(t *testing.T) {
 		t.Fatal("stale credentials reached the editor")
 	}
 }
+
+func TestCredentialEditorDropsFailedDraftWhenGenerationChanges(t *testing.T) {
+	for _, kind := range []string{"control", "auth"} {
+		t.Run(kind, func(t *testing.T) {
+			b := &fakeBackend{snapshot: settingsTestSnapshot()}
+			var m Model
+			if kind == "control" {
+				m = openControlCopyTest(t, b)
+			} else {
+				m = openProxyAuthFixture(t, b, 160, 45)
+			}
+			m.ports.recordApply(app.RuntimeSettingsResult{}, false)
+			m.snapshot.Generation += ".replacement"
+			m.layout()
+			if m.ports.step != "load-error" || m.ports.access.inputs != nil || m.ports.access.auth.rows != nil || m.ports.access.savedSecret != "" {
+				t.Fatal("stale credentials survived on the failed result screen")
+			}
+			if cmd := m.portsActivate("ports.retry"); cmd == nil || m.ports.step != "loading" || m.job != "ports-load" {
+				t.Fatal("retry must reload the new generation before allowing an edit")
+			}
+			m.cancel()
+		})
+	}
+}

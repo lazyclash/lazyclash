@@ -5,18 +5,20 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, plain := range []bool{false, true} {
+		for _, mode := range []string{"square", "capsule", "plain"} {
 			for _, sample := range []struct {
 				name, first, focused string
 				render               func(*Model) (string, []layout.Region)
@@ -36,14 +38,6 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					m.focus = "profiles.create"
 					m.profilesUI.URL.SetValue("https://example.invalid/sub")
 					b := m.profileView().Toolbar(120)
-					return strings.Join(b.Lines, "\n"), b.Targets
-				}},
-				{"profile-actions", "profiles.rename.1", "profiles.delete.1", func(m *Model) (string, []layout.Region) {
-					m.focus = "profiles.delete.1"
-					b := m.profileView().Buttons([]profilepage.Button{
-						{ID: "profiles.rename.1", Label: m.tr("profiles.rename")},
-						{ID: "profiles.delete.1", Label: m.tr("profiles.delete")},
-					}, 120, theme.Background)
 					return strings.Join(b.Lines, "\n"), b.Targets
 				}},
 				{"profile-create", "profile-create.cancel", "profile-create.save", func(m *Model) (string, []layout.Region) {
@@ -90,9 +84,13 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					return m.inlineInstallBody(120)
 				}},
 			} {
-				t.Run(fmt.Sprintf("%s/%s/plain=%v", sample.name, language, plain), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%s/%s", sample.name, language, mode), func(t *testing.T) {
 					m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: sample.name != "core-install", Profiles: []string{"work"}, ProfileDetails: profileFixtures("default", "work")}})
-					m.locale, m.noColor = i18n.New(language), plain
+					m.locale, m.noColor = i18n.New(language), mode == "plain"
+					if mode == "capsule" {
+						m.colorProfile = colorprofile.TrueColor
+						m.switchGlyphs = switchGlyphs{left: true, right: true}
+					}
 					m.width, m.height = 160, 45
 					screen, hits := sample.render(&m)
 					find := func(id string) layout.Region {
@@ -110,6 +108,9 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 						t.Fatalf("adjacent buttons added another gap before the focus gutter: %+v %+v", before, focused)
 					}
 					row := strings.Split(screen, "\n")[focused.Y]
+					if actions := ansi.Cut(row, before.X, focused.X+focused.W); strings.ContainsAny(actions, "\ue0b6\ue0b4") {
+						t.Fatalf("action buttons have rounded ends: %q", ansi.Strip(actions))
+					}
 					if got := ansi.Strip(ansi.Cut(row, focused.X, focused.X+2)); got != " ›" {
 						t.Fatalf("focus gutter must leave one cell before the arrow: %q", got)
 					}
@@ -117,6 +118,85 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestLatestLogsButtonReservesStatusAndCompactIcon(t *testing.T) {
+	m := redesignedLogsModel(120, 32, 60)
+	defer m.stopRuntime()
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	m.switchGlyphs = switchGlyphs{left: true, right: true}
+	m.applyLogs(m.logs.Scroll(-10, m.logViewport()))
+	m.layout()
+	for _, tc := range []struct {
+		width int
+		label string
+	}{
+		{120, "   " + m.tr("logs.latest") + " "},
+		{28, "  ↓ "},
+	} {
+		body, hits := m.logsBody(tc.width)
+		hit := findTarget(t, Model{targets: hits}, "logs.latest")
+		line := strings.Split(ansi.Strip(body), "\n")[hit.Y]
+		if !strings.HasPrefix(line, m.tr("logs.browsing")) || hit.X+hit.W != tc.width {
+			t.Fatalf("status and button should both fit: %q", line)
+		}
+		button := ansi.Cut(line, hit.X, hit.X+hit.W)
+		if button != tc.label {
+			t.Fatalf("wrong latest action at %d: %q", tc.width, button)
+		}
+	}
+}
+
+func TestProfileToolbarDimsWithoutMovingButtons(t *testing.T) {
+	m := profilesPreview(false)
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	m.switchGlyphs = switchGlyphs{left: true, right: true}
+	v := m.profileView()
+	before := v.Toolbar(120)
+	v.Dim = true
+	after := v.Toolbar(120)
+	if before.Lines[1] == after.Lines[1] {
+		t.Fatal("dialog did not dim the toolbar")
+	}
+	if ansi.Strip(before.Lines[1]) != ansi.Strip(after.Lines[1]) {
+		t.Fatal("opening the dialog moved the toolbar")
+	}
+}
+
+func TestSettingsButtonIgnoresSwitchGlyphsAndKeepsRowAndFocus(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	m.snapshot.Service.State, m.snapshot.Service.Active = "active", true
+	directionCleanup(t, &m)
+	m.locale, m.noColor, m.colorProfile = i18n.New(i18n.Chinese), false, colorprofile.TrueColor
+	m.switchGlyphs = switchGlyphs{left: true, right: true}
+	m.page, m.focus, m.width, m.height = "settings", "network", 120, 32
+	m.settings.Tab = settingspage.Resources
+	m.layout()
+	hit := findTarget(t, m, "restart")
+	check := func(background string) {
+		t.Helper()
+		line := strings.Split(m.View().Content, "\n")[hit.Y]
+		face := ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
+		if face != "   "+m.tr("dashboard.action.restart")+" " || m.focus != "network" || findTarget(t, m, hit.ID) != hit {
+			t.Fatalf("unexpected button %q, focus %q", face, m.focus)
+		}
+		cells := themeViewCells(m)
+		expectThemeColor(t, "row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
+		for _, x := range []int{hit.X + 2, hit.X + 3, hit.X + hit.W - 1} {
+			expectThemeColor(t, "button", cells.CellAt(x, hit.Y).Style.Bg, background)
+		}
+	}
+	check(theme.ButtonSecondaryBackground)
+	m, _ = update(m, tea.MouseMotionMsg{X: hit.X + 3, Y: hit.Y})
+	check(theme.ButtonSecondaryHoverBackground)
+	for _, x := range []int{hit.X + 1, hit.X, hit.X - 1} {
+		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
+		check(theme.ButtonSecondaryBackground)
+	}
+	m, _ = update(m, tea.MouseMotionMsg{})
+	m.switchGlyphs = switchGlyphs{}
+	m.layout()
+	check(theme.ButtonSecondaryBackground)
 }
 
 func TestBusyToolbarButtonsDoNotExposeMouseTargets(t *testing.T) {

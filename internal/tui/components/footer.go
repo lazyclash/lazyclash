@@ -9,10 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-type FooterButton struct {
-	ID, Label string
-	Options   ButtonOptions
-}
+type FooterButton = ButtonSpec
 
 func ModalFooterButton(id, label string, options ButtonOptions) FooterButton {
 	options.Surface = theme.ModalBackground
@@ -22,15 +19,7 @@ func ModalFooterButton(id, label string, options ButtonOptions) FooterButton {
 	return FooterButton{ID: id, Label: label, Options: options}
 }
 
-func (b FooterButton) frameWidth() int {
-	return ansi.StringWidth(b.Options.FocusGutter()) + 2 // Face padding on either side of the label.
-}
-
-func (b FooterButton) Width() int {
-	return b.frameWidth() + max(ansi.StringWidth(b.Label), b.Options.Width)
-}
-
-func (b FooterButton) gapBefore(index int) int {
+func (b ButtonSpec) gapBefore(index int) int {
 	if index > 0 && b.Options.Compact {
 		return 1 // A compact button only reserves the marker itself.
 	}
@@ -44,6 +33,11 @@ func FooterButtons(width int, buttons ...FooterButton) layout.Block {
 	if width <= 0 || len(buttons) == 0 {
 		return block
 	}
+	available := width
+	for i, b := range buttons {
+		available -= b.gapBefore(i)
+	}
+	buttons = FitButtons(available, buttons...)
 	groupWidth, longest := 0, 0
 	for i, b := range buttons {
 		w := b.Width()

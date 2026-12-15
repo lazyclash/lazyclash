@@ -35,9 +35,7 @@ type InputOptions struct {
 
 func fieldUnderline(line, edge string) string {
 	open := ansi.NewStyle().Underline(true).UnderlineColor(lipgloss.Color(edge)).String()
-	// Text input and clear-button spans reset SGR; carry the edge across them.
-	restore := strings.NewReplacer("\x1b[0m", "\x1b[0m"+open, "\x1b[m", "\x1b[m"+open)
-	return open + restore.Replace(line) + ansi.ResetStyle
+	return open + theme.RestoreAfterReset(line, open) + ansi.ResetStyle
 }
 
 // Bubbles reserves another cell outside Width for its cursor. Keep this cell
@@ -97,6 +95,20 @@ func InputRows(width, trailingWidth int, clear bool) int {
 	return 3
 }
 
+// InputBorder gives single-line and multiline fields the same visual priority.
+func InputBorder(focused, hovered, invalid bool) string {
+	switch {
+	case invalid:
+		return theme.Error
+	case focused:
+		return theme.Accent
+	case hovered:
+		return theme.Foreground
+	default:
+		return theme.Border
+	}
+}
+
 func Input(input textinput.Model, o InputOptions) layout.Block {
 	width, surface := max(1, o.Width), o.Surface
 	if surface == "" {
@@ -124,7 +136,7 @@ func Input(input textinput.Model, o InputOptions) layout.Block {
 			glyph := cmp.Or(o.ClearGlyph, "x")
 			label, color := " "+glyph, theme.Muted
 			if o.ClearFocused {
-				label, color = "›"+glyph, theme.Focus
+				label, color = IconFocus+glyph, theme.Focus
 			} else if o.ClearHovered {
 				color = theme.Foreground
 			}
@@ -154,19 +166,12 @@ func Input(input textinput.Model, o InputOptions) layout.Block {
 			}
 		}
 	}
-	edge := theme.Border
-	if o.Hovered {
-		edge = theme.Foreground
-	}
-	if o.Focused || input.Focused() || o.ClearFocused {
-		edge = theme.Accent
-	}
-	if o.Invalid {
-		edge = theme.Error
-	}
-	b := layout.Block{Lines: InputFrame([]string{content}, width, edge, surface), Targets: targets}
+	edge := InputBorder(o.Focused || input.Focused() || o.ClearFocused, o.Hovered && !o.Disabled, o.Invalid)
+	b := layout.Block{Targets: targets}
 	if width < 5 {
 		b.Lines = []string{"", layout.Crop(value, width), ""}
+	} else {
+		b.Lines = InputFrame([]string{content}, width, edge, surface)
 	}
 	rows := 3
 	if o.Compact || o.FieldFace {
@@ -178,7 +183,12 @@ func Input(input textinput.Model, o InputOptions) layout.Block {
 				left, right = "[ ", " ]"
 			}
 			if !o.Disabled && o.Focused {
-				left = theme.Render("›", theme.Focus, surface, false) + " "
+				marker := theme.Render(IconFocus, theme.Focus, surface, false)
+				if o.Plain {
+					left = "[" + marker
+				} else {
+					left = marker + " "
+				}
 			}
 			line := theme.Render(layout.Crop(left+layout.Pad(content, width-4)+right, width), theme.Foreground, surface, false)
 			if o.Invalid && !o.Plain {

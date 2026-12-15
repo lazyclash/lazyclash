@@ -13,7 +13,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 )
 
@@ -50,7 +49,7 @@ type emptyStatesPTYBackend struct {
 func (b *emptyStatesPTYBackend) RuleProviders(ctx context.Context) (app.RuleProviderSnapshot, error) {
 	return b.providerSnapshot, b.providerError
 }
-func (b *emptyStatesPTYBackend) UpdateRuleProvider(ctx context.Context, _ string) error {
+func (b *emptyStatesPTYBackend) UpdateObservedRuleProvider(ctx context.Context, _ string, _ app.ConfigSource) error {
 	return ctx.Err()
 }
 
@@ -58,10 +57,27 @@ type emptyStatesPTYCase struct{ page, state, title string }
 
 func emptyStatesPTYCases() []emptyStatesPTYCase {
 	var cases []emptyStatesPTYCase
-	for _, page := range []string{"rules", "connections", "logs", "proxies"} {
-		for _, state := range []string{"empty", "filtered", "stopped", "failed"} {
-			cases = append(cases, emptyStatesPTYCase{page: page, state: state})
-		}
+	for _, data := range []struct{ page, empty, filtered, failed, waiting string }{
+		{"rules", "rules.empty", "rules.no_matches", "empty.rules.failed", "rules.loading"},
+		{"connections", "connections.empty", "connections.no_matches", "empty.read_failed", "connections.loading"},
+		{"logs", "logs.waiting", "logs.no_matches", "logs.reconnecting", "logs.opening"},
+		{"proxies", "proxies.no_groups", "proxies.search_no_match", "empty.proxies.failed", "empty.loading"},
+	} {
+		page := data.page
+		cases = append(cases,
+			emptyStatesPTYCase{page: page, state: "empty", title: data.empty},
+			emptyStatesPTYCase{page: page, state: "filtered", title: data.filtered},
+			emptyStatesPTYCase{page: page, state: "failed", title: data.failed},
+			emptyStatesPTYCase{page: page, state: "waiting", title: data.waiting},
+			emptyStatesPTYCase{page: page, state: "initial-failed", title: "empty.read_failed"},
+			emptyStatesPTYCase{page: page, state: "uninstalled", title: "runtime.status.not_installed"},
+			emptyStatesPTYCase{page: page, state: "stopped", title: "runtime.status.stopped"},
+			emptyStatesPTYCase{page: page, state: "starting", title: "runtime.status.starting"},
+			emptyStatesPTYCase{page: page, state: "stopping", title: "runtime.status.stopping"},
+			emptyStatesPTYCase{page: page, state: "service-failed", title: "runtime.status.failed"},
+			emptyStatesPTYCase{page: page, state: "unavailable", title: "empty.service_unavailable"},
+			emptyStatesPTYCase{page: page, state: "unsupported", title: "runtime.management_unavailable"},
+		)
 	}
 	cases = append(cases,
 		emptyStatesPTYCase{page: "providers", state: "empty", title: "providers.none.rules"},
@@ -70,9 +86,6 @@ func emptyStatesPTYCases() []emptyStatesPTYCase {
 		emptyStatesPTYCase{page: "providers", state: "failed", title: "empty.providers.read_failed"},
 		emptyStatesPTYCase{page: "profiles", state: "empty", title: "empty.profiles.none"},
 		emptyStatesPTYCase{page: "profiles", state: "failed", title: "profiles.unavailable"})
-	for _, page := range []string{"rules", "connections", "logs", "proxies"} {
-		cases = append(cases, emptyStatesPTYCase{page: page, state: "initial-failed", title: "empty.read_failed"})
-	}
 	return cases
 }
 
@@ -132,10 +145,26 @@ func (f *emptyStatesPTYModel) selectCase() {
 		setLogQuery(&m, "missing")
 		m.snapshot.Groups = []controller.Group{{Name: "Fixture group", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}
 	}
-	if c.state == "stopped" {
+	switch c.state {
+	case "uninstalled", "stopped":
+		m.snapshot.Installed = c.state == "stopped"
 		m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
-		m.runtime.snapshot.State, m.runtime.snapshot.Connections = "stopped", nil
-		m.rules.Snapshot.State = "stopped"
+		m.runtime.snapshot.State, m.runtime.snapshot.Connections = c.state, nil
+		m.rules.Snapshot.State = c.state
+	case "starting", "stopping", "service-failed":
+		m.snapshot.Service.State = map[string]string{"starting": "activating", "stopping": "deactivating", "service-failed": "failed"}[c.state]
+		m.snapshot.Service.Active = false
+	case "unavailable":
+		m.snapshot.Service.State, m.snapshot.ServiceError = "unknown", "Fixture service status unreadable"
+	case "unsupported":
+		m.snapshot.Service.State, m.snapshot.Service.Active = "unsupported", false
+		m.snapshot.Capabilities.Runtime = app.Capability{Reason: "Fixture unsupported platform"}
+	case "waiting":
+		m.runtime.received, m.rules.Received = false, false
+		m.logs.StopFeed()
+		if c.page == "proxies" {
+			m.snapshotReady, m.busy, m.job = false, true, "refresh"
+		}
 	}
 	if c.state == "failed" {
 		m.rules.Snapshot.State, m.rules.Err = "unavailable", errors.New("Fixture rule source unavailable")
@@ -180,31 +209,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 		m.proxySearchKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	}
 	m.layout()
-	if c.title == "" {
-		var state components.EmptyStateOptions
-		switch c.page {
-		case "rules":
-			state = m.rulesView().EmptyState()
-		case "connections":
-			state = m.connectionsEmptyState()
-		case "logs":
-			state = m.logs.EmptyState(m.logViewport())
-		case "proxies":
-			switch c.state {
-			case "empty":
-				state.Title = m.tr("proxies.no_groups")
-			case "stopped":
-				state.Title = m.tr("proxies.core_idle")
-			case "filtered":
-				state.Title = m.tr("proxies.search_no_match")
-			case "failed":
-				state.Title = m.tr("empty.proxies.failed")
-			}
-		}
-		c.title = state.Title
-	} else {
-		c.title = m.tr(c.title)
-	}
+	c.title = m.tr(c.title)
 	metadata := map[string]any{"index": f.index, "total": len(emptyStatesPTYCases()), "page": c.page, "state": c.state, "title": c.title, "width": f.width, "height": f.height, "targets": m.targets}
 	data, err := json.Marshal(metadata)
 	if err == nil {

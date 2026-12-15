@@ -1,0 +1,65 @@
+package components
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
+)
+
+func TestStatusControlUsesLocalizedFacesAndTerminalCells(t *testing.T) {
+	for _, tc := range []struct {
+		control      StatusControl
+		label, color string
+	}{
+		{StatusControl{}, "○ 已关闭", theme.Muted},
+		{StatusControl{Toggle: Switch{On: true}}, "● 已开启", theme.Success},
+		{StatusControl{Toggle: Switch{On: true}, OnLabel: "\x1b[31mCore\a核心\x1b[0m\n e\u0301 🇨🇳 👩‍💻"}, "● Core 核心 e\u0301 🇨🇳 👩‍💻", theme.Success},
+		{StatusControl{Toggle: Switch{Disabled: true}, OffLabel: "Stopped"}, "○ Stopped", theme.Muted},
+		{StatusControl{Toggle: Switch{Pending: true, On: true}, Message: "Stopping…"}, "◌ Stopping…", theme.Accent},
+		{StatusControl{Toggle: Switch{Disabled: true}, Message: "Unknown", Color: theme.Warning}, "Unknown", theme.Warning},
+	} {
+		label, ink := tc.control.StatusFace()
+		if label != tc.label || ink != tc.color {
+			t.Fatalf("status face: %q %s, want %q %s", label, ink, tc.label, tc.color)
+		}
+		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
+			o := SwitchOptions{Surface: theme.Panel, Plain: profile == colorprofile.ASCII}
+			for _, focused := range []bool{false, true} {
+				o.Focused = focused
+				view := theme.Adapt(tc.control.View(o), profile, false)
+				if !strings.Contains(ansi.Strip(view), tc.label) || ansi.StringWidth(view) != 4+ansi.StringWidth(tc.label) || strings.Contains(view, "\x1b[31mCore") {
+					t.Fatalf("profile=%v focus=%t: %q", profile, focused, view)
+				}
+				hasMarker := strings.Contains(ansi.Strip(view), "›")
+				if hasMarker != (focused && tc.control.Toggle.Enabled()) {
+					t.Fatalf("unexpected focus: %q", view)
+				}
+				for _, width := range []int{1, 2, 4, 6, 9, 18, 32} {
+					sized := o
+					sized.Width = width
+					if painted := tc.control.View(sized); ansi.StringWidth(painted) != width || strings.ContainsAny(ansi.Strip(painted), "\r\t\n") {
+						t.Fatalf("%q exceeds %d terminal cells", painted, width)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestStatusControlWaitingDoesNotBlockReversal(t *testing.T) {
+	status := StatusControl{Toggle: Switch{On: true}, Waiting: true, Message: "Waiting"}
+	if label, _ := status.StatusFace(); label != "◌ Waiting" || status.Label() != "Waiting" {
+		t.Fatalf("status %q, label %q", label, status.Label())
+	}
+	if on, ok := status.Toggle.Intent(); !ok || on {
+		t.Fatal("waiting for observation must not prevent turning off a saved request")
+	}
+	status.Toggle.Pending = true
+	if _, ok := status.Toggle.Intent(); ok {
+		t.Fatal("in-flight operation allowed duplicate submission")
+	}
+}

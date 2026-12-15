@@ -14,7 +14,7 @@ import (
 
 func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 	for _, label := range []string{"Apply", "应用配置", "⋯", "↻"} {
-		for _, kind := range []ButtonKind{ButtonSecondary, ButtonModalSecondary, ButtonPrimary, ButtonText, ButtonIcon, ButtonCardIcon, ButtonDanger, ButtonDangerConfirm} {
+		for _, kind := range []ButtonKind{ButtonSecondary, ButtonModalSecondary, ButtonPrimary, ButtonText, ButtonIcon, ButtonInlineIcon, ButtonDanger, ButtonDangerConfirm} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 				t.Run(fmt.Sprintf("%s/%d/%s", label, kind, profile), func(t *testing.T) {
 					o := ButtonOptions{Kind: kind, Surface: theme.Panel, Plain: profile <= colorprofile.ANSI}
@@ -32,11 +32,15 @@ func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 							t.Fatalf("%s moved the button label", state)
 						}
 						plain := ansi.Strip(theme.Adapt(value, profile, false))
-						if state == "focus" && !strings.HasPrefix(plain, " ›") {
+						marker := " ›"
+						if kind == ButtonInlineIcon {
+							marker = "›"
+						}
+						if state == "focus" && !strings.HasPrefix(plain, marker) {
 							t.Fatal("focus marker does not own its fixed gutter")
 						}
 						if o.Plain {
-							icon := kind == ButtonIcon || kind == ButtonCardIcon
+							icon := kind == ButtonIcon || kind == ButtonInlineIcon
 							wantBoundary := !o.Disabled && !o.Busy && kind != ButtonText && (!icon || state == "hover")
 							boundary := "[" + label + "]"
 							if kind == ButtonDangerConfirm && state == "hover" {
@@ -66,8 +70,7 @@ func TestButtonRolesAndSurfacesRemainSeparate(t *testing.T) {
 		{"danger", "Delete", theme.ButtonDangerForeground, theme.Raised, ButtonOptions{Kind: ButtonDanger}},
 		{"confirmation", "Delete", theme.PrimaryButtonForeground, theme.Error, ButtonOptions{Kind: ButtonDangerConfirm}},
 		{"text", "More", theme.Accent, theme.Panel, ButtonOptions{Kind: ButtonText, Surface: theme.Panel}},
-		{"icon", "↻", theme.Accent, theme.Panel, ButtonOptions{Kind: ButtonIcon, Surface: theme.Panel}},
-		{"card icon", "↻", theme.Muted, theme.Panel, ButtonOptions{Kind: ButtonCardIcon, Surface: theme.Panel}},
+		{"icon", "↻", theme.Muted, theme.Panel, ButtonOptions{Kind: ButtonIcon, Surface: theme.Panel}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			label := sample.label
@@ -165,8 +168,7 @@ func TestButtonHoverKeepsItsSemanticRole(t *testing.T) {
 		{ButtonSecondary, true, theme.Foreground, theme.ButtonSelectedHoverBackground},
 		{ButtonPrimary, false, theme.PrimaryButtonForeground, theme.ButtonPrimaryHoverBackground},
 		{ButtonText, false, theme.ButtonAccentHoverForeground, theme.Panel},
-		{ButtonIcon, false, theme.Foreground, theme.ButtonHoverBackground},
-		{ButtonCardIcon, false, theme.Accent, theme.Panel},
+		{ButtonIcon, false, theme.Accent, theme.Panel},
 		{ButtonDanger, false, theme.ButtonDangerForeground, theme.ButtonDangerHoverBackground},
 		{ButtonDangerConfirm, false, theme.PrimaryButtonForeground, theme.ButtonDangerForeground},
 	} {

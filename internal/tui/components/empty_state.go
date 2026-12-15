@@ -48,7 +48,11 @@ func EmptyState(width, height int, o EmptyStateOptions, actionOptions ButtonOpti
 		if width >= 5 {
 			label = layout.Crop(label, width-4)
 		}
-		button = layout.Crop(Button(label, options), width)
+		room := width
+		if o.InlineAction && len(b.Lines) == 1 {
+			room -= ansi.StringWidth(b.Lines[0]) + 1
+		}
+		button = layout.Crop(ButtonWithin(room, label, options), width)
 		action = layout.Region{W: ansi.StringWidth(button), H: 1}
 		if !options.Disabled {
 			action.ID = o.ActionID

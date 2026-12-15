@@ -10,11 +10,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-const (
-	IconFocus = "›"
-	IconTest  = "⚡︎"
-)
-
 type ButtonKind uint8
 
 const (
@@ -23,10 +18,9 @@ const (
 	ButtonModalAccent
 	ButtonPrimary
 	ButtonText
-	ButtonIcon
-	ButtonFlatLabel // Keep the surface color and emphasize only the label on hover.
-	ButtonCardIcon
-	ButtonInlineIcon
+	ButtonIcon       // Separate focus gutter.
+	ButtonInlineIcon // Share the left padding with the focus marker.
+	ButtonFlatLabel  // Keep the surface color and emphasize only the label on hover.
 	ButtonDanger
 	ButtonDangerConfirm
 	ButtonSubtle
@@ -36,7 +30,7 @@ type ButtonOptions struct {
 	Kind                 ButtonKind
 	Surface              string
 	TextColor            string // Optional foreground for modal secondary, text and icon actions.
-	InlineIconHoverColor string // Optional foreground for inline icons on hover.
+	IconHoverColor       string // Override the accent for destructive or surface-specific icons.
 	Focused, Hovered     bool
 	Disabled, Busy       bool
 	Selected, Selectable bool
@@ -53,12 +47,20 @@ func (o ButtonOptions) FocusGutter() string {
 	}
 	marker := " "
 	if o.Focused && !o.Disabled {
-		marker = "›"
+		marker = IconFocus
 	}
 	if o.Compact {
 		return marker
 	}
 	return " " + marker
+}
+
+func (k ButtonKind) icon() bool {
+	return k == ButtonIcon || k == ButtonInlineIcon
+}
+
+func (k ButtonKind) flat() bool {
+	return k == ButtonText || k == ButtonFlatLabel || k.icon()
 }
 
 // Button owns appearance only; callers own activation guards and hit
@@ -84,10 +86,10 @@ func Button(label string, o ButtonOptions) string {
 		foreground, background = theme.ModalButtonAccentForeground, theme.ModalButtonAccentBackground
 	case ButtonPrimary:
 		foreground, background, bold = theme.PrimaryButtonForeground, theme.PrimaryButtonBackground, true
-	case ButtonText, ButtonIcon, ButtonFlatLabel, ButtonInlineIcon:
+	case ButtonText, ButtonFlatLabel:
 		foreground, background = cmp.Or(o.TextColor, theme.Accent), o.Surface
-	case ButtonCardIcon:
-		foreground, background = theme.Muted, o.Surface
+	case ButtonIcon, ButtonInlineIcon:
+		foreground, background = cmp.Or(o.TextColor, theme.Muted), o.Surface
 	case ButtonDanger:
 		foreground = theme.ButtonDangerForeground
 	case ButtonDangerConfirm:
@@ -101,6 +103,9 @@ func Button(label string, o ButtonOptions) string {
 	hovered := o.Hovered && !o.Disabled && !o.Busy
 	if hovered {
 		switch {
+		case o.Kind.icon():
+			// The parent owns the whole surface, including the icon padding.
+			foreground = cmp.Or(o.IconHoverColor, theme.Accent)
 		case o.Kind == ButtonText && foreground == theme.Accent:
 			foreground = theme.ButtonAccentHoverForeground
 		case o.Kind == ButtonText:
@@ -117,24 +122,15 @@ func Button(label string, o ButtonOptions) string {
 			background = theme.ModalButtonAccentHoverBackground
 		case o.Kind == ButtonFlatLabel:
 			label = lipgloss.NewStyle().Bold(true).Render(label)
-		case o.Kind == ButtonIcon:
-			foreground, background = theme.Foreground, theme.ButtonHoverBackground
-		case o.Kind == ButtonCardIcon:
-			foreground = theme.Accent
-		case o.Kind == ButtonInlineIcon:
-			foreground = cmp.Or(o.InlineIconHoverColor, theme.Foreground)
 		case o.Kind == ButtonPrimary:
 			background = theme.ButtonPrimaryHoverBackground
 		case o.Kind == ButtonDanger:
 			background = theme.ButtonDangerHoverBackground
 		case o.Kind == ButtonDangerConfirm:
 			background = theme.ButtonDangerForeground
-		default:
-			background = theme.ButtonHoverBackground
 		}
 	}
-	icon := o.Kind == ButtonIcon || o.Kind == ButtonCardIcon || o.Kind == ButtonInlineIcon
-	flat := o.Kind == ButtonText || o.Kind == ButtonFlatLabel || icon
+	flat := o.Kind.flat()
 	if (o.Disabled || o.Busy) && !selected {
 		foreground, background, bold = theme.Muted, neutral, false
 		if flat {
@@ -144,8 +140,7 @@ func Button(label string, o ButtonOptions) string {
 			foreground = theme.Disabled
 		}
 	}
-	width := max(ansi.StringWidth(label), o.Width)
-	padding := width - ansi.StringWidth(label)
+	padding := max(0, o.Width-ansi.StringWidth(label))
 	leftPadding := padding / 2
 	if o.AlignLeft {
 		leftPadding = 0
@@ -161,7 +156,7 @@ func Button(label string, o ButtonOptions) string {
 			}
 		case selected:
 			left, right = "<", ">"
-		case !flat || o.Selectable || (icon && hovered):
+		case !flat || o.Selectable || (o.Kind.icon() && hovered):
 			left, right = "[", "]"
 		}
 	}
@@ -178,9 +173,9 @@ func Button(label string, o ButtonOptions) string {
 		}
 		return theme.Render(left+style.Render(label)+right, foreground, background, o.Dim)
 	}
-	face := style.Render(left + label + right)
 	if o.Busy {
 		markerColor = theme.Muted
 	}
-	return theme.Render(o.FocusGutter(), markerColor, o.Surface, o.Dim) + theme.Render(face, foreground, background, o.Dim)
+	gutter := theme.Render(o.FocusGutter(), markerColor, o.Surface, o.Dim)
+	return gutter + theme.Render(style.Render(left+label+right), foreground, background, o.Dim)
 }

@@ -31,6 +31,7 @@ type Tab struct {
 type Tabs struct {
 	Items                      []Tab
 	Selected, Focused, Hovered string
+	PointerFocus               PointerFocus
 	Variant                    tabsVariant
 	Surface                    string // Optional override for tabs on a dialog surface.
 	Inset                      int    // Line variant: horizontal margin.
@@ -192,8 +193,8 @@ func (t Tabs) renderLabel(p placedTab, markerWidth int, surface string) string {
 	if !p.item.Disabled && p.item.ID == t.Hovered && !selected {
 		ink = theme.Focus
 	}
-	if !p.item.Disabled && p.item.ID == t.Focused {
-		marker = "›"
+	if !p.item.Disabled && p.item.ID == t.PointerFocus.Keyboard(t.Focused) {
+		marker = IconFocus
 		if t.Plain && selected {
 			marker = "+"
 		}
