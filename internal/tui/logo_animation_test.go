@@ -23,7 +23,7 @@ func TestSidebarLogoIsClickableWithoutBecomingATabStop(t *testing.T) {
 	}
 	for _, target := range m.focusTargets() {
 		if target.ID == "logo" {
-			t.Fatal("logo should be mouse-only and not a tab stop")
+			t.Fatal("the logo uses a sidebar shortcut, not a separate Tab stop")
 		}
 	}
 	if !strings.Contains(ansi.Strip(m.screen), "lazyClash") {
@@ -38,6 +38,7 @@ func TestSidebarLogoPulseAdvancesAndIgnoresStaleTicks(t *testing.T) {
 	logoHit := findTarget(t, m, "logo")
 	before := m.logoGeneration
 	m, _ = update(m, tea.MouseClickMsg{X: logoHit.X + 1, Y: logoHit.Y, Button: tea.MouseLeft})
+	m, _ = update(m, key("q"))
 	if m.logoGeneration != before+1 || m.logoFrame != 1 {
 		t.Fatalf("logo click did not start pulse: generation=%d frame=%d", m.logoGeneration, m.logoFrame)
 	}
@@ -144,10 +145,18 @@ func TestSidebarLogoPulseLastsOnePointSixSecondsAndRestartsOnClick(t *testing.T)
 	hit := findTarget(t, m, "logo")
 	page, focus, scroll := m.page, m.focus, m.scroll
 	m, _ = click(m, hit)
+	if m.about == nil {
+		t.Fatal("click missed About")
+	}
+	m, _ = update(m, key("q"))
 	oldGeneration := m.logoGeneration
 	m, _ = update(m, logoPulseMsg{generation: oldGeneration})
 	m, _ = click(m, hit)
-	if m.logoFrame != 1 || m.logoGeneration != oldGeneration+1 {
+	if m.about == nil {
+		t.Fatal("click missed About")
+	}
+	m, _ = update(m, key("q"))
+	if m.logoFrame != 1 || m.logoGeneration <= oldGeneration {
 		t.Fatal("second click did not restart the wake phase with a new generation")
 	}
 	if m.page != page || m.focus != focus || m.scroll != scroll {
@@ -215,6 +224,7 @@ func TestSidebarLogoPulseCancelsOnResizeAndOverlayBeforeItsNextTick(t *testing.T
 			m.width, m.height = 120, 24
 			m.layout()
 			m, _ = click(m, findTarget(t, m, "logo"))
+			m, _ = update(m, key("q"))
 			generation := m.logoGeneration
 			if name == "resize" {
 				m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})

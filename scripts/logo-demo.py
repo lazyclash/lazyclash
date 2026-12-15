@@ -123,6 +123,8 @@ def capture(binary, output, size, frames=None):
             x, y = origin
             # Send directly so the first 120ms frame is captured immediately.
             terminal.send(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+            terminal.wait("github.com/nelvko/lazyclash")
+            terminal.send(b"q")
             started = time.monotonic()
             expected_frames = FRAMES if y else FRAMES[:5]
             if frames is not None:

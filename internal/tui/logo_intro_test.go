@@ -133,7 +133,7 @@ func TestSidebarLogoIntroCancelsWhileWaitingOrPlaying(t *testing.T) {
 				switch event {
 				case "click":
 					m, _ = click(m, findTarget(t, m, "logo"))
-					if m.logoFrame != 1 || !strings.Contains(ansi.Strip(m.screen), "la!!yClash") {
+					if m.about == nil || m.logoFrame != 0 {
 						t.Fatal("logo click did not take priority over the intro")
 					}
 				case "resize":

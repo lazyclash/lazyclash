@@ -200,6 +200,8 @@ def click_story(terminal, size, output, baseline):
     origin = DEMO.locate_logo(terminal, size[1])
     x, y = origin
     terminal.send(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.wait("github.com/nelvko/lazyclash")
+    terminal.send(b"q")
     started = time.monotonic()
     frames = []
     for index, (phase, center, bubble, offset) in enumerate(DEMO.FRAMES if y else DEMO.FRAMES[:5], 1):
