@@ -15,7 +15,7 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 	method := w.draft.Normalized().Method
 	tabs := components.Tabs{
 		Variant: components.LineTabs, Surface: modalBackground, Inset: min(1, d.width/3), Gap: 4,
-		Selected: "method-" + method, Focused: w.focus, Hovered: d.hover, Plain: m.monochrome(),
+		Selected: "method-" + method, PointerFocus: m.dialogPointer, Focused: w.focus, Hovered: d.hover, Plain: m.monochrome(),
 	}
 	for _, method := range m.downloadMethods() {
 		tabs.Items = append(tabs.Items, components.Tab{ID: "method-" + method, Label: m.tr("wizard.method." + method)})
@@ -26,12 +26,13 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 	panelStart := len(d.lines)
 
 	var inputErr string
-	address := func(id, label string, input *textinput.Model) {
-		d.field(id, m.tr(label), input, w.focus)
+	address := func(id, label, rule string, input *textinput.Model) {
+		d.field(id, m.tr(label), rule, input, w.focus)
 		if input.Err != nil {
 			inputErr = m.localizeError(input.Err)
 			d.line(theme.Render(inputErr, theme.Error, modalBackground, false))
 		}
+		d.space()
 	}
 	switch method {
 	case download.MethodDirect:
@@ -43,7 +44,7 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 		}
 		d.line(m.tr("wizard.environment." + status))
 	case download.MethodAccelerated:
-		address("prefix", "wizard.network.prefix", &w.prefix)
+		address("prefix", "wizard.network.prefix", "HTTP(S)", &w.prefix)
 		label := m.tr("wizard.network.preview_toggle")
 		if w.previewURL {
 			label = m.tr("wizard.network.preview_hide")
@@ -61,8 +62,7 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 			}
 		}
 	case download.MethodProxy:
-		address("proxy-url", "wizard.network.proxy_url", &w.proxy)
-		d.line(theme.Render(m.tr("wizard.network.proxy_protocols"), theme.Muted, modalBackground, false))
+		address("proxy-url", "wizard.network.proxy_url", m.tr("wizard.network.proxy_protocols"), &w.proxy)
 	}
 
 	// Reserve the address editor's rows so switching methods leaves the
@@ -106,14 +106,14 @@ func (m *Model) downloadTestResult(d *wizardDocument) {
 	} else if w.fileTest.Status != checkPassed {
 		summary, color = "wizard.network.package_failed", theme.Error
 	}
-	marker := "▸ "
+	marker := components.IconDisclosureClosed + " "
 	if w.testDetails {
-		marker = "▾ "
+		marker = components.IconDisclosureOpen + " "
 	}
 	const id = "test-details"
 	label := components.Button(marker+m.tr(summary), components.ButtonOptions{
 		Kind: components.ButtonText, Surface: modalBackground, TextColor: color, Compact: true, Plain: d.plain,
-		Focused: w.focus == id, Hovered: d.hover == id, Disabled: m.wizardControlDisabled(id),
+		Focused: m.dialogPointer.Keyboard(w.focus) == id, Hovered: d.hover == id, Disabled: m.wizardControlDisabled(id),
 	})
 	y := len(d.lines)
 	d.line(label)

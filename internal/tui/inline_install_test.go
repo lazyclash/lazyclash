@@ -570,8 +570,10 @@ func TestInstallerDisplaysAuthenticatedProxyInEditorWithoutSavingCredentials(t *
 			return nil
 		},
 	})
-	m.width, m.height = 150, 40
-	m, _ = activateWizard(m, "network")
+	m, _ = update(m, tea.WindowSizeMsg{Width: 150, Height: 40})
+	m, _ = click(m, findTarget(t, m, "setup.method"))
+	m, _ = update(m, special(tea.KeyEnd))
+	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = activateWizard(m, "method-proxy")
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, tea.PasteMsg{Content: endpoint})
@@ -598,7 +600,9 @@ func TestInlineDownloadMethodChangeInvalidatesPendingInstallation(t *testing.T) 
 	m := ready(&fakeBackend{})
 	m, cmd := activateWizard(m, "install")
 	late := inlineOperationMsg(t, cmd)
-	m, _ = activateWizard(m, "network")
+	// While resolving, the route selector is disabled. The download
+	// settings shortcut remains available to interrupt the lookup.
+	m, _ = update(m, key("n"))
 	if !m.wizard.networkOpen || m.busy || m.wizard.installRequested {
 		t.Fatal("network editor retained an earlier installation authorization")
 	}

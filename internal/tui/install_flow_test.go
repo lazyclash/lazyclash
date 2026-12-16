@@ -19,6 +19,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func TestInstallUsesSharedStableCheckAndPinsItsVersionWithoutAnotherConfirmation(t *testing.T) {
@@ -354,8 +355,11 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	var checks, resolves, prepares, installs, starts, imports atomic.Int32
 	scenario := os.Getenv("LAZYCLASH_INSTALL_PTY_SCENARIO")
 	b := &installFlowPTYBackend{fakeBackend: &fakeBackend{}}
+	if os.Getenv("LAZYCLASH_INSTALL_PTY_THEME") == "light" {
+		b.prefs.Theme = preferences.ThemeLight
+	}
 	initial := app.Snapshot{
-		Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}},
+		Capabilities: app.Capabilities{Scope: "user", Backend: service.BuiltinBackend, Runtime: app.Capability{Supported: true}},
 	}
 	if scenario == "unsupported" {
 		initial.Capabilities.Runtime = app.Capability{Reason: "Core management requires Linux"}
@@ -427,7 +431,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 			return err
 		}
 		snap := *b.observation.Load()
-		snap.Service.Active, snap.Service.State = true, "active"
+		snap.HasRun, snap.Service.Active, snap.Service.State = true, true, "active"
 		snap.Service.PID, snap.RunningVersion = 42, snap.Version
 		b.observation.Store(&snap)
 		return nil
@@ -503,6 +507,18 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		received := int64(12 << 20)
 		if scenario == "restart" && attempt == 2 {
 			received = 1 << 20
+		}
+		if scenario == "phases" {
+			// Exercise the production sampler with uneven byte deltas. The last
+			// observation below remains the checkpoint shared by all scenarios.
+			for _, kib := range []int64{0, 380, 884, 1456, 1830, 2096, 2440, 2980, 3756, 4394, 4820, 5350, 6090, 7030, 7860, 8560, 9030, 9420, 9940, 10700, 11660} {
+				progress(download.Progress{Stage: "download", Downloaded: kib << 10, Total: 20 << 20})
+				select {
+				case <-ctx.Done():
+					return app.InstallResult{}, ctx.Err()
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
 		}
 		progress(download.Progress{Stage: "download", Downloaded: received, Total: 20 << 20, BytesPerSecond: 2 << 20,
 			Detail: "Fixture transfer is copying the selected release to the staging directory before verifying the archive checksum."})

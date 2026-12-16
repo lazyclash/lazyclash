@@ -25,7 +25,7 @@ from tui_layout import sidebar_visible
 
 from pty_checks import RGB, check_color_profile
 from pty_capture import (
-    DEFAULT_STYLE, capture, capture_arguments, capture_failure, configure_fonts, png,
+    DEFAULT_STYLE, capture, capture_arguments, capture_failure, configure_fonts, png, save_snapshot,
 )
 
 import pty_driver as SMOKE
@@ -34,6 +34,10 @@ from pty_driver import StyledScreen, WRAPPER
 
 SIZES = [(160, 45), (120, 32), (80, 24), (60, 20), (120, 18)]
 FIRST_INSTALL_CASES = ("unsupported", "start-port", "resolve-retry", "prepare-retry", "local-retry", "pinned", "import")
+# Rounded tracks use coloured spaces and one optional internal end cap. The
+# measured width must still cover the full track at 0%, in flight and at 100%.
+TRACK = re.compile(r"[▂━─]{3,}|\ue0b6[ \ue0b4]{2,}\ue0b4")
+FOCUS = r"›[ \t]*(?:[\[\ue0b6][ \t]*)?"
 
 
 def settle(terminal):
@@ -45,25 +49,189 @@ def assert_uninstalled(home):
         raise AssertionError("PTY exercise installed a core")
 
 
+def illustrated(screen):
+    return "首次启动" in screen.text() or "First start" in screen.text()
+
+
+def body_edges(screen):
+    """The overview's first content column and exclusive right edge."""
+    # A fresh install can occupy the whole terminal. Read the actual heading
+    # since leaving setup and returning restores navigation at the same size.
+    header = "".join(screen.cells[1 if screen.rows >= 24 else 0])
+    if screen.columns >= 46 and screen.rows >= 16 and "概览" not in header and "Overview" not in header:
+        return 0, screen.columns
+    if sidebar_visible(screen.columns, screen.rows):
+        return 22, screen.columns - 3
+    return 2, screen.columns - 2
+
+
+def check_scene_bounds(screen):
+    """Verify scene coverage and return the controls' span and milestone row."""
+    left, right = body_edges(screen)
+    for steps, cells in enumerate(screen.cells):
+        line = "".join(cells[left:right]).rstrip()
+        if line.endswith(("首次启动", "First start")):
+            break
+    else:
+        raise AssertionError("Missing setup steps\n" + screen.text())
+    inset = len(line) - len(line.lstrip())
+    end = SMOKE.cell_width(line)
+    trailing = right - left - end
+    assert min(inset, trailing) >= 2 and abs(inset - trailing) <= 1, (inset, trailing, line)
+    if screen.columns >= 120 and screen.rows >= 32:
+        # Full-width scenes have no outer gutters to compare with. The sky,
+        # shore and panel must all reach each edge above the footer.
+        top = 0 if left == 0 else 3
+        for y in (top, steps - 2, screen.rows - 2):
+            row = screen.styles[y]
+            if left == 0:
+                for x in (0, right - 1):
+                    assert row[x][1] not in (DEFAULT_STYLE[1], screen.styles[-1][x][1]), (x, y, row[x])
+            else:
+                assert row[left][1] != row[left - 1][1] and row[right - 1][1] != row[right][1], (
+                    "Landscape does not fill the overview", screen.columns, screen.rows, y)
+        assert any("".join(row[left:right]).strip() for row in screen.cells[-4:-1]), (
+            "Unused rows below setup", screen.rows, steps)
+    # The form caps at 120 columns. Equal gutters can cost one column.
+    room = right - left - 4
+    assert min(room, 119) <= end - inset <= min(room, 120), line
+    return left + inset, left + end, steps
+
+
+def exercise_install_language(terminal, output, name, language, args):
+    screen = terminal.screen
+    destination, back = ("English", "简体中文") if language == "zh-Hans" else ("简体中文", "English")
+    other = words("en" if language == "zh-Hans" else "zh-Hans")
+
+    def footer(label):
+        point = screen.require_text("L " + label, first_row=screen.rows - 1)
+        assert list(screen.text_positions("L " + label)) == [point], screen.text()
+        if screen.columns >= 80 and illustrated(screen):
+            screen.require_text("S ", first_row=screen.rows - 1)
+        assert screen.find_text(back if label == destination else destination) is None, screen.text()
+        assert screen.find_text(label, last_row=screen.rows - 1) is None, screen.text()
+        return point
+
+    def hidden():
+        assert all(screen.find_text(text) is None for text in ("F2", destination, back)), screen.text()
+
+    shortcut = footer(destination)
+    terminal.click_text(destination)
+    terminal.wait(other["install_title"])
+    terminal.wait(other["install"])
+    capture(terminal, output, name + "-language", args)
+    assert footer(back) == shortcut, screen.text()
+    assert "v1.19.33" in screen.text(), screen.text()
+    terminal.key(b"\x14")  # Ctrl+T
+    terminal.wait_absent("L " + back)
+    capture(terminal, output, name + "-hidden", args)
+    hidden()
+    terminal.key(b"l" if language == "zh-Hans" else b"L")  # Hidden shortcuts stay active.
+    terminal.wait(words(language)["install_title"])
+    settle(terminal)
+    hidden()
+    terminal.key(b"\x14")
+    terminal.wait("L " + destination)
+    settle(terminal)
+    assert footer(destination) == shortcut, screen.text()
+    assert "v1.19.33" in screen.text(), screen.text()
+
+
+def exercise_scene(terminal, output, name, labels, profile, args):
+    screen = terminal.screen
+    if profile == "no-color":
+        assert not illustrated(screen) and "▀" not in screen.text(), screen.text()
+        return
+    size = (screen.columns, screen.rows)
+    if size in SIZES or size == (239, 54):
+        assert illustrated(screen) and "▀" in screen.text(), screen.text()
+        assert body_edges(screen) == (0, screen.columns), "Fresh setup showed navigation\n" + screen.text()
+    if not illustrated(screen) or "▀" not in screen.text():
+        return
+    if size == (160, 45):
+        for resized, suffix in (((239, 54), "-expanded"), (size, "-restored")):
+            terminal.resize(*resized)
+            terminal.wait_until(lambda: labels["quit"] in "".join(screen.cells[-1]), "Resize did not reach the footer")
+            capture(terminal, output, name + suffix, args)
+            assert body_edges(screen) == (0, screen.columns), screen.text()
+            check_install_frame(screen, labels["install_title"], profile)
+    # Exercise real pointer coordinates after resizing. The small layouts
+    # must support the same gesture without a pointing device.
+    if size in ((120, 32), (160, 45), (239, 54)):
+        left, right = body_edges(screen)
+        _, _, steps = check_scene_bounds(screen)
+
+        def sky():
+            return screen.styles[0][left + 1][1]
+
+        original, panel = sky(), screen.styles[steps - 1][left + 1][1]
+        light = args.theme == "light"
+        assert (original[1] > 150) == light, original
+        # The sun and crescent are the warm pixels in the upper right sky.
+        # Click the rendered sprite instead of reproducing its layout math.
+        disc = []
+        for y in range((steps - 1) // 3):
+            for x in range(right - (right - left) // 4, right):
+                red, green, blue = screen.styles[y][x][1]
+                if red >= green > blue:
+                    disc.append((x, y))
+        assert disc, "Missing sun or moon"
+        terminal.click(*disc[len(disc) // 2])
+        terminal.wait_until(lambda: 60 <= sky()[1] <= 130, "Missing dusk transition")
+        capture(terminal, output, name + "-dusk", args)
+        terminal.wait_until(lambda: sky()[1] < 40 if light else sky()[1] > 165, "Sky did not change")
+        assert screen.styles[steps - 1][left + 1][1] == panel, "Changing the sky changed the application theme"
+        capture(terminal, output, name + "-sky", args)
+        terminal.key(b"s")
+        terminal.wait_until(lambda: sky() == original, "Sky did not return to the selected theme")
+        # The upper margin and exposed water vary with the viewport.
+        # Aim inside the cat, clear of the reflection below its paws.
+        terminal.click((left + right) // 2, steps * 3 // 4)
+    else:
+        terminal.key(b"z")
+
+    # Stacked scenes draw a pink pixel heart. Compact scenes use one cell.
+    def pet_heart():
+        pink = {(255, 112, 142), (255, 95, 135), (255, 135, 135)}
+        return "♥" in screen.text() or any(
+            fg in pink or bg in pink for row in screen.styles for fg, bg, _, _ in row)
+
+    terminal.wait_until(pet_heart, "Missing pet heart")
+    capture(terminal, output, name + "-pet", args)
+    terminal.wait_until(lambda: not pet_heart(), "Pet heart did not disappear")
+    terminal.key(b"m")
+    terminal.wait_absent(labels["first_start"])
+    terminal.wait_absent("▀")
+    terminal.wait("v1.19.33")
+    capture(terminal, output, name + "-plain", args)
+    terminal.key(b"M")
+    terminal.wait(labels["first_start"])
+    terminal.wait("▀")
+
+
 def check_install_frame(screen, title, profile):
-    sidebar = sidebar_visible(screen.columns, screen.rows)
-    left, right = (22, screen.columns - 4) if sidebar else (2, screen.columns - 3)
-    width = min(right - left + 1, 72)
-    right = left + width - 1
-    inset = 3 if width == 72 else 2
+    left, right = body_edges(screen)
+    if illustrated(screen):
+        heading, _, _ = check_scene_bounds(screen)
+    else:
+        right = min(right, left + 72)
+        heading = left + (3 if right - left == 72 else 2)
     lines = screen.text().splitlines()
     row = next(y for y, line in enumerate(lines) if title in line)
-    assert SMOKE.cell_width(lines[row].split(title)[0]) == left + inset, lines[row]
+    assert SMOKE.cell_width(lines[row].split(title)[0]) == heading, lines[row]
     if profile != "no-color":
         backgrounds = [cell[1] for cell in screen.styles[row]]
-        assert backgrounds[left - 1] != backgrounds[left] == backgrounds[right] != backgrounds[right + 1], backgrounds
+        if left == 0:
+            assert backgrounds[0] == backgrounds[right - 1] == backgrounds[heading], backgrounds
+        else:
+            assert backgrounds[left - 1] != backgrounds[left] == backgrounds[right - 1] != backgrounds[right], backgrounds
 
 
 def focus_control(terminal, label):
     """Use the real focus order; focused controls may scroll into view."""
     for _ in range(24):
         settle(terminal)
-        if re.search(r"›\s*(?:\[\s*)?" + re.escape(label), terminal.screen.text()):
+        if re.search(FOCUS + re.escape(label), terminal.screen.text()):
             return
         terminal.key(b"\t")
     raise AssertionError("Control is not keyboard accessible: " + label + "\n" + terminal.screen.text())
@@ -90,6 +258,14 @@ def reveal_install_text(terminal, needle, rows_after=0):
     raise AssertionError(f"Cannot scroll to {needle!r}\n{terminal.screen.text()}")
 
 
+def expand_file_details(terminal):
+    if illustrated(terminal.screen):
+        terminal.key(b"d")
+        terminal.wait("geoip.metadb")
+        settle(terminal)
+        assert not illustrated(terminal.screen), terminal.screen.text()
+
+
 def check_group_heading(terminal, labels, ready, *, downloading=False):
     terminal.key(b"\x1b[H")
     phase = labels["downloading"] + " · " if downloading else ""
@@ -107,8 +283,8 @@ def check_group_heading(terminal, labels, ready, *, downloading=False):
         index = next(i for i, line in enumerate(lines) if name in line)
         line = lines[index]
         assert SMOKE.cell_width(line.split(name)[0]) == group_col + 2, line
-        bar_line = index + int(not re.search(r"[▂━─]{3,}", line))
-        match = re.search(r"[▂━─]{3,}", lines[bar_line])
+        bar_line = index + int(not TRACK.search(line))
+        match = TRACK.search(lines[bar_line])
         assert match, lines[bar_line]
         bars.append((bar_line - index, SMOKE.cell_width(lines[bar_line][:match.start()])))
     assert bars[0] == bars[1], bars
@@ -129,7 +305,7 @@ def check_ready_result_files(terminal, labels, output, name, args):
     for filename in files:
         reveal_install_text(terminal, filename)
         line = next(line for line in terminal.screen.text().splitlines() if filename in line)
-        assert "✓" in line and not re.search(r"[▂━─]{3,}", line), line
+        assert "✓" in line and not TRACK.search(line), line
     capture(terminal, output, name + "-result-files", args)
     focus_control(terminal, opened)
     terminal.key(b"\r")
@@ -154,7 +330,7 @@ def check_staged_files(terminal, labels, scenario, language):
         assert re.search(re.escape(filename) + r"[^\n]*" + staged, terminal.screen.text()), terminal.screen.text()
 
 
-def check_installed_core(terminal, labels, profile, status="installed"):
+def check_installed_core(terminal, labels, profile, theme, status="installed"):
     lines = terminal.screen.text().splitlines()
     title = next(line for line in lines if labels["core"] in line)
     assert labels[status] in title and "✓" not in title, title
@@ -162,7 +338,10 @@ def check_installed_core(terminal, labels, profile, status="installed"):
     assert "✓" in lines[row], lines[row]
     if profile != "no-color":
         column = terminal.screen.cells[row].index("✓")
-        green = (0x99, 0xc7, 0x94) if profile == "truecolor" else SMOKE.palette(114)
+        if theme == "light":
+            green = (0x34, 0x6a, 0x3a) if profile == "truecolor" else SMOKE.palette(22)
+        else:
+            green = (0x99, 0xc7, 0x94) if profile == "truecolor" else SMOKE.palette(114)
         assert terminal.screen.styles[row][column][0] == green, terminal.screen.styles[row][column]
 
 
@@ -172,12 +351,12 @@ def check_transfer_metrics(terminal, filename, percent, size, rate, eta=None):
     row = lines[index]
     assert percent in row, row
     if terminal.screen.columns <= 60:
-        assert re.search(r"[▂━─]{3,}", lines[index + 1]), lines[index + 1]
+        assert TRACK.search(lines[index + 1]), lines[index + 1]
         assert size in lines[index + 2] and rate in lines[index + 3], lines[index:index + 4]
         if eta:
             assert eta in lines[index + 3], lines[index + 3]
     elif terminal.screen.columns >= 120:
-        assert re.search(r"[▂━─]{3,}", row) and row.index(percent) < row.index(size) < row.index(rate), row
+        assert TRACK.search(row) and row.index(percent) < row.index(size) < row.index(rate), row
         if eta and terminal.screen.columns >= 160:
             assert row.index(rate) < row.index(eta), row
 
@@ -190,7 +369,7 @@ def visible_tracks(screen):
             if filename not in line:
                 continue
             for row in range(i, min(i + 2, len(lines))):
-                bar = re.search(r"[▂━─]{3,}", lines[row])
+                bar = TRACK.search(lines[row])
                 if bar:
                     tracks[filename] = (row + 1, SMOKE.cell_width(lines[row][:bar.start()]) + 1, len(bar.group()))
                     break
@@ -216,7 +395,9 @@ def check_clock_position(terminal, labels, placement):
     assert len(clocks) == 1, terminal.screen.text()
     row, match = clocks[0]
     columns = terminal.screen.columns
-    right = columns if columns < 38 else columns - (5 if sidebar_visible(columns, terminal.screen.rows) else 4)
+    right = columns if columns < 38 else body_edges(terminal.screen)[1] - 2
+    if illustrated(terminal.screen):
+        _, right, _ = check_scene_bounds(terminal.screen)
     assert SMOKE.cell_width(lines[row][:match.end()]) == right, lines[row]
     if placement == "pinned":
         assert row < 3 and labels["core"] not in terminal.screen.text(), terminal.screen.text()
@@ -227,16 +408,17 @@ def check_clock_position(terminal, labels, placement):
         elif columns >= 80:
             assert row == title_row, terminal.screen.text()
         else:
-            mihomo = next(i for i, line in enumerate(lines) if "Mihomo" in line)
-            assert title_row <= row < mihomo, terminal.screen.text()
+            first_file = next(i for i, line in enumerate(lines) if "Mihomo" in line or "geoip.metadb" in line)
+            assert title_row <= row < first_file, terminal.screen.text()
     return row
 
 
 def words(language):
-    return ({"overview": "概览", "core": "内核状态", "install_title": "Mihomo 内核", "absent": "未安装", "stopped": "已停止", "network_card": "网络设置",
+    return ({"overview": "概览", "core": "内核状态", "install_title": "Mihomo 内核", "absent": "未安装", "stopped": "已停止", "network_card": "代理设置",
              "install": "下载并安装", "elapsed": "已用时", "cancelled": "已取消安装",
              "installed": "已安装", "downloading": "下载中", "ready": "已就绪", "missing": "部分订阅规则", "timeout": "连接超时",
              "profiles": "订阅", "quit": "q 退出", "details": "显示详情",
+             "profile_guide": "在上方粘贴订阅链接", "first_start": "首次启动",
              "source": "内核来源", "specific": "指定版本", "identifier": "版本标签",
              "local": "本地文件", "path": "可执行文件绝对路径", "configure": "配置下载方式",
              "network": "下载方式", "prefix": "加速地址",
@@ -249,10 +431,11 @@ def words(language):
              "url": "订阅链接或本地文件路径", "conflict": "启动端口冲突", "manual_port": "手动修改",
              "start_port": "使用该端口启动", "cancel": "取消"}
             if language == "zh-Hans" else
-            {"overview": "Overview", "core": "Core Status", "install_title": "Mihomo core", "absent": "Not installed", "stopped": "Stopped", "network_card": "Network Settings",
+            {"overview": "Overview", "core": "Core Status", "install_title": "Mihomo core", "absent": "Not installed", "stopped": "Stopped", "network_card": "Proxy Settings",
              "install": "Download and install", "elapsed": "Elapsed", "cancelled": "Installation canceled.",
              "installed": "Installed", "downloading": "Downloading", "ready": "Ready", "missing": "Some subscription rules", "timeout": "Connection timed out",
              "profiles": "Profiles", "quit": "q Quit", "details": "Show details",
+             "profile_guide": "Paste a URL or enter", "first_start": "First start",
              "source": "Core source", "specific": "Specific version", "identifier": "Version tag",
              "local": "Local file", "path": "Absolute executable path", "configure": "Configure download method",
              "network": "Download method", "prefix": "Acceleration URL",
@@ -400,8 +583,11 @@ def exercise_options(terminal, output, name, labels, args):
     terminal.key(b"\x1b[F")
     terminal.key(b"\r")
     terminal.wait(labels["path"])
-    terminal.key(b"/opt/mihomo")
-    terminal.wait("/opt/mihomo")
+    # The editor owns both cases of all five setup shortcuts.
+    terminal.key(b"/opt/")
+    for letter in "lLsSmMzZdD":
+        terminal.key(letter.encode())
+    terminal.wait("/opt/lLsSmMzZdD")
     terminal.wait_absent(labels["identifier"])
     capture(terminal, output, name + "-local", args)
     # Both inputs are drafts. Leave input editing before the shared page
@@ -455,13 +641,13 @@ def exercise_first_install(terminal, output, name, labels, args, report, scenari
     terminal.wait(labels["import"])
     settle(terminal)
     screen = terminal.screen.text()
-    assert re.search(r"›\s*(?:\[\s*)?" + re.escape(labels["import"]), screen), screen
+    assert re.search(FOCUS + re.escape(labels["import"]), screen), screen
     middle = labels["start"]
     assert screen.index(labels["view"]) < screen.index(middle) < screen.index(labels["import"]), screen
     capture(terminal, output, name + "-result", args)
     terminal.key(b"\x1b[Z")
     settle(terminal)
-    assert re.search(r"›\s*(?:\[\s*)?" + re.escape(middle), terminal.screen.text()), terminal.screen.text()
+    assert re.search(FOCUS + re.escape(middle), terminal.screen.text()), terminal.screen.text()
     if scenario == "start-port":
         assert "127.0.0.1:7897" not in screen and labels["conflict"] not in screen, screen
         terminal.key(b"\r")
@@ -472,7 +658,7 @@ def exercise_first_install(terminal, output, name, labels, args, report, scenari
         terminal.wait(labels["start_port"])
         settle(terminal)
         screen = terminal.screen.text()
-        assert re.search(r"›\s*(?:\[\s*)?" + re.escape(labels["cancel"]), screen), screen
+        assert re.search(FOCUS + re.escape(labels["cancel"]), screen), screen
         capture(terminal, output, name + "-conflict", args)
         terminal.key(b"\r")
         terminal.wait_absent(labels["conflict"])
@@ -480,20 +666,29 @@ def exercise_first_install(terminal, output, name, labels, args, report, scenari
         focus_control(terminal, labels["view"])
         terminal.key(b"\r")
     elif scenario == "import":
+        art = illustrated(terminal.screen)
         terminal.key(b"\t")
         terminal.key(b"\r")
         terminal.wait(labels["url"])
+        if sidebar_visible(terminal.screen.columns, terminal.screen.rows):
+            terminal.wait_until(lambda: terminal.screen.find_text(labels["overview"], last_column=20),
+                                "The subscription page did not restore the sidebar")
+        if art and terminal.screen.columns >= 60 and terminal.screen.rows >= 20:
+            terminal.wait(labels["profile_guide"])
+            assert "▀" in terminal.screen.text(), terminal.screen.text()
         capture(terminal, output, name + "-input", args)
         terminal.key(b"/tmp/onboarding-subscription.yaml")
         # A narrow input scrolls to the end. The fixture checks the complete submitted path.
         terminal.wait("subscription.yaml")
         terminal.key(b"\r\r")  # Both submissions precede the validation result.
+        capture(terminal, output, name + "-importing", args)
         Path(str(report) + ".import").touch()
         terminal.wait("First subscription")
         capture(terminal, output, name + "-imported", args)
         expected["imports"] = 1
         terminal.key(b"1")
         terminal.wait(labels["stopped"])
+        terminal.wait_absent(labels["first_start"])
     else:
         focus_control(terminal, labels["view"])
         terminal.key(b"\r")
@@ -506,10 +701,13 @@ def run(binary, output, language, profile, sizes, args, scenario):
         home = Path(temporary) / "lazyclash"
         for columns, rows in sizes:
             name = "%s-%s-%sx%s-%s" % (language, profile, columns, rows, scenario)
+            if args.theme == "light":
+                name += "-light"
             report = Path(temporary) / (name + "-calls.json")
             if args.test_binary:
                 environment = {"LAZYCLASH_INSTALL_PTY_REPORT": str(report),
                                "LAZYCLASH_INSTALL_PTY_SCENARIO": scenario,
+                               "LAZYCLASH_INSTALL_PTY_THEME": args.theme,
                                "LAZYCLASH_INSTALL_PTY_LANGUAGE": language}
                 terminal = SMOKE.Terminal.fixture(
                     binary, "TestInstallFlowPTYFixture", environment=environment, language=language,
@@ -521,8 +719,28 @@ def run(binary, output, language, profile, sizes, args, scenario):
                 terminal.screen = StyledScreen(columns, rows)
             expected = {"checks": 1, "resolves": 0, "prepares": 0, "installs": 0, "starts": 0, "imports": 0}
             try:
+                if (args.test_binary and scenario == "phases" and profile != "no-color"
+                        and ((columns, rows) in SIZES or (columns, rows) == (239, 54))):
+                    # A slow PTY can coalesce the opening with the card.
+                    # Capture the full lake if we receive it before the rise.
+                    screen = terminal.screen
+
+                    def lake_visible():
+                        return ("▀" in "".join(screen.cells[-1]) and
+                                screen.styles[-1][-1][1] != DEFAULT_STYLE[1])
+
+                    terminal.wait_until(lambda: lake_visible() or labels["install_title"] in screen.text(),
+                                        "The opening did not reach the lake or setup card")
+                    if lake_visible():
+                        assert labels["overview"] not in screen.text() and labels["install_title"] not in screen.text()
+                        save_snapshot(terminal, output, name + "-lake", args)
                 terminal.wait(labels["install_title"])
                 terminal.wait(labels["absent"])
+                # The title and controls scroll into view before the card
+                # settles. The last row of hints is the final part to arrive.
+                expected_hint = "Enter" if columns < 54 else labels["quit"]
+                terminal.wait_until(lambda: expected_hint in "".join(terminal.screen.cells[-1]),
+                                    f"Setup did not reach its final row with {expected_hint}")
                 if scenario == "unsupported":
                     terminal.wait("Linux")
                 elif scenario in ("check-retry", "check-local", "pinned"):
@@ -549,8 +767,9 @@ def run(binary, output, language, profile, sizes, args, scenario):
                 screen = terminal.screen.text()
                 if labels["network_card"] in screen:
                     raise AssertionError("Fresh overview displayed an installed-only card")
-                if labels["quit"] not in screen.splitlines()[-1]:
-                    raise AssertionError("Quit hint is not in the final terminal row")
+                # The compact footer keeps the focused action ahead of global hints.
+                if expected_hint not in screen.splitlines()[-1]:
+                    raise AssertionError(f"{expected_hint} hint is not in the final terminal row")
                 if scenario in FIRST_INSTALL_CASES:
                     exercise_first_install(terminal, output, name, labels, args, report, scenario, expected)
                 elif scenario == "options":
@@ -588,7 +807,9 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         capture(terminal, output, name + "-retried", args)
                         focus_control(terminal, labels["install"])
                     if scenario == "phases":
+                        exercise_install_language(terminal, output, name, language, args)
                         focus_control(terminal, labels["install"])
+                        exercise_scene(terminal, output, name, labels, profile, args)
                         terminal.key(b"\r")
                     else:
                         terminal.click_text(labels["install"])
@@ -596,6 +817,16 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     # Verify the default viewport before any Home or scrolling.
                     terminal.wait("60%")
                     settle(terminal)
+                    summary = illustrated(terminal.screen)
+                    if summary:
+                        screen = terminal.screen.text()
+                        for item in ("Mihomo", "12.0 / 20.0 MiB", "2.0 MiB/s", "下载速度" if language == "zh-Hans" else "Download speed"):
+                            assert item in screen, screen
+                        assert "geoip.metadb" not in screen and "▀" in screen, screen
+                        summary_edges = body_edges(terminal.screen)
+                        summary_clock = check_clock_position(terminal, labels, "header")
+                        capture(terminal, output, name + "-download-summary", args)
+                        expand_file_details(terminal)
                     check_transfer_metrics(terminal, "Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MiB/s")
                     check_group_heading(terminal, labels, 0)
                     download_heading = labels["core"] + "  · " + labels["downloading"]
@@ -628,9 +859,25 @@ def run(binary, output, language, profile, sizes, args, scenario):
                                       else ("Extracting", "Checking executable", "Installing"))
                             for stage, label in zip(("extract", "verify", "deploy"), titles):
                                 terminal.wait(label)
+                                # A PTY read may end after the title, before the archive row.
+                                staged = "已下载" if language == "zh-Hans" else "Downloaded"
+                                terminal.wait(staged)
+                                archive = next(line for line in terminal.screen.text().splitlines() if "Mihomo" in line)
+                                assert "✓" not in archive and staged in archive, archive
                                 capture(terminal, output, name + "-" + stage, args)
                                 assert visible_tracks(terminal.screen) == tracks, terminal.screen.text()
                                 assert check_clock_position(terminal, labels, "header") == clock_row
+                                if summary and stage in ("verify", "deploy"):
+                                    terminal.key(b"D")
+                                    terminal.wait(labels["first_start"])
+                                    terminal.wait_absent("geoip.metadb")
+                                    terminal.wait(label)
+                                    terminal.wait(staged)
+                                    settle(terminal)
+                                    assert check_clock_position(terminal, labels, "header") == summary_clock, terminal.screen.text()
+                                    capture(terminal, output, name + "-" + stage + "-summary", args)
+                                    if stage == "verify":
+                                        expand_file_details(terminal)
                                 Path(str(report) + "." + stage).touch()
                         if scenario in ("resume", "restart"):
                             terminal.wait("Mihomo 安装包下载中断" if language == "zh-Hans" else "Mihomo package download interrupted")
@@ -645,8 +892,16 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             Path(str(report) + ".retry").touch()
                         terminal.key(b"\x1b[H")
                         terminal.wait("75%")
+                        if scenario == "phases" and summary:
+                            terminal.wait(labels["first_start"])
+                            settle(terminal)
+                            assert body_edges(terminal.screen) == summary_edges, terminal.screen.text()
+                            assert check_clock_position(terminal, labels, "header") == summary_clock, terminal.screen.text()
+                        if illustrated(terminal.screen):
+                            capture(terminal, output, name + "-geodata-summary", args)
+                            expand_file_details(terminal)
                         check_group_heading(terminal, labels, 0, downloading=True)
-                        check_installed_core(terminal, labels, profile)
+                        check_installed_core(terminal, labels, profile, args.theme)
                         assert check_clock_position(terminal, labels, "header") == clock_row
                         if scenario == "phases":
                             assert visible_tracks(terminal.screen) == tracks, terminal.screen.text()
@@ -718,7 +973,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             terminal.key(b"\x1b[F")
                             terminal.wait("50%")
                             check_group_heading(terminal, labels, 0, downloading=True)
-                            check_installed_core(terminal, labels, profile)
+                            check_installed_core(terminal, labels, profile, args.theme)
                             terminal.key(b"\x1b[F")
                             terminal.wait("50%")
                             capture(terminal, output, name + "-geodata-remaining", args)
@@ -758,7 +1013,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             terminal.key(b"\x1b[H")
                             terminal.wait(labels["core"])
                         check_clock_position(terminal, labels, "header")
-                        check_installed_core(terminal, labels, profile, "stopped")
+                        check_installed_core(terminal, labels, profile, args.theme, "stopped")
                         if scenario == "partial":
                             reveal_install_text(terminal, labels["timeout"])
                             reveal_install_text(terminal, "2.0 / 8.0 MiB")
@@ -794,6 +1049,15 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             Path(str(report) + ".start").touch()
                             expected["starts"] = 2 if scenario == "start-retry" else 1
                             terminal.wait(labels["running"])
+                            terminal.wait_absent(labels["view"])
+                            # Folded navigation leaves a 46x15 body from 50x18.
+                            if profile != "no-color" and columns >= 50 and rows >= 18:
+                                terminal.wait("▀")
+                                terminal.wait(labels["network_card"])
+                                capture(terminal, output, name + "-awake", args)
+                                terminal.wait_absent("▀")
+                            else:
+                                assert "▀" not in terminal.screen.text(), terminal.screen.text()
                         else:
                             focus_control(terminal, labels["view"])
                             terminal.key(b"\r")
@@ -807,7 +1071,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         terminal.wait("v1.19.33")
                         capture(terminal, output, name + "-cancelled", args)
                 uninstalled = scenario in ("options", "cancel", "check-local", "unsupported", "result-sync")
-                terminal.wait(labels["install_title" if uninstalled else "core"])
+                terminal.wait(labels["install_title"] if uninstalled else labels["network_card"])
                 capture(terminal, output, name + "-overview", args)
                 terminal.key(b"3")
                 terminal.wait(labels["profiles"])
@@ -838,6 +1102,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--test-binary", action="store_true", help="Use an opt-in TUI test binary with in-memory install/check fixture; no real network, core or service")
+    parser.add_argument("--theme", choices=["light", "dark"], default="dark", help="Initial theme for the test fixture (default: dark)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append", help="Repeat to select languages; default: both")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append", help="Repeat to select capabilities; default: all")
     parser.add_argument("--size", action="append", help="Repeat COLSxROWS; default: 160x45,120x32,80x24,60x20,120x18")
@@ -857,6 +1122,8 @@ def run_suite(args, parser):
         except ValueError:
             parser.error("--size must be COLSxROWS with both dimensions at least 12")
     configure_fonts(parser, args)
+    if not args.test_binary and args.theme != "dark":
+        parser.error("selecting the light theme requires --test-binary")
     default_scenario = "unsupported" if not args.test_binary and sys.platform != "linux" else "cancel"
     if not args.test_binary and any(scenario != default_scenario for scenario in args.scenario or []):
         parser.error(f"the product binary on this platform supports --scenario {default_scenario}")

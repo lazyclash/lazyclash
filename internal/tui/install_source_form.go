@@ -19,6 +19,16 @@ type installSourceForm struct {
 	model       *Model
 	width       int
 	inline, dim bool
+	compact     bool // The illustrated overview can wrap only the action.
+}
+
+const localPathExample = "/usr/local/bin/mihomo"
+
+func (f installSourceForm) minFieldWidths() (int, int) {
+	if f.model.wizard.localMode {
+		return f.model.installLabelWidth("dashboard.setup.file") + 3, ansi.StringWidth(localPathExample) + 7
+	}
+	return 21, 19
 }
 
 func (f installSourceForm) render(action layout.Block) layout.Block {
@@ -29,15 +39,14 @@ func (f installSourceForm) render(action layout.Block) layout.Block {
 	}
 
 	const gap = 1
-	const localPathExample = "/usr/local/bin/mihomo"
 	space := f.width - gap
 	if len(action.Lines) > 0 {
 		space -= ansi.StringWidth(action.Lines[0]) + gap
 	}
-	minSource, minRoute := 21, 19
-	if w.localMode {
-		minSource = ansi.StringWidth(m.tr("dashboard.setup.file")) + 3
-		minRoute = ansi.StringWidth(localPathExample) + 7
+	minSource, minRoute := f.minFieldWidths()
+	wrapAction := f.compact && space < minSource+minRoute && f.width-gap >= minSource+minRoute
+	if wrapAction {
+		space = f.width - gap
 	}
 	stack := space < minSource+minRoute
 	sourceWidth, routeWidth := f.width, f.width
@@ -77,21 +86,12 @@ func (f installSourceForm) render(action layout.Block) layout.Block {
 		body.Blank()
 		body.Append(routeField)
 		body.Append(f.routeAddress(f.width))
-		if len(action.Lines) > 0 {
-			body.Blank()
-			offset := max(0, f.width-ansi.StringWidth(action.Lines[0]))
-			for i := range action.Targets {
-				action.Targets[i].X += offset
-			}
-			action.Lines[0] = layout.Pair("", action.Lines[0], f.width)
-			body.Append(action)
-		}
 	} else {
-		if f.inline {
+		if f.inline && !wrapAction {
 			body.Blank()
 		}
 		columns := []layout.Block{sourceField, routeField}
-		if len(action.Lines) > 0 {
+		if len(action.Lines) > 0 && !wrapAction {
 			button := layout.Block{Lines: []string{""}}
 			button.Append(action)
 			columns = append(columns, button)
@@ -105,6 +105,15 @@ func (f installSourceForm) render(action layout.Block) layout.Block {
 			}
 			body.Append(components.Join(gap, tagField, address))
 		}
+	}
+	if (stack || wrapAction) && len(action.Lines) > 0 {
+		body.Blank()
+		offset := max(0, f.width-ansi.StringWidth(action.Lines[0]))
+		for i := range action.Targets {
+			action.Targets[i].X += offset
+		}
+		action.Lines[0] = layout.Pair("", action.Lines[0], f.width)
+		body.Append(action)
 	}
 	if path := strings.TrimSpace(w.local.Value()); w.localMode && path != "" && !filepath.IsAbs(path) {
 		body.Lines = append(body.Lines, strings.Split(layout.Wrap(theme.Render(m.tr("dashboard.setup.pathHint"), theme.Muted, f.surface(), f.dim), f.width), "\n")...)
@@ -128,9 +137,9 @@ func (f installSourceForm) surface() string {
 
 func (f installSourceForm) buttonOptions(id string) components.ButtonOptions {
 	m := f.model
-	focus := m.wizard.focus
+	focus := m.dialogPointer.Keyboard(m.wizard.focus)
 	if f.inline {
-		focus = m.focus
+		focus = m.pagePointer.Keyboard(m.focus)
 	}
 	return components.ButtonOptions{Surface: f.surface(), Focused: focus == id, Hovered: m.hover == id,
 		Disabled: m.quitting || m.busy && (!f.inline || m.job != "check-update"), Plain: m.buttonPlain(), Dim: f.dim}
@@ -161,7 +170,7 @@ func (f installSourceForm) downloadMethod(width int) layout.Block {
 	options := f.buttonOptions("network")
 	options.Kind = components.ButtonModalSecondary
 	method := layout.Crop(m.wizardSourceName(m.wizard.cfg), width-6)
-	face := components.Button(method+" ❯", options)
+	face := components.ButtonWithin(width, method+" ❯", options)
 	b := layout.Block{Lines: []string{face}}
 	if !options.Disabled {
 		b.Targets = []layout.Region{{ID: "network", W: ansi.StringWidth(face), H: 1}}
@@ -172,16 +181,17 @@ func (f installSourceForm) downloadMethod(width int) layout.Block {
 func (f installSourceForm) field(action string, input textinput.Model, width int) layout.Block {
 	id := f.id(action)
 	options := f.buttonOptions(id)
+	focus := f.model.wizard.focus
+	if f.inline {
+		focus = f.model.focus
+	}
+	options.Focused = focus == id
 	if options.Focused && !options.Disabled {
 		input.Focus()
 	} else {
 		input.Blur()
 	}
 	surface := theme.FilledFieldSurface(options.Hovered, options.Disabled)
-	focus := f.model.wizard.focus
-	if f.inline {
-		focus = f.model.focus
-	}
 	b := components.Input(input, components.InputOptions{
 		ID: id, ClearID: id + ".clear", ClearHovered: f.model.hover == id+".clear", ClearFocused: focus == id+".clear",
 		Width: min(width, components.MaxInputWidth), Surface: surface, Focused: options.Focused,

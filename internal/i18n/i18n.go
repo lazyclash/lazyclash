@@ -20,6 +20,11 @@ const (
 	Auto    = "auto"
 	English = "en"
 	Chinese = "zh-Hans"
+
+	// Always show language names in their own language, even if the
+	// surrounding interface is in a language the user cannot read.
+	EnglishName = "English"
+	ChineseName = "简体中文"
 )
 
 //go:embed locales/*.json

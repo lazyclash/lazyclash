@@ -262,7 +262,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 					t.Fatalf("normal built-in running strategy missing %q", label)
 				}
 			}
-			if name := profileview.Name(m.snapshot, m.snapshot.Applied, m.locale); name != m.tr("profiles.none_selected") {
+			if name := profileview.Name(&m.snapshot, m.snapshot.Applied, m.locale); name != m.tr("profiles.none_selected") {
 				t.Fatal("starting the core should preserve the empty subscription selection")
 			}
 		})

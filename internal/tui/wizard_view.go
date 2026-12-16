@@ -18,6 +18,7 @@ import (
 
 type wizardButton struct{ ID, Label string }
 type wizardDocument struct {
+	pointer  components.PointerFocus
 	locale   i18n.Localizer
 	lines    []string
 	targets  []layout.Region
@@ -61,47 +62,30 @@ func (d *wizardDocument) label(s string) {
 }
 func (d *wizardDocument) control(id, label, focused string) {
 	blocked := d.disabled != nil && d.disabled(id)
-	if id != "reinstall" {
-		kind := components.ButtonModalSecondary
-		if id == "details" || id == "url-preview" || strings.HasPrefix(id, "terminal.copy") {
-			kind = components.ButtonText
-		}
-		value := components.Button(label, components.ButtonOptions{
-			Kind: kind, Surface: modalBackground, Focused: id == focused, Hovered: id == d.hover,
-			Disabled: blocked && !d.busy, Busy: blocked && d.busy, Plain: d.plain,
-		})
-		y := len(d.lines)
-		d.lines = append(d.lines, layout.Crop(value, d.width))
-		if !blocked {
-			d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: min(d.width, ansi.StringWidth(value)), H: 1})
-		}
-		return
+	kind := components.ButtonModalSecondary
+	if id == "details" || id == "url-preview" {
+		kind = components.ButtonText
 	}
-	prefix := "  "
-	color, background := theme.Foreground, modalBackground
-	if strings.HasPrefix(label, "[x]") {
-		color, background = theme.SelectionForeground, theme.SelectionBackground
-	}
-	if id == focused {
-		prefix = "› "
-		color, background = theme.Focus, modalBackground
-	}
+	value := components.ButtonWithin(d.width, label, components.ButtonOptions{
+		Kind: kind, Surface: modalBackground, Focused: id == d.pointer.Keyboard(focused), Hovered: id == d.hover,
+		Disabled: blocked && !d.busy, Busy: blocked && d.busy, Plain: d.plain,
+	})
 	y := len(d.lines)
-	value := prefix + label
-	if id == d.hover && id != focused {
-		background = theme.HoverBackground
-		value = lipgloss.NewStyle().Underline(true).Render(value)
-	}
-	if blocked {
-		color, background = theme.Disabled, modalBackground
-		value += d.tr("wizard.busy_suffix")
-	}
-	d.line(theme.Render(value, color, background, false))
+	d.lines = append(d.lines, layout.Crop(value, d.width))
 	if !blocked {
-		d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: d.width, H: len(d.lines) - y})
+		d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: min(d.width, ansi.StringWidth(value)), H: 1})
 	}
 }
-func (d *wizardDocument) field(id, label string, input *textinput.Model, focus string) {
+
+func (m *Model) reinstallRow(d *wizardDocument, label string) {
+	mark := "[ ] "
+	if m.wizard.reinstall {
+		mark = "[x] "
+	}
+	m.modalChoiceRow(d, "reinstall", label, m.wizard.focus, mark, "")
+}
+
+func (d *wizardDocument) field(id, label, rule string, input *textinput.Model, focus string) {
 	labelColor := theme.Muted
 	if input.Err != nil {
 		labelColor = theme.Error
@@ -110,7 +94,13 @@ func (d *wizardDocument) field(id, label string, input *textinput.Model, focus s
 	if len(d.lines) > 0 && d.lines[len(d.lines)-1] != "" {
 		d.space()
 	}
-	d.line(theme.Render(label, labelColor, modalBackground, false))
+	width := min(d.width, components.MaxInputWidth)
+	heading := theme.Render(label, labelColor, modalBackground, false)
+	var below string
+	if rule != "" {
+		heading, below = fieldRule(heading, rule, width)
+	}
+	d.line(heading)
 	if id == focus {
 		if !input.Focused() {
 			input.Focus()
@@ -118,7 +108,6 @@ func (d *wizardDocument) field(id, label string, input *textinput.Model, focus s
 	} else if input.Focused() {
 		input.Blur()
 	}
-	width := min(d.width, components.MaxInputWidth)
 	*input = components.PrepareInput(*input, components.InputTextWidth(width, 0, true), modalBackground, input.Err != nil)
 	blocked := d.disabled != nil && d.disabled(id)
 	clearGlyph := ""
@@ -132,7 +121,9 @@ func (d *wizardDocument) field(id, label string, input *textinput.Model, focus s
 		d.targets = append(d.targets, hit)
 	}
 	d.lines = append(d.lines, field.Lines...)
-	d.space()
+	if below != "" && input.Err == nil {
+		d.line(below)
+	}
 }
 func checkColor(status string) string {
 	switch status {
@@ -280,7 +271,7 @@ func (m *Model) wizardSourceDocument(d wizardDocument, title string) (wizardDocu
 
 func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
-	d := wizardDocument{locale: m.locale, width: max(1, width), hover: m.hover, plain: m.buttonPlain(), busy: m.busy, disabled: m.wizardControlDisabled}
+	d := wizardDocument{pointer: m.dialogPointer, locale: m.locale, width: max(1, width), hover: m.hover, plain: m.buttonPlain(), busy: m.busy, disabled: m.wizardControlDisabled}
 	title := m.tr("wizard.title")
 	if w.upgrading {
 		title = m.tr("core_update.title")
@@ -340,11 +331,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			d.line(theme.Render(layout.Clean(m.localizeDetail(s)), theme.Warning, modalBackground, false))
 		}
 		if p.ExistingVersion != "" && p.ExistingVersion == p.Release.Version {
-			mark := "[ ]"
-			if w.reinstall {
-				mark = "[x]"
-			}
-			d.control("reinstall", mark+m.tr("wizard.reinstall"), w.focus)
+			m.reinstallRow(&d, m.tr("wizard.reinstall"))
 		}
 		d.space()
 		d.control("network", m.tr("wizard.network.title"), w.focus)
@@ -389,8 +376,9 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			d.pair(m.tr("wizard.speed"), m.wizardByteSize(int64(w.progress.BytesPerSecond))+"/s")
 			if w.progress.Total > 0 {
 				count := min(36, max(1, width-4))
-				filled := int(min(float64(count), float64(w.progress.Downloaded)*float64(count)/float64(w.progress.Total)))
-				d.line(theme.Render(strings.Repeat("━", filled), theme.Info, modalBackground, false) + theme.Render(strings.Repeat("─", count-filled), theme.Border, modalBackground, false))
+				bar := m.downloadBar(count, modalBackground, components.ProgressThin)
+				bar.EmptyColor = theme.Border
+				d.line(bar.ViewAs(float64(w.progress.Downloaded) / float64(w.progress.Total)))
 			} else {
 				d.line(m.spinner.View() + m.tr("wizard.download_unknown"))
 			}
@@ -480,6 +468,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	}
 	if boxW < 24 || boxH < 10 {
 		w.controls = nil
+		w.resizeNotice = true
 		if m.menu.SelectOpen(replacementSourceID) {
 			m.menu.Dismiss()
 		}
@@ -502,10 +491,21 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 		}
 		return surface.Render(base), nil
 	}
+	if w.resizeNotice {
+		// Resume a destructive review at its safe exit after the notice.
+		w.resizeNotice = false
+		switch w.focus {
+		case "confirm-removal":
+			w.focus = "cancel"
+		case "upgrade", "install":
+			w.focus = "back"
+		}
+	}
 	innerW := boxW - 2*components.DialogInset
 	doc, buttons, title := m.wizardDocument(innerW)
 	footer := m.wizardFooter(buttons, innerW)
 	footerH := len(footer.Lines)
+	maxHeight := boxH
 	if modal {
 		padding := 7
 		if singleTitle {
@@ -521,6 +521,13 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 		}
 	} else if singleTitle {
 		bodyY = 4
+	}
+	// The compact review already has room above the footer. Use that
+	// space first and grow the dialog only if the full review still fits.
+	if w.step == stepConfirm && !w.networkOpen {
+		fixed := bodyY + footerH + 2
+		doc.spaceControlRows(maxHeight-fixed-len(doc.lines), false)
+		boxH = min(maxHeight, max(boxH, fixed+len(doc.lines)))
 	}
 	bodyH := max(1, boxH-bodyY-footerH-2)
 	w.controls = nil
@@ -569,9 +576,9 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 		surface.Put(components.DialogInset, 2, theme.Render(layout.Crop(step, innerW), theme.Muted, modalBackground, false))
 		surface.Divider(3)
 	}
-	for i := 0; i < bodyH && w.scroll+i < len(doc.lines); i++ {
-		surface.Put(components.DialogInset, bodyY+i, layout.Pad(doc.lines[w.scroll+i], innerW))
-	}
+	bounds := layout.Region{X: components.DialogInset, Y: bodyY, W: innerW, H: bodyH}
+	lines := doc.lines[w.scroll:min(len(doc.lines), w.scroll+bodyH)]
+	m.putModalBody(surface, bounds, lines, doc.targets, doc.pointer.Keyboard(w.focus), w.scroll)
 	var hits []layout.Region
 	for _, r := range doc.targets {
 		r.X += components.DialogInset
@@ -584,7 +591,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	surface.Divider(footerY - 1)
 	hits = append(hits, surface.PutBlock(components.DialogInset, footerY, footer)...)
 	if len(doc.lines) > bodyH {
-		surface.Put(boxW-components.DialogInset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
+		surface.Put(boxW-components.DialogInset, bodyY+bodyH-1, theme.Render(components.IconScrollBoth, theme.Info, modalBackground, false))
 	}
 	screen := surface.Render(base)
 	if m.menu.SelectOpen(replacementSourceID) {

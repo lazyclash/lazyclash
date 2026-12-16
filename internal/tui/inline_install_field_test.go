@@ -15,7 +15,7 @@ import (
 
 func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 	const width = 27
-	source := components.Select{Items: []components.MenuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", FieldFace: true}
+	source := components.Select{Items: []components.MenuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", Layout: components.SelectField}
 	field, hit := source.Render("setup.version", components.ButtonOptions{}, false, width)
 	if hit.W != width || hit.H != 1 || !strings.HasSuffix(ansi.Strip(field), "▾ ") {
 		t.Fatalf("source field does not fill its column: %q %+v", field, hit)
@@ -52,6 +52,10 @@ func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 	uncolored, _ := source.Render("setup.version", components.ButtonOptions{Plain: true, Focused: true}, true, width)
 	if s := ansi.Strip(uncolored); s[0] != '[' || !strings.HasSuffix(s, "▴]") {
 		t.Fatalf("expanded plain selector lost its boundaries or chevron: %q", ansi.Strip(uncolored))
+	}
+	plain := components.Input(input, components.InputOptions{ID: "setup.local", ClearID: "setup.local.clear", FieldFace: true, Width: width, Focused: true, Plain: true})
+	if s := ansi.Strip(plain.Lines[0]); !strings.HasPrefix(s, "[›/tmp/mihomo") || !strings.HasSuffix(s, "]") || plain.Targets[0] != editor.Targets[0] {
+		t.Fatalf("focused plain input lost its brackets or moved the clear action: %q", s)
 	}
 	_, hit = source.Render("setup.version", components.ButtonOptions{Disabled: true}, false, width)
 	if hit.ID != "" {

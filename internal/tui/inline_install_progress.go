@@ -7,12 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/progress"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -28,6 +27,7 @@ type installFile struct {
 
 type installTransfers struct {
 	files                       []installFile
+	rates                       installRates
 	geoStarted, archiveComplete bool
 	started, stopped            time.Time
 	previous                    time.Duration
@@ -91,6 +91,7 @@ func (s installTransfers) observe(p download.Progress, now time.Time) installTra
 			return s
 		}
 	case "download":
+		s.rates = s.rates.observe(p, now)
 	case "extract", "verify", "done":
 		s.archiveComplete = true
 		return s
@@ -165,8 +166,14 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 	}
 	done := w.step == stepResult
 	outcome := f.FileStatus
-	if core && w.err == "" && (w.coreInstalled() || w.transfers.archiveComplete && !local) {
-		outcome = download.FileComplete
+	if core && w.err == "" {
+		switch {
+		case w.coreInstalled():
+			outcome = download.FileComplete
+		case w.transfers.archiveComplete && !local:
+			// The release can finish before configuration and service registration.
+			outcome = download.FileStaged
+		}
 	}
 	if geo := w.result.GeoData; !core && done && geo != nil {
 		final := geo.FileStatus(name)
@@ -262,7 +269,15 @@ type installTransferGrid struct {
 	nameWidth, stateWidth, sizeWidth, rateWidth int
 	narrow, remote                              bool
 	etaWidth                                    int
-	bar                                         progress.Model
+	bar                                         components.Progress
+}
+
+func (m *Model) installTransferStateWidth() int {
+	return max(6, ansi.StringWidth(m.tr("dashboard.setup.interrupted")),
+		ansi.StringWidth(m.tr("dashboard.setup.notStarted")),
+		ansi.StringWidth(m.tr("dashboard.setup.transferStaged")),
+		ansi.StringWidth(m.tr("dashboard.setup.transferWaiting")),
+		ansi.StringWidth(m.tr("dashboard.setup.receiving")))
 }
 
 func newInstallTransferGrid(d *inlineInstallDocument, rows []installTransferRow, remote bool) installTransferGrid {
@@ -270,12 +285,11 @@ func newInstallTransferGrid(d *inlineInstallDocument, rows []installTransferRow,
 	// cell contents, never the track width or the choice of stacked layout.
 	g := installTransferGrid{
 		nameWidth: 12, sizeWidth: len("1023.9 KiB / 1023.9 MiB"), rateWidth: len("1023.9 KiB/s"),
-		stateWidth: max(6, ansi.StringWidth(d.model.tr("dashboard.setup.interrupted")),
-			ansi.StringWidth(d.model.tr("dashboard.setup.notStarted"))),
-		remote: remote,
+		stateWidth: d.model.installTransferStateWidth(), remote: remote,
 	}
 	for _, r := range rows {
 		g.nameWidth = max(g.nameWidth, ansi.StringWidth(r.name))
+		g.stateWidth = max(g.stateWidth, ansi.StringWidth(r.state))
 	}
 	contentWidth := d.width - len(installFileIndent)
 	barWidth := contentWidth - g.nameWidth - g.stateWidth - g.sizeWidth - 3*len(installColumnGap)
@@ -291,18 +305,32 @@ func newInstallTransferGrid(d *inlineInstallDocument, rows []installTransferRow,
 	if g.narrow {
 		barWidth = contentWidth
 	}
-	fill, track := '▂', '▂'
-	if d.model.lowColor() {
-		fill, track = '━', '─'
-	}
-	g.bar = progress.New(progress.WithWidth(max(1, barWidth)), progress.WithoutPercentage(), progress.WithFillCharacters(fill, track))
-	g.bar.EmptyColor = lipgloss.Color(theme.Divider)
+	g.bar = d.model.downloadBar(max(1, barWidth), theme.Panel, components.ProgressStrip)
 	return g
 }
 
+// A task has a prominent rounded track when the terminal can draw it.
+// Existing inline and dialog layouts choose their own fallback.
+func (m *Model) downloadBar(width int, surface string, fallback components.ProgressStyle) components.Progress {
+	style := fallback
+	if m.lowColor() {
+		style = components.ProgressThin
+	} else if m.switchGlyphs.capsule() {
+		style = components.ProgressRounded
+	}
+	return components.Progress{Style: style, Width: width, Surface: surface, FullColor: theme.Info, EmptyColor: theme.Divider}
+}
+
+func (r installTransferRow) progress(bar components.Progress) string {
+	bar.FullColor = r.meterColor
+	if r.ready {
+		bar.FullColor = theme.Success
+	}
+	return bar.ViewAs(r.fraction)
+}
+
 func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTransferRow) {
-	g.bar.FullColor = lipgloss.Color(r.meterColor)
-	meter := g.bar.ViewAs(r.fraction)
+	meter := r.progress(g.bar)
 	status := theme.Render(r.state, r.stateColor, theme.Panel, false)
 	width := max(1, d.width-len(installFileIndent))
 	detail := r.detail

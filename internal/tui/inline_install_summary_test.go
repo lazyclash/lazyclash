@@ -184,8 +184,8 @@ func TestInstallManagerReflectsServiceScope(t *testing.T) {
 	}{
 		{true, "systemd", "system", "systemd（系统级）"},
 		{true, "systemd", "user", "systemd（用户级）"},
-		{true, "builtin", "system", "内置监护（系统级）"},
-		{true, "builtin", "user", "内置监护（用户级）"},
+		{true, "builtin", "system", "内置托管（系统级）"},
+		{true, "builtin", "user", "内置托管（用户级）"},
 		{false, "", "user", m.tr("dashboard.status.unavailable")},
 	} {
 		m.snapshot.Capabilities.Runtime.Supported = tc.supported

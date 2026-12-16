@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
@@ -21,8 +23,8 @@ func (m *Model) installSelect(id string) components.Select {
 		for _, method := range m.downloadMethods() {
 			items = append(items, components.MenuItem{ID: method, Label: m.tr("wizard.method." + method)})
 		}
-		items = append(items, components.MenuItem{ID: "configure", Label: m.tr("dashboard.setup.configureMethod")})
-		return components.Select{Value: m.inlineDownloadRoute().Method, Items: items, FieldFace: true}
+		items = append(items, components.MenuItem{ID: "configure", Command: true, Label: m.tr("dashboard.setup.configureMethod")})
+		return components.Select{Value: m.inlineDownloadRoute().Method, Items: items, Layout: components.SelectField}
 	}
 	value := "stable"
 	if w.localMode {
@@ -34,7 +36,7 @@ func (m *Model) installSelect(id string) components.Select {
 	if w.updateCheck.LatestVersion != "" {
 		stable = m.tr("dashboard.setup.stableRelease", layout.Clean(w.updateCheck.LatestVersion))
 	}
-	return components.Select{Value: value, FieldFace: true, Items: []components.MenuItem{
+	return components.Select{Value: value, Layout: components.SelectField, Items: []components.MenuItem{
 		{ID: "stable", Label: stable},
 		{ID: "specific", Label: m.tr("dashboard.setup.pinned")},
 		{ID: "local", Label: m.tr("dashboard.setup.file")},
@@ -99,9 +101,16 @@ func (m *Model) installManagerLabel() string {
 	return corestatus.ManagerLabel(m.locale, m.snapshot.Capabilities)
 }
 
-func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
+func (d *inlineInstallDocument) installOptions(o dashboardOptions, title string) {
 	m := d.model
 	w := &m.wizard
+	state, _, color := headerCoreState(o)
+	if !o.StateUnavailable && !o.Snapshot.Installed && o.CoreAction == "" {
+		state = "○ " + m.tr("dashboard.status.notInstalled")
+	}
+	heading := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.PageTitleForeground, theme.Panel, o.Dim)
+	status := theme.Render(state, color, theme.Panel, o.Dim)
+	d.Lines = append(d.Lines, layout.Pair(heading, status, d.width))
 	if reason := corestatus.InstallIssue(m.snapshot, m.locale); reason != "" {
 		d.space()
 		d.line(reason, theme.Warning)
@@ -111,8 +120,17 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 	if osName == "linux" {
 		osName = "Linux"
 	}
-	d.line(osName+" / "+release.RecommendedVariant()+" · "+m.installManagerLabel(), theme.Muted)
-	d.space()
+	platform := osName + " / " + release.RecommendedVariant() + " · " + m.installManagerLabel()
+	if d.illustrated && ansi.StringWidth(platform) > d.width {
+		platform = strings.Replace(platform, " / ", "/", 1)
+	}
+	if purpose := m.tr("dashboard.setup.purpose"); d.illustrated && ansi.StringWidth(platform+purpose)+3 <= d.width {
+		platform = layout.Pair(platform, purpose, d.width)
+	}
+	d.line(platform, theme.Muted)
+	if d.roomy || !d.illustrated {
+		d.space()
+	}
 	d.line(strings.Repeat("─", d.width), theme.Divider)
 	if err := m.snapshot.ReleaseDownloadDiagnostic; err != nil {
 		d.line(m.localizeError(err), theme.Warning)
@@ -137,7 +155,6 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 			}
 			d.space()
 			d.Append(components.Join(0, marker, notice.Block))
-			d.space()
 		} else if !m.busy && !m.inlineRouteChanged() && m.inlineVersionCtx == nil && w.updateCheck.LatestVersion == "" && w.err == "" {
 			d.control("resolve", m.tr("wizard.version.check_again"))
 		}
@@ -169,6 +186,6 @@ func (d *inlineInstallDocument) installFields(o dashboardOptions) {
 	}
 	action := inlineInstallDocument{model: m, width: d.width}
 	action.buttons(wizardButton{"install", label})
-	form := installSourceForm{model: m, width: d.width, inline: true, dim: o.Dim}
+	form := installSourceForm{model: m, width: d.width, inline: true, dim: o.Dim, compact: d.illustrated}
 	d.Append(form.render(action.Block))
 }

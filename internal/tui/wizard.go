@@ -57,7 +57,7 @@ type wizardState struct {
 	focus                          string
 	controls                       []string
 	scroll                         int
-	reveal                         bool
+	reveal, resizeNotice           bool
 	localMode, specific, reinstall bool
 	installRequested               bool
 	installCancelled               bool // Show the acknowledged cancellation on the inline setup form.
@@ -200,6 +200,9 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 	m.wizard.refreshError = ""
 	m.wizard.upgradeCancelled = false
 	m.wizard.step = stepInstalling
+	if m.wizard.inline {
+		m.wizard.details = false
+	}
 	if m.wizard.inline && m.inlineInstallFocused() {
 		// Start at the active transfer. Tab reaches Cancel when the user chooses it.
 		m.focus, m.scroll = "content", 0
@@ -260,9 +263,7 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 		finalProgress := latest
 		latestMu.Unlock()
 		installCommitted := !upgrading && err == nil
-		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
-		defer cancel()
-		s, se := backend.Snapshot(refreshCtx)
+		s, se := snapshotAfterAction(ctx, backend)
 		if se != nil && !upgrading {
 			err = errors.Join(err, diagnostic.New("diagnostic.wizard_refresh", "refresh dashboard: %w", se))
 		}
@@ -432,9 +433,6 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.job == "save-network" {
 		return nil
 	}
-	if w.replacing && !w.networkOpen && key == "enter" && k.IsRepeat {
-		return nil
-	}
 	if key == "esc" {
 		w.installRequested = false
 		if m.job == "install" {
@@ -444,22 +442,16 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.wizardActivate("back")
 	}
 	if key == "tab" || key == "shift+tab" {
-		delta := 1
-		if key == "shift+tab" {
-			delta = -1
-		}
-		if len(w.controls) > 0 {
-			i := slices.Index(w.controls, w.focus)
-			if i == -1 && delta < 0 {
-				i = 0
-			}
-			w.focus = w.controls[(i+delta+len(w.controls))%len(w.controls)]
-			w.reveal = true
+		if next := components.NextFocus(w.controls, w.focus, key == "shift+tab"); next != "" {
+			w.focus, w.reveal = next, true
 		}
 		return textinput.Blink
 	}
 	if m.wizardInput() != nil {
 		if key == "enter" {
+			if k.IsRepeat {
+				return nil
+			}
 			if w.replacing && !w.networkOpen {
 				return m.wizardActivate("install")
 			}
@@ -477,6 +469,14 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch key {
 	case "enter", "space", " ":
+		if k.IsRepeat {
+			return nil
+		}
+		// Body controls remain in the tab order while scrolled out of view.
+		if !m.targetVisible(w.focus) && slices.Contains(w.controls, w.focus) {
+			w.reveal = true
+			return nil
+		}
 		return m.wizardActivate(w.focus)
 	case "left", "right", "up", "down":
 		switch key {

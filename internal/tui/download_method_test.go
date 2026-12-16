@@ -166,6 +166,7 @@ func TestInlineInstallRetainsProxyAfterSaveFailure(t *testing.T) {
 		return nil
 	}})
 	m.applyInstallChoice("setup.method", download.MethodProxy)
+	m.layout()
 	const address = "http://127.0.0.1:7890"
 	m, _ = update(m, tea.PasteMsg{Content: address})
 	m, _ = update(m, special(tea.KeyEnter))
@@ -185,6 +186,7 @@ func TestDiscardingInvalidInlineRouteRestoresInstall(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.wizard.updateCheck.LatestVersion = "v1.19.34"
 	m.applyInstallChoice("setup.method", download.MethodProxy)
+	m.layout()
 	m, _ = update(m, tea.PasteMsg{Content: "invalid"})
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.wizard.failedKind != "save-network" || m.inlineCanInstall() {

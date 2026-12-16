@@ -86,6 +86,40 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 	}
 }
 
+func TestInstallCheckmarkRequiresCommittedCore(t *testing.T) {
+	m := ready(&fakeBackend{})
+	defer m.cancel()
+	now := time.Now()
+	w := wizardState{step: stepInstalling, plan: app.InstallPlan{Operation: "install"}}
+	for _, stage := range []string{"download", "extract", "verify", "done", "verify", "deploy", "geodata", "done"} {
+		w.progress = download.Progress{Stage: stage, Downloaded: 100, Total: 100}
+		w.transfers = w.transfers.observe(w.progress, now)
+		row := m.installTransferRow(w, "Mihomo", now)
+		committed := w.transfers.geoStarted
+		if row.ready != committed || (row.state == "✓") != committed {
+			t.Fatalf("%s: unexpected completion %+v", stage, row)
+		}
+		if !committed && stage != "download" && row.state != m.tr("dashboard.setup.transferStaged") {
+			t.Fatalf("%s: expected downloaded archive, got %+v", stage, row)
+		}
+		if stage == "deploy" {
+			failed := w
+			failed.step, failed.err = stepResult, "registration failed"
+			if r := m.installTransferRow(failed, "Mihomo", now); r.ready || r.state != m.tr("dashboard.setup.transferFailed") {
+				t.Fatalf("deployment failure hidden: %+v", r)
+			}
+		}
+	}
+	w = wizardState{step: stepInstalling, plan: app.InstallPlan{Local: "/tmp/mihomo"}}
+	for _, stage := range []string{"download", "verify", "deploy", "done"} {
+		w.progress = download.Progress{Stage: stage}
+		w.transfers = w.transfers.observe(w.progress, now)
+		if row := m.installTransferRow(w, "Mihomo", now); row.ready != (stage == "done") {
+			t.Fatalf("%s: unexpected local completion %+v", stage, row)
+		}
+	}
+}
+
 func TestInlineInstallationRetainsOverlappingTransfersWhenUpdatesQueueFills(t *testing.T) {
 	b := &fakeBackend{install: func(_ context.Context, _ app.InstallPlan, _ download.Config, report func(download.Progress)) (app.InstallResult, error) {
 		report(download.Progress{Stage: "download", Downloaded: 120, Total: 120})
@@ -605,6 +639,7 @@ func TestInstallMetersStayInPlaceAcrossStagesAndTransferUpdates(t *testing.T) {
 				m.locale = i18n.New(lang)
 				m.colorProfile, m.noColor = colorprofile.TrueColor, false
 				m.wizard.step = stepInstalling
+				m.wizard.details = true // The per-file grid is the expanded view.
 				m.wizard.plan = app.InstallPlan{Operation: "install", Release: testRelease()}
 				m.wizard.transfers.started = start.Add(-9*time.Minute - 59*time.Second)
 				type track struct{ x, y, width int }

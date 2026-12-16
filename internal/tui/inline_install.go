@@ -8,13 +8,14 @@ import (
 	bubbleskey "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -227,12 +228,23 @@ func (m *Model) inlineField(id string) *textinput.Model {
 	return nil
 }
 
+const minInstallColumns = 38
+
 func (m *Model) inlineInstallCompact(width int) bool {
-	return width < 34 || m.width < 38 || dashboardGeometry(m.dashboardOptions()).height < 6
+	return width < 34 || m.width < minInstallColumns || dashboardGeometry(m.dashboardOptions()).height < 6
 }
 
 func (m *Model) updateInlineInput(msg tea.Msg) tea.Cmd {
 	if !m.inlineInputActive() {
+		return nil
+	}
+	if !m.inputVisible(m.focus) {
+		// A wheel event can move the focused field offscreen. Discard
+		// hidden edits and only scroll back on an explicit user gesture.
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg, nil:
+			m.revealContentFocus()
+		}
 		return nil
 	}
 	m.wizard.focus = strings.TrimPrefix(m.focus, "setup.")
@@ -341,11 +353,26 @@ func (m *Model) inlineInstallKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	}
 	editing := m.completedInstall == nil && m.inlineInputActive()
+	if !editing {
+		if shortcuts.InstallLanguage.Matches(k) && m.installLanguageAvailable() {
+			if k.IsRepeat {
+				return true, nil
+			}
+			return true, m.switchInstallLanguage()
+		}
+		if m.sceneKey(k) {
+			return true, nil
+		}
+	}
 	if key == "enter" || !editing && (key == "space" || key == " ") {
-		if k.IsRepeat {
+		if m.revealBeforeActivation(k) || !m.targetVisible(m.focus) {
 			return true, nil
 		}
 		if editing {
+			if !m.inputVisible(m.focus) {
+				m.revealContentFocus()
+				return true, nil
+			}
 			if m.focus == "setup.prefix" || m.focus == "setup.proxy-url" {
 				if m.busy {
 					return true, nil
@@ -433,7 +460,8 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 			if !m.busy && m.canImportAfterInstall() {
 				m.dismissInstallResult()
 				m.navigate("profiles")
-				m.focusProfileControl("profiles.url")
+				m.scene.firstImport = !m.snapshot.HasRun && !profileview.HasSaved(m.snapshot.Profiles)
+				m.focusBodyControl("profiles.url")
 				_, cmd := m.profileAction("profiles.url")
 				return cmd
 			}
@@ -457,7 +485,9 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 		return nil
 	}
 	if m.job == "install" {
-		if action == "cancel" || action == "details" {
+		if action == "details" && !w.readingInstallStatus() {
+			m.toggleTransferDetails()
+		} else if action == "cancel" {
 			return m.wizardActivate(action)
 		}
 		return nil
@@ -536,9 +566,14 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 
 type inlineInstallDocument struct {
 	layout.Block
-	model *Model
-	width int
-	clock inlineInstallClock
+	model       *Model
+	width       int
+	clock       inlineInstallClock
+	headerGap   layout.Region
+	illustrated bool
+	roomy       bool
+	sceneRows   int
+	statusRow   int
 }
 
 type inlineInstallClock struct {
@@ -558,26 +593,20 @@ func (d *inlineInstallDocument) control(action, label string) {
 	if action == "details" {
 		kind = components.ButtonText
 	}
-	value := components.Button(label, components.ButtonOptions{Kind: kind, Surface: theme.Panel,
-		Focused: d.model.focus == id, Hovered: d.model.hover == id, Plain: d.model.buttonPlain()})
+	value := components.ButtonWithin(d.width, label, components.ButtonOptions{Kind: kind, Surface: theme.Panel,
+		Focused: d.model.pagePointer.Keyboard(d.model.focus) == id, Hovered: d.model.hover == id, Plain: d.model.buttonPlain()})
 	row := len(d.Lines)
 	d.Lines = append(d.Lines, layout.Crop(value, d.width))
 	d.Targets = append(d.Targets, layout.Region{ID: id, Y: row, W: min(d.width, ansi.StringWidth(value)), H: 1})
 }
 
 func (d *inlineInstallDocument) buttons(buttons ...wizardButton) {
-	d.buttonGroup(buttons, false)
+	d.Append(d.buttonGroup(buttons, false))
 }
 
-func (d *inlineInstallDocument) actionFooter(buttons ...wizardButton) {
-	d.space()
-	d.line(strings.Repeat("─", d.width), theme.Divider)
-	d.space()
-	d.buttonGroup(buttons, true)
-}
-
-func (d *inlineInstallDocument) buttonGroup(buttons []wizardButton, footer bool) {
-	line := ""
+func (d *inlineInstallDocument) buttonGroup(buttons []wizardButton, footer bool) layout.Block {
+	room := d.width
+	row := make([]components.ButtonSpec, len(buttons))
 	for i, button := range buttons {
 		id := "setup." + button.ID
 		primary := false
@@ -600,31 +629,38 @@ func (d *inlineInstallDocument) buttonGroup(buttons []wizardButton, footer bool)
 			(button.ID == "start" || button.ID == "refresh" || button.ID == "import") && d.model.busy || button.ID == "done" && d.model.startingInstalledCore()
 		compact := button.ID == "change-route" || button.ID == "choose-file" || button.ID == "resolve"
 		options := components.ButtonOptions{
-			Kind: kind, Surface: theme.Panel, Compact: compact, Focused: !blocked && d.model.focus == id, Hovered: d.model.hover == id,
+			Kind: kind, Surface: theme.Panel, Compact: compact, Focused: !blocked && d.model.pagePointer.Keyboard(d.model.focus) == id, Hovered: d.model.hover == id,
 			Disabled: blocked && !d.model.busy, Busy: blocked && d.model.busy, Plain: d.model.buttonPlain(),
 		}
 		if button.ID == "install" && d.model.wizard.step == stepVersion {
 			options.Compact = true
-			options.Width = max(ansi.StringWidth(d.model.tr("wizard.download_install")), ansi.StringWidth(d.model.tr("dashboard.setup.installLocal")))
+			options.Width = max(d.model.installLabelWidth("wizard.download_install"), d.model.installLabelWidth("dashboard.setup.installLocal"))
+			source, route := (installSourceForm{model: d.model}).minFieldWidths()
+			room -= source + route + 2 // Keep both fields and their gaps on the same line.
 		}
-		label := components.Button(button.Label, options)
-		label = layout.Crop(label, d.width)
+		row[i] = components.ButtonSpec{ID: id, Label: button.Label, Options: options}
+	}
+	var group layout.Block
+	line := ""
+	for _, button := range components.FitButtons(room, row...) {
+		label := layout.Crop(components.Button(button.Label, button.Options), d.width)
 		width := ansi.StringWidth(label)
 		if line != "" && ansi.StringWidth(line)+width > d.width {
-			d.Lines = append(d.Lines, line)
+			group.Lines = append(group.Lines, line)
 			line = ""
 		}
-		if footer && primary {
+		if footer && (button.Options.Kind == components.ButtonPrimary || button.ID == "setup.details") {
 			line += strings.Repeat(" ", d.width-ansi.StringWidth(line)-width)
 		}
-		if !blocked {
-			d.Targets = append(d.Targets, layout.Region{ID: id, X: ansi.StringWidth(line), Y: len(d.Lines), W: width, H: 1})
+		if !button.Options.Disabled && !button.Options.Busy {
+			group.Targets = append(group.Targets, layout.Region{ID: button.ID, X: ansi.StringWidth(line), Y: len(group.Lines), W: width, H: 1})
 		}
 		line += label
 	}
 	if line != "" {
-		d.Lines = append(d.Lines, line)
+		group.Lines = append(group.Lines, line)
 	}
+	return group
 }
 
 func (m *Model) inlineInstallBody(width int) (string, []layout.Region) {
@@ -636,14 +672,19 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 	w := m.inlineInstallState()
 	title := m.tr("dashboard.overview.service")
 	inset := 2
+	illustrated := width >= 46 && m.illustratedInstall(w)
 	if w.step == stepVersion {
 		title = m.tr("dashboard.setup.coreTitle")
+	}
+	if illustrated {
+		inset = installPanelInset(width)
+	} else if w.step == stepVersion {
 		width = min(width, 72)
 		if width == 72 {
 			inset = 3
 		}
 	}
-	d := inlineInstallDocument{model: m, width: width}
+	d := inlineInstallDocument{model: m, width: width, illustrated: illustrated}
 	if m.inlineInstallCompact(width) {
 		if reason := corestatus.InstallIssue(m.snapshot, m.locale); w.step == stepVersion && reason != "" {
 			d.heading(layout.Crop(title, width), "", theme.Background, w, o.Now)
@@ -670,16 +711,27 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 		return d
 	}
 	d.width = max(1, width-2*inset)
-	if w.step == stepVersion {
-		status, _, color := headerCoreState(o)
-		if !o.StateUnavailable && !o.Snapshot.Installed && o.CoreAction == "" {
-			status = "○ " + m.tr("dashboard.status.notInstalled")
-		}
-		heading := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.PageTitleForeground, theme.Panel, o.Dim)
-		d.Lines = append(d.Lines, layout.Pair(heading, theme.Render(status, color, theme.Panel, o.Dim), d.width))
-	} else {
-		d.installHeader(w, o, title, theme.Panel)
+	height := dashboardGeometry(o).height
+	// Give the full-screen form breathing room without moving any controls
+	// separately from their keyboard, pointer and clock coordinates.
+	d.roomy = illustrated && o.installOnly && width >= 96 && height >= 38
+	if d.roomy {
 		d.space()
+	}
+	if illustrated {
+		if steps := m.installSteps(d.width, w.coreInstalled()); steps != "" {
+			d.Lines = append(d.Lines, steps, "")
+			if d.roomy {
+				d.space()
+			}
+		}
+	}
+	d.statusRow = len(d.Lines) + 1
+	if w.step != stepVersion {
+		d.installHeader(w, o, title, theme.Panel)
+		if d.roomy || !illustrated || w.step == stepResult && (w.err != "" || w.result.GeoData == nil) {
+			d.space()
+		}
 	}
 	switch w.step {
 	case stepInstalling, stepResult:
@@ -698,19 +750,23 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 			buttons = append(buttons, wizardButton{"install", m.tr("wizard.install")})
 		}
 		d.buttons(buttons...)
-	default:
-		d.installOptions(o)
+	case stepVersion:
+		d.installOptions(o, title)
+	}
+	if d.roomy {
+		d.space()
 	}
 	d.Lines = layout.Panel(d.Lines, width, len(d.Lines)+2, inset, o.Dim)
+	if illustrated {
+		d.reserveLandscape(height)
+	}
 	if d.clock.label != "" {
 		d.clock.x += inset
-		d.clock.y++ // Match the card surface's top and side padding.
+		d.clock.y += 1 + d.sceneRows
 	}
 	for i := range d.Targets {
-		if width >= 4 {
-			d.Targets[i].X += inset
-			d.Targets[i].Y++
-		}
+		d.Targets[i].X += inset
+		d.Targets[i].Y += 1 + d.sceneRows
 	}
 	return d
 }

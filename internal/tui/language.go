@@ -14,7 +14,7 @@ func (m *Model) localizeError(err error) string      { return layout.Clean(m.loc
 func (m *Model) localizeDetail(detail string) string { return m.locale.Detail(detail) }
 
 func (m *Model) changeLanguage(language string) tea.Cmd {
-	if m.busy || m.quitting || m.page != "settings" {
+	if m.busy || m.quitting || m.page != "settings" && !m.installLanguageAvailable() {
 		return nil
 	}
 	if language != i18n.Auto && language != i18n.English && language != i18n.Chinese {
@@ -24,10 +24,10 @@ func (m *Model) changeLanguage(language string) tea.Cmd {
 		return nil
 	}
 	ctx := m.newJob("language", notificationOperation{Key: "language." + language, Context: m.tr("dashboard.language.title")})
-	id, backend := m.id, m.backend
+	id, backend, setup := m.id, m.backend, m.page == "overview"
 	m.message = m.tr("language.saving")
 	return tea.Batch(func() tea.Msg {
-		return languageSavedMsg{id: id, language: language, err: backend.SaveLanguagePreference(ctx, language)}
+		return languageSavedMsg{id: id, language: language, setup: setup, err: backend.SaveLanguagePreference(ctx, language)}
 	}, m.spinner.Tick)
 }
 
@@ -48,20 +48,29 @@ func (m *Model) refreshLocalizedInputs() {
 type languageSavedMsg struct {
 	id       uint64
 	language string
+	setup    bool
 	err      error
 }
 
-func (m *Model) finishLanguageSave(v languageSavedMsg) {
+func (v languageSavedMsg) preferenceJobID() uint64 { return v.id }
+
+func (v languageSavedMsg) applyPreference(m *Model) tea.Cmd {
 	m.messageInformational = false
 	if v.err != nil {
 		m.notification.details = m.locale.Error(v.err)
 		m.failure = m.tr("language.save_failed", m.localizeError(v.err))
 		m.message = ""
 	} else {
+		if v.setup {
+			// The explicit choice during setup supersedes the
+			// launch language only after it is safely stored.
+			m.languageOverride = ""
+		}
 		m.savedLanguage = v.language
 		m.locale = i18n.New(i18n.Resolve(m.languageOverride, m.savedLanguage, os.Getenv))
 		m.message, m.failure = m.tr("language.saved"), ""
 		m.notification.operation.Context = m.tr("dashboard.language.title")
 		m.refreshLocalizedInputs()
 	}
+	return nil
 }
