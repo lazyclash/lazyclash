@@ -4,32 +4,36 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 )
 
-func (m *Frame) Help() string {
+func (m *Frame) Help() string { return m.Hints().String() }
+
+func (m *Frame) Hints() shortcuts.Hints {
 	tr := m.tr
 	if m.Focus == "proxies.profiles" {
-		return m.actionHelp(tr("proxies.open_profiles"))
+		return shortcuts.Legend(m.actionHelp(tr("proxies.open_profiles")))
 	}
 	if m.Focus == "proxies.retry" && (!m.Ready() || m.MembersNeedRetry()) {
-		return m.actionHelp(tr("empty.retry"))
+		return shortcuts.Legend(m.actionHelp(tr("empty.retry")))
 	}
 	if m.CoreIdle {
-		return tr("navigation.hints.back")
+		return shortcuts.Legend(tr("navigation.hints.back"))
 	}
 	if strings.HasPrefix(m.Focus, "mode.") && m.ModeControl().Enabled(m.Focus) {
-		return tr("navigation.overview.modeChoice")
+		return shortcuts.Legend(tr("navigation.overview.modeChoice"))
 	}
 	if m.Direct() || !m.Ready() {
-		return tr("navigation.proxies.directBrowse")
+		return shortcuts.Legend(tr("navigation.proxies.directBrowse"))
 	}
 	if m.Model.Editing {
-		return tr("navigation.proxies.searching")
+		return shortcuts.Legend(tr("navigation.proxies.searching"))
 	}
+	compactHeader := m.compactMemberHeader(m.BodyWidth)
 	backHint := tr("navigation.proxies.backKey")
 	if m.SearchVisible() {
 		backHint = tr("navigation.proxies.endSearchKey")
-	} else if len(m.Model.History) == 0 && m.escapeClosesGroup() {
+	} else if !compactHeader && len(m.Model.History) == 0 && m.escapeClosesGroup() {
 		backHint = tr("navigation.proxies.collapseKey")
 	}
 	control := ""
@@ -53,20 +57,20 @@ func (m *Frame) Help() string {
 			control = action
 		}
 	}
-	var testHints []string
+	var testHints shortcuts.Hints
 	nodeTest := ok && node != "" && m.NodeHasTestAction(group.Name, node)
 	if nodeTest {
-		testHints = append(testHints, tr("navigation.proxies.testNodeKey"))
+		testHints.Add(shortcuts.TestNode, tr("navigation.proxies.testNodeKey"))
 	}
 	if ok && IsGroupFocus(m.Focus) {
 		switch {
 		case m.GroupTesting(group.Name):
-			testHints = append(testHints, tr("navigation.proxies.cancelTestKey"))
+			testHints.Add(shortcuts.TestGroup, tr("navigation.proxies.cancelTestKey"))
 			if control == "testGroup" {
 				control = "cancelTest"
 			}
 		case m.groupHasTestAction(group):
-			testHints = append(testHints, tr("navigation.proxies.testKey"))
+			testHints.Add(shortcuts.TestGroup, tr("navigation.proxies.testKey"))
 		case control == "testGroup":
 			control = ""
 		}
@@ -76,47 +80,49 @@ func (m *Frame) Help() string {
 	}
 	if control != "" {
 		hint := tr("navigation.proxies.control", tr("navigation.proxies.action."+control), backHint)
-		return strings.Join(append([]string{hint}, testHints...), " · ")
+		return append(shortcuts.Legend(hint), testHints...)
 	}
-	var hints []string
-	if ok && strings.HasPrefix(m.Focus, "group.") && len(m.Model.History) == 0 {
+	var hints shortcuts.Hints
+	if ok && strings.HasPrefix(m.Focus, "group.") && (compactHeader || len(m.Model.History) == 0) {
 		action := "expand"
-		if m.ExpandedGroup(group.Name) {
+		if compactHeader {
+			action = "back"
+		} else if m.ExpandedGroup(group.Name) {
 			action = "collapse"
 			if m.Narrow() {
 				action = "directory"
 			}
 		}
-		hints = append(hints, tr("navigation.proxies.action."+action))
+		hints.Add(shortcuts.Activate, tr("navigation.proxies.action."+action))
 	} else if ok && node != "" && strings.HasPrefix(m.Focus, "node.") {
 		_, reference := m.Reference(group.Name, node)
-		if Selectable(group) && group.Now != node {
+		if group.Selectable() && group.Now != node {
 			action := "selectNode"
 			if reference {
 				action = "select"
 			}
-			hints = append(hints, tr("navigation.proxies.action."+action))
+			hints.Add(shortcuts.Activate, tr("navigation.proxies.action."+action))
 		}
 		if reference && m.canBrowseReference(group.Name, node) {
-			hints = append(hints, tr("navigation.proxies.openKey"))
+			hints.Add(shortcuts.OpenGroup, tr("navigation.proxies.openKey"))
 		}
 	}
 	if len(m.VisibleGroups()) == 0 {
-		return tr("navigation.proxies.emptyBrowse", backHint)
+		return shortcuts.Legend(tr("navigation.proxies.emptyBrowse", backHint))
 	}
-	hints = append(hints, tr("navigation.proxies.listBrowse"))
+	hints.Group(tr("navigation.proxies.listBrowse"))
 	if ok && IsGroupFocus(m.Focus) && m.visibleCurrentMember(group) >= 0 {
-		hints = append(hints, tr("navigation.proxies.locateKey"))
+		hints.Add(shortcuts.Locate, tr("navigation.proxies.locateKey"))
 	}
 	if ok && node != "" && m.Grid(m.BodyWidth).Columns > 1 && len(m.Members(group)) > 1 {
-		hints = append(hints, tr("navigation.proxies.columnsKey"))
+		hints.Group(tr("navigation.proxies.columnsKey"))
 	}
 	hints = append(hints, testHints...)
 	if ok && m.Sortable(group) {
-		hints = append(hints, tr("navigation.proxies.sortKey"))
+		hints.Add(shortcuts.Sort, tr("navigation.proxies.sortKey"))
 	}
-	hints = append(hints, backHint)
-	return strings.Join(hints, " · ")
+	hints.Add(shortcuts.Back, backHint)
+	return hints
 }
 
 func (m *Frame) groupHasTestAction(group controller.Group) bool {

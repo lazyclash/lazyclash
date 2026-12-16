@@ -3,6 +3,7 @@ package proxies
 const (
 	IconCollapsed   = "⌄"
 	IconExpanded    = "⌃"
+	IconBack        = "←"
 	IconEnterGroup  = "→"
 	IconLocate      = "⌖"
 	IconSortDefault = "≡"

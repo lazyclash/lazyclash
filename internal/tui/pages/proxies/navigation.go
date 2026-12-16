@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 )
 
 // Keep the original scroll when the focus still occupies the same rows. This
@@ -22,11 +22,8 @@ func (m *Frame) scrollPosition(id string) ScrollPosition {
 	}
 	height, _ := m.viewport()
 	target := listFocus(id)
-	for _, hit := range m.Targets(m.BodyWidth, true) {
-		if hit.ID == target {
-			position.FocusRow, position.TargetHeight, position.ViewportHeight = hit.Y, hit.H, height
-			break
-		}
+	if hit, ok := m.target(target); ok {
+		position.FocusRow, position.TargetHeight, position.ViewportHeight = hit.Y, hit.H, height
 	}
 	return position
 }
@@ -199,26 +196,26 @@ func (m *Frame) Key(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			return false, nil
 		}
 	}
-	switch k.String() {
-	case "f":
+	switch {
+	case shortcuts.Locate.Matches(k):
 		if gi, group, _, ok := m.AtFocus(); ok && IsGroupFocus(m.Focus) {
 			m.locateCurrentMember(gi, group)
 		}
 		return true, nil
-	case "s":
+	case shortcuts.Sort.Matches(k):
 		m.CycleSort()
 		return true, nil
-	case "t":
+	case shortcuts.TestNode.Matches(k):
 		if _, group, node, ok := m.AtFocus(); ok && node != "" {
 			return true, m.TestNode(group.Name, node)
 		}
 		return true, nil
-	case "T", "shift+t":
+	case shortcuts.TestGroup.Matches(k):
 		if IsGroupFocus(m.Focus) && !k.IsRepeat {
 			return true, m.TestGroup()
 		}
 		return true, nil
-	case "o":
+	case shortcuts.OpenGroup.Matches(k):
 		gi, g, n, ok := m.AtFocus()
 		if ok && n != "" && strings.HasPrefix(m.Focus, "node.") && m.canBrowseReference(g.Name, n) {
 			m.BrowseReference(n)
@@ -226,6 +223,8 @@ func (m *Frame) Key(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			m.OpenGroup(gi)
 		}
 		return true, nil
+	}
+	switch k.String() {
 	case "right", "l":
 		m.Horizontal(1)
 		return true, nil
@@ -235,7 +234,7 @@ func (m *Frame) Key(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "esc":
 		return m.Back(), nil
 	case "enter":
-		if len(m.Model.History) > 0 && strings.HasPrefix(m.Focus, "group.") {
+		if len(m.Model.History) > 0 && strings.HasPrefix(m.Focus, "group.") && !m.compactMemberHeader(m.BodyWidth) {
 			return true, nil
 		}
 	}
@@ -245,41 +244,19 @@ func (m *Frame) Horizontal(delta int) bool {
 	if m.Page != "proxies" || m.Direct() {
 		return false
 	}
-	hits := m.Targets(m.BodyWidth, true)
-	var current layout.Region
-	currentID := CardFocus(m.Focus)
-	for _, h := range hits {
-		if h.ID == currentID && strings.HasPrefix(h.ID, "node.") {
-			current = h
-			break
-		}
-	}
-	if current.ID == "" {
+	body := m.LayoutBody(m.BodyWidth)
+	part, pos := body.memberAt(m.Focus)
+	next := pos + delta
+	if part == nil || next < 0 || next >= len(part.Members) || pos/body.Grid.Columns != next/body.Grid.Columns {
 		return false
 	}
-	var nearest layout.Region
-	seen := make(map[string]bool)
-	for _, h := range hits {
-		if !strings.HasPrefix(h.ID, "node.") || seen[h.ID] {
-			continue
-		}
-		seen[h.ID] = true
-		if h.ID != current.ID && h.Y == current.Y && (delta > 0 && h.X > current.X || delta < 0 && h.X < current.X) {
-			if nearest.ID == "" || delta > 0 && h.X < nearest.X || delta < 0 && h.X > nearest.X {
-				nearest = h
-			}
-		}
-	}
-	if nearest.ID == "" {
-		return false
-	}
-	m.Focus = nearest.ID
-	if _, g, _, ok := m.AtFocus(); ok {
-		m.Model.ActiveGroup = g.Name
-	}
-	m.Reveal(nearest)
+	hit := body.Grid.memberTarget(part, next)
+	m.Focus = hit.ID
+	m.Model.ActiveGroup = m.Snapshot.Groups[part.Group].Name
+	m.Reveal(hit)
 	return true
 }
+
 func (m *Frame) ListKey(k tea.KeyPressMsg) bool {
 	key := k.String()
 	if m.Direct() {
@@ -288,59 +265,18 @@ func (m *Frame) ListKey(k tea.KeyPressMsg) bool {
 	if key != "up" && key != "down" && key != "j" && key != "k" && key != "home" && key != "end" {
 		return false
 	}
-	hits := m.Targets(m.BodyWidth, true)
-	var list []layout.Region
-	index := -1
-	listFocus := listFocus(m.Focus)
-	seen := make(map[string]bool)
-	for _, hit := range hits {
-		if listTarget(hit.ID) && !seen[hit.ID] {
-			seen[hit.ID] = true
-			if hit.ID == listFocus {
-				index = len(list)
-			}
-			list = append(list, hit)
-		}
-	}
-	if len(list) == 0 {
+	hit := m.LayoutBody(m.BodyWidth).verticalTarget(listFocus(m.Focus), key)
+	if hit.ID == "" {
 		return true
 	}
-	// Move to the nearest column in the next visual row, including partial rows.
-	distance := func(a, b int) int { return max(a-b, b-a) }
-	next := max(0, index)
 	if key == "home" {
-		m.Scroll = min(m.Scroll, list[0].Y)
-		next = 0
-	} else if key == "end" {
-		next = len(list) - 1
-	} else {
-		delta := 1
-		if key == "up" || key == "k" {
-			delta = -1
-		}
-		next = min(len(list)-1, max(0, index+delta))
-		if index >= 0 {
-			next = index
-			row := -1
-			for i := index + delta; i >= 0 && i < len(list); i += delta {
-				if list[i].Y == list[index].Y {
-					continue
-				}
-				if row >= 0 && list[i].Y != row {
-					break
-				}
-				if row < 0 || distance(list[i].X, list[index].X) < distance(list[next].X, list[index].X) {
-					next = i
-				}
-				row = list[i].Y
-			}
-		}
+		m.Scroll = min(m.Scroll, hit.Y)
 	}
-	m.Focus = list[next].ID
+	m.Focus = hit.ID
 	if _, g, _, ok := m.AtFocus(); ok && m.ExpandedGroup(g.Name) {
 		m.Model.ActiveGroup = g.Name
 	}
-	m.Reveal(list[next])
+	m.Reveal(hit)
 	return true
 }
 
@@ -361,10 +297,9 @@ func (m *Frame) OpenGroup(gi int) {
 	m.Focus = fmt.Sprintf("group.%d", gi)
 	// Keep the heading in place unless the member-range footer clips its name.
 	height, y := m.viewport()
-	nameOffset := m.HeaderPadding()
 	for _, hit := range m.Visible {
 		if hit.ID == m.Focus {
-			m.Scroll += max(0, hit.Y+nameOffset+1-y-height)
+			m.Scroll += max(0, hit.Y+1-y-height)
 			return
 		}
 	}
@@ -542,6 +477,11 @@ func (m *Frame) RestoreFocus(state Bookmark) string {
 
 func (m *Frame) PrepareResize(width int) {
 	if !m.Narrow() && width < m.WideWidth {
+		if m.Model.SearchReturn != nil && m.SearchGroup() == "" {
+			// Shrinking a directory search must not enter the focused group.
+			m.Model.ActiveGroup = ""
+			return
+		}
 		if _, group, _, ok := m.AtFocus(); ok && m.ExpandedGroup(group.Name) {
 			m.Model.ActiveGroup = group.Name
 		}

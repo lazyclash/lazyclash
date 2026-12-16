@@ -6,29 +6,37 @@ const (
 	ColumnGap            = 1
 	proxyMaxColumns      = 4
 	CompactMaxHeight     = 24
+	denseMaxHeight       = 16
+	spaciousMinHeight    = 36
 )
 
 type Grid struct {
 	Indent, Columns, CardWidth int
 	CardPadding, RowGap        int
+	fullHeader                 bool
 }
 
-func (m *Frame) CompactCards() bool {
-	return m.Narrow() || m.Height <= CompactMaxHeight
-}
-
-func (m *Frame) HeaderPadding() int {
-	if m.CompactCards() {
-		return 0
+// The outside half-row highlights need one spacer before the first heading
+// and after the last. At a two-line pitch, neighboring headings share a spacer.
+func (m *Frame) directorySpacing(groups int) (gap, inset int) {
+	if m.Narrow() {
+		available := m.BodyHeight - m.FixedRows()
+		if m.MemberGroup() == "" && available >= 3*groups+1 {
+			return 1, 1
+		}
+		if available >= 3*groups-1 {
+			return 1, 0
+		}
+		return 0, 0
 	}
-	return 1
+	if m.Height > denseMaxHeight && m.Height < spaciousMinHeight {
+		return 1, 1
+	}
+	return 0, 0 // Tall wide headers include their own padding.
 }
 
 func (m *Frame) CardPadding() int {
-	if m.CompactCards() || m.Plain {
-		return 0
-	}
-	return 1
+	return m.Grid(m.BodyWidth).CardPadding
 }
 
 // bodyWidth already excludes the sidebar and the dashboard's outer margins.
@@ -43,14 +51,21 @@ func layoutGrid(bodyWidth, indent int) Grid {
 	}
 }
 
-func (m *Frame) Grid(bodyWidth int) Grid {
+// The terminal height alone determines row spacing. Opening another group
+// or filtering members must not resize cards that are already on screen.
+func (m *Frame) Grid(width int) Grid {
 	indent := 2
 	if m.Narrow() {
 		indent = 0
 	}
-	grid := layoutGrid(bodyWidth, indent)
-	grid.CardPadding = m.CardPadding()
-	if grid.CardPadding == 0 && !m.CompactCards() {
+	grid := layoutGrid(width, indent)
+	grid.fullHeader = !m.Narrow() && m.Height >= spaciousMinHeight
+	switch {
+	case m.Height >= spaciousMinHeight && m.Plain:
+		grid.RowGap = 2 // Replace both half-block edges with non-interactive whitespace.
+	case m.Height >= spaciousMinHeight:
+		grid.CardPadding = 1
+	case m.Height > denseMaxHeight:
 		grid.RowGap = 1
 	}
 	return grid
@@ -58,6 +73,13 @@ func (m *Frame) Grid(bodyWidth int) Grid {
 
 func CardHeight(padding int) int {
 	return proxyNodeContentRows + 2*padding
+}
+
+func (g Grid) headerGap() int {
+	if g.fullHeader {
+		return 1 // The bottom padding separates the title from its first card.
+	}
+	return min(1, g.RowGap)
 }
 
 func (g Grid) stride() int {

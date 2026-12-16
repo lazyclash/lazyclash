@@ -64,6 +64,7 @@ type proxiesPTYBackend struct {
 	selections, modes, tests, canceled, activeTests int
 	maxTests                                        int
 	varyDelays                                      bool
+	selection                                       app.ProxySelection
 	delayRequests                                   map[string]int
 	modeWrites                                      []string
 }
@@ -143,7 +144,8 @@ func cloneFixtureDelayByURL(entries map[string]controller.ProxyURLHistory) map[s
 	return copy
 }
 
-func (b *proxiesPTYBackend) Select(ctx context.Context, group, node string) error {
+func (b *proxiesPTYBackend) SelectObserved(ctx context.Context, selection app.ProxySelection) error {
+	group, node := selection.Names()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -163,6 +165,7 @@ func (b *proxiesPTYBackend) Select(ctx context.Context, group, node string) erro
 			proxy := b.snapshot.Proxies[group]
 			proxy.Now = node
 			b.snapshot.Proxies[group] = proxy
+			b.selection = selection
 			b.selections++
 			return nil
 		}

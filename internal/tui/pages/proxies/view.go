@@ -16,15 +16,11 @@ import (
 
 const ModeHeaderMinWidth = 50
 
-func (m *Frame) button(id, label string, surface string, enabled bool) string {
-	o := m.buttonOptions(id, surface)
-	o.Kind, o.Disabled = components.ButtonText, !enabled || m.Busy || m.Quitting
-	return components.Button(layout.Clean(label), o)
-}
 func (m *Frame) ModeControl() components.Segmented {
 	modes := routemode.Control(m.Snapshot, m.Locale)
+	modes.Shape = m.Shape
 	modes.Disabled = !m.Ready() || m.Snapshot.Mode.Error != "" || m.Busy || m.Quitting
-	modes.Focused, modes.Hovered = m.Focus, m.Hover
+	modes.Focused, modes.Hovered, modes.PointerFocus = m.Focus, m.Hover, m.PointerFocus
 	modes.Dim, modes.Plain = m.Dim, m.Monochrome
 	return modes
 }
@@ -56,8 +52,19 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 		b.Lines = append(b.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(value), color, theme.Background, false), width), "\n")...)
 	}
 	button := func(id, label string) {
-		v := m.button(id, label, theme.Background, true)
-		b.Targets = append(b.Targets, layout.Region{ID: id, Y: len(b.Lines), W: min(width, ansi.StringWidth(v)), H: 1})
+		o := m.buttonOptions(id, theme.Background)
+		o.Kind, o.Disabled = components.ButtonText, m.Busy || m.Quitting
+		compact := id == "proxies.back" && m.Narrow()
+		if compact {
+			label = IconBack
+			o.Kind, o.Compact = components.ButtonIcon, true
+		}
+		v := components.Button(layout.Clean(label), o)
+		hit := layout.Region{ID: id, Y: len(b.Lines), W: min(width, ansi.StringWidth(v)), H: 1}
+		if compact && !o.Disabled {
+			hit = hit.WithTooltip("proxies.back")
+		}
+		b.Targets = append(b.Targets, hit)
 		b.Lines = append(b.Lines, layout.Crop(v, width))
 	}
 	finishEmpty := func(state components.EmptyStateOptions) BodyLayout {
@@ -67,10 +74,6 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 		return finish()
 	}
 	if !m.Ready() {
-		coreState := m.CoreState
-		if coreState == "uninstalled" || coreState == "stopped" {
-			return finishEmpty(components.EmptyStateOptions{Title: m.tr("proxies.core_idle")})
-		}
 		if state, ok := m.CoreEmpty, m.HasCoreEmpty; ok {
 			return finishEmpty(state)
 		}
@@ -97,39 +100,64 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 			Error: true, ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true,
 		}))
 	}
-	if len(m.Model.History) > 0 {
-		button("proxies.back", m.tr("proxies.back"))
-	} else if m.MemberGroup() != "" {
-		button("proxies.directory", m.tr("proxies.directory"))
+	body.compactHeader = m.compactMemberHeader(width)
+	if !body.compactHeader {
+		if len(m.Model.History) > 0 {
+			button("proxies.back", IconBack+" "+m.tr("proxies.back"))
+		} else if m.MemberGroup() != "" {
+			button("proxies.directory", m.tr("proxies.directory"))
+		}
 	}
 	groups := m.VisibleGroups()
 	if len(groups) == 0 {
 		return finishEmpty(m.EmptyDirectory())
 	}
-	compactGroups := m.CompactCards()
-	spacedDirectory := m.Narrow() && m.Model.ActiveGroup == "" && m.Height > CompactMaxHeight
+	groupGap, groupInset := m.directorySpacing(len(groups))
 	columns := m.HeaderColumns()
-	body.MemberGutter = body.Grid.RowGap
-	for i, gi := range groups {
-		if i > 0 && (spacedDirectory || compactGroups && m.ExpandedGroup(m.Snapshot.Groups[groups[i-1]].Name)) {
+	spacer := func(upper, lower string) {
+		if m.halfRowHeaders() && upper != lower {
+			b.Lines = append(b.Lines, layout.HalfRow(width, upper, lower, theme.Background))
+		} else {
 			b.Blank()
 		}
-		g := m.Snapshot.Groups[gi]
-		header := m.GroupHeader(gi, width, columns)
-		b.Append(header)
-		if m.ExpandedGroup(g.Name) {
-			if body.MemberGutter > 0 {
+	}
+	previous := theme.Background
+	afterGrid := false
+	for i, gi := range groups {
+		header, surface := m.groupHeader(gi, width, columns)
+		gap := groupInset
+		if i > 0 {
+			gap = groupGap
+			if afterGrid && gap == 0 && !body.Grid.fullHeader {
 				b.Blank()
 			}
-			members := m.Members(g)
+		}
+		if gap > 0 {
+			spacer(previous, surface)
+		}
+		previous = surface
+		afterGrid = m.ExpandedGroup(m.Snapshot.Groups[gi].Name)
+		var members []int
+		if afterGrid {
+			members = m.Members(m.Snapshot.Groups[gi])
+		}
+		// Mouse coordinates address whole cells. At a two-row pitch assign
+		// the shared spacer to the buttons directly above it.
+		extendBelow := !m.Narrow() && groupGap == 1 && (!afterGrid || len(members) > 0)
+		appendGroupHeader(&b, header, width, surface, body.Grid.fullHeader, extendBelow)
+		if afterGrid {
+			previous = theme.Background
 			if len(members) == 0 {
 				if len(groups) == 1 {
 					return finishEmpty(m.emptyMembers(gi))
 				}
 				b.Append(m.empty(width, 3, m.emptyMembers(gi)))
 			} else {
+				if !body.Grid.fullHeader && body.Grid.RowGap > 0 {
+					spacer(surface, theme.Background)
+				}
 				body.appendBlock(b)
-				if m.Narrow() {
+				if m.Narrow() && !body.compactHeader {
 					header = layout.Block{} // The separate member page has its own fixed title.
 				}
 				body.appendGrid(gi, members, header)
@@ -137,33 +165,31 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 			}
 		}
 	}
-	return finish()
-}
-
-func (m *Frame) GroupBody(gi, width int) layout.Block {
-	indices := m.Members(m.Snapshot.Groups[gi])
-	if len(indices) == 0 {
-		return m.empty(width, 3, m.emptyMembers(gi))
+	if groupInset > 0 {
+		spacer(previous, theme.Background)
 	}
-	grid := m.Grid(width)
-	return m.groupRows(gi, width, grid, indices, 0, (len(indices)+grid.Columns-1)/grid.Columns)
+	return finish()
 }
 
 func (m *Frame) groupRows(gi, width int, grid Grid, indices []int, firstRow, endRow int) layout.Block {
 	b := layout.Block{}
 	for row := firstRow; row < endRow; row++ {
 		first := row * grid.Columns
-		if row > firstRow && grid.RowGap > 0 {
-			b.Blank()
+		if row > firstRow {
+			for range grid.RowGap {
+				b.Blank()
+			}
 		}
-		previousPadding := grid.CardPadding
+		aboveRows := 2*grid.CardPadding + grid.RowGap
 		if row == 0 {
-			previousPadding = m.HeaderPadding()
+			aboveRows = grid.CardPadding
+			if !grid.fullHeader {
+				aboveRows += grid.headerGap()
+			}
 		}
-		aboveRows := previousPadding + grid.RowGap + grid.CardPadding
 		var cells []layout.Block
 		for c := 0; c < grid.Columns && first+c < len(indices); c++ {
-			cells = append(cells, m.Node(gi, indices[first+c], grid.CardWidth))
+			cells = append(cells, m.node(gi, indices[first+c], grid.CardWidth, grid.CardPadding))
 		}
 		rowY := len(b.Lines)
 		for y := range cells[0].Lines {

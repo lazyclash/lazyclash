@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"strconv"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -11,11 +12,34 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/proxyroute"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-type HeaderColumns struct{ Name, Kind, Count, TestButton int }
+const maxGroupTypeWidth = len("LoadBalance")
+
+type HeaderColumns struct{ Name, Type, Count, Progress int }
+
+// On wide screens the direct member stays at the same column as the route expands.
+func (m *Frame) headerSelection(g controller.Group, width int, hovered bool) string {
+	path := proxyroute.Selected(&m.Snapshot, g)
+	if path.Issue != "" {
+		return m.tr(path.Issue)
+	}
+	current := layout.Clean(g.Now)
+	if len(path.Names) > 1 {
+		if m.Narrow() {
+			summary := current + " → " + layout.Clean(path.Names[len(path.Names)-1])
+			if ansi.StringWidth(summary) <= width {
+				return summary
+			}
+		} else if hovered {
+			return layout.Clean(strings.Join(path.Names, " → "))
+		}
+	}
+	return current
+}
 
 func proxyFocusMarker(focused bool) string {
 	if focused {
@@ -36,73 +60,132 @@ func (m *Frame) HeaderColumns() HeaderColumns {
 	maxMembers := 0
 	for _, g := range m.Snapshot.Groups {
 		cols.Name = max(cols.Name, ansi.StringWidth(layout.Clean(g.Name)))
-		cols.Kind = max(cols.Kind, ansi.StringWidth(m.GroupTypeLabel(g.Type)))
+		cols.Type = max(cols.Type, ansi.StringWidth(m.GroupTypeLabel(g.Type)))
 		maxMembers = max(maxMembers, len(g.All))
 	}
+	cols.Type = min(cols.Type, maxGroupTypeWidth)
 	cols.Count = len(strconv.Itoa(maxMembers))
 	if !m.Narrow() {
-		// Measure once for the directory so idle, running and canceled groups
-		// share the same type column, including the button's focus gutter.
+		// Reserve the longest possible progress label even while idle. Starting,
+		// canceling or completing a test must not move the type column.
 		for _, canceled := range []bool{false, true} {
-			label := m.testProgressLabel(maxMembers, maxMembers, canceled)
-			cols.TestButton = max(cols.TestButton, ansi.StringWidth(components.Button(label, components.ButtonOptions{Kind: components.ButtonText})))
+			button := components.ButtonSpec{
+				Label:   m.testProgressLabel(maxMembers, maxMembers, canceled),
+				Options: components.ButtonOptions{Kind: components.ButtonText},
+			}
+			cols.Progress = max(cols.Progress, button.Width())
 		}
 	}
 	return cols
 }
 
+const narrowHeaderMinWidth = 32
+
+// The heading replaces both the page title and the back button only when
+// it can identify the group in full, even after the controls scroll away.
+func (m *Frame) compactMemberHeader(width int) bool {
+	if !m.Narrow() || width < narrowHeaderMinWidth || m.Model.ActiveGroup == "" || m.SearchVisible() || m.MembersNeedRetry() {
+		return false
+	}
+	_, g, ok := m.Group(m.Model.ActiveGroup)
+	nameWidth := ansi.StringWidth(layout.Clean(g.Name))
+	// Allow for the focus and back markers, the count and the disclosure slot.
+	return ok && len(g.All) > 0 && nameWidth > 0 && nameWidth <= width-4-6-m.HeaderColumns().Count
+}
+
 func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
+	header, _ := m.groupHeader(gi, width, cols)
+	return header
+}
+
+// Extend only the inline copy. The pinned heading keeps its single-row
+// controls, and clipped buttons retain the icon row as their focus anchor.
+func appendGroupHeader(b *layout.Block, header layout.Block, width int, surface string, full, extendBelow bool) {
+	line := ""
+	if full {
+		if surface != theme.Background {
+			line = theme.Render(strings.Repeat(" ", width), theme.Foreground, surface, false)
+		}
+		b.Lines = append(b.Lines, line)
+	}
+	start := len(b.Targets)
+	b.Append(header)
+	if !full && !extendBelow {
+		return
+	}
+	for i := start; i < start+len(header.Targets); i++ {
+		hit := &b.Targets[i]
+		if GroupActionPrefix(hit.ID) != "" {
+			hit.H, hit.TitleRow = 2, 1
+			if full {
+				hit.Y--
+				hit.H, hit.TitleRow = 3, 2
+			}
+		} else if full {
+			// Copy only the fold targets, leaving disabled action columns inert.
+			b.Targets = append(b.Targets,
+				layout.Region{ID: hit.ID, X: hit.X, Y: hit.Y - 1, W: hit.W, H: 1},
+				layout.Region{ID: hit.ID, X: hit.X, Y: hit.Y + 1, W: hit.W, H: 1})
+		}
+	}
+	if full {
+		b.Lines = append(b.Lines, line)
+	}
+}
+
+func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, string) {
 	g := m.Snapshot.Groups[gi]
 	id := fmt.Sprintf("group.%d", gi)
 	locateID := fmt.Sprintf("%s%d", LocatePrefix, gi)
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.ExpandedGroup(g.Name)
-	marker := proxyFocusMarker(m.Focus == id && m.OpenSelect != id) + " "
-	arrow := disclosureIcon(expanded)
+	marker := proxyFocusMarker(m.PointerFocus.Keyboard(m.Focus) == id && m.OpenSelect != id) + " "
+	arrow, arrowX := disclosureIcon(expanded), width-2
+	back := expanded && m.compactMemberHeader(width)
+	if back {
+		arrowX = ansi.StringWidth(marker)
+		marker += IconBack + " "
+		arrow = " " // Keep the count aligned with the directory.
+	}
 	color := theme.Foreground
 	if expanded {
 		color = theme.Accent
 	}
 	surface := theme.Background
-	if m.Hover == id || m.Hover == locateID || m.Hover == testID || m.Hover == sortID {
+	if m.Hover == id {
 		surface = theme.HoverBackground
 		if m.Theme == preferences.ThemeDark {
 			surface = theme.Raised
 		}
 	}
-	summary, _ := m.GroupSummary(g)
-	summary = layout.Clean(summary)
 	count := fmt.Sprintf("%*d", cols.Count, len(g.All))
 	trailing := "  " + count + "  " + arrow + " "
-	arrowX := width - 2
-	if width < 32 {
+	if width < narrowHeaderMinWidth {
 		trailing = " " + count + " " + arrow
 		arrowX = width - 1
 	}
-	// The wide columns depend only on the directory and available width, so
-	// opening a group or updating its test progress never shifts its identity.
+	// Keep the name and current selection anchored as the route changes.
 	kind := m.GroupTypeLabel(g.Type)
-	nodeGap := "    "
-	nameWidth := min(max(cols.Name, 18), 24, width/5)
-	minTitle := 2 + nameWidth + len(nodeGap) + 6
+	nameWidth := min(cols.Name, 18)
+	nameX := ansi.StringWidth(marker)
+	const gap = 2
+	minTitle := nameX + nameWidth + gap + 6 + gap + cols.Type + gap
 	rightWidth := ansi.StringWidth(trailing)
 	actionEnd := width - rightWidth
 	wide := !m.Narrow()
 	if !wide {
-		nodeGap = "  "
-		nameWidth = min(max(cols.Name, 6), 24, width/3)
-		minTitle = 2 + min(ansi.StringWidth(kind), 16, width/2)
+		// The type and selection use the second line. Leave its right edge
+		// for the actions even when the title includes a back arrow.
+		typeEnd := nameX + min(ansi.StringWidth(kind), maxGroupTypeWidth)
+		minTitle = max(typeEnd+1, min(13, width-12))
 		actionEnd = width
 	}
 	actionBudget := max(0, actionEnd-minTitle)
-	typeX := 0
 	const iconFaceWidth = 3
 	const iconButtonWidth = iconFaceWidth + 2
 	if wide {
-		actionColumns := max(iconButtonWidth, cols.TestButton) + 2*iconButtonWidth
-		typeWidth := min(cols.Kind, 16)
-		actionBudget = min(actionColumns, max(0, actionBudget-typeWidth-4))
-		typeX = actionEnd - actionBudget - typeWidth - 2
+		// Keep the type aligned even when a row lacks a test or locate button.
+		actionBudget = min(actionBudget, max(iconButtonWidth, cols.Progress)+2*iconButtonWidth)
 	}
 	sortable := m.Sortable(g)
 	sortOrder := m.SortOrder(g.Name)
@@ -113,9 +196,8 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 	// Leave room for both trailing buttons and a complete count before using
 	// equal-width faces. The compact layout keeps the text and controls usable.
 	countWidth := 2*cols.Count + 1
-	equalButtons := actionBudget >= 2*iconButtonWidth+max(iconButtonWidth, countWidth)
+	equalButtons := (wide || width >= narrowHeaderMinWidth) && actionBudget >= 2*iconButtonWidth+max(iconButtonWidth, countWidth)
 	renderIcon := func(label string, options components.ButtonOptions) string {
-		options.TextColor, options.InlineIconHoverColor = theme.Muted, theme.Accent
 		if equalButtons {
 			options.Width = iconFaceWidth
 			if ansi.StringWidth(label) == 2 {
@@ -149,7 +231,6 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 	if available > 0 {
 		o := m.buttonOptions(sortID, surface)
 		o.Kind, o.Disabled = components.ButtonInlineIcon, !sortable || m.Busy || m.Quitting
-		o.AlignLeft = !equalButtons
 		o.Width = iconFaceWidth
 		icon := IconSortDefault
 		switch sortOrder {
@@ -173,9 +254,24 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 			sortValue = theme.Render(layout.Pad(icon, width), color, surface, o.Dim)
 		}
 	}
+	// Keep the test icon in its column for groups without a current member.
+	locateGap := 0
+	if !wide && locateValue == "" && testValue != "" {
+		slot := ansi.StringWidth(renderIcon(IconLocate, components.ButtonOptions{Kind: components.ButtonInlineIcon}))
+		if available >= slot+ansi.StringWidth(sortValue) {
+			locateGap = slot
+		}
+	}
+	// Keep four cells for the current member before showing a disabled sort icon.
+	if !wide && !sortable {
+		metaWidth := minTitle + available - locateGap - ansi.StringWidth(sortValue)
+		if metaWidth < nameX+ansi.StringWidth(kind)+1+4 {
+			sortValue, locateGap = "", 0
+		}
+	}
 	locateWidth, sortWidth := ansi.StringWidth(locateValue), ansi.StringWidth(sortValue)
 	if testing || showCanceled {
-		testBudget := actionBudget - locateWidth - sortWidth
+		testBudget := actionBudget - locateWidth - locateGap - sortWidth
 		testOptions.Kind, testOptions.Compact = components.ButtonText, width < 52
 		label := m.testProgressLabel(progress.Completed, progress.Total, showCanceled)
 		if showCanceled {
@@ -194,40 +290,44 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 		testValue = layout.Crop(testValue, testBudget)
 	}
 	testWidth := ansi.StringWidth(testValue)
-	actionWidth := locateWidth + sortWidth + testWidth
+	actionWidth := locateWidth + locateGap + sortWidth + testWidth
 	leftWidth := max(0, actionEnd-actionWidth)
-	name := theme.Render(lipgloss.NewStyle().Bold(true).Render(layout.Clean(g.Name)), color, surface, false)
 	prefix := theme.Render(marker, theme.Focus, surface, false)
-	title := prefix + layout.Pad(name, nameWidth) + nodeGap + summary
-	meta := "  " + theme.Render(kind, theme.Muted, surface, false)
-	actions := testValue + locateValue + sortValue
+	actions := testValue + strings.Repeat(" ", locateGap) + locateValue + sortValue
 	countAndArrow := theme.Render(trailing, theme.Muted, surface, false)
 	var b layout.Block
 	if wide {
-		left := layout.Pad(title, max(0, typeX-2)) + "  " + theme.Render(layout.Crop(kind, min(cols.Kind, 16)), theme.Muted, surface, false)
-		b.Lines = []string{layout.Pad(left, leftWidth) + actions + countAndArrow}
+		typeColor := theme.Muted
+		if g.Type == "Selector" {
+			typeColor = theme.Success
+		}
+		typeX := actionEnd - actionBudget - cols.Type - gap
+		name := theme.Render(layout.Clean(g.Name), color, surface, false)
+		title := prefix + layout.Pad(name, nameWidth) + strings.Repeat(" ", gap)
+		room := max(0, typeX-ansi.StringWidth(title)-gap)
+		selection := m.headerSelection(g, room, surface != theme.Background)
+		title += theme.Render(layout.Crop(selection, room), theme.Muted, surface, false)
+		title = layout.Pad(title, typeX) + theme.Render(layout.Crop(kind, cols.Type), typeColor, surface, false)
+		b.Lines = []string{layout.Pad(title, leftWidth) + actions + countAndArrow}
 	} else {
+		name := theme.Render(lipgloss.NewStyle().Bold(true).Render(layout.Clean(g.Name)), color, surface, false)
+		title := prefix + name
+		meta := m.narrowGroupMeta(g, kind, surface, nameX, leftWidth)
 		b.Lines = []string{layout.Pad(title, width-rightWidth) + countAndArrow, layout.Pad(meta, leftWidth) + actions}
 	}
-	actionY := m.HeaderPadding()
-	if actionY > 0 {
-		b.Lines = append([]string{""}, b.Lines...)
-		b.Blank()
-	}
-	if !wide {
-		actionY++
-	}
+	actionY := len(b.Lines) - 1
 	for i, line := range b.Lines {
 		b.Lines[i] = theme.Render(layout.Pad(line, width), theme.Foreground, surface, false)
 	}
 
-	// The disclosure belongs to the group row. Only its glyph triggers hover help.
 	groupHit := func(x, y, w, h int) layout.Region {
 		hit := layout.Region{ID: id, X: x, Y: y, W: w, H: h}
-		arrowY := m.HeaderPadding()
+		const arrowY = 0
 		if image.Pt(arrowX, arrowY).In(image.Rect(x, y, x+w, y+h)) {
 			key := "tooltip.expand"
-			if expanded {
+			if back {
+				key = "proxies.back"
+			} else if expanded {
 				key = "tooltip.collapse"
 			}
 			hit.Tooltip = layout.Tooltip{
@@ -239,13 +339,13 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 	}
 	if actionWidth == 0 {
 		b.Targets = []layout.Region{groupHit(0, 0, width, len(b.Lines))}
-		return b
+		return b, surface
 	}
 	if !m.Busy && !m.Quitting {
 		if testWidth > 0 {
 			hit := layout.Region{ID: testID, X: leftWidth, Y: actionY, W: testWidth, H: 1}
 			if !testing && !showCanceled {
-				hit.Tooltip = layout.Tooltip{Owner: testID, Text: m.tr("tooltip.testLatency"), OnFocus: true}
+				hit.Tooltip = layout.Tooltip{Owner: testID, Text: m.tr("proxies.test_group"), OnFocus: true}
 			}
 			b.Targets = append(b.Targets, hit)
 		}
@@ -255,7 +355,7 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 			b.Targets = append(b.Targets, hit)
 		}
 		if sortWidth > 0 && sortable {
-			hit := layout.Region{ID: sortID, X: leftWidth + locateWidth + testWidth, Y: actionY, W: sortWidth, H: 1}
+			hit := layout.Region{ID: sortID, X: leftWidth + locateWidth + locateGap + testWidth, Y: actionY, W: sortWidth, H: 1}
 			hit.Tooltip = layout.Tooltip{Owner: sortID, Text: m.tr("proxies.sort.tooltip", m.tr("proxies.sort."+sortOrder)), OnFocus: true}
 			b.Targets = append(b.Targets, hit)
 		}
@@ -272,11 +372,32 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 			b.Targets = append(b.Targets, groupHit(x, y, width-x, 1))
 		}
 	}
-	return b
+	return b, surface
 }
 
-func Selectable(group controller.Group) bool {
-	return group.Type == "Selector"
+func (m *Frame) narrowGroupMeta(g controller.Group, kind, surface string, indent, width int) string {
+	// Align the current member after the widest standard type, allowing
+	// for the return arrow. Prioritize the direct choice on small screens.
+	const selectionColumn = 4 + maxGroupTypeWidth + 2
+	room := max(0, width-indent)
+	gap := 2
+	if room < 18 {
+		gap = 1
+	}
+	selectionX := min(selectionColumn, width-5)
+	if m.BodyWidth >= narrowHeaderMinWidth {
+		// Keep room for the back arrow even while the group is folded.
+		selectionX = min(width-4, max(selectionX, 4+len("Selector")+gap))
+	}
+	typeWidth := max(selectionX-indent-gap, min(ansi.StringWidth(kind), maxGroupTypeWidth))
+	selectionWidth := max(0, room-typeWidth-gap)
+	selection := m.headerSelection(g, selectionWidth, false)
+	return strings.Repeat(" ", indent) + theme.Render(layout.Pad(kind, typeWidth), theme.Muted, surface, false) +
+		strings.Repeat(" ", gap) + theme.Render(layout.Crop(selection, selectionWidth), theme.ProxyCurrentMember, surface, false)
+}
+
+func (m *Frame) halfRowHeaders() bool {
+	return !m.Plain && !m.Monochrome && !m.Dim
 }
 
 // Mihomo's control API and YAML configuration use different names for these types.

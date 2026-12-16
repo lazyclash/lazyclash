@@ -182,6 +182,9 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 				if gi == 1 && tooltipAnchor(m.tooltip.anchors, testID) != delay {
 					t.Fatalf("idle tooltip lost its pinned anchor: %+v", delay)
 				}
+				// Only the icon row sticks. Inline padding must not cover the grid.
+				sort.H, sort.TitleRow = 1, 0
+				test.H, test.TitleRow = 1, 0
 				if pinned != sort || delay != test || group != inline {
 					t.Fatalf("pinned group controls lost their columns: group=%+v sort=%+v test=%+v", group, pinned, delay)
 				}
@@ -263,34 +266,154 @@ func TestProxiesStickyGroupClampsAfterContentShrinks(t *testing.T) {
 	}
 }
 
-func TestProxiesNarrowMemberViewKeepsItsGroupTitle(t *testing.T) {
-	m := proxyHoverModel(t, 48)
-	m.width, m.height = 80, 24
-	setProxyTestGroup(&m, "")
-	m.layout()
-	label := m.tr("proxies.search_group", "PROXY")
-	if strings.Contains(ansi.Strip(m.screen), label) {
-		t.Fatal("narrow directory duplicated the group name")
+func TestProxiesNarrowMemberHeadingStaysClickableWhileScrolling(t *testing.T) {
+	for _, width := range []int{40, 80, 96} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m := proxyHoverModel(t, 48)
+			m.width, m.height = width, 16
+			setProxyTestGroup(&m, "")
+			m.layout()
+			m, _ = click(m, findTarget(t, m, "group.0"))
+			title := findTarget(t, m, "group.0")
+			for _, start := range []int{0, 1, 2, 7, 12} {
+				m.scroll = start
+				m.layout()
+				plain := ansi.Strip(m.screen)
+				hit := findTarget(t, m, "group.0")
+				if hit.Y != title.Y || strings.Count(plain, "PROXY") != 1 ||
+					!strings.Contains(strings.Split(plain, "\n")[hit.Y], "← PROXY") ||
+					hasAction(m.targets, "proxies.directory") || hasAction(m.targets, "group.1") {
+					t.Fatalf("scroll %d lost or duplicated the member heading:\n%s", start, plain)
+				}
+				if hit.Tooltip.Text != m.tr("proxies.back") || hit.Tooltip.TextAnchor.Min.X != 2 ||
+					hasAction(m.targets, "proxies.sort.0") != (start == 0) ||
+					hasAction(m.targets, "proxies.test.0") != (start == 0) ||
+					hasAction(m.targets, proxies.LocatePrefix+"0") != (start == 0) {
+					t.Fatalf("scroll %d exposed incorrect heading controls: %+v", start, hit)
+				}
+			}
+			m, _ = update(m, tea.MouseMotionMsg{X: title.X + 2, Y: title.Y})
+			m, _ = update(m, m.tooltip.generation)
+			if m.tooltip.open != title.ID || m.tooltip.bounds.H == 0 || m.tooltip.bounds.Y <= title.Y {
+				t.Fatalf("pinned back arrow tooltip is not visible: %+v", m.tooltip.bounds)
+			}
+			m, _ = update(m, tea.MouseClickMsg{X: title.X + 2, Y: title.Y, Button: tea.MouseLeft})
+			if m.proxies.ActiveGroup != "" || m.focus != "group.0" || !hasAction(m.targets, "group.1") {
+				t.Fatal("pinned arrow did not return to the directory")
+			}
+		})
 	}
-	m, _ = click(m, findTarget(t, m, "group.0"))
-	before := strings.Split(ansi.Strip(m.screen), "\n")
-	groupTitleRow := -1
-	for index, row := range before {
-		if strings.Contains(row, label) {
-			groupTitleRow = index
-			break
+}
+
+func TestProxiesCompactHeadingRevealsHiddenActionsBeforeActivation(t *testing.T) {
+	m, _ := proxiesModel(t, 40, 16)
+	const id = "proxies.sort.0"
+	m, _ = click(m, findTarget(t, m, id))
+	before := m.proxyFrame().SortOrder("PROXY")
+	card := findTarget(t, m, "node.0.0")
+	m, _ = update(m, tea.MouseWheelMsg{X: card.X, Y: card.Y, Button: tea.MouseWheelDown})
+	if m.focus != id || m.targetVisible(id) {
+		t.Fatal("wheel should scroll the focused sort control out of view")
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if !m.targetVisible(id) || m.proxyFrame().SortOrder("PROXY") != before {
+		t.Fatal("Enter should reveal the control below the pinned title without sorting")
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.proxyFrame().SortOrder("PROXY") == before {
+		t.Fatal("the revealed control should sort on the next Enter")
+	}
+}
+
+func TestProxiesScrolledMetadataCannotSelectHiddenName(t *testing.T) {
+	m, _ := proxiesModel(t, 40, 16)
+	m.snapshot.Groups[0].Now = "DIRECT"
+	m.layout()
+	for range 3 {
+		m, _ = update(m, special(tea.KeyDown))
+	}
+	const id = "node.0.2"
+	card := findTarget(t, m, id)
+	for range 2 {
+		m, _ = update(m, tea.MouseWheelMsg{X: card.X, Y: card.Y, Button: tea.MouseWheelDown})
+	}
+	if m.focus != id || m.targetVisible(id) || !strings.Contains(ansi.Strip(m.screen), "Trojan") {
+		t.Fatalf("expected only the non-interactive protocol row:\n%s", ansi.Strip(m.screen))
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.busy || !m.targetVisible(id) || !strings.Contains(ansi.Strip(m.screen), "HK 02") {
+		t.Fatal("Enter should reveal the name before switching nodes")
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if !m.busy || m.proxies.PendingNode != "HK 02" {
+		t.Fatal("a second Enter should select the revealed node")
+	}
+}
+
+func TestProxiesShortViewportKeepsFocusedNodeName(t *testing.T) {
+	for _, size := range [][2]int{{40, 7}, {40, 8}, {40, 9}, {80, 7}, {96, 7}} {
+		m, _ := proxiesModel(t, size[0], size[1])
+		m, _ = update(m, special(tea.KeyEnd))
+		_, _, node, ok := m.proxyFrame().AtFocus()
+		card := findTarget(t, m, m.focus)
+		row := strings.Split(ansi.Strip(m.screen), "\n")[card.Y]
+		if !ok || node == "" || !strings.Contains(row, node) || !strings.Contains(row, "›") {
+			t.Fatalf("%dx%d obscured focused node %q: %q", m.width, m.height, node, row)
 		}
 	}
-	if groupTitleRow < 0 || m.proxies.ActiveGroup != "PROXY" || hasAction(m.targets, "group.1") {
-		t.Fatal("narrow group page did not show its own title")
+}
+
+func TestProxiesCompactMemberHeadingFitsFourFullCards(t *testing.T) {
+	m, _ := proxiesModel(t, 40, 16)
+	header := findTarget(t, m, "group.0")
+	rows := strings.Split(ansi.Strip(m.screen), "\n")
+	if strings.Contains(rows[header.Y], "AUTO") || !strings.Contains(rows[header.Y+1], "AUTO") {
+		t.Fatalf("expected the direct selection on the second row:\n%s", ansi.Strip(m.screen))
 	}
-	g := dashboardGeometry(m.dashboardOptions())
-	for range 3 {
-		m, _ = update(m, tea.MouseWheelMsg{X: g.x + 5, Y: g.y + 4, Button: tea.MouseWheelDown})
+	for i := range 4 {
+		if hit := findTarget(t, m, fmt.Sprintf("node.0.%d", i)); hit.H != 2 {
+			t.Fatalf("expected four full cards: %+v", hit)
+		}
 	}
-	after := strings.Split(ansi.Strip(m.screen), "\n")
-	if m.scroll == 0 || hasAction(m.targets, "group.0") || !strings.Contains(after[groupTitleRow], label) {
-		t.Fatal("narrow group title did not stay visible above scrolled nodes")
+	m, _ = update(m, special(tea.KeyEnd))
+	for i := 7; i >= 0; i-- {
+		hit := findTarget(t, m, fmt.Sprintf("node.0.%d", i))
+		if hit.ID != m.focus || hit.H != 2 || hit.Y <= findTarget(t, m, "group.0").Y {
+			t.Fatalf("focused node %d is clipped by the heading:\n%s", i, ansi.Strip(m.screen))
+		}
+		m, _ = update(m, special(tea.KeyUp))
+	}
+}
+
+func TestProxiesNarrowMemberHeadingPreservesFallback(t *testing.T) {
+	for _, tc := range []struct {
+		width int
+		name  string
+		empty bool
+	}{
+		{32, "PROXY", false}, {40, strings.Repeat("长", 13), false}, {80, "Vacant", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := proxiesModel(t, tc.width, 24)
+			m.snapshot.Groups[0].Name = tc.name
+			if tc.empty {
+				m.snapshot.Groups[0].All = nil
+			}
+			setProxyTestGroup(&m, tc.name)
+			m.layout()
+			if !hasAction(m.targets, "proxies.directory") || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_group", tc.name)) {
+				t.Fatalf("missing separate title or return action:\n%s", ansi.Strip(m.screen))
+			}
+		})
+	}
+}
+
+func TestProxiesMemberRetryKeepsSeparateReturn(t *testing.T) {
+	m, _ := proxiesModel(t, 40, 16)
+	m.snapshot.ProxyMembersDiagnostic = fmt.Errorf("member data unavailable")
+	m.layout()
+	if !hasAction(m.targets, "proxies.retry") || !hasAction(m.targets, "proxies.directory") || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_group", "PROXY")) {
+		t.Fatalf("retry obscured member context:\n%s", ansi.Strip(m.screen))
 	}
 }
 

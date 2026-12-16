@@ -9,10 +9,64 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func TestProxyHeaderShowsDirectChoiceAndType(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		m, _ := proxiesModel(t, 160, 40)
+		m.locale = i18n.New(language)
+		m.noColor = true
+		for _, test := range []struct {
+			index         int
+			choice, label string
+		}{
+			{0, "AUTO", " Selector "},
+			{1, "HK 02", " URLTest "},
+			{4, "HK 01", " Fallback "},
+			{6, m.tr("proxies.distributed"), " LoadBalance "},
+			{9, m.tr("proxies.distributed"), " Relay "},
+		} {
+			frame := m.proxyFrame()
+			header := frame.GroupHeader(test.index, frame.BodyWidth, frame.HeaderColumns())
+			line := ansi.Strip(header.Lines[0])
+			if !strings.Contains(line, test.choice) || strings.Contains(line, "✓") ||
+				!strings.Contains(line, test.label) || strings.Contains(line, "→") {
+				t.Fatalf("unexpected group %d header: %q", test.index, line)
+			}
+		}
+	}
+}
+
+func TestWideGroupTypeUsesRowSurfaceAndThemeColors(t *testing.T) {
+	for _, tc := range []struct{ mode, selector, other string }{
+		{preferences.ThemeDark, theme.Success, theme.Muted},
+		{preferences.ThemeLight, theme.MistGreen, theme.MistMuted},
+	} {
+		m, _ := proxiesModel(t, 160, 40)
+		m.theme = tc.mode
+		setProxyTestGroup(&m, "")
+		m.layout()
+		screen := themeViewCells(m)
+		for _, item := range []struct{ id, kind, fg string }{
+			{"group.0", "Selector", tc.selector},
+			{"group.1", "URLTest", tc.other},
+			{"group.6", "LoadBalance", tc.other},
+		} {
+			group := findTarget(t, m, item.id)
+			line := strings.Split(ansi.Strip(m.screen), "\n")[group.Y]
+			x := proxyLabelColumn(t, line, item.kind)
+			cell := screen.CellAt(x, group.Y)
+			expectThemeColor(t, tc.mode+" "+item.kind, cell.Style.Fg, item.fg)
+			if cell.Style.Bg != screen.CellAt(group.X, group.Y).Style.Bg {
+				t.Fatalf("%s has its own background in %s", item.kind, tc.mode)
+			}
+		}
+	}
+}
 
 func TestProxyReferenceCardUsesAPITypeInBothLanguages(t *testing.T) {
 	for _, tc := range []struct{ language, distributed string }{
@@ -48,6 +102,7 @@ func TestProxyReferenceCardEmphasizesOnlyMemberNames(t *testing.T) {
 	m, _ := proxiesModel(t, 80, 24)
 	m.snapshot.Groups[0].Now = "HK 01"
 	group := &m.snapshot.Groups[1]
+	group.All = append(group.All, group.Name) // The cycle is an actual member, not a stale selection.
 	for _, tc := range []struct{ now, summary, color string }{
 		{"HK 02", "HK 02", theme.ProxyCurrentMember},
 		{"", "No current selection", theme.Muted},
@@ -94,12 +149,12 @@ func proxyLabelColumn(t *testing.T, line, label string) int {
 	return ansi.StringWidth(before)
 }
 
-func TestProxyTypeHoverHighlightsItsGroupWithoutShowingText(t *testing.T) {
+func TestProxyTypeHoverHighlightsItsGroup(t *testing.T) {
 	for _, test := range []struct {
 		name, label, groupID string
 		width                int
 	}{
-		{"wide", "Relay", "group.0", 160},
+		{"wide", " Relay ", "group.0", 160},
 		{"narrow", "URLTest", "group.1", 80},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -113,7 +168,7 @@ func TestProxyTypeHoverHighlightsItsGroupWithoutShowingText(t *testing.T) {
 			}
 			m.layout()
 			group := findTarget(t, m, test.groupID)
-			y := group.Y + m.proxyFrame().HeaderPadding()
+			y := group.Y
 			if m.proxyFrame().Narrow() {
 				y++
 			}
@@ -122,16 +177,36 @@ func TestProxyTypeHoverHighlightsItsGroupWithoutShowingText(t *testing.T) {
 			focus := m.focus
 			before := themeViewCells(m)
 			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
-			if m.hover != group.ID || m.focus != focus || ansi.Strip(m.screen) != plain {
-				t.Fatalf("hovering %s changed the text or keyboard focus, or missed its group: hover=%s focus=%s", test.label, m.hover, m.focus)
+			if m.focus != focus {
+				t.Fatal("type hover moved focus")
 			}
 			after := themeViewCells(m)
 			right := group.X + dashboardBodyWidth(m.dashboardOptions()) - 1
 			for row := group.Y; row < group.Y+group.H; row++ {
-				for _, col := range []int{group.X, x, right} {
+				for _, col := range []int{group.X, right} {
 					if after.CellAt(col, row).Style.Bg == before.CellAt(col, row).Style.Bg {
 						t.Fatalf("group hover did not highlight cell (%d, %d)", col, row)
 					}
+				}
+			}
+			if m.proxyFrame().Narrow() {
+				rows := strings.Split(ansi.Strip(m.screen), "\n")
+				if after.CellAt(group.X, group.Y-1).Content != "▄" || after.CellAt(group.X, group.Y+group.H).Content != "▀" {
+					t.Fatal("narrow hover did not extend into both adjacent blank rows")
+				}
+				for _, edge := range []int{group.Y - 1, group.Y + group.H} {
+					rows[edge] = strings.NewReplacer("▄", " ", "▀", " ").Replace(rows[edge])
+				}
+				if m.hover != group.ID || strings.Join(rows, "\n") != plain {
+					t.Fatal("narrow hover changed the type line")
+				}
+			} else {
+				if after.CellAt(x+1, y).Style.Bg != after.CellAt(group.X, y).Style.Bg {
+					t.Fatal("type did not share the row hover background")
+				}
+				m, _ = update(m, m.tooltip.generation)
+				if m.tooltip.open != "" {
+					t.Fatal("full type label should not open a second type hint")
 				}
 			}
 			m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -149,10 +224,28 @@ func TestProxyTypeHoverHighlightsItsGroupWithoutShowingText(t *testing.T) {
 	}
 }
 
-func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
-	for _, width := range []int{32, 48, 51, 52, 80, sidebarMinWidth - 1} {
+func TestNarrowGroupActionsKeepColumnsWithoutLocate(t *testing.T) {
+	for _, width := range []int{32, 40, 80, sidebarMinWidth - 1} {
 		m, _ := proxiesModel(t, width, 40)
-		node := "HK 02"
+		setProxyTestGroup(&m, "")
+		m.layout()
+		if hasAction(m.targets, proxies.LocatePrefix+"6") {
+			t.Fatal("load balancing group has no fixed node to locate")
+		}
+		for _, prefix := range []string{"proxies.test.", "proxies.sort."} {
+			selector := findTarget(t, m, prefix+"0")
+			balancer := findTarget(t, m, prefix+"6")
+			if selector.X != balancer.X || selector.W != balancer.W {
+				t.Fatalf("width %d: %s moved without a locate button", width, prefix)
+			}
+		}
+	}
+}
+
+func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
+	for _, width := range []int{32, 35, 36, 40, 48, 51, 52, 80, sidebarMinWidth - 1} {
+		m, _ := proxiesModel(t, width, 40)
+		node := "AUTO"
 		if width >= 51 {
 			node = "东京转发节点 03"
 			g := &m.snapshot.Groups[0]
@@ -170,15 +263,15 @@ func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
 			m.layout()
 			group := findTarget(t, m, "group.0")
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
-			y := group.Y + m.proxyFrame().HeaderPadding()
+			y := group.Y
 			nameX := proxyLabelColumn(t, rows[y], "PROXY")
-			nodeX := proxyLabelColumn(t, rows[y], node)
+			nodeX := proxyLabelColumn(t, rows[y+1], node)
 			if expanded && nodeX != foldedNodeX {
 				t.Fatalf("width %d: expanding moved node from %d to %d", width, foldedNodeX, nodeX)
 			}
 			foldedNodeX = nodeX
 			typeX := proxyLabelColumn(t, rows[y+1], "Selector")
-			if typeX != nameX || nodeX <= nameX || strings.Contains(rows[y], "Selector") {
+			if typeX != nameX || nodeX <= typeX+len("Selector") || strings.Contains(rows[y], node) || strings.Contains(rows[y], "Selector") || strings.Contains(rows[y+1], "Selector · ") {
 				t.Fatalf("width %d, expanded %t: incorrect group header: %q", width, expanded, rows[y:y+2])
 			}
 			expectThemeColor(t, "folded type", themeViewCells(m).CellAt(typeX, y+1).Style.Fg, theme.Muted)

@@ -131,9 +131,13 @@ func TestProxiesIdleSearchLeavesDirectoryAndMembersUnobstructed(t *testing.T) {
 
 func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
-		for _, size := range [][2]int{{20, 7}, {40, 16}, {50, 18}, {60, 20}, {80, 24}, {100, 20}, {120, 32}, {216, 55}} {
-			t.Run(fmt.Sprintf("%s/%dx%d", lang, size[0], size[1]), func(t *testing.T) {
-				m := headerModel("proxies", size[0], size[1])
+		for _, size := range []struct{ width, height, en, zh int }{
+			{20, 7, 8, 8}, {40, 16, 10, 8}, // Dedicated, possibly wrapped row.
+			{50, 18, 8, 6}, {60, 20, 8, 6}, {80, 24, 8, 8}, // Shared header.
+			{100, 20, 10, 8}, {120, 32, 10, 8}, {216, 55, 10, 8},
+		} {
+			t.Run(fmt.Sprintf("%s/%dx%d", lang, size.width, size.height), func(t *testing.T) {
+				m := headerModel("proxies", size.width, size.height)
 				m.locale = i18n.New(lang)
 				m.snapshot.Mode = app.ModeStatus{Desired: "rule", Actual: "rule"}
 				m.layout()
@@ -142,22 +146,25 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 				if provider.Y >= g.headerHeight {
 					t.Fatal("provider button escaped the fixed header")
 				}
+				wantWidth := size.en
+				if lang == i18n.Chinese {
+					wantWidth = size.zh
+				}
 				previous := layout.Region{}
 				for _, mode := range []string{"rule", "global", "direct"} {
 					target := findTarget(t, m, "mode."+mode)
-					wantWidth := max(ansi.StringWidth(m.tr("dashboard.mode.rule")), ansi.StringWidth(m.tr("dashboard.mode.global")), ansi.StringWidth(m.tr("dashboard.mode.direct"))) + 2
 					if target.W != wantWidth {
 						t.Fatalf("tab should use %d cells: %+v", wantWidth, target)
 					}
 					if previous.ID != "" && (target.Y < previous.Y || target.Y == previous.Y && target.X != previous.X+previous.W) {
 						t.Fatalf("mode segments should touch and follow reading order: %+v %+v", previous, target)
 					}
-					if size[0] >= 50 && (target.Y != provider.Y || target.X+target.W > provider.X) {
+					if size.width >= 50 && (target.Y != provider.Y || target.X+target.W > provider.X) {
 						t.Fatalf("mode should precede providers in the same header row: mode=%+v providers=%+v", target, provider)
 					}
 					previous = target
 				}
-				if size[0] >= 50 {
+				if size.width >= 50 {
 					if provider.X+provider.W != g.headerX+g.headerWidth {
 						t.Fatal("provider action is not aligned to the header's right edge")
 					}
@@ -165,8 +172,8 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 						t.Fatalf("mode choices should sit beside providers with a four-cell gap, got %d", gap)
 					}
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertCanvas(t, m.screen, size.width, size.height)
+				assertRegions(t, m.targets, size.width, size.height)
 			})
 		}
 	}

@@ -33,7 +33,7 @@ func (b *proxyDirectBackend) ProxyProviders(ctx context.Context) (app.ProxyProvi
 	return app.ProxyProviderSnapshot{State: "ready"}, ctx.Err()
 }
 
-func (b *proxyDirectBackend) UpdateProxyProvider(ctx context.Context, _ string) error {
+func (b *proxyDirectBackend) UpdateObservedProxyProvider(ctx context.Context, _ string, _ app.ConfigSource) error {
 	return ctx.Err()
 }
 

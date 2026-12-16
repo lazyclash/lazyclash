@@ -14,13 +14,14 @@ import time
 
 from tui_layout import SIDEBAR_MIN_WIDTH, sidebar_visible
 
-from pty_checks import check_color_profile, check_segmented_selection, load_labels
+from pty_checks import check_color_profile, check_segmented_selection, load_labels, segmented_faces
 
 
 MEMBERS = ("AUTO", "HK 01", "HK 02", "JP 01", "SG 01", "US 01", "DIRECT", "REJECT")
 MODES = ("rule", "global", "direct")
 DISCLOSURE_COLLAPSED = "⌄"
 DISCLOSURE_EXPANDED = "⌃"
+GROUP_BACK = "←"
 ENTER_PROXY_GROUP = "→"
 LOCATE_CURRENT_ICON = "⌖"
 SORT_GROUP_ICONS = {"default": "≡", "delay": "ms", "name": "A-Z"}
@@ -31,12 +32,20 @@ GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 CARD_INSET = 2
 CARD_ICON_WIDTH = 2
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
+MEMBER_HEADER = re.compile(rf"^\s*›?\s*(?P<icon>{GROUP_BACK}) (?P<name>.+?)\s{{2,}}.*?\s*(?P<count>\d+)\s*$")
 GROUP_TYPE = r"(?:Selector|URLTest|Fallback|LoadBalance|Relay)"
+WIDE_GROUP_TYPE = re.compile(rf"\s{{2,}}{GROUP_TYPE}\s{{2,}}")
 CARD_META = re.compile(rf"Shadowsocks|Trojan|VLESS|Hysteria2|VMess|{GROUP_TYPE} · |\bDirect\b|\bReject\b")
 
 
 def wait_until(terminal, predicate, label, timeout=12):
     terminal.wait_until(predicate, label, timeout, interval=0.05, require_complete=False)
+
+
+def wait_tooltip(terminal, label):
+    # The contextual footer can repeat the exact tooltip on a bound key.
+    terminal.wait_until(lambda: terminal.screen.find_text(label, last_row=-1) is not None,
+                        "Missing tooltip above the footer: " + label)
 
 
 def labels(language):
@@ -61,9 +70,7 @@ def proxy_mode_titles(terminal, words):
 
 
 def proxy_mode_faces(terminal, words):
-    titles = proxy_mode_titles(terminal, words)
-    longest = max(width for _, _, width in titles.values())
-    return [(x - 1 - (longest - width) // 2, y, longest + 2) for x, y, width in titles.values()]
+    return list(segmented_faces(proxy_mode_titles(terminal, words), screen=terminal.screen).values())
 
 
 def proxy_header_positions(terminal, words):
@@ -99,13 +106,16 @@ def assert_proxy_header(terminal, words, direct=False):
         faces = proxy_mode_faces(terminal, words)
         assert all(x + width == next_x for (x, _, width), (next_x, _, _) in zip(faces, faces[1:])), (
             "mode segments must be contiguous: %r" % (faces,))
-        # The provider label starts three cells into its button.
+        # The rectangular action has two focus cells and one padding cell.
         x, _, width = faces[-1]
         assert provider[0] - 3 - (x + width) == 4, "mode/provider spacing changed"
         provider_label = words["providers.title.proxies"]
         if not "".join(terminal.screen.cells[provider[1]][provider[0]:]).startswith(provider_label):
             provider_label = "≡"
         provider_width = terminal.screen.cell_offset(terminal.screen.cells[provider[1]][provider[0]:], len(provider_label))
+        row = terminal.screen.cells[provider[1]]
+        edges = row[provider[0] - 1], row[provider[0] + provider_width]
+        assert edges in ((" ", " "), ("[", "]")), "provider button must have square edges"
         assert terminal.screen.columns - provider[0] - provider_width <= 4, "mode/provider cluster is not right-aligned"
 
 
@@ -169,22 +179,28 @@ def assert_direct_empty(terminal, words):
 
 
 def chosen(terminal, name):
-    return any(re.search(r"▌\s*(?:›\s*)?" + re.escape(name) + r"(?:\s|$)", line)
+    return any(re.search(r"▌[ ›]" + re.escape(name) + r"(?:\s|$)", line)
                for line in terminal.screen.text().splitlines())
 
 
-def wait_mode(terminal, label):
+def wait_mode(terminal, words, mode):
     def selected():
-        x, y = control_position(terminal, label)
-        return terminal.screen.cells[y][x - 1] in ("*", "+") or terminal.screen.styles[y][x][2]
-    wait_until(terminal, selected, "routing mode was not confirmed: " + label)
+        titles = proxy_mode_titles(terminal, words)
+        x, y, _ = titles[mode]
+        left, _, _ = segmented_faces(titles, screen=terminal.screen)[mode]
+        return terminal.screen.cells[y][left] in ("*", "+") or terminal.screen.styles[y][x][2]
+    wait_until(terminal, selected, "routing mode was not confirmed: " + mode)
+
+
+def is_candidate_row(line, following):
+    return CARD_META.search(following) and not (GROUP_TRAILING.search(line) or MEMBER_HEADER.match(line))
 
 
 def candidate_order(terminal):
     rows = terminal.screen.text().splitlines()
     result = []
     for index, line in enumerate(rows[:-1]):
-        if GROUP_TRAILING.search(line) or not CARD_META.search(rows[index + 1]):
+        if not is_candidate_row(line, rows[index + 1]):
             continue
         found = [(line.index(name), name) for name in MEMBERS if name in line]
         result.extend(name for _, name in sorted(found))
@@ -196,7 +212,7 @@ def candidate_position(terminal, name, start_row=0):
     for y in range(start_row, len(rows) - 1):
         row = rows[y]
         following = "".join(rows[y + 1])
-        if not CARD_META.search(following) or GROUP_TRAILING.search("".join(row)):
+        if not is_candidate_row("".join(row), following):
             continue
         for x, cell in enumerate(row):
             if cell and "".join(row[x:]).startswith(name):
@@ -229,7 +245,17 @@ def group_header(terminal, name):
     for y, row in enumerate(terminal.screen.cells):
         line = "".join(row)
         match = re.search(r"(?<!\S)" + re.escape(name) + r"(?=[ \t]{2,}|[ \t]›)", line)
+        if match and terminal.screen.columns >= SIDEBAR_MIN_WIDTH:
+            # Only the first field in the body names this group. The next
+            # field can be the name of another group selected as a member.
+            left = 20 if sidebar_visible(terminal.screen.columns, terminal.screen.rows) else 0
+            if line[len("".join(row[:left])):match.start()].strip(" ›") or not WIDE_GROUP_TYPE.search(line, match.end()):
+                continue
         arrow = GROUP_TRAILING.search(line)
+        if member := MEMBER_HEADER.match(line):
+            if member["name"] != name:
+                continue
+            arrow = member
         if match and arrow:
             return terminal.screen.cell_offset(row, match.start()), y, terminal.screen.cell_offset(row, arrow.start("icon")), line
     raise AssertionError("Group header is not visible: " + name + "\n" + terminal.screen.text())
@@ -237,7 +263,8 @@ def group_header(terminal, name):
 
 def group_disclosure(terminal, name):
     try:
-        return group_header(terminal, name)[3].rstrip()[-1]
+        _, y, arrow_x, _ = group_header(terminal, name)
+        return terminal.screen.cells[y][arrow_x]
     except AssertionError:
         return None  # The group can be off-screen or between frames.
 
@@ -249,7 +276,7 @@ def open_group(terminal, name):
     if line.rstrip().endswith(DISCLOSURE_COLLAPSED):
         click_cell(terminal, x, y)
         terminal.settle()
-    assert group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_EXPANDED), "group did not open: " + name
+    assert group_disclosure(terminal, name) in (DISCLOSURE_EXPANDED, GROUP_BACK), "group did not open: " + name
 
 
 def collapse_all(terminal, words):
@@ -292,19 +319,16 @@ def group_action_line(terminal, name):
         y += 1
         assert y < terminal.screen.rows, "group actions are off-screen: " + name
         cells = terminal.screen.cells[y]
-        # The second row starts with the fixture's type at the group-name column.
         prefix = "".join(cells[:name_x])
-        kind = re.match(GROUP_TYPE, "".join(cells[name_x:]))
+        kind = re.match(rf"{GROUP_TYPE}(?=\s)", "".join(cells[name_x:]))
         assert kind, "missing group type on action row: " + name
         start = len(prefix) + kind.end()
         line = "".join(cells)
     else:
         line = line[:GROUP_TRAILING.search(line).start()]
-        # The actual type is the last type field before the controls. Group
-        # and node names can contain anything, including type and sort labels.
-        kinds = list(re.finditer(rf"(?<!\S){GROUP_TYPE}(?=\s)", line))
-        assert kinds, "missing group type before controls: " + name
-        start = kinds[-1].end()
+        kind = WIDE_GROUP_TYPE.search(line)
+        assert kind, "missing group type before controls: " + name
+        start = kind.end()
     # Preserve text offsets for mapping clicks to terminal cells.
     return y, " " * start + line[start:]
 
@@ -366,12 +390,13 @@ def assert_header_hover(preview, terminal, name, profile):
     trailing = GROUP_TRAILING.search(line)
     assert trailing and y > 0, "header lacks right-aligned count and disclosure"
     cells = terminal.screen.cells[y]
-    points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (terminal.screen.cell_offset(cells, trailing.start("count")), y)]
+    points = [(left, y), (right - 1, y), (x + len(name) + 2, y), (terminal.screen.cell_offset(cells, trailing.start("count")), y)]
     icon_columns = [group_action_position(terminal, name, label)[0] for label in
                     (TEST_GROUP_ICON, LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["delay"])]
-    points.extend((column, y) for column in icon_columns)
+    points.extend((column, row) for column in icon_columns for row in (y - 1, y, y + 1))
+    points.extend([(left, y - 1), (right - 1, y + 1)])
     hover_cell(terminal, 0, 0)
-    normal = terminal.screen.styles[y - 1][left][1]
+    normal = terminal.screen.styles[y][left][1]
     idle_color = terminal_color(preview, profile, "a9afbc", 249)
     hover_color = terminal_color(preview, profile, "85b3e0", 110)
     if profile != "no-color":
@@ -379,48 +404,52 @@ def assert_header_hover(preview, terminal, name, profile):
         assert all(terminal.screen.styles[y][column][0] == idle_color for column in icon_columns), (
             "idle group icons do not use the summary color")
     first_x, first_y = min((candidate_position(terminal, member) for member in MEMBERS), key=lambda p: (p[1], p[0]))
-    assert first_y == y + 3, "unexpected distance from the group heading to the first node name"
+    assert first_y == y + (2 if profile == "no-color" else 3), "unexpected distance from heading to first node"
     if profile == "no-color":
-        assert not "".join(terminal.screen.cells[y + 2][left:right]).strip(), "plain header-to-card gap contains text"
+        assert not "".join(terminal.screen.cells[y + 1][left:right]).strip(), "plain header-to-card gap contains text"
     else:
         assert terminal.screen.cells[y + 2][first_x] == "▄", "first card edge does not follow the header"
     # This cell sits outside the card grid, on the same row as its top edge.
     click_cell(terminal, left, y + 2)
     terminal.settle()
     assert group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_EXPANDED), "clicking the gutter folded the group"
-    click_cell(terminal, first_x, y + 1)
+    click_cell(terminal, x, y + 1)
     terminal.settle()
-    assert group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "bottom padding did not fold the group"
-    open_group(terminal, name)
+    assert group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "lower padding did not fold the group"
+    click_cell(terminal, x, y - 1)
+    terminal.settle()
     assert group_header(terminal, name)[1] == y, "reopening the group moved its heading"
     for hx, hy in points:
         hover_cell(terminal, hx, hy)
         assert group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_EXPANDED), "hover folded its group"
         if profile == "no-color":
             continue
-        hover = terminal.screen.styles[y - 1][left][1]
-        assert hover != normal, "header padding did not receive hover background"
+        hover = terminal.screen.styles[y][left][1]
+        assert (hover != normal) == (hx not in icon_columns), "group and action hover backgrounds overlapped"
         for column in icon_columns:
-            expected = hover_color if (column, y) == (hx, hy) else idle_color
+            expected = hover_color if column == hx else idle_color
             assert terminal.screen.styles[y][column][0] == expected, "hover did not accent only its icon"
-        for row in (y - 1, y, y + 1):
-            assert all(style[1] == hover for style in terminal.screen.styles[row][left:right]), "header hover has an uneven background"
+        assert all(style[1] == hover for style in terminal.screen.styles[y][left:right]), "gap in header hover"
+        for row in (y - 1, y + 1):
+            assert all(style[1] == hover for style in terminal.screen.styles[row][left:right]), "incomplete hover padding"
         assert terminal.screen.styles[y + 2][first_x][1] == normal, "card edge shares header hover"
 
 
 def group_fields(terminal, name, label, summary):
     name_x, y, arrow_x, line = group_header(terminal, name)
-    trailing = GROUP_TRAILING.search(line)
+    assert "✓" not in line, "redundant group checkmark: " + line
+    trailing = GROUP_TRAILING.search(line) or MEMBER_HEADER.match(line)
     assert trailing, "missing member count: " + line
     narrow = terminal.screen.columns < SIDEBAR_MIN_WIDTH
     type_y = y + int(narrow)
-    node_y = y
+    node_y = type_y
     type_x = terminal.screen.require_text(label, first_row=type_y, last_row=type_y + 1)[0]
     summary_x = terminal.screen.require_text(summary, first_row=node_y, last_row=node_y + 1)[0]
     count_end = terminal.screen.cell_offset(terminal.screen.cells[y], trailing.end("count"))
-    assert terminal.screen.styles[y][count_end - 1][1] == terminal.screen.styles[type_y][type_x][1], "count has a separate panel: " + name
+    assert terminal.screen.styles[y][count_end - 1][1] == terminal.screen.styles[y][name_x][1], "count has a separate panel: " + name
     if narrow:
-        assert label not in line and type_x == name_x < summary_x < count_end, "type must appear below the name: " + name
+        assert label not in line and summary not in line, "first row must keep the name and count: " + name
+        assert type_x == name_x and type_x + len(label) < summary_x < count_end, "type and current member must share the second row: " + name
     else:
         assert name_x < summary_x < type_x < count_end, "type must follow the node: " + name
     return name_x, type_x, summary_x, count_end, arrow_x
@@ -429,25 +458,34 @@ def group_fields(terminal, name, label, summary):
 def assert_group_types(terminal, words, narrow, profile):
     columns = []
     distributed = words["proxies.distributed"]
-    for name, label, summary in (("PROXY", "Selector", "HK 02"), ("Hong Kong", "Fallback", "HK 01"),
+    for name, label, summary in (("PROXY", "Selector", "AUTO → HK 02" if narrow else "AUTO"), ("Hong Kong", "Fallback", "HK 01"),
                                  ("BALANCE", "LoadBalance", distributed), ("CHAIN", "Relay", distributed),
                                  ("AUTO", "URLTest", "HK 02")):
         name_x, y, arrow, _ = group_header(terminal, name)
         fields = group_fields(terminal, name, label, summary)
         columns.append(fields)
         left, right = name_x - 2, arrow + 2
-        top, bottom = y if narrow else y - 1, y + 2
+        top, bottom = y, y + (2 if narrow else 1)
         normal = terminal.screen.styles[top][left][1]
         # The first column of the group includes its keyboard focus marker.
-        before = [row[left:right] for row in terminal.screen.cells[top - 1:bottom + 1]]
-        hover_cell(terminal, fields[1], y + int(narrow))
-        after = [row[left:right] for row in terminal.screen.cells[top - 1:bottom + 1]]
-        assert before == after, "hovering %s changed the visible text or keyboard focus" % label
+        before = [row[left:right] for row in terminal.screen.cells[top:bottom]]
+        hover_cell(terminal, fields[1] if narrow else name_x, y + int(narrow))
+        after = [row[left:right] for row in terminal.screen.cells[top:bottom]]
+        if not narrow and name == "PROXY":
+            assert "→" not in "".join(before[0]) and "AUTO → HK 02" in "".join(after[0]), "hover lost the route"
+        else:
+            assert before == after, "hovering %s changed the visible text or keyboard focus" % label
         if profile != "no-color":
             hover = terminal.screen.styles[top][left][1]
             assert hover != normal, "hovering %s did not highlight its group" % label
             for row in terminal.screen.styles[top:bottom]:
                 assert all(style[1] == hover for style in row[left:right]), "incomplete group highlight for " + label
+            for edge, glyph in ((top - 1, "▄"), (bottom, "▀")):
+                if not narrow and terminal.screen.rows >= 36:
+                    assert all(style[1] == hover for style in terminal.screen.styles[edge][left:right]), label
+                    continue
+                assert all(c == glyph for c in terminal.screen.cells[edge][left:right]), "missing half-row for " + label
+                assert all(style[:2] == (hover, normal) for style in terminal.screen.styles[edge][left:right]), label
     assert len(set(columns)) == 1, "group columns do not align: " + repr(columns)
 
 
@@ -478,7 +516,7 @@ def delay_position(terminal, name, label):
     left, y, right = card_bounds(terminal, name)
     row = terminal.screen.cells[y]
     start, end = left + CARD_INSET, right - CARD_INSET
-    if label.isdecimal() or (label and label[0] in MINI_DOT_SPINNER_FRAMES + QUEUED_DELAY_MARKER):
+    if label.endswith("ms") or (label and label[0] in MINI_DOT_SPINNER_FRAMES + QUEUED_DELAY_MARKER):
         end -= CARD_ICON_WIDTH - 1
     cells = row[start:end]
     line = "".join(cells)
@@ -510,8 +548,8 @@ def wait_delay(terminal, name, expected):
 def delay_spinner_label(terminal, name, frame=None):
     _, y, right = card_bounds(terminal, name)
     end = right - CARD_INSET - CARD_ICON_WIDTH + 1
-    value = "".join(terminal.screen.cells[y][end - 7:end])
-    pattern = "([" + re.escape("".join(MINI_DOT_SPINNER_FRAMES)) + r"])(?: [0-9]+)?$"
+    value = "".join(terminal.screen.cells[y][end - 10:end])
+    pattern = "([" + re.escape("".join(MINI_DOT_SPINNER_FRAMES)) + r"])(?: [0-9]+ms)?$"
     match = re.search(pattern, value)
     assert match and (frame is None or match.group(1) == frame), (
         "%s has no matching MiniDot spinner: %r" % (name, value))
@@ -564,7 +602,7 @@ def assert_four_columns(terminal):
     return xs
 
 
-def assert_card_spacing(terminal, profile):
+def assert_card_spacing(terminal, profile, spacing):
     positions = []
     for name in MEMBERS:
         try:
@@ -572,14 +610,15 @@ def assert_card_spacing(terminal, profile):
         except AssertionError:
             continue  # A short view may clip cards that are not focused.
     ys = sorted({y for _, y in positions})
-    spacious = terminal.screen.columns >= SIDEBAR_MIN_WIDTH and terminal.screen.rows > 24
+    spacious = spacing == "padded"
     edges = spacious and profile != "no-color"
-    stride = 4 if edges else 2 + int(spacious)
+    stride = {"padded": 4, "spaced": 3, "compact": 2}[spacing]
     assert len(ys) >= 2 and all(b - a == stride for a, b in zip(ys, ys[1:])), (
         "unexpected spacing between card rows: " + repr(positions))
-    if not spacious:
+    if spacing == "compact":
         _, heading_y, _, _ = group_header(terminal, "PROXY")
-        assert ys[0] == heading_y + 1 + int(terminal.screen.columns < SIDEBAR_MIN_WIDTH), "compact group retained a blank row before its first card"
+        header_tail = int(terminal.screen.columns < SIDEBAR_MIN_WIDTH)
+        assert ys[0] == heading_y + 1 + header_tail, "compact grid retained a blank row before its first card"
     elif not edges:
         first = min(x for x, _ in positions) - 2
         gap_row = terminal.screen.cells[ys[0] - 1]
@@ -656,10 +695,13 @@ def exercise(preview, binary, output, language, profile, args):
         assert terminal.screen.text() == before, "removed refresh shortcuts changed the proxy page"
         # Clicking expands candidates without moving the heading.
         assert_group_types(terminal, words, narrow=False, profile=profile)
+        _, type_x, _, _, _ = group_fields(terminal, "PROXY", "Selector", "AUTO")
+        hover_cell(terminal, type_x, first_group_y)
+        assert "AUTO → HK 02" in "".join(terminal.screen.cells[first_group_y]), "type hover lost the route"
         preview.capture(terminal, output, "group-type-hover-160x45", args)
         hover_cell(terminal, 0, 0)
         name_x, type_x, summary_x, _, _ = group_fields(terminal, "Hong Kong", "Fallback", "HK 01")
-        assert summary_x - name_x - len("Hong Kong") > 2, "the longest group name crowds the current node"
+        assert summary_x - name_x - len("Hong Kong") >= 2, "the longest group name crowds the current node"
         preview.capture(terminal, output, "directory-wide-160x45", args)
         terminal.resize(80, 32)
         terminal.settle()
@@ -682,7 +724,7 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "directory-short-80x20", args)
         terminal.resize(160, 45)
         terminal.settle()
-        closed_fields = group_fields(terminal, "PROXY", "Selector", "HK 02")
+        closed_fields = group_fields(terminal, "PROXY", "Selector", "AUTO")
         sort_slot = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
         cycle_group_sort(terminal, "AUTO", "default", "name")
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "clicking sort expanded the folded group"
@@ -696,14 +738,14 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait("Hysteria2")
         terminal.wait("UDP")
         _, group_y, _, heading = group_header(terminal, "PROXY")
-        assert group_y == first_group_y and re.search(r"›\s*PROXY\b", heading), "expanding PROXY moved its heading or focus"
+        assert group_y == first_group_y and not re.search(r"›\s*PROXY\b", heading), "click moved the group or left a keyboard marker"
         assert candidate_position(terminal, "HK 01")[1] > group_y, "members are not below their heading"
         assert words["proxies.search_group"] % "PROXY" not in terminal.screen.text(), "visible heading has a duplicate group label"
         title, _, _, _ = proxy_header_positions(terminal, words)
         assert words["proxies.collapse_all"] in "".join(terminal.screen.cells[title[1]]), "collapse all is not on the title row"
         assert SORT_GROUP_ICONS["default"] in heading and words["proxies.sort.default"] not in heading, "expanded group does not use an icon-only sort action"
         assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"]) == sort_slot, "expanding moved the sort icon"
-        open_fields = group_fields(terminal, "PROXY", "Selector", "HK 02")
+        open_fields = group_fields(terminal, "PROXY", "Selector", "AUTO")
         assert open_fields == closed_fields, "expansion moved a group header field"
         ref_x, ref_y = candidate_position(terminal, "AUTO")
         _, _, ref_right = card_bounds(terminal, "AUTO")
@@ -727,7 +769,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b[C")  # US 01, to its right.
         terminal.key(b"\x1b[A")  # HK 01, above US 01.
         terminal.settle()
-        assert any(re.search(r"›\s*(?:✓\s*)?HK 01", line) for line in terminal.screen.text().splitlines()), "keyboard could not reach the right candidate column"
+        assert "›HK 01" in terminal.screen.text(), "keyboard could not reach the right candidate column"
         # Selection goes through the asynchronous backend and snapshot readback.
         terminal.key(b"\r")
         wait_until(terminal, lambda: chosen(terminal, "HK 01"), "manual choice was not confirmed")
@@ -767,7 +809,7 @@ def exercise(preview, binary, output, language, profile, args):
         # The reference's independent action browses without selecting it.
         terminal.key(b"\x1b[H")
         enter_reference(terminal, "AUTO")
-        terminal.wait("URLTest")
+        terminal.wait(" URLTest ")
         terminal.settle()
         assert not any(re.search(r"(?<!\S)PROXY\s{2,}", line) and GROUP_TRAILING.search(line)
                        for line in terminal.screen.text().splitlines()), "reference view still renders the parent directory"
@@ -776,14 +818,16 @@ def exercise(preview, binary, output, language, profile, args):
         click_cell(terminal, jp_x, jp_y)
         terminal.settle()
         assert candidate_position(terminal, "JP 01", auto_row + 1) == (jp_x, jp_y), "automatic member click left its group"
-        assert re.search(r"›\s*JP 01", "".join(terminal.screen.cells[jp_y])), "automatic member click did not focus the node"
+        assert not re.search(r"›\s*JP 01", "".join(terminal.screen.cells[jp_y])), "automatic member click left a keyboard marker"
         assert chosen(terminal, "HK 02"), "automatic member click changed the core's current node"
         footer = "".join(terminal.screen.cells[-1])
         assert not any(hint in footer for hint in ("Enter Details", "i Details", "Enter 详情", "i 详情")), "footer retained a node detail shortcut"
         before = terminal.screen.text()
         terminal.key(b"\r")
         terminal.settle()
-        assert terminal.screen.text() == before, "Enter left the automatic group's member list"
+        assert terminal.screen.cells[jp_y][jp_x - 1] == "›", "Enter did not reveal the clicked member"
+        assert terminal.screen.text().replace("›JP 01", " JP 01") == before, "Enter left the automatic group's member list"
+        before = terminal.screen.text()
         terminal.key(b"i")
         terminal.settle()
         assert terminal.screen.text() == before, "retired detail shortcut changed the automatic group's view"
@@ -814,18 +858,19 @@ def exercise(preview, binary, output, language, profile, args):
         sort_x, sort_y = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
         default_tip = words["proxies.sort.tooltip"] % words["proxies.sort.default"]
         locate_tip = words["proxies.locate.tooltip"]
-        test_tip = words["tooltip.testLatency"]
+        test_tip = words["proxies.test_group"]
         terminal.key(b"\t")
-        terminal.wait(test_tip)
+        wait_tooltip(terminal, test_tip)
         terminal.key(b"\t")
         terminal.wait(locate_tip)
         terminal.key(b"\t")
         terminal.wait(default_tip)
-        assert terminal.screen.cells[sort_y][sort_x - 2] == "›", "Tab did not focus the sort button"
+        wait_until(terminal, lambda: terminal.screen.cells[sort_y][sort_x - 2] == "›",
+                   "Tab did not focus the sort button")
         terminal.key(b"\x1b[Z")
         terminal.wait(locate_tip)
         terminal.key(b"\x1b[Z")
-        terminal.wait(test_tip)
+        wait_tooltip(terminal, test_tip)
         terminal.key(b"\t\t")
         terminal.wait(default_tip)
         preview.capture(terminal, output, "group-sort-focus", args)
@@ -859,15 +904,16 @@ def exercise(preview, binary, output, language, profile, args):
             "delay sorting did not reorder the measured nodes: " + repr(before))
         header_row = group_header(terminal, "PROXY")[1]
         first_card = candidate_position(terminal, before[0])
-        tip = words["tooltip.testLatency"]
+        tip = words["proxies.test_group"]
         _, y, _, line = group_header(terminal, "PROXY")
+        type_x = terminal.screen.require_text("Selector", first_row=y, last_row=y + 1)[0]
         bolt_x = terminal.screen.cell_offset(terminal.screen.cells[y], line.index(TEST_GROUP_ICON))
         hover_cell(terminal, bolt_x, y)
-        terminal.wait(tip)
+        wait_tooltip(terminal, tip)
         preview.capture(terminal, output, "group-test-tooltip", args)
         click_cell(terminal, bolt_x, y)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline group progress")
-        assert tip not in terminal.screen.text(), "starting a group test kept its tooltip open"
+        assert terminal.screen.find_text(tip, last_row=-1) is None, "starting a group test kept its tooltip open"
         assert group_header(terminal, "PROXY")[1] == header_row and candidate_position(terminal, before[0]) == first_card, "starting a measurement shifted its heading or cards"
         terminal.key(b"T")
         wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7), "measurement did not cancel")
@@ -875,11 +921,12 @@ def exercise(preview, binary, output, language, profile, args):
         while time.monotonic() < end:
             terminal.read(0.05)
         assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "canceled result reached current view"
+        assert terminal.screen.require_text("Selector", first_row=header_row, last_row=header_row + 1)[0] == type_x, "type moved during canceled measurement"
         preview.capture(terminal, output, "measurement-canceled", args)
         terminal.key(b"\x1b[H\x1b[B")  # Focus the first member before starting its group.
         terminal.key(b"T")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
-        wait_delay(terminal, "HK 01", QUEUED_DELAY_MARKER + " 42")
+        wait_delay(terminal, "HK 01", QUEUED_DELAY_MARKER + " 42ms")
         preview.capture(terminal, output, "measurement-queued", args)
         first_frame = wait_delay_spinner(terminal, "HK 01", shared_with=("HK 02", "DIRECT"))
         wait_delay_spinner(terminal, "HK 01", previous=first_frame, shared_with=("HK 02", "DIRECT"))
@@ -887,21 +934,23 @@ def exercise(preview, binary, output, language, profile, args):
             active = terminal_color(preview, profile, "b8cfec", 153)
             for name in ("HK 01", "HK 02", "DIRECT"):
                 wait_delay_spinner_color(terminal, name, active)
+        assert terminal.screen.require_text("Selector", first_row=header_row, last_row=header_row + 1)[0] == type_x, "type moved during running measurement"
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
-        wait_delay(terminal, "US 01", "211")
+        wait_delay(terminal, "US 01", "211ms")
         terminal.wait(words["proxies.timeout"])
-        wait_delay(terminal, "DIRECT", "23")
+        wait_delay(terminal, "DIRECT", "23ms")
         terminal.settle()
         after = candidate_order(terminal)
         assert after == before, "measurement silently reordered candidates: %r -> %r" % (before, after)
         assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "late canceled value leaked into completed result"
         if profile != "no-color":
             soft_red = terminal_color(preview, profile, "f28d92", 210)
-            assert_delay_color(terminal, "HK 01", "45", terminal_color(preview, profile, "b8dfb3", 157))
-            assert_delay_color(terminal, "US 01", "211", terminal_color(preview, profile, "f9ae58", 215))
+            assert_delay_color(terminal, "HK 01", "45ms", terminal_color(preview, profile, "b8dfb3", 157))
+            assert_delay_color(terminal, "US 01", "211ms", terminal_color(preview, profile, "f9ae58", 215))
             assert_delay_color(terminal, "SG 01", words["proxies.timeout"], soft_red)
             assert_delay_color(terminal, "AUTO", words["proxies.test_failed"], soft_red)
+        assert terminal.screen.require_text("Selector", first_row=header_row, last_row=header_row + 1)[0] == type_x, "type moved during complete measurement"
         preview.capture(terminal, output, "measurement-complete", args)
         assert words["proxies.test.no_latency"] % "PROXY" not in terminal.screen.text(), "mixed group results produced a failure notice"
         if profile != "no-color":
@@ -915,16 +964,20 @@ def exercise(preview, binary, output, language, profile, args):
         # Keep a node focused across terminal geometry changes. Each frame is
         # captured from the PTY after redraw rather than directly from Model.View.
         click_candidate(terminal, "HK 01")
-        for width, height, columns in [(160, 45, 4), (150, 48, 4), (200, 40, 4), (240, 40, 4),
-                                       (120, 32, 3), (96, 40, 3), (80, 24, 2), (60, 20, 1),
-                                       (40, 16, 1), (120, 18, 3)]:
+        # Card spacing follows terminal height across all column counts.
+        for width, height, columns, spacing in [
+                (160, 45, 4, "padded"), (150, 48, 4, "padded"), (200, 40, 4, "padded"),
+                (240, 40, 4, "padded"), (120, 32, 3, "spaced"),
+                (114, 40, 3, "padded"), (96, 40, 3, "padded"), (80, 24, 2, "spaced"),
+                (60, 20, 1, "spaced"), (40, 16, 1, "compact"), (120, 18, 3, "spaced")]:
             terminal.resize(width, height)
             terminal.settle()
             terminal.wait("HK 01")
-            wait_until(terminal, lambda: re.search(r"\bHK 01 +45\b", terminal.screen.text()),
-                       "HK 01 lost its latency after resizing")
+            # Keep the completed reading after resize, without history bars or the canceled 777ms sample.
+            wait_until(terminal, lambda: re.search(r"▌[ ›]HK 01 +45ms\b", terminal.screen.text()),
+                       "HK 01 did not show just the latest latency after resizing")
             assert_proxy_header(terminal, words)
-            observed = assert_card_spacing(terminal, profile)
+            observed = assert_card_spacing(terminal, profile, spacing)
             assert observed == columns, "%dx%d grid shows %d columns, expected %d" % (width, height, observed, columns)
             if width == 200:
                 click_candidate(terminal, "HK 01")
@@ -982,7 +1035,7 @@ def exercise(preview, binary, output, language, profile, args):
         order_before_direct = candidate_order(terminal)
         assert len(order_before_direct) == 8, "Direct restoration fixture lost its initial candidates"
         terminal.click_text(words["dashboard.mode.direct"])
-        wait_mode(terminal, words["dashboard.mode.direct"])
+        wait_mode(terminal, words, "direct")
         terminal.wait(words["proxies.direct.description"])
         terminal.settle()
         assert_direct_empty(terminal, words)
@@ -1000,7 +1053,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(160, 45)
         terminal.settle()
         terminal.click_text(words["dashboard.mode.rule"])
-        wait_mode(terminal, words["dashboard.mode.rule"])
+        wait_mode(terminal, words, "rule")
         terminal.wait("Hysteria2")
         terminal.settle()
         assert group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_EXPANDED), "Direct return lost the expanded group"
@@ -1025,7 +1078,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent(warning)
         # Global exposes GLOBAL and allows following its references.
         terminal.click_text(words["dashboard.mode.global"])
-        wait_mode(terminal, words["dashboard.mode.global"])
+        wait_mode(terminal, words, "global")
         terminal.wait("GLOBAL")
         terminal.settle()
         assert_proxy_header(terminal, words)
@@ -1094,7 +1147,7 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
             if "AUTO" not in candidate_order(terminal):
                 break
             wheel_body(terminal)
-        assert "AUTO" not in candidate_order(terminal) and group_header(terminal, "PROXY")[1] == heading_y, "fixture did not scroll under its pinned heading"
+        assert "AUTO" not in candidate_order(terminal) and group_header(terminal, "PROXY")[1] == heading_y - 1, "fixture did not scroll under its pinned heading"
         group_action(terminal, "PROXY", LOCATE_CURRENT_ICON)
         terminal.settle()
         current_card("PROXY", "AUTO")
@@ -1105,18 +1158,18 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b[H")
         terminal.settle()
         terminal.key(b"\t")
-        terminal.wait(words["tooltip.testLatency"])
+        wait_tooltip(terminal, words["proxies.test_group"])
         terminal.key(b"\t")
         terminal.wait(tip)
         preview.capture(terminal, output, "locate-tab-focus-80x24", args)
         terminal.key(b"\r")
-        terminal.wait(words["proxies.search_group"] % "PROXY")
+        terminal.wait("← PROXY")
         terminal.settle()
         current_card("PROXY", "AUTO")
         terminal.key(b"\x1b")
         terminal.key(b"\x1b[B")
         terminal.key(b"f")
-        terminal.wait(words["proxies.search_group"] % "AUTO")
+        terminal.wait("← AUTO")
         terminal.settle()
         current_card("AUTO", "HK 02")
         terminal.key(b"\x1b[D")  # Move from HK 02 to HK 01 within the automatic group.
@@ -1169,7 +1222,7 @@ def exercise_mode_positions(preview, binary, output, language, profile, args):
             terminal.settle()
             open_group(terminal, "PROXY")
             if width < 50:
-                terminal.wait(words["proxies.search_group"] % "PROXY")
+                terminal.wait("← PROXY")
             terminal.resize(width, height)
             terminal.settle()
             faces = proxy_mode_faces(terminal, words)
@@ -1181,25 +1234,22 @@ def exercise_mode_positions(preview, binary, output, language, profile, args):
                 preview.capture(terminal, output, "rule-%dx%d" % (width, height), args)
             for i, mode in enumerate(sequence):
                 x, y, w = faces[MODES.index(mode)]
-                if i == 1 and width in (160, 40):
+                keyboard = i == 1 and width in (160, 40)
+                if keyboard:
                     terminal.key(b"\t")
                     terminal.settle()
-                    assert terminal.screen.cells[y][x] == "›", "Tab did not focus the adjacent mode"
-                    check_segmented_selection(terminal, proxy_mode_titles(terminal, words), "global", profile)
+                    check_segmented_selection(terminal, proxy_mode_titles(terminal, words), "global", profile, focused=mode)
                     terminal.key(b"\r")
                 else:
                     # Use the original left and right edges without locating
                     # the control again or dismissing a notification.
                     click_cell(terminal, x if i < 3 else x + w - 1, y)
-                wait_mode(terminal, words["dashboard.mode." + mode])
+                wait_mode(terminal, words, mode)
                 terminal.settle()
                 observed = proxy_mode_faces(terminal, words)
                 assert observed == faces, "mode controls moved at %dx%d after %s: %r -> %r" % (
                     width, height, mode, faces, observed)
-                label_x, label_y, _ = proxy_mode_titles(terminal, words)[mode]
-                assert terminal.screen.cells[label_y][label_x - 1] == ("+" if profile == "no-color" else "›"), (
-                    "activated mode lost keyboard focus: " + mode)
-                check_segmented_selection(terminal, proxy_mode_titles(terminal, words), mode, profile)
+                check_segmented_selection(terminal, proxy_mode_titles(terminal, words), mode, profile, focused=mode if keyboard else "")
                 if width in (160, 40, 20) and i in (0, 1):
                     preview.capture(terminal, output, "%s-%dx%d" % (mode, width, height), args)
         terminal.exit()
@@ -1249,9 +1299,9 @@ def exercise_groups(preview, binary, output, args):
 
         wheel_body(terminal)
         _, sticky_y, sticky_icon_x, sticky_heading = group_header(terminal, "PROXY")
-        assert (sticky_y, sticky_icon_x) == (open_y, icon_x), "scrolling moved the pinned header"
+        assert (sticky_y, sticky_icon_x) == (open_y - 1, icon_x), "scrolling moved the pinned header"
         assert sticky_heading.endswith(heading[heading.index("PROXY"):]), "the pinned header lost group fields or actions"
-        assert candidate_position(terminal, "US 01")[1] > sticky_y, "group members did not scroll below their header"
+        assert candidate_position(terminal, "DIRECT")[1] > sticky_y, "group members did not scroll below their header"
         assert group_label not in terminal.screen.text(), "the pinned header has a duplicate text label"
         preview.capture(terminal, output, "sticky-scrolled-120x25", args)
         cycle_group_sort(terminal, "PROXY", "default", "name")
@@ -1260,19 +1310,24 @@ def exercise_groups(preview, binary, output, args):
         assert group_header(terminal, "PROXY")[1] == first_y, "scrolling back did not restore the heading"
         assert group_label not in terminal.screen.text(), "sticky group label remained when the heading returned"
 
-        # The directory still scrolls after this expanded group has passed.
+        # Leave fewer rows than the remaining groups so the first grid can
+        # scroll completely off screen even with compact directory spacing.
+        terminal.resize(120, 12)
+        terminal.settle()
         terminal.key(b"\x1b[F")
         terminal.settle()
         assert group_header(terminal, "EMPTY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "fixture did not scroll to later groups"
         assert not candidate_order(terminal), "fixture still contains nodes from the first group"
         assert group_disclosure(terminal, "PROXY") != DISCLOSURE_EXPANDED, "pinned header remained after the last node"
         collapse_all(terminal, words)
+        terminal.resize(120, 25)
+        terminal.settle()
         assert group_header(terminal, "PROXY")[1] == first_y, "collapse all did not restore the original directory row"
 
         terminal.resize(80, 24)
         terminal.settle()
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
-        terminal.wait(group_label)
+        terminal.wait("← PROXY")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7) and "HK 02" in candidate_order(terminal),
                    "starting the group test did not reveal its members and progress")
         assert proxy_header_positions(terminal, words)[3] < group_header(terminal, "PROXY")[1], "narrow group heading is missing from the member view"
@@ -1289,7 +1344,22 @@ def exercise_groups(preview, binary, output, args):
         terminal.resize(40, 16)
         terminal.settle()
         open_group(terminal, "PROXY")
-        terminal.wait(group_label)
+        terminal.wait("← PROXY")
+        assert group_label not in terminal.screen.text() and words["proxies.directory"] not in terminal.screen.text()
+        assert len(candidate_order(terminal)) == 4, "expected four full node cards at 40x16"
+        _, title_y, arrow_x, title = group_header(terminal, "PROXY")
+        assert "AUTO" not in title and title.rstrip().endswith("8"), "first row lost its group count"
+        assert re.search(r"Selector\s+AUTO\b", "".join(terminal.screen.cells[title_y + 1])), "missing type or direct choice"
+        wheel_body(terminal)
+        _, pinned_y, pinned_arrow, pinned = group_header(terminal, "PROXY")
+        assert (pinned_y, pinned_arrow, pinned) == (title_y, arrow_x, title), "compact heading moved on scroll"
+        assert LOCATE_CURRENT_ICON not in terminal.screen.text(), "compact header pinned the actions"
+        preview.capture(terminal, output, "member-scrolled-40x16", args)
+        hover_cell(terminal, arrow_x, title_y)
+        wait_tooltip(terminal, words["proxies.back"])
+        click_cell(terminal, arrow_x, title_y)
+        terminal.wait_absent("← PROXY")
+        open_group(terminal, "PROXY")
         locate_position = group_action_position(terminal, "PROXY", LOCATE_CURRENT_ICON)
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7),
@@ -1299,7 +1369,7 @@ def exercise_groups(preview, binary, output, args):
         preview.capture(terminal, output, "test-keeps-locate-position-40x16", args)
         wait_group_finished(terminal, words, "PROXY")
         terminal.key(b"\x1b")
-        terminal.wait_absent(group_label)
+        terminal.wait_absent("← PROXY")
 
         terminal.resize(200, 50)
         terminal.settle()
@@ -1397,9 +1467,9 @@ def exercise_node_delay(preview, binary, output, args):
         open_group(terminal, "PROXY")
         terminal.wait("Hysteria2")
         terminal.settle()
-        untested = " " * CARD_ICON_WIDTH
+        untested = TEST_GROUP_ICON
         failed = words["proxies.test_failed"]
-        values = {"AUTO": untested, "HK 01": "42", "HK 02": "36", "JP 01": "81",
+        values = {"AUTO": untested, "HK 01": "42ms", "HK 02": "36ms", "JP 01": "81ms",
                   "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
         for name, label in values.items():
             delay_position(terminal, name, label)
@@ -1429,8 +1499,10 @@ def exercise_node_delay(preview, binary, output, args):
             ((0, 0), idle, focused, "node-icons-keyboard-focus"),
             ((x, y), hovered, focused, "node-lightning-hover"),
             ((x, arrow_y), idle, hovered, "node-arrow-hover"),
-            ((x - 1, y), idle, focused, None),
-            ((x + 1, arrow_y), idle, focused, None),
+            ((x - 1, y), hovered, focused, None),
+            ((x + 1, arrow_y), idle, hovered, None),
+            ((x + 3, y - 1), hovered, focused, None),
+            ((x + 3, arrow_y + 1), idle, hovered, None),
         ):
             hover_cell(terminal, *point)
             assert_delay_color(terminal, "AUTO", TEST_GROUP_ICON, bolt_color)
@@ -1439,13 +1511,11 @@ def exercise_node_delay(preview, binary, output, args):
                 preview.capture(terminal, output, capture, args)
         hover_cell(terminal, 0, 0)
 
-        # Blank cells beside actions belong to the selected card.
-        click_cell(terminal, x - 1, y)
+        # Cells just left of the five-column actions still select the card.
+        click_cell(terminal, x - 2, y)
         terminal.settle()
         delay_position(terminal, "AUTO", TEST_GROUP_ICON)
-        click_cell(terminal, x - 1, y + 1)
-        terminal.settle()
-        click_cell(terminal, x + 1, y + 1)
+        click_cell(terminal, x - 2, y + 1)
         terminal.settle()
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "click beside the arrow entered its group"
 
@@ -1469,8 +1539,8 @@ def exercise_node_delay(preview, binary, output, args):
         preview.capture(terminal, output, "node-test-shortcuts-160x45", args)
 
         # Keyboard and mouse share the same independent, repeatable action.
-        for expected in ("45", "46"):
-            if expected == "45":
+        for expected in ("45ms", "46ms"):
+            if expected == "45ms":
                 terminal.key(b"t")
             else:
                 click_delay(terminal, "HK 01", values["HK 01"])
@@ -1478,26 +1548,37 @@ def exercise_node_delay(preview, binary, output, args):
             spinner_label = delay_spinner_label(terminal, "HK 01", first_frame)
             assert spinner_label.endswith(" " + values["HK 01"]), "retest hid the last valid sample"
             _, _, spinner_right = delay_position(terminal, "HK 01", spinner_label)
-            if expected == "45":
+            if expected == "45ms":
                 frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame)
                 assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
                 delay_position(terminal, "AUTO", untested)
                 preview.capture(terminal, output, "individual-test-spinner", args)
             wait_delay(terminal, "HK 01", expected)
-            _, _, right = delay_position(terminal, "HK 01", expected)
-            assert right == spinner_right, "completed latency moved the last digit"
+            start, row, right = delay_position(terminal, "HK 01", expected)
+            assert right == spinner_right, "completed latency moved the unit"
+            name_x, _ = candidate_position(terminal, "HK 01")
+            assert not "".join(terminal.screen.cells[row][name_x+len("HK 01"):start]).strip(), "unexpected latency history on the card"
             values["HK 01"] = expected
+            hover_cell(terminal, start, row)
+            wait_tooltip(terminal, words["tooltip.latencyHistory"])
+            wait_tooltip(terminal, "42  45" if expected == "45ms" else "42  45  46")
+            delay_position(terminal, "HK 01", expected)
+            if expected == "46ms":
+                preview.capture(terminal, output, "node-delay-history", args)
         hover_cell(terminal, *candidate_position(terminal, "US 01"))
         click_delay(terminal, "US 01", TEST_GROUP_ICON)
         wait_delay_spinner(terminal, "US 01")
-        wait_delay(terminal, "US 01", "211")
-        values["US 01"] = "211"
+        wait_delay(terminal, "US 01", "211ms")
+        values["US 01"] = "211ms"
 
         # A reference's delay retries failures without browsing or selecting it.
         hover_cell(terminal, *candidate_position(terminal, "AUTO"))
         values["AUTO"] = TEST_GROUP_ICON
-        for _ in range(2):
-            click_delay(terminal, "AUTO", values["AUTO"])
+        for attempt in range(2):
+            if attempt == 0:
+                click_cell(terminal, x + 3, y - 1)
+            else:
+                click_delay(terminal, "AUTO", values["AUTO"])
             frame = wait_delay_spinner(terminal, "AUTO")
             spinner_x, row, _ = delay_position(terminal, "AUTO", frame)
             assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "b8cfec", 153))
@@ -1508,8 +1589,8 @@ def exercise_node_delay(preview, binary, output, args):
         hover_cell(terminal, *candidate_position(terminal, "DIRECT"))
         click_delay(terminal, "DIRECT", TEST_GROUP_ICON)
         wait_delay_spinner(terminal, "DIRECT")
-        wait_delay(terminal, "DIRECT", "23")
-        values["DIRECT"] = "23"
+        wait_delay(terminal, "DIRECT", "23ms")
+        values["DIRECT"] = "23ms"
         click_delay(terminal, "REJECT", values["REJECT"])
         terminal.settle()
         assert chosen(terminal, "AUTO"), "delay click changed the selected proxy"
@@ -1530,7 +1611,7 @@ def exercise_node_delay(preview, binary, output, args):
         assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "b8cfec", 153))
         assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "b8cfec", 153))
         preview.capture(terminal, output, "individual-tests-running", args)
-        wait_delay(terminal, "DIRECT", "24")
+        wait_delay(terminal, "DIRECT", "24ms")
         wait_delay(terminal, "AUTO", failed)
         assert_delay_color(terminal, "AUTO", failed, terminal_color(preview, profile, "f8b5b8", 224))
         terminal.exit()
@@ -1540,6 +1621,50 @@ def exercise_node_delay(preview, binary, output, args):
         assert calls["selections"] == 0 and calls["modes"] == 0 and calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS independent node-delay fixture: edge-aligned values/statuses, lightning and animated spinner, repeat test, failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
+    except Exception:
+        preview.capture_failure(terminal, output, args)
+        raise
+    finally:
+        terminal.cleanup()
+
+
+def exercise_node_graphemes(preview, binary, output, args):
+    output.mkdir(parents=True, exist_ok=True)
+    report = output / "calls.json"
+    glyphs = ("🇭🇰", "👩‍💻", "👍🏽", "✈️")
+    name = "HK " + " ".join(glyphs) + " 节点"
+    terminal = fixture_terminal(preview, binary, report, "zh-Hans", "truecolor",
+        extra_environment={"LAZYCLASH_PROXIES_PTY_LONG_NODE": name, "LAZYCLASH_PROXIES_PTY_RETEST": "1"})
+    try:
+        terminal.wait("PTY example")
+        terminal.key(b"2")
+        terminal.wait("PROXY")
+        open_group(terminal, "PROXY")
+        # This screen measures individual codepoints, so the modifiers and
+        # ZWJ sequence overshoot while the airplane undershoots. Replay with
+        # uniformly narrow and wide glyphs to cover cluster-aware terminals.
+        prefix = "HK 🇭🇰"
+        left, y, right = card_bounds(terminal, prefix)
+        bolt, _, _ = delay_position(terminal, prefix, TEST_GROUP_ICON)
+        x = left + CARD_INSET + len("HK ") + 3 * len(glyphs)
+        assert terminal.screen.cells[y][x] == "节", "emoji shifted the node's suffix"
+        assert all(glyph.encode() in terminal.raw for glyph in glyphs)
+        for replacement in ("!", "界"):
+            raw = bytes(terminal.raw)
+            for glyph in glyphs:
+                raw = raw.replace(glyph.encode(), replacement.encode())
+            replay = preview.StyledScreen(terminal.screen.columns, terminal.screen.rows)
+            replay.feed(raw)
+            assert replay.cells[y][x:] == terminal.screen.cells[y][x:], "emoji shifted the delay"
+            assert replay.styles[y] == terminal.screen.styles[y], "emoji shifted the card background"
+        assert bolt == right - CARD_INSET - CARD_ICON_WIDTH
+        click_cell(terminal, bolt, y)
+        wait_delay(terminal, prefix, labels("zh-Hans")["proxies.test_failed"])
+        terminal.exit()
+        calls = json.loads(report.read_text())
+        assert calls["requests"] == {"PROXY/" + name: 1} and calls["selections"] == 0, calls
+        (output / "pty.raw").write_bytes(terminal.raw)
+        print("PASS mixed emoji node: stable suffix, background and clickable delay at 160x45", flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)
         raise
@@ -1562,10 +1687,14 @@ def exercise_node_name_tooltip(preview, binary, output, args, *, wrapped=False):
         terminal.wait("PROXY")
         open_group(terminal, "PROXY")
 
-        sizes = ((160, 45, 1),) if wrapped else ((160, 45, -1), (80, 24, 1))
+        sizes = ((160, 45, 1),) if wrapped else ((160, 45, -1), (80, 24, -1), (80, 18, -1))
         for width, height, offset in sizes:
             if (terminal.screen.columns, terminal.screen.rows) != (width, height):
                 terminal.resize(width, height)
+                terminal.settle()
+            if height == 18:
+                # Five spaced rows no longer fit below the heading.
+                terminal.key(b"\x1b[F")
                 terminal.settle()
             x, y = candidate_position(terminal, "香港电讯")
             assert "…" in "".join(terminal.screen.cells[y][x:]), "long node name was not truncated"
@@ -1587,7 +1716,8 @@ def exercise_node_name_tooltip(preview, binary, output, args, *, wrapped=False):
             terminal.resize(240, 40)
             terminal.settle()
             hover_cell(terminal, *candidate_position(terminal, name))
-            deadline = time.monotonic() + 0.5
+            # Allow the 500 ms hover delay and a terminal repaint.
+            deadline = time.monotonic() + 0.7
             while time.monotonic() < deadline:
                 terminal.read(0.05)
             assert terminal.screen.text().count(name) == 1, "hover duplicated a node name that already fit"
@@ -1600,7 +1730,7 @@ def exercise_node_name_tooltip(preview, binary, output, args, *, wrapped=False):
         if wrapped:
             print("PASS three-line tooltip opens below the name at 160x45", flush=True)
         else:
-            print("PASS tooltip above the name at 160x45, below at 80x24; full name at 240x40", flush=True)
+            print("PASS tooltip above the name at 160x45, 80x24 and scrolled 80x18; full name at 240x40", flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)
         raise
@@ -1631,6 +1761,7 @@ def run_suite(args, parser, preview):
             exercise_mode_positions(preview, args.binary, output / "mode-switches", language, profile, args)
     exercise_groups(preview, args.binary, args.output.resolve() / "multi-group", args)
     exercise_node_delay(preview, args.binary, args.output.resolve() / "node-delay", args)
+    exercise_node_graphemes(preview, args.binary, args.output.resolve() / "node-graphemes", args)
     tooltip_output = args.output.resolve() / "node-name-tooltip"
     exercise_node_name_tooltip(preview, args.binary, tooltip_output, args)
     exercise_node_name_tooltip(preview, args.binary, tooltip_output / "wrapped", args, wrapped=True)

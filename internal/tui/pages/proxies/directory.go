@@ -9,11 +9,12 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/proxyroute"
 )
 
 func (m *Frame) Ready() bool {
 	state := m.CoreState
-	return m.Model.DirectoryReturn == nil && state == "" && m.SnapshotReady && m.Snapshot.Installed && m.Snapshot.Service.Active && m.Snapshot.ServiceError == "" && m.Snapshot.APIError == ""
+	return m.Model.DirectoryReturn == nil && state == "" && m.SnapshotReady && !m.SnapshotStale && m.Snapshot.Installed && m.Snapshot.Service.Active && m.Snapshot.ServiceError == "" && m.Snapshot.APIError == ""
 }
 func (m *Frame) MembersNeedRetry() bool {
 	mode := m.Snapshot.Mode.Actual
@@ -100,12 +101,7 @@ func cloneProxyExpansion(expanded map[string]bool) map[string]bool {
 	return copy
 }
 func (m *Frame) Group(name string) (int, controller.Group, bool) {
-	for i, g := range m.Snapshot.Groups {
-		if g.Name == name {
-			return i, g, true
-		}
-	}
-	return 0, controller.Group{}, false
+	return proxyroute.Group(&m.Snapshot, name)
 }
 
 func (m *Frame) AtFocus() (int, controller.Group, string, bool) {
@@ -168,14 +164,7 @@ func (m *Frame) member(group, node string) (controller.ProxyMember, bool) {
 }
 
 func (m *Frame) Reference(group, node string) (controller.Group, bool) {
-	if _, overriding := m.Snapshot.ProxyMembers[group][node]; overriding {
-		member, exists := m.member(group, node)
-		if !exists || member.Provider != "" || !member.Proxy.IsGroup() {
-			return controller.Group{}, false
-		}
-	}
-	_, reference, exists := m.Group(node)
-	return reference, exists
+	return proxyroute.Reference(&m.Snapshot, group, node)
 }
 
 func (m *Frame) ReferenceInPath(group, node string) bool {
@@ -189,59 +178,14 @@ func (m *Frame) canBrowseReference(group, node string) bool {
 	return exists && !m.ReferenceInPath(group, node)
 }
 
-type route struct {
-	names    []string
-	provider string
-	testable bool
-	cycle    bool
-}
-
-func (r route) key() string {
-	return strings.Join(r.names, "\x00") + "\x00" + r.provider
-}
-
-func (m *Frame) resolveRoute(group, node string) route {
-	var route route
-	seen := make(map[string]bool)
-	valid := true
-	for node != "" {
-		route.names = append(route.names, node)
-		g, reference := m.Reference(group, node)
-		if !reference {
-			member, exists := m.member(group, node)
-			route.provider = member.Provider
-			route.testable = valid && exists && !member.Proxy.IsGroup() && controller.ProxyTypeSupportsDelay(member.Proxy.Type)
-			break
-		}
-		if seen[node] {
-			route.cycle = true
-			break
-		}
-		seen[node] = true
-		if !controller.ProxyTypeSupportsDelay(g.Type) {
-			break
-		}
-		valid = valid && slices.Contains(g.All, g.Now)
-		group, node = g.Name, g.Now
-	}
-	return route
-}
-func (m *Frame) RouteKey(group, node string) string {
-	return m.resolveRoute(group, node).key()
-}
 func (m *Frame) GroupSummary(g controller.Group) (summary string, isMember bool) {
-	if g.Type == "LoadBalance" || g.Type == "Relay" {
-		return m.tr("proxies.distributed"), false
+	path := proxyroute.Selected(&m.Snapshot, g)
+	if path.Issue != "" {
+		return m.tr(path.Issue), false
 	}
-	route := m.resolveRoute(g.Name, g.Now)
-	if route.cycle {
-		return m.tr("proxies.cycle"), false
-	}
-	if len(route.names) == 0 {
-		return m.tr("proxies.no_selection"), false
-	}
-	return route.names[len(route.names)-1], true
+	return path.Names[len(path.Names)-1], true
 }
+
 func (m *Frame) NodeMeta(group, node string) (metadata, currentMember string) {
 	if g, ok := m.Reference(group, node); ok {
 		prefix := m.GroupTypeLabel(g.Type) + " · "

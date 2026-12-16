@@ -11,7 +11,7 @@ import (
 
 func directorySource(snapshot *app.Snapshot) (source, scope string) {
 	process := snapshot.Service
-	scope = fmt.Sprintf("%s\x00%d\x00%d\x00%s", snapshot.Applied, process.PID, process.StartTimestampMonotonic, snapshot.RunningVersion)
+	scope = fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%s", snapshot.Source.Installation, snapshot.Applied, process.PID, process.StartTimestampMonotonic, snapshot.RunningVersion)
 	return snapshot.Generation + "\x00" + scope, scope
 }
 
@@ -98,7 +98,7 @@ func (m *Frame) Sync() tea.Cmd {
 		m.Model.Sorts = make(map[string]string)
 		m.Model.Order = make(map[string][]string)
 	}
-	m.syncDelayEndpoint()
+	m.syncDelaySettings()
 	if m.Page != "proxies" || m.Direct() || m.Quitting || !m.Ready() {
 		m.StopTests()
 	}

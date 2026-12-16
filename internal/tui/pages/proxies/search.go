@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
@@ -90,10 +91,16 @@ func (m *Frame) CanFocusSearch() bool {
 }
 
 func (m *Frame) narrowGroupLabelVisible() bool {
-	if !m.Narrow() || !m.Ready() || m.Direct() || m.Model.ActiveGroup == "" {
+	if !m.Narrow() || !m.Ready() || m.Direct() || m.Model.ActiveGroup == "" || m.compactMemberHeader(m.BodyWidth) {
 		return false
 	}
-	_, _, exists := m.Group(m.Model.ActiveGroup)
+	_, group, exists := m.Group(m.Model.ActiveGroup)
+	if exists && m.SearchGroup() == group.Name && m.availableHeight(0)-m.modeRows(m.BodyWidth) >= m.SearchRows()+2 {
+		// A pinned group search can double as the title. Reserve the largest
+		// possible count so typing never shifts the content by a row.
+		label := m.tr("proxies.search_in_group", layout.Clean(group.Name)) + " · " + fmt.Sprint(len(group.All))
+		return ansi.StringWidth(label) > m.BodyWidth-searchFieldWidth(m.BodyWidth)-1
+	}
 	return exists
 }
 
@@ -171,30 +178,17 @@ func (m *Frame) SearchKey(key tea.KeyPressMsg) tea.Cmd {
 		m.Model.Editing = false
 		m.Model.Search.Blur()
 		m.Focus = "proxies.search"
-		var first layout.Region
-		for _, hit := range m.Targets(m.BodyWidth, false) {
-			if !listTarget(hit.ID) || hit.ID == first.ID || m.SearchGroup() != "" && !strings.HasPrefix(hit.ID, "node.") {
-				continue
+		body := m.LayoutBody(m.BodyWidth)
+		if groups := body.listGroups(); len(groups) > 0 {
+			first := groups[0]
+			hit := first.heading
+			if grid := first.grid; grid != nil && !m.searchIncludesGroup(query, m.Snapshot.Groups[grid.Group]) {
+				hit = body.Grid.memberTarget(grid, 0)
+			} else if m.SearchGroup() != "" {
+				return nil // No matching member in this group.
 			}
-			if first.ID != "" && strings.HasPrefix(hit.ID, "group.") {
-				break
-			}
-			if first.ID == "" {
-				first = hit
-			}
-			if strings.HasPrefix(hit.ID, "node.") {
-				first = hit
-				break
-			}
-			var index int
-			if _, err := fmt.Sscanf(hit.ID, "group.%d", &index); err == nil &&
-				(m.matchesGroup(query, m.Snapshot.Groups[index]) || !m.ExpandedGroup(m.Snapshot.Groups[index].Name)) {
-				break
-			}
-		}
-		if first.ID != "" {
-			m.Focus = first.ID
-			m.Reveal(first)
+			m.Focus = hit.ID
+			m.Reveal(hit)
 		}
 		return nil
 	}
@@ -238,6 +232,52 @@ func (m *Frame) FocusGroupMember(index int) {
 	m.revealFocus()
 }
 
+// Count matching member slots in the original scope, including folded groups.
+// A member can belong to several groups and have different actions in each.
+func (m *Frame) searchSummary(width int) string {
+	query, scope := m.Query(), m.SearchGroup()
+	groups, members := 0, 0
+	for _, group := range m.Snapshot.Groups {
+		if scope != "" && group.Name != scope || scope == "" && !m.GroupInMode(group.Name) {
+			continue
+		}
+		if m.searchIncludesGroup(query, group) {
+			groups++
+			members += len(group.All)
+			continue
+		}
+		before := members
+		for _, node := range group.All {
+			if m.SearchMatchesNode(query, group.Name, node) {
+				members++
+			}
+		}
+		if members != before {
+			groups++
+		}
+	}
+	label := m.tr("proxies.search_all")
+	count := m.tr("proxies.search_results", groups, members)
+	if scope != "" {
+		label = m.tr("proxies.search_in_group", layout.Clean(scope))
+		count = m.tr("proxies.members", members)
+	}
+	if ansi.StringWidth(label+" · "+count) > width {
+		count = fmt.Sprint(members)
+	}
+	suffix := " · " + count
+	return ansi.Truncate(label, max(1, width-ansi.StringWidth(suffix)), "…") + suffix
+}
+
+// Keep the field and clear control stationary while the counts change.
+func searchFieldWidth(width int) int {
+	return min(components.MaxInputWidth, max(12, width/2), width)
+}
+
+func SearchInputWidth(width int) int {
+	return components.InputTextWidth(searchFieldWidth(width), 0, true)
+}
+
 func (m *Frame) SearchBlock(width int) layout.Block {
 	key := "proxies.search_placeholder"
 	if m.SearchGroup() != "" {
@@ -245,12 +285,20 @@ func (m *Frame) SearchBlock(width int) layout.Block {
 	}
 	input := m.Model.Search
 	input.Placeholder = m.tr(key)
-	return components.Input(input, components.InputOptions{
+	field := searchFieldWidth(width)
+	if SearchInputWidth(width) < ansi.StringWidth(input.Placeholder) {
+		input.Placeholder = m.tr("proxies.search_short")
+	}
+	b := components.Input(input, components.InputOptions{
 		ID: "proxies.search", ClearID: "proxies.clear", Surface: theme.Background,
-		Width: min(components.MaxInputWidth, max(1, width)), Focused: m.Focus == "proxies.search",
+		Width: field, Focused: m.Focus == "proxies.search",
 		Hovered: m.Hover == "proxies.search", Disabled: m.Busy || m.Quitting, Compact: m.SearchRows() == 1,
 		ClearFocused: m.Focus == "proxies.clear", ClearHovered: m.Hover == "proxies.clear",
 	})
+	if room := width - field - 1; room >= 6 {
+		b.Lines[len(b.Lines)/2] += " " + theme.Render(layout.Crop(m.searchSummary(room), room), theme.Accent, theme.Background, false)
+	}
+	return b
 }
 
 func (m *Frame) SearchRows() int {

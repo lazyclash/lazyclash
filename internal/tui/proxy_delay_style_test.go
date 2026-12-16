@@ -106,7 +106,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 									slot = target
 								}
 							}
-							if slot.X != wantX || slot.Y != 1 || slot.W != labelWidth || slot.H != 1 {
+							if slot.X != min(wantX, width-5) || slot.Anchor().Y != 1 || slot.X+slot.W != width || slot.H != 2 {
 								t.Fatalf("delay styling moved its action: %+v", slot)
 							}
 							line := card.Lines[1]
@@ -116,7 +116,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							surface := theme.GridCardBackground
 							if selected {
 								surface = theme.ProxyNodeSelectedBackground
-							} else if interaction == "card-hover" || interaction == "delay-hover" {
+							} else if interaction == "card-hover" {
 								surface = theme.Raised
 							}
 							metaColor, delayColor := theme.Muted, foreground
@@ -137,19 +137,19 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 								t.Fatalf("Shadowsocks protocol label: got %+v, want style %+v", first, wantMeta)
 							}
 							visibleLabel := label
-							if state.name == "untested" && interaction == "none" {
-								visibleLabel = strings.Repeat(" ", labelWidth)
-							}
-							if !strings.Contains(line, theme.Render(" "+visibleLabel, delayColor, surface, false)) {
-								t.Fatalf("delay lost its state color, alignment or card background: %q", line)
-							}
 							plain := ansi.Strip(line)
 							trailing := strings.Repeat(" ", width-wantX-labelWidth)
-							if ansi.StringWidth(plain) != width || ansi.Cut(plain, slot.X-1, width) != " "+visibleLabel+trailing {
+							if ansi.StringWidth(plain) != width || ansi.Cut(plain, wantX-1, width) != " "+visibleLabel+trailing {
 								t.Fatalf("delay styling changed card geometry or outside padding: %q", line)
 							}
 							valueRow := uv.NewScreenBuffer(width, 1)
 							uv.NewStyledString(line).Draw(valueRow, valueRow.Bounds())
+							value := valueRow.CellAt(wantX, 0)
+							expectThemeColor(t, "delay foreground", value.Style.Fg, delayColor)
+							expectThemeColor(t, "delay background", value.Style.Bg, surface)
+							if bold := value.Style.Attrs&uv.AttrBold != 0; bold != (interaction == "delay-hover" && !state.icon) {
+								t.Fatalf("wrong emphasis for %s under %s", state.name, interaction)
+							}
 							expectThemeColor(t, "outside delay padding", valueRow.CellAt(width-1, 0).Style.Bg, surface)
 							focusCell := valueRow.CellAt(1, 0)
 							if (focusCell.Content == components.IconFocus) != (interaction == "delay-focus") {

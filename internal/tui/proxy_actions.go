@@ -16,11 +16,22 @@ import (
 
 func (m *Model) selectProxyMember(group controller.Group, node string) tea.Cmd {
 	frame := m.proxyFrame()
-	if !proxies.Selectable(group) || group.Now == node || m.busy || m.quitting || !frame.Ready() || !frame.ExpandedGroup(group.Name) {
+	if !frame.ExpandedGroup(group.Name) {
 		return nil
 	}
+	return m.submitProxyMember(group, node)
+}
+
+// Both the full list and the overview popup hand off a verified direct member.
+// Use the same observed selection, in-flight state and post-write confirmation.
+func (m *Model) submitProxyMember(group controller.Group, node string) tea.Cmd {
+	if !group.Selectable() || node == "" || group.Now == node || m.busy || m.quitting ||
+		!slices.Contains(group.All, node) || !m.proxyFrame().Ready() {
+		return nil
+	}
+	backend, selection := m.backend, m.snapshot.ProxySelection(group.Name, node)
 	cmd := m.begin(m.tr("model.switching_node"), m.tr("model.node_selected"), func(ctx context.Context) error {
-		return m.backend.Select(ctx, group.Name, node)
+		return backend.SelectObserved(ctx, selection)
 	}, notificationOperation{Key: notificationKey("node.select", group.Name+"\x00"+node), Context: layout.Clean(group.Name) + " / " + layout.Clean(node)})
 	m.proxies.PendingGroup, m.proxies.PendingNode = group.Name, node
 	return cmd

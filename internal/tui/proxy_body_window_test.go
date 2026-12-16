@@ -75,8 +75,8 @@ func TestProxyMemberRangeCountsVisibleCardRowsAndSkipsGaps(t *testing.T) {
 			{"gutter above visible names", -1, 1, "1–4 / 8"},
 			{"name only", 0, 1, "1–4 / 8"},
 			{"protocol only", 1, 2, "1–4 / 8"},
-			{"row gap only", 2, 3, ""},
-			{"row gap at viewport top", 2, 4, "5–8 / 8"},
+			{"row gap only", 2, 4, ""},
+			{"row gap at viewport top", 2, 5, "5–8 / 8"},
 		}},
 	} {
 		m, _ := proxiesModel(t, 160, 40)
@@ -130,6 +130,13 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 					}
 					if !reflect.DeepEqual(got, want) {
 						t.Fatalf("keyboard target geometry differs from first mouse rectangles:\ngot %#v\nwant %#v", got, want)
+					}
+					frame := m.proxyFrame()
+					for _, target := range want {
+						frame.Focus = target.ID
+						if hit, ok := frame.FocusTarget(); !ok || hit != target {
+							t.Fatalf("direct lookup of %s gave %+v, want %+v", target.ID, hit, target)
+						}
 					}
 				})
 			}

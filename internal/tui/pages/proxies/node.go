@@ -15,39 +15,67 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Frame) DelayLabel(group, node string) (label, foreground string, alignToIcon bool) {
-	if !m.Testable(group, node) {
-		return "—", theme.Muted, false
+type delayFace uint8
+
+const (
+	delayText    delayFace = iota
+	delayAligned           // Keep the label end or spinner in the action icon's column.
+	delayTestIcon
+)
+
+func (m *Frame) DelayLabel(group, node string) (label, foreground string, face delayFace) {
+	return m.delayLabel(m.Testable(group, node), m.NodeTestState(group, node), m.Delay(group, node))
+}
+
+// CachedDelayLabel returns existing measurements only. A read-only picker
+// never offers a test action, nor needs to resolve testability for every row.
+func (m *Frame) CachedDelayLabel(group, node string) string {
+	if m.Model.Latency.Obsolete {
+		return ""
 	}
 	sample := m.Delay(group, node)
-	switch state := m.NodeTestState(group, node); state {
+	if sample.Result.State == "" {
+		return ""
+	}
+	label, _, _ := m.delayLabel(true, "", sample)
+	return label
+}
+
+func (m *Frame) delayLabel(testable bool, state string, sample Measurement) (label, foreground string, face delayFace) {
+	if !testable {
+		return "—", theme.Muted, delayText
+	}
+	switch state {
 	case "testing", "queued":
 		label, foreground := IconDelayQueued, theme.Muted
 		if state == "testing" {
 			label, foreground = m.Spinner, theme.ProxyNodeEmphasizedBlue
 		}
 		if sample.Last.Delay > 0 {
-			label += " " + strconv.Itoa(sample.Last.Delay)
+			label += " " + strconv.Itoa(sample.Last.Delay) + "ms"
 		}
-		return label, foreground, true
+		return label, foreground, delayAligned
 	}
 	r := sample.Result
 	switch r.State {
 	case "success":
-		color := theme.Success
-		if r.Delay >= 150 {
-			color = theme.Warning
-		}
-		return strconv.Itoa(r.Delay), color, true
+		return strconv.Itoa(r.Delay) + "ms", delayValueColor(r.Delay), delayAligned
 	case "timeout":
-		return m.tr("proxies.timeout"), theme.Error, false
+		return m.tr("proxies.timeout"), theme.Error, delayText
 	case "failed":
-		return m.tr("proxies.test_failed"), theme.Error, false
+		return m.tr("proxies.test_failed"), theme.Error, delayText
 	case "error":
-		return m.tr("proxies.test_error"), theme.Warning, false
+		return m.tr("proxies.test_error"), theme.Warning, delayText
 	default:
-		return components.IconTest, theme.Muted, false
+		return components.IconTest, theme.Muted, delayTestIcon
 	}
+}
+
+func delayValueColor(ms int) string {
+	if ms >= components.SlowLatencyMS {
+		return theme.Warning
+	}
+	return theme.Success
 }
 
 func proxyNodeForeground(foreground string, emphasized bool) string {
@@ -70,11 +98,23 @@ func proxyNodeForeground(foreground string, emphasized bool) string {
 	return foreground
 }
 
+func (m *Frame) delayHistoryTooltip(history components.LatencyHistory) string {
+	return history.Tooltip(m.tr("tooltip.latencyHistory"), m.tr("proxies.timeout"), m.tr("proxies.test_failed"), m.Monochrome, func(ms int) string {
+		color := theme.Error
+		if ms > 0 {
+			color = delayValueColor(ms)
+		}
+		return proxyNodeForeground(color, m.Theme == preferences.ThemeDark)
+	})
+}
+
 type nodeLayout struct {
+	history                        components.LatencyHistory
 	card, delay, reference         layout.Region
-	value, color                   string
+	delayLabel, delayColor         string
 	nameWidth, metaWidth           int
 	delayEnabled, referenceEnabled bool
+	testIcon, delayPending         bool
 }
 
 const NodeInset = 2 // The rail and keyboard focus marker occupy the left inset.
@@ -87,35 +127,54 @@ func (m *Frame) layoutNode(gi, ni, width, padding int) nodeLayout {
 	right := width - rightPad
 	contentWidth := max(0, right-NodeInset)
 	nodeLayout := nodeLayout{
-		card:      layout.Region{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: width, H: CardHeight(padding)},
+		card:      layout.Region{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: width, H: CardHeight(padding), TitleRow: uint8(padding + 1)},
 		nameWidth: contentWidth, metaWidth: contentWidth,
 	}
 	if contentWidth < 2 {
 		return nodeLayout
 	}
 
-	// Keep room for the name on narrow screens. The actual value takes only
-	// the cells it displays, and the summary has its own width budget.
+	// Keep the visual widths independent from the pointer targets.
 	testable := m.Testable(group.Name, node)
-	value, color, alignToIcon := m.DelayLabel(group.Name, node)
-	if m.Busy && m.Model.PendingGroup == group.Name && m.Model.PendingNode == node {
-		value, color, alignToIcon = m.tr("proxies.switching"), theme.Accent, false
+	sample := m.Delay(group.Name, node)
+	state := m.NodeTestState(group.Name, node)
+	nodeLayout.delayPending = state != ""
+	value, color, face := m.delayLabel(testable, state, sample)
+	switching := m.Busy && m.Model.PendingGroup == group.Name && m.Model.PendingNode == node
+	if switching {
+		value, color, face = m.tr("proxies.switching"), theme.Accent, delayText
 	}
-	// The spinner and the final digit share the arrow's column.
-	// Their trailing padding belongs to the card's hit region.
-	iconWidth := min(ansi.StringWidth(components.IconTest), contentWidth/2)
-	nodeLayout.value, nodeLayout.color = layout.Crop(value, contentWidth/2), color
-	valueWidth := ansi.StringWidth(nodeLayout.value)
-	delayWidth := valueWidth
-	if alignToIcon {
+	// The spinner and the end of the delay share the arrow's column.
+	iconWidth := ansi.StringWidth(components.IconTest)
+	nodeLayout.testIcon = face == delayTestIcon && iconWidth <= contentWidth/2
+	iconWidth = min(iconWidth, contentWidth/2)
+	nodeLayout.delayLabel = layout.Crop(value, contentWidth/2)
+	nodeLayout.delayColor = color
+	delayWidth := ansi.StringWidth(nodeLayout.delayLabel)
+	if face == delayAligned {
 		delayWidth += iconWidth - 1
 	}
-	nodeLayout.delay = layout.Region{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
-	if nodeLayout.value == components.IconTest {
-		nodeLayout.delay = nodeLayout.delay.WithTooltip("tooltip.testLatency")
-		nodeLayout.delay.Tooltip.Owner = nodeLayout.card.ID
-	}
+	// Include the right inset and the entire reading, without taking any
+	// cell from the visible name or from the next card.
+	const actionWidth = 5
+	half := padding + 1
 	nodeLayout.nameWidth = contentWidth - delayWidth - gap
+	start := right - delayWidth
+	nameEnd := NodeInset + nodeLayout.nameWidth
+	if !testable {
+		nameEnd = min(nameEnd, NodeInset+ansi.StringWidth(layout.Clean(node)))
+	}
+	start = max(nameEnd, min(start, width-actionWidth))
+	nodeLayout.delay = layout.Region{
+		ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: start, W: width - start,
+		H: half, TitleRow: uint8(half),
+	}
+	if nodeLayout.testIcon {
+		nodeLayout.delay = nodeLayout.delay.WithTooltip("proxies.untested")
+		nodeLayout.delay.Tooltip.Owner = nodeLayout.card.ID
+	} else if state == "" && sample.History.Len() >= 2 {
+		nodeLayout.history = sample.History
+	}
 	nodeLayout.card.W = nodeLayout.delay.X
 
 	ready := m.Ready() && !m.Busy && !m.Quitting
@@ -124,9 +183,13 @@ func (m *Frame) layoutNode(gi, ni, width, padding int) nodeLayout {
 	if m.canBrowseReference(group.Name, node) {
 		arrowWidth := ansi.StringWidth(IconEnterGroup)
 		referenceWidth := max(arrowWidth, iconWidth)
-		nodeLayout.reference = layout.Region{ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: right - referenceWidth, Y: padding + 1, W: arrowWidth, H: 1}
-		nodeLayout.reference = nodeLayout.reference.WithTooltip("tooltip.openGroup")
 		nodeLayout.metaWidth = contentWidth - referenceWidth - gap
+		start := max(NodeInset+nodeLayout.metaWidth, width-actionWidth)
+		nodeLayout.reference = layout.Region{
+			ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: start, Y: half,
+			W: width - start, H: half, TitleRow: 1,
+		}
+		nodeLayout.reference = nodeLayout.reference.WithTooltip("tooltip.openGroup")
 		nodeLayout.referenceEnabled = ready
 		nodeLayout.card.W = min(nodeLayout.card.W, nodeLayout.reference.X)
 	}
@@ -134,13 +197,19 @@ func (m *Frame) layoutNode(gi, ni, width, padding int) nodeLayout {
 }
 
 func (m *Frame) Node(gi, ni, width int) layout.Block {
+	return m.node(gi, ni, width, m.CardPadding())
+}
+
+func (m *Frame) node(gi, ni, width, padding int) layout.Block {
 	g := m.Snapshot.Groups[gi]
 	node := g.All[ni]
-	padding := m.CardPadding()
 	nodeLayout := m.layoutNode(gi, ni, width, padding)
 	id := nodeLayout.card.ID
+	if nodeLayout.delayEnabled && nodeLayout.history.Len() > 0 {
+		nodeLayout.delay.Tooltip = layout.Tooltip{Owner: id, Text: m.delayHistoryTooltip(nodeLayout.history)}
+	}
 	selected := g.Now == node && g.Type != "LoadBalance" && g.Type != "Relay"
-	hovered := m.Hover != "" && (m.Hover == id || m.Hover == nodeLayout.reference.ID || m.Hover == nodeLayout.delay.ID)
+	hovered := m.Hover == id
 	dark := m.Theme == preferences.ThemeDark
 	surface := theme.GridCardBackground
 	if selected {
@@ -152,7 +221,7 @@ func (m *Frame) Node(gi, ni, width int) layout.Block {
 		}
 	}
 	emphasized := dark && (selected || hovered)
-	focused := CardFocus(m.Focus) == id
+	focused := CardFocus(m.PointerFocus.Keyboard(m.Focus)) == id
 	prefix := proxyFocusMarker(focused)
 	rail, railColor, railSurface := " ", theme.Accent, surface
 	if selected {
@@ -169,24 +238,23 @@ func (m *Frame) Node(gi, ni, width int) layout.Block {
 		}
 		return theme.Muted
 	}
-	color := proxyNodeForeground(nodeLayout.color, emphasized)
-	if nodeLayout.value == components.IconTest {
-		color = actionIconColor(nodeLayout.delay, nodeLayout.delayEnabled)
-		if !hovered && !focused {
-			nodeLayout.value = strings.Repeat(" ", nodeLayout.delay.W)
-		}
+	delayColor := proxyNodeForeground(nodeLayout.delayColor, emphasized)
+	if nodeLayout.testIcon {
+		delayColor = actionIconColor(nodeLayout.delay, nodeLayout.delayEnabled)
+	} else if nodeLayout.delayEnabled && !nodeLayout.delayPending && m.Hover == nodeLayout.delay.ID && !m.Plain && !m.Dim {
+		nodeLayout.delayLabel = lipgloss.NewStyle().Bold(true).Render(nodeLayout.delayLabel)
 	}
-	name := layout.Clean(node)
-	if nodeLayout.nameWidth > 0 && ansi.StringWidth(name) > nodeLayout.nameWidth {
+	name, nameWidth := layout.Clean(node), nodeLayout.nameWidth
+	if nameWidth > 0 && ansi.StringWidth(name) > nameWidth {
 		nodeLayout.card.Tooltip = layout.Tooltip{
 			Owner: id, Text: name,
-			TextAnchor: image.Rect(NodeInset, padding, NodeInset+nodeLayout.nameWidth, padding+1),
+			TextAnchor: image.Rect(NodeInset, padding, NodeInset+nameWidth, padding+1),
 		}
 	}
-	nameLabel := lipgloss.NewStyle().Bold(true).Render(name)
-	line := edge + theme.Render(prefix, theme.Focus, surface, false) + theme.Render(layout.Pad(nameLabel, nodeLayout.nameWidth), theme.Foreground, surface, false)
-	if nodeLayout.delay.W > 0 {
-		line += theme.Render(" "+nodeLayout.value, color, surface, false)
+	nameLabel := lipgloss.NewStyle().Bold(true).Render(layout.Crop(name, nameWidth))
+	line := edge + theme.Render(prefix, theme.Focus, surface, false) + theme.Render(layout.Pad(nameLabel, nameWidth), theme.Foreground, surface, false)
+	if nodeLayout.delayLabel != "" {
+		line += theme.Render(" "+nodeLayout.delayLabel, delayColor, surface, false)
 	}
 	metaColor := proxyNodeForeground(theme.Muted, emphasized)
 	metadata, currentMember := m.NodeMeta(g.Name, node)
@@ -197,7 +265,7 @@ func (m *Frame) Node(gi, ni, width int) layout.Block {
 	meta := edge + theme.Render(" "+layout.Pad(label, nodeLayout.metaWidth), metaColor, surface, false)
 	if nodeLayout.reference.W > 0 {
 		arrowColor := actionIconColor(nodeLayout.reference, nodeLayout.referenceEnabled)
-		if nodeLayout.referenceEnabled && m.Focus == id && m.Hover != nodeLayout.reference.ID {
+		if nodeLayout.referenceEnabled && m.PointerFocus.Keyboard(m.Focus) == id && m.Hover != nodeLayout.reference.ID {
 			arrowColor = theme.Foreground
 		}
 		meta += theme.Render(" ", metaColor, surface, false) + theme.Render(IconEnterGroup, arrowColor, surface, false)
@@ -211,28 +279,23 @@ func (m *Frame) Node(gi, ni, width int) layout.Block {
 	// Keep the primary region first for keyboard navigation. The remaining
 	// cells select the card, except for the two inline actions.
 	b.Targets = append(b.Targets, nodeLayout.card)
-	for y := range b.Lines {
-		x := nodeLayout.card.W
-		action, enabled := layout.Region{}, false
-		switch y {
-		case padding:
-			action, enabled = nodeLayout.delay, nodeLayout.delayEnabled
-		case padding + 1:
-			action, enabled = nodeLayout.reference, nodeLayout.referenceEnabled
-		}
+	// The lower right remains selectable on ordinary nodes. An unavailable
+	// action keeps its own cells inert instead of falling through to selection.
+	half := padding + 1
+	addAction := func(action layout.Region, y int, enabled bool) {
+		end := width
 		if action.W > 0 {
-			if action.X > x {
-				b.Targets = append(b.Targets, layout.Region{ID: id, X: x, Y: y, W: action.X - x, H: 1})
-			}
-			if enabled {
-				b.Targets = append(b.Targets, action)
-			}
-			x = action.X + action.W
+			end = action.X
 		}
-		if x < width {
-			b.Targets = append(b.Targets, layout.Region{ID: id, X: x, Y: y, W: width - x, H: 1})
+		if x := nodeLayout.card.W; x < end {
+			b.Targets = append(b.Targets, layout.Region{ID: id, X: x, Y: y, W: end - x, H: half, PointerOnly: true})
+		}
+		if enabled {
+			b.Targets = append(b.Targets, action)
 		}
 	}
+	addAction(nodeLayout.delay, 0, nodeLayout.delayEnabled)
+	addAction(nodeLayout.reference, half, nodeLayout.referenceEnabled)
 	return b
 }
 
@@ -252,6 +315,3 @@ func proxyCardEdges(width int, surface string, selected, dimmed bool) (top, bott
 	bottom += theme.Render(strings.Repeat("▀", width), surface, theme.Background, false)
 	return top, bottom
 }
-
-// For a padded card, the full-height primary region includes both text rows.
-// The other regions for that card only matter for mouse input.

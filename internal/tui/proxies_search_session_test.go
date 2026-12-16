@@ -176,6 +176,50 @@ func TestProxiesSearchWhileWideGroupIsExpandedStillSearchesDirectory(t *testing.
 	}
 }
 
+func TestProxiesSearchScopeAndCountsSurviveResize(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, initial := range []int{sidebarMinWidth - 1, sidebarMinWidth} {
+			t.Run(fmt.Sprintf("%s/%d", language, initial), func(t *testing.T) {
+				m, backend := proxiesModel(t, initial, 24)
+				m.locale = i18n.New(language)
+				m, _ = update(m, key("/"))
+				m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
+				local := initial < sidebarMinWidth
+				if (m.proxyFrame().MemberGroup() != "") != local {
+					t.Fatal("resizing before typing changed the search scope")
+				}
+				m, _ = update(m, tea.PasteMsg{Content: "HK"})
+				scope := m.tr("proxies.search_all")
+				count := m.tr("proxies.search_results", 5, 8)
+				groups := []int{0, 1, 4, 6, 9}
+				compact := "8"
+				if local {
+					scope = m.tr("proxies.search_in_group", "PROXY")
+					count = m.tr("proxies.members", 2)
+					groups, compact = []int{0}, "2"
+				}
+				for _, width := range []int{40, 160, sidebarMinWidth - 1, sidebarMinWidth} {
+					m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 16})
+					hit := findTarget(t, m, "proxies.search")
+					row := ansi.Strip(strings.Split(m.screen, "\n")[hit.Y])
+					want := scope + " · " + count
+					if width == 40 {
+						want = scope + " · " + compact
+					}
+					if !strings.Contains(row, want) || !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), groups) || !m.proxies.Editing || m.View().Cursor == nil {
+						t.Fatalf("width %d: want %q, groups %v, got %q, groups %v", width, want, groups, row, m.proxyFrame().VisibleGroups())
+					}
+				}
+				m, _ = update(m, special(tea.KeyEnter))
+				m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+				if !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), groups) || !strings.Contains(ansi.Strip(m.screen), scope+" · "+count) || backend.selections != 0 {
+					t.Fatalf("focused result changed search scope after resize: %q", ansi.Strip(m.screen))
+				}
+			})
+		}
+	}
+}
+
 func TestProxiesSearchShortcutWorksWhileClosedSidebarOwnsFocus(t *testing.T) {
 	m := proxySearchScrolledReferenceModel(t, 160)
 	m.returnToNavigation()

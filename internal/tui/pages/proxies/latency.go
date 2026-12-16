@@ -9,6 +9,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/proxyroute"
 )
 
 type DelayBackend interface {
@@ -21,7 +24,7 @@ type Latency struct {
 	Wait        *DelayWait
 	Running     int
 	Obsolete    bool
-	URL         string
+	settings    preferences.DelaySettings
 	Runs        map[app.ProxyDelayRunID]LatencyRun
 	Groups      map[string]LatencyGroup
 	Interactive map[app.ProxyDelayKey]app.ProxyDelayRunID
@@ -47,9 +50,10 @@ type LatencyGroup struct {
 }
 
 type Measurement struct {
-	Result controller.ProxyDelay
-	Last   controller.ProxyDelay
-	Run    app.ProxyDelayRunID
+	History components.LatencyHistory
+	Result  controller.ProxyDelay
+	Last    controller.ProxyDelay
+	Run     app.ProxyDelayRunID
 }
 
 type DelayWait struct {
@@ -74,7 +78,9 @@ func (m *Frame) Testable(group, node string) bool {
 		_, ok := directory.Target(group, node)
 		return ok
 	}
-	return m.resolveRoute(group, node).testable
+	path := proxyroute.Resolve(&m.Snapshot, group, node)
+	p := path.Endpoint.Proxy
+	return path.Issue == "" && p.Type != "" && !p.IsGroup() && controller.ProxyTypeSupportsDelay(p.Type)
 }
 
 func (m *Model) TestsRunning() bool {
@@ -85,21 +91,21 @@ func (m *Frame) GroupTesting(group string) bool {
 	return m.Model.Latency.Groups[group].Testing
 }
 
-func (m *Frame) syncDelayEndpoint() {
+func (m *Frame) syncDelaySettings() {
 	p := &m.Model.Latency
-	if url := m.Snapshot.ClientSettings.DelayURL(); p.URL != url {
+	if settings := m.Snapshot.ClientSettings.DelaySettings(); p.settings != settings {
 		// Do not treat changed request policy as a changed proxy inventory:
 		// keep the current group, selected node, and scroll.
-		if p.URL != "" {
+		if p.settings.URL != "" {
 			m.StopTests()
 			p.Directory, p.Samples = nil, nil
 		}
-		p.URL = url
+		p.settings = settings
 	}
 }
 
 func (m *Frame) SyncDelayDirectory() tea.Cmd {
-	m.syncDelayEndpoint()
+	m.syncDelaySettings()
 	p := &m.Model.Latency
 	if p.Directory != nil || p.Obsolete || m.Page != "proxies" || m.Quitting || m.Direct() || !m.Ready() {
 		return nil
@@ -144,7 +150,7 @@ func (m *Model) CloseTests() {
 
 func (m *Frame) DelayTarget(group, node string) (app.ProxyDelayTarget, bool) {
 	if directory := m.Model.Latency.Directory; directory != nil {
-		if target, ok := directory.Target(group, node); ok && target.Key().URL == m.Snapshot.ClientSettings.DelayURL() {
+		if target, ok := directory.Target(group, node); ok && target.Key().DelaySettings == m.Snapshot.ClientSettings.DelaySettings() {
 			return target, true
 		}
 	}
@@ -190,6 +196,9 @@ func (m *Frame) delayHistory(group, node string) Measurement {
 	}
 	latest := history[len(history)-1]
 	sample := Measurement{Result: controller.ProxyDelay{State: "failed", Delay: latest.Delay, Time: latest.Time, URL: url}}
+	for _, probe := range history[max(0, len(history)-components.LatencySamples):] {
+		sample.History.Add(probe.Delay)
+	}
 	if latest.Delay > 0 {
 		sample.Result.State = "success"
 	}
@@ -438,13 +447,26 @@ func (m *Frame) ApplyDelayTarget(id app.ProxyDelayRunID, update app.ProxyDelayTa
 	if p.Samples == nil {
 		p.Samples = make(map[app.ProxyDelayKey]Measurement)
 	}
-	sample := p.Samples[key]
+	sample, found := p.Samples[key]
+	if !found {
+		sample = m.delayHistory(update.Target.Group, update.Target.Name)
+	}
 	if !result.Time.IsZero() && result.Time.Before(sample.Result.Time) ||
 		id < sample.Run && (result.Time.IsZero() || result.Time.Equal(sample.Result.Time)) {
 		return
 	}
-	if sample.Last.Delay == 0 {
-		sample.Last = m.delayHistory(update.Target.Group, update.Target.Name).Last
+	// Interactive and group runs may share the same underlying request.
+	// A controller error gives no measurement, unlike a completed timeout.
+	duplicate := (!result.Time.IsZero() && result.Time.Equal(sample.Result.Time)) || (found && id == sample.Run)
+	if !duplicate {
+		switch result.State {
+		case "success":
+			sample.History.Add(result.Delay)
+		case "timeout":
+			sample.History.AddTimeout()
+		case "failed":
+			sample.History.Add(0)
+		}
 	}
 	if result.State == "success" {
 		sample.Last = result

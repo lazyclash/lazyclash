@@ -35,17 +35,15 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 			m.layout()
 			bodyWidth := dashboardBodyWidth(m.dashboardOptions())
 			grid := m.proxyFrame().Grid(bodyWidth)
-			body := m.proxyFrame().GroupBody(0, bodyWidth)
+			body := proxyTestGrid(t, &m, bodyWidth)
 			assertRegions(t, body.Targets, bodyWidth, len(body.Lines))
 			for _, line := range body.Lines {
 				if ansi.StringWidth(line) > bodyWidth {
 					t.Fatalf("Unicode text overflowed the grid: %q", ansi.Strip(line))
 				}
 			}
-			nameRow, cardRows := 0, 2
-			if width >= 115 {
-				nameRow, cardRows = 1, 4
-			}
+			// Six cards fit with edges even in a single column at this height.
+			const nameRow, cardRows = 1, 4
 			for i := range names {
 				card := m.proxyFrame().Node(0, i, grid.CardWidth)
 				if len(card.Lines) != cardRows {
@@ -60,7 +58,7 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 				if i == 1 {
 					prefix = "▌ "
 				}
-				if !strings.Contains(ansi.Strip(card.Lines[nameRow]), " 42   ") || !strings.HasPrefix(ansi.Strip(card.Lines[nameRow+1]), prefix+"Shadowsocks") {
+				if !strings.Contains(ansi.Strip(card.Lines[nameRow]), " 42ms   ") || !strings.HasPrefix(ansi.Strip(card.Lines[nameRow+1]), prefix+"Shadowsocks") {
 					t.Fatal("node name displaced its delay or protocol")
 				}
 				if i >= 1 && i <= 4 && !strings.Contains(ansi.Strip(card.Lines[nameRow]), "…") {
@@ -74,6 +72,28 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 	}
 }
 
+func TestProxyGridRetainsSpacingWhenOtherGroupsOpen(t *testing.T) {
+	m, _ := proxiesModel(t, 177, 45)
+	g := &m.snapshot.Groups[0]
+	for len(g.All) < 21 {
+		g.All = append(g.All, fmt.Sprintf("edge-%d", len(g.All)))
+	}
+	for _, count := range []int{21, 16} {
+		g.All = g.All[:count]
+		prepareProxyTestDirectory(&m)
+		for _, expanded := range []bool{false, true, false} {
+			m.proxies.Expanded["AUTO"] = expanded
+			m.proxies.Expanded["ChatGPT"] = expanded
+			m.proxies.Expanded["YouTube"] = expanded
+			frame := m.proxyFrame()
+			body := proxyTestGrid(t, &m, frame.BodyWidth)
+			if len(body.Lines) != (count+3)/4*4 {
+				t.Fatalf("%d members, other groups open=%t: got %d lines", count, expanded, len(body.Lines))
+			}
+		}
+	}
+}
+
 func TestProxyGridFitsItsCardEdgesToTerminalSizeAndColors(t *testing.T) {
 	for _, tc := range []struct {
 		width, height int
@@ -81,20 +101,29 @@ func TestProxyGridFitsItsCardEdgesToTerminalSizeAndColors(t *testing.T) {
 		noColor       bool
 		cardRows, gap int
 	}{
-		{115, 25, colorprofile.TrueColor, false, 4, 0},
+		{115, 25, colorprofile.TrueColor, false, 2, 1},
+		{160, 16, colorprofile.TrueColor, false, 2, 0},
+		{160, 17, colorprofile.TrueColor, false, 2, 1},
+		{160, 35, colorprofile.TrueColor, false, 2, 1},
+		{160, 36, colorprofile.TrueColor, false, 4, 0},
 		{160, 40, colorprofile.ANSI256, false, 4, 0},
-		{160, 40, colorprofile.ANSI, false, 2, 1},
-		{160, 40, colorprofile.ASCII, false, 2, 1},
-		{160, 40, colorprofile.TrueColor, true, 2, 1},
-		{114, 25, colorprofile.TrueColor, false, 2, 0},
-		{115, 24, colorprofile.TrueColor, false, 2, 0},
+		{160, 40, colorprofile.ANSI, false, 2, 2},
+		{160, 40, colorprofile.ASCII, false, 2, 2},
+		{160, 40, colorprofile.TrueColor, true, 2, 2},
+		{114, 25, colorprofile.TrueColor, false, 2, 1},
+		{114, 40, colorprofile.TrueColor, false, 4, 0},
+		{80, 24, colorprofile.TrueColor, false, 2, 1},
+		{80, 21, colorprofile.TrueColor, false, 2, 1},
+		{80, 24, colorprofile.ASCII, true, 2, 1},
+		{80, 16, colorprofile.TrueColor, false, 2, 0},
+		{115, 24, colorprofile.TrueColor, false, 2, 1},
 	} {
 		t.Run(fmt.Sprintf("%dx%d/%v/noColor=%t", tc.width, tc.height, tc.profile, tc.noColor), func(t *testing.T) {
 			m, _ := proxiesModel(t, tc.width, tc.height)
 			m.colorProfile, m.noColor = tc.profile, tc.noColor
 			width := dashboardBodyWidth(m.dashboardOptions())
 			grid := m.proxyFrame().Grid(width)
-			body := m.proxyFrame().GroupBody(0, width)
+			body := proxyTestGrid(t, &m, width)
 			rows := (len(m.snapshot.Groups[0].All) + grid.Columns - 1) / grid.Columns
 			stride := tc.cardRows + tc.gap
 			if got, want := len(body.Lines), rows*stride-tc.gap; got != want {
@@ -108,10 +137,10 @@ func TestProxyGridFitsItsCardEdgesToTerminalSizeAndColors(t *testing.T) {
 					tc.cardRows == 2 && strings.ContainsAny(plain, "▄▀▗▝") {
 					t.Fatalf("unexpected card edge at row %d: %q", y, plain)
 				}
-				if blank := strings.TrimSpace(plain) == ""; blank != (position == tc.cardRows) {
+				if blank := strings.TrimSpace(plain) == ""; blank != (position >= tc.cardRows) {
 					t.Fatalf("unexpected grid spacing at row %d: %q", y, plain)
 				}
-				if position == tc.cardRows {
+				if position >= tc.cardRows {
 					for _, hit := range body.Targets {
 						if hit.Y <= y && y < hit.Y+hit.H {
 							t.Fatalf("gap at row %d activates a card: %+v", y, hit)

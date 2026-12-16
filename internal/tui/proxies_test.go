@@ -45,6 +45,30 @@ func proxiesModel(t *testing.T, width, height int) (Model, *proxiesPTYBackend) {
 	return m, b
 }
 
+// Paint just the first group's cards using the same layout and clipping as a scroll.
+func proxyTestGrid(t *testing.T, m *Model, width int) layout.Block {
+	t.Helper()
+	frame := m.proxyFrame()
+	body := frame.LayoutBody(width)
+	for i, part := range body.Parts {
+		if part.Group == 0 && len(part.Members) > 0 {
+			end := body.Total
+			if i+1 < len(body.Parts) {
+				end = body.Parts[i+1].Y
+			}
+			grid := frame.PaintBody(body, part.Y, end)
+			// PaintBody keeps logical body coordinates. The assertions below
+			// inspect just this grid, starting at its first line.
+			for j := range grid.Targets {
+				grid.Targets[j].Y -= part.Y
+			}
+			return grid
+		}
+	}
+	t.Fatal("first group has no expanded grid")
+	return layout.Block{}
+}
+
 func proxyTestTarget(t *testing.T, m *Model, group, node string) app.ProxyDelayTarget {
 	t.Helper()
 	target, ok := m.proxyFrame().DelayTarget(group, node)
@@ -110,7 +134,9 @@ func TestProxiesFocusAndObservedSelectionRemainIndependent(t *testing.T) {
 	current := ansi.Strip(strings.Join(m.proxyFrame().Node(0, 0, 50).Lines, "\n"))
 	focused := ansi.Strip(strings.Join(m.proxyFrame().Node(0, 1, 50).Lines, "\n"))
 	currentLines, focusedLines := strings.Split(current, "\n"), strings.Split(focused, "\n")
-	if len(currentLines) != 4 || len(focusedLines) != 4 || !strings.HasPrefix(currentLines[1], "▌ AUTO") || !strings.HasPrefix(focusedLines[1], " ›HK 01") || strings.Contains(current+focused, "✓") {
+	if len(currentLines) != 4 || len(focusedLines) != 4 ||
+		!strings.HasPrefix(currentLines[1], "▌ AUTO") || !strings.HasPrefix(focusedLines[1], " ›HK 01") ||
+		strings.Contains(current, "✓") || strings.Contains(focused, "✓") {
 		t.Fatalf("focus/selection markers confused: current=%q focused=%q", current, focused)
 	}
 	for _, line := range currentLines[1:3] {
@@ -127,7 +153,7 @@ func TestProxiesFocusAndObservedSelectionRemainIndependent(t *testing.T) {
 		t.Fatalf("selection confirmation failed: group=%+v count=%d", m.snapshot.Groups[0], b.selections)
 	}
 	selected := ansi.Strip(m.proxyFrame().Node(0, 1, 50).Lines[1])
-	if !strings.HasPrefix(selected, "▌›HK 01") {
+	if !strings.HasPrefix(selected, "▌›HK 01") || strings.Contains(selected, "✓") {
 		t.Fatalf("focus erased current selection: %q", selected)
 	}
 }
@@ -429,28 +455,29 @@ func TestProxiesShortGroupsKeepTheAvailableColumnWidth(t *testing.T) {
 			t.Run(fmt.Sprint(size.width, "/", test.name), func(t *testing.T) {
 				m, _ := proxiesModel(t, size.width, 40)
 				width := dashboardBodyWidth(m.dashboardOptions())
-				full := m.proxyFrame().GroupBody(0, width)
+				full := proxyTestGrid(t, &m, width)
 				left, right := width, 0
 				for _, hit := range full.Targets {
-					if hit.ID == "node.0.0" {
+					if proxies.CardFocus(hit.ID) == "node.0.0" {
 						left, right = min(left, hit.X), max(right, hit.X+hit.W)
 					}
 				}
 				cardWidth := right - left
 				m.snapshot.Groups[0].All = m.snapshot.Groups[0].All[:test.count]
-				body := m.proxyFrame().GroupBody(0, width)
+				body := proxyTestGrid(t, &m, width)
 				type bounds struct{ left, right int }
 				cards := make(map[string]bounds)
 				for _, hit := range body.Targets {
-					if !strings.HasPrefix(hit.ID, "node.") {
+					id := proxies.CardFocus(hit.ID)
+					if !strings.HasPrefix(id, "node.") {
 						continue
 					}
-					card, found := cards[hit.ID]
+					card, found := cards[id]
 					if !found {
 						card.left = hit.X
 					}
 					card.left, card.right = min(card.left, hit.X), max(card.right, hit.X+hit.W)
-					cards[hit.ID] = card
+					cards[id] = card
 				}
 				wantCount := test.count
 				if len(cards) != wantCount || m.proxyFrame().Grid(width).Columns != size.columns {
@@ -529,9 +556,9 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 		for x, id := range row {
 			want := "node.0.0"
 			switch {
-			case y == 1 && x >= iconX && x < width-inset:
+			case y < 2 && x >= width-5:
 				want = "proxies.delay.0.0"
-			case y == 2 && x == iconX:
+			case y >= 2 && x >= width-5:
 				want = "proxies.reference.0.0"
 			}
 			if id != want {
@@ -569,17 +596,13 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 				t.Run(status, func(t *testing.T) {
 					expected := components.IconTest
 					switch status {
-					case "idle":
-						if test.focus == "" && test.hover == "" {
-							expected = " "
-						}
 					case "testing":
 						setProxyTestPending(t, &m, "PROXY", "AUTO", app.ProxyDelayRunning)
 						t.Cleanup(m.proxies.StopTests)
 						expected = m.probeSpinner.View()
 					case "result":
 						setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: 127})
-						expected = "7"
+						expected = "s"
 					}
 					card := m.proxyFrame().Node(0, 0, width)
 					screen := uv.NewScreenBuffer(width, len(card.Lines))
@@ -602,6 +625,43 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestProxiesNodeActionCornersDoNotSelectReference(t *testing.T) {
+	for _, height := range []int{16, 24, 45} {
+		for _, enter := range []bool{false, true} {
+			t.Run(fmt.Sprintf("height=%d/enter=%t", height, enter), func(t *testing.T) {
+				m, backend := proxiesModel(t, 160, height)
+				m.snapshot.Groups[0].Now = "HK 01"
+				m.layout()
+				card := findTarget(t, m, "node.0.0")
+				grid := m.proxyFrame().Grid(dashboardBodyWidth(m.dashboardOptions()))
+				x, y := card.X+grid.CardWidth-1, card.Y
+				want := "proxies.delay.0.0"
+				if enter {
+					y += card.H - 1
+					want = "proxies.reference.0.0"
+				}
+				for _, target := range m.targets {
+					if x >= target.X && x < target.X+target.W && y >= target.Y && y < target.Y+target.H && target.ID != want {
+						t.Fatalf("corner overlaps %s, want only %s", target.ID, want)
+					}
+				}
+				m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				defer m.proxies.StopTests()
+				if backend.selections != 0 || m.proxies.PendingNode != "" || m.snapshot.Groups[0].Now != "HK 01" {
+					t.Fatal("clicking the action corner selected the reference")
+				}
+				if enter {
+					if m.proxies.ActiveGroup != "AUTO" || len(m.proxies.Latency.Runs) != 0 {
+						t.Fatalf("arrow did not enter AUTO independently: %q", m.proxies.ActiveGroup)
+					}
+				} else if len(m.proxies.Latency.Runs) != 1 || m.proxies.ActiveGroup != "PROXY" {
+					t.Fatalf("delay did not start independently: %q", m.proxies.ActiveGroup)
+				}
+			})
+		}
 	}
 }
 
@@ -658,6 +718,19 @@ func TestProxiesReferenceTraversalIsolatesMembersAndRestoresLocation(t *testing.
 			}
 			if m.proxies.ActiveGroup != "AUTO" || !hasAction(m.targets, "group.1") {
 				t.Fatalf("reference target was not expanded and revealed: expanded=%s focus=%s scroll=%d", m.proxies.ActiveGroup, m.focus, m.scroll)
+			}
+			if width == 80 {
+				hit := findTarget(t, m, "group.1")
+				if hasAction(m.targets, "proxies.back") || hit.Tooltip.Text != m.tr("proxies.back") ||
+					!strings.Contains(ansi.Strip(m.screen), "← AUTO") {
+					t.Fatalf("narrow reference return: %+v", hit)
+				}
+			} else {
+				hit := findTarget(t, m, "proxies.back")
+				line := strings.Split(ansi.Strip(m.screen), "\n")[hit.Y]
+				if face := strings.TrimSpace(ansi.Cut(line, hit.X, hit.X+hit.W)); face != "← "+m.tr("proxies.back") {
+					t.Fatalf("wide reference return lost its label: %q", face)
+				}
 			}
 			if !updateProxyFrame(&m, func(frame *proxies.Frame) bool { return frame.Back() }) || m.proxies.ActiveGroup != location.Group || m.focus != location.Focus || m.scroll != location.Scroll {
 				t.Fatalf("reference return lost parent location: got %+v, want %+v", m.proxyFrame().Location(), location)
@@ -794,32 +867,34 @@ func TestProxiesModesAndCollapseActionRemainReachableAcrossWidths(t *testing.T) 
 	}
 }
 
-func TestProxiesExpandedWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
+func TestProxiesExpandedWideGroupHeaderAlignsNameSummaryAndType(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
+		rightOffset := 0
 		for _, terminalWidth := range []int{sidebarMinWidth, 160} {
 			t.Run(fmt.Sprint(language, "/", terminalWidth), func(t *testing.T) {
 				m, _ := proxiesModel(t, terminalWidth, 40)
 				m.locale = i18n.New(language)
 				m.snapshot.Groups[1].All = make([]string, 100)
+				m.snapshot.Groups[1].All[0] = m.snapshot.Groups[1].Now
 				width := dashboardBodyWidth(m.dashboardOptions())
 				columns := m.proxyFrame().HeaderColumns()
-				firstNodeX := -1
+				firstNodeX, firstTypeX := -1, -1
 				for gi, g := range m.snapshot.Groups {
 					setProxyTestGroup(&m, g.Name)
 					header := m.proxyFrame().GroupHeader(gi, width, columns)
-					line := ansi.Strip(header.Lines[m.proxyFrame().HeaderPadding()])
+					line := ansi.Strip(header.Lines[0])
 					typeX := proxyLabelColumn(t, line, g.Type)
-					if typeX <= proxyLabelColumn(t, line, g.Name) {
-						t.Fatalf("group type must follow the name: %q", line)
+					if rightOffset == 0 {
+						rightOffset = width - typeX
 					}
-					// PROXY and AUTO resolve to the same leaf.
+					if width-typeX != rightOffset {
+						t.Fatalf("group type should stay %d cells from the right: %q", rightOffset, line)
+					}
+					firstTypeX = typeX
+					// Align the observed choices, even when one resolves through a group.
 					if gi < 2 {
-						i := strings.Index(line, "HK 02")
-						if i < 0 {
-							t.Fatalf("missing resolved node: %q", line)
-						}
-						nodeX := ansi.StringWidth(line[:i])
-						if nodeX >= typeX || nodeX <= 2+ansi.StringWidth(g.Name) || gi == 1 && nodeX != firstNodeX {
+						nodeX := proxyLabelColumn(t, line, g.Now)
+						if nodeX >= typeX || nodeX < 2+ansi.StringWidth(g.Name) || gi == 1 && nodeX != firstNodeX {
 							t.Fatalf("summary column changed with group tools or type length: %q", line)
 						}
 						firstNodeX = nodeX
@@ -832,8 +907,8 @@ func TestProxiesExpandedWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
 				}
 				m.layout()
 				group, test := findTarget(t, m, "group.0"), findTarget(t, m, "proxies.test.0")
-				if test.Y < group.Y || test.Y >= group.Y+group.H || test.X <= group.X+firstNodeX {
-					t.Fatalf("test action should follow the current node: group=%+v test=%+v", group, test)
+				if test.Anchor().Y != group.Y || test.X <= group.X+firstTypeX+columns.Type {
+					t.Fatalf("test action should follow the group type: group=%+v test=%+v", group, test)
 				}
 				m, _ = click(m, test)
 				defer m.proxies.StopTests()
@@ -868,17 +943,20 @@ func TestProxiesExpandedNarrowGroupHeaderKeepsTypeBelowName(t *testing.T) {
 						}
 						continue
 					}
-					if !strings.HasPrefix(strings.TrimSpace(second), g.Type) {
+					if !strings.HasPrefix(strings.TrimSpace(second), g.Type+" ") {
 						t.Fatalf("%s lost its complete English type in the second row: %q", g.Name, second)
 					}
-					if gi < 2 && !strings.Contains(ansi.Strip(header.Lines[0]), "HK 02") {
-						t.Fatalf("%s separated type from its current node: %q", g.Name, second)
-					}
 					first := ansi.Strip(header.Lines[0])
-					arrow := proxies.IconExpanded
-					if (terminalWidth >= 80 && !strings.Contains(first, g.Name)) ||
-						!strings.Contains(first, fmt.Sprint(len(g.All))) || !strings.HasSuffix(strings.TrimSpace(first), arrow) {
-						t.Fatalf("group, count and arrow should share the top row: %q", first)
+					if gi < 2 && (strings.Contains(first, g.Now) || !strings.Contains(second, g.Now) || strings.Contains(second, "✓")) {
+						t.Fatalf("%s should show its current member only on the second row: %q / %q", g.Name, first, second)
+					}
+					count := fmt.Sprint(len(g.All))
+					if terminalWidth >= 80 && len(g.All) > 0 {
+						if !strings.Contains(first, "← "+g.Name) || !strings.HasSuffix(strings.TrimSpace(first), count) {
+							t.Fatalf("back arrow, group and count should share the top row: %q", first)
+						}
+					} else if !strings.Contains(first, count) || !strings.HasSuffix(strings.TrimSpace(first), proxies.IconExpanded) {
+						t.Fatalf("fallback heading lost its count or disclosure: %q", first)
 					}
 				}
 			})
@@ -886,11 +964,50 @@ func TestProxiesExpandedNarrowGroupHeaderKeepsTypeBelowName(t *testing.T) {
 	}
 }
 
+func TestProxiesWideDirectorySpacing(t *testing.T) {
+	for _, tc := range []struct{ height, count, pitch int }{
+		{16, 3, 1}, {16, 45, 1}, {17, 3, 2}, {17, 45, 2}, {24, 45, 2}, {35, 3, 2}, {35, 45, 2}, {36, 3, 3}, {36, 45, 3}, {45, 45, 3}, {160, 45, 3},
+	} {
+		t.Run(fmt.Sprintf("%d/%d", tc.height, tc.count), func(t *testing.T) {
+			m, _ := proxiesModel(t, 177, tc.height)
+			setProxyTestGroup(&m, "")
+			m.snapshot.Groups = m.snapshot.Groups[:3]
+			for i := 3; i < tc.count; i++ {
+				m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: fmt.Sprintf("Extra %02d", i), Type: "Selector"})
+			}
+			m.layout()
+			first, second := findTarget(t, m, "group.0"), findTarget(t, m, "group.1")
+			if got := second.Y - first.Y; got != tc.pitch {
+				t.Fatalf("group pitch = %d, want %d", got, tc.pitch)
+			}
+			x, y := second.X+2, second.Y
+			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
+			cells := themeViewCells(m)
+			if tc.pitch == 3 {
+				for _, edge := range []int{y - 1, y + 1} {
+					if cell := cells.CellAt(x, edge); cell.Content != " " || cell.Style.Bg != cells.CellAt(x, y).Style.Bg {
+						t.Fatalf("row %d did not share the heading background", edge)
+					}
+				}
+			} else if tc.pitch == 2 {
+				if cells.CellAt(x, y-1).Content != "▄" || cells.CellAt(x, y+1).Content != "▀" {
+					t.Fatal("hover did not use the half rows around the second heading")
+				}
+			} else if cells.CellAt(x, y-1).Content != "P" || cells.CellAt(x, y+1).Content != "C" {
+				t.Fatal("dense hover obscured a neighboring heading")
+			}
+			if got := findTarget(t, m, "group.1"); got.Y != y || got.H != 1 {
+				t.Fatalf("hover changed the group hit area: %+v", got)
+			}
+		})
+	}
+}
+
 func TestProxiesGroupSpacingPreservesCompactWhitespace(t *testing.T) {
 	for _, test := range []struct {
 		width, height, gap int
 		expanded           string
-	}{{200, 40, 0, ""}, {160, 40, 0, "PROXY"}, {100, 24, 0, ""}, {160, 23, 0, ""}, {120, 18, 1, "PROXY"}, {80, 40, 1, ""}, {40, 16, 0, ""}} {
+	}{{200, 40, 0, ""}, {160, 40, 0, "PROXY"}, {100, 24, 0, ""}, {160, 23, 1, ""}, {120, 18, 1, "PROXY"}, {80, 40, 1, ""}, {40, 16, 0, ""}} {
 		t.Run(fmt.Sprint(test.width, "/", test.height, "/", test.expanded), func(t *testing.T) {
 			m, _ := proxiesModel(t, test.width, test.height)
 			setProxyTestGroup(&m, test.expanded)
@@ -909,9 +1026,6 @@ func TestProxiesGroupSpacingPreservesCompactWhitespace(t *testing.T) {
 					}
 				}
 				gap := test.gap
-				if test.expanded != "" && m.snapshot.Groups[previous].Name != test.expanded {
-					gap = 0
-				}
 				if start-end != gap {
 					t.Fatalf("groups %d/%d have the wrong external gap: end=%d start=%d want=%d", previous, next, end, start, gap)
 				}
@@ -920,7 +1034,7 @@ func TestProxiesGroupSpacingPreservesCompactWhitespace(t *testing.T) {
 						t.Fatalf("group whitespace contains content at row %d", y)
 					}
 					for _, hit := range hits {
-						if hit.Y <= y && hit.Y+hit.H > y {
+						if hit.Y <= y && hit.Y+hit.H > y && proxies.GroupActionPrefix(hit.ID) == "" {
 							t.Fatalf("group whitespace activates a control: %+v", hit)
 						}
 					}
@@ -935,7 +1049,7 @@ func TestProxiesExpandedGroupKeepsSortingInHeader(t *testing.T) {
 		t.Run(fmt.Sprint(test.width, "/", test.height), func(t *testing.T) {
 			m, _ := proxiesModel(t, test.width, test.height)
 			bodyWidth := dashboardBodyWidth(m.dashboardOptions())
-			body := m.proxyFrame().GroupBody(0, bodyWidth)
+			body := proxyTestGrid(t, &m, bodyWidth)
 			if len(body.Targets) == 0 || body.Targets[0].Y != 0 || hasAction(body.Targets, "proxies.sort.0") {
 				t.Fatalf("expanded group retained rows before its cards: %+v", body.Targets)
 			}
@@ -951,6 +1065,11 @@ func TestProxiesExpandedGroupKeepsSortingInHeader(t *testing.T) {
 				}
 			}
 			headerEnd := groupY + len(m.proxyFrame().GroupHeader(0, bodyWidth, m.proxyFrame().HeaderColumns()).Lines)
+			if test.height >= 36 && test.width >= sidebarMinWidth {
+				headerEnd += 2 // Both padding rows belong to the group.
+			} else if test.height >= 17 && test.height <= 35 {
+				headerEnd++ // One empty row before the grid.
+			}
 			if firstNodeY != headerEnd {
 				t.Fatalf("first card starts at row %d, want %d", firstNodeY, headerEnd)
 			}
@@ -982,13 +1101,16 @@ func TestProxiesExpandedGroupKeepsSortingInHeader(t *testing.T) {
 func TestProxiesReferenceSummaryShowsFinalNode(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	setProxyTestGroup(&m, "YouTube")
-	header := ansi.Strip(strings.Join(m.proxyFrame().GroupHeader(3, 120, m.proxyFrame().HeaderColumns()).Lines, "\n"))
-	card := ansi.Strip(strings.Join(m.proxyFrame().Node(3, 0, 60).Lines, "\n"))
-	for _, value := range []string{header, card} {
-		if !strings.Contains(value, "HK 02") || strings.Contains(value, "PROXY →") || strings.Contains(value, "AUTO →") {
-			t.Fatalf("reference summary did not reduce to its leaf: %q", value)
-		}
+	frame := m.proxyFrame()
+	title := func() string { return ansi.Strip(frame.GroupHeader(3, 120, frame.HeaderColumns()).Lines[0]) }
+	if line := title(); !strings.Contains(line, "PROXY") || strings.Contains(line, "→") {
+		t.Fatalf("idle header must show the direct choice only: %q", line)
 	}
+	frame.Hover = "group.3"
+	if line := title(); !strings.Contains(line, "PROXY → AUTO → HK 02") {
+		t.Fatalf("hover lost part of the route: %q", line)
+	}
+	card := ansi.Strip(strings.Join(m.proxyFrame().Node(3, 0, 60).Lines, "\n"))
 	if !strings.Contains(card, "Selector · HK 02") {
 		t.Fatalf("reference card lost its group type or selected leaf: %q", card)
 	}
@@ -1199,7 +1321,7 @@ func TestProxiesSortShortcutKeepsFoldedGroupAcrossResize(t *testing.T) {
 }
 
 func TestProxiesCyclingSortKeepsItsButtonAndScroll(t *testing.T) {
-	for _, width := range []int{160, 80} {
+	for _, width := range []int{160, 80, 32} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m, _ := proxiesModel(t, width, 24)
 			// Keep this location scrollable when compact browsing fits two columns.
@@ -1221,8 +1343,8 @@ func TestProxiesCyclingSortKeepsItsButtonAndScroll(t *testing.T) {
 			m.rememberPageView()
 			m.layout()
 			before := m.scroll
-			if before == 0 {
-				t.Fatal("fixture did not retain a scrolled group heading")
+			if (before == 0) != (width == 80) {
+				t.Fatal("only the merged heading should already start at the top")
 			}
 			m, _ = click(m, findTarget(t, m, "proxies.sort.1"))
 			if m.menu.IsOpen() || m.proxyFrame().SortOrder("AUTO") != "default" || m.proxies.ActiveGroup != "AUTO" || m.focus != "proxies.sort.1" || m.scroll != before {
@@ -1256,7 +1378,7 @@ func TestProxiesGroupDelayCompletionKeepsFocusAndSelection(t *testing.T) {
 	if m.proxyFrame().GroupTesting("PROXY") || m.focus != "node.0.1" || m.snapshot.Groups[0].Now != "AUTO" {
 		t.Fatal("latency completion moved focus or changed selection")
 	}
-	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "DIRECT"); label != "44" {
+	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "DIRECT"); label != "44ms" {
 		t.Fatalf("group test left DIRECT with delay %q", label)
 	}
 }

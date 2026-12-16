@@ -38,8 +38,13 @@ def view_context(terminal, proxy, words):
             for row in terminal.screen.cells[header_bottom + 1:-1]]
 
 
+def search_placeholder(terminal, words, group):
+    full = words["proxies.search_group_placeholder" if group else "proxies.search_placeholder"]
+    return words["proxies.search_short"] if words["proxies.search_short"] in terminal.screen.text() else full
+
+
 def open_search(terminal, proxy, words, method, *, group=None):
-    placeholder = words["proxies.search_group_placeholder" if group else "proxies.search_placeholder"]
+    placeholder = search_placeholder(terminal, words, group)
     assert placeholder not in terminal.screen.text(), "search was already open"
     if method == "slash":
         terminal.key(b"/")
@@ -52,12 +57,16 @@ def open_search(terminal, proxy, words, method, *, group=None):
         # belong to the same shortcut. Translate the text offset to PTY cells.
         x = terminal.screen.cell_offset(row, text_offset + len(hint) - 1)
         proxy.click_cell(terminal, x, terminal.screen.rows - 1)
-    terminal.wait(placeholder)
+    scope = words["proxies.search_in_group"] % group if group else words["proxies.search_all"]
+    terminal.wait(scope)
     terminal.settle()
+    placeholder = search_placeholder(terminal, words, group)
     x, y = proxy.control_position(terminal, placeholder)
     cells = terminal.screen.cells
     field_left = x - 2
     assert cells[y][field_left] == "│", "search text is outside its field"
+    field_right = cells[y].index("│", x)
+    assert scope in "".join(cells[y][field_right + 1:]), "search scope must follow the field"
     for offset, corner in ((-1, "╭"), (1, "╰")):
         assert (cells[y + offset][field_left] == corner) == (terminal.screen.rows > 24), (
             "unexpected search frame height at %dx%d" % (terminal.screen.columns, terminal.screen.rows))
@@ -87,7 +96,7 @@ def assert_no_matches(terminal, proxy, words, query, *, group=None):
     left, right = (22, columns - 3) if sidebar else (2, columns - 2)
     top = search_y + (2 if height > 24 else 1)
     if group:
-        assert words["proxies.search_group"] % group in terminal.screen.text(), "search lost the group title"
+        assert words["proxies.search_in_group"] % group in terminal.screen.text(), "search lost the group title"
         assert visible_groups(terminal, proxy) == [group], "search left the active group"
         top = proxy.group_header(terminal, group)[1] + 2
     bottom = height - 1
@@ -116,8 +125,9 @@ def clear_no_matches(terminal, preview, output, words, args, clear, artifact, *,
     terminal.wait(words["navigation.proxies.action.clear"])
     preview.capture(terminal, output, artifact, args)
     terminal.key(b"\r")
-    terminal.wait(words["proxies.search_group_placeholder" if group else "proxies.search_placeholder"])
     terminal.wait_absent(words["proxies.search_no_members_match" if group else "proxies.search_no_match"])
+    terminal.settle()
+    terminal.wait(search_placeholder(terminal, words, group))
 
 
 def collapsed_directory(terminal, proxy, preview, output, words, args):
@@ -257,9 +267,9 @@ def run_suite(args, parser, preview, proxy):
                     proxy.open_group(terminal, "PROXY")
                     proxy.enter_reference(terminal, "AUTO")
                     terminal.wait("HK 02")
-                    assert words["proxies.back"] in terminal.screen.text(), "reference fixture did not retain its return path"
                 if narrow:
-                    assert words["proxies.search_group"] % "AUTO" in terminal.screen.text(), "narrow group label disappeared"
+                    terminal.wait("← AUTO")
+                    assert words["proxies.search_group"] % "AUTO" not in terminal.screen.text(), "duplicate member title"
                 terminal.key(b"\x1b[H")
                 terminal.settle()
                 before = view_context(terminal, proxy, words)
@@ -269,7 +279,9 @@ def run_suite(args, parser, preview, proxy):
                     assert words["proxies.search_group"] % first not in terminal.screen.text(), "visible wide heading has a duplicate group label"
                 first_y = proxy.group_header(terminal, first)[1]
                 open_search(terminal, proxy, words, "slash" if index % 2 == 0 else "click", group=group)
-                assert proxy.group_header(terminal, first)[1] == first_y + (3 if height > 24 else 1), (
+                # Searching inside a group restores its dedicated back button.
+                search_rows = (3 if height > 24 else 1) + int(bool(group))
+                assert proxy.group_header(terminal, first)[1] == first_y + search_rows, (
                     "opening search reserved the wrong number of rows")
                 preview.capture(terminal, output, "search-empty-%dx%d" % (width, height), args)
                 paste_query(terminal, "hk 02")
@@ -300,7 +312,7 @@ def run_suite(args, parser, preview, proxy):
                 if width == 80:
                     terminal.key(b"\x1b")
                     terminal.settle()
-                    assert words["proxies.search_group"] % "PROXY" in terminal.screen.text(), "search cancellation lost the original reference history"
+                    assert "← PROXY" in terminal.screen.text(), "search cancellation lost the original reference history"
                     assert "US 01" in proxy.candidate_order(terminal), "reference Back did not restore the original PROXY members"
                     terminal.key(b"\x1b")
                     terminal.settle()

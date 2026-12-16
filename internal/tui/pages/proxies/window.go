@@ -17,10 +17,10 @@ type BodyPart struct {
 }
 
 type BodyLayout struct {
-	Width, Total int
-	MemberGutter int
-	Grid         Grid
-	Parts        []BodyPart
+	Width, Total  int
+	compactHeader bool
+	Grid          Grid
+	Parts         []BodyPart
 }
 
 func (l *BodyLayout) appendBlock(block layout.Block) {
@@ -40,13 +40,20 @@ func (l *BodyLayout) appendGrid(group int, members []int, header layout.Block) {
 // Pin the inline heading at the top of the list until the end of its grid
 // pushes it offscreen. Return only the rows and controls that still fit.
 func (l BodyLayout) PinnedHeader(start, height int) layout.Block {
+	// A compact title must leave room for a complete node.
+	if l.compactHeader && height <= proxyNodeContentRows {
+		return layout.Block{}
+	}
 	for i, part := range l.Parts {
 		header := part.Header
 		h := len(header.Lines)
+		if l.compactHeader {
+			h = min(1, h) // Only the title sticks. The tools scroll with the body.
+		}
 		if h == 0 || height <= h {
 			continue
 		}
-		if start <= part.Y-l.MemberGutter-h {
+		if start <= part.Y-l.Grid.headerGap()-len(header.Lines) {
 			break
 		}
 		end := l.Total
@@ -57,7 +64,7 @@ func (l BodyLayout) PinnedHeader(start, height int) layout.Block {
 			continue
 		}
 		first := max(0, h-(end-start))
-		pinned := layout.Block{Lines: header.Lines[first:]}
+		pinned := layout.Block{Lines: header.Lines[first:h]}
 		for _, hit := range header.Targets {
 			hit.Y -= first
 			if hit, ok := layout.Clip(hit, 0, 0, l.Width, h-first); ok {
@@ -117,21 +124,12 @@ func (m *Frame) Targets(width int, listOnly bool) []layout.Region {
 			continue
 		}
 		grid := body.Grid
-		for i, member := range part.Members {
-			x := grid.Indent + (i%grid.Columns)*(grid.CardWidth+ColumnGap)
-			y := part.Y + (i/grid.Columns)*grid.stride()
+		for i := range part.Members {
 			if listOnly {
-				targets = append(targets, layout.Region{
-					ID: fmt.Sprintf("node.%d.%d", part.Group, member), X: x, Y: y,
-					W: grid.CardWidth, H: CardHeight(grid.CardPadding),
-				})
+				targets = append(targets, grid.memberTarget(&part, i))
 				continue
 			}
-			for _, target := range m.nodeKeyboardTargets(part.Group, member, grid) {
-				target.X += x
-				target.Y += y
-				targets = append(targets, target)
-			}
+			targets = m.appendNodeTargets(targets, &part, i, grid)
 		}
 	}
 	return targets
@@ -157,10 +155,15 @@ func (m *Frame) BodyRangeLabel(layout BodyLayout, start, end int) string {
 }
 
 // The group arrow is a mouse shortcut. Keyboard users browse from the card with o.
-func (m *Frame) nodeKeyboardTargets(gi, ni int, grid Grid) []layout.Region {
-	body := m.layoutNode(gi, ni, grid.CardWidth, grid.CardPadding)
-	targets := []layout.Region{body.card}
+func (m *Frame) appendNodeTargets(targets []layout.Region, part *BodyPart, pos int, grid Grid) []layout.Region {
+	body := m.layoutNode(part.Group, part.Members[pos], grid.CardWidth, grid.CardPadding)
+	x, y := grid.memberPosition(part, pos)
+	body.card.X += x
+	body.card.Y += y
+	targets = append(targets, body.card)
 	if body.delayEnabled {
+		body.delay.X += x
+		body.delay.Y += y
 		targets = append(targets, body.delay)
 	}
 	return targets
@@ -178,7 +181,7 @@ func (m *Frame) ListFocusValid() bool {
 		return m.Focus == fmt.Sprintf("group.%d", gi)
 	}
 	query := m.Query()
-	return node != "" && m.ExpandedGroup(group.Name) && (m.matchesGroup(query, group) || m.SearchMatchesNode(query, group.Name, node))
+	return node != "" && m.ExpandedGroup(group.Name) && (m.searchIncludesGroup(query, group) || m.SearchMatchesNode(query, group.Name, node))
 }
 
 type Window struct {

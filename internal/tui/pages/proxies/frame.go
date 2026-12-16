@@ -14,6 +14,8 @@ import (
 // Frame holds the shell inputs for one page render or interaction. Model owns
 // the directory, search, sort and latency state across frames.
 type Frame struct {
+	Shape        components.Shape
+	PointerFocus components.PointerFocus
 	*Model
 	Context                                              context.Context
 	Snapshot                                             app.Snapshot
@@ -69,7 +71,7 @@ func (m *Frame) localizeError(err error) string { return layout.Clean(m.Locale.E
 func (m *Frame) actionHelp(label string) string { return m.tr("navigation.controls.activate", label) }
 
 func (m *Frame) buttonOptions(id, surface string) components.ButtonOptions {
-	return components.ButtonOptions{Kind: components.ButtonSecondary, Surface: surface, Focused: m.Focus == id,
+	return components.ButtonOptions{Kind: components.ButtonSecondary, Surface: surface, Focused: m.PointerFocus.Keyboard(m.Focus) == id,
 		Hovered: m.Hover == id, Plain: m.Plain, Dim: m.Dim}
 }
 
@@ -118,22 +120,23 @@ func (m *Frame) revealFocus() {
 	if m.RevealBlocked {
 		return
 	}
-	for _, hit := range m.Targets(m.BodyWidth, false) {
-		if hit.ID == m.Focus {
-			m.Reveal(hit)
-			return
-		}
+	if hit, ok := m.FocusTarget(); ok {
+		m.Reveal(hit)
 	}
 }
 
 func (m *Frame) Reveal(hit layout.Region) {
+	if GroupActionPrefix(hit.ID) != "" {
+		hit = hit.Anchor()
+	}
 	height, _ := m.viewport()
 	height = max(1, height)
 	inset := 0
-	if !m.Narrow() && m.Scroll > 0 {
-		if strings.HasPrefix(CardFocus(hit.ID), "node.") {
-			// Leave room for the group heading when moving up through its grid.
-			inset = min(1+2*m.HeaderPadding(), max(0, height-hit.H))
+	if m.Scroll > 0 && (!m.Narrow() || m.compactMemberHeader(m.BodyWidth)) {
+		// In compact mode only the title sticks, so its second-row actions
+		// need the same clearance as nodes. Wide headers pin their actions.
+		if m.Narrow() || strings.HasPrefix(CardFocus(hit.ID), "node.") {
+			inset = min(1, max(0, height-hit.H))
 		} else if hit.Y < m.Scroll {
 			body := m.LayoutBody(m.BodyWidth)
 			start := min(m.Scroll, max(0, body.Total-height))
@@ -145,8 +148,4 @@ func (m *Frame) Reveal(hit layout.Region) {
 		}
 	}
 	m.Scroll = layout.RevealScroll(m.Scroll, height, inset, hit)
-}
-
-func listTarget(id string) bool {
-	return strings.HasPrefix(id, "group.") || strings.HasPrefix(id, "node.")
 }

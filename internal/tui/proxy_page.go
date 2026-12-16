@@ -3,7 +3,6 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
@@ -19,7 +18,7 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 	g := dashboardGeometry(o)
 	backend, _ := m.backend.(proxies.DelayBackend)
 	state, _ := m.corePageState()
-	empty, hasEmpty := m.coreEmptyState()
+	empty, hasEmpty := m.listEmptyState()
 	selector := ""
 	if m.menu.IsOpen() && m.menu.HasSelect() {
 		selector = m.menu.Anchor().ID
@@ -27,14 +26,14 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 	return &proxies.Frame{
 		Model: &m.proxies, Context: m.ctx, Snapshot: m.snapshot, Locale: m.locale,
 		DelayBackend: backend, CoreState: state, CoreEmpty: empty, CoreIdle: m.coreListIdle(), HasCoreEmpty: hasEmpty,
-		Page: m.page, Focus: m.focus, Hover: m.hover, Scroll: m.scroll, Visible: m.targets,
+		Page: m.page, PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Scroll: m.scroll, Visible: m.targets,
 		Width: m.width, Height: m.height, WideWidth: sidebarMinWidth, BodyWidth: g.width, BodyTop: g.y, BodyHeight: g.height,
-		Theme: m.effectiveTheme(), Dim: m.dashboardDimmed(), Plain: m.buttonPlain(), Monochrome: m.monochrome(),
+		Shape: m.controlShape(), Theme: m.effectiveTheme(), Dim: m.dashboardDimmed(), Plain: m.buttonPlain(), Monochrome: m.monochrome(),
 		Spinner: m.probeSpinner.View(), OpenSelect: selector,
-		SnapshotReady: m.snapshotReady, SnapshotStale: m.snapshotStale, Busy: m.busy, Quitting: m.quitting,
+		SnapshotReady: m.snapshotReady, SnapshotStale: m.listsStale(), Busy: m.busy, Quitting: m.quitting,
 		SidebarOpen: m.sidebarOpen, MenuOpen: m.menu.IsOpen(),
 		RevealBlocked: m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen ||
-			m.ports.open || m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen() && !m.menu.SelectOpen(overview.RouteGroupID),
+			m.ports.open || m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen() && !m.routeMenuOpen(),
 		Bookmark: m.pageViews["proxies"].proxyBookmark(),
 	}
 }
@@ -64,11 +63,7 @@ func (m *Model) applyProxyFrame(frame *proxies.Frame) tea.Cmd {
 	}
 	var refresh, selection tea.Cmd
 	if frame.RefreshNeeded {
-		if m.statusCancel == nil && !m.busy {
-			refresh = m.refreshCoreStatus()
-		} else {
-			m.runtime.refreshNeeded = true
-		}
+		refresh = m.requestCoreRefresh()
 	}
 	if frame.Selection.Node != "" {
 		selection = m.selectProxyMember(frame.Selection.Group, frame.Selection.Node)
@@ -83,7 +78,7 @@ func (m *Model) syncProxies() tea.Cmd {
 		switch {
 		case frame.ScopeChanged:
 			m.overview.Group = ""
-			if m.menu.SelectOpen(overview.RouteGroupID) {
+			if m.routeMenuOpen() {
 				m.menu.Dismiss()
 			}
 		case m.overview.Group != "" && m.snapshot.Mode.Actual == "rule" && frame.Ready() && m.snapshot.Mode.Error == "":

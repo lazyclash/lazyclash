@@ -167,7 +167,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				case "success", "timeout", "failed":
 					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: state, Delay: 57})
 					if state == "success" {
-						expected = "57"
+						expected = "57ms"
 					} else if state == "timeout" {
 						expected = m.tr("proxies.timeout")
 					} else {
@@ -198,18 +198,18 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					case "success":
 						wantX = width - 2 - ansi.StringWidth(components.IconTest) - labelWidth + 1
 					}
-					if action.Y != 1 || action.H != 1 || action.W != labelWidth || action.X != wantX {
+					if action.Y != 0 || action.H != 2 || action.X != min(wantX, width-5) || action.X+action.W != width {
 						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)
 					}
-					line := ansi.Strip(card.Lines[1])
-					if state == "untested" {
-						label = strings.Repeat(" ", labelWidth)
+					if state == "untested" && action.Tooltip.MessageKey != "proxies.untested" {
+						t.Fatalf("untested action lost its explanation: %+v", action)
 					}
+					line := ansi.Strip(card.Lines[1])
 					trailing := strings.Repeat(" ", width-wantX-labelWidth)
-					if got := ansi.Cut(line, action.X, width); got != label+trailing || ansi.StringWidth(line) != width {
+					if got := ansi.Cut(line, wantX, width); got != label+trailing || ansi.StringWidth(line) != width {
 						t.Fatalf("delay lost its position at width %d: got %q, label=%q", width, got, label)
 					}
-					if got := ansi.Cut(line, action.X-1, action.X); got != " " {
+					if got := ansi.Cut(line, wantX-1, wantX); got != " " {
 						t.Fatalf("delay touches the name at width %d: %q", width, line)
 					}
 				}
@@ -249,7 +249,7 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 	}
 }
 
-func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *testing.T) {
+func TestProxiesNodeDisabledDelayAreaIsInert(t *testing.T) {
 	for _, state := range []string{"reject", "unsupported", "busy", "quitting", "unavailable"} {
 		t.Run(state, func(t *testing.T) {
 			m, backend := proxiesModel(t, 160, 40)
@@ -274,16 +274,17 @@ func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *t
 				label = "—"
 				labelEnd = width - 2
 			}
-			labelX := labelEnd - ansi.StringWidth(label)
+			labelX := min(width-5, labelEnd-ansi.StringWidth(label))
+			title := card.Targets[0].Anchor().Y
 			for x := labelX - 1; x < width; x++ {
 				hitID := ""
 				for _, hit := range card.Targets {
-					if hit.Y <= 1 && hit.Y+hit.H > 1 && hit.X <= x && hit.X+hit.W > x {
+					if hit.Y <= title && hit.Y+hit.H > title && hit.X <= x && hit.X+hit.W > x {
 						hitID = hit.ID
 					}
 				}
 				want := ""
-				if x < labelX || x >= labelEnd {
+				if x < labelX {
 					want = fmt.Sprintf("node.0.%d", ni)
 				}
 				if hitID != want {
@@ -360,7 +361,7 @@ func TestProxiesNodeDelayChangedGroupPathStartsFreshSingleRequest(t *testing.T) 
 	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
 		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{current, obsolete})
 	})
-	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "AUTO"); label != "57" {
+	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "AUTO"); label != "57ms" {
 		t.Fatalf("an old group result replaced the new path's measurement: %q", label)
 	}
 }
@@ -532,6 +533,7 @@ func TestObservedHotReloadSuspendsProxyDelayUntilDirectoryRefresh(t *testing.T) 
 	prepareProxyTestDirectory(&m)
 	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
 	defer m.proxies.StopTests()
+	next := m.snapshot
 	at := time.Now()
 	event := app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: at,
 		Snapshot: app.RuntimeSnapshot{State: "ready", Service: m.snapshot.Service,
@@ -543,7 +545,6 @@ func TestObservedHotReloadSuspendsProxyDelayUntilDirectoryRefresh(t *testing.T) 
 	if m.proxyFrame().GroupTesting("PROXY") || m.proxyFrame().Testable("PROXY", "HK 01") || commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() }) != nil {
 		t.Fatal("hot reload reused a directory from the previous generation")
 	}
-	next := m.snapshot
 	next.Generation = "observed-two"
 	next.ServiceObservedAt = at
 	m.adoptSnapshot(next)

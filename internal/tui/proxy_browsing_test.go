@@ -104,8 +104,13 @@ func TestProxiesEnterSelectsTheFocusedMemberAndOBrowsesTheReference(t *testing.T
 			}
 			m, _ = update(m, special(tea.KeyHome))
 			m, cmd = update(m, special(tea.KeyEnter))
-			if cmd != nil || m.focus != "group.5" || !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{child}) {
-				t.Fatal("Enter on the nested heading changed the nested view")
+			if m.proxyFrame().Narrow() {
+				if m.focus != "node.2.1" || m.proxies.ActiveGroup != "ChatGPT" || len(m.proxies.History) != 0 || backend.selections != 1 {
+					t.Fatal("Enter on the back heading did not return to the original reference")
+				}
+				m, _ = update(m, key("o"))
+			} else if cmd != nil || m.focus != "group.5" || !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{child}) {
+				t.Fatal("Enter on the nested wide heading changed the nested view")
 			}
 			m.focus = "node.5.1"
 			m.rememberPageView()
@@ -337,7 +342,9 @@ type proxyUnconfirmedSelectionBackend struct {
 	refreshErr error
 }
 
-func (*proxyUnconfirmedSelectionBackend) Select(context.Context, string, string) error { return nil }
+func (*proxyUnconfirmedSelectionBackend) SelectObserved(context.Context, app.ProxySelection) error {
+	return nil
+}
 
 func (b *proxyUnconfirmedSelectionBackend) Snapshot(ctx context.Context) (app.Snapshot, error) {
 	if b.refreshErr != nil {

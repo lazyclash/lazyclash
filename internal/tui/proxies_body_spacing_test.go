@@ -30,8 +30,12 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 						firstGroupY = hit.Y
 					}
 				}
-				if firstGroupY != 0 {
-					t.Fatalf("first group started at row %d instead of the body top", firstGroupY)
+				want := 0
+				if size[0] >= sidebarMinWidth && size[1] > 16 && size[1] < 36 {
+					want = 1
+				}
+				if firstGroupY != want {
+					t.Fatalf("first group started at row %d, want %d", firstGroupY, want)
 				}
 			} else {
 				if len(toolbar.Targets) == 0 || toolbar.Targets[0].Y != 0 {

@@ -158,10 +158,8 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			if bounds.W == 0 || bounds.H < 2 {
 				t.Fatalf("the long name did not open a wrapped tooltip: %+v", bounds)
 			}
+			// Two tooltip lines above the first card would cover the heading.
 			wantY := nameAt.Y + 1
-			if !m.proxyFrame().Narrow() {
-				wantY = nameAt.Y - bounds.H
-			}
 			if bounds.X != min(nameAt.X-1, m.width-bounds.W) || bounds.Y != wantY {
 				t.Fatalf("tooltip %+v should be aligned to name at x=%d with y=%d", bounds, nameAt.X, wantY)
 			}
@@ -219,7 +217,7 @@ func TestProxyNameTooltipUsesSpaceBetweenCardTextRows(t *testing.T) {
 		{"two lines between padded cards", 160, 40, 11, colorprofile.TrueColor, false, true, 2},
 		{"three lines exceed padded spacing", 160, 40, 17, colorprofile.TrueColor, false, false, 3},
 		{"border exceeds low-color spacing", 160, 40, 5, colorprofile.ANSI, false, false, 3},
-		{"no space between compact cards", 80, 24, 11, colorprofile.TrueColor, false, false, 2},
+		{"no space between compact cards", 80, 16, 11, colorprofile.TrueColor, false, false, 2},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			m, _ := proxiesModel(t, tc.width, tc.height)
@@ -236,7 +234,7 @@ func TestProxyNameTooltipUsesSpaceBetweenCardTextRows(t *testing.T) {
 			m.layout()
 
 			previous := findTarget(t, m, previousID)
-			previousTextY := previous.Y + m.proxyFrame().HeaderPadding()
+			previousTextY := previous.Y
 			if !tc.firstRow {
 				previousTextY = previous.Y + m.proxyFrame().CardPadding() + 1
 			}
@@ -269,7 +267,7 @@ func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
 
 	g := dashboardGeometry(m.dashboardOptions())
 	card := listSearchTarget(t, m.proxyFrame().Targets(g.width, true), m.focus)
-	headerHeight := 1 + 2*m.proxyFrame().HeaderPadding()
+	const headerHeight = 1
 	m.scroll = card.Y + m.proxyFrame().CardPadding() + 1 - headerHeight
 	m.renderLayout()
 
