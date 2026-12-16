@@ -5,37 +5,15 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
-
-func (m *Model) openTerminalActivation() {
-	if m.busy || m.quitting || !m.snapshotReady || networkview.ActivationCommand(m.snapshot.TerminalProxy) == "" {
-		return
-	}
-	p := newPortsState()
-	p.kind, p.open = "activation", true
-	p.focus, p.returnFocus, p.reveal = "terminal.copyActivation", m.focus, true
-	m.ports = p
-}
-
-func (m *Model) terminalActivationDocument(d *wizardDocument) []wizardButton {
-	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
-	command := networkview.ActivationCommand(m.snapshot.TerminalProxy)
-	if command == "" {
-		d.line(m.tr("terminal.activationInactive"))
-		return buttons
-	}
-	m.activationCommand(d, command)
-	d.space()
-	d.line(m.tr("terminal.activation"))
-	return buttons
-}
 
 func (m *Model) activationCommand(d *wizardDocument, command string) {
 	// Preserve spaces inside quoted paths, including at a soft line break.
@@ -45,35 +23,137 @@ func (m *Model) activationCommand(d *wizardDocument, command string) {
 	m.appendInlineCopy(d, "terminal.copyActivation")
 }
 
-func (m *Model) appendInlineCopy(d *wizardDocument, id string) {
-	label, ink := m.tr("access.copyAddress"), theme.Accent
-	if m.busy {
-		ink = theme.Disabled
-	} else if m.ports.focus == id {
-		label = lipgloss.NewStyle().Underline(true).Bold(true).Render(label)
-		ink = theme.Focus
+func (m *Model) portsCopyButton(id string, enabled bool) layout.Block {
+	enabled = enabled && !m.busy
+	face := components.Button(components.IconCopy, components.ButtonOptions{
+		Kind: components.ButtonIcon, Compact: true, Surface: modalBackground, Plain: m.buttonPlain(),
+		Focused: m.ports.pointerFocus.Keyboard(m.ports.focus) == id, Hovered: m.hover == id, Disabled: !enabled,
+	})
+	button := layout.Block{Lines: []string{face}}
+	if enabled {
+		hit := layout.Region{ID: id, W: ansi.StringWidth(face), H: 1}
+		tip := "tooltip.copy"
+		if id == "terminal.copyCredentialHTTP" || id == "terminal.copyCredentialSOCKS" {
+			// The copied address includes credentials not shown in the endpoint.
+			tip = portsCopyHint(id)
+		}
+		button.Targets = []layout.Region{hit.WithTooltip(tip)}
 	}
-	const gap = 2
+	return button
+}
+
+func (m *Model) appendInlineCopy(d *wizardDocument, id string) {
+	button := m.portsCopyButton(id, true)
+	face := button.Lines[0]
 	x := ansi.StringWidth(d.lines[len(d.lines)-1])
-	if x+gap+ansi.StringWidth(label) > d.width {
+	if x+ansi.StringWidth(face) > d.width {
 		d.space()
 		x = 0
 	}
 	y := len(d.lines) - 1
-	face := ansi.Cut(strings.Repeat(" ", gap)+theme.Render(label, ink, modalBackground, false), 0, d.width-x)
 	d.lines[y] += face
-	if !m.busy {
-		d.targets = append(d.targets, layout.Region{ID: id, X: x, Y: y, W: ansi.StringWidth(face), H: 1})
+	for _, hit := range button.Targets {
+		hit.X, hit.Y = x, y
+		d.targets = append(d.targets, hit)
 	}
 }
 
-func (p *portsState) terminalDraftChanged() bool {
-	port, err := strconv.Atoi(strings.TrimSpace(p.mixed.Value()))
-	return err != nil || port != p.current.MixedPort || p.terminalPreferencesChanged()
+type terminalDraft struct {
+	mixedPort                       int
+	originalDefault, defaultEnabled bool
+	bypass                          bypassDraft
 }
 
-func (p *portsState) terminalPreferencesChanged() bool {
-	return p.defaultOriginal != p.defaultEnabled || p.bypassChanged()
+func (t *terminalDraft) changed(savedPort int) bool {
+	return t.mixedPort != savedPort || t.originalDefault != t.defaultEnabled || t.bypass.changed()
+}
+
+func (t *terminalDraft) preferences() (app.TerminalPreferences, app.TerminalPreferences) {
+	value, _ := t.bypass.value() // Validated before the settings preflight.
+	return app.TerminalPreferences{DefaultEnabled: t.originalDefault, Bypass: t.bypass.original},
+		app.TerminalPreferences{DefaultEnabled: t.defaultEnabled, Bypass: value}
+}
+
+func (p *portsState) terminalProposal() app.RuntimeSettings {
+	next := p.current
+	next.MixedPort = p.terminal.mixedPort
+	return next
+}
+
+func (p *portsState) stagingTerminalPort() bool {
+	return p.kind == "proxy" && p.parent != nil
+}
+
+func (p *portsState) stageTerminalPort(port int) bool {
+	if !p.stagingTerminalPort() {
+		return false
+	}
+	p.parent.terminal.mixedPort, p.parent.err = port, ""
+	return true
+}
+
+// Reuse the proxy editor, but only stage its mixed port. The terminal
+// dialog owns the baseline and the single preflight/apply transaction.
+func (m *Model) openTerminalPorts() {
+	if !m.ports.open || m.ports.kind != "terminal" || m.ports.step != "edit" ||
+		m.quitting || !m.snapshot.Installed || !m.navigationOptions().networkView().CanConfigure() {
+		return
+	}
+	parent := m.ports
+	parent.focus, parent.reveal = "terminal.ports", true
+	p := newPortsState()
+	p.open, p.kind, p.step, p.reveal = true, "proxy", "edit", true
+	p.parent, p.current = &parent, parent.terminalProposal()
+	m.ports = p
+	m.initAccessDraft()
+}
+
+func (m *Model) terminalPortLabel(port int) string {
+	if port == 0 {
+		return m.tr("access.disabled")
+	}
+	return strconv.Itoa(port)
+}
+
+func (m *Model) terminalPortChange(d *wizardDocument) {
+	p := &m.ports
+	if p.current.MixedPort != p.terminal.mixedPort {
+		d.pair(m.tr("access.mixed"), m.tr("ports.portChange", m.terminalPortLabel(p.current.MixedPort), m.terminalPortLabel(p.terminal.mixedPort)))
+	}
+}
+
+func (m *Model) terminalReview(d *wizardDocument) {
+	t := &m.ports.terminal
+	m.terminalPortChange(d)
+	if t.originalDefault != t.defaultEnabled {
+		d.pair(m.tr("network.terminalConfig.default"), m.terminalDefaultLabel(t.defaultEnabled))
+	}
+	if t.bypass.changed() {
+		value, _ := t.bypass.value()
+		d.pair(m.tr("bypass.effective"), m.snapshot.TerminalBypass.Effective(t.bypass.scope, value))
+	}
+}
+
+func (m *Model) terminalEndpoint(d *wizardDocument) {
+	// Never present a configured or staged listener as a live address.
+	port := m.manualPort()
+	view := m.navigationOptions().networkView()
+	if !view.HasAutomaticTerminal() {
+		m.manualAddressControls(d)
+		m.manualViewControls(d)
+	} else if port > 0 {
+		d.pair(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(port)))
+	} else if !networkview.TerminalAuthMismatch(m.snapshot) {
+		d.pair(m.tr("ports.proxy_address"), m.tr(view.ManualStatusKey()))
+	}
+	if saved := m.ports.current.MixedPort; saved != m.ports.terminal.mixedPort {
+		m.terminalPortChange(d)
+	} else if port == 0 || saved != port {
+		d.pair(m.tr("network.terminalConfig.savedPort"), m.terminalPortLabel(saved))
+	}
+	if m.snapshot.Installed && view.CanConfigure() {
+		d.control("terminal.ports", m.tr("settings.proxyPorts")+" ❯", m.ports.focus)
+	}
 }
 
 func (m *Model) terminalConfigFields(d *wizardDocument) {
@@ -81,50 +161,49 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	if status.Shell != "" {
 		d.pair(m.tr("network.terminalConfig.shell"), status.Shell)
 	}
+	view := m.navigationOptions().networkView()
+	issue := view.TerminalIssue()
 	state := status.State
 	if state == "" {
 		state = "unsupported"
 	}
-	if state == "unsupported" {
-		d.pair(m.tr("network.terminalConfig.state"), m.tr(m.navigationOptions().networkView().ManualStatusKey()))
-		m.manualViewControls(d)
-		for _, button := range m.manualCopyButtons() {
-			d.control(button.ID, button.Label, m.ports.focus)
+	switch {
+	case view.StateUnavailable:
+		d.pair(m.tr("network.terminalConfig.state"), m.tr("dashboard.status.unknown"))
+	case networkview.TerminalAuthMismatch(m.snapshot):
+		d.pair(m.tr("network.terminalConfig.state"), m.tr("dashboard.network.error"))
+		d.line(theme.Render(m.tr("network.terminalConfig.authMismatch"), theme.Error, modalBackground, false))
+		d.line(m.tr("network.terminalConfig.checkConfig"))
+	case issue.Reason != "":
+		d.pair(m.tr("network.terminalConfig.state"), m.tr(issue.Reason))
+		if issue.Help != "" {
+			d.line(m.tr(issue.Help))
 		}
-	} else {
+	case state == "unsupported":
+		d.pair(m.tr("network.terminalConfig.state"), m.tr(view.ManualStatusKey()))
+	case status.RevisionOnly:
+		label := m.terminalDefaultLabel(status.Desired)
+		d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state.unchanged", label))
+	default:
 		d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state."+state))
 	}
-	if m.snapshot.TerminalAuthRequired && state != "unsupported" {
-		if m.snapshot.RuntimeSettings.ProxyUserCount > 0 {
-			d.line(m.tr("network.terminalConfig.authHelp"))
-		} else {
-			d.line(m.tr("network.terminalConfig.authUnavailable"))
-		}
+	if m.snapshot.TerminalAuthRequired && m.snapshot.RuntimeSettings.ProxyUserCount > 0 && state != "unsupported" {
+		d.line(m.tr("network.terminalConfig.authHelp"))
 	}
-	if (state == "conflict" || state == "error") && status.Detail != "" {
-		d.line(layout.Clean(m.locale.Diagnostic(status.Detail, status.Diagnostic)))
+	if detail := view.TerminalDiagnostic(); detail != "" {
+		d.line(layout.Clean(detail))
 	}
 	if command := networkview.ActivationCommand(status); command != "" {
 		m.activationCommand(d, command)
+		d.line(m.tr("terminal.activation"))
 	}
 	p := &m.ports
-	address := m.tr("access.disabled")
-	if port := p.current.LoopbackMixedPort(); port > 0 {
-		address = net.JoinHostPort(localproxy.Host, strconv.Itoa(port))
+	if m.canUpdateTerminalIntegration() {
+		d.control("terminal.updateIntegration", m.tr("dashboard.network.updateIntegration"), p.focus)
 	}
-	d.pair(m.tr("ports.proxy_address"), address)
-	d.field("ports.mixed", m.tr("network.terminalConfig.port"), &p.mixed, p.focus)
-	if port, err := strconv.Atoi(strings.TrimSpace(p.mixed.Value())); err == nil && port > 0 && port <= 65535 && port != p.current.MixedPort {
-		d.line(m.tr("ports.portChange", p.current.MixedPort, port))
-	} else {
-		d.line(m.tr("network.terminalConfig.shared"))
-	}
-	check := "[ ] "
-	if p.defaultEnabled {
-		check = "[x] "
-	}
+	m.terminalEndpoint(d)
 	d.space()
-	d.control("terminal.default", check+m.tr("network.terminalConfig.default"), p.focus)
+	m.accessControlSwitch(d, "terminal.default", m.tr("network.terminalConfig.default"), p.terminal.defaultEnabled)
 	d.line(m.tr("network.terminalConfig.defaultHelp"))
 	d.space()
 	m.bypassFields(d)

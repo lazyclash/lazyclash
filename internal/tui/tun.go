@@ -2,39 +2,49 @@ package tui
 
 import (
 	"context"
-	"strings"
+	"errors"
+	"os/exec"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+// Freeze both the traffic scope and the expected process before leaving
+// the UI for sudo. Only the terminal handles the password.
+type tunConfirmation struct {
+	enable, reviewedMismatch bool
+	user, authorize, revoke  bool
+	review                   app.TUNReview
+}
+
+func (m *Model) newTUNConfirmation(enabled bool) tunConfirmation {
+	s := m.snapshot
+	user := s.Capabilities.TUNScope == "uid"
+	return tunConfirmation{enable: enabled, user: user, authorize: user && enabled && !s.Capabilities.TUNAuthorized, review: s.TUNReview()}
+}
+
 func (m *Model) tunAction(enabled bool) tea.Cmd {
-	if m.busy || m.quitting {
+	if m.busy || m.quitting || !m.tunAvailable() || enabled == m.snapshot.TUN {
 		return nil
 	}
-	if !m.tunAvailable() {
-		return nil
+	change := m.newTUNConfirmation(enabled)
+	if !change.enable && !change.review.Running {
+		return m.applyTUN(change)
 	}
-	if enabled {
-		m.form, m.tunFocus = "tun-confirm", "tun.cancel"
-		m.failure = ""
-		m.input.Blur()
-		return nil
-	}
-	return m.applyTUN(false)
+	change.reviewedMismatch = m.navigationOptions().networkView().CanReviewTUN()
+	m.form, m.tunFocus, m.tunConfirm = "tun-confirm", "tun.cancel", change
+	m.failure = ""
+	m.input.Blur()
+	return nil
 }
 
 func (m *Model) tunAvailable() bool {
-	if !m.snapshot.Capabilities.TUN.Supported {
-		m.prepareNotification("tun", m.tr("tun.title"))
-		m.failure = m.tr("dashboard.control.tunHint")
-		return false
-	}
-	if issue := corestatus.ControlIssue(m.snapshot, m.locale); issue != "" {
+	if issue := m.navigationOptions().networkView().TUNIssue(); issue != "" {
 		m.prepareNotification("tun", m.tr("tun.title"))
 		m.failure = issue
 		return false
@@ -42,26 +52,11 @@ func (m *Model) tunAvailable() bool {
 	return true
 }
 
-func (m *Model) applyTUN(enabled bool) tea.Cmd {
+func (m *Model) applyTUN(change tunConfirmation) tea.Cmd {
+	backend := m.backend
 	return m.begin(m.tr("tun.applying"), m.tr("tun.saved"), func(ctx context.Context) error {
-		return m.backend.SetTUN(ctx, enabled)
+		return backend.SetObservedTUN(ctx, change.enable, change.review)
 	}, notificationOperation{Key: "tun", Context: m.tr("tun.title")})
-}
-
-func (m *Model) tunConfirmationKey(key tea.KeyPressMsg) tea.Cmd {
-	switch key.String() {
-	case "esc":
-		return m.tunConfirmationAction("tun.cancel")
-	case "tab", "shift+tab", "left", "right", "h", "l":
-		if m.tunFocus == "tun.confirm" {
-			m.tunFocus = "tun.cancel"
-		} else {
-			m.tunFocus = "tun.confirm"
-		}
-	case "enter":
-		return m.tunConfirmationAction(m.tunFocus)
-	}
-	return nil
 }
 
 func (m *Model) tunConfirmationAction(id string) tea.Cmd {
@@ -72,44 +67,175 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 		return nil
 	}
 	if id == "tun.confirm" {
-		if _, targets := m.renderTUNConfirmation(""); len(targets) == 0 {
+		if _, b := m.tunConfirmationBlock(); !visibleTarget(b.Targets, id) {
 			return nil
 		}
 	}
-	m.form, m.tunFocus = "", ""
-	if id == "tun.cancel" {
+	change := m.tunConfirm
+	m.form, m.tunFocus, m.tunConfirm = "", "", tunConfirmation{}
+	if id == "tun.cancel" || !m.tunAvailable() || !change.revoke && change.enable == m.snapshot.TUN {
 		return nil
 	}
-	if !m.tunAvailable() {
+	if change.review != m.snapshot.TUNReview() || change.revoke && m.snapshot.TUN {
+		m.prepareNotification("tun", m.tr("tun.title"))
+		m.failure = m.tr("tun.changed")
 		return nil
 	}
-	return m.applyTUN(true)
+	if change.revoke {
+		return m.authorizeTUN(change)
+	}
+	if !change.reviewedMismatch && m.navigationOptions().networkView().CanReviewTUN() {
+		return m.openNetworkConfig("tun")
+	}
+	if change.authorize {
+		return m.authorizeTUN(change)
+	}
+	return m.applyTUN(change)
+}
+
+func (c tunConfirmation) action() string {
+	if c.revoke {
+		return "tun.revoke"
+	}
+	if c.authorize {
+		if c.review.InstallHelper {
+			return "tun.install_grant"
+		}
+		return "tun.grant"
+	}
+	if c.enable && c.user {
+		return "tun.enable_user"
+	}
+	if c.enable {
+		return "tun.enable"
+	}
+	return "tun.disable"
+}
+
+func (m *Model) tunConfirmationBlock() (int, layout.Block) {
+	width := min(76, m.width)
+	if width < 24 || m.modalHeight() < 9 {
+		return width, layout.Block{}
+	}
+	title, scope := "tun.confirm_title", "tun.confirm_host"
+	if m.tunConfirm.user {
+		title, scope = "tun.confirm_user", "tun.confirm_uid"
+	}
+	if !m.tunConfirm.enable {
+		title = "tun.confirm_disable"
+		if m.tunConfirm.user {
+			title = "tun.disable_user"
+		}
+	}
+	impact := m.tunImpact(m.tunConfirm.review.Running)
+	if m.tunConfirm.enable && m.tunConfirm.review.Running {
+		impact = m.tr("tun.keep_running")
+	}
+	if m.tunConfirm.revoke {
+		title, scope, impact = "tun.revoke_title", "tun.revoke_scope", m.tr("tun.revoke_impact")
+	}
+	details := []string{theme.Render(m.tr(scope), theme.Warning, modalBackground, false)}
+	if m.tunConfirm.authorize {
+		if m.tunConfirm.review.InstallHelper {
+			verify := "tun.verify_release"
+			if buildinfo.IsDev() {
+				verify = "tun.trust_build"
+			}
+			details = append(details,
+				theme.Render(m.tr("tun.confirm_install"), theme.Warning, modalBackground, false),
+				theme.Render(m.tr(verify), theme.Warning, modalBackground, false))
+		} else {
+			details = append(details, theme.Render(m.tr("tun.confirm_grant"), theme.Warning, modalBackground, false))
+		}
+	}
+	details = append(details, theme.Render(impact, theme.Foreground, modalBackground, false))
+	return width, m.confirmationBlock(width,
+		theme.Render(m.tr(title), theme.Foreground, modalBackground, false),
+		details,
+		m.modalButton("tun.cancel", m.tr("wizard.cancel"), components.ButtonSecondary, m.tunFocus),
+		m.modalButton("tun.confirm", m.tr(m.tunConfirm.action()), components.ButtonDangerConfirm, m.tunFocus),
+	)
 }
 
 func (m *Model) renderTUNConfirmation(base string) (string, []layout.Region) {
-	width := min(76, m.width)
-	if width < 24 || m.modalHeight() < 9 {
+	width, b := m.tunConfirmationBlock()
+	if len(b.Targets) == 0 {
+		m.tunFocus = "tun.cancel"
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*components.DialogPadding
-	lines := strings.Split(layout.Wrap(theme.Render(m.tr("tun.confirm_title"), theme.Foreground, modalBackground, false), inner), "\n")
-	lines = append(lines, "")
-	for _, detail := range []string{m.tr("tun.confirm_host"), m.tr("tun.confirm_restart")} {
-		lines = append(lines, strings.Split(layout.Wrap(theme.Render(detail, theme.Warning, modalBackground, false), inner), "\n")...)
+	return m.paintConfirmation(base, width, b)
+}
+
+type tunAuthorizationBackend interface {
+	TUNAuthorization(context.Context, bool, app.TUNReview) (*exec.Cmd, error)
+}
+
+type tunAuthorizationMsg struct {
+	id      uint64
+	change  tunConfirmation
+	command *exec.Cmd
+	err     error
+}
+
+func (m *Model) authorizeTUN(change tunConfirmation) tea.Cmd {
+	backend, ok := m.backend.(tunAuthorizationBackend)
+	if !ok {
+		m.failure = m.tr("tun.no_helper")
+		return nil
 	}
-	lines = append(lines, "")
-	buttons := components.FooterButtons(inner,
-		m.modalButton("tun.cancel", m.tr("wizard.cancel"), components.ButtonSecondary, m.tunFocus),
-		m.modalButton("tun.confirm", m.tr("tun.enable"), components.ButtonDangerConfirm, m.tunFocus),
-	)
-	height := len(lines) + len(buttons.Lines) + 2
-	if height > m.modalHeight() {
-		return m.renderModalNotice(m.resizeDialogMessage())
+	key := "tun"
+	if change.revoke {
+		key = "tun-auth"
 	}
-	surface := m.newModalSurface(width, height)
-	for i, line := range lines {
-		surface.Put(components.DialogPadding, i+1, line)
+	ctx := m.newJob("tun-auth", notificationOperation{Key: key, Context: m.tr("tun.title")})
+	id := m.id
+	m.message = m.tr("tun.authorizing")
+	return tea.Batch(func() tea.Msg {
+		cmd, err := backend.TUNAuthorization(ctx, change.revoke, change.review)
+		return tunAuthorizationMsg{id: id, change: change, command: cmd, err: err}
+	}, m.spinner.Tick)
+}
+
+func (m *Model) finishTUNAuthorization(msg tunAuthorizationMsg) tea.Cmd {
+	if msg.id != m.id || m.job != "tun-auth" {
+		return nil
 	}
-	targets := surface.PutBlock(components.DialogPadding, len(lines)+1, buttons)
-	return surface.Render(base), targets
+	if msg.err == nil && msg.command != nil && !m.quitting && m.opCtx.Err() == nil {
+		return m.execAuthorization(msg.command, func(err error) tea.Msg {
+			return tunAuthorizationMsg{id: msg.id, change: msg.change, err: err}
+		})
+	}
+	if msg.err == nil {
+		msg.err = m.opCtx.Err()
+	}
+	if msg.err != nil || m.quitting {
+		msg.err = msg.change.review.AuthorizationError(msg.err)
+		return func() tea.Msg { return resultMsg{id: msg.id, err: msg.err} }
+	}
+	change := msg.change
+	// A successful install is the one expected difference after sudo.
+	change.review.InstallHelper = false
+	backend := m.backend
+	summary := m.tr("tun.saved")
+	if change.revoke {
+		summary = m.tr("tun.revoked")
+	}
+	changed := errors.New(m.tr("tun.changed"))
+	unconfirmed := errors.New(m.tr("diagnostic.runtime.tunDenied"))
+	return m.begin(m.tr("tun.applying"), summary, func(ctx context.Context) error {
+		s, err := backend.Snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		if s.Capabilities.TUNScope != "uid" || s.Capabilities.TUNAuthorized == change.revoke {
+			return unconfirmed
+		}
+		if change.revoke {
+			return nil
+		}
+		if !s.Installed || s.TUNReview() != change.review || s.TUN {
+			return changed
+		}
+		return backend.SetObservedTUN(ctx, true, change.review)
+	}, m.notification.operation)
 }

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -9,6 +10,29 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
+
+func TestChineseTUNSettingsShowScopeWithSharedTitle(t *testing.T) {
+	for _, tc := range []struct{ scope, label string }{{"uid", "仅当前用户"}, {"host", "整台主机"}} {
+		b := hostTUNBackend()
+		b.snapshot.Capabilities.TUNScope = tc.scope
+		if tc.scope == "uid" {
+			b.snapshot.Capabilities.Scope = "user"
+		}
+		m := ready(b)
+		defer m.stopRuntime()
+		m.locale, m.page, m.focus = i18n.New(i18n.Chinese), "settings", "network.tunDetails"
+		m.width, m.height = 160, 45
+		m.activate(m.focus)
+		for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 16}} {
+			m.width, m.height = size[0], size[1]
+			m.layout()
+			text := ansi.Strip(m.screen)
+			if !strings.Contains(text, "虚拟网卡设置") || !strings.Contains(text, tc.label) {
+				t.Fatalf("%s at %v missing title or scope:\n%s", tc.scope, size, text)
+			}
+		}
+	}
+}
 
 func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 	b := hostTUNBackend()
@@ -25,7 +49,10 @@ func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 		t.Helper()
 		m.activate(m.focus)
 		m.layout()
-		if !m.ports.open || m.ports.tunEnabled != m.snapshot.TUN {
+		if !strings.Contains(ansi.Strip(m.screen), m.tr("network.tunConfig.hostTitle")) {
+			t.Fatal("host TUN settings must name the host scope")
+		}
+		if !m.ports.open || m.ports.tun.enabled != m.snapshot.TUN {
 			t.Fatal("TUN settings did not open with the saved policy")
 		}
 	}
@@ -61,7 +88,7 @@ func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 	}
 	open()
 	m, _ = click(m, findTarget(t, m, "tun.policy"))
-	if m.ports.tunEnabled {
+	if m.ports.tun.enabled {
 		t.Fatal("clicking the enabled policy did not edit the draft")
 	}
 	m, cmd = click(m, findTarget(t, m, "tun.save"))
@@ -99,26 +126,43 @@ func TestNetworkTUNShowsObservedStateAndRestrictsEditing(t *testing.T) {
 			m.page, m.focus = "settings", "network.tunDetails"
 			m.snapshot.TUN, m.snapshot.Service.Active, m.snapshot.Service.State = true, true, "active"
 			actual := false
-			m.snapshot.TUNActual = &actual
 			m.openNetworkConfig("tun")
-			for _, observation := range []struct{ apiError, state string }{
-				{"", "dashboard.control.off"}, {"failed to read", "dashboard.status.unknown"},
+			for _, observation := range []struct {
+				apiError, state string
+				actual          *bool
+			}{
+				{"", "dashboard.control.off", &actual},
+				{"failed to read proxies", "dashboard.control.off", &actual},
+				{"", "dashboard.status.unknown", nil},
 			} {
-				m.snapshot.APIError = observation.apiError
+				m.snapshot.APIError, m.snapshot.TUNActual = observation.apiError, observation.actual
 				d, _, _ := m.networkTUNDocument(76)
 				plain := ansi.Strip(strings.Join(d.lines, "\n"))
+				policy := findTarget(t, Model{targets: d.targets}, "tun.policy")
+				row := ansi.Strip(d.lines[policy.Y])
 				if !strings.Contains(plain, m.tr("network.tunConfig.runtime")+": "+m.tr(observation.state)) ||
-					!strings.Contains(plain, "[x] "+m.tr("network.tunConfig.policy")) {
+					!policy.Switch || !strings.Contains(row, m.tr("network.tunConfig.policy")) || !strings.HasSuffix(row, "░░░██") {
 					t.Fatalf("form confused the observed and saved states:\n%s", plain)
 				}
 			}
+			m.snapshot.TUNError, m.snapshot.TUNDiagnostic = fs.ErrPermission.Error(), fs.ErrPermission
+			d, _, _ := m.networkTUNDocument(96)
+			text := ansi.Strip(strings.Join(d.lines, "\n"))
+			if !strings.Contains(text, m.tr("network.tunConfig.routeDenied")) ||
+				!strings.Contains(text, m.tr("network.tunConfig.runtime")+": "+m.tr("dashboard.status.unknown")) {
+				t.Fatalf("missing routing reason: %s", text)
+			}
 			m.snapshot.Capabilities.TUN.Supported = false
-			d, buttons, _ := m.networkTUNDocument(76)
+			m.snapshot.Capabilities.Scope = "user"
+			d, buttons, subtitle := m.networkTUNDocument(76)
+			if subtitle != m.tr("tun.user_scope") {
+				t.Fatalf("unavailable user TUN has the wrong scope: %s", subtitle)
+			}
 			if len(d.targets) != 0 || len(buttons) != 1 || buttons[0].ID != "ports.cancel" {
 				t.Fatal("ordinary user service exposed TUN configuration controls")
 			}
 			m.networkTUNActivate("tun.policy")
-			if cmd := m.networkTUNActivate("tun.save"); cmd != nil || !m.ports.open || !m.ports.tunEnabled || m.form != "" || m.busy {
+			if cmd := m.networkTUNActivate("tun.save"); cmd != nil || !m.ports.open || !m.ports.tun.enabled || m.form != "" || m.busy {
 				t.Fatal("direct activation bypassed the host-only scope")
 			}
 		})

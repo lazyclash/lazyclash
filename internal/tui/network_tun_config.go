@@ -1,34 +1,49 @@
 package tui
 
 import (
+	"errors"
+	"io/fs"
+
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) canConfigureHostTUN() bool {
-	return m.snapshot.Capabilities.TUN.Supported && corestatus.ControlIssue(m.snapshot, m.locale) == ""
+type tunDraft struct {
+	original, enabled bool
+}
+
+func (d tunDraft) changed() bool {
+	return d.enabled != d.original
+}
+
+func (m *Model) canConfigureTUN() bool {
+	return m.navigationOptions().networkView().CanEditTUN()
 }
 
 func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, string) {
-	d := wizardDocument{locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
+	d := wizardDocument{pointer: m.ports.pointerFocus, locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
+	view := m.navigationOptions().networkView()
 	subtitle := m.tr("network.tunConfig.scope")
 	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
 	s := m.snapshot
+	user := s.Capabilities.TUNScope == "uid"
+	if !view.HostTUN() {
+		subtitle = m.tr("tun.user_scope")
+	}
 	if !s.Capabilities.TUN.Supported {
 		d.line(m.tr("network.tunConfig.userHelp"))
 		return d, buttons, subtitle
 	}
-	if issue := corestatus.ControlIssue(s, m.locale); issue != "" {
+	if issue := view.TUNIssue(); issue != "" {
 		d.line(theme.Render(issue, theme.Warning, modalBackground, false))
 		return d, buttons, subtitle
 	}
 
 	actual := m.tr("dashboard.status.unknown")
 	if s.Service.Active {
-		if s.APIError == "" && s.TUNActual != nil {
+		if s.TUNActual != nil {
 			actual = m.tr("dashboard.control.off")
 			if *s.TUNActual {
 				actual = m.tr("dashboard.control.on")
@@ -38,39 +53,62 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 		actual = m.tr("dashboard.status.stopped")
 	}
 	d.pair(m.tr("network.tunConfig.runtime"), actual)
-	if s.TUNError != "" {
-		d.line(theme.Render(layout.Clean(m.locale.Detail(s.TUNError)), theme.Warning, modalBackground, false))
+	if user {
+		auth := "tun.needs_grant"
+		if s.Capabilities.TUNAuthorized {
+			auth = "tun.granted"
+		}
+		d.pair(m.tr("tun.authorization"), m.tr(auth))
 	}
-	if s.TUNWarning != "" {
-		d.line(theme.Render(layout.Clean(m.locale.Diagnostic(s.TUNWarning, s.TUNWarningDiagnostic)), theme.Warning, modalBackground, false))
+	if view.TUNRoutingUnknown() && errors.Is(s.TUNDiagnostic, fs.ErrPermission) && s.TUNError == s.TUNDiagnostic.Error() {
+		d.line(theme.Render(m.tr("network.tunConfig.routeDenied"), theme.Warning, modalBackground, false))
+	} else if s.TUNError != "" {
+		d.line(theme.Render(layout.Clean(m.locale.Diagnostic(s.TUNError, s.TUNDiagnostic)), theme.Warning, modalBackground, false))
+	} else if s.Service.Active && s.TUNActual != nil && *s.TUNActual != s.TUN {
+		d.line(theme.Render(m.tr("diagnostic.snapshot.tunMismatch"), theme.Warning, modalBackground, false))
 	}
 	d.space()
-	check := "[ ] "
-	if m.ports.tunEnabled {
-		check = "[x] "
-	}
-	d.control("tun.policy", check+m.tr("network.tunConfig.policy"), m.ports.focus)
+	m.accessControlSwitch(&d, "tun.policy", m.tr("network.tunConfig.policy"), m.ports.tun.enabled)
 	d.line(m.tr("network.tunConfig.preset"))
-	if s.Service.Active {
-		d.line(m.tr("network.tunConfig.restart"))
+	d.line(m.tunImpact(s.Service.Active))
+	buttons = []wizardButton{{"ports.cancel", m.tr("ports.cancel")}}
+	if user && s.Capabilities.TUNAuthorized && !s.TUN && !m.ports.tun.enabled {
+		buttons = append(buttons, wizardButton{"tun.revoke", m.tr("tun.revoke")})
 	}
-	buttons = []wizardButton{{"ports.cancel", m.tr("ports.cancel")}, {"tun.save", m.tr("profile_settings.save")}}
+	buttons = append(buttons, wizardButton{"tun.save", m.tr("profile_settings.save")})
 	return d, buttons, subtitle
+}
+
+func (m *Model) tunImpact(running bool) string {
+	if running {
+		return m.tr("network.tunConfig.live")
+	}
+	return m.tr("network.tunConfig.nextStart")
 }
 
 func (m *Model) networkTUNActivate(id string) tea.Cmd {
 	if !m.ports.open || m.ports.kind != "tun" || m.busy || m.quitting {
 		return nil
 	}
-	if !m.canConfigureHostTUN() {
+	if !m.canConfigureTUN() {
 		return nil
 	}
 	switch id {
 	case "tun.policy":
-		m.ports.tunEnabled = !m.ports.tunEnabled
+		m.ports.tun.enabled = !m.ports.tun.enabled
+		m.animateSwitch(id, m.ports.tun.enabled)
+	case "tun.revoke":
+		if m.snapshot.Capabilities.TUNScope != "uid" || !m.snapshot.Capabilities.TUNAuthorized || m.snapshot.TUN || m.ports.tun.enabled {
+			return nil
+		}
+		m.closePorts()
+		change := m.newTUNConfirmation(false)
+		change.revoke = true
+		m.form, m.tunFocus, m.tunConfirm = "tun-confirm", "tun.cancel", change
+		m.input.Blur()
 	case "tun.save":
-		enabled := m.ports.tunEnabled
-		changed := enabled != m.ports.tunOriginal && enabled != m.snapshot.TUN
+		enabled := m.ports.tun.enabled
+		changed := m.ports.tun.changed() && enabled != m.snapshot.TUN
 		m.closePorts()
 		if changed {
 			return m.tunAction(enabled)
