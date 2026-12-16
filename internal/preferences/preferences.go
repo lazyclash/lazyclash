@@ -91,18 +91,18 @@ func defaults() Values {
 	return Values{Network: download.Config{Method: download.MethodDirect}, Theme: ThemeDark, StartPage: StartPageOverview}
 }
 
-// ReadLanguage reads only the saved language so CLI help can load without
+// ReadAppearance reads only display preferences so help and About work without
 // validating unrelated settings, taking a lock, or creating any files.
-func ReadLanguage(dir string) string {
+func ReadAppearance(dir string) (language, theme string) {
 	raw, err := readFile(dir)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	var saved struct{ Language string }
+	var saved struct{ Language, Theme string }
 	if json.Unmarshal(raw, &saved) != nil {
-		return ""
+		return "", ""
 	}
-	return saved.Language
+	return saved.Language, saved.Theme
 }
 
 // Read loads preferences and returns the original bytes for an atomic write.

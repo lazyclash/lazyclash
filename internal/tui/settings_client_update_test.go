@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 
@@ -10,31 +9,37 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/clientrelease"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func clientUpdateTestModel(t *testing.T, width, height int) Model {
 	t.Helper()
 	m := New(t.Context(), &fakeBackend{}, nil, i18n.Chinese)
-	m.page, m.focus, m.busy, m.snapshotReady = "settings", settingspage.ClientUpdateID, false, true
+	m.page, m.focus, m.busy, m.snapshotReady = "settings", "settings.language", false, true
 	m.width, m.height = width, height
 	m.layout()
 	m.revealContentFocus()
 	return m
 }
 
-func TestSettingsClientUpdateManualNewer(t *testing.T) {
+func TestAboutClientUpdateManualNewer(t *testing.T) {
 	for _, width := range []int{118, 80, 24} {
 		m := clientUpdateTestModel(t, width, 18)
+		route := download.Config{Method: download.MethodProxy, ProxyURL: "socks5://127.0.0.1:1088"}
+		m.wizard.cfg = route
+		m.wizard.draft = download.Config{Method: download.MethodDirect}
 		times := 0
 		expected := clientrelease.Result{
 			Status: clientrelease.Newer, Latest: "v1.1.0",
 			Notes: strings.Repeat("新功能说明，按官方发布页为准。\n", 8),
 			URL:   "https://github.com/nelvko/lazyclash/releases/tag/v1.1.0",
 		}
-		m.clientUpdate.check = func(ctx context.Context, current string) clientrelease.Result {
+		m.clientUpdate.check = func(ctx context.Context, current string, cfg download.Config) clientrelease.Result {
+			if cfg != route {
+				t.Fatal("update check did not use the saved resource download route")
+			}
 			if ctx.Err() != nil || current == "" {
 				t.Fatal("missing current version or canceled prematurely")
 			}
@@ -46,8 +51,9 @@ func TestSettingsClientUpdateManualNewer(t *testing.T) {
 		if times != 0 || m.clientUpdate.request != nil {
 			t.Fatal("automatic check")
 		}
-		_, cmd := m.settingsAction(settingspage.ClientUpdateID)
-		_, duplicate := m.settingsAction(settingspage.ClientUpdateID)
+		m.openAbout()
+		m, cmd := update(m, key("u"))
+		m, duplicate := update(m, key("U"))
 		if cmd == nil || duplicate != nil || m.busy {
 			t.Fatal("manual update should be independent and cannot start twice")
 		}
@@ -67,10 +73,13 @@ func TestSettingsClientUpdateManualNewer(t *testing.T) {
 			}
 		}
 		m, _ = update(m, special(tea.KeyTab))
-		if m.clientUpdate.focus != clientCopyLink {
-			t.Fatal("Tab did not select the copy control")
+		m = finishFocusTooltip(t, m)
+		hit := tooltipAnchor(m.tooltip.anchors, clientCopyLink)
+		if m.clientUpdate.focus != clientCopyLink || m.tooltip.open != clientCopyLink || hit.W != 4 || hit.Tooltip.Text != m.tr("tooltip.copy") {
+			t.Fatalf("Tab did not identify the copy control: %+v", hit)
 		}
-		if write := m.clientUpdateKey("enter"); write == nil || write() != tea.SetClipboard(expected.URL)() {
+		m, write := update(m, special(tea.KeyEnter))
+		if write == nil || write() != tea.SetClipboard(expected.URL)() {
 			t.Fatal("copy did not use the official link")
 		}
 		m, _ = update(m, tea.PasteMsg{Content: "unexpected input"})
@@ -78,48 +87,44 @@ func TestSettingsClientUpdateManualNewer(t *testing.T) {
 			t.Fatal("read-only update dialog accepted paste")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.form != "" || m.focus != settingspage.ClientUpdateID {
+		if m.form != "" || m.about == nil || m.focus != "settings.language" {
 			t.Fatalf("focus after closing: %s (form %q)", m.focus, m.form)
 		}
 	}
 }
 
-func TestSettingsClientUpdateStatusesDoNotOpenDialog(t *testing.T) {
+func TestAboutClientUpdateStatusesDoNotOpenDialog(t *testing.T) {
 	for _, test := range []struct {
 		status clientrelease.Status
 		key    string
-		kind   string
 	}{
-		{clientrelease.NoStableRelease, "no_stable", "info"},
-		{clientrelease.NotComparable, "unknown", "info"},
-		{clientrelease.Current, "latest", "done"},
-		{clientrelease.Ahead, "ahead", "info"},
-		{clientrelease.RateLimited, "rate_limit", "warning"},
-		{clientrelease.Malformed, "bad_response", "error"},
-		{clientrelease.Unavailable, "failed", "error"},
+		{clientrelease.NoStableRelease, "no_stable"},
+		{clientrelease.NotComparable, "unknown"},
+		{clientrelease.Current, "latest"},
+		{clientrelease.Ahead, "ahead"},
+		{clientrelease.RateLimited, "rate_limit"},
+		{clientrelease.Malformed, "bad_response"},
+		{clientrelease.Unavailable, "failed"},
 	} {
 		m := clientUpdateTestModel(t, 118, 30)
-		m.clientUpdate.check = func(context.Context, string) clientrelease.Result {
+		m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
 			return clientrelease.Result{Status: test.status}
 		}
+		m.openAbout()
 		check := m.beginClientUpdate()
 		m, _ = update(m, check())
-		at := slices.IndexFunc(m.notification.items, func(item Notification) bool { return item.Key == settingspage.ClientUpdateID })
-		if m.form != "" || at < 0 {
-			t.Fatalf("%s did not produce only a notice", test.key)
-		}
-		n := m.notification.items[at]
-		if n.Message != m.tr("client_update."+test.key) || n.Kind != test.kind {
-			t.Fatalf("unexpected %s notice: %+v", test.key, n)
+		if m.form != "" || !strings.Contains(ansi.Strip(m.View().Content), m.tr("client_update."+test.key)) {
+			t.Fatalf("missing inline %s result", test.key)
 		}
 	}
 }
 
-func TestSettingsClientUpdateDoesNotInterruptAnotherDialog(t *testing.T) {
+func TestAboutClientUpdateDoesNotInterruptAnotherDialog(t *testing.T) {
 	m := clientUpdateTestModel(t, 118, 30)
-	m.clientUpdate.check = func(context.Context, string) clientrelease.Result {
+	m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
 		return clientrelease.Result{Status: clientrelease.Newer, Latest: "v9.0.0"}
 	}
+	m.openAbout()
 	cmd := m.beginClientUpdate()
 	m.form = "editor-preference"
 	m.acceptClientUpdate(cmd().(clientUpdateResult))
@@ -136,23 +141,44 @@ func TestSettingsClientUpdateDoesNotInterruptAnotherDialog(t *testing.T) {
 	}
 }
 
-func TestSettingsClientUpdatePointerDoesNotActivateVersion(t *testing.T) {
-	m := clientUpdateTestModel(t, 118, 32)
-	hit := func(id string) layout.Region {
-		for _, region := range m.targets {
-			if region.ID == id {
-				return region
-			}
+func TestAboutClientUpdateCancelledOnClose(t *testing.T) {
+	m := clientUpdateTestModel(t, 120, 32)
+	m.openAbout()
+	m.clientUpdate.check = func(ctx context.Context, _ string, _ download.Config) clientrelease.Result {
+		if ctx.Err() == nil {
+			t.Fatal("request still active")
 		}
-		t.Fatalf("missing target %s", id)
-		return layout.Region{}
+		return clientrelease.Result{Status: clientrelease.Newer}
 	}
-	trigger := hit(settingspage.ClientUpdateID)
-	denied, _ := update(m, tea.MouseClickMsg{Button: tea.MouseLeft, X: trigger.X - 1, Y: trigger.Y})
-	if denied.clientUpdate.request != nil || denied.form != "" {
-		t.Fatal("passive version area performed an action")
+	cmd := m.beginClientUpdate()
+	if !strings.Contains(ansi.Strip(m.View().Content), m.tr("client_update.checking")) {
+		t.Fatal("missing progress")
 	}
-	m.clientUpdate.check = func(context.Context, string) clientrelease.Result {
+	m, _ = update(m, key("q"))
+	m.openAbout()
+	m, _ = update(m, cmd())
+	if m.clientUpdate.request != nil || m.form != "" || m.about == nil {
+		t.Fatal("stale reply interrupted new visit")
+	}
+}
+
+func TestAboutClientUpdatePointerDoesNotActivateVersion(t *testing.T) {
+	m := clientUpdateTestModel(t, 118, 32)
+	m.openAbout()
+	var trigger layout.Region
+	for y, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		if at := strings.Index(line, m.tr("about.update")); at >= 0 {
+			trigger = layout.Region{X: ansi.StringWidth(line[:at]), Y: y, W: 1, H: 1}
+		}
+	}
+	if trigger.W == 0 {
+		t.Fatal("missing check button")
+	}
+	denied, _ := update(m, tea.MouseClickMsg{Button: tea.MouseLeft, X: trigger.X, Y: trigger.Y - 1})
+	if denied.clientUpdate.request != nil {
+		t.Fatal("passive area performed an action")
+	}
+	m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
 		return clientrelease.Result{Status: clientrelease.Newer, Latest: "v9.1.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v9.1.0"}
 	}
 	m, cmd := click(m, trigger)
@@ -160,10 +186,117 @@ func TestSettingsClientUpdatePointerDoesNotActivateVersion(t *testing.T) {
 		t.Fatal("check button was not activated by mouse")
 	}
 	m.acceptClientUpdate(clientUpdateResult{request: m.clientUpdate.request, current: "v1.0.0",
-		result: m.clientUpdate.check(t.Context(), "v1.0.0")})
+		result: m.clientUpdate.check(t.Context(), "v1.0.0", m.wizard.cfg)})
 	m.layout()
-	m, _ = click(m, hit(clientClose))
+	copyLink := findTarget(t, m, clientCopyLink)
+	m, write := click(m, copyLink)
+	m, _ = update(m, tea.MouseMotionMsg{})
+	if write == nil || m.clientUpdate.focus != clientCopyLink || themeViewCells(m).CellAt(copyLink.X, copyLink.Y).Content == "›" {
+		t.Fatal("copy by mouse should preserve the target without a keyboard marker")
+	}
+	m, write = update(m, special(tea.KeyEnter))
+	if write == nil || themeViewCells(m).CellAt(copyLink.X, copyLink.Y).Content != "›" {
+		t.Fatal("Enter did not restore keyboard focus to the copy button")
+	}
+	m, _ = click(m, findTarget(t, m, clientClose))
 	if m.form != "" {
 		t.Fatal("clicking Close did not dismiss release preview")
+	}
+}
+
+func TestAboutClientUpdateInsideDrawer(t *testing.T) {
+	m := clientUpdateTestModel(t, 40, 24)
+	m.openDrawer()
+	m.layout()
+	m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
+		return clientrelease.Result{Status: clientrelease.Newer, Latest: "v9.2.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v9.2.0"}
+	}
+	m, _ = update(m, key("a"))
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, cmd := update(m, special(tea.KeyEnter))
+	if cmd == nil || m.clientUpdate.request == nil {
+		t.Fatal("keyboard could not reach Check for updates")
+	}
+	m, _ = update(m, cmd())
+	if !strings.Contains(ansi.Strip(m.View().Content), "v9.2.0") {
+		t.Fatal("release notes hidden by navigation")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.about == nil || m.form != "" || !strings.Contains(ansi.Strip(m.View().Content), "[U]") {
+		t.Fatal("did not return to Check for updates")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if !m.sidebarOpen || m.focus != "nav.settings" || m.about != nil {
+		t.Fatal("lost drawer or focus")
+	}
+}
+
+func TestClientUpgradeConfirmationAndCancel(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		m := clientUpdateTestModel(t, 80, 24)
+		m.openAbout()
+		r := clientrelease.Result{Status: clientrelease.Newer, CanInstall: true, Source: clientrelease.User, Latest: "v1.1.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v1.1.0"}
+		m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result { return r }
+		m.clientUpdate.install = func(ctx context.Context, review clientrelease.Result, cfg download.Config, report func(download.Progress)) error {
+			if review != r || cancel != (ctx.Err() != nil) {
+				t.Fatal("incorrect target or cancellation")
+			}
+			report(download.Progress{Stage: "download", Downloaded: 1 << 20})
+			return ctx.Err()
+		}
+		check := m.beginClientUpdate()
+		m, _ = update(m, check())
+		if m.clientUpdate.focus != clientClose || !strings.Contains(ansi.Strip(m.screen), "下载并升级") {
+			t.Fatal(ansi.Strip(m.screen))
+		}
+		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		if m.clientUpdate.focus != clientInstall {
+			t.Fatal("reverse traversal")
+		}
+		repeat := special(tea.KeyEnter)
+		repeat.IsRepeat = true
+		m, _ = update(m, repeat)
+		if m.busy {
+			t.Fatal("key repeat installed client")
+		}
+		m, cmd := update(m, special(tea.KeyEnter))
+		if !m.busy || m.job != "client-install" || cmd == nil {
+			t.Fatal("upgrade not started")
+		}
+		if cancel {
+			m, _ = update(m, special(tea.KeyEscape))
+		}
+		batch := cmd().(tea.BatchMsg)
+		done := batch[1]()
+		if !cancel {
+			m, _ = update(m, batch[0]())
+			if !strings.Contains(ansi.Strip(m.screen), "1.0 MiB") {
+				t.Fatal(ansi.Strip(m.screen))
+			}
+		}
+		m, _ = update(m, done)
+		if m.busy || m.clientUpdate.upgraded == cancel || m.clientUpdate.focus != clientClose {
+			t.Fatal("unexpected result")
+		}
+	}
+}
+
+func TestClientPackageManagerCommand(t *testing.T) {
+	for _, command := range []string{"npm install -g lazyclash@latest", "brew upgrade --cask nelvko/tap/lazyclash"} {
+		m := clientUpdateTestModel(t, 80, 24)
+		m.openAbout()
+		m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
+			return clientrelease.Result{Status: clientrelease.Newer, Latest: "v1.1.0", Command: command}
+		}
+		check := m.beginClientUpdate()
+		m, _ = update(m, check())
+		if !strings.Contains(ansi.Strip(m.screen), command) || strings.Contains(ansi.Strip(m.screen), "下载并升级") {
+			t.Fatal(ansi.Strip(m.screen))
+		}
+		m, _ = update(m, special(tea.KeyTab))
+		m, copy := update(m, special(tea.KeyEnter))
+		if copy == nil || copy() != tea.SetClipboard(command)() || m.busy {
+			t.Fatal("expected copy command only")
+		}
 	}
 }
