@@ -1,14 +1,16 @@
 package profiles
 
 import (
-	"fmt"
+	"image"
+	"strconv"
 	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/app"
 
+	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
@@ -29,7 +31,7 @@ func (m View) paintProfileRow(grid Grid, first int) layout.Block {
 	height := grid.Card(first).H
 	for index := first; index < min(first+grid.Columns, len(grid.Names)); index++ {
 		name := grid.Names[index]
-		cards = append(cards, m.paintProfileCard(name, index, grid.CardWidth, len(grid.Names) > 1, grid.failures[name], height))
+		cards = append(cards, m.paintProfileCard(grid, index, grid.CardWidth, height, grid.failures[name]))
 	}
 	var row layout.Block
 	gap := theme.Render(strings.Repeat(" ", profileColumnGap), theme.Foreground, theme.Background, false)
@@ -72,10 +74,14 @@ func (m View) profilesInstallNotice(width int, empty bool) layout.Block {
 		return notice
 	}
 	options := components.ButtonOptions{Kind: components.ButtonPrimary, Surface: theme.Background,
-		Focused: m.Focus == "profiles.install", Hovered: m.Hover == "profiles.install", Disabled: m.Quitting, Plain: m.Plain}
-	label := components.Button(m.Locale.T("profiles.go_install"), options)
+		Focused: m.Focus == "profiles.install", Hovered: m.Hover == "profiles.install", Disabled: m.Quitting, Plain: m.Plain, Dim: m.Dim}
+	room := width
+	if !empty {
+		room -= ansi.StringWidth(message) + 1
+	}
+	label := components.ButtonWithin(room, m.Locale.T("profiles.go_install"), options)
 	if ansi.StringWidth(label) > width {
-		label = components.Button(m.Locale.T("profiles.go_install_short"), options)
+		label = components.ButtonWithin(room, m.Locale.T("profiles.go_install_short"), options)
 	}
 	button := layout.Block{Lines: []string{layout.Crop(label, width)}}
 	if !m.Quitting {
@@ -94,31 +100,22 @@ func (m View) profilesInstallNotice(width int, empty bool) layout.Block {
 const CancelImportID = "profiles.cancel-import"
 
 func (m View) Toolbar(width int) layout.Block {
-	var body layout.Block
 	if m.NeedsCore {
 		return m.profilesInstallNotice(width, false)
 	}
 	input := m.URL
 	input.Placeholder = m.Locale.T("profiles.url_placeholder")
 	importing := m.ImportActive
-	importLabel := m.Locale.T("profiles.add")
-	if importing {
-		importLabel = m.Spinner + " " + m.Locale.T("profiles.importing")
-	}
-	buttons := []Button{{"profiles.add", importLabel, true}, {"profiles.create", m.Locale.T("profiles.create"), false}}
-	buttonWidth := 0
-	for _, b := range buttons {
-		buttonWidth += ansi.StringWidth(m.Button(b, theme.Background))
-	}
-	inline := width >= 70
+	buttons := m.toolbarButtons(width)
+	inline := width >= 70 && len(buttons.Lines) == 1
 	fieldWidth := min(width, InputMaxWidth)
 	if inline {
-		fieldWidth = min(InputMaxWidth, width-buttonWidth-2)
+		fieldWidth = min(InputMaxWidth, width-ansi.StringWidth(buttons.Lines[0])-2)
 	}
 	invalid := m.URLError != "" && m.URLErrorValue == input.Value()
 	disabled := m.Busy || m.Quitting
 	cancelLabel := m.Locale.T("profiles.create_cancel")
-	actionID, label, kind := "profiles.url.paste", "⎘", components.ButtonIcon
+	actionID, label, kind := "profiles.url.paste", components.IconPaste, components.ButtonIcon
 	if importing {
 		actionID, label, kind = CancelImportID, cancelLabel, components.ButtonText
 	}
@@ -129,26 +126,20 @@ func (m View) Toolbar(width int) layout.Block {
 	if w := ansi.StringWidth(action); w <= fieldWidth {
 		hit := layout.Region{ID: actionID, W: w, H: 1}
 		if !importing {
-			hit = hit.WithTooltip("tooltip.pasteProfile")
+			hit = hit.WithTooltip("profiles.paste")
 		}
 		trailing = layout.Block{Lines: []string{action}, Targets: []layout.Region{hit}}
 	}
-	body = components.Input(input, components.InputOptions{ID: "profiles.url", ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
+	body := components.Input(input, components.InputOptions{ID: "profiles.url", ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
 		Focused: m.Focus == "profiles.url", Hovered: m.Hover == "profiles.url", Invalid: invalid,
 		Disabled: disabled, Trailing: trailing, TrailingActiveWhenDisabled: importing && !m.Quitting})
 	if inline {
-		x := fieldWidth + 2
-		body.Lines[1] += theme.Render("  ", theme.Foreground, theme.Background, false)
-		for _, b := range buttons {
-			options := m.ButtonOptions(b, theme.Background)
-			value := components.Button(b.Label, options)
-			body.Lines[1] += value
-			if !options.Disabled && !options.Busy {
-				body.Targets = append(body.Targets, layout.Region{ID: b.ID, X: x, Y: 1, W: ansi.StringWidth(value), H: 1})
-			}
-			x += ansi.StringWidth(value)
+		body.Lines[1] += theme.Render("  ", theme.Foreground, theme.Background, false) + buttons.Lines[0]
+		for _, hit := range buttons.Targets {
+			hit.X += fieldWidth + 2
+			hit.Y++
+			body.Targets = append(body.Targets, hit)
 		}
-		body.Lines[1] = layout.Crop(body.Lines[1], width)
 	}
 	if m.PasteUnavailable {
 		for _, line := range strings.Split(layout.Wrap(m.Locale.T("profiles.clipboard_unavailable"), fieldWidth), "\n") {
@@ -160,7 +151,7 @@ func (m View) Toolbar(width int) layout.Block {
 		}
 	}
 	if !inline {
-		body.Append(m.Buttons(buttons, width, theme.Background))
+		body.Append(buttons)
 	}
 	return body
 }
@@ -170,20 +161,10 @@ type Button struct {
 	Primary   bool
 }
 
-func (m View) Button(b Button, surface string) string {
-	return components.Button(b.Label, m.ButtonOptions(b, surface))
-}
-
 func (m View) ButtonOptions(b Button, surface string) components.ButtonOptions {
 	kind := components.ButtonSecondary
 	if b.Primary {
 		kind = components.ButtonPrimary
-	} else if strings.HasPrefix(b.ID, "profiles.refresh.") || strings.HasPrefix(b.ID, "profiles.validate.") || strings.HasPrefix(b.ID, "profiles.menu.") {
-		kind = components.ButtonCardIcon
-	} else if strings.HasPrefix(b.ID, "profile-settings.") {
-		kind = components.ButtonText
-	} else if strings.HasPrefix(b.ID, "profiles.delete.") {
-		kind = components.ButtonDanger
 	}
 	options := components.ButtonOptions{Kind: kind, Surface: surface,
 		Focused: m.Focus == b.ID && b.ID != "", Hovered: m.Hover == b.ID && b.ID != "",
@@ -204,11 +185,27 @@ func (m View) ButtonOptions(b Button, surface string) components.ButtonOptions {
 	return options
 }
 
-func (m View) Buttons(buttons []Button, width int, surface string) layout.Block {
+func (m View) toolbarButtons(width int) layout.Block {
+	importLabel := m.Locale.T("profiles.add")
+	if m.ImportActive {
+		importLabel = m.Spinner + " " + m.Locale.T("profiles.importing")
+	}
+	buttons := []Button{{"profiles.add", importLabel, true}, {"profiles.create", m.Locale.T("profiles.create"), false}}
+	row := make([]components.ButtonSpec, len(buttons))
+	for i, b := range buttons {
+		options := m.ButtonOptions(b, theme.Background)
+		options.Dim = m.Dim
+		row[i] = components.ButtonSpec{ID: b.ID, Label: b.Label, Options: options}
+	}
+	room := width
+	if width >= 70 {
+		// Do not shrink the URL input just to pad the buttons.
+		room -= InputMaxWidth + 2
+	}
 	body := layout.Block{Lines: []string{""}}
 	x, y := 0, 0
-	for _, b := range buttons {
-		options := m.ButtonOptions(b, surface)
+	for _, b := range components.FitButtons(room, row...) {
+		options := b.Options
 		value := components.Button(b.Label, options)
 		w := min(width, ansi.StringWidth(value))
 		if x > 0 && x+w > width {
@@ -225,60 +222,53 @@ func (m View) Buttons(buttons []Button, width int, surface string) layout.Block 
 }
 
 func (m View) Card(index, width int) layout.Block {
-	names := profileview.IDs(m.Snapshot.Profiles)
-	reason := profileview.FailureLines(profileview.Info(&m.Snapshot, names[index]), width, m.Locale)
-	return m.paintProfileCard(names[index], index, width, len(names) > 1, reason, 0)
+	grid := m.Grid(m.BodyWidth)
+	reason := profileview.FailureLines(profileview.Info(&m.Snapshot, grid.Names[index]), width, m.Locale)
+	return m.paintProfileCard(grid, index, width, 0, reason)
 }
 
 const DiagnosticsPrefix = "profiles.diagnostics."
 
-func (m View) paintProfileCard(name string, index, width int, reorderable bool, reason []string, height int) layout.Block {
+func (m View) paintProfileCard(grid Grid, index, width, height int, reason []string) layout.Block {
+	name, reorderable := grid.Names[index], len(grid.Names) > 1
+	titleRow := grid.CardHeight - profileCardContentRows
 	info := profileview.Info(&m.Snapshot, name)
-	id := fmt.Sprintf("profile.%d", index)
-	dragID := fmt.Sprintf("%s%d", DragPrefix, index)
-	gripID := fmt.Sprintf("%s%d", GripPrefix, index)
-	actionPrefix := "profiles.refresh."
-	if info.ValidationFailure.Code != "" {
-		actionPrefix = "profiles.validate."
-	}
-	refreshID := fmt.Sprintf("%s%d", actionPrefix, index)
-	menuID := fmt.Sprintf("profiles.menu.%d", index)
+	suffix := strconv.Itoa(index)
+	id, dragID, gripID := "profile."+suffix, DragPrefix+suffix, GripPrefix+suffix
+	controls := m.profileCardControls(index, width, len(reason) > 0)
 	selected := name == m.Snapshot.Applied
 	d := m.Drag
 	dragging := d.Active() && d.From == index
 	hovered := m.Hover == id || m.Hover == dragID || m.Hover == gripID
 	surface := theme.GridCardBackground
-	if hovered || m.Hover == refreshID || m.Hover == menuID || m.Focus == id || m.Focus == refreshID || m.Focus == menuID {
+	if hovered || m.Focus == id {
 		surface = theme.Raised
+	}
+	for _, control := range controls {
+		if m.Focus == control.ID {
+			surface = theme.Raised
+		}
 	}
 	inner := max(1, width-3) // One marker cell on the left and two padding cells on the right.
 	draggable := reorderable && m.DragAvailable
-	controls := m.profileCardControls(refreshID, menuID, width)
-	controlViews := make([]string, len(controls))
-	controlsWidth := 0
-	widths := make(map[string]int, len(controls))
-	for i, control := range controls {
-		controlViews[i] = m.Button(control, surface)
-		widths[control.Label] = ansi.StringWidth(controlViews[i])
-		controlsWidth += widths[control.Label]
-	}
-	titleWidth := max(1, inner-controlsWidth)
+	actions, widths := m.profileCardActions(controls, surface)
+	titleWidth, nameStart := profileTitleSize(inner, actions, reorderable)
 	prefix, grip := "", ""
 	focused := dragging && d.SourceFocused || !dragging && m.Focus == id
-	if reorderable && titleWidth >= 4 {
+	if nameStart == 2 {
 		grip = components.DragGrip(dragging, draggable && !d.Active() && hovered, surface, false)
 		prefix = layout.Pad(grip, 1)
 	}
 	// The cell immediately before the name also separates it from the grip.
-	if titleWidth > 1 {
+	if nameStart > 0 {
 		marker := " "
 		if focused {
 			marker = theme.Render(components.IconFocus, theme.Focus, surface, false)
 		}
 		prefix += marker
 	}
-	nameStart := ansi.StringWidth(prefix)
-	label := layout.Crop(layout.Clean(info.Name), titleWidth-nameStart)
+	fullName := profile.DisplayName(info.Name, name)
+	label := profileview.CropName(fullName, titleWidth-nameStart)
 	style, titleSurface := lipgloss.NewStyle().Bold(true), surface
 	if dragging {
 		titleSurface = theme.SelectionBackground
@@ -286,15 +276,11 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 		style, titleSurface = style.Underline(true), theme.HoverBackground
 	}
 	title := prefix + theme.Render(style.Render(label), theme.Foreground, titleSurface, false)
-	title = layout.Pad(title, titleWidth)
-	for _, control := range controlViews {
-		title += control
-	}
+	title = layout.Pad(title, titleWidth) + actions
 	detailInset := strings.Repeat(" ", nameStart)
-	titleRow := m.TopPadding()
 	lines := make([]string, titleRow, titleRow+profileCardContentRows)
 	lines = append(lines, title)
-	details, diagnostic := m.profileCardDetails(info, inner, nameStart, surface, len(reason) != 0)
+	details, diagnostic := m.profileCardDetails(info, inner, nameStart, surface, len(reason) != 0, titleRow)
 	for _, line := range details {
 		lines = append(lines, detailInset+line)
 	}
@@ -309,11 +295,26 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 		marker := theme.Render(components.IconFocus, theme.Focus, surface, false)
 		layout.PutRows(picture, diagnostic.X-1, diagnostic.Y, marker, width)
 	}
-	parent := layout.Region{ID: id, W: width, H: len(picture)}
+	// Only the content and original top padding belong to the card's hit area.
+	parent := layout.Region{ID: id, W: width, H: len(picture), TitleRow: uint8(titleRow + 1)}
+	if grid.bottomEdge {
+		picture = append(picture, profileCardEdge(width, surface, selected, false))
+	}
 	var targets []layout.Region
-	if draggable && ansi.StringWidth(label) > 0 {
-		x := 1 + nameStart
-		targets = append(targets, layout.Region{ID: dragID, X: x, Y: titleRow, W: ansi.StringWidth(label), H: 1})
+	x, labelWidth := 1+nameStart, ansi.StringWidth(label)
+	if label != fullName && !d.Active() {
+		parent.Tooltip = layout.Tooltip{
+			Owner: id, Text: fullName, KeepKeyHints: true, AboveRows: m.Height,
+			TextAnchor: image.Rect(x, titleRow, x+labelWidth, titleRow+1),
+		}
+	}
+	if draggable && labelWidth > 0 {
+		// F1 belongs to the card. Pointer events over the name go to its drag handle.
+		titleHit := layout.Region{ID: dragID, X: x, Y: titleRow, W: labelWidth, H: 1, Tooltip: parent.Tooltip}
+		if titleHit.Tooltip.Text != "" {
+			titleHit.Tooltip.TextAnchor = image.Rect(0, 0, labelWidth, 1)
+		}
+		targets = append(targets, titleHit)
 		if grip != "" {
 			// Keep the cell between the grip and name in the drag target.
 			gripHit := layout.Region{ID: gripID, X: x - 2, Y: titleRow, W: 2, H: 1}.WithTooltip("profiles.drag_hint")
@@ -324,19 +325,21 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 	if diagnostic.ID != "" {
 		targets = append(targets, diagnostic)
 	}
-	targets = append(targets, m.profileCardTargets(parent, controls, widths)...)
+	targets = m.appendProfileCardTargets(targets, parent, controls, widths)
 	return layout.Block{Lines: picture, Targets: targets}
 }
 
-func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface string, hasFailure bool) ([3]string, layout.Region) {
+func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface string, hasFailure bool, titleRow int) ([3]string, layout.Region) {
 	status, diagnostic := profileview.CardStatus(info, &m.Snapshot, m.Locale)
 	if m.Checking != nil && m.Checking(info.ID) {
 		status, diagnostic = m.Locale.T("profiles.validation_running"), false
 	}
 	width := inner - inset
-	details := profileview.Details(info, time.Now(), m.Locale, width, surface, theme.Muted, status)
+	details := profileview.Details(info, time.Now(), m.Locale, width, profileview.DetailOptions{
+		Surface: surface, Status: status, LabelExpiry: true,
+	})
 	row := 2
-	if m.TopPadding() > 0 && status != "" && !hasFailure && ansi.StringWidth(details[1]) == 0 {
+	if titleRow > 0 && status != "" && !hasFailure && ansi.StringWidth(details[1]) == 0 {
 		// A standalone warning shares the quota baseline with neighboring cards.
 		details[1], details[2], row = details[2], "", 1
 	}
@@ -355,40 +358,73 @@ func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface
 		link = link.Bold(true)
 	}
 	details[row] = layout.Slice(details[row], 0, offset) + theme.Render(link.Render(label), theme.Warning, surface, false)
-	return details, layout.Region{ID: id, X: 1 + inset + offset, Y: m.TopPadding() + 1 + row, W: w, H: 1}
+	return details, layout.Region{ID: id, X: 1 + inset + offset, Y: titleRow + 1 + row, W: w, H: 1}
 }
 
-func (m View) profileCardControls(refreshID, menuID string, width int) []Button {
-	var controls []Button
+// The inset reserves the focus marker and, when space allows, a drag grip.
+// Hovering reveals the grip without shifting the title or diagnostic link.
+func profileTitleSize(inner int, actions string, reorderable bool) (width, inset int) {
+	width = max(1, inner-ansi.StringWidth(actions))
+	switch {
+	case reorderable && width >= 4:
+		return width, 2
+	case width > 1:
+		return width, 1
+	default:
+		return width, 0
+	}
+}
+
+func (m View) profileCardControls(index, width int, failed bool) []Button {
+	suffix := strconv.Itoa(index)
+	controls := make([]Button, 0, 2)
 	if width >= 16 && !m.NeedsCore {
-		label := "↻"
-		if strings.HasPrefix(refreshID, "profiles.validate.") {
-			label = m.Locale.T("profiles.retry")
+		if failed {
+			controls = append(controls, Button{ID: "profiles.validate." + suffix, Label: m.Locale.T("profiles.retry")})
+		} else {
+			controls = append(controls, Button{ID: "profiles.refresh." + suffix, Label: components.IconRefresh})
 		}
-		controls = append(controls, Button{ID: refreshID, Label: label})
 	}
 	if width >= 12 {
-		controls = append(controls, Button{ID: menuID, Label: "⋯"})
+		controls = append(controls, Button{ID: "profiles.menu." + suffix, Label: components.IconMore})
 	}
 	return controls
 }
 
-func (m View) profileCardTargets(card layout.Region, controls []Button, widths map[string]int) []layout.Region {
-	var hits []layout.Region
+func (m View) profileCardActions(controls []Button, surface string) (string, []int) {
+	var actions string
+	// Virtualized cards reuse these widths for the same control order with different IDs.
+	widths := make([]int, len(controls))
+	paired := len(controls) == 2 && strings.HasPrefix(controls[0].ID, "profiles.refresh.")
+	if paired {
+		// Keep the title width and right inset fixed; the two compact icons share a leading gap.
+		actions = "  "
+	}
+	for i, control := range controls {
+		options := m.ButtonOptions(control, surface)
+		options.Kind, options.Compact = components.ButtonIcon, paired
+		value := components.Button(control.Label, options)
+		actions += value
+		widths[i] = ansi.StringWidth(value)
+	}
+	return actions, widths
+}
+
+func (m View) appendProfileCardTargets(hits []layout.Region, card layout.Region, controls []Button, widths []int) []layout.Region {
 	if len(controls) > 0 && !m.Busy && !m.Quitting {
 		totalWidth := 0
-		for _, control := range controls {
-			totalWidth += widths[control.Label]
+		for _, w := range widths {
+			totalWidth += w
 		}
 		x := card.X + 1 + max(1, card.W-3-totalWidth)
-		y := card.Y + m.TopPadding()
-		for _, control := range controls {
-			w := widths[control.Label]
+		y := card.Anchor().Y
+		for i, control := range controls {
+			w := widths[i]
 			hit := layout.Region{ID: control.ID, X: x, Y: y, W: w, H: 1}
-			switch control.Label {
-			case "↻":
-				hit = hit.WithTooltip("profile_menu.update")
-			case "⋯":
+			switch {
+			case strings.HasPrefix(control.ID, "profiles.refresh."):
+				hit = hit.WithTooltip("profiles.update")
+			case strings.HasPrefix(control.ID, "profiles.menu."):
 				hit = hit.WithTooltip("tooltip.profileMenu")
 			}
 			hits = append(hits, hit)
@@ -399,6 +435,19 @@ func (m View) profileCardTargets(card layout.Region, controls []Button, widths m
 	return append(hits, card)
 }
 
+func profileCardEdge(width int, surface string, selected, top bool) string {
+	fill, stripe := "▀", "▘"
+	if top {
+		fill, stripe = "▄", "▖"
+	}
+	start := ""
+	if selected {
+		start = theme.Render(stripe, theme.Accent, theme.Background, false)
+		width--
+	}
+	return start + theme.Render(strings.Repeat(fill, width), surface, theme.Background, false)
+}
+
 func profileCardSurface(lines []string, width int, surface string, selected, halfTop bool) []string {
 	marker := " "
 	if selected {
@@ -407,12 +456,7 @@ func profileCardSurface(lines []string, width int, surface string, selected, hal
 	rows := make([]string, len(lines))
 	for i, line := range lines {
 		if i == 0 && halfTop {
-			// Keep the layout row, but only paint its lower half as part of the card.
-			start := ""
-			if selected {
-				start = theme.Render("▖", theme.Accent, theme.Background, false)
-			}
-			rows[i] = start + theme.Render(strings.Repeat("▄", width-ansi.StringWidth(start)), surface, theme.Background, false)
+			rows[i] = profileCardEdge(width, surface, selected, true)
 			continue
 		}
 		rows[i] = theme.Render(layout.Pad(marker+layout.Crop(line, max(0, width-3)), width), theme.Foreground, surface, false)

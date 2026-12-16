@@ -2,9 +2,11 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -46,6 +48,12 @@ func TestProfileMenuMouseAndKeyboardEntrypointsDoNotApply(t *testing.T) {
 			}
 			if !m.menu.IsOpen() || m.profileDialogs.menuProfile != "p-stable-profile-id" || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" {
 				t.Fatalf("menu entry %q applied a profile or lost its identity", entry)
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			m, _ = update(m, tea.MouseMotionMsg{})
+			keyboard := entry == "m" || entry == "shift+f10"
+			if m.focus != "profile.0" || strings.Contains(ansi.Strip(m.screen), "›Office") != keyboard {
+				t.Fatalf("closing the menu changed the card's focus appearance: %s", ansi.Strip(m.screen))
 			}
 		})
 	}
@@ -153,6 +161,32 @@ func TestProfileMenuDispatchesSharedActionsByStableID(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestProfileMenuDismissesIfValidationActionDisappears(t *testing.T) {
+	m, b := profileClickModel(t, true, true, false, false)
+	m.snapshot.ProfileDetails[1].Validated = false
+	m.layout()
+	m = profileMenuRightClick(t, m, "profile.0")
+	m, _ = update(m, special(tea.KeyDown))
+	if got := m.menu.SelectedItem().ID; got != "validate" {
+		t.Fatalf("expected validation action, got %q", got)
+	}
+	next := m.snapshot
+	next.ProfileDetails = append([]app.ProfileInfo(nil), next.ProfileDetails...)
+	next.ProfileDetails[1].Validated = true
+	b.snapshot = next
+	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: next})
+	if m.menu.IsOpen() || m.profileDialogs.menuProfile != "" || m.focus != "profile.0" {
+		t.Fatal("completed validation should return focus to the same card")
+	}
+	m, cmd := update(m, special(tea.KeyEnter))
+	if m.busy && m.form == "" {
+		finishProfileJob(t, m, cmd)
+	}
+	if len(b.calls) != 0 {
+		t.Fatalf("Enter applied a profile in place of validation: %v", b.calls)
 	}
 }
 

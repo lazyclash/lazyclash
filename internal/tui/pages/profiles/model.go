@@ -42,7 +42,7 @@ type View struct {
 	Snapshot                                                                  app.Snapshot
 	Locale                                                                    i18n.Localizer
 	Focus, Hover, Spinner                                                     string
-	Height, ViewportHeight                                                    int
+	Height, ViewportHeight, BodyWidth                                         int
 	Ready, NeedsCore, Busy, Quitting, Plain, Dim, DragAvailable, ImportActive bool
 	Initial                                                                   components.EmptyStateOptions
 	Checking                                                                  func(string) bool

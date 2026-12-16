@@ -15,7 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/editor"
 	"github.com/nelvko/lazyclash/internal/store"
 	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -148,7 +148,7 @@ func (m *Model) launchProfileEditor() tea.Cmd {
 	}
 	m.message = m.tr("profile_editor.opening")
 	request, path, override := m.id, m.profileDialogs.editor.path, m.inlineOverrideEditor()
-	return tea.ExecProcess(command, func(err error) tea.Msg {
+	return terminal.ExecProcess(command, func(err error) tea.Msg {
 		if err != nil {
 			if override {
 				return profileEditorExitedMsg{request: request, err: diagnostic.New("profile_editor.override_external_failed", "The external editor did not finish. The previous draft was kept.")}
@@ -313,7 +313,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := w - 2*components.DialogPadding
-	title := m.tr("profile_editor.title", layout.Clean(profileview.Info(&m.snapshot, m.name).Name))
+	title := m.tr("profile_editor.title", m.profileDisplayName(m.name))
 	if m.profileDialogs.customization.returnFromDoc {
 		title = m.customizationTitle()
 	}

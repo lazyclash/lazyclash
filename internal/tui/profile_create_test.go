@@ -184,7 +184,7 @@ func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, cmd = update(m, profileJobResult(t, cmd))
 	m = finishProfileJob(t, m, cmd)
-	if calls != 1 || m.form != "" || m.profileDialogs.fields.source.Value() != "" {
+	if calls != 1 || m.form != "" || m.profileDialogs.fields.profileInputs != nil {
 		t.Fatal("committed creation remained ready to be submitted again")
 	}
 	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" ||

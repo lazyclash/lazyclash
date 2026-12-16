@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,12 +39,13 @@ func TestProfileCardsKeepBoundedMetadataAndAlignedStatus(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
 				m := profilesPreview(false)
 				m.width, m.height = 160, 40
+				m.colorProfile, m.noColor = colorprofile.TrueColor, false
 				m.locale = i18n.New(language)
 				m.snapshot.ProfileDetails[1].Origin = strings.Repeat("long-source.", 12) + "example"
 				for index := range profileview.IDs(m.snapshot.Profiles) {
 					card := m.profileView().Card(index, width)
-					if len(card.Lines) != 5 {
-						t.Fatalf("card %d changed the grid height: %d rows", index, len(card.Lines))
+					if len(card.Lines) != 6 {
+						t.Fatalf("card %d should have five rows and a decorative lower edge, got %d rows", index, len(card.Lines))
 					}
 					for row, line := range card.Lines {
 						if ansi.StringWidth(line) != width {
@@ -55,7 +57,7 @@ func TestProfileCardsKeepBoundedMetadataAndAlignedStatus(t *testing.T) {
 						t.Fatalf("card retains detail-only metadata: %s", plain)
 					}
 					for _, target := range card.Targets {
-						if target.X+target.W > width || target.Y+target.H > len(card.Lines) {
+						if target.X+target.W > width || target.Y+target.H > len(card.Lines)-1 {
 							t.Fatalf("card control left its painted bounds: %+v", target)
 						}
 					}
@@ -77,6 +79,15 @@ func TestFailedProfileCardWrapsReasonAndKeepsRetryInsideItsRow(t *testing.T) {
 				grid := m.profileView().Grid(width)
 				body := m.profileView().Paint(grid, 0, grid.Total)
 				card := grid.Card(1)
+				nav := m.profileView().Targets(width)
+				for _, target := range body.Targets {
+					switch target.ID {
+					case "profiles.menu.0", "profiles.menu.1", "profiles.refresh.0", "profiles.validate.1":
+						if !slices.Contains(nav, target) {
+							t.Fatalf("navigation and painted card disagree for %+v", target)
+						}
+					}
+				}
 				var reason string
 				for _, line := range body.Lines[card.Y+grid.CardHeight : card.Y+card.H] {
 					segment := ansi.Cut(ansi.Strip(line), card.X, card.X+card.W)
@@ -90,11 +101,11 @@ func TestFailedProfileCardWrapsReasonAndKeepsRetryInsideItsRow(t *testing.T) {
 				if next.Y <= card.Y+card.H {
 					t.Fatalf("next row overlaps error details: card %+v, next %+v", card, next)
 				}
-				for _, targets := range [][]layout.Region{body.Targets, m.profileView().Targets(width)} {
+				for _, targets := range [][]layout.Region{body.Targets, nav} {
 					found := false
 					for _, target := range targets {
 						if target.ID == "profiles.validate.1" {
-							found = target.X >= card.X && target.X+target.W <= card.X+card.W && target.Y == card.Y+m.profileView().TopPadding()
+							found = target.X >= card.X && target.X+target.W <= card.X+card.W && target.Y == card.Anchor().Y
 						}
 						if target.ID == "profiles.refresh.1" {
 							t.Fatal("failed card still offers a source refresh in the retry slot")
@@ -118,7 +129,9 @@ func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 			m.layout()
 			refresh := findTarget(t, m, "profiles.refresh.0")
 			menu := findTarget(t, m, "profiles.menu.0")
-			if refresh.W != 5 || menu.W != 5 || refresh.X+refresh.W != menu.X || refresh.Y != menu.Y {
+			card := findTarget(t, m, "profile.0")
+			if refresh.W != 4 || menu.W != 4 || refresh.X+refresh.W != menu.X || refresh.Y != menu.Y ||
+				menu.X+menu.W != card.X+card.W-2 {
 				t.Fatalf("card action slots moved: refresh %+v, menu %+v", refresh, menu)
 			}
 
@@ -130,13 +143,13 @@ func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 					label, color string
 				}{{refresh, "↻", refreshColor}, {menu, "⋯", menuColor}} {
 					hit := action.hit
-					cell := screen.CellAt(hit.X+3, hit.Y)
+					cell := screen.CellAt(hit.X+2, hit.Y)
 					if cell.Content != action.label || findTarget(t, m, hit.ID) != hit {
 						t.Fatalf("symbol or hit region moved for %s: %q", hit.ID, cell.Content)
 					}
 					expectThemeColor(t, hit.ID+" foreground", cell.Style.Fg, action.color)
 					expectThemeColor(t, hit.ID+" background", cell.Style.Bg, background)
-					marker := screen.CellAt(hit.X+1, hit.Y)
+					marker := screen.CellAt(hit.X, hit.Y)
 					if (marker.Content == components.IconFocus) != (hit == focused) {
 						t.Fatalf("wrong keyboard focus marker for %s: %q", hit.ID, marker.Content)
 					}
@@ -148,11 +161,11 @@ func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 			check(theme.GridCardBackground, theme.Muted, theme.Muted, layout.Region{})
 			m.focus = menu.ID
 			m.layout()
-			m, _ = update(m, tea.MouseMotionMsg{X: refresh.X + 3, Y: refresh.Y})
+			m, _ = update(m, tea.MouseMotionMsg{X: refresh.X + 2, Y: refresh.Y})
 			check(theme.Raised, theme.Accent, theme.Muted, menu)
 			m.focus = refresh.ID
 			m.layout()
-			m, _ = update(m, tea.MouseMotionMsg{X: menu.X + 3, Y: menu.Y})
+			m, _ = update(m, tea.MouseMotionMsg{X: menu.X + 2, Y: menu.Y})
 			check(theme.Raised, theme.Muted, theme.Accent, refresh)
 		})
 	}
@@ -188,7 +201,7 @@ func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 
 func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 	for _, size := range []struct{ width, height, columns, titleRow int }{
-		{160, 40, 2, 1}, {160, 24, 2, 0}, {80, 25, 1, 1}, {80, 24, 1, 0},
+		{160, 40, 2, 1}, {160, 24, 2, 1}, {80, 25, 1, 1}, {80, 24, 1, 0},
 	} {
 		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
 			m := profilesPreview(false)
@@ -246,7 +259,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 	}
 }
 
-func TestProfileCardHalfTopUsesPageAndCurrentCardColors(t *testing.T) {
+func TestProfileCardHalfEdgesUsePageAndCurrentCardColors(t *testing.T) {
 	for _, palette := range []string{preferences.ThemeDark, preferences.ThemeLight} {
 		t.Run(palette, func(t *testing.T) {
 			m := profilesPreview(false)
@@ -258,17 +271,21 @@ func TestProfileCardHalfTopUsesPageAndCurrentCardColors(t *testing.T) {
 			gutter := screen.CellAt(first.X+first.W, first.Y)
 			for _, id := range []string{"profile.0", "profile.1"} {
 				card := findTarget(t, m, id)
-				edge := screen.CellAt(card.X+card.W-1, card.Y)
 				inside := screen.CellAt(card.X+card.W-1, card.Y+1)
-				if edge.Content != "▄" || edge.Style.Fg == nil || edge.Style.Fg != inside.Style.Bg ||
-					edge.Style.Bg == nil || edge.Style.Bg != gutter.Style.Bg || edge.Style.Fg == edge.Style.Bg {
-					t.Fatalf("%s: edge should join the page and card colors: edge %+v card %+v gutter %+v", id, edge, inside, gutter)
+				for y, want := range map[int]string{card.Y: "▄", card.Y + card.H: "▀"} {
+					edge := screen.CellAt(card.X+card.W-1, y)
+					if edge.Content != want || edge.Style.Fg == nil || edge.Style.Fg != inside.Style.Bg ||
+						edge.Style.Bg == nil || edge.Style.Bg != gutter.Style.Bg || edge.Style.Fg == edge.Style.Bg {
+						t.Fatalf("%s: edge should join the page and card colors: edge %+v card %+v gutter %+v", id, edge, inside, gutter)
+					}
 				}
 			}
-			marker := screen.CellAt(first.X, first.Y)
 			body := screen.CellAt(first.X, first.Y+1)
-			if marker.Content != "▖" || body.Content != "▌" || marker.Style.Fg != body.Style.Fg || marker.Style.Bg != gutter.Style.Bg {
-				t.Fatalf("selection stripe does not follow the half-height edge: top %+v body %+v", marker, body)
+			for y, want := range map[int]string{first.Y: "▖", first.Y + first.H: "▘"} {
+				marker := screen.CellAt(first.X, y)
+				if marker.Content != want || body.Content != "▌" || marker.Style.Fg != body.Style.Fg || marker.Style.Bg != gutter.Style.Bg {
+					t.Fatalf("selection stripe does not follow the half-height edge: edge %+v body %+v", marker, body)
+				}
 			}
 			// Decoration still occupies the same card hit row.
 			m, _ = update(m, tea.MouseClickMsg{X: first.X + 4, Y: first.Y, Button: tea.MouseRight})
@@ -279,7 +296,7 @@ func TestProfileCardHalfTopUsesPageAndCurrentCardColors(t *testing.T) {
 	}
 }
 
-func TestProfileCardHalfTopFallsBackWithoutSurfaceContrast(t *testing.T) {
+func TestProfileCardHalfEdgesFallBackWithoutSurfaceContrast(t *testing.T) {
 	m := profilesPreview(false)
 	m.width, m.height = 160, 40
 	for _, tc := range []struct {
@@ -293,9 +310,9 @@ func TestProfileCardHalfTopFallsBackWithoutSurfaceContrast(t *testing.T) {
 		m.colorProfile, m.noColor = tc.profile, tc.noColor
 		view := m.profileView()
 		view.Dim = tc.dim
-		row := view.Card(0, 52).Lines[0]
-		if ansi.Strip(row) != "▌"+strings.Repeat(" ", 51) {
-			t.Fatalf("decorative blocks would show without contrasting surfaces: %q", ansi.Strip(row))
+		lines := view.Card(0, 52).Lines
+		if len(lines) != 5 || ansi.Strip(lines[0]) != "▌"+strings.Repeat(" ", 51) {
+			t.Fatalf("decorative blocks would show without contrasting surfaces: %q", lines)
 		}
 	}
 }
@@ -317,7 +334,7 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 		{100, 100, 0, "100 B / 100 B", "", 51, 0},
 		{101, 100, 0, "101 B / 100 B", "", 51, 0},
 		{0, 100, 0, "0 B / 100 B", "", 0, 51},
-		{0, 0, date.Unix(), "", dateText, 0, 0},
+		{0, 0, date.Unix(), "", "Expires " + dateText, 0, 0},
 		{0, 0, 0, "", "", 0, 0},
 	} {
 		info.Quota = &profile.Quota{UsedBytes: tc.used, TotalBytes: tc.total, ExpiresAt: tc.expire}
@@ -327,7 +344,8 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 		// catches stale date labels and unexpected text in the empty state.
 		content := strings.Fields(strings.TrimPrefix(row, "▌"))
 		if strings.Join(content, " ") != strings.TrimSpace(tc.want+" "+tc.expiry) ||
-			strings.Count(bar, "━") != tc.filled || strings.Count(bar, "─") != tc.empty {
+			strings.Count(bar, "━") != tc.filled || strings.Count(bar, "─") != tc.empty ||
+			strings.Trim(bar, "▌━─ ") != "" {
 			t.Fatalf("card misrepresents %+v: %q / %q", tc, row, bar)
 		}
 	}
@@ -338,11 +356,11 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 		{i18n.Chinese, "已用流量 / 总量", "到期日期"},
 	} {
 		m.locale = i18n.New(lang.id)
-		for _, width := range []int{25, 31} {
+		for _, width := range []int{25, 31, 44} {
 			card := m.profileView().Card(0, width)
 			content := strings.Fields(strings.TrimPrefix(ansi.Strip(card.Lines[3]), "▌"))
 			want := "25 B / 100 B"
-			if width == 31 {
+			if width >= 31 {
 				want += " " + dateText
 			}
 			if row := strings.Join(content, " "); row != want {
@@ -354,6 +372,23 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 		}
 		if p := ansi.Strip(strings.Join(m.profileSettingsMetadata(*info, 72).Lines, "\n")); !strings.Contains(p, lang.expiry) || !strings.Contains(p, dateText) || !strings.Contains(p, lang.usage) || !strings.Contains(p, "25 B / 100 B") {
 			t.Fatal("detail lost quota metadata", p)
+		}
+	}
+}
+
+func TestSubscriptionQuotaTrackUsesFullWidthAndWarnsAtThresholds(t *testing.T) {
+	const width = 36
+	for _, tc := range []struct {
+		used  uint64
+		color string
+	}{
+		{79, theme.Success}, {80, theme.Warning}, {94, theme.Warning}, {95, theme.Error}, {105, theme.Error},
+	} {
+		info := app.ProfileInfo{Quota: &profile.Quota{UsedBytes: tc.used, TotalBytes: 100}}
+		rows := profileview.Details(info, time.Now(), i18n.New(i18n.English), width, profileview.DetailOptions{Surface: theme.Panel})
+		track := components.Progress{Width: width, FullColor: tc.color, EmptyColor: theme.Border, Surface: theme.Panel}
+		if rows[2] != track.ViewAs(float64(tc.used)/100) || !strings.Contains(ansi.Strip(rows[1]), fmt.Sprintf("%d B / 100 B", tc.used)) {
+			t.Fatalf("usage %d should retain its raw value and full-width track in %s", tc.used, tc.color)
 		}
 	}
 }
@@ -508,6 +543,11 @@ func TestProfileCardSelectionSpansEveryRowWithOrWithoutFocus(t *testing.T) {
 						if tc.edge == "▌" {
 							edge = "▖"
 						}
+					} else if y == len(card.Lines)-1 && size.titleRow > 0 {
+						edge = "▀"
+						if tc.edge == "▌" {
+							edge = "▘"
+						}
 					}
 					if !strings.HasPrefix(line, edge) || ansi.StringWidth(line) != width || strings.Contains(line, "IN USE") {
 						t.Fatalf("incorrect left edge at %v/%d: %q", size, width, line)
@@ -551,9 +591,51 @@ func TestProfilesGridListsOnlySavedProfiles(t *testing.T) {
 		}
 		for _, tc := range []struct{ focus, prefix string }{{"profiles.url", "  "}, {"profile.0", " ›"}} {
 			m.focus = tc.focus
-			title := ansi.Strip(m.profileView().Card(0, 55).Lines[0])
+			card := m.profileView().Card(0, 55)
+			title := ansi.Strip(card.Lines[m.profileView().TopPadding()])
 			if !strings.HasPrefix(title, tc.prefix+"Work subscription") || strings.Contains(title, "⠿") {
 				t.Fatalf("wrong focus or grip for the only subscription: %q", title)
+			}
+		}
+	}
+}
+
+func TestProfileGridFitsPaddingAfterWarningsAndToolbar(t *testing.T) {
+	m := profilesPreview(false)
+	t.Cleanup(m.cancel)
+	m.width, m.height = 80, 24
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	for _, language := range []string{i18n.Chinese, i18n.English} {
+		m.locale = i18n.New(language)
+		v := m.profileView()
+		v.ViewportHeight = 1
+		warning := &v.Snapshot.ProfileDetails[2]
+		warning.Validated = false
+		warning.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.ruleOutbound", Entry: 2}
+		compact := v.Grid(54)
+		if compact.Card(1).H <= 4 {
+			t.Fatal("fixture needs a wrapped diagnostic")
+		}
+		rows := compact.RowCount()
+		for _, space := range []int{0, rows - 1, rows, rows + 1} {
+			v.ViewportHeight = compact.Total + space
+			grid := v.Grid(54)
+			want, total := 4, compact.Total
+			if space >= rows {
+				want, total = 5, compact.Total+space
+			}
+			if grid.CardHeight != want || grid.Total != total {
+				t.Fatalf("available %d: card height %d, total %d", v.ViewportHeight, grid.CardHeight, grid.Total)
+			}
+			card := grid.Card(1)
+			bottom := card.Y + card.H
+			gap := v.Paint(grid, bottom, bottom+1)
+			if len(gap.Targets) != 0 || strings.Contains(strings.Join(gap.Lines, ""), "▀") != (space > rows) {
+				t.Fatalf("unexpected gutter after wrapped diagnostic with %d extra rows: %+v", space, gap)
+			}
+			hit, ok := v.Target(54, "profiles.validate.1")
+			if !ok || hit.Y != grid.Card(1).Anchor().Y || !slices.Contains(v.Paint(grid, 0, grid.Total).Targets, hit) {
+				t.Fatalf("misplaced retry control: %+v", hit)
 			}
 		}
 	}

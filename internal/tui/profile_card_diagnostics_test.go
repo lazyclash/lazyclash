@@ -76,8 +76,8 @@ func TestProfileCardDiagnosticsLinkOpensSameWorkspaceWithoutApplying(t *testing.
 			}
 			m = acceptCustomizationFixture(t, m, cmd)
 			c := &m.profileDialogs.customization
-			if m.form != customizationForm || c.id != id || c.previewTab != "diagnostics" ||
-				!c.aggregatePreview(m.customizationWide()) || !hasAction(m.targets, customizationPreviewPrefix+"diagnostics") ||
+			if m.form != customizationForm || c.id != id || c.PreviewTab != "diagnostics" ||
+				!c.AggregatePreview(m.customizationWide()) || !hasAction(m.targets, customizationPreviewPrefix+"diagnostics") ||
 				b.applications != 0 || m.snapshot.Applied != b.snapshot.Applied {
 				t.Fatal("the card link did not open the ordinary diagnostics tab for its own subscription")
 			}

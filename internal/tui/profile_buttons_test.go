@@ -34,10 +34,14 @@ func TestProfileCardControlsKeepGeometryAcrossFocusAndColor(t *testing.T) {
 						}
 					}
 					painted := ansi.Strip(ansi.Cut(after.Lines[target.Y], target.X, target.X+target.W))
-					if !strings.HasPrefix(painted, " ›") || target.X+target.W > width {
+					marker := "›"
+					if width < 16 {
+						marker = " ›" // A standalone menu keeps its full focus gutter.
+					}
+					if !strings.HasPrefix(painted, marker) || target.X+target.W > width {
 						t.Fatalf("control hit does not match focused button: %+v %q", target, painted)
 					}
-					if m.buttonPlain() && !strings.HasPrefix(painted, " ›[") {
+					if m.buttonPlain() && !strings.HasPrefix(painted, marker+"[") {
 						t.Fatalf("hovered icon lacks a visible boundary: %q", painted)
 					}
 				}
@@ -63,6 +67,15 @@ func TestProfileDeleteDefaultsToCancelAndRequiresExplicitConfirmation(t *testing
 	if m.profileDialogs.deleteFocus != "profile-delete.confirm" || m.input.Focused() {
 		t.Fatal("Shift+Tab did not reach the confirmation button")
 	}
+	if cmd := m.formKey(tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true}); cmd != nil || m.form != "profile-delete" || m.busy {
+		t.Fatal("held Enter confirmed deletion")
+	}
+	m, _ = update(m, tea.WindowSizeMsg{Width: 20, Height: 5})
+	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if m.profileDialogs.deleteFocus != deleteCancel {
+		t.Fatal("restoring the confirmation should leave Cancel focused")
+	}
+	m.formKey(special(tea.KeyTab))
 	m = finishProfileJob(t, m, m.formKey(special(tea.KeyEnter)))
 	if calls != 1 || m.form != "" {
 		t.Fatal("explicit confirmation did not perform exactly one deletion")

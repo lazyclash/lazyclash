@@ -12,7 +12,76 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func TestProfileCardActionsHoverIndependently(t *testing.T) {
+	m := profilesPreview(false)
+	defer m.cancel()
+	failed := &m.snapshot.ProfileDetails[3]
+	failed.Validated = false
+	failed.ValidationFailure.Code = "diagnostic.config.validationGeoSite"
+	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
+	focus := m.focus
+	for _, tc := range []struct{ card, action string }{
+		{"profile.1", "profiles.menu.1"},
+		{"profile.1", "profiles.refresh.1"},
+		{"profile.2", "profiles.validate.2"},
+	} {
+		card := findTarget(t, m, tc.card)
+		action := findTarget(t, m, tc.action)
+		m, _ = update(m, tea.MouseMotionMsg{X: action.X + action.W/2, Y: action.Y})
+		if m.hover != tc.action || m.focus != focus {
+			t.Fatalf("hovering %s moved focus or missed the action", tc.action)
+		}
+		expectThemeColor(t, "card under action", themeViewCells(m).CellAt(card.X+3, action.Y).Style.Bg, theme.GridCardBackground)
+	}
+	card := findTarget(t, m, "profile.1")
+	m, _ = update(m, tea.MouseMotionMsg{X: card.X + 3, Y: card.Y + card.H - 1})
+	expectThemeColor(t, "card body", themeViewCells(m).CellAt(card.X+3, card.Y+card.H-1).Style.Bg, theme.Raised)
+}
+
+func TestProfileHoverExplainsOnlyClicksThatSelect(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		t.Run(language, func(t *testing.T) {
+			m := profilesPreview(false)
+			defer m.cancel()
+			m.locale = i18n.New(language)
+			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
+			hint := m.tr("navigation.profiles.click")
+			hover := func(id string, want bool) {
+				t.Helper()
+				r := findTarget(t, m, id)
+				focus := m.focus
+				m, _ = update(m, tea.MouseMotionMsg{X: r.X + r.W/2, Y: r.Y + r.H/2})
+				footer := strings.Split(ansi.Strip(m.View().Content), "\n")[m.height-1]
+				if strings.Contains(footer, hint) != want || m.focus != focus || !strings.Contains(footer, "Enter") {
+					t.Fatalf("hovering %s got %q, focus %q, footer %q", id, m.hover, m.focus, footer)
+				}
+			}
+			hover("profile.0", false)
+			hover("profile.1", true)
+			hover(profilepage.GripPrefix+"1", false)
+			hover(profilepage.DragPrefix+"1", true)
+			hover("profiles.menu.1", false)
+			hover("profiles.refresh.2", false)
+			hover("profile.1", true)
+			m, _ = update(m, special(tea.KeyRight))
+			if strings.Contains(m.contextHelp(), hint) {
+				t.Fatal("keyboard navigation retained the previous mouse action")
+			}
+			m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
+			hover("profile.1", true)
+			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
+			if strings.Contains(m.contextHelp(), hint) {
+				t.Fatal("resize retained a stale hover target")
+			}
+			m.focus, m.snapshot.Installed = "profile.0", false
+			m.layout()
+			hover("profile.1", false)
+		})
+	}
+}
 
 func TestProfileGripTooltipDoesNotRepeatInFooter(t *testing.T) {
 	for _, tc := range []struct{ language, tooltip string }{
@@ -123,6 +192,11 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 				return
 			}
 			m = finishProfileJob(t, m, cmd)
+			m, _ = update(m, tea.MouseMotionMsg{})
+			title = findTarget(t, m, profilepage.DragPrefix+"0")
+			if m.focus != "profile.0" || themeViewCells(m).CellAt(title.X-1, title.Y).Content == "›" {
+				t.Fatal("applying a subscription by its title left a keyboard marker")
+			}
 			if !slices.Equal(backend.calls, []string{"p-stable-profile-id"}) {
 				t.Fatalf("title click should apply once by stable profile ID: %v", backend.calls)
 			}

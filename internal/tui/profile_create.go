@@ -23,11 +23,14 @@ const (
 	profileCreateCancel
 )
 
+type profileInputs struct {
+	name, description, source, userAgent textinput.Model
+}
+
 type profileCreateState struct {
-	name            textinput.Model
-	description     textinput.Model
-	source          textinput.Model
-	userAgent       textinput.Model
+	*profileInputs
+	invalid         string
+	privateDraft    bool
 	proxyUpdates    bool
 	field           int
 	submitting      bool
@@ -51,7 +54,7 @@ func newProfileCreateState() profileCreateState {
 		input.Prompt = ""
 		input.SetVirtualCursor(false)
 	}
-	return profileCreateState{name: name, description: description, source: source, userAgent: userAgent}
+	return profileCreateState{profileInputs: &profileInputs{name: name, description: description, source: source, userAgent: userAgent}}
 }
 
 func (p *profileCreateState) remoteSource() bool {
@@ -189,8 +192,12 @@ func (m *Model) moveProfileField(delta int) {
 	if i < 0 {
 		i = slices.IndexFunc(controls, func(c control) bool { return c.id == profileCreateFieldID(m.profileDialogs.fields.field) })
 	}
-	next := controls[(i+delta+len(controls))%len(controls)]
+	next := controls[components.NextFocusIndex(i, len(controls), delta < 0)]
 	m.profileCreateSetField(next.field)
+	if next.field == profileCreateSource && m.privateProfileSource() {
+		// Keep the field selected, but only activate the editor on explicit intent.
+		m.profileDialogs.fields.source.Blur()
+	}
 	if next.id != m.focus {
 		m.notification.restoreFocus = m.focus
 		m.focus = next.id
@@ -246,6 +253,23 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
+	// After manual scrolling, return to the selected control before activating
+	// it. Spaces in a focused editor remain ordinary text input.
+	input := m.profileCreateActive()
+	activate := k.Code == tea.KeyEnter || (k.Code == tea.KeySpace && (input == nil || !input.Focused()))
+	if activate {
+		if k.IsRepeat {
+			return true, nil
+		}
+		fields := &m.profileDialogs.fields
+		if fields.manualScroll && !m.targetVisible(m.focus) {
+			fields.manualScroll = false
+			if fields.field == profileCreateSource && m.privateProfileSource() {
+				fields.source.Blur()
+			}
+			return true, nil
+		}
+	}
 	if strings.HasPrefix(m.focus, "notification.") {
 		switch k.String() {
 		case "enter", "space", " ":
@@ -263,6 +287,13 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 				m.setProfileProxyUpdates(on)
 			}
 			return true, nil
+		}
+	}
+	if m.profileDialogs.fields.field == profileCreateSource && !m.profileDialogs.fields.source.Focused() {
+		switch k.String() {
+		case "enter", "space", " ":
+			m.profileCreateSetField(profileCreateSource)
+			return true, textinput.Blink
 		}
 	}
 	switch k.String() {
@@ -330,27 +361,67 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return true, m.submitProfileCreate()
 	}
-	var cmd tea.Cmd
+	return true, m.updateProfileInput(k)
+}
+
+func (m *Model) updateProfileInput(msg tea.Msg) tea.Cmd {
 	input := m.profileCreateActive()
 	if input == nil {
-		return true, nil
+		return nil
 	}
-	m.profileDialogs.fields.manualScroll = false
-	before := input.Value()
-	*input, cmd = input.Update(k)
-	if before != input.Value() {
-		m.failure = ""
-		if m.profileDialogs.fields.field == profileCreateSource {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		m.profileDialogs.fields.manualScroll = false
+	}
+	changed, cmd := updateProfileText(input, msg)
+	if changed {
+		fields := &m.profileDialogs.fields
+		m.failure, fields.invalid = "", ""
+		if fields.field == profileCreateSource {
 			m.paths.reset()
+			// Removing a URL's scheme must not turn credentials into a path.
+			if m.form == "profile-settings" {
+				fields.privateDraft = input.Value() != "" && (fields.privateDraft || fields.remoteSource())
+			}
 		}
 	}
-	return true, cmd
+	return cmd
+}
+
+func updateProfileText(input *textinput.Model, msg tea.Msg) (bool, tea.Cmd) {
+	before := input.Value()
+	// Bubbles can edit the rune slice in place. Detach it from the previous
+	// frame before changing text, without rebuilding the editor or its cursor.
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		if input.Focused() && before != "" {
+			input.SetValue(before)
+		}
+	}
+	next, cmd := input.Update(msg)
+	*input = next
+	return before != input.Value(), cmd
+}
+
+func (m *Model) profileFieldError(id string) bool {
+	return m.failure != "" && m.profileDialogs.fields.invalid == id && m.profileCreateNotice() == nil
+}
+
+func (m *Model) profileSourceError(message string) {
+	// Returning focus after Save must not reveal a hidden URL.
+	private := m.privateProfileSource() && !m.profileDialogs.fields.source.Focused()
+	m.profileCreateSetField(profileCreateSource)
+	if private {
+		m.profileDialogs.fields.source.Blur()
+	}
+	m.failure, m.profileDialogs.fields.invalid = message, profileCreateFieldID(profileCreateSource)
 }
 
 func (m *Model) submitProfileCreate() tea.Cmd {
 	if m.busy || m.quitting || m.profileDialogs.fields.submitting {
 		return nil
 	}
+	m.profileDialogs.fields.invalid = ""
 	if m.form == "profile-settings" {
 		return m.saveProfileSettings()
 	}
@@ -362,26 +433,17 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 		m.failure = m.tr("profiles.install_required")
 		return nil
 	}
+	source, err := normalizeProfileSource(m.profileDialogs.fields.source.Value())
+	if err != nil {
+		m.profileSourceError(m.localizeError(err))
+		return nil
+	}
 	draft := app.ProfileDraft{
 		Name:        strings.TrimSpace(m.profileDialogs.fields.name.Value()),
 		Description: strings.TrimSpace(m.profileDialogs.fields.description.Value()),
-		Address:     strings.TrimSpace(m.profileDialogs.fields.source.Value()),
+		Address:     source,
 		UserAgent:   m.profileDialogs.fields.effectiveUserAgent(),
 	}
-	source, err := resolveLocalPath(draft.Address)
-	if err == nil {
-		err = validateProfileSource(source)
-	}
-	if err != nil {
-		m.profileCreateSetField(profileCreateSource)
-		if draft.Address == "" {
-			m.failure = m.tr("profiles.source_required")
-		} else {
-			m.failure = m.localizeError(err)
-		}
-		return nil
-	}
-	draft.Address = source
 	m.failure = ""
 	m.profileDialogs.fields.submitting = true
 	return m.beginProfileImport(draft, "profile.create")

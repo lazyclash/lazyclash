@@ -1,13 +1,12 @@
 package profiles
 
 import (
-	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
-
 	"image"
 	"strconv"
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -29,7 +28,10 @@ type Drag struct {
 func (d Drag) Active() bool { return len(d.Order) > 0 }
 
 func DropIndex(id string, count int) int {
-	for _, prefix := range []string{DragPrefix, GripPrefix, DropPrefix, "profile.", "profiles.refresh.", "profiles.validate.", "profiles.menu."} {
+	if _, index, ok := CardAction(id); ok && index < count {
+		return index
+	}
+	for _, prefix := range []string{DragPrefix, GripPrefix, DropPrefix} {
 		if index, ok := ActionIndex(id, prefix, count); ok {
 			return index
 		}
@@ -46,7 +48,7 @@ func (m View) paintProfileDropArrow(out *layout.Block, l Grid, start int) {
 	card := l.Card(d.To)
 	card.Y -= start
 	if direction == "→" || direction == "←" {
-		card.Y += m.TopPadding()
+		card.Y = card.Anchor().Y
 	}
 	visible := layout.Block{Lines: out.Lines}
 	components.PaintGridDropArrow(&visible, l.width, card, DropPrefix+strconv.Itoa(d.To), direction, theme.Background, false)
@@ -55,6 +57,7 @@ func (m View) paintProfileDropArrow(out *layout.Block, l Grid, start int) {
 		out.Targets = append(out.Targets, target)
 	}
 }
+
 func (m View) DragHelp() string {
 	d := m.Drag
 	if !m.DragAvailable || !d.Active() || !d.Moved {
@@ -67,7 +70,7 @@ func (m View) DragHelp() string {
 	if d.To > d.From {
 		key = "profiles.drop_after"
 	}
-	return m.Locale.T(key, layout.Clean(profileview.Info(&m.Snapshot, d.Order[d.To]).Name))
+	return m.Locale.T(key, profileview.Name(&m.Snapshot, d.Order[d.To], m.Locale))
 }
 
 func ActionIndex(id, prefix string, size int) (int, bool) {

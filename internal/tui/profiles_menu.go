@@ -48,10 +48,11 @@ func (m *Model) profileMenuItems(id string) []components.MenuItem {
 }
 
 func (m *Model) openProfileMenu(index, x, y int) {
-	if !m.profileMenuAvailable() || index < 0 || index >= len(profileview.IDs(m.snapshot.Profiles)) {
+	profiles := profileview.IDs(m.snapshot.Profiles)
+	if !m.profileMenuAvailable() || index < 0 || index >= len(profiles) {
 		return
 	}
-	id := profileview.IDs(m.snapshot.Profiles)[index]
+	id := profiles[index]
 	m.profilesUI.Blur()
 	m.profileDialogs.menuProfile = id
 	m.focus, m.hover = fmt.Sprintf("profile.%d", index), ""
@@ -66,19 +67,25 @@ func (m *Model) openProfileMenuAt(x, y int) {
 		if x < hit.X || x >= hit.X+hit.W || y < hit.Y || y >= hit.Y+hit.H {
 			continue
 		}
-		if index, ok := profilepage.ActionIndex(hit.ID, "profile.", len(profileview.IDs(m.snapshot.Profiles))); ok {
+		if m.revealCardFragment(hit.ID) {
+			return
+		}
+		if _, index, ok := profilepage.CardAction(hit.ID); ok {
 			m.openProfileMenu(index, x, y)
+			m.pagePointer = components.PointerFocus(m.focus)
 		}
 		return
 	}
 }
 
-// Use visible card geometry so a toast covering one corner does not disable
-// the rest of the card. The toast's own cells remain excluded above.
+// Use the whole visible card, including its buttons, for menu positioning.
+// A click beside an overlapping notice must still pass the visibility check.
 func (m *Model) profileMenuCardRegions() []layout.Region {
 	g := dashboardGeometry(m.dashboardOptions())
-	var regions []layout.Region
-	for _, hit := range m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards() {
+	grid := m.profileView().Grid(g.width)
+	cards := grid.VisibleCards(m.scroll, m.scroll+g.height)
+	regions := cards[:0]
+	for _, hit := range cards {
 		hit.X += g.x
 		hit.Y += g.y - m.scroll
 		if visible, ok := layout.Clip(hit, g.x, g.y, g.width, g.height); ok {
@@ -88,19 +95,23 @@ func (m *Model) profileMenuCardRegions() []layout.Region {
 	return regions
 }
 
-func (m *Model) openProfileMenuForCard(index int) {
+func (m *Model) openProfileMenuForCard(index int) bool {
 	if !m.profileMenuAvailable() || index < 0 || index >= len(profileview.IDs(m.snapshot.Profiles)) {
-		return
+		return false
 	}
 	cardID := fmt.Sprintf("profile.%d", index)
-	m.focusProfileControl(cardID)
+	if m.pagePointer == components.PointerFocus(fmt.Sprintf("profiles.menu.%d", index)) {
+		m.pagePointer = components.PointerFocus(cardID)
+	}
+	m.focusBodyControl(cardID)
 	m.layout()
 	for _, hit := range m.profileMenuCardRegions() {
 		if hit.ID == cardID {
 			m.openProfileMenu(index, hit.X+hit.W-1, hit.Y+1)
-			return
+			break
 		}
 	}
+	return true
 }
 
 func (m *Model) profileMenuKey(k tea.KeyPressMsg) bool {
@@ -109,11 +120,9 @@ func (m *Model) profileMenuKey(k tea.KeyPressMsg) bool {
 	}
 	switch k.String() {
 	case "m", "shift+f10", "menu":
-		for _, prefix := range []string{"profile.", "profiles.menu.", "profiles.refresh.", "profiles.validate."} {
-			if index, ok := profilepage.ActionIndex(m.focus, prefix, len(profileview.IDs(m.snapshot.Profiles))); ok {
-				m.openProfileMenuForCard(index)
-				return true
-			}
+		if _, index, ok := profilepage.CardAction(m.focus); ok {
+			m.showPageKeyboardFocus()
+			return m.openProfileMenuForCard(index)
 		}
 	}
 	return false
@@ -128,7 +137,7 @@ func (m *Model) dismissProfileMenu() {
 	}
 	for index, profile := range profileview.IDs(m.snapshot.Profiles) {
 		if profile == id {
-			m.focusProfileControl(fmt.Sprintf("profile.%d", index))
+			m.focusBodyControl(fmt.Sprintf("profile.%d", index))
 			return
 		}
 	}
@@ -148,8 +157,13 @@ func (m *Model) reconcileProfileMenu() {
 			continue
 		}
 		m.focus = fmt.Sprintf("profile.%d", index)
-		// Keep actions current without changing the identity under an open menu.
+		// The menu may fall back to another action (including Apply) when
+		// validation completes. Do not transfer a pending Enter to it.
+		selected := m.menu.SelectedItem().ID
 		m.menu.SetItems(m.profileMenuItems(id))
+		if !m.menu.IsOpen() || m.menu.SelectedItem().ID != selected {
+			m.dismissProfileMenu()
+		}
 		return
 	}
 	m.dismissProfileMenu()

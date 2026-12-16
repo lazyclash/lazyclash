@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
@@ -18,8 +19,7 @@ func (m *Model) profileDragAvailable() bool {
 
 func (m *Model) cancelProfileDrag() {
 	m.profilesUI.Drag = profilepage.Drag{}
-	if strings.HasPrefix(m.hover, profilepage.DragPrefix) || strings.HasPrefix(m.hover, profilepage.GripPrefix) ||
-		strings.HasPrefix(m.hover, profilepage.DropPrefix) {
+	if strings.HasPrefix(m.hover, "profile.") {
 		m.hover = ""
 	}
 }
@@ -59,10 +59,14 @@ func (m *Model) profileDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 			return false, nil
 		}
 		id := "profile." + strconv.Itoa(from)
+		if m.revealCardFragment(id) {
+			return true, nil
+		}
 		*d = profilepage.Drag{Order: names, From: from, To: from, Press: point,
-			Grip: grip, SourceFocused: m.focus == id}
+			Grip: grip, SourceFocused: m.pagePointer.Keyboard(m.focus) == id}
 		m.tooltip.dismiss()
 		m.profilesUI.Blur()
+		m.pagePointer = components.PointerFocus(id)
 		m.focus, m.hover = id, ""
 		return true, nil
 	}

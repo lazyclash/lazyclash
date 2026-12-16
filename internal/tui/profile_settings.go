@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -63,7 +64,11 @@ func (m *Model) acceptProfileSettings(msg profileSettingsLoadedMsg) tea.Cmd {
 	m.profileDialogs.fields.settings = &msg.values
 	m.profileDialogs.fields.name.SetValue(msg.values.Name)
 	m.profileDialogs.fields.description.SetValue(msg.values.Description)
-	m.profileDialogs.fields.source.SetValue(msg.values.Address)
+	// Loading a longer address from another client must not truncate it on rename.
+	source := &m.profileDialogs.fields.source
+	source.CharLimit = max(source.CharLimit, utf8.RuneCountInString(msg.values.Address))
+	source.SetValue(msg.values.Address)
+	m.profileDialogs.fields.privateDraft = m.profileDialogs.fields.remoteSource()
 	m.profileDialogs.fields.userAgent.SetValue(msg.values.UserAgent)
 	m.profileDialogs.fields.proxyUpdates = msg.values.ProxyUpdates
 	return textinput.Blink
@@ -80,6 +85,11 @@ func (m *Model) profileSettingsDirty() bool {
 
 func (m *Model) profileSourceReadOnly(field int) bool {
 	return m.form == "profile-settings" && (field == profileCreateSource || field == profileCreateUserAgent || field == profileCreateProxyUpdates) && m.profilesNeedCore()
+}
+
+func (m *Model) privateProfileSource() bool {
+	fields := &m.profileDialogs.fields
+	return m.form == "profile-settings" && (fields.privateDraft || fields.remoteSource())
 }
 
 func (m *Model) saveProfileSettings() tea.Cmd {
@@ -101,12 +111,13 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 		return nil
 	}
 	if address != values.Address {
-		normalized, err := resolveLocalPath(address)
-		if err == nil {
-			err = validateProfileSource(normalized)
+		if address != "" && m.privateProfileSource() && !m.profileDialogs.fields.remoteSource() {
+			m.profileSourceError(m.tr("profile_settings.partial_address"))
+			return nil
 		}
+		normalized, err := normalizeProfileSource(address)
 		if err != nil {
-			m.failure = m.localizeError(err)
+			m.profileSourceError(m.localizeError(err))
 			return nil
 		}
 		address = normalized
@@ -121,7 +132,7 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 
 func (m *Model) focusProfileByID(id string) {
 	if i := slices.Index(profileview.IDs(m.snapshot.Profiles), id); i >= 0 {
-		m.focusProfileControl(fmt.Sprintf("profile.%d", i))
+		m.focusBodyControl(fmt.Sprintf("profile.%d", i))
 		m.rememberPageView()
 	} else {
 		m.enterContent()

@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/profile"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -30,9 +31,9 @@ func TestProfileUserAgentPlaceholderFollowsSavedDefault(t *testing.T) {
 			m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
 			for _, global := range []string{"", "TeamClient/2.0 (test)", ""} {
 				if global != m.snapshot.ClientSettings.SubscriptionUserAgent {
-					m.page, m.focus = "settings", string(preferences.SubscriptionUserAgent)
-					m.openClientSetting(preferences.SubscriptionUserAgent)
-					m.input.SetValue(global)
+					m.page, m.focus = "settings", settingspage.SubscriptionsID
+					m.openClientSetting(settingspage.SubscriptionsID)
+					m.clientSetting.inputs[0].SetValue(global)
 					cmd := m.saveClientSetting()
 					if cmd == nil {
 						t.Fatal("changed global User-Agent did not queue a save")

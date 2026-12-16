@@ -40,11 +40,11 @@ func (m *Model) profileReplacementSelect() components.Select {
 	var items []components.MenuItem
 	for _, id := range profileview.IDs(m.snapshot.Profiles) {
 		if id != m.name {
-			items = append(items, components.MenuItem{ID: id, Label: layout.Clean(profileview.Info(&m.snapshot, id).Name)})
+			items = append(items, components.MenuItem{ID: id, Label: m.profileDisplayName(id)})
 		}
 	}
 	items = append(items, components.MenuItem{ID: "default", Label: m.tr("profiles.direct")})
-	return components.Select{Items: items, Value: m.profileDialogs.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
+	return components.Select{Layout: components.SelectField, Items: items, Value: m.profileDialogs.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
 }
 
 func (m *Model) renderReplacementMenu() {
@@ -67,7 +67,7 @@ func (m *Model) profileDeleteMouse(id string) tea.Cmd {
 }
 
 func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
-	if m.busy || m.quitting {
+	if m.busy || m.quitting || k.IsRepeat {
 		return nil
 	}
 	if k.String() == "esc" {
@@ -82,11 +82,8 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 	idx := slices.IndexFunc(targets, func(hit layout.Region) bool { return hit.ID == m.profileDialogs.deleteFocus })
 	switch k.String() {
 	case "tab", "right", "shift+tab", "left":
-		step := 1
-		if k.String() == "shift+tab" || k.String() == "left" {
-			step = -1
-		}
-		m.profileDeleteSetFocus(targets[(idx+step+len(targets))%len(targets)].ID)
+		reverse := k.String() == "shift+tab" || k.String() == "left"
+		m.profileDeleteSetFocus(targets[components.NextFocusIndex(idx, len(targets), reverse)].ID)
 	case "enter":
 		if idx < 0 {
 			return nil
@@ -100,11 +97,11 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 			name, replacement := m.name, m.profileDialogs.deleteReplacement
 			m.closeProfileForm()
 			label := m.tr("profiles.deleting")
-			message := m.tr("feedback.deleted", m.profileFeedbackName(name))
+			message := m.tr("feedback.deleted", m.profileDisplayName(name))
 			if replacement == "default" {
 				message += " · " + m.tr("profiles.none_selected")
 			} else if replacement != "" {
-				message += " · " + m.tr("feedback.selected", m.profileFeedbackName(replacement))
+				message += " · " + m.tr("feedback.selected", m.profileDisplayName(replacement))
 			}
 			return m.begin(label, message, func(ctx context.Context) error {
 				return m.backend.DeleteProfileWithReplacement(ctx, name, replacement)
@@ -117,6 +114,7 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 	width := min(components.MaxInputWidth+2*components.DialogPadding, m.width)
 	if width < 24 || m.modalHeight() < 6 {
+		m.profileDeleteSetFocus(deleteCancel)
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 
@@ -149,8 +147,11 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 			choice = replacements
 		}
 	}
-	title := m.tr("profiles.delete_title", layout.Clean(profileview.Info(&m.snapshot, m.name).Name))
+	title := m.tr("profiles.delete_title", m.profileDisplayName(m.name))
 	lines := strings.Split(layout.Wrap(hint, inner), "\n")
+	if !valid && m.profileDialogs.deleteFocus == deleteConfirm {
+		m.profileDeleteSetFocus(deleteCancel)
+	}
 	cancel := m.modalButton(deleteCancel, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.profileDialogs.deleteFocus)
 	remove := m.modalButton(deleteConfirm, confirm, components.ButtonDangerConfirm, m.profileDialogs.deleteFocus)
 	cancel.Options.Disabled = m.busy || m.quitting
@@ -165,6 +166,7 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 		// An active deletion changes routing. Its consequences must fit before
 		// confirmation is offered, including when a terminal is resized.
 		if height > m.modalHeight() {
+			m.profileDeleteSetFocus(deleteCancel)
 			return m.renderModalNotice(m.resizeDialogMessage())
 		}
 	}
@@ -181,7 +183,7 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 	var hits []layout.Region
 	if len(choice.Items) > 0 {
 		row := buttonRow - 1
-		o := components.ButtonOptions{Surface: modalBackground, Focused: m.profileDialogs.deleteFocus == deleteChoice, Hovered: m.hover == deleteChoice, Disabled: m.busy || m.quitting, Plain: m.buttonPlain()}
+		o := components.ButtonOptions{Surface: modalBackground, Focused: m.dialogPointer.Keyboard(m.profileDialogs.deleteFocus) == deleteChoice, Hovered: m.hover == deleteChoice, Disabled: m.busy || m.quitting, Plain: m.buttonPlain()}
 		value, hit := choice.Render(deleteChoice, o, m.menu.SelectOpen(deleteChoice), inner)
 		put(row, value)
 		if !o.Disabled {

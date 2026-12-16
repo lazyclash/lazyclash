@@ -28,7 +28,7 @@ func (m *Model) InputKey(key tea.KeyPressMsg) (InputAction, bool) {
 		m.Blur()
 		return InputAction{Focus: "profiles.add"}, true
 	case "enter":
-		return InputAction{Import: true}, true
+		return InputAction{Import: !key.IsRepeat}, true
 	}
 	m.PasteDeadline, m.PasteUnavailable = time.Time{}, false
 	var cmd tea.Cmd

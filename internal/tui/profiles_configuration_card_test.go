@@ -50,13 +50,13 @@ func TestProfilesWithSavedSubscriptionsReachGlobalOverrideFromCardMenu(t *testin
 					t.Fatalf("Down from toolbar landed on %s", m.focus)
 				}
 				m = openGlobalOverrideThroughProfileForTest(t, m)
-				if m.form != customizationForm || m.profileDialogs.customization.page.name != globalOverridePage ||
+				if m.form != customizationForm || m.profileDialogs.customization.Page.Name != globalOverridePage ||
 					m.snapshot.Applied != "default" || b.overrideWrites != 0 {
 					t.Fatal("opening global management from a saved card applied a subscription or modified the global override")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
-				if c := m.profileDialogs.customization; c.page.name != "hub" || c.page.focus != customizationAction(workspaceGlobalItem) {
-					t.Fatalf("closing global management did not restore its workspace link: %q / %q", c.page.name, c.page.focus)
+				if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != customizationAction(workspaceGlobalItem) {
+					t.Fatalf("closing global management did not restore its workspace link: %q / %q", c.Page.Name, c.Page.Focus)
 				}
 				m, _ = update(m, special(tea.KeyEscape))
 				if m.form != "" || m.focus != "profile.0" {
@@ -129,7 +129,7 @@ func TestProfilesEmptyLibraryOffersCompactGlobalOverrideBeforeAndAfterCoreInstal
 				}
 				m, cmd := click(m, findTarget(t, m, global))
 				m = acceptCustomizationFixture(t, m, cmd)
-				if m.profileDialogs.customization.page.name != globalOverridePage || b.lastReadID != "" {
+				if m.profileDialogs.customization.Page.Name != globalOverridePage || b.lastReadID != "" {
 					t.Fatal("global management required a subscription")
 				}
 				m, _ = update(m, special(tea.KeyEscape))

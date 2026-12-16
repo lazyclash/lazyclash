@@ -103,14 +103,14 @@ func (m *Model) runtimeConfigKey(k tea.KeyPressMsg) tea.Cmd {
 		m.closeRuntimeConfig()
 	case "enter", "space", " ":
 		if v.diff != nil && runtimeDiffModeID(v.diff.focus) {
-			if m.workspaceTargetVisible(v.diff.focus) {
+			if m.targetVisible(v.diff.focus) {
 				return m.runtimeConfigClick(v.diff.focus)
 			}
 			return nil
 		}
 		m.closeRuntimeConfig()
 	case "/", "tab", "shift+tab":
-		if v.lines != nil && (v.diff == nil || m.workspaceTargetVisible(runtimeSearchID)) {
+		if v.lines != nil && (v.diff == nil || m.targetVisible(runtimeSearchID)) {
 			if k.String() == "/" {
 				v.input.Reset()
 			}
@@ -130,7 +130,7 @@ func (m *Model) runtimeConfigKey(k tea.KeyPressMsg) tea.Cmd {
 			if k.String() == "left" {
 				step = -1
 			}
-			if id := m.runtimeDiffModeTabs().NextFocus(step); m.workspaceTargetVisible(id) {
+			if id := m.runtimeDiffModeTabs().NextFocus(step); m.targetVisible(id) {
 				v.diff.focus = id
 			}
 		} else {
@@ -161,20 +161,11 @@ func (m *Model) runtimeConfigClick(id string) tea.Cmd {
 func (m *Model) cycleRuntimeDiffFocus(reverse bool) tea.Cmd {
 	v := &m.profileDialogs.runtimeConfig
 	order := []string{runtimeSearchID, runtimeCompactID, runtimeRawDiffID, runtimeCloseID}
-	order = slices.DeleteFunc(order, func(id string) bool { return !m.workspaceTargetVisible(id) })
+	order = slices.DeleteFunc(order, func(id string) bool { return !m.targetVisible(id) })
 	if len(order) == 0 {
 		return nil
 	}
-	i := slices.Index(order, v.diff.focus)
-	if reverse {
-		if i == -1 {
-			i = 0
-		}
-		i = (i - 1 + len(order)) % len(order)
-	} else {
-		i = (i + 1) % len(order)
-	}
-	v.diff.focus = order[i]
+	v.diff.focus = components.NextFocus(order, v.diff.focus, reverse)
 	if v.diff.focus == runtimeSearchID {
 		return v.input.Focus()
 	}
@@ -195,12 +186,12 @@ func (m *Model) runtimeDiffModeTabs() components.Segmented {
 	if v.diff.raw {
 		selected = runtimeRawDiffID
 	}
-	return components.Segmented{
+	return components.Segmented{Shape: m.controlShape(), Surface: modalBackground,
 		Items: []components.Segment{
 			{ID: runtimeCompactID, Label: m.tr("customization.workspace.compact_diff")},
 			{ID: runtimeRawDiffID, Label: m.tr("customization.workspace.raw_diff")},
 		},
-		Selected: selected, Focused: v.diff.focus, Hovered: m.hover, Plain: m.buttonPlain(),
+		Selected: selected, PointerFocus: m.dialogPointer, Focused: v.diff.focus, Hovered: m.hover, Plain: m.buttonPlain(),
 	}
 }
 
@@ -222,11 +213,11 @@ func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 		focusID = runtimeSearchID
 	}
 	close := m.modalButton(runtimeCloseID, m.tr("profiles.close"), components.ButtonSecondary, focusID)
-	var modes layout.Block
+	var modes components.Segmented
 	if v.diff != nil {
-		modes = m.runtimeDiffModeTabs().Layout(inner)
+		modes = m.runtimeDiffModeTabs()
 	}
-	footer := splitWorkspaceFooter(inner, modes, close)
+	footer := segmentedWorkspaceFooter(inner, modes, close)
 	footerY := h - 1 - len(footer.Lines)
 	if footerY <= 3 {
 		return m.renderModalNotice(m.resizeDialogMessage())

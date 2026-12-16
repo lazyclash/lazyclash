@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -168,10 +169,65 @@ func TestProfileAddressValidationClearsWhenLeavingPage(t *testing.T) {
 	}
 }
 
-func TestProfileAddressValidationAcceptsSourcesWithoutStartingNetwork(t *testing.T) {
+func TestNormalizeProfileSource(t *testing.T) {
 	for _, source := range []string{"https://example.com/sub?token=private", "http://localhost:8080/sub", "/tmp/config.yaml"} {
-		if err := validateProfileSource(source); err != nil {
-			t.Errorf("valid source %q rejected: %v", source, err)
+		if got, err := normalizeProfileSource(" " + source + " "); err != nil || got != source {
+			t.Errorf("valid source %q became %q: %v", source, got, err)
 		}
+	}
+	for _, path := range []string{"配置 folder/文件", "file", "./1243", "../config.yml", "./file#?%20"} {
+		want, err := filepath.Abs(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := normalizeProfileSource(path); err != nil || got != want {
+			t.Errorf("path %q became %q, want %q: %v", path, got, want, err)
+		}
+	}
+	for _, source := range []string{" ", "~someone/file", "https://", "http:/bad", "https://example.com/%zz", "1243", "ftp://example.com/sub"} {
+		if _, err := normalizeProfileSource(source); err == nil {
+			t.Errorf("accepted invalid source %q", source)
+		}
+	}
+}
+
+func TestProfileSourceAcrossImportForms(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, entry := range []string{"toolbar", "new", "source", "settings"} {
+		t.Run(entry, func(t *testing.T) {
+			var saved string
+			b := &fakeBackend{
+				snapshot:            app.Snapshot{Installed: true, Profiles: []string{"p"}, ProfileDetails: []app.ProfileInfo{{ID: "p", Name: "Example"}}},
+				add:                 func(_ context.Context, _, address string) error { saved = address; return nil },
+				saveProfileSettings: func(_ context.Context, values app.ProfileSettings) error { saved = values.Address; return nil },
+			}
+			m := profileInteractionsModel(b, 120, 32)
+			switch entry {
+			case "toolbar":
+				m.activate("profiles.url")
+			case "new":
+				m.openProfileCreate()
+			case "source":
+				m.openForm()
+			case "settings":
+				m = openSettingsForTest(t, m, "p")
+				m.profileCreateSetField(profileCreateSource)
+			}
+			for _, invalid := range []string{"ftp://example.org/file", "1243"} {
+				m, _ = update(m, tea.PasteMsg{Content: invalid})
+				m, _ = update(m, special(tea.KeyEnter))
+				if m.busy || saved != "" || (m.failure == "" && m.profilesUI.URLError == "") {
+					t.Fatal("invalid source bypassed local validation")
+				}
+				m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+			}
+			m, _ = update(m, tea.PasteMsg{Content: "~/配置 folder/文件"})
+			m, cmd := update(m, special(tea.KeyEnter))
+			finishProfileJob(t, m, cmd)
+			if saved != filepath.Join(home, "配置 folder/文件") {
+				t.Fatalf("backend received %q instead of the expanded path", saved)
+			}
+		})
 	}
 }

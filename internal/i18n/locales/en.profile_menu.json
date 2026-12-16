@@ -37,7 +37,15 @@
   "profile_editor.recovery_file": "Editor working files were preserved: %s",
   "profile_settings.name": "Name",
   "profile_settings.address": "Subscription URL",
+  "profile_settings.hidden_address": "Hidden",
+  "profile_settings.edit_address": "Hidden · Enter to edit",
+  "profile_settings.partial_address": "Enter a complete URL or clear the field before entering a local path.",
   "profile_settings.local_path": "Local path",
   "profile_settings.user_agent": "User-Agent",
-  "profile_settings.proxy_updates": "Update through proxy"
+  "profile_settings.proxy_updates": "Update through proxy",
+  "profile_settings.limit": "Max %d characters",
+  "profile_settings.nameRequired": "Required · max %d",
+  "profile_settings.agentRule": "Default if blank",
+  "profile_settings.agentHelp": "Overrides the User-Agent for this subscription only. Leave blank to use the app default.",
+  "profile_settings.proxyHelp": "On uses only local Mihomo. Off tries a direct connection first and may retry through Mihomo on connection errors."
 }

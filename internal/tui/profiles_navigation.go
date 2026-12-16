@@ -24,7 +24,7 @@ func (m *Model) openProfileLibrary() tea.Cmd {
 	}
 	if !strings.HasPrefix(m.focus, "profile.") {
 		m.profilesUI.Blur()
-		m.focusProfileControl("profile.0")
+		m.focusBodyControl("profile.0")
 	}
 	return nil
 }
@@ -44,7 +44,7 @@ func (m *Model) profileGridKey(k tea.KeyPressMsg) bool {
 			return true
 		}
 		if m.profilesNeedCore() && m.profileInstallFocus() == "profiles.install" {
-			m.focusProfileControl("profiles.install")
+			m.focusBodyControl("profiles.install")
 			return true
 		}
 	}

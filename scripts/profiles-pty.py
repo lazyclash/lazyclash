@@ -111,17 +111,21 @@ def exercise_profile_drag(terminal, names, capture):
     points = profile_title_points(terminal, names)
     left, right, next_row = (points[name] for name in order[:3])
     assert left[0] < right[0] and left[1] == right[1] < next_row[1], points
-    # Home is the applied subscription. Clicking it establishes keyboard focus.
+    # A click keeps the applied stripe without the keyboard marker.
     home_x, home_y = points["Home"]
     terminal.click(home_x, home_y)
     terminal.hover(0, 0)
-    terminal.wait("›Home")
+    terminal.settle()
+    assert terminal.screen.cells[home_y][home_x - 1] == " ", "mouse click left a keyboard marker"
     terminal.wait_absent("⠿")
     rail = home_x - 3
-    assert all(terminal.screen.cells[row][rail] == "▌" for row in range(home_y - 1, home_y + 4))
-    assert not "".join(terminal.screen.cells[home_y - 1][rail + 1:home_x + len("Home")]).strip()
+    # The selected stripe follows both half-cell edges in a tall terminal.
+    for row, stripe, fill in ((home_y - 1, "▖", "▄"), (home_y + 4, "▘", "▀")):
+        edge = "".join(terminal.screen.cells[row][rail:home_x + len("Home")])
+        assert edge == stripe + fill * (len(edge) - 1), repr(edge)
+    assert all(terminal.screen.cells[row][rail] == "▌" for row in range(home_y, home_y + 4))
     terminal.hover(home_x, home_y + 1)
-    terminal.wait("▌⠿›Home")
+    terminal.wait("▌⠿ Home")
     x, y = right
     mouse_event(terminal, 35, (x, y + 1))
     handle = "⠿"
@@ -162,8 +166,12 @@ def exercise_profile_drag(terminal, names, capture):
     points = profile_title_points(terminal, names)
     home_x, home_y = points["Home"]
     rail = home_x - 3
-    assert terminal.screen.cells[home_y - 1][rail] != "▌"
-    assert all(terminal.screen.cells[row][rail] == "▌" for row in range(home_y, home_y + 4))
+    assert terminal.screen.cells[home_y - 1][rail] not in ("▌", "▖")
+    # Saved order depends on the generated IDs. The last card can have only
+    # its title visible above the fixed footer after switching to one column.
+    footer = terminal.screen.rows - 1
+    assert home_y < footer and "Selected" not in "".join(terminal.screen.cells[home_y])
+    assert all(terminal.screen.cells[row][rail] == "▌" for row in range(home_y, min(footer, home_y + 4)))
     start, end = (points[order[i]] for i in (0, 2))
     assert start[0] == end[0] and start[1] < end[1], points
     mouse_event(terminal, 0, start)
@@ -192,7 +200,7 @@ def assert_stacked_profile_fields(terminal):
     previous = -1
     labels = ("Name", "Description", "Subscription URL", "User-Agent")
     for label in labels:
-        pattern = re.compile(r"(?<!\S)" + re.escape(label) + r"(?=\s{2,}|$)")
+        pattern = re.compile(r"(?<!\S)" + re.escape(label) + r"(?: ⓘ)?(?=\s{2,}|$)")
         y, match = next((i, match) for i, row in enumerate(rows) if (match := pattern.search(row)))
         x = match.start()
         frame = (x, rows[y + 1].index("╮", x))
@@ -232,6 +240,92 @@ def assert_still_stopped(instance, profile_id):
     saved = json.loads((instance.home / "profiles.json").read_text())["profiles"][profile_id]
     assert manifest["build"]["recipe"]["revision"] == saved["spec"]["revision"], "next startup would load a stale revision"
     assert (instance.home / "profiles" / profile_id / "source.yaml").read_bytes() == (instance.home / "installation/current/recipe-source.yaml").read_bytes(), "stopped generation did not pin the accepted source"
+
+
+def exercise_override_editor(terminal, instance, profile_id, capture):
+    home = instance.home
+    override = home / "profiles" / profile_id / "overrides" / "default.yaml"
+    title = "Subscription YAML override · pty-airport"
+    installation = home / "installation"
+    current = installation / "current"
+
+    def generations():
+        return set((installation / "generations").glob("g-*"))
+
+    def wait_override(status):
+        terminal.wait("This subscription")
+        terminal.wait("Edit")
+        terminal.wait_until(lambda: any("YAML override" in row and status in row
+                                        for row in terminal.screen.text().splitlines()),
+                            "wrong subscription override status")
+
+    def edit():
+        mouse_text(terminal, "Edit")
+        terminal.wait(title)
+        terminal.wait("Ctrl+G")
+
+    def save(value):
+        before = generations()
+        terminal.key(b"\x13")
+        terminal.wait_absent(title)
+        wait_override("Configured" if value else "Unset")
+        assert generations() - before == {current.resolve()}, "expected one new generation"
+        config = (current / "config.yaml").read_text()
+        if value:
+            assert override.read_text().strip() == value and value in config
+        else:
+            assert not override.exists() and "global-ua: example-" not in config
+
+    def clear(value):
+        edit()
+        terminal.wait(value)
+        terminal.key(b"\x07")  # Ctrl+G selects the whole document.
+        terminal.key(b"\x7f")
+        terminal.wait("Saving will remove this override")
+        assert override.read_text().strip() == value
+        save(None)
+
+    mouse_text(terminal, "⋯")
+    wait_profile_menu(terminal)
+    terminal.click(*menu_item_position(terminal, "Override"))
+    terminal.wait("This subscription")
+    mouse_text(terminal, "YAML override")
+    wait_override("Unset")
+    assert not override.exists()
+    edit()
+    first = "global-ua: example-alpha"
+    terminal.paste(first)
+    terminal.wait("Unsaved changes")
+    save(first)
+    clear(first)
+    capture("profiles-override-cleared-160x40")
+
+    edit()
+    before, selected = generations(), current.resolve()
+    terminal.paste("bad: [")
+    terminal.wait("Unsaved changes")
+    terminal.key(b"\x13")
+    error = "override must be one YAML mapping with unique keys"
+    terminal.wait(error)
+    assert title in terminal.screen.text() and "bad: [" in terminal.screen.text()
+    assert generations() == before and current.resolve() == selected and not override.exists()
+    capture("profiles-override-rejected-160x40")
+    corrected = "global-ua: example-beta"
+    terminal.key(b"\x07")
+    terminal.paste(corrected)
+    terminal.wait(corrected)
+    terminal.wait_absent(error)
+    save(corrected)
+    capture("profiles-override-corrected-160x40")
+    clear(corrected)
+    terminal.key(b"\x1b")
+    terminal.wait_absent("Edit")
+    terminal.settle()
+    terminal.key(b"\x1b")
+    terminal.wait("⋯")
+    assert_saved_cards(terminal, 1)
+    assert not (home / "profiles" / "global" / "overrides" / "default.yaml").exists()
+    assert_still_stopped(instance, profile_id)
 
 
 def main():
@@ -371,7 +465,7 @@ def run_suite(args, parser, preview):
             assert_saved_cards(terminal, 1)
             assert primary_profile()["address"] == address
             assert_still_stopped(instance, primary_id[0])
-            for columns, rows in [(60, 20), (160, 40)]:
+            for columns, rows in [(40, 16), (60, 20), (160, 40)]:
                 terminal.resize(columns, rows)
                 terminal.wait("3.0 GiB / 10.0 GiB")
                 terminal.wait("━")
@@ -380,22 +474,25 @@ def run_suite(args, parser, preview):
                 origin_row = next(line for line in screen.splitlines() if "127.0.0.1" in line)
                 assert origin_row.rstrip().endswith("just now"), "missing source fallback or misplaced fetch age"
                 usage = next(line for line in screen.splitlines() if "3.0 GiB / 10.0 GiB" in line)
-                assert usage.split("3.0 GiB / 10.0 GiB", 1)[1].strip() == future_date, "card should show bare usage and expiry"
+                assert "Used " not in usage and "30%" not in screen, "redundant quota label or percentage"
+                assert usage.rstrip().endswith(future_date) and "Expires" not in usage, "incorrect card expiry: " + usage
                 (output / f"profiles-quota-{columns}x{rows}.txt").write_text(screen)
             preview.capture(terminal, output, "profiles-added", args)
+
+            saved_revision = revision()
+            exercise_override_editor(terminal, instance, primary_id[0],
+                                     lambda name: preview.capture(terminal, output, name, args))
+            assert revision() == saved_revision, "editing an override changed the original subscription"
 
             # Menu entrypoints use the same private Profile without applying it.
             before = len(requests)
             mouse_text(terminal, "pty-airport", button=2)
             wait_profile_menu(terminal)
-            terminal.wait("Edit profile")
             menu_rows = [line.split("│")[1].strip(" ›") for line in terminal.screen.text().splitlines() if line.count("│") == 2]
             assert "Use" not in menu_rows, "current profile was offered for selection again"
-            first = menu_rows.index("Edit profile")
+            first = menu_rows.index("Edit")
             assert menu_rows[first:] == [
-                "Edit profile", "Edit profile externally",
-                "Edit rules", "Edit nodes", "Edit proxy groups", "Subscription override",
-                "Update", "Settings", "Delete…",
+                "Edit", "Edit externally", "Override", "Update", "Settings", "Delete…",
             ], "remote profile actions were missing, separated, or out of order"
             (output / "profiles-menu-160x40.txt").write_text(terminal.screen.text())
             terminal.key(b"\x1b")
@@ -429,13 +526,23 @@ def run_suite(args, parser, preview):
             terminal.key(b"\r")
             terminal.wait("Profile settings")
             assert_settings_usage(terminal, "3.0 GiB / 10.0 GiB", future_date)
-            terminal.wait(secret)  # address is populated only after the private settings read
+            terminal.wait("Hidden")
+            assert secret not in terminal.screen.text(), "settings revealed the saved URL"
             assert_stacked_profile_fields(terminal)
+            preview.capture(terminal, output, "profiles-settings-private-160x40", args)
             assert_still_stopped(instance, primary_id[0])
             memo = "Description only"
             terminal.key(b"\t")  # display name -> description
             paste(terminal, memo)
-            terminal.key(b"\t" * 4)  # address → UA → proxy update → Cancel
+            terminal.key(b"\t")
+            terminal.wait("Hidden · Enter to edit")
+            assert secret not in terminal.screen.text(), "Tab revealed the saved URL"
+            terminal.key(b"\r")
+            terminal.wait(secret)
+            terminal.key(b"\t")  # address → UA
+            terminal.wait("Hidden")
+            assert secret not in terminal.screen.text(), "leaving the address kept it visible"
+            terminal.key(b"\t\t")  # proxy update → Cancel
             terminal.wait("›[Cancel]")
             terminal.key(b"\t")
             terminal.wait("›[Save]")
@@ -465,6 +572,7 @@ def run_suite(args, parser, preview):
             assert time.time() >= cutoff
             card = terminal.screen.text()
             usage = next(line for line in card.splitlines() if "6.0 GiB / 10.0 GiB" in line)
+            assert "Used " not in usage and "60%" not in card, "refresh restored a redundant quota label or percentage"
             assert usage.split("6.0 GiB / 10.0 GiB", 1)[1].strip() == "Expired" and cutoff_date not in card
             assert profile_id("pty-updated") == primary_id[0], "provider rename changed its stable ID"
             assert primary_profile()["description"] == memo
@@ -482,7 +590,11 @@ def run_suite(args, parser, preview):
             paste(terminal, "My Airport")
             terminal.key(b"\t\x15")
             paste(terminal, new_memo)
-            terminal.key(b"\t\x15")  # description → subscription address
+            terminal.key(b"\t")  # description → subscription address
+            terminal.wait("Hidden · Enter to edit")
+            terminal.key(b"\r")
+            terminal.wait(secret)
+            terminal.key(b"\x15")
             paste(terminal, invalid_address)
             terminal.key(b"\r")
             wait_until(terminal, lambda: "/invalid-configuration" in requests, "invalid source was not checked")
@@ -689,7 +801,7 @@ def run_suite(args, parser, preview):
                 terminal.key(key)
                 header_row(terminal, action, enabled=False)
             terminal.key(b"7")
-            terminal.wait("Download settings")
+            terminal.wait("Resource Downloads")
             terminal.key(b"3")
             terminal.click_text("Subscription URL or local file path")
             terminal.wait("Esc Leave input")
@@ -714,7 +826,7 @@ def run_suite(args, parser, preview):
                 terminal.header_icon(smoke.PROFILE_UPDATE_ICON, click=True)
                 wait_until(terminal, lambda: len(requests) >= before + 3, "Update all did not refresh all three remote profiles")
                 wait_until(terminal, lambda: all(record["updated_at"] != previous[pid] for pid, record in library()["profiles"].items()), "Update all did not save every refreshed profile")
-                terminal.wait("Enter Update all subscriptions")
+                terminal.wait("Enter Update all")
                 assert profile_id("My Airport (1)") == duplicate_id, "repeated updates accumulated a duplicate suffix or changed the ID"
                 assert profile_id("My Airport") == primary_id[0], "duplicate refresh changed the custom profile name"
                 assert profile_id(remote_name) == remote_id, "provider refresh changed the New profile custom name or ID"
@@ -789,8 +901,13 @@ def run_suite(args, parser, preview):
             terminal.exit()
             result = {
                 "passed": True,
-                "usage_scenarios": ["bare used and total bytes with bare future date", "card becomes Expired at cutoff without input", "Settings labels the usage and expiry date", "missing header clears old usage and expiry"],
-                "scenarios": ["empty library has no built-in card or count summary", "first card is the first saved profile", "visible URL bracketed paste", "first import selected for the next start", "two-column arrows", "Enter opens Settings", "provider name update retains ID", "Settings protects provider names on description-only edits", "failed source validation retains all settings and form input", "changing the source and manual name together retains the stable ID", "menu Update", "Update all", "New profile local file with optional metadata omitted", "live directory and file matches", "arrow selection and Tab completion without creating", "Unicode and spaced directories with an extensionless configuration", "New remote profile with a custom name, description and User-Agent reused on refresh", "Tab and Shift+Tab reach Create and Cancel", "busy form ignores editing and duplicate submission", "one download per new remote profile", "retained local source refresh", "60x20 resize and Escape", "fixed header while scrolled", "header mouse update without Apply", "20x12 compact header", "page-specific controls", "duplicate imports retain distinct IDs", "repeated updates preserve duplicate suffix", "exit and reopen metadata and source persistence"],
+                "override_scenarios": [
+                    "save and remove a subscription override",
+                    "invalid YAML preserves input and generation",
+                    "correct and save in place without changing the subscription source",
+                ],
+                "usage_scenarios": ["labeled usage and future expiry", "card becomes Expired at cutoff without input", "Settings labels the usage and expiry date", "missing header clears old usage and expiry"],
+                "scenarios": ["empty library has no built-in card or count summary", "first card is the first saved profile", "visible URL bracketed paste", "saved URL remains hidden until edited and hides again on blur", "first import selected for the next start", "two-column arrows", "Enter opens Settings", "provider name update retains ID", "Settings protects provider names on description-only edits", "failed source validation retains all settings and form input", "changing the source and manual name together retains the stable ID", "menu Update", "Update all", "New profile local file with optional metadata omitted", "live directory and file matches", "arrow selection and Tab completion without creating", "Unicode and spaced directories with an extensionless configuration", "New remote profile with a custom name, description and User-Agent reused on refresh", "Tab and Shift+Tab reach Create and Cancel", "busy form ignores editing and duplicate submission", "one download per new remote profile", "retained local source refresh", "60x20 resize and Escape", "fixed header while scrolled", "header mouse update without Apply", "20x12 compact header", "page-specific controls", "duplicate imports retain distinct IDs", "repeated updates preserve duplicate suffix", "exit and reopen metadata and source persistence"],
                 "menu_scenarios": ["right-click card without Apply", "right-click update icon opens containing card menu", "left-click menu button", "menu owns q, page digits and pasted text", "outside click closes without opening the underlying creation form", "keyboard m and Escape focus restoration", "menu Settings edits metadata atomically", "menu edge avoidance through resize", "retained local file Update rereads the source without HTTP", "local reload available after reopening"],
                 "menu_dimensions": [[160, 40], [60, 20], [40, 16], [20, 12]],
                 "delete_scenarios": ["default Enter cancels", "no name input or validation", "confirmation owns typed and pasted text", "confirmation stays visible from 120x32 to 24x7", "explicit mouse confirmation deletes once"],
@@ -848,7 +965,8 @@ def run_activation_suite(binary, output, preview, args):
             # A notification may cover the right-hand card or contain its name.
             dismiss_notifications(terminal)
             mouse_text(terminal, name, button=2, first_row=4)
-            terminal.wait("Edit profile")
+            wait_profile_menu(terminal)
+            assert menu_item_position(terminal, "Use"), "inactive subscription is missing its Use action"
             terminal.key(b"\r")  # Use is the first action for an inactive card.
             terminal.wait(f"Selected subscription “{name}”")
             assert_still_stopped(instance, saved(name)[0])
@@ -858,6 +976,21 @@ def run_activation_suite(binary, output, preview, args):
             terminal.settle()
             screen = terminal.screen.text()
             assert screen.count("×") == 1, "expected one import notification\n" + screen
+
+        def wait_geosite_diagnostic():
+            # The two-column card wraps the reason at 120 columns. Read
+            # beneath its own heading, omitting the sidebar and adjacent card.
+            reason = "Mihomo could not load the GeoSite database"
+
+            def visible():
+                screen = terminal.screen
+                for x, y in screen.text_positions("Validation failed"):
+                    lines = screen.cells[y + 1:y + 3]
+                    if " ".join("".join(row[x:x + len(reason)]).strip() for row in lines).startswith(reason):
+                        return True
+                return False
+
+            terminal.wait_until(visible, "Missing validation diagnostic: " + reason)
 
         def clear_failed_import(name):
             dismiss_notifications(terminal)
@@ -916,7 +1049,7 @@ def run_activation_suite(binary, output, preview, args):
         assert not json.loads(subprocess.check_output(instance.product("status", "--json")))["Applied"]
         dismiss_notifications(terminal)
         terminal.wait("Validation failed")
-        terminal.wait("could not load the GeoSite database")
+        wait_geosite_diagnostic()
         preview.capture(terminal, output, "profiles-activation-failed-120x32", args)
         source.content["/db-Office"] = geosite("office.fixture.invalid")
         use("Office")
@@ -939,7 +1072,9 @@ def run_activation_suite(binary, output, preview, args):
         terminal.wait("GeoSite")
         preview.capture(terminal, output, "profiles-retry-snapshot-48x24", args)
         terminal.resize(120, 32)
-        terminal.wait("could not load the GeoSite database")
+        terminal.wait("Global override")
+        dismiss_notifications(terminal)
+        wait_geosite_diagnostic()
         source.content["/db-Travel"] = geosite("travel.fixture.invalid")
         del source.content["/Travel.yaml"]
         terminal.click_text("Retry")

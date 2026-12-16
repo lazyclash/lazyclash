@@ -125,7 +125,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		cursor := m.View().Cursor
 		cursorCorrect := cursor != nil && cursor.X >= field.X && cursor.X < field.X+field.W &&
 			cursor.Y >= field.Y && cursor.Y < field.Y+field.H
-		if id == profileProxyUpdatesID {
+		if id == profileProxyUpdatesID || id == "profile-create.source" {
 			cursorCorrect = cursor == nil
 		}
 		if m.focus != id || !cursorCorrect {

@@ -17,8 +17,8 @@ import (
 
 const savedProfileObservationKey = "profile.save-observation"
 
-func (m *Model) profileFeedbackName(id string) string {
-	return profile.DisplayName(profileview.Name(m.snapshot, id, m.locale), id)
+func (m *Model) profileDisplayName(id string) string {
+	return profileview.Name(&m.snapshot, id, m.locale)
 }
 
 func (m *Model) importingProfile() bool {
@@ -38,7 +38,7 @@ func (m *Model) beginProfileImport(draft app.ProfileDraft, operation string) tea
 		if err != nil {
 			return resultMsg{err: err}
 		}
-		return resultMsg{savedProfile: &saved, success: locale.T("feedback.profile_created", saved.Name)}
+		return resultMsg{savedProfile: &saved, success: locale.T("feedback.profile_created", profile.DisplayName(saved.Name, saved.ID))}
 	}, notificationOperation{Key: key, Context: title, profileImport: true})
 }
 
@@ -86,7 +86,7 @@ func (m *Model) finishProfileSave(saved app.ProfileSaveResult, canceled bool) te
 	}
 	m.notification.operation.Key = notificationKey(action, saved.ID)
 	backend := m.backend
-	done := m.tr(success, saved.Name)
+	done := m.tr(success, profile.DisplayName(saved.Name, saved.ID))
 	return m.beginAction(m.tr("profiles.validation_running"), func(ctx context.Context) resultMsg {
 		result := resultMsg{completedImport: &saved, err: backend.CompleteProfileImport(ctx, saved)}
 		if result.err == nil {
@@ -97,7 +97,7 @@ func (m *Model) finishProfileSave(saved app.ProfileSaveResult, canceled bool) te
 }
 
 func (m *Model) beginProfileValidation(id string) tea.Cmd {
-	name := m.profileFeedbackName(id)
+	name := m.profileDisplayName(id)
 	backend := m.backend
 	return m.begin(m.tr("profiles.validating", name), m.tr("profiles.validated", name), func(ctx context.Context) error {
 		return backend.ValidateSavedProfile(ctx, id)
@@ -116,7 +116,8 @@ func (m *Model) finishImportFailure(result resultMsg) {
 	if saved == nil || result.err == nil {
 		return
 	}
-	savedMessage := m.tr("feedback.profile_created", saved.Name)
+	name := profile.DisplayName(saved.Name, saved.ID)
+	savedMessage := m.tr("feedback.profile_created", name)
 	if result.actionSucceeded {
 		m.failure = m.tr("feedback.refresh_failed", savedMessage)
 		m.notification.operation.standaloneFailure = true
@@ -131,7 +132,7 @@ func (m *Model) finishImportFailure(result resultMsg) {
 		// card failure. Only replace wrappers for this check's own diagnostic.
 		for cause := result.err; cause != nil; cause = errors.Unwrap(cause) {
 			if d, ok := cause.(*diagnostic.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
-				m.failure = m.tr("profiles.import_validation_failed", saved.Name) + "\n" + profileview.FailureReason(m.locale, info.ValidationFailure)
+				m.failure = m.tr("profiles.import_validation_failed", name) + "\n" + profileview.FailureReason(m.locale, info.ValidationFailure)
 				m.notification.details = ""
 				m.notification.operation.standaloneFailure = true
 				return
@@ -153,7 +154,7 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 	s := result.snapshot
 	noProfile := s.Applied == "" || s.Applied == "default"
 	targetConfirmed := key == notificationKey("profile.apply", s.Applied)
-	name := profile.DisplayName(profileview.Name(s, s.Applied, m.locale), s.Applied)
+	name := profileview.Name(&s, s.Applied, m.locale)
 	current := m.tr("feedback.current", name)
 	if noProfile {
 		current = m.tr("profiles.none_selected")
@@ -219,6 +220,17 @@ func (m *Model) finishProfileInput(v resultMsg) {
 			m.closeProfileCreate()
 		} else if m.form == "profile-create" {
 			m.profileDialogs.fields.resultOperation = m.notification.operation.ID
+		} else if issue, ok := errors.AsType[*diagnostic.Error](v.err); ok {
+			switch issue.Code {
+			case "diagnostic.profile.emptyName":
+				m.profileCreateSetField(profileCreateName)
+				m.profileDialogs.fields.invalid = m.focus
+			case "diagnostic.source.invalidUserAgent":
+				if !m.profileSourceReadOnly(profileCreateUserAgent) && m.profileDialogs.fields.remoteSource() {
+					m.profileCreateSetField(profileCreateUserAgent)
+					m.profileDialogs.fields.invalid = m.focus
+				}
+			}
 		}
 	}
 }
