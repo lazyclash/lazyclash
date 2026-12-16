@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -14,74 +13,73 @@ import (
 
 func Core(o Options, width int) Card {
 	tr, s := o.Locale.T, o.Snapshot
-	title := tr("settings.core")
-	const coreName = "Mihomo"
-	download := settingsRow{
-		label: tr("settings.downloadSettings"), value: tr("wizard.method." + cmp.Or(o.DownloadMethod, download.MethodDirect)),
-		control: settingsLink, rightAlign: true,
-		actions: []action{{id: "network", label: settingsDetailChevron, enabled: !o.Busy}},
+	rows := []settingsRow{coreVersionRow(o)}
+	if o.StateUnavailable || !s.Installed {
+		return settingsSection(o, width, "settings.core", rows)
 	}
+
+	rows = append(rows, settingsRow{
+		label: tr("settings.coreManager"), value: corestatus.ManagerLabel(o.Locale, s.Capabilities),
+		control: settingsReadOnly, rightAlign: true,
+	})
+	if corestatus.StopIssue(s, o.Locale) == "" {
+		rows = append(rows, settingsAutostart(o))
+	}
+	rows = append(rows, coreStatusRow(o))
+	return settingsSection(o, width, "settings.core", rows)
+}
+
+func coreStatusRow(o Options) settingsRow {
+	tr, s := o.Locale.T, o.Snapshot
+	// Resolve the observed action independently of the settings page's busy lock.
+	status, _ := corestatus.Control(s, o.Locale, o.CoreAction, false, o.StateUnavailable)
+	value, color := status.StatusFace()
+	row := settingsRow{label: tr("settings.coreStatus"), value: value, color: color,
+		control: settingsReadOnly, rightAlign: true}
+	if s.GeoRestartPending {
+		row.note, row.noteColor = tr("settings.geoRestart"), theme.Warning
+	}
+	if s.Service.Active && s.ServiceError == "" && NeedsLinger(s) {
+		row.note = strings.TrimSpace(row.note + "\n" + tr("settings.sessionLifetime"))
+		row.noteColor = cmp.Or(row.noteColor, theme.Muted)
+	}
+	if !status.Toggle.Enabled() {
+		return row
+	}
+	button := action{id: "start", label: tr("dashboard.settings.start"), enabled: !o.Busy}
+	if status.Toggle.On {
+		button.id, button.label = "restart", tr("dashboard.action.restart")
+		button.primary = button.enabled && s.GeoRestartPending
+	}
+	row.control, row.actions = settingsTrailing, []action{button}
+	return row
+}
+
+func coreVersionRow(o Options) settingsRow {
+	tr, s := o.Locale.T, o.Snapshot
+	coreName := tr("settings.coreVersion")
 	if o.StateUnavailable {
 		if state := o.InitialSnapshot; state.Title != "" {
 			row := settingsRow{label: state.Title, note: state.Detail, control: settingsTrailing, rightAlign: true}
 			if state.Error {
 				row.actions = []action{{id: state.ActionID, label: state.ActionLabel, enabled: !o.Busy && !state.Disabled, primary: true}}
 			}
-			return settingsSection(o, width, title, "", []settingsRow{row, download})
+			return row
 		}
-		return settingsSection(o, width, title, "", []settingsRow{
-			{label: coreName, value: tr("dashboard.status.unknown"), control: settingsReadOnly},
-			download,
-		})
+		return settingsRow{label: coreName, value: tr("dashboard.status.unknown"), control: settingsReadOnly}
 	}
 	if !s.Installed {
 		if reason := corestatus.InstallIssue(s, o.Locale); reason != "" {
-			return settingsSection(o, width, title, "", []settingsRow{
-				{label: coreName, value: tr("dashboard.status.notInstalled"), note: reason, control: settingsReadOnly},
-				download,
-			})
+			return settingsRow{label: coreName, value: tr("dashboard.status.notInstalled"), note: reason, control: settingsReadOnly}
 		}
-		return settingsSection(o, width, title, "", []settingsRow{
-			{label: coreName, value: tr("dashboard.status.notInstalled"), control: settingsTrailing, rightAlign: true,
-				actions: []action{{id: "install", label: tr("dashboard.action.install"), enabled: !o.Busy, primary: true}}},
-			download,
-		})
+		return settingsRow{label: coreName, value: tr("dashboard.status.notInstalled"), note: tr("settings.afterInstall"),
+			control: settingsTrailing, rightAlign: true,
+			actions: []action{{id: "install", label: tr("dashboard.action.install"), enabled: !o.Busy, primary: true}}}
 	}
 
 	version := cmp.Or(layout.Clean(s.Version), tr("dashboard.status.unknown"))
-	rows := []settingsRow{
-		{label: coreName, control: settingsLink, rightAlign: true,
-			actions: []action{{id: "install", label: version + " " + settingsDetailChevron, enabled: !o.Busy}}},
-		download,
-	}
-
-	if corestatus.StopIssue(s, o.Locale) == "" {
-		rows = append(rows, settingsAutostart(o))
-	}
-
-	serviceTitle := tr("dashboard.overview.serviceLabel")
-	switch s.Capabilities.Scope {
-	case "user":
-		serviceTitle = tr("settings.userService")
-	case "system":
-		serviceTitle = tr("settings.systemService")
-	}
-	if s.Capabilities.Backend == service.BuiltinBackend {
-		serviceTitle = corestatus.ManagerLabel(o.Locale, s.Capabilities)
-	}
-	restartAvailable := !o.Busy && corestatus.ControlIssue(s, o.Locale) == ""
-	restart := settingsRow{label: serviceTitle, control: settingsTrailing, rightAlign: true,
-		actions: []action{{
-			id: "restart", label: tr("dashboard.action.restart"),
-			enabled: restartAvailable, primary: restartAvailable && s.GeoRestartPending,
-		}}}
-	if s.GeoRestartPending {
-		restart.note, restart.color = tr("settings.geoRestart"), theme.Warning
-	}
-	rows = append(rows, restart)
-	card := settingsSection(o, width, title, "", rows)
-	card.Sections = []layout.Region{{ID: "settings.core", W: width, H: len(card.Lines)}}
-	return card
+	return settingsRow{label: coreName, control: settingsLink, rightAlign: true,
+		actions: []action{{id: "install", label: "Mihomo " + version + " " + settingsDetailChevron, enabled: !o.Busy}}}
 }
 
 const AutostartID = "autostart.toggle"
@@ -97,29 +95,37 @@ func AutostartKnown(s app.Snapshot) bool {
 	return s.Capabilities.Autostart.Supported && s.ServiceError == "" && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled")
 }
 
+func userSystemd(s app.Snapshot) bool {
+	return s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user"
+}
+
+func NeedsLinger(s app.Snapshot) bool {
+	return userSystemd(s) && s.Service.LingerKnown && !s.Service.Linger
+}
+
 func settingsAutostart(o Options) settingsRow {
 	tr, s := o.Locale.T, o.Snapshot
 	label := tr("settings.autostart")
 	if !s.Capabilities.Autostart.Supported {
 		return settingsRow{label: label, value: tr("dashboard.status.unsupported"), control: settingsReadOnly, rightAlign: true}
 	}
-	note := ""
-	if s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user" {
+	known := AutostartKnown(s)
+	row := settingsRow{label: label, value: tr("dashboard.status.unknown"), control: settingsReadOnly, rightAlign: true}
+	if known {
+		row = o.switchRow(AutostartID, label)
+	}
+	if userSystemd(s) {
 		switch {
 		case s.ServiceError != "" || !s.Service.LingerKnown:
-			note = tr("dashboard.settings.lingerUnknown")
-		case !s.Service.Linger:
-			note = tr("dashboard.settings.lingerDisabled")
+			row.label, row.note = tr("settings.automaticStart"), tr("dashboard.settings.lingerUnknown")
+		case !s.Service.Linger && known && s.Service.Enabled:
+			row.label = tr("settings.automaticStart")
+			row.note, row.noteColor = tr("dashboard.settings.lingerLogin"), theme.Warning
 		}
 	}
-	if AutostartKnown(s) {
-		row := o.switchRow(AutostartID, label)
-		row.note = note
-		if s.Desired.Known && s.Desired.Autostart != s.Service.Enabled {
-			row.note = strings.TrimSpace(note + "\n" + tr("diagnostic.snapshot.autostartDrift"))
-			row.color = theme.Warning
-		}
-		return row
+	if known && s.Desired.Known && s.Desired.Autostart != s.Service.Enabled {
+		row.note = strings.TrimSpace(row.note + "\n" + tr("diagnostic.snapshot.autostartDrift"))
+		row.noteColor = theme.Warning
 	}
-	return settingsRow{label: label, note: note, value: tr("dashboard.status.unknown"), control: settingsReadOnly, rightAlign: true}
+	return row
 }

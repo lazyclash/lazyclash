@@ -6,30 +6,32 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
 
-// The UI names Keep-alive positively, while Mihomo stores disable-keep-alive.
 type coreBoolSetting struct {
 	key, current string
-	inverted     bool
 }
 
 func coreBool(s mihomo.GeneralSettings, id string) coreBoolSetting {
 	switch id {
 	case "settings.geoAutoUpdate":
-		return coreBoolSetting{"geo-auto-update", s.GeoAutoUpdate, false}
+		return coreBoolSetting{"geo-auto-update", s.GeoAutoUpdate}
 	case "settings.storeFakeIP":
-		return coreBoolSetting{"profile.store-fake-ip", s.StoreFakeIP, false}
+		return coreBoolSetting{"profile.store-fake-ip", s.StoreFakeIP}
 	case "settings.ipv6":
-		return coreBoolSetting{"ipv6", s.IPv6, false}
-	case "settings.tcpKeepAlive":
-		return coreBoolSetting{"disable-keep-alive", s.DisableKeepAlive, true}
+		return coreBoolSetting{"ipv6", s.IPv6}
 	case "settings.unifiedDelay":
-		return coreBoolSetting{"unified-delay", s.UnifiedDelay, false}
+		return coreBoolSetting{"unified-delay", s.UnifiedDelay}
 	case "settings.tcpConcurrent":
-		return coreBoolSetting{"tcp-concurrent", s.TCPConcurrent, false}
+		return coreBoolSetting{"tcp-concurrent", s.TCPConcurrent}
 	case "settings.etagSupport":
-		return coreBoolSetting{"etag-support", s.ETagSupport, false}
+		return coreBoolSetting{"etag-support", s.ETagSupport}
 	}
 	return coreBoolSetting{}
+}
+
+// IsSwitchSave identifies switches that hold the foreground job while saving.
+// The key hints preference has its own independent pending state.
+func IsSwitchSave(id string) bool {
+	return id == AutostartID || coreBool(mihomo.GeneralSettings{}, id).key != ""
 }
 
 func (o Options) Switch(id string) (components.Switch, bool) {
@@ -42,13 +44,17 @@ func (o Options) Switch(id string) (components.Switch, bool) {
 	case AutostartID:
 		control.On = s.Service.Enabled
 		control.Disabled = control.Disabled || corestatus.StopIssue(s, o.Locale) != "" || !AutostartKnown(s)
-	case "settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay",
-		"settings.geoAutoUpdate", "settings.etagSupport", "settings.storeFakeIP":
-		setting := coreBool(s.CoreSettings, id)
-		control.On = (setting.current == "on") != setting.inverted
-		control.Disabled = control.Disabled || (setting.current != "on" && setting.current != "off") || (id == "settings.ipv6" && s.TUN)
+		// A user unit can still be disabled after linger is revoked.
+		if userSystemd(s) && !control.On && !s.Service.LingerKnown {
+			control.Disabled = true
+		}
 	default:
-		return components.Switch{}, false
+		setting := coreBool(s.CoreSettings, id)
+		if setting.key == "" {
+			return components.Switch{}, false
+		}
+		control.On = setting.current == "on"
+		control.Disabled = control.Disabled || (setting.current != "on" && setting.current != "off") || (id == "settings.ipv6" && s.TUN)
 	}
 	return control, true
 }
@@ -57,7 +63,7 @@ func (o Options) Switch(id string) (components.Switch, bool) {
 func ToggleEdit(settings mihomo.GeneralSettings, id string, on bool) (key, current, value string) {
 	option := coreBool(settings, id)
 	value = "off"
-	if on != option.inverted {
+	if on {
 		value = "on"
 	}
 	return option.key, option.current, value

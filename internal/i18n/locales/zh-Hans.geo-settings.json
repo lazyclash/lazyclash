@@ -1,8 +1,8 @@
 {
-  "geo.action.prepare": "补齐默认 GeoData",
-  "geo.action.update": "更新使用中的 GeoData",
+  "geo.action.prepare": "补齐默认 GEO 数据",
+  "geo.action.update": "更新使用中的 GEO 数据",
   "geo.action.cancelPreparation": "取消准备",
   "geo.action.stopWaiting": "停止等待",
-  "geo.result.checked": "Mihomo 已完成 GeoData 更新检查",
-  "geo.result.stoppedWaiting": "已停止等待，Mihomo 可能仍在更新 GeoData。"
+  "geo.result.checked": "Mihomo 已完成 GEO 数据更新检查",
+  "geo.result.stoppedWaiting": "已停止等待，Mihomo 可能仍在更新 GEO 数据。"
 }

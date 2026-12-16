@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/preferences"
@@ -20,6 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func settingsTestSnapshot() app.Snapshot {
@@ -38,14 +39,18 @@ func settingsPaintedTarget(t *testing.T, body string, hits []layout.Region, id s
 	t.Helper()
 	for _, hit := range hits {
 		if hit.ID == id {
-			return ansi.Strip(ansi.Cut(strings.Split(body, "\n")[hit.Y], hit.X, hit.X+hit.W))
+			lines := strings.Split(body, "\n")[hit.Y : hit.Y+hit.H]
+			for i, line := range lines {
+				lines[i] = ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
+			}
+			return strings.Join(lines, "\n")
 		}
 	}
 	t.Fatalf("setting %q has no target", id)
 	return ""
 }
 
-func TestGeneralSettingsShowClientVersionIndependentlyOfCore(t *testing.T) {
+func TestVersionsAndServicesOmitClientRegardlessOfCore(t *testing.T) {
 	for _, o := range []dashboardOptions{
 		{Snapshot: settingsTestSnapshot()},
 		{Snapshot: app.Snapshot{}},
@@ -53,35 +58,11 @@ func TestGeneralSettingsShowClientVersionIndependentlyOfCore(t *testing.T) {
 	} {
 		for _, lang := range []string{i18n.English, i18n.Chinese} {
 			o.Locale = i18n.New(lang)
-			for _, width := range []int{24, max(56, ansi.StringWidth(buildinfo.Version)+36)} {
-				card := settingspage.Interface(o.settingsView(), width)
-				button := settingspage.ClientUpdateID
-				row := len(card.Lines) - 2 // Last row before the card's bottom padding.
-				face := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, button)
-				if !strings.Contains(face, o.Locale.T(button)) && !strings.Contains(face, o.Locale.T("settings.clientUpdateShort")) {
-					t.Fatalf("%s width=%d: check button missing or clipped: %q", lang, width, face)
-				}
-				var x int
-				for _, hit := range card.Targets {
-					if hit.ID == button {
-						x = hit.X
-						if hit.Y != row || hit.H != 1 || hit.X <= 2 {
-							t.Fatalf("%s: expected separate footer button, got %+v", lang, hit)
-						}
-					} else if hit.Y <= row && row < hit.Y+hit.H {
-						t.Fatalf("%s: unexpected client version action: %+v", lang, hit)
-					}
-				}
-				line := ansi.Strip(ansi.Cut(card.Lines[row], 0, x))
-				if width >= 56 {
-					if fields := strings.Fields(line); len(fields) != 2 || fields[0] != "lazyclash" || fields[1] != buildinfo.Version {
-						t.Fatalf("%s: expected a passive version beside the button, got %q", lang, line)
-					}
-				} else {
-					body := strings.Join(strings.Fields(ansi.Strip(strings.Join(card.Lines, "\n"))), "")
-					if !strings.Contains(body, "lazyclash"+buildinfo.Version) {
-						t.Fatalf("%s: client version did not reflow: %q", lang, body)
-					}
+			for _, width := range []int{24, 56, 80} {
+				card := settingspage.Core(o.settingsView(), width)
+				body := ansi.Strip(strings.Join(card.Lines, "\n"))
+				if strings.Contains(strings.ToLower(body), "lazyclash") || strings.Contains(body, o.Locale.T("about.update")) {
+					t.Fatalf("unexpected client controls: %s", body)
 				}
 			}
 		}
@@ -115,10 +96,12 @@ func TestSettingsFillWindowWidthAcrossSidebarAndColumnBreakpoints(t *testing.T) 
 	}
 }
 
-func TestSettingsCardsStackAtTheirNaturalHeights(t *testing.T) {
+func TestSettingsCardsPreserveLocalRowsAndActionsInGridAndStack(t *testing.T) {
 	installed := settingsTestSnapshot()
 	running := installed
 	running.Service.Active, running.Service.State = true, "active"
+	desktop := app.Snapshot{}
+	desktop.Capabilities.SystemProxy.Supported, desktop.SystemProxy.CanDisable = true, true
 
 	for _, tc := range []struct {
 		name          string
@@ -126,9 +109,12 @@ func TestSettingsCardsStackAtTheirNaturalHeights(t *testing.T) {
 		snapshot      app.Snapshot
 	}{
 		{"installed", 160, 45, installed},
+		{"partial spacing", 132, 40, installed},
 		{"odd width with running service", 121, 18, running},
 		{"two columns before installation", 80, 24, app.Snapshot{}},
+		{"desktop proxy after removal", 81, 24, desktop},
 		{"single column", 79, 24, installed},
+		{"single column before installation", 79, 24, app.Snapshot{}},
 		{"narrow", 40, 16, running},
 		{"minimal", 3, 2, installed},
 		{"one cell", 1, 1, installed},
@@ -141,48 +127,78 @@ func TestSettingsCardsStackAtTheirNaturalHeights(t *testing.T) {
 				assertCanvas(t, body, tc.width, len(rows))
 				assertRegions(t, hits, tc.width, len(rows))
 
-				// Each column must reproduce its standalone cards, including their
-				// padding and local hit rectangles, with one blank row between.
-				checkColumn := func(x, width int, cards ...func(settingspage.Options, int) settingspage.Card) int {
+				// Compare the full canvas to independently placed cards, including
+				// any unused cells below a shorter card and all translated hit areas.
+				want := make([]string, len(rows))
+				for i := range want {
+					want[i] = strings.Repeat(" ", tc.width)
+				}
+				actions := 0
+				place := func(x, y, width int, render func(settingspage.Options, int) settingspage.Card) int {
 					t.Helper()
-					var want []string
-					for _, render := range cards {
-						card := render(o.settingsView(), width)
-						if len(card.Lines) == 0 {
-							continue
-						}
-						if len(want) > 0 {
-							want = append(want, "")
-						}
-						for _, target := range card.Targets {
-							target.X += x
-							target.Y += len(want)
-							if got := findTarget(t, Model{targets: hits}, target.ID); got != target {
-								t.Fatalf("misplaced %s: got %+v, want %+v", target.ID, got, target)
-							}
-						}
-						want = append(want, card.Lines...)
+					card := render(o.settingsView(), width)
+					if len(card.Lines) == 0 {
+						return y
 					}
-					for y, row := range rows {
-						expected := ""
-						if y < len(want) {
-							expected = ansi.Strip(want[y])
+					// Standalone cards have compact rows. Match the optional
+					// blank lines in the grid independently of its hit regions.
+					var expanded []string
+					positions := make([]int, len(card.Lines))
+					for i, line := range card.Lines {
+						text := ansi.Strip(line)
+						at := y + len(expanded)
+						if at < len(rows) && strings.TrimSpace(text) != "" && strings.TrimSpace(ansi.Cut(rows[at], x, x+width)) == "" {
+							expanded = append(expanded, strings.Repeat(" ", width))
 						}
-						got := ansi.Cut(row, x, x+width)
-						if strings.TrimRight(got, " ") != strings.TrimRight(expected, " ") {
-							t.Fatalf("column at %d, row %d: got %q, want %q", x, y, got, expected)
-						}
+						positions[i] = len(expanded)
+						expanded = append(expanded, text)
 					}
-					return len(want)
+					for _, target := range card.Targets {
+						target.X += x
+						target.Y = y + positions[target.Y]
+						if got := findTarget(t, Model{targets: hits}, target.ID); got != target {
+							t.Fatalf("misplaced %s: got %+v, want %+v", target.ID, got, target)
+						}
+						actions++
+					}
+					layout.PutRows(want, x, y, strings.Join(expanded, "\n"), tc.width)
+					return y + len(expanded)
 				}
 				var height int
-				if tc.width < 80 {
-					height = checkColumn(0, tc.width, settingspage.Interface, settingspage.Mihomo, settingspage.Core, settingspage.NetworkCard)
+				if tc.width < settingspage.ColumnsMinWidth {
+					order := []func(settingspage.Options, int) settingspage.Card{
+						settingspage.Interface, settingspage.Mihomo, settingspage.NetworkCard, settingspage.Core,
+					}
+					for _, render := range order {
+						y := height
+						if height != 0 {
+							y++
+						}
+						if end := place(0, y, tc.width, render); end != y {
+							height = end
+						}
+					}
 				} else {
 					left := (tc.width - 2) / 2
-					leftHeight := checkColumn(0, left, settingspage.Interface, settingspage.Core, settingspage.NetworkCard)
-					rightHeight := checkColumn(left+2, tc.width-left-2, settingspage.Mihomo)
-					height = max(leftHeight, rightHeight)
+					right := tc.width - left - 2
+					height = place(0, 0, left, settingspage.Interface)
+					if tc.snapshot.Installed {
+						next := max(height, place(left+2, 0, right, settingspage.Mihomo)) + 1
+						height = max(place(0, next, left, settingspage.NetworkCard), place(left+2, next, right, settingspage.Core))
+					} else {
+						height = max(height, place(left+2, 0, right, settingspage.Core))
+						if tc.snapshot.SystemProxy.CanDisable {
+							height = place(0, height+1, left, settingspage.NetworkCard)
+						}
+					}
+				}
+				if actions != len(hits) {
+					t.Fatalf("got %d actions, want %d", len(hits), actions)
+				}
+				for y, row := range rows {
+					if row != want[y] {
+						t.Fatalf("row %d: got %q, want %q", y, row, want[y])
+					}
 				}
 				if len(rows) != height {
 					t.Fatalf("body height = %d, want %d", len(rows), height)
@@ -201,8 +217,8 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			o := dashboardOptions{Locale: i18n.New(language), Height: size.terminalHeight, Snapshot: settingsTestSnapshot()}
 			want := [][]string{
 				{"runtime-settings", "settings.allowLAN", "settings.accessRules", "settings.proxyAuth", "settings.copyProxyAddress", "settings.externalControl"},
-				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.unifiedDelay", "settings.logLevel", "settings.findProcessMode"},
-				{"settings.geoAutoUpdate", "settings.geodataLoader", settingspage.GeoID, "settings.etagSupport", "settings.storeFakeIP"},
+				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.dnsOverride", "settings.storeFakeIP"},
+				{"settings.logLevel", "settings.findProcessMode", "settings.etagSupport", "settings.geoAutoUpdate", "settings.geodataLoader", settingspage.GeoID},
 			}
 			height := 0
 			for tab, id := range settingspage.TabIDs() {
@@ -238,7 +254,14 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			}
 			o.settingsTab = settingspage.Network
 			o.Snapshot.CoreSettings.DisableKeepAlive = "on"
-			if hits := settingspage.Mihomo(o.settingsView(), width).Targets; hasAction(hits, "settings.keepAliveInterval") || hasAction(hits, "settings.keepAliveIdle") {
+			network := settingspage.Mihomo(o.settingsView(), width)
+			for _, id := range []string{"settings.tcpKeepAlive", "settings.dnsOverride"} {
+				hit := findTarget(t, Model{targets: network.Targets}, id)
+				if hit.X != 0 || hit.W != width {
+					t.Fatalf("%s is not a full-row detail action: %+v", id, hit)
+				}
+			}
+			if hasAction(network.Targets, "settings.keepAliveInterval") || hasAction(network.Targets, "settings.keepAliveIdle") {
 				t.Fatal("disabled keepalive exposed editable timers")
 			}
 			o.settingsTab = settingspage.Resources
@@ -263,7 +286,7 @@ func TestSettingsProxyAuthSummary(t *testing.T) {
 			o.Snapshot.RuntimeSettings.ProxyUserCount = count
 			body, hits := o.settingsView().Content(160)
 			row := settingsPaintedTarget(t, body, hits, "settings.proxyAuth")
-			want := o.Locale.T("settings.proxyAuth") + " " + value
+			want := o.Locale.T("settings.proxyAuth") + " " + components.TooltipIcon + " " + value
 			if got := strings.Join(strings.Fields(row), " "); got != want {
 				t.Errorf("%s, %d users: got %q, want %q", tc.language, count, got, want)
 			}
@@ -276,7 +299,7 @@ func TestSettingsEditorRowShowsSavedCommandAndOpensFullValue(t *testing.T) {
 	for _, tc := range []struct {
 		command, suffix string
 	}{
-		{"", "❯"},
+		{"", "自动 ❯"},
 		{"nvim -f", "nvim -f ❯"},
 		{"nvim --cmd 'echo " + strings.Repeat("编辑", 15) + "'", "… ❯"},
 	} {
@@ -292,9 +315,6 @@ func TestSettingsEditorRowShowsSavedCommandAndOpensFullValue(t *testing.T) {
 		label := m.tr("settings.editor")
 		if !strings.HasPrefix(line, label) || !strings.HasSuffix(line, tc.suffix) {
 			t.Fatalf("command %q rendered as %q", tc.command, line)
-		}
-		if tc.command == "" && strings.TrimSpace(strings.TrimPrefix(line, label)) != "❯" {
-			t.Fatalf("automatic editor should show just an arrow: %q", line)
 		}
 		m, _ = click(m, row)
 		if m.form != "editor-preference" || m.input.Value() != tc.command {
@@ -341,19 +361,21 @@ func TestSettingsSwitchesAndSelectsAlignAtCardEdges(t *testing.T) {
 		{"settings.unifiedDelay", "settings.unifiedDelay", settingspage.Mihomo},
 		{"settings.logLevel", "settings.logLevel", settingspage.Mihomo},
 		{"settings.tcpConcurrent", "settings.tcpConcurrent", settingspage.Mihomo},
-		{"settings.tcpKeepAlive", "settings.tcpKeepAlive", settingspage.Mihomo},
+		{"settings.storeFakeIP", "settings.storeFakeIP", settingspage.Mihomo},
 		{"settings.findProcessMode", "settings.findProcessMode", settingspage.Mihomo},
 		{"settings.etagSupport", "settings.etagSupport", settingspage.Mihomo},
+		{"settings.geodataLoader", "settings.geodataLoader", settingspage.Mihomo},
 	}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, c := range controls {
 			o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot(), Focus: c.id, PlainButtons: true, Monochrome: true}
 			o.settingsTab = settingspage.Network
-			if c.id == "settings.etagSupport" {
+			if c.id == "settings.etagSupport" || c.id == "settings.logLevel" || c.id == "settings.findProcessMode" || c.id == "settings.geodataLoader" {
 				o.settingsTab = settingspage.Resources
 			}
 			label := o.Locale.T(c.label)
-			if c.id == "key-hints.toggle" || c.id == "settings.unifiedDelay" || c.id == "settings.tcpConcurrent" {
+			switch c.id {
+			case "key-hints.toggle", "settings.ipv6", "settings.unifiedDelay", "settings.tcpConcurrent", "settings.storeFakeIP", "settings.findProcessMode", "settings.etagSupport", "settings.geodataLoader":
 				label += " ⓘ"
 			}
 			render := func(width int) (layout.Block, layout.Region) {
@@ -362,20 +384,27 @@ func TestSettingsSwitchesAndSelectsAlignAtCardEdges(t *testing.T) {
 			}
 			_, wide := render(120)
 			exactFit := 2*inset + ansi.StringWidth(label) + 2 + wide.W
-			for _, width := range []int{exactFit - 1, exactFit, 120} {
+			grouped := c.id != settingspage.AutostartID && c.id != "settings.language" && c.id != "settings.theme" && c.id != "key-hints.toggle"
+			for _, width := range []int{exactFit - 1, exactFit, exactFit + 1, exactFit + 2, 120} {
 				block, hit := render(width)
 				labelY, wantX := hit.Y, width-inset-wide.W
-				if width < exactFit {
+				marker := "› "
+				indent := 0
+				if grouped && width >= 44 {
+					indent = 2
+					marker += "  "
+				}
+				if width < exactFit+indent {
 					labelY = hit.Y - 1
-					if c.id == "settings.language" || c.id == "settings.theme" || c.id == "key-hints.toggle" || c.id == settingspage.AutostartID {
+					if c.id == "key-hints.toggle" || c.id == settingspage.AutostartID {
 						wantX = inset
 					}
 				}
-				if labelY < 0 || !strings.HasPrefix(ansi.Strip(block.Lines[labelY]), "› "+label) || hit.X != wantX || hit.W != wide.W {
+				if labelY < 0 || !strings.HasPrefix(ansi.Strip(block.Lines[labelY]), marker+label) || hit.X != wantX || hit.W != wide.W {
 					t.Fatalf("%s/%s at %d: label and control misplaced, hit %+v, want X=%d\n%s", language, c.id, width, hit, wantX, ansi.Strip(strings.Join(block.Lines, "\n")))
 				}
 				face := ansi.Strip(ansi.Cut(block.Lines[hit.Y], hit.X, hit.X+hit.W))
-				focusedSwitch := face == "  ░░░░██" || face == "  ██░░░░"
+				focusedSwitch := face == "  ░░░██" || face == "  ██░░░"
 				focusedSelect := strings.HasPrefix(face, "  [") && strings.HasSuffix(face, "]")
 				if !focusedSwitch && !focusedSelect {
 					t.Fatalf("%s/%s at %d: hit misses focused control: %q", language, c.id, width, face)
@@ -420,11 +449,15 @@ func TestSettingsMihomoSwitchWaitsForSavedValueAndAllowsRetry(t *testing.T) {
 		if attempt == 1 && (m.snapshot.CoreSettings.IPv6 != "off" || !strings.Contains(m.failure, "reload failed")) {
 			t.Fatal("failed switch changed the current value or hid the error")
 		}
+		if attempt == 1 && len(m.switchMotion.slides) != 0 {
+			t.Fatal("failed write animated an unchanged setting")
+		}
 	}
 	if calls != 2 || m.snapshot.CoreSettings.IPv6 != "on" || m.snapshot.CoreSettings.UnifiedDelay != "on" || m.snapshot.CoreSettings.LogLevel != "warning" {
 		t.Fatalf("unexpected saved Mihomo settings after toggle: %+v", m.snapshot.CoreSettings)
 	}
-	if !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, m.focus), "░░░░██") {
+	m = finishSwitchMotion(t, m)
+	if !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, m.focus), "░░░██") {
 		t.Fatal("the IPv6 switch did not display the confirmed value")
 	}
 }
@@ -440,7 +473,7 @@ func TestSettingsMihomoLogMenuOffersOnlyFixedLevels(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.settings.Tab = settingspage.Network
+	m.settings.Tab = settingspage.Resources
 	m.page, m.focus, m.width, m.height = "settings", "settings.logLevel", 160, 45
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
@@ -458,15 +491,16 @@ func TestSettingsMihomoLogMenuOffersOnlyFixedLevels(t *testing.T) {
 		t.Fatal("selecting the current log level started a save")
 	}
 	m, _ = click(m, findTarget(t, m, m.focus))
-	bounds := m.menu.Bounds()
-	last := tea.Mouse{X: bounds.X + 2, Y: bounds.Y + bounds.H - 2, Button: tea.MouseLeft}
+	last := menuMouse(m.menu, len(want)-1, tea.MouseLeft)
 	before := strings.Split(m.screen, "\n")[last.Y]
 	m, _ = update(m, tea.MouseMotionMsg{X: last.X, Y: last.Y})
-	if m.menu.SelectedIndex() != 1 || strings.Split(m.screen, "\n")[last.Y] != before {
-		t.Fatal("moving over silent changed the dropdown highlight or keyboard choice")
+	after := strings.Split(m.screen, "\n")[last.Y]
+	if m.menu.SelectedIndex() != 1 || after == before || ansi.Strip(after) != ansi.Strip(before) {
+		t.Fatal("hover should style silent without moving the keyboard choice")
 	}
+	assertOptionHover(t, m, m.menu.OptionRegion(len(want)-1))
 	var cmd tea.Cmd
-	m, cmd = update(m, tea.MouseClickMsg(last))
+	m, cmd = update(m, last)
 	m = finishProfileJob(t, m, cmd)
 	if !strings.Contains(strings.Join(strings.Fields(settingsPaintedTarget(t, m.screen, m.targets, m.focus)), " "), "silent ▾") {
 		t.Fatal("the dropdown did not display the saved log level")
@@ -480,7 +514,6 @@ func TestSettingsCoreSwitchesSaveMihomoValues(t *testing.T) {
 	}{
 		{"settings.ipv6", "ipv6", "off", "on", true},
 		{"settings.tcpConcurrent", "tcp-concurrent", "on", "off", false},
-		{"settings.tcpKeepAlive", "disable-keep-alive", "on", "off", true},
 		{"settings.unifiedDelay", "unified-delay", "on", "off", false},
 		{"settings.etagSupport", "etag-support", "off", "on", true},
 		{"settings.geoAutoUpdate", "geo-auto-update", "on", "off", false},
@@ -503,7 +536,7 @@ func TestSettingsCoreSwitchesSaveMihomoValues(t *testing.T) {
 			m := ready(b)
 			directionCleanup(t, &m)
 			m.settings.Tab = settingspage.Network
-			if tc.id == "settings.etagSupport" || tc.id == "settings.geoAutoUpdate" || tc.id == "settings.storeFakeIP" {
+			if tc.id == "settings.etagSupport" || tc.id == "settings.geoAutoUpdate" {
 				m.settings.Tab = settingspage.Resources
 			}
 			m.page, m.focus, m.width, m.height = "settings", tc.id, 160, 45
@@ -516,10 +549,11 @@ func TestSettingsCoreSwitchesSaveMihomoValues(t *testing.T) {
 				if written != want {
 					t.Fatalf("saved %s=%s, want %s", tc.key, written, want)
 				}
+				m = finishSwitchMotion(t, m)
 				on = !on
-				track := "██░░░░"
+				track := "██░░░"
 				if on {
-					track = "░░░░██"
+					track = "░░░██"
 				}
 				if got := settingsPaintedTarget(t, m.screen, m.targets, tc.id); !strings.HasSuffix(got, track) {
 					t.Fatalf("after saving %s=%s, switch = %q, want %q", tc.key, want, got, track)
@@ -543,7 +577,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 			m := ready(b)
 			directionCleanup(t, &m)
 			m.locale = i18n.New(lang)
-			m.settings.Tab = settingspage.Network
+			m.settings.Tab = settingspage.Resources
 			m.page, m.focus, m.width, m.height = "settings", "settings.findProcessMode", 160, 45
 			m.layout()
 			m, _ = click(m, findTarget(t, m, m.focus))
@@ -575,7 +609,8 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 160, Height: 45}
 	body, hits := o.settingsView().Content(120)
-	actions := []string{"install", "network", "settings.language", "settings.startPage", "key-hints.toggle", "settings.theme", "editor.configure", settingspage.ClientUpdateID, settingspage.AppGeneral.ID(), settingspage.AppSubscriptions.ID(), settingspage.AppSpeedTest.ID()}
+	actions := []string{"settings.language", "settings.startPage", "settings.theme", "key-hints.toggle", "editor.configure",
+		"network", settingspage.SubscriptionsID, settingspage.DelayID, settingspage.AboutID, "install"}
 	for _, id := range actions {
 		if !hasAction(hits, id) {
 			t.Fatalf("uninstalled settings lost %s", id)
@@ -585,12 +620,14 @@ func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 		t.Fatal("uninstalled settings expose installed-core actions or omit their availability")
 	}
 	stacked, _ := o.settingsView().Content(36)
-	stacked = ansi.Strip(stacked)
+	stacked = strings.Join(strings.Fields(ansi.Strip(stacked)), " ")
 	interfaceAt := strings.Index(stacked, o.Locale.T("settings.interface"))
 	coreAt := strings.Index(stacked, o.Locale.T("settings.core"))
-	paramsAt := strings.Index(stacked, o.Locale.T("settings.mihomo"))
-	if !(0 <= interfaceAt && interfaceAt < coreAt && coreAt < paramsAt) || strings.Contains(stacked, o.Locale.T("settings.tab.access")) {
-		t.Fatalf("uninstalled narrow settings put hidden parameters before installation:\n%s", stacked)
+	installAt := strings.Index(stacked, o.Locale.T("dashboard.action.install"))
+	noteAt := strings.Index(stacked, o.Locale.T("settings.afterInstall"))
+	if !(0 <= interfaceAt && interfaceAt < coreAt && coreAt < installAt && installAt < noteAt) ||
+		strings.Contains(stacked, o.Locale.T("settings.mihomo")) || strings.Contains(stacked, o.Locale.T("settings.tab.access")) {
+		t.Fatalf("uninstalled narrow settings lost the install hint or retained a placeholder:\n%s", stacked)
 	}
 	o.Page = "settings"
 	o.Header = (&Model{page: "settings", locale: o.Locale}).pageHeader()
@@ -709,6 +746,10 @@ func TestSettingsThemeExplainsAutoChoiceWithoutMovingControls(t *testing.T) {
 						t.Fatalf("expected a status inline with the title, not duplicated as a tooltip: %s", themeLine)
 					}
 				default:
+					// A narrow column may move the full-width selector below the label.
+					if !strings.Contains(themeLine, tc.theme) && trigger.Y > 0 {
+						themeLine = ansi.Strip(card.Lines[trigger.Y-1])
+					}
 					if !strings.Contains(themeLine, tc.theme) || both || trigger.Tooltip.Text != want.note || !trigger.Tooltip.OnFocus {
 						t.Fatalf("short row should keep only the label with a focus tooltip: %s, %+v", themeLine, trigger.Tooltip)
 					}
@@ -739,6 +780,7 @@ func TestSettingsAutoThemeStatusFollowsTerminalBackground(t *testing.T) {
 func TestSettingsAutostartAndCoreRestartGuards(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot()}
+		o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 		block := settingspage.Mihomo(o.settingsView(), 200)
 		core := settingspage.Core(o.settingsView(), 200)
 		if !hasAction(core.Targets, "restart") || hasAction(block.Targets, "restart") || !hasAction(block.Targets, "runtime-settings") || hasAction(core.Targets, "runtime-settings") {
@@ -756,7 +798,7 @@ func TestSettingsAutostartAndCoreRestartGuards(t *testing.T) {
 				t.Fatalf("restart remains available during %s", state)
 			}
 		}
-		o.Snapshot.Service.State, o.Snapshot.ServiceError = "inactive", "service fixture diagnostic"
+		o.Snapshot.Service.State, o.Snapshot.Service.Active, o.Snapshot.ServiceError = "inactive", false, "service fixture diagnostic"
 		if hasAction(settingspage.Core(o.settingsView(), 200).Targets, "restart") {
 			t.Fatal("restart remains available with an unresolved service diagnostic")
 		}
@@ -773,6 +815,7 @@ func TestSettingsAutostartAndCoreRestartGuards(t *testing.T) {
 func TestSettingsDoesNotRepeatRuntimeAndProfileActions(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot()}
+		o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 		o.Snapshot.Mode.Error, o.Snapshot.TUNError = "mode fixture diagnostic", "TUN fixture diagnostic"
 		body, hits := o.settingsView().Content(160)
 		for _, hit := range hits {
@@ -781,7 +824,7 @@ func TestSettingsDoesNotRepeatRuntimeAndProfileActions(t *testing.T) {
 			}
 		}
 		plain := ansi.Strip(body)
-		if !strings.Contains(settingsPaintedTarget(t, body, hits, "network.tunDetails"), o.Locale.T("tun.host_scope")) {
+		if !strings.Contains(settingsPaintedTarget(t, body, hits, "network.tunDetails"), o.Locale.T("dashboard.network.tun")) {
 			t.Fatal("the TUN details link must identify the affected host")
 		}
 		for _, removed := range []string{o.Snapshot.Mode.Error, o.Snapshot.TUNError, o.Locale.T("dashboard.control.routingMode"), o.Snapshot.RunningVersion} {
@@ -835,28 +878,44 @@ func TestSettingsRepeatedResizePreservesFocusAndTabRevealsEveryAction(t *testing
 	}
 }
 
-func TestSettingsPointerMotionPreservesAppearanceAndFocus(t *testing.T) {
+func TestSettingsRowHoverPreservesTextFocusAndClickTargets(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
 	m.width, m.height, m.page, m.focus = 160, 45, "settings", "settings.language"
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m.layout()
 	before := strings.Split(m.screen, "\n")
-	checkMotion := func(name string, x, y int) {
+	checkMotion := func(name string, x, y int, highlighted bool) {
 		t.Helper()
 		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
-		if strings.Split(m.screen, "\n")[y] != before[y] || m.focus != "settings.language" || m.settings.Tab != settingspage.Access {
-			t.Errorf("pointer over %s changed the row appearance, keyboard focus or active tab", name)
+		line := strings.Split(m.screen, "\n")[y]
+		if ansi.Strip(line) != ansi.Strip(before[y]) || m.focus != "settings.language" || m.settings.Tab != settingspage.Access {
+			t.Errorf("pointer over %s changed text, keyboard focus or active tab", name)
+		}
+		if highlighted {
+			expectThemeColor(t, name, themeViewCells(m).CellAt(x, y).Style.Bg, theme.SettingsRowHover)
+		} else if line != before[y] {
+			t.Errorf("pointer over %s unexpectedly changed the row", name)
 		}
 	}
 	for _, id := range []string{
 		settingspage.Access.ID(), settingspage.Resources.ID(), "settings.allowLAN",
-		"runtime-settings", "settings.language", "settings.theme", "editor.configure", "install", "network",
+		"runtime-settings", "editor.configure", "network.terminalDetails", "install", "network",
 	} {
 		hit := findTarget(t, m, id)
-		checkMotion(id, hit.X+hit.W/2, hit.Y)
+		highlight := !settingspage.IsTabID(id)
+		for _, x := range []int{hit.X, hit.X + hit.W - 1} {
+			checkMotion(id, x, hit.Y, highlight)
+		}
 	}
+	copyHit := findTarget(t, m, "settings.copyProxyAddress")
+	checkMotion("proxy address", copyHit.X-1, copyHit.Y, false)
+	m, _ = update(m, tea.MouseMotionMsg{X: copyHit.X + copyHit.W - 2, Y: copyHit.Y})
+	cells := themeViewCells(m)
+	expectThemeColor(t, "copy icon", cells.CellAt(copyHit.X+copyHit.W-2, copyHit.Y).Style.Fg, theme.Accent)
+	expectThemeColor(t, "copy row", cells.CellAt(copyHit.X-1, copyHit.Y).Style.Bg, theme.Panel)
 	switchHit := findTarget(t, m, "key-hints.toggle")
-	checkMotion("space beside switch", switchHit.X-2, switchHit.Y)
+	checkMotion("space beside switch", switchHit.X-2, switchHit.Y, false)
 	m, _ = update(m, tea.MouseClickMsg{X: switchHit.X - 2, Y: switchHit.Y, Button: tea.MouseLeft})
 	if m.focus != "settings.language" || m.busy || m.ports.open {
 		t.Fatal("clicking beside the switch activated it or moved keyboard focus")

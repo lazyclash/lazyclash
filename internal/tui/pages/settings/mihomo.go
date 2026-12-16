@@ -32,15 +32,15 @@ var coreSettingsTabs = [...]string{"settings.tab.access", "settings.tab.network"
 
 // Lay tabs out from the left at their label widths. The underline identifies
 // the open pane independently of the pointer and keyboard focus.
-func settingsTabs(o Options, width, inset int, items []string, selected string) layout.Block {
+func settingsTabs(o Options, width, inset int) layout.Block {
 	const minGap, maxGap = 2, 4
 	inner := width - 2*inset
 	tabs := components.Tabs{
 		Variant: components.LineTabs, Inset: inset,
-		Selected: selected, Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
+		Selected: o.Tab.ID(), Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
 	}
 	total := 0
-	for _, id := range items {
+	for _, id := range coreSettingsTabs {
 		label := o.Locale.T(id)
 		total += ansi.StringWidth(label)
 		tabs.Items = append(tabs.Items, components.Tab{ID: id, Label: label})
@@ -59,25 +59,26 @@ func settingsTabs(o Options, width, inset int, items []string, selected string) 
 }
 
 func Mihomo(o Options, width int) Card {
-	title := o.Locale.T("settings.mihomo")
+	const title = "settings.mihomo"
 	if !o.Snapshot.Installed {
-		if o.StateUnavailable {
-			return Card{}
-		}
-		return settingsSection(o, width, title, o.Locale.T("settings.afterInstall"), nil)
+		return Card{}
 	}
 	// Match the tallest pane at this width, including any wrapping. Copy hit
 	// regions from the selected pane only.
 	var selected Card
-	height := 0
+	var heights [spacingLevels]int
 	for tab := range coreSettingsTabs {
-		card := settingsSection(o, width, title, "", coreSettingsRows(o, Tab(tab), width))
-		height = max(height, len(card.Lines))
+		card := settingsSection(o, width, title, coreSettingsRows(o, Tab(tab), width))
+		for level, height := range card.heights {
+			heights[level] = max(heights[level], height)
+		}
 		if Tab(tab) == o.Tab {
 			selected = card
 		}
 	}
-	for len(selected.Lines) < height {
+	selected.heights = heights
+	selected.padding = heights[compact] - len(selected.Lines)
+	for range selected.padding {
 		selected.Lines = append(selected.Lines, selected.Lines[0])
 	}
 	return selected
@@ -102,17 +103,32 @@ func ControlListenerSummary(s app.RuntimeSettings, available int, locale i18n.Lo
 	return strings.Join(protocols, " + ")
 }
 
+func proxyPortSummary(runtime app.RuntimeSettings, locale i18n.Localizer) string {
+	listeners := runtime.SupportedListeners()
+	for _, port := range []int{runtime.MixedPort, listeners.HTTPPort, listeners.SOCKSPort} {
+		if port > 0 && port <= 65535 {
+			return strconv.Itoa(port)
+		}
+	}
+	// Transparent listeners aren't interchangeable with a regular proxy.
+	if port := listeners.RedirPort; port > 0 && port <= 65535 {
+		return "Redirect " + strconv.Itoa(port)
+	}
+	if port := listeners.TProxyPort; port > 0 && port <= 65535 {
+		return "TProxy " + strconv.Itoa(port)
+	}
+	return locale.T("settings.portsDisabled")
+}
+
 func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 	tr, s := o.Locale.T, o.Snapshot
 	p := s.CoreSettings
 	enabled := s.Installed && !o.Busy && !o.StateUnavailable
-	group := func(id string) settingsRow { return settingsRow{label: tr(id), control: settingsGroup} }
 	toggle := func(id string) settingsRow {
 		return o.switchRow(id, tr(id))
 	}
-	toggleWithTip := func(id string) settingsRow {
-		row := toggle(id)
-		row.tip = layout.Tooltip{Owner: id, Text: tr(id + ".tooltip")}
+	withTip := func(row settingsRow, hint string) settingsRow {
+		row.tip = layout.Tooltip{Owner: row.actions[0].id, Text: tr(hint), HasConfigKey: true}
 		return row
 	}
 	selectRow := func(id string) settingsRow {
@@ -120,39 +136,21 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 		row.actions[0].enabled = enabled
 		return row
 	}
-	link := func(id, label, value string, available bool) settingsRow {
-		return settingsRow{label: label, control: settingsLink, actions: []action{{id: id, label: value, enabled: enabled && available}}}
+	link := func(id, label, value string) settingsRow {
+		return settingsRow{label: label, control: settingsLink, actions: []action{{id: id, label: value, enabled: enabled}}}
 	}
-	number := func(id, unit string) settingsRow {
-		_, value, editable := NumberSetting(id, p)
-		label, display := "  "+tr(id), tr(unit, value)
-		if !editable {
-			return settingsRow{label: label, control: settingsReadOnly, value: display}
-		}
-		return link(id, label, display, true)
+	detail := func(id, value string) settingsRow {
+		return withTip(link(id, tr(id), value+" "+settingsDetailChevron), id+".tooltip")
 	}
-	rows := []settingsRow{{control: settingsTabStrip, tabItems: coreSettingsTabs[:], selectedTab: tab.ID()}}
+	rows := []settingsRow{{control: settingsTabStrip}}
 	switch tab {
 	case Access:
 		runtime := s.RuntimeSettings
-		listeners := runtime.SupportedListeners()
-		port, count := 0, 0
-		for _, p := range []int{runtime.MixedPort, listeners.HTTPPort, listeners.SOCKSPort, listeners.RedirPort, listeners.TProxyPort} {
-			if p > 0 && p <= 65535 {
-				port, count = p, count+1
-			}
-		}
-		summary := tr("settings.portsDisabled")
-		if count == 1 {
-			summary = strconv.Itoa(port)
-		}
-		if count > 1 {
-			summary = tr("settings.portCount", count)
-		}
-		rows = append(rows, group("settings.proxyInbound"),
-			link("runtime-settings", tr("settings.proxyPorts"), summary+" "+settingsDetailChevron, true),
-			link("settings.allowLAN", tr("settings.allowLAN"), LANAccessSummary(runtime, o.Locale)+" "+settingsDetailChevron, true),
-			link("settings.accessRules", tr("settings.accessRules"), AccessRulesSummary(runtime, o.Locale)+" "+settingsDetailChevron, true))
+		summary := proxyPortSummary(runtime, o.Locale)
+		rows = append(rows, o.group("settings.proxyInbound"),
+			link("runtime-settings", tr("settings.proxyPorts"), summary+" "+settingsDetailChevron),
+			detail("settings.allowLAN", LANAccessSummary(runtime, o.Locale)),
+			detail("settings.accessRules", AccessRulesSummary(runtime, o.Locale)))
 		var users string
 		switch runtime.ProxyUserCount {
 		case 0:
@@ -162,7 +160,7 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 		default:
 			users = tr("settings.authUserCount", runtime.ProxyUserCount)
 		}
-		rows = append(rows, link("settings.proxyAuth", tr("settings.proxyAuth"), users+" "+settingsDetailChevron, true))
+		rows = append(rows, detail("settings.proxyAuth", users))
 		userinfo := ""
 		if runtime.ProxyUserCount > 0 {
 			userinfo = tr("settings.proxyUserinfo")
@@ -170,30 +168,42 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 		if address := runtime.ProxyAddress(userinfo); address != "" {
 			rows = append(rows, settingsRow{
 				label: tr("settings.proxyAddress"), value: o.Locale.ProxyAddress(address), control: settingsAddress,
-				actions: []action{{id: "settings.copyProxyAddress", label: tr("access.copyAddress"), enabled: enabled}},
+				actions: []action{{id: "settings.copyProxyAddress", label: components.IconCopy, enabled: enabled}},
 			})
 		}
-		label := tr("settings.externalControl")
+		label := tr("settings.externalControl") + " " + components.TooltipIcon
 		// Allow for card padding, group indent, label gap and the detail arrow.
 		externalControl := ControlListenerSummary(runtime, width-ansi.StringWidth(label)-10, o.Locale)
-		rows = append(rows, group("settings.controlAPI"), link("settings.externalControl", label, externalControl+" "+settingsDetailChevron, true))
+		rows = append(rows, o.group("settings.controlAPI"), detail("settings.externalControl", externalControl))
 	case Network:
-		ipv6 := toggle("settings.ipv6")
+		ipv6 := withTip(toggle("settings.ipv6"), "settings.ipv6.tooltip")
 		if s.TUN {
-			ipv6 = settingsRow{label: tr("settings.ipv6"), control: settingsReadOnly, value: tr("settings.tunIPv6On")}
+			ipv6 = settingsRow{label: ipv6.label, tip: ipv6.tip, control: settingsReadOnly, value: tr("settings.tunIPv6On")}
 		}
-		rows = append(rows, group("settings.networkGroup"), ipv6,
-			toggleWithTip("settings.tcpConcurrent"), toggle("settings.tcpKeepAlive"),
-			number("settings.keepAliveIdle", "settings.seconds"),
-			number("settings.keepAliveInterval", "settings.seconds"),
-			toggleWithTip("settings.unifiedDelay"), group("settings.runtimeGroup"),
-			selectRow("settings.logLevel"), selectRow("settings.findProcessMode"))
+		keepAlive := tr("dashboard.control.off")
+		if p.KeepAlive().Enabled {
+			keepAlive = tr("dashboard.control.on")
+		}
+		rows = append(rows, o.group("settings.networkGroup"), ipv6,
+			withTip(toggle("settings.tcpConcurrent"), "settings.tcpConcurrent.tooltip"),
+			detail("settings.tcpKeepAlive", keepAlive),
+			withTip(toggle("settings.unifiedDelay"), "settings.unifiedDelay.tooltip"),
+			o.group("settings.dnsGroup"),
+			detail("settings.dnsOverride", dnsSummary(o)),
+			withTip(toggle("settings.storeFakeIP"), "settings.fakeIPHint"))
 	case Resources:
-		rows = append(rows, group("settings.geoGroup"), toggle("settings.geoAutoUpdate"),
-			number("settings.geoUpdateInterval", "settings.hours"),
-			selectRow("settings.geodataLoader"), geoMaintenanceRow(o),
-			group("settings.downloadGroup"), toggle("settings.etagSupport"),
-			toggle("settings.storeFakeIP"))
+		const interval = "settings.geoUpdateInterval"
+		_, value, editable := NumberSetting(interval, p)
+		label, display := "  "+tr(interval), tr("settings.hours", value)
+		timing := settingsRow{label: label, value: display, control: settingsReadOnly}
+		if editable {
+			timing = link(interval, label, display)
+		}
+		rows = append(rows, o.group("settings.runtimeGroup"),
+			selectRow("settings.logLevel"), withTip(selectRow("settings.findProcessMode"), "settings.processHint"),
+			o.group("settings.resourceGroup"), withTip(toggle("settings.etagSupport"), "settings.etagHint"),
+			withTip(toggle("settings.geoAutoUpdate"), "settings.geoAutoUpdate.tooltip"), timing,
+			withTip(selectRow("settings.geodataLoader"), "settings.geodataLoader.tooltip"), geoMaintenanceRow(o, width))
 	}
 	for i, row := range rows {
 		if (!s.Installed || o.StateUnavailable) && row.control != settingsTabStrip && row.control != settingsGroup {
@@ -204,11 +214,25 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 	return rows
 }
 
-func CopyAddressHint(accounts int) string {
+func dnsSummary(o Options) string {
+	dns := o.Snapshot.DNSOverride
+	if !dns.Enabled {
+		return o.Locale.T("settings.dnsInherited")
+	}
+	switch dns.EnhancedMode {
+	case "fake-ip":
+		return "Fake-IP"
+	case "redir-host":
+		return "Redir-Host"
+	}
+	return o.Locale.T("settings.dnsApplied")
+}
+
+func CopyAddressHint(accounts int, plain string) string {
 	if accounts > 0 {
 		return "settings.copyProxyAddress"
 	}
-	return "settings.copyPlainProxyAddress"
+	return plain
 }
 
 func TabIDs() [3]string { return coreSettingsTabs }

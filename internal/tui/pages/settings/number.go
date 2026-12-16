@@ -17,15 +17,11 @@ type NumberEditor struct {
 	ID      string
 	Input   textinput.Model
 	Invalid bool
+	Retry   *NumberChange
 }
 
 func NumberSetting(id string, s mihomo.GeneralSettings) (key, value string, enabled bool) {
-	switch id {
-	case "settings.keepAliveIdle":
-		return "keep-alive-idle", s.KeepAliveIdle, s.DisableKeepAlive == "off"
-	case "settings.keepAliveInterval":
-		return "keep-alive-interval", s.KeepAliveInterval, s.DisableKeepAlive == "off"
-	case "settings.geoUpdateInterval":
+	if id == "settings.geoUpdateInterval" {
 		return "geo-update-interval", s.GeoUpdateInterval, s.GeoAutoUpdate == "on"
 	}
 	return "", "", false
@@ -56,6 +52,11 @@ func (e *NumberEditor) row(label string, width int, surface string, dim bool) la
 }
 
 func (e *NumberEditor) Open(id, value string) tea.Cmd {
+	// A failed save may outlive this page or the last good snapshot.
+	// Never offer a draft over a newer value read from the service.
+	if retry := e.Retry; retry != nil && retry.ID == id && retry.Previous == value {
+		value = retry.Draft
+	}
 	input := textinput.New()
 	input.Prompt = ""
 	input.SetValue(value)
@@ -64,28 +65,34 @@ func (e *NumberEditor) Open(id, value string) tea.Cmd {
 	return e.Input.Focus()
 }
 
-type NumberChange struct{ ID, Key, Previous, Value string }
+type NumberChange struct {
+	ID, Key, Previous, Value, Draft string
+	Step                            int
+}
 
 func (e *NumberEditor) Update(msg tea.Msg, current mihomo.GeneralSettings, installed bool) (NumberChange, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.String() {
-		case "esc":
+		if key.String() == "esc" {
 			*e = NumberEditor{}
 			return NumberChange{}, nil
-		case "enter", "tab":
+		}
+		if step, submit := components.InputExit(key); submit {
+			if key.IsRepeat {
+				return NumberChange{}, nil
+			}
 			key, previous, enabled := NumberSetting(e.ID, current)
-			draft := strings.TrimSpace(e.Input.Value())
-			if !enabled || !installed || draft == "" && (key == "keep-alive-idle" || key == "keep-alive-interval") {
+			draft := e.Input.Value()
+			if !enabled || !installed {
 				*e = NumberEditor{}
 				return NumberChange{}, nil
 			}
-			next, err := current.With(key, draft)
+			next, err := current.With(key, strings.TrimSpace(draft))
 			if err != nil {
 				e.Invalid = true
 				return NumberChange{}, nil
 			}
 			_, value, _ := NumberSetting(e.ID, next)
-			change := NumberChange{ID: e.ID, Key: key, Previous: previous, Value: value}
+			change := NumberChange{ID: e.ID, Key: key, Previous: previous, Value: value, Draft: draft, Step: step}
 			*e = NumberEditor{}
 			return change, nil
 		}

@@ -42,7 +42,9 @@ func (m *Model) effectiveTheme() string {
 	return preferences.ThemeDark
 }
 
-func (m *Model) finishThemeSave(v themeSavedMsg) tea.Cmd {
+func (v themeSavedMsg) preferenceJobID() uint64 { return v.id }
+
+func (v themeSavedMsg) applyPreference(m *Model) tea.Cmd {
 	if v.err != nil {
 		m.failure, m.message = m.localizeError(v.err), ""
 		return nil

@@ -11,7 +11,7 @@ import (
 func TestSettingsValuesNotesAndCommandActionsStayOnLeft(t *testing.T) {
 	for _, width := range []int{60, 100, 220} {
 		o := Options{}
-		block := settingsSection(o, width, "Service", "", []settingsRow{
+		block := settingsSection(o, width, "Service", []settingsRow{
 			{label: "Version", value: "v1.2.3"},
 			{label: "Controller API", value: "127.0.0.1:9097"},
 			{label: "Ports", note: "HTTP/SOCKS5 port: 7897", actions: []action{{id: "runtime-settings", label: "Edit", enabled: true}}},
@@ -53,26 +53,26 @@ func TestSettingsProxyAddressCopyFollowsFinalLine(t *testing.T) {
 		width, copyY  int
 		suffix        string
 	}{
-		{"beside label", local, 40, 0, local + "  复制"},
-		{"below label", local, 32, 1, local + "  复制"},
-		{"wrapped address", ipv6, 32, 2, "cdef:1234:5678]:7897  复制"},
-		{"authenticated IPv6 wraps before port", authenticatedIPv6, 32, 3, ":7897  复制"},
-		{"five-digit port and host fit with copy", "socks5://127.0.0.1:65535", 21, 2, "127.0.0.1:65535  复制"},
-		{"authenticated loopback", "http://<用户名>:<密码>@127.0.0.1:17897", 28, 2, "127.0.0.1:17897  复制"},
-		{"port fits without copy", local, 10, 4, "复制"},
-		{"exact fit", ipv6, 29, 2, "ab:cdef:1234:5678]:7897  复制"},
-		{"one cell short", local, 26, 2, "复制"},
-		{"wrapped one cell short", strings.TrimSuffix(ipv6, "7897") + "17897", 29, 3, "复制"},
+		{"beside label", local, 40, 0, local + "  ⧉ "},
+		{"below label", local, 32, 1, local + "  ⧉ "},
+		{"wrapped address", ipv6, 32, 2, "cdef:1234:5678]:7897  ⧉ "},
+		{"authenticated IPv6 wraps before port", authenticatedIPv6, 32, 3, ":7897  ⧉ "},
+		{"five-digit port and host fit with copy", "socks5://127.0.0.1:65535", 21, 2, "127.0.0.1:65535  ⧉ "},
+		{"authenticated loopback", "http://<用户名>:<密码>@127.0.0.1:17897", 28, 2, "127.0.0.1:17897  ⧉ "},
+		{"port fits with copy", local, 10, 3, ":7897  ⧉ "},
+		{"exact fit", ipv6, 28, 2, "0ab:cdef:1234:5678]:7897  ⧉ "},
+		{"one cell short", local, 24, 2, "  ⧉ "},
+		{"wrapped one cell short", strings.TrimSuffix(ipv6, "7897") + "17897", 28, 3, "  ⧉ "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := settingsRow{label: "代理地址", value: tc.address, control: settingsAddress, rightAlign: true,
-				actions: []action{{id: "settings.copyProxyAddress", label: "复制", enabled: true}}}
+				actions: []action{{id: "settings.copyProxyAddress", label: "⧉", enabled: true}}}
 			b := renderSettingsRow(o, row, tc.width, 8, theme.Panel)
 			if len(b.Targets) != 1 || b.Targets[0].ID != "settings.copyProxyAddress" {
 				t.Fatalf("missing copy action: %v", b.Targets)
 			}
 			hit := b.Targets[0]
-			labelWidth := ansi.StringWidth("复制")
+			labelWidth := 4
 			if hit.Y != tc.copyY || hit.X != tc.width-labelWidth || hit.W != labelWidth {
 				t.Fatalf("copy hit region at %+v, want last %d cells of line %d", hit, labelWidth, tc.copyY)
 			}
@@ -84,7 +84,7 @@ func TestSettingsProxyAddressCopyFollowsFinalLine(t *testing.T) {
 			for _, line := range b.Lines {
 				rendered += strings.TrimSpace(ansi.Strip(line))
 			}
-			address := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(rendered, row.label), "复制"))
+			address := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(rendered, row.label), "⧉"))
 			if address != tc.address {
 				t.Fatalf("displayed address %q, want %q", address, tc.address)
 			}

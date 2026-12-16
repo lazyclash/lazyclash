@@ -80,7 +80,7 @@ func (m *Model) replacementSourceReady() bool {
 }
 
 func (m *Model) replacementReview(d wizardDocument) (wizardDocument, []wizardButton, string) {
-	w, p := &m.wizard, m.wizard.plan
+	p := m.wizard.plan
 	title := m.tr("wizard.replace_title")
 	buttons := []wizardButton{{"back", m.tr("wizard.back")}}
 	if p.ExistingVersion != "" && p.Release.Version != "" {
@@ -102,11 +102,7 @@ func (m *Model) replacementReview(d wizardDocument) (wizardDocument, []wizardBut
 	}
 	if p.ExistingVersion != "" && p.ExistingVersion == p.Release.Version {
 		d.space()
-		mark := "[ ] "
-		if w.reinstall {
-			mark = "[x] "
-		}
-		d.control("reinstall", mark+m.tr("wizard.reinstall_same_version"), w.focus)
+		m.reinstallRow(&d, m.tr("wizard.reinstall_same_version"))
 	}
 	if m.busy {
 		d.line(m.spinner.View() + " " + m.tr("wizard.preflight.checking"))

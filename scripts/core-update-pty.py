@@ -25,6 +25,8 @@ def exercise_replacement(terminal, preview, output, words, version_link, args):
     reinstall = words["wizard.reinstall_same_version"]
 
     terminal.click_text(version_link)
+    terminal.wait(change)
+    terminal.settle()
     terminal.resize(80, 24)
     terminal.settle()
     terminal.click_text(change)
@@ -43,6 +45,7 @@ def exercise_replacement(terminal, preview, output, words, version_link, args):
     terminal.wait("v1.19.33")
     terminal.key(b"\x1b")
     terminal.wait(change)
+    terminal.settle()
 
     terminal.resize(40, 16)
     terminal.settle()
@@ -52,6 +55,7 @@ def exercise_replacement(terminal, preview, output, words, version_link, args):
     assert ys[0] < ys[1] < ys[2], "narrow form did not stack its fields in reading order"
     assert reinstall not in terminal.screen.text()
     preview.capture(terminal, output, "replace-source-40x16", args)
+    terminal.settle()
     terminal.resize(28, 14)
     terminal.settle()
     back_xy = terminal.screen.find_text(words["wizard.back"])
@@ -104,10 +108,11 @@ def exercise(preview, binary, output, language, profile, args):
     try:
         terminal.wait("○ " + words["dashboard.status.stopped"])
         terminal.key(b"7")
-        version_link = "v1.19.32 ❯"
+        version_link = "Mihomo v1.19.32 ❯"
         terminal.wait(version_link)
         version_x, row = terminal.screen.find_text(version_link)
-        name_x = next(x for x, y in terminal.screen.text_positions("Mihomo") if y == row)
+        name_x = next(x for x, y in terminal.screen.text_positions(words["settings.coreVersion"]) if y == row)
+        # Client checks live in About. Core checks appear only after opening Mihomo.
         assert name_x < version_x and check not in terminal.screen.text()
         preview.capture(terminal, output, "settings", args)
         terminal.click((name_x + version_x) // 2, row)

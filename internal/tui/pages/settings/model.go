@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"slices"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/components"
@@ -9,71 +11,55 @@ import (
 
 type Model struct {
 	Tab          Tab
-	AppTab       AppTab
 	PointerFocus bool
 	Shortcut     string
 	Number       NumberEditor
 }
 
 func (m *Model) SelectTab(id string) bool {
-	for tab, target := range appSettingsTabs {
-		if target == id {
-			m.AppTab = AppTab(tab)
-			return true
-		}
-	}
-	for tab, target := range coreSettingsTabs {
-		if target == id {
-			m.Tab = Tab(tab)
-			return true
-		}
+	if i := slices.Index(coreSettingsTabs[:], id); i >= 0 {
+		m.Tab = Tab(i)
+		return true
 	}
 	return false
 }
 
+func IsTabID(id string) bool { return slices.Contains(coreSettingsTabs[:], id) }
+
 func (m *Model) MoveTab(key, focus string) string {
-	var items []string
-	var next int
-	switch focus {
-	case m.AppTab.ID():
-		items, next = appSettingsTabs[:], int(m.AppTab)
-	case m.Tab.ID():
-		items, next = coreSettingsTabs[:], int(m.Tab)
-	default:
+	if focus != m.Tab.ID() {
 		return ""
 	}
-	count := len(items)
+	count := Tab(len(coreSettingsTabs))
 	switch key {
 	case "left", "h":
-		next = (next + count - 1) % count
+		m.Tab = (m.Tab + count - 1) % count
 	case "right", "l":
-		next = (next + 1) % count
+		m.Tab = (m.Tab + 1) % count
 	case "home":
-		next = 0
+		m.Tab = 0
 	case "end":
-		next = count - 1
+		m.Tab = count - 1
 	default:
 		return ""
 	}
-	m.SelectTab(items[next])
-	return items[next]
+	return m.Tab.ID()
 }
 
-func (t Tab) ID() string    { return coreSettingsTabs[t] }
-func (t AppTab) ID() string { return appSettingsTabs[t] }
+func (t Tab) ID() string { return coreSettingsTabs[t] }
 
 type Options struct {
 	Snapshot                                                                                           app.Snapshot
 	Locale                                                                                             i18n.Localizer
 	Tab                                                                                                Tab
-	AppTab                                                                                             AppTab
 	Number                                                                                             *NumberEditor
 	InitialSnapshot                                                                                    components.EmptyStateOptions
-	Height                                                                                             int
-	Focus, Hover, OpenSelect, PendingOperation                                                         string
+	BodyHeight                                                                                         int
+	Focus, Hover, OpenSelect, PendingOperation, CoreAction                                             string
 	LanguagePreference, Theme, EffectiveTheme, StartPage, EditorCommand, DownloadMethod                string
 	Busy, Dim, PlainButtons, Monochrome, HideKeyHints, KeyHintsPending, StateUnavailable, PointerFocus bool
-	GeoBusy, SystemSettings, Tooltips, ClientUpdatePending                                             bool
+	Tooltips, CapsuleSwitches, PlainSwitches, ShowKeyHintsPending                                      bool
+	SwitchPosition                                                                                     func(string) *float64
 }
 
 type action struct {
@@ -83,16 +69,11 @@ type action struct {
 
 type Card struct {
 	layout.Block
-	Sections []layout.Region
-}
-
-func (b *Card) append(block Card) {
-	offset := len(b.Lines)
-	b.Append(block.Block)
-	for _, area := range block.Sections {
-		area.Y += offset
-		b.Sections = append(b.Sections, area)
-	}
+	rows    []layout.RowArea
+	id      string
+	gaps    []cardGap
+	heights [spacingLevels]int // includes the tallest inactive tab at each level
+	padding int                // extra lines reserved for inactive tabs
 }
 
 func (o Options) button(id string, primary bool, surface string) components.ButtonOptions {
@@ -104,5 +85,13 @@ func (o Options) button(id string, primary bool, surface string) components.Butt
 }
 
 func (o Options) switchOptions(id, surface string) components.SwitchOptions {
-	return components.SwitchOptions{Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
+	var position *float64
+	if o.SwitchPosition != nil {
+		position = o.SwitchPosition(id)
+	}
+	return components.SwitchOptions{
+		Position: position,
+		Surface:  surface, Focused: o.Focus == id, Hovered: o.Hover == id,
+		Capsule: o.CapsuleSwitches, Plain: o.PlainSwitches, Dim: o.Dim,
+	}
 }

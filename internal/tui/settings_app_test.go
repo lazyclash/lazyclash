@@ -9,42 +9,51 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
-func TestAppSettingsTabsAreIndependentAndStable(t *testing.T) {
+func TestGeneralSettingsRowsWithoutTabs(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{24, 40, 80} {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
 				o := settingspage.Options{Locale: i18n.New(language), Snapshot: settingsTestSnapshot()}
-				baseHeight := 0
-				rows := []string{"editor.configure", string(preferences.SubscriptionUserAgent), string(preferences.ManualDelayEndpoint)}
-				for i, tab := range []settingspage.AppTab{settingspage.AppGeneral, settingspage.AppSubscriptions, settingspage.AppSpeedTest} {
-					o.AppTab = tab
-					card := settingspage.Interface(o, width)
-					if baseHeight == 0 {
-						baseHeight = len(card.Lines)
+				card := settingspage.Interface(o, width)
+				body := ansi.Strip(strings.Join(card.Lines, "\n"))
+				for _, id := range []string{"editor.configure", settingspage.SubscriptionsID, settingspage.DelayID} {
+					row := settingsPaintedTarget(t, body, card.Targets, id)
+					if !strings.HasSuffix(row, "❯  ") {
+						t.Fatalf("%s: detail arrow not at the card inset: %q", id, row)
 					}
-					body := ansi.Strip(strings.Join(card.Lines, "\n"))
-					if strings.Contains(body, "%!") || (width == 80 && tab == settingspage.AppSubscriptions &&
-						!strings.Contains(body, o.Locale.T("settings.seconds", "45"))) {
-						t.Fatalf("invalid or missing visible timeout: %s", body)
+					if id != "editor.configure" && strings.Join(strings.Fields(row), "") != strings.ReplaceAll(o.Locale.T(id), " ", "")+"❯" {
+						t.Fatalf("%s: expected only label and arrow: %q", id, row)
 					}
-					if len(card.Lines) != baseHeight {
-						t.Fatalf("app card height changed with tab: base=%d got=%d", baseHeight, len(card.Lines))
+				}
+				row := settingsPaintedTarget(t, body, card.Targets, "network")
+				want := o.Locale.T("settings.downloadSettings") + " " + o.Locale.T("wizard.method.direct") + " ❯"
+				if strings.Join(strings.Fields(row), " ") != want {
+					t.Fatalf("download preference = %q, want %q", row, want)
+				}
+				if len(card.Targets) != 9 || card.Targets[8].ID != settingspage.AboutID {
+					t.Fatalf("expected About after the eight preferences, got %v", card.Targets)
+				}
+				row = settingsPaintedTarget(t, body, card.Targets, settingspage.AboutID)
+				want = o.Locale.T("about.title") + " " + buildinfo.DisplayVersion() + " ❯"
+				if strings.Join(strings.Fields(row), " ") != want {
+					t.Fatalf("About row = %q, want %q", row, want)
+				}
+				for _, id := range []string{"settings.language", "settings.startPage", "settings.theme", "key-hints.toggle", "editor.configure", "network", settingspage.SubscriptionsID, settingspage.DelayID} {
+					if !hasAction(card.Targets, id) {
+						t.Fatalf("missing preference %s", id)
 					}
-					for j, id := range rows {
-						if (i == j) != hasAction(card.Targets, id) {
-							t.Fatalf("app tab %s exposed wrong actions: %v", tab.ID(), card.Targets)
-						}
-					}
-					for _, tabID := range []string{settingspage.AppGeneral.ID(), settingspage.AppSubscriptions.ID(), settingspage.AppSpeedTest.ID()} {
-						if !hasAction(card.Targets, tabID) {
-							t.Fatalf("missing tab target %s", tabID)
-						}
+				}
+				for _, target := range card.Targets {
+					if strings.Contains(target.ID, "Tab.") {
+						t.Fatalf("unexpected tab %s", target.ID)
 					}
 				}
 			})
@@ -57,52 +66,70 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			b := &fakeBackend{snapshot: settingsTestSnapshot()}
 			m := ready(b)
-			m.page, m.focus, m.width, m.height = "settings", settingspage.AppGeneral.ID(), width, 32
+			m.page, m.focus, m.width, m.height = "settings", "settings.language", width, 32
 			m.layout()
-			m, _ = update(m, special(tea.KeyRight))
-			if m.settings.AppTab != settingspage.AppSubscriptions || m.settings.Tab != settingspage.Access ||
-				m.focus != settingspage.AppSubscriptions.ID() {
-				t.Fatal("arrow navigation did not switch only app tabs")
-			}
-			id := string(preferences.SubscriptionTimeout)
+			id := settingspage.SubscriptionsID
 			m, _ = click(m, findTarget(t, m, id))
-			if m.form != clientPreferenceForm || m.input.Placeholder != "45" || m.input.Value() != "" {
-				t.Fatalf("not editing the optional default timeout: %q %q", m.input.Value(), m.input.Placeholder)
+			if m.form != clientPreferenceForm || m.clientSetting.inputs[1].Placeholder != "45" || m.clientSetting.inputs[1].Value() != "" {
+				t.Fatalf("not editing the optional default timeout: %q %q", m.clientSetting.inputs[1].Value(), m.clientSetting.inputs[1].Placeholder)
 			}
-			m.input.SetValue("invalid")
+			m, _ = update(m, tea.PasteMsg{Content: "Agent/1"})
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.inputFocus != string(preferences.SubscriptionTimeout) || m.busy {
+				t.Fatal("Enter did not advance to timeout")
+			}
+			m, _ = update(m, tea.PasteMsg{Content: "invalid"})
 			if cmd := m.saveClientSetting(); m.busy || m.failure == "" {
 				t.Fatalf("invalid timeout not stopped in the form: %v", cmd != nil)
 			}
-			m.input.SetValue("80")
+			if m.inputFocus != string(preferences.SubscriptionTimeout) || m.clientSetting.inputs[0].Value() != "Agent/1" {
+				t.Fatal("invalid timeout lost focus or sibling value")
+			}
+			m, _ = click(m, findTarget(t, m, string(preferences.SubscriptionTimeout)+".clear"))
+			m, _ = update(m, tea.PasteMsg{Content: "80"})
 			cmd := m.saveClientSetting()
 			if cmd == nil || !m.busy {
 				t.Fatal("valid timeout did not queue a save")
 			}
 			m, _ = update(m, cmd())
 			if m.form != "" || m.focus != id || m.snapshot.ClientSettings.TimeoutSeconds() != 80 ||
-				b.snapshot.ClientSettings.TimeoutSeconds() != 80 || m.settings.AppTab != settingspage.AppSubscriptions {
+				b.snapshot.ClientSettings.TimeoutSeconds() != 80 || b.snapshot.ClientSettings.SubscriptionUserAgent != "Agent/1" {
 				t.Fatal("save did not return to its control with committed data")
 			}
 			m, _ = click(m, findTarget(t, m, id))
-			m.input.SetValue("")
+			m.clientSetting.inputs[1].SetValue("")
 			m, _ = update(m, m.saveClientSetting()())
 			if m.snapshot.ClientSettings.TimeoutSeconds() != 45 || m.snapshot.ClientSettings.SubscriptionTimeoutSeconds != 0 {
 				t.Fatal("clear-and-save did not reset the default timeout")
 			}
-			m, _ = click(m, findTarget(t, m, settingspage.AppSpeedTest.ID()))
-			delay := string(preferences.ManualDelayEndpoint)
+			testTimeout := settingspage.DelayID
+			m, _ = click(m, findTarget(t, m, testTimeout))
+			if m.form != clientPreferenceForm || m.clientSetting.inputs[1].Placeholder != "5" || m.clientSetting.inputs[1].Value() != "" {
+				t.Fatal("unexpected manual timeout default")
+			}
+			m.clientSetting.inputs[1].SetValue("61")
+			if m.saveClientSetting(); m.busy || m.failure == "" {
+				t.Fatal("invalid manual timeout accepted")
+			}
+			m.clientSetting.inputs[1].SetValue("12")
+			m, _ = update(m, m.saveClientSetting()())
+			if m.focus != testTimeout || m.snapshot.ClientSettings.DelayTimeoutSeconds() != 12 || m.snapshot.ClientSettings.TimeoutSeconds() != 45 {
+				t.Fatal("manual timeout affected subscription settings")
+			}
+			m, _ = click(m, findTarget(t, m, testTimeout))
+			m.clientSetting.inputs[1].SetValue("")
+			m, _ = update(m, m.saveClientSetting()())
+			if m.snapshot.ClientSettings.DelayTimeoutSeconds() != 5 {
+				t.Fatal("failed to restore default timeout")
+			}
+			delay := settingspage.DelayID
 			m, _ = click(m, findTarget(t, m, delay))
-			m.input.SetValue("https://example.invalid/test")
+			m.clientSetting.inputs[0].SetValue("https://example.invalid/test")
 			m, _ = update(m, special(tea.KeyEscape))
 			if m.form != "" || m.focus != delay || m.snapshot.ClientSettings.DelayURL() != controller.DefaultProxyDelayURL {
 				t.Fatal("Cancel lost the opener or wrote the draft")
 			}
-			m, _ = click(m, findTarget(t, m, settingspage.AppGeneral.ID()))
-			m.revealContentFocus()
-			m.layout()
-			if !strings.Contains(ansi.Strip(m.screen), m.tr(settingspage.ClientUpdateID)) {
-				t.Fatal("General tab lost the existing update control")
-			}
+
 		})
 	}
 }
@@ -134,5 +161,122 @@ func TestProxyDelaySamplesFollowChangedAppSettingWithoutLosingLocation(t *testin
 	m.syncProxies()
 	if result := m.proxyFrame().Delay("PROXY", "HK 01").Result; result.State != "" || result.Delay != 0 {
 		t.Fatalf("aggregate core history was incorrectly shown for a different endpoint: %+v", result)
+	}
+}
+
+func TestClientSettingFocusAndResize(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		for id, keys := range clientSettings {
+			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+			m.locale = i18n.New(lang)
+			m.page, m.focus, m.width, m.height = "settings", id, 40, 24
+			m.revealContentFocus()
+			m.layout()
+			m, _ = update(m, special(tea.KeyEnter))
+			first, second := string(keys[0]), string(keys[1])
+			if m.inputFocus != first || m.ctrlCHasDraft() {
+				t.Fatal("wrong initial draft or focus")
+			}
+			save := findTarget(t, m, formSubmitID)
+			m, _ = update(m, special(tea.KeyTab))
+			if m.inputFocus != second || m.View().Cursor == nil || save != findTarget(t, m, formSubmitID) {
+				t.Fatalf("%s/%s: focus or buttons moved unexpectedly", lang, id)
+			}
+			m, _ = update(m, tea.PasteMsg{Content: "17"})
+			if !m.ctrlCHasDraft() {
+				t.Fatal("timeout-only draft not detected")
+			}
+			m, _ = update(m, tea.WindowSizeMsg{Width: 22, Height: 9})
+			m, _ = update(m, tea.PasteMsg{Content: "99"})
+			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
+			if m.inputFocus != second || m.clientSetting.inputs[1].Value() != "17" || m.busy {
+				t.Fatal("hidden form consumed input or lost draft")
+			}
+			for _, want := range []string{second + ".clear", formCancelID, formSubmitID} {
+				m, _ = update(m, special(tea.KeyTab))
+				if m.inputFocus != want {
+					t.Fatalf("focus %s, want %s", m.inputFocus, want)
+				}
+			}
+			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.form != "" || m.focus != id || m.snapshot.ClientSettings != (preferences.ClientSettings{}) {
+				t.Fatal("cancel failed to restore the row")
+			}
+		}
+	}
+}
+
+func TestPreferenceHelpUsesEditingFocus(t *testing.T) {
+	for _, id := range []string{settingspage.SubscriptionsID, settingspage.DelayID, "editor.configure"} {
+		t.Run(id, func(t *testing.T) {
+			m := settingsTooltipModel()
+			m.focus = id
+			m.layout()
+			m, _ = update(m, special(tea.KeyEnter))
+			first := m.inputFocus
+			icon := findTarget(t, m, layout.TooltipPrefix+first)
+			save := findTarget(t, m, formSubmitID)
+			m, _ = update(m, key("?"))
+			if m.textFormInput(first).Value() != "?" || m.tooltip.open != "" {
+				t.Fatal("editing intercepted a question mark")
+			}
+			m, _ = update(m, special(tea.KeyF1))
+			if m.tooltip.open != icon.ID || m.tooltip.bounds.W == 0 {
+				t.Fatalf("F1 did not open %s", icon.ID)
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.tooltip.open != "" || m.inputFocus != first || m.form == "" {
+				t.Fatal("Escape should dismiss only the help")
+			}
+			m, _ = update(m, tea.MouseMotionMsg{X: icon.X, Y: icon.Y})
+			m, _ = update(m, m.tooltip.generation)
+			if m.tooltip.open != icon.ID || m.inputFocus != first || save != findTarget(t, m, formSubmitID) {
+				t.Fatal("hover did not show help in place")
+			}
+			m, _ = update(m, special(tea.KeyTab))
+			if m.inputFocus != first+".clear" || m.tooltip.open == icon.ID {
+				t.Fatal("help should not add a Tab stop")
+			}
+		})
+	}
+}
+
+func TestPreferenceRulesAndErrorsStayWithFields(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		for id, keys := range clientSettings {
+			m := settingsTooltipModel()
+			m.locale = i18n.New(lang)
+			m.openClientSetting(id)
+			maximum, fallback := 300, 45
+			if id == settingspage.DelayID {
+				maximum, fallback = 60, 5
+			}
+			rule := m.tr("settings.app.timeoutRange", maximum, fallback)
+			for _, size := range [][2]int{{120, 32}, {80, 24}, {40, 16}, {32, 14}, {24, 11}} {
+				m.width, m.height = size[0], size[1]
+				m.failure = ""
+				m.layout()
+				assertCanvas(t, m.screen, m.width, m.height)
+				second := findTarget(t, m, string(keys[1]))
+				row := second.Y - 1
+				if ansi.StringWidth(m.tr(second.ID))+2+ansi.StringWidth(rule) > second.W {
+					row = second.Y + second.H
+				}
+				if !strings.Contains(ansi.Strip(strings.Split(m.screen, "\n")[row]), rule) {
+					t.Fatalf("%s %s %v missing %q on row %d:\n%s", lang, id, size, rule, row, ansi.Strip(m.screen))
+				}
+				for _, key := range keys {
+					m.clientSetting.invalid, m.failure = string(key), "Check value"
+					m.layout()
+					field := findTarget(t, m, string(key))
+					feedback := field.Y + field.H
+					if !strings.Contains(ansi.Strip(strings.Split(m.screen, "\n")[feedback]), m.failure) || findTarget(t, m, formCancelID).Y <= feedback {
+						t.Fatalf("error detached from %s:\n%s", key, ansi.Strip(m.screen))
+					}
+				}
+			}
+		}
 	}
 }

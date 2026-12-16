@@ -81,7 +81,7 @@ type settingsPTYBackend struct {
 	coreSettings                                     mihomo.GeneralSettings
 	runtimeSettings                                  app.RuntimeSettings
 	coreChanges                                      [][2]string
-	pendingKeepAlive                                 [2]string
+	dnsOverride                                      mihomo.DNSOverride
 	authUsers, pendingAuthUsers                      []app.ProxyAuthUser
 	authCounts                                       []int
 	languages, hints, themes, portReads, portApplies atomic.Int64
@@ -94,6 +94,7 @@ func (b *settingsPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error)
 	defer b.mu.Unlock()
 	snapshot, err := b.fakeBackend.Snapshot(ctx)
 	snapshot.CoreSettings = b.coreSettings
+	snapshot.DNSOverride = b.dnsOverride
 	snapshot.RuntimeSettings = b.runtimeSettings
 	return snapshot, err
 }
@@ -113,22 +114,35 @@ func (b *settingsPTYBackend) SetCoreSetting(ctx context.Context, key, value stri
 	return nil
 }
 
-func (b *settingsPTYBackend) SetKeepAliveSetting(ctx context.Context, key, value string) (*app.KeepAliveRestartConfirmation, error) {
-	if os.Getenv("LAZYCLASH_SETTINGS_PTY_KEEPALIVE_RESTART") != "1" {
-		return nil, b.SetCoreSetting(ctx, key, value)
-	}
+func (b *settingsPTYBackend) SaveCoreSettings(ctx context.Context, edit app.CoreSettingsEdit, confirm *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.pendingKeepAlive = [2]string{key, value}
-	return &app.KeepAliveRestartConfirmation{}, nil
-}
-
-func (b *settingsPTYBackend) ConfirmKeepAliveSetting(ctx context.Context, _ app.KeepAliveRestartConfirmation) error {
-	b.mu.Lock()
-	proposal := b.pendingKeepAlive
-	b.pendingKeepAlive = [2]string{}
-	b.mu.Unlock()
-	return b.SetCoreSetting(ctx, proposal[0], proposal[1])
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if edit.DNS != nil {
+		b.dnsOverride = *edit.DNS
+		return nil, nil
+	}
+	if os.Getenv("LAZYCLASH_SETTINGS_PTY_KEEPALIVE_RESTART") == "1" && confirm == nil {
+		return &app.CoreRestartConfirmation{}, nil
+	}
+	prev := b.coreSettings
+	next, err := prev.WithKeepAlive(*edit.KeepAlive)
+	if err != nil {
+		return nil, err
+	}
+	for _, change := range [][3]string{
+		{"disable-keep-alive", prev.DisableKeepAlive, next.DisableKeepAlive},
+		{"keep-alive-idle", prev.KeepAliveIdle, next.KeepAliveIdle},
+		{"keep-alive-interval", prev.KeepAliveInterval, next.KeepAliveInterval},
+	} {
+		if change[1] != change[2] {
+			b.coreChanges = append(b.coreChanges, [2]string{change[0], change[2]})
+		}
+	}
+	b.coreSettings = next
+	return nil, nil
 }
 
 func (b *settingsPTYBackend) ReadPreferences(ctx context.Context) (preferences.Values, error) {
@@ -304,7 +318,7 @@ func (b *settingsPTYBackend) SetAutostart(ctx context.Context, _ bool) error {
 	return ctx.Err()
 }
 
-func (b *settingsPTYBackend) SetTUN(ctx context.Context, _ bool) error {
+func (b *settingsPTYBackend) SetObservedTUN(ctx context.Context, _ bool, _ app.TUNReview) error {
 	b.controls.Add(1)
 	return ctx.Err()
 }

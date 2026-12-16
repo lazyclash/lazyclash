@@ -6,79 +6,169 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
-// All six editors use the effective settings from backend preparation, including
-// changes outside the visible fields (for example, publishing GEO data).
-func settingsSaveWarnings(plan app.RuntimeSettingsPlan) []string {
-	before, after := plan.Current, plan.Proposed
-	var warnings []string
-	if plan.RestartRequired {
-		warnings = append(warnings, "ports.restart_warning")
+// A prepared plan is valid for the draft that produced it. Returning to
+// editing drops both the plan and any approval tied to its contents.
+func (p *portsState) clearReview() {
+	p.plan, p.saveWarnings = app.RuntimeSettingsPlan{}, nil
+	if p.core != nil {
+		p.core.edit, p.core.confirmation = app.CoreSettingsEdit{}, nil
 	}
-	if plan.SecretChanged {
-		warnings = append(warnings, "ports.replaceKey")
-	}
-	opensLAN := hasOpenLANProxy(after) && !hasOpenLANProxy(before)
-	if opensLAN {
-		warnings = append(warnings, "ports.openLAN")
-	}
-	if hasProxyListener(before) && !hasProxyListener(after) {
-		warnings = append(warnings, "ports.lastListener")
-	}
-	if (before.LANAllowedIPs != after.LANAllowedIPs || before.LANDisallowedIPs != after.LANDisallowedIPs) &&
-		after.DeniesAllSources() && !before.DeniesAllSources() {
-		warnings = append(warnings, "ports.denyAllSources")
-	}
-	beforeAuth := before.ProxyUserCount > 0 && !before.SkipsAuthForAllSources()
-	afterAuth := after.ProxyUserCount > 0 && !after.SkipsAuthForAllSources()
-	switch {
-	case !beforeAuth && afterAuth:
-		warnings = append(warnings, "ports.requireAuth")
-	case before.ProxyUserCount > 0 && after.ProxyUserCount == 0:
-		warnings = append(warnings, "ports.lastUser")
-	case beforeAuth && !afterAuth && !opensLAN:
-		warnings = append(warnings, "ports.bypassAuth")
-	}
-	return warnings
 }
 
-type keepAliveReview struct {
-	setting, value string
-	confirmation   app.KeepAliveRestartConfirmation
+func (p *portsState) resumeEditing() {
+	p.clearReview()
+	p.step, p.focus, p.reveal = "edit", p.firstField(), true
+	p.viewport.GotoTop()
 }
 
-// Preparation can finish after the user leaves Settings or cancels the job.
-func (m *Model) reviewKeepAliveChange(review *keepAliveReview, cancelled bool) {
-	op := m.notification.operation
-	if i := m.notification.itemIndex(op.ID, op.Key); i >= 0 && m.notification.items[i].Kind == "working" {
-		m.dismissNotificationID(m.notification.items[i].ID)
-	}
-	if cancelled || !m.pageSelectionMenuAvailable("settings") || m.menu.IsOpen() || !m.snapshot.Installed {
-		return
-	}
-	p := newPortsState()
-	p.kind, p.keepAlive = "keepalive", review
-	p.open, p.step, p.focus = true, "review", "ports.cancel"
-	p.returnFocus, p.reveal = m.focus, true
-	m.ports = p
+func (p *portsState) beginCheck() {
+	p.err, p.cancelling = "", false
+	p.clearReview()
+	p.step, p.focus = "preparing", "ports.cancel"
+	p.viewport.GotoTop()
 }
 
-func (m *Model) keepAliveReviewValue(review *keepAliveReview) string {
-	if review.setting == "settings.tcpKeepAlive" {
-		if review.value == "on" { // Mihomo's setting is disable-keep-alive.
-			return m.tr("dashboard.status.disabled")
+func (p *portsState) review(warnings []string) {
+	p.saveWarnings = warnings
+	p.step, p.focus, p.reveal = "review", "ports.back", true
+	p.viewport.GotoTop()
+}
+
+// Only the root schedules work or closes a dialog. The draft decides
+// whether the prepared change needs either action or another user choice.
+type planAction uint8
+
+const (
+	waitForEditor planAction = iota
+	closeEditor
+	applyPlan
+)
+
+func (p *portsState) prepared(plan app.RuntimeSettingsPlan, locale i18n.Localizer) planAction {
+	if p.kind == "terminal" && (plan.Current != p.current || plan.Proposed != p.terminalProposal()) {
+		// A terminal preference must never apply a hidden listener change.
+		p.resumeEditing()
+		p.err = locale.T("diagnostic.settings.editChanged")
+		return waitForEditor
+	}
+	if !plan.Changed && (p.kind != "terminal" || !p.terminal.changed(p.current.MixedPort)) {
+		return closeEditor
+	}
+	p.plan = plan
+	if warnings := settings.SaveWarnings(plan); len(warnings) > 0 {
+		p.review(warnings)
+		return waitForEditor
+	}
+	return applyPlan
+}
+
+func (p *portsState) beginApply() {
+	p.step, p.focus, p.err = "applying", "ports.cancel", ""
+	p.cancelling, p.refreshError, p.applied = false, "", false
+	p.viewport.GotoTop()
+}
+
+type settingsApplier interface {
+	snapshotReader
+	ApplyTerminalSettings(context.Context, app.RuntimeSettingsPlan, app.TerminalPreferences, app.TerminalPreferences) (app.RuntimeSettingsResult, error)
+	ApplyRuntimeSettings(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
+}
+
+// Capture the reviewed values on the UI thread. The command must not
+// read the live draft after it has been scheduled.
+func (p *portsState) applyCommand(ctx context.Context, id uint64, backend settingsApplier) tea.Cmd {
+	plan := p.plan
+	p.beginApply()
+	var original, next app.TerminalPreferences
+	if p.kind == "terminal" {
+		original, next = p.terminal.preferences()
+	}
+	return func() tea.Msg {
+		var result app.RuntimeSettingsResult
+		var err error
+		if original != next {
+			result, err = backend.ApplyTerminalSettings(ctx, plan, original, next)
+		} else {
+			result, err = backend.ApplyRuntimeSettings(ctx, plan)
 		}
-		return m.tr("dashboard.status.enabled")
+		// Changed survives a failure to publish the new endpoint after commit.
+		return portsMsg{id: id, kind: "apply", result: result, err: err,
+			saveOutcome: observeSave(ctx, backend, err == nil || result.Changed)}
 	}
-	return m.tr("settings.seconds", review.value)
 }
 
-func (m *Model) applyReviewedKeepAlive() tea.Cmd {
-	review, backend := m.ports.keepAlive, m.backend
-	m.closePorts()
-	label := m.tr(review.setting)
-	return m.begin(m.tr("settings.coreSaving", label), m.tr("settings.coreSaved", label), func(ctx context.Context) error {
-		return backend.ConfirmKeepAliveSetting(ctx, review.confirmation)
-	}, notificationOperation{Key: review.setting, Context: label})
+func (p *portsState) recordApply(result app.RuntimeSettingsResult, committed bool) {
+	p.result, p.applied = result, committed
+	p.step, p.focus = "result", "ports.done"
+	if committed {
+		p.current = result.Settings
+		if p.accessEditor() {
+			p.access = accessDraft{}
+		}
+	}
+	p.clearReview()
+}
+
+// A failed save still owns its draft while offering Retry. A committed
+// result can legitimately refer to the generation the write just replaced.
+func (p *portsState) hasPendingDraft() bool {
+	return p.step == "edit" || p.step == "review" || p.step == "result" && !p.applied
+}
+
+func (p *portsState) invalidateStaleDraft(installed bool, generation string, locale i18n.Localizer) bool {
+	if p.core != nil && (!installed || p.core.generation != generation) {
+		// Drop private upstream addresses and any approval tied to the old generation.
+		p.core, p.access = &coreDraft{}, accessDraft{}
+		p.clearReview()
+		p.step, p.focus, p.err = "stale", "ports.done", ""
+		p.viewport.GotoTop()
+		return true
+	}
+	if (p.kind == "auth" || p.kind == "control") &&
+		(!installed || p.access.generation != generation) {
+		p.access = accessDraft{}
+		p.clearReview()
+		p.step, p.focus, p.err = "load-error", "ports.retry", locale.T("diagnostic.settings.editChanged")
+		return true
+	}
+	return false
+}
+
+func (p *portsState) discardDraft() {
+	p.open = false
+	p.viewport.SetContent("")
+	p.startConflict = nil
+	p.core = nil
+	p.access = accessDraft{}
+	p.terminal, p.desktop, p.tun = terminalDraft{}, bypassDraft{}, tunDraft{}
+	p.clearReview()
+}
+
+// A delayed click can still refer to the previous screen. Only an
+// uncommitted result can offer another attempt to write.
+func (p *portsState) acceptsAction(id string) bool {
+	if !p.open {
+		return false
+	}
+	if p.startConflict != nil || id == "ports.cancel" {
+		return true
+	}
+	switch p.step {
+	case "review":
+		return id == "ports.back" || id == "ports.apply"
+	case "result":
+		if p.kind == "system" {
+			return id == "bypass.refresh"
+		}
+		return id == "ports.done" || id == "ports.retry" && !p.applied
+	case "load-error":
+		return id == "ports.retry"
+	case "stale":
+		return id == "ports.done"
+	}
+	return id != "ports.back" && id != "ports.apply" && id != "ports.retry"
 }

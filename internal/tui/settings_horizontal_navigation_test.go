@@ -30,25 +30,26 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 
 	t.Run("same row and mouse to keyboard", func(t *testing.T) {
 		m := model(t, 148, 22, "settings.language")
-		m, _ = click(m, findTarget(t, m, "settings.startPage"))
+		m, _ = click(m, findTarget(t, m, "settings.theme"))
 		m, _ = update(m, special(tea.KeyEscape))
-		if findTarget(t, m, "settings.startPage").Y != findTarget(t, m, "settings.allowLAN").Y {
+		if findTarget(t, m, "settings.theme").Y != findTarget(t, m, "runtime-settings").Y {
 			t.Fatal("fixture needs two controls on the same screen row")
 		}
-		m = move(t, m, special(tea.KeyRight), "settings.allowLAN")
+		m = move(t, m, special(tea.KeyRight), "runtime-settings")
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("crossing from a mouse-focused control did not show keyboard focus: %q", row)
 		}
-		m = move(t, m, key("l"), "settings.allowLAN")
-		m = move(t, m, key("h"), "settings.startPage")
+		m = move(t, m, key("l"), "runtime-settings")
+		m = move(t, m, key("h"), "settings.theme")
 		move(t, m, special(tea.KeyLeft), "nav.settings")
 	})
 
 	t.Run("nearest row and upper tie", func(t *testing.T) {
 		m := model(t, 148, 22, "settings.theme")
-		move(t, m, key("l"), "settings.copyProxyAddress")
+		move(t, m, key("l"), "runtime-settings")
 
-		m = model(t, 160, 45, "settings.language")
+		// Start page sits halfway between the tab strip and the first action.
+		m = model(t, 148, 22, "settings.startPage")
 		tab := findTarget(t, m, settingspage.Access.ID())
 		above := tab.Y + tab.H - 1
 		below := findTarget(t, m, "runtime-settings").Y
@@ -59,16 +60,21 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		move(t, m, key("l"), settingspage.Access.ID())
 	})
 
-	t.Run("uninstalled parameter summary has no horizontal destination", func(t *testing.T) {
-		m := model(t, 115, 9, "editor.configure")
+	t.Run("installation is visible and reachable in the right column", func(t *testing.T) {
+		m := model(t, 96, 24, "settings.language")
 		m.snapshot.Installed = false
-		m.revealContentFocus()
 		m.layout()
-		findTarget(t, m, "editor.configure")
-		before := m.scroll
-		m = move(t, m, special(tea.KeyRight), "editor.configure")
-		if m.scroll != before {
-			t.Fatalf("viewport scrolled into a read-only summary: %d → %d", before, m.scroll)
+		install := findTarget(t, m, "install")
+		if install.X <= findTarget(t, m, m.focus).X || m.scroll != 0 ||
+			m.contextHelp() != m.tr("settings.columnsActionHelp", m.tr("settings.chooseLanguage")) {
+			t.Fatalf("missing first-screen install or column hint: %v, scroll %d, %s", install, m.scroll, m.contextHelp())
+		}
+		m = move(t, m, special(tea.KeyRight), "install")
+		m = move(t, m, special(tea.KeyDown), "install")
+		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AboutID)
+		m = move(t, m, special(tea.KeyTab), "install")
+		if m.scroll != 0 {
+			t.Fatalf("reaching installation scrolled the viewport to %d", m.scroll)
 		}
 	})
 
@@ -108,6 +114,7 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		if !m.menu.IsOpen() {
 			t.Fatal("Enter did not open the theme dropdown")
 		}
+		m, _ = update(m, special(tea.KeyHome))
 		saved, initial := m.theme, m.menu.SelectedIndex()
 		m, _ = update(m, key("j"))
 		selected := m.menu.SelectedIndex()
@@ -121,8 +128,8 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 			}
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		m = move(t, m, key("l"), "settings.copyProxyAddress")
-		m = move(t, m, key("h"), "key-hints.toggle")
+		m = move(t, m, key("l"), "runtime-settings")
+		m = move(t, m, key("h"), "settings.theme")
 		move(t, m, key("h"), "nav.settings")
 	})
 }

@@ -24,6 +24,9 @@ func (m *Model) corePageState() (state, label string) {
 	if !m.snapshotReady {
 		return "", ""
 	}
+	if corestatus.Unsupported(m.snapshot) {
+		return "unsupported", m.tr("runtime.management_unavailable")
+	}
 	if !m.snapshot.Installed && m.coreListIdle() {
 		return "uninstalled", m.tr("runtime.status.not_installed")
 	}
@@ -42,13 +45,13 @@ func (m *Model) corePageState() (state, label string) {
 		return "transition", m.tr("dashboard.status.reloading")
 	case "failed":
 		if !m.snapshot.Service.Active {
-			return "stopped", m.tr("runtime.status.failed")
+			return "failed", m.tr("runtime.status.failed")
 		}
 	case "inactive":
 		if !m.snapshot.Service.Active {
 			return "stopped", m.tr("runtime.status.stopped")
 		}
-	case "unknown", "unsupported":
+	case "unknown":
 		label, _ = corestatus.Summary(m.snapshot, m.locale)
 		return "unavailable", label
 	}
@@ -56,12 +59,19 @@ func (m *Model) corePageState() (state, label string) {
 }
 
 func (m *Model) corePageAction() (id, label string) {
+	if m.snapshotStale {
+		return "", ""
+	}
 	state, _ := m.corePageState()
 	switch state {
 	case "uninstalled":
-		return "card.install", m.tr("dashboard.action.install")
-	case "stopped":
-		return "core.start", m.tr("dashboard.action.start")
+		if !m.installPlatformUnavailable() {
+			return "card.install", m.tr("dashboard.action.install")
+		}
+	case "stopped", "failed":
+		if corestatus.ControlIssue(m.snapshot, m.locale) == "" {
+			return "core.start", m.tr("dashboard.action.start")
+		}
 	}
 	return "", ""
 }

@@ -8,37 +8,56 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 )
 
 // Desktop, shell and host each report their own management capability.
 func NetworkCard(o Options, width int) Card {
-	enabled := !o.Busy && !o.StateUnavailable && o.SystemSettings
-	row := func(id, label, value string) settingsRow {
-		return settingsRow{label: o.Locale.T(label), value: value, control: settingsLink, rightAlign: true,
-			actions: []action{{id: id, label: settingsDetailChevron, enabled: enabled}}}
-	}
+	tr, s := o.Locale.T, o.Snapshot
+	network := networkview.View{Snapshot: s, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable}
+	enabled := network.CanConfigure()
 	var rows []settingsRow
-	if o.Snapshot.Installed {
-		rows = append(rows, row("network.terminalDetails", "terminal.title", o.Snapshot.TerminalProxy.Shell))
-	}
-	if o.SystemSettings {
-		rows = append(rows, row("network.systemDetails", "dashboard.field.systemProxy", o.Snapshot.SystemProxy.Desktop))
-	}
-	if o.Snapshot.Installed {
-		scope := "network.tunConfig.requiresSystem"
-		if o.Snapshot.Capabilities.TUN.Supported {
-			scope = "network.tunConfig.scope"
+	for _, detail := range network.Details() {
+		var label, status string
+		switch detail.Kind {
+		case "terminal":
+			label = tr("terminal.title")
+			control := network.TerminalStatus()
+			switch {
+			case control.Message != "" || !network.TerminalSettled():
+				status = control.Label()
+			case s.TerminalDefault:
+				status = tr("settings.network.defaultOn")
+			default:
+				status = tr("settings.network.defaultOff")
+			}
+		case "system":
+			label = tr("dashboard.field.systemProxy")
+			if network.HasDesktop() {
+				status = network.DesktopStatus().Label()
+			} else {
+				status = tr("settings.network.bypassOnly")
+			}
+		case "tun":
+			label = network.TUNLabel()
+			if s.Capabilities.TUN.Supported {
+				status = network.TUNStatus().Label()
+			} else {
+				status = tr("network.tunConfig.requiresSystem")
+			}
 		}
-		rows = append(rows, row("network.tunDetails", "dashboard.network.tun", o.Locale.T(scope)))
+		if o.StateUnavailable {
+			status = tr("dashboard.status.unknown")
+		}
+		rows = append(rows, settingsRow{label: label, control: settingsLink, rightAlign: true,
+			actions: []action{{id: detail.ID, label: status + " " + settingsDetailChevron, enabled: enabled}}})
 	}
 	if len(rows) == 0 {
 		return Card{}
 	}
-	card := settingsSection(o, width, o.Locale.T("dashboard.overview.network"), "", rows)
-	card.Sections = []layout.Region{{ID: "settings.network", W: width, H: len(card.Lines)}}
-	return card
+	return settingsSection(o, width, "settings.network", rows)
 }
+
 func LANAccessSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
 	if !s.AllowLAN {
 		return locale.T("dashboard.control.off")

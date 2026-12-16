@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/preferences"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 const clientPreferenceForm = "client-preference"
@@ -17,58 +18,85 @@ type clientSettingSaved struct {
 	err   error
 }
 
-func (m *Model) openClientSetting(key preferences.ClientSetting) tea.Cmd {
-	if m.busy || m.quitting || m.page != "settings" {
+type clientPreferenceDraft struct {
+	id, invalid string
+	keys        [2]preferences.ClientSetting
+	inputs      [2]textinput.Model
+}
+
+var clientSettings = map[string][2]preferences.ClientSetting{
+	settingspage.SubscriptionsID: {preferences.SubscriptionUserAgent, preferences.SubscriptionTimeout},
+	settingspage.DelayID:         {preferences.ManualDelayEndpoint, preferences.ManualDelayTimeout},
+}
+
+var clientSettingPlaceholders = map[preferences.ClientSetting]string{
+	preferences.SubscriptionUserAgent: preferences.ClientSettings{}.UserAgent(),
+	preferences.SubscriptionTimeout:   strconv.Itoa(preferences.DefaultSubscriptionSeconds),
+	preferences.ManualDelayEndpoint:   preferences.ClientSettings{}.DelayURL(),
+	preferences.ManualDelayTimeout:    strconv.Itoa(preferences.DefaultManualDelaySeconds),
+}
+
+func (m *Model) openClientSetting(id string) tea.Cmd {
+	keys, ok := clientSettings[id]
+	if !ok || m.busy || m.quitting || m.page != "settings" {
 		return nil
 	}
-	m.form, m.failure, m.clientSetting = clientPreferenceForm, "", key
-	m.input.Reset()
-	m.input.EchoMode = textinput.EchoNormal
-	defaults := preferences.ClientSettings{}
-	switch key {
-	case preferences.SubscriptionUserAgent:
-		m.input.Placeholder = defaults.UserAgent()
-	case preferences.SubscriptionTimeout:
-		m.input.Placeholder = strconv.Itoa(defaults.TimeoutSeconds())
-	case preferences.ManualDelayEndpoint:
-		m.input.Placeholder = defaults.DelayURL()
+	d := clientPreferenceDraft{id: id, keys: keys}
+	for i, key := range keys {
+		input := textinput.New()
+		input.CharLimit = 8192
+		input.Placeholder = clientSettingPlaceholders[key]
+		input.SetValue(m.snapshot.ClientSettings.Value(key))
+		d.inputs[i] = input
 	}
-	m.input.SetValue(m.snapshot.ClientSettings.Value(key))
-	return m.focusFormInput(formInputID)
+	m.clientSetting, m.form, m.failure, m.hover = d, clientPreferenceForm, "", ""
+	return m.focusFormInput(string(keys[0]))
+}
+
+func (m *Model) clientEdits() []preferences.ClientEdit {
+	d := &m.clientSetting
+	var edits []preferences.ClientEdit
+	for i, key := range d.keys {
+		if value := d.inputs[i].Value(); value != m.snapshot.ClientSettings.Value(key) {
+			edits = append(edits, preferences.ClientEdit{Key: key, Value: value})
+		}
+	}
+	return edits
 }
 
 func (m *Model) saveClientSetting() tea.Cmd {
-	key, input := m.clientSetting, m.input.Value()
-	next, err := m.snapshot.ClientSettings.With(key, input)
+	edits := m.clientEdits()
+	next, invalid, err := m.snapshot.ClientSettings.Apply(edits...)
 	if err != nil {
-		m.failure = m.localizeError(err)
-		return m.focusFormInput(formInputID)
+		m.failure, m.clientSetting.invalid = m.localizeError(err), string(invalid)
+		return m.focusFormInput(string(invalid))
 	}
 	if next == m.snapshot.ClientSettings {
 		m.closeClientSetting()
 		return nil
 	}
-	ctx := m.newJob("client-preference")
+	ctx := m.newJob(clientPreferenceForm)
 	id, backend := m.id, m.backend
 	return func() tea.Msg {
-		saved, err := backend.SaveClientSetting(ctx, key, input)
+		saved, err := backend.SaveClientSettings(ctx, edits...)
 		return clientSettingSaved{id, saved, err}
 	}
 }
 
 func (m *Model) closeClientSetting() {
-	m.form, m.failure, m.focus = "", "", string(m.clientSetting)
-	m.clientSetting = ""
-	m.input.Reset()
-	m.input.Blur()
+	m.form, m.failure, m.focus, m.hover = "", "", m.clientSetting.id, ""
+	m.clientSetting = clientPreferenceDraft{}
 	m.revealContentFocus()
 }
 
-func (m *Model) acceptClientSetting(v clientSettingSaved) {
+func (v clientSettingSaved) preferenceJobID() uint64 { return v.id }
+
+func (v clientSettingSaved) applyPreference(m *Model) tea.Cmd {
 	if v.err != nil {
-		m.failure = m.localizeError(v.err)
-		return
+		m.failure, m.clientSetting.invalid = m.localizeError(v.err), ""
+		return nil
 	}
 	m.snapshot.ClientSettings = v.value
 	m.closeClientSetting()
+	return nil
 }

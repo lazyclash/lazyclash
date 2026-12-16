@@ -26,11 +26,14 @@ func (m *Model) changeStartPage(page string) tea.Cmd {
 	}, m.spinner.Tick)
 }
 
-func (m *Model) finishStartPageSave(v startPageSavedMsg) {
+func (v startPageSavedMsg) preferenceJobID() uint64 { return v.id }
+
+func (v startPageSavedMsg) applyPreference(m *Model) tea.Cmd {
 	if v.err != nil {
 		m.failure, m.message = m.localizeError(v.err), ""
 	} else {
 		m.startPage = v.page
 		m.message = m.tr("settings.startPageSaved")
 	}
+	return nil
 }

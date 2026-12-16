@@ -5,11 +5,52 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
+
+func TestGeoMaintenanceHintMatchesTheAvailableAction(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, active := range []bool{true, false} {
+			s := settingsTestSnapshot()
+			start, pending := "geo.action.prepare", "geo.action.cancelPreparation"
+			if active {
+				s.Service.Active, s.Service.State = true, "active"
+				start, pending = "geo.action.update", "geo.action.stopWaiting"
+			}
+			m := ready(&fakeBackend{snapshot: s})
+			directionCleanup(t, &m)
+			m.page, m.settings.Tab, m.focus = "settings", settingspage.Resources, settingspage.GeoID
+			m.width, m.height, m.locale = 120, 32, i18n.New(language)
+			m.revealContentFocus()
+			m.layout()
+			check := func(key string) {
+				t.Helper()
+				rows := strings.Split(ansi.Strip(m.screen), "\n")
+				if !m.targetVisible(settingspage.GeoID) || !strings.Contains(rows[len(rows)-1], "Enter "+m.tr(key)) {
+					t.Fatalf("expected GeoData action %q in the footer:\n%s", key, ansi.Strip(m.screen))
+				}
+			}
+			check(start)
+			m, _ = update(m, special(tea.KeyEnter))
+			check(pending)
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.opCtx.Err() == nil {
+				t.Fatal("second activation should cancel the pending request")
+			}
+			m.notification.operation.Key = "refresh"
+			if got := m.contextHelp(); got != m.tr("navigation.hints.busy") {
+				t.Fatalf("unrelated work exposed a GeoData action: %q", got)
+			}
+		}
+	}
+}
 
 func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) {
 	for _, running := range []bool{false, true} {

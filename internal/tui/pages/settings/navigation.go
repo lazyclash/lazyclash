@@ -2,16 +2,26 @@ package settings
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func (o Options) KeyboardTargets(targets []layout.Region) []layout.Region {
-	return slices.DeleteFunc(targets, func(hit layout.Region) bool {
-		return (strings.HasPrefix(hit.ID, "settings.tab.") && hit.ID != o.Tab.ID()) ||
-			(strings.HasPrefix(hit.ID, "settings.appTab.") && hit.ID != o.AppTab.ID())
+	return slices.DeleteFunc(slices.Clone(targets), func(hit layout.Region) bool {
+		return hit.TooltipOnly() || IsTabID(hit.ID) && hit.ID != o.Tab.ID()
 	})
+}
+
+func (o Options) focusColumns(width int) [2][]layout.Region {
+	var columns [2][]layout.Region
+	for _, target := range o.KeyboardTargets(o.Layout(width).Targets) {
+		column := 0
+		if width >= ColumnsMinWidth && target.X >= width/2 {
+			column = 1
+		}
+		columns[column] = append(columns[column], target)
+	}
+	return columns
 }
 
 func (o Options) Move(width int, key string) (layout.Region, bool, bool) {
@@ -31,18 +41,16 @@ func (o Options) Move(width int, key string) (layout.Region, bool, bool) {
 	default:
 		return layout.Region{}, false, false
 	}
-	left, right, leftWidth := o.Columns(width)
-	if dx != 0 && leftWidth == width {
+	if dx != 0 && width < ColumnsMinWidth {
 		return layout.Region{}, false, false
 	}
-	columns := [...][]layout.Region{o.KeyboardTargets(left.Targets), o.KeyboardTargets(right.Targets)}
+	columns := o.focusColumns(width)
 	origins := columns
 	if dx != 0 && o.Busy {
 		// A save can temporarily disable the focused control. Locate its row
 		// in the idle layout, while keeping destinations limited to enabled controls.
 		o.Busy = false
-		left, right, _ := o.Columns(width)
-		origins = [2][]layout.Region{o.KeyboardTargets(left.Targets), o.KeyboardTargets(right.Targets)}
+		origins = o.focusColumns(width)
 	}
 	for c, column := range origins {
 		for i, target := range column {
@@ -78,4 +86,33 @@ func nearestSettingsRow(source layout.Region, candidates []layout.Region) layout
 		}
 	}
 	return nearest
+}
+
+// SectionLink describes the active keyboard path through one rendered card.
+type SectionLink struct {
+	Bounds, First, Focused layout.Region
+}
+
+func (o Options) SectionLinks(width int) []SectionLink {
+	page := o.Layout(width)
+	targets := o.KeyboardTargets(page.Targets)
+	links := make([]SectionLink, 0, len(page.Sections))
+	for _, section := range page.Sections {
+		link := SectionLink{Bounds: section}
+		for _, hit := range targets {
+			if !layout.Overlap(section, hit) {
+				continue
+			}
+			if link.First.ID == "" {
+				link.First = hit
+			}
+			if hit.ID == o.Focus {
+				link.Focused = hit
+			}
+		}
+		if link.First.ID != "" {
+			links = append(links, link)
+		}
+	}
+	return links
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -48,8 +49,8 @@ func (m *Model) handleStartPortResult(v resultMsg, cancelled bool) bool {
 }
 
 func (m *Model) canChooseStartPort() bool {
-	control, _ := corestatus.Switch(m.snapshot, m.locale, "", false, false)
-	return m.snapshotReady && !m.snapshotStale && control.Enabled() && !control.On
+	control, _ := corestatus.Control(m.snapshot, m.locale, "", false, false)
+	return m.snapshotReady && !m.snapshotStale && control.Toggle.Enabled() && !control.Toggle.On
 }
 
 func (m *Model) reconcileStartPort() {
@@ -72,7 +73,8 @@ func (m *Model) startPortDocument(d *wizardDocument) []wizardButton {
 	case "starting":
 		d.line(m.spinner.View() + " " + m.message)
 	case "edit":
-		d.field("ports.mixed", m.tr("network.terminalConfig.port"), &p.mixed, p.focus)
+		d.field("ports.mixed", m.tr("network.terminalConfig.port"), "1–65535", &p.mixed, p.focus)
+		d.space()
 		buttons = []wizardButton{{"ports.back", m.tr("ports.back")}, {"ports.start", m.startPortLabel()}}
 	case "choose":
 		d.line(theme.Render(m.localizeError(p.startConflict.Err), theme.Warning, modalBackground, false))
@@ -87,6 +89,26 @@ func (m *Model) startPortDocument(d *wizardDocument) []wizardButton {
 		}
 	}
 	return buttons
+}
+
+func (m *Model) startPortProposal() (app.RuntimeSettings, bool) {
+	p := &m.ports
+	mixed, err := strconv.Atoi(strings.TrimSpace(p.mixed.Value()))
+	if err != nil || mixed < 1 || mixed > 65535 {
+		return m.invalidPortField("ports.mixed", m.tr("ports.validation.range", m.tr("ports.proxy_port")))
+	}
+	s := p.current
+	s.MixedPort = mixed
+	endpoints := s.ListenerEndpoints()
+	for i, ep := range endpoints {
+		for _, other := range endpoints[:i] {
+			if ep.Conflicts(other) {
+				return m.invalidPortField("ports.mixed", m.tr("ports.validation.distinct"))
+			}
+		}
+	}
+	p.mixed.Err = nil
+	return s, true
 }
 
 func (m *Model) startPortAction(id string) tea.Cmd {
@@ -120,7 +142,7 @@ func (m *Model) startPortAction(id string) tea.Cmd {
 		conflict := p.startConflict
 		port := conflict.SuggestedPort
 		if p.step == "edit" {
-			settings, valid := m.terminalPortProposal()
+			settings, valid := m.startPortProposal()
 			if !valid {
 				return nil
 			}
@@ -130,9 +152,16 @@ func (m *Model) startPortAction(id string) tea.Cmd {
 		}
 		backend := m.backend
 		p.step, p.focus, p.err = "starting", "ports.cancel", ""
-		cmd := m.begin(m.tr("model.service_start"), m.tr("model.service_start_done"), func(ctx context.Context) error {
-			return backend.StartWithPort(ctx, conflict, port)
-		}, notificationOperation{Key: "service.start", Context: m.tr("notification.service.start")})
+		first := !m.snapshot.HasRun
+		cmd := m.beginServiceCommand("start", func(ctx context.Context) (bool, error) {
+			// StartWithPort rechecks that the reviewed installation is still
+			// stopped. A different client may have run and stopped it meanwhile.
+			if first {
+				prefs, err := backend.ReadPreferences(ctx)
+				first = err == nil && !prefs.HasRun
+			}
+			return first, backend.StartWithPort(ctx, conflict, port)
+		})
 		if m.completedInstall != nil {
 			m.completedInstall.startRequest = m.id
 			m.notification.operation.Inline = true

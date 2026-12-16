@@ -221,18 +221,19 @@ func (m *Model) coreMaintenanceActions(d *wizardDocument) {
 	if issue != "" && m.wizard.focus == "remove-core" {
 		m.wizard.focus = "back"
 	}
-	button := func(id, label string, kind components.ButtonKind, disabled bool) layout.Block {
-		options := m.modalButton(id, label, kind, m.wizard.focus).Options
-		options.Disabled = disabled
-		face := layout.Crop(components.Button(label, options), d.width)
+	manual := m.modalButton("manual-install", m.tr("wizard.manual_install"), components.ButtonSecondary, m.wizard.focus)
+	uninstall := m.modalButton("remove-core", m.tr("settings.remove")+"…", components.ButtonDanger, m.wizard.focus)
+	uninstall.Options.Disabled = issue != ""
+	row := components.FitButtons(d.width-1, manual, uninstall)
+	button := func(b components.ButtonSpec) layout.Block {
+		face := layout.Crop(components.Button(b.Label, b.Options), d.width)
 		block := layout.Block{Lines: []string{face}}
-		if !disabled {
-			block.Targets = []layout.Region{{ID: id, W: ansi.StringWidth(face), H: 1}}
+		if !b.Options.Disabled {
+			block.Targets = []layout.Region{{ID: b.ID, W: ansi.StringWidth(face), H: 1}}
 		}
 		return block
 	}
-	change := button("manual-install", m.tr("wizard.manual_install"), components.ButtonSecondary, false)
-	remove := button("remove-core", m.tr("settings.remove")+"…", components.ButtonDanger, issue != "")
+	change, remove := button(row[0]), button(row[1])
 	actions := components.Join(1, change, remove)
 	if ansi.StringWidth(actions.Lines[0]) > d.width {
 		actions = change

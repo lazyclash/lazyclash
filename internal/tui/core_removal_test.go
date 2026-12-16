@@ -56,14 +56,14 @@ func TestCoreRemovalConfirmationNamesInstanceAndDefaultsToCancel(t *testing.T) {
 		scopeKey string
 		effects  []string
 	}{
-		{i18n.English, service.User, "settings.userService", []string{"Mihomo", "service registration", "core settings", "profiles", "preferences"}},
-		{i18n.Chinese, service.System, "settings.systemService", []string{"Mihomo", "服务注册", "内核运行设置", "订阅", "偏好"}},
+		{i18n.English, service.User, "settings.userService", []string{"Mihomo", "service registration", "core settings", "profiles", "general settings"}},
+		{i18n.Chinese, service.System, "settings.systemService", []string{"Mihomo", "服务注册", "内核运行设置", "订阅", "通用设置"}},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			m, b := coreRemovalDetails(t, tc.language, tc.scope)
 			directionCleanup(t, &m)
 			details, _, _ := m.wizardDocument(90)
-			if strings.Contains(ansi.Strip(strings.Join(details.lines, "\n")), "lazyclash uninstall") {
+			if strings.Contains(ansi.Strip(strings.Join(details.lines, "\n")), "lazyclash core uninstall") {
 				t.Fatal("core details point to an unscoped shell command")
 			}
 			for _, size := range [][2]int{{120, 36}, {40, 16}} {

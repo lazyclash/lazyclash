@@ -1,21 +1,34 @@
 package settings
 
+import "github.com/charmbracelet/x/ansi"
+
 const GeoID = "settings.geoMaintenance"
 
-func geoMaintenanceRow(o Options) settingsRow {
+// GeoAction identifies the same operation on the button and in the footer.
+func GeoAction(active, pending bool) string {
+	switch {
+	case active && pending:
+		return "geo.action.stopWaiting"
+	case pending:
+		return "geo.action.cancelPreparation"
+	case active:
+		return "geo.action.update"
+	default:
+		return "geo.action.prepare"
+	}
+}
+
+func geoMaintenanceRow(o Options, width int) settingsRow {
 	s := o.Snapshot.Service
-	key := "geo.action.prepare"
-	if s.Active {
-		key = "geo.action.update"
-	}
-	if o.GeoBusy {
-		key = "geo.action.cancelPreparation"
-		if s.Active {
-			key = "geo.action.stopWaiting"
-		}
-	}
+	pending := o.PendingOperation == GeoID
 	available := s.State == "active" && s.Active || !s.Active && s.PID == 0 && (s.State == "inactive" || s.State == "failed")
-	return settingsRow{label: o.Locale.T(key), control: settingsLink, actions: []action{{
-		id: GeoID, label: settingsDetailChevron, enabled: o.Snapshot.Installed && (o.GeoBusy || !o.Busy && available),
-	}}}
+	label := o.Locale.T(GeoAction(s.Active, pending))
+	enabled := o.Snapshot.Installed && (pending || !o.Busy && available)
+	if ansi.StringWidth(label)+8 > width {
+		// A link can wrap the full action label without clipping the button.
+		return settingsRow{label: label, control: settingsLink,
+			actions: []action{{id: GeoID, label: settingsDetailChevron, enabled: enabled}}}
+	}
+	return settingsRow{label: o.Locale.T("settings.geoGroup"), control: settingsTrailing,
+		actions: []action{{id: GeoID, label: label, enabled: enabled}}}
 }

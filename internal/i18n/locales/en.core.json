@@ -1,5 +1,5 @@
 {
-  "runtime.backend.builtin": "Built-in supervisor",
+  "runtime.backend.builtin": "Built-in Supervisor",
   "runtime.backend.systemd": "systemd",
   "diagnostic.recovery.profileSwitch": "profile switch failed and recovery could not be confirmed: %w",
   "diagnostic.canceled": "context canceled",
@@ -25,8 +25,8 @@
   "model.service_start_done": "Service start completed",
   "model.service_stop_done": "Service stop completed",
   "model.service_restart_done": "Service restart completed",
-  "model.updating_autostart": "Updating service autostart…",
-  "model.autostart_saved": "Service autostart updated",
+  "model.updating_autostart": "Updating autostart…",
+  "model.autostart_saved": "Autostart updated",
   "model.invalid_mode": "Proxy mode must be rule, global or direct",
   "model.applying_mode": "Applying routing mode…",
   "model.mode_saved": "Routing mode saved",

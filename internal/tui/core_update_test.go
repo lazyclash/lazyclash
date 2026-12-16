@@ -103,6 +103,10 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 		t.Fatalf("after saving download settings: page %q, focus %q, modal open %t, method %q, error %q",
 			m.page, m.focus, m.wizard.networkOpen, m.wizard.cfg.Method, m.wizard.err)
 	}
+	// The download preference and core version live in different cards.
+	m, _ = update(m, key("/"))
+	m, _ = update(m, special(tea.KeyEnd))
+	m, _ = update(m, special(tea.KeyEnter))
 	m, cmd := click(m, findTarget(t, m, "install"))
 	if cmd != nil || checks != 0 || upgrades != 0 || !m.wizard.open {
 		t.Fatal("opening management queried or upgraded the core")

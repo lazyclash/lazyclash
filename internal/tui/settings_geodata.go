@@ -22,10 +22,7 @@ func (m *Model) manageGeo() tea.Cmd {
 	}
 	backend, locale, network := m.backend, m.locale, m.wizard.cfg
 	running := m.snapshot.Service.Active
-	label := locale.T("geo.action.prepare")
-	if running {
-		label = locale.T("geo.action.update")
-	}
+	label := locale.T(settingspage.GeoAction(running, false))
 	return m.beginResult(label, func(ctx context.Context) (string, error) {
 		if running {
 			if err := backend.UpdateActiveGeo(ctx); err != nil {

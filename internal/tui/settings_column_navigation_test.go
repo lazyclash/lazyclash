@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,55 +29,71 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		return next
 	}
 
+	downloads, delay := settingspage.SubscriptionsID, settingspage.DelayID
 	t.Run("wide left column", func(t *testing.T) {
-		m := model(t, 160, 45, "settings.theme")
+		m := model(t, 160, 45, "key-hints.toggle")
 		m, _ = click(m, findTarget(t, m, "editor.configure"))
 		m, _ = update(m, special(tea.KeyEscape))
-		m = move(t, m, special(tea.KeyUp), "settings.theme")
+		m = move(t, m, special(tea.KeyUp), "key-hints.toggle")
 		m = move(t, m, key("j"), "editor.configure")
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("keyboard navigation did not restore the editor row's focus arrow: %q", row)
 		}
-		m = move(t, m, special(tea.KeyDown), settingspage.ClientUpdateID)
-		m = move(t, m, key("j"), "install")
-		m = move(t, m, key("j"), "network")
-		m = move(t, m, key("k"), "install")
-		m = move(t, m, key("k"), settingspage.ClientUpdateID)
+		ids := []string{"network", downloads, delay, settingspage.AboutID, "network.terminalDetails", "network.systemDetails", "network.tunDetails"}
+		for _, id := range ids {
+			m = move(t, m, special(tea.KeyDown), id)
+		}
+		for _, id := range slices.Backward(ids[:len(ids)-1]) {
+			m = move(t, m, key("k"), id)
+		}
 		move(t, m, key("k"), "editor.configure")
 	})
 	t.Run("wide top boundaries and global Tab", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
-		m = move(t, m, key("k"), settingspage.AppGeneral.ID())
-		m = move(t, m, key("k"), settingspage.AppGeneral.ID())
-		m = move(t, m, special(tea.KeyTab), "settings.language")
-		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AppGeneral.ID())
-		m.focus = settingspage.ClientUpdateID
+		m = move(t, m, key("k"), "settings.language")
+		m = move(t, m, special(tea.KeyTab), "settings.startPage")
+		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "settings.language")
+		m.focus = delay
+		m = move(t, m, special(tea.KeyTab), settingspage.AboutID)
 		tab := settingspage.Access.ID()
 		m = move(t, m, special(tea.KeyTab), tab)
 		m = move(t, m, special(tea.KeyUp), tab)
-		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.ClientUpdateID)
+		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AboutID)
 	})
-	t.Run("wide Tab groups the update with the general settings", func(t *testing.T) {
-		m := model(t, 160, 45, "editor.configure")
-		m = move(t, m, special(tea.KeyTab), settingspage.ClientUpdateID)
-		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "editor.configure")
+	t.Run("wide Tab follows card reading order", func(t *testing.T) {
+		order := []string{"settings.externalControl", "network.terminalDetails", "network.systemDetails", "network.tunDetails",
+			"install", settingspage.AutostartID, "start"}
+		m := model(t, 160, 45, order[0])
+		for _, id := range order[1:] {
+			m = move(t, m, special(tea.KeyTab), id)
+		}
+		for _, id := range slices.Backward(order[:len(order)-1]) {
+			m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, id)
+		}
 	})
-	t.Run("wide right column skips disabled keepalive times", func(t *testing.T) {
+	t.Run("wide right column keeps TCP details and DNS together", func(t *testing.T) {
 		m := model(t, 160, 45, settingspage.Access.ID())
 		m.settings.Tab, m.focus = settingspage.Network, "settings.tcpKeepAlive"
 		m.snapshot.CoreSettings.DisableKeepAlive = "on"
 		m.layout()
 		m = move(t, m, key("j"), "settings.unifiedDelay")
+		m = move(t, m, key("j"), "settings.dnsOverride")
+		m = move(t, m, key("j"), "settings.storeFakeIP")
+		m = move(t, m, key("k"), "settings.dnsOverride")
+		m = move(t, m, key("k"), "settings.unifiedDelay")
 		move(t, m, key("k"), "settings.tcpKeepAlive")
 	})
 	t.Run("wide right column stops at its boundary", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.externalControl")
-		move(t, m, special(tea.KeyDown), "settings.externalControl")
+		for _, id := range []string{"install", settingspage.AutostartID, "start", "start"} {
+			m = move(t, m, special(tea.KeyDown), id)
+		}
 	})
 	t.Run("narrow crosses cards and reveals focus", func(t *testing.T) {
-		m := model(t, 40, 10, "editor.configure")
+		m := model(t, 40, 10, downloads)
 		before := m.scroll
-		m = move(t, m, special(tea.KeyDown), settingspage.ClientUpdateID)
+		m = move(t, m, special(tea.KeyDown), delay)
+		m = move(t, m, special(tea.KeyDown), settingspage.AboutID)
 		m = move(t, m, special(tea.KeyDown), settingspage.Access.ID())
 		m = move(t, m, key("j"), "runtime-settings")
 		findTarget(t, m, "runtime-settings")
@@ -84,12 +101,14 @@ func TestSettingsColumnNavigation(t *testing.T) {
 			t.Fatalf("focus moved into the next card without scrolling in the short viewport: %d → %d", before, m.scroll)
 		}
 		m = move(t, m, key("k"), settingspage.Access.ID())
-		m = move(t, m, special(tea.KeyUp), settingspage.ClientUpdateID)
-		move(t, m, special(tea.KeyUp), "editor.configure")
+		m = move(t, m, special(tea.KeyUp), settingspage.AboutID)
+		m = move(t, m, special(tea.KeyUp), delay)
+		move(t, m, special(tea.KeyUp), downloads)
 	})
 	t.Run("open controls own their keys", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
 		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyEnd))
 		before := m.menu.SelectedIndex()
 		m, _ = update(m, special(tea.KeyUp))
 		if !m.menu.IsOpen() || m.menu.SelectedIndex() == before || m.focus != "settings.language" {

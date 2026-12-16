@@ -9,14 +9,97 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func TestSettingsHighlightsShareOnlyBlankRows(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	directionCleanup(t, &m)
+	m.page, m.focus, m.width, m.height = "settings", "editor.configure", 160, 45
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
+	m.layout()
+	first, second := findTarget(t, m, m.focus), findTarget(t, m, "network")
+	if second.Y != first.Y+2 {
+		t.Fatal("expected a single gap between controls")
+	}
+	before := m.screen
+	m, _ = update(m, tea.MouseMotionMsg{X: second.X, Y: second.Y})
+	cells := themeViewCells(m)
+	for _, edge := range []struct {
+		y                int
+		glyph, ink, fill string
+	}{
+		{first.Y - 1, "▄", theme.SettingsRowHighlight, theme.Panel},
+		{first.Y + 1, "▄", theme.SettingsRowHover, theme.SettingsRowHighlight},
+		{second.Y + 1, "▀", theme.SettingsRowHover, theme.Panel},
+	} {
+		for x := second.X; x < second.X+second.W; x++ {
+			cell := cells.CellAt(x, edge.y)
+			if cell.Content != edge.glyph {
+				t.Fatalf("wrong half-block at %d,%d: %q", x, edge.y, cell.Content)
+			}
+			expectThemeColor(t, "half-block ink", cell.Style.Fg, edge.ink)
+			expectThemeColor(t, "half-block background", cell.Style.Bg, edge.fill)
+		}
+	}
+	m, _ = update(m, tea.MouseMotionMsg{X: second.X, Y: second.Y + 1})
+	if m.screen != before {
+		t.Fatal("the gap captured hover or left a stale highlight")
+	}
+}
+
+func TestSettingsHoverOnlyStylesTheVisibleControl(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	directionCleanup(t, &m)
+	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settingspage.Resources
+	m.width, m.height, m.noColor, m.colorProfile = 160, 45, false, colorprofile.TrueColor
+	m.layout()
+	idle := themeViewCells(m)
+	for _, id := range []string{"key-hints.toggle", "settings.findProcessMode", "settings.etagSupport", settingspage.AutostartID} {
+		hit := findTarget(t, m, id)
+		check := func(x int, wantHover string) {
+			t.Helper()
+			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
+			if m.hover != wantHover || m.focus != "settings.language" || findTarget(t, m, id) != hit {
+				t.Fatalf("%s at x=%d: hover=%q, want %q, focus=%q", id, x, m.hover, wantHover, m.focus)
+			}
+			cells := themeViewCells(m)
+			for _, sample := range []int{hit.X - 1, hit.X, hit.X + hit.W} {
+				expectThemeColor(t, id, cells.CellAt(sample, hit.Y).Style.Bg, theme.Panel)
+			}
+			// This cell belongs to the rail or the dropdown fill in either state.
+			sample := hit.X + hit.W - 3
+			if changed := !cells.CellAt(sample, hit.Y).Equal(idle.CellAt(sample, hit.Y)); changed != (wantHover == id) {
+				t.Fatalf("%s at x=%d: control changed=%t, hover=%q", id, x, changed, wantHover)
+			}
+		}
+		start := hit.X + components.SelectGutter
+		if hit.Switch {
+			start = hit.X + hit.W - 5
+		}
+		for x := start; x < hit.X+hit.W; x++ {
+			check(x, id)
+		}
+		for _, x := range []int{start - 1, hit.X, hit.X - 1, hit.X + hit.W} {
+			check(x, "")
+		}
+		if id != settingspage.AutostartID {
+			icon := findTarget(t, m, layout.TooltipPrefix+id)
+			check(icon.X-2, "")
+			check(icon.X, icon.ID)
+			expectThemeColor(t, "help icon", themeViewCells(m).CellAt(icon.X, icon.Y).Style.Fg, theme.Accent)
+		}
+	}
+}
 
 func TestSettingsPointerFocus(t *testing.T) {
 	newSettings := func(t *testing.T) Model {
 		t.Helper()
 		m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+		m.snapshot.CoreSettings.GeoAutoUpdate = "on"
 		directionCleanup(t, &m)
 		m.page, m.focus = "settings", "nav.settings"
 		m.width, m.height = 160, 45
@@ -61,7 +144,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m, _ = update(m, special(tea.KeyEscape))
 		checkRow(t, m, id, false)
 		m, _ = update(m, special(tea.KeyTab))
-		checkRow(t, m, "settings.theme", true)
+		checkRow(t, m, "editor.configure", true)
 	})
 	t.Run("dropdown", func(t *testing.T) {
 		m := newSettings(t)
@@ -77,7 +160,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		}
 		checkRow(t, m, id, false)
 		m, _ = update(m, special(tea.KeyTab))
-		checkRow(t, m, "editor.configure", true)
+		checkRow(t, m, "key-hints.toggle", true)
 	})
 	t.Run("proxy ports", func(t *testing.T) {
 		m := newSettings(t)
@@ -133,23 +216,22 @@ func TestSettingsPointerFocus(t *testing.T) {
 		checkTab(settingspage.Network, false)
 		m, _ = update(m, special(tea.KeyRight))
 		checkTab(settingspage.Resources, true)
-		m, _ = update(m, special(tea.KeyLeft))
 		// Selecting a pane while a numeric edit is pending also commits the edit.
-		m, _ = click(m, findTarget(t, m, "settings.keepAliveIdle"))
+		m, _ = click(m, findTarget(t, m, "settings.geoUpdateInterval"))
 		m, _ = update(m, special(tea.KeyEscape))
 		m, _ = update(m, special(tea.KeyEnter))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
-		m, _ = click(m, findTarget(t, m, settingspage.Resources.ID()))
+		m, _ = click(m, findTarget(t, m, settingspage.Network.ID()))
 		if m.settings.Number.ID != "" || !m.busy {
 			t.Fatal("clicking another tab did not submit the pending edit")
 		}
-		checkTab(settingspage.Resources, false)
+		checkTab(settingspage.Network, false)
 	})
 	t.Run("inline number", func(t *testing.T) {
 		m := newSettings(t)
-		m, _ = click(m, findTarget(t, m, settingspage.Network.ID()))
-		const id = "settings.keepAliveIdle"
+		m, _ = click(m, findTarget(t, m, settingspage.Resources.ID()))
+		const id = "settings.geoUpdateInterval"
 		m, _ = click(m, findTarget(t, m, id))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
@@ -162,6 +244,6 @@ func TestSettingsPointerFocus(t *testing.T) {
 		}
 		checkRow(t, m, id, false)
 		m, _ = update(m, special(tea.KeyTab))
-		checkRow(t, m, "settings.keepAliveInterval", true)
+		checkRow(t, m, "settings.geodataLoader", true)
 	})
 }
