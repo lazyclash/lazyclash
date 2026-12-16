@@ -30,7 +30,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 	assertRows := func(removed bool) {
 		t.Helper()
 		c := &m.profileDialogs.customization
-		rows := c.rules()
+		rows := c.Rules()
 		if len(rows) != 7 || rows[0].Text != head || rows[len(rows)-1].Text != tail ||
 			rows[firstIndex].Text != repeated || rows[secondIndex].Text != repeated || rows[thirdIndex].Text != repeated ||
 			rows[firstIndex].Removed != removed || rows[secondIndex].Removed != removed || rows[thirdIndex].Removed != removed {
@@ -41,7 +41,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 			count = 0
 		}
 		got := 0
-		for _, row := range c.draft.View.Rules {
+		for _, row := range c.Draft.View.Rules {
 			if row.Text == repeated {
 				got++
 			}
@@ -54,10 +54,10 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 	m, cmd := click(m, findTarget(t, m, incrementalRuleActionID("remove", secondIndex)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	assertRows(true)
-	if got := m.profileDialogs.customization.draft.Edits.Rules.Remove; !slices.Equal(got, []string{repeated}) {
+	if got := m.profileDialogs.customization.Draft.Edits.Rules.Remove; !slices.Equal(got, []string{repeated}) {
 		t.Fatalf("clicking an occurrence should record one exact-text removal: %+v", got)
 	}
-	if m.profileDialogs.customization.page.selected != secondIndex {
+	if m.profileDialogs.customization.Page.Selected != secondIndex {
 		t.Fatal("deleting a source rule moved selection away from its editor row")
 	}
 	if hasAction(m.targets, incrementalRuleActionID("remove", secondIndex)) || hasAction(m.targets, incrementalRuleActionID("relocate", secondIndex)) {
@@ -72,13 +72,13 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 	m, _ = update(m, special(tea.KeyEnter)) // Filter -> list.
 	m, _ = update(m, special(tea.KeyDown))  // Filter changes select the first match.
 	m, _ = update(m, special(tea.KeyTab))   // List -> selected removed occurrence's restore action.
-	if got := m.profileDialogs.customization.page.focus; got != incrementalRuleActionID("restore", secondIndex) {
+	if got := m.profileDialogs.customization.Page.Focus; got != incrementalRuleActionID("restore", secondIndex) {
 		t.Fatalf("Tab should focus restore for occurrence two: %q", got)
 	}
 	m, cmd = update(m, special(tea.KeyEnter))
 	m = acceptCustomizationFixture(t, m, cmd)
 	assertRows(false)
-	staged := m.profileDialogs.customization.draft.Edits.Rules
+	staged := m.profileDialogs.customization.Draft.Edits.Rules
 	if len(staged.Remove) != 0 || !slices.Equal(staged.Prepend, []string{head}) || !slices.Equal(staged.Append, []string{tail}) {
 		t.Fatalf("restoring the text group disturbed its surrounding edits: %+v", staged)
 	}
@@ -115,14 +115,26 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 			}
 			row := findTarget(t, m, customizationAction(index))
 			m, _ = click(m, row)
+			m, _ = update(m, tea.MouseMotionMsg{})
+			if screen := themeViewCells(m); screen.CellAt(row.X, row.Y).Content == "›" {
+				t.Fatal("click left a keyboard marker on the original rule")
+			}
+			m, _ = update(m, special(tea.KeyEnd))
 			checkRow("before delete", palette.selected, "›")
 			m, cmd := click(m, findTarget(t, m, incrementalRuleActionID("remove", index)))
 			m = acceptCustomizationFixture(t, m, cmd)
-			checkRow("clicked delete", palette.red, "›")
+			row = findTarget(t, m, customizationAction(index))
+			clicked := themeViewCells(m)
+			expectThemeColor(t, "clicked delete", clicked.CellAt(row.X+5, row.Y).Style.Bg, palette.red)
+			if clicked.CellAt(row.X, row.Y).Content == "›" {
+				t.Fatal("draft update left a keyboard marker on the deleted rule")
+			}
+			m, _ = update(m, special(tea.KeyEnd))
+			checkRow("focused deleted rule", palette.red, "›")
 
 			row = findTarget(t, m, customizationAction(index))
 			m, _ = update(m, tea.MouseWheelMsg{X: row.X + 2, Y: row.Y, Button: tea.MouseWheelUp})
-			if m.profileDialogs.customization.page.selected != 0 {
+			if m.profileDialogs.customization.Page.Selected != 0 {
 				t.Fatal("wheel should select the previous rule")
 			}
 			row = findTarget(t, m, customizationAction(index))

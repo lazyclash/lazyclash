@@ -63,7 +63,7 @@ func (m *Model) activeYAMLClipboardEditor() *yamlEditor {
 		}
 	case customizationForm:
 		c := &m.profileDialogs.customization
-		if c.incrementalPage() && c.incremental.mode == incrementalYAMLMode && c.draft.Token != "" && c.page.focus == incrementalYAMLText {
+		if c.IncrementalPage() && c.incremental.mode == incrementalYAMLMode && c.Draft.Token != "" && c.Page.Focus == incrementalYAMLText {
 			editor, textID = &c.incremental.yaml, incrementalYAMLText
 		}
 	}
@@ -79,7 +79,7 @@ func (m *Model) activeYAMLClipboardEditor() *yamlEditor {
 
 func (m *Model) yamlClipboardContext() string {
 	if m.form == customizationForm {
-		return m.profileDialogs.customization.draft.Token
+		return m.profileDialogs.customization.Draft.Token
 	}
 	return m.name
 }

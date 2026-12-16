@@ -25,7 +25,7 @@ func TestWorkspaceIncrementalPreviewShowsOnlySavedDocument(t *testing.T) {
 			c := &m.profileDialogs.customization
 			want := []string{"# rule note", "# proxy note", "暂无代理组改动"}[i]
 			plain := ansi.Strip(m.View().Content)
-			if !c.incrementalPreview() || !strings.Contains(plain, want) || strings.Contains(plain, "proxy-groups:") ||
+			if !c.IncrementalPreview() || !strings.Contains(plain, want) || strings.Contains(plain, "proxy-groups:") ||
 				hasAction(m.targets, customizationPreviewPrefix+"source") || hasAction(m.targets, incrementalYAMLTab) ||
 				hasAction(m.targets, customDocument) != (i != 2) || !hasAction(m.targets, customIncrementalEdit) {
 				t.Fatalf("width %d: %s did not show only its document or empty state:\n%s", width, kind, plain)
@@ -36,7 +36,7 @@ func TestWorkspaceIncrementalPreviewShowsOnlySavedDocument(t *testing.T) {
 			}
 			lines := strings.Split(plain, "\n")
 			if width >= customizationWideWidth {
-				previewTop := findTarget(t, m, customBack).Y
+				previewTop := findTarget(t, m, customBack).Y - 1 // Only the rail has a top spacer.
 				if i != 2 && (findTarget(t, m, customDocument).Y != previewTop || !strings.Contains(lines[previewTop], want)) {
 					t.Fatal("wide preview did not reclaim the caption row:", lines[previewTop])
 				}
@@ -55,17 +55,17 @@ func TestWorkspaceIncrementalPreviewShowsOnlySavedDocument(t *testing.T) {
 				t.Fatal("empty state presented placeholders as saved YAML")
 			}
 			m, _ = click(m, findTarget(t, m, customIncrementalEdit))
-			if c := m.profileDialogs.customization; c.page.name != kind || c.direct ||
+			if c := m.profileDialogs.customization; c.Page.Name != kind || c.Direct ||
 				!strings.Contains(ansi.Strip(m.View().Content), "编辑"+label) || !hasAction(m.targets, incrementalYAMLTab) {
-				t.Fatal("edit did not open the existing editor with its edit title and YAML tab", c.page.name)
+				t.Fatal("edit did not open the existing editor with its edit title and YAML tab", c.Page.Name)
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if c := m.profileDialogs.customization; !c.incrementalPreview() || c.page.focus != customIncrementalEdit || b.saveCount != 0 {
+			if c := m.profileDialogs.customization; !c.IncrementalPreview() || c.Page.Focus != customIncrementalEdit || b.saveCount != 0 {
 				t.Fatal("cancel did not return to original edit action")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if c := m.profileDialogs.customization; c.page.name != "hub" || c.page.focus != id {
-				t.Fatal("back lost the selected row", c.page)
+			if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != id {
+				t.Fatal("back lost the selected row", c.Page)
 			}
 		}
 	}
@@ -79,20 +79,20 @@ func TestWorkspaceNarrowKeyboardSelectsButDoesNotOpenUntilEnter(t *testing.T) {
 		m, _ = update(m, special(tea.KeyDown))
 	}
 	groups := customizationAction(4)
-	if c := m.profileDialogs.customization; c.page.name != "hub" || c.page.focus != groups {
+	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != groups {
 		t.Fatal("arrow navigation should select and scroll without opening a detail")
 	}
 	findTarget(t, m, groups)
 	m, _ = update(m, special(tea.KeySpace))
-	if m.profileDialogs.customization.page.name != "hub" {
+	if m.profileDialogs.customization.Page.Name != "hub" {
 		t.Fatal("space opened the compact list selection")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.profileDialogs.customization.page.name != "delta-groups" || hasAction(m.targets, groups) {
+	if m.profileDialogs.customization.Page.Name != "delta-groups" || hasAction(m.targets, groups) {
 		t.Fatal("Enter did not open single-pane groups preview")
 	}
 	m, _ = click(m, findTarget(t, m, customBack))
-	if m.profileDialogs.customization.page.focus != groups {
+	if m.profileDialogs.customization.Page.Focus != groups {
 		t.Fatal("back lost focus")
 	}
 	findTarget(t, m, groups)
@@ -120,10 +120,10 @@ func TestWorkspaceIncrementalSaveRefreshesRawYAMLAndRetainsScroll(t *testing.T) 
 	m, cmd = update(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
-	if c.page.name != "delta-rules" || c.page.focus != customIncrementalEdit || b.saveCount != 1 ||
-		c.savedIncrementalYAML() != edited || c.inline.view.YOffset() != before ||
+	if c.Page.Name != "delta-rules" || c.Page.Focus != customIncrementalEdit || b.saveCount != 1 ||
+		c.SavedIncrementalYAML() != edited || c.inline.view.YOffset() != before ||
 		!strings.Contains(ansi.Strip(m.View().Content), "# saved updated") {
-		t.Fatalf("saved bytes, returned focus or scroll lost: page=%+v saves=%d scroll=%d want=%d", c.page, b.saveCount, c.inline.view.YOffset(), before)
+		t.Fatalf("saved bytes, returned focus or scroll lost: page=%+v saves=%d scroll=%d want=%d", c.Page, b.saveCount, c.inline.view.YOffset(), before)
 	}
 }
 
@@ -133,11 +133,11 @@ func TestWorkspaceNarrowAggregateRetainsTabAndFocus(t *testing.T) {
 	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diff"))
 	m, _ = click(m, findTarget(t, m, customDocument))
 	m, _ = update(m, special(tea.KeyEscape))
-	if c := m.profileDialogs.customization; c.page.name != "hub" || c.page.focus != customizationRailPreview {
+	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != customizationRailPreview {
 		t.Fatal("return from config preview lost the configuration row")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if c := m.profileDialogs.customization; c.page.name != "preview" || c.page.focus != customDocument || c.previewTab != "diff" {
+	if c := m.profileDialogs.customization; c.Page.Name != "preview" || c.Page.Focus != customDocument || c.PreviewTab != "diff" {
 		t.Fatal("config preview forgot its previously viewed tab and document focus")
 	}
 }

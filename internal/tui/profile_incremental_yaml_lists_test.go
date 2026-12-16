@@ -49,8 +49,8 @@ func TestAdvancedEditorShowsEmptyOperationsInGeneratedTemplate(t *testing.T) {
 			m, cmd := click(m, otherIncrementalModeTab(t, m))
 			m = acceptCustomizationFixture(t, m, cmd)
 			c = &m.profileDialogs.customization
-			after, err := mihomo.EncodeConfigEdits(c.draft.Edits)
-			if err != nil || !bytes.Equal(before, after) || !c.dirty || backend.saveCount != 0 {
+			after, err := mihomo.EncodeConfigEdits(c.Draft.Edits)
+			if err != nil || !bytes.Equal(before, after) || !c.Dirty || backend.saveCount != 0 {
 				t.Fatalf("omitting empty lists is an authored text change but not a semantic recipe change: %s %v", after, err)
 			}
 		})

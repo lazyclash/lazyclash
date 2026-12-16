@@ -10,16 +10,31 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
-
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+type customizationComparison struct {
+	before, after map[string]any
+}
+
+func compareCustomization(source, effective []byte) customizationComparison {
+	before, err := mihomo.ConfigDiffFields(source)
+	if err != nil {
+		return customizationComparison{}
+	}
+	after, err := mihomo.ConfigDiffFields(effective)
+	if err != nil {
+		return customizationComparison{}
+	}
+	return customizationComparison{before, after}
+}
+
 // Compare canonical YAML by top-level field. This omits pure formatting
 // changes and keeps changed sections readable when large lists share edges.
-func customizationDiff(source, effective []byte, empty, ruleLimitNotice string) string {
-	var before, after map[string]any
-	if yaml.Unmarshal(source, &before) != nil || yaml.Unmarshal(effective, &after) != nil {
+func (diff customizationComparison) raw(empty, ruleLimitNotice string) string {
+	before, after := diff.before, diff.after
+	if before == nil {
 		return ""
 	}
 	var out strings.Builder
@@ -84,13 +99,12 @@ type customizationDiffPreview struct {
 	ruleLimitNotice string
 }
 
-func compactCustomizationDiff(source, effective []byte, empty, ruleLimitNotice string) (string, map[int]compactDiffReplacement) {
-	var before, after map[string]any
-	if yaml.Unmarshal(source, &before) != nil || yaml.Unmarshal(effective, &after) != nil {
+func (diff customizationComparison) compact(empty, ruleLimitNotice string) (string, map[int]compactDiffReplacement) {
+	if diff.before == nil {
 		return "", nil
 	}
 	preview := customizationDiffPreview{replacements: make(map[int]compactDiffReplacement), ruleLimitNotice: ruleLimitNotice}
-	preview.mapping("", before, after)
+	preview.mapping("", diff.before, diff.after)
 	if preview.out.Len() == 0 {
 		return empty, nil
 	}
@@ -98,7 +112,11 @@ func compactCustomizationDiff(source, effective []byte, empty, ruleLimitNotice s
 }
 
 func (p *customizationDiffPreview) mapping(prefix string, before, after map[string]any) {
-	for _, key := range customizationDiffKeys(before, after) {
+	p.fields(prefix, before, after, customizationDiffKeys(before, after))
+}
+
+func (p *customizationDiffPreview) fields(prefix string, before, after map[string]any, keys []string) {
+	for _, key := range keys {
 		left, hadLeft := before[key]
 		right, hadRight := after[key]
 		if hadLeft && hadRight && reflect.DeepEqual(left, right) {
@@ -111,6 +129,10 @@ func (p *customizationDiffPreview) mapping(prefix string, before, after map[stri
 			}
 		}
 		path := prefix + customizationDiffKey(key)
+		if names, old, next := mihomo.MatchDNSPolicyFields(left, right); names != nil {
+			p.fields(path+".", old, next, names)
+			continue
+		}
 		leftMap, leftIsMap := left.(map[string]any)
 		rightMap, rightIsMap := right.(map[string]any)
 		if (leftIsMap || !hadLeft) && (rightIsMap || !hadRight) && len(leftMap)+len(rightMap) > 0 {

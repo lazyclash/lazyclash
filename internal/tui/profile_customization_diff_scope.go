@@ -37,7 +37,7 @@ func workspaceDiffScopeID(id string) bool {
 
 func (m *Model) workspaceDiffShown() bool {
 	c := &m.profileDialogs.customization
-	return c.aggregatePreview(m.customizationWide()) && c.previewTab == "diff" && c.draft.Token != ""
+	return c.AggregatePreview(m.customizationWide()) && c.PreviewTab == "diff" && c.Draft.Token != ""
 }
 
 func (m *Model) workspaceDiffScopeControl(short bool) components.Segmented {
@@ -50,12 +50,12 @@ func (m *Model) workspaceDiffScopeControl(short bool) components.Segmented {
 	if short {
 		suffix = "_short"
 	}
-	return components.Segmented{
+	return components.Segmented{Shape: m.controlShape(), Surface: modalBackground,
 		Items: []components.Segment{
 			{ID: customizationDiffLocal, Label: m.tr("customization.workspace.diff_local" + suffix)},
 			{ID: customizationDiffAll, Label: m.tr("customization.workspace.diff_all" + suffix)},
 		},
-		Selected: selected, Focused: c.page.focus, Hovered: m.hover,
+		Selected: selected, PointerFocus: m.dialogPointer, Focused: c.Page.Focus, Hovered: m.hover,
 		Disabled: m.busy, Plain: m.buttonPlain(),
 	}
 }
@@ -63,14 +63,14 @@ func (m *Model) workspaceDiffScopeControl(short bool) components.Segmented {
 func (m *Model) loadWorkspaceLocalDiff() tea.Cmd {
 	c := &m.profileDialogs.customization
 	if m.form != customizationForm || m.busy || m.quitting || !m.workspaceDiffShown() ||
-		c.fullDiff || c.localDiff.request != nil || len(c.draft.Effective) == 0 {
+		c.fullDiff || c.localDiff.request != nil || len(c.Draft.Effective) == 0 {
 		return nil
 	}
 	backend, ok := m.backend.(customizationBackend)
 	if !ok {
 		return nil
 	}
-	request, draft := new(byte), c.draft
+	request, draft := new(byte), c.Draft
 	ctx, cancel := context.WithTimeout(m.ctx, 8*time.Second)
 	c.localDiff = workspaceLocalDiff{request: request, cancel: cancel}
 	return func() tea.Msg {
@@ -92,13 +92,13 @@ func (m *Model) acceptWorkspaceLocalDiff(msg workspaceLocalDiff) {
 
 func (m *Model) workspaceDiffInputs() (before, after []byte, err error, available bool) {
 	c := &m.profileDialogs.customization
-	if len(c.draft.Effective) == 0 {
+	if len(c.Draft.Effective) == 0 {
 		return nil, nil, nil, false
 	}
 	if c.fullDiff {
-		return c.draft.Source, c.draft.Effective, nil, true
+		return c.Draft.Source, c.Draft.Effective, nil, true
 	}
-	return c.localDiff.before, c.draft.Effective, c.localDiff.err, c.localDiff.ready && c.localDiff.err == nil
+	return c.localDiff.before, c.Draft.Effective, c.localDiff.err, c.localDiff.ready && c.localDiff.err == nil
 }
 
 func (m *Model) workspaceDiffInline() runtimeConfigViewer {
@@ -113,7 +113,7 @@ func (m *Model) workspaceDiffInline() runtimeConfigViewer {
 	case len(before)+len(after) > 384<<10:
 		return plainWorkspaceViewport(m.tr("customization.workspace.large_diff"))
 	default:
-		diff, changes := compactCustomizationDiff(before, after, m.tr("customization.no_diff"), m.tr("customization.rule_diff_limit"))
+		diff, changes := compareCustomization(before, after).compact(m.tr("customization.no_diff"), m.tr("customization.rule_diff_limit"))
 		return newCompactRuntimeDiffViewer(m.workspaceInlineText(diff), changes)
 	}
 }

@@ -165,7 +165,7 @@ func TestInlineYAMLOverrideExternalDraftAndValidatedSave(t *testing.T) {
 			b.err = nil
 			m, cmd = click(m, findTarget(t, m, profileEditorSave))
 			m, reload := update(m, profileJobResult(t, cmd))
-			if m.form != customizationForm || m.profileDialogs.customization.page.focus != customOverrideEdit ||
+			if m.form != customizationForm || m.profileDialogs.customization.Page.Focus != customOverrideEdit ||
 				b.writes != 2 || b.docID != id || string(b.written) != external {
 				t.Fatal("explicit Save didn't submit the complete draft to the right scope")
 			}
@@ -222,7 +222,7 @@ func TestCancelOverrideAfterExternalImportNeverWrites(t *testing.T) {
 	m = editOverrideExternallyForTest(t, m, "log-level: info\n", "log-level: debug\n", false)
 	m, _ = click(m, findTarget(t, m, profileEditorCancel))
 	m, _ = click(m, findTarget(t, m, profileEditorDiscard))
-	if m.form != customizationForm || m.profileDialogs.customization.page.focus != customOverrideEdit ||
+	if m.form != customizationForm || m.profileDialogs.customization.Page.Focus != customOverrideEdit ||
 		b.writes != 0 || string(b.saved.ProfileOverride) != "log-level: info\n" {
 		t.Fatal("discard did not return without persisting the imported draft")
 	}
@@ -269,6 +269,7 @@ func TestOverrideExternalGlyphFollowsSharedYAMLTools(t *testing.T) {
 					t.Fatalf("Tab skipped %s and focused %s", id, got)
 				}
 			}
+			m = finishFocusTooltip(t, m)
 			if m.tooltip.open != profileEditorExternal || m.tooltipFocus() != profileEditorExternal ||
 				!strings.Contains(ansi.Strip(m.screen), "外部编辑") || m.tooltip.bounds.Y+m.tooltip.bounds.H != ext.Y {
 				t.Fatal("keyboard focus did not open the localized tooltip immediately above the tool")
@@ -364,7 +365,7 @@ func TestLocalOverrideStatusKeepsDisabledDistinctFromConfigured(t *testing.T) {
 		for _, enabled := range []bool{true, false} {
 			m, b := openPopulatedOverrideScopeFixture(t, i18n.Chinese, width, 24)
 			c := &m.profileDialogs.customization
-			c.draft.ProfileOverrideEnabled = enabled
+			c.Draft.ProfileOverrideEnabled = enabled
 			m.layout()
 			m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
 			want := "已配置"

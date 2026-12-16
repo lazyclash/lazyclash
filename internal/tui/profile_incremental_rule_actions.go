@@ -27,7 +27,7 @@ func parseIncrementalRuleActionID(id string) (action string, index int, ok bool)
 }
 
 func (c customizationEditor) incrementalRuleActionsVisible() bool {
-	return c.page.name == "rules" && c.incremental.mode == incrementalFormMode && c.draft.Token != ""
+	return c.Page.Name == "rules" && c.incremental.mode == incrementalFormMode && c.Draft.Token != ""
 }
 
 // Tab exposes the visible buttons of the current rule after the list itself.
@@ -38,7 +38,7 @@ func (m *Model) incrementalRuleFocusOrder(ids []string) []string {
 		return ids
 	}
 	for _, hit := range m.targets {
-		if _, index, ok := parseIncrementalRuleActionID(hit.ID); ok && index == c.page.selected {
+		if _, index, ok := parseIncrementalRuleActionID(hit.ID); ok && index == c.Page.Selected {
 			ids = append(ids, hit.ID)
 		}
 	}
@@ -48,10 +48,10 @@ func (m *Model) incrementalRuleFocusOrder(ids []string) []string {
 func (m *Model) applyIncrementalRuleAction(action string, index int) tea.Cmd {
 	c := &m.profileDialogs.customization
 	if !c.incrementalRuleActionsVisible() || m.busy || m.quitting ||
-		index < 0 || index >= len(c.rules()) || !slices.Contains(m.filteredIncrementalRows(), index) {
+		index < 0 || index >= len(c.Rules()) || !slices.Contains(m.filteredIncrementalRows(), index) {
 		return nil
 	}
-	rule := c.rules()[index]
+	rule := c.Rules()[index]
 	switch action {
 	case "relocate":
 		if rule.Removed || rule.Source != mihomo.EditSourceCustom || rule.Position != mihomo.RulePrepend && rule.Position != mihomo.RuleAppend {
@@ -68,8 +68,8 @@ func (m *Model) applyIncrementalRuleAction(action string, index int) tea.Cmd {
 	default:
 		return nil
 	}
-	c.rule = rule
-	c.page.selected = index
+	c.Rule = rule
+	c.Page.Selected = index
 	m.hover, m.failure = "", ""
 	m.focusIncremental(customList)
 	cmd := m.editCustomizationRules(action, nil)
@@ -77,8 +77,8 @@ func (m *Model) applyIncrementalRuleAction(action string, index int) tea.Cmd {
 		c.incremental.addCount = 1
 		c.incremental.addPrepend = rule.Position == mihomo.RuleAppend
 	}
-	if cmd != nil && action == "remove" && rule.Source == mihomo.EditSourceCustom && index == len(c.rules())-1 {
-		c.page.selected = max(0, index-1)
+	if cmd != nil && action == "remove" && rule.Source == mihomo.EditSourceCustom && index == len(c.Rules())-1 {
+		c.Page.Selected = max(0, index-1)
 	}
 	return cmd
 }

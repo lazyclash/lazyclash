@@ -9,76 +9,109 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
-
-func TestWorkspaceCountsAuthoredOperationsBeforeMatching(t *testing.T) {
-	const base = "rules: ['DOMAIN,repeated.invalid,DIRECT', 'DOMAIN,repeated.invalid,DIRECT', 'DOMAIN,repeated.invalid,DIRECT', 'MATCH,DIRECT']\n"
-	docs := profile.Customization{
-		Rules:   "# note\nappend: ['DOMAIN,append.invalid,DIRECT']\nprepend: ['DOMAIN,prepend.invalid,DIRECT']\nremove: ['DOMAIN,repeated.invalid,DIRECT','DOMAIN,missing.invalid,DIRECT']\n",
-		Proxies: "prepend: [{name: A, type: direct}]\nremove: [absent]\n",
-		Groups:  "append: [{name: G, type: select, proxies: [A, DIRECT]}]\n",
-	}
-	want := [3]workspaceOperationCount{{added: 2, removed: 2}, {added: 1, removed: 1}, {added: 1}}
-	if got := savedWorkspaceOperationCounts(docs); got != want {
-		t.Fatalf("counts = %+v, want %+v", got, want)
-	}
-	// The authored removed count is still two, independent of three matches
-	// in the source and the unmatched removal of missing.invalid.
-	rules, err := mihomo.DecodeRuleEditorYAML([]byte(docs.Rules))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, view, err := mihomo.BuildWithReport(mihomo.BuildOptions{Base: []byte(base), Edits: mihomo.ConfigEdits{Rules: rules}, Secret: "fixture"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	matches := 0
-	for _, row := range view.RuleEditorRows {
-		if row.Removed {
-			matches++
-		}
-	}
-	if matches != 3 || want[0].removed == matches {
-		t.Fatalf("fixture must separate saved declarations from matched removals, got %d matches", matches)
-	}
-
-	unreadable := savedWorkspaceOperationCounts(profile.Customization{
-		Rules: "remove: [unterminated", Proxies: "# comment only\n", Groups: "remove: [12]\n",
-	})
-	if !unreadable[0].unavailable || unreadable[1] != (workspaceOperationCount{}) || !unreadable[2].unavailable {
-		t.Fatalf("malformed files and genuine zero counts were confused: %+v", unreadable)
-	}
-}
 
 func TestWorkspaceBadgeDoesNotTruncateLabelOrPartialCounts(t *testing.T) {
 	m, _ := customizationFixtureModel(t)
 	m.locale = i18n.New(i18n.Chinese)
 	const label = "代理组" // Six display cells.
-	both := workspaceOperationCount{added: 10, removed: 2}
+	both := profilepage.OverrideCount{Added: 10, Removed: 2}
 	for _, tc := range []struct {
 		name  string
-		count workspaceOperationCount
+		count profilepage.OverrideCount
 		width int
 		want  string
 	}{
 		{"fits", both, 13, "+10 −2"},
 		{"one short", both, 12, ""},
-		{"addition", workspaceOperationCount{added: 10}, 10, "+10"},
-		{"removal", workspaceOperationCount{removed: 2}, 9, "−2"},
-		{"zero", workspaceOperationCount{}, 20, ""},
-		{"error", workspaceOperationCount{unavailable: true}, 20, "计数不可用"},
-		{"compact error", workspaceOperationCount{unavailable: true}, 8, "!"},
+		{"addition", profilepage.OverrideCount{Added: 10}, 10, "+10"},
+		{"removal", profilepage.OverrideCount{Removed: 2}, 9, "−2"},
+		{"zero", profilepage.OverrideCount{}, 20, ""},
+		{"error", profilepage.OverrideCount{Unavailable: true}, 20, "计数不可用"},
+		{"compact error", profilepage.OverrideCount{Unavailable: true}, 8, "!"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ansi.Strip(m.workspaceOperationNote(tc.count, label, theme.GridCardBackground, tc.width)); got != tc.want {
 				t.Fatalf("badge=%q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestWorkspaceRailSeparatesCurrentFocusAndHover(t *testing.T) {
+	m, b := customizationFixtureModel(t)
+	m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
+	m, _ = update(m, tea.WindowSizeMsg{Width: 132, Height: 38})
+	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+	m, _ = update(m, special(tea.KeyTab))
+	preview := findTarget(t, m, customizationRailPreview)
+	local := findTarget(t, m, customizationAction(workspaceProfileItem))
+	rules := findTarget(t, m, customizationAction(workspaceRulesItem))
+	nodes := findTarget(t, m, customizationAction(workspaceProxiesItem))
+	m, _ = update(m, tea.MouseMotionMsg{X: rules.X + 5, Y: rules.Y})
+	screen := themeViewCells(m)
+	for _, tc := range []struct {
+		hit layout.Region
+		bg  string
+	}{
+		{preview, theme.ModalRowSelected}, {local, theme.ModalRowHighlight},
+		{rules, theme.ModalRowHover}, {nodes, modalBackground},
+	} {
+		if tc.hit.H != 1 {
+			t.Fatalf("decoration expanded a navigation target: %+v", tc.hit)
+		}
+		expectThemeColor(t, tc.hit.ID, screen.CellAt(tc.hit.X, tc.hit.Y).Style.Bg, tc.bg)
+	}
+	if screen.CellAt(preview.X, preview.Y-1).Content != "▄" || screen.CellAt(preview.X, preview.Y+1).Content != "▀" ||
+		screen.CellAt(local.X+1, local.Y).Content != "›" || rules.Y != local.Y+2 {
+		t.Fatal("preview edges, keyboard marker or spacing missing")
+	}
+	shared := screen.CellAt(rules.X, rules.Y-1)
+	if shared.Content != "▄" {
+		t.Fatal("adjacent highlights did not share the spacer")
+	}
+	expectThemeColor(t, "upper half", shared.Style.Bg, theme.ModalRowHighlight)
+	expectThemeColor(t, "lower half", shared.Style.Fg, theme.ModalRowHover)
+	m, _ = update(m, tea.MouseClickMsg{X: rules.X + 5, Y: rules.Y - 1, Button: tea.MouseLeft})
+	if page := m.profileDialogs.customization.Page; page.Name != "hub" || page.Focus != local.ID {
+		t.Fatal("clicking a decorative half row changed the preview or focus")
+	}
+	m, _ = click(m, rules)
+	if m.profileDialogs.customization.Page.Name != "delta-rules" {
+		t.Fatal("click on the row did not select its preview")
+	}
+}
+
+func TestWorkspaceRailKeepsFocusAcrossCompactAndScrolledLayouts(t *testing.T) {
+	m, b := customizationFixtureModel(t)
+	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
+	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+	local := findTarget(t, m, customizationAction(workspaceProfileItem))
+	rules := findTarget(t, m, customizationAction(workspaceRulesItem))
+	if rules.Y != local.Y+1 {
+		t.Fatal("short rail should have consecutive entries")
+	}
+	m, _ = update(m, tea.MouseMotionMsg{X: rules.X + 5, Y: rules.Y})
+	m, _ = update(m, tea.MouseWheelMsg{X: rules.X + 5, Y: rules.Y, Button: tea.MouseWheelDown})
+	if m.hover != "" || m.profileDialogs.customization.Page.Focus != local.ID {
+		t.Fatal("wheel navigation kept the stale highlight or skipped an entry")
+	}
+	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 12}, {Width: 132, Height: 38}} {
+		m, _ = update(m, size)
+		if size.Width == 40 {
+			m, _ = update(m, special(tea.KeyEnd))
+		}
+		global := findTarget(t, m, customizationAction(workspaceGlobalItem))
+		if themeViewCells(m).CellAt(global.X+1, global.Y).Content != "›" {
+			t.Fatalf("global override lost focus at %+v", size)
+		}
+	}
+	if m.profileDialogs.customization.railTop != 0 {
+		t.Fatal("rail remained scrolled after growing")
 	}
 }
 
@@ -107,9 +140,9 @@ func TestWorkspaceOperationRailSplitsScopesAndKeepsFocusAndInk(t *testing.T) {
 			global := findTarget(t, m, customizationAction(workspaceGlobalItem))
 			screen := ansi.Strip(m.View().Content)
 			lines := strings.Split(screen, "\n")
-			if strings.Contains(screen, "增量编辑") || !strings.Contains(lines[local.Y-1], "此订阅") ||
-				rules.X != local.X || rules.Y != local.Y+1 || global.Y != rules.Y+4 ||
-				!strings.Contains(lines[global.Y-1], "────────") {
+			if strings.Contains(screen, "增量编辑") || !strings.Contains(lines[local.Y-2], "此订阅") ||
+				rules.X != local.X || rules.Y != local.Y+2 || global.Y != rules.Y+8 ||
+				!strings.Contains(lines[global.Y-2], "────────") {
 				t.Fatalf("subscription rows were not grouped before the inherited section:\n%s", screen)
 			}
 			check := func(rule layout.Region) {
@@ -126,7 +159,7 @@ func TestWorkspaceOperationRailSplitsScopesAndKeepsFocusAndInk(t *testing.T) {
 						}
 						cell := canvas.CellAt(rule.X+rule.W-6+i, rule.Y)
 						expectThemeColor(t, "entire signed badge", cell.Style.Fg, ink)
-						label := canvas.CellAt(rule.X+3, rule.Y)
+						label := canvas.CellAt(rule.X+5, rule.Y)
 						if cell.Style.Bg != label.Style.Bg {
 							t.Fatal("badge introduced its own background")
 						}
@@ -143,12 +176,12 @@ func TestWorkspaceOperationRailSplitsScopesAndKeepsFocusAndInk(t *testing.T) {
 			}
 			if tc.width >= customizationWideWidth {
 				rules = findTarget(t, m, customizationRailAction(false, 2))
-				if m.profileDialogs.customization.page.name != "delta-rules" {
+				if m.profileDialogs.customization.Page.Name != "delta-rules" {
 					t.Fatal("wide keyboard navigation did not select Rules")
 				}
 			} else {
 				rules = findTarget(t, m, customizationAction(2))
-				if m.profileDialogs.customization.page.name != "hub" {
+				if m.profileDialogs.customization.Page.Name != "hub" {
 					t.Fatal("compact keyboard navigation opened without Enter")
 				}
 			}
@@ -171,13 +204,13 @@ func TestWorkspaceBadgesOnlyRefreshAfterSaving(t *testing.T) {
 	m, cmd := click(m, findTarget(t, m, incrementalFormTab))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
-	if !c.dirty || c.savedCounts[0] != (workspaceOperationCount{added: 1}) {
+	if !c.Dirty || c.Saved.Counts[0] != (profilepage.OverrideCount{Added: 1}) {
 		t.Fatal("previewing a draft updated the saved-count cache")
 	}
 	m, cmd = click(m, findTarget(t, m, customSave))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c = &m.profileDialogs.customization
-	if c.page.name != "delta-rules" || c.savedCounts[0] != (workspaceOperationCount{added: 2, removed: 1}) ||
+	if c.Page.Name != "delta-rules" || c.Saved.Counts[0] != (profilepage.OverrideCount{Added: 2, Removed: 1}) ||
 		!strings.Contains(ansi.Strip(m.View().Content), "+2 −1") {
 		t.Fatal("saving did not refresh the declaration count in the same detail")
 	}

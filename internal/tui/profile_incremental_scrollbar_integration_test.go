@@ -34,7 +34,7 @@ func TestIncrementalRuleScrollbarOnlyOccupiesOverflowGutter(t *testing.T) {
 		}
 	}
 	c := &m.profileDialogs.customization
-	c.page.selected = len(c.rules()) - 1
+	c.Page.Selected = len(c.Rules()) - 1
 	block = m.incrementalListBlock(width, height, true)
 	rows = incrementalListTestRows(block)
 	lastRow = rows[len(rows)-1]

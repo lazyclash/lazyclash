@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -107,7 +105,7 @@ func (m *Model) inlineProfileEditorActivate(id string) tea.Cmd {
 	}
 	switch id {
 	case yamlToolZoom, yamlToolPaste, yamlToolFormat:
-		if m.busy || m.quitting || e.area == nil || !m.workspaceTargetVisible(id) {
+		if m.busy || m.quitting || e.area == nil || !m.targetVisible(id) {
 			return nil
 		}
 		switch id {
@@ -137,7 +135,7 @@ func (m *Model) inlineProfileEditorActivate(id string) tea.Cmd {
 		}
 	case profileEditorExternal:
 		if m.inlineOverrideEditor() {
-			if m.workspaceTargetVisible(id) {
+			if m.targetVisible(id) {
 				return m.prepareOverrideExternal()
 			}
 			return nil
@@ -197,11 +195,10 @@ func (m *Model) inlineProfileEditorKey(key tea.KeyPressMsg) tea.Cmd {
 				ids = append(ids, button.ID)
 			}
 		}
-		delta := 1
-		if name == "shift+tab" {
-			delta = -1
+		if next := components.NextFocus(ids, e.focus, name == "shift+tab"); next != "" {
+			return m.focusInlineProfileEditor(next)
 		}
-		return m.focusInlineProfileEditor(ids[(max(0, slices.Index(ids, e.focus))+delta+len(ids))%len(ids)])
+		return nil
 	case "ctrl+s":
 		return m.inlineProfileEditorActivate(profileEditorSave)
 	case "ctrl+z":
@@ -328,7 +325,7 @@ func (m *Model) renderInlineProfileEditor(base string) (string, []layout.Region)
 	}
 	areaHeight := footerY - bodyTop - len(statusLines)
 	surface := m.newModalSurface(width, height)
-	name := layout.Clean(profileview.Info(&m.snapshot, m.name).Name)
+	name := m.profileDisplayName(m.name)
 	title := m.tr("profile_editor.inline_title", name)
 	if m.inlineOverrideEditor() {
 		title = m.tr("profile_editor.override_local_title", name)

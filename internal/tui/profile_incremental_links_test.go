@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 // Synthetic inputs only: nothing in these tests connects to the node.
@@ -42,6 +43,9 @@ func TestNodeShareLinksStartWithoutTitle(t *testing.T) {
 			if line := ansi.Strip(block.Lines[0]); !strings.Contains(line, "socks5://") || strings.Contains(line, tc.title) {
 				t.Fatalf("first line must contain the link, not a title: %q", line)
 			}
+			if line := ansi.Strip(block.Lines[block.Targets[0].H]); !strings.Contains(line, m.incrementalLabel("links_hint")) {
+				t.Fatalf("missing format hint immediately below node links: %q", line)
+			}
 		})
 	}
 }
@@ -67,8 +71,8 @@ func TestNodeShareLinksPreviewThenSave(t *testing.T) {
 			m, _ = update(m, tea.PasteMsg{Content: realityFixtureLink + "\nunknown://secret-marker@host.example.invalid:443"})
 			m, cmd = click(m, findTarget(t, m, tc.button))
 			c := &m.profileDialogs.customization
-			if cmd != nil || len(c.draft.Edits.Proxies) != 0 || !strings.Contains(m.failure, tc.errorSnippet) ||
-				strings.Contains(m.failure, "secret-marker") || m.profileDialogs.customization.page.focus != incrementalLinks {
+			if cmd != nil || len(c.Draft.Edits.Proxies) != 0 || !strings.Contains(m.failure, tc.errorSnippet) ||
+				strings.Contains(m.failure, "secret-marker") || m.profileDialogs.customization.Page.Focus != incrementalLinks {
 				t.Fatalf("invalid mixed batch should add nothing, return focus and redact credentials: %q", m.failure)
 			}
 			m.profileDialogs.customization.incremental.links.Reset()
@@ -76,7 +80,7 @@ func TestNodeShareLinksPreviewThenSave(t *testing.T) {
 			m, cmd = click(m, findTarget(t, m, tc.button))
 			m = acceptCustomizationFixture(t, m, cmd)
 			c = &m.profileDialogs.customization
-			additions := c.draft.Edits.Proxies
+			additions := c.Draft.Edits.Proxies
 			if len(additions) != 2 || backend.saveCount != 0 || additions[0].Name != "Reality fixture" ||
 				additions[1].Name != "Second fixture" || additions[0].Prepend != tc.prepend || additions[1].Prepend != tc.prepend {
 				t.Fatalf("preview lost the links, their order or placement, or persisted too early (%d edits, %d saves)", len(additions), backend.saveCount)
@@ -94,7 +98,7 @@ func TestNodeShareLinksPreviewThenSave(t *testing.T) {
 			}
 			m, cmd = click(m, findTarget(t, m, customSave))
 			m = acceptCustomizationFixture(t, m, cmd)
-			if m.profileDialogs.customization.dirty || backend.saveCount != 1 || len(backend.saved.Edits.Proxies) != 2 {
+			if m.profileDialogs.customization.Dirty || backend.saveCount != 1 || len(backend.saved.Edits.Proxies) != 2 {
 				t.Fatal("confirmed save failed to persist the previewed nodes")
 			}
 		})
@@ -124,18 +128,18 @@ func TestNodeShareLinkMihomoIntegration(t *testing.T) {
 		{"anytls", "anytls://fixture-pass@node.example.invalid:443?fp=chrome#AnyTLS"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
-			nodes, err := parseIncrementalLinks(tc.link)
+			workspace := profilepage.NewOverrideWorkspace(nil, "proxies", "")
+			workspace.Draft.Token = "loaded"
+			addition, err := workspace.PrepareAddition(profilepage.NewOverrideForm(), tc.link, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			node := nodes[0]
+			node := addition.Edits.Proxies[0].Fields
 			name, _ := node["name"].(string)
 			if node["type"] != tc.kind || name == "" {
 				t.Fatal("converter did not produce the expected Mihomo node")
 			}
-			draft := buildCustomizationFixture(app.ProfileCustomization{Edits: mihomo.ConfigEdits{
-				Proxies: []mihomo.OutboundEdit{{Name: name, Action: mihomo.OutboundAdd, Fields: node}},
-			}})
+			draft := buildCustomizationFixture(app.ProfileCustomization{Edits: addition.Edits})
 			if draft.BuildError != nil {
 				t.Fatal(draft.BuildError)
 			}

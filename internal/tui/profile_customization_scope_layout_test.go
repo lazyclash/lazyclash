@@ -16,15 +16,15 @@ import (
 
 func TestProfileOverrideEmptyLayoutUsesFooterEdit(t *testing.T) {
 	for _, tc := range []struct {
-		name, language string
-		width, height  int
-		heading        string
-		labels         [2]string
+		name, language      string
+		width, height, step int
+		heading             string
+		labels              [2]string
 	}{
-		{"wide", i18n.Chinese, 136, 38, "此订阅", [2]string{"全局覆写", "YAML 覆写"}},
-		{"narrow", i18n.English, 80, 24, "This subscription", [2]string{"Global override", "YAML override"}},
-		{"compact", i18n.Chinese, 24, 16, "此订阅", [2]string{"全局覆写", "YAML 覆写"}},
-		{"compact-en", i18n.English, 24, 16, "This subscription", [2]string{"Global", "YAML"}},
+		{"wide", i18n.Chinese, 136, 38, 2, "此订阅", [2]string{"全局覆写", "YAML 覆写"}},
+		{"narrow", i18n.English, 80, 24, 2, "This subscription", [2]string{"Global override", "YAML override"}},
+		{"compact", i18n.Chinese, 24, 16, 1, "此订阅", [2]string{"全局覆写", "YAML 覆写"}},
+		{"compact-en", i18n.English, 24, 16, 1, "This subscription", [2]string{"Global", "YAML"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, b := customizationFixtureModel(t)
@@ -34,11 +34,11 @@ func TestProfileOverrideEmptyLayoutUsesFooterEdit(t *testing.T) {
 			m, cmd := chooseProfileMenuItem(t, m, "customize")
 			m = acceptCustomizationFixture(t, m, cmd)
 			global, profile := findTarget(t, m, customizationAction(0)), findTarget(t, m, customizationAction(1))
-			if global.H != 1 || profile.H != 1 || global.X != profile.X || global.Y != profile.Y+5 {
+			if global.H != 1 || profile.H != 1 || global.X != profile.X || global.Y != profile.Y+5*tc.step {
 				t.Fatalf("expected separate single-line scope entries, got %+v and %+v", global, profile)
 			}
 			screenLines := strings.Split(ansi.Strip(m.View().Content), "\n")
-			heading := ansi.Cut(screenLines[profile.Y-1], profile.X, profile.X+profile.W)
+			heading := ansi.Cut(screenLines[profile.Y-tc.step], profile.X, profile.X+profile.W)
 			if strings.TrimSpace(heading) != tc.heading {
 				t.Fatalf("scope group heading = %q, want %q", heading, tc.heading)
 			}
@@ -46,7 +46,7 @@ func TestProfileOverrideEmptyLayoutUsesFooterEdit(t *testing.T) {
 				line := ansi.Cut(screenLines[r.Y], r.X, r.X+r.W)
 				suffix := m.tr("customization.workspace.unset")
 				if i == workspaceGlobalItem {
-					suffix += " ›"
+					suffix += " ❯"
 				}
 				label, ok := strings.CutSuffix(strings.TrimSpace(line), suffix)
 				if !ok || strings.TrimSpace(label) != tc.labels[i] {
@@ -148,16 +148,16 @@ func TestProfileOverridePreviewEntryFollowsLayoutWithoutDuplicates(t *testing.T)
 		t.Fatalf("narrow detail should only expose the footer return: %+v", back)
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 132, Height: 38})
-	if findTarget(t, m, customBack) != railBack || m.profileDialogs.customization.page.focus != customBack {
+	if findTarget(t, m, customBack) != railBack || m.profileDialogs.customization.Page.Focus != customBack {
 		t.Fatal("resize moved or lost the return action")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if c := m.profileDialogs.customization; c.page.name != "hub" || c.previewTab != "source" || c.page.focus != customizationAction(1) || b.saveCount != 0 {
+	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.PreviewTab != "source" || c.Page.Focus != customizationAction(1) || b.saveCount != 0 {
 		t.Fatal("return did not restore the original preview and scope focus")
 	}
 	m, _ = click(m, findTarget(t, m, customizationRailPreview))
 	m, _ = update(m, special(tea.KeyDown))
-	if c := m.profileDialogs.customization; c.page.focus != customizationRailAction(false, workspaceProfileItem) || c.page.name != "profile" {
+	if c := m.profileDialogs.customization; c.Page.Focus != customizationRailAction(false, workspaceProfileItem) || c.Page.Name != "profile" {
 		t.Fatal("Down from preview did not move to the first override entry")
 	}
 }
@@ -179,8 +179,8 @@ func TestOverrideScopesKeepOnePreviewReturnAndNoAggregateTabs(t *testing.T) {
 		} {
 			t.Run(layoutCase.name+"/"+scope.name, func(t *testing.T) {
 				m, b := openPopulatedOverrideScopeFixture(t, layoutCase.language, layoutCase.width, layoutCase.height)
-				m.profileDialogs.customization.draft.GlobalOverrideEnabled = false
-				m.profileDialogs.customization.draft.ProfileOverrideEnabled = false
+				m.profileDialogs.customization.Draft.GlobalOverrideEnabled = false
+				m.profileDialogs.customization.Draft.ProfileOverrideEnabled = false
 				m = enterAggregatePreview(t, m)
 				m.profileDialogs.customization.fullDiff = true
 				m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diff"))
@@ -199,7 +199,7 @@ func TestOverrideScopesKeepOnePreviewReturnAndNoAggregateTabs(t *testing.T) {
 					t.Fatal("scope detail doesn't start with its own saved YAML")
 				}
 				if layoutCase.wide {
-					if document.Y != back.Y || strings.Contains(screen, detail) {
+					if document.Y != back.Y-1 || strings.Contains(screen, detail) {
 						t.Fatal("wide scope showed duplicate context above the YAML")
 					}
 				} else if !strings.Contains(lines[document.Y-1], detail) ||
@@ -230,8 +230,8 @@ func TestOverrideScopesKeepOnePreviewReturnAndNoAggregateTabs(t *testing.T) {
 				} else {
 					m, _ = click(m, back)
 				}
-				if c := m.profileDialogs.customization; c.page.name != "hub" || c.previewTab != "diff" ||
-					c.page.focus != customizationAction(scope.index) || b.saveCount != 0 {
+				if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.PreviewTab != "diff" ||
+					c.Page.Focus != customizationAction(scope.index) || b.saveCount != 0 {
 					t.Fatal("return discarded the selected preview tab or scope focus, or caused a write")
 				}
 			})
@@ -256,17 +256,17 @@ func TestOverrideScopeResizeDoesNotFocusOrOpenAnUnpaintedDocument(t *testing.T) 
 		t.Fatal("Enter opened a raw YAML pane that isn't on screen")
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if c := m.profileDialogs.customization; !hasAction(m.targets, c.page.focus) {
-		t.Fatalf("Tab did not move to a visible action: %q", c.page.focus)
+	if c := m.profileDialogs.customization; !hasAction(m.targets, c.Page.Focus) {
+		t.Fatalf("Tab did not move to a visible action: %q", c.Page.Focus)
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if c := m.profileDialogs.customization; !hasAction(m.targets, c.page.focus) {
-		t.Fatalf("Shift+Tab focused an invisible action: %q", c.page.focus)
+	if c := m.profileDialogs.customization; !hasAction(m.targets, c.Page.Focus) {
+		t.Fatalf("Shift+Tab focused an invisible action: %q", c.Page.Focus)
 	}
 	focusCustomizationByTab(t, &m, customBack)
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if c := m.profileDialogs.customization; c.page.name != "hub" || c.previewTab != "source" || b.saveCount != 0 {
+	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.PreviewTab != "source" || b.saveCount != 0 {
 		t.Fatal("keyboard could not return from a short scope to the unchanged preview")
 	}
 }

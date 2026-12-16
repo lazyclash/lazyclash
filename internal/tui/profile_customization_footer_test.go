@@ -24,7 +24,7 @@ func openWorkspaceFooterFixture(t *testing.T, language string, width, height int
 
 func enterAggregatePreview(t *testing.T, m Model) Model {
 	t.Helper()
-	if m.profileDialogs.customization.page.name == "hub" && !m.customizationWide() {
+	if m.profileDialogs.customization.Page.Name == "hub" && !m.customizationWide() {
 		m, _ = click(m, findTarget(t, m, customizationRailPreview))
 	}
 	return m
@@ -40,9 +40,9 @@ func TestWorkspaceFullConfigsAppearOnlyAfterByteLimit(t *testing.T) {
 				// clipping its stored bytes calls for a full-view button.
 				data := []byte(strings.Repeat("# x\n", limit/4) + strings.Repeat(" ", limit%4))
 				if tab == "source" {
-					c.draft.Source = data
+					c.Draft.Source = data
 				} else {
-					c.draft.Effective = data
+					c.Draft.Effective = data
 					c.inlineKey = ""
 				}
 				m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+tab))
@@ -62,8 +62,8 @@ func TestWorkspaceFullConfigsAppearOnlyAfterByteLimit(t *testing.T) {
 						t.Fatal("keyboard full-view action did not show the entire original buffer")
 					}
 					m, _ = update(m, special(tea.KeyEscape))
-					if m.form != customizationForm || m.profileDialogs.customization.previewTab != tab ||
-						m.profileDialogs.customization.page.focus != customDocument {
+					if m.form != customizationForm || m.profileDialogs.customization.PreviewTab != tab ||
+						m.profileDialogs.customization.Page.Focus != customDocument {
 						t.Fatal("closing the full viewer did not restore the current preview")
 					}
 				} else if m.form != customizationForm || m.openWorkspaceDocument() != nil {
@@ -78,11 +78,11 @@ func TestWorkspaceDiagnosticsAreFullyBrowsableInline(t *testing.T) {
 	m := openWorkspaceFooterFixture(t, i18n.English, 100, 24)
 	const end = "last-diagnostic-is-visible"
 	c := &m.profileDialogs.customization
-	c.draft.View.Notices = make([]mihomo.EditNotice, 41)
-	for i := range c.draft.View.Notices {
-		c.draft.View.Notices[i] = mihomo.EditNotice{Path: "synthetic", Code: "fixture", Message: strings.Repeat("x", 3_200)}
+	c.Draft.View.Notices = make([]mihomo.EditNotice, 41)
+	for i := range c.Draft.View.Notices {
+		c.Draft.View.Notices[i] = mihomo.EditNotice{Path: "synthetic", Code: "fixture", Message: strings.Repeat("x", 3_200)}
 	}
-	c.draft.View.Notices[40].Message = end
+	c.Draft.View.Notices[40].Message = end
 	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diagnostics"))
 	m, _ = click(m, findTarget(t, m, customDocument))
 	if hasAction(m.targets, customOpenDocument) || m.profileDialogs.customization.inlineLimited || strings.Contains(m.customizationHelp(), "Enter") {
@@ -108,7 +108,7 @@ func TestWorkspaceFooterStacksWithoutPhantomFocusOnTinyWindows(t *testing.T) {
 	assertCustomizationReadingOrder(t, m, []string{customBack, customClose, customOpenDocument})
 	for range 20 {
 		m, _ = update(m, special(tea.KeyTab))
-		if id := m.profileDialogs.customization.page.focus; !hasAction(m.targets, id) {
+		if id := m.profileDialogs.customization.Page.Focus; !hasAction(m.targets, id) {
 			t.Fatalf("Tab reached an unpainted action at 24×16: %q", id)
 		}
 	}
@@ -151,8 +151,8 @@ func TestWorkspaceEachReadonlyPaneClosesToSubscription(t *testing.T) {
 					} else {
 						m, _ = click(m, findTarget(t, m, customizationAction(i)))
 					}
-					if c := &m.profileDialogs.customization; c.page.name != pane {
-						t.Fatalf("fixture entered %q, want %q", c.page.name, pane)
+					if c := &m.profileDialogs.customization; c.Page.Name != pane {
+						t.Fatalf("fixture entered %q, want %q", c.Page.Name, pane)
 					}
 					close := findTarget(t, m, customClose)
 					label := m.tr("customization.close")
@@ -169,7 +169,7 @@ func TestWorkspaceEachReadonlyPaneClosesToSubscription(t *testing.T) {
 					} else {
 						assertCustomizationReadingOrder(t, m, []string{customBack, customClose})
 						m, _ = click(m, findTarget(t, m, customBack))
-						if c := m.profileDialogs.customization; m.form != customizationForm || c.page.name != "hub" {
+						if c := m.profileDialogs.customization; m.form != customizationForm || c.Page.Name != "hub" {
 							t.Fatal("Back did not return to the workspace list")
 						}
 						row := customizationRailPreview
@@ -200,23 +200,23 @@ func TestWorkspaceClosePreservesDraftGuardAndPreviewResize(t *testing.T) {
 	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"source"))
 	focusCustomizationByTab(t, &m, customClose)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if c := m.profileDialogs.customization; c.page.name != "preview" || c.page.focus != customClose || c.previewTab != "source" {
+	if c := m.profileDialogs.customization; c.Page.Name != "preview" || c.Page.Focus != customClose || c.PreviewTab != "source" {
 		t.Fatal("resizing with Close focused lost the selected preview or footer focus")
 	}
 	m, _ = click(m, findTarget(t, m, customBack))
 	focusCustomizationByTab(t, &m, customClose)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 64, Height: 24})
-	if c := m.profileDialogs.customization; c.page.name != "hub" || c.page.focus != customClose {
+	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != customClose {
 		t.Fatal("resizing the close-focused narrow list unexpectedly opened a detail")
 	}
 	m, _ = click(m, findTarget(t, m, customizationAction(2)))
-	m.profileDialogs.customization.dirty = true
+	m.profileDialogs.customization.Dirty = true
 	m, _ = click(m, findTarget(t, m, customClose))
-	if c := m.profileDialogs.customization; c.page.name != "confirm" || c.page.focus != customBack || !c.dirty {
+	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != customBack || !c.Dirty {
 		t.Fatal("Close bypassed the existing draft guard or did not focus its safe action")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if c := m.profileDialogs.customization; c.page.name != "delta-rules" || !c.dirty {
+	if c := m.profileDialogs.customization; c.Page.Name != "delta-rules" || !c.Dirty {
 		t.Fatal("canceling the confirmation lost the draft or detail")
 	}
 	m, _ = click(m, findTarget(t, m, customIncrementalEdit))

@@ -22,6 +22,9 @@ func TestProfilePasteMouseInsertsAtCursor(t *testing.T) {
 		}
 		field := findTarget(t, model, "profiles.url")
 		paste := findTarget(t, model, "profiles.url.paste")
+		if paste.Tooltip.MessageKey != "profiles.paste" || !paste.Tooltip.OnFocus {
+			t.Fatal("expected the short paste action on hover and focus")
+		}
 		if width == 24 {
 			if paste.Y != field.Y+field.H || paste.X+paste.W != field.X+field.W {
 				t.Fatalf("narrow field did not wrap the paste button to its right edge: %+v %+v", field, paste)

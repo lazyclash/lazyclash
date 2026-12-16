@@ -51,12 +51,12 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 			m = openWorkspaceEditorFromCard(t, m, tc.category)
 			var cmd tea.Cmd
-			edited := m.profileDialogs.customization.draft.Edits
+			edited := m.profileDialogs.customization.Draft.Edits
 			edited.Rules.Append = []string{"DOMAIN,unsaved.example.invalid,DIRECT"}
 			m = acceptCustomizationFixture(t, m, m.updateCustomizationEdits(edited))
 			c := &m.profileDialogs.customization
 			request := m.id
-			if !c.dirty || !c.canSave() || !hasAction(m.targets, customSave) {
+			if !c.Dirty || !c.canSave() || !hasAction(m.targets, customSave) {
 				t.Fatal("fixture must begin with a valid unsaved draft")
 			}
 			if tc.keyboard {
@@ -68,11 +68,11 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 				m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
 			}
 			c = &m.profileDialogs.customization
-			if cmd != nil || m.busy || m.id != request || !reflect.DeepEqual(c.draft.Edits, edited) ||
-				!c.dirty || !c.canSave() || !hasAction(m.targets, customSave) || c.page.focus != incrementalReferences || c.draft.BuildError != nil {
+			if cmd != nil || m.busy || m.id != request || !reflect.DeepEqual(c.Draft.Edits, edited) ||
+				!c.Dirty || !c.canSave() || !hasAction(m.targets, customSave) || c.Page.Focus != incrementalReferences || c.Draft.BuildError != nil {
 				t.Fatal("the blocked deletion changed or revalidated a saveable draft")
 			}
-			if c.outbounds()[0].Name != target || c.outbounds()[0].Removed ||
+			if c.Outbounds()[0].Name != target || c.Outbounds()[0].Removed ||
 				!strings.Contains(ansi.Strip(m.View().Content), "仍有 1 处引用") {
 				t.Fatal("the target must stay present and the reference count must be visible")
 			}
@@ -91,7 +91,7 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 			}
 			m, _ = update(m, special(tea.KeyEscape))
 			c = &m.profileDialogs.customization
-			if m.form != customizationForm || c.page.name != tc.category || c.page.selected != 0 || c.page.focus != incrementalReferences || !c.canSave() || backend.saveCount != 0 {
+			if m.form != customizationForm || c.Page.Name != tc.category || c.Page.Selected != 0 || c.Page.Focus != incrementalReferences || !c.canSave() || backend.saveCount != 0 {
 				t.Fatal("the reference viewer did not return to the same saveable draft and focus")
 			}
 
@@ -104,7 +104,7 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 			}
 			m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
 			m = acceptCustomizationFixture(t, m, cmd)
-			if slices.ContainsFunc(m.profileDialogs.customization.outbounds(), func(row mihomo.OutboundRow) bool { return row.Name == target }) {
+			if slices.ContainsFunc(m.profileDialogs.customization.Outbounds(), func(row mihomo.OutboundRow) bool { return row.Name == target }) {
 				t.Fatal("after reference removal a custom outbound should be deletable")
 			}
 		})

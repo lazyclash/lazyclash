@@ -58,8 +58,8 @@ func TestWorkspaceSaveNoticeUsesOnlyConfirmedResultAboveSamePreview(t *testing.T
 			c := &m.profileDialogs.customization
 			if item == nil || item.Message != tc.message || item.Kind != "done" || item.remaining != notificationSuccessDuration ||
 				item.started.IsZero() || m.message != "" || len(m.notification.overlays) != 1 || len(m.notification.items) != 1 ||
-				c.page.focus != customIncrementalEdit || c.page.name != "delta-"+tc.category {
-				t.Fatalf("expected only one timed success above the original preview: item=%+v editor=%+v", item, c.page)
+				c.Page.Focus != customIncrementalEdit || c.Page.Name != "delta-"+tc.category {
+				t.Fatalf("expected only one timed success above the original preview: item=%+v editor=%+v", item, c.Page)
 			}
 			after := findTarget(t, m, customDocument)
 			card := m.notification.overlays[0].Bounds
@@ -74,7 +74,7 @@ func TestWorkspaceSaveNoticeUsesOnlyConfirmedResultAboveSamePreview(t *testing.T
 				t.Fatal("resizing a visible preview lost or duplicated its toast")
 			}
 			m, _ = update(m, notificationExpiredMsg{id: item.ID, generation: item.generation})
-			if len(m.notification.items) != 0 || m.workspaceSaveNotice() != nil || m.profileDialogs.customization.page.focus != customIncrementalEdit {
+			if len(m.notification.items) != 0 || m.workspaceSaveNotice() != nil || m.profileDialogs.customization.Page.Focus != customIncrementalEdit {
 				t.Fatal("the normal expiry event did not quietly clear the toast")
 			}
 		})
@@ -96,7 +96,7 @@ func TestWorkspaceSaveNoticeDismissalAndNavigationCannotReplay(t *testing.T) {
 				m, _ = click(m, findTarget(t, m, id))
 			case "keyboard":
 				m, _ = update(m, special(tea.KeyTab))
-				if c := m.profileDialogs.customization; c.page.focus != id {
+				if c := m.profileDialogs.customization; c.Page.Focus != id {
 					t.Fatal("Tab cannot reach the existing notice close action")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
@@ -105,7 +105,7 @@ func TestWorkspaceSaveNoticeDismissalAndNavigationCannotReplay(t *testing.T) {
 				m, _ = click(m, findTarget(t, m, customizationAction(2)))
 			case "open editor":
 				m, _ = click(m, findTarget(t, m, customIncrementalEdit))
-				if !m.profileDialogs.customization.incrementalPage() || hasAction(m.targets, id) {
+				if !m.profileDialogs.customization.IncrementalPage() || hasAction(m.targets, id) {
 					t.Fatal("toast carried over into the editable surface")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
@@ -113,12 +113,12 @@ func TestWorkspaceSaveNoticeDismissalAndNavigationCannotReplay(t *testing.T) {
 				m, _ = update(m, tea.WindowSizeMsg{Width: 20, Height: 7})
 				m, _ = update(m, tea.WindowSizeMsg{Width: 132, Height: 38})
 			}
-			if m.profileDialogs.customization.page.name != "delta-rules" || m.workspaceSaveNotice() != nil ||
+			if m.profileDialogs.customization.Page.Name != "delta-rules" || m.workspaceSaveNotice() != nil ||
 				len(m.notification.items) != 0 || hasAction(m.targets, id) {
 				t.Fatal("cleared preview toast survived, replayed, or dismissed the wrong modal")
 			}
 			if via == "mouse" || via == "keyboard" {
-				if focus := m.profileDialogs.customization.page.focus; focus != customIncrementalEdit {
+				if focus := m.profileDialogs.customization.Page.Focus; focus != customIncrementalEdit {
 					t.Fatal("closing the scoped notice stole edit-action focus")
 				}
 			}

@@ -24,18 +24,18 @@ func TestIncrementalRuleBodyOnlySelects(t *testing.T) {
 			m.focusIncremental(customList)
 			m.layout()
 			c := &m.profileDialogs.customization
-			original := c.draft.Edits.Rules
-			history := len(c.history)
+			original := c.Draft.Edits.Rules
+			history := c.Depth()
 			row := findTarget(t, m, customizationAction(1))
 			m, _ = update(m, tea.MouseClickMsg{X: row.X + 2, Y: row.Y + 1, Button: tea.MouseLeft})
 			assertSelectedOnly := func() {
 				t.Helper()
 				c := &m.profileDialogs.customization
-				if c.page.name != "rules" || c.page.focus != customList || c.page.selected != 1 ||
-					m.form != customizationForm || m.menu.IsOpen() || m.busy || len(c.history) != history {
-					t.Fatalf("plain rule interaction must only select the row; got %+v", c.page)
+				if c.Page.Name != "rules" || c.Page.Focus != customList || c.Page.Selected != 1 ||
+					m.form != customizationForm || m.menu.IsOpen() || m.busy || c.Depth() != history {
+					t.Fatalf("plain rule interaction must only select the row; got %+v", c.Page)
 				}
-				if !reflect.DeepEqual(c.draft.Edits.Rules, original) || c.dirty || backend.saveCount != 0 {
+				if !reflect.DeepEqual(c.Draft.Edits.Rules, original) || c.Dirty || backend.saveCount != 0 {
 					t.Fatal("plain rule interaction changed the draft")
 				}
 			}
@@ -49,18 +49,18 @@ func TestIncrementalRuleBodyOnlySelects(t *testing.T) {
 			assertSelectedOnly()
 
 			m, _ = update(m, special(tea.KeyTab))
-			if got := m.profileDialogs.customization.page.focus; got != incrementalRuleActionID("relocate", 1) {
+			if got := m.profileDialogs.customization.Page.Focus; got != incrementalRuleActionID("relocate", 1) {
 				t.Fatalf("Tab should focus the currently selected rule's arrow, got %q", got)
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if got := m.profileDialogs.customization.page.focus; got != incrementalRuleActionID("remove", 1) {
+			if got := m.profileDialogs.customization.Page.Focus; got != incrementalRuleActionID("remove", 1) {
 				t.Fatalf("second Tab should focus the same rule's delete icon, got %q", got)
 			}
 			m, cmd := update(m, special(tea.KeySpace))
 			m = acceptCustomizationFixture(t, m, cmd)
 			c = &m.profileDialogs.customization
-			if !slices.Equal(c.draft.Edits.Rules.Prepend, []string{first}) || !slices.Equal(backend.saved.Edits.Rules.Prepend, []string{first, second}) ||
-				c.page.name != "rules" || backend.saveCount != 0 {
+			if !slices.Equal(c.Draft.Edits.Rules.Prepend, []string{first}) || !slices.Equal(backend.saved.Edits.Rules.Prepend, []string{first, second}) ||
+				c.Page.Name != "rules" || backend.saveCount != 0 {
 				t.Fatal("keyboard activation of the delete icon must change only the draft and stay in the list")
 			}
 		})

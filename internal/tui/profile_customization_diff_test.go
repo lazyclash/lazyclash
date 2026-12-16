@@ -14,6 +14,54 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+func TestCustomizationDiffShowsDNSPolicyOrder(t *testing.T) {
+	for _, field := range []string{"nameserver-policy", "proxy-server-nameserver-policy"} {
+		t.Run(field, func(t *testing.T) {
+			before := []byte("dns: {" + field + ": {z.example: 192.0.2.1, a.example: 192.0.2.2}}")
+			after := []byte("dns: {" + field + ": {a.example: 192.0.2.2, z.example: 192.0.2.1}}")
+			comparison := compareCustomization(before, after)
+			compact, changes := comparison.compact("unchanged", "")
+			raw := comparison.raw("unchanged", "")
+			if len(changes) != 0 || !strings.HasPrefix(compact, "@@ dns."+field+" @@\n") || !strings.HasPrefix(raw, "@@ dns @@\n") {
+				t.Fatalf("missing policy reorder: compact=%q, raw=%q", compact, raw)
+			}
+			for _, diff := range []string{compact, raw} {
+				lines := strings.Split(strings.TrimSpace(diff), "\n")
+				if len(lines) != 5 || !strings.HasPrefix(lines[1], "- ") || !strings.HasPrefix(lines[3], "+ ") ||
+					!strings.Contains(lines[1], "z.example: 192.0.2.1") || !strings.Contains(lines[2], "a.example: 192.0.2.2") ||
+					!strings.Contains(lines[3], "a.example: 192.0.2.2") || !strings.Contains(lines[4], "z.example: 192.0.2.1") {
+					t.Fatalf("policy order missing from diff: %q", diff)
+				}
+			}
+			formatted := []byte("dns:\n  " + field + ":\n    'z.example': 192.0.2.1 # first\n    a.example: 192.0.2.2\n")
+			comparison = compareCustomization(before, formatted)
+			compact, _ = comparison.compact("unchanged", "")
+			if compact != "unchanged" || comparison.raw("unchanged", "") != "unchanged" {
+				t.Fatal("formatting a policy should not produce a diff")
+			}
+			updated := []byte(strings.Replace(string(before), "192.0.2.1", "192.0.2.3", 1))
+			compact, changes = compareCustomization(before, updated).compact("unchanged", "")
+			if compact != "~ dns."+field+".\"z.example\": 192.0.2.1 → 192.0.2.3\n" || len(changes) != 1 {
+				t.Fatalf("value-only policy change lost compact styling: %q", compact)
+			}
+		})
+	}
+}
+
+func TestRawCustomizationDiffKeepsPriorityWhenSeveralResolversChange(t *testing.T) {
+	before := []byte("dns: {nameserver-policy: {z: first, a: second}}")
+	after := []byte("dns: {nameserver-policy: {z: new-first, a: new-second}}")
+	diff := compareCustomization(before, after)
+	compact, replacements := diff.compact("unchanged", "")
+	if len(replacements) != 2 || compact != "~ dns.nameserver-policy.z: first → new-first\n~ dns.nameserver-policy.a: second → new-second\n" {
+		t.Fatalf("expected named replacements: %q", compact)
+	}
+	want := "@@ dns @@\n-     z: first\n-     a: second\n+     z: new-first\n+     a: new-second\n"
+	if raw := diff.raw("unchanged", ""); raw != want {
+		t.Fatalf("raw resolver changes changed priority order: %q", raw)
+	}
+}
+
 func TestCompactCustomizationDiffDistinguishesScalarsPathsAndCollections(t *testing.T) {
 	before := []byte(`allow-lan: true
 dns:
@@ -55,7 +103,7 @@ unchanged: !!str true
 - removed: null
 + same-default: null
 `
-	text, changes := compactCustomizationDiff(before, after, "unchanged", "rule diff limit")
+	text, changes := compareCustomization(before, after).compact("unchanged", "rule diff limit")
 	if text != want {
 		t.Fatalf("compact diff:\n%s\nwant:\n%s", text, want)
 	}
@@ -85,7 +133,7 @@ unchanged: !!str true
 func TestCompactCustomizationDiffPaintsNestedWideKeysAndValues(t *testing.T) {
 	before := []byte("dns:\n  旧项: old\n  字段: 旧 → 值\n")
 	after := []byte("dns:\n  新项: []\n  字段: 新 → 值\n")
-	text, replacements := compactCustomizationDiff(before, after, "unchanged", "rule diff limit")
+	text, replacements := compareCustomization(before, after).compact("unchanged", "rule diff limit")
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	styled := styleCompactCustomizationDiff(lines, replacements)
 	const surface = theme.GridCardBackground
@@ -114,17 +162,17 @@ func TestCompactCustomizationDiffRemainsSafeAtPreviewLimit(t *testing.T) {
 	m, _ := customizationFixtureModel(t)
 	before := []byte("a: short\nz: true\n")
 	after := []byte("a: " + strings.Repeat("界", 40_000) + "\nz: false\n")
-	diff, changes := compactCustomizationDiff(before, after, "unchanged", "rule diff limit")
+	diff, changes := compareCustomization(before, after).compact("unchanged", "rule diff limit")
 	lines := strings.Split(m.workspaceInlineText(diff), "\n")
 	styled := styleCompactCustomizationDiff(lines, changes)
 	if !m.profileDialogs.customization.inlineLimited || len(lines) != 1 || !utf8.ValidString(lines[0]) ||
 		ansi.Strip(styled[0]) != lines[0] || !strings.HasPrefix(lines[0], "~ a: short → 界") {
 		t.Fatal("the compact diff did not preserve UTF-8 and style at the preview limit")
 	}
-	if got, changes := compactCustomizationDiff([]byte("rules: [A, B]\n"), []byte("# only formatting\nrules:\n  - A\n  - B\n"), "unchanged", "rule diff limit"); got != "unchanged" || len(changes) != 0 {
+	if got, changes := compareCustomization([]byte("rules: [A, B]\n"), []byte("# only formatting\nrules:\n  - A\n  - B\n")).compact("unchanged", "rule diff limit"); got != "unchanged" || len(changes) != 0 {
 		t.Fatalf("format-only difference reported changes: %q", got)
 	}
-	if got, changes := compactCustomizationDiff([]byte("rules: ["), after, "unchanged", "rule diff limit"); got != "" || len(changes) != 0 {
+	if got, changes := compareCustomization([]byte("rules: ["), after).compact("unchanged", "rule diff limit"); got != "" || len(changes) != 0 {
 		t.Fatalf("malformed YAML was rendered as a valid diff: %q", got)
 	}
 }
@@ -142,8 +190,8 @@ func TestProfileWorkspaceExpandsCompactDiffWithSearchAndExactRawAlternative(t *t
 			m := openWorkspaceFooterFixture(t, tc.lang, tc.width, tc.height)
 			m.theme, m.colorProfile, m.noColor = tc.theme, colorprofile.TrueColor, false
 			c := &m.profileDialogs.customization
-			c.draft.Source = []byte("allow-lan: true\ndns: {listen: '127.0.0.1:53'}\nlegacy: true\nrules: [A, B, C]\n")
-			c.draft.Effective = []byte("allow-lan: false\nauthentication: []\ndns: {listen: ''}\nrules: [A, D, C]\n")
+			c.Draft.Source = []byte("allow-lan: true\ndns: {listen: '127.0.0.1:53'}\nlegacy: true\nrules: [A, B, C]\n")
+			c.Draft.Effective = []byte("allow-lan: false\nauthentication: []\ndns: {listen: ''}\nrules: [A, D, C]\n")
 			m.profileDialogs.customization.fullDiff = true
 			m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diff"))
 			preview := findTarget(t, m, customDocument)
@@ -229,14 +277,14 @@ func TestProfileWorkspaceExpandsCompactDiffWithSearchAndExactRawAlternative(t *t
 				t.Fatal("clicking Compact did not restore its representation and search")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.form != customizationForm || m.profileDialogs.customization.previewTab != "diff" ||
-				m.profileDialogs.customization.page.focus != customOpenDocument || !strings.Contains(ansi.Strip(m.View().Content), compact) {
+			if m.form != customizationForm || m.profileDialogs.customization.PreviewTab != "diff" ||
+				m.profileDialogs.customization.Page.Focus != customOpenDocument || !strings.Contains(ansi.Strip(m.View().Content), compact) {
 				t.Fatal("closing the full viewer did not restore the compact workspace and its focus")
 			}
 
 			c = &m.profileDialogs.customization
-			c.draft.Source = []byte("long: old\n")
-			c.draft.Effective = []byte("long: " + strings.Repeat("界", 80) + "\n")
+			c.Draft.Source = []byte("long: old\n")
+			c.Draft.Effective = []byte("long: " + strings.Repeat("界", 80) + "\n")
 			c.inlineKey = ""
 			m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 24})
 			m, _ = click(m, findTarget(t, m, customDocument))

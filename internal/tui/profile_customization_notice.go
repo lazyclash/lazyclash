@@ -18,14 +18,14 @@ func (m *Model) publishWorkspaceSaveNotice(message string) {
 	op := n.operation
 	n.publish(Notification{
 		Operation: op.ID, Key: op.Key, Page: op.Page, Message: message, Kind: "done",
-		workspacePage: c.page.name, remaining: notificationSuccessDuration,
+		workspacePage: c.Page.Name, remaining: notificationSuccessDuration,
 	}, -1)
 	c.saveNoticeID = n.nextID
 }
 
 func (m *Model) ownsWorkspaceSaveNotice(item Notification) bool {
 	c := &m.profileDialogs.customization
-	return item.workspacePage != "" && item.ID == c.saveNoticeID && item.workspacePage == c.page.name &&
+	return item.workspacePage != "" && item.ID == c.saveNoticeID && item.workspacePage == c.Page.Name &&
 		m.form == customizationForm && !m.busy && !m.quitting
 }
 
@@ -71,7 +71,7 @@ func (m *Model) renderWorkspaceSaveNotice(o dashboardOptions) []notificationOver
 	if compact {
 		height = 1
 	}
-	o.Focus, o.Notifications = m.profileDialogs.customization.page.focus, []Notification{*item}
+	o.Focus, o.Notifications = m.profileDialogs.customization.Page.Focus, []Notification{*item}
 	area := layout.Region{W: o.Width - right, H: height}
 	cards := placeNotificationStack(o, area, compact, m.targets)
 	if len(cards) != 1 || len(cards[0].Targets) != 1 {

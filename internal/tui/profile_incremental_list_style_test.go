@@ -18,12 +18,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
+func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 	for _, palette := range []struct {
-		name, surface, selection, addedRule, removed, ruleText, ruleDelete, restoreHover string
+		name, surface, hover, selection, addedRule, removed, ruleText, ruleDelete, restoreHover string
 	}{
-		{preferences.ThemeDark, modalBackground, theme.SelectionBackground, "#2c473c", "#53393f", theme.Foreground, theme.Error, theme.Accent},
-		{preferences.ThemeLight, "#f8fafb", theme.MistSelection, "#d8ecdd", "#f6dadd", theme.MistBody, theme.MistRed, theme.MistBlue},
+		{preferences.ThemeDark, modalBackground, theme.HoverBackground, theme.SelectionBackground, "#2c473c", "#53393f", theme.Foreground, theme.Error, theme.Accent},
+		{preferences.ThemeLight, "#f8fafb", "#d9e4eb", theme.MistSelection, "#d8ecdd", "#f6dadd", theme.MistBody, theme.MistRed, theme.MistBlue},
 	} {
 		for _, category := range []string{"rules", "proxies", "groups"} {
 			t.Run(palette.name+"/"+category, func(t *testing.T) {
@@ -91,12 +91,24 @@ func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 					m, _ = update(m, tea.MouseMotionMsg{X: second.X + titleColumn, Y: second.Y})
 					ordinary := themeViewCells(m)
 					for y := range 2 {
-						expectThemeColor(t, "ordinary item background stays neutral on hover", ordinary.CellAt(second.X+titleColumn, second.Y+y).Style.Bg, palette.surface)
+						expectThemeColor(t, "both lines of hovered item", ordinary.CellAt(second.X+titleColumn, second.Y+y).Style.Bg, palette.hover)
 					}
+					top := ordinary.CellAt(second.X+titleColumn, gapY)
+					bottom := ordinary.CellAt(second.X+titleColumn, second.Y+second.H)
+					if top.Content != "▄" || bottom.Content != "▀" {
+						t.Fatalf("hover edges = %q / %q", top.Content, bottom.Content)
+					}
+					expectThemeColor(t, "hover top", top.Style.Fg, palette.hover)
+					expectThemeColor(t, "hover bottom", bottom.Style.Fg, palette.hover)
 					ordinaryRemove := findTarget(t, m, actionID("remove", 1))
 					m, _ = update(m, tea.MouseMotionMsg{X: ordinaryRemove.X + 1, Y: ordinaryRemove.Y})
 					ordinaryButton := themeViewCells(m)
-					expectThemeColor(t, "ordinary row stays neutral under icon hover", ordinaryButton.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.surface)
+					for y := second.Y - 1; y <= second.Y+second.H; y++ {
+						x := second.X + titleColumn
+						if !ordinaryButton.CellAt(x, y).Equal(initial.CellAt(x, y)) {
+							t.Fatalf("icon hover changed the ordinary row or its spacing at %d,%d", x, y)
+						}
+					}
 					expectThemeColor(t, "ordinary delete icon hover still changes ink", ordinaryButton.CellAt(ordinaryRemove.X+1, ordinaryRemove.Y).Style.Fg, palette.ruleDelete)
 					m, _ = update(m, tea.MouseWheelMsg{X: second.X + titleColumn, Y: second.Y, Button: tea.MouseWheelDown})
 					selected := themeViewCells(m)
@@ -110,8 +122,8 @@ func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 					for y := range 2 {
 						expectThemeColor(t, "clicked added row stays green", clicked.CellAt(last.X+titleColumn, last.Y+y).Style.Bg, palette.addedRule)
 					}
-					if clicked.CellAt(last.X, last.Y).Content != "›" || clicked.CellAt(second.X, second.Y).Content == "›" {
-						t.Fatal("clicking an added row did not move the selection marker")
+					if m.profileDialogs.customization.Page.Selected != lastIndex || clicked.CellAt(last.X, last.Y).Content == "›" || clicked.CellAt(second.X, second.Y).Content == "›" {
+						t.Fatal("click should move the list position without leaving a keyboard marker")
 					}
 
 					remove := findTarget(t, m, actionID("remove", lastIndex))
@@ -138,8 +150,8 @@ func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 					for y := range 2 {
 						expectThemeColor(t, "selected deleted row stays red", deleted.CellAt(second.X+titleColumn, second.Y+y).Style.Bg, palette.removed)
 					}
-					if deleted.CellAt(second.X, second.Y).Content != "›" {
-						t.Fatal("the selected deleted row lost its marker")
+					if deleted.CellAt(second.X, second.Y).Content == "›" {
+						t.Fatal("deleting with the mouse left a keyboard marker on the row")
 					}
 					restore := findTarget(t, m, actionID("restore", 1))
 					m, _ = update(m, special(tea.KeyTab))
@@ -196,6 +208,11 @@ func TestIncrementalRuleAddedColorsRespectTerminalProfile(t *testing.T) {
 				t.Fatalf("hover added-rule swatch got %v (%T), want %v", got, got, tc.background)
 			}
 			m, _ = click(m, added)
+			clicked := themeViewCells(m)
+			if clicked.CellAt(added.X+2, added.Y).Style.Bg != tc.background || clicked.CellAt(added.X, added.Y).Content == "›" {
+				t.Fatal("click should preserve the added background without a focus marker")
+			}
+			m, _ = update(m, special(tea.KeyEnd))
 			selected := themeViewCells(m)
 			if got := selected.CellAt(added.X+2, added.Y).Style.Bg; got != tc.background ||
 				selected.CellAt(added.X, added.Y).Content != "›" {
@@ -275,12 +292,12 @@ func TestIncrementalRuleFilterUsesUnlabeledSharedInput(t *testing.T) {
 			m, _ = update(m, tea.PasteMsg{Content: "beta"})
 			field = findTarget(t, m, incrementalFilter)
 			cursor := m.View().Cursor
-			if c := &m.profileDialogs.customization; c.page.focus != incrementalFilter || c.incremental.filter.Value() != "beta" ||
+			if c := &m.profileDialogs.customization; c.Page.Focus != incrementalFilter || c.incremental.filter.Value() != "beta" ||
 				cursor == nil || cursor.X != field.X+2+len("beta") || cursor.Y != field.Y+1 {
 				t.Fatalf("the filter did not retain mouse focus, input and its cursor: %+v", cursor)
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if c := &m.profileDialogs.customization; c.page.focus != customList || c.page.selected != 1 || m.View().Cursor != nil ||
+			if c := &m.profileDialogs.customization; c.Page.Focus != customList || c.Page.Selected != 1 || m.View().Cursor != nil ||
 				!hasAction(m.targets, customizationAction(1)) || hasAction(m.targets, customizationAction(0)) {
 				t.Fatal("Enter should focus the only filtered rule and hide the input cursor")
 			}
@@ -400,7 +417,7 @@ func TestIncrementalListRuleActionsUseStableTrailingSlots(t *testing.T) {
 	b.saved.Edits.Rules.Prepend = []string{"DOMAIN,my-before.example.invalid,DIRECT"}
 	b.saved.Edits.Rules.Append = []string{"DOMAIN,my-after.example.invalid,REJECT"}
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-	m.profileDialogs.customization.page.focus = incrementalRuleActionID("relocate", 0)
+	m.profileDialogs.customization.Page.Focus = incrementalRuleActionID("relocate", 0)
 	for _, width := range []int{24, 48} {
 		block := m.incrementalListBlock(width, 22, width > 40)
 		rows := incrementalListTestRows(block)

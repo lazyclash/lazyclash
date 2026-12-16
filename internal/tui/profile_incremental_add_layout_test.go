@@ -80,7 +80,7 @@ func TestVisualAddButtonsStayBelowInputsAndInTabOrder(t *testing.T) {
 			m.locale = i18n.New(i18n.Chinese)
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 			m = openWorkspaceEditorFromCard(t, m, tc.page)
-			fillIncrementalAddLayoutFixture(&m, m.profileDialogs.customization.page.name)
+			fillIncrementalAddLayoutFixture(&m, m.profileDialogs.customization.Page.Name)
 			input := findTarget(t, m, tc.fullWidthField)
 			last := findTarget(t, m, tc.lastField)
 			prepend, appendHit := findTarget(t, m, incrementalPrepend), findTarget(t, m, incrementalAppend)
@@ -99,7 +99,7 @@ func TestVisualAddButtonsStayBelowInputsAndInTabOrder(t *testing.T) {
 			m.focusIncremental(tc.lastField)
 			for _, id := range []string{incrementalPrepend, incrementalAppend, incrementalFilter} {
 				m, _ = update(m, special(tea.KeyTab))
-				if focus := m.profileDialogs.customization.page.focus; focus != id {
+				if focus := m.profileDialogs.customization.Page.Focus; focus != id {
 					t.Fatalf("Tab focused %q, expected %q", focus, id)
 				}
 			}
@@ -121,7 +121,7 @@ func fillIncrementalAddLayoutFixture(m *Model, page string) {
 		e.links.SetValue("socks5://192.0.2.1:1080#fixture")
 	case "groups":
 		e.name.SetValue("fixture")
-		e.picked = []string{"DIRECT"}
+		e.Members = []string{"DIRECT"}
 	}
 	m.layout()
 }

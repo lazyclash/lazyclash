@@ -72,7 +72,7 @@ func TestAdvancedYAMLFormatSaveAndReopenUseAuthoredDocument(t *testing.T) {
 				m, cmd = click(m, otherIncrementalModeTab(t, m))
 				m = acceptCustomizationFixture(t, m, cmd)
 				c = &m.profileDialogs.customization
-				if c.incremental.mode != incrementalFormMode || c.draft.Documents != want || !c.canSave() || backend.saveCount != 0 {
+				if c.incremental.mode != incrementalFormMode || c.Draft.Documents != want || !c.canSave() || backend.saveCount != 0 {
 					t.Fatal("preview did not stage the formatted bytes for exactly one category")
 				}
 				if !tc.saveForm {
@@ -85,7 +85,7 @@ func TestAdvancedYAMLFormatSaveAndReopenUseAuthoredDocument(t *testing.T) {
 
 			m, cmd := click(m, findTarget(t, m, customSave))
 			m = acceptCustomizationFixture(t, m, cmd)
-			if backend.saved.Documents != want || backend.saveCount != 1 || incrementalPreviewKind(m.profileDialogs.customization.page.name) != tc.page {
+			if backend.saved.Documents != want || backend.saveCount != 1 || m.profileDialogs.customization.PreviewKind() != tc.page {
 				t.Fatal("Save did not persist the exact category document and preserve the unrelated file bytes")
 			}
 			open()

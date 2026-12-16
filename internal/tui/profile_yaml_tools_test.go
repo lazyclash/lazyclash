@@ -96,7 +96,7 @@ func TestEditableYAMLZoomPreservesTheDraftAndRestoresAtNarrowWidth(t *testing.T)
 			assertEditor(m)
 			assertTools(m, true)
 			m, _ = update(m, special(tea.KeyTab))
-			focused := m.profileDialogs.customization.page.focus
+			focused := m.profileDialogs.customization.Page.Focus
 			if inline {
 				focused = m.profileDialogs.editor.inline.focus
 			}

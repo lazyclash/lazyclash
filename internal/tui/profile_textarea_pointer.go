@@ -13,6 +13,9 @@ func (m *Model) profileTextarea(id string) *textarea.Model {
 	if editor := m.profileYAMLEditor(id); editor != nil {
 		return editor.Model
 	}
+	if m.profileDialogs.customization.customizationWidgets == nil {
+		return nil
+	}
 	return m.profileDialogs.customization.incremental.area(id)
 }
 
@@ -23,6 +26,9 @@ func (m *Model) profileYAMLEditor(id string) *yamlEditor {
 			return editor.area
 		}
 	case incrementalYAMLText:
+		if m.profileDialogs.customization.customizationWidgets == nil {
+			return nil
+		}
 		if editor := &m.profileDialogs.customization.incremental.yaml; editor.Model != nil {
 			return editor
 		}

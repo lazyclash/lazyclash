@@ -1,4 +1,4 @@
-package tui
+package profiles
 
 import (
 	"errors"
@@ -8,10 +8,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
-const incrementalPasteLimit = profile.MaxDocumentSize
+const OverridePasteLimit = profile.MaxDocumentSize
 
 func parseIncrementalLinks(raw string) ([]map[string]any, error) {
-	if len(raw) > incrementalPasteLimit {
+	if len(raw) > OverridePasteLimit {
 		return nil, diagnostic.New("customization.editor.paste_limit", "Paste up to 8 MiB at a time.")
 	}
 	nodes, err := sharelink.Parse(raw)

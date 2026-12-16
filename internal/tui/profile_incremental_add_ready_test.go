@@ -39,10 +39,10 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 						if cmd := m.customizationClick(id); cmd != nil {
 							t.Fatalf("stale direct activation submitted %s", id)
 						}
-						m.profileDialogs.customization.page.focus = id
+						m.profileDialogs.customization.Page.Focus = id
 						var cmd tea.Cmd
 						m, cmd = update(m, special(tea.KeyEnter))
-						if cmd != nil || m.busy || m.profileDialogs.customization.dirty {
+						if cmd != nil || m.busy || m.profileDialogs.customization.Dirty {
 							t.Fatalf("stale keyboard focus submitted %s", id)
 						}
 					}
@@ -50,7 +50,7 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 				disabled()
 				m.focusIncremental(tc.lastField)
 				m, _ = update(m, special(tea.KeyTab))
-				if got := m.profileDialogs.customization.page.focus; got != incrementalFilter {
+				if got := m.profileDialogs.customization.Page.Focus; got != incrementalFilter {
 					t.Fatalf("Tab should skip incomplete actions, got %q", got)
 				}
 
@@ -97,7 +97,7 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 				m, cmd := click(m, findTarget(t, m, incrementalPrepend))
 				m = acceptCustomizationFixture(t, m, cmd)
 				c := &m.profileDialogs.customization
-				if c.page.focus != customList || c.page.selected != 0 || !c.dirty || backend.saveCount != 0 {
+				if c.Page.Focus != customList || c.Page.Selected != 0 || !c.Dirty || backend.saveCount != 0 {
 					t.Fatal("a completed add should preview, select the new row, and not persist")
 				}
 				if tc.page == "proxies" && (c.incremental.links.Value() != "" || m.canAddIncremental()) {

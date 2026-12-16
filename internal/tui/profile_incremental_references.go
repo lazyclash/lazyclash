@@ -18,7 +18,7 @@ func (m *Model) incrementalDeleteWarning() string {
 	c := &m.profileDialogs.customization
 	if blocked := c.incremental.blockedDelete; blocked != nil {
 		key := "node_referenced"
-		if c.page.name == "groups" {
+		if c.Page.Name == "groups" {
 			key = "group_referenced"
 		}
 		return m.incrementalLabel(key, len(blocked.refs), layout.Clean(blocked.name))
@@ -47,7 +47,7 @@ func (m *Model) openIncrementalReferences() {
 			lines = append(lines, m.incrementalLabel("reference_dialer", layout.Clean(ref.Name)))
 		}
 	}
-	c.page.focus = incrementalReferences
+	c.Page.Focus = incrementalReferences
 	c.viewerTitle = m.incrementalLabel("references_title", layout.Clean(blocked.name))
 	m.form = "runtime-config"
 	m.hover = ""

@@ -23,7 +23,15 @@ func TestIncrementalFocusMarkerUsesThemeFocusColor(t *testing.T) {
 				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 				m = openWorkspaceEditorFromCard(t, m, category)
-				m, _ = click(m, findTarget(t, m, customizationAction(0)))
+				first := findTarget(t, m, customizationAction(0))
+				m, _ = click(m, first)
+				m, _ = update(m, tea.MouseMotionMsg{})
+				count := findTarget(t, m, customList)
+				screen := themeViewCells(m)
+				if screen.CellAt(first.X, first.Y).Content == components.IconFocus || screen.CellAt(count.X, count.Y).Content == components.IconFocus {
+					t.Fatal("click left a keyboard focus marker on the row or list count")
+				}
+				m, _ = update(m, special(tea.KeyHome))
 				check := func(id string, target layout.Region) {
 					t.Helper()
 					cell := themeViewCells(m).CellAt(target.X, target.Y)
@@ -51,7 +59,7 @@ func TestIncrementalFocusMarkerUsesThemeFocusColor(t *testing.T) {
 				m, _ = click(m, findTarget(t, m, incrementalMembers))
 				m, _ = update(m, tea.PasteMsg{Content: "second"})
 				m, _ = update(m, special(tea.KeyTab))
-				if got := m.profileDialogs.customization.page.focus; got != incrementalMemberRows {
+				if got := m.profileDialogs.customization.Page.Focus; got != incrementalMemberRows {
 					t.Fatalf("Tab should select a member after filtering, got %q", got)
 				}
 				for _, noColor := range []bool{false, true} {

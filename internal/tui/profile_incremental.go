@@ -1,19 +1,17 @@
 package tui
 
 import (
-	"crypto/sha256"
 	"image"
 	"slices"
 	"strings"
-	"unicode"
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 const (
@@ -37,9 +35,6 @@ const (
 
 const incrementalMemberPrefix = "customization.editor.member."
 
-var incrementalRuleTypes = []string{"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "GEOIP", "GEOSITE", "RULE-SET"}
-var incrementalGroupTypes = []string{"select", "url-test", "fallback", "load-balance", "relay"}
-
 type incrementalEditMode uint8
 
 const (
@@ -47,24 +42,18 @@ const (
 	incrementalYAMLMode
 )
 
-type incrementalCheckpoint struct {
-	draft app.ProfileCustomization
-	hash  *[sha256.Size]byte
-	dirty bool
-}
-
 type incrementalEditor struct {
+	profilepage.OverrideForm
+	template, pendingTemplate                *incrementalTemplate
 	rule, name, filter, memberFilter         textinput.Model
 	links                                    textarea.Model
 	yaml                                     yamlEditor
-	ruleSearch                               incrementalRuleSearch
-	ruleType, target, groupType              string
+	ruleSearch                               components.MatchOptions
 	mode                                     incrementalEditMode
 	returnToVisual                           bool
 	yamlOriginal                             string
 	yamlDirty, yamlZoomed, yamlCRLF, picking bool
 	areaOrigin                               image.Point
-	picked                                   []string
 	memberIndex, memberTop                   int
 	scroll, scrollMax, pageSize              int
 	followFocus                              bool
@@ -72,43 +61,35 @@ type incrementalEditor struct {
 	addPrepend                               bool
 	outboundSelection                        string
 	blockedDelete                            *incrementalDeleteBlock
-	checkpoint                               *incrementalCheckpoint
 }
 
-func (c customizationEditor) incrementalPage() bool {
-	return isIncrementalPage(c.page.name)
+// Rule and group forms retain their values after a successful addition. Link
+// input is cleared on success, so it never needs a second copy here.
+type incrementalTemplate struct {
+	profilepage.OverrideForm
+	rule, name string
 }
 
-func isIncrementalPage(name string) bool {
-	switch name {
-	case "rules", "proxies", "groups":
+func (e *incrementalEditor) hasUnaddedInput() bool {
+	if e.links.Value() != "" {
 		return true
 	}
-	return false
+	rule, name := e.rule.Value(), e.name.Value()
+	if rule == "" && name == "" && len(e.Members) == 0 {
+		return false
+	}
+	t := e.template
+	return t == nil || t.rule != rule || t.name != name || t.RuleType != e.RuleType ||
+		t.Target != e.Target || t.GroupType != e.GroupType || !slices.Equal(t.Members, e.Members)
 }
 
 func (c *customizationEditor) incrementalChanged() bool {
-	if c.hasUnstagedYAML() {
-		return true
-	}
-	start := c.incremental.checkpoint
-	if start == nil {
-		return c.dirty
-	}
-	if c.draft.Documents != start.draft.Documents {
-		return true
-	}
-	if c.draftEdits == start.hash {
-		return false
-	}
-	return c.draftEdits == nil || start.hash == nil || *c.draftEdits != *start.hash
+	return c.EditorChanged(c.hasUnstagedYAML()) || c.incremental.hasUnaddedInput()
 }
 
 func (m *Model) closeIncrementalEditor() {
 	c := &m.profileDialogs.customization
-	if start := c.incremental.checkpoint; start != nil {
-		c.draft, c.draftEdits, c.dirty = start.draft, start.hash, start.dirty
-		c.back()
+	if c.FinishEditor(false) {
 		c.incremental = incrementalEditor{}
 		m.failure, m.message = "", ""
 		return
@@ -118,7 +99,7 @@ func (m *Model) closeIncrementalEditor() {
 
 func (m *Model) beginIncrementalEditor() tea.Cmd {
 	c := &m.profileDialogs.customization
-	if !c.incrementalPage() {
+	if !c.IncrementalPage() {
 		return nil
 	}
 	input := func(placeholder string) textinput.Model {
@@ -130,19 +111,16 @@ func (m *Model) beginIncrementalEditor() tea.Cmd {
 	c.incremental = incrementalEditor{
 		rule: input("example.com"), name: input(""), filter: input(m.incrementalLabel("filter_hint")),
 		memberFilter: input(m.incrementalLabel("filter_hint")),
-		ruleType:     incrementalRuleTypes[0], target: "DIRECT", groupType: incrementalGroupTypes[0],
-		links: *newAccessTextarea("", "socks5://host:1080#Name", 3),
-		yaml:  newYAMLEditor(""),
-		mode:  incrementalFormMode,
+		OverrideForm: profilepage.NewOverrideForm(),
+		links:        *newAccessTextarea("", "socks5://host:1080#Name", 3),
+		yaml:         newYAMLEditor(""),
+		mode:         incrementalFormMode,
 	}
 	c.incremental.filter.Placeholder = m.incrementalLabel("outbound_filter_hint")
-	if c.page.name == "rules" {
+	if c.Page.Name == "rules" {
 		c.incremental.filter.Placeholder = m.tr("rules.search_placeholder")
 	}
 	c.incremental.filter.SetVirtualCursor(false)
-	if !c.direct && len(c.history) > 0 {
-		c.incremental.checkpoint = &incrementalCheckpoint{draft: c.draft, hash: c.draftEdits, dirty: c.dirty}
-	}
 	return m.focusIncremental(m.incrementalBodyControls()[0])
 }
 
@@ -157,7 +135,7 @@ func (m *Model) incrementalBodyControls() []string {
 		return []string{incrementalYAMLText}
 	}
 	var ids []string
-	switch c.page.name {
+	switch c.Page.Name {
 	case "rules":
 		ids = []string{incrementalRuleType, incrementalRuleContent, incrementalPolicy}
 	case "proxies":
@@ -226,14 +204,14 @@ func (e *incrementalEditor) area(id string) *textarea.Model {
 func (m *Model) focusIncremental(id string) tea.Cmd {
 	c := &m.profileDialogs.customization
 	e := &c.incremental
-	if previous := e.input(c.page.focus); previous != nil {
+	if previous := e.input(c.Page.Focus); previous != nil {
 		previous.Blur()
 	}
-	if previous := e.area(c.page.focus); previous != nil {
+	if previous := e.area(c.Page.Focus); previous != nil {
 		m.endProfileTextareaSelection()
 		previous.Blur()
 	}
-	c.page.focus = id
+	c.Page.Focus = id
 	e.followFocus = true
 	if next := e.input(id); next != nil {
 		return next.Focus()
@@ -250,17 +228,17 @@ func (m *Model) incrementalTextInput(msg tea.Msg) tea.Cmd {
 	if m.busy || m.quitting {
 		return nil
 	}
-	if paste, ok := msg.(tea.PasteMsg); ok && len(paste.Content) > incrementalPasteLimit {
+	if paste, ok := msg.(tea.PasteMsg); ok && len(paste.Content) > profilepage.OverridePasteLimit {
 		m.failure = m.incrementalLabel("paste_limit")
 		return nil
 	}
 	var cmd tea.Cmd
-	if input := e.input(c.page.focus); input != nil {
-		before := input.Value()
-		*input, cmd = input.Update(msg)
-		if before != input.Value() {
+	if input := e.input(c.Page.Focus); input != nil {
+		var changed bool
+		changed, cmd = updateProfileText(input, msg)
+		if changed {
 			m.failure = ""
-			switch c.page.focus {
+			switch c.Page.Focus {
 			case incrementalFilter:
 				m.incrementalFilterEdited()
 			case incrementalMemberQuery:
@@ -268,9 +246,9 @@ func (m *Model) incrementalTextInput(msg tea.Msg) tea.Cmd {
 			}
 		}
 	}
-	if area := e.area(c.page.focus); area != nil {
+	if area := e.area(c.Page.Focus); area != nil {
 		before := area.Value()
-		if c.page.focus == incrementalYAMLText {
+		if c.Page.Focus == incrementalYAMLText {
 			var failure string
 			cmd, failure = e.yaml.update(msg, before)
 			if failure != "" {
@@ -282,7 +260,7 @@ func (m *Model) incrementalTextInput(msg tea.Msg) tea.Cmd {
 		}
 		if value := area.Value(); value != before {
 			m.failure = ""
-			if c.page.focus == incrementalYAMLText {
+			if c.Page.Focus == incrementalYAMLText {
 				e.yamlDirty = value != e.yamlOriginal
 			}
 		}
@@ -290,19 +268,25 @@ func (m *Model) incrementalTextInput(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func incrementalMatch(value, query string) bool {
-	return strings.Contains(strings.ToLower(value), strings.ToLower(strings.TrimSpace(query)))
-}
-
 func (m *Model) filteredIncrementalRows() []int {
 	rows, _ := m.incrementalMatches()
 	return rows
 }
 
-func (c customizationEditor) incrementalCandidates() []string {
-	return slices.DeleteFunc(slices.Clone(c.draft.View.GroupMemberNames), func(name string) bool {
-		return name == c.incremental.name.Value() || !incrementalMatch(name, c.incremental.memberFilter.Value())
-	})
+func (c *customizationEditor) incrementalCandidates() []string {
+	return c.MemberCandidates(c.incremental.name.Value(), c.incremental.memberFilter.Value())
+}
+
+// The picker is a single Tab stop, but only a painted member row is actionable.
+func (c *customizationEditor) incrementalFocusTarget() string {
+	if c.Page.Focus != incrementalMemberRows {
+		return c.Page.Focus
+	}
+	names := c.incrementalCandidates()
+	if i := c.incremental.memberIndex; i >= 0 && i < len(names) {
+		return incrementalMemberPrefix + names[i]
+	}
+	return ""
 }
 
 func (c *customizationEditor) incrementalChoice(id string) (*string, []string) {
@@ -311,12 +295,12 @@ func (c *customizationEditor) incrementalChoice(id string) (*string, []string) {
 		return nil, nil
 	}
 	switch {
-	case c.page.name == "rules" && id == incrementalRuleType:
-		return &e.ruleType, incrementalRuleTypes
-	case c.page.name == "rules" && id == incrementalPolicy:
-		return &e.target, c.draft.View.GroupMemberNames
-	case c.page.name == "groups" && id == incrementalGroupType:
-		return &e.groupType, incrementalGroupTypes
+	case c.Page.Name == "rules" && id == incrementalRuleType:
+		return &e.RuleType, profilepage.OverrideRuleTypes()
+	case c.Page.Name == "rules" && id == incrementalPolicy:
+		return &e.Target, c.Draft.View.GroupMemberNames
+	case c.Page.Name == "groups" && id == incrementalGroupType:
+		return &e.GroupType, profilepage.OverrideGroupTypes()
 	}
 	return nil, nil
 }
@@ -344,7 +328,7 @@ func (m *Model) openIncrementalMenu(id, value string, choices []string) {
 		for _, choice := range choices {
 			items = append(items, components.MenuItem{ID: choice, Label: choice})
 		}
-		selector := components.Select{Items: items, Value: value, FieldFace: true, ShowCursor: true, MatchFieldWidth: true}
+		selector := components.Select{Items: items, Value: value, Layout: components.SelectField}
 		selector.Show(&m.menu, target)
 		return
 	}
@@ -364,9 +348,12 @@ func (m *Model) applyIncrementalChoice(result components.MenuResult) {
 }
 
 func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
+	if strings.HasPrefix(m.hover, incrementalMemberPrefix) {
+		m.hover = ""
+	}
 	c := &m.profileDialogs.customization
 	e := &c.incremental
-	focus := c.page.focus
+	focus := c.Page.Focus
 	name := key.String()
 	switch name {
 	case "left", "right":
@@ -381,18 +368,24 @@ func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, m.customizationBack()
 	case "tab", "shift+tab":
 		ids := m.incrementalFocusOrder()
-		delta := 1
-		if name == "shift+tab" {
-			delta = -1
+		if next := components.NextFocus(ids, focus, name == "shift+tab"); next != "" {
+			return true, m.focusIncremental(next)
 		}
-		return true, m.focusIncremental(ids[(max(0, slices.Index(ids, focus))+delta+len(ids))%len(ids)])
+		return true, nil
 	case "ctrl+s":
 		if e.mode == incrementalYAMLMode {
+			if key.IsRepeat {
+				return true, nil
+			}
 			return true, m.saveCustomization()
 		}
 	}
 	if e.input(focus) != nil {
 		if name == "enter" {
+			if key.IsRepeat || !m.targetVisible(focus) {
+				e.followFocus = true
+				return true, nil
+			}
 			if focus == incrementalFilter {
 				return true, m.focusIncremental(customList)
 			}
@@ -413,6 +406,10 @@ func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		if name == "up" || name == "down" {
 			if value, choices := c.incrementalChoice(focus); value != nil {
+				if key.IsRepeat || !m.targetVisible(focus) {
+					e.followFocus = true
+					return true, nil
+				}
 				m.openIncrementalMenu(focus, *value, choices)
 				return true, nil
 			}
@@ -425,18 +422,16 @@ func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 			m.scrollIncremental(delta * max(1, e.pageSize-1))
 			return true, nil
 		}
-	case "enter", "space":
-		if focus == customList {
+	case "enter", "space", " ":
+		if key.IsRepeat || focus == customList {
 			return true, nil
 		}
-		if focus == incrementalMemberRows {
-			names := c.incrementalCandidates()
-			if e.memberIndex < len(names) {
-				e.toggleMember(names[e.memberIndex])
-			}
+		target := c.incrementalFocusTarget()
+		if target == "" || !m.targetVisible(target) {
+			e.followFocus = true
 			return true, nil
 		}
-		return true, m.customizationClick(focus)
+		return true, m.customizationClick(target)
 	case "/":
 		if e.mode == incrementalYAMLMode {
 			return true, nil
@@ -461,12 +456,13 @@ func (m *Model) moveIncrementalSelection(key string, delta int) {
 		}
 		return min(max(0, index+delta), count-1)
 	}
-	if c.page.focus == incrementalMemberRows {
+	if c.Page.Focus == incrementalMemberRows {
+		m.hover = ""
 		if count := len(c.incrementalCandidates()); count > 0 {
 			e.memberIndex = move(e.memberIndex, count)
 		}
 	} else if rows := m.filteredIncrementalRows(); len(rows) > 0 {
-		c.page.selected = rows[move(slices.Index(rows, c.page.selected), len(rows))]
+		c.Page.Selected = rows[move(slices.Index(rows, c.Page.Selected), len(rows))]
 	}
 	e.followFocus = true
 }
@@ -477,29 +473,21 @@ func (m *Model) scrollIncremental(delta int) {
 	e.scroll = min(max(0, e.scroll+delta), e.scrollMax)
 }
 
-func (e *incrementalEditor) toggleMember(name string) {
-	if index := slices.Index(e.picked, name); index >= 0 {
-		e.picked = slices.Delete(slices.Clone(e.picked), index, index+1)
-	} else {
-		e.picked = append(slices.Clone(e.picked), name)
-	}
-}
-
 func (m *Model) incrementalClick(id string) (bool, tea.Cmd) {
 	c := &m.profileDialogs.customization
 	e := &c.incremental
-	if !c.incrementalPage() {
+	if !c.IncrementalPage() {
 		return false, nil
 	}
 	if isYAMLTool(id) {
-		if m.busy || m.quitting || e.mode != incrementalYAMLMode || c.draft.Token == "" || !m.workspaceTargetVisible(id) {
+		if m.busy || m.quitting || e.mode != incrementalYAMLMode || c.Draft.Token == "" || !m.targetVisible(id) {
 			return true, nil
 		}
 		switch id {
 		case yamlToolZoom:
 			e.yamlZoomed = !e.yamlZoomed
 			m.hover = ""
-			if !e.yamlZoomed && !m.incrementalYAMLCanZoom() && c.page.focus == id {
+			if !e.yamlZoomed && !m.incrementalYAMLCanZoom() && c.Page.Focus == id {
 				return true, m.focusIncremental(incrementalYAMLText)
 			}
 		case yamlToolPaste:
@@ -524,7 +512,7 @@ func (m *Model) incrementalClick(id string) (bool, tea.Cmd) {
 	if name, ok := strings.CutPrefix(id, incrementalMemberPrefix); ok && e.picking {
 		if names := c.incrementalCandidates(); slices.Contains(names, name) {
 			e.memberIndex = slices.Index(names, name)
-			e.toggleMember(name)
+			e.ToggleMember(name)
 			return true, m.focusIncremental(incrementalMemberRows)
 		}
 	}
@@ -565,76 +553,60 @@ func (m *Model) incrementalClick(id string) (bool, tea.Cmd) {
 	return false, nil
 }
 
-func (m *Model) canAddIncremental() bool {
+func (m *Model) incrementalAdditionInput() (id, value string) {
+	if m.form != customizationForm || m.busy || m.quitting || m.menu.IsOpen() && m.ownsIncrementalMenu() {
+		return "", ""
+	}
 	c := &m.profileDialogs.customization
 	e := &c.incremental
-	if m.form != customizationForm || m.busy || m.quitting || c.draft.Token == "" || e.mode != incrementalFormMode ||
-		e.picking || m.menu.IsOpen() && m.ownsIncrementalMenu() {
-		return false
+	if e.mode != incrementalFormMode || e.picking {
+		return "", ""
 	}
-	switch c.page.name {
+	switch c.Page.Name {
 	case "rules":
-		return slices.Contains(incrementalRuleTypes, e.ruleType) && slices.Contains(c.draft.View.GroupMemberNames, e.target) &&
-			strings.TrimSpace(e.rule.Value()) != ""
+		return incrementalRuleContent, e.rule.Value()
 	case "proxies":
-		return strings.TrimSpace(e.links.Value()) != ""
+		return incrementalLinks, e.links.Value()
 	case "groups":
-		return slices.Contains(incrementalGroupTypes, e.groupType) && strings.TrimSpace(e.name.Value()) != "" && len(e.picked) != 0
+		return incrementalGroupName, e.name.Value()
 	}
-	return false
+	return "", ""
+}
+
+func (m *Model) canAddIncremental() bool {
+	id, value := m.incrementalAdditionInput()
+	c := &m.profileDialogs.customization
+	return id != "" && c.CanAdd(c.incremental.OverrideForm, value)
 }
 
 func (m *Model) addIncremental(prepend bool) tea.Cmd {
-	if !m.canAddIncremental() {
+	field, value := m.incrementalAdditionInput()
+	if field == "" {
 		return nil
 	}
 	c := &m.profileDialogs.customization
 	e := &c.incremental
+	addition, err := c.PrepareAddition(e.OverrideForm, value, prepend)
+	if err != nil {
+		m.failure = m.localizeError(err)
+		return m.focusIncremental(field)
+	}
+	if addition.Count == 0 {
+		return nil
+	}
 	id := incrementalAppend
 	if prepend {
 		id = incrementalPrepend
 	}
 	m.focusIncremental(id)
-	var rules []string
-	var outbounds []map[string]any
-	switch c.page.name {
-	case "rules":
-		content := strings.TrimSpace(e.rule.Value())
-		if strings.ContainsRune(content, ',') || strings.ContainsFunc(content, unicode.IsControl) {
-			m.failure = m.tr("customization.rule_input_error")
-			return m.focusIncremental(incrementalRuleContent)
-		}
-		rules = []string{e.ruleType + "," + content + "," + e.target}
-	case "proxies":
-		nodes, err := parseIncrementalLinks(e.links.Value())
-		if err != nil {
-			m.failure = m.localizeError(err)
-			return m.focusIncremental(incrementalLinks)
-		}
-		outbounds = nodes
-	case "groups":
-		name := strings.TrimSpace(e.name.Value())
-		if !validOutboundName(name) {
-			m.failure = m.tr("customization.outbound_name_error")
-			return m.focusIncremental(incrementalGroupName)
-		}
-		outbounds = []map[string]any{{"name": name, "type": e.groupType, "proxies": slices.Clone(e.picked)}}
-	default:
-		return nil
-	}
 	m.failure = ""
-	var cmd tea.Cmd
-	if len(rules) > 0 {
-		operation := "append"
-		if prepend {
-			operation = "prepend"
-		}
-		cmd = m.editCustomizationRules(operation, rules)
-	} else {
-		cmd = m.addCustomizationOutbounds(outbounds, prepend)
-	}
+	cmd := m.updateCustomizationEdits(addition.Edits)
 	if cmd != nil {
-		e.addCount, e.addPrepend = len(rules)+len(outbounds), prepend
+		e.addCount, e.addPrepend, e.outboundSelection = addition.Count, prepend, addition.FirstName
+		if c.Page.Name != "proxies" {
+			e.pendingTemplate = &incrementalTemplate{OverrideForm: e.OverrideForm, rule: e.rule.Value(), name: e.name.Value()}
+			e.pendingTemplate.Members = slices.Clone(e.Members)
+		}
 	}
 	return cmd
 }
@@ -642,25 +614,28 @@ func (m *Model) addIncremental(prepend bool) tea.Cmd {
 func (m *Model) finishIncrementalAdd() tea.Cmd {
 	c := &m.profileDialogs.customization
 	e := &c.incremental
+	if e.pendingTemplate != nil {
+		e.template, e.pendingTemplate = e.pendingTemplate, nil
+	}
 	if target := e.outboundSelection; target != "" {
 		e.outboundSelection = ""
-		if i := slices.IndexFunc(c.outbounds(), func(row mihomo.OutboundRow) bool { return row.Name == target }); i >= 0 {
-			c.page.selected = i
+		if i := slices.IndexFunc(c.Outbounds(), func(row mihomo.OutboundRow) bool { return row.Name == target }); i >= 0 {
+			c.Page.Selected = i
 			if e.addCount > 0 {
-				c.page.top = i
+				c.Page.Top = i
 			}
 		}
 	}
 	if e.addCount == 0 {
 		return nil
 	}
-	if c.page.name == "rules" {
+	if c.Page.Name == "rules" {
 		row := 0
 		if !e.addPrepend {
-			row = max(0, len(c.rules())-e.addCount)
+			row = max(0, len(c.Rules())-e.addCount)
 		}
-		c.page.selected, c.page.top = row, row
-	} else if c.page.name == "proxies" {
+		c.Page.Selected, c.Page.Top = row, row
+	} else if c.Page.Name == "proxies" {
 		e.links.Reset()
 	}
 	e.addCount = 0

@@ -15,7 +15,7 @@ func TestIncrementalMemberFieldKeepsChevronAndSharesTheTypeFieldEdge(t *testing.
 	m = openWorkspaceEditorFromCard(t, m, "groups")
 	// A value wider than the field must truncate before the chevron cell.
 	selection := []string{strings.Repeat("很长的节点名", 20)}
-	m.profileDialogs.customization.incremental.picked = slices.Clone(selection)
+	m.profileDialogs.customization.incremental.Members = slices.Clone(selection)
 	m.layout()
 	check := func(arrow string) {
 		t.Helper()
@@ -28,7 +28,7 @@ func TestIncrementalMemberFieldKeepsChevronAndSharesTheTypeFieldEdge(t *testing.
 		if cell := ansi.Strip(ansi.Cut(row, right-2, right-1)); cell != arrow {
 			t.Fatalf("expected %s in the member field chevron slot, got %q", arrow, cell)
 		}
-		if !slices.Equal(m.profileDialogs.customization.incremental.picked, selection) {
+		if !slices.Equal(m.profileDialogs.customization.incremental.Members, selection) {
 			t.Fatal("opening or closing the picker edited its selections")
 		}
 	}
@@ -37,4 +37,45 @@ func TestIncrementalMemberFieldKeepsChevronAndSharesTheTypeFieldEdge(t *testing.
 	check("▴")
 	m, _ = click(m, findTarget(t, m, incrementalMemberDone))
 	check("▾")
+}
+
+func TestIncrementalMemberHoverPreservesKeyboardSelectionAndChecks(t *testing.T) {
+	m, _ := customizationFixtureModel(t)
+	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
+	m = openWorkspaceEditorFromCard(t, m, "groups")
+	m.profileDialogs.customization.Draft.View.GroupMemberNames = []string{"first", "second", "third"}
+	m, _ = click(m, findTarget(t, m, incrementalMembers))
+	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyUp))
+	second := findTarget(t, m, incrementalMemberPrefix+"second")
+	before := strings.Split(m.screen, "\n")[second.Y]
+	m, _ = update(m, tea.MouseMotionMsg{X: second.X, Y: second.Y})
+	after := strings.Split(m.screen, "\n")[second.Y]
+	if before == after || ansi.Strip(before) != ansi.Strip(after) || m.profileDialogs.customization.incremental.memberIndex != 0 {
+		t.Fatal("hover should style the pointed member while the first remains focused")
+	}
+	assertOptionHover(t, m, second)
+	m, _ = update(m, special(tea.KeySpace))
+	if !slices.Equal(m.profileDialogs.customization.incremental.Members, []string{"first"}) || m.hover != "" {
+		t.Fatal("Space did not select just the keyboard candidate")
+	}
+	m, _ = click(m, second)
+	m, _ = update(m, tea.MouseMotionMsg{})
+	if text := ansi.Strip(m.screen); !strings.Contains(text, "[x] second") || strings.Contains(text, "› [x] second") {
+		t.Fatal("the clicked member should show its check without a keyboard marker")
+	}
+	m, _ = update(m, special(tea.KeyEnd))
+	if !strings.Contains(ansi.Strip(m.screen), "› [ ] third") {
+		t.Fatal("End did not restore keyboard focus to the last member")
+	}
+	m, _ = update(m, special(tea.KeyDown))
+	if m.profileDialogs.customization.incremental.memberIndex != 2 ||
+		!slices.Equal(m.profileDialogs.customization.incremental.Members, []string{"first", "second"}) {
+		t.Fatal("click lost prior checks or navigation wrapped past the last member")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if c := m.profileDialogs.customization; c.incremental.picking || c.Page.Focus != incrementalMembers ||
+		!slices.Equal(c.incremental.Members, []string{"first", "second"}) {
+		t.Fatal("closing the inline picker should retain both checked members in the draft")
+	}
 }

@@ -97,7 +97,7 @@ func TestWorkspaceEmptyLocalKeepsCreateAndCloseInShortTerminal(t *testing.T) {
 	focusCustomizationByTab(t, &m, customOverrideEdit)
 	for _, height := range []int{9, 8} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: height})
-		if m.profileDialogs.customization.page.focus != customOverrideEdit {
+		if m.profileDialogs.customization.Page.Focus != customOverrideEdit {
 			t.Fatal("resizing lost focus on the footer create button")
 		}
 		actions := []string{customBack, customClose, customOverrideEdit}

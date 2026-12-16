@@ -67,7 +67,7 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 			linkID := workspaceRailID(!wide, workspaceGlobalItem)
 			hit := findTarget(t, m, linkID)
 			row := strings.Split(ansi.Strip(m.View().Content), "\n")[hit.Y]
-			if !strings.Contains(row, "全局覆写") || !strings.Contains(row, tc.label) || !strings.Contains(row, "›") {
+			if !strings.Contains(row, "全局覆写") || !strings.Contains(row, tc.label) || !strings.HasSuffix(ansi.Cut(row, hit.X, hit.X+hit.W), "❯") {
 				t.Fatalf("width %d, state %s: global link is missing scope, status, or chevron: %s", width, tc.label, row)
 			}
 			var cmd tea.Cmd
@@ -75,7 +75,7 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 				focusCustomizationByTab(t, &m, customizationRailAction(false, workspaceGroupsItem))
 				m, cmd = update(m, special(tea.KeyDown))
 				c := &m.profileDialogs.customization
-				if cmd != nil || c.page.name != endPage || c.page.focus != linkID || b.globalReads != 0 {
+				if cmd != nil || c.Page.Name != endPage || c.Page.Focus != linkID || b.globalReads != 0 {
 					t.Fatal("moving focus opened global management instead of just selecting the link")
 				}
 				m, cmd = update(m, special(tea.KeyEnter))
@@ -83,14 +83,14 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 				m, cmd = click(m, hit)
 			}
 			m = acceptCustomizationFixture(t, m, cmd)
-			if c := m.profileDialogs.customization; c.page.name != globalOverridePage ||
+			if c := m.profileDialogs.customization; c.Page.Name != globalOverridePage ||
 				!strings.Contains(ansi.Strip(m.View().Content), "全局覆写 · 适用于所有订阅") ||
 				hasAction(m.targets, linkID) || b.globalReads != 1 || b.profileReads != 1 {
 				t.Fatalf("width %d: link did not enter the ordinary global manager directly", width)
 			}
 			m, cmd = click(m, findTarget(t, m, customBack))
 			c := &m.profileDialogs.customization
-			if cmd != nil || c.page.name != endPage || c.page.focus != linkID ||
+			if cmd != nil || c.Page.Name != endPage || c.Page.Focus != linkID ||
 				c.inline.view.YOffset() != yOffset || b.globalReads != 1 || b.profileReads != 1 {
 				t.Fatalf("width %d: closing an unchanged global manager lost the workspace state or refetched", width)
 			}

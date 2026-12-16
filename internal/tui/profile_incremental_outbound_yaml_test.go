@@ -51,7 +51,7 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 				replaceYAML(unsupported)
 				m, _ = update(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 				c = &m.profileDialogs.customization
-				if m.busy || m.failure == "" || backend.saveCount != 0 || c.incremental.yaml.Value() != unsupported || c.page.focus != incrementalYAMLText {
+				if m.busy || m.failure == "" || backend.saveCount != 0 || c.incremental.yaml.Value() != unsupported || c.Page.Focus != incrementalYAMLText {
 					t.Fatalf("unsupported YAML %q should not be saved, discarded, or lose keyboard focus", unsupported)
 				}
 			}
@@ -60,12 +60,16 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 			m, cmd = click(m, otherIncrementalModeTab(t, m))
 			m = acceptCustomizationFixture(t, m, cmd)
 			c = &m.profileDialogs.customization
-			if c.incremental.mode != incrementalFormMode || len(c.outboundEdits()) != 1 || c.outboundEdits()[0].Name != tc.current || backend.saveCount != 0 || !c.dirty {
+			edited := c.Draft.Edits.Proxies
+			if tc.page == "groups" {
+				edited = c.Draft.Edits.Groups
+			}
+			if c.incremental.mode != incrementalFormMode || len(edited) != 1 || edited[0].Name != tc.current || backend.saveCount != 0 || !c.Dirty {
 				t.Fatal("Visual did not preview the edit without saving")
 			}
-			if !reflect.DeepEqual(c.draft.Edits.Rules, original.Rules) ||
-				tc.page == "proxies" && !reflect.DeepEqual(c.draft.Edits.Groups, original.Groups) ||
-				tc.page == "groups" && !reflect.DeepEqual(c.draft.Edits.Proxies, original.Proxies) {
+			if !reflect.DeepEqual(c.Draft.Edits.Rules, original.Rules) ||
+				tc.page == "proxies" && !reflect.DeepEqual(c.Draft.Edits.Groups, original.Groups) ||
+				tc.page == "groups" && !reflect.DeepEqual(c.Draft.Edits.Proxies, original.Proxies) {
 				t.Fatal("scoped preview changed an unrelated category")
 			}
 
@@ -80,7 +84,7 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 				want.Proxies = nil
 			}
 			c = &m.profileDialogs.customization
-			if backend.saveCount != 1 || !reflect.DeepEqual(backend.saved.Edits, want) || c.dirty || c.hasUnstagedYAML() {
+			if backend.saveCount != 1 || !reflect.DeepEqual(backend.saved.Edits, want) || c.Dirty || c.hasUnstagedYAML() {
 				t.Fatalf("editing an empty category did not clear only that category: %+v", backend.saved.Edits)
 			}
 		})
@@ -109,7 +113,7 @@ func TestAdvancedOutboundYAMLFormattingStagesTextWithoutChangingSemantics(t *tes
 	m, cmd = click(m, otherIncrementalModeTab(t, m))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
-	if !c.dirty || c.draft.Documents.Proxies != authored || backend.saveCount != 0 || !reflect.DeepEqual(c.draft.Edits.Proxies, backend.saved.Edits.Proxies) {
+	if !c.Dirty || c.Draft.Documents.Proxies != authored || backend.saveCount != 0 || !reflect.DeepEqual(c.Draft.Edits.Proxies, backend.saved.Edits.Proxies) {
 		t.Fatal("formatting-only edits did not preserve the raw text without changing the typed recipe")
 	}
 }
@@ -126,14 +130,14 @@ func TestAdvancedGroupAdditionKeepsNativeFieldsMembersAndProviders(t *testing.T)
 	m, _ = update(m, tea.PasteMsg{Content: "prepend: [{name: Added group, type: select, hidden: true, proxies: [second], use: [test-provider]}]\n"})
 	m, cmd = click(m, otherIncrementalModeTab(t, m))
 	m = acceptCustomizationFixture(t, m, cmd)
-	got := m.profileDialogs.customization.outbounds()[0]
+	got := m.profileDialogs.customization.Outbounds()[0]
 	if got.Name != "Added group" || got.Fields["hidden"] != true || !reflect.DeepEqual(outboundNames(got.Fields["proxies"]), []string{"second"}) ||
 		!reflect.DeepEqual(outboundNames(got.Fields["use"]), []string{"test-provider"}) || backend.saveCount != 0 {
 		t.Fatalf("Advanced did not preview the whole group edit: %+v", got)
 	}
 	m, cmd = click(m, findTarget(t, m, customSave))
 	m = acceptCustomizationFixture(t, m, cmd)
-	if m.profileDialogs.customization.page.name != "delta-groups" || backend.saveCount != 1 {
+	if m.profileDialogs.customization.Page.Name != "delta-groups" || backend.saveCount != 1 {
 		t.Fatal("saving the Advanced edit should persist it and return to the preview")
 	}
 }

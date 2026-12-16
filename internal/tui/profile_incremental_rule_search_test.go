@@ -47,14 +47,14 @@ func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T)
 	check(0, 1) // The default is a case-insensitive substring.
 	for _, id := range []string{incrementalFilterClear, incrementalFilterCase} {
 		m, _ = update(m, special(tea.KeyTab))
-		if got := m.profileDialogs.customization.page.focus; got != id {
+		if got := m.profileDialogs.customization.Page.Focus; got != id {
 			t.Fatalf("Tab focused %q, want %q", got, id)
 		}
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	check(1)
 	m, _ = update(m, special(tea.KeyTab))
-	if got := m.profileDialogs.customization.page.focus; got != incrementalFilterWord {
+	if got := m.profileDialogs.customization.Page.Focus; got != incrementalFilterWord {
 		t.Fatalf("word matching should follow the case toggle, got %q", got)
 	}
 	m, _ = update(m, special(tea.KeySpace))
@@ -91,7 +91,7 @@ func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T)
 	clickControl(incrementalFilterRegex)
 	replaceQuery("^#2$")
 	m, _ = update(m, special(tea.KeyEnter))
-	if c := &m.profileDialogs.customization; c.page.focus != customList || c.page.selected != 1 {
+	if c := &m.profileDialogs.customization; c.Page.Focus != customList || c.Page.Selected != 1 {
 		t.Fatal("Enter should focus the matched rule without renumbering")
 	}
 	row := findTarget(t, m, customizationAction(1))

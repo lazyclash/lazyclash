@@ -169,15 +169,15 @@ func clickCustomizationRow(t *testing.T, m Model, action string) (Model, tea.Cmd
 			return click(m, findTarget(t, m, customizationAction(index)))
 		}
 	}
-	t.Fatalf("action %q missing on page %q", action, m.profileDialogs.customization.page.name)
+	t.Fatalf("action %q missing on page %q", action, m.profileDialogs.customization.Page.Name)
 	return m, nil
 }
 
 func chooseWorkspaceEditor(t *testing.T, m Model, editor string) (Model, tea.Cmd) {
 	t.Helper()
-	if incrementalPreviewKind(m.profileDialogs.customization.page.name) != editor {
+	if m.profileDialogs.customization.PreviewKind() != editor {
 		index := slices.IndexFunc(m.customizationRail(), func(row customizationItem) bool { return row.action == editor })
-		m, _ = click(m, findTarget(t, m, customizationRailAction(m.profileDialogs.customization.page.name == "hub", index)))
+		m, _ = click(m, findTarget(t, m, customizationRailAction(m.profileDialogs.customization.Page.Name == "hub", index)))
 	}
 	return click(m, findTarget(t, m, customIncrementalEdit))
 }
@@ -199,7 +199,7 @@ func TestProfileCustomizationBlocksReferencedSourceNodeAndShowsTheGroup(t *testi
 	m = openWorkspaceEditorFromCard(t, m, "proxies")
 	m, cmd := click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
 	c := &m.profileDialogs.customization
-	if cmd != nil || m.busy || c.draft.BuildError != nil || c.dirty || c.canSave() || len(c.draft.View.Proxies) != 2 {
+	if cmd != nil || m.busy || c.Draft.BuildError != nil || c.Dirty || c.canSave() || len(c.Draft.View.Proxies) != 2 {
 		t.Fatal("blocked deletion must not start preview, change a clean draft, or alter Save")
 	}
 	if warning := m.incrementalDeleteWarning(); warning != "Cannot delete: 1 references to node first" {
@@ -210,8 +210,8 @@ func TestProfileCustomizationBlocksReferencedSourceNodeAndShowsTheGroup(t *testi
 		t.Fatal("the read-only view did not show the referencing group and member")
 	}
 	m, _ = click(m, findTarget(t, m, runtimeCloseID))
-	if c = &m.profileDialogs.customization; m.form != customizationForm || c.page.name != "proxies" ||
-		c.page.focus != incrementalReferences || c.dirty || backend.saveCount != 0 {
+	if c = &m.profileDialogs.customization; m.form != customizationForm || c.Page.Name != "proxies" ||
+		c.Page.Focus != incrementalReferences || c.Dirty || backend.saveCount != 0 {
 		t.Fatal("closing references did not return to the unmodified editor")
 	}
 }
@@ -242,7 +242,7 @@ func TestProfileCustomizationWorkspaceCancelRetainsParentDraft(t *testing.T) {
 	m = profileMenuRightClick(t, m, "profile.0")
 	m, cmd := chooseProfileMenuItem(t, m, "customize")
 	m = acceptCustomizationFixture(t, m, cmd)
-	parent := m.profileDialogs.customization.draft.Edits
+	parent := m.profileDialogs.customization.Draft.Edits
 	const retained = "DOMAIN,retained.example,DIRECT"
 	parent.Rules.Prepend = []string{retained}
 	m = acceptCustomizationFixture(t, m, m.updateCustomizationEdits(parent))
@@ -253,7 +253,7 @@ func TestProfileCustomizationWorkspaceCancelRetainsParentDraft(t *testing.T) {
 	}
 	m, _ = chooseWorkspaceEditor(t, m, "proxies")
 	act(customBack)
-	if c := m.profileDialogs.customization; c.page.name != "delta-proxies" || !c.dirty {
+	if c := m.profileDialogs.customization; c.Page.Name != "delta-proxies" || !c.Dirty {
 		t.Fatal("closing an untouched editor should keep the earlier workspace draft without a prompt")
 	}
 	m, _ = chooseWorkspaceEditor(t, m, "proxies")
@@ -262,23 +262,23 @@ func TestProfileCustomizationWorkspaceCancelRetainsParentDraft(t *testing.T) {
 	cmd = act(incrementalPrepend)
 	m = acceptCustomizationFixture(t, m, cmd)
 	act(customBack)
-	if m.profileDialogs.customization.page.name != "confirm" {
+	if m.profileDialogs.customization.Page.Name != "confirm" {
 		t.Fatal("modified workspace editor should ask before discarding")
 	}
 	act(customSave)
-	if c := m.profileDialogs.customization; c.page.name != "delta-proxies" || !c.dirty || !slices.Equal(c.draft.Edits.Rules.Prepend, []string{retained}) || len(c.draft.Edits.Proxies) != 0 {
+	if c := m.profileDialogs.customization; c.Page.Name != "delta-proxies" || !c.Dirty || !slices.Equal(c.Draft.Edits.Rules.Prepend, []string{retained}) || len(c.Draft.Edits.Proxies) != 0 {
 		t.Fatal("discard should restore the earlier workspace draft only")
 	}
 	m, _ = chooseWorkspaceEditor(t, m, "groups")
 	m.profileDialogs.customization.incremental.name.SetValue("new group")
-	m.profileDialogs.customization.incremental.picked = []string{"first"}
+	m.profileDialogs.customization.incremental.Members = []string{"first"}
 	m.layout()
 	cmd = act(incrementalAppend)
 	m = acceptCustomizationFixture(t, m, cmd)
 	cmd = act(customSave)
 	m = acceptCustomizationFixture(t, m, cmd)
 	got := backend.saved.Edits
-	if backend.saveCount != 1 || m.form != customizationForm || m.profileDialogs.customization.page.name != "delta-groups" || !slices.Equal(got.Rules.Prepend, []string{retained}) || len(got.Groups) != 1 {
+	if backend.saveCount != 1 || m.form != customizationForm || m.profileDialogs.customization.Page.Name != "delta-groups" || !slices.Equal(got.Rules.Prepend, []string{retained}) || len(got.Groups) != 1 {
 		t.Fatalf("editor Save should commit the full workspace draft and return to preview: %+v", got)
 	}
 }
@@ -324,7 +324,7 @@ func TestProfileCustomizationDirectSaveReportsWhenChangesApply(t *testing.T) {
 				}
 				m.focusIncremental(customBack)
 				m, _ = update(m, special(tea.KeyTab))
-				if focus := m.profileDialogs.customization.page.focus; focus != customSave {
+				if focus := m.profileDialogs.customization.Page.Focus; focus != customSave {
 					t.Fatalf("width %d: Tab focused %q, want Save", size.Width, focus)
 				}
 			}
@@ -373,18 +373,18 @@ func TestProfileCustomizationVisualPreviewShowsMostRecentRuleAfterAdvanced(t *te
 			if !strings.Contains(c.incremental.yaml.Value(), "DOMAIN,preview-new.example,DIRECT") {
 				t.Fatal("switching to Advanced omitted the new rule from the editable YAML")
 			}
-			if hasAction(m.targets, customizationAction(c.page.selected)) || hasAction(m.targets, incrementalFilter) {
+			if hasAction(m.targets, customizationAction(c.Page.Selected)) || hasAction(m.targets, incrementalFilter) {
 				t.Fatal("the advanced editor should not contain a second list or filter")
 			}
 			m, _ = click(m, otherIncrementalModeTab(t, m))
-			selected := m.profileDialogs.customization.page.selected
+			selected := m.profileDialogs.customization.Page.Selected
 			findTarget(t, m, customizationAction(selected))
-			if got := m.profileDialogs.customization.rules()[selected].Text; got != "DOMAIN,preview-new.example,DIRECT" {
+			if got := m.profileDialogs.customization.Rules()[selected].Text; got != "DOMAIN,preview-new.example,DIRECT" {
 				t.Fatalf("returning to Visual should reveal the most recent edit, got %q", got)
 			}
 			m, _ = click(m, otherIncrementalModeTab(t, m))
 			m, _ = click(m, findTarget(t, m, customBack))
-			if m.profileDialogs.customization.page.name != "confirm" {
+			if m.profileDialogs.customization.Page.Name != "confirm" {
 				t.Fatal("Cancel in dirty Advanced should ask before discarding")
 			}
 			m, _ = click(m, findTarget(t, m, customSave))
@@ -424,12 +424,12 @@ func TestProfileCustomizationAdvancedYAMLFillsTheBodyWithoutACaption(t *testing.
 			}
 			m, _ = update(m, special(tea.KeyTab))
 			m, _ = update(m, key("/"))
-			if got := m.profileDialogs.customization.page.focus; got != yamlToolZoom {
+			if got := m.profileDialogs.customization.Page.Focus; got != yamlToolZoom {
 				t.Fatalf("Tab should reach the first footer tool; slash must not focus a hidden filter, got %q", got)
 			}
 			m, _ = update(m, tea.MouseClickMsg{X: area.X + 8, Y: area.Y, Button: tea.MouseLeft})
 			m, _ = update(m, tea.MouseReleaseMsg{X: area.X + 8, Y: area.Y, Button: tea.MouseLeft})
-			if c := &m.profileDialogs.customization; c.page.focus != incrementalYAMLText || !c.incremental.yaml.Focused() || c.incremental.yaml.Line() != 0 {
+			if c := &m.profileDialogs.customization; c.Page.Focus != incrementalYAMLText || !c.incremental.yaml.Focused() || c.incremental.yaml.Line() != 0 {
 				t.Fatal("clicking the first line should focus its YAML editor and place the caret on that line")
 			}
 		})
@@ -464,7 +464,7 @@ func TestProfileCustomizationEditsAndSavesUnderlyingYAML(t *testing.T) {
 		replaceYAML(unsupported)
 		m, _ = click(m, findTarget(t, m, customSave))
 		c := &m.profileDialogs.customization
-		if m.busy || backend.saveCount != 0 || m.failure == "" || c.page.focus != incrementalYAMLText || c.incremental.yaml.Value() != unsupported {
+		if m.busy || backend.saveCount != 0 || m.failure == "" || c.Page.Focus != incrementalYAMLText || c.incremental.yaml.Value() != unsupported {
 			t.Fatalf("invalid YAML %q was saved, lost, or failed to report an error", unsupported)
 		}
 	}
@@ -474,7 +474,7 @@ func TestProfileCustomizationEditsAndSavesUnderlyingYAML(t *testing.T) {
 	m, cmd = click(m, otherIncrementalModeTab(t, m))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
-	if c.incremental.mode != incrementalFormMode || c.rules()[0].Text != "DOMAIN,updated.example,FlatGroup" || backend.saveCount != 0 {
+	if c.incremental.mode != incrementalFormMode || c.Rules()[0].Text != "DOMAIN,updated.example,FlatGroup" || backend.saveCount != 0 {
 		t.Fatal("switching back did not update the visual draft without saving")
 	}
 	openYAML()
@@ -485,7 +485,7 @@ func TestProfileCustomizationEditsAndSavesUnderlyingYAML(t *testing.T) {
 	m = acceptCustomizationFixture(t, m, cmd)
 	saved := backend.saved.Edits
 	if backend.saveCount != 1 || !slices.Equal(saved.Rules.Prepend, []string{"DOMAIN,updated.example,FlatGroup"}) ||
-		!reflect.DeepEqual(initialProxies, saved.Proxies) || !reflect.DeepEqual(initialGroups, saved.Groups) || m.profileDialogs.customization.page.name != "delta-rules" {
+		!reflect.DeepEqual(initialProxies, saved.Proxies) || !reflect.DeepEqual(initialGroups, saved.Groups) || m.profileDialogs.customization.Page.Name != "delta-rules" {
 		t.Fatalf("Save affected another category or failed to persist the scoped rule YAML: %+v", saved)
 	}
 
@@ -685,11 +685,15 @@ func TestProfileCustomizationSelectCommitsOnlyOnSelection(t *testing.T) {
 				t.Helper()
 				c := &m.profileDialogs.customization
 				actual, _ := c.incrementalChoice(tc.field)
-				if actual == nil || *actual != value || c.page.focus != tc.field || m.menu.IsOpen() != open {
-					t.Fatalf("want %s focused with value %q and open=%v; got %q, %+v", tc.field, value, open, c.page.focus, m.menu.Items())
+				if actual == nil || *actual != value || c.Page.Focus != tc.field || m.menu.IsOpen() != open {
+					t.Fatalf("want %s focused with value %q and open=%v; got %q, %+v", tc.field, value, open, c.Page.Focus, m.menu.Items())
 				}
 				if open {
 					anchor := findTarget(t, m, tc.field)
+					trigger := ansi.Strip(strings.Split(m.screen, "\n")[anchor.Y])
+					if strings.Contains(ansi.Cut(trigger, max(0, anchor.X-16), anchor.X+anchor.W), "›") {
+						t.Fatalf("expanded selector still has a second focus marker: %q", trigger)
+					}
 					popup, footer := m.menu.Bounds(), findTarget(t, m, customBack)
 					if m.menu.Anchor() != anchor || popup.X != anchor.X || popup.W != anchor.W || popup.Y+popup.H > footer.Y {
 						t.Fatalf("popup %+v should align with %+v above footer %+v", popup, anchor, footer)
@@ -739,7 +743,7 @@ func TestProfileCustomizationPreviewAndNarrowDiscard(t *testing.T) {
 		t.Fatalf("subscription editor loaded %q", b.lastReadID)
 	}
 	c := &m.profileDialogs.customization
-	c.draft.Source = append(append([]byte(nil), c.draft.Source...), []byte(strings.Repeat("# retained config\n", 7_000))...)
+	c.Draft.Source = append(append([]byte(nil), c.Draft.Source...), []byte(strings.Repeat("# retained config\n", 7_000))...)
 	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"source"))
 	if m.form != customizationForm || !strings.Contains(ansi.Strip(m.View().Content), "proxy-groups:") {
 		t.Fatal("selecting the original YAML should update the inline preview")
@@ -750,31 +754,31 @@ func TestProfileCustomizationPreviewAndNarrowDiscard(t *testing.T) {
 		t.Fatal("selected source preview did not use the shared viewer")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.form != customizationForm || m.profileDialogs.customization.page.name != "hub" ||
-		m.profileDialogs.customization.page.focus != customOpenDocument {
+	if m.form != customizationForm || m.profileDialogs.customization.Page.Name != "hub" ||
+		m.profileDialogs.customization.Page.Focus != customOpenDocument {
 		t.Fatal("closing the full viewer should return focus to its workspace button")
 	}
 
 	m.width, m.height = 24, 12
-	m.profileDialogs.customization.dirty = true
+	m.profileDialogs.customization.Dirty = true
 	m.layout()
 	m, _ = update(m, special(tea.KeyEscape))
 	cancel, discard := findTarget(t, m, customBack), findTarget(t, m, customSave)
-	if discard.Y <= cancel.Y || m.profileDialogs.customization.page.focus != customBack {
+	if discard.Y <= cancel.Y || m.profileDialogs.customization.Page.Focus != customBack {
 		t.Fatalf("narrow discard confirmation should stack in reading order with Cancel focused: cancel=%+v discard=%+v", cancel, discard)
 	}
 	assertCanvas(t, m.View().Content, 24, 12)
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.profileDialogs.customization.dirty || m.profileDialogs.customization.page.name != "hub" {
+	if !m.profileDialogs.customization.Dirty || m.profileDialogs.customization.Page.Name != "hub" {
 		t.Fatal("default confirmation discarded an unsaved draft")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, special(tea.KeyTab))
-	if m.profileDialogs.customization.page.focus != customSave {
+	if m.profileDialogs.customization.Page.Focus != customSave {
 		t.Fatal("Tab did not advance from Cancel to Discard")
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.profileDialogs.customization.page.focus != customBack {
+	if m.profileDialogs.customization.Page.Focus != customBack {
 		t.Fatal("Shift+Tab did not restore focus to Cancel")
 	}
 	m, _ = click(m, findTarget(t, m, customSave))
@@ -826,7 +830,7 @@ func TestProfileCustomizationWorkspaceLayoutAndFocus(t *testing.T) {
 				hasAction(m.targets, customizationPreviewPrefix+"rules") {
 				t.Fatal("aggregate preview exposed a delta edit shortcut")
 			}
-			if screen := ansi.Strip(m.View().Content); m.profileDialogs.customization.previewTab != "effective" ||
+			if screen := ansi.Strip(m.View().Content); m.profileDialogs.customization.PreviewTab != "effective" ||
 				!strings.Contains(screen, "Final config") || !strings.Contains(screen, "223.5.5.5") {
 				t.Fatalf("subscription preview did not show the final configuration by default:\n%s", screen)
 			}
@@ -858,17 +862,17 @@ func TestProfileCustomizationWorkspaceLayoutAndFocus(t *testing.T) {
 				m, _ = update(m, special(tea.KeyEscape))
 			}
 			global = findTarget(t, m, customizationAction(workspaceGlobalItem))
-			m.profileDialogs.customization.dirty = true
+			m.profileDialogs.customization.Dirty = true
 			m, cmd = click(m, global)
-			if cmd != nil || m.profileDialogs.customization.page.name != "hub" ||
-				!m.profileDialogs.customization.dirty || m.failure != m.tr("customization.finish_draft") {
+			if cmd != nil || m.profileDialogs.customization.Page.Name != "hub" ||
+				!m.profileDialogs.customization.Dirty || m.failure != m.tr("customization.finish_draft") {
 				t.Fatal("global management did not protect the unsaved profile draft")
 			}
-			m.profileDialogs.customization.dirty = false
+			m.profileDialogs.customization.Dirty = false
 			m, cmd = click(m, findTarget(t, m, customizationAction(workspaceGlobalItem)))
 			m = acceptCustomizationFixture(t, m, cmd)
 			screen := ansi.Strip(m.View().Content)
-			if got := m.profileDialogs.customization.page.name; got != globalOverridePage ||
+			if got := m.profileDialogs.customization.Page.Name; got != globalOverridePage ||
 				hasAction(m.targets, customizationRailAction(false, workspaceGlobalItem)) ||
 				!strings.Contains(screen, "223.5.5.5") || strings.Contains(screen, "1.1.1.1") {
 				t.Fatalf("link did not open the independent global manager: %q\n%s", got, screen)
@@ -878,11 +882,11 @@ func TestProfileCustomizationWorkspaceLayoutAndFocus(t *testing.T) {
 			assertCustomizationTabs(t, &m, append(actions, customDocument, customBack))
 			assertCustomizationTabs(t, &m, actions[:3])
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.profileDialogs.customization.page.name != "confirm" || m.profileDialogs.customization.page.focus != customBack {
+			if m.profileDialogs.customization.Page.Name != "confirm" || m.profileDialogs.customization.Page.Focus != customBack {
 				t.Fatal("deleting an override must open a confirmation focused on Cancel")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if !b.saved.HasGlobalOverride || b.overrideWrites != 0 || m.profileDialogs.customization.page.name != globalOverridePage {
+			if !b.saved.HasGlobalOverride || b.overrideWrites != 0 || m.profileDialogs.customization.Page.Name != globalOverridePage {
 				t.Fatal("the default action deleted the saved override")
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
@@ -891,8 +895,8 @@ func TestProfileCustomizationWorkspaceLayoutAndFocus(t *testing.T) {
 			m, cmd = update(m, special(tea.KeyEscape))
 			m = acceptCustomizationFixture(t, m, cmd)
 			c := &m.profileDialogs.customization
-			if b.overrideWrites != 1 || c.page.name != "hub" || c.page.focus != customizationAction(workspaceGlobalItem) ||
-				c.draft.GlobalOverrideEnabled || c.previewTab != "diagnostics" {
+			if b.overrideWrites != 1 || c.Page.Name != "hub" || c.Page.Focus != customizationAction(workspaceGlobalItem) ||
+				c.Draft.GlobalOverrideEnabled || c.PreviewTab != "diagnostics" {
 				t.Fatal("return from management did not refresh the status and restore the prior workspace and tab")
 			}
 
@@ -902,12 +906,12 @@ func TestProfileCustomizationWorkspaceLayoutAndFocus(t *testing.T) {
 				t.Fatalf("the disabled scope should retain and show its saved YAML:\n%s", screen)
 			}
 			if hasAction(m.targets, customOverrideToggle) || hasAction(m.targets, customOverrideDelete) ||
-				b.saved.ProfileOverrideEnabled || strings.Contains(string(m.profileDialogs.customization.draft.Effective), "1.1.1.1") {
+				b.saved.ProfileOverrideEnabled || strings.Contains(string(m.profileDialogs.customization.Draft.Effective), "1.1.1.1") {
 				t.Fatal("a disabled local override should not have management controls or affect the effective config")
 			}
 
 			m, _ = update(m, special(tea.KeyEscape))
-			if got := m.profileDialogs.customization.page.focus; got != customizationAction(1) {
+			if got := m.profileDialogs.customization.Page.Focus; got != customizationAction(1) {
 				t.Fatalf("return from the scope focused %q, want the profile override entry", got)
 			}
 		})
@@ -963,7 +967,7 @@ func TestGlobalOverrideManagerDeletesTheDisplayedDocument(t *testing.T) {
 	m, cmd := click(m, findTarget(t, m, customSave))
 	m = acceptCustomizationFixture(t, m, cmd)
 	if b.overrideWrites != 1 || b.saved.HasGlobalOverride || hasAction(m.targets, customOverrideDelete) ||
-		m.profileDialogs.customization.page.focus != customOverrideEdit {
+		m.profileDialogs.customization.Page.Focus != customOverrideEdit {
 		t.Fatal("confirmed global deletion did not update the manager")
 	}
 }
@@ -971,7 +975,7 @@ func TestGlobalOverrideManagerDeletesTheDisplayedDocument(t *testing.T) {
 func focusCustomizationByTab(t *testing.T, m *Model, id string) {
 	t.Helper()
 	for range len(m.customizationFocusOrder(len(m.customizationRows()) != 0)) {
-		if m.profileDialogs.customization.page.focus == id {
+		if m.profileDialogs.customization.Page.Focus == id {
 			return
 		}
 		*m, _ = update(*m, special(tea.KeyTab))
@@ -985,13 +989,13 @@ func assertCustomizationTabs(t *testing.T, m *Model, ids []string) {
 		if i != 0 {
 			*m, _ = update(*m, special(tea.KeyTab))
 		}
-		if got := m.profileDialogs.customization.page.focus; got != id {
+		if got := m.profileDialogs.customization.Page.Focus; got != id {
 			t.Fatalf("Tab focus = %q, want %q", got, id)
 		}
 	}
 	for i := len(ids) - 2; i >= 0; i-- {
 		*m, _ = update(*m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		if got := m.profileDialogs.customization.page.focus; got != ids[i] {
+		if got := m.profileDialogs.customization.Page.Focus; got != ids[i] {
 			t.Fatalf("Shift+Tab focus = %q, want %q", got, ids[i])
 		}
 	}
@@ -1031,17 +1035,17 @@ func TestProfileCustomizationWorkspaceVisibleFocusAtCompactSizes(t *testing.T) {
 				m = acceptCustomizationFixture(t, m, cmd)
 				if tc.draft {
 					c := &m.profileDialogs.customization
-					c.dirty, c.previewTab = true, "source"
+					c.Dirty, c.PreviewTab = true, "source"
 				}
 				m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
 				ids := m.customizationFocusOrder(true)
-				start := slices.Index(ids, m.profileDialogs.customization.page.focus)
+				start := slices.Index(ids, m.profileDialogs.customization.Page.Focus)
 				if start < 0 {
 					t.Fatal("initial focus does not belong to the workspace")
 				}
 				ids = append(append([]string(nil), ids[start:]...), ids[:start]...)
 				for _, id := range ids {
-					if got := m.profileDialogs.customization.page.focus; got != id {
+					if got := m.profileDialogs.customization.Page.Focus; got != id {
 						t.Fatalf("focus = %q, want %q", got, id)
 					}
 					findTarget(t, m, id)
@@ -1052,25 +1056,8 @@ func TestProfileCustomizationWorkspaceVisibleFocusAtCompactSizes(t *testing.T) {
 	}
 }
 
-func TestCustomizationOutboundInputAndPreviewDiff(t *testing.T) {
-	for _, tc := range []struct {
-		name, value string
-		want        int
-	}{
-		{"single", "{name: A, type: socks5}", 1},
-		{"batch", "- {name: A, type: socks5}\n- {name: B, type: http}", 2},
-		{"wrapped", "proxies: [{name: A, type: socks5}]", 1},
-		{"duplicate key", "{name: A, name: B}", 0},
-		{"multiple documents", "{name: A}\n---\n{name: B}", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rows, err := parseOutboundInput(tc.value, "proxies")
-			if tc.want == 0 && err == nil || tc.want != len(rows) {
-				t.Fatalf("invalid YAML parse result: count=%d err=%v", len(rows), err)
-			}
-		})
-	}
-	diff := customizationDiff([]byte("rules: [A, B, C]\nmode: rule\n"), []byte("rules: [A, D, C]\nmode: rule\n"), "unchanged", "rule diff limit")
+func TestCustomizationPreviewDiff(t *testing.T) {
+	diff := compareCustomization([]byte("rules: [A, B, C]\nmode: rule\n"), []byte("rules: [A, D, C]\nmode: rule\n")).raw("unchanged", "rule diff limit")
 	if diff != "@@ rules @@\n-   - B\n+   - D\n" {
 		t.Fatalf("diff did not isolate the changed rule: %q", diff)
 	}

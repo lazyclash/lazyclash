@@ -14,7 +14,6 @@ const (
 
 	yamlZoomGlyph          = "⛶"
 	yamlRestoreGlyph       = "❐"
-	yamlPasteGlyph         = "⎘"
 	yamlFormatGlyph        = "✧"
 	yamlFormatEngagedGlyph = "✦"
 	yamlExternalGlyph      = "⍈"
@@ -48,14 +47,14 @@ func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, act
 				tools = append(tools, tool{yamlToolZoom, "yaml_editor.zoom", yamlZoomGlyph})
 			}
 		}
-		tools = append(tools, tool{yamlToolPaste, "yaml_editor.paste", yamlPasteGlyph}, tool{yamlToolFormat, "yaml_editor.format", yamlFormatGlyph})
+		tools = append(tools, tool{yamlToolPaste, "yaml_editor.paste", components.IconPaste}, tool{yamlToolFormat, "yaml_editor.format", yamlFormatGlyph})
 	}
 	if options.external {
 		tools = append(tools, tool{profileEditorExternal, "profile_menu.edit_config_external", yamlExternalGlyph})
 	}
 	// Reserve a uniform face even if the glyphs are not all measured equally.
 	iconWidth := max(ansi.StringWidth(yamlZoomGlyph), ansi.StringWidth(yamlRestoreGlyph),
-		ansi.StringWidth(yamlPasteGlyph), ansi.StringWidth(yamlFormatGlyph), ansi.StringWidth(yamlFormatEngagedGlyph))
+		ansi.StringWidth(components.IconPaste), ansi.StringWidth(yamlFormatGlyph), ansi.StringWidth(yamlFormatEngagedGlyph))
 	if options.external {
 		iconWidth = max(iconWidth, ansi.StringWidth(yamlExternalGlyph))
 	}

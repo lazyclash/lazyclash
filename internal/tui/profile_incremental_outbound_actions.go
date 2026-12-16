@@ -28,14 +28,14 @@ func parseIncrementalOutboundActionID(id string) (action string, index int, ok b
 }
 
 func (c customizationEditor) incrementalOutboundActionsVisible() bool {
-	return (c.page.name == "proxies" || c.page.name == "groups") && c.incremental.mode == incrementalFormMode && c.draft.Token != ""
+	return (c.Page.Name == "proxies" || c.Page.Name == "groups") && c.incremental.mode == incrementalFormMode && c.Draft.Token != ""
 }
 
 func (m *Model) incrementalOutboundFocusOrder(ids []string) []string {
 	c := &m.profileDialogs.customization
 	if c.incrementalOutboundActionsVisible() {
 		for _, hit := range m.targets {
-			if _, index, ok := parseIncrementalOutboundActionID(hit.ID); ok && index == c.page.selected {
+			if _, index, ok := parseIncrementalOutboundActionID(hit.ID); ok && index == c.Page.Selected {
 				ids = append(ids, hit.ID)
 			}
 		}
@@ -45,7 +45,7 @@ func (m *Model) incrementalOutboundFocusOrder(ids []string) []string {
 
 func (m *Model) applyIncrementalOutboundAction(action string, index int) tea.Cmd {
 	c := &m.profileDialogs.customization
-	if !c.incrementalOutboundActionsVisible() || m.busy || m.quitting || index < 0 || index >= len(c.outbounds()) {
+	if !c.incrementalOutboundActionsVisible() || m.busy || m.quitting || index < 0 || index >= len(c.Outbounds()) {
 		return nil
 	}
 	filtered := m.filteredIncrementalRows()
@@ -53,15 +53,15 @@ func (m *Model) applyIncrementalOutboundAction(action string, index int) tea.Cmd
 	if at < 0 {
 		return nil
 	}
-	row := c.outbounds()[index]
+	row := c.Outbounds()[index]
 	if row.Removed != (action == "restore") || action == "relocate" && row.Source != mihomo.EditSourceCustom {
 		return nil
 	}
-	c.page.selected = index
+	c.Page.Selected = index
 	m.hover, m.failure = "", ""
 	c.incremental.blockedDelete = nil
 	if action == "remove" {
-		if refs := c.draft.View.ReferencesToOutbound(row.Name); len(refs) != 0 {
+		if refs := c.Draft.View.ReferencesToOutbound(row.Name); len(refs) != 0 {
 			c.incremental.blockedDelete = &incrementalDeleteBlock{name: row.Name, refs: refs}
 			return m.focusIncremental(incrementalReferences)
 		}
@@ -71,14 +71,18 @@ func (m *Model) applyIncrementalOutboundAction(action string, index int) tea.Cmd
 	if action == "remove" && row.Source == mihomo.EditSourceCustom {
 		switch {
 		case at+1 < len(filtered):
-			target = c.outbounds()[filtered[at+1]].Name
+			target = c.Outbounds()[filtered[at+1]].Name
 		case at > 0:
-			target = c.outbounds()[filtered[at-1]].Name
+			target = c.Outbounds()[filtered[at-1]].Name
 		default:
 			target = ""
 		}
 	}
-	cmd := m.changeCustomizationOutbound(action, row.Name)
+	edits, changed := c.ChangeOutbound(c.Category(), action, row.Name)
+	if !changed {
+		return nil
+	}
+	cmd := m.updateCustomizationEdits(edits)
 	if cmd != nil {
 		c.incremental.outboundSelection = target
 	}

@@ -23,9 +23,9 @@ func TestWorkspaceDiagnosticCountStaysWithConfigurationPreview(t *testing.T) {
 		m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 
 		c := &m.profileDialogs.customization
-		c.draft.View.Notices = []mihomo.EditNotice{{Path: "rules", Code: "test.notice", Message: "aggregate notice fixture"}}
-		c.draft.View.Managed = []string{"mixed-port"}
-		c.draft.BuildError = errors.New("aggregate failure fixture")
+		c.Draft.View.Notices = []mihomo.EditNotice{{Path: "rules", Code: "test.notice", Message: "aggregate notice fixture"}}
+		c.Draft.View.Managed = []string{"mixed-port"}
+		c.Draft.BuildError = errors.New("aggregate failure fixture")
 		c.inlineStale = true
 		m.layout()
 

@@ -33,8 +33,9 @@ func TestRuleDiffReportsOnlySeparatedAdditionsFromBuiltConfig(t *testing.T) {
 	if err := yaml.Unmarshal(after, &built); err != nil || !slices.Equal(built.Rules, wantRules) {
 		t.Fatalf("build changed original rules: %v (%v)", built.Rules, err)
 	}
-	compact, _ := compactCustomizationDiff(before, after, "unchanged", "rule diff limit")
-	raw := customizationDiff(before, after, "unchanged", "rule diff limit")
+	comparison := compareCustomization(before, after)
+	compact, _ := comparison.compact("unchanged", "rule diff limit")
+	raw := comparison.raw("unchanged", "rule diff limit")
 	want := "@@ rules @@\n+   - " + head + "\n+   - " + tail + "\n"
 	for name, text := range map[string]string{"compact": compact, "raw": raw} {
 		if !strings.Contains(text, want) || strings.Contains(text, "DOMAIN,rule-") {
@@ -127,14 +128,15 @@ func TestLongRuleDiffUsesLinearPathsAndLimitsDivergence(t *testing.T) {
 	a := []byte(yamlDocument(map[string]any{"rules": disjointA, "x": 1}))
 	b := []byte(yamlDocument(map[string]any{"rules": disjointB, "x": 2}))
 	const fallback = "rules not aligned"
-	compact, replacements := compactCustomizationDiff(a, b, "unchanged", fallback)
+	comparison := compareCustomization(a, b)
+	compact, replacements := comparison.compact("unchanged", fallback)
 	if want := "@@ rules @@\n  " + fallback + "\n~ x: 1 → 2\n"; compact != want {
 		t.Fatalf("large unmatched lists must have an honest hint, not fake edits: %q", compact)
 	}
 	if got := replacements[2]; got != (compactDiffReplacement{5, 6, 11}) {
 		t.Fatalf("rule fallback shifted the next scalar's replacement styles: %+v", got)
 	}
-	raw := customizationDiff(a, b, "unchanged", fallback)
+	raw := comparison.raw("unchanged", fallback)
 	if want := "@@ rules @@\n  " + fallback + "\n@@ x @@\n- x: 1\n+ x: 2\n"; raw != want {
 		t.Fatalf("expanded raw diff fabricated rule edits or changed another field: %q", raw)
 	}
@@ -143,7 +145,7 @@ func TestLongRuleDiffUsesLinearPathsAndLimitsDivergence(t *testing.T) {
 func TestRuleDiffDoesNotRealignOtherCollections(t *testing.T) {
 	before := []byte("items: [A, B]\nnested: {rules: [A, B]}\nrules: [A, B]\nx: 1\n")
 	after := []byte("items: [X, A, B, Y]\nnested: {rules: [X, A, B, Y]}\nrules: [X, A, B, Y]\nx: 2\n")
-	compact, replacements := compactCustomizationDiff(before, after, "unchanged", "rule limit")
+	compact, replacements := compareCustomization(before, after).compact("unchanged", "rule limit")
 	const legacy = "-   - A\n-   - B\n+   - X\n+   - A\n+   - B\n+   - \"Y\"\n"
 	want := "@@ items @@\n" + legacy + "@@ nested.rules @@\n" + legacy + "@@ rules @@\n+   - X\n+   - \"Y\"\n~ x: 1 → 2\n"
 	if compact != want || len(replacements) != 1 || replacements[17].oldStart != 5 {

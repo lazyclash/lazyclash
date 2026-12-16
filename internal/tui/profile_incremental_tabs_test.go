@@ -55,7 +55,7 @@ func TestIncrementalTabsKeepSelectionAndFocusSeparate(t *testing.T) {
 			selected(form)
 			m.focusIncremental(incrementalFormTab)
 			m, _ = update(m, special(tea.KeyRight))
-			if c := m.profileDialogs.customization; c.page.focus != incrementalYAMLTab || c.incremental.mode != incrementalFormMode {
+			if c := m.profileDialogs.customization; c.Page.Focus != incrementalYAMLTab || c.incremental.mode != incrementalFormMode {
 				t.Fatal("arrow should move focus without switching mode")
 			}
 			selected(form)

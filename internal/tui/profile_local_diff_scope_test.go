@@ -70,13 +70,13 @@ func TestWorkspaceDiffDefaultLocalWithIndependentFullScopeAndExpansion(t *testin
 			t.Fatal("raw representation discarded local comparison")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if c := &m.profileDialogs.customization; c.fullDiff || c.page.focus != customOpenDocument {
+		if c := &m.profileDialogs.customization; c.fullDiff || c.Page.Focus != customOpenDocument {
 			t.Fatal("return from expanded diff did not restore scope or focus")
 		}
 
 		focusCustomizationByTab(t, &m, customizationDiffLocal)
 		m, _ = update(m, special(tea.KeyRight))
-		if c := &m.profileDialogs.customization; c.fullDiff || c.page.focus != customizationDiffAll {
+		if c := &m.profileDialogs.customization; c.fullDiff || c.Page.Focus != customizationDiffAll {
 			t.Fatal("arrow focus should wait for Enter before changing scope")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
@@ -88,8 +88,8 @@ func TestWorkspaceDiffDefaultLocalWithIndependentFullScopeAndExpansion(t *testin
 
 		if w >= customizationWideWidth {
 			m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-			if c := &m.profileDialogs.customization; c.page.name != "preview" ||
-				c.page.focus != customizationDiffAll || !c.fullDiff {
+			if c := &m.profileDialogs.customization; c.Page.Name != "preview" ||
+				c.Page.Focus != customizationDiffAll || !c.fullDiff {
 				t.Fatal("scope focus or selection lost when resizing into one pane")
 			}
 		}
