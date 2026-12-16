@@ -65,11 +65,25 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	for _, want := range []bool{true, false} {
 		m.focus = "system.toggle"
 		cmd := m.activate(m.focus)
-		if !m.navigationOptions().networkView().DesktopSwitch().Pending || m.activate(m.focus) != nil {
+		if !m.navigationOptions().networkView().DesktopStatus().Toggle.Pending || m.activate(m.focus) != nil {
 			t.Fatal("the in-flight desktop operation accepted repeated input")
 		}
 		m, _ = update(m, actionCmd(t, cmd)())
-		control := m.navigationOptions().networkView().DesktopSwitch()
+		status := m.navigationOptions().networkView().DesktopStatus()
+		label := m.tr("dashboard.network.off")
+		if want {
+			label = m.tr("dashboard.network.on")
+		}
+		doc := wizardDocument{width: 72, locale: m.locale}
+		m.systemProxyDocument(&doc)
+		details := ansi.Strip(strings.Join(doc.lines, "\n"))
+		if !strings.Contains(details, m.tr("system.scope")) {
+			t.Fatal("system proxy details must explain which apps use it")
+		}
+		if status.Label() != label || !strings.Contains(details, label) {
+			t.Fatalf("desktop summary and details should both show %q after readback", label)
+		}
+		control := status.Toggle
 		if !control.Enabled() || control.On != want || !hasAction(overviewFrame(m.navigationOptions()).Card("overview.card.dashboard.overview.network", 80).Targets, "system.toggle") ||
 			m.snapshot.TUN || m.snapshot.TerminalProxy.State != "off" {
 			t.Fatalf("incorrect network controls after toggling system proxy to %t", want)
@@ -133,7 +147,7 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 				o.Snapshot.SystemProxy.State = state
 				card := overviewFrame(o).Card("overview.card.dashboard.overview.network", width)
 				assertRegions(t, card.Targets, width, len(card.Lines))
-				if !hasAction(card.Targets, "system.toggle") || !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("system.summary."+state)) {
+				if hasAction(card.Targets, "system.toggle") || hasAction(card.Targets, "system.details") || !hasAction(card.Targets, "network.configure") || !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("system.summary."+state)) {
 					t.Fatalf("%s, width %d: desktop %q is not visible and releasable", lang, width, state)
 				}
 			}
@@ -145,5 +159,67 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 			o.Snapshot.Capabilities.SystemProxy.Supported = false
 			o.Snapshot.SystemProxy.CanDisable = true
 		}
+	}
+}
+
+func TestSystemProxyOverviewRequiresExplicitDesktopRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, state, action string
+		owned               bool
+	}{
+		{"external edit", "conflict", "system.release", true},
+		{"original settings", "unapplied", "system.cleanup", true},
+		{"endpoint lost", "unavailable", "system.disable", true},
+		{"another owner", "conflict", "", false},
+		{"unknown owner", "error", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &systemProxyBackend{fakeBackend: hostTUNBackend()}
+			b.snapshot.Capabilities.SystemProxy.Supported = true
+			b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: tc.state, CanDisable: tc.owned}
+			m := ready(b.fakeBackend)
+			defer m.stopRuntime()
+			m.width, m.height, m.backend, m.focus = 120, 36, b, "network.configure"
+			m.layout()
+			if m.activate("system.toggle") != nil || hasAction(m.targets, "system.toggle") {
+				t.Fatal("a stale toggle could modify the desktop")
+			}
+			m, _ = click(m, findTarget(t, m, "network.configure"))
+			m, _ = click(m, findTarget(t, m, "network.systemDetails"))
+			m.layout()
+			if !m.ports.open || m.ports.kind != "system" || m.ports.focus != "ports.cancel" || m.busy || len(b.requests) != 0 {
+				t.Fatal("click must only open details, focused on Close")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.ports.open || m.focus != "network.systemDetails" || m.busy {
+				t.Fatal("Escape did not return to desktop details in settings")
+			}
+			m, _ = update(m, special(tea.KeyEnter))
+			m.layout()
+			if !m.ports.open || m.busy || len(b.requests) != 0 {
+				t.Fatal("keyboard entry must also only open details")
+			}
+			for _, id := range []string{"system.enable", "system.disable", "system.release", "system.cleanup"} {
+				if id != tc.action && (hasAction(m.targets, id) || m.portsActivate(id) != nil) {
+					t.Fatalf("unexpected desktop action %s", id)
+				}
+			}
+			if tc.action == "" {
+				return
+			}
+			if tc.action == "system.cleanup" {
+				// A refreshed observation must invalidate the old cleanup button.
+				m.snapshot.SystemProxy.State = "on"
+				if m.portsActivate(tc.action) != nil || !m.ports.open || m.busy {
+					t.Fatal("a stale cleanup request could restore desktop settings")
+				}
+				m.snapshot.SystemProxy.State = tc.state
+			}
+			m, cmd := click(m, findTarget(t, m, tc.action))
+			m, _ = update(m, actionCmd(t, cmd)())
+			if !slices.Equal(b.requests, []bool{false}) || m.ports.open || m.focus != "network.systemDetails" {
+				t.Fatalf("recovery requested %v, focus %q", b.requests, m.focus)
+			}
+		})
 	}
 }

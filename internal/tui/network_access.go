@@ -86,7 +86,7 @@ func (m *Model) drawNetworkAccess(d *wizardDocument) {
 	if p.kind == "lan" {
 		m.accessControlSwitch(d, allowLANID, m.tr("settings.allowLAN"), p.access.allowLAN)
 		d.space()
-		d.label(m.tr("settings.bindAddress") + "  " + theme.Render("bind-address", theme.Muted, modalBackground, false))
+		d.label(m.tr("settings.bindAddress"))
 		if !p.access.allowLAN {
 			d.line(theme.Render(p.current.ConfiguredBindAddress(), theme.Muted, modalBackground, false))
 			d.space()

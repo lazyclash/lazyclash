@@ -52,19 +52,29 @@ func TestOnlySettingsSummarizesSavedMixedPort(t *testing.T) {
 	}
 }
 
-func TestProxyPortSummaryCountsEnabledListeners(t *testing.T) {
+func TestProxyPortSummaryPrefersMixedThenHTTPThenSOCKS(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Snapshot: settingsTestSnapshot()}
 	for _, tc := range []struct {
-		mixed, socks, http int
-		summary            string
+		mixed, http, socks, redirect, tproxy int
+		coreOS, summary                      string
 	}{
-		{0, 0, 0, "已停用 ❯"}, {-1, 0, 65536, "已停用 ❯"}, {7897, 0, 0, "7897 ❯"}, {0, 8080, 0, "8080 ❯"}, {7897, 8080, 8081, "3 项启用 ❯"},
+		{0, 0, 0, 0, 0, "", "已停用"},
+		{-1, 65536, 0, 0, 0, "", "已停用"},
+		{7897, 8080, 8081, 7892, 7893, "linux", "7897"},
+		{0, 8080, 8081, 7892, 7893, "linux", "8080"},
+		{0, 0, 8081, 7892, 7893, "linux", "8081"},
+		{0, 0, 0, 7892, 7893, "linux", "Redirect 7892"},
+		{0, 0, 0, 0, 7893, "linux", "TProxy 7893"},
+		{0, 0, 0, 0, 7893, "darwin", "已停用"},
 	} {
 		settings := &o.Snapshot.RuntimeSettings
-		settings.MixedPort, settings.SOCKSPort, settings.HTTPPort = tc.mixed, tc.socks, tc.http
+		settings.MixedPort, settings.HTTPPort, settings.SOCKSPort = tc.mixed, tc.http, tc.socks
+		settings.CoreOS, settings.RedirPort, settings.TProxyPort = tc.coreOS, tc.redirect, tc.tproxy
 		card := settingspage.Mihomo(o.settingsView(), 60)
-		if !strings.Contains(settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "runtime-settings"), tc.summary) {
-			t.Fatalf("missing %q", tc.summary)
+		row := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "runtime-settings")
+		want := o.Locale.T("settings.proxyPorts") + " " + tc.summary + " ❯"
+		if strings.Join(strings.Fields(row), " ") != want {
+			t.Fatalf("got %q, want %q", row, want)
 		}
 	}
 }

@@ -1,8 +1,10 @@
 {
-  "settings.bindAddress": "Bind address",
-  "settings.accessRules": "Access rules",
-  "access.lanTitle": "LAN access",
-  "access.rulesTitle": "Access rules",
+  "settings.bindAddress": "Binding address",
+  "settings.accessRules": "Source IP Restrictions",
+  "settings.accessRules.tooltip": "Restricts proxy access by client IP address. Deny rules take precedence.\nlan-allowed-ips  lan-disallowed-ips",
+  "access.allowLAN.tooltip": "When Allow LAN is off, new connections use 127.0.0.1 only. Existing LAN TCP connections may continue. Turn it on to use the saved binding address.\nallow-lan",
+  "access.lanTitle": "Allow LAN",
+  "access.rulesTitle": "Edit Source IP Restrictions",
   "access.rulesDefault": "Default",
   "access.rulesCounts": "%d allowed · %d denied",
   "access.rulesDenyAll": "All sources denied",
@@ -14,7 +16,7 @@
   "access.lanInterfaces": "%s (all interfaces)",
   "access.lanSources": "Allowed sources",
   "access.lanAllSources": "All IPv4 and IPv6 sources",
-  "access.lanAuth": "Proxy authentication",
+  "access.lanAuth": "User Authentication",
   "access.lanNoAccounts": "No account required",
   "access.lanAuthBypassed": "All sources bypass authentication",
   "access.bindChoose": "Choose address",
@@ -25,7 +27,7 @@
   "access.emptyAllowWarning": "An empty allow list denies all clients, including localhost.",
   "access.defaultAllowHint": "All IPv4 and IPv6 sources are allowed by default.",
   "access.rulesApplyHint": "The running core will check new proxy connections against these rules.",
-  "access.bindReadOnly": "Enable LAN access to edit this address. While off, regular proxies use 127.0.0.1.",
+  "access.bindReadOnly": "Turn on Allow LAN to edit the binding address. When off, regular proxies use 127.0.0.1.",
   "access.rulesReset": "Reset to defaults",
   "access.listTooLong": "This list exceeds the editor’s capacity. Edit it in the configuration file."
 }

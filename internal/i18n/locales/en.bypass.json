@@ -24,6 +24,11 @@
   "bypass.all": "* bypasses the proxy for all destinations in clients that support it.",
   "bypass.lan": "Add LAN ranges",
   "bypass.saved": "Bypass list saved",
+  "bypass.confirmed": "Bypass list saved and applied to the desktop",
+  "bypass.pending": "Bypass list saved. Waiting for the desktop to apply it.",
+  "bypass.writeFailed": "Could not save bypass list: %s",
+  "bypass.refreshFailed": "Could not refresh status: %s",
+  "bypass.refresh": "Refresh status",
   "bypass.terminalTiming": "Active shell hooks apply changes at the next prompt.",
   "bypass.manualTiming": "Copy and run the apply command again to update a manual shell."
 }

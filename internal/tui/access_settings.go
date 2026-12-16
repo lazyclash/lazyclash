@@ -58,6 +58,12 @@ func (p *portsState) accessEditor() bool {
 }
 
 func (p *portsState) firstField() string {
+	if p.core != nil {
+		return coreEnabledID
+	}
+	if p.kind == "terminal" {
+		return "terminal.ports"
+	}
 	if p.kind == "rules" {
 		return allowedNetworksID
 	}
@@ -74,13 +80,16 @@ func (p *portsState) firstField() string {
 }
 
 func (p *portsState) field(id string) *textinput.Model {
+	if p.core != nil && !p.core.enabled {
+		return nil
+	}
 	if p.kind == "auth" {
 		return p.access.auth.field(id)
 	}
 	if id == bindAddressID && !p.access.allowLAN || p.kind == "control" && !p.access.controlEnabled {
 		return nil
 	}
-	if id == "ports.mixed" {
+	if id == "ports.mixed" && (p.kind == "proxy" || p.kind == "startPort") {
 		return &p.mixed
 	}
 	return p.access.inputs[id]
@@ -390,21 +399,6 @@ func (m *Model) accessReview(d *wizardDocument) {
 			d.accessReviewRow(m.tr(accessKey(id)), renderValue(id, old[id])+" → "+renderValue(id, next[id]))
 		}
 	}
-}
-
-func unrestrictedLAN(settings app.RuntimeSettings) bool {
-	address := settings.ConfiguredBindAddress()
-	wildcard := address == "*" || net.ParseIP(strings.Trim(address, "[]")).IsUnspecified()
-	return settings.AllowLAN && wildcard && settings.AllowsAllSources() &&
-		(settings.ProxyUserCount == 0 || settings.SkipsAuthForAllSources())
-}
-
-func hasProxyListener(s app.RuntimeSettings) bool {
-	return s.MixedPort > 0 || s.HTTPPort > 0 || s.SOCKSPort > 0
-}
-
-func hasOpenLANProxy(s app.RuntimeSettings) bool {
-	return hasProxyListener(s) && unrestrictedLAN(s)
 }
 
 func (m *Model) reviewLANExposure(d *wizardDocument) {

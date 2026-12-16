@@ -9,9 +9,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // Reject late clipboard results when navigation, the owner, or its port changed.
@@ -22,13 +21,10 @@ type terminalCopyTarget struct {
 
 func (m *Model) terminalCopyTarget(action string, p *portsState) (terminalCopyTarget, bool) {
 	if !m.snapshot.TerminalAuthRequired || !p.open || m.navigationOptions().networkView().HasAutomaticTerminal() ||
-		(p.kind != "manual" && (p.kind != "terminal" || p.step != "edit")) {
+		p.kind != "terminal" || p.step != "edit" {
 		return terminalCopyTarget{}, false
 	}
 	shell := m.snapshot.TerminalProxy.Shell
-	if action == "terminal.copyCredentialSOCKS" && p.kind == "terminal" && shellintegration.ManualShell(shell) {
-		return terminalCopyTarget{}, false
-	}
 	target := terminalCopyTarget{
 		action: action, page: m.page, dialog: p.kind, generation: m.snapshot.Generation,
 		shell: shell, port: m.manualPort(),
@@ -52,24 +48,13 @@ type proxyCopyMsg struct {
 	err      error
 }
 
-func proxyCopyAccountID(index int) string { return "ports.copyUser." + strconv.Itoa(index) }
+const proxyCopyAccountPrefix = "ports.copyUser."
+
+func proxyCopyAccountID(index int) string { return proxyCopyAccountPrefix + strconv.Itoa(index) }
 
 func (m *Model) proxyCopyAccounts(d *wizardDocument) {
 	for i, name := range m.ports.access.auth.current.Usernames {
-		id, y := proxyCopyAccountID(i), len(d.lines)
-		color, marker := theme.Foreground, "  "
-		if id == m.ports.focus {
-			color, marker = theme.Focus, "› "
-		}
-		lines := strings.Split(layout.Wrap(layout.Clean(name), d.width-4), "\n")
-		for j, line := range lines {
-			if j == 0 {
-				d.lines = append(d.lines, theme.Render(marker+layout.Pad(line, d.width-4)+" ›", color, modalBackground, false))
-			} else {
-				d.lines = append(d.lines, theme.Render("  "+line, color, modalBackground, false))
-			}
-		}
-		d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: d.width, H: len(lines)})
+		m.modalChoiceRow(d, proxyCopyAccountID(i), layout.Clean(name), m.ports.focus, "", " "+components.IconCopy)
 	}
 }
 
@@ -94,7 +79,7 @@ func proxyAddressClipboard(address string, locale i18n.Localizer) (tea.Cmd, bool
 }
 
 func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
-	index, err := strconv.Atoi(strings.TrimPrefix(id, "ports.copyUser."))
+	index, err := strconv.Atoi(strings.TrimPrefix(id, proxyCopyAccountPrefix))
 	accounts := m.ports.access.auth.current
 	if err != nil || index < 0 || index >= len(accounts.Usernames) {
 		return nil
@@ -204,7 +189,7 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		// while the shared account picker is on top.
 		parent := m.ports
 		parent.focus, parent.reveal = msg.terminal.action, true
-		p.copyParent, p.copyTarget = &parent, msg.terminal
+		p.parent, p.copyTarget = &parent, msg.terminal
 	}
 	m.ports = p
 	return nil

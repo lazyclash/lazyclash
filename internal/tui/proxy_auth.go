@@ -167,7 +167,9 @@ func (m *Model) proxyAuthEdit(d *wizardDocument) {
 			summary = m.tr("access.authPrefixCount", count)
 		}
 	}
-	if m.accessSection(d, m.tr("access.authBypass")+" · "+summary, proxyAuthBypass) {
+	expanded := p.access.sections[proxyAuthBypass]
+	m.disclosureRow(d, proxyAuthBypass, m.tr("access.authBypass"), summary, expanded)
+	if expanded {
 		d.line(theme.Render("skip-auth-prefixes", theme.Muted, modalBackground, false))
 		if p.textarea(proxyAuthPrefixes) == nil {
 			d.line(theme.Render(m.tr("access.authBypassReadOnly"), theme.Muted, modalBackground, false))

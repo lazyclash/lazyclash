@@ -18,6 +18,7 @@ func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 		d.line(m.tr("dashboard.status.unavailable"))
 		return buttons
 	}
+	d.line(m.tr("system.scope"))
 	if o.networkView().HasDesktop() {
 		m.systemProxyReadback(d)
 	} else {
@@ -25,8 +26,8 @@ func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 	}
 	d.space()
 	m.bypassFields(d)
-	if m.ports.bypassChanged() {
-		_, err := m.ports.bypassValue()
+	if m.ports.desktop.changed() {
+		_, err := m.ports.desktop.value()
 		d.disabled = func(id string) bool { return id == "ports.save" && err != nil }
 		return []wizardButton{{"ports.cancel", m.tr("ports.cancel")}, {"ports.save", m.tr("profile_settings.save")}}
 	}
@@ -42,23 +43,24 @@ func (m *Model) systemProxyReadback(d *wizardDocument) {
 	d.pair(m.tr("system.desktop"), layout.Clean(s.Desktop))
 	state := m.tr("dashboard.status.unknown")
 	switch s.State {
-	case "on", "off", "unavailable", "unapplied", "conflict":
+	case "on", "off":
+		state = m.tr("dashboard.network." + s.State)
+	case "unavailable", "unapplied", "conflict":
 		state = m.tr("system.state." + s.State)
 	}
 	d.pair(m.tr("dashboard.field.systemProxy"), state)
 	if s.Port > 0 {
 		d.pair(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(s.Port)))
 	}
-	if s.Detail != "" {
+	if o.networkView().DesktopAction() == "system.release" {
+		d.line(m.tr("system.keepExternal"))
+	} else if s.Detail != "" {
 		d.line(layout.Clean(m.locale.Detail(s.Detail)))
 	} else if s.State == "off" && !s.CanEnable {
 		d.line(m.tr("system.listenerRequired"))
 	}
 	if s.Desktop == "KDE Plasma" {
 		d.line(m.tr("system.plasmaReload"))
-	}
-	if o.networkView().DesktopAction() == "system.release" {
-		d.line(m.tr("system.keepExternal"))
 	}
 }
 

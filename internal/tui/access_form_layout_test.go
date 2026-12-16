@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -27,30 +29,82 @@ func TestAccessHeaderAlignsPlainTitleWithBody(t *testing.T) {
 	}
 }
 
-func TestAccessDialogsKeepTheirAppearanceOnMouseMotion(t *testing.T) {
+func TestAccessDialogsKeepFieldsAndTargetsStableOnMouseMotion(t *testing.T) {
 	for _, entry := range []string{"runtime-settings", "settings.proxyAuth", "settings.externalControl"} {
 		t.Run(entry, func(t *testing.T) {
 			m := focusedPortsEntry(&fakeBackend{snapshot: settingsTestSnapshot()}, 160, 45)
 			m, cmd := click(m, findTarget(t, m, entry))
 			m, _ = update(m, actionCmd(t, cmd)())
+			m.colorProfile, m.noColor = colorprofile.TrueColor, false
+			m.layout()
 			if m.ports.step != "edit" {
 				t.Fatalf("expected the edit form, got %q", m.ports.step)
 			}
-			before, focus := strings.Split(m.screen, "\n"), m.ports.focus
-			for _, hit := range slices.Clone(m.targets) {
+			before, focus := ansi.Strip(m.screen), m.ports.focus
+			targets := slices.Clone(m.targets)
+			for _, hit := range targets {
 				m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
-				after := strings.Split(m.screen, "\n")
-				for y := hit.Y; y < hit.Y+hit.H; y++ {
-					if ansi.Cut(before[y], hit.X, hit.X+hit.W) != ansi.Cut(after[y], hit.X, hit.X+hit.W) {
-						t.Fatalf("hover changed the appearance of %s", hit.ID)
-					}
+				if m.ports.focus != focus || !slices.Equal(targets, m.targets) {
+					t.Fatalf("hovering %s moved focus or controls", hit.ID)
 				}
-				if m.ports.focus != focus {
-					t.Fatalf("hovering %s moved focus from %s to %s", hit.ID, focus, m.ports.focus)
+				if !hit.Switch && !isDisclosure(hit.ID) && ansi.Strip(m.screen) != before {
+					t.Fatalf("hover changed the text or layout of %s", hit.ID)
 				}
 			}
 		})
 	}
+}
+
+func TestAccessHoverStaysInsideThePointedControl(t *testing.T) {
+	saved := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+	saved.AllowLAN = true
+	backend := &fakeBackend{snapshot: settingsTestSnapshot()}
+	backend.getSettings = func(context.Context) (app.RuntimeSettings, error) { return saved, nil }
+	check := func(m Model, ids ...string) {
+		t.Helper()
+		defer m.cancel()
+		m.colorProfile, m.noColor = colorprofile.TrueColor, false
+		m.ports.focus, m.hover = "ports.cancel", ""
+		m.layout()
+		idle := themeViewCells(m)
+		targets := slices.Clone(m.targets)
+		for _, id := range ids {
+			hit := findTarget(t, m, id)
+			x, y := hit.X+hit.W/2, hit.Y+hit.H/2
+			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
+			if m.hover != id || m.ports.focus != "ports.cancel" || !slices.Equal(targets, m.targets) {
+				t.Fatalf("hover on %s missed or moved focus or targets", id)
+			}
+			after := themeViewCells(m)
+			changed := false
+			for row := range m.height {
+				for col := range m.width {
+					if idle.CellAt(col, row).Equal(after.CellAt(col, row)) {
+						continue
+					}
+					if col < hit.X || col >= hit.X+hit.W || row < hit.Y || row >= hit.Y+hit.H {
+						t.Fatalf("hover on %s changed cell %d,%d outside the control", id, col, row)
+					}
+					changed = true
+				}
+			}
+			if !changed {
+				t.Fatalf("missing hover feedback for %s", id)
+			}
+		}
+	}
+
+	ports := portsModel(t, backend)
+	ports.ports.field("ports.mixed").SetValue("7898")
+	check(ports, "ports.mixed", "ports.mixed.clear", layout.TooltipPrefix+"ports.mixed", "ports.save", "ports.cancel")
+	lan := openNetworkAccessForm(t, "settings.allowLAN", saved, app.BindAddressOption{Address: "192.0.2.1", Interface: "eth0"})
+	check(lan, layout.TooltipPrefix+allowLANID, bindAddressID, bindAddressID+".clear", bindMenuID)
+	check(openNetworkAccessForm(t, "settings.accessRules", saved), allowedNetworksID, "ports.rulesReset")
+	auth := openProxyAuthFixture(t, backend, 160, 45)
+	auth.ports.field(authRowID("username", 0)).SetValue("demo")
+	auth.ports.field(authRowID("password", 0)).SetValue("example")
+	check(auth, authRowID("copy", 0), authRowID("remove", 0), proxyAuthAdd)
+	check(openControlCopyTest(t, backend), layout.TooltipPrefix+"ports.address", "ports.copyHTTPControl", randomSecretID)
 }
 
 func TestAccessPortFormAlignsFiveRowsAtAllSizes(t *testing.T) {
@@ -127,7 +181,7 @@ func TestAccessControllerFormGroupsAndResponsiveTargets(t *testing.T) {
 			width, keyLength int
 			stackKeyActions  bool
 		}{
-			{28, 32, true}, {72, 32, false}, {68, 48, true}, {72, 48, language == i18n.English}, {84, 48, false},
+			{28, 32, true}, {72, 32, false}, {68, 48, language == i18n.English}, {72, 48, false}, {84, 48, false},
 		} {
 			width := layout.width
 			key := strings.Repeat("a", layout.keyLength)
@@ -163,7 +217,7 @@ func TestAccessControllerFormGroupsAndResponsiveTargets(t *testing.T) {
 					t.Fatalf("%s width %d: %s not adjacent to its field: %+v, %+v", language, width, pair[1], field, button)
 				}
 				action := ansi.Strip(ansi.Cut(d.lines[button.Y], button.X, button.X+button.W))
-				if !strings.Contains(action, m.tr("access.copyAddress")) {
+				if !strings.Contains(action, components.IconCopy) || button.W != 4 || !button.Tooltip.OnFocus || button.Tooltip.MessageKey != "tooltip.copy" {
 					t.Fatalf("%s width %d: copy label is clipped: %q", language, width, action)
 				}
 			}
@@ -221,7 +275,7 @@ func TestControlCopyTargetsFollowSavedValues(t *testing.T) {
 		t.Fatal("a disabled listener offered an address to copy")
 	}
 	secret := findTarget(t, Model{targets: d.targets}, "ports.copyControlSecret")
-	if secret.W != ansi.StringWidth(m.tr("access.copyAddress"))+3 {
+	if secret.W != 4 || secret.Tooltip.MessageKey != "tooltip.copy" {
 		t.Fatal("Copy should reserve only its label, padding and focus marker")
 	}
 	m.ports.current.ControllerPort = 9090

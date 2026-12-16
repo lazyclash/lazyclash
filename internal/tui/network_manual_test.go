@@ -13,6 +13,17 @@ import (
 	"github.com/nelvko/lazyclash/internal/termtext"
 )
 
+func openTerminalSettingsForTest(t *testing.T, m Model) Model {
+	t.Helper()
+	m.page, m.focus = "settings", "network.terminalDetails"
+	cmd := m.activate(m.focus)
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.ports.open || m.ports.kind != "terminal" || m.ports.step != "edit" {
+		t.Fatal("could not open terminal settings")
+	}
+	return m
+}
+
 func TestTerminalManualActionsFollowShellAndLiveEndpoint(t *testing.T) {
 	for _, shell := range []string{"dash", "nu", ""} {
 		b := hostTUNBackend()
@@ -20,25 +31,29 @@ func TestTerminalManualActionsFollowShellAndLiveEndpoint(t *testing.T) {
 		b.snapshot.Service.Active = true
 		b.snapshot.TerminalPort = 18881
 		m := ready(b)
-		m.width, m.height, m.focus = 80, 24, "terminal.manual"
-		m, _ = update(m, special(tea.KeyEnter))
-		if !m.ports.open || m.ports.kind != "manual" {
-			t.Fatalf("%s has no manual entry", shell)
-		}
+		m.width, m.height = 100, 42
+		m = openTerminalSettingsForTest(t, m)
 		wantControls := []string{"terminal.copyHTTP", "terminal.copySOCKS"}
 		copies := slices.Clone(wantControls)
 		if shell != "" {
-			wantControls = append(wantControls, "terminal.viewRestore", "terminal.viewApply")
-		}
-		wantControls = append(wantControls, "terminal.settings", "ports.cancel")
-		if shell != "" {
-			wantControls = append(wantControls, "terminal.copyRestore", "terminal.copyApply")
+			wantControls = append(wantControls, "terminal.viewRestore", "terminal.copyRestore", "terminal.viewApply", "terminal.copyApply")
 			copies = append(copies, "terminal.copyRestore", "terminal.copyApply")
 		}
-		if !slices.Equal(m.ports.controls, wantControls) {
+		wantControls = append(wantControls, "terminal.ports", "terminal.default", bypassSection)
+		if !slices.Equal(m.ports.controls[:min(len(wantControls), len(m.ports.controls))], wantControls) || !slices.Contains(m.ports.controls, "ports.cancel") {
 			t.Fatalf("%s controls %v", shell, m.ports.controls)
 		}
 		for _, id := range copies {
+			hit := tooltipAnchor(m.tooltip.anchors, id)
+			if hit.W != 4 || !hit.Tooltip.OnFocus || hit.Tooltip.Text != m.tr("tooltip.copy") {
+				t.Fatalf("missing manual copy icon or tooltip for %s: %+v", id, hit)
+			}
+			if id == "terminal.copyApply" || id == "terminal.copyRestore" {
+				view := findTarget(t, m, strings.Replace(id, ".copy", ".view", 1))
+				if view.Y != hit.Y || view.X+view.W > hit.X {
+					t.Fatalf("view and copy commands have separate targets on the same row: %+v %+v", view, hit)
+				}
+			}
 			value := m.manualClipboard(id)
 			if value == "" || id != "terminal.copyRestore" && !strings.Contains(value, "18881") {
 				t.Fatal("missing live endpoint or restore command", id)
@@ -69,7 +84,8 @@ func TestManualAddressCopyFollowsLiveAuthenticationAndPort(t *testing.T) {
 	m := ready(b)
 	t.Cleanup(m.stopRuntime)
 	m.locale = i18n.New(i18n.Chinese)
-	m.openManualTerminal()
+	m = openTerminalSettingsForTest(t, m)
+	m.ports.focus = "terminal.ports" // Measure the copy gutter without its focus marker.
 	for _, auth := range []bool{false, true} {
 		m.snapshot.TerminalAuthRequired = auth
 		info := ""
@@ -77,19 +93,20 @@ func TestManualAddressCopyFollowsLiveAuthenticationAndPort(t *testing.T) {
 			info = "<用户名>:<密码>@"
 		}
 		for _, width := range []int{25, 26, 32, 80} {
-			doc, _, _ := m.manualTerminalDocument(width)
+			doc := wizardDocument{width: width, locale: m.locale}
+			m.manualAddressControls(&doc)
 			start := 0
 			for _, endpoint := range []struct{ scheme, protocol string }{{"http", "HTTP"}, {"socks5h", "SOCKS"}} {
 				address := endpoint.scheme + "://" + info + "127.0.0.1:17897"
 				lines := termtext.WrapProxyAddress(address, width)
 				last := lines[len(lines)-1]
 				wantY := start + len(lines) - 1
-				if ansi.StringWidth(last+"  复制") > width {
+				if ansi.StringWidth(last+"  ⧉ ") > width {
 					wantY++
 					last = ""
 				}
 				hit := findTarget(t, Model{targets: doc.targets}, m.manualAddressCopyID(endpoint.protocol))
-				if got := strings.TrimRight(ansi.Strip(doc.lines[hit.Y]), " "); hit.Y != wantY || hit.X != ansi.StringWidth(last) || got != last+"  复制" {
+				if got := strings.TrimRight(ansi.Strip(doc.lines[hit.Y]), " "); hit.Y != wantY || hit.X != ansi.StringWidth(last) || hit.W != 4 || !hit.Tooltip.OnFocus || got != last+"  ⧉" {
 					t.Fatalf("auth=%t width=%d %s: copy at %+v on %q", auth, width, endpoint.scheme, hit, got)
 				}
 				start = hit.Y + 1
@@ -115,17 +132,17 @@ func TestManualCommandViewPrintsSelectableShellInput(t *testing.T) {
 
 func TestManualFocusFollowsActionsAfterCoreStops(t *testing.T) {
 	for _, size := range [][2]int{{40, 16}, {160, 45}} {
-		for _, tc := range []struct{ shell, focused, want, back string }{
-			{"dash", "terminal.copyApply", "terminal.copyRestore", "terminal.manual"},
-			{"nu", "terminal.viewApply", "terminal.viewRestore", "terminal.manual"},
-			{"", "terminal.copySOCKS", "ports.cancel", "network.configure"},
+		for _, tc := range []struct{ shell, focused, want string }{
+			{"dash", "terminal.copyApply", "terminal.copyRestore"},
+			{"nu", "terminal.viewApply", "terminal.viewRestore"},
+			{"", "terminal.copySOCKS", "ports.cancel"},
 		} {
 			b := hostTUNBackend()
 			b.snapshot.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: tc.shell}
 			b.snapshot.Service.Active, b.snapshot.TerminalPort = true, 18881
 			m := ready(b)
-			m.width, m.height, m.focus = size[0], size[1], "terminal.manual"
-			m.openManualTerminal()
+			m.width, m.height = size[0], size[1]
+			m = openTerminalSettingsForTest(t, m)
 			m.layout()
 			tab, back := special(tea.KeyTab), tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 			order := slices.Clone(m.ports.controls)
@@ -151,7 +168,7 @@ func TestManualFocusFollowsActionsAfterCoreStops(t *testing.T) {
 				t.Fatalf("%v %s returned focus to %s", size, tc.focused, m.ports.focus)
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.focus != tc.back {
+			if m.focus != "network.terminalDetails" {
 				t.Fatalf("%v %s closed to %s", size, tc.shell, m.focus)
 			}
 			m.stopRuntime()
@@ -166,6 +183,7 @@ func TestManualCommandViewAndCopyUsePrivatePromptForAuthenticatedPort(t *testing
 		b.snapshot.Service.Active = true
 		b.snapshot.TerminalPort = 18813
 		b.snapshot.TerminalAuthRequired = true
+		b.snapshot.RuntimeSettings.ProxyUserCount = 1
 		m := ready(b)
 		t.Cleanup(m.stopRuntime)
 		got := m.manualClipboard("terminal.copyApply")

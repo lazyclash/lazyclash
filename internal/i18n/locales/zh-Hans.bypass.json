@@ -24,6 +24,11 @@
   "bypass.all": "支持 * 的客户端会对所有目标绕过代理。",
   "bypass.lan": "添加局域网网段",
   "bypass.saved": "绕过列表已保存",
+  "bypass.confirmed": "绕过列表已保存，已在桌面生效",
+  "bypass.pending": "绕过列表已保存，桌面待应用",
+  "bypass.writeFailed": "绕过列表保存失败：%s",
+  "bypass.refreshFailed": "状态回读失败：%s",
+  "bypass.refresh": "刷新状态",
   "bypass.terminalTiming": "已接管的终端会在下次出现提示符时更新。",
   "bypass.manualTiming": "手动终端需重新复制并执行应用命令。"
 }

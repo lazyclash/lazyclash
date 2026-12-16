@@ -52,6 +52,9 @@ func TestProxyAuthLayoutKeepsFieldsAndRemoveWithTheirAccount(t *testing.T) {
 			} else if name.X != password.X || password.Y <= name.Y+name.H || copyButton.Y < password.Y+password.H {
 				t.Fatalf("narrow form lost its stacked fields or trailing actions: %v %v %v", name, password, copyButton)
 			}
+			if copyButton.W != 4 || copyButton.Tooltip.MessageKey != "tooltip.copy" || !copyButton.Tooltip.OnFocus {
+				t.Fatalf("width %d: missing password copy icon or explanation", width)
+			}
 			if remove.Y != copyButton.Y || remove.X != copyButton.X+copyButton.W+1 {
 				t.Fatalf("width %d: Copy and Remove should have one cell between their targets", width)
 			}
@@ -67,6 +70,12 @@ func TestProxyAuthLayoutKeepsFieldsAndRemoveWithTheirAccount(t *testing.T) {
 			m, _ = update(m, special(tea.KeyTab))
 			if want := authRowID(action, 0); m.ports.focus != want || !hasAction(m.targets, want) {
 				t.Fatalf("%v: Tab from the password should reveal %s in reading order", size, action)
+			}
+			if action == "copy" {
+				m = finishFocusTooltip(t, m)
+				if m.tooltip.open != m.ports.focus || tooltipAnchor(m.tooltip.anchors, m.ports.focus).Tooltip.Text != m.tr("tooltip.copy") {
+					t.Fatalf("%v: keyboard focus did not identify the password copy action", size)
+				}
 			}
 		}
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
@@ -219,7 +228,7 @@ func TestCopyDisplayedProxyAddressWithoutAccounts(t *testing.T) {
 		m.revealContentFocus()
 		m.layout()
 		hit := findTarget(t, m, m.focus)
-		if hit.Tooltip.Text != m.tr("settings.copyPlainProxyAddress") {
+		if hit.W != 4 || !hit.Tooltip.OnFocus || hit.Tooltip.Text != m.tr("tooltip.copy") {
 			t.Fatal("plain address has the wrong copy hint")
 		}
 		m, cmd := click(m, hit)
@@ -265,7 +274,7 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 			copyButton := findTarget(t, m, "settings.copyProxyAddress")
 			m, _ = update(m, tea.MouseMotionMsg{X: copyButton.X, Y: copyButton.Y})
 			m, _ = update(m, m.tooltip.generation)
-			if m.tooltip.open != copyButton.ID || m.tooltip.bounds.W == 0 || copyButton.Tooltip.Text != m.tr("settings.copyProxyAddress") || reads != 0 {
+			if m.tooltip.open != copyButton.ID || m.tooltip.bounds.W == 0 || copyButton.W != 4 || !copyButton.Tooltip.OnFocus || copyButton.Tooltip.Text != m.tr("settings.copyProxyAddress") || reads != 0 {
 				t.Fatal("hover must explain that credentials will be copied before accessing them")
 			}
 			m, _ = update(m, special(tea.KeyEscape))

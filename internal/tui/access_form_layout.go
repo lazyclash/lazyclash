@@ -24,18 +24,23 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) layout.Bloc
 	}
 	options := components.InputOptions{
 		ID: id, ClearID: id + ".clear", Width: width, Compact: compact, Surface: modalBackground,
-		Focused: p.focus == id, Invalid: input.Err != nil, ClearFocused: p.focus == id+".clear",
+		Focused: p.focus == id, Hovered: m.hover == id, Invalid: input.Err != nil,
+		ClearFocused: p.focus == id+".clear", ClearHovered: m.hover == id+".clear",
 	}
 	if p.kind == "proxy" {
 		options.ClearGlyph = "×"
 	}
 	trailingWidth := 0
 	if id == bindAddressID && len(p.access.bindMenu.items) > 0 {
-		arrow := "▾"
+		arrow := components.IconSelectClosed
 		if p.access.bindMenu.open {
-			arrow = "▴"
+			arrow = components.IconSelectOpen
 		}
-		trigger := components.Button(arrow, components.ButtonOptions{Kind: components.ButtonIcon, Compact: true, Focused: p.focus == bindMenuID, Surface: modalBackground, Plain: m.buttonPlain()})
+		trigger := components.Button(arrow, components.ButtonOptions{
+			Kind: components.ButtonIcon, TextColor: theme.Accent, IconHoverColor: theme.ButtonAccentHoverForeground,
+			Focused: p.pointerFocus.Keyboard(p.focus) == bindMenuID, Hovered: m.hover == bindMenuID,
+			Compact: true, Surface: modalBackground, Plain: m.buttonPlain(),
+		})
 		trailingWidth = ansi.StringWidth(trigger)
 		options.Trailing = layout.Block{
 			Lines:   []string{trigger},
@@ -59,19 +64,23 @@ var controllerYAMLKeys = map[string]string{
 	"ports.mark": "external-controller-routing-mark", "ports.doh": "external-doh-server",
 }
 
-func (m *Model) accessFieldLabel(id, label string, width int) layout.Block {
+func (m *Model) accessFieldTip(id string) layout.Tooltip {
 	help := controllerYAMLKeys[id]
 	if id == controlEnabledID {
 		help = m.tr("access.controlEnabled.tooltip")
 	}
 	if id == allowLANID {
-		help = m.tr("settings.allowLAN.tooltip")
+		help = m.tr("access.allowLAN.tooltip")
 	}
-	if help == "" {
+	return layout.Tooltip{Owner: id, Text: help, HasConfigKey: id == allowLANID}
+}
+
+func (m *Model) accessFieldLabel(id, label string, width int) layout.Block {
+	tip := m.accessFieldTip(id)
+	if tip.Text == "" {
 		return layout.Block{Lines: strings.Split(layout.Wrap(theme.Render(label, theme.Foreground, modalBackground, false), width), "\n")}
 	}
-	tip := layout.Tooltip{Owner: id, Text: help}
-	return components.TooltipLabel(tip, label, modalBackground, width, "", false, true)
+	return components.TooltipLabel(tip, label, modalBackground, width, m.hover, false, true)
 }
 
 func appendAccessFields(d *wizardDocument, gap int, fields ...layout.Block) {
@@ -94,6 +103,13 @@ func (m *Model) accessEdit(d *wizardDocument) {
 		d.space()
 		fields := m.ports.visibleProxyFields()
 		framed := d.width >= 48 && m.height >= 36
+		if m.ports.stagingTerminalPort() {
+			// Keep all saved listeners in conflict checks; only expose the mixed port.
+			m.accessPortGroup(d, m.tr("access.standard"), fields[:1], framed)
+			d.space()
+			d.line(theme.Render(m.tr("network.terminalConfig.stageHint"), theme.Muted, modalBackground, false))
+			return
+		}
 		m.accessPortGroup(d, m.tr("access.standard"), fields[:3], framed)
 		if len(fields) > 3 {
 			d.space()
@@ -108,33 +124,6 @@ func (m *Model) accessEdit(d *wizardDocument) {
 	case "control":
 		m.accessControlFields(d)
 	}
-}
-
-// Disclosure headings and fixed groups share the same rule. The whole
-// disclosure row, including its rule, is a mouse target.
-func (m *Model) accessSection(d *wizardDocument, title, id string) bool {
-	expanded := m.ports.access.sections[id]
-	color := theme.Accent
-	if id != "" {
-		marker := "▸ "
-		if expanded {
-			marker = "▾ "
-		}
-		title = marker + title
-		if m.ports.focus == id {
-			title = "› " + title
-			color = theme.Focus
-		} else {
-			title = "  " + title
-		}
-		d.targets = append(d.targets, layout.Region{ID: id, Y: len(d.lines), W: d.width, H: 1})
-	}
-	line := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), color, modalBackground, false)
-	if n := d.width - ansi.StringWidth(title); n > 2 {
-		line += theme.Render("  "+strings.Repeat("─", n-2), theme.Divider, modalBackground, false)
-	}
-	d.lines = append(d.lines, layout.Crop(line, d.width))
-	return expanded
 }
 
 func (m *Model) proxyPortTooltip(id string) layout.Tooltip {
@@ -152,7 +141,11 @@ func (m *Model) proxyPortTooltip(id string) layout.Tooltip {
 }
 
 func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, framed bool) {
-	m.accessSection(d, title, "")
+	line := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.Accent, modalBackground, false)
+	if n := d.width - ansi.StringWidth(title); n > 2 {
+		line += theme.Render("  "+strings.Repeat("─", n-2), theme.Divider, modalBackground, false)
+	}
+	d.lines = append(d.lines, layout.Crop(line, d.width))
 	if m.height >= 22 {
 		d.space()
 	}
@@ -170,7 +163,7 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 		}
 		var caption layout.Block
 		if tip := m.proxyPortTooltip(id); tip.Text != "" {
-			caption = components.TooltipLabel(tip, label, modalBackground, captionWidth, "", false, true)
+			caption = components.TooltipLabel(tip, label, modalBackground, captionWidth, m.hover, false, true)
 		} else {
 			caption.Lines = strings.Split(layout.Wrap(label, captionWidth), "\n")
 		}
@@ -204,18 +197,8 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 }
 
 func (m *Model) accessControlSwitch(d *wizardDocument, id, label string, on bool) {
-	face := (components.Switch{On: on}).View(components.SwitchOptions{Surface: modalBackground, Focused: m.ports.focus == id, Plain: m.buttonPlain()})
-	width := d.width - ansi.StringWidth(face) - 1
-	caption := m.accessFieldLabel(id, label, width)
-	y := len(d.lines)
-	if len(caption.Lines) == 1 {
-		caption.Lines[0] = layout.Pad(caption.Lines[0], width) + " " + face
-	} else {
-		caption = m.accessFieldLabel(id, label, d.width)
-		caption.Lines = append(caption.Lines, face)
-	}
-	appendAccessFields(d, 0, caption)
-	d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: d.width, H: len(d.lines) - y})
+	row := m.modalSwitchRow(id, label, d.width, components.Switch{On: on}, d.pointer.Keyboard(m.ports.focus), m.accessFieldTip(id))
+	appendAccessFields(d, 0, row)
 }
 
 func (m *Model) accessControlFields(d *wizardDocument) {
@@ -277,18 +260,12 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 	}
 	section := func(id, summary string) bool {
 		d.space()
-		title := m.tr(accessKey(id))
-		if p.access.sections[id] {
-			return m.accessSection(d, title, id)
+		expanded := p.access.sections[id]
+		if expanded {
+			summary = ""
 		}
-		summary = layout.Clean(summary)
-		if ansi.StringWidth(title+" · "+summary)+4 <= d.width {
-			return m.accessSection(d, title+" · "+summary, id)
-		}
-		m.accessSection(d, title, id)
-		d.line(theme.Render(summary, theme.Muted, modalBackground, false))
-		d.targets[len(d.targets)-1].H = len(d.lines) - d.targets[len(d.targets)-1].Y
-		return false
+		m.disclosureRow(d, id, m.tr(accessKey(id)), summary, expanded)
+		return expanded
 	}
 	m.accessControlSwitch(d, controlEnabledID, m.tr(accessKey(controlEnabledID)), p.access.controlEnabled)
 	if !p.access.controlEnabled {
@@ -366,13 +343,17 @@ func (m *Model) accessControlCopyField(d *wizardDocument, fieldID, copyID string
 }
 
 func (m *Model) accessCopyButton(id string) layout.Block {
-	return m.accessTextAction(id, m.tr("access.copyAddress"), theme.Accent, !m.busy && m.ports.canCopyAccessValue(id))
+	return m.portsCopyButton(id, m.ports.canCopyAccessValue(id))
 }
 
 func (m *Model) accessTextAction(id, label, color string, enabled bool) layout.Block {
+	kind := components.ButtonText
+	if color == theme.ButtonDangerForeground {
+		kind = components.ButtonFlatLabel // Keep the removal warning red on hover.
+	}
 	button := components.Button(label, components.ButtonOptions{
-		Kind: components.ButtonText, TextColor: color, Surface: modalBackground, Compact: true, Plain: m.buttonPlain(),
-		Focused: m.ports.focus == id, Disabled: !enabled,
+		Kind: kind, TextColor: color, Surface: modalBackground, Compact: true, Plain: m.buttonPlain(),
+		Focused: m.ports.pointerFocus.Keyboard(m.ports.focus) == id, Hovered: m.hover == id, Disabled: !enabled,
 	})
 	action := layout.Block{Lines: []string{button}}
 	if enabled {
@@ -396,7 +377,10 @@ func newAccessTextarea(value, placeholder string, height int) *textarea.Model {
 }
 
 func (p *portsState) textarea(id string) *textarea.Model {
-	if p.kind == "control" && !p.access.controlEnabled {
+	if draft := p.bypass(); id == bypassField && draft != nil {
+		return draft.entries
+	}
+	if p.kind == "control" && !p.access.controlEnabled || p.core != nil && !p.core.enabled {
 		return nil
 	}
 	if id == proxyAuthPrefixes && !p.access.auth.hasValidAccount() {
@@ -408,15 +392,11 @@ func (p *portsState) textarea(id string) *textarea.Model {
 func (m *Model) accessTextarea(d *wizardDocument, id string, invalid bool) {
 	p := &m.ports
 	v := p.textarea(id)
-	edge := theme.Border
+	edge := components.InputBorder(p.focus == id, m.hover == id, invalid)
 	if p.focus == id {
 		v.Focus()
-		edge = theme.Accent
 	} else {
 		v.Blur()
-	}
-	if invalid {
-		edge = theme.Error
 	}
 	base := lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Foreground)).Background(lipgloss.Color(modalBackground))
 	state := textarea.StyleState{Base: base, Text: base, CursorLine: base, Placeholder: base.Foreground(lipgloss.Color(theme.Muted))}

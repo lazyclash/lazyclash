@@ -300,6 +300,11 @@ func TestRuntimePortsCommittedSuccessDoesNotBecomeFailureWhenRefreshFails(t *tes
 	if !m.ports.applied || m.ports.err != "" || m.ports.refreshError == "" {
 		t.Fatal("a dashboard read failure misclassified a committed port change")
 	}
+	for _, old := range []string{"ports.apply", "ports.save", "ports.back", "ports.retry"} {
+		if cmd := m.portsActivate(old); cmd != nil || m.busy || m.ports.step != "result" || !m.ports.applied {
+			t.Fatalf("stale action %s reopened a committed draft", old)
+		}
+	}
 }
 
 func TestRuntimePortsConflictPreservesDraftAndAllowsCorrectionBeforeReview(t *testing.T) {
@@ -905,7 +910,7 @@ func TestProxyPortDetectsControllerAddressConflicts(t *testing.T) {
 	}
 }
 
-func TestPausedControllerFreesPortsInBothProxyEditors(t *testing.T) {
+func TestPausedControllerFreesPortsForProxyAndStartConflict(t *testing.T) {
 	current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9090, ExternalControlPaused: true}
 	current.HTTPSAddress = "127.0.0.1:9443"
 	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil }})
@@ -914,8 +919,8 @@ func TestPausedControllerFreesPortsInBothProxyEditors(t *testing.T) {
 		if _, valid := m.proxyPortProposal(); !valid {
 			t.Fatalf("proxy editor rejected paused controller port %s", address)
 		}
-		if _, valid := m.terminalPortProposal(); !valid {
-			t.Fatalf("terminal editor rejected paused controller port %s", address)
+		if _, valid := m.startPortProposal(); !valid {
+			t.Fatalf("start conflict rejected paused controller port %s", address)
 		}
 	}
 }

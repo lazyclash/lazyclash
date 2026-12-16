@@ -12,15 +12,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
-
-func (m *Model) openManualTerminal() {
-	p := newPortsState()
-	p.open, p.kind, p.returnFocus, p.focus = true, "manual", m.focus, "ports.cancel"
-	m.ports = p
-}
 
 func (m *Model) manualPort() int {
 	if !m.snapshotReady || m.snapshotStale {
@@ -71,7 +66,7 @@ type manualCommandView struct {
 }
 
 func (v *manualCommandView) SetStdin(r io.Reader)  { v.input = r }
-func (v *manualCommandView) SetStdout(w io.Writer) { v.output = w }
+func (v *manualCommandView) SetStdout(w io.Writer) { v.output = terminal.Unwrap(w) }
 func (*manualCommandView) SetStderr(io.Writer)     {}
 func (v *manualCommandView) Run() error {
 	if _, err := fmt.Fprintf(v.output, "\n%s\n\n%s\n", v.command, v.prompt); err != nil {
@@ -108,8 +103,10 @@ func (m *Model) manualViewControls(d *wizardDocument) {
 	}
 	if known {
 		d.control("terminal.viewRestore", m.tr("network.manualConfig.viewRestore"), m.ports.focus)
+		m.appendInlineCopy(d, "terminal.copyRestore")
 		if m.manualPort() > 0 {
 			d.control("terminal.viewApply", m.tr("network.manualConfig.viewApply"), m.ports.focus)
+			m.appendInlineCopy(d, "terminal.copyApply")
 		}
 	}
 }
@@ -117,7 +114,7 @@ func (m *Model) manualViewControls(d *wizardDocument) {
 // A background snapshot can remove the focused action while the modal is
 // open. Prefer the matching restore action if the shell still supports it.
 func (p *portsState) reconcileNetworkFocus(doc wizardDocument, buttons []wizardButton) bool {
-	if strings.HasPrefix(p.focus, "notification.close.") || p.kind != "manual" && p.kind != "system" && !(p.kind == "terminal" && p.step == "edit" && strings.HasPrefix(p.focus, "terminal.")) {
+	if strings.HasPrefix(p.focus, "notification.close.") || p.kind != "system" && !(p.kind == "terminal" && p.step == "edit" && strings.HasPrefix(p.focus, "terminal.")) {
 		return false
 	}
 	available := func(id string) bool {
@@ -139,17 +136,6 @@ func (p *portsState) reconcileNetworkFocus(doc wizardDocument, buttons []wizardB
 	return true
 }
 
-func (m *Model) manualCommandButtons() []wizardButton {
-	if !shellintegration.ManualShell(m.snapshot.TerminalProxy.Shell) {
-		return nil
-	}
-	buttons := []wizardButton{{"terminal.copyRestore", m.tr("network.manualConfig.restore")}}
-	if m.manualPort() > 0 {
-		buttons = append(buttons, wizardButton{"terminal.copyApply", m.tr("network.manualConfig.apply")})
-	}
-	return buttons
-}
-
 func (m *Model) manualAddressCopyID(protocol string) string {
 	if m.snapshot.TerminalAuthRequired {
 		return "terminal.copyCredential" + protocol
@@ -157,42 +143,20 @@ func (m *Model) manualAddressCopyID(protocol string) string {
 	return "terminal.copy" + protocol
 }
 
-func (m *Model) manualCopyButtons() []wizardButton {
-	var buttons []wizardButton
-	commands := m.manualCommandButtons()
-	if m.manualPort() > 0 {
-		if len(commands) == 0 || m.snapshot.TerminalAuthRequired {
-			buttons = append(buttons, wizardButton{m.manualAddressCopyID("HTTP"), m.tr("network.manualConfig.copyHTTP")})
-		}
-		if len(commands) == 0 {
-			buttons = append(buttons, wizardButton{m.manualAddressCopyID("SOCKS"), m.tr("network.manualConfig.copySOCKS")})
-		}
-	}
-	return append(buttons, commands...)
-}
-
-func (m *Model) manualTerminalDocument(width int) (wizardDocument, []wizardButton, string) {
-	d := wizardDocument{locale: m.locale, width: width, plain: m.buttonPlain(), hover: m.hover}
-	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
+func (m *Model) manualAddressControls(d *wizardDocument) {
 	if m.manualPort() > 0 {
 		userinfo := ""
 		if m.snapshot.TerminalAuthRequired {
 			userinfo = m.tr("settings.proxyUserinfo")
 		}
 		for _, endpoint := range []struct{ scheme, protocol string }{{"http", "HTTP"}, {"socks5h", "SOCKS"}} {
-			for _, line := range termtext.WrapProxyAddress(m.manualAddress(endpoint.scheme, userinfo), width) {
+			for _, line := range termtext.WrapProxyAddress(m.manualAddress(endpoint.scheme, userinfo), d.width) {
 				d.lines = append(d.lines, theme.Render(line, theme.Foreground, modalBackground, false))
 			}
-			m.appendInlineCopy(&d, m.manualAddressCopyID(endpoint.protocol))
+			m.appendInlineCopy(d, m.manualAddressCopyID(endpoint.protocol))
 		}
-	} else {
-		d.line(m.tr(m.navigationOptions().networkView().ManualStatusKey()))
 	}
-	if shellintegration.ManualShell(m.snapshot.TerminalProxy.Shell) {
+	if m.manualPort() > 0 && shellintegration.ManualShell(m.snapshot.TerminalProxy.Shell) {
 		d.line(m.tr("network.manualConfig.instructions", m.snapshot.TerminalProxy.Shell))
 	}
-	m.manualViewControls(&d)
-	d.control("terminal.settings", m.tr("network.terminalConfig.title"), m.ports.focus)
-	buttons = append(buttons, m.manualCommandButtons()...)
-	return d, buttons, ""
 }

@@ -2,15 +2,15 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -26,38 +26,50 @@ func (m *Model) bypassPreview(scope localproxy.BypassScope) app.BypassPreview {
 	return m.snapshot.TerminalBypass
 }
 
-func (p *portsState) bypassScope() localproxy.BypassScope {
-	if p.kind == "system" {
-		return localproxy.SystemBypass
+// Each editor owns its text, baseline and disclosure state. Access rules
+// and proxy authentication have separate textareas, not bypass drafts.
+type bypassDraft struct {
+	scope    localproxy.BypassScope
+	original string
+	entries  *textarea.Model
+	expanded bool
+}
+
+func newBypassDraft(scope localproxy.BypassScope, original string) bypassDraft {
+	return bypassDraft{
+		scope: scope, original: original,
+		entries: newAccessTextarea(strings.ReplaceAll(original, ",", "\n"), "example.org", 3),
 	}
-	return localproxy.TerminalBypass
 }
 
-func (p *portsState) initBypass(original string) {
-	p.bypassOriginal = original
-	area := newAccessTextarea(strings.ReplaceAll(original, ",", "\n"), "example.org", 3)
-	p.access.areas = map[string]*textarea.Model{bypassField: area}
-	p.access.sections = make(map[string]bool)
-}
-
-func (p *portsState) bypassValue() (string, error) {
-	field := p.textarea(bypassField)
-	if field == nil {
-		return "", nil
+func (p *portsState) bypass() *bypassDraft {
+	switch p.kind {
+	case "terminal":
+		return &p.terminal.bypass
+	case "system":
+		return &p.desktop
 	}
-	return localproxy.NormalizeBypass(p.bypassScope(), field.Value())
+	return nil
 }
 
-func (p *portsState) bypassChanged() bool {
-	value, err := p.bypassValue()
-	return err != nil || value != p.bypassOriginal
+func (b *bypassDraft) value() (string, error) {
+	if b.entries == nil {
+		return b.original, nil
+	}
+	return localproxy.NormalizeBypass(b.scope, b.entries.Value())
+}
+
+func (b *bypassDraft) changed() bool {
+	value, err := b.value()
+	return err != nil || value != b.original
 }
 
 func (m *Model) bypassFields(d *wizardDocument) {
 	p := &m.ports
-	scope := p.bypassScope()
+	draft := p.bypass()
+	scope := draft.scope
 	preview := m.bypassPreview(scope)
-	value, err := p.bypassValue()
+	value, err := draft.value()
 	customCount := 0
 	if value != "" {
 		customCount = 1 + strings.Count(value, ",")
@@ -66,18 +78,8 @@ func (m *Model) bypassFields(d *wizardDocument) {
 	if err != nil {
 		summary = m.tr("bypass.invalid")
 	}
-	title := m.tr("bypass.list") + " · " + summary
-	narrow := 4+ansi.StringWidth(title) > d.width
-	if narrow {
-		title = m.tr("bypass.list")
-	}
-	expanded := m.accessSection(d, title, bypassSection)
-	if narrow {
-		d.line(summary)
-		hit := &d.targets[len(d.targets)-1]
-		hit.H = len(d.lines) - hit.Y
-	}
-	if !expanded {
+	m.disclosureRow(d, bypassSection, m.tr("bypass.list"), summary, draft.expanded)
+	if !draft.expanded {
 		return
 	}
 	d.label(m.tr("bypass.custom"))
@@ -126,18 +128,30 @@ func (m *Model) bypassFields(d *wizardDocument) {
 
 func (m *Model) bypassAction(id string) tea.Cmd {
 	p := &m.ports
-	field := p.textarea(bypassField)
-	if field == nil || p.step != "edit" {
+	if id == "bypass.refresh" && p.open && p.kind == "system" && p.step == "result" && !m.quitting {
+		ctx := m.newJob("ports-bypass-refresh")
+		jobID, backend, applied := m.id, m.backend, p.applied
+		return tea.Batch(func() tea.Msg {
+			// A user-requested retry remains cancellable and never repeats the write.
+			read, cancel := context.WithTimeout(ctx, stateRefreshTimeout)
+			defer cancel()
+			snapshot, err := backend.Snapshot(read)
+			return portsMsg{id: jobID, kind: "bypass-refresh", saveOutcome: observedSave(applied, snapshot, err)}
+		}, m.spinner.Tick)
+	}
+	draft := p.bypass()
+	if !p.open || draft == nil || draft.entries == nil || p.step != "edit" {
 		return nil
 	}
 	if id == bypassSection {
-		p.access.sections[id] = !p.access.sections[id]
+		draft.expanded = !draft.expanded
 		p.focus, p.reveal = id, true
 		return nil
 	}
-	if !p.access.sections[bypassSection] {
+	if !draft.expanded {
 		return nil
 	}
+	field := draft.entries
 	switch id {
 	case bypassField:
 		p.focus, p.reveal = id, true
@@ -164,14 +178,68 @@ func (m *Model) bypassAction(id string) tea.Cmd {
 }
 
 func (m *Model) saveSystemBypass(value string) tea.Cmd {
-	original, backend := m.ports.bypassOriginal, m.backend
+	original, backend := m.ports.desktop.original, m.backend
 	ctx := m.newJob("ports-bypass")
 	jobID := m.id
 	return tea.Batch(func() tea.Msg {
 		err := backend.SaveSystemProxyBypass(ctx, original, value)
-		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
-		defer cancel()
-		snapshot, refreshErr := backend.Snapshot(refreshCtx)
-		return portsMsg{id: jobID, kind: "bypass", err: err, snapshot: snapshot, hasSnapshot: refreshErr == nil, refreshError: refreshErr}
+		// Desktop sync runs after the preference commit.
+		issue, ok := errors.AsType[*diagnostic.Error](err)
+		committed := err == nil || ok && issue.Code == "bypass.sync"
+		return portsMsg{id: jobID, kind: "bypass", savedBypass: value, err: err,
+			saveOutcome: observeSave(ctx, backend, committed)}
 	}, m.spinner.Tick)
+}
+
+func (m *Model) acceptSystemBypass(msg portsMsg) {
+	p := &m.ports
+	p.applied = msg.committed
+	if msg.kind == "bypass" {
+		if p.applied {
+			p.desktop.original = msg.savedBypass
+		}
+		p.err = m.localizeError(msg.err)
+		if !p.applied {
+			p.err = m.tr("bypass.writeFailed", p.err)
+		}
+	}
+	p.refreshError = ""
+	if msg.snapshot == nil {
+		p.refreshError = m.tr("bypass.refreshFailed", m.localizeError(msg.refreshError))
+	} else if !p.applied {
+		p.step, p.focus = "edit", bypassSection
+		return
+	} else if desktop := msg.snapshot.SystemProxy; desktop.Bypass.Custom != p.desktop.original {
+		p.refreshError = m.tr("bypass.stale")
+	} else if msg.err == nil && desktop.State != "error" && (desktop.State != "on" || desktop.BypassApplied()) {
+		p.err = ""
+		m.message = m.systemBypassStatus()
+		m.closePorts()
+		return
+	}
+	p.step, p.focus = "result", "ports.cancel"
+	p.viewport.GotoTop()
+}
+
+func (m *Model) systemBypassStatus() string {
+	if m.snapshotStale || m.ports.refreshError != "" {
+		return m.tr("bypass.saved")
+	}
+	if m.snapshot.SystemProxy.BypassApplied() {
+		return m.tr("bypass.confirmed")
+	}
+	return m.tr("bypass.pending")
+}
+
+func (m *Model) systemBypassResult(d *wizardDocument) []wizardButton {
+	p := &m.ports
+	if p.applied {
+		d.line(m.systemBypassStatus())
+	}
+	if p.refreshError != "" {
+		d.line(theme.Render(p.refreshError, theme.Warning, modalBackground, false))
+	} else if m.snapshot.Capabilities.SystemProxy.Supported {
+		m.systemProxyReadback(d)
+	}
+	return []wizardButton{{"ports.cancel", m.tr("profiles.close")}, {"bypass.refresh", m.tr("bypass.refresh")}}
 }

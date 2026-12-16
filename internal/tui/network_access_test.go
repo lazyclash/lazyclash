@@ -106,7 +106,7 @@ func TestAccessRulesSummary(t *testing.T) {
 		for lang, value := range map[string]string{i18n.Chinese: tc.zh, i18n.English: tc.en} {
 			o := dashboardOptions{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot()}
 			o.Snapshot.RuntimeSettings.AccessRules = rules
-			want := o.Locale.T("settings.accessRules") + " " + value
+			want := o.Locale.T("settings.accessRules") + " ⓘ " + value
 			for _, width := range []int{40, 160} {
 				body, hits := o.settingsView().Content(width)
 				row := settingsPaintedTarget(t, body, hits, "settings.accessRules")
@@ -330,5 +330,120 @@ func TestBindPickerWheelUsesVisibleListBounds(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	if got := m.ports.field(bindAddressID).Value(); got != "192.0.2.9" || m.ports.step != "edit" {
 		t.Fatalf("Enter did not fill just the browsed address: got %q, step %q", got, m.ports.step)
+	}
+}
+
+func TestBindPickerKeepsAddressUntilExplicitSelection(t *testing.T) {
+	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+	s.AllowLAN, s.BindAddress = true, "*"
+	m := openNetworkAccessForm(t, "settings.allowLAN", s, app.BindAddressOption{Address: "192.0.2.9", Interface: "eth0"})
+	open := func() {
+		t.Helper()
+		m, _ = click(m, findTarget(t, m, bindMenuID))
+		if !m.ports.access.bindMenu.open || m.inputCursor() != nil {
+			t.Fatal("the candidate list did not take focus from the editor")
+		}
+	}
+	for _, outside := range []string{"ports.cancel", allowLANID, bindAddressID + ".clear", ""} {
+		open()
+		last := findTarget(t, m, bindOptionPrefix+"192.0.2.9")
+		m, _ = update(m, tea.MouseMotionMsg{X: last.X, Y: last.Y})
+		if m.ports.access.bindMenu.selected != 0 {
+			t.Fatal("hover moved the Enter target")
+		}
+		m, _ = update(m, special(tea.KeyEnd))
+		m, _ = update(m, special(tea.KeyDown))
+		if m.ports.access.bindMenu.selected != 1 {
+			t.Fatal("Down wrapped to the first option")
+		}
+		if outside == "" {
+			m, _ = update(m, tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
+		} else {
+			m, _ = click(m, findTarget(t, m, outside))
+		}
+		if m.ports.access.bindMenu.open || !m.ports.open || !m.ports.access.allowLAN ||
+			m.ports.focus != bindAddressID || m.ports.field(bindAddressID).Value() != "*" || m.inputCursor() == nil {
+			t.Fatalf("outside click on %q leaked through the list or lost the editor", outside)
+		}
+	}
+	open()
+	m, _ = update(m, special(tea.KeyHome))
+	m, _ = update(m, special(tea.KeyUp))
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.ports.field(bindAddressID).Value() != "*" {
+		t.Fatal("Up wrapped to the last option")
+	}
+	open()
+	m, _ = update(m, tea.PasteMsg{Content: "192.0.2.17"})
+	if m.ports.access.bindMenu.open || m.ports.field(bindAddressID).Value() != "192.0.2.17" {
+		t.Fatal("pasting a manual address did not resume editing")
+	}
+	for _, key := range []rune{tea.KeyUp, tea.KeyDown} {
+		open()
+		if m.ports.access.bindMenu.selected != -1 {
+			t.Fatal("manual address should not preselect an unrelated candidate")
+		}
+		m, _ = update(m, special(key))
+		if (key == tea.KeyUp) != (m.ports.access.bindMenu.selected == 1) {
+			t.Fatalf("wrong initial selection from manual address, key=%v", key)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+	}
+}
+
+func TestBindPickerScrollbarAndTabOrder(t *testing.T) {
+	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+	s.AllowLAN, s.BindAddress = true, "*"
+	var options []app.BindAddressOption
+	for _, suffix := range strings.Fields("1 2 3 4 5 6 7 8 9") {
+		options = append(options, app.BindAddressOption{Address: "192.0.2." + suffix, Interface: "eth0"})
+	}
+	for _, tab := range []tea.KeyPressMsg{special(tea.KeyTab), {Code: tea.KeyTab, Mod: tea.ModShift}} {
+		m := openNetworkAccessForm(t, "settings.allowLAN", s, options...)
+		m, _ = click(m, findTarget(t, m, bindAddressID))
+		m, _ = update(m, special(tea.KeyEnd))
+		last := findTarget(t, m, bindOptionPrefix+"192.0.2.9")
+		line := strings.Split(m.screen, "\n")[last.Y]
+		x := last.X + last.W
+		if ansi.Strip(ansi.Cut(line, x, x+1)) != "┃" {
+			t.Fatal("overflowing list has no thumb on its final row")
+		}
+		m, _ = update(m, tea.MouseClickMsg{X: x, Y: last.Y, Button: tea.MouseLeft})
+		m, _ = update(m, tea.MouseWheelMsg{X: x, Y: last.Y, Button: tea.MouseWheelDown})
+		if !m.ports.access.bindMenu.open || m.ports.access.bindMenu.selected != len(options) {
+			t.Fatal("clicking the rail committed an option or the wheel wrapped")
+		}
+		controls := m.ports.controls
+		index := slices.Index(controls, bindAddressID)
+		step := 1
+		if tab.Mod == tea.ModShift {
+			step = -1
+		}
+		want := controls[(index+step+len(controls))%len(controls)]
+		m, _ = update(m, tab)
+		if m.ports.access.bindMenu.open || m.ports.focus != want || m.ports.field(bindAddressID).Value() != "*" {
+			t.Fatalf("%s should leave the draft alone and focus %q, got %q", tab, want, m.ports.focus)
+		}
+	}
+}
+
+func TestAccessDialogReturnRevealsTheWholeWrappedSummary(t *testing.T) {
+	const id = "settings.accessRules"
+	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+	s.LANAllowedIPs = mihomo.DefaultLANAllowedIPs
+	m := openNetworkAccessForm(t, id, s)
+	m.locale = i18n.New(i18n.English)
+	m.width, m.height = 40, 24
+	m.snapshot.RuntimeSettings.LANDisallowedIPs = "192.0.2.90/32"
+	// The short, pre-edit summary occupied the last row of the viewport.
+	hit := findTarget(t, Model{targets: m.contentTargets()}, id)
+	if hit.H != 2 {
+		t.Fatal("test requires the new summary to wrap")
+	}
+	m.scroll = hit.Y + 1 - dashboardGeometry(m.navigationOptions()).height
+	m.layout()
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.focus != id || !strings.Contains(ansi.Strip(m.screen), "2 allowed · 1 denied ❯") {
+		t.Fatal("the footer hid the second line of the returned setting")
 	}
 }
