@@ -73,7 +73,7 @@ def verify(instance, origin, output):
         f'rules: ["IN-TYPE,INNER,DIRECT", "AND,((GEOSITE,cn),(DST-PORT,{origin.server_port})),DIRECT", "MATCH,REJECT"]\n'
     ).encode()
     subprocess.run(instance.fixture("profile", "add", source + "/profile", "--name", "lan-probe"), check=True)
-    subprocess.run(instance.product("start"), check=True)
+    subprocess.run(instance.product("core", "start"), check=True)
     geo, = (p for p in runtime.iterdir() if p.name.lower() == "geosite.dat")
     assert geo.read_bytes() == origin.content["/geosite"]
     initial = lifecycle_events(unit)
@@ -101,11 +101,11 @@ def verify(instance, origin, output):
     try:
         terminal.wait("● Running")
         terminal.key(b"7")
-        terminal.wait("Allow LAN access")
+        terminal.wait("Allow LAN")
 
         def toggle(bind=None):
-            terminal.click_text("Allow LAN access")
-            terminal.wait("bind-address")
+            terminal.click_text("Allow LAN")
+            terminal.wait("Binding address")
             terminal.key(b" ")
             if bind is not None:
                 terminal.key(b"\t")
@@ -114,7 +114,7 @@ def verify(instance, origin, output):
             terminal.click_text("Save")
 
         def returned():
-            terminal.wait("Edit Allow LAN access", timeout=30)
+            terminal.wait("Edit Allow LAN", timeout=30)
             terminal.settle()
 
         toggle(address)
@@ -134,7 +134,8 @@ def verify(instance, origin, output):
         terminal.settle()
         output.write_text(terminal.screen.text())
         terminal.key(b"\r")  # Safe default returns to the draft without restarting.
-        terminal.wait("bind-address")
+        terminal.wait_absent("Apply & restart")
+        terminal.wait("Binding address")
         assert not geo.exists() and lifecycle_events(unit) == initial
         terminal.click_text("Save")
         terminal.click_text("Apply & restart")
@@ -166,7 +167,7 @@ def main():
         try:
             verify(instance, origin, args.output)
         finally:
-            subprocess.run(instance.product("stop"), check=True)
+            subprocess.run(instance.product("core", "stop"), check=True)
     print("LAN settings saved through the TUI with exactly one confirmed restart")
 
 

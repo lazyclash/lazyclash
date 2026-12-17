@@ -100,6 +100,7 @@ cleanup_linux() {
   # temporary installation. Never touch a pre-existing or replaced unit.
   if [[ $owned == yes && -f "$unit" && ! -L "$unit" ]] && grep -Fq "$e2e_home/installation/mihomo" "$unit"; then
     systemctl --user stop "$service_name.service" || cleanup_failed=1
+    systemctl --user disable "$service_name.service" || cleanup_failed=1
     systemctl --user show "$service_name.service" --property=LoadState,ActiveState,SubState,Result,ExecMainStatus > "$work/cleanup.txt" || true
     state=$(systemctl --user show "$service_name.service" --property=ActiveState --value) || cleanup_failed=1
     if [[ $state == inactive || $state == failed ]]; then
@@ -117,6 +118,7 @@ cleanup_linux() {
   fi
   if [[ $local_owned == yes && -f "$local_unit" && ! -L "$local_unit" ]] && grep -Fq "$local_home/installation/mihomo" "$local_unit"; then
     systemctl --user stop "$service_name-local.service" || cleanup_failed=1
+    systemctl --user disable "$service_name-local.service" || cleanup_failed=1
     state=$(systemctl --user show "$service_name-local.service" --property=ActiveState --value) || cleanup_failed=1
     if [[ $state == inactive || $state == failed ]]; then
       rm -- "$local_unit" || cleanup_failed=1
@@ -239,7 +241,7 @@ audit_phase tui-connection-test
 
 # The separate read-only check must not create storage. Dry-run may create its
 # normal lock directory, but must never stage a binary or register a service.
-"$work/lazyclash-fixture" --home "$work/remote-check-home" --service-name "$service_name-check" cli upgrade --check --download-method "$download_method" > "$work/uninstalled-core-check.json"
+"$work/lazyclash-fixture" --home "$work/remote-check-home" --service-name "$service_name-check" cli core upgrade --check --download-method "$download_method" > "$work/uninstalled-core-check.json"
 [[ ! -e "$work/remote-check-home" ]]
 python3 - "$work/uninstalled-core-check.json" <<'PY'
 import json, re, sys
@@ -248,7 +250,7 @@ assert result["status"] == "not-installed" and re.fullmatch(r"v\d+\.\d+\.\d+", r
 print("Real uninstalled version check left storage absent")
 PY
 audit_phase uninstalled-version-check
-lp install --core-version v1.19.32 --dry-run --download-method "$download_method" > "$work/pinned-dry-run.json"
+lp core install --core-version v1.19.32 --dry-run --download-method "$download_method" > "$work/pinned-dry-run.json"
 python3 - "$work/pinned-dry-run.json" "$e2e_home" <<'PY'
 import json, sys
 from pathlib import Path
@@ -263,7 +265,7 @@ audit_phase pinned-dry-run
 printf 'Install official pinned Mihomo release (TLS, size, gzip and executable version verified by application)\n'
 printf 'Explicit download method: %s\n' "$download_method"
 owned=yes
-lp install --core-version v1.19.32 --download-method "$download_method"
+lp core install --core-version v1.19.32 --download-method "$download_method"
 audit_phase pinned-remote-install
 # CONNECT counts establish the selected transport. Check actual installed
 # assets separately: TLS intentionally hides request paths from the observer.
@@ -331,25 +333,33 @@ done
 [[ -f "$work/default-ports-blocked" ]]
 python3 "$work/pty-smoke.py" --binary "$app" --home "$local_home" --service-name "$local_name" --mode install-local-start --conflict-port 7897 --mihomo-bin "$e2e_home/installation/mihomo" --output "$work/pty-install-local.txt"
 for file in "${geo_files[@]}"; do test ! -e "$local_home/installation/runtime/$file"; done
-local_cli stop
+local_cli core stop
 kill -0 "$port_blocker_pid"
 kill "$port_blocker_pid"
 wait "$port_blocker_pid" 2>/dev/null || true
 port_blocker_pid=
 printf 'First installation kept the configured port; explicit start accepted the suggested replacement\n'
-local_cli install --bin "$e2e_home/installation/mihomo" > "$work/local-result.json"
+local_cli core install --bin "$e2e_home/installation/mihomo" > "$work/local-result.json"
 python3 - "$work/local-result.json" <<'PY'
 import json, sys
 assert json.load(open(sys.argv[1]))["Operation"] == "use existing"
 print("TUI local installation and CLI same-version reuse passed")
 PY
-local_cli uninstall
+local_cli core enable
+[[ $(systemctl --user show "$local_name.service" --property=ActiveState --value) == inactive ]]
+if local_cli core uninstall 2>"$work/disable-first.txt"; then
+  printf 'Enabled core was unexpectedly removed\n' >&2
+  exit 1
+fi
+grep -Fq 'lazyclash core disable' "$work/disable-first.txt"
+local_cli core disable
+local_cli core uninstall
 [[ ! -d "$local_home/installation" ]]
 local_owned=no
 [[ $(systemctl --user show "$local_name.service" --property=LoadState --value) == not-found ]]
 printf 'Local --bin installation passed and dedicated unit cleaned\n'
 
-lp start
+lp core start
 fixture nodes > "$work/nodes.json"
 python3 - "$work/nodes.json" <<'PY'
 import json, sys
@@ -368,7 +378,7 @@ import hashlib, sys
 print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())
 PY
 )
-lp install --core-version v1.19.33 --download-method "$download_method" > "$work/update-result.json"
+lp core install --core-version v1.19.33 --download-method "$download_method" > "$work/update-result.json"
 audit_phase pinned-remote-update
 [[ $(systemctl --user show "$service_name.service" --property=MainPID --value) == "$old_pid" ]]
 lp status --json > "$work/update-status.json"
@@ -391,8 +401,8 @@ python3 "$work/settings-restoration-e2e.py" --binary "$app" --home "$local_home"
   --mihomo "$e2e_home/installation/mihomo"
 [[ $(systemctl --user show "$local_name.service" --property=LoadState --value) == not-found ]]
 local_owned=no
-lp install --bin "$e2e_home/installation/mihomo" > "$work/reuse-result.json"
-lp install --bin "$e2e_home/installation/mihomo" --reinstall > "$work/reinstall-result.json"
+lp core install --bin "$e2e_home/installation/mihomo" > "$work/reuse-result.json"
+lp core install --bin "$e2e_home/installation/mihomo" --reinstall > "$work/reinstall-result.json"
 [[ $(systemctl --user show "$service_name.service" --property=MainPID --value) == "$old_pid" ]]
 python3 - "$work/reuse-result.json" "$work/reinstall-result.json" <<'PY'
 import json, sys
@@ -404,11 +414,11 @@ PY
 # Exercise the separate read-only check and restarting upgrade against official
 # version.txt, release files and real systemd. Restore the fixture's old disk
 # binary explicitly; the still-running process already uses that version.
-lp install --bin "$work/mihomo-old" > "$work/restore-old-result.json"
-lp upgrade --check --download-method "$download_method" > "$work/core-check.json"
+lp core install --bin "$work/mihomo-old" > /dev/null
+lp core upgrade --check --download-method "$download_method" > "$work/core-check.json"
 audit_phase installed-version-check
 [[ $(systemctl --user show "$service_name.service" --property=MainPID --value) == "$old_pid" ]]
-lp upgrade --yes --download-method "$download_method" > "$work/core-upgrade.json"
+lp core upgrade --yes --download-method "$download_method" > "$work/core-upgrade.json"
 audit_phase confirmed-remote-upgrade
 (cd "$geo_runtime" && sha256sum --check "$work/prepared-geo.sha256")
 lp status --json > "$work/core-upgraded-status.json"
@@ -670,11 +680,11 @@ PY
 python3 "$work/ports-e2e.py" --binary "$app" --home "$e2e_home" --service-name "$service_name" \
   --unit "$unit" --fixture-port "$fixture_port" --pty-script "$work/pty-smoke.py" \
   --output "$work/pty-runtime-settings.txt"
-lp restart
-lp stop
+lp core restart
+lp core stop
 lp status
 fixture profile deactivate
-lp start
+lp core start
 fixture rules > "$work/default-rules.json"
 python3 - "$work/default-rules.json" <<'PY'
 import json, sys
@@ -683,6 +693,6 @@ assert rules == [], "deactivating the subscription left routing rules in the cor
 print("Deactivating the subscription cleared its routing rules")
 PY
 lp doctor
-lp stop
+lp core stop
 python3 "$work/lifecycle-e2e.py" --binary "$app" --home "$e2e_home" --service-name "$service_name"
 printf 'Real Mihomo + systemd + PTY end-to-end scenarios passed\n'

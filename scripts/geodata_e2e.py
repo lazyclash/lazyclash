@@ -106,7 +106,7 @@ def resources_terminal(svc, terminal_class):
         terminal.settle()
         terminal.key(b'7')
         terminal.wait('Core Settings')
-        terminal.click_text('Resources & cache')
+        terminal.click_text('Runtime & Resources')
         yield terminal
         terminal.exit()
     finally:
@@ -115,13 +115,8 @@ def resources_terminal(svc, terminal_class):
 
 def wait_for_action_row(terminal, label):
     # Result notifications above the card can also contain its previous label.
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        terminal.read()
-        if any(label in line and line.rstrip().endswith('❯')
-               for line in terminal.screen.text().splitlines()):
-            return
-    raise AssertionError(f'Action row did not return to {label}\n{terminal.screen.text()}')
+    terminal.wait_until(lambda: terminal.screen.setting_control('GEO Data', label),
+                        f'Action row did not return to {label}', timeout=15)
 
 
 def capture_action(terminal, work, state, action):
@@ -142,12 +137,12 @@ def running_update(svc, terminal_class, source, databases, expect_live, read_dat
     source.content['/db-a'] = databases['b']
     offset = len(source.requests)
     with resources_terminal(svc, terminal_class) as terminal:
-        terminal.wait('Update active GeoData')
+        terminal.wait('Update active GEO data')
         if not svc.root:
-            capture_action(terminal, work, 'running', 'Update active GeoData')
-        terminal.click_text('Update active GeoData')
+            capture_action(terminal, work, 'running', 'Update active GEO data')
+        terminal.click_text('Update active GEO data')
         wait(lambda: read_database() == databases['b'])
-        wait_for_action_row(terminal, 'Update active GeoData')
+        wait_for_action_row(terminal, 'Update active GEO data')
         terminal.wait('completed')
         assert source.requests[offset:] == ['/db-a'], 'Mihomo must update only the active GeoSite from its configured URL'
         expect_live('b')
@@ -156,10 +151,10 @@ def running_update(svc, terminal_class, source, databases, expect_live, read_dat
         source.content['/db-a'] = databases['a']
         source.held = '/db-a'
         try:
-            terminal.click_text('Update active GeoData')
+            terminal.click_text('Update active GEO data')
             assert source.entered.wait(8), 'Mihomo never requested the held GeoSite update'
             terminal.click_text('Stop waiting')
-            wait_for_action_row(terminal, 'Update active GeoData')
+            wait_for_action_row(terminal, 'Update active GEO data')
         finally:
             source.release.set()
         wait(lambda: read_database() == databases['a'])
@@ -175,15 +170,15 @@ def click_preparation(svc, terminal):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as holder:
         try:
             assert holder.stdout.readline() == b'ready\n'
-            terminal.click_text('Prepare default GeoData')
+            terminal.click_text('Prepare default GEO data')
             terminal.wait('Cancel preparation')
         finally:
             holder.communicate(b'release\n', timeout=5)
-    wait_for_action_row(terminal, 'Prepare default GeoData')
+    wait_for_action_row(terminal, 'Prepare default GEO data')
 
 
 def stopped_preparation(svc, terminal_class, source, url, databases, uid, read, work, mixed):
-    svc.cli('stop')
+    svc.cli('core', 'stop')
     svc.use_case('profile', 'deactivate')
     svc.use_case('settings', 'download-prefix', url)
     prefix = '/https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/'
@@ -201,9 +196,9 @@ def stopped_preparation(svc, terminal_class, source, url, databases, uid, read, 
         paths.extend((path, path + '.sha256sum'))
     offset = len(source.requests)
     with resources_terminal(svc, terminal_class) as terminal:
-        terminal.wait('Prepare default GeoData')
+        terminal.wait('Prepare default GEO data')
         if not svc.root:
-            capture_action(terminal, work, 'stopped', 'Prepare default GeoData')
+            capture_action(terminal, work, 'stopped', 'Prepare default GEO data')
         click_preparation(svc, terminal)
         terminal.wait('Prepared')
         assert sorted(source.requests[offset:]) == sorted(paths), f'expected four assets and their checksums, observed {source.requests[offset:]}'
@@ -232,7 +227,7 @@ def stopped_preparation(svc, terminal_class, source, url, databases, uid, read, 
         svc.use_case('profile', 'add', url + '/' + name, '--name', name)
         svc.use_case('profile', 'apply', name)
         if mode == 'false':
-            svc.cli('start')
+            svc.cli('core', 'start')
         assert accepted(mixed, source.server_port, 'a.fixture.invalid'), name
         assert accepted(mixed, source.server_port, '127.0.0.1'), name
     for _, name, data in assets:
@@ -253,7 +248,7 @@ def verify_geodata(instances, work, run, wait):
                 controller = controller_port.getsockname()[1]
                 mixed = mixed_port.getsockname()[1]
             svc.ports(mixed=mixed, controller=controller)
-            svc.cli('start')
+            svc.cli('core', 'start')
             uid = svc.process()[1]
             assert uid != 0
             scope = 'system' if svc.root else 'user'
@@ -300,12 +295,17 @@ def verify_geodata(instances, work, run, wait):
             assert svc.process()[0] != default_pid, 'first selection changed deployed GeoData without replacing Mihomo'
             expect_live('a')
             original, pid = generation(), svc.process()[0]
+            # ImportProfile also validates inactive subscriptions. The candidate
+            # uses its own database, without replacing the active generation.
+            offset = len(source.requests)
             add('beta', 'b')
-            assert '/db-b' not in source.requests and original == generation(), 'inactive import fetched GEO data or changed generation'
+            assert '/db-b' in source.requests[offset:], 'inactive import skipped isolated GEO validation'
+            assert original == generation() and svc.process()[0] == pid, 'inactive import replaced the active generation'
             expect_live('a')
             source.content.pop('/db-b')
+            offset = len(source.requests)
             svc.use_case('profile', 'apply', 'beta', success=False)
-            assert '/db-b' in source.requests, 'selecting an inactive profile skipped core validation'
+            assert '/db-b' in source.requests[offset:], 'selecting an inactive profile skipped fresh core validation'
             assert svc.process()[0] == pid and generation() == original, 'failed validation replaced the running process'
             expect_live('a')
             source.content['/db-b'] = databases['b']

@@ -115,7 +115,7 @@ class UserInstance:
             raise ValueError("subscription PTY checks require Linux and --mihomo-bin")
         if (self.home / "installation").exists():
             raise ValueError("subscription PTY checks require a fresh instance")
-        result = subprocess.check_output(self.product("install", "--bin", str(Path(mihomo_bin).resolve())))
+        result = subprocess.check_output(self.product("core", "install", "--bin", str(Path(mihomo_bin).resolve())))
         if json.loads(result)["Operation"] != "install":
             raise RuntimeError("expected a new dedicated installation")
         try:
@@ -123,7 +123,7 @@ class UserInstance:
             assert status["Installed"] and not status["Service"]["Active"] and not status["Applied"]
             yield status
         finally:
-            subprocess.run(self.product("uninstall"), check=True)
+            subprocess.run(self.product("core", "uninstall"), check=True)
 
     def fixture(self, *arguments):
         binary = self.binary.with_name("lazyclash-fixture")
@@ -132,7 +132,7 @@ class UserInstance:
         return [str(binary), "--home", str(self.home), "--service-name", self.name, *(["--product-paths"] if self.product_paths else []), *arguments]
 
     def command(self, *arguments):
-        if arguments and arguments[0] in {"autostart", "connections", "logs", "mode", "nodes",
+        if arguments and arguments[0] in {"connections", "generation-stats", "logs", "mode", "nodes",
                                           "profile", "rules", "select", "settings", "stats", "tun"}:
             return self.fixture(*arguments)
         return self.product(*arguments)

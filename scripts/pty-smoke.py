@@ -16,9 +16,11 @@ import time
 
 from pty_driver import ANSI, PROFILE_UPDATE_ICON, Screen, Terminal, cell_width, char_width
 
+LOG_FOLLOWING = "Live · Following"
+
 
 def wait_log_subscription(terminal):
-    live_states = ("Waiting for new logs", "Capturing live events", "Connection restored")
+    live_states = ("Waiting for new logs", LOG_FOLLOWING, "Connection restored")
     terminal.wait_until(lambda: any(state in terminal.screen.text() for state in live_states),
                         "Log subscription did not become ready", timeout=20)
 
@@ -41,7 +43,7 @@ def start_with_port_conflict(terminal, instance, occupied_port, manual_port):
         raise AssertionError("Cancel changed the stored port or started the service")
 
     # The CLI remains non-interactive while the operator has made no choice.
-    blocked = subprocess.run(instance.product("start"), capture_output=True, timeout=30)
+    blocked = subprocess.run(instance.product("core", "start"), capture_output=True, timeout=30)
     if not blocked.returncode or str(occupied_port).encode() not in blocked.stderr:
         raise AssertionError("CLI start did not report the occupied port")
 
@@ -125,7 +127,7 @@ def main():
             # Download method is one choice. The acceleration prefix is visible
             # and does not permit embedded credentials; Esc discards the draft.
             terminal.key(b"n")
-            terminal.wait("Download method")
+            terminal.wait("Resource Downloads")
             for label in ("Direct", "GitHub acceleration", "Custom proxy"):
                 terminal.wait(label)
             terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
@@ -157,6 +159,9 @@ def main():
             terminal.wait("Installation canceled", after=mark)
             if (home / "installation").exists():
                 raise AssertionError("canceled install left a half installation")
+            # Canceling keeps the local executable path as an unsaved draft.
+            terminal.key(b"\x03")
+            terminal.wait("Press Ctrl+C again to discard changes and quit")
             terminal.exit(b"\x03")
             # SIGTERM must propagate through the application's cancellation
             # context and let rollback finish before Bubble Tea tears down.
@@ -178,13 +183,13 @@ def main():
         elif args.mode == "download-network":
             terminal.wait("Download and install")
             terminal.key(b"n")  # Cancel the automatic lookup and open its draft.
-            terminal.wait("Download method")
+            terminal.wait("Resource Downloads")
             terminal.wait("Direct")
             if args.download_method == "environment":
                 terminal.click_text("Environment proxy")
             terminal.click_text("Test connection")
-            terminal.wait("Both connection tests passed", timeout=90)
-            terminal.click_text("Both connection tests passed")
+            terminal.wait("Mihomo connection tests passed", timeout=90)
+            terminal.click_text("Mihomo connection tests passed")
             terminal.wait("Version information")
             terminal.wait("Package connection")
             terminal.wait("Passed")
@@ -270,7 +275,9 @@ def main():
                 terminal.click_text(row)
                 terminal.wait(title)
                 terminal.wait(first_field)
-                terminal.click_text(str(value))
+                # The card behind the dialog also shows the saved mixed port.
+                _, y = terminal.screen.require_text(first_field)
+                terminal.click(*terminal.screen.require_text(str(value), first_row=y, last_row=y + 1))
                 terminal.settle()
 
             def replace_input(value):
@@ -282,21 +289,21 @@ def main():
                 if json.loads(cli("settings", "show")) != before:
                     raise AssertionError("Settings changed before restart confirmation")
                 terminal.click_text("Apply & restart")
-                terminal.wait_absent("Edit external control (API)")
+                terminal.wait_absent("Edit External Control (API)")
 
             terminal.resize(160, 45)
             terminal.key(b"7")
-            terminal.wait("Proxy ports")
+            terminal.wait("Proxy Ports")
             terminal.settle()
-            open_editor("Proxy ports", "Edit proxy ports", "Mixed port", initial["mixed_port"])
+            open_editor("Proxy Ports", "Edit Proxy Ports", "Mixed Port", initial["mixed_port"])
             replace_input("123q7")
             terminal.wait("123q7")
             terminal.key(b"\x1b")
-            terminal.wait_absent("Edit proxy ports")
+            terminal.wait_absent("Edit Proxy Ports")
             if json.loads(cli("settings", "show")) != initial or os.readlink(home / "installation" / "current") != initial_pointer:
                 raise AssertionError("Canceling a proxy draft changed the installation")
 
-            open_editor("Proxy ports", "Edit proxy ports", "Mixed port", initial["mixed_port"])
+            open_editor("Proxy Ports", "Edit Proxy Ports", "Mixed Port", initial["mixed_port"])
             replace_input(args.conflict_port)
             terminal.key(b"\r")
             terminal.wait("unavailable")
@@ -309,10 +316,10 @@ def main():
             terminal.wait_absent("unavailable")
             for columns, rows in ((120, 32), (80, 24), (60, 20), (120, 18), (120, 40)):
                 terminal.resize(columns, rows)
-                terminal.wait("Mixed port")
+                terminal.wait("Mixed Port")
                 terminal.wait(str(args.mixed_port))
             terminal.key(b"\r")
-            terminal.wait_absent("Edit proxy ports")
+            terminal.wait_absent("Edit Proxy Ports")
             proxy_applied = dict(initial, mixed_port=args.mixed_port)
             if json.loads(cli("settings", "show")) != proxy_applied:
                 raise AssertionError("Applying proxy ports also changed the controller")
@@ -320,18 +327,19 @@ def main():
                 raise AssertionError("The proxy-port-only edit replaced Mihomo")
 
             runtime_stage = "editing the HTTP listener"
-            terminal.click_text("External control (API)")
-            terminal.wait("Edit external control (API)")
+            terminal.click_text("HTTP(S) Listener")
+            terminal.wait("Edit External Control (API)")
             terminal.wait("API listening address")
             has_address = bool(initial["controller_port"] or initial.get("https_address"))
             if not has_address or initial.get("external_control_paused"):
                 terminal.click_text("Enable HTTP(S) API listeners")
             terminal.wait("API access key")
+            # The label can arrive before its value and the rest of the editor.
+            terminal.settle()
             if not any(part in terminal.screen.text() for part in (controller_secret[:16], controller_secret[-16:])):
                 raise AssertionError("The API access key was not visible in its editor")
             if "Local control socket" in terminal.screen.text() or "control.sock" in terminal.screen.text():
                 raise AssertionError("External control exposed the private management socket")
-            terminal.settle()
             x, y = terminal.screen.require_text("API listening address")
             terminal.click(x+4, y+2)
             address = "127.0.0.1:%d" % args.controller_port
@@ -362,8 +370,8 @@ def main():
             paused = dict(expected, external_control_paused=True)
             for before, after in ((expected, paused), (paused, expected)):
                 runtime_stage = "pausing the listeners" if after.get("external_control_paused") else "resuming the listeners"
-                terminal.click_text("External control (API)")
-                terminal.wait("Edit external control (API)")
+                terminal.click_text("HTTP(S) Listener")
+                terminal.wait("Edit External Control (API)")
                 terminal.wait("Enable HTTP(S) API listeners")
                 terminal.wait(address)
                 terminal.settle()
@@ -448,12 +456,12 @@ def main():
             terminal.key(b"\x05\x15")
             terminal.key(b"\r")
             terminal.wait("All remaining traffic")
-            cli("stop")
+            cli("core", "stop")
             cli("rules", success=False)
             terminal.key(b"g")
             terminal.wait("Rules appear after the core starts")
             terminal.wait_absent("needle.example.invalid")
-            cli("start")
+            cli("core", "start")
             terminal.key(b"g")
             terminal.wait("needle.example.invalid")
             terminal.wait("All remaining traffic")
@@ -488,7 +496,10 @@ def main():
 
             terminal.key(b"6")
             terminal.wait("Search logs")
-            terminal.wait("[Pause]")
+            # The button reserves room for the longer Resume label. Match
+            # the actual button, not the Pause shortcut in the footer.
+            terminal.wait_until(lambda: re.search(r"\[ *Pause *\]", terminal.screen.text()),
+                                "Logs did not show the Pause button")
             wait_log_subscription(terminal)
             source_port = log_event()
             terminal.wait("127.0.0.1:%s" % source_port)
@@ -520,25 +531,25 @@ def main():
             terminal.key(b"\x14")
             terminal.wait("q Quit")
             terminal.key(b"\x1b[F")  # End: reveal cached entries without reconnecting.
-            terminal.wait("Capturing live events")
+            terminal.wait(LOG_FOLLOWING)
             terminal.wait("127.0.0.1:%s" % paused_source)
             if re.search(r"\bGAP\b", terminal.screen.text()):
                 raise AssertionError("Display resume invented a GAP log entry")
 
-            cli("stop")
+            cli("core", "stop")
             cli("logs", "--lines", "1", "--duration", "1s", success=False)
             terminal.wait("Capture ended")
             stopped = json.loads(cli("status", "--json"))["Service"]
             if stopped["Active"] or stopped["State"] != "inactive":
                 raise AssertionError("Log capture ended without the dedicated service stopping")
-            cli("start")
+            cli("core", "start")
             started = json.loads(cli("status", "--json"))["Service"]
             if not started["Active"] or started["State"] != "active":
                 raise AssertionError("Dedicated log-test service did not restart")
             wait_log_subscription(terminal)
             recovered_source = log_event()
             terminal.wait("127.0.0.1:%s" % recovered_source)
-            terminal.wait("Capturing live events")
+            terminal.wait(LOG_FOLLOWING)
             if re.search(r"\bGAP\b", terminal.screen.text()):
                 raise AssertionError("Automatic recovery invented a GAP log entry")
             terminal.exit()
@@ -595,12 +606,12 @@ def main():
             terminal.key(b"1")
             terminal.resize(160, 60)
             terminal.wait("Live Traffic")
-            cli("stop")
+            cli("core", "stop")
             terminal.wait("Stopped")
             stopped = json.loads(cli("stats"))
             if stopped["State"] != "stopped" or stopped["Traffic"] is not None:
                 raise AssertionError("Stopped core retained live telemetry")
-            cli("start")
+            cli("core", "start")
             terminal.wait("● Running")
             terminal.wait("↑ Upload")
             terminal.wait("Session upload")
@@ -625,11 +636,9 @@ def main():
             terminal.key(f"\x1b[<0;5;{proxies_row}M\x1b[<0;5;{proxies_row}m".encode("ascii"))
             terminal.wait("Proxy providers")
             terminal.wait("PROXY")
-            # Enter the page from the sidebar, then open the focused group
-            # and move from its heading to the first member.
-            terminal.wait("Enter Content")
-            terminal.key(b"\r")
-            terminal.wait("Enter / o Expand group")
+            # Clicking the sidebar already focuses the group heading.
+            # Open it once and move to the first member.
+            terminal.wait("Enter/o Expand")
             terminal.key(b"o")
             terminal.key(b"\x1b[B")
             terminal.wait_selected_proxy("DIRECT")
@@ -667,13 +676,13 @@ def main():
             terminal.wait_selected_proxy("REJECT")
             check_proxy_selection("REJECT")
 
-            # On this page r refreshes observations; it must not restart Mihomo.
+            # An unbound letter in the page must never restart the service.
             pid = cli("status", "--json")["Service"]["PID"]
             terminal.key(b"r")
-            terminal.wait_absent("Refreshing")
+            terminal.settle()
             terminal.wait_selected_proxy("REJECT")
             if cli("status", "--json")["Service"]["PID"] != pid:
-                raise AssertionError("Proxies refresh restarted the running core")
+                raise AssertionError("Pressing r in Proxies restarted the running core")
             terminal.key(b"3")
             terminal.wait("Subscription URL or local file path")
             terminal.resize(20, 5)

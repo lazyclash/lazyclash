@@ -317,7 +317,7 @@ def main():
         free_after_move(mixed_a)
         free_after_move(control_a)
 
-        cli("stop")
+        cli("core", "stop")
         change(mixed_a, control_a)
         if status()["Service"]["Active"]:
             raise AssertionError("Changing stopped-core settings started the service")
@@ -330,7 +330,7 @@ def main():
             raise AssertionError("Profile application discarded the new ports or started the stopped core")
         baseline_other = original_other
         invariant(saved_profile)
-        cli("start")
+        cli("core", "start")
         api("/version")
         proxy_request(mixed_a)
         change(7897, 0, "--restart")

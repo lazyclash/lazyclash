@@ -45,12 +45,19 @@ def ready(previous_pid=None, selected=None):
 
 assert os.geteuid() != 0, 'privilege checks must run as the ordinary test user'
 lp('profile', 'apply', 'fixture')
-lp('start')
+lp('core', 'start')
 initial = ready()
 assert initial['Service']['LingerKnown'] and initial['Service']['Linger']
 assert initial['Desired']['running'] and initial['Capabilities']['scope'] == 'user'
-assert not initial['Capabilities']['tun']['supported']
-lp('tun', 'on', success=False)
+capabilities = initial['Capabilities']
+assert capabilities['tun']['supported'] and capabilities['tun_scope'] == 'uid'
+assert capabilities['tun_live_switch'] and not capabilities['tun_authorized']
+lp('tun', 'on', '--scope', 'host', '--confirm-host', success=False)
+lp('tun', 'on', '--scope', 'uid', '--confirm-uid', success=False)
+refused = ready()
+assert not refused['TUN'] and not refused['TUNActual']
+assert refused['Service']['PID'] == initial['Service']['PID']
+print('User TUN requires an explicit UID grant and cannot adopt host scope')
 
 # Observe an already-running service from a controlling terminal; an actual
 # terminal hangup must not kill the process in systemd's service cgroup.
@@ -73,7 +80,7 @@ changed = ready(selected='REJECT')
 assert changed['Service']['PID'] == initial['Service']['PID'], 'dynamic mode restarted Mihomo'
 assert changed['Mode']['actual'] == changed['Mode']['desired'] == 'direct'
 lp('profile', 'apply', 'fixture')
-lp('restart')
+lp('core', 'restart')
 changed = ready(selected='REJECT')
 assert changed['Mode']['actual'] == changed['Mode']['desired'] == 'direct'
 assert any(g['name'] == 'PROXY' and g['now'] == 'REJECT' for g in changed['Groups'])
@@ -90,11 +97,11 @@ assert any(g['name'] == 'PROXY' and g['now'] == 'REJECT' for g in recovered['Gro
 print('Real SIGKILL triggered systemd recovery with the persisted mode and selector')
 
 running_pid = recovered['Service']['PID']
-lp('autostart', 'enable')
+lp('core', 'enable')
 assert ready()['Service']['Enabled'] and ready()['Service']['PID'] == running_pid
-lp('autostart', 'disable')
+lp('core', 'disable')
 assert not ready()['Service']['Enabled'] and ready()['Service']['PID'] == running_pid
-lp('stop')
+lp('core', 'stop')
 time.sleep(3)  # exceeds RestartSec; an explicit stop must suppress restart
 stopped = status()
 assert not stopped['Service']['Active'] and stopped['Service']['PID'] == 0

@@ -11,7 +11,19 @@ make build
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-`make check` 对主模块和项目固定的 Ultraviolet 依赖运行 Go 测试与 vet。`make race` 对同一组包运行竞态检测。Python 测试覆盖终端画面解析、下载请求审计、Go 构建缓存和测试产物保留。
+`make check` 对主模块和项目固定的 Ultraviolet 依赖运行 Go 测试与 vet。`make race` 对同一组包运行竞态检测，每个包默认限时 40 分钟，慢速环境可以用 `make race RACE_TIMEOUT=60m` 调整。Python 测试覆盖在线安装、终端画面解析、下载请求审计、Go 构建缓存和测试产物保留。
+
+`./scripts/project-go test`（含 `test -c`）默认对 `internal/tui` 使用 `-dwarf=false`，减少反复编译测试时写入的调试信息。其他包和正常构建不受影响。需要用调试器时，可运行 `./scripts/project-go test -c -gcflags='all=-N -l' ./internal/tui`。命令行或环境变量 `GOFLAGS` 中显式设置的 `-gcflags` 优先。
+
+修改页面布局或长列表交互时，可以单独比较绘制、导航和追加记录的耗时与分配。对比前后版本时使用相同的机器、窗口尺寸和运行参数。
+
+```sh
+./scripts/project-go test ./internal/tui ./internal/tui/pages/{proxies,logs} -run '^$' \
+  -bench 'Benchmark(DashboardFrame|ProfileNavigation|Connections5000|RulesProxyWindow5000|ProxyGridNavigation|LogAppendAndView)$' \
+  -benchmem -count=3
+```
+
+`BenchmarkProfileNavigation` 在 5 个和 1,000 个订阅下交替执行 Tab 与 Shift+Tab，另测窗口在 120×32 和 121×32 之间切换。每次计入完整的模型更新，不含终端输出和异步请求。
 
 已有与宿主架构匹配的 Mihomo 时，可单独运行控制 API 和配置集成测试。将环境变量指向实际的可执行文件。
 
@@ -19,6 +31,8 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
   ./scripts/project-go test ./internal/mihomo/controller -run 'TestMihomo.*Integration$' -count=1 -v
 ```
+
+其中 `TestMihomoDNSPolicyOrderIntegration` 使用本机 UDP 应答器和 HTTP 测试服务，让两个规则集同时命中。普通域名和代理节点域名使用相反的策略顺序，分别验证原序、逆序和覆写首项后的上游选择。测试使用独立的 Unix 控制套接字，不改动系统 DNS。
 
 分享链接转换的测试矩阵可以在 Linux 用实际 Mihomo 验证。它为十二类链接各生成一份配置并运行内核的 `-t` 检查，不启动服务或连接节点：
 
@@ -33,6 +47,43 @@ LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
 
 ```sh
 python3 scripts/overview-pty.py --lang zh-Hans --profile truecolor --scenario running
+```
+
+用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，依次模拟启动被拒和重试成功，检查错误提示和成功通知的显示时间。改用 `--scenario tun-notices` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景使用模拟授权，不执行 sudo 或修改路由。
+
+「站点延迟」的四个场景覆盖默认四站的两行两列布局、闪电按钮的悬停与聚焦提示、单站和批量测试、超时与失败、增删改、拖动排序和「全部站点」列表。另用 `ip-route` 检查切换路由后仅显示最新的出口 IP、长 IPv6 换行及归属地和服务商的完整提示。默认检查中英文、真彩、256 色和无色终端，使用内存后端模拟响应。结果截图包含 160×45、120×32、80×24 和 40×16。
+
+```sh
+python3 scripts/overview-pty.py --scenario websites --scenario manage-websites \
+  --scenario website-diagonal --scenario website-list --scenario ip-route
+```
+
+「实时流量」的 PTY 测试按实际时间采样，检查图表是否占满卡片内宽、聚焦后六项读数是否都在时间轴下方可见。160×45 验证滚轮和 `PgDn` 能向下滚动两行看全读数，120×15 和 120×14 验证上下排列与同行显示的切换，40×16 验证窄屏简写。下面的命令覆盖正常采样、等待首帧、零速率、断流恢复和内核重启。只运行 `--scenario steady` 时，可加 `--samples 61 --png --keep-artifacts` 留下完整时间窗口的截图。
+
+```sh
+python3 scripts/traffic-pty.py --lang zh-Hans --profile truecolor \
+  --scenario steady --scenario waiting --scenario zero --scenario gap --scenario restart
+```
+
+首装夹具在真实 PTY 中运行 TUI，内核、下载、订阅和服务操作由内存后端模拟。以下命令覆盖昼夜切换、点击小猫、文件详情、下载中断、导入及首次启动重试。去掉 `--theme light` 可检查深色主题。默认尺寸为 160×45、120×32、80×24、60×20 和 120×18。彩色终端的 `phases` 场景会将 160×45 放大到 239×54 再缩回，检查全屏开场、面板边距、点击位置和切换到 GeoData 后的构图。脚本会等安装卡片和底栏就位后再操作。可单独指定 `--size 239x54` 检查整个安装过程。
+
+`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-lake` 显示卡片升起前的完整湖景（若 PTY 捕获到开场），`-initial` 显示就位后的卡片，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。
+
+```sh
+mkdir -p .test-artifacts/onboarding
+./scripts/project-go test -c -o .test-artifacts/onboarding/tui.test ./internal/tui
+python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test --test-binary \
+  --lang zh-Hans --profile truecolor --theme light --size 160x45 --size 120x32 --size 80x24 \
+  --scenario phases --scenario resume --scenario import --scenario start-retry
+```
+
+跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+
+```sh
+python3 scripts/empty-states-pty.py --profile truecolor
+python3 scripts/sidebar-status-pty.py --profile truecolor
+python3 scripts/rules-pty.py --profile truecolor
+python3 scripts/settings-pty.py --profile truecolor --tabs-only
 ```
 
 macOS 和 Linux 均可检查产品启动时的终端配色。
@@ -51,15 +102,77 @@ python3 scripts/profiles-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIH
 python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO" --notifications-only
 ```
 
-`MIHOMO` 是这台 Linux 测试机上内核的绝对路径。订阅脚本加上 `--drag-only` 可单独验证卡片排序。各 PTY 脚本的 `--help` 列出可选的语言、颜色和场景。
+`MIHOMO` 是这台 Linux 测试机上内核的绝对路径。订阅脚本会从订阅卡片的「⋯」进入「覆写」，在 160×40 终端依次保存、清空并修正无效 YAML。检查每次有效保存只发布一个配置代，错误输入留在原编辑器中，订阅原文、全局覆写和内核停用状态保持不变。加上 `--drag-only` 可单独验证卡片排序。各 PTY 脚本的 `--help` 列出可选的语言、颜色和场景。
+
+## 客户端发行包
+
+打包需要 [GoReleaser OSS](https://goreleaser.com/install/) v2，CI 使用 v2.20.6。普通的 `make build` 不需要它。下面的命令会清空并重建 `bin/packages/`，只生成本地快照，跳过 Homebrew Cask 和发布步骤。
+
+```sh
+goreleaser check
+make package
+(cd bin/packages && sha256sum -c lazyclash_dev_SHA256SUMS)
+```
+
+macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install .` 和 `make package` 的默认版本均为 `dev`。默认快照的 `bin/release-meta/version.txt` 只包含 `dev`。用 `make package VERSION=v0.1.0` 在本地演练版本注入时，确认该文件和客户端的 `--version`、`-v` 均输出 `v0.1.0`。
+
+在 Git 仓库中执行 `make build` 后，检查 `./bin/lazyclash --version` 和 `./bin/lazyclash -v` 输出相同，且与 `./bin/lazyclash about | head -n 1` 中的版本一致。开发版显示 `dev (提交号前八位)`，构建时有未提交改动应带 `-dirty`。使用 `-buildvcs=false` 构建开发版时，三处均回退为 `dev`。
+
+正式[发行流程](settings.md#lazyclash-客户端更新与发布)还需从草稿重新下载附件并重复校验。
+
+分别在对应架构的 Linux 测试机上将归档解压到空目录，检查 GNU tar 无警告，`./lazyclash --version` 输出预期版本，`./lazyclash --help` 正常退出。确认 `README.md` 中的文档和图片指向相应版本。将解压目录的绝对路径赋给 `PACKAGE`，在同一台测试机的项目目录中验收 Bash、Zsh 和 Fish 的交互式安装。
+
+```sh
+python3 scripts/shell-startup-pty.py --installer "$PACKAGE/install.sh"
+```
+
+在专用 Debian VM 中，传入带稳定版本号（例如 `v0.1.0`）的可信 Linux 客户端，额外验收系统安装。测试需要免密 sudo、挂载命名空间和 `/usr/bin/curl`。脚本在私有挂载中临时覆盖 `/usr/local`、`/root` 和 curl，使用本地构造的发行包，不下载外部文件。检查 root 与 sudo 的安装位置、所有权、权限、更新失败后的旧版本和不安全目标拒绝行为。
+
+```sh
+./scripts/verify-install-linux.sh "$PACKAGE/lazyclash"
+```
+
+客户端手动升级可在不发布软件包的情况下验证。下列测试用本地归档检查校验失败、版本不符、取消、替换后回滚和弹窗确认。Linux 验证脚本还会用独立的临时 HOME 启动测试程序，覆盖真实运行文件的原子替换、旧进程拒绝再次发布、npm 和 Homebrew 路径识别及未知位置的保护。
+
+```sh
+./scripts/project-go test ./internal/clientrelease ./internal/cli ./internal/tui ./internal/shellintegration \
+  -run 'Test(ClientReplacement|LinuxClientImage|InstallationSource|ClientUpgrade|ClientPackage|AboutClientUpdate|StablePackageEntry|MissingClientPath)' -count=1
+```
+
+在发布新稳定版后，分别从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。核对原 Mihomo 进程和用户配置保持不变。
+
+在干净的 Linux 测试账号中分别验证最新稳定版和指定版本。检查 `~/.local/bin/lazyclash --version` 与对应标签一致，Shell 启动文件未改变，且安装目录中没有临时文件。以下命令一次选用一条。
+
+```sh
+curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh
+# 指定版本时改用以下命令
+# curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh -s -- v0.1.0
+```
 
 ## Linux 虚拟机
 
-在 macOS 上用 `orb list` 选一台已有的专用 OrbStack VM，将其名称赋给 `VM`。通用 Linux 检查需要普通用户和 Python 3。脚本在宿主构建对应架构的测试程序，再到 VM 中按包执行。
+在 macOS 上用 `orb list` 查看专用 OrbStack VM。已有测试机时，将其名称赋给 `VM`。新机可在仓库根目录执行以下命令，创建 Debian 12 测试机并准备用户服务和终端测试环境。
+
+```sh
+VM=lazyclash
+orb create debian:12 "$VM"
+orb -m "$VM" sh -ec '
+  sudo apt-get update
+  sudo apt-get install -y --no-install-recommends bash zsh fish python3 curl ca-certificates openssl iproute2 procps acl libcap2-bin dbus-user-session nftables unzip jq
+  sudo loginctl enable-linger "$(id -un)"
+'
+orb -m "$VM" systemctl --user is-active default.target
+```
+
+手动测试时，在 macOS 终端运行 `./scripts/dev.sh "$VM"`，进入虚拟机后输入 `lazyclash`。每次调用都会通过 OrbStack 的 `mac` 命令在宿主运行 `go build`，再在 Linux 中启动。Go 检查 `bin/linux-<架构>/lazyclash` 的构建 ID，匹配时复用已有程序，跳过重新链接。此入口需要共享项目目录，使用虚拟机内的默认实例。输入 `exit` 返回 macOS。只有一台名称为 `lazyclash` 或以 `lazyclash-` 开头的虚拟机时，可以省略参数。
+
+通用 Linux 检查需要普通用户和 Python 3。在 macOS 上运行以下脚本，宿主构建对应架构的测试程序，再到 VM 中按包执行。
 
 ```sh
 ./scripts/verify-linux.sh "$VM"
 ```
+
+如果 VM 同时具备 Bash、Zsh 和 Fish，脚本会额外构建 Linux 版 lazyclash，并通过 `TestShellIntegrationPTY` 在每种 Shell 的两个独立终端中运行。用例使用临时家目录，检查首次加载立即生效、重复加载、会话隔离、端口同步、关闭后清除代理地址和还原绕过列表。缺少任一 Shell 时，脚本会提示跳过这组用例，继续执行其他检查。
 
 ### systemd 和真实 Mihomo
 
@@ -71,11 +184,36 @@ python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO
 ./scripts/e2e.sh "$VM" --download-method environment
 ```
 
-局域网访问用例从设置弹窗保存，在 VM 内用 `ss` 核对 Mihomo 的 TCP 和 UDP 监听，并通过 OrbStack 的 `mac curl` 从 macOS 宿主机请求 VM 内的回环 HTTP 服务。开启并绑定虚拟机网卡后应返回 HTTP 200，关闭后仅回环可用。用例同时开启所有接口并补齐临时实例缺失的 GeoSite 数据，以触发需要重启的保存。选择「返回编辑」后进程继续运行，确认「应用并重启」后，用户服务日志应只新增一次停止和一次启动，且 PID 随之变化。
+单独验证手动启停和崩溃重启时，将 `lazyclash-fixture` 放在产品二进制旁，`MIHOMO` 指向 VM 内的真实内核。在 VM 内运行下列命令。脚本使用临时目录、随机用户服务名和空闲端口，连续手动启停六轮、重启六次，再用 pidfd 向核对过可执行文件的临时内核发送 SIGKILL。检查自动重启五次后停止，且无需等满一分钟即可手动恢复。
 
-同一套件还会在独立的普通用户实例中通过设置页验证三种恢复行为。
+```sh
+python3 scripts/core-toggle-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO"
+```
 
-- **TCP 保活**关闭后，新建 SOCKS 连接的服务端没有保活计时器。重新开启后，从 Linux TCP 表读取首次探测前的 3 秒和发送探测后重新计时的 11 秒。
+配置代用例在真实热加载及仅原文变化的磁盘提交后，核对当前代和上一成功代的独立原文，并用测试工具 `lazyclash-fixture` 的 `generation-stats` 操作交叉检查。该操作只读并输出 JSON，跳过事务恢复。`History` 包含正常保留的上一代，`Incomplete` 表示统计可能不完整。双作用域和内置托管用例也核对配置代数量。在隔离实例上可用 `./scripts/project-go test -count=1 ./internal/app -run '^TestGeneration(Retention|Stats)'` 复查事务保护、文件替换和引用释放。文件占用用例需要支持租约的 Linux 文件系统。
+
+使用没有 lazyclash 配置和同名用户服务的专用虚拟机账号验证终端代理。将 `lazyclash-fixture` 放在产品二进制旁，`MIHOMO` 指向 VM 内已有的真实内核。在 systemd 上，脚本会使用真实的 `lazyclash-mihomo.service` 和用户配置目录。请使用没有现成 Fish 集成的测试账号。
+
+`--cli` 在交互式 Bash、Zsh 和 Fish 中验证按需启动、重复开关、跨会话隔离、清除代理地址、保留手动修改、恢复绕过列表和 `off --stop`。它还会检查非交互调用不会启停服务，并通过本地 HTTP 服务检查用户验证和端口设置。这个场景也适用于没有 systemd 的 Alpine 测试机，会使用临时配置目录并检查内置监护进程拒绝开机自启。
+
+```sh
+python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --cli
+```
+
+下面的 TUI 验收需要 systemd。前两项通过代理请求 GitHub，最后一项使用本地 HTTP 服务。
+
+```sh
+python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO"
+python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --missing-reference
+python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --new-terminal-default
+```
+
+「允许局域网」用例从设置弹窗保存，在 VM 内用 `ss` 核对 Mihomo 的 TCP 和 UDP 监听，并通过 OrbStack 的 `mac curl` 从 macOS 宿主机请求 VM 内的回环 HTTP 服务。开启并绑定虚拟机网卡后应返回 HTTP 200，关闭后仅回环可用。用例同时开启所有接口并补齐临时实例缺失的 GeoSite 数据，以触发需要重启的保存。选择「返回编辑」后进程继续运行，确认「应用并重启」后，用户服务日志应只新增一次停止和一次启动，且 PID 随之变化。
+
+同一套件还会在独立的普通用户实例中通过设置页验证四种恢复行为。
+
+- **DNS 覆写**使用两个回环 UDP 上游和三个不同域名。经私有 Unix 套接字查询，验证开启前由订阅上游应答、开启后由实例上游应答。重新打开客户端，确认能读取已保存的覆写，关闭后恢复订阅上游。三次查询的服务 PID 保持一致，设置页摘要和状态 JSON 不显示覆写地址。
+- **TCP Keep Alive**关闭后，新建 SOCKS 连接的服务端没有保活计时器。重新开启后，从 Linux TCP 表读取首次探测前的 3 秒和发送探测后重新计时的 11 秒。
 - **外部控制**停用时，HTTP 和 HTTPS 均拒绝连接，私有 Unix 套接字仍可管理内核。重新开启后，测试使用 VM 内 `openssl` 生成的临时证书验证 TLS，并检查原 API 密钥、CORS 私有网络响应头和自定义 DoH 路径返回的本地 DNS 记录。普通用户实例在内核停止时验证保存的非零路由标记，运行时使用标记 0。
 - **免验证网段**配置为 `127.0.0.2/32`。删除最后一个账号后，两个测试来源都可匿名访问。添加新账号后，该网段仍可匿名访问，另一个来源匿名请求返回 HTTP 407，使用新账号返回 HTTP 200。
 
@@ -85,9 +223,11 @@ python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO
 python3 scripts/configuration-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO"
 ```
 
-用户与 root 实例并存、主机 TUN 及故障恢复使用发行包验收。在宿主执行 `make package VERSION=dev`，解压与 VM 架构匹配的归档。传入宿主上解压出的 lazyclash 和 VM 内已有的 Mihomo，两者均使用绝对路径。此场景需要 VM 内的免密码 sudo 和空闲的测试资源。
+用户与 root 实例并存、用户和整机 TUN 及故障恢复使用发行包验收。在宿主执行 `make package VERSION=dev`，解压与 VM 架构匹配的归档。传入宿主上解压出的 lazyclash 和 VM 内已有的 Mihomo，两者均使用绝对路径。此场景需要 VM 内的免密码 sudo 和空闲的测试资源。仅在一次性 VM 中运行。系统会部署受保护的辅助程序和激活模板，重新验收时应使用同一构建的辅助程序。
 
-主机 TUN 用例检查 IPv4 HTTP 转发、DNS 劫持和停止后的资源清理。VM 有全局 IPv6 地址时，也验证 IPv6 HTTP 流量经过 TUN。验证 IPv4-only 启动时，使用没有全局 IPv6 地址的专用 VM。
+在没有 `~/.local/bin/lazyclash` 的一次性账号下运行。首次验收应使用未安装系统 lazyclash 和网络辅助程序的干净 VM。脚本使用 `scripts/install.sh` 安装到用户目录，先测试普通用户，检查取消时未部署、确认后系统副本内容和权限正确，且没有遗留安装暂存目录。已有可信入口时走复用授权路径。
+
+用户用例还检查 UID 路由隔离、反复开关时原 PID 与已建立的 CONNECT 隧道、过滤表消失、工作进程被终止、重启和主动撤权。整机用例检查已有规则引用空路由表时拒绝接管、非 root 内核的权限、IPv4 HTTP 转发、DNS 劫持和停止后的资源清理。VM 有全局 IPv6 地址时，也验证 IPv6 HTTP 流量经过 TUN。验证 IPv4-only 启动时，使用没有全局 IPv6 地址的专用 VM。
 
 ```sh
 ./scripts/service-scopes-e2e.sh "$VM" /absolute/packaged/lazyclash /absolute/vm/mihomo
@@ -95,7 +235,9 @@ python3 scripts/configuration-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin 
 
 ### 无 systemd 的内置托管
 
-在专用 Alpine VM 中验证监护进程、退出 SSH 后的运行状态、异常重启、用户与 root 实例并存，以及 TUN 清理。环境需要 iproute2、Python 3 和 OpenSSH。将仓库的 `scripts/` 放在 VM 中，并把匹配该机架构的 `lazyclash`、`lazyclash-fixture` 和 `mihomo` 放在同一目录。增加可执行的 `mihomo-old` 可验证实际换版。
+在专用 Alpine VM 中验证监护进程、退出 SSH 后的运行状态、异常重启、用户与 root 实例并存，以及 TUN 清理。脚本在回环 SSH 会话中使用一次性测试账号，先在 sudo 密码提示处按 Ctrl+C，核对代理和权限未变，再通过终端输入随机测试密码。后续启停仅允许程序安装的固定唤起命令。
+
+环境需要 iproute2、nftables、sudo、Python 3、OpenSSH 和可用的双栈 TUN。此用例刻意限制临时账号只能执行精确的授权和撤权命令。请按[管理员预装方式](permissions.md#普通用户首次开启)将同一份测试构建安装到受保护的辅助程序路径。将仓库的 `scripts/` 放在 VM 中，并把匹配该机架构的 `lazyclash`、`lazyclash-fixture` 和 `mihomo` 放在同一目录。增加可执行的 `mihomo-old` 可验证 TUN 开启时暂存新版、原进程继续运行，以及重启复用原授权。
 
 ```sh
 sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --evidence /tmp/lazyclash-builtin-evidence
@@ -104,5 +246,7 @@ sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --evidence /
 ## 结果和证据
 
 经统一记录器运行的测试将最近一次摘要写入 `.test-artifacts/managed/summaries/`。失败材料保存在 `.test-artifacts/managed/failures/`，共用 2 GB 预算。支持截图的 PTY 脚本可加 `--png --keep-artifacts --output 目录` 导出画面。向他人分享前应检查订阅地址、API 密钥和原始配置是否已脱敏。
+
+2026 年 12 月 14 日，用户与整机 TUN 在 Debian 12/arm64 的 systemd 和 Alpine 3.22.8/arm64 的内置托管中通过验收。Debian 另行验证了用户服务随系统冷启动恢复。Alpine 用 Mihomo v1.19.33 到 v1.19.34 验证更换内核和复用授权。Linux/amd64 仅验证打包。
 
 2026 年 12 月 2 日的端到端验收覆盖 Debian 12/arm64 的 systemd 后端和 Alpine 3.23.8/arm64 的内置后端，使用 Mihomo v1.19.33。两个发行架构均已验证打包。上述服务、SSH 和 TUN 运行结果来自 arm64。历史逐次记录可在本文件的 Git 历史中查阅。

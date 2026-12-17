@@ -124,13 +124,17 @@ def main():
 
     with Server(("127.0.0.1", 0), Handler) as server:
         report_path.write_text(json.dumps(report) + "\n")
-        Path(args.ready).write_text(str(server.server_address[1]) + "\n")
 
         def stop(signum, frame):
             threading.Thread(target=server.shutdown, daemon=True).start()
 
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
+        # A reader can use the port or stop the observer as soon as this file exists.
+        ready = Path(args.ready)
+        temporary = ready.with_name(ready.name + ".tmp")
+        temporary.write_text(str(server.server_address[1]) + "\n")
+        temporary.replace(ready)
         server.serve_forever(poll_interval=0.1)
 
 

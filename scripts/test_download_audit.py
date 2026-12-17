@@ -82,6 +82,11 @@ class AuditTests(unittest.TestCase):
                 server.shutdown()
                 thread.join(timeout=3)
 
+    def test_ready_observer_can_be_stopped_before_first_request(self):
+        with self.observer("http://127.0.0.1:1") as (port, report):
+            self.assertGreater(port, 0)
+            self.assertEqual(json.loads(report.read_text())["connected"], 0)
+
     def test_authenticated_upstream_preserves_tunnel_bytes_and_safe_report(self):
         with self.upstream() as (upstream_port, requests), self.observer(
                 "http://fixture-user:fixture-pass@127.0.0.1:%d" % upstream_port) as (port, report):

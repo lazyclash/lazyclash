@@ -79,7 +79,7 @@ def main():
                 seed.write_text("proxy-groups: [{name: PROXY, type: select, proxies: [DIRECT, REJECT]}]\n"
                                 "rules: ['MATCH,PROXY']\n")
                 try:
-                    subprocess.run(instance.product('start'), check=True, timeout=30)
+                    subprocess.run(instance.product('core', 'start'), check=True, timeout=30)
                     before = json.loads(subprocess.check_output(instance.product('status', '--json')))
                     subprocess.run(instance.fixture('profile', 'add', str(seed), '--name', 'fixture'),
                                    check=True, timeout=30)
@@ -88,7 +88,7 @@ def main():
                     assert any(g['name'] == 'PROXY' for g in first['Groups']), 'first import did not load its group'
                     check_configuration(instance)
                 finally:
-                    subprocess.run(instance.product('stop'), check=True, timeout=30)
+                    subprocess.run(instance.product('core', 'stop'), check=True, timeout=30)
         return
     if (not args.home.is_absolute() or not args.binary.is_absolute()
             or args.home.parent != args.binary.parent
@@ -289,12 +289,18 @@ def check_configuration(instance):
         equivalent = '# Provider timestamp changed\n' + full(2).replace('mixed-port: 7899', 'mixed-port: 7988')
         write(full_path, equivalent)
         old_config = (current / 'config.yaml').read_bytes()
+        previous = generation()
         with instance.paused_core(refreshed['Service']['PID']):
             cli('profile', 'refresh', full_profile)
         second_revision = accepted_source(full_profile, equivalent.encode())
         same = runtime(full_profile, second_revision, expected_full(2))
         assert same['Service']['PID'] == refreshed['Service']['PID'] and not same['ProfilePending']
         assert (current / 'config.yaml').read_bytes() == old_config
+        old_pin = current.parent / previous / 'recipe-source.yaml'
+        assert old_pin.read_bytes() == full(2).encode() and not old_pin.samefile(current / 'recipe-source.yaml')
+        assert {p.name for p in (current.parent / 'generations').iterdir()} == {Path(previous).name, Path(generation()).name}
+        inventory = json.loads(cli('generation-stats'))
+        assert inventory['Count'] == inventory['SourceCopies'] == 2 and not inventory['Incomplete']
         print('Current subscription hot reloaded in place; quota-only and equivalent content preserved the running core; saved rule edits hot loaded immediately and survived source replacement')
 
         def wait_pointer(predicate, process, failure):
@@ -412,7 +418,7 @@ def check_configuration(instance):
         print(f"Switch timeout restored the previously selected profile and rules; retry applied new rules in PID {restored_pid}")
         cli('select', 'SECOND-E2E', 'REJECT')
         selected = status()
-        cli('restart')
+        cli('core', 'restart')
         restarted = runtime(second_profile, imported_revision, second_rules)
         assert restarted['Service']['PID'] != selected['Service']['PID'], 'explicit restart did not replace the process'
         check_ipv6('off', False)
@@ -438,14 +444,14 @@ def check_configuration(instance):
         cli('profile', 'delete', second_profile, '--use', full_profile)
         replacement = runtime(full_profile, other_revision, expected_full(3))
         assert replacement['Service']['PID'] == restarted['Service']['PID'], 'replacement on deletion restarted Mihomo'
-        cli('stop')
+        cli('core', 'stop')
         write(full_path, full(4))
         cli('profile', 'refresh', full_profile)
         cli('profile', 'edit-rules', full_profile, body=json.dumps(['DOMAIN,stopped-edit.invalid,REJECT']).encode())
         stopped_revision = accepted_source(full_profile, full(4).encode())
         stopped = json.loads(cli('status', '--json'))
         assert stopped['Applied'] == full_profile and not stopped['Service']['Active'] and not stopped['ProfilePending']
-        cli('start')
+        cli('core', 'start')
         started = runtime(full_profile, stopped_revision, expected_full(4, "stopped-edit.invalid"))
         print('Refreshing another subscription kept the selected core unchanged; a stopped core loaded the updated rules only on explicit start')
         cli('profile', 'delete', full_profile, '--no-profile')
@@ -497,11 +503,11 @@ def check_configuration(instance):
         cli('settings', 'core', 'keep-alive-idle', '25')
         assert status()['Service']['PID'] == pid, 'inactive timers must not interrupt connections'
         reset_test_start_count()
-        cli('stop')
+        cli('core', 'stop')
         cli('settings', 'core', 'keep-alive-idle', '11')
         cli('settings', 'core', 'disable-keep-alive', 'off')
         assert not json.loads(cli('status', '--json'))['Service']['Active']
-        cli('start')
+        cli('core', 'start')
         check_keepalive(11, pid)
         cli('profile', 'delete', name, '--use', 'fixture')
         assert status()['Applied'] == fixture_id
