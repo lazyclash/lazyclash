@@ -37,7 +37,7 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 			m.proxies.Search.Reset()
 			m.layout()
 			card := ansi.Strip(strings.Join(m.proxyFrame().Node(0, 1, 45).Lines, "\n"))
-			for _, want := range []string{"WireGuard · UDP", " 42   "} {
+			for _, want := range []string{"WireGuard · UDP", " 42ms   "} {
 				if !strings.Contains(card, want) {
 					t.Fatalf("provider card missing %q: %q", want, card)
 				}
@@ -77,8 +77,8 @@ func TestProxyProviderMemberDoesNotInheritSameNameGroupOrItsMeasurements(t *test
 		t.Fatalf("obsolete reference focus restored to %q", got)
 	}
 	prepareProxyTestDirectory(&m)
-	path := m.proxyFrame().RouteKey(group, node)
-	nestedPath := m.proxyFrame().RouteKey("ChatGPT", group)
+	direct := proxyTestTarget(t, &m, group, node).Key()
+	nested := proxyTestTarget(t, &m, "ChatGPT", group).Key()
 	setProxyTestMeasurement(t, &m, group, node, controller.ProxyDelay{State: "success", Delay: 30})
 	if commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode(group, node) }) == nil {
 		t.Fatal("provider member was not independently testable")
@@ -88,7 +88,7 @@ func TestProxyProviderMemberDoesNotInheritSameNameGroupOrItsMeasurements(t *test
 	member.Provider = "second"
 	m.snapshot.ProxyMembers[group][node] = member
 	prepareProxyTestDirectory(&m)
-	if m.proxyFrame().RouteKey(group, node) == path || m.proxyFrame().RouteKey("ChatGPT", group) == nestedPath {
+	if proxyTestTarget(t, &m, group, node).Key() == direct || proxyTestTarget(t, &m, "ChatGPT", group).Key() == nested {
 		t.Fatal("source change did not invalidate both direct and indirect routes")
 	}
 	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{late}) })

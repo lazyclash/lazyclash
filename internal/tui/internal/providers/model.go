@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -24,24 +25,24 @@ const (
 
 type ruleProviderBackend interface {
 	RuleProviders(context.Context) (app.RuleProviderSnapshot, error)
-	UpdateRuleProvider(context.Context, string) error
+	UpdateObservedRuleProvider(context.Context, string, app.ConfigSource) error
 }
 
 type proxyProviderBackend interface {
 	ProxyProviders(context.Context) (app.ProxyProviderSnapshot, error)
-	UpdateProxyProvider(context.Context, string) error
+	UpdateObservedProxyProvider(context.Context, string, app.ConfigSource) error
 }
 
 // Source identifies the core state that supplied the panel's data.
 type Source struct {
-	Generation, Profile, Version string
-	PID                          int
+	corestatus.ListSource
+	Profile, Version string
 }
 
 // Access contains the use cases available for one provider kind.
 type Access struct {
 	read   func(context.Context) (snapshot, error)
-	update func(context.Context, string) error
+	update func(context.Context, string, app.ConfigSource) error
 }
 
 func AccessFor(backend any, kind Kind) Access {
@@ -55,7 +56,7 @@ func AccessFor(backend any, kind Kind) Access {
 				snapshot, err := b.ProxyProviders(ctx)
 				return proxyProviderSnapshot(snapshot), err
 			},
-			update: b.UpdateProxyProvider,
+			update: b.UpdateObservedProxyProvider,
 		}
 	}
 	b, ok := backend.(ruleProviderBackend)
@@ -67,7 +68,7 @@ func AccessFor(backend any, kind Kind) Access {
 			snapshot, err := b.RuleProviders(ctx)
 			return ruleProviderSnapshot(snapshot), err
 		},
-		update: b.UpdateRuleProvider,
+		update: b.UpdateObservedRuleProvider,
 	}
 }
 
@@ -83,6 +84,7 @@ type row struct {
 }
 
 type snapshot struct {
+	Source     app.ConfigSource
 	State      string
 	Providers  []row
 	Error      string
@@ -90,7 +92,7 @@ type snapshot struct {
 }
 
 func ruleProviderSnapshot(raw app.RuleProviderSnapshot) snapshot {
-	s := snapshot{State: raw.State, Error: raw.Error, Diagnostic: raw.Diagnostic}
+	s := snapshot{Source: raw.Source, State: raw.State, Error: raw.Error, Diagnostic: raw.Diagnostic}
 	for _, p := range raw.Providers {
 		s.Providers = append(s.Providers, row{Name: p.Name, Type: p.Type, VehicleType: p.VehicleType,
 			Behavior: p.Behavior, Format: p.Format, Count: p.RuleCount, UpdatedAt: p.UpdatedAt,
@@ -100,7 +102,7 @@ func ruleProviderSnapshot(raw app.RuleProviderSnapshot) snapshot {
 }
 
 func proxyProviderSnapshot(raw app.ProxyProviderSnapshot) snapshot {
-	s := snapshot{State: raw.State, Error: raw.Error, Diagnostic: raw.Diagnostic}
+	s := snapshot{Source: raw.Source, State: raw.State, Error: raw.Error, Diagnostic: raw.Diagnostic}
 	for _, p := range raw.Providers {
 		s.Providers = append(s.Providers, row{Name: p.Name, Type: p.Type, VehicleType: p.VehicleType,
 			Count: p.ProxyCount, UpdatedAt: p.UpdatedAt,
@@ -123,6 +125,7 @@ type Model struct {
 	search                      textinput.Model
 	selected                    string
 	selectedIndex               int
+	revealAfterLayout           bool
 	viewport                    viewport.Model
 	controls, rowTargets        []layout.Region
 	bounds, bodyBounds          layout.Region
@@ -213,6 +216,13 @@ func (p *Model) Open(kind Kind) {
 	p.viewport.GotoTop()
 }
 
+// Invalidate retires queued updates and rows but preserves search and selection.
+func (p *Model) Invalidate() {
+	p.Stop()
+	p.received, p.err, p.snapshot = false, nil, snapshot{}
+	p.controls, p.rowTargets = nil, nil
+}
+
 func (p *Model) Close() {
 	p.Stop()
 	p.controls, p.rowTargets = nil, nil
@@ -227,6 +237,7 @@ func (p Model) Input() (textinput.Model, bool) { return p.search, p.editing }
 // Frame carries the shell inputs for one interaction. Model keeps the local
 // search and requests, while the caller applies changes to focus and visibility.
 type Frame struct {
+	PointerFocus components.PointerFocus
 	*Model
 	Context                  context.Context
 	Source                   Source
@@ -235,7 +246,9 @@ type Frame struct {
 	Focus, Hover             string
 	Visible, Disabled, Plain bool
 
-	CloseRequested bool
+	CloseRequested  bool
+	SourceChanged   bool
+	DetachedWarning error
 }
 
 func (m *Frame) tr(key string, args ...any) string { return m.Locale.T(key, args...) }

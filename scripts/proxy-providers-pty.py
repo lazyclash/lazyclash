@@ -115,10 +115,18 @@ def exercise(preview, binary, output, language, profile, args):
         PANEL.click_label(terminal, words["providers.retry"])
         RULES.wait_until(terminal, lambda: len(calls(report)["updates"] or []) == 6, "failed file provider did not retry")
         terminal.wait_absent(failure)
+        search(terminal, "remote_second")
+        terminal.wait(words["providers.update_scope"] % (1, 5))
+        preview.capture(terminal, output, "providers-matching-only", args)
+        PANEL.click_label(terminal, words["providers.update_matches"])
+        RULES.wait_until(terminal, lambda: len(calls(report)["updates"] or []) >= 7, "filtered update did not finish")
+        assert calls(report)["attempts"][7:] == ["remote_second"], "filtered update touched a hidden provider"
         search(terminal, "compatible")
         terminal.wait("compatible_nodes")
+        terminal.wait(words["providers.update_scope"] % (0, 5))
         terminal.wait(words["providers.readonly"])
         attempts = len(calls(report)["attempts"])
+        PANEL.click_label(terminal, words["providers.update_matches"])
         terminal.key(b"\x1b[H")
         terminal.key(b"u")
         terminal.settle()
@@ -133,7 +141,7 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.key(b"\x1b[H")
             terminal.settle()
             terminal.wait("inline_nodes")
-            controls = {key: PANEL.label_position(terminal, words[key]) for key in ("providers.update_all", "providers.close")}
+            controls = {key: PANEL.label_position(terminal, words[key]) for key in ("providers.update_matches", "providers.close")}
             x, y = RULES.position(terminal, "inline_nodes")
             PANEL.wheel(terminal, x + 1, y + 1, count=8)
             terminal.wait_absent("inline_nodes")
@@ -148,12 +156,12 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent("inline-extra")
         PROXIES.open_group(terminal, "PROXY")
         terminal.wait("Updated node")
-        PROXIES.wait_delay(terminal, "Updated node", "67")
+        PROXIES.wait_delay(terminal, "Updated node", "67ms")
         left, y, right = PROXIES.card_bounds(terminal, "Updated node")
         assert "Shadowsocks" in "".join(terminal.screen.cells[y + 1][left:right]), "provider node type is missing"
         preview.capture(terminal, output, "updated-main-list-160x45", args)
-        PROXIES.click_delay(terminal, "Updated node", "67")
-        PROXIES.wait_delay(terminal, "Updated node", "73")
+        PROXIES.click_delay(terminal, "Updated node", "67ms")
+        PROXIES.wait_delay(terminal, "Updated node", "73ms")
         assert calls(report)["delays"] == ["PROXY/Updated node"], "provider node was not tested once"
         assert PROXIES.chosen(terminal, "AUTO"), "delay click changed the selected proxy"
         preview.capture(terminal, output, "provider-node-tested-160x45", args)
@@ -161,7 +169,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         if "Updated node" not in terminal.screen.text():
             PROXIES.open_group(terminal, "PROXY")
-        PROXIES.wait_delay(terminal, "Updated node", "73")
+        PROXIES.wait_delay(terminal, "Updated node", "73ms")
         left, y, right = PROXIES.card_bounds(terminal, "Updated node")
         assert "Shadowsocks" in "".join(terminal.screen.cells[y + 1][left:right]), "narrow provider node type is missing"
         preview.capture(terminal, output, "provider-node-tested-80x24", args)
@@ -208,7 +216,7 @@ def exercise_direct(preview, binary, output, args):
         PROXIES.open_group(terminal, "PROXY")
         terminal.wait("Hysteria2")
         terminal.click_text(words["dashboard.mode.direct"])
-        PROXIES.wait_mode(terminal, words["dashboard.mode.direct"])
+        PROXIES.wait_mode(terminal, words, "direct")
         terminal.wait(words["proxies.direct.description"])
         terminal.settle()
         metrics = PROXIES.assert_direct_empty(terminal, words)
@@ -230,7 +238,7 @@ def exercise_direct(preview, binary, output, args):
         terminal.resize(160, 45)
         terminal.settle()
         terminal.click_text(words["dashboard.mode.rule"])
-        PROXIES.wait_mode(terminal, words["dashboard.mode.rule"])
+        PROXIES.wait_mode(terminal, words, "rule")
         terminal.wait("Hysteria2")
         terminal.settle()
         assert PROXIES.group_header(terminal, "PROXY")[3].rstrip().endswith(PROXIES.DISCLOSURE_EXPANDED), "closing Direct providers lost the saved expansion"

@@ -6,6 +6,9 @@ func (m *Frame) ContextHelp() string {
 	if m.editing {
 		return m.tr("navigation.providers.searching")
 	}
+	if m.rowFocused() && !m.revealAfterLayout && !m.rowVisible(m.Focus) {
+		return m.tr("navigation.hints.reveal")
+	}
 	var hints []string
 	label := ""
 	switch m.Focus {
@@ -19,9 +22,9 @@ func (m *Frame) ContextHelp() string {
 		if m.Access.Available() && m.active && m.Visible {
 			label = m.tr("providers.retry")
 		}
-	case "providers.all":
-		if m.canUpdateAll() {
-			label = m.tr("providers.update_all")
+	case "providers.all", "providers.matches":
+		if action := m.batch(m.filtered()); action.id == m.Focus && action.enabled {
+			label = action.label
 		}
 	default:
 		if strings.HasPrefix(m.Focus, "provider.update.") {

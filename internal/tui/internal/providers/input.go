@@ -1,10 +1,13 @@
 package providers
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -27,6 +30,37 @@ func (m *Frame) filtered() []row {
 	return filtered
 }
 
+// The two scopes have distinct IDs so a stale filtered button can never
+// turn into an update of the entire directory after the query is cleared.
+type batchAction struct {
+	id, label string
+	names     []string
+	total     int
+	enabled   bool
+}
+
+func (m *Frame) batch(list []row) batchAction {
+	b := batchAction{id: "providers.all", label: m.tr("providers.update_all")}
+	for _, provider := range list {
+		if provider.updateable {
+			b.names = append(b.names, provider.Name)
+		}
+	}
+	if strings.TrimSpace(m.search.Value()) != "" {
+		b.id, b.label = "providers.matches", m.tr("providers.update_matches")
+		for _, provider := range m.snapshot.Providers {
+			if provider.updateable {
+				b.total++
+			}
+		}
+	} else {
+		b.total = len(b.names)
+	}
+	b.enabled = len(b.names) > 0 && m.active && m.Visible && !m.Disabled && m.source == m.Source &&
+		m.Access.Available() && m.running() == 0 && len(m.queue) == 0
+	return b
+}
+
 func (m *Frame) findRow(name string) (row, bool) {
 	if m.received && m.snapshot.State == "ready" {
 		for _, provider := range m.snapshot.Providers {
@@ -45,8 +79,9 @@ func (m *Frame) reconcileSelection() {
 		if provider.Name == p.selected {
 			previous := p.selectedIndex
 			p.selectedIndex = index
-			if previous != index && m.Focus == "provider.row."+p.selected {
-				m.revealSelection()
+			if previous != index && m.rowFocused() {
+				// The viewport still contains the previous observation's rows.
+				p.revealAfterLayout = true
 			}
 			return
 		}
@@ -56,11 +91,11 @@ func (m *Frame) reconcileSelection() {
 		p.selectedIndex = max(0, min(p.selectedIndex, len(list)-1))
 		p.selected = list[p.selectedIndex].Name
 	}
-	if strings.HasPrefix(m.Focus, "provider.row.") {
+	if m.rowFocused() {
 		m.Focus = "providers.search"
 		if p.selected != "" {
 			m.Focus = "provider.row." + p.selected
-			m.revealSelection()
+			p.revealAfterLayout = true
 		}
 	}
 }
@@ -74,25 +109,19 @@ func (m *Frame) focusSearch() tea.Cmd {
 
 func (m *Frame) searchKey(key tea.KeyPressMsg) tea.Cmd {
 	p := m.Model
-	switch key.String() {
-	case "enter", "esc":
+	if step, done := components.InputExit(key); done {
 		p.editing = false
 		p.search.Blur()
+		if step != 0 {
+			m.CycleFocus(step)
+			return nil
+		}
 		m.reconcileSelection()
 		m.Focus = "providers.search"
 		if p.selected != "" {
 			m.Focus = "provider.row." + p.selected
 			m.revealSelection()
 		}
-		return nil
-	case "tab", "shift+tab":
-		p.editing = false
-		p.search.Blur()
-		delta := 1
-		if key.String() == "shift+tab" {
-			delta = -1
-		}
-		m.CycleFocus(delta)
 		return nil
 	}
 	var command tea.Cmd
@@ -106,6 +135,12 @@ func (m *Frame) Key(key tea.KeyPressMsg) tea.Cmd {
 	if m.editing {
 		return m.searchKey(key)
 	}
+	if shortcuts.Refresh.Matches(key) {
+		if key.IsRepeat {
+			return nil
+		}
+		return m.reload()
+	}
 	switch key.String() {
 	case "/":
 		if m.hasControl("providers.search") {
@@ -116,21 +151,31 @@ func (m *Frame) Key(key tea.KeyPressMsg) tea.Cmd {
 		m.CloseRequested = true
 		return nil
 	case "tab", "shift+tab":
-		delta := 1
-		if key.String() == "shift+tab" {
-			delta = -1
-		}
-		m.CycleFocus(delta)
+		step, _ := components.InputExit(key)
+		m.CycleFocus(step)
 		return nil
 	case "enter", "space", " ":
-		return m.activate(m.Focus)
-	case "g", "ctrl+r":
-		return m.reload()
-	case "u":
-		if m.bodyBounds.H > 0 {
-			return m.enqueue([]string{m.selected})
+		if key.IsRepeat {
+			return nil
 		}
-		return nil
+		if (m.Focus == "providers.all" || m.Focus == "providers.matches") && !m.hasControl(m.Focus) {
+			return nil
+		}
+		if m.rowFocused() && !m.rowVisible(m.Focus) {
+			m.revealSelection()
+			return nil
+		}
+		return m.activate(m.Focus)
+	case "u":
+		if key.IsRepeat || m.bodyBounds.H <= 0 || m.selected == "" {
+			return nil
+		}
+		if id := "provider.row." + m.selected; !m.rowVisible(id) {
+			m.Focus = id
+			m.revealSelection()
+			return nil
+		}
+		return m.enqueue([]string{m.selected})
 	case "up", "k", "down", "j", "home", "end", "pgup", "pgdown":
 		list := m.filtered()
 		if len(list) == 0 || m.bodyBounds.H <= 0 {
@@ -160,6 +205,21 @@ func (m *Frame) Key(key tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (m *Frame) rowFocused() bool {
+	return strings.HasPrefix(m.Focus, "provider.row.") || strings.HasPrefix(m.Focus, "provider.update.")
+}
+
+func (m *Frame) rowVisible(id string) bool {
+	top := m.viewport.YOffset()
+	for _, target := range m.rowTargets {
+		if target.ID == id {
+			// Only the first line identifies the provider and its update action.
+			return target.Y >= top && target.Y < top+m.viewport.Height()
+		}
+	}
+	return false
+}
+
 func (m *Frame) revealSelection() {
 	p := m.Model
 	for _, target := range p.rowTargets {
@@ -180,15 +240,8 @@ func (m *Frame) CycleFocus(delta int) {
 	if len(p.controls) == 0 {
 		return
 	}
-	index := -1
-	for i, target := range p.controls {
-		if target.ID == m.Focus {
-			index = i
-			break
-		}
-	}
-	index = (index + delta + len(p.controls)) % len(p.controls)
-	m.Focus = p.controls[index].ID
+	index := slices.IndexFunc(p.controls, func(target layout.Region) bool { return target.ID == m.Focus })
+	m.Focus = p.controls[components.NextFocusIndex(index, len(p.controls), delta < 0)].ID
 	p.editing = false
 	p.search.Blur()
 	if strings.HasPrefix(m.Focus, "provider.row.") {
@@ -202,7 +255,7 @@ func (m *Frame) CycleFocus(delta int) {
 			}
 		}
 	}
-	if strings.HasPrefix(m.Focus, "provider.row.") || strings.HasPrefix(m.Focus, "provider.update.") {
+	if m.rowFocused() {
 		m.revealSelection()
 	}
 }
@@ -254,24 +307,19 @@ func (m *Frame) activate(id string) tea.Cmd {
 		m.CloseRequested = true
 	case id == "providers.reload":
 		return m.reload()
-	case id == "providers.all":
-		if !m.canUpdateAll() {
-			return nil
+	case id == "providers.all" || id == "providers.matches":
+		action := m.batch(m.filtered())
+		if action.id == id && action.enabled {
+			return m.enqueue(action.names)
 		}
-		var names []string
-		for _, provider := range m.snapshot.Providers {
-			names = append(names, provider.Name)
-		}
-		return m.enqueue(names)
 	case strings.HasPrefix(id, "provider.update."):
 		name := strings.TrimPrefix(id, "provider.update.")
 		for index, provider := range m.filtered() {
 			if provider.Name == name {
 				m.selectedIndex, m.selected = index, name
-				break
+				return m.enqueue([]string{name})
 			}
 		}
-		return m.enqueue([]string{name})
 	case strings.HasPrefix(id, "provider.row."):
 		name := strings.TrimPrefix(id, "provider.row.")
 		for index, provider := range m.filtered() {

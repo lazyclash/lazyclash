@@ -1,5 +1,10 @@
 {
+  "diagnostic.runtime.providerUnconfirmed": "集合更新可能已生效。%w",
   "providers.update_all": "更新全部",
+  "providers.update_matches": "更新匹配项",
+  "providers.update_count": "可更新 %d 项",
+  "providers.update_scope": "可更新 · 匹配 %d 项 · 全部 %d 项",
+  "providers.update_scope_short": "可更新 %d/%d",
   "providers.count": "%d",
   "providers.filtered_count": "%d / %d",
   "providers.none.proxies": "暂无代理集合",
@@ -23,7 +28,7 @@
   "providers.updating": "更新中…",
   "providers.keys": "↑↓ 浏览 · / 搜索 · u 更新 · Ctrl+R 重读 · Esc 关闭",
   "providers.close": "关闭",
-  "providers.modal_help": "Esc / q 关闭 · u 更新",
+  "providers.modal_help": "Esc/q 关闭 · u 更新",
   "providers.title.rules": "规则集合",
   "providers.title.proxies": "代理集合",
   "providers.search.rules": "名称、来源类型或规则类型",
@@ -33,5 +38,6 @@
   "providers.unavailable": "当前集合不可用。",
   "providers.readonly": "只读 · 无可更新的外部来源",
   "providers.mode_hint": "Enter 应用模式 · Tab 下个控件",
+  "providers.rules_hint": "Enter 管理规则来源 · c 查看连接实际命中",
   "providers.open_hint": "Enter 打开集合 · Tab 内容"
 }

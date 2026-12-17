@@ -19,17 +19,19 @@ import (
 
 type panelProvidersBackend struct {
 	*fakeBackend
-	proxies       []controller.ProxyProvider
-	rules         []controller.RuleProvider
-	updates       map[string]int
-	snapshotReads int
-	update        func(context.Context, string) error
+	proxies          []controller.ProxyProvider
+	rules            []controller.RuleProvider
+	updates          map[string]int
+	snapshotReads    int
+	lastUpdateSource app.ConfigSource
+	update           func(context.Context, string) error
 }
 
 func (b *panelProvidersBackend) ProxyProviders(ctx context.Context) (app.ProxyProviderSnapshot, error) {
-	return app.ProxyProviderSnapshot{State: "ready", Providers: b.proxies, ObservedAt: time.Now()}, ctx.Err()
+	return app.ProxyProviderSnapshot{Source: b.snapshot.Source, State: "ready", Providers: b.proxies, ObservedAt: time.Now()}, ctx.Err()
 }
-func (b *panelProvidersBackend) UpdateProxyProvider(ctx context.Context, name string) error {
+func (b *panelProvidersBackend) UpdateObservedProxyProvider(ctx context.Context, name string, source app.ConfigSource) error {
+	b.lastUpdateSource = source
 	b.updates[name]++
 	if b.update != nil {
 		return b.update(ctx, name)
@@ -37,9 +39,10 @@ func (b *panelProvidersBackend) UpdateProxyProvider(ctx context.Context, name st
 	return ctx.Err()
 }
 func (b *panelProvidersBackend) RuleProviders(ctx context.Context) (app.RuleProviderSnapshot, error) {
-	return app.RuleProviderSnapshot{State: "ready", Providers: b.rules, ObservedAt: time.Now()}, ctx.Err()
+	return app.RuleProviderSnapshot{Source: b.snapshot.Source, State: "ready", Providers: b.rules, ObservedAt: time.Now()}, ctx.Err()
 }
-func (b *panelProvidersBackend) UpdateRuleProvider(ctx context.Context, name string) error {
+func (b *panelProvidersBackend) UpdateObservedRuleProvider(ctx context.Context, name string, source app.ConfigSource) error {
+	b.lastUpdateSource = source
 	b.updates["rule:"+name]++
 	return ctx.Err()
 }
@@ -98,12 +101,13 @@ func proxyProviderPanelModel(t *testing.T) (Model, *panelProvidersBackend) {
 
 func TestProxyProviderPanelUpdatesOnlyExternalSourcesAndSynchronizesMainList(t *testing.T) {
 	m, b := proxyProviderPanelModel(t)
+	defer func() { m.stopCoreStatus() }()
 	failed := b.proxies[1].Name
 	b.update = func(ctx context.Context, name string) error {
 		if name == failed {
 			return errors.New("fixture download failed")
 		}
-		b.snapshot.Groups = []controller.Group{{Name: "UPDATED", Type: "Selector", Now: "fresh-node", All: []string{"fresh-node"}}}
+		b.snapshot.Groups = []controller.Group{{Name: name, Type: "Selector", Now: "fresh-node", All: []string{"fresh-node"}}}
 		b.snapshot.Proxies = map[string]controller.Proxy{"fresh-node": {Name: "fresh-node", Type: "Shadowsocks"}}
 		for index := range b.proxies {
 			if b.proxies[index].Name == name {
@@ -121,6 +125,8 @@ func TestProxyProviderPanelUpdatesOnlyExternalSourcesAndSynchronizesMainList(t *
 	if len(messages) != 3 {
 		t.Fatal("the initial batch exceeded the shared worker limit")
 	}
+	// Hold the first snapshot until every queued provider has completed.
+	var observations []coreStatusMsg
 	for len(messages) > 0 {
 		message := messages[0]
 		messages = messages[1:]
@@ -130,11 +136,22 @@ func TestProxyProviderPanelUpdatesOnlyExternalSourcesAndSynchronizesMainList(t *
 		case providers.ReadResult:
 			m.updateProviders(result)
 		case coreStatusMsg:
-			m, _ = update(m, result)
+			observations = append(observations, result)
 		}
 	}
+	if len(observations) != 1 || b.snapshotReads != 1 || !m.runtime.refreshNeeded || m.statusGeneration != observations[0].generation {
+		t.Fatalf("overlapping updates superseded the in-flight read: reads=%d pending=%t", b.snapshotReads, m.runtime.refreshNeeded)
+	}
+	if observations[0].snapshot.Groups[0].Name == b.snapshot.Groups[0].Name {
+		t.Fatal("first snapshot already includes the last provider in this fixture")
+	}
+	m, follow := update(m, observations[0])
+	if follow == nil || m.runtime.refreshNeeded || m.statusCancel == nil {
+		t.Fatal("the last provider did not schedule a follow-up observation")
+	}
+	m, _ = update(m, follow())
 	m.layout()
-	if len(b.updates) != 5 || b.snapshotReads != 5 || !strings.Contains(ansi.Strip(m.screen), "fixture download failed") {
+	if len(b.updates) != 5 || b.snapshotReads != 2 || m.statusCancel != nil || m.runtime.refreshNeeded || !strings.Contains(ansi.Strip(m.screen), "fixture download failed") {
 		t.Fatalf("wrong provider mutations or missing main-list synchronization: updates=%v reads=%d", b.updates, b.snapshotReads)
 	}
 	for _, provider := range b.proxies[5:] {
@@ -142,7 +159,7 @@ func TestProxyProviderPanelUpdatesOnlyExternalSourcesAndSynchronizesMainList(t *
 			t.Fatalf("non-external provider remained updateable: %+v", provider)
 		}
 	}
-	if len(m.snapshot.Groups) != 1 || m.snapshot.Groups[0].Name != "UPDATED" || m.snapshot.Proxies["fresh-node"].Name != "fresh-node" {
+	if len(m.snapshot.Groups) != 1 || m.snapshot.Groups[0].Name != b.snapshot.Groups[0].Name || m.snapshot.Proxies["fresh-node"].Name != "fresh-node" {
 		t.Fatal("provider updates did not automatically replace the underlying proxy list")
 	}
 }
@@ -264,4 +281,63 @@ func TestProxyProviderPartialBatchObservesSuccessBeforeDeparture(t *testing.T) {
 		t.Fatal("departing during a partial batch lost the successful provider's changes")
 	}
 	m.stopCoreStatus()
+}
+
+func TestProxyProviderRefreshAfterCloseFollowsAnEarlierRead(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		readErr, writeErr error
+	}{
+		{"success", nil, nil},
+		{"canceled", context.Canceled, context.Canceled},
+		{"failed", errors.New("prior read failed"), errors.New("lost acknowledgement")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m, b := proxyProviderPanelModel(t)
+			defer func() { m.stopCoreStatus() }()
+			b.snapshotErr = test.readErr
+			earlier := m.refreshCoreStatus()().(coreStatusMsg)
+			b.snapshotErr = nil
+			b.update = func(context.Context, string) error {
+				b.snapshot.Groups = []controller.Group{{Name: "FINAL", Type: "Selector", All: []string{"DIRECT"}, Now: "DIRECT"}}
+				return test.writeErr
+			}
+			m.focus = "provider.update." + b.proxies[0].Name
+			write, _ := m.handleKey(special(tea.KeyEnter))
+			result := write()
+			m.closeProviders()
+			if cmd := m.updateProviders(result); cmd != nil || m.statusGeneration != earlier.generation || !m.runtime.refreshNeeded {
+				t.Fatal("a late provider completion should join the earlier read and request a final one")
+			}
+			m, follow := update(m, earlier)
+			if follow == nil || m.statusCancel == nil || m.runtime.refreshNeeded {
+				t.Fatal("the earlier read suppressed the final observation")
+			}
+			m, _ = update(m, follow())
+			if m.providersOpen || len(m.providers.Controls()) > 0 || m.statusCancel != nil || b.snapshotReads != 2 ||
+				len(m.snapshot.Groups) != 1 || m.snapshot.Groups[0].Name != "FINAL" || m.snapshot.ServiceError != "" {
+				t.Fatalf("closed provider result did not reach the main list: reads=%d groups=%v", b.snapshotReads, m.snapshot.Groups)
+			}
+		})
+	}
+}
+
+func TestProxyProviderCompletionDoesNotRefreshReplacementSource(t *testing.T) {
+	m, b := proxyProviderPanelModel(t)
+	defer func() { m.stopCoreStatus() }()
+	m.focus = "provider.update." + b.proxies[0].Name
+	write, _ := m.handleKey(special(tea.KeyEnter))
+	old := write()
+	m.closeProviders()
+	pinListSource(&m.snapshot, "new-generation")
+	b.snapshot = m.snapshot
+	fresh := m.refreshCoreStatus()
+	generation := m.statusGeneration
+	if cmd := m.updateProviders(old); cmd != nil || m.statusGeneration != generation || m.runtime.refreshNeeded {
+		t.Fatal("an old source scheduled a read for the replacement source")
+	}
+	m, _ = update(m, fresh())
+	if m.snapshot.Generation != "new-generation" || b.snapshotReads != 1 || m.statusCancel != nil {
+		t.Fatal("a late provider completion disrupted the replacement source")
+	}
 }

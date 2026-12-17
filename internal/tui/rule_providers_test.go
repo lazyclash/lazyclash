@@ -30,7 +30,7 @@ func (b *ruleProvidersTestBackend) RuleProviders(ctx context.Context) (app.RuleP
 	return app.RuleProviderSnapshot{State: "ready", Providers: append([]controller.RuleProvider(nil), b.providers...)}, ctx.Err()
 }
 
-func (b *ruleProvidersTestBackend) UpdateRuleProvider(ctx context.Context, name string) error {
+func (b *ruleProvidersTestBackend) UpdateObservedRuleProvider(ctx context.Context, name string, _ app.ConfigSource) error {
 	if b.update != nil {
 		return b.update(ctx, name)
 	}

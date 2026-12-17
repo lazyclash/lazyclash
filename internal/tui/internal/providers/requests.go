@@ -5,6 +5,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
 func (m *Frame) Sync() tea.Cmd {
@@ -52,6 +54,11 @@ func (m *Frame) read() tea.Cmd {
 func (m *Frame) acceptRead(result ReadResult) tea.Cmd {
 	p := m.Model
 	if !p.active || !p.pending || result.kind != p.kind || result.source != p.source || p.source != m.Source || result.generation != p.generation || result.request != p.request {
+		return nil
+	}
+	if result.err == nil && p.source.Changed(result.snapshot.State, result.snapshot.Source) {
+		p.Invalidate()
+		m.SourceChanged = true
 		return nil
 	}
 	if p.cancel != nil {
@@ -115,7 +122,7 @@ func (m *Frame) enqueue(names []string) tea.Cmd {
 
 func (m *Frame) dispatch() tea.Cmd {
 	p := m.Model
-	if !m.Access.Available() || !p.active || !m.Visible {
+	if !m.Access.Available() || !p.active || !m.Visible || p.source != m.Source {
 		return nil
 	}
 	updateProvider := m.Access.update
@@ -132,7 +139,11 @@ func (m *Frame) dispatch() tea.Cmd {
 		p.updates[name] = update
 		generation, id, kind, source := p.generation, update.id, p.kind, p.source
 		commands = append(commands, func() tea.Msg {
-			return UpdateResult{Kind: kind, Source: source, generation: generation, update: id, name: name, err: updateProvider(ctx, name)}
+			err := ctx.Err()
+			if err == nil {
+				err = updateProvider(ctx, name, source.Config)
+			}
+			return UpdateResult{Kind: kind, Source: source, generation: generation, update: id, name: name, err: err}
 		})
 	}
 	return tea.Batch(commands...)
@@ -142,13 +153,20 @@ func (m *Frame) acceptUpdate(result UpdateResult) tea.Cmd {
 	p := m.Model
 	update, exists := p.updates[result.name]
 	if !p.active || result.Kind != p.kind || result.Source != p.source || p.source != m.Source || result.generation != p.generation || !exists || update.id != result.update || update.state != "updating" {
+		// A closing panel or hot reload retires row state. A dispatched
+		// write with an unknown outcome still needs a visible receipt.
+		if diagnostic.RequiresAttention(result.err) {
+			m.DetachedWarning = result.err
+		}
 		return nil
 	}
 	if update.cancel != nil {
 		update.cancel()
 	}
 	update.cancel, update.err, update.state = nil, result.err, "success"
-	if result.err != nil {
+	if diagnostic.RequiresAttention(result.err) {
+		update.state = "unconfirmed"
+	} else if result.err != nil {
 		update.state = "failed"
 	}
 	p.updates[result.name] = update

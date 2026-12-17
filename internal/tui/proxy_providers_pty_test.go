@@ -125,7 +125,7 @@ func (b *proxyProvidersPTYBackend) ProxyProviders(ctx context.Context) (app.Prox
 	return app.ProxyProviderSnapshot{State: "ready", Providers: slices.Clone(b.providers), ObservedAt: time.Now()}, ctx.Err()
 }
 
-func (b *proxyProvidersPTYBackend) UpdateProxyProvider(ctx context.Context, name string) error {
+func (b *proxyProvidersPTYBackend) UpdateObservedProxyProvider(ctx context.Context, name string, _ app.ConfigSource) error {
 	b.mu.Lock()
 	b.calls.Attempts = append(b.calls.Attempts, name)
 	b.active++

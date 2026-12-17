@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
 
 type ruleBackend struct {
@@ -29,7 +30,7 @@ func (b *ruleBackend) RuleProviders(ctx context.Context) (app.RuleProviderSnapsh
 	return app.RuleProviderSnapshot{State: "ready", Providers: append([]controller.RuleProvider(nil), b.providers...)}, ctx.Err()
 }
 
-func (b *ruleBackend) UpdateRuleProvider(ctx context.Context, name string) error {
+func (b *ruleBackend) UpdateObservedRuleProvider(ctx context.Context, name string, _ app.ConfigSource) error {
 	if b.update != nil {
 		return b.update(ctx, name)
 	}
@@ -54,7 +55,7 @@ func rulesFrame(t *testing.T, count int) (*Frame, *ruleBackend) {
 	}
 	model := New()
 	m := &Frame{Model: &model, Context: t.Context(), Access: AccessFor(backend, Rules), Locale: i18n.New(i18n.English),
-		Visible: true, Focus: "providers.search", Source: Source{Profile: "fixture", Generation: "fixture", PID: 41}}
+		Visible: true, Focus: "providers.search", Source: Source{Profile: "fixture", ListSource: corestatus.ListSource{Generation: "fixture", PID: 41}}}
 	m.acceptRead(openRules(m)().(ReadResult))
 	m.Focus = "provider.row." + m.selected
 	t.Cleanup(m.Stop)
@@ -124,7 +125,7 @@ func TestRulesProvidersReopeningWaitsForCurrentCoreObservation(t *testing.T) {
 	m.Close()
 	backend.providers = []controller.RuleProvider{{Name: "current-provider", VehicleType: "HTTP", Behavior: "Domain"}}
 	command := openRules(m)
-	if command == nil || m.received || len(m.filtered()) != 0 || m.canUpdateAll() {
+	if command == nil || m.received || len(m.filtered()) != 0 || m.batch(m.filtered()).enabled {
 		t.Fatal("reopened panel exposed cached mutation targets before reading the current core")
 	}
 	if m.search.Value() != "provider" || m.selected != oldName {
@@ -136,6 +137,24 @@ func TestRulesProvidersReopeningWaitsForCurrentCoreObservation(t *testing.T) {
 	m.acceptRead(command().(ReadResult))
 	if list := m.filtered(); len(list) != 1 || list[0].Name != "current-provider" || m.selected != "current-provider" {
 		t.Fatal("fresh observation did not replace cached sources and reconcile selection")
+	}
+}
+
+func TestProviderReloadDoesNotRestartOnKeyRepeat(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{{Code: 'g', Text: "g"}, {Code: 'r', Mod: tea.ModCtrl}} {
+		m, _ := rulesFrame(t, 3)
+		read := m.Key(key)
+		if read == nil {
+			t.Fatalf("%s did not reload", key.String())
+		}
+		key.IsRepeat = true
+		if m.Key(key) != nil {
+			t.Fatalf("holding %s replaced the pending read", key.String())
+		}
+		m.acceptRead(read().(ReadResult))
+		if m.pending || m.Key(key) != nil {
+			t.Fatalf("holding %s reloaded again after the read finished", key.String())
+		}
 	}
 }
 
@@ -239,7 +258,7 @@ func TestRulesProvidersUnavailableDropsRowsAndQueuedUpdates(t *testing.T) {
 	if len(m.filtered()) != 0 || len(m.updates) != 0 || m.running() != 0 || len(m.queue) != 0 {
 		t.Fatal("stopped core retained old provider data or queued mutations")
 	}
-	body := m.body(100, 13)
+	body := m.body(100, 13, m.filtered())
 	plain := ansi.Strip(strings.Join(body.Lines, "\n"))
 	if strings.Contains(plain, "provider-00") {
 		t.Fatal("stopped core displayed stale provider names")
@@ -251,6 +270,8 @@ func TestChangingSourceOrKindRejectsOldWork(t *testing.T) {
 		func(m *Frame) { m.Source.Profile = "next-profile" },
 		func(m *Frame) { m.Source.Generation = "next-generation" },
 		func(m *Frame) { m.Source.PID++ },
+		func(m *Frame) { m.Source.Started++ },
+		func(m *Frame) { m.Source.Config.Installation = "other" },
 		func(m *Frame) { m.Open(Proxies); m.Access = Access{} },
 	} {
 		m, backend := rulesFrame(t, 5)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,7 +93,7 @@ func TestRulesProvidersSearchPreservesNamesAndInlineIsReadOnly(t *testing.T) {
 	if m.activate("provider.update."+list[0].Name) != nil || len(m.updates) != 0 {
 		t.Fatal("Inline provider exposed an update operation")
 	}
-	body := m.body(100, 13)
+	body := m.body(100, 13, m.filtered())
 	for _, target := range body.Targets {
 		if strings.HasPrefix(target.ID, "provider.update.") {
 			t.Fatal("Inline row included a mouse update target")
@@ -116,7 +117,7 @@ func TestRulesProvidersNarrowRowsKeepNamesWithoutInvisibleUpdateTargets(t *testi
 	provider := m.snapshot.Providers[0]
 	label, _ := m.updateLabel(provider)
 	for _, width := range []int{1, 5, 10, ansi.StringWidth(label) + 7} {
-		body := m.body(width, 16)
+		body := m.body(width, 16, m.filtered())
 		for _, target := range body.Targets {
 			if strings.HasPrefix(target.ID, "provider.update.") {
 				t.Fatalf("width %d retained an action where its button cannot fit", width)
@@ -235,7 +236,7 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 				m.received = false
 				want = "providers.loading"
 			}
-			doc := m.body(74, 12)
+			doc := m.body(74, 12, m.filtered())
 			if len(doc.Lines) != 12 {
 				t.Fatalf("%s/%s used %d rows outside the provider viewport", language, kind, len(doc.Lines))
 			}
@@ -361,7 +362,9 @@ type proxyBackend struct{ list []controller.ProxyProvider }
 func (b proxyBackend) ProxyProviders(ctx context.Context) (app.ProxyProviderSnapshot, error) {
 	return app.ProxyProviderSnapshot{State: "ready", Providers: b.list}, ctx.Err()
 }
-func (proxyBackend) UpdateProxyProvider(ctx context.Context, _ string) error { return ctx.Err() }
+func (proxyBackend) UpdateObservedProxyProvider(ctx context.Context, _ string, _ app.ConfigSource) error {
+	return ctx.Err()
+}
 
 func providerFrame(t *testing.T, kind Kind) *Frame {
 	t.Helper()
@@ -379,6 +382,60 @@ func providerFrame(t *testing.T, kind Kind) *Frame {
 	m.Update(m.Sync()())
 	t.Cleanup(m.Stop)
 	return m
+}
+
+func TestProviderRowsShareBlankGapWithoutExpandingTargets(t *testing.T) {
+	for _, kind := range []Kind{Rules, Proxies} {
+		m := providerFrame(t, kind)
+		m.Focus = "providers.search"
+		list := m.filtered()
+		const width = 72
+		before := m.body(width, 20, list)
+		first := findTarget(t, before.Targets, "provider.row."+list[0].Name)
+		second := findTarget(t, before.Targets, "provider.row."+list[1].Name)
+		gap := first.Y + first.H
+		if first.H != 3 || second.Y != gap+1 || strings.TrimSpace(ansi.Strip(before.Lines[gap])) != "" {
+			t.Fatal("expected one blank line between three-line records")
+		}
+		m.Focus, m.Hover = second.ID, first.ID
+		after := m.body(width, 20, list)
+		if after.Lines[gap] != layout.HalfRow(width, theme.HoverBackground, theme.Panel, theme.ModalBackground) {
+			t.Fatal("row hover and row focus should share the gap")
+		}
+		if findTarget(t, after.Targets, first.ID) != first || findTarget(t, after.Targets, second.ID) != second {
+			t.Fatal("hover moved the record targets")
+		}
+		m.Plain = true
+		if strings.TrimSpace(ansi.Strip(m.body(width, 20, list).Lines[gap])) != "" {
+			t.Fatal("low-color mode painted half blocks")
+		}
+	}
+}
+
+func TestProviderUpdateHoverIsLocalToButton(t *testing.T) {
+	for _, kind := range []Kind{Rules, Proxies} {
+		m := providerFrame(t, kind)
+		list := m.filtered()
+		name := list[0].Name
+		m.Focus = "provider.row." + list[1].Name
+		for _, state := range []string{"", "failed"} {
+			if state == "failed" {
+				m.updates[name] = rowUpdate{state: state, err: errors.New("test error")}
+			}
+			m.Hover = ""
+			before := m.body(72, 20, list)
+			button := findTarget(t, before.Targets, "provider.update."+name)
+			m.Hover = button.ID
+			after := m.body(72, 20, list)
+			if findTarget(t, after.Targets, button.ID) != button || before.Lines[button.Y] == after.Lines[button.Y] {
+				t.Fatalf("%s/%s: missing button feedback or unstable target", kind, state)
+			}
+			_, surface := m.rowLines(list[0], 72)
+			if surface != theme.ModalBackground || !slices.Equal(before.Lines[button.Y+1:], after.Lines[button.Y+1:]) {
+				t.Fatalf("%s/%s: button hover changed the row, spacing or adjacent focus", kind, state)
+			}
+		}
+	}
 }
 
 func TestProviderPanelUsesTheSameViewForRuleAndProxyMetadata(t *testing.T) {
@@ -399,7 +456,8 @@ func TestProviderPanelUsesTheSameViewForRuleAndProxyMetadata(t *testing.T) {
 						t.Fatal("shared panel lost its kind-specific title")
 					}
 					row := m.snapshot.Providers[0]
-					text := ansi.Strip(strings.Join(m.rowLines(row, 100), "\n"))
+					lines, _ := m.rowLines(row, 100)
+					text := ansi.Strip(strings.Join(lines, "\n"))
 					if !strings.Contains(text, m.tr("providers.entries."+string(kind), row.Count)) {
 						t.Fatalf("shared row lost kind-specific count: %s", text)
 					}
@@ -474,5 +532,63 @@ func TestProviderHintsFollowSearchFocusAndUpdateEligibility(t *testing.T) {
 				t.Fatal("search Escape should end input without closing providers")
 			}
 		}
+	}
+}
+
+func TestProviderRefreshRevealsReorderedSelectionOnce(t *testing.T) {
+	for _, prefix := range []string{"provider.row.", "provider.update."} {
+		t.Run(prefix, func(t *testing.T) {
+			m, b := rulesFrame(t, 35)
+			m.Focus = prefix + m.selected
+			_, hits := renderPanel(m, 80, 24)
+			findTarget(t, hits, m.Focus)
+			b.providers[0], b.providers[25] = b.providers[25], b.providers[0]
+			m.acceptRead(m.reload()().(ReadResult))
+			_, hits = renderPanel(m, 80, 24)
+			if m.selectedIndex != 25 || m.Focus != prefix+b.providers[25].Name || !hasAction(hits, m.Focus) {
+				t.Fatalf("new layout did not reveal moved item %s, offset %d", m.Focus, m.viewport.YOffset())
+			}
+			m.viewport.GotoTop()
+			m.acceptRead(m.reload()().(ReadResult))
+			_, hits = renderPanel(m, 80, 24)
+			if m.viewport.YOffset() != 0 || hasAction(hits, m.Focus) {
+				t.Fatal("unchanged refresh interrupted independent reading")
+			}
+		})
+	}
+}
+
+func TestOffscreenProviderUpdateFirstRevealsTarget(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEnter}, {Code: tea.KeySpace}, {Code: 'u', Text: "u"}} {
+		t.Run(key.String(), func(t *testing.T) {
+			m, b := rulesFrame(t, 35)
+			if key.Code != 'u' {
+				m.Focus = "provider.update." + m.selected
+			}
+			var updated string
+			b.update = func(_ context.Context, name string) error { updated = name; return nil }
+			_, hits := renderPanel(m, 80, 24)
+			for range 3 {
+				m.Mouse(tea.MouseWheelMsg{X: m.bodyBounds.X, Y: m.bodyBounds.Y, Button: tea.MouseWheelDown}, hits)
+			}
+			_, hits = renderPanel(m, 80, 24)
+			if hasAction(hits, m.Focus) || !strings.Contains(m.ContextHelp(), "Locate") {
+				t.Fatalf("expected a hidden target with location hint, got %q", m.ContextHelp())
+			}
+			if m.Key(key) != nil || len(m.updates) != 0 {
+				t.Fatal("activated offscreen provider update")
+			}
+			_, hits = renderPanel(m, 80, 24)
+			findTarget(t, hits, m.Focus)
+			held := key
+			held.IsRepeat = true
+			if m.Key(held) != nil || len(m.updates) != 0 {
+				t.Fatal("held key activated the newly revealed provider")
+			}
+			providerMessages(m.Key(key))
+			if updated != m.selected {
+				t.Fatalf("fresh activation affected %q instead of %q", updated, m.selected)
+			}
+		})
 	}
 }

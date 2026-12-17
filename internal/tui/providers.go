@@ -4,23 +4,26 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func (m *Model) canOpenProviders(kind providers.Kind) bool {
-	return m.snapshotReady && m.snapshot.Installed && m.snapshot.Service.Active && m.snapshot.ServiceError == "" &&
+	return !m.listsStale() && m.snapshotReady && m.snapshot.Installed && m.snapshot.Service.Active && m.snapshot.ServiceError == "" &&
 		providers.AccessFor(m.backend, kind).Available()
 }
 
 func (m *Model) providerFrame() *providers.Frame {
 	kind := m.providers.Kind()
-	visible := m.providersOpen && m.page == string(kind) && !m.busy && !m.quitting && !m.sidebarOpen &&
+	visible := m.providersOpen && !m.listsStale() && m.page == string(kind) && !m.busy && !m.quitting && !m.sidebarOpen &&
 		!m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == "" && !m.notification.panel.open && m.ctx.Err() == nil
 	return &providers.Frame{
 		Model: &m.providers, Context: m.ctx, Access: providers.AccessFor(m.backend, kind), Locale: m.locale,
-		Source: providers.Source{Generation: m.snapshot.Generation, Profile: m.snapshot.Applied, Version: m.snapshot.RunningVersion, PID: m.snapshot.Service.PID},
-		Focus:  m.focus, Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.buttonPlain(),
+		Source: providers.Source{
+			ListSource: corestatus.ListSourceOf(&m.snapshot), Profile: m.snapshot.Applied, Version: m.snapshot.RunningVersion,
+		},
+		PointerFocus: m.dialogPointer, Focus: m.focus, Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.buttonPlain(),
 	}
 }
 
@@ -48,6 +51,9 @@ func (m *Model) applyProviderFrame(frame *providers.Frame, cmd tea.Cmd) tea.Cmd 
 	if frame.CloseRequested {
 		m.closeProviders()
 	}
+	if frame.SourceChanged {
+		m.listSourceChanged()
+	}
 	return cmd
 }
 
@@ -56,15 +62,27 @@ func (m *Model) updateProviders(msg tea.Msg) tea.Cmd {
 	var refresh tea.Cmd
 	// A closed panel discards row completions. A request can still have
 	// changed the current core before returning an error or being canceled.
-	if result, ok := msg.(providers.UpdateResult); ok && result.Source == frame.Source {
-		switch result.Kind {
-		case providers.Rules:
-			m.rules.Stop()
-		case providers.Proxies:
-			refresh = m.refreshCoreStatus()
+	cmd := frame.Update(msg)
+	if result, ok := msg.(providers.UpdateResult); ok {
+		if frame.DetachedWarning != nil {
+			n := &m.notification
+			key := "providers.unconfirmed." + string(result.Kind)
+			n.nextOperation++
+			n.publish(Notification{
+				Operation: n.nextOperation, Key: key, Page: string(result.Kind),
+				Kind: "warning", Critical: true, Message: m.localizeError(frame.DetachedWarning),
+			}, n.itemIndex(0, key))
+		}
+		if !m.listsStale() && result.Source == frame.Source {
+			switch result.Kind {
+			case providers.Rules:
+				m.rules.Stop()
+			case providers.Proxies:
+				refresh = m.requestCoreRefresh()
+			}
 		}
 	}
-	return tea.Batch(refresh, m.applyProviderFrame(frame, frame.Update(msg)))
+	return tea.Batch(refresh, m.applyProviderFrame(frame, cmd))
 }
 
 func (m *Model) providerSurface() components.Surface {

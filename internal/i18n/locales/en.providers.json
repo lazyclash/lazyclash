@@ -1,5 +1,10 @@
 {
+  "diagnostic.runtime.providerUnconfirmed": "The provider update may have taken effect. %w",
   "providers.update_all": "Update all",
+  "providers.update_matches": "Update matches",
+  "providers.update_count": "Can update %d",
+  "providers.update_scope": "Can update · Matched %d · All %d",
+  "providers.update_scope_short": "Eligible %d/%d",
   "providers.count": "%d",
   "providers.filtered_count": "%d / %d",
   "providers.none.proxies": "No proxy providers",
@@ -23,7 +28,7 @@
   "providers.updating": "Updating…",
   "providers.keys": "↑↓ Browse · / Search · u Update · Ctrl+R Reload · Esc Close",
   "providers.close": "Close",
-  "providers.modal_help": "Esc / q Close · u Update",
+  "providers.modal_help": "Esc/q Close · u Update",
   "providers.title.rules": "Rule providers",
   "providers.title.proxies": "Proxy providers",
   "providers.search.rules": "Name, source type or behavior",
@@ -33,5 +38,6 @@
   "providers.unavailable": "Current providers are unavailable.",
   "providers.readonly": "Read only · no updateable external source",
   "providers.mode_hint": "Enter Apply mode · Tab Next control",
+  "providers.rules_hint": "Enter Manage rule sources · c Check matches in Connections",
   "providers.open_hint": "Enter Open providers · Tab Content"
 }
