@@ -86,7 +86,7 @@ func TestLogsPauseRequiresCurrentStreamAndStoppingKeepsLiveCacheReadable(t *test
 	m.acceptRuntimeEvent(logSessionEvent("collected while display paused"))
 	status("stopped", "inactive", false)
 	canPause(false)
-	if !strings.Contains(ansi.Strip(m.screen), "collected while display paused") || m.logs.Paused() {
+	if !strings.Contains(ansi.Strip(m.screen), "collected while display paused") || m.logs.Paused() || m.logs.Reading().Unread != 0 {
 		t.Fatal("stopping hid the latest retained records behind a paused snapshot")
 	}
 	logKey(m, special(tea.KeySpace))
@@ -98,7 +98,7 @@ func TestLogsPauseRequiresCurrentStreamAndStoppingKeepsLiveCacheReadable(t *test
 		t.Fatalf("retained records could not be filtered while stopped: %+v", got)
 	}
 	m.logsActivate("logs.clear")
-	if got := m.logs.EmptyState(m.logViewport()); got.Title != m.tr("logs.core_idle") || m.pageHeader().enabled("logs.clear") {
+	if got := m.logs.EmptyState(m.logViewport()); got.Title != m.tr("runtime.status.stopped") || m.pageHeader().enabled("logs.clear") {
 		t.Fatal("cleared cache lost its ordinary empty state")
 	}
 }
@@ -126,6 +126,9 @@ func TestPausedLogsCanResumeRetainedEventsDuringDisconnection(t *testing.T) {
 	m.acceptRuntimeEvent(logSessionEvent("arrived in background"))
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, Err: errors.New("stream interrupted")})
 	m.layout()
+	if !strings.Contains(headerText(*m), m.tr("header.paused")) || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.reconnecting")) {
+		t.Fatal("a reconnect must keep both the pause and stream states visible")
+	}
 	if !m.logs.Paused() || strings.Contains(ansi.Strip(m.screen), "arrived in background") ||
 		!hasAction(m.targets, "logs.follow") || !hasAction(m.focusTargets(), "logs.follow") ||
 		!strings.Contains(m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()), m.tr("navigation.logs.resume")) {

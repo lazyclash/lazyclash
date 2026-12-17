@@ -38,6 +38,10 @@ func TestLogsSearchModesCombineWithLevelAndUnicodeWords(t *testing.T) {
 		{name: "regular whole word alternatives", query: "a|ab", word: true, regular: true, want: []int{8, 10}},
 		{name: "regular Unicode whole word", query: "中[文]", word: true, regular: true, want: []int{3, 7}},
 		{name: "raw level remains searchable", query: "^warning ", regular: true, want: []int{3, 4, 5, 6, 7}},
+		{name: "displayed warning is a word", query: "WARN", word: true, want: []int{3, 4, 5, 6, 7}},
+		{name: "displayed case matches", query: "INFO Alpha", matchCase: true, want: []int{0}},
+		{name: "raw literal remains searchable", query: "warning", word: true, want: []int{3, 4, 5, 6, 7}},
+		{name: "expression sees only raw level", query: "^WARN\\s", regular: true},
 		{name: "level and expression intersect", query: "^warning ", level: 1, regular: true},
 		{name: "warning alias level", query: "中文", level: 2, word: true, want: []int{3, 7}},
 		{name: "fatal belongs to error level", query: "ab", level: 3, word: true, want: []int{10}},
@@ -65,5 +69,18 @@ func TestLogsSearchModesCombineWithLevelAndUnicodeWords(t *testing.T) {
 				t.Fatal("local search changed retained events")
 			}
 		})
+	}
+}
+
+func TestDisplayedErrorLevelsRemainSearchable(t *testing.T) {
+	for _, raw := range []string{"warn", "warning", "error", "fatal", "panic"} {
+		m := New(i18n.Localizer{})
+		display, _ := logLevel(raw)
+		m.search.SetValue(display)
+		m.wholeWord, m.caseSensitive = true, true
+		match, err := m.matcher()
+		if err != nil || !match(controller.LogEntry{Level: raw, Message: "event"}) {
+			t.Errorf("cannot find %q as displayed level %q: %v", raw, display, err)
+		}
 	}
 }

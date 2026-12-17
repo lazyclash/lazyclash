@@ -167,7 +167,7 @@ func (b *logsPTYBackend) SetMode(ctx context.Context, _ string) error {
 	return ctx.Err()
 }
 
-func (b *logsPTYBackend) Select(ctx context.Context, _, _ string) error {
+func (b *logsPTYBackend) SelectObserved(ctx context.Context, _ app.ProxySelection) error {
 	b.selections.Add(1)
 	return ctx.Err()
 }

@@ -45,6 +45,7 @@ func TestLogsSearchButtonsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 	m := redesignedLogsModel(120, 32, 12)
 	defer m.stopRuntime()
 	pauseLogFixture(&m)
+	m.logs.Append(make([]controller.LogEntry, 5)...)
 	frozen := append([]controller.LogEntry(nil), m.logs.Displayed()...)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	m, _ = update(m, key("/"))
@@ -70,8 +71,17 @@ func TestLogsSearchButtonsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 	if m.logs.Filters().CaseSensitive || m.logs.Filters().WholeWord || m.logs.Filters().Regex || m.logs.Editing() {
 		t.Fatal("search buttons did not disable matching modes from the log list")
 	}
-	if !m.logs.Paused() || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.runtime.generation != generation || ctx.Err() != nil || m.logs.RetainedCount() != 12 {
+	if !m.logs.Paused() || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.runtime.generation != generation || ctx.Err() != nil || m.logs.RetainedCount() != 17 {
 		t.Fatal("toggling matching modes replaced capture or the paused display snapshot")
+	}
+	m, _ = click(m, findTarget(t, m, "logs.reset-search"))
+	if m.logs.Filters().Query != "" || m.logs.Reading().Unread != 5 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.new_count", 5)) {
+		t.Fatal("editing the search, toggling matching modes or clearing the query discarded new events")
+	}
+	m.logs.Append(controller.LogEntry{Message: "still arriving"})
+	m.logsActivate("logs.reset-filters")
+	if m.logs.Reading().Unread != 6 {
+		t.Fatal("resetting filters lost the paused event count")
 	}
 }
 

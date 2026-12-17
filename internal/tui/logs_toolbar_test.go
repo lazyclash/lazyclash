@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -29,10 +30,10 @@ func logsToolbarFixture(language string, width int) Model {
 
 func visibleLogCountPosition(t *testing.T, m Model, count string) (int, int) {
 	t.Helper()
-	for y, line := range strings.Split(ansi.Strip(m.screen), "\n") {
-		if trimmed := strings.TrimRight(line, " "); trimmed == count || strings.HasSuffix(trimmed, " "+count) {
-			return ansi.StringWidth(trimmed) - ansi.StringWidth(count), y
-		}
+	scope := findTarget(t, m, "logs.level")
+	line := strings.Split(ansi.Strip(m.screen), "\n")[scope.Y]
+	if index := strings.Index(line, count); index >= 0 {
+		return ansi.StringWidth(line[:index]), scope.Y
 	}
 	t.Fatalf("count %q was not visible:\n%s", count, ansi.Strip(m.screen))
 	return 0, 0
@@ -65,11 +66,14 @@ func TestLogsToolbarShowsTotalOrFilteredCount(t *testing.T) {
 					}
 					x, y := visibleLogCountPosition(t, m, test.want)
 					field := findTarget(t, m, "logs.search")
-					inline := y == field.Y+1 && x >= field.X+field.W
-					if !inline && (width >= 60 || y < field.Y+field.H) {
-						t.Fatalf("%s count at %dx%d overlaps or precedes the search field %+v", test.name, x, y, field)
+					scope := findTarget(t, m, "logs.level")
+					if x < scope.X+scope.W || y >= field.Y && y < field.Y+field.H && x < field.X+field.W && x+ansi.StringWidth(test.want) > field.X {
+						t.Fatalf("%s count at %dx%d overlaps controls %+v %+v", test.name, x, y, scope, field)
 					}
 					plain := ansi.Strip(m.screen)
+					if strings.Contains(plain, "匹配 "+test.want) || strings.Contains(plain, "Matched "+test.want) {
+						t.Fatalf("%s repeated a prefix before the count:\n%s", test.name, plain)
+					}
 					if strings.Contains(plain, "Mihomo logs") || strings.Contains(plain, "Mihomo 日志") {
 						t.Fatalf("%s restored the removed persistent summary:\n%s", test.name, plain)
 					}
@@ -96,6 +100,9 @@ func TestLogsToolbarCountAndCacheGrowthKeepControlGeometry(t *testing.T) {
 				m := logsToolbarFixture(language, width)
 				defer m.stopRuntime()
 				ctx, generation := m.runtime.ctx, m.runtime.generation
+				// Keep the editor open to compare the same layout across empty and non-empty queries.
+				m.focus = "logs.search"
+				m.layout()
 				baseline := map[string]layout.Region{}
 				for _, id := range []string{"logs.search", "logs.level"} {
 					baseline[id] = findTarget(t, m, id)
@@ -149,5 +156,89 @@ func TestLogsToolbarCountUsesPausedSnapshotWhileLiveCacheGrows(t *testing.T) {
 	setLogLevel(&m, 2)
 	if m.logs.Count(m.locale) != "2 / 12" || m.runtime.generation != generation || ctx.Err() != nil || !m.logs.Paused() {
 		t.Fatal("filtering the paused snapshot changed capture or used live events")
+	}
+}
+
+func TestLogsClearButtonKeepsScopeInFocusAndHoverHints(t *testing.T) {
+	for _, tc := range []struct{ language, label, scope string }{
+		{i18n.Chinese, "清空", "清空全部本地日志"},
+		{i18n.English, "Clear", "Clear all local logs"},
+	} {
+		m := logsToolbarFixture(tc.language, 120)
+		m.focus = "logs.clear"
+		m.layout()
+		lines := strings.Split(ansi.Strip(m.screen), "\n")
+		hit := findTarget(t, m, m.focus)
+		row := lines[hit.Y]
+		if !strings.Contains(row, tc.label) || strings.Contains(row, tc.scope) || !strings.Contains(lines[len(lines)-1], tc.scope) {
+			t.Errorf("%s: unexpected clear label or hint:\n%s", tc.language, ansi.Strip(m.screen))
+		}
+		m.focus = "logs.list"
+		setLogQuery(&m, "match")
+		m.layout()
+		m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W/2, Y: hit.Y})
+		m, _ = update(m, m.tooltip.generation)
+		if m.tooltip.open != hit.ID || !strings.Contains(ansi.Strip(m.screen), tc.scope) {
+			t.Errorf("%s: hovering Clear didn't explain its full scope:\n%s", tc.language, ansi.Strip(m.screen))
+		}
+		m.stopRuntime()
+		m.layout()
+		if tip := m.tooltip.focused(hit.ID).Tooltip.Text; !strings.Contains(tip, tc.scope) || strings.Contains(tip, "继续采集") || strings.Contains(tip, "Capture continues") {
+			t.Errorf("%s: incorrect clear scope after capture stopped: %q", tc.language, tip)
+		}
+	}
+}
+
+func TestLogsPauseSummaryOnlyWhenFooterDoesNotFit(t *testing.T) {
+	m := redesignedLogsModel(80, 24, 12)
+	defer m.stopRuntime()
+	pauseLogFixture(&m)
+	for _, height := range []int{24, 7, 16} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: height})
+		header := strings.Contains(headerText(m), m.tr("header.paused"))
+		footer := strings.Contains(ansi.Strip(m.screen), m.tr("logs.display_paused"))
+		if header != (height == 7) || footer == header {
+			t.Fatalf("height %d: expected exactly one paused status:\n%s", height, ansi.Strip(m.screen))
+		}
+	}
+}
+
+func TestLogsCompactToolbarAndReadingStates(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		t.Run(language, func(t *testing.T) {
+			m := redesignedLogsModel(40, 16, 25)
+			defer m.stopRuntime()
+			m.locale = i18n.New(language)
+			m.layout()
+			search := findTarget(t, m, "logs.search")
+			level := findTarget(t, m, "logs.level")
+			list := findTarget(t, m, "logs.list")
+			if search.H != 1 || search.Y != level.Y || list.H < 10 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.recent_count", "25")) ||
+				!strings.Contains(ansi.Strip(m.screen), m.tr("logs.clear")) {
+				t.Fatalf("compact controls or available reading area regressed:\n%s", ansi.Strip(m.screen))
+			}
+			m, _ = update(m, special(tea.KeyHome))
+			m.logs.Append(make([]controller.LogEntry, logs.RetainedLimit)...)
+			m.layout()
+			for _, label := range []string{m.tr("logs.browsing"), m.tr("logs.new_count", logs.RetainedLimit), m.tr("logs.recent_count", "200"), m.tr("logs.latest")} {
+				if !strings.Contains(ansi.Strip(m.screen), label) {
+					t.Fatalf("missing browsing label %q:\n%s", label, ansi.Strip(m.screen))
+				}
+			}
+			if findTarget(t, m, "logs.search") != search {
+				t.Fatal("a wider total moved compact search")
+			}
+			m, _ = click(m, findTarget(t, m, "logs.follow"))
+			m.logs.Append(make([]controller.LogEntry, logs.RetainedLimit)...)
+			m.layout()
+			if !strings.Contains(ansi.Strip(m.screen), m.tr("logs.display_paused")+" · "+m.tr("logs.new_count", logs.RetainedLimit)) || strings.Contains(headerText(m), m.tr("header.paused")) {
+				t.Fatalf("paused status disappeared, moved, or was duplicated:\n%s", ansi.Strip(m.screen))
+			}
+			m, _ = click(m, search)
+			m, _ = update(m, tea.PasteMsg{Content: "nothing"})
+			if findTarget(t, m, "logs.search").H != 3 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.filtered_count", 0, logs.RetainedLimit)) {
+				t.Fatalf("full search lost its matching count:\n%s", ansi.Strip(m.screen))
+			}
+		})
 	}
 }

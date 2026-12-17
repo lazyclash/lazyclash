@@ -47,11 +47,16 @@ func New(locale i18n.Localizer) Model {
 
 func (s *Model) SetLocale(locale i18n.Localizer) {
 	s.search.Placeholder = locale.T("logs.placeholder")
+	s.document = nil
 }
 
 func (s *Model) Append(entries ...controller.LogEntry) {
 	if s.canJumpToLatest() {
 		s.unread = min(RetainedLimit, s.unread+len(entries))
+	}
+	if len(entries) > RetainedLimit {
+		s.first += uint64(len(entries) - RetainedLimit)
+		entries = entries[len(entries)-RetainedLimit:]
 	}
 	for _, entry := range entries {
 		// The application owns secret redaction; sanitize terminal controls again
@@ -66,9 +71,9 @@ func (s *Model) Append(entries ...controller.LogEntry) {
 	}
 	if len(s.entries) > RetainedLimit {
 		s.first += uint64(len(s.entries) - RetainedLimit)
-		copy(s.entries, s.entries[len(s.entries)-RetainedLimit:])
-		s.entries = s.entries[:RetainedLimit]
+		s.entries = slices.Delete(s.entries, 0, len(s.entries)-RetainedLimit)
 	}
+	s.discardExpiredRows()
 }
 
 type FeedStatus struct {
@@ -143,7 +148,9 @@ func (s *Model) ObserveCore(changed, idle, ready bool) {
 		s.resetConnection()
 	}
 	if idle {
-		s.paused, s.frozen = false, nil
+		if s.paused {
+			s.resume("")
+		}
 	} else if !ready {
 		s.StartReconnect(nil)
 	}

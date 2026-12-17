@@ -4,18 +4,23 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 )
 
 func (m *Model) Help(locale i18n.Localizer, focus string, coreIdle, streamAvailable bool) string {
+	return m.Hints(locale, focus, coreIdle, streamAvailable).String()
+}
+
+func (m *Model) Hints(locale i18n.Localizer, focus string, coreIdle, streamAvailable bool) shortcuts.Hints {
 	tr := locale.T
 	if m.editing {
-		return tr("navigation.logs.searching")
+		return shortcuts.Legend(tr("navigation.logs.searching"))
 	}
 	state := "pause"
 	if m.paused {
 		state = "resume"
 	}
-	parts := []string{}
+	var parts shortcuts.Hints
 	action := ""
 	switch focus {
 	case "logs.search":
@@ -23,7 +28,7 @@ func (m *Model) Help(locale i18n.Localizer, focus string, coreIdle, streamAvaila
 	case "logs.reset-search":
 		action = "reset"
 	case "logs.reset-filters":
-		parts = append(parts, tr("empty.clear_filters_hint"))
+		parts.Group(tr("empty.clear_filters_hint"))
 	case "logs.follow":
 		action = state
 	case "logs.clear":
@@ -31,34 +36,30 @@ func (m *Model) Help(locale i18n.Localizer, focus string, coreIdle, streamAvaila
 	case "logs.latest":
 		action = "latest"
 	case "logs.level":
-		parts = append(parts, tr("navigation.logs.action.level"))
+		action = "level"
 	case "logs.case", "logs.word", "logs.regex":
 		action = strings.TrimPrefix(focus, "logs.")
 	}
 	if action != "" {
-		parts = append(parts, tr("navigation.logs.action."+action))
+		parts.Add(shortcuts.Activate, tr("navigation.logs.action."+action))
 	}
-	parts = append(parts, tr("navigation.logs.search"))
-	if !coreIdle {
-		parts = append(parts, tr("navigation.logs.reconnect"))
+	parts.Add(shortcuts.Search, tr("navigation.logs.search"))
+	if !coreIdle && (m.reconnecting || m.err != nil) {
+		parts.Add(shortcuts.Reconnect, tr("navigation.logs.reconnect"))
 	}
-	entries, _ := m.displayEntries()
-	match, err := m.matcher()
-	for _, entry := range entries {
-		if err == nil && match(entry) {
-			parts = append(parts, tr("navigation.logs.browse"), tr("navigation.logs.wrap"))
-			break
-		}
+	if m.matchedCount() > 0 {
+		parts.Group(tr("navigation.logs.browse"))
+		parts.Add(shortcuts.WrapLogs, tr("navigation.logs.wrap"))
 	}
 	if m.canJumpToLatest() {
-		parts = append(parts, tr("navigation.logs.latest"))
+		parts.Add(shortcuts.Latest, tr("navigation.logs.latest"))
 	}
 	if m.CanPause(streamAvailable) {
-		parts = append(parts, tr("navigation.logs."+state))
+		parts.Add(shortcuts.PauseLogs, tr("navigation.logs."+state))
 		if focus == "logs.list" {
-			parts = append(parts, tr("navigation.logs.space."+state))
+			parts.Group(tr("navigation.logs.space." + state))
 		}
 	}
-	parts = append(parts, tr("navigation.logs.controls"))
-	return strings.Join(parts, " · ")
+	parts.Group(tr("navigation.logs.controls"))
+	return parts
 }

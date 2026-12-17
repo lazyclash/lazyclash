@@ -35,6 +35,11 @@ func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
 					if !m.menu.IsOpen() || !m.ownsLogMenu() || len(m.menu.Items()) != 4 || m.menu.SelectedIndex() != 2 || m.logs.Filters().Level != 2 {
 						t.Fatal("opening the level selector changed its value or failed to focus the current option")
 					}
+					for i := range m.menu.Items() {
+						if r := m.menu.OptionRegion(i); r.H != 1 || r.W == 0 {
+							t.Fatalf("missing level %d on a %dx%d terminal: %+v", i, size[0], size[1], r)
+						}
+					}
 					m, _ = update(m, special(tea.KeyDown))
 					if m.menu.SelectedIndex() != 3 || m.logs.Filters().Level != 2 {
 						t.Fatal("browsing the level menu applied an unconfirmed value")
@@ -47,7 +52,7 @@ func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
 					if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 3 || m.focus != "logs.level" {
 						t.Fatal("choosing a level failed to close the menu or restore the trigger focus")
 					}
-					if !m.logs.Paused() || m.logs.Reading().Browsing || m.logs.Reading().Unread != 0 || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.logs.Filters().Query != "event" || m.runtime.generation != generation || ctx.Err() != nil || m.logs.RetainedCount() != 17 {
+					if !m.logs.Paused() || m.logs.Reading().Browsing || m.logs.Reading().Unread != 5 || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.logs.Filters().Query != "event" || m.runtime.generation != generation || ctx.Err() != nil || m.logs.RetainedCount() != 17 {
 						t.Fatal("choosing a display level changed capture, retained events, search or the paused snapshot")
 					}
 					assertCanvas(t, m.screen, size[0], size[1])
@@ -59,7 +64,7 @@ func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
 }
 
 func TestLogsLevelMenuOwnsInputAndCancelsWithoutClickThrough(t *testing.T) {
-	for _, cancel := range []string{"escape", "tab", "outside click"} {
+	for _, cancel := range []string{"escape", "tab", "shift+tab", "outside click"} {
 		t.Run(cancel, func(t *testing.T) {
 			m := redesignedLogsModel(120, 32, 12)
 			defer m.stopRuntime()
@@ -79,16 +84,24 @@ func TestLogsLevelMenuOwnsInputAndCancelsWithoutClickThrough(t *testing.T) {
 					t.Fatalf("menu input %T leaked into search, navigation or reconnect", msg)
 				}
 			}
+			wantFocus := "logs.level"
 			switch cancel {
 			case "escape":
 				m, _ = update(m, special(tea.KeyEscape))
-			case "tab":
-				m, _ = update(m, special(tea.KeyTab))
+			case "tab", "shift+tab":
+				tab := special(tea.KeyTab)
+				if cancel == "shift+tab" {
+					tab.Mod = tea.ModShift
+				}
+				closed, _ := update(m, special(tea.KeyEscape))
+				closed, _ = update(closed, tab)
+				wantFocus = closed.focus
+				m, _ = update(m, tab)
 			case "outside click":
 				m, _ = click(m, clear)
 			}
-			if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 2 || m.focus != "logs.level" || !m.logs.Paused() || !m.logs.Reading().Browsing || m.logs.Reading().Unread != 5 || m.logs.RetainedCount() != 17 || !reflect.DeepEqual(m.logs.Displayed(), frozen) {
-				t.Fatal("cancel applied the pending value, cleared logs through the backdrop or lost the original focus")
+			if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 2 || m.focus != wantFocus || !m.logs.Paused() || !m.logs.Reading().Browsing || m.logs.Reading().Unread != 5 || m.logs.RetainedCount() != 17 || !reflect.DeepEqual(m.logs.Displayed(), frozen) {
+				t.Fatalf("cancel changed the filters or log snapshot, or left focus at %q instead of %q", m.focus, wantFocus)
 			}
 		})
 	}

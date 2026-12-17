@@ -1,7 +1,6 @@
 package logs
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -43,64 +42,97 @@ func (m *Model) levelControl(width int, controls Controls) layout.Block {
 	return b
 }
 
-func (m *Model) MatchingButtons(controls Controls) layout.Block {
-	return components.MatchingButtons(controls.ControlState, "logs", m.caseSensitive, m.wholeWord, m.regex)
-}
-
 func (m *Model) Count(locale i18n.Localizer) string {
 	entries, _ := m.displayEntries()
 	if len(entries) == 0 || !m.filterActive() {
 		return strconv.Itoa(len(entries))
 	}
-	matched := 0
-	if match, err := m.matcher(); err == nil {
-		for _, entry := range entries {
-			if match(entry) {
-				matched++
-			}
+	return locale.T("logs.filtered_count", m.matchedCount(), len(entries))
+}
+
+func (m *Model) countLabel(locale i18n.Localizer, room int) string {
+	count := m.Count(locale)
+	if !m.filterActive() {
+		if label := locale.T("logs.recent_count", count); ansi.StringWidth(label) <= room {
+			return label
 		}
 	}
-	return locale.T("logs.filtered_count", matched, len(entries))
+	return layout.Crop(count, room)
 }
 
 func (m *Model) searchBar(width int, controls Controls) components.SearchBar {
-	return components.SearchBar{Scope: m.levelControl(width, controls),
-		CountWidth: components.SearchCountWidth(RetainedLimit), MatchingWidth: components.SearchControlWidth(m.MatchingButtons(controls))}
+	// Reserve the longest possible label so counters do not move the editor.
+	recent := controls.Locale.T("logs.recent_count", strconv.Itoa(RetainedLimit))
+	bar := components.SearchBar{Scope: m.levelControl(width, controls),
+		CountWidth: max(components.SearchCountWidth(RetainedLimit), ansi.StringWidth(recent))}
+	if _, offset := bar.SearchGeometry(width); offset == 0 {
+		// The level selector already has a dedicated row. Put the count
+		// there, leaving the entire next row available to the search field.
+		bar.Stacked, bar.CountWidth = true, 0
+	}
+	return bar
+}
+
+// Keep an empty editor open through Tab navigation to the matching options.
+func (m *Model) compactSearch(width int, controls Controls) bool {
+	if width >= 44 || m.editing || m.search.Value() != "" || m.matchOptions() != (components.MatchOptions{}) {
+		return false
+	}
+	switch controls.Focus {
+	case "logs.search", "logs.case", "logs.word", "logs.regex":
+		return false
+	}
+	return true
+}
+
+func (m *Model) scopeWithCount(scope layout.Block, width int, locale i18n.Localizer) layout.Block {
+	room := max(0, width-components.SearchControlWidth(scope)-1)
+	count := layout.Pad(m.countLabel(locale, room), room)
+	return components.Join(1, scope, layout.Block{Lines: []string{theme.Render(count, theme.Muted, theme.Background, false)}})
 }
 
 func (m *Model) ResizeInput(width int, controls Controls) {
-	bar := m.searchBar(width, controls)
-	fieldWidth, _ := bar.SearchGeometry(width)
-	components.ResizeInput(&m.search, components.InputTextWidth(fieldWidth, bar.MatchingWidth, true))
+	components.ResizeInput(&m.search, m.searchBar(width, controls).InputWidth(width))
 }
 
 func (m *Model) ToolbarRows(width int, controls Controls) int {
+	if m.compactSearch(width, controls) {
+		return 1
+	}
 	return m.searchBar(width, controls).Rows(width)
 }
 
 func (m *Model) Toolbar(width, rows int, controls Controls) layout.Block {
 	width = max(1, width)
-	bar := m.searchBar(width, controls)
-	fieldWidth, _ := bar.SearchGeometry(width)
-	_, err := m.matcher()
-	input := m.search
-	input.Placeholder = controls.Locale.T("logs.placeholder")
-	const searchID, clearID = "logs.search", "logs.reset-search"
-	search := components.Input(input, components.InputOptions{
-		ID: searchID, ClearID: clearID, Surface: theme.Background, Width: min(components.MaxInputWidth, max(1, fieldWidth)),
-		Focused: controls.Focus == searchID, Hovered: controls.Hover == searchID, Invalid: err != nil,
-		Disabled: controls.Disabled, ClearFocused: controls.Focus == clearID, ClearHovered: controls.Hover == clearID,
-		Trailing: m.MatchingButtons(controls),
-	})
-	b := bar.Render(search, width, m.Count(controls.Locale))
-	b.Lines = b.Lines[:min(rows, len(b.Lines))]
-	visible := b.Targets[:0]
-	for _, target := range b.Targets {
-		if clipped, ok := layout.Clip(target, 0, 0, width, len(b.Lines)); ok && !controls.Busy {
-			visible = append(visible, clipped)
+	var b layout.Block
+	if m.compactSearch(width, controls) {
+		label := controls.Locale.T("navigation.logs.search")
+		if width < 32 {
+			label = "/"
 		}
+		search := controls.CompactSearch("logs.search", label)
+		scope := m.scopeWithCount(m.levelControl(width, controls), width-components.SearchControlWidth(search), controls.Locale)
+		b = components.Join(0, scope, search)
+	} else {
+		bar := m.searchBar(width, controls)
+		fieldWidth, _ := bar.SearchGeometry(width)
+		_, err := m.matcher()
+		input := m.search
+		input.Placeholder = controls.Locale.T("logs.placeholder")
+		buttons := m.matchOptions().Buttons(controls.ControlState, "logs")
+		search := controls.SearchField(input, "logs.search", "logs.reset-search", fieldWidth, buttons, err != nil)
+		count := ""
+		if bar.Stacked {
+			bar.Scope = m.scopeWithCount(bar.Scope, width, controls.Locale)
+		} else {
+			count = m.countLabel(controls.Locale, bar.CountWidth)
+		}
+		b = bar.Render(search, width, count)
 	}
-	b.Targets = visible
+	if controls.Busy {
+		b.Targets = nil
+	}
+	b.ClipRows(width, 0, rows)
 	return b
 }
 
@@ -143,6 +175,23 @@ func logViewportRows(available int, hasFooter bool) int {
 	return max(1, available)
 }
 
+// Only a pinned toolbar guarantees room for the footer. If a service or
+// connection notice takes its place, keep the pause status in the header.
+func (m *Model) NeedsPauseSummary(coreState string, toolbarPinned bool) bool {
+	key, _ := m.feedNotice()
+	return m.paused && len(m.frozen) > 0 && (!toolbarPinned || coreState != "" || key != "")
+}
+
+func (m *Model) feedNotice() (string, string) {
+	if m.reconnecting {
+		return "logs.reconnecting", theme.Warning
+	}
+	if !m.recoveryUntil.IsZero() {
+		return "logs.recovered", theme.Info
+	}
+	return "", ""
+}
+
 func (m *Model) Status(v ViewOptions) (string, string) {
 	entries, _ := m.displayEntries()
 	if len(entries) == 0 {
@@ -153,17 +202,11 @@ func (m *Model) Status(v ViewOptions) (string, string) {
 		}
 		return "", ""
 	}
-	if v.CoreIdle {
-		return v.Locale.T("logs.ended"), theme.Muted
-	}
 	if v.CoreState != "" {
 		return v.CoreLabel + " · " + v.Locale.T("logs.ended"), theme.Muted
 	}
-	if m.reconnecting {
-		return v.Locale.T("logs.reconnecting"), theme.Warning
-	}
-	if !m.recoveryUntil.IsZero() {
-		return v.Locale.T("logs.recovered"), theme.Info
+	if key, color := m.feedNotice(); key != "" {
+		return v.Locale.T(key), color
 	}
 	if m.paused {
 		return v.Locale.T("logs.display_paused"), theme.Warning
@@ -192,14 +235,7 @@ func (m *Model) View(v ViewOptions) layout.Block {
 		prefixLimit = max(prefixLimit, min(controlsRows, max(0, height-1)))
 	}
 	if len(b.Lines) > prefixLimit {
-		b.Lines = b.Lines[:prefixLimit]
-		visible := b.Targets[:0]
-		for _, target := range b.Targets {
-			if clipped, ok := layout.Clip(target, 0, 0, width, len(b.Lines)); ok {
-				visible = append(visible, clipped)
-			}
-		}
-		b.Targets = visible
+		b.ClipRows(width, 0, prefixLimit)
 	}
 	capacity := logViewportRows(height-len(b.Lines), hasFooter)
 	var view viewport.Model
@@ -231,15 +267,19 @@ func (m *Model) footer(v ViewOptions, width int, status, color string) layout.Bl
 		return layout.Block{Lines: []string{theme.Render(layout.Pad(status, width), color, theme.Background, false)}}
 	}
 	label := v.Locale.T("logs.latest")
-	if width < 60 {
-		label = "↓"
+	o := v.Button("logs.latest")
+	o.Kind, o.Disabled, o.Compact = components.ButtonSecondary, v.Busy, width < 60
+	if width < 34 {
+		label, o.Kind = components.IconScrollDown, components.ButtonIcon
 	}
 	if m.unread > 0 {
-		label += fmt.Sprintf(" +%d", m.unread)
+		if status != "" {
+			status += " · "
+		}
+		status += v.Locale.T("logs.new_count", m.unread)
 	}
-	o := v.Button("logs.latest")
-	o.Kind, o.Disabled = components.ButtonSecondary, v.Busy
-	button := layout.Crop(components.Button(label, o), width)
+	room := width - ansi.StringWidth(status) - 1
+	button := layout.Crop(components.ButtonWithin(room, label, o), width)
 	buttonWidth := ansi.StringWidth(button)
 	x := width - buttonWidth
 	line := theme.Render(layout.Pad(status, max(0, x-1)), color, theme.Background, false)
@@ -249,7 +289,7 @@ func (m *Model) footer(v ViewOptions, width int, status, color string) layout.Bl
 	b := layout.Block{Lines: []string{line + button}}
 	if !o.Disabled {
 		hit := layout.Region{ID: "logs.latest", X: x, W: buttonWidth, H: 1}
-		if width < 60 {
+		if width < 34 {
 			hit = hit.WithTooltip("tooltip.latestLogs")
 		}
 		b.Targets = []layout.Region{hit}
@@ -260,11 +300,11 @@ func (m *Model) footer(v ViewOptions, width int, status, color string) layout.Bl
 func (m *Model) EmptyState(v ViewOptions) components.EmptyStateOptions {
 	entries, _ := m.displayEntries()
 	idle := v.CoreIdle
-	if len(entries) == 0 && !idle {
+	if len(entries) == 0 {
 		if core := v.CoreEmpty; core.Title != "" {
 			if core.ActionID != "snapshot.retry" {
-				// The page header owns the installed core's recovery controls;
-				// the initial snapshot failure has a separate recovery action.
+				// Install and Start already belong to the log header. A
+				// failed status read can still be retried from the body.
 				core.ActionID, core.ActionLabel = "", ""
 			}
 			return core

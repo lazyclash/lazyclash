@@ -86,8 +86,9 @@ func TestLogsClearOnlyRemovesRetainedEntriesAndPreservesStreamAndFilters(t *test
 		t.Fatal("search reset cleared filters, layout or retained events")
 	}
 	pauseLogFixture(&m)
+	m.logs.Append(controller.LogEntry{Message: "received after pause"})
 	m.logsActivate("logs.clear")
-	if !m.logs.Paused() || !m.runtime.active || m.logs.FrozenCount() != 0 {
+	if !m.logs.Paused() || !m.runtime.active || m.logs.FrozenCount() != 0 || m.logs.Reading().Unread != 0 {
 		t.Fatal("clearing paused display changed capture or retained its frozen records")
 	}
 }
@@ -131,7 +132,7 @@ func TestLogsLatestActionWhileBrowsingOrPaused(t *testing.T) {
 				lines := strings.Split(ansi.Strip(body), "\n")
 				footer := strings.TrimSpace(lines[len(lines)-1])
 				wantButton := latest != ""
-				if latest == "" && footer != status || latest != "" && !strings.Contains(footer, latest) {
+				if latest == "" && footer != status || latest != "" && (!strings.Contains(footer, latest) || !strings.HasPrefix(footer, status)) {
 					t.Fatalf("unexpected footer %q for status %q and action %q", footer, status, latest)
 				}
 				if hasAction(m.targets, "logs.latest") != wantButton || hasAction(m.focusTargets(), "logs.latest") != wantButton || hintHasKey(m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()), "End") != wantButton {
@@ -139,9 +140,6 @@ func TestLogsLatestActionWhileBrowsingOrPaused(t *testing.T) {
 				}
 			}
 			label := m.tr("logs.latest")
-			if width == 40 {
-				label = "↓"
-			}
 			m, _ = update(m, special(tea.KeyDown))
 			assertFooter(m.tr("logs.capturing"), "")
 			list := findTarget(t, m, "logs.list")
@@ -149,7 +147,7 @@ func TestLogsLatestActionWhileBrowsingOrPaused(t *testing.T) {
 			assertFooter(m.tr("logs.browsing"), label)
 			m.logs.Append(controller.LogEntry{Level: "info", Message: "incoming"})
 			m.layout()
-			assertFooter(m.tr("logs.browsing"), label+" +1")
+			assertFooter(m.tr("logs.browsing")+" · "+m.tr("logs.new_count", 1), label)
 			m, _ = update(m, special(tea.KeyPgDown))
 			assertFooter(m.tr("logs.capturing"), "")
 			if m.logs.Reading().Browsing || m.logs.Reading().Unread != 0 {
@@ -183,7 +181,10 @@ func TestLogsToolbarKeepsKeyboardOrderAndMouseTargetsWhileBrowsing(t *testing.T)
 				t.Fatal("reading history moved the fixed search toolbar")
 			}
 			m, _ = click(m, search)
-			if !m.logs.Editing() || !m.logs.Input().Focused() || m.logs.Paused() || !m.runtime.active || logReadingView(m) != before {
+			// Opening the compact search editor takes three lines from the
+			// bottom of the viewport, without changing its reading anchor.
+			after := logReadingView(m)
+			if !m.logs.Editing() || !m.logs.Input().Focused() || m.logs.Paused() || !m.runtime.active || strings.TrimSpace(after) == "" || !strings.HasPrefix(before, after) {
 				t.Fatal("search focus interrupted capture or the reading position")
 			}
 			order := []string{"logs.case", "logs.word", "logs.regex", "logs.list", "logs.latest"}
@@ -192,6 +193,9 @@ func TestLogsToolbarKeepsKeyboardOrderAndMouseTargetsWhileBrowsing(t *testing.T)
 				if m.focus != id || m.logs.Editing() || m.logs.Input().Focused() {
 					t.Fatalf("Tab should visit %s; got %s (editing=%t)", id, m.focus, m.logs.Editing())
 				}
+			}
+			if logReadingView(m) != before {
+				t.Fatal("leaving an empty search did not restore the original reading area")
 			}
 			m, _ = click(m, findTarget(t, m, "logs.level"))
 			if !m.menu.IsOpen() || m.logs.Filters().Level != 0 {

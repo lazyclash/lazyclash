@@ -37,3 +37,21 @@ func TestLogsWrapLongMessagesByDefaultAndToggleWithV(t *testing.T) {
 		})
 	}
 }
+
+func TestLogsCompactWrappingUsesAvailableWidthAfterMetadata(t *testing.T) {
+	m := New(i18n.Localizer{})
+	entry := controller.LogEntry{Level: "warning", Message: "event-001 中文 🚀 alarm " + strings.Repeat("host.example.invalid ", 4)}
+	lines := m.renderEntry(entry, 36)
+	if len(lines) > 6 || !strings.Contains(ansi.Strip(lines[0]), "WARN   event-001") {
+		t.Fatalf("narrow metadata separated from its message or consumed the entire gutter: %q", lines)
+	}
+	for i, line := range lines {
+		if ansi.StringWidth(line) > 36 || i > 0 && !strings.HasPrefix(ansi.Strip(line), "  ") {
+			t.Fatalf("invalid narrow continuation at %d: %q", i, line)
+		}
+	}
+	compact := func(text string) string { return strings.Join(strings.Fields(text), "") }
+	if got := compact(ansi.Strip(strings.Join(lines, ""))); got != "--:--:--WARN"+compact(entry.Message) {
+		t.Fatalf("narrow wrap dropped or reordered log text: %q", got)
+	}
+}

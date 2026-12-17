@@ -14,7 +14,7 @@ import uuid
 
 from tui_layout import select_option, select_trigger
 
-from pty_checks import check_color_profile, load_labels
+from pty_checks import button_text, check_color_profile, load_labels
 
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
@@ -54,24 +54,27 @@ def assert_log_controls(terminal, words):
 
 
 def assert_log_toolbar(terminal, words, total=None):
+    trigger = select_trigger(terminal, words["logs.level_all"])
+    level_x, level_y = position(terminal, trigger)
+    scope = "".join(terminal.screen.cells[level_y])
+    recent = re.escape(words["logs.recent_count"]).replace("%s", r"(\d+)")
+    match = re.search(recent, scope)
+    assert match and 0 <= int(match.group(1)) <= 200, "missing retained count next to controls: " + scope
+    if total is not None:
+        assert int(match.group(1)) == total, "wrong retained log count: " + scope
+    if terminal.screen.columns == 40:
+        x, y = position(terminal, words["navigation.logs.search"])
+        assert level_y == y and level_x < x and "│" not in scope, "compact search should share the level row"
+        return x, y, level_x, level_y
     x, y = position(terminal, words["logs.placeholder"][:5])
     row = terminal.screen.cells[y]
     left = max(i for i, cell in enumerate(row[:x + 1]) if cell == "│")
     right = next(i for i in range(x, len(row)) if row[i] == "│")
-    trigger = select_trigger(terminal, words["logs.level_all"])
-    level_x, level_y = position(terminal, trigger)
-    count = "".join(row[right + 1:]).strip()
-    if not count and terminal.screen.columns < 60:
-        count = "".join(terminal.screen.cells[y + 2]).strip()
-    assert count.isdecimal() and 0 <= int(count) <= 200, "missing or invalid retained total: %r" % count
-    if total is not None:
-        assert int(count) == total, "expected %d retained logs, found %s" % (total, count)
+    assert left + 2 == x, "log search lost its text inset"
     if level_y == y:
-        assert level_x < left, "level must precede search"
+        assert level_x < left and re.search(recent, "".join(row[right + 1:])), "expected level, search, retained count"
     else:
-        assert level_y < y - 1, "narrow scope must precede the complete search frame"
-        scope_row = "".join(terminal.screen.cells[level_y][level_x:]).strip()
-        assert re.fullmatch(re.escape(trigger) + r"(?: *\])?", scope_row), "unexpected control after the level dropdown"
+        assert level_y < y - 1, "stacked level and count must precede the complete search frame"
     return left, right, y, level_x, level_y
 
 
@@ -81,10 +84,11 @@ def assert_log_toolbar_tab_order(terminal, words):
     terminal.key(b"\x1b[Z")
     terminal.key(b"\r")
     select_option(terminal, words["logs.level_all"], checked=True)
-    terminal.key(b"\x1b")
-    terminal.wait_absent("✓")
-    # Tab returns from the level control to the editor, which owns text.
+    # A single Tab cancels the pending level and continues to the editor.
+    terminal.key(b"\x1b[B")
     terminal.key(b"\t")
+    terminal.wait_absent("✓")
+    select_trigger(terminal, words["logs.level_all"])
     terminal.key(b"\r")
     terminal.paste("tabok")
     terminal.wait("tabok")
@@ -153,23 +157,24 @@ def wait_log_action(terminal, label):
 
 def wait_log_footer(terminal, words, status_key, min_unread=0):
     status = words[status_key]
-    latest = re.compile(r"\s+(?:›\s*)?\[?(?:" + re.escape(words["logs.latest"]) + r"|↓)(?: \+(\d+))?\]?$")
+    label = re.escape(words["logs.latest"])
+    latest = re.compile(r"\s+(?:›\s*)?(?:\[\s*" + label + r"\s*\]|" + label + r")$")
+    unread = re.compile(re.escape(words["logs.new_count"]).replace("%d", r"(\d+)"))
 
     def matches():
-        # Exclude the sidebar and shortcut legend. Narrow terminals may crop
-        # the left status and reduce the button to its arrow.
-        row = "".join(terminal.screen.cells[-2]).strip()
+        # Exclude the sidebar and shortcut legend.
+        row = button_text("".join(terminal.screen.cells[-2])).strip()
         start = row.find(status[:5])
         if start < 0:
             return False
         row = row[start:]
         button = latest.search(row)
-        visible_status = row[:button.start()] if button else row
-        if not status.startswith(visible_status.rstrip().rstrip("…")):
-            return False
         if status_key not in ("logs.browsing", "logs.display_paused"):
-            return button is None
-        return button is not None and int(button.group(1) or 0) >= min_unread
+            return button is None and row == status
+        if button is None or not row.startswith(status):
+            return False
+        count = unread.search(row[:button.start()])
+        return int(count.group(1) if count else 0) >= min_unread
 
     wait_until(terminal, matches, "unexpected log status or Latest button: " + status_key)
 
@@ -345,6 +350,16 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(160, 45)
         search(terminal, "")
 
+        # The four available rows should all be selectable, with no scrolling.
+        terminal.resize(40, 9)
+        terminal.settle()
+        terminal.key(b"l")
+        for level in ("all", "info", "warn", "error"):
+            select_option(terminal, words["logs.level_" + level], checked=level == "all")
+        preview.capture(terminal, output, "level-menu-40x9", args)
+        terminal.key(b"\x1b")
+        terminal.wait_absent("✓")
+
         # Both the fixed search and level controls stay in place during wheel
         # scrolling, including narrow terminals and restoring the original size.
         for width, height in SIZES:
@@ -355,7 +370,7 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.wait("event-000")
             terminal.settle()
             assert_log_controls(terminal, words)
-            placeholder = words["logs.placeholder"]
+            placeholder = words["navigation.logs.search"] if width == 40 else words["logs.placeholder"]
             # A narrow input shows only the beginning of the placeholder.
             toolbar = position(terminal, placeholder[:min(5, len(placeholder))])
             option_geometry = assert_log_toolbar(terminal, words)
@@ -387,7 +402,7 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.key(b"f")
                 wait_log_footer(terminal, words, "logs.display_paused", min_unread=1)
                 preview.capture(terminal, output, "paused-40x16", args)
-                terminal.click_text("↓ +")
+                terminal.click_text(words["logs.latest"])
                 wait_log_footer(terminal, words, "logs.capturing")
         assert calls(report)["streams"] == 1 and calls(report)["canceled"] == 0, calls(report)
 
@@ -406,6 +421,14 @@ def exercise(preview, binary, output, language, profile, args):
         assert_stream(terminal, report, 1)
         wait_log_footer(terminal, words, "logs.display_paused", min_unread=200)
         preview.capture(terminal, output, "display-paused-cache-continues", args)
+        search(terminal, "event-%03d" % max(frozen))
+        wait_log_footer(terminal, words, "logs.display_paused", min_unread=200)
+        terminal.hover(*position(terminal, words["logs.clear"]))
+        terminal.wait(words["logs.clear_hint"])
+        preview.capture(terminal, output, "paused-filter-clear-scope", args)
+        terminal.hover(0, 0)
+        search(terminal, "")
+        wait_log_footer(terminal, words, "logs.display_paused", min_unread=200)
         terminal.key(b" ")
         wait_log_action(terminal, words["logs.pause_display"])
         wait_until(terminal, lambda: event_numbers(terminal) and max(event_numbers(terminal)) > max(frozen) + 200, "Space did not resume the latest cached entries")
@@ -482,7 +505,7 @@ def exercise(preview, binary, output, language, profile, args):
         raw = bytes(terminal.raw)
         check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
-        print("PASS %s/%s: default word wrap and v toggle, conditional outside count, shared level dropdown, local case/whole-word/regex search, session capture across navigation/hidden hints/form, frozen display with 200-entry live cache, fixed toolbar at five sizes, clear/manual reconnect/automatic recovery without GAP entries; %s" %
+        print("PASS %s/%s: default word wrap and v toggle, recent and matched counts alongside controls, shared level dropdown, local case/whole-word/regex search, session capture across navigation/hidden hints/form, frozen display with 200-entry live cache, fixed toolbar at five sizes, clear/manual reconnect/automatic recovery without GAP entries; %s" %
               (language, profile, json.dumps(final)), flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)

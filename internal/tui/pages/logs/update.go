@@ -5,6 +5,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 )
 
 type Request uint8
@@ -24,13 +27,17 @@ type Result struct {
 }
 
 type Filters struct {
-	Query                           string
-	Level                           int
-	CaseSensitive, WholeWord, Regex bool
+	Query string
+	Level int
+	components.MatchOptions
+}
+
+func (s *Model) matchOptions() components.MatchOptions {
+	return components.MatchOptions{CaseSensitive: s.caseSensitive, WholeWord: s.wholeWord, Regex: s.regex}
 }
 
 func (s *Model) Filters() Filters {
-	return Filters{Query: s.search.Value(), Level: s.level, CaseSensitive: s.caseSensitive, WholeWord: s.wholeWord, Regex: s.regex}
+	return Filters{Query: s.search.Value(), Level: s.level, MatchOptions: s.matchOptions()}
 }
 
 // SetFilters updates the editor and display options together. It reports
@@ -75,20 +82,16 @@ func (s *Model) Activate(id string, v ViewOptions) Result {
 		return Result{Cmd: s.search.Focus(), Focus: "logs.search", ResetScroll: true}
 	case LevelID:
 		return Result{Request: OpenLevels}
-	case "logs.case":
-		s.caseSensitive = !s.caseSensitive
-		return s.resetView(v.Focus)
-	case "logs.word":
-		s.wholeWord = !s.wholeWord
-		return s.resetView(v.Focus)
-	case "logs.regex":
-		s.regex = !s.regex
-		return s.resetView(v.Focus)
+	case "logs.case", "logs.word", "logs.regex":
+		f := s.Filters()
+		f.Toggle("logs", id)
+		return s.SetFilters(f, v.Focus)
 	case "logs.clear":
 		if s.CanClear() {
 			s.first += uint64(len(s.entries))
-			s.entries, s.frozen = nil, nil
+			s.entries, s.frozen, s.document = nil, nil, nil
 			s.frozenFirst = s.first
+			s.unread = 0
 			s.recoveryUntil = time.Time{}
 			return s.resetView(v.Focus)
 		}
@@ -109,14 +112,20 @@ func (s *Model) canJumpToLatest() bool { return s.holding || s.paused }
 
 func (s *Model) resume(focus string) Result {
 	s.paused, s.frozen = false, nil
+	s.discardExpiredRows()
 	return s.resetView(focus)
 }
 
 func (s *Model) resetView(focus string) Result {
-	s.holding, s.unread = false, 0
+	// Filtering moves to the end of the displayed snapshot. While paused,
+	// events received after the snapshot are still unseen.
+	s.holding = false
 	result := Result{ResetScroll: true}
-	if !s.paused && focus == "logs.latest" {
-		result.Focus = "logs.list"
+	if !s.paused {
+		s.unread = 0
+		if focus == "logs.latest" {
+			result.Focus = "logs.list"
+		}
 	}
 	return result
 }
@@ -135,39 +144,37 @@ func (s *Model) UpdateInput(msg tea.Msg, focus string) Result {
 }
 
 func (s *Model) SearchKey(k tea.KeyPressMsg, focus string) Result {
-	switch k.String() {
-	case "enter", "esc":
+	if step, done := components.InputExit(k); done {
 		s.Blur()
-		return Result{Focus: "logs.list"}
-	case "tab", "shift+tab":
-		s.Blur()
-		step := 1
-		if k.String() == "shift+tab" {
-			step = -1
+		if step != 0 {
+			return Result{Focus: "logs.search", MoveFocus: step}
 		}
-		return Result{Focus: "logs.search", MoveFocus: step}
-	default:
-		return s.UpdateInput(k, focus)
+		return Result{Focus: "logs.list"}
 	}
+	return s.UpdateInput(k, focus)
 }
 
 func (s *Model) Key(k tea.KeyPressMsg, v ViewOptions) (bool, Result) {
-	switch k.String() {
-	case "/":
+	switch {
+	case shortcuts.Search.Matches(k):
 		return true, s.Activate("logs.search", v)
-	case "ctrl+r":
+	case shortcuts.Reconnect.Matches(k):
 		if !v.CoreIdle {
 			s.StartReconnect(nil)
 			return true, Result{Request: RetryStream}
 		}
 		return true, Result{}
-	case "f":
+	case shortcuts.PauseLogs.Matches(k):
 		return true, s.Activate("logs.follow", v)
-	case "l":
+	case shortcuts.LogLevel.Matches(k):
 		return true, s.Activate(LevelID, v)
-	case "v":
+	case shortcuts.WrapLogs.Matches(k):
 		s.singleLine = !s.singleLine
 		return true, Result{}
+	case shortcuts.Latest.Matches(k):
+		return true, s.Activate("logs.latest", v)
+	}
+	switch k.String() {
 	case "ctrl+l":
 		return true, s.Activate("logs.clear", v)
 	case "space", " ":
@@ -186,8 +193,6 @@ func (s *Model) Key(k tea.KeyPressMsg, v ViewOptions) (bool, Result) {
 			delta = -delta
 		}
 		return true, s.Scroll(delta, v)
-	case "end":
-		return true, s.Activate("logs.latest", v)
 	}
 	return false, Result{}
 }
