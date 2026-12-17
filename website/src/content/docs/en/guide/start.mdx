@@ -1,0 +1,98 @@
+---
+title: Get started
+description: Install lazyclash on Linux, set up Mihomo, import a profile and connect through your first node.
+---
+
+import InstallCommands from '../../../../components/InstallCommands.astro';
+
+<div class="demo-intro">
+  <a href="../../#demo/start">Try the first run demo</a>
+  See how to install the core, import a sample profile and enable the proxy. No subscription URL needed.
+</div>
+
+## Install lazyclash
+
+lazyclash runs on **Linux amd64 and arm64**. Support for Windows and macOS is coming soon.
+
+Install it on the machine that will run Mihomo. If you use SSH, run the commands on the remote host. Have a Mihomo subscription URL or a local YAML file ready for setup.
+
+<InstallCommands />
+
+If the command is missing, use the full path printed by the installer or check [your PATH](#install-location-and-path).
+
+## Install the core
+
+Run `lazyclash` to open the installer.
+
+The bottom bar shows **L 简体中文** or **L English**. Press `L` or `l` on the install card, or click the language name. The app remembers your choice.
+
+In **Overview**, wait for the version lookup, then choose **Download and install**. If you already have a trusted Mihomo executable, choose **Local file** as the source and enter its absolute path.
+
+The core stays stopped after installation so you can import your configuration first.
+
+## Import a profile
+
+Choose **Import a profile** or press `3` to open **Profiles**. Paste a subscription URL that returns a complete Mihomo configuration, or enter a local YAML path such as `~/config.yaml`. Press `Enter`.
+
+The first valid profile becomes active automatically. Later imports leave your selection unchanged. Click another card or press `m` and choose **Use** to switch. Press `Enter` for profile settings. See [Manage profiles](../subscriptions/) for updates, overrides and removal.
+
+If the import fails, check that the URL serves Mihomo YAML. A web page or a list of individual node links cannot serve as a complete profile.
+
+## Start and select a node
+
+[Try testing and switching nodes](../../#demo/nodes)
+
+1. Press `1` for **Overview**, then click **Start** on the core card.
+2. When the status reads **Running**, press `2` for **Proxies** and find a manual selection group of type `Selector`.
+3. Press `Shift+T` on the group name to test all members. Press `s` until the sort order reads `ms`. Choose a node with the arrow keys and press `Enter` to use it. Press `f` to locate the active member.
+
+You can also switch from **Overview → Routing Mode**. In `Work ▾ → AUTO ▾ → Singapore 02`, clicking **Work** lets you inspect a different group. Click **AUTO** to search the members of Work, then click a result or press `Enter` to switch. Press `Esc` to cancel. AUTO picks Singapore 02 automatically. Click the **Routing Mode** heading to open that group for testing.
+
+![The English lazyclash Overview with sample traffic and routing data](../../../../assets/overview-en.png)
+
+You can start or restart Mihomo without enabling lingering. For a systemd user service, Mihomo may stop when your last login session ends. See [Keep running after logout](../background/#keep-running-after-logout).
+
+## Verify the proxy
+
+In **Overview → Proxy Settings**, turn on **Terminal Proxy** and press `q`. Mihomo [keeps running in the background](../background/). If you see a `source` command, run it in the same shell. Wait for the next prompt, then check the connection.
+
+```sh
+curl -sS -o /dev/null -w '%{remote_ip}:%{remote_port}\n' https://example.com
+```
+
+With the default settings, `127.0.0.1:7897` confirms that curl connected to the local proxy. If you changed the mixed port, look for that port instead. For other results, see [Verify a request](../proxy/#verify-a-request). To check which node handled the request, [inspect the connection](../troubleshoot/#trace-a-connection).
+
+For more options, see [Set up your terminal or desktop proxy](../proxy/).
+
+## Installation notes
+
+The online installer detects your architecture, then downloads and verifies the latest stable release. If your shell cannot find the command, use the full path printed by the installer. The installation paths and PATH instructions below apply to the script.
+
+### Install location and PATH
+
+**Install location** depends on who runs the script. A regular user installs to `~/.local/bin`. Root and `sudo sh` install to `/usr/local/bin` for all users. Each user keeps their own profiles and settings. Only running the client as root opens the [system instance](../permissions/#system-instance).
+
+**Shell requirements** The installer uses POSIX `sh`. You can launch it from Bash, Zsh or Fish. The Linux host needs `curl`, `tar`, `sha256sum` and standard command-line utilities. The right side of the pipe runs the script. Running only `curl` with sudo leaves the installation scope unchanged. Check the script and release source before installing as root. If you are logged in as root, use the same command above. To install for all users from a regular account, replace the final `| sh` with `| sudo sh`.
+
+**Finding the command** Run `command -v lazyclash`. If it prints nothing, use the full path above. For a user installation, you can also append `~/.local/bin` to `PATH` in the current session.
+
+- In Bash or Zsh, run `export PATH="$PATH:$HOME/.local/bin"`.
+- In Fish, run `fish_add_path --path --append "$HOME/.local/bin"`.
+
+The installer leaves `PATH` unchanged. When you first enable the [terminal proxy](../proxy/#current-shell), lazyclash can set up integration for supported shells.
+
+### Update the client
+
+Press `U` in **About** in the main interface or run `lazyclash upgrade --check`. For a script installation, run `lazyclash upgrade` and confirm. System installations require an administrator. For npm or Homebrew, copy the suggested command and use the original package manager. Reopen the client to use the new version. Run `lazyclash core upgrade` separately to update Mihomo.
+
+### Offline installation
+
+Download the archive for your Linux architecture and the matching SHA256 checksums from [GitHub Releases](https://github.com/nelvko/lazyclash/releases). Transfer both files to the target host. Verify the archive checksum, extract into an empty directory and run the installer there.
+
+```sh
+./install.sh
+```
+
+For a user installation, run `~/.local/bin/lazyclash --lang en`. Interactive user installs also configure terminal proxy integration for the current Bash, Zsh or Fish shell.
+
+For all users, verify and extract a trusted release in a protected directory. Run the installer as root or use `sudo ./install.sh`, then start `/usr/local/bin/lazyclash --lang en`. System installs leave personal shell settings untouched. To try the app without installing it, run `./lazyclash` directly.
