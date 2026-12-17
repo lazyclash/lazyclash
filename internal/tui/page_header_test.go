@@ -24,13 +24,17 @@ func (b *headerProviderBackend) RuleProviders(context.Context) (app.RuleProvider
 	return app.RuleProviderSnapshot{State: "ready"}, nil
 }
 
-func (b *headerProviderBackend) UpdateRuleProvider(context.Context, string) error { return nil }
+func (b *headerProviderBackend) UpdateObservedRuleProvider(context.Context, string, app.ConfigSource) error {
+	return nil
+}
 
 func (b *headerProviderBackend) ProxyProviders(context.Context) (app.ProxyProviderSnapshot, error) {
 	return app.ProxyProviderSnapshot{State: "ready"}, nil
 }
 
-func (b *headerProviderBackend) UpdateProxyProvider(context.Context, string) error { return nil }
+func (b *headerProviderBackend) UpdateObservedProxyProvider(context.Context, string, app.ConfigSource) error {
+	return nil
+}
 
 func headerModel(page string, width, height int) Model {
 	profiles := profileFixtures("default", "alpha", "beta", "gamma", "delta", "epsilon")
@@ -195,7 +199,7 @@ func TestEmptyProfilesHeaderGivesItsActionRowBackToTheBody(t *testing.T) {
 	m.snapshot.Profiles = []string{"default"}
 	m.snapshot.ProfileDetails = nil
 	m.layout()
-	if strings.Contains(headerText(m), profileUpdateAllIcon) || findTarget(t, m, "profiles.url").Y != field.Y-1 {
+	if strings.Contains(headerText(m), "↻") || findTarget(t, m, "profiles.url").Y != field.Y-1 {
 		t.Fatal("empty library retained the bulk action or its toolbar row")
 	}
 	for _, hit := range m.targets {

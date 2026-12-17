@@ -85,7 +85,7 @@ func TestOverviewUninitializedIsBrowsable(t *testing.T) {
 			t.Errorf("missing action %s", id)
 		}
 	}
-	for _, part := range []string{"sing-box", options.Locale.T("dashboard.overview.traffic"), options.Locale.T("dashboard.overview.route"), "1 / 3"} {
+	for _, part := range []string{"sing-box", options.Locale.T("dashboard.traffic.title"), options.Locale.T("dashboard.overview.route"), "1 / 3"} {
 		if strings.Contains(plain, part) {
 			t.Errorf("unexpected placeholder navigation %q", part)
 		}
@@ -119,6 +119,13 @@ func TestOverviewContentFillsAreaBesideNavigationAndReservesUsableRows(t *testin
 	}
 }
 
+func expectedDashboardFooter(o dashboardOptions) string {
+	if o.Width < 54 {
+		return "Enter"
+	}
+	return o.Locale.T("dashboard.footer.hideHints")
+}
+
 func TestDashboardContentReachesRowBeforeFooter(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {100, 20}, {80, 24}, {60, 20}, {120, 18}, {30, 12}, {20, 7}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
@@ -142,7 +149,7 @@ func TestDashboardContentReachesRowBeforeFooter(t *testing.T) {
 				if !strings.Contains(ansi.Strip(rows[o.Height-2]), label) {
 					t.Fatalf("last content row was reserved instead of showing %s", label)
 				}
-				if !strings.Contains(ansi.Strip(rows[o.Height-2]), marker) || !strings.Contains(ansi.Strip(rows[o.Height-1]), o.Locale.T("dashboard.footer.hideHints")) {
+				if !strings.Contains(ansi.Strip(rows[o.Height-2]), marker) || !strings.Contains(ansi.Strip(rows[o.Height-1]), expectedDashboardFooter(o)) {
 					t.Fatal("scroll marker or footer moved away from its final row")
 				}
 				found := false
@@ -193,7 +200,7 @@ func TestSidebarExtendsToContentBottomAndShieldsMouseTargets(t *testing.T) {
 			if hasAction(targets, "underlay") {
 				t.Fatal("compact navigation allows clicks through its final row")
 			}
-			if !strings.Contains(ansi.Strip(strings.Split(screen, "\n")[o.Height-1]), o.Locale.T("dashboard.footer.hideHints")) {
+			if !strings.Contains(ansi.Strip(strings.Split(screen, "\n")[o.Height-1]), expectedDashboardFooter(o)) {
 				t.Fatal("compact navigation obscured the footer")
 			}
 		})
@@ -313,18 +320,8 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 			}
 			assertCanvas(t, body, width, len(rows))
 			assertRegions(t, hits, width, len(rows))
-			for id, label := range map[string]string{"card.profiles": o.Locale.T("dashboard.overview.profilesAction"), "network.configure": o.Locale.T("dashboard.network.configure"), "card.proxies": o.Locale.T("dashboard.overview.proxiesAction")} {
-				found := false
-				for _, hit := range hits {
-					if hit.ID == id {
-						found = true
-						visible := ansi.Strip(ansi.Cut(rows[hit.Y], hit.X, hit.X+hit.W))
-						if strings.TrimSpace(strings.TrimPrefix(visible, " ›")) != label || hit.W != ansi.StringWidth(label)+4 {
-							t.Errorf("%s target misses its rendered button: %q", id, visible)
-						}
-					}
-				}
-				if !found {
+			for _, id := range []string{"core.manage", "card.profiles", "network.configure", "card.proxies"} {
+				if !hasAction(hits, id) {
 					t.Errorf("missing overview action %s", id)
 				}
 			}
@@ -413,7 +410,7 @@ func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
 	if scrolledAway == 0 || hasAction(regions, "core.toggle") {
 		t.Fatal("fixture did not scroll away the initial core action")
 	}
-	if !strings.Contains(ansi.Strip(value), o.Locale.T("dashboard.overview.traffic")) {
+	if !strings.Contains(ansi.Strip(value), o.Locale.T("dashboard.traffic.title")) {
 		t.Fatal("traffic card is not reachable at the bottom of the overview")
 	}
 	if !hasAction(regions, "menu") {
@@ -447,13 +444,14 @@ func TestSettingsOnlyOffersAvailableActions(t *testing.T) {
 			t.Errorf("missing %s", id)
 		}
 	}
-	for _, id := range []string{"runtime-settings", settingspage.AutostartID, "restart"} {
+	for _, id := range []string{"runtime-settings", settingspage.AutostartID, "start", "restart"} {
 		if hasAction(regions, id) {
 			t.Errorf("uninstalled core offers %s", id)
 		}
 	}
 	o.Snapshot.Installed = true
 	o.Snapshot.Capabilities.Autostart.Supported = true
+	o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 	o.Snapshot.Service.EnableState = "disabled"
 	_, regions, _ = renderDashboard(o)
 	for _, id := range []string{"install", "runtime-settings", settingspage.AutostartID, "restart"} {

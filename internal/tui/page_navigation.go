@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -41,8 +42,10 @@ func (m *Model) rememberPageView() {
 	if m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") && !strings.HasPrefix(m.focus, "notification.") {
 		state.focus = m.focus
 		state.profile, state.group, state.node = "", "", ""
-		if index, ok := profilepage.ActionIndex(m.focus, "profile.", len(profileview.IDs(m.snapshot.Profiles))); ok {
-			state.profile = profileview.IDs(m.snapshot.Profiles)[index]
+		if _, index, ok := profilepage.CardAction(m.focus); m.page == "profiles" && ok {
+			if ids := profileview.IDs(m.snapshot.Profiles); index < len(ids) {
+				state.profile = ids[index]
+			}
 		}
 		if m.page == "proxies" && !m.proxyFrame().Direct() {
 			identity := m.proxyFrame().FocusIdentity()
@@ -60,6 +63,7 @@ func (m *Model) browsePage(page string) {
 	}
 	m.sidebar.reveal = true
 	if page != m.page {
+		m.scene.firstImport = false
 		m.proxies.StopTests()
 		if m.page == "proxies" {
 			m.closeProxySearches()
@@ -71,12 +75,14 @@ func (m *Model) browsePage(page string) {
 		m.rules.Stop()
 		m.page = page
 		m.scroll = m.pageViews[page].scroll
+		m.checkRuleReturn(false)
 		m.hover = ""
 	}
 	m.focus = "nav." + page
 }
 
 func (m *Model) returnToNavigation() {
+	m.pagePointer = ""
 	if m.providersOpen {
 		m.closeProviders()
 	}
@@ -95,6 +101,7 @@ func (m *Model) returnToNavigation() {
 func (m *Model) navigationOptions() dashboardOptions {
 	o := m.dashboardOptions()
 	o.Snapshot, o.Focus, o.Hover = m.snapshot, m.focus, m.hover
+	o.pointerFocus = m.pagePointer
 	o.StateUnavailable = !m.snapshotReady || m.snapshotStale
 	if !m.snapshotReady && (m.page == "overview" || m.page == "settings") {
 		o.initialSnapshot = m.initialSnapshotState()
@@ -110,18 +117,24 @@ func (m *Model) navigationOptions() dashboardOptions {
 // Keyboard targets include controls outside the visible viewport. Mouse targets
 // remain clipped by renderDashboard and never include the logical containers.
 func (m *Model) contentTargets() []layout.Region {
+	return m.frameTargets(&dashboardFrame{})
+}
+
+func (m *Model) frameTargets(frame *dashboardFrame) []layout.Region {
 	o := m.navigationOptions()
-	width := dashboardBodyWidth(o)
+	g := dashboardGeometry(o)
+	width := g.width
 	switch m.page {
-	case "overview":
-		if m.inlineInstallVisible() {
+	case "overview", "settings":
+		if o.InlineInstall {
 			_, targets := m.inlineInstallBody(width)
 			return targets
 		}
-		return o.overviewView(dashboardGeometry(o)).Page(width).FocusTargets()
-	case "settings":
-		_, targets := o.settingsView().Content(width)
-		return o.settingsView().KeyboardTargets(targets)
+		o.tooltips = &m.tooltip
+		o.settingsPointerFocus = m.settings.PointerFocus
+		return frame.keyboardTargets(o, g)
+	case "connections":
+		return m.connectionTargets(width)
 	case "rules":
 		return m.rulesView().Targets(width)
 	case "profiles":
@@ -160,12 +173,16 @@ func (m *Model) fixedContentTargets() []layout.Region {
 
 func (m *Model) restoredContentFocus(state pageViewState) string {
 	if state.profile != "" {
-		for index, name := range profileview.IDs(m.snapshot.Profiles) {
-			if name == state.profile {
-				return "profile." + strconv.Itoa(index)
-			}
+		prefix, previous, ok := profilepage.CardAction(state.focus)
+		ids := profileview.IDs(m.snapshot.Profiles)
+		if !ok || len(ids) == 0 {
+			return ""
 		}
-		return ""
+		if index := slices.Index(ids, state.profile); index >= 0 {
+			return prefix + strconv.Itoa(index)
+		}
+		// Never transfer a removed subscription's action to its successor.
+		return "profile." + strconv.Itoa(min(previous, len(ids)-1))
 	}
 	if state.group != "" {
 		return m.proxyFrame().RestoreFocus(state.proxyBookmark())
@@ -176,7 +193,8 @@ func (m *Model) restoredContentFocus(state pageViewState) string {
 func (m *Model) enterContent() {
 	m.sidebarOpen = false
 	targets := m.contentTargets()
-	remembered := m.restoredContentFocus(m.pageViews[m.page])
+	state := m.pageViews[m.page]
+	remembered := m.restoredContentFocus(state)
 	if m.page == "overview" && remembered == "network.configure" && !m.navigationOptions().networkView().CanConfigure() {
 		remembered = "overview.card.dashboard.overview.network"
 	}
@@ -191,7 +209,8 @@ func (m *Model) enterContent() {
 		}
 	}
 	chosen := ""
-	if remembered == "content" || remembered == profileGlobalOverrideAction && m.pageHeader().enabled(remembered) {
+	if remembered == "content" && (m.page != "settings" || len(targets) == 0) ||
+		remembered == profileGlobalOverrideAction && m.pageHeader().enabled(remembered) {
 		chosen = remembered
 	}
 	for _, target := range targets {
@@ -254,6 +273,11 @@ func (m *Model) enterContent() {
 				}
 				break
 			}
+			// The action may have disappeared, e.g. a successful retry.
+			if i := slices.Index(profiles, state.profile); i >= 0 {
+				chosen = "profile." + strconv.Itoa(i)
+				break
+			}
 			for i, name := range profiles {
 				if name == m.snapshot.Applied {
 					chosen = "profile." + strconv.Itoa(i)
@@ -282,11 +306,8 @@ func (m *Model) enterContent() {
 				}
 			}
 		case "settings":
-			for _, target := range targets {
-				if target.ID == "settings.language" || target.ID == "key-hints.toggle" {
-					chosen = target.ID
-					break
-				}
+			if len(targets) > 0 {
+				chosen = targets[0].ID
 			}
 		}
 	}
@@ -314,19 +335,53 @@ func (m *Model) enterContent() {
 	m.rememberPageView()
 }
 
+// Reveal just the control, so selecting a tab keeps a manually scrolled
+// settings card in place when the tab and underline are already visible.
+func (m *Model) focusBodyControl(id string) {
+	m.focus = id
+	if hit, ok := m.contentTarget(id); ok {
+		m.revealBodyTarget(hit)
+	}
+}
+
 func (m *Model) revealContentFocus() {
 	if m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.sidebarOpen {
 		return
 	}
-	if m.menu.IsOpen() && !m.menu.SelectOpen(overview.RouteGroupID) {
+	if m.menu.IsOpen() && !m.routeMenuOpen() && !m.menu.SelectOpen(settingsSectionsID) {
 		return
 	}
-	for _, target := range m.contentTargets() {
-		if target.ID == m.focus {
-			m.revealBodyTarget(target)
-			return
+	if m.page == "settings" {
+		m.revealSettingsFocus()
+		return
+	}
+	if target, ok := m.contentTarget(m.focus); ok {
+		m.revealBodyTarget(target)
+	}
+}
+
+// Resolving one scrolled control should not allocate a target for every
+// member of a directory. Keep the full order for explicit Tab traversal.
+func (m *Model) contentTarget(id string) (layout.Region, bool) {
+	switch m.page {
+	case "profiles":
+		return m.profileView().Target(dashboardGeometry(m.navigationOptions()).width, id)
+	case "connections":
+		width := dashboardGeometry(m.navigationOptions()).width
+		list := m.filteredConnections()
+		leading := m.connectionBodyPrefix(width, len(list) > 0)
+		return m.connectionListView().Target(leading, list, width, id, m.connections.selectedIndex)
+	case "proxies":
+		frame := m.proxyFrame()
+		frame.Focus = id
+		return frame.FocusTarget()
+	}
+	for _, hit := range m.contentTargets() {
+		if hit.ID == id {
+			return hit, true
 		}
 	}
+	return layout.Region{}, false
 }
 
 func (m *Model) segmentNavigation(key string) bool {
@@ -368,11 +423,16 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 	if m.overviewScrollKey(k) {
 		return true
 	}
-	if m.page == "overview" && m.focus == overview.RouteGroupID && !m.busy && (k.String() == "up" || k.String() == "down") {
-		m.activate(overview.RouteGroupID)
+	if m.page == "overview" && isRoutePicker(m.focus) && !m.busy && (k.String() == "up" || k.String() == "down") {
+		m.activate(m.focus)
 		return true
 	}
 	if strings.HasPrefix(m.focus, "overview.card.") {
+		switch k.String() {
+		case "enter", "space", " ":
+			m.enterOverviewCard()
+			return true
+		}
 		cards := m.overviewCards()
 		current := 0
 		for i, card := range cards {
@@ -391,9 +451,6 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 			next = 0
 		case "end":
 			next = len(cards) - 1
-		case "enter", "space", " ":
-			m.enterOverviewCard()
-			return true
 		default:
 			return false
 		}
@@ -426,25 +483,26 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 	return false
 }
 
-// Keyboard navigation visits the open pane once. Left and Right switch panes from that stop.
-func (m *Model) overviewCards() []layout.Region {
-	if m.inlineInstallVisible() {
-		return nil
-	}
+func (m *Model) overviewCardPage() overview.PageLayout {
 	o := m.navigationOptions()
-	if overviewSetupVisible(o) {
-		return nil
+	if o.InlineInstall || overviewSetupVisible(o) {
+		return overview.PageLayout{}
 	}
 	g := dashboardGeometry(o)
-	return o.overviewView(g).Page(g.width).Cards
+	return o.overviewView(g).Page(g.width)
+}
+
+func (m *Model) overviewCards() []layout.Region {
+	return m.overviewCardPage().Cards
 }
 
 func (m *Model) enterOverviewCard() {
-	for _, card := range m.overviewCards() {
+	page := m.overviewCardPage()
+	for _, card := range page.Cards {
 		if card.ID != m.focus {
 			continue
 		}
-		for _, target := range m.contentTargets() {
+		for _, target := range page.FocusTargets() {
 			if strings.HasPrefix(target.ID, "overview.card.") {
 				continue
 			}
@@ -457,7 +515,10 @@ func (m *Model) enterOverviewCard() {
 	}
 }
 
-func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationOverlay) {
+func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationOverlay, cards []layout.Region) {
+	if m.pagePointer.Keyboard(m.focus) == "" {
+		return
+	}
 	covered := func(x, y int) bool {
 		for _, overlay := range overlays {
 			b := overlay.Bounds
@@ -474,7 +535,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 		rows := strings.Split(m.screen, "\n")
 		x := g.x - 1
 		if !covered(x, g.y) {
-			layout.PutRows(rows, x, g.y, theme.Render("›", theme.Focus, theme.Background, false), m.width)
+			layout.PutRows(rows, x, g.y, theme.Render(components.IconFocus, theme.Focus, theme.Background, false), m.width)
 		}
 		m.screen = strings.Join(rows, "\n")
 		return
@@ -498,7 +559,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 			layout.PutRows(rows, x+start, y, theme.Render(part, theme.Focus, theme.Panel, false), m.width)
 		}
 	}
-	for _, card := range m.overviewCards() {
+	for _, card := range cards {
 		if card.ID != m.focus {
 			continue
 		}
@@ -541,15 +602,24 @@ func (m *Model) requestQuit() tea.Cmd {
 	return tea.Quit
 }
 
-func (m *Model) repairPageFocus() {
+func (m *Model) repairPageFocus(frame *dashboardFrame) {
 	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) || m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.menu.IsOpen() {
 		return
 	}
 	if m.page == "connections" && !m.canSortConnections() {
 		m.resizeConnectionSortFocus()
 	}
+	if m.focus == "setup.details" && !m.installSceneAvailable() {
+		m.focus = "content"
+	}
 	state := m.pageViews[m.page]
-	if !m.busy && m.focus != "content" && m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") && !strings.HasPrefix(m.focus, "notification.") {
+	if state.profile != "" && state.focus == m.focus && m.restoredContentFocus(state) != m.focus {
+		// Resolve before checking the numeric target: the old slot may still
+		// exist while the subscription and its controls moved off screen.
+		m.enterContent()
+		return
+	}
+	if !m.busy && (m.focus != "content" || m.page == "settings") && m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") && !strings.HasPrefix(m.focus, "notification.") {
 		// A preference save disables activation while the originating control keeps focus.
 		valid := m.pageHeader().enabled(m.focus) || m.page == "settings" && m.focus == "key-hints.toggle" && m.keyHints.pending
 		if m.page == "overview" && m.focus == "setup.install" && m.inlineVersionCtx != nil {
@@ -558,10 +628,16 @@ func (m *Model) repairPageFocus() {
 		switch {
 		case m.page == "proxies" && listTarget(m.focus):
 			valid = m.proxyFrame().ListFocusValid()
+		case m.page == "connections":
+			valid = valid || m.connectionFocusValid()
 		case m.page == "rules":
 			valid = valid || m.rulesView().FocusValid()
+		case m.page == "profiles":
+			if !valid {
+				_, valid = m.contentTarget(m.focus)
+			}
 		default:
-			for _, target := range append(m.contentTargets(), m.fixedContentTargets()...) {
+			for _, target := range append(m.frameTargets(frame), m.fixedContentTargets()...) {
 				if target.ID == m.focus {
 					valid = true
 					break
@@ -569,7 +645,14 @@ func (m *Model) repairPageFocus() {
 			}
 		}
 		if !valid {
-			if m.page == "overview" && (m.focus == overview.RouteGroupID || m.focus == overview.ReapplyModeID) {
+			// Stay in Core Management without transferring focus from Start to Restart.
+			if m.page == "settings" && (m.focus == "start" || m.focus == "restart" || m.focus == settingspage.AutostartID) {
+				if _, ok := m.contentTarget("install"); ok {
+					m.focusBodyControl("install")
+					return
+				}
+			}
+			if m.page == "overview" && (isRoutePicker(m.focus) || m.focus == overview.ReapplyModeID) {
 				m.focus = "overview.card.dashboard.control.routingMode"
 				m.revealContentFocus()
 				return
@@ -578,7 +661,7 @@ func (m *Model) repairPageFocus() {
 			return
 		}
 	}
-	if state.focus != m.focus || (state.profile == "" && state.group == "") {
+	if state.focus != m.focus || state.group == "" {
 		return
 	}
 	restored := m.restoredContentFocus(state)
@@ -594,12 +677,7 @@ func (m *Model) repairPageFocus() {
 		}
 	}
 	index := 0
-	if state.profile != "" {
-		index, _ = strconv.Atoi(strings.TrimPrefix(state.focus, "profile."))
-	}
-	if state.group != "" {
-		fmt.Sscanf(state.focus, "group.%d", &index)
-	}
+	fmt.Sscanf(state.focus, "group.%d", &index)
 	m.focus = "content"
 	if len(list) > 0 {
 		m.focus = list[min(max(0, index), len(list)-1)].ID
@@ -618,20 +696,21 @@ func (m *Model) cycleFocus(delta int) {
 		m.applyProviderFrame(frame, nil)
 		return
 	}
-	targets := m.focusTargets()
+	targets, body := m.tabTargets()
 	if len(targets) == 0 {
 		return
 	}
-	current := -1
-	for i, r := range targets {
-		if r.ID == m.focus {
-			current = i
-			break
+	current := slices.IndexFunc(targets, func(r layout.Region) bool { return r.ID == m.focus })
+	// Starting a job removes disabled toolbar actions. Traverse from their
+	// place immediately after the address field, not the end of the library.
+	if current < 0 && m.page == "profiles" && m.busy && (m.focus == "profiles.add" || m.focus == "profiles.create") {
+		current = slices.IndexFunc(targets, func(r layout.Region) bool { return r.ID == "profiles.url" })
+		if current >= 0 && delta < 0 {
+			current++
 		}
 	}
-	current = (current + delta + len(targets)) % len(targets)
 	previous := m.focus
-	m.focus = targets[current].ID
+	m.focus = targets[components.NextFocusIndex(current, len(targets), delta < 0)].ID
 	if !m.inlineInputActive() {
 		m.blurInlineInput()
 	}
@@ -640,9 +719,6 @@ func (m *Model) cycleFocus(delta int) {
 	}
 	if strings.HasPrefix(m.focus, "notification.") && !strings.HasPrefix(previous, "notification.") {
 		m.notification.restoreFocus = previous
-	}
-	if m.page == "profiles" {
-		m.focusProfileControl(m.focus)
 	}
 	if m.focus == "profiles.url" {
 		m.profilesUI.Editing = true
@@ -655,7 +731,11 @@ func (m *Model) cycleFocus(delta int) {
 		m.reconcileConnections()
 	}
 	if m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") {
-		for _, target := range m.contentTargets() {
+		// Focus can change search bars and list geometry on other pages.
+		if m.page != "profiles" && m.page != "settings" {
+			body = m.contentTargets()
+		}
+		for _, target := range body {
 			if target.ID == m.focus {
 				m.revealBodyTarget(target)
 				break

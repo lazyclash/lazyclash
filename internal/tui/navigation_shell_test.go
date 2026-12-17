@@ -55,7 +55,7 @@ func TestNavigationShellTextInputsOwnQuestionMarks(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: page == "profiles"}})
 			m.page = page
 			if page == "profiles" {
-				m.focus = "profiles.url"
+				m, _ = update(m, key("a"))
 			} else {
 				m, _ = update(m, key("/"))
 			}

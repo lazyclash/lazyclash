@@ -15,6 +15,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -117,7 +118,7 @@ func runtimeLineNumbers(digits, selectedLine int, surface string) viewport.Gutte
 		}
 		mark, ink := "│", theme.Muted
 		if g.Index == selectedLine {
-			mark, ink = "›", theme.Focus
+			mark, ink = components.IconFocus, theme.Focus
 		}
 		return theme.Render(fmt.Sprintf("%*d %s ", digits, g.Index+1, mark), ink, surface, false)
 	}

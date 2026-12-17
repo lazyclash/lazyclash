@@ -64,7 +64,11 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 						body = m.screen
 					}
 					plain := ansi.Strip(body)
-					if !strings.Contains(plain, item.title) || !strings.Contains(plain, item.value) {
+					title := item.title
+					if m.page == "logs" && m.width == 40 {
+						title = m.tr("navigation.logs.search")
+					}
+					if !strings.Contains(plain, title) || !strings.Contains(plain, item.value) {
 						t.Fatalf("%s/%s at %v lost translated title or original data:\n%s", language.code, m.page, size, plain)
 					}
 					m.layout()

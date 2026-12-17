@@ -6,11 +6,13 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/about"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
@@ -18,7 +20,39 @@ import (
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
+// Foreground preferences use the active job. Key hints can save concurrently
+// and track their own generation.
+type preferenceSaved interface {
+	preferenceJobID() uint64
+	applyPreference(*Model) tea.Cmd
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, tick := msg.(about.Tick); tick || m.about != nil {
+		if handled, cmd := m.updateAbout(msg); handled {
+			return m, cmd
+		}
+	}
+	if tick, ok := msg.(switchTick); ok {
+		cmd := m.advanceSwitchMotion(tick)
+		return m, cmd
+	}
+	if tick, ok := msg.(arrivalTick); ok {
+		cmd := m.advanceArrival(tick)
+		return m, cmd
+	}
+	if m.arrivalInput(msg) {
+		return m, nil
+	}
+	if tick, ok := msg.(installSceneTick); ok {
+		cmd := m.advanceInstallScene(tick)
+		return m, cmd
+	}
+	if batch, ok := msg.(runtimeResultMsg); ok && m.backgroundLogBatch(batch) {
+		next := m.acceptRuntime(batch)
+		return m, tea.Batch(next, m.syncNotificationTimers(time.Now()))
+	}
+	m.profileDialogs.detachEditors()
 	// The terminal owns copying. Handle only Ctrl+C that reaches LazyClash,
 	// before ordinary input can end a selection or a clipboard request.
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+c" {
@@ -52,7 +86,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if mouse, ok := msg.(tea.MouseMsg); ok && m.page == "overview" && (m.form == "" || m.form == "website-list") {
 		wasDragging := m.overview.Dragging()
-		if handled, cmd := m.overviewWebsiteDragMouse(mouse); handled {
+		handled, cmd := m.overviewWebsiteDragMouse(mouse)
+		_, motion := mouse.(tea.MouseMotionMsg)
+		if (handled || motion) && wasDragging && !m.overview.Dragging() && m.scene.waking {
+			// The drop has now been resolved against the original coordinates.
+			m.scene.waking = false
+			m.syncInstallScene()
+		}
+		if handled {
 			m.layout()
 			return m, cmd
 		}
@@ -83,7 +124,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.renderLayout()
 		return m, m.syncNotificationTimers(time.Now())
+	case *tooltipFocusMsg:
+		if !m.tooltip.showFocused(v, m.tooltipFocus()) {
+			return m, nil
+		}
+		m.renderLayout()
+		return m, m.syncNotificationTimers(time.Now())
+	case tea.FocusMsg:
+		m.scene.blurred = false
 	case tea.BlurMsg:
+		m.scene.blurred = true
+		m.switchMotion = switchMotion{}
 		m.overview.CancelDrag()
 		m.cancelProfileDrag()
 		if strings.HasPrefix(m.hover, overview.WebsiteDragPrefix) {
@@ -101,6 +152,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.acceptCustomization(v)
 	case workspaceLocalDiff:
 		m.acceptWorkspaceLocalDiff(v)
+	case lingerAuthorizationMsg:
+		cmd = m.finishLingerAuthorization(v)
+	case tunAuthorizationMsg:
+		cmd = m.finishTUNAuthorization(v)
 	case profileEditorOpenedMsg:
 		cmd = m.acceptProfileEditor(v)
 	case overrideEditorPreparedMsg:
@@ -117,52 +172,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(m.applyProxyFrame(frame), cmd)
 	case proxies.TestCanceledExpired:
 		m.proxies.ExpireCanceledTest(v)
-	case keyHintsSavedMsg:
-		cmd = m.acceptKeyHintsSaved(v)
-	case startPageSavedMsg:
-		if !m.finishJob(v.id) {
+	case keyHintsProgressMsg:
+		if !m.keyHints.pending || m.keyHints.generation != v.generation {
 			return m, nil
 		}
-		m.finishStartPageSave(v)
+		m.keyHints.showPending = true
+	case keyHintsSavedMsg:
+		cmd = m.acceptKeyHintsSaved(v)
+	case preferenceSaved:
+		if !m.finishJob(v.preferenceJobID()) {
+			return m, nil
+		}
+		cmd = v.applyPreference(&m)
 		if m.quitting && !m.keyHints.pending {
 			return m, tea.Quit
 		}
-	case clientSettingSaved:
-		if !m.finishJob(v.id) {
-			return m, nil
-		}
-		m.acceptClientSetting(v)
-		if m.quitting && !m.keyHints.pending {
+	case clientInstalled:
+		m.finishClientInstall(v)
+		if m.quitting && !m.busy && !m.keyHints.pending {
 			return m, tea.Quit
 		}
 	case clientUpdateResult:
 		m.acceptClientUpdate(v)
-	case themeSavedMsg:
-		if !m.finishJob(v.id) {
-			return m, nil
-		}
-		cmd = m.finishThemeSave(v)
-		if m.quitting && !m.keyHints.pending {
-			return m, tea.Quit
-		}
 	case notificationExpiredMsg:
 		m.expireNotification(v)
-	case editorPreferenceSavedMsg:
-		if !m.finishJob(v.id) {
-			return m, nil
-		}
-		m.finishEditorPreferenceSave(v)
-		if m.quitting && !m.keyHints.pending {
-			return m, tea.Quit
-		}
-	case languageSavedMsg:
-		if !m.finishJob(v.id) {
-			return m, nil
-		}
-		m.finishLanguageSave(v)
-		if m.quitting && !m.keyHints.pending {
-			return m, tea.Quit
-		}
 	case portsMsg:
 		if v.id != m.id || !m.ports.open {
 			return m, nil
@@ -180,8 +213,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.ColorProfileMsg:
 		m.colorProfile = v.Profile
 		m.logoIntro.colored = true
-	case tea.EnvMsg:
-		return m, querySSHSynchronizedOutput(v)
+	case tea.ImageSupportMsg, tea.ModeReportMsg, tea.EnvMsg, uv.UnknownOscEvent, uv.UnknownApcEvent, uv.PrimaryDeviceAttributesEvent:
+		cmd = m.updateSwitchCapabilities(v)
+		return m, cmd
 	case tea.BackgroundColorMsg:
 		if v.Color != nil && m.theme == preferences.ThemeAuto {
 			m.terminalLight = !v.IsDark()
@@ -228,7 +262,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if customDocumentSaved {
-			cmd = tea.Batch(cmd, m.refreshCustomizationDocument())
+			cmd = tea.Batch(cmd, m.refreshCustomizationDocument(v.err))
 		}
 	case wizardMsg:
 		if !m.finishJob(v.id) {
@@ -249,7 +283,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case nextProgressMsg:
-		cmd = m.advanceInstallProgress(v)
+		if m.job == "client-install" && v.id == m.id && v.ctx.Err() == nil {
+			m.clientUpdate.detail = m.tr("client_update.progress", float64(v.progress.Downloaded)/(1<<20))
+			if v.progress.Stage == "verify" {
+				m.clientUpdate.detail = m.tr("client_update.verify")
+			}
+			cmd = waitProgress(v.ctx, v.updates)
+		} else {
+			cmd = m.advanceInstallProgress(v)
+		}
 	case spinner.TickMsg:
 		if v.ID == m.probeSpinner.ID() {
 			if m.probeSpinnerVisible() {
@@ -262,6 +304,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.busy {
 			m.spinner, cmd = m.spinner.Update(v)
+			if cmd != nil {
+				m.advanceTransferScene()
+			}
 		}
 	case logoPulseMsg:
 		cmd = m.advanceLogoPulse(v)
@@ -305,6 +350,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		cmd = m.forwardTextInput(msg)
 	}
+	if m.about != nil {
+		switch msg.(type) {
+		case tea.WindowSizeMsg, tea.BlurMsg, tea.FocusMsg, tea.ColorProfileMsg:
+			_, animation := m.about.Handle(msg)
+			cmd = tea.Batch(cmd, animation)
+		}
+	}
 	if m.ctrlQuit.waiting && !m.busy && !m.keyHints.pending {
 		exit := m.ctrlCWorkSettled()
 		if m.quitting {
@@ -347,17 +399,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stopLogoIntro()
 		m.tooltip.dismiss()
 	}
+	if m.scene.waking {
+		// Route input against the geometry actually displayed, then dismiss
+		// the stretch without consuming the user's gesture.
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg, tea.BlurMsg, tea.ColorProfileMsg:
+			m.scene.waking = false
+		}
+		if m.page != previousPage || m.inputLayer() != layerPage || m.snapshotStale || !installedCoreRunning(m.snapshot) {
+			m.scene.waking = false
+		}
+	}
 	if m.overview.Dragging() && (!m.websiteInteractionsAvailable() || m.menu.IsOpen()) {
 		m.overview.CancelDrag()
 	}
 	if m.profilesUI.Drag.Active() && !m.profileDragAvailable() {
 		m.cancelProfileDrag()
 	}
+	var focusRequest string
 	if key, ok := msg.(tea.KeyPressMsg); ok && m.tooltipFocus() != initialFocus {
 		switch key.String() {
 		case "tab", "shift+tab", "left", "right", "up", "down", "h", "j", "k", "l", "home", "end", "pgup", "pgdown":
-			m.tooltip.dismiss()
-			m.tooltip.focusRequest = m.tooltipFocus()
+			m.tooltip.leaveIcon()
+			focusRequest = m.tooltipFocus()
 		}
 	}
 	if !wasProbeVisible && m.probeSpinnerVisible() {
@@ -366,11 +430,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, m.probeSpinner.Tick)
 	}
 	cmd = tea.Batch(cmd, m.loadWorkspaceLocalDiff())
+	m.prepareArrival()
 	m.layout()
+	if focusRequest != "" && focusRequest == m.tooltipFocus() {
+		cmd = tea.Batch(cmd, m.tooltip.delayFocus(focusRequest))
+	}
+	if animation := m.syncSwitchMotion(); animation != nil {
+		cmd = tea.Batch(cmd, animation)
+	}
+	arrival := m.syncArrival()
 	intro := m.syncLogoIntro()
+	scene := m.syncInstallScene()
 	timers := m.syncNotificationTimers(time.Now())
-	if inline != nil || timers != nil || completion != nil || next != nil || nextRules != nil || nextProviders != nil || intro != nil || nextProxies != nil {
-		return m, tea.Batch(cmd, inline, timers, completion, next, nextRules, nextProviders, intro, nextProxies)
+	if inline != nil || timers != nil || completion != nil || next != nil || nextRules != nil || nextProviders != nil || intro != nil || nextProxies != nil || scene != nil || arrival != nil {
+		return m, tea.Batch(cmd, inline, timers, completion, next, nextRules, nextProviders, intro, nextProxies, scene, arrival)
 	}
 	return m, cmd
 }

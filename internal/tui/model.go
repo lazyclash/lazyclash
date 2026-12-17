@@ -19,7 +19,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/about"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
@@ -61,29 +63,38 @@ type Model struct {
 	messageTransient      bool
 	messageInformational  bool
 	page, focus, hover    string
+	pagePointer           components.PointerFocus
+	dialogPointer         components.PointerFocus
 	tooltip               tooltipState
 	scroll, total         int
 	logoFrame             int
 	logoGeneration        uint64
+	arrival               installArrival
 	logoIntro             logoIntroState
+	scene                 installScene
+	about                 *about.Model
 	sidebarOpen           bool
 	sidebar               sidebarState
 	keyHints              keyHintsState
 	pageViews             map[string]pageViewState
 	form, name            string
-	inputFocus            string // The single-field dialog owns focus while its page keeps the opener.
+	inputFocus            string // The dialog owns focus while its page keeps the opener.
 	overview              overview.Model
 	websiteMenu           preferences.Website
 	websiteEditor         websiteEditorState
 	websiteList           *websiteListState
+	lingerFocus           string
 	tunFocus              string
+	tunConfirm            tunConfirmation
 	settings              settingspage.Model
-	clientSetting         preferences.ClientSetting
+	numberSave            *pendingNumberSave
+	clientSetting         clientPreferenceDraft
 	clientUpdate          clientUpdateState
 	profilesUI            profilepage.Model
 	profileDialogs        profileDialogs
 	proxies               proxies.Model
 	menu                  components.Menu
+	routeMembers          *routeMemberMenu
 	input                 textinput.Model
 	paths                 pathCompletion
 	spinner               spinner.Model
@@ -93,6 +104,9 @@ type Model struct {
 	screen                string
 	colorProfile          colorprofile.Profile
 	noColor               bool
+	switchGlyphs          switchGlyphs
+	switchGraphics        switchGraphics
+	switchMotion          switchMotion
 	statusGeneration      uint64
 	statusCancel          context.CancelFunc
 	wizard                wizardState
@@ -100,6 +114,7 @@ type Model struct {
 	runtime               runtimeState
 	connections           connectionsState
 	rules                 rulepage.Model
+	ruleOrigin            *ruleOrigin
 	providersOpen         bool
 	providers             providers.Model
 	logs                  logs.Model
@@ -144,7 +159,6 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	m.wizard.cfg = prefs.Network.Normalized()
 	m.wizard.draft = m.wizard.cfg
 	m.profilesUI = profilepage.New(m.locale)
-	m.profileDialogs.fields = newProfileCreateState()
 	m.message = m.tr("model.loading")
 	m.connections = newConnectionsState(m.locale)
 	m.rules = rulepage.New(m.locale)
@@ -153,6 +167,9 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	env := theme.ColorEnvironment(os.Environ())
 	m.colorProfile = theme.Profile(env, colorprofile.Env(env))
 	m.noColor = env.Getenv("NO_COLOR") != ""
+	if m.page == "overview" && !m.noColor && err == nil && !prefs.HasRun {
+		m.arrival = installArrival{phase: arrivalPending, returning: prefs.GuideDismissed}
+	}
 	m.prepareNotification("refresh", "")
 	m.syncNotification()
 	m.layout()
@@ -162,8 +179,9 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 func Run(ctx context.Context, backend Backend, websites websiteStore, languages ...string) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	last, err := tea.NewProgram(New(runCtx, backend, websites, languages...),
-		tea.WithEnvironment(theme.ColorEnvironment(os.Environ())), tea.WithoutSignalHandler()).Run()
+	last, err := terminal.NewProgram(New(runCtx, backend, websites, languages...), os.Stdout,
+		tea.WithEnvironment(theme.ColorEnvironment(os.Environ())), tea.WithFilter(filterImageSize),
+		tea.WithFPS(switchImageFPS), tea.WithoutSignalHandler()).Run()
 	cancel()
 	if m, ok := last.(Model); ok {
 		m.proxies.WaitForTests()

@@ -27,6 +27,7 @@ func TestSevenPageKeysDoNotEscapeInputs(t *testing.T) {
 				m.openForm()
 			case "wizard":
 				m.openWizard(true)
+				m.layout()
 			case "connection-search":
 				m.page = "connections"
 				m.focusConnectionSearch()

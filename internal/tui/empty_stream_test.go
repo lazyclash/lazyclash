@@ -38,24 +38,24 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 				m.connections.search.SetValue("missing")
 			}},
 			{"filtered-empty", "connections.empty", "", func(m *Model) { m.connections.search.SetValue("missing") }},
-			{"uninstalled", "connections.core_idle", "", func(m *Model) {
+			{"uninstalled", "runtime.status.not_installed", "card.install", func(m *Model) {
 				m.snapshot.Installed = false
 			}},
-			{"stopped", "connections.core_idle", "", func(m *Model) {
+			{"stopped", "runtime.status.stopped", "core.start", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 			}},
-			{"filtered-stopped", "connections.core_idle", "", func(m *Model) {
+			{"filtered-stopped", "runtime.status.stopped", "core.start", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.runtime.snapshot.State, m.runtime.snapshot.Connections = "stopped", nil
 				m.connections.search.SetValue("missing")
 			}},
-			{"filtered-uninstalled", "connections.core_idle", "", func(m *Model) {
+			{"filtered-uninstalled", "runtime.status.not_installed", "card.install", func(m *Model) {
 				m.snapshot.Installed = false
 				m.connections.search.SetValue("missing")
 			}},
 			{"invalid-regex-stopped", "connections.invalid_regex", "conn.reset-filter", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
-				m.connections.regex = true
+				m.connections.Regex = true
 				m.connections.search.SetValue("[")
 			}},
 			{"failed-service", "runtime.status.failed", "core.start", func(m *Model) {
@@ -75,7 +75,7 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 				m.connections.search.SetValue("missing")
 			}},
 			{"invalid-regex-archive", "connections.invalid_regex", "conn.reset-filter", func(m *Model) {
-				m.connections.closedView, m.connections.regex = true, true
+				m.connections.closedView, m.connections.Regex = true, true
 				m.connections.search.SetValue("[")
 			}},
 		} {
@@ -119,7 +119,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 				m.logs.Append(controller.LogEntry{Level: "info", Message: "retained entry"})
 			}},
 			{"reconnecting", "logs.reconnecting", "", func(m *Model) { m.logs.StartReconnect(nil) }},
-			{"stopped", "logs.core_idle", "", func(m *Model) {
+			{"stopped", "runtime.status.stopped", "", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.logs.StartReconnect(errors.New("old stream failure"))
 				setLogQuery(m, "missing")
@@ -293,6 +293,49 @@ func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) 
 	}
 }
 
+func TestLivePageRecoveryLeavesSearchWithoutClearingTheQuery(t *testing.T) {
+	for _, page := range []string{"connections", "rules", "logs"} {
+		for _, action := range []string{"core.start", "snapshot.retry", "card.install"} {
+			t.Run(page+"/"+action, func(t *testing.T) {
+				m := emptyStreamModel(t, i18n.English, page)
+				m.width, m.height = 80, 24
+				m.snapshot.Installed = action != "card.install"
+				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
+				if action == "snapshot.retry" {
+					m.snapshot.Service.State, m.snapshot.ServiceError = "unknown", "unavailable"
+				}
+				m.runtime.snapshot.State, m.runtime.snapshot.Connections = "stopped", nil
+				m.rules.Snapshot.State, m.rules.Received = "stopped", true
+				m.enterContent()
+				m.layout()
+				m, _ = update(m, key("/"))
+				m, _ = update(m, key("z"))
+				m, _ = click(m, findTarget(t, m, action))
+				if m.rules.Editing || m.connections.editing || m.logs.Editing() ||
+					m.rules.Search.Value()+m.connections.search.Value()+m.logs.Filters().Query != "z" {
+					t.Fatal("recovery left a hidden editor active or lost the search")
+				}
+				if action == "card.install" {
+					if m.page != "overview" {
+						t.Fatal("installation did not open")
+					}
+					return
+				}
+				if !m.busy {
+					t.Fatal("recovery did not start")
+				}
+				fresh := m.snapshot
+				fresh.Service.State, fresh.Service.Active, fresh.ServiceError = "active", true, ""
+				m, _ = update(m, resultMsg{id: m.id, snapshot: fresh, hasSnapshot: true, actionSucceeded: true})
+				m, _ = update(m, key("7"))
+				if m.page != "settings" {
+					t.Fatalf("page shortcut intercepted after recovery, focus=%s", m.focus)
+				}
+			})
+		}
+	}
+}
+
 func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing.T) {
 	for _, page := range []string{"connections", "logs"} {
 		for _, size := range [][2]int{{80, 24}, {60, 18}} {
@@ -350,7 +393,7 @@ func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing
 
 func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, size := range [][2]int{{60, 9}, {40, 9}} {
+		for _, size := range [][2]int{{60, 9}, {40, 9}, {40, 7}} {
 			for _, condition := range []string{"filter", "failure", "initial-failure", "stopped"} {
 				t.Run(language+"/"+condition, func(t *testing.T) {
 					m := emptyStreamModel(t, language, "connections")
@@ -376,13 +419,14 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 					}
 					m.layout()
 					o := m.dashboardOptions()
-					if o.BodyTopRows != 0 {
-						t.Fatal("test did not exercise the inline toolbar")
+					pinned := size == [2]int{40, 9} && condition != "filter"
+					if (o.BodyTopRows != 0) != pinned {
+						t.Fatalf("toolbar height at %v = %d, want pinned=%t", size, o.BodyTopRows, pinned)
 					}
 					g := dashboardGeometry(o)
 					bar := m.connectionsToolbar(g.width, m.connectionToolbarRows(g.width))
 					body, _ := m.connectionsBody(g.width)
-					if !strings.HasPrefix(body, strings.Join(bar.Lines, "\n")) {
+					if !pinned && !strings.HasPrefix(body, strings.Join(bar.Lines, "\n")) {
 						t.Fatal("making room for an empty state truncated the toolbar")
 					}
 					state := m.connectionsEmptyState()

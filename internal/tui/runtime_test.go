@@ -357,3 +357,54 @@ func TestNewerLiveStatusAcceptsVersionFromSameProcessSnapshot(t *testing.T) {
 		t.Fatalf("full snapshot version was discarded: snapshot=%q stream=%q", m.snapshot.RunningVersion, m.runtime.snapshot.RunningVersion)
 	}
 }
+
+func TestRuntimeTUNObservationBelongsToOneProcessAndGeneration(t *testing.T) {
+	for _, change := range []string{"same", "PID", "start", "restarts", "generation", "unknown generation", "unavailable", "stopped", "stream ended"} {
+		t.Run(change, func(t *testing.T) {
+			m := runtimeModel(t, hostTUNBackend())
+			m.snapshot.ServiceObservedAt = time.Now().Add(-time.Second)
+			m.snapshot.Service.PID, m.snapshot.Service.StartTimestampMonotonic = 123, 12
+			m.snapshot.Generation = "first"
+			on := true
+			m.snapshot.TUN, m.snapshot.TUNActual, m.snapshot.TUNError = true, &on, "test routing error"
+			before := m.snapshot
+			current := app.RuntimeSnapshot{State: "ready", Service: before.Service, Generation: before.Generation}
+			switch change {
+			case "PID":
+				current.Service.PID++
+			case "start":
+				current.Service.StartTimestampMonotonic++
+			case "restarts":
+				current.Service.Restarts++
+			case "generation":
+				current.Generation = "second"
+			case "unknown generation":
+				current.Generation = ""
+			case "unavailable":
+				current.State = "unavailable"
+			case "stopped":
+				current.State, current.Service.State, current.Service.Active = "stopped", "inactive", false
+			}
+			if change == "stream ended" {
+				m.syncRuntime()
+				m.acceptRuntimeEnded(runtimeEndedMsg{generation: m.runtime.generation})
+			} else {
+				m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, Snapshot: current})
+			}
+			check := func(phase string) {
+				t.Helper()
+				if (m.snapshot.TUNActual != nil) != (change == "same") || (m.snapshot.TUNError != "") != (change == "same") || !m.snapshot.TUN {
+					t.Fatalf("%s: stale or missing TUN observation: actual=%v error=%q saved=%v", phase, m.snapshot.TUNActual, m.snapshot.TUNError, m.snapshot.TUN)
+				}
+			}
+			check("event")
+			m.adoptSnapshot(before)
+			check("late snapshot")
+			before.TUNError = ""
+			m.notification.operation.Key = "tun"
+			if _, warn := m.controlCompletion(resultMsg{snapshot: before}); warn != (change != "same") {
+				t.Fatal("notification did not distinguish stale and current TUN state")
+			}
+		})
+	}
+}

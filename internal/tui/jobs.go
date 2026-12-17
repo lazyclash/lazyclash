@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -22,9 +21,9 @@ type resultMsg struct {
 	// actionSucceeded tracks the mutation separately from the following read.
 	// A refresh failure must not leave a committed creation ready to submit again.
 	actionSucceeded   bool
+	firstStart        bool // A start was actually requested before any prior run.
 	savedProfile      *app.ProfileSaveResult
 	completedImport   *app.ProfileSaveResult
-	keepAliveReview   *keepAliveReview
 	previousProfile   string
 	err               error
 	success           string
@@ -137,9 +136,7 @@ func (m *Model) beginAction(label string, work func(context.Context) resultMsg, 
 			// or a full state refresh can hold up the import feedback.
 			return result
 		}
-		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
-		defer cancel()
-		result.snapshot, result.snapshotErr = backend.Snapshot(refreshCtx)
+		result.snapshot, result.snapshotErr = snapshotAfterAction(ctx, backend)
 		result.hasSnapshot = result.snapshotErr == nil
 		if result.snapshotErr != nil {
 			result.err = errors.Join(result.err, diagnostic.New("diagnostic.refresh_state", "refresh current state: %w", result.snapshotErr))
@@ -192,11 +189,24 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		}
 	}
 	startCancelled := m.opCtx != nil && m.opCtx.Err() != nil
-	if !m.snapshotReady && v.snapshotErr != nil {
-		m.snapshotReadError = v.snapshotErr
+	if v.snapshotErr != nil && (!m.snapshotReady || m.listsStale() || m.notification.operation.Key != "refresh") {
+		m.listRefreshFailed(v.snapshotErr)
 	}
 	if m.cancel != nil {
 		m.cancel()
+	}
+	switchID := m.notification.operation.Key
+	switch switchID {
+	case "terminal-proxy":
+		switchID = "terminal.toggle"
+	case "system-proxy:enable", "system-proxy:disable":
+		switchID = "system.toggle"
+	case "tun":
+		switchID = "tun.toggle"
+	}
+	var wasOn, watchSwitch bool
+	if m.busy && m.job == "action" && v.hasSnapshot {
+		wasOn, watchSwitch = m.observedPageSwitch(switchID)
 	}
 	m.busy = false
 	m.job = ""
@@ -209,6 +219,13 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	m.proxies.PendingGroup, m.proxies.PendingNode = "", ""
 	if v.hasSnapshot {
 		m.adoptSnapshot(v.snapshot)
+		// Even a failed write can publish a change. Compare the observations
+		// after merging newer runtime data, independently of the write error.
+		if watchSwitch {
+			if on, known := m.observedPageSwitch(switchID); known && on != wasOn {
+				m.animateSwitch(switchID, on)
+			}
+		}
 	}
 	m.finishProfileInput(v)
 	m.messageInformational = false
@@ -219,7 +236,7 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		if !v.hasSnapshot && m.notification.operation.Key != "refresh" && m.snapshotReady {
 			m.markOperationStateUnknown()
 		}
-		m.failure = m.localizeError(v.err)
+		m.failure = m.actionFailure(v)
 		m.message = m.tr("model.failed")
 		if v.success != "" && !v.transient {
 			// The mutation may have committed even when the subsequent observation failed.
@@ -248,19 +265,22 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		m.messageTransient = v.transient
 		m.failure = ""
 	}
-	if v.err == nil && v.keepAliveReview != nil {
-		m.reviewKeepAliveChange(v.keepAliveReview, startCancelled)
-	}
 	m.finishProfileSelection(v)
 	m.finishImportFailure(v)
 	if !m.handleStartPortResult(v, startCancelled) {
 		m.finishInstallStart(v)
+		if v.firstStart && !startCancelled {
+			m.confirmFirstStart(v)
+		}
 	}
 	if m.quitting && !m.keyHints.pending {
 		return tea.Quit, true
 	}
 	if v.savedProfile != nil {
 		return m.finishProfileSave(*v.savedProfile, startCancelled), false
+	}
+	if m.numberSave != nil {
+		return m.finishCoreNumber(v), false
 	}
 	return nil, false
 }

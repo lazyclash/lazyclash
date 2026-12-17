@@ -3,18 +3,16 @@ package tui
 import (
 	"strings"
 
-	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	var cmd tea.Cmd
 	m.notification.pointerID = 0
-	if m.page == "settings" || m.page == "overview" || m.tooltip.pointer.ID != "" {
+	if m.page == "settings" || m.page == "overview" || m.providersOpen || m.form == customizationForm || m.form == "profile-settings" || m.tooltip.pointer.ID != "" {
 		m.hover = ""
 	}
 	key := v.String()
@@ -41,77 +39,139 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 			}
 			return cmd, false
 		}
-	} else if key == "enter" || key == "space" || key == " " {
+	} else if shortcuts.Activate.Matches(v) {
 		m.tooltip.dismiss()
 	}
-	if m.settings.Number.ID != "" {
+	layer := m.inputLayer()
+	if layer == layerMenu {
+		if input, handled := m.menu.SearchKey(v); handled {
+			return input, false
+		}
+		// Let the owner restore the trigger first. A single Tab then follows
+		// the same page or dialog order as it would on the closed field.
+		traverse := m.menu.HasSelect() && (shortcuts.Next.Matches(v) || shortcuts.Previous.Matches(v))
+		result := m.menu.Key(v)
+		cmd = m.applyMenuResult(result)
+		if !traverse || !result.Closed {
+			return cmd, false
+		}
+		layer = m.inputLayer()
+	}
+	// A resize notice replaces the dialog controls. Only allow dismissal.
+	if m.hiddenDialog(layer) && key != "esc" {
+		return nil, false
+	}
+	// A menu handles its own keys above. Only a key passed on to its
+	// owner (for example Tab) should reveal that owner's focus.
+	switch layer {
+	case layerPage, layerDrawer:
+		switch key {
+		case "tab", "shift+tab", "enter", " ", "space", "up", "down", "left", "right", "h", "j", "k", "l", "home", "end", "pgup", "pgdown":
+			m.pagePointer = ""
+		}
+	case layerPorts:
+		if !m.ports.access.bindMenu.open || shortcuts.Next.Matches(v) || shortcuts.Previous.Matches(v) {
+			m.ports.pointerFocus = ""
+		}
+	case layerWizard, layerProviders, layerForm, layerConnection:
+		m.dialogPointer = ""
+	}
+	switch layer {
+	case layerNumber:
 		return m.updateCoreNumber(v), false
-	}
-	if m.providersOpen {
+	case layerProviders:
 		frame := m.providerFrame()
-		cmd = m.applyProviderFrame(frame, frame.Key(v))
-		return cmd, false
-	}
-	if m.menu.IsOpen() {
-		return m.applyMenuResult(m.menu.Key(v)), false
-	}
-	if m.ports.open {
+		return m.applyProviderFrame(frame, frame.Key(v)), false
+	case layerPorts:
 		return m.portsKey(v), false
-	}
-	// A size notice replaces the dialog controls. Keep Escape available
-	// without letting an invisible button receive focus or activation.
-	if (m.wizard.open || m.wizard.networkOpen || m.form != "") && len(m.targets) == 0 && key != "esc" {
-		return cmd, false
-	}
-	if m.wizard.open || m.wizard.networkOpen {
+	case layerWizard:
 		return m.wizardKey(v), false
-	}
-	if m.notification.panel.open {
+	case layerNotice:
 		m.notificationAction(m.notification.panel.key(v))
-		return cmd, false
-	}
-	if m.form != "" {
+		return nil, false
+	case layerForm:
 		return m.formKey(v), false
-	}
-	if handled, next := m.inlineInstallKey(v); handled {
-		return next, false
-	}
-	if handled, next := m.profileURLKey(v); handled {
-		return next, false
-	}
-	if m.page == "connections" && m.connections.editing {
-		return m.connectionSearchKey(v), false
-	}
-	if m.page == "proxies" && m.proxies.Editing {
-		return m.proxySearchKey(v), false
-	}
-	if m.page == "rules" && m.rules.Editing {
-		return m.applyRuleAction(m.rulesView().SearchKey(v)), false
-	}
-	if m.page == "logs" && m.logs.Editing() {
-		return m.applyLogs(m.logs.SearchKey(v, m.focus)), false
-	}
-	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
+	case layerConnection:
 		_, cmd = m.connectionKey(v)
 		return cmd, false
+	case layerPage:
+		if handled, next := m.editorKey(v); handled {
+			return next, false
+		}
+	case layerDrawer:
+		// The drawer shares navigation keys with the permanent sidebar.
+	default:
+		return nil, false
 	}
-	if bubbleskey.Matches(v, toggleKeyHintsKey) {
+	return m.pageKey(v)
+}
+
+func (m *Model) editorKey(v tea.KeyPressMsg) (bool, tea.Cmd) {
+	switch {
+	case m.page == "overview":
+		return m.inlineInstallKey(v)
+	case m.page == "profiles":
+		return m.profileURLKey(v)
+	case m.page == "connections" && m.connections.editing:
+		return true, m.connectionSearchKey(v)
+	case m.page == "proxies" && m.proxies.Editing:
+		return true, m.proxySearchKey(v)
+	case m.page == "rules" && m.rules.Editing:
+		return true, m.applyRuleAction(m.rulesView().SearchKey(v))
+	case m.page == "logs" && m.logs.Editing():
+		return true, m.applyLogs(m.logs.SearchKey(v, m.focus))
+	}
+	return false, nil
+}
+
+// Only page navigation or activation reveals keyboard focus. A key handled
+// by a confirmation dialog must leave the opener's focus appearance alone.
+func (m *Model) showPageKeyboardFocus() {
+	m.pagePointer = ""
+	m.settings.PointerFocus = false
+}
+
+func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
+	var cmd tea.Cmd
+	key := v.String()
+	// A held Tab must not navigate past a pending save before its result arrives.
+	if v.IsRepeat && m.numberSave != nil && (shortcuts.Next.Matches(v) || shortcuts.Previous.Matches(v)) {
+		return nil, false
+	}
+	// Editors have already consumed typed text, including a held g.
+	if v.IsRepeat && shortcuts.Refresh.Matches(v) {
+		return nil, false
+	}
+	if shortcuts.OpenAbout.Matches(v) && (m.focus == "menu" || strings.HasPrefix(m.focus, "nav.")) {
+		if !v.IsRepeat {
+			return m.openAbout(), false
+		}
+		return nil, false
+	}
+	if shortcuts.HideHints.Matches(v) {
 		if !v.IsRepeat {
 			cmd = m.activate("key-hints.toggle")
 		}
 		return cmd, false
 	}
-	// Editors and overlays above own their keys. Only page navigation or
-	// activation makes a mouse-focused settings control visibly focused.
 	switch key {
 	case "tab", "shift+tab", "enter", "space", " ":
-		m.settings.PointerFocus = false
+		m.showPageKeyboardFocus()
+	}
+	if m.revealBeforeActivation(v) {
+		return nil, false
+	}
+	if m.page == "settings" && !m.sidebarOpen && shortcuts.Search.Matches(v) {
+		if !v.IsRepeat {
+			m.openSettingsSections()
+		}
+		return nil, false
 	}
 	if m.websiteMenuKey(key) {
 		return cmd, false
 	}
 	if m.settingsTabNavigation(key) || m.settingsDirectionKey(key) || m.segmentNavigation(key) {
-		m.settings.PointerFocus = false
+		m.showPageKeyboardFocus()
 		return cmd, false
 	}
 	if key == "esc" && m.page == "profiles" && m.importingProfile() && !m.sidebarOpen &&
@@ -147,14 +207,14 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	}
 	if m.page == "proxies" && !m.sidebarOpen {
-		if key == "/" {
+		if shortcuts.Search.Matches(v) {
 			return m.focusProxySearch(), false
 		}
-		if v.Code == tea.KeyEscape && m.closeProxySearch() {
+		if shortcuts.Back.Matches(v) && m.closeProxySearch() {
 			return cmd, false
 		}
 	}
-	if key == "q" {
+	if shortcuts.Quit.Matches(v) {
 		cmd = m.requestQuit()
 		if cmd != nil {
 			return cmd, true
@@ -165,7 +225,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		return cmd, false
 	}
 	if m.navigationKey(v) {
-		m.settings.PointerFocus = false
+		m.showPageKeyboardFocus()
 		return cmd, false
 	}
 	if m.sidebarOpen {
@@ -181,7 +241,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	}
 	if key >= "1" && key <= "7" && len(key) == 1 {
-		m.settings.PointerFocus = false
+		m.showPageKeyboardFocus()
 		m.navigate(navPages()[int(key[0]-'1')])
 		return cmd, false
 	}
@@ -210,37 +270,26 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return cmd, false
 	}
-	if m.focus == "menu" && (key == "enter" || key == "space" || key == " ") {
+	if m.focus == "menu" && shortcuts.Activate.Matches(v) {
 		return m.activate("menu"), false
 	}
 	if m.busy {
-		if m.focus == settingspage.GeoID && (key == "enter" || key == "space" || key == " ") {
-			return m.manageGeo(), false
-		}
-		if (key == "enter" || key == "space" || key == " ") && (m.focus == "key-hints.toggle" || m.focus == "profiles.install" || m.focus == profilepage.CancelImportID) {
-			return m.activateControl(m.focus, &v), false
-		}
 		switch key {
-		case "up", "down", "left", "right", "j", "k", "h", "l", "home", "end", "pgup", "pgdown", "esc":
-			if handled, _ := m.proxyKey(v); handled {
-				return cmd, false
+		case "enter", "space", " ":
+			if m.pageActionAvailable(m.focus) {
+				return m.activateControl(m.focus, &v), false
 			}
-			if m.contentNavigationKey(v) {
-				return cmd, false
-			}
-			handled, next := m.listKey(v, key)
-			if !handled {
-				m.scrollContentKey(key)
-			}
-			return next, false
-		case "tab":
-			m.cycleFocus(1)
-		case "shift+tab":
-			m.cycleFocus(-1)
+			return nil, false
+		case "up", "down", "left", "right", "j", "k", "h", "l", "home", "end", "pgup", "pgdown", "esc", "tab", "shift+tab":
+			// Keep navigation available while a job owns the write path.
+		default:
+			return nil, false
 		}
-		return cmd, false
 	}
 	if m.page == "proxies" {
+		if shortcuts.ReturnRule.Matches(v) && m.ruleOrigin != nil {
+			return m.activateControl(returnRuleID, &v), false
+		}
 		if handled, next := m.proxyKey(v); handled {
 			return next, false
 		}
@@ -250,6 +299,12 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	if handled, next := m.listKey(v, key); handled {
 		return next, false
+	}
+	if shortcuts.Refresh.Matches(v) {
+		if m.page != "proxies" && m.page != "connections" && m.page != "logs" {
+			return m.refresh(), false
+		}
+		return nil, false
 	}
 	switch key {
 	case "c":
@@ -268,21 +323,12 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		} else {
 			cmd = m.openForm()
 		}
-	case "s", "x", "r":
-		if key != "r" || m.page != "proxies" && m.page != "overview" {
-			action := map[string]string{"s": "start", "x": "stop", "r": "restart"}[key]
-			cmd = m.serviceAction(action)
-		}
 	case "tab":
 		m.cycleFocus(1)
 	case "shift+tab":
 		m.cycleFocus(-1)
 	case "enter", "space", " ":
 		cmd = m.activateControl(m.focus, &v)
-	case "g", "ctrl+r":
-		if m.page != "proxies" && m.page != "connections" && m.page != "logs" {
-			cmd = m.refresh()
-		}
 	default:
 		m.scrollContentKey(key)
 	}
@@ -292,6 +338,9 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	switch m.form {
 	case clientUpdateForm:
+		if k.IsRepeat && shortcuts.Activate.Matches(k) {
+			return nil
+		}
 		return m.clientUpdateKey(k.String())
 	case "runtime-config":
 		return m.runtimeConfigKey(k)
@@ -306,9 +355,11 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	case "profile-delete":
 		return m.profileDeleteKey(k)
 	case "tun-confirm":
-		return m.tunConfirmationKey(k)
+		return m.confirmationKey(k, &m.tunFocus, "tun", m.tunConfirmationAction)
+	case lingerForm:
+		return m.confirmationKey(k, &m.lingerFocus, "linger", m.lingerConfirmationAction)
 	case "editor-preference", "source", clientPreferenceForm:
-		return m.singleInputKey(k)
+		return m.textFormKey(k)
 	}
 	_, cmd := m.profileCreateKey(k)
 	return cmd

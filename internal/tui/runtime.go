@@ -18,8 +18,9 @@ type runtimeState struct {
 	snapshot                  app.RuntimeSnapshot
 	history                   traffic.History
 	generation, instance      uint64
-	installation              string
-	processPID                int
+	source                    app.ConfigSource // Last ready heartbeat, independent of the full snapshot.
+	sourceAt                  time.Time
+	listsStale                bool
 	active, pending, received bool
 	refreshNeeded             bool
 	cancel                    context.CancelFunc
@@ -87,11 +88,10 @@ func (m *Model) syncRuntime() tea.Cmd {
 		m.stopRuntime()
 		return nil
 	}
+	if m.runtime.refreshNeeded && !m.busy && m.statusCancel == nil {
+		return m.refreshCoreStatus()
+	}
 	if m.runtime.active {
-		if m.runtime.refreshNeeded && !m.busy && m.statusCancel == nil {
-			m.runtime.refreshNeeded = false
-			return m.refreshCoreStatus()
-		}
 		return nil
 	}
 	if !m.snapshotReady {
@@ -174,6 +174,8 @@ func (m *Model) acceptRuntimeEnded(msg runtimeEndedMsg) tea.Cmd {
 	m.runtime.history.Observe(m.runtime.snapshot, now)
 	m.overview.PauseTraffic()
 	m.observeConnections(now)
+	clearTUNObservation(&m.snapshot)
+	m.runtime.observed[app.RuntimeStatus] = now
 	m.snapshot.APIError, m.snapshot.APIDiagnostic = err.Error(), err
 	m.logs.StartReconnect(err)
 	m.runtime.retryAt = now.Add(time.Second)
@@ -210,6 +212,23 @@ func waitRuntime(ctx context.Context, generation uint64, updates <-chan app.Runt
 	}
 }
 
+// A steady log stream only changes the hidden log buffer. Handshakes, errors,
+// mixed batches and pending lifecycle work still use normal reconciliation.
+func (m *Model) backgroundLogBatch(msg runtimeResultMsg) bool {
+	r := &m.runtime
+	if m.page == "logs" || !r.active || !r.received || r.pending || r.refreshNeeded ||
+		r.snapshot.State != "ready" || !m.logs.Feed().Live || m.quitting || m.ctrlQuit.waiting ||
+		m.ctx.Err() != nil || r.generation != msg.generation || len(msg.events) == 0 {
+		return false
+	}
+	for _, e := range msg.events {
+		if e.Source != app.RuntimeLogs || e.Instance != r.instance || e.Connected || e.Err != nil || e.Log == nil {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *Model) acceptRuntime(msg runtimeResultMsg) tea.Cmd {
 	if !m.runtime.active || msg.generation != m.runtime.generation {
 		return nil
@@ -220,10 +239,9 @@ func (m *Model) acceptRuntime(msg runtimeResultMsg) tea.Cmd {
 		if m.acceptRuntimeEvent(event) {
 			m.runtime.refreshNeeded = true
 		}
-		if m.runtime.refreshNeeded && !m.busy && m.statusCancel == nil {
-			m.runtime.refreshNeeded = false
-			refresh = m.refreshCoreStatus()
-		}
+	}
+	if m.runtime.refreshNeeded && !m.busy && m.statusCancel == nil {
+		refresh = m.refreshCoreStatus()
 	}
 	return tea.Batch(waitRuntime(m.runtime.ctx, m.runtime.generation, m.runtime.updates), refresh, m.logs.RecoveryExpiry(previousRecovery))
 }
@@ -267,33 +285,22 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 	s := &m.runtime.snapshot
 	switch event.Source {
 	case app.RuntimeStatus:
-		if event.Installation != "" {
-			if m.runtime.installation != "" && m.runtime.installation != event.Installation {
-				m.runtime.history.Clear()
-			}
-			m.runtime.installation = event.Installation
-		}
-		if event.Snapshot.Service.PID > 0 {
-			if m.runtime.processPID > 0 && m.runtime.processPID != event.Snapshot.Service.PID {
-				m.runtime.history.Clear()
-			}
-			m.runtime.processPID = event.Snapshot.Service.PID
-		}
 		previous := *s
 		previousService := m.snapshot.Service
 		current := event.Snapshot
 		if event.Err != nil {
 			current = app.RuntimeSnapshot{State: "unavailable", Error: event.Err.Error(), Diagnostic: event.Err}
 		}
-		retainRunningVersion(&current, &m.snapshot)
+		reconcileRuntime(&current, &m.snapshot)
 		changed := event.Instance != m.runtime.instance
 		instanceChanged := changed && m.runtime.instance != 0
-		configurationChanged := current.Generation != "" && current.Generation != m.snapshot.Generation
-		if instanceChanged || configurationChanged {
-			m.proxies.StopTests()
-			m.proxies.InvalidateDirectory(true)
-		}
 		idle := current.State == "stopped" || current.State == "uninstalled"
+		invalidate := false
+		if current.State == "ready" {
+			invalidate = m.observeListSource(event, at)
+		} else if instanceChanged || idle && previous.State != current.State {
+			m.discardRuntimeLists()
+		}
 		if changed || current.State != "ready" {
 			*s = current
 			m.runtime.instance = event.Instance
@@ -328,9 +335,6 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			m.snapshot.Installed, m.snapshot.ConfigReady, m.snapshot.Service.Active = false, false, false
 		}
 		m.logs.ObserveCore(changed, idle, current.State == "ready")
-		if idle {
-			m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
-		}
 		if current.State != "ready" {
 			m.overview.PauseTraffic()
 		}
@@ -344,8 +348,13 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		// The anchor is recalibrated on each ownership check; its tiny clock
 		// differences must not trigger a full profile/settings read every second.
 		currentService := m.snapshot.Service
+		if m.runtime.listsStale && previous.State == "ready" {
+			// A failed inspection can leave partial service metadata in the
+			// full snapshot. Compare heartbeats to avoid a retry loop.
+			previousService = previous.Service
+		}
 		previousService.StartedAt, currentService.StartedAt = time.Time{}, time.Time{}
-		return instanceChanged || configurationChanged || previous.State != current.State || previousService != currentService
+		return instanceChanged || invalidate || previous.State != current.State || previousService != currentService
 	case app.RuntimeVersion:
 		if event.Err == nil {
 			s.RunningVersion = event.Snapshot.RunningVersion

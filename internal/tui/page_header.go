@@ -1,12 +1,12 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -14,7 +14,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-const profileUpdateAllIcon = "↻"
 const profileRuntimeIcon = "▤"
 
 type headerAction struct {
@@ -72,9 +71,7 @@ func (m *Model) pageHeader() pageHeader {
 	h := pageHeader{}
 	switch m.page {
 	case "settings":
-		if m.settings.Shortcut == "settings.network" {
-			h.actions = []headerAction{{"network.returnOverview", tr("dashboard.website.back"), "‹", !m.quitting}}
-		}
+		return m.settingsPageHeader()
 	case "proxies":
 		frame := m.proxyFrame()
 		if m.width >= proxies.ModeHeaderMinWidth {
@@ -84,47 +81,51 @@ func (m *Model) pageHeader() pageHeader {
 			h.titleAction = headerAction{id: "proxies.collapse_all", label: tr("proxies.collapse_all"), enabled: !m.quitting}
 		}
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providers.Proxies)})
+		if label := m.returnRuleLabel(); label != "" {
+			compact := "‹ #" + strconv.Itoa(m.ruleOrigin.number)
+			h.actions = append(h.actions, headerAction{returnRuleID, "‹ " + label, compact, !m.quitting})
+		}
 	case "profiles":
 		if m.snapshot.ConfigReady {
 			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.runtime_title"), profileRuntimeIcon, !m.quitting})
 		}
 		if profileview.HasSaved(m.snapshot.Profiles) && !m.profilesNeedCore() {
-			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), profileUpdateAllIcon, true})
+			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), components.IconRefresh, true})
 		}
 		if _, ok := m.backend.(customizationBackend); ok && m.snapshotReady {
 			h.actions = append(h.actions, headerAction{profileGlobalOverrideAction, tr("customization.global_menu"), tr("customization.scope.global"), !m.quitting})
 		}
 	case "connections":
 		h.summary, h.compactSummary = m.connectionTotals(false), m.connectionTotals(true)
-		pause, compact := tr("connections.pause"), "Ⅱ"
+		pause, compact := tr("connections.pause"), components.IconPause
 		if m.connections.capture.Paused() {
-			pause, compact = tr("connections.resume"), "▶"
+			pause, compact = tr("connections.resume"), components.IconResume
 		}
 		bulk := headerAction{"conn.close-all", tr("connections.close_all"), "×", !m.connections.confirming && m.canCloseAllConnections()}
 		if m.connections.closedView {
-			bulk = headerAction{"conn.clear-history", tr("connections.clear_history"), "⌫", m.canClearConnectionHistory()}
+			count := m.connections.capture.ArchiveCount()
+			bulk = headerAction{"conn.clear-history", tr("connections.clear_history", count), tr("connections.clear_history_short", count), m.canClearConnectionHistory()}
+		} else if m.width >= 40 {
+			bulk.compact = bulk.label
+		}
+		if m.width >= 40 && m.width < 95 {
+			compact = pause
 		}
 		h.actions = []headerAction{{"conn.pause", pause, compact, m.canPauseConnections()}, bulk}
 	case "rules":
 		h.actions = []headerAction{{"rules.providers", tr("providers.title.rules"), "≡", m.canOpenProviders(providers.Rules)}}
 	case "logs":
-		follow, compact := tr("logs.pause_display"), "Ⅱ"
+		follow, compact := tr("logs.pause_display"), components.IconPause
 		if m.logs.Paused() {
-			follow, compact = tr("logs.resume_display"), "▶"
+			follow, compact = tr("logs.resume_display"), components.IconResume
 		}
 		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", m.logs.CanClear()}, {"logs.follow", follow, compact, m.logs.CanPause(m.logStreamAvailable())}}
-		switch id, label := m.corePageAction(); id {
-		case "card.install":
-			if !m.snapshotStale && !m.installPlatformUnavailable() {
-				h.actions = append(h.actions, headerAction{id, label, "↓", !m.quitting})
+		if id, label := m.corePageAction(); id != "" {
+			icon := "▶"
+			if id == "card.install" {
+				icon = "↓"
 			}
-		case "core.start":
-			if corestatus.ControlIssue(m.snapshot, m.locale) == "" {
-				h.actions = append(h.actions, headerAction{id, label, "▶", !m.quitting})
-			}
-		}
-		if m.logs.Paused() && m.logs.FrozenCount() > 0 {
-			h.summary = tr("header.paused")
+			h.actions = append(h.actions, headerAction{id, label, icon, !m.quitting})
 		}
 	}
 	return h
@@ -140,14 +141,14 @@ func renderPageTitleAction(o dashboardOptions) string {
 	return components.Button(action.label, options)
 }
 
-func renderHeaderButton(o dashboardOptions, action headerAction, label string, minWidth int) string {
+func headerButton(o dashboardOptions, action headerAction, label string, minWidth int) components.ButtonSpec {
 	options := dashboardButtonOptions(action.id, o, false, theme.Background)
-	options.Disabled = !action.enabled || o.Busy
+	options.Disabled = !action.enabled || o.Busy && !savingSettingsSwitch(o.Page, o.PendingOperation)
 	options.Width = minWidth
 	switch action.id {
 	case "profiles.runtime", "profiles.update-all":
 		label = action.compact
-		options.Kind = components.ButtonText
+		options.Kind = components.ButtonIcon
 		options.Bold = true
 		options.Width = 3
 		if o.Width < 36 && o.Header.owns(profileGlobalOverrideAction) {
@@ -165,15 +166,39 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string, m
 		options.Kind = components.ButtonPrimary
 	case "conn.pause", "logs.clear", "logs.follow":
 		options.Kind = components.ButtonSubtle
+		if label == action.compact && label != action.label {
+			options.Kind = components.ButtonIcon
+			if action.id == "logs.clear" {
+				options.IconHoverColor = theme.Error
+			}
+		}
+	case "proxies.providers", "rules.providers", "settings.returnOverview", "network.returnOverview", returnRuleID, settingsSectionsID:
+		// The shortest headers can also reduce a link or section picker to one symbol.
+		if label == "≡" || label == "‹" || label == "/" {
+			options.Kind = components.ButtonIcon
+		}
 	case "conn.close-all":
 		options.Kind = components.ButtonDanger
 	}
-	return components.Button(label, options)
+	return components.ButtonSpec{ID: action.id, Label: label, Options: options}
+}
+
+func renderHeaderButtons(available int, buttons []components.ButtonSpec) ([]string, int) {
+	values := make([]string, len(buttons))
+	total := 0
+	for i, b := range components.FitButtons(available, buttons...) {
+		values[i] = components.Button(b.Label, b.Options)
+		total += ansi.StringWidth(values[i])
+	}
+	return values, total
 }
 
 func (action headerAction) target(x, y, width int, compact bool) layout.Region {
 	hit := layout.Region{ID: action.id, X: x, Y: y, W: width, H: 1}
-	if action.id == profileGlobalOverrideAction {
+	if action.id == "logs.clear" {
+		hit = hit.WithTooltip("logs.clear_hint")
+		hit.Tooltip.OnFocus = compact
+	} else if action.id == profileGlobalOverrideAction {
 		hit = hit.WithTooltip("customization.scope.global_description")
 		hit.Tooltip.OnFocus = false
 	} else if compact || action.id == "profiles.runtime" || action.id == "profiles.update-all" {
@@ -186,8 +211,8 @@ func (action headerAction) target(x, y, width int, compact bool) layout.Region {
 // scrolling body, with compact labels when the full labels do not fit.
 func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth int) (string, int, int, []layout.Region) {
 	h := o.Header
-	if modes := h.modes.Layout(g.headerWidth); len(modes.Lines) > 0 {
-		return renderProxyModeHeader(o, g, titleX+titleWidth+2, modes)
+	if len(h.modes.Items) > 0 && g.headerWidth > 0 {
+		return renderProxyModeHeader(o, g, titleX+titleWidth+2)
 	}
 	y, left := g.headerY, titleX+titleWidth+2
 	if o.Width < 70 && o.Page != "overview" {
@@ -207,8 +232,7 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 	compactLabels := false
 	buttons := func(compact bool) ([]string, int) {
 		compactLabels = compact
-		var values []string
-		total := 0
+		row := make([]components.ButtonSpec, 0, len(h.actions))
 		for _, action := range h.actions {
 			label := action.label
 			if compact {
@@ -221,11 +245,16 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 			if !compact && (action.id == "conn.pause" || action.id == "logs.follow") {
 				minWidth = pauseWidth
 			}
-			value := renderHeaderButton(o, action, label, minWidth)
-			values = append(values, value)
-			total += ansi.StringWidth(value)
+			row = append(row, headerButton(o, action, label, minWidth))
 		}
-		return values, total
+		room := available
+		if h.summary != "" {
+			room -= ansi.StringWidth(h.summary) + 2
+		}
+		if compact {
+			room = 0
+		}
+		return renderHeaderButtons(room, row)
 	}
 	values, width := buttons(false)
 	if width > available {
@@ -273,38 +302,51 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 
 // Align the mode choices and provider action at the right, with a fixed gap
 // between the two groups. Smaller terminals use a dedicated header row.
-func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, modes layout.Block) (string, int, int, []layout.Region) {
+func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int) (string, int, int, []layout.Region) {
 	h := o.Header
+	const gap = 4
+	// Protect the title, inline status and full action labels before padding
+	// either group. The two cells in left already cover the status gaps.
+	statusWidth := 0
+	if !g.sidebar && !h.coreStatusInBody {
+		full, _, _ := headerCoreState(o)
+		statusWidth = ansi.StringWidth(full)
+	}
+	h.modes.Reserve = left - g.headerX + statusWidth + gap
+	for _, action := range h.actions {
+		h.modes.Reserve += headerButton(o, action, action.label, 0).Width()
+	}
+	modes := h.modes.Layout(g.headerWidth)
 	compactLabels := false
-	renderActions := func(compact bool) []string {
+	modeWidth := ansi.StringWidth(modes.Lines[0])
+	y, right := g.headerY, g.headerX+g.headerWidth
+	renderActions := func(compact bool) ([]string, int) {
 		compactLabels = compact
-		var values []string
+		row := make([]components.ButtonSpec, 0, len(h.actions))
 		for _, action := range h.actions {
 			label := action.label
 			if compact {
 				label = action.compact
 			}
-			values = append(values, renderHeaderButton(o, action, label, 0))
+			row = append(row, headerButton(o, action, label, 0))
 		}
-		return values
+		room := right - left - statusWidth - modeWidth - gap
+		if compact {
+			room = 0
+		}
+		return renderHeaderButtons(room, row)
 	}
-	actions := renderActions(false)
-	modeWidth := ansi.StringWidth(modes.Lines[0])
-	actionWidth := ansi.StringWidth(strings.Join(actions, ""))
-	y, right := g.headerY, g.headerX+g.headerWidth
-	gap := 4
+	actions, actionWidth := renderActions(false)
 	if g.headerHeight == g.headerY+1 && modeWidth+gap+actionWidth > right-left {
 		// A short header has no spare action row. Compact the labels before
 		// wrapping, so the controls cannot land on its separator or body.
-		actions = renderActions(true)
-		actionWidth = ansi.StringWidth(strings.Join(actions, ""))
+		actions, actionWidth = renderActions(true)
 	}
 	if modeWidth+gap+actionWidth > right-left {
 		y, left = g.headerY+1, g.headerX
 	}
 	if modeWidth+gap+actionWidth > right-left {
-		actions = renderActions(true)
-		actionWidth = ansi.StringWidth(strings.Join(actions, ""))
+		actions, actionWidth = renderActions(true)
 	}
 	left = max(left, right-modeWidth-gap-actionWidth)
 	hits := modes.Targets

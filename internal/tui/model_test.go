@@ -257,15 +257,16 @@ func (f *fakeBackend) TestWebsite(ctx context.Context, site preferences.Website)
 func (f *fakeBackend) ReadPreferences(context.Context) (preferences.Values, error) {
 	return f.prefs, f.prefsErr
 }
+func (f *fakeBackend) SetGuideDismissed(context.Context, bool) error { return nil }
 func (f *fakeBackend) SaveKeyHintsPreference(_ context.Context, hidden bool) error {
 	f.prefs.HideKeyHints = hidden
 	return nil
 }
-func (f *fakeBackend) SaveClientSetting(ctx context.Context, key preferences.ClientSetting, input string) (preferences.ClientSettings, error) {
+func (f *fakeBackend) SaveClientSettings(ctx context.Context, edits ...preferences.ClientEdit) (preferences.ClientSettings, error) {
 	if err := ctx.Err(); err != nil {
 		return preferences.ClientSettings{}, err
 	}
-	next, err := f.snapshot.ClientSettings.With(key, input)
+	next, _, err := f.snapshot.ClientSettings.Apply(edits...)
 	if err == nil {
 		f.snapshot.ClientSettings = next
 	}
@@ -327,7 +328,7 @@ func (f *fakeBackend) ReapplySavedMode(ctx context.Context) error {
 	}
 	return ctx.Err()
 }
-func (f *fakeBackend) SetTUN(ctx context.Context, enabled bool) error {
+func (f *fakeBackend) SetObservedTUN(ctx context.Context, enabled bool, _ app.TUNReview) error {
 	if f.tun != nil {
 		return f.tun(ctx, enabled)
 	}
@@ -461,7 +462,9 @@ func (f *fakeBackend) Control(ctx context.Context, action string) error {
 	}
 	return nil
 }
-func (f *fakeBackend) Select(context.Context, string, string) error { return nil }
+func (f *fakeBackend) SelectObserved(context.Context, app.ProxySelection) error {
+	return nil
+}
 
 // Fixture backends generate source events through the same public session seam
 // as production. Polling here is only a test data generator, never TUI behavior.
@@ -598,14 +601,14 @@ func (f *fakeBackend) Rules(ctx context.Context) (app.RuleSnapshot, error) {
 	}
 	return app.RuleSnapshot{State: "stopped"}, ctx.Err()
 }
-func (f *fakeBackend) CloseObservedConnection(ctx context.Context, id string, start time.Time) error {
+func (f *fakeBackend) CloseObservedConnection(ctx context.Context, id string, start time.Time, _ app.ConfigSource) error {
 	if f.closeConnection != nil {
 		return f.closeConnection(ctx, id, start)
 	}
 	return ctx.Err()
 }
 
-func (f *fakeBackend) CloseAllConnections(ctx context.Context) error {
+func (f *fakeBackend) CloseAllConnections(ctx context.Context, _ app.ConfigSource) error {
 	if f.closeAllConnections != nil {
 		return f.closeAllConnections(ctx)
 	}

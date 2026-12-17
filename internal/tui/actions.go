@@ -4,13 +4,33 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
+
+// Clicks and keyboard activation share the same exceptions during a write.
+func (m *Model) pageActionAvailable(id string) bool {
+	return !m.busy || id == "menu" || id == settingspage.GeoID || id == "key-hints.toggle" ||
+		id == "profiles.install" || id == profilepage.CancelImportID || settingspage.IsTabID(id)
+}
 
 func (m *Model) activate(id string) tea.Cmd {
 	return m.activateControl(id, nil)
 }
 
+func (m *Model) livePage() bool {
+	switch m.page {
+	case "proxies", "connections", "rules", "logs":
+		return true
+	}
+	return false
+}
+
 func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
+	if id == settingspage.GeoID && m.busy {
+		return m.manageGeo()
+	}
 	if handled, cmd := m.activateSwitch(id, key); handled {
 		return cmd
 	}
@@ -42,9 +62,26 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	if handled, cmd := m.settingsAction(id); handled {
 		return cmd
 	}
+	// A new status sample can invalidate a recovery action between display
+	// and activation. Never carry a stale install or start into the next state.
+	if m.livePage() && (id == "core.start" || id == "card.install") {
+		if current, _ := m.corePageAction(); current != id || m.busy || m.quitting || key != nil && key.IsRepeat {
+			return nil
+		}
+		// These shared controls bypass the page's own search focus handler.
+		m.blurPageEditors()
+	}
 	switch id {
+	case returnRuleID:
+		if key == nil || !key.IsRepeat {
+			m.returnToRule()
+		}
+		return nil
 	case "snapshot.retry":
-		if !m.snapshotReady && !m.busy && !m.quitting {
+		state, _ := m.corePageState()
+		retryService := m.livePage() && state == "unavailable" && m.snapshot.Service.State != "unsupported"
+		if (!m.snapshotReady || (m.listsStale() || retryService) && m.statusCancel == nil) && !m.busy && !m.quitting {
+			m.blurPageEditors()
 			return m.refresh()
 		}
 		return nil
@@ -59,8 +96,6 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 			return m.serviceAction(strings.TrimPrefix(id, "core."))
 		}
 		return nil
-	case "logo":
-		return m.startLogoPulse()
 	}
 	switch {
 	case strings.HasPrefix(id, "logs."):
@@ -72,12 +107,10 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case strings.HasPrefix(id, "nav."):
 		m.enterContent()
 	case id == "menu":
-		m.sidebarOpen = !m.sidebarOpen
 		if m.sidebarOpen {
-			m.sidebar.reveal = true
-			m.focus = "nav." + m.page
+			m.sidebarOpen, m.focus = false, "menu"
 		} else {
-			m.focus = "menu"
+			m.openDrawer()
 		}
 	case id == "install":
 		return m.openWizard(false)

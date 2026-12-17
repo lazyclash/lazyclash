@@ -1,8 +1,8 @@
 # 代码结构与职责
 
-Linux 提供两种独立实例：普通用户使用 user scope，root 使用 system scope。`sudo lazyclash` 选择 root 实例，不复制或切换原用户配置。两者支持普通代理，root 的系统实例经明确确认可开启整台主机的 host TUN；同一网络命名空间内管理权独占。范围与权限见 [服务 scope](service-scopes.md)。项目未发行，不增加旧 unit、manifest、目录布局或命令的兼容层。
+Linux 提供两种独立实例：普通用户使用 user scope，root 使用 system scope。`sudo lazyclash` 选择 root 实例，不复制或切换原用户配置。普通用户授权当前 UID 的 TUN，root 明确确认整机 TUN。同一网络命名空间内管理权独占。范围与权限见 [服务 scope](service-scopes.md)。项目未发行，不增加旧 unit、manifest、目录布局或命令的兼容层。
 
-lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package VERSION=dev` 生成 Linux amd64/arm64 归档和 SHA256SUMS。每个归档包含程序、当前用户安装脚本 `install.sh` 和 README。Cobra 子命令集中在 `internal/cli`。
+lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package` 通过 [GoReleaser](../.goreleaser.yaml) 生成 Linux amd64/arm64 快照归档和 SHA256SUMS。正式发行使用同一配置，将完整 Git 标签注入 `internal/buildinfo.Version`。`buildinfo` 统一处理发行标签校验和客户端稳定版比较。开发版展示使用 `DisplayVersion()`，从 Go 嵌入的 Git 元数据读取提交号和工作区修改标记。升级、TUN 校验和订阅请求使用纯版本号。[在线安装器](../website/public/install.sh) 下载并校验指定版本的归档，再调用包内的[用户安装脚本](../scripts/install.sh)。归档还包含客户端和独立 README。Cobra 子命令集中在 `internal/cli`。
 
 ```text
 main.go                  程序入口与退出码
@@ -11,7 +11,7 @@ internal/
   tui/                   单一 Bubble Tea Program、导航、焦点、通知和全局任务
     pages/
       overview/          状态卡、出口 IP、站点探测和流量图
-      proxies/           代理组、搜索、节点网格、浏览栈和测速会话
+      proxies/           代理组、搜索、节点网格、浏览栈和延迟测试会话
       profiles/          订阅网格、导入控件和拖拽
       connections/       连接采样、速率、历史、暂停、筛选、排序和列表
       rules/             规则读取、搜索、选中项和展开内容
@@ -28,7 +28,7 @@ internal/
     release/             发行版本、设备变体、续传和可执行版本核验
     geodata/             官方数据库、校验和、下载与格式核验
   service/               systemd 服务和 Linux 内置托管
-    tun/                 Linux 网络命名空间、TUN 资源认领和生命周期钩子
+    tun/                 Linux TUN 授权、按需网络进程、资源认领与回收
   download/              下载路由、URL 脱敏和传输进度
   netprobe/              出口 IP 解码与站点响应探测
   procfs/                Linux 进程状态、命名空间和监听套接字
@@ -47,9 +47,21 @@ scripts/                 Linux、PTY、打包和端到端验证
 
 `main` 进入 `cli`，无子命令且具备终端时进入 TUI。两种入口直接调用 `app` 的共享用例。配置校验和实例归属由应用用例统一执行。终端框架和翻译资源由表现层使用。各包的导入方向由 `internal/architecture_test.go` 检查。
 
-`app` 调用 `profile`、`preferences`、`mihomo`、`service`、`netprobe`、`shellintegration` 和 `desktopproxy` 等模块。Profile、偏好和服务使用 `store` 提供原子文件更新及实例锁。控制器使用 Mihomo 配置端的监听类型，发行解析使用内核版本语义和受限执行身份，配置构建使用 GeoData 默认目录。发行下载与 GeoData 下载共用 `download` 的路由和传输进度。取 IP 和站点响应之前，`app` 先验证内核归属、已确认的代理端口、凭据和本地源地址，再把 HTTP 客户端交给 `netprobe`。Linux 后端与 TUN 钩子共用固定系统目录中的管理程序查找。
+顶层 `upgrade` 和仪表盘的「关于」共用 `app/client_update.go`，由 `clientrelease` 识别客户端来源、验证发行包并替换标准安装路径中的客户端。更新不依赖实例服务。公开的 `on` 和 `off` 操作当前终端。`core` 下的 `start`、`stop`、`restart`、`enable`、`disable`、`install`、`upgrade` 和 `uninstall` 管理当前实例的 Mihomo。只有执行具体操作时才初始化实例，直接运行 `core` 显示该组帮助。`status` 和 `doctor` 保留在顶层。内部服务、Shell 钩子和 TUN 入口保持隐藏。
+
+帮助和补全直接读取 Cobra 命令树，按注册顺序列出命令。帮助按终端宽度排列选项和说明，保留可复制的参数大小写。管道输出和设置了 `NO_COLOR` 的终端使用纯文本。
+
+`app` 调用 `profile`、`preferences`、`mihomo`、`service`、`netprobe`、`shellintegration` 和 `desktopproxy` 等模块。Profile、偏好和服务使用 `store` 提供原子文件更新及实例锁。控制器使用 Mihomo 配置端的监听类型，发行解析使用内核版本语义和受限执行身份，配置构建使用 GeoData 默认目录。内核下载、默认 GeoData 补齐和客户端更新检查共用 `download` 的下载方式。内核与 GeoData 传输共用进度报告。取 IP 和站点响应之前，`app` 先验证内核归属、已确认的代理端口、凭据和本地源地址，再把 HTTP 客户端交给 `netprobe`。Linux 后端与 TUN 钩子共用固定系统目录中的管理程序查找。
 
 TUI 的居中模态对话框共用底板和坐标转换，各页面保留自己的输入与操作逻辑。[模态对话框与预览入口](tui-modals.md)
+
+首次安装复用应用层的安装计划、进度和状态回读。`inline_install_job.go` 区分下载暂存与内核提交，`inline_install_chart.go` 按当前下载尝试的字节增量采样。根 TUI 在 `inline_install_scene.go` 管理可见性、手势和单帧缓存。独立的 `internal/tui/internal/sleepcat` 只根据尺寸、配色、阶段和帧号生成终端单元格与命中区域。传输时复用任务指示器的时钟，短动作结束或离开页面后停止专用计时。首启反馈要求本次确实发起了首次启动、操作成功且回读与当前状态均确认运行。
+
+`pages/about` 由 `lazyclash about`、别名 `cat`、通用设置的「关于 lazyClash」和侧栏顶部标识共用。命令只读取语言和主题，不初始化实例。非交互输入或输出直接返回纯文本。像素模式首帧就绘制完整湖景，猫和日月均可立即点击。页面每秒推进 8 帧，摸猫时水波继续流动。失焦时暂停，低色和小窗口的线条猫只在互动时计时。每次打开都有独立的计时消息，关闭后到达的旧帧不会触发下一次重绘。从设置、侧栏或窄屏菜单打开时，窗口尺寸和颜色变化同时传给两层，键盘和鼠标只交给前景页面。只有仪表盘的「关于」提供手动更新检查。根模型在关闭时取消请求，收到新版本时在「关于」上显示发行说明和当前安装来源对应的操作。确认后才会开始下载，取消时等待安装任务结束。
+
+页面保留完整的键盘导航顺序，鼠标命中区仅覆盖当帧可见的控件。滚轮、翻页或 Home / End 让焦点移出可见区域后，底栏提示「Enter 定位」。第一次按 Enter 或空格只将目标滚回可见区域，再次按键才会执行。概览卡片作为导航容器，按 Enter 会将焦点移到卡片内的首个控件。普通页面没有全局启停或重启服务的单键操作。
+
+根 TUI 在 `runtime_lists.go` 协调实时心跳与完整快照。心跳发现安装、进程或配置代改变时，立即清空旧列表并取消排队的操作。若规则或集合先读到另一来源，也会重新读取完整快照。`internal/corestatus.ListSource` 同时记录列表的原始来源和界面当前显示的服务信息，提交命令只使用原始来源。读取失败后保留只读重试，流量和日志继续按进程订阅。
 
 TUI 和 Bubble Tea 通过 `go.mod` 共用固定提交的 Ultraviolet fork。宽字符行有变化时，渲染器先写新内容，再清理行尾。滚动将露出带背景色或反显的单元格时，渲染器在原位重绘，避免短暂露出终端底色。fork 也保留了跳过未变化宽字符行和恢复默认滚动边界的修复。`make test/check/race` 与 Linux 验证入口同时执行该依赖的测试。上游发布包含这些修复的版本后，可移除模块替换并运行中文滚动、右边界和缩放回归。[依赖源码](https://github.com/nelvko/ultraviolet/tree/9e1ad5955d41f8f226e974b02352f6478803e047) · [上游滚动修复 PR](https://github.com/charmbracelet/ultraviolet/pull/243)
 
@@ -73,20 +85,25 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `profiles.go`、`profile_generation.go` 负责显式选用、发布配置代际、热加载及失败恢复。
 - `profile_config.go`：固定构建配方、组合订阅源、全局及专属覆写与结构化编辑、调用内核校验。资料库查询和选用位于 `profiles.go`。
 - `profile_import.go` 调用 `profile.ReadSource` 读取远程订阅或本地文件，再执行格式归一化与验证。来源包负责请求头、重定向策略和响应大小限制。
-- `runtime.go`：端口检查、启动/停止/重启、API 就绪及节点选择。
+- `runtime.go` 负责端口检查、启动、停止、重启和 API 就绪检查。
+- `proxy_selection.go` 将所见组、节点身份、相关修订号与配置来源封装为 `ProxySelection`。在实例锁外查询成员关系与集合节点身份，写入前复核来源与控制器修订号，写入后核验选择与进程。
 - `monitor.go`：有超时的运行采样、活动连接列表与按 ID 关闭；网络采样期间不持有应用锁。
-- `rules.go`：读取当前内核的规则，保留匹配顺序，查询前后校验服务及安装身份；不把规则加入高频监控快照。
-- 应用层的 `providers.go` 核验规则与代理集合的内核归属、配置代际和 PID，并在锁外执行 HTTP 请求。`rule_providers.go`、`proxy_providers.go` 提供类型化元数据与更新用例。
+- `rules.go`：读取当前内核的规则，保留匹配顺序，不把规则加入高频监控快照。
+- `ConfigSource` 记录一次列表读取所属的安装 ID、PID、单调启动时间和配置代。完整快照、规则和两类 Provider 共享该标识，节点延迟测试另行核验相关对象和请求设置的修订。实时监控只跟随进程身份，同进程热加载不会重连流量和日志流。
+- `proxy_observation.go` 管理内核、集合和选择的修订号，并用节点 ID 或集合更新时间核验成员身份。延迟测试会话另行检查引用组、实际路由与延迟测试设置。
+- 应用层的 `providers.go` 在锁外读取规则、规则集合、代理集合和单次连接列表，请求前后核验来源。基于列表的节点选择和集合更新携带所见来源，在查询成员前以及写入前复核。节点选择在实例锁内提交并确认。代理集合更新在最后一次锁内检查时登记受影响的集合，避免旧选择和集合更新同时通过检查。两类集合更新都在锁外发送 PUT，返回后再核验。请求发出后若来源变更，更新可能已生效，须重新读取确认。
 - `profile_customization.go` 提供统一的订阅规则、节点和策略组草稿与候选预览。草稿按稳定 ID 和构建指纹校验，并复用配置应用和恢复事务。YAML 编辑通过 `profile_document.go` 处理。
-- `internal/mihomo` 中的 `yaml_merge.go` 提供与业务字段无关的深度合并。`overrides.go` 处理 YAML 作用域和受管字段诊断。`config_edits*.go` 按规则文本或出站名称解析编辑意图，Builder 在汇合所有输入后检查引用。
+- `internal/mihomo` 的 `config_document.go` 统一读取和输出配置，输入和展开后的输出均限制在 8 MiB 内。Builder 在同一份内存文档上依次应用覆写、结构化编辑、实例设置、监听和已授权的 TUN，预览与部署共用这条路径。单独修改监听时只读取已部署配置，复用监听与 TUN 的应用逻辑。
+- `yaml_merge.go` 负责递归合并，`dns_policy.go` 保留两个 DNS 策略映射的声明顺序。`dns_override.go` 只合并启用状态及用户选择的 DNS 字段。`overrides.go` 处理 YAML 作用域和受管字段诊断。`config_edits*.go` 按规则文本或出站名称解析编辑意图，Builder 在汇合所有输入后检查引用。
 - `logs.go` 核对内核身份并订阅私有 Unix socket 上的实时日志。`runtime_stream.go` 给 TUI 的共享监控会话提供日志、流量、内存和连接数据。
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
 - `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`preferences` 包维护 `settings.json` 的数据、校验和原子更新。CLI、TUI 和终端代理读取同一设置文件；概览编辑站点列表时通过 `preferences.WebsiteList` 写入该文件，站点探测仍由应用用例核验运行中的代理。
 - `settings.go` 定义运行设置和审阅结果。`settings_plan.go` 准备并验证修改。`settings_apply.go` 管理热更新或重启、发布与回滚。
+- `core_settings_edit.go` 按配置代际提交 DNS 或 TCP Keep Alive 弹窗中的完整改动。DNS 从已部署代固定的输入重新构建，保活时间与开关一起保存。重启确认绑定已审阅的修改、配置代际、进程和 GEO 文件。
 - `listeners.go` 决定哪些监听地址可由当前操作复用。`procfs` 读取实际监听及进程归属，`installation.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。
-- `tun.go`：显式 host TUN 配置与 unit 权限事务、就绪/回滚及有限服务生命周期入口。
+- `tun.go` 负责 TUN 授权复核、热切换、就绪验证、回滚与服务生命周期入口。
 - `profile_import.go` 负责导入，`profile_refresh.go` 负责刷新与来源变更，`profile_edit.go` 协调当前项编辑。首次导入先保存资料库，再发布已校验的配置。后续导入和非当前项更新只写资料库。手动选用与首次自动选用共用热加载和恢复流程。
 - `removal.go`：验证停止、禁用与所属关系后移除内核，保留用户数据。
 
@@ -98,45 +115,73 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 
 服务适配层负责服务管理器的操作与定义验证。端口冲突、Mihomo 配置验证、API 就绪、引导历史及跨步骤回滚保留在应用层。服务处于 active 状态不能代替控制 API 就绪。
 
-CLI 和 TUI 通过应用用例访问 `mihomo/controller`。应用层确定可信实例与 socket 对端身份，控制器封装 REST 和 WebSocket 协议并使用 `mihomo` 的监听和访问规则类型。状态快照在一次操作内复用 HTTP 连接，依次读取版本、代理、按需读取的 provider 信息以及运行配置。每次新建连接都核对 socket 对端的 PID，快照结束时关闭空闲连接。写操作和实时订阅单独拨号。Mihomo 的 Unix 监听使用 HTTP 服务处理 REST 和 WebSocket 两种调用。[Mihomo v1.19.33 控制器实现](https://github.com/MetaCubeX/mihomo/blob/v1.19.33/hub/route/server.go#L251-L295)
+CLI 和 TUI 通过应用用例访问 `mihomo/controller`。应用层确定可信实例与 socket 对端身份，控制器封装 REST 和 WebSocket 协议并使用 `mihomo` 的监听和访问规则类型。状态快照在实例锁内校验安装和服务，释放锁后复用 HTTP 连接，依次查询版本、代理、按需读取的 provider 信息和运行配置。每次新建连接都核对 socket 对端的 PID，读完后关闭空闲连接。写操作和实时订阅单独拨号。
+
+在实例目录的 `controller-revision` 中记录随机修订号。在运行中热加载时，先更新修订号，再写入切代日志。修订号无法更新时，操作在创建日志前结束。发出请求前再次核对修订号，回滚独立申请新的修订号。切换节点和更新代理集合也在提交前更新该记录。完整快照、规则、两类集合和单次连接查询在请求前后复核修订号。即使另一客户端在同一进程内热加载后又回滚到原代，期间读到的临时结果也会失效。
+
+代理集合在实例锁外更新。不同客户端可同时更新集合，各自持有 `proxy-updates.lock` 的共享锁。选择集合节点或来源不明的节点前，客户端在实例锁内尝试独占该锁。若有更新尚未结束，或查询成员期间控制器修订号变化，客户端会拒绝旧选择，提示刷新。这个检查不等待网络请求，停止服务也无需等待集合更新结束。
+
+代理集合更新返回并通过复核后再次更新修订号。若发出请求后取消，客户端会用单独的 250 毫秒超时尝试复核同一来源并更新修订号，仍报告结果未确认，不重发请求。
+
+发布快照前重新进入实例锁，执行待处理的恢复，核对安装、进程、配置代、文件摘要和代理变更记录。停机时只返回最新本地状态。来源变化时最多重读一次，连续变化则报告错误。偏好、停止意图与订阅详情在最后一次核对时读取。首次运行标记、终端端点发布和系统代理协调都在锁内完成。Mihomo 的 Unix 监听使用 HTTP 服务处理 REST 和 WebSocket 两种调用。[Mihomo v1.19.33 控制器实现](https://github.com/MetaCubeX/mihomo/blob/v1.19.33/hub/route/server.go#L251-L295)
 
 实时监控由 `app.StreamRuntime` 提供一个共享会话，分别保持 `/traffic`、`/memory`、`/connections`、`/logs` 四条独立 WebSocket；每个接口在应用内只有一个读取者，概览、连接页和日志页读取各自所需的最新数据。四类数据独立接收、记录时间并发布，不等待其他来源返回。每次内存连接只跳过一次 Mihomo 的人工首帧零；累计值直接取流量帧中的内核计数，不积分速率。流量、内存及连接源超过八秒无帧视为不可用，日志可无限静默；每个失败来源独立退避重连，成功握手单独通知，不伪造数据。版本在独立任务中按内核实例缓存；配置、代理和规则仍按需或必要低频刷新。
 
-所有 WS 共用一个应用层归属/PID/安装身份检查器。检查在独立任务中执行，等待前台操作的文件锁不阻塞实时数据交付；检查结果独立发布，实例变化时先取消并等待旧读取者退出，再发布新身份并建立新连接。网络读取不持有应用锁。旧实例与旧会话的排队消息均被拒绝；来源失败只清除本来源的实时值。完整配置快照带服务观察时间，避免较迟返回的旧快照覆盖更晚的实时服务状态。连接关闭仍在应用锁内验证归属和精确 ID，仅关闭指定连接。
+所有 WS 共用一个应用层归属/PID/安装身份检查器。每次检查重新核对安装路径、配置、来源、可执行文件摘要和服务归属。`mihomo.ReadAppliedConfig` 在这次检查内复用同一份 YAML 语法树，读取代理账号、访问规则、TUN 策略和缺省设置。下一次检查从磁盘重新读取。检查在独立任务中执行，等待前台操作的文件锁不阻塞实时数据交付；检查结果独立发布，实例变化时先取消并等待旧读取者退出，再发布新身份并建立新连接。网络读取不持有应用锁。旧实例与旧会话的排队消息均被拒绝；来源失败只清除本来源的实时值。完整配置快照带服务观察时间，避免较迟返回的旧快照覆盖更晚的实时服务状态。连接关闭仍在应用锁内验证归属和精确 ID，仅关闭指定连接。
 
-systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `ExecMainStartTimestampMonotonic`。内置后端核对监护进程和内核身份，从本次启动记录取得单调时钟时间。TUI 用这两种后端提供的 `StartedAt` 在本地更新概览的运行时长。
+systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `ExecMainStartTimestampMonotonic`。内置后端核对监护进程和内核身份，从本次启动记录取得单调时钟时间。概览和侧栏悬停提示复用 `corestatus.Uptime`，按同一帧的时间和后端提供的 `StartedAt` 计算运行时长。进程身份或启动时间缺失、服务状态不确定或正在切换时隐藏计时。
 
 ## 页面与共享状态
 
-TUI 根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前台任务生命周期。`update.go` 分发消息，`keys.go`、`pointer.go` 和 `input_routing.go` 定义模态窗口、快捷键和编辑器的输入优先级。`view.go` 组装页面外框。`pages/` 按功能收纳 Go 子包，每个子包可单独测试。
+根 Model 协调应用快照、共享数据流、导航、弹窗和前台任务。页面管理局部状态、布局和操作语义。页面之间通过根 Model 传递选择和返回位置。
 
-- `pages/logs` 持有最多 200 条脱敏记录、冻结快照、搜索输入和滚动锚点。页面处理局部按键和视口，向根 Model 请求移动焦点、打开级别菜单或重试共享数据流。
-- `pages/connections` 持有采样、速率和最多 500 条会话历史，分离当前采集与暂停快照。它按字段筛选和排序，并为表格及窄屏列表生成可见行和命中区域。根 Model 协调连接详情、共享模态焦点和关闭请求，应用层在提交关闭前核验实际连接身份。
-- `pages/overview` 持有概览卡片、路由展示选择、出口 IP 请求、站点探测与排序手势，以及流量图量程。根 Model 将内核与路由观测交给页面，并处理内联安装、站点编辑弹窗和跨页链接。
-- `pages/proxies` 持有代理组展开和返回位置、搜索、排序、节点网格及测速会话。它根据视口返回固定表头、可见内容、焦点变化和操作请求。根 Model 打开提供者弹窗、发布通知并调用节点切换用例。
-- `pages/profiles` 持有订阅网格、导入输入框、剪贴板请求和拖拽预览。根 Model 协调订阅编辑弹窗、前台写入及变更后的快照。
-- `pages/rules` 持有异步查询、搜索、展开项和当前选择。跳转代理组时由根 Model 传递组名，再由代理页定位。
-- `pages/settings` 持有页签、卡片导航、开关显示和行内数字编辑。根 Model 处理共享弹窗、应用审阅及保存。
-- `tui/internal/providers` 为规则和代理页共用的 Provider 弹窗提供内容渲染、搜索、滚动、轮询与三并发更新队列。根 Model 协调弹窗开关和焦点。若在途请求晚于弹窗关闭返回，根 Model 仍按配置代际和进程刷新当前内核的规则或代理列表。
-- `components` 负责实际复用的控件外观、可见区域和局部交互。输入框、表格、视口与进度条直接使用 Bubbles。`layout` 计算宽字符、裁剪和鼠标区域。`theme` 处理终端调色板与退化后的样式，页面保留自己的渲染和排版逻辑。
+网络设置和订阅编辑共用 `saveOutcome`，分别记录写入是否提交、可用快照和后续读取错误。任务完成后，根 Model 先核对任务 ID，再接纳新快照。快照读取失败时，界面保留保存结果并将运行状态标为未知。若只有覆写文档读失败，仍可使用新快照。写入后的读取有独立时限，用户主动重试刷新时可以取消，刷新不会重复写入。
 
-`components.Input` 包装 Bubbles 的单行输入框；`components.Segmented` 用于一组互斥选项，`components.Tabs` 用于内容页签，`components.SearchBar` 组合搜索输入、筛选控件与计数，不承担搜索逻辑。`components.Select` 表示单值选择框，`components.Menu` 表示操作菜单并提供两者共用的弹层布局和键鼠输入。TUI 根包中的 `Notification` 表示单条通知，队列和面板仍由根 Model 管理。
+### 输入、焦点与绘制
+
+- `inputLayer()` 为按键、鼠标、粘贴、终端光标和底栏提示选择当前输入层。下拉菜单优先于它所属的表单。输入框消费文字，浏览快捷键由当前页面解释。退出和取消任务仍有独立入口。
+- `tui/internal/shortcuts` 使用 Bubbles 的按键绑定。单项操作的按键和提示共用声明，页面按当前焦点、数据与权限决定哪些操作可用。组合说明保留本地化文案。窄屏底栏优先显示当前动作和返回方式。
+- 键盘遍历使用完整文档中的目标，鼠标命中和执行操作依据当前可见区域。`layout.Block.ClipRows` 同时裁剪文字与命中区。焦点已滚出视口时，先定位再执行。输入框只剩边框时，`InputWidth` 为零。通知遮住的控件从当前可操作区域移除。
+- `dashboardFrame` 为概览和设置复用本次布局的正文与目标。`connectionFrame` 复用当前连接视图的筛选和排序。焦点修复导致重新排版时重新计算，计算结果不跨帧沿用。搜索框只在所属页面活动时按可用宽度调整。
+
+### 页面职责
+
+- `pages/overview` 管理卡片、路由展示选择、出口 IP、站点探测和流量图量程。与代理页共用 `tui/internal/proxyroute` 解析组内成员的来源，区分同名的集合节点和代理组。
+- `pages/proxies` 管理组展开、引用路径、搜索范围、排序、网格与延迟测试会话。定位和方向键移动按组和成员索引计算，显式遍历控件时才生成完整顺序。根 Model 负责集合弹窗、节点切换和通知。
+- `pages/profiles` 管理订阅网格、导入输入、剪贴板和拖拽。卡片及其操作按订阅 ID 恢复。覆写编辑的草稿、保存基准和页面栈由 `OverrideSession` 与 `OverrideWorkspace` 管理。根 Model 协调弹窗、写入及完成后的快照。
+- `pages/connections` 管理当前采集、暂停快照、速率和最多 500 条关闭历史。按实例、进程身份和采样连续性判断能否沿用观测。同一帧的筛选和排序共用索引，单条记录按值读取。列表只为可见区域生成文本和鼠标区域，键盘导航、滚动位置和总高度仍基于全部匹配结果。根 Model 协调详情及关闭请求，应用层在执行前复核连接身份。
+- `pages/rules` 管理异步读取、搜索、展开和选择。跳转代理组时，根 Model 记录来源、规则序号与内容身份。返回时对保留的列表和新读取的数据分别核对，避免复用序号指向另一条规则。
+- `pages/logs` 保留最多 200 条脱敏记录、暂停快照和阅读锚点。相同筛选和宽度下复用每条记录的匹配和换行结果。后台继续采集，不可见的日志批次无需重绘其他页面。
+- `pages/settings` 管理分区、页签、卡片导航与行内数字编辑，并按后台准备的完整变更计算审阅警告。`portsState` 管理网络设置草稿、审阅和确认，处理输入框、绑定地址菜单、键鼠焦点和弹窗布局。Tab 按完整文档顺序移动，鼠标只命中视口内的控件，嵌套的清空按钮优先。返回编辑时保留输入，清除上一次变更计划和重启确认。根 Model 调度任务、同步快照和通知。
+- `tui/internal/providers` 为代理集合和规则集合提供搜索、滚动、轮询与最多三项并发的更新队列。批量更新只包含操作时匹配且可更新的项目。刷新在途时，后续请求合并为一次补读。关闭面板后到达的结果仍按配置代次和进程核对。
+
+### 共享组件与运行状态
+
+输入、视口、表格和进度条优先复用 Bubbles。`components.SearchBar` 与 `ControlState.SearchField` 负责搜索框布局，`MatchOptions` 统一匹配选项，`SearchExit` 统一结束输入与焦点步进。连接、规则、日志和订阅规则编辑器共用三个匹配开关的固定宽度，布局时无需预先绘制按钮。各页选择参与搜索的字段。`NextFocus` 和 `NextFocusIndex` 管理焦点循环。连接和 TUN 确认共用 `modal_confirmation.go` 的布局和焦点顺序。
+
+`components.Segmented` 用于互斥选项，`Tabs` 用于页签，`Select` 和 `Menu` 共用弹层定位与键鼠交互。`layout` 计算宽字符、裁剪和鼠标区域。`theme` 处理终端调色板和低色回退。
 
 概览、日志和连接页共享同一实时会话。流量历史按真实收帧时间保留最近 60 秒、最多 128 点。切页或打开弹窗后数据继续接收，实例身份变化时拒绝上一进程的迟到结果。[日志](logs.md) · [连接](connections.md)
 
-概览的网络卡按当前会话和实例能力显示系统代理、终端代理和主机 TUN。开关调用各自的应用用例，卡头「配置」进入设置页，再选具体项目打开弹窗。概览的订阅、路由、站点测速和出口 IP 各有独立的数据和焦点。导航切页保留各页的有效选择和滚动位置。[设置](settings.md) · [订阅](subscription-design.md) · [代理组](proxies.md)
+概览的「代理设置」卡按终端代理、系统代理、TUN 分行显示状态和开关。概览和设置页通过 `internal/networkview` 判断各项能力、当前状态和允许的操作，分别调用已有用例。点击卡片标题栏进入设置页的「代理设置」。混合端口在「内核配置」的代理端口编辑器中管理，两份绕过列表在各自的代理设置中独立保存。概览的订阅、路由、站点测速和出口 IP 各有独立的数据和焦点。导航切页保留各页的有效选择和滚动位置。[设置](settings.md) · [订阅](subscription-design.md) · [代理组](proxies.md)
 
 全局通知按操作和资源记录进度及结果，在右上角按可用高度排列；新错误优先，正在查看的卡片保持原位。局部输入错误留在对应控件或弹窗内。[通知](notifications.md) · [模态对话框](tui-modals.md)
 
 ## 托管与安装
 
-在 systemd 主机上，每个 Mihomo 由独立 user/system unit 直接启动，systemd 负责 cgroup、异常重启、停止超时与自启动。system unit 另调用安装时复制到受保护路径的同一个 lazyclash 程序，以有限内部命令执行启动检查、TUN 就绪和退出清理；不另发 helper，不在钩子中启动后台进程。普通系统代理不授予额外 capabilities，明确开启 TUN 后才加入 `CAP_NET_ADMIN CAP_NET_RAW`；网络归属记录按 namespace、实例及 invocation 绑定，冲突与外部变更拒绝自动接管。具体边界见 [内核托管与管理事务](service-scopes.md#内核托管与管理事务)。
+每个实例独立安装和更新一份 Mihomo。systemd 和内置监护进程负责进程托管，TUN 不改变服务归属。两种实例均由原进程开关受管 TUN 监听，Mihomo 不持有网络管理能力。首次授权时，`service/tun` 优先使用受保护的入口。仅有用户目录安装时，由固定的[安装脚本](../internal/service/tun/bootstrap.sh)在一次 sudo 内核验并部署运行中的 lazyclash 副本，复用同一授权逻辑。TUI 交还终端后重新核对实例和进程身份。Linux 的网络辅助程序由系统套接字或内置后端按需唤起，受理固定的授权、准备、提交、查询、撤下和回收操作。详见[内核托管与管理事务](service-scopes.md#内核托管与管理事务)。
 
-安装、更新、配置与 TUN 事务仍由调用进程执行，持久 journal 支持即时回滚及下一次调用恢复。托管后端独立监督已启动的内核并调用退出钩子。管理事务的恢复由下一次应用调用执行。安装不自动 Start/Enable，用户实例不自动修改 linger，普通用户界面不请求提权。root 数据固定为 `/var/lib/lazyclash/lazyclash-mihomo`，用户使用 XDG 数据目录，两者不共享安装记录。
+安装、更新、配置与 TUN 事务仍由调用进程执行，持久 journal 支持即时回滚及下一次调用恢复。托管后端独立监督已启动的内核并调用退出钩子。管理事务的恢复由下一次应用调用执行。安装不自动 Start/Enable，用户实例不自动修改 linger，普通用户首次授权 TUN 及撤权经系统 sudo 确认。root 数据固定为 `/var/lib/lazyclash/lazyclash-mihomo`，用户使用 XDG 数据目录，两者不共享安装记录。
 
-无 systemd 的 Linux 使用同一发行程序的内部命令运行每实例监护进程。稳定的 `installation/instance.json` 保存安装 ID 和托管方式，当前配置损坏时仍可核对归属。监护进程运行状态、进程身份和本次启动标识保存在 `builtin-service` 目录。系统实例的该目录由 root 管理。
+无 systemd 的 Linux 使用同一发行程序的内部命令运行每实例监护进程。稳定的 `installation/instance.json` 保存安装 ID、托管方式和私有 TUN 密钥，当前配置损坏时仍可核对归属。监护进程运行状态、进程身份和本次启动标识保存在 `builtin-service` 目录。系统实例的该目录由 root 管理。
 
-平台服务适配器负责作用域、权限和启动退出钩子。`app` 负责持久化运行意图和中断恢复。`service/tun` 保存网络资源的认领记录并清理已核验的接口、路由和规则。内置监护和 Shell 集成共用 `procfs` 的进程状态、启动标识和命名空间读取，并分别校验进程归属和交互会话。TUN 与监听检查共用 `procfs` 提供的命名空间与套接字信息。网卡枚举位于 `app/bind_addresses_linux.go`。发行设备探测使用 `device_linux_amd64.go`，进程锁使用 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
+平台服务适配器负责作用域、权限和启动退出钩子。`app` 负责持久化运行意图和中断恢复。`service/tun` 保存网络资源的认领记录并清理已核验的接口、路由和规则。内置监护和 Shell 集成共用 `procfs` 的进程状态、启动标识和命名空间读取，并分别校验进程归属和交互会话。TUN 使用 `procfs` 读取命名空间和进程启动标识。网卡枚举位于 `app/bind_addresses_linux.go`。发行设备探测使用 `device_linux_amd64.go`，进程锁使用 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
+
+`tui/install_arrival.go` 在首次快照、窗口尺寸和终端颜色就绪后决定是否全屏引导首装。版本查询并行进行。初次进入的首帧显示完整湖景，卡片立即从湖面升起，用时 480 毫秒。首次播放时通过 `SetGuideDismissed` 异步记录已看过开场。此标记只缩短动画。首次安装前退出再打开，直接显示湖景，用 240 毫秒升起卡片。写入失败不影响安装，下一次打开时可能再次播放完整开场。
+
+两种开场共用最终的卡片坐标和误触保护。动画期间按 Enter 或点击只会跳过动画。卡片就位后，用户进入下一步或主动打开导航时才显示侧边栏。内核已安装、`HasRun` 为真或已有用户订阅时，重新打开直接显示常规界面。首次确认运行时，小猫睁眼，风景和前景依次淡入当前主题的页面底色。
+
+首装语言入口只显示在底栏。安装表单获得焦点时，`L` 切换语言，`S` 切换昼夜。场景快捷键与关于页复用 `shortcuts` 绑定，显示大写，接受大小写。侧栏中的 `l` 仍进入当前页面。编辑时，输入框接收字母，底栏只保留可点击的目标语言名。底栏为两种语言预留相同宽度，点击区域不占用表单的 Tab 顺序。隐藏底栏会同时移除提示和点击区域，快捷键仍然有效。开场按 `L` 会直接结束动画并切换语言。首装复用设置页的偏好保存流程，保存成功后原地更新文案，保留安装选项、输入焦点和正在进行的版本查询。
 
 未安装时，`tui/inline_install.go` 在 Overview 只呈现一张整行内核状态卡，复用 wizard 的检查、解析、预检与安装状态机。`wizard.inline` 与管理弹窗互斥，页面导航、焦点、滚动仍由概览管理；后台结果不会抢夺其他页面焦点。首屏只读查询最新稳定版，明确点击安装后才继续下载。摘要与编辑视图共享安装参数，平台和服务管理由当前实例确定。卡内按文件记录传输进度、活动时间与终态。安装包的可续传前缀按实例保存，重试时用 Range 和强 ETag 的 If-Range 校验响应。安装完成后保留结果。「查看概览」收起结果卡。「启动内核」复用概览的服务启动操作，仅在该次操作成功且最新快照确认内核运行后收起结果卡。设置页和安装向导共用下载弹窗。`download.Config` 将直连、GitHub 加速、指定代理或环境代理应用到版本查询、安装包探测及下载。弹窗单独维护草稿，后端成功保存之后才更新使用中的方式。
 
@@ -144,6 +189,6 @@ latest 安装和升级检查从官方 `version.txt` 固定稳定标签，指定�
 
 ## 终端代理集成
 
-`internal/shellintegration` 独立管理用户的 Shell 安装、Linux 进程身份、pending 请求、正式会话、请求/回执和卸载日志；它不依赖内核 manifest 或服务恢复。`internal/app/terminal_proxy.go` 负责验证可信的运行内核、读取实际 Mixed Port 并保存当前 Shell 的意图，TUI 直接调用共享用例。已提交端口设置和可信运行时观测按 Home/Service namespace 发布端口，不使用全局代理 enabled 标志。
+`internal/shellintegration` 独立管理用户的 Shell 安装、Linux 进程身份、pending 请求、正式会话、请求/回执和卸载日志；它不依赖内核 manifest 或服务恢复。`internal/app/terminal_proxy.go` 负责验证可信的运行内核、读取实际 Mixed Port 并保存当前 Shell 的意图。`on` 通过 `EnsureTerminalProxy` 在实例锁内检查服务状态，确认已停止才执行启动流程。安装集成后再次检查端口，此时若有人停止了内核，不会再次启动。TUI 和 `off` 使用 `SetTerminalProxy`，保持内核运行状态。`off --stop` 在恢复请求保存成功后再调用共享的停止用例。已提交端口设置和可信运行时观测按 Home/Service namespace 发布端口，不使用全局代理 enabled 标志。
 
 Shell 私有 Hook 保存原始变量并在提示符同步小型状态记录；source 阶段主动 attach/sync/finalize，普通提示符只读取状态文件。新会话等待默认启用时会调用有限时的内部端点检查，就绪后结束等待。CLI 在 Bubble Tea 返回后尝试打印一次激活命令。卸载时，CLI 按需启动独立进程以便父 Shell 先返回提示符，`shellintegration` 负责恢复请求、回执等待和清理。协议、安装边界和支持限制见 [Shell Integration](shell-integration.md)。

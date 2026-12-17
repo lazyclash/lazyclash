@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
@@ -33,9 +34,9 @@ func sidebarVisible(width, height int) bool {
 type dashboardOptions struct {
 	coreNumber           *settingspage.NumberEditor
 	settingsTab          settingspage.Tab
-	appSettingsTab       settingspage.AppTab
+	switchMotion         *switchMotion
 	settingsPointerFocus bool
-	clientUpdatePending  bool
+	pointerFocus         components.PointerFocus
 
 	Locale                          i18n.Localizer
 	LanguagePreference              string
@@ -57,13 +58,17 @@ type dashboardOptions struct {
 	Message, Failure                string
 	heldNotice                      *notificationOverlay
 	Notifications                   []Notification
+	NotificationStyle               components.NotificationStyle
 	Spinner                         string
 	Help                            string
+	Hints                           shortcuts.Hints
+	installLanguageName             string
 	EditingInput                    bool
 	OverlayOwnsKeys                 bool
 	tooltips                        *tooltipState
 	HideKeyHints                    bool
 	KeyHintsPending                 bool
+	ShowKeyHintsPending             bool
 	SidebarOpen                     bool
 	Sidebar                         *sidebarState
 	LogoFrame                       int
@@ -71,9 +76,10 @@ type dashboardOptions struct {
 	Busy                            bool
 	PendingOperation                string
 	CoreAction                      string
-	geoMaintenanceBusy              bool
 	Now                             time.Time
 	PlainButtons                    bool
+	PlainSwitches                   bool
+	CapsuleSwitches                 bool
 	Monochrome                      bool
 	StateUnavailable                bool
 	initialSnapshot                 components.EmptyStateOptions
@@ -86,10 +92,13 @@ type dashboardOptions struct {
 	probeSpinnerFrame               string
 	// Body and its targets are relative to the first content row beneath the
 	// page header. They are used by the Proxies, Profiles, Connections, Rules and Logs pages.
-	Body          string
-	BodyTargets   []layout.Region
-	BodyRange     bool
-	InlineInstall bool
+	Body            string
+	BodyTargets     []layout.Region
+	BodyRange       bool
+	installOnly     bool
+	InlineInstall   bool
+	firstStartRows  int
+	firstStartLines []string
 	// BodyTop stays above the scrolling body; its rows share the body width.
 	BodyTopRows int
 	BodyTop     layout.Block
@@ -110,6 +119,11 @@ type dashboardLayout struct {
 }
 
 func dashboardGeometry(o dashboardOptions) dashboardLayout {
+	if o.installOnly {
+		// Expanded transfers still need a row for the pinned elapsed time.
+		top := o.BodyTopRows
+		return dashboardLayout{width: o.Width, y: top, contentY: top, height: dashboardContentBottom(o) - top}
+	}
 	sidebar := sidebarVisible(o.Width, o.Height)
 	width := max(1, o.Width-4)
 	left := 2
@@ -140,7 +154,7 @@ func dashboardGeometry(o dashboardOptions) dashboardLayout {
 	if o.Height < 24 && hasHeaderActions && narrowHeader {
 		headerHeight++
 	}
-	contentY := headerHeight
+	contentY := headerHeight + o.firstStartRows
 	if o.Height < 24 {
 		// Short headers have no lower padding, so retain one separating row.
 		contentY++
@@ -159,10 +173,14 @@ func dashboardGeometry(o dashboardOptions) dashboardLayout {
 func dashboardBodyWidth(o dashboardOptions) int { return dashboardGeometry(o).width }
 
 func dashboardContentBottom(o dashboardOptions) int {
-	if o.HideKeyHints {
-		return o.Height
+	return contentBottom(o.Height, o.HideKeyHints)
+}
+
+func contentBottom(height int, hideKeyHints bool) int {
+	if hideKeyHints {
+		return height
 	}
-	return o.Height - 1
+	return height - 1
 }
 
 type dashboardHeading struct {
@@ -179,7 +197,9 @@ func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) da
 	options := dashboardButtonOptions("menu", o, false, theme.Background)
 	titleX := max(12, g.headerX)
 	if o.Width >= 50 {
-		page = logoText(theme.Background, o.Dim) + " " + page
+		if !o.SidebarOpen {
+			page = logoText(theme.Background, o.Dim) + " " + page
+		}
 	} else {
 		statusWidth := 0
 		if !o.Header.coreStatusInBody {
@@ -197,11 +217,55 @@ func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) da
 			return dashboardHeading{menu: menu, titleX: ansi.StringWidth(menu) + 1}
 		}
 	}
-	return dashboardHeading{titleX: titleX, title: page, menuX: 1, menu: components.Button(o.Locale.T("dashboard.menu"), options)}
+	return dashboardHeading{titleX: titleX, title: page, menuX: 1, menu: components.ButtonWithin(titleX-2, o.Locale.T("dashboard.menu"), options)}
+}
+
+func drawDashboardHeader(o dashboardOptions, g dashboardLayout, pageText string, put func(int, int, string), add func(layout.Region)) []layout.Region {
+	heading := dashboardHeaderTitle(o, g, pageText)
+	titleX, titleText := heading.titleX, heading.title
+	if heading.menu != "" {
+		put(heading.menuX, g.headerY, heading.menu)
+		add(layout.Region{ID: "menu", X: heading.menuX, Y: g.headerY, W: ansi.StringWidth(heading.menu), H: 1})
+	}
+	header, headerX, headerY, headerTargets := renderPageHeader(o, g, titleX, ansi.StringWidth(titleText))
+	titleRight := g.headerX + g.headerWidth
+	if headerY == g.headerY && header != "" {
+		titleRight = min(titleRight, headerX-1)
+	}
+	titleAction := renderPageTitleAction(o)
+	actionWidth := ansi.StringWidth(titleAction)
+	titleWidth := max(0, titleRight-titleX)
+	if actionWidth+2 >= titleWidth {
+		titleAction = ""
+	}
+	if titleAction != "" {
+		titleWidth -= actionWidth + 2
+	}
+	title := dashboardTitle(o, titleText, pageText, titleWidth)
+	put(titleX, g.headerY, title)
+	if titleAction != "" {
+		x := titleX + ansi.StringWidth(title) + 2
+		put(x, g.headerY, titleAction)
+		if o.Header.titleAction.enabled && !o.Busy {
+			add(layout.Region{ID: o.Header.titleAction.id, X: x, Y: g.headerY, W: actionWidth, H: 1})
+		}
+	}
+	put(headerX, headerY, header)
+	for _, hit := range headerTargets {
+		add(hit)
+	}
+	return headerTargets
 }
 
 func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notificationOverlay) {
+	return drawDashboardFrame(o, &dashboardFrame{})
+}
+
+func drawDashboardFrame(o dashboardOptions, frame *dashboardFrame) (string, []layout.Region, int, []notificationOverlay) {
 	tr := o.Locale.T
+	if o.switchMotion != nil {
+		o.switchMotion.locked = nil
+	}
 	if o.tooltips == nil {
 		o.tooltips = &tooltipState{}
 	}
@@ -243,38 +307,12 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 		}
 		return strings.Join(rows, "\n"), targets, 0, nil
 	}
-	heading := dashboardHeaderTitle(o, g, pageText)
-	titleX, titleText := heading.titleX, heading.title
-	if heading.menu != "" {
-		put(heading.menuX, g.headerY, heading.menu)
-		add(layout.Region{ID: "menu", X: heading.menuX, Y: g.headerY, W: ansi.StringWidth(heading.menu), H: 1})
+	var headerTargets []layout.Region
+	if !o.installOnly {
+		headerTargets = drawDashboardHeader(o, g, pageText, put, add)
 	}
-	header, headerX, headerY, headerTargets := renderPageHeader(o, g, titleX, ansi.StringWidth(titleText))
-	titleRight := g.headerX + g.headerWidth
-	if headerY == g.headerY && header != "" {
-		titleRight = min(titleRight, headerX-1)
-	}
-	titleAction := renderPageTitleAction(o)
-	actionWidth := ansi.StringWidth(titleAction)
-	titleWidth := max(0, titleRight-titleX)
-	if actionWidth+2 >= titleWidth {
-		titleAction = ""
-	}
-	if titleAction != "" {
-		titleWidth -= actionWidth + 2
-	}
-	title := dashboardTitle(o, titleText, pageText, titleWidth)
-	put(titleX, g.headerY, title)
-	if titleAction != "" {
-		x := titleX + ansi.StringWidth(title) + 2
-		put(x, g.headerY, titleAction)
-		if o.Header.titleAction.enabled && !o.Busy {
-			add(layout.Region{ID: o.Header.titleAction.id, X: x, Y: g.headerY, W: actionWidth, H: 1})
-		}
-	}
-	put(headerX, headerY, header)
-	for _, hit := range headerTargets {
-		add(hit)
+	for i, line := range o.firstStartLines {
+		put(g.x, g.contentY-o.firstStartRows+i, line)
 	}
 	for i, line := range o.BodyTop.Lines {
 		if i < o.BodyTopRows {
@@ -289,24 +327,17 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 		}
 	}
 
-	var body string
-	var bodyTargets []layout.Region
-	switch o.Page {
-	case "overview":
-		if o.InlineInstall {
-			body, bodyTargets = o.Body, o.BodyTargets
-		} else {
-			page := o.overviewView(g).Page(g.width)
-			body, bodyTargets = strings.Join(page.Lines, "\n"), page.Targets
+	var bodyLines []string
+	bodyTargets := o.BodyTargets
+	if (o.Page == "overview" && !o.InlineInstall) || o.Page == "settings" {
+		body := frame.cardBody(o, g)
+		bodyLines, bodyTargets = body.Lines, body.Targets
+		if !o.OverlayOwnsKeys {
+			bodyTargets = append(bodyTargets, frame.settings.Sliding...)
+			bodyTargets = append(bodyTargets, frame.overview.DisabledSwitches...)
 		}
-	case "settings":
-		body, bodyTargets = o.settingsView().Content(g.width)
-	default:
-		body, bodyTargets = o.Body, o.BodyTargets
-	}
-	bodyLines := strings.Split(body, "\n")
-	if body == "" {
-		bodyLines = nil
+	} else if o.Body != "" {
+		bodyLines = strings.Split(o.Body, "\n")
 	}
 	total := len(bodyLines)
 	if o.BodyTotal > 0 {
@@ -347,12 +378,12 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 	}
 	if total > g.height && g.height > 0 {
 		// The marker occupies the outer margin and never consumes card contents.
-		marker := "↓"
+		marker := components.IconScrollDown
 		if scroll > 0 {
-			marker = "↕"
+			marker = components.IconScrollBoth
 		}
 		if scroll+g.height >= total {
-			marker = "↑"
+			marker = components.IconScrollUp
 		}
 		put(min(o.Width-1, g.x+g.width), g.y+g.height-1, theme.Render(marker, theme.Accent, theme.Background, o.Dim))
 	}
@@ -365,7 +396,9 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 	}
 
 	if g.sidebar {
-		targets = append(targets, drawSidebar(rows, o, false)...)
+		for _, hit := range drawSidebar(rows, o, false) {
+			add(hit)
+		}
 	}
 	if !g.sidebar && o.SidebarOpen {
 		menuWidth := min(sidebarWidth, o.Width)
@@ -380,14 +413,17 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 		targets = append(kept, drawSidebar(rows, o, true)...)
 	}
 	notifications := notificationLayout(o, headerTargets...)
-	for _, notification := range notifications {
+	for i := range notifications {
+		notification := &notifications[i]
 		bounds := notification.Bounds
 		put(bounds.X, bounds.Y, notification.Content)
 		// A Toast owns every cell it covers, including its padding and border.
 		// Remove underlying controls so a click cannot pass through the card.
 		kept := targets[:0]
 		for _, target := range targets {
-			if !layout.Overlap(target, bounds) {
+			if layout.Overlap(target, bounds) {
+				notification.covered = append(notification.covered, target.ID)
+			} else {
 				kept = append(kept, target)
 			}
 		}
@@ -397,14 +433,30 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 		}
 	}
 
+	if len(frame.settings.Sliding) > 0 || len(frame.overview.DisabledSwitches) > 0 {
+		// Apply the same clipping and overlay coverage as real controls,
+		// then remove these visual-only regions before routing any input.
+		kept := targets[:0]
+		for _, hit := range targets {
+			if hit.Switch && (hit.ID == "" || visibleTarget(frame.settings.Sliding, hit.ID)) {
+				o.switchMotion.locked = append(o.switchMotion.locked, hit)
+			} else {
+				kept = append(kept, hit)
+			}
+		}
+		targets = kept
+	}
 	o.tooltips.sync(targets, o.Focus, o.Hover, o.Locale)
 	if !o.HideKeyHints && !o.Dim {
-		footer, searchHint := dashboardKeyHints(o)
+		if hint := o.visibilityHint(targets, notifications, total, g.height); hint != "" {
+			o.Help = tr(hint)
+		}
+		footer, hintTarget := dashboardKeyHints(o)
 		put(0, o.Height-1, theme.Render(layout.Pad("  "+footer, o.Width), theme.Foreground, theme.ShellBackground, o.Dim))
-		if searchHint.ID != "" {
-			searchHint.X += 2
-			searchHint.Y = o.Height - 1
-			add(searchHint)
+		if hintTarget.ID != "" {
+			hintTarget.X += 2
+			hintTarget.Y = o.Height - 1
+			add(hintTarget)
 		}
 	}
 	return strings.Join(rows, "\n"), targets, total, notifications

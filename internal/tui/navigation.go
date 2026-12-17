@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
@@ -26,53 +28,57 @@ func listTarget(id string) bool {
 }
 
 // Navigation and the active list each form one Tab stop; arrows move inside
-// those groups. All other controls retain their visual reading order.
-func (m *Model) focusTargets() []layout.Region {
+// those groups. Keep the unshifted body regions for scrolling in this key event.
+func (m *Model) tabTargets() (controls, body []layout.Region) {
 	if m.providersOpen {
-		return m.providers.Controls()
+		return m.providers.Controls(), nil
 	}
 	if m.sidebarOpen {
-		return []layout.Region{{ID: "nav." + m.page}}
+		return []layout.Region{{ID: "nav." + m.page}}, nil
 	}
-	var controls, list []layout.Region
-	g := dashboardGeometry(m.dashboardOptions())
+	var list []layout.Region
+	o := m.dashboardOptions()
+	g := dashboardGeometry(o)
 	if g.sidebar {
 		controls = append(controls, layout.Region{ID: "nav." + m.page})
-	} else {
+	} else if !o.installOnly {
 		controls = append(controls, layout.Region{ID: "menu"})
 	}
+	first := len(controls)
 	for _, target := range m.targets {
 		if !target.TooltipOnly() && target.ID != "menu" && target.ID != "logo" && !strings.HasPrefix(target.ID, "nav.") && (target.Y < g.y || strings.HasPrefix(target.ID, "notification.")) {
 			controls = append(controls, target)
 		}
 	}
-	body := m.contentTargets()
+	body = m.contentTargets()
+	// Each subscription card has its own action group. Keep the card and
+	// its buttons adjacent in both directions, including in a multi-column grid.
+	profileActions := m.page == "profiles" && !m.busy && !m.quitting
+	if profileActions || m.page == "settings" {
+		controls = slices.Grow(controls, len(body))
+	}
 	var groupedCards []layout.Region
-	var settingsStrip, appStrip layout.Region
 	for _, target := range body {
 		target.X += g.x
 		target.Y += g.y
-		if strings.HasPrefix(target.ID, "settings.tab.") {
-			settingsStrip = target
-		} else if settingspage.IsTabID(target.ID) {
-			appStrip = target
-		}
 		switch target.ID {
 		case "overview.card.dashboard.control.core", "overview.card.dashboard.overview.network":
 			groupedCards = append(groupedCards, target)
 		}
-		if listTarget(target.ID) || strings.HasPrefix(target.ID, "proxies.delay.") || strings.HasPrefix(target.ID, "overview.card.") || target.ID == "logs.list" {
+		if profileActions && target.TitleRow != 0 {
+			controls = append(controls, target)
+		} else if listTarget(target.ID) || strings.HasPrefix(target.ID, "proxies.delay.") || strings.HasPrefix(target.ID, "overview.card.") || target.ID == "logs.list" {
 			list = append(list, target)
 		} else {
 			controls = append(controls, target)
 		}
 	}
-	// The install form, empty profile library and proxy search already have
-	// actionable controls. Skip the synthetic list stop when no rows remain.
-	controlsOnly := m.page == "overview" && m.inlineInstallVisible() && m.inlineInstallState().step != stepInstalling ||
+	// Pages made up of controls need a body stop only when none are available.
+	controlsOnly := m.page == "settings" ||
+		m.page == "overview" && m.inlineInstallVisible() && m.inlineInstallState().step != stepInstalling ||
 		m.page == "profiles" && m.snapshotReady ||
 		m.page == "proxies" && m.proxyFrame().SearchVisible()
-	if len(list) == 0 && !controlsOnly || m.focus == "content" {
+	if len(body) == 0 || len(list) == 0 && !controlsOnly || m.focus == "content" {
 		list = append([]layout.Region{{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1}}, list...)
 	}
 	if len(list) > 0 {
@@ -84,17 +90,15 @@ func (m *Model) focusTargets() []layout.Region {
 			}
 		}
 		controls = append(controls, chosen)
-	} else if len(body) == 0 {
-		controls = append(controls, layout.Region{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1})
 	}
 	tabPosition := func(r layout.Region) (int, int) {
-		// Keep this tab and the controls in its pane together in reading order,
-		// even when the neighboring column has controls at the same height.
-		if settingspage.AppCardTarget(r.ID) && appStrip.W > 0 {
-			return appStrip.Y, appStrip.X
+		if r.TitleRow != 0 && (profileActions || strings.HasPrefix(r.ID, "proxies.")) {
+			return r.Anchor().Y, r.X
 		}
-		if settingsStrip.W > 0 && (r.ID == "runtime-settings" || strings.HasPrefix(r.ID, "settings.") && !settingspage.AppCardTarget(r.ID)) {
-			return settingsStrip.Y, settingsStrip.X
+		// Settings already provides card-by-card reading order, including
+		// the active tab and its pane. Keep it intact across both columns.
+		if m.page == "settings" && r.Y >= g.y && r.ID != "content" && !strings.HasPrefix(r.ID, "notification.") {
+			return g.y + 1, g.x
 		}
 		// Visit each core or network card's controls in renderer order, before
 		// moving to the neighboring column.
@@ -112,24 +116,29 @@ func (m *Model) focusTargets() []layout.Region {
 		}
 		return r.Y, r.X
 	}
-	sort.SliceStable(controls[1:], func(i, j int) bool {
-		ay, ax := tabPosition(controls[i+1])
-		by, bx := tabPosition(controls[j+1])
+	sort.SliceStable(controls[first:], func(i, j int) bool {
+		ay, ax := tabPosition(controls[i+first])
+		by, bx := tabPosition(controls[j+first])
 		if ay == by {
 			return ax < bx
 		}
 		return ay < by
 	})
-	return controls
+	return controls, body
+}
+
+func (m *Model) openDrawer() {
+	m.blurInlineInput()
+	m.blurPageEditors()
+	m.sidebarOpen, m.sidebar.reveal = true, true
+	m.focus = "nav." + m.page
 }
 
 func (m *Model) navigationKey(k tea.KeyPressMsg) bool {
 	if m.focus == "menu" {
 		switch k.String() {
 		case "up", "k", "down", "j":
-			m.sidebarOpen = true
-			m.focus = "nav." + m.page
-			m.sidebar.reveal = true
+			m.openDrawer()
 			return true
 		}
 	}
@@ -190,8 +199,158 @@ func (m *Model) revealBodyTarget(hit layout.Region) {
 	m.scroll = layout.RevealScroll(m.scroll, max(1, g.height), 0, hit)
 }
 
-func (m *Model) contextHelp() string {
-	if m.form == "website-list" && !m.menu.IsOpen() {
+func (m *Model) contextHelp() string { return m.contextHints().String() }
+
+// Keep command bindings intact for the footer. Modal instructions and
+// composite legends are supplied by the owning page in its current locale.
+func (m *Model) contextHints() shortcuts.Hints {
+	layer := m.inputLayer()
+	if layer == layerConnection {
+		return m.connectionHints()
+	}
+	if layer == layerPage && m.inlineInstallFocused() {
+		return m.sceneHints(m.inlineInstallHint())
+	}
+	if text := m.contextOverride(layer); text != "" {
+		return shortcuts.Legend(text)
+	}
+	switch m.page {
+	case "connections":
+		return m.connectionHints()
+	case "rules":
+		return m.rulesView().Hints()
+	case "logs":
+		return m.logs.Hints(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable())
+	case "profiles":
+		return shortcuts.Legend(m.profilesContextHelp())
+	case "proxies":
+		hints := m.proxyFrame().Hints()
+		if label := m.returnRuleLabel(); label != "" && !m.proxies.Editing {
+			hints.Add(shortcuts.ReturnRule, label)
+		}
+		return hints
+	case "overview":
+		return shortcuts.Legend(m.overviewContextHelp())
+	case "settings":
+		return shortcuts.Legend(m.settingsContextHelp())
+	default:
+		return shortcuts.Legend(m.tr("navigation.default"))
+	}
+}
+
+func (m *Model) contextOverride(layer inputLayer) string {
+	switch layer {
+	case layerMenu:
+		if m.routeMembers != nil && m.menu.SelectedIndex() >= 0 {
+			return m.tr("dashboard.overview.memberKeys")
+		}
+		if m.profileDialogs.menuProfile != "" && m.menu.SelectedIndex() >= 0 && profileview.Info(&m.snapshot, m.profileDialogs.menuProfile).Kind == "remote" {
+			switch m.menu.SelectedItem().ID {
+			case "edit-config", "edit-config-external":
+				return m.tr("profile_editor.replaced")
+			}
+		}
+		if m.menu.SelectedIndex() < 0 {
+			return m.tr("navigation.hints.menuClose")
+		}
+		return m.tr("navigation.actionMenu")
+	case layerPorts:
+		return m.portsContextHelp()
+	case layerWizard:
+		switch {
+		case m.job == "save-network":
+			return m.tr("navigation.hints.quit")
+		case m.wizard.networkOpen:
+			return m.tr("wizard.network.help")
+		case m.busy:
+			return m.tr("wizard.busy_help")
+		default:
+			return m.tr("wizard.help") + " · " + m.tr("navigation.hints.quit")
+		}
+	case layerNotice:
+		return m.tr("notification.hints.detail")
+	case layerForm:
+		return m.formHelp()
+	case layerProviders:
+		return m.providerFrame().ContextHelp()
+	case layerNumber:
+		if m.settings.Number.Invalid {
+			return m.tr("settings.numberInvalid")
+		}
+		return m.tr("settings.saveKeys")
+	case layerDrawer:
+		return m.tr("navigation.drawer")
+	}
+	// Editors supply their own bindings before navigation and page actions.
+	if m.page == "profiles" && m.focus == "profiles.url" && !m.busy && !m.quitting ||
+		m.page == "connections" && m.connections.editing || m.page == "proxies" && m.proxies.Editing ||
+		m.page == "rules" && m.rules.Editing || m.page == "logs" && m.logs.Editing() {
+		return ""
+	}
+	if strings.HasPrefix(m.focus, "notification.") {
+		return m.notificationContextHelp()
+	}
+	if hint := m.profileView().DragHelp(); hint != "" {
+		return hint
+	}
+	if m.page == "overview" && !m.busy && !m.quitting {
+		if label := m.overviewLinkLabel(m.hover); label != "" {
+			return m.tr("navigation.profiles.click") + " " + label
+		}
+	}
+	if strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" {
+		hint := m.tr("navigation.sidebar")
+		if m.focus == "menu" {
+			hint = m.tr("navigation.menu")
+		}
+		if m.page == "proxies" && m.proxyFrame().CanFocusSearch() {
+			hint += " · " + m.tr("navigation.proxies.searchKey")
+		}
+		return hint
+	}
+	if m.importingProfile() && m.page == "profiles" {
+		return m.tr("profiles.import_cancel_keys")
+	}
+	if m.busy && !savingSettingsSwitch(m.page, m.notification.operation.Key) {
+		if m.page == "settings" && m.focus == settingspage.GeoID && m.notification.operation.Key == m.focus {
+			return m.tr("navigation.controls.activate", m.tr(settingspage.GeoAction(m.snapshot.Service.Active, true)))
+		}
+		return m.tr("navigation.hints.busy")
+	}
+	if m.livePage() && (m.focus == "core.start" || m.focus == "card.install") {
+		if id, label := m.corePageAction(); id == m.focus && !m.quitting {
+			return m.tr("navigation.controls.activate", label)
+		}
+		return m.tr("navigation.hints.browse")
+	}
+	if m.livePage() && m.focus == "snapshot.retry" {
+		return m.controlActionHelp(m.tr("empty.retry"))
+	}
+	if m.focus == "core.start" || m.focus == "core.install" || m.focus == "snapshot.retry" {
+		return m.tr("navigation.default")
+	}
+	if m.page == "proxies" || m.page == "rules" {
+		if header := m.pageHeader(); header.owns(m.focus) {
+			if !header.enabled(m.focus) {
+				return m.tr("navigation.hints.browse")
+			}
+			switch m.focus {
+			case "mode.rule", "mode.global", "mode.direct":
+				return m.tr("providers.mode_hint")
+			case returnRuleID:
+				return m.controlActionHelp(m.returnRuleLabel())
+			case "rules.providers":
+				return m.tr("providers.rules_hint")
+			case "proxies.providers":
+				return m.tr("providers.open_hint")
+			}
+		}
+	}
+	return ""
+}
+
+func (m *Model) formHelp() string {
+	if m.form == "website-list" {
 		if m.overview.Dragging() || m.overview.WebsiteIndex(m.hover) >= 0 || m.hover == "" && m.overview.WebsiteIndex(m.focus) >= 0 {
 			return m.overviewFrame().WebsiteHelp()
 		}
@@ -205,15 +364,6 @@ func (m *Model) contextHelp() string {
 			return m.tr("websiteEditor.cancelSave")
 		}
 		return m.tr("websiteEditor.keys")
-	}
-	if m.settings.Number.ID != "" {
-		if m.settings.Number.Invalid {
-			return m.tr("settings.numberInvalid")
-		}
-		return m.tr("settings.saveKeys")
-	}
-	if m.notification.panel.open {
-		return m.tr("notification.hints.detail")
 	}
 	if m.profileFieldsForm() {
 		if m.importingProfile() {
@@ -245,26 +395,11 @@ func (m *Model) contextHelp() string {
 		}
 		return hint
 	}
-	if m.providersOpen {
-		return m.providerFrame().ContextHelp()
-	}
-	if m.menu.IsOpen() {
-		if m.profileDialogs.menuProfile != "" && m.menu.SelectedIndex() >= 0 && profileview.Info(&m.snapshot, m.profileDialogs.menuProfile).Kind == "remote" {
-			switch m.menu.SelectedItem().ID {
-			case "edit-config", "edit-config-external":
-				return m.tr("profile_editor.replaced")
-			}
-		}
-		if m.menu.SelectedIndex() < 0 {
-			return m.tr("navigation.hints.menuClose")
-		}
-		return m.tr("navigation.actionMenu")
-	}
 	switch m.form {
 	case clientUpdateForm:
 		return m.tr("client_update.keys")
 	case "editor-preference", "source", clientPreferenceForm:
-		return m.singleInputHelp()
+		return m.textFormHelp()
 	case customizationForm:
 		return m.customizationHelp()
 	case "runtime-config":
@@ -296,104 +431,18 @@ func (m *Model) contextHelp() string {
 		close := m.profileEditorAction(editorRecoveryClose)
 		action := m.profileEditorAction(m.profileDialogs.editor.action)
 		return m.tr("navigation.hints.recovery", m.tr(action.labelKey), m.tr(close.labelKey))
+	case lingerForm:
+		label := "wizard.cancel"
+		if m.lingerFocus == "linger.confirm" {
+			label = "settings.linger.confirm"
+		}
+		return m.tr("navigation.hints.form", m.tr(label))
 	case "tun-confirm":
 		label := "wizard.cancel"
 		if m.tunFocus == "tun.confirm" {
-			label = "tun.enable"
+			label = m.tunConfirm.action()
 		}
 		return m.tr("navigation.hints.form", m.tr(label))
 	}
-	if m.wizard.open || m.wizard.networkOpen {
-		switch {
-		case m.job == "save-network":
-			return m.tr("navigation.hints.quit")
-		case m.wizard.networkOpen:
-			return m.tr("wizard.network.help")
-		case m.busy:
-			return m.tr("wizard.busy_help")
-		default:
-			return m.tr("wizard.help") + " · " + m.tr("navigation.hints.quit")
-		}
-	}
-	if m.ports.open {
-		return m.portsContextHelp()
-	}
-	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
-		return m.connectionsContextHelp()
-	}
-	if m.inlineInstallFocused() {
-		return m.inlineInstallHint()
-	}
-	// Editors own Enter, Escape and printable shortcut keys before page actions.
-	switch {
-	case m.page == "profiles" && m.focus == "profiles.url" && !m.busy && !m.quitting && !m.sidebarOpen:
-		return m.profilesContextHelp()
-	case m.page == "connections" && m.connections.editing:
-		return m.connectionsContextHelp()
-	case m.page == "proxies" && m.proxies.Editing:
-		return m.proxyFrame().Help()
-	case m.page == "rules" && m.rules.Editing:
-		return m.rulesView().Help()
-	case m.page == "logs" && m.logs.Editing():
-		return m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable())
-	}
-	if m.sidebarOpen {
-		return m.tr("navigation.drawer")
-	}
-	if strings.HasPrefix(m.focus, "notification.") {
-		return m.notificationContextHelp()
-	}
-	if hint := m.profileView().DragHelp(); hint != "" {
-		return hint
-	}
-	if strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" {
-		hint := m.tr("navigation.sidebar")
-		if m.focus == "menu" {
-			hint = m.tr("navigation.menu")
-		}
-		if m.page == "proxies" && m.proxyFrame().CanFocusSearch() {
-			hint += " · " + m.tr("navigation.proxies.searchKey")
-		}
-		return hint
-	}
-	if m.importingProfile() && m.page == "profiles" {
-		return m.tr("profiles.import_cancel_keys")
-	}
-	if m.busy {
-		return m.tr("navigation.hints.busy")
-	}
-	if m.focus == "core.start" || m.focus == "core.install" || m.focus == "snapshot.retry" {
-		return m.tr("navigation.default")
-	}
-	if m.page == "proxies" || m.page == "rules" {
-		if header := m.pageHeader(); header.owns(m.focus) {
-			if !header.enabled(m.focus) {
-				return m.tr("navigation.hints.browse")
-			}
-			switch m.focus {
-			case "mode.rule", "mode.global", "mode.direct":
-				return m.tr("providers.mode_hint")
-			case "rules.providers", "proxies.providers":
-				return m.tr("providers.open_hint")
-			}
-		}
-	}
-	switch m.page {
-	case "connections":
-		return m.connectionsContextHelp()
-	case "rules":
-		return m.rulesView().Help()
-	case "logs":
-		return m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable())
-	case "profiles":
-		return m.profilesContextHelp()
-	case "proxies":
-		return m.proxyFrame().Help()
-	case "overview":
-		return m.overviewContextHelp()
-	case "settings":
-		return m.settingsContextHelp()
-	default:
-		return m.tr("navigation.default")
-	}
+	return m.tr("navigation.hints.dialogBack")
 }

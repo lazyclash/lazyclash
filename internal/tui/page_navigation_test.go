@@ -14,8 +14,14 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
+
+func (m *Model) focusTargets() []layout.Region {
+	controls, _ := m.tabTargets()
+	return controls
+}
 
 func pageNavigationModel() Model {
 	m := ready(&fakeBackend{})
@@ -160,7 +166,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 			if m.page != "settings" || m.focus != tc.target || m.settings.Tab != settingspage.Resources || m.ports.open || m.id != id {
 				t.Fatalf("configuration landed at %s/%s instead of %s", m.page, m.focus, tc.target)
 			}
-			if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.overview.network")) || !hasAction(m.targets, tc.target) {
+			if !strings.Contains(ansi.Strip(m.screen), m.tr("settings.network")) || !hasAction(m.targets, tc.target) {
 				t.Fatal("the network section and focused row must both be visible")
 			}
 			if hits := m.contentTargets(); !hasAction(hits, "network.terminalDetails") || !hasAction(hits, "network.tunDetails") {
@@ -178,7 +184,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestUserInstanceTUNDetailsAreReadOnly(t *testing.T) {
+func TestUnavailableTUNDetailsAreReadOnly(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	directionCleanup(t, &m)
 	m.navigate("settings")
@@ -186,8 +192,8 @@ func TestUserInstanceTUNDetailsAreReadOnly(t *testing.T) {
 	m.activate(m.focus)
 	m.layout()
 	if !m.ports.open || len(m.ports.controls) != 1 || m.ports.controls[0] != "ports.cancel" ||
-		!strings.Contains(ansi.Strip(m.screen), "sudo lazyclash") {
-		t.Fatal("user TUN details must explain the separate system instance and only offer Close")
+		!strings.Contains(ansi.Strip(m.screen), m.tr("network.tunConfig.userHelp")) {
+		t.Fatalf("unavailable TUN must explain the limitation with only Close, got %v\n%s", m.ports.controls, ansi.Strip(m.screen))
 	}
 }
 
@@ -288,12 +294,12 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 				}
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if m.focus != "network" || !hasAction(m.targets, m.focus) || m.wizard.open || m.busy || m.id != id {
-				t.Fatalf("Tab from the installed version should focus Download settings: focus=%s", m.focus)
+			if m.focus != settingspage.AutostartID || !hasAction(m.targets, m.focus) || m.wizard.open || m.busy || m.id != id {
+				t.Fatalf("Tab from the installed version should focus Autostart: focus=%s", m.focus)
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 			if m.focus != "install" || !hasAction(m.targets, m.focus) {
-				t.Fatalf("Shift+Tab from Download settings should focus the installed version: focus=%s", m.focus)
+				t.Fatalf("Shift+Tab from Autostart should focus the installed version: focus=%s", m.focus)
 			}
 			if tc.openDetails {
 				m, _ = update(m, special(tea.KeyEnter))
@@ -329,7 +335,6 @@ func TestPageNavigationOrdinarySettingsKeepsItsOwnBackAction(t *testing.T) {
 			}
 			if entry == "same-page sidebar" {
 				m, _ = click(m, findTarget(t, m, "nav.settings"))
-				m, _ = update(m, special(tea.KeyEnter))
 			} else {
 				m, _ = update(m, key("7"))
 			}
@@ -411,7 +416,7 @@ func TestPageNavigationRestoresScrollSelectionAndDraft(t *testing.T) {
 	}
 	m.navigate("profiles")
 	m.profilesUI.URL.SetValue("https://example.invalid/unfinished-subscription")
-	m.focusProfileControl("profile.20")
+	m.focusBodyControl("profile.20")
 	m.layout()
 	wantScroll := m.scroll
 	if wantScroll == 0 {
@@ -489,26 +494,49 @@ func TestPageNavigationCompactDrawerBrowsesAndEntersContent(t *testing.T) {
 
 func TestPageNavigationMouseFocusFollowsSidebarAndDrawer(t *testing.T) {
 	for _, width := range []int{120, 80} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m := pageNavigationModel()
-			m.width, m.height = width, 32
-			if width < sidebarMinWidth {
-				m.returnToNavigation()
-				m.activate("menu")
-			}
-			m.layout()
-			m, _ = click(m, findTarget(t, m, "nav.proxies"))
-			if m.page != "proxies" {
-				t.Fatal("menu click did not switch pages")
-			}
-			if width >= sidebarMinWidth {
-				if m.focus != "nav.proxies" {
-					t.Fatal("permanent sidebar click unexpectedly transferred focus into content")
+		for index, page := range navPages() {
+			t.Run(fmt.Sprintf("%d/%s", width, page), func(t *testing.T) {
+				setup := func() Model {
+					m := pageNavigationModel()
+					m.width, m.height = width, 32
+					directionCleanup(t, &m)
+					m.layout()
+					return m
 				}
-			} else if m.sidebarOpen || strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" {
-				t.Fatal("drawer click did not close the drawer and transfer focus into content")
-			}
-		})
+				clicked, keyboard := setup(), setup()
+				if width < sidebarMinWidth {
+					clicked.returnToNavigation()
+					clicked.activate("menu")
+					clicked.layout()
+				}
+				clicked, _ = click(clicked, findTarget(t, clicked, "nav."+page))
+				keyboard, _ = update(keyboard, key(fmt.Sprint(index+1)))
+				if clicked.page != page || clicked.focus != keyboard.focus || clicked.sidebarOpen ||
+					strings.HasPrefix(clicked.focus, "nav.") || clicked.focus == "menu" {
+					t.Fatalf("click entered %s/%s, digit entered %s/%s", clicked.page, clicked.focus, keyboard.page, keyboard.focus)
+				}
+				if clicked.busy || clicked.menu.IsOpen() || clicked.dashboardDimmed() || clicked.connections.detail != nil {
+					t.Fatal("navigation activated the first control")
+				}
+			})
+		}
+	}
+}
+
+func TestPageNavigationClickDrawerDuringWrite(t *testing.T) {
+	m := pageNavigationModel()
+	directionCleanup(t, &m)
+	m.width, m.height = 80, 24
+	m.newJob("action")
+	m.layout()
+	id := m.id
+	m, _ = click(m, findTarget(t, m, "menu"))
+	if !m.sidebarOpen {
+		t.Fatal("clicking the menu while busy did not open the drawer")
+	}
+	m, _ = click(m, findTarget(t, m, "nav.logs"))
+	if m.page != "logs" || m.sidebarOpen || !m.busy || m.id != id {
+		t.Fatal("navigating during a background write disturbed the active job")
 	}
 }
 

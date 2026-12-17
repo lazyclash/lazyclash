@@ -63,7 +63,7 @@ def run(binary, output):
             terminal.wait_absent("Checking…", timeout=40)
             terminal.key(b"7")
             terminal.wait("Language")
-            click(terminal, "Download settings")
+            click(terminal, "Resource Downloads")
             terminal.wait("GitHub acceleration")
             click(terminal, "Custom proxy")
             terminal.wait("Proxy server address")

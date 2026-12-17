@@ -18,24 +18,24 @@ type Backend interface {
 	LookupIPInfo(context.Context) (netprobe.IPInfo, error)
 	TestWebsite(context.Context, preferences.Website) (netprobe.WebsiteResult, error)
 	ReadPreferences(context.Context) (preferences.Values, error)
+	SetGuideDismissed(context.Context, bool) error
 	SaveNetworkPreferences(context.Context, download.Config) error
 	SaveSystemProxyBypass(context.Context, string, string) error
 	SaveLanguagePreference(context.Context, string) error
 	SaveStartPagePreference(context.Context, string) error
 	SaveThemePreference(context.Context, string) error
 	SaveEditorPreference(context.Context, string) error
-	SaveClientSetting(context.Context, preferences.ClientSetting, string) (preferences.ClientSettings, error)
+	SaveClientSettings(context.Context, ...preferences.ClientEdit) (preferences.ClientSettings, error)
 	SaveKeyHintsPreference(context.Context, bool) error
 	SetAutostart(context.Context, bool) error
 	RemoveInstalledCore(context.Context, app.RuntimeSettings) error
 	SetCoreSetting(context.Context, string, string) error
-	SetKeepAliveSetting(context.Context, string, string) (*app.KeepAliveRestartConfirmation, error)
-	ConfirmKeepAliveSetting(context.Context, app.KeepAliveRestartConfirmation) error
+	SaveCoreSettings(context.Context, app.CoreSettingsEdit, *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error)
 	UpdateActiveGeo(context.Context) error
 	PrepareDefaultGeo(context.Context, download.Config, func(download.Progress)) (app.GeoPreparation, error)
 	SetMode(context.Context, string) error
 	ReapplySavedMode(context.Context) error
-	SetTUN(context.Context, bool) error
+	SetObservedTUN(context.Context, bool, app.TUNReview) error
 	CheckUpdate(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error)
 	UpgradeCore(context.Context, app.CoreUpdateCheck, download.Config, func(download.Progress)) (app.CoreUpgradeResult, error)
 	ResolveRelease(context.Context, string, download.Config) (release.Info, error)
@@ -58,10 +58,10 @@ type Backend interface {
 	Apply(context.Context, string) error
 	Control(context.Context, string) error
 	StartWithPort(context.Context, *app.StartPortConflict, int) error
-	Select(context.Context, string, string) error
+	SelectObserved(context.Context, app.ProxySelection) error
 	StreamRuntime(context.Context, func(app.RuntimeEvent)) error
-	CloseObservedConnection(context.Context, string, time.Time) error
-	CloseAllConnections(context.Context) error
+	CloseObservedConnection(context.Context, string, time.Time, app.ConfigSource) error
+	CloseAllConnections(context.Context, app.ConfigSource) error
 	Rules(context.Context) (app.RuleSnapshot, error)
 	GetRuntimeSettings(context.Context) (app.RuntimeSettings, error)
 	GetControllerAddress(context.Context, app.RuntimeSettings, bool) (string, error)

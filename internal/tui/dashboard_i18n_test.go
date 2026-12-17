@@ -80,7 +80,7 @@ func TestLanguageSelectUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 			if !strings.Contains(strings.Join(strings.Fields(painted), " "), label) || ansi.StringWidth(painted) != hit.W {
 				t.Fatalf("%s/%d: language target misses label %q: %q", language, width, label, painted)
 			}
-			if strings.TrimSpace(ansi.Strip(block.Lines[hit.Y+1])) != "" {
+			if !strings.Contains(ansi.Strip(block.Lines[hit.Y+1]), o.Locale.T("settings.startPage")) {
 				t.Fatalf("%s/%d: a hint occupies the row below the language control", language, width)
 			}
 			o.Busy = true
@@ -111,7 +111,7 @@ func TestLocalizedCoreControlsPreserveStateAndSelection(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New("zh-Hans"), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}}
 	block := overviewFrame(o).Card("overview.card.dashboard.control.core", 56)
 	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
-	if !hasAction(block.Targets, "core.toggle") || strings.Count(plain, "运行中") != 1 || strings.Contains(plain, "停止") || strings.Contains(plain, "启动") || strings.Contains(plain, "已开启") {
+	if !hasAction(block.Targets, "core.toggle") || strings.Count(plain, "运行中") != 1 || strings.Count(plain, "停止") != 1 || strings.Contains(plain, "启动") || strings.Contains(plain, "已开启") {
 		t.Fatal("core toggle lost its localized running state or stop affordance")
 	}
 	o.Snapshot.Service.Active = false

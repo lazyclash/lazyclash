@@ -151,7 +151,7 @@ func TestCoreSummaryPreservesSystemdTransitionsAndFailure(t *testing.T) {
 		t.Fatal("failed core did not show concise status and recovery")
 	}
 	access := ansi.Strip(strings.Join(overviewFrame(dashboardOptions{Snapshot: s}).Card("overview.card.dashboard.overview.network", 72).Lines, "\n"))
-	if !strings.Contains(access, "System only") || !strings.Contains(access, "Core stopped") {
+	if !strings.Contains(access, (i18n.Localizer{}).T("network.tunConfig.requiresSystem")) || !strings.Contains(access, "Core stopped") {
 		t.Fatal("an instance without network capabilities should explain its terminal and TUN states")
 	}
 }
