@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -170,20 +171,18 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 			t.Fatal("short routing and IP details should fit on one page")
 		}
 	}
-	t.Run("network activation below stacked switches", func(t *testing.T) {
+	t.Run("network activation keeps a single switch", func(t *testing.T) {
 		o := base
 		o.Snapshot.Capabilities.TUN.Supported = true
 		o.Snapshot.Capabilities.SystemProxy.Supported = true
 		o.Snapshot.TerminalProxy.State = "pending"
-		o.Snapshot.TerminalProxy.Pending = true
+		o.Snapshot.TerminalProxy.Pending, o.Snapshot.TerminalProxy.Desired = true, true
 		o.Snapshot.TerminalProxy.ActivationCommand = "source shell-hook"
 		layout := checkRows(t, o, 90)
 		card := layout.Cards[2]
-		activation := findTarget(t, layout.Targets, "terminal.activation")
-		label := o.Locale.T("dashboard.network.activationCommand")
-		if activation.Y <= card.Y || activation.Y >= card.Y+card.H-1 ||
-			!strings.Contains(ansi.Strip(ansi.Cut(layout.Lines[activation.Y], activation.X, activation.X+activation.W)), label) {
-			t.Fatalf("activation command left its visible target: %+v", activation)
+		hit := findTarget(t, layout.Targets, "terminal.toggle")
+		if hit.Y <= card.Y || hit.Y >= card.Y+card.H-1 || !hit.Switch || hasAction(layout.Targets, "terminal.activation") {
+			t.Fatalf("pending activation should keep the terminal switch on its row: %+v", hit)
 		}
 	})
 	t.Run("long route and IP details keep the traffic chart in place", func(t *testing.T) {
@@ -210,15 +209,17 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 				}
 			}
 			single := o.Page(layout.Cards[3].W)
-			if single.Cards[3].H <= 9 || single.Cards[5].H <= 9 {
-				t.Fatal("single-column route and IP details should retain their natural height")
+			route := single.Cards[3]
+			body := ansi.Strip(strings.Join(single.Lines[route.Y:route.Y+route.H], "\n"))
+			if route.H != 8 || !strings.Contains(body, "Selected group 00 ▾") || !strings.Contains(body, "… → Selected group 08") || single.Cards[5].H <= 9 {
+				t.Fatalf("expected a bounded route summary and full IP details:\n%s", body)
 			}
 		}
 	})
 	t.Run("single column uses content height", func(t *testing.T) {
 		o := base
 		layout := o.Page(89)
-		if network, sites, ip := layout.Cards[2].H, layout.Cards[4].H, layout.Cards[5].H; network != 6 || sites != 6 || ip != 5 {
+		if network, sites, ip := layout.Cards[2].H, layout.Cards[4].H, layout.Cards[5].H; network != 9 || sites != 9 || ip != 5 {
 			t.Fatalf("single-column heights: network %d, websites %d, waiting IP %d", network, sites, ip)
 		}
 		for len(o.websites) <= WebsiteCapacity(overviewInnerWidth(89)) {
@@ -227,7 +228,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		}
 		layout = o.Page(89)
 		if layout.Cards[4].H != 9 || !hasAction(layout.Targets, "website.viewAll") || hasAction(layout.Targets, WebsiteActionID(o.websites[len(o.websites)-1])) {
-			t.Fatal("single-column overflow failed to show a two-row preview with View all")
+			t.Fatal("single-column overflow failed to show a two-row grid with View all")
 		}
 	})
 }
@@ -288,22 +289,25 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 	on, off := true, false
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, tc := range []struct {
-			name, service, label, indicator string
+			name, service, label            string
 			policy                          bool
 			actual                          *bool
 			apiError, serviceError, pending bool
 		}{
-			{name: "confirmed on", service: "active", label: "dashboard.network.on", indicator: "●", policy: true, actual: &on},
-			{name: "confirmed off", service: "active", label: "dashboard.network.off", indicator: "○", actual: &off},
-			{name: "enable not applied", service: "active", label: "tun.notApplied", indicator: "●", policy: true, actual: &off},
-			{name: "disable not applied", service: "active", label: "tun.notApplied", indicator: "○", actual: &on},
+			{name: "confirmed on", service: "active", label: "dashboard.network.on", policy: true, actual: &on},
+			{name: "confirmed off", service: "active", label: "dashboard.network.off", actual: &off},
+			{name: "enable not applied", service: "active", label: "tun.notApplied", policy: true, actual: &off},
+			{name: "disable not applied", service: "active", label: "tun.notApplied", actual: &on},
 			{name: "no observation", service: "active", label: "dashboard.status.unknown", policy: true},
-			{name: "API error", service: "active", label: "dashboard.status.unknown", policy: true, actual: &on, apiError: true},
+			{name: "version unavailable", service: "active", label: "dashboard.network.on", policy: true, actual: &on, apiError: true},
+			{name: "proxies unavailable", service: "active", label: "dashboard.network.off", actual: &off, apiError: true},
+			{name: "unrelated API error with drift", service: "active", label: "tun.notApplied", policy: true, actual: &off, apiError: true},
+			{name: "all API requests failed", service: "active", label: "dashboard.status.unknown", policy: true, apiError: true},
 			{name: "service error", service: "active", label: "dashboard.status.unknown", policy: true, actual: &on, serviceError: true},
-			{name: "start will enable", service: "inactive", label: "tun.onNextStart", indicator: "●", policy: true},
-			{name: "stopped and off", service: "inactive", label: "dashboard.network.off", indicator: "○"},
-			{name: "applying with drift", service: "active", label: "tun.applying", indicator: "◌", policy: true, actual: &off, pending: true},
-			{name: "applying without observation", service: "active", label: "tun.applying", indicator: "◌", policy: true, pending: true},
+			{name: "start will enable", service: "inactive", label: "tun.onNextStart", policy: true},
+			{name: "stopped and off", service: "inactive", label: "dashboard.network.off"},
+			{name: "applying with drift", service: "active", label: "dashboard.network.updating", policy: true, actual: &off, pending: true},
+			{name: "applying without observation", service: "active", label: "dashboard.network.updating", policy: true, pending: true},
 		} {
 			t.Run(language+"/"+tc.name, func(t *testing.T) {
 				o := View{Locale: i18n.New(language), Snapshot: hostTUNSnapshot()}
@@ -320,22 +324,31 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 				}
 
 				card := overviewNetworkCard(o, 100)
-				var rows []string
-				for _, line := range card.Lines {
-					if text := strings.TrimSpace(ansi.Strip(ansi.Cut(line, 50, 100))); text != "" {
-						rows = append(rows, text)
-					}
+				y := findAuxiliaryLine(card.Lines, o.network().TUNLabel())
+				if y < 0 {
+					t.Fatal("missing TUN row")
 				}
 				label := o.Locale.T(tc.label)
-				if len(rows) != 3 || rows[1] != o.Locale.T("dashboard.network.tun") ||
-					!strings.HasSuffix(rows[2], label) || tc.indicator != "" && rows[2] != tc.indicator+" "+label {
-					t.Fatalf("want one TUN status %q and indicator %q, got %q", label, tc.indicator, rows)
+				if tc.pending {
+					label = "◌ " + label
+				}
+				control, _ := o.Switch("tun.toggle")
+				track := components.Switch{On: tc.policy, Disabled: !control.Enabled()}
+				slider := strings.TrimRight(ansi.Strip(track.View(o.switchOptions("tun.toggle", ""))), " ")
+				line := strings.TrimRight(ansi.Strip(card.Lines[y]), " ")
+				if !strings.HasSuffix(line, slider) {
+					t.Fatalf("expected a TUN switch on every row: %q", line)
+				}
+				line = strings.TrimSuffix(line, slider)
+				if got := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), o.network().TUNLabel())); got != label {
+					t.Fatalf("want one TUN observation %q, got %q", label, got)
 				}
 
-				// A mismatch can occur in either direction. Toggling reverses the saved
-				// host policy, including when runtime and saved values disagree.
-				if tc.indicator == "○" || tc.indicator == "●" {
-					control, _ := o.Switch("tun.toggle")
+				if tc.label == "tun.notApplied" {
+					if _, ok := control.Intent(); ok || hasAction(card.Targets, "tun.toggle") || hasAction(card.Targets, "tun.details") {
+						t.Fatal("drift must leave the switch unavailable until reviewed in settings")
+					}
+				} else if !tc.pending && !tc.serviceError {
 					intent, ok := control.Intent()
 					if !ok || intent == tc.policy || !hasAction(card.Targets, "tun.toggle") {
 						t.Fatalf("cannot reverse saved TUN policy %t through its switch", tc.policy)
@@ -399,6 +412,18 @@ func TestOverviewModeUsesActualModeAndDoesNotExposeStaleNodeSelection(t *testing
 					t.Fatal("control availability was confused with a valid observed mode")
 				}
 			})
+		}
+	}
+}
+
+func TestBusyOverviewHidesHeadingLinks(t *testing.T) {
+	o := compactOverviewFixture()
+	o.Busy = true
+	for i, id := range []string{"core.manage", "card.profiles", "network.configure", "card.proxies"} {
+		o.Focus, o.Hover = id, id
+		card := o.renderCard(i, 64)
+		if hasAction(card.Targets, id) || strings.ContainsAny(ansi.Strip(card.Lines[1]), "›❯") {
+			t.Fatalf("busy card retained %s: %s", id, ansi.Strip(card.Lines[1]))
 		}
 	}
 }

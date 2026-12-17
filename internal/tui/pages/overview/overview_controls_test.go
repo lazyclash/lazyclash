@@ -19,8 +19,10 @@ func TestOverviewControlStatesRemainExplicit(t *testing.T) {
 	o.Snapshot.TerminalProxy.State = "off"
 	block := overviewNetworkCard(o, 56)
 	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
-	if hasAction(block.Targets, "tun.toggle") || !strings.Contains(plain, "System only") || strings.Contains(plain, "Unsupported") || strings.Contains(plain, "System proxy") || !hasAction(block.Targets, "network.configure") {
-		t.Fatal("network card must show only available capabilities and one settings entry")
+	if hasAction(block.Targets, "tun.toggle") || hasAction(block.Targets, "system.toggle") ||
+		hasAction(block.Targets, "tun.help") || hasAction(block.Targets, "system.bypass") ||
+		strings.Count(plain, o.Locale.T("dashboard.status.unavailable")) != 2 || !hasAction(block.Targets, "network.configure") {
+		t.Fatalf("headless summary must keep details in settings:\n%s", plain)
 	}
 	o.Busy = true
 	core := overviewCoreCard(o, 56)

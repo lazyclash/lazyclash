@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -27,7 +28,7 @@ func TestOverviewRoutePath(t *testing.T) {
 		{"raw identity and safe display", []controller.Group{{Name: "PROXY", Now: "A\x1b[32m"}, {Name: "A\x1b[32m", Now: "叶\n子"}}, []string{"A", "叶子"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, hasEndpoint := overviewRoutePath(tc.groups, tc.groups[0], locale)
+			got, hasEndpoint := overviewRoutePath(&app.Snapshot{Groups: tc.groups}, tc.groups[0], locale)
 			if !slices.Equal(got, tc.want) || hasEndpoint != tc.wantEndpoint {
 				t.Fatalf("path = %q, endpoint = %t; want %q, %t", got, hasEndpoint, tc.want, tc.wantEndpoint)
 			}

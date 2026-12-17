@@ -28,7 +28,7 @@ func coreCardTarget(t *testing.T, block layout.Block, id string) (layout.Region,
 	return layout.Region{}, ""
 }
 
-func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
+func TestCoreCardKeepsManagementAndActionSeparateFromStatus(t *testing.T) {
 	now := time.Now()
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{16, 36, 72} {
@@ -47,9 +47,9 @@ func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
 						t.Fatalf("expected management and status controls: %+v", stops)
 					}
 					hit := stops[1]
-					if hit.ID != "core.toggle" || strings.TrimSpace(link) != o.Locale.T("dashboard.core.manageAction") ||
-						hit.X != 2 || manage.X+manage.W != width-2 || hit.Y <= manage.Y {
-						t.Fatalf("missing left-aligned status under the management heading: %+v", block.Targets)
+					if hit.ID != "core.toggle" || !strings.HasSuffix(link, "›") || manage.X != 2 ||
+						hit.X+hit.W != width-2 || manage.X+manage.W != width-2 || hit.Y <= manage.Y {
+						t.Fatalf("missing right-aligned action under the management heading: %+v", block.Targets)
 					}
 					body := ansi.Strip(strings.Join(block.Lines[hit.Y+1:], "\n"))
 					if !strings.Contains(body, "Mihomo") {
@@ -57,12 +57,12 @@ func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
 					}
 					if width >= 36 {
 						_, face := coreCardTarget(t, block.Block, "core.toggle")
-						want := "● " + o.Locale.T("dashboard.status.running")
+						want := o.Locale.T("dashboard.core.stop")
 						if plain {
 							want = "[" + want + "]"
 						}
-						if strings.TrimSpace(face) != want || !strings.Contains(block.Lines[hit.Y], "01:00:00") {
-							t.Fatalf("expected actionable state beside uptime: %q", face)
+						if strings.TrimSpace(face) != want || !strings.Contains(ansi.Strip(block.Lines[hit.Y]), "● "+o.Locale.T("dashboard.status.running")+"  ") || !strings.Contains(block.Lines[hit.Y], "01:00:00") {
+							t.Fatalf("expected read-only status and uptime beside the action: %q", face)
 						}
 					}
 				})

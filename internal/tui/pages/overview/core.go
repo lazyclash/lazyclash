@@ -1,7 +1,7 @@
 package overview
 
 import (
-	"time"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -16,13 +16,16 @@ func overviewCoreCard(o View, width int) cardBlock {
 	tr := o.Locale.T
 	s := o.Snapshot
 	style := func(value, color string) string { return theme.Render(layout.Clean(value), color, theme.Panel, o.Dim) }
-	control, compact := o.coreStatus()
+	control, statusCode := o.coreStatus()
 	inner := overviewInnerWidth(width)
 	var diagnostics []string
-	transition := control.Pending
+	transition := control.Toggle.Pending
 	if !o.StateUnavailable && !transition {
 		failedResult := s.Service.Result != "" && s.Service.Result != "success"
-		if failedResult {
+		if corestatus.StartLimited(s) {
+			// The last process exit code does not describe the rejected start.
+			diagnostics = append(diagnostics, style(tr("dashboard.core.startLimit"), theme.Warning))
+		} else if failedResult {
 			diagnostics = append(diagnostics, style(tr("dashboard.core.serviceResult", layout.Clean(s.Service.Result), s.Service.ExitCode), theme.Warning))
 		}
 		if s.ServiceError != "" {
@@ -35,9 +38,18 @@ func overviewCoreCard(o View, width int) cardBlock {
 	if !s.Installed && !o.StateUnavailable {
 		state, color := control.StatusFace()
 		lines := append([]string{overviewHeading(o, "Mihomo"), style(state, color)}, diagnostics...)
-		return overviewControlPanel(o, width, tr("dashboard.overview.service"), lines, []overviewControlButton{
-			{id: "core.install", label: tr("dashboard.action.install"), enabled: !o.Busy, primary: true},
-		})
+		heading := overviewTextBlock([]string{overviewHeading(o, tr("dashboard.overview.service"))}, inner)
+		content := overviewTextBlock(lines, inner)
+		content.Blank()
+		install := overviewControlButton{id: "core.install", label: tr("dashboard.action.install"), enabled: !o.Busy}
+		options := o.buttonOptions(install.id, components.ButtonPrimary, theme.Panel)
+		options.Disabled = !install.enabled
+		face := layout.Crop(components.ButtonWithin(inner, install.label, options), inner)
+		footer := layout.Block{Lines: []string{face}}
+		if install.enabled && strings.TrimSpace(ansi.Strip(face)) != "" {
+			footer.Targets = []layout.Region{{ID: install.id, W: ansi.StringWidth(face), H: 1}}
+		}
+		return overviewPanel(o, width, heading, content, &footer)
 	}
 	running := !o.StateUnavailable && s.Service.Active && s.ServiceError == ""
 	if running && s.RunningVersion != "" && s.Version != "" && s.RunningVersion != s.Version {
@@ -59,59 +71,171 @@ func overviewCoreCard(o View, width int) cardBlock {
 	}
 	if running && monitorUnavailable {
 		diagnostics = append(diagnostics, style(tr("dashboard.core.monitorUnavailable"), theme.Warning))
-	} else if compact == "?" && !o.StateUnavailable {
+	} else if statusCode == "?" && !o.StateUnavailable {
 		diagnostics = append(diagnostics, style(tr("dashboard.core.unknownHint"), theme.Muted))
 	}
 	if issue := corestatus.StopIssue(s, o.Locale); !o.StateUnavailable && issue != "" {
 		diagnostics = append(diagnostics, style(issue, theme.Muted))
 	}
-	var content layout.Block
-	o.switchControl("core.toggle", control).place(&content, 0, 0, inner)
-	if elapsed, ok := o.coreUptime(); ok {
-		clock := style(corestatus.FormatUptime(elapsed), theme.Muted)
-		right := inner - ansi.StringWidth(clock)
-		if len(content.Lines) == 1 && right >= ansi.StringWidth(content.Lines[0])+2 {
-			content.Lines[0] = layout.Pad(content.Lines[0], right) + clock
-		} else {
-			content.Append(overviewTextBlock([]string{clock}, inner))
-		}
+	// A saved route can still be selected when the live mode read fails.
+	if o.compactSummary && control.Toggle.On && s.Mode.Error != "" {
+		diagnostics = append(diagnostics, style(tr("dashboard.overview.mode", tr("dashboard.status.unknown")), theme.Warning))
 	}
+	heading := coreManagementHeading(o, inner)
+	content, rates := o.coreReadings(control, inner)
 	content.Append(overviewTextBlock(diagnostics, inner))
-	if len(content.Lines) == 1 || len(diagnostics) > 0 {
+	if rates != "" {
+		content.Lines = append(content.Lines, rates)
+	}
+	if o.compactSummary {
+		return overviewPanel(o, width, heading, content, nil)
+	}
+	// Keep the state at the top and service identity at the bottom. Diagnostics
+	// take the spare lines first, including both versions when they differ.
+	if len(content.Lines) == 1 || (o.overviewCardHeight == 0 && len(diagnostics) > 0) {
 		content.Blank()
 	}
-	footerY := len(content.Lines)
-	identity := "Mihomo"
-	switch s.Capabilities.Scope {
-	case "user":
-		identity += " · " + tr("settings.userService")
-	case "system":
-		identity += " · " + tr("settings.systemService")
+	version, identity := o.coreDetails(inner, o.overviewPairedBodyHeight(heading)-len(content.Lines))
+	if version != "" {
+		content.Lines = append(content.Lines, style(version, theme.Muted))
 	}
-	if s.Capabilities.Backend == service.BuiltinBackend {
-		identity = "Mihomo · " + corestatus.ManagerLabel(o.Locale, s.Capabilities)
-	}
-	content.Append(overviewTextBlock([]string{style(identity, theme.Muted)}, inner))
+	footer := overviewTextBlock([]string{style(identity, theme.Muted)}, inner)
+	return overviewPanel(o, width, heading, content, &footer)
+}
 
-	return overviewPanel(o, width, coreManagementHeading(o, inner), content, nil, footerY)
+func (o View) CoreStartLabel() string {
+	if o.Snapshot.Service.State == "failed" {
+		return "dashboard.core.retry"
+	}
+	return "dashboard.core.start"
+}
+
+// The observation is read-only. Only a confirmed state offers a separate
+// action, and its position is independent of the clock and traffic samples.
+func (o View) coreReadings(control components.StatusControl, inner int) (layout.Block, string) {
+	tr := o.Locale.T
+	state, color := control.StatusFace()
+	label := theme.Render(state, color, theme.Panel, o.Dim)
+	button := ""
+	room := inner
+	if control.Toggle.Enabled() {
+		action, kind := tr(o.CoreStartLabel()), components.ButtonPrimary
+		if control.Toggle.On {
+			action, kind = tr("dashboard.core.stop"), components.ButtonSecondary
+		}
+		button = components.ButtonWithin(inner-ansi.StringWidth(label)-2, action, o.buttonOptions("core.toggle", kind, theme.Panel))
+		room -= ansi.StringWidth(button) + 2
+	}
+
+	clock := corestatus.Uptime(control, o.Snapshot.Service, o.Now)
+	var clockLine, rates string
+	if control.Toggle.On && !o.SidebarRates {
+		rates = o.coreRates(inner)
+	}
+
+	// Keep both rates beside the clock when possible.
+	free := room - ansi.StringWidth(state) - 2
+	inlineRates := o.compactSummary && rates != "" && free >= coreRatesWidth+2+len(clock)
+	if inlineRates {
+		free -= coreRatesWidth + 2
+	}
+	if clock != "" {
+		switch {
+		case len(clock) <= free:
+			label += "  " + theme.Render(clock, theme.Muted, theme.Panel, o.Dim)
+		case room < ansi.StringWidth(state):
+			// The button needs its own line. Keep the two readings together.
+			label += "\n" + theme.Render(clock, theme.Muted, theme.Panel, o.Dim)
+		default:
+			clockLine = theme.Render(clock, theme.Muted, theme.Panel, o.Dim)
+		}
+	}
+	if inlineRates {
+		label = layout.Pad(label, room-ansi.StringWidth(rates)) + rates
+		rates = ""
+	}
+	var row layout.Block
+	if button == "" {
+		row = overviewTextBlock([]string{label}, inner)
+	} else {
+		row = overviewLabelSlot(o, inner, label, button, "core.toggle", true)
+	}
+	if clockLine != "" {
+		row.Lines = append(row.Lines, clockLine)
+		if !o.compactSummary {
+			rates = "" // The clock used the spare line above the service identity.
+		}
+	}
+	return row, rates
+}
+
+// coreDetails returns the optional version row and the bottom service row.
+func (o View) coreDetails(inner, room int) (string, string) {
+	if room < 2 || o.StateUnavailable {
+		return "", o.coreIdentity()
+	}
+	version := layout.Crop(layout.Clean(o.Snapshot.Version), inner-len("Mihomo")-2)
+	kernel := layout.Pair("Mihomo", version, inner)
+	scope := o.coreServiceScope()
+	if scope == "" {
+		return "", kernel
+	}
+	manager := corestatus.ManagerName(o.Locale, o.Snapshot.Capabilities)
+	return kernel, layout.Pair(scope, manager, inner)
+}
+
+func (o View) coreServiceScope() string {
+	switch o.Snapshot.Capabilities.Scope {
+	case "user":
+		return o.Locale.T("settings.userService")
+	case "system":
+		return o.Locale.T("settings.systemService")
+	}
+	return ""
+}
+
+func (o View) coreIdentity() string {
+	if c := o.Snapshot.Capabilities; c.Backend == service.BuiltinBackend {
+		return "Mihomo · " + corestatus.ManagerLabel(o.Locale, c)
+	}
+	if scope := o.coreServiceScope(); scope != "" {
+		return "Mihomo · " + scope
+	}
+	return "Mihomo"
+}
+
+// Reserve the widest rounded values so samples cannot move click targets.
+const coreRatesWidth = 2*(2+len("1024.0 KiB/s")) + 2
+
+func (o View) coreRates(inner int) string {
+	if inner < coreRatesWidth {
+		return ""
+	}
+	down, up, ok := o.TrafficRates()
+	if !ok {
+		down, up = "—", "—"
+	}
+	return theme.Render("↑ "+up, theme.TrafficUploadColor, theme.Panel, o.Dim) + "  " +
+		theme.Render("↓ "+down, theme.TrafficDownloadColor, theme.Panel, o.Dim)
 }
 
 func coreManagementHeading(o View, inner int) layout.Block {
-	manage := buttonOptions("core.manage", o, false, theme.Panel)
-	manage.Kind, manage.Disabled = components.ButtonText, !o.Snapshot.Installed || o.StateUnavailable || o.Busy
 	id := "core.manage"
-	if manage.Disabled {
+	if !o.Snapshot.Installed || o.StateUnavailable || o.Busy {
 		id = ""
 	}
-	face := components.Button(o.Locale.T("dashboard.core.manageAction"), manage)
-	// End the link at its chevron at the right edge of the card.
-	face = ansi.Cut(face, 0, ansi.StringWidth(face)-1)
-	return overviewLabelSlot(o, inner, overviewHeading(o, o.Locale.T("dashboard.overview.service")), face, id, true)
-}
-
-func (o View) coreUptime() (time.Duration, bool) {
-	if o.StateUnavailable || !o.Snapshot.Installed || o.Snapshot.ServiceError != "" || o.CoreAction != "" {
-		return 0, false
+	title, detail := o.Locale.T("dashboard.overview.service"), ""
+	if o.compactSummary {
+		identity := o.coreIdentity()
+		room := inner - headingLinkSpace
+		if ansi.StringWidth(title)+2+ansi.StringWidth(identity) <= room {
+			detail = "  " + theme.Render(identity, theme.Muted, theme.Panel, o.Dim)
+		} else {
+			if ansi.StringWidth(identity) > room {
+				identity = strings.TrimPrefix(identity, "Mihomo · ")
+			}
+			title = identity
+		}
 	}
-	return corestatus.Uptime(o.Snapshot.Service, o.Now)
+	return overviewLinkHeading(o, inner, title, detail, id)
 }

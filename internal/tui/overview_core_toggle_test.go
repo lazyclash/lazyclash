@@ -48,13 +48,13 @@ func coreToggleTestModel(t *testing.T, active bool) (Model, *coreToggleTestBacke
 	return m, b
 }
 func coreSwitchPhase(o dashboardOptions) string {
-	s, _ := corestatus.Switch(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+	s, _ := corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
 	switch {
-	case s.Pending:
+	case s.Toggle.Pending:
 		return "pending"
-	case !s.Enabled():
+	case !s.Toggle.Enabled():
 		return "disabled"
-	case s.On:
+	case s.Toggle.On:
 		return "on"
 	default:
 		return "off"
@@ -394,8 +394,8 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 							if row < 0 {
 								row = hit.Y
 							}
-							if hit.X != 2 || hit.Y != row {
-								t.Fatalf("uptime moved the status switch: %+v, want x=2 y=%d", hit, row)
+							if hit.X+hit.W != width-2 || width >= 24 && hit.Y != row {
+								t.Fatalf("uptime moved the action: %+v, want right=%d y=%d", hit, width-2, row)
 							}
 						}
 						if phase == "on" && width >= 30 && !strings.Contains(strings.Join(card.Lines, "\n"), corestatus.FormatUptime(elapsed)) {

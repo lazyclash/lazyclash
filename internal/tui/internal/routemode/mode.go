@@ -18,7 +18,7 @@ func Observed(s app.Snapshot) string {
 }
 
 func Control(s app.Snapshot, locale i18n.Localizer) components.Segmented {
-	control := components.Segmented{Selected: "mode." + cmp.Or(Observed(s), s.Mode.Desired)}
+	control := components.Segmented{Size: components.SegmentedComfortable, Selected: "mode." + cmp.Or(Observed(s), s.Mode.Desired)}
 	for _, mode := range []string{"rule", "global", "direct"} {
 		control.Items = append(control.Items, components.Segment{ID: "mode." + mode, Label: locale.T("dashboard.mode." + mode)})
 	}

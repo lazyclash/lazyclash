@@ -6,16 +6,20 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
+func overviewFocusable(hit layout.Region) bool {
+	return !hit.TooltipOnly() && !strings.HasPrefix(hit.ID, WebsiteDragPrefix) && !strings.HasPrefix(hit.ID, websiteDropPrefix)
+}
+
 // Wrapped controls contribute a mouse region per painted line. Keyboard
 // navigation uses the bounding box to reveal the whole control as one stop.
 func overviewFocusRegions(stops, targets []layout.Region) []layout.Region {
 	for _, hit := range targets {
-		if strings.HasPrefix(hit.ID, WebsiteDragPrefix) || strings.HasPrefix(hit.ID, websiteDropPrefix) {
+		if !overviewFocusable(hit) {
 			continue
 		}
 		if n := len(stops); n > 0 && stops[n-1].ID == hit.ID {
 			stop := &stops[n-1]
-			stop.W = max(stop.W, hit.W)
+			stop.W = max(stop.W, hit.X+hit.W-stop.X)
 			stop.H = hit.Y + hit.H - stop.Y
 			continue
 		}

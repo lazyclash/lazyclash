@@ -11,7 +11,43 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func TestTwoLineSidebarSharesSpacerWithoutMovingTargets(t *testing.T) {
+	for _, width := range []int{120, 80} {
+		popup := width == 80
+		o := dashboardOptions{Width: width, Height: 24, Page: "profiles", Hover: "nav.connections", SidebarOpen: popup}
+		screen, hits, _ := renderDashboard(o)
+		m := Model{width: width, height: 24, screen: screen, targets: hits, colorProfile: colorprofile.TrueColor}
+		current := findTarget(t, m, "nav.profiles")
+		next := findTarget(t, m, "nav.connections")
+		if current.H != 2 || next.Y != current.Y+2 {
+			t.Fatal("two-line menu changed pitch")
+		}
+		cells := themeViewCells(m)
+		x := current.X
+		upper, lower := cells.CellAt(x, current.Y), cells.CellAt(x, next.Y)
+		if upper.Content != "▄" || upper.Style.Fg != cells.CellAt(x, current.Y+1).Style.Bg {
+			t.Fatal("missing upper edge of current page")
+		}
+		if popup {
+			if lower.Content != "▄" || lower.Style.Bg != upper.Style.Fg || cells.CellAt(sidebarWidth-1, next.Y).Content != "│" {
+				t.Fatal("popup hover damaged the selected edge or border")
+			}
+			expectThemeColor(t, "drawer hover", lower.Style.Fg, theme.HoverBackground)
+		} else if lower.Content != "▀" || lower.Style.Fg != upper.Style.Fg {
+			t.Fatal("permanent sidebar should only highlight the current background")
+		}
+		o.PlainButtons = true
+		plain, _, _ := renderDashboard(o)
+		for _, line := range strings.Split(plain, "\n") {
+			if strings.ContainsAny(ansi.Strip(ansi.Cut(line, 0, sidebarWidth)), "▄▀") {
+				t.Fatal("plain menu retained decorative blocks")
+			}
+		}
+	}
+}
 
 func visibleSidebarTargets(targets []layout.Region) []layout.Region {
 	var visible []layout.Region
@@ -39,7 +75,7 @@ func assertSidebarFocusVisible(t *testing.T, m Model, id string, height int) {
 }
 
 func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
-	for _, size := range [][2]int{{120, 27}, {120, 26}, {120, 25}, {120, 24}, {100, 20}, {80, 24}, {80, 12}, {60, 10}, {80, 7}} {
+	for _, size := range [][3]int{{120, 28, 3}, {120, 27, 2}, {120, 26, 2}, {120, 25, 2}, {120, 24, 2}, {120, 19, 2}, {120, 18, 1}, {100, 20, 2}, {80, 24, 2}, {80, 12, 1}, {60, 10, 1}, {80, 7, 1}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			o := dashboardOptions{Width: size[0], Height: size[1], Page: "overview", SidebarOpen: true}
 			screen, targets, _ := renderDashboard(o)
@@ -48,10 +84,7 @@ func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
 				t.Fatal("short menu is empty")
 			}
 			geometry := sidebarGeometry(o, !sidebarVisible(o.Width, o.Height))
-			itemHeight := 1
-			if size[1] >= 27 {
-				itemHeight = 3
-			}
+			itemHeight := size[2]
 			for i, target := range visible {
 				if target.H != itemHeight {
 					t.Fatalf("menu item has the wrong density: %+v", target)
@@ -77,7 +110,7 @@ func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
 }
 
 func TestSidebarKeyboardRevealsFirstAndLastWithoutScrollingBody(t *testing.T) {
-	for _, size := range [][2]int{{120, 20}, {80, 24}, {80, 12}, {60, 10}} {
+	for _, size := range [][3]int{{120, 18, 1}, {120, 20, 2}, {80, 24, 2}, {80, 12, 1}, {60, 10, 1}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := ready(&fakeBackend{})
 			m.width, m.height = size[0], size[1]
@@ -88,7 +121,7 @@ func TestSidebarKeyboardRevealsFirstAndLastWithoutScrollingBody(t *testing.T) {
 			if m.page != "settings" || m.scroll != bodyScroll || m.focus != "nav.settings" {
 				t.Fatal("End did not reveal the last menu independently")
 			}
-			assertSidebarFocusVisible(t, m, "nav.settings", 1)
+			assertSidebarFocusVisible(t, m, "nav.settings", size[2])
 			if m.sidebar.viewport.YOffset() > 0 && (hasAction(m.targets, "nav.overview") || !strings.Contains(sidebarText(m.screen), "↑")) {
 				t.Fatal("last menu view retained the first menu or lost its upward hint")
 			}
@@ -96,7 +129,7 @@ func TestSidebarKeyboardRevealsFirstAndLastWithoutScrollingBody(t *testing.T) {
 			if m.focus != "nav.overview" || m.sidebar.viewport.YOffset() != 0 || m.page != "overview" || m.scroll != bodyScroll {
 				t.Fatal("Home did not restore the first menu independently")
 			}
-			assertSidebarFocusVisible(t, m, "nav.overview", 1)
+			assertSidebarFocusVisible(t, m, "nav.overview", size[2])
 		})
 	}
 }
@@ -186,15 +219,17 @@ func TestSidebarTabReturnsToLogicalNavigationAfterMouseScrolling(t *testing.T) {
 	if m.focus != "nav.overview" || m.sidebar.viewport.YOffset() != 0 {
 		t.Fatal("reverse Tab forgot the logical navigation target")
 	}
-	assertSidebarFocusVisible(t, m, "nav.overview", 1)
+	assertSidebarFocusVisible(t, m, "nav.overview", 2)
 	m, _ = update(m, key("7"))
 	if m.page != "settings" || strings.HasPrefix(m.focus, "nav.") {
 		t.Fatal("page shortcut did not enter the last page content")
 	}
 	m.returnToNavigation()
 	m.layout()
-	assertSidebarFocusVisible(t, m, "nav.settings", 1)
+	assertSidebarFocusVisible(t, m, "nav.settings", 2)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 27})
+	assertSidebarFocusVisible(t, m, "nav.settings", 2)
+	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 28})
 	assertSidebarFocusVisible(t, m, "nav.settings", 3)
 }
 

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -10,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -29,25 +29,25 @@ type sidebarLayout struct {
 	width, menuY, end, height, itemHeight, footerHeight int
 }
 
+const sidebarStatusAndRates = 3 // Upload, download, service status.
+
+func (g sidebarLayout) hasRates() bool { return g.footerHeight >= sidebarStatusAndRates }
+
 func sidebarGeometry(o dashboardOptions, popup bool) sidebarLayout {
 	g := dashboardGeometry(o)
-	s := sidebarLayout{width: min(sidebarWidth, o.Width), menuY: g.headerHeight, end: dashboardContentBottom(o), itemHeight: 3}
+	s := sidebarLayout{width: min(sidebarWidth, o.Width), menuY: g.headerHeight, end: dashboardContentBottom(o)}
 	if popup {
 		s.menuY = g.contentY + 1
 	}
 	available := max(0, s.end-s.menuY)
 	if !popup {
-		// Preserve a complete compact menu and leave room for the footer.
-		footerRows := 1
-		if available >= len(navPages())+2 {
-			footerRows++
-		}
+		// Always reserve the status. The compact menu takes priority over
+		// rates, but expanding the menu must never push the rates out.
+		footerRows := min(sidebarStatusAndRates, max(1, available-len(navPages())))
 		available = max(0, available-footerRows)
 	}
 	// Keep all seven destinations visible before spending rows on padding.
-	if available < len(navPages())*s.itemHeight {
-		s.itemHeight = 1
-	}
+	s.itemHeight = max(1, min(3, available/len(navPages())))
 	total := len(navPages()) * s.itemHeight
 	if total > available {
 		available = max(0, available-1)
@@ -116,13 +116,17 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			layout.PutRows(rows, g.width-1, y, theme.Render("│", theme.Divider, theme.SidebarBackground, o.Dim), o.Width)
 		}
 	}
-	if !popup {
+	logoY := header.headerY
+	if popup {
+		logoY = start
+	}
+	if g.width >= len("lazyClash")+2 {
 		wordmark := logoTextFrame(o.LogoFrame, o.LogoIntroFrame, theme.SidebarBackground, o.Dim)
 		// Round right for the nine-cell wordmark so yClash stays put in wider frames.
 		logoX := (g.width - ansi.StringWidth(wordmark) + 1) / 2
-		layout.PutRows(rows, logoX, header.headerY, wordmark, o.Width)
+		layout.PutRows(rows, logoX, logoY, wordmark, o.Width)
 		frame := logoFrameAt(o.LogoFrame)
-		if header.headerY > 0 && frame.bubble != "" {
+		if !popup && header.headerY > 0 && frame.bubble != "" {
 			column := len(theme.WordmarkPrefix) + frame.offset
 			x := logoX + column
 			color := theme.WordmarkColor(column, 0)
@@ -131,11 +135,19 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			}
 			layout.PutRows(rows, x, header.headerY-1, theme.Render(frame.bubble, color, theme.SidebarBackground, o.Dim), o.Width)
 		}
-		hit := layout.Region{ID: "logo", X: 0, Y: header.headerY, W: g.width, H: 1}
+		hit := layout.Region{ID: "logo", X: 0, Y: logoY, W: g.width, H: 1, Tooltip: layout.Tooltip{Owner: "logo", Text: o.Locale.T("about.title")}}
 		logoTarget = &hit
 	}
 	pages := navPages()
 	lines := make([]string, len(pages)*g.itemHeight)
+	x, width := 0, g.width
+	if popup {
+		x, width = 1, g.width-2
+	}
+	// At a two-line pitch each label shares the preceding spacer with
+	// the previous item. Keep the viewport and all hit regions unchanged.
+	halfRows := g.itemHeight == 2 && !o.PlainButtons && !o.Monochrome && !o.Dim
+	previous := theme.SidebarBackground
 	for index, page := range pages {
 		id := "nav." + page
 		label := pageTitle(page, o.Locale)
@@ -160,7 +172,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		}
 		marker := "  "
 		if o.Focus == id {
-			marker = "› "
+			marker = components.IconFocus + " "
 		}
 		// Center only the label; tiny popups clip decorations inside the menu.
 		label = layout.Crop(labelStyle.Render(label), max(1, g.width-6))
@@ -179,10 +191,11 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			}
 			layout.PutRows(lines, 1, y, theme.Render(line, foreground, background, o.Dim), g.width)
 		}
-		x, width := 0, g.width
-		if popup {
-			x, width = 1, g.width-2
+		if halfRows && previous != background {
+			edge := layout.HalfRow(width, previous, background, theme.SidebarBackground)
+			layout.PutRows(lines, x, index*g.itemHeight, edge, g.width)
 		}
+		previous = background
 		targets = append(targets, layout.Region{ID: id, X: x, Y: index * g.itemHeight, W: width, H: g.itemHeight})
 	}
 	s := o.Sidebar
@@ -207,30 +220,45 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		visible = append([]layout.Region{*logoTarget}, visible...)
 	}
 	if !s.viewport.AtTop() {
-		layout.PutRows(rows, g.width-2, g.menuY-1, theme.Render("↑", theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
+		layout.PutRows(rows, g.width-2, g.menuY-1, theme.Render(components.IconScrollUp, theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
 	}
 	if !s.viewport.AtBottom() {
-		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render("↓", theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
+		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render(components.IconScrollDown, theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
 	}
 	if !popup {
-		footer := g.footer(o)
-		footerY := g.end - len(footer)
-		for row, line := range footer {
-			line = layout.Crop(line, g.width)
-			x := (g.width - ansi.StringWidth(line) + 1) / 2
-			layout.PutRows(rows, x, footerY+row, line, o.Width)
+		if tip := g.drawFooter(rows, o); tip.ID != "" {
+			visible = append(visible, tip)
+		}
+	}
+	if y := g.menuY + g.height; halfRows && previous != theme.SidebarBackground && y < g.end {
+		// The final label may abut the rate readout or the popup border.
+		if strings.TrimSpace(ansi.Strip(ansi.Cut(rows[y], x, x+width))) == "" {
+			layout.PutRows(rows, x, y, layout.HalfRow(width, previous, theme.SidebarBackground, theme.SidebarBackground), o.Width)
 		}
 	}
 	return visible
 }
 
-func (g sidebarLayout) footer(o dashboardOptions) []string {
-	control, state := corestatus.Switch(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Region {
+	center := func(y int, line string) layout.Region {
+		line = layout.Crop(line, g.width)
+		w := ansi.StringWidth(line)
+		x := (g.width - w + 1) / 2
+		layout.PutRows(rows, x, y, line, o.Width)
+		return layout.Region{X: x, Y: y, W: w, H: 1}
+	}
+	// Anchor the status by capacity alone, even when rates disappear.
+	statusY := g.end - 1
+	if g.footerHeight == 2 || g.footerHeight > sidebarStatusAndRates {
+		statusY--
+	}
+	control, _ := corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
 	full, color := control.StatusFace()
 	symbol, label, _ := strings.Cut(full, " ")
 	status := theme.Render(symbol, color, theme.SidebarBackground, o.Dim) + theme.Render(" "+label, theme.Foreground, theme.SidebarBackground, o.Dim)
-	footer := []string{status}
-	if state == "ON" && g.footerHeight >= 3 {
+	hit := center(statusY, status)
+	avoidAbove := 0
+	if control.Toggle.On && g.hasRates() {
 		up, down := sidebarRates(o)
 		// Reserve six cells for a rounded value such as 1024.0 and five for KiB/s.
 		const numberWidth, unitWidth = 6, 5
@@ -245,30 +273,32 @@ func (g sidebarLayout) footer(o dashboardOptions) []string {
 			}
 			return theme.Render(arrow, color, theme.SidebarBackground, o.Dim) + theme.Render(columns, valueColor, theme.SidebarBackground, o.Dim)
 		}
-		footer = append(footer, row("↑", up, theme.TrafficUploadColor), row("↓", down, theme.TrafficDownloadColor))
+		uploadY := statusY - 2
+		if g.footerHeight >= sidebarStatusAndRates+2 {
+			uploadY-- // Separate the readings from the status when space permits.
+		}
+		center(uploadY, row("↑", up, theme.TrafficUploadColor))
+		center(uploadY+1, row("↓", down, theme.TrafficDownloadColor))
+		// A bordered tooltip or a compact footer cannot use the one-row gap.
+		if o.PlainButtons || uploadY+2 == statusY {
+			avoidAbove = statusY - uploadY
+		}
 	}
-	if g.footerHeight > len(footer) {
-		footer = append(footer, "")
+	clock := corestatus.Uptime(control, o.Snapshot.Service, o.Now)
+	if clock == "" {
+		return layout.Region{}
 	}
-	return footer
+	hit.Tooltip = layout.Tooltip{
+		Owner: "sidebar.uptime", Text: o.Locale.T("dashboard.core.uptime", clock),
+		Live: true, KeepKeyHints: true, AvoidAbove: avoidAbove,
+	}
+	hit.ID = hit.Tooltip.ID()
+	return hit
 }
 
 func sidebarRates(o dashboardOptions) (up, down string) {
-	r := o.Runtime
-	if !o.RuntimeReceived || r.State != "ready" || r.Error != "" || r.TrafficError != "" || r.Traffic == nil || len(o.TrafficHistory) == 0 {
-		return "—", "—"
-	}
-	// A foreground refresh can identify a new service before the stream does.
-	s := o.Snapshot.Service
-	if r.Service.PID != s.PID || r.Service.StartTimestampMonotonic != s.StartTimestampMonotonic {
-		return "—", "—"
-	}
-	now := o.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	last := o.TrafficHistory[len(o.TrafficHistory)-1]
-	if !last.Valid || last.At.After(now) || now.Sub(last.At) > traffic.MaxGap {
+	last, current := traffic.Latest(&o.Snapshot, &o.Runtime, o.TrafficHistory, o.Now)
+	if !o.RuntimeReceived || o.StateUnavailable || !current {
 		return "—", "—"
 	}
 	return termtext.Rate(last.Up), termtext.Rate(last.Down)

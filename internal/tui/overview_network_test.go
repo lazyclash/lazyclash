@@ -1,25 +1,155 @@
 package tui
 
 import (
+	"context"
 	"errors"
+	"image"
 	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
+	m := ready(newOverviewPTYBackend("desktop").fakeBackend)
+	directionCleanup(t, &m)
+	m.focus, m.width, m.height = "network.configure", 124, 34
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
+	m.layout()
+	header := findTarget(t, m, m.focus)
+	targets := slices.Clone(m.targets)
+	idle := themeViewCells(m)
+	for _, id := range []string{"terminal.toggle", "system.toggle", "tun.toggle"} {
+		hit := findTarget(t, m, id)
+		check := func(x int, hover string) {
+			t.Helper()
+			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
+			if m.hover != hover || m.focus != header.ID || !slices.Equal(m.targets, targets) {
+				t.Fatalf("%s at x=%d: hover=%q, want %q, focus=%q", id, x, m.hover, hover, m.focus)
+			}
+			cells := themeViewCells(m)
+			for _, col := range []int{header.X - 2, header.X, hit.X - 1, hit.X + hit.W} {
+				expectThemeColor(t, id+" row", cells.CellAt(col, hit.Y).Style.Bg, theme.Panel)
+			}
+			rail := hit.X + hit.W - 3
+			if changed := !cells.CellAt(rail, hit.Y).Equal(idle.CellAt(rail, hit.Y)); changed != (hover == id) {
+				t.Fatalf("%s at x=%d: rail changed=%t, hover=%q", id, x, changed, hover)
+			}
+		}
+		// The five visible cells include both ends of the track and the thumb.
+		for x := hit.X + hit.W - 5; x < hit.X+hit.W; x++ {
+			check(x, id)
+		}
+		for _, x := range []int{hit.X + 1, hit.X, hit.X - 1, header.X, (header.X + hit.X) / 2, hit.X + hit.W} {
+			check(x, "")
+		}
+	}
+}
+
+func TestOverviewTUNClickKeepsKeyboardFocusHiddenAfterConfirmation(t *testing.T) {
+	b := hostTUNBackend()
+	b.tun = func(_ context.Context, enabled bool) error {
+		b.snapshot.TUN = enabled
+		return nil
+	}
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.focus, m.width, m.height = "network.configure", 120, 32
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
+	m.layout()
+	hit := findTarget(t, m, "tun.toggle")
+	m, _ = update(m, tea.MouseClickMsg{X: hit.X + hit.W - 3, Y: hit.Y, Button: tea.MouseLeft})
+	m, cmd := click(m, findTarget(t, m, "tun.confirm"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	m = finishSwitchMotion(t, m)
+	if !m.snapshot.TUN || m.focus != hit.ID {
+		t.Fatalf("after confirmation: TUN=%t, focus=%q", m.snapshot.TUN, m.focus)
+	}
+	hit = findTarget(t, m, hit.ID)
+	for _, x := range []int{hit.X + hit.W - 3, hit.X - 1} {
+		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
+		cells := themeViewCells(m)
+		expectThemeColor(t, "clicked TUN row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
+		if cells.CellAt(hit.X, hit.Y).Content == components.IconFocus {
+			t.Fatal("mouse activation left a keyboard marker on the switch")
+		}
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, special(tea.KeyTab))
+	cells := themeViewCells(m)
+	if m.focus != hit.ID || cells.CellAt(hit.X, hit.Y).Content != components.IconFocus {
+		t.Fatal("keyboard traversal did not restore the TUN switch marker")
+	}
+	expectThemeColor(t, "keyboard-focused TUN row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.SettingsRowHighlight)
+}
+
+func TestOverviewNetworkRowHoverIsVisualOnly(t *testing.T) {
+	b := hostTUNBackend()
+	b.snapshot.Service = service.Status{State: "active", Active: true}
+	b.snapshot.TerminalProxy.State = "off"
+	b.snapshot.Capabilities.SystemProxy.Supported = true
+	b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "off", CanEnable: true}
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.focus, m.width, m.height = "terminal.toggle", 120, 32
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
+	m.layout()
+	first, second := findTarget(t, m, m.focus), findTarget(t, m, "system.toggle")
+	if second.Y != first.Y+2 {
+		t.Fatal("expected adjacent switches with one spacer")
+	}
+	label, _, ok := strings.Cut(ansi.Strip(strings.Split(m.screen, "\n")[second.Y]), m.tr("dashboard.field.systemProxy"))
+	if !ok {
+		t.Fatal("missing system proxy label")
+	}
+	x := ansi.StringWidth(label)
+	track := tea.MouseMotionMsg{X: second.X + second.W/2, Y: second.Y}
+	m, _ = update(m, track)
+	cells := themeViewCells(m)
+	expectThemeColor(t, "focused switch row", cells.CellAt(x, first.Y).Style.Bg, theme.SettingsRowHighlight)
+	edge := cells.CellAt(x, second.Y-1)
+	if edge.Content != "▀" {
+		t.Fatal("switch hover changed the focused row's half-line")
+	}
+	expectThemeColor(t, "upper half", edge.Style.Fg, theme.SettingsRowHighlight)
+	expectThemeColor(t, "lower half", edge.Style.Bg, theme.Panel)
+	expectThemeColor(t, "hovered switch row", cells.CellAt(x, second.Y).Style.Bg, theme.Panel)
+	m, _ = update(m, tea.MouseMotionMsg{X: x, Y: second.Y})
+	cells = themeViewCells(m)
+	expectThemeColor(t, "label", cells.CellAt(x, second.Y).Style.Bg, theme.Panel)
+	edge = cells.CellAt(x, second.Y-1)
+	if edge.Content != "▀" || m.focus != first.ID {
+		t.Fatal("leaving the switch changed the focused row's edge")
+	}
+	expectThemeColor(t, "focused edge", edge.Style.Fg, theme.SettingsRowHighlight)
+	expectThemeColor(t, "cleared edge", edge.Style.Bg, theme.Panel)
+	m, _ = update(m, tea.MouseClickMsg{X: x, Y: second.Y, Button: tea.MouseLeft})
+	if m.busy || m.focus != first.ID || m.ports.open {
+		t.Fatal("clicking the label activated a switch")
+	}
+	m, _ = update(m, track)
+	m, _ = update(m, tea.MouseWheelMsg{X: x, Y: second.Y, Button: tea.MouseWheelDown})
+	if m.hover != "" || m.scroll == 0 {
+		t.Fatal("scrolling retained the old hover row")
+	}
+}
 
 func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 	for _, size := range [][2]int{{220, 50}, {120, 32}, {40, 16}} {
 		b := hostTUNBackend()
 		b.snapshot.Service = service.Status{State: "active", Active: true}
 		terminal := &b.snapshot.TerminalProxy
-		terminal.State, terminal.Pending, terminal.ActivationCommand = "pending", true, "source shell-hook"
+		terminal.State, terminal.Desired, terminal.Pending, terminal.ActivationCommand = "pending", true, true, "source shell-hook"
 		b.snapshot.Capabilities.SystemProxy.Supported = true
 		b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "off", CanEnable: true}
 		m := ready(b)
@@ -29,11 +159,7 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 		tab := special(tea.KeyTab)
 		back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 		m, _ = update(m, special(tea.KeyEnter))
-		actions := []string{"network.configure", "terminal.toggle", "terminal.activation", "system.toggle", "tun.toggle"}
-		if size[0] == 220 {
-			// In columns, every switch is above the optional activation command.
-			actions = []string{"network.configure", "terminal.toggle", "system.toggle", "tun.toggle", "terminal.activation"}
-		}
+		actions := []string{"network.configure", "terminal.toggle", "system.toggle", "tun.toggle"}
 		if m.focus != actions[0] {
 			t.Fatal("card entry skipped its configuration action")
 		}
@@ -50,6 +176,53 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 			}
 		}
 		m.stopRuntime()
+	}
+}
+
+func TestNetworkDisabledSwitchesKeepGrayThumbWithoutAcceptingInput(t *testing.T) {
+	b := hostTUNBackend()
+	b.snapshot.TerminalProxy.State = "off"
+	b.snapshot.Capabilities.TUN.Supported, b.snapshot.TUN = false, true
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.width, m.height, m.focus = 160, 45, "network.configure"
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
+	m.layout()
+	m, _ = update(m, tea.EnvMsg{"TERM=xterm-ghostty"})
+	m, _ = update(m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 12, CellHeight: 24})
+	tracks := m.switchMotion.locked
+	if len(tracks) != 3 {
+		t.Fatalf("want three disabled switches, got %+v", tracks)
+	}
+	images := m.View().Images
+	for i, id := range []string{"terminal.toggle", "system.toggle", "tun.toggle"} {
+		hit := tracks[i]
+		if hasAction(m.targets, id) || hit.ID != "" || hit.X != tracks[0].X {
+			t.Fatalf("%s should be aligned but not interactive: %+v", id, hit)
+		}
+		pos := 0.0
+		if id == "tun.toggle" {
+			pos = 1 // Unsupported here, but the stored policy is on.
+		}
+		want := (components.Switch{Disabled: true}).CapsuleImage(pos, image.Pt(12, 24), m.colorProfile, m.effectiveTheme() == preferences.ThemeLight, false)
+		want.X, want.Y = hit.X+hit.W-want.Width, hit.Y
+		if !slices.Contains(images, want) {
+			t.Fatalf("%s lost its disabled thumb at position %.0f", id, pos)
+		}
+		m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W/2, Y: hit.Y})
+		if m.hover != "" {
+			t.Fatalf("disabled %s triggered hover %q", id, m.hover)
+		}
+		expectThemeColor(t, id+" disabled row", themeViewCells(m).CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
+		m, _ = click(m, hit)
+		if m.busy || m.ports.open || m.form != "" || m.focus == id {
+			t.Fatalf("clicking %s changed the disabled control", id)
+		}
+	}
+	m.focus = "network.configure"
+	m, _ = update(m, special(tea.KeyTab))
+	if m.focus == "terminal.toggle" || m.focus == "system.toggle" || m.focus == "tun.toggle" {
+		t.Fatalf("Tab stopped on disabled switch %s", m.focus)
 	}
 }
 
@@ -72,6 +245,82 @@ func TestNetworkToggleFocusFollowsNewObservation(t *testing.T) {
 	m.adoptSnapshot(snapshot)
 	if m.focus != "network.configure" {
 		t.Fatalf("unavailable switch stole focus from the TUN row: %s", m.focus)
+	}
+}
+
+func TestOverviewDesktopSwitchOnlyMovesAfterReadback(t *testing.T) {
+	b := &systemProxyBackend{fakeBackend: hostTUNBackend()}
+	b.snapshot.Capabilities.SystemProxy.Supported = true
+	b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "off", CanEnable: true}
+	m := ready(b.fakeBackend)
+	directionCleanup(t, &m)
+	m.backend, m.focus, m.width, m.height = b, "system.toggle", 160, 45
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
+	m.layout()
+	hit := findTarget(t, m, "system.toggle")
+	row := ansi.Strip(strings.Split(m.screen, "\n")[hit.Y])
+	for _, key := range []string{"dashboard.field.systemProxy", "dashboard.network.off"} {
+		before, _, found := strings.Cut(row, m.tr(key))
+		if !found {
+			t.Fatalf("missing %s on desktop row %q", key, row)
+		}
+		m, _ = update(m, tea.MouseClickMsg{X: ansi.StringWidth(before), Y: hit.Y, Button: tea.MouseLeft})
+		if m.busy || m.ports.open || len(b.requests) > 0 {
+			t.Fatal("read-only text triggered a desktop action")
+		}
+	}
+	m, cmd := click(m, hit)
+	if !m.busy || len(b.requests) != 0 || m.switchMotion.position(hit.ID) != nil || hasAction(m.targets, hit.ID) {
+		t.Fatal("an in-flight desktop switch moved or remained actionable")
+	}
+	m, _ = update(m, actionCmd(t, cmd)())
+	pos := m.switchMotion.position(hit.ID)
+	if !slices.Equal(b.requests, []bool{true}) || pos == nil || *pos != 0 || m.switchMotion.due.IsZero() {
+		t.Fatal("desktop switch did not start sliding after a confirmed change")
+	}
+	expectThemeColor(t, "clicked desktop row", themeViewCells(m).CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
+	if !strings.Contains(ansi.Strip(m.screen), m.tr("system.disable")) {
+		t.Fatal("the focused desktop switch must describe restoring prior settings")
+	}
+	b.snapshot.SystemProxy.State = "conflict"
+	m.adoptSnapshot(b.snapshot)
+	m.layout()
+	m.syncSwitchMotion()
+	if m.switchMotion.position(hit.ID) != nil || hasAction(m.targets, hit.ID) || hasAction(m.targets, "system.details") || !hasAction(m.targets, "network.configure") {
+		t.Fatal("external desktop changes must disable the switch and keep configuration available")
+	}
+}
+
+func TestOverviewNetworkDetailsAreOnlyInSettings(t *testing.T) {
+	b := hostTUNBackend()
+	b.snapshot.Capabilities.TUN.Supported = false
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.width, m.height = 120, 32
+	m.layout()
+	for _, id := range []string{"system.bypass", "tun.help", "system.toggle", "tun.toggle"} {
+		if hasAction(m.targets, id) || m.activate(id) != nil || m.ports.open || m.busy {
+			t.Fatalf("disabled overview row offered %s", id)
+		}
+	}
+	m, _ = click(m, findTarget(t, m, "network.configure"))
+	for _, tc := range []struct{ id, kind string }{{"network.systemDetails", "system"}, {"network.tunDetails", "tun"}} {
+		m, _ = click(m, findTarget(t, m, tc.id))
+		if !m.ports.open || m.ports.kind != tc.kind || m.ports.focus != "ports.cancel" ||
+			slices.Contains(m.ports.controls, "system.enable") || slices.Contains(m.ports.controls, "tun.policy") {
+			t.Fatalf("%s offered a live change: %v", tc.id, m.ports.controls)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.focus != tc.id || m.ports.open || m.busy {
+			t.Fatalf("closing %s lost its original action: %s", tc.kind, m.focus)
+		}
+	}
+	b.snapshot.Capabilities.SystemProxy.Supported, b.snapshot.Capabilities.TUN.Supported = true, true
+	m.adoptSnapshot(b.snapshot)
+	for _, id := range []string{"system.bypass", "tun.help"} {
+		if m.activate(id) != nil || m.ports.open {
+			t.Fatalf("stale action %s opened a live editor", id)
+		}
 	}
 }
 
@@ -114,8 +363,8 @@ func TestOverviewTerminalSwitchWaitsForReadbackAndRejectsRepeatedInput(t *testin
 	m.layout()
 	initial := findTarget(t, m, m.focus)
 	m, cmd := update(m, tea.MouseClickMsg{X: initial.X, Y: initial.Y, Button: tea.MouseLeft})
-	s := m.navigationOptions().networkView().TerminalSwitch()
-	if !m.busy || s.Enabled() || !s.Pending || s.On || b.calls != 0 || hasAction(m.targets, "terminal.toggle") {
+	s := m.navigationOptions().networkView().TerminalStatus()
+	if !m.busy || s.Toggle.Enabled() || !s.Toggle.Pending || s.Toggle.On || b.calls != 0 || hasAction(m.targets, "terminal.toggle") {
 		t.Fatal("in-flight switch advertised an applied value or remained clickable")
 	}
 	repeat := special(tea.KeyEnter)
@@ -126,8 +375,8 @@ func TestOverviewTerminalSwitchWaitsForReadbackAndRejectsRepeatedInput(t *testin
 		t.Fatal("in-flight switch accepted another activation")
 	}
 	m, _ = update(m, actionCmd(t, cmd)())
-	s = m.navigationOptions().networkView().TerminalSwitch()
-	if b.calls != 1 || m.busy || !s.Enabled() || !s.On || s.Pending || s.Message != "◌ "+m.tr("dashboard.network.pending") {
+	s = m.navigationOptions().networkView().TerminalStatus()
+	if b.calls != 1 || m.busy || !s.Toggle.Enabled() || !s.Toggle.On || s.Toggle.Pending || !s.Waiting || s.Label() != m.tr("dashboard.network.pending") {
 		t.Fatal("observed shell activation requirement was lost or presented as applied")
 	}
 	m, _ = update(m, repeat)
@@ -150,10 +399,18 @@ func TestNetworkSwitchesShowUnknownAfterActionReadbackFails(t *testing.T) {
 			m.width, m.height = 120, 32
 			m.layout()
 			cmd := m.activate(id)
+			if id == "tun.toggle" {
+				cmd = m.tunConfirmationAction("tun.confirm")
+			}
 			b.snapshotErr = errors.New("fixture readback unavailable")
 			m, _ = update(m, actionCmd(t, cmd)())
 			s, _ := m.overviewFrame().Switch(id)
-			if s.Enabled() || s.Message != m.tr("dashboard.status.unknown") || m.failure == "" || m.activate(id) != nil {
+			network := m.navigationOptions().networkView()
+			status := network.TerminalStatus()
+			if id == "tun.toggle" {
+				status = network.TUNStatus()
+			}
+			if s.Enabled() || status.Label() != m.tr("dashboard.status.unknown") || m.failure == "" || m.activate(id) != nil {
 				t.Fatal("failed readback presented the earlier value as confirmed")
 			}
 			b.snapshotErr = nil

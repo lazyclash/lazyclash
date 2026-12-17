@@ -90,13 +90,13 @@ func settingsTestSnapshot() app.Snapshot {
 }
 
 func coreSwitchPhase(o View) string {
-	s, _ := corestatus.Switch(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+	s, _ := corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
 	switch {
-	case s.Pending:
+	case s.Toggle.Pending:
 		return "pending"
-	case !s.Enabled():
+	case !s.Toggle.Enabled():
 		return "disabled"
-	case s.On:
+	case s.Toggle.On:
 		return "on"
 	default:
 		return "off"

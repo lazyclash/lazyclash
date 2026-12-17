@@ -21,7 +21,7 @@ func (m View) WebsiteHelp() string {
 			return m.Locale.T("navigation.controls.activate", m.Locale.T("dashboard."+id))
 		case "website.all":
 			if m.WebsiteTestsAvailable() && m.websiteTests.canTestAll(m.websites) {
-				return m.Locale.T("navigation.controls.activate", m.Locale.T("dashboard.website.all"))
+				return m.Locale.T("navigation.default")
 			}
 			return m.Locale.T("navigation.controls.browse")
 		}

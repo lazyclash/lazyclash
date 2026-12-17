@@ -9,11 +9,13 @@ import (
 
 func (o dashboardOptions) overviewView(g dashboardLayout) overview.View {
 	return o.overview.View(overview.View{
+		PointerFocus: o.pointerFocus, PlainSwitches: o.PlainSwitches, SwitchPosition: o.switchPosition(),
 		Snapshot: o.Snapshot, Runtime: o.Runtime, RuntimeReceived: o.RuntimeReceived, RuntimePending: o.RuntimePending,
 		Locale: o.Locale, Initial: o.initialSnapshot, SelectedGroup: o.SelectedGroup, Focus: o.Focus, Hover: o.Hover,
-		OpenSelect: o.OpenSelect, Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,
-		PendingOperation: o.PendingOperation, CoreAction: o.CoreAction, StateUnavailable: o.StateUnavailable,
-		Now: o.Now, Height: o.Height, ViewportHeight: g.height, TrafficHistory: o.TrafficHistory, TrafficNow: o.TrafficNow, Tooltips: o.tooltips != nil,
+		Shape: o.controlShape(), OpenSelect: o.OpenSelect, Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,
+		PendingOperation: o.PendingOperation, CoreAction: o.CoreAction, StateUnavailable: o.StateUnavailable, Spinner: o.Spinner,
+		SidebarRates: g.sidebar && sidebarGeometry(o, false).hasRates(),
+		Now:          o.Now, Height: o.Height, ViewportHeight: g.height, TrafficHistory: o.TrafficHistory, TrafficNow: o.TrafficNow, Tooltips: o.tooltips != nil,
 	}, o.probeSpinnerFrame)
 }
 

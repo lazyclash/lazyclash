@@ -13,24 +13,23 @@ import (
 
 // The badge and card use the same service observation. During an initial
 // installation the operation also knows when the core has been committed.
-func Switch(s app.Snapshot, locale i18n.Localizer, action string, busy, unavailable bool) (components.Switch, string) {
+func Control(s app.Snapshot, locale i18n.Localizer, action string, busy, unavailable bool) (components.StatusControl, string) {
 	tr := locale.T
-	control := components.Switch{
-		Variant: components.SwitchStatus, OnLabel: tr("dashboard.status.running"), OffLabel: tr("dashboard.status.stopped"),
-		Disabled: true,
+	control := components.StatusControl{
+		Toggle:  components.Switch{Disabled: true},
+		OnLabel: tr("dashboard.status.running"), OffLabel: tr("dashboard.status.stopped"),
 	}
 	switch {
 	case unavailable:
 		control.Message, control.Color = "? "+tr("dashboard.status.unknown"), theme.Muted
 		return control, "?"
 	case action == "download-core":
-		control.Pending, control.Message, control.Color = true, tr("dashboard.setup.downloading"), theme.Warning
+		control.Toggle.Pending, control.Message, control.Color = true, tr("dashboard.setup.downloading"), theme.Warning
 		return control, "WAIT"
 	case action == "install":
-		control.Pending, control.Message, control.Color = true, tr("wizard.step.installing"), theme.Warning
+		control.Toggle.Pending, control.Message, control.Color = true, tr("wizard.step.installing"), theme.Warning
 		return control, "WAIT"
 	case action == "finish-install":
-		control.Message, control.Color = "○ "+tr("dashboard.status.stopped"), theme.Muted
 		return control, "OFF"
 	case !s.Installed:
 		control.Message, control.Color = "− "+tr("dashboard.status.notInstalled"), theme.Muted
@@ -57,7 +56,7 @@ func Switch(s app.Snapshot, locale i18n.Localizer, action string, busy, unavaila
 		}
 	}
 	if transition != "" {
-		control.Pending, control.Message, control.Color = true, tr("dashboard.status."+transition), theme.Warning
+		control.Toggle.Pending, control.Message, control.Color = true, tr("dashboard.status."+transition), theme.Warning
 		return control, "WAIT"
 	}
 	if s.ServiceError != "" {
@@ -66,23 +65,23 @@ func Switch(s app.Snapshot, locale i18n.Localizer, action string, busy, unavaila
 		return control, "ERR"
 	}
 
-	control.Disabled = busy || StopIssue(s, locale) != ""
+	control.Toggle.Disabled = busy || StopIssue(s, locale) != ""
 	switch {
 	case s.Service.State == "failed":
-		control.Disabled = control.Disabled || s.Service.Active
+		control.Toggle.Disabled = control.Toggle.Disabled || s.Service.Active
 		control.Message, control.Color = "! "+tr("dashboard.status.failed"), theme.Error
 		return control, "ERR"
 	case s.Service.State == "active" && s.Service.Active:
-		control.On, control.Color = true, theme.Success
+		control.Toggle.On, control.Color = true, theme.Success
 		return control, "ON"
 	case s.Service.State == "inactive" && !s.Service.Active:
 		control.Color = theme.Muted
 		return control, "OFF"
 	case s.Service.State == "unsupported":
-		control.Disabled, control.Message, control.Color = true, "! "+tr("dashboard.status.unavailable"), theme.Error
+		control.Toggle.Disabled, control.Message, control.Color = true, "! "+tr("dashboard.status.unavailable"), theme.Error
 		return control, "N/A"
 	default:
-		control.Disabled, control.Message, control.Color = true, "? "+tr("dashboard.status.unknown"), theme.Muted
+		control.Toggle.Disabled, control.Message, control.Color = true, "? "+tr("dashboard.status.unknown"), theme.Muted
 		return control, "?"
 	}
 }
@@ -115,15 +114,19 @@ func Summary(s app.Snapshot, locale i18n.Localizer) (string, string) {
 	return tr("dashboard.status.stopped"), theme.Muted
 }
 
-func Uptime(status service.Status, now time.Time) (time.Duration, bool) {
-	if !status.Active || status.State != "active" || status.PID <= 0 || status.StartedAt.IsZero() {
-		return 0, false
+// Uptime uses the same confirmed running state as the status face. An old
+// process timestamp must not survive an error or a pending operation.
+func Uptime(control components.StatusControl, status service.Status, now time.Time) string {
+	if !control.Toggle.On || status.PID <= 0 || status.StartedAt.IsZero() {
+		return ""
 	}
 	if now.IsZero() {
 		now = time.Now()
 	}
-	elapsed := now.Sub(status.StartedAt)
-	return elapsed, elapsed >= 0
+	if now.Before(status.StartedAt) {
+		return ""
+	}
+	return FormatUptime(now.Sub(status.StartedAt))
 }
 
 func FormatUptime(elapsed time.Duration) string {

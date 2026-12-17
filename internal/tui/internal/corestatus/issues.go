@@ -7,6 +7,16 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
+func Unsupported(s app.Snapshot) bool {
+	capability := s.Capabilities.Runtime
+	return s.Service.State == "unsupported" || !capability.Supported && (s.Capabilities.Scope != "" || capability.Reason != "")
+}
+
+func StartLimited(s app.Snapshot) bool {
+	return s.ServiceError == "" &&
+		s.Service.State == "failed" && s.Service.Result == "start-limit-hit"
+}
+
 // Stopping remains available for recovery while service status is uncertain or
 // a transition is in progress. The application still verifies service ownership.
 func StopIssue(s app.Snapshot, locales ...i18n.Localizer) string {
@@ -17,9 +27,8 @@ func StopIssue(s app.Snapshot, locales ...i18n.Localizer) string {
 	if !s.Installed {
 		return locale.T("runtime.not_installed")
 	}
-	capability := s.Capabilities.Runtime
-	if s.Service.State == "unsupported" || !capability.Supported && (s.Capabilities.Scope != "" || capability.Reason != "") {
-		if reason := layout.Clean(capability.Reason); reason != "" {
+	if Unsupported(s) {
+		if reason := layout.Clean(s.Capabilities.Runtime.Reason); reason != "" {
 			return locale.Detail(reason)
 		}
 		return locale.T("runtime.management_unavailable")
@@ -60,9 +69,15 @@ func InstallIssue(s app.Snapshot, locale i18n.Localizer) string {
 	return layout.Clean(locale.Diagnostic(reason, s.ServiceDiagnostic))
 }
 
-func ManagerLabel(locale i18n.Localizer, c app.Capabilities) string {
+func ManagerName(locale i18n.Localizer, c app.Capabilities) string {
 	if c.Runtime.Supported && (c.Backend == service.SystemdBackend || c.Backend == service.BuiltinBackend) {
-		manager := locale.T("runtime.backend." + c.Backend)
+		return locale.T("runtime.backend." + c.Backend)
+	}
+	return ""
+}
+
+func ManagerLabel(locale i18n.Localizer, c app.Capabilities) string {
+	if manager := ManagerName(locale, c); manager != "" {
 		switch c.Scope {
 		case "system":
 			return locale.T("dashboard.setup.systemManager", manager)

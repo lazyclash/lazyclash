@@ -11,10 +11,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func TestCoreCardMouseOnlyActivatesTheStatusSwitch(t *testing.T) {
+func TestCoreCardMouseOnlyActivatesTheServiceButton(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, active := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/active=%t", language, active), func(t *testing.T) {
@@ -40,7 +39,9 @@ func TestCoreCardMouseOnlyActivatesTheStatusSwitch(t *testing.T) {
 
 				fields := []string{"Mihomo"}
 				if active {
-					fields = append(fields, "01:00:00")
+					fields = append(fields, "● "+m.tr("dashboard.status.running"), "01:00:00")
+				} else {
+					fields = append(fields, "○ "+m.tr("dashboard.status.stopped"))
 				}
 				g := dashboardGeometry(m.navigationOptions())
 				for _, field := range fields {
@@ -75,44 +76,31 @@ func TestCoreCardMouseOnlyActivatesTheStatusSwitch(t *testing.T) {
 	}
 }
 
-func TestWrappedCoreSwitchHitRegionsMatchPaintedLines(t *testing.T) {
+func TestNarrowCoreActionStaysWholeAndSeparateFromStatus(t *testing.T) {
 	m, _ := coreToggleTestModel(t, true)
 	defer m.stopRuntime()
 	m.noColor, m.width, m.height = true, 20, 40
 	m.layout()
-	var rows []layout.Region
-	for _, h := range m.targets {
-		if h.ID == "core.toggle" {
-			rows = append(rows, h)
-		}
+	hit := findTarget(t, m, "core.toggle")
+	lines := strings.Split(ansi.Strip(m.screen), "\n")
+	face := ansi.Cut(lines[hit.Y], hit.X, hit.X+hit.W)
+	want := "›[" + m.tr("dashboard.core.stop") + "]"
+	if strings.TrimSpace(face) != want || !strings.Contains(lines[hit.Y-1], "● "+m.tr("dashboard.status.running")) {
+		t.Fatalf("expected a complete action below the observation: %q", lines)
 	}
-	if len(rows) != 2 {
-		t.Fatalf("expected a wrapped core switch at 20 columns: %+v", rows)
-	}
-	want := []string{"›[●", m.tr("dashboard.status.running") + "]"}
-	lines := strings.Split(m.screen, "\n")
-	for i, h := range rows {
-		line := ansi.Strip(lines[h.Y])
-		face := ansi.Cut(line, h.X, h.X+h.W)
-		if strings.TrimSpace(face) != want[i] || !strings.HasSuffix(face, want[i]) {
-			t.Fatalf("row %d hit region extends beyond its painted face: %q", i, face)
-		}
-		after := h.X + h.W
-		if ansi.Cut(line, after, after+1) != " " {
-			t.Fatalf("row %d has no adjacent blank cell", i)
-		}
-		outside, _ := update(m, tea.MouseClickMsg{X: after, Y: h.Y, Button: tea.MouseLeft})
+	for _, x := range []int{hit.X - 1, hit.X + hit.W} {
+		outside, _ := update(m, tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
 		if outside.busy {
-			t.Fatalf("clicking the blank cell after row %d activated the switch", i)
+			t.Fatalf("blank cell at %d activated the service", x)
 		}
-		inside, _ := update(m, tea.MouseClickMsg{X: after - 1, Y: h.Y, Button: tea.MouseLeft})
-		if !inside.busy {
-			t.Fatalf("clicking the last painted cell of row %d missed the switch", i)
-		}
+	}
+	inside, _ := update(m, tea.MouseClickMsg{X: hit.X + hit.W - 1, Y: hit.Y, Button: tea.MouseLeft})
+	if !inside.busy {
+		t.Fatal("clicking the last painted cell missed the button")
 	}
 	next, _ := update(m, special(tea.KeyTab))
 	back, _ := update(next, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if next.focus == "core.toggle" || back.focus != "core.toggle" {
-		t.Fatalf("wrapped switch should occupy one Tab stop, got %q then %q", next.focus, back.focus)
+		t.Fatalf("service button should occupy one Tab stop, got %q then %q", next.focus, back.focus)
 	}
 }

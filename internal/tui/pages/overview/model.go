@@ -27,20 +27,26 @@ type Model struct {
 }
 
 type View struct {
+	PointerFocus   components.PointerFocus
+	Shape          components.Shape
+	PlainSwitches  bool
+	SwitchPosition func(string) *float64
 	Model
 	Snapshot                                                              app.Snapshot
 	Runtime                                                               app.RuntimeSnapshot
 	Locale                                                                i18n.Localizer
 	Initial                                                               components.EmptyStateOptions
 	SelectedGroup, Focus, Hover, OpenSelect, PendingOperation, CoreAction string
+	Spinner                                                               string
 	Now                                                                   time.Time
 	TrafficHistory                                                        []traffic.Point
 	TrafficNow                                                            time.Time
 	Height, ViewportHeight                                                int
-	RuntimeReceived, RuntimePending                                       bool
+	RuntimeReceived, RuntimePending, SidebarRates                         bool
 	Busy, Dim, PlainButtons, Monochrome, StateUnavailable, Tooltips       bool
 	probeSpinnerFrame                                                     string
 	overviewCardHeight                                                    int
+	compactSummary, collectDisabledSwitches                               bool
 }
 
 func (m Model) View(o View, probeFrame string) View {
@@ -72,23 +78,22 @@ func (m *Model) PauseTraffic() { m.scale.lowSince = time.Time{} }
 func (m *Model) ObserveTraffic(history []traffic.Point, at time.Time) { m.scale.observe(history, at) }
 
 func (o View) network() networkview.View {
-	return networkview.View{Snapshot: o.Snapshot, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable}
+	return networkview.View{
+		Snapshot: o.Snapshot, Locale: o.Locale, PendingOperation: o.PendingOperation,
+		Busy: o.Busy, StateUnavailable: o.StateUnavailable, Overview: true,
+	}
 }
 
-func (o View) coreStatus() (components.Switch, string) {
-	return corestatus.Switch(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+func (o View) coreStatus() (components.StatusControl, string) {
+	return corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
 }
 
 func (o View) emptyState(width, height int, state components.EmptyStateOptions) layout.Block {
-	action := buttonOptions(state.ActionID, o, false, state.Surface)
+	action := o.buttonOptions(state.ActionID, components.ButtonSecondary, state.Surface)
 	action.Disabled = o.Busy
 	return components.EmptyState(width, height, state, action)
 }
 
-func buttonOptions(id string, o View, primary bool, surface string) components.ButtonOptions {
-	kind := components.ButtonSecondary
-	if primary {
-		kind = components.ButtonPrimary
-	}
-	return components.ButtonOptions{Kind: kind, Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
+func (o View) buttonOptions(id string, kind components.ButtonKind, surface string) components.ButtonOptions {
+	return components.ButtonOptions{Kind: kind, Surface: surface, Focused: o.PointerFocus.Keyboard(o.Focus) == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
 }

@@ -71,6 +71,28 @@ func TestOverviewModeArrowsBrowseAndActivationAppliesOnce(t *testing.T) {
 	}
 }
 
+func TestOverviewKeepsFocusedTrafficCardVisibleOnResize(t *testing.T) {
+	m := themeSample("overview-running")
+	m.width, m.height, m.focus = 160, 45, "nav.overview"
+	m.layout()
+	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyEnd))
+	const id = "overview.card.dashboard.traffic.title"
+	for _, size := range [][2]int{{160, 45}, {160, 47}, {120, 15}, {120, 14}, {40, 16}, {40, 14}, {80, 24}, {160, 45}} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		cards := m.overviewCards()
+		if len(cards) != 7 {
+			t.Fatalf("%dx%d: got %d cards, want seven", size[0], size[1], len(cards))
+		}
+		last := cards[len(cards)-1]
+		bottom := m.scroll + dashboardGeometry(m.dashboardOptions()).height
+		if m.focus != id || last.ID != id || last.Y < m.scroll || last.Y+last.H > bottom {
+			t.Fatalf("%dx%d: focus %q, last card %q at [%d,%d), viewport [%d,%d)",
+				size[0], size[1], m.focus, last.ID, last.Y, last.Y+last.H, m.scroll, bottom)
+		}
+	}
+}
+
 func TestOverviewPagingKeepsFocusVisibleAndEnterDoesNotToggleCore(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {120, 18}, {60, 18}} {
 		for _, initial := range []string{"overview.card.dashboard.control.core", "core.toggle"} {

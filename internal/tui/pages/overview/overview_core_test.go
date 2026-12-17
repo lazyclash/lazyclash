@@ -30,11 +30,11 @@ func TestCoreCardShowsObservedClockWithStatusAtEverySize(t *testing.T) {
 				hit, face := coreCardTarget(t, card.Block, "core.toggle")
 				plain := ansi.Strip(strings.Join(card.Lines, "\n"))
 				clock := "01:02:11"
-				if !strings.Contains(face, o.Locale.T("dashboard.status.running")) || !strings.Contains(plain, clock) ||
+				if !strings.Contains(face, o.Locale.T("dashboard.core.stop")) || !strings.Contains(plain, "● "+o.Locale.T("dashboard.status.running")) || !strings.Contains(plain, clock) ||
 					strings.Contains(plain, "v1.19.33") || strings.Contains(plain, "4242") {
 					t.Fatalf("incorrect core status or clock:\n%s", plain)
 				}
-				if width >= 40 && (!strings.HasSuffix(strings.TrimSpace(ansi.Strip(card.Lines[hit.Y])), clock) ||
+				if width >= 40 && (!strings.Contains(ansi.Strip(card.Lines[hit.Y]), clock) ||
 					!strings.Contains(plain, "Mihomo · "+o.Locale.T("settings.systemService"))) {
 					t.Fatalf("wide geometry lost the clock or service identity:\n%s", plain)
 				}
@@ -96,7 +96,7 @@ func TestCoreStatusKeepsFailuresTransitionsAndMissingTimingExplicit(t *testing.T
 					o.Snapshot.Service.PID = 0
 				}
 				if tc.state == "failed" || tc.requestedRunning {
-					o.Snapshot.Service.Result, o.Snapshot.Service.ExitCode = "start-limit-hit", 1
+					o.Snapshot.Service.Result, o.Snapshot.Service.ExitCode = "exit-code", 1
 				}
 				if tc.requestedRunning {
 					o.Snapshot.Desired = app.DesiredState{Known: true, Running: true}
@@ -123,7 +123,7 @@ func TestCoreStatusKeepsFailuresTransitionsAndMissingTimingExplicit(t *testing.T
 				if tc.state == "reloading" && face != "◌ "+o.Locale.T("dashboard.status.reloading") {
 					t.Fatalf("reload labeled as another operation: %q", face)
 				}
-				if (tc.state == "failed" || tc.requestedRunning) && !strings.Contains(plain, o.Locale.T("dashboard.core.serviceResult", "start-limit-hit", 1)) {
+				if (tc.state == "failed" || tc.requestedRunning) && !strings.Contains(plain, o.Locale.T("dashboard.core.serviceResult", "exit-code", 1)) {
 					t.Fatal("failed service lost its exit reason")
 				}
 				if strings.Contains(plain, "lazyclash doctor") != (tc.state == "failed" || tc.requestedRunning || tc.serviceError != "") {
@@ -158,7 +158,7 @@ func TestOverviewTitlesKeepSpacingAndNavigationActionsStayInHeading(t *testing.T
 	manage, _ := coreCardTarget(t, body.Block, "core.manage")
 	action, _ := coreCardTarget(t, body.Block, "core.toggle")
 	aboveStatus := ansi.Strip(ansi.Cut(body.Lines[action.Y-1], core.X, core.X+core.W))
-	if manage.Y != core.Y+1 || action.Y != core.Y+3 || action.X != core.X+2 ||
+	if manage.Y != core.Y+1 || action.Y != core.Y+3 || action.X+action.W != core.X+core.W-2 ||
 		strings.TrimSpace(aboveStatus) != "" {
 		t.Fatalf("unexpected status row layout: management=%+v action=%+v card=%+v row above status=%q", manage, action, core, aboveStatus)
 	}
@@ -176,8 +176,8 @@ func TestCoreCardKeepsFailureBelowStatusAndAboveIdentity(t *testing.T) {
 		}}
 		card := overviewCoreCard(o, width)
 		hit, face := coreCardTarget(t, card.Block, "core.toggle")
-		if strings.TrimSpace(face) != "! "+o.Locale.T("dashboard.status.failed") {
-			t.Fatalf("failed service lost its failure label on the retry control: %q", face)
+		if strings.TrimSpace(face) != o.Locale.T("dashboard.core.retry") || !strings.Contains(ansi.Strip(card.Lines[hit.Y]), "! "+o.Locale.T("dashboard.status.failed")) {
+			t.Fatalf("failed service lost its failure label or separate retry control: %q", face)
 		}
 		before := ansi.Strip(strings.Join(card.Lines[:hit.Y], "\n"))
 		after := ansi.Strip(strings.Join(card.Lines[hit.Y+1:], "\n"))

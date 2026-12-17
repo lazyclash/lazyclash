@@ -16,8 +16,9 @@ import uuid
 from tui_layout import sidebar_visible
 
 
-SIZES = ((160, 45), (120, 32), (120, 26), (120, 25), (120, 18),
-         (120, 10), (120, 9), (114, 24), (80, 24), (40, 16), (160, 45))
+SIZES = ((160, 45), (120, 32), (120, 30), (120, 29), (120, 28), (120, 27),
+         (120, 26), (120, 25), (120, 18), (120, 14), (120, 13), (120, 12),
+         (120, 11), (120, 10), (120, 9), (114, 24), (80, 24), (40, 16), (160, 45))
 PAGES = ("overview", "proxies", "profiles", "connections", "rules", "logs", "settings")
 
 
@@ -47,7 +48,7 @@ def assert_status(terminal, words, state="running", drawer=False):
         matches = [y for y, row in enumerate(sidebar_rows) if row.strip() == label]
         assert len(matches) == 1, "missing or repeated sidebar state: " + repr(matches)
         y = matches[0]
-        assert y >= height - 7, "core state is outside the fixed sidebar footer"
+        assert height - 3 <= y <= height - 2, "core state is outside the fixed sidebar footer"
         row = cells[y][:20]
         left = next(x for x, cell in enumerate(row) if cell != " ")
         right = next(x for x, cell in enumerate(reversed(row)) if cell != " ")
@@ -56,9 +57,11 @@ def assert_status(terminal, words, state="running", drawer=False):
         assert not any(CLOCK.fullmatch(row.strip()) for row in sidebar_rows), "sidebar repeated uptime"
 
         rates = [row for row in sidebar_rows if row.strip().startswith(("↑ ", "↓ "))]
-        if state == "running" and (rates or height >= 32):
-            assert height >= 12, "short terminal did not give the menu priority"
-            assert len(rates) == 2 and rates == sidebar_rows[y + 1:y + 3], repr(sidebar_rows)
+        if state == "running" and height >= 12:
+            gap = 0 if height in (12, 13, 28, 29) else 1
+            assert len(rates) == 2 and rates == sidebar_rows[y-gap-2:y-gap], repr(sidebar_rows)
+            if gap:
+                assert not sidebar_rows[y-1].strip(), "missing space above the service status"
             for row, arrow in zip(rates, "↑↓"):
                 assert row[:5] == "  " + arrow + "  " and row[11:13] == row[18:] == "  ", repr(row)
                 number, unit = row[5:11].lstrip(), row[13:18].rstrip()
@@ -103,10 +106,26 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
             if baseline is None:
                 baseline = status_y
             assert status_y == baseline, "changing pages moved the sidebar core status"
-            for offset, speed in ((1, "12.0 KiB/s"), (2, "2.2 MiB/s")):
+            for offset, speed in ((-3, "12.0 KiB/s"), (-2, "2.2 MiB/s")):
                 row = "".join(terminal.screen.cells[status_y + offset][:20])
                 assert " ".join(row[5:18].split()) == speed, f"{page} missing the live rate: {row!r}"
             preview.capture(terminal, output, "page-" + page, args)
+
+        # A stationary pointer on another page should see a live clock without
+        # introducing another service control or changing keyboard focus.
+        prefix = words["dashboard.core.uptime"].split("%s")[0]
+        clock = re.compile(re.escape(prefix) + CLOCK.pattern)
+        terminal.hover(9, status_y)
+        terminal.wait_until(lambda: clock.search(terminal.screen.text()), "Missing sidebar uptime")
+        initial = clock.search(terminal.screen.text()).group()
+        terminal.wait_until(lambda: (match := clock.search(terminal.screen.text())) and match.group() != initial,
+                            "Sidebar uptime did not advance during hover")
+        for offset, arrow in ((-3, "↑"), (-2, "↓")):
+            assert terminal.screen.cells[status_y + offset][2] == arrow, "Uptime tooltip covered a traffic rate"
+        preview.capture(terminal, output, "uptime-hover", args)
+        terminal.hover(0, status_y)
+        terminal.wait_absent(prefix)
+        assert_status(terminal, words)
 
         overview.return_navigation(terminal, words)
         terminal.key(b"6")
@@ -176,6 +195,7 @@ def exercise_logs(preview, overview, logs, binary, output, language, profile, ar
         terminal.key(b"6")
         terminal.wait(words["logs.capturing"])
         for width, height in ((160, 45), (80, 24)):
+            terminal.settle()  # Finish the live log frame at its original size.
             terminal.resize(width, height)
             terminal.settle()
             assert_status(terminal, words)
@@ -184,8 +204,7 @@ def exercise_logs(preview, overview, logs, binary, output, language, profile, ar
             terminal.click_text(words["logs.pause_display"])
             terminal.wait(words["logs.resume_display"])
             terminal.wait(words["logs.display_paused"])
-            if sidebar_visible(width, height):
-                terminal.wait(words["header.paused"])
+            assert words["header.paused"] not in "".join(terminal.screen.cells[1]), "header repeated pause status"
             assert_status(terminal, words)
             preview.capture(terminal, output, "paused-%dx%d" % (width, height), args)
             terminal.click_text(words["logs.resume_display"])

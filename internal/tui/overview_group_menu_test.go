@@ -141,7 +141,7 @@ func TestOverviewRuleGroupMenuRevealsTheEndOfTheRoute(t *testing.T) {
 	}
 }
 
-func TestOverviewRuleGroupMenuReopensAboveAVeryLongRoute(t *testing.T) {
+func TestOverviewRuleGroupMenuKeepsItsTriggerAndEndpointOnVeryLongRoutes(t *testing.T) {
 	m, _ := proxiesModel(t, 40, 16)
 	defer m.stopRuntime()
 	m.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}}
@@ -157,21 +157,21 @@ func TestOverviewRuleGroupMenuReopensAboveAVeryLongRoute(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEnter))
-	if !strings.Contains(m.screen, "Last endpoint") || hasAction(m.targets, overview.RouteGroupID) {
-		t.Fatal("fixture did not expose the end of a longer-than-screen route with its trigger scrolled out")
+	if !strings.Contains(m.screen, "Last endpoint") || !strings.Contains(ansi.Strip(m.screen), "… →") || !hasAction(m.targets, overview.RouteGroupID) {
+		t.Fatalf("long route pushed its endpoint or trigger out of view:\n%s", ansi.Strip(m.screen))
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	if !m.menu.SelectOpen(overview.RouteGroupID) || m.menu.Items()[m.menu.SelectedIndex()].ID != name(0) {
-		t.Fatal("Enter failed to reveal and reopen the offscreen group selector")
+		t.Fatal("Enter did not immediately reopen the visible group selector")
 	}
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.menu.IsOpen() || m.overview.Group != name(0) || !strings.Contains(m.screen, "Last endpoint") {
-		t.Fatal("Escape did not restore the complete previously chosen route")
+		t.Fatal("Escape did not restore the previously chosen route summary")
 	}
 }
 
-func TestOverviewRuleGroupPopupCentersOnItsExpandedTrigger(t *testing.T) {
+func TestOverviewRuleGroupPopupFollowsItsExpandedTrigger(t *testing.T) {
 	for _, width := range []int{40, 120, 160} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m, backend := proxiesModel(t, width, 24)
@@ -188,7 +188,8 @@ func TestOverviewRuleGroupPopupCentersOnItsExpandedTrigger(t *testing.T) {
 						t.Fatal("expanded picker should keep showing group names and hide the selected route")
 					}
 					anchor, popup := findTarget(t, m, overview.RouteGroupID), m.menu.Bounds()
-					if diff := 2*(popup.X-anchor.X) + popup.W - anchor.W; diff < -1 || diff > 1 ||
+					diff := 2*(popup.X-anchor.X) + popup.W - anchor.W
+					if diff < -1 || diff > 1 ||
 						popup.X < 0 || popup.X+popup.W > m.width || popup.Y < 0 || popup.Y+popup.H > dashboardContentBottom(m.dashboardOptions()) {
 						t.Fatalf("misplaced popup %+v for trigger %+v after resize to %v", popup, anchor, size)
 					}

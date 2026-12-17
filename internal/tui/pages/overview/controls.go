@@ -12,23 +12,8 @@ import (
 )
 
 type overviewControlButton struct {
-	id, label         string
-	enabled, selected bool
-	primary           bool
-}
-
-func (b overviewControlButton) selectable() bool {
-	return strings.HasPrefix(b.id, "mode.")
-}
-
-func overviewSelectionWidth(buttons []overviewControlButton) int {
-	width := 0
-	for _, button := range buttons {
-		if button.selectable() {
-			width = max(width, 6, ansi.StringWidth(button.label))
-		}
-	}
-	return width
+	id, label string
+	enabled   bool
 }
 
 func overviewTextBlock(lines []string, width int) layout.Block {
@@ -40,24 +25,34 @@ func overviewTextBlock(lines []string, width int) layout.Block {
 }
 
 func overviewButton(o View, button overviewControlButton, kind components.ButtonKind) string {
-	options := buttonOptions(button.id, o, button.primary, theme.Panel)
-	if !button.primary {
-		options.Kind = kind
-	}
-	options.Disabled, options.Selected = !button.enabled, button.selected
-	options.Selectable = button.selectable()
-	options.Compact = kind == components.ButtonIcon || kind == components.ButtonCardIcon
+	options := o.buttonOptions(button.id, kind, theme.Panel)
+	options.Disabled = !button.enabled
+	options.Compact = kind == components.ButtonIcon
 	return components.Button(button.label, options)
 }
 
-// Labels and actions share a line when they fit. Narrow cards keep the whole
-// label and put the action on the following line, with its own hit region.
-func overviewLabelControl(o View, width int, label string, button overviewControlButton, kind components.ButtonKind) layout.Block {
-	id := ""
-	if button.enabled {
-		id = button.id
+// A navigation heading is one keyboard stop. Only the title and chevron
+// change emphasis, even when other controls share the line.
+const headingLinkSpace = 3 // two spaces and a chevron
+
+func overviewLinkHeading(o View, width int, title, detail, id string) layout.Block {
+	if id == "" {
+		return overviewTextBlock([]string{overviewHeading(o, title) + detail}, width)
 	}
-	return overviewLabelSlot(o, width, label, overviewButton(o, button, kind), id, false)
+	color, arrowColor, arrow := theme.Foreground, theme.Accent, "›"
+	focused, hovered := o.PointerFocus.Keyboard(o.Focus) == id, o.Hover == id
+	if focused {
+		color, arrowColor = theme.Focus, theme.Focus
+	} else if hovered {
+		color, arrowColor = theme.Accent, theme.ButtonAccentHoverForeground
+	}
+	if o.Monochrome && (focused || hovered) {
+		arrow = "❯"
+	}
+	label := lipgloss.NewStyle().Bold(true).Underline(focused).Render(title)
+	line := theme.Render(label, color, theme.Panel, o.Dim) + detail
+	line = layout.Pad(line, width-1) + theme.Render(arrow, arrowColor, theme.Panel, o.Dim)
+	return layout.Block{Lines: []string{line}, Targets: []layout.Region{{ID: id, W: width, H: 1}}}
 }
 
 func overviewLabelSlot(o View, width int, label, face, id string, rightAlignWrapped bool) layout.Block {
@@ -77,36 +72,6 @@ func overviewLabelSlot(o View, width int, label, face, id string, rightAlignWrap
 	}
 	if id != "" && buttonWidth > 0 {
 		b.Targets = append(b.Targets, layout.Region{ID: id, X: x, Y: y, W: buttonWidth, H: 1})
-	}
-	return b
-}
-
-func overviewButtons(o View, width int, buttons []overviewControlButton) layout.Block {
-	width = max(1, width)
-	selectionWidth := overviewSelectionWidth(buttons)
-	var b layout.Block
-	row, x := "", 0
-	for _, button := range buttons {
-		options := buttonOptions(button.id, o, button.primary, theme.Panel)
-		options.Disabled, options.Selected = !button.enabled, button.selected
-		options.Selectable = button.selectable()
-		if options.Selectable {
-			options.Width = selectionWidth
-		}
-		value := layout.Crop(components.Button(button.label, options), width)
-		buttonWidth := ansi.StringWidth(value)
-		if x > 0 && x+buttonWidth > width {
-			b.Lines = append(b.Lines, row)
-			row, x = "", 0
-		}
-		if button.enabled && strings.TrimSpace(ansi.Strip(value)) != "" {
-			b.Targets = append(b.Targets, layout.Region{ID: button.id, X: x, Y: len(b.Lines), W: buttonWidth, H: 1})
-		}
-		row += value
-		x += buttonWidth
-	}
-	if len(buttons) > 0 {
-		b.Lines = append(b.Lines, row)
 	}
 	return b
 }
@@ -133,29 +98,23 @@ func overviewEmptyPanel(o View, width int, heading, notice layout.Block, minBody
 	return card
 }
 
-func overviewControlPanel(o View, width int, title string, lines []string, buttons []overviewControlButton) cardBlock {
-	inner := overviewInnerWidth(width)
-	heading := overviewTextBlock([]string{overviewHeading(o, title)}, inner)
-	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), buttons)
-}
-
-func overviewPanel(o View, width int, heading, content layout.Block, buttons []overviewControlButton, footerRow ...int) cardBlock {
+func overviewPanel(o View, width int, heading, content layout.Block, footer *layout.Block, rows ...layout.RowArea) cardBlock {
 	b := cardBlock{Block: heading}
 	left, top := 2, 1
 	if width < 4 {
 		left, top = 0, 0
 	}
-	b.Blank()
-	if len(footerRow) > 0 && footerRow[0] > 0 {
-		b.footerY = top + len(b.Lines) + footerRow[0]
-	}
-	b.Append(content)
-	if len(buttons) > 0 {
+	if !o.compactSummary {
 		b.Blank()
+	}
+	bodyY := top + len(b.Lines)
+	b.Append(content)
+	if footer != nil {
 		b.footerY = top + len(b.Lines)
-		b.Append(overviewButtons(o, overviewInnerWidth(width), buttons))
+		b.Append(*footer)
 	}
 	b.Lines = overviewSurface(b.Lines, width, len(b.Lines)+2, o)
+	b.highlightBodyRows(o, width, bodyY, content, rows)
 	visible := b.Targets[:0]
 	for _, target := range b.Targets {
 		target.X += left
@@ -166,6 +125,21 @@ func overviewPanel(o View, width int, heading, content layout.Block, buttons []o
 	}
 	b.Targets = visible
 	return b
+}
+
+func (card *cardBlock) highlightBodyRows(o View, width, top int, body layout.Block, rows []layout.RowArea) {
+	if len(rows) == 0 || width < 5 || o.PlainButtons || o.Monochrome || o.Dim {
+		return
+	}
+	for i := range rows {
+		row := &rows[i]
+		row.Y += top
+		row.W = width
+		for y := row.Y; y < row.Y+row.H; y++ {
+			card.Lines[y] = theme.Render("  "+body.Lines[y-top]+"  ", theme.Foreground, row.Surface, false)
+		}
+	}
+	layout.ExtendHighlights(card.Lines, rows, theme.Panel)
 }
 
 type overviewControl struct {
@@ -197,29 +171,29 @@ func (c overviewControl) place(b *layout.Block, x, y, width int) {
 	}
 }
 
-func (o View) switchControl(id string, control components.Switch) overviewControl {
-	face := control.View(o.switchOptions(id, theme.Panel))
-	if !control.Enabled() {
-		id = ""
-	}
-	return overviewControl{id: id, face: face}
-}
 func (o View) Switch(id string) (components.Switch, bool) {
 	switch id {
 	case "core.toggle":
 		control, _ := o.coreStatus()
-		return control, true
+		return control.Toggle, true
 	case "system.toggle":
-		return o.network().DesktopSwitch(), true
+		return o.network().DesktopStatus().Toggle, true
 	case "terminal.toggle":
-		return o.network().TerminalSwitch(), true
+		return o.network().TerminalStatus().Toggle, true
 	case "tun.toggle":
-		return o.network().TUNSwitch(), true
+		return o.network().TUNStatus().Toggle, true
 	default:
 		return components.Switch{}, false
 	}
 }
 
 func (o View) switchOptions(id, surface string) components.SwitchOptions {
-	return components.SwitchOptions{Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
+	var position *float64
+	if o.SwitchPosition != nil {
+		position = o.SwitchPosition(id)
+	}
+	return components.SwitchOptions{
+		Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id && o.OpenSelect == "", Dim: o.Dim,
+		Capsule: o.Shape == components.ShapeCapsule, Plain: o.PlainSwitches || o.PlainButtons, Position: position,
+	}
 }

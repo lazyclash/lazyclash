@@ -43,8 +43,9 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 				m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: now,
 					Traffic: &controller.Traffic{Up: 128 << 10, Down: 4096}})
 				m.layout()
-				if head := headerText(m); strings.Contains(head, "●") || !strings.Contains(head, m.tr("header.paused")) {
-					t.Fatalf("log header lost its own state or repeated global status: %q", head)
+				if head := headerText(m); strings.Contains(head, "●") || strings.Contains(head, m.tr("header.paused")) ||
+					!strings.Contains(ansi.Strip(m.screen), m.tr("logs.display_paused")) {
+					t.Fatalf("log header repeated a sidebar or footer status, or lost the paused state: %q", head)
 				}
 				o := m.navigationOptions()
 				o.Now = now
@@ -59,13 +60,13 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 						t.Fatalf("%s: sidebar status at x=%d, want %d", page, x, wantX)
 					}
 					for i, want := range []string{"  ↑   128.0  KiB/s  ", "  ↓     4.0  KiB/s  "} {
-						row := ansi.Strip(ansi.Cut(rows[y+1+i], 0, sidebarWidth))
+						row := ansi.Strip(ansi.Cut(rows[y-3+i], 0, sidebarWidth))
 						if row != want {
 							t.Fatalf("%s: sidebar rate %q, want %q", page, row, want)
 						}
 					}
 					for _, hit := range targets {
-						if layout.Overlap(hit, layout.Region{Y: y, W: sidebarWidth, H: 3}) {
+						if layout.Overlap(hit, layout.Region{Y: y - 3, W: sidebarWidth, H: 4}) {
 							t.Fatalf("read-only footer acquired an interaction target: %+v", hit)
 						}
 					}
@@ -111,7 +112,7 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 			view := uv.NewScreenBuffer(opt.Width, opt.Height)
 			uv.NewStyledString(screen).Draw(view, view.Bounds())
 			for i, arrow := range []string{"↑", "↓"} {
-				r := y + 1 + i
+				r := y - 3 + i
 				row := ansi.Strip(ansi.Cut(rows[r], 0, sidebarWidth))
 				number, unit, _ := strings.Cut(tc.want, " ")
 				want := fmt.Sprintf("  %s  %6s  %-5s  ", arrow, number, unit)
@@ -156,7 +157,7 @@ func TestSidebarCoreStatusKeepsCompleteStateLabels(t *testing.T) {
 			screen, targets, _ := renderDashboard(o)
 			y := sidebarRowContaining(t, screen, tc.label)
 			row := strings.TrimSpace(ansi.Strip(ansi.Cut(strings.Split(screen, "\n")[y], 0, sidebarWidth)))
-			if row != tc.symbol+" "+tc.label || (tc.name == "running") != strings.Contains(sidebarText(screen), "↓") {
+			if y != o.Height-3 || row != tc.symbol+" "+tc.label || (tc.name == "running") != strings.Contains(sidebarText(screen), "↓") {
 				t.Fatalf("unexpected state or traffic visibility: row=%d %q", y, row)
 			}
 			assertCanvas(t, screen, o.Width, o.Height)
@@ -166,22 +167,129 @@ func TestSidebarCoreStatusKeepsCompleteStateLabels(t *testing.T) {
 }
 
 func TestSidebarRatesYieldToNavigation(t *testing.T) {
-	for _, height := range []int{9, 10, 11, 12, 24, 26, 27, 28, 45} {
-		o := dashboardOptions{Width: 120, Height: height, Page: "profiles", Snapshot: app.Snapshot{Installed: true,
-			Service: service.Status{State: "active", Active: true, PID: 42}}}
-		screen, targets, _ := renderDashboard(o)
-		y := sidebarRowContaining(t, screen, "● Running")
-		visible := visibleSidebarTargets(targets)
-		last := visible[len(visible)-1]
-		if height >= 10 && len(visible) != len(navPages()) || last.Y+last.H > y {
-			t.Fatalf("height %d: footer displaced navigation", height)
+	for _, hideHints := range []bool{false, true} {
+		for height := 9; height <= 45; height++ {
+			o := dashboardOptions{Width: 120, Height: height, HideKeyHints: hideHints, Page: "profiles", Snapshot: app.Snapshot{Installed: true,
+				Service: service.Status{State: "active", Active: true, PID: 42}}}
+			screen, targets, _ := renderDashboard(o)
+			y := sidebarRowContaining(t, screen, "● Running")
+			visible := visibleSidebarTargets(targets)
+			last := visible[len(visible)-1]
+			bottom := dashboardContentBottom(o)
+			if bottom >= 9 && len(visible) != len(navPages()) || last.Y+last.H > y {
+				t.Fatalf("height %d: footer displaced navigation", height)
+			}
+			wantRates := bottom >= 11
+			if (strings.Count(sidebarText(screen), "—") == 2) != wantRates {
+				t.Fatalf("height %d: unexpected footer rows:\n%s", height, sidebarText(screen))
+			}
+			if wantRates {
+				up := sidebarRowContaining(t, screen, "↑")
+				down := sidebarRowContaining(t, screen, "↓")
+				if up < last.Y+last.H || down != up+1 || down >= y {
+					t.Fatalf("height %d: rates overlap navigation or status:\n%s", height, sidebarText(screen))
+				}
+			}
+			o.Snapshot.Service = service.Status{State: "inactive"}
+			stopped, _, _ := renderDashboard(o)
+			if sidebarRowContaining(t, stopped, "○ Stopped") != y || strings.Contains(sidebarText(stopped), "—") {
+				t.Fatalf("height %d: stopping moved the status or retained rates:\n%s", height, sidebarText(stopped))
+			}
+			assertCanvas(t, screen, o.Width, o.Height)
+			assertRegions(t, targets, o.Width, o.Height)
 		}
-		wantRates := len(visible) == len(navPages()) && dashboardContentBottom(o)-(last.Y+last.H) >= 3
-		if (strings.Count(sidebarText(screen), "—") == 2) != wantRates {
-			t.Fatalf("height %d: unexpected footer rows:\n%s", height, sidebarText(screen))
+	}
+}
+
+func TestSidebarUptimeFollowsTheProcessWithoutTakingFocus(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		t.Run(language, func(t *testing.T) {
+			m, _ := coreToggleTestModel(t, true)
+			m.locale = i18n.New(language)
+			m.snapshot.Service.StartedAt = time.Now().Add(-time.Hour)
+			m.layout()
+			hit := findTarget(t, m, layout.TooltipPrefix+"sidebar.uptime")
+			if hit.Y != sidebarRowContaining(t, m.screen, "● ") || hit.W != ansi.StringWidth("● "+m.tr("dashboard.status.running")) ||
+				hasAction(m.focusTargets(), hit.ID) || strings.Contains(sidebarText(m.screen), "01:") {
+				t.Fatalf("unexpected uptime target: %+v", hit)
+			}
+			focus := m.focus
+			m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
+			if m.tooltip.open != "" || m.tooltip.pointer.ID != hit.ID {
+				t.Fatal("a brief hover must only arm the uptime tooltip")
+			}
+			delay := m.tooltip.generation
+			for i := 2; i <= 3; i++ {
+				// Refresh once before the delay expires, then with the tooltip open.
+				m.snapshot.Service.StartedAt = time.Now().Add(-time.Duration(i) * time.Hour)
+				m.layout()
+				if i == 2 {
+					m, _ = update(m, delay)
+				}
+				prefix := m.tr("dashboard.core.uptime", fmt.Sprintf("%02d:", i))
+				if m.tooltip.open != hit.ID || m.focus != focus || layout.Overlap(hit, m.tooltip.bounds) ||
+					!strings.Contains(sidebarText(m.screen), prefix) {
+					t.Fatalf("stationary pointer lost the live clock or focus:\n%s", sidebarText(m.screen))
+				}
+			}
+			m, _ = update(m, tea.MouseClickMsg{X: hit.X, Y: hit.Y, Button: tea.MouseLeft})
+			if m.tooltip.open != "" || m.focus != focus || m.busy || m.form != "" {
+				t.Fatal("the read-only status accepted a service action or changed focus")
+			}
+			m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
+			m, _ = update(m, m.tooltip.generation)
+			m.snapshot.Service = service.Status{State: "inactive"}
+			m.layout()
+			if m.tooltip.open != "" || hasAction(m.targets, hit.ID) || m.tooltip.bounds.W != 0 {
+				t.Fatal("stopping left a live uptime tooltip")
+			}
+		})
+	}
+}
+
+func TestSidebarUptimeDoesNotCoverRates(t *testing.T) {
+	for _, height := range []int{12, 27, 28, 29, 45} {
+		for _, plain := range []bool{false, true} {
+			m, _ := coreToggleTestModel(t, true)
+			m.height, m.noColor = height, plain
+			m.snapshot.Service.StartedAt = time.Now().Add(-time.Hour)
+			m.layout()
+			hit := findTarget(t, m, layout.TooltipPrefix+"sidebar.uptime")
+			up := sidebarRowContaining(t, m.screen, "↑")
+			m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
+			m, _ = update(m, m.tooltip.generation)
+			if m.tooltip.bounds.W == 0 || layout.Overlap(m.tooltip.bounds, layout.Region{Y: up, W: sidebarWidth, H: 2}) {
+				t.Fatalf("height %d, plain %t: uptime should leave both rates visible:\n%s", height, plain, sidebarText(m.screen))
+			}
 		}
-		assertCanvas(t, screen, o.Width, o.Height)
-		assertRegions(t, targets, o.Width, o.Height)
+	}
+}
+
+func TestSidebarUptimeRequiresConfirmedProcess(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name   string
+		change func(*dashboardOptions)
+	}{
+		{"missing pid", func(o *dashboardOptions) { o.Snapshot.Service.PID = 0 }},
+		{"missing timestamp", func(o *dashboardOptions) { o.Snapshot.Service.StartedAt = time.Time{} }},
+		{"future timestamp", func(o *dashboardOptions) { o.Snapshot.Service.StartedAt = now.Add(time.Second) }},
+		{"service error", func(o *dashboardOptions) { o.Snapshot.ServiceError = "unavailable" }},
+		{"pending", func(o *dashboardOptions) { o.CoreAction = "restart" }},
+		{"stale", func(o *dashboardOptions) { o.StateUnavailable = true }},
+		{"editing", func(o *dashboardOptions) { o.EditingInput = true }},
+		{"overlay", func(o *dashboardOptions) { o.OverlayOwnsKeys = true }},
+		{"compact", func(o *dashboardOptions) { o.Width = 114 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := dashboardOptions{Width: 120, Height: 27, Page: "logs", Now: now, Snapshot: app.Snapshot{Installed: true,
+				Service: service.Status{State: "active", Active: true, PID: 42, StartedAt: now.Add(-time.Hour)}}}
+			tc.change(&o)
+			_, targets, _ := renderDashboard(o)
+			if hasAction(targets, layout.TooltipPrefix+"sidebar.uptime") {
+				t.Fatal("unexpected sidebar uptime hover")
+			}
+		})
 	}
 }
 

@@ -40,6 +40,8 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 			return m.applyInstallChoice(m.menu.Anchor().ID, result.Action)
 		}
 		return nil
+	case m.menu.Anchor().ID == overview.RouteMemberID:
+		return m.applyRouteMember(result)
 	case m.menu.Anchor().ID == overview.RouteGroupID:
 		m.applyOverviewGroupChoice(result)
 		return nil
@@ -48,6 +50,10 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 			m.hover = ""
 			if result.Action != "" && m.pageSelectionMenuAvailable("settings") {
 				switch m.menu.Anchor().ID {
+				case settingsSectionsID:
+					if m.settings.Number.ID == "" {
+						m.jumpToSettingsSection(result.Action)
+					}
 				case "settings.language":
 					return m.changeLanguage(result.Action)
 				case "settings.startPage":
@@ -70,6 +76,9 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 }
 
 func (m *Model) reconcileMenu() {
+	if !m.menu.SelectOpen(overview.RouteMemberID) {
+		m.routeMembers = nil
+	}
 	switch {
 	case m.websiteMenu.URL != "":
 		if !m.menu.IsOpen() || !slices.Contains(m.overview.Sites(), m.websiteMenu) || !m.websiteInteractionsAvailable() {
@@ -96,8 +105,22 @@ func (m *Model) reconcileMenu() {
 		} else {
 			m.installSelect(m.menu.Anchor().ID).Sync(&m.menu)
 		}
+	case m.menu.SelectOpen(overview.RouteMemberID):
+		if !m.routeMembersCurrent() {
+			m.dismissMenu()
+			m.hover = ""
+			if m.focus == overview.RouteMemberID {
+				m.focus = "overview.card.dashboard.control.routingMode"
+			}
+		}
 	case m.menu.SelectOpen(overview.RouteGroupID):
 		m.reconcileOverviewGroupMenu()
+	case m.menu.SelectOpen(settingsSectionsID):
+		if !m.pageSelectionMenuAvailable("settings") || m.settings.Number.ID != "" {
+			m.menu.Dismiss()
+		} else {
+			m.settingsSectionSelect().Sync(&m.menu)
+		}
 	case m.page == "settings":
 		if m.menu.IsOpen() {
 			if !m.pageSelectionMenuAvailable("settings") {
@@ -112,6 +135,7 @@ func (m *Model) reconcileMenu() {
 }
 
 func (m *Model) dismissMenu() {
+	m.routeMembers = nil
 	if m.websiteMenu.URL != "" {
 		m.dismissWebsiteMenu()
 		return
@@ -121,7 +145,7 @@ func (m *Model) dismissMenu() {
 		m.hover = ""
 		return
 	}
-	if m.form == "profile-delete" || m.page == "settings" || m.menu.SelectOpen(overview.RouteGroupID) || m.menu.SelectOpen(replacementSourceID) {
+	if m.form == "profile-delete" || m.page == "settings" || m.routeMenuOpen() || m.menu.SelectOpen(replacementSourceID) {
 		m.menu.Dismiss()
 		return
 	}
@@ -156,6 +180,10 @@ func (m *Model) openPageSelectionMenu(page, trigger string, control components.S
 }
 
 func (m *Model) reanchorMenu(targets []layout.Region) {
+	if m.menu.SelectOpen(settingsSectionsID) {
+		m.menu.SetAnchor(m.settingsSectionsAnchor(targets))
+		return
+	}
 	if !m.menu.IsAnchored() {
 		return
 	}

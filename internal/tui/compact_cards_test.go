@@ -5,13 +5,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestCompactProxyGridShowsMoreMembersWithoutLosingActions(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {60, 18}, {160, 24}} {
+	for _, size := range [][2]int{{80, 16}, {60, 16}, {160, 16}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m, _ := proxiesModel(t, size[0], size[1])
 			card := m.proxyFrame().Node(0, 0, 50)
@@ -24,7 +25,7 @@ func TestCompactProxyGridShowsMoreMembersWithoutLosingActions(t *testing.T) {
 				}
 			}
 			assertRegions(t, card.Targets, 50, 2)
-			body := m.proxyFrame().GroupBody(0, dashboardBodyWidth(m.dashboardOptions()))
+			body := proxyTestGrid(t, &m, dashboardBodyWidth(m.dashboardOptions()))
 			for _, line := range body.Lines {
 				if strings.TrimSpace(ansi.Strip(line)) == "" {
 					t.Fatal("compact grid retained an empty padding or separator row")
@@ -44,15 +45,15 @@ func TestCompactProxyGridShowsMoreMembersWithoutLosingActions(t *testing.T) {
 			visible[hit.ID] = true
 		}
 	}
-	if len(visible) < 12 {
-		t.Fatalf("80x24 should show at least twelve complete members, got %d", len(visible))
+	if len(visible) != 10 {
+		t.Fatalf("80x24 should show ten complete members with row gaps, got %d", len(visible))
 	}
 }
 
 func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
-	for _, test := range []struct{ width, height, rows, gap int }{
-		{115, 24, 1, 0}, {114, 24, 2, 0}, {80, 24, 2, 0}, {60, 18, 2, 0},
-		{114, 25, 2, 1}, {80, 40, 2, 1},
+	for _, test := range []struct{ width, height, rows, gap, inset int }{
+		{115, 24, 1, 1, 1}, {114, 24, 2, 0, 0}, {80, 24, 2, 0, 0}, {60, 18, 2, 0, 0},
+		{114, 25, 2, 0, 0}, {80, 40, 2, 1, 0}, {80, 45, 2, 1, 1}, {157, 27, 1, 1, 1}, {157, 40, 1, 2, 1},
 	} {
 		m, _ := proxiesModel(t, test.width, test.height)
 		setProxyTestGroup(&m, "")
@@ -64,11 +65,12 @@ func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
 		body, hits := m.proxyFrame().Body(width)
 		lines := strings.Split(body, "\n")
 		n := len(m.snapshot.Groups)
-		want := n*test.rows + (n-1)*test.gap
+		want := n*test.rows + (n-1)*test.gap + 2*test.inset
 		if len(lines) != want {
 			t.Fatalf("%dx%d directory has %d rows, want %d", test.width, test.height, len(lines), want)
 		}
-		if strings.TrimSpace(ansi.Strip(lines[want-1])) == "" {
+		last := want - 1 - test.inset
+		if strings.TrimSpace(ansi.Strip(lines[last])) == "" {
 			t.Fatalf("%dx%d directory ends with a spacer", test.width, test.height)
 		}
 		assertRegions(t, hits, width, want)
@@ -81,16 +83,19 @@ func TestNarrowProxyHeaderKeepsTypeAndNodeVisuallySeparate(t *testing.T) {
 	setProxyTestGroup(&m, "Direct")
 	for _, width := range []int{18, 19} {
 		header := m.proxyFrame().GroupHeader(0, width, m.proxyFrame().HeaderColumns())
-		if got := strings.TrimSpace(ansi.Strip(header.Lines[1])); !strings.HasPrefix(got, "Selector") || !strings.Contains(ansi.Strip(header.Lines[0]), "DIR") {
-			t.Errorf("%d columns: expected node above type, got %q", width, header.Lines)
+		if got := strings.TrimSpace(ansi.Strip(header.Lines[1])); !strings.HasPrefix(got, "Selector ") || !strings.Contains(got, "DIR") || strings.Contains(ansi.Strip(header.Lines[0]), "DIR") {
+			t.Errorf("%d columns: expected type and node side by side, got %q", width, header.Lines)
 		}
 	}
 }
 
 func TestCompactProfilesKeepMetadataStatusAndTitleActions(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {60, 18}, {160, 24}} {
+	for _, size := range [][2]int{{80, 16}, {60, 16}, {160, 16}} {
 		m := profilesPreview(false)
 		m.width, m.height = size[0], size[1]
+		if size[0] == 160 {
+			m.snapshot.Profiles = append(m.snapshot.Profiles, "Four", "Five")
+		}
 		card := m.profileView().Card(0, 60)
 		if len(card.Lines) != 4 {
 			t.Fatalf("%v: compact profile has %d rows", size, len(card.Lines))
@@ -119,5 +124,40 @@ func TestCompactProfilesKeepMetadataStatusAndTitleActions(t *testing.T) {
 	}
 	if complete < 2 {
 		t.Fatalf("80x24 should show two complete profile cards, got %d", complete)
+	}
+}
+
+func TestProxySpacingIgnoresFooterAndMemberCount(t *testing.T) {
+	for _, height := range []int{24, 25} {
+		m, _ := proxiesModel(t, 157, height)
+		setProxyTestGroup(&m, "")
+		m.layout()
+		for i, gi := range m.proxyFrame().VisibleGroups() {
+			hit := findTarget(t, m, fmt.Sprintf("group.%d", gi))
+			if hit.Y != 4+2*i || hit.H != 1 {
+				t.Fatalf("157x%d: expected spaced group %d, got %+v", height, gi, hit)
+			}
+		}
+		if m.total > dashboardGeometry(m.dashboardOptions()).height {
+			t.Fatalf("157x%d: group padding introduced a scrollbar", height)
+		}
+	}
+	m, _ := proxiesModel(t, 80, 22)
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	// The footer and member count must not change the row spacing.
+	for _, tc := range []struct {
+		hidden          bool
+		count, pad, gap int
+	}{
+		{false, 8, 0, 1}, {true, 8, 0, 1}, {false, 7, 0, 1}, {false, 6, 0, 1},
+	} {
+		m.keyHints.hidden = tc.hidden
+		m.snapshot.Groups[0].All = m.snapshot.Groups[0].All[:tc.count]
+		m.layout()
+		f := m.proxyFrame()
+		body := f.LayoutBody(f.BodyWidth)
+		if body.Grid.CardPadding != tc.pad || body.Grid.RowGap != tc.gap {
+			t.Fatalf("%+v: wrong grid %+v", tc, body.Grid)
+		}
 	}
 }
