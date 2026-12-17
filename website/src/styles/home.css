@@ -224,9 +224,11 @@ nav a:hover { color: var(--accent); }
 @media (max-width: 25rem) {
   .wrap { width: calc(100% - 1.75rem); }
   .actions a { padding: 0 1rem; }
+  .actions:lang(en) { max-width: 100%; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 }
 @media (max-width: 22.5rem) {
   .actions a { padding-inline: .78rem; gap: .38rem; }
+  .actions:lang(en) a { padding-inline: .5rem; font-size: .875rem; }
 }
 @media (max-width: 49rem) and (min-height: 700px) {
   .hero { padding-block: 5.5svh 3.5svh; }

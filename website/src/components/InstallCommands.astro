@@ -117,7 +117,8 @@ make build
   }
   .methods {
     display: grid;
-    grid-template-columns: repeat(var(--method-count), max-content) 1fr;
+    /* Let “Online install” wrap before the release link runs out of room. */
+    grid-template-columns: repeat(var(--method-count), minmax(min-content, max-content)) 1fr;
     padding-inline: var(--pad);
     column-gap: 1.2rem;
     align-items: center;
@@ -133,6 +134,7 @@ make build
     position: relative;
     grid-row: 1;
     min-height: 3.2rem;
+    text-align: center;
     font-weight: 550;
     border-bottom: 2px solid transparent;
   }

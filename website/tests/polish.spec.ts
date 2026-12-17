@@ -129,7 +129,10 @@ test('小屏特色、页脚和顶部导航都可用，设置可区分预览项',
       for (const link of await links.all()) await expect(link).toHaveAccessibleName(/.+/);
       expect(await page.locator('.facts .proof').evaluateAll(list => list.every(el =>
         el.scrollWidth <= el.clientWidth + 1))).toBe(true);
-      expect(await page.locator('.facts').evaluate(el => el.clientHeight)).toBeLessThan(450);
+      const lines = await page.locator('.facts h2 + p').evaluateAll(items => items.map(el =>
+        Math.round(el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight))));
+      expect(lines, path + ' ' + width).toHaveLength(3);
+      for (const count of lines) expect(count, path + ' ' + width).toBeLessThanOrEqual(3);
     }
     await page.locator('#demo').press('7');
     await expect(page.locator('[data-setting=preview] small').first()).toHaveText(path === './zh/' ? '仅预览' : 'Preview');
