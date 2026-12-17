@@ -106,6 +106,11 @@ func TestRulesSearchTabVisitsFiltersAndClearRestoresInput(t *testing.T) {
 		if m.focus != id || m.rules.Editing || m.rules.Search.Focused() {
 			t.Fatalf("Tab should visit %s after leaving input; focus=%s editing=%t", id, m.focus, m.rules.Editing)
 		}
+		m = finishFocusTooltip(t, m)
+		tip := m.tooltip.focused(id).Tooltip.Text
+		if tip == "" || m.tooltip.open != id || strings.Count(ansi.Strip(m.screen), tip) != 1 {
+			t.Fatalf("%s should show just one tooltip %q, open=%q", id, tip, m.tooltip.open)
+		}
 	}
 	for _, id := range []string{"rules.word", "rules.case", "rules.clear"} {
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})

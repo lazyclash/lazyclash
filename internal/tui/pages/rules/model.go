@@ -12,18 +12,16 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-// Source identifies the applied configuration and the running process.
-// The wall-clock StartedAt anchor is intentionally excluded: the runtime owner
-// recalibrates it without changing the process.
+// Source identifies the applied configuration and its current availability.
 type Source struct {
-	generation, profile, controlSocket string
-	installed, configured, running     bool
-	serviceUnavailable                 bool
-	pid                                int
-	started                            uint64
+	corestatus.ListSource
+	profile, controlSocket         string
+	installed, configured, running bool
+	serviceUnavailable             bool
 }
 
 type Model struct {
@@ -33,14 +31,14 @@ type Model struct {
 	Selected                  string
 	SelectedIndex             int
 	list                      *List
+	compact                   compactRuleRows
 	Expanded                  string
 	Generation                uint64
 	Active, Pending, Received bool
 	Editing                   bool
-	CaseSensitive, WholeWord  bool
-	Regex                     bool
-	Err                       error
-	Cancel                    context.CancelFunc
+	components.MatchOptions
+	Err    error
+	Cancel context.CancelFunc
 }
 
 func New(locale i18n.Localizer) Model {
@@ -56,9 +54,8 @@ type ReadResult struct {
 // SourceOf identifies the applied profile and process for request validation.
 func SourceOf(s app.Snapshot) Source {
 	return Source{
-		generation: s.Generation, profile: s.Applied, controlSocket: s.ControlSocket,
+		ListSource: corestatus.ListSourceOf(&s), profile: s.Applied, controlSocket: s.ControlSocket,
 		installed: s.Installed, configured: s.ConfigReady, running: s.Service.Active,
-		pid: s.Service.PID, started: s.Service.StartTimestampMonotonic,
 		serviceUnavailable: s.ServiceError != "",
 	}
 }
@@ -72,12 +69,18 @@ func (m *Model) Stop() {
 	}
 	m.Active, m.Pending = false, false
 }
+
+// Invalidate retires the old request and its rows while retaining the query.
+func (m *Model) Invalidate() {
+	m.Stop()
+	m.Snapshot, m.Err, m.Received = app.RuleSnapshot{}, nil, false
+	m.list, m.compact = nil, compactRuleRows{}
+}
+
 func (m *Model) Sync(ctx context.Context, source Source, read func(context.Context) (app.RuleSnapshot, error)) tea.Cmd {
 	if m.Source != source {
-		m.Stop()
+		m.Invalidate()
 		m.Source = source
-		m.Snapshot, m.Err, m.Received = app.RuleSnapshot{}, nil, false
-		m.list = nil
 	}
 	if m.Active {
 		return nil
@@ -98,9 +101,13 @@ func (m *Model) read(parent context.Context, read func(context.Context) (app.Rul
 		return ReadResult{Generation: id, Snapshot: s, Err: err}
 	}
 }
-func (m *Model) Accept(v ReadResult, source Source) bool {
+func (m *Model) Accept(v ReadResult, source Source) (accepted, sourceChanged bool) {
 	if !m.Active || !m.Pending || v.Generation != m.Generation || m.Source != source {
-		return false
+		return false, false
+	}
+	if v.Err == nil && source.Changed(v.Snapshot.State, v.Snapshot.Source) {
+		m.Invalidate()
+		return false, true
 	}
 	if m.Cancel != nil {
 		m.Cancel()
@@ -108,13 +115,13 @@ func (m *Model) Accept(v ReadResult, source Source) bool {
 	}
 	m.Pending, m.Received = false, true
 	m.Err = v.Err
-	m.list = nil
+	m.list, m.compact = nil, compactRuleRows{}
 	if v.Err != nil {
 		m.Snapshot = app.RuleSnapshot{State: "unavailable", Error: v.Err.Error(), Diagnostic: v.Err}
 	} else {
 		m.Snapshot = v.Snapshot
 	}
-	return true
+	return true, false
 }
 func (m *Model) ResetRead() {
 	m.Stop()

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
@@ -17,14 +18,20 @@ func (m *Model) rulesView() rulepage.View {
 }
 
 func (m *Model) ruleFrame(width, height, fixedRows int) rulepage.View {
-	empty, known := m.coreEmptyState()
+	empty, known := m.listEmptyState()
+	// A toolbar-only frame does not need the proxy directory. Resolve it
+	// once on the first visible target and never share it across frames.
+	var directory *proxies.Frame
 	return rulepage.View{
 		Model: &m.rules, Locale: m.locale, Controls: m.searchControls(),
 		Width: width, Height: height, FixedRows: fixedRows,
 		Idle: m.coreListIdle(), Busy: m.busy, Quitting: m.quitting,
 		CoreEmpty: empty, HasCoreEmpty: known,
 		CanOpenProxy: func(name string) bool {
-			_, ok := m.ruleProxyGroup(name)
+			if directory == nil {
+				directory = m.proxyFrame()
+			}
+			_, ok := ruleProxyGroup(directory, name)
 			return ok
 		},
 	}
@@ -35,7 +42,7 @@ func (m *Model) rulesVisible() bool {
 }
 
 func (m *Model) syncRules() tea.Cmd {
-	if !m.rulesVisible() {
+	if m.listsStale() || !m.rulesVisible() {
 		m.rules.Stop()
 		return nil
 	}
@@ -43,11 +50,17 @@ func (m *Model) syncRules() tea.Cmd {
 }
 
 func (m *Model) acceptRules(result rulepage.ReadResult) bool {
-	if !m.rules.Accept(result, rulepage.SourceOf(m.snapshot)) {
+	if m.listsStale() {
 		return false
 	}
-	m.reconcileRules()
-	return true
+	accepted, changed := m.rules.Accept(result, rulepage.SourceOf(m.snapshot))
+	if changed {
+		m.listSourceChanged()
+	} else if accepted {
+		m.checkRuleReturn(true)
+		m.reconcileRules()
+	}
+	return accepted
 }
 
 func (m *Model) reconcileRules() {
@@ -79,6 +92,9 @@ func (m *Model) applyRuleAction(action rulepage.Action) tea.Cmd {
 	case action.ProxyRule != "":
 		m.openRuleProxy(action.ProxyRule)
 	case action.Retry:
+		if m.listsStale() {
+			return m.activate("snapshot.retry")
+		}
 		m.rules.ResetRead()
 		return m.syncRules()
 	case action.Cycle != 0:
@@ -103,14 +119,24 @@ func (m *Model) selectRule(id string) (controller.Rule, bool) {
 	rule, ok := m.rules.Select(id, m.coreListIdle())
 	if ok {
 		m.focus = rulepage.ID(rule)
+		// A click may land on just the condition at the bottom edge.
+		// Reveal its target too, while preserving scroll inside an expansion.
+		if m.width < 80 && m.rules.Expanded != m.rules.Selected {
+			m.revealRule()
+		}
 	}
 	return rule, ok
 }
-func (m *Model) ruleProxyGroup(name string) (int, bool) {
-	if name == "" || m.busy || m.quitting || m.proxyFrame().Direct() || !m.proxyFrame().Ready() {
+
+func ruleProxyGroup(directory *proxies.Frame, name string) (int, bool) {
+	switch name {
+	case "", "DIRECT", "REJECT", "REJECT-DROP":
 		return 0, false
 	}
-	index, _, found := m.proxyFrame().Group(name)
+	if directory.Busy || directory.Quitting || directory.Direct() || !directory.Ready() {
+		return 0, false
+	}
+	index, _, found := directory.Group(name)
 	return index, found
 }
 
@@ -119,9 +145,11 @@ func (m *Model) openRuleProxy(ruleID string) {
 	if !found {
 		return
 	}
-	index, found := m.ruleProxyGroup(rule.Proxy)
+	// Recheck the current runtime instead of trusting the rendered hit.
+	index, found := ruleProxyGroup(m.proxyFrame(), rule.Proxy)
 	if !found {
 		return
 	}
 	m.openProxyLink(index, true)
+	m.ruleOrigin = &ruleOrigin{number: rule.Index + 1, identity: rulepage.Identity(rule), source: rulepage.SourceOf(m.snapshot)}
 }

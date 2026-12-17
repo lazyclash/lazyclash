@@ -93,6 +93,8 @@ func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 func TestRulesSelectionAndHoverKeepIndependentFeedback(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 45)
 	m, _ = click(m, findTarget(t, m, "rule.3"))
+	m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
+	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"  "}, theme.Background)
 	m.returnToNavigation()
 	m.layout()
 	selected := m.rules.Selected
@@ -193,11 +195,9 @@ func TestRulesExpansionKeepsMetadataColumns(t *testing.T) {
 			m := rulesModel(t, &fakeBackend{})
 			r := sampleRules()[2]
 			r.Payload, r.Proxy = "all", "组名"
-			metadataRow := 1
-			if width >= 80 {
-				metadataRow = 0
-			}
-			collapsed := ansi.Strip(m.rulesView().RowLines(r, width, 1)[metadataRow])
+			rows := m.rulesView().RowLines(r, width, 1)
+			metadataRow := len(rows) - 1
+			collapsed := ansi.Strip(rows[metadataRow])
 			m.rules.Expanded = rulepage.Identity(r)
 			expanded := ansi.Strip(m.rulesView().RowLines(r, width, 1)[metadataRow])
 			for _, value := range []string{"→", r.Proxy} {

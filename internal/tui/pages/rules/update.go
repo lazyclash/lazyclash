@@ -4,6 +4,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 )
 
 const ProxyActionPrefix = "rules.proxy."
@@ -18,20 +21,22 @@ type Action struct {
 }
 
 func (m View) Key(key tea.KeyPressMsg) (Action, bool) {
-	switch key.String() {
-	case "/":
+	switch {
+	case shortcuts.Search.Matches(key):
 		return m.startSearch(), true
-	case "right":
+	case shortcuts.RuleTarget.Matches(key):
 		if strings.HasPrefix(m.Controls.Focus, "rule.") && !m.Busy {
 			return Action{ProxyRule: m.Controls.Focus}, true
 		}
-	case "esc":
+	case shortcuts.Back.Matches(key):
 		if m.Expanded != "" {
 			m.Expanded = ""
 			return Action{}, true
 		}
-	case "g", "ctrl+r":
+	case shortcuts.Refresh.Matches(key):
 		return Action{Retry: true}, true
+	}
+	switch key.String() {
 	case "up", "k", "down", "j":
 		list := m.List(m.Idle)
 		if len(list.Rows) == 0 {
@@ -49,15 +54,11 @@ func (m View) Key(key tea.KeyPressMsg) (Action, bool) {
 }
 
 func (m View) SearchKey(key tea.KeyPressMsg) Action {
-	switch key.String() {
-	case "tab", "shift+tab":
+	if step, done := components.InputExit(key); done {
 		m.Blur()
-		if key.String() == "tab" {
-			return Action{Cycle: 1}
+		if step != 0 {
+			return Action{Cycle: step}
 		}
-		return Action{Cycle: -1}
-	case "enter", "esc":
-		m.Blur()
 		if id, _ := m.Reconcile(m.Idle); id != "" {
 			return Action{Focus: id, Reveal: true}
 		}
@@ -88,15 +89,7 @@ func (m View) Activate(id string) Action {
 		m.SelectedIndex = 0
 		m.Reconcile(m.Idle)
 		return m.startSearch()
-	case id == "rules.case" || id == "rules.word" || id == "rules.regex":
-		switch id {
-		case "rules.case":
-			m.CaseSensitive = !m.CaseSensitive
-		case "rules.word":
-			m.WholeWord = !m.WholeWord
-		case "rules.regex":
-			m.Regex = !m.Regex
-		}
+	case m.MatchOptions.Toggle("rules", id):
 		return Action{Top: true, Reconcile: true}
 	case id == "rules.retry":
 		return Action{Retry: true}

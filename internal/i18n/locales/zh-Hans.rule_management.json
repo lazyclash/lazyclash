@@ -4,6 +4,6 @@
   "diagnostic.api.ruleProviderUnavailable": "规则集合已不存在",
   "diagnostic.api.ruleProviderInline": "内嵌规则集合没有可更新的外部来源",
   "diagnostic.runtime.ruleProvidersChanged": "读取规则集合期间内核已变更，请重新读取",
-  "diagnostic.runtime.ruleProviderChanged": "更新规则集合期间内核已变更，请重新读取",
+  "diagnostic.runtime.ruleProviderChanged": "内核或配置已变更，请重新读取规则集合。",
   "diagnostic.runtime.ruleProviderNotRunning": "仅可在受管理的内核运行时更新规则集合"
 }

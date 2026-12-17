@@ -110,7 +110,7 @@ func (b *ruleManagementPTYBackend) RuleProviders(ctx context.Context) (app.RuleP
 	return app.RuleProviderSnapshot{State: "ready", Providers: slices.Clone(b.providers), ObservedAt: time.Now()}, ctx.Err()
 }
 
-func (b *ruleManagementPTYBackend) UpdateRuleProvider(ctx context.Context, name string) error {
+func (b *ruleManagementPTYBackend) UpdateObservedRuleProvider(ctx context.Context, name string, _ app.ConfigSource) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -158,7 +158,7 @@ func (b *ruleManagementPTYBackend) SetMode(ctx context.Context, _ string) error 
 	return ctx.Err()
 }
 
-func (b *ruleManagementPTYBackend) Select(ctx context.Context, _, _ string) error {
+func (b *ruleManagementPTYBackend) SelectObserved(ctx context.Context, _ app.ProxySelection) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls.Selections++

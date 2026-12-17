@@ -6,11 +6,12 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/configsearch"
 )
 
 type ruleSearch struct {
-	query                           string
-	caseSensitive, wholeWord, regex bool
+	query string
+	components.MatchOptions
 }
 
 // Only accepted data and the matching options change the ordered list. Each
@@ -36,14 +37,14 @@ func (m *Model) List(idle bool) *List {
 	if len(source) > 0 {
 		first = &source[0]
 	}
-	search := ruleSearch{strings.TrimSpace(m.Search.Value()), m.CaseSensitive, m.WholeWord, m.Regex}
+	search := ruleSearch{strings.TrimSpace(m.Search.Value()), m.MatchOptions}
 	ready := m.ready(idle)
 	if list := m.list; list != nil && list.first == first && list.count == len(source) && list.ready == ready && list.search == search {
 		return list
 	}
 
 	list := &List{first: first, count: len(source), ready: ready, search: search, NumberWidth: 1}
-	match, err := components.SearchMatcher(search.query, search.caseSensitive, search.wholeWord, search.regex)
+	match, err := search.Matcher(search.query)
 	list.MatchErr = err
 	if ready && err == nil {
 		if search.query == "" {
@@ -51,7 +52,8 @@ func (m *Model) List(idle bool) *List {
 		}
 		for _, rule := range source {
 			list.NumberWidth = max(list.NumberWidth, len(strconv.Itoa(rule.Index+1)))
-			if search.query != "" && components.MatchRuleFields(match, rule.Type, rule.Payload, rule.Proxy, rule.Index) {
+			row := configsearch.Row{Kind: rule.Type, Value: rule.Payload, Target: rule.Proxy, Index: rule.Index}
+			if search.query != "" && row.Matches(match) {
 				list.Rows = append(list.Rows, rule)
 			}
 		}
@@ -60,6 +62,7 @@ func (m *Model) List(idle bool) *List {
 			list.Positions[ID(rule)] = index
 		}
 	}
+	m.compact = compactRuleRows{}
 	m.list = list
 	return list
 }

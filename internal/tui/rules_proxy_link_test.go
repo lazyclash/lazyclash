@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,9 +10,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
@@ -195,8 +199,159 @@ func TestRulesProxyLinkHoverTracksScroll(t *testing.T) {
 	if m.hover != "rules.proxy.3" || m.focus != "rule.0" {
 		t.Fatalf("scroll left hover on the wrong link or moved focus: hover=%s focus=%s", m.hover, m.focus)
 	}
+	row := findTarget(t, m, "rule.3")
+	expectThemeColor(t, "link hover leaves row alone", themeViewCells(m).CellAt(row.X, row.Y).Style.Bg, theme.Background)
 	m, _ = update(m, tea.MouseMotionMsg{X: link.X - 2, Y: link.Y})
 	if m.hover != "rule.3" {
 		t.Fatalf("the routing arrow still hovers the link: hover=%s", m.hover)
+	}
+	expectThemeColor(t, "rule body hover", themeViewCells(m).CellAt(row.X, row.Y).Style.Bg, theme.HoverBackground)
+}
+
+func openFilteredRuleLink(t *testing.T, width int, lang string) (Model, int) {
+	t.Helper()
+	m := rulesMouseModel(t, 40, width, 20)
+	m.locale = i18n.New(lang)
+	m.snapshot.Mode.Actual = "rule"
+	m.snapshot.Groups = []controller.Group{{Name: "默认代理", Type: "Selector", Now: "node", All: []string{"node", "another"}}}
+	m.syncProxies()
+	m.rules.Search.SetValue("example.invalid")
+	m.selectRule("rule.23")
+	m.revealRule()
+	m.layout()
+	scroll := m.scroll
+	m, _ = update(m, special(tea.KeyRight))
+	if m.page != "proxies" || m.ruleOrigin == nil || m.ruleOrigin.number != 24 || !hasAction(m.targets, returnRuleID) {
+		t.Fatalf("%d: no return action from rule 24: %s/%s\n%s", width, m.page, m.focus, ansi.Strip(m.screen))
+	}
+	return m, scroll
+}
+
+func TestRulesProxyReturnKeepsQueryAndPosition(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		for _, width := range []int{26, 40, 49, 50, 54, 60, 70, 80, 114, 115, 120, 160} {
+			t.Run(fmt.Sprintf("%s/%d", lang, width), func(t *testing.T) {
+				m, scroll := openFilteredRuleLink(t, width, lang)
+				assertCanvas(t, m.screen, m.width, m.height)
+				assertRegions(t, m.targets, m.width, m.height)
+				header := findTarget(t, m, returnRuleID)
+				if !strings.Contains(m.contextHelp(), "Backspace "+m.tr("rules.return_label", 24)) {
+					t.Fatalf("missing shortcut on proxy page: %q", m.contextHelp())
+				}
+				if width >= 80 && !strings.Contains(ansi.Strip(m.screen), "Backspace") {
+					t.Fatalf("visible footer omitted the shortcut: %q", strings.Split(ansi.Strip(m.screen), "\n")[m.height-1])
+				}
+				if width%2 == 0 {
+					m, _ = click(m, header)
+				} else {
+					m, _ = update(m, special(tea.KeyBackspace))
+				}
+				if m.page != "rules" || m.focus != "rule.23" || m.rules.Search.Value() != "example.invalid" || m.scroll != scroll || m.busy {
+					t.Fatalf("lost source %s/%s, scroll %d want %d, query %q", m.page, m.focus, m.scroll, scroll, m.rules.Search.Value())
+				}
+				m, _ = update(m, key("2"))
+				if m.ruleOrigin != nil || m.pageHeader().owns(returnRuleID) {
+					t.Fatal("ordinary navigation retained a completed rule link")
+				}
+			})
+		}
+	}
+}
+
+func TestRulesProxyReturnDoesNotOverrideSearchOrEscape(t *testing.T) {
+	m, _ := openFilteredRuleLink(t, 80, i18n.English)
+	m, _ = update(m, key("/"))
+	m, _ = update(m, key("a"))
+	m, _ = update(m, special(tea.KeyBackspace))
+	if m.page != "proxies" || m.proxies.Search.Value() != "" || !m.proxies.Editing || strings.Contains(m.contextHelp(), "Backspace") {
+		t.Fatal("return action took Backspace from proxy search")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.page != "proxies" || m.ruleOrigin == nil {
+		t.Fatal("Esc skipped the proxy reference stack")
+	}
+	m, _ = update(m, key("1"))
+	m, _ = update(m, key("2"))
+	m, _ = update(m, special(tea.KeyBackspace))
+	if m.page != "proxies" || m.pageHeader().owns(returnRuleID) {
+		t.Fatal("an unrelated visit inherited the previous rule link")
+	}
+}
+
+func TestRulesProxyReturnWhileSourceChanges(t *testing.T) {
+	for _, first := range []string{"status", "rules", "sidebar"} {
+		t.Run(first, func(t *testing.T) {
+			m, _ := openFilteredRuleLink(t, 120, i18n.English)
+			m, _ = update(m, special(tea.KeyBackspace))
+			changed, status := m.rules.Snapshot, m.snapshot
+			status.Generation = "replacement"
+			if first == "rules" {
+				changed.Source.Generation = status.Generation
+				status.Source = changed.Source
+				m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
+			}
+			want := "rules.search"
+			if first == "sidebar" {
+				m, _ = update(m, special(tea.KeyEscape))
+				want = "nav.rules"
+			}
+			m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: status})
+			if !m.rules.Pending {
+				t.Fatal("missing read of replacement source")
+			}
+			m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
+			if m.focus != want || m.pageViews["rules"].focus != "rules.search" || m.ruleOrigin != nil ||
+				m.rules.Search.Value() != "example.invalid" || m.rules.Editing || m.scroll != 0 {
+				t.Fatalf("return after source change: focus=%q saved=%q scroll=%d", m.focus, m.pageViews["rules"].focus, m.scroll)
+			}
+		})
+	}
+}
+
+func TestRulesProxyReturnValidatesRetainedAndFreshRows(t *testing.T) {
+	for _, when := range []string{"retained", "fresh", "source", "moved", "same"} {
+		t.Run(when, func(t *testing.T) {
+			m, _ := openFilteredRuleLink(t, 80, i18n.English)
+			before := m.rules.Snapshot
+			changed := before
+			changed.Rules = slices.Clone(before.Rules)
+			changed.Rules[23].Proxy = "new target"
+			switch when {
+			case "retained":
+				m.rules.Snapshot = changed
+			case "source":
+				m.snapshot.Service.PID++
+			}
+			m, _ = update(m, special(tea.KeyBackspace))
+			if when == "fresh" || when == "moved" || when == "same" {
+				if m.focus != "rule.23" || !m.rules.Pending {
+					t.Fatalf("missing initial selection/read: %s", m.focus)
+				}
+				if when == "moved" {
+					m, _ = update(m, special(tea.KeyDown))
+				}
+				if when == "same" {
+					changed = before
+					changed.Rules = slices.Clone(before.Rules)
+					changed.Rules[23].Size++
+				}
+				m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
+			}
+			notice := slices.ContainsFunc(m.notification.items, func(n Notification) bool { return n.Message == m.tr("rules.return_changed", 24) })
+			if when == "moved" || when == "same" {
+				want := "rule.23"
+				if when == "moved" {
+					want = "rule.24"
+				}
+				if m.focus != want || notice {
+					t.Fatalf("took focus from surviving selection: %s, notice=%v", m.focus, notice)
+				}
+				return
+			}
+			if m.page != "rules" || m.focus != "rules.search" || m.rules.Editing || m.rules.Search.Value() != "example.invalid" || m.rules.Expanded != "" || m.scroll != 0 || !notice {
+				t.Fatalf("stale link rebound to %s, query=%q scroll=%d notice=%v\n%s", m.focus, m.rules.Search.Value(), m.scroll, notice, ansi.Strip(m.screen))
+			}
+		})
 	}
 }

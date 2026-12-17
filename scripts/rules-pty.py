@@ -16,7 +16,7 @@ import uuid
 from pty_checks import check_color_profile, load_labels
 
 
-SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
+SIZES = ((160, 45), (120, 32), (84, 24), (80, 24), (60, 20), (48, 16), (47, 16), (40, 16), (160, 45))
 
 
 def labels(language):
@@ -67,6 +67,12 @@ def toggle(terminal, label):
 
 
 def rule_count(terminal, expected):
+    if expected.isdecimal():
+        x, y = position(terminal, ".*")
+        row = terminal.screen.cells[y]
+        if "│" not in row:
+            assert "".join(row[x + 2:]).strip() == expected, "compact rule count lost its toolbar row"
+            return x + 2, y
     # The count belongs beside the framed editor's text row, outside its hit
     # region. Use VT cells so Chinese placeholders do not skew coordinates.
     for y, row in enumerate(terminal.screen.cells):
@@ -114,16 +120,15 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         rule_count(terminal, "60")
         preview.capture(terminal, output, "rules-wide", args)
-        # Wide rules align payload and metadata on one row; narrow rules keep
-        # their two-row reading order. Click both fields on different rules so
-        # the metadata click must actually change focus in either layout.
-        for width, height, metadata_offset in ((160, 45, 0), (80, 24, 1)):
+        # A short rule fits beside its target even when a longer neighbor
+        # wraps. Verify both layouts using the same expanded search frame.
+        for width, height, metadata_offset in ((160, 45, 0), (80, 24, 0), (48, 16, 1)):
             terminal.resize(width, height)
             terminal.settle()
             terminal.wait("private_ip")
             rows = terminal.screen.text().splitlines()
             first_y = position(terminal, "private_ip")[1]
-            metadata = rows[first_y + metadata_offset]
+            metadata = rows[first_y]
             assert "RuleSet" in metadata and "全球直连" in metadata, "rule metadata does not follow the responsive row layout"
             for payload, label in (("qichiyu.com", "qichiyu.com"), ("jumpdesktop.com", "Jump Desktop")):
                 x, y = position(terminal, label)
@@ -131,7 +136,7 @@ def exercise(preview, binary, output, language, profile, args):
                 click_cell(terminal, x, y)
                 screen = terminal.screen.text()
                 assert "private_ip" in screen and "Rule details" not in screen and "规则详情" not in screen, "rule click left the list"
-                assert any(payload in row and "›" in row for row in screen.splitlines()), "rule click did not focus its exact row"
+                assert "›" not in screen.splitlines()[position(terminal, payload)[1]], "click left a keyboard marker on the rule"
             preview.capture(terminal, output, "row-clicks-%dx%d" % (width, height), args)
         terminal.resize(160, 45)
         terminal.settle()
@@ -200,8 +205,11 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_selected_proxy("GH-PTY")
         terminal.wait("GitHub")
         terminal.wait_absent("github_domain")
+        wait_until(terminal, lambda: "Backspace" in terminal.screen.text().splitlines()[-1],
+                   "missing return-to-rule binding")
+        terminal.settle()
         preview.capture(terminal, output, "group-opened-with-right", args)
-        terminal.key(b"5")
+        terminal.key(b"\x7f")
         terminal.wait("github_domain")
         wait_read(3)
         terminal.settle()
@@ -213,6 +221,10 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait("CaseSensitive.example.invalid")
         terminal.wait("casesensitive.example.invalid")
         rule_count(terminal, "2 / 60")
+        move_cell(terminal, *position(terminal, "Aa"))
+        terminal.wait(words["tooltip.matchCase"])
+        terminal.settle()
+        assert terminal.screen.text().count(words["tooltip.matchCase"]) == 1, "duplicate filter help"
         toggle(terminal, "Aa")
         terminal.wait_absent("casesensitive.example.invalid")
         terminal.wait("CaseSensitive.example.invalid")
@@ -304,6 +316,20 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.settle()
             terminal.wait("private_ip")
             count_position = rule_count(terminal, "60")
+            if width in (40, 47, 48, 80):
+                rows = terminal.screen.text().splitlines()
+                first = position(terminal, "private_ip")[1]
+                if width < 48:
+                    assert words["rules.search_compact"] in rows[first - 1], "compact search did not share the control row"
+                else:
+                    assert "╰" in rows[first - 1], "full search frame disappeared above inline rules"
+                assert "RuleSet" in rows[first] and "全球直连" in rows[first], "short rule did not fit on a single line"
+                if width == 80:
+                    assert "PROXY" in rows[position(terminal, "CaseSensitive.example.invalid")[1]], "17th domain was clipped"
+                else:
+                    assert position(terminal, "Jump Desktop")[1] == position(terminal, "jumpdesktop.com")[1] + 1, "longer rule lost its destination"
+                if width in (47, 48):
+                    assert ("ChatGPT" if width == 47 else "YouTube") in rows[-2], "lost short rules at search frame boundary"
             toolbar = {label: position(terminal, label) for label in ("Aa", "ab", ".*")}
             for _ in range(5):
                 terminal.mouse_event(65, width - 4, height // 2 - 1)
@@ -340,7 +366,7 @@ def exercise(preview, binary, output, language, profile, args):
 
         # Hover and click a group name on a filtered, scrolled rule. The
         # arrow still focuses the row when the metadata is below the payload.
-        for query, (width, height, metadata_offset) in enumerate(((160, 45, 0), (80, 24, 1), (60, 20, 1)), start=5):
+        for query, (width, height, metadata_offset) in enumerate(((160, 45, 0), (80, 24, 0), (48, 16, 1)), start=5):
             terminal.resize(width, height)
             move_cell(terminal, 0, 0)
             search(terminal, "rule-")
@@ -357,21 +383,26 @@ def exercise(preview, binary, output, language, profile, args):
             assert re.match(r"默认代理(?:\s|$)", "".join(metadata[group_x:])), "wrong target on the scrolled rule"
             if profile != "no-color":
                 assert not terminal.screen.styles[meta_y][group_x][3], "group name is underlined at rest"
+                arrow_style = terminal.screen.styles[meta_y][arrow_x]
                 move_cell(terminal, group_x + 1, meta_y)
                 styles = terminal.screen.styles[meta_y]
                 assert styles[group_x][3] and not styles[arrow_x][3], "hover did not underline only the group name"
+                assert styles[arrow_x] == arrow_style, "group hover changed the rest of the rule"
                 preview.capture(terminal, output, "group-link-hover-%dx%d" % (width, height), args)
                 move_cell(terminal, arrow_x, meta_y)
                 styles = terminal.screen.styles[meta_y]
                 assert not (styles[group_x][3] or styles[arrow_x][3]), "underline remained after moving to the routing arrow"
             click_cell(terminal, arrow_x, meta_y)
-            assert terminal.screen.cells[source[1]].count("›") == 1, "clicking the arrow did not focus its rule"
+            assert "›" not in terminal.screen.cells[source[1]], "clicking the arrow left a keyboard marker"
             click_cell(terminal, group_x + 1, meta_y)  # Second terminal cell of the first Chinese character.
             terminal.wait_selected_proxy("Rule-PTY")
             terminal.wait("默认代理")
             terminal.wait_absent(payload)
+            terminal.settle()
             preview.capture(terminal, output, "group-opened-with-click-%dx%d" % (width, height), args)
-            terminal.key(b"5")
+            return_match = re.search(r"‹ [^\n]*?#\d+", "\n".join(terminal.screen.text().splitlines()[:3]))
+            assert return_match, "missing return-to-rule button"
+            click_cell(terminal, *position(terminal, return_match.group()))
             terminal.wait(payload)
             wait_read(query)
             terminal.settle()
@@ -404,10 +435,10 @@ def exercise(preview, binary, output, language, profile, args):
 
 
 def visible_rule_numbers(terminal):
-    rows = terminal.screen.text().splitlines()
+    # The 160-column fixture prints the number and type on the same row.
     result = []
-    for index, row in enumerate(rows[:-1]):
-        if not re.search(r"\b(?:RuleSet|DomainSuffix|Domain|Match)\b", rows[index + 1]):
+    for row in terminal.screen.text().splitlines():
+        if not re.search(r"\b(?:RuleSet|DomainSuffix|Domain|Match)\b", row):
             continue
         match = re.search(r"(?:^|\s)(\d+)\s{2,}\S", row)
         if match:
@@ -463,8 +494,14 @@ def exercise_scroll(preview, binary, output, count, args):
 
         wheel_count = args.event_count // 2
         toolbar = {label: position(terminal, label) for label in ("Aa", "ab", ".*")}
-        visible_count = len(visible_rule_numbers(terminal))
-        expected_down = wheel_count + 1
+        initial = visible_rule_numbers(terminal)
+        visible_count = len(initial)
+        assert initial and initial == list(range(1, visible_count + 1)), "incomplete initial rule window"
+        # Each wheel event scrolls three rows. Waiting for a smaller offset
+        # could acknowledge an intermediate frame while events are queued.
+        expected_down = 1 + 3 * wheel_count
+        if count < expected_down + visible_count - 1:
+            raise ValueError("--count must leave room for the full wheel batch and visible rules")
         for button, expected, label in ((65, expected_down, "down"), (64, 1, "up")):
             payload = ("\x1b[<%d;150;25M" % button).encode() * wheel_count
             expected_range = list(range(expected, expected + visible_count))
@@ -525,8 +562,8 @@ def main():
 def run_suite(args, parser, preview):
     if args.event_count < 2 or args.event_count % 2:
         parser.error("--event-count must be an even integer of at least 2")
-    if any(count < max(60, args.event_count // 2 + 15) for count in args.count or []):
-        parser.error("--count must leave enough rules for the requested wheel batch")
+    if any(count < 60 for count in args.count or []):
+        parser.error("--count must be at least 60")
     preview.configure_fonts(parser, args)
     output = args.output.resolve() / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     if "main" in (args.scenario or ("main",)):

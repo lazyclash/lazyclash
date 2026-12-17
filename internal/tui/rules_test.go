@@ -161,7 +161,7 @@ func TestRulesQueriesRemainIndependentAndRejectLateMessages(t *testing.T) {
 }
 
 func TestRulesRequestsCancelOnNavigationModalActionAndQuit(t *testing.T) {
-	for _, action := range []string{"1", "i", "n", "a", "s", "q", "ctrl+c"} {
+	for _, action := range []string{"1", "i", "n", "a", "start", "q", "ctrl+c"} {
 		t.Run(action, func(t *testing.T) {
 			started := make(chan context.Context, 1)
 			done := make(chan tea.Msg, 1)
@@ -175,9 +175,16 @@ func TestRulesRequestsCancelOnNavigationModalActionAndQuit(t *testing.T) {
 			request := m.syncRules()
 			go func() { done <- request() }()
 			ctx := <-started
-			if action == "ctrl+c" {
+			switch action {
+			case "ctrl+c":
 				m, _ = confirmCtrlCForTest(m)
-			} else {
+			case "start":
+				m, _ = update(m, key("s"))
+				if ctx.Err() != nil || m.busy {
+					t.Fatal("a bare s must leave the active rules query alone")
+				}
+				m.activate("start")
+			default:
 				m, _ = update(m, key(action))
 			}
 			select {
@@ -315,7 +322,11 @@ func TestRulesInlineExpansionWrapsFullPayloadAndKeepsListControls(t *testing.T) 
 		t.Fatal("long payload did not expand to multiple lines")
 	}
 	var complete strings.Builder
-	for _, line := range strings.Split(body, "\n")[expanded.Y : expanded.Y+expanded.H-1] {
+	rows := strings.Split(body, "\n")[expanded.Y : expanded.Y+expanded.H]
+	if !strings.Contains(ansi.Strip(rows[0]), r.Proxy) {
+		t.Fatal("expanding a long condition pushed the target below the viewport")
+	}
+	for _, line := range rows[1:] {
 		complete.WriteString(strings.TrimSpace(ansi.Strip(ansi.Cut(line, 5, width-1))))
 	}
 	if complete.String() != r.Payload {

@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from pty_checks import check_color_profile
+from pty_checks import button_text, check_color_profile
 
 
 sys.dont_write_bytecode = True
@@ -48,7 +48,7 @@ def label_position(terminal, label, header=False):
     pattern = re.compile(r"(?<![^\s\[])" + re.escape(label) + r"(?=\s|\]|$)")
     positions = []
     for y, row in enumerate(rows):
-        for match in pattern.finditer("".join(row)):
+        for match in pattern.finditer(button_text("".join(row))):
             x = terminal.screen.cell_offset(row, match.start())
             positions.append((x, y))
     if positions:
@@ -97,9 +97,9 @@ def rule_positions(terminal):
     return result
 
 
-def fixed_controls(terminal, words):
+def fixed_controls(terminal, words, *, filtered=False):
     return {key: label_position(terminal, words[key]) for key in
-            ("providers.update_all", "providers.close")}
+            ("providers.update_matches" if filtered else "providers.update_all", "providers.close")}
 
 
 def calls(report):
@@ -182,21 +182,31 @@ def exercise(preview, binary, output, language, profile, args):
         assert sorted(calls(report)["provider_updates"]) == ["local_rules", "remote_rules", "remote_rules"], calls(report)
         preview.capture(terminal, output, "providers-updated", args)
         terminal.key(b"/")
-        RULES.paste(terminal, "inline")
-        terminal.key(b"\r")
+        RULES.paste(terminal, "remote_rules")
+        terminal.wait(words["providers.update_scope"] % (1, 2))
+        terminal.key(b"\x1b[Z")  # Shift+Tab moves from search to the matching batch.
         terminal.settle()
+        preview.capture(terminal, output, "providers-matching-only", args)
+        terminal.key(b"\r")
+        RULES.wait_until(terminal, lambda: len(calls(report)["provider_updates"]) >= 4, "filtered update did not finish")
+        assert calls(report)["provider_attempts"][4:] == ["remote_rules"], "filtered update touched a hidden source"
+        RULES.search(terminal, "inline")
         terminal.wait("inline_rules")
+        terminal.wait(words["providers.update_scope"] % (0, 2))
+        click_label(terminal, words["providers.update_matches"])
+        terminal.settle()
+        assert len(calls(report)["provider_attempts"]) == 5, "read-only results updated hidden sources"
         terminal.wait_absent("remote_rules")
         assert words["providers.readonly"] in terminal.screen.text(), "inline source was not presented read only"
         for width, height in SIZES:
             terminal.resize(width, height)
             terminal.settle()
             terminal.wait("inline_rules")
-            fixed = fixed_controls(terminal, words)
+            fixed = fixed_controls(terminal, words, filtered=True)
             first_x, first_y = RULES.position(terminal, "inline_rules")
             wheel(terminal, first_x + 1, first_y + 1, count=8)
             terminal.wait_absent("inline_rules")
-            assert fixed_controls(terminal, words) == fixed, "resizing mixed fixed controls with scrolling content"
+            assert fixed_controls(terminal, words, filtered=True) == fixed, "resizing mixed fixed controls with scrolling content"
             preview.capture(terminal, output, "providers-scrolled-%dx%d" % (width, height), args)
             terminal.key(b"\x1b[H")
             terminal.settle()

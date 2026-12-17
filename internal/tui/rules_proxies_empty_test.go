@@ -32,7 +32,10 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 						m.rules.Search.SetValue("unmatched query")
 						want = "rules.no_matches"
 					case "uninstalled", "stopped":
-						want = "rules.core_idle"
+						want, action = "runtime.status.not_installed", "card.install"
+						if state == "stopped" {
+							want, action = "runtime.status.stopped", "core.start"
+						}
 						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 						m.rules.Snapshot = app.RuleSnapshot{State: state}
@@ -116,7 +119,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						want = "proxies.core_idle"
 					case "failed service":
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "failed"
-						want = "proxies.core_idle"
+						want = "runtime.status.failed"
 					case "failed":
 						m.snapshot.APIError = "proxy read diagnostic"
 						m.proxies.Search.SetValue("unmatched query")
@@ -142,8 +145,8 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					if hasAction(hits, "proxies.profiles") != wantLink {
 						t.Fatalf("unexpected subscription link for %s: %+v", state, hits)
 					}
-					if hasAction(hits, "card.install") || hasAction(hits, "core.start") {
-						t.Fatalf("unexpected core action in proxy directory: %+v", hits)
+					if hasAction(hits, "card.install") != (state == "uninstalled") || hasAction(hits, "core.start") != (state == "stopped" || state == "failed service") {
+						t.Fatalf("wrong core action in proxy directory: %+v", hits)
 					}
 					if state != "empty group" {
 						assertRulesProxyEmptyCentered(t, strings.Split(body, "\n"), hits, g.width, g.height)
@@ -254,7 +257,7 @@ func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
 		if m.rulesView().CountLabel() != "" || len(m.rules.List(m.coreListIdle()).Rows) != 0 || hasAction(m.targets, "rule.0") {
 			t.Fatal("stopped core exposed a previous process's rule count or row")
 		}
-		if _, ok := m.selectRule("rule.0"); ok || m.rulesView().EmptyState().Title != m.tr("rules.core_idle") {
+		if _, ok := m.selectRule("rule.0"); ok || m.rulesView().EmptyState().Detail != m.tr("rules.core_idle") {
 			t.Fatal("stopped core retained the old rule as a keyboard target")
 		}
 	}
