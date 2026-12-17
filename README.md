@@ -15,4 +15,4 @@
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-[![Open the interactive demo of the lazyclash dashboard](website/src/assets/overview-en.png)](https://nelvko.github.io/lazyclash/en/#demo)
+[![lazyclash running in a terminal window — open the interactive demo](.github/assets/terminal-en.png)](https://nelvko.github.io/lazyclash/en/#demo)

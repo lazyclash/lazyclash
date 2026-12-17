@@ -15,4 +15,4 @@
   <a href="README.md">English</a>
 </p>
 
-[![lazyclash 概览，点击进入官网交互演示](docs/images/overview.png)](https://nelvko.github.io/lazyclash/zh/#demo)
+[![终端窗口中的 lazyclash 概览，点击进入官网交互演示](.github/assets/terminal-zh-CN.png)](https://nelvko.github.io/lazyclash/zh/#demo)

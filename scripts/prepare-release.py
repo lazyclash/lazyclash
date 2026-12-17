@@ -23,7 +23,7 @@ if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", version):
 ref = version if re.fullmatch(r"v\d+\.\d+\.\d+(?:-.*)?", version) else "HEAD"
 readme = Path("README.md").read_text(encoding="utf-8")
 raw = f"https://raw.githubusercontent.com/nelvko/lazyclash/{ref}"
-for folder in ("docs/images/", "website/src/assets/"):
+for folder in ("docs/images/", ".github/assets/"):
     for prefix in ("](", 'src="'):
         readme = readme.replace(prefix + folder, f"{prefix}{raw}/{folder}")
 repo = f"https://github.com/nelvko/lazyclash/blob/{ref}"
