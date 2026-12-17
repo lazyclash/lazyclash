@@ -25,7 +25,8 @@ PROFILE_UPDATE_ICON = "↻"
 
 
 WRAPPER = """import fcntl, os, struct, sys, termios
-for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'):
+for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE',
+            'LAZYCLASH_SWITCH_STYLE', 'STY', 'ZELLIJ'):
     os.environ.pop(key, None)
 os.environ.update(TERM='xterm-256color', LC_ALL='C' if sys.argv[4] == 'en' else 'zh_CN.UTF-8')
 if sys.argv[3] == 'truecolor': os.environ['COLORTERM'] = 'truecolor'
@@ -145,7 +146,7 @@ class Screen:
                 self.state = "text"
                 if char == "[":
                     self.state, self.sequence = "csi", ""
-                elif char == "]":
+                elif char in "]_":  # OSC and APC strings are not printable text.
                     self.state = "osc"
                 elif char in "()":
                     self.state = "charset"
@@ -290,7 +291,7 @@ class Terminal:
                 screen_type=Screen, columns=160, rows=45):
         """Start a Go fixture with matching PTY/screen geometry and isolated color settings."""
         env = dict.fromkeys(('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE',
-                             'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'))
+                             'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'LAZYCLASH_SWITCH_STYLE', 'STY', 'ZELLIJ'))
         env.update(TERM="xterm-256color", LC_ALL="C" if language == "en" else "zh_CN.UTF-8")
         if profile == "truecolor":
             env['COLORTERM'] = 'truecolor'
@@ -357,7 +358,7 @@ class Terminal:
                         interval=0.1, require_complete=False, read_first=False, stop_on_close=False)
 
     def wait_selected_proxy(self, name, timeout=20):
-        selected = re.compile(r"▌[ \t]*(?:›[ \t]*)?" + re.escape(name) + r"(?=[ \t]{2,}|$)")
+        selected = re.compile(r"▌[ ›]" + re.escape(name) + r"(?=[ \t]{2,}|$)")
         self.wait_until(lambda: any(selected.search(line) for line in self.screen.text().splitlines()),
                         "PTY did not confirm selected proxy: " + repr(name), timeout,
                         interval=0.1, require_complete=False, read_first=False)

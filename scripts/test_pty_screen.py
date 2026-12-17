@@ -7,6 +7,12 @@ import pty_driver as module
 Screen = module.Screen
 
 class ScreenTests(unittest.TestCase):
+    def test_glyph_queries_leave_cells_and_cursor_alone(self):
+        screen = Screen(8, 1)
+        for chunk in (b"A\x1b_25a1;s\x1b", b"\\\x1b_25a1;q;cp=e0b6\x1b\\", b"\x1b]7771;?;57526;57524\x1b\\B"):
+            screen.feed(chunk)
+        self.assertEqual(screen.text(), "AB")
+
     def test_lightning_text_selector_shares_its_wide_cell(self):
         screen = Screen(6, 1)
         screen.feed("⚡︎X".encode())

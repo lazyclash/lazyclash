@@ -17,6 +17,16 @@ SCRIPTS = Path(__file__).resolve().parent
 
 
 class DriverImportTests(unittest.TestCase):
+    def test_shell_pty_does_not_inherit_startup_or_history_paths(self):
+        env_for = runpy.run_path(str(SCRIPTS / 'shell-integration-pty.py'))['env_for']
+        paths = {name: '/outside' for name in ('ZDOTDIR', 'HISTFILE', 'BASH_ENV', 'ENV')}
+        with patch.dict(os.environ, paths):
+            env = env_for(Path('/isolated'), Path('/bin/lazyclash'))
+            self.assertEqual(env['HOME'], '/isolated')
+            for name in paths:
+                self.assertNotIn(name, env)
+                self.assertEqual(os.environ[name], paths[name])
+
     def test_proxy_helpers_use_the_standalone_driver(self):
         proxies = runpy.run_path(str(SCRIPTS / 'proxies-pty.py'))
         color = proxies['terminal_color']
