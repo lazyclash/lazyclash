@@ -37,7 +37,11 @@ func TestWebsiteTargetsUseConfiguredProxy(t *testing.T) {
 	svc.active = true
 	serveConfigReadback(a, fmt.Sprintf(`{"mixed-port":%d}`, settings.MixedPort))
 	sites := append(preferences.DefaultWebsites(), preferences.Website{URL: "example.net:8443/health"}, preferences.Website{URL: "http://example.net/health"})
-	wantRequests := []string{"CONNECT github.com:443", "CONNECT www.google.com:443", "CONNECT www.cloudflare.com:443", "CONNECT example.net:8443", "GET example.net"}
+	wantRequests := []string{
+		"CONNECT github.com:443", "CONNECT www.google.com:443",
+		"CONNECT www.cloudflare.com:443", "CONNECT www.bilibili.com:443",
+		"CONNECT example.net:8443", "GET example.net",
+	}
 	for i, site := range sites {
 		if result, err := a.TestWebsite(t.Context(), site); err == nil || errors.Is(err, context.DeadlineExceeded) || result != (netprobe.WebsiteResult{}) {
 			t.Fatalf("proxy rejection should fail the website test: result=%+v err=%v", result, err)

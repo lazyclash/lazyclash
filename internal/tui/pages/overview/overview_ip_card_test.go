@@ -14,71 +14,172 @@ import (
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestOverviewIPCardShowsExitDetailsAndWrapsIPv6(t *testing.T) {
+func ipCardView(lang string) View {
+	return View{Locale: i18n.New(lang), Snapshot: app.Snapshot{
+		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
+	}}
+}
+
+func TestOverviewIPCardCentersFourFields(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		o := View{Locale: i18n.New(language), Snapshot: app.Snapshot{
-			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
-		}}
-		ip := "2001:db8:1020:3040:5060:7080:90ab:cdef"
-		o.ipInfo.info = netprobe.IPInfo{IP: ip, Country: "Japan", Region: "Tokyo", City: "Tokyo",
-			ISP: "Example ISP", ASN: "AS64500"}
-		card := overviewIPCard(o, 82)
-		view := ansi.Strip(strings.Join(card.Lines, "\n"))
-		for _, value := range []string{ip, "Japan · Tokyo", "Example ISP", "AS64500", o.Locale.T("dashboard.overview.ipInfo")} {
-			if !strings.Contains(view, value) {
-				t.Fatalf("%s: missing %s in %s", language, value, view)
+		o := ipCardView(language)
+		o.ipInfo.info = netprobe.IPInfo{IP: "203.0.113.17", Country: "Japan", Region: "Tokyo", City: "Tokyo",
+			ISP: "Example ISP", ASN: "AS64496"}
+		for _, width := range []int{36, 44, 46, 67, 82} {
+			card := overviewIPCard(o, width)
+			assertCanvas(t, strings.Join(card.Lines, "\n"), width, 9)
+			if !hasAction(card.Targets, "ip.refresh") || !strings.Contains(ansi.Strip(card.Lines[1]), o.Locale.T("dashboard.overview.ipInfo")) {
+				t.Fatalf("title or refresh missing at %d", width)
 			}
-		}
-		if strings.Contains(view, "Tokyo · Tokyo") || !hasAction(card.Targets, "ip.refresh") {
-			t.Fatalf("duplicate location or missing refresh action: %s", view)
-		}
-		// At this width the address wraps across multiple lines of a single column.
-		narrow := overviewIPCard(o, 28)
-		assertCanvas(t, strings.Join(narrow.Lines, "\n"), 28, len(narrow.Lines))
-		compact := strings.Join(strings.Fields(ansi.Strip(strings.Join(narrow.Lines, "\n"))), "")
-		if !strings.Contains(compact, ip) {
-			t.Fatalf("narrow card truncated IPv6: %s", compact)
+			inner := width - 4
+			left := (inner - 1) / 2
+			right := inner - 2 - left
+			for y, want := range map[int][2]string{
+				3: {"IPv4", o.Locale.T("dashboard.ip.location")},
+				4: {"203.0.113.17", "Japan · Tokyo"},
+				5: {"", ""},
+				6: {o.Locale.T("dashboard.ip.isp"), o.Locale.T("dashboard.ip.asn")},
+				7: {"Example ISP", "AS64496"},
+			} {
+				line := ansi.Strip(card.Lines[y])
+				if ansi.Cut(line, 2+left, 4+left) != "  " {
+					t.Fatalf("gutter lost at %d: %q", width, line)
+				}
+				for i, w := range []int{left, right} {
+					x := 2 + i*(left+2)
+					cell := ansi.Cut(line, x, x+w)
+					if strings.TrimSpace(cell) != want[i] || want[i] != "" && strings.Index(cell, want[i]) != (w-ansi.StringWidth(want[i]))/2 {
+						t.Fatalf("%s width %d, row %d column %d: %q, want centered %q", language, width, y, i, cell, want[i])
+					}
+				}
+			}
 		}
 	}
 }
 
-func TestPairedIPCardShowsAllFieldsInFiveBodyRows(t *testing.T) {
+func TestOverviewIPCardPreservesAddressAndASNAtSmallWidths(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		o := View{Locale: i18n.New(language), Snapshot: app.Snapshot{
-			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
-		}}
-		info := netprobe.IPInfo{IP: "203.0.113.10", Country: "Japan", ISP: "Example", ASN: "AS64500"}
-		o.ipInfo.info = info
-		original := strings.Join(overviewIPCard(o, 44).Lines, "\n")
-		o.overviewCardHeight = overviewSummaryHeight
-		if got := strings.Join(overviewIPCard(o, 44).Lines, "\n"); got != original {
-			t.Fatal("short fields changed the normal two-column grid")
-		}
-		info.IP = "2001:0db8:1020:3040:5060:7080:90ab:cdef"
-		info.Country = strings.Repeat("地", 30)
-		info.ISP = strings.Repeat("Network ", 10)
-		o.ipInfo.info = info
-		card := overviewIPCard(o, 44)
-		assertCanvas(t, strings.Join(card.Lines, "\n"), 44, 9)
-		if len(card.Targets) != 1 || card.Targets[0].ID != "ip.refresh" {
-			t.Fatalf("unexpected actions in the fixed card: %+v", card.Targets)
-		}
-		row := func(y int) string { return strings.TrimSpace(ansi.Strip(card.Lines[y])) }
-		if row(3) != o.Locale.T("dashboard.ip.address") || row(4) != info.IP {
-			t.Fatalf("missing full-width address: %q / %q", row(3), row(4))
-		}
-		for i, field := range []struct{ label, value string }{
-			{"dashboard.ip.location", "地"}, {"dashboard.ip.isp", "Network"}, {"dashboard.ip.asn", info.ASN},
-		} {
-			line := row(5 + i)
-			if !strings.HasPrefix(line, o.Locale.T(field.label)) || !strings.Contains(line, field.value) ||
-				strings.HasSuffix(line, "…") != (i < 2) {
-				t.Fatalf("missing or incorrectly truncated field on row %d: %q", 5+i, line)
+		o := ipCardView(language)
+		for _, ip := range []string{"203.0.113.117", "2001:db8::a", "2001:db8:1020:3040:5060:7080:90ab:cdef", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"} {
+			o.ipInfo.info = netprobe.IPInfo{IP: ip, ASN: "AS4294967295"}
+			for width := 16; width <= 88; width++ {
+				card := overviewIPCard(o, width)
+				view := strings.Join(card.Lines, "\n")
+				assertCanvas(t, view, width, len(card.Lines))
+				// Read only the address column so the country beside it
+				// cannot hide a lost group or a repeated character.
+				inner := width - 4
+				left, right := inner, inner
+				if inner >= 18 {
+					left = (inner - 1) / 2
+					right = inner - 2 - left
+				}
+				var address, number string
+				for _, raw := range card.Lines {
+					line := ansi.Strip(raw)
+					address += strings.TrimSpace(ansi.Cut(line, 2, 2+left))
+					number += strings.TrimSpace(ansi.Cut(line, width-2-right, width-2))
+				}
+				if !strings.Contains(address, ip) || !strings.Contains(number, o.ipInfo.info.ASN) {
+					t.Fatalf("width %d lost IP or ASN:\n%s", width, ansi.Strip(view))
+				}
+				if len(ip) <= left && !strings.Contains(ansi.Strip(view), ip) {
+					t.Fatalf("width %d needlessly split %s", width, ip)
+				}
 			}
 		}
+	}
+}
+
+func TestOverviewIPCardWrapsWithinTopPair(t *testing.T) {
+	o := ipCardView(i18n.Chinese)
+	o.overviewCardHeight = overviewSummaryHeight
+	o.ipInfo.info = netprobe.IPInfo{IP: "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", Country: "United States", Region: "California", City: "San Francisco", ISP: "Example ISP", ASN: "AS4294967295"}
+	for _, width := range []int{44, 46, 66} {
+		card := overviewIPCard(o, width)
+		assertCanvas(t, strings.Join(card.Lines, "\n"), width, 9)
+		for i, part := range []string{"ffff:ffff:ffff:ffff:", "ffff:ffff:ffff:ffff"} {
+			y := 4 + i
+			row := ansi.Strip(card.Lines[y])
+			start := strings.Index(row, part)
+			if start < 0 || !strings.Contains(row, []string{"United States", "San Francisco"}[i]) {
+				t.Fatalf("width %d, row %d: misplaced IP or city %q", width, y, row)
+			}
+			screen := uv.NewScreenBuffer(width, 1)
+			uv.NewStyledString(card.Lines[y]).Draw(screen, screen.Bounds())
+			for x := start; x < start+len(part); x++ {
+				style := screen.CellAt(x, 0).Style
+				expectThemeColor(t, "address", style.Fg, theme.OverviewAddressColor)
+				if style.Attrs&uv.AttrBold == 0 {
+					t.Fatalf("address lost emphasis at %d,%d", x, y)
+				}
+			}
+		}
+		for _, v := range []string{o.ipInfo.info.ISP, o.ipInfo.info.ASN} {
+			if !strings.Contains(ansi.Strip(card.Lines[7]), v) {
+				t.Fatalf("bottom row moved or lost %s: %q", v, card.Lines[7])
+			}
+		}
+	}
+}
+
+func TestOverviewIPCardPartialResults(t *testing.T) {
+	o := ipCardView(i18n.English)
+	o.overviewCardHeight = overviewSummaryHeight
+	for _, tc := range []struct{ city, isp, asn string }{
+		{"", "", ""}, {"Seattle", "", "AS64500"}, {"", "Example ISP", ""}, {"東京", "例示ネットワーク", "AS64501"},
+	} {
+		o.ipInfo.info = netprobe.IPInfo{IP: "192.0.2.7", City: tc.city, ISP: tc.isp, ASN: tc.asn}
+		body := overviewIPDetails(o, 42)
+		for _, field := range []struct {
+			y, x int
+			want string
+		}{{1, 0, "192.0.2.7"}, {1, 22, tc.city}, {4, 0, tc.isp}, {4, 22, tc.asn}} {
+			if field.want == "" {
+				field.want = "—"
+			}
+			if got := strings.TrimSpace(ansi.Strip(ansi.Cut(body.Lines[field.y], field.x, field.x+20))); got != field.want {
+				t.Errorf("field at %d,%d = %q, want %q", field.x, field.y, got, field.want)
+			}
+		}
+	}
+}
+
+func TestOverviewIPCardRevealsAbbreviatedDetailsWithoutAddingControls(t *testing.T) {
+	o := ipCardView(i18n.Chinese)
+	o.Tooltips, o.overviewCardHeight, o.Focus = true, overviewSummaryHeight, "overview.card.dashboard.overview.ipInfo"
+	info := netprobe.IPInfo{IP: "203.0.113.17", Country: "United States", Region: "California", City: "San Francisco",
+		ISP: "示例通信网络服务股份有限公司", ASN: "AS4294967295"}
+	o.ipInfo.info = info
+	card := overviewIPCard(o, 44)
+	for _, tc := range []struct {
+		id, full string
+		y, h     int
+	}{
+		{"ip.location", "United States · California · San Francisco", 4, 2},
+		{"ip.isp", info.ISP, 7, 1},
+	} {
+		hit := findTarget(t, card.Targets, layout.TooltipPrefix+tc.id)
+		if hit.Tooltip.Text != tc.full || hit.Y != tc.y || hit.H != tc.h || hit.Y-hit.Tooltip.AvoidAbove != 3 {
+			t.Fatalf("incorrect hover for %s: %+v", tc.id, hit)
+		}
+	}
+	if row := ansi.Strip(card.Lines[7]); !strings.Contains(row, "示例") || !strings.Contains(row, "…") || !strings.Contains(row, info.ASN) {
+		t.Fatalf("abbreviated provider or AS number missing: %s", row)
+	}
+	if stops := overviewFocusRegions(nil, card.Targets); len(stops) != 1 || stops[0].ID != "ip.refresh" {
+		t.Fatalf("read-only details gained focus: %+v", stops)
+	}
+	if targets := overviewIPCard(o, 100).Targets; len(targets) != 1 || targets[0].ID != "ip.refresh" {
+		t.Fatalf("full details should need no hover: %+v", targets)
+	}
+	o.Busy = true
+	if o.HasControls(90) {
+		t.Fatal("card advertises controls while only read-only details remain")
 	}
 }
 
@@ -97,6 +198,9 @@ func TestOverviewIPHeaderShowsSuccessfulAgeOutsideRefreshTarget(t *testing.T) {
 				t.Fatalf("%s, width %d: missing time or refresh target in %s", lang, width, ansi.Strip(view))
 			}
 			hit := card.Targets[0]
+			if hit.Tooltip.MessageKey != "header.refresh" || hit.Tooltip.Owner != hit.ID || !hit.Tooltip.OnFocus {
+				t.Fatalf("missing refresh tooltip: %+v", hit.Tooltip)
+			}
 			action := strings.TrimSpace(ansi.Strip(ansi.Cut(card.Lines[hit.Y], hit.X, hit.X+hit.W)))
 			if hit.ID != "ip.refresh" || action != "↻" || hit.X+hit.W != width-2 {
 				t.Fatalf("%s, width %d: incorrect refresh hit area %q at %+v", lang, width, action, hit)
@@ -187,10 +291,14 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 					expectThemeColor(t, "IP focus marker", marker.Style.Fg, theme.Focus)
 				}
 			}
-			if !strings.Contains(view, o.Locale.T(tc.message)) || strings.Contains(view, "198.51.100.7") || hasAction(card.Targets, "ip.refresh") != tc.target {
+			message := o.Locale.T(tc.message)
+			if tc.failed {
+				message = o.Locale.T(tc.message, netprobe.IPInfoHost)
+			}
+			if !strings.Contains(view, message) || strings.Contains(view, "198.51.100.7") || hasAction(card.Targets, "ip.refresh") != tc.target {
 				t.Fatalf("incorrect lookup state or action in %s", view)
 			}
-			assertCenteredCardMessage(t, card.Lines[3:len(card.Lines)-1], o.Locale.T(tc.message))
+			assertCenteredCardMessage(t, card.Lines[3:len(card.Lines)-1], message)
 		})
 	}
 }

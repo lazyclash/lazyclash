@@ -13,6 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -28,7 +29,7 @@ func trafficChartDataDot(cells []trafficChartCell, g trafficChartGeometry, x, y 
 	if upload {
 		mask = cell.up
 	}
-	return mask&trafficChartDotBits(y%4, x%2) != 0
+	return mask&layout.BrailleBit(x, y) != 0
 }
 
 func trafficChartColorPrefix(color string) string {
@@ -124,7 +125,7 @@ func TestTrafficChartSharesOneLinearDotPlaneForSamplesTicksAndGrid(t *testing.T)
 			for _, value := range []float64{0, maximum / 2, maximum} {
 				y := g.rateY(value)
 				glyphs := []rune(ansi.Strip(rows[y/4]))[g.axis:]
-				want := trafficChartDotBits(y%4, 0) | trafficChartDotBits(y%4, 1)
+				want := layout.BrailleBit(0, y) | layout.BrailleBit(1, y)
 				if uint8(glyphs[0]-0x2800)&want != want {
 					t.Fatalf("grid and value %g disagree at dot %d", value, y)
 				}

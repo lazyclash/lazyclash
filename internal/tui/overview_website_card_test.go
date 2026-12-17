@@ -17,19 +17,41 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+func TestWebsiteViewAllUsesTextHover(t *testing.T) {
+	m, _ := overviewWebsiteDragModel(t, 12)
+	m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, preferences.ThemeDark, false
+	m.layout()
+	before := findTarget(t, m, "website.viewAll")
+	m.hover = before.ID
+	m.layout()
+	if hit := findTarget(t, m, before.ID); hit != before {
+		t.Fatal("hover moved View all")
+	}
+	screen := themeViewCells(m)
+	for x := before.X; x < before.X+before.W; x++ {
+		cell := screen.CellAt(x, before.Y)
+		expectThemeColor(t, "View all surface", cell.Style.Bg, theme.Panel)
+		if strings.TrimSpace(cell.Content) != "" {
+			expectThemeColor(t, "View all text", cell.Style.Fg, theme.ButtonAccentHoverForeground)
+		}
+	}
+}
+
 func TestWebsiteCardScrollsFocusedTestIntoCompactViewport(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		m := themeSample("overview-running")
 		m.locale, m.width, m.height, m.snapshot.MixedPort = i18n.New(lang), 40, 16, 7890
+		stops := []string{"website.add", "website.all"}
 		for _, site := range preferences.DefaultWebsites() {
 			setWebsiteResult(&m, site, netprobe.WebsiteResult{StatusCode: 403, Duration: 231 * time.Millisecond})
+			stops = append(stops, overview.WebsiteActionID(site))
 		}
 		m.focus = "overview.card.dashboard.website.title"
 		m.revealContentFocus()
 		m.layout()
-		for _, id := range []string{"website.viewAll", "website.add", "website.all", overview.WebsiteActionID(preferences.DefaultWebsites()[0]), overview.WebsiteActionID(preferences.DefaultWebsites()[1])} {
+		for _, id := range stops {
 			k := special(tea.KeyTab)
-			if id == "website.viewAll" {
+			if id == "website.add" {
 				k = special(tea.KeyEnter)
 			}
 			m, _ = update(m, k)
@@ -83,6 +105,50 @@ func TestWebsiteNamesAndResultsShowTheirOwnFooterActions(t *testing.T) {
 	}
 }
 
+func TestWebsiteListHoverSeparatesNameGapAndResult(t *testing.T) {
+	m, _ := overviewWebsiteDragModel(t, 9)
+	m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, preferences.ThemeDark, false
+	m.activate("website.viewAll")
+	sites := m.overview.Sites()
+	m.focus = overview.WebsiteActionID(sites[2])
+	m.layout()
+	left := findTarget(t, m, overview.WebsiteDragID(sites[2]))
+	right := findTarget(t, m, overview.WebsiteDragID(sites[3]))
+	result := findTarget(t, m, overview.WebsiteActionID(sites[3]))
+	x, y := right.X+right.W+2, right.Y
+	focus := m.focus
+	idle := themeViewCells(m)
+	expectThemeColor(t, "focused site", idle.CellAt(left.X, y).Style.Bg, theme.SelectionBackground)
+	for _, col := range []int{right.X, x, result.X} {
+		m, _ = update(m, tea.MouseMotionMsg{X: col, Y: y})
+		cells := themeViewCells(m)
+		for _, line := range []int{y - 1, y, y + 1} {
+			if !cells.CellAt(left.X, line).Equal(idle.CellAt(left.X, line)) {
+				t.Fatal("pointer changed the focused site's highlight")
+			}
+			for pos := right.X - 3; pos < result.X+result.W; pos++ {
+				if line == y && (pos == right.X-2 || pos >= result.X) {
+					continue // Grip and test icon have their own feedback.
+				}
+				if !cells.CellAt(pos, line).Equal(idle.CellAt(pos, line)) {
+					t.Fatalf("hover changed the site outside its controls at %d,%d", pos, line)
+				}
+			}
+		}
+		if grip := cells.CellAt(right.X-2, y).Content == "⠿"; grip != (col == right.X) || m.focus != focus || col == x && m.hover != "" {
+			t.Fatal("website name, gap and reading did not keep separate hover targets")
+		}
+	}
+	m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	if m.focus != focus || m.overview.WebsiteTestsPending() || m.overview.Dragging() {
+		t.Fatal("space between the label and reading captured a click")
+	}
+	m, _ = update(m, tea.MouseClickMsg{X: right.X, Y: y, Button: tea.MouseLeft})
+	if !m.overview.Dragging() {
+		t.Fatal("site name should start a drag")
+	}
+}
+
 func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 	for _, surface := range []struct {
 		name, background string
@@ -102,7 +168,7 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 			}
 			m.layout()
 			hit := findTarget(t, m, overview.WebsiteActionID(m.overview.Sites()[0]))
-			check := func(want string) {
+			check := func(want, background string) {
 				t.Helper()
 				screen := themeViewCells(m)
 				cell := screen.CellAt(hit.X, hit.Y)
@@ -110,13 +176,13 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 					t.Fatalf("result glyph = %q, want %q", cell.Content, components.IconTest)
 				}
 				expectThemeColor(t, "result foreground", cell.Style.Fg, want)
-				expectThemeColor(t, "result background", cell.Style.Bg, surface.background)
+				expectThemeColor(t, "result background", cell.Style.Bg, background)
 			}
-			check(theme.Muted)
+			check(theme.Muted, surface.background)
 			m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
-			check(theme.Accent)
+			check(theme.Accent, surface.background)
 			m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W, Y: hit.Y})
-			check(theme.Muted)
+			check(theme.Muted, surface.background)
 		})
 	}
 }

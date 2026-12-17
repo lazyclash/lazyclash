@@ -21,6 +21,7 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 		{Name: "GitHub", URL: "https://github.com/"},
 		{Name: "Google", URL: "https://www.google.com/"},
 		{Name: "Cloudflare", URL: "https://www.cloudflare.com/"},
+		{Name: "Bilibili", URL: "https://www.bilibili.com/"},
 	}
 	if err != nil || !slices.Equal(p.Sites(), defaults) {
 		t.Fatal(p.Sites(), err)
@@ -196,13 +197,10 @@ func TestRelocateWebsiteKeepsOrderAcrossConcurrentChanges(t *testing.T) {
 	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
 	b := a
 	initial := DefaultWebsites()
-	one, two, three := initial[0], initial[1], initial[2]
-	four := Website{Name: "D", URL: "https://four.example/"}
+	one, two, three, four := initial[0], initial[1], initial[2], initial[3]
 	five := Website{Name: "E", URL: "https://five.example/"}
-	for _, site := range []Website{four, five} {
-		if _, err := b.Add(t.Context(), site); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := b.Add(t.Context(), five); err != nil {
+		t.Fatal(err)
 	}
 	for _, step := range []struct {
 		site, anchor Website

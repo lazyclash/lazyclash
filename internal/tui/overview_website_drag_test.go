@@ -137,26 +137,25 @@ func TestOverviewWebsiteHoverGripAcceptsImmediateDrag(t *testing.T) {
 
 func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		from, to int
-		targetID func(preferences.Website) string
-		arrow    string
+		name            string
+		count, from, to int
+		targetID        func(preferences.Website) string
+		arrow           string
 	}{
-		{"right onto name", 0, 2, overview.WebsiteDragID, "→"},
-		{"left onto name", 2, 1, overview.WebsiteDragID, "←"},
-		{"up onto result", 3, 0, overview.WebsiteActionID, "↑"},
-		{"down onto result", 2, 5, overview.WebsiteActionID, "↓"},
-		{"up-left onto name", 4, 0, overview.WebsiteDragID, "↖"},
-		{"up-right onto result", 3, 1, overview.WebsiteActionID, "↗"},
-		{"down-right onto name", 0, 4, overview.WebsiteDragID, "↘"},
-		{"Cloudflare down-left onto Google", 2, 4, overview.WebsiteActionID, "↙"},
+		{"default grid down onto Bilibili", 4, 1, 3, overview.WebsiteActionID, "↓"},
+		{"default grid up-left from Bilibili", 4, 3, 0, overview.WebsiteDragID, "↖"},
+		{"right onto name", 6, 0, 1, overview.WebsiteDragID, "→"},
+		{"left onto name", 6, 1, 0, overview.WebsiteDragID, "←"},
+		{"up onto result", 6, 3, 0, overview.WebsiteActionID, "↑"},
+		{"down onto result", 6, 1, 4, overview.WebsiteActionID, "↓"},
+		{"up-left onto name", 6, 4, 0, overview.WebsiteDragID, "↖"},
+		{"up-right onto result", 6, 3, 1, overview.WebsiteActionID, "↗"},
+		{"down-right onto name", 6, 0, 4, overview.WebsiteDragID, "↘"},
+		{"down-left onto result", 6, 1, 3, overview.WebsiteActionID, "↙"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, b := overviewWebsiteDragModel(t, 6)
+			m, b := overviewWebsiteDragModel(t, tc.count)
 			original := slices.Clone(m.overview.Sites())
-			// Place Google diagonally below and to the left of Cloudflare.
-			original[1], original[4] = original[4], original[1]
-			m.overview.SetSites(original)
 			source, target := original[tc.from], original[tc.to]
 			before := netprobe.WebsiteResult{StatusCode: 200, Duration: 37 * time.Millisecond}
 			setWebsiteResult(&m, source, before)
@@ -206,7 +205,7 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 			}
 			m, _ = update(m, tea.MouseReleaseMsg(p))
 			if saves != 1 || m.form != "" || !slices.Equal(m.overview.Sites(), want) || m.focus != overview.WebsiteActionID(source) ||
-				visibleLatencyLabel(t, m, overview.WebsiteActionID(source)) != "37" || m.overview.WebsiteTestsPending() {
+				visibleLatencyLabel(t, m, overview.WebsiteActionID(source)) != "37 ms" || m.overview.WebsiteTestsPending() {
 				t.Fatal("drop lost order, overview focus or measurement, or started an extra operation")
 			}
 		})

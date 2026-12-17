@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Verify the real traffic chart through an isolated controlling PTY.
 
-The opt-in
-fixture observes traffic at wall-clock times. The waiting scenario keeps the
+The opt-in fixture observes traffic at wall-clock times. The waiting scenario keeps the
 first frame pending. PNGs redraw captured VT cells.
 """
 import argparse
@@ -18,9 +17,11 @@ from tui_layout import sidebar_visible
 from pty_checks import check_color_profile, load_labels
 
 
-SIZES = ((160, 45), (125, 32), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
-LIVE_KEYS = ("dashboard.overview.upload", "dashboard.overview.download", "dashboard.field.connections")
-SUMMARY_KEYS = ("dashboard.overview.totalUpload", "dashboard.overview.totalDownload", "dashboard.field.coreMemory")
+SIZES = ((160, 49), (160, 47), (160, 46), (125, 32), (120, 32), (94, 32), (93, 32),
+         (80, 24), (60, 20), (40, 16), (40, 15), (40, 14), (120, 14), (120, 15), (160, 45))
+RATE_KEYS = ("dashboard.overview.upload", "dashboard.overview.download")
+TOTAL_KEYS = ("dashboard.overview.totalUpload", "dashboard.overview.totalDownload")
+RESOURCE_KEYS = ("dashboard.field.connections", "dashboard.field.coreMemory")
 
 
 def labels(language):
@@ -65,17 +66,8 @@ def show_traffic(terminal, words):
     terminal.settle()
     terminal.key(b"\x1b[F")
     terminal.settle()
-    title = words["dashboard.overview.traffic"]
-    # A card taller than a short viewport is revealed at its lower edge. Scroll
-    # within the body to inspect the plot, keeping the same semantic focus.
-    for _ in range(15):
-        if title in terminal.screen.text():
-            break
-        x, y = terminal.screen.columns - 3, max(3, terminal.screen.rows // 2)
-        terminal.mouse_event(64, x - 1, y - 1)
-        terminal.settle()
-    terminal.wait(title)
-    return title
+    # End scrolls the overview until the whole monitor is visible.
+    terminal.wait(words["dashboard.traffic.title"])
 
 
 def braille_cells(terminal):
@@ -101,19 +93,54 @@ def locate(screen, label):
     raise AssertionError("missing label: " + label + "\n" + screen.text())
 
 
-def reading_pattern(words, key, scenario):
+def value_pattern(key, scenario):
     if scenario == "waiting":
-        value = "--"
-    elif key in LIVE_KEYS[:2]:
-        value = "0 B/s" if scenario == "zero" else r"[\d.]+ (?:[KMGTPE]i)?B/s"
-    elif key == "dashboard.field.connections":
-        value = r"\d+"
+        return "—"
+    if key in RATE_KEYS:
+        return "0 B/s" if scenario == "zero" else r"[\d.]+ (?:[KMGTPE]i)?B/s"
+    if key == "dashboard.field.connections":
+        return r"\d+"
+    return r"[\d.]+ (?:[KMGTPE]i)?B"
+
+
+def stacked_readings(screen, geometry, columns):
+    keys = RATE_KEYS + TOTAL_KEYS + RESOURCE_KEYS
+    if columns == 3:
+        keys = RATE_KEYS + RESOURCE_KEYS[:1] + TOTAL_KEYS + RESOURCE_KEYS[1:]
+    first = geometry["visible_edge_rows"][-1] - 2 * (len(keys) // columns)
+    start, width = geometry["left"] + 2, geometry["width"] - 4
+    for i, key in enumerate(keys):
+        row, col = divmod(i, columns)
+        left = start + col * width // columns
+        right = start + (col + 1) * width // columns
+        y = first + 2 * row
+        label, value = ("".join(screen.cells[line][left:right]).strip() for line in (y, y + 1))
+        yield key, y, label, value
+
+
+def assert_inline_readings(screen, geometry, words, scenario, axis_y):
+    compact = screen.columns == 40
+    positions = []
+    for key in RATE_KEYS + TOTAL_KEYS + RESOURCE_KEYS:
+        label = words[key][0] if compact and key in RATE_KEYS else words[key]
+        x, y = locate(screen, label)
+        assert geometry["left"] < x < geometry["right"] and y in geometry["visible_edge_rows"], key
+        assert y > axis_y, f"{key} must be below the time axis"
+        line = "".join(screen.cells[y][x:geometry["right"]])
+        pattern = re.escape(label) + " +" + value_pattern(key, scenario) + r"(?=\s|$)"
+        assert re.match(pattern, line), (key, line)
+        positions.append((x, y))
+    assert positions[0][1] == positions[1][1], positions
+    if compact:
+        assert len({y for _, y in positions}) == 5, positions
     else:
-        value = r"[\d.]+ (?:[KMGTPE]i)?B"
-    return re.escape(words[key]) + " +" + value + r"(?:\s|$)"
+        assert positions[0][1] == positions[4][1], positions
+        for top, bottom in ((0, 2), (1, 3), (4, 5)):
+            x, y = positions[top]
+            assert positions[bottom] == (x, y + 1), positions
 
 
-def assert_plot(terminal, words, profile, scenario, colors=True):
+def assert_plot(terminal, words, language, profile, scenario, colors=True):
     geometry = assert_fullwidth(terminal)
     cells = braille_cells(terminal)
     assert cells, "plot omitted its Braille reference grid"
@@ -125,30 +152,33 @@ def assert_plot(terminal, words, profile, scenario, colors=True):
     now_label = words["dashboard.overview.trafficNow"]
     _, axis_y = locate(screen, now_label)
     axis = "".join(screen.cells[axis_y][:geometry["right"] - 1])
-    assert axis.endswith(now_label) and axis_y > plot_bottom, "the chart does not span the full card"
-    before_axis = "\n".join(rows[:axis_y + 1])
-    assert all(words[key] not in before_axis for key in LIVE_KEYS), "live readings appeared above or beside the chart"
-    if screen.columns >= 120 and screen.rows >= 32:
-        positions = [locate(screen, words[key]) for key in LIVE_KEYS]
-        for i, (x, y) in enumerate(positions):
-            label = words[LIVE_KEYS[i]]
-            assert re.match(reading_pattern(words, LIVE_KEYS[i], scenario), "".join(screen.cells[y][x:])), "missing reading: " + label
-            detail_x, detail_y = locate(screen, words[SUMMARY_KEYS[i]])
-            assert axis_y < y < detail_y and detail_x == x, "grouped fields misaligned below plot: " + label
-        if geometry["width"] >= 100:
-            assert len({y for _, y in positions}) == 1 and positions == sorted(positions), "wide readings are not in three columns"
+    assert axis.endswith(now_label) and axis_y == plot_bottom + 1, "chart lost its right-aligned time axis"
+    # The plot spans the card except for the two-cell inset and the rate axis.
+    inset = geometry["left"] + 2
+    axis_width = 12 if geometry["width"] - 4 >= 72 else 10
+    assert locate(screen, "-60s") == (inset + axis_width, axis_y), "chart lost its full content width"
+    assert words["dashboard.overview.historyWindow"] in text
+    if screen.columns == 40 or (screen.columns, screen.rows) == (120, 14):
+        assert_inline_readings(screen, geometry, words, scenario, axis_y)
+    else:
+        columns = 2 if screen.columns == 60 and language == "en" else 3
+        for key, y, label, value in stacked_readings(screen, geometry, columns):
+            assert y > axis_y and label == words[key], (key, y, label)
+            assert re.fullmatch(value_pattern(key, scenario), value), (key, value)
     for state, key in (("waiting", "dashboard.overview.trafficWaiting"), ("zero", "dashboard.overview.trafficIdle")):
         present = words[key] in "\n".join(rows[plot_top:plot_bottom + 1])
         assert present == (scenario == state), "unexpected plot status for " + scenario + ": " + words[key]
-    assert "60" in text, "plot omitted its 60-second time window"
+    # The midpoint falls two dots lower in the middle cell of odd-height plots.
+    height = axis_y - plot_top
+    grid = {plot_top: "⠉", plot_top + height // 2: "⠤" if height % 2 else "⠉", plot_bottom: "⣀"}
+    if height == 2:
+        grid[plot_bottom] = "⣉"  # The middle and bottom ticks share the last cell.
     if scenario in ("zero", "waiting"):
-        # The three reference lines occupy their actual subdot rows: top/half
-        # at subrow 0, bottom at subrow 3 for both four- and six-row plots.
-        assert all(cell[2] in ("⠉", "⣀") for cell in cells), "zero samples drew a data curve"
+        assert all(grid.get(y) == glyph for _, y, glyph, _ in cells), "zero samples drew a data curve"
         if profile != "no-color":
             assert all(max(rgb(cell[3])) < 128 for cell in cells), "zero samples drew bright data-colored dots"
     elif profile == "no-color" or not colors:
-        assert any(cell[2] not in ("⠉", "⣀") for cell in cells), "reference grid was mistaken for data history"
+        assert any(grid.get(y) != glyph for _, y, glyph, _ in cells), "reference grid was mistaken for data history"
     elif colors:
         hues = [rgb(cell[3]) for cell in cells]
         assert any(r > 190 and r >= g > b and g >= 110 for r, g, b in hues), "upload curve lost its orange dots"
@@ -164,13 +194,38 @@ def assert_fullwidth(terminal):
     edges = {"┌": "┐", "│": "│", "└": "┘"}
     rows = [y for y, row in enumerate(terminal.screen.cells)
             if row[left] in edges and row[right] == edges[row[left]]]
-    assert rows, "traffic card focus does not span the complete body width"
+    assert rows and terminal.screen.cells[rows[0]][left] == "┌" and terminal.screen.cells[rows[-1]][left] == "└", \
+        "complete traffic card should fit on screen:\n" + terminal.screen.text()
     return {"left": left, "right": right, "width": card_width, "visible_edge_rows": rows}
 
 
 def check_profile(preview, terminal, profile):
     raw = bytes(terminal.raw)
     check_color_profile(raw, profile)
+
+
+def check_overview_scroll(terminal, words):
+    # At 160×45 the full card extends two rows past the bottom of the overview.
+    title = words["dashboard.traffic.title"]
+    terminal.wait(title)
+    terminal.settle()
+    x, top = locate(terminal.screen, title)
+    for wheel in (True, False):
+        if wheel:
+            terminal.mouse_event(65, x, top)
+        else:
+            terminal.key(b"\x1b[6~")  # PgDn
+        terminal.settle()
+        assert locate(terminal.screen, title) == (x, top - 2), "overview did not scroll two rows"
+        terminal.wait("16.0 MiB")
+        _, bottom = locate(terminal.screen, words[RESOURCE_KEYS[1]])
+        assert "16.0 MiB" in "".join(terminal.screen.cells[bottom + 1]), "last value did not scroll into view"
+        if wheel:
+            terminal.mouse_event(64, x, top)
+        else:
+            terminal.key(b"\x1b[5~")  # PgUp
+        terminal.settle()
+        assert locate(terminal.screen, title) == (x, top), "overview did not scroll back"
 
 
 def exercise(preview, binary, output, language, profile, scenario, args):
@@ -180,18 +235,32 @@ def exercise(preview, binary, output, language, profile, scenario, args):
     terminal = fixture_terminal(preview, binary, report, language, profile, scenario)
     try:
         terminal.wait("subscription.example")
+        if scenario == "steady":
+            check_overview_scroll(terminal, words)
         show_traffic(terminal, words)
         if scenario == "gap":
-            wait_until(terminal, lambda: progress(report).get("phase") == "gap", "fixture did not omit its traffic sample")
+            # The backend publishes progress before Bubble Tea draws that sample.
+            # The chart remains visible throughout the gap, so check the values too.
+            frame = assert_fullwidth(terminal)
+
+            def displayed(phase):
+                if progress(report).get("phase") != phase:
+                    return False
+                state = "waiting" if phase == "gap" else scenario
+                return all(label == words[key] and re.fullmatch(value_pattern(key, state), value)
+                           for key, _, label, value in stacked_readings(terminal.screen, frame, 3)
+                           if key in RATE_KEYS + TOTAL_KEYS)
+
+            wait_until(terminal, lambda: displayed("gap"), "missing samples did not clear the live readings")
             preview.capture(terminal, output, "traffic-missing-samples", args)
-            wait_until(terminal, lambda: progress(report).get("phase") == "recovered", "traffic did not recover after its missing samples")
+            wait_until(terminal, lambda: displayed("recovered"), "traffic readings did not recover after missing samples")
         elif scenario == "waiting":
             terminal.wait(words["dashboard.overview.trafficWaiting"])
         else:
             wait_until(terminal, lambda: progress(report).get("runtime_queries", 0) >= args.samples,
                        "fixture did not collect enough real-time traffic samples", timeout=max(20, args.samples * 2))
         wait_until(terminal, lambda: bool(braille_cells(terminal)), "Braille traffic history was not visible")
-        geometry = {"initial": assert_plot(terminal, words, profile, scenario)}
+        geometry = {"initial": assert_plot(terminal, words, language, profile, scenario)}
         preview.capture(terminal, output, "traffic-wide-focus", args)
         return_navigation(terminal, words)
         assert not any(value in terminal.screen.text() for value in "┌┐└┘"), "traffic outline persisted after returning to navigation"
@@ -207,23 +276,19 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             terminal.settle()
             show_traffic(terminal, words)
             wait_until(terminal, lambda: bool(braille_cells(terminal)), "resize hid all collected traffic history")
-            geometry["%dx%d" % (width, height)] = assert_plot(terminal, words, profile, scenario, colors=width >= 60)
+            geometry["%dx%d" % (width, height)] = assert_plot(terminal, words, language, profile, scenario, colors=width >= 60)
             preview.capture(terminal, output, "traffic-focus-%dx%d" % (width, height), args)
             return_navigation(terminal, words)
             assert not any(value in terminal.screen.text() for value in "┌┐└┘"), "card outline persisted after focus changed"
             preview.capture(terminal, output, "traffic-%dx%d" % (width, height), args)
-            assert words["dashboard.footer.quit"] in terminal.screen.text().splitlines()[-1], "Quit hint left the footer"
-            if (width, height) == (40, 16):
-                needed = set(LIVE_KEYS + SUMMARY_KEYS)
-                for _ in range(10):
-                    visible = terminal.screen.text()
-                    needed = {key for key in needed if not re.search(reading_pattern(words, key, scenario), visible)}
-                    if not needed:
-                        break
-                    terminal.mouse_event(65, width - 4, height // 2 - 1)
-                    terminal.settle()
-                assert not needed, f"40x16 could not reach these readings: {sorted(needed)}\n" + terminal.screen.text()
-                preview.capture(terminal, output, "traffic-summary-40x16", args)
+            footer = terminal.screen.text().splitlines()[-1]
+            if width == 40:
+                # The compact footer prioritizes opening the menu and entering
+                # the card controls over global commands.
+                menu, _, controls, *_ = words["navigation.menu"].split(" · ")
+                assert menu in footer and controls in footer, "Missing compact navigation hints: " + footer
+            else:
+                assert words["dashboard.footer.quit"] in footer, "Quit hint left the footer"
         terminal.exit()
         calls = json.loads(report.read_text())
         assert calls["service_changes"] == calls["modes"] == calls["selections"] == calls["tun_changes"] == 0, calls
@@ -240,7 +305,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         check_profile(preview, terminal, profile)
         (output / "geometry.json").write_text(json.dumps(geometry, indent=2) + "\n")
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS %s/%s/%s: actual-time Braille history, grouped bottom readouts, resize and restore; %s" %
+        print("PASS %s/%s/%s: actual-time Braille history, responsive monitor, resize and restore; %s" %
               (language, profile, scenario, json.dumps(calls)), flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)

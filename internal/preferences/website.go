@@ -22,6 +22,7 @@ func DefaultWebsites() []Website {
 		{"GitHub", "https://github.com/"},
 		{"Google", "https://www.google.com/"},
 		{"Cloudflare", "https://www.cloudflare.com/"},
+		{"Bilibili", "https://www.bilibili.com/"},
 	}
 }
 
@@ -68,7 +69,7 @@ func (s Website) Normalized() (Website, error) {
 		u.Path = "/"
 	}
 	if !utf8.ValidString(s.Name) || strings.IndexFunc(s.Name, unicode.IsControl) >= 0 {
-		return Website{}, diagnostic.New("diagnostic.website.name", "Enter a website name without control characters")
+		return Website{}, diagnostic.New("diagnostic.website.name", "Enter a site name without control characters")
 	}
 	s.Name = strings.TrimSpace(s.Name)
 	if s.Name == "" {
@@ -99,7 +100,7 @@ func validWebsiteHost(host string) bool {
 func checkUniqueWebsite(sites []Website, site Website) error {
 	for _, saved := range sites {
 		if strings.EqualFold(saved.Name, site.Name) || saved.URL == site.URL {
-			return diagnostic.New("diagnostic.website.duplicate", "A website with this name or address already exists")
+			return diagnostic.New("diagnostic.website.duplicate", "A site with this name or address already exists")
 		}
 	}
 	return nil

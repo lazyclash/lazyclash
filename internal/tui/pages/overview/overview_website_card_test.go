@@ -35,7 +35,13 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 			sites[0].URL: {result: netprobe.WebsiteResult{StatusCode: 200, Duration: 123 * time.Millisecond}},
 			sites[1].URL: {result: netprobe.WebsiteResult{StatusCode: 403, Duration: 37 * time.Millisecond}},
 			sites[2].URL: {err: context.DeadlineExceeded},
+			sites[3].URL: {result: netprobe.WebsiteResult{StatusCode: 200, Duration: 26 * time.Millisecond}},
 		}
+		o.Hover = "website.all"
+		if strings.Contains(o.WebsiteHelp(), o.Locale.T("dashboard.website.all")) {
+			t.Fatal("the footer should not repeat the batch tooltip")
+		}
+		o.Hover = ""
 		for _, width := range []int{72, 64, 52, 44, 24, 16} {
 			card := overviewWebsiteCard(o, width)
 			view := strings.Join(card.Lines, "\n")
@@ -56,62 +62,41 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 					all = hit
 				}
 			}
-			if all.Tooltip.Owner != all.ID || !all.Tooltip.OnFocus || all.Tooltip.Text != o.Locale.T("dashboard.website.allTooltip") {
+			if all.Tooltip.Owner != all.ID || !all.Tooltip.OnFocus || all.Tooltip.MessageKey != "dashboard.website.all" {
 				t.Fatalf("width %d: missing test-all tooltip on the action: %+v", width, all)
 			}
-			if width >= 24 && (add.Y != all.Y || add.X+add.W != all.X || all.X+all.W != width-2 || add.W != 5 || all.W != 5) {
-				t.Fatalf("width %d: add and test all do not share equal slots at the right edge: add %+v, test all %+v", width, add, all)
+			if add.Y != all.Y || add.X+add.W != all.X || all.X+all.W != width-2 || add.W != 5 {
+				t.Fatalf("width %d: misplaced header controls: add %+v, test all %+v", width, add, all)
 			}
-			var buttons []layout.Region
-			for _, hit := range card.Targets {
-				if strings.HasPrefix(hit.ID, "website.site.") {
-					buttons = append(buttons, hit)
-				}
+			batch := ansi.Strip(ansi.Cut(card.Lines[all.Y], all.X, all.X+all.W))
+			if strings.TrimSpace(batch) != components.IconTest || strings.Contains(view, o.Locale.T("dashboard.website.all")) {
+				t.Fatalf("width %d: wrong batch action %q", width, batch)
 			}
-			inner := overviewInnerWidth(width)
-			columns := WebsiteColumns(inner)
-			cellWidth := (inner - 2*(columns-1)) / columns
-			visible := min(len(sites), WebsiteCapacity(inner))
-			if len(buttons) != visible || hasAction(card.Targets, "website.viewAll") != (visible < len(sites)) {
-				t.Fatalf("width %d: got %d website buttons", width, len(buttons))
+			if hasAction(card.Targets, "website.viewAll") {
+				t.Fatalf("width %d: default sites should not need the full list", width)
 			}
-			for i, hit := range buttons {
+			cols := WebsitePreviewColumns(width-4, len(sites))
+			for i, want := range []string{"123 ms", "37 ms", o.Locale.T("dashboard.website.timeout"), "26 ms"} {
 				site := sites[i]
 				name := findTarget(t, card.Targets, WebsiteDragID(site))
+				hit := findTarget(t, card.Targets, WebsiteActionID(site))
 				label := ansi.Strip(ansi.Cut(card.Lines[name.Y], name.X, name.X+name.W))
-				if hit.ID != WebsiteActionID(site) || hit.Y != name.Y+1 ||
-					label != site.Name || hasAction(overviewFocusRegions(nil, card.Targets), name.ID) {
-					t.Fatalf("width %d: draggable name %q at %+v, test action %+v", width, label, name, hit)
+				if name.X < 4 || hit.X+hit.W > width-2 || layout.Overlap(name, hit) ||
+					hasAction(overviewFocusRegions(nil, card.Targets), name.ID) {
+					t.Fatalf("width %d: misplaced name %q at %+v, result %+v", width, label, name, hit)
 				}
-				tileX := 2 + (i%columns)*(cellWidth+2)
-				if name.X != tileX+(cellWidth-ansi.StringWidth(site.Name))/2 || hit.X != tileX+(cellWidth-hit.W)/2 {
-					t.Fatalf("width %d: %s name and result are not centered in the %d-cell site tile: name %+v, result %+v", width, site.Name, cellWidth, name, hit)
+				if width >= 44 && label != site.Name {
+					t.Fatalf("width %d: truncated %q to %q", width, site.Name, label)
 				}
-			}
-			a, b := buttons[0], buttons[1]
-			switch width {
-			case 72:
-				c := buttons[2]
-				if a.Y != b.Y || b.Y != c.Y || !(a.X < b.X && b.X < c.X) {
-					t.Fatalf("wide card should fit all three sites in one row: %+v", buttons)
+				delta := 1
+				if cols >= len(sites) {
+					delta = 2
 				}
-			case 52:
-				c := buttons[2]
-				if a.Y != b.Y || c.Y <= a.Y || a.X >= b.X || c.X >= b.X {
-					t.Fatalf("medium card should flow into two columns: %+v", buttons)
+				if hit.Y != name.Y+delta || hit.X+hit.W/2 < name.X || hit.X+hit.W/2 >= name.X+name.W {
+					t.Fatalf("width %d: reading %+v is not below name %+v", width, hit, name)
 				}
-			case 24, 16:
-				if a.Y >= b.Y {
-					t.Fatalf("narrow card should stack sites around a shared center: %+v", buttons)
-				}
-			}
-			if width == 24 || width == 72 {
-				for i, want := range []string{"123", "37", o.Locale.T("dashboard.website.timeout")}[:visible] {
-					hit := buttons[i]
-					got := ansi.Strip(ansi.Cut(card.Lines[hit.Y], hit.X, hit.X+hit.W))
-					if got != want {
-						t.Fatalf("%s width %d: %s displays %q, want %q", language, width, sites[i].Name, got, want)
-					}
+				if got := ansi.Strip(ansi.Cut(card.Lines[hit.Y], hit.X, hit.X+hit.W)); got != want {
+					t.Fatalf("%s width %d: %s displays %q, want %q", language, width, site.Name, got, want)
 				}
 			}
 		}
@@ -121,7 +106,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 		delete(o.websiteTests.rows, sites[2].URL)
 		card := overviewWebsiteCard(o, 70)
 		view := ansi.Strip(strings.Join(card.Lines, "\n"))
-		for i, want := range []string{o.Locale.T("dashboard.status.failed"), "1", components.IconTest} {
+		for i, want := range []string{o.Locale.T("dashboard.status.failed"), "1 ms", components.IconTest} {
 			hit := findTarget(t, card.Targets, WebsiteActionID(sites[i]))
 			if got := ansi.Strip(ansi.Cut(card.Lines[hit.Y], hit.X, hit.X+hit.W)); got != want {
 				t.Fatalf("site %s displays %q, want %q", sites[i].Name, got, want)
@@ -133,7 +118,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 		o.websiteTests.rows[sites[0].URL] = websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 302, Duration: 8 * time.Millisecond}}
 		card = overviewWebsiteCard(o, 70)
 		redirect := findTarget(t, card.Targets, WebsiteActionID(sites[0]))
-		if got := ansi.Strip(ansi.Cut(card.Lines[redirect.Y], redirect.X, redirect.X+redirect.W)); got != "8" {
+		if got := ansi.Strip(ansi.Cut(card.Lines[redirect.Y], redirect.X, redirect.X+redirect.W)); got != "8 ms" {
 			t.Fatalf("redirect displayed %q", got)
 		}
 		o.Snapshot.Service.Active = false
@@ -151,7 +136,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 	}
 }
 
-func TestWebsiteHeaderIconsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
+func TestWebsiteHeaderActionsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
 	const width = 60
 	o := View{
 		Locale: i18n.New(i18n.English), Model: Model{websites: preferences.DefaultWebsites()}, Hover: "website.all", Focus: "website.add",
@@ -213,15 +198,15 @@ func TestWebsiteHeaderIconsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
 	}
 }
 
-func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {
-	sites := append(preferences.DefaultWebsites(), preferences.Website{Name: "Example", URL: "https://example.org/"})
+func TestWebsiteCardCentersReadingsUnderTheirNames(t *testing.T) {
+	sites := preferences.DefaultWebsites()
 	for _, tc := range []struct {
 		name                  string
 		width, count, columns int
 	}{
-		{"three sites beside a tall IP card", 150, 3, 3},
-		{"four sites beside a tall IP card", 150, 4, 3},
-		{"three sites in two columns", 100, 3, 2},
+		{"three sites in a wide pair", 150, 3, 3},
+		{"four sites in a wide pair", 150, 4, 2},
+		{"three sites in a narrow pair", 100, 3, 3},
 		{"three sites in a standalone card", 80, 3, 3},
 		{"single site below a wrapped header", 24, 1, 1},
 	} {
@@ -238,18 +223,20 @@ func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {
 			}
 			bodyStart, bodyEnd := header.Y+2, card.Y+card.H-1
 			first := findTarget(t, controls, WebsiteDragID(sites[0]))
-			if tc.count <= tc.columns {
-				above, below := first.Y-bodyStart, bodyEnd-(first.Y+2)
-				if above < 0 || below < 0 || above-below > 1 || below-above > 1 {
-					t.Fatalf("single website row has %d body lines above and %d below", above, below)
-				}
-			} else if first.Y != bodyStart {
-				t.Fatalf("two-row grid starts on line %d, want body start %d", first.Y, bodyStart)
+			last := findTarget(t, controls, WebsiteActionID(o.websites[tc.count-1]))
+			above, below := first.Y-bodyStart, bodyEnd-(last.Y+1)
+			if above < 0 || below < 0 || above-below > 1 || below-above > 1 {
+				t.Fatalf("website rows have %d lines above and %d below", above, below)
 			}
 			for i, site := range o.websites {
 				name := findTarget(t, controls, WebsiteDragID(site))
 				result := findTarget(t, controls, WebsiteActionID(site))
-				if name.Y != first.Y+3*(i/tc.columns) || result.Y != name.Y+1 {
+				delta := 1
+				if tc.columns >= tc.count {
+					delta = 2
+				}
+				if name.Y != first.Y+3*(i/tc.columns) || result.Y != name.Y+delta ||
+					result.X < name.X || result.X >= name.X+name.W {
 					t.Fatalf("unexpected website positions: name %+v, result %+v", name, result)
 				}
 				nameText := ansi.Strip(ansi.Cut(layout.Lines[name.Y], name.X, name.X+name.W))
@@ -262,6 +249,86 @@ func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {
 	}
 }
 
+func TestWebsitePreviewColumnBoundary(t *testing.T) {
+	sites := preferences.DefaultWebsites()
+	for i := len(sites) + 1; i <= 7; i++ {
+		sites = append(sites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://%d.example/", i)})
+	}
+	for _, tc := range []struct{ inner, total, visible, columns, firstY int }{
+		{39, 5, 4, 2, 3},
+		{40, 3, 3, 3, 4},
+		{40, 4, 4, 2, 3},
+		{40, 6, 6, 3, 3},
+		{51, 5, 5, 3, 3},
+		{50, 6, 6, 3, 3},
+		{51, 7, 6, 3, 3},
+	} {
+		o := View{Model: Model{websites: sites[:tc.total]}, Locale: i18n.New(i18n.English), overviewCardHeight: 9,
+			Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
+		o.Focus = WebsiteActionID(sites[2])
+		o.websiteTests.rows = map[string]websiteTestRow{sites[2].URL: {err: context.DeadlineExceeded}}
+		card := overviewWebsiteCard(o, tc.inner+4)
+		if len(card.Lines) != 9 || hasAction(card.Targets, "website.viewAll") != (tc.total > tc.visible) {
+			t.Fatalf("%+v: wrong preview height or overflow action", tc)
+		}
+		for i, site := range o.websites {
+			if i >= tc.visible {
+				if hasAction(card.Targets, WebsiteActionID(site)) || hasAction(card.Targets, WebsiteDragID(site)) {
+					t.Fatalf("%+v: hidden site %d is still interactive", tc, i)
+				}
+				continue
+			}
+			name := findTarget(t, card.Targets, WebsiteDragID(site))
+			value := findTarget(t, card.Targets, WebsiteActionID(site))
+			col := i % tc.columns
+			space := tc.inner - 2*(tc.columns-1)
+			left := 2 + col*2 + col*space/tc.columns
+			right := 2 + col*2 + (col+1)*space/tc.columns
+			delta := 1
+			if tc.visible == tc.columns {
+				delta = 2
+			}
+			if name.X < left+2 || name.X+name.W > right || name.W != ansi.StringWidth(site.Name) ||
+				value.X != left+(right-left-value.W)/2 ||
+				name.Y != tc.firstY+3*(i/tc.columns) || value.Y != name.Y+delta {
+				t.Fatalf("%+v: %s name %+v and reading %+v misplaced", tc, site.Name, name, value)
+			}
+		}
+	}
+}
+
+func TestWebsiteLongNameAndOfflineNoticeKeepRowsStable(t *testing.T) {
+	for _, language := range []string{i18n.Chinese, i18n.English} {
+		sites := preferences.DefaultWebsites()
+		sites[0].Name = strings.Repeat("👩‍💻 服务状态 ", 6)
+		o := View{Model: Model{websites: sites}, Locale: i18n.New(language), Tooltips: true, overviewCardHeight: 9,
+			Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
+		o.Focus = WebsiteActionID(sites[0])
+		online := overviewWebsiteCard(o, 44)
+		name := findTarget(t, online.Targets, WebsiteDragID(sites[0]))
+		value := findTarget(t, online.Targets, o.Focus)
+		label := ansi.Strip(ansi.Cut(online.Lines[name.Y], name.X, name.X+name.W))
+		if !strings.HasSuffix(label, "…") || name.Tooltip.Text != sites[0].Name || value.Y != name.Y+1 {
+			t.Fatalf("%s: expected a shortened label and a full-name tooltip, got %q, %+v", language, label, name)
+		}
+		o.Snapshot.Service = service.Status{State: "inactive"}
+		offline := overviewWebsiteCard(o, 44)
+		notice := ansi.Strip(offline.Lines[2])
+		message := o.Locale.T("dashboard.website.afterStart")
+		if len(offline.Lines) != 9 || strings.TrimSpace(notice) != message ||
+			strings.Index(notice, message) != (44-ansi.StringWidth(message))/2 {
+			t.Fatalf("%s: offline notice was not centered between the title and sites: %q", language, notice)
+		}
+		for _, site := range sites {
+			name := findTarget(t, online.Targets, WebsiteDragID(site))
+			offlineAction := findTarget(t, offline.Targets, WebsiteActionID(site))
+			if !layout.Overlap(name, offlineAction) {
+				t.Fatalf("stopping the core moved %s", site.Name)
+			}
+		}
+	}
+}
+
 func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 	site := preferences.Website{Name: "X", URL: "https://example.org/"}
 	other := preferences.Website{Name: "Y", URL: "https://other.example/"}
@@ -270,14 +337,14 @@ func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 	}}
 	for _, width := range []int{6, 24} {
 		o.websites, o.Focus, o.Hover = []preferences.Website{site}, "", WebsiteDragID(site)
-		cell := o.websiteCell(site, width, theme.Panel)
-		if len(cell.Targets) != 2 || cell.Targets[0].ID != WebsiteDragID(site) || cell.Targets[1].ID != WebsiteActionID(site) || cell.Targets[1].Y != 1 ||
+		cell := o.websiteCell(site, width, theme.Panel, 0)
+		if len(cell.Targets) != 2 || cell.Targets[0].ID != WebsiteDragID(site) || cell.Targets[1].ID != WebsiteActionID(site) || cell.Targets[1].Y != len(cell.Lines)-1 ||
 			strings.Contains(ansi.Strip(cell.Lines[0]), "⠿") {
 			t.Fatalf("width %d: a lone site name must have a separate context-menu target: %+v", width, cell)
 		}
 		o.websites = []preferences.Website{site, other}
 		o.Focus, o.Hover = WebsiteActionID(site), ""
-		cell = o.websiteCell(site, width, theme.Panel)
+		cell = o.websiteCell(site, width, theme.Panel, 0)
 		name, result := cell.Targets[0], cell.Targets[1]
 		line := ansi.Strip(cell.Lines[result.Y])
 		label := ansi.Strip(ansi.Cut(line, result.X, result.X+result.W))
@@ -292,10 +359,10 @@ func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 			t.Fatal("unused cell space was made interactive")
 		}
 		o.Focus = ""
-		idle := o.websiteCell(site, width, theme.Panel)
+		idle := o.websiteCell(site, width, theme.Panel, 0)
 		o.Hover = result.ID
-		hovered := o.websiteCell(site, width, theme.Panel)
-		if hovered.Lines[0] != idle.Lines[0] || ansi.Strip(hovered.Lines[result.Y]) != ansi.Strip(idle.Lines[result.Y]) ||
+		hovered := o.websiteCell(site, width, theme.Panel, 0)
+		if ansi.Strip(hovered.Lines[0]) != ansi.Strip(idle.Lines[0]) || ansi.Strip(hovered.Lines[result.Y]) != ansi.Strip(idle.Lines[result.Y]) ||
 			!slices.Equal(hovered.Targets, idle.Targets) {
 			t.Fatal("hovering a result changed the site's text, focus marker or targets")
 		}
@@ -306,17 +373,19 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 	site := preferences.DefaultWebsites()[0]
 	id := WebsiteActionID(site)
 	for _, state := range []struct {
-		name, label, color string
-		row                websiteTestRow
+		name, label, color, frame string
+		testIcon                  bool
+		row                       websiteTestRow
 	}{
-		{name: "unmeasured", label: components.IconTest, color: theme.Muted},
-		{name: "fast", label: "499", color: theme.Success, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
-		{name: "slow threshold", label: "500", color: theme.WebsiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
-		{name: "slow", label: "501", color: theme.WebsiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
-		{name: "four digits", label: "1123", color: theme.WebsiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 1123 * time.Millisecond}}},
+		{name: "unmeasured", label: components.IconTest, color: theme.Muted, testIcon: true},
+		{name: "fast", label: "499 ms", color: theme.Success, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
+		{name: "slow threshold", label: "500 ms", color: theme.WebsiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
+		{name: "slow", label: "501 ms", color: theme.WebsiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
+		{name: "four digits", label: "1123 ms", color: theme.WebsiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 1123 * time.Millisecond}}},
 		{name: "timeout", label: "超时", color: theme.Error, row: websiteTestRow{err: context.DeadlineExceeded}},
 		{name: "failed", label: "失败", color: theme.Error, row: websiteTestRow{err: errors.New("proxy authentication required")}},
 		{name: "queued", label: spinner.MiniDot.Frames[0], color: theme.Muted, row: websiteTestRow{queued: true}},
+		{name: "same glyph while active", frame: components.IconTest, label: components.IconTest, color: theme.ProxyNodeEmphasizedBlue, row: websiteTestRow{cancel: func() {}}},
 		{name: "active", label: spinner.MiniDot.Frames[0], color: theme.ProxyNodeEmphasizedBlue, row: websiteTestRow{cancel: func() {}}},
 	} {
 		for _, interaction := range []struct{ name, hover, focus string }{
@@ -326,13 +395,14 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 				o := View{Locale: i18n.New(i18n.Chinese), Focus: interaction.focus, Hover: interaction.hover,
 					Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
 				o.websiteTests.rows = map[string]websiteTestRow{site.URL: state.row}
+				o.probeSpinnerFrame = state.frame
 				const width = 24
-				cell := o.websiteCell(site, width, theme.Panel)
+				cell := o.websiteCell(site, width, theme.Panel, 0)
 				hit := findTarget(t, cell.Targets, id)
 				line := cell.Lines[hit.Y]
 				if state.row.pending() {
 					o.Busy = true
-					if busy := o.websiteCell(site, width, theme.Panel); busy.Lines[1] != line || len(busy.Targets) != 0 {
+					if busy := o.websiteCell(site, width, theme.Panel, 0); busy.Lines[hit.Y] != line || len(busy.Targets) != 0 {
 						t.Fatal("a separate operation should preserve the pending status and block interaction")
 					}
 				}
@@ -341,13 +411,13 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 					ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W)) != state.label || hit.W != ansi.StringWidth(state.label) {
 					t.Fatalf("wrong result text, focus marker or hit area: %q %+v", plain, hit)
 				}
-				if hit.X != (width-hit.W)/2 {
-					t.Fatalf("result is not centered in its tile: %q %+v", plain, hit)
+				if hit.X+hit.W != width {
+					t.Fatalf("result is not right aligned: %q %+v", plain, hit)
 				}
 				screen := uv.NewScreenBuffer(width, 1)
 				uv.NewStyledString(line).Draw(screen, screen.Bounds())
 				if interaction.focus == id {
-					const focusX = 8
+					const focusX = 16
 					marker := screen.CellAt(focusX, 0)
 					if marker.Content != components.IconFocus || focusX >= hit.X {
 						t.Fatalf("focus marker must stay at column %d, to the left of the status: %q", focusX, plain)
@@ -355,7 +425,10 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 					expectThemeColor(t, "focus marker", marker.Style.Fg, theme.Focus)
 				}
 				wantColor := state.color
-				if state.label == components.IconTest && interaction.hover == id {
+				if (hit.Tooltip.MessageKey == "tooltip.testLatency") != state.testIcon {
+					t.Fatalf("unexpected test tooltip for %s: %+v", state.name, hit.Tooltip)
+				}
+				if state.testIcon && interaction.hover == id {
 					wantColor = theme.Accent
 				}
 				for x := 0; x < screen.Width(); x++ {
@@ -366,6 +439,10 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 					expectThemeColor(t, "face background", cell.Style.Bg, theme.Panel)
 					if hit.X <= x && x < hit.X+hit.W {
 						expectThemeColor(t, "result foreground", cell.Style.Fg, wantColor)
+					}
+					wantBold := hit.X <= x && x < hit.X+hit.W && interaction.hover == id && !state.testIcon && !state.row.pending()
+					if (cell.Style.Attrs&uv.AttrBold != 0) != wantBold {
+						t.Fatalf("unexpected result weight at column %d", x)
 					}
 					if cell.Style.Underline != uv.UnderlineNone {
 						t.Fatalf("unexpected underline at column %d", x)
@@ -381,10 +458,10 @@ func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
 		o := View{Model: Model{websites: sites}, Locale: i18n.New(i18n.Chinese), Monochrome: profile == colorprofile.ASCII,
 			Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
-		idle := o.websiteCell(sites[0], 24, theme.Panel)
+		idle := o.websiteCell(sites[0], 24, theme.Panel, 0)
 		name, result := idle.Targets[0], idle.Targets[1]
 		o.Hover = name.ID
-		hovered := o.websiteCell(sites[0], 24, theme.Panel)
+		hovered := o.websiteCell(sites[0], 24, theme.Panel, 0)
 		hit := findTarget(t, hovered.Targets, name.ID)
 		line := theme.Adapt(hovered.Lines[0], profile, false)
 		if hit.X != name.X-2 || hit.X+hit.W != name.X+name.W || hit.Y != name.Y || hit.H != name.H ||
@@ -404,12 +481,17 @@ func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 				t.Fatalf("%v: hovering changed the site name at column %d", profile, x)
 			}
 		}
+		for x := result.X; x < result.X+result.W; x++ {
+			if !screen.CellAt(x, 0).Equal(screen.CellAt(x, 1)) {
+				t.Fatalf("%v: hovering the name changed the result at column %d", profile, x)
+			}
+		}
 		if len(hovered.Targets) != len(idle.Targets) || !slices.Contains(hovered.Targets, result) ||
-			!slices.Equal(overviewFocusRegions(nil, hovered.Targets), overviewFocusRegions(nil, idle.Targets)) || hovered.Lines[result.Y] != idle.Lines[result.Y] {
+			!slices.Equal(overviewFocusRegions(nil, hovered.Targets), overviewFocusRegions(nil, idle.Targets)) {
 			t.Fatal("hovering the name changed its keyboard stop or test result")
 		}
 		o.Busy = true
-		busy := o.websiteCell(sites[0], 24, theme.Panel)
+		busy := o.websiteCell(sites[0], 24, theme.Panel, 0)
 		if strings.Contains(busy.Lines[0], "⠿") || hasAction(busy.Targets, name.ID) {
 			t.Fatal("a busy card offered drag interaction")
 		}
@@ -421,9 +503,9 @@ func TestWebsiteGripNeedsRoomForItsSpacer(t *testing.T) {
 	for _, width := range []int{3, 4, 5} {
 		o := View{Model: Model{websites: sites}}
 		name := WebsiteDragID(sites[0])
-		idle := o.websiteCell(sites[0], width, theme.Panel)
+		idle := o.websiteCell(sites[0], width, theme.Panel, 0)
 		o.Hover = name
-		hovered := o.websiteCell(sites[0], width, theme.Panel)
+		hovered := o.websiteCell(sites[0], width, theme.Panel, 0)
 		if width < 5 {
 			if !slices.Equal(hovered.Lines, idle.Lines) || !slices.Equal(hovered.Targets, idle.Targets) {
 				t.Fatalf("width %d: showing the grip without a spacer changed the name or its target", width)
@@ -453,12 +535,11 @@ func TestWebsiteDragPreviewAndKeyboardManagementShareOfflineNames(t *testing.T) 
 			if got != site.Name || manage.Y != name.Y || !layout.Overlap(manage, name) {
 				t.Fatalf("offline name lost its management action: %q, %+v", got, manage)
 			}
-			plainName := ansi.Cut(neutral.Lines[name.Y], name.X, name.X+name.W)
-			dragName := ansi.Cut(card.Lines[name.Y], name.X, name.X+name.W)
-			if bold := screen.CellAt(name.X, name.Y).Style.Attrs&uv.AttrBold != 0; bold != (site == o.websiteDrag.source) {
+			style := screen.CellAt(name.X, name.Y).Style
+			if bold := style.Attrs&uv.AttrBold != 0; bold != (site == o.websiteDrag.source) {
 				t.Fatalf("drag preview for %s: bold=%t", site.Name, bold)
 			}
-			if (plainName != dragName) != (i < 2) {
+			if (style.Underline != uv.UnderlineNone) != (i == 1) {
 				t.Fatalf("incorrect drag emphasis for %s", site.Name)
 			}
 		}
@@ -478,19 +559,20 @@ func TestWebsiteDragMarkersPointIntoTheTargetWithoutMovingControls(t *testing.T)
 		direction       string
 	}{
 		{"pressed name", 72, 2, 2, ""},
-		{"right toward GitHub", 52, 2, 3, "→"},
-		{"left toward Cloudflare", 52, 3, 2, "←"},
-		{"left toward clipped Chinese name", 52, 1, 0, "←"},
+		{"right toward Google", 54, 3, 4, "→"},
+		{"left toward GitHub", 54, 4, 3, "←"},
+		{"left toward clipped Chinese name", 54, 1, 0, "←"},
 		{"down to next row", 72, 1, 4, "↓"},
 		{"up to previous row", 72, 4, 1, "↑"},
-		{"down and left from Cloudflare to Google under gpt", 72, 2, 4, "↙"},
+		{"down and left to Google", 72, 2, 4, "↙"},
 		{"down and right to Google", 72, 0, 4, "↘"},
 		{"up and left to clipped Chinese name", 72, 4, 0, "↖"},
 		{"up and right to Cloudflare", 72, 4, 2, "↗"},
 		{"up past a compact result", 10, 1, 0, "↑"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			o := View{Locale: i18n.New(i18n.Chinese), Model: Model{websites: sites}}
+			o := View{Locale: i18n.New(i18n.Chinese), Model: Model{websites: sites},
+				Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
 			idle := overviewWebsiteCard(o, tc.width)
 			source, target := sites[tc.from], sites[tc.to]
 			o.Hover = WebsiteDragID(sites[1])
@@ -588,16 +670,19 @@ func TestStandaloneWebsitePreviewFitsVisibleRows(t *testing.T) {
 	}
 	sites := o.websites
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
-		for _, width := range []int{16, 24, 40, 44, 65, 66, 72} {
-
+		for _, width := range []int{16, 24, 40, 44, 53, 54, 55, 72} {
 			o.Locale = i18n.New(lang)
 			inner := overviewInnerWidth(width)
-			columns, capacity := WebsiteColumns(inner), WebsiteCapacity(inner)
+			capacity := WebsiteCapacity(inner)
 			for n := 0; n <= len(sites); n++ {
+				columns := WebsitePreviewColumns(inner, n)
 				o.websites = sites[:n]
 				card := overviewWebsiteCard(o, width)
 				rows := (min(n, capacity) + columns - 1) / columns
 				bodyHeight := rows*3 - 1
+				if rows == 1 {
+					bodyHeight = 3
+				}
 				if n == 0 {
 					bodyHeight = strings.Count(layout.Wrap(o.Locale.T("dashboard.website.empty"), inner), "\n") + 1
 				}

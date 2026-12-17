@@ -83,25 +83,15 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 		if hasWebsiteTarget(m.targets, "website.all") {
 			ids = append(ids, "website.all")
 		}
-		i := slices.Index(ids, m.focus)
-		if key == "shift+tab" {
-			i += len(ids) - 1
-		} else {
-			i++
-		}
-		m.focus = ids[(i+len(ids))%len(ids)]
+		m.focus = components.NextFocus(ids, m.focus, key == "shift+tab")
 		m.websiteList.reveal = true
 	case "left", "right", "up", "down", "home", "end", "pgup", "pgdown":
 		if len(m.overview.Sites()) == 0 {
 			return nil
 		}
 		i := m.overview.WebsiteIndex(m.focus)
-		cols := overview.WebsiteColumns(m.websiteListInnerWidth())
-		rowHeight := 2
-		if m.overviewFrame().WebsiteProxyAvailable() {
-			rowHeight++
-		}
-		page := max(1, m.websiteList.viewport.Height()/rowHeight) * cols
+		cols := overview.WebsiteListColumns(m.websiteListInnerWidth(), len(m.overview.Sites()))
+		page := max(1, m.websiteList.viewport.Height()/overview.WebsiteRowStep) * cols
 		switch key {
 		case "left":
 			i--
@@ -110,7 +100,12 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 		case "up":
 			i -= cols
 		case "down":
-			i += cols
+			// Enter the first row at its first site from either footer action.
+			if i < 0 {
+				i = 0
+			} else {
+				i += cols
+			}
 		case "pgup":
 			i -= page
 		case "pgdown":
@@ -134,7 +129,7 @@ func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 	if !layout.Overlap(list.gridBounds, layout.Region{X: w.X, Y: w.Y, W: 1, H: 1}) {
 		return
 	}
-	step := 3
+	step := overview.WebsiteRowStep
 	switch w.Button {
 	case tea.MouseWheelUp:
 		step = -step
@@ -158,6 +153,7 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	inner := m.websiteListInnerWidth()
 	o := m.navigationOptions()
 	o.Dim = false
+	o.pointerFocus = m.dialogPointer
 	body := o.overviewView(dashboardGeometry(o)).WebsiteList(inner, modalBackground)
 	allID := ""
 	if o.overviewView(dashboardGeometry(o)).ShowTestAll() {
@@ -178,8 +174,8 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	if list.reveal {
 		for _, hit := range body.Targets {
 			if hit.ID == m.focus {
-				if hit.Y-1 < v.YOffset() {
-					v.SetYOffset(hit.Y - 1)
+				if hit.Y < v.YOffset() {
+					v.SetYOffset(hit.Y)
 				}
 				if hit.Y >= v.YOffset()+v.Height() {
 					v.SetYOffset(hit.Y - v.Height() + 1)
@@ -206,11 +202,11 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	surface.Divider(footerY - 1)
 	hits = append(hits, surface.PutBlock(components.DialogPadding, footerY, footer)...)
 	if !v.AtBottom() || !v.AtTop() {
-		marker := "↕"
+		marker := components.IconScrollBoth
 		if v.AtBottom() {
-			marker = "↑"
+			marker = components.IconScrollUp
 		} else if v.AtTop() {
-			marker = "↓"
+			marker = components.IconScrollDown
 		}
 		surface.Put(inner+components.DialogPadding-ansi.StringWidth(marker), footerY-1, theme.Render(marker, theme.Muted, modalBackground, false))
 	}

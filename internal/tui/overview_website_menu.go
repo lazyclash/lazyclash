@@ -29,6 +29,7 @@ func (m *Model) openWebsiteMenuAt(x, y int) {
 		if strings.HasPrefix(target.ID, overview.WebsiteDragPrefix) &&
 			layout.Overlap(target, layout.Region{X: x, Y: y, W: 1, H: 1}) {
 			m.openWebsiteMenu(target)
+			m.rememberWebsiteClick(m.focus)
 			return
 		}
 	}

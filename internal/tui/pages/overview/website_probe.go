@@ -2,29 +2,18 @@ package overview
 
 import (
 	"context"
+	"errors"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 const maxActiveWebsiteTests = 3
 
 func WebsiteActionID(site preferences.Website) string { return "website.site." + site.URL }
-
-func WebsiteColumns(inner int) int {
-	switch {
-	case inner >= 62:
-		return 3
-	case inner >= 40:
-		return 2
-	default:
-		return 1
-	}
-}
-
-func WebsiteCapacity(inner int) int { return 2 * WebsiteColumns(inner) }
 
 type websiteTests struct {
 	rows    map[string]websiteTestRow // keyed by normalized URL
@@ -39,9 +28,14 @@ type websiteTestRow struct {
 	batch   bool // this pending probe belongs to the current test-all run
 	result  netprobe.WebsiteResult
 	err     error
+	history components.LatencyHistory
 }
 
 func (r websiteTestRow) pending() bool { return r.queued || r.cancel != nil }
+
+func (r websiteTestRow) millis() int {
+	return int(max(1, r.result.Duration.Milliseconds()))
+}
 
 type WebsiteTestResult struct {
 	url     string
@@ -91,7 +85,7 @@ func (m *Model) TestWebsites(ctx context.Context, test func(context.Context, pre
 		if all || target == WebsiteActionID(site) {
 			row := s.rows[site.URL]
 			if !row.pending() {
-				row = websiteTestRow{queued: true}
+				row = websiteTestRow{queued: true, history: row.history}
 			}
 			row.batch = row.batch || all
 			s.rows[site.URL] = row
@@ -134,7 +128,18 @@ func (m *Model) AcceptWebsiteTest(ctx context.Context, test func(context.Context
 	row := s.rows[msg.url]
 	if row.cancel != nil && row.request == msg.request {
 		row.cancel()
-		s.rows[msg.url] = websiteTestRow{result: msg.result, err: msg.err}
+		row = websiteTestRow{result: msg.result, err: msg.err, history: row.history}
+		switch {
+		case errors.Is(row.err, context.Canceled):
+			// A canceled request did not measure the site.
+		case row.result.StatusCode > 0:
+			row.history.Add(row.millis())
+		case errors.Is(row.err, context.DeadlineExceeded):
+			row.history.AddTimeout()
+		case row.err != nil:
+			row.history.Add(0)
+		}
+		s.rows[msg.url] = row
 	}
 	// A removed site's canceled request also releases a slot for queued sites.
 	return m.nextWebsiteTests(ctx, test)

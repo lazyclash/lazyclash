@@ -3,22 +3,33 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
+
+func (m *Model) rememberWebsiteClick(id string) {
+	if m.form == "website-list" {
+		m.dialogPointer = components.PointerFocus(id)
+	} else {
+		m.pagePointer = components.PointerFocus(id)
+	}
+}
 
 func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.form == "website-list" {
 		return false, nil
 	}
-	width := m.websiteCardInnerWidth()
+	count := len(m.overview.Sites())
+	columns := overview.WebsitePreviewColumns(m.websiteCardInnerWidth(), count)
 	if m.form == "website-list" {
-		width = m.websiteListInnerWidth()
+		columns = overview.WebsiteListColumns(m.websiteListInnerWidth(), count)
 	}
 	p := event.Mouse()
-	result := m.overview.DragMouse(event, m.dragHit(p.X, p.Y).ID, overview.WebsiteColumns(width), m.websiteInteractionsAvailable() && !m.menu.IsOpen())
+	result := m.overview.DragMouse(event, m.dragHit(p.X, p.Y).ID, columns, m.websiteInteractionsAvailable() && !m.menu.IsOpen())
 	if result.Focus != "" {
 		m.tooltip.dismiss()
 		m.hover, m.focus = "", result.Focus
+		m.rememberWebsiteClick(result.Focus)
 	}
 	if result.Release {
 		m.hover = result.Hover

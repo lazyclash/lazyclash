@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -18,10 +20,7 @@ func overviewIPCard(o View, width int) cardBlock {
 	inner := overviewInnerWidth(width)
 	available := !o.StateUnavailable && ProxyAvailable(o.Snapshot)
 	state := o.ipInfo
-	info := state.info
-	var updated string
-	var notice string
-	var fields []overviewField
+	var updated, notice string
 	switch {
 	case !available:
 		message := tr("dashboard.ip.unavailable")
@@ -30,20 +29,8 @@ func overviewIPCard(o View, width int) cardBlock {
 		}
 		notice = theme.Render(message, theme.Muted, theme.Panel, o.Dim)
 	case state.failed && !state.loading:
-		notice = theme.Render(tr("dashboard.ip.failed"), theme.Warning, theme.Panel, o.Dim)
-	case info.IP != "":
-		var location []string
-		for _, part := range []string{info.Country, info.Region, info.City} {
-			if part != "" && !slices.Contains(location, part) {
-				location = append(location, part)
-			}
-		}
-		fields = []overviewField{
-			{label: tr("dashboard.ip.address"), value: info.IP, color: theme.OverviewAddressColor},
-			{label: tr("dashboard.ip.location"), value: cmp.Or(strings.Join(location, " · "), "—")},
-			{label: tr("dashboard.ip.isp"), value: cmp.Or(info.ISP, "—")},
-			{label: tr("dashboard.ip.asn"), value: cmp.Or(info.ASN, "—")},
-		}
+		notice = theme.Render(tr("dashboard.ip.failed", netprobe.IPInfoHost), theme.Warning, theme.Panel, o.Dim)
+	case state.info.IP != "":
 		if !state.failed {
 			updated = profileview.Age(state.checkedAt, o.Now, o.Locale)
 		}
@@ -52,8 +39,9 @@ func overviewIPCard(o View, width int) cardBlock {
 	default:
 		notice = theme.Render(tr("dashboard.ip.waiting"), theme.Muted, theme.Panel, o.Dim)
 	}
-	refresh := overviewControlButton{id: "ip.refresh", label: "↻", enabled: available && !o.Busy}
-	if available && state.loading {
+	refresh := overviewControlButton{id: "ip.refresh", label: components.IconRefresh, enabled: available && !o.Busy}
+	spinning := available && state.loading
+	if spinning {
 		refresh.label = theme.Render(o.probeFrame(), theme.ProxyNodeEmphasizedBlue, theme.Panel, o.Dim)
 		// Preserve the focus of a manually refreshed card while its request finishes.
 		refresh.enabled = refresh.enabled && o.Focus == refresh.id
@@ -61,37 +49,136 @@ func overviewIPCard(o View, width int) cardBlock {
 	}
 	heading := overviewIPHeading(o, inner, updated, refresh)
 	for i, hit := range heading.Targets {
-		if hit.ID == refresh.id && refresh.label == "↻" {
+		if hit.ID == refresh.id && !spinning {
 			heading.Targets[i] = hit.WithTooltip("header.refresh")
 		}
 	}
 	if notice != "" {
 		return overviewEmptyPanel(o, width, heading, overviewTextBlock([]string{notice}, inner), 1)
 	}
-	columns := 1
-	if width >= 44 {
-		columns = 2
+	return overviewPanel(o, width, heading, overviewIPDetails(o, inner), nil)
+}
+
+func overviewIPDetails(o View, width int) layout.Block {
+	const (
+		gap      = 2
+		minField = 8  // "Location" is the longest caption.
+		halfIPv6 = 20 // Four complete hextets including their colons.
+	)
+	info, tr := o.ipInfo.info, o.Locale.T
+	ip := layout.Clean(info.IP)
+	family := "IPv4"
+	if strings.Contains(ip, ":") {
+		family = "IPv6"
 	}
-	lines := overviewFieldGrid(o, fields, inner, columns)
-	if height := o.overviewPairedBodyHeight(heading); height > 0 && len(lines) > height {
-		// A full-width address fits even unabbreviated IPv6 in the narrowest pair.
-		address := fields[0]
-		lines = []string{theme.Render(address.label, theme.Muted, theme.Panel, o.Dim), layout.Crop(address.styledValue(o), inner)}
-		labelWidth := 0
-		for _, field := range fields[1:] {
-			labelWidth = max(labelWidth, ansi.StringWidth(field.label))
+
+	paired := o.overviewCardHeight > 0
+	columns := width >= 2*minField+gap
+	left, right := width, width
+	if columns {
+		left = (width - gap + 1) / 2
+		if paired {
+			left = min(width-gap-minField, max(halfIPv6, left))
 		}
-		for _, field := range fields[1:] {
-			label := theme.Render(layout.Pad(field.label, labelWidth+2), theme.Muted, theme.Panel, o.Dim)
-			lines = append(lines, label+layout.Crop(field.styledValue(o), inner-labelWidth-2))
+		right = width - gap - left
+	}
+	if len(ip) > left {
+		// Leave the address whole when possible. A full IPv6 address
+		// fits on two balanced lines in even the narrowest pair.
+		ip = ansi.Wrap(ip, min(left, halfIPv6), ":.")
+	}
+	address := ipField(o, left, family, ip, theme.OverviewAddressColor)
+	location := ipLocation(o, right, info, paired)
+	isp := cmp.Or(layout.Clean(info.ISP), "—")
+	var provider string
+	if paired {
+		provider = layout.Crop(isp, left)
+	} else {
+		provider = layout.Wrap(isp, left)
+	}
+	providerField := ipField(o, left, tr("dashboard.ip.isp"), provider, theme.Foreground)
+	if paired && provider != isp {
+		ipDetailTooltip(o, &providerField, left, "ip.isp", isp)
+	}
+	asn := ipField(o, right, tr("dashboard.ip.asn"), layout.Wrap(cmp.Or(layout.Clean(info.ASN), "—"), right), theme.Foreground)
+	if !columns {
+		body := address
+		for _, field := range []layout.Block{location, providerField, asn} {
+			body.Blank()
+			body.Append(field)
+		}
+		return body
+	}
+
+	body := components.Join(gap, address, location)
+	// A second line of address or location takes the spacer, so the
+	// bottom labels stay aligned as results change.
+	if len(body.Lines) == 2 {
+		body.Blank()
+	}
+	body.Append(components.Join(gap, providerField, asn))
+	for i, hit := range body.Targets {
+		body.Targets[i].Tooltip.AvoidAbove = hit.Y
+	}
+	return body
+}
+
+func ipField(o View, width int, label, value, color string) layout.Block {
+	b := layout.Block{Lines: []string{theme.Render(label, theme.Muted, theme.Panel, o.Dim)}}
+	for line := range strings.SplitSeq(value, "\n") {
+		face := lipgloss.NewStyle().Bold(true).Render(line)
+		b.Lines = append(b.Lines, theme.Render(face, color, theme.Panel, o.Dim))
+	}
+	return layout.Center(b, width, len(b.Lines))
+}
+
+func ipLocation(o View, width int, info netprobe.IPInfo, paired bool) layout.Block {
+	var parts []string
+	for _, part := range []string{info.Country, info.Region, info.City} {
+		part = layout.Clean(part)
+		if part != "" && !slices.Contains(parts, part) {
+			parts = append(parts, part)
 		}
 	}
-	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
+	full := cmp.Or(strings.Join(parts, " · "), "—")
+	value := full
+	if ansi.StringWidth(value) > width {
+		if paired && len(parts) == 3 {
+			parts = []string{parts[0], parts[2]}
+		}
+		for i, part := range parts {
+			if paired {
+				parts[i] = layout.Crop(part, width)
+			} else {
+				parts[i] = layout.Wrap(part, width)
+			}
+		}
+		value = strings.Join(parts, "\n")
+	}
+	field := ipField(o, width, o.Locale.T("dashboard.ip.location"), value, theme.Foreground)
+	if paired && strings.Join(parts, " · ") != full && len(parts) > 0 {
+		ipDetailTooltip(o, &field, width, "ip.location", full)
+	}
+	return field
+}
+
+func ipDetailTooltip(o View, field *layout.Block, width int, id, full string) {
+	if !o.Tooltips {
+		return
+	}
+	w := 0
+	for _, line := range field.Lines[1:] {
+		w = max(w, ansi.StringWidth(strings.TrimSpace(ansi.Strip(line))))
+	}
+	tip := layout.Tooltip{Owner: id, Text: full}
+	field.Targets = append(field.Targets, layout.Region{
+		ID: tip.ID(), X: (width - w) / 2, Y: 1, W: w, H: len(field.Lines) - 1, Tooltip: tip,
+	})
 }
 
 func overviewIPHeading(o View, width int, updated string, refresh overviewControlButton) layout.Block {
 	title := overviewHeading(o, o.Locale.T("dashboard.overview.ipInfo"))
-	face := overviewButton(o, refresh, components.ButtonCardIcon)
+	face := overviewButton(o, refresh, components.ButtonIcon)
 	id := ""
 	if refresh.enabled {
 		id = refresh.id

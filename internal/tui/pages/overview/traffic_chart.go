@@ -157,7 +157,7 @@ func trafficChartRows(o View, g trafficChartGeometry, cells []trafficChartCell) 
 	for _, tick := range ticks {
 		y := g.rateY(tick.value)
 		labels[y/4] = tick.label
-		grid[y/4] |= trafficChartDotBits(y%4, 0) | trafficChartDotBits(y%4, 1)
+		grid[y/4] |= layout.BrailleBit(0, y) | layout.BrailleBit(1, y)
 	}
 	rows := make([]string, g.height+1)
 	hasCurve := false
@@ -204,12 +204,14 @@ func trafficChartRows(o View, g trafficChartGeometry, cells []trafficChartCell) 
 		flush()
 		rows[row] = line.String()
 	}
-	// Use the blank row just above the middle grid line, leaving all ticks intact.
-	if row := g.rateY(g.scale.maximum/2)/4 - 1; !hasCurve && row > 0 {
+	// In a two- or three-row plot the message shares the top grid line.
+	// Keep both axes and the surrounding grid intact.
+	if row := g.rateY(g.scale.maximum/2)/4 - 1; !hasCurve && row >= 0 {
 		label := trafficChartEmptyLabel(o, g)
 		if width := ansi.StringWidth(label); width > 0 && width <= g.columns {
 			left := g.axis + (g.columns-width)/2
-			rows[row] = theme.Render(layout.Pad(strings.Repeat(" ", left)+label, g.axis+g.columns), theme.Muted, theme.Panel, o.Dim)
+			rows[row] = ansi.Cut(rows[row], 0, left) + theme.Render(label, theme.Muted, theme.Panel, o.Dim) +
+				ansi.Cut(rows[row], left+width, g.axis+g.columns)
 		}
 	}
 	nowLabel := o.Locale.T("dashboard.overview.trafficNow")
@@ -221,48 +223,22 @@ func trafficChartRows(o View, g trafficChartGeometry, cells []trafficChartCell) 
 	return rows
 }
 
-func trafficChartDotBits(y, x int) uint8 {
-	bits := [4][2]uint8{{1, 8}, {2, 16}, {4, 32}, {64, 128}}
-	return bits[y][x]
-}
-
 func trafficChartDot(cells []trafficChartCell, columns, rows, x, y int, upload bool) {
 	if x < 0 || x >= columns*2 || y < 0 || y >= rows*4 {
 		return
 	}
 	cell := &cells[(y/4)*columns+x/2]
 	if upload {
-		cell.up |= trafficChartDotBits(y%4, x%2)
+		cell.up |= layout.BrailleBit(x, y)
 	} else {
-		cell.down |= trafficChartDotBits(y%4, x%2)
+		cell.down |= layout.BrailleBit(x, y)
 	}
 }
 
 func trafficChartStroke(cells []trafficChartCell, columns, rows, x, y, endX, endY int, upload bool) {
-	dx, dy := int(math.Abs(float64(endX-x))), -int(math.Abs(float64(endY-y)))
-	sx, sy := -1, -1
-	if x < endX {
-		sx = 1
-	}
-	if y < endY {
-		sy = 1
-	}
-	err := dx + dy
-	for {
+	layout.RasterLine(x, y, endX, endY, func(x, y int) {
 		trafficChartDot(cells, columns, rows, x, y, upload)
-		if x == endX && y == endY {
-			return
-		}
-		twice := 2 * err
-		if twice >= dy {
-			err += dy
-			x += sx
-		}
-		if twice <= dx {
-			err += dx
-			y += sy
-		}
-	}
+	})
 }
 
 func trafficChartTicks(width int, now string, gaps []bool) string {

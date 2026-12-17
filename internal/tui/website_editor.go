@@ -9,13 +9,15 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 type websiteEditorState struct {
 	address, name textinput.Model
 	original      preferences.Website
-	err           string
+	err, invalid  string
 	canceled      bool
 }
 
@@ -28,7 +30,6 @@ type websiteListSavedMsg struct {
 func (m *Model) beginWebsiteEdit(original preferences.Website) tea.Cmd {
 	e := websiteEditorState{original: original, address: textinput.New(), name: textinput.New()}
 	e.address.Placeholder = "example.com"
-	e.name.Placeholder = m.tr("websiteEditor.hostname")
 	e.address.SetValue(original.URL)
 	e.name.SetValue(original.Name)
 	m.websiteEditor, m.form, m.hover = e, "website-editor", ""
@@ -79,7 +80,7 @@ func (m *Model) updateWebsiteEditorInput(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	*input, cmd = input.Update(msg)
 	if before != input.Value() {
-		m.websiteEditor.err, m.websiteEditor.canceled = "", false
+		m.websiteEditor.err, m.websiteEditor.invalid, m.websiteEditor.canceled = "", "", false
 	}
 	return cmd
 }
@@ -100,16 +101,11 @@ func (m *Model) websiteEditorKey(key tea.KeyPressMsg) tea.Cmd {
 	switch key.String() {
 	case "tab", "shift+tab":
 		controls := []string{"websiteEditor.address", "websiteEditor.name", "websiteEditor.cancel", "websiteEditor.save"}
-		i := slices.Index(controls, m.focus)
-		delta := 1
-		if key.String() == "shift+tab" {
-			delta = -1
-		}
-		return m.focusWebsiteEditor(controls[(i+len(controls)+delta)%len(controls)])
+		return m.focusWebsiteEditor(components.NextFocus(controls, m.focus, key.String() == "shift+tab"))
 	case "enter":
 		if m.focus == "websiteEditor.address" {
 			if strings.TrimSpace(m.websiteEditor.address.Value()) == "" {
-				m.websiteEditor.err = m.tr("websiteEditor.required")
+				m.websiteEditor.err, m.websiteEditor.invalid = m.tr("websiteEditor.required"), "websiteEditor.address"
 				return nil
 			}
 			return m.focusWebsiteEditor("websiteEditor.name")
@@ -130,7 +126,7 @@ func (m *Model) websiteEditorAction(id string) tea.Cmd {
 		cmd := m.focusWebsiteEditor(field)
 		if input := m.websiteEditorInput(); input != nil {
 			input.Reset()
-			m.websiteEditor.err, m.websiteEditor.canceled = "", false
+			m.websiteEditor.err, m.websiteEditor.invalid, m.websiteEditor.canceled = "", "", false
 		}
 		return cmd
 	}
@@ -145,12 +141,12 @@ func (m *Model) websiteEditorAction(id string) tea.Cmd {
 		original := e.original
 		site := e.draft()
 		if site.URL == "" {
-			e.err = m.tr("websiteEditor.required")
+			e.err, e.invalid = m.tr("websiteEditor.required"), "websiteEditor.address"
 			return m.focusWebsiteEditor("websiteEditor.address")
 		}
 		ctx := m.newJob("website-editor")
 		list, request := m.websites, m.id
-		e.err, e.canceled = "", false
+		e.err, e.invalid, e.canceled = "", "", false
 		return func() tea.Msg {
 			var sites []preferences.Website
 			var err error
@@ -193,6 +189,17 @@ func (m *Model) acceptWebsiteList(msg websiteListSavedMsg) tea.Cmd {
 		m.websiteEditor.canceled = true
 	default:
 		m.websiteEditor.err = m.localizeError(msg.err)
+		if issue, ok := errors.AsType[*diagnostic.Error](msg.err); ok {
+			switch issue.Code {
+			case "diagnostic.website.url":
+				m.websiteEditor.invalid = "websiteEditor.address"
+			case "diagnostic.website.name":
+				m.websiteEditor.invalid = "websiteEditor.name"
+			}
+		}
+		if m.websiteEditor.invalid != "" && !m.quitting {
+			return m.focusWebsiteEditor(m.websiteEditor.invalid)
+		}
 	}
 	if m.quitting && !m.keyHints.pending {
 		return tea.Quit

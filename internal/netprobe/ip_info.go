@@ -17,7 +17,10 @@ type IPInfo struct {
 	ISP, ASN                  string
 }
 
-const ipInfoEndpoint = "https://ipwho.is/?fields=success,ip,country,region,city,connection.isp,connection.asn"
+// IPInfoHost is the destination whose route determines the observed exit IP.
+const IPInfoHost = "ipwho.is"
+
+const ipInfoEndpoint = "https://" + IPInfoHost + "/?fields=success,ip,country,region,city,connection.isp,connection.asn"
 
 // LookupIPInfo decodes the exit address and network information from ipwho.is.
 func LookupIPInfo(ctx context.Context, client *http.Client) (IPInfo, error) {

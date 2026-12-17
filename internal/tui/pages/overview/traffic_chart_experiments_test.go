@@ -392,7 +392,9 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 				}
 				line(scenario.description, theme.Foreground)
 				line(fmt.Sprintf("Same data / 60s / %dx%d / shared Y 0-2 MiB/s", width, height), theme.Muted)
-				line(theme.Render("↑ 上传", theme.TrafficUploadColor, theme.Panel, false)+"   "+theme.Render("↓ 下载", theme.TrafficDownloadColor, theme.Panel, false), theme.Foreground)
+				up := theme.Render(o.Locale.T("dashboard.overview.upload"), theme.TrafficUploadColor, theme.Panel, false)
+				down := theme.Render(o.Locale.T("dashboard.overview.download"), theme.TrafficDownloadColor, theme.Panel, false)
+				line(up+"   "+down, theme.Foreground)
 				for _, scheme := range schemes {
 					line(scheme.description, theme.Foreground)
 					rows := trafficChartRows(o, g, scheme.cells)

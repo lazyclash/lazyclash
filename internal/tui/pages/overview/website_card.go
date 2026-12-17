@@ -18,9 +18,38 @@ import (
 )
 
 const (
-	WebsiteDragPrefix = "website.drag."
-	websiteDropPrefix = "website.drop."
+	WebsiteDragPrefix   = "website.drag."
+	websiteDropPrefix   = "website.drop."
+	websitePreviewWidth = 2 + len("Cloudflare")
+	websiteColumnGap    = 2
+	websiteInlineWidth  = 20
+	// Leave room for a grip, Cloudflare, a drop arrow, focus and "Timed out".
+	websiteColumnWidth = 2 + 10 + 2 + 1 + 9
+	WebsiteRowStep     = 2 // One site line and one gap for drag feedback.
 )
+
+func WebsiteCapacity(inner int) int {
+	// Keep all four default sites reachable on very small screens.
+	return max(4, 2*WebsitePreviewColumns(inner, 6))
+}
+
+// The scrollable list keeps the name and its reading on one line.
+func WebsiteListColumns(inner, count int) int {
+	if count > 3 && inner >= 2*websiteColumnWidth+websiteColumnGap {
+		return 2
+	}
+	return 1
+}
+
+// The overview puts readings below the site names. Four sites use
+// the same two-by-two grid as the exit IP card.
+func WebsitePreviewColumns(inner, count int) int {
+	columns := min(3, count, (inner+websiteColumnGap)/(websitePreviewWidth+websiteColumnGap))
+	if count == 4 {
+		columns = min(columns, 2)
+	}
+	return max(1, columns)
+}
 
 func WebsiteDragID(site preferences.Website) string {
 	return WebsiteDragPrefix + site.URL
@@ -30,52 +59,87 @@ func overviewWebsiteCard(o View, width int) cardBlock {
 	inner := overviewInnerWidth(width)
 	visible := o.websites[:min(len(o.websites), WebsiteCapacity(inner))]
 	heading := overviewWebsiteHeading(o, inner)
-	grid := o.websiteGrid(visible, inner, theme.Panel)
+	grid := o.websiteGrid(visible, inner, theme.Panel, true)
 	bodyHeight := max(len(grid.Lines), o.overviewPairedBodyHeight(heading))
 	if len(visible) == 0 {
 		return overviewEmptyPanel(o, width, heading, grid, bodyHeight)
 	}
-	var content layout.Block
-	if len(visible) <= WebsiteColumns(inner) {
-		for range (bodyHeight - len(grid.Lines)) / 2 {
-			content.Blank()
-		}
-	}
-	content.Append(grid)
-	for len(content.Lines) < bodyHeight {
-		content.Blank()
+	content := layout.Center(grid, inner, bodyHeight)
+	// An offline notice uses the line between the heading and the sites,
+	// keeping both the names and the neighboring IP card in place.
+	if !o.WebsiteProxyAvailable() {
+		o.compactSummary = true
+		notice := o.websiteNotice(inner, theme.Panel)
+		notice.Append(content)
+		content = notice
 	}
 	card := overviewPanel(o, width, heading, content, nil)
 	o.paintWebsiteDropArrow(&card.Block, width, theme.Panel)
 	return card
 }
 
-func (o View) websiteGrid(sites []preferences.Website, inner int, surface string) layout.Block {
+func (o View) websiteNotice(width int, surface string) layout.Block {
+	message := o.Locale.T("dashboard.ip.unavailable")
+	if _, state := o.coreStatus(); state == "OFF" {
+		message = o.Locale.T("dashboard.website.afterStart")
+	}
+	notice := overviewTextBlock([]string{theme.Render(message, theme.Muted, surface, o.Dim)}, width)
+	return layout.Center(notice, width, len(notice.Lines))
+}
+
+func (o View) websiteGrid(sites []preferences.Website, inner int, surface string, preview bool) layout.Block {
 	if len(sites) == 0 {
 		return overviewTextBlock([]string{theme.Render(o.Locale.T("dashboard.website.empty"), theme.Muted, surface, o.Dim)}, inner)
 	}
 	var content layout.Block
-	if !o.WebsiteProxyAvailable() {
-		message := o.Locale.T("dashboard.ip.unavailable")
-		if _, state := o.coreStatus(); state == "OFF" {
-			message = o.Locale.T("dashboard.website.afterStart")
-		}
-		for _, line := range strings.Split(layout.Wrap(message, inner), "\n") {
-			padding := strings.Repeat(" ", max(0, (inner-ansi.StringWidth(line))/2))
-			content.Lines = append(content.Lines, theme.Render(padding+line, theme.Muted, surface, o.Dim))
+	if !preview && !o.WebsiteProxyAvailable() {
+		content = o.websiteNotice(inner, surface)
+	}
+	cols := WebsiteListColumns(inner, len(sites))
+	valueRow := 0
+	if preview {
+		cols = WebsitePreviewColumns(inner, len(sites))
+		valueRow = 1
+		if len(sites) <= cols {
+			valueRow = 2
 		}
 	}
-	cols := WebsiteColumns(inner)
-	cellWidth := (inner - 2*(cols-1)) / cols
-	for row := range slices.Chunk(sites, cols) {
-		if len(content.Lines) > 0 {
+	space := inner - websiteColumnGap*(cols-1)
+	highlight := !preview && !o.PlainButtons && !o.Monochrome && !o.Busy && !o.websiteDrag.active()
+	previous := make([]string, cols)
+	for i := 0; i < len(sites); i += cols {
+		if i > 0 {
 			content.Blank()
 		}
-		var cells []layout.Block
-		for _, site := range row {
-			cells = append(cells, o.websiteCell(site, cellWidth, surface))
+		cells := make([]layout.Block, cols)
+		for col := range cols {
+			width := (col+1)*space/cols - col*space/cols
+			x := col*space/cols + col*websiteColumnGap
+			background := surface
+			if i+col < len(sites) {
+				site := sites[i+col]
+				if highlight && o.PointerFocus.Keyboard(o.Focus) == WebsiteActionID(site) {
+					background = theme.SelectionBackground
+				}
+				cell := o.websiteCell(site, width, background, valueRow)
+				if background != surface {
+					for y, line := range cell.Lines {
+						cell.Lines[y] = theme.Render(layout.Pad(line, width), theme.Foreground, background, false)
+					}
+				}
+				cells[col] = cell
+			} else {
+				// Keep an incomplete final row aligned with its columns.
+				cells[col].Lines = []string{strings.Repeat(" ", width)}
+			}
+			// Share the gap vertically within this column, never across the gutter.
+			if highlight && i > 0 && (previous[col] != surface || background != surface) {
+				edge := layout.HalfRow(width, previous[col], background, surface)
+				layout.PutRows(content.Lines, x, len(content.Lines)-1, edge, inner)
+			}
+			previous[col] = background
 		}
-		content.Append(components.Join(2, cells...))
+		content.Append(components.Join(websiteColumnGap, cells...))
 	}
 	return content
 }
@@ -87,8 +151,11 @@ func (o View) paintWebsiteDropArrow(card *layout.Block, width int, surface strin
 	}
 	for _, name := range card.Targets {
 		if name.ID == WebsiteDragID(drag.neighbor) {
-			if o.WebsiteProxyAvailable() {
-				name.H = 2 // Include the result row below the name.
+			for _, hit := range card.Targets {
+				if hit.ID == WebsiteActionID(drag.neighbor) {
+					name.H = hit.Y - name.Y + 1
+					break
+				}
 			}
 			components.PaintGridDropArrow(card, width, name, websiteDropPrefix+drag.neighbor.URL, drag.direction, surface, o.Dim)
 			return
@@ -106,27 +173,25 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 	}
 	canTestAll := o.websiteTests.canTestAll(o.websites)
 	all.enabled = o.WebsiteTestsAvailable() && len(o.websites) > 0 && (canTestAll || o.Focus == all.id)
-	// Reserve the overflow action's space even when hidden. Crossing the
-	// two-row limit must not move the neighboring cards on compact terminals.
-	more := overviewControlButton{id: "website.viewAll", label: o.Locale.T("dashboard.website.viewAll"), enabled: !o.Busy}
 	overflow := len(o.websites) > WebsiteCapacity(width)
-	moreFace := overviewButton(o, more, components.ButtonIcon)
+	more := overviewControlButton{id: "website.viewAll", label: o.Locale.T("dashboard.website.viewAll"), enabled: overflow && !o.Busy}
 	iconFace := func(button overviewControlButton) string {
-		options := buttonOptions(button.id, o, false, theme.Panel)
-		options.Kind, options.Width, options.Disabled = components.ButtonInlineIcon, 3, !button.enabled
-		options.TextColor, options.InlineIconHoverColor = theme.Muted, theme.Accent
+		options := o.buttonOptions(button.id, components.ButtonInlineIcon, theme.Panel)
+		options.Width, options.Disabled = 3, !button.enabled
 		options.Busy = button.id == all.id && batchPending
 		return components.Button(" "+button.label, options)
 	}
 	addFace, allFace := iconFace(add), iconFace(all)
-	counted := more
-	counted.label = fmt.Sprintf("%s %d", more.label, len(o.websites))
-	if face := overviewButton(o, counted, components.ButtonIcon); ansi.StringWidth(title+face+addFace+allFace)+2 <= width {
-		moreFace = face
+	var moreFace, counted string
+	if overflow {
+		options := o.buttonOptions(more.id, components.ButtonText, theme.Panel)
+		options.Compact, options.Disabled = true, !more.enabled
+		moreFace = components.Button(more.label, options)
+		counted = components.Button(fmt.Sprintf("%s (%d)", more.label, len(o.websites)), options)
 	}
-	if !overflow {
-		moreFace = strings.Repeat(" ", ansi.StringWidth(moreFace))
-		more.enabled = false
+	room := width - ansi.StringWidth(title+addFace) - 2
+	if overflow && ansi.StringWidth(counted+allFace) <= room {
+		moreFace = counted
 	}
 
 	// Group actions from the right so Add and Test all stay adjacent when wrapping.
@@ -134,7 +199,10 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 		control overviewControlButton
 		face    string
 	}
-	slots := []slot{{more, moreFace}, {add, addFace}, {all, allFace}}
+	slots := []slot{{add, addFace}, {all, allFace}}
+	if overflow {
+		slots = slices.Insert(slots, 0, slot{more, moreFace})
+	}
 	var rows []layout.Block
 	for end := len(slots); end > 0; {
 		start := end - 1
@@ -156,7 +224,7 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 					hit = hit.WithTooltip("dashboard.website.add")
 				}
 				if o.Tooltips && hit.ID == all.id && canTestAll {
-					hit.Tooltip = layout.Tooltip{Owner: all.id, Text: o.Locale.T("dashboard.website.allTooltip"), OnFocus: true}
+					hit = hit.WithTooltip("dashboard.website.all")
 				}
 				row.Targets = append(row.Targets, hit)
 			}
@@ -180,120 +248,153 @@ func (o View) WebsiteProxyAvailable() bool {
 	return !o.StateUnavailable && ProxyAvailable(o.Snapshot)
 }
 
-func (o View) websiteCell(site preferences.Website, width int, background string) layout.Block {
-	dragID := WebsiteDragID(site)
-	id := WebsiteActionID(site)
+// valueRow is zero in the full list and one or two in the overview.
+func (o View) websiteCell(site preferences.Website, width int, background string, valueRow int) layout.Block {
+	dragID, id := WebsiteDragID(site), WebsiteActionID(site)
 	showResult := o.WebsiteProxyAvailable()
+	centered := valueRow > 0
+	if !centered && width < websiteInlineWidth {
+		valueRow = 1
+	}
 	inset := min(2, max(0, (width-1)/2))
-	surface, style := background, lipgloss.NewStyle()
+	nameWidth := width - inset
+	resultWidth := max(7, ansi.StringWidth(o.Locale.T("dashboard.website.timeout")), ansi.StringWidth(o.Locale.T("dashboard.status.failed")))
+	if showResult && valueRow == 0 {
+		nameWidth -= resultWidth + 3 // Drop arrow, space and focus marker.
+	}
 	source := o.websiteDrag.source == site
 	hovered := !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1
 	marker := ""
 	if inset == 2 {
 		marker = components.DragGrip(source, hovered, background, o.Dim)
 	}
-	if !showResult && o.Focus == id && marker == "" && inset > 0 {
+	if !showResult && o.PointerFocus.Keyboard(o.Focus) == id && marker == "" && inset > 0 {
 		marker = theme.Render(components.IconFocus, theme.Focus, background, o.Dim)
 	}
+	surface, style := background, lipgloss.NewStyle()
 	switch {
 	case source:
 		surface, style = theme.SelectionBackground, style.Bold(true)
 	case o.websiteDrag.neighbor == site:
 		surface, style = theme.HoverBackground, style.Underline(true)
 	}
-	name := layout.Crop(layout.Clean(site.Name), max(1, width-2*inset))
-	nameWidth := ansi.StringWidth(name)
-	nameStart := (width - nameWidth) / 2
-	markerStart := nameStart - inset
-	face := strings.Repeat(" ", markerStart) + layout.Pad(marker, inset) + theme.Render(style.Render(name), theme.Foreground, surface, o.Dim)
+	fullName := layout.Clean(site.Name)
+	name := layout.Crop(fullName, max(1, nameWidth))
+	x, nameColor := inset, theme.Foreground
+	if centered {
+		x = max(inset, (width-ansi.StringWidth(name))/2)
+		if showResult && !source && o.websiteDrag.neighbor != site {
+			nameColor = theme.Muted
+		}
+	}
+	face := strings.Repeat(" ", x-inset) + layout.Pad(marker, inset) + theme.Render(style.Render(name), nameColor, surface, o.Dim)
 	b := layout.Block{Lines: []string{layout.Pad(face, width)}}
-	if !o.Busy && nameWidth > 0 {
-		hit := layout.Region{ID: dragID, X: nameStart, W: nameWidth, H: 1}
+	if cells := ansi.StringWidth(name); !o.Busy && cells > 0 {
+		hit := layout.Region{ID: dragID, X: x, W: cells, H: 1}
 		if marker != "" {
-			hit.X, hit.W = markerStart, inset+nameWidth
+			hit.X, hit.W = x-inset, inset+cells
 			if hovered {
 				hit = hit.WithTooltip("dashboard.website.dragName")
 				hit.Tooltip.TextAnchor = image.Rect(0, 0, ansi.StringWidth(marker), 1)
 			}
 		}
+		if o.Tooltips && name != fullName && !o.websiteDrag.active() {
+			hit.Tooltip = layout.Tooltip{Owner: dragID, Text: fullName, TextAnchor: image.Rect(x-hit.X, 0, hit.W, 1)}
+		}
 		b.Targets = append(b.Targets, hit)
 		if !showResult {
-			// Keyboard management follows the name. Mouse presses on it still
-			// use the drag region first, and right-click opens the same menu.
-			b.Targets = append(b.Targets, layout.Region{ID: id, X: nameStart, W: nameWidth, H: 1})
+			// Keyboard management follows the name. Mouse presses still drag.
+			b.Targets = append(b.Targets, layout.Region{ID: id, X: x, W: cells, H: 1})
+		}
+	}
+	// Keep the grid stable while the core stops and starts.
+	if centered || showResult {
+		for range valueRow {
+			b.Blank()
 		}
 	}
 	if !showResult {
 		return b
 	}
 
-	status, color := o.websiteTestStatus(site.URL)
-	focused := o.Focus == id
+	status, color, testIcon := o.websiteTestStatus(site.URL)
 	available := o.WebsiteTestsAvailable()
-	statusBudget := width - 2*inset
-	value := layout.Crop(status, statusBudget)
-	if available && o.Hover == id && value == components.IconTest {
+	if available && o.Hover == id && testIcon {
 		color = theme.Accent
-	} else if !available && !focused && !o.websiteTests.rows[site.URL].pending() {
+	} else if !available && o.Focus != id && !o.websiteTests.rows[site.URL].pending() {
 		color = theme.Disabled
 	}
-	valueWidth := ansi.StringWidth(value)
-	start := (width - valueWidth) / 2
-	focusMarker := ""
-	if focused && start > 0 {
-		// Reserve room for the localized statuses and four-digit probe times.
-		tr := o.Locale.T
-		statusWidth := min(statusBudget, max(4,
-			ansi.StringWidth(tr("dashboard.website.timeout")),
-			ansi.StringWidth(tr("dashboard.status.failed")),
-			ansi.StringWidth(tr("dashboard.status.unavailable"))))
-		focusX := max(0, min(start, (width-statusWidth)/2)-1)
-		focusMarker = strings.Repeat(" ", focusX) + theme.Render(components.IconFocus, theme.Focus, background, o.Dim)
+	if valueRow > 0 {
+		face = ""
 	}
-	line := layout.Pad(focusMarker, start) + theme.Render(value, color, background, o.Dim)
-	b.Lines = append(b.Lines, theme.Render(layout.Pad(line, width), theme.Foreground, background, o.Dim))
+	y := valueRow
+	value := layout.Crop(status, max(1, width-1))
+	valueWidth := ansi.StringWidth(value)
+	start := width - valueWidth
+	focusX := max(0, width-max(valueWidth, resultWidth)-1)
+	if centered {
+		start = min(start, max(1, start/2))
+		focusX = max(0, start-1)
+	}
+	resultHovered := available && o.Hover == id && !o.PlainButtons && !o.Monochrome && !o.Dim && !o.websiteDrag.active()
+	if (centered || resultHovered) && !testIcon && !o.websiteTests.rows[site.URL].pending() {
+		value = lipgloss.NewStyle().Bold(true).Render(value)
+	}
+	if o.PointerFocus.Keyboard(o.Focus) == id && start > 0 {
+		face = layout.Pad(face, focusX) + theme.Render(components.IconFocus, theme.Focus, background, o.Dim)
+	}
+	line := layout.Pad(face, start) + theme.Render(value, color, background, o.Dim)
+	b.Lines[y] = theme.Render(layout.Pad(line, width), theme.Foreground, background, o.Dim)
 	if !o.Busy && valueWidth > 0 {
-		hit := layout.Region{ID: id, X: start, Y: 1, W: valueWidth, H: 1}
-		if value == components.IconTest {
+		hit := layout.Region{ID: id, X: start, Y: y, W: valueWidth, H: 1}
+		row := o.websiteTests.rows[site.URL]
+		if testIcon && value == status {
 			hit = hit.WithTooltip("tooltip.testLatency")
+		} else if !testIcon && available && !row.pending() && !o.websiteDrag.active() && row.history.Len() >= 2 {
+			tr := o.Locale.T
+			hit.Tooltip = layout.Tooltip{Owner: id, AvoidAbove: valueRow, Text: row.history.Tooltip(
+				tr("tooltip.latencyHistory"), tr("dashboard.website.timeout"), tr("dashboard.status.failed"), o.Monochrome, websiteDelayColor,
+			)}
 		}
 		b.Targets = append(b.Targets, hit)
 	}
 	return b
 }
 
-func (o View) websiteTestStatus(site string) (label, foreground string) {
+func websiteDelayColor(ms int) string {
+	switch {
+	case ms <= 0:
+		return theme.Error
+	case ms >= 500:
+		return theme.WebsiteSlowLatency
+	default:
+		return theme.Success
+	}
+}
+
+func (o View) websiteTestStatus(site string) (label, foreground string, testIcon bool) {
 	tr := o.Locale.T
 	row := o.websiteTests.rows[site]
 	switch {
 	case row.queued:
-		return o.probeFrame(), theme.Muted
+		return o.probeFrame(), theme.Muted, false
 	case row.pending():
-		return o.probeFrame(), theme.ProxyNodeEmphasizedBlue
+		return o.probeFrame(), theme.ProxyNodeEmphasizedBlue, false
 	case row.result.StatusCode > 0:
-		ms := max(1, row.result.Duration.Milliseconds())
-		color := theme.Success
-		if ms >= 500 {
-			color = theme.WebsiteSlowLatency
-		}
-		return fmt.Sprint(ms), color
+		ms := row.millis()
+		return fmt.Sprintf("%d ms", ms), websiteDelayColor(ms), false
 	case errors.Is(row.err, context.DeadlineExceeded):
-		return tr("dashboard.website.timeout"), theme.Error
+		return tr("dashboard.website.timeout"), theme.Error, false
 	case row.err != nil:
-		return tr("dashboard.status.failed"), theme.Error
+		return tr("dashboard.status.failed"), theme.Error, false
 	default:
-		return components.IconTest, theme.Muted
+		return components.IconTest, theme.Muted, true
 	}
 }
 
 func (o View) WebsiteList(width int, surface string) layout.Block {
-	b := o.websiteGrid(o.websites, width, surface)
-	if o.websiteDrag.direction != "" {
-		for i, line := range b.Lines {
-			b.Lines[i] = layout.Pad(line, width)
-		}
-		o.paintWebsiteDropArrow(&b, width, surface)
-	}
+	b := o.websiteGrid(o.websites, width, surface, false)
+	o.paintWebsiteDropArrow(&b, width, surface)
 	return b
 }
 

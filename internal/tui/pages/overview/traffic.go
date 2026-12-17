@@ -1,73 +1,124 @@
 package overview
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func overviewTrafficCard(o View, width int) cardBlock {
-	tr := o.Locale.T
-	s := o.Runtime
-	inner := overviewInnerWidth(width)
-	ready := o.RuntimeReceived && s.State == "ready" && s.Error == ""
-	showMetrics := ready || o.Snapshot.Installed && o.Snapshot.Service.Active && s.State != "stopped" && s.State != "uninstalled"
-	plotHeight := 6
-	if width < 76 || o.Height < 24 {
-		plotHeight = 4
+// TrafficRates supplies the overview with the same current sample as
+// the sidebar. A missing rate must not be presented as measured idle traffic.
+func (o View) TrafficRates() (down, up string, ok bool) {
+	last, current := traffic.Latest(&o.Snapshot, &o.Runtime, o.TrafficHistory, o.TrafficNow)
+	if !o.RuntimeReceived || o.StateUnavailable || !current {
+		return "", "", false
 	}
-	title := overviewHeading(o, tr("dashboard.overview.traffic"))
-	_, coreState := o.coreStatus()
-	stopped := coreState == "OFF"
-	if stopped {
-		title += theme.Render("  "+tr("dashboard.status.stopped"), theme.Muted, theme.Panel, o.Dim)
-	}
-	chart := overviewTrafficChart(o, inner, plotHeight)
-	heading := overviewTrafficHeading(o, inner, title, strings.Contains(chart[plotHeight], trafficChartGapMark))
-	if stopped {
-		// Keep the plot and legend in place when the live readings disappear.
-		lines := append([]string{""}, chart...)
-		lines = append(lines, "", overviewTrafficLegend(o), "")
-		return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
-	}
-
-	var lines []string
-	starting := !o.RuntimeReceived && showMetrics && o.Snapshot.ServiceError == "" && o.Snapshot.APIError == ""
-	partial := (s.Traffic != nil || s.Connections != nil || s.Memory != nil) && (s.Traffic == nil || s.Connections == nil || s.Memory == nil)
-	if !ready && !starting || ready && partial {
-		status := runtimeStatus(s, o.RuntimeReceived, o.RuntimePending, o.Snapshot.Installed, o.Locale)
-		lines = append(lines, theme.Render(status, theme.Muted, theme.Panel, o.Dim))
-	}
-	lines = append(lines, chart...)
-	lines = append(lines, "")
-	if showMetrics {
-		lines = append(lines, overviewTrafficReadings(o, ready, inner)...)
-	} else {
-		lines = append(lines, overviewTrafficLegend(o))
-	}
-	if !showMetrics && (!o.Snapshot.Installed || s.State == "stopped" || s.State == "uninstalled") {
-		lines = append(lines, theme.Render(tr("dashboard.traffic.startHint"), theme.Muted, theme.Panel, o.Dim))
-	}
-	for _, issue := range []struct {
-		text  string
-		cause error
-	}{{s.Error, s.Diagnostic}, {s.ConnectionsError, s.ConnectionsDiagnostic}, {s.TrafficError, s.TrafficDiagnostic}, {s.MemoryError, s.MemoryDiagnostic}} {
-		if issue.text != "" {
-			lines = append(lines, theme.Render(layout.Clean(o.Locale.Diagnostic(issue.text, issue.cause)), theme.Error, theme.Panel, o.Dim))
-			break
-		}
-	}
-	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
+	return termtext.Rate(last.Down), termtext.Rate(last.Up), true
 }
 
-func overviewTrafficHeading(o View, inner int, title string, hasGap bool) layout.Block {
+func overviewTrafficCard(o View, width int) cardBlock {
+	tr := o.Locale.T
+	// A foreground start can precede the first heartbeat of the new process.
+	// Keep the history plot, but discard all old live metrics and diagnostics.
+	awaiting := o.RuntimeReceived && o.Snapshot.Service.Active && o.Snapshot.ServiceError == "" &&
+		(o.Runtime.State == "stopped" || o.Runtime.State == "uninstalled" ||
+			o.Runtime.State == "ready" && !traffic.SameProcess(&o.Snapshot, &o.Runtime))
+	if awaiting {
+		o.Runtime, o.RuntimeReceived, o.RuntimePending = app.RuntimeSnapshot{}, false, true
+	}
+	s := o.Runtime
+	_, coreState := o.coreStatus()
+	stopped := coreState == "OFF"
+	available := !o.StateUnavailable && o.Snapshot.ServiceError == ""
+	ready := available && o.RuntimeReceived && s.State == "ready" && s.Error == ""
+	showMetrics := !stopped && (ready || o.Snapshot.Installed && o.Snapshot.Service.Active && s.State != "stopped" && s.State != "uninstalled")
+	starting := !o.RuntimeReceived && showMetrics && o.Snapshot.APIError == ""
+	var status string
+	switch {
+	case stopped:
+		status = tr("dashboard.status.stopped")
+	case !available:
+		status = tr("dashboard.status.unavailable")
+	case awaiting && len(o.TrafficHistory) != 0:
+		status = tr("dashboard.overview.trafficWaiting")
+	case s.State == "ready" && s.Error != "":
+		status = tr("runtime.status.api_unavailable")
+	case !ready && !starting:
+		status = runtimeStatus(s, o.RuntimeReceived, o.RuntimePending, o.Snapshot.Installed, o.Locale)
+	}
+
+	inner := overviewInnerWidth(width)
+	var notices []string
+	if !stopped && available {
+		if !showMetrics && (!o.Snapshot.Installed || s.State == "stopped" || s.State == "uninstalled") {
+			notices = append(notices, theme.Render(tr("dashboard.traffic.startHint"), theme.Muted, theme.Panel, o.Dim))
+		}
+		for _, issue := range []struct {
+			text  string
+			cause error
+		}{{s.Error, s.Diagnostic}, {s.ConnectionsError, s.ConnectionsDiagnostic}, {s.TrafficError, s.TrafficDiagnostic}, {s.MemoryError, s.MemoryDiagnostic}} {
+			if issue.text != "" {
+				notices = append(notices, theme.Render(layout.Clean(o.Locale.Diagnostic(issue.text, issue.cause)), theme.Error, theme.Panel, o.Dim))
+				break
+			}
+		}
+	}
+	notes := overviewTextBlock(notices, inner)
+	heading := overviewTrafficHeading(o, inner, status, false)
+	budget, height := trafficCardSize(o, width)
+	// Reserve both panel edges and the time axis before sizing the readings.
+	fixedRows := 3 + len(heading.Lines) + len(notes.Lines)
+	fields := o.trafficReadings(ready && showMetrics).fields(o)
+	readings := fields.lines(o, width, fixedRows+height)
+	// Only a very short, narrow viewport can still overflow after going inline.
+	if showMetrics && o.ViewportHeight > 0 {
+		height = min(height, max(2, o.ViewportHeight-fixedRows-len(readings)))
+	}
+	lines := overviewTrafficChart(o, inner, height)
+	if strings.Contains(lines[height], trafficChartGapMark) {
+		// The key is optional and never adds a row.
+		heading = overviewTrafficHeading(o, inner, status, true)
+	}
+	// Reserve the same plot position when the legend replaces live readings.
+	space := budget - fixedRows - height - len(readings)
+	o.compactSummary = budget > 0 && space < 2
+	if budget == 0 || space >= 1 {
+		lines = append(lines, "")
+	}
+	if showMetrics {
+		lines = append(lines, readings...)
+	} else {
+		lines = append(lines, fields.up.label+"   "+fields.down.label)
+	}
+	body := overviewTextBlock(lines, inner)
+	body.Append(notes)
+	return overviewPanel(o, width, heading, body, nil)
+}
+
+func overviewTrafficHeading(o View, inner int, status string, hasGap bool) layout.Block {
+	title := overviewHeading(o, o.Locale.T("dashboard.traffic.title"))
 	window := o.Locale.T("dashboard.overview.historyWindow")
+	// The three sources arrive independently. A missing reading already has
+	// a dash, so never push the graph down for this extra annotation.
+	s := o.Runtime
+	if status == "" && o.RuntimeReceived && s.State == "ready" &&
+		(s.Traffic != nil || s.Connections != nil || s.Memory != nil) &&
+		(s.Traffic == nil || s.Connections == nil || s.Memory == nil) {
+		partial := o.Locale.T("runtime.status.partial")
+		if ansi.StringWidth(title)+ansi.StringWidth(partial)+ansi.StringWidth(window)+4 <= inner {
+			status = partial
+		}
+	}
+	if status != "" {
+		title += theme.Render("  "+status, theme.Muted, theme.Panel, o.Dim)
+	}
 	if hasGap {
 		withKey := trafficChartGapMark + " " + o.Locale.T("dashboard.overview.trafficGap") + "   " + window
 		if ansi.StringWidth(title)+2+ansi.StringWidth(withKey) <= inner {
@@ -81,70 +132,30 @@ func overviewTrafficHeading(o View, inner int, title string, hasGap bool) layout
 	return overviewLabelSlot(o, inner, title, stamp, "", true)
 }
 
-func overviewTrafficLegend(o View) string {
-	return theme.Render(o.Locale.T("dashboard.overview.upload"), theme.TrafficUploadColor, theme.Panel, o.Dim) + "   " +
-		theme.Render(o.Locale.T("dashboard.overview.download"), theme.TrafficDownloadColor, theme.Panel, o.Dim)
+type trafficReadings struct {
+	up, down, totalUp, totalDown, connections, memory string
 }
 
-func overviewTrafficReadings(o View, ready bool, width int) []string {
-	tr := o.Locale.T
+func (o View) trafficReadings(ready bool) trafficReadings {
+	r := trafficReadings{"—", "—", "—", "—", "—", "—"}
+	if !ready {
+		return r
+	}
 	s := o.Runtime
-	up, down, connections, totalUp, totalDown, memory := "--", "--", "--", "--", "--", "--"
-	if ready && s.Traffic != nil && s.TrafficError == "" {
-		up, down = termtext.Rate(s.Traffic.Up), termtext.Rate(s.Traffic.Down)
-		totalUp, totalDown = termtext.Bytes(s.Traffic.UpTotal), termtext.Bytes(s.Traffic.DownTotal)
-	}
-	if ready && s.Connections != nil && s.ConnectionsError == "" {
-		connections = fmt.Sprint(len(s.Connections.Connections))
-	}
-	if ready && s.Memory != nil && s.MemoryError == "" {
-		memory = termtext.Bytes(*s.Memory)
-	}
-	groups := []struct {
-		label, value, color, detail, detailValue string
-		reservedValueWidth                       int
-	}{
-		{tr("dashboard.overview.upload"), up, theme.TrafficUploadColor, tr("dashboard.overview.totalUpload"), totalUp, len("1024.0 KiB/s")},
-		{tr("dashboard.overview.download"), down, theme.TrafficDownloadColor, tr("dashboard.overview.totalDownload"), totalDown, len("1024.0 KiB/s")},
-		{tr("dashboard.field.connections"), connections, theme.Muted, tr("dashboard.field.coreMemory"), memory, len("1024.0 MiB")},
-	}
-
-	// Reserve space for typical rate and total units so a new sample does not
-	// move a group to another row as its readout grows or shrinks.
-	minWidth := 0
-	for _, g := range groups {
-		labelWidth := max(ansi.StringWidth(g.label), ansi.StringWidth(g.detail))
-		valueWidth := max(g.reservedValueWidth, len(g.value), len(g.detailValue))
-		minWidth = max(minWidth, labelWidth+2+valueWidth)
-	}
-	columns := min(len(groups), max(1, (width+2)/(minWidth+2)))
-	cellWidth := (width - 2*(columns-1)) / columns
-	pair := func(label, value string, labelWidth int) []string {
-		if ansi.StringWidth(label)+2+ansi.StringWidth(value) <= cellWidth {
-			return []string{layout.Pad(label, min(labelWidth, cellWidth-2-ansi.StringWidth(value))) + "  " + value}
+	if s.Traffic != nil && s.TrafficError == "" {
+		if len(o.TrafficHistory) == 0 {
+			// A complete one-shot sample can precede the streaming history.
+			r.up, r.down = termtext.Rate(s.Traffic.Up), termtext.Rate(s.Traffic.Down)
+		} else if down, up, current := o.TrafficRates(); current {
+			r.down, r.up = down, up
 		}
-		return append(strings.Split(layout.Wrap(label, cellWidth), "\n"), strings.Split(layout.Wrap(value, cellWidth), "\n")...)
+		r.totalUp, r.totalDown = termtext.Bytes(s.Traffic.UpTotal), termtext.Bytes(s.Traffic.DownTotal)
 	}
-	var rows []string
-	for start := 0; start < len(groups); start += columns {
-		var cells [][]string
-		for _, g := range groups[start:min(start+columns, len(groups))] {
-			current := theme.Render(lipgloss.NewStyle().Bold(true).Render(g.value), theme.Foreground, theme.Panel, o.Dim)
-			labelWidth := max(ansi.StringWidth(g.label), ansi.StringWidth(g.detail))
-			cell := pair(theme.Render(g.label, g.color, theme.Panel, o.Dim), current, labelWidth)
-			if columns == len(groups) && o.Height >= 24 {
-				cell = append(cell, "")
-			}
-			cell = append(cell, pair(theme.Render(g.detail, theme.Muted, theme.Panel, o.Dim), theme.Render(g.detailValue, theme.Muted, theme.Panel, o.Dim), labelWidth)...)
-			cells = append(cells, cell)
-		}
-		if start > 0 {
-			rows = append(rows, "")
-			if o.Height >= 24 {
-				rows = append(rows, "")
-			}
-		}
-		rows = append(rows, overviewFieldRow(cells, cellWidth, theme.Render("  ", theme.Foreground, theme.Panel, o.Dim))...)
+	if s.Connections != nil && s.ConnectionsError == "" {
+		r.connections = strconv.Itoa(len(s.Connections.Connections))
 	}
-	return rows
+	if s.Memory != nil && s.MemoryError == "" {
+		r.memory = termtext.Bytes(*s.Memory)
+	}
+	return r
 }

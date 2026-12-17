@@ -184,7 +184,7 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 			var cmd tea.Cmd
 			m, cmd = update(m, special(tea.KeyEnter))
 			m = finishWebsiteAction(t, m, cmd)
-			if calls != 1 || len(m.overview.Sites()) != 3 || m.overview.Sites()[2] != changed || m.form != "website-list" || m.focus != overview.WebsiteActionID(changed) || !hasAction(m.targets, m.focus) {
+			if calls != 1 || len(m.overview.Sites()) != 3 || m.overview.Sites()[2] != changed || m.form != "" || m.focus != overview.WebsiteActionID(changed) || !hasAction(m.targets, m.focus) {
 				t.Fatal("edit did not focus the published website at its current position")
 			}
 		}
@@ -250,6 +250,38 @@ func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 		}
 		if !committed && (m.form != "website-editor" || m.websiteEditor.address.Value() != added.URL || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.notSaved"))) {
 			t.Fatal("cancellation lost the draft or failed to acknowledge it")
+		}
+	}
+}
+
+func TestWebsiteEditorKeepsRulesAndFieldErrorsLocal(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+		m.locale, m.width, m.height = i18n.New(lang), 80, 24
+		m.beginWebsiteEdit(preferences.Website{})
+		m.layout()
+		m, _ = update(m, special(tea.KeyF1))
+		if m.tooltip.bounds.W == 0 || m.focus != "websiteEditor.address" {
+			t.Fatal("no help for the site address")
+		}
+		m, _ = update(m, special(tea.KeyEsc))
+		m, _ = update(m, special(tea.KeyEnter))
+		field := findTarget(t, m, "websiteEditor.address")
+		if row := strings.Split(ansi.Strip(m.screen), "\n")[field.Y+field.H]; !strings.Contains(row, m.tr("websiteEditor.required")) {
+			t.Fatalf("missing address error: %s", row)
+		}
+		m, _ = update(m, tea.PasteMsg{Content: "example.invalid"})
+		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, tea.PasteMsg{Content: "Example"})
+		for _, size := range [][2]int{{80, 24}, {32, 14}, {24, 11}} {
+			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			assertCanvas(t, m.screen, m.width, m.height)
+			for _, key := range []string{"websiteEditor.format", "websiteEditor.hostname"} {
+				if !strings.Contains(ansi.Strip(m.screen), m.tr(key)) {
+					t.Fatalf("%v missing %s after typing", size, key)
+				}
+			}
+			findTarget(t, m, "websiteEditor.save")
 		}
 	}
 }

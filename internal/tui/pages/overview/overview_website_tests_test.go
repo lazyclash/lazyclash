@@ -26,48 +26,56 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 		return netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
 	}
 	var m Model
-	m.SetSites(preferences.DefaultWebsites())
+	sites := preferences.DefaultWebsites()
+	m.SetSites(sites)
 	testTarget := func(id string) tea.Cmd {
 		cmd, _ := m.TestWebsites(t.Context(), test, id)
 		return cmd
 	}
 	accept := func(result WebsiteTestResult) tea.Cmd { return m.AcceptWebsiteTest(t.Context(), test, result) }
-	github := testTarget(WebsiteActionID(preferences.DefaultWebsites()[0]))
+	github := testTarget(WebsiteActionID(sites[0]))
 	all := testTarget("website.all")
-	if github == nil || all == nil || testTarget(WebsiteActionID(preferences.DefaultWebsites()[0])) != nil || testTarget("website.all") != nil {
+	if github == nil || all == nil || testTarget(WebsiteActionID(sites[0])) != nil || testTarget("website.all") != nil {
 		t.Fatal("expected an independent GitHub request and a nonblocking batch for the remaining websites")
 	}
 	cmds := all().(tea.BatchMsg)
 	if len(cmds) != 2 {
 		t.Fatalf("batch issued %d new requests, want 2", len(cmds))
 	}
-	accept(cmds[1]().(WebsiteTestResult))
-	cloudflare := m.websiteTests.rows[preferences.DefaultWebsites()[2].URL]
+	if !m.websiteTests.rows[sites[3].URL].queued {
+		t.Fatal("the fourth website should wait for a free slot")
+	}
+	bilibili := accept(cmds[1]().(WebsiteTestResult))
+	if bilibili == nil || m.websiteTests.rows[sites[3].URL].queued {
+		t.Fatal("a timeout should release its slot to the fourth website")
+	}
+	cloudflare := m.websiteTests.rows[sites[2].URL]
 	if cloudflare.pending() || !errors.Is(cloudflare.err, context.DeadlineExceeded) ||
-		!m.websiteTests.rows[preferences.DefaultWebsites()[0].URL].pending() || testTarget("website.all") != nil {
+		!m.websiteTests.rows[sites[0].URL].pending() || testTarget("website.all") != nil {
 		t.Fatal("a timeout should update just its own row while the batch is running")
 	}
-	retest := testTarget(WebsiteActionID(preferences.DefaultWebsites()[2]))
 	accept(github().(WebsiteTestResult))
+	retest := testTarget(WebsiteActionID(sites[2]))
+	accept(bilibili().(WebsiteTestResult))
 	accept(cmds[0]().(WebsiteTestResult))
 	if retest == nil || m.websiteTests.batchPending() || !m.WebsiteTestsPending() {
 		t.Fatal("the independent retest should outlast the completed batch")
 	}
 	accept(retest().(WebsiteTestResult))
-	for _, site := range preferences.DefaultWebsites() {
+	for _, site := range sites {
 		row := m.websiteTests.rows[site.URL]
 		wantCalls := 1
 		if site.Name == "Cloudflare" {
 			wantCalls = 2
 		}
-		if calls[site.Name] != wantCalls || row.pending() {
+		if calls[site.Name] != wantCalls || row.history.Len() != wantCalls || row.pending() {
 			t.Fatalf("%s row after batch = %+v, calls = %d", site, row, calls[site.Name])
 		}
 		if site.Name != "Cloudflare" && (row.err != nil || row.result.StatusCode != 200 || row.result.Duration != 73*time.Millisecond) {
 			t.Fatalf("%s result = %+v", site, row)
 		}
 	}
-	if testTarget("website.example") != nil || testTarget(WebsiteActionID(preferences.DefaultWebsites()[2])) == nil {
+	if testTarget("website.example") != nil || testTarget(WebsiteActionID(sites[2])) == nil {
 		t.Fatal("only the configured sites should accept a new test")
 	}
 	m.Stop()
@@ -199,10 +207,12 @@ func TestWebsiteResultsFollowURLAcrossEditsAndReordering(t *testing.T) {
 	sites := preferences.DefaultWebsites()
 	m := Model{websites: sites}
 	result := netprobe.WebsiteResult{StatusCode: 200, Duration: 42 * time.Millisecond}
-	m.websiteTests.rows = map[string]websiteTestRow{sites[0].URL: {result: result}}
+	row := websiteTestRow{result: result}
+	row.history.Add(42)
+	m.websiteTests.rows = map[string]websiteTestRow{sites[0].URL: row}
 	moved := []preferences.Website{sites[1], {Name: "New name", URL: sites[0].URL}, sites[2]}
 	m.SetSites(moved)
-	if m.websiteTests.rows[moved[1].URL].result != result {
+	if got := m.websiteTests.rows[moved[1].URL]; got.result != result || got.history != row.history {
 		t.Fatal("renaming or moving a site lost the result for its URL")
 	}
 	changed := slices.Clone(moved)
@@ -210,5 +220,33 @@ func TestWebsiteResultsFollowURLAcrossEditsAndReordering(t *testing.T) {
 	m.SetSites(changed)
 	if len(m.websiteTests.rows) != 0 {
 		t.Fatal("editing the URL retained the old result")
+	}
+}
+
+func TestWebsiteHistoryOnlyCountsCompletedProbes(t *testing.T) {
+	var m Model
+	defer m.Stop()
+	site := preferences.DefaultWebsites()[0]
+	m.SetSites([]preferences.Website{site})
+	for i := 1; i <= 11; i++ {
+		test := func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
+			if i == 11 {
+				return netprobe.WebsiteResult{}, context.Canceled
+			}
+			return netprobe.WebsiteResult{StatusCode: 403, Duration: time.Duration(i) * time.Millisecond}, nil
+		}
+		cmd, _ := m.TestWebsites(t.Context(), test, WebsiteActionID(site))
+		msg := cmd().(WebsiteTestResult)
+		m.AcceptWebsiteTest(t.Context(), test, msg)
+		m.AcceptWebsiteTest(t.Context(), test, msg)
+	}
+	got := m.websiteTests.rows[site.URL].history.Samples()
+	if len(got) != 8 {
+		t.Fatalf("wanted the last eight completed tests, got %v", got)
+	}
+	for i, sample := range got {
+		if sample.Millis != i+3 {
+			t.Fatalf("unexpected history after repeated completions and cancellation: %v", got)
+		}
 	}
 }

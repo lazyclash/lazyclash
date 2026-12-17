@@ -42,6 +42,41 @@ func TestWebsiteListOfflineManagementWithoutTestResults(t *testing.T) {
 	}
 }
 
+func TestWebsiteListRightClickAfterScrolling(t *testing.T) {
+	m, _ := overviewWebsiteDragModel(t, 22)
+	m.width, m.height = 40, 16
+	m.openWebsiteList()
+	m.layout()
+	m, _ = update(m, special(tea.KeyEnd))
+	sites := m.overview.Sites()
+	site := sites[len(sites)-1]
+	offset := m.websiteList.viewport.YOffset()
+	if offset == 0 {
+		t.Fatal("expected the compact list to scroll to the last site")
+	}
+	rightClick := func(id string) {
+		t.Helper()
+		p := websitePointer(t, m, id)
+		p.Button = tea.MouseRight
+		m, _ = update(m, tea.MouseClickMsg(p))
+		m, _ = update(m, tea.MouseReleaseMsg(p))
+	}
+	rightClick(overview.WebsiteActionID(site))
+	if m.menu.IsOpen() || m.overview.WebsiteTestsPending() {
+		t.Fatal("right-clicking a result should not open the menu or start a test")
+	}
+	rightClick(overview.WebsiteDragID(site))
+	if m.inputLayer() != layerMenu || m.websiteMenu != site || m.menu.Anchor().ID != overview.WebsiteDragID(site) ||
+		!strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.website.remove")) {
+		t.Fatal("right-clicking the visible name did not open its menu")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.inputLayer() != layerForm || m.form != "website-list" || m.focus != overview.WebsiteActionID(site) ||
+		m.websiteList.viewport.YOffset() != offset || m.overview.Dragging() || m.overview.WebsiteTestsPending() {
+		t.Fatal("dismissing the menu should keep the same site and scroll position")
+	}
+}
+
 func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 3)
 	site := m.overview.Sites()[1]

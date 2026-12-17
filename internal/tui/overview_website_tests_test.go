@@ -2,11 +2,13 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
@@ -14,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
@@ -77,13 +80,12 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 
 	m, _ = update(m, probe)
 	result := findTarget(t, m, hit.ID)
-	centerShift := (2*result.X + result.W) - (2*hit.X + hit.W)
-	if m.probeSpinnerVisible() || visibleLatencyLabel(t, m, hit.ID) != "73" || result.Y != hit.Y ||
-		centerShift < -1 || centerShift > 1 {
-		t.Fatal("website result did not replace the spinner at the site center")
+	if m.probeSpinnerVisible() || visibleLatencyLabel(t, m, hit.ID) != "73 ms" ||
+		result.Y != hit.Y || result.X+result.W/2 != hit.X+hit.W/2 {
+		t.Fatal("website result did not stay centered under its site name")
 	}
 	m, cmd = update(m, m.probeSpinner.Tick())
-	if cmd != nil || visibleLatencyLabel(t, m, hit.ID) != "73" {
+	if cmd != nil || visibleLatencyLabel(t, m, hit.ID) != "73 ms" {
 		t.Fatal("spinner kept scheduling frames after the final result")
 	}
 }
@@ -165,8 +167,9 @@ func TestOverviewProbeButtonsAnimateAndRejectRepeatedActivation(t *testing.T) {
 		}
 		startFrame := m.probeSpinner.View()
 		wantLabel := components.IconFocus + " " + startFrame
-		if got := strings.TrimSpace(visibleLatencyLabel(t, m, id)); got != wantLabel {
-			t.Fatalf("%s displayed %q, want %q", id, got, wantLabel)
+		restored := components.IconFocus + " " + button.icon
+		if got := strings.TrimSpace(visibleLatencyLabel(t, m, id)); got != startFrame {
+			t.Fatalf("%s should show just the spinner after a click, got %q", id, got)
 		}
 		var duplicate tea.Cmd
 		m, duplicate = click(m, waiting)
@@ -179,7 +182,7 @@ func TestOverviewProbeButtonsAnimateAndRejectRepeatedActivation(t *testing.T) {
 		}
 		m, _ = update(m, m.probeSpinner.Tick())
 		got := strings.TrimSpace(visibleLatencyLabel(t, m, id))
-		if got == wantLabel || got != components.IconFocus+" "+m.probeSpinner.View() || findTarget(t, m, id) != waiting {
+		if got == wantLabel || got != strings.Replace(wantLabel, startFrame, m.probeSpinner.View(), 1) || findTarget(t, m, id) != waiting {
 			t.Fatalf("%s failed to animate in place: %q", id, got)
 		}
 		if id == "ip.refresh" {
@@ -194,11 +197,35 @@ func TestOverviewProbeButtonsAnimateAndRejectRepeatedActivation(t *testing.T) {
 		}
 		m, _ = update(m, result)
 		if m.probeSpinnerVisible() || m.focus != id ||
-			strings.TrimSpace(visibleLatencyLabel(t, m, id)) != components.IconFocus+" "+button.icon {
+			strings.TrimSpace(visibleLatencyLabel(t, m, id)) != restored {
 			t.Fatalf("%s failed to restore its focused icon after completion", id)
 		}
 		if id == "ip.refresh" && !strings.Contains(ansi.Strip(m.screen), ip) {
 			t.Fatal("refresh did not apply the new IP")
+		}
+	}
+}
+
+func TestWebsiteListMovesByVisibleRows(t *testing.T) {
+	for _, tc := range []struct{ width, columns int }{{40, 1}, {53, 1}, {54, 2}, {80, 2}} {
+		m, _ := overviewWebsiteDragModel(t, 24)
+		m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: 16})
+		m.activate("website.viewAll")
+		m.layout()
+		page := max(1, m.websiteList.viewport.Height()/2) * tc.columns
+		for _, step := range []struct {
+			key   rune
+			index int
+		}{
+			{tea.KeyDown, 0}, {tea.KeyDown, tc.columns},
+			{tea.KeyPgDown, tc.columns + page}, {tea.KeyPgUp, tc.columns},
+			{tea.KeyUp, 0}, {tea.KeyEnd, 23}, {tea.KeyHome, 0},
+		} {
+			m, _ = update(m, special(step.key))
+			want := overview.WebsiteActionID(m.overview.Sites()[step.index])
+			if m.focus != want || !hasAction(m.targets, want) {
+				t.Fatalf("width %d, %s: want visible site %d, got %q", tc.width, special(step.key), step.index, m.focus)
+			}
 		}
 	}
 }
@@ -218,5 +245,57 @@ func TestWebsiteListKeepsFocusedResultVisibleAcrossResize(t *testing.T) {
 	m.layout()
 	if m.form != "" || m.focus != "website.add" || hasAction(m.contentTargets(), "website.viewAll") {
 		t.Fatal("return left an unreachable overflow action")
+	}
+}
+
+func TestWebsiteHistorySharedByOverviewAndList(t *testing.T) {
+	m, backend := overviewWebsiteDragModel(t, 9)
+	defer func() { m.overview.Stop() }()
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	id := overview.WebsiteActionID(m.overview.Sites()[0])
+	probe := func(ms int, err error) {
+		backend.testWebsite = func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
+			if err != nil {
+				return netprobe.WebsiteResult{}, err
+			}
+			return netprobe.WebsiteResult{StatusCode: 200, Duration: time.Duration(ms) * time.Millisecond}, nil
+		}
+		m, _ = update(m, m.testWebsites(id)())
+		m.layout()
+	}
+	probe(499, nil)
+	if findTarget(t, m, id).Tooltip.Text != "" {
+		t.Fatal("a single reading should not open a history tooltip")
+	}
+	probe(500, nil)
+	probe(0, context.DeadlineExceeded)
+	probe(0, errors.New("connection failed"))
+	for _, list := range []bool{false, true} {
+		if list {
+			m.openWebsiteList()
+			m.layout()
+		}
+		hit := findTarget(t, m, id)
+		focus := m.focus
+		m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
+		m, _ = update(m, m.tooltip.generation)
+		screen := ansi.Strip(m.screen)
+		if m.tooltip.open != id || m.focus != focus || !strings.Contains(screen, "Latency history (ms)") ||
+			!strings.Contains(screen, "499  500  Timed out  Failed") || !strings.Contains(screen, "GitHub") {
+			t.Fatalf("website history or site name missing (list=%t): %s", list, screen)
+		}
+		cells := themeViewCells(m)
+		x, y := m.tooltip.bounds.X+1, m.tooltip.bounds.Y+1
+		for offset, color := range map[int]string{0: theme.Success, 5: theme.WebsiteSlowLatency, 10: theme.Error, 21: theme.Error} {
+			expectThemeColor(t, "website history", cells.CellAt(x+offset, y).Style.Fg, color)
+		}
+		if list {
+			m, _ = update(m, tea.MouseClickMsg{X: hit.X, Y: hit.Y, Button: tea.MouseLeft})
+			if m.tooltip.open != "" || !m.overview.WebsiteTestsPending() || findTarget(t, m, id).Tooltip.Text != "" {
+				t.Fatal("clicking a reading should start a new probe and hide its history")
+			}
+		} else {
+			m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
+		}
 	}
 }

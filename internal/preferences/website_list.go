@@ -74,7 +74,7 @@ func (l WebsiteList) Relocate(ctx context.Context, site, neighbor Website, after
 	})
 }
 
-var errWebsiteMissing = diagnostic.New("diagnostic.website.missing", "This website has changed or was removed")
+var errWebsiteMissing = diagnostic.New("diagnostic.website.missing", "This site has changed or was removed")
 
 func (l WebsiteList) editAt(ctx context.Context, original Website, edit func([]Website, int) ([]Website, error)) ([]Website, error) {
 	var current, updated []Website
