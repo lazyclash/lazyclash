@@ -228,9 +228,11 @@ make build
     .methods { column-gap: clamp(.5rem, 3cqi, 1.2rem); }
     label { font-size: clamp(.78rem, 4.3cqi, .9rem); }
   }
-  @container (max-width: 30rem) {
+  @container (max-width: 36rem) {
     .release:lang(en) span { display: none; }
     .release:lang(en) > :global(svg) { display: block; }
+  }
+  @container (max-width: 30rem) {
     .compact :global(.command code) { font-size: clamp(.76rem, 3.7cqi, .875rem); }
     .installer:not(.compact) :global(.command code) { font-size: clamp(.76rem, 3.5cqi, .875rem); }
     .compact label { font-size: clamp(.78rem, 3.75cqi, .9rem); }
@@ -244,7 +246,7 @@ make build
     .release:lang(zh) b { display: inline-flex; }
     .release:lang(zh) > :global(svg) { display: none; }
   }
-  @container (24rem <= width <= 30rem) {
+  @container (28rem <= width <= 36rem) {
     .release:lang(en) b { display: inline-flex; }
     .release:lang(en) > :global(svg) { display: none; }
   }

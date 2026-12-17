@@ -522,6 +522,7 @@ html:has(#demo-window[open]) { overflow: hidden; }
   .tours button { justify-content: center; min-height: 44px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
   .tours button:hover { background: var(--selected); }
   .tour-result { flex-wrap: wrap; }
+  .tour-actions { display: flex; align-items: center; gap: inherit; }
   #demo-window .terminal { display: flex; flex-direction: column; height: 96dvh; }
   @media (width < 840px) {
     #demo-window .terminal { height: 100%; }

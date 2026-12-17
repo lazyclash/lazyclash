@@ -206,7 +206,7 @@ test('双语首页和指南的发行包链接始终在安装方式右侧，窄�
     const link = page.locator('.methods').getByRole('link', { name });
     await expect(link).toHaveAttribute('href', 'https://github.com/nelvko/lazyclash/releases');
     await expect(link).toHaveAttribute('title', name);
-    for (const width of [320, 355, 390, 520, 1440]) {
+    for (const width of [320, 355, 390, 420, 490, 520, 620, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       const aligned = await link.evaluate(el => {
         const methods = el.closest('.methods')!;

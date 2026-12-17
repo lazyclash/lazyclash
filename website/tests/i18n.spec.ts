@@ -465,7 +465,7 @@ test.describe('英文窄屏', () => {
   test('七个演示页面、结果和安装区在手机上可操作', async ({ page }) => {
     await page.clock.install();
     await page.goto('./en/#demo');
-    for (const width of [320, 390, 768]) {
+    for (const width of [320, 390, 600, 768]) {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
       await page.locator('#demo').focus();
       for (let i = 1; i <= 7; i++) {
@@ -481,7 +481,7 @@ test.describe('英文窄屏', () => {
       const result = page.locator('.tour-result');
       await expect(result).toBeInViewport({ ratio: .99 });
       const controls = await result.locator('a, button').evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
-      expect(Math.max(...controls) - Math.min(...controls)).toBeLessThan(4);
+      expect(Math.max(...controls) - Math.min(...controls), String(width)).toBeLessThan(4);
       await result.locator('[data-dismiss]').tap();
       await page.goto('./en/#install');
       await expect(page.locator('#install')).toBeInViewport({ ratio: .99 });
