@@ -40,7 +40,15 @@ export CGO_ENABLED=0 GOOS=linux GOARCH="$goarch"
 module=$(./scripts/project-go list -m -f '{{.Path}}')
 project_stage="$host_stage/src/$module"
 mkdir -p "$project_stage/scripts"
-cp scripts/shell-integration-pty.py "$project_stage/scripts/"
+# The PTY driver launches the real CLI inside each interactive shell.
+shell_binary=
+if orb -m "$vm" sh -c 'command -v bash && command -v zsh && command -v fish' >/dev/null; then
+  cp scripts/shell-integration-pty.py scripts/test_artifacts.py "$project_stage/scripts/"
+  ./scripts/project-go build -o "$project_stage/lazyclash" .
+  shell_binary="$linux_stage/src/$module/lazyclash"
+else
+  printf 'Skipping Shell Integration PTYs (requires Bash, Zsh and Fish in the VM).\n'
+fi
 find internal -name '*.go' ! -name '*_test.go' -print0 |
   COPYFILE_DISABLE=1 tar -cf - --null -T - | tar -xf - -C "$project_stage"
 while IFS=$'\t' read -r package source_dir; do
@@ -62,7 +70,8 @@ while IFS=$'\t' read -r package source_dir <&3; do
     orb -m "$vm" sh -c 'umask 077; cat > "$1"; chmod 700 "$1"' sh "$linux_stage/$index.test" < "$testbin"
     printf 'Run in Linux VM: %s\n' "$package"
     # Allow the full TUI layout matrix to finish on the dedicated Linux VM.
-    orb -m "$vm" -w "$linux_stage/src/$package" "$linux_stage/$index.test" -test.v -test.timeout=15m </dev/null
+    orb -m "$vm" -w "$linux_stage/src/$package" env LAZYCLASH_TEST_SHELL_BINARY="$shell_binary" \
+      "$linux_stage/$index.test" -test.v -test.timeout=15m </dev/null
   fi
 done 3< "$host_stage/packages"
 printf 'Actual Linux test execution passed (%s, %s).\n' "$vm" "$goarch"

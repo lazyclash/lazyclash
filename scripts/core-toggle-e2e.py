@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -38,7 +39,7 @@ def core_seconds(terminal, label):
     if point is None:
         return None
     x, y = point
-    line = ''.join(terminal.screen.cells[y][x:])
+    line = ''.join(terminal.screen.cells[y][:x])
     match = re.search(r'\b(\d{2,}):([0-5]\d):([0-5]\d)\b', line)
     if match:
         hours, minutes, seconds = map(int, match.groups())
@@ -57,20 +58,85 @@ def wait_core_clock(terminal, lower, upper):
     raise AssertionError('core card clock did not reach the expected process age\n' + terminal.screen.text())
 
 
+def check_sidebar(terminal, running):
+    # The default 120x40 viewport leaves one blank line below the state.
+    rows = [''.join(row[:20]).strip() for row in terminal.screen.cells]
+    y = terminal.screen.rows - 3
+    assert rows[y] == ('● Running' if running else '○ Stopped'), 'sidebar status moved during a service change'
+    assert rows[y - 3].startswith('↑ ') == running and rows[y - 2].startswith('↓ ') == running
+    return y
+
+
+def check_sidebar_clock(terminal):
+    y = check_sidebar(terminal, True)
+    terminal.hover(9, y)
+    terminal.wait('Uptime ')
+    elapsed = -1
+    for _ in range(2):
+        elapsed = wait_core_clock(terminal, elapsed + 1, 60)
+        assert f'Uptime 00:00:{elapsed:02d}' in terminal.screen.text(), 'sidebar and card clocks diverged'
+        check_sidebar(terminal, True)
+    terminal.hover(0, y)
+    terminal.wait_absent('Uptime ')
+
+
 def core_switch(terminal, label):
-    # The sidebar and compact page title also display the current state.
-    # Only the state inside the core card (below its title) is interactive.
-    start = next(((x, y) for y, row in enumerate(terminal.screen.cells)
-                  for x, cell in enumerate(row) if cell == "C" and "".join(row[x:]).startswith("Core Status")), None)
-    if start:
-        left, top = start
-        for y, row in enumerate(terminal.screen.cells[top + 1:], top + 1):
-            if "".join(row[left:]).startswith("Subscription"):
-                break
-            for x in range(left, min(left + 8, len(row))):
-                if row[x] and "".join(row[x:]).startswith(label):
-                    return x, y
+    # The fixture uses NO_COLOR. Require the observed state and its explicit
+    # action on the same card row, excluding the sidebar and page header.
+    action = {"○ Stopped": "[Start]", "● Running": "[Stop]"}[label]
+    for x, y in terminal.screen.text_positions(label):
+        button = terminal.screen.find_text(action, first_row=y, last_row=y + 1)
+        if not button or x >= button[0]:
+            continue
+        # Compact cards show the service identity instead of Core Status.
+        right = button[0] + len(action) - 1
+        for row in terminal.screen.cells[max(0, y - 2):y]:
+            if row[right] in ("›", "❯") and "".join(row[x:right]).startswith(("Core Status", "Mihomo", "User Service")):
+                return button
     return None
+
+
+def check_restart_limit(run, argv, status, home):
+    # Keep the unit loaded between stops, so GC cannot mask a shared counter.
+    run(argv + ['core', 'enable'])
+    try:
+        started = time.monotonic()
+        for _ in range(6):
+            run(argv + ['core', 'start'])
+            run(argv + ['core', 'stop'])
+        for _ in range(6):
+            run(argv + ['core', 'restart'])
+        assert time.monotonic() - started < 60, 'manual launches did not fit one rate-limit interval'
+
+        # Only signal the main process owned by this temporary installation.
+        for attempt in range(6):
+            current = status()
+            pid = current['PID']
+            assert current['Active'] and pid > 1 and current['Restarts'] == attempt, current
+            fd = os.pidfd_open(pid)
+            try:
+                assert Path(f'/proc/{pid}/exe').samefile(home / 'installation/mihomo')
+                signal.pidfd_send_signal(fd, signal.SIGKILL)
+            finally:
+                os.close(fd)
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                after = status()
+                if after['State'] == 'failed' or after['Active'] and after['PID'] != pid:
+                    break
+                time.sleep(.15)
+            else:
+                raise AssertionError('supervisor neither recovered nor reached its retry limit')
+        # Some systemd releases retain the last process result ("signal")
+        # when the next automatic job is rate-limited.
+        assert after['State'] == 'failed' and after['Result'] in ('signal', 'start-limit-hit'), after
+        time.sleep(2.5)
+        assert status()['State'] == 'failed', 'automatic restarts continued beyond the limit'
+        assert time.monotonic() - started < 60
+        run(argv + ['core', 'start'])
+        assert status()['Active'], 'manual recovery required waiting for the automatic restart window'
+    finally:
+        run(argv + ['core', 'disable'])
 
 
 def main():
@@ -105,7 +171,7 @@ def run_suite(args, parser):
         def status():
             return json.loads(run(argv+['status', '--json']))['Service']
         try:
-            run(argv+['install','--bin',str(args.mihomo.resolve())])
+            run(argv+['core', 'install','--bin',str(args.mihomo.resolve())])
             unit_bytes=unit.read_bytes()
             mixed=free_port()
             run(instance.fixture('settings','ports','--mixed-port',str(mixed)))
@@ -115,6 +181,7 @@ def run_suite(args, parser):
             assert not status()['Active']
             assert core_switch(terminal, '○ Stopped') is not None
             assert core_seconds(terminal, '○ Stopped') is None
+            check_sidebar(terminal, False)
             capture(terminal,output,'stopped')
             results['stopped_observation']=True
 
@@ -126,6 +193,8 @@ def run_suite(args, parser):
             active=status();assert active['Active'] and active['PID']>0,active
             first_pid=active['PID']
             assert core_switch(terminal, '● Running') is not None
+            check_sidebar_clock(terminal)
+            results['sidebar_clock_in_sync']=True
             capture(terminal,output,'toggle-started')
             results['toggle_start_and_pending_dedup']=True
 
@@ -133,6 +202,7 @@ def run_suite(args, parser):
             terminal.wait('○ Stopped');terminal.settle()
             stopped=status();assert not stopped['Active'] and stopped['PID']==0,stopped
             assert core_seconds(terminal, '○ Stopped') is None
+            check_sidebar(terminal, False)
             capture(terminal,output,'toggle-stopped')
             results['toggle_stop_and_pending_dedup']=True
 
@@ -156,7 +226,7 @@ def run_suite(args, parser):
                 capture(terminal,output,'failed-start-actual-off')
             results['start_failure_rereads_off']=True
 
-            run(argv+['start'])
+            run(argv+['core', 'start'])
             terminal.wait('● Running');initial = wait_core_clock(terminal, 0, 60);terminal.settle()
             external=status();assert external['Active'],external
             capture(terminal,output,'external-start')
@@ -171,7 +241,7 @@ def run_suite(args, parser):
             wait_core_clock(terminal, narrow + 1, 60)
             results['uptime_updates']=True
             old_pid=external['PID']
-            run(argv+['restart'])
+            run(argv+['core', 'restart'])
             restarted=status();assert restarted['Active'] and restarted['PID']!=old_pid,restarted
             wait_core_clock(terminal, 0, narrow + 1)
             capture(terminal,output,'external-restart')
@@ -180,7 +250,7 @@ def run_suite(args, parser):
             assert status()['PID']==restarted['PID'],'Overview retained a restart shortcut'
             results['overview_restart_shortcut_removed']=True
 
-            run(argv+['stop'])
+            run(argv+['core', 'stop'])
             terminal.wait('○ Stopped');terminal.settle()
             assert not status()['Active']
             capture(terminal,output,'external-stop')
@@ -196,6 +266,8 @@ def run_suite(args, parser):
             results['first_pid']=first_pid
             terminal.exit()
             assert b'\x1b[?1049l' in terminal.raw,'TUI did not restore the terminal'
+            check_restart_limit(run, argv, status, home)
+            results['manual_launches_and_automatic_restart_limit']=True
         finally:
             try:
                 if terminal:
@@ -204,9 +276,9 @@ def run_suite(args, parser):
                     finally:
                         terminal.cleanup()
             finally:
-                subprocess.run(argv+['stop'],env=env,capture_output=True,timeout=30)
+                subprocess.run(argv+['core', 'stop'],env=env,capture_output=True,timeout=30)
                 subprocess.run(['systemctl','--user','stop',name+'.service'],capture_output=True,timeout=30)
-                subprocess.run(argv+['uninstall'],env=env,capture_output=True,timeout=30)
+                subprocess.run(argv+['core', 'uninstall'],env=env,capture_output=True,timeout=30)
                 if unit.exists():
                     if unit_bytes is None or unit.read_bytes()!=unit_bytes:
                         raise AssertionError('test unit changed externally; preserving it for inspection')

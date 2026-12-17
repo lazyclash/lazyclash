@@ -52,10 +52,17 @@ class Shell:
         return bytes(result)
 
     def command(self, text, expected=0, timeout=20):
+        marker = self.start_command(text)
+        return self.wait_command(text, marker, expected, timeout)
+
+    def start_command(self, text):
         token = os.urandom(8).hex()
         status = "$status" if self.name == "fish" else "$?"
         marker = "LC_DONE_" + token
         os.write(self.fd, (text + "; printf '\\n" + marker + ":%s\\n' " + status + "\n").encode())
+        return marker
+
+    def wait_command(self, text, marker, expected=0, timeout=20):
         result = bytearray()
         deadline = time.monotonic() + timeout
         pattern = re.compile((marker+r":(\d+)\r?\n").encode())
@@ -88,6 +95,9 @@ def env_for(root, binary):
     env = {key: value for key, value in os.environ.items()
            if key not in {"http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "no_proxy", "NO_PROXY"}
            and not key.startswith("LAZYCLASH_SHELL_")}
+    # Redirected startup files and history must stay outside the host's real shell state.
+    for key in ("ZDOTDIR", "HISTFILE", "BASH_ENV", "ENV"):
+        env.pop(key, None)
     env.update(HOME=str(root), XDG_CONFIG_HOME=str(root/"config"), XDG_CACHE_HOME=str(root/"cache"),
                XDG_DATA_HOME=str(root/"data"), TERM="xterm-256color", PS1="LC> ",
                LAZYCLASH_SHELL_PTY_DRIVER="1", LAZYCLASH_TEST_SHELL_BINARY=str(binary))
@@ -137,13 +147,6 @@ def run_suite(args, parser):
                 first.command("source "+q(str(script))+join+assert_cmd('"$http_proxy" = http://127.0.0.1:17891')+join+assert_cmd('"$all_proxy" = socks5h://127.0.0.1:17891'))
                 first.command(q(str(binary))+" __shell status")
                 first.command("source "+q(str(script))+join+assert_cmd('"$no_proxy" = old,localhost,UPPER,127.0.0.1,::1'))
-                # An old in-memory hook exposed just the session ID. Reloading
-                # must reuse its original proxy snapshot and current request.
-                marker = 'set -gx LAZYCLASH_SHELL_SESSION "$__lazyclash_session"' if name == "fish" else 'export LAZYCLASH_SHELL_SESSION="$__lazyclash_session"'
-                first.command(marker)
-                status = first.command(q(str(binary))+" __shell status --json")
-                assert '"state":"pending"' in status and '"desired":true' in status, status
-                first.command("source "+q(str(script))+join+assert_cmd('"$http_proxy" = http://127.0.0.1:17891'))
                 status = first.command(q(str(binary))+" __shell status --json")
                 assert '"state":"on"' in status and '"loaded":true' in status, status
                 # A second independent terminal shares installation and cache,
@@ -167,18 +170,16 @@ def run_suite(args, parser):
                 second.command("true")  # Run B's next prompt hook after endpoint publication.
                 second.command(assert_cmd('"$http_proxy" = http://127.0.0.1:17892'))
                 action(first, "disable", 17892)
-                if name == "fish":
-                    first.command(assert_cmd('"$http_proxy" = \'original\nquote"value\'')+join+"not set -qgx http_proxy"+join+assert_cmd('"$HTTP_PROXY" = \'UPPER original\'')+join+"set -qgx HTTP_PROXY"+join+"set -qgx https_proxy"+join+assert_cmd('"$https_proxy" = \'\'')+join+"not set -q all_proxy"+join+assert_cmd('"$no_proxy" = \'old, localhost\'')+join+assert_cmd('"$NO_PROXY" = external.test'))
-                else:
-                    first.command(assert_cmd('"$http_proxy" = \'original\nquote"value\'')+join+assert_cmd('"$HTTP_PROXY" = \'UPPER original\'')+join+assert_cmd('"${all_proxy+x}" != x')+join+assert_cmd('"${https_proxy+x}" = x')+join+assert_cmd('"$https_proxy" = \'\'')+join+assert_cmd('"$no_proxy" = \'old, localhost\'')+join+assert_cmd('"$NO_PROXY" = external.test'))
-                    first.command("python3 -c 'import os; assert \"http_proxy\" not in os.environ; assert os.environ[\"HTTP_PROXY\"] == \"UPPER original\"; assert os.environ[\"https_proxy\"] == \"\"'")
+                for key in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+                    first.command("not set -q "+key if name == "fish" else 'test "${'+key+'+x}" != x')
+                first.command(assert_cmd('"$no_proxy" = \'old, localhost\'')+join+assert_cmd('"$NO_PROXY" = external.test'))
                 # A's off never alters B.
                 second.command(assert_cmd('"$http_proxy" = http://127.0.0.1:17892'))
                 action(second, "disable", 17892)
                 if name == "fish": second.command("not set -q http_proxy")
                 else: second.command('[ "${http_proxy+x}" != x ]')
-                results.append({"shell": name, "first_source_immediate": True, "exact_restore": True,
-                                "isolated_terminals": True, "port_update": True, "repeat_source": True, "reloaded_live_session": True})
+                results.append({"shell": name, "first_source_immediate": True, "addresses_cleared": True, "bypass_preserved": True,
+                                "isolated_terminals": True, "port_update": True, "repeat_source": True})
             finally:
                 if args.output:
                     args.output.mkdir(parents=True, exist_ok=True)

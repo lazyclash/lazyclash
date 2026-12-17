@@ -54,7 +54,7 @@ def check(instance, core):
         redirect = settings('--mixed-port', '0', '--socks-port', '0', '--redir-port', str(port))
         subprocess.run(redirect, stdout=subprocess.DEVNULL, check=True, timeout=30)
         try:
-            subprocess.run(instance.product('start'), check=True, timeout=30)
+            subprocess.run(instance.product('core', 'start'), check=True, timeout=30)
             pid = status()['Service']['PID']
             assert pid > 1 and Path(f'/proc/{pid}/exe').samefile(instance.home / 'installation/mihomo')
             for key in ('mixed-port', 'socks-port'):
@@ -90,7 +90,7 @@ def check(instance, core):
             print(f'Mihomo PID {pid}: IPv4 Mixed and SOCKS took over Redirect UDP port {port}; '
                   'dual-stack bind conflict restored Redirect and preserved the IPv6-only listener')
         finally:
-            subprocess.run(instance.product('stop'), check=True, timeout=45)
+            subprocess.run(instance.product('core', 'stop'), check=True, timeout=45)
 
 
 def main():

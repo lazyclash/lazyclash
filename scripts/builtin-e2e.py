@@ -55,8 +55,10 @@ class SSH:
         run(["adduser", "-D", "-h", self.home, self.user])
         stack.callback(run, ["deluser", self.user])
         # A new Alpine account has a locked password. Only a public key can
-        # authenticate to this loopback-only sshd. Set a random, undisclosed hash.
-        result = subprocess.run(["chpasswd"], input=(self.user+":"+uuid.uuid4().hex+"\n").encode(),
+        # authenticate to this loopback-only sshd. The disposable password
+        # is used only in the sudo prompt and never included in evidence.
+        self.password = uuid.uuid4().hex.encode()
+        result = subprocess.run(["chpasswd"], input=self.user.encode()+b":"+self.password+b"\n",
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         result.check_returncode()
         private = temp / "keys"
@@ -114,6 +116,9 @@ class Instance:
             argv = [self.fixture, "--home", self.home, "--service-name", self.name, "--product-paths", *args]
         else:
             argv = [self.product, "--lang", "en", *args]
+        if self.ssh and tty:
+            # ssh does not propagate the local PTY driver's NO_COLOR setting.
+            argv = ["env", "NO_COLOR=1", *argv]
         return self.ssh.command(argv, tty) if self.ssh else list(map(str, argv))
 
     def cli(self, *args, success=True):
@@ -129,29 +134,35 @@ class Instance:
         status = self.status()
         return status if status["Service"]["Active"] and not status["ServiceError"] and not status["APIError"] else None
 
-    def assert_identity(self, tun=False):
+    def assert_identity(self, tun=False, running_binary=None):
         s = self.ready()
         assert s, "Expected a ready managed Mihomo instance"
         svc = s["Service"]
         pid, watch = svc["PID"], svc["supervisor_pid"]
         assert pid > 1 and watch > 1 and pid != watch
         assert Path(f"/proc/{watch}/comm").read_text().strip() == "lazyclash-watch"
-        assert Path(f"/proc/{pid}/exe").resolve() == (self.data / "mihomo").resolve()
+        # Staging replaces the directory entry. A live core must still hold
+        # exactly the original inode until the user requests a restart.
+        expected = running_binary or (self.data / "mihomo").stat()
+        assert os.path.samestat(Path(f"/proc/{pid}/exe").stat(), expected)
         values = dict(line.split(":", 1) for line in Path(f"/proc/{pid}/status").read_text().splitlines() if ":" in line)
         assert int(values["PPid"]) == watch
         uid = int(values["Uid"].split()[0])
         assert uid > 0 and (not self.ssh or uid == pwd.getpwnam(self.ssh.user).pw_uid)
-        assert int(values["CapEff"], 16) == ((1 << 12) | (1 << 13) if tun else 0)
+        assert all(int(values[k], 16) == 0 for k in ("CapPrm", "CapEff", "CapAmb", "CapInh"))
+        assert int(values["NoNewPrivs"]) == 1
+        if tun:
+            assert s["TUNActual"]
         assert s["Capabilities"]["backend"] == "builtin"
         assert not s["Capabilities"]["autostart"]["supported"]
-        assert (s["Capabilities"]["scope"], s["Capabilities"]["tun"]["supported"]) == (("user", False) if self.ssh else ("system", True))
+        assert (s["Capabilities"]["scope"], s["Capabilities"]["tun"]["supported"]) == (("user", True) if self.ssh else ("system", True))
         return pid, watch
 
     def cleanup(self):
         if not self.data.exists():
             return
-        self.cli("stop")
-        self.cli("uninstall")
+        self.cli("core", "stop")
+        self.cli("core", "uninstall")
         assert not self.data.exists()
         shutil.rmtree(self.home)
 
@@ -159,9 +170,9 @@ class Instance:
 def install(instance, binaries, old=None):
     assert not instance.home.exists(), "Refusing to replace an existing instance"
     initial = old or binaries / "mihomo"
-    preview = instance.cli("install", "--bin", initial, "--dry-run")
-    assert json.loads(preview.stdout)["Backend"] == "builtin" and b"Built-in supervisor" in preview.stderr
-    instance.cli("install", "--bin", initial)
+    preview = instance.cli("core", "install", "--bin", initial, "--dry-run")
+    assert json.loads(preview.stdout)["Backend"] == "builtin" and b"Built-in Supervisor" in preview.stderr
+    instance.cli("core", "install", "--bin", initial)
     assert not instance.status()["Service"]["Active"]
     mixed = scopes.available_port()
     instance.use("settings", "ports", "--mixed-port", str(mixed))
@@ -217,7 +228,7 @@ def check_rejected_candidate(instance, binaries, port, target):
     before = instance.ready()
     generation = (instance.data / "current").readlink()
     digest = hashlib.sha256((instance.data / "mihomo").read_bytes()).digest()
-    result = instance.cli("install", "--bin", candidate, "--reinstall", success=False)
+    result = instance.cli("core", "install", "--bin", candidate, "--reinstall", success=False)
     assert b"configuration validation failed" in result.stderr
     after = instance.ready()
     assert after["Version"] == before["Version"] and after["RunningVersion"] == before["RunningVersion"]
@@ -288,10 +299,10 @@ def check_failed_upgrade(instance, binaries, port, target):
                 assert journal.exists()
                 # Explicit Stop must win over the interrupted upgrade's
                 # recorded restart intent. The restored core can start later.
-                instance.cli("stop")
+                instance.cli("core", "stop")
                 assert owned_processes(instance) == (set(), set())
                 assert not instance.status()["Service"]["Active"]
-                instance.cli("start")
+                instance.cli("core", "start")
             else:
                 assert b"attempting rollback" in stderr
         restored = instance.ready()
@@ -331,29 +342,43 @@ def resources_released(instance):
     return True
 
 
+def kill_activating_core(instance, core, product):
+    # The supervisor can publish a PID before exec makes /proc/PID/exe
+    # readable. Pin it first so a recycled PID cannot change the signal target.
+    try:
+        fd = os.pidfd_open(core)
+    except ProcessLookupError:
+        return False
+    with os.fdopen(fd, "rb", buffering=0) as pidfd:
+        try:
+            if Path(f"/proc/{core}/exe").readlink() != product:
+                return False
+            signal.pidfd_send_signal(pidfd.fileno(), signal.SIGSTOP)
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+        try:
+            claims = [json.loads(p.read_text()) for p in Path("/run/lazyclash").glob("netns-*.json")]
+            assert any(c["Service"] == instance.name and not c["Ready"] for c in claims)
+            signal.pidfd_send_signal(pidfd.fileno(), signal.SIGKILL)
+        finally:
+            try:
+                signal.pidfd_send_signal(pidfd.fileno(), signal.SIGCONT)
+            except ProcessLookupError:
+                pass
+    return True
+
+
 def kill_before_ready(instance):
     """Catch the real core after exec and before the supervisor declares readiness."""
     state_path = instance.home / "builtin-service/state.json"
     product = (instance.data / "mihomo").resolve()
-    proc = subprocess.Popen(instance.command("start"), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(instance.command("core", "start"), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             record = json.loads(state_path.read_text())
             core = record["core"].get("pid", 0)
-            if record["state"] == "activating" and core and Path(f"/proc/{core}/exe").resolve() == product:
-                # Hold this exact process while checking that TUN has not reached ready.
-                with os.fdopen(os.pidfd_open(core), "rb", buffering=0) as pidfd:
-                    signal.pidfd_send_signal(pidfd.fileno(), signal.SIGSTOP)
-                    try:
-                        claims = [json.loads(p.read_text()) for p in Path("/run/lazyclash").glob("netns-*.json")]
-                        assert any(c["Service"] == instance.name and not c["Ready"] for c in claims)
-                        signal.pidfd_send_signal(pidfd.fileno(), signal.SIGKILL)
-                    finally:
-                        try:
-                            signal.pidfd_send_signal(pidfd.fileno(), signal.SIGCONT)
-                        except ProcessLookupError:
-                            pass
+            if record["state"] == "activating" and core and kill_activating_core(instance, core, product):
                 break
             time.sleep(0.001)
         else:
@@ -362,6 +387,90 @@ def kill_before_ready(instance):
         wait(instance.ready, timeout=30)
     finally:
         proc.communicate(timeout=40)
+
+
+def authorize_user_tun(user, cancel):
+    prompt = "[test sudo] "
+    command = user.ssh.command(["env", "NO_COLOR=1", "SUDO_PROMPT=" + prompt, user.product, "--lang", "en"], tty=True)
+    terminal = Terminal(command)
+    try:
+        terminal.wait("Built-in Supervisor")
+        scopes.open_tun_confirmation(terminal, user=True)
+        terminal.key(b"\t\r")
+        terminal.wait(prompt.strip())
+        terminal.send(b"\x03" if cancel else user.ssh.password + b"\r")
+        # Do not retain or print the password prompt or terminal transcript.
+        if cancel:
+            terminal.wait("TUN authorization was not confirmed")
+            status = user.status()
+            assert not status["Capabilities"]["tun_authorized"] and not status["TUN"]
+        else:
+            wait(lambda: user.status()["TUNActual"])
+            terminal.wait("Built-in Supervisor")
+        terminal.settle()
+        assert user.ssh.password not in terminal.raw, "sudo input was echoed"
+        terminal.exit()
+    finally:
+        terminal.cleanup()
+
+
+def check_user_tun(user, root, stack, upgrade):
+    # Authorize just this ephemeral installation. Only the two exact initial
+    # and final commands get test sudo rules. All intermediate activations
+    # depend on the product's restricted, noninteractive wake command.
+    helper = Path("/usr/local/libexec/lazyclash-tun")
+    assert helper.stat().st_uid == 0 and not helper.stat().st_mode & 0o022
+    instance = json.loads(run(user.ssh.command(["cat", user.data / "instance.json"])).stdout)
+    digest = hashlib.sha256(instance["tun_key"].encode()).hexdigest()
+    account = user.ssh.user
+    grant = Path("/etc/sudoers.d") / ("lc-test-" + account)
+    commands = [f"{helper} __tun {verb} {user.name} {instance['id']} {digest}" for verb in ("grant", "revoke")]
+    with grant.open("x") as out:
+        grant.chmod(0o440)
+        out.write(f"{account} ALL=(root) PASSWD: NOSETENV: {commands[0]}, NOPASSWD: {commands[1]}\n")
+    stack.callback(grant.unlink)
+    before = user.assert_identity()
+    user.use("tun", "on", "--scope", "uid", "--confirm-uid", success=False)
+    authorize_user_tun(user, cancel=True)
+    assert user.assert_identity() == before
+    try:
+        authorize_user_tun(user, cancel=False)
+        assert user.status()["Capabilities"]["tun_authorized"]
+        assert user.assert_identity(tun=True) == before
+        for _ in range(2):
+            root.use("tun", "on", "--scope", "host", "--confirm-host", success=False)
+            user.use("tun", "off")
+            assert user.assert_identity() == before
+            wait(lambda: resources_released(user))
+            time.sleep(1.2)
+            user.use("tun", "on", "--scope", "uid", "--confirm-uid")
+            assert user.assert_identity(tun=True) == before
+        if upgrade:
+            original = (user.data / "mihomo").stat()
+            version = user.ready()["RunningVersion"]
+            user.cli("core", "install", "--bin", upgrade)
+            staged = user.ready()
+            assert staged["Version"] != version and staged["RunningVersion"] == version
+            assert staged["TUNActual"] and user.assert_identity(tun=True, running_binary=original) == before
+            assert not os.path.samestat(original, (user.data / "mihomo").stat())
+            user.cli("core", "restart")
+            running = user.ready()
+            assert running["RunningVersion"] == staged["Version"] and running["TUNActual"]
+            assert running["Capabilities"]["tun_authorized"]
+            after = user.assert_identity(tun=True)
+            assert after[0] != before[0]
+            before = after
+            report(f"User TUN stayed active while staging {version} -> {staged['Version']}, restarted with the existing grant")
+        os.kill(before[0], signal.SIGKILL)
+        wait(lambda: resources_released(user))
+        status = wait(lambda: user.ready(), timeout=30)
+        assert status["TUNActual"] and status["Service"]["PID"] != before[0]
+    finally:
+        user.use("tun", "off")
+        user.use("tun", "revoke")
+    assert not user.status()["Capabilities"]["tun_authorized"]
+    assert not Path("/etc/sudoers.d/lazyclash-tun-" + str(pwd.getpwnam(account).pw_uid)).exists()
+    report("User TUN over SSH: first grant, unprivileged hot switching, automatic restart, revocation passed")
 
 
 def exercise(args, temp, stack):
@@ -407,33 +516,38 @@ def exercise(args, temp, stack):
     root_port = install(root, binpath)
     apply_profile(user, profile)
     apply_profile(root, profile)
+    scopes.assert_subscription_generations(user)
+    scopes.assert_subscription_generations(root)
     terminal = Terminal(user.command(tty=True))
     try:
         terminal.wait("○ Stopped")
         terminal.resize(160, 45)
         terminal.wait("○ Stopped")
         terminal.settle()
-        x, y = core_switch(terminal, "○ Stopped")
+        point = core_switch(terminal, "○ Stopped")
+        assert point, terminal.screen.text()
+        x, y = point
         terminal.key(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())
         terminal.wait("● Running")
-        terminal.wait("Built-in supervisor (user)")
+        terminal.wait("User Service")
+        terminal.wait("Built-in Supervisor")
         assert "systemd" not in terminal.text().lower() and "linger" not in terminal.text().lower()
         if args.evidence:
             (args.evidence / "overview-started-160x45.txt").write_text(terminal.screen.text())
         terminal.exit()
     finally:
         terminal.cleanup()
-    root.cli("start")
+    root.cli("core", "start")
     user_pids = user.assert_identity()
     root.assert_identity()
     alternate_xdg = ssh.home / "another-xdg"
     changed = run(ssh.command(["env", f"XDG_DATA_HOME={alternate_xdg}", user.product,
-                               "install", "--bin", binpath / "mihomo"]), success=False)
+                               "core", "install", "--bin", binpath / "mihomo"]), success=False)
     assert b"restore the XDG_DATA_HOME" in changed.stderr and not alternate_xdg.exists()
     assert user.assert_identity() == user_pids
     user.use("tun", "on", "--scope", "host", "--confirm-host", success=False)
-    for value in ("enable", "disable"):
-        user.use("autostart", value, success=False)
+    for action in ("enable", "disable"):
+        user.cli("core", action, success=False)
     assert not any(b"linger" in instance.cli("doctor").stdout.lower() for instance in (user, root))
     for port in (user_port, root_port):
         request("127.0.0.1", port, f"http://{addr}:{fixture.server_address[1]}/scope")
@@ -441,18 +555,19 @@ def exercise(args, temp, stack):
     assert next(g for g in user.status()["Groups"] if g["name"] == "PROXY")["now"] == "DIRECT"
     terminal = Terminal(user.command(tty=True))
     try:
-        terminal.wait("Built-in supervisor (user)")
+        terminal.wait("User Service")
+        terminal.wait("Built-in Supervisor")
         terminal.resize(160, 45)
         terminal.settle()
         terminal.key(b"7")
-        terminal.wait("Autostart")
+        terminal.wait("Start on Boot")
         terminal.wait("Unsupported")
         assert "loginctl" not in terminal.screen.text()
         if args.evidence:
             (args.evidence / "settings-user-160x45.txt").write_text(terminal.screen.text())
         terminal.key(b"1")
         terminal.resize(80, 24)
-        terminal.wait("Built-in supervisor (user)")
+        terminal.wait("Built-in Supervisor (User)")
         if args.evidence:
             (args.evidence / "overview-user-80x24.txt").write_text(terminal.screen.text())
         terminal.exit()
@@ -469,13 +584,7 @@ def exercise(args, temp, stack):
     check_rejected_candidate(user, binpath, user_port, f"http://{addr}:{fixture.server_address[1]}/unpublished")
     if old.exists():
         check_failed_upgrade(user, binpath, user_port, f"http://{addr}:{fixture.server_address[1]}/rollback")
-        before = user.ready()["RunningVersion"]
-        user.cli("install", "--bin", binpath / "mihomo")
-        staged = user.ready()
-        assert staged["Version"] != before and staged["RunningVersion"] == before
-        user.cli("restart")
-        assert user.ready()["RunningVersion"] == staged["Version"]
-        report(f"User core replacement and restart verified: {before} -> {staged['Version']}")
+    check_user_tun(user, root, stack, binpath / "mihomo" if old.exists() else None)
     # This rule is outside the service's reserved priorities. Verify that each
     # fault path preserves it and delete only the exact rule installed here.
     priority = 48000 + int(token[:4], 16) % 1000
@@ -485,7 +594,9 @@ def exercise(args, temp, stack):
     run(["ip", "-4", "rule", "add", *args_rule])
     stack.callback(run, ["ip", "-4", "rule", "del", *args_rule])
     witness = next(row for row in rules() if row["priority"] == priority)
+    before_tun = root.assert_identity()
     root.use("tun", "on", "--scope", "host", "--confirm-host")
+    assert root.assert_identity(tun=True) == before_tun
     assert root.ready()["TUNActual"]
     core, watch = root.assert_identity(tun=True)
     check_tun_http_dns(fixture, dns)
@@ -504,23 +615,23 @@ def exercise(args, temp, stack):
             os.kill(watch, signal.SIGSTOP)
             os.kill(core, signal.SIGKILL)
         os.kill(watch, signal.SIGKILL)
-        root.cli("stop")
+        root.cli("core", "stop")
         wait(lambda: resources_released(root))
         stopped = root.status()["Service"]
         assert not stopped["Active"] and stopped["PID"] == 0 and not stopped.get("supervisor_pid")
         assert witness in rules()
-        root.cli("start")
+        root.cli("core", "start")
         root.assert_identity(tun=True)
     # Stop requested during the two-second crash restart delay must suppress respawn.
     core, _ = root.assert_identity(tun=True)
     os.kill(core, signal.SIGKILL)
-    root.cli("stop")
+    root.cli("core", "stop")
     time.sleep(2.2)
     assert resources_released(root) and witness in rules()
     assert not root.status()["Service"]["Active"]
     kill_before_ready(root)
     assert root.ready()["TUNActual"] and witness in rules()
-    root.cli("stop")
+    root.cli("core", "stop")
     assert resources_released(root)
     user.assert_identity()
     report("Supervisor and simultaneous process loss, stop during respawn delay, pre-ready core death, external rule preservation and isolation passed")
