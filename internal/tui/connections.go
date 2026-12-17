@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -26,9 +26,9 @@ type connectionCloseRequest struct {
 }
 
 type connectionsState struct {
-	search                          textinput.Model
-	editing                         bool
-	caseSensitive, wholeWord, regex bool
+	search  textinput.Model
+	editing bool
+	components.MatchOptions
 
 	selected         string
 	selectedIndex    int
@@ -39,6 +39,7 @@ type connectionsState struct {
 	closeRequests    map[string]connectionCloseRequest
 	closedView       bool
 	capture          connections.Capture
+	frame            *connectionFrame
 	detailHistorical bool
 	detailClosedAt   time.Time
 	detailGeneration uint64
@@ -55,8 +56,12 @@ func (m *Model) observeConnections(at time.Time) {
 	if observed := m.runtime.observed[app.RuntimeConnections]; !observed.IsZero() {
 		snapshot.ObservedAt = observed
 	}
-	if m.connections.capture.Observe(snapshot, at, m.runtime.installation) {
+	if m.connections.capture.Observe(snapshot, at, m.runtime.source.Installation) {
 		clear(m.connections.closeRequests)
+		if m.connections.confirming {
+			m.connections.confirming = false
+			m.hover, m.focus = "", "conn.active"
+		}
 	}
 	m.reconcileConnections()
 }
@@ -111,21 +116,20 @@ func (m *Model) connectionSnapshot() *controller.ConnectionSnapshot {
 	return m.connections.capture.Snapshot(m.liveConnectionSnapshot())
 }
 
+func (m *Model) selectedConnectionIndex(list connections.Matches) int {
+	return list.Index(m.connections.selected, m.connections.selectedIndex, m.connections.closedView)
+}
+
 func (m *Model) reconcileConnections() {
 	previousIndex := m.connections.selectedIndex
 	list := m.filteredConnections()
-	found := false
-	for index, c := range list {
-		if m.connectionRowKey(c) == m.connections.selected {
-			m.connections.selectedIndex, found = index, true
-			break
-		}
-	}
-	if !found {
+	if index := m.selectedConnectionIndex(list); index >= 0 {
+		m.connections.selectedIndex = index
+	} else {
 		m.connections.selected = ""
 		if len(list) > 0 {
 			m.connections.selectedIndex = min(m.connections.selectedIndex, len(list)-1)
-			m.connections.selected = m.connectionRowKey(list[m.connections.selectedIndex])
+			m.connections.selected = m.connectionRowKey(list.At(m.connections.selectedIndex))
 		}
 	}
 	if m.page == "connections" && m.connections.detail == nil && strings.HasPrefix(m.focus, "connection.") {
@@ -134,27 +138,36 @@ func (m *Model) reconcileConnections() {
 		if m.connections.selected != "" {
 			m.focus = "connection." + m.connections.selected
 			if previous != m.focus || previousIndex != m.connections.selectedIndex {
-				m.revealConnection(0)
+				m.revealConnection()
 			}
 		}
 	}
-	if snapshot := m.liveConnectionSnapshot(); m.connections.detail != nil && snapshot != nil {
-		if m.connections.detailHistorical || m.connections.detailGeneration != m.connections.capture.Generation() {
-			return
-		}
-		for _, c := range snapshot.Connections {
-			if c.ID == m.connections.detail.ID && c.Start.Equal(m.connections.detail.Start) {
-				copy := c
-				m.connections.detail = &copy
-				break
-			}
-		}
-		if entry, ok := m.connections.capture.LiveArchive().Find(*m.connections.detail); ok {
-			m.connections.detailHistorical = true
-			m.connections.detailClosedAt = entry.ClosedAt
-		}
+	m.reconcileConnectionDetail()
+}
+
+// A paused row identifies the lifetime to inspect, but only live samples can
+// provide current counters or mark that lifetime as closed.
+func (m *Model) reconcileConnectionDetail() {
+	state := &m.connections
+	if state.detail == nil || state.detailHistorical || state.detailGeneration != state.capture.Generation() {
+		return
+	}
+	snapshot := m.liveConnectionSnapshot()
+	if snapshot == nil {
+		return
+	}
+	if current := findConnectionLifetime(snapshot, *state.detail); current != nil {
+		copy := *current
+		state.detail = &copy
+		return
+	}
+	if entry, ok := state.capture.LiveArchive().Find(*state.detail); ok {
+		state.detailHistorical = true
+		state.detail = &entry.Connection
+		state.detailClosedAt = entry.ClosedAt
 	}
 }
+
 func (m *Model) detailActive() bool {
 	return m.connections.detail != nil && !m.connections.detailHistorical && m.connections.detailGeneration == m.connections.capture.Generation() && m.connectionActive(*m.connections.detail)
 }
@@ -170,16 +183,19 @@ func (m *Model) canCloseDetail() bool {
 
 func (m *Model) connectionActive(connection controller.Connection) bool {
 	snapshot := m.liveConnectionSnapshot()
-	if snapshot == nil {
-		return false
-	}
-	for _, c := range snapshot.Connections {
-		if c.ID == connection.ID && c.Start.Equal(connection.Start) {
-			return true
+	return snapshot != nil && findConnectionLifetime(snapshot, connection) != nil
+}
+
+func findConnectionLifetime(snapshot *controller.ConnectionSnapshot, target controller.Connection) *controller.Connection {
+	for i := range snapshot.Connections {
+		row := &snapshot.Connections[i]
+		if row.ID == target.ID && row.Start.Equal(target.Start) {
+			return row
 		}
 	}
-	return false
+	return nil
 }
+
 func (m *Model) canCloseAllConnections() bool {
 	snapshot := m.liveConnectionSnapshot()
 	return !m.connections.closedView && m.connections.detail == nil && !m.busy && !m.quitting && snapshot != nil && len(snapshot.Connections) > 0
@@ -202,25 +218,20 @@ func (m *Model) focusConnectionSearch() tea.Cmd {
 	return m.connections.search.Focus()
 }
 func (m *Model) connectionSearchKey(k tea.KeyPressMsg) tea.Cmd {
-	switch k.String() {
-	case "enter", "esc", "tab", "shift+tab":
+	if step, done := components.InputExit(k); done {
 		m.connections.editing = false
 		m.connections.search.Blur()
 		m.reconcileConnections()
-		if k.String() == "tab" || k.String() == "shift+tab" {
+		if step != 0 {
 			m.focus = "conn.search"
-			direction := 1
-			if k.String() == "shift+tab" {
-				direction = -1
-			}
-			m.cycleFocus(direction)
+			m.cycleFocus(step)
 			return nil
 		}
 		m.focus = "connection." + m.connections.selected
 		if m.connections.selected == "" {
 			m.focus = "conn.search"
 		}
-		m.revealConnection(0)
+		m.revealConnection()
 		return nil
 	}
 	var cmd tea.Cmd
@@ -232,45 +243,33 @@ func (m *Model) connectionSearchKey(k tea.KeyPressMsg) tea.Cmd {
 func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	key := k.String()
 	if m.connections.confirming {
-		switch key {
-		case "esc", "n":
-			return true, m.connectionActivate("conn.cancel")
-		case "y":
-			return true, m.connectionActivate("conn.confirm")
-		case "tab", "shift+tab":
-			if m.focus == "conn.cancel" && m.connectionActionVisible("conn.confirm") {
-				m.focus = "conn.confirm"
-			} else {
-				m.focus = "conn.cancel"
-			}
-		case "enter", "space", " ":
-			return true, m.connectionActivate(m.focus)
-		}
-		return true, nil
+		return true, m.connectionConfirmationKey(k)
 	}
 	if m.connections.detail != nil {
 		return true, m.connectionDetailKey(k)
 	}
-	switch key {
-	case "v":
+	switch {
+	case shortcuts.ConnectionView.Matches(k):
 		id := "conn.closed"
 		if m.connections.closedView {
 			id = "conn.active"
 		}
 		return true, m.connectionActivate(id)
-	case "p":
+	case shortcuts.PauseConnections.Matches(k):
 		return true, m.connectionActivate("conn.pause")
-	case "s":
+	case shortcuts.Sort.Matches(k):
 		return true, m.connectionActivate("conn.sort")
-	case "S":
+	case key == "S":
 		return true, m.connectionActivate("conn.reverse-sort")
-	case "/":
+	case shortcuts.Search.Matches(k):
 		return true, m.focusConnectionSearch()
-	case "x":
+	case shortcuts.ReviewConnection.Matches(k):
 		if !m.connections.closedView {
 			m.openSelectedConnection()
 		}
 		return true, nil
+	}
+	switch key {
 	case "down", "j", "up", "k", "home", "end", "pgup", "pgdown":
 		list := m.filteredConnections()
 		if len(list) == 0 {
@@ -282,19 +281,10 @@ func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			}
 			return true, nil
 		}
-		index := 0
-		for i, c := range list {
-			if m.connectionRowKey(c) == m.connections.selected {
-				index = i
-				break
-			}
-		}
+		index := max(0, m.selectedConnectionIndex(list))
 		delta := 1
 		g := dashboardGeometry(m.dashboardOptions())
-		page := max(1, g.height)
-		if g.width < connections.TableMinWidth {
-			page = max(1, page/2)
-		}
+		page := max(1, g.height/connections.RowHeight(g.width))
 		switch key {
 		case "up", "k":
 			delta = -1
@@ -309,52 +299,47 @@ func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		index = max(0, min(len(list)-1, index+delta))
 		m.connections.selectedIndex = index
-		m.connections.selected = m.connectionRowKey(list[index])
-		m.focus = "connection." + m.connectionRowKey(list[index])
-		m.revealConnection(index)
+		m.connections.selected = m.connectionRowKey(list.At(index))
+		m.focus = "connection." + m.connections.selected
+		m.revealConnection()
 		return true, nil
 	}
 	return false, nil
 }
-func (m *Model) connectionActionVisible(id string) bool {
-	return slices.ContainsFunc(m.targets, func(hit layout.Region) bool { return hit.ID == id })
-}
-func (m *Model) revealConnection(_ int) {
+func (m *Model) revealConnection() {
+	if m.connections.selected == "" {
+		return
+	}
 	g := dashboardGeometry(m.dashboardOptions())
-	_, hits := m.connectionsBody(g.width)
-	height := max(1, g.height)
-	for _, hit := range hits {
-		if hit.ID != "connection."+m.connections.selected {
-			continue
-		}
-		if hit.Y < m.scroll {
-			m.scroll = hit.Y
-		}
-		if hit.Y+hit.H > m.scroll+height {
-			m.scroll = max(0, hit.Y+hit.H-height)
-		}
-		break
-	}
+	prefix := m.connectionBodyPrefix(g.width, true)
+	height := connections.RowHeight(g.width)
+	hit := layout.Region{Y: len(prefix.Lines) + m.connections.selectedIndex*height, H: height}
+	m.scroll = layout.RevealScroll(m.scroll, max(1, g.height), 0, hit)
 }
+
 func (m *Model) openSelectedConnection() {
-	for index, c := range m.filteredConnections() {
-		if m.connectionRowKey(c) == m.connections.selected {
-			m.connections.selectedIndex = index
-			m.connections.detailViewport = nil
-			copy := c
-			m.connections.detail = &copy
-			m.connections.detailHistorical = m.connections.closedView
-			m.connections.detailGeneration = m.connections.capture.Generation()
-			m.connections.detailClosedAt = time.Time{}
-			if entry, ok := m.connectionClosedEntries().Find(c); m.connections.closedView && ok {
-				m.connections.detailClosedAt = entry.ClosedAt
-			}
-			m.hover = ""
-			m.focus = "conn.back"
-			return
-		}
+	list := m.filteredConnections()
+	index := m.selectedConnectionIndex(list)
+	if index < 0 {
+		return
 	}
+	c := list.At(index)
+	m.connections.selectedIndex = index
+	m.connections.detailViewport = nil
+	m.connections.detail = &c
+	m.connections.detailHistorical = m.connections.closedView
+	m.connections.detailGeneration = m.connections.capture.Generation()
+	m.connections.detailClosedAt = time.Time{}
+	if m.connections.closedView {
+		entry, _ := m.connectionClosedEntries().Find(c)
+		m.connections.detailClosedAt = entry.ClosedAt
+	} else {
+		m.reconcileConnectionDetail()
+	}
+	m.hover = ""
+	m.focus = "conn.back"
 }
+
 func (m *Model) selectConnectionView(id string) tea.Cmd {
 	if m.connections.confirming {
 		return nil
@@ -386,11 +371,13 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 	case id == "conn.search":
 		return m.focusConnectionSearch()
 	case id == "conn.reset-filter":
-		m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex = false, false, false
+		m.connections.MatchOptions = components.MatchOptions{}
 		return m.connectionActivate("conn.clear")
 	case id == "conn.case" || id == "conn.word" || id == "conn.regex":
 		if !m.busy && !m.quitting && m.connections.detail == nil && !m.connections.confirming {
-			m.toggleConnectionFilter(id)
+			m.connections.Toggle("conn", id)
+			m.scroll = 0
+			m.reconcileConnections()
 		}
 	case id == "conn.retry":
 		if !m.busy && !m.quitting && !m.runtime.pending && !m.connections.closedView && m.connections.detail == nil && !m.connections.confirming && len(m.filteredConnections()) == 0 && m.connectionsEmptyState().ActionID == id {
@@ -414,7 +401,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 			m.connections.capture.Pause(m.runtime.snapshot, m.connectionObservedAt())
 		}
 		m.reconcileConnections()
-		m.revealConnection(0)
+		m.revealConnection()
 	case id == "conn.clear-history":
 		if m.canClearConnectionHistory() {
 			m.connections.capture.ClearArchive()
@@ -438,17 +425,17 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 				m.focus = "conn.closed"
 			}
 		} else {
-			m.revealConnection(0)
+			m.revealConnection()
 		}
 	case id == "conn.close":
-		if !m.canCloseDetail() || !m.connectionActionVisible(id) {
+		if !m.canCloseDetail() || !m.targetVisible(id) {
 			return nil
 		}
 		c := m.connections.detail
-		id, start := c.ID, c.Start
+		id, start, source := c.ID, c.Start, m.runtime.source
 		m.hover, m.focus = "", "conn.back"
 		cmd := m.begin(m.tr("connections.closing"), m.tr("connections.close_requested"), func(ctx context.Context) error {
-			return m.backend.CloseObservedConnection(ctx, id, start)
+			return m.backend.CloseObservedConnection(ctx, id, start, source)
 		}, notificationOperation{Key: notificationKey("connection.close", id), Context: m.tr("connections.close") + " · " + id})
 		if m.connections.closeRequests == nil {
 			m.connections.closeRequests = make(map[string]connectionCloseRequest)
@@ -459,7 +446,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		m.connections.confirming = false
 		m.hover, m.focus = "", "conn.close-all"
 	case id == "conn.confirm":
-		if !m.connections.confirming || m.busy || !m.connectionActionVisible(id) {
+		if !m.connections.confirming || m.busy || !m.targetVisible(id) {
 			return nil
 		}
 		available := m.canCloseAllConnections()
@@ -472,7 +459,10 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		// The operation affects the live core, including connections hidden by
 		// filtering or pause. Resume the live view to observe its result.
 		m.connections.capture.Resume()
-		return m.begin(m.tr("connections.closing_all"), m.tr("connections.close_all_requested"), m.backend.CloseAllConnections, notificationOperation{Key: "connections.close-all", Context: m.tr("connections.close_all")})
+		source := m.runtime.source
+		return m.begin(m.tr("connections.closing_all"), m.tr("connections.close_all_requested"), func(ctx context.Context) error {
+			return m.backend.CloseAllConnections(ctx, source)
+		}, notificationOperation{Key: "connections.close-all", Context: m.tr("connections.close_all")})
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package connections
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestConnectionTableNumbersAlignWithTheirHeaders(t *testing.T) {
@@ -24,8 +26,9 @@ func TestConnectionTableNumbersAlignWithTheirHeaders(t *testing.T) {
 				prior := c
 				prior.Download -= 2048
 				at := v.ObservedAt
-				v.Rates.Observe(connectionRateSnapshot(at.Add(-time.Second), prior), at)
-				v.Rates.Observe(connectionRateSnapshot(at, c), at)
+				var history History
+				history.Observe(historySnapshot(at.Add(-time.Second), prior), at, "installation")
+				v.Rates = history.Observe(historySnapshot(at, c), at, "installation")
 				columns, _, numericColumn := columns(width, v.Locale)
 				lines := v.Table([]controller.Connection{c}, width).Lines
 				values := []string{"2.0 KiB/s", "0 B/s"}
@@ -81,5 +84,80 @@ func fixtureConnection(id, host string, offset int) controller.Connection {
 		ID: id, Start: time.Unix(1000+int64(offset), 0), Upload: 123, Download: 456,
 		Metadata: controller.ConnectionMetadata{Host: host, Network: "tcp", DestinationPort: "443", Process: "fixture"},
 		Chains:   []string{"DIRECT", "PROXY"}, Rule: "MATCH",
+	}
+}
+
+func TestWindowClipsCompactRowsWithoutChangingDocumentCoordinates(t *testing.T) {
+	for _, width := range []int{38, 84, 85, 120} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			snapshot := &controller.ConnectionSnapshot{}
+			for i := range 18 {
+				snapshot.Connections = append(snapshot.Connections, fixtureConnection(fmt.Sprint(i), fmt.Sprintf("server-%d.example", i), i))
+			}
+			v := ListView{Source: Source{Live: snapshot, ObservedAt: time.Unix(1200, 0)}, Locale: i18n.New(i18n.English)}
+			list, err := v.Filter(Filter{}, ByNewest, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			leading := layout.Block{Lines: []string{"search", "sort", "warning"}}
+			full := v.Window(leading, list, width, -1, 0)
+			if full.Total != 3+len(list)*RowHeight(width) || len(full.Lines) != full.Total || len(full.Targets) != len(list) {
+				t.Fatal("incorrect full geometry")
+			}
+			nav := layout.Block{Lines: leading.Lines, Targets: []layout.Region{{ID: "sort", W: width, H: 1}}}
+			v.AppendTargets(&nav, list, width)
+			if !slices.Equal(nav.Targets[1:], full.Targets) {
+				t.Fatal("keyboard traversal lost offscreen rows")
+			}
+			for _, want := range nav.Targets {
+				got, ok := v.Target(layout.Block{Lines: leading.Lines, Targets: nav.Targets[:1]}, list, width, want.ID, 0)
+				if !ok || got != want {
+					t.Fatalf("target %s = %+v, want %+v", want.ID, got, want)
+				}
+			}
+			if _, ok := v.Target(leading, list, width, "connection.missing", 0); ok {
+				t.Fatal("stale row was given a target")
+			}
+			for _, window := range []struct{ scroll, height int }{{0, 2}, {1, 3}, {3, 1}, {4, 5}, {9, 7}, {999, 8}, {-5, 6}, {1, 100}} {
+				got := v.Window(leading, list, width, window.height, window.scroll)
+				start := max(0, min(window.scroll, full.Total-window.height))
+				end := min(full.Total, start+window.height)
+				if got.Total != full.Total || got.Start != start || !slices.Equal(got.Lines, full.Lines[start:end]) {
+					t.Fatalf("wrong visible slice at %+v, got start=%d total=%d lines=%d", window, got.Start, got.Total, len(got.Lines))
+				}
+				var targets []layout.Region
+				for _, region := range full.Targets {
+					if region.Y < end && region.Y+region.H > start {
+						targets = append(targets, region)
+					}
+				}
+				if !slices.Equal(got.Targets, targets) {
+					t.Fatalf("wrong visible targets at %+v", window)
+				}
+			}
+		})
+	}
+}
+
+func TestWindowBoundsLineAndHitStorageForLargeSamples(t *testing.T) {
+	snapshot := &controller.ConnectionSnapshot{Connections: make([]controller.Connection, 5000)}
+	for i := range snapshot.Connections {
+		snapshot.Connections[i] = fixtureConnection(fmt.Sprint(i), "server.example", i)
+	}
+	v := ListView{Source: Source{Live: snapshot}, Locale: i18n.New(i18n.English)}
+	list, err := v.Filter(Filter{}, ByNewest, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy := list.At(0)
+	copy.ID = "edited"
+	if list.At(0).ID == copy.ID || list.Index("0", 0, false) != len(list)-1 {
+		t.Fatal("match lookup mutated the captured sample or lost the last row")
+	}
+	for _, width := range []int{80, 120} {
+		got := v.Window(layout.Block{}, list, width, 11, 2345)
+		if len(got.Lines) != 11 || len(got.Targets) > 11 || cap(got.Lines) > 32 || cap(got.Targets) > 32 {
+			t.Fatalf("viewport retained offscreen layout at %d: %d lines, %d targets", width, cap(got.Lines), cap(got.Targets))
+		}
 	}
 }

@@ -28,7 +28,7 @@ func (m *Model) connectionObservedAt() time.Time {
 }
 
 func (m *Model) connectionControls() layout.Block {
-	o := m.searchControlOptions("conn.sort")
+	o := m.searchControls().Button("conn.sort")
 	o.Kind, o.Selectable = components.ButtonText, true
 	o.Disabled = m.busy || m.quitting || !m.canSortConnections()
 	o.Compact, o.AlignLeft = true, true
@@ -42,7 +42,13 @@ func (m *Model) connectionControls() layout.Block {
 }
 
 func (m *Model) connectionToolbarRows(width int) int {
-	rows := m.connectionSearchBar(width).Rows(width) + 1
+	var rows int
+	if m.compactConnectionSearch(width) {
+		rows = len(m.compactConnectionToolbar(width).Lines)
+	} else {
+		bar, _ := m.connectionSearchBar(width)
+		rows = bar.Rows(width) + 1
+	}
 	if status, _ := m.connectionStatus(); status != "" {
 		rows++
 	}
@@ -50,64 +56,85 @@ func (m *Model) connectionToolbarRows(width int) int {
 }
 
 func (m *Model) connectionSearchWidth(width int) int {
-	fieldWidth, _ := m.connectionSearchGeometry(width)
-	return components.InputTextWidth(fieldWidth, components.SearchControlWidth(m.connectionFilterButtons()), true)
+	bar, _ := m.connectionSearchBar(width)
+	return bar.InputWidth(width)
 }
 
 func (m *Model) connectionsToolbar(width, rows int) layout.Block {
-	b := m.connectionFilterBar(width)
+	compact := m.compactConnectionSearch(width)
+	var b layout.Block
+	if compact {
+		b = m.compactConnectionToolbar(width)
+	} else {
+		b = m.connectionFilterBar(width)
+	}
 	status, color := m.connectionStatus()
 	if status != "" {
 		b.Lines = append(b.Lines, theme.Render(layout.Crop(status, width), color, theme.Background, false))
 	}
 	if width >= connections.TableMinWidth {
 		b.Append(m.connectionListView().Table(nil, width))
-	} else {
+	} else if !compact {
 		b.Lines = append(b.Lines, theme.Render(strings.Repeat("─", width), theme.Divider, theme.Background, false))
 	}
-	b.Lines = b.Lines[:min(rows, len(b.Lines))]
-	var visible []layout.Region
-	for _, hit := range b.Targets {
-		if clipped, ok := layout.Clip(hit, 0, 0, width, len(b.Lines)); ok {
-			visible = append(visible, clipped)
-		}
-	}
-	b.Targets = visible
+	b.ClipRows(width, 0, rows)
 	return b
 }
 
-func (m *Model) connectionsBody(width int) (string, []layout.Region) {
-	var lines []string
-	var hits []layout.Region
-	addText := func(s, color string) {
-		lines = append(lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(s), color, theme.Background, false), max(1, width)), "\n")...)
-	}
+func (m *Model) connectionBodyPrefix(width int, hasRows bool) layout.Block {
+	var body layout.Block
 	if m.dashboardOptions().BodyTopRows == 0 {
-		bar := m.connectionsToolbar(width, m.connectionToolbarRows(width))
-		lines, hits = bar.Lines, bar.Targets
+		body = m.connectionsToolbar(width, m.connectionToolbarRows(width))
 	}
-	list := m.filteredConnections()
-	if len(list) == 0 {
-		body := m.emptyState(width, max(2, dashboardGeometry(m.dashboardOptions()).height-len(lines)), m.connectionsEmptyState())
-		for _, target := range body.Targets {
-			target.Y += len(lines)
-			hits = append(hits, target)
-		}
-		lines = append(lines, body.Lines...)
-		return strings.Join(lines, "\n"), hits
+	if !hasRows {
+		height := max(2, dashboardGeometry(m.dashboardOptions()).height-len(body.Lines))
+		body.Append(m.emptyState(width, height, m.connectionsEmptyState()))
+		return body
 	}
 	for _, diagnostic := range []struct {
 		message string
 		err     error
 	}{{m.runtime.snapshot.Error, m.runtime.snapshot.Diagnostic}, {m.runtime.snapshot.ConnectionsError, m.runtime.snapshot.ConnectionsDiagnostic}} {
 		if !m.connections.closedView && diagnostic.message != "" {
-			addText(m.locale.Diagnostic(diagnostic.message, diagnostic.err), theme.Error)
+			message := m.locale.Diagnostic(diagnostic.message, diagnostic.err)
+			line := theme.Render(layout.Clean(message), theme.Error, theme.Background, false)
+			body.Lines = append(body.Lines, strings.Split(layout.Wrap(line, max(1, width)), "\n")...)
 		}
 	}
-	body := layout.Block{Lines: lines, Targets: hits}
-	view := m.connectionListView()
-	view.FillViewport(&body, list, width, dashboardGeometry(m.dashboardOptions()).height, m.scroll)
+	return body
+}
+
+func (m *Model) connectionTargets(width int) []layout.Region {
+	list := m.filteredConnections()
+	body := m.connectionBodyPrefix(width, len(list) > 0)
+	m.connectionListView().AppendTargets(&body, list, width)
+	return body.Targets
+}
+
+func (m *Model) connectionWindow(width, height int) connections.Window {
+	list := m.filteredConnections()
+	body := m.connectionBodyPrefix(width, len(list) > 0)
+	return m.connectionListView().Window(body, list, width, height, m.scroll)
+}
+
+func (m *Model) connectionsBody(width int) (string, []layout.Region) {
+	body := m.connectionWindow(width, -1)
 	return strings.Join(body.Lines, "\n"), body.Targets
+}
+
+func (m *Model) connectionFocusValid() bool {
+	list := m.filteredConnections()
+	if key, ok := strings.CutPrefix(m.focus, "connection."); ok {
+		return list.Index(key, m.connections.selectedIndex, m.connections.closedView) >= 0
+	}
+	g := dashboardGeometry(m.dashboardOptions())
+	leading := m.connectionBodyPrefix(g.width, len(list) > 0)
+	for _, target := range append(leading.Targets, m.fixedContentTargets()...) {
+		if target.ID == m.focus {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Model) connectionsEmptyState() components.EmptyStateOptions {
@@ -116,7 +143,7 @@ func (m *Model) connectionsEmptyState() components.EmptyStateOptions {
 		state.Title = m.tr("connections.closed_empty")
 	}
 	if strings.TrimSpace(m.connections.search.Value()) != "" {
-		if _, err := m.connectionFilter().Matcher(); err != nil {
+		if m.connectionFilterInvalid() {
 			return components.EmptyStateOptions{Title: m.tr("connections.invalid_regex"), Error: true,
 				ActionID: "conn.reset-filter", ActionLabel: m.tr("empty.clear_filters")}
 		}
@@ -128,17 +155,7 @@ func (m *Model) connectionsEmptyState() components.EmptyStateOptions {
 	if m.connections.closedView {
 		return state
 	}
-	if m.coreListIdle() {
-		return components.EmptyStateOptions{Title: m.tr("connections.core_idle")}
-	}
 	if core, ok := m.coreEmptyState(); ok {
-		if core.Error {
-			core.InlineAction = true
-			if core.ActionID == "" {
-				core.ActionID, core.ActionLabel, core.Disabled = "conn.retry", m.tr("empty.retry"), m.runtime.pending
-				core.ActionKind = components.ButtonPrimary
-			}
-		}
 		return core
 	}
 	for _, diagnostic := range []struct {

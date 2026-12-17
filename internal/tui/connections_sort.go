@@ -74,7 +74,7 @@ func (m *Model) changeConnectionSort(id string) {
 	// A click should show the start of the new order. When sorting from
 	// a focused row, keep the same connection in view.
 	if strings.HasPrefix(m.focus, "connection.") {
-		m.revealConnection(0)
+		m.revealConnection()
 	} else {
 		m.scroll = 0
 	}

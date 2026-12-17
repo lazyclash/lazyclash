@@ -70,8 +70,9 @@ func TestConnectionSortModesHaveStableIdentityTies(t *testing.T) {
 			for i, want := range []string{test.first, test.reversed} {
 				m.connections.sortReversed = i == 1
 				var ids strings.Builder
-				for _, c := range m.filteredConnections() {
-					ids.WriteString(c.ID)
+				rows := m.filteredConnections()
+				for i := range rows {
+					ids.WriteString(rows.At(i).ID)
 				}
 				if ids.String() != want {
 					t.Fatalf("reversed=%t: got %q, want %q", m.connections.sortReversed, ids.String(), want)

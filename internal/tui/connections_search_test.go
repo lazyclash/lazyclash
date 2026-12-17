@@ -42,7 +42,7 @@ func TestConnectionsSearchModesMatchCaseUnicodeWordsAndExpressions(t *testing.T)
 		t.Run(test.name, func(t *testing.T) {
 			m := Model{connections: connectionsState{search: textinput.New()}}
 			m.connections.search.SetValue(test.query)
-			m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex = test.matchCase, test.word, test.regular
+			m.connections.CaseSensitive, m.connections.WholeWord, m.connections.Regex = test.matchCase, test.word, test.regular
 			match, err := m.connectionFilter().Matcher()
 			if err != nil {
 				t.Fatalf("valid search failed: %v", err)
@@ -65,7 +65,8 @@ func TestConnectionsSearchMatchesEachMetadataFieldWithoutCrossingBoundaries(t *t
 		ID: "id-token", Rule: "rule-token", RulePayload: "payload-token", Chains: []string{"first chain", "second chain"},
 		Metadata: controller.ConnectionMetadata{Host: "host-token", SourceIP: "192.0.2.11", SourcePort: "12345", DestinationIP: "198.51.100.22", DestinationPort: "443", Network: "network-token", Type: "type-token", Process: "process-token", ProcessPath: "/tmp/process-path-token"},
 	}
-	m := Model{connections: connectionsState{search: textinput.New(), regex: true}}
+	m := Model{connections: connectionsState{search: textinput.New()}}
+	m.connections.Regex = true
 	for _, field := range []string{entry.ID, entry.Metadata.Host, entry.Metadata.SourceIP, entry.Metadata.SourcePort, entry.Metadata.DestinationIP, entry.Metadata.DestinationPort, entry.Metadata.Network, entry.Metadata.Type, entry.Metadata.Process, entry.Metadata.ProcessPath, entry.Rule, entry.RulePayload, entry.Chains[0], entry.Chains[1]} {
 		m.connections.search.SetValue("^" + strings.ReplaceAll(field, ".", `\.`) + "$")
 		match, err := m.connectionFilter().Matcher()
@@ -75,7 +76,7 @@ func TestConnectionsSearchMatchesEachMetadataFieldWithoutCrossingBoundaries(t *t
 	}
 	for _, query := range []string{"id-token host-token", "192.0.2.11 12345", "first chain second chain"} {
 		for _, regular := range []bool{false, true} {
-			m.connections.regex = regular
+			m.connections.Regex = regular
 			m.connections.search.SetValue(query)
 			match, err := m.connectionFilter().Matcher()
 			if err != nil || match(entry) {
@@ -126,7 +127,7 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 		m = activateSearchOption(t, m, id, key(" "))
 	}
 	m, _ = update(m, key("/"))
-	if !m.connections.caseSensitive || !m.connections.wholeWord || !m.connections.regex || !m.connections.search.Focused() || m.connections.search.Value() != "example" {
+	if !m.connections.CaseSensitive || !m.connections.WholeWord || !m.connections.Regex || !m.connections.search.Focused() || m.connections.search.Value() != "example" {
 		t.Fatal("returning to the editor lost a matching mode, focus or query")
 	}
 	for _, value := range []string{"c", "w", "r"} {
@@ -136,10 +137,10 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 		t.Fatal("ordinary matching-option letters escaped the editor")
 	}
 	m.connections.search.SetValue(`^one\.example\.invalid$`)
-	m.connections.caseSensitive, m.connections.wholeWord = false, false
+	m.connections.CaseSensitive, m.connections.WholeWord = false, false
 	m, _ = update(m, special(tea.KeyEnter))
 	m.connectionActivate("conn.closed")
-	if list := m.filteredConnections(); len(list) != 1 || list[0].ID != first.ID || !m.connections.regex {
+	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != first.ID || !m.connections.Regex {
 		t.Fatal("historical view lost the query or matching modes")
 	}
 	archiveObserve(&m, nil, time.Now().Add(-time.Second))
@@ -148,11 +149,11 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 	}
 	m.connectionActivate("conn.active")
 	m.connections.search.SetValue(`^two\.example\.invalid$`)
-	if list := m.filteredConnections(); len(list) != 1 || list[0].ID != "second" {
+	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != "second" {
 		t.Fatal("active frozen snapshot did not use the same matcher")
 	}
 	m = activateSearchOption(t, m, "conn.regex", special(tea.KeyEnter))
-	if m.connections.regex || m.connections.editing || !m.connections.capture.Paused() || !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || !reflect.DeepEqual(m.connectionClosedEntries(), frozenClosed) || m.runtime.generation != generation || calls != 0 {
+	if m.connections.Regex || m.connections.editing || !m.connections.capture.Paused() || !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || !reflect.DeepEqual(m.connectionClosedEntries(), frozenClosed) || m.runtime.generation != generation || calls != 0 {
 		t.Fatal("browsing search options changed paused observations or invoked a backend action")
 	}
 }
@@ -177,7 +178,7 @@ func TestConnectionsMatchingOptionsUseMouseAndPreserveGeometry(t *testing.T) {
 					}
 					m, _ = click(m, findTarget(t, m, id))
 				}
-				if !m.connections.caseSensitive || !m.connections.wholeWord || !m.connections.regex || m.connections.editing || m.connections.search.Value() != "one" || len(m.filteredConnections()) != 1 || m.runtime.generation != generation {
+				if !m.connections.CaseSensitive || !m.connections.WholeWord || !m.connections.Regex || m.connections.editing || m.connections.search.Value() != "one" || len(m.filteredConnections()) != 1 || m.runtime.generation != generation {
 					t.Fatal("matching-option click changed input ownership, query, results or monitoring")
 				}
 				if got := listSearchTarget(t, m.focusTargets(), "conn.search"); got.X != field.X || got.Y != field.Y || got.W != field.W || got.InputWidth != field.InputWidth {
@@ -193,15 +194,15 @@ func TestConnectionsMatchingOptionsUseMouseAndPreserveGeometry(t *testing.T) {
 func TestConnectionsSearchClearKeepsModesAndResetFiltersClearsThem(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m.connections.search.SetValue("one")
-	m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex = true, true, true
+	m.connections.CaseSensitive, m.connections.WholeWord, m.connections.Regex = true, true, true
 	generation := m.runtime.generation
 	m.connectionActivate("conn.clear")
-	if m.connections.search.Value() != "" || !m.connections.caseSensitive || !m.connections.wholeWord || !m.connections.regex || !m.connections.editing {
+	if m.connections.search.Value() != "" || !m.connections.CaseSensitive || !m.connections.WholeWord || !m.connections.Regex || !m.connections.editing {
 		t.Fatal("clear search reset matching modes or failed to return to the editor")
 	}
 	m.connections.search.SetValue("[")
 	m.connectionActivate("conn.reset-filter")
-	if m.connections.search.Value() != "" || m.connections.caseSensitive || m.connections.wholeWord || m.connections.regex || len(m.filteredConnections()) != 2 || m.runtime.generation != generation {
+	if m.connections.search.Value() != "" || m.connections.CaseSensitive || m.connections.WholeWord || m.connections.Regex || len(m.filteredConnections()) != 2 || m.runtime.generation != generation {
 		t.Fatal("clear filters did not reset text and matching modes locally")
 	}
 }
@@ -225,7 +226,7 @@ func TestConnectionsIgnoreAltKeysInDetailsAndConfirmation(t *testing.T) {
 			for _, code := range []rune{'c', 'w', 'r'} {
 				m, _ = update(m, tea.KeyPressMsg{Code: code, Mod: tea.ModAlt})
 			}
-			if m.connections.caseSensitive || m.connections.wholeWord || m.connections.regex || m.connections.search.Value() != "one" || m.connections.editing {
+			if m.connections.CaseSensitive || m.connections.WholeWord || m.connections.Regex || m.connections.search.Value() != "one" || m.connections.editing {
 				t.Fatalf("matching shortcut escaped %s", modal)
 			}
 		})

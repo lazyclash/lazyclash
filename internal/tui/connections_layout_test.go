@@ -61,7 +61,7 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 				}
 				m, _ = update(m, tea.MouseClickMsg{X: ansi.StringWidth(line[:label]), Y: chain.Y, Button: tea.MouseLeft})
 				list := m.filteredConnections()
-				if m.connections.editing || m.connections.detail != nil || len(list) != 2 || list[0].ID != step.first || m.connections.selected != selected {
+				if m.connections.editing || m.connections.detail != nil || len(list) != 2 || list.At(0).ID != step.first || m.connections.selected != selected {
 					t.Fatalf("click on chain %s did not sort the filtered rows and preserve selection: %+v", step.arrow, list)
 				}
 				if m.connections.search.Value() != "example" || findTarget(t, m, "conn.search") != search || findTarget(t, m, "conn.sort.chain") != chain {
@@ -79,12 +79,12 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 			m, _ = update(m, special(tea.KeyEnter))
 			heading := ansi.Strip(strings.Split(m.View().Content, "\n")[chain.Y])
 			if strings.ContainsAny(heading, "▲▼") || m.connections.sort != connections.ByNewest || m.connections.sortReversed ||
-				m.filteredConnections()[0].ID != "first" || m.focus != chain.ID {
+				m.filteredConnections().At(0).ID != "first" || m.focus != chain.ID {
 				t.Fatal("third activation did not restore newest first and clear the indicator")
 			}
 			m, _ = click(m, chain)
 			m, _ = update(m, key("S"))
-			if list := m.filteredConnections(); list[0].ID != "first" || m.connections.sort != connections.ByChain {
+			if list := m.filteredConnections(); list.At(0).ID != "first" || m.connections.sort != connections.ByChain {
 				t.Fatal("S did not reverse the selected column")
 			}
 			m, _ = update(m, key("/"))

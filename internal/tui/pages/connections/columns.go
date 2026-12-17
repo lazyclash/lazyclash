@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -75,13 +76,13 @@ func (v ListView) headers(columns []connectionColumn, numericColumn int) ([]tabl
 		id := col.field.target
 		label := col.Title
 		enabled := id != "" && !v.Disabled && v.CanSort && col.field.order.Allowed(v.Closed)
-		focused := enabled && v.Focus == id
+		focused := enabled && v.KeyboardFocus() == id
 		selected := id != "" && v.CanSort && v.Order == col.field.order
 		if enabled {
 			hits = append(hits, layout.Region{ID: id, X: x, W: col.Width + 1, H: 1})
 		}
 		if focused && v.Plain {
-			label = "›" + label
+			label = components.IconFocus + label
 		}
 		if selected {
 			if ansi.StringWidth(label)+2 <= col.Width {

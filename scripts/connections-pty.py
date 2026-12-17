@@ -66,7 +66,7 @@ def host_rows(terminal, host, count=1):
 
 
 TOTAL_FIELDS = ("download", "upload")
-BYTE_VALUE = r"([0-9.]+ (?:B|KiB|MiB|GiB|TiB))"
+BYTE_VALUE = r"([0-9.]+(?: (?:B|KiB|MiB|GiB|TiB|PiB|EiB)|[BKMGTPE]))"
 
 
 def tab_label(words, view, count):
@@ -95,7 +95,9 @@ def check_tab_selection(terminal, words, active, closed, selected_view, profile)
             styles = terminal.screen.styles[y]
             for style in styles[start + title_width + 1:end]:
                 assert style[1] == styles[start][1] and not style[2], "count lost its segment fill or normal weight"
-    check_segmented_selection(terminal, titles, selected_view, profile, {"active": active, "closed": closed})
+    # The two live totals reserve six cells even before the first sample.
+    counts = {"active": str(active).ljust(6), "closed": str(closed).ljust(6)}
+    check_segmented_selection(terminal, titles, selected_view, profile, counts)
 
 
 def header_totals(terminal, words, required=True):
@@ -134,9 +136,10 @@ def cell_colors(terminal, point):
 def resize_terminal(terminal, words, width, height):
     terminal.resize(width, height)
     # The resized emulator initially retains cells from the previous frame.
-    # The tail at its new right edge acknowledges new geometry. Short footers
-    # can end with the hints toggle when the focused action takes priority.
-    tails = (words["dashboard.footer.quit"], words["dashboard.footer.hideHints"], "Ctrl+T")
+    # The new right edge acknowledges the resize. Compact footers prioritize
+    # the focused action and the way back over secondary global controls.
+    tails = (words["dashboard.footer.quit"], words["dashboard.footer.hideHints"],
+             "Ctrl+T", words["navigation.hints.back"], "Esc")
     wait_until(terminal, lambda: "".join(terminal.screen.cells[height - 1][:width - 2]).endswith(tails),
                "Terminal did not paint the new %dx%d footer" % (width, height))
     terminal.settle()
@@ -190,12 +193,14 @@ def filter_count(terminal, required=True):
     if frame is None:
         return None
     _, top, right, bottom = frame
-    # The ratio follows the input, or moves below the matching controls.
-    candidates = [(top + 1, right + 1, False)]
-    candidates += [(y, 0, True) for y in range(bottom + 1, min(bottom + 4, len(terminal.screen.cells)))]
-    for y, start, separate in candidates:
+    # A dedicated sort row can hold the ratio above the input. A bare
+    # number there belongs to a tab, never to the search counter.
+    candidates = [(top + 1, right + 1, r"(?<!\w)(\d+(?: / \d+)?)(?!\w)")]
+    if top:
+        candidates.append((top - 1, 0, r"(\d+ / \d+)\s*$"))
+    candidates += [(y, 0, r"^\s*(\d+(?: / \d+)?)\s*$") for y in range(bottom + 1, min(bottom + 4, len(terminal.screen.cells)))]
+    for y, start, pattern in candidates:
         text = "".join(terminal.screen.cells[y][start:])
-        pattern = r"^\s*(\d+(?: / \d+)?)\s*$" if separate else r"(?<!\w)(\d+(?: / \d+)?)(?!\w)"
         match = re.search(pattern, text)
         if match is not None:
             prefix = text[:match.start(1)]
@@ -206,8 +211,14 @@ def filter_count(terminal, required=True):
     return None
 
 
-def wait_count(terminal, total, matched=None):
-    expected = str(total) if matched is None else "%d / %d" % (matched, total)
+def check_idle_count(terminal, words, total, view="active"):
+    terminal.wait(tab_label(words, view, total))
+    terminal.settle()
+    assert filter_count(terminal, required=False) is None, "empty search duplicated the selected tab count"
+
+
+def wait_count(terminal, total, matched):
+    expected = "%d / %d" % (matched, total)
     wait_until(terminal, lambda: (filter_count(terminal, required=False) or (None, None))[0] == expected,
         "Search count did not become " + expected)
     return filter_count(terminal)[1]
@@ -258,7 +269,10 @@ def click_header(terminal, words, field):
 
 def header_bulk_action(terminal, words, closed_view, paused=False):
     _, y = header_pause(terminal, words, paused)
-    label, compact = (words["connections.clear_history"], "⌫") if closed_view else (words["connections.close_all"], "×")
+    if closed_view:
+        label, compact = (words[key].split("%d")[0] for key in ("connections.clear_history", "connections.clear_history_short"))
+    else:
+        label, compact = words["connections.close_all"], "×"
     row = terminal.screen.cells[y]
     visible = label if label in "".join(row) else compact
     for x, cell in enumerate(row):
@@ -268,8 +282,21 @@ def header_bulk_action(terminal, words, closed_view, paused=False):
 
 
 def check_filter_layout(terminal, words, active, closed, closed_view=False, paused=False):
+    if len(terminal.screen.cells[0]) == 40:
+        assert search_frame(terminal, required=False) is None, "idle compact search occupied a full input frame"
+        search_x, search_y = position(terminal, words["navigation.connections.search"])
+        sort_x, sort_y = sort_position(terminal, words)
+        assert sort_y == search_y and sort_x < search_x, "compact search must follow sort"
+        assert position(terminal, tab_label(words, "closed", closed))[1] < sort_y
+        _, header_y = header_pause(terminal, words, paused)
+        assert header_bulk_action(terminal, words, closed_view, paused)[1] == header_y < sort_y
+        header = "".join(terminal.screen.cells[header_y])
+        assert words["connections.resume" if paused else "connections.pause"] in header
+        bulk = words["connections.clear_history_short"] % closed if closed_view else words["connections.close_all"]
+        assert bulk in header, "compact bulk control hid its action or affected count"
+        return (search_x, search_y), (sort_x, sort_y)
     left, top, right, bottom = search_frame(terminal)
-    wait_count(terminal, closed if closed_view else active)
+    check_idle_count(terminal, words, closed if closed_view else active, "closed" if closed_view else "active")
     sort_label = words["connections.sort"].split("%s")[0]
     sort_x, sort_y = sort_position(terminal, words)
     tabs = [position(terminal, tab_label(words, view, count)) for view, count in (("active", active), ("closed", closed))]
@@ -381,16 +408,24 @@ def exercise_search_modes(preview, terminal, words, output, args):
     click_cell(terminal, *matching_options(terminal)[".*"])
     wait_count(terminal, 48, 0)
     search(terminal, "")
-    wait_count(terminal, 48)
+    check_idle_count(terminal, words, 48)
 
 
 def assert_search_tab_order(preview, terminal, words, output, width, height, args):
+    if width == 40:
+        compact = position(terminal, words["navigation.connections.search"])
+        click_cell(terminal, *compact)
+        terminal.wait("Aa")
     frame = search_frame(terminal)
     sort_point = sort_position(terminal, words)
     search(terminal, "API.GITHUB.COM")
     count_point = wait_count(terminal, 48, 1)
     assert (search_frame(terminal), sort_position(terminal, words)) == (frame, sort_point), "typing moved the frame or sorting"
-    assert (count_point[1] == frame[1] + 1 and count_point[0] > frame[2]) or count_point[1] > frame[3], "ratio is not beside or after the search component"
+    on_sort_row = count_point[1] == sort_point[1] < frame[1] and count_point[0] > sort_point[0]
+    beside_input = count_point[1] == frame[1] + 1 and count_point[0] > frame[2]
+    assert on_sort_row or beside_input or count_point[1] > frame[3], "ratio misplaced"
+    if width == 40:
+        assert on_sort_row, "the narrow ratio should share the sort row"
     terminal.key(b"/")
     terminal.key(b"\t")
     terminal.settle()
@@ -414,7 +449,12 @@ def assert_search_tab_order(preview, terminal, words, output, width, height, arg
     terminal.key(b"\r")
     click_cell(terminal, *matching_options(terminal)["Aa"])
     search(terminal, "")
-    wait_count(terminal, 48)
+    if width == 40:
+        terminal.wait(words["navigation.connections.search"])
+        assert position(terminal, words["navigation.connections.search"]) == compact
+        assert search_frame(terminal, required=False) is None
+        return
+    check_idle_count(terminal, words, 48)
     assert (search_frame(terminal), sort_position(terminal, words)) == (frame, sort_point), "clearing or matching modes moved the frame or sorting"
 
 
@@ -502,7 +542,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         check_tabs(terminal, words, 48, 0)
         header_totals(terminal, words)
-        wait_count(terminal, 48)
+        check_idle_count(terminal, words, 48)
         check_filter_layout(terminal, words, 48, 0)
         check_tab_selection(terminal, words, 48, 0, "active", profile)
         preview.capture(terminal, output, "connections-wide", args)
@@ -537,7 +577,7 @@ def exercise(preview, binary, output, language, profile, args):
         click_cell(terminal, *clear_search_position(terminal))
         terminal.key(b"\r")
         terminal.wait("api.github.com")
-        wait_count(terminal, 48)
+        check_idle_count(terminal, words, 48)
         assert (search_frame(terminal), sort_position(terminal, words)) == empty_geometry, "Clear changed toolbar geometry"
 
         # Freeze the observation so any difference while searching can only
@@ -634,7 +674,10 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.wait("api.github.com")
             check_tabs(terminal, words, 48, 0)
             positions = header_totals(terminal, words)[1]
-            wait_count(terminal, 48)
+            if width == 40:
+                for host in ("api.github.com", "www.youtube.com", "中文.example.invalid", "[2001:db8::42]", "flow-04.example.invalid"):
+                    rows = host_rows(terminal, host, 2)
+                    assert "DIRECT" in rows[1] or "HK 01" in rows[1], "compact list hid the outbound: " + host
             filter_geometry = check_filter_layout(terminal, words, 48, 0)
             check_tab_selection(terminal, words, 48, 0, "active", profile)
             if width >= 120:
@@ -806,7 +849,8 @@ def exercise(preview, binary, output, language, profile, args):
 
         # Later closures are recorded; the cleared entry stays gone.
         terminal.key(b"v")
-        wait_count(terminal, 47)
+        terminal.wait(words["connections.clear_history"] % 47)
+        check_idle_count(terminal, words, 47, "closed")
         search(terminal, "github-agent")
         wait_count(terminal, 47, 0)
         search(terminal, "streaming")
@@ -831,7 +875,6 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.key(b"\x1b[H")
             terminal.settle()
             check_tabs(terminal, words, 0, 47)
-            wait_count(terminal, 47)
             header_totals(terminal, words)
             check_filter_layout(terminal, words, 0, 47, closed_view=True)
             check_tab_selection(terminal, words, 0, 47, "closed", profile)

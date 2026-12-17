@@ -41,7 +41,7 @@ func TestConnectionsSearchAcceptsNormalInputAndOpensExactMatch(t *testing.T) {
 	}
 	m.connections.search.Reset()
 	m, _ = update(m, tea.PasteMsg{Content: "SECOND"})
-	if list := m.filteredConnections(); len(list) != 1 || list[0].ID != "second" {
+	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != "second" {
 		t.Fatal("case-insensitive ID search did not select exact connection")
 	}
 	m, _ = update(m, special(tea.KeyEnter))

@@ -78,11 +78,11 @@ func TestConnectionsPausedDisappearingTargetCannotCloseAnotherConnection(t *test
 		t.Fatal("a paused disappearing connection was closed or replaced by another live row")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if list := m.filteredConnections(); len(list) != 2 || list[0].ID != "first" {
+	if list := m.filteredConnections(); len(list) != 2 || list.At(0).ID != "first" {
 		t.Fatal("returning from details discarded the explicitly paused observation")
 	}
 	m, _ = update(m, key("p"))
-	if list := m.filteredConnections(); len(list) != 1 || list[0].ID != "replacement" || m.connections.selected != "replacement" {
+	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != "replacement" || m.connections.selected != "replacement" {
 		t.Fatal("resume did not repair the old frozen selection against live rows")
 	}
 }
@@ -105,8 +105,9 @@ func TestConnectionsUnavailableOrNewCoreDiscardsFrozenObservation(t *testing.T) 
 			fresh.Service.PID = 20
 			fresh.Connections.Connections = []controller.Connection{fixtureConnection("new-core", "new-core.example.invalid", 2)}
 			m = acceptConnectionsSample(m, fresh)
-			for _, connection := range m.filteredConnections() {
-				if connection.ID == "first" || connection.ID == "second" {
+			rows := m.filteredConnections()
+			for i := range rows {
+				if id := rows.At(i).ID; id == "first" || id == "second" {
 					t.Fatal("a new core identity resurrected an old paused observation")
 				}
 			}

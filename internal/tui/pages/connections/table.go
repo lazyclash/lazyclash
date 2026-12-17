@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/table"
@@ -50,8 +51,8 @@ func (v ListView) Table(list []controller.Connection, width int) layout.Block {
 		if v.RowSelected(c) {
 			marker = "▌"
 		}
-		if v.Focus == "connection."+RowKey(c, v.Closed) {
-			marker = "›"
+		if v.KeyboardFocus() == "connection."+RowKey(c, v.Closed) {
+			marker = components.IconFocus
 		}
 		row := table.Row{marker, Destination(c), strings.ToUpper(layout.Clean(c.Metadata.Network))}
 		if width >= 125 {
@@ -86,7 +87,7 @@ func (v ListView) Table(list []controller.Connection, width int) layout.Block {
 		if v.Hover == "connection."+RowKey(c, v.Closed) {
 			surface = theme.HoverBackground
 		}
-		lines[i+1] = v.rowLine(lines[i+1], surface, width, v.Focus == "connection."+RowKey(c, v.Closed))
+		lines[i+1] = v.rowLine(lines[i+1], surface, width, v.KeyboardFocus() == "connection."+RowKey(c, v.Closed))
 	}
 	return layout.Block{Lines: lines, Targets: hits}
 }
@@ -99,13 +100,32 @@ func (v ListView) compactRow(c controller.Connection, width int) []string {
 	if v.Hover == id {
 		surface = theme.HoverBackground
 	}
-	if v.Focus == id {
-		marker = "› "
+	if v.KeyboardFocus() == id {
+		marker = components.IconFocus + " "
 	}
 	rate := v.Source.Rate(c)
-	first := marker + Destination(c) + " · " + strings.ToUpper(layout.Clean(c.Metadata.Network))
-	second := "  ↓ " + termtext.Rate(rate.Download) + " ↑ " + termtext.Rate(rate.Upload) + " · " + Text(c.Metadata.Process) + " · " + Chain(c) + " · " + Rule(c) + " · " + Duration(c, v.Source.Time(c))
-	return []string{v.rowLine(first, surface, width, v.Focus == id), theme.Render(layout.Pad(second, width), theme.Muted, surface, false)}
+	protocol := strings.ToUpper(layout.Clean(c.Metadata.Network))
+	room := max(1, width-2)
+	target := Destination(c)
+	first := marker + target
+	if size := room - ansi.StringWidth(protocol) - 1; protocol != "" && size >= 12 {
+		first = marker + layout.Pad(layout.Crop(target, size), size) + " " + protocol
+	}
+	fields := []string{chainCell(c, max(1, room/2))}
+	if rate.Valid {
+		fields = append(fields, "↓"+termtext.Rate(rate.Download))
+		if width >= 56 {
+			fields = append(fields, "↑"+termtext.Rate(rate.Upload))
+		}
+	}
+	if c.Metadata.Process != "" {
+		fields = append(fields, Text(c.Metadata.Process))
+	}
+	if width >= 56 {
+		fields = append(fields, Rule(c), Duration(c, v.Source.Time(c)))
+	}
+	second := "  " + strings.Join(fields, "  ")
+	return []string{v.rowLine(first, surface, width, v.KeyboardFocus() == id), theme.Render(layout.Pad(second, width), theme.Muted, surface, false)}
 }
 
 func (v ListView) rowLine(line, surface string, width int, focused bool) string {
@@ -120,33 +140,82 @@ func (v ListView) rowLine(line, surface string, width int, focused bool) string 
 	return theme.Render(ansi.Cut(line, 0, 1), theme.Focus, surface, false) + theme.Render(ansi.Cut(line, 1, width), theme.Foreground, surface, false)
 }
 
-// FillViewport keeps complete logical hit regions for keyboard navigation and
-// paints only the connection rows that intersect the dashboard viewport.
-func (v ListView) FillViewport(block *layout.Block, list []controller.Connection, width, height, scroll int) {
-	// Keep logical rows and hit regions for the dashboard's shared navigation,
-	// but let Bubbles size and render only the visible part of a busy list.
-	rowHeight := 1
+func RowHeight(width int) int {
 	if width < TableMinWidth {
-		rowHeight = 2
+		return 2
 	}
-	prefix := len(block.Lines)
-	height = max(1, height)
-	start := max(0, min(scroll, max(0, prefix+len(list)*rowHeight-height)))
-	first := min(len(list), max(0, (start-prefix)/rowHeight))
-	end := min(len(list), max(first, (start+height-prefix+rowHeight-1)/rowHeight))
-	var tableRows []string
-	if width >= TableMinWidth && end > first {
-		tableRows = v.Table(list[first:end], width).Lines[1:]
-	}
-	for i, c := range list {
-		row := len(block.Lines)
-		if i < first || i >= end {
-			block.Lines = append(block.Lines, make([]string, rowHeight)...)
-		} else if width >= TableMinWidth {
-			block.Lines = append(block.Lines, tableRows[i-first])
-		} else {
-			block.Lines = append(block.Lines, v.compactRow(c, width)...)
+	return 1
+}
+
+func (v ListView) rowTarget(list Matches, i, width, prefix int) layout.Region {
+	height := RowHeight(width)
+	return layout.Region{ID: "connection." + RowKey(list.At(i), v.Closed), Y: prefix + i*height, W: width, H: height}
+}
+
+// Target resolves one keyboard focus without constructing all row IDs.
+func (v ListView) Target(leading layout.Block, list Matches, width int, id string, hint int) (layout.Region, bool) {
+	if key, ok := strings.CutPrefix(id, "connection."); ok {
+		if i := list.Index(key, hint, v.Closed); i >= 0 {
+			return v.rowTarget(list, i, width, len(leading.Lines)), true
 		}
-		block.Targets = append(block.Targets, layout.Region{ID: "connection." + RowKey(c, v.Closed), Y: row, W: width, H: len(block.Lines) - row})
+	} else {
+		for _, target := range leading.Targets {
+			if target.ID == id {
+				return target, true
+			}
+		}
 	}
+	return layout.Region{}, false
+}
+
+// Keyboard traversal needs every logical row, including those off screen.
+func (v ListView) AppendTargets(block *layout.Block, list Matches, width int) {
+	block.Targets = slices.Grow(block.Targets, len(list))
+	for i := range list {
+		block.Targets = append(block.Targets, v.rowTarget(list, i, width, len(block.Lines)))
+	}
+}
+
+type Window struct {
+	layout.Block
+	Start, Total int
+}
+
+// Window paints only the visible lines. Hit regions use document coordinates
+// so the dashboard can clip the first and last half-visible compact rows.
+// A negative height requests the full document.
+func (v ListView) Window(leading layout.Block, list Matches, width, height, scroll int) Window {
+	prefix, rowHeight := len(leading.Lines), RowHeight(width)
+	total := prefix + len(list)*rowHeight
+	if height < 0 {
+		height, scroll = total, 0
+	}
+	start := max(0, min(scroll, total-height))
+	end := min(total, start+height)
+	out := Window{Block: leading, Start: start, Total: total}
+	lo, hi := min(prefix, start), min(prefix, end)
+	out.Lines = leading.Lines[lo:hi:hi]
+	if end <= prefix || start == end {
+		return out
+	}
+	first := max(0, start-prefix) / rowHeight
+	last := (end - prefix + rowHeight - 1) / rowHeight
+	out.Targets = slices.Grow(out.Targets, last-first)
+	for i := first; i < last; i++ {
+		out.Targets = append(out.Targets, v.rowTarget(list, i, width, prefix))
+	}
+	if width >= TableMinWidth {
+		rows := make([]controller.Connection, last-first)
+		for i := range rows {
+			rows[i] = list.At(first + i)
+		}
+		out.Lines = append(out.Lines, v.Table(rows, width).Lines[1:]...)
+		return out
+	}
+	for i := first; i < last; i++ {
+		y := prefix + i*rowHeight
+		lines := v.compactRow(list.At(i), width)
+		out.Lines = append(out.Lines, lines[max(0, start-y):min(rowHeight, end-y)]...)
+	}
+	return out
 }

@@ -123,7 +123,7 @@ func (s Sort) row(c *controller.Connection, now, closedAt time.Time, rates Rates
 	return row
 }
 
-func (s Sort) sorted(rows []connectionSortRow, reversed bool) []controller.Connection {
+func (s Sort) sortRows(rows Matches, reversed bool) {
 	descending := s.descending(reversed)
 	slices.SortFunc(rows, func(a, b connectionSortRow) int {
 		if a.missing != b.missing {
@@ -149,9 +149,4 @@ func (s Sort) sorted(rows []connectionSortRow, reversed bool) []controller.Conne
 		return cmp.Or(b.recent.Compare(a.recent), strings.Compare(a.connection.ID, b.connection.ID),
 			a.connection.Start.Compare(b.connection.Start))
 	})
-	list := make([]controller.Connection, len(rows))
-	for i := range rows {
-		list[i] = *rows[i].connection
-	}
-	return list
 }

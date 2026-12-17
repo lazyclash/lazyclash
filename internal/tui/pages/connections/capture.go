@@ -15,41 +15,47 @@ type Capture struct {
 	paused  *pausedDisplay
 }
 
+type lifetime struct {
+	id    string
+	start time.Time
+}
+
 type pausedDisplay struct {
+	closed   map[lifetime]bool
 	snapshot controller.ConnectionSnapshot
 	archive  Rows
 	rates    Rates
 	at       time.Time
-	pid      int
-	version  string
 }
 
 // Observe reports whether the history generation changed.
 func (c *Capture) Observe(s app.RuntimeSnapshot, at time.Time, installation string) bool {
 	generation := c.history.Generation()
-	c.history.Observe(s, at, installation)
+	c.rates = c.history.Observe(s, at, installation)
 	changed := generation != c.history.Generation()
-	if p := c.paused; p != nil {
-		stale := changed || s.State != "ready" || s.Connections == nil || p.pid != s.Service.PID || p.version != s.RunningVersion
-		if !stale {
-			stale = s.Connections.UploadTotal < p.snapshot.UploadTotal ||
-				s.Connections.DownloadTotal < p.snapshot.DownloadTotal || c.rates.CountersReset(s.Connections)
-		}
-		if stale {
-			c.Resume()
-		}
+	if changed || s.State != "ready" || s.Connections == nil {
+		c.Resume()
 	}
-	c.rates.Observe(s, at)
 	return changed
 }
 
 func (c *Capture) Pause(s app.RuntimeSnapshot, at time.Time) {
-	if s.Connections == nil || c.paused != nil {
+	if s.State != "ready" || s.Connections == nil || c.paused != nil {
 		return
+	}
+	// A snapshot can be displayed before the first stream observation.
+	if !c.history.observed {
+		c.Observe(s, at, "")
 	}
 	p := pausedDisplay{
 		snapshot: *s.Connections, archive: c.history.Snapshot(), rates: c.rates,
-		at: at, pid: s.Service.PID, version: s.RunningVersion,
+		at: at,
+	}
+	if len(p.archive) > 0 {
+		p.closed = make(map[lifetime]bool, len(p.archive))
+		for _, entry := range p.archive {
+			p.closed[lifetime{entry.Connection.ID, entry.Connection.Start.UTC()}] = true
+		}
 	}
 	p.snapshot.Connections = append([]controller.Connection(nil), s.Connections.Connections...)
 	for i, item := range p.snapshot.Connections {
@@ -100,9 +106,26 @@ func (c *Capture) CanClearArchive() bool {
 	return len(c.history.Rows()) != 0 || len(c.Archive()) != 0
 }
 
+// ArchiveCount counts the distinct lifetimes cleared, including rows evicted
+// from the live history while the displayed archive remained frozen.
+func (c *Capture) ArchiveCount() int {
+	live := c.LiveArchive()
+	if c.paused == nil || len(live) < historyLimit || len(c.paused.closed) == 0 {
+		return len(live)
+	}
+	count := len(c.paused.closed)
+	for _, entry := range live {
+		if !c.paused.closed[lifetime{entry.Connection.ID, entry.Connection.Start.UTC()}] {
+			count++
+		}
+	}
+	return count
+}
+
 func (c *Capture) ClearArchive() {
 	c.history.Clear()
 	if c.paused != nil {
 		c.paused.archive = nil
+		c.paused.closed = nil
 	}
 }

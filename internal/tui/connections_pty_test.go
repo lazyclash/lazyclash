@@ -126,7 +126,7 @@ func (b *connectionsPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapsho
 	}, ctx.Err()
 }
 
-func (b *connectionsPTYBackend) CloseObservedConnection(ctx context.Context, id string, start time.Time) error {
+func (b *connectionsPTYBackend) CloseObservedConnection(ctx context.Context, id string, start time.Time, _ app.ConfigSource) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func (b *connectionsPTYBackend) CloseObservedConnection(ctx context.Context, id 
 	return fmt.Errorf("fixture connection is no longer active")
 }
 
-func (b *connectionsPTYBackend) CloseAllConnections(ctx context.Context) error {
+func (b *connectionsPTYBackend) CloseAllConnections(ctx context.Context, _ app.ConfigSource) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func (b *connectionsPTYBackend) SetMode(ctx context.Context, _ string) error {
 	return ctx.Err()
 }
 
-func (b *connectionsPTYBackend) Select(ctx context.Context, _, _ string) error {
+func (b *connectionsPTYBackend) SelectObserved(ctx context.Context, _ app.ProxySelection) error {
 	b.selections.Add(1)
 	return ctx.Err()
 }

@@ -37,16 +37,48 @@ func (s Source) Rate(c controller.Connection) Rate {
 	return s.Rates.For(c.ID)
 }
 
-func (s Source) Filter(filter Filter, order Sort, reversed bool) []controller.Connection {
+// Matches is a sorted view of one frame's live or frozen sample. Keep
+// references private and return values when opening a detail or acting on it.
+type Matches []connectionSortRow
+
+func (rows Matches) At(index int) controller.Connection {
+	return *rows[index].connection
+}
+
+// Index first checks the previous position. Sorting, filtering or a new
+// sample can move a row without changing its identity.
+func (rows Matches) Index(key string, hint int, closed bool) int {
+	if key == "" {
+		return -1
+	}
+	if hint >= 0 && hint < len(rows) && RowKey(rows.At(hint), closed) == key {
+		return hint
+	}
+	for i := range rows {
+		if RowKey(rows.At(i), closed) == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s Source) Filter(filter Filter, order Sort, reversed bool) (Matches, error) {
 	match, err := filter.Matcher()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	now := s.ObservedAt
 	rates := s.Rates
-	var rows []connectionSortRow
+	total := len(s.Archive)
+	if !s.Closed && s.Live != nil {
+		total = len(s.Live.Connections)
+	}
+	var rows Matches
 	add := func(c *controller.Connection, closedAt time.Time) {
 		if match(*c) {
+			if rows == nil {
+				rows = make(Matches, 0, total)
+			}
 			rows = append(rows, order.row(c, now, closedAt, rates))
 		}
 	}
@@ -62,5 +94,6 @@ func (s Source) Filter(filter Filter, order Sort, reversed bool) []controller.Co
 			add(&snapshot.Connections[i], time.Time{})
 		}
 	}
-	return order.sorted(rows, reversed)
+	order.sortRows(rows, reversed)
+	return rows, nil
 }

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
@@ -222,7 +224,7 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.locale = i18n.New(language)
 			baseline := connectionToolbarRedesignTarget(t, m.connectionFilterBar(160), "conn.search")
-			for _, query := range []struct{ value, count string }{{"", "2"}, {"one", "1 / 2"}, {"example", "2 / 2"}, {"no-match", "0 / 2"}, {"  ", "2"}} {
+			for _, query := range []struct{ value, count string }{{"", ""}, {"one", "1 / 2"}, {"example", "2 / 2"}, {"no-match", "0 / 2"}, {"  ", ""}} {
 				m.connections.search.SetValue(query.value)
 				bar := m.connectionFilterBar(160)
 				search := connectionToolbarRedesignTarget(t, bar, "conn.search")
@@ -240,6 +242,17 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestConnectionsToolbarFallsBackWhenSegmentCountCannotFit(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{})
+	for _, width := range []int{6, 7, 20, 40, 80} {
+		bar := m.connectionFilterBar(width)
+		plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
+		if strings.Count(plain, "2") != 1 {
+			t.Fatalf("width %d should show the active total exactly once:\n%s", width, plain)
+		}
 	}
 }
 
@@ -270,7 +283,7 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 				for _, width := range []int{22, 36, 56, 96} {
 					m.selectConnectionView("conn.active")
 					active := m.connectionFilterBar(width)
-					activeCount := m.connectionCount()
+					activeCount := m.connectionSearchCount(true)
 					m.selectConnectionView("conn.closed")
 					closed := m.connectionFilterBar(width)
 					if len(active.Lines) != len(closed.Lines) {
@@ -283,15 +296,15 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 							t.Fatalf("width=%d query=%q: %s moved from %+v to %+v", width, query, id, before, after)
 						}
 					}
-					wantActive, wantClosed := fmt.Sprint(tc.active), fmt.Sprint(tc.closed)
+					wantActive, wantClosed := "", ""
 					if query != "" {
-						wantActive, wantClosed = "0 / "+wantActive, "0 / "+wantClosed
+						wantActive, wantClosed = fmt.Sprintf("0 / %d", tc.active), fmt.Sprintf("0 / %d", tc.closed)
 					}
 					if !tc.live {
 						wantActive = ""
 					}
-					if activeCount != wantActive || m.connectionCount() != wantClosed {
-						t.Fatalf("width=%d query=%q: counts %q, %q, want %q, %q", width, query, activeCount, m.connectionCount(), wantActive, wantClosed)
+					if activeCount != wantActive || m.connectionSearchCount(true) != wantClosed {
+						t.Fatalf("width=%d query=%q: counts %q, %q, want %q, %q", width, query, activeCount, m.connectionSearchCount(true), wantActive, wantClosed)
 					}
 				}
 			}
@@ -299,47 +312,83 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 	}
 }
 
-func TestConnectionsToolbarKeepsClosedTabAndSearchInPlaceWhenActiveCountGainsADigit(t *testing.T) {
+func TestConnectionsToolbarKeepsSearchUnderPointerAcrossLiveUpdates(t *testing.T) {
+	rows := make([]controller.Connection, 100)
+	for i := range rows {
+		rows[i] = fixtureConnection(strconv.Itoa(i), "other.invalid", i)
+	}
+	rows[0].Metadata.Host = "api.github.com"
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, width := range []int{160, 96} {
+		for _, width := range []int{40, 60, 96, 120, 160} {
 			t.Run(fmt.Sprint(language, "/", width), func(t *testing.T) {
-				m, _ := archiveFixture(t, &fakeBackend{})
+				m := connectionsModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
 				m.noColor, m.colorProfile = false, colorprofile.TrueColor
-				m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 45})
-
-				rows := append([]controller.Connection(nil), m.runtime.snapshot.Connections.Connections...)
-				for len(rows) < 10 {
-					id := fmt.Sprintf("count-%d", len(rows))
-					rows = append(rows, fixtureConnection(id, id+".example.invalid", 0))
+				m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
+				send := func(n int) {
+					event := app.RuntimeEvent{Source: app.RuntimeConnections, Instance: m.runtime.instance, ObservedAt: time.Now(),
+						Connections: &controller.ConnectionSnapshot{Connections: rows[:n]}}
+					m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: []app.RuntimeEvent{event}})
 				}
-				at := m.runtime.snapshot.ObservedAt.Add(time.Second)
-				archiveObserve(&m, rows[:9], at)
-				closed := findTarget(t, m, "conn.closed")
-				search := findTarget(t, m, "conn.search")
-				active := findTarget(t, m, "conn.active")
-				archiveObserve(&m, rows, at.Add(time.Second))
-				if got := findTarget(t, m, "conn.closed"); got != closed {
-					t.Fatalf("a new digit moved the closed tab: %+v -> %+v", closed, got)
+				send(99)
+				m, _ = update(m, key("/"))
+				m, _ = update(m, tea.PasteMsg{Content: "gith"})
+				regex := findTarget(t, m, "conn.regex")
+				x, y := regex.X+regex.W/2, regex.Y
+				m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
+				send(100)
+				m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				if !m.connections.Regex || m.connections.WholeWord || !strings.Contains(ansi.Strip(m.screen), "1 / 100") {
+					t.Fatalf("live count moved the regex switch under the pointer: focus=%q\n%s", m.focus, ansi.Strip(m.screen))
 				}
-				if got := findTarget(t, m, "conn.search"); got.X != search.X || got.Y != search.Y {
-					t.Fatalf("a new digit moved the search start: %+v -> %+v", search, got)
-				}
-				if got := findTarget(t, m, "conn.active"); got != active {
-					t.Fatalf("a new digit moved the active segment: %+v -> %+v", active, got)
-				}
-				if !strings.Contains(ansi.Strip(m.screen), m.tr("connections.tab_active")+" 10") {
-					t.Fatal("updated connection count was not painted")
-				}
-
-				// The focus gutter, count and padding wrap as a single target.
-				compact := m.connectionViewControl().Layout(20)
-				active = connectionToolbarRedesignTarget(t, compact, "conn.active")
-				narrowClosed := connectionToolbarRedesignTarget(t, compact, "conn.closed")
-				if narrowClosed.Y != active.Y+1 || active.W != narrowClosed.W || active.X != narrowClosed.X {
-					t.Fatalf("narrow segments did not wrap in order: %+v %+v", active, narrowClosed)
+				if width == 40 {
+					sort := findTarget(t, m, "conn.sort")
+					row := strings.Split(ansi.Strip(m.screen), "\n")[sort.Y]
+					if !strings.Contains(ansi.Cut(row, sort.X+sort.W, width), "1 / 100") {
+						t.Fatalf("count should use space beside the sort control: %q", row)
+					}
 				}
 			})
+		}
+	}
+}
+
+func TestConnectionsToolbarKeepsGeometryWhenCountsGainDigits(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{})
+	rows := make([]controller.Connection, 100000)
+	matches := make(connections.Matches, len(rows))
+	m.connections.search.SetValue("example")
+	// Isolate toolbar layout from list filtering and sorting.
+	m.connections.frame = &connectionFrame{}
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		m.locale = i18n.New(language)
+		for _, width := range []int{20, 28, 32, 35, 36, 44, 56, 84, 85, 96, 160} {
+			var baseline []layout.Region
+			var height int
+			for _, n := range []int{9, 10, 99, 100, 999, 1000, 9999, 10000, 99999, 100000} {
+				m.runtime.snapshot.Connections.Connections = rows[:n]
+				m.connections.frame.rows = matches[:n]
+				bar := m.connectionFilterBar(width)
+				if baseline == nil {
+					baseline = bar.Targets
+					height = len(bar.Lines)
+					if width == 20 {
+						active := connectionToolbarRedesignTarget(t, bar, "conn.active")
+						closed := connectionToolbarRedesignTarget(t, bar, "conn.closed")
+						if closed.Y != active.Y+1 || closed.W != active.W || closed.X != active.X {
+							t.Fatalf("narrow segments did not wrap in order: %+v %+v", active, closed)
+						}
+					}
+				}
+				if !slices.Equal(bar.Targets, baseline) || len(bar.Lines) != height || m.connectionToolbarRows(width) != height+1 {
+					t.Fatalf("%s width=%d count=%d moved controls or changed toolbar height from %d to %d: %+v", language, width, n, height, len(bar.Lines), bar.Targets)
+				}
+				plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
+				if !strings.Contains(plain, m.tr("connections.tab_active")+" "+strconv.Itoa(n)) ||
+					!strings.Contains(strings.ReplaceAll(plain, " ", ""), fmt.Sprintf("%d/%d", n, n)) {
+					t.Fatalf("missing total or fraction at %s width=%d count=%d:\n%s", language, width, n, plain)
+				}
+			}
 		}
 	}
 }
@@ -412,8 +461,8 @@ func TestConnectionsToolbarRedesignClearKeepsInputAndControlsFixed(t *testing.T)
 					before = append(before, findTarget(t, m, id))
 				}
 				m, _ = click(m, findTarget(t, m, "conn.clear"))
-				if !m.connections.editing || m.connections.search.Value() != "" || m.connectionCount() != "2" {
-					t.Fatal("Clear must return to an empty editor and restore the total count")
+				if !m.connections.editing || m.connections.search.Value() != "" || m.connectionSearchCount(true) != "" {
+					t.Fatal("Clear must restore the empty editor without a duplicate total")
 				}
 				for i, id := range ids {
 					if after := findTarget(t, m, id); after != before[i] {

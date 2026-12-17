@@ -22,9 +22,11 @@ func (m *Model) connectionDetailKey(k tea.KeyPressMsg) tea.Cmd {
 	case "esc", "left", "h", "q":
 		return m.connectionActivate("conn.back")
 	case "enter", "space", " ":
-		return m.connectionActivate(m.focus)
+		if !k.IsRepeat {
+			return m.connectionActivate(m.focus)
+		}
 	case "tab", "shift+tab":
-		if m.focus == "conn.back" && m.connectionActionVisible("conn.close") {
+		if m.focus == "conn.back" && m.targetVisible("conn.close") {
 			m.focus = "conn.close"
 		} else {
 			m.focus = "conn.back"
@@ -68,6 +70,7 @@ func (m *Model) connectionDialogMouse(event tea.MouseMsg) tea.Cmd {
 		if inside(hit) {
 			m.hover = hit.ID
 			if clicked && point.Button == tea.MouseLeft {
+				m.dialogPointer = components.PointerFocus(hit.ID)
 				m.focus = hit.ID
 				return m.connectionActivate(hit.ID)
 			}
@@ -87,7 +90,7 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 		status = tr("connections.archived")
 		now = m.connections.detailClosedAt
 	} else if active {
-		status, statusColor = tr("connections.active"), theme.Success
+		status, statusColor = tr("connections.live")+" · "+tr("connections.active"), theme.Success
 		rate = m.connections.capture.LiveRate(c.ID)
 		if request, ok := m.connections.closeRequests[c.ID]; ok && request.start.Equal(c.Start) {
 			status, statusColor = tr("connections.close_requested"), theme.Muted
@@ -144,6 +147,12 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 	return lines
 }
 
+// The inspector needs a one-cell margin on both sides of its 18-column
+// minimum. Below that size only its dismiss action fits.
+func (m *Model) detailDismissOnly() bool {
+	return m.width < 20 || m.height < 9
+}
+
 func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	if m.connections.detailViewport == nil {
 		v := viewport.New()
@@ -151,9 +160,6 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	}
 	v := m.connections.detailViewport
 	active := m.detailActive()
-	if m.focus == "conn.close" && !m.canCloseDetail() {
-		m.focus = "conn.back"
-	}
 	w := min(66, max(1, m.width-2))
 	x := (m.width - w) / 2
 	wide := m.width >= 100
@@ -161,12 +167,11 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 		w = min(w, m.width/2)
 		x = m.width - w - 2
 	}
-	if w < 18 || m.height < 9 {
-		m.focus = "conn.back"
+	if m.detailDismissOnly() {
 		surface := m.newInspectorSurface(layout.Region{X: x, Y: m.height / 2, W: w, H: 1})
 		m.connections.detailBounds = surface.Bounds
 		surface.Put(0, 0, "×")
-		return surface.Render(base), []layout.Region{surface.Screen(layout.Region{ID: "conn.back", W: w, H: 1}.WithTooltip("tooltip.closeDetail"))}
+		return surface.Render(base), []layout.Region{surface.Screen(layout.Region{ID: "conn.back", W: w, H: 1}.WithTooltip("tooltip.close"))}
 	}
 	inner := w - 2*components.DialogPadding
 	document := m.connectionDetailLines(inner, active)
@@ -184,7 +189,7 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	v.SetContentLines(document)
 	button := func(id, label string, kind components.ButtonKind) components.FooterButton {
 		return components.FooterButton{ID: id, Label: label, Options: components.ButtonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
-			Focused: m.focus == id, Hovered: m.hover == id, Plain: m.buttonPlain()}}
+			Focused: m.dialogPointer.Keyboard(m.focus) == id, Hovered: m.hover == id, Plain: m.buttonPlain()}}
 	}
 	back := button("conn.back", "×", components.ButtonIcon)
 	closeButton := components.Button(back.Label, back.Options)
@@ -195,17 +200,21 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	for i, line := range strings.Split(v.View(), "\n") {
 		surface.Put(components.DialogPadding, 3+i, layout.Crop(line, inner))
 	}
-	hits := []layout.Region{surface.Screen(layout.Region{ID: "conn.back", X: w - components.DialogPadding - closeWidth, Y: 1, W: closeWidth, H: 1}.WithTooltip("tooltip.closeDetail"))}
+	hits := []layout.Region{surface.Screen(layout.Region{ID: "conn.back", X: w - components.DialogPadding - closeWidth, Y: 1, W: closeWidth, H: 1}.WithTooltip("tooltip.close"))}
 	arrow := ""
 	if !v.AtTop() || !v.AtBottom() {
-		arrow = "↓"
+		arrow = components.IconScrollDown
 		if v.AtBottom() {
-			arrow = "↑"
+			arrow = components.IconScrollUp
 		} else if !v.AtTop() {
-			arrow = "↕"
+			arrow = components.IconScrollBoth
 		}
 	}
 	if m.canCloseDetail() {
+		if m.focus == "conn.close" || m.hover == "conn.close" {
+			target := m.tr("connections.live") + " · " + connections.Destination(*m.connections.detail)
+			surface.Put(components.DialogPadding, h-3, theme.Render(layout.Crop(target, inner-2), theme.Warning, inspectorBackground, false))
+		}
 		footer := components.FooterButtons(inner, button("conn.close", m.tr("connections.close"), components.ButtonDanger))
 		hits = append(hits, surface.PutBlock(components.DialogPadding, h-2, footer)...)
 	}

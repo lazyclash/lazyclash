@@ -6,14 +6,14 @@ import (
 )
 
 type Filter struct {
-	Query                           string
-	CaseSensitive, WholeWord, Regex bool
+	Query string
+	components.MatchOptions
 }
 
 // Match fields independently, just like rules, so anchors describe a field
 // and an expression cannot accidentally span unrelated connection metadata.
 func (f Filter) Matcher() (func(controller.Connection) bool, error) {
-	match, err := components.SearchMatcher(f.Query, f.CaseSensitive, f.WholeWord, f.Regex)
+	match, err := f.MatchOptions.Matcher(f.Query)
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,7 @@ func TestConnectionDetailOverlayKeepsListInPlaceAndOwnsInput(t *testing.T) {
 	}
 	m.connections.selected, m.focus = "id-12", "connection.id-12"
 	m.reconcileConnections()
-	m.revealConnection(0)
+	m.revealConnection()
 	m.layout()
 	row := findTarget(t, m, m.focus)
 	scroll := m.scroll
@@ -119,6 +119,35 @@ func TestConnectionDetailNarrowViewportScrollsAndReflows(t *testing.T) {
 			m, _ = update(m, special(tea.KeyEscape))
 			if m.connections.detail != nil || m.focus != "connection.first" || m.scroll != scroll {
 				t.Fatal("resizing or closing the detail changed list selection or scroll")
+			}
+		})
+	}
+}
+
+func TestConnectionDetailOnlyOffersVisibleFreshActivation(t *testing.T) {
+	for _, tc := range []string{"resize", "ended"} {
+		t.Run(tc, func(t *testing.T) {
+			m := connectionsModel(t, &fakeBackend{})
+			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, special(tea.KeyTab))
+			if m.focus != "conn.close" || !m.targetVisible(m.focus) {
+				t.Fatal("close did not receive focus")
+			}
+			for _, key := range []rune{tea.KeyEnter, tea.KeySpace} {
+				m, _ = update(m, tea.KeyPressMsg{Code: key, IsRepeat: true})
+				if m.busy || m.focus != "conn.close" || len(m.connections.closeRequests) != 0 {
+					t.Fatal("a held key changed the live connection")
+				}
+			}
+			if tc == "resize" {
+				m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 8})
+			} else {
+				m.runtime.snapshot.Connections.Connections = nil
+				m.layout()
+			}
+			footer := strings.Split(ansi.Strip(m.screen), "\n")[m.height-1]
+			if m.focus != "conn.back" || m.targetVisible("conn.close") || !strings.Contains(footer, m.tr("navigation.connections.action.back")) || strings.Contains(footer, m.tr("navigation.connections.action.close")) {
+				t.Fatalf("%s: stale close hint %q, focus %q", tc, footer, m.focus)
 			}
 		})
 	}

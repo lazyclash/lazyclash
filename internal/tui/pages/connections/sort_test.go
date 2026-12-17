@@ -27,8 +27,12 @@ func TestConnectionSortArchiveUsesObservedEndForDurationAndNewest(t *testing.T) 
 		{ByNewest, true, []int64{20, 60, 1, 90}},
 	} {
 		var starts []int64
-		for _, c := range source.Filter(Filter{}, test.order, test.reversed) {
-			starts = append(starts, c.Start.Unix())
+		rows, err := source.Filter(Filter{}, test.order, test.reversed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range rows {
+			starts = append(starts, rows.At(i).Start.Unix())
 		}
 		if !slices.Equal(starts, test.starts) {
 			t.Fatalf("%s reversed=%t: starts %v, want %v", test.order.Label(false, i18n.Localizer{}), test.reversed, starts, test.starts)

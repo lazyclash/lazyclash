@@ -16,8 +16,8 @@ type Entry struct {
 	ClosedAt   time.Time
 }
 
-// History contains only connections observed ending in this TUI session. The
-// core does not return closed connections or their final counters.
+// History retains the last live sample and connections observed ending in this
+// TUI session. The core does not return closed connections or their final counters.
 type History struct {
 	active                     map[string]controller.Connection
 	closed                     []Entry
@@ -25,23 +25,29 @@ type History struct {
 	observed                   bool
 	installation               string
 	pid                        int
+	started                    uint64
 	version                    string
 	generation                 uint64
 	hasTotals                  bool
 	uploadTotal, downloadTotal int64
 }
 
-func (s *History) Observe(snapshot app.RuntimeSnapshot, receivedAt time.Time, installation string) {
+// Observe derives rates and closures from the same pair of accepted samples.
+func (s *History) Observe(snapshot app.RuntimeSnapshot, receivedAt time.Time, installation string) Rates {
 	at := snapshot.ObservedAt
 	if at.IsZero() {
 		at = receivedAt
 	}
+	// Version and process metadata can arrive separately. Only conflicting
+	// known values establish a replacement. A hot reload keeps the process.
+	started := snapshot.Service.StartTimestampMonotonic
 	identityChanged := (installation != "" && s.installation != "" && installation != s.installation) ||
 		(snapshot.Service.PID > 0 && s.pid > 0 && snapshot.Service.PID != s.pid) ||
+		(started != 0 && s.started != 0 && started != s.started) ||
 		(snapshot.RunningVersion != "" && s.version != "" && snapshot.RunningVersion != s.version)
 	available := snapshot.State == "ready" && snapshot.Connections != nil
 	if available && !identityChanged && s.observed && !at.After(s.at) {
-		return
+		return Rates{}
 	}
 	totalsReset := available && s.hasTotals && (snapshot.Connections.UploadTotal < s.uploadTotal || snapshot.Connections.DownloadTotal < s.downloadTotal)
 	if identityChanged || totalsReset {
@@ -53,6 +59,9 @@ func (s *History) Observe(snapshot app.RuntimeSnapshot, receivedAt time.Time, in
 	if snapshot.Service.PID > 0 {
 		s.pid = snapshot.Service.PID
 	}
+	if started != 0 {
+		s.started = started
+	}
 	if snapshot.RunningVersion != "" {
 		s.version = snapshot.RunningVersion
 	}
@@ -62,42 +71,51 @@ func (s *History) Observe(snapshot app.RuntimeSnapshot, receivedAt time.Time, in
 		if !s.observed || at.After(s.at) {
 			s.at, s.observed = at, true
 		}
-		return
+		return Rates{}
 	}
 	next := make(map[string]controller.Connection, len(snapshot.Connections.Connections))
 	for _, c := range snapshot.Connections.Connections {
 		next[c.ID] = cloneConnection(c)
 	}
+	rates := Rates{values: make(map[string]Rate, min(len(s.active), len(next)))}
+	elapsed := at.Sub(s.at)
 	var ended []Entry
 	for id, c := range s.active {
 		if current, present := next[id]; !present || !current.Start.Equal(c.Start) {
 			ended = append(ended, Entry{Connection: c, ClosedAt: at})
+		} else if !s.at.IsZero() {
+			rates.record(&c, &current, elapsed)
 		}
-	}
-	// Connections ending in one observation share a timestamp. Give them a
-	// deterministic order independent of map iteration.
-	sort.Slice(ended, func(i, j int) bool { return ended[i].Connection.ID < ended[j].Connection.ID })
-	if len(ended) > 0 {
-		endedStarts := make(map[string]time.Time, len(ended))
-		for _, entry := range ended {
-			endedStarts[entry.Connection.ID] = entry.Connection.Start
-		}
-		retained := make([]Entry, 0, min(historyLimit, len(ended)+len(s.closed)))
-		retained = append(retained, ended[:min(historyLimit, len(ended))]...)
-		for _, entry := range s.closed {
-			if len(retained) == historyLimit {
-				break
-			}
-			// A lifetime that reappears updates its existing history entry.
-			if start, repeated := endedStarts[entry.Connection.ID]; repeated && start.Equal(entry.Connection.Start) {
-				continue
-			}
-			retained = append(retained, entry)
-		}
-		s.closed = retained
 	}
 	s.active, s.at, s.observed = next, at, true
 	s.uploadTotal, s.downloadTotal, s.hasTotals = snapshot.Connections.UploadTotal, snapshot.Connections.DownloadTotal, true
+	if len(ended) > 0 {
+		s.archive(ended)
+	}
+	return rates
+}
+
+func (s *History) archive(ended []Entry) {
+	// Connections ending in one observation share a timestamp. Give them a
+	// deterministic order independent of map iteration.
+	sort.Slice(ended, func(i, j int) bool { return ended[i].Connection.ID < ended[j].Connection.ID })
+	endedStarts := make(map[string]time.Time, len(ended))
+	for _, entry := range ended {
+		endedStarts[entry.Connection.ID] = entry.Connection.Start
+	}
+	retained := make([]Entry, 0, min(historyLimit, len(ended)+len(s.closed)))
+	retained = append(retained, ended[:min(historyLimit, len(ended))]...)
+	for _, entry := range s.closed {
+		if len(retained) == historyLimit {
+			break
+		}
+		// A lifetime that reappears updates its existing history entry.
+		if start, repeated := endedStarts[entry.Connection.ID]; repeated && start.Equal(entry.Connection.Start) {
+			continue
+		}
+		retained = append(retained, entry)
+	}
+	s.closed = retained
 }
 
 func (s *History) reset() {

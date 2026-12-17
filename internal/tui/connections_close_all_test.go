@@ -206,7 +206,7 @@ func TestConnectionsBulkConfirmationFloatsOverTheScrolledList(t *testing.T) {
 	m.connections.search.SetValue("test-")
 	m.connections.selected, m.focus = "id-14", "connection.id-14"
 	m.reconcileConnections()
-	m.revealConnection(0)
+	m.revealConnection()
 	m.layout()
 	scroll := m.scroll
 	row := findTarget(t, m, m.focus)
@@ -312,5 +312,44 @@ func TestConnectionsRetiredRefreshKeysCannotReadSnapshotOrRestart(t *testing.T) 
 				}
 			})
 		}
+	}
+}
+
+func TestConnectionsCloseAllConfirmationExpiresWithProcess(t *testing.T) {
+	calls := 0
+	m := runtimeModel(t, &fakeBackend{closeAllConnections: func(context.Context) error { calls++; return nil }})
+	m.page, m.focus, m.runtime.active = "connections", "conn.close-all", true
+	at := time.Now().Add(-time.Minute)
+	send := func(event app.RuntimeEvent) {
+		at = at.Add(time.Second)
+		event.ObservedAt, event.Snapshot.ObservedAt, event.Installation = at, at, "fixture"
+		m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: []app.RuntimeEvent{event}})
+	}
+	observe := func(start uint64) {
+		status := liveRuntime()
+		status.Service.PID, status.Service.StartTimestampMonotonic = 123, start
+		status.Traffic, status.Connections, status.Memory = nil, nil, nil
+		send(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: start, Snapshot: status})
+		send(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: start, Connections: &controller.ConnectionSnapshot{
+			Connections: []controller.Connection{fixtureConnection("same", "test.invalid", 0)},
+		}})
+	}
+	observe(1)
+	m, _ = click(m, findTarget(t, m, "conn.close-all"))
+	m, _ = update(m, special(tea.KeyTab))
+	observe(1)
+	if !m.connections.confirming || m.focus != "conn.confirm" {
+		t.Fatal("ordinary live update dismissed the confirmation")
+	}
+	observe(2)
+	if m.connections.confirming || m.focus == "conn.confirm" || hasAction(m.targets, "conn.confirm") {
+		t.Fatal("replacement process inherited confirmation of the previous process")
+	}
+	m, cmd := update(m, special(tea.KeyEnter))
+	if m.busy {
+		actionCmd(t, cmd)()
+	}
+	if calls != 0 {
+		t.Fatal("stale confirmation affected a replacement process")
 	}
 }
