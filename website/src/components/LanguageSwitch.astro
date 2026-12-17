@@ -1,0 +1,30 @@
+---
+import { baseFor, localeOf } from '../i18n/locale';
+
+const lang = localeOf(Astro.url);
+const target = lang === 'en' ? 'zh-CN' : 'en';
+const label = target === 'en' ? 'English' : '简体中文';
+const path = Astro.url.pathname.slice(baseFor(lang).length);
+const href = baseFor(target) + (path.startsWith('guide/') ? path : '');
+---
+<a class="language" data-site-language={target} href={href} hreflang={target} lang={target} aria-label={label} title={label}>
+  <span>{target === 'en' ? 'EN' : '中文'}</span>
+</a>
+<script src="../scripts/language.ts"></script>
+<style>
+  .language {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    gap: .32rem;
+    color: inherit;
+    text-decoration: none;
+    font: 550 .84rem/1.4 system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  .language:hover { color: var(--accent, var(--sl-color-accent-high)); }
+  @media (max-width: 32rem) {
+    .language { min-width: 2rem; }
+  }
+</style>

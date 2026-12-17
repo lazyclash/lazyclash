@@ -1,0 +1,57 @@
+---
+import { ExternalLink } from '@lucide/astro';
+import Command from './Command.astro';
+import { siteText } from '../i18n/site';
+
+interface Props {
+  method: { name: string; command: string; note?: string; script?: boolean };
+  launch: string;
+}
+
+const { method, launch } = Astro.props;
+const { t, guide } = siteText(Astro.url);
+---
+<div class:list={['launch', { online: method.script }]}>
+  {method.note && <p>{method.note}</p>}
+  {method.script && (
+    <div class="online-heading">
+      <strong>{t('在终端中运行')}</strong>
+      <a class="script" href={import.meta.env.BASE_URL + 'install.sh'} target="_blank" rel="noopener noreferrer">
+        {t('查看安装脚本')}<ExternalLink size={14} aria-hidden="true" />
+      </a>
+    </div>
+  )}
+  <Command command={method.command} name={method.name} />
+  <div class="after-install">
+    <span>{t('安装后运行')}</span>
+    <Command command={launch} name={t('启动')} />
+    {method.script && <a href={guide('start', '安装位置与-path')}>{t('安装位置与 PATH')}</a>}
+  </div>
+</div>
+<style>
+  .online-heading, .after-install, a { display: flex; align-items: center; gap: .4rem; }
+  .online-heading { justify-content: space-between; margin-bottom: .75rem; }
+  .online-heading strong { color: var(--ink); font-weight: 600; }
+  a { color: var(--highlight); font-size: .83rem; text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: .25em; }
+  p { margin: 0 0 .8rem; font-size: .85rem; color: var(--subtle); }
+  .launch > :global(.command) {
+    padding: .85rem clamp(.7rem, 3cqi, 1rem);
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .after-install { margin-top: .65rem; flex-wrap: wrap; gap: .25rem .6rem; color: var(--subtle); font-size: .85rem; }
+  .after-install :global(.command) { align-items: center; min-width: 0; gap: .15rem; }
+  .after-install :global(.command code) { font-size: .82rem; }
+  .after-install :global(.command button) { margin: 0; }
+  .after-install a { margin-left: auto; }
+  @container (max-width: 32rem) {
+    .after-install a { width: 100%; margin-left: 0; }
+    .launch > :global(.command) { padding-inline: .6rem; }
+  }
+  @container (max-width: 21rem) {
+    .after-install { display: grid; gap: .1rem; }
+    .after-install :global(.command) { justify-self: start; }
+  }
+</style>

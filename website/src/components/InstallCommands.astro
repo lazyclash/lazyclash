@@ -1,0 +1,259 @@
+---
+import { Download, ExternalLink } from '@lucide/astro';
+import Command from './Command.astro';
+import InstallLaunch from './InstallLaunch.astro';
+import { download, npm, homebrew } from '../install';
+import { siteText } from '../i18n/site';
+
+const { t, cliLang } = siteText(Astro.url);
+
+interface Props {
+  /** Keep the extra instructions in the guide. */
+  compact?: boolean;
+}
+
+const { compact = false } = Astro.props;
+const launch = compact ? 'lazyclash' : `lazyclash --lang ${cliLang}`;
+
+const releases = 'https://github.com/nelvko/lazyclash/releases';
+const releaseLabel = t('下载发行包');
+const methods = [
+  { name: t('在线安装'), command: download, script: true },
+  { name: 'npm', command: npm, note: t('需要 Node.js 和 npm。') },
+  { name: 'Homebrew', command: homebrew, note: t('需要 Linux 版 Homebrew。') },
+  {
+    name: t('源码'),
+    source: true,
+    note: t('使用 Git、Go 1.26 或更高版本、Python 3 和 Make 构建。下次可直接运行 ./bin/lazyclash。'),
+    command: `git clone https://github.com/nelvko/lazyclash.git
+cd lazyclash
+make build
+./bin/${launch}`,
+  },
+];
+---
+<section class:list={['installer', compact ? 'compact' : 'not-content']} aria-label={t('安装命令')}>
+  <div class="methods" style={`--method-count: ${methods.length}`} role="group" aria-label={t('安装方式')}>
+    {methods.map((method, index) => (
+      <>
+        <label>
+          <input type="radio" name="install-method" value={method.name} checked={index === 0} />
+          {method.name}
+        </label>
+        <div class="panel">
+          {compact || method.source ? (
+            <>
+              {method.note && <p>{method.note}</p>}
+              <Command command={method.command} name={method.name} />
+            </>
+          ) : <InstallLaunch method={method} launch={launch} />}
+        </div>
+      </>
+    ))}
+    <a class="release" href={releases} aria-label={releaseLabel} title={releaseLabel} target="_blank" rel="noopener noreferrer">
+      <span>{releaseLabel}<ExternalLink size={14} aria-hidden="true" /></span>
+      <b>{t('发行包')}<ExternalLink size={13} aria-hidden="true" /></b>
+      <Download size={18} aria-hidden="true" />
+    </a>
+  </div>
+</section>
+<script>
+  import { restoreMethod } from '../scripts/language-state';
+  restoreMethod();
+
+  // Animate the outer box only, leaving the selected method at its natural
+  // height so a second selection or a resize can interrupt the transition.
+  for (const box of document.querySelectorAll<HTMLElement>('.installer.compact')) {
+    const methods = box.querySelector<HTMLElement>('.methods')!;
+    const quiet = matchMedia('(prefers-reduced-motion: reduce)');
+    let height = methods.offsetHeight;
+    let motion: Animation | undefined;
+    function underline() {
+      const label = methods.querySelector<HTMLElement>('label:has(:checked)')!;
+      methods.style.setProperty('--left', label.offsetLeft + 'px');
+      methods.style.setProperty('--width', label.offsetWidth + 'px');
+    }
+    underline();
+    methods.dataset.ready = '';
+    new ResizeObserver(() => {
+      height = methods.offsetHeight;
+      underline();
+    }).observe(methods);
+    document.fonts.ready.then(underline);
+    quiet.addEventListener('change', () => {
+      if (quiet.matches) motion?.cancel();
+    });
+    methods.addEventListener('change', () => {
+      underline();
+      methods.dataset.switched = '';
+      const from = motion?.playState === 'running' ? box.offsetHeight : height;
+      motion?.cancel();
+      height = methods.offsetHeight;
+      if (quiet.matches || from === height) return;
+      motion = box.animate({ height: [from + 'px', height + 'px'] }, {
+        duration: 300, easing: 'cubic-bezier(.4, 0, .25, 1)',
+      });
+    });
+  }
+</script>
+<style>
+  .installer {
+    --ink: var(--text, var(--sl-color-white));
+    --subtle: var(--muted, var(--sl-color-gray-2));
+    --highlight: var(--accent, var(--sl-color-accent-high));
+    --border: var(--line, var(--sl-color-gray-5));
+    --surface: var(--panel, var(--sl-color-gray-6));
+    --pad: clamp(.8rem, 3vw, 1.35rem);
+    min-width: 0;
+    container-type: inline-size;
+    color: var(--ink);
+    line-height: 1.5;
+    font-size: .9rem;
+  }
+  .installer:not(.compact) {
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    background: var(--surface);
+  }
+  .methods {
+    display: grid;
+    grid-template-columns: repeat(var(--method-count), max-content) 1fr;
+    padding-inline: var(--pad);
+    column-gap: 1.2rem;
+    align-items: center;
+  }
+  label, a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--subtle);
+    cursor: pointer;
+  }
+  label {
+    position: relative;
+    grid-row: 1;
+    min-height: 3.2rem;
+    font-weight: 550;
+    border-bottom: 2px solid transparent;
+  }
+  input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  label:has(:checked) { color: var(--highlight); border-color: currentColor; }
+  label:has(:focus-visible) { outline: 2px solid var(--highlight); outline-offset: -2px; }
+  .release {
+    grid-row: 1;
+    justify-self: end;
+    min-width: 40px;
+    min-height: 42px;
+    font-size: .82rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .release span { display: inline-flex; align-items: center; gap: .35rem; }
+  .release b, .release > :global(svg) { display: none; }
+  .release b { font-size: .78rem; font-weight: 500; align-items: center; gap: .2rem; }
+  a:hover, label:hover { color: var(--highlight); }
+  .panel {
+    grid-area: 2 / 1 / 3 / -1;
+    align-self: stretch;
+    margin-inline: calc(-1 * var(--pad));
+    padding: 1rem var(--pad);
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+  /* Reserve the tallest panel so switching methods keeps the controls in place. */
+  label:not(:has(:checked)) + .panel { visibility: hidden; }
+  p { margin: 0 0 .8rem; font-size: .85rem; color: var(--subtle); }
+
+  /* Echo the demo's toolbar and console in the homepage command. */
+  .compact {
+    --pad: clamp(.7rem, 3vw, 1.125rem);
+    overflow: clip;
+    --border: color-mix(in srgb, var(--line) 75%, transparent);
+    background: var(--card);
+    border-radius: var(--window-radius);
+    box-shadow: 0 0 0 1px var(--border), 0 12px 30px -18px #071a3459;
+  }
+  .compact label { min-height: 2.875rem; }
+  .compact .methods { position: relative; }
+  .compact .methods[data-ready] label { border-color: transparent; }
+  .compact .methods[data-ready]::after {
+    content: '';
+    position: absolute;
+    top: calc(2.875rem - 2px);
+    left: 0;
+    width: var(--width);
+    height: 2px;
+    translate: var(--left) 0;
+    background: var(--highlight);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .compact .methods[data-ready] label {
+      transition: var(--ink-motion, color var(--hover-time) ease);
+    }
+    .compact .methods[data-ready]::after {
+      transition: translate var(--panel-time) var(--settle), width var(--panel-time) var(--settle);
+    }
+    .compact .methods[data-switched] label:has(:checked) + .panel > * {
+      animation: command-in 150ms ease-out;
+    }
+    @keyframes command-in { from { opacity: .15; } }
+  }
+  .compact .panel {
+    min-height: 5rem;
+    align-content: center;
+    padding-block: 1rem;
+    border-radius: 0 0 var(--window-radius) var(--window-radius);
+    background: var(--surface);
+  }
+  .compact label:not(:has(:checked)) + .panel { display: none; }
+  .compact .panel p { margin-bottom: .45rem; }
+  .compact .panel p + :global(.command code) { line-height: 1.55; }
+  @container (width <= 30rem) {
+    .compact .panel { min-height: 6rem; }
+  }
+  .compact :global([data-install-copy]) { background: var(--card); margin-block: -.35rem; margin-right: -.25rem; }
+  .compact :global([data-install-copy]:hover) { color: var(--highlight); }
+  @container (max-width: 34rem) {
+    .methods { column-gap: clamp(.5rem, 3cqi, 1.2rem); }
+    label { font-size: clamp(.78rem, 4.3cqi, .9rem); }
+  }
+  @container (max-width: 30rem) {
+    .release:lang(en) span { display: none; }
+    .release:lang(en) > :global(svg) { display: block; }
+    .compact :global(.command code) { font-size: clamp(.76rem, 3.7cqi, .875rem); }
+    .installer:not(.compact) :global(.command code) { font-size: clamp(.76rem, 3.5cqi, .875rem); }
+    .compact label { font-size: clamp(.78rem, 3.75cqi, .9rem); }
+    .installer:not(.compact) .methods { --pad: .625rem; }
+  }
+  @container (max-width: 22rem) {
+    .release span { display: none; }
+    .release > :global(svg) { display: block; }
+  }
+  @container (20rem <= width <= 22rem) {
+    .release:lang(zh) b { display: inline-flex; }
+    .release:lang(zh) > :global(svg) { display: none; }
+  }
+  @container (24rem <= width <= 30rem) {
+    .release:lang(en) b { display: inline-flex; }
+    .release:lang(en) > :global(svg) { display: none; }
+  }
+  @container (max-width: 23rem) {
+    .methods:lang(en) { column-gap: clamp(.35rem, 2cqi, .5rem); }
+    .methods:lang(en) label { font-size: clamp(.75rem, 4cqi, .9rem); }
+    .compact .methods:lang(en) { --pad: .625rem; }
+    .compact .methods { column-gap: clamp(.45rem, 2.8cqi, .68rem); }
+    .compact .methods:lang(en) { column-gap: clamp(.35rem, 2.25cqi, .6rem); }
+    .compact .release > :global(svg) { margin-inline-end: -.5rem; }
+    /* Let the icon's hit area extend into the guide card's right padding. */
+    .installer:not(.compact) .methods:lang(en) .release { margin-inline-end: -.5rem; }
+  }
+</style>

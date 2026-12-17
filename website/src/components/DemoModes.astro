@@ -1,0 +1,12 @@
+---
+import { demoText } from '../i18n/demo';
+import { localeOf } from '../i18n/locale';
+
+const lang = localeOf(Astro.url);
+const t = demoText(lang);
+---
+<div class="modes" role="group" aria-label={t('路由模式')}>
+  <button type="button" data-mode="rule" aria-pressed="true">{lang === 'en' ? 'Rule' : t('规则')}</button>
+  <button type="button" data-mode="global" aria-pressed="false">{t('全局')}</button>
+  <button type="button" data-mode="direct" aria-pressed="false">{t('直连')}</button>
+</div>

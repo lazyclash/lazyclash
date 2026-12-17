@@ -1,0 +1,79 @@
+---
+import { ArrowRight } from '@lucide/astro';
+import { siteText } from '../i18n/site';
+
+const { t, guide } = siteText(Astro.url);
+---
+<section tabindex="-1" id="features" class="facts" aria-label={t('使用方式')}>
+  <article>
+    <p class="proof"><span>$</span> ssh -t host lazyclash</p>
+    <h2>{t('本地、远程一样顺手')}</h2>
+    <p>{t('在 Linux 桌面或 SSH 会话中管理代理，')}<span>{t('日常使用无需 root。')}</span></p>
+    <a href={guide('permissions')} aria-label={t('权限与系统实例')}><span>{t('权限与系统实例')}</span><ArrowRight size={16} aria-hidden="true" /></a>
+  </article>
+  <article>
+    <p class="proof"><kbd>q</kbd> {t('退出')}</p>
+    <h2>{t('退出界面，代理照常运行')}</h2>
+    <p>{t('Mihomo 在后台持续运行，随时打开终端继续管理。')}</p>
+    <a href={guide('background')} aria-label={t('后台运行')}><span>{t('后台运行')}</span><ArrowRight size={16} aria-hidden="true" /></a>
+  </article>
+  <article>
+    <p class="proof"><span>$</span> lazyclash status --json</p>
+    <h2>{t('轻松接入自动化')}</h2>
+    <p>{t('用命令行查询状态、诊断连接，让脚本直接读取 JSON 输出。')}</p>
+    <a href={guide('shortcuts', '查看状态与诊断')} aria-label={t('命令行与诊断')}><span>{t('命令行与诊断')}</span><ArrowRight size={16} aria-hidden="true" /></a>
+  </article>
+</section>
+<style>
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--column-gap);
+    margin-top: var(--section-gap);
+  }
+  article { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
+  @media (width > 56rem) {
+    article + article::before {
+      content: '';
+      position: absolute;
+      inset: 0 auto 0 calc(var(--column-gap) / -2);
+      width: 1px;
+      background: linear-gradient(transparent, var(--rule) 20% 80%, transparent);
+    }
+  }
+  /* Each claim opens with the command or key that backs it. */
+  .proof {
+    margin: 0;
+    max-width: 100%;
+    overflow: hidden;
+    font: .85rem/1.9 var(--mono);
+    color: var(--text);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .proof span { color: var(--accent); user-select: none; }
+  kbd { padding: .15em .6em; border-radius: 4px; font: inherit; color: var(--focus); background: var(--panel); }
+  h2 { margin: .65rem 0 .5rem; font-size: 1.2rem; line-height: 1.4; color: var(--title); }
+  h2 + p { margin: 0 0 .85rem; font-size: .95rem; line-height: 1.8; color: var(--muted); text-wrap: balance; }
+  h2 + p:lang(zh) span { display: inline-block; }
+  article:first-child h2 + p:lang(zh) { text-wrap: wrap; }
+  a { display: inline-flex; align-items: center; gap: .45rem; margin-top: auto; font-size: .9rem; font-weight: 600; color: var(--accent); }
+  a:hover { text-decoration: underline; text-underline-offset: .3em; }
+  @media (max-width: 56rem) {
+    .facts { grid-template-columns: minmax(0, 1fr); }
+    article { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; padding: .9rem 0 1rem; }
+    article + article { border-top: 1px solid var(--rule); }
+    h2 { order: -1; margin: 0; font-size: 1.04rem; padding-block: .35rem; }
+    .proof { margin-right: 2.25rem; font-size: .73rem; color: var(--muted); }
+    h2 + p { flex-basis: 100%; margin: 0; line-height: 1.6; }
+    a { position: absolute; inset: 0; justify-content: flex-end; align-items: flex-start; padding: calc(.9rem + .55rem) .4rem 0 0; }
+    article:has(a:is(:hover, :focus-visible)) h2 { color: var(--accent); }
+    a span { display: none; }
+    article:first-child a { padding-top: .55rem; }
+    article:first-child { padding-top: 0; }
+    article:last-child { padding-bottom: 0; }
+  }
+  @media (max-width: 24rem) {
+    .proof { margin: 0; flex-basis: 100%; }
+  }
+</style>

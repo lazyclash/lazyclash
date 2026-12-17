@@ -1,0 +1,97 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { ArrowDown, ArrowUp, Play } from '@lucide/astro';
+import Demo from './Demo.astro';
+import Facts from './Facts.astro';
+import Install from './Install.astro';
+import Lake from './Lake.astro';
+import LanguageSwitch from './LanguageSwitch.astro';
+import ShareImage from './ShareImage.astro';
+import Wordmark from './Wordmark.astro';
+import ThemeProvider from './ThemeProvider.astro';
+import ThemeToggle from './ThemeToggle.astro';
+import { baseFor } from '../i18n/locale';
+import { siteText } from '../i18n/site';
+import '../styles/home.css';
+
+const { lang, base, t, guide } = siteText(Astro.url);
+const repository = 'https://github.com/nelvko/lazyclash';
+const title = t('lazyclash · Linux 上的 Mihomo 终端客户端');
+const tagline = t('将熟悉的 GUI 操作体验，带入你的终端。');
+const description = t('lazyclash 是一款轻量的 Mihomo 终端客户端（TUI）。在 Linux 本机或 SSH 会话中，用鼠标切换节点，用快捷键整组测速，按域名查看规则和代理链。');
+const canonical = new URL(base, Astro.site);
+const catIcon = import.meta.env.BASE_URL + 'sleepcat.svg';
+---
+<!doctype html>
+<html class="home" lang={lang} data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/png" href={import.meta.env.BASE_URL + 'icon.png'} />
+    <link rel="icon" type="image/svg+xml" sizes="any" href={catIcon} />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="zh-CN" href={new URL(baseFor('zh-CN'), Astro.site)} />
+    <link rel="alternate" hreflang="en" href={new URL(baseFor('en'), Astro.site)} />
+    <link rel="alternate" hreflang="x-default" href={new URL(import.meta.env.BASE_URL, Astro.site)} />
+    <meta property="og:site_name" content="lazyclash" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content={lang === 'en' ? 'en_US' : 'zh_CN'} />
+    <meta property="og:url" content={canonical.href} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <ShareImage />
+    <meta name="twitter:card" content="summary_large_image" />
+    <ThemeProvider />
+  </head>
+  <body id="top" tabindex="-1">
+    <a href="#main" class="skip">{t('跳到正文')}</a>
+    <header class="topbar">
+      <div class="wrap">
+        <nav aria-label={t('主导航')}>
+          <a class="nav-cat" href="#top" inert aria-label={t('返回顶部')} title={t('返回顶部')}>
+            <span style={`--cat-icon: url("${catIcon}")`}><img src={catIcon} width="32" height="32" alt="" /></span>
+          </a>
+          <a class="guide-link" href={guide('start')}>{t('文档')}</a>
+          <a class="repo" href={repository} target="_blank" rel="noopener noreferrer" aria-label={t('GitHub 仓库（新标签页）')}>
+            <Icon name="github" size="1.33rem" />
+            <span>GitHub</span>
+          </a>
+          <LanguageSwitch />
+          <ThemeToggle />
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="wrap hero" aria-label={t('产品介绍')}>
+        <div class="intro">
+          <Wordmark hero />
+          <h1 tabindex="-1"><span class="name">{lang === 'en' ? 'lazyclash: ' : 'lazyclash：'}</span>{t('终端里的 Mihomo 客户端')}</h1>
+          <p>{tagline.split(/(GUI)/).map(part => part === 'GUI' ? <strong>{part}</strong> : part)}</p>
+        </div>
+        <div class="actions">
+          <a class="primary" href="#install">{t('立即安装')}<ArrowDown size={17} aria-hidden="true" /></a>
+          <a class="secondary" href="#demo"><Play size={16} aria-hidden="true" />{t('体验演示')}</a>
+        </div>
+      </section>
+      <div class="wrap">
+        <Demo />
+        <Facts />
+      </div>
+      <Install />
+    </main>
+    <footer id="lake" class="lakebed">
+      <Lake />
+      <nav aria-label={t('更多链接')}>
+        <a href={guide('start')}>{t('使用指南')}</a>
+        <a href={repository}>GitHub</a>
+        <a href={repository + '/releases'}>{t('发行版本')}</a>
+        <a href={repository + '/issues'}>{t('反馈问题')}</a>
+        <a class="back-top" href="#top" aria-label={t('返回顶部')} title={t('返回顶部')}><ArrowUp size={18} aria-hidden="true" /></a>
+      </nav>
+    </footer>
+    <script src="../scripts/home-nav.ts"></script>
+  </body>
+</html>

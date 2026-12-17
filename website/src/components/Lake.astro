@@ -1,0 +1,91 @@
+---
+import { siteText } from '../i18n/site';
+
+const { t } = siteText(Astro.url);
+---
+<div class="shore">
+  <canvas class="starlight" aria-hidden="true" hidden></canvas>
+  <div class="land">
+    <canvas aria-hidden="true"></canvas>
+    <button type="button" data-sky-toggle aria-label={t('湖边昼夜切换')} hidden></button>
+    <button type="button" data-pet aria-label={t('摸摸它')} title={t('摸摸它')} hidden></button>
+  </div>
+  <div class="water"><canvas aria-hidden="true"></canvas></div>
+</div>
+<script src="../scripts/scene.ts"></script>
+<style>
+  @property --shore-edge {
+    syntax: '<color>';
+    inherits: false;
+    initial-value: #171d24;
+  }
+  /* Blend into the actual sky through dusk. Without JS, keep a CSS landscape. */
+  .shore {
+    --shore-edge: var(--page);
+    --px: 4px;
+    --fade: clamp(3.5rem, 6vw, 5rem);
+    --sky: #0d1745;
+    --horizon: #8f79bb;
+    --reflection: #1d4468;
+    position: relative;
+    overflow-x: clip;
+    padding-top: var(--fade);
+    background: linear-gradient(var(--shore-edge), var(--sky) calc(var(--fade) + 8 * var(--px)));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global([data-theme-shift]) .shore { transition: --shore-edge var(--surface-time) var(--surface-ease); }
+  }
+  /* Let the changing sky reach the installation steps, behind the controls. */
+  .shore::before {
+    content: '';
+    position: absolute;
+    inset: -10rem 0 auto;
+    height: calc(10rem + var(--fade));
+    background: linear-gradient(transparent, color-mix(in srgb, var(--sky) 6%, transparent) 4rem,
+      color-mix(in srgb, var(--sky) 27%, transparent) 10rem, transparent);
+    pointer-events: none;
+  }
+  .starlight { mask-image: linear-gradient(transparent, #0008); }
+  :global([data-theme='light']) .shore {
+    --sky: #93d3ff;
+    --horizon: #cdeeff;
+    --reflection: #4caabf;
+  }
+  .land {
+    position: relative;
+    height: calc(48 * var(--px));
+    background: linear-gradient(transparent 17%, var(--horizon));
+  }
+  .land canvas { mask-image: linear-gradient(transparent, black calc(8 * var(--px))); }
+  .water {
+    position: relative;
+    height: calc(20 * var(--px));
+    background: linear-gradient(var(--reflection), var(--lake-floor));
+  }
+  .water canvas { mask-image: linear-gradient(black 50%, #0008 72%, transparent); }
+  canvas { position: absolute; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+  button {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    min-height: 44px;
+    min-width: 44px;
+    border-radius: 8px;
+  }
+  button:focus-visible { outline: 2px solid white; box-shadow: 0 0 0 6px #172b3d; }
+  [data-sky-toggle] { border-radius: 50%; }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    [data-sky-toggle]::before {
+      content: '';
+      position: absolute;
+      inset: -55%;
+      background: radial-gradient(closest-side, #fff6ca55, transparent);
+      opacity: 0;
+      transition: opacity var(--hover-time) ease;
+      pointer-events: none;
+    }
+    [data-sky-toggle]:hover:not([data-moving])::before { opacity: 1; }
+  }
+  @media (max-width: 40rem) {
+    .shore { --px: 3px; }
+  }
+</style>

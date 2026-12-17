@@ -1,0 +1,137 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import { siteText } from '../i18n/site';
+
+const { lang, guide } = siteText(Astro.url);
+// Pagefind ranks whole pages. These common queries have a single, more
+// specific destination. Keep the rest of the full-text results intact.
+const shortcuts = lang === 'en' ? [
+  ['Turn off the shell proxy', guide('proxy', '关闭当前终端代理'), 'turn off proxy|turn off shell proxy|turn off terminal proxy|disable proxy|disable shell proxy|stop proxy|lazyclash off'],
+  ['Check the shell proxy', guide('proxy', '终端代理不生效curl-仍显示远端地址'), 'proxy not working|proxy is not working|curl still connects directly'],
+  ['Check the rule and proxy chain', guide('troubleshoot', '查看规则和代理链'), 'proxy chain|trace a connection'],
+  ['Read the logs', guide('troubleshoot', '查看日志'), 'logs|view logs|read logs|check logs|see logs|show logs'],
+  ['Switch nodes by latency', guide('shortcuts', '按延迟选择节点'), 'switch nodes|change nodes|change node|switch node|test nodes'],
+  ['Check site latency', guide('troubleshoot', '站点多久能响应'), 'site latency|check site latency'],
+  ['Stop or restart the core', guide('background', '停止重启和自启'), 'stop core|stop mihomo|stop mihomo core|lazyclash core stop'],
+] : [
+  ['关闭当前终端代理', guide('proxy', '关闭当前终端代理'), '关闭代理|关闭终端代理|关闭当前终端代理|取消代理|停用代理|关掉代理|关闭终端的代理|lazyclash off'],
+  ['排查终端代理不生效', guide('proxy', '终端代理不生效curl-仍显示远端地址'), '代理没生效|代理不生效|终端代理没生效|终端代理不生效|代理未生效'],
+  ['查看规则和代理链', guide('troubleshoot', '查看规则和代理链'), '代理链|查看代理链|查看规则和代理链|追踪连接'],
+  ['查看日志', guide('troubleshoot', '查看日志'), '日志|查看日志|看日志|查日志'],
+  ['按延迟选择节点', guide('shortcuts', '按延迟选择节点'), '切换节点|换节点|测速换节点|节点测速|按延迟选择节点'],
+  ['测试站点延迟', guide('troubleshoot', '站点多久能响应'), '站点延迟|网站测速|站点测速'],
+  ['停止、重启和自启', guide('background', '停止重启和自启'), '停止内核|关闭内核|关掉内核|停止 mihomo|关闭 mihomo|停止 mihomo 内核|lazyclash core stop'],
+];
+---
+<Search />
+{!import.meta.env.DEV && (
+  <template id="guide-shortcuts">
+    {shortcuts.map(([title, url, queries]) =>
+      <a class="guide-shortcut" data-queries={queries} href={url}>{title}</a>)}
+    <section class="guide-retry" aria-live="polite" hidden>
+      <p>{lang === 'en' ? 'Results for' : '关键词搜索结果'} <strong></strong></p>
+    </section>
+  </template>
+)}
+<script>
+  // Include the platform-specific shortcut displayed beside the search label.
+  const trigger = document.querySelector<HTMLButtonElement>('site-search [data-open-modal]');
+  if (trigger?.textContent?.trim()) {
+    trigger.setAttribute('aria-label', trigger.textContent.trim());
+  }
+
+  const search = document.querySelector('#starlight__search');
+  const template = document.querySelector<HTMLTemplateElement>('#guide-shortcuts');
+  if (search && template) {
+    const entries = new Map<string, HTMLAnchorElement>();
+    const english = document.documentElement.lang === 'en';
+    const normalize = (value: string) => value.normalize('NFKC').trim().toLowerCase()
+      .replace(/[?!。.,]+$/u, '').trim().replace(/\s+/g, ' ');
+    // Only strip framing words. In particular, keep the object of "stop":
+    // turning off the current shell proxy and stopping Mihomo are different.
+    function question(query: string) {
+      if (english) return query.replace(/^(?:please |how (?:to|(?:do|can|should) i) |where (?:do|can) i )/, '')
+        .replace(/\b(?:the|my|a) /g, '');
+      return query.replace(/^(?:请问\s*)?(?:我(?:该|要|应该)?)?(?:怎么(?:样)?|怎样|如何|哪里能|在哪(?:里)?)?\s*/, '')
+        .replace(/(?:怎么办|怎么做|呢|吗|呀|啊)$/, '').replace(/([\p{Script=Han}]) +(?=\p{Script=Han})/gu, '$1');
+    }
+    for (const link of template.content.querySelectorAll('a')) {
+      for (const query of link.dataset.queries!.split('|')) entries.set(query, link);
+    }
+    const retry = template.content.querySelector<HTMLElement>('.guide-retry')!;
+    let current: HTMLAnchorElement | undefined;
+    let pending = '';
+    function update(value: string) {
+      pending = '';
+      retry.remove();
+      const query = normalize(value);
+      const link = entries.get(query) ?? entries.get(question(query));
+      if (current === link) return;
+      current?.remove();
+      current = link;
+      if (link) search?.querySelector('.pagefind-ui__drawer')?.before(link);
+    }
+    search.addEventListener('input', event => {
+      if (event.target instanceof HTMLInputElement) update(event.target.value);
+    });
+    // Pagefind's clear control resets its own input without an input event.
+    search.addEventListener('click', event => {
+      if (event.target instanceof Element && event.target.closest('.pagefind-ui__search-clear')) update('');
+    });
+
+    // The empty result list only exists after Pagefind has finished. Use
+    // its already loaded local index without rewriting the visitor's input.
+    type Hit = { data(): Promise<{ url: string; meta: { title: string } }> };
+    new MutationObserver(async () => {
+      const input = search.querySelector('input');
+      const empty = search.querySelector('.pagefind-ui__results:empty');
+      if (!input || !empty || current || !input.value || pending === input.value) return;
+      const value = input.value;
+      if (!search.querySelector('.pagefind-ui__message')?.textContent?.includes(value)) return;
+      const core = question(normalize(value)).replace(/^(?:查看|查询|查找|检查|了解|显示)(?:我的)?|^(?:check|view|find|see|show) /, '');
+      if (core.length < 2 || core === value.trim().toLowerCase()) return;
+      pending = value;
+      try {
+        const url = import.meta.env.BASE_URL + 'pagefind/pagefind.js';
+        const index = await import(/* @vite-ignore */ url);
+        const { results }: { results: Hit[] } = await index.search(core);
+        const pages = await Promise.all(results.slice(0, 3).map(hit => hit.data()));
+        if (pending !== value || !empty.isConnected || !pages.length) return;
+        retry.querySelector('strong')!.textContent = core;
+        retry.querySelectorAll('a').forEach(link => link.remove());
+        for (const page of pages) {
+          const link = document.createElement('a');
+          link.href = page.url;
+          link.textContent = page.meta.title;
+          retry.append(link);
+        }
+        retry.hidden = false;
+        search.querySelector('.pagefind-ui__drawer')?.before(retry);
+      } catch {
+        // Keep the original empty state if an index chunk is unavailable.
+      }
+    }).observe(search, { childList: true, subtree: true });
+  }
+</script>
+<style>
+  :global(.guide-shortcut + .pagefind-ui__drawer:has(.pagefind-ui__results:empty)),
+  :global(.guide-retry + .pagefind-ui__drawer:has(.pagefind-ui__results:empty)) { display: none; }
+  .guide-retry p { margin-block: .9rem .4rem; color: var(--sl-color-gray-2); }
+  .guide-retry :global(a) { display: flex; min-height: 44px; align-items: center; }
+  .guide-shortcut {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin-top: .85rem;
+    padding: .6rem .9rem;
+    border-radius: .4rem;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-white);
+    font-size: .94rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .guide-shortcut::after { content: '→'; color: var(--sl-color-accent-high); }
+  .guide-shortcut:is(:hover, :focus-visible) { outline: 2px solid var(--sl-color-accent-high); }
+</style>

@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 840" width="16" height="16" fill="none">
+  <title>lazyclash</title>
+  <defs>
+    <!-- Match the 840 × 420 hero artwork, with the chin resting between the paws. -->
+    <path id="tail" d="M680 312C756 280 747 204 676 185C606 167 649 67 737 116C872 192 840 353 694 395Z"/>
+    <path id="body" d="M467 405V187C624 161 731 253 726 365Q727 405 679 405Z"/>
+    <path id="ears" d="M163 185C209 99 246 15 273 17C295 18 325 72 343 117L425 133C464 76 513 23 534 29C561 34 580 139 586 210L517 189Z"/>
+    <path id="face" d="M123 297C134 162 249 88 400 107C537 125 598 165 600 287Q597 385 503 405H205Q113 401 123 297Z"/>
+    <path id="left" d="M18 357C15 309 88 257 139 265Q186 271 220 320C259 351 264 409 211 408L76 405Q17 405 18 357Z"/>
+    <path id="right" d="M287 390C289 344 384 308 462 325C502 302 546 293 584 307Q598 384 490 411L326 413Q286 413 287 390Z"/>
+    <radialGradient id="blue" cx=".43" cy=".07" r="1.04">
+      <stop stop-color="#10428a"/>
+      <stop offset=".49" stop-color="#0d336e"/>
+      <stop offset="1" stop-color="#041639"/>
+    </radialGradient>
+    <linearGradient id="earLight" x2=".95" y2=".2">
+      <stop stop-color="#114892"/>
+      <stop offset=".43" stop-color="#082553"/>
+      <stop offset=".78" stop-color="#114892"/>
+      <stop offset="1" stop-color="#092a60"/>
+    </linearGradient>
+    <radialGradient id="back" cx=".94" cy=".19" r=".75">
+      <stop stop-color="#1361bc"/>
+      <stop offset=".52" stop-color="#0c3067"/>
+      <stop offset="1" stop-color="#041534"/>
+    </radialGradient>
+    <radialGradient id="forehead" cx=".54" cy=".01" r=".28">
+      <stop stop-color="#0869ce"/>
+      <stop offset="1" stop-color="#0e3878" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rightLight" cx=".36" cy=".06" r=".78">
+      <stop stop-color="#0c5bb8"/>
+      <stop offset=".52" stop-color="#0c3573"/>
+      <stop offset="1" stop-color="#07204c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="paw" cx=".34" cy="0" r="1">
+      <stop stop-color="#1063bd"/>
+      <stop offset=".47" stop-color="#0c3978"/>
+      <stop offset="1" stop-color="#051b46"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .rim { stroke: #628dc4; stroke-width: 29; }
+    .eyes { stroke-width: 48; }
+    .mouth { stroke-width: 22; }
+    @media (prefers-color-scheme: light) {
+      .rim { stroke: #20529b; }
+    }
+    @media (prefers-color-scheme: dark) {
+      .rim { stroke: #91cfff; stroke-width: 46; }
+    }
+    /* Keep the chin on the paws and tuck the tail in to fit a larger face. */
+    @media (max-width: 32px) {
+      .cat { transform: translate(4px, 137px) scale(1.14, 1.32); }
+      .body { transform: scaleX(.87); }
+      .tail {
+        transform-origin: 680px 245px;
+        transform: translate(-71px, -13px) scale(.75, .98) rotate(13deg);
+      }
+    }
+    @media (min-width: 28px) {
+      .rim { stroke-width: 23; }
+      .eyes { stroke-width: 29; }
+      .mouth { stroke-width: 14; }
+    }
+    @media (min-width: 48px) {
+      .rim { stroke-width: 12; }
+      .eyes { stroke-width: 16; }
+      .mouth { stroke-width: 8; }
+    }
+  </style>
+  <g class="cat" transform="translate(0 205)">
+    <g class="rim" stroke-linejoin="round">
+      <use class="tail" href="#tail"/><use class="body" href="#body"/><use href="#ears"/>
+      <use href="#face"/><use href="#left"/><use href="#right"/>
+    </g>
+    <use class="tail" href="#tail" fill="url(#blue)"/>
+    <use class="body" href="#body" fill="url(#back)"/>
+    <use href="#ears" fill="url(#earLight)"/>
+    <use href="#face" fill="url(#blue)"/>
+    <use href="#face" fill="url(#forehead)"/>
+    <use href="#left" fill="url(#blue)"/>
+    <path fill="url(#paw)" d="M35 367C69 264 249 280 250 376Q250 409 211 408L76 405Q29 405 35 367Z"/>
+    <use href="#right" fill="url(#blue)"/>
+    <path fill="url(#rightLight)" d="M287 390C290 337 412 298 508 338Q554 365 490 411L326 413Q286 413 287 390Z"/>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path stroke="#02102e" opacity=".45" stroke-width="13" d="M184 401Q185 384 180 375M339 405Q338 396 343 392"/>
+      <path class="eyes" stroke="white" d="M205 249C208 287 256 291 275 261M387 275C396 313 449 311 460 281"/>
+      <path class="mouth" stroke="white" d="M296 312Q308 323 320 307Q330 324 344 315"/>
+    </g>
+  </g>
+</svg>

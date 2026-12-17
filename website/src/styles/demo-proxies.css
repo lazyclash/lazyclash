@@ -1,0 +1,176 @@
+.px-pane { --heading: calc(3 * var(--row)); --search-height: 0px; }
+.px-pane .page-actions { flex-grow: 1; }
+.px-pane .modes { margin-left: auto; }
+.px-pane:has(.px-search:not([hidden])) { --search-height: calc(3 * var(--row)); }
+.px-pane button:disabled { cursor: default; }
+.px-search, .px-head {
+  display: flex;
+  position: sticky;
+  align-items: center;
+  background: var(--canvas);
+  color: var(--muted);
+  gap: 1ch;
+}
+.px-search {
+  top: var(--heading);
+  z-index: 2;
+  height: calc(3 * var(--row));
+  padding-inline: 1ch;
+  border: 1px solid var(--border);
+  border-radius: 1ch;
+}
+.px-search:focus-within { border-color: var(--accent); }
+.px-search input { flex: 1; min-width: 0; background: transparent; border: 0; color: var(--fg); outline: none; }
+.px-search input:focus-visible { outline: none; }
+.px-search input::-webkit-search-cancel-button { display: none; }
+.px-search button { width: 3ch; }
+.px-empty { display: grid; place-items: center; min-height: calc(18 * var(--row)); color: var(--muted); }
+.px-head {
+  top: calc(var(--heading) + var(--search-height));
+  z-index: 1;
+  height: calc(3 * var(--row));
+  white-space: pre;
+}
+.px-head > button { min-width: 4ch; color: var(--muted); }
+.px-head .px-count { min-width: 5ch; }
+.px-head [data-px=more] { display: none; }
+.px-head button:first-child {
+  flex: 1;
+  display: grid;
+  position: relative;
+  align-items: center;
+  text-align: left;
+  padding-left: 2ch;
+  grid-template-columns: 22% 1fr 13ch;
+}
+.px-head b { color: var(--fg); font-weight: 500; }
+.px-current { color: var(--accent); overflow: hidden; text-overflow: ellipsis; }
+.px-head:focus-within button:first-child::before, .px-member:focus-within::before {
+  position: absolute;
+  left: .5ch;
+  top: 0;
+  content: '›';
+  color: var(--focus);
+}
+.px-grid {
+  display: grid;
+  padding: .5em 0 .5em 2ch;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(29ch, (100% - 3ch) / 4)), 1fr));
+  gap: var(--row) 1ch;
+}
+.px-member {
+  position: relative;
+  scroll-margin-top: calc(3 * var(--row) + var(--search-height));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: var(--row) var(--row);
+  background: #29323a;
+  padding: calc(.5 * var(--row)) 1ch calc(.5 * var(--row)) 2ch;
+}
+.px-member:has(> :where([data-px=choose]:hover)) { background: #3a424a; }
+.px-member.active { background: #3d546b; box-shadow: inset .45ch 0 #b8cfec; }
+[data-theme=light] .px-member { background: var(--panel); }
+[data-theme=light] .px-member:has(> :where([data-px=choose]:hover)) { background: var(--hover); }
+[data-theme=light] .px-member.active { background: var(--selected); box-shadow: inset .45ch 0 var(--accent); }
+.px-member:focus-within::before { top: calc(.5 * var(--row)); }
+.px-member > button:first-child { display: grid; text-align: left; grid-row: 1/3; }
+.px-member > button:first-child::after { content: ''; position: absolute; inset: 0; }
+.px-member > button:first-child:hover { background: transparent; }
+.px-member button:first-child span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.px-meta { color: var(--muted); }
+.px-member.active .px-meta, [data-px=choose]:hover .px-meta { color: var(--fg); }
+/* A group and a direct route may also have latency readings. The tour
+   compares individual proxy nodes only. Keep the other choices operable. */
+.terminal:has([data-playing=nodes]) .px-member:not([data-node-option]) {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 45%, var(--canvas));
+}
+.terminal:has([data-playing=nodes]) .px-member:not([data-node-option]) [data-px=delay] { color: var(--muted); }
+.px-kind, .terminal:has([data-playing=nodes]) .px-meta:has(+ .px-kind) { display: none; }
+.terminal:has([data-playing=nodes]) .px-kind { display: inline; }
+.px-member > button:not(:first-child) { position: relative; text-align: right; min-width: 4ch; color: var(--accent); }
+.px-member button[data-ms] { color: var(--success); }
+.px-member button[data-ms]:enabled:hover { font-weight: bold; }
+.px-member button.slow { color: var(--focus); }
+.px-member button[data-pending], .px-member button:disabled { color: var(--muted); }
+.px-pane :is([data-px=choose], [data-px=expand]):focus-visible { outline: none; }
+
+@container (width >= 840px) {
+  .px-head > button, .px-pane .page-actions button { min-height: calc(2 * var(--row)); }
+  .px-head:focus-within button:first-child::before { top: 50%; translate: 0 -50%; }
+  .px-member [data-px=delay] { margin-top: calc(-.5 * var(--row)); padding-top: calc(.5 * var(--row)); }
+  .px-member [data-px=jump] { margin-bottom: calc(-.5 * var(--row)); padding-bottom: calc(.5 * var(--row)); }
+}
+@container (width < 840px) {
+  .px-head { align-items: start; gap: 0; }
+  .px-head > button:first-child {
+    position: absolute;
+    inset: 0 0 auto;
+    grid-template-columns: 10ch minmax(0, 1fr);
+    padding-right: 5ch;
+  }
+  .px-head > button:first-child span:last-child { grid-column: 1/-1; }
+  .px-head > button:not(:first-child, .px-count) { position: relative; margin-top: var(--row); }
+  .px-head > button[data-px=test] { margin-left: auto; }
+  .px-head .px-count { position: absolute; right: 0; }
+  .px-grid { padding: 0 0 var(--row); }
+}
+@container (width < 680px) {
+  .px-pane { --heading: calc(5.5 * var(--row)); }
+  .px-pane .page-actions { justify-content: space-between; }
+  .px-pane .modes { margin-left: 0; }
+  .px-pane .page-actions > button { padding-inline: .3ch; }
+  .px-pane .modes button { padding-inline: .7ch; }
+}
+@container (width < 390px) {
+  .px-search span { display: none; }
+  .px-pane .page-actions { gap: .25ch; }
+  .px-pane .modes button { padding-inline: .35ch; }
+  .px-pane:lang(en) .modes button { padding-inline: .68ch; letter-spacing: normal; }
+}
+@container (width < 340px) {
+  .px-pane:lang(en) .page-actions { font: 500 .78rem/1.4 system-ui, sans-serif; }
+}
+
+/* Keep the two main actions in reach without stacking controls on the group name. */
+@media (pointer: coarse) {
+  .px-grid { gap: .6em; }
+  .px-head > button, .px-pane .page-actions button, .px-search button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .px-member { grid-template-columns: minmax(0, 1fr) auto auto; padding-right: 0; }
+  .px-member button:not(:first-child) {
+    grid-row: 1/3;
+    text-align: center;
+    min-width: 44px;
+    margin-block: calc(-.5 * var(--row));
+    padding-block: 0;
+  }
+  .px-member [data-px=jump] { font-size: 1rem; }
+  @container (width < 840px) {
+    .px-head { align-items: center; }
+    .px-head > button:first-child {
+      position: relative;
+      inset: auto;
+      padding: 0 .5ch 0 1ch;
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: .8ch;
+      min-width: 0;
+      min-height: 44px;
+    }
+    .px-head > button:not(:first-child, .px-count) { margin-top: 0; }
+    .px-head :is([data-px=find], [data-px=sort], .px-count) { display: none; }
+    .px-head [data-px=more] { display: block; }
+    .px-head [data-px=test] { font-size: 1rem; color: var(--accent); }
+    .px-head > button:first-child::before { left: 0; }
+    .px-head .px-current { padding-left: .5ch; }
+  }
+  @container (width < 680px) {
+    .px-pane { --heading: calc(3 * var(--row) + 50px); }
+    .px-pane .page-actions { padding-bottom: 6px; }
+  }
+  @container (width < 340px) {
+    .px-pane .modes button { min-width: 40px; }
+  }
+}

@@ -1,0 +1,203 @@
+---
+import cat from '../assets/sleepcat.webp';
+import { siteText } from '../i18n/site';
+
+const { t } = siteText(Astro.url);
+---
+<span class="mascot">
+  <span class="art" aria-hidden="true">
+    <span class="tail"><span class="tip"></span></span>
+    <span class="body">
+      <img src={cat.src} alt="" width={cat.width} height={cat.height} draggable="false" />
+    </span>
+  </span>
+  <button type="button" hidden aria-label={t('轻拍睡猫')}></button>
+</span>
+
+<style>
+  .mascot {
+    position: absolute;
+    left: .83em;
+    top: 1.42em;
+    width: 3.35em;
+    aspect-ratio: 2;
+    user-select: none;
+  }
+  .art, .body, img { display: block; width: 100%; height: auto; }
+  .tail { display: none; }
+  .art {
+    position: relative;
+    --lighting: url('../assets/sleepcat-light.svg') center/contain no-repeat;
+    filter: drop-shadow(0 -.009em .012em #88cdff99) drop-shadow(0 .018em .024em #030b1999);
+  }
+  :global([data-theme='light']) .art {
+    filter: drop-shadow(0 -.009em .012em #88cdff00) drop-shadow(0 .035em .04em #06193630);
+  }
+  /* Share the same lighting across the resting and moving parts. */
+  .body { position: relative; }
+  .body::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--lighting);
+  }
+  button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 46% 46% 18% 18%;
+    touch-action: manipulation;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .art {
+      animation: breathe var(--breath);
+      animation-play-state: var(--nap-state, running);
+      transform-origin: bottom;
+      transition: filter var(--surface-time) var(--surface-ease);
+    }
+    @keyframes breathe { 43% { scale: 1 1.018; } }
+    [data-sway='single'] .art, [data-sway='double'] .art {
+      animation: breathe var(--breath), pat .42s ease-out;
+    }
+    @keyframes pat {
+      28% { transform: scale(1.004, .979); }
+      65% { transform: scale(1, 1.005); }
+    }
+
+    /* Only separate the right ear while it moves. Its base stays behind
+       the forehead, and the shared shadow follows the combined silhouette. */
+    [data-twitch] img, [data-twitch] .body::after {
+      clip-path: polygon(0 0, 51% 0, 51% 27%, 57% 32%, 64% 37%, 70.5% 45%, 74% 45%, 74% 0, 100% 0, 100% 100%, 0 100%);
+    }
+    [data-twitch] .art::before, .tail::before, .tip {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--lighting), url('../assets/sleepcat.webp') center/contain no-repeat;
+    }
+    [data-twitch] .art::before {
+      clip-path: polygon(51% 0, 74% 0, 74% 46%, 70% 46%, 58% 36%, 51% 29%);
+      transform-origin: 70.5% 45%;
+      animation: twitch .48s ease-in-out;
+    }
+    @keyframes twitch {
+      0%, 100% { rotate: 0deg; }
+      28% { rotate: -11deg; }
+      57% { rotate: -1deg; }
+      76% { rotate: -4deg; }
+    }
+
+    /* Keep the root on the original image. Split the curl at (777,252)
+       and (748,157) in the 840×420 artwork. Feather the diagonal joint. */
+    [data-sway] .body {
+      clip-path: polygon(0 0, 74% 0, 74% 42%, 85% 57%, 85% 60%, 100% 60%, 100% 100%, 0 100%);
+    }
+    [data-sway] .tail {
+      display: block;
+      position: absolute;
+      inset: 0;
+      clip-path: polygon(74% 0, 100% 0, 100% 62%, 85% 62%, 85% 57%, 74% 42%);
+      transform-origin: 92.5% 60%;
+    }
+    .tail::before { clip-path: polygon(100% 11%, 100% 100%, 55.5% 100%); }
+    .tip {
+      mask-image: linear-gradient(135deg, black 71%, transparent 73%);
+      transform-origin: 89% 37.4%;
+    }
+  }
+</style>
+
+<script>
+  function initCat(cat: HTMLElement) {
+    const mark = cat.closest('.sleepcat')!;
+    const button = cat.querySelector('button')!;
+    const quiet = matchMedia('(prefers-reduced-motion: reduce)');
+    const tail = cat.querySelector<HTMLElement>('.tail')!;
+    const tip = cat.querySelector<HTMLElement>('.tip')!;
+    let visible = false;
+    let nap: number;
+    let ear: number;
+    function listen() {
+      clearTimeout(ear);
+      if (visible && !document.hidden && !quiet.matches) {
+        ear = window.setTimeout(() => {
+          if (!cat.dataset.sway) twitch();
+          listen();
+        }, 22000 + Math.random() * 18000);
+      }
+    }
+    function schedule() {
+      clearTimeout(nap);
+      if (visible && !quiet.matches && !document.hidden) {
+        nap = window.setTimeout(() => sway('idle'), 8000 + Math.random() * 7000);
+      }
+    }
+
+    // Start each gesture at the current angle, even if a tap interrupts a flick.
+    function bend(part: HTMLElement, from: string, angles: number[], duration: number) {
+      part.getAnimations().forEach(animation => animation.cancel());
+      return part.animate([from, ...angles.map(angle => angle + 'deg')].map(rotate => ({
+        rotate, easing: 'cubic-bezier(.37, 0, .63, 1)',
+      })), duration);
+    }
+
+    function sway(gesture: 'idle' | 'single' | 'double') {
+      if (quiet.matches || document.hidden) return;
+      clearTimeout(nap);
+      // Sample both joints before changing the layers, and only on interruption.
+      const base = cat.dataset.sway ? getComputedStyle(tail).rotate : '0deg';
+      const end = cat.dataset.sway ? getComputedStyle(tip).rotate : '0deg';
+      cat.dataset.sway = gesture;
+      const twice = gesture === 'double';
+      const lift = gesture === 'idle' ? 3.5 : 5;
+      bend(tail, base, twice ? [-4, 5, -3, 3, 0] : [lift, -.8, 0], 1340);
+      const curl = bend(tip, end, twice ? [-3, 4.5, -3, 2, 0] : [lift, -1.2, 0], 1580);
+      curl.onfinish = () => {
+        delete cat.dataset.sway;
+        schedule();
+      };
+    }
+
+    function updateMotion() {
+      const paused = quiet.matches || !visible || document.hidden;
+      mark.toggleAttribute('data-paused', paused);
+      listen();
+      if (paused) {
+        delete cat.dataset.twitch;
+        for (const animation of tail.getAnimations({ subtree: true })) animation.cancel();
+        delete cat.dataset.sway;
+      }
+      schedule();
+    }
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      updateMotion();
+    }).observe(cat);
+    document.addEventListener('visibilitychange', updateMotion);
+
+    const twitch = () => {
+      if (!quiet.matches) cat.dataset.twitch = '';
+    };
+    cat.addEventListener('animationend', event => {
+      if (event.pseudoElement === '::before') delete cat.dataset.twitch;
+    });
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'mouse' && !cat.dataset.sway) twitch();
+    });
+    button.addEventListener('click', () => {
+      if (cat.dataset.sway === 'double') return;
+      if (cat.dataset.sway === 'single') return sway('double');
+      twitch();
+      sway('single');
+    });
+    quiet.addEventListener('change', () => {
+      button.hidden = quiet.matches;
+      updateMotion();
+    });
+    button.hidden = quiet.matches;
+  }
+
+  const mascot = document.querySelector<HTMLElement>('.mascot');
+  if (mascot) initCat(mascot);
+</script>

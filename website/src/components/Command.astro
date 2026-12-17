@@ -1,0 +1,131 @@
+---
+import { Check, Copy } from '@lucide/astro';
+import { siteText } from '../i18n/site';
+
+const { lang, t } = siteText(Astro.url);
+
+interface Props {
+  command: string;
+  /** Completes the button's name: 复制{name}命令. */
+  name: string;
+}
+
+const { command, name } = Astro.props;
+// Wrap at the URL path or before the language option without changing copied text.
+const parts = command.match(/^((?:curl .*?|git clone )https:\/\/[^/]+\/)(.+)([\s\S]*)$/) ?? command.match(/^(\S+ )(--lang \S+)$/);
+---
+<div class="command">
+  <code>{parts ? <>{parts[1]}<span>{parts[2]}</span>{parts[3]}</> : command}</code>
+  <button type="button" hidden data-install-copy aria-label={lang === 'en' ? `Copy ${name} command` : `复制${name}命令`} title={t('复制命令')}>
+    <Copy class="copy" size={16} aria-hidden="true" />
+    <Check class="check" size={17} aria-hidden="true" />
+    <span role="status"></span>
+  </button>
+</div>
+<script>
+  const en = document.documentElement.lang === 'en';
+  async function copyCommand(code: HTMLElement) {
+    const text = code.textContent ?? '';
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Some browsers expose the API but reject writes in this context.
+    }
+    // Keep the deprecated selection API only for this click-time fallback.
+    // Use plain text so a URL wrapped for display stays on one shell line.
+    const selection = window.getSelection();
+    if (!selection) return false;
+    selection.selectAllChildren(code);
+    const plainText = (event: ClipboardEvent) => {
+      if (!event.clipboardData) return;
+      event.clipboardData.setData('text/plain', text);
+      event.preventDefault();
+    };
+    document.addEventListener('copy', plainText, { once: true });
+    try {
+      if (!document.execCommand?.('copy')) return false;
+      selection.removeAllRanges();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      document.removeEventListener('copy', plainText);
+    }
+  }
+
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-install-copy]')) {
+    const code = button.parentElement!.querySelector('code')!;
+    const status = button.querySelector('[role="status"]')!;
+    let timer: number;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      clearTimeout(timer);
+      button.classList.remove('copied');
+      if (await copyCommand(code)) {
+        button.classList.add('copied');
+        status.textContent = button.closest('.compact')
+          ? (matchMedia('(max-width: 49rem)').matches
+            ? (en ? 'Copied. Run in a Linux terminal.' : '已复制，请在 Linux 终端中运行')
+            : (en ? 'Copied to clipboard' : '已复制到剪贴板'))
+          : (en ? 'Copied' : '已复制');
+        document.dispatchEvent(new CustomEvent('lazyclash:copy'));
+      } else {
+        status.textContent = en ? 'Copy manually' : '请手动复制';
+      }
+      timer = window.setTimeout(() => {
+        button.classList.remove('copied');
+        status.textContent = '';
+      }, 2000);
+    });
+  }
+</script>
+<style>
+  .command { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+  code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text, var(--sl-color-white));
+    font: .875rem/1.75 var(--mono, var(--sl-font-mono));
+  }
+  code span { display: inline-block; max-width: 100%; }
+  button {
+    flex: none;
+    margin: -.35rem -.55rem 0 0;
+    width: 2.25rem;
+    height: 2.25rem;
+    position: relative;
+    border: none;
+    border-radius: .45rem;
+    padding: 0;
+    color: var(--muted, var(--sl-color-gray-2));
+    background: transparent;
+    cursor: pointer;
+  }
+  button:not([hidden]) { display: grid; place-items: center; }
+  button:hover { background: var(--hover, var(--sl-color-accent-low)); color: var(--text, var(--sl-color-white)); }
+  button.copied { color: var(--success, var(--sl-color-green-high)); }
+  .copy, .check { grid-area: 1 / 1; }
+  button:not(.copied) .check, button.copied .copy { opacity: 0; scale: .65; }
+  @media (prefers-reduced-motion: no-preference) {
+    .copy, .check { transition: opacity var(--press-time) ease, scale var(--hover-time) var(--settle); }
+    [role='status']:not(:empty) { animation: feedback-in var(--hover-time) var(--settle); }
+    @keyframes feedback-in { from { opacity: 0; translate: 0 3px; } }
+  }
+  [role='status'] {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    pointer-events: none;
+    white-space: nowrap;
+    font: 500 .78rem/1.5 system-ui, sans-serif;
+  }
+  [role='status']:not(:empty) {
+    padding: .28rem .6rem;
+    border-radius: .35rem;
+    background: var(--panel, var(--sl-color-gray-6));
+    box-shadow: 0 0 0 1px var(--line, var(--sl-color-gray-5));
+  }
+</style>

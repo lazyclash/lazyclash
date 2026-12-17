@@ -1,0 +1,13 @@
+---
+import Wordmark from './Wordmark.astro';
+import { baseFor, localeOf } from '../i18n/locale';
+
+const lang = localeOf(Astro.url);
+---
+<a href={baseFor(lang)} class="brand" aria-label={lang === 'en' ? 'lazyclash home' : 'lazyclash 首页'}>
+  <Wordmark />
+</a>
+<style>
+  .brand { display: inline-flex; font-size: 19px; text-decoration: none; }
+  @media (max-width: 40rem) { .brand { font-size: 16.5px; } }
+</style>

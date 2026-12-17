@@ -1,0 +1,303 @@
+---
+import { Pause, Play } from '@lucide/astro';
+import { demoText } from '../i18n/demo';
+import { localeOf } from '../i18n/locale';
+
+const t = demoText(localeOf(Astro.url));
+---
+<section class="traffic" aria-label={t('实时流量')} tabindex="-1">
+  <div class="caption">
+    <span><b>{t('实时流量')}</b><span class="stopped">　{t('已停止')}</span></span>
+    <span class="chart-tools"><span class="period">{t('最近 60 秒')}</span>
+      <button type="button" id="toggle-traffic" aria-label={t('暂停流量演示')}>
+        <Pause size={14} class="pause" /><Play size={14} class="play" />
+      </button>
+    </span>
+  </div>
+  <div class="chart" aria-hidden="true">
+    <div class="axis">
+      <span>6 MiB/s</span><span>3<span class="unit"> MiB/s</span></span><span>0</span>
+    </div>
+    <svg preserveAspectRatio="none">
+      <path class="grid" />
+      <path class="down" />
+      <path class="up" />
+    </svg>
+    <div class="ticks"><span>-60s</span><span>-45s</span><span>-30s</span><span>-15s</span><span>{t('现在')}</span></div>
+  </div>
+  <dl class="legend">
+    <div class="rate"><dt class="up">↑<span> {t('上传速率')}</span></dt><dd id="up"></dd></div>
+    <div class="rate"><dt class="down">↓<span> {t('下载速率')}</span></dt><dd id="down"></dd></div>
+    <div><dt>{t('累计上传')}</dt><dd id="total-up"></dd></div>
+    <div><dt>{t('累计下载')}</dt><dd id="total-down"></dd></div>
+    <div class="connections"><dt>{t('活跃连接')}</dt><dd id="active-count"></dd></div>
+    <div><dt>{t('内存占用')}</dt><dd>16.0 MiB</dd></div>
+  </dl>
+</section>
+
+<script>
+  import { t } from '../i18n/client';
+  const demo = document.querySelector<HTMLElement>('#demo')!;
+  const toggle = demo.querySelector<HTMLButtonElement>('#toggle-traffic')!;
+  const chart = demo.querySelector<SVGSVGElement>('.traffic .chart svg')!;
+  const tick = demo.querySelector<HTMLElement>('.traffic .ticks span')!;
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let paused = motion.matches;
+  let visible = false;
+  let time = 0;
+  // The opening view has a minute of examples. A new core starts with one sample.
+  let firstSample = -60;
+  let stoppedAt: number | undefined;
+
+  // The same repeating KiB/s and MiB/s samples as internal/tui/traffic_pty_test.go.
+  const up = [128, 256, 192, 512, 320, 160];
+  const down = [2, 3, 4, 2, 5, 3];
+
+  function draw() {
+    // Each terminal cell contributes 2 × 4 Braille dots. Measure the four-character
+    // tick to keep that density with both the fallback and the loaded mono font.
+    const cell = tick.getBoundingClientRect();
+    if (!cell.width || !cell.height || !chart.clientWidth || !chart.clientHeight) return;
+    const width = 2 * Math.round(chart.clientWidth * 4 / cell.width);
+    const height = 4 * Math.round(chart.clientHeight / cell.height);
+    chart.setAttribute('viewBox', `-0.5 -0.5 ${width} ${height}`);
+
+    // Rasterize each segment on the integer grid, as in tui/layout/dots.go.
+    const occupied = new Set<number>();
+    const key = (x: number, y: number) => (y >> 2) * width + (x >> 1);
+    const first = Math.max(firstSample, time - 60);
+    const last = stoppedAt ?? time;
+    function series(samples: number[], scale: number) {
+      let path = '';
+      let x = 0, y = 0;
+      for (let i = first; i <= last; i++) {
+        const endX = Math.round((i - time + 60) * (width - 1) / 60);
+        const endY = Math.round((1 - samples[(i - firstSample) % samples.length] / scale) * (height - 1));
+        if (i === first) { x = endX; y = endY; }
+        const dx = endX - x, dy = -Math.abs(endY - y), step = y < endY ? 1 : -1;
+        let error = dx + dy;
+        while (true) {
+          path += `M${x} ${y}h0`;
+          occupied.add(key(x, y));
+          if (x === endX && y === endY) break;
+          const twice = 2 * error;
+          if (twice >= dy) { error += dy; x++; }
+          if (twice <= dx) { error += dx; y += step; }
+        }
+      }
+      return path;
+    }
+    chart.querySelector('.up')!.setAttribute('d', series(up, 6 * 1024));
+    chart.querySelector('.down')!.setAttribute('d', series(down, 6));
+    let grid = '';
+    for (const y of [0, height / 2, height - 1]) {
+      for (let x = 0; x < width; x++) {
+        if (!occupied.has(key(x, y))) grid += `M${x} ${y}h0`;
+      }
+    }
+    chart.querySelector('.grid')!.setAttribute('d', grid);
+  }
+
+  function total(mib: number) {
+    if (!mib) return '0 B';
+    if (mib < 1) return (mib * 1024).toFixed(1) + ' KiB';
+    return mib < 1024 ? mib.toFixed(1) + ' MiB' : (mib / 1024).toFixed(1) + ' GiB';
+  }
+
+  function update() {
+    const running = demo.dataset.running !== 'false';
+    if (!running) {
+      stoppedAt ??= time;
+    } else if (stoppedAt !== undefined) {
+      time = 0;
+      firstSample = 0;
+      stoppedAt = undefined;
+    }
+    const sample = stoppedAt ?? time;
+    const upload = up[sample % up.length].toFixed(1) + ' KiB/s';
+    const download = down[sample % down.length].toFixed(1) + ' MiB/s';
+    demo.querySelector('#up')!.textContent = upload;
+    demo.querySelector('#down')!.textContent = download;
+    demo.querySelectorAll('[data-rate="up"]').forEach(el => { el.textContent = running ? upload : '—'; });
+    demo.querySelectorAll('[data-rate="down"]').forEach(el => { el.textContent = running ? download : '—'; });
+    demo.querySelector('#total-up')!.textContent = total((firstSample < 0 ? 16.2 : 0) + sample / 4);
+    demo.querySelector('#total-down')!.textContent = total((firstSample < 0 ? 124 : 0) + sample * 2);
+    demo.querySelector('#active-count')!.textContent = demo.dataset.count ?? '3';
+    draw();
+  }
+
+  function setPaused(value: boolean) {
+    paused = value;
+    toggle.title = paused ? t('播放流量演示') : t('暂停流量演示');
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.classList.toggle('paused', paused);
+  }
+
+  setPaused(paused);
+  update();
+  demo.addEventListener('demo-reset', () => {
+    stoppedAt = undefined;
+    time = 0;
+    firstSample = -60;
+    setPaused(motion.matches);
+    update();
+  });
+  motion.addEventListener('change', () => setPaused(motion.matches));
+  toggle.addEventListener('click', () => setPaused(!paused));
+  new MutationObserver(update).observe(demo, { attributeFilter: ['data-running', 'data-count'] });
+  new ResizeObserver(draw).observe(chart);
+  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }).observe(demo.querySelector('.terminal')!);
+  setInterval(() => {
+    if (!visible || document.hidden || paused || (stoppedAt !== undefined && time - stoppedAt > 60)) return;
+    time++;
+    if (stoppedAt === undefined) update();
+    else draw();
+  }, 1000);
+</script>
+
+<style>
+  .traffic {
+    container: traffic / inline-size;
+    grid-column: 1 / -1;
+    background: var(--panel);
+    color: var(--fg);
+    padding: var(--row) 2ch;
+    line-height: var(--row);
+    white-space: nowrap;
+  }
+  .caption, .ticks { display: flex; justify-content: space-between; }
+  .caption { margin-bottom: 1lh; }
+  .caption b { letter-spacing: .12em; }
+  .chart-tools { display: flex; align-items: center; gap: .9ch; }
+  #toggle-traffic { position: relative; display: grid; place-items: center; width: 3ch; height: var(--row); border-radius: 4px; }
+  #toggle-traffic::after { content: ''; position: absolute; inset: -.35em -.25em; }
+  #toggle-traffic:hover { background: var(--raised); color: var(--title); }
+  @media (pointer: coarse) {
+    #toggle-traffic { width: 34px; margin-right: -.5ch; }
+    #toggle-traffic::after { inset: calc(50% - 22px) -5px; }
+  }
+  .caption > span:last-child, .stopped, .chart, dt { color: var(--muted); }
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 1lh 0 0;
+  }
+  .legend > div { display: flex; flex-direction: column; align-items: center; }
+  .connections { grid-area: 1 / 3; }
+  dd { margin: 0; }
+  .rate dd { font-weight: 700; }
+  .chart {
+    --rows: 6;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .axis {
+    display: grid;
+    grid-template-rows: repeat(var(--rows), 1lh);
+    width: 12ch;
+    padding-right: 1ch;
+    text-align: right;
+  }
+  .axis > span:nth-child(2) { grid-row: 4; }
+  .axis > span:last-child { grid-row: -2; }
+  .ticks { grid-column: 2; }
+  .chart svg { display: block; width: 100%; height: calc(var(--rows) * 1lh); }
+  path { fill: none; stroke: currentColor; stroke-width: .5; stroke-linecap: round; }
+  .grid { color: color-mix(in srgb, var(--border) 50%, var(--panel)); stroke-width: .35; }
+  .up { color: var(--up); }
+  .down { color: var(--down); }
+  .stopped { display: none; }
+  :global(#demo[data-running='false']) .stopped { display: inline; }
+  :global(#demo[data-running='false']) .legend {
+    display: flex;
+    justify-content: flex-start;
+    gap: 3ch;
+  }
+  :global(#demo[data-running='false']) .rate dd,
+  :global(#demo[data-running='false']) .legend > :not(.rate) { display: none; }
+
+  /* The page can scroll. The 33 rows above the monitor only affect its
+     plot and spacers when the full overview is close to fitting. */
+  @container traffic (width >= 86ch) {
+    @container terminal-body (43.99lh <= height < 49.99lh) {
+      .caption { margin-bottom: 0; }
+    }
+    @container terminal-body (43.99lh <= height < 48.99lh) {
+      .legend { margin-top: 0; }
+    }
+    @container terminal-body (43.99lh <= height < 46.99lh) {
+      .chart { --rows: 5; }
+      .axis > span:nth-child(2) { grid-row: 3; }
+    }
+    @container terminal-body (height >= 47.99lh) {
+      .chart { --rows: 7; }
+    }
+  }
+  @container traffic (width < 72ch) {
+    .chart { --rows: 4; }
+    .axis > span:nth-child(2) { grid-row: 3; }
+    .axis { width: 10ch; }
+    .unit { display: none; }
+  }
+  @container traffic (width < 66ch) {
+    .ticks span:nth-child(even) { display: none; }
+  }
+  @container traffic (width < 48ch) {
+    /* The axis still shows the full minute on small cards. */
+    .period { display: none; }
+    .caption b { letter-spacing: normal; }
+  }
+  @container traffic (width < 42ch) {
+    .legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .connections { grid-area: auto; }
+  }
+  @container terminal-body (height < 22.99lh) {
+    .chart { --rows: 4; }
+    .axis > span:nth-child(2) { grid-row: 3; }
+  }
+
+  /* After the sticky heading, the monitor needs 12 rows with three
+     columns or 14 with two. Remove spacers before putting values inline. */
+  @container terminal-body (height < 18.99lh) {
+    @container traffic (width < 42ch) { .caption { margin-bottom: 0; } }
+  }
+  @container terminal-body (height < 17.99lh) {
+    @container traffic (width < 42ch) { .legend { margin-top: 0; } }
+  }
+  @container terminal-body (height < 16.99lh) {
+    .caption { margin-bottom: 0; }
+    @container traffic (width < 42ch) {
+      .legend { column-gap: 2ch; }
+      .legend > div { flex-direction: row; justify-content: space-between; }
+      .legend > :not(.rate) { grid-column: 1 / -1; }
+      :global(#demo:not([data-running='false'])) .rate dt span { font-size: 0; line-height: 0; }
+    }
+  }
+  @container terminal-body (height < 15.99lh) {
+    .legend { margin-top: 0; }
+    @container traffic (width < 42ch) {
+      .chart { --rows: 3; }
+      .axis > span:nth-child(2) { grid-row: 2; }
+    }
+  }
+  @container terminal-body (height < 14.99lh) {
+    .legend > div { flex-direction: row; justify-content: space-between; }
+    @container traffic (width >= 86ch) {
+      .legend { grid-template-columns: repeat(3, 24ch); justify-content: space-between; }
+    }
+    @container traffic (42ch <= width < 86ch) {
+      .legend { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 4ch; }
+      .connections { grid-area: auto; }
+    }
+    @container traffic (42ch <= width < 52ch) {
+      :global(#demo:not([data-running='false'])) .rate dt span { font-size: 0; line-height: 0; }
+    }
+    @container traffic (width < 42ch) {
+      .chart { --rows: 2; }
+      .axis > span:nth-child(2) { display: none; }
+    }
+  }
+  @container traffic (width < 28ch) {
+    .legend { grid-template-columns: 1fr; }
+  }
+</style>

@@ -1,0 +1,51 @@
+/* Shared website colors. The interactive terminal keeps the TUI palette. */
+:root {
+  --brand: #64acff;
+  --brand-link: #82beff;
+  --brand-hover: #80bcff;
+  --nav-height: 3.5rem;
+}
+:root[data-theme='light'] {
+  --brand: #1365c4;
+  --brand-link: #105fb9;
+  --brand-hover: #0d55aa;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --press-time: 120ms;
+    --hover-time: 180ms;
+    --panel-time: 240ms;
+    --move-time: 360ms;
+    --settle: cubic-bezier(.2, .7, .25, 1);
+    --surface-time: 450ms;
+    --surface-ease: cubic-bezier(.7, 0, .3, 1);
+    --control-motion: color var(--hover-time) ease, background-color var(--hover-time) ease,
+      border-color var(--hover-time) ease, scale var(--press-time) ease-out;
+  }
+  /* Keep ordinary interactions independent of the longer palette change. */
+  :root[data-theme-shift] {
+    /* Cross the neutral range quickly. Keep the switch centred even
+       when the user reverses the transition before it finishes. */
+    --ink-ease: linear(0 34%, .04 49%, .96 51%, 1 66%);
+    --ink-motion: color var(--surface-time) var(--ink-ease);
+    --palette-motion: background-color var(--surface-time) var(--surface-ease),
+      var(--ink-motion), border-color var(--surface-time) var(--surface-ease),
+      box-shadow var(--surface-time) var(--surface-ease);
+    --control-motion: var(--palette-motion), scale var(--press-time) ease-out;
+  }
+  /* Only the canvas and its reflected sky follow the full dusk cycle. */
+  :root[data-theme-shift], :root[data-theme-shift] :where(
+    body, .wordmark, h1, h2, h3, .hero p, .hero strong, .facts p, .facts a, .facts kbd,
+    .setup p, .platforms, .platforms dt, .platforms dd, .platforms svg, .steps a, .installer, .installer .panel,
+    .installer p, .command code, .command [role='status']
+  ) { transition: var(--palette-motion); }
+  :root :is(.actions a, .theme-toggle, .language, .methods label, .release, [data-install-copy],
+            .back-top, .sl-markdown-content a[href*="#demo/"], site-search [data-open-modal]) {
+    transition: var(--control-motion);
+  }
+  :root :is(.actions a, .theme-toggle, .language, .release, [data-install-copy],
+            .back-top, .sl-markdown-content a[href*="#demo/"], site-search [data-open-modal]):active {
+    scale: .97;
+  }
+}

@@ -1,0 +1,26 @@
+---
+import { getCollection } from 'astro:content';
+import { baseFor } from '../../i18n/locale';
+
+// Existing Chinese guide bookmarks predate the /zh/ prefix.
+export async function getStaticPaths() {
+  const pages = await getCollection('docs', page => page.id.startsWith('zh/guide/'));
+  return pages.map(page => ({ params: { slug: page.id.split('/').at(-1) } }));
+}
+
+const target = baseFor('zh-CN') + 'guide/' + Astro.params.slug + '/';
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>lazyclash · 使用指南</title>
+    <link rel="canonical" href={new URL(target, Astro.site)} />
+    <meta name="robots" content="noindex" />
+    <script is:inline define:vars={{ target }}>
+      location.replace(target + location.search + location.hash);
+    </script>
+    <noscript><meta http-equiv="refresh" content={'0;url=' + target} /></noscript>
+  </head>
+  <body data-pagefind-ignore><a href={target}>前往中文指南</a></body>
+</html>
