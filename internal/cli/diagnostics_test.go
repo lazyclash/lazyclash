@@ -94,7 +94,7 @@ func TestDiagnosisTreatsStoppedCoreAndLingerAsNormal(t *testing.T) {
 	if err := diagnose(&out, i18n.New(i18n.English), s); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Linger") || !strings.Contains(out.String(), "lazyclash start") {
+	if !strings.Contains(out.String(), "Linger") || !strings.Contains(out.String(), "lazyclash core start") {
 		t.Fatalf("missing actionable findings: %s", out.String())
 	}
 	for _, state := range []string{"failed", "active"} {
@@ -133,6 +133,27 @@ func TestBuiltinManagerStatusAndDoctor(t *testing.T) {
 		err := diagnose(&doctor, locale, failed)
 		if err == nil || strings.Contains(locale.Error(err), "systemd") || !strings.Contains(locale.Error(err), "9") {
 			t.Fatalf("unhelpful exit diagnostic: %v", err)
+		}
+	}
+}
+
+func TestTUNStatusReportsRoutingScopeAndLostSession(t *testing.T) {
+	locale := i18n.New(i18n.English)
+	for _, scope := range []string{"uid", "host"} {
+		s := app.Snapshot{Installed: true, TUN: true, TUNActual: new(true),
+			Service:      service.Status{State: "active", Active: true, PID: 70},
+			Capabilities: app.Capabilities{TUNScope: scope}}
+		var summary, doctor bytes.Buffer
+		label := "Host TUN"
+		if scope == "uid" {
+			label = "User TUN"
+		}
+		if err := printStatus(&summary, locale, "lazyclash-test", s); err != nil || !strings.Contains(summary.String(), label+"  "+locale.T("dashboard.network.on")) {
+			t.Fatal("TUN scope missing", summary.String(), err)
+		}
+		s.TUNActual, s.TUNError = new(false), "missing routing session"
+		if err := diagnose(&doctor, locale, s); err == nil || !strings.Contains(err.Error(), s.TUNError) {
+			t.Fatal("doctor accepted an unverified TUN", doctor.String(), err)
 		}
 	}
 }

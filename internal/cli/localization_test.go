@@ -36,8 +36,8 @@ func localizedInstanceCLI(t *testing.T, home string, args ...string) (string, st
 func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	for _, test := range []struct{ language, usage, description string }{
-		{"en", "USAGE", "Manage Mihomo from a terminal UI"},
-		{"zh-Hans", "USAGE", "通过终端界面管理 Mihomo"},
+		{"en", "Usage", "Run lazyclash"},
+		{"zh-Hans", "用法", "直接运行 lazyclash"},
 	} {
 		t.Run(test.language, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "not-created")
@@ -58,16 +58,16 @@ func TestCLIHelpRestoresSavedLanguageAndSupportsExplicitOverride(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := localizedInstanceCLI(t, home, "help", "install")
-	if err != nil || !strings.Contains(out, "USAGE") || !strings.Contains(out, "下载方式") {
+	out, _, err := localizedInstanceCLI(t, home, "help", "core", "install")
+	if err != nil || !strings.Contains(out, "用法") || !strings.Contains(out, "下载方式") {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
-	out, _, err = localizedInstanceCLI(t, home, "upgrade", "--help")
+	out, _, err = localizedInstanceCLI(t, home, "core", "upgrade", "--help")
 	if err != nil || !strings.Contains(out, "下载方式") || !strings.Contains(out, "加速模式") {
 		t.Fatalf("upgrade help lost shared network translations: out=%s err=%v", out, err)
 	}
-	out, _, err = localizedInstanceCLI(t, home, "--lang", "en", "install", "--help")
-	if err != nil || !strings.Contains(out, "USAGE") || strings.Contains(out, "下载方式") {
+	out, _, err = localizedInstanceCLI(t, home, "--lang", "en", "core", "install", "--help")
+	if err != nil || !strings.Contains(out, "Usage") || strings.Contains(out, "下载方式") {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
 }
@@ -79,7 +79,7 @@ func TestCLIParseFailuresAreLocalizedAndDoNotWriteStdout(t *testing.T) {
 		want string
 	}{
 		{[]string{"--bad-option", "--lang", "zh-Hans"}, "未知选项"},
-		{[]string{"--lang", "zh-Hans", "install", "--bin"}, "需要参数值"},
+		{[]string{"--lang", "zh-Hans", "core", "install", "--bin"}, "需要参数值"},
 		{[]string{"--lang", "zh-Hans", "status", "--json=bad-bool"}, "值无效"},
 		{[]string{"--lang", "zh-Hans", "__service", "prepare", "extra"}, "需要 1 个参数"},
 		{[]string{"--lang", "zh-Hans", "missing-command"}, "未知命令"},
@@ -117,8 +117,8 @@ func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
 		want string
 	}{
 		{[]string{"--lang=zh-CN"}, "zh-CN"},
-		{[]string{"install", "--", "--lang", "zh-Hans"}, ""},
-		{[]string{"upgrade", "--acceleration-prefix", "--lang", "en"}, ""},
+		{[]string{"core", "install", "--", "--lang", "zh-Hans"}, ""},
+		{[]string{"core", "upgrade", "--acceleration-prefix", "--lang", "en"}, ""},
 		{[]string{"status", "--lang", "en"}, "en"},
 	} {
 		if got := bootstrapLanguage(root, test.args); got != test.want {
@@ -127,13 +127,27 @@ func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
 	}
 }
 
-func TestCLIVersionCompletionAndManEntryRemainAvailable(t *testing.T) {
-	t.Setenv("LC_ALL", "C")
-	out, _, err := localizedCLI(t, "--version")
-	if err != nil || strings.TrimSpace(out) != buildinfo.Version {
-		t.Fatalf("version=%q err=%v", out, err)
+func TestCLIVersionFlags(t *testing.T) {
+	original := buildinfo.Version
+	defer func() { buildinfo.Version = original }()
+	for _, version := range []string{"dev", "v1.2.3", "v1.2.3-rc.1"} {
+		buildinfo.Version = version
+		want := version
+		if version == "dev" {
+			want = buildinfo.DisplayVersion()
+		}
+		for _, flag := range []string{"--version", "-v"} {
+			out, stderr, err := localizedCLI(t, flag)
+			if err != nil || stderr != "" || out != want+"\n" {
+				t.Errorf("%s %s: stdout=%q stderr=%q err=%v, want %q", version, flag, out, stderr, err, want)
+			}
+		}
 	}
-	out, _, err = localizedCLI(t, "completion", "bash")
+}
+
+func TestCLICompletionAndManEntryRemainAvailable(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	out, _, err := localizedCLI(t, "completion", "bash")
 	if err != nil || !strings.Contains(out, "__start_lazyclash") {
 		t.Fatalf("completion missing: err=%v", err)
 	}
@@ -162,7 +176,7 @@ func TestUserSettingsSharedByBackendAndCLIHelp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := preferredLanguage("", "lazyclash-settings-test"); got != "" {
+	if got, _ := preferredAppearance("", "lazyclash-settings-test"); got != "" {
 		t.Fatal(got)
 	}
 	for _, p := range []string{data, config} {
@@ -174,27 +188,16 @@ func TestUserSettingsSharedByBackendAndCLIHelp(t *testing.T) {
 	if err := os.MkdirAll(a.Home, 0700); err != nil {
 		t.Fatal(err)
 	}
-	old := filepath.Join(a.Home, "preferences.json")
-	original := []byte(`{"Language":"zh-Hans"}`)
-	if err := os.WriteFile(old, original, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := preferredLanguage("", "lazyclash-settings-test"); got != "" {
-		t.Fatalf("legacy setting consumed: %s", got)
-	}
 	if err := a.SaveLanguagePreference(t.Context(), "zh-Hans"); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err := localizedCLI(t, "--help")
-	if err != nil || !strings.Contains(out, "通过终端界面管理 Mihomo") {
+	if err != nil || !strings.Contains(out, "直接运行 lazyclash") {
 		t.Fatal("CLI missed saved language", err)
 	}
 	info, err := os.Stat(filepath.Join(config, "lazyclash", "settings.json"))
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
-	}
-	if body, err := os.ReadFile(old); err != nil || !bytes.Equal(original, body) {
-		t.Fatal("legacy file touched", err)
 	}
 	if _, err := os.Stat(filepath.Join(a.Home, "settings.json")); !os.IsNotExist(err) {
 		t.Fatal("settings written under data directory", err)

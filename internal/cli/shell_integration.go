@@ -70,7 +70,7 @@ func newShellCommand(home, name string) *cobra.Command {
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), commandLocale(cmd).T("cli.shell.uninstallPending"))
 		return err
 	}}
-	var shell, session string
+	var shell string
 	var pid int
 	attach := &cobra.Command{Use: "_attach", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		m, err := shellintegration.New()
@@ -81,7 +81,7 @@ func newShellCommand(home, name string) *cobra.Command {
 		if backend, err := app.New(home, name); err == nil {
 			namespace = backend.TerminalDefaultNamespace(cmd.Context())
 		}
-		a, err := m.AttachWithDefault(shell, pid, namespace, session)
+		a, err := m.Attach(shell, pid, namespace)
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,6 @@ func newShellCommand(home, name string) *cobra.Command {
 	}}
 	attach.Flags().StringVar(&shell, "shell", "", "Calling shell type")
 	attach.Flags().IntVar(&pid, "pid", 0, "Calling shell process ID")
-	attach.Flags().StringVar(&session, "session", "", "Private initialized session")
 	var finalizedSession string
 	finalize := &cobra.Command{Use: "_finalize", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		m, err := shellintegration.New()

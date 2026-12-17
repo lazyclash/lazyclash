@@ -8,19 +8,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestLegacyInitRemoved(t *testing.T) {
-	root := New()
-	root.SetArgs([]string{"init"})
-	if err := root.Execute(); err == nil {
-		t.Fatal("legacy init command still accepted")
-	}
-	for _, cmd := range root.Commands() {
-		if cmd.Name() == "init" {
-			t.Fatal("legacy init still registered")
-		}
-	}
-}
-
 func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 	root := New()
 	public := func(command *cobra.Command) []string {
@@ -32,8 +19,12 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 		}
 		return names
 	}
-	if got := strings.Join(public(root), " "); got != "completion doctor help install restart start status stop uninstall upgrade" {
+	if got := strings.Join(public(root), " "); got != "on off status core doctor upgrade about completion help" {
 		t.Fatal("unexpected release commands:", got)
+	}
+	core, _, _ := root.Find([]string{"core"})
+	if got := strings.Join(public(core), " "); got != "start stop restart enable disable install upgrade uninstall" {
+		t.Fatal("unexpected core commands:", got)
 	}
 	unit, _, _ := root.Find([]string{"__service"})
 	for _, flag := range []string{"home", "service-name"} {
@@ -42,10 +33,14 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{}, {"service", "start"}, {"env", "--unset"}, {"install", "check"}, {"install", "upgrade"},
+		{}, {"init"}, {"service", "start"}, {"env", "--unset"}, {"core", "install", "check"}, {"core", "install", "upgrade"},
+		{"status", "--generations"}, {"status", "--generations", "--json"},
+		{"install"}, {"upgrade"}, {"upgrade", "--check", "--yes"}, {"uninstall"}, {"start"}, {"stop"}, {"restart"},
+		{"core", "on"}, {"core", "autostart", "on"}, {"core", "enable", "on"}, {"core", "disable", "--now"},
+		{"on", "--stop"}, {"on", "now"}, {"off", "stop"}, {"core", "stop", "--stop"},
 		{"shell"}, {"shell", "install"}, {"completion", "unknown"}, {"help", "profile"},
-		{"install", "--remember-download-settings"}, {"--home", "/example", "status"},
-		{"start", "--service-name", "lazyclash-test"}, {"upgrade"}, {"upgrade", "--check", "--yes"},
+		{"core", "install", "--remember-download-settings"}, {"--home", "/example", "status"},
+		{"core", "start", "--service-name", "lazyclash-test"}, {"core", "upgrade"}, {"core", "upgrade", "--check", "--yes"},
 	} {
 		cmd := New(args...)
 		cmd.SetArgs(args)
@@ -56,7 +51,7 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 			t.Errorf("%q: code=%d stdout=%q", args, code, out.String())
 		}
 	}
-	for _, args := range [][]string{{"completion"}, {"help"}, {"--version"}} {
+	for _, args := range [][]string{{"core"}, {"help", "core", "start"}, {"completion"}, {"help"}, {"--version"}} {
 		cmd := New(args...)
 		var out bytes.Buffer
 		cmd.SetOut(&out)

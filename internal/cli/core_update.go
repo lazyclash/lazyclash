@@ -17,11 +17,12 @@ import (
 )
 
 func newUpgradeCommand(backend func() *app.App) *cobra.Command {
-	cmd := &cobra.Command{Use: "upgrade", Short: "Check for a Mihomo update or upgrade to the reviewed stable version"}
+	cmd := &cobra.Command{Use: "upgrade [--check | --yes]", Short: "Check for a Mihomo update or upgrade to the reviewed stable version"}
 	var channel string
 	var checkOnly, yes bool
 	overrides := addDownloadFlags(cmd)
 	flags := cmd.Flags()
+	flags.SortFlags = false
 	flags.StringVar(&channel, "channel", "auto", "Release channel: auto, stable or alpha")
 	flags.BoolVar(&checkOnly, "check", false, "Only check the installed and available versions")
 	flags.BoolVar(&yes, "yes", false, "Confirm upgrading and restarting an active service")

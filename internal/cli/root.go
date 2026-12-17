@@ -9,8 +9,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui"
+	"github.com/nelvko/lazyclash/internal/tui/pages/about"
 	"github.com/spf13/cobra"
 )
+
+// Cobra's sorting policy is process-wide. Keep the declared order within each group.
+func init() { cobra.EnableCommandSorting = false }
 
 func interactive(cmd *cobra.Command) bool {
 	in, inOK := cmd.InOrStdin().(*os.File)
@@ -47,23 +51,50 @@ func newCommand(home, name string, args []string) *cobra.Command {
 		return runErr
 	}
 	root.AddGroup(
-		&cobra.Group{ID: "service", Title: "Service"},
-		&cobra.Group{ID: "core", Title: "Mihomo core"},
-		&cobra.Group{ID: "help", Title: "Help and completion"},
+		&cobra.Group{ID: "terminal", Title: "Terminal Proxy"},
+		&cobra.Group{ID: "instance", Title: "Instance management"},
+		&cobra.Group{ID: "help", Title: "Other"},
 	)
-	add := func(group string, commands ...*cobra.Command) {
+	add := func(parent *cobra.Command, group string, commands ...*cobra.Command) {
 		for _, command := range commands {
 			command.GroupID = group
 			command.PreRunE = initialize
-			root.AddCommand(command)
+			parent.AddCommand(command)
 		}
 	}
-	for _, action := range []string{"start", "stop", "restart"} {
-		add("service", serviceCommand(action, func() serviceBackend { return backend }))
+	add(root, "terminal", newOnCommand(current), newOffCommand(current))
+	add(root, "instance", newStatusCommand(current))
+	core := &cobra.Command{
+		Use: "core", Short: "Manage Mihomo and its service", GroupID: "instance",
+		Args: noArgs, RunE: groupHelp,
 	}
-	add("service", newStatusCommand(current), newDoctorCommand(current))
-	add("core", newInstallCommand(current), newUpgradeCommand(current), newUninstallCommand(current))
+	core.AddGroup(
+		&cobra.Group{ID: "runtime", Title: "Runtime"},
+		&cobra.Group{ID: "autostart", Title: "Start on Boot"},
+		&cobra.Group{ID: "installation", Title: "Installation and updates"},
+	)
+	root.AddCommand(core)
+	add(root, "instance", newDoctorCommand(current))
+	root.AddCommand(newClientUpgradeCommand(home, name))
+	service := func() serviceBackend { return backend }
+	for _, action := range []string{"start", "stop", "restart"} {
+		add(core, "runtime", serviceCommand(action, service))
+	}
+	add(core, "autostart", autostartCommand("enable", service), autostartCommand("disable", service))
+	add(core, "installation", newInstallCommand(current), newUpgradeCommand(current), newUninstallCommand(current))
 	root.AddCommand(newShellCommand(home, name), newLifecycleCommand())
+	// Like help, About must work without initializing or recovering an instance.
+	root.AddCommand(&cobra.Command{
+		Use: "about", Aliases: []string{"cat"}, GroupID: "help", Args: noArgs,
+		Short: "Show lazyclash and its sleeping cat",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			locale, theme := commandAppearance(cmd)
+			if !interactive(cmd) || os.Getenv("TERM") == "dumb" {
+				return about.Print(cmd.OutOrStdout(), locale)
+			}
+			return about.Run(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), locale, theme)
+		},
+	})
 	configurePresentation(root, args, home, name)
 	if len(args) > 0 {
 		root.SetArgs(args)

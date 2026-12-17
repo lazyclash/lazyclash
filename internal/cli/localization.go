@@ -85,33 +85,51 @@ func bootstrapLanguage(root *cobra.Command, args []string) string {
 	return language
 }
 
-// Reading a language preference never creates directories, locks or services.
+// Reading display preferences never creates directories, locks or services.
 // A missing/damaged preference must not prevent help from working.
-func preferredLanguage(home, name string) string {
+func preferredAppearance(home, name string) (language, theme string) {
 	if name == "" {
 		name = app.DefaultService
 	}
 	path, err := store.HomeForService(home, name)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	dir, err := preferences.Directory(home, path)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return preferences.ReadLanguage(dir)
+	return preferences.ReadAppearance(dir)
 }
 
-func commandLocale(cmd *cobra.Command) i18n.Localizer {
+func commandAppearance(cmd *cobra.Command) (i18n.Localizer, string) {
 	root := cmd.Root()
 	language, _ := root.PersistentFlags().GetString("lang")
 	if language == "" {
 		language = root.Annotations["i18n.explicit"]
 	}
-	return i18n.New(i18n.Resolve(language, preferredLanguage(root.Annotations["instance.home"], root.Annotations["instance.name"]), os.Getenv))
+	saved, theme := preferredAppearance(root.Annotations["instance.home"], root.Annotations["instance.name"])
+	return i18n.New(i18n.Resolve(language, saved, os.Getenv)), theme
+}
+
+func commandLocale(cmd *cobra.Command) i18n.Localizer {
+	locale, _ := commandAppearance(cmd)
+	return locale
 }
 
 func invocationError(locale i18n.Localizer, err error) string {
+	// The shared removal use case also serves the TUI. CLI users can meet
+	// both prerequisites directly, in the same instance as the failed call.
+	if issue, ok := err.(*diagnostic.Error); ok {
+		switch issue.Code {
+		case "diagnostic.removal.stopFirst":
+			return locale.T("cli.error.stopFirst")
+		case "diagnostic.removal.disableFirst":
+			return locale.T("cli.error.disableFirst")
+		case "diagnostic.runtime.notInstalled":
+			return locale.T("cli.status.installHint")
+		}
+	}
 	if locale.Language() == i18n.English {
 		return err.Error()
 	}
@@ -153,12 +171,12 @@ func invocationError(locale i18n.Localizer, err error) string {
 }
 
 func configurePresentation(root *cobra.Command, args []string, home, name string) {
-	root.Version = buildinfo.Version
+	root.Version = buildinfo.DisplayVersion()
 	root.SilenceErrors = true
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.Flags().BoolP("version", "v", false, "Print version information")
 	root.SetHelpCommand(&cobra.Command{
-		Use: "help [command]", Short: "Help about any command",
+		Use: "help [command...]", Short: "Help about any command",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target, rest, err := cmd.Root().Find(args)
 			if err != nil {
@@ -172,8 +190,8 @@ func configurePresentation(root *cobra.Command, args []string, home, name string
 	})
 	root.SetHelpCommandGroupID("help")
 	root.SetCompletionCommandGroupID("help")
-	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
+	root.InitDefaultHelpCmd()
 	// Cobra captures the output writer when adding its default commands. Resolve
 	// it at execution instead so SetOut remains usable by callers and tests.
 	for _, command := range root.Commands() {

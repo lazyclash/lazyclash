@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,7 +21,7 @@ import (
 
 func newStatusCommand(backend func() *app.App) *cobra.Command {
 	var asJSON bool
-	cmd := &cobra.Command{Use: "status", Short: "Show the current instance and Mihomo status", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "status [--json]", Short: "Show the current instance and Mihomo status", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		a := backend()
 		s, err := a.Snapshot(cmd.Context())
 		if err != nil {
@@ -31,7 +32,7 @@ func newStatusCommand(backend func() *app.App) *cobra.Command {
 		}
 		return printStatus(cmd.OutOrStdout(), commandLocale(cmd), a.Name, s)
 	}}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the instance snapshot as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Print status as JSON")
 	return cmd
 }
 
@@ -101,8 +102,20 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 		if mode := cmp.Or(s.Mode.Actual, s.Mode.Desired); mode != "" {
 			row("cli.status.mode", mode)
 		}
-		if s.TUNWarning != "" {
-			row("tun.title", locale.Diagnostic(s.TUNWarning, s.TUNWarningDiagnostic))
+		if s.TUN || s.TUNError != "" || s.TUNActual != nil && *s.TUNActual {
+			label, state := "dashboard.network.tun", tr("tun.onNextStart")
+			if s.Capabilities.TUNScope == "uid" {
+				label = "tun.user_title"
+			}
+			switch {
+			case s.TUNError != "":
+				state = locale.Diagnostic(s.TUNError, s.TUNDiagnostic)
+			case s.Service.Active && s.TUNActual != nil && *s.TUNActual:
+				state = tr("dashboard.network.on")
+			case s.Service.Active || s.ServiceError != "":
+				state = tr("tun.savedUnconfirmed")
+			}
+			row(label, state)
 		}
 		switch {
 		case s.Capabilities.Backend == service.BuiltinBackend:
@@ -110,6 +123,16 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 		case s.Capabilities.Autostart.Supported && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled"):
 			row("cli.status.autostart", tr("dashboard.status."+s.Service.EnableState))
 		}
+	}
+	if state := s.TerminalProxy.State; state != "" && state != "unsupported" {
+		key := "terminal.state." + state
+		switch state {
+		case "enabling", "disabling":
+			key = "cli.terminal." + state
+		case "error", "conflict":
+			key = "dashboard.status.unavailable"
+		}
+		row("cli.status.terminal", tr(key))
 	}
 	if s.ServiceError != "" || s.Service.State == "failed" || s.Service.Active && s.APIError != "" {
 		fmt.Fprintln(&summary, tr("cli.status.doctorHint"))
@@ -130,7 +153,7 @@ func statusProxyLine(label, address string, width int) string {
 }
 
 func newDoctorCommand(backend func() *app.App) *cobra.Command {
-	return &cobra.Command{Use: "doctor", Short: "Diagnose service and control API issues", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "doctor", Short: "Diagnose service, control API and TUN issues", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		s, err := backend().Snapshot(cmd.Context())
 		if err != nil {
 			return err
@@ -154,18 +177,17 @@ func diagnose(w io.Writer, locale i18n.Localizer, s app.Snapshot) error {
 		}
 		switch s.Service.Result {
 		case "supervisor-exited":
-			return diagnostic.New("diagnostic.cli.supervisorExited", "The built-in supervisor exited. Run lazyclash stop to verify cleanup before restarting.")
+			return diagnostic.New("diagnostic.cli.supervisorExited", "The built-in supervisor exited. Run lazyclash core stop to verify cleanup before restarting.")
 		case "cleanup-failed":
-			return diagnostic.New("diagnostic.cli.cleanupFailed", "The built-in supervisor could not finish cleanup. Run lazyclash stop to inspect the instance.")
+			return diagnostic.New("diagnostic.cli.cleanupFailed", "The built-in supervisor could not finish cleanup. Run lazyclash core stop to inspect the instance.")
 		}
 		return diagnostic.New("diagnostic.cli.service_failed", "Mihomo exited: %s (exit %d)", safe(s.Service.Result), s.Service.ExitCode)
 	}
 	if s.Service.Active && s.APIError != "" {
 		return diagnostic.New("diagnostic.cli.api_unavailable", "Mihomo is running but the local control API is unavailable: %s", safe(locale.Diagnostic(s.APIError, s.APIDiagnostic)))
 	}
-	if s.TUNWarning != "" {
-		_, err := fmt.Fprintln(w, safe(locale.Diagnostic(s.TUNWarning, s.TUNWarningDiagnostic)))
-		return err
+	if s.Service.Active && s.TUNError != "" {
+		return errors.New(safe(locale.Diagnostic(s.TUNError, s.TUNDiagnostic)))
 	}
 	if s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user" && s.Installed {
 		switch {

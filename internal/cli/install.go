@@ -19,10 +19,11 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 	overrides := addDownloadFlags(cmd)
 	var reinstall, dryRun bool
 	flags := cmd.Flags()
-	flags.StringVar(&bin, "bin", "", "Use an absolute local Mihomo executable path")
+	flags.SortFlags = false
 	flags.StringVar(&version, "core-version", "latest", "Official stable release: latest or vX.Y.Z")
-	flags.BoolVar(&reinstall, "reinstall", false, "Replace the binary even when the same version is installed")
+	flags.StringVar(&bin, "bin", "", "Use an absolute local Mihomo executable path")
 	flags.BoolVar(&dryRun, "dry-run", false, "Resolve the version and show installation preflight without installing")
+	flags.BoolVar(&reinstall, "reinstall", false, "Replace the binary even when the same version is installed")
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		if err := noArgs(cmd, args); err != nil {
 			return err

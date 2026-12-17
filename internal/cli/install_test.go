@@ -17,9 +17,13 @@ import (
 
 type installService struct{ installs, actions, starts int }
 
-func (s *installService) BackendName() string                 { return service.SystemdBackend }
-func (s *installService) Check(ctx context.Context) error     { return ctx.Err() }
-func (s *installService) Available(ctx context.Context) error { return ctx.Err() }
+func (s *installService) BackendName() string                     { return service.SystemdBackend }
+func (s *installService) Check(ctx context.Context) error         { return ctx.Err() }
+func (s *installService) Available(ctx context.Context) error     { return ctx.Err() }
+func (s *installService) VerifyRemoved(ctx context.Context) error { return s.Available(ctx) }
+func (s *installService) Registration() (service.Registration, error) {
+	return service.Registration{Path: "fixture", Identity: "installed"}, nil
+}
 func (s *installService) Inspect(ctx context.Context) (service.Status, error) {
 	return service.Status{State: "inactive"}, ctx.Err()
 }
@@ -27,7 +31,10 @@ func (s *installService) Install(ctx context.Context, _, _, _ string) error {
 	s.installs++
 	return ctx.Err()
 }
-func (s *installService) Verify(ctx context.Context, _, _, _ string) error      { return ctx.Err() }
+func (s *installService) Verify(ctx context.Context, _, _, _ string) error { return ctx.Err() }
+func (s *installService) RemoveRegistered(ctx context.Context, _, _, _ string, _ service.Registration) error {
+	return ctx.Err()
+}
 func (s *installService) RemoveOwned(ctx context.Context, _, _, _ string) error { return ctx.Err() }
 func (s *installService) Action(ctx context.Context, action string) error {
 	s.actions++

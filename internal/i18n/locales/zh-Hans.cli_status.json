@@ -6,8 +6,9 @@
   "cli.status.system": "系统",
   "cli.status.instance": "实例",
   "cli.status.core": "Mihomo",
-  "cli.status.installHint": "未安装。运行 lazyclash install 或打开 TUI 安装。",
+  "cli.status.installHint": "未安装。运行 lazyclash core install 或打开 TUI 安装。",
   "cli.status.runningVersion": "运行版本",
+  "cli.status.terminal": "终端代理",
   "cli.status.proxy": "代理入口",
   "cli.status.api": "控制 API",
   "cli.status.apiIdle": "未运行",
@@ -17,7 +18,7 @@
   "cli.status.autostart": "开机自启",
   "cli.status.doctorHint": "运行 lazyclash doctor 查看故障详情。",
   "cli.status.healthy": "服务运行正常，控制 API 可用。",
-  "cli.status.startHint": "Mihomo 已停止，可运行 lazyclash start 启动。",
+  "cli.status.startHint": "Mihomo 已停止，可运行 lazyclash core start 启动。",
   "cli.status.observe": "服务状态：%s。可运行 lazyclash status 再次查看。",
   "diagnostic.cli.api_unavailable": "Mihomo 正在运行，但本地控制 API 不可用：%s"
 }
