@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -617,7 +618,7 @@ func TestGuardedSettingsRecoveryPreservesLaterUserChanges(t *testing.T) {
 			oldGuard, _ := a.generationGuard(old)
 			newGuard, _ := a.generationGuard(next)
 			originalDefault := false
-			if err := a.saveTerminalPreferencesLocked(t.Context(), new(true), nil); err != nil {
+			if err := a.saveTerminalDefaultLocked(t.Context(), new(true)); err != nil {
 				t.Fatal(err)
 			}
 			p := pending{PreviousTerminalDefault: &originalDefault, Old: old, New: next, Active: true, OldGuard: oldGuard, NewGuard: newGuard}
@@ -739,11 +740,11 @@ func TestRuntimeSettingsEngineValidationFailureLeavesFilesAndServiceUntouched(t 
 func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	if err := a.saveTerminalPreferencesLocked(ctx, new(true), nil); err != nil {
+	if err := a.saveTerminalDefaultLocked(ctx, new(true)); err != nil {
 		t.Fatal(err)
 	}
 	original := TerminalPreferences{DefaultEnabled: true}
-	next := TerminalPreferences{Bypass: "work.test"}
+	next := TerminalPreferences{}
 	current, err := a.GetRuntimeSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -754,14 +755,15 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A separate rules editor can commit while this port draft is open.
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CURRENT_DESKTOP", "")
+	rules := localproxy.BypassRules{CommonBypass: "office.test", TerminalBypass: "build.test", SystemBypass: "desktop.test"}
+	if err := a.SaveBypassRules(ctx, localproxy.BypassRules{}, rules); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{}, original); err == nil {
 		t.Fatal("accepted stale preference")
-	}
-	if _, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{Bypass: "stale.test"}, next); err == nil {
-		t.Fatal("accepted stale bypass in a port change")
-	}
-	if _, err := a.ApplyTerminalSettings(ctx, plan, original, TerminalPreferences{Bypass: "https://user:secret@host"}); err == nil || strings.Contains(err.Error(), "secret") {
-		t.Fatal("accepted or exposed malformed bypass")
 	}
 	svc.verifyErr = errors.New("runtime verification failed")
 	if _, err := a.ApplyTerminalSettings(ctx, plan, original, next); err == nil {
@@ -773,7 +775,7 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 		t.Fatal("failed save changed the port", err)
 	}
 	prefs, err := a.ReadPreferences(ctx)
-	if err != nil || !prefs.TerminalDefault || prefs.TerminalBypass != "" {
+	if err != nil || !prefs.TerminalDefault || prefs.BypassRules != rules {
 		t.Fatal("failed save changed the preference", err)
 	}
 	result, err := a.ApplyTerminalSettings(ctx, plan, original, next)
@@ -781,7 +783,7 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 		t.Fatal("retry did not commit", result, err)
 	}
 	prefs, err = a.ReadPreferences(ctx)
-	if err != nil || prefs.TerminalDefault || prefs.TerminalBypass != next.Bypass {
+	if err != nil || prefs.TerminalDefault || prefs.BypassRules != rules {
 		t.Fatal("retry did not save preference", err)
 	}
 	plan, err = a.PrepareRuntimeSettingsEdit(ctx, proposed, proposed)
@@ -797,7 +799,7 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 func TestTerminalDefaultOnlyPreservesGenerationAndService(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	if err := a.saveTerminalPreferencesLocked(ctx, new(true), nil); err != nil {
+	if err := a.saveTerminalDefaultLocked(ctx, new(true)); err != nil {
 		t.Fatal(err)
 	}
 	current, err := a.GetRuntimeSettings(ctx)

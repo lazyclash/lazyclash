@@ -39,7 +39,7 @@ func TestTerminalManualActionsFollowShellAndLiveEndpoint(t *testing.T) {
 			wantControls = append(wantControls, "terminal.viewRestore", "terminal.copyRestore", "terminal.viewApply", "terminal.copyApply")
 			copies = append(copies, "terminal.copyRestore", "terminal.copyApply")
 		}
-		wantControls = append(wantControls, "terminal.ports", "terminal.default", bypassSection)
+		wantControls = append(wantControls, "terminal.ports", "terminal.default")
 		if !slices.Equal(m.ports.controls[:min(len(wantControls), len(m.ports.controls))], wantControls) || !slices.Contains(m.ports.controls, "ports.cancel") {
 			t.Fatalf("%s controls %v", shell, m.ports.controls)
 		}

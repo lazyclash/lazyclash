@@ -72,9 +72,8 @@ func StartPages() []string {
 
 // Values never contains controller credentials or subscription URLs.
 type Values struct {
-	TerminalBypass  string `json:",omitempty"`
-	SystemBypass    string `json:",omitempty"`
-	TerminalDefault bool   `json:",omitempty"`
+	localproxy.BypassRules
+	TerminalDefault bool `json:",omitempty"`
 	Network         download.Config
 	GuideDismissed  bool
 	HasRun          bool
@@ -133,10 +132,7 @@ func Read(dir string) (Values, []byte, error) {
 	if err := p.Network.ValidateForSave(); err != nil {
 		return p, nil, diagnostic.New("diagnostic.preferences.networkInvalid", "stored download settings are invalid or contain credentials; file preserved")
 	}
-	if p.TerminalBypass, err = localproxy.NormalizeBypass(localproxy.TerminalBypass, p.TerminalBypass); err != nil {
-		return Values{}, nil, err
-	}
-	if p.SystemBypass, err = localproxy.NormalizeBypass(localproxy.SystemBypass, p.SystemBypass); err != nil {
+	if p.BypassRules, _, err = p.BypassRules.Normalized(); err != nil {
 		return Values{}, nil, err
 	}
 	for i, site := range p.Websites {

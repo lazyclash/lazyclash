@@ -173,7 +173,7 @@ func TestSettingsUseOneRowSpacingWhenRoomy(t *testing.T) {
 					t.Fatalf("%s/%d/%s: extra lines in %v", lang, height, card.id, lines)
 				}
 			}
-			check(gridCard(o, 2), 1, 3)
+			check(gridCard(o, 2), 1, 4)
 			check(gridCard(o, 3), 1, 4)
 			check(gridCard(o, 0), 1, 9)
 			check(gridCard(o, 1), 4, 5, 1)

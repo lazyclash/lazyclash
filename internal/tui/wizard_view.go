@@ -18,15 +18,16 @@ import (
 
 type wizardButton struct{ ID, Label string }
 type wizardDocument struct {
-	pointer  components.PointerFocus
-	locale   i18n.Localizer
-	lines    []string
-	targets  []layout.Region
-	width    int
-	hover    string
-	plain    bool
-	busy     bool
-	disabled func(string) bool
+	pointer      components.PointerFocus
+	locale       i18n.Localizer
+	lines        []string
+	optionalGaps []int
+	targets      []layout.Region
+	width        int
+	hover        string
+	plain        bool
+	busy         bool
+	disabled     func(string) bool
 
 	// End of the focused row, including any caption below its input.
 	focusedRowEnd int

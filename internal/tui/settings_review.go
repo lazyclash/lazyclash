@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -144,7 +145,7 @@ func (p *portsState) discardDraft() {
 	p.startConflict = nil
 	p.core = nil
 	p.access = accessDraft{}
-	p.terminal, p.desktop, p.tun = terminalDraft{}, bypassDraft{}, tunDraft{}
+	p.terminal, p.bypassOriginal, p.tun = terminalDraft{}, localproxy.BypassRules{}, tunDraft{}
 	p.clearReview()
 }
 
@@ -161,7 +162,7 @@ func (p *portsState) acceptsAction(id string) bool {
 	case "review":
 		return id == "ports.back" || id == "ports.apply"
 	case "result":
-		if p.kind == "system" {
+		if p.kind == "bypass" {
 			return id == "bypass.refresh"
 		}
 		return id == "ports.done" || id == "ports.retry" && !p.applied

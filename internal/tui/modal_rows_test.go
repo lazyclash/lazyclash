@@ -175,6 +175,13 @@ func TestModalRowHoverAndDisclosure(t *testing.T) {
 		t.Fatal("hovering the disclosure moved the controls or keyboard focus")
 	}
 	cells := themeViewCells(m)
+	edgeAt := func(x, y int) string {
+		cell := cells.CellAt(x, y)
+		if cell.Width == 0 && x > 0 {
+			cell = cells.CellAt(x-1, y)
+		}
+		return cell.Content
+	}
 	for _, hit := range []layout.Region{toggle, head} {
 		want := theme.ModalRowHighlight
 		if hit.ID == head.ID {
@@ -182,12 +189,12 @@ func TestModalRowHoverAndDisclosure(t *testing.T) {
 		}
 		for _, x := range []int{hit.X - 1, hit.X + hit.W/2, hit.X + hit.W} {
 			expectThemeColor(t, hit.ID, cells.CellAt(x, hit.Y).Style.Bg, want)
-			if cells.CellAt(x, hit.Y-1).Content != "▄" || cells.CellAt(x, hit.Y+1).Content != "▀" {
-				t.Fatalf("%s is missing a half-row edge", hit.ID)
+			if edgeAt(x, hit.Y-1) != "▄" || edgeAt(x, hit.Y+1) != "▀" {
+				t.Fatalf("%s is missing a half-row edge at column %d: %q / %q", hit.ID, x, edgeAt(x, hit.Y-1), edgeAt(x, hit.Y+1))
 			}
 		}
 	}
-	if cells.CellAt(head.X+head.W-1, head.Y).Content != "❯" {
+	if cells.CellAt(head.X+head.W-1, head.Y).Content != components.IconDisclosureClosed {
 		t.Fatal("collapsed arrow is not at the right edge")
 	}
 	m, _ = click(m, head)
@@ -259,15 +266,15 @@ func TestModalPolicySwitchesEditOnlyTheDraft(t *testing.T) {
 }
 
 func TestModalWrappedSummaryIsPartOfHeading(t *testing.T) {
-	m := terminalConfigModel(t, hostTUNBackend())
+	m := bypassConfigModel(t, hostTUNBackend())
 	defer m.stopRuntime()
 	m.locale = i18n.New(i18n.English)
 	m.noColor = true
-	m.ports.focus, m.ports.reveal = bypassSection, true
+	m.ports.focus, m.ports.reveal = terminalBypassSection, true
 	m, _ = update(m, tea.WindowSizeMsg{Width: 32, Height: 20})
-	hit := findTarget(t, m, bypassSection)
+	hit := findTarget(t, m, terminalBypassSection)
 	plain := strings.Split(ansi.Strip(m.View().Content), "\n")
-	if hit.H < 2 || !strings.HasSuffix(ansi.Cut(plain[hit.Y], hit.X, hit.X+hit.W), "❯") ||
+	if hit.H < 2 || !strings.HasSuffix(ansi.Cut(plain[hit.Y], hit.X, hit.X+hit.W), components.IconDisclosureClosed) ||
 		!strings.Contains(plain[hit.Y], components.IconFocus) || strings.ContainsAny(strings.Join(plain[hit.Y:hit.Y+hit.H], ""), "▄▀") {
 		t.Fatalf("missing focus, arrow or summary in narrow plain mode: %s", strings.Join(plain, "\n"))
 	}
@@ -276,7 +283,7 @@ func TestModalWrappedSummaryIsPartOfHeading(t *testing.T) {
 		t.Fatal("scroll marker should remain on the divider, clear of the wrapped summary")
 	}
 	m, _ = update(m, tea.MouseClickMsg{X: hit.X + 1, Y: hit.Y + 1, Button: tea.MouseLeft})
-	if !m.ports.terminal.bypass.expanded || m.ports.focus != hit.ID {
+	if !m.ports.access.sections[terminalBypassSection] || m.ports.focus != hit.ID {
 		t.Fatal("clicking the wrapped summary did not expand its section")
 	}
 }

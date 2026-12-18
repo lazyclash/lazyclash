@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func terminalConfigModel(t *testing.T, backend *fakeBackend) Model {
@@ -26,6 +27,34 @@ func terminalConfigModel(t *testing.T, backend *fakeBackend) Model {
 	return m
 }
 
+func TestTerminalProxyReadoutSpacingTracksHeight(t *testing.T) {
+	m := terminalConfigModel(t, hostTUNBackend())
+	defer m.stopRuntime()
+	for _, tc := range []struct{ width, height, stride int }{
+		{230, 50, 2}, {120, 32, 2}, {80, 16, 1}, {120, 32, 2},
+	} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+		lines := strings.Split(ansi.Strip(m.screen), "\n")
+		shell, state := -1, -1
+		for y, line := range lines {
+			if strings.Contains(line, m.tr("network.terminalConfig.shell")) {
+				shell = y
+			}
+			if strings.Contains(line, m.tr("network.terminalConfig.state")) {
+				state = y
+			}
+		}
+		if shell < 0 || state-shell != tc.stride {
+			t.Fatalf("%dx%d: shell at %d, state at %d, want stride %d", tc.width, tc.height, shell, state, tc.stride)
+		}
+		hit := findTarget(t, m, "terminal.ports")
+		row := ansi.Cut(lines[hit.Y], hit.X, hit.X+hit.W)
+		if !strings.Contains(row, m.tr("settings.proxyPorts")) || !strings.HasSuffix(row, "❯") || hit.W < 60 {
+			t.Fatalf("%dx%d: misaligned port shortcut %q", tc.width, tc.height, row)
+		}
+	}
+}
+
 func TestTerminalProxyPortsShortcutPreservesDraftAndReturnFocus(t *testing.T) {
 	for _, method := range []string{"keyboard", "mouse"} {
 		t.Run(method, func(t *testing.T) {
@@ -37,9 +66,6 @@ func TestTerminalProxyPortsShortcutPreservesDraftAndReturnFocus(t *testing.T) {
 				t.Fatal("terminal settings exposed a writable port or started dirty")
 			}
 			m.portsActivate("terminal.default")
-			m.portsActivate(bypassSection)
-			m.portsActivate(bypassField)
-			m, _ = update(m, tea.PasteMsg{Content: "\nnew.test"})
 			m.ports.focus, m.ports.reveal = "terminal.ports", true
 			m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 			if method == "keyboard" {
@@ -56,8 +82,8 @@ func TestTerminalProxyPortsShortcutPreservesDraftAndReturnFocus(t *testing.T) {
 			} else {
 				m, _ = click(m, findTarget(t, m, "ports.cancel"))
 			}
-			if m.ports.kind != "terminal" || m.ports.focus != "terminal.ports" || !m.ports.terminal.bypass.expanded ||
-				!m.ports.terminal.defaultEnabled || m.ports.textarea(bypassField).Value() != "old.test\nnew.test" ||
+			if m.ports.kind != "terminal" || m.ports.focus != "terminal.ports" ||
+				!m.ports.terminal.defaultEnabled ||
 				m.ports.current.MixedPort != 7897 || m.ports.terminal.mixedPort != 7897 || !m.ctrlCHasDraft() || !hasAction(m.targets, "terminal.ports") {
 				t.Fatal("return lost focus, changed listeners or discarded typed terminal settings")
 			}
@@ -90,7 +116,6 @@ func TestTerminalProxyPortStagesAndSavesWithPreferencesOnce(t *testing.T) {
 	m := terminalConfigModel(t, b)
 	defer m.stopRuntime()
 	m.portsActivate("terminal.default")
-	m.ports.textarea(bypassField).SetValue("new.test")
 	m, _ = update(m, special(tea.KeyEnter))
 	if hasAction(m.targets, "ports.http") || !strings.Contains(ansi.Strip(m.screen), m.tr("network.terminalConfig.confirm")) {
 		t.Fatal("nested editor offered unrelated ports or omitted the stage action")
@@ -108,7 +133,7 @@ func TestTerminalProxyPortStagesAndSavesWithPreferencesOnce(t *testing.T) {
 		t.Fatal("port save also applied preferences or failed to resume the editor")
 	}
 	m = finishDirectSave(t, m, m.preparePorts())
-	if writes != 1 || b.snapshot.TerminalDefault || b.snapshot.TerminalBypass.Custom != "new.test" || m.focus != "network.terminalDetails" {
+	if writes != 1 || b.snapshot.TerminalDefault || b.snapshot.TerminalBypass.Custom != "old.test" || m.focus != "network.terminalDetails" {
 		t.Fatal("terminal save did not apply all changes in one transaction")
 	}
 }
@@ -192,7 +217,7 @@ func TestTerminalReadOnlyEndpointUsesOnlyObservedAddress(t *testing.T) {
 			d, _, _ := m.portsDocument(76)
 			return ansi.Strip(strings.Join(d.lines, "\n"))
 		}
-		if body := text(); !strings.Contains(body, "127.0.0.1:18080") || !strings.Contains(body, m.tr("network.terminalConfig.savedPort")+": 7897") || strings.Contains(body, "127.0.0.1:7897") {
+		if body := text(); !strings.Contains(body, "127.0.0.1:18080") || !strings.Contains(body, layout.Pair(m.tr("network.terminalConfig.savedPort"), "7897", 76)) || strings.Contains(body, "127.0.0.1:7897") {
 			t.Fatalf("live and saved port confused: %s", body)
 		}
 		m.snapshot.Service.Active = false
@@ -371,7 +396,7 @@ func TestTerminalSettingsCopyPendingCommandBesideDraft(t *testing.T) {
 	for _, width := range []int{120, 40} {
 		m := terminalConfigModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.snapshot.TerminalProxy = shellintegration.Status{State: "pending", Shell: "bash", Pending: true, ActivationCommand: command}
-		m.ports.textarea(bypassField).SetValue("draft.test")
+		m.portsActivate("terminal.default")
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
 		back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 		m, _ = update(m, back)
@@ -394,7 +419,7 @@ func TestTerminalSettingsCopyPendingCommandBesideDraft(t *testing.T) {
 			m, _ = update(m, back)
 			m, cmd = update(m, special(tea.KeyEnter))
 		}
-		if actionCmd(t, cmd)() != tea.SetClipboard(command)() || !m.ports.open || m.ports.textarea(bypassField).Value() != "draft.test" {
+		if actionCmd(t, cmd)() != tea.SetClipboard(command)() || !m.ports.open || !m.ports.terminal.defaultEnabled {
 			t.Fatal("copy lost shell quoting or discarded the terminal draft")
 		}
 		requireCopyNotification(t, m, m.tr("notification.copyRequested"))
@@ -494,11 +519,10 @@ func TestTerminalDefaultWaitsForSaveAndReturnsDirectly(t *testing.T) {
 	if cmd := m.portsActivate("terminal.default"); cmd != nil || !m.ports.terminal.defaultEnabled || b.snapshot.TerminalDefault {
 		t.Fatal("editing started a preference write")
 	}
-	m.ports.textarea(bypassField).SetValue("draft.test")
 	m.closePorts()
 	cmd := m.openNetworkConfig("terminal")
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.terminal.defaultEnabled || m.ports.textarea(bypassField).Value() != "" {
+	if m.ports.terminal.defaultEnabled {
 		t.Fatal("cancelling retained part of the draft")
 	}
 	m.portsActivate("terminal.default")

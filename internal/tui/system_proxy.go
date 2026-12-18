@@ -18,18 +18,15 @@ func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 		d.line(m.tr("dashboard.status.unavailable"))
 		return buttons
 	}
-	d.line(m.tr("system.scope"))
-	if o.networkView().HasDesktop() {
+	desktop := o.networkView().HasDesktop()
+	if desktop {
 		m.systemProxyReadback(d)
-	} else {
-		d.line(m.tr("bypass.offline"))
+		d.space()
 	}
-	d.space()
-	m.bypassFields(d)
-	if m.ports.desktop.changed() {
-		_, err := m.ports.desktop.value()
-		d.disabled = func(id string) bool { return id == "ports.save" && err != nil }
-		return []wizardButton{{"ports.cancel", m.tr("ports.cancel")}, {"ports.save", m.tr("profile_settings.save")}}
+	d.hint(m.tr("system.scope"))
+	if !desktop {
+		d.space()
+		d.line(m.tr("bypass.offline"))
 	}
 	if action := o.networkView().DesktopAction(); action != "" {
 		buttons = append(buttons, wizardButton{action, m.tr(action)})
@@ -40,7 +37,7 @@ func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 func (m *Model) systemProxyReadback(d *wizardDocument) {
 	o := m.navigationOptions()
 	s := o.Snapshot.SystemProxy
-	d.pair(m.tr("system.desktop"), layout.Clean(s.Desktop))
+	d.networkValue(m.tr("system.desktop"), s.Desktop)
 	state := m.tr("dashboard.status.unknown")
 	switch s.State {
 	case "on", "off":
@@ -48,9 +45,9 @@ func (m *Model) systemProxyReadback(d *wizardDocument) {
 	case "unavailable", "unapplied", "conflict":
 		state = m.tr("system.state." + s.State)
 	}
-	d.pair(m.tr("dashboard.field.systemProxy"), state)
+	d.networkValue(m.tr("dashboard.field.systemProxy"), state)
 	if s.Port > 0 {
-		d.pair(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(s.Port)))
+		d.networkValue(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(s.Port)))
 	}
 	if o.networkView().DesktopAction() == "system.release" {
 		d.line(m.tr("system.keepExternal"))

@@ -9,44 +9,40 @@ import (
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
-func TestBypassPreferencesAreIndependentEvenWithoutADesktop(t *testing.T) {
+func TestSaveBypassRulesWithoutDesktop(t *testing.T) {
 	a, svc := installedApp(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CURRENT_DESKTOP", "")
 	ctx := t.Context()
-	current, err := a.GetRuntimeSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, current)
-	if err != nil {
-		t.Fatal(err)
-	}
 	_, before, _ := a.load()
-	result, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{}, TerminalPreferences{Bypass: " BUILD.test,\nbuild.test"})
-	_, after, _ := a.load()
-	if err != nil || !result.Changed || before != after || len(svc.actions) != 0 {
-		t.Fatalf("bypass-only commit touched the runtime or failed: %+v %v", result, err)
-	}
-	if err := a.SaveSystemProxyBypass(ctx, "", localproxy.PrivateNetworks); err != nil {
+	empty := localproxy.BypassRules{}
+	draft := localproxy.BypassRules{CommonBypass: "*.corp.test, Shared.test", TerminalBypass: " BUILD.test,\nbuild.test", SystemBypass: localproxy.PrivateNetworks}
+	if err := a.SaveBypassRules(ctx, empty, draft); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{}, TerminalPreferences{Bypass: "stale.test"}); err == nil {
-		t.Fatal("stale save overwrote a newer terminal list")
+	_, after, _ := a.load()
+	if before != after || len(svc.actions) != 0 {
+		t.Fatal("bypass commit touched the runtime")
 	}
-	if err := a.SaveSystemProxyBypass(ctx, localproxy.PrivateNetworks, "https://user:secret@host"); err == nil || strings.Contains(err.Error(), "secret") {
+	saved := localproxy.BypassRules{CommonBypass: "*.corp.test,shared.test", TerminalBypass: "build.test", SystemBypass: localproxy.PrivateNetworks}
+	if err := a.SaveBypassRules(ctx, empty, localproxy.BypassRules{TerminalBypass: "stale.test"}); err == nil {
+		t.Fatal("stale draft overwrote a newer rule set")
+	}
+	if err := a.SaveBypassRules(ctx, saved, localproxy.BypassRules{CommonBypass: "changed.test", SystemBypass: "https://user:secret@host"}); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("unsafe validation %v", err)
 	}
-	p, err := a.ReadPreferences(ctx)
-	if err != nil || p.TerminalBypass != "build.test" || p.SystemBypass != localproxy.PrivateNetworks {
-		t.Fatalf("saved lists %+v %v", p, err)
+	s, err := a.Snapshot(ctx)
+	if err != nil || s.BypassRules != saved || s.TerminalBypass.Custom != ".corp.test,shared.test,build.test" || s.SystemProxy.Bypass.Custom != "*.corp.test,shared.test,"+localproxy.PrivateNetworks {
+		t.Fatalf("incorrect snapshot %+v, %q %q, %v", s.BypassRules, s.TerminalBypass.Custom, s.SystemProxy.Bypass.Custom, err)
 	}
-	if err := a.SaveSystemProxyBypass(ctx, localproxy.PrivateNetworks, ""); err != nil {
+	if data, err := json.Marshal(s); err != nil || strings.Contains(string(data), "corp.test") {
+		t.Fatal("rules leaked to status")
+	}
+	if err := a.SaveBypassRules(ctx, saved, empty); err != nil {
 		t.Fatal(err)
 	}
-	s, err := a.Snapshot(ctx)
-	if err != nil || s.TerminalBypass.Custom != "build.test" || s.SystemProxy.Bypass.Custom != "" {
-		t.Fatalf("saved snapshot lists %q %q, %v", s.TerminalBypass.Custom, s.SystemProxy.Bypass.Custom, err)
+	if p, err := a.ReadPreferences(ctx); err != nil || p.BypassRules != empty {
+		t.Fatal("clearing rules failed", err)
 	}
 }
 

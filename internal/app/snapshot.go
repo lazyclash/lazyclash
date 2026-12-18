@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
@@ -42,7 +43,8 @@ type Snapshot struct {
 	CoreSettings        mihomo.GeneralSettings
 	DNSOverride         mihomo.DNSOverride `json:"-"` // Resolver URLs may include private paths or credentials.
 	GeoRestartPending   bool
-	TerminalBypass      BypassPreview `json:"-"`
+	BypassRules         localproxy.BypassRules `json:"-"`
+	TerminalBypass      BypassPreview          `json:"-"`
 	TerminalDefault     bool
 	TerminalPort        int               // Positive only when observed on the owned, running core.
 	TerminalPortIssue   TerminalPortIssue `json:"-"`
@@ -308,13 +310,14 @@ func (a *App) publishSnapshotLocked(ctx context.Context, out *Snapshot, m manife
 	}
 	out.ClientSettings = prefs.Client
 	out.TerminalDefault = prefs.TerminalDefault
-	out.TerminalBypass.Custom = prefs.TerminalBypass
+	out.BypassRules = prefs.BypassRules
+	out.TerminalBypass.Custom = prefs.BypassRules.For(localproxy.TerminalBypass)
 	out.HasRun = prefs.HasRun
 	out.GuideDismissed = prefs.GuideDismissed
 	if terminalPort >= 0 {
 		switch {
 		case probeErr == nil:
-			endpoint.Bypass = prefs.TerminalBypass
+			endpoint.Bypass = out.TerminalBypass.Custom
 			out.TerminalPort, out.TerminalAuthRequired = terminalPort, endpoint.AuthHash != ""
 			endpointErr = publishTerminalEndpoint(ctx, endpoint)
 		case errors.Is(probeErr, errTerminalAuthRequired):
@@ -328,7 +331,8 @@ func (a *App) publishSnapshotLocked(ctx context.Context, out *Snapshot, m manife
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	out.Capabilities.SystemProxy, out.SystemProxy = a.observeSystemProxy(ctx, desktopPort, prefs.SystemBypass)
-	out.SystemProxy.Bypass.Custom = prefs.SystemBypass
+	desktopBypass := prefs.BypassRules.For(localproxy.SystemBypass)
+	out.Capabilities.SystemProxy, out.SystemProxy = a.observeSystemProxy(ctx, desktopPort, desktopBypass)
+	out.SystemProxy.Bypass.Custom = desktopBypass
 	return endpointErr, ctx.Err()
 }

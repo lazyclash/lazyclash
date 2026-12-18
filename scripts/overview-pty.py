@@ -253,7 +253,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         # The unfocused settings behind the dialog can also contain 关闭.
         close = words["profiles.close"]
         close_button = f"›[{close}]" if profile == "no-color" else f"› {close}"
-        for heading, title, marker in (("dashboard.field.systemProxy", "network.systemConfig.title", words["bypass.list"]),
+        for heading, title, marker in (("dashboard.field.systemProxy", "network.systemConfig.title", words["bypass.offline"]),
                                        ("dashboard.network.virtualNIC", "network.tunConfig.title", close_button)):
             click_point(terminal, terminal.screen.setting_control(words[heading], "❯"))
             terminal.wait(words[title])
@@ -295,7 +295,9 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             terminal.wait("bash")
             terminal.wait(words["profile_settings.save"])
             if scenario in ("stopped", "unavailable"):
-                terminal.wait(words["network.terminalConfig.savedPort"] + ": 17897")
+                saved = words["network.terminalConfig.savedPort"]
+                terminal.wait(saved)
+                assert terminal.screen.setting_control(saved, "17897"), "missing saved port readout"
             else:
                 terminal.wait("127.0.0.1:17897")
             for hidden in ("19097", "private-user", "private-password", "private-path", "private-token", "private-fragment"):
@@ -304,7 +306,10 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             terminal.resize(w, h)
             terminal.settle()
             terminal.wait(title)
-            check_network_modal(terminal, title, profile)
+            left, top, right, _ = check_network_modal(terminal, title, profile)
+            assert "─" in terminal.screen.cells[top+2][left+1:right], "missing proxy dialog divider"
+            if h >= 24:
+                assert not "".join(terminal.screen.cells[top+3][left+1:right]).strip(), "crowded proxy header"
             # Clicking the backdrop and paging the viewport leave the modal in control.
             click_point(terminal, (0, 0))
             terminal.key(b"\x1b[6~")
@@ -313,27 +318,6 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             preview.capture(terminal, output, f"{section}-config-{w}x{h}", args)
         terminal.resize(160, 45)
         terminal.settle()
-        if section in ("terminal", "system"):
-            terminal.click_text(words["bypass.list"])
-            terminal.wait(words["bypass.custom"])
-            terminal.key(b"\t")
-            terminal.key(b"corp.example")
-            terminal.key(b"\t\r")  # Add the optional private networks to this draft.
-            terminal.wait("192.168.0.0/16")
-            terminal.wait(words["bypass.effective"])
-            terminal.wait(words["bypass.counts"] % (3, 4))
-            preview.capture(terminal, output, f"{section}-bypass-160x45", args)
-            terminal.resize(40, 16)
-            terminal.settle()
-            terminal.key(b"\x1b[Z")  # Revisit the editor at the narrow size.
-            terminal.key(b"\x1b[A" * 3)  # The preset leaves the cursor on the last network.
-            terminal.wait("corp.example")
-            preview.capture(terminal, output, f"{section}-bypass-40x16", args)
-            terminal.resize(160, 45)
-            terminal.settle()
-            terminal.click_text(words["bypass.list"])
-            terminal.wait_absent(words["bypass.custom"])
-            terminal.wait(words["bypass.counts"] % (3, 4))
         if section == "tun" and scenario == "pending":
             label = words["network.tunConfig.policy"]
             terminal.wait(label)
@@ -361,11 +345,62 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         terminal.key(b"\r")
         terminal.wait(title)
         terminal.wait(cancel)
-        if section in ("terminal", "system"):
-            terminal.wait(words["bypass.counts"] % (3, 0))
         terminal.key(b"\x1b")
         terminal.wait_absent(words[modal_action[section]])
         terminal.settle()
+    title = words["network.bypassConfig.title"]
+    click_point(terminal, terminal.screen.setting_control(title, "❯"))
+    terminal.wait(words["bypass.common"])
+    terminal.wait(words["bypass.systemSection"])
+    terminal.settle()
+    assert words["bypass.effective"] not in terminal.screen.text()
+    terminal.resize(80, 24)
+    terminal.settle()
+    terminal.wait(words["bypass.terminalSection"])
+    terminal.wait(words["bypass.systemSection"])
+    preview.capture(terminal, output, "bypass-80x24", args)
+    if scenario == "pending":
+        heading = words["bypass.terminalSection"]
+        terminal.click_text(heading)
+        terminal.wait(words["bypass.matches"])
+        terminal.wait(words["bypass.defaultsOnly"])
+        terminal.settle()
+        assert words["bypass.inherited"] not in terminal.screen.text()
+        preview.capture(terminal, output, "bypass-matched-80x24", args)
+        terminal.click_text(heading)
+        terminal.wait_absent(words["bypass.matches"])
+        terminal.key(b"\x1b[Z" * 2)
+        terminal.settle()
+    terminal.key(b"corp.example")
+    terminal.key(b"\t\r")
+    terminal.wait("192.168.0.0/16")
+    terminal.settle()
+    terminal.resize(160, 45)
+    terminal.settle()
+    for scope in ("terminal", "system"):
+        heading = words["bypass." + scope + "Section"]
+        terminal.click_text(heading)
+        terminal.wait(words["bypass.effective"])
+        terminal.wait("corp.example")
+        preview.capture(terminal, output, f"bypass-{scope}-160x45", args)
+        terminal.click_text(heading)
+        terminal.wait_absent(words["bypass.effective"])
+        terminal.settle()
+    terminal.resize(40, 16)
+    terminal.settle()
+    terminal.key(b"\x1b[Z" * 3)
+    terminal.key(b"\x1b[A" * 3)
+    terminal.wait("corp.example")
+    preview.capture(terminal, output, "bypass-40x16", args)
+    terminal.resize(160, 45)
+    terminal.settle()
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["bypass.common"])
+    terminal.key(b"\r")
+    terminal.wait(words["bypass.common"])
+    assert "corp.example" not in terminal.screen.text()
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["bypass.common"])
     terminal.key(b"\x1b")
     terminal.wait(words["dashboard.website.title"])
     terminal.settle()
@@ -1579,7 +1614,7 @@ def exercise_manual_commands(preview, terminal, output, words, args):
     terminal.key(b"\x1b")
     terminal.wait_absent(words["network.manualConfig.viewRestore"])
     terminal.wait("Enter " + words["network.terminalConfig.title"])
-    terminal.wait("17897")
+    assert terminal.screen.setting_control(words["terminal.title"], words["network.manualConfig.setup"] + " ❯")
     terminal.exit()
     print("PASS selectable restore/apply commands in native scrollback at 160x45 and 40x16", flush=True)
 
@@ -1949,7 +1984,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             assert calls["ip_lookups"] == 1, calls
         check_profile(preview, terminal, profile)
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS %s/%s/%s: responsive Overview, core management and focus, terminal and TUN editors, draft cancellation; %s" %
+        print("PASS %s/%s/%s: responsive Overview, core management and focus, proxy settings and shared bypass rules, draft cancellation; %s" %
               (language, profile, scenario, json.dumps(calls)), flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)

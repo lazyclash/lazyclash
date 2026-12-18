@@ -184,8 +184,9 @@ func (m *Model) ctrlCPortsDraft(p *portsState) bool {
 	switch p.kind {
 	case "terminal":
 		return p.terminal.changed(p.current.MixedPort)
-	case "system":
-		return p.desktop.changed()
+	case "bypass":
+		values, _, err := p.bypassValues()
+		return err != nil || values != p.bypassOriginal
 	case "tun":
 		return p.tun.changed()
 	case "auth":

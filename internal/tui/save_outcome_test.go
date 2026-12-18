@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 )
 
 type bypassReadProbe struct {
@@ -15,8 +16,8 @@ type bypassReadProbe struct {
 	reads      int
 }
 
-func (b *bypassReadProbe) SaveSystemProxyBypass(ctx context.Context, original, value string) error {
-	err := b.bypassSaveBackend.SaveSystemProxyBypass(ctx, original, value)
+func (b *bypassReadProbe) SaveBypassRules(ctx context.Context, original, value localproxy.BypassRules) error {
+	err := b.bypassSaveBackend.SaveBypassRules(ctx, original, value)
 	b.afterWrite()
 	return err
 }
@@ -53,7 +54,7 @@ func TestSystemBypassReadAfterCommitSurvivesCancelButExplicitRetryCanStop(t *tes
 		t.Fatal("explicit refresh ignored cancellation or retained a partial snapshot")
 	}
 	m, _ = update(m, reply)
-	if !m.snapshotStale || m.snapshot.Generation != "committed" || !m.ports.applied || m.ports.desktop.original != "new.test" {
+	if !m.snapshotStale || m.snapshot.Generation != "committed" || !m.ports.applied || m.ports.bypassOriginal.SystemBypass != "new.test" {
 		t.Fatal("cancelled refresh lost the receipt or published a partial snapshot")
 	}
 	m, _ = update(m, actionCmd(t, m.portsActivate("bypass.refresh"))())
@@ -71,8 +72,8 @@ func TestLateSaveObservationCannotInvalidateCurrentState(t *testing.T) {
 		observedSave(true, app.Snapshot{Generation: "old"}, nil),
 		observedSave(true, app.Snapshot{}, errors.New("previous read failed")),
 	} {
-		m.acceptPorts(portsMsg{id: m.id - 1, kind: "bypass", savedBypass: "stale.test", saveOutcome: outcome})
-		if m.snapshotStale || m.snapshot.Generation != "current" || m.ports.desktop.original != "old.test" {
+		m.acceptPorts(portsMsg{id: m.id - 1, kind: "bypass", savedBypass: localproxy.BypassRules{SystemBypass: "stale.test"}, saveOutcome: outcome})
+		if m.snapshotStale || m.snapshot.Generation != "current" || m.ports.bypassOriginal.SystemBypass != "old.test" {
 			t.Fatal("late save affected the new editor")
 		}
 	}

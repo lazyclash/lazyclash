@@ -47,7 +47,7 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.openAbout()
 	case "editor.configure":
 		return true, m.openEditorPreference()
-	case "network.systemDetails", "network.terminalDetails", "network.tunDetails":
+	case "network.systemDetails", "network.terminalDetails", "network.tunDetails", "network.bypassDetails":
 		network := m.navigationOptions().networkView()
 		if m.pageSelectionMenuAvailable("settings") && network.CanConfigure() {
 			for _, detail := range network.Details() {

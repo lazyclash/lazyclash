@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/netprobe"
@@ -20,7 +21,7 @@ type Backend interface {
 	ReadPreferences(context.Context) (preferences.Values, error)
 	SetGuideDismissed(context.Context, bool) error
 	SaveNetworkPreferences(context.Context, download.Config) error
-	SaveSystemProxyBypass(context.Context, string, string) error
+	SaveBypassRules(context.Context, localproxy.BypassRules, localproxy.BypassRules) error
 	SaveLanguagePreference(context.Context, string) error
 	SaveStartPagePreference(context.Context, string) error
 	SaveThemePreference(context.Context, string) error

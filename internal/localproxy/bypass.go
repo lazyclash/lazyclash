@@ -13,20 +13,75 @@ import (
 type BypassScope string
 
 const (
+	CommonBypass    BypassScope = "common"
 	TerminalBypass  BypassScope = "terminal"
 	SystemBypass    BypassScope = "system"
 	PrivateNetworks             = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 )
+
+// BypassRules keeps user input separate from the inherited shell and desktop lists.
+type BypassRules struct {
+	CommonBypass   string `json:",omitempty"`
+	TerminalBypass string `json:",omitempty"`
+	SystemBypass   string `json:",omitempty"`
+}
+
+// Normalized identifies the field to correct, including when the combined
+// list would exceed the endpoint limit.
+func (r BypassRules) Normalized() (BypassRules, BypassScope, error) {
+	var err error
+	if r.CommonBypass, err = NormalizeBypass(CommonBypass, r.CommonBypass); err != nil {
+		return r, CommonBypass, err
+	}
+	if r.TerminalBypass, err = NormalizeBypass(TerminalBypass, r.TerminalBypass); err != nil {
+		return r, TerminalBypass, err
+	}
+	if r.SystemBypass, err = NormalizeBypass(SystemBypass, r.SystemBypass); err != nil {
+		return r, SystemBypass, err
+	}
+	for _, scope := range []BypassScope{TerminalBypass, SystemBypass} {
+		if len(r.For(scope)) > maxBypassBytes {
+			return r, scope, diagnostic.New("bypass.combinedLength", "Shared and specific rules together exceed 16 KiB.")
+		}
+	}
+	return r, "", nil
+}
+
+// For combines normalized rules in application order. Desktop wildcard
+// suffixes use the leading-dot syntax in NO_PROXY.
+func (r BypassRules) For(scope BypassScope) string {
+	switch scope {
+	case TerminalBypass:
+		return MergeBypass(strings.ReplaceAll(r.CommonBypass, "*.", "."), r.TerminalBypass)
+	case SystemBypass:
+		return MergeBypass(r.CommonBypass, r.SystemBypass)
+	default:
+		return r.CommonBypass
+	}
+}
+
+func BypassCount(list string) int {
+	if list == "" {
+		return 0
+	}
+	return strings.Count(list, ",") + 1
+}
+
+func (r BypassRules) Count() int {
+	return BypassCount(r.CommonBypass) + BypassCount(r.TerminalBypass) + BypassCount(r.SystemBypass)
+}
+
+const maxBypassBytes = 16 * 1024
 
 var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // NormalizeBypass validates user input before it enters preferences or shell commands.
 // Errors identify the entry by position so pasted credentials never enter diagnostics.
 func NormalizeBypass(scope BypassScope, raw string) (string, error) {
-	if scope != TerminalBypass && scope != SystemBypass {
+	if scope != TerminalBypass && scope != SystemBypass && scope != CommonBypass {
 		return "", diagnostic.New("bypass.scope", "Unknown proxy bypass list")
 	}
-	if len(raw) > 16384 {
+	if len(raw) > maxBypassBytes {
 		return "", diagnostic.New("bypass.length", "The bypass list exceeds 16 KiB.")
 	}
 	var entries []string
@@ -36,6 +91,8 @@ func NormalizeBypass(scope BypassScope, raw string) (string, error) {
 			continue
 		}
 		switch {
+		case entry == "*" && scope != TerminalBypass:
+			return "", diagnostic.New("bypass.wildcard", "Entry %d uses a standalone * outside the terminal-specific rules.", i+1)
 		case strings.Contains(entry, "://") || strings.Contains(entry, "@"):
 			return "", diagnostic.New("bypass.url", "Entry %d contains a URL or credentials. Enter only the destination host or network.", i+1)
 		case strings.Contains(entry, "/"):

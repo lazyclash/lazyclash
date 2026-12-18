@@ -29,7 +29,7 @@ func TestNetworkCardUsesScopeSpecificTUNLabel(t *testing.T) {
 	}
 }
 
-func TestNetworkCardShowsThreeStatusLinks(t *testing.T) {
+func TestNetworkCardShowsFourStatusLinks(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := Options{Locale: i18n.New(lang)}
 		tr, s := o.Locale.T, &o.Snapshot
@@ -41,11 +41,13 @@ func TestNetworkCardShowsThreeStatusLinks(t *testing.T) {
 		s.TUN, s.TUNActual = true, new(true)
 		s.TerminalBypass.Custom = "alpha.test,beta.test"
 		s.SystemProxy.Bypass.Custom = "office.test"
+		s.BypassRules.CommonBypass, s.BypassRules.TerminalBypass, s.BypassRules.SystemBypass = "alpha.test", "beta.test", "office.test"
 		s.RuntimeSettings.MixedPort = 17897
 		rows := []struct{ id, status string }{
-			{"network.terminalDetails", tr("dashboard.network.enabling")},
+			{"network.terminalDetails", "◌ " + tr("dashboard.network.enabling")},
 			{"network.systemDetails", tr("dashboard.network.on")},
 			{"network.tunDetails", tr("dashboard.network.on")},
+			{"network.bypassDetails", tr("bypass.customCount", 3)},
 		}
 		for _, width := range []int{16, 24, 36, 80} {
 			c := NetworkCard(o, width)
@@ -152,19 +154,20 @@ func TestNetworkCardSummarizesOnlyCurrentObservation(t *testing.T) {
 				}
 			}
 		}
-		check("settings.network.defaultOn", "settings.network.bypassOnly", "network.tunConfig.requiresSystem")
+		s.TerminalBypass.Inherited = "inherited.test"
+		check("dashboard.network.off", "dashboard.status.unavailable", "dashboard.status.unavailable", "access.rulesDefault")
 		s.Capabilities.SystemProxy.Supported = true
 		s.SystemProxy = app.SystemProxyStatus{State: "off", CanEnable: true}
-		check("settings.network.defaultOn", "dashboard.network.off")
+		check("dashboard.network.off", "dashboard.network.off")
 		s.SystemProxy = app.SystemProxyStatus{State: "conflict"}
-		check("settings.network.defaultOn", "system.summary.conflict")
+		check("dashboard.network.off", "system.summary.conflict")
 		s.Capabilities.SystemProxy.Supported = false
 		s.TerminalDefault = false
 		s.TerminalProxy.State = "on"
-		check("settings.network.defaultOff")
+		check("dashboard.network.on")
 		// Undo leaves this shell on. New shells still default to off.
 		s.TerminalProxy = shellintegration.Status{State: "enabling", Shell: "bash", Desired: true, Applied: true, RevisionOnly: true}
-		check("settings.network.defaultOff")
+		check("dashboard.network.on")
 		for _, tc := range []struct{ state, key string }{
 			{"uninstalled", "notSetUp"}, {"outdated", "outdated"},
 			{"customized", "customized"}, {"waiting", "waiting"},
@@ -178,14 +181,14 @@ func TestNetworkCardSummarizesOnlyCurrentObservation(t *testing.T) {
 		check("network.manualConfig.address")
 		s.TerminalProxy = shellintegration.Status{State: "disabling", Shell: "zsh", Applied: true}
 		s.Capabilities.TUN.Supported, s.TUN, s.TUNActual = true, true, new(false)
-		check("dashboard.network.disabling", "settings.network.bypassOnly", "tun.notApplied")
+		check("dashboard.network.disabling", "dashboard.status.unavailable", "tun.notApplied")
 		s.TUNActual = nil
 		s.TerminalProxy.State = "pending"
-		check("dashboard.network.pending", "settings.network.bypassOnly", "dashboard.status.unknown")
+		check("dashboard.network.pending", "dashboard.status.unavailable", "dashboard.status.unknown")
 		o.StateUnavailable = true
 		c := NetworkCard(o, 80)
 		text := ansi.Strip(strings.Join(c.Lines, "\n"))
-		if len(c.Targets) != 0 || strings.Count(text, tr("dashboard.status.unknown")) != 3 || strings.Contains(text, "zsh") {
+		if len(c.Targets) != 0 || strings.Count(text, tr("dashboard.status.unknown")) != 4 || strings.Contains(text, "zsh") {
 			t.Fatalf("stale snapshot exposed live network state: %s", text)
 		}
 	}

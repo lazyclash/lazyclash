@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -26,17 +25,17 @@ type reloadProcess struct {
 	Started uint64 `json:"started"`
 }
 type pending struct {
-	PreviousTerminalDefault *bool          `json:"previous_terminal_default,omitempty"`
-	PreviousTerminalBypass  *string        `json:"previous_terminal_bypass,omitempty"`
-	Geo                     *geoTransition `json:"geo,omitempty"`
-	Reloading               *reloadProcess `json:"reloading,omitempty"`
-	ModePatch               bool           `json:"mode_patch,omitempty"`
-	ListenerPatch           bool           `json:"listener_patch,omitempty"`
-	HotReload               bool           `json:"hot_reload,omitempty"`
-	TUNChange               *tunTransition `json:"tun_change,omitempty"`
-	Old, New                string
-	Active                  bool
-	OldGuard, NewGuard      string `json:",omitempty"`
+	PreviousTerminalDefault *bool `json:"previous_terminal_default,omitempty"`
+
+	Geo                *geoTransition `json:"geo,omitempty"`
+	Reloading          *reloadProcess `json:"reloading,omitempty"`
+	ModePatch          bool           `json:"mode_patch,omitempty"`
+	ListenerPatch      bool           `json:"listener_patch,omitempty"`
+	HotReload          bool           `json:"hot_reload,omitempty"`
+	TUNChange          *tunTransition `json:"tun_change,omitempty"`
+	Old, New           string
+	Active             bool
+	OldGuard, NewGuard string `json:",omitempty"`
 
 	// A forward reload consumes this once. Recovery must obtain its own revision.
 	reloadRevision string
@@ -155,13 +154,8 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 	if p.HotReload && (p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
-	if (p.PreviousTerminalDefault != nil || p.PreviousTerminalBypass != nil) && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
+	if p.PreviousTerminalDefault != nil && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
-	}
-	if p.PreviousTerminalBypass != nil {
-		if value, err := localproxy.NormalizeBypass(localproxy.TerminalBypass, *p.PreviousTerminalBypass); err != nil || value != *p.PreviousTerminalBypass {
-			return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
-		}
 	}
 	if p.TUNChange != nil && (!p.HotReload || p.ListenerPatch || p.ModePatch || !tun.ValidOperation(p.TUNChange.Operation) || p.OldGuard == "" || p.NewGuard == "") {
 		return errors.New("TUN recovery requires guarded generations")
@@ -270,7 +264,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 			return diagnostic.New("diagnostic.recovery.serviceFailed", "configuration restored but service recovery failed: %w", readyErr)
 		}
 	}
-	if err := a.saveTerminalPreferencesLocked(ctx, p.PreviousTerminalDefault, p.PreviousTerminalBypass); err != nil {
+	if err := a.saveTerminalDefaultLocked(ctx, p.PreviousTerminalDefault); err != nil {
 		return err
 	}
 	if p.Geo != nil {

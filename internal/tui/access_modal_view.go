@@ -20,6 +20,22 @@ func accessHeader(s components.Surface, title, phase string, inset int) {
 	s.Divider(2)
 }
 
+// Short readouts share the right edge of the switches and disclosure rows.
+// Long values can take multiple lines without truncating the diagnosis.
+func (d *wizardDocument) networkValue(label, value string) {
+	d.preferGap()
+	value = layout.Clean(value)
+	if ansi.StringWidth(label)+2+ansi.StringWidth(value) > d.width {
+		d.accessReviewRow(label, value)
+		return
+	}
+	d.lines = append(d.lines, layout.Pair(theme.Render(label, theme.Muted, modalBackground, false), value, d.width))
+}
+
+func (d *wizardDocument) hint(text string) {
+	d.line(theme.Render(text, theme.Muted, modalBackground, false))
+}
+
 // Wrap each column independently so multi-line changes keep their label.
 func (d *wizardDocument) accessReviewRow(label, value string) {
 	value = layout.Clean(value)

@@ -377,8 +377,9 @@ func newAccessTextarea(value, placeholder string, height int) *textarea.Model {
 }
 
 func (p *portsState) textarea(id string) *textarea.Model {
-	if draft := p.bypass(); id == bypassField && draft != nil {
-		return draft.entries
+	if p.kind == "bypass" && (id == terminalBypassField && !p.access.sections[terminalBypassSection] ||
+		id == systemBypassField && !p.access.sections[systemBypassSection]) {
+		return nil
 	}
 	if p.kind == "control" && !p.access.controlEnabled || p.core != nil && !p.core.enabled {
 		return nil

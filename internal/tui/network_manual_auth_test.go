@@ -31,7 +31,6 @@ func credentialDialog(t *testing.T, draft bool, shell string, width int, usernam
 	m = openTerminalSettingsForTest(t, m)
 	if draft {
 		m.ports.terminal.mixedPort = 18082 // Copies still use the observed port.
-		m.ports.textarea(bypassField).SetValue("draft.test")
 		m.ports.terminal.defaultEnabled = true
 	}
 	m.layout()
@@ -115,7 +114,7 @@ func TestManualProxyCredentialClipboardRequiresExplicitSelection(t *testing.T) {
 			if m.ports.kind != "terminal" || m.ports.focus != tc.button || strings.Contains(m.screen+m.failure+m.message, secret) {
 				t.Fatal("lost focus or revealed credentials")
 			}
-			if tc.draft && (m.ports.terminal.mixedPort != 18082 || m.ports.textarea(bypassField).Value() != "draft.test" || !m.ports.terminal.defaultEnabled) {
+			if tc.draft && (m.ports.terminal.mixedPort != 18082 || !m.ports.terminal.defaultEnabled) {
 				t.Fatal("copying discarded unsaved terminal settings")
 			}
 		})
@@ -164,7 +163,7 @@ func TestManualProxyCredentialChooserReturnsToSafeFocusWhenEndpointStops(t *test
 	m.acceptProxyCopy(m.portsActivate(credentialHTTP)().(proxyCopyMsg))
 	m.snapshot.Service.Active = false
 	m.layout()
-	if m.ports.kind != "terminal" || m.ports.focus != "terminal.copyRestore" || m.ports.textarea(bypassField).Value() != "draft.test" || !m.ports.terminal.defaultEnabled {
+	if m.ports.kind != "terminal" || m.ports.focus != "terminal.copyRestore" || !m.ports.terminal.defaultEnabled {
 		t.Fatal("stale picker lost the unsaved editor or its remaining actions")
 	}
 }

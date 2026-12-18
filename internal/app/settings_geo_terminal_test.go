@@ -19,9 +19,9 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 		t.Run(scenario, func(t *testing.T) {
 			a, svc := installedApp(t)
 			ctx := t.Context()
-			previous := TerminalPreferences{DefaultEnabled: true, Bypass: "before.test"}
-			proposed := TerminalPreferences{Bypass: "after.test"}
-			if err := a.saveTerminalPreferencesLocked(ctx, &previous.DefaultEnabled, &previous.Bypass); err != nil {
+			previous := TerminalPreferences{DefaultEnabled: true}
+			proposed := TerminalPreferences{}
+			if err := a.saveTerminalDefaultLocked(ctx, &previous.DefaultEnabled); err != nil {
 				t.Fatal(err)
 			}
 			m, old, err := a.load()
@@ -103,7 +103,7 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				svc.actionHook = nil
 				var p pending
 				if err := json.Unmarshal(read(t, journal), &p); err != nil || p.Geo == nil || !p.Geo.Ready || p.Geo.Committed ||
-					p.PreviousTerminalDefault == nil || !*p.PreviousTerminalDefault || p.PreviousTerminalBypass == nil || *p.PreviousTerminalBypass != previous.Bypass {
+					p.PreviousTerminalDefault == nil || !*p.PreviousTerminalDefault {
 					t.Fatalf("missing GEO or terminal preference rollback record: %v", err)
 				}
 				m, generation, err := a.load()
@@ -112,7 +112,7 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				}
 				// Reproduce SIGKILL after the preference write but before the
 				// transaction's commit marker. A shell must still see the old value.
-				if err := a.saveTerminalPreferencesLocked(ctx, &proposed.DefaultEnabled, &proposed.Bypass); err != nil {
+				if err := a.saveTerminalDefaultLocked(ctx, &proposed.DefaultEnabled); err != nil {
 					t.Fatal(err)
 				}
 				if a.TerminalDefaultNamespace(ctx) == "" {
@@ -128,7 +128,7 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				t.Fatalf("port, GeoData, or service state diverged: port=%d generation=%q active=%v err=%v", m.Port, generation, svc.active, err)
 			}
 			prefs, err := a.ReadPreferences(ctx)
-			if err != nil || prefs.TerminalDefault != wantPrefs.DefaultEnabled || prefs.TerminalBypass != wantPrefs.Bypass {
+			if err != nil || prefs.TerminalDefault != wantPrefs.DefaultEnabled || prefs.TerminalBypass != "" {
 				t.Fatalf("terminal preferences = (%v, %q), want %+v, err=%v", prefs.TerminalDefault, prefs.TerminalBypass, wantPrefs, err)
 			}
 			assertMissing(t, journal)

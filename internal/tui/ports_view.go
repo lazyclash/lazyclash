@@ -22,11 +22,15 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		buttons := m.startPortDocument(&d)
 		return d, buttons, ""
 	}
-	if p.kind == "system" {
+	if p.kind == "bypass" {
 		if p.step == "result" {
-			buttons := m.systemBypassResult(&d)
+			buttons := m.bypassResult(&d)
 			return d, buttons, ""
 		}
+		buttons := m.bypassDocument(&d)
+		return d, buttons, ""
+	}
+	if p.kind == "system" {
 		buttons := m.systemProxyDocument(&d)
 		return d, buttons, ""
 	}
@@ -60,8 +64,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			m.terminalConfigFields(&d)
 			subtitle = ""
 			d.disabled = func(id string) bool {
-				_, err := p.terminal.bypass.value()
-				return id == "ports.save" && (!p.terminal.changed(p.current.MixedPort) || err != nil)
+				return id == "ports.save" && !p.terminal.changed(p.current.MixedPort)
 			}
 		}
 		buttons = append(buttons, wizardButton{"ports.save", m.portsSaveLabel()})
@@ -113,9 +116,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			case p.result.HotApplied:
 				d.line(m.tr("ports.hot_applied"))
 			case p.kind == "terminal" && p.terminal.originalDefault != p.terminal.defaultEnabled:
-				d.pair(m.tr("network.terminalConfig.default"), m.terminalDefaultLabel(p.terminal.defaultEnabled))
-			case p.kind == "terminal" && p.terminal.bypass.changed():
-				d.line(m.tr("bypass.saved"))
+				d.networkValue(m.tr("network.terminalConfig.default"), m.terminalDefaultLabel(p.terminal.defaultEnabled))
 			case p.kind == "control" && p.result.Changed && p.result.Settings.ExternalControlPaused:
 				d.line(m.tr("access.pausedChanges"))
 			case p.result.Changed:
@@ -206,6 +207,10 @@ func (p *portsState) accessLayout() bool {
 	return p.accessEditor() || p.kind == "copyProxy" || p.core != nil
 }
 
+func (p *portsState) proxySettings() bool {
+	return p.kind == "bypass" || p.kind == "terminal" || p.kind == "system" || p.kind == "tun"
+}
+
 func (p *portsState) dialogWidth(w int, activation string) int {
 	// Network dialogs span the dashboard but always leave a visible gutter.
 	preferred := min(66, max(34, w*3/5))
@@ -220,17 +225,23 @@ func (p *portsState) dialogWidth(w int, activation string) int {
 		preferred = 66
 	case p.accessLayout():
 		preferred = 78
-	case p.kind == "terminal" && p.step == "edit" && activation != "":
-		preferred = max(preferred, min(80, ansi.StringWidth(layout.Clean(activation))+2*components.DialogInset))
+	case p.proxySettings():
+		preferred = max(74, min(82, w-20))
+		if p.kind == "terminal" && p.step == "edit" && activation != "" {
+			preferred = max(preferred, min(80, ansi.StringWidth(layout.Clean(activation))+2*components.DialogInset))
+		}
 	}
 	return min(preferred, max(0, w-4))
 }
 
 func (p *portsState) dialogInset(width int) int {
+	if p.proxySettings() && width >= 82 {
+		return components.DialogInset + 1
+	}
 	if width < 34 {
 		return 1
 	}
-	if p.kind == "proxy" && width < 54 {
+	if (p.kind == "proxy" || p.proxySettings()) && width < 54 {
 		return components.DialogPadding
 	}
 	return components.DialogInset
@@ -270,7 +281,7 @@ func (p *portsState) footer(doc wizardDocument, buttons []wizardButton) layout.B
 	var actions []components.FooterButton
 	for _, button := range buttons {
 		blocked := doc.busy && button.ID != "ports.cancel" || p.cancelling && button.ID == "ports.cancel" || doc.disabled != nil && doc.disabled(button.ID)
-		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "tun.save" || button.ID == "ports.save" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
+		primary := button.ID == "bypass.refresh" || button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "tun.save" || button.ID == "ports.save" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
 		kind := components.ButtonSecondary
 		if button.ID == "ports.apply" {
 			kind = components.ButtonDangerConfirm
@@ -303,12 +314,12 @@ func (p *portsState) layoutDialog(doc wizardDocument, buttons []wizardButton, h 
 	footer := p.footer(doc, buttons)
 	inner, access := doc.width, p.accessLayout()
 	bodyY := 5
-	if access {
-		bodyY = 4
-		if h < 24 {
-			bodyY = 3
+	if access || p.proxySettings() {
+		bodyY = 3
+		if h >= 24 || p.proxySettings() && h >= 18 {
+			bodyY = 4
 		}
-	} else if p.startConflict != nil || (p.kind == "terminal" || p.kind == "system") && p.step == "edit" {
+	} else if p.startConflict != nil {
 		bodyY = 3
 	} else if h < 30 {
 		bodyY = 2
@@ -319,9 +330,12 @@ func (p *portsState) layoutDialog(doc wizardDocument, buttons []wizardButton, h 
 	}
 	if modal {
 		// A short account picker has no blank line below the header divider.
-		spare := h - bodyY - len(doc.lines) - len(errors) - len(footer.Lines) - 2
-		doc.spaceControlRows(spare, p.kind == "copyProxy" && bodyY == 3)
-		h = min(h, bodyY+len(doc.lines)+len(errors)+len(footer.Lines)+2)
+		fixed := bodyY + len(errors) + len(footer.Lines) + 2
+		doc.spaceControlRows(h-fixed-len(doc.lines), p.kind == "copyProxy" && bodyY == 3)
+		if p.proxySettings() && len(doc.lines) > 0 && fixed+len(doc.lines) < h && doc.lines[len(doc.lines)-1] != "" {
+			doc.space()
+		}
+		h = min(h, fixed+len(doc.lines))
 	}
 	footerY := h - len(footer.Lines) - 1
 	// Validation stays next to the fixed actions instead of disappearing below
@@ -397,8 +411,8 @@ func (m *Model) drawPortsDialog(surface components.Surface, dialog portsDialog, 
 	} else if p.kind != "" {
 		title = "network." + p.kind + "Config.title"
 	}
-	if access {
-		if p.step == "edit" {
+	if access || p.proxySettings() {
+		if access && p.step == "edit" {
 			subtitle = ""
 		}
 		accessHeader(surface, doc.tr(title), subtitle, inset)
@@ -408,9 +422,6 @@ func (m *Model) drawPortsDialog(surface components.Surface, dialog portsDialog, 
 		if bodyY == 5 {
 			surface.Put(inset, 2, theme.Render(subtitle, theme.Muted, modalBackground, false))
 			surface.Divider(3)
-		} else if p.kind == "tun" && ansi.StringWidth(heading)+2+ansi.StringWidth(subtitle) <= inner {
-			// Both scopes can have the same title. Keep the scope on short screens.
-			surface.Put(inset+inner-ansi.StringWidth(subtitle), 1, theme.Render(subtitle, theme.Muted, modalBackground, false))
 		}
 	}
 	var hits []layout.Region

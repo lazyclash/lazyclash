@@ -100,7 +100,7 @@ func TestDetailsRemainDistinctFromNetworkControl(t *testing.T) {
 		t.Fatal("no core or managed desktop should leave no settings entry")
 	}
 	v.Snapshot.Installed = true
-	rows := []Detail{{"network.terminalDetails", "terminal"}, {"network.systemDetails", "system"}, {"network.tunDetails", "tun"}}
+	rows := []Detail{{"network.terminalDetails", "terminal"}, {"network.systemDetails", "system"}, {"network.tunDetails", "tun"}, {"network.bypassDetails", "bypass"}}
 	if !slices.Equal(v.Details(), rows) || v.FirstDetail() != rows[0].ID || !v.CanConfigure() ||
 		v.HasDesktop() || v.DesktopAction() != "" || v.CanEditTUN() {
 		t.Fatal("a headless user needs offline bypass settings and read-only TUN help, not live controls")

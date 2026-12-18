@@ -262,7 +262,7 @@ func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
 			}
 			save := func(value bool) {
 				t.Helper()
-				if err := a.saveTerminalPreferencesLocked(ctx, &value, nil); err != nil {
+				if err := a.saveTerminalDefaultLocked(ctx, &value); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -306,10 +306,10 @@ func TestNewShellNeverAdoptsRepeatedlyRolledBackDefault(t *testing.T) {
 		if err := store.Replace(journal, raw, nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.saveTerminalPreferencesLocked(ctx, new(true), nil); err != nil {
+		if err := a.saveTerminalDefaultLocked(ctx, new(true)); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.saveTerminalPreferencesLocked(ctx, new(false), nil); err != nil {
+		if err := a.saveTerminalDefaultLocked(ctx, new(false)); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.Remove(journal, raw); err != nil {

@@ -39,7 +39,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("keyboard navigation did not restore the editor row's focus arrow: %q", row)
 		}
-		ids := []string{"network", downloads, delay, settingspage.AboutID, "network.terminalDetails", "network.systemDetails", "network.tunDetails"}
+		ids := []string{"network", downloads, delay, settingspage.AboutID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "network.bypassDetails"}
 		for _, id := range ids {
 			m = move(t, m, special(tea.KeyDown), id)
 		}
@@ -61,7 +61,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AboutID)
 	})
 	t.Run("wide Tab follows card reading order", func(t *testing.T) {
-		order := []string{"settings.externalControl", "network.terminalDetails", "network.systemDetails", "network.tunDetails",
+		order := []string{"settings.externalControl", "network.terminalDetails", "network.systemDetails", "network.tunDetails", "network.bypassDetails",
 			"install", settingspage.AutostartID, "start"}
 		m := model(t, 160, 45, order[0])
 		for _, id := range order[1:] {

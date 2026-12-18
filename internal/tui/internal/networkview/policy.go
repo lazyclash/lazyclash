@@ -20,13 +20,13 @@ func (o View) HasDesktop() bool {
 }
 
 func (o View) Details() []Detail {
-	// Installed instances can edit the desktop bypass list even over SSH.
 	desktop := Detail{"network.systemDetails", "system"}
 	if o.Snapshot.Installed {
 		return []Detail{
 			{"network.terminalDetails", "terminal"},
 			desktop,
 			{"network.tunDetails", "tun"},
+			{"network.bypassDetails", "bypass"},
 		}
 	}
 	if o.HasDesktop() {
@@ -46,13 +46,6 @@ func (o View) CanOpenSettings() bool { return o.FirstDetail() != "" }
 
 func (o View) CanConfigure() bool {
 	return !o.Busy && !o.StateUnavailable && o.CanOpenSettings()
-}
-
-// TerminalSettled also covers Undo when only the acknowledgment number
-// will change at the next prompt. Settings can show the new-shell default.
-func (o View) TerminalSettled() bool {
-	t := o.Snapshot.TerminalProxy
-	return t.State == "on" || t.State == "off" || t.RevisionOnly
 }
 
 // Paint the last saved choice during a write. The state text describes

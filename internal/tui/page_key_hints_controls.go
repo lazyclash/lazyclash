@@ -210,6 +210,8 @@ func (m *Model) settingsContextHelp() string {
 		label = "network.systemConfig.title"
 	case "network.terminalDetails":
 		label = "network.terminalConfig.title"
+	case "network.bypassDetails":
+		label = "network.bypassConfig.title"
 	case "network.tunDetails":
 		label = m.navigationOptions().networkView().TUNSettingsTitleKey()
 	case settingsSectionsID:

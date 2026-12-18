@@ -148,7 +148,7 @@ func (a *App) configuredTerminalEndpointLocked(ctx context.Context, port int, us
 	if err != nil {
 		return shellintegration.Endpoint{}, err
 	}
-	return a.probeTerminalEndpoint(ctx, port, users, prefs.TerminalBypass)
+	return a.probeTerminalEndpoint(ctx, port, users, prefs.BypassRules.For(localproxy.TerminalBypass))
 }
 
 func (a *App) probeTerminalEndpoint(ctx context.Context, port int, users []string, bypass string) (shellintegration.Endpoint, error) {
@@ -206,8 +206,8 @@ func prepareTerminalIntegration(ctx context.Context) error {
 	return nil
 }
 
-func (a *App) saveTerminalPreferencesLocked(ctx context.Context, enabled *bool, bypass *string) error {
-	if enabled == nil && bypass == nil {
+func (a *App) saveTerminalDefaultLocked(ctx context.Context, enabled *bool) error {
+	if enabled == nil {
 		return nil
 	}
 	prefs, old, err := preferences.Read(a.SettingsDir)
@@ -217,15 +217,10 @@ func (a *App) saveTerminalPreferencesLocked(ctx context.Context, enabled *bool, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if (enabled == nil || prefs.TerminalDefault == *enabled) && (bypass == nil || prefs.TerminalBypass == *bypass) {
+	if prefs.TerminalDefault == *enabled {
 		return nil
 	}
-	if enabled != nil {
-		prefs.TerminalDefault = *enabled
-	}
-	if bypass != nil {
-		prefs.TerminalBypass = *bypass
-	}
+	prefs.TerminalDefault = *enabled
 	return preferences.Write(ctx, a.SettingsDir, prefs, old)
 }
 

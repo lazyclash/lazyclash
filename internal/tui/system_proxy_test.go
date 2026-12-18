@@ -49,7 +49,7 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	}
 	m.focus = "network.systemDetails"
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.ports.open || m.ports.focus != "ports.cancel" || !slices.Equal(m.ports.controls, []string{"bypass.open", "ports.cancel", "system.enable"}) {
+	if !m.ports.open || m.ports.focus != "ports.cancel" || !slices.Equal(m.ports.controls, []string{"ports.cancel", "system.enable"}) {
 		t.Fatalf("unexpected desktop controls: %v", m.ports.controls)
 	}
 	m.layout()

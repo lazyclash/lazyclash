@@ -15,6 +15,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
@@ -174,12 +175,13 @@ func (f *fakeBackend) PrepareRuntimeSettingsEdit(ctx context.Context, current, s
 	restart := active && (settingspage.ControllerAddress(current) != settingspage.ControllerAddress(settings) || settings.NewSecret != "")
 	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: host, Active: active, Changed: current != settings, RestartRequired: restart, AppliedProfile: f.snapshot.Applied}, ctx.Err()
 }
-func (f *fakeBackend) SaveSystemProxyBypass(_ context.Context, original, custom string) error {
-	preview := &f.snapshot.SystemProxy.Bypass
-	if preview.Custom != original {
+func (f *fakeBackend) SaveBypassRules(_ context.Context, original, custom localproxy.BypassRules) error {
+	if f.snapshot.BypassRules != original {
 		return errors.New("changed bypass list")
 	}
-	preview.Custom = custom
+	f.snapshot.BypassRules = custom
+	f.snapshot.TerminalBypass.Custom = custom.For(localproxy.TerminalBypass)
+	f.snapshot.SystemProxy.Bypass.Custom = custom.For(localproxy.SystemBypass)
 	return nil
 }
 
@@ -188,9 +190,6 @@ func (f *fakeBackend) ApplyTerminalSettings(ctx context.Context, plan app.Runtim
 	if err == nil {
 		if original.DefaultEnabled != next.DefaultEnabled {
 			f.snapshot.TerminalDefault = next.DefaultEnabled
-		}
-		if original.Bypass != next.Bypass {
-			f.snapshot.TerminalBypass.Custom = next.Bypass
 		}
 		result.Changed = result.Changed || original != next
 	}

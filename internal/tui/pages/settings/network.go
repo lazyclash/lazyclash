@@ -8,7 +8,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // Desktop, shell and host each report their own management capability.
@@ -18,38 +20,28 @@ func NetworkCard(o Options, width int) Card {
 	enabled := network.CanConfigure()
 	var rows []settingsRow
 	for _, detail := range network.Details() {
-		var label, status string
+		var label string
+		var control components.StatusControl
 		switch detail.Kind {
 		case "terminal":
-			label = tr("terminal.title")
-			control := network.TerminalStatus()
-			switch {
-			case control.Message != "" || !network.TerminalSettled():
-				status = control.Label()
-			case s.TerminalDefault:
-				status = tr("settings.network.defaultOn")
-			default:
-				status = tr("settings.network.defaultOff")
-			}
+			label, control = tr("terminal.title"), network.TerminalStatus()
 		case "system":
-			label = tr("dashboard.field.systemProxy")
-			if network.HasDesktop() {
-				status = network.DesktopStatus().Label()
+			label, control = tr("dashboard.field.systemProxy"), network.DesktopStatus()
+		case "bypass":
+			label = tr("network.bypassConfig.title")
+			control.Color = theme.Muted
+			if o.StateUnavailable {
+				control.Message = tr("dashboard.status.unknown")
+			} else if count := s.BypassRules.Count(); count > 0 {
+				control.Message = tr("bypass.customCount", count)
 			} else {
-				status = tr("settings.network.bypassOnly")
+				control.Message = tr("access.rulesDefault")
 			}
 		case "tun":
-			label = network.TUNLabel()
-			if s.Capabilities.TUN.Supported {
-				status = network.TUNStatus().Label()
-			} else {
-				status = tr("network.tunConfig.requiresSystem")
-			}
+			label, control = network.TUNLabel(), network.TUNStatus()
 		}
-		if o.StateUnavailable {
-			status = tr("dashboard.status.unknown")
-		}
-		rows = append(rows, settingsRow{label: label, control: settingsLink, rightAlign: true,
+		status, ink := control.Summary()
+		rows = append(rows, settingsRow{label: label, control: settingsLink, rightAlign: true, color: ink,
 			actions: []action{{id: detail.ID, label: status + " " + settingsDetailChevron, enabled: enabled}}})
 	}
 	if len(rows) == 0 {

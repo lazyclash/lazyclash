@@ -27,7 +27,8 @@ type portsState struct {
 	core                      *coreDraft
 	access                    accessDraft
 	terminal                  terminalDraft
-	desktop                   bypassDraft
+	bypassOriginal            localproxy.BypassRules
+	desktopBypassChanged      bool
 	tun                       tunDraft
 	step, focus, returnFocus  string
 	pointerFocus              components.PointerFocus
@@ -54,7 +55,7 @@ type portsMsg struct {
 	auth               app.ProxyAuthSettings
 	passwords          map[string]string
 	secret, generation string
-	savedBypass        string
+	savedBypass        localproxy.BypassRules
 	plan               app.RuntimeSettingsPlan
 	result             app.RuntimeSettingsResult
 	err                error
@@ -99,10 +100,12 @@ func (m *Model) openNetworkConfig(kind string) tea.Cmd {
 	case "terminal":
 		p.terminal = terminalDraft{
 			originalDefault: m.snapshot.TerminalDefault, defaultEnabled: m.snapshot.TerminalDefault,
-			bypass: newBypassDraft(localproxy.TerminalBypass, m.snapshot.TerminalBypass.Custom),
 		}
+	case "bypass":
+		p.initBypass(m.snapshot.BypassRules)
+		m.ports = p
+		return nil
 	case "system":
-		p.desktop = newBypassDraft(localproxy.SystemBypass, m.snapshot.SystemProxy.Bypass.Custom)
 		p.step, p.focus = "edit", "ports.cancel"
 		m.ports = p
 		return nil
@@ -151,19 +154,10 @@ func (m *Model) preparePorts() tea.Cmd {
 		return m.saveCoreEditor()
 	}
 	backend := m.backend
-	if draft := p.bypass(); draft != nil {
-		value, err := draft.value()
-		if err != nil {
-			draft.expanded = true
-			p.focus, p.reveal = bypassField, true
-			return nil
-		}
-		if p.kind == "system" {
-			if value != draft.original {
-				return m.saveSystemBypass(value)
-			}
-			return nil
-		}
+	if p.kind == "bypass" {
+		return m.saveBypass()
+	}
+	if p.kind == "terminal" {
 		if !p.terminal.changed(p.current.MixedPort) {
 			return nil
 		}
@@ -246,7 +240,7 @@ func (m *Model) acceptPorts(msg portsMsg) tea.Cmd {
 	p.cancelling, p.reveal = false, true
 	m.reconcileSave(msg.saveOutcome)
 	if msg.kind == "bypass" || msg.kind == "bypass-refresh" {
-		m.acceptSystemBypass(msg)
+		m.acceptBypass(msg)
 		return nil
 	}
 	p.err = ""
@@ -277,9 +271,6 @@ func (m *Model) acceptPorts(msg portsMsg) tea.Cmd {
 					p.focus = "terminal.updateIntegration"
 				case !m.navigationOptions().networkView().HasAutomaticTerminal() && m.manualPort() > 0:
 					p.focus = m.manualAddressCopyID("HTTP")
-				}
-				if p.terminal.bypass.entries.Err != nil {
-					p.step, p.focus, p.err = "load-error", "ports.retry", m.tr("access.listTooLong")
 				}
 			}
 			if p.accessEditor() {
@@ -496,7 +487,7 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 	}
 	switch id {
 	case "system.enable", "system.disable", "system.release", "system.cleanup":
-		if p.open && p.kind == "system" && !p.desktop.changed() && id == m.navigationOptions().networkView().DesktopAction() {
+		if p.open && p.kind == "system" && id == m.navigationOptions().networkView().DesktopAction() {
 			m.closePorts()
 			return m.systemProxyAction(id == "system.enable")
 		}

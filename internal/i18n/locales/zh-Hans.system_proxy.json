@@ -1,6 +1,6 @@
 {
   "network.systemConfig.title": "系统代理设置",
-  "system.scope": "仅对跟随当前用户桌面设置的应用生效。",
+  "system.scope": "仅影响跟随桌面代理设置的应用。",
   "system.desktop": "桌面环境",
   "system.state.unavailable": "端点不可用",
   "system.state.conflict": "外部设置",

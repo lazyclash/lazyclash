@@ -1,6 +1,7 @@
 package localproxy
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -28,5 +29,25 @@ func TestNormalizeBypass(t *testing.T) {
 	got, hidden := DisplayBypass("local,https://secret/path,user@host,user:secret,/config/secret,local")
 	if got != "local" || !hidden {
 		t.Fatalf("display %q, hidden %v", got, hidden)
+	}
+}
+
+func TestSharedBypassRules(t *testing.T) {
+	draft := BypassRules{CommonBypass: "*.CORP,10.0.1.1/8,shared.test", TerminalBypass: ".corp,build.test", SystemBypass: "shared.test,desktop.test"}
+	rules, _, err := draft.Normalized()
+	if err != nil || rules.For(TerminalBypass) != ".corp,10.0.0.0/8,shared.test,build.test" || rules.For(SystemBypass) != "*.corp,10.0.0.0/8,shared.test,desktop.test" {
+		t.Fatal("rules not merged per target", rules, err)
+	}
+	for _, scope := range []BypassScope{CommonBypass, SystemBypass} {
+		if _, err := NormalizeBypass(scope, "*"); err == nil {
+			t.Fatal("accepted wildcard outside terminal rules")
+		}
+	}
+	var long strings.Builder
+	for i := 0; i < 1489; i++ {
+		fmt.Fprintf(&long, "a%04d.test,", i)
+	}
+	if _, bad, err := (BypassRules{CommonBypass: long.String(), TerminalBypass: "more.test"}).Normalized(); err == nil || bad != TerminalBypass {
+		t.Fatal("combined limit not enforced", bad, err)
 	}
 }

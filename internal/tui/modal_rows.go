@@ -25,7 +25,13 @@ func (m *Model) modalRowSurface(id, focus string) string {
 }
 
 func isModalControlRow(hit layout.Region) bool {
-	return hit.Switch || isDisclosure(hit.ID) || hit.ID == "reinstall" || strings.HasPrefix(hit.ID, proxyCopyAccountPrefix)
+	return hit.Switch || isDisclosure(hit.ID) || hit.ID == "terminal.ports" || hit.ID == "reinstall" || strings.HasPrefix(hit.ID, proxyCopyAccountPrefix)
+}
+
+func (d *wizardDocument) preferGap() {
+	if y := len(d.lines); y > 0 && d.lines[y-1] != "" {
+		d.optionalGaps = append(d.optionalGaps, y)
+	}
 }
 
 // Leave space around controls and above the footer only when the complete
@@ -49,6 +55,12 @@ func (d *wizardDocument) spaceControlRows(spare int, leadingGap bool) {
 	}
 	slices.Sort(gaps)
 	gaps = slices.Compact(gaps)
+	// Space related readouts as a group, after controls and the footer.
+	if len(d.optionalGaps) > 0 && len(gaps)+len(d.optionalGaps) < spare {
+		gaps = append(gaps, d.optionalGaps...)
+		slices.Sort(gaps)
+		gaps = slices.Compact(gaps)
+	}
 	if len(gaps) == 0 || len(gaps) > spare {
 		return
 	}
@@ -173,7 +185,7 @@ func (m *Model) modalSwitchRow(id, label string, width int, control components.S
 
 func isDisclosure(id string) bool {
 	switch id {
-	case bypassSection, proxyAuthBypass, "ports.tlsSection", "ports.corsSection", "ports.advancedSection":
+	case terminalBypassSection, systemBypassSection, proxyAuthBypass, "ports.tlsSection", "ports.corsSection", "ports.advancedSection":
 		return true
 	}
 	return false
@@ -184,9 +196,9 @@ func isDisclosure(id string) bool {
 func (m *Model) disclosureRow(d *wizardDocument, id, title, summary string, expanded bool) {
 	focus := d.pointer.Keyboard(m.ports.focus)
 	surface := m.modalRowSurface(id, focus)
-	arrow, color := "❯", theme.Muted
+	arrow, color := components.DisclosureIcon(expanded), theme.Muted
 	if expanded {
-		arrow, color = components.IconDisclosureOpen, theme.Accent
+		color = theme.Accent
 	}
 	if focus == id {
 		color = theme.Focus

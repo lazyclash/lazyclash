@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/desktopproxy"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
@@ -41,7 +42,7 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 		if err != nil {
 			return err
 		}
-		return desktopproxy.Set(ctx, owner, port, configuredSystemBypass(p.SystemBypass))
+		return desktopproxy.Set(ctx, owner, port, configuredSystemBypass(p.BypassRules.For(localproxy.SystemBypass)))
 	})
 }
 
@@ -114,7 +115,7 @@ func (a *App) reconcileManagedDesktop(ctx context.Context, port int) error {
 		if err != nil {
 			return err
 		}
-		bypass = configuredSystemBypass(p.SystemBypass)
+		bypass = configuredSystemBypass(p.BypassRules.For(localproxy.SystemBypass))
 	}
 	err := desktopproxy.Reconcile(ctx, a.proxyNamespace(), port, bypass)
 	if err != nil {

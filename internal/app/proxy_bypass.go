@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strconv"
@@ -63,16 +64,13 @@ func (a *App) publishTerminalBypass(value string) error {
 	if err == nil {
 		err = manager.PublishBypass(a.proxyNamespace(), value)
 	}
-	if err != nil {
-		return diagnostic.New("bypass.sync", "List saved. Synchronization failed: %w", err)
-	}
-	return nil
+	return err
 }
 
-// SaveSystemProxyBypass also works outside a desktop session. An owned desktop
-// reconciles after the preference commit and can retry on a subsequent snapshot.
-func (a *App) SaveSystemProxyBypass(ctx context.Context, original, draft string) error {
-	value, err := localproxy.NormalizeBypass(localproxy.SystemBypass, draft)
+// SaveBypassRules commits all three fields once. Both independent consumers
+// get a chance to synchronize even when one of them is unavailable.
+func (a *App) SaveBypassRules(ctx context.Context, original, draft localproxy.BypassRules) error {
+	next, _, err := draft.Normalized()
 	if err != nil {
 		return err
 	}
@@ -81,11 +79,11 @@ func (a *App) SaveSystemProxyBypass(ctx context.Context, original, draft string)
 		if err != nil {
 			return err
 		}
-		if p.SystemBypass != value {
-			if p.SystemBypass != original {
-				return diagnostic.New("bypass.stale", "The saved list changed. Reopen the editor to load it.")
+		if p.BypassRules != next {
+			if p.BypassRules != original {
+				return diagnostic.New("bypass.stale", "The saved rules changed. Reopen the editor to load them.")
 			}
-			p.SystemBypass = value
+			p.BypassRules = next
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -93,12 +91,19 @@ func (a *App) SaveSystemProxyBypass(ctx context.Context, original, draft string)
 				return err
 			}
 		}
-		status, err := desktopproxy.Inspect(ctx, a.proxyNamespace())
-		if err == nil && status.Owned && !status.Conflict && status.Applied {
-			err = desktopproxy.Reconcile(ctx, a.proxyNamespace(), status.Port, configuredSystemBypass(value))
+		var terminalErr, desktopErr error
+		if value := next.For(localproxy.TerminalBypass); value != original.For(localproxy.TerminalBypass) {
+			terminalErr = a.publishTerminalBypass(value)
 		}
-		if err != nil {
-			return diagnostic.New("bypass.sync", "List saved. Synchronization failed: %w", err)
+		if value := next.For(localproxy.SystemBypass); value != original.For(localproxy.SystemBypass) {
+			status, inspectErr := desktopproxy.Inspect(ctx, a.proxyNamespace())
+			desktopErr = inspectErr
+			if inspectErr == nil && status.Owned && !status.Conflict && status.Applied {
+				desktopErr = desktopproxy.Reconcile(ctx, a.proxyNamespace(), status.Port, configuredSystemBypass(value))
+			}
+		}
+		if err := errors.Join(terminalErr, desktopErr); err != nil {
+			return diagnostic.New("bypass.sync", "Rules saved. Synchronization failed: %w", err)
 		}
 		return nil
 	})

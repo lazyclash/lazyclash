@@ -86,7 +86,7 @@ func (m *Model) portsContextHelp() string {
 		}
 	case "ports.cancel", "ports.done":
 		label = m.tr(m.ports.focus)
-		if m.ports.kind == "system" || m.ports.kind == "tun" && !m.canConfigureTUN() {
+		if m.ports.kind == "system" || m.ports.kind == "bypass" && m.ports.step != "edit" || m.ports.kind == "tun" && !m.canConfigureTUN() {
 			label = m.tr("profiles.close")
 		}
 	case "terminal.default", "tun.policy", "ports.private", controlEnabledID, allowLANID, coreEnabledID:
@@ -101,16 +101,13 @@ func (m *Model) portsContextHelp() string {
 		label = m.tr("access.bindChoose")
 	case "ports.auth.add":
 		label = m.tr("access.authAdd")
-	case "ports.tlsSection", "ports.corsSection", "ports.advancedSection", proxyAuthBypass:
+	case terminalBypassSection, systemBypassSection, "ports.tlsSection", "ports.corsSection", "ports.advancedSection", proxyAuthBypass:
 		label = m.tr("access.expand")
 		if m.ports.access.sections[m.ports.focus] {
 			label = m.tr("access.collapse")
 		}
-	case bypassSection:
-		label = m.tr("access.expand")
-		if draft := m.ports.bypass(); draft != nil && draft.expanded {
-			label = m.tr("access.collapse")
-		}
+	case "bypass.lan", "bypass.refresh":
+		label = m.tr(m.ports.focus)
 	case "tun.revoke":
 		label = m.tr("tun.revoke")
 	case "tun.save":

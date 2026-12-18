@@ -271,7 +271,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 	}
 	if row.control == settingsLink && len(row.actions) == 1 && ansi.StringWidth(row.actions[0].label) > inner {
 		action := row.actions[0]
-		ink := theme.Foreground
+		ink := cmp.Or(row.color, theme.Foreground)
 		if action.enabled {
 			b.Targets = append(b.Targets, layout.Region{ID: action.id, W: inner, H: 1})
 		} else {
@@ -331,7 +331,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 			case settingsSelect:
 				face, selectHit = row.selector.Render(action.id, options, o.OpenSelect == action.id, row.selectWidth)
 			case settingsLink:
-				ink := theme.Foreground
+				ink := cmp.Or(row.color, theme.Foreground)
 				if !action.enabled {
 					ink = theme.Disabled
 				}

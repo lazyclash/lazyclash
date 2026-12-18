@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -23,30 +22,13 @@ func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 
 type TerminalPreferences struct {
 	DefaultEnabled bool
-	Bypass         string
-}
-
-// changedFields selects only the preferences edited alongside the port.
-func (p TerminalPreferences) changedFields(other TerminalPreferences) (enabled *bool, bypass *string) {
-	if p.DefaultEnabled != other.DefaultEnabled {
-		enabled = &p.DefaultEnabled
-	}
-	if p.Bypass != other.Bypass {
-		bypass = &p.Bypass
-	}
-	return
 }
 
 // ApplyTerminalSettings commits edited terminal preferences and the reviewed
 // mixed port together. Untouched fields retain the last writer's values.
 func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPlan, original, next TerminalPreferences) (RuntimeSettingsResult, error) {
 	var result RuntimeSettingsResult
-	bypass, err := localproxy.NormalizeBypass(localproxy.TerminalBypass, next.Bypass)
-	if err != nil {
-		return result, err
-	}
-	next.Bypass = bypass
-	err = a.locked(ctx, func() error {
+	err := a.locked(ctx, func() error {
 		if plan.Current.NewSecret != "" || plan.Proposed.NewSecret != "" || plan.seal == "" || plan.seal != runtimeSettingsSeal(plan) {
 			return diagnostic.New("diagnostic.settings.planChanged", "port settings plan changed; review the settings again")
 		}
@@ -68,9 +50,6 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 			if original.DefaultEnabled != next.DefaultEnabled && prefs.TerminalDefault != original.DefaultEnabled {
 				return diagnostic.New("network.terminalConfig.defaultChanged", "The new-terminal preference changed while editing. Reopen these settings.")
 			}
-			if original.Bypass != next.Bypass && prefs.TerminalBypass != original.Bypass {
-				return diagnostic.New("bypass.stale", "The saved list changed. Reopen the editor to load it.")
-			}
 			if !original.DefaultEnabled && next.DefaultEnabled {
 				if err := prepareTerminalIntegration(ctx); err != nil {
 					return err
@@ -85,15 +64,15 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, checked *checkedRuntimeSettings, originalPrefs, nextPrefs TerminalPreferences, result *RuntimeSettingsResult) error {
 	active := fresh.Proposed.activeListeners()
 	controllerAddress := active.controller()
-	enabled, bypass := nextPrefs.changedFields(originalPrefs)
+	var enabled *bool
+	if originalPrefs != nextPrefs {
+		enabled = &nextPrefs.DefaultEnabled
+	}
 	if !fresh.Changed {
-		if err := a.saveTerminalPreferencesLocked(ctx, enabled, bypass); err != nil {
+		if err := a.saveTerminalDefaultLocked(ctx, enabled); err != nil {
 			return err
 		}
 		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controllerAddress, Changed: originalPrefs != nextPrefs}
-		if bypass != nil {
-			return a.publishTerminalBypass(*bypass)
-		}
 		return nil
 	}
 	oldManifest := m
@@ -134,7 +113,9 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	hot := fresh.Active && !fresh.RestartRequired && (fresh.accountsChanged || fresh.Current.activeListeners() != active)
 	tx.Active, tx.HotReload, tx.Geo = hot || fresh.RestartRequired, hot, change
 	tx.ListenerPatch = hot && !fresh.accountsChanged
-	tx.PreviousTerminalDefault, tx.PreviousTerminalBypass = originalPrefs.changedFields(nextPrefs)
+	if enabled != nil {
+		tx.PreviousTerminalDefault = &originalPrefs.DefaultEnabled
+	}
 	if err := tx.begin(); err != nil {
 		return err
 	}
@@ -208,7 +189,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err := ctx.Err(); err != nil {
 		return rollback(err)
 	}
-	if err := a.saveTerminalPreferencesLocked(ctx, enabled, bypass); err != nil {
+	if err := a.saveTerminalDefaultLocked(ctx, enabled); err != nil {
 		return rollback(err)
 	}
 	if err := tx.finish(rollback); err != nil {

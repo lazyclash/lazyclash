@@ -61,17 +61,15 @@ func (m *Model) appendInlineCopy(d *wizardDocument, id string) {
 type terminalDraft struct {
 	mixedPort                       int
 	originalDefault, defaultEnabled bool
-	bypass                          bypassDraft
 }
 
 func (t *terminalDraft) changed(savedPort int) bool {
-	return t.mixedPort != savedPort || t.originalDefault != t.defaultEnabled || t.bypass.changed()
+	return t.mixedPort != savedPort || t.originalDefault != t.defaultEnabled
 }
 
 func (t *terminalDraft) preferences() (app.TerminalPreferences, app.TerminalPreferences) {
-	value, _ := t.bypass.value() // Validated before the settings preflight.
-	return app.TerminalPreferences{DefaultEnabled: t.originalDefault, Bypass: t.bypass.original},
-		app.TerminalPreferences{DefaultEnabled: t.defaultEnabled, Bypass: value}
+	return app.TerminalPreferences{DefaultEnabled: t.originalDefault},
+		app.TerminalPreferences{DefaultEnabled: t.defaultEnabled}
 }
 
 func (p *portsState) terminalProposal() app.RuntimeSettings {
@@ -118,7 +116,7 @@ func (m *Model) terminalPortLabel(port int) string {
 func (m *Model) terminalPortChange(d *wizardDocument) {
 	p := &m.ports
 	if p.current.MixedPort != p.terminal.mixedPort {
-		d.pair(m.tr("access.mixed"), m.tr("ports.portChange", m.terminalPortLabel(p.current.MixedPort), m.terminalPortLabel(p.terminal.mixedPort)))
+		d.networkValue(m.tr("access.mixed"), m.tr("ports.portChange", m.terminalPortLabel(p.current.MixedPort), m.terminalPortLabel(p.terminal.mixedPort)))
 	}
 }
 
@@ -126,11 +124,7 @@ func (m *Model) terminalReview(d *wizardDocument) {
 	t := &m.ports.terminal
 	m.terminalPortChange(d)
 	if t.originalDefault != t.defaultEnabled {
-		d.pair(m.tr("network.terminalConfig.default"), m.terminalDefaultLabel(t.defaultEnabled))
-	}
-	if t.bypass.changed() {
-		value, _ := t.bypass.value()
-		d.pair(m.tr("bypass.effective"), m.snapshot.TerminalBypass.Effective(t.bypass.scope, value))
+		d.networkValue(m.tr("network.terminalConfig.default"), m.terminalDefaultLabel(t.defaultEnabled))
 	}
 }
 
@@ -139,27 +133,31 @@ func (m *Model) terminalEndpoint(d *wizardDocument) {
 	port := m.manualPort()
 	view := m.navigationOptions().networkView()
 	if !view.HasAutomaticTerminal() {
+		if port > 0 {
+			d.space()
+		}
 		m.manualAddressControls(d)
 		m.manualViewControls(d)
 	} else if port > 0 {
-		d.pair(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(port)))
+		d.networkValue(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(port)))
 	} else if !networkview.TerminalAuthMismatch(m.snapshot) {
-		d.pair(m.tr("ports.proxy_address"), m.tr(view.ManualStatusKey()))
+		d.networkValue(m.tr("ports.proxy_address"), m.tr(view.ManualStatusKey()))
 	}
 	if saved := m.ports.current.MixedPort; saved != m.ports.terminal.mixedPort {
 		m.terminalPortChange(d)
 	} else if port == 0 || saved != port {
-		d.pair(m.tr("network.terminalConfig.savedPort"), m.terminalPortLabel(saved))
+		d.networkValue(m.tr("network.terminalConfig.savedPort"), m.terminalPortLabel(saved))
 	}
 	if m.snapshot.Installed && view.CanConfigure() {
-		d.control("terminal.ports", m.tr("settings.proxyPorts")+" ❯", m.ports.focus)
+		d.space()
+		m.modalChoiceRow(d, "terminal.ports", m.tr("settings.proxyPorts"), m.ports.focus, "", " ❯")
 	}
 }
 
 func (m *Model) terminalConfigFields(d *wizardDocument) {
 	status := m.snapshot.TerminalProxy
 	if status.Shell != "" {
-		d.pair(m.tr("network.terminalConfig.shell"), status.Shell)
+		d.networkValue(m.tr("network.terminalConfig.shell"), status.Shell)
 	}
 	view := m.navigationOptions().networkView()
 	issue := view.TerminalIssue()
@@ -169,23 +167,23 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	}
 	switch {
 	case view.StateUnavailable:
-		d.pair(m.tr("network.terminalConfig.state"), m.tr("dashboard.status.unknown"))
+		d.networkValue(m.tr("network.terminalConfig.state"), m.tr("dashboard.status.unknown"))
 	case networkview.TerminalAuthMismatch(m.snapshot):
-		d.pair(m.tr("network.terminalConfig.state"), m.tr("dashboard.network.error"))
+		d.networkValue(m.tr("network.terminalConfig.state"), m.tr("dashboard.network.error"))
 		d.line(theme.Render(m.tr("network.terminalConfig.authMismatch"), theme.Error, modalBackground, false))
 		d.line(m.tr("network.terminalConfig.checkConfig"))
 	case issue.Reason != "":
-		d.pair(m.tr("network.terminalConfig.state"), m.tr(issue.Reason))
+		d.networkValue(m.tr("network.terminalConfig.state"), m.tr(issue.Reason))
 		if issue.Help != "" {
 			d.line(m.tr(issue.Help))
 		}
 	case state == "unsupported":
-		d.pair(m.tr("network.terminalConfig.state"), m.tr(view.ManualStatusKey()))
+		d.networkValue(m.tr("network.terminalConfig.state"), m.tr(view.ManualStatusKey()))
 	case status.RevisionOnly:
 		label := m.terminalDefaultLabel(status.Desired)
-		d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state.unchanged", label))
+		d.networkValue(m.tr("network.terminalConfig.state"), m.tr("terminal.state.unchanged", label))
 	default:
-		d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state."+state))
+		d.networkValue(m.tr("network.terminalConfig.state"), m.tr("terminal.state."+state))
 	}
 	if m.snapshot.TerminalAuthRequired && m.snapshot.RuntimeSettings.ProxyUserCount > 0 && state != "unsupported" {
 		d.line(m.tr("network.terminalConfig.authHelp"))
@@ -194,8 +192,10 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 		d.line(layout.Clean(detail))
 	}
 	if command := networkview.ActivationCommand(status); command != "" {
+		d.space()
 		m.activationCommand(d, command)
-		d.line(m.tr("terminal.activation"))
+		d.hint(m.tr("terminal.activation"))
+		d.space()
 	}
 	p := &m.ports
 	if m.canUpdateTerminalIntegration() {
@@ -204,7 +204,5 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	m.terminalEndpoint(d)
 	d.space()
 	m.accessControlSwitch(d, "terminal.default", m.tr("network.terminalConfig.default"), p.terminal.defaultEnabled)
-	d.line(m.tr("network.terminalConfig.defaultHelp"))
-	d.space()
-	m.bypassFields(d)
+	d.hint(m.tr("network.terminalConfig.defaultHelp"))
 }

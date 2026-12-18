@@ -13,6 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/netprobe"
@@ -104,9 +105,13 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		Capabilities: app.Capabilities{Scope: "user", Backend: service.SystemdBackend, Runtime: app.Capability{Supported: true}},
 	}
 	s.RuntimeSettings.MixedPort = s.MixedPort
+	if scenario == "desktop" || scenario == "pending" {
+		s.TerminalBypass.Current = localproxy.Bypass
+	}
 	if scenario == "desktop" || scenario == "tun-notices" {
 		s.Capabilities.SystemProxy.Supported = true
 		s.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "on", CanDisable: true, Port: s.MixedPort}
+		s.SystemProxy.Bypass.Current = localproxy.Bypass
 		s.Capabilities.TUN.Supported, s.Capabilities.TUNScope = true, "uid"
 		s.TUNActual = new(false)
 	}
