@@ -54,7 +54,7 @@ npm run dev
 
 [在线安装器](public/install.sh) 随网站发布到 `/lazyclash/install.sh`。它读取最新稳定版的 `version.txt`，按版本和架构下载并核对归档，再以非交互方式运行包内的[安装脚本](../scripts/install.sh)。首次请求默认直连。连接失败后可在终端重试、选择 gh-proxy.org 或 ghproxy.net、输入自定义 HTTPS 前缀或退出。选择只对本次安装生效。脚本优先从 GitHub 读取校验值。若直连失败且已选择加速站，校验值可能也来自该站，此时须信任该站。证书验证失败、文件不存在和校验失败均直接退出。
 
-稳定版首页和快速开始页提供折叠的[备用入口](src/components/InstallMirror.astro)。备用命令从 gh-proxy.org 获取脚本，先用官网构建时计算的 SHA-256 校验，再用 `--mirror` 启动。Pages 构建使用 `GITHUB_SHA` 固定脚本版本，本地预览回退到 master，未推送的本地改动会使校验失败。离线安装步骤保留在快速开始指南。验证流程见[客户端发行包](../docs/verification.md#客户端发行包)。
+稳定版首页和快速开始页提供折叠的[备用入口](src/components/InstallMirror.astro)。默认和备用命令都从官网下载脚本。备用命令追加 `-s -- --mirror https://gh-proxy.org/`，只加速发行资源下载。官网无法访问时，请按快速开始指南中的离线安装步骤操作。验证流程见[客户端发行包](../docs/verification.md#客户端发行包)。
 
 ## 交互演示
 

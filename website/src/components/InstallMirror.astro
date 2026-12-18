@@ -1,26 +1,14 @@
 ---
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { download } from '../install';
 import Command from './Command.astro';
 import { siteText } from '../i18n/site';
 
 const { t } = siteText(Astro.url);
-// The trust anchor for the bootstrap script is the official site, never the mirror.
-const digest = createHash('sha256').update(readFileSync('public/install.sh')).digest('hex');
-const revision = process.env.GITHUB_SHA;
-const ref = revision && /^[0-9a-f]{40}$/.test(revision) ? revision : 'master';
-const script = `https://raw.githubusercontent.com/nelvko/lazyclash/${ref}/website/public/install.sh`;
-const command = `sh -c 'set -eu
-mirror=https://gh-proxy.org
-f=$(mktemp /tmp/lazyclash.XXXXXXXX)
-trap "rm -f $f" EXIT
-curl -qfsSL --proto =https --proto-redir =https --connect-timeout 8 --max-time 60 -o "$f" "$mirror/${script}"
-echo "${digest}  $f" | sha256sum -c -
-sh "$f" --mirror "$mirror"'`;
+const command = `${download} -s -- --mirror https://gh-proxy.org/`;
 ---
 <details class="mirror">
-  <summary>{t('无法访问 GitHub？使用加速安装')}</summary>
-  <div class="warning">{t('仅在信任 gh-proxy.org 时使用。命令会先校验安装脚本。若 GitHub 无法连接，发行包和校验值可能都来自该站。')}</div>
+  <summary>{t('GitHub 下载慢？使用加速安装')}</summary>
+  <div class="warning">{t('安装脚本仍从官网下载。仅在信任 gh-proxy.org 时使用，发行包和校验值可能都来自该站。')}</div>
   <Command command={command} name={t('加速安装')} />
 </details>
 <style>

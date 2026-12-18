@@ -42,10 +42,10 @@ const en = {
   '导入订阅': 'Import a profile',
   '启动并选节点': 'Select a node',
   '在线安装': 'Online install',
-  '无法访问 GitHub？使用加速安装': 'Can’t reach GitHub? Use a mirror',
+  'GitHub 下载慢？使用加速安装': 'Slow GitHub downloads? Use a mirror',
   '加速安装': 'mirror installation',
-  '仅在信任 gh-proxy.org 时使用。命令会先校验安装脚本。若 GitHub 无法连接，发行包和校验值可能都来自该站。':
-    'Use this only if you trust gh-proxy.org. The command verifies the installer before running it. If GitHub is unreachable, the mirror may supply both the archive and its checksum.',
+  '安装脚本仍从官网下载。仅在信任 gh-proxy.org 时使用，发行包和校验值可能都来自该站。':
+    'The installer still comes from the official site. Use gh-proxy.org only if you trust it to supply both the archive and its checksum.',
   '在终端中运行': 'Run in your terminal',
   '安装位置与 PATH': 'Install location and PATH',
   '启动': 'launch',

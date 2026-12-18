@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const download = 'curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh';
@@ -234,8 +233,8 @@ test('双语首页和指南共用安装命令，只有指南显示脚本链接�
   }
 });
 
-test('备用安装仅在用户展开后显示，双语命令均先校验脚本', async ({ page }) => {
-  const digest = createHash('sha256').update(readFileSync('public/install.sh')).digest('hex');
+test('中英文备用入口展开后可复制单行命令，从官网获取脚本并指定加速站', async ({ page }) => {
+  const mirrorCommand = download + ' -s -- --mirror https://gh-proxy.org/';
   for (const path of ['./zh/#install', './en/#install', './zh/guide/start/', './en/guide/start/']) {
     await page.goto(path);
     await page.setViewportSize({ width: 320, height: 850 });
@@ -247,12 +246,9 @@ test('备用安装仅在用户展开后显示，双语命令均先校验脚本',
     await expect(mirror.locator('code')).toBeHidden();
     await mirror.locator('summary').press('Enter');
     await expect(mirror.locator('.warning')).toContainText('gh-proxy.org');
-    const value = await mirror.locator('code').innerText();
-    expect(value).toContain('mirror=https://gh-proxy.org\n');
-    expect(value).toContain('"$mirror/https://raw.githubusercontent.com/nelvko/lazyclash/');
-    expect(value).toContain(`echo "${digest}  $f" | sha256sum -c -\nsh "$f" --mirror "$mirror"`);
+    expect(await mirror.locator('code').textContent()).toBe(mirrorCommand);
     await mirror.getByRole('button').click();
-    await expect(page.locator('body')).toHaveAttribute('data-copied', value);
+    await expect(page.locator('body')).toHaveAttribute('data-copied', mirrorCommand);
     expect(await mirror.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await panel.getByRole('radio').last().check();
     await expect(mirror).toBeHidden();

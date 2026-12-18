@@ -164,7 +164,7 @@ curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh
 # curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh -s -- v0.1.0
 ```
 
-用 `python3 -m unittest discover -s scripts -p test_install.py` 在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。自动化运行可传 `--non-interactive` 禁止询问。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.1.0`，只选择可信站点。核对官网备用命令中的摘要与网站部署提交的 `website/public/install.sh` 一致，并检查摘要不符时不会执行脚本。
+用 `python3 -m unittest discover -s scripts -p test_install.py` 在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。自动化运行可传 `--non-interactive` 禁止询问。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.1.0`，只选择可信站点。核对中英文首页和指南复制的备用命令均为单行，仍从官网下载脚本，并通过 `sh -s -- --mirror https://gh-proxy.org/` 指定发行资源加速站。
 
 ## Linux 虚拟机
 
