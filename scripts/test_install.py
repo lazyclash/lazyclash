@@ -124,6 +124,8 @@ case "$3" in
             printf 'HTTP/1.1 302 Found\\r\\nContent-Length: 32\\r\\n\\r\\nHTTP/2 200\\r\\n' > "$headers"
             if [ "$SLOW" = known ]; then
                 printf 'content-length: 1024\\r\\n' >> "$headers"
+            elif [ "$SLOW" = early ]; then
+                printf 'content-length: 20480\\r\\n' >> "$headers"
             elif [ "$SLOW" = resumable ]; then
                 printf 'content-length: %s\\r\\n' "$(wc -c < "$file")" >> "$headers"
             elif [ "$SLOW" = nearly-done ]; then
@@ -355,10 +357,57 @@ os.execvp("sh", sys.argv[1:])
             with self.subTest(length=length):
                 result = self.install(answers=b"\n", SLOW=length)
                 self.assertIn(indicator, result.stderr)
-                self.assertIn(b"512 B/s", result.stderr)
+                estimate = b"00:01" if length == "known" else b"--:--"
+                self.assertIn(b"512 B/s  1s  ETA " + estimate, result.stderr)
+                self.assertNotIn(b"ETA", result.stderr.split(b"100%")[-1])
                 self.assertIn(b"100%", result.stderr)
                 self.assertIn(b"2.0 KiB/s", result.stderr)
                 self.assertNotIn(b"B/s", result.stdout)
+
+    def test_remaining_time_uses_recent_samples_and_remaining_bytes(self):
+        # Drive the real progress formatter without waiting for a long transfer.
+        functions = ONLINE.read_bytes().split(b"main() {", 1)[0]
+        result = subprocess.run(["sh"], input=functions + b"""
+cols=80
+lang=zh-Hans
+ansi=yes
+prompt_open=no
+green='' gray='' reset='' accent='' warning='' blocks=0
+progress 3072 256 3 34816 '512 768 256'
+progress 1024 1 1 4685 '1'
+progress 1024 0 7 4685 '0 0 0 0 0'
+progress 1024 256 8 0 '256'
+progress 4685 256 ''
+""", capture_output=True, check=True)
+        lines = result.stderr.decode().replace("\x1b[K", "").splitlines()
+        self.assertTrue(lines[1].endswith("剩余 01:02"), lines)
+        self.assertTrue(lines[2].endswith("剩余 01:01:01"), lines)
+        self.assertTrue(lines[3].endswith("剩余 --:--"), lines)
+        self.assertTrue(lines[4].endswith("剩余 --:--"), lines)
+        self.assertNotIn("剩余", lines[5])
+
+    def test_progress_colors_include_speed_units_and_preserve_plain_labels(self):
+        green, gray, reset = b"\x1b[32m", b"\x1b[90m", b"\x1b[0m"
+        for length, left, right, percent in [
+            ("early", "▍", "░" * 19, 2),
+            ("known", "█" * 10, "░" * 10, 50),
+        ]:
+            with self.subTest(length=length):
+                result = self.install(answers=b"", SLOW=length, TERM="xterm-256color", LANG="C.UTF-8")
+                bar = green + left.encode() + gray + right.encode() + reset
+                self.assertIn(b"[" + bar + f"] {percent:3}%".encode(), result.stderr)
+                self.assertIn(green + ("█" * 20).encode() + reset + b"] 100%", result.stderr)
+                eta = b"00:39" if length == "early" else b"00:01"
+                self.assertIn(b"\x1b[36m512 B/s\x1b[0m  1s  ETA \x1b[33m" + eta + reset, result.stderr)
+                self.assertIn(b"\x1b[36m2.0 KiB/s\x1b[0m", result.stderr)
+                self.assertNotIn(b"\x1b", result.stdout)
+
+    def test_progress_uses_ascii_without_utf8_or_color(self):
+        result = self.install(answers=b"", SLOW="known", TERM="xterm", LC_ALL="C")
+        self.assertIn(b"[\x1b[32m##########\x1b[90m>---------\x1b[0m]  50%", result.stderr)
+        result = self.install(answers=b"", SLOW="known", TERM="xterm", LANG="C.UTF-8", NO_COLOR="1")
+        self.assertIn(b"[##########>---------]  50%", result.stderr)
+        self.assertNotRegex(result.stderr, rb"\x1b\[[0-9;]*m")
 
     def test_redirected_and_noninteractive_downloads_only_log_steps(self):
         for args, answers in [((), None), (("--non-interactive",), b"\n")]:
@@ -376,6 +425,9 @@ os.execvp("sh", sys.argv[1:])
         self.accelerate_meter()
         result = self.install(answers=b"", SLOW="unknown", TERM="xterm-256color")
         self.assertEqual(result.stderr.count(b"GitHub is slow"), 1, result.stderr)
+        self.assertIn(b"[...]", result.stderr)
+        self.assertIn(b"ETA --:--", result.stderr)
+        self.assertNotIn(b"\x1b[90m", result.stderr)
         self.assertIn(b"Keep downloading (default)", result.stderr)
         screen = Screen(80, 24)
         screen.feed(result.stderr)
@@ -388,7 +440,7 @@ os.execvp("sh", sys.argv[1:])
     def test_slow_prompt_preserves_input_while_the_meter_updates(self):
         self.accelerate_meter()
         result = self.install(answers=[(b"[1] >\x1b[0m ", b"2"), (b"  10s", b"\n")],
-                              TERM="xterm", SLOW="resumable", columns=60)
+                              TERM="xterm", SLOW="resumable", columns=60, LANG="C.UTF-8")
         self.assertIn(b"\x1b[33mGitHub is slow\x1b[0m", result.stderr)
         self.assertIn(b"\x1b[36m[2]\x1b[0m gh-proxy.org", result.stderr)
         self.assertIn(b"\x1b[36m[1] >\x1b[0m 2", result.stderr)
@@ -398,7 +450,7 @@ os.execvp("sh", sys.argv[1:])
         visible = screen.text()
         self.assertIn("[1] Keep downloading (default)\n  [2] gh-proxy.org\n  [3] ghproxy.net", visible)
         self.assertIn("512 B / ", visible)
-        self.assertIn("  9s", visible)
+        self.assertIn("  9s  ETA --:--", visible)
         self.assertLess(visible.index("  9s"), visible.index("GitHub is slow"))
         prompt = "Choose a trusted source [1] > 2"
         self.assertTrue(visible.rstrip().endswith(prompt), visible)
@@ -421,6 +473,7 @@ os.execvp("sh", sys.argv[1:])
         screen.feed(result.stderr[:end])
         visible = screen.text().rstrip()
         self.assertLess(visible.index("  9s"), visible.index("GitHub 直连较慢"))
+        self.assertIn("剩余 --:--", visible)
         self.assertTrue(visible.endswith("选择可信源并回车 [1] >"), visible)
         self.assertEqual(screen.y, len(visible.splitlines()) - 1)
         screen.feed(result.stderr[end:])
