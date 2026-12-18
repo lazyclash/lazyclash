@@ -21,7 +21,7 @@ With the core running, you can also use the interface.
 2. Turn on **Terminal Proxy** under **Overview → Proxy Settings**. Until you leave the interface, toggling it again cancels the request. On first use, lazyclash configures integration for your shell.
 3. Press `q` to return to the prompt. If you see **Activation needed**, run the suggested `source` command in **the same shell**.
 
-![Overview with Proxy Settings highlighted. Terminal Proxy is the first switch, independent of System Proxy.](../../../../assets/guides/proxy-en.png)
+![Overview with Proxy Settings highlighted. Terminal Proxy is the first switch, independent of System Proxy.](../../../assets/guides/proxy-en.png)
 
 Over SSH the switch affects the current shell on the remote host. Your local terminal and other SSH sessions keep their own settings. To enable the proxy in new terminals by default, open **Settings → Proxy Settings → Terminal Proxy**, enable the default for new terminals and save.
 

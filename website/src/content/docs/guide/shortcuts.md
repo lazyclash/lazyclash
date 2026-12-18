@@ -41,7 +41,7 @@ To switch nodes, click a node card in a manual group or test latency first and s
 
 Press `2` for **Proxies**. Press `Shift+T` on a manual group of type `Selector`. Wait for results, then press `s` until the sort mode is `ms`. Move to a suitable node with the arrow keys and press `Enter`. Use `f` to find the current selection.
 
-![PROXY group results showing 38 ms for HK 02 and a timeout for SG 01](../../../../assets/guides/shortcuts-en.png)
+![PROXY group results showing 38 ms for HK 02 and a timeout for SG 01](../../../assets/guides/shortcuts-en.png)
 
 ## Status and diagnostics
 

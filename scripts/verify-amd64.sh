@@ -12,10 +12,10 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-mkdir -p "$payload/stable" "$payload/website/public"
+mkdir -p "$payload/stable" "$payload/website/scripts"
 mkdir "$payload/scripts"
 cp scripts/{install.sh,verify-install-linux.sh,shell-startup-pty.py,test_artifacts.py,service-scopes-e2e.py,e2e_instance.py,pty_*.py} "$payload/scripts/"
-cp website/public/install.sh "$payload/website/public/"
+cp website/scripts/install.sh "$payload/website/scripts/"
 other=lazyclash-scopes-$(openssl rand -hex 6)
 export CGO_ENABLED=0
 go build -ldflags "-X github.com/nelvko/lazyclash/internal/app.DefaultService=$other" -o "$payload/lazyclash-other" .

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-for (const lang of ['en', 'zh']) {
+for (const prefix of ['', 'zh/']) {
   for (const path of ['index.html', 'guide/start/index.html']) {
-    const file = `dist/${lang}/${path}`;
+    const file = `dist/${prefix}${path}`;
     const html = readFileSync(file, 'utf8');
     const text = html.replace(/<[^>]+>/g, '');
     assert.ok(text.includes('git clone https://github.com/nelvko/lazyclash.git'), file);

@@ -23,7 +23,7 @@ After saving, the card shows that validation is in progress. If Mihomo rejects t
 
 [Try switching profiles](../../#demo/profile)
 
-![Profiles with Everyday.yaml active on the left and the unvalidated travel profile on the right](../../../../assets/guides/subscriptions-en.png)
+![Profiles with Everyday.yaml active on the left and the unvalidated travel profile on the right](../../../assets/guides/subscriptions-en.png)
 
 | Task | Action |
 | --- | --- |

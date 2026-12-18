@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const download = 'curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh';
+const download = 'curl -fsSL https://nelvko.github.io/lazyclash/zh/install.sh | sh';
+const downloadEn = 'curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh';
 
 const launch = 'lazyclash';
 const zhFlag = ' --lang zh-Hans';
@@ -99,10 +101,23 @@ test('稳定版首页默认显示在线安装，支持独立的包管理器入�
   await expect(hero.getByRole('link', { name: '立即安装' })).toHaveAttribute('href', '#install');
 });
 
-test('安装脚本原样发布，指南支持用键盘切换并单独复制各渠道的安装命令', async ({ page, request }) => {
-  const script = await request.get('./install.sh');
-  expect(script.ok()).toBe(true);
-  expect(await script.body()).toEqual(readFileSync('public/install.sh'));
+test('构建生成两个安装入口，默认提示语言独立于系统语言', async ({ request }) => {
+  for (const [path, locale, message] of [
+    ['./install.sh', 'zh_CN.UTF-8', 'Expected --lang'],
+    ['./zh/install.sh', 'C', '请为 --lang'],
+  ]) {
+    const script = await request.get(path);
+    expect(script.ok()).toBe(true);
+    // An invalid option stops at argument parsing, before any network or installation.
+    const result = spawnSync('sh', ['-s', '--', '--lang', 'invalid'], {
+      input: await script.body(), encoding: 'utf8', env: { LC_ALL: locale, PATH: '/usr/bin:/bin' },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(message);
+  }
+});
+
+test('指南支持用键盘切换并单独复制各渠道的安装命令', async ({ page }) => {
   await page.goto('./zh/guide/start/');
   await page.evaluate(() => {
     navigator.clipboard.writeText = async text => { document.body.dataset.copied = text; };
@@ -111,7 +126,7 @@ test('安装脚本原样发布，指南支持用键盘切换并单独复制各�
   const tab = panel.getByRole('radio', { name: '在线安装' });
   await expect(tab).toBeChecked();
   await expect(panel.locator('.after-install code:visible')).toHaveText('lazyclash --lang zh-Hans');
-  await expect(panel.getByRole('link', { name: '查看安装脚本' })).toHaveAttribute('href', '/lazyclash/install.sh');
+  await expect(panel.getByRole('link', { name: '查看安装脚本' })).toHaveAttribute('href', '/lazyclash/zh/install.sh');
   await panel.getByRole('button', { name: '复制在线安装命令' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', download);
   for (const [name, value] of [['npm', 'npm install -g lazyclash'], ['Homebrew', 'brew install --cask nelvko/tap/lazyclash']]) {
@@ -189,10 +204,10 @@ test('安装区独立于湖景，切换安装方式后所有步骤仍在湖景�
 });
 
 test('双语首页和指南的发行包链接始终在安装方式右侧，窄屏保留可访问名称', async ({ page }) => {
-  for (const path of ['./zh/#install', './en/#install', './zh/guide/start/', './en/guide/start/']) {
+  for (const path of ['./zh/#install', './#install', './zh/guide/start/', './guide/start/']) {
     await page.goto(path);
     await page.evaluate(() => document.fonts.ready);
-    const name = path.includes('/en/') ? 'Download a release' : '下载发行包';
+    const name = path.startsWith('./zh/') ? '下载发行包' : 'Download a release';
     const link = page.locator('.methods').getByRole('link', { name });
     await expect(link).toHaveAttribute('href', 'https://github.com/nelvko/lazyclash/releases');
     await expect(link).toHaveAttribute('title', name);
@@ -213,16 +228,17 @@ test('双语首页和指南的发行包链接始终在安装方式右侧，窄�
 });
 
 test('双语首页和指南共用安装命令，只有指南显示脚本链接、启动命令和 PATH 入口', async ({ page }) => {
-  for (const path of ['./zh/#install', './en/#install', './zh/guide/start/', './en/guide/start/']) {
+  for (const path of ['./zh/#install', './#install', './zh/guide/start/', './guide/start/']) {
     await page.goto(path);
     await page.evaluate(() => {
       navigator.clipboard.writeText = async text => { document.body.dataset.copied = text; };
     });
     const panel = page.locator('.methods .panel:visible');
-    const lang = path.includes('/en/') ? 'en' : 'zh-Hans';
+    const lang = path.startsWith('./zh/') ? 'zh-Hans' : 'en';
+    const install = lang === 'en' ? downloadEn : download;
     await expect(panel.getByRole('radio')).toHaveCount(0);
     const guide = path.includes('/guide/');
-    const commands = guide ? [download, 'lazyclash --lang ' + lang] : [download];
+    const commands = guide ? [install, 'lazyclash --lang ' + lang] : [install];
     await expect(panel.getByRole('button')).toHaveCount(commands.length);
     expect(await panel.locator('code:visible').allTextContents()).toEqual(commands);
     for (const [i, value] of commands.entries()) {
@@ -233,6 +249,7 @@ test('双语首页和指南共用安装命令，只有指南显示脚本链接�
       await expect(panel.locator('a, .online-heading, .after-install')).toHaveCount(0);
       continue;
     }
+    await expect(panel.locator('.script')).toHaveAttribute('href', lang === 'en' ? '/lazyclash/install.sh' : '/lazyclash/zh/install.sh');
     expect(await panel.locator('.script').evaluate(el => el.getBoundingClientRect().bottom <
       el.closest('.online')!.querySelector('.command')!.getBoundingClientRect().top)).toBe(true);
     await panel.locator('.after-install a').click();
@@ -241,13 +258,14 @@ test('双语首页和指南共用安装命令，只有指南显示脚本链接�
 });
 
 test('中英文首页和快速开始页可复制与 README 一致的单行全程加速命令', async ({ page }) => {
-  const mirrorCommand = 'curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/nelvko/lazyclash/HEAD/website/public/install.sh | sh -s -- --mirror https://gh-proxy.org/';
-  for (const file of ['../README.md', '../README.zh-CN.md']) {
+  for (const path of ['./zh/#install', './#install', './zh/guide/start/', './guide/start/']) {
+    const zh = path.startsWith('./zh/');
+    const lang = zh ? 'zh-Hans' : 'en';
+    const mirrorCommand = 'curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/nelvko/lazyclash/HEAD/website/scripts/install.sh | sh -s -- --lang ' + lang + ' --mirror https://gh-proxy.org/';
+    const file = zh ? '../README.zh-CN.md' : '../README.md';
     const lines = readFileSync(file, 'utf8').split(/\r?\n/);
-    expect(lines, file).toContain(download);
+    expect(lines, file).toContain(zh ? download : downloadEn);
     expect(lines, file).toContain(mirrorCommand);
-  }
-  for (const path of ['./zh/#install', './en/#install', './zh/guide/start/', './en/guide/start/']) {
     await page.goto(path);
     await page.setViewportSize({ width: 320, height: 850 });
     await page.evaluate(() => {

@@ -3,8 +3,8 @@ title: Get started
 description: Install lazyclash on Linux, set up Mihomo, import a profile and connect through your first node.
 ---
 
-import InstallCommands from '../../../../components/InstallCommands.astro';
-import { stable } from '../../../../install';
+import InstallCommands from '../../../components/InstallCommands.astro';
+import { stable } from '../../../install';
 
 <div class="demo-intro">
   <a href="../../#demo/start">Try the first run demo</a>
@@ -51,7 +51,7 @@ If the import fails, check that the URL serves Mihomo YAML. A web page or a list
 
 You can also switch from **Overview → Routing Mode**. In `Work ▾ → AUTO ▾ → Singapore 02`, clicking **Work** lets you inspect a different group. Click **AUTO** to search the members of Work, then click a result or press `Enter` to switch. Press `Esc` to cancel. AUTO picks Singapore 02 automatically. Click the **Routing Mode** heading to open that group for testing.
 
-![The English lazyclash Overview with sample traffic and routing data](../../../../assets/overview-en.png)
+![The English lazyclash Overview with sample traffic and routing data](../../../assets/overview-en.png)
 
 You can start or restart Mihomo without enabling lingering. For a systemd user service, Mihomo may stop when your last login session ends. See [Keep running after logout](../background/#keep-running-after-logout).
 
@@ -71,7 +71,7 @@ For more options, see [Set up your terminal or desktop proxy](../proxy/).
 
 The online installer detects your architecture, then downloads and verifies the latest stable release. If your shell cannot find the command, use the full path printed by the installer. The installation paths and PATH instructions below apply to the script.
 
-{stable && <p>The terminal shows the source, bytes received, speed and elapsed time. When the server reports the file size, you’ll see the percentage and, if there’s room, the total size and a progress bar. Each archive download has a 30-minute time limit. The installer stops the transfer sooner if it receives no data for about 20 seconds. Prompts follow your system language. In the default command, replace <code>| sh</code> with <code>| sh -s -- --lang en</code> or <code>| sh -s -- --lang zh-Hans</code> to change the language. For the mirror command, append <code>--lang en</code> or <code>--lang zh-Hans</code>.</p>}
+{stable && <p>The terminal shows the source, bytes received, speed and elapsed time. When the server reports the file size, you’ll see the percentage and, if there’s room, the total size and a progress bar. Each archive download has a 30-minute time limit. The installer stops the transfer sooner if it receives no data for about 20 seconds. Both install commands on this page use English prompts.</p>}
 
 {stable && <p>If a direct GitHub download averages less than 128 KiB/s over 8 seconds, the installer lists the average speed and mirrors below the progress meter. Enter your choice on the last line. The download continues on GitHub while you decide, even if the display pauses in a small terminal or one without cursor controls. To switch, type <code>2</code> or <code>3</code> and press Enter. The prompt is skipped at 90% completion or higher. Set <code>NO_COLOR=1</code> to disable prompt colors.</p>}
 

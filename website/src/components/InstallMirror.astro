@@ -3,11 +3,11 @@ import { mirrorInstaller } from '../install';
 import Command from './Command.astro';
 import { siteText } from '../i18n/site';
 
-const { t } = siteText(Astro.url);
+const { t, cliLang } = siteText(Astro.url);
 ---
 <details class="mirror">
   <summary>{t('下载慢或失败？试试加速安装')}</summary>
-  <Command command={mirrorInstaller} name={t('加速安装')} />
+  <Command command={mirrorInstaller(cliLang)} name={t('加速安装')} />
 </details>
 <style>
   .mirror { margin: .55rem 0 0; border: 0; padding: 0; font-size: .83rem; }

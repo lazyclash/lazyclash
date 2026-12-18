@@ -15,57 +15,54 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
 
-for (const [locale, path] of [['zh-CN', 'zh'], ['zh-TW', 'zh'], ['en-US', 'en'], ['fr-FR', 'en']]) {
+for (const locale of ['zh-CN', 'zh-TW', 'en-US', 'fr-FR']) {
   test.describe(locale, () => {
     test.use({ locale });
-    test('根入口按首选语言跳转，保留查询参数和演示位置', async ({ page }) => {
+    test('根地址直接提供英文内容，中文浏览器首次访问提示切换', async ({ page }) => {
       await page.goto('./?from=link#demo/nodes');
-      await expect(page).toHaveURL('./' + path + '/?from=link#demo/nodes');
+      await expect(page).toHaveURL('./?from=link#demo/nodes');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       await expect(page.locator('.tours')).toHaveAttribute('data-playing', 'nodes');
       await expect(page.locator('link[hreflang="x-default"]')).toHaveAttribute('href', 'https://nelvko.github.io/lazyclash/');
+      await expect(page.locator('.language[data-suggested]')).toHaveCount(locale.startsWith('zh') ? 1 : 0);
+      await page.goto('./');
+      await expect(page.locator('.language[data-suggested]')).toHaveCount(0);
     });
   });
 }
 
-test('手动切换后根入口记住语言，打开另一种语言的链接不改变偏好', async ({ page }) => {
+test('手动选择保留语言偏好，直接访问始终使用地址对应的语言', async ({ page }) => {
   await page.goto('./zh/guide/start/');
   await page.getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL('./en/guide/start/');
+  await expect(page).toHaveURL('./guide/start/');
   await page.goto('./zh/#demo');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await page.goto('./');
-  await expect(page).toHaveURL('./en/');
+  await expect(page.locator('.language[data-suggested]')).toHaveCount(0);
   await page.getByRole('link', { name: '简体中文' }).click();
   await expect(page).toHaveURL('./zh/');
-  await page.goto('./en/guide/start/');
+  await page.goto('./guide/start/');
   await expect(page.locator('h1')).toHaveText('Get started');
   await page.goto('./');
-  await expect(page).toHaveURL('./zh/');
+  await expect(page).toHaveURL('./');
+  await expect(page.locator('.language[data-suggested]')).toBeVisible();
 });
 
-test('浏览器禁止存储时仍可自动选择语言和手动切换', async ({ page }) => {
+test('浏览器禁止存储时仍可切换语言', async ({ page }) => {
   await page.addInitScript(() => {
     for (const name of ['localStorage', 'sessionStorage']) {
       Object.defineProperty(window, name, { get() { throw new DOMException('Disabled', 'SecurityError'); } });
     }
   });
   await page.goto('./');
+  await page.getByRole('link', { name: '简体中文' }).click();
   await expect(page).toHaveURL('./zh/');
   await page.getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL('./en/');
-});
-
-test('旧中文指南链接保留章节，不受已选英文影响', async ({ page }) => {
-  await page.goto('./zh/');
-  await page.getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL('./en/');
-  await page.goto('./guide/start/?from=bookmark#安装内核');
-  await expect(page).toHaveURL('./zh/guide/start/?from=bookmark#安装内核');
-  await expect(page.locator('#安装内核')).toBeInViewport();
+  await expect(page).toHaveURL('./');
 });
 
 test('中英文首页在窄屏和布局切换点保留导航，窄屏按需展开四个任务', async ({ page }) => {
-  for (const path of ['./zh/', './en/']) {
+  for (const path of ['./zh/', './']) {
     await page.goto(path);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator('.topbar [href="#install"], .topbar [href="#demo"]')).toHaveCount(0);
@@ -87,7 +84,7 @@ test('中英文首页在窄屏和布局切换点保留导航，窄屏按需展�
         };
       });
       await expect(page.locator('.topbar .guide-link')).toHaveText(
-        path === './en/' ? 'Docs' : '文档', { useInnerText: true },
+        path === './' ? 'Docs' : '文档', { useInnerText: true },
       );
       expect(layout.navTargets, path + width).toBe(true);
       expect(layout.footerRows, path + width).toBe(width <= 512 ? 2 : 1);
@@ -106,7 +103,7 @@ test('中英文首页在窄屏和布局切换点保留导航，窄屏按需展�
 });
 
 test('英文首屏为完整标题和操作按钮预留空间，终端底栏保持可见', async ({ page }) => {
-  await page.goto('./en/');
+  await page.goto('./');
   await page.evaluate(() => document.fonts.ready);
   await page.locator('.hero .secondary').click();
   for (const width of [992, 1024, 1153, 1184, 1280, 1440]) {
@@ -129,7 +126,7 @@ test('英文首屏为完整标题和操作按钮预留空间，终端底栏保�
 
 test('侧栏焦点箭头紧随中英文标签的实际宽度，保持在文字左侧', async ({ page }) => {
   await page.setViewportSize({ width: 992, height: 900 });
-  for (const path of ['./zh/', './en/']) {
+  for (const path of ['./zh/', './']) {
     await page.goto(path);
     await page.evaluate(() => document.fonts.ready);
     await page.locator('#demo').focus();
@@ -153,14 +150,23 @@ test('侧栏焦点箭头紧随中英文标签的实际宽度，保持在文字�
   }
 });
 
+test('站点地图只列出英文根路径和中文前缀下的首页与指南', async ({ request }) => {
+  const sitemap = await request.get('./sitemap-0.xml');
+  expect(sitemap.ok()).toBe(true);
+  const urls = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
+  const site = 'https://nelvko.github.io/lazyclash/';
+  const paths = ['', ...guides.map(slug => 'guide/' + slug + '/')];
+  expect(urls.sort()).toEqual(paths.flatMap(path => [site + path, site + 'zh/' + path]).sort());
+});
+
 test('中英文首页与七篇指南互相链接，所有章节都有匹配的语言锚点', async ({ page }) => {
   const pairs: Record<string, string> = {};
   for (const path of ['', ...guides.map(slug => 'guide/' + slug + '/')]) {
     const headings: string[][] = [];
-    for (const root of ['zh/', 'en/']) {
+    for (const root of ['zh/', '']) {
       const response = await page.goto('./' + root + path);
       expect(response?.status()).toBe(200);
-      const english = root === 'en/';
+      const english = root === '';
       const lang = english ? 'en' : 'zh-CN';
       const other = english ? 'zh-CN' : 'en';
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
@@ -174,7 +180,7 @@ test('中英文首页与七篇指南互相链接，所有章节都有匹配的�
       const url = 'https://nelvko.github.io/lazyclash/' + root + path;
       await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', url);
       await expect(page.locator('link[hreflang="' + lang + '"]')).toHaveAttribute('href', url);
-      const target = '/lazyclash/' + (english ? 'zh/' : 'en/') + path;
+      const target = '/lazyclash/' + (english ? 'zh/' : '') + path;
       await expect(page.locator('a[data-site-language]:visible')).toHaveAttribute('hreflang', other);
       expect(await page.locator('a[data-site-language]:visible').evaluate(a => (a as HTMLAnchorElement).pathname)).toEqual(target);
       await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://nelvko.github.io/lazyclash/' + root + 'share.png');
@@ -196,7 +202,7 @@ test('跨语言切换保留章节、演示任务与主题', async ({ page }) => 
   await page.goto('./zh/guide/start/#安装内核');
   await page.getByRole('button', { name: '切换到浅色模式' }).click();
   await page.getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL(/\/en\/guide\/start\/#install-the-core$/);
+  await expect(page).toHaveURL(/\/lazyclash\/guide\/start\/#install-the-core$/);
   await expect(page.locator('#install-the-core')).toBeInViewport();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.locator('a[href$="#demo/nodes"]').click();
@@ -208,21 +214,21 @@ test('跨语言切换保留章节、演示任务与主题', async ({ page }) => 
   await page.keyboard.press('7');
   await page.locator('[data-setting="language"]').click();
   await page.getByRole('button', { name: 'English' }).click();
-  await expect(page).toHaveURL(/\/en\/#demo\/7$/);
+  await expect(page).toHaveURL(/\/lazyclash\/#demo\/7$/);
   await expect(page.locator('[data-setting="language"]')).toContainText('English');
   await expect(page.locator('[data-setting="theme"]')).toContainText('Light');
 });
 
 test('从快速开始进入测速，切换语言后可返回对应的第 4 步', async ({ page }) => {
   await page.clock.install();
-  for (const [from, to, section] of [['en/', 'zh/', '启动并选择节点'], ['zh/', 'en/', 'start-and-select-a-node']]) {
+  for (const [from, to, section] of [['', 'zh/', '启动并选择节点'], ['zh/', '', 'start-and-select-a-node']]) {
     await page.goto('./' + from + 'guide/start/');
     await page.locator('a[href$="#demo/nodes"]').click();
     await page.locator('.topbar [data-site-language]').click();
-    await expect(page.locator('.tour-caption')).toContainText(to === 'en/' ? 'Open Proxies' : '打开「代理」');
+    await expect(page.locator('.tour-caption')).toContainText(to === '' ? 'Open Proxies' : '打开「代理」');
     await page.clock.runFor(12000);
     const guide = page.locator('[data-guide]');
-    await expect(guide).toHaveAccessibleName(to === 'en/' ? /Step 4/ : '返回快速开始 · 第 4 步');
+    await expect(guide).toHaveAccessibleName(to === '' ? /Step 4/ : '返回快速开始 · 第 4 步');
     await guide.click();
     expect(new URL(page.url()).pathname).toBe('/lazyclash/' + to + 'guide/start/');
     await expect(page.locator('h2[id="' + section + '"]')).toBeInViewport();
@@ -232,9 +238,9 @@ test('从快速开始进入测速，切换语言后可返回对应的第 4 步',
 test('切换语言后提供对应的安装命令、复制反馈和指南链接', async ({ page }) => {
   await page.goto('./zh/#install');
   await page.getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL(/\/en\/#install$/);
+  await expect(page).toHaveURL(/\/lazyclash\/#install$/);
   const install = page.locator('#install');
-  await expect(install).not.toContainText(/first stable release|opens after|--lang/i);
+  await expect(install).not.toContainText(/first stable release|opens after/i);
   await expect(install.locator('dt')).toHaveText(['Linux', 'Windows', 'macOS']);
   await expect(install.locator('dd')).toHaveText(['amd64 / arm64', 'Coming soon', 'Coming soon']);
   await expect(page.locator('.hero')).not.toContainText(/Windows|macOS|coming soon/i);
@@ -259,13 +265,13 @@ test('切换语言后提供对应的安装命令、复制反馈和指南链接',
   expect(await page.locator('.methods').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(page.locator('.expressive-code .copy button').first()).toHaveAttribute('title', 'Copy to clipboard');
   await page.getByRole('link', { name: 'lazyclash home' }).click();
-  await expect(page).toHaveURL(/\/lazyclash\/en\/$/);
+  await expect(page).toHaveURL(/\/lazyclash\/$/);
 });
 
 test('Pagefind 按当前语言检索，并将常见问题排在匹配的指南中', async ({ page }) => {
   for (const [path, query, guide] of [
     ['zh/', '端口被占用', 'proxy'], ['zh/', '连不上', 'troubleshoot'], ['zh/', '代理不生效', 'proxy'],
-    ['en/', 'port is in use', 'proxy'], ['en/', 'trace a connection', 'troubleshoot'],
+    ['', 'port is in use', 'proxy'], ['', 'trace a connection', 'troubleshoot'],
   ]) {
     await page.goto('./' + path + 'guide/start/');
     await page.locator('site-search [data-open-modal]').click();
@@ -279,8 +285,8 @@ test('Pagefind 按当前语言检索，并将常见问题排在匹配的指南�
 });
 
 test('常用说法优先直达相关章节，清空输入后移除推荐', async ({ page }) => {
-  for (const lang of ['zh/', 'en/']) {
-    const english = lang === 'en/';
+  for (const lang of ['zh/', '']) {
+    const english = lang === '';
     await page.goto('./' + lang + 'guide/start/');
     await page.locator('site-search [data-open-modal]').click();
     const dialog = page.getByRole('dialog');
@@ -314,7 +320,7 @@ test('常用说法优先直达相关章节，清空输入后移除推荐', async
 test('自然问句全文无结果时用关键词重试，保留输入和语言', async ({ page }) => {
   for (const [path, query, keyword, guide] of [
     ['zh/', '请问我该怎么查询我的虚拟网卡呢？', '虚拟网卡', 'permissions'],
-    ['en/', 'How do I check my subscription usage?', 'subscription usage', 'subscriptions'],
+    ['', 'How do I check my subscription usage?', 'subscription usage', 'subscriptions'],
   ]) {
     await page.goto('./' + path + 'guide/start/');
     await page.locator('site-search [data-open-modal]').click();
@@ -333,7 +339,7 @@ test('自然问句全文无结果时用关键词重试，保留输入和语言',
 });
 
 test('英文概览卡片标题和代理设置入口与终端一致', async ({ page }) => {
-  await page.goto('./en/#demo');
+  await page.goto('./#demo');
   await page.locator('#demo').press('1');
   for (const title of ['Proxy Settings', 'Routing Mode', 'Live Traffic']) {
     const card = page.getByRole('region', { name: title, exact: true });
@@ -344,7 +350,7 @@ test('英文概览卡片标题和代理设置入口与终端一致', async ({ pa
 });
 
 test('英文代理设置和内核管理的设置项与弹窗名称一致', async ({ page }) => {
-  await page.goto('./en/#demo');
+  await page.goto('./#demo');
   await page.locator('#demo').press('7');
   const settings = page.locator('[data-pane="7"]');
   const access = settings.locator('article').filter({ hasText: 'Proxy Settings' });
@@ -361,7 +367,7 @@ test('英文代理设置和内核管理的设置项与弹窗名称一致', async
 });
 
 test('英文内核配置的三个页签沿用 Mihomo 设置名称', async ({ page }) => {
-  await page.goto('./en/#demo');
+  await page.goto('./#demo');
   await page.locator('#demo').press('7');
   const core = page.locator('[data-pane="7"] article').filter({ hasText: 'Core Settings' });
   for (const [tab, labels] of [
@@ -377,7 +383,7 @@ test('英文内核配置的三个页签沿用 Mihomo 设置名称', async ({ pag
 
 test('英文五个演示支持纯键盘接续、查看指南和退出', async ({ page }) => {
   await page.clock.install();
-  await page.goto('./en/#demo/start');
+  await page.goto('./#demo/start');
   const next = page.locator('[data-next]');
   const guide = page.locator('[data-guide]');
   const result = page.locator('.tour-result');
@@ -395,7 +401,7 @@ test('英文五个演示支持纯键盘接续、查看指南和退出', async ({
     await expect(next).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(guide).toBeFocused();
-    await expect(guide).toHaveAttribute('href', '/lazyclash/en/guide/' + target);
+    await expect(guide).toHaveAttribute('href', '/lazyclash/guide/' + target);
     await page.keyboard.press('Shift+Tab');
     await expect(next).toBeFocused();
     if (summary.includes('Singapore')) break;
@@ -414,7 +420,7 @@ test('英文五个演示支持纯键盘接续、查看指南和退出', async ({
 
 test('分享图和中英文 404 页面在项目子路径下可用', async ({ page, request }) => {
   const cards = new Set<string>();
-  for (const root of ['zh/', 'en/']) {
+  for (const root of ['zh/', '']) {
     const response = await request.get('./' + root + 'share.png');
     expect(response.headers()['content-type']).toContain('image/png');
     const png = await response.body();
@@ -423,7 +429,7 @@ test('分享图和中英文 404 页面在项目子路径下可用', async ({ pag
     const missing = await page.goto('./' + root + 'missing/page/');
     expect(missing?.status()).toBe(404);
     await expectTabIcon(page);
-    await expect(page.locator('h1:visible')).toContainText(root === 'en/' ? 'Page not found' : '找不到这个页面');
+    await expect(page.locator('h1:visible')).toContainText(root === '' ? 'Page not found' : '找不到这个页面');
     await expect(page.locator('img[src$="/lake.png"]')).toHaveJSProperty('naturalWidth', 1200);
     await page.locator('.primary:visible').click();
     expect(new URL(page.url()).pathname).toBe('/lazyclash/' + root);
@@ -437,7 +443,7 @@ test.describe('英文窄屏', () => {
   test('长英文结果为右侧工具留出实际宽度，播放结束后仍可放大', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.clock.install();
-    await page.goto('./en/#demo/start');
+    await page.goto('./#demo/start');
     await page.clock.runFor(18500);
     for (const width of [320, 375, 390, 393, 430, 480]) {
       await page.setViewportSize({ width, height: 844 });
@@ -449,7 +455,7 @@ test.describe('英文窄屏', () => {
   });
 
   test('手机文档无需展开菜单即可切换语言', async ({ page }) => {
-    await page.goto('./en/guide/proxy/#current-shell');
+    await page.goto('./guide/proxy/#current-shell');
     const link = page.getByRole('link', { name: '简体中文' });
     await expect(link).toBeInViewport({ ratio: 1 });
     await link.tap();
@@ -459,7 +465,7 @@ test.describe('英文窄屏', () => {
 
   test('七个演示页面、结果和安装区在手机上可操作', async ({ page }) => {
     await page.clock.install();
-    await page.goto('./en/#demo');
+    await page.goto('./#demo');
     for (const width of [320, 390, 600, 768]) {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
       await page.locator('#demo').focus();
@@ -478,7 +484,7 @@ test.describe('英文窄屏', () => {
       const controls = await result.locator('a, button').evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
       expect(Math.max(...controls) - Math.min(...controls), String(width)).toBeLessThan(4);
       await result.locator('[data-dismiss]').tap();
-      await page.goto('./en/#install');
+      await page.goto('./#install');
       await expect(page.locator('#install')).toBeInViewport({ ratio: .99 });
     }
   });
@@ -489,10 +495,9 @@ test.describe('英文无脚本预览', () => {
   test('语言链接、终端截图和源码说明无需脚本', async ({ page }) => {
     await page.goto('./');
     await expect(page.getByRole('link', { name: '简体中文' })).toHaveAttribute('href', '/lazyclash/zh/');
-    await page.getByRole('link', { name: 'English' }).click();
     await expect(page.locator('.preview')).toHaveAttribute('src', /overview-en\./);
     await expect(page.locator('.preview')).toBeVisible();
-    await expect(page.locator('#install')).not.toContainText('--lang');
+    await expect(page.locator('#install code:visible')).not.toContainText('--lang');
     await expect(page.locator('#install code:visible')).toHaveCount(1);
     await page.locator('.guide-link').click();
     await expect(page.locator('h1')).toHaveText('Get started');
@@ -512,7 +517,7 @@ test('切换语言保留手动演示的页面、订阅、节点和模式，重�
   await demo.locator('button[data-mode="global"]:visible').click();
   await page.keyboard.press('4');
   await page.locator('.topbar [data-site-language]').click();
-  await expect(page).toHaveURL(/en\/#demo$/);
+  await expect(page).toHaveURL(/\/lazyclash\/#demo$/);
   await expect(demo.locator('.terminal')).toHaveAttribute('data-page', '4');
   await expect(demo).toHaveAttribute('data-profile', '1');
   await expect(demo).toHaveAttribute('data-mode', 'global');

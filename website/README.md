@@ -12,17 +12,16 @@ npm ci
 npm run dev
 ```
 
-本地预览可打开[自动选择语言的入口](http://127.0.0.1:4321/lazyclash/)、[中文首页](http://127.0.0.1:4321/lazyclash/zh/)或[英文首页](http://127.0.0.1:4321/lazyclash/en/)。中英文首页共用 [Home.astro](src/components/Home.astro)。指南面向使用者，内容以[仓库文档](../docs/)为准，修改产品行为时请一并核对。
+本地预览可打开[英文首页](http://127.0.0.1:4321/lazyclash/)或[中文首页](http://127.0.0.1:4321/lazyclash/zh/)。中英文首页共用 [Home.astro](src/components/Home.astro)。指南面向使用者，内容以[仓库文档](../docs/)为准，修改产品行为时请一并核对。
 
 ## 中英文
 
-- [根入口](src/pages/index.astro) `/lazyclash/` 优先使用上次手动选择的语言。没有偏好时，浏览器首选语言为中文（`zh` 或 `zh-*`）就进入简体中文，其余进入英文。跳转保留查询参数和锚点。禁用 JavaScript 时可手动选择。
-- 中文页面位于 `/lazyclash/zh/`，英文页面位于 `/lazyclash/en/`。两份 README 和站内链接都指定语言。直接访问这些页面不会触发自动切换，也不会改写偏好。[旧中文指南链接](src/pages/guide/%5Bslug%5D.astro)转到对应的中文页面。
-- 首页和文档使用同一个[语言切换链接](src/components/LanguageSwitch.astro)。从这里或演示设置手动切换时，网站将语言写入本地存储，并保留主题。禁用存储时，切换仍然有效，下次访问根入口时重新按浏览器语言选择。[位置恢复脚本](src/scripts/language.ts)根据当前阅读的章节更新链接，在同一标签页内通过 sessionStorage 临时传递章节内的阅读比例。两种语言排版不同，恢复位置为近似值。存储不可用时仍可跳至对应标题。[语言切换状态](src/scripts/language-state.ts)只传递安装方式、演示页、示例订阅与节点的索引、模式和开关状态，以及测速任务是否来自快速开始。目标页读取一次，15 秒后失效。不会保存搜索或输入内容。演示任务从第一步重播，普通刷新仍使用默认示例。
+- [英文首页](src/pages/index.astro)使用 `/lazyclash/`，中文首页使用 `/lazyclash/zh/`。地址决定页面语言。中文浏览器首次打开英文首页时，导航栏会突出显示中文入口。手动选择语言后，网站会记住偏好，访问链接时不会自动跳转。
+- 首页和文档使用同一个[语言切换链接](src/components/LanguageSwitch.astro)。禁用存储时仍可切换语言。[位置恢复脚本](src/scripts/language.ts)根据当前阅读的章节更新链接，在同一标签页内通过 sessionStorage 临时传递章节内的阅读比例。两种语言排版不同，恢复位置为近似值。存储不可用时仍可跳至对应标题。[语言切换状态](src/scripts/language-state.ts)只传递安装方式、演示页、示例订阅与节点的索引、模式和开关状态，以及测速任务是否来自快速开始。目标页读取一次，15 秒后失效。不会保存搜索或输入内容。演示任务从第一步重播，普通刷新仍使用默认示例。
 - [页面文案](src/i18n/site.ts)和[演示文案](src/i18n/demo.ts)以中文原文为键。演示的静态文本与浏览器里的交互共用词表，按键、路由参数及命令保持各自的含义。网站使用 `zh-CN` 和 `en`，命令行对应 `--lang zh-Hans` 和 `--lang en`。
-- 两套指南分别放在 [zh/guide](src/content/docs/zh/guide/) 和 [en/guide](src/content/docs/en/guide/)，文件名保持一致。新增指南时在 [astro.config.mjs](astro.config.mjs) 登记侧栏。增删或重命名章节时同步更新[锚点对应表](src/i18n/locale.ts)。[双语测试](tests/i18n.spec.ts)会比对每对页面的二级、三级标题，并检查 Pagefind 检索结果。
+- 两套指南分别放在 [zh/guide](src/content/docs/zh/guide/) 和 [guide](src/content/docs/guide/)，文件名保持一致。新增指南时在 [astro.config.mjs](astro.config.mjs) 登记侧栏。增删或重命名章节时同步更新[锚点对应表](src/i18n/locale.ts)。[双语测试](tests/i18n.spec.ts)会比对每对页面的二级、三级标题，并检查 Pagefind 检索结果。
 - 指南和无脚本预览共用各自语言的截图。[中文截图](../docs/images/overview.png)和[英文截图](src/assets/overview-en.png)均来自 160×49 的 PTY。使用 `traffic-pty.py` 的内存后端和概览的 `desktop` 场景采集 60 秒流量，不读取真实配置。英文样例订阅名用 `Everyday.yaml`，节点名用 `Singapore 02`。
-- 首页和指南按语言引用 1200 × 630 的分享图。更新睡猫、字标、介绍文案或 PTY 截图后，启动本地预览，在 `website/` 运行 `node scripts/share-cards.mjs`。如使用本机 Chrome，可设置 `PLAYWRIGHT_CHANNEL=chrome`。脚本默认读取 `http://127.0.0.1:4321/lazyclash/`，也可把带结尾斜杠的预览地址作为第一个参数。检查并保留生成的 `public/zh/share.png` 和 `public/en/share.png`。404 页单独使用构建时绘制的湖景。
+- 首页和指南按语言引用 1200 × 630 的分享图。更新睡猫、字标、介绍文案或 PTY 截图后，启动本地预览，在 `website/` 运行 `node scripts/share-cards.mjs`。如使用本机 Chrome，可设置 `PLAYWRIGHT_CHANNEL=chrome`。脚本默认读取 `http://127.0.0.1:4321/lazyclash/`，也可把带结尾斜杠的预览地址作为第一个参数。检查并保留生成的 `public/zh/share.png` 和 `public/share.png`。404 页单独使用构建时绘制的湖景。
 
 ## 首页结构
 
@@ -42,7 +41,7 @@ npm run dev
 
 [首页安装区](http://127.0.0.1:4321/lazyclash/zh/#install)和[快速开始指南](src/content/docs/zh/guide/start.mdx)共用[安装方式和发布页链接](src/components/InstallCommands.astro)。禁用 JavaScript 后仍可查看全部命令并手动复制。
 
-首个稳定版公开前，默认只显示源码安装。用 `LAZYCLASH_STABLE=true npm run build` 预览稳定版下载入口。确认 GitHub Latest 的在线安装通过后，将仓库 Actions 变量 `LAZYCLASH_STABLE` 设为 `true`，重新部署 Pages。首屏的安装按钮跳转到首页安装区。安装命令下方依次列出安装内核、导入订阅、启动并选节点的指南和首次使用演示。首页和快速开始指南共用[同一条在线安装命令](src/install.ts)，无需选择账号。首页默认只显示当前安装方式的复制按钮，展开备用入口后可单独复制加速安装命令。快速开始分五步引导到使用 curl 验证代理，安装位置、PATH 和离线安装说明放在文末。指南保留脚本链接，[启动命令](src/components/InstallLaunch.astro)按页面语言带上 `--lang zh-Hans` 或 `--lang en`。
+首个稳定版公开前，默认只显示源码安装。用 `LAZYCLASH_STABLE=true npm run build` 预览稳定版下载入口。确认 GitHub Latest 的在线安装通过后，将仓库 Actions 变量 `LAZYCLASH_STABLE` 设为 `true`，重新部署 Pages。首屏的安装按钮跳转到首页安装区。安装命令下方依次列出安装内核、导入订阅、启动并选节点的指南和首次使用演示。首页和快速开始指南共用[按页面语言生成的在线安装命令](src/components/InstallCommands.astro)，无需选择账号。首页默认只显示当前安装方式的复制按钮，展开备用入口后可单独复制加速安装命令。快速开始分五步引导到使用 curl 验证代理，安装位置、PATH 和离线安装说明放在文末。指南保留脚本链接，[启动命令](src/components/InstallLaunch.astro)按页面语言带上 `--lang zh-Hans` 或 `--lang en`。
 
 首页安装区和快速开始注明 Linux 支持 amd64 与 arm64，Windows 和 macOS 即将支持。平台提示不出现在首屏或安装方式标签中。npm 和 Homebrew 分别受 Actions 仓库变量 `LAZYCLASH_NPM` 和 `LAZYCLASH_HOMEBREW` 控制。对应渠道在 amd64、arm64 上均通过公开安装验收后，才将其设为 `true` 并重新部署 Pages。只设置 `LAZYCLASH_STABLE=true` 时两个入口均隐藏。
 
@@ -52,9 +51,9 @@ npm run dev
 
 稳定版首页和指南默认选中「在线安装」，在其与「源码」之间按开关列出 npm 和 Homebrew。「下载发行包」链接位于同一行右侧，空间不足时显示下载图标。指南中在线安装方式可分别复制安装和启动命令。源码方式使用 `make build`，需要 Git、Go 1.26 或更高版本、Python 3 和 Make。命令和复制按钮由 [Command](src/components/Command.astro) 提供。
 
-[在线安装器](public/install.sh) 随网站发布到 `/lazyclash/install.sh`。它读取最新稳定版的 `version.txt`，按版本和架构下载并核对归档，再以非交互方式运行包内的[安装脚本](../scripts/install.sh)。首次请求默认直连。连接失败后可在终端重试、选择 gh-proxy.org 或 ghproxy.net、输入自定义 HTTPS 前缀或退出。选择只对本次安装生效。脚本优先从 GitHub 读取校验值。若直连失败且已选择加速站，校验值可能也来自该站，此时须信任该站。证书验证失败、文件不存在和校验失败均直接退出。
+构建时，[安装入口](src/pages/%5B...locale%5D/install.sh.ts)从同一份[在线安装脚本](scripts/install.sh)生成英文版 `/lazyclash/install.sh` 和中文版 `/lazyclash/zh/install.sh`。显式传入 `--lang` 可覆盖默认语言。它读取最新稳定版的 `version.txt`，按版本和架构下载并核对归档，再以非交互方式运行包内的[安装脚本](../scripts/install.sh)。首次请求默认直连。连接失败后可在终端重试、选择 gh-proxy.org 或 ghproxy.net、输入自定义 HTTPS 前缀或退出。选择只对本次安装生效。脚本优先从 GitHub 读取校验值。若直连失败且已选择加速站，校验值可能也来自该站，此时须信任该站。证书验证失败、文件不存在和校验失败均直接退出。
 
-稳定版首页和快速开始页共用折叠的[加速安装入口](src/components/InstallMirror.astro)。默认命令从官网下载脚本。加速命令与仓库 README 一致，通过 gh-proxy.org 下载默认分支的安装脚本，再用 `--mirror` 指定同一站点下载发行包。两条命令都在 [install.ts](src/install.ts) 中维护。验证流程见[客户端发行包](../docs/verification.md#客户端发行包)。
+稳定版首页和快速开始页共用折叠的[加速安装入口](src/components/InstallMirror.astro)。默认命令从官网下载脚本。加速命令与仓库 README 一致，通过 gh-proxy.org 下载默认分支的安装脚本。[加速命令](src/install.ts)用 `--lang` 指定提示语言，用 `--mirror` 指定同一站点下载发行包。验证流程见[客户端发行包](../docs/verification.md#客户端发行包)。
 
 ## 交互演示
 
@@ -119,7 +118,7 @@ npm run preview
 
 浏览器测试会重新构建网站，使用本机的 4332 端口检查双语首屏、演示接续和接管、湖边场景、安装命令、文档搜索、语言与主题切换、分享图、404 和移动布局。已有 Google Chrome 时可直接运行 `PLAYWRIGHT_CHANNEL=chrome npm test`。使用 Playwright 管理的 Chromium 时，先执行 `npx playwright install chromium`，再执行 `npm test`。
 
-浏览器测试启用全部四种安装方式，检查它们的切换、命令展示和复制，不执行安装命令。
+浏览器测试启用全部四种安装方式，检查它们的切换、命令展示和复制。测试通过无效参数验证两个入口的提示语言，在下载和安装前退出。
 
 ## 部署到 GitHub Pages
 

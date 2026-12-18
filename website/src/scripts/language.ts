@@ -7,6 +7,19 @@ const landmarks = [...document.querySelectorAll<HTMLElement>(
 )];
 const readingKey = 'lazyclash-language-position';
 
+// Keep the requested URL. Offer Chinese in the existing navigation control.
+const chinese = document.querySelector<HTMLElement>('.home [data-site-language="zh-CN"]');
+if (chinese) {
+  try {
+    const choice = localStorage.getItem('lazyclash-language');
+    const firstVisit = !choice && !localStorage.getItem('lazyclash-language-hint');
+    if (choice === 'zh-CN' || (firstVisit && /^zh(-|$)/i.test(navigator.language))) {
+      chinese.dataset.suggested = '';
+      if (firstVisit) localStorage.setItem('lazyclash-language-hint', 'shown');
+    }
+  } catch { /* The language link always works without storage. */ }
+}
+
 function fragment() {
   try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; }
 }

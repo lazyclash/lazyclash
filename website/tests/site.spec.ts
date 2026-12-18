@@ -17,7 +17,7 @@ test('未选择配色时跟随系统，手动选择后跨页面保留偏好', as
   await page.emulateMedia({ colorScheme: 'light' });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(root).toHaveAttribute('data-theme', 'light');
-  await page.goto('./en/guide/start/');
+  await page.goto('./guide/start/');
   await expect(root).toHaveAttribute('data-theme', 'light');
 });
 
@@ -123,7 +123,7 @@ test.describe('触屏睡猫', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('轻触和键盘均可摆尾，减少动态效果时隐藏按钮', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.goto('./en/');
+    await page.goto('./');
     const cat = page.getByRole('button', { name: 'Pat the sleeping cat' });
     const mascot = page.locator('.mascot');
     await cat.tap();
@@ -1526,7 +1526,7 @@ test('湖边场景按像素绘制，日月切换主题，点猫或复制命令�
 
 test('键盘从安装步骤进入湖景，可切换昼夜、摸猫并继续到页脚', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('./en/#install');
+  await page.goto('./#install');
   const sky = page.getByRole('button', { name: 'Switch day and night by the lake' });
   const cat = page.getByRole('button', { name: 'Pet the cat' });
   await page.locator('#install .steps a').last().focus();

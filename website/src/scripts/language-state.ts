@@ -31,7 +31,7 @@ function snapshot(href: URL) {
 
 export function saveLanguageState(url: string) {
   const href = new URL(url, location.href);
-  // Only an explicit switch changes the preference for future visits to the root.
+  // Only a manual switch sets the preferred language.
   try { localStorage.setItem('lazyclash-language', localeOf(href)); } catch {}
   try {
     sessionStorage.setItem(key, JSON.stringify({ href: href.href, time: Date.now(), state: snapshot(href) }));

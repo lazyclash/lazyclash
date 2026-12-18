@@ -2,7 +2,7 @@
 
 Linux 提供两种独立实例：普通用户使用 user scope，root 使用 system scope。`sudo lazyclash` 选择 root 实例，不复制或切换原用户配置。普通用户授权当前 UID 的 TUN，root 明确确认整机 TUN。同一网络命名空间内管理权独占。范围与权限见 [服务 scope](service-scopes.md)。项目未发行，不增加旧 unit、manifest、目录布局或命令的兼容层。
 
-lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package` 通过 [GoReleaser](../.goreleaser.yaml) 生成 Linux amd64/arm64 快照归档和 SHA256SUMS。正式发行使用同一配置，将完整 Git 标签注入 `internal/buildinfo.Version`。`buildinfo` 统一处理发行标签校验和客户端稳定版比较。开发版展示使用 `DisplayVersion()`，从 Go 嵌入的 Git 元数据读取提交号和工作区修改标记。升级、TUN 校验和订阅请求使用纯版本号。[在线安装器](../website/public/install.sh) 下载并校验指定版本的归档，再调用包内的[用户安装脚本](../scripts/install.sh)。归档还包含客户端和独立 README。Cobra 子命令集中在 `internal/cli`。
+lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package` 通过 [GoReleaser](../.goreleaser.yaml) 生成 Linux amd64/arm64 快照归档和 SHA256SUMS。正式发行使用同一配置，将完整 Git 标签注入 `internal/buildinfo.Version`。`buildinfo` 统一处理发行标签校验和客户端稳定版比较。开发版展示使用 `DisplayVersion()`，从 Go 嵌入的 Git 元数据读取提交号和工作区修改标记。升级、TUN 校验和订阅请求使用纯版本号。[在线安装器](../website/scripts/install.sh) 下载并校验指定版本的归档，再调用包内的[用户安装脚本](../scripts/install.sh)。归档还包含客户端和独立 README。Cobra 子命令集中在 `internal/cli`。
 
 ```text
 main.go                  程序入口与退出码

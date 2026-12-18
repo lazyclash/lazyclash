@@ -120,7 +120,7 @@ test('手动离开原锚点后切换语言，按当前章节的阅读比例恢�
     scrollBy(0, (top('安装位置与-path') + top('升级客户端')) / 2);
   });
   await page.locator('header [data-site-language]').click();
-  await expect(page).toHaveURL(/\/en\/guide\/start\/#install-location-and-path$/);
+  await expect(page).toHaveURL(/\/lazyclash\/guide\/start\/#install-location-and-path$/);
   await expect.poll(() => page.evaluate(() => {
     const top = (id: string) => document.getElementById(id)!.getBoundingClientRect().top;
     return Math.abs(top('install-location-and-path') + top('update-the-client'));
@@ -128,7 +128,7 @@ test('手动离开原锚点后切换语言，按当前章节的阅读比例恢�
   await page.goto('./zh/#demo');
   await page.locator('#install').evaluate(el => el.scrollIntoView());
   await page.locator('header [data-site-language]').click();
-  await expect(page).toHaveURL(/\/en\/#install$/);
+  await expect(page).toHaveURL(/\/lazyclash\/#install$/);
 });
 
 test('湖边换色先恢复安装区的对比度，天空继续经过黄昏', async ({ page }) => {

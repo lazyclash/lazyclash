@@ -10,14 +10,14 @@ interface Props {
 }
 
 const { method, launch } = Astro.props;
-const { t, guide } = siteText(Astro.url);
+const { t, guide, base } = siteText(Astro.url);
 ---
 <div class:list={['launch', { online: method.script }]}>
   {method.note && <p>{method.note}</p>}
   {method.script && (
     <div class="online-heading">
       <strong>{t('在终端中运行')}</strong>
-      <a class="script" href={import.meta.env.BASE_URL + 'install.sh'} target="_blank" rel="noopener noreferrer">
+      <a class="script" href={base + 'install.sh'} target="_blank" rel="noopener noreferrer">
         {t('查看安装脚本')}<ExternalLink size={14} aria-hidden="true" />
       </a>
     </div>

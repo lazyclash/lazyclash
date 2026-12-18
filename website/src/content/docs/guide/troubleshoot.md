@@ -25,7 +25,7 @@ The measurement ends when the first HTTP response headers arrive. An HTTP error 
 
 The details show the matching rule and proxy chain. Follow the chain through the proxy groups to the final node.
 
-![Connection details for api.github.com showing RuleSet(github) and the route through PROXY to HK 01](../../../../assets/guides/troubleshoot-en.png)
+![Connection details for api.github.com showing RuleSet(github) and the route through PROXY to HK 01](../../../assets/guides/troubleshoot-en.png)
 
 | Problem | What to try |
 | --- | --- |

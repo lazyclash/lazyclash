@@ -22,13 +22,13 @@
 支持 Linux（amd64 和 arm64）。
 
 ```sh
-curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh
+curl -fsSL https://nelvko.github.io/lazyclash/zh/install.sh | sh
 ```
 
 ## 加速安装
 
 ```sh
-curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/nelvko/lazyclash/HEAD/website/public/install.sh | sh -s -- --mirror https://gh-proxy.org/
+curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/nelvko/lazyclash/HEAD/website/scripts/install.sh | sh -s -- --lang zh-Hans --mirror https://gh-proxy.org/
 ```
 
 安装完成后运行 `lazyclash`。若提示找不到命令，请运行 `~/.local/bin/lazyclash`。

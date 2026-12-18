@@ -7,14 +7,14 @@ import sharp from 'sharp';
 const site = new URL(process.argv[2] ?? 'http://127.0.0.1:4321/lazyclash/');
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
 try {
-  for (const locale of ['zh/', 'en/']) {
+  for (const locale of ['zh/', '']) {
     const page = await browser.newPage({
       viewport: { width: 1200, height: 630 }, deviceScaleFactor: 2,
       reducedMotion: 'reduce', colorScheme: 'dark',
     });
     const response = await page.goto(new URL(locale, site).href);
     if (!response.ok()) throw new Error(response.statusText());
-    const asset = locale === 'en/' ? '../src/assets/overview-en.png' : '../../docs/images/overview.png';
+    const asset = locale === '' ? '../src/assets/overview-en.png' : '../../docs/images/overview.png';
     const overview = await readFile(new URL(asset, import.meta.url));
     await page.evaluate(async (data) => {
       const hero = document.querySelector('.hero');

@@ -115,7 +115,7 @@ test('测速演示可返回发起任务的快速开始或快捷键章节', async
   await page.clock.install();
   for (const [article, section] of [
     ['zh/guide/start/', '启动并选择节点'],
-    ['en/guide/start/', 'start-and-select-a-node'],
+    ['guide/start/', 'start-and-select-a-node'],
     ['zh/guide/shortcuts/', '按延迟选择节点'],
   ]) {
     await page.goto('./' + article);
@@ -358,7 +358,7 @@ test.describe('手机演示', () => {
 
   test('小尺寸英文横屏仍可在同一屏查看代理链、规则和导航', async ({ page }) => {
     await page.setViewportSize({ width: 568, height: 320 });
-    await open(page, './en/#demo/trace');
+    await open(page, './#demo/trace');
     await page.clock.runFor(7000);
     for (const selector of ['.tour-result', '.touch-nav', '.sheet-actions']) {
       await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
