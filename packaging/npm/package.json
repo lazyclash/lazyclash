@@ -10,5 +10,5 @@
   "os": ["linux"],
   "cpu": ["x64", "arm64"],
   "bin": { "lazyclash": "bin/lazyclash" },
-  "files": ["bin/lazyclash", "linux-x64/lazyclash", "linux-arm64/lazyclash", "THIRD_PARTY_NOTICES.txt"]
+  "files": ["bin/lazyclash"]
 }

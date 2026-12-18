@@ -99,9 +99,13 @@
 [分发工作流](../.github/workflows/distribute.yml)只在正式发布且版本为 Latest 时写入分发渠道。草稿、预发布版和旧版不会覆盖当前版本。手动从 master 运行仅预演，检查当前 Latest、Tap 和 npm 本地包，不推送或发布。若发布时未设为 Latest，之后单独修改 Latest 不会再触发发布事件。
 
 - Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两个 Linux 归档、Cask 下载地址和 SHA256。只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
-- npm 使用 `scripts/pack-npm.py <标签> <已验签附件目录> <输出目录>` 打包原版二进制、许可证和声明。首次发布前确认包名和账号，用 `npm publish <包路径.tgz> --access public --ignore-scripts --dry-run` 检查清单，再以相同参数去掉 `--dry-run` 发布。已发布的版本不能覆盖。在 npm 为包配置 GitHub Trusted Publisher，仓库为 `nelvko/lazyclash`，工作流为 `distribute.yml`，允许 `npm publish`，再设置 Actions 变量 `NPM_TRUSTED_PUBLISHING=true`。后续正式版在本地包双架构测试通过后用 OIDC 发布。
+- npm 保留 `npm install -g lazyclash`。从下一稳定版起，主包用 `optionalDependencies` 精确锁定同版本的 `@nelvko/lazyclash-linux-x64` 和 `@nelvko/lazyclash-linux-arm64`。npm 只安装当前架构的二进制。禁用可选依赖时用 `npm install -g lazyclash --include=optional` 重装。v0.1.0 已发布，仍包含两种架构。
 
-[渠道验收](../.github/workflows/verify-channel.yml)可从 master 独立复跑。指定 Latest 的完整标签，选择 `homebrew` 或 `npm` 验证公开安装。`npm-local` 只验证未发布的包，不能据此开放官网入口。测试在原生 Linux amd64 和 arm64 上重复安装，核对二进制摘要、版本、更新来源、TUI 启动和卸载后数据保留。首次开放时，分别通过公开验收后再启用[对应官网变量](../website/README.md#安装说明)并部署。
+首次发布分包时，用 `python3 scripts/pack-npm.py <标签> <已验签附件目录> <输出目录>` 生成三个包，输出目录需已存在。核对账号和作用域，先在两种 Linux 环境完成本地安装验收。正式发布时运行 `scripts/publish-npm.sh <标签> <输出目录>`，先发布两个公开架构包，逐一核验 npm 的 SHA-512，再发布主包。重试时只接受与本地包完整性一致的已发布版本。不能覆盖同名同版本的包。
+
+三个包都要在 npm 配置 GitHub Trusted Publisher，仓库为 `nelvko/lazyclash`，工作流为 `distribute.yml`，允许 `npm publish`。全部配置完成后再设置 Actions 变量 `NPM_TRUSTED_PUBLISHING=true`，后续正式版在本地包双架构测试通过后用 OIDC 发布。
+
+[渠道验收](../.github/workflows/verify-channel.yml)可从 master 独立复跑。指定 Latest 的完整标签，选择 `homebrew` 或 `npm` 验证公开安装。`npm-local` 用回环地址上的临时仓库验收未发布的包，检查实际下载了主包和唯一匹配的架构包。不能据此开放官网入口。测试在原生 Linux amd64 和 arm64 上重复安装，核对二进制摘要、版本、更新来源、TUI 启动和卸载后数据保留。首次开放时，分别通过公开验收后再启用[对应官网变量](../website/README.md#安装说明)并部署。
 
 ## 内核配置
 

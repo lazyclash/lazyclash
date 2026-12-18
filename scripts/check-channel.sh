@@ -23,14 +23,22 @@ if [[ $channel == homebrew ]]; then
 else
   export npm_config_prefix="$work/npm prefix"
   export PATH="$npm_config_prefix/bin:$PATH"
-  package=lazyclash
   if [[ $channel == npm-local ]]; then
     python3 scripts/pack-npm.py "$tag" "$assets" "$work"
-    package="$work/lazyclash-${tag#v}.tgz"
+    python3 scripts/npm-local.py "$work" "${tag#v}" "$cpu"
+  else
+    npm install -g lazyclash
+    npm install -g lazyclash
   fi
-  npm install -g "$package"
-  npm install -g "$package"
-  image="$(npm root -g)/lazyclash/linux-$cpu/lazyclash"
+  root="$(npm root -g)/lazyclash"
+  if [[ $channel == npm && $tag == v0.1.0 ]]; then
+    # The original public tarball contained both images.
+    image="$root/linux-$cpu/lazyclash"
+  else
+    image="$root/node_modules/@nelvko/lazyclash-linux-$cpu/bin/lazyclash"
+    test "$(find "$root" -type f -name lazyclash ! -path "$root/bin/lazyclash")" = "$image"
+    test -x "$image"
+  fi
   channel=npm
 fi
 test "$(type -aP lazyclash | sort -u | wc -l)" -eq 1

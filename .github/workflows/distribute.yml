@@ -117,7 +117,8 @@ jobs:
           scripts/channel-assets.sh "$TAG" "$RUNNER_TEMP/release"
           python3 scripts/pack-npm.py "$TAG" "$RUNNER_TEMP/release" "$RUNNER_TEMP"
           test "$(gh api repos/nelvko/lazyclash/releases/latest --jq .tag_name)" = "$TAG"
-      - run: npm publish "$RUNNER_TEMP/lazyclash-${TAG#v}.tgz" --ignore-scripts --access public --tag latest
+      - name: Publish and verify both platform packages before the launcher
+        run: scripts/publish-npm.sh "$TAG" "$RUNNER_TEMP"
 
   verify-npm:
     needs: [latest, npm]

@@ -7,8 +7,11 @@ npm install -g lazyclash
 lazyclash
 ```
 
-This package includes both Linux binaries from the corresponding [GitHub Release](https://github.com/nelvko/lazyclash/releases).
-It requires no installation scripts. On first launch, follow the prompts to install the core and import your subscription.
+npm installs the matching Linux binary from the [GitHub Release](https://github.com/nelvko/lazyclash/releases) through a version-pinned optional dependency.
+Architecture selection works with installation scripts disabled. If optional dependencies are disabled, run
+`npm install -g lazyclash --include=optional`.
+
+On first launch, follow the prompts to install the core and import your subscription.
 
 Update with `npm install -g lazyclash@latest`. Remove the client with `npm uninstall -g lazyclash`.
 Removing the client preserves your data.

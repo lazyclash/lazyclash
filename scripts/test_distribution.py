@@ -1,7 +1,12 @@
 from hashlib import sha256
 import io
+import json
+import os
+import platform
 from pathlib import Path
 import runpy
+import shutil
+import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
@@ -13,6 +18,7 @@ def load(filename):
 
 check = load("check-cask.py")["check"]
 pack = load("pack-npm.py")["pack"]
+launcher = Path(__file__).resolve().parents[1] / "packaging/npm/lazyclash"
 
 
 class DistributionTests(unittest.TestCase):
@@ -64,3 +70,100 @@ class DistributionTests(unittest.TestCase):
         (self.base / "lazyclash_linux_arm64.sha256").write_text("0" * 64)
         with self.assertRaisesRegex(ValueError, "arm64 binary digest mismatch"):
             pack("v0.2.0", self.base, self.base)
+
+    @unittest.skipUnless(shutil.which("npm"), "requires npm")
+    def test_npm_packages_pin_one_binary_per_platform(self):
+        pack("v0.2.0", self.base, self.base)
+        self.assertEqual(len(list(self.base.glob("*.tgz"))), 3)
+        dependencies = {}
+        for cpu, arch in (("x64", "amd64"), ("arm64", "arm64")):
+            name = f"@nelvko/lazyclash-linux-{cpu}"
+            dependencies[name] = "0.2.0"
+            with tarfile.open(self.base / f"nelvko-lazyclash-linux-{cpu}-0.2.0.tgz") as tar:
+                manifest = json.load(tar.extractfile("package/package.json"))
+                self.assertEqual(manifest["name"], name)
+                self.assertEqual(manifest["version"], "0.2.0")
+                self.assertEqual(manifest["os"], ["linux"])
+                self.assertEqual(manifest["cpu"], [cpu])
+                self.assertNotIn("bin", manifest)
+                self.assertNotIn("scripts", manifest)
+                self.assertEqual(tar.extractfile("package/bin/lazyclash").read(), arch.encode())
+                self.assertEqual(tar.extractfile("package/THIRD_PARTY_NOTICES.txt").read(), b"notices")
+        with tarfile.open(self.base / "lazyclash-0.2.0.tgz") as tar:
+            manifest = json.load(tar.extractfile("package/package.json"))
+            self.assertEqual(manifest["optionalDependencies"], dependencies)
+            self.assertEqual(manifest["bin"], {"lazyclash": "bin/lazyclash"})
+            self.assertEqual(tar.extractfile("package/bin/lazyclash").read(), launcher.read_bytes())
+
+    @unittest.skipUnless(shutil.which("npm") and platform.system() == "Linux", "requires Linux and npm")
+    def test_npm_downloads_only_the_native_binary(self):
+        cpu = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine())
+        if not cpu:
+            self.skipTest("unsupported Linux architecture")
+        pack("v0.2.0", self.base, self.base)
+        load("npm-local.py")["install"](self.base, "0.2.0", cpu, self.base / "npm prefix")
+
+    def test_launcher_handles_global_and_hoisted_dependencies(self):
+        modules = self.base / "npm prefix/lib/node_modules"
+        root = modules / "lazyclash"
+        (root / "bin").mkdir(parents=True)
+        shutil.copy(launcher, root / "bin/lazyclash")
+        command = self.base / "lazyclash"
+        command.symlink_to(root / "bin/lazyclash")
+        env = dict(os.environ, PATH=str(self.base) + os.pathsep + os.environ["PATH"])
+        for machine, cpu, parent in (("x86_64", "x64", root / "node_modules"),
+                                     ("aarch64", "arm64", modules)):
+            uname = self.base / "uname"
+            uname.write_text(f"#!/bin/sh\necho {machine}\n")
+            uname.chmod(0o755)
+            missing = subprocess.run([command], capture_output=True, env=env)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn(b"--include=optional", missing.stderr)
+            binary = parent / f"@nelvko/lazyclash-linux-{cpu}/bin/lazyclash"
+            binary.parent.mkdir(parents=True)
+            binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 42\n')
+            binary.chmod(0o755)
+            result = subprocess.run([command, "--arg", "with spaces"], capture_output=True, env=env)
+            self.assertEqual(result.stdout, b"--arg\nwith spaces\n")
+            self.assertEqual(result.returncode, 42)
+
+    @unittest.skipUnless(shutil.which("jq") and shutil.which("openssl"), "requires jq and openssl")
+    def test_publish_verifies_platforms_before_launcher_and_resumes(self):
+        # Stub both network clients, including retries after partial publication.
+        script = Path(__file__).with_name("publish-npm.sh").resolve()
+        for name in ("nelvko-lazyclash-linux-x64", "nelvko-lazyclash-linux-arm64", "lazyclash"):
+            (self.base / f"{name}-0.2.0.tgz").write_text(name)
+        harness = """
+        npm() { echo "publish ${2##*/}"; }
+        sleep() { :; }
+        curl() {
+          case "${!#}" in
+            */@nelvko%2flazyclash-linux-x64/0.2.0) name=nelvko-lazyclash-linux-x64 ;;
+            */@nelvko%2flazyclash-linux-arm64/0.2.0) name=nelvko-lazyclash-linux-arm64 ;;
+            */lazyclash/0.2.0) name=lazyclash ;;
+            *) return 1 ;;
+          esac
+          if [[ $name == *arm64 && $scenario == mismatch ]] ||
+             [[ $name == lazyclash && $scenario == conflict ]]; then name=wrong; fi
+          data=$(printf '{"dist":{"integrity":"sha512-%s"}}' "$(printf %s "$name" | openssl dgst -sha512 -binary | openssl base64 -A)")
+          if [[ $1 != -sS ]]; then echo "$data"; return; fi
+          if [[ $scenario == complete || ($scenario == conflict && $name == wrong) ||
+                ($scenario != new && $name == *x64) ]]; then
+            echo "$data" > "$5"
+            echo 200
+          else
+            echo 404
+          fi
+        }
+        source "$1" v0.2.0 "$PWD"
+        """
+        x64 = "publish nelvko-lazyclash-linux-x64-0.2.0.tgz"
+        arm64 = "publish nelvko-lazyclash-linux-arm64-0.2.0.tgz"
+        main = "publish lazyclash-0.2.0.tgz"
+        for scenario, expected in (("new", [x64, arm64, main]), ("resume", [arm64, main]),
+                                   ("complete", []), ("conflict", []), ("mismatch", [arm64])):
+            result = subprocess.run(["bash", "-c", harness, "test", script], cwd=self.base,
+                                    env=dict(os.environ, scenario=scenario), capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, scenario not in ("conflict", "mismatch"), result.stderr)
+            published = [line for line in result.stdout.splitlines() if line.startswith("publish ")]
+            self.assertEqual(published, expected, scenario)
