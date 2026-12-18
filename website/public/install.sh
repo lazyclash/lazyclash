@@ -95,11 +95,22 @@ archive_size() {
 
 progress() {
     line=$(LC_ALL=C awk -v received="$1" -v speed="$2" -v elapsed="$3" -v total="${4:-0}" -v cols="$cols" \
+        -v recent="${5:-}" -v lang="$lang" \
         -v green="$green" -v gray="$gray" -v reset="$reset" -v blocks="$blocks" '
         function size(n) {
             if (n >= 1048576) return sprintf("%.1f MiB", n / 1048576)
             if (n >= 1024) return sprintf("%.1f KiB", n / 1024)
             return sprintf("%d B", n)
+        }
+        function remaining(    n, samples, i, bytes, seconds) {
+            if (total <= received) return "--:--"
+            n = split(recent, samples, " ")
+            for (i = 1; i <= n; i++) bytes += samples[i]
+            if (!bytes) return "--:--"
+            seconds = int(((total - received) * n + bytes - 1) / bytes)
+            if (seconds >= 360000) return ">99h"
+            return (seconds >= 3600 ? sprintf("%02d:", seconds / 3600) : "") \
+                   sprintf("%02d:%02d", (seconds / 60) % 60, seconds % 60)
         }
         function meter(width, percent,    filled, part, ticks, left, right, i) {
             filled = int(percent * width / 100)
@@ -119,18 +130,32 @@ progress() {
         BEGIN {
             done = (elapsed == "")
             amount = size(received)
-            if (!done && total > 0) amount = amount " / " size(total)
             bar = "[...]"
+            width = 0
             if (done || total > 0) {
                 percent = done ? 100 : int(100 * received / total)
                 if (!done && percent >= 100) percent = 99
-                width = cols >= 74 ? 20 : cols - 54
                 bar = sprintf("%3d%%", percent)
-                if (width >= 6) bar = meter(width, percent) " " bar
+                # Keep the meter stable as the speed and time change (60–80 columns).
+                if (cols >= 60) width = 6 + int((cols - 60) * 14 / 20)
             }
-            if (cols < 52) amount = size(received)
-            if (cols < 40) printf "%s  %s  %s/s", bar, amount, size(speed)
-            else printf "  %s  %s  %s/s%s", bar, amount, size(speed), done ? "" : "  " elapsed "s"
+            indent = cols < 40 ? "" : "  "
+            stats = "  " size(speed) "/s"
+            if (!done && cols >= 40) stats = stats "  " elapsed "s"
+            # Budget terminal cells before adding ANSI codes or multibyte text.
+            room = cols - 1 - length(indent bar "  " amount stats) - (width ? width + 3 : 0)
+            if (!done) {
+                eta = remaining()
+                needed = (lang == "zh-Hans" ? 7 : 6) + length(eta)
+                if (room >= needed) {
+                    stats = stats (lang == "zh-Hans" ? "  剩余 " : "  ETA ") eta
+                    room -= needed
+                }
+                if (total > 0 && cols >= 52 && room >= 3 + length(size(total)))
+                    amount = amount " / " size(total)
+            }
+            if (width) bar = meter(width, percent) " " bar
+            printf "%s%s  %s%s", indent, bar, amount, stats
         }
     ')
     if [ "$prompt_open" = yes ] && [ -s "$work/switch" ]; then close_prompt; fi
@@ -199,6 +224,9 @@ stop_child() {
 }
 
 watch_download() {
+    file=$1
+    # Keep up to five one-second byte counts for this transfer only.
+    set --
     previous=$offset
     elapsed=0
     window_start=0
@@ -209,14 +237,17 @@ watch_download() {
     slow_limit=$((128 * 1024))
     while sleep 1 >/dev/null 2>&1; do
         elapsed=$((elapsed + 1))
-        bytes=$(wc -c < "$1")
+        bytes=$(wc -c < "$file")
         if [ "$previous" -eq "$offset" ]; then
+            set --
             total=$(archive_size)
             if [ "$total" -eq 0 ]; then total=$expected; fi
             window_start=$((elapsed - 1))
         fi
         speed=$((bytes - previous))
-        progress "$bytes" "$speed" "$elapsed" "$total"
+        set -- "$@" "$speed"
+        if [ "$#" -gt 5 ]; then shift; fi
+        progress "$bytes" "$speed" "$elapsed" "$total" "$*"
         previous=$bytes
         # Average a full window, ignoring connection setup, stalls and the
         # last 10% of known-size files. Never prompt a second time.

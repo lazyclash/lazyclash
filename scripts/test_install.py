@@ -298,10 +298,34 @@ os.execvp("sh", sys.argv[1:])
             with self.subTest(length=length):
                 result = self.install(answers=b"\n", SLOW=length)
                 self.assertIn(indicator, result.stderr)
-                self.assertIn(b"512 B/s", result.stderr)
+                estimate = b"00:01" if length == "known" else b"--:--"
+                self.assertIn(b"512 B/s  1s  ETA " + estimate, result.stderr)
+                self.assertNotIn(b"ETA", result.stderr.split(b"100%")[-1])
                 self.assertIn(b"100%", result.stderr)
                 self.assertIn(b"2.0 KiB/s", result.stderr)
                 self.assertNotIn(b"B/s", result.stdout)
+
+    def test_remaining_time_uses_recent_samples_and_remaining_bytes(self):
+        # Drive the real progress formatter without waiting for a long transfer.
+        functions = ONLINE.read_bytes().split(b"main() {", 1)[0]
+        result = subprocess.run(["sh"], input=functions + b"""
+cols=80
+lang=zh-Hans
+ansi=yes
+prompt_open=no
+green='' gray='' reset='' blocks=0
+progress 3072 256 3 34816 '512 768 256'
+progress 1024 1 1 4685 '1'
+progress 1024 0 7 4685 '0 0 0 0 0'
+progress 1024 256 8 0 '256'
+progress 4685 256 ''
+""", capture_output=True, check=True)
+        lines = result.stderr.decode().replace("\x1b[K", "").splitlines()
+        self.assertTrue(lines[1].endswith("剩余 01:02"), lines)
+        self.assertTrue(lines[2].endswith("剩余 01:01:01"), lines)
+        self.assertTrue(lines[3].endswith("剩余 --:--"), lines)
+        self.assertTrue(lines[4].endswith("剩余 --:--"), lines)
+        self.assertNotIn("剩余", lines[5])
 
     def test_progress_colors_end_before_the_percentage(self):
         green, gray, reset = b"\x1b[32m", b"\x1b[90m", b"\x1b[0m"
@@ -363,7 +387,7 @@ os.execvp("sh", sys.argv[1:])
         visible = screen.text()
         self.assertIn("[1] Keep downloading (default)\n  [2] gh-proxy.org\n  [3] ghproxy.net", visible)
         self.assertIn("512 B / ", visible)
-        self.assertIn("  9s", visible)
+        self.assertIn("  9s  ETA --:--", visible)
         self.assertLess(visible.index("  9s"), visible.index("GitHub is slow"))
         prompt = "Choose a trusted source [1] > 2"
         self.assertTrue(visible.rstrip().endswith(prompt), visible)
@@ -386,6 +410,7 @@ os.execvp("sh", sys.argv[1:])
         screen.feed(result.stderr[:end])
         visible = screen.text().rstrip()
         self.assertLess(visible.index("  9s"), visible.index("GitHub 直连较慢"))
+        self.assertIn("剩余 --:--", visible)
         self.assertTrue(visible.endswith("选择可信源并回车 [1] >"), visible)
         self.assertEqual(screen.y, len(visible.splitlines()) - 1)
         screen.feed(result.stderr[end:])
