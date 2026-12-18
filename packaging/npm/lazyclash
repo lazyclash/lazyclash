@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+case "$(uname -m)" in
+  x86_64) arch=x64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) echo "lazyclash requires Linux x86_64 or ARM64" >&2; exit 1 ;;
+esac
+launcher=$(readlink -f -- "$0")
+exec "${launcher%/bin/lazyclash}/linux-$arch/lazyclash" "$@"
