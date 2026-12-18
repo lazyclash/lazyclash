@@ -66,7 +66,11 @@ def pack(tag, assets, dest):
         pack_one(dest, manifest, {**notices, "bin/lazyclash": binary})
 
     launcher["optionalDependencies"] = dependencies
+    # Limit the read-only check to the launcher, never the CPU packages.
+    launcher["files"].append("install.sh")
+    launcher["scripts"] = {"preinstall": "sh ./install.sh --check-npm"}
     pack_one(dest, launcher, {"LICENSE": notices["LICENSE"],
+                              "install.sh": Path(__file__).with_name("install.sh").read_bytes(),
                               "README.md": (template / "README.md").read_bytes(),
                               "bin/lazyclash": (template / "lazyclash").read_bytes()})
 

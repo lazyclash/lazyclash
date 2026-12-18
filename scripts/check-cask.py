@@ -5,6 +5,14 @@ import re
 import sys
 
 
+# Only this exact new stanza is allowed when upgrading the original Tap.
+PREFLIGHT = '''
+  preflight do
+    system_command "/bin/sh", args: [staged_path/"install.sh", "--check-homebrew", HOMEBREW_PREFIX.to_s, ENV.fetch("HOMEBREW_PATH", ENV.fetch("PATH"))]
+  end
+'''
+
+
 def check(tag, assets, current, candidate):
     old = current.read_text()
     version = re.search(r'^  version "([0-9]+\.[0-9]+\.[0-9]+)"$', old, re.M)
@@ -13,6 +21,9 @@ def check(tag, assets, current, candidate):
     if tuple(map(int, tag[1:].split("."))) < tuple(map(int, version[1].split("."))):
         raise ValueError("refusing to downgrade the tap")
     expected = old.replace(version[0], f'  version "{tag[1:]}"')
+    if version[1] == "0.1.0" and tag != "v0.1.0":
+        anchor = "  depends_on :linux\n"
+        expected = expected.replace(anchor, anchor + PREFLIGHT, 1)
     for arch, block in (("arm64", "arm"), ("amd64", "intel")):
         archive = assets / f"lazyclash_{tag}_linux_{arch}.tar.gz"
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()

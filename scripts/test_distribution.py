@@ -3,6 +3,7 @@ import io
 import json
 import os
 import platform
+import pty
 from pathlib import Path
 import runpy
 import shutil
@@ -44,7 +45,12 @@ class DistributionTests(unittest.TestCase):
 
     @staticmethod
     def cask(version):
-        lines = [f'  version "{version}"']
+        lines = ["  depends_on :linux"]
+        if version != "0.1.0":
+            config = (launcher.parents[2] / ".goreleaser.yaml").read_text()
+            block = config.split("      depends_on :linux\n")[1].split("    binaries:")[0]
+            lines.extend(line[4:] for line in block.splitlines())
+        lines.append(f'  version "{version}"')
         for arch, block in (("arm64", "arm"), ("amd64", "intel")):
             digest = "0" * 64 if version == "0.1.0" else f"${arch}@"
             lines += [f"on_{block} do", f'sha256 "{digest}"',
@@ -56,6 +62,7 @@ class DistributionTests(unittest.TestCase):
         check("v0.2.0", self.base, self.current, self.candidate)
         generated = self.candidate.read_text()
         for invalid in (generated + "\nextra", generated.replace("github.com", "example.org"),
+                        generated.replace("--check-homebrew", "--install"),
                         generated.replace("amd64", "arm64"), generated.replace("0.2.0", "0.3.0"),
                         generated.replace('sha256 "', 'sha256 "0')):
             self.candidate.write_text(invalid)
@@ -93,6 +100,8 @@ class DistributionTests(unittest.TestCase):
             manifest = json.load(tar.extractfile("package/package.json"))
             self.assertEqual(manifest["optionalDependencies"], dependencies)
             self.assertEqual(manifest["bin"], {"lazyclash": "bin/lazyclash"})
+            self.assertEqual(manifest["scripts"], {"preinstall": "sh ./install.sh --check-npm"})
+            self.assertEqual(tar.extractfile("package/install.sh").read(), Path(__file__).with_name("install.sh").read_bytes())
             self.assertEqual(tar.extractfile("package/bin/lazyclash").read(), launcher.read_bytes())
 
     @unittest.skipUnless(shutil.which("npm") and platform.system() == "Linux", "requires Linux and npm")
@@ -102,6 +111,26 @@ class DistributionTests(unittest.TestCase):
             self.skipTest("unsupported Linux architecture")
         pack("v0.2.0", self.base, self.base)
         load("npm-local.py")["install"](self.base, "0.2.0", cpu, self.base / "npm prefix")
+
+    def test_global_launcher_warns_interactively_when_install_scripts_were_skipped(self):
+        root = self.base / "prefix/lib/node_modules/lazyclash"
+        command = root / "bin/lazyclash"
+        command.parent.mkdir(parents=True)
+        shutil.copy(launcher, command)
+        shutil.copy(Path(__file__).with_name("install.sh"), root)
+        previous = self.base / ".local/bin/lazyclash"
+        previous.parent.mkdir(parents=True)
+        previous.write_text("#!/bin/sh\nexit 99\n")
+        previous.chmod(0o755)
+        env = {"HOME": str(self.base), "PATH": "/usr/bin:/bin"}
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        result = subprocess.run([command], env=env, stdin=slave, stderr=slave)
+        self.assertNotEqual(result.returncode, 0)  # No platform package in this fixture.
+        self.assertIn(str(previous).encode(), os.read(master, 4096))
+        result = subprocess.run([command, "--version"], env=env, capture_output=True)
+        self.assertNotIn(str(previous).encode(), result.stderr)
 
     def test_launcher_handles_global_and_hoisted_dependencies(self):
         modules = self.base / "npm prefix/lib/node_modules"

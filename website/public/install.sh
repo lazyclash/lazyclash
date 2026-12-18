@@ -15,6 +15,53 @@ fail() {
     exit 1
 }
 
+# Both standalone installers carry this check. Never run a discovered command.
+check_install() (
+    channel=$1
+    target=$2
+    search=$3
+    if [ "$channel" = script ] && [ -L "$target" ]; then
+        fail "Refusing to replace a symbolic link: $target" "不会覆盖已有的符号链接：$target"
+    fi
+    [ "${LAZYCLASH_ALLOW_MULTIPLE:-}" != 1 ] || exit 0
+    search="${target%/*}:$search:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin"
+    if [ "$uid" != 0 ] || [ "$channel" != script ]; then
+        [ -z "${HOME:-}" ] || search="$search:$HOME/.local/bin"
+        [ -z "${HOMEBREW_PREFIX:-}" ] || search="$search:$HOMEBREW_PREFIX/bin"
+        [ -z "${npm_config_prefix:-}" ] || search="$search:$npm_config_prefix/bin"
+    fi
+    # Preserve spaces, glob characters and the caller's shell options.
+    set -f
+    IFS=:
+    for dir in $search; do
+        case "$dir" in /*) ;; *) continue ;; esac
+        entry=${dir%/}/lazyclash
+        [ -f "$entry" ] && [ -x "$entry" ] || continue
+        [ "$channel" = script ] && [ "$entry" -ef "$target" ] && continue
+        resolved=$entry
+        if [ -L "$entry" ]; then
+            resolved=$(command -p readlink -f -- "$entry" 2>/dev/null || printf '%s' "$entry")
+        fi
+        case "$resolved" in
+            */node_modules/lazyclash/*|*/node_modules/@nelvko/lazyclash-linux-*/*) via=npm ;;
+            */Caskroom/lazyclash/*|*/Cellar/lazyclash/*) via=Homebrew ;;
+            "${HOME:-}/.local/bin/lazyclash"|/usr/local/bin/lazyclash) via=$(message 'script' '脚本安装') ;;
+            *) via=$(message 'other location' '其他位置') ;;
+        esac
+        [ "$via" = "$channel" ] && [ "$entry" -ef "$target" ] && continue
+        display=$(printf '%s' "$entry" | LC_ALL=C command -p tr -d '[:cntrl:]')
+        message "Found lazyclash ($via): $display" "检测到已有 lazyclash（${via}）：$display" >&2
+        message 'Use the existing installation or uninstall it first to switch channels.' \
+            '请直接使用现有版本。如需更换安装方式，请先用原渠道卸载。' >&2
+        # Do not strand an existing installation by blocking its updates.
+        if [ -f "$target" ] && [ -x "$target" ] && ! [ "$entry" -ef "$target" ]; then
+            exit 0
+        fi
+        exit 1
+    done
+    exit 0
+)
+
 valid_mirror() {
     # Only HTTPS prefixes, without credentials, query strings or fragments.
     case "$1" in *[!a-zA-Z0-9./:_~-]*) return 1 ;; esac
@@ -567,6 +614,17 @@ main() {
     for tool in curl mktemp grep sha256sum awk tar install wc sleep head mv; do
         command -v "$tool" >/dev/null || fail "Missing command: $tool" "缺少命令 $tool"
     done
+
+    if [ "$uid" = 0 ]; then
+        target=/usr/local/bin/lazyclash
+    else
+        target=$HOME/.local/bin/lazyclash
+    fi
+    # An existing regular executable is an update. Let the archive report
+    # shadowed commands once, immediately before replacing the file.
+    if [ -L "$target" ] || [ ! -x "$target" ]; then
+        check_install script "$target" "$PATH"
+    fi
 
     # The package installer runs the binary to check it. /tmp may be noexec.
     umask 077

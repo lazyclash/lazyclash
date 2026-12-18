@@ -83,6 +83,8 @@ curl -sS -o /dev/null -w '%{remote_ip}:%{remote_port}\n' https://example.com
 
 ### 安装位置与 PATH
 
+**只选一种安装方式。** 如果提示已安装，请按提示检查路径。升级请使用原渠道，切换渠道请先卸载旧版。npm 禁用安装脚本时，安装前检查会被跳过，启动 npm 版交互界面时仍会检查。
+
 **安装范围由执行脚本的身份决定。** 普通用户安装到 `~/.local/bin`，root 或 `sudo sh` 安装到 `/usr/local/bin`，供所有账号使用。系统安装后，普通账号仍使用自己的订阅和配置。只有以 root 启动客户端才会管理[系统实例](../permissions/#系统实例)。
 
 **执行环境**　在线安装使用 POSIX `sh`，可从 Bash、Zsh 或 Fish 运行，无需改换登录 Shell。Linux 主机需要 `curl`、`tar`、`sha256sum` 和常用命令行工具。管道右侧执行安装脚本，单独给左侧的 `curl` 加 sudo 不会改变安装范围。以 root 安装前请先核实脚本和发行包来源。已登录 root 时直接使用上面的安装命令。普通用户需要为所有账号安装时，可将默认安装命令末尾的 `| sh` 换为 `| sudo sh`。

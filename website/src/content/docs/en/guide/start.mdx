@@ -83,6 +83,8 @@ The online installer detects your architecture, then downloads and verifies the 
 
 ### Install location and PATH
 
+**Choose one installation method.** If you see an existing installation, check the reported path. Update it through the same channel or uninstall it before switching. When npm blocks install scripts, the global launcher checks for duplicates at interactive startup.
+
 **Install location** depends on who runs the script. A regular user installs to `~/.local/bin`. Root and `sudo sh` install to `/usr/local/bin` for all users. Each user keeps their own profiles and settings. Only running the client as root opens the [system instance](../permissions/#system-instance).
 
 **Shell requirements** The installer uses POSIX `sh`. You can launch it from Bash, Zsh or Fish. The Linux host needs `curl`, `tar`, `sha256sum` and standard command-line utilities. The right side of the pipe runs the script. Running only `curl` with sudo leaves the installation scope unchanged. Check the script and release source before installing as root. If you are logged in as root, use the same command above. To install for all users from a regular account, replace the final `| sh` in the default command with `| sudo sh`.

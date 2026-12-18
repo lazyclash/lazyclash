@@ -98,8 +98,10 @@
 
 [分发工作流](../.github/workflows/distribute.yml)只在正式发布且版本为 Latest 时写入分发渠道。草稿、预发布版和旧版不会覆盖当前版本。手动从 master 运行仅预演，检查当前 Latest、Tap 和 npm 本地包，不推送或发布。若发布时未设为 Latest，之后单独修改 Latest 不会再触发发布事件。
 
-- Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两个 Linux 归档、Cask 下载地址和 SHA256。只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
+- Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两个 Linux 归档、Cask 下载地址和 SHA256。除从 v0.1.0 升级时加入固定的安装检查外，只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
 - npm 保留 `npm install -g lazyclash`。从下一稳定版起，主包用 `optionalDependencies` 精确锁定同版本的 `@nelvko/lazyclash-linux-x64` 和 `@nelvko/lazyclash-linux-arm64`。npm 只安装当前架构的二进制。禁用可选依赖时用 `npm install -g lazyclash --include=optional` 重装。v0.1.0 已发布，仍包含两种架构。
+
+安装脚本、Homebrew 的 `preflight` 和 npm 全局安装的 `preinstall` 会检查 PATH 和常用安装目录。若发现已有命令，默认阻止新增副本。npm 禁用安装脚本时，仅在通过 npm 入口启动交互界面时提示。确需在不同路径并存时，可为安装进程设置 `LAZYCLASH_ALLOW_MULTIPLE=1`（管道安装时传给 `sh`）。脚本始终拒绝覆盖符号链接。
 
 首次发布分包时，用 `python3 scripts/pack-npm.py <标签> <已验签附件目录> <输出目录>` 生成三个包，输出目录需已存在。核对账号和作用域，先在两种 Linux 环境完成本地安装验收。正式发布时运行 `scripts/publish-npm.sh <标签> <输出目录>`，先发布两个公开架构包，逐一核验 npm 的 SHA-512，再发布主包。重试时只接受与本地包完整性一致的已发布版本。不能覆盖同名同版本的包。
 

@@ -8,6 +8,15 @@ esac
 
 launcher=$(readlink -f -- "$0")
 root=${launcher%/bin/lazyclash}
+# Some npm installations disable lifecycle scripts. Warn on interactive startup
+# without affecting command output, shell hooks, or the client's parent PID.
+if [ -t 2 ] && [ -t 0 ] && [ -f "$root/install.sh" ]; then
+  case "$root:${1:-}" in
+    */lib/node_modules/lazyclash:|*/lib/node_modules/lazyclash:--lang)
+      npm_config_global=true npm_config_global_prefix="${root%/lib/node_modules/lazyclash}" \
+        sh "$root/install.sh" --check-npm || : ;;
+  esac
+fi
 package=@nelvko/lazyclash-linux-$arch
 # Global installs nest dependencies. Local installs can hoist them alongside us.
 binary="$root/node_modules/$package/bin/lazyclash"

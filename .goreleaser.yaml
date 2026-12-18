@@ -62,6 +62,11 @@ homebrew_casks:
       name: homebrew-tap
     homepage: https://github.com/nelvko/lazyclash
     description: Terminal client for Mihomo on Linux
-    custom_block: 'depends_on :linux'
+    custom_block: |-
+      depends_on :linux
+
+      preflight do
+        system_command "/bin/sh", args: [staged_path/"install.sh", "--check-homebrew", HOMEBREW_PREFIX.to_s, ENV.fetch("HOMEBREW_PATH", ENV.fetch("PATH"))]
+      end
     binaries: [lazyclash]
     skip_upload: true

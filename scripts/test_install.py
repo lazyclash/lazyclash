@@ -253,6 +253,65 @@ os.execvp("sh", sys.argv[1:])
             self.assertEqual(self.binary.read_text(), "old version")
         return result
 
+    def test_standalone_installers_share_the_same_check(self):
+        def detector(path):
+            content = path.read_text()
+            start = content.index("check_install() (")
+            return content[start:content.index("\n)\n", start)]
+        self.assertEqual(detector(ONLINE), detector(OFFLINE))
+
+    def test_other_channels_stop_before_download_without_running_the_command(self):
+        entry = self.tools / "lazyclash"
+        for package, name in (("lib/node_modules/lazyclash", "npm"),
+                              ("Caskroom/lazyclash/0.1.0", "Homebrew")):
+            binary = self.root / "prefix [1]" / package / "bin/lazyclash"
+            binary.parent.mkdir(parents=True)
+            binary.write_text('#!/bin/sh\necho invoked >> "$LOG"\n')
+            binary.chmod(0o755)
+            entry.symlink_to(binary)
+            result = self.install("--lang", "zh-Hans", success=False)
+            self.assertIn(f"检测到已有 lazyclash（{name}）：{entry}".encode(), result.stderr)
+            self.assertEqual(self.log.read_text(), "")
+            entry.unlink()
+        self.tool("lazyclash", "exit 99")
+        self.install(LAZYCLASH_ALLOW_MULTIPLE="1")
+
+    def test_package_managers_detect_script_outside_path_and_skip_local_npm(self):
+        self.binary.chmod(0o755)
+        env = dict(self.env, npm_config_global_prefix=str(self.root / "prefix"))
+        for args in (["--check-npm"], ["--check-homebrew", str(self.root), "/usr/bin"]):
+            result = subprocess.run(["sh", OFFLINE, *args], capture_output=True,
+                                    env=dict(env, npm_config_global="true"))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(str(self.binary).encode(), result.stderr)
+        subprocess.run(["sh", OFFLINE, "--check-npm"], env=env, check=True)
+        self.assertEqual(self.binary.read_text(), "old version")
+
+    def test_same_prefix_upgrade_and_conflicting_package_manager(self):
+        prefix = self.root / "npm prefix"
+        binary = prefix / "lib/node_modules/lazyclash/bin/lazyclash"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("#!/bin/sh\nexit 99\n")
+        binary.chmod(0o755)
+        entry = prefix / "bin/lazyclash"
+        entry.parent.mkdir()
+        entry.symlink_to(binary)
+        env = dict(self.env, npm_config_global_prefix=str(prefix), npm_config_global="true")
+        subprocess.run(["sh", OFFLINE, "--check-npm"], env=env, check=True)
+        result = subprocess.run(["sh", OFFLINE, "--check-homebrew", prefix, env["PATH"]],
+                                capture_output=True, env=env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"Found lazyclash (npm)", result.stderr)
+        self.assertTrue(entry.is_symlink())
+
+    def test_script_does_not_replace_package_link_even_with_override(self):
+        existing = self.root / "old version"
+        self.binary.rename(existing)
+        self.binary.symlink_to(existing)
+        self.install(LAZYCLASH_ALLOW_MULTIPLE="1", success=False)
+        self.assertTrue(self.binary.is_symlink())
+        self.assertEqual(self.log.read_text(), "")
+
     def test_path_suggestions_and_scope_follow_effective_user(self):
         # Inherited sudo metadata alone must never grant system scope.
         first = self.install(SUDO_UID="501")
