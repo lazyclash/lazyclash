@@ -10,6 +10,24 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+func TestWaveSpeedIncreasesWithDepth(t *testing.T) {
+	// Compare scanlines of the same parity over ten seconds at 8 fps.
+	far, middle, near := waveFrame(80, 0, 20), waveFrame(80, 10, 20), waveFrame(80, 18, 20)
+	if !(far < middle && middle < near) {
+		t.Fatalf("wave steps from shore to foreground: %d, %d, %d", far, middle, near)
+	}
+	for y := range 20 {
+		previous := waveFrame(0, y, 20)
+		for frame := 1; frame <= 80; frame++ {
+			next := waveFrame(frame, y, 20)
+			if next < previous || next > previous+1 {
+				t.Fatalf("wave jumped at row %d, frame %d: %d to %d", y, frame, previous, next)
+			}
+			previous = next
+		}
+	}
+}
+
 func TestLakeFitsPanel(t *testing.T) {
 	for _, size := range [][3]int{{40, 5, 1}, {60, 7, 13}, {80, 12, 12}, {120, 21, 11}, {239, 43, 11}, {440, 87, 11}} {
 		for _, day := range []bool{false, true} {

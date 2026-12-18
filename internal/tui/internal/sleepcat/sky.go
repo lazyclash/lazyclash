@@ -3,6 +3,7 @@ package sleepcat
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"math/rand/v2"
 	"sync"
 
@@ -137,10 +138,16 @@ func (o Options) landscape(p pixels, g geometry, c scenery) {
 	}
 }
 
-func (o Options) orb(p pixels, g geometry, c scenery) {
-	// The sun sinks behind the mountain range before the moon rises.
+// Mirror the website's cosine easing around dusk. Only the disc moves
+// on this curve, so reversing the sky keeps both position and colour.
+func (o Options) orbY(g geometry) int {
 	t := o.Daylight()
-	y := g.sunY + min(t, 10-t)*(len(p)-g.sunY)/5
+	fall := 1 - math.Cos(math.Pi*float64(min(t, 10-t))/10)
+	return g.sunY + int(math.Round(fall*float64(2*o.Height-g.sunY)))
+}
+
+func (o Options) orb(p pixels, g geometry, c scenery) {
+	y := o.orbY(g)
 	var disc []string
 	radius := g.radius / g.zoom
 	switch radius {
@@ -239,6 +246,16 @@ func (o Options) clouds(p pixels, g geometry, c scenery) {
 	}
 }
 
+// Each star keeps its phase and period when the terminal is resized.
+// At eight ticks per second the cycles last about 3.5–7.4 seconds.
+func (o Options) starlight(x, y int) int {
+	period := 28 + (13*x+7*y)%32
+	phase := (o.Frame + 7*x + 13*y) % period
+	pulse := .78 + .22*math.Sin(2*math.Pi*float64(phase)/float64(period))
+	opacity := float64(min(3, max(0, 6-o.Daylight()))) / 3
+	return int(math.Round(FadeSteps * pulse * opacity))
+}
+
 func (o Options) stars(p pixels, g geometry, c scenery) {
 	w, h := o.Width, len(p)
 	star := func(x, y, light int) {
@@ -251,18 +268,25 @@ func (o Options) stars(p pixels, g geometry, c scenery) {
 		if abs(x-g.sunX) <= g.radius+g.zoom && abs(y-g.sunY) <= g.radius+g.zoom {
 			return
 		}
+		amount := o.starlight(x, y)
+		put := func(x, y int, ink string) {
+			if x < 0 || x >= w || y < 0 || y >= h {
+				return
+			}
+			p[y][x] = mix(p[y][x], ink, amount)
+		}
 		color := c.dim
 		if light > 0 {
 			color = c.soft
 		}
-		if light > 1 && (o.Frame/4+x)%8 != 1 {
-			p.put(x-1, y, c.dim)
-			p.put(x+1, y, c.dim)
-			p.put(x, y-1, c.dim)
-			p.put(x, y+1, c.dim)
+		if light > 1 {
+			put(x-1, y, c.dim)
+			put(x+1, y, c.dim)
+			put(x, y-1, c.dim)
+			put(x, y+1, c.dim)
 			color = c.bright
 		}
-		p.put(x, y, color)
+		put(x, y, color)
 	}
 	if o.panorama() {
 		// Give each band a stable constellation, even while resizing.

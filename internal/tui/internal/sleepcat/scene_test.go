@@ -179,6 +179,56 @@ func TestCatOnlyOpensEyesOnFirstStart(t *testing.T) {
 	}
 }
 
+func TestStarsPulseIndependentlyAndFadeAtDawn(t *testing.T) {
+	o := Options{Width: 80, Height: 16, Phase: About}
+	// These two stars in the compact sky used to blink in discrete steps.
+	var a, b []int
+	for o.Frame = 0; o.Frame < 64; o.Frame++ {
+		a = append(a, o.starlight(7, 9))
+		b = append(b, o.starlight(19, 17))
+	}
+	if slices.Equal(a, b) {
+		t.Fatal("stars pulsed in lockstep")
+	}
+	for _, levels := range [][]int{a, b} {
+		if slices.Min(levels) <= 0 || slices.Max(levels)-slices.Min(levels) < 4 {
+			t.Fatalf("expected visible variation without blinking out: %v", levels)
+		}
+		for i := 1; i < len(levels); i++ {
+			if abs(levels[i]-levels[i-1]) > 1 {
+				t.Fatalf("abrupt brightness change: %v", levels)
+			}
+		}
+	}
+	o.Light = true
+	prev := o.starlight(7, 9) // Noon.
+	for o.Transition = 5; o.Transition >= 3; o.Transition-- {
+		now := o.starlight(7, 9)
+		if now <= prev {
+			t.Fatalf("star failed to brighten at dusk step %d", o.Transition)
+		}
+		prev = now
+	}
+}
+
+func TestOrbEasesSymmetricallyBehindTheRidge(t *testing.T) {
+	o := Options{Width: 120, Height: 21, Phase: About}
+	g := o.geometry()
+	prev, speed := g.sunY, 0
+	for step := 1; step <= 5; step++ {
+		o.Transition, o.Light = step, true
+		y := o.orbY(g)
+		o.Light = false
+		if y != o.orbY(g) || y-prev <= speed {
+			t.Fatalf("expected mirrored, accelerating descent at step %d: %d to %d", step, prev, y)
+		}
+		prev, speed = y, y-prev
+	}
+	if prev != 2*o.Height {
+		t.Fatal("disc did not disappear behind the ridge")
+	}
+}
+
 func TestDaylightReversesAtTheSameFrame(t *testing.T) {
 	o := Options{Width: 96, Height: 17}
 	previous := Render(o)

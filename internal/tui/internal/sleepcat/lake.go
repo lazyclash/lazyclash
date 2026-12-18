@@ -57,6 +57,16 @@ func Lake(o Options, rows int) []string {
 	return water.lines()
 }
 
+// Match the website's depth gradient and alternate scanlines. A single
+// terminal row has no depth to separate, so keep its original cadence.
+func waveFrame(frame, y, height int) int {
+	phase := max(0, frame)
+	if height > 2 {
+		phase = int(float64(phase) * (.82 + .32*float64(y)/float64(height)))
+	}
+	return (phase + 1 - y%2) / 2
+}
+
 func (o Options) lake(water pixels) {
 	g, c := o.geometry(), o.lakeColors()
 	// Only allocate the scanlines that reach the lake. The drawing primitives
@@ -83,9 +93,7 @@ func (o Options) lake(water pixels) {
 	cabinX, scale := o.cabin(g)
 	c.shine = mix(c.shine, c.ripples[1], max(0, horizon-2)*FadeSteps/3)
 	for y, row := range water {
-		// Alternate scanlines so the surface moves gently at four steps
-		// a second without making the whole reflection jump in unison.
-		frame := (max(0, o.Frame) + 1 - y%2) / 2
+		frame := waveFrame(o.Frame, y, len(water))
 		dx := wave[(frame%len(wave)+5*y)%len(wave)]
 		depth := c.water[y*len(c.water)/len(water)]
 		for x := range row {
