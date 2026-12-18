@@ -139,6 +139,8 @@ done
 python3 scripts/shell-startup-pty.py --installer "$PACKAGE/install.sh"
 ```
 
+Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu 的全局补全初始化，避免主机补全目录的权限询问抢占输入。测试等到用户 `.zshrc` 设置的提示符出现后，再检查会话和原有提示符钩子。
+
 在专用 Debian VM 中，传入带稳定版本号（例如 `v0.1.0`）的可信 Linux 客户端，额外验收系统安装。测试需要免密 sudo、挂载命名空间和 `/usr/bin/curl`。脚本在私有挂载中临时覆盖 `/usr/local`、`/root` 和 curl，使用本地构造的发行包，不下载外部文件。检查 root 与 sudo 的安装位置、所有权、权限、更新失败后的旧版本和不安全目标拒绝行为。
 
 ```sh

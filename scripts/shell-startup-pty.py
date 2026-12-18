@@ -112,6 +112,9 @@ def run_scenario(name, shell_name, login_file, installer, output):
         elif shell_name == "zsh":
             dotdir = home / "custom-zdotdir"
             env["ZDOTDIR"] = str(dotdir)
+            # Debian/Ubuntu's global compinit may prompt about runner-owned
+            # completion paths before the user's .zshrc gets a chance to run.
+            env["skip_global_compinit"] = "1"
             write(dotdir / ".zshrc", "autoload -Uz add-zsh-hook\n"
                   "__lc_user_prompt() { (( LC_USER_PROMPTS += 1 )); return 0; }\n"
                   "add-zsh-hook precmd __lc_user_prompt\n"
@@ -151,6 +154,8 @@ def run_scenario(name, shell_name, login_file, installer, output):
 
             started = Shell(startup_argv, env, transcript)
             try:
+                if shell_name == "zsh":
+                    started.expect(r"LC_READY> ")
                 if shell_name == "fish":
                     probe = "printf '\\nLC_START:%s:%s\\n' \"$LC_STARTUP\" \"$LAZYCLASH_SHELL_SESSION\""
                 else:

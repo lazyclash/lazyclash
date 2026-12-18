@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$payload/stable" "$payload/website/public"
 mkdir "$payload/scripts"
-cp scripts/{install.sh,verify-install-linux.sh,shell-startup-pty.py,service-scopes-e2e.py,e2e_instance.py,pty_*.py} "$payload/scripts/"
+cp scripts/{install.sh,verify-install-linux.sh,shell-startup-pty.py,test_artifacts.py,service-scopes-e2e.py,e2e_instance.py,pty_*.py} "$payload/scripts/"
 cp website/public/install.sh "$payload/website/public/"
 other=lazyclash-scopes-$(openssl rand -hex 6)
 export CGO_ENABLED=0
@@ -38,10 +38,27 @@ echo "0c07340a01408d033dda4088ea2a4c1e4d82aeed7b2f84f7c046e93b6ff3290c  $stage/m
 gzip -dc "$stage/mihomo.gz" > "$payload/mihomo"
 chmod 755 "$payload/mihomo"
 
-sudo debootstrap --variant=minbase --arch=amd64 \
+sudo debootstrap --variant=minbase --arch=amd64 --include=ca-certificates \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
-  --include=linux-image-amd64,initramfs-tools,systemd-sysv,dbus-user-session,libpam-systemd,udev,sudo,python3,iproute2,nftables,procps,acl,libcap2-bin,curl,openssl,fish,zsh,kmod,zstd \
   bookworm "$root" https://deb.debian.org/debian
+# Let APT resolve the full systemd and kernel dependencies after bootstrap.
+# Keep the build mounts private and defer starting services to the VM.
+sudo unshare --mount --propagation private -- bash -euo pipefail -s -- "$root" <<'BUILD'
+root=$1
+mount -t proc proc "$root/proc"
+mount -t sysfs -o ro sysfs "$root/sys"
+printf '#!/bin/sh\nexit 101\n' > "$root/usr/sbin/policy-rc.d"
+chmod 755 "$root/usr/sbin/policy-rc.d"
+export DEBIAN_FRONTEND=noninteractive
+chroot "$root" apt-get -o Acquire::Retries=3 update
+chroot "$root" apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+  linux-image-amd64 initramfs-tools systemd-sysv dbus dbus-user-session libpam-systemd udev \
+  sudo python3 iproute2 nftables procps acl libcap2-bin curl openssl fish zsh kmod zstd
+chroot "$root" apt-get clean
+unlink "$root/usr/sbin/policy-rc.d"
+echo lazyclash-test > "$root/etc/hostname"
+printf '127.0.0.1 localhost lazyclash-test\n::1 localhost\n' > "$root/etc/hosts"
+BUILD
 sudo cp -R "$payload" "$root/opt/acceptance"
 sudo tee "$root/etc/systemd/system/acceptance.service" >/dev/null <<EOF
 [Unit]
@@ -79,6 +96,8 @@ work=$(mktemp -d /tmp/lazyclash-scopes.XXXXXXXX)
 cp -R /opt/acceptance/. "$work/"
 cd "$work"
 test "$(stable/lazyclash --version)" = v0.1.0
+stable/lazyclash --help >/dev/null
+for shell in bash zsh fish; do command -v "$shell" >/dev/null; done
 ./scripts/verify-install-linux.sh "$work/stable/lazyclash"
 python3 scripts/shell-startup-pty.py --installer "$work/stable/install.sh"
 python3 -u scripts/service-scopes-e2e.py --work "$work" --other-name "$1"
