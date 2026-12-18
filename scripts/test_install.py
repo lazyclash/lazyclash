@@ -313,7 +313,7 @@ cols=80
 lang=zh-Hans
 ansi=yes
 prompt_open=no
-green='' gray='' reset='' blocks=0
+green='' gray='' reset='' accent='' warning='' blocks=0
 progress 3072 256 3 34816 '512 768 256'
 progress 1024 1 1 4685 '1'
 progress 1024 0 7 4685 '0 0 0 0 0'
@@ -327,7 +327,7 @@ progress 4685 256 ''
         self.assertTrue(lines[4].endswith("剩余 --:--"), lines)
         self.assertNotIn("剩余", lines[5])
 
-    def test_progress_colors_end_before_the_percentage(self):
+    def test_progress_colors_include_speed_units_and_preserve_plain_labels(self):
         green, gray, reset = b"\x1b[32m", b"\x1b[90m", b"\x1b[0m"
         for length, left, right, percent in [
             ("early", "▍", "░" * 19, 2),
@@ -338,6 +338,9 @@ progress 4685 256 ''
                 bar = green + left.encode() + gray + right.encode() + reset
                 self.assertIn(b"[" + bar + f"] {percent:3}%".encode(), result.stderr)
                 self.assertIn(green + ("█" * 20).encode() + reset + b"] 100%", result.stderr)
+                eta = b"00:39" if length == "early" else b"00:01"
+                self.assertIn(b"\x1b[36m512 B/s\x1b[0m  1s  ETA \x1b[33m" + eta + reset, result.stderr)
+                self.assertIn(b"\x1b[36m2.0 KiB/s\x1b[0m", result.stderr)
                 self.assertNotIn(b"\x1b", result.stdout)
 
     def test_progress_uses_ascii_without_utf8_or_color(self):
@@ -364,6 +367,7 @@ progress 4685 256 ''
         result = self.install(answers=b"", SLOW="unknown", TERM="xterm-256color")
         self.assertEqual(result.stderr.count(b"GitHub is slow"), 1, result.stderr)
         self.assertIn(b"[...]", result.stderr)
+        self.assertIn(b"ETA --:--", result.stderr)
         self.assertNotIn(b"\x1b[90m", result.stderr)
         self.assertIn(b"Keep downloading (default)", result.stderr)
         screen = Screen(80, 24)

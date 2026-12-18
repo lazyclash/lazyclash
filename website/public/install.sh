@@ -95,7 +95,7 @@ archive_size() {
 
 progress() {
     line=$(LC_ALL=C awk -v received="$1" -v speed="$2" -v elapsed="$3" -v total="${4:-0}" -v cols="$cols" \
-        -v recent="${5:-}" -v lang="$lang" \
+        -v recent="${5:-}" -v lang="$lang" -v speed_color="$accent" -v eta_color="$warning" \
         -v green="$green" -v gray="$gray" -v reset="$reset" -v blocks="$blocks" '
         function size(n) {
             if (n >= 1048576) return sprintf("%.1f MiB", n / 1048576)
@@ -140,14 +140,16 @@ progress() {
                 if (cols >= 60) width = 6 + int((cols - 60) * 14 / 20)
             }
             indent = cols < 40 ? "" : "  "
-            stats = "  " size(speed) "/s"
-            if (!done && cols >= 40) stats = stats "  " elapsed "s"
+            rate = size(speed) "/s"
+            stats = !done && cols >= 40 ? "  " elapsed "s" : ""
             # Budget terminal cells before adding ANSI codes or multibyte text.
-            room = cols - 1 - length(indent bar "  " amount stats) - (width ? width + 3 : 0)
+            room = cols - 1 - length(indent bar "  " amount "  " rate stats) - (width ? width + 3 : 0)
+            stats = "  " speed_color rate reset stats
             if (!done) {
                 eta = remaining()
                 needed = (lang == "zh-Hans" ? 7 : 6) + length(eta)
                 if (room >= needed) {
+                    if (eta != "--:--") eta = eta_color eta reset
                     stats = stats (lang == "zh-Hans" ? "  剩余 " : "  ETA ") eta
                     room -= needed
                 }
