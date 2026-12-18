@@ -32,7 +32,7 @@ cp "/root/release/${3##*/}" "$2"
 CURL
 chmod 755 /root/curl
 mount --bind /root/curl /usr/bin/curl
-export HOME=/root/caller
+export HOME=/root/caller XDG_CACHE_HOME=/root/caller/cache
 dest=/usr/local/bin/lazyclash
 check() {
     cmp lazyclash "$dest"
@@ -48,6 +48,10 @@ check
 printf 'old version' > "$dest"
 dash < /root/online.sh
 check
+if command -v flock >/dev/null; then
+    test "$(stat -c '%u:%a' /root/.cache/lazyclash/installer)" = 0:700
+    test -z "$(ls -A /root/.cache/lazyclash/installer)"
+fi
 unset SUDO_UID SUDO_GID SUDO_USER SUDO_COMMAND
 bash /root/online.sh "$version"
 check
