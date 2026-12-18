@@ -418,14 +418,8 @@ test('英文五个演示支持纯键盘接续、查看指南和退出', async ({
   await expect(page.locator('.group-info')).toContainText('Singapore 02');
 });
 
-test('分享图和中英文 404 页面在项目子路径下可用', async ({ page, request }) => {
-  const cards = new Set<string>();
+test('中英文 404 页面在项目子路径下可用', async ({ page }) => {
   for (const root of ['zh/', '']) {
-    const response = await request.get('./' + root + 'share.png');
-    expect(response.headers()['content-type']).toContain('image/png');
-    const png = await response.body();
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
-    cards.add(png.toString('base64'));
     const missing = await page.goto('./' + root + 'missing/page/');
     expect(missing?.status()).toBe(404);
     await expectTabIcon(page);
@@ -434,7 +428,6 @@ test('分享图和中英文 404 页面在项目子路径下可用', async ({ pag
     await page.locator('.primary:visible').click();
     expect(new URL(page.url()).pathname).toBe('/lazyclash/' + root);
   }
-  expect(cards.size).toBe(2);
 });
 
 test.describe('英文窄屏', () => {

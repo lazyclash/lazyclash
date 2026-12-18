@@ -21,7 +21,8 @@ npm run dev
 - [页面文案](src/i18n/site.ts)和[演示文案](src/i18n/demo.ts)以中文原文为键。演示的静态文本与浏览器里的交互共用词表，按键、路由参数及命令保持各自的含义。网站使用 `zh-CN` 和 `en`，命令行对应 `--lang zh-Hans` 和 `--lang en`。
 - 两套指南分别放在 [zh/guide](src/content/docs/zh/guide/) 和 [guide](src/content/docs/guide/)，文件名保持一致。新增指南时在 [astro.config.mjs](astro.config.mjs) 登记侧栏。增删或重命名章节时同步更新[锚点对应表](src/i18n/locale.ts)。[双语测试](tests/i18n.spec.ts)会比对每对页面的二级、三级标题，并检查 Pagefind 检索结果。
 - 指南和无脚本预览共用各自语言的截图。[中文截图](../docs/images/overview.png)和[英文截图](src/assets/overview-en.png)均来自 160×49 的 PTY。使用 `traffic-pty.py` 的内存后端和概览的 `desktop` 场景采集 60 秒流量，不读取真实配置。英文样例订阅名用 `Everyday.yaml`，节点名用 `Singapore 02`。
-- 首页和指南按语言引用 1200 × 630 的分享图。更新睡猫、字标、介绍文案或 PTY 截图后，启动本地预览，在 `website/` 运行 `node scripts/share-cards.mjs`。如使用本机 Chrome，可设置 `PLAYWRIGHT_CHANNEL=chrome`。脚本默认读取 `http://127.0.0.1:4321/lazyclash/`，也可把带结尾斜杠的预览地址作为第一个参数。检查并保留生成的 `public/zh/share.png` 和 `public/share.png`。404 页单独使用构建时绘制的湖景。
+- 首页和指南按语言引用 2400 × 1260 的分享图。两张[分享图专用截图](src/assets/share/)来自 116 列、47 行的 PTY，沿用上面的示例场景。每格占 12 × 22 像素，截图尺寸为 1392 × 1034。生成脚本以两倍像素密度渲染，终端区域保留原始像素。
+- 更新睡猫、字标、介绍文案或分享图专用截图后，启动本地预览，在 `website/` 运行 `node scripts/share-cards.mjs`。如使用本机 Chrome，可设置 `PLAYWRIGHT_CHANNEL=chrome`。脚本默认读取 `http://127.0.0.1:4321/lazyclash/`，也可把带结尾斜杠的预览地址作为第一个参数。检查并保留生成的 `public/zh/share.png` 和 `public/share.png`。404 页单独使用构建时绘制的湖景。
 
 - 首页和指南在静态 HTML 中提供 Open Graph 和 Twitter 大图卡片。指南从文章头部读取 `title` 和 `description`。[分享测试](tests/share.spec.ts)禁用 JavaScript，按站点地图逐页核对标题、描述、规范地址和图片信息。
 
