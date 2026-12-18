@@ -26,8 +26,13 @@ valid_mirror() {
     esac
 }
 
+source_option() {
+    printf '  %s[%s]%s %s\n' "$accent" "$1" "$reset" "$2"
+}
+
 mirror_options() {
-    printf '%s\n' '  [2] gh-proxy.org' '  [3] ghproxy.net'
+    source_option 2 gh-proxy.org
+    source_option 3 ghproxy.net
 }
 
 builtin_mirror() {
@@ -41,13 +46,13 @@ choose_source() {
     # stdin carries the script in curl | sh. Never take a choice from it.
     while :; do
         message 'Download failed. Choose a source for this installation:' '下载失败，请选择本次安装的下载源。'
-        message '  [1] Retry GitHub directly' '  [1] 重试直连 GitHub'
+        source_option 1 "$(message 'Retry GitHub directly' '重试直连 GitHub')"
         mirror_options
-        message '  [4] Custom HTTPS mirror' '  [4] 自定义 HTTPS 加速站'
-        message '  [5] Cancel' '  [5] 取消安装'
+        source_option 4 "$(message 'Custom HTTPS mirror' '自定义 HTTPS 加速站')"
+        source_option 5 "$(message 'Cancel' '取消安装')"
         message 'Only choose a trusted mirror. It may supply both the archive and its checksum.' \
             '请只选择可信的加速站。发行包和校验值可能来自同一站点。'
-        printf '%s ' "$(message 'Choice [1]:' '请选择 [1]：')"
+        printf '%s %s[1] >%s ' "$(message 'Choice' '请选择')" "$accent" "$reset"
         IFS= read -r choice || fail 'Installation cancelled.' '已取消安装。'
         case "$choice" in
             1|'') mirror='' ;;
@@ -130,17 +135,13 @@ progress() {
 mirror_menu() {
     # Keep each line below 40 columns so the meter stays a known distance away.
     printf '\n'
-    if [ "$rows" -ge 13 ]; then printf '\n'; fi
+    if [ "$rows" -ge 9 ]; then printf '\n'; fi
     average=$(LC_ALL=C awk -v delta="$delta" -v seconds="$window" 'BEGIN { printf "%.1f KiB/s", delta / seconds / 1024 }')
-    message "GitHub is slow (${window}s avg. $average)." "GitHub 直连较慢，${window} 秒均速 ${average}"
-    message 'No action needed to keep downloading.' '无需操作，下载会继续。'
-    if [ "$rows" -ge 13 ]; then printf '\n'; fi
-    message '  [1] GitHub (default)' '  [1] GitHub 直连（默认）'
+    message "${warning}GitHub is slow${reset} (${window}s avg. $average)" \
+        "${warning}GitHub 直连较慢${reset}，${window} 秒均速 ${average}"
+    source_option 1 "$(message 'Keep downloading (default)' '继续直连（默认）')"
     mirror_options
-    if [ "$rows" -ge 13 ]; then printf '\n'; fi
-    message 'Only use mirrors you trust.' '请只选择可信的加速站。'
-    message 'Type 2 or 3 and press Enter to switch.' '输入 2 或 3 并回车，尝试换源续传。'
-    printf '%s ' "$(message 'Source [1] >' '下载源 [1] >')"
+    printf '%s %s[1] >%s ' "$(message 'Choose a trusted source' '选择可信源并回车')" "$accent" "$reset"
 }
 
 offer_mirror() {
@@ -517,6 +518,9 @@ main() {
     done
     terminal=no
     ansi=no
+    warning=''
+    accent=''
+    reset=''
     prompt_open=no
     cols=80
     rows=24
@@ -536,6 +540,11 @@ main() {
             dumb) ;;
             *) ansi=yes ;;
         esac
+        if [ "$ansi" = yes ] && [ -z "${NO_COLOR:-}" ]; then
+            warning=$(printf '\033[33m')
+            accent=$(printf '\033[36m')
+            reset=$(printf '\033[0m')
+        fi
     fi
     usage='sh install.sh [--lang auto|en|zh-Hans] [--mirror https://HOST/] [--non-interactive] [vMAJOR.MINOR.PATCH]'
     [ "$#" -le 1 ] || fail "Usage: $usage" "用法：$usage"
