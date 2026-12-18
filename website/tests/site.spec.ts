@@ -23,7 +23,7 @@ test('未选择配色时跟随系统，手动选择后跨页面保留偏好', as
 
 test('首页标题带项目名，页面用纯色背景，切换主题后文档沿用同一配色', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(/^lazyclash：\s*终端里的 Mihomo 客户端$/);
-  await expect(page.locator('.intro p')).toHaveText('将熟悉的 GUI 操作体验，带入你的终端。');
+  await expect(page.locator('.intro p')).toHaveText('将熟悉的 GUI 操作体验带入终端。');
   await expect(page.locator('.topbar nav > :first-child')).toHaveClass('nav-cat');
   await expect(page.locator('.nav-cat')).toBeHidden();
   await expect(page.locator('.nav-cat img')).toHaveAttribute('src', '/lazyclash/sleepcat.svg');

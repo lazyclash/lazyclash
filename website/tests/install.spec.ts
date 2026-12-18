@@ -233,8 +233,13 @@ test('双语首页和指南共用安装命令，只有指南显示脚本链接�
   }
 });
 
-test('中英文备用入口展开后可复制单行命令，从官网获取脚本并指定加速站', async ({ page }) => {
-  const mirrorCommand = download + ' -s -- --mirror https://gh-proxy.org/';
+test('中英文首页和快速开始页可复制与 README 一致的单行全程加速命令', async ({ page }) => {
+  const mirrorCommand = 'curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/nelvko/lazyclash/HEAD/website/public/install.sh | sh -s -- --mirror https://gh-proxy.org/';
+  for (const file of ['../README.md', '../README.zh-CN.md']) {
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+    expect(lines, file).toContain(download);
+    expect(lines, file).toContain(mirrorCommand);
+  }
   for (const path of ['./zh/#install', './en/#install', './zh/guide/start/', './en/guide/start/']) {
     await page.goto(path);
     await page.setViewportSize({ width: 320, height: 850 });
@@ -243,9 +248,10 @@ test('中英文备用入口展开后可复制单行命令，从官网获取脚�
     });
     const panel = page.locator('.installer');
     const mirror = panel.locator('.mirror');
+    await expect(page.locator('code').filter({ hasText: mirrorCommand })).toHaveCount(1);
     await expect(mirror.locator('code')).toBeHidden();
     await mirror.locator('summary').press('Enter');
-    await expect(mirror.locator('.warning')).toContainText('gh-proxy.org');
+    await expect(mirror.locator('.warning')).toHaveCount(0);
     expect(await mirror.locator('code').textContent()).toBe(mirrorCommand);
     await mirror.getByRole('button').click();
     await expect(page.locator('body')).toHaveAttribute('data-copied', mirrorCommand);

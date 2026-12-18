@@ -168,7 +168,7 @@ test('中英文首页与七篇指南互相链接，所有章节都有匹配的�
       if (!path) {
         await expect(page.locator('.intro p')).toHaveText(english
           ? 'Bring a familiar GUI experience to your terminal.'
-          : '将熟悉的 GUI 操作体验，带入你的终端。');
+          : '将熟悉的 GUI 操作体验带入终端。');
         await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', /Mihomo.*SSH/);
       }
       const url = 'https://nelvko.github.io/lazyclash/' + root + path;
