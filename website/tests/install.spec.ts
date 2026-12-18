@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const download = 'curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh';
@@ -217,7 +218,7 @@ test('双语首页和指南共用安装命令，只有指南显示脚本链接�
     const guide = path.includes('/guide/');
     const commands = guide ? [download, 'lazyclash --lang ' + lang] : [download];
     await expect(panel.getByRole('button')).toHaveCount(commands.length);
-    expect(await panel.locator('code').allTextContents()).toEqual(commands);
+    expect(await panel.locator('code:visible').allTextContents()).toEqual(commands);
     for (const [i, value] of commands.entries()) {
       await panel.getByRole('button').nth(i).click();
       await expect(page.locator('body')).toHaveAttribute('data-copied', value);
@@ -230,5 +231,30 @@ test('双语首页和指南共用安装命令，只有指南显示脚本链接�
       el.closest('.online')!.querySelector('.command')!.getBoundingClientRect().top)).toBe(true);
     await panel.locator('.after-install a').click();
     await expect(page.locator('h3:target')).toContainText('PATH');
+  }
+});
+
+test('备用安装仅在用户展开后显示，双语命令均先校验脚本', async ({ page }) => {
+  const digest = createHash('sha256').update(readFileSync('public/install.sh')).digest('hex');
+  for (const path of ['./zh/#install', './en/#install', './zh/guide/start/', './en/guide/start/']) {
+    await page.goto(path);
+    await page.setViewportSize({ width: 320, height: 850 });
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async text => { document.body.dataset.copied = text; };
+    });
+    const panel = page.locator('.installer');
+    const mirror = panel.locator('.mirror');
+    await expect(mirror.locator('code')).toBeHidden();
+    await mirror.locator('summary').press('Enter');
+    await expect(mirror.locator('.warning')).toContainText('gh-proxy.org');
+    const value = await mirror.locator('code').innerText();
+    expect(value).toContain('mirror=https://gh-proxy.org\n');
+    expect(value).toContain('"$mirror/https://raw.githubusercontent.com/nelvko/lazyclash/');
+    expect(value).toContain(`echo "${digest}  $f" | sha256sum -c -\nsh "$f" --mirror "$mirror"`);
+    await mirror.getByRole('button').click();
+    await expect(page.locator('body')).toHaveAttribute('data-copied', value);
+    expect(await mirror.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await panel.getByRole('radio').last().check();
+    await expect(mirror).toBeHidden();
   }
 });

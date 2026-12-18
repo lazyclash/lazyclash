@@ -4,6 +4,7 @@ description: Install lazyclash on Linux, set up Mihomo, import a profile and con
 ---
 
 import InstallCommands from '../../../../components/InstallCommands.astro';
+import { stable } from '../../../../install';
 
 <div class="demo-intro">
   <a href="../../#demo/start">Try the first run demo</a>
@@ -69,6 +70,8 @@ For more options, see [Set up your terminal or desktop proxy](../proxy/).
 ## Installation notes
 
 The online installer detects your architecture, then downloads and verifies the latest stable release. If your shell cannot find the command, use the full path printed by the installer. The installation paths and PATH instructions below apply to the script.
+
+{stable && <p>The installer tries GitHub first. If the connection fails, choose to retry, use a mirror or cancel. If the script itself won’t download, expand “Can’t reach GitHub? Use a mirror” under “Online install”. Choose only a trusted mirror because it may supply both the archive and its checksum. If verification fails, stop and check the source before installing offline.</p>}
 
 ### Install location and PATH
 

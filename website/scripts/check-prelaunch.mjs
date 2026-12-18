@@ -7,7 +7,7 @@ for (const lang of ['en', 'zh']) {
     const html = readFileSync(file, 'utf8');
     const text = html.replace(/<[^>]+>/g, '');
     assert.ok(text.includes('git clone https://github.com/nelvko/lazyclash.git'), file);
-    assert.ok(!/curl -fsSL|npm install -g lazyclash|brew install/.test(text), file);
+    assert.ok(!/curl -fsSL|gh-proxy\.org|--mirror|npm install -g lazyclash|brew install/.test(text), file);
     assert.ok(!html.includes('class="release"'), file);
   }
 }

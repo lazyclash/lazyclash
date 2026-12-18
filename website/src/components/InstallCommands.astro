@@ -2,6 +2,7 @@
 import { Download, ExternalLink } from '@lucide/astro';
 import Command from './Command.astro';
 import InstallLaunch from './InstallLaunch.astro';
+import InstallMirror from './InstallMirror.astro';
 import { download, stable } from '../install';
 import { siteText } from '../i18n/site';
 
@@ -43,6 +44,7 @@ make build
             <>
               {method.note && <p>{method.note}</p>}
               <Command command={method.command} name={method.name} />
+              {method.script && <InstallMirror />}
             </>
           ) : <InstallLaunch method={method} launch={launch} />}
         </div>
@@ -170,6 +172,7 @@ make build
   }
   /* Reserve the tallest panel so switching methods keeps the controls in place. */
   label:not(:has(:checked)) + .panel { visibility: hidden; }
+  label:not(:has(:checked)) + .panel :global(.mirror) { display: none; }
   p { margin: 0 0 .8rem; font-size: .85rem; color: var(--subtle); }
 
   /* Echo the demo's toolbar and console in the homepage command. */

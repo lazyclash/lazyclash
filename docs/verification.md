@@ -164,6 +164,8 @@ curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh
 # curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh -s -- v0.1.0
 ```
 
+用 `python3 -m unittest discover -s scripts -p test_install.py` 在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。自动化运行可传 `--non-interactive` 禁止询问。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.1.0`，只选择可信站点。核对官网备用命令中的摘要与网站部署提交的 `website/public/install.sh` 一致，并检查摘要不符时不会执行脚本。
+
 ## Linux 虚拟机
 
 在 macOS 上用 `orb list` 查看专用 OrbStack VM。已有测试机时，将其名称赋给 `VM`。新机可在仓库根目录执行以下命令，创建 Debian 12 测试机并准备用户服务和终端测试环境。

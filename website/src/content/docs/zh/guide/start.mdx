@@ -4,6 +4,7 @@ description: 在 Linux 上安装并启动 lazyclash，配置 Mihomo 并导入第
 ---
 
 import InstallCommands from '../../../../components/InstallCommands.astro';
+import { stable } from '../../../../install';
 
 <div class="demo-intro">
   <a href="../../#demo/start">体验首次启动</a>
@@ -69,6 +70,8 @@ curl -sS -o /dev/null -w '%{remote_ip}:%{remote_port}\n' https://example.com
 ## 安装补充说明
 
 在线安装脚本会识别架构，下载并校验最新稳定版。若终端提示找不到命令，请使用脚本输出的完整路径。以下安装位置和 PATH 说明适用于脚本安装。
+
+{stable && <p>默认直连 GitHub。连接失败时，在终端选择重试、使用加速站或退出。若连脚本也无法下载，展开「在线安装」下的「无法访问 GitHub？使用加速安装」。只选择你信任的站点，直连失败时发行包和校验值可能来自同一加速站。校验失败请停止安装，改用<a href="#离线安装">离线安装</a>核对来源。</p>}
 
 ### 安装位置与 PATH
 

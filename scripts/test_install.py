@@ -1,14 +1,17 @@
 """Exercise the piped installer and the real offline installer without a network."""
 
+import errno
 import hashlib
 import io
 import os
 from pathlib import Path
+import pty
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
 
 
@@ -53,6 +56,10 @@ esac""")
 while [ "$#" -gt 0 ] && [ "$1" != --output ]; do shift; done
 test "$#" = 3
 printf '%s\\n' "$3" >> "$LOG"
+if [ "$(wc -l < "$LOG")" -eq "${FAIL_AT:-0}" ]; then
+    printf '%s' "${HTTP_STATUS:-000}"
+    exit "${CURL_ERROR:-28}"
+fi
 cp "$RELEASE/${3##*/}" "$2"
 """)
         if sys.platform == "darwin":
@@ -80,7 +87,7 @@ cp "$RELEASE/${3##*/}" "$2"
         digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         self.sums.write_text("0" * 64 + "  other.tar.gz\n" + digest + "  " + self.archive.name + "\n")
 
-    def install(self, *args, success=True, **env):
+    def install(self, *args, success=True, answers=None, **env):
         # Keep these fixtures unprivileged even in a root-run CI container.
         # The separate VM test covers system installs in a private mount namespace.
         credentials = {}
@@ -88,8 +95,46 @@ cp "$RELEASE/${3##*/}" "$2"
             credentials = dict(user=65534, group=65534, extra_groups=[])
             for path in [self.root, *self.root.rglob("*")]:
                 os.chown(path, 65534, 65534, follow_symlinks=False)
-        result = subprocess.run(["sh", "-s", "--", *args], input=ONLINE.read_bytes(), **credentials,
-                                capture_output=True, env={**self.env, **env}, cwd=self.root, timeout=10)
+        argv = ["sh", "-s", "--", *args]
+        stderr = subprocess.PIPE
+        if answers is not None:
+            # Keep stdin piped while /dev/tty supplies the answers, like curl | sh.
+            master, stderr = pty.openpty()
+            self.addCleanup(os.close, master)
+            # Drain while the child runs. macOS waits for pending terminal
+            # output before the session leader can exit.
+            transcript = bytearray()
+
+            def drain():
+                while True:
+                    try:
+                        data = os.read(master, 4096)
+                    except OSError as err:
+                        if err.errno != errno.EIO:
+                            raise
+                        return
+                    if not data:
+                        return
+                    transcript.extend(data)
+
+            reader = threading.Thread(target=drain, daemon=True)
+            reader.start()
+            os.write(master, answers)
+            argv = [sys.executable, "-c", """
+import fcntl, os, sys, termios
+fcntl.ioctl(2, termios.TIOCSCTTY, 0)
+os.execvp("sh", sys.argv[1:])
+""", *argv]
+        try:
+            result = subprocess.run(argv, input=ONLINE.read_bytes(), **credentials, start_new_session=True,
+                                    stdout=subprocess.PIPE, stderr=stderr, env={**self.env, **env},
+                                    cwd=self.root, timeout=10)
+        finally:
+            if answers is not None:
+                os.close(stderr)
+                reader.join(timeout=2)
+        if answers is not None:
+            result.stderr = bytes(transcript)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         self.assertEqual(list(self.home.glob(".lazyclash-install.*")), [])
         self.assertEqual(list(self.binary.parent.glob(".lazyclash.*")), [])
@@ -136,6 +181,66 @@ cp "$RELEASE/${3##*/}" "$2"
         self.package("arm64")
         self.install(VERSION, ARCH="aarch64")
         self.assertEqual(len(self.log.read_text().splitlines()), 2)
+
+    def test_network_failure_prompts_on_tty_and_remembers_choice(self):
+        result = self.install(answers=b"2\n", FAIL_AT="1")
+        self.assertIn(b"ghproxy.net", result.stderr)
+        marker = RELEASES + "/latest/download/version.txt"
+        self.assertEqual(self.log.read_text().splitlines(), [
+            marker, "https://gh-proxy.org/" + marker,
+            f"{RELEASES}/download/{VERSION}/{self.sums.name}",
+            f"https://gh-proxy.org/{RELEASES}/download/{VERSION}/{self.archive.name}",
+        ])
+
+    def test_retry_custom_and_cancel(self):
+        self.install(answers=b"\n", FAIL_AT="1")
+        self.assertTrue(all(s.startswith(RELEASES) for s in self.log.read_text().splitlines()))
+        self.log.write_text("")
+        self.install(answers=b"4\nhttp://invalid/\n4\nhttps://example.org/gh\n", FAIL_AT="1")
+        self.assertTrue(self.log.read_text().splitlines()[-1].startswith("https://example.org/gh/" + RELEASES))
+        self.log.write_text("")
+        self.binary.write_text("old version")
+        self.install(answers=b"5\n", FAIL_AT="1", success=False)
+        self.assertEqual(len(self.log.read_text().splitlines()), 1)
+
+    def test_archive_retry_keeps_the_official_checksum_and_pinned_version(self):
+        self.install(answers=b"3\n", FAIL_AT="3")
+        asset = f"{RELEASES}/download/{VERSION}/{self.archive.name}"
+        self.assertEqual(self.log.read_text().splitlines(), [
+            RELEASES + "/latest/download/version.txt",
+            f"{RELEASES}/download/{VERSION}/{self.sums.name}",
+            asset, "https://ghproxy.net/" + asset,
+        ])
+
+    def test_offline_github_and_explicit_mirror(self):
+        self.install(answers=b"3\n", FAIL_AT="1", CURL_ERROR="22", HTTP_STATUS="503")
+        self.assertIn("https://ghproxy.net/" + RELEASES, self.log.read_text())
+        self.log.write_text("")
+        self.install("--mirror", "https://example.org", VERSION, FAIL_AT="1")
+        self.assertEqual(self.log.read_text().splitlines(), [
+            f"{RELEASES}/download/{VERSION}/{self.sums.name}",
+            f"https://example.org/{RELEASES}/download/{VERSION}/{self.sums.name}",
+            f"https://example.org/{RELEASES}/download/{VERSION}/{self.archive.name}",
+        ])
+
+    def test_no_unrequested_mirror_or_prompt(self):
+        for prefix in ("", "http://example.org", "https://user@host", "https://host/?a", "https://x\ny"):
+            self.install("--mirror", prefix, success=False)
+        self.assertEqual(self.log.read_text(), "")
+        for args, answers, error in [((), None, "28"), (("--non-interactive",), b"2\n", "28"),
+                                     ((), b"2\n", "60"), ((), b"2\n", "22")]:
+            self.log.write_text("")
+            result = self.install(*args, answers=answers, FAIL_AT="1", CURL_ERROR=error,
+                                  HTTP_STATUS="404", success=False)
+            self.assertNotIn(b"Choice", result.stderr)
+            self.assertEqual(len(self.log.read_text().splitlines()), 1)
+
+    def test_bad_checksum_never_offers_a_mirror(self):
+        self.archive.write_bytes(b"bad archive")
+        result = self.install(answers=b"2\n", success=False)
+        self.assertIn(b"SHA256 verification failed", result.stderr)
+        self.assertNotIn(b"Choice", result.stderr)
+        self.assertEqual(len(self.log.read_text().splitlines()), 3)
 
     def test_unsupported_host_and_invalid_arguments_fail_before_download(self):
         for env in ({"OS": "Darwin"}, {"ARCH": "i686"}, {"HOME": "relative"}):

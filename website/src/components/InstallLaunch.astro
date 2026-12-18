@@ -1,6 +1,7 @@
 ---
 import { ExternalLink } from '@lucide/astro';
 import Command from './Command.astro';
+import InstallMirror from './InstallMirror.astro';
 import { siteText } from '../i18n/site';
 
 interface Props {
@@ -22,6 +23,7 @@ const { t, guide } = siteText(Astro.url);
     </div>
   )}
   <Command command={method.command} name={method.name} />
+  {method.script && <InstallMirror />}
   <div class="after-install">
     <span>{t('安装后运行')}</span>
     <Command command={launch} name={t('启动')} />
