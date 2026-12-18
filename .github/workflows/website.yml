@@ -23,6 +23,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: withastro/action@v6
+        env:
+          LAZYCLASH_STABLE: ${{ vars.LAZYCLASH_STABLE }}
         with:
           path: website
           node-version: '24'

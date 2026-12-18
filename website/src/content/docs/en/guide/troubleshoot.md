@@ -67,3 +67,10 @@ lazyclash doctor
 ```
 
 `status` reports the core state, active profile and proxy address. `doctor` checks the service and control API. For a source build, use `./bin/lazyclash`. If Mihomo stops when you log out, see [Keep running after logout](../background/#keep-running-after-logout).
+
+## Installation or authorization fails
+
+- Check GitHub Releases for a stable build for your architecture. On restricted networks, try [offline installation](../start/#offline-installation). If verification fails, download the archive and matching checksums again.
+- For a port conflict, use `ss -lntup` to identify the listener. Choose a free port in Settings and leave other instances running.
+- On systemd hosts, run `systemctl --user status` as the client user. If the user manager is unavailable, check the login session and user bus. Hosts booted without systemd use the [built-in supervisor](../background/).
+- If TUN authorization fails, check [permissions](../permissions/), `/dev/net/tun`, iproute2 and nftables. Ask an administrator to verify the helper version and permissions. You can still use the regular proxy.

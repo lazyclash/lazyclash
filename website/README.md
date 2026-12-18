@@ -42,15 +42,15 @@ npm run dev
 
 [首页安装区](http://127.0.0.1:4321/lazyclash/zh/#install)和[快速开始指南](src/content/docs/zh/guide/start.mdx)共用[安装方式和发布页链接](src/components/InstallCommands.astro)。禁用 JavaScript 后仍可查看全部命令并手动复制。
 
-本地预览和构建默认显示稳定版的在线安装命令。首屏的安装按钮跳转到首页安装区。安装命令下方依次列出安装内核、导入订阅、启动并选节点的指南和首次使用演示。首页和快速开始指南共用[同一条在线安装命令](src/install.ts)，无需选择账号。首页每种安装方式只显示一个复制按钮。快速开始分五步引导到使用 curl 验证代理，安装位置、PATH 和离线安装说明放在文末。指南保留脚本链接，[启动命令](src/components/InstallLaunch.astro)按页面语言带上 `--lang zh-Hans` 或 `--lang en`。
+首个稳定版公开前，默认只显示源码安装。用 `LAZYCLASH_STABLE=true npm run build` 预览稳定版下载入口。确认 GitHub Latest 的在线安装通过后，将仓库 Actions 变量 `LAZYCLASH_STABLE` 设为 `true`，重新部署 Pages。首屏的安装按钮跳转到首页安装区。安装命令下方依次列出安装内核、导入订阅、启动并选节点的指南和首次使用演示。首页和快速开始指南共用[同一条在线安装命令](src/install.ts)，无需选择账号。首页每种安装方式只显示一个复制按钮。快速开始分五步引导到使用 curl 验证代理，安装位置、PATH 和离线安装说明放在文末。指南保留脚本链接，[启动命令](src/components/InstallLaunch.astro)按页面语言带上 `--lang zh-Hans` 或 `--lang en`。
 
-首页安装区和快速开始注明 Linux 支持 amd64 与 arm64，Windows 和 macOS 即将支持。平台提示不出现在首屏或安装方式标签中。选择 npm、Homebrew 或源码时显示对应的依赖说明。
+首页安装区和快速开始注明 Linux 支持 amd64 与 arm64，Windows 和 macOS 即将支持。平台提示不出现在首屏或安装方式标签中。npm 和 Homebrew 待各自的公开安装验收通过再加入。
 
 复制按钮优先使用 Clipboard API。浏览器未提供该接口或写入失败时，尝试复制选中的纯文本，保留原始换行。两种方式均失败时保留选区并提示手动复制。
 
 普通用户安装到 `~/.local/bin`，已登录 root 的用户直接用 `sh`，使用 sudo 时管道右侧为 `sudo sh`，两者均安装到 `/usr/local/bin`。
 
-首页和指南都直接列出「在线安装」、npm、Homebrew 和「源码」，默认选中「在线安装」。「下载发行包」链接位于同一行右侧，空间不足时显示下载图标。指南中前三种方式可分别复制安装和启动命令。源码方式使用 `make build`，需要 Git、Go 1.26 或更高版本、Python 3 和 Make。命令和复制按钮由 [Command](src/components/Command.astro) 提供。
+稳定版首页和指南列出「在线安装」和「源码」，默认选中「在线安装」。「下载发行包」链接位于同一行右侧，空间不足时显示下载图标。指南中在线安装方式可分别复制安装和启动命令。源码方式使用 `make build`，需要 Git、Go 1.26 或更高版本、Python 3 和 Make。命令和复制按钮由 [Command](src/components/Command.astro) 提供。
 
 [在线安装器](public/install.sh) 随网站发布到 `/lazyclash/install.sh`。它读取最新稳定版的 `version.txt`，按版本和架构下载并核对归档，再以非交互方式运行包内的[安装脚本](../scripts/install.sh)。离线安装步骤保留在快速开始指南。验证流程见[客户端发行包](../docs/verification.md#客户端发行包)。
 
@@ -117,7 +117,7 @@ npm run preview
 
 浏览器测试会重新构建网站，使用本机的 4332 端口检查双语首屏、演示接续和接管、湖边场景、安装命令、文档搜索、语言与主题切换、分享图、404 和移动布局。已有 Google Chrome 时可直接运行 `PLAYWRIGHT_CHANNEL=chrome npm test`。使用 Playwright 管理的 Chromium 时，先执行 `npx playwright install chromium`，再执行 `npm test`。
 
-浏览器测试检查四种安装方式的切换、命令展示和复制，不执行安装命令。
+浏览器测试检查稳定版两种安装方式的切换、命令展示和复制，不执行安装命令。
 
 ## 部署到 GitHub Pages
 

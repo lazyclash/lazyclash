@@ -46,6 +46,7 @@ export const sections = {
   '规则为什么这样匹配': 'check-the-matching-rule',
   '节点本身通不通': 'test-a-node',
   '查看日志': 'read-the-logs',
+  '安装或授权失败': 'installation-or-authorization-fails',
   '内核启动不了': 'the-core-will-not-start',
   '内核由谁托管': 'who-runs-the-core',
   '注销后继续运行': 'keep-running-after-logout',

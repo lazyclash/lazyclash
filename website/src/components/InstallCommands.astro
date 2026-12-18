@@ -2,7 +2,7 @@
 import { Download, ExternalLink } from '@lucide/astro';
 import Command from './Command.astro';
 import InstallLaunch from './InstallLaunch.astro';
-import { download, npm, homebrew } from '../install';
+import { download, stable } from '../install';
 import { siteText } from '../i18n/site';
 
 const { t, cliLang } = siteText(Astro.url);
@@ -19,8 +19,6 @@ const releases = 'https://github.com/nelvko/lazyclash/releases';
 const releaseLabel = t('下载发行包');
 const methods = [
   { name: t('在线安装'), command: download, script: true },
-  { name: 'npm', command: npm, note: t('需要 Node.js 和 npm。') },
-  { name: 'Homebrew', command: homebrew, note: t('需要 Linux 版 Homebrew。') },
   {
     name: t('源码'),
     source: true,
@@ -30,7 +28,7 @@ cd lazyclash
 make build
 ./bin/${launch}`,
   },
-];
+].filter(method => stable || method.source);
 ---
 <section class:list={['installer', compact ? 'compact' : 'not-content']} aria-label={t('安装命令')}>
   <div class="methods" style={`--method-count: ${methods.length}`} role="group" aria-label={t('安装方式')}>
@@ -50,11 +48,11 @@ make build
         </div>
       </>
     ))}
-    <a class="release" href={releases} aria-label={releaseLabel} title={releaseLabel} target="_blank" rel="noopener noreferrer">
+    {stable && <a class="release" href={releases} aria-label={releaseLabel} title={releaseLabel} target="_blank" rel="noopener noreferrer">
       <span>{releaseLabel}<ExternalLink size={14} aria-hidden="true" /></span>
       <b>{t('发行包')}<ExternalLink size={13} aria-hidden="true" /></b>
       <Download size={18} aria-hidden="true" />
-    </a>
+    </a>}
   </div>
 </section>
 <script>

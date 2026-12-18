@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { packages } from './install-methods';
 
 const download = 'curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh';
 
@@ -64,7 +63,7 @@ test('两种复制方式均被拒绝时只选中源码命令', async ({ page }) 
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(command);
 });
 
-test('首页直接展示四种安装方式，默认选中在线安装，包管理器命令可单独复制', async ({ page }) => {
+test('稳定版首页提供在线安装和源码，隐藏未经验证的包管理器命令', async ({ page }) => {
   await page.evaluate(() => {
     navigator.clipboard.writeText = async text => { document.body.dataset.copied = text; };
   });
@@ -76,9 +75,9 @@ test('首页直接展示四种安装方式，默认选中在线安装，包管�
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 840 });
     await page.locator('#install').evaluate(el => el.scrollIntoView({ block: 'start' }));
-    await expect(panel.locator('.methods > label')).toHaveText(['在线安装', 'npm', 'Homebrew', '源码']);
+    await expect(panel.locator('.methods > label')).toHaveText(['在线安装', '源码']);
     await expect(panel.locator('code:visible')).toHaveText([download]);
-    await expect(panel).not.toContainText(/go install|GOBIN|即将支持|发布后|首个稳定版|验证后开放/);
+    await expect(panel).not.toContainText(/npm|Homebrew|go install|GOBIN|即将支持|发布后|首个稳定版|验证后开放/);
     await expect(panel).not.toContainText(/在终端中运行|查看安装脚本|安装位置与 PATH|安装后运行/);
     if (width === 390) {
       const lines = await panel.locator('code:visible').first().evaluate(code =>
@@ -92,14 +91,6 @@ test('首页直接展示四种安装方式，默认选中在线安装，包管�
     await expect(panel.locator('code:visible')).toBeInViewport({ ratio: .99 });
     expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('#install, #install code, .hero, .hero code')]
       .every(item => item.scrollWidth <= item.clientWidth + 1 || getComputedStyle(item).textOverflow === 'ellipsis'))).toBe(true);
-  }
-  for (const pkg of packages) {
-    await panel.getByRole('radio', { name: pkg.name }).check();
-    await expect(panel.locator('code:visible')).toHaveText([pkg.command]);
-    await expect(panel.locator('.panel:visible p')).toContainText(pkg.name === 'npm' ? 'Node.js' : 'Linux 版 Homebrew');
-    await expect(panel.getByRole('button')).toHaveCount(1);
-    await panel.getByRole('button', { name: '复制' + pkg.name + '命令' }).click();
-    await expect(page.locator('body')).toHaveAttribute('data-copied', pkg.command);
   }
   await expect(panel.getByRole('link', { name: '下载发行包' })).toHaveAttribute(
     'href', 'https://github.com/nelvko/lazyclash/releases',
@@ -123,14 +114,6 @@ test('安装脚本原样发布，指南支持用键盘切换并单独复制各�
   await expect(panel.getByRole('link', { name: '查看安装脚本' })).toHaveAttribute('href', '/lazyclash/install.sh');
   await panel.getByRole('button', { name: '复制在线安装命令' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', download);
-  for (const pkg of packages) {
-    await panel.locator('input[name=install-method]:checked').press('ArrowRight');
-    await expect(panel.getByRole('radio', { name: pkg.name })).toBeChecked();
-    await expect(panel.locator('code:visible')).toHaveText([pkg.command, launch + zhFlag]);
-    await expect(panel.locator('.panel:visible a')).toHaveCount(0);
-    await panel.getByRole('button', { name: '复制' + pkg.name + '命令' }).click();
-    await expect(page.locator('body')).toHaveAttribute('data-copied', pkg.command);
-  }
   await panel.locator('input[name=install-method]:checked').press('ArrowRight');
   await expect(panel.getByRole('radio', { name: '源码' })).toBeChecked();
   await expect(panel.locator('.after-install:visible')).toHaveCount(0);
@@ -148,7 +131,7 @@ test('窄屏指南只列出可用方式，标签不会折行', async ({ page }) 
   expect(await panel.locator('code:visible').allTextContents()).toEqual([download, launch + zhFlag]);
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 840 });
-    const methods = ['在线安装', 'npm', 'Homebrew', '源码'];
+    const methods = ['在线安装', '源码'];
     await expect(panel.locator('.methods > label')).toHaveText(methods);
     for (const name of methods) {
       await panel.getByRole('radio', { name }).check();
@@ -173,7 +156,7 @@ test('窄屏指南只列出可用方式，标签不会折行', async ({ page }) 
 test('安装区独立于湖景，切换安装方式后所有步骤仍在湖景之前', async ({ page }) => {
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
-    for (const name of ['在线安装', 'npm', 'Homebrew', '源码']) {
+    for (const name of ['在线安装', '源码']) {
       await page.getByRole('radio', { name }).check();
       const layout = await page.evaluate(() => {
         const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();

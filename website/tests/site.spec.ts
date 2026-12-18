@@ -1,5 +1,4 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { packages } from './install-methods';
 
 const viewportWidths = [320, 390, 768, 784, 785, 865, 1024, 1440];
 
@@ -1393,10 +1392,6 @@ test.describe('禁用 JavaScript', () => {
     await expect(install.getByRole('button')).toHaveCount(0);
     const commands = install.locator('code:visible');
     await expect(commands).toHaveCount(1);
-    for (const pkg of packages) {
-      await install.getByRole('radio', { name: pkg.name }).check();
-      await expect(commands).toHaveText([pkg.command]);
-    }
     await install.getByRole('radio', { name: '源码' }).check();
     await expect(commands.filter({ hasText: /\.\/bin\/lazyclash$/ })).toHaveCount(1);
     await expect(commands.filter({ hasText: 'go install .' })).toHaveCount(0);

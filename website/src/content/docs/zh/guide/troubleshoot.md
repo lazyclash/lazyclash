@@ -67,3 +67,10 @@ lazyclash doctor
 ```
 
 `status` 显示内核状态、当前订阅和代理地址，`doctor` 检查服务和控制 API。从源码构建时，把 `lazyclash` 换成 `./bin/lazyclash`。如果注销后内核停止，见[后台运行](../background/#注销后继续运行)。
+
+## 安装或授权失败
+
+- 下载失败时先核对 GitHub Releases 是否有对应架构的稳定版。网络受限时可用[离线安装](../start/#离线安装)。校验失败请重新下载归档和同版本校验清单，不要跳过核验。
+- 提示端口占用时，用 `ss -lntup` 确认监听者，再到设置中更改冲突端口。保留其他实例正在使用的端口。
+- 使用 systemd 时，以运行客户端的账号检查 `systemctl --user status`。用户管理器不可用时，检查登录会话和用户总线。没有以 systemd 引导的主机使用[内置托管](../background/)。
+- TUN 授权失败时，检查[权限要求](../permissions/)、`/dev/net/tun`、iproute2 和 nftables。请管理员核对辅助程序的版本和权限。普通代理可以继续使用。

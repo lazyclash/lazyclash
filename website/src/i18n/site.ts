@@ -46,8 +46,6 @@ const en = {
   '安装位置与 PATH': 'Install location and PATH',
   '启动': 'launch',
   '安装后运行': 'After installation, run',
-  '需要 Node.js 和 npm。': 'Requires Node.js and npm.',
-  '需要 Linux 版 Homebrew。': 'Requires Homebrew on Linux.',
   '源码': 'Source',
   '使用 Git、Go 1.26 或更高版本、Python 3 和 Make 构建。下次可直接运行 ./bin/lazyclash。':
     'Build with Git, Go 1.26 or later, Python 3 and Make. Next time, run ./bin/lazyclash directly.',

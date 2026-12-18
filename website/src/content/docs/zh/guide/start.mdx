@@ -18,6 +18,8 @@ lazyclash 支持 **Linux amd64 和 arm64**。Windows 和 macOS 即将支持。
 
 <InstallCommands />
 
+从源码构建后，请在项目目录中用 `./bin/lazyclash` 代替下文的 `lazyclash`。在线与离线安装需要已公开的稳定版。
+
 若终端找不到命令，可使用安装脚本输出的完整路径，或检查[安装位置与 PATH](#安装位置与-path)。
 
 ## 安装内核
@@ -83,7 +85,7 @@ curl -sS -o /dev/null -w '%{remote_ip}:%{remote_port}\n' https://example.com
 
 ### 升级客户端
 
-在主界面的「关于」按 `U`，或运行 `lazyclash upgrade --check`。使用官方安装脚本时，执行 `lazyclash upgrade` 并确认。系统安装由管理员升级。npm 和 Homebrew 用户请复制提示的命令，通过原包管理器升级。重新打开客户端即可使用新版本。Mihomo 内核由 `lazyclash core upgrade` 单独升级。
+在主界面的「关于」按 `U`，或运行 `lazyclash upgrade --check`。使用官方安装脚本时，执行 `lazyclash upgrade` 并确认。系统安装由管理员升级。重新打开客户端即可使用新版本。Mihomo 内核由 `lazyclash core upgrade` 单独升级。
 
 ### 离线安装
 
