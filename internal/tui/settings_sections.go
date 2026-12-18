@@ -26,10 +26,7 @@ func (m *Model) settingsPageHeader() pageHeader {
 		return header
 	}
 	label := m.tr(settingsSectionsID)
-	arrow := " ▾"
-	if m.menu.SelectOpen(settingsSectionsID) {
-		arrow = " ▴"
-	}
+	arrow := " " + components.SelectIcon(m.menu.SelectOpen(settingsSectionsID))
 	header.actions = append(header.actions, headerAction{settingsSectionsID, "/ " + label + arrow, "/ " + label, enabled})
 	return header
 }

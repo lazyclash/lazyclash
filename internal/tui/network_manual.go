@@ -150,6 +150,7 @@ func (m *Model) manualAddressControls(d *wizardDocument) {
 			userinfo = m.tr("settings.proxyUserinfo")
 		}
 		for _, endpoint := range []struct{ scheme, protocol string }{{"http", "HTTP"}, {"socks5h", "SOCKS"}} {
+			d.preferGap()
 			for _, line := range termtext.WrapProxyAddress(m.manualAddress(endpoint.scheme, userinfo), d.width) {
 				d.lines = append(d.lines, theme.Render(line, theme.Foreground, modalBackground, false))
 			}
@@ -157,6 +158,6 @@ func (m *Model) manualAddressControls(d *wizardDocument) {
 		}
 	}
 	if m.manualPort() > 0 && shellintegration.ManualShell(m.snapshot.TerminalProxy.Shell) {
-		d.line(m.tr("network.manualConfig.instructions", m.snapshot.TerminalProxy.Shell))
+		d.hint(m.tr("network.manualConfig.instructions", m.snapshot.TerminalProxy.Shell))
 	}
 }

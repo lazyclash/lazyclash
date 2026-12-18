@@ -140,10 +140,11 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.ExpandedGroup(g.Name)
 	marker := proxyFocusMarker(m.PointerFocus.Keyboard(m.Focus) == id && m.OpenSelect != id) + " "
-	arrow, arrowX := disclosureIcon(expanded), width-2
+	arrow, arrowX, arrowWidth := GroupArrow(expanded), width-2, 1
 	back := expanded && m.compactMemberHeader(width)
 	if back {
 		arrowX = ansi.StringWidth(marker)
+		arrowWidth = ansi.StringWidth(IconBack)
 		marker += IconBack + " "
 		arrow = " " // Keep the count aligned with the directory.
 	}
@@ -332,7 +333,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 			}
 			hit.Tooltip = layout.Tooltip{
 				Owner: id, Text: m.tr(key), KeepKeyHints: true,
-				TextAnchor: image.Rect(arrowX-x, arrowY-y, arrowX-x+1, arrowY-y+1),
+				TextAnchor: image.Rect(arrowX-x, arrowY-y, arrowX-x+arrowWidth, arrowY-y+1),
 			}
 		}
 		return hit

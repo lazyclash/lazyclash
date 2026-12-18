@@ -78,10 +78,7 @@ func (d Select) CompactWidth() int {
 }
 
 func (d Select) Render(id string, o ButtonOptions, expanded bool, width int) (string, layout.Region) {
-	arrow := IconSelectClosed
-	if expanded {
-		arrow = IconSelectOpen
-	}
+	arrow := SelectIcon(expanded)
 	if expanded || o.Disabled || o.Busy {
 		o.Focused, o.Hovered = false, false
 	}

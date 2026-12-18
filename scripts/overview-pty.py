@@ -137,7 +137,9 @@ def inspect_core_management(preview, terminal, output, words, scenario, args, mo
     terminal.key(b"\x1b")
     terminal.wait(manage)
     terminal.settle()
-    assert heading_focused(terminal, manage), "Esc did not restore the Manage control"
+    # Returning to a mouse entry restores its action without a keyboard marker.
+    assert heading_focused(terminal, manage) == (not mouse), "unexpected Manage focus marker"
+    assert "Enter " + words["navigation.controls.manageCore"] in terminal.screen.text().splitlines()[-1]
 
 
 def tab_controls(terminal, expected, underlined, headings):
@@ -1946,7 +1948,9 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             preview.capture(terminal, output, "ipInfo-failed", args)
             terminal.click(x, y)
             terminal.wait("203.0.113.18")
-            assert focused(terminal, refresh), "successful IP retry lost the refresh control"
+            # Mouse activation suppresses the marker until keyboard traversal resumes.
+            terminal.key(b"\t\x1b[Z")
+            terminal.wait_until(lambda: focused(terminal, refresh), "successful IP retry lost the refresh control")
             preview.capture(terminal, output, "ipInfo-refreshed", args)
             inspect_route_picker(preview, terminal, output, words, args)
         inspect_network_editors(preview, terminal, output, words, profile, scenario, args)

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -32,6 +33,10 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 	if !view.HostTUN() {
 		subtitle = m.tr("tun.user_scope")
 	}
+	if ansi.StringWidth(m.tr(view.TUNSettingsTitleKey()))+2+ansi.StringWidth(subtitle) > width {
+		d.hint(subtitle)
+		subtitle = ""
+	}
 	if !s.Capabilities.TUN.Supported {
 		d.line(m.tr("network.tunConfig.userHelp"))
 		return d, buttons, subtitle
@@ -52,13 +57,13 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 	} else if s.Service.State == "inactive" || s.Service.State == "failed" {
 		actual = m.tr("dashboard.status.stopped")
 	}
-	d.pair(m.tr("network.tunConfig.runtime"), actual)
+	d.networkValue(m.tr("network.tunConfig.runtime"), actual)
 	if user {
 		auth := "tun.needs_grant"
 		if s.Capabilities.TUNAuthorized {
 			auth = "tun.granted"
 		}
-		d.pair(m.tr("tun.authorization"), m.tr(auth))
+		d.networkValue(m.tr("tun.authorization"), m.tr(auth))
 	}
 	if view.TUNRoutingUnknown() && errors.Is(s.TUNDiagnostic, fs.ErrPermission) && s.TUNError == s.TUNDiagnostic.Error() {
 		d.line(theme.Render(m.tr("network.tunConfig.routeDenied"), theme.Warning, modalBackground, false))
@@ -69,8 +74,8 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 	}
 	d.space()
 	m.accessControlSwitch(&d, "tun.policy", m.tr("network.tunConfig.policy"), m.ports.tun.enabled)
-	d.line(m.tr("network.tunConfig.preset"))
 	d.line(m.tunImpact(s.Service.Active))
+	d.hint(m.tr("network.tunConfig.preset"))
 	buttons = []wizardButton{{"ports.cancel", m.tr("ports.cancel")}}
 	if user && s.Capabilities.TUNAuthorized && !s.TUN && !m.ports.tun.enabled {
 		buttons = append(buttons, wizardButton{"tun.revoke", m.tr("tun.revoke")})

@@ -209,7 +209,7 @@ func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) da
 		right := g.headerX + g.headerWidth
 		if titleX+ansi.StringWidth(page)+statusWidth > right {
 			options.Compact = true
-			const arrow = " ▾"
+			arrow := " " + components.SelectIcon(o.SidebarOpen)
 			// The button's own focus gutter supplies the left inset.
 			room := right - statusWidth - ansi.StringWidth(components.Button(arrow, options))
 			label := layout.Crop(pageTitle(o.Page, o.Locale), room)

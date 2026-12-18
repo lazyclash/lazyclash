@@ -32,10 +32,7 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) layout.Bloc
 	}
 	trailingWidth := 0
 	if id == bindAddressID && len(p.access.bindMenu.items) > 0 {
-		arrow := components.IconSelectClosed
-		if p.access.bindMenu.open {
-			arrow = components.IconSelectOpen
-		}
+		arrow := components.SelectIcon(p.access.bindMenu.open)
 		trigger := components.Button(arrow, components.ButtonOptions{
 			Kind: components.ButtonIcon, TextColor: theme.Accent, IconHoverColor: theme.ButtonAccentHoverForeground,
 			Focused: p.pointerFocus.Keyboard(p.focus) == bindMenuID, Hovered: m.hover == bindMenuID,

@@ -133,9 +133,16 @@ func TestProxiesGroupCountStaysAlignedAcrossStates(t *testing.T) {
 					}
 					icon, iconX = proxies.IconBack, 2
 				}
-				if ansi.StringWidth(line) != width || ansi.Cut(line, iconX, iconX+1) != icon ||
+				if ansi.StringWidth(line) != width || ansi.Cut(line, iconX, iconX+ansi.StringWidth(icon)) != icon ||
 					ansi.Cut(line, countX, countX+len(count)) != count {
 					t.Fatalf("group count and %s must stay at columns %d and %d: %q", icon, countX, iconX, line)
+				}
+				if !slices.ContainsFunc(header.Targets, func(hit layout.Region) bool {
+					anchor := hit.Tooltip.TextAnchor
+					return hit.ID == "group.0" && hit.X+anchor.Min.X == iconX &&
+						hit.Y+anchor.Min.Y == 0 && anchor.Dx() == ansi.StringWidth(icon)
+				}) {
+					t.Fatalf("group tooltip missed %q at column %d", icon, iconX)
 				}
 			}
 			assertHeader(proxies.IconCollapsed)

@@ -106,10 +106,7 @@ func (m *Model) downloadTestResult(d *wizardDocument) {
 	} else if w.fileTest.Status != checkPassed {
 		summary, color = "wizard.network.package_failed", theme.Error
 	}
-	marker := components.IconDisclosureClosed + " "
-	if w.testDetails {
-		marker = components.IconDisclosureOpen + " "
-	}
+	marker := components.DisclosureIcon(w.testDetails) + " "
 	const id = "test-details"
 	label := components.Button(marker+m.tr(summary), components.ButtonOptions{
 		Kind: components.ButtonText, Surface: modalBackground, TextColor: color, Compact: true, Plain: d.plain,

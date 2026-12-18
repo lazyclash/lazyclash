@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestChineseTUNSettingsShowScopeWithSharedTitle(t *testing.T) {
@@ -140,7 +141,7 @@ func TestNetworkTUNShowsObservedStateAndRestrictsEditing(t *testing.T) {
 				plain := ansi.Strip(strings.Join(d.lines, "\n"))
 				policy := findTarget(t, Model{targets: d.targets}, "tun.policy")
 				row := ansi.Strip(d.lines[policy.Y])
-				if !strings.Contains(plain, m.tr("network.tunConfig.runtime")+": "+m.tr(observation.state)) ||
+				if !strings.Contains(plain, layout.Pair(m.tr("network.tunConfig.runtime"), m.tr(observation.state), 76)) ||
 					!policy.Switch || !strings.Contains(row, m.tr("network.tunConfig.policy")) || !strings.HasSuffix(row, "░░░██") {
 					t.Fatalf("form confused the observed and saved states:\n%s", plain)
 				}
@@ -149,7 +150,7 @@ func TestNetworkTUNShowsObservedStateAndRestrictsEditing(t *testing.T) {
 			d, _, _ := m.networkTUNDocument(96)
 			text := ansi.Strip(strings.Join(d.lines, "\n"))
 			if !strings.Contains(text, m.tr("network.tunConfig.routeDenied")) ||
-				!strings.Contains(text, m.tr("network.tunConfig.runtime")+": "+m.tr("dashboard.status.unknown")) {
+				!strings.Contains(text, layout.Pair(m.tr("network.tunConfig.runtime"), m.tr("dashboard.status.unknown"), 96)) {
 				t.Fatalf("missing routing reason: %s", text)
 			}
 			m.snapshot.Capabilities.TUN.Supported = false

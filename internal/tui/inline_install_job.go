@@ -310,10 +310,7 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 func (d *inlineInstallDocument) completedGeoFiles(w wizardState, summary string, files []installTransferRow) {
 	m := d.model
 	const id = "setup.geo-details"
-	marker := components.IconDisclosureClosed + " "
-	if w.details {
-		marker = components.IconDisclosureOpen + " "
-	}
+	marker := components.DisclosureIcon(w.details) + " "
 	label := components.Button(marker+"GeoData "+summary, components.ButtonOptions{
 		Kind: components.ButtonText, Surface: theme.Panel, Compact: true, Plain: m.buttonPlain(),
 		Focused: m.pagePointer.Keyboard(m.focus) == id, Hovered: m.hover == id,

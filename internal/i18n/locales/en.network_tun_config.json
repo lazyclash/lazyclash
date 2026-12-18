@@ -1,6 +1,6 @@
 {
   "tun.user_title": "User TUN",
-  "tun.user_scope": "Current user only",
+  "tun.user_scope": "Current user",
   "tun.enable_user": "Enable TUN Mode",
   "tun.confirm_user": "Enable TUN Mode for the current user?",
   "tun.disable_user": "Disable TUN Mode for the current user?",
@@ -26,13 +26,12 @@
   "network.tunConfig.title": "TUN Mode Settings",
   "network.tunConfig.hostTitle": "Host TUN Settings",
   "network.tunConfig.toggle": "Toggle",
-  "network.tunConfig.scope": "System Service · Entire host",
+  "network.tunConfig.scope": "Entire host",
   "network.tunConfig.runtime": "Current TUN state",
   "network.tunConfig.routeDenied": "Mihomo has opened TUN, but access to its routes was denied.",
-  "network.tunConfig.policy": "Enable TUN when Mihomo starts",
+  "network.tunConfig.policy": "Start TUN with Mihomo",
   "network.tunConfig.preset": "gVisor · MTU 1500 · IPv4 and IPv6 · Port 53 DNS",
   "network.tunConfig.live": "Mihomo stays running. Existing TUN connections may close.",
   "network.tunConfig.nextStart": "Mihomo is stopped. Changes apply on its next start.",
-  "network.tunConfig.requiresSystem": "Unavailable",
   "network.tunConfig.userHelp": "Managed TUN is unavailable here."
 }

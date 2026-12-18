@@ -12,7 +12,7 @@ const (
 	IconDelayQueued = "·"
 )
 
-func disclosureIcon(expanded bool) string {
+func GroupArrow(expanded bool) string {
 	if expanded {
 		return IconExpanded
 	}

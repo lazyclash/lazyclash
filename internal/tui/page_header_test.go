@@ -237,6 +237,9 @@ func TestNarrowProfilesHeaderKeepsMenuTitleAndCoreStatus(t *testing.T) {
 			if !m.sidebarOpen || m.focus != "nav.profiles" {
 				t.Fatal("clicking the header menu did not open navigation")
 			}
+			if tc.width == 20 && !strings.Contains(ansi.Strip(m.View().Content), "Profiles ▴") {
+				t.Fatal("compact menu did not reflect open navigation")
+			}
 			m, _ = update(m, special(tea.KeyEscape))
 			if m.sidebarOpen || m.focus != "menu" || m.page != "profiles" {
 				t.Fatal("Escape did not return to the profiles menu button")

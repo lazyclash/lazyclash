@@ -11,10 +11,14 @@ import (
 // HalfRow paints two surfaces in one terminal row. Use the surrounding
 // surface as the background when only one half is highlighted.
 func HalfRow(width int, upper, lower, base string) string {
+	glyph, fg, bg := "▄", lower, upper
 	if lower == base {
-		return theme.Render(strings.Repeat("▀", width), upper, lower, false)
+		glyph, fg, bg = "▀", upper, lower
 	}
-	return theme.Render(strings.Repeat("▄", width), lower, upper, false)
+	// A block may occupy two cells in East Asian width mode. Leave any
+	// unpaired cell in the background instead of painting into the next row.
+	cells := ansi.StringWidth(glyph)
+	return theme.Render(strings.Repeat(glyph, width/cells)+strings.Repeat(" ", width%cells), fg, bg, false)
 }
 
 type RowArea struct {
