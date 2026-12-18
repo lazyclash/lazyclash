@@ -8,12 +8,16 @@ import os
 from pathlib import Path
 import pty
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import termios
 import threading
 import unittest
+
+from pty_driver import Screen
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -182,7 +186,7 @@ except BlockingIOError:
         digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         self.sums.write_text("0" * 64 + "  other.tar.gz\n" + digest + "  " + self.archive.name + "\n")
 
-    def install(self, *args, success=True, answers=None, **env):
+    def install(self, *args, success=True, answers=None, columns=80, **env):
         # Keep these fixtures unprivileged even in a root-run CI container.
         # The separate VM test covers system installs in a private mount namespace.
         credentials = {}
@@ -196,11 +200,14 @@ except BlockingIOError:
             # Keep stdin piped while /dev/tty supplies the answers, like curl | sh.
             master, stderr = pty.openpty()
             self.addCleanup(os.close, master)
+            fcntl.ioctl(stderr, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
+            pending = list(answers) if isinstance(answers, list) else []
             # Drain while the child runs. macOS waits for pending terminal
             # output before the session leader can exit.
             transcript = bytearray()
 
             def drain():
+                start = 0
                 while True:
                     try:
                         data = os.read(master, 4096)
@@ -211,10 +218,15 @@ except BlockingIOError:
                     if not data:
                         return
                     transcript.extend(data)
+                    if pending and pending[0][0] in transcript[start:]:
+                        _, reply = pending.pop(0)
+                        os.write(master, reply)
+                        start = len(transcript)
 
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
-            os.write(master, answers)
+            if isinstance(answers, bytes):
+                os.write(master, answers)
             argv = [sys.executable, "-c", """
 import fcntl, os, sys, termios
 fcntl.ioctl(2, termios.TIOCSCTTY, 0)
@@ -280,7 +292,7 @@ os.execvp("sh", sys.argv[1:])
         self.assertEqual(len(self.log.read_text().splitlines()), 2)
 
     def test_terminal_shows_progress_and_speed_with_or_without_length(self):
-        for length, indicator in (("known", b"[##########----------]  50%"), ("unknown", b"[...]")):
+        for length, indicator in (("known", b"[##########>---------]  50%  512 B / 1.0 KiB"), ("unknown", b"[...]")):
             with self.subTest(length=length):
                 result = self.install(answers=b"\n", SLOW=length)
                 self.assertIn(indicator, result.stderr)
@@ -303,9 +315,37 @@ os.execvp("sh", sys.argv[1:])
 
     def test_slow_direct_download_continues_without_an_answer(self):
         self.accelerate_meter()
-        result = self.install(answers=b"", SLOW="unknown")
+        result = self.install(answers=b"", SLOW="unknown", TERM="xterm-256color")
         self.assertEqual(result.stderr.count(b"GitHub is slow"), 1, result.stderr)
-        self.assertIn(b"100%", result.stderr)
+        self.assertIn(b"The download will continue unless you switch.", result.stderr)
+        screen = Screen(80, 24)
+        screen.feed(result.stderr)
+        self.assertNotIn("Source [1] >", screen.text())
+        self.assertIn("100%", screen.text())
+        self.assertEqual(screen.text().count("B/s"), 2, screen.text())
+        self.assertEqual(len(self.log.read_text().splitlines()), 3)
+
+    def test_slow_prompt_preserves_input_while_the_meter_updates(self):
+        self.accelerate_meter()
+        result = self.install(answers=[(b"Source [1] > ", b"2"), (b"  10s", b"\n")],
+                              TERM="xterm", SLOW="resumable", columns=60)
+        screen = Screen(60, 24)
+        end = result.stderr.index(b"\x1b8", result.stderr.index(b"  9s")) + 2
+        screen.feed(result.stderr[:end])
+        visible = screen.text()
+        self.assertIn("[1] GitHub (default)\n  [2] gh-proxy.org\n  [3] ghproxy.net", visible)
+        self.assertIn("Source [1] > 2", visible)
+        self.assertIn("512 B / ", visible)
+        self.assertIn("  9s", visible)
+        self.assertEqual(screen.x, len("Source [1] > 2"))
+        self.assertIn("https://gh-proxy.org/", self.log.read_text())
+        self.assertEqual(self.log.with_suffix(".offsets").read_text(), "512\n")
+
+    def test_slow_prompt_accepts_default_without_terminal_controls(self):
+        self.accelerate_meter()
+        result = self.install(answers=[(b"press Enter", b"\n")], TERM="dumb", SLOW="known")
+        self.assertIn(b"[1] GitHub (default)", result.stderr)
+        self.assertNotIn(b"\x1b", result.stderr)
         self.assertEqual(len(self.log.read_text().splitlines()), 3)
 
     def test_slow_direct_download_can_switch_without_refetching_checksum(self):

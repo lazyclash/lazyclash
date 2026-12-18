@@ -26,6 +26,10 @@ valid_mirror() {
     esac
 }
 
+mirror_options() {
+    printf '%s\n' '  [2] gh-proxy.org' '  [3] ghproxy.net'
+}
+
 builtin_mirror() {
     case "$1" in
         2) mirror=https://gh-proxy.org/ ;;
@@ -37,10 +41,10 @@ choose_source() {
     # stdin carries the script in curl | sh. Never take a choice from it.
     while :; do
         message 'Download failed. Choose a source for this installation:' '下载失败，请选择本次安装的下载源。'
-        message '  1. Retry GitHub directly' '  1. 重试直连 GitHub'
-        printf '%s\n' '  2. gh-proxy.org' '  3. ghproxy.net'
-        message '  4. Custom HTTPS mirror' '  4. 自定义 HTTPS 加速站'
-        message '  5. Cancel' '  5. 取消安装'
+        message '  [1] Retry GitHub directly' '  [1] 重试直连 GitHub'
+        mirror_options
+        message '  [4] Custom HTTPS mirror' '  [4] 自定义 HTTPS 加速站'
+        message '  [5] Cancel' '  [5] 取消安装'
         message 'Only choose a trusted mirror. It may supply both the archive and its checksum.' \
             '请只选择可信的加速站。发行包和校验值可能来自同一站点。'
         printf '%s ' "$(message 'Choice [1]:' '请选择 [1]：')"
@@ -85,7 +89,7 @@ archive_size() {
 }
 
 progress() {
-    LC_ALL=C awk -v received="$1" -v speed="$2" -v elapsed="$3" -v total="${4:-0}" '
+    line=$(LC_ALL=C awk -v received="$1" -v speed="$2" -v elapsed="$3" -v total="${4:-0}" -v cols="$cols" '
         function size(n) {
             if (n >= 1048576) return sprintf("%.1f MiB", n / 1048576)
             if (n >= 1024) return sprintf("%.1f KiB", n / 1024)
@@ -93,29 +97,57 @@ progress() {
         }
         BEGIN {
             done = (elapsed == "")
+            amount = size(received)
+            if (!done && total > 0) amount = amount " / " size(total)
+            bar = "[...]"
             if (done || total > 0) {
                 percent = done ? 100 : int(100 * received / total)
                 if (!done && percent >= 100) percent = 99
-                filled = int(percent / 5)
-                bar = sprintf("[%s%s] %3d%%", substr("####################", 1, filled),
-                              substr("--------------------", 1, 20 - filled), percent)
+                width = cols >= 74 ? 20 : cols - 54
+                filled = int(percent * width / 100)
+                bar = sprintf("%3d%%", percent)
+                if (width >= 6)
+                    bar = "[" substr("####################", 1, filled) substr(">-------------------", 1, width - filled) "] " bar
             }
-            printf "\r%-27s %10s %10s/s %5s", bar ? bar : "[...]", size(received), size(speed), done ? "" : elapsed "s"
+            if (cols < 52) amount = size(received)
+            if (cols < 40) printf "%s  %s  %s/s", bar, amount, size(speed)
+            else printf "  %s  %s  %s/s%s", bar, amount, size(speed), done ? "" : "  " elapsed "s"
         }
-    ' >&2
+    ')
+    if [ "$prompt_open" = yes ] && [ ! -s "$work/switch" ]; then
+        # Update the row below the input, preserving even a half-typed choice.
+        printf '\0337\033[1B\r%s\033[K\0338' "$line" >&2
+    elif [ "$ansi" = yes ]; then
+        printf '\r%s\033[K' "$line" >&2
+    else
+        printf '\r%-*s' "$((cols - 1))" "$line" >&2
+    fi
 }
 
-# Only an explicit selection interrupts curl. The reader runs separately so
-# the progress meter and download both keep moving without a reply.
 offer_mirror() {
+    if [ "$ansi" = yes ]; then printf '\r\033[K'; fi
     printf '\n'
-    message 'GitHub is slow. Enter 2 or 3 to try resuming from a trusted mirror.' \
-        'GitHub 直连较慢。如信任以下加速站，输入 2 或 3 并回车可尝试续传。'
-    message '  1. Keep downloading (default)   2. gh-proxy.org   3. ghproxy.net' \
-        '  1. 继续直连（默认）   2. gh-proxy.org   3. ghproxy.net'
-    IFS= read -r choice || return 0
+    average=$(LC_ALL=C awk -v delta="$delta" -v seconds="$window" 'BEGIN { printf "%.1f KiB/s", delta / seconds / 1024 }')
+    message "GitHub is slow ($average over the last ${window}s)." "GitHub 直连较慢，最近 ${window} 秒平均速度为 ${average}。"
+    message 'The download will continue unless you switch.' '无需操作，下载会继续。'
+    printf '\n'
+    message '  [1] GitHub (default)' '  [1] GitHub 直连（默认）'
+    mirror_options
+    printf '\n'
+    message 'Only use mirrors you trust. Type 2 or 3 and press Enter.' \
+        '只选可信的加速站。输入 2 或 3 并回车尝试续传。'
+    if [ "$ansi" = yes ]; then
+        # Reserve the meter row first, even at the bottom of the screen.
+        printf '\n\033[1A\r%s ' "$(message 'Source [1] >' '下载源 [1] >')"
+        prompt_open=yes
+    fi
+}
+
+read_source() {
+    IFS= read -r choice || choice=''
     case "$choice" in
         2|3) printf '%s\n' "$choice" > "$work/switch" && kill "$transfer" 2>/dev/null ;;
+        *) printf '1\n' > "$work/switch" ;;
     esac
 }
 
@@ -143,7 +175,8 @@ watch_download() {
             if [ "$total" -eq 0 ]; then total=$expected; fi
             window_start=$((elapsed - 1))
         fi
-        progress "$bytes" "$((bytes - previous))" "$elapsed" "$total"
+        speed=$((bytes - previous))
+        progress "$bytes" "$speed" "$elapsed" "$total"
         previous=$bytes
         # Average a full window, ignoring connection setup, stalls and the
         # last 10% of known-size files. Never prompt a second time.
@@ -155,8 +188,14 @@ watch_download() {
         [ "$delta" -gt 0 ] && [ "$delta" -lt $((window * slow_limit)) ] || continue
         [ "$total" -eq 0 ] || [ $((bytes * 10)) -lt $((total * 9)) ] || continue
         ( : </dev/tty ) 2>/dev/null || continue
-        trap 'stop_child "$reader"; exit 0' TERM
-        offer_mirror </dev/tty >&2 &
+        trap 'stop_child "$reader"
+              if [ "$prompt_open" = yes ] && [ ! -s "$work/switch" ]; then
+                  printf "\r\033[K\033[1B" >&2
+              fi
+              exit 0' TERM
+        offer_mirror >&2
+        progress "$bytes" "$speed" "$elapsed" "$total"
+        read_source </dev/tty &
         reader=$!
     done
 }
@@ -366,7 +405,13 @@ download() {
         case "$3" in
             version) message "Checking the latest version ($host)..." "正在查询最新版本（${host}）…" ;;
             checksum) message "Downloading SHA256 checksums ($host)..." "正在下载 SHA256 校验清单（${host}）…" ;;
-            archive) message "Downloading $archive ($host)..." "正在下载 ${archive}（${host}）…" ;;
+            archive)
+                if [ "$terminal" = yes ]; then
+                    message "Downloading lazyclash $version (Linux $arch) from $host" \
+                        "正在从 $host 下载 lazyclash ${version}（Linux ${arch}）"
+                else
+                    message "Downloading $archive ($host)..." "正在下载 ${archive}（${host}）…"
+                fi ;;
         esac >&2
 
         if fetch "$1" "$2" "$3"; then
@@ -389,9 +434,10 @@ download() {
             offset=$((size + 0))
         fi
         if [ "$error" -gt 128 ] && [ -s "$work/switch" ]; then
-            builtin_mirror "$(cat "$work/switch")"
-            source=$mirror
-            continue
+            choice=$(cat "$work/switch")
+            case "$choice" in
+                2|3) builtin_mirror "$choice"; source=$mirror; continue ;;
+            esac
         fi
         if [ "$error" = 28 ]; then
             message "Download timed out (connect 8s, stalled 20s, total ${timeout}s)." \
@@ -450,7 +496,22 @@ main() {
         esac
     done
     terminal=no
-    if [ -t 2 ] && [ "$interactive" = yes ]; then terminal=yes; fi
+    ansi=no
+    prompt_open=no
+    cols=80
+    if [ -t 2 ] && [ "$interactive" = yes ]; then
+        terminal=yes
+        dimensions=$(stty size <&2 2>/dev/null || :)
+        case "${dimensions##* }" in
+            ''|*[!0-9]*|0) ;;
+            *) cols=${dimensions##* } ;;
+        esac
+        if [ "$cols" -gt 80 ]; then cols=80; fi
+        case "${TERM:-dumb}" in
+            dumb) ;;
+            *) ansi=yes ;;
+        esac
+    fi
     usage='sh install.sh [--lang auto|en|zh-Hans] [--mirror https://HOST/] [--non-interactive] [vMAJOR.MINOR.PATCH]'
     [ "$#" -le 1 ] || fail "Usage: $usage" "用法：$usage"
     [ "$(uname -s)" = Linux ] || fail 'Only Linux is supported.' '仅支持 Linux。'
