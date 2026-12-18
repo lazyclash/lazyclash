@@ -2,68 +2,414 @@
 # Download one Linux release. The verified archive owns the actual installation.
 set -eu
 
+message() {
+    if [ "$lang" = zh-Hans ]; then
+        printf '%s\n' "$2"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
 fail() {
-    printf 'lazyclash: %s\n' "$*" >&2
+    message "lazyclash: $1" "lazyclash: $2" >&2
     exit 1
 }
 
 valid_mirror() {
     # Only HTTPS prefixes, without credentials, query strings or fragments.
     case "$1" in *[!a-zA-Z0-9./:_~-]*) return 1 ;; esac
-    printf '%s\n' "$1" | LC_ALL=C grep -Eq '^https://[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:[0-9]{1,5})?(/.*)?$'
+    printf '%s\n' "$1" | LC_ALL=C grep -Eq '^https://[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:[0-9]{1,5})?(/.*)?$' || return 1
+    authority=${1#https://}
+    authority=${authority%%/*}
+    case "$authority" in
+        *:*) port=${authority##*:}; [ "$port" -gt 0 ] && [ "$port" -le 65535 ] ;;
+    esac
+}
+
+builtin_mirror() {
+    case "$1" in
+        2) mirror=https://gh-proxy.org/ ;;
+        3) mirror=https://ghproxy.net/ ;;
+    esac
 }
 
 choose_source() {
     # stdin carries the script in curl | sh. Never take a choice from it.
     while :; do
-        printf '%s\n' 'Download failed. Choose a source for this installation:' \
-            '  1. Retry GitHub directly' '  2. gh-proxy.org' '  3. ghproxy.net' \
-            '  4. Custom HTTPS mirror' '  5. Cancel' \
-            'Only choose a trusted mirror. It may supply both the archive and its checksum.' >&2
-        printf 'Choice [1]: ' >&2
-        IFS= read -r choice || fail 'Installation cancelled.'
+        message 'Download failed. Choose a source for this installation:' '下载失败，请选择本次安装的下载源。'
+        message '  1. Retry GitHub directly' '  1. 重试直连 GitHub'
+        printf '%s\n' '  2. gh-proxy.org' '  3. ghproxy.net'
+        message '  4. Custom HTTPS mirror' '  4. 自定义 HTTPS 加速站'
+        message '  5. Cancel' '  5. 取消安装'
+        message 'Only choose a trusted mirror. It may supply both the archive and its checksum.' \
+            '请只选择可信的加速站。发行包和校验值可能来自同一站点。'
+        printf '%s ' "$(message 'Choice [1]:' '请选择 [1]：')"
+        IFS= read -r choice || fail 'Installation cancelled.' '已取消安装。'
         case "$choice" in
             1|'') mirror='' ;;
-            2) mirror=https://gh-proxy.org/ ;;
-            3) mirror=https://ghproxy.net/ ;;
+            2|3) builtin_mirror "$choice" ;;
             4)
-                printf 'HTTPS mirror prefix: ' >&2
-                IFS= read -r prefix || fail 'Installation cancelled.'
+                printf '%s ' "$(message 'HTTPS mirror prefix:' 'HTTPS 加速站前缀：')"
+                IFS= read -r prefix || fail 'Installation cancelled.' '已取消安装。'
                 if ! valid_mirror "$prefix"; then
-                    printf 'Invalid HTTPS mirror prefix.\n' >&2
+                    message 'Invalid HTTPS mirror prefix.' 'HTTPS 加速站前缀无效。'
                     continue
                 fi
                 mirror=${prefix%/}/ ;;
-            5|q|Q) fail 'Installation cancelled.' ;;
+            5|q|Q) fail 'Installation cancelled.' '已取消安装。' ;;
             *) continue ;;
         esac
         return 0
     done
 }
 
+# A 206 Content-Length describes only the tail. Use the final response's
+# Content-Range and require it to cover exactly the requested remainder.
+archive_size() {
+    LC_ALL=C awk -v offset="$offset" '
+        { sub(/\r$/, "") }
+        /^HTTP\// { status = $2; total = 0; ranges = 0 }
+        status == 200 && offset == 0 && tolower($1) == "content-length:" && $2 ~ /^[0-9]+$/ {
+            total = $2 + 0
+        }
+        status == 206 && tolower($1) == "content-range:" {
+            total = 0
+            if (++ranges == 1 && tolower($2) == "bytes" && NF == 3 && $3 ~ /^[0-9]+-[0-9]+\/[0-9]+$/) {
+                split($3, part, /[-\/]/)
+                if (part[1] + 0 == offset && part[2] + 1 == part[3] + 0 && part[3] + 0 > offset)
+                    total = part[3] + 0
+            }
+        }
+        END { printf "%.0f", (total < 1e12 ? total : 0) }
+    ' "$work/headers"
+}
+
+progress() {
+    LC_ALL=C awk -v received="$1" -v speed="$2" -v elapsed="$3" -v total="${4:-0}" '
+        function size(n) {
+            if (n >= 1048576) return sprintf("%.1f MiB", n / 1048576)
+            if (n >= 1024) return sprintf("%.1f KiB", n / 1024)
+            return sprintf("%d B", n)
+        }
+        BEGIN {
+            done = (elapsed == "")
+            if (done || total > 0) {
+                percent = done ? 100 : int(100 * received / total)
+                if (!done && percent >= 100) percent = 99
+                filled = int(percent / 5)
+                bar = sprintf("[%s%s] %3d%%", substr("####################", 1, filled),
+                              substr("--------------------", 1, 20 - filled), percent)
+            }
+            printf "\r%-27s %10s %10s/s %5s", bar ? bar : "[...]", size(received), size(speed), done ? "" : elapsed "s"
+        }
+    ' >&2
+}
+
+# Only an explicit selection interrupts curl. The reader runs separately so
+# the progress meter and download both keep moving without a reply.
+offer_mirror() {
+    printf '\n'
+    message 'GitHub is slow. Enter 2 or 3 to try resuming from a trusted mirror.' \
+        'GitHub 直连较慢。如信任以下加速站，输入 2 或 3 并回车可尝试续传。'
+    message '  1. Keep downloading (default)   2. gh-proxy.org   3. ghproxy.net' \
+        '  1. 继续直连（默认）   2. gh-proxy.org   3. ghproxy.net'
+    IFS= read -r choice || return 0
+    case "$choice" in
+        2|3) printf '%s\n' "$choice" > "$work/switch" && kill "$transfer" 2>/dev/null ;;
+    esac
+}
+
+stop_child() {
+    if [ -n "$1" ]; then
+        kill "$1" 2>/dev/null || :
+        wait "$1" 2>/dev/null || :
+    fi
+}
+
+watch_download() {
+    previous=$offset
+    elapsed=0
+    window_start=0
+    window_bytes=$offset
+    total=0
+    reader=''
+    window=8
+    slow_limit=$((128 * 1024))
+    while sleep 1 >/dev/null 2>&1; do
+        elapsed=$((elapsed + 1))
+        bytes=$(wc -c < "$1")
+        if [ "$previous" -eq "$offset" ]; then
+            total=$(archive_size)
+            if [ "$total" -eq 0 ]; then total=$expected; fi
+            window_start=$((elapsed - 1))
+        fi
+        progress "$bytes" "$((bytes - previous))" "$elapsed" "$total"
+        previous=$bytes
+        # Average a full window, ignoring connection setup, stalls and the
+        # last 10% of known-size files. Never prompt a second time.
+        [ -z "$source" ] && [ -z "$reader" ] || continue
+        [ $((elapsed - window_start)) -ge "$window" ] || continue
+        delta=$((bytes - window_bytes))
+        window_start=$elapsed
+        window_bytes=$bytes
+        [ "$delta" -gt 0 ] && [ "$delta" -lt $((window * slow_limit)) ] || continue
+        [ "$total" -eq 0 ] || [ $((bytes * 10)) -lt $((total * 9)) ] || continue
+        ( : </dev/tty ) 2>/dev/null || continue
+        trap 'stop_child "$reader"; exit 0' TERM
+        offer_mirror </dev/tty >&2 &
+        reader=$!
+    done
+}
+
+# A server that refuses Range may also fail on the subsequent full request.
+# Keep the longer prefix for the next retry or invocation.
+restore_progress() {
+    [ -s "$work/prefix" ] || return 0
+    if [ ! -s "$1" ] || [ "$(wc -c < "$1")" -lt "$(wc -c < "$work/prefix")" ]; then
+        mv -fT -- "$work/prefix" "$1"
+    else
+        rm -f -- "$work/prefix"
+    fi
+}
+
+cleanup() {
+    stop_child "$transfer"
+    stop_child "$monitor"
+    if [ -n "$monitor" ]; then printf '\n' >&2; fi
+    if [ -n "$partial" ]; then restore_progress "$partial" || :; fi
+    if [ -n "$partial" ] && [ ! -s "$partial" ]; then
+        rm -f -- "$partial" || :
+    fi
+    rm -rf -- "$work"
+}
+
+# Only release bytes persist. Never cache headers, redirect URLs or executable
+# files. System installs must ignore the caller's cache environment.
+prepare_cache() {
+    command -v flock >/dev/null || return 1
+    case "${XDG_CACHE_HOME:-}" in
+        /*) base=$XDG_CACHE_HOME ;;
+        *) base=$HOME/.cache ;;
+    esac
+    cache=$base/lazyclash/installer
+    for dir in "$base" "$base/lazyclash" "$cache"; do
+        [ ! -L "$dir" ] || return 1
+        [ -d "$dir" ] || mkdir -p -- "$dir" || return 1
+        [ "$(stat -c %u "$dir")" = "$uid" ] || return 1
+        mode=$(stat -c %a "$dir") || return 1
+        [ $((0$mode & 022)) -eq 0 ] || return 1
+    done
+    [ "$mode" = 700 ] && [ -r "$cache" ] && [ -w "$cache" ] && [ -x "$cache" ] || return 1
+    # Lock the directory itself, so no stale PID file can block future runs.
+    exec 9< "$cache"
+    flock -n 9 || return 1
+    candidate=$cache/$archive.$checksum.part
+    if [ -e "$candidate" ] || [ -L "$candidate" ]; then
+        private_archive "$candidate" || return 1
+    fi
+    partial=$candidate
+}
+
+private_archive() {
+    [ ! -L "$1" ] && [ -f "$1" ] && [ "$(stat -c '%u:%a:%h' "$1")" = "$uid:600:1" ]
+}
+
+# Only prune files in the installer's exact naming format. Compare decimal
+# components by length then digits so even very large version numbers work.
+older_archive() {
+    LC_ALL=C awk -v current="${version#v}" -v arch="$arch" '
+        BEGIN {
+            name = ARGV[1]
+            if (name !~ /^lazyclash_v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)_linux_/) exit 1
+            split(name, fields, "_")
+            split(fields[4], suffix, /\./)
+            hash = suffix[4]
+            if (length(hash) != 64 || hash !~ /^[0-9a-f]+$/ ||
+                name != "lazyclash_" fields[2] "_linux_" arch ".tar.gz." hash ".part") exit 1
+            split(substr(fields[2], 2), old, /\./)
+            split(current, target, /\./)
+            for (i = 1; i <= 3; i++) {
+                if (length(old[i]) != length(target[i])) exit (length(old[i]) > length(target[i]))
+                if ("v" old[i] != "v" target[i]) exit ("v" old[i] > "v" target[i])
+            }
+            exit 1
+        }
+    ' "$1"
+}
+
+prune_old_downloads() {
+    # The directory lock is held through installation. A temporary download
+    # never owns that lock and must not touch another process's cache.
+    [ -n "$cache" ] || return 0
+    for path in "$cache"/lazyclash_v*_linux_"$arch".tar.gz.*.part; do
+        private_archive "$path" || continue
+        older_archive "${path##*/}" || continue
+        rm -f -- "$path" || :
+    done
+}
+
+get_archive() {
+    file=$work/archive
+    if prepare_cache; then
+        file=$partial
+    else
+        cache=''
+        exec 9<&-
+        message 'Resume cache unavailable or busy. Using a temporary download.' \
+            '续传缓存不可用或正被占用，本次下载使用临时目录。' >&2
+    fi
+    # A previous process may have exited between the last write and verification.
+    saved=''
+    if [ -s "$file" ]; then saved=$(sha256sum < "$file"); fi
+    if [ "${saved%% *}" = "$checksum" ]; then
+        message 'Found a complete cached archive.' '已找到下载完整的发行包。' >&2
+    else
+        download "$url/$archive" "$file" archive
+    fi
+    if [ -n "$partial" ]; then
+        mv -fT -- "$partial" "$work/archive"
+        partial=''
+    fi
+}
+
+# curl rejects servers that ignore Range. Also validate the final headers for
+# interrupted transfers before using their new offset in another request.
+resume_rejected() {
+    if [ "$error" = 33 ] || [ "$status" = 416 ]; then return 0; fi
+    if [ "$error" = 0 ]; then
+        [ "$status" = 206 ] && [ "$size" -eq "$total" ] || return 0
+    fi
+    [ "$size" -gt "$offset" ] || return 1
+    [ "$size" -gt "$total" ] || { [ "$expected" -gt 0 ] && [ "$total" -ne "$expected" ]; }
+}
+
+fetch() {
+    # Keep the actual curl PID so a mirror selection can stop just this request.
+    resume=''
+    if [ "$offset" -gt 0 ]; then
+        resume=$offset
+        message "Resuming at byte $offset..." "已下载 $offset 字节，正在续传…" >&2
+    else
+        : > "$2"
+    fi
+    : > "$work/headers"
+    : > "$work/switch"
+    curl -qfsSL --globoff --proto '=https' --proto-redir '=https' \
+        --connect-timeout 8 --max-time "$timeout" --speed-limit 1 --speed-time 20 \
+        --max-filesize "$transfer_limit" \
+        --dump-header "$work/headers" --write-out '%{http_code} %{speed_download}' \
+        ${resume:+--continue-at "$resume"} --output "$2" "$source$1" \
+        </dev/null >"$work/status" 2>"$work/curl.err" &
+    transfer=$!
+    if [ "$terminal" = yes ] && [ "$3" = archive ]; then
+        watch_download "$2" 9<&- &
+        monitor=$!
+    fi
+    error=0
+    wait "$transfer" 2>/dev/null || error=$?
+    transfer=''
+    result=$(cat "$work/status")
+    status=${result%% *}
+    if [ -n "$monitor" ]; then
+        stop_child "$monitor"
+        monitor=''
+    fi
+    # Older curl releases cannot enforce --max-filesize without Content-Length.
+    size=$(wc -c < "$2")
+    if [ "$error" = 63 ] || [ "$size" -gt "$limit" ]; then
+        if [ "$terminal" = yes ] && [ "$3" = archive ]; then printf '\n' >&2; fi
+        if [ "$offset" -eq 0 ] || [ "$size" -gt "$limit" ]; then rm -f -- "$2"; fi
+        fail "Download exceeds the size limit for ${1##*/}." "${1##*/} 超过下载大小限制。"
+    fi
+    if [ "$3" = archive ]; then
+        total=$(archive_size)
+        if [ "$offset" -gt 0 ] && resume_rejected; then
+            restart=yes
+            error=33
+        elif [ "$total" -gt 0 ]; then
+            expected=$total
+        fi
+    fi
+    if [ "$terminal" = yes ] && [ "$3" = archive ]; then
+        if [ "$error" = 0 ]; then
+            progress "$size" "${result#* }" ""
+        fi
+        printf '\n' >&2
+    fi
+    if [ "$restart" = no ]; then cat "$work/curl.err" >&2; fi
+    return "$error"
+}
+
 download() {
-    # Prefer an independent checksum even when a mirror was explicitly chosen.
+    # Match the client's checksum and archive limits. Allow slow downloads
+    # to keep making progress, while retaining curl's 20-second stall guard.
     source=$mirror
-    if [ "${3:-}" = checksum ]; then source=''; fi
+    # curl also checks intermediate redirects, which can exceed version.txt.
+    timeout=30
+    transfer_limit=$((64 * 1024))
+    case "$3" in
+        version) limit=128 ;;
+        checksum) limit=$transfer_limit; source='' ;;
+        archive) transfer_limit=$((64 * 1024 * 1024)); limit=$transfer_limit; timeout=1800 ;;
+    esac
+    offset=0
+    expected=0
+    if [ "$3" = archive ] && [ -s "$2" ]; then
+        size=$(wc -c < "$2")
+        offset=$((size + 0))
+    fi
     while :; do
-        if status=$(curl -qfsSL --globoff --proto '=https' --proto-redir '=https' \
-            --connect-timeout 8 --max-time 180 --write-out '%{http_code}' \
-            --output "$2" "$source$1" </dev/null); then
+        restart=no
+        host=${source#https://}
+        host=${host%%/*}
+        host=${host:-GitHub}
+        case "$3" in
+            version) message "Checking the latest version ($host)..." "正在查询最新版本（${host}）…" ;;
+            checksum) message "Downloading SHA256 checksums ($host)..." "正在下载 SHA256 校验清单（${host}）…" ;;
+            archive) message "Downloading $archive ($host)..." "正在下载 ${archive}（${host}）…" ;;
+        esac >&2
+
+        if fetch "$1" "$2" "$3"; then
             return 0
         else
             error=$?
         fi
+        if [ "$restart" = yes ]; then
+            # Only the bytes preceding the rejected response are reusable.
+            head -c "$offset" "$2" > "$work/prefix"
+            message 'Cannot resume safely from this source. Restarting the download.' \
+                '当前下载源无法安全续传，将从头下载。' >&2
+            offset=0
+            expected=0
+            continue
+        fi
+        if [ "$3" = archive ]; then
+            restore_progress "$2"
+            size=$(wc -c < "$2")
+            offset=$((size + 0))
+        fi
+        if [ "$error" -gt 128 ] && [ -s "$work/switch" ]; then
+            builtin_mirror "$(cat "$work/switch")"
+            source=$mirror
+            continue
+        fi
+        if [ "$error" = 28 ]; then
+            message "Download timed out (connect 8s, stalled 20s, total ${timeout}s)." \
+                "下载超时（连接 8 秒、停滞 20 秒、总时限 $timeout 秒）。" >&2
+        fi
         # Local I/O, certificate failures and missing releases are terminal.
         case "$error:$status" in
             5:*|6:*|7:*|16:*|18:*|28:*|35:*|52:*|55:*|56:*|92:*|22:403|22:429|22:5??) ;;
-            *) fail "Could not download $1" ;;
+            *) fail "Could not download $1" "无法下载 $1" ;;
         esac
         if [ "$source" = "$mirror" ]; then
-            [ -t 2 ] && [ "$interactive" = yes ] && ( : </dev/tty ) 2>/dev/null ||
-                fail "Could not download $1. Retry with --mirror https://HOST/ or install offline."
-            choose_source </dev/tty
+            [ "$terminal" = yes ] && ( : </dev/tty ) 2>/dev/null ||
+                fail "Could not download $1. Retry with --mirror https://HOST/ or install offline." \
+                    "无法下载 ${1}。请使用 --mirror https://HOST/ 指定可信加速站，或离线安装。"
+            choose_source </dev/tty >&2
         else
-            printf 'GitHub unavailable. Using the selected mirror for checksums.\n' >&2
+            message 'GitHub unavailable. Using the selected mirror for checksums.' \
+                '无法连接 GitHub，将从已选加速站下载校验清单。' >&2
         fi
         source=$mirror
     done
@@ -74,80 +420,102 @@ main() {
     if [ "$uid" = 0 ]; then
         # Never stage or execute a privileged download in the caller's HOME.
         export PATH=/usr/bin:/bin HOME=/root
+        unset XDG_CACHE_HOME
     fi
+    case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+        [zZ][hH]|[zZ][hH][_.@-]*) system_lang=zh-Hans ;;
+        *) system_lang=en ;;
+    esac
+    lang=$system_lang
     mirror=''
+    monitor=''
+    transfer=''
+    partial=''
     interactive=yes
     while [ "$#" -gt 0 ]; do
         case "$1" in
+            --lang)
+                case "${2:-}" in
+                    auto) lang=$system_lang ;;
+                    en|zh-Hans) lang=$2 ;;
+                    *) fail 'Expected --lang auto, en or zh-Hans.' '请为 --lang 指定 auto、en 或 zh-Hans。' ;;
+                esac
+                shift 2 ;;
             --mirror)
-                valid_mirror "${2:-}" || fail 'Expected --mirror https://HOST/'
+                valid_mirror "${2:-}" || fail 'Expected --mirror https://HOST/' '请使用 --mirror https://HOST/ 指定加速站。'
                 mirror=${2%/}/
                 shift 2 ;;
             --non-interactive) interactive=no; shift ;;
             *) break ;;
         esac
     done
-    [ "$#" -le 1 ] || fail 'Usage: sh install.sh [--mirror https://HOST/] [--non-interactive] [vMAJOR.MINOR.PATCH]'
-    [ "$(uname -s)" = Linux ] || fail 'Only Linux is supported.'
+    terminal=no
+    if [ -t 2 ] && [ "$interactive" = yes ]; then terminal=yes; fi
+    usage='sh install.sh [--lang auto|en|zh-Hans] [--mirror https://HOST/] [--non-interactive] [vMAJOR.MINOR.PATCH]'
+    [ "$#" -le 1 ] || fail "Usage: $usage" "用法：$usage"
+    [ "$(uname -s)" = Linux ] || fail 'Only Linux is supported.' '仅支持 Linux。'
     if [ "$uid" = 0 ]; then
         [ -d "$HOME" ] && [ ! -L "$HOME" ] && [ "$(stat -c %u "$HOME")" = 0 ] ||
-            fail 'System installation needs a protected /root directory.'
+            fail 'System installation needs a protected /root directory.' '系统安装需要受保护的 /root 目录。'
         mode=$(stat -c %a "$HOME")
-        [ $((0$mode & 022)) -eq 0 ] || fail '/root must not be writable by group or others.'
+        [ $((0$mode & 022)) -eq 0 ] || fail '/root must not be writable by group or others.' '/root 不允许同组或其他用户写入。'
     fi
     case "$(uname -m)" in
         x86_64|amd64) arch=amd64 ;;
         aarch64|arm64) arch=arm64 ;;
-        *) fail 'Expected an amd64 or arm64 Linux system.' ;;
+        *) fail 'Expected an amd64 or arm64 Linux system.' '仅支持 amd64 和 arm64 架构的 Linux 系统。' ;;
     esac
     case "${HOME:-}" in
         /*) ;;
-        *) fail 'HOME must be an absolute path.' ;;
+        *) fail 'HOME must be an absolute path.' 'HOME 必须是绝对路径。' ;;
     esac
-    for tool in curl mktemp grep sha256sum awk tar install; do
-        command -v "$tool" >/dev/null || fail "Missing command: $tool"
+    for tool in curl mktemp grep sha256sum awk tar install wc sleep head mv; do
+        command -v "$tool" >/dev/null || fail "Missing command: $tool" "缺少命令 $tool"
     done
 
     # The package installer runs the binary to check it. /tmp may be noexec.
     umask 077
     work=$(mktemp -d "$HOME/.lazyclash-install.XXXXXXXX")
-    trap 'rm -rf -- "$work"' EXIT
+    trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
     releases=https://github.com/nelvko/lazyclash/releases
     if [ "$#" -eq 0 ]; then
-        download "$releases/latest/download/version.txt" "$work/version.txt"
+        download "$releases/latest/download/version.txt" "$work/version.txt" version
         version=$(cat "$work/version.txt")
     else
         version=$1
     fi
     case "$version" in
-        *[!v0-9.]*) fail 'Invalid release version.' ;;
+        *[!v0-9.]*) fail 'Invalid release version.' '发行版本号无效。' ;;
     esac
     printf '%s\n' "$version" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ||
-        fail 'Expected a stable release such as v0.1.0.'
+        fail 'Expected a stable release such as v0.1.0.' '请指定稳定版本，例如 v0.1.0。'
 
     # Pin both downloads to the same tag even if Latest changes mid-install.
     url="$releases/download/$version"
     archive="lazyclash_${version}_linux_${arch}.tar.gz"
-    printf 'Downloading lazyclash %s for Linux/%s\n' "$version" "$arch"
     download "$url/lazyclash_${version}_SHA256SUMS" "$work/checksums" checksum
-    download "$url/$archive" "$work/archive"
+    checksum=$(LC_ALL=C awk -v file="$archive" '
+        $2 == file { count++; if (NF == 2 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/) hash = $1 }
+        END { if (count != 1 || length(hash) != 64) exit 1; print hash }
+    ' "$work/checksums") || fail "Missing or invalid SHA256 checksum for $archive" "$archive 的 SHA256 校验值缺失或无效。"
+    get_archive
+    message 'Verifying SHA256...' '正在校验 SHA256…' >&2
     digest=$(sha256sum < "$work/archive")
-    awk -v file="$archive" -v hash="${digest%% *}" '
-        $2 == file { count++; valid = (NF == 2 && $1 == hash) }
-        END { exit !(count == 1 && valid) }
-    ' "$work/checksums" || fail "SHA256 verification failed for $archive"
+    [ "${digest%% *}" = "$checksum" ] || fail "SHA256 verification failed for $archive" "$archive 的 SHA256 校验失败。"
 
     # Only materialize the two expected files under our own private paths.
+    message "Installing lazyclash $version..." "正在安装 lazyclash ${version}…" >&2
     tar -xOzf "$work/archive" lazyclash > "$work/lazyclash"
     tar -xOzf "$work/archive" install.sh > "$work/install.sh"
     if [ ! -s "$work/install.sh" ] || [ ! -s "$work/lazyclash" ]; then
-        fail 'Incomplete archive.'
+        fail 'Incomplete archive.' '发行包不完整。'
     fi
     chmod 755 "$work/lazyclash"
-    installed_version=$("$work/lazyclash" --version </dev/null)
-    [ "$installed_version" = "$version" ] || fail 'The binary does not match the requested version.'
-    sh "$work/install.sh" </dev/null
+    installed_version=$("$work/lazyclash" --version </dev/null 9<&-)
+    [ "$installed_version" = "$version" ] || fail 'The binary does not match the requested version.' '程序版本与请求的版本不符。'
+    LAZYCLASH_INSTALL_LANG=$lang sh "$work/install.sh" </dev/null 9<&-
+    prune_old_downloads
 }
 
 # Do not begin installation until the shell has received the whole function.

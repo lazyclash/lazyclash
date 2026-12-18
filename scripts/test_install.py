@@ -1,6 +1,7 @@
 """Exercise the piped installer and the real offline installer without a network."""
 
 import errno
+import fcntl
 import hashlib
 import io
 import os
@@ -29,6 +30,7 @@ class InstallTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.home = self.root / "user home"
         self.binary = self.home / ".local/bin/lazyclash"
+        self.cache = self.home / ".cache/lazyclash/installer"
         self.binary.parent.mkdir(parents=True)
         self.binary.write_text("old version")
         self.tools = self.root / "tools"
@@ -39,7 +41,6 @@ class InstallTest(unittest.TestCase):
         self.release.mkdir()
         self.marker = self.release / "version.txt"
         self.marker.write_text(VERSION + "\n")
-        self.sums = self.release / f"lazyclash_{VERSION}_SHA256SUMS"
         self.env = {
             "HOME": str(self.home),
             "PATH": str(self.tools) + os.pathsep + os.environ["PATH"],
@@ -53,18 +54,111 @@ case "$1" in
     *) exit 2 ;;
 esac""")
         self.tool("curl", """
-while [ "$#" -gt 0 ] && [ "$1" != --output ]; do shift; done
+offset=0
+while [ "$#" -gt 0 ] && [ "$1" != --output ]; do
+    case "$1" in
+        --dump-header) headers=$2 ;;
+        --continue-at) offset=$2 ;;
+        --max-time) timeout=$2 ;;
+        --max-filesize) maxsize=$2 ;;
+        --speed-limit) limit=$2 ;;
+        --speed-time) seconds=$2 ;;
+    esac
+    shift
+done
+test "$limit:$seconds" = 1:20
 test "$#" = 3
+case "$3" in
+    */version.txt|*_SHA256SUMS) test "$timeout:$maxsize" = 30:65536 ;;
+    *.tar.gz) test "$timeout:$maxsize" = 1800:67108864 ;;
+esac
 printf '%s\\n' "$3" >> "$LOG"
-if [ "$(wc -l < "$LOG")" -eq "${FAIL_AT:-0}" ]; then
+file="$RELEASE/${3##*/}"
+attempt=$(wc -l < "$LOG")
+if [ "$attempt" -eq 5 ] && [ -n "${FAIL_RESTART_AT_BYTES:-}" ]; then
+    head -c "$FAIL_RESTART_AT_BYTES" "$file" > "$2"
+    printf '000 0'
+    exit 28
+fi
+if [ "$attempt" -eq "${FAIL_AT:-0}" ]; then
+    head -c 512 "$file" > "$2"
+    printf 'HTTP/2 200\\r\\nContent-Length: %s\\r\\n' "$(wc -c < "$file")" > "$headers"
     printf '%s' "${HTTP_STATUS:-000}"
     exit "${CURL_ERROR:-28}"
 fi
-cp "$RELEASE/${3##*/}" "$2"
+if [ "$offset" -gt 0 ]; then
+    test "$(wc -c < "$2")" -eq "$offset"
+    printf '%s\\n' "$offset" >> "$LOG.offsets"
+    total=$(wc -c < "$file")
+    start=$offset
+    case "${RESUME:-}" in
+        ignored) printf '200 0'; exit 33 ;;
+        rejected) printf '416 0'; exit 22 ;;
+        wrong) start=0 ;;
+        changed) total=$((total + 1)) ;;
+    esac
+    printf 'HTTP/1.1 302 Found\\r\\nContent-Length: 0\\r\\n\\r\\nHTTP/2 206\\r\\n' > "$headers"
+    printf 'Content-Length: %s\\r\\ncontent-range: bytes %s-%s/%s\\r\\n' \\
+        "$((total - offset))" "$start" "$((total - 1))" "$((total + 0))" >> "$headers"
+    if [ "${RESUME:-}" = interrupted ] && [ "$offset" = 512 ]; then
+        tail -c +513 "$file" | head -c 256 >> "$2"
+        printf '206 256'
+        exit 18
+    fi
+    tail -c "+$((offset + 1))" "$file" >> "$2"
+    case "${RESUME:-}" in
+        changed) printf 'x' >> "$2" ;;
+        corrupt) printf 'x' | dd of="$2" bs=1 seek=0 conv=notrunc 2>/dev/null ;;
+    esac
+    printf '206 2048'
+    exit 0
+fi
+test ! -s "$2"
+case "$3" in
+    *.tar.gz)
+        if [ -n "${SLOW:-}" ]; then
+            printf 'HTTP/1.1 302 Found\\r\\nContent-Length: 32\\r\\n\\r\\nHTTP/2 200\\r\\n' > "$headers"
+            if [ "$SLOW" = known ]; then
+                printf 'content-length: 1024\\r\\n' >> "$headers"
+            elif [ "$SLOW" = resumable ]; then
+                printf 'content-length: %s\\r\\n' "$(wc -c < "$file")" >> "$headers"
+            elif [ "$SLOW" = nearly-done ]; then
+                printf 'Content-Length: 540\\r\\n' >> "$headers"
+            fi
+            if [ "$SLOW" = at-limit ]; then
+                dd if=/dev/zero bs=1024 count=1024 > "$2" 2>/dev/null
+            else
+                head -c 512 "$RELEASE/${3##*/}" > "$2"
+            fi
+            sleep 2
+        fi ;;
+esac
+cp "$RELEASE/${3##*/}" "$2.complete"
+mv -fT -- "$2.complete" "$2"
+printf '200 2048'
 """)
         if sys.platform == "darwin":
             # macOS mv lacks GNU -T. Exercise the same replacement on a file.
             self.tool("mv", 'test "$1" = -fT; /bin/mv -f "$3" "$4"')
+            self.tool("stat", """
+case "$2" in
+    %u) fmt=%u ;;
+    %a) fmt=%Lp ;;
+    %u:%a:%h) fmt=%u:%Lp:%l ;;
+    *) exit 2 ;;
+esac
+exec /usr/bin/stat -f "$fmt" "$3"
+""")
+        if not shutil.which("flock"):
+            # Keep the macOS Python launcher's Library cache out of the test HOME.
+            self.tool("flock", f"""export HOME="$RELEASE"
+exec "{sys.executable}" -B -S -c '
+import fcntl, sys
+try:
+    fcntl.flock(int(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(1)
+' "$2" """)
         if not shutil.which("sha256sum"):
             self.tool("sha256sum", 'exec shasum -a 256 "$@"')
         self.package()
@@ -74,10 +168,11 @@ cp "$RELEASE/${3##*/}" "$2"
         path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
         path.chmod(0o755)
 
-    def package(self, arch="amd64", binary=None):
+    def package(self, arch="amd64", binary=None, version=VERSION):
         if binary is None:
-            binary = f'#!/bin/sh\ncase "$1" in --version) echo {VERSION} ;; --help) exit 0 ;; *) exit 1 ;; esac\n'.encode()
-        self.archive = self.release / f"lazyclash_{VERSION}_linux_{arch}.tar.gz"
+            binary = f'#!/bin/sh\ncase "$1" in --version) echo {version} ;; --help) exit 0 ;; *) exit 1 ;; esac\n'.encode()
+        self.sums = self.release / f"lazyclash_{version}_SHA256SUMS"
+        self.archive = self.release / f"lazyclash_{version}_linux_{arch}.tar.gz"
         with tarfile.open(self.archive, "w:gz") as bundle:
             bundle.add(OFFLINE, arcname="install.sh")
             entry = tarfile.TarInfo("lazyclash")
@@ -140,7 +235,8 @@ os.execvp("sh", sys.argv[1:])
         self.assertEqual(list(self.binary.parent.glob(".lazyclash.*")), [])
         if success:
             self.assertTrue(os.access(self.binary, os.X_OK))
-            self.assertIn(b"No interactive shell", result.stdout)
+            self.assertTrue(b"No interactive shell" in result.stdout or
+                            "未检测到交互式 Shell".encode() in result.stdout, result.stdout)
         else:
             self.assertEqual(self.binary.read_text(), "old version")
         return result
@@ -165,7 +261,8 @@ os.execvp("sh", sys.argv[1:])
         startup.write_text("# existing\n")
         self.install()
         self.assertEqual(startup.read_text(), "# existing\n")
-        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [".bashrc", ".local"])
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [".bashrc", ".cache", ".local"])
+        self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_latest_pins_both_downloads_and_ignores_current_directory(self):
         (self.root / "lazyclash").write_text("not the package")
@@ -181,6 +278,77 @@ os.execvp("sh", sys.argv[1:])
         self.package("arm64")
         self.install(VERSION, ARCH="aarch64")
         self.assertEqual(len(self.log.read_text().splitlines()), 2)
+
+    def test_terminal_shows_progress_and_speed_with_or_without_length(self):
+        for length, indicator in (("known", b"[##########----------]  50%"), ("unknown", b"[...]")):
+            with self.subTest(length=length):
+                result = self.install(answers=b"\n", SLOW=length)
+                self.assertIn(indicator, result.stderr)
+                self.assertIn(b"512 B/s", result.stderr)
+                self.assertIn(b"100%", result.stderr)
+                self.assertIn(b"2.0 KiB/s", result.stderr)
+                self.assertNotIn(b"B/s", result.stdout)
+
+    def test_redirected_and_noninteractive_downloads_only_log_steps(self):
+        for args, answers in [((), None), (("--non-interactive",), b"\n")]:
+            result = self.install(*args, answers=answers)
+            self.assertIn(b"Checking the latest version (GitHub)", result.stderr)
+            self.assertIn(self.archive.name.encode(), result.stderr)
+            self.assertIn(b"Verifying SHA256", result.stderr)
+            self.assertNotIn(b"B/s", result.stderr)
+
+    def accelerate_meter(self):
+        # Shorten only the meter's one-second ticks, not curl's two-second delay.
+        self.tool("sleep", 'if [ "$1" = 1 ]; then exec /bin/sleep 0.08; fi; exec /bin/sleep "$@"')
+
+    def test_slow_direct_download_continues_without_an_answer(self):
+        self.accelerate_meter()
+        result = self.install(answers=b"", SLOW="unknown")
+        self.assertEqual(result.stderr.count(b"GitHub is slow"), 1, result.stderr)
+        self.assertIn(b"100%", result.stderr)
+        self.assertEqual(len(self.log.read_text().splitlines()), 3)
+
+    def test_slow_direct_download_can_switch_without_refetching_checksum(self):
+        self.accelerate_meter()
+        result = self.install("--lang", "zh-Hans", answers=b"3\n", SLOW="resumable")
+        self.assertEqual(result.stderr.count("GitHub 直连较慢".encode()), 1, result.stderr)
+        self.assertEqual(self.log.with_suffix(".offsets").read_text(), "512\n")
+        self.assertIn("续传".encode(), result.stderr)
+        self.assertNotIn("下载失败".encode(), result.stderr)
+        asset = f"{RELEASES}/download/{VERSION}/{self.archive.name}"
+        self.assertEqual(self.log.read_text().splitlines(), [
+            RELEASES + "/latest/download/version.txt",
+            f"{RELEASES}/download/{VERSION}/{self.sums.name}",
+            asset, "https://ghproxy.net/" + asset,
+        ])
+
+    def test_no_slow_prompt_for_mirror_nearly_complete_or_fast_download(self):
+        self.accelerate_meter()
+        for args, speed in [(("--mirror", "https://example.org"), "known"), ((), "nearly-done"),
+                            ((), "at-limit"), (("--non-interactive",), "unknown")]:
+            result = self.install(*args, answers=b"2\n", SLOW=speed)
+            self.assertNotIn(b"GitHub is slow", result.stderr)
+            self.assertNotIn(b"awk:", result.stderr)
+
+    def test_language_follows_locale_and_can_be_overridden(self):
+        result = self.install("--lang", "auto", LANG="en", LC_MESSAGES="zh_CN.UTF-8",
+                              answers=b"2\n", FAIL_AT="1")
+        self.assertIn("下载超时".encode(), result.stderr)
+        self.assertIn("请选择".encode(), result.stderr)
+        self.assertIn("正在下载 SHA256 校验清单（GitHub）".encode(), result.stderr)
+        self.assertIn("（gh-proxy.org）".encode(), result.stderr)
+        self.assertIn("已安装到".encode(), result.stdout)
+        result = self.install("--lang", "en", LANG="zh_CN.UTF-8")
+        self.assertIn(b"No interactive shell", result.stdout)
+        result = self.install(LC_ALL="C", LC_MESSAGES="zh_CN.UTF-8")
+        self.assertIn(b"Checking the latest version", result.stderr)
+        self.binary.write_text("old version")
+        self.archive.write_bytes(b"broken")
+        result = self.install("--lang", "zh-Hans", VERSION, success=False)
+        self.assertIn("SHA256 校验失败".encode(), result.stderr)
+        self.log.write_text("")
+        self.install("--lang", "invalid", success=False)
+        self.assertEqual(self.log.read_text(), "")
 
     def test_network_failure_prompts_on_tty_and_remembers_choice(self):
         result = self.install(answers=b"2\n", FAIL_AT="1")
@@ -205,12 +373,175 @@ os.execvp("sh", sys.argv[1:])
 
     def test_archive_retry_keeps_the_official_checksum_and_pinned_version(self):
         self.install(answers=b"3\n", FAIL_AT="3")
+        self.assertEqual(self.log.with_suffix(".offsets").read_text(), "512\n")
         asset = f"{RELEASES}/download/{VERSION}/{self.archive.name}"
         self.assertEqual(self.log.read_text().splitlines(), [
             RELEASES + "/latest/download/version.txt",
             f"{RELEASES}/download/{VERSION}/{self.sums.name}",
             asset, "https://ghproxy.net/" + asset,
         ])
+
+    def test_interrupted_resume_advances_offset_across_sources(self):
+        self.install(answers=b"2\n1\n", FAIL_AT="3", RESUME="interrupted")
+        self.assertEqual(self.log.with_suffix(".offsets").read_text(), "512\n768\n")
+        self.assertEqual(len(self.log.read_text().splitlines()), 5)
+
+    def test_next_install_resumes_after_cancel_or_unattended_failure(self):
+        for answers in (b"5\n", None):
+            with self.subTest(answers=answers):
+                self.binary.write_text("old version")
+                self.log.write_text("")
+                result = self.install(answers=answers, FAIL_AT="3", success=False)
+                self.assertNotIn(b"Download saved", result.stderr)
+                part, = self.cache.iterdir()
+                self.assertEqual(part.read_bytes(), self.archive.read_bytes()[:512])
+                self.assertEqual(part.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(self.cache.stat().st_mode & 0o777, 0o700)
+                result = self.install("--mirror", "https://example.org", VERSION)
+                self.assertIn(b"Resuming at byte 512", result.stderr)
+                self.assertEqual(self.log.read_text().splitlines()[-2:], [
+                    f"{RELEASES}/download/{VERSION}/{self.sums.name}",
+                    f"https://example.org/{RELEASES}/download/{VERSION}/{self.archive.name}",
+                ])
+                self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_rechecks_release_digest_before_using_cached_prefix(self):
+        self.install(FAIL_AT="3", success=False)
+        self.package(binary=b"#!/bin/sh\necho v1.2.3\nexit 0\n")
+        self.install()
+        self.assertFalse(self.log.with_suffix(".offsets").exists())
+
+    def test_user_cache_respects_xdg_and_rejects_writable_parent(self):
+        base = self.root / "custom cache"
+        self.install(FAIL_AT="3", success=False, XDG_CACHE_HOME=str(base))
+        part, = (base / "lazyclash/installer").iterdir()
+        self.assertFalse(self.cache.exists())
+        base.chmod(0o777)
+        result = self.install(XDG_CACHE_HOME=str(base))
+        self.assertIn(b"temporary download", result.stderr)
+        self.assertEqual(part.read_bytes(), self.archive.read_bytes()[:512])
+
+    def test_cache_is_specific_to_linux_architecture(self):
+        self.install(FAIL_AT="3", success=False)
+        self.package("arm64")
+        self.install(ARCH="arm64")
+        self.assertFalse(self.log.with_suffix(".offsets").exists())
+
+    def test_successful_upgrade_prunes_only_older_private_downloads(self):
+        self.install(FAIL_AT="3", success=False)
+        old, = self.cache.iterdir()
+
+        def cached(version, arch="amd64", digest="a" * 64):
+            return self.cache / f"lazyclash_{version}_linux_{arch}.tar.gz.{digest}.part"
+
+        older = [cached("v0.99.0"), cached("v1.9.100"), cached("v1.10.9")]
+        keep = [cached("v1.10.10"), cached("v1.10.11"), cached("v2.0.0"), cached("v1.0.0", "arm64"),
+                cached("v01.0.0"), cached("v1.0.0", digest="invalid"), self.cache / "other.part"]
+        for path in older + keep:
+            path.write_bytes(b"partial")
+            path.chmod(0o600)
+        link = cached("v1.1.0")
+        link.symlink_to(keep[0])
+        alias = cached("v1.1.1")
+        os.link(keep[1], alias)
+
+        self.package(version="v1.10.10")
+        self.marker.write_text("v1.10.10\n")
+        self.install()
+        self.assertFalse(old.exists())
+        self.assertEqual(set(self.cache.iterdir()), set(keep + [link, alias]))
+
+    def test_failed_upgrade_preserves_older_download(self):
+        self.install(FAIL_AT="3", success=False)
+        old, = self.cache.iterdir()
+        self.package(version="v1.3.0", binary=b'#!/bin/sh\ntest "$1" = --version && echo v1.3.0\n')
+        self.install("v1.3.0", success=False)
+        self.assertTrue(old.exists())
+        self.assertIn(b"Resuming at byte 512", self.install(VERSION).stderr)
+
+    def test_complete_cache_does_not_request_archive(self):
+        self.install(FAIL_AT="3", success=False)
+        part, = self.cache.iterdir()
+        part.write_bytes(self.archive.read_bytes())
+        self.log.write_text("")
+        self.install()
+        self.assertEqual(len(self.log.read_text().splitlines()), 2)
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_busy_cache_never_shares_a_writable_archive(self):
+        self.install(FAIL_AT="3", success=False)
+        part, = self.cache.iterdir()
+        self.package(version="v1.3.0")
+        fd = os.open(self.cache, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            before = part.read_bytes()
+            for version in (VERSION, "v1.3.0"):
+                result = self.install(version)
+                self.assertIn(b"temporary download", result.stderr)
+                self.assertEqual(part.read_bytes(), before)
+        finally:
+            os.close(fd)
+
+    def test_never_writes_through_cache_links(self):
+        self.install(FAIL_AT="3", success=False)
+        part, = self.cache.iterdir()
+        protected = self.home / "protected"
+        protected.write_bytes(b"untouched")
+        part.unlink()
+        part.symlink_to(protected)
+        result = self.install()
+        self.assertIn(b"temporary download", result.stderr)
+        self.assertEqual(protected.read_bytes(), b"untouched")
+        self.assertTrue(part.is_symlink())
+
+    def test_corrupt_cached_prefix_cannot_replace_installed_binary(self):
+        self.install(FAIL_AT="3", success=False)
+        part, = self.cache.iterdir()
+        part.write_bytes(b"x" * 512)
+        result = self.install(success=False)
+        self.assertIn(b"SHA256 verification failed", result.stderr)
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_unsupported_or_invalid_range_restarts_once_on_the_chosen_mirror(self):
+        asset = f"https://gh-proxy.org/{RELEASES}/download/{VERSION}/{self.archive.name}"
+        for response in ("ignored", "rejected", "wrong", "changed"):
+            with self.subTest(response=response):
+                self.log.write_text("")
+                result = self.install(answers=b"2\n", FAIL_AT="3", RESUME=response)
+                self.assertEqual(result.stderr.count(b"Restarting the download"), 1)
+                self.assertEqual(self.log.read_text().splitlines()[3:], [asset, asset])
+
+    def test_corrupt_resumed_archive_fails_original_checksum(self):
+        result = self.install(answers=b"2\n", FAIL_AT="3", RESUME="corrupt", success=False)
+        self.assertIn(b"SHA256 verification failed", result.stderr)
+        self.assertEqual(len(self.log.read_text().splitlines()), 4)
+
+    def test_failed_restart_keeps_the_longer_prefix_for_next_install(self):
+        for response, received in (("ignored", 0), ("wrong", 128), ("rejected", 768)):
+            with self.subTest(response=response, received=received):
+                self.log.write_text("")
+                self.binary.write_text("old version")
+                self.install(answers=b"2\n5\n", FAIL_AT="3", RESUME=response,
+                             FAIL_RESTART_AT_BYTES=str(received), success=False)
+                part, = self.cache.iterdir()
+                size = max(512, received)
+                self.assertEqual(part.read_bytes(), self.archive.read_bytes()[:size])
+                result = self.install()
+                self.assertIn(f"Resuming at byte {size}".encode(), result.stderr)
+                self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_large_responses_fail_before_processing_or_installing(self):
+        self.marker.write_bytes(VERSION.encode() + b"\n" * 200)
+        self.assertIn(b"size limit", self.install(success=False).stderr)
+        self.assertEqual(len(self.log.read_text().splitlines()), 1)
+        self.sums.write_bytes(self.sums.read_bytes() + b"\n" * 65536)
+        self.assertIn(b"size limit", self.install(VERSION, success=False).stderr)
+        self.assertEqual(len(self.log.read_text().splitlines()), 2)
+        self.package()
+        result = self.install(VERSION, FAIL_AT="4", CURL_ERROR="63", success=False)
+        self.assertIn(b"size limit", result.stderr)
+        self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_offline_github_and_explicit_mirror(self):
         self.install(answers=b"3\n", FAIL_AT="1", CURL_ERROR="22", HTTP_STATUS="503")
@@ -224,7 +555,8 @@ os.execvp("sh", sys.argv[1:])
         ])
 
     def test_no_unrequested_mirror_or_prompt(self):
-        for prefix in ("", "http://example.org", "https://user@host", "https://host/?a", "https://x\ny"):
+        for prefix in ("", "http://example.org", "https://user@host", "https://host/?a", "https://x\ny",
+                       "https://example.org:0/", "https://example.org:65536/path"):
             self.install("--mirror", prefix, success=False)
         self.assertEqual(self.log.read_text(), "")
         for args, answers, error in [((), None, "28"), (("--non-interactive",), b"2\n", "28"),
