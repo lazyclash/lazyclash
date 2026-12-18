@@ -256,10 +256,18 @@ python3 scripts/configuration-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin 
 sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --evidence /tmp/lazyclash-builtin-evidence
 ```
 
+### Linux amd64 隔离验收
+
+在 GitHub Actions 的 **Linux amd64 acceptance** 中选择 `master` 手动运行。推送到 `master` 时，修改该工作流、`scripts/verify-amd64.sh` 或 `scripts/service-scopes-e2e.py` 也会触发验收。
+
+工作流在支持 KVM 的 x86_64 主机上生成并校验两个本地快照，按固定 SHA-256 校验 Mihomo v1.19.34，随后启动没有外网网卡的 Debian 12 虚拟机。虚拟机用模拟网卡和本地 HTTP、DNS 服务验证双栈路由，整机 TUN 只影响虚拟机。版本快照用于系统安装和 Bash、Zsh、Fish 启动测试，开发快照用于 systemd 双实例、用户与整机 TUN 和撤权测试。正式版本首次授权所需的公开摘要须在发布后另行验证。工作流不会创建标签或发布附件。
+
 ## 结果和证据
 
 经统一记录器运行的测试将最近一次摘要写入 `.test-artifacts/managed/summaries/`。失败材料保存在 `.test-artifacts/managed/failures/`，共用 2 GB 预算。支持截图的 PTY 脚本可加 `--png --keep-artifacts --output 目录` 导出画面。向他人分享前应检查订阅地址、API 密钥和原始配置是否已脱敏。
 
-2026 年 12 月 14 日，用户与整机 TUN 在 Debian 12/arm64 的 systemd 和 Alpine 3.22.8/arm64 的内置托管中通过验收。Debian 另行验证了用户服务随系统冷启动恢复。Alpine 用 Mihomo v1.19.33 到 v1.19.34 验证更换内核和复用授权。Linux/amd64 仅验证打包。
+2026 年 12 月 18 日，Debian 12/arm64 通过 Linux 测试、真实终端、系统安装、交互式 Shell 和 systemd 双实例验收。Debian 与 Alpine 3.22/arm64 均通过真实 Mihomo 的用户和整机 TUN 验收。Alpine 使用内置监护进程，管理员预装了相同构建的辅助程序。
+
+2026 年 12 月 14 日，用户与整机 TUN 在 Debian 12/arm64 的 systemd 和 Alpine 3.22.8/arm64 的内置托管中通过验收。Debian 另行验证了用户服务随系统冷启动恢复。Alpine 用 Mihomo v1.19.33 到 v1.19.34 验证更换内核和复用授权。当时 Linux/amd64 仅验证打包。
 
 2026 年 12 月 2 日的端到端验收覆盖 Debian 12/arm64 的 systemd 后端和 Alpine 3.23.8/arm64 的内置后端，使用 Mihomo v1.19.33。两个发行架构均已验证打包。上述服务、SSH 和 TUN 运行结果来自 arm64。历史逐次记录可在本文件的 Git 历史中查阅。
