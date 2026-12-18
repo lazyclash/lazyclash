@@ -25,6 +25,8 @@ jobs:
       - uses: withastro/action@v6
         env:
           LAZYCLASH_STABLE: ${{ vars.LAZYCLASH_STABLE }}
+          LAZYCLASH_NPM: ${{ vars.LAZYCLASH_NPM }}
+          LAZYCLASH_HOMEBREW: ${{ vars.LAZYCLASH_HOMEBREW }}
         with:
           path: website
           node-version: '24'

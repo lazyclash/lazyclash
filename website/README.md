@@ -44,13 +44,13 @@ npm run dev
 
 首个稳定版公开前，默认只显示源码安装。用 `LAZYCLASH_STABLE=true npm run build` 预览稳定版下载入口。确认 GitHub Latest 的在线安装通过后，将仓库 Actions 变量 `LAZYCLASH_STABLE` 设为 `true`，重新部署 Pages。首屏的安装按钮跳转到首页安装区。安装命令下方依次列出安装内核、导入订阅、启动并选节点的指南和首次使用演示。首页和快速开始指南共用[同一条在线安装命令](src/install.ts)，无需选择账号。首页默认只显示当前安装方式的复制按钮，展开备用入口后可单独复制加速安装命令。快速开始分五步引导到使用 curl 验证代理，安装位置、PATH 和离线安装说明放在文末。指南保留脚本链接，[启动命令](src/components/InstallLaunch.astro)按页面语言带上 `--lang zh-Hans` 或 `--lang en`。
 
-首页安装区和快速开始注明 Linux 支持 amd64 与 arm64，Windows 和 macOS 即将支持。平台提示不出现在首屏或安装方式标签中。npm 和 Homebrew 待各自的公开安装验收通过再加入。
+首页安装区和快速开始注明 Linux 支持 amd64 与 arm64，Windows 和 macOS 即将支持。平台提示不出现在首屏或安装方式标签中。npm 和 Homebrew 分别受 Actions 仓库变量 `LAZYCLASH_NPM` 和 `LAZYCLASH_HOMEBREW` 控制。对应渠道在 amd64、arm64 上均通过公开安装验收后，才将其设为 `true` 并重新部署 Pages。只设置 `LAZYCLASH_STABLE=true` 时两个入口均隐藏。
 
 复制按钮优先使用 Clipboard API。浏览器未提供该接口或写入失败时，尝试复制选中的纯文本，保留原始换行。两种方式均失败时保留选区并提示手动复制。
 
 普通用户安装到 `~/.local/bin`，已登录 root 的用户直接用 `sh`，使用 sudo 时管道右侧为 `sudo sh`，两者均安装到 `/usr/local/bin`。
 
-稳定版首页和指南列出「在线安装」和「源码」，默认选中「在线安装」。「下载发行包」链接位于同一行右侧，空间不足时显示下载图标。指南中在线安装方式可分别复制安装和启动命令。源码方式使用 `make build`，需要 Git、Go 1.26 或更高版本、Python 3 和 Make。命令和复制按钮由 [Command](src/components/Command.astro) 提供。
+稳定版首页和指南默认选中「在线安装」，在其与「源码」之间按开关列出 npm 和 Homebrew。「下载发行包」链接位于同一行右侧，空间不足时显示下载图标。指南中在线安装方式可分别复制安装和启动命令。源码方式使用 `make build`，需要 Git、Go 1.26 或更高版本、Python 3 和 Make。命令和复制按钮由 [Command](src/components/Command.astro) 提供。
 
 [在线安装器](public/install.sh) 随网站发布到 `/lazyclash/install.sh`。它读取最新稳定版的 `version.txt`，按版本和架构下载并核对归档，再以非交互方式运行包内的[安装脚本](../scripts/install.sh)。首次请求默认直连。连接失败后可在终端重试、选择 gh-proxy.org 或 ghproxy.net、输入自定义 HTTPS 前缀或退出。选择只对本次安装生效。脚本优先从 GitHub 读取校验值。若直连失败且已选择加速站，校验值可能也来自该站，此时须信任该站。证书验证失败、文件不存在和校验失败均直接退出。
 
@@ -119,7 +119,7 @@ npm run preview
 
 浏览器测试会重新构建网站，使用本机的 4332 端口检查双语首屏、演示接续和接管、湖边场景、安装命令、文档搜索、语言与主题切换、分享图、404 和移动布局。已有 Google Chrome 时可直接运行 `PLAYWRIGHT_CHANNEL=chrome npm test`。使用 Playwright 管理的 Chromium 时，先执行 `npx playwright install chromium`，再执行 `npm test`。
 
-浏览器测试检查稳定版两种安装方式的切换、命令展示和复制，不执行安装命令。
+浏览器测试启用全部四种安装方式，检查它们的切换、命令展示和复制，不执行安装命令。
 
 ## 部署到 GitHub Pages
 

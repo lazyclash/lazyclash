@@ -19,17 +19,20 @@ const launch = compact ? 'lazyclash' : `lazyclash --lang ${cliLang}`;
 const releases = 'https://github.com/nelvko/lazyclash/releases';
 const releaseLabel = t('下载发行包');
 const methods = [
-  { name: t('在线安装'), command: download, script: true },
+  { name: t('在线安装'), command: download, script: true, enabled: stable },
+  { name: 'npm', command: 'npm install -g lazyclash', enabled: stable && import.meta.env.LAZYCLASH_NPM === 'true' },
+  { name: 'Homebrew', command: 'brew install --cask nelvko/tap/lazyclash', enabled: stable && import.meta.env.LAZYCLASH_HOMEBREW === 'true' },
   {
     name: t('源码'),
     source: true,
+    enabled: true,
     note: t('使用 Git、Go 1.26 或更高版本、Python 3 和 Make 构建。下次可直接运行 ./bin/lazyclash。'),
     command: `git clone https://github.com/nelvko/lazyclash.git
 cd lazyclash
 make build
 ./bin/${launch}`,
   },
-].filter(method => stable || method.source);
+].filter(method => method.enabled);
 ---
 <section class:list={['installer', compact ? 'compact' : 'not-content']} aria-label={t('安装命令')}>
   <div class="methods" style={`--method-count: ${methods.length}`} role="group" aria-label={t('安装方式')}>
@@ -260,5 +263,11 @@ make build
     .compact .release > :global(svg) { margin-inline-end: -.5rem; }
     /* Let the icon's hit area extend into the guide card's right padding. */
     .installer:not(.compact) .methods:lang(en) .release { margin-inline-end: -.5rem; }
+  }
+  @container (max-width: 26rem) {
+    .methods:has(label:nth-of-type(4)) { column-gap: clamp(.3rem, 1.8cqi, .55rem); }
+    .methods:has(label:nth-of-type(4)) label { font-size: clamp(.75rem, 3.6cqi, .875rem); }
+    .methods:has(label:nth-of-type(4)) .release :is(span, b) { display: none; }
+    .methods:has(label:nth-of-type(4)) .release > :global(svg) { display: block; }
   }
 </style>

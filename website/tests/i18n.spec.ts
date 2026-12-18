@@ -239,7 +239,7 @@ test('切换语言后提供对应的安装命令、复制反馈和指南链接',
   await expect(install.locator('dd')).toHaveText(['amd64 / arm64', 'Coming soon', 'Coming soon']);
   await expect(page.locator('.hero')).not.toContainText(/Windows|macOS|coming soon/i);
   await expect(install.locator('.methods')).not.toContainText(/coming soon/i);
-  await expect(install.locator('.methods > label')).toHaveText(['Online install', 'Source']);
+  await expect(install.locator('.methods > label')).toHaveText(['Online install', 'npm', 'Homebrew', 'Source']);
   await expect(install.locator('.after-install')).toHaveCount(0);
   await install.getByRole('radio', { name: 'Source' }).check();
   await page.evaluate(() => {
@@ -251,7 +251,7 @@ test('切换语言后提供对应的安装命令、复制反馈和指南链接',
   await expect(page.locator('body')).toHaveAttribute('data-copied', /\.\/bin\/lazyclash$/);
   await install.getByRole('link', { name: 'Import a profile' }).click();
   await expect(page.locator('#import-a-profile')).toBeInViewport();
-  await expect(page.locator('.methods > label')).toHaveText(['Online install', 'Source']);
+  await expect(page.locator('.methods > label')).toHaveText(['Online install', 'npm', 'Homebrew', 'Source']);
   await expect(page.locator('.methods .after-install code:visible')).toHaveText('lazyclash --lang en');
   await page.setViewportSize({ width: 320, height: 780 });
   await page.getByRole('radio', { name: 'Source' }).check();
