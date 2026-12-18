@@ -218,6 +218,8 @@ python3 scripts/core-toggle-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHO
 
 使用没有 lazyclash 配置和同名用户服务的专用虚拟机账号验证终端代理。将 `lazyclash-fixture` 放在产品二进制旁，`MIHOMO` 指向 VM 内已有的真实内核。在 systemd 上，脚本会使用真实的 `lazyclash-mihomo.service` 和用户配置目录。请使用没有现成 Fish 集成的测试账号。
 
+运行 `python3 scripts/overview-pty.py --scenario terminal-start --profile truecolor`，在 120×32、80×24、40×16 检查启动确认、首次激活弹窗以及退出前发送的剪贴板命令。这个场景使用内存后端。
+
 `--cli` 在交互式 Bash、Zsh 和 Fish 中验证按需启动、重复开关、跨会话隔离、清除代理地址、保留手动修改、恢复绕过列表和 `off --stop`。它还会检查非交互调用不会启停服务，并通过本地 HTTP 服务检查用户验证和端口设置。这个场景也适用于没有 systemd 的 Alpine 测试机，会使用临时配置目录并检查内置监护进程拒绝开机自启。
 
 ```sh

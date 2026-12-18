@@ -157,3 +157,42 @@ func TestTUNStatusReportsRoutingScopeAndLostSession(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalProxyStatusNextSteps(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		l := i18n.New(lang)
+		s := app.Snapshot{Installed: true, TerminalPort: 17891, Service: service.Status{State: "active", Active: true}}
+		s.TerminalProxy.ActivationCommand = "source '/home/a b/bash.sh'"
+		check := func(state string, want ...string) {
+			t.Helper()
+			s.TerminalProxy.State = state
+			var out bytes.Buffer
+			if err := printStatus(&out, l, "test", s); err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range want {
+				if !strings.Contains(out.String(), v) {
+					t.Errorf("missing %q in %s", v, out.String())
+				}
+			}
+			if state != "pending" && strings.Contains(out.String(), "source '") {
+				t.Fatal("stale activation command")
+			}
+		}
+		check("unsupported", l.T("cli.terminal.manual"))
+		check("outdated", l.T("cli.terminal.update"))
+		s.TerminalProxy.Pending = true
+		check("pending", s.TerminalProxy.ActivationCommand)
+		s.TerminalProxy.Pending = false
+		s.TerminalProxy.Detail = "read-only variable"
+		check("error", "read-only variable", l.T("cli.terminal.settings"))
+		check("syncing", l.T("cli.terminal.syncing"))
+		s.TerminalBypass.Current = "*"
+		check("on", "127.0.0.1:17891", l.T("bypass.all"))
+		s.TerminalPort = 0
+		s.TerminalPortIssue = app.TerminalProbeFailed
+		check("on", l.T("network.manualConfig.probeFailed"))
+		s.Service = service.Status{State: "inactive"}
+		check("on", l.T("cli.terminal.variables"), l.T("network.manualConfig.stopped"), "lazyclash off", "lazyclash on")
+	}
+}

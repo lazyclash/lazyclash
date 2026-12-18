@@ -43,13 +43,26 @@ func testOwner(pid int) Identity {
 	return Identity{UID: os.Getuid(), PID: pid, Start: "123", BootID: "test-boot", TTY: uint64(pid), Shell: "bash", PIDNamespace: "test-ns"}
 }
 
+func endpointRevision(t *testing.T, m *Manager, id string) uint64 {
+	t.Helper()
+	raw, err := privateRead(filepath.Join(m.sessionDir(id), "endpoint"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rev, err := parseEndpoint(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rev
+}
+
 func ackState(t *testing.T, m *Manager, id string, request Request, failed bool) {
 	t.Helper()
 	code := 0
 	if failed {
 		code = 1
 	}
-	data := fmt.Appendf(nil, "1 %d %d %d %d %d -\n", request.Revision, bit(request.Enabled), request.Port, bit(request.Detach), code)
+	data := fmt.Appendf(nil, "2 %d %d %d %d %d - %d\n", request.Revision, bit(request.Enabled), request.Port, bit(request.Detach), code, endpointRevision(t, m, id))
 	if err := atomicFile(filepath.Join(m.sessionDir(id), "ack"), data); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +294,7 @@ func TestSessionsAndPendingAreIsolatedEvenWithInheritedMarker(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ep, err := parseEndpoint(raw)
+		ep, _, err := parseEndpoint(raw)
 		if err != nil || ep.Port != 8899 {
 			t.Fatalf("port update %q %v", raw, err)
 		}
@@ -395,7 +408,7 @@ func TestAuthenticatedSessionFollowsCredentialChangesOnSamePort(t *testing.T) {
 			}
 			t.Setenv(key, fmt.Sprintf("%s://%s@127.0.0.1:%d", scheme, info, ep.Port))
 		}
-		ack := fmt.Appendf(nil, "1 1 1 %d 0 0 %s\n", ep.Port, ep.AuthHash)
+		ack := fmt.Appendf(nil, "2 1 1 %d 0 0 %s %d\n", ep.Port, ep.AuthHash, endpointRevision(t, m, attachment.SessionID))
 		if err := atomicFile(filepath.Join(attachment.SessionDir, "ack"), ack); err != nil {
 			t.Fatal(err)
 		}
@@ -660,7 +673,7 @@ func TestProtocolRejectsMalformedRecords(t *testing.T) {
 			t.Fatalf("accepted %q", value)
 		}
 	}
-	for _, value := range []string{"", "1 1 1 7890 0 0", "1 1 1 7890 0 0 bad", "1 0 1 7890 0 0 -", "1 1 1 65536 0 0 -", "1 1 1 7890 3 0 -", "1 1 1 7890 0 256 -"} {
+	for _, value := range []string{"", "2 1 1 7890 0 0 -", "2 1 1 7890 0 0 bad 1", "2 0 1 7890 0 0 - 1", "2 1 1 65536 0 0 - 1", "2 1 1 7890 3 0 - 1", "2 1 1 7890 0 256 - 1", "2 1 1 7890 0 0 - bad"} {
 		if _, err := parseACK([]byte(value)); err == nil {
 			t.Fatalf("accepted %q", value)
 		}
@@ -867,4 +880,48 @@ func TestSessionMarkerRejectsInvalidAndInheritedState(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBypassPublicationWaitsForEndpointReceipt(t *testing.T) {
+	owner := testOwner(123)
+	m := stateManager(t, owner)
+	if err := m.InstallCurrent(); err != nil {
+		t.Fatal(err)
+	}
+	ep := Endpoint{Namespace: "local", Host: "127.0.0.1", Port: 17891}
+	if err := m.Set(true, ep); err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.Attach(owner.Shell, owner.PID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := m.readRequest(a.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedState(t, m, a.SessionID, ep.Port)
+	ackState(t, m, a.SessionID, r, false)
+	check := func(state string) {
+		t.Helper()
+		s, err := m.Current()
+		if err != nil || s.State != state || s.Applied != (state == "on") || !s.Desired {
+			t.Fatalf("want %s: %+v %v", state, s, err)
+		}
+	}
+	check("on")
+	for _, list := range []string{"internal.test", ""} {
+		if err := m.PublishBypass(ep.Namespace, list); err != nil {
+			t.Fatal(err)
+		}
+		check("syncing")
+		for _, k := range []string{"NO_PROXY", "no_proxy"} {
+			t.Setenv(k, strings.TrimSuffix("localhost,127.0.0.1,::1,"+list, ","))
+		}
+		check("syncing")
+		ackState(t, m, a.SessionID, r, false)
+		check("on")
+	}
+	t.Setenv("NO_PROXY", "edited")
+	check("customized")
 }

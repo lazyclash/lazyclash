@@ -117,7 +117,7 @@ func (o View) HasAutomaticTerminal() bool {
 // The listener can require authentication even when the saved configuration
 // has no accounts. This observation alone cannot tell us which side changed.
 func TerminalAuthMismatch(s app.Snapshot) bool {
-	return s.Service.Active && s.ServiceError == "" && s.TerminalAuthRequired && s.RuntimeSettings.ProxyUserCount == 0
+	return s.TerminalListenerIssue() == app.TerminalAuthMismatch
 }
 
 // The terminal switch edits the saved request, not the shell acknowledgment.
@@ -134,7 +134,7 @@ func (o View) terminal() (on bool, action string) {
 		on = false
 	case "on", "enabling":
 		on = true
-	case "uninstalled", "incomplete", "pending", "waiting", "customized":
+	case "uninstalled", "incomplete", "pending", "waiting", "syncing", "customized":
 		// The saved request remains authoritative while the hook catches up.
 	case "error":
 		if t.Revision == 0 {
@@ -151,8 +151,14 @@ func (o View) terminal() (on bool, action string) {
 	if o.Busy || o.PendingOperation == "terminal-proxy" {
 		return on, ""
 	}
-	if !on && (!s.Installed || !s.Service.Active || s.ServiceError != "" || TerminalAuthMismatch(s)) {
-		return on, ""
+	if !on {
+		if !s.Installed || corestatus.ControlIssue(s, o.Locale) != "" || !s.Service.Active && !s.TerminalCanStart() {
+			return on, ""
+		}
+		switch s.TerminalListenerIssue() {
+		case app.TerminalAuthMismatch, app.TerminalPortDisabled, app.TerminalAccessDenied, app.TerminalBindExcluded:
+			return on, ""
+		}
 	}
 	return on, "terminal.toggle"
 }

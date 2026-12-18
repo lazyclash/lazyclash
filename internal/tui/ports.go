@@ -22,6 +22,7 @@ type portsState struct {
 	open, cancelling, applied bool
 	kind                      string
 	startConflict             *app.StartPortConflict
+	startTerminal             bool
 	saveWarnings              []string
 	core                      *coreDraft
 	access                    accessDraft

@@ -431,6 +431,12 @@ func (m *Model) formHelp() string {
 		close := m.profileEditorAction(editorRecoveryClose)
 		action := m.profileEditorAction(m.profileDialogs.editor.action)
 		return m.tr("navigation.hints.recovery", m.tr(action.labelKey), m.tr(close.labelKey))
+	case terminalForm:
+		label, confirm := m.terminalPrompt.labels()
+		if m.terminalPrompt.focus == "terminalPrompt.confirm" {
+			label = confirm
+		}
+		return m.tr("navigation.hints.form", m.tr(label))
 	case lingerForm:
 		label := "wizard.cancel"
 		if m.lingerFocus == "linger.confirm" {

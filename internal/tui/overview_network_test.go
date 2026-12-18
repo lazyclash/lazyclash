@@ -181,7 +181,7 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 
 func TestNetworkDisabledSwitchesKeepGrayThumbWithoutAcceptingInput(t *testing.T) {
 	b := hostTUNBackend()
-	b.snapshot.TerminalProxy.State = "off"
+	b.snapshot.TerminalProxy.State = "unsupported"
 	b.snapshot.Capabilities.TUN.Supported, b.snapshot.TUN = false, true
 	m := ready(b)
 	directionCleanup(t, &m)

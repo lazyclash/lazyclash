@@ -1662,6 +1662,28 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         if scenario == "manual-credentials":
             exercise_manual_credentials(preview, terminal, output, words, args)
             return
+        if scenario == "terminal-start":
+            import base64
+            terminal.wait(words["terminal.title"])
+            focus_control(terminal, words["dashboard.overview.network"], heading_focused)
+            terminal.key(b"\t\r")
+            terminal.wait(words["terminal.startConfirm"])
+            for title, stage in (("terminal.startConfirm", "start"), ("terminal.copyQuit", "activate")):
+                for width, height in ((120, 32), (80, 24), (40, 16)):
+                    terminal.resize(width, height)
+                    terminal.settle()
+                    terminal.wait(words[title])
+                    preview.capture(terminal, output, f"{stage}-{width}x{height}", args)
+                if stage == "start":
+                    terminal.key(b"\t\r")
+                    terminal.wait(words["terminal.copyQuit"])
+            offset = len(terminal.raw)
+            terminal.exit(b"\r")
+            command = b"source '/home/demo/.config/lazyclash/shell/bash.sh'"
+            assert b"\x1b]52;c;" + base64.b64encode(command) in terminal.raw[offset:]
+            assert json.loads(report.read_text())["terminal_changes"] == 1
+            print(f"PASS {language}/{profile} confirmed startup, activation, copy and quit", flush=True)
+            return
         if scenario == "activation-command":
             exercise_activation_command(preview, terminal, output, words, args)
             return
@@ -1943,7 +1965,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", *PROFILE_SCENARIOS], action="append")
+    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-start", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)

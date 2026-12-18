@@ -160,7 +160,11 @@ def run_suite(args, parser):
                 action(second, "enable")
                 second.command(assert_cmd('"$http_proxy" = http://127.0.0.1:17891'))
                 action(first, "bypass")
-                second.command("true")
+                # B sees the new endpoint before its prompt hook has run.
+                status = second.command(q(str(binary))+" __shell status --json")
+                assert '"state":"syncing"' in status, status
+                status = second.command(q(str(binary))+" __shell status --json")
+                assert '"state":"on"' in status, status
                 first.command(assert_cmd('"$no_proxy" = old,localhost,UPPER,127.0.0.1,::1,corp.test,10.0.0.0/8'))
                 second.command(assert_cmd('"$NO_PROXY" = localhost,127.0.0.1,::1,corp.test,10.0.0.0/8'))
                 first.command("set -gx NO_PROXY external.test" if name == "fish" else "export NO_PROXY=external.test")

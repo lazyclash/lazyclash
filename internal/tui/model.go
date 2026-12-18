@@ -84,6 +84,7 @@ type Model struct {
 	websiteEditor         websiteEditorState
 	websiteList           *websiteListState
 	lingerFocus           string
+	terminalPrompt        terminalPrompt
 	tunFocus              string
 	tunConfirm            tunConfirmation
 	settings              settingspage.Model

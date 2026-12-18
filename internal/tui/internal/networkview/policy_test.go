@@ -183,3 +183,41 @@ func TestTerminalAuthMismatchOnlyBlocksEnabling(t *testing.T) {
 		t.Fatal("a stale observation cannot establish a mismatch")
 	}
 }
+
+func TestTerminalAvailabilityAndBypassKeepReleaseAvailable(t *testing.T) {
+	v := View{Overview: true, Locale: i18n.New(i18n.Chinese)}
+	s := &v.Snapshot
+	s.Installed = true
+	s.Service.State = "inactive"
+	s.TerminalProxy = shellintegration.Status{State: "off"}
+	if on, ok := v.TerminalStatus().Toggle.Intent(); !ok || !on {
+		t.Fatal("confirmed stop should allow starting")
+	}
+	s.Service.SupervisorPID = 123
+	if v.TerminalStatus().Toggle.Enabled() {
+		t.Fatal("cannot start while supervisor still owns instance")
+	}
+	s.Service.SupervisorPID = 0
+	s.TerminalProxy = shellintegration.Status{State: "on", Desired: true, Applied: true, MixedPort: 7897}
+	check := func(label string) {
+		t.Helper()
+		control := v.TerminalStatus()
+		if on, ok := control.Toggle.Intent(); !ok || on || control.Label() != v.Locale.T(label) {
+			t.Fatalf("%s: %+v", label, control)
+		}
+	}
+	check("network.manualConfig.stopped")
+	s.Service.State, s.Service.Active = "active", true
+	s.TerminalPortIssue = app.TerminalProbeFailed
+	check("dashboard.status.unknown")
+	s.TerminalPortIssue = app.TerminalPortDisabled
+	check("dashboard.status.unavailable")
+	s.TerminalPortIssue, s.TerminalPort = 0, 7898
+	check("dashboard.status.unknown")
+	s.TerminalPort = 7897
+	check("dashboard.network.on")
+	s.TerminalBypass.Current = "*"
+	check("terminal.allBypassed")
+	s.TerminalProxy.State = "syncing"
+	check("dashboard.network.syncing")
+}

@@ -85,10 +85,11 @@ type Request struct {
 }
 
 type Acknowledgment struct {
-	Revision uint64
-	Enabled  bool
-	Port     int
-	Detached bool
-	Error    int
-	AuthHash string
+	EndpointRevision uint64
+	Revision         uint64
+	Enabled          bool
+	Port             int
+	Detached         bool
+	Error            int
+	AuthHash         string
 }

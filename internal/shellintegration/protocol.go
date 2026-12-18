@@ -62,7 +62,7 @@ func requestBytes(r Request) []byte {
 func parseACK(data []byte) (Acknowledgment, error) {
 	var result Acknowledgment
 	f := strings.Fields(string(data))
-	if len(f) != 7 || f[0] != "1" {
+	if len(f) != 8 || f[0] != "2" {
 		return result, fmt.Errorf("invalid terminal proxy acknowledgment")
 	}
 	if f[6] != "-" {
@@ -72,6 +72,10 @@ func parseACK(data []byte) (Acknowledgment, error) {
 		result.AuthHash = f[6]
 	}
 	var err error
+	result.EndpointRevision, err = strconv.ParseUint(f[7], 10, 64)
+	if err != nil {
+		return result, fmt.Errorf("invalid acknowledgment endpoint revision")
+	}
 	result.Revision, err = strconv.ParseUint(f[1], 10, 64)
 	if err != nil || result.Revision == 0 {
 		return result, fmt.Errorf("invalid acknowledgment revision")
@@ -95,19 +99,20 @@ func parseACK(data []byte) (Acknowledgment, error) {
 	return result, nil
 }
 
-func parseEndpoint(data []byte) (Endpoint, error) {
+func parseEndpoint(data []byte) (Endpoint, uint64, error) {
 	record, bypass, _ := strings.Cut(strings.TrimSuffix(string(data), "\n"), "\nbypass ")
 	header, source, _ := strings.Cut(record, "\n")
 	f := strings.Fields(header)
 	if (len(f) != 4 && len(f) != 5) || f[0] != "1" {
-		return Endpoint{}, fmt.Errorf("invalid terminal proxy endpoint")
+		return Endpoint{}, 0, fmt.Errorf("invalid terminal proxy endpoint")
 	}
-	if _, err := strconv.ParseUint(f[1], 10, 64); err != nil {
-		return Endpoint{}, fmt.Errorf("invalid endpoint revision")
+	revision, err := strconv.ParseUint(f[1], 10, 64)
+	if err != nil || revision == 0 {
+		return Endpoint{}, 0, fmt.Errorf("invalid endpoint revision")
 	}
 	port, err := strconv.Atoi(f[3])
 	if err != nil {
-		return Endpoint{}, err
+		return Endpoint{}, 0, err
 	}
 	endpoint := Endpoint{Host: f[2], Port: port, Bypass: bypass}
 	if len(f) == 5 {
@@ -116,10 +121,10 @@ func parseEndpoint(data []byte) (Endpoint, error) {
 	if source != "" {
 		endpoint.AuthConfig, err = strconv.Unquote(source)
 		if err != nil {
-			return Endpoint{}, fmt.Errorf("invalid terminal proxy credential source")
+			return Endpoint{}, 0, fmt.Errorf("invalid terminal proxy credential source")
 		}
 	}
-	return endpoint, validEndpoint(endpoint, false)
+	return endpoint, revision, validEndpoint(endpoint, false)
 }
 
 func validAuthHash(hash string) bool {

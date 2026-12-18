@@ -77,11 +77,10 @@
   "cli.error.disableFirst": "卸载 Mihomo 前请先运行 lazyclash core disable 关闭开机自启。",
   "cli.terminal.enabling": "返回提示符后，当前终端将应用代理。",
   "cli.terminal.disabling": "返回提示符后，当前终端将清除由 lazyclash 设置的代理地址。",
-  "cli.terminal.activate": "代理请求已保存。请在当前终端执行以下命令，加载 Shell 集成并应用代理。\n\n%s",
   "cli.terminal.stopping": "正在停止 Mihomo，其他使用此实例的终端和应用将断开连接。",
   "cli.shell.status": "Shell：%s\n已安装：%t\n已加载：%t\nHook 已确认：%t\n代理状态：%s\n存在待激活请求：%t",
   "cli.shell.uninstallPending": "卸载待完成。命令返回后，Shell 会恢复原始环境变量，随后移除集成引用。",
-  "cli.shell.activationNotice": "终端代理请求已保存，Shell Integration 已安装。\n当前 Shell 尚未加载初始化脚本。\n请在当前终端执行以下命令完成首次激活：\n\n%s\n\n执行后立即应用最新请求，无须重新进入 TUI。",
+  "cli.shell.activationNotice": "首次启用时，执行此命令即可让代理在当前终端生效。\n\n%s",
   "cli.command.core.start.short": "启动 Mihomo",
   "cli.command.core.stop.short": "停止 Mihomo",
   "cli.command.core.restart.short": "重启 Mihomo",
@@ -118,5 +117,13 @@
   "cli.flag.core.upgrade.check": "仅检查已安装版本与可用版本",
   "cli.core_update.prompt": "运行中的服务会重启并中断当前连接，已停止的服务将保持停止。继续升级？[y/N] ",
   "diagnostic.cli.upgradeFlags": "--check 和 --yes 不能同时使用",
-  "diagnostic.cli.upgradeDeclined": "已取消升级"
+  "diagnostic.cli.upgradeDeclined": "已取消升级",
+  "cli.terminal.variables": "当前终端已设置代理变量",
+  "cli.terminal.diagnose": "运行 lazyclash doctor 检查内核和控制接口。",
+  "cli.terminal.syncing": "返回提示符后同步代理配置。",
+  "cli.terminal.settings": "请在「设置 → 代理设置 → 终端代理」中查看详情。",
+  "cli.terminal.manual": "请在交互式 Bash、Zsh 或 Fish 中运行 lazyclash on，或在「设置 → 代理设置 → 终端代理」中查看手动接入方式。",
+  "cli.terminal.update": "请在「设置 → 代理设置 → 终端代理」中选择「更新集成」，再重新打开终端。",
+  "cli.terminal.setup": "运行 lazyclash on 可配置 Shell 集成并开启代理。",
+  "cli.terminal.stopped": "运行 lazyclash on 启动内核并应用代理，或运行 lazyclash off 关闭当前终端代理。"
 }

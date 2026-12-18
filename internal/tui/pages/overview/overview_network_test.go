@@ -250,7 +250,7 @@ func TestNetworkStoppedKeepsSeparateObservationsAndNoFalseSwitches(t *testing.T)
 		tr := o.Locale.T
 		c := overviewNetworkCard(o, 70)
 		text := ansi.Strip(strings.Join(c.Lines, "\n"))
-		if strings.Count(text, tr("runtime.status.stopped")) != 1 || strings.Count(text, tr("dashboard.network.off")) != 2 || !strings.Contains(text, tr("tun.onNextStart")) || hasAction(c.Targets, "terminal.toggle") || hasAction(c.Targets, "system.toggle") || !hasAction(c.Targets, "tun.toggle") {
+		if strings.Count(text, tr("runtime.status.stopped")) != 1 || strings.Count(text, tr("dashboard.network.off")) != 2 || !strings.Contains(text, tr("tun.onNextStart")) || !hasAction(c.Targets, "terminal.toggle") || hasAction(c.Targets, "system.toggle") || !hasAction(c.Targets, "tun.toggle") {
 			t.Fatalf("stopped core lost independent settings:\n%s", text)
 		}
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "on", CanDisable: true}
@@ -306,13 +306,14 @@ func TestStandaloneNetworkCardFitsContentsAndKeepsVisualFocusOrder(t *testing.T)
 func TestNetworkTerminalShowsExitTimingUntilShellAcknowledges(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		o := View{Snapshot: hostTUNSnapshot(), Locale: i18n.New(language)}
-		o.Snapshot.Service.Active = true
+		o.Snapshot.Service.Active, o.Snapshot.Service.State, o.Snapshot.TerminalPort = true, "active", 7897
 		for _, tc := range []struct {
 			state            string
 			desired, applied bool
 			label            string
 		}{
 			{"enabling", true, false, "dashboard.network.enabling"},
+			{"syncing", true, false, "dashboard.network.syncing"},
 			{"on", true, true, "dashboard.network.on"},
 			{"disabling", false, true, "dashboard.network.disabling"},
 			{"off", false, false, "dashboard.network.off"},

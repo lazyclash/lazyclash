@@ -49,7 +49,7 @@ func (m *Manager) HookUserinfo(port int, authHash string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	endpoint, err := parseEndpoint(raw)
+	endpoint, _, err := parseEndpoint(raw)
 	if err != nil || endpoint.Port != port || endpoint.AuthHash != authHash {
 		return "", stale
 	}

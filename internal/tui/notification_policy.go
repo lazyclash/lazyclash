@@ -18,7 +18,7 @@ import (
 func (m *Model) actionFailure(result resultMsg) string {
 	key := m.notification.operation.Key
 	var cause *diagnostic.Error
-	if (key == "service.start" || key == "service.restart") && result.hasSnapshot &&
+	if (key == "service.start" || key == "service.restart" || key == "terminal-proxy") && result.hasSnapshot &&
 		corestatus.StartLimited(result.snapshot) && errors.As(result.err, &cause) && cause.Code == "diagnostic.service.control" {
 		return m.tr("dashboard.core.startLimit")
 	}

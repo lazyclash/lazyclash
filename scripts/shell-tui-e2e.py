@@ -38,6 +38,7 @@ def load(name, filename):
 
 
 HOOKS = load('shell_hooks', 'shell-integration-pty.py')
+ACTIVATION_NOTICE = 'On first use, run the command to enable the proxy in this terminal.'
 
 
 class Terminal(HOOKS.Shell):
@@ -83,6 +84,10 @@ class Terminal(HOOKS.Shell):
             (self.output/('network-'+label.lower()+'.txt')).write_text(self.screen.text())
             click(point)
             if initial_state:
+                self.wait('Start and enable')
+                os.write(self.fd, b'\t\r')
+                self.wait('Copy and quit')
+                os.write(self.fd, b'\x1b')
                 self.wait_terminal_state('◌ Activation needed', requested)
                 return
             saved = '◌ Off after exit' if label == 'Disable' else '◌ On after exit'
@@ -168,7 +173,8 @@ def check_terminal_cli(env, run, argv, port, instance):
             sessions.callback(cleanup.command, command + ' __shell uninstall')
             shell = sessions.enter_context(closing(HOOKS.Shell(name, shell_env)))
             notice = shell.command(command + ' on')
-            assert "source '" + str(script) + "'" in notice and script.is_file()
+            expected = f"{ACTIVATION_NOTICE}\n\nsource '{script}'\n"
+            assert expected in notice.replace('\r\n', '\n') and script.is_file()
             pid = status()['PID']
             assert pid > 1
             shell.command('test "$HTTPS_PROXY" = original')
@@ -409,8 +415,8 @@ def run_suite(args, parser):
             if args.cli:
                 check_terminal_cli(env, run, argv, mixed, instance)
                 return
-            run(argv+['core', 'start'])
             if args.new_terminal_default:
+                run(argv+['core', 'start'])
                 env['HTTPS_PROXY'] = 'corporate'
             shell = Terminal('bash', env, output)
             cleanup.callback(shell.close)
@@ -440,9 +446,11 @@ def run_suite(args, parser):
                 assert profile.read_bytes() == profile_before
                 result['missing_reference_repaired'] = True
             first_exit = bytes(shell.transcript[start:])
-            assert b'Run once in this terminal:' in first_exit, first_exit[-3000:]
-            assert first_exit.rfind(b'Run once in this terminal:') > first_exit.rfind(b'\x1b[?1049l'), 'notice printed before alternate screen restored'
+            activation_notice = ACTIVATION_NOTICE.encode()
+            assert activation_notice in first_exit, first_exit[-3000:]
+            assert first_exit.rfind(activation_notice) > first_exit.rfind(b'\x1b[?1049l'), 'notice printed before alternate screen restored'
             script = Path(env['XDG_CONFIG_HOME'])/'lazyclash/shell/bash.sh'
+            assert "source '" + str(script) + "'" in shell.command(command + ' status')
             shell.command('source '+shlex.quote(str(script))+f'; test "$http_proxy" = http://127.0.0.1:{mixed} && test "$HTTP_PROXY" = "$http_proxy" && test "$all_proxy" = socks5h://127.0.0.1:{mixed}')
             status = shell.command(shlex.quote(binary)+' __shell status --json')
             assert '"state":"on"' in status and '"pending":false' in status, status
@@ -472,7 +480,7 @@ def run_suite(args, parser):
             shell.read_for(.2); os.write(shell.fd,b'stty sane\n'); shell.read_for(.2)
             shell.command(f'test "$http_proxy" = http://127.0.0.1:{newer}')
             result['tui_sigkill_retains_applied_proxy'] = True
-            assert bytes(shell.transcript[start:]).count(b'Run once in this terminal:') == 1, 'first activation notice repeated'
+            assert bytes(shell.transcript[start:]).count(activation_notice) == 1, 'first activation notice repeated'
             # Uninstall must return, allowing the shell prompt to restore before cleanup.
             shell.command(shlex.quote(binary)+' __shell uninstall')
             shell.read_for(.7)

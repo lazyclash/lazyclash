@@ -114,7 +114,7 @@ func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 		return m.profileDialogs.runtimeConfig.updateInput(msg)
 	case "profile-document":
 		return m.inlineProfileEditorInput(msg)
-	case clientUpdateForm, "website-list", "tun-confirm", lingerForm, "profile-delete":
+	case clientUpdateForm, "website-list", "tun-confirm", lingerForm, terminalForm, "profile-delete":
 		return nil
 	}
 	var cmd tea.Cmd

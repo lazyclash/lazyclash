@@ -30,7 +30,15 @@ func (o View) TerminalIssue() TerminalIssue {
 			return TerminalIssue{Summary: "dashboard.network.error", Reason: "settings.network.syncFailed"}
 		}
 		return TerminalIssue{Summary: "dashboard.status.unknown", Reason: syncIssue(t)}
-	case !o.HasAutomaticTerminal() && s.Service.Active && s.ServiceError == "" && s.TerminalPort <= 0:
+	case t.State == "on" || t.RevisionOnly && t.Desired:
+		if s.TerminalListenerIssue() != 0 {
+			return o.portIssue()
+		}
+		if s.TerminalBypassesAll() {
+			return TerminalIssue{"terminal.allBypassed", "terminal.allBypassed", "bypass.all"}
+		}
+	case s.Service.Active && s.ServiceError == "" && (!o.HasAutomaticTerminal() && s.TerminalPort <= 0 ||
+		(t.State == "off" || t.State == "uninstalled" || t.State == "incomplete") && s.TerminalPortIssue != 0):
 		return o.portIssue()
 	}
 	return TerminalIssue{}
@@ -77,7 +85,9 @@ func integrationIssue(t shellintegration.Status) string {
 }
 
 func (o View) portIssue() TerminalIssue {
-	switch o.Snapshot.TerminalPortIssue {
+	switch o.Snapshot.TerminalListenerIssue() {
+	case app.TerminalCoreStopped:
+		return TerminalIssue{"network.manualConfig.stopped", "network.manualConfig.stopped", "terminal.stoppedHelp"}
 	case app.TerminalPortDisabled:
 		return TerminalIssue{"dashboard.status.unavailable", "settings.network.portDisabled", "network.manualConfig.portDisabled"}
 	case app.TerminalBindExcluded:

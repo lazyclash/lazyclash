@@ -146,10 +146,13 @@ func (m *Model) overviewContextHelp() string {
 		case "system.toggle":
 			return m.controlActionHelp(m.tr(m.navigationOptions().networkView().DesktopAction()))
 		case "terminal.toggle":
-			if m.navigationOptions().networkView().TerminalStatus().Waiting {
+			if m.snapshot.TerminalProxy.State != "syncing" && m.navigationOptions().networkView().TerminalStatus().Waiting {
 				return m.controlActionHelp(m.tr("dashboard.network.undo"))
 			}
 			off, on = "navigation.controls.disableTerminal", "navigation.controls.enableTerminal"
+			if m.snapshot.TerminalCanStart() {
+				on = "terminal.startConfirm"
+			}
 		case "tun.toggle":
 			off, on = "navigation.controls.disableTUN", "navigation.controls.reviewTUN"
 		}

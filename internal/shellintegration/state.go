@@ -157,7 +157,7 @@ func (m *Manager) Current() (Status, error) {
 		if err != nil {
 			return status, err
 		}
-		endpoint, err := parseEndpoint(endpointData)
+		endpoint, endpointRevision, err := parseEndpoint(endpointData)
 		if err != nil {
 			return status, err
 		}
@@ -194,6 +194,12 @@ func (m *Manager) Current() (Status, error) {
 			if ack.Revision == request.Revision && matches {
 				if !request.Enabled {
 					status.State = "off"
+					return status, nil
+				}
+				// Bypass-only publications change the endpoint, not the request.
+				// Wait for the hook before attributing the old list to a user edit.
+				if ack.EndpointRevision != endpointRevision {
+					status.State, status.Applied = "syncing", false
 					return status, nil
 				}
 				if status.Applied {
@@ -568,7 +574,7 @@ func (m *Manager) publish(ctx context.Context, namespace string, next func(Endpo
 		}
 		path := filepath.Join(m.sessionDir(entry.Name()), "endpoint")
 		raw, readErr := privateRead(path)
-		previous, parseErr := parseEndpoint(raw)
+		previous, _, parseErr := parseEndpoint(raw)
 		previous.Namespace = namespace
 		endpoint := next(previous)
 		// A full publication can rebuild a missing or damaged endpoint. A

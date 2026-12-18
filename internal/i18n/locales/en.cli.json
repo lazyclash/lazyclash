@@ -77,11 +77,10 @@
   "diagnostic.cli.accelerationMethod": "--acceleration-prefix requires --download-method accelerated or saved accelerated settings",
   "cli.terminal.enabling": "The proxy will apply in this terminal at the next prompt.",
   "cli.terminal.disabling": "This terminal will clear proxy addresses set by lazyclash at the next prompt.",
-  "cli.terminal.activate": "Proxy request saved. Run this command in the same terminal to activate Shell Integration.\n\n%s",
   "cli.terminal.stopping": "Stopping Mihomo will interrupt other terminals and apps using this instance.",
   "cli.shell.status": "Shell: %s\nInstalled: %t\nLoaded: %t\nHook acknowledged: %t\nProxy state: %s\nPending activation: %t",
   "cli.shell.uninstallPending": "Uninstall pending. After this command returns, the shell restores its original environment; owned integration references are then removed.",
-  "cli.shell.activationNotice": "Terminal proxy request saved. Shell Integration is installed.\nThe current shell has not loaded its initialization script.\nRun once in this terminal:\n\n%s\n\nThis immediately applies the latest request; no need to reopen the TUI.",
+  "cli.shell.activationNotice": "On first use, run the command to enable the proxy in this terminal.\n\n%s",
   "cli.command.core.start.short": "Start Mihomo",
   "cli.command.core.stop.short": "Stop Mihomo",
   "cli.command.core.restart.short": "Restart Mihomo",
@@ -118,5 +117,13 @@
   "cli.flag.core.upgrade.check": "Only check the installed and available versions",
   "cli.core_update.prompt": "An active service will restart and its connections will be interrupted. A stopped service will stay stopped. Continue? [y/N] ",
   "diagnostic.cli.upgradeFlags": "--check and --yes cannot be combined",
-  "diagnostic.cli.upgradeDeclined": "upgrade canceled"
+  "diagnostic.cli.upgradeDeclined": "upgrade canceled",
+  "cli.terminal.variables": "Proxy variables set in this terminal",
+  "cli.terminal.diagnose": "Run lazyclash doctor to check the core and control API.",
+  "cli.terminal.syncing": "Proxy settings will sync at the next prompt.",
+  "cli.terminal.settings": "Open Settings → Proxy Settings → Terminal Proxy for details.",
+  "cli.terminal.manual": "Run lazyclash on in interactive Bash, Zsh or Fish, or see Settings → Proxy Settings → Terminal Proxy for manual setup.",
+  "cli.terminal.update": "Choose Update integration in Settings → Proxy Settings → Terminal Proxy, then reopen your terminal.",
+  "cli.terminal.setup": "Run lazyclash on to set up shell integration and enable the proxy.",
+  "cli.terminal.stopped": "Run lazyclash on to start Mihomo and apply the proxy, or lazyclash off to disable it in this terminal."
 }

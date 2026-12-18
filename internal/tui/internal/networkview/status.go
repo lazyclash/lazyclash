@@ -79,6 +79,9 @@ func (o View) TerminalStatus() components.StatusControl {
 	}
 	if issue := o.TerminalIssue(); issue.Summary != "" {
 		control.Message = o.statusText(issue.Summary, issue.Reason)
+		if issue.Summary == "terminal.allBypassed" || issue.Summary == "network.manualConfig.stopped" {
+			control.Color = theme.Warning
+		}
 		if issue.Summary == "dashboard.network.error" {
 			control.Color = theme.Error
 		}
@@ -98,7 +101,7 @@ func (o View) TerminalStatus() components.StatusControl {
 			break
 		}
 		fallthrough
-	case "pending":
+	case "pending", "syncing":
 		// A saved request can still be reversed while waiting for the shell.
 		control.Waiting, control.Message, control.Color = true, tr("dashboard.network."+t.State), theme.Accent
 	case "waiting":

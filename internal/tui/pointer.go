@@ -233,6 +233,8 @@ func (m *Model) formClick(id string) tea.Cmd {
 		return m.websiteListAction(id)
 	case "website-editor":
 		return m.websiteEditorAction(id)
+	case terminalForm:
+		return m.terminalPromptAction(id)
 	case lingerForm:
 		return m.lingerConfirmationAction(id)
 	case "tun-confirm":

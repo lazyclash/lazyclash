@@ -293,6 +293,8 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 			base = theme.ShadeBackdrop(m.about.View().Content, m.colorProfile, o.EffectiveTheme == preferences.ThemeLight)
 		}
 		m.screen, m.targets = m.renderClientUpdate(base)
+	} else if m.form == terminalForm {
+		m.screen, m.targets = m.renderTerminalPrompt(base)
 	} else if m.form == lingerForm {
 		m.screen, m.targets = m.renderLingerConfirmation(base)
 	} else if m.form == "tun-confirm" {

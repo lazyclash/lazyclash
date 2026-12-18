@@ -145,7 +145,7 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		if scenario == "profiles-empty" {
 			s.Profiles, s.ProfileDetails = []string{"default"}, nil
 		}
-	case "stopped", "start-limit":
+	case "stopped", "start-limit", "terminal-start":
 		s.Service.Active, s.Service.State, s.Service.PID = false, "inactive", 0
 		s.RunningVersion = ""
 		s.Mode.Actual, s.Mode.Running = "", false
@@ -199,7 +199,9 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 func (b *overviewPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, error) {
 	b.runtimeQueries.Add(1)
 	result := app.RuntimeSnapshot{State: "stopped", Service: b.snapshot.Service, ObservedAt: time.Now()}
-	if b.scenario == "start-limit" {
+	if b.scenario == "terminal-start" && b.recovered.Load() {
+		result.State, result.Service, result.RunningVersion = "ready", recoveredCore(), b.snapshot.Version
+	} else if b.scenario == "start-limit" {
 		result.State = "failed"
 		if b.recovered.Load() {
 			result.State, result.Service, result.RunningVersion = "ready", recoveredCore(), b.snapshot.Version
@@ -315,6 +317,11 @@ func (b *overviewPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error)
 		s.TUN = b.tunOn.Load()
 		s.TUNActual = new(s.TUN)
 	}
+	if b.scenario == "terminal-start" && b.recovered.Load() {
+		s.Desired.Running = true
+		s.TerminalPort = s.MixedPort
+		s.TerminalProxy = shellintegration.Status{State: "pending", Shell: "bash", Pending: true, Desired: true, ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
+	}
 	if b.recovered.Load() {
 		s.Service, s.RunningVersion = recoveredCore(), s.Version
 		s.Mode.Actual, s.Mode.Running = s.Mode.Desired, true
@@ -370,6 +377,13 @@ func (b *overviewPTYBackend) SetObservedTUN(ctx context.Context, enabled bool, _
 		}
 	}
 	return ctx.Err()
+}
+
+func (b *overviewPTYBackend) EnsureTerminalProxy(ctx context.Context) (shellintegration.Status, error) {
+	b.terminalChanges.Add(1)
+	b.recovered.Store(true)
+	s, err := b.Snapshot(ctx)
+	return s.TerminalProxy, err
 }
 
 func (b *overviewPTYBackend) SetTerminalProxy(ctx context.Context, _ bool) error {

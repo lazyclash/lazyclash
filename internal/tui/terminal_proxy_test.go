@@ -6,15 +6,19 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
 type terminalBackend struct {
 	*fakeBackend
-	calls int
-	fail  bool
+	calls      int
+	starts     int
+	startError error
+	fail       bool
 }
 
 func (b *terminalBackend) SetTerminalProxy(_ context.Context, enabled bool) error {
@@ -119,6 +123,7 @@ func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
 		"unsupported": "",
 	} {
 		o := dashboardOptions{Snapshot: hostTUNBackend().snapshot}
+		o.Snapshot.Service.Active, o.Snapshot.Service.State, o.Snapshot.TerminalPort = true, "active", 7897
 		o.Snapshot.TerminalProxy = shellintegration.Status{State: state, Desired: state == "pending" || state == "customized", Pending: state == "pending", ActivationCommand: "source '/private/example/bash.sh'"}
 		for _, width := range []int{16, 40, 100} {
 			card := overviewFrame(o).Card("overview.card.dashboard.overview.network", width)
@@ -194,5 +199,85 @@ func TestTerminalAuthAllowsSavedAccountsAndKeepsWaitingCancellable(t *testing.T)
 	sw := o.networkView().TerminalStatus()
 	if want, ok := sw.Toggle.Intent(); !ok || !want || sw.Message != "" {
 		t.Fatal("saved proxy accounts should allow enabling an authenticated listener")
+	}
+}
+
+func (b *terminalBackend) EnsureTerminalProxy(ctx context.Context) (shellintegration.Status, error) {
+	b.starts++
+	if b.startError != nil {
+		return shellintegration.Status{}, b.startError
+	}
+	b.snapshot.Service.State, b.snapshot.Service.Active, b.snapshot.TerminalPort = "active", true, 7897
+	err := b.SetTerminalProxy(ctx, true)
+	return b.snapshot.TerminalProxy, err
+}
+
+func TestTerminalStartsAfterConfirmationAndOffersActivation(t *testing.T) {
+	b := &terminalBackend{fakeBackend: hostTUNBackend()}
+	b.snapshot.TerminalProxy = shellintegration.Status{State: "off", Shell: "bash"}
+	m := ready(b.fakeBackend)
+	defer m.stopRuntime()
+	m.backend = b
+	m.focus, m.width, m.height = "terminal.toggle", 120, 32
+	m.layout()
+	enter := special(tea.KeyEnter)
+	m, _ = update(m, enter)
+	if m.form != terminalForm || m.terminalPrompt.focus != "terminalPrompt.cancel" || b.starts != 0 {
+		t.Fatal("must require explicit confirmation")
+	}
+	m, _ = update(m, enter)
+	if m.form != "" || m.busy {
+		t.Fatal("default action must cancel")
+	}
+	m, _ = update(m, enter)
+	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
+	if m.busy || m.form != terminalForm {
+		t.Fatal("repeat started core")
+	}
+	m, cmd := update(m, enter)
+	b.snapshot.TerminalProxy.Pending = true
+	b.snapshot.TerminalProxy.ActivationCommand = "source '/home/a b/bash.sh'"
+	m, _ = update(m, actionCmd(t, cmd)())
+	if b.starts != 1 || b.calls != 1 || m.form != terminalForm || !strings.Contains(ansi.Strip(m.screen), "source '/home/a b/bash.sh'") {
+		t.Fatal(m.form, ansi.Strip(m.screen))
+	}
+	m, _ = update(m, special(tea.KeyEsc))
+	if m.form != "" || m.quitting || !m.snapshot.TerminalProxy.Desired {
+		t.Fatal("later should retain the request")
+	}
+	m.offerTerminalActivation()
+	m.layout()
+	m.snapshot.TerminalProxy.State = "off"
+	m, _ = update(m, enter)
+	if m.quitting || m.form != "" {
+		t.Fatal("stale command was offered")
+	}
+}
+
+func TestTerminalStartPortRetryKeepsProxyRequest(t *testing.T) {
+	conflict := testStartConflict(7897, 7898)
+	b := &terminalBackend{fakeBackend: hostTUNBackend(), startError: conflict}
+	b.snapshot.TerminalProxy = shellintegration.Status{State: "off", Shell: "bash", Loaded: true}
+	b.startWithPort = func(_ context.Context, c *app.StartPortConflict, port int) error {
+		if c != conflict || port != 7898 {
+			t.Fatal("unexpected retry")
+		}
+		b.snapshot.Service.State, b.snapshot.Service.Active, b.snapshot.TerminalPort = "active", true, port
+		return nil
+	}
+	m := ready(b.fakeBackend)
+	defer m.stopRuntime()
+	m.backend = b
+	m.width, m.height = 120, 32
+	cmd := m.startTerminalProxy(nil, 0)
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.ports.open || !m.ports.startTerminal || b.calls != 0 {
+		t.Fatal("missing port review")
+	}
+	cmd = m.startPortAction("ports.start")
+	m, _ = update(m, actionCmd(t, cmd)())
+	if b.starts != 1 || b.calls != 1 || !m.snapshot.TerminalProxy.Desired || m.ports.open {
+		t.Fatal("retry lost proxy request or tried to restart")
 	}
 }

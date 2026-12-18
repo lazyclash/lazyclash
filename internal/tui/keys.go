@@ -356,6 +356,11 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.profileDeleteKey(k)
 	case "tun-confirm":
 		return m.confirmationKey(k, &m.tunFocus, "tun", m.tunConfirmationAction)
+	case terminalForm:
+		if m.terminalPrompt.command != "" && k.String() == "q" && !k.IsRepeat {
+			return m.requestQuit()
+		}
+		return m.confirmationKey(k, &m.terminalPrompt.focus, "terminalPrompt", m.terminalPromptAction)
 	case lingerForm:
 		return m.confirmationKey(k, &m.lingerFocus, "linger", m.lingerConfirmationAction)
 	case "editor-preference", "source", clientPreferenceForm:

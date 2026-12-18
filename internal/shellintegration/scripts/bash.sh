@@ -113,7 +113,7 @@ __lazyclash_sync() {
     case $__lc_port in ''|*[!0-9]*) return 0 ;; esac
     [ ${#__lc_port} -le 5 ] || return 0
     if [ "$__lc_enabled" = 1 ]; then [ "$__lc_port" -ge 1 ] && [ "$__lc_port" -le 65535 ] || return 0; fi
-    if [ "${__lazyclash_revision:-}" = "$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:bypass" ]; then return 0; fi
+    if [ "${__lazyclash_revision:-}" = "$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:endpoint-v2" ]; then return 0; fi
     if [ "$__lc_enabled" = 1 ]; then
         local __lc_address="127.0.0.1:$__lc_port" __lc_userinfo
         if [ -n "$__lc_auth" ]; then
@@ -143,9 +143,9 @@ __lazyclash_sync() {
         else __lc_error=1; fi
     elif __lazyclash_release "$__lc_detach"; then __lazyclash_applied=0; __lazyclash_port=0
     else __lc_error=1; fi
-    (umask 077; printf '1 %s %s %s %s %s %s\n' "$__lc_rev" "${__lazyclash_applied:-0}" "${__lazyclash_port:-0}" "$__lc_detach" "$__lc_error" "${__lc_auth:--}" > "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" && command mv -f -- "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" "$__lazyclash_dir/ack") || return 0
+    (umask 077; printf '2 %s %s %s %s %s %s %s\n' "$__lc_rev" "${__lazyclash_applied:-0}" "${__lazyclash_port:-0}" "$__lc_detach" "$__lc_error" "${__lc_auth:--}" "$__lc_er" > "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" && command mv -f -- "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" "$__lazyclash_dir/ack") || return 0
     if [ "$__lc_error" = 0 ]; then
-        __lazyclash_revision="$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:bypass"
+        __lazyclash_revision="$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:endpoint-v2"
         if [ "$__lc_detach" = 1 ]; then
             unset LAZYCLASH_SHELL_SESSION
             __lazyclash_dir=''

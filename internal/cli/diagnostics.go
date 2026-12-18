@@ -124,15 +124,11 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 			row("cli.status.autostart", tr("dashboard.status."+s.Service.EnableState))
 		}
 	}
-	if state := s.TerminalProxy.State; state != "" && state != "unsupported" {
-		key := "terminal.state." + state
-		switch state {
-		case "enabling", "disabling":
-			key = "cli.terminal." + state
-		case "error", "conflict":
-			key = "dashboard.status.unavailable"
+	if state, hint := terminalStatus(locale, s); state != "" {
+		row("cli.status.terminal", state)
+		if hint != "" {
+			fmt.Fprintln(&summary, safe(hint))
 		}
-		row("cli.status.terminal", tr(key))
 	}
 	if s.ServiceError != "" || s.Service.State == "failed" || s.Service.Active && s.APIError != "" {
 		fmt.Fprintln(&summary, tr("cli.status.doctorHint"))

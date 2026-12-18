@@ -141,6 +141,10 @@ func newShellCommand(home, name string) *cobra.Command {
 	return cmd
 }
 
+func shellActivationNotice(cmd *cobra.Command, activation string) string {
+	return commandLocale(cmd).T("cli.shell.activationNotice", safe(activation))
+}
+
 // Bubble Tea has restored the terminal before this runs, including on a
 // handled interrupt. A crash cannot delete the durable pending request.
 func printShellActivationNotice(cmd *cobra.Command) {
@@ -152,5 +156,5 @@ func printShellActivationNotice(cmd *cobra.Command) {
 	if err != nil || activation == "" {
 		return
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), commandLocale(cmd).T("cli.shell.activationNotice", activation))
+	fmt.Fprintln(cmd.OutOrStdout(), shellActivationNotice(cmd, activation))
 }

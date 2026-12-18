@@ -51,10 +51,7 @@ type networkRow struct {
 
 func (o View) networkRow(id, name string, c components.StatusControl) networkRow {
 	o.Focus = o.PointerFocus.Keyboard(o.Focus)
-	text, color := c.StatusFace()
-	if !c.Waiting && !c.Toggle.Pending {
-		text = c.Label()
-	}
+	text, color := c.Summary()
 	// The status already carries the waiting marker. Keep one solid thumb
 	// at the last observed position throughout the write.
 	track := components.Switch{On: c.Toggle.On, Disabled: !c.Toggle.Enabled()}

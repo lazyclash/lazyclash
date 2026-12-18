@@ -15,7 +15,7 @@
   "terminal.state.waiting": "Waiting for the local proxy endpoint",
   "network.terminalConfig.title": "Terminal Proxy Settings",
   "network.terminalConfig.shell": "Current shell",
-  "network.terminalConfig.state": "Terminal Proxy",
+  "network.terminalConfig.state": "This terminal",
   "network.terminalConfig.port": "Mixed Port (HTTP / SOCKS5)",
   "network.terminalConfig.confirm": "OK",
   "network.terminalConfig.stageHint": "Shared by all clients. Save in Terminal Proxy after OK.",
@@ -44,5 +44,17 @@
   "network.manualConfig.copyCredentialSOCKS": "Copy SOCKS address with credentials",
   "network.manualConfig.authAddressHelp": "Copy an address with credentials for the client that needs it.",
   "network.manualConfig.authCommandHelp": "The apply command prompts for an HTTP address with credentials. Paste the copied address there.",
-  "network.manualConfig.credentialFailed": "Could not copy credentials. Check the proxy and try again."
+  "network.manualConfig.credentialFailed": "Could not copy credentials. Check the proxy and try again.",
+  "terminal.allBypassed": "Bypass all",
+  "terminal.stoppedHelp": "Proxy variables are still set. Start Mihomo or turn off Terminal Proxy to clear managed addresses.",
+  "dashboard.network.syncing": "Sync on exit",
+  "terminal.state.syncing": "Proxy settings will sync on exit",
+  "terminal.startTitle": "Enable Terminal Proxy",
+  "terminal.startHelp": "Mihomo is stopped. Enabling the proxy in this terminal will start Mihomo and leave it running after you quit.",
+  "terminal.startConfirm": "Start and enable",
+  "terminal.starting": "Starting Mihomo and enabling Terminal Proxy",
+  "terminal.activateTitle": "Enable the Proxy in This Terminal",
+  "terminal.activateHelp": "On first use, copy the command and quit, then paste and run it.",
+  "terminal.later": "Later",
+  "terminal.copyQuit": "Copy and quit"
 }

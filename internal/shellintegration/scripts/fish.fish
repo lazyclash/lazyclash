@@ -138,7 +138,7 @@ function __lazyclash_sync
     if test "$__lc_enabled" = 1
         test "$__lc_port" -ge 1; and test "$__lc_port" -le 65535; or return 0
     end
-    set -l __lc_revision "$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:bypass"
+    set -l __lc_revision "$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:endpoint-v2"
     test "$__lazyclash_revision" = "$__lc_revision"; and return 0
     set -l __lc_error 0
     if test "$__lc_enabled" = 1
@@ -183,7 +183,7 @@ function __lazyclash_sync
     set -l __lc_umask (umask)
     umask 077
     test -n "$__lc_auth"; or set __lc_auth '-'
-    printf '1 %s %s %s %s %s %s\n' "$__lc_rev" "$__lazyclash_applied" "$__lazyclash_port" "$__lc_detach" "$__lc_error" "$__lc_auth" > "$__lazyclash_dir/ack.$fish_pid.tmp"
+    printf '2 %s %s %s %s %s %s %s\n' "$__lc_rev" "$__lazyclash_applied" "$__lazyclash_port" "$__lc_detach" "$__lc_error" "$__lc_auth" "$__lc_er" > "$__lazyclash_dir/ack.$fish_pid.tmp"
     set -l __lc_written $status
     umask $__lc_umask
     test $__lc_written = 0; or return 0

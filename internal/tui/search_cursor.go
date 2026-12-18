@@ -111,7 +111,7 @@ func (m *Model) activeFormInput() (textinput.Model, string, bool) {
 		if input := m.profileCreateActive(); input != nil && input.Focused() {
 			return *input, profileCreateFieldID(m.profileDialogs.fields.field), true
 		}
-	} else if m.form != "tun-confirm" && m.form != lingerForm && m.form != "website-list" && m.input.Focused() {
+	} else if m.form != "tun-confirm" && m.form != lingerForm && m.form != terminalForm && m.form != "website-list" && m.input.Focused() {
 		return m.input, "import-input", true
 	}
 	return textinput.Model{}, "", false

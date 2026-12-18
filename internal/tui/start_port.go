@@ -18,7 +18,7 @@ import (
 // readback or a newer service observation must not offer to change a live port.
 func (m *Model) handleStartPortResult(v resultMsg, cancelled bool) bool {
 	op := &m.notification.operation
-	if op.Key != "service.start" {
+	if op.Key != "service.start" && op.Key != "terminal-proxy" {
 		return false
 	}
 	if m.ports.open && m.ports.startConflict != nil && m.ports.step == "starting" {
@@ -33,6 +33,7 @@ func (m *Model) handleStartPortResult(v resultMsg, cancelled bool) bool {
 	p := newPortsState()
 	p.open, p.kind, p.step = true, "startPort", "choose"
 	p.startConflict, p.returnFocus = conflict, m.focus
+	p.startTerminal = op.Key == "terminal-proxy"
 	p.focus = "ports.cancel"
 	p.current = m.snapshot.RuntimeSettings
 	m.ports = p
@@ -152,6 +153,10 @@ func (m *Model) startPortAction(id string) tea.Cmd {
 		}
 		backend := m.backend
 		p.step, p.focus, p.err = "starting", "ports.cancel", ""
+		if p.startTerminal {
+			// Never restart a core stopped by another client after this retry.
+			return m.startTerminalProxy(conflict, port)
+		}
 		first := !m.snapshot.HasRun
 		cmd := m.beginServiceCommand("start", func(ctx context.Context) (bool, error) {
 			// StartWithPort rechecks that the reviewed installation is still

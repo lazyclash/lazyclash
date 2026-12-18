@@ -47,10 +47,20 @@ func (s StatusControl) View(o SwitchOptions) string {
 	return face
 }
 
-// Label omits status glyphs for detail links.
+// Label omits all status glyphs.
 func (s StatusControl) Label() string {
 	_, label, _ := s.parts()
 	return label
+}
+
+// Summary shares the status color and waiting indicator across network rows.
+// Only standalone controls need the extra on/off glyph.
+func (s StatusControl) Summary() (string, string) {
+	prefix, label, ink := s.parts()
+	if s.Waiting || s.Toggle.Pending {
+		label = prefix + label
+	}
+	return label, ink
 }
 
 func (s StatusControl) StatusFace() (string, string) {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,41 @@ const (
 	TerminalBindExcluded
 	TerminalAccessDenied
 	TerminalProbeFailed
+	TerminalCoreStopped
+	TerminalListenerUnknown
+	TerminalAuthMismatch
 )
+
+// TerminalListenerIssue reports reachability independently of the shell's
+// request and receipt. Never treat the configured port as a live observation.
+func (s Snapshot) TerminalListenerIssue() TerminalPortIssue {
+	switch {
+	case s.ServiceError != "":
+		return TerminalListenerUnknown
+	case serviceStopped(s.Service) || !s.Installed && !s.Service.Active:
+		return TerminalCoreStopped
+	case !s.Service.Active:
+		return TerminalListenerUnknown
+	case s.TerminalAuthRequired && s.RuntimeSettings.ProxyUserCount == 0:
+		return TerminalAuthMismatch
+	case s.TerminalPortIssue != 0:
+		return s.TerminalPortIssue
+	case s.TerminalPort <= 0:
+		return TerminalListenerUnknown
+	case s.TerminalProxy.State == "on" && s.TerminalProxy.MixedPort > 0 && s.TerminalProxy.MixedPort != s.TerminalPort:
+		return TerminalListenerUnknown
+	}
+	return 0
+}
+
+// TerminalCanStart requires a confirmed stop, including the supervisor.
+func (s Snapshot) TerminalCanStart() bool {
+	return s.Installed && s.ServiceError == "" && serviceStopped(s.Service)
+}
+
+func (s Snapshot) TerminalBypassesAll() bool {
+	return slices.Contains(strings.Split(s.TerminalBypass.Current, ","), "*")
+}
 
 // LoopbackMixedPort checks the IPv4 loopback binding and source rules for the
 // local mixed endpoint. Clients supply credentials separately when required.

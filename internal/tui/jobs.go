@@ -273,6 +273,9 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 			m.confirmFirstStart(v)
 		}
 	}
+	if !startCancelled && v.err == nil && v.actionSucceeded && v.hasSnapshot && m.notification.operation.Key == "terminal-proxy" {
+		m.offerTerminalActivation()
+	}
 	if m.quitting && !m.keyHints.pending {
 		return tea.Quit, true
 	}

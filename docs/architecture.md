@@ -189,6 +189,6 @@ latest 安装和升级检查从官方 `version.txt` 固定稳定标签，指定�
 
 ## 终端代理集成
 
-`internal/shellintegration` 独立管理用户的 Shell 安装、Linux 进程身份、pending 请求、正式会话、请求/回执和卸载日志；它不依赖内核 manifest 或服务恢复。`internal/app/terminal_proxy.go` 负责验证可信的运行内核、读取实际 Mixed Port 并保存当前 Shell 的意图。`on` 通过 `EnsureTerminalProxy` 在实例锁内检查服务状态，确认已停止才执行启动流程。安装集成后再次检查端口，此时若有人停止了内核，不会再次启动。TUI 和 `off` 使用 `SetTerminalProxy`，保持内核运行状态。`off --stop` 在恢复请求保存成功后再调用共享的停止用例。已提交端口设置和可信运行时观测按 Home/Service namespace 发布端口，不使用全局代理 enabled 标志。
+`internal/shellintegration` 独立管理用户的 Shell 安装、Linux 进程身份、pending 请求、正式会话、请求/回执和卸载日志；它不依赖内核 manifest 或服务恢复。`internal/app/terminal_proxy.go` 负责验证可信的运行内核、读取实际 Mixed Port 并保存当前 Shell 的意图。`on` 和概览中确认「启动并开启」的操作通过 `EnsureTerminalProxy` 在实例锁内检查服务状态，确认已停止才执行启动流程。安装集成后再次检查端口，此时若有人停止了内核，不会再次启动。内核已运行时的概览操作、确认改用可用端口并启动成功后的接入和 `off` 使用 `SetTerminalProxy`，保持内核运行状态。CLI 和 TUI 共用 `Snapshot.TerminalListenerIssue`，独立判断本机代理可用性。`off --stop` 在恢复请求保存成功后再调用共享的停止用例。已提交端口设置和可信运行时观测按 Home/Service namespace 发布端口，不使用全局代理 enabled 标志。
 
 Shell 私有 Hook 保存原始变量并在提示符同步小型状态记录；source 阶段主动 attach/sync/finalize，普通提示符只读取状态文件。新会话等待默认启用时会调用有限时的内部端点检查，就绪后结束等待。CLI 在 Bubble Tea 返回后尝试打印一次激活命令。卸载时，CLI 按需启动独立进程以便父 Shell 先返回提示符，`shellintegration` 负责恢复请求、回执等待和清理。协议、安装边界和支持限制见 [Shell Integration](shell-integration.md)。
