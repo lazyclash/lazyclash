@@ -23,6 +23,8 @@ npm run dev
 - 指南和无脚本预览共用各自语言的截图。[中文截图](../docs/images/overview.png)和[英文截图](src/assets/overview-en.png)均来自 160×49 的 PTY。使用 `traffic-pty.py` 的内存后端和概览的 `desktop` 场景采集 60 秒流量，不读取真实配置。英文样例订阅名用 `Everyday.yaml`，节点名用 `Singapore 02`。
 - 首页和指南按语言引用 1200 × 630 的分享图。更新睡猫、字标、介绍文案或 PTY 截图后，启动本地预览，在 `website/` 运行 `node scripts/share-cards.mjs`。如使用本机 Chrome，可设置 `PLAYWRIGHT_CHANNEL=chrome`。脚本默认读取 `http://127.0.0.1:4321/lazyclash/`，也可把带结尾斜杠的预览地址作为第一个参数。检查并保留生成的 `public/zh/share.png` 和 `public/share.png`。404 页单独使用构建时绘制的湖景。
 
+- 首页和指南在静态 HTML 中提供 Open Graph 和 Twitter 大图卡片。指南从文章头部读取 `title` 和 `description`。[分享测试](tests/share.spec.ts)禁用 JavaScript，按站点地图逐页核对标题、描述、规范地址和图片信息。
+
 ## 首页结构
 
 首页从上到下依次是标题、终端演示、三条使用方式、安装区和湖边页脚。首页主视觉和文档页头共用 [Wordmark](src/components/Wordmark.astro) 字标，其中的 Z 是 `lazyclash` 里可选中的字母。中英文首页、指南和 404 页共用[睡猫标签页图标](public/sleepcat.svg)。图标沿用首屏睡猫的趴卧姿势和蓝色渐变，轮廓跟随浏览器的深浅色偏好。32px 及以下的图标收拢卷尾，放大猫脸和前爪。闭眼和嘴部线条随尺寸缩小而相对加粗。保留[原版 PNG](public/icon.png)供不支持 SVG 图标的浏览器使用。

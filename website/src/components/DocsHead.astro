@@ -1,7 +1,10 @@
 ---
 import Head from '@astrojs/starlight/components/Head.astro';
 import ShareImage from './ShareImage.astro';
+
+const { title, description } = Astro.locals.starlightRoute.entry.data;
+if (!description?.trim()) throw new Error(`Missing guide description for ${Astro.url.pathname}`);
 ---
 <Head />
 <link rel="icon" type="image/svg+xml" sizes="any" href={import.meta.env.BASE_URL + 'sleepcat.svg'} />
-<ShareImage />
+<ShareImage title={title} description={description} />
