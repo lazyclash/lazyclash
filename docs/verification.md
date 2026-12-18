@@ -208,6 +208,8 @@ orb -m "$VM" systemctl --user is-active default.target
 ./scripts/e2e.sh "$VM" --download-method environment
 ```
 
+局域网访问用例从虚拟机 IPv4 主路由表中读取默认路由的首选源地址。若路由未指定源地址，则读取对应网卡的主 IPv4 地址。这样即使用户 TUN 接管了到 `host.orb.internal` 的路由，macOS 也能探测虚拟机的局域网地址。关闭局域网访问时，宿主机必须连接失败（curl 返回 7），测试源站不能收到请求。开启后，宿主机必须收到 HTTP 200 和预期正文，源站恰好收到一次请求。
+
 单独验证手动启停和崩溃重启时，将 `lazyclash-fixture` 放在产品二进制旁，`MIHOMO` 指向 VM 内的真实内核。在 VM 内运行下列命令。脚本使用临时目录、随机用户服务名和空闲端口，连续手动启停六轮、重启六次，再用 pidfd 向核对过可执行文件的临时内核发送 SIGKILL。检查自动重启五次后停止，且无需等满一分钟即可手动恢复。
 
 ```sh

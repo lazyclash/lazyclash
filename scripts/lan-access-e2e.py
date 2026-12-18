@@ -18,6 +18,26 @@ STOPPED = "9d1aaa27d60140bd96365438aad20286"
 STARTED = "39f53479d3a045ac8e11786248231fbf"
 
 
+def guest_lan_address():
+    # A lookup for host.orb.internal can follow the user's TUN policy and
+    # return a tunnel address also used by macOS. Read the main table directly.
+    routes = json.loads(subprocess.check_output(
+        ["ip", "-j", "-4", "route", "show", "table", "main", "default"], timeout=5))
+    for route in sorted(routes, key=lambda r: r.get("metric", 0)):
+        if not route.get("dev") or "linkdown" in route.get("flags", []):
+            continue
+        if route.get("prefsrc"):
+            return route["prefsrc"]
+        # Static routes can omit the preferred source.
+        links = json.loads(subprocess.check_output(
+            ["ip", "-j", "-4", "address", "show", "dev", route["dev"], "scope", "global"], timeout=5))
+        for link in links:
+            for addr in link.get("addr_info", []):
+                if addr.get("local") and not addr.get("secondary"):
+                    return addr["local"]
+    raise RuntimeError("No LAN IPv4 address on a default route in the guest's main routing table")
+
+
 def lifecycle_events(unit):
     journal = subprocess.check_output(
         ["journalctl", "--no-pager", "--user-unit=" + unit, "-o", "json",
@@ -56,9 +76,7 @@ def check_mac_proxy(address, port, origin, reachable):
 def verify(instance, origin, output):
     runtime = instance.home / "installation/runtime"
     unit = instance.name + ".service"
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
-        route.connect(("host.orb.internal", 9))
-        address = route.getsockname()[0]
+    address = guest_lan_address()
     with socket.socket() as reservation:
         reservation.bind(("", 0))
         port = reservation.getsockname()[1]
