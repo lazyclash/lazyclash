@@ -124,6 +124,8 @@ case "$3" in
             printf 'HTTP/1.1 302 Found\\r\\nContent-Length: 32\\r\\n\\r\\nHTTP/2 200\\r\\n' > "$headers"
             if [ "$SLOW" = known ]; then
                 printf 'content-length: 1024\\r\\n' >> "$headers"
+            elif [ "$SLOW" = early ]; then
+                printf 'content-length: 20480\\r\\n' >> "$headers"
             elif [ "$SLOW" = resumable ]; then
                 printf 'content-length: %s\\r\\n' "$(wc -c < "$file")" >> "$headers"
             elif [ "$SLOW" = nearly-done ]; then
@@ -301,6 +303,26 @@ os.execvp("sh", sys.argv[1:])
                 self.assertIn(b"2.0 KiB/s", result.stderr)
                 self.assertNotIn(b"B/s", result.stdout)
 
+    def test_progress_colors_end_before_the_percentage(self):
+        green, gray, reset = b"\x1b[32m", b"\x1b[90m", b"\x1b[0m"
+        for length, left, right, percent in [
+            ("early", "▍", "░" * 19, 2),
+            ("known", "█" * 10, "░" * 10, 50),
+        ]:
+            with self.subTest(length=length):
+                result = self.install(answers=b"", SLOW=length, TERM="xterm-256color", LANG="C.UTF-8")
+                bar = green + left.encode() + gray + right.encode() + reset
+                self.assertIn(b"[" + bar + f"] {percent:3}%".encode(), result.stderr)
+                self.assertIn(green + ("█" * 20).encode() + reset + b"] 100%", result.stderr)
+                self.assertNotIn(b"\x1b", result.stdout)
+
+    def test_progress_uses_ascii_without_utf8_or_color(self):
+        result = self.install(answers=b"", SLOW="known", TERM="xterm", LC_ALL="C")
+        self.assertIn(b"[\x1b[32m##########\x1b[90m>---------\x1b[0m]  50%", result.stderr)
+        result = self.install(answers=b"", SLOW="known", TERM="xterm", LANG="C.UTF-8", NO_COLOR="1")
+        self.assertIn(b"[##########>---------]  50%", result.stderr)
+        self.assertNotRegex(result.stderr, rb"\x1b\[[0-9;]*m")
+
     def test_redirected_and_noninteractive_downloads_only_log_steps(self):
         for args, answers in [((), None), (("--non-interactive",), b"\n")]:
             result = self.install(*args, answers=answers)
@@ -317,6 +339,8 @@ os.execvp("sh", sys.argv[1:])
         self.accelerate_meter()
         result = self.install(answers=b"", SLOW="unknown", TERM="xterm-256color")
         self.assertEqual(result.stderr.count(b"GitHub is slow"), 1, result.stderr)
+        self.assertIn(b"[...]", result.stderr)
+        self.assertNotIn(b"\x1b[90m", result.stderr)
         self.assertIn(b"Keep downloading (default)", result.stderr)
         screen = Screen(80, 24)
         screen.feed(result.stderr)
@@ -329,7 +353,7 @@ os.execvp("sh", sys.argv[1:])
     def test_slow_prompt_preserves_input_while_the_meter_updates(self):
         self.accelerate_meter()
         result = self.install(answers=[(b"[1] >\x1b[0m ", b"2"), (b"  10s", b"\n")],
-                              TERM="xterm", SLOW="resumable", columns=60)
+                              TERM="xterm", SLOW="resumable", columns=60, LANG="C.UTF-8")
         self.assertIn(b"\x1b[33mGitHub is slow\x1b[0m", result.stderr)
         self.assertIn(b"\x1b[36m[2]\x1b[0m gh-proxy.org", result.stderr)
         self.assertIn(b"\x1b[36m[1] >\x1b[0m 2", result.stderr)

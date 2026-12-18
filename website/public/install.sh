@@ -94,11 +94,27 @@ archive_size() {
 }
 
 progress() {
-    line=$(LC_ALL=C awk -v received="$1" -v speed="$2" -v elapsed="$3" -v total="${4:-0}" -v cols="$cols" '
+    line=$(LC_ALL=C awk -v received="$1" -v speed="$2" -v elapsed="$3" -v total="${4:-0}" -v cols="$cols" \
+        -v green="$green" -v gray="$gray" -v reset="$reset" -v blocks="$blocks" '
         function size(n) {
             if (n >= 1048576) return sprintf("%.1f MiB", n / 1048576)
             if (n >= 1024) return sprintf("%.1f KiB", n / 1024)
             return sprintf("%d B", n)
+        }
+        function meter(width, percent,    filled, part, ticks, left, right, i) {
+            filled = int(percent * width / 100)
+            if (blocks) {
+                # LC_ALL=C counts bytes. Build whole glyphs, including a partial cell.
+                split("▏ ▎ ▍ ▌ ▋ ▊ ▉", ticks, " ")
+                part = int(percent * width * 8 / 100) % 8
+                for (i = 0; i < filled; i++) left = left "█"
+                if (part) { left = left ticks[part]; i++ }
+                for (; i < width; i++) right = right "░"
+            } else {
+                left = substr("####################", 1, filled)
+                right = substr(">-------------------", 1, width - filled)
+            }
+            return "[" (left ? green left : "") (right ? gray right : "") reset "]"
         }
         BEGIN {
             done = (elapsed == "")
@@ -109,10 +125,8 @@ progress() {
                 percent = done ? 100 : int(100 * received / total)
                 if (!done && percent >= 100) percent = 99
                 width = cols >= 74 ? 20 : cols - 54
-                filled = int(percent * width / 100)
                 bar = sprintf("%3d%%", percent)
-                if (width >= 6)
-                    bar = "[" substr("####################", 1, filled) substr(">-------------------", 1, width - filled) "] " bar
+                if (width >= 6) bar = meter(width, percent) " " bar
             }
             if (cols < 52) amount = size(received)
             if (cols < 40) printf "%s  %s  %s/s", bar, amount, size(speed)
@@ -518,6 +532,9 @@ main() {
     done
     terminal=no
     ansi=no
+    green=''
+    gray=''
+    blocks=0
     warning=''
     accent=''
     reset=''
@@ -541,6 +558,11 @@ main() {
             *) ansi=yes ;;
         esac
         if [ "$ansi" = yes ] && [ -z "${NO_COLOR:-}" ]; then
+            green=$(printf '\033[32m')
+            gray=$(printf '\033[90m')
+            case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+                *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) blocks=1 ;;
+            esac
             warning=$(printf '\033[33m')
             accent=$(printf '\033[36m')
             reset=$(printf '\033[0m')
