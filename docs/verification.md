@@ -118,7 +118,20 @@ macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install 
 
 在 Git 仓库中执行 `make build` 后，检查 `./bin/lazyclash --version` 和 `./bin/lazyclash -v` 输出相同，且与 `./bin/lazyclash about | head -n 1` 中的版本一致。开发版显示 `dev (提交号前八位)`，构建时有未提交改动应带 `-dirty`。使用 `-buildvcs=false` 构建开发版时，三处均回退为 `dev`。
 
-正式[发行流程](settings.md#lazyclash-客户端更新与发布)还需从草稿重新下载附件并重复校验。
+每个归档都带有项目的 `LICENSE` 和 `THIRD_PARTY_NOTICES.txt`。后者由打包脚本按两种 Linux 架构实际依赖的模块生成，包含 Go 标准库、替换后的 Ultraviolet 版本和依赖的许可声明。网站字体和图标的许可随站点构建为 `licenses.txt`。
+
+正式[发行流程](settings.md#lazyclash-客户端更新与发布)还需从草稿重新下载附件并重复校验。标签工作流会对六份附件生成 [GitHub 构建来源证明](https://github.com/actions/attest)，这一步发生在草稿阶段，证明元数据可能早于正式发布公开。仅在标签工作流成功后，使用有草稿访问权限的账号在下载目录运行以下命令。核对签名工作流为 `.github/workflows/release.yml`、源码提交为已批准的提交。快照不生成证明。
+
+```bash
+version=v0.1.0
+test "$(cat version.txt)" = "$version" || exit 1
+sha256sum -c "lazyclash_${version}_SHA256SUMS" || exit 1
+for asset in version.txt "lazyclash_${version}_SHA256SUMS" \
+  lazyclash_linux_{amd64,arm64}.sha256 lazyclash_${version}_linux_{amd64,arm64}.tar.gz
+do
+  gh attestation verify "$asset" --repo nelvko/lazyclash || exit 1
+done
+```
 
 分别在对应架构的 Linux 测试机上将归档解压到空目录，检查 GNU tar 无警告，`./lazyclash --version` 输出预期版本，`./lazyclash --help` 正常退出。确认 `README.md` 中的文档和图片指向相应版本。将解压目录的绝对路径赋给 `PACKAGE`，在同一台测试机的项目目录中验收 Bash、Zsh 和 Fish 的交互式安装。
 

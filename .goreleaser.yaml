@@ -27,6 +27,9 @@ archives:
   - formats: [tar.gz]
     name_template: '{{ .ProjectName }}_{{ if .IsSnapshot }}{{ .Version }}{{ else }}{{ .Tag }}{{ end }}_{{ .Os }}_{{ .Arch }}'
     files:
+      - LICENSE
+      - src: bin/release-meta/THIRD_PARTY_NOTICES.txt
+        strip_parent: true
       - src: scripts/install.sh
         strip_parent: true
         info:
