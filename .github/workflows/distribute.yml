@@ -1,0 +1,127 @@
+name: Distribute stable client
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # Rehearse the current Latest without publishing.
+
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+
+concurrency:
+  group: distribute-stable
+  cancel-in-progress: false
+
+jobs:
+  latest:
+    if: >-
+      github.repository == 'nelvko/lazyclash' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+       (github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft))
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED: ${{ github.event.release.tag_name }}
+        run: |
+          tag=$(gh api repos/nelvko/lazyclash/releases/latest --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$tag" == "$PUBLISHED" ]]; then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  tap:
+    needs: latest
+    if: needs.latest.outputs.tag != ''
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.latest.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Locate the Cask built from the verified tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/channel-assets.sh "$TAG" "$RUNNER_TEMP/release"
+          sha=$(git rev-parse 'FETCH_HEAD^{commit}')
+          run=$(gh run list --workflow release.yml --commit "$sha" --status success --event push \
+            --json databaseId,headBranch | jq -er --arg tag "$TAG" 'map(select(.headBranch == $tag))[0].databaseId')
+          gh run download "$run" --name "homebrew-$TAG" --dir "$RUNNER_TEMP/cask"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nelvko/homebrew-tap
+          ref: master
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }}
+      - name: Verify the generated URLs, checksums and unchanged Ruby code
+        run: |
+          python3 scripts/check-cask.py "$TAG" "$RUNNER_TEMP/release" \
+            tap/Casks/lazyclash.rb "$RUNNER_TEMP/cask/lazyclash.rb"
+          cp "$RUNNER_TEMP/cask/lazyclash.rb" tap/Casks/lazyclash.rb
+          git -C tap diff -- Casks/lazyclash.rb
+      - if: github.event_name == 'release'
+        working-directory: tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- Casks/lazyclash.rb; then exit 0; fi
+          test "$(gh api repos/nelvko/lazyclash/releases/latest --jq .tag_name)" = "$TAG"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "chore: update lazyclash to $TAG" -- Casks/lazyclash.rb
+          git push origin HEAD:master
+
+  verify-tap:
+    needs: [latest, tap]
+    uses: ./.github/workflows/verify-channel.yml
+    with:
+      tag: ${{ needs.latest.outputs.tag }}
+      channel: homebrew
+
+  test-npm:
+    needs: latest
+    if: needs.latest.outputs.tag != ''
+    uses: ./.github/workflows/verify-channel.yml
+    with:
+      tag: ${{ needs.latest.outputs.tag }}
+      channel: npm-local
+
+  npm:
+    needs: [latest, test-npm]
+    if: github.event_name == 'release' && vars.NPM_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+      id-token: write
+    env:
+      TAG: ${{ needs.latest.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/channel-assets.sh "$TAG" "$RUNNER_TEMP/release"
+          python3 scripts/pack-npm.py "$TAG" "$RUNNER_TEMP/release" "$RUNNER_TEMP"
+          test "$(gh api repos/nelvko/lazyclash/releases/latest --jq .tag_name)" = "$TAG"
+      - run: npm publish "$RUNNER_TEMP/lazyclash-${TAG#v}.tgz" --ignore-scripts --access public --tag latest
+
+  verify-npm:
+    needs: [latest, npm]
+    uses: ./.github/workflows/verify-channel.yml
+    with:
+      tag: ${{ needs.latest.outputs.tag }}
+      channel: npm

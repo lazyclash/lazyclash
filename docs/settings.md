@@ -94,10 +94,14 @@
 3. 工作流读取标签对应的 `docs/releases/<标签>.md`，跳过首行一级标题，将正文自动填入草稿。首版使用[中英文发行说明](releases/v0.1.0.md)，标题由 GoReleaser 生成，显示为 `v0.1.0 — Initial Release`。若未提供对应文件，在审核草稿时手动填写。客户端只展示开头几行，把最重要的用户可见变更放在最前面。核对附件与说明并获得发布确认后，手动发布，关闭 Pre-release 并标记为 Latest。补发老版本时保留原 Latest，预发布版本不能成为 Latest。
 4. 从未登录会话复查公开页面、附件和在线安装流程。验证 Latest 安装、客户端更新检查和首次 TUN 授权。通过后将 Actions 仓库变量 `LAZYCLASH_STABLE` 设为 `true`，手动部署[官网](../website/README.md#部署到-github-pages)，核对中英文首页与指南。此前默认只展示源码安装。
 
-首版以 GitHub Releases 和官方脚本为准。以下渠道在各自验收通过后单独上线，在此之前不在网站提供相应命令。
+### 分发到 Homebrew 和 npm
 
-1. 正式版的 Homebrew Cask 保存在工作流附件 `homebrew-<标签>` 中。只在最新稳定版公开且核对两种架构的下载地址和 SHA256 后，才将生成的 `lazyclash.rb` 更新到 `nelvko/homebrew-tap` 的 `Casks/`。在 Linux 验证 `brew install --cask nelvko/tap/lazyclash`。
-2. 核对 npm 上 `lazyclash` 包的归属和版本。在 Linux 验证 `npm install -g lazyclash`，确认 `lazyclash --version` 与稳定版一致。
+[分发工作流](../.github/workflows/distribute.yml)只在正式发布且版本为 Latest 时写入分发渠道。草稿、预发布版和旧版不会覆盖当前版本。手动从 master 运行仅预演，检查当前 Latest、Tap 和 npm 本地包，不推送或发布。若发布时未设为 Latest，之后单独修改 Latest 不会再触发发布事件。
+
+- Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两个 Linux 归档、Cask 下载地址和 SHA256。只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
+- npm 使用 `scripts/pack-npm.py <标签> <已验签附件目录> <输出目录>` 打包原版二进制、许可证和声明。首次发布前确认包名和账号，用 `npm publish <包路径.tgz> --access public --ignore-scripts --dry-run` 检查清单，再以相同参数去掉 `--dry-run` 发布。已发布的版本不能覆盖。在 npm 为包配置 GitHub Trusted Publisher，仓库为 `nelvko/lazyclash`，工作流为 `distribute.yml`，允许 `npm publish`，再设置 Actions 变量 `NPM_TRUSTED_PUBLISHING=true`。后续正式版在本地包双架构测试通过后用 OIDC 发布。
+
+[渠道验收](../.github/workflows/verify-channel.yml)可从 master 独立复跑。指定 Latest 的完整标签，选择 `homebrew` 或 `npm` 验证公开安装。`npm-local` 只验证未发布的包，不能据此开放官网入口。测试在原生 Linux amd64 和 arm64 上重复安装，核对二进制摘要、版本、更新来源、TUI 启动和卸载后数据保留。首次开放时，分别通过公开验收后再启用[对应官网变量](../website/README.md#安装说明)并部署。
 
 ## 内核配置
 

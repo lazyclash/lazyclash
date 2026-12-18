@@ -1,0 +1,30 @@
+"""Reject unexpected changes to GoReleaser's Ruby code before updating the Tap."""
+from pathlib import Path
+import hashlib
+import re
+import sys
+
+
+def check(tag, assets, current, candidate):
+    old = current.read_text()
+    version = re.search(r'^  version "([0-9]+\.[0-9]+\.[0-9]+)"$', old, re.M)
+    if not version or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError("invalid release version")
+    if tuple(map(int, tag[1:].split("."))) < tuple(map(int, version[1].split("."))):
+        raise ValueError("refusing to downgrade the tap")
+    expected = old.replace(version[0], f'  version "{tag[1:]}"')
+    for arch, block in (("arm64", "arm"), ("amd64", "intel")):
+        archive = assets / f"lazyclash_{tag}_linux_{arch}.tar.gz"
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        url = ('https://github.com/nelvko/lazyclash/releases/download/v#{version}/'
+               'lazyclash_v#{version}_linux_' + arch + '.tar.gz')
+        pattern = r'(on_' + block + r' do\s+sha256 ")[a-f0-9]{64}("\s+url "' + re.escape(url) + '")'
+        expected, count = re.subn(pattern, lambda m: m[1] + digest + m[2], expected)
+        if count != 1:
+            raise ValueError(f"unexpected {arch} block")
+    if candidate.read_text() != expected:
+        raise ValueError("generated Cask changed beyond version and verified digests, review manually")
+
+
+if __name__ == "__main__":
+    check(sys.argv[1], *(Path(p) for p in sys.argv[2:]))
