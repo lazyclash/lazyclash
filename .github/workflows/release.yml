@@ -29,6 +29,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Prepare the draft body for this tag
+        run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          body="$RUNNER_TEMP/release-notes.md"
+          if [[ ! -f "$notes" ]]; then
+            echo "::notice::No $notes. Write the release notes during draft review."
+            : > "$body"
+            exit 0
+          fi
+          # GoReleaser sets the title separately. Preserve the Markdown body verbatim.
+          sed '1{/^# /d;}' "$notes" | sed '/[^[:space:]]/,$!d' > "$body"
+          test -s "$body" || { echo "::error::$notes has no body"; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -36,7 +48,7 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.6
-          args: release --clean --draft
+          args: release --clean --draft --release-notes ${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}

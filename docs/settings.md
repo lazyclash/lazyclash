@@ -91,7 +91,7 @@
 
 1. 在干净的候选提交运行 `make check`、[快照包和 Linux 验收](verification.md#客户端发行包)。明确批准发布该提交后，才创建并推送 `vMAJOR.MINOR.PATCH` 标签。预发布标签可加 `-alpha.1`、`-beta.1` 或 `-rc.1` 等后缀。
 2. [发行工作流](../.github/workflows/release.yml) 复用 CI，通过后由 GoReleaser 创建 GitHub Release 草稿。下载草稿中的两份 Linux 归档、同版本的 SHA256SUMS、`version.txt` 和两份 `lazyclash_linux_<arch>.sha256`，核验归档和包内可执行文件。后两份摘要供用户首次开启 TUN 时核验辅助程序。客户端和 `version.txt` 均须与完整标签一致，包含开头的 `v`。
-3. 首版使用[中英文发行说明草案](releases/v0.1.0.md)，将标题填入标题栏，其余内容放入正文。后续版本手写发行说明。客户端只展示开头几行，把最重要的用户可见变更放在最前面。首次正式版的标签为 `v0.1.0`，标题为 `v0.1.0 — Initial Release`。核对附件与说明并获得发布确认后，手动发布，关闭 Pre-release 并标记为 Latest。补发老版本时保留原 Latest，预发布版本不能成为 Latest。
+3. 工作流读取标签对应的 `docs/releases/<标签>.md`，跳过首行一级标题，将正文自动填入草稿。首版使用[中英文发行说明](releases/v0.1.0.md)，标题由 GoReleaser 生成，显示为 `v0.1.0 — Initial Release`。若未提供对应文件，在审核草稿时手动填写。客户端只展示开头几行，把最重要的用户可见变更放在最前面。核对附件与说明并获得发布确认后，手动发布，关闭 Pre-release 并标记为 Latest。补发老版本时保留原 Latest，预发布版本不能成为 Latest。
 4. 从未登录会话复查公开页面、附件和在线安装流程。验证 Latest 安装、客户端更新检查和首次 TUN 授权。通过后将 Actions 仓库变量 `LAZYCLASH_STABLE` 设为 `true`，手动部署[官网](../website/README.md#部署到-github-pages)，核对中英文首页与指南。此前默认只展示源码安装。
 
 首版以 GitHub Releases 和官方脚本为准。以下渠道在各自验收通过后单独上线，在此之前不在网站提供相应命令。

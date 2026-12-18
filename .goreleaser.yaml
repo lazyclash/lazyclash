@@ -41,10 +41,8 @@ checksum:
   name_template: '{{ .ProjectName }}_{{ if .IsSnapshot }}{{ .Version }}{{ else }}{{ .Tag }}{{ end }}_SHA256SUMS'
   algorithm: sha256
 
-# The client shows the beginning of the release notes written during review.
-changelog:
-  disable: true
-
+# The workflow passes --release-notes, which replaces the generated changelog.
+# Disabling the changelog stage would also skip loading that file.
 release:
   github:
     owner: nelvko
