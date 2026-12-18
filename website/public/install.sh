@@ -114,9 +114,12 @@ progress() {
             else printf "  %s  %s  %s/s%s", bar, amount, size(speed), done ? "" : "  " elapsed "s"
         }
     ')
-    if [ "$prompt_open" = yes ] && [ ! -s "$work/switch" ]; then
-        # Update the row below the input, preserving even a half-typed choice.
-        printf '\0337\033[1B\r%s\033[K\0338' "$line" >&2
+    if [ "$prompt_open" = yes ] && [ -s "$work/switch" ]; then close_prompt; fi
+    if [ "$prompt_open" = yes ]; then
+        # Without cursor movement, leave the input alone. curl keeps running.
+        [ "$prompt_rows" -gt 0 ] || return 0
+        # Refresh only the meter above the menu, then restore the input cursor.
+        printf '\0337\033[%dA\r%s\033[K\0338' "$prompt_rows" "$line" >&2
     elif [ "$ansi" = yes ]; then
         printf '\r%s\033[K' "$line" >&2
     else
@@ -124,22 +127,44 @@ progress() {
     fi
 }
 
-offer_mirror() {
-    if [ "$ansi" = yes ]; then printf '\r\033[K'; fi
+mirror_menu() {
+    # Keep each line below 40 columns so the meter stays a known distance away.
     printf '\n'
+    if [ "$rows" -ge 13 ]; then printf '\n'; fi
     average=$(LC_ALL=C awk -v delta="$delta" -v seconds="$window" 'BEGIN { printf "%.1f KiB/s", delta / seconds / 1024 }')
-    message "GitHub is slow ($average over the last ${window}s)." "GitHub 直连较慢，最近 ${window} 秒平均速度为 ${average}。"
-    message 'The download will continue unless you switch.' '无需操作，下载会继续。'
-    printf '\n'
+    message "GitHub is slow (${window}s avg. $average)." "GitHub 直连较慢，${window} 秒均速 ${average}"
+    message 'No action needed to keep downloading.' '无需操作，下载会继续。'
+    if [ "$rows" -ge 13 ]; then printf '\n'; fi
     message '  [1] GitHub (default)' '  [1] GitHub 直连（默认）'
     mirror_options
-    printf '\n'
-    message 'Only use mirrors you trust. Type 2 or 3 and press Enter.' \
-        '只选可信的加速站。输入 2 或 3 并回车尝试续传。'
-    if [ "$ansi" = yes ]; then
-        # Reserve the meter row first, even at the bottom of the screen.
-        printf '\n\033[1A\r%s ' "$(message 'Source [1] >' '下载源 [1] >')"
-        prompt_open=yes
+    if [ "$rows" -ge 13 ]; then printf '\n'; fi
+    message 'Only use mirrors you trust.' '请只选择可信的加速站。'
+    message 'Type 2 or 3 and press Enter to switch.' '输入 2 或 3 并回车，尝试换源续传。'
+    printf '%s ' "$(message 'Source [1] >' '下载源 [1] >')"
+}
+
+offer_mirror() {
+    menu=$(mirror_menu)
+    prompt_rows=0
+    if [ "$ansi" = yes ] && [ "$cols" -ge 40 ]; then
+        # Count line breaks, including the blank line after the progress bar.
+        prompt_rows=$(printf '%s' "$menu" | wc -l)
+        if [ "$rows" -le "$((prompt_rows + 1))" ]; then prompt_rows=0; fi
+    fi
+    printf '%s' "$menu"
+    prompt_open=yes
+}
+
+close_prompt() {
+    [ "$prompt_open" = yes ] || return 0
+    prompt_open=no
+    if [ "$prompt_rows" -gt 0 ]; then
+        # Enter echoes a newline. With no answer the cursor is still on the prompt.
+        up=$((prompt_rows - 1))
+        if [ -s "$work/switch" ]; then up=$((up + 1)); fi
+        printf '\r\033[%dA\033[J\033[1A' "$up" >&2
+    elif [ ! -s "$work/switch" ]; then
+        printf '\n' >&2
     fi
 }
 
@@ -188,13 +213,8 @@ watch_download() {
         [ "$delta" -gt 0 ] && [ "$delta" -lt $((window * slow_limit)) ] || continue
         [ "$total" -eq 0 ] || [ $((bytes * 10)) -lt $((total * 9)) ] || continue
         ( : </dev/tty ) 2>/dev/null || continue
-        trap 'stop_child "$reader"
-              if [ "$prompt_open" = yes ] && [ ! -s "$work/switch" ]; then
-                  printf "\r\033[K\033[1B" >&2
-              fi
-              exit 0' TERM
+        trap 'stop_child "$reader"; close_prompt; exit 0' TERM
         offer_mirror >&2
-        progress "$bytes" "$speed" "$elapsed" "$total"
         read_source </dev/tty &
         reader=$!
     done
@@ -499,9 +519,14 @@ main() {
     ansi=no
     prompt_open=no
     cols=80
+    rows=24
     if [ -t 2 ] && [ "$interactive" = yes ]; then
         terminal=yes
         dimensions=$(stty size <&2 2>/dev/null || :)
+        case "${dimensions%% *}" in
+            ''|*[!0-9]*|0) ;;
+            *) rows=${dimensions%% *} ;;
+        esac
         case "${dimensions##* }" in
             ''|*[!0-9]*|0) ;;
             *) cols=${dimensions##* } ;;

@@ -186,7 +186,7 @@ except BlockingIOError:
         digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         self.sums.write_text("0" * 64 + "  other.tar.gz\n" + digest + "  " + self.archive.name + "\n")
 
-    def install(self, *args, success=True, answers=None, columns=80, **env):
+    def install(self, *args, success=True, answers=None, columns=80, rows=24, **env):
         # Keep these fixtures unprivileged even in a root-run CI container.
         # The separate VM test covers system installs in a private mount namespace.
         credentials = {}
@@ -200,7 +200,7 @@ except BlockingIOError:
             # Keep stdin piped while /dev/tty supplies the answers, like curl | sh.
             master, stderr = pty.openpty()
             self.addCleanup(os.close, master)
-            fcntl.ioctl(stderr, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
+            fcntl.ioctl(stderr, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
             pending = list(answers) if isinstance(answers, list) else []
             # Drain while the child runs. macOS waits for pending terminal
             # output before the session leader can exit.
@@ -317,12 +317,13 @@ os.execvp("sh", sys.argv[1:])
         self.accelerate_meter()
         result = self.install(answers=b"", SLOW="unknown", TERM="xterm-256color")
         self.assertEqual(result.stderr.count(b"GitHub is slow"), 1, result.stderr)
-        self.assertIn(b"The download will continue unless you switch.", result.stderr)
+        self.assertIn(b"No action needed to keep downloading.", result.stderr)
         screen = Screen(80, 24)
         screen.feed(result.stderr)
         self.assertNotIn("Source [1] >", screen.text())
         self.assertIn("100%", screen.text())
-        self.assertEqual(screen.text().count("B/s"), 2, screen.text())
+        self.assertNotIn("ghproxy.net", screen.text())
+        self.assertEqual(screen.text().count("B/s"), 1, screen.text())
         self.assertEqual(len(self.log.read_text().splitlines()), 3)
 
     def test_slow_prompt_preserves_input_while_the_meter_updates(self):
@@ -337,9 +338,32 @@ os.execvp("sh", sys.argv[1:])
         self.assertIn("Source [1] > 2", visible)
         self.assertIn("512 B / ", visible)
         self.assertIn("  9s", visible)
+        self.assertLess(visible.index("  9s"), visible.index("GitHub is slow"))
+        self.assertTrue(visible.rstrip().endswith("Source [1] > 2"), visible)
+        self.assertEqual(screen.y, len(visible.rstrip().splitlines()) - 1)
         self.assertEqual(screen.x, len("Source [1] > 2"))
+        screen.feed(result.stderr[end:])
+        self.assertNotIn("Source [1]", screen.text())
+        self.assertIn("from gh-proxy.org", screen.text())
         self.assertIn("https://gh-proxy.org/", self.log.read_text())
         self.assertEqual(self.log.with_suffix(".offsets").read_text(), "512\n")
+
+    def test_narrow_slow_prompt_returns_to_one_meter_on_enter(self):
+        self.accelerate_meter()
+        result = self.install("--lang", "zh-Hans", answers=[(b"  10s", b"\n")],
+                              TERM="xterm", SLOW="known", columns=40, rows=10)
+        screen = Screen(40, 10)
+        end = result.stderr.index(b"\x1b8", result.stderr.index(b"  9s")) + 2
+        screen.feed(result.stderr[:end])
+        visible = screen.text().rstrip()
+        self.assertLess(visible.index("  9s"), visible.index("GitHub 直连较慢"))
+        self.assertTrue(visible.endswith("下载源 [1] >"), visible)
+        self.assertEqual(screen.y, len(visible.splitlines()) - 1)
+        screen.feed(result.stderr[end:])
+        self.assertNotIn("下载源 [1]", screen.text())
+        self.assertIn("100%", screen.text())
+        self.assertEqual(screen.text().count("B/s"), 1, screen.text())
+        self.assertEqual(len(self.log.read_text().splitlines()), 3)
 
     def test_slow_prompt_accepts_default_without_terminal_controls(self):
         self.accelerate_meter()
