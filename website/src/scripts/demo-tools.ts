@@ -244,7 +244,7 @@ function initSettings(demo: HTMLElement, pane: HTMLElement, sheet: typeof showSh
     set('core-status', demo.dataset.running === 'false'
       ? '○ ' + t('已停止') + '  ' + t('启动')
       : '● ' + t('运行中') + '  ' + t('重启'));
-    set('proxy', demo.dataset.proxy === 'true' ? t('退出后开启 ❯') : terminalDefault ? t('默认开启 ❯') : t('默认关闭 ❯'));
+    set('proxy', demo.dataset.proxy === 'true' ? t('退出后开启 ❯') : t('已关闭 ❯'));
   }
   const observer = new MutationObserver(sync);
   observer.observe(terminal, { attributeFilter: ['class'] });
@@ -287,12 +287,16 @@ function initSettings(demo: HTMLElement, pane: HTMLElement, sheet: typeof showSh
       else if (key === 'hints') demo.dispatchEvent(new Event('toggle-hints'));
       else if (key === 'proxy') {
         sheet(t('终端代理设置'), [[t('当前终端'), demo.dataset.proxy === 'true' ? t('退出后开启') : t('已关闭')],
-          [t('新终端默认启用'), terminalDefault ? t('已开启') : t('已关闭')], [t('绕过列表'), t('默认 3 项')] ], [
+          [t('新终端默认启用'), terminalDefault ? t('已开启') : t('已关闭')]], [
           { label: t('取消') },
-          { label: terminalDefault ? t('新终端默认关闭') : t('新终端默认开启'), run: () => { terminalDefault = !terminalDefault; sync(); } },
+          { label: terminalDefault ? t('新终端默认关闭') : t('新终端默认开启'), run: () => { terminalDefault = !terminalDefault; } },
         ]);
       } else if (key === 'ports') sheet(t('编辑代理端口'), [[t('混合端口'), '7897'], [t('使用此端口'), t('终端代理、系统代理')]]);
-      else if (key === 'desktop') sheet(t('系统代理设置'), [[t('适用范围'), t('跟随当前用户桌面设置的应用')], [t('当前会话'), t('仅可设置绕过规则')], [t('默认绕过'), 'localhost, 127.0.0.1, ::1']]);
+      else if (key === 'desktop') sheet(t('系统代理设置'), [[t('适用范围'), t('跟随当前用户桌面设置的应用')], [t('当前会话'), t('不可用')]]);
+      else if (key === 'bypass') sheet(t('绕过规则'), [
+        [t('公共规则'), t('终端和系统代理共用')], [t('默认绕过'), 'localhost, 127.0.0.1, ::1'],
+        [t('终端代理专用'), t('无 ▸')], [t('系统代理专用'), t('无 ▸')],
+      ]);
       else if (key === 'tun') sheet(t('虚拟网卡设置'), t('首次开启需要确认并授权，只影响当前用户的新连接。演示不会更改网络设置。'));
       else demo.dispatchEvent(new CustomEvent('demo-message', { detail: t('此项仅供预览，请在终端中操作。') }));
     });

@@ -354,7 +354,13 @@ test('英文代理设置和内核管理的设置项与弹窗名称一致', async
   await page.locator('#demo').press('7');
   const settings = page.locator('[data-pane="7"]');
   const access = settings.locator('article').filter({ hasText: 'Proxy Settings' });
-  await expect(access.getByText('Bypass settings only ❯')).toBeVisible();
+  await expect(access.getByText('Unavailable ❯')).toBeVisible();
+  await expect(access.locator('[data-setting="bypass"]').getByText('Default ❯')).toBeVisible();
+  await access.getByText('Bypass Rules', { exact: true }).click();
+  await expect(page.locator('#sheet-title')).toHaveText('Bypass Rules');
+  await expect(page.locator('.sheet-body').getByText('None ▸', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('Shared rules', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   for (const label of ['Terminal Proxy', 'System Proxy', 'TUN Mode']) {
     await access.getByText(label, { exact: true }).click();
     await expect(page.locator('#sheet-title')).toHaveText(label + ' Settings');

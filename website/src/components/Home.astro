@@ -1,6 +1,5 @@
 ---
-import { Icon } from '@astrojs/starlight/components';
-import { ArrowDown, ArrowUp, Play } from '@lucide/astro';
+import { ArrowDown, BookOpen, Play } from '@lucide/astro';
 import Demo from './Demo.astro';
 import Facts from './Facts.astro';
 import Install from './Install.astro';
@@ -44,6 +43,41 @@ const catIcon = import.meta.env.BASE_URL + 'sleepcat.svg';
     <ShareImage title={title} description={description} />
     <meta name="twitter:card" content="summary_large_image" />
     <ThemeProvider />
+    <script is:inline>
+      // A reload can replay the entrance even after a language switch or #top.
+      {
+        const navigation = performance.getEntriesByType('navigation')[0]?.type;
+        let first = false;
+        try {
+          const key = 'lazyclash-home-seen';
+          first = !sessionStorage.getItem(key);
+          if (first) sessionStorage.setItem(key, '1');
+        } catch { /* Only replay explicit reloads without session storage. */ }
+        const atTop = !location.hash || location.hash === '#top';
+        const quiet = matchMedia('(prefers-reduced-motion: reduce)');
+        if (atTop && !quiet.matches && (navigation === 'reload' || (first && navigation !== 'back_forward'))) {
+          const root = document.documentElement;
+          const controller = new AbortController();
+          const options = { signal: controller.signal };
+          const finish = () => {
+            delete root.dataset.arriving;
+            controller.abort();
+          };
+          root.dataset.arriving = '';
+          for (const event of ['scroll', 'pointerdown', 'keydown', 'pagehide']) {
+            window.addEventListener(event, finish, options);
+          }
+          // Opening #top can focus the body without any user input.
+          window.addEventListener('focusin', event => {
+            if (event.target !== document.body) finish();
+          }, options);
+          quiet.addEventListener('change', finish, options);
+          document.addEventListener('animationend', event => {
+            if (event.target.id === 'demo') finish();
+          }, options);
+        }
+      }
+    </script>
   </head>
   <body id="top" tabindex="-1">
     <a href="#main" class="skip">{t('跳到正文')}</a>
@@ -53,9 +87,12 @@ const catIcon = import.meta.env.BASE_URL + 'sleepcat.svg';
           <a class="nav-cat" href="#top" inert aria-label={t('返回顶部')} title={t('返回顶部')}>
             <span style={`--cat-icon: url("${catIcon}")`}><img src={catIcon} width="32" height="32" alt="" /></span>
           </a>
-          <a class="guide-link" href={guide('start')}>{t('文档')}</a>
+          <a class="guide-link" href={guide('start')}><BookOpen size={18} stroke-width={1.7} aria-hidden="true" />{t('文档')}</a>
           <a class="repo" href={repository} target="_blank" rel="noopener noreferrer" aria-label={t('GitHub 仓库（新标签页）')}>
-            <Icon name="github" size="1.33rem" />
+            <!-- Inline icon: the Starlight components barrel would pull docs CSS into the homepage. -->
+            <svg class="github-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z" />
+            </svg>
             <span>GitHub</span>
           </a>
           <LanguageSwitch />
@@ -85,11 +122,17 @@ const catIcon = import.meta.env.BASE_URL + 'sleepcat.svg';
     <footer id="lake" class="lakebed">
       <Lake />
       <nav aria-label={t('更多链接')}>
-        <a href={guide('start')}>{t('使用指南')}</a>
-        <a href={repository}>GitHub</a>
-        <a href={repository + '/releases'}>{t('发行版本')}</a>
-        <a href={repository + '/issues'}>{t('反馈问题')}</a>
-        <a class="back-top" href="#top" aria-label={t('返回顶部')} title={t('返回顶部')}><ArrowUp size={18} aria-hidden="true" /></a>
+        <div class="wrap">
+          <a href={guide('start')}>{t('使用指南')}</a>
+          <a href={repository}>GitHub</a>
+          <a href={repository + '/releases'}>{t('发行版本')}</a>
+          <a href={repository + '/issues'}>{t('反馈问题')}</a>
+          <a class="back-top" href="#top" aria-label={t('返回顶部')} title={t('返回顶部')}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 10 10" fill="currentColor" shape-rendering="crispEdges">
+              <path d="M4 1h2v1h1v1h1v1h1v2H7V5H6v4H4V5H3v1H1V4h1V3h1V2h1z" />
+            </svg>
+          </a>
+        </div>
       </nav>
     </footer>
     <script src="../scripts/home-nav.ts"></script>

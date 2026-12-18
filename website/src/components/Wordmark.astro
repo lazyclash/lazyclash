@@ -60,7 +60,6 @@ const { hero = false } = Astro.props;
     height: 3.12em;
     font-size: clamp(2.75rem, min(6.1vw, 8.3svh), 5rem);
     margin: 0 auto clamp(1.125rem, 3svh, 1.875rem);
-    isolation: isolate;
   }
   .sleepcat::before {
     content: '';
@@ -70,6 +69,7 @@ const { hero = false } = Astro.props;
     background: radial-gradient(ellipse closest-side, #318aff20, transparent);
     pointer-events: none;
   }
+  .sleepcat .letters { display: inline-block; }
   .sleepcat .sleep-z { margin: 0 .046em; }
   .sleepcat .sleep-z::before { top: .13em; }
   .sleepcat .sleep-z::after { top: 1.09em; left: .4em; width: .41em; transform: rotate(-7deg); }
@@ -85,10 +85,35 @@ const { hero = false } = Astro.props;
     .sleepcat { --breath: 4s cubic-bezier(.37, 0, .63, 1) infinite; }
     .sleepcat[data-paused] { --nap-state: paused; }
     .sleepcat::after, .sleepcat .sleep-z::after {
+      opacity: var(--doze, 1);
+      transition: opacity .2s ease-out;
       animation: doze var(--breath);
       animation-play-state: var(--nap-state, running);
     }
-    .sleepcat .sleep-z::after { animation-delay: .5s; }
+    .sleepcat .sleep-z::after { animation-delay: .5s; transition-duration: .38s; }
+    :global([data-arriving]) .sleepcat {
+      --first-z: .24s;
+      --second-z: .38s;
+      --exhale: .45s;
+    }
+    .sleepcat:has([data-glide='rest']) {
+      --first-z: calc(var(--landing-time) * .18);
+      --second-z: calc(var(--landing-time) * .47);
+      --exhale: calc(var(--landing-time) * .72);
+    }
+    :global([data-arriving]) .sleepcat::after,
+    :global([data-arriving]) .sleepcat .sleep-z::after,
+    .sleepcat:has([data-glide='rest'])::after,
+    .sleepcat:has([data-glide='rest']) .sleep-z::after {
+      animation: doze var(--breath), exhale var(--exhale) var(--first-z) ease-out backwards;
+      transition: none;
+    }
+    :global([data-arriving]) .sleepcat .sleep-z::after,
+    .sleepcat:has([data-glide='rest']) .sleep-z::after { animation-delay: .5s, var(--second-z); }
+    @keyframes exhale {
+      from { opacity: 0; scale: .63; translate: .07em .18em; }
+      to { opacity: 1; scale: 1; }
+    }
     @keyframes doze {
       0%, 100% { translate: 0 0; rotate: 0deg; }
       43% { translate: .016em -.055em; rotate: 2deg; }

@@ -34,11 +34,15 @@ function closeSheet() {
   overlay.hidden = true;
   showLake(false);
   covered.forEach(element => { element.inert = false; });
+  if (returnTo?.matches('[aria-haspopup=dialog][aria-expanded]')) returnTo.ariaExpanded = 'false';
   returnTo?.focus({ preventScroll: true });
 }
 
 export function showSheet(title: string, body: SheetBody, actions: Action[] = [{ label: t('返回') }], onboarding = false) {
-  if (overlay.hidden) returnTo = document.activeElement as HTMLElement;
+  if (overlay.hidden) {
+    returnTo = document.activeElement as HTMLElement;
+    if (returnTo?.matches('[aria-haspopup=dialog][aria-expanded]')) returnTo.ariaExpanded = 'true';
+  }
   message.hidden = true;
   overlay.querySelector('#sheet-title')!.textContent = title;
   const content = overlay.querySelector('.sheet-body')!;

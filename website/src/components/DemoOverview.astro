@@ -75,7 +75,7 @@ const sites = [
       <div class="routing">
         <DemoModes />
         <div class="group-info">
-          <button type="button" data-action="group" aria-haspopup="dialog">AUTO</button>
+          <button type="button" data-action="group" aria-haspopup="dialog" aria-expanded="false">AUTO</button>
           <span class="group-choice" role="group" aria-label={t('组内选择')}><button type="button" data-action="member" popovertarget="route-members" aria-haspopup="listbox" title={t('切换成员')} hidden></button><span data-route-via></span><b data-node></b></span>
         </div>
         <div id="route-members" popover="auto">
@@ -245,6 +245,8 @@ const sites = [
   .group-info { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1ch; }
   .group-choice::before { content: '→ '; color: var(--muted); }
   .group-info button:enabled::after { content: ' ▾'; color: var(--accent); }
+  .group-info button:enabled[aria-expanded=true]::after,
+  .group-info:has(+ #route-members:popover-open) [data-action=member]::after { content: ' ▴'; }
   #route-members {
     position: fixed; inset: auto; margin: 0; padding: 0; box-sizing: border-box;
     width: min(35ch, 100vw - 2rem); border: 1px solid var(--border); border-radius: .45em;

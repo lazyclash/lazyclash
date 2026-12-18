@@ -61,6 +61,7 @@ test('首页标题带项目名，页面用纯色背景，切换主题后文档�
 test('轻拍和连拍时睡猫保持闭眼，耳朵和尾巴回应，三个 Z 保持可见', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('html')).not.toHaveAttribute('data-arriving');
   const cat = page.getByRole('button', { name: '轻拍睡猫' });
   const expression = () => page.locator('.sleepcat').evaluate(mark => {
     const letter = mark.querySelector('.sleep-z')!;
@@ -142,6 +143,7 @@ test.describe('触屏睡猫', () => {
 test('首屏以睡猫和介绍为主，底部露出代理组，滚动时终端逐渐放大', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('html')).not.toHaveAttribute('data-arriving');
   for (const [width, height] of [[1440, 900], [1366, 768], [1024, 768], [390, 844], [375, 667], [320, 568]]) {
     await page.setViewportSize({ width, height });
     const layout = await page.evaluate(() => {
@@ -591,7 +593,9 @@ test('概览快捷切换当前组的成员，保留自动组的选择和完整�
   const search = card.getByRole('combobox', { name: '搜索组内节点' });
   const inspect = async (name: string) => {
     await group.click();
+    await expect(group).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('dialog', { name: '查看分组' }).getByRole('button', { name, exact: true }).click();
+    await expect(group).toHaveAttribute('aria-expanded', 'false');
   };
   await expect(member).toBeHidden();
   await expect(card.locator('[data-node]')).toHaveAttribute('title', '自动选择');
@@ -601,10 +605,13 @@ test('概览快捷切换当前组的成员，保留自动组的选择和完整�
   await expect(member).toHaveText('AUTO');
   await member.press('ArrowDown');
   await expect(search).toBeFocused();
+  const memberArrow = () => member.evaluate(button => getComputedStyle(button, '::after').content);
+  expect(await memberArrow()).toContain('▴');
   await expect(card.getByRole('option', { selected: true })).toHaveAccessibleName('AUTO');
   await search.fill('proxy');
   await search.press('Escape');
   await expect(member).toBeFocused();
+  expect(await memberArrow()).toContain('▾');
   await expect(member).toHaveText('AUTO');
   await member.click();
   await expect(search).toBeFocused();
@@ -883,8 +890,11 @@ for (const width of [390, 1280]) {
     const proxy = page.locator('[data-px-profile="0"] [data-group-name="PROXY"]');
     const ref = proxy.getByRole('button', { name: 'AUTO', exact: true });
     await search.fill('PROXY');
-    await expect(proxy.locator('.px-count')).toHaveText(/^8/);
-    if (width === 390) await proxy.getByRole('button', { name: 'PROXY', exact: true }).click();
+    await expect(proxy.locator('.px-count')).toHaveText(width === 390 ? '8 ⌄' : '8 ⌃');
+    if (width === 390) {
+      await proxy.getByRole('button', { name: 'PROXY', exact: true }).click();
+      await expect(proxy.locator('.px-count')).toHaveText('8 ⌃');
+    }
     await expect(proxy.locator('.px-member:visible')).toHaveCount(8);
     await proxy.getByRole('button', { name: '进入 AUTO' }).click();
     await expect(search).toBeHidden();
@@ -1327,8 +1337,8 @@ test('新终端默认值与当前请求独立，底栏与内核状态跨页同�
   await expect(page.getByRole('button', { name: /lazyclash dev/i })).toHaveCount(0);
   const proxy = page.locator('[data-setting="proxy"]');
   await expect(proxy).toBeFocused();
-  const defaultStatus = proxy.locator('span').last();
-  await expect(defaultStatus).toHaveText('默认关闭 ❯');
+  const terminalStatus = proxy.locator('span').last();
+  await expect(terminalStatus).toHaveText('已关闭 ❯');
   const nic = page.locator('[data-setting="tun"]');
   await expect(nic.getByText('虚拟网卡', { exact: true })).toBeVisible();
   await expect(nic.locator('span').last()).toHaveText('已开启 ❯');
@@ -1339,9 +1349,21 @@ test('新终端默认值与当前请求独立，底栏与内核状态跨页同�
   await page.locator('[data-setting="desktop"]').click();
   await expect(page.locator('#sheet-title')).toHaveText('系统代理设置');
   await page.keyboard.press('Escape');
+  const bypass = page.locator('[data-setting="bypass"]');
+  await expect(bypass.locator('span').last()).toHaveText('默认 ❯');
+  await bypass.click();
+  await expect(page.locator('#sheet-title')).toHaveText('绕过规则');
+  await expect(page.locator('.sheet-body').getByText('无 ▸', { exact: true })).toHaveCount(2);
+  for (const label of ['公共规则', '终端代理专用', '系统代理专用']) {
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
   await proxy.click();
   await page.getByRole('button', { name: '新终端默认开启', exact: true }).click();
-  await expect(defaultStatus).toHaveText('默认开启 ❯');
+  await expect(terminalStatus).toHaveText('已关闭 ❯');
+  await proxy.click();
+  await expect(page.getByRole('button', { name: '新终端默认关闭', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByText('7897 ❯', { exact: true }).click();
   await expect(page.locator('#sheet-title')).toHaveText('编辑代理端口');
   await page.keyboard.press('Escape');
@@ -1399,6 +1421,8 @@ test.describe('禁用 JavaScript', () => {
     await expect(page.locator('.demo-title')).toBeHidden();
     await expect(page.locator('.hero .secondary')).toHaveAttribute('href', '#demo');
     await expect(page.locator('.lakebed')).toBeVisible();
+    await page.locator('.back-top').click();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
   });
 });
 

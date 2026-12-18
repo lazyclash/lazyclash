@@ -49,8 +49,8 @@ const settings: { title: string; tabs?: string[]; panels: Field[][] }[] = [
       [t('GEO 数据')], [t('自动更新 GEO'), t('已关闭')], [t('GEO 文件加载模式'), t('节省内存 ▾')]],
   ] },
   { title: t('代理设置'), panels: [[
-    [t('终端代理'), t('默认关闭 ❯'), 'proxy'], [t('系统代理'), t('仅可设置绕过规则 ❯'), 'desktop'],
-    [t('虚拟网卡'), t('已关闭 ❯'), 'tun'],
+    [t('终端代理'), t('已关闭 ❯'), 'proxy'], [t('系统代理'), t('不可用 ❯'), 'desktop'],
+    [t('虚拟网卡'), t('已关闭 ❯'), 'tun'], [t('绕过规则'), t('默认 ❯'), 'bypass'],
   ]] },
   { title: t('内核管理'), panels: [[
     [t('内核版本'), 'Mihomo v1.19.33 ❯', 'version'],

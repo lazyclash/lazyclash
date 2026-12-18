@@ -1,5 +1,5 @@
 ---
-import { ArrowRight, Check, ChevronDown, Keyboard, Maximize2, Minimize2, Pause, Play, RotateCcw, Square, Terminal, X } from '@lucide/astro';
+import { ArrowRight, Check, Keyboard, Maximize2, Minimize2, Pause, Play, RotateCcw, Square, Terminal, X } from '@lucide/astro';
 import zhOverview from '../../../docs/images/overview.png';
 import enOverview from '../assets/overview-en.png';
 import DemoOverview from './DemoOverview.astro';
@@ -34,7 +34,7 @@ const tours = [['nodes', t('测速换节点')], ['trace', t('追踪 GitHub 连�
         <small title={t('仅使用浏览器里的示例数据，不会更改本机网络')}>{sample}</small>
       </a>
       <button class="tour-toggle" type="button" aria-expanded="false" aria-controls="demo-tasks">
-        <span><Play size={12} fill="currentColor" aria-hidden="true" />{t('演示任务')}<ChevronDown size={14} aria-hidden="true" /></span>
+        <span><Play size={12} fill="currentColor" aria-hidden="true" />{t('演示任务')}</span>
         <small>{sample}</small>
       </button>
       <div class="tours" id="demo-tasks" role="group" aria-label={t('自动演示')}>

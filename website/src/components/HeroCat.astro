@@ -5,13 +5,15 @@ import { siteText } from '../i18n/site';
 const { t } = siteText(Astro.url);
 ---
 <span class="mascot">
-  <span class="art" aria-hidden="true">
-    <span class="tail"><span class="tip"></span></span>
-    <span class="body">
-      <img src={cat.src} alt="" width={cat.width} height={cat.height} draggable="false" />
+  <span class="flight">
+    <span class="art" aria-hidden="true">
+      <span class="tail"><span class="tip"></span></span>
+      <span class="body">
+        <img src={cat.src} alt="" width={cat.width} height={cat.height} draggable="false" />
+      </span>
     </span>
+    <button type="button" hidden aria-label={t('轻拍睡猫')}></button>
   </span>
-  <button type="button" hidden aria-label={t('轻拍睡猫')}></button>
 </span>
 
 <style>
@@ -24,10 +26,12 @@ const { t } = siteText(Astro.url);
     user-select: none;
   }
   .art, .body, img { display: block; width: 100%; height: auto; }
+  /* Leave the observed box in the wordmark while the art and hit area travel. */
+  .flight { position: absolute; inset: 0; z-index: 4; }
+  .mascot[inert] .flight { visibility: hidden; }
   .tail { display: none; }
   .art {
     position: relative;
-    --lighting: url('../assets/sleepcat-light.svg') center/contain no-repeat;
     filter: drop-shadow(0 -.009em .012em #88cdff99) drop-shadow(0 .018em .024em #030b1999);
   }
   :global([data-theme='light']) .art {
@@ -39,7 +43,7 @@ const { t } = siteText(Astro.url);
     content: '';
     position: absolute;
     inset: 0;
-    background: var(--lighting);
+    background: url('../assets/sleepcat-light.svg') center/contain no-repeat;
   }
   button {
     position: absolute;
@@ -53,10 +57,39 @@ const { t } = siteText(Astro.url);
     .art {
       animation: breathe var(--breath);
       animation-play-state: var(--nap-state, running);
-      transform-origin: bottom;
-      transition: filter var(--surface-time) var(--surface-ease);
+      transform-origin: 40% 98%;
+      transition: filter var(--surface-time) var(--surface-ease), rotate .2s ease-out;
     }
     @keyframes breathe { 43% { scale: 1 1.018; } }
+    /* On return, start from the visible cat at the end of its scroll path. */
+    :global([data-arriving]) .art {
+      --start-opacity: 0;
+      --start-pose: translateY(-.19em) scale(.99, 1.02);
+    }
+    :global([data-arriving]) .art, [data-glide='rest'] .art {
+      animation: breathe var(--breath), settle-in var(--landing-time, .68s) ease-out backwards;
+    }
+    @keyframes settle-in {
+      from { opacity: var(--start-opacity, 1); transform: var(--start-pose, none); animation-timing-function: ease-in; }
+      18% { opacity: 1; }
+      36% {
+        transform: translateY(0) scale(calc(1 + .045 * var(--bounce, 1)), calc(1 - .11 * var(--bounce, 1)));
+      }
+      58% {
+        transform: translateY(calc(-.075em * var(--bounce, 1))) scale(.985, 1.035);
+        animation-timing-function: ease-in;
+      }
+      79% { transform: translateY(0) scale(1.01, .975); }
+      to { transform: none; }
+    }
+    [data-glide='move'] .art {
+      rotate: calc(var(--drift, 0) * 2.5deg);
+      animation: breathe var(--breath), push-off .56s ease-in-out;
+    }
+    @keyframes push-off {
+      28% { transform: scale(1.022, .946); }
+      65% { transform: scale(.992, 1.018); }
+    }
     [data-sway='single'] .art, [data-sway='double'] .art {
       animation: breathe var(--breath), pat .42s ease-out;
     }
@@ -74,7 +107,8 @@ const { t } = siteText(Astro.url);
       content: '';
       position: absolute;
       inset: 0;
-      background: var(--lighting), url('../assets/sleepcat.webp') center/contain no-repeat;
+      background: url('../assets/sleepcat-light.svg') center/contain no-repeat,
+                  url('../assets/sleepcat.webp') center/contain no-repeat;
     }
     [data-twitch] .art::before {
       clip-path: polygon(51% 0, 74% 0, 74% 46%, 70% 46%, 58% 36%, 51% 29%);
@@ -90,20 +124,37 @@ const { t } = siteText(Astro.url);
 
     /* Keep the root on the original image. Split the curl at (777,252)
        and (748,157) in the 840×420 artwork. Feather the diagonal joint. */
-    [data-sway] .body {
+    :is([data-sway], [data-glide]) .body {
       clip-path: polygon(0 0, 74% 0, 74% 42%, 85% 57%, 85% 60%, 100% 60%, 100% 100%, 0 100%);
     }
-    [data-sway] .tail {
+    /* Keep the CSS image ready before the first scroll or pat. */
+    .art .tail {
       display: block;
+      visibility: hidden;
       position: absolute;
       inset: 0;
       clip-path: polygon(74% 0, 100% 0, 100% 62%, 85% 62%, 85% 57%, 74% 42%);
       transform-origin: 92.5% 60%;
     }
+    :is([data-sway], [data-glide]) .tail { visibility: inherit; }
     .tail::before { clip-path: polygon(100% 11%, 100% 100%, 55.5% 100%); }
     .tip {
       mask-image: linear-gradient(135deg, black 71%, transparent 73%);
       transform-origin: 89% 37.4%;
+    }
+    /* Keep rotate available to the two independent joints during a pat. */
+    [data-glide='move'] .tail, [data-glide='move'] .tip {
+      transform: rotate(calc(var(--drift, 0) * 6deg));
+      transition: transform .32s ease-out;
+    }
+    [data-glide='move'] .tip { transition-duration: .5s; }
+    [data-glide='rest'] .tail { animation: curl calc(var(--landing-time) * 1.18) ease-in-out; }
+    [data-glide='rest'] .tip {
+      animation: curl calc(var(--landing-time) * 1.35) calc(var(--landing-time) * .15) ease-in-out;
+    }
+    @keyframes curl {
+      29% { transform: rotate(6deg); }
+      68% { transform: rotate(-1.5deg); }
     }
   }
 </style>
@@ -145,6 +196,8 @@ const { t } = siteText(Astro.url);
     function sway(gesture: 'idle' | 'single' | 'double') {
       if (quiet.matches || document.hidden) return;
       clearTimeout(nap);
+      // A pat takes over both joints, including a delayed tail-tip animation.
+      if (cat.dataset.glide === 'rest') delete cat.dataset.glide;
       // Sample both joints before changing the layers, and only on interruption.
       const base = cat.dataset.sway ? getComputedStyle(tail).rotate : '0deg';
       const end = cat.dataset.sway ? getComputedStyle(tip).rotate : '0deg';
@@ -181,6 +234,7 @@ const { t } = siteText(Astro.url);
     };
     cat.addEventListener('animationend', event => {
       if (event.pseudoElement === '::before') delete cat.dataset.twitch;
+      if (event.target === tip && cat.dataset.glide === 'rest') delete cat.dataset.glide;
     });
     button.addEventListener('pointerenter', event => {
       if (event.pointerType === 'mouse' && !cat.dataset.sway) twitch();

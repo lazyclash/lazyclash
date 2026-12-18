@@ -15,11 +15,11 @@ Run `lazyclash core start` to start Mihomo without changing this shell’s proxy
 
 [Try enabling the terminal proxy](../../#demo/shell)
 
-With the core running, you can also use the interface.
+You can also enable the terminal proxy in the interface.
 
 1. Run lazyclash directly from an interactive Bash, Zsh or Fish shell.
-2. Turn on **Terminal Proxy** under **Overview → Proxy Settings**. Until you leave the interface, toggling it again cancels the request. On first use, lazyclash configures integration for your shell.
-3. Press `q` to return to the prompt. If you see **Activation needed**, run the suggested `source` command in **the same shell**.
+2. Turn on **Terminal Proxy** under **Overview → Proxy Settings**. If Mihomo is stopped, choose **Start and enable**. Until you leave the interface, toggling it again cancels the request.
+3. If activation is needed, select **Copy and quit**, then paste and run the `source` command in **the same shell**. You can also press `q` and use the command printed on exit. If integration is already loaded, press `q` to return to the prompt.
 
 ![Overview with Proxy Settings highlighted. Terminal Proxy is the first switch, independent of System Proxy.](../../../assets/guides/proxy-en.png)
 
@@ -49,15 +49,17 @@ To see the actual route, open lazyclash in a second terminal and press `4` for *
 
 ## Desktop apps
 
-In a supported local graphical session, turn on **System Proxy** under **Overview → Proxy Settings**. This applies to new connections from apps that follow the current user's desktop proxy settings. In SSH sessions the switch is unavailable. When you see **Bypass settings only**, you can still edit the bypass list under **Settings → Proxy Settings → System Proxy**.
+In a supported local graphical session, turn on **System Proxy** under **Overview → Proxy Settings**. This applies to new connections from apps that follow the current user's desktop proxy settings. In SSH sessions the switch is unavailable. You can still edit and save rules under **Settings → Proxy Settings → Bypass Rules**.
 
-The terminal and system proxies share a mixed port and have independent switches and bypass lists. Click the **Proxy Settings** heading to see the defaults for new terminals and both bypass lists. To change the mixed port, open **Settings → Core Settings → Ports & Access → Proxy Ports**.
+**Shared rules** apply to both proxies. Expand **Terminal proxy only** or **System proxy only** to add exceptions for one proxy. Separate hosts, domain suffixes, IPs or CIDRs with commas or new lines. Check the merged preview before saving.
+
+The terminal and system proxies share a mixed port and have independent switches. To change the mixed port, open **Settings → Core Settings → Ports & Access → Proxy Ports**.
 
 ## Common questions
 
 ### Why does curl still connect directly?
 
-If the proxy is not working after you enabled it in the interface, press `q` to return to the prompt. Run `lazyclash status` in the same terminal to check the core and the terminal proxy. If activation is pending, copy the command again from **Settings → Proxy Settings → Terminal Proxy**. If already active, look for the destination in the terminal bypass list.
+If the proxy is not working after you enabled it in the interface, press `q` to return to the prompt. Run `lazyclash status` in the same terminal to check the core and the terminal proxy. If activation is pending, run the `source` command shown below the status. If the core is stopped, run `lazyclash on`. If you see **Bypass all**, check `no_proxy`, `NO_PROXY` and the terminal bypass list for `*`. You can also check the destination under **Settings → Proxy Settings → Bypass Rules → Terminal proxy only**.
 
 ### What if the port is in use?
 

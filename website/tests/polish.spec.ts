@@ -2,6 +2,45 @@ import { expect, test } from '@playwright/test';
 
 test.use({ reducedMotion: 'reduce' });
 
+for (const scheme of ['dark', 'light'] as const) {
+  test(`页脚链接居中，像素箭头对齐主题按钮，窄屏保留触控空间（${scheme}）`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    for (const path of ['./zh/', './']) {
+      await page.goto(path);
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page.locator('.guide-link svg')).toBeVisible();
+      await expect(page.locator('.repo')).toHaveAccessibleName(/GitHub/);
+      await expect(page.locator('.back-top')).toHaveAccessibleName(/返回顶部|Back to top/);
+      for (const width of [1280, 513, 390, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        const layout = await page.evaluate(async () => {
+          scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+          await new Promise(requestAnimationFrame);
+          const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+          const links = [...document.querySelectorAll('.lakebed nav a')].map(a => a.getBoundingClientRect());
+          const arrow = links.pop()!;
+          const theme = rect('.topbar .theme-toggle');
+          return {
+            group: (links[0].left + links[3].right) / 2,
+            offset: arrow.left + arrow.width / 2 - (theme.left + theme.width / 2),
+            rows: new Set(links.map(r => r.top)).size,
+            targets: [...links, arrow, rect('.repo')].every(r => r.width >= 44 && r.height >= 44),
+            clear: links.every((r, i) => r.right < arrow.left && links.slice(i + 1).every(
+              next => next.top >= r.bottom || next.left >= r.right)),
+            repoText: rect('.repo span').width > 0,
+            overflow: document.documentElement.scrollWidth > innerWidth,
+          };
+        });
+        expect(layout).toMatchObject({
+          rows: width <= 512 ? 2 : 1, targets: true, clear: true, repoText: width > 360, overflow: false,
+        });
+        expect(Math.abs(layout.group - width / 2)).toBeLessThan(1);
+        expect(Math.abs(layout.offset)).toBeLessThan(1);
+      }
+    }
+  });
+}
+
 test('吸顶栏左侧睡猫接替首屏睡猫，文档和 GitHub 同步右移，右侧控件保持原位', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('./zh/');

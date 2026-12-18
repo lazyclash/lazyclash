@@ -82,21 +82,6 @@ function twinkle() {
   stars.paint(constellation);
 }
 
-// Draw one broken ring directly on the pixel grid of the reflection.
-function ripple(t: number) {
-  const ctx = pool.getContext('2d')!;
-  const radius = 3 + 25 * (1 - (1 - t) ** 2);
-  ctx.fillStyle = `rgba(200, 244, 255, ${.45 * Math.sin(Math.PI * t)})`;
-  for (let x = 0; x < radius; x++) {
-    if (x % 9 === 5) continue;
-    const dy = Math.round(.12 * Math.sqrt(radius ** 2 - x ** 2));
-    for (const side of [-1, 1]) {
-      ctx.fillRect(width / 2 + x, 4 + side * dy, 1, 1);
-      ctx.fillRect(width / 2 - x - 1, 4 + side * dy, 1, 1);
-    }
-  }
-}
-
 function draw() {
   if (!width) return;
   const frame = Math.floor(elapsed / 250);
@@ -126,7 +111,6 @@ function draw() {
   const fraction = dusk ? daylight - level : wave;
   hills.paint(a.land, b.land, pet && !dusk ? gesture % 1 : fraction);
   reflection.paint(a.water, b.water, fraction);
-  if (pet && !quiet.matches) ripple(gesture / 8);
 
   if (paintedLight === daylight) return;
   paintedLight = daylight;

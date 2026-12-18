@@ -53,7 +53,7 @@ const { t } = siteText(Astro.url);
   .sun :global(path) { transform-origin: 12px 12px; }
   :global([data-theme='light']) .sun :global(path) { transform: scale(.55); }
   @media (prefers-reduced-motion: no-preference) {
-    .sun, .moon { transition: transform var(--move-time) ease-in-out, opacity .32s ease-in-out; }
+    .sun, .moon { transition: transform var(--move-time) ease-in-out, opacity .32s ease-in-out, filter var(--hover-time) ease; }
     .sun :global(path) { transition: transform var(--move-time) ease-out; }
     :global([data-theme='dark']) .sun :global(path) { transition-delay: .06s; }
   }
