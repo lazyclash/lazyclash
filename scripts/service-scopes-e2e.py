@@ -530,7 +530,7 @@ def check_user_tun(user, root, profile, fixture, dns, terminal_class, work, mixe
         terminal.resize(160, 45)
         terminal.key(b"7")
         terminal.wait("Proxy Settings")
-        terminal.wait("Terminal and system")
+        terminal.wait("TUN Mode")
         terminal.settle()
         terminal.click_text("TUN Mode")
         terminal.wait("Authorized")

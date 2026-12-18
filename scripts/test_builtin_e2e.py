@@ -41,3 +41,13 @@ class ActivatingCoreTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.probe()
             self.assertEqual([c.args[1] for c in send.call_args_list], [signal.SIGSTOP, signal.SIGCONT])
+
+
+class BuiltinGenerationTests(unittest.TestCase):
+    def test_builtin_supports_shared_generation_check(self):
+        instance = builtin.Instance(Path("/bin"), "fixture", Path("/tmp/fixture"))
+        result = SimpleNamespace(stdout=b'{"Count":2,"SourceCopies":2,"Incomplete":0,'
+                                        b'"Current":1,"History":1,"Recovery":0,"Unverified":0}')
+        with patch.object(builtin, "run", return_value=result) as run:
+            builtin.scopes.assert_subscription_generations(instance)
+        run.assert_called_once_with(instance.command("generation-stats", fixture=True), success=True)

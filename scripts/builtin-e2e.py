@@ -124,7 +124,7 @@ class Instance:
     def cli(self, *args, success=True):
         return run(self.command(*args), success=success)
 
-    def use(self, *args, success=True):
+    def use_case(self, *args, success=True):
         return run(self.command(*args, fixture=True), success=success)
 
     def status(self):
@@ -175,7 +175,7 @@ def install(instance, binaries, old=None):
     instance.cli("core", "install", "--bin", initial)
     assert not instance.status()["Service"]["Active"]
     mixed = scopes.available_port()
-    instance.use("settings", "ports", "--mixed-port", str(mixed))
+    instance.use_case("settings", "ports", "--mixed-port", str(mixed))
     return mixed
 
 
@@ -189,10 +189,10 @@ def serve(stack, cls, handler):
 
 
 def apply_profile(instance, path):
-    instance.use("profile", "add", path, "--name", "e2e")
-    profiles = json.loads(instance.use("profile", "list").stdout)
+    instance.use_case("profile", "add", path, "--name", "e2e")
+    profiles = json.loads(instance.use_case("profile", "list").stdout)
     pid = next(p["id"] for p in profiles if p["name"] == "e2e")
-    instance.use("profile", "apply", pid)
+    instance.use_case("profile", "apply", pid)
 
 
 def request(host, port, target):
@@ -430,7 +430,7 @@ def check_user_tun(user, root, stack, upgrade):
         out.write(f"{account} ALL=(root) PASSWD: NOSETENV: {commands[0]}, NOPASSWD: {commands[1]}\n")
     stack.callback(grant.unlink)
     before = user.assert_identity()
-    user.use("tun", "on", "--scope", "uid", "--confirm-uid", success=False)
+    user.use_case("tun", "on", "--scope", "uid", "--confirm-uid", success=False)
     authorize_user_tun(user, cancel=True)
     assert user.assert_identity() == before
     try:
@@ -438,12 +438,12 @@ def check_user_tun(user, root, stack, upgrade):
         assert user.status()["Capabilities"]["tun_authorized"]
         assert user.assert_identity(tun=True) == before
         for _ in range(2):
-            root.use("tun", "on", "--scope", "host", "--confirm-host", success=False)
-            user.use("tun", "off")
+            root.use_case("tun", "on", "--scope", "host", "--confirm-host", success=False)
+            user.use_case("tun", "off")
             assert user.assert_identity() == before
             wait(lambda: resources_released(user))
             time.sleep(1.2)
-            user.use("tun", "on", "--scope", "uid", "--confirm-uid")
+            user.use_case("tun", "on", "--scope", "uid", "--confirm-uid")
             assert user.assert_identity(tun=True) == before
         if upgrade:
             original = (user.data / "mihomo").stat()
@@ -466,8 +466,8 @@ def check_user_tun(user, root, stack, upgrade):
         status = wait(lambda: user.ready(), timeout=30)
         assert status["TUNActual"] and status["Service"]["PID"] != before[0]
     finally:
-        user.use("tun", "off")
-        user.use("tun", "revoke")
+        user.use_case("tun", "off")
+        user.use_case("tun", "revoke")
     assert not user.status()["Capabilities"]["tun_authorized"]
     assert not Path("/etc/sudoers.d/lazyclash-tun-" + str(pwd.getpwnam(account).pw_uid)).exists()
     report("User TUN over SSH: first grant, unprivileged hot switching, automatic restart, revocation passed")
@@ -545,13 +545,13 @@ def exercise(args, temp, stack):
                                "core", "install", "--bin", binpath / "mihomo"]), success=False)
     assert b"restore the XDG_DATA_HOME" in changed.stderr and not alternate_xdg.exists()
     assert user.assert_identity() == user_pids
-    user.use("tun", "on", "--scope", "host", "--confirm-host", success=False)
+    user.use_case("tun", "on", "--scope", "host", "--confirm-host", success=False)
     for action in ("enable", "disable"):
         user.cli("core", action, success=False)
     assert not any(b"linger" in instance.cli("doctor").stdout.lower() for instance in (user, root))
     for port in (user_port, root_port):
         request("127.0.0.1", port, f"http://{addr}:{fixture.server_address[1]}/scope")
-    user.use("select", "PROXY", "DIRECT")
+    user.use_case("select", "PROXY", "DIRECT")
     assert next(g for g in user.status()["Groups"] if g["name"] == "PROXY")["now"] == "DIRECT"
     terminal = Terminal(user.command(tty=True))
     try:
@@ -595,7 +595,7 @@ def exercise(args, temp, stack):
     stack.callback(run, ["ip", "-4", "rule", "del", *args_rule])
     witness = next(row for row in rules() if row["priority"] == priority)
     before_tun = root.assert_identity()
-    root.use("tun", "on", "--scope", "host", "--confirm-host")
+    root.use_case("tun", "on", "--scope", "host", "--confirm-host")
     assert root.assert_identity(tun=True) == before_tun
     assert root.ready()["TUNActual"]
     core, watch = root.assert_identity(tun=True)

@@ -378,7 +378,8 @@ def check_dns_override(instance, upstream):
         terminal.key(b" ")
         terminal.wait("One address per line.")
         terminal.click_text("Redir-Host")
-        terminal.click_text("One address per line.")
+        # The hint is outside the editor and can move below it on narrow screens.
+        terminal.key(b"\t\t")  # Selected mode -> IPv6 group -> nameservers.
         terminal.paste(upstream)
         terminal.wait(upstream)
         click_save(terminal)
