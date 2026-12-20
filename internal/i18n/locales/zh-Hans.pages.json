@@ -196,7 +196,7 @@
   "logs.level_info": "信息",
   "logs.level_warn": "警告",
   "logs.level_error": "错误",
-  "logs.latest": "最新 ↓",
+  "logs.latest": "最新",
   "logs.new_count": "新增 %d",
   "logs.clear": "清空",
   "logs.clear_hint": "Ctrl+L 清空全部本地日志",

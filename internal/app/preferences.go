@@ -71,6 +71,13 @@ func (a *App) SaveThemePreference(ctx context.Context, theme string) error {
 	return preferences.Edit(ctx, a.Home, a.SettingsDir, func(p *preferences.Values) error { p.Theme = theme; return nil })
 }
 
+func (a *App) SaveIconStylePreference(ctx context.Context, style string) error {
+	if !preferences.ValidIconStyle(style) {
+		return diagnostic.New("iconStyle.unsupported", "Unknown icon style")
+	}
+	return preferences.Edit(ctx, a.Home, a.SettingsDir, func(p *preferences.Values) error { p.IconStyle = style; return nil })
+}
+
 func (a *App) SaveStartPagePreference(ctx context.Context, page string) error {
 	if !slices.Contains(preferences.StartPages(), page) {
 		return diagnostic.New("startPage.unsupported", "Unknown start page")

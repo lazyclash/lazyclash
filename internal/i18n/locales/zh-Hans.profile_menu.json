@@ -46,6 +46,6 @@
   "profile_settings.limit": "最多 %d 个字符",
   "profile_settings.nameRequired": "必填 · 最多 %d 字",
   "profile_settings.agentRule": "留空使用默认值",
-  "profile_settings.agentHelp": "仅对这条远程订阅生效。留空使用「设置 → 订阅下载」中的默认 User-Agent。",
+  "profile_settings.agentHelp": "仅对这条远程订阅生效。留空使用「设置 → 通用设置 → 高级设置 → 订阅下载」中的默认 User-Agent。",
   "profile_settings.proxyHelp": "开启后只通过本机 Mihomo 更新。\n关闭时先直连，连接失败时可能通过 Mihomo 重试。"
 }

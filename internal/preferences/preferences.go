@@ -23,6 +23,11 @@ const (
 	ThemeAuto  = "auto"
 )
 
+const (
+	IconsBasic = "basic"
+	IconsNerd  = "nerd"
+)
+
 const StartPageOverview = "overview"
 
 const (
@@ -79,6 +84,7 @@ type Values struct {
 	HasRun          bool
 	Language        string         `json:",omitempty"`
 	Theme           string         `json:",omitempty"`
+	IconStyle       string         `json:",omitempty"`
 	StartPage       string         `json:",omitempty"`
 	Editor          string         `json:",omitempty"`
 	Client          ClientSettings `json:",omitzero"`
@@ -87,7 +93,7 @@ type Values struct {
 }
 
 func defaults() Values {
-	return Values{Network: download.Config{Method: download.MethodDirect}, Theme: ThemeDark, StartPage: StartPageOverview}
+	return Values{Network: download.Config{Method: download.MethodDirect}, Theme: ThemeDark, IconStyle: IconsBasic, StartPage: StartPageOverview}
 }
 
 // ReadAppearance reads only display preferences so help and About work without
@@ -121,6 +127,9 @@ func Read(dir string) (Values, []byte, error) {
 	}
 	if !ValidTheme(p.Theme) {
 		p.Theme = ThemeDark
+	}
+	if !ValidIconStyle(p.IconStyle) {
+		p.IconStyle = IconsBasic
 	}
 	if !slices.Contains(StartPages(), p.StartPage) {
 		p.StartPage = StartPageOverview
@@ -191,6 +200,10 @@ func Edit(ctx context.Context, home, dir string, edit func(*Values) error) error
 		return err
 	}
 	return write(dir, p, old)
+}
+
+func ValidIconStyle(style string) bool {
+	return style == IconsBasic || style == IconsNerd
 }
 
 func ValidTheme(theme string) bool {

@@ -196,7 +196,7 @@
   "logs.level_info": "Info",
   "logs.level_warn": "Warn",
   "logs.level_error": "Error",
-  "logs.latest": "Latest ↓",
+  "logs.latest": "Latest",
   "logs.new_count": "%d new",
   "logs.clear": "Clear",
   "logs.clear_hint": "Ctrl+L Clear all local logs",

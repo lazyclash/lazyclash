@@ -116,6 +116,33 @@ func TestThemePreferenceDefaultsAndPersists(t *testing.T) {
 	}
 }
 
+func TestIconStylePreferenceDefaultsAndPersists(t *testing.T) {
+	a, _ := testApp(t)
+	path := filepath.Join(a.SettingsDir, "settings.json")
+	for _, raw := range []string{`{"Language":"zh-Hans"}`, `{"Language":"zh-Hans","IconStyle":"unknown"}`, `{"Language":"zh-Hans","IconStyle":"auto"}`} {
+		write(t, path, []byte(raw))
+		prefs, err := a.ReadPreferences(t.Context())
+		if err != nil || prefs.IconStyle != preferences.IconsBasic || string(read(t, path)) != raw {
+			t.Fatalf("reading %s: prefs=%+v err=%v", raw, prefs, err)
+		}
+	}
+	for _, style := range []string{preferences.IconsNerd, preferences.IconsBasic} {
+		if err := a.SaveIconStylePreference(t.Context(), style); err != nil {
+			t.Fatal(err)
+		}
+		prefs, err := a.ReadPreferences(t.Context())
+		if err != nil || prefs.IconStyle != style || prefs.Language != "zh-Hans" {
+			t.Fatalf("saved %s: prefs=%+v err=%v", style, prefs, err)
+		}
+	}
+	before := string(read(t, path))
+	for _, invalid := range []string{"", "auto", "unknown"} {
+		if err := a.SaveIconStylePreference(t.Context(), invalid); err == nil || string(read(t, path)) != before {
+			t.Fatalf("invalid style %q was saved", invalid)
+		}
+	}
+}
+
 func TestStartPagePreferenceDefaultsAndPersists(t *testing.T) {
 	a, _ := testApp(t)
 	path := filepath.Join(a.SettingsDir, "settings.json")
