@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const proxyProviderJSON = `{"name":"fixture","type":"Proxy","vehicleType":"HTTP","proxies":[{"name":" private-node-secret /?# ","type":"Shadowsocks","udp":true,"history":[{"time":"2026-11-06T01:00:00Z","delay":41}],"server":"private-proxy-server","password":"private-proxy-password"},{"name":"private-node-secret-2","type":"Socks5"}],"updatedAt":"2026-11-06T00:00:00Z"}`
+const proxyProviderJSON = `{"name":"fixture","type":"Proxy","vehicleType":"HTTP","proxies":[{"name":" private-node-secret /?# ","type":"Shadowsocks","udp":true,"history":[{"time":"2026-11-06T01:00:00Z","delay":41}],"server":"private-proxy-server","password":"private-proxy-password"},{"name":"private-node-secret-2","type":"Socks5"}],"updatedAt":"2026-11-06T00:00:00Z","subscriptionInfo":{"Upload":1234,"Download":5678,"Total":100000,"Expire":2218532293}}`
 
 func TestProxyProvidersReadOnlyMetadataAndStableOrder(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +42,9 @@ func TestProxyProvidersReadOnlyMetadataAndStableOrder(t *testing.T) {
 	}
 	if len(providers[0].Proxies) != 0 || len(providers[1].Proxies) != 2 {
 		t.Fatalf("unusable nodes affected the provider directory: %+v", providers)
+	}
+	if info := providers[1].SubscriptionInfo; info == nil || info.Upload != 1234 || info.Download != 5678 || info.Total != 100000 || info.Expire != 2218532293 {
+		t.Fatalf("subscription info was not preserved: %+v", info)
 	}
 	node := providers[1].Proxies[0]
 	if node.Name != " private-node-secret /?# " || node.Type != "Shadowsocks" || !node.UDP || len(node.History) != 1 || node.History[0].Delay != 41 {

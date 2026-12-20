@@ -15,12 +15,22 @@ import (
 // ProxyProvider is an observation of a loaded source. Proxies contains display
 // metadata for the runtime directory and is omitted from provider summaries.
 type ProxyProvider struct {
-	Name        string    `json:"name"`
-	Type        string    `json:"type"`
-	VehicleType string    `json:"vehicleType"`
-	ProxyCount  int       `json:"proxyCount"`
-	UpdatedAt   time.Time `json:"updatedAt"`
-	Proxies     []Proxy   `json:"-"`
+	Name             string            `json:"name"`
+	Type             string            `json:"type"`
+	VehicleType      string            `json:"vehicleType"`
+	ProxyCount       int               `json:"proxyCount"`
+	UpdatedAt        time.Time         `json:"updatedAt"`
+	SubscriptionInfo *SubscriptionInfo `json:"subscriptionInfo,omitempty"`
+	Proxies          []Proxy           `json:"-"`
+}
+
+// SubscriptionInfo is parsed by Mihomo from the subscription-userinfo
+// response header returned by an HTTP proxy provider.
+type SubscriptionInfo struct {
+	Upload   int64 `json:"Upload"`
+	Download int64 `json:"Download"`
+	Total    int64 `json:"Total"`
+	Expire   int64 `json:"Expire"`
 }
 
 // ProxyProviderUpdatedAt is a fallback for cores whose members omit an adapter ID.
@@ -55,11 +65,12 @@ func (c Client) ProxyProviders(ctx context.Context) ([]ProxyProvider, error) {
 		return nil, invalid
 	}
 	var entries map[string]*struct {
-		Name        *string         `json:"name"`
-		Type        *string         `json:"type"`
-		VehicleType *string         `json:"vehicleType"`
-		Proxies     json.RawMessage `json:"proxies"`
-		UpdatedAt   *time.Time      `json:"updatedAt"`
+		Name             *string           `json:"name"`
+		Type             *string           `json:"type"`
+		VehicleType      *string           `json:"vehicleType"`
+		Proxies          json.RawMessage   `json:"proxies"`
+		UpdatedAt        *time.Time        `json:"updatedAt"`
+		SubscriptionInfo *SubscriptionInfo `json:"subscriptionInfo"`
 	}
 	if json.Unmarshal(response.Providers, &entries) != nil {
 		return nil, invalid
@@ -79,7 +90,7 @@ func (c Client) ProxyProviders(ctx context.Context) ([]ProxyProvider, error) {
 		}
 		provider := ProxyProvider{
 			Name: name, Type: *entry.Type, VehicleType: *entry.VehicleType,
-			ProxyCount: len(proxies), UpdatedAt: updated,
+			ProxyCount: len(proxies), UpdatedAt: updated, SubscriptionInfo: entry.SubscriptionInfo,
 		}
 		for _, raw := range proxies {
 			var proxy Proxy
