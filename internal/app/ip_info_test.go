@@ -44,7 +44,7 @@ func TestLookupIPInfoUsesConfirmedProxyAndCredentials(t *testing.T) {
 	proxy := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		connects.Add(1)
 		want := "Basic " + base64.StdEncoding.EncodeToString([]byte(user.Username+":"+user.Password))
-		if r.Method != "CONNECT" || r.Host != "ipwho.is:443" || r.Header.Get("Proxy-Authorization") != want || r.Header.Get("Authorization") != "" {
+		if r.Method != "CONNECT" || (r.Host != "my.ippure.com:443" && r.Host != "ipwho.is:443") || r.Header.Get("Proxy-Authorization") != want || r.Header.Get("Authorization") != "" {
 			t.Error("unexpected tunnel destination or credentials")
 		}
 		w.WriteHeader(http.StatusProxyAuthRequired)
@@ -69,13 +69,13 @@ func TestLookupIPInfoUsesConfirmedProxyAndCredentials(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), user.Password) {
 			t.Fatalf("%s returned success or exposed proxy credentials", state)
 		}
-		if c := connects.Load(); (state == "ready" && c != 1) || (state != "ready" && c != 0) {
+		if c := connects.Load(); (state == "ready" && c != 2) || (state != "ready" && c != 0) {
 			t.Fatalf("%s issued %d CONNECT requests", state, c)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := a.LookupIPInfo(ctx); !errors.Is(err, context.Canceled) || connects.Load() != 1 {
+	if _, err := a.LookupIPInfo(ctx); !errors.Is(err, context.Canceled) || connects.Load() != 2 {
 		t.Fatal("cancelled lookup reached the proxy or lost cancellation", err)
 	}
 }
