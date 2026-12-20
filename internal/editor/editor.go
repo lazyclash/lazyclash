@@ -37,21 +37,40 @@ func Validate(setting string) error {
 	return err
 }
 
-// Command does not run a shell, expand variables or interpret operators.
-func Command(ctx context.Context, preference, path string) (*exec.Cmd, error) {
+// resolve returns the parsed command and the spelling that selected it. The
+// latter is useful when presenting automatic selection to the user. Keep the
+// spelling from the environment instead of exposing the absolute path used to
+// start the process.
+func resolve(preference string) (string, []string, error) {
 	if preference != "" {
 		args, err := arguments(preference)
-		if err != nil {
-			return nil, err
-		}
-		return exec.CommandContext(ctx, args[0], append(args[1:], path)...), nil
+		return strings.TrimSpace(preference), args, err
 	}
-	for _, candidate := range []string{os.Getenv("VISUAL"), os.Getenv("EDITOR"), "nano", "vi"} {
-		if option := strings.TrimSpace(candidate); option != "" {
-			if args, err := arguments(option); err == nil {
-				return exec.CommandContext(ctx, args[0], append(args[1:], path)...), nil
-			}
+	for _, candidate := range []string{os.Getenv("VISUAL"), os.Getenv("EDITOR"), "nano", "vi", "nvim", "vim"} {
+		option := strings.TrimSpace(candidate)
+		if option == "" {
+			continue
+		}
+		if args, err := arguments(option); err == nil {
+			return option, args, nil
 		}
 	}
-	return nil, diagnostic.New("editor.none", "No editor found. Set a command in Settings → General → External Editor.")
+	return "", nil, diagnostic.New("editor.none", "No editor found. Set a command in Settings → General → External Editor.")
+}
+
+// Effective returns the command spelling that will be used for an editor
+// preference. An empty preference follows VISUAL, EDITOR, nano, vi, nvim and
+// vim.
+func Effective(preference string) (string, error) {
+	command, _, err := resolve(preference)
+	return command, err
+}
+
+// Command does not run a shell, expand variables or interpret operators.
+func Command(ctx context.Context, preference, path string) (*exec.Cmd, error) {
+	_, args, err := resolve(preference)
+	if err != nil {
+		return nil, err
+	}
+	return exec.CommandContext(ctx, args[0], append(args[1:], path)...), nil
 }
