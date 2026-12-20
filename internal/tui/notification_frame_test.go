@@ -41,7 +41,7 @@ func TestActionableWarningPersistsAfterItsCardBecomesVisible(t *testing.T) {
 	}
 }
 
-func TestConnectionInspectorHidesGlobalFeedbackAndPausesQuietRecords(t *testing.T) {
+func TestConnectionInspectorKeepsGlobalFeedbackAboveIt(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	failure := publishNotice(&m, "independent-operation", "error", "Independent failure")
 	m.prepareNotification("settings.saved", "Save")
@@ -52,16 +52,16 @@ func TestConnectionInspectorHidesGlobalFeedbackAndPausesQuietRecords(t *testing.
 		t.Fatal("fixture requires a quiet confirmation with an active timer")
 	}
 	m, _ = update(m, key("x"))
-	if m.connections.detail == nil || len(m.notification.overlays) != 0 || strings.Contains(ansi.Strip(m.screen), "Independent failure") {
-		t.Fatal("global toast remained behind the connection inspector")
+	if m.connections.detail == nil || len(m.notification.overlays) == 0 || !strings.Contains(ansi.Strip(m.screen), "Independent failure") {
+		t.Fatal("global toast was hidden behind the connection inspector")
 	}
-	if !noticeByID(t, m, saved.ID).started.IsZero() {
-		t.Fatal("the hidden quiet confirmation consumed its deadline")
+	if noticeByID(t, m, saved.ID).started != saved.started {
+		t.Fatal("the inspector paused or restarted the quiet confirmation")
 	}
 	m, _ = update(m, notificationExpiredMsg{id: saved.ID, generation: saved.generation})
 	m, _ = update(m, special(tea.KeyEscape))
-	if len(m.notification.overlays) == 0 || noticeByID(t, m, failure).Kind != "error" || noticeByID(t, m, saved.ID).started.IsZero() {
-		t.Fatal("closing the inspector did not restore feedback and resume its deadline")
+	if len(m.notification.overlays) == 0 || noticeByID(t, m, failure).Kind != "error" || len(m.notification.items) != 1 {
+		t.Fatal("closing the inspector lost the error or replayed the expired confirmation")
 	}
 }
 
@@ -86,8 +86,8 @@ func TestSmallNotificationPanelOnlyActivatesItsVisibleControl(t *testing.T) {
 			var p notificationPanel
 			p.show(detailID)
 			locale := i18n.New(i18n.English)
-			p.render(items, 80, 24, locale)
-			_, targets := p.render(items, size[0], size[1], locale)
+			p.render(items, 80, 24, dashboardOptions{Locale: locale})
+			_, targets := p.render(items, size[0], size[1], dashboardOptions{Locale: locale})
 			if len(targets) != 1 || targets[0].ID != "notification.panel.close" {
 				t.Fatalf("%v: expected only the panel close button", size)
 			}

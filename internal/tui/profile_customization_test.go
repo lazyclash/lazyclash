@@ -162,17 +162,6 @@ func acceptCustomizationFixture(t *testing.T, m Model, cmd tea.Cmd) Model {
 	return m
 }
 
-func clickCustomizationRow(t *testing.T, m Model, action string) (Model, tea.Cmd) {
-	t.Helper()
-	for index, item := range m.customizationRows() {
-		if item.action == action {
-			return click(m, findTarget(t, m, customizationAction(index)))
-		}
-	}
-	t.Fatalf("action %q missing on page %q", action, m.profileDialogs.customization.Page.Name)
-	return m, nil
-}
-
 func chooseWorkspaceEditor(t *testing.T, m Model, editor string) (Model, tea.Cmd) {
 	t.Helper()
 	if m.profileDialogs.customization.PreviewKind() != editor {

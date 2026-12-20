@@ -40,13 +40,13 @@ func TestOverviewMemberSwitch(t *testing.T) {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
 			if !m.menu.SelectOpen(overview.RouteMemberID) || m.menu.SelectedItem().ID != "AUTO" || !m.menu.SelectedItem().Checked ||
-				m.inputCursor() == nil || !strings.Contains(ansi.Strip(m.screen), "42ms") {
+				m.inputCursor() == nil || !slices.Contains(strings.Fields(ansi.Strip(m.screen)), "42") {
 				t.Fatalf("missing checked member, search field or latency:\n%s", ansi.Strip(m.screen))
 			}
 			for _, letter := range []string{"j", "p"} {
 				m, _ = update(m, key(letter))
 			}
-			if len(m.menu.Items()) != 1 || m.menu.SelectedItem().ID != "JP 01" || m.menu.SelectedItem().Suffix != "81ms" ||
+			if len(m.menu.Items()) != 1 || m.menu.SelectedItem().ID != "JP 01" || m.menu.SelectedItem().Suffix != "81" ||
 				m.busy || b.selections != 0 || b.tests != 0 || b.modes != 0 {
 				t.Fatalf("filter started an operation or lost the matching member: %+v", m.menu.Items())
 			}

@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -519,7 +520,7 @@ func TestConnectionsToolbarRedesignFallbackGeometryStaysStableWhileSorting(t *te
 					m.connections.search.SetValue(query)
 					search := connectionToolbarRedesignTarget(t, m.connectionFilterBar(fixture.width), "conn.search")
 					if search.X != baseline.X || search.Y != baseline.Y || search.W != baseline.W || search.InputWidth != baseline.InputWidth || m.connectionToolbarRows(fixture.width) != rows {
-						t.Fatalf("sort=%s query=%q moved/resized the fallback editor or toolbar: baseline=%+v/%d rows got=%+v/%d rows", order.Label(false, i18n.Localizer{}), query, baseline, rows, search, m.connectionToolbarRows(fixture.width))
+						t.Fatalf("sort=%s query=%q moved/resized the fallback editor or toolbar: baseline=%+v/%d rows got=%+v/%d rows", order.Label(false, i18n.Localizer{}, components.BasicIcons), query, baseline, rows, search, m.connectionToolbarRows(fixture.width))
 					}
 				}
 			}

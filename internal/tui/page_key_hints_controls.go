@@ -186,12 +186,20 @@ func (m *Model) settingsContextHelp() string {
 		label = "settings.chooseLanguage"
 	case "settings.startPage":
 		label = "settings.chooseStartPage"
+	case "settings.iconStyle":
+		label = "settings.chooseIconStyle"
 	case "settings.theme":
 		label = "settings.chooseTheme"
 	case settingspage.AboutID:
 		label = "about.title"
+	case settingspage.AdvancedID:
+		label = settingspage.AdvancedID
 	case "editor.configure":
 		label = "settings.editEditor"
+	case settingspage.AllowLANToggleID:
+		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr("settings.allowLAN")))
+	case settingspage.ExternalControlToggleID:
+		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr("settings.externalControl")))
 	case "settings.ipv6", "settings.tcpConcurrent", "settings.storeFakeIP", "settings.unifiedDelay", "settings.etagSupport":
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
 	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader":

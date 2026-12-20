@@ -24,7 +24,7 @@ func (m *Model) installSelect(id string) components.Select {
 			items = append(items, components.MenuItem{ID: method, Label: m.tr("wizard.method." + method)})
 		}
 		items = append(items, components.MenuItem{ID: "configure", Command: true, Label: m.tr("dashboard.setup.configureMethod")})
-		return components.Select{Value: m.inlineDownloadRoute().Method, Items: items, Layout: components.SelectField}
+		return components.Select{Icons: m.icons(), Value: m.inlineDownloadRoute().Method, Items: items, Layout: components.SelectField}
 	}
 	value := "stable"
 	if w.localMode {
@@ -36,7 +36,7 @@ func (m *Model) installSelect(id string) components.Select {
 	if w.updateCheck.LatestVersion != "" {
 		stable = m.tr("dashboard.setup.stableRelease", layout.Clean(w.updateCheck.LatestVersion))
 	}
-	return components.Select{Value: value, Layout: components.SelectField, Items: []components.MenuItem{
+	return components.Select{Icons: m.icons(), Value: value, Layout: components.SelectField, Items: []components.MenuItem{
 		{ID: "stable", Label: stable},
 		{ID: "specific", Label: m.tr("dashboard.setup.pinned")},
 		{ID: "local", Label: m.tr("dashboard.setup.file")},
@@ -108,6 +108,11 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions, title string)
 	if !o.StateUnavailable && !o.Snapshot.Installed && o.CoreAction == "" {
 		state = "○ " + m.tr("dashboard.status.notInstalled")
 	}
+	// Keep the card and shoreline fixed while resolving and preflighting.
+	preparing := m.busy && (m.job == "resolve" || m.job == "prepare")
+	if preparing && d.floating() {
+		state, color = m.spinner.View()+" "+layout.Clean(m.message), theme.Muted
+	}
 	heading := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.PageTitleForeground, theme.Panel, o.Dim)
 	status := theme.Render(state, color, theme.Panel, o.Dim)
 	d.Lines = append(d.Lines, layout.Pair(heading, status, d.width))
@@ -159,7 +164,7 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions, title string)
 			d.control("resolve", m.tr("wizard.version.check_again"))
 		}
 	}
-	if m.busy && (m.job == "resolve" || m.job == "prepare") {
+	if preparing && !d.floating() {
 		d.line(m.spinner.View()+" "+layout.Clean(m.message), theme.Muted)
 	}
 	if w.err != "" && w.failedKind != "install-check" {

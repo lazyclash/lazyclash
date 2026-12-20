@@ -78,7 +78,7 @@ func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 		card := findTarget(t, m, "node."+tc.index)
 		delay := findTarget(t, m, "proxies.delay."+tc.index)
 		meta := screen.CellAt(card.X+2, delay.Anchor().Y+1)
-		value := screen.CellAt(delay.X+delay.W-3-len("ms")-1, delay.Anchor().Y)
+		value := screen.CellAt(delay.X+delay.W-3, delay.Anchor().Y)
 		if meta.Content != tc.protocol || value.Content != tc.lastDigit {
 			t.Fatalf("node %s: expected protocol and latency cells, got %q and %q", tc.index, meta.Content, value.Content)
 		}
@@ -245,8 +245,18 @@ func TestLightThemeOutlinesFloatingProviderDialog(t *testing.T) {
 				m.theme = theme
 				m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
 				after := ansi.Strip(m.View().Content)
-				if m.providerSurface().Bounds != bounds || !slices.Equal(m.providers.Controls(), controls) {
+				if m.providerSurface().Bounds != bounds {
 					t.Fatal("changing the theme moved the dialog or its controls")
+				}
+				afterControls := m.providers.Controls()
+				if len(afterControls) != len(controls) {
+					t.Fatal("changing the theme changed the dialog controls")
+				}
+				for index, beforeControl := range controls {
+					afterControl := afterControls[index]
+					if afterControl != beforeControl {
+						t.Fatalf("changing the theme changed control %q", beforeControl.ID)
+					}
 				}
 				if !size.floating {
 					if bounds.W != m.width || bounds.H != m.height-1 || before != after {

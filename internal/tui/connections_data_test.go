@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 )
 
@@ -65,7 +66,7 @@ func TestConnectionSortModesHaveStableIdentityTies(t *testing.T) {
 		{connections.ByRule, "acbd", "bcad"},
 	}
 	for _, test := range tests {
-		t.Run(test.order.Label(false, i18n.Localizer{}), func(t *testing.T) {
+		t.Run(test.order.Label(false, i18n.Localizer{}, components.BasicIcons), func(t *testing.T) {
 			m.connections.sort = test.order
 			for i, want := range []string{test.first, test.reversed} {
 				m.connections.sortReversed = i == 1

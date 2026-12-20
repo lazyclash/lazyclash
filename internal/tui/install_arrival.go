@@ -34,6 +34,8 @@ type installArrival struct {
 	returning bool // The intro was seen, but first installation is still pending.
 	start     time.Time
 	elapsed   time.Duration
+	panelX    int
+	panel     string // The live form without the reflection beside it, only during the rise.
 }
 
 type arrivalTick struct{ start, now time.Time }
@@ -237,13 +239,14 @@ func (m *Model) arrivalScreen() string {
 			return m.screen
 		}
 		depth := len(frame.water)
-		rows := strings.Split(m.screen, "\n")
+		rows := make([]string, len(frame.lines)+depth)
+		copy(rows, frame.lines)
+		copy(rows[len(frame.lines):], frame.water)
 		// The footer appears on the exact tick that enables activation.
 		visible := min(depth-1, arrivalCells(a.elapsed, a.duration(), depth))
-		// Cover the lake from below with a prefix of the real panel.
-		panelTop := len(frame.lines)
-		copy(rows[len(rows)-visible:], rows[panelTop:])
-		copy(rows[panelTop:len(rows)-visible], frame.water)
+		if visible > 0 {
+			layout.PutRows(rows, a.panelX, len(rows)-visible, a.panel, m.width)
+		}
 		return strings.Join(rows, "\n")
 	case arrivalNavigation:
 		o := m.dashboardOptions()

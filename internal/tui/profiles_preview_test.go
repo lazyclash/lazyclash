@@ -2,8 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,54 +74,5 @@ func TestProfileFormsShowOnlyResizeNoticeWhenTooShort(t *testing.T) {
 				t.Fatalf("resize notice exposed dashboard content or actions: %q, %+v", ansi.Strip(view), hits)
 			}
 		})
-	}
-}
-
-func TestExportProfilesViews(t *testing.T) {
-	dir := os.Getenv("LAZYCLASH_PROFILES_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("set LAZYCLASH_PROFILES_PREVIEW_DIR to export synthetic Profiles views")
-	}
-	if !filepath.IsAbs(dir) {
-		t.Fatal("preview directory must be absolute")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}} {
-		for _, detail := range []bool{false, true} {
-			m := profilesPreview(detail)
-			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			name := fmt.Sprintf("profiles-%dx%d-details-%v.ansi", size[0], size[1], detail)
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(m.View().Content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for _, index := range []int{0, 1, 2} {
-			m := profilesPreview(false)
-			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			m.openProfileMenuForCard(index)
-			m.layout()
-			name := fmt.Sprintf("profiles-menu-%dx%d-card-%d.ansi", size[0], size[1], index)
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(m.View().Content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	for _, size := range [][2]int{{80, 24}, {40, 16}, {24, 7}} {
-		m := profilesPreview(false)
-		m.openForm()
-		m.input.SetValue("~/configs/con")
-		m.paths = pathCompletion{active: true, query: m.input.Value(), index: 1, matches: []pathMatch{
-			{path: "~/configs/config folder/", label: "config folder/", directory: true},
-			{path: "~/configs/config.yaml", label: "config.yaml"},
-			{path: "~/configs/config.yml", label: "config.yml"},
-		}}
-		m.width, m.height = size[0], size[1]
-		m.layout()
-		name := fmt.Sprintf("profiles-import-%dx%d.ansi", size[0], size[1])
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(m.View().Content), 0o600); err != nil {
-			t.Fatal(err)
-		}
 	}
 }

@@ -27,6 +27,7 @@ func (m *Model) profileView() profilepage.View {
 		focus = m.focus // The live input always shows its cursor.
 	}
 	return profilepage.View{
+		Icons: m.icons(),
 		Model: &m.profilesUI, Snapshot: m.snapshot, Locale: m.locale,
 		Focus: focus, Hover: m.hover, Spinner: m.spinner.View(),
 		Height: m.height, ViewportHeight: viewport.height, BodyWidth: viewport.width,

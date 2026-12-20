@@ -4,7 +4,26 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+func TestUsageProgressColorMatchesQuotaThresholds(t *testing.T) {
+	for _, tc := range []struct {
+		used, total uint64
+		want        string
+	}{
+		{25, 100, theme.Success},
+		{80, 100, theme.Warning},
+		{95, 100, theme.Error},
+		{101, 100, theme.Error},
+		{1, 0, theme.Success},
+	} {
+		if got := UsageProgressColor(tc.used, tc.total); got != tc.want {
+			t.Fatalf("UsageProgressColor(%d, %d) = %q, want %q", tc.used, tc.total, got, tc.want)
+		}
+	}
+}
 
 func TestCropName(t *testing.T) {
 	for _, tc := range []struct {

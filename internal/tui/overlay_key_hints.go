@@ -89,7 +89,7 @@ func (m *Model) portsContextHelp() string {
 		if m.ports.kind == "system" || m.ports.kind == "bypass" && m.ports.step != "edit" || m.ports.kind == "tun" && !m.canConfigureTUN() {
 			label = m.tr("profiles.close")
 		}
-	case "terminal.default", "tun.policy", "ports.private", controlEnabledID, allowLANID, coreEnabledID:
+	case "terminal.default", "ports.private", controlEnabledID, allowLANID, coreEnabledID:
 		label = m.tr("network.tunConfig.toggle")
 	case randomSecretID:
 		label = m.tr("access.generateSecret")
@@ -110,8 +110,6 @@ func (m *Model) portsContextHelp() string {
 		label = m.tr(m.ports.focus)
 	case "tun.revoke":
 		label = m.tr("tun.revoke")
-	case "tun.save":
-		label = m.tr("profile_settings.save")
 	case "ports.apply":
 		label = m.tr(m.ports.applyLabel())
 	case "ports.retry":

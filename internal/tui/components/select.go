@@ -13,6 +13,7 @@ import (
 // Select is a single-choice field. Its trigger and popup use the same
 // options, value and cell widths. Menu owns the transient navigation.
 type Select struct {
+	Icons       Icons
 	Items       []MenuItem
 	Value       string
 	Placeholder string
@@ -32,10 +33,12 @@ const (
 	SelectColumn                      // Use a shared trigger width for a column of settings.
 )
 
-const (
-	SelectGutter       = 2
-	SelectOptionGutter = 6 // Two frame cells, cursor, check and two spaces.
-)
+const SelectGutter = 2
+
+// SelectOptionGutter includes the frame, cursor, two gaps and the check slot.
+func (icons Icons) SelectOptionGutter() int {
+	return 5 + icons.SlotWidth(IconCheck)
+}
 
 func (d Select) Label() string {
 	for _, item := range d.Items {
@@ -74,7 +77,7 @@ func (d Select) longestLabelWidth() int {
 
 // CompactWidth measures the complete trigger, including its focus gutter.
 func (d Select) CompactWidth() int {
-	return min(48+SelectGutter, d.longestLabelWidth()+SelectOptionGutter)
+	return min(48+SelectGutter, d.longestLabelWidth()+d.Icons.SelectOptionGutter())
 }
 
 func (d Select) Render(id string, o ButtonOptions, expanded bool, width int) (string, layout.Region) {
@@ -89,12 +92,12 @@ func (d Select) Render(id string, o ButtonOptions, expanded bool, width int) (st
 	var hoverInset uint8
 	switch d.Layout {
 	case SelectInline:
-		value = d.inline(o, arrow, width)
+		value = d.inline(o, d.Icons.SelectSlot(arrow), width)
 	case SelectField:
 		if width <= 0 {
-			width = min(48, d.longestLabelWidth()+SelectOptionGutter)
+			width = min(48, d.longestLabelWidth()+d.Icons.SelectOptionGutter())
 		}
-		value = d.renderField(o, arrow, width)
+		value = d.renderField(o, d.Icons.SelectGlyph(arrow), width)
 	default:
 		total := width
 		if total <= 0 {
@@ -111,7 +114,7 @@ func (d Select) Render(id string, o ButtonOptions, expanded bool, width int) (st
 			o.Focused = false
 			total -= SelectGutter
 		}
-		value += d.renderField(o, arrow, total)
+		value += d.renderField(o, d.Icons.SelectGlyph(arrow), total)
 	}
 	if o.Disabled || o.Busy {
 		return value, layout.Region{}
@@ -120,11 +123,15 @@ func (d Select) Render(id string, o ButtonOptions, expanded bool, width int) (st
 }
 
 func (d Select) inline(o ButtonOptions, arrow string, width int) string {
+	arrow = fitSelectArrow(d.Icons, arrow, width)
 	label := d.Label()
+	arrowWidth := ansi.StringWidth(arrow)
 	if width <= 0 {
-		width = ansi.StringWidth(label) + SelectGutter + 2
+		width = ansi.StringWidth(label) + SelectGutter + 1 + arrowWidth
+	} else if width < arrowWidth {
+		arrow, arrowWidth = ansi.Truncate(arrow, width, ""), width
 	}
-	gutter := min(SelectGutter, width-1)
+	gutter := min(SelectGutter, width-arrowWidth)
 	if o.Compact {
 		gutter = 0 // The parent supplies the focus gutter between adjacent controls.
 	}
@@ -137,20 +144,27 @@ func (d Select) inline(o ButtonOptions, arrow string, width int) string {
 	if o.Disabled || o.Busy {
 		ink, icon = theme.Disabled, theme.Disabled
 	}
-	if room := width - gutter - 2; room > 0 {
+	if room := width - gutter - 1 - arrowWidth; room > 0 {
 		text := lipgloss.NewStyle().Bold(o.Bold || o.Focused || o.Hovered).Render(layout.Crop(label, room))
 		line += theme.Render(text+" ", ink, o.Surface, o.Dim)
 	}
 	return line + theme.Render(arrow, icon, o.Surface, o.Dim)
 }
 
-// Keep the arrow in the penultimate cell. Use the same label inset for
-// the collapsed trigger, the popup's current value and its option rows.
+// Keep the label inset stable while the arrow follows the field's right edge.
 func (d Select) fieldInset(width int) int {
-	return min(1+optionLeading(width-2), max(1, width-3-ansi.StringWidth(d.Label())))
+	return min(2+optionGap(width-2), max(1, width-3-ansi.StringWidth(d.Label())))
+}
+
+func (d Select) fieldRightInset() int {
+	if d.Icons == NerdIcons {
+		return 1
+	}
+	return 0
 }
 
 func (d Select) renderField(o ButtonOptions, arrow string, width int) string {
+	arrow = fitSelectArrow(d.Icons, arrow, width)
 	inactive := o.Disabled || o.Busy
 	surface := theme.SelectSurface(o.Surface, o.Hovered, inactive)
 	ink, icon := theme.Foreground, theme.Accent
@@ -179,20 +193,50 @@ func (d Select) renderField(o ButtonOptions, arrow string, width int) string {
 			left, right = "["+left, "]"
 		}
 	}
-	arrow = theme.Render(arrow, icon, surface, o.Dim)
-	line := arrow
+	if !o.Plain && width >= 3 {
+		right = strings.Repeat(" ", d.fieldRightInset())
+	}
+	styledArrow := theme.Render(arrow, icon, surface, o.Dim)
+	line := styledArrow
 	if width >= 4 {
-		line = layout.Pad(left, inset) + layout.Pad(label, width-inset-3) + " " + arrow + right
+		line = layout.Pad(left, inset) + layout.Pad(label, width-inset-2-ansi.StringWidth(right)) + " " + styledArrow + right
 	} else if width == 3 {
-		line = left + arrow + right
+		if right == "" {
+			if ansi.StringWidth(arrow) == 2 {
+				line = left + styledArrow
+			} else {
+				line = left + " " + styledArrow
+			}
+		} else {
+			arrow = fitSelectArrow(d.Icons, arrow, 1)
+			line = left + theme.Render(arrow, icon, surface, o.Dim) + right
+		}
 	} else if width == 2 {
-		line = left + arrow
+		arrow = fitSelectArrow(d.Icons, arrow, 1)
+		line = left + theme.Render(arrow, icon, surface, o.Dim)
 	}
 	return theme.Render(line, ink, surface, o.Dim)
 }
 
+// Keep a select marker inside compressed fields. A wider marker can fall back
+// to its basic one-cell form when a narrow field cannot hold it.
+func fitSelectArrow(icons Icons, arrow string, width int) string {
+	if width <= 0 || ansi.StringWidth(arrow) <= width {
+		return arrow
+	}
+	if icons == NerdIcons {
+		switch arrow {
+		case IconSelectNerdClosed:
+			return IconSelectClosed
+		case IconSelectNerdOpen:
+			return IconSelectOpen
+		}
+	}
+	return layout.Crop(arrow, width)
+}
+
 func (d Select) Show(menu *Menu, anchor layout.Region) {
-	*menu = Menu{open: len(d.Items) > 0, selected: -1, hovered: -1}
+	*menu = Menu{Icons: d.Icons, open: len(d.Items) > 0, selected: -1, hovered: -1}
 	if d.SearchPlaceholder != "" {
 		menu.search = newSelectSearch(d.SearchPlaceholder)
 	}
@@ -230,7 +274,7 @@ func (m Menu) SelectOpen(id string) bool {
 
 func (d Select) popupGeometry(anchor layout.Region, screenWidth int) (x, width, longest int) {
 	longest = d.longestLabelWidth()
-	width = min(screenWidth, longest+SelectOptionGutter)
+	width = min(screenWidth, longest+d.Icons.SelectOptionGutter())
 	if d.SearchPlaceholder != "" {
 		width = min(width, 48+SelectGutter)
 	}
@@ -267,7 +311,11 @@ func (m Menu) joinTrigger(base string, lines []string, above bool, available int
 		return lines, b.Y
 	}
 	inset := m.selector.fieldInset(b.W)
-	label := strings.Repeat(" ", inset-1) + layout.Pad(m.selector.Label(), b.W-inset-3)
+	arrow := m.Icons.SelectGlyph(IconSelectOpen)
+	arrowWidth := ansi.StringWidth(arrow)
+	labelWidth := max(0, b.W-2-arrowWidth)
+	prefixWidth := min(max(0, inset-1), labelWidth)
+	label := strings.Repeat(" ", prefixWidth) + layout.Pad(m.selector.Label(), labelWidth-prefixWidth)
 	// Dense forms may have another field immediately behind the outer edge.
 	// Put the corners on the trigger itself instead of obscuring that field.
 	outer := a.Y - 1
@@ -285,9 +333,12 @@ func (m Menu) joinTrigger(base string, lines []string, above bool, available int
 			left, right = "╰", "╯"
 		}
 	}
+	// The closed trigger uses SelectSurface, which resolves to Raised while a
+	// menu is open. Reuse that surface here so the joined row does not expose a
+	// darker panel behind the value and arrow.
 	field := theme.Render(left, edge, theme.Raised, false) +
-		theme.Render(label, theme.Foreground, theme.Panel, false) +
-		theme.Render(" "+IconSelectOpen, theme.Accent, theme.Panel, false) +
+		theme.Render(label, theme.Foreground, theme.Raised, false) +
+		theme.Render(arrow, theme.Accent, theme.Raised, false) +
 		theme.Render(right, edge, theme.Raised, false)
 	rule := theme.Render("├"+strings.Repeat("─", b.W-2)+"┤", edge, theme.Raised, false)
 	if above {
@@ -323,22 +374,23 @@ func (p *selectDetail) contains(y int) bool {
 	return y >= p.y && y < p.y+len(p.lines)
 }
 
-func optionLeading(inner int) int {
+func optionGap(inner int) int {
 	if inner >= 6 {
-		return 2
+		return 1
 	}
-	return 1
+	return 0
 }
 
-func labelColumns(inner int) int {
-	return max(0, inner-2*optionLeading(inner))
+func (icons Icons) labelColumns(inner int) int {
+	return max(0, inner-1-2*optionGap(inner)-icons.SlotWidth(IconCheck))
 }
 
 // Cap the reserved reading area to about half the menu when there are many
 // choices. A short option needs no reading area, but keeps its list position.
 func (m *Menu) layoutDetail(inner, height, longest int) int {
 	listRows := min(len(m.items), height)
-	if m.selector == nil || longest <= labelColumns(inner) || m.selected < 0 {
+	columns := m.Icons.labelColumns(inner)
+	if m.selector == nil || longest <= columns || m.selected < 0 {
 		m.detail = selectDetail{}
 		return listRows
 	}
@@ -347,7 +399,7 @@ func (m *Menu) layoutDetail(inner, height, longest int) int {
 	listRows = min(listRows, max(1, height/2, height-longestLines-1))
 	item := m.items[m.selected]
 	label := item.Text()
-	if ansi.StringWidth(label) <= labelColumns(inner) {
+	if ansi.StringWidth(label) <= columns {
 		m.detail = selectDetail{}
 		return listRows
 	}
@@ -355,8 +407,8 @@ func (m *Menu) layoutDetail(inner, height, longest int) int {
 		m.detail = selectDetail{id: item.ID}
 	}
 	m.detail.inline = listRows == height
-	if m.detail.inline && labelColumns(inner) >= 2 {
-		width = labelColumns(inner)
+	if m.detail.inline && columns >= 2 {
+		width = columns
 	}
 	lines := strings.Split(ansi.Wrap(label, width, ""), "\n")
 	// With one usable row, page through the full name in the selected row.
@@ -401,7 +453,7 @@ func (p selectDetail) block(inner int, above bool) []string {
 }
 
 // Wrapped options share one highlight, with cursor and checkmark on their first line.
-func SelectOptionRow(item MenuItem, width int, active, hovered bool, line int) string {
+func (icons Icons) SelectOptionRow(item MenuItem, width int, active, hovered bool, line int) string {
 	foreground, background := theme.Foreground, theme.Raised
 	cursor, end := " ", " "
 	label := item.Text()
@@ -421,7 +473,7 @@ func SelectOptionRow(item MenuItem, width int, active, hovered bool, line int) s
 	}
 	if line == 0 {
 		if item.Command {
-			end = "❯"
+			end = icons.Slot(IconDetail)
 		} else if item.Checked {
 			check := theme.Accent
 			if item.DisabledReason != "" {
@@ -429,23 +481,23 @@ func SelectOptionRow(item MenuItem, width int, active, hovered bool, line int) s
 			} else if active || hovered {
 				check = theme.SelectEmphasis
 			}
-			end = theme.Render("✓", check, background, false)
+			end = theme.Render(icons.Slot(IconCheck), check, background, false)
 		}
 	}
-	gap := strings.Repeat(" ", optionLeading(width)-1)
 	var row string
 	switch {
 	case width >= 2:
-		cells := labelColumns(width)
+		gap := strings.Repeat(" ", optionGap(width))
+		cells := icons.labelColumns(width)
 		suffix := layout.Clean(item.Suffix)
 		if n := ansi.StringWidth(suffix); n > 0 && ansi.StringWidth(label)+2+n <= cells {
 			label = layout.Pad(label, cells-n) + suffix
 		}
-		row = cursor + gap + layout.Pad(label, cells) + gap + end
+		row = layout.Pad(cursor+gap+layout.Crop(label, cells), width-ansi.StringWidth(end)) + end
 	case active:
 		row = cursor
 	case item.Checked:
-		row = end
+		row = ansi.Truncate(end, width, "")
 	default:
 		row = layout.Pad(label, width)
 	}

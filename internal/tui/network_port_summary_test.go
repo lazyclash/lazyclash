@@ -87,18 +87,19 @@ func TestControlSummaryUsesSavedActiveProtocolsAtEachWidth(t *testing.T) {
 	for _, tc := range []struct {
 		width  int
 		paused bool
-		want   string
 	}{
-		{120, false, "http://127.0.0.1:9090 · https://[::1]:9443"},
-		{40, false, "HTTP + HTTPS"},
-		{120, true, o.Locale.T("dashboard.status.disabled")},
+		{120, false},
+		{40, false},
+		{120, true},
 	} {
 		settings.ExternalControlPaused = tc.paused
 		card := settingspage.Mihomo(o.settingsView(), tc.width)
-		row := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "settings.externalControl")
-		if !strings.Contains(row, tc.want+" "+"❯") || strings.Contains(row, "panel.example") ||
-			tc.paused && strings.Contains(row, "9443") {
-			t.Fatalf("width %d, paused %t: unexpected external control summary %q", tc.width, tc.paused, row)
+		if !hasAction(card.Targets, "settings.externalControl") || !hasAction(card.Targets, settingspage.ExternalControlToggleID) {
+			t.Fatalf("width %d, paused %t: external control lost gear or switch", tc.width, tc.paused)
+		}
+		toggle := findTarget(t, Model{targets: card.Targets}, settingspage.ExternalControlToggleID)
+		if !toggle.Switch || strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), "panel.example") || strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), "9443") {
+			t.Fatalf("width %d, paused %t: external control row exposed listener details or lost switch", tc.width, tc.paused)
 		}
 	}
 }

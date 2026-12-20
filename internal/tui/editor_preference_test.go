@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +14,13 @@ import (
 )
 
 func TestEditorPreferenceCanBeSetAndReturnedToAutomatic(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "vi"), []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("VISUAL", "vi -f")
+	t.Setenv("EDITOR", "")
 	b := &fakeBackend{}
 	m := ready(b)
 	m.page = "settings"
@@ -20,6 +29,9 @@ func TestEditorPreferenceCanBeSetAndReturnedToAutomatic(t *testing.T) {
 		m, _ = update(m, special(tea.KeyEnter))
 		if m.form != "editor-preference" || m.input.Value() != b.prefs.Editor {
 			t.Fatal("editor form lost current selection")
+		}
+		if m.input.Placeholder != "vi -f" {
+			t.Fatalf("empty editor preference did not show the effective command: %q", m.input.Placeholder)
 		}
 		m.input.SetValue(value)
 		var cmd tea.Cmd

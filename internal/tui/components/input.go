@@ -22,12 +22,14 @@ const (
 // geometry, frame, optional clear action and trailing search controls.
 type InputOptions struct {
 	ID, ClearID, Surface       string
-	ClearGlyph                 string // Defaults to x.
+	Icons                      Icons
+	ClearGlyph                 string // Basic symbol, defaults to IconClear.
 	Width                      int
 	Focused, Hovered, Invalid  bool
 	Disabled                   bool
 	TrailingActiveWhenDisabled bool // A read-only editor can still offer cancellation.
 	Compact                    bool
+	Rounded                    bool // Use a single-line capsule when Compact is enabled.
 	FieldFace, Plain           bool // Single filled row for the overview installation form.
 	ClearFocused, ClearHovered bool
 	Trailing                   layout.Block
@@ -133,15 +135,20 @@ func Input(input textinput.Model, o InputOptions) layout.Block {
 	if clearWidth > 0 {
 		clear := strings.Repeat(" ", clearWidth)
 		if input.Value() != "" && !o.Disabled {
-			glyph := cmp.Or(o.ClearGlyph, "x")
+			glyph := o.Icons.Glyph(cmp.Or(o.ClearGlyph, IconClear))
 			label, color := " "+glyph, theme.Muted
 			if o.ClearFocused {
 				label, color = IconFocus+glyph, theme.Focus
 			} else if o.ClearHovered {
-				color = theme.Foreground
+				color = theme.Accent
 			}
 			clear = theme.Render(label, color, surface, false)
 			hit := layout.Region{ID: o.ClearID, X: 2 + ansi.StringWidth(content), Y: 1, W: clearWidth, H: 1}
+			if o.Icons == NerdIcons {
+				// Start at the glyph instead of the focus marker. The frame
+				// inset or inline separator already provides a blank after it.
+				hit.X++
+			}
 			hit = hit.WithTooltip("navigation.controls.clear")
 			hit.Tooltip.Owner = o.ID
 			targets = append(targets, hit)
@@ -177,6 +184,13 @@ func Input(input textinput.Model, o InputOptions) layout.Block {
 	if o.Compact || o.FieldFace {
 		rows = 1
 		b.Lines = b.Lines[1:2]
+		if o.Rounded && !o.FieldFace && width >= 6 {
+			// Keep the same one-cell inset as the rectangular frame. The
+			// Powerline halves provide a compact rounded edge without adding
+			// rows or changing the editor and clear hit geometry.
+			inside := layout.Pad(" "+content, width-2)
+			b.Lines[0] = capsuleLeft(surface, theme.ModalBackground) + theme.Render(inside, theme.Foreground, surface, false) + capsuleRight(surface, theme.ModalBackground)
+		}
 		if o.FieldFace {
 			left, right := "  ", "  "
 			if o.Plain {

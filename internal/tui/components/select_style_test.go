@@ -70,3 +70,18 @@ func TestSelectKeepsSquareFaceAcrossStates(t *testing.T) {
 		}
 	}
 }
+
+func TestNerdSelectUsesTriangleWithRightInset(t *testing.T) {
+	d := Select{Icons: NerdIcons, Layout: SelectField, Value: "nerd", Items: []MenuItem{{ID: "nerd", Label: "Nerd Fonts"}}}
+	for _, expanded := range []bool{false, true} {
+		face, hit := d.Render("select", ButtonOptions{}, expanded, 18)
+		plain := ansi.Strip(face)
+		arrow := NerdIcons.SelectGlyph(IconSelectClosed)
+		if expanded {
+			arrow = NerdIcons.SelectGlyph(IconSelectOpen)
+		}
+		if hit.W != 18 || ansi.StringWidth(plain) != 18 || !strings.HasSuffix(plain, arrow+" ") {
+			t.Fatalf("expanded=%v: Nerd triangle or right inset moved: %q", expanded, plain)
+		}
+	}
+}

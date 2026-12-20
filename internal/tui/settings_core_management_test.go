@@ -37,7 +37,7 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 			want = append(want,
 				tr("settings.coreVersion")+" Mihomo "+o.Snapshot.Version+" ❯",
 				tr("settings.coreManager")+" "+tr("dashboard.setup.userManager", "systemd"),
-				tr("settings.autostart")+" ██░░░",
+				tr("settings.autostart")+" ██░░",
 				tr("settings.coreStatus")+" ● "+tr("dashboard.status.running")+" ["+tr("dashboard.action.restart")+"]",
 			)
 			if !slices.Equal(rows, want) {

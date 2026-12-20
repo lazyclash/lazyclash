@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"slices"
+
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
@@ -19,11 +22,13 @@ func (m *Model) providerFrame() *providers.Frame {
 	visible := m.providersOpen && !m.listsStale() && m.page == string(kind) && !m.busy && !m.quitting && !m.sidebarOpen &&
 		!m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == "" && !m.notification.panel.open && m.ctx.Err() == nil
 	return &providers.Frame{
+		Icons: m.icons(),
 		Model: &m.providers, Context: m.ctx, Access: providers.AccessFor(m.backend, kind), Locale: m.locale,
 		Source: providers.Source{
 			ListSource: corestatus.ListSourceOf(&m.snapshot), Profile: m.snapshot.Applied, Version: m.snapshot.RunningVersion,
 		},
 		PointerFocus: m.dialogPointer, Focus: m.focus, Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.buttonPlain(),
+		Spinner: m.providerSpinner.View(),
 	}
 }
 
@@ -43,11 +48,24 @@ func (m *Model) openProviders(kind providers.Kind) tea.Cmd {
 func (m *Model) closeProviders() {
 	m.providers.Close()
 	m.providersOpen = false
+	m.providerBatch = providerBatch{}
+	m.providerSpinnerActive = false
+	m.providerSpinnerPending = false
 	m.focus, m.hover = string(m.providers.Kind())+".providers", ""
 }
 
 func (m *Model) applyProviderFrame(frame *providers.Frame, cmd tea.Cmd) tea.Cmd {
 	m.focus, m.hover = frame.Focus, frame.Hover
+	if frame.HasActiveUpdates() {
+		if !m.providerSpinnerActive {
+			m.providerSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
+			m.providerSpinnerActive = true
+			m.providerSpinnerPending = true
+		}
+	} else {
+		m.providerSpinnerActive = false
+		m.providerSpinnerPending = false
+	}
 	if frame.CloseRequested {
 		m.closeProviders()
 	}
@@ -64,6 +82,9 @@ func (m *Model) updateProviders(msg tea.Msg) tea.Cmd {
 	// changed the current core before returning an error or being canceled.
 	cmd := frame.Update(msg)
 	if result, ok := msg.(providers.UpdateResult); ok {
+		if result.Err() == nil && frame.UpdateSucceeded(result.ProviderName()) {
+			m.publishProviderSuccess(result.Kind, result.ProviderName())
+		}
 		if frame.DetachedWarning != nil {
 			n := &m.notification
 			key := "providers.unconfirmed." + string(result.Kind)
@@ -81,14 +102,52 @@ func (m *Model) updateProviders(msg tea.Msg) tea.Cmd {
 				refresh = m.requestCoreRefresh()
 			}
 		}
+		if !frame.HasActiveUpdates() {
+			// The batch has finished. The next update starts a new summary.
+			m.providerBatch = providerBatch{}
+		}
 	}
 	return tea.Batch(refresh, m.applyProviderFrame(frame, cmd))
+}
+
+// providerBatch collects the collections updated by one run of the queue,
+// so a batch produces one summary instead of a notification per collection.
+type providerBatch struct {
+	kind      providers.Kind
+	operation uint64
+	names     []string
+}
+
+func (m *Model) publishProviderSuccess(kind providers.Kind, name string) {
+	n := &m.notification
+	b := &m.providerBatch
+	if b.operation == 0 || b.kind != kind {
+		n.nextOperation++
+		*b = providerBatch{kind: kind, operation: n.nextOperation}
+	}
+	if !slices.Contains(b.names, name) {
+		b.names = append(b.names, name)
+	}
+	message := m.tr("providers.success") + " · " + name
+	if len(b.names) > 1 {
+		message = m.tr("providers.success_count."+string(kind), len(b.names))
+	}
+	// One summary per collection kind. A later batch replaces an earlier one
+	// that is still on screen.
+	key := "provider-update:" + string(kind)
+	index := slices.IndexFunc(n.items, func(item Notification) bool { return item.Key == key })
+	n.publish(Notification{
+		Operation: b.operation, Key: key, Page: string(kind),
+		Context: m.tr("providers.title." + string(kind)), Kind: "done",
+		Message: message, remaining: notificationSuccessDuration,
+	}, index)
 }
 
 func (m *Model) providerSurface() components.Surface {
 	w, h := m.width, m.modalHeight()
 	if m.canFloatDocument() {
 		w, h = min(96, w-12), min(34, h-4)
+		h = m.providers.FloatingHeight(h)
 	}
 	return m.newModalSurface(w, h)
 }

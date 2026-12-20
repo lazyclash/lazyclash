@@ -22,11 +22,11 @@ func (m *Model) installSteps(width int, installed bool) string {
 	active := !running
 	remaining := width
 	for i, label := range labels {
-		sign, color := "○ ", theme.Muted
+		sign, color := m.icons().Prefix(components.IconOff), theme.Muted
 		if done[i] {
-			sign, color = "✓ ", theme.Success
+			sign, color = m.icons().Prefix(components.IconCheck), theme.Success
 		} else if active {
-			sign, color, active = "● ", theme.Accent, false
+			sign, color, active = m.icons().Prefix(components.IconOn), theme.Accent, false
 		}
 		labels[i] = theme.Render(sign+label, color, theme.Panel, false)
 		remaining -= ansi.StringWidth(labels[i])

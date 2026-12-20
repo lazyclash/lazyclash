@@ -25,7 +25,7 @@ func (m *Model) activationCommand(d *wizardDocument, command string) {
 
 func (m *Model) portsCopyButton(id string, enabled bool) layout.Block {
 	enabled = enabled && !m.busy
-	face := components.Button(components.IconCopy, components.ButtonOptions{
+	face := components.Button(m.icons().Glyph(components.IconCopy), components.ButtonOptions{
 		Kind: components.ButtonIcon, Compact: true, Surface: modalBackground, Plain: m.buttonPlain(),
 		Focused: m.ports.pointerFocus.Keyboard(m.ports.focus) == id, Hovered: m.hover == id, Disabled: !enabled,
 	})
@@ -150,7 +150,7 @@ func (m *Model) terminalEndpoint(d *wizardDocument) {
 	}
 	if m.snapshot.Installed && view.CanConfigure() {
 		d.space()
-		m.modalChoiceRow(d, "terminal.ports", m.tr("settings.proxyPorts"), m.ports.focus, "", " ❯")
+		m.modalChoiceRow(d, "terminal.ports", m.tr("settings.proxyPorts"), m.ports.focus, "", " "+m.icons().Slot(components.IconDetail))
 	}
 }
 

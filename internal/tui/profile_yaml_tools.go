@@ -12,11 +12,11 @@ const (
 	yamlToolPaste  = "yaml-editor.paste"
 	yamlToolFormat = "yaml-editor.format"
 
-	yamlZoomGlyph          = "⛶"
-	yamlRestoreGlyph       = "❐"
-	yamlFormatGlyph        = "✧"
-	yamlFormatEngagedGlyph = "✦"
-	yamlExternalGlyph      = "⍈"
+	yamlZoomGlyph          = components.IconZoom
+	yamlRestoreGlyph       = components.IconRestore
+	yamlFormatGlyph        = components.IconFormat
+	yamlFormatEngagedGlyph = components.IconFormatActive
+	yamlExternalGlyph      = components.IconExternal
 )
 
 func isYAMLTool(id string) bool {
@@ -53,10 +53,14 @@ func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, act
 		tools = append(tools, tool{profileEditorExternal, "profile_menu.edit_config_external", yamlExternalGlyph})
 	}
 	// Reserve a uniform face even if the glyphs are not all measured equally.
-	iconWidth := max(ansi.StringWidth(yamlZoomGlyph), ansi.StringWidth(yamlRestoreGlyph),
-		ansi.StringWidth(components.IconPaste), ansi.StringWidth(yamlFormatGlyph), ansi.StringWidth(yamlFormatEngagedGlyph))
-	if options.external {
-		iconWidth = max(iconWidth, ansi.StringWidth(yamlExternalGlyph))
+	icons := m.icons()
+	iconWidth := 0
+	for i := range tools {
+		tools[i].icon = icons.Glyph(tools[i].icon)
+		iconWidth = max(iconWidth, ansi.StringWidth(tools[i].icon))
+	}
+	if options.editable {
+		iconWidth = max(iconWidth, ansi.StringWidth(icons.Glyph(yamlFormatEngagedGlyph)))
 	}
 	var buttons []components.FooterButton
 	groupWidth := max(0, len(tools)-1) // One cell between the compact actions.
@@ -64,8 +68,8 @@ func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, act
 		button := m.modalButton(tool.id, tool.icon, components.ButtonInlineIcon, focus)
 		button.Options.Compact = true
 		button.Options.Width = iconWidth
-		if tool.id == yamlToolFormat && (button.Options.Hovered || button.Options.Focused) {
-			button.Label = yamlFormatEngagedGlyph
+		if tool.id == yamlToolFormat && (button.Options.Focused || button.Options.Plain && button.Options.Hovered) {
+			button.Label = icons.Glyph(yamlFormatEngagedGlyph)
 		}
 		buttons = append(buttons, button)
 		groupWidth += button.Width()

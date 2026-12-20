@@ -11,10 +11,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) resize(v tea.WindowSizeMsg) {
+func (m *Model) resize(v tea.WindowSizeMsg) tea.Cmd {
+	oldHeight := m.height
 	m.overview.CancelDrag()
 	m.cancelProfileDrag()
 	if m.page == "settings" || m.page == "overview" || m.providersOpen || m.form == customizationForm || m.form == "profile-settings" || m.tooltip.pointer.ID != "" {
@@ -51,6 +53,10 @@ func (m *Model) resize(v tea.WindowSizeMsg) {
 		m.revealRule()
 	}
 	m.revealContentFocus()
+	if oldHeight > m.height && m.form == clientPreferenceForm && m.clientSetting.id == settingspage.AdvancedID {
+		return tea.ClearScreen
+	}
+	return nil
 }
 
 func (m *Model) pageBody(width int) (string, []layout.Region) {
@@ -82,7 +88,7 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 	}
 	if o.InlineInstall {
 		card := m.inlineInstallCard(*o, g.width)
-		card.paintLandscape(g.width, o.Now)
+		card.paintLandscape(o, g.width)
 		o.Body, o.BodyTargets = strings.Join(card.Lines, "\n"), card.Targets
 		o.installClock = card.clock
 		if m.inlineInstallState().step == stepVersion && !m.inlineInstallCompact(g.width) {
@@ -149,6 +155,7 @@ func (m *Model) renderLayout() {
 }
 
 func (m *Model) renderFrame(frame *dashboardFrame) {
+	m.dialogBounds = layout.Region{}
 	switch m.inputLayer() {
 	case layerPage, layerDrawer, layerNumber:
 		m.dialogPointer = ""
@@ -186,7 +193,7 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 	p := &m.notification.panel
 	var expanded string
 	if p.open {
-		expanded, _ = p.render(m.notification.items, m.width, m.height, m.locale, m.buttonPlain())
+		expanded, _ = p.render(m.notification.items, m.width, m.height, dashboardOptions{Locale: m.locale, PlainButtons: m.buttonPlain(), Icons: m.icons()})
 	}
 	o.Scroll = m.scroll
 	_, _, o.EditingInput = m.activeInputField()
@@ -238,7 +245,13 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 	base, hits, total, notifications := drawDashboardFrame(o, frame)
 	m.notification.layoutWidth, m.notification.layoutHeight, m.notification.layoutPage = m.width, m.height, m.page
 	if o.Dim {
-		base = theme.Backdrop(base)
+		if o.CapsuleSwitches && !o.PlainSwitches {
+			// Powerline capsule ends need their foreground/background contrast.
+			// Preserve that contrast while dimming the underlying dashboard.
+			base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == preferences.ThemeLight)
+		} else {
+			base = theme.Backdrop(base)
+		}
 	} else if modal {
 		base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == preferences.ThemeLight)
 	}
@@ -266,20 +279,8 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 	}
 	if m.ports.open {
 		m.screen, m.targets = m.renderPorts(base)
-		notifications = m.renderDialogCopyNotification(o)
-		if strings.HasPrefix(m.ports.focus, "notification.close.") && !m.hasNotificationControl(m.ports.focus) && len(m.ports.controls) > 0 {
-			m.ports.focus, m.ports.reveal = m.ports.controls[0], true
-			if slices.Contains(m.ports.controls, m.ports.copyAction) {
-				m.ports.focus = m.ports.copyAction
-			}
-			m.renderLayout()
-			return
-		}
 	} else if m.wizard.open || m.wizard.networkOpen {
 		m.screen, m.targets = m.renderWizard(base)
-	} else if p.open {
-		m.screen = layout.Overlay(m.screen, expanded, p.bounds.X, p.bounds.Y, m.width, m.height)
-		m.targets = p.targets
 	} else if m.form == "website-list" {
 		m.screen, m.targets = m.renderWebsiteList(base)
 		if m.menu.IsOpen() {
@@ -295,15 +296,14 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		m.screen, m.targets = m.renderClientUpdate(base)
 	} else if m.form == terminalForm {
 		m.screen, m.targets = m.renderTerminalPrompt(base)
+	} else if m.form == iconPreviewForm {
+		m.screen, m.targets = m.renderIconPreview(base)
 	} else if m.form == lingerForm {
 		m.screen, m.targets = m.renderLingerConfirmation(base)
 	} else if m.form == "tun-confirm" {
 		m.screen, m.targets = m.renderTUNConfirmation(base)
 	} else if m.form != "" {
 		m.screen, m.targets = m.renderProfileForm(base)
-		if m.form == customizationForm {
-			notifications = m.renderWorkspaceSaveNotice(o)
-		}
 		if m.form == "profile-delete" && m.menu.IsOpen() {
 			m.renderReplacementMenu()
 		}
@@ -320,9 +320,25 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		m.reanchorMenu(hits)
 		m.screen = m.renderMenu(base, dashboardContentBottom(o))
 	}
+	if m.dialogLayerOpen() {
+		if len(m.targets) == 0 {
+			// A resize notice replaced the dialog; its scoped results end.
+			m.discardScope()
+		}
+		// The notification layer sits above the dialog drawn this frame.
+		notifications = m.renderDialogNotifications(o)
+	}
+	if p.open {
+		// Details replace the cards and own input above the page or dialog.
+		m.screen = layout.Overlay(m.screen, expanded, p.bounds.X, p.bounds.Y, m.width, m.height)
+		m.targets = p.targets
+	}
 	m.notification.overlays = notifications
 	if modalTips {
 		targets := m.targets
+		if m.dialogLayerOpen() {
+			targets = append(slices.Clone(targets), m.notification.targets()...)
+		}
 		if m.menu.IsOpen() {
 			targets = nil
 		}

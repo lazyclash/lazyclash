@@ -48,7 +48,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 	m.putModalBody(surface, bounds, body.Lines, body.Targets, m.dialogPointer.Keyboard(m.focus), 0)
 	surface.Divider(bodyY + bodyH)
 	if overflow {
-		surface.Put(width-components.DialogPadding-1, bodyY+bodyH, theme.Render(components.IconScrollBoth, theme.Muted, modalBackground, false))
+		surface.Put(width-components.DialogPadding-1, bodyY+bodyH, theme.Render(m.icons().Glyph(components.IconScrollBoth), theme.Muted, modalBackground, false))
 	}
 	var targets []layout.Region
 	for _, hit := range body.Targets {
@@ -102,7 +102,7 @@ func (m *Model) profileFormField(field, width, height int) layout.Block {
 		needed++
 	}
 	options := components.InputOptions{
-		ID: id, ClearID: id + ".clear", Width: width, Surface: modalBackground,
+		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Surface: modalBackground,
 		Compact: height < needed,
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: invalid,
 		Disabled: m.busy || m.quitting, ClearHovered: m.hover == id+".clear", ClearFocused: m.focus == id+".clear",

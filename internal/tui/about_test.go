@@ -58,12 +58,12 @@ func TestAboutRestoresFocusAndDrawer(t *testing.T) {
 func TestAboutFromGeneralSettings(t *testing.T) {
 	for _, width := range []int{40, 120} {
 		m := clientUpdateTestModel(t, width, 10)
-		m.focus = settingspage.DelayID
+		m.focus = settingspage.AdvancedID
 		m.revealContentFocus()
 		m.layout()
 		m, _ = update(m, special(tea.KeyDown))
 		if m.focus != settingspage.AboutID || !strings.Contains(m.contextHelp(), m.tr("about.title")) {
-			t.Fatalf("%d: About is missing after the delay settings", width)
+			t.Fatalf("%d: About is missing after the advanced settings", width)
 		}
 		scroll := m.scroll
 		m, _ = update(m, special(tea.KeyEnter))

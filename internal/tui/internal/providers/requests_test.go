@@ -105,7 +105,7 @@ func TestRulesProvidersReadCancelsAndRejectsStaleRequests(t *testing.T) {
 		t.Fatal("old read result replaced the fresh request")
 	}
 	fresh := second().(ReadResult)
-	if m.acceptRead(fresh) == nil || m.pending || !m.received || len(m.filtered()) != 4 {
+	if m.acceptRead(fresh) == nil || m.pending || !m.received || len(m.filtered()) != 3 {
 		t.Fatal("fresh provider observation did not publish or schedule polling")
 	}
 	third := m.read()

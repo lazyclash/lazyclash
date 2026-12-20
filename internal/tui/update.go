@@ -253,7 +253,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case tea.WindowSizeMsg:
-		m.resize(v)
+		cmd = tea.Batch(cmd, m.resize(v))
 	case resultMsg:
 		customDocumentSaved := m.form == "profile-document" && m.profileDialogs.customization.returnFromDoc && v.actionSucceeded && v.id == m.id
 		var done bool
@@ -299,6 +299,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if cmd != nil {
 					m.renderLayout()
 				}
+			}
+			return m, cmd
+		}
+		if v.ID == m.providerSpinner.ID() {
+			if m.providerSpinnerActive && m.providers.HasActiveUpdates() {
+				m.providerSpinner, cmd = m.providerSpinner.Update(v)
+				if cmd != nil {
+					m.renderLayout()
+				}
+			} else {
+				m.providerSpinnerActive = false
 			}
 			return m, cmd
 		}
@@ -428,6 +439,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A fresh spinner ignores ticks left over from an earlier run.
 		m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 		cmd = tea.Batch(cmd, m.probeSpinner.Tick)
+	}
+	if m.providerSpinnerActive && m.providerSpinnerPending {
+		m.providerSpinnerPending = false
+		cmd = tea.Batch(cmd, m.providerSpinner.Tick)
 	}
 	cmd = tea.Batch(cmd, m.loadWorkspaceLocalDiff())
 	m.prepareArrival()

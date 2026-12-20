@@ -96,7 +96,7 @@ func (m *Model) focusWebsiteAt(index int) {
 		}
 	} else {
 		index = min(index, len(m.overview.Sites())-1)
-		if m.form == "" && index >= overview.WebsiteCapacity(m.websiteCardInnerWidth()) {
+		if m.form == "" && index >= overview.WebsiteCapacity(m.websiteCardInnerWidth(), m.icons()) {
 			m.openWebsiteList()
 		}
 		m.focus = overview.WebsiteActionID(m.overview.Sites()[index])

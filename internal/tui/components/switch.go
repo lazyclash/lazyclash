@@ -59,7 +59,7 @@ func (s Switch) View(o SwitchOptions) string {
 }
 
 const (
-	switchTrackWidth = 5
+	switchTrackWidth = 4
 	// SwitchTravel is the distance in cells between the two-cell thumb's endpoints.
 	SwitchTravel = switchTrackWidth - 2
 )
@@ -84,8 +84,8 @@ func (s Switch) sliderFace(o SwitchOptions) string {
 		position = min(1, max(0, *o.Position))
 	}
 	// Without distinct backgrounds the two halves of the thumb disappear
-	// into the ends of the rail. Keep the pixel geometry in those modes.
-	capsule := o.Capsule && !o.Plain && !o.Dim
+	// into the ends of the rail. Plain rendering keeps the pixel geometry.
+	capsule := o.Capsule && !o.Plain
 	railColor, thumbColor := s.colors(capsule, position, o.Hovered && !o.Plain && !o.Dim)
 	if capsule {
 		// Text terminals place glyphs on whole columns. Keep both halves

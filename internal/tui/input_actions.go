@@ -46,7 +46,7 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	if m.form != "" && m.form != "tun-confirm" && m.form != lingerForm && m.form != terminalForm {
+	if m.form != "" && m.form != "tun-confirm" && m.form != lingerForm && m.form != iconPreviewForm && m.form != terminalForm {
 		if m.form == "profile-delete" {
 			return true, nil
 		}

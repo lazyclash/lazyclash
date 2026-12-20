@@ -139,6 +139,9 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 		{"notification warning", theme.NoticeWarning, theme.NoticeSlate},
 		{"notification failure", theme.NoticeErrorText, theme.NoticeErrorFill},
 		{"notification failure mark", theme.NoticeErrorMark, theme.NoticeErrorFill},
+		{"notification icon hover", theme.NoticeIconHover, theme.NoticeSlate},
+		{"notification error icon hover", theme.NoticeIconHover, theme.NoticeErrorFill},
+		{"notification cancel hover", theme.NoticeCancelHover, theme.NoticeSlate},
 	} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(profile.String()+"/"+pair.name, func(t *testing.T) {

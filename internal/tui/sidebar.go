@@ -139,6 +139,18 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		logoTarget = &hit
 	}
 	pages := navPages()
+	// A common left edge keeps icons in one column. In a narrow popup
+	// drop the whole column before clipping any page name.
+	iconGap := o.Icons.LeadingGap()
+	iconColumn := 0
+	if o.Icons == components.NerdIcons {
+		for _, page := range pages {
+			iconColumn = max(iconColumn, 1+len(iconGap)+ansi.StringWidth(pageTitle(page, o.Locale)))
+		}
+		if iconColumn > g.width-6 {
+			iconColumn = 0
+		}
+	}
 	lines := make([]string, len(pages)*g.itemHeight)
 	x, width := 0, g.width
 	if popup {
@@ -174,9 +186,11 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		if o.Focus == id {
 			marker = components.IconFocus + " "
 		}
-		// Center only the label; tiny popups clip decorations inside the menu.
+		if iconColumn > 0 {
+			label = o.Icons.Page(page, page == o.Page) + iconGap + label
+		}
 		label = layout.Crop(labelStyle.Render(label), max(1, g.width-6))
-		padding := (g.width - 2 - ansi.StringWidth(label)) / 2
+		padding := (g.width - 2 - max(iconColumn, ansi.StringWidth(label))) / 2
 		value := strings.Repeat(" ", max(0, padding-2)) + theme.Render(ansi.Cut(marker, max(0, 2-padding), 2), theme.Focus, background, o.Dim) + label + current
 		value = layout.Pad(value, g.width-2)
 		for row := 0; row < g.itemHeight; row++ {
@@ -216,14 +230,45 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			visible = append(visible, target)
 		}
 	}
+	var scrollHits []layout.Region
+	// The last column remains a dedicated rail hit area even when the menu
+	// labels fill the viewport. The arrows above and below it stay visible.
+	totalLines := len(lines)
+	if totalLines > g.height && g.height > 0 {
+		arrowX, railX := g.width-2, g.width-1
+		if !s.viewport.AtTop() {
+			scrollHits = append(scrollHits, scrollArrowHit(sidebarScrollUpID, arrowX, max(0, g.menuY-1)))
+		}
+		if !s.viewport.AtBottom() && g.menuY+g.height < o.Height {
+			scrollHits = append(scrollHits, scrollArrowHit(sidebarScrollDownID, arrowX, g.menuY+g.height))
+		}
+		scrollHits = append(scrollHits, scrollRailHit(sidebarScrollRailID, railX, g.menuY, g.height))
+		for row, cell := range components.Scrollbar(g.height, s.viewport.YOffset(), g.height, totalLines, theme.SidebarBackground) {
+			if o.Hover == sidebarScrollRailID && ansi.Strip(cell) == "┃" {
+				cell = theme.Render("┃", theme.Focus, theme.SidebarBackground, o.Dim)
+			}
+			layout.PutRows(rows, railX, g.menuY+row, cell, o.Width)
+		}
+	}
 	if logoTarget != nil {
 		visible = append([]layout.Region{*logoTarget}, visible...)
 	}
+	// Scroll controls take precedence over the logo and navigation labels when
+	// their one-cell gutter happens to share the same row.
+	visible = append(scrollHits, visible...)
 	if !s.viewport.AtTop() {
-		layout.PutRows(rows, g.width-2, g.menuY-1, theme.Render(components.IconScrollUp, theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
+		color := theme.Muted
+		if o.Hover == sidebarScrollUpID {
+			color = theme.Focus
+		}
+		layout.PutRows(rows, g.width-2, max(0, g.menuY-1), theme.Render(o.Icons.Glyph(components.IconScrollUp), color, theme.SidebarBackground, o.Dim), o.Width)
 	}
-	if !s.viewport.AtBottom() {
-		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render(components.IconScrollDown, theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
+	if !s.viewport.AtBottom() && g.menuY+g.height < o.Height {
+		color := theme.Muted
+		if o.Hover == sidebarScrollDownID {
+			color = theme.Focus
+		}
+		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render(o.Icons.Glyph(components.IconScrollDown), color, theme.SidebarBackground, o.Dim), o.Width)
 	}
 	if !popup {
 		if tip := g.drawFooter(rows, o); tip.ID != "" {
@@ -253,6 +298,7 @@ func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Regi
 		statusY--
 	}
 	control, _ := corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+	control.Icons = o.Icons
 	full, color := control.StatusFace()
 	symbol, label, _ := strings.Cut(full, " ")
 	status := theme.Render(symbol, color, theme.SidebarBackground, o.Dim) + theme.Render(" "+label, theme.Foreground, theme.SidebarBackground, o.Dim)

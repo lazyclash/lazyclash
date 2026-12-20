@@ -20,9 +20,9 @@ func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 		return false, nil
 	}
 	count := len(m.overview.Sites())
-	columns := overview.WebsitePreviewColumns(m.websiteCardInnerWidth(), count)
+	columns := overview.WebsitePreviewColumns(m.websiteCardInnerWidth(), count, m.icons())
 	if m.form == "website-list" {
-		columns = overview.WebsiteListColumns(m.websiteListInnerWidth(), count)
+		columns = overview.WebsiteListColumns(m.websiteListInnerWidth(), count, m.icons())
 	}
 	p := event.Mouse()
 	result := m.overview.DragMouse(event, m.dragHit(p.X, p.Y).ID, columns, m.websiteInteractionsAvailable() && !m.menu.IsOpen())

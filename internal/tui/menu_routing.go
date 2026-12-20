@@ -60,6 +60,8 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 					return m.changeStartPage(result.Action)
 				case "settings.theme":
 					return m.changeTheme(result.Action)
+				case "settings.iconStyle":
+					return m.chooseIconStyle(result.Action)
 				case "settings.logLevel":
 					return m.saveCoreSetting(m.menu.Anchor().ID, "log-level", m.snapshot.CoreSettings.LogLevel, result.Action)
 				case "settings.geodataLoader":

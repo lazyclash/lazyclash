@@ -14,6 +14,13 @@ type Detail struct {
 	ID, Kind string
 }
 
+const (
+	TerminalDetails = "network.terminalDetails"
+	SystemDetails   = "network.systemDetails"
+	TUNDetails      = "network.tunDetails"
+	BypassDetails   = "network.bypassDetails"
+)
+
 func (o View) HasDesktop() bool {
 	// A desktop may still need releasing after removal of the managed core.
 	return o.Snapshot.Capabilities.SystemProxy.Supported && (o.Snapshot.Installed || o.Snapshot.SystemProxy.CanDisable)

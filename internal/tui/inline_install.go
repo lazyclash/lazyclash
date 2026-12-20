@@ -572,7 +572,8 @@ type inlineInstallDocument struct {
 	headerGap   layout.Region
 	illustrated bool
 	roomy       bool
-	sceneRows   int
+	panel       layout.Region
+	lakeRows    int
 	statusRow   int
 }
 
@@ -663,20 +664,57 @@ func (d *inlineInstallDocument) buttonGroup(buttons []wizardButton, footer bool)
 	return group
 }
 
+func (d *inlineInstallDocument) floating() bool { return d.panel.X > 0 }
+
 func (m *Model) inlineInstallBody(width int) (string, []layout.Region) {
 	card := m.inlineInstallCard(m.navigationOptions(), width)
+	if card.floating() {
+		// Preserve logical text positions without rasterizing the scene.
+		p := card.panel
+		margin := strings.Repeat(" ", p.X)
+		for y := p.Y; y < p.Y+p.H; y++ {
+			card.Lines[y] = margin + card.Lines[y]
+		}
+	}
 	return strings.Join(card.Lines, "\n"), card.Targets
 }
 
 func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDocument {
 	w := m.inlineInstallState()
+	height := dashboardGeometry(o).height
+	d := inlineInstallDocument{model: m, illustrated: width >= 46 && m.illustratedInstall(w)}
+	// Leave at least eight columns of water on each side. Measure the
+	// actual form first: extra inputs and diagnostics can need more rows.
+	// A panel that fits can also use the row reserved for a pinned clock.
+	available := height + o.BodyTopRows
+	if d.illustrated && o.installOnly && width >= 96 && available >= 30 {
+		cols := min(96, max(80, width*2/3))
+		floating := d
+		floating.roomy = available >= 38
+		floating.panel.X = (width - cols) / 2
+		floating.buildPanel(o, w, cols)
+		if available-floating.panel.H >= 15 { // Stacked wordmark and cat, plus water above and below.
+			d = floating
+		}
+	}
+	if !d.floating() {
+		d.roomy = d.illustrated && o.installOnly && width >= 96 && height >= 38
+		d.buildPanel(o, w, width)
+	}
+	if d.illustrated {
+		d.reserveLandscape(width, height)
+	}
+	return d
+}
+
+func (d *inlineInstallDocument) buildPanel(o dashboardOptions, w wizardState, width int) {
+	m := d.model
 	title := m.tr("dashboard.overview.service")
 	inset := 2
-	illustrated := width >= 46 && m.illustratedInstall(w)
 	if w.step == stepVersion {
 		title = m.tr("dashboard.setup.coreTitle")
 	}
-	if illustrated {
+	if d.illustrated {
 		inset = installPanelInset(width)
 	} else if w.step == stepVersion {
 		width = min(width, 72)
@@ -684,12 +722,12 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 			inset = 3
 		}
 	}
-	d := inlineInstallDocument{model: m, width: width, illustrated: illustrated}
+	d.width = width
 	if m.inlineInstallCompact(width) {
 		if reason := corestatus.InstallIssue(m.snapshot, m.locale); w.step == stepVersion && reason != "" {
 			d.heading(layout.Crop(title, width), "", theme.Background, w, o.Now)
 			d.line(reason, theme.Warning)
-			return d
+			return
 		}
 		status, _, color := headerCoreState(o)
 		if w.coreInstalled() {
@@ -708,17 +746,13 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 		} else if w.step == stepInstalling && !w.coreInstalled() {
 			d.Lines = append(d.Lines, theme.Render(layout.Crop(m.inlineInstallPhase(w), width), theme.Muted, theme.Background, false))
 		}
-		return d
+		return
 	}
 	d.width = max(1, width-2*inset)
-	height := dashboardGeometry(o).height
-	// Give the full-screen form breathing room without moving any controls
-	// separately from their keyboard, pointer and clock coordinates.
-	d.roomy = illustrated && o.installOnly && width >= 96 && height >= 38
 	if d.roomy {
 		d.space()
 	}
-	if illustrated {
+	if d.illustrated {
 		if steps := m.installSteps(d.width, w.coreInstalled()); steps != "" {
 			d.Lines = append(d.Lines, steps, "")
 			if d.roomy {
@@ -726,10 +760,11 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 			}
 		}
 	}
-	d.statusRow = len(d.Lines) + 1
+	d.statusRow = len(d.Lines)
 	if w.step != stepVersion {
 		d.installHeader(w, o, title, theme.Panel)
-		if d.roomy || !illustrated || w.step == stepResult && (w.err != "" || w.result.GeoData == nil) {
+		resultGap := w.step == stepResult && (w.err != "" || w.result.GeoData == nil && !d.floating())
+		if d.roomy || !d.illustrated || resultGap {
 			d.space()
 		}
 	}
@@ -757,16 +792,18 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 		d.space()
 	}
 	d.Lines = layout.Panel(d.Lines, width, len(d.Lines)+2, inset, o.Dim)
-	if illustrated {
-		d.reserveLandscape(height)
-	}
+	d.panel.W, d.panel.H = width, len(d.Lines)
+	d.offsetControls(d.panel.X+inset, 1)
+}
+
+func (d *inlineInstallDocument) offsetControls(x, y int) {
+	d.statusRow += y
 	if d.clock.label != "" {
-		d.clock.x += inset
-		d.clock.y += 1 + d.sceneRows
+		d.clock.x += x
+		d.clock.y += y
 	}
 	for i := range d.Targets {
-		d.Targets[i].X += inset
-		d.Targets[i].Y += 1 + d.sceneRows
+		d.Targets[i].X += x
+		d.Targets[i].Y += y
 	}
-	return d
 }

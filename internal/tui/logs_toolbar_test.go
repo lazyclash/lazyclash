@@ -220,7 +220,7 @@ func TestLogsCompactToolbarAndReadingStates(t *testing.T) {
 			m, _ = update(m, special(tea.KeyHome))
 			m.logs.Append(make([]controller.LogEntry, logs.RetainedLimit)...)
 			m.layout()
-			for _, label := range []string{m.tr("logs.browsing"), m.tr("logs.new_count", logs.RetainedLimit), m.tr("logs.recent_count", "200"), m.tr("logs.latest")} {
+			for _, label := range []string{m.tr("logs.browsing"), m.tr("logs.new_count", logs.RetainedLimit), m.tr("logs.recent_count", "200"), m.tr("logs.latest") + " ↓"} {
 				if !strings.Contains(ansi.Strip(m.screen), label) {
 					t.Fatalf("missing browsing label %q:\n%s", label, ansi.Strip(m.screen))
 				}

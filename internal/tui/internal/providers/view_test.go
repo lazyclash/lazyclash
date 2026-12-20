@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -41,6 +42,20 @@ func hasAction(targets []layout.Region, id string) bool {
 		}
 	}
 	return false
+}
+
+func TestProviderCollectionTitleUsesSharedCollectionIcon(t *testing.T) {
+	for _, kind := range []Kind{Rules, Proxies} {
+		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
+			m := providerFrame(t, kind)
+			m.Icons = icons
+			title := ansi.Strip(m.title())
+			want := icons.Glyph(components.IconCollection) + " "
+			if !strings.HasPrefix(title, want) {
+				t.Fatalf("%s provider title omitted shared collection icon %q: %q", kind, want, title)
+			}
+		}
+	}
 }
 
 func findTarget(t *testing.T, targets []layout.Region, id string) layout.Region {
@@ -82,22 +97,54 @@ func TestRulesProvidersModalKeepsFixedControlsAndClipsEverySize(t *testing.T) {
 	}
 }
 
-func TestRulesProvidersSearchPreservesNamesAndInlineIsReadOnly(t *testing.T) {
+func TestProviderRefreshStateDoesNotMoveTheCollectionBody(t *testing.T) {
+	m, _ := rulesFrame(t, 35)
+	_, _ = renderPanel(m, 160, 45)
+	initial := m.bodyBounds
+	m.pending = true
+	m.updates[m.filtered()[0].Name] = rowUpdate{state: "updating"}
+	_, _ = renderPanel(m, 160, 45)
+	if m.bodyBounds.Y != initial.Y || m.bodyBounds.H != initial.H {
+		t.Fatalf("provider refresh state moved the body from %+v to %+v", initial, m.bodyBounds)
+	}
+}
+
+func TestFloatingHeightFitsCompleteProviderRecords(t *testing.T) {
+	short, _ := rulesFrame(t, 3)
+	// Two two-line records, one shared separator and two half-row gaps.
+	if got := short.FloatingHeight(34); got != 17 {
+		t.Fatalf("two visible records need a 17-line dialog with symmetric half-row separators, got %d", got)
+	}
+	long, _ := rulesFrame(t, 35)
+	// Seven complete records fit the 24-line body limit.
+	if got := long.FloatingHeight(34); got != 32 {
+		t.Fatalf("long collection should use complete records and separators in a 32-line dialog, got %d", got)
+	}
+	proxies := providerFrame(t, Proxies)
+	proxies.snapshot.Providers[0].SubscriptionInfo = &controller.SubscriptionInfo{Total: 100}
+	if got := proxies.FloatingHeight(34); got != 18 {
+		t.Fatalf("a quota record should add its meter line to the dialog, got %d", got)
+	}
+	short.search.SetValue("missing")
+	short.reconcileSelection()
+	if got := short.FloatingHeight(34); got != 17 {
+		t.Fatalf("empty search result lost its compact dialog height, got %d", got)
+	}
+}
+
+func TestRulesProvidersSearchHidesInlineSourcesAndPreservesNames(t *testing.T) {
 	m, backend := rulesFrame(t, 4)
 	m.search.SetValue("inline")
 	m.reconcileSelection()
-	list := m.filtered()
-	if len(list) != 1 || list[0].Name != backend.providers[3].Name {
-		t.Fatal("provider source type search lost its exact provider")
+	if len(m.filtered()) != 0 || len(m.snapshot.Providers) != 3 {
+		t.Fatal("Inline provider remained in the managed collection list")
 	}
-	if m.activate("provider.update."+list[0].Name) != nil || len(m.updates) != 0 {
-		t.Fatal("Inline provider exposed an update operation")
+	if m.activate("provider.update."+backend.providers[3].Name) != nil || len(m.updates) != 0 {
+		t.Fatal("hidden Inline provider exposed an update operation")
 	}
 	body := m.body(100, 13, m.filtered())
-	for _, target := range body.Targets {
-		if strings.HasPrefix(target.ID, "provider.update.") {
-			t.Fatal("Inline row included a mouse update target")
-		}
+	if strings.Contains(ansi.Strip(strings.Join(body.Lines, "\n")), backend.providers[3].Name) {
+		t.Fatal("hidden Inline provider remained in the rendered body")
 	}
 	m.search.SetValue("provider-01")
 	m.reconcileSelection()
@@ -152,7 +199,7 @@ func TestRulesProvidersModalWheelOnlyScrollsItsBody(t *testing.T) {
 	_, hits = renderPanel(m, 160, 45)
 	m.Key(tea.KeyPressMsg{Code: tea.KeyEnd})
 	_, hits = renderPanel(m, 160, 45)
-	last := m.filtered()[34]
+	last := m.filtered()[len(m.filtered())-1]
 	if !hasAction(hits, "provider.row."+last.Name) {
 		t.Fatal("End did not reveal its selected provider inside the modal viewport")
 	}
@@ -212,7 +259,7 @@ func TestRulesProvidersResizeRevealsFocusWithoutPinningWheelScrolling(t *testing
 func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, kind := range []string{"empty", "empty-with-query", "filtered", "stopped", "failed", "loading"} {
-			m, _ := rulesFrame(t, 1)
+			m, _ := rulesFrame(t, 2)
 			m.Locale = i18n.New(language)
 			if kind != "filtered" {
 				m.snapshot.Providers = nil
@@ -242,7 +289,7 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 			}
 			label := m.tr(want)
 			if action != "" {
-				label += " " + ansi.Strip(components.Button(m.tr("providers.retry"), m.buttonOptions(action, components.ButtonModalSecondary)))
+				label += " " + ansi.Strip(components.Button(m.Icons.Prefix(components.IconRefresh)+m.tr("providers.retry"), m.buttonOptions(action, components.ButtonModalSecondary)))
 			}
 			if row := assertAuxiliaryCentered(t, doc.Lines, label, 74); row <= 0 || row >= 10 {
 				t.Fatalf("%s/%s placed its title at row %d", language, kind, row)
@@ -290,7 +337,7 @@ func assertAuxiliaryCentered(t *testing.T, lines []string, label string, width i
 
 func TestCompactProviderReadErrorKeepsRetryAndItsDiagnostic(t *testing.T) {
 	for _, size := range [][2]int{{70, 13}, {40, 8}, {24, 7}} {
-		m, backend := rulesFrame(t, 1)
+		m, _ := rulesFrame(t, 1)
 		m.editing = true
 		m.search.Focus()
 		m.Focus = "providers.search"
@@ -329,7 +376,7 @@ func TestCompactProviderReadErrorKeepsRetryAndItsDiagnostic(t *testing.T) {
 		}
 		m.acceptRead(retryRead().(ReadResult))
 		_, hits = renderPanel(m, size[0], size[1])
-		if m.CloseRequested || len(m.filtered()) != len(backend.providers) || !hasAction(hits, m.Focus) {
+		if m.CloseRequested || len(m.filtered()) != len(m.snapshot.Providers) || !hasAction(hits, m.Focus) {
 			t.Fatalf("%v retry did not restore the provider list and visible focus", size)
 		}
 	}
@@ -375,7 +422,7 @@ func providerFrame(t *testing.T, kind Kind) *Frame {
 	model := New()
 	backend := proxyBackend{list: []controller.ProxyProvider{
 		{Name: "proxy-0-中文", Type: "Proxy", VehicleType: "HTTP", ProxyCount: 8},
-		{Name: "proxy-1-中文", Type: "Proxy", VehicleType: "Compatible", ProxyCount: 2},
+		{Name: "proxy-1-中文", Type: "Proxy", VehicleType: "File", ProxyCount: 2},
 	}}
 	m := &Frame{Model: &model, Context: t.Context(), Access: AccessFor(backend, Proxies), Locale: i18n.New(i18n.English), Visible: true, Focus: "providers.search"}
 	m.Open(kind)
@@ -384,7 +431,7 @@ func providerFrame(t *testing.T, kind Kind) *Frame {
 	return m
 }
 
-func TestProviderRowsShareBlankGapWithoutExpandingTargets(t *testing.T) {
+func TestProviderRowsShareBoundariesWithoutExpandingTargets(t *testing.T) {
 	for _, kind := range []Kind{Rules, Proxies} {
 		m := providerFrame(t, kind)
 		m.Focus = "providers.search"
@@ -393,21 +440,137 @@ func TestProviderRowsShareBlankGapWithoutExpandingTargets(t *testing.T) {
 		before := m.body(width, 20, list)
 		first := findTarget(t, before.Targets, "provider.row."+list[0].Name)
 		second := findTarget(t, before.Targets, "provider.row."+list[1].Name)
-		gap := first.Y + first.H
-		if first.H != 3 || second.Y != gap+1 || strings.TrimSpace(ansi.Strip(before.Lines[gap])) != "" {
-			t.Fatal("expected one blank line between three-line records")
+		boundary := first.Y + first.H
+		if first.H != 2 || first.W != width || second.Y != boundary+1 || len(before.Lines) != recordsHeight(list) || first.Y != 1 {
+			t.Fatal("expected leading and trailing half-row gaps with a shared separator")
 		}
 		m.Focus, m.Hover = second.ID, first.ID
 		after := m.body(width, 20, list)
-		if after.Lines[gap] != layout.HalfRow(width, theme.HoverBackground, theme.Panel, theme.ModalBackground) {
-			t.Fatal("row hover and row focus should share the gap")
-		}
 		if findTarget(t, after.Targets, first.ID) != first || findTarget(t, after.Targets, second.ID) != second {
 			t.Fatal("hover moved the record targets")
 		}
+		for _, separator := range []int{first.Y - 1, boundary} {
+			plain := ansi.Strip(after.Lines[separator])
+			if !strings.ContainsAny(plain, "▀▄") {
+				t.Fatalf("%s hover did not paint a half-row separator at line %d: %q", kind, separator, plain)
+			}
+		}
+		for _, line := range after.Lines[first.Y : first.Y+first.H] {
+			plain := ansi.Strip(line)
+			if !strings.HasPrefix(plain, " ") || !strings.HasSuffix(plain, " ") {
+				t.Fatalf("%s row hover did not pad both band edges: %q", kind, plain)
+			}
+		}
 		m.Plain = true
-		if strings.TrimSpace(ansi.Strip(m.body(width, 20, list).Lines[gap])) != "" {
-			t.Fatal("low-color mode painted half blocks")
+		if len(m.body(width, 20, list).Lines) != len(after.Lines) {
+			t.Fatal("low-color mode changed record spacing")
+		}
+	}
+}
+
+func TestProviderUpdateUsesSpinnerWithoutRowStatusLine(t *testing.T) {
+	m := providerFrame(t, Rules)
+	m.Spinner = "⠋"
+	provider := m.filtered()[0]
+	m.updates[provider.Name] = rowUpdate{state: "updating"}
+	lines, _ := m.rowLines(provider, 72)
+	plain := ansi.Strip(strings.Join(lines, "\n"))
+	if !strings.Contains(plain, m.Spinner) {
+		t.Fatalf("updating provider did not render spinner: %q", plain)
+	}
+	if strings.Contains(plain, m.tr("providers.updating")) || strings.Contains(plain, m.tr("providers.queued")) {
+		t.Fatalf("updating provider still rendered a left-side status line: %q", plain)
+	}
+}
+
+func TestProviderRowsUseCollectionInformationHierarchy(t *testing.T) {
+	for _, kind := range []Kind{Rules, Proxies} {
+		m := providerFrame(t, kind)
+		m.Icons = components.NerdIcons
+		row := m.filtered()[0]
+		lines, _ := m.rowLines(row, 72)
+		if len(lines) != 2 {
+			t.Fatalf("%s record without quota should use two lines, got %d", kind, len(lines))
+		}
+		first, second := ansi.Strip(lines[0]), ansi.Strip(lines[1])
+		count := m.tr("providers.entries."+string(kind), groupDigits(row.Count))
+		if !strings.Contains(first, row.Name) || !strings.Contains(first, count) || !strings.Contains(first, m.tr("providers.updated_at", "")) {
+			t.Fatalf("%s row header did not keep name, count and update time together: %q", kind, first)
+		}
+		if !strings.HasPrefix(strings.TrimSpace(second), row.VehicleType) || strings.Contains(second, count) || strings.Contains(second, "[") {
+			t.Fatalf("%s row metadata did not lead with the source type: %q", kind, second)
+		}
+		if strings.Contains(second, m.tr("providers.updated_at", "")) {
+			t.Fatalf("%s row repeated update time in the detail line: %q", kind, second)
+		}
+		if name, source := strings.Index(first, row.Name), strings.Index(second, row.VehicleType); ansi.StringWidth(first[:name]) != ansi.StringWidth(second[:source]) {
+			t.Fatalf("%s row details did not start in the name column:\n%s\n%s", kind, first, second)
+		}
+		if !strings.Contains(first, components.NerdIcons.Glyph(components.IconRefresh)) {
+			t.Fatalf("%s updateable row omitted its refresh icon: %q", kind, first)
+		}
+	}
+}
+
+func TestProxyProviderRowsRenderSubscriptionQuotaLikeVerge(t *testing.T) {
+	m := providerFrame(t, Proxies)
+	m.Icons = components.NerdIcons
+	info := &controller.SubscriptionInfo{Upload: 1000, Download: 10000, Total: 100000, Expire: time.Now().Add(24 * time.Hour).Unix()}
+	m.snapshot.Providers[0].SubscriptionInfo = info
+	row := m.snapshot.Providers[0]
+	lines, _ := m.rowLines(row, 72)
+	if len(lines) != 3 {
+		t.Fatalf("quota record should add one meter line, got %d", len(lines))
+	}
+	first, second, third := ansi.Strip(lines[0]), ansi.Strip(lines[1]), ansi.Strip(lines[2])
+	if !strings.HasPrefix(strings.TrimSpace(second), "HTTP") {
+		t.Fatalf("quota row omitted the provider vehicle type: %q", second)
+	}
+	if !strings.Contains(second, "11.0KB / 100KB") {
+		t.Fatalf("quota row omitted used/total text: %q", second)
+	}
+	expiry := time.Unix(info.Expire, 0).Format(time.DateOnly)
+	if !strings.Contains(second, expiry) || strings.Contains(third, expiry) {
+		t.Fatalf("quota row placed expiry on the wrong line: second=%q third=%q", second, third)
+	}
+	if !strings.Contains(third, "━") {
+		t.Fatalf("quota row omitted progress: %q", third)
+	}
+	glyph := components.NerdIcons.Glyph(components.IconRefresh)
+	glyphEnd := ansi.StringWidth(first[:strings.Index(first, glyph)]) + ansi.StringWidth(glyph)
+	for _, line := range []string{second, third} {
+		if got := ansi.StringWidth(strings.TrimRight(line, " ")); got != glyphEnd {
+			t.Fatalf("quota details should end in the refresh glyph column: glyph=%d line=%d %q", glyphEnd, got, line)
+		}
+	}
+	if start := strings.Index(third, "━"); ansi.StringWidth(third[:start]) != ansi.StringWidth(first[:strings.Index(first, row.Name)]) {
+		t.Fatalf("quota progress should start in the name column: %q", third)
+	}
+}
+
+func TestProviderUpdateActionsUseRefreshIcon(t *testing.T) {
+	for _, kind := range []Kind{Rules, Proxies} {
+		m := providerFrame(t, kind)
+		m.Icons = components.NerdIcons
+		list := m.filtered()
+		body := ansi.Strip(strings.Join(m.body(72, 20, list).Lines, "\n"))
+		panel, _ := renderPanel(m, 72, 20)
+		if !strings.Contains(body, components.NerdIcons.Glyph(components.IconRefresh)) || !strings.Contains(ansi.Strip(panel), components.NerdIcons.Glyph(components.IconRefresh)) {
+			t.Fatalf("%s provider rows omitted refresh icon\n%s", kind, body)
+		}
+		for _, label := range []string{m.tr("providers.update"), m.tr("providers.reload"), m.tr("providers.retry")} {
+			if strings.Contains(body, components.NerdIcons.Glyph(components.IconRefresh)+components.NerdIcons.LeadingGap()+label) {
+				t.Fatalf("%s provider update action still includes text %q\n%s", kind, label, body)
+			}
+		}
+		for _, label := range []string{m.tr("providers.update_all"), m.tr("providers.update_matches")} {
+			if strings.Contains(ansi.Strip(panel), label) {
+				t.Fatalf("%s batch update action still includes text %q\n%s", kind, label, ansi.Strip(panel))
+			}
+		}
+		closeLabel := m.tr("providers.close")
+		if strings.Contains(ansi.Strip(panel), m.Icons.Glyph(components.IconClose)+m.Icons.LeadingGap()+closeLabel) || strings.Contains(ansi.Strip(panel), m.Icons.Glyph(components.IconClose)+" "+closeLabel) {
+			t.Fatalf("%s close button still includes an icon\n%s", kind, ansi.Strip(panel))
 		}
 	}
 }
@@ -458,8 +621,8 @@ func TestProviderPanelUsesTheSameViewForRuleAndProxyMetadata(t *testing.T) {
 					row := m.snapshot.Providers[0]
 					lines, _ := m.rowLines(row, 100)
 					text := ansi.Strip(strings.Join(lines, "\n"))
-					if !strings.Contains(text, m.tr("providers.entries."+string(kind), row.Count)) {
-						t.Fatalf("shared row lost kind-specific count: %s", text)
+					if !strings.Contains(text, m.tr("providers.entries."+string(kind), groupDigits(row.Count))) {
+						t.Fatalf("shared row lost its count: %s", text)
 					}
 					if kind == Proxies && (row.Behavior != "" || row.Format != "" || !strings.Contains(text, m.tr("providers.unknown_time"))) {
 						t.Fatalf("proxy metadata gained invented rule fields or time: %s", text)

@@ -135,8 +135,12 @@ func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
 				}
 				continue
 			}
-			if width >= 100 && !strings.Contains(ansi.Strip(card.Lines[3]), o.Locale.T(want)) {
-				t.Fatalf("lost %s state", state)
+			if width >= 100 {
+				row := ansi.Strip(card.Lines[3])
+				switching := state == "pending" || state == "enabling" || state == "disabling"
+				if !strings.Contains(row, o.Locale.T("terminal.title")) || switching != strings.Contains(row, o.Locale.T(want)) {
+					t.Fatalf("terminal row leaked %s state", state)
+				}
 			}
 			if state == "customized" {
 				if enabled, ok := o.networkView().TerminalStatus().Toggle.Intent(); enabled || !ok || !hasAction(card.Targets, "terminal.toggle") {

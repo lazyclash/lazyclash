@@ -64,7 +64,7 @@ func TestCustomizationSaveSurvivesSnapshotFailure(t *testing.T) {
 					t.Fatalf("expected one refresh error with save receipt and details: %+v", m.notification.items)
 				}
 			default:
-				if !strings.Contains(ansi.Strip(m.View().Content), want) || m.workspaceSaveNotice() != nil {
+				if !strings.Contains(ansi.Strip(m.View().Content), want) || scopedNotice(m) != nil {
 					t.Fatalf("missing inline refresh diagnostic or duplicated successful save: %q", m.failure)
 				}
 				c := &m.profileDialogs.customization

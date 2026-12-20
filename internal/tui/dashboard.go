@@ -40,9 +40,11 @@ type dashboardOptions struct {
 
 	Locale                          i18n.Localizer
 	LanguagePreference              string
+	Icons                           components.Icons
 	Theme, EffectiveTheme           string
 	StartPage                       string
 	EditorCommand                   string
+	EffectiveEditorCommand          string
 	DownloadMethod                  string
 	MessageTransient                bool
 	MessageInformational            bool
@@ -122,7 +124,7 @@ func dashboardGeometry(o dashboardOptions) dashboardLayout {
 	if o.installOnly {
 		// Expanded transfers still need a row for the pinned elapsed time.
 		top := o.BodyTopRows
-		return dashboardLayout{width: o.Width, y: top, contentY: top, height: dashboardContentBottom(o) - top}
+		return dashboardLayout{width: o.Width, y: top, height: dashboardContentBottom(o) - top}
 	}
 	sidebar := sidebarVisible(o.Width, o.Height)
 	width := max(1, o.Width-4)
@@ -209,7 +211,7 @@ func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) da
 		right := g.headerX + g.headerWidth
 		if titleX+ansi.StringWidth(page)+statusWidth > right {
 			options.Compact = true
-			arrow := " " + components.SelectIcon(o.SidebarOpen)
+			arrow := " " + o.Icons.SelectGlyph(components.SelectIcon(o.SidebarOpen))
 			// The button's own focus gutter supplies the left inset.
 			room := right - statusWidth - ansi.StringWidth(components.Button(arrow, options))
 			label := layout.Crop(pageTitle(o.Page, o.Locale), room)
@@ -296,8 +298,21 @@ func drawDashboardFrame(o dashboardOptions, frame *dashboardFrame) (string, []la
 			targets = append(targets, r)
 		}
 	}
-	pageText := theme.Render("▎ ", theme.PageTitleMarker, theme.Background, o.Dim) +
-		theme.Render(lipgloss.NewStyle().Bold(true).Render(pageTitle(o.Page, o.Locale)), theme.PageTitleForeground, theme.Background, o.Dim)
+	// The sidebar already marks the current page. Keep the title's two-cell
+	// inset so it stays aligned with card content, while retaining the marker
+	// when the compact layout has no persistent navigation anchor. Nerd Fonts
+	// reuse the selected page icon in that inset, matching the card icon column.
+	pageTitlePrefix := "▎ "
+	if g.sidebar {
+		pageTitlePrefix = "  "
+	}
+	pageText := theme.Render(pageTitlePrefix, theme.PageTitleMarker, theme.Background, o.Dim)
+	if g.sidebar {
+		if icon := o.Icons.Page(o.Page, true); icon != "" {
+			pageText += theme.Render(icon+o.Icons.LeadingGap(), theme.PageTitleMarker, theme.Background, o.Dim)
+		}
+	}
+	pageText += theme.Render(lipgloss.NewStyle().Bold(true).Render(pageTitle(o.Page, o.Locale)), theme.PageTitleForeground, theme.Background, o.Dim)
 	if o.Height < 7 || o.Width < 20 {
 		o.tooltips.dismiss()
 		put(0, 0, dashboardTitle(o, logoText(theme.Background, o.Dim)+" "+pageText, pageText, o.Width))
@@ -347,7 +362,7 @@ func drawDashboardFrame(o dashboardOptions, frame *dashboardFrame) (string, []la
 	o.Scroll = scroll
 	// Pin just the clock when its card heading scrolls out of view.
 	if c := o.installClock; c.label != "" && (c.y < scroll || c.y >= scroll+g.height) {
-		put(g.x+c.x, g.contentY-1, theme.Render(c.label, theme.Muted, theme.Background, o.Dim))
+		put(g.x+c.x, g.y-1, theme.Render(c.label, theme.Muted, theme.Background, o.Dim))
 	}
 	pinned := len(o.BodyPinned.Lines)
 	for i, line := range o.BodyPinned.Lines {
@@ -377,15 +392,42 @@ func drawDashboardFrame(o dashboardOptions, frame *dashboardFrame) (string, []la
 		}
 	}
 	if total > g.height && g.height > 0 {
-		// The marker occupies the outer margin and never consumes card contents.
-		marker := components.IconScrollDown
+		// Keep the track and its hit targets in the outer gutter at the right
+		// edge. The direction marker shares that column on the final row.
+		railX := min(o.Width-1, g.x+g.width)
+		markerX := railX
+		marker := o.Icons.Glyph(components.IconScrollDown)
+		if scroll > 0 && scroll+g.height >= total {
+			marker = o.Icons.Glyph(components.IconScrollUp)
+		} else if scroll > 0 {
+			marker = o.Icons.Glyph(components.IconScrollBoth)
+		}
+		markerColor := theme.Accent
+		if o.Hover == contentScrollUpID || o.Hover == contentScrollDownID {
+			markerColor = theme.Focus
+		}
+		// Keep the track visible whenever the document overflows. Hovering a
+		// control raises its contrast and shows the matching direction glyph.
+		for row, cell := range components.Scrollbar(g.height, scroll, g.height, total, theme.Background) {
+			put(railX, g.y+row, cell)
+		}
+		put(markerX, g.y+g.height-1, theme.Render(marker, markerColor, theme.Background, o.Dim))
+		if o.Hover == contentScrollUpID {
+			put(railX, g.y, theme.Render(o.Icons.Glyph(components.IconScrollUp), theme.Focus, theme.Background, o.Dim))
+		}
+		if o.Hover == contentScrollDownID {
+			put(railX, g.y+g.height-1, theme.Render(o.Icons.Glyph(components.IconScrollDown), theme.Focus, theme.Background, o.Dim))
+		}
 		if scroll > 0 {
-			marker = components.IconScrollBoth
+			targets = append(targets, scrollArrowHit(contentScrollUpID, railX, g.y))
 		}
-		if scroll+g.height >= total {
-			marker = components.IconScrollUp
+		if scroll+g.height < total {
+			targets = append(targets, scrollArrowHit(contentScrollDownID, railX, g.y+g.height-1))
 		}
-		put(min(o.Width-1, g.x+g.width), g.y+g.height-1, theme.Render(marker, theme.Accent, theme.Background, o.Dim))
+		if scroll+g.height >= total && scroll > 0 {
+			targets = append(targets, scrollArrowHit(contentScrollUpID, markerX, g.y+g.height-1))
+		}
+		targets = append(targets, scrollRailHit(contentScrollRailID, railX, g.y, g.height))
 	}
 	if o.BodyRange && g.y+g.height < dashboardContentBottom(o) {
 		label := o.ProxyRangeLabel

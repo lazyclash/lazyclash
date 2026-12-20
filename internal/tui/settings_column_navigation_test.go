@@ -29,7 +29,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		return next
 	}
 
-	downloads, delay := settingspage.SubscriptionsID, settingspage.DelayID
+	advanced := settingspage.AdvancedID
 	t.Run("wide left column", func(t *testing.T) {
 		m := model(t, 160, 45, "key-hints.toggle")
 		m, _ = click(m, findTarget(t, m, "editor.configure"))
@@ -39,11 +39,15 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("keyboard navigation did not restore the editor row's focus arrow: %q", row)
 		}
-		ids := []string{"network", downloads, delay, settingspage.AboutID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "network.bypassDetails"}
+		ids := []string{"network", advanced, settingspage.AboutID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "network.bypassDetails"}
 		for _, id := range ids {
 			m = move(t, m, special(tea.KeyDown), id)
 		}
-		for _, id := range slices.Backward(ids[:len(ids)-1]) {
+		backward := []string{"tun.toggle"}
+		for _, id := range slices.Backward(ids[:len(ids)-2]) {
+			backward = append(backward, id)
+		}
+		for _, id := range backward {
 			m = move(t, m, key("k"), id)
 		}
 		move(t, m, key("k"), "editor.configure")
@@ -53,7 +57,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		m = move(t, m, key("k"), "settings.language")
 		m = move(t, m, special(tea.KeyTab), "settings.startPage")
 		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "settings.language")
-		m.focus = delay
+		m.focus = advanced
 		m = move(t, m, special(tea.KeyTab), settingspage.AboutID)
 		tab := settingspage.Access.ID()
 		m = move(t, m, special(tea.KeyTab), tab)
@@ -61,7 +65,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AboutID)
 	})
 	t.Run("wide Tab follows card reading order", func(t *testing.T) {
-		order := []string{"settings.externalControl", "network.terminalDetails", "network.systemDetails", "network.tunDetails", "network.bypassDetails",
+		order := []string{"settings.externalControl", settingspage.ExternalControlToggleID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "tun.toggle", "network.bypassDetails",
 			"install", settingspage.AutostartID, "start"}
 		m := model(t, 160, 45, order[0])
 		for _, id := range order[1:] {
@@ -90,9 +94,8 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		}
 	})
 	t.Run("narrow crosses cards and reveals focus", func(t *testing.T) {
-		m := model(t, 40, 10, downloads)
+		m := model(t, 40, 10, advanced)
 		before := m.scroll
-		m = move(t, m, special(tea.KeyDown), delay)
 		m = move(t, m, special(tea.KeyDown), settingspage.AboutID)
 		m = move(t, m, special(tea.KeyDown), settingspage.Access.ID())
 		m = move(t, m, key("j"), "runtime-settings")
@@ -102,8 +105,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		}
 		m = move(t, m, key("k"), settingspage.Access.ID())
 		m = move(t, m, special(tea.KeyUp), settingspage.AboutID)
-		m = move(t, m, special(tea.KeyUp), delay)
-		move(t, m, special(tea.KeyUp), downloads)
+		move(t, m, special(tea.KeyUp), advanced)
 	})
 	t.Run("open controls own their keys", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")

@@ -25,9 +25,6 @@ func (m *Model) notifyCopyRequest(write tea.Cmd, template bool) tea.Cmd {
 		Operation: n.nextOperation, Key: copyNotificationKey, Page: m.page,
 		Kind: "done", Message: message, remaining: notificationSuccessDuration,
 	}, n.copyNotificationIndex())
-	if m.ports.open {
-		m.ports.copyAction = m.ports.focus
-	}
 	return write
 }
 

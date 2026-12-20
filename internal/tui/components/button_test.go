@@ -181,3 +181,35 @@ func TestButtonHoverKeepsItsSemanticRole(t *testing.T) {
 		}
 	}
 }
+
+func TestIconHoverIgnoresUnavailableActions(t *testing.T) {
+	for _, kind := range []ButtonKind{ButtonIcon, ButtonInlineIcon} {
+		for _, state := range []ButtonOptions{{Disabled: true}, {Busy: true}, {Dim: true}} {
+			state.Kind, state.Surface = kind, theme.Panel
+			for _, icon := range []string{IconRefresh, NerdIcons.Glyph(IconRefresh)} {
+				state.Hovered = false
+				idle := Button(icon, state)
+				state.Hovered = true
+				if Button(icon, state) != idle {
+					t.Errorf("inactive icon reacted to hover: %+v", state)
+				}
+			}
+		}
+	}
+}
+
+func TestIconHoverPreservesSurfaceAndFocus(t *testing.T) {
+	for _, kind := range []ButtonKind{ButtonIcon, ButtonInlineIcon} {
+		for _, surface := range []string{theme.Panel, theme.ModalBackground, theme.SelectionBackground, theme.ProxyNodeSelectedBackground} {
+			for _, color := range []string{theme.Accent, theme.Error} {
+				o := ButtonOptions{Kind: kind, Surface: surface, Focused: true, Width: 3, Hovered: true, IconHoverColor: color}
+				hover := Button(IconRefresh, o)
+				// Hover should look exactly like the same focused icon with only its ink changed.
+				o.Hovered, o.TextColor = false, color
+				if want := Button(IconRefresh, o); hover != want {
+					t.Errorf("hover changed more than the icon color on %s (kind %d)", surface, kind)
+				}
+			}
+		}
+	}
+}

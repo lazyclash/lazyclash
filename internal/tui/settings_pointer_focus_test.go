@@ -51,7 +51,7 @@ func TestSettingsHighlightsShareOnlyBlankRows(t *testing.T) {
 	}
 }
 
-func TestSettingsHoverOnlyStylesTheVisibleControl(t *testing.T) {
+func TestSettingsSwitchAndSelectHoverHighlightsRowOnlyOverControl(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
 	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settingspage.Resources
@@ -67,8 +67,12 @@ func TestSettingsHoverOnlyStylesTheVisibleControl(t *testing.T) {
 				t.Fatalf("%s at x=%d: hover=%q, want %q, focus=%q", id, x, m.hover, wantHover, m.focus)
 			}
 			cells := themeViewCells(m)
+			surface := theme.Panel
+			if wantHover == id {
+				surface = theme.SettingsRowHover
+			}
 			for _, sample := range []int{hit.X - 1, hit.X, hit.X + hit.W} {
-				expectThemeColor(t, id, cells.CellAt(sample, hit.Y).Style.Bg, theme.Panel)
+				expectThemeColor(t, id, cells.CellAt(sample, hit.Y).Style.Bg, surface)
 			}
 			// This cell belongs to the rail or the dropdown fill in either state.
 			sample := hit.X + hit.W - 3
@@ -78,7 +82,7 @@ func TestSettingsHoverOnlyStylesTheVisibleControl(t *testing.T) {
 		}
 		start := hit.X + components.SelectGutter
 		if hit.Switch {
-			start = hit.X + hit.W - 5
+			start = hit.X + hit.W - 4
 		}
 		for x := start; x < hit.X+hit.W; x++ {
 			check(x, id)
@@ -91,6 +95,13 @@ func TestSettingsHoverOnlyStylesTheVisibleControl(t *testing.T) {
 			check(icon.X-2, "")
 			check(icon.X, icon.ID)
 			expectThemeColor(t, "help icon", themeViewCells(m).CellAt(icon.X, icon.Y).Style.Fg, theme.Accent)
+		}
+		for _, x := range []int{hit.X - 1, hit.X + hit.W} {
+			check(start, id)
+			m, _ = update(m, tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
+			if m.focus != "settings.language" || m.menu.IsOpen() || m.busy {
+				t.Fatalf("click outside %s at x=%d activated a control or moved focus", id, x)
+			}
 		}
 	}
 }
@@ -159,6 +170,8 @@ func TestSettingsPointerFocus(t *testing.T) {
 			t.Fatal("Esc did not close the menu")
 		}
 		checkRow(t, m, id, false)
+		m, _ = update(m, special(tea.KeyTab))
+		checkRow(t, m, "settings.iconStyle", true)
 		m, _ = update(m, special(tea.KeyTab))
 		checkRow(t, m, "key-hints.toggle", true)
 	})

@@ -17,7 +17,7 @@ func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 	const width = 27
 	source := components.Select{Items: []components.MenuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", Layout: components.SelectField}
 	field, hit := source.Render("setup.version", components.ButtonOptions{}, false, width)
-	if hit.W != width || hit.H != 1 || !strings.HasSuffix(ansi.Strip(field), "▾ ") {
+	if hit.W != width || hit.H != 1 || !strings.HasSuffix(ansi.Strip(field), "▾") {
 		t.Fatalf("source field does not fill its column: %q %+v", field, hit)
 	}
 	input := textinput.New()

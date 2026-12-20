@@ -158,10 +158,6 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 	if m.busy || m.quitting {
 		return nil
 	}
-	if item := m.workspaceSaveNotice(); item != nil && id == workspaceSaveCloseID(item.ID) && m.targetVisible(id) {
-		m.notificationAction(id)
-		return nil
-	}
 	if handled, cmd := m.incrementalClick(id); handled {
 		return cmd
 	}
@@ -276,10 +272,6 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	if key.String() == "esc" {
-		if item := m.workspaceSaveNotice(); item != nil && c.Page.Focus == workspaceSaveCloseID(item.ID) {
-			m.dismissNotificationID(item.ID)
-			return nil
-		}
 		return m.customizationBack()
 	}
 	if m.busy || m.quitting {

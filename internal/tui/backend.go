@@ -25,6 +25,7 @@ type Backend interface {
 	SaveLanguagePreference(context.Context, string) error
 	SaveStartPagePreference(context.Context, string) error
 	SaveThemePreference(context.Context, string) error
+	SaveIconStylePreference(context.Context, string) error
 	SaveEditorPreference(context.Context, string) error
 	SaveClientSettings(context.Context, ...preferences.ClientEdit) (preferences.ClientSettings, error)
 	SaveKeyHintsPreference(context.Context, bool) error

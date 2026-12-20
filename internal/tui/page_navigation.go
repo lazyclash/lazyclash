@@ -127,8 +127,7 @@ func (m *Model) frameTargets(frame *dashboardFrame) []layout.Region {
 	switch m.page {
 	case "overview", "settings":
 		if o.InlineInstall {
-			_, targets := m.inlineInstallBody(width)
-			return targets
+			return m.inlineInstallCard(o, width).Targets
 		}
 		o.tooltips = &m.tooltip
 		o.settingsPointerFocus = m.settings.PointerFocus

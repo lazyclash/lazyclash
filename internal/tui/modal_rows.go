@@ -161,7 +161,7 @@ func (m *Model) modalSwitchRow(id, label string, width int, control components.S
 	faceWidth := ansi.StringWidth(face)
 	var block layout.Block
 	if tip.Text != "" {
-		block = components.TooltipLabel(tip, label, surface, width, m.hover, false, true)
+		block = m.icons().TooltipLabel(tip, label, surface, width, m.hover, false, true)
 	} else {
 		block.Lines = strings.Split(layout.Wrap(label, width), "\n")
 	}
@@ -196,7 +196,7 @@ func isDisclosure(id string) bool {
 func (m *Model) disclosureRow(d *wizardDocument, id, title, summary string, expanded bool) {
 	focus := d.pointer.Keyboard(m.ports.focus)
 	surface := m.modalRowSurface(id, focus)
-	arrow, color := components.DisclosureIcon(expanded), theme.Muted
+	arrow, color := m.icons().Slot(components.DisclosureIcon(expanded)), theme.Muted
 	if expanded {
 		color = theme.Accent
 	}
@@ -211,7 +211,7 @@ func (m *Model) disclosureRow(d *wizardDocument, id, title, summary string, expa
 		title = marker + " " + title
 	}
 	y := len(d.lines)
-	remaining := d.width - 2
+	remaining := d.width - 1 - ansi.StringWidth(arrow)
 	lines := strings.Split(layout.Wrap(title, remaining), "\n")
 	summary = layout.Clean(summary)
 	if summary != "" {

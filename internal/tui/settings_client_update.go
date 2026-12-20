@@ -284,7 +284,7 @@ func (m *Model) renderClientUpdate(base string) (string, []layout.Region) {
 				notes = "\n" + notes
 				buttons = append(buttons, m.modalButton(clientInstall, m.tr("client_update.install"), components.ButtonPrimary, s.focus))
 			} else {
-				copy := m.modalButton(clientCopyLink, components.IconCopy, components.ButtonIcon, s.focus)
+				copy := m.modalButton(clientCopyLink, m.icons().Glyph(components.IconCopy), components.ButtonIcon, s.focus)
 				copy.Options.Compact = true
 				buttons = append(buttons, copy)
 				if s.cfg.Normalized().Method == download.MethodAccelerated {

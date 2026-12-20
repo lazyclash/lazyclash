@@ -346,14 +346,14 @@ func TestTerminalActivationShowsAndCopiesThePendingShellCommand(t *testing.T) {
 			findTarget(t, m, "ports.cancel") != closeButton || findTarget(t, m, "terminal.copyActivation") != copyButton {
 			t.Fatal("Copy should keep its natural width and position while feedback is visible")
 		}
-		// Copy is the first control above the settings draft.
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		if !strings.HasPrefix(m.ports.focus, "notification.close.") || !noticeByID(t, m, notice.ID).started.IsZero() {
-			t.Fatal("Tab should reach the toast and pause its timer")
+		// The toast is drawn above the dialog and keeps counting down. It is
+		// not part of the dialog's focus order, and closing it keeps Copy focused.
+		if noticeByID(t, m, notice.ID).started.IsZero() || len(m.notification.overlays) != 1 {
+			t.Fatal("copy feedback was hidden or paused above the dialog")
 		}
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = click(m, noticeTarget(t, m, noticeCloseID(notice.ID)))
 		if m.notification.copyNotificationIndex() >= 0 || m.ports.focus != copyButton.ID || !m.ports.open {
-			t.Fatal("dismissing the toast should return focus to Copy")
+			t.Fatal("dismissing the toast should keep focus on Copy")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
 		if m.ports.open || m.focus != "network.terminalDetails" {

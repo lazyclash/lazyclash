@@ -8,4 +8,7 @@ const (
 	NoticeErrorFill = "#81524f"
 	NoticeErrorText = "#fff2ef"
 	NoticeErrorMark = "#ffd2c8"
+	// The notification surfaces need lighter accents than ordinary panels.
+	NoticeIconHover   = "#bbe2ff"
+	NoticeCancelHover = "#ffd9d0"
 )

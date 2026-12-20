@@ -20,6 +20,8 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 	case settingsSectionsID:
 		m.openSettingsSections()
 		return true, nil
+	case settingspage.AdvancedID:
+		return true, m.openAdvancedSettings()
 	case "runtime-settings":
 		return true, m.openNetworkConfig("proxy")
 	case "settings.allowLAN":
@@ -39,7 +41,7 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.openCoreNumber(id)
 	case settingspage.GeoID:
 		return true, m.manageGeo()
-	case "settings.language", "settings.startPage", "settings.theme", "settings.logLevel",
+	case "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "settings.logLevel",
 		"settings.findProcessMode", "settings.geodataLoader":
 		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsView().Select(id))
 		return true, nil
@@ -49,11 +51,13 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.openEditorPreference()
 	case "network.systemDetails", "network.terminalDetails", "network.tunDetails", "network.bypassDetails":
 		network := m.navigationOptions().networkView()
-		if m.pageSelectionMenuAvailable("settings") && network.CanConfigure() {
-			for _, detail := range network.Details() {
-				if detail.ID == id {
-					return true, m.openNetworkConfig(detail.Kind)
-				}
+		fromOverview := m.page == "overview" && id != "network.bypassDetails" && m.overviewFrame().HasNetworkDetails()
+		if (!fromOverview && m.page != "settings") || m.menu.IsOpen() || !m.pageSelectionMenuAvailable(m.page) || !network.CanConfigure() {
+			return true, nil
+		}
+		for _, detail := range network.Details() {
+			if detail.ID == id {
+				return true, m.openNetworkConfig(detail.Kind)
 			}
 		}
 		return true, nil
@@ -75,11 +79,12 @@ func (o dashboardOptions) switchPosition() func(string) *float64 {
 
 func (o dashboardOptions) settingsView() settingspage.Options {
 	return settingspage.Options{
+		Icons:    o.Icons,
 		Snapshot: o.Snapshot, Locale: o.Locale, Tab: o.settingsTab, Number: o.coreNumber,
 		InitialSnapshot: o.initialSnapshot, BodyHeight: dashboardGeometry(o).height,
 		Focus: o.Focus, Hover: o.Hover, OpenSelect: o.OpenSelect, PendingOperation: o.PendingOperation, CoreAction: o.CoreAction,
 		LanguagePreference: o.LanguagePreference, Theme: o.Theme, EffectiveTheme: o.EffectiveTheme,
-		StartPage: o.StartPage, EditorCommand: o.EditorCommand, DownloadMethod: o.DownloadMethod,
+		StartPage: o.StartPage, EditorCommand: o.EditorCommand, EffectiveEditorCommand: o.EffectiveEditorCommand, DownloadMethod: o.DownloadMethod,
 		Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,
 		CapsuleSwitches: o.CapsuleSwitches, PlainSwitches: o.PlainSwitches, SwitchPosition: o.switchPosition(),
 		HideKeyHints: o.HideKeyHints, KeyHintsPending: o.KeyHintsPending, StateUnavailable: o.StateUnavailable,

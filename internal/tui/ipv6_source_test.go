@@ -28,7 +28,7 @@ func TestIPv6SettingShowsForcedTUNStateAndRestoresSavedSwitch(t *testing.T) {
 						if !strings.Contains(ansi.Strip(m.screen), m.tr("settings.tunIPv6On")) || hasAction(m.targets, "settings.ipv6") {
 							t.Fatal("forced IPv6 must explain why the switch is unavailable")
 						}
-					} else if face := settingsPaintedTarget(t, m.screen, m.targets, "settings.ipv6"); !strings.Contains(face, "██░░░") {
+					} else if face := settingsPaintedTarget(t, m.screen, m.targets, "settings.ipv6"); !strings.Contains(face, "██░░") {
 						t.Fatalf("saved IPv6 switch = %q", face)
 					}
 				}

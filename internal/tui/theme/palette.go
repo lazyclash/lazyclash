@@ -68,7 +68,8 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(Background, 236, 0, MistCanvas, 255, 15)
 	add(ShellBackground, 236, 0, MistCanvas, 255, 15)
 	add(Panel, 235, 0, MistCard, 254, 7)
-	add(SettingsRowHover, 234, 0, "#dae2e9", 253, 7)
+	// Mist uses 253 for both hovered dropdowns and the off switch rail.
+	add(SettingsRowHover, 234, 0, "#d5dee6", 252, 7)
 	add(YAMLEditorBackground, 236, 0, MistCard, 254, 7)
 	add(IncrementalRuleAddedBackground, 236, 0, "#d8ecdd", 194, 7)
 	add(IncrementalRuleRemovedBackground, 238, 0, "#f6dadd", 224, 7)
@@ -113,7 +114,7 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(ButtonHoverBackground, 239, 0, "#d9e3eb", 253, 7)
 	add(ButtonSelectedBackground, 24, 4, MistSelection, 189, 7)
 	add(ButtonSelectedHoverBackground, 25, 4, "#bfd6e6", 152, 7)
-	add(ButtonPrimaryHoverBackground, 75, 14, "#255b89", 24, 4)
+	add(ButtonPrimaryHoverBackground, 75, 14, "#255b89", 25, 4)
 	add(ButtonDangerForeground, 217, 9, "#702d32", 88, 1)
 	add(ButtonDangerHoverBackground, 238, 0, "#ecd9da", 224, 7)
 	add(ProxyNodeSelectedBackground, 24, 4, MistSelection, 189, 7)
@@ -136,6 +137,8 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(NoticeErrorFill, 95, 1, "#efdcdd", 224, 7)
 	add(NoticeErrorText, 255, 15, "#663c42", 95, 0)
 	add(NoticeErrorMark, 255, 15, MistRed, 124, 1)
+	add(NoticeIconHover, 195, 14, MistBlue, 24, 4)
+	add(NoticeCancelHover, 224, 9, MistRed, 124, 1)
 
 	// These accents previously used the terminal library's standard Mariana approximation.
 	addApproximate := func(source, light string, indexed ansi.IndexedColor, basic ansi.BasicColor) {

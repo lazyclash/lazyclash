@@ -72,15 +72,26 @@ type geometry struct {
 	stack              bool
 }
 
+// A full 40×20 cat and 57-pixel wordmark share a single integer scale.
+const roomyRows = 18
+
+func roomyZoom(width, height int) int {
+	return max(1, min(width/100, height/roomyRows))
+}
+
+// SpareRows returns the rows a roomy landscape can give to the lake
+// without shrinking the cat or wordmark.
+func SpareRows(width, height int) int {
+	return max(0, height-roomyRows*roomyZoom(width, height))
+}
+
 func (o Options) geometry() geometry {
 	w, h := o.Width, o.Height*2
 	// At 128 × 62 the compact lettering and a 32 × 16 cat fit at 2x.
 	// Each additional scale step needs a full 84 × 36 composition.
 	z := 1 + max(0, min((w-44)/84, (h-26)/36))
 	if o.Roomy {
-		// Fit the complete 40×20 cat and 57-pixel wordmark at one
-		// shared integer scale, with headroom above the lettering.
-		z = max(1, min(w/100, h/36))
+		z = roomyZoom(w, o.Height)
 	}
 	// The short first-start banner needs the wider side-by-side portrait.
 	stack := h >= 26 && (w >= 64 || o.Phase == About && w >= 56) || h >= 48 && w >= 46

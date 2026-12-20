@@ -42,11 +42,24 @@ func (m *Model) newModalSurface(width, height int) components.Surface {
 	width, height = max(0, min(width, m.width)), max(0, min(height, m.modalHeight()))
 	bounds := layout.Region{X: (m.width - width) / 2, Y: (m.height - height) / 2, W: width, H: height}
 	outline := (m.lowColor() || m.effectiveTheme() == preferences.ThemeLight) && (width < m.width || height < m.modalHeight())
+	m.coverDialog(bounds)
 	return components.NewSurface(bounds, m.width, m.height, modalBackground, outline)
+}
+
+// coverDialog records the area a dialog occupies in the current frame.
+func (m *Model) coverDialog(bounds layout.Region) {
+	if m.dialogBounds.W == 0 || m.dialogBounds.H == 0 {
+		m.dialogBounds = bounds
+		return
+	}
+	d := m.dialogBounds
+	x, y := min(d.X, bounds.X), min(d.Y, bounds.Y)
+	m.dialogBounds = layout.Region{X: x, Y: y, W: max(d.X+d.W, bounds.X+bounds.W) - x, H: max(d.Y+d.H, bounds.Y+bounds.H) - y}
 }
 
 // The inspector floats against undimmed content and needs a visible edge in every palette.
 func (m *Model) newInspectorSurface(bounds layout.Region) components.Surface {
+	m.coverDialog(bounds)
 	return components.NewSurface(bounds, m.width, m.height, inspectorBackground, true)
 }
 

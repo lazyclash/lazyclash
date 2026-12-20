@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -125,6 +126,26 @@ func TestProfileMenuOnlyOffersSupportedActions(t *testing.T) {
 				t.Fatalf("unexpected available actions: %v", present)
 			}
 		})
+	}
+}
+
+func TestProfileMenuActionsCarryIconKeys(t *testing.T) {
+	m, _ := profileClickModel(t, true, false, false, false)
+	m.snapshot.ProfileDetails[1].Validated = false
+	items := m.profileMenuItems("p-stable-profile-id")
+	icons := map[string]string{}
+	for _, item := range items {
+		icons[item.ID] = item.Icon
+	}
+	for id, icon := range map[string]string{
+		"apply": components.IconCheck, "validate": components.IconTest,
+		"edit-config": components.IconConfig, "edit-config-external": components.IconExternal,
+		"customize": components.IconTune, "refresh": components.IconRefresh,
+		"settings": components.IconAdjust, "delete": components.IconClose,
+	} {
+		if icons[id] != icon {
+			t.Fatalf("profile action %q has icon %q, want %q", id, icons[id], icon)
+		}
 	}
 }
 

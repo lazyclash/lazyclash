@@ -39,6 +39,7 @@ func dashboardTitle(o dashboardOptions, title, page string, width int) string {
 
 func headerCoreState(o dashboardOptions) (full, compact, color string) {
 	control, compact := corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+	control.Icons = o.Icons
 	full, color = control.StatusFace()
 	if !o.PlainButtons {
 		compact, _, _ = strings.Cut(full, " ")

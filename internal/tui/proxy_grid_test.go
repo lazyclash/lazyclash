@@ -58,7 +58,7 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 				if i == 1 {
 					prefix = "▌ "
 				}
-				if !strings.Contains(ansi.Strip(card.Lines[nameRow]), " 42ms   ") || !strings.HasPrefix(ansi.Strip(card.Lines[nameRow+1]), prefix+"Shadowsocks") {
+				if !strings.HasSuffix(ansi.Strip(card.Lines[nameRow]), " 42  ") || !strings.HasPrefix(ansi.Strip(card.Lines[nameRow+1]), prefix+"Shadowsocks") {
 					t.Fatal("node name displaced its delay or protocol")
 				}
 				if i >= 1 && i <= 4 && !strings.Contains(ansi.Strip(card.Lines[nameRow]), "…") {

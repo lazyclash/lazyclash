@@ -25,21 +25,16 @@ func TestBatchUpdatesOnlyEligibleMatches(t *testing.T) {
 						{Name: "match_remote", VehicleType: "HTTP", updateable: true},
 					}
 					view, hits := renderPanel(m, width, 16)
-					if !hasAction(hits, "providers.all") || !strings.Contains(ansi.Strip(view), m.tr("providers.update_count", 3)) {
-						t.Fatalf("wrong initial scope: %q", ansi.Strip(view))
+					if !hasAction(hits, "providers.all") || strings.Contains(ansi.Strip(view), "Can update") || strings.Contains(ansi.Strip(view), "可更新") {
+						t.Fatalf("initial scope still showed an update-count hint: %q", ansi.Strip(view))
 					}
 					m.focusSearch()
 					m.UpdateInput(tea.PasteMsg{Content: " MATCH_ "})
 					view, hits = renderPanel(m, width, 16)
 					assertCanvas(t, view, width, 16)
 					assertRegions(t, hits, width, 16)
-					summary := "providers.update_scope"
-					if width == 24 {
-						summary = "providers.update_scope_short"
-					}
-					if hasAction(hits, "providers.all") || !strings.Contains(ansi.Strip(view), m.tr(summary, 2, 3)) ||
-						!strings.Contains(ansi.Strip(view), m.title()) || !strings.Contains(ansi.Strip(view), m.tr("providers.update_matches")) {
-						t.Fatalf("filtered scope is misleading: %q", ansi.Strip(view))
+					if hasAction(hits, "providers.all") || !strings.Contains(ansi.Strip(view), m.title()) {
+						t.Fatalf("filtered update action is misleading: %q", ansi.Strip(view))
 					}
 					target := findTarget(t, hits, "providers.matches")
 					m.Key(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
@@ -75,14 +70,12 @@ func TestBatchSkipsReadOnlyAndEmptyResults(t *testing.T) {
 		if kind == Proxies {
 			query = "Compatible"
 		}
-		total := len(m.snapshot.Providers) - 1
 		for _, filter := range []string{query, "missing"} {
 			m.search.SetValue(filter)
 			m.reconcileSelection()
 			m.Focus = "providers.all"
 			view, hits := renderPanel(m, 80, 24)
-			if hasAction(hits, "providers.all") || hasAction(hits, "providers.matches") || m.hasControl("providers.matches") ||
-				!strings.Contains(ansi.Strip(view), m.tr("providers.update_scope", 0, total)) {
+			if hasAction(hits, "providers.all") || hasAction(hits, "providers.matches") || m.hasControl("providers.matches") {
 				t.Fatalf("%s: no eligible results should disable the batch: %q", filter, ansi.Strip(view))
 			}
 			if m.activate("providers.matches") != nil || m.activate("providers.all") != nil || len(m.updates) != 0 {

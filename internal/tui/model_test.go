@@ -49,6 +49,7 @@ type fakeBackend struct {
 	saveLanguage        func(context.Context, string) error
 	saveStartPage       func(context.Context, string) error
 	saveTheme           func(context.Context, string) error
+	saveIconStyle       func(context.Context, string) error
 	resolve             func(context.Context, string, download.Config) (release.Info, error)
 	testFile            func(context.Context, release.Info, download.Config) error
 	prepare             func(context.Context, release.Info, string, bool) (app.InstallPlan, error)
@@ -289,6 +290,16 @@ func (f *fakeBackend) SaveThemePreference(ctx context.Context, theme string) err
 	}
 	f.prefs.Theme = theme
 	return ctx.Err()
+}
+func (f *fakeBackend) SaveIconStylePreference(ctx context.Context, style string) error {
+	if f.saveIconStyle != nil {
+		return f.saveIconStyle(ctx, style)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.prefs.IconStyle = style
+	return nil
 }
 func (f *fakeBackend) SaveStartPagePreference(ctx context.Context, page string) error {
 	if f.saveStartPage != nil {

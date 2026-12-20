@@ -12,10 +12,15 @@ import (
 
 const TooltipIcon = "ⓘ"
 
-func TooltipLabel(b layout.Tooltip, label, surface string, width int, hover string, dim, interactive bool) layout.Block {
-	lines := strings.Split(lipgloss.Wrap(label+" "+TooltipIcon, max(1, width), "/"), "\n")
+func (icons Icons) TooltipLabel(b layout.Tooltip, label, surface string, width int, hover string, dim, interactive bool) layout.Block {
+	width = max(1, width)
+	icon := ansi.Truncate(icons.Slot(TooltipIcon), width, "")
+	iconWidth := ansi.StringWidth(icon)
+	// Keep the right padding attached to the glyph during wrapping.
+	// Replace the temporary non-breaking space when painting the slot.
+	token := strings.ReplaceAll(icon, " ", "\u00a0")
+	lines := strings.Split(lipgloss.Wrap(label+" "+token, width, "/"), "\n")
 	last := len(lines) - 1
-	iconWidth := ansi.StringWidth(TooltipIcon)
 	x := ansi.StringWidth(lines[last]) - iconWidth
 	iconColor := theme.Muted
 	if hover == b.ID() {
@@ -23,7 +28,7 @@ func TooltipLabel(b layout.Tooltip, label, surface string, width int, hover stri
 	}
 	for y, line := range lines {
 		if y == last {
-			line = ansi.Cut(line, 0, x) + theme.Render(TooltipIcon, iconColor, surface, dim)
+			line = ansi.Cut(line, 0, x) + theme.Render(icon, iconColor, surface, dim)
 		}
 		lines[y] = theme.Render(line, theme.Foreground, surface, dim)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func openLANEditor(t *testing.T, m Model) Model {
@@ -35,6 +36,44 @@ func reviewLANToggle(t *testing.T, m Model) Model {
 	m, cmd := saveLANToggle(t, m)
 	m, _ = update(m, actionCmd(t, cmd)())
 	return m
+}
+
+func TestSettingsAllowLANToggleOpensPreToggledEditor(t *testing.T) {
+	current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, RuntimeSettings: current}}
+	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.page, m.focus, m.width, m.height = "settings", settingspage.AllowLANToggleID, 160, 45
+	m.layout()
+	hit := findTarget(t, m, settingspage.AllowLANToggleID)
+	if !hit.Switch {
+		t.Fatalf("LAN setting toggle is not rendered as a switch: %+v", hit)
+	}
+	m, cmd := click(m, hit)
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.ports.open || m.ports.kind != "lan" || m.ports.step != "edit" || m.ports.focus != allowLANID || !m.ports.access.allowLAN {
+		t.Fatalf("LAN toggle did not open a pre-toggled editor: open=%t kind=%q step=%q focus=%q value=%t", m.ports.open, m.ports.kind, m.ports.step, m.ports.focus, m.ports.access.allowLAN)
+	}
+}
+
+func TestSettingsExternalControlToggleOpensPreToggledEditor(t *testing.T) {
+	current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, RuntimeSettings: current}}
+	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.page, m.focus, m.width, m.height = "settings", settingspage.ExternalControlToggleID, 160, 45
+	m.layout()
+	hit := findTarget(t, m, settingspage.ExternalControlToggleID)
+	if !hit.Switch {
+		t.Fatalf("external control setting toggle is not rendered as a switch: %+v", hit)
+	}
+	m, cmd := click(m, hit)
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.ports.open || m.ports.kind != "control" || m.ports.step != "edit" || m.ports.focus != controlEnabledID || m.ports.access.controlEnabled {
+		t.Fatalf("external control toggle did not open a pre-toggled editor: open=%t kind=%q step=%q focus=%q value=%t", m.ports.open, m.ports.kind, m.ports.step, m.ports.focus, m.ports.access.controlEnabled)
+	}
 }
 
 func TestAllowLANReviewsUnauthenticatedWildcardExposure(t *testing.T) {

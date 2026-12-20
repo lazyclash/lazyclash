@@ -18,6 +18,7 @@ import (
 
 type wizardButton struct{ ID, Label string }
 type wizardDocument struct {
+	icons        components.Icons
 	pointer      components.PointerFocus
 	locale       i18n.Localizer
 	lines        []string
@@ -111,11 +112,11 @@ func (d *wizardDocument) field(id, label, rule string, input *textinput.Model, f
 	}
 	*input = components.PrepareInput(*input, components.InputTextWidth(width, 0, true), modalBackground, input.Err != nil)
 	blocked := d.disabled != nil && d.disabled(id)
-	clearGlyph := ""
+	clearGlyph := components.IconClear
 	if id == "prefix" || id == "proxy-url" {
-		clearGlyph = "×"
+		clearGlyph = components.IconClose
 	}
-	field := components.Input(*input, components.InputOptions{ID: id, ClearID: id + ".clear", ClearGlyph: clearGlyph, ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
+	field := components.Input(*input, components.InputOptions{ID: id, ClearID: id + ".clear", Icons: d.icons, ClearGlyph: clearGlyph, ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
 		Focused: id == focus, Hovered: id == d.hover, Invalid: input.Err != nil, Disabled: blocked})
 	for _, hit := range field.Targets {
 		hit.Y += len(d.lines)
@@ -272,7 +273,7 @@ func (m *Model) wizardSourceDocument(d wizardDocument, title string) (wizardDocu
 
 func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
-	d := wizardDocument{pointer: m.dialogPointer, locale: m.locale, width: max(1, width), hover: m.hover, plain: m.buttonPlain(), busy: m.busy, disabled: m.wizardControlDisabled}
+	d := wizardDocument{icons: m.icons(), pointer: m.dialogPointer, locale: m.locale, width: max(1, width), hover: m.hover, plain: m.buttonPlain(), busy: m.busy, disabled: m.wizardControlDisabled}
 	title := m.tr("wizard.title")
 	if w.upgrading {
 		title = m.tr("core_update.title")
@@ -592,7 +593,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	surface.Divider(footerY - 1)
 	hits = append(hits, surface.PutBlock(components.DialogInset, footerY, footer)...)
 	if len(doc.lines) > bodyH {
-		surface.Put(boxW-components.DialogInset, bodyY+bodyH-1, theme.Render(components.IconScrollBoth, theme.Info, modalBackground, false))
+		surface.Put(boxW-components.DialogInset, bodyY+bodyH-1, theme.Render(m.icons().Glyph(components.IconScrollBoth), theme.Info, modalBackground, false))
 	}
 	screen := surface.Render(base)
 	if m.menu.SelectOpen(replacementSourceID) {

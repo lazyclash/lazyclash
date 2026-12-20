@@ -23,16 +23,16 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) layout.Bloc
 		input.Blur()
 	}
 	options := components.InputOptions{
-		ID: id, ClearID: id + ".clear", Width: width, Compact: compact, Surface: modalBackground,
+		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Compact: compact, Surface: modalBackground,
 		Focused: p.focus == id, Hovered: m.hover == id, Invalid: input.Err != nil,
 		ClearFocused: p.focus == id+".clear", ClearHovered: m.hover == id+".clear",
 	}
 	if p.kind == "proxy" {
-		options.ClearGlyph = "×"
+		options.ClearGlyph = components.IconClose
 	}
 	trailingWidth := 0
 	if id == bindAddressID && len(p.access.bindMenu.items) > 0 {
-		arrow := components.SelectIcon(p.access.bindMenu.open)
+		arrow := m.icons().SelectGlyph(components.SelectIcon(p.access.bindMenu.open))
 		trigger := components.Button(arrow, components.ButtonOptions{
 			Kind: components.ButtonIcon, TextColor: theme.Accent, IconHoverColor: theme.ButtonAccentHoverForeground,
 			Focused: p.pointerFocus.Keyboard(p.focus) == bindMenuID, Hovered: m.hover == bindMenuID,
@@ -77,7 +77,7 @@ func (m *Model) accessFieldLabel(id, label string, width int) layout.Block {
 	if tip.Text == "" {
 		return layout.Block{Lines: strings.Split(layout.Wrap(theme.Render(label, theme.Foreground, modalBackground, false), width), "\n")}
 	}
-	return components.TooltipLabel(tip, label, modalBackground, width, m.hover, false, true)
+	return m.icons().TooltipLabel(tip, label, modalBackground, width, m.hover, false, true)
 }
 
 func appendAccessFields(d *wizardDocument, gap int, fields ...layout.Block) {
@@ -160,7 +160,7 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 		}
 		var caption layout.Block
 		if tip := m.proxyPortTooltip(id); tip.Text != "" {
-			caption = components.TooltipLabel(tip, label, modalBackground, captionWidth, m.hover, false, true)
+			caption = m.icons().TooltipLabel(tip, label, modalBackground, captionWidth, m.hover, false, true)
 		} else {
 			caption.Lines = strings.Split(layout.Wrap(label, captionWidth), "\n")
 		}

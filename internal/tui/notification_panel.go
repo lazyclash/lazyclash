@@ -92,8 +92,8 @@ func (p *notificationPanel) actionAtPointer() string {
 	return ""
 }
 
-func (p *notificationPanel) render(items []Notification, width, height int, locale i18n.Localizer, plain ...bool) (string, []layout.Region) {
-	options := dashboardOptions{Locale: locale, PlainButtons: len(plain) > 0 && plain[0], Hover: p.actionAtPointer()}
+func (p *notificationPanel) render(items []Notification, width, height int, options dashboardOptions) (string, []layout.Region) {
+	options.Hover = p.actionAtPointer()
 	view, targets := p.renderContents(items, width, height, options)
 	// A scroll, resize or replacement can move another card under a stationary pointer.
 	if hovered := p.actionAtPointer(); hovered != options.Hover {
@@ -129,10 +129,14 @@ func (p *notificationPanel) renderContents(items []Notification, width, height i
 	maxHeight = min(maxHeight, height-y-1)
 	p.bounds = layout.Region{X: x, Y: y, W: w, H: maxHeight}
 	if w < 20 || maxHeight < 5 {
-		options.Focus, options.Hover = "notification.panel.close", ""
-		button := notificationButton(options.Focus, "‹", components.ButtonIcon, w, options)
+		options.Focus = "notification.panel.close"
+		button := notificationButton(options.Focus, options.Icons.Glyph(components.IconReturn), components.ButtonIcon, w, options)
 		if w < 5 {
-			button = theme.Render("‹", theme.Foreground, theme.Raised, false)
+			ink := theme.Accent
+			if options.Hover == options.Focus {
+				ink = theme.ButtonAccentHoverForeground
+			}
+			button = theme.Render(ansi.Truncate(options.Icons.Slot(components.IconReturn), w, ""), ink, theme.Raised, false)
 		}
 		buttonWidth := ansi.StringWidth(button)
 		p.bounds = layout.Region{X: width - right - buttonWidth, Y: y, W: buttonWidth, H: 1}
@@ -150,13 +154,10 @@ func (p *notificationPanel) renderContents(items []Notification, width, height i
 func (p *notificationPanel) renderDetail(item Notification, locale i18n.Localizer, options dashboardOptions) (string, []layout.Region) {
 	paint := notificationPaint(item.Kind)
 	body, extra := notificationBody(item, locale, ""), notificationExtra(item)
-	prefix := ""
-	if paint.marker != "" {
-		prefix = theme.Render(paint.marker+" ", paint.signal, paint.background, false)
-	}
+	prefix := paint.prefix(options.Icons)
 	prefixWidth := ansi.StringWidth(prefix)
 	id := fmt.Sprintf("notification.panel.dismiss.%d", item.ID)
-	close := paint.button(id, "×", components.ButtonFlatLabel, p.bounds.W, options)
+	close := paint.button(id, options.Icons.Glyph(components.IconClose), components.ButtonIcon, p.bounds.W, options)
 	closeWidth := ansi.StringWidth(close)
 	w := min(p.bounds.W, max(minNotificationWidth, 4+prefixWidth+max(lipgloss.Width(body), lipgloss.Width(extra))+closeWidth))
 	p.bounds.X += p.bounds.W - w
@@ -187,7 +188,7 @@ func (p *notificationPanel) renderDetail(item Notification, locale i18n.Localize
 	for i, row := range rows {
 		rows[i] = theme.Render("  "+layout.Pad(row, inner)+"  ", paint.foreground, paint.background, false)
 	}
-	arrow := p.scrollIndicator()
+	arrow := options.Icons.Glyph(p.scrollIndicator())
 	bottom := theme.Render(strings.Repeat(" ", w-ansi.StringWidth(arrow)-2)+arrow+"  ", paint.foreground, paint.background, false)
 	return blank + "\n" + strings.Join(rows, "\n") + "\n" + bottom, p.targets
 }

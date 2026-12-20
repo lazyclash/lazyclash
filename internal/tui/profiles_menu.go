@@ -22,28 +22,28 @@ func (m *Model) profileMenuItems(id string) []components.MenuItem {
 	var items []components.MenuItem
 	current := id == m.snapshot.Applied
 	if !current {
-		apply := components.MenuItem{ID: "apply", Label: m.tr("profile_menu.use")}
+		apply := components.MenuItem{ID: "apply", Label: m.tr("profile_menu.use"), Icon: components.IconCheck}
 		if !m.snapshot.Installed {
 			apply.DisabledReason = m.tr("profile_menu.install_first")
 		}
 		items = append(items, apply)
 	}
 	if !info.Validated && !m.profilesNeedCore() {
-		items = append(items, components.MenuItem{ID: "validate", Label: m.tr("profiles.retry_validation")})
+		items = append(items, components.MenuItem{ID: "validate", Label: m.tr("profiles.retry_validation"), Icon: components.IconTest})
 	}
 	items = append(items,
-		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
-		components.MenuItem{ID: "edit-config-external", Label: m.tr("profile_menu.edit_config_external")},
-		components.MenuItem{ID: "customize", Label: m.tr("profile_menu.override")},
+		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config"), Icon: components.IconConfig},
+		components.MenuItem{ID: "edit-config-external", Label: m.tr("profile_menu.edit_config_external"), Icon: components.IconExternal},
+		components.MenuItem{ID: "customize", Label: m.tr("profile_menu.override"), Icon: components.IconTune},
 	)
-	refresh := components.MenuItem{ID: "refresh", Label: m.tr("profile_menu.update")}
+	refresh := components.MenuItem{ID: "refresh", Label: m.tr("profile_menu.update"), Icon: components.IconRefresh}
 	if m.profilesNeedCore() {
 		refresh.DisabledReason = m.tr("profiles.install_required")
 	}
 	items = append(items, refresh)
 	return append(items,
-		components.MenuItem{ID: "settings", Label: m.tr("profile_menu.settings")},
-		components.MenuItem{ID: "delete", Label: m.tr("profile_menu.delete"), Danger: true},
+		components.MenuItem{ID: "settings", Label: m.tr("profile_menu.settings"), Icon: components.IconAdjust},
+		components.MenuItem{ID: "delete", Label: m.tr("profile_menu.delete"), Icon: components.IconClose, Danger: true},
 	)
 }
 

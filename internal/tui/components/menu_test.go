@@ -58,6 +58,21 @@ func TestIconAnchoredActionMenuKeepsBoundsWithoutSelectState(t *testing.T) {
 	}
 }
 
+func TestActionMenuRendersOptionalNerdIcons(t *testing.T) {
+	var m Menu
+	m.Show([]MenuItem{{ID: "edit", Label: "编辑", Icon: IconConfig}, {ID: "delete", Label: "删除", Icon: IconClose, Danger: true}}, 0, 0)
+	m.Icons = NerdIcons
+	view := ansi.Strip(m.View("", 40, 10, 10, false))
+	for _, icon := range []string{NerdIcons.Glyph(IconConfig), NerdIcons.Glyph(IconClose)} {
+		if !strings.Contains(view, icon) {
+			t.Fatalf("menu omitted Nerd icon %q from %q", icon, view)
+		}
+	}
+	if strings.Contains(view, IconConfig) || strings.Contains(view, IconClose) {
+		t.Fatalf("menu leaked basic icon keys: %q", view)
+	}
+}
+
 func TestActionMenuKeyboardSkipsDisabledItemsAndReturnsAction(t *testing.T) {
 	var m Menu
 	items := testMenuItems()

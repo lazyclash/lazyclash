@@ -167,7 +167,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				case "success", "timeout", "failed":
 					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: state, Delay: 57})
 					if state == "success" {
-						expected = "57ms"
+						expected = "57"
 					} else if state == "timeout" {
 						expected = m.tr("proxies.timeout")
 					} else {
@@ -190,14 +190,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 						}
 					}
 					label := layout.Crop(expected, (width-4)/2)
-					labelWidth := ansi.StringWidth(label)
-					wantX := width - 2 - labelWidth
-					switch state {
-					case "untested", "testing", "queued":
-						wantX = width - 2 - ansi.StringWidth(components.IconTest)
-					case "success":
-						wantX = width - 2 - ansi.StringWidth(components.IconTest) - labelWidth + 1
-					}
+					wantX := width - 2 - ansi.StringWidth(label)
 					if action.Y != 0 || action.H != 2 || action.X != min(wantX, width-5) || action.X+action.W != width {
 						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)
 					}
@@ -205,8 +198,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 						t.Fatalf("untested action lost its explanation: %+v", action)
 					}
 					line := ansi.Strip(card.Lines[1])
-					trailing := strings.Repeat(" ", width-wantX-labelWidth)
-					if got := ansi.Cut(line, wantX, width); got != label+trailing || ansi.StringWidth(line) != width {
+					if got := ansi.Cut(line, wantX, width); got != label+"  " || ansi.StringWidth(line) != width {
 						t.Fatalf("delay lost its position at width %d: got %q, label=%q", width, got, label)
 					}
 					if got := ansi.Cut(line, wantX-1, wantX); got != " " {
@@ -214,6 +206,29 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestProxyReferenceActionsKeepEqualCardInsets(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 45)
+	for _, ms := range []int{0, 7, 237, 2746} {
+		if ms > 0 {
+			setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: ms})
+		}
+		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
+			frame := m.proxyFrame()
+			frame.Icons = icons
+			card := frame.Node(0, 0, 38)
+			label := icons.Glyph(components.IconTest)
+			if ms > 0 {
+				label = fmt.Sprint(ms)
+			}
+			name, meta := ansi.Strip(card.Lines[1]), ansi.Strip(card.Lines[2])
+			if !strings.HasPrefix(name, "▌ AUTO") || !strings.HasSuffix(name, " "+label+"  ") ||
+				!strings.HasSuffix(meta, " "+icons.Glyph(proxies.IconEnterGroup)+"  ") {
+				t.Fatalf("unequal insets for %q: %q / %q", label, name, meta)
+			}
 		}
 	}
 }
@@ -269,12 +284,10 @@ func TestProxiesNodeDisabledDelayAreaIsInert(t *testing.T) {
 			const width = 50
 			card := m.proxyFrame().Node(0, ni, width)
 			label, _, _ := m.proxyFrame().DelayLabel("PROXY", m.snapshot.Groups[0].All[ni])
-			labelEnd := width - 3
 			if state == "reject" {
 				label = "—"
-				labelEnd = width - 2
 			}
-			labelX := min(width-5, labelEnd-ansi.StringWidth(label))
+			labelX := min(width-5, width-2-ansi.StringWidth(label))
 			title := card.Targets[0].Anchor().Y
 			for x := labelX - 1; x < width; x++ {
 				hitID := ""
@@ -361,7 +374,7 @@ func TestProxiesNodeDelayChangedGroupPathStartsFreshSingleRequest(t *testing.T) 
 	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
 		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{current, obsolete})
 	})
-	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "AUTO"); label != "57ms" {
+	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "AUTO"); label != "57" {
 		t.Fatalf("an old group result replaced the new path's measurement: %q", label)
 	}
 }

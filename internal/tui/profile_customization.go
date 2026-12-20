@@ -71,7 +71,6 @@ type customizationEditor struct {
 	inlineLimited bool
 	inlineStale   bool
 	railTop       int
-	saveNoticeID  uint64
 }
 
 type customizationResult struct {
@@ -350,7 +349,7 @@ func (m *Model) finishIncrementalSave(result customizationResult) {
 	if c.FinishEditor(true) {
 		c.incremental = incrementalEditor{}
 		if result.refreshError == nil {
-			m.publishWorkspaceSaveNotice(m.tr(label))
+			m.publishScoped(m.tr(label))
 			return
 		}
 	} else {

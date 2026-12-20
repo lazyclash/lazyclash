@@ -57,7 +57,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "HK 01", 57)})
 	})
 	m.layout()
-	if m.probeSpinnerVisible() || visibleProxyReading(t, m, delay) != "57ms" {
+	if m.probeSpinnerVisible() || visibleProxyReading(t, m, delay) != "57" {
 		t.Fatal("completion did not replace the spinner with the measured delay")
 	}
 	firstResultHit := findTarget(t, m, delay)
@@ -65,7 +65,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 		t.Fatalf("completion changed focus or displaced the delay label: focus=%s spinner=%+v result=%+v", m.focus, spinnerHit, firstResultHit)
 	}
 	m, cmd = update(m, stale)
-	if cmd != nil || visibleProxyReading(t, m, delay) != "57ms" {
+	if cmd != nil || visibleProxyReading(t, m, delay) != "57" {
 		t.Fatal("a tick after completion resumed the animation")
 	}
 
@@ -75,15 +75,15 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 	}
 	initial = visibleProxyReading(t, m, delay)
 	m, _ = update(m, stale)
-	if got := visibleProxyReading(t, m, delay); got != initial || got != m.probeSpinner.View()+" 57ms" {
+	if got := visibleProxyReading(t, m, delay); got != initial || got != m.probeSpinner.View()+" 57" {
 		t.Fatalf("tick from the previous run advanced the new spinner: %q -> %q", initial, got)
 	}
 	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
-		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "HK 01", 427)})
+		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "HK 01", 2746)})
 	})
 	m.layout()
 	secondResultHit := findTarget(t, m, delay)
-	if visibleProxyReading(t, m, delay) != "427ms" || m.focus != delay || secondResultHit.X >= firstResultHit.X ||
+	if visibleProxyReading(t, m, delay) != "2746" || m.focus != delay || secondResultHit.X >= firstResultHit.X ||
 		secondResultHit.X+secondResultHit.W != spinnerHit.X+spinnerHit.W {
 		t.Fatalf("a longer result did not extend left from the spinner: focus=%s spinner=%+v first=%+v second=%+v", m.focus, spinnerHit, firstResultHit, secondResultHit)
 	}
@@ -123,8 +123,8 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 	queuedHit := findTarget(t, m, queuedID)
 	activeHit := findTarget(t, m, "proxies.delay.0.0")
 	before := themeViewCells(m)
-	expectThemeColor(t, "queued spinner", before.CellAt(queuedHit.X+queuedHit.W-4, queuedHit.Anchor().Y).Style.Fg, theme.Muted)
-	expectThemeColor(t, "active spinner", before.CellAt(activeHit.X+activeHit.W-4, activeHit.Anchor().Y).Style.Fg, theme.ProxyNodeEmphasizedBlue)
+	expectThemeColor(t, "queued spinner", before.CellAt(queuedHit.X+queuedHit.W-3, queuedHit.Anchor().Y).Style.Fg, theme.Muted)
+	expectThemeColor(t, "active spinner", before.CellAt(activeHit.X+activeHit.W-3, activeHit.Anchor().Y).Style.Fg, theme.ProxyNodeEmphasizedBlue)
 	moveProxyFrame(&m, func(frame *proxies.Frame) {
 		frame.ApplyDelayTarget(id, app.ProxyDelayTargetUpdate{Target: queued, State: app.ProxyDelayRunning})
 	})
@@ -133,7 +133,7 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 		t.Fatal("queued node did not start animating in the same cell")
 	}
 	after := themeViewCells(m)
-	expectThemeColor(t, "spinner for newly active node", after.CellAt(queuedHit.X+queuedHit.W-4, queuedHit.Anchor().Y).Style.Fg, theme.ProxyNodeEmphasizedBlue)
+	expectThemeColor(t, "spinner for newly active node", after.CellAt(queuedHit.X+queuedHit.W-3, queuedHit.Anchor().Y).Style.Fg, theme.ProxyNodeEmphasizedBlue)
 
 	oldTick := m.probeSpinner.Tick()
 	m, _ = update(m, key("T"))

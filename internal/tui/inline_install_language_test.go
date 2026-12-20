@@ -74,8 +74,9 @@ func TestInstallLanguageAfterLookupFailure(t *testing.T) {
 		t.Helper()
 		checkInstallLanguageFooter(t, m, destination)
 		retry := findTarget(t, m, "setup.resolve")
+		panel := m.inlineInstallCard(m.navigationOptions(), m.width).panel
 		if m.scene.cache == nil || dashboardGeometry(m.dashboardOptions()).y != 0 ||
-			retry.Y+retry.H < m.height-3 || m.focus != retry.ID || m.inlineVersionCtx != nil {
+			retry.Y+retry.H != panel.Y+panel.H-2 || m.focus != retry.ID || m.inlineVersionCtx != nil {
 			t.Fatal("the retry form should keep its focus and the full-screen sky until an explicit retry")
 		}
 	}

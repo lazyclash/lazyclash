@@ -63,3 +63,25 @@ func TestStatusControlWaitingDoesNotBlockReversal(t *testing.T) {
 		t.Fatal("in-flight operation allowed duplicate submission")
 	}
 }
+
+func TestStatusControlNerdIconsCoverCoreExceptions(t *testing.T) {
+	for _, tc := range []struct {
+		control StatusControl
+		icon    string
+		label   string
+	}{
+		{StatusControl{Icons: NerdIcons, Toggle: Switch{On: true}}, IconOn, "已开启"},
+		{StatusControl{Icons: NerdIcons, Toggle: Switch{Pending: true}, Message: "等待"}, IconWaiting, "等待"},
+		{StatusControl{Icons: NerdIcons, Message: "! 内核启动失败", Color: theme.Error}, IconAlert, "内核启动失败"},
+		{StatusControl{Icons: NerdIcons, Message: "? 状态未知", Color: theme.Warning}, IconUnavailable, "状态未知"},
+	} {
+		got, _ := tc.control.StatusFace()
+		want := NerdIcons.Prefix(tc.icon) + tc.label
+		if got != want {
+			t.Fatalf("Nerd status = %q, want %q", got, want)
+		}
+		if strings.Contains(got, tc.icon) || strings.Contains(got, "!") || strings.Contains(got, "?") {
+			t.Fatalf("status retained a basic exception marker: %q", got)
+		}
+	}
+}

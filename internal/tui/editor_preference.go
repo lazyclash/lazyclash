@@ -5,6 +5,8 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/editor"
 )
 
 type editorPreferenceSavedMsg struct {
@@ -17,7 +19,14 @@ func (m *Model) openEditorPreference() tea.Cmd {
 	if m.busy || m.quitting || m.page != "settings" {
 		return nil
 	}
-	return m.openValuePreference("editor-preference", m.editorPreference, m.tr("settings.editorAuto"))
+	return m.openValuePreference("editor-preference", m.editorPreference, m.effectiveEditorCommand())
+}
+
+func (m *Model) effectiveEditorCommand() string {
+	if command, err := editor.Effective(m.editorPreference); err == nil {
+		return command
+	}
+	return m.tr("editor.none")
 }
 
 func (m *Model) openValuePreference(form, value, placeholder string) tea.Cmd {

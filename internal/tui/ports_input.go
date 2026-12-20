@@ -119,7 +119,7 @@ func (p *portsState) handleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string
 		case "up":
 			key = "shift+tab"
 		case "space", " ", "left", "right":
-			if isDisclosure(p.focus) || p.focus == "terminal.default" || p.focus == "tun.policy" || p.focus == "ports.private" {
+			if isDisclosure(p.focus) || p.focus == "terminal.default" || p.focus == "ports.private" {
 				return p.focus, nil
 			}
 		}

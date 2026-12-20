@@ -14,13 +14,13 @@ func TestCapsuleImageKeepsDiameterAtPixelAndSubpixelPositions(t *testing.T) {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			for _, light := range []bool{false, true} {
 				var initial float64
-				// Sample each pixel and its fractional offsets across the three-cell travel.
-				for quarter := 0; quarter <= 3*cell.X*4; quarter++ {
+				// Sample each pixel and its fractional offsets across the switch travel.
+				for quarter := 0; quarter <= SwitchTravel*cell.X*4; quarter++ {
 					offset := float64(quarter) / 4
-					v := (Switch{}).CapsuleImage(offset/float64(3*cell.X), cell, profile, light, false)
+					v := (Switch{}).CapsuleImage(offset/float64(SwitchTravel*cell.X), cell, profile, light, false)
 					frame := v.Image.(capsuleImage)
-					if v.Width != 5 || v.Height != 1 || frame.Bounds() != image.Rect(0, 0, 5*cell.X, cell.Y) ||
-						frame.RGBA64At(0, 0).A != 0 || frame.RGBA64At(5*cell.X-1, 0).A != 0 {
+					if v.Width != switchTrackWidth || v.Height != 1 || frame.Bounds() != image.Rect(0, 0, switchTrackWidth*cell.X, cell.Y) ||
+						frame.RGBA64At(0, 0).A != 0 || frame.RGBA64At(switchTrackWidth*cell.X-1, 0).A != 0 {
 						t.Fatalf("cell %v offset %.2f: wrong track or opaque corner", cell, offset)
 					}
 					// Measure color coverage so antialiased edges count proportionally.

@@ -16,7 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestSingleRowCancelIconKeepsNotificationSurface(t *testing.T) {
+func TestSingleRowCancelIconUsesDangerHover(t *testing.T) {
 	o := dashboardOptions{Busy: true, Locale: i18n.New(i18n.Chinese), Hover: "notification.cancel.7"}
 	card := notificationCard(Notification{ID: 7, Kind: "working", Message: "Task"}, o, 18, 1, true)
 	hit := findTarget(t, Model{targets: card.Targets}, o.Hover)
@@ -29,7 +29,7 @@ func TestSingleRowCancelIconKeepsNotificationSurface(t *testing.T) {
 	if icon.Content != "■" {
 		t.Fatalf("unexpected cancel icon %q", icon.Content)
 	}
-	expectThemeColor(t, "cancel icon", icon.Style.Fg, theme.NoticeErrorMark)
+	expectThemeColor(t, "cancel icon", icon.Style.Fg, theme.NoticeCancelHover)
 }
 
 func TestNotificationSuccessPaintsOneSurfaceThroughItsControls(t *testing.T) {
@@ -94,7 +94,14 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 								marker = " ›"
 							}
 							face := strings.TrimPrefix(painted, marker)
-							if !strings.HasPrefix(painted, marker) || !strings.HasSuffix(face, " ") || strings.TrimSpace(face) == "" {
+							if plain && hit.ID == target.ID && strings.ContainsAny(face, "×⋯■") {
+								if !strings.HasPrefix(face, "[") || !strings.HasSuffix(face, "]") {
+									t.Fatalf("plain icon lacks hover brackets: %q", face)
+								}
+							} else if !strings.HasSuffix(face, " ") {
+								t.Fatalf("missing button padding: %q", face)
+							}
+							if !strings.HasPrefix(painted, marker) || strings.TrimSpace(face) == "" {
 								t.Fatalf("toast button hit lost its marker, label, or padding: %q", painted)
 							}
 						}
@@ -117,7 +124,7 @@ func TestNotificationDetailsKeepsItsLabelOnHover(t *testing.T) {
 		want, tip string
 	}{
 		{54, "Details", ""},
-		{16, "⋯", "tooltip.noticeDetails"},
+		{16, "[⋯]", "tooltip.noticeDetails"},
 	} {
 		o := dashboardOptions{Locale: i18n.New(i18n.English), PlainButtons: true, Hover: "notification.details.1"}
 		card := notificationCard(item, o, tc.width, 2, true)
@@ -137,7 +144,7 @@ func TestNotificationDetailsKeepsItsLabelOnHover(t *testing.T) {
 	}
 }
 
-func TestNotificationCloseOnlyBoldsItsGlyphOnHover(t *testing.T) {
+func TestNotificationCloseHighlightsOnlyItsButtonOnHover(t *testing.T) {
 	for _, kind := range []string{"done", "error", "warning", "info", "working"} {
 		for _, size := range [][2]int{{139, 38}, {40, 24}} {
 			for _, surface := range []string{"toast", "detail"} {
@@ -208,6 +215,7 @@ func clickHoveredNotificationControl(t *testing.T, m Model, control, label, back
 	m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: m.height - 1})
 	away := themeViewCells(m)
 	var painted strings.Builder
+	icon := label == "×" || label == "⋯"
 	for col := hit.X; col < hit.X+hit.W; col++ {
 		old, active := before.CellAt(col, hit.Y), hovered.CellAt(col, hit.Y)
 		want := old.Style
@@ -216,7 +224,12 @@ func clickHoveredNotificationControl(t *testing.T, m Model, control, label, back
 		}
 		if strings.TrimSpace(old.Content) != "" && old.Content != "›" {
 			painted.WriteString(old.Content)
-			want.Attrs |= uv.AttrBold
+			if !icon {
+				want.Attrs |= uv.AttrBold
+			}
+		}
+		if icon && col >= hit.X+2 {
+			want.Fg = lipgloss.Color(theme.NoticeIconHover)
 		}
 		expectThemeColor(t, "notification action background", active.Style.Bg, background)
 		if old.Content != active.Content || !active.Style.Equal(&want) || !away.CellAt(col, hit.Y).Style.Equal(&old.Style) {

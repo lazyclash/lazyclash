@@ -119,9 +119,6 @@ func (m *Model) customizationFocusOrder(hasRows bool) []string {
 	for _, button := range m.customizationButtons() {
 		focus = append(focus, button.id)
 	}
-	if item := m.workspaceSaveNotice(); item != nil {
-		focus = append(focus, workspaceSaveCloseID(item.ID))
-	}
 	return focus
 }
 

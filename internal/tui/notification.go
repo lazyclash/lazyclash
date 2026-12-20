@@ -40,15 +40,18 @@ type Notification struct {
 	ID, Operation                        uint64
 	Key, Page, Context, Message, Details string
 	Kind                                 string
-	workspacePage                        string // Scoped to the live subscription increment preview.
-	Critical                             bool
-	Silent                               bool
-	standaloneFailure                    bool
-	groupTestIssues                      bool
-	showAfter                            time.Time
-	generation                           uint64
-	remaining                            time.Duration
-	started                              time.Time
+	// scope ties a notification to one dialog instance, for example a
+	// customization preview. It is shown only above that dialog and is
+	// discarded when the dialog closes or moves on.
+	scope             string
+	Critical          bool
+	Silent            bool
+	standaloneFailure bool
+	groupTestIssues   bool
+	showAfter         time.Time
+	generation        uint64
+	remaining         time.Duration
+	started           time.Time
 }
 
 type notificationSource struct {
@@ -113,7 +116,7 @@ func (m *Model) startNotification(op notificationOperation) {
 // Existing notifications survive page changes, later operations and dialogs;
 // dialog-owned results are never replayed as global feedback.
 func (m *Model) syncNotification() {
-	m.discardLeftWorkspaceNotices()
+	m.discardInactiveScopes()
 	n := &m.notification
 	source := m.notificationSource()
 	if source == n.source {
@@ -220,7 +223,9 @@ func (n *notificationState) publish(item Notification, index int) {
 }
 
 // Visible cards and quiet records consume their display time. Overflow and
-// modal views pause the timer and retain the remaining display time.
+// the notification panel, menus and the navigation drawer pause the timer
+// and retain the remaining display time. Dialogs never pause it: the
+// notification layer is drawn above them.
 func (m *Model) syncNotificationTimers(now time.Time) tea.Cmd {
 	n := &m.notification
 	if len(n.items) == 0 {
@@ -294,15 +299,7 @@ func (m *Model) dismissNotificationID(id uint64) {
 				m.notificationAction("notification.panel.close")
 			}
 		}
-		if item.workspacePage != "" {
-			c := &m.profileDialogs.customization
-			if c.saveNoticeID == id {
-				c.saveNoticeID = 0
-				if c.Page.Focus == workspaceSaveCloseID(id) {
-					c.Page.Focus = customIncrementalEdit
-				}
-			}
-		} else if item.Operation == n.operation.ID {
+		if item.scope == "" && item.Operation == n.operation.ID {
 			n.dismissedOperation = item.Operation
 			if !m.busy {
 				m.message, m.failure = "", ""
@@ -319,7 +316,8 @@ func (m *Model) dismissNotificationID(id uint64) {
 }
 
 func (m *Model) hasNotificationControl(action string) bool {
-	return slices.ContainsFunc(m.targets, func(hit layout.Region) bool { return hit.ID == action })
+	match := func(hit layout.Region) bool { return hit.ID == action }
+	return slices.ContainsFunc(m.targets, match) || slices.ContainsFunc(m.notification.targets(), match)
 }
 
 func (m *Model) dismissFocusedNotification() {
@@ -400,8 +398,38 @@ func (m *Model) notificationAction(action string) bool {
 	return true
 }
 
+// The notification layer always sits above the active page or dialog. Only
+// the notification panel, menus and the navigation drawer take its place.
 func (m *Model) notificationsObscured() bool {
-	return m.notification.panel.open || m.dashboardDimmed() || m.sidebarOpen || m.menu.IsOpen() || (m.page == "connections" && m.connections.detail != nil)
+	return m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen()
+}
+
+// dialogLayerOpen reports a surface that covers the page. Notifications are
+// then placed by the dialog strategy instead of the page header strategy.
+func (m *Model) dialogLayerOpen() bool {
+	return m.dashboardDimmed() || (m.page == "connections" && m.connections.detail != nil)
+}
+
+// layerNotifications lists the entries the current surface may show: global
+// entries and the entries scoped to the active dialog.
+func (m *Model) layerNotifications() []Notification {
+	if m.notificationsObscured() {
+		return nil
+	}
+	scope := m.notificationScope()
+	var items []Notification
+	for _, item := range m.notification.items {
+		if item.scope != "" && item.scope != scope || m.dialogEmbeds(item) {
+			continue
+		}
+		if !m.dialogLayerOpen() && m.page == "overview" && m.inlineInstallVisible() &&
+			item.Operation == m.notification.operation.ID && m.notification.operation.Inline && !item.Critical {
+			// The setup card owns its own progress and ordinary results.
+			continue
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 func (m *Model) monochrome() bool {
@@ -415,11 +443,7 @@ func (m *Model) heldNotification() *notificationOverlay {
 	}
 	for i := range n.overlays {
 		card := &n.overlays[i]
-		if slices.ContainsFunc(card.Targets, func(target layout.Region) bool {
-			return target.ID == m.focus || m.ports.open && target.ID == m.ports.focus ||
-				m.form == customizationForm && card.itemID == m.profileDialogs.customization.saveNoticeID &&
-					target.ID == m.profileDialogs.customization.Page.Focus
-		}) {
+		if slices.ContainsFunc(card.Targets, func(target layout.Region) bool { return target.ID == m.focus }) {
 			return card
 		}
 	}
@@ -432,22 +456,11 @@ func (m *Model) heldNotification() *notificationOverlay {
 }
 
 func (m *Model) dashboardOptions() dashboardOptions {
-	items := m.notification.items
-	if m.notificationsObscured() {
-		items = nil
-	} else if m.page == "overview" && m.inlineInstallVisible() {
-		items = nil
-		for _, item := range m.notification.items {
-			if item.Operation != m.notification.operation.ID || !m.notification.operation.Inline || item.Critical {
-				items = append(items, item)
-			}
-		}
-	}
-	// Even before the next reconciliation, scoped preview feedback must
-	// never be drawn by the underlying dashboard or included in overflow.
-	scoped := func(item Notification) bool { return item.workspacePage != "" }
-	if slices.ContainsFunc(items, scoped) {
-		items = slices.DeleteFunc(slices.Clone(items), scoped)
+	// The page frame draws notifications only while it is the top surface.
+	// Above a dialog, renderDialogNotifications places the same entries.
+	var items []Notification
+	if !m.dialogLayerOpen() {
+		items = m.layerNotifications()
 	}
 	o := dashboardOptions{settingsTab: m.settings.Tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible()}
 	m.configureInstallScreen(&o)
@@ -474,8 +487,10 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	o.SelectedGroup = cmp.Or(m.overview.Group, m.proxies.ActiveGroup)
 	o.LanguagePreference = m.savedLanguage
 	o.Theme, o.EffectiveTheme = m.theme, m.effectiveTheme()
+	o.Icons = m.icons()
 	o.StartPage = m.startPage
 	o.EditorCommand = m.editorPreference
+	o.EffectiveEditorCommand = m.effectiveEditorCommand()
 	o.DownloadMethod = m.wizard.cfg.Method
 	o.TrafficHistory, o.TrafficNow = m.runtime.history.Points(), o.Now
 	o.overview = m.overview

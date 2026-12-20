@@ -78,6 +78,11 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 	} else {
 		// Place the hint against the painted row, independent of clickable padding.
 		anchor = anchor.Anchor()
+		// A leading focus gutter accepts clicks but is not part of the face.
+		// Center the hint on the face the pointer actually highlights.
+		if inset := int(anchor.HoverInset); inset > 0 && inset < anchor.W {
+			anchor.X, anchor.W, anchor.HoverInset = anchor.X+inset, anchor.W-inset, 0
+		}
 	}
 	avoidAbove := anchor.Tooltip.AvoidAbove
 	anchor, visible := layout.Clip(anchor, area.X, top, area.W, bottom-top)
@@ -104,8 +109,10 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 	for _, card := range notifications {
 		r := card.Bounds
 		if slices.ContainsFunc(card.Targets, func(hit layout.Region) bool { return hit.ID == anchor.ID }) {
-			// Place help for a notification control outside its own card.
-			anchor.Y, anchorBottom = r.Y, r.Y+r.H
+			// Controls sit on the first text row. Like any icon, the hint goes
+			// directly above it, over the card's blank top padding if it has
+			// one. Below, it must clear the card so it never covers the text.
+			anchorBottom = max(anchorBottom, r.Y+r.H)
 			continue
 		}
 		if layout.Overlap(anchor, r) {

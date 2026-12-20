@@ -20,13 +20,13 @@ func (m *Model) settingsPageHeader() pageHeader {
 		if section == "settings.network" {
 			id = "network.returnOverview"
 		}
-		header.actions = append(header.actions, headerAction{id, m.tr("dashboard.website.back"), "‹", enabled})
+		header.actions = append(header.actions, headerAction{id, m.tr("dashboard.website.back"), m.icons().Glyph(components.IconReturn), enabled})
 	}
 	if dashboardBodyWidth(m.dashboardOptions()) >= settingspage.ColumnsMinWidth {
 		return header
 	}
 	label := m.tr(settingsSectionsID)
-	arrow := " " + components.SelectIcon(m.menu.SelectOpen(settingsSectionsID))
+	arrow := " " + m.icons().SelectGlyph(components.SelectIcon(m.menu.SelectOpen(settingsSectionsID)))
 	header.actions = append(header.actions, headerAction{settingsSectionsID, "/ " + label + arrow, "/ " + label, enabled})
 	return header
 }

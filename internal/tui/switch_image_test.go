@@ -42,13 +42,13 @@ func TestSwitchGraphicsWithoutGlyphs(t *testing.T) {
 			for _, reply := range tc.replies {
 				m, _ = update(m, reply)
 			}
-			if got := settingsPaintedTarget(t, m.screen, m.targets, id); !strings.HasSuffix(got, "░░░██") {
+			if got := settingsPaintedTarget(t, m.screen, m.targets, id); !strings.HasSuffix(got, "░░██") {
 				t.Fatalf("missing glyphs must still select a safe text fallback, got %q", got)
 			}
 			check := func(pos float64, hovered bool) {
 				t.Helper()
 				want := (components.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, false, hovered)
-				want.X, want.Y = hit.X+hit.W-5, hit.Y
+				want.X, want.Y = hit.X+hit.W-4, hit.Y
 				for _, img := range m.View().Images {
 					if img == want {
 						return
@@ -62,8 +62,8 @@ func TestSwitchGraphicsWithoutGlyphs(t *testing.T) {
 			m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
 			check(1, false)
 			cells := themeViewCells(m)
-			bg := cells.CellAt(hit.X+hit.W-6, hit.Y).Style.Bg
-			for _, x := range []int{hit.X + hit.W - 5, hit.X + hit.W - 1} {
+			bg := cells.CellAt(hit.X+hit.W-5, hit.Y).Style.Bg
+			for _, x := range []int{hit.X + hit.W - 4, hit.X + hit.W - 1} {
 				if cells.CellAt(x, hit.Y).Style.Bg != bg {
 					t.Fatal("pixel background would show through the rounded corners")
 				}
@@ -109,7 +109,7 @@ func TestSwitchImageCapabilitiesAndClipping(t *testing.T) {
 		t.Helper()
 		view := m.View()
 		if visible {
-			if len(view.Images) != 1 || view.Images[0].X != 8 || view.Images[0].Y != 2 || view.Images[0].Width != 5 || view.Images[0].Height != 1 {
+			if len(view.Images) != 1 || view.Images[0].X != 8 || view.Images[0].Y != 2 || view.Images[0].Width != 4 || view.Images[0].Height != 1 {
 				t.Fatalf("incorrect placement: %v", view.Images)
 			}
 		} else if len(view.Images) > 0 {
@@ -139,7 +139,7 @@ func TestSwitchImageCapabilitiesAndClipping(t *testing.T) {
 	m.colorProfile = colorprofile.ANSI
 	check(m, false)
 	m.colorProfile = colorprofile.TrueColor
-	m.screen = strings.Replace(m.screen, face, layout.Crop(face, 6), 1)
+	m.screen = strings.Replace(m.screen, face, layout.Crop(face, 5), 1)
 	check(m, false)
 	m = makeModel()
 	m = set(m, tea.ImageProtocolKitty, 24)

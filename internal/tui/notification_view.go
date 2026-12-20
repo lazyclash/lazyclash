@@ -66,43 +66,15 @@ func (n *notificationState) covers(x, y int) bool {
 	return false
 }
 
-// Only the copy requested in this dialog is shown above it. The regular
-// notification card owns its close control and shares the usual expiry clock.
-func (m *Model) renderDialogCopyNotification(o dashboardOptions) []notificationOverlay {
-	p := &m.ports
-	if p.copyAction == "" || len(p.controls) == 0 {
-		return nil
-	}
-	n := &m.notification
-	i := n.copyNotificationIndex()
-	if i < 0 {
-		return nil
-	}
-	o.Focus, o.Notifications = p.focus, n.items[i:i+1]
-	area := layout.Region{Y: 1, W: o.Width - 2, H: 3}
-	compact := o.Width < 100 || o.Height < 24
-	if compact {
-		area.Y = 0
-	}
-	cards := placeNotificationStack(o, area, compact, m.targets)
-	for _, card := range cards {
-		m.screen = layout.Overlay(m.screen, card.Content, card.Bounds.X, card.Bounds.Y, o.Width, o.Height)
-		m.targets = append(m.targets, card.Targets...)
-		p.controls = slices.Insert(p.controls, 0, card.Targets[0].ID)
-	}
-	return cards
-}
-
-func notificationLayout(o dashboardOptions, headerActions ...layout.Region) []notificationOverlay {
-	if o.Dim || o.SidebarOpen || len(o.Notifications) == 0 || o.Width < 20 || o.Height < 7 {
-		return nil
-	}
+// orderedNotifications lists the cards to draw now: errors first, then the
+// newest entries. Quiet records and progress still inside its delay are
+// skipped. modeFeedback marks a route change on the proxies page.
+func orderedNotifications(o dashboardOptions) (items []Notification, hasError, modeFeedback bool) {
 	now := o.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
-	items := make([]Notification, 0, len(o.Notifications))
-	modeFeedback, hasError := false, false
+	items = make([]Notification, 0, len(o.Notifications))
 	for _, errorsFirst := range []bool{true, false} {
 		for _, item := range slices.Backward(o.Notifications) {
 			if item.Silent || now.Before(item.showAfter) || (item.Kind == "error") != errorsFirst {
@@ -115,6 +87,14 @@ func notificationLayout(o dashboardOptions, headerActions ...layout.Region) []no
 			}
 		}
 	}
+	return items, hasError, modeFeedback
+}
+
+func notificationLayout(o dashboardOptions, headerActions ...layout.Region) []notificationOverlay {
+	if o.Dim || o.SidebarOpen || len(o.Notifications) == 0 || o.Width < 20 || o.Height < 7 {
+		return nil
+	}
+	items, hasError, modeFeedback := orderedNotifications(o)
 	o.Notifications = items
 	if len(items) == 0 {
 		return nil
@@ -456,7 +436,7 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 	maxWidth = min(maxNotificationWidth, maxWidth)
 	paint := notificationPaint(item.Kind)
 	if item.groupTestIssues {
-		paint.marker, paint.signal = "!", theme.NoticeErrorMark
+		paint.marker, paint.signal = components.IconAlert, theme.NoticeErrorMark
 	}
 	leading, trailing := 2, 2
 	if compact {
@@ -466,12 +446,9 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 	if maxWidth < minNotificationWidth {
 		leading, trailing = 0, 0
 	}
-	prefix := ""
-	if paint.marker != "" {
-		prefix = theme.Render(paint.marker+" ", paint.signal, paint.background, false)
-	}
+	prefix := paint.prefix(o.Icons)
 	beforeBody := leading + ansi.StringWidth(prefix)
-	close := paint.button(closeID, "×", components.ButtonFlatLabel, maxWidth, o)
+	close := paint.button(closeID, o.Icons.Glyph(components.IconClose), components.ButtonIcon, maxWidth, o)
 	closeWidth := ansi.StringWidth(close)
 	body := notificationBody(item, o.Locale, o.Spinner)
 	if extra := notificationExtra(item); extra != "" {
@@ -488,7 +465,7 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 	cancelIcon := inlineCancel && ansi.StringWidth(cancel)+closeWidth+beforeBody+trailing+6 > maxWidth
 	if inlineCancel {
 		if cancelIcon {
-			cancel = paint.button(cancelID, "■", components.ButtonIcon, maxWidth, o)
+			cancel = paint.button(cancelID, o.Icons.Glyph(components.IconStop), components.ButtonIcon, maxWidth, o)
 		}
 		closeWidth += ansi.StringWidth(cancel)
 	}
@@ -524,7 +501,7 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 		details = paint.button(detailsID, o.Locale.T("notification.details"), components.ButtonFlatLabel, maxWidth, o)
 		detailsIcon = ansi.StringWidth(details) > (maxBodyWidth-closeWidth)/2
 		if detailsIcon {
-			details = paint.button(detailsID, components.IconMore, components.ButtonFlatLabel, maxWidth, o)
+			details = paint.button(detailsID, o.Icons.Glyph(components.IconMore), components.ButtonIcon, maxWidth, o)
 		}
 		width = min(maxWidth, max(width, desiredFirst+ansi.StringWidth(details)))
 		bodyWidth = width - beforeBody - trailing
@@ -559,10 +536,14 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 		lines = append(lines, fill(""))
 	}
 	row := prefix + layout.Pad(preview[0], firstWidth)
+	// Icon buttons start with a focus gutter. It accepts clicks, but hover
+	// feedback and tooltip placement belong to the visible face.
+	iconGutter := uint8(ansi.StringWidth(components.ButtonOptions{Kind: components.ButtonIcon}.FocusGutter()))
 	if details != "" {
 		hit := layout.Region{ID: detailsID, X: beforeBody + firstWidth, Y: len(lines), W: ansi.StringWidth(details), H: 1}
 		if detailsIcon {
 			hit = hit.WithTooltip("tooltip.noticeDetails")
+			hit.HoverInset = iconGutter
 		}
 		targets = append(targets, hit)
 		row += details
@@ -571,13 +552,16 @@ func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight
 		hit := layout.Region{ID: cancelID, X: width - trailing - closeWidth, Y: len(lines), W: ansi.StringWidth(cancel), H: 1}
 		if cancelIcon {
 			hit = hit.WithTooltip("tooltip.cancelTask")
+			hit.HoverInset = iconGutter
 		}
 		targets = append(targets, hit)
 		row += cancel
 		closeWidth -= ansi.StringWidth(cancel)
 		cancel = ""
 	}
-	targets = append(targets, layout.Region{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1}.WithTooltip("tooltip.close"))
+	closeHit := layout.Region{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1}.WithTooltip("tooltip.close")
+	closeHit.HoverInset = iconGutter
+	targets = append(targets, closeHit)
 	lines = append(lines, fill(row+close))
 	for _, line := range preview[1:] {
 		lines = append(lines, fill(strings.Repeat(" ", beforeBody-leading)+line))

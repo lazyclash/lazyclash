@@ -15,6 +15,7 @@ import (
 // StatusControl renders a labeled status, not an input handler. Only Toggle
 // supplies switch intent. Waiting marks an observation without blocking input.
 type StatusControl struct {
+	Icons                             Icons
 	Toggle                            Switch
 	OnLabel, OffLabel, Message, Color string
 	Centered, Waiting                 bool
@@ -79,12 +80,33 @@ func (s StatusControl) parts() (string, string, string) {
 	message := label(s.Message)
 	switch {
 	case s.Toggle.Pending || s.Waiting:
-		return "◌ ", cmp.Or(message, "切换中…"), cmp.Or(s.Color, theme.Accent)
+		return s.Icons.Prefix(IconWaiting), cmp.Or(message, "切换中…"), cmp.Or(s.Color, theme.Accent)
 	case message != "":
-		return "", message, cmp.Or(s.Color, theme.Disabled)
+		marker, trimmed := s.messageMarker(message)
+		return marker, trimmed, cmp.Or(s.Color, theme.Disabled)
 	case s.Toggle.On:
-		return "● ", cmp.Or(label(s.OnLabel), "已开启"), cmp.Or(s.Color, theme.Success)
+		return s.Icons.Prefix(IconOn), cmp.Or(label(s.OnLabel), "已开启"), cmp.Or(s.Color, theme.Success)
 	default:
-		return "○ ", cmp.Or(label(s.OffLabel), "已关闭"), cmp.Or(s.Color, theme.Muted)
+		return s.Icons.Prefix(IconOff), cmp.Or(label(s.OffLabel), "已关闭"), cmp.Or(s.Color, theme.Muted)
 	}
+}
+
+// messageMarker promotes the legacy ASCII status prefixes to the selected
+// icon family while preserving the basic fallback used by existing terminals.
+func (s StatusControl) messageMarker(message string) (string, string) {
+	for _, item := range []struct {
+		prefix, icon string
+	}{
+		{"! ", IconAlert},
+		{"? ", IconUnavailable},
+		{"− ", IconOff},
+	} {
+		if strings.HasPrefix(message, item.prefix) {
+			if s.Icons == NerdIcons {
+				return s.Icons.Prefix(item.icon), strings.TrimPrefix(message, item.prefix)
+			}
+			return item.prefix, strings.TrimPrefix(message, item.prefix)
+		}
+	}
+	return "", message
 }

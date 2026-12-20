@@ -62,6 +62,7 @@ func TestSettingsPTYFixture(t *testing.T) {
 		"log_streams": b.logStreams.Load(),
 		"language":    prefs.Language, "hints_hidden": prefs.HideKeyHints,
 		"theme_saves": b.themes.Load(), "theme": prefs.Theme,
+		"icon_saves": b.icons.Load(), "icon_style": prefs.IconStyle,
 		"core_changes": coreChanges,
 		"auth_changes": authCounts,
 		"bind_address": bindAddress,
@@ -76,17 +77,17 @@ func TestSettingsPTYFixture(t *testing.T) {
 
 type settingsPTYBackend struct {
 	*fakeBackend
-	mu                                               sync.Mutex
-	preferences                                      preferences.Values
-	coreSettings                                     mihomo.GeneralSettings
-	runtimeSettings                                  app.RuntimeSettings
-	coreChanges                                      [][2]string
-	dnsOverride                                      mihomo.DNSOverride
-	authUsers, pendingAuthUsers                      []app.ProxyAuthUser
-	authCounts                                       []int
-	languages, hints, themes, portReads, portApplies atomic.Int64
-	controls, modes                                  atomic.Int64
-	logStreams                                       atomic.Int64
+	mu                                                      sync.Mutex
+	preferences                                             preferences.Values
+	coreSettings                                            mihomo.GeneralSettings
+	runtimeSettings                                         app.RuntimeSettings
+	coreChanges                                             [][2]string
+	dnsOverride                                             mihomo.DNSOverride
+	authUsers, pendingAuthUsers                             []app.ProxyAuthUser
+	authCounts                                              []int
+	languages, hints, themes, icons, portReads, portApplies atomic.Int64
+	controls, modes                                         atomic.Int64
+	logStreams                                              atomic.Int64
 }
 
 func (b *settingsPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error) {
@@ -197,6 +198,14 @@ func (b *settingsPTYBackend) SaveThemePreference(ctx context.Context, theme stri
 	defer b.mu.Unlock()
 	b.preferences.Theme = theme
 	b.themes.Add(1)
+	return ctx.Err()
+}
+
+func (b *settingsPTYBackend) SaveIconStylePreference(ctx context.Context, style string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.preferences.IconStyle = style
+	b.icons.Add(1)
 	return ctx.Err()
 }
 

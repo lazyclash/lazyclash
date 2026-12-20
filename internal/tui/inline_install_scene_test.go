@@ -75,21 +75,21 @@ func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 			g := dashboardGeometry(opts)
 			card := m.inlineInstallCard(opts, g.width)
 			if m.scene.cache == nil || m.scene.cache.options.Width != g.width ||
-				m.scene.cache.options.Height != card.sceneRows || len(card.Lines) != g.height || m.scroll != 0 {
+				m.scene.cache.options.Height != card.panel.Y || len(card.Lines) != g.height || m.scroll != 0 {
 				t.Fatalf("%v (hints hidden=%v): illustration does not fill body %+v", size, hidden, g)
 			}
 			if card.width > 120 || card.width < min(119, g.width-4) {
 				t.Fatalf("%v: controls span %d columns", size, card.width)
 			}
 			if size == [2]int{239, 54} && !hidden {
-				if card.sceneRows != 40 || findTarget(t, m, installCat).W != 80 {
+				if card.panel.Y != 40 || findTarget(t, m, installCat).W != 80 {
 					t.Fatalf("expected the full 214×40 landscape and 2x cat, got %+v", m.scene.cache.options)
 				}
 			}
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
 				hit := findTarget(t, m, id)
 				key, ok := m.contentTarget(id)
-				if !ok || hit.X != key.X+g.x || hit.Y != key.Y+g.y || hit.Y < g.y+card.sceneRows {
+				if !ok || hit.X != key.X+g.x || hit.Y != key.Y+g.y || hit.Y < g.y+card.panel.Y {
 					t.Fatalf("%v: misplaced %s target %+v, logical %+v", size, id, hit, key)
 				}
 			}

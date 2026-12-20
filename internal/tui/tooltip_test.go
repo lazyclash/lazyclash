@@ -20,7 +20,7 @@ func TestTooltipLabelUsesRenderedCells(t *testing.T) {
 	tip := layout.Tooltip{Owner: "toggle", Text: "Help"}
 	for _, width := range []int{40, 8, 3} {
 		for _, hover := range []string{"", tip.ID()} {
-			block := components.TooltipLabel(tip, "\x1b[1m内核 e\u0301 👩‍💻\x1b[m", theme.Panel, width, hover, false, true)
+			block := components.BasicIcons.TooltipLabel(tip, "\x1b[1m内核 e\u0301 👩‍💻\x1b[m", theme.Panel, width, hover, false, true)
 			icon := block.Targets[0]
 			line := block.Lines[icon.Y]
 			if icon.Tooltip != tip || ansi.Strip(ansi.Cut(line, icon.X, icon.X+icon.W)) != components.TooltipIcon {
@@ -33,6 +33,19 @@ func TestTooltipLabelUsesRenderedCells(t *testing.T) {
 			if !strings.Contains(line, theme.Render(components.TooltipIcon, ink, theme.Panel, false)) {
 				t.Fatalf("expected icon color %s for hover %q: %q", ink, hover, line)
 			}
+		}
+	}
+}
+
+func TestNerdTooltipWrapsBothCellsTogether(t *testing.T) {
+	tip := layout.Tooltip{Owner: "setting", Text: "Help"}
+	for width := 2; width <= 22; width++ {
+		block := components.NerdIcons.TooltipLabel(tip, "内核 / e\u0301 Proxy", theme.Panel, width, "", false, true)
+		icon := block.Targets[0]
+		row := ansi.Strip(block.Lines[icon.Y])
+		if icon.W != 2 || icon.X < 0 || icon.X+2 > width ||
+			ansi.Cut(row, icon.X, icon.X+2) != components.NerdIcons.Glyph(components.TooltipIcon)+" " {
+			t.Fatalf("width %d: help icon at %+v on %q", width, icon, row)
 		}
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -216,7 +218,7 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			width := size.cardWidth
 			o := dashboardOptions{Locale: i18n.New(language), Height: size.terminalHeight, Snapshot: settingsTestSnapshot()}
 			want := [][]string{
-				{"runtime-settings", "settings.allowLAN", "settings.accessRules", "settings.proxyAuth", "settings.copyProxyAddress", "settings.externalControl"},
+				{"runtime-settings", "settings.allowLAN", settingspage.AllowLANToggleID, "settings.accessRules", "settings.proxyAuth", "settings.copyProxyAddress", "settings.externalControl", settingspage.ExternalControlToggleID},
 				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.dnsOverride", "settings.storeFakeIP"},
 				{"settings.logLevel", "settings.findProcessMode", "settings.etagSupport", "settings.geoAutoUpdate", "settings.geodataLoader", settingspage.GeoID},
 			}
@@ -244,10 +246,15 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 				assertCanvas(t, strings.Join(card.Lines, "\n"), width, height)
 				assertRegions(t, card.Targets, width, height)
 				if tab == int(settingspage.Access) {
-					for _, action := range []string{"runtime-settings", "settings.allowLAN", "settings.accessRules", "settings.proxyAuth", "settings.externalControl"} {
+					for _, action := range []string{"runtime-settings", "settings.accessRules", "settings.proxyAuth"} {
 						target := findTarget(t, Model{targets: card.Targets}, action)
 						if target.X != 0 || target.W != width {
 							t.Fatalf("%s only clickable at %+v", action, target)
+						}
+					}
+					for _, action := range []string{"settings.externalControl", settingspage.ExternalControlToggleID} {
+						if !hasAction(card.Targets, action) {
+							t.Fatalf("missing external control action %s", action)
 						}
 					}
 				}
@@ -296,10 +303,17 @@ func TestSettingsProxyAuthSummary(t *testing.T) {
 
 func TestSettingsEditorRowShowsSavedCommandAndOpensFullValue(t *testing.T) {
 	const width = 40
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "vi"), []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("VISUAL", "vi -f")
+	t.Setenv("EDITOR", "")
 	for _, tc := range []struct {
 		command, suffix string
 	}{
-		{"", "自动 ❯"},
+		{"", "vi -f ❯"},
 		{"nvim -f", "nvim -f ❯"},
 		{"nvim --cmd 'echo " + strings.Repeat("编辑", 15) + "'", "… ❯"},
 	} {
@@ -404,7 +418,7 @@ func TestSettingsSwitchesAndSelectsAlignAtCardEdges(t *testing.T) {
 					t.Fatalf("%s/%s at %d: label and control misplaced, hit %+v, want X=%d\n%s", language, c.id, width, hit, wantX, ansi.Strip(strings.Join(block.Lines, "\n")))
 				}
 				face := ansi.Strip(ansi.Cut(block.Lines[hit.Y], hit.X, hit.X+hit.W))
-				focusedSwitch := face == "  ░░░██" || face == "  ██░░░"
+				focusedSwitch := face == "  ░░██" || face == "  ██░░"
 				focusedSelect := strings.HasPrefix(face, "  [") && strings.HasSuffix(face, "]")
 				if !focusedSwitch && !focusedSelect {
 					t.Fatalf("%s/%s at %d: hit misses focused control: %q", language, c.id, width, face)
@@ -457,7 +471,7 @@ func TestSettingsMihomoSwitchWaitsForSavedValueAndAllowsRetry(t *testing.T) {
 		t.Fatalf("unexpected saved Mihomo settings after toggle: %+v", m.snapshot.CoreSettings)
 	}
 	m = finishSwitchMotion(t, m)
-	if !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, m.focus), "░░░██") {
+	if !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, m.focus), "░░██") {
 		t.Fatal("the IPv6 switch did not display the confirmed value")
 	}
 }
@@ -551,9 +565,9 @@ func TestSettingsCoreSwitchesSaveMihomoValues(t *testing.T) {
 				}
 				m = finishSwitchMotion(t, m)
 				on = !on
-				track := "██░░░"
+				track := "██░░"
 				if on {
-					track = "░░░██"
+					track = "░░██"
 				}
 				if got := settingsPaintedTarget(t, m.screen, m.targets, tc.id); !strings.HasSuffix(got, track) {
 					t.Fatalf("after saving %s=%s, switch = %q, want %q", tc.key, want, got, track)
@@ -609,8 +623,8 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 160, Height: 45}
 	body, hits := o.settingsView().Content(120)
-	actions := []string{"settings.language", "settings.startPage", "settings.theme", "key-hints.toggle", "editor.configure",
-		"network", settingspage.SubscriptionsID, settingspage.DelayID, settingspage.AboutID, "install"}
+	actions := []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure",
+		"network", settingspage.AdvancedID, settingspage.AboutID, "install"}
 	for _, id := range actions {
 		if !hasAction(hits, id) {
 			t.Fatalf("uninstalled settings lost %s", id)
@@ -724,7 +738,7 @@ func TestSettingsThemeExplainsAutoChoiceWithoutMovingControls(t *testing.T) {
 				if baseline == nil {
 					baseline = coords
 				}
-				for _, id := range []string{"settings.theme", "key-hints.toggle", "editor.configure"} {
+				for _, id := range []string{"settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure"} {
 					if coords[id].W == 0 || coords[id] != baseline[id] {
 						t.Fatalf("%s/%d/%s: %s moved from %+v to %+v", tc.language, width, want.theme, id, baseline[id], coords[id])
 					}
@@ -824,8 +838,16 @@ func TestSettingsDoesNotRepeatRuntimeAndProfileActions(t *testing.T) {
 			}
 		}
 		plain := ansi.Strip(body)
-		if !strings.Contains(settingsPaintedTarget(t, body, hits, "network.tunDetails"), o.Locale.T("dashboard.network.tun")) {
-			t.Fatal("the TUN details link must identify the affected host")
+		var tunRow string
+		for _, hit := range hits {
+			if hit.ID == "network.tunDetails" {
+				line := strings.Split(body, "\n")[hit.Y]
+				tunRow = ansi.Strip(line)
+				break
+			}
+		}
+		if !strings.Contains(tunRow, o.Locale.T("dashboard.network.tun")) {
+			t.Fatal("the TUN row must identify the affected host")
 		}
 		for _, removed := range []string{o.Snapshot.Mode.Error, o.Snapshot.TUNError, o.Locale.T("dashboard.control.routingMode"), o.Snapshot.RunningVersion} {
 			if strings.Contains(plain, removed) {
@@ -945,7 +967,7 @@ func TestAccessSettingsKeepLongIPv6AddressVisibleWithAndWithoutAccounts(t *testi
 			if accounts > 0 {
 				userInfo = o.Locale.T("settings.proxyUserinfo")
 			}
-			if strings.Count(joined, host) != 2 || !strings.Contains(joined, runtime.ProxyAddress(userInfo)) {
+			if strings.Count(joined, host) != 1 || !strings.Contains(joined, runtime.ProxyAddress(userInfo)) {
 				t.Fatalf("address truncated at %d columns with %d accounts: %s", width, accounts, joined)
 			}
 			if !hasAction(b.Targets, "settings.copyProxyAddress") {

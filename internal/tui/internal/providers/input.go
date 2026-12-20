@@ -192,9 +192,9 @@ func (m *Frame) Key(key tea.KeyPressMsg) tea.Cmd {
 		case "end":
 			index = len(list) - 1
 		case "pgup":
-			index -= max(1, m.viewport.Height()/4)
+			index -= max(1, m.viewport.Height()/3)
 		case "pgdown":
-			index += max(1, m.viewport.Height()/4)
+			index += max(1, m.viewport.Height()/3)
 		}
 		index = max(0, min(index, len(list)-1))
 		m.selectedIndex, m.selected = index, list[index].Name
@@ -271,6 +271,10 @@ func (m *Frame) Mouse(event tea.MouseMsg, targets []layout.Region) tea.Cmd {
 	}
 	if _, wheel := event.(tea.MouseWheelMsg); wheel {
 		if inside(p.bodyBounds) {
+			// The stable leading gap is part of the viewport document. Advance
+			// by one record pitch so a two-line record and its separator
+			// leave the viewport in a single gesture.
+			p.viewport.MouseWheelDelta = max(3, p.viewport.MouseWheelDelta)
 			p.viewport, _ = p.viewport.Update(event)
 		}
 		m.Hover = ""

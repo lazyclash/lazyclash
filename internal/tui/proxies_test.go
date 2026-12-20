@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
@@ -518,7 +519,7 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 	m.snapshot.Groups[1].Now = summary
 	m.snapshot.Groups[1].All = []string{summary}
 	m.snapshot.Proxies[summary] = controller.Proxy{Name: summary, Type: "Trojan"}
-	const width, inset = 50, 2
+	const width = 50
 	card := m.proxyFrame().Node(0, 0, width)
 	if len(card.Lines) != 4 {
 		t.Fatalf("card has %d rows, want two content rows with edges", len(card.Lines))
@@ -530,13 +531,11 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 		}
 	}
 
-	delay := components.IconTest
-	iconX := width - inset - ansi.StringWidth(delay)
 	nameRow, metaRow := ansi.Strip(card.Lines[1]), ansi.Strip(card.Lines[2])
-	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+delay+"  ") {
+	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+components.IconTest+"  ") {
 		t.Fatalf("name and delay lost their left and right alignment: %q", nameRow)
 	}
-	if !strings.HasPrefix(metaRow, "▌ URLTest · "+summary) || ansi.Cut(metaRow, iconX-1, width) != " "+proxies.IconEnterGroup+"   " {
+	if !strings.HasPrefix(metaRow, "▌ URLTest · "+summary) || !strings.HasSuffix(metaRow, " "+proxies.IconEnterGroup+"  ") {
 		t.Fatalf("reference summary should use the space up to the arrow: %q", metaRow)
 	}
 
@@ -591,7 +590,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
 			m.snapshot.Groups[0].Now, m.focus, m.hover = test.current, test.focus, test.hover
 			const width = 50
-			iconX := width - 2 - ansi.StringWidth(components.IconTest)
+			const right = width - 2
 			for _, status := range []string{"idle", "testing", "result"} {
 				t.Run(status, func(t *testing.T) {
 					expected := components.IconTest
@@ -602,16 +601,16 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 						expected = m.probeSpinner.View()
 					case "result":
 						setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: 127})
-						expected = "s"
+						expected = "7"
 					}
 					card := m.proxyFrame().Node(0, 0, width)
 					screen := uv.NewScreenBuffer(width, len(card.Lines))
 					uv.NewStyledString(strings.Join(card.Lines, "\n")).Draw(screen, screen.Bounds())
-					arrow := screen.CellAt(iconX, 2)
-					if arrow.Content != proxies.IconEnterGroup || arrow.Width != 1 || screen.CellAt(iconX+1, 2).Content != " " {
+					arrow := screen.CellAt(right-1, 2)
+					if arrow.Content != proxies.IconEnterGroup || arrow.Width != 1 || screen.CellAt(right, 2).Content != " " {
 						t.Fatalf("reference arrow moved or occupied more than one terminal cell: %+v", arrow)
 					}
-					if delay := screen.CellAt(iconX, 1); delay.Content != expected {
+					if delay := screen.CellAt(right-ansi.StringWidth(expected), 1); delay.Content != expected {
 						t.Fatalf("delay indicator is not aligned with the arrow: %q, want %q", delay.Content, expected)
 					}
 					expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)
@@ -703,9 +702,20 @@ func TestProxiesCardEdgesSelectItsNode(t *testing.T) {
 }
 
 func TestProxiesReferenceTraversalIsolatesMembersAndRestoresLocation(t *testing.T) {
-	for _, width := range []int{80, 160} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m, _ := proxiesModel(t, width, 20)
+	for _, tc := range []struct {
+		width int
+		style string
+	}{
+		{80, preferences.IconsBasic}, {160, preferences.IconsBasic},
+		{80, preferences.IconsNerd}, {160, preferences.IconsNerd},
+	} {
+		t.Run(fmt.Sprintf("%s/%d", tc.style, tc.width), func(t *testing.T) {
+			m, _ := proxiesModel(t, tc.width, 20)
+			m.iconStyle = tc.style
+			back := "← "
+			if tc.style == preferences.IconsNerd {
+				back = m.icons().Glyph(components.IconBack) + "  "
+			}
 			m.focus = "node.0.0"
 			m.scroll = 4
 			m.rememberPageView()
@@ -719,16 +729,16 @@ func TestProxiesReferenceTraversalIsolatesMembersAndRestoresLocation(t *testing.
 			if m.proxies.ActiveGroup != "AUTO" || !hasAction(m.targets, "group.1") {
 				t.Fatalf("reference target was not expanded and revealed: expanded=%s focus=%s scroll=%d", m.proxies.ActiveGroup, m.focus, m.scroll)
 			}
-			if width == 80 {
+			if tc.width == 80 {
 				hit := findTarget(t, m, "group.1")
 				if hasAction(m.targets, "proxies.back") || hit.Tooltip.Text != m.tr("proxies.back") ||
-					!strings.Contains(ansi.Strip(m.screen), "← AUTO") {
+					!strings.Contains(ansi.Strip(m.screen), back+"AUTO") {
 					t.Fatalf("narrow reference return: %+v", hit)
 				}
 			} else {
 				hit := findTarget(t, m, "proxies.back")
 				line := strings.Split(ansi.Strip(m.screen), "\n")[hit.Y]
-				if face := strings.TrimSpace(ansi.Cut(line, hit.X, hit.X+hit.W)); face != "← "+m.tr("proxies.back") {
+				if face := strings.TrimSpace(ansi.Cut(line, hit.X, hit.X+hit.W)); face != back+m.tr("proxies.back") {
 					t.Fatalf("wide reference return lost its label: %q", face)
 				}
 			}
@@ -1378,7 +1388,7 @@ func TestProxiesGroupDelayCompletionKeepsFocusAndSelection(t *testing.T) {
 	if m.proxyFrame().GroupTesting("PROXY") || m.focus != "node.0.1" || m.snapshot.Groups[0].Now != "AUTO" {
 		t.Fatal("latency completion moved focus or changed selection")
 	}
-	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "DIRECT"); label != "44ms" {
+	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "DIRECT"); label != "44" {
 		t.Fatalf("group test left DIRECT with delay %q", label)
 	}
 }

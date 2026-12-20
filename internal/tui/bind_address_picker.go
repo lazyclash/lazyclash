@@ -16,8 +16,6 @@ const (
 	bindMenuID       = "ports.bindMenu"
 	bindAllID        = "ports.bindAll"
 	bindOptionPrefix = "ports.bindOption."
-	// The option frame, cursor, checkmark and their padding surround each label.
-	bindChoiceGutter = components.SelectOptionGutter
 )
 
 // The address picker fits wrapped options into the dialog document and shares its viewport.
@@ -41,11 +39,11 @@ func (m *bindMenuState) dismiss() {
 	m.bounds = layout.Region{}
 }
 
-func (p *portsState) bindDialogWidth() int {
+func (p *portsState) bindDialogWidth(icons components.Icons) int {
 	// Leave room for a bracketed IPv6 address in the editor beside its controls.
 	width := 60
 	for _, item := range p.access.bindMenu.items {
-		width = max(width, ansi.StringWidth(item.Text())+bindChoiceGutter+2*components.DialogInset)
+		width = max(width, ansi.StringWidth(item.Text())+icons.SelectOptionGutter()+2*components.DialogInset)
 	}
 	return width
 }
@@ -152,7 +150,7 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 	labels := make([][]string, len(menu.items))
 	total := 0
 	for i, item := range menu.items {
-		labels[i] = strings.Split(ansi.Wrap(item.Text(), d.width-bindChoiceGutter, ":"), "\n")
+		labels[i] = strings.Split(ansi.Wrap(item.Text(), d.width-m.icons().SelectOptionGutter(), ":"), "\n")
 		total += len(labels[i])
 	}
 	room := max(2, min(5, m.height-14))
@@ -175,7 +173,7 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 		d.targets = append(d.targets, layout.Region{ID: id, X: 1, Y: len(d.lines), W: d.width - 2, H: len(labels[i])})
 		for line, label := range labels[i] {
 			item.Label = label
-			row := components.SelectOptionRow(item, d.width-2, i == menu.selected, m.hover == id, line)
+			row := m.icons().SelectOptionRow(item, d.width-2, i == menu.selected, m.hover == id, line)
 			right := edge
 			if len(rail) > 0 {
 				right = rail[len(d.lines)-firstRow]

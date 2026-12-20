@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strconv"
 
 	"charm.land/bubbles/v2/textinput"
@@ -19,9 +20,9 @@ type clientSettingSaved struct {
 }
 
 type clientPreferenceDraft struct {
-	id, invalid string
-	keys        [2]preferences.ClientSetting
-	inputs      [2]textinput.Model
+	id, invalid, returnFocus string
+	keys                     []preferences.ClientSetting
+	inputs                   []textinput.Model
 }
 
 var clientSettings = map[string][2]preferences.ClientSetting{
@@ -37,12 +38,29 @@ var clientSettingPlaceholders = map[preferences.ClientSetting]string{
 }
 
 func (m *Model) openClientSetting(id string) tea.Cmd {
-	keys, ok := clientSettings[id]
-	if !ok || m.busy || m.quitting || m.page != "settings" {
+	pair, ok := clientSettings[id]
+	if !ok {
 		return nil
 	}
-	d := clientPreferenceDraft{id: id, keys: keys}
-	for i, key := range keys {
+	return m.openClientPreferences(id, []preferences.ClientSetting{pair[0], pair[1]})
+}
+
+func (m *Model) openAdvancedSettings() tea.Cmd {
+	return m.openClientPreferences(settingspage.AdvancedID, []preferences.ClientSetting{
+		preferences.SubscriptionUserAgent,
+		preferences.SubscriptionTimeout,
+		preferences.ManualDelayEndpoint,
+		preferences.ManualDelayTimeout,
+	})
+}
+
+func (m *Model) openClientPreferences(id string, keys []preferences.ClientSetting) tea.Cmd {
+	if len(keys) == 0 || m.busy || m.quitting || m.page != "settings" {
+		return nil
+	}
+	d := clientPreferenceDraft{id: id, keys: slices.Clone(keys), returnFocus: settingspage.AdvancedID,
+		inputs: make([]textinput.Model, len(keys))}
+	for i, key := range d.keys {
 		input := textinput.New()
 		input.CharLimit = 8192
 		input.Placeholder = clientSettingPlaceholders[key]
@@ -84,7 +102,11 @@ func (m *Model) saveClientSetting() tea.Cmd {
 }
 
 func (m *Model) closeClientSetting() {
-	m.form, m.failure, m.focus, m.hover = "", "", m.clientSetting.id, ""
+	focus := m.clientSetting.returnFocus
+	if focus == "" {
+		focus = m.clientSetting.id
+	}
+	m.form, m.failure, m.focus, m.hover = "", "", focus, ""
 	m.clientSetting = clientPreferenceDraft{}
 	m.revealContentFocus()
 }

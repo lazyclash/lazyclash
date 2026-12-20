@@ -15,6 +15,7 @@ import (
 type MenuItem struct {
 	ID, Label, DisabledReason string
 	Suffix                    string // Optional right-aligned metadata, excluded from search and the trigger.
+	Icon                      string // Optional leading action icon, expressed as a basic icon key.
 	Danger, Checked           bool
 	Command                   bool // Opens another control instead of representing a selectable value.
 }
@@ -27,6 +28,7 @@ type MenuResult struct {
 // Menu owns popup presentation and input. Its caller resolves returned IDs
 // against the current application state before committing a value or action.
 type Menu struct {
+	Icons                Icons
 	open                 bool
 	items                []MenuItem
 	selected, offset     int
@@ -241,6 +243,9 @@ func (m *Menu) Mouse(msg tea.MouseMsg) MenuResult {
 		}
 		return MenuResult{}
 	}
+	if _, click := msg.(tea.MouseClickMsg); click && mouse.Button == tea.MouseLeft && m.scrollbarClick(mouse.X, mouse.Y) {
+		return MenuResult{}
+	}
 	padding := 0
 	if m.framed {
 		padding = 1
@@ -276,6 +281,51 @@ func (m *Menu) Mouse(msg tea.MouseMsg) MenuResult {
 	return MenuResult{}
 }
 
+// scrollbarClick keeps dropdown scrolling on the same coordinate model as the
+// page and sidebar rails. The border is outside OptionRegion, so it must be
+// handled before ordinary option hit testing.
+func (m *Menu) scrollbarClick(x, y int) bool {
+	if !m.framed || m.selector == nil || m.optionCount < 1 || len(m.items) <= m.optionCount {
+		return false
+	}
+	railX := m.bounds.X + m.bounds.W - 1
+	if x != railX {
+		return false
+	}
+	switch {
+	case y >= m.optionY && y < m.optionY+m.optionCount:
+		m.setScrollbarOffset(ScrollbarPosition(m.optionCount, m.optionCount, len(m.items), y-m.optionY))
+	default:
+		return false
+	}
+	m.hovered = -1
+	return true
+}
+
+func (m *Menu) setScrollbarOffset(offset int) {
+	m.offset = min(max(0, offset), max(0, len(m.items)-m.optionCount))
+	end := min(len(m.items), m.offset+m.optionCount)
+	for i := m.offset; i < end; i++ {
+		if m.items[i].DisabledReason == "" {
+			m.selected = i
+			return
+		}
+	}
+	for i := m.offset - 1; i >= 0; i-- {
+		if m.items[i].DisabledReason == "" {
+			m.selected = i
+			return
+		}
+	}
+	for i := end; i < len(m.items); i++ {
+		if m.items[i].DisabledReason == "" {
+			m.selected = i
+			return
+		}
+	}
+	m.selected = -1
+}
+
 func (item MenuItem) Text() string {
 	label := layout.Clean(item.Label)
 	if item.DisabledReason != "" {
@@ -303,18 +353,20 @@ func (m *Menu) View(base string, width, height, contentBottom int, strongIconFra
 	x, menuWidth, longest := m.x, 0, 0
 	switch {
 	case m.selector != nil:
-		x, menuWidth, longest = m.selector.popupGeometry(m.anchor, width)
+		selector := *m.selector
+		selector.Icons = m.Icons
+		x, menuWidth, longest = selector.popupGeometry(m.anchor, width)
 	case m.iconAnchor:
 		// Align the surface beside the icon and keep the same action column
 		// while it flips across the trigger or the viewport edge.
 		for _, item := range m.items {
-			longest = max(longest, ansi.StringWidth(item.Text()))
+			longest = max(longest, ansi.StringWidth(m.itemText(item)))
 		}
 		x = m.anchor.X + min(2, max(0, m.anchor.W-1))
 		menuWidth = min(width, longest+7)
 	default:
 		for _, item := range m.items {
-			menuWidth = max(menuWidth, ansi.StringWidth(item.Text())+4)
+			menuWidth = max(menuWidth, ansi.StringWidth(m.itemText(item))+4)
 		}
 		menuWidth = min(width, max(18, min(48, menuWidth)))
 	}
@@ -334,7 +386,7 @@ func (m *Menu) View(base string, width, height, contentBottom int, strongIconFra
 		}
 		// Pick the opening direction for the longest option. Moving the
 		// cursor between short and long values must not flip the popup.
-		if inner := max(1, menuWidth-2); m.selector != nil && longest > labelColumns(inner) {
+		if inner := max(1, menuWidth-2); m.selector != nil && longest > m.Icons.labelColumns(inner) {
 			desired += 1 + (longest+inner-1)/inner
 		}
 		if below >= desired {
@@ -418,14 +470,14 @@ func (m *Menu) View(base string, width, height, contentBottom int, strongIconFra
 		if m.selector != nil {
 			if m.detail.inline && i == m.selected {
 				item.Label, item.Suffix = m.detail.lines[0], ""
-				if labelColumns(inner) < 2 {
+				if m.Icons.labelColumns(inner) < 2 {
 					body = append(body, theme.Render(layout.Pad(item.Label, inner), theme.Foreground, theme.SelectionBackground, false))
 					continue
 				}
 			}
-			line = SelectOptionRow(item, inner, i == m.selected, i == m.hovered, 0)
+			line = m.Icons.SelectOptionRow(item, inner, i == m.selected, i == m.hovered, 0)
 		} else {
-			line = actionMenuRow(item, inner, i == m.selected)
+			line = m.actionMenuRow(item, inner, i == m.selected)
 		}
 		body = append(body, line)
 	}
@@ -468,7 +520,14 @@ func (m *Menu) View(base string, width, height, contentBottom int, strongIconFra
 	return layout.Overlay(base, strings.Join(lines, "\n"), m.bounds.X, drawY, width, height)
 }
 
-func actionMenuRow(item MenuItem, width int, active bool) string {
+func (m Menu) itemText(item MenuItem) string {
+	if item.Icon == "" {
+		return item.Text()
+	}
+	return m.Icons.Prefix(item.Icon) + item.Text()
+}
+
+func (m Menu) actionMenuRow(item MenuItem, width int, active bool) string {
 	prefix, foreground, background := "  ", theme.Foreground, theme.Raised
 	if item.Danger {
 		foreground = theme.Error
@@ -478,7 +537,7 @@ func actionMenuRow(item MenuItem, width int, active bool) string {
 	} else if active {
 		prefix, background = IconFocus+" ", theme.SelectionBackground
 	}
-	content := layout.Pad(prefix+item.Text(), width)
+	content := layout.Pad(prefix+m.itemText(item), width)
 	markerWidth := min(2, ansi.StringWidth(content))
 	return theme.Render(ansi.Cut(content, 0, markerWidth), theme.Focus, background, false) + theme.Render(ansi.Cut(content, markerWidth, ansi.StringWidth(content)), foreground, background, false)
 }

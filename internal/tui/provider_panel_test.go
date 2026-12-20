@@ -99,6 +99,46 @@ func proxyProviderPanelModel(t *testing.T) (Model, *panelProvidersBackend) {
 	return m, b
 }
 
+func TestProviderSurfaceShrinksToVisibleRows(t *testing.T) {
+	short, _ := ruleProvidersModel(t, 5)
+	if got := short.providerSurface().Bounds.H; got != 23 {
+		t.Fatalf("four visible two-line rule sources should use a 23-line dialog with shared separators, got %d", got)
+	}
+	long, _ := ruleProvidersModel(t, 35)
+	if got := long.providerSurface().Bounds.H; got != 32 {
+		t.Fatalf("long source lists should use complete records and separators in a 32-line dialog, got %d", got)
+	}
+}
+
+func TestProviderUpdateShowsSpinnerAndPublishesSuccessNotification(t *testing.T) {
+	m, b := proxyProviderPanelModel(t)
+	defer m.providers.Stop()
+	name := b.proxies[0].Name
+	m.focus = "provider.update." + name
+	cmd, _ := m.handleKey(special(tea.KeyEnter))
+	if cmd == nil || !m.providerSpinnerActive || !m.providerSpinnerPending {
+		t.Fatal("provider update did not start the shared spinner state")
+	}
+	var result providers.UpdateResult
+	for _, message := range providerMessages(cmd) {
+		if update, ok := message.(providers.UpdateResult); ok {
+			result = update
+			break
+		}
+	}
+	if result.ProviderName() != name {
+		t.Fatalf("provider update returned %q, want %q", result.ProviderName(), name)
+	}
+	m.updateProviders(result)
+	if m.providerSpinnerActive {
+		t.Fatal("completed provider update kept the spinner active")
+	}
+	if len(m.notification.items) == 0 || m.notification.items[len(m.notification.items)-1].Kind != "done" ||
+		!strings.Contains(m.notification.items[len(m.notification.items)-1].Message, name) {
+		t.Fatalf("successful provider update did not publish a named notification: %+v", m.notification.items)
+	}
+}
+
 func TestProxyProviderPanelUpdatesOnlyExternalSourcesAndSynchronizesMainList(t *testing.T) {
 	m, b := proxyProviderPanelModel(t)
 	defer func() { m.stopCoreStatus() }()
@@ -149,7 +189,8 @@ func TestProxyProviderPanelUpdatesOnlyExternalSourcesAndSynchronizesMainList(t *
 	if follow == nil || m.runtime.refreshNeeded || m.statusCancel == nil {
 		t.Fatal("the last provider did not schedule a follow-up observation")
 	}
-	m, _ = update(m, follow())
+	// The visible success summary adds its expiry timer to the batch.
+	m, _ = update(m, awaitMessage(t, follow, func(msg tea.Msg) bool { _, ok := msg.(coreStatusMsg); return ok }))
 	m.layout()
 	if len(b.updates) != 5 || b.snapshotReads != 2 || m.statusCancel != nil || m.runtime.refreshNeeded || !strings.Contains(ansi.Strip(m.screen), "fixture download failed") {
 		t.Fatalf("wrong provider mutations or missing main-list synchronization: updates=%v reads=%d", b.updates, b.snapshotReads)
@@ -174,9 +215,9 @@ func TestProxyProviderPanelOwnsInputAndRestoresUnderlyingPage(t *testing.T) {
 		t.Fatal("provider modal leaked navigation or service controls to its page")
 	}
 	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "Compatible"})
-	if !hasAction(m.targets, "provider.row.proxy-6-中文") || hasAction(m.targets, "provider.row.proxy-0-中文") {
-		t.Fatal("shared provider search failed to match proxy metadata")
+	m, _ = update(m, tea.PasteMsg{Content: "File"})
+	if !hasAction(m.targets, "provider.row.proxy-4-中文") || hasAction(m.targets, "provider.row.proxy-0-中文") || hasAction(m.targets, "provider.row.proxy-6-中文") {
+		t.Fatal("shared provider search did not keep external sources and hide generated sources")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	if _, editing := m.providers.Input(); !m.providersOpen || editing {
@@ -339,5 +380,38 @@ func TestProxyProviderCompletionDoesNotRefreshReplacementSource(t *testing.T) {
 	m, _ = update(m, fresh())
 	if m.snapshot.Generation != "new-generation" || b.snapshotReads != 1 || m.statusCancel != nil {
 		t.Fatal("a late provider completion disrupted the replacement source")
+	}
+}
+
+// awaitMessage runs a command, including every member of a batch, and returns
+// the first message accepted by match. Timers are left running in the background.
+func awaitMessage(t *testing.T, cmd tea.Cmd, match func(tea.Msg) bool) tea.Msg {
+	t.Helper()
+	found := make(chan tea.Msg, 16)
+	var run func(tea.Cmd)
+	run = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		go func() {
+			msg := cmd()
+			if batch, ok := msg.(tea.BatchMsg); ok {
+				for _, next := range batch {
+					run(next)
+				}
+				return
+			}
+			if match(msg) {
+				found <- msg
+			}
+		}()
+	}
+	run(cmd)
+	select {
+	case msg := <-found:
+		return msg
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected message was not produced")
+		return nil
 	}
 }

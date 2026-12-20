@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func focusedPortsEntry(backend *fakeBackend, width, height int) Model {
@@ -684,8 +685,8 @@ func TestExternalControlCanEnableHTTPFromDisabled(t *testing.T) {
 		getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil },
 	}
 	m := focusedPortsEntry(b, 120, 60)
-	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !strings.Contains(plain, m.tr("dashboard.status.disabled")+" "+"❯") {
-		t.Fatalf("settings did not show the external controller as disabled: %s", plain)
+	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !hasAction(m.targets, settingspage.ExternalControlToggleID) {
+		t.Fatalf("settings did not show the external controller switch: %s", plain)
 	}
 	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
 	m, _ = update(m, actionCmd(t, cmd)())

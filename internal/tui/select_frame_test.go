@@ -28,12 +28,12 @@ func TestSettingsSelectKeepsSquareFieldAndProtectsPreviousControl(t *testing.T) 
 		return ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
 	}
 	prev, face := field(hit.Y-1), field(hit.Y)
-	if !strings.Contains(prev, components.IconSelectClosed) || strings.ContainsAny(prev+face, "\ue0b6\ue0b4") || !strings.HasSuffix(face, components.IconSelectClosed+" ") {
+	if !strings.Contains(prev, components.IconSelectClosed) || strings.ContainsAny(prev+face, "\ue0b6\ue0b4") || !strings.HasSuffix(face, components.IconSelectClosed) {
 		t.Fatalf("expected adjacent rectangular fields, got %q / %q", prev, face)
 	}
 	screen := themeViewCells(m)
 	label := screen.CellAt(hit.X+components.SelectGutter+1, hit.Y)
-	arrow := screen.CellAt(hit.X+hit.W-2, hit.Y)
+	arrow := screen.CellAt(hit.X+hit.W-1, hit.Y)
 	expectThemeColor(t, "select arrow", arrow.Style.Fg, theme.Accent)
 	if label.Style.Bg == nil || arrow.Style.Bg == nil || rgba(arrow.Style.Bg) != rgba(label.Style.Bg) {
 		t.Fatal("arrow and value should share a single field background")
@@ -41,6 +41,12 @@ func TestSettingsSelectKeepsSquareFieldAndProtectsPreviousControl(t *testing.T) 
 	m, _ = update(m, special(tea.KeyEnter))
 	if !m.menu.IsOpen() || !strings.HasPrefix(field(hit.Y), "╭") || !strings.HasPrefix(field(hit.Y+1), "├") || field(hit.Y-1) != prev {
 		t.Fatalf("joined select covered another control\n%s", ansi.Strip(m.View().Content))
+	}
+	for x := hit.X + 1; x < hit.X+hit.W-1; x++ {
+		cell := themeViewCells(m).CellAt(x, hit.Y)
+		if cell.Width > 0 {
+			expectThemeColor(t, "expanded select background", cell.Style.Bg, theme.Raised)
+		}
 	}
 	m, _ = update(m, special(tea.KeyEsc))
 	if m.menu.IsOpen() || field(hit.Y) != face {
@@ -72,12 +78,12 @@ func TestSettingsSelectColumnsAlignByGroup(t *testing.T) {
 					hit := findTarget(t, group, id)
 					text := ansi.Strip(ansi.Cut(card.Lines[hit.Y], hit.X, hit.X+hit.W))
 					if hit.X != first.X || hit.W != first.W || hit.X+hit.W != width-2 ||
-						!strings.HasPrefix(text, "   "+o.Select(id).Label()) || !strings.HasSuffix(text, "▾ ") {
+						!strings.HasPrefix(text, "   "+o.Select(id).Label()) || !strings.HasSuffix(text, "▾") {
 						t.Fatalf("%s/%d %s should line up with %s: %q at %+v vs %+v", language, width, id, ids[0], text, hit, first)
 					}
 				}
 			}
-			check(settingspage.Interface(o, width), "settings.language", "settings.startPage", "settings.theme")
+			check(settingspage.Interface(o, width), "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle")
 			card := settingspage.Mihomo(o, width)
 			check(card, "settings.logLevel", "settings.findProcessMode")
 			if width >= 40 {
@@ -101,7 +107,7 @@ func TestSettingsSelectHoverSkipsOnlyRenderedGutter(t *testing.T) {
 	}
 }
 
-func TestSettingsSelectHoverChangesOnlyTheField(t *testing.T) {
+func TestSettingsSelectHoverHighlightsRowAndKeepsKeyboardFocus(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
 	m.page, m.focus, m.width, m.height = "settings", "settings.language", 120, 32
@@ -125,8 +131,8 @@ func TestSettingsSelectHoverChangesOnlyTheField(t *testing.T) {
 	m, _ = update(m, tea.MouseMotionMsg{X: lang.X + lang.W - 1, Y: lang.Y})
 	check(lang, theme.SettingsRowHighlight, theme.ButtonHoverBackground)
 	m, _ = update(m, tea.MouseMotionMsg{X: other.X + 4, Y: other.Y})
-	check(other, theme.Panel, theme.ButtonHoverBackground)
-	expectThemeColor(t, "arrow", themeViewCells(m).CellAt(other.X+other.W-2, other.Y).Style.Fg, theme.SelectEmphasis)
+	check(other, theme.SettingsRowHover, theme.ButtonHoverBackground)
+	expectThemeColor(t, "arrow", themeViewCells(m).CellAt(other.X+other.W-1, other.Y).Style.Fg, theme.SelectEmphasis)
 	check(lang, theme.SettingsRowHighlight, theme.Raised)
 	if m.focus != lang.ID || findTarget(t, m, other.ID) != other {
 		t.Fatal("hover changed the focus or hit region")

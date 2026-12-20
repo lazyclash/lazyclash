@@ -43,6 +43,9 @@ type Model struct {
 	initialPreferencesErr error
 	editorPreference      string
 	theme                 string
+	iconStyle             string
+	iconOverride          string
+	iconPreviewFocus      string
 	terminalLight         bool
 	ctx                   context.Context
 	backend               Backend
@@ -65,61 +68,68 @@ type Model struct {
 	page, focus, hover    string
 	pagePointer           components.PointerFocus
 	dialogPointer         components.PointerFocus
-	tooltip               tooltipState
-	scroll, total         int
-	logoFrame             int
-	logoGeneration        uint64
-	arrival               installArrival
-	logoIntro             logoIntroState
-	scene                 installScene
-	about                 *about.Model
-	sidebarOpen           bool
-	sidebar               sidebarState
-	keyHints              keyHintsState
-	pageViews             map[string]pageViewState
-	form, name            string
-	inputFocus            string // The dialog owns focus while its page keeps the opener.
-	overview              overview.Model
-	websiteMenu           preferences.Website
-	websiteEditor         websiteEditorState
-	websiteList           *websiteListState
-	lingerFocus           string
-	terminalPrompt        terminalPrompt
-	tunFocus              string
-	tunConfirm            tunConfirmation
-	settings              settingspage.Model
-	numberSave            *pendingNumberSave
-	clientSetting         clientPreferenceDraft
-	clientUpdate          clientUpdateState
-	profilesUI            profilepage.Model
-	profileDialogs        profileDialogs
-	proxies               proxies.Model
-	menu                  components.Menu
-	routeMembers          *routeMemberMenu
-	input                 textinput.Model
-	paths                 pathCompletion
-	spinner               spinner.Model
-	probeSpinner          spinner.Model
-	width, height         int
-	targets               []layout.Region
-	screen                string
-	colorProfile          colorprofile.Profile
-	noColor               bool
-	switchGlyphs          switchGlyphs
-	switchGraphics        switchGraphics
-	switchMotion          switchMotion
-	statusGeneration      uint64
-	statusCancel          context.CancelFunc
-	wizard                wizardState
-	completedInstall      *wizardState
-	runtime               runtimeState
-	connections           connectionsState
-	rules                 rulepage.Model
-	ruleOrigin            *ruleOrigin
-	providersOpen         bool
-	providers             providers.Model
-	logs                  logs.Model
-	ports                 portsState
+	// dialogBounds is the screen area of the dialogs drawn in this frame.
+	// The notification layer is placed beside or above it.
+	dialogBounds           layout.Region
+	tooltip                tooltipState
+	scroll, total          int
+	logoFrame              int
+	logoGeneration         uint64
+	arrival                installArrival
+	logoIntro              logoIntroState
+	scene                  installScene
+	about                  *about.Model
+	sidebarOpen            bool
+	sidebar                sidebarState
+	keyHints               keyHintsState
+	pageViews              map[string]pageViewState
+	form, name             string
+	inputFocus             string // The dialog owns focus while its page keeps the opener.
+	overview               overview.Model
+	websiteMenu            preferences.Website
+	websiteEditor          websiteEditorState
+	websiteList            *websiteListState
+	lingerFocus            string
+	terminalPrompt         terminalPrompt
+	tunFocus               string
+	tunConfirm             tunConfirmation
+	settings               settingspage.Model
+	numberSave             *pendingNumberSave
+	clientSetting          clientPreferenceDraft
+	clientUpdate           clientUpdateState
+	profilesUI             profilepage.Model
+	profileDialogs         profileDialogs
+	proxies                proxies.Model
+	menu                   components.Menu
+	routeMembers           *routeMemberMenu
+	input                  textinput.Model
+	paths                  pathCompletion
+	spinner                spinner.Model
+	probeSpinner           spinner.Model
+	providerSpinner        spinner.Model
+	providerSpinnerActive  bool
+	providerSpinnerPending bool
+	width, height          int
+	targets                []layout.Region
+	screen                 string
+	colorProfile           colorprofile.Profile
+	noColor                bool
+	switchGlyphs           switchGlyphs
+	switchGraphics         switchGraphics
+	switchMotion           switchMotion
+	statusGeneration       uint64
+	statusCancel           context.CancelFunc
+	wizard                 wizardState
+	completedInstall       *wizardState
+	runtime                runtimeState
+	connections            connectionsState
+	rules                  rulepage.Model
+	ruleOrigin             *ruleOrigin
+	providersOpen          bool
+	providers              providers.Model
+	providerBatch          providerBatch
+	logs                   logs.Model
+	ports                  portsState
 }
 
 func New(ctx context.Context, backend Backend, websites websiteStore, languages ...string) Model {
@@ -134,6 +144,7 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	opCtx, cancel := context.WithCancel(ctx)
 	m := Model{ctx: ctx, backend: backend, websites: websites, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: proxies.New()}
 	m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
+	m.providerSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	if len(languages) > 0 {
 		m.languageOverride = languages[0]
 	}
@@ -155,6 +166,10 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	m.savedLanguage = cmp.Or(m.savedLanguage, i18n.Auto)
 	m.locale = i18n.New(i18n.Resolve(m.languageOverride, m.savedLanguage, os.Getenv))
 	m.theme = cmp.Or(prefs.Theme, preferences.ThemeDark)
+	m.iconStyle = cmp.Or(prefs.IconStyle, preferences.IconsBasic)
+	if override := os.Getenv("LAZYCLASH_ICONS"); preferences.ValidIconStyle(override) {
+		m.iconOverride = override
+	}
 	m.editorPreference = prefs.Editor
 	m.keyHints.hidden = prefs.HideKeyHints
 	m.wizard.cfg = prefs.Network.Normalized()

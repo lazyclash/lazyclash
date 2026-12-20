@@ -10,6 +10,9 @@ import (
 func (s ControlState) CompactSearch(id, label string) layout.Block {
 	o := s.Button(id)
 	o.Kind, o.Compact, o.Selectable, o.Disabled = ButtonText, true, true, s.Disabled
+	if label == "/" {
+		o.Kind = ButtonIcon
+	}
 	value := Button(label, o)
 	b := layout.Block{Lines: []string{value}}
 	if !s.Disabled {

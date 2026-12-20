@@ -183,7 +183,7 @@ func (d *inlineInstallDocument) installHeader(w wizardState, o dashboardOptions,
 			status = theme.Render("·", theme.Warning, surface, false) + " " + status
 		}
 	case w.step == stepResult && w.err != "":
-		status = theme.Render("×", theme.Error, surface, false) + " " + m.tr("wizard.incomplete")
+		status = theme.Render(m.icons().Glyph(components.IconClose), theme.Error, surface, false) + m.icons().LeadingGap() + m.tr("wizard.incomplete")
 	}
 	d.heading(lipgloss.NewStyle().Bold(true).Render(title), theme.Render(status, theme.Muted, surface, false), surface, w, o.Now)
 }
@@ -208,7 +208,7 @@ func (d *inlineInstallDocument) heading(title, status, surface string, w wizardS
 		headings = append(headings,
 			title+"  · "+d.model.stageLabel("extract"),
 			title+"  "+d.model.tr("wizard.cancelling_progress"),
-			title+"  × "+d.model.tr("wizard.incomplete"))
+			title+"  "+d.model.icons().Prefix(components.IconClose)+d.model.tr("wizard.incomplete"))
 	}
 	rows := 0
 	for _, heading := range headings {
@@ -310,7 +310,7 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 func (d *inlineInstallDocument) completedGeoFiles(w wizardState, summary string, files []installTransferRow) {
 	m := d.model
 	const id = "setup.geo-details"
-	marker := components.DisclosureIcon(w.details) + " "
+	marker := m.icons().Prefix(components.DisclosureIcon(w.details))
 	label := components.Button(marker+"GeoData "+summary, components.ButtonOptions{
 		Kind: components.ButtonText, Surface: theme.Panel, Compact: true, Plain: m.buttonPlain(),
 		Focused: m.pagePointer.Keyboard(m.focus) == id, Hovered: m.hover == id,
@@ -357,7 +357,9 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 	default:
 		geo := w.result.GeoData
 		if geo == nil {
-			d.space()
+			if !d.floating() {
+				d.space()
+			}
 			d.line(m.tr("dashboard.setup.installed"), theme.Foreground)
 		}
 		if geo != nil && geo.Warning != "" {

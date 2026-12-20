@@ -62,6 +62,10 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		m.hover = ""
 		return nil
 	}
+	if card := m.notification.cardAt(k.X, k.Y); card != nil && dialogLayer(layer) {
+		m.notificationCardMouse(event, card)
+		return nil
+	}
 	switch layer {
 	case layerNumber:
 		if click, ok := event.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
@@ -185,7 +189,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					}
 					return m.formClick(r.ID)
 				case layerPage, layerDrawer:
-					return m.pageClick(r)
+					return m.pageClick(r, k.Y)
 				}
 			}
 			break
@@ -235,6 +239,8 @@ func (m *Model) formClick(id string) tea.Cmd {
 		return m.websiteEditorAction(id)
 	case terminalForm:
 		return m.terminalPromptAction(id)
+	case iconPreviewForm:
+		return m.iconPreviewAction(id)
 	case lingerForm:
 		return m.lingerConfirmationAction(id)
 	case "tun-confirm":
@@ -258,8 +264,16 @@ func (m *Model) formClick(id string) tea.Cmd {
 	return m.textFormAction(id)
 }
 
-func (m *Model) pageClick(hit layout.Region) tea.Cmd {
+func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 	id := hit.ID
+	if isScrollControlID(id) {
+		if strings.HasPrefix(id, "content.") {
+			m.contentScrollClick(id, pointerY)
+		} else {
+			m.sidebarScrollClick(id, pointerY)
+		}
+		return nil
+	}
 	if page, ok := strings.CutPrefix(id, "nav."); ok {
 		m.settings.PointerFocus = page == "settings"
 		m.navigate(page)

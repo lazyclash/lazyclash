@@ -44,7 +44,7 @@ func (m *Model) profileReplacementSelect() components.Select {
 		}
 	}
 	items = append(items, components.MenuItem{ID: "default", Label: m.tr("profiles.direct")})
-	return components.Select{Layout: components.SelectField, Items: items, Value: m.profileDialogs.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
+	return components.Select{Icons: m.icons(), Layout: components.SelectField, Items: items, Value: m.profileDialogs.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
 }
 
 func (m *Model) renderReplacementMenu() {

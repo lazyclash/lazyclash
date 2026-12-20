@@ -137,7 +137,7 @@ func TestSettingsSelectArrowContrast(t *testing.T) {
 			m.theme, m.colorProfile, m.noColor = preference, profile, false
 			m.layout()
 			hit := findTarget(t, m, "settings.theme")
-			x := hit.X + hit.W - 2
+			x := hit.X + hit.W - 1
 			for _, hovered := range []bool{false, true} {
 				if hovered {
 					m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})

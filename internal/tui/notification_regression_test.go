@@ -108,12 +108,12 @@ func TestCriticalWizardFailureSurvivesDialogAndRetryUpdatesOriginal(t *testing.T
 	if len(m.notification.items) != 1 || item.Kind != "done" || item.Critical || m.snapshot.ServiceError != "" || m.snapshot.Service.State != "active" {
 		t.Fatal("successful retry did not update its original failure and recover known page state")
 	}
-	if !item.started.IsZero() {
-		t.Fatal("success display time began behind the installation result dialog")
+	if item.started.IsZero() {
+		t.Fatal("retry success waited behind the installation result dialog")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if noticeByID(t, m, id).started.IsZero() {
-		t.Fatal("retry success did not start its clock when the dialog closed")
+	if noticeByID(t, m, id).started != item.started {
+		t.Fatal("closing the dialog restarted the success clock")
 	}
 }
 

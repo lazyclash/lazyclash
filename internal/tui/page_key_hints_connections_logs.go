@@ -104,7 +104,7 @@ func (m *Model) connectionHints() shortcuts.Hints {
 		sortHint := tr("navigation.connections.sort")
 		if width >= connections.TableMinWidth && sortTarget == "" && (m.connections.sort != connections.ByNewest || m.connections.sortReversed) {
 			// The selected column can disappear when the terminal is resized.
-			sortHint += " (" + m.connections.sort.Label(m.connections.sortReversed, m.locale) + ")"
+			sortHint += " (" + m.connections.sort.Label(m.connections.sortReversed, m.locale, m.icons()) + ")"
 		}
 		parts.Add(shortcuts.Sort, sortHint)
 	}

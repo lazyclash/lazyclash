@@ -65,13 +65,7 @@ func UsageRows(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner
 	footer := theme.Render(layout.Crop(status, inner), theme.Warning, surface, false)
 	if q := info.Quota; q != nil && q.TotalBytes > 0 {
 		ratio := float64(q.UsedBytes) / float64(q.TotalBytes)
-		color := theme.Success
-		switch {
-		case ratio >= .95:
-			color = theme.Error
-		case ratio >= .8:
-			color = theme.Warning
-		}
+		color := UsageProgressColor(q.UsedBytes, q.TotalBytes)
 		if opts.Overview && (expiresAt <= 0 || expiry != "") {
 			percent := fmt.Sprintf(" (%.1f%%)", ratio*100)
 			if ansi.StringWidth(quota+percent) <= inner && (expiry == "" || fitsExpiry(quota+percent, expiry, inner)) {
@@ -93,6 +87,23 @@ func UsageRows(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner
 	}
 	quotaRow := layout.Pair(quota, expiry, inner)
 	return theme.Render(quotaRow, theme.Foreground, surface, false), footer
+}
+
+// UsageProgressColor is shared by subscription and provider quota meters so
+// the same usage thresholds and visual urgency apply in both views.
+func UsageProgressColor(used, total uint64) string {
+	if total <= 0 {
+		return theme.Success
+	}
+	ratio := float64(used) / float64(total)
+	switch {
+	case ratio >= .95:
+		return theme.Error
+	case ratio >= .8:
+		return theme.Warning
+	default:
+		return theme.Success
+	}
 }
 
 func Quota(info app.ProfileInfo) (amount string, expiresAt int64) {
@@ -162,7 +173,7 @@ func FailureLines(info app.ProfileInfo, width int, locale i18n.Localizer) []stri
 	if failure.Code == "" {
 		return nil
 	}
-	return strings.Split(layout.Wrap(FailureReason(locale, failure), max(1, width-5)), "\n")
+	return strings.Split(layout.Wrap(FailureReason(locale, failure), max(1, width)), "\n")
 }
 
 func FailureReason(locale i18n.Localizer, failure profile.ValidationFailure) string {

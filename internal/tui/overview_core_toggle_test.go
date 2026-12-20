@@ -9,11 +9,15 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type coreToggleTestBackend struct {
@@ -58,6 +62,57 @@ func coreSwitchPhase(o dashboardOptions) string {
 		return "on"
 	default:
 		return "off"
+	}
+}
+
+func TestOverviewCoreIconActionHints(t *testing.T) {
+	for _, tc := range []struct {
+		active           bool
+		icon, tip, color string
+	}{
+		{false, "\U000f040a", "dashboard.action.start", theme.Success},
+		{true, "\U000f04db", "dashboard.action.stop", theme.ButtonDangerForeground},
+	} {
+		for _, keyboard := range []bool{false, true} {
+			t.Run(fmt.Sprintf("active=%t/keyboard=%t", tc.active, keyboard), func(t *testing.T) {
+				m, _ := coreToggleTestModel(t, tc.active)
+				defer m.stopRuntime()
+				m.colorProfile, m.noColor, m.theme = colorprofile.TrueColor, false, preferences.ThemeDark
+				m.iconOverride, m.focus = preferences.IconsNerd, "core.manage"
+				m.layout()
+				hit := findTarget(t, m, "core.toggle")
+				face := func() string {
+					row := strings.Split(m.screen, "\n")[hit.Y]
+					return strings.TrimSpace(ansi.Strip(ansi.Cut(row, hit.X, hit.X+hit.W)))
+				}
+				if hit.W < 3 || face() != tc.icon {
+					t.Fatalf("expected a padded icon button, got %q at %+v", face(), hit)
+				}
+				iconX := hit.X + hit.W - 2
+				expectThemeColor(t, "idle core action", themeViewCells(m).CellAt(iconX, hit.Y).Style.Fg, theme.Muted)
+				if keyboard {
+					m, _ = update(m, special(tea.KeyTab))
+					m = finishFocusTooltip(t, m)
+				} else {
+					m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W - 1, Y: hit.Y})
+					m, _ = update(m, m.tooltip.generation)
+				}
+				if m.tooltip.open != hit.ID || !strings.Contains(ansi.Strip(m.screen), m.tr(tc.tip)) || !strings.Contains(face(), tc.icon) {
+					t.Fatalf("missing %q on %s, tooltip=%q", m.tr(tc.tip), face(), m.tooltip.open)
+				}
+				highlight := themeViewCells(m).CellAt(iconX, hit.Y).Style
+				expectThemeColor(t, "highlighted core action", highlight.Fg, tc.color)
+				expectThemeColor(t, "core action surface", highlight.Bg, theme.Panel)
+				if keyboard {
+					m, _ = update(m, special(tea.KeyEnter))
+				} else {
+					m, _ = click(m, hit)
+				}
+				if !m.busy || m.tooltip.open != "" || hasAction(m.targets, hit.ID) || face() != strings.TrimSpace(m.spinner.View()) {
+					t.Fatalf("expected only a progress indicator after activation, got %q", face())
+				}
+			})
+		}
 	}
 }
 

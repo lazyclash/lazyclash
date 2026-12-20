@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -63,6 +64,62 @@ func TestCompactDashboardJoinsBrandAndLocalizedPageTitle(t *testing.T) {
 				if !strings.Contains(header, want) {
 					t.Errorf("%s/%s at height %d: expected %q in header, got %q", language, page, height, want, header)
 				}
+			}
+		}
+	}
+}
+
+func TestCompactNerdDashboardKeepsMarkerWithoutPageIcon(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		locale := i18n.New(language)
+		for _, page := range navPages() {
+			o := dashboardOptions{Locale: locale, Width: 100, Height: 24, Page: page, Icons: components.NerdIcons}
+			screen, _, _ := renderDashboard(o)
+			header := ansi.Strip(strings.Split(screen, "\n")[dashboardGeometry(o).headerY])
+			want := "lazyClash ▎ " + pageTitle(page, locale)
+			if !strings.Contains(header, want) || strings.Contains(header, o.Icons.Page(page, true)) {
+				t.Fatalf("%s/%s: compact Nerd header = %q, want marker title without page icon %q", language, page, header, want)
+			}
+		}
+	}
+}
+
+func TestSidebarDashboardTitleKeepsInsetWithoutMarker(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		locale := i18n.New(language)
+		for _, page := range navPages() {
+			o := dashboardOptions{Locale: locale, Width: 160, Height: 45, Page: page}
+			screen, _, _ := renderDashboard(o)
+			g := dashboardGeometry(o)
+			if !g.sidebar {
+				t.Fatal("wide dashboard did not reserve the sidebar")
+			}
+			header := ansi.Strip(strings.Split(screen, "\n")[g.headerY])
+			content := ansi.Cut(header, g.headerX, g.headerX+2+ansi.StringWidth(pageTitle(page, locale)))
+			want := "  " + pageTitle(page, locale)
+			if content != want || strings.Contains(content, "▎") {
+				t.Fatalf("%s/%s: sidebar title = %q, want %q", language, page, content, want)
+			}
+		}
+	}
+}
+
+func TestNerdSidebarDashboardTitleUsesSelectedPageIcon(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		locale := i18n.New(language)
+		for _, page := range navPages() {
+			o := dashboardOptions{Locale: locale, Width: 160, Height: 45, Page: page, Icons: components.NerdIcons}
+			screen, _, _ := renderDashboard(o)
+			g := dashboardGeometry(o)
+			icon := o.Icons.Page(page, true)
+			if icon == "" {
+				t.Fatalf("%s/%s: missing selected page icon", language, page)
+			}
+			header := ansi.Strip(strings.Split(screen, "\n")[g.headerY])
+			want := "  " + icon + o.Icons.LeadingGap() + pageTitle(page, locale)
+			content := ansi.Cut(header, g.headerX, g.headerX+ansi.StringWidth(want))
+			if content != want || strings.Contains(content, "▎") {
+				t.Fatalf("%s/%s: Nerd sidebar title = %q, want %q", language, page, content, want)
 			}
 		}
 	}

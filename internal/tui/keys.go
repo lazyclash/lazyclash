@@ -361,6 +361,8 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 			return m.requestQuit()
 		}
 		return m.confirmationKey(k, &m.terminalPrompt.focus, "terminalPrompt", m.terminalPromptAction)
+	case iconPreviewForm:
+		return m.confirmationKey(k, &m.iconPreviewFocus, "icons", m.iconPreviewAction)
 	case lingerForm:
 		return m.confirmationKey(k, &m.lingerFocus, "linger", m.lingerConfirmationAction)
 	case "editor-preference", "source", clientPreferenceForm:

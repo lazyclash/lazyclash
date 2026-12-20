@@ -17,7 +17,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 	if p.kind == "tun" {
 		return m.networkTUNDocument(width)
 	}
-	d := wizardDocument{pointer: m.ports.pointerFocus, locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
+	d := wizardDocument{icons: m.icons(), pointer: m.ports.pointerFocus, locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
 	if p.startConflict != nil {
 		buttons := m.startPortDocument(&d)
 		return d, buttons, ""
@@ -155,7 +155,7 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 	w, h := m.width, m.modalHeight()
 	modal := p.kind != "" || m.canFloatDocument()
 	if p.kind != "" {
-		w, h = p.dialogWidth(w, networkview.ActivationCommand(m.snapshot.TerminalProxy)), m.height-2
+		w, h = p.dialogWidth(w, networkview.ActivationCommand(m.snapshot.TerminalProxy), m.icons()), m.height-2
 	} else if modal {
 		w, h = min(78, w-12), h-4
 	}
@@ -211,12 +211,12 @@ func (p *portsState) proxySettings() bool {
 	return p.kind == "bypass" || p.kind == "terminal" || p.kind == "system" || p.kind == "tun"
 }
 
-func (p *portsState) dialogWidth(w int, activation string) int {
+func (p *portsState) dialogWidth(w int, activation string, icons components.Icons) int {
 	// Network dialogs span the dashboard but always leave a visible gutter.
 	preferred := min(66, max(34, w*3/5))
 	switch {
 	case p.kind == "lan" && p.step == "edit":
-		preferred = p.bindDialogWidth()
+		preferred = p.bindDialogWidth(icons)
 	case p.kind == "auth" || p.kind == "control":
 		preferred = 90
 	case p.kind == "copyProxy":
@@ -281,7 +281,7 @@ func (p *portsState) footer(doc wizardDocument, buttons []wizardButton) layout.B
 	var actions []components.FooterButton
 	for _, button := range buttons {
 		blocked := doc.busy && button.ID != "ports.cancel" || p.cancelling && button.ID == "ports.cancel" || doc.disabled != nil && doc.disabled(button.ID)
-		primary := button.ID == "bypass.refresh" || button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "tun.save" || button.ID == "ports.save" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
+		primary := button.ID == "bypass.refresh" || button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "ports.save" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
 		kind := components.ButtonSecondary
 		if button.ID == "ports.apply" {
 			kind = components.ButtonDangerConfirm
@@ -454,7 +454,7 @@ func (m *Model) drawPortsDialog(surface components.Surface, dialog portsDialog, 
 	if len(doc.lines) > bodyH {
 		// Match the profile editor. A disclosure arrow or switch may occupy
 		// the entire right edge of the last visible row.
-		surface.Put(surface.Bounds.W-components.DialogPadding-1, footerY-1, theme.Render(components.IconScrollBoth, theme.Muted, modalBackground, false))
+		surface.Put(surface.Bounds.W-components.DialogPadding-1, footerY-1, theme.Render(m.icons().Glyph(components.IconScrollBoth), theme.Muted, modalBackground, false))
 	}
 	return hits, offscreen
 }

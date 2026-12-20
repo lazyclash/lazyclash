@@ -150,6 +150,7 @@ func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 					expectThemeColor(t, hit.ID+" foreground", cell.Style.Fg, action.color)
 					expectThemeColor(t, hit.ID+" background", cell.Style.Bg, background)
 					marker := screen.CellAt(hit.X, hit.Y)
+					expectThemeColor(t, hit.ID+" focus gutter", marker.Style.Bg, background)
 					if (marker.Content == components.IconFocus) != (hit == focused) {
 						t.Fatalf("wrong keyboard focus marker for %s: %q", hit.ID, marker.Content)
 					}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,8 +23,7 @@ const (
 	awakeFadeFrames    = 8
 )
 
-// Fill the viewport with the landscape and the panel below it. Only the
-// controls and progress text need a reading width on a wide terminal.
+// Limit the reading width even when a panel spans the entire viewport.
 func installPanelInset(width int) int {
 	const maxContent = 120
 	return max(2, (width-maxContent+1)/2)
@@ -46,7 +46,7 @@ type installSceneFrame struct {
 	frozen   bool
 	language string
 	lines    []string
-	water    []string // Only the reflection covered by the rising panel.
+	water    []string // Reflection from the panel's landing row to the bottom of the terminal.
 }
 
 type installSceneTick uint64
@@ -345,25 +345,61 @@ func (m *Model) advanceTransferScene() {
 	}
 }
 
-func (d *inlineInstallDocument) reserveLandscape(height int) {
-	if free := height - len(d.Lines); free >= 5 {
-		d.sceneRows = free
-		d.statusRow += free
-		d.Lines = append(make([]string, free), d.Lines...)
+func (d *inlineInstallDocument) reserveLandscape(width, height int) {
+	free := height - d.panel.H
+	if free < 5 {
+		return
 	}
+	d.panel.Y = free
+	if d.floating() {
+		// Reserve at least one row on either side of the card. Give extra
+		// rows to the lake only if the artwork keeps its integer scale.
+		water := 2
+		if d.roomy {
+			water += min(3, sleepcat.SpareRows(width, free-2))
+		}
+		d.lakeRows = water / 2
+		d.panel.Y -= water - d.lakeRows
+	} else if d.roomy && free >= 20 {
+		d.lakeRows = 2
+	}
+	rows := make([]string, height)
+	copy(rows[d.panel.Y:], d.Lines)
+	d.Lines = rows
+	d.offsetControls(0, d.panel.Y)
 }
 
-func (d *inlineInstallDocument) paintLandscape(width int, now time.Time) {
-	if d.sceneRows == 0 {
+func (d *inlineInstallDocument) paintLandscape(o *dashboardOptions, width int) {
+	p := d.panel
+	if p.Y == 0 {
 		d.model.scene.cache = nil
 		return
 	}
 	w := d.model.inlineInstallState()
-	lakeRows := 0
-	if d.roomy && d.sceneRows >= 20 {
-		lakeRows = 2
+	// A floating card fits without scrolling. Extend the sky through the
+	// row reserved for the elapsed time on long results and diagnostics.
+	top := 0
+	if d.floating() {
+		top = o.BodyTopRows
 	}
-	block := d.model.landscape(width, d.sceneRows, lakeRows, installCatPhase(w), w.transfers.rates, now)
-	copy(d.Lines, block.Lines)
+	block := d.model.landscape(width, top+p.Y, d.lakeRows, installCatPhase(w), w.transfers.rates, o.Now)
+	if top > 0 {
+		o.BodyTop.Lines = block.Lines[:top]
+		for i := range block.Targets {
+			block.Targets[i].Y -= top
+		}
+	}
+	copy(d.Lines, block.Lines[top:])
 	d.Targets = append(d.Targets, block.Targets...)
+	a := &d.model.arrival
+	if d.floating() || a.phase == arrivalOpening {
+		panel := strings.Join(d.Lines[p.Y:p.Y+p.H], "\n")
+		if a.phase == arrivalOpening {
+			a.panelX, a.panel = p.X, panel
+		}
+		if d.floating() {
+			copy(d.Lines[p.Y:], d.model.scene.cache.water)
+			layout.PutRows(d.Lines, p.X, p.Y, panel, width)
+		}
+	}
 }

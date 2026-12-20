@@ -165,8 +165,8 @@ func TestRulesProvidersPageOwnsSearchKeysAndExactUpdateActions(t *testing.T) {
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: "inline"})
 	m, _ = update(m, special(tea.KeyEnter))
-	if _, editing := m.providers.Input(); editing || m.focus != "provider.row."+backend.providers[4].Name {
-		t.Fatal("provider search did not select its matching source")
+	if _, editing := m.providers.Input(); editing || m.focus != "providers.search" {
+		t.Fatal("hidden Inline source changed provider search focus")
 	}
 	m, command = update(m, key("u"))
 	if command != nil || len(updated) != 0 {

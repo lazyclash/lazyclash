@@ -248,9 +248,9 @@ func TestNotificationPanelKeepsFullMessagesAndScrollableTechnicalDetails(t *test
 	}
 	var panel notificationPanel
 	panel.show(1)
-	panel.render(items, 80, 24, i18n.New(i18n.English))
+	panel.render(items, 80, 24, dashboardOptions{Locale: i18n.New(i18n.English)})
 	panel.key(special(tea.KeyEnd))
-	screen, _ := panel.render(items, 80, 24, i18n.New(i18n.English))
+	screen, _ := panel.render(items, 80, 24, dashboardOptions{Locale: i18n.New(i18n.English)})
 	if !strings.Contains(ansi.Strip(screen), "last-detail-marker") {
 		t.Fatal("long diagnostic could not be read to its end")
 	}
@@ -267,7 +267,7 @@ func TestNotificationPanelReflowsControlsAndCollapsesOnOutsideClick(t *testing.T
 	for _, size := range [][2]int{{120, 32}, {60, 20}, {20, 7}, {10, 4}, {1, 1}} {
 		var panel notificationPanel
 		panel.show(1)
-		screen, targets := panel.render(items, size[0], size[1], i18n.New(i18n.English))
+		screen, targets := panel.render(items, size[0], size[1], dashboardOptions{Locale: i18n.New(i18n.English)})
 		assertCanvas(t, screen, panel.bounds.W, panel.bounds.H)
 		assertRegions(t, targets, size[0], size[1])
 		if action := panel.mouse(tea.MouseClickMsg{X: -1, Y: -1, Button: tea.MouseLeft}); action != "notification.panel.close" {

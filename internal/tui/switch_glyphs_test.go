@@ -109,12 +109,12 @@ func TestSwitchGlyphThumbContrast(t *testing.T) {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			for _, surface := range []string{theme.Panel, theme.SettingsRowHighlight, theme.ModalBackground} {
 				for _, on := range []bool{false, true} {
-					m := Model{theme: name, colorProfile: profile, width: 7, height: 1}
+					m := Model{theme: name, colorProfile: profile, width: components.SwitchTravel + 4, height: 1}
 					m.screen = (components.Switch{On: on}).View(components.SwitchOptions{Capsule: true, Surface: surface})
 					cells := themeViewCells(m)
 					start := 2
 					if on {
-						start = 5
+						start += components.SwitchTravel
 					}
 					for _, x := range []int{start, start + 1} {
 						c := cells.CellAt(x, 0).Style
@@ -137,7 +137,7 @@ func TestSwitchGlyphLayoutAndLateReply(t *testing.T) {
 	m.snapshot.CoreSettings.IPv6 = "on"
 	m.layout()
 	first := findTarget(t, m, m.focus)
-	const on = "\ue0b6  \ue0b6\ue0b4"
+	const on = "\ue0b6 \ue0b6\ue0b4"
 	check := func(want string) {
 		t.Helper()
 		got := settingsPaintedTarget(t, m.screen, m.targets, "settings.ipv6")
@@ -163,7 +163,7 @@ func TestSwitchGlyphLayoutAndLateReply(t *testing.T) {
 	m, _ = update(m, tea.EnvMsg{"TERM=xterm-256color", "TERM_PROGRAM=Termius"})
 	check(on)
 	m, _ = update(m, uv.UnknownOscEvent("\x1b]7771;!;;57524\x07"))
-	check("░░░██")
+	check("░░██")
 	m, _ = update(m, tea.EnvMsg{"TERM=xterm-256color"})
 	check(on)
 	for _, p := range []colorprofile.Profile{colorprofile.ANSI, colorprofile.ASCII, colorprofile.ANSI256} {
@@ -171,9 +171,9 @@ func TestSwitchGlyphLayoutAndLateReply(t *testing.T) {
 		if p == colorprofile.ANSI256 {
 			check(on)
 		} else {
-			check("░░░██")
+			check("░░██")
 		}
 	}
 	m, _ = update(m, tea.EnvMsg{"TERM=xterm-ghostty", "LAZYCLASH_SWITCH_STYLE=pixel"})
-	check("░░░██")
+	check("░░██")
 }

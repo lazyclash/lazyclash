@@ -11,6 +11,9 @@ import (
 )
 
 func targetVisibility(targets []layout.Region, id string) (visible, fragment bool) {
+	if isScrollControlID(id) {
+		return true, false
+	}
 	for _, hit := range targets {
 		if hit.ID == id {
 			if !hit.PointerOnly {

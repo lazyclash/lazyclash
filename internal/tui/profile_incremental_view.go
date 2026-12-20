@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	incrementalPrependGlyph = "⤒"
-	incrementalAppendGlyph  = "⤓"
-	incrementalRestoreGlyph = "↶"
+	incrementalPrependGlyph = components.IconPrepend
+	incrementalAppendGlyph  = components.IconAppend
+	incrementalRestoreGlyph = components.IconUndo
 )
 
 func (m *Model) incrementalButton(id, label string, kind components.ButtonKind) components.FooterButton {
@@ -305,7 +305,7 @@ func (m *Model) incrementalField(id, key, value string, width int) layout.Block 
 		} else {
 			value = *choice
 		}
-		selector := components.Select{Value: value, Layout: components.SelectField}
+		selector := components.Select{Icons: m.icons(), Value: value, Layout: components.SelectField}
 		face, hit := selector.Render(id, options, expanded, fieldWidth)
 		block := layout.Block{Lines: []string{head + face}}
 		if hit.H > 0 {
@@ -329,8 +329,8 @@ func (m *Model) incrementalField(id, key, value string, width int) layout.Block 
 
 func (m *Model) incrementalAddButtons(width int) layout.Block {
 	page := m.profileDialogs.customization.Page.Name
-	prepend := m.incrementalButton(incrementalPrepend, incrementalPrependGlyph+" "+m.incrementalLabel("prepend_"+page), components.ButtonModalAccent)
-	appendButton := m.incrementalButton(incrementalAppend, incrementalAppendGlyph+" "+m.incrementalLabel("append_"+page), components.ButtonModalAccent)
+	prepend := m.incrementalButton(incrementalPrepend, m.icons().Prefix(incrementalPrependGlyph)+m.incrementalLabel("prepend_"+page), components.ButtonModalAccent)
+	appendButton := m.incrementalButton(incrementalAppend, m.icons().Prefix(incrementalAppendGlyph)+m.incrementalLabel("append_"+page), components.ButtonModalAccent)
 	disabled := !m.canAddIncremental()
 	for _, button := range []*components.FooterButton{&prepend, &appendButton} {
 		button.Options.Compact = true
@@ -501,7 +501,7 @@ func (m *Model) incrementalRuleResult(index, width, indent int, number string) (
 				moveButton = button(move, incrementalPrependGlyph, "move_rule_to_start", theme.Accent, actionX)
 			}
 		}
-		trailingButton = button(remove, "×", "remove_rule", theme.Error, actionX+actionWidth)
+		trailingButton = button(remove, components.IconClose, "remove_rule", theme.Error, actionX+actionWidth)
 	}
 	gutter := marker + theme.Render(number, secondary, bg, false)
 	titleLine := layout.Pad(gutter+body, actionX) + moveButton + trailingButton
@@ -562,7 +562,7 @@ func (m *Model) incrementalResultColors(index int, added, removed bool, controls
 
 func (m *Model) incrementalResultButton(hits *[]layout.Region, id, glyph, tooltip, hoverColor, background, secondary string, x int) string {
 	*hits = append(*hits, (layout.Region{ID: id, X: x, W: 3, H: 1}).WithTooltip("customization.editor."+tooltip))
-	return components.Button(glyph, components.ButtonOptions{
+	return components.Button(m.icons().Glyph(glyph), components.ButtonOptions{
 		Kind: components.ButtonInlineIcon, Surface: background, TextColor: secondary, IconHoverColor: hoverColor,
 		Focused: m.dialogPointer.Keyboard(m.profileDialogs.customization.Page.Focus) == id, Hovered: m.hover == id, Plain: m.buttonPlain(),
 	})
@@ -604,7 +604,7 @@ func (m *Model) incrementalOutboundResult(index, width, indent int, number strin
 			default:
 				actions = "   "
 			}
-			actions += button(remove, "×", "remove_rule", theme.Error, 1)
+			actions += button(remove, components.IconClose, "remove_rule", theme.Error, 1)
 		}
 	}
 	bodyWidth := max(0, actionX-indent)

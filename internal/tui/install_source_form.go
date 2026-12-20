@@ -170,7 +170,7 @@ func (f installSourceForm) downloadMethod(width int) layout.Block {
 	options := f.buttonOptions("network")
 	options.Kind = components.ButtonModalSecondary
 	method := layout.Crop(m.wizardSourceName(m.wizard.cfg), width-6)
-	face := components.ButtonWithin(width, method+" ❯", options)
+	face := components.ButtonWithin(width, method+" "+f.model.icons().Glyph(components.IconDetail), options)
 	b := layout.Block{Lines: []string{face}}
 	if !options.Disabled {
 		b.Targets = []layout.Region{{ID: "network", W: ansi.StringWidth(face), H: 1}}
@@ -193,7 +193,7 @@ func (f installSourceForm) field(action string, input textinput.Model, width int
 	}
 	surface := theme.FilledFieldSurface(options.Hovered, options.Disabled)
 	b := components.Input(input, components.InputOptions{
-		ID: id, ClearID: id + ".clear", ClearHovered: f.model.hover == id+".clear", ClearFocused: focus == id+".clear",
+		ID: id, Icons: f.model.icons(), ClearID: id + ".clear", ClearHovered: f.model.hover == id+".clear", ClearFocused: focus == id+".clear",
 		Width: min(width, components.MaxInputWidth), Surface: surface, Focused: options.Focused,
 		Hovered: options.Hovered, FieldFace: true, Plain: options.Plain, Invalid: input.Err != nil, Disabled: options.Disabled,
 	})

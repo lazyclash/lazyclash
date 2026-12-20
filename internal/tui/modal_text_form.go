@@ -53,7 +53,7 @@ func (m *Model) newModalTextField(id string, input *textinput.Model, name, rule,
 func (m *Model) modalFieldLabel(id, name, rule, help string, width int) (layout.Block, string) {
 	label := layout.Block{Lines: []string{name}}
 	if help != "" {
-		label = components.TooltipLabel(layout.Tooltip{Owner: id, Text: help}, name, modalBackground, width, m.hover, false, true)
+		label = m.icons().TooltipLabel(layout.Tooltip{Owner: id, Text: help}, name, modalBackground, width, m.hover, false, true)
 	}
 	if rule == "" {
 		return label, ""

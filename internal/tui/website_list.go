@@ -29,7 +29,7 @@ func (m *Model) websiteInteractionsAvailable() bool {
 }
 
 func (m *Model) openWebsiteList() {
-	if !m.pageSelectionMenuAvailable("overview") || len(m.overview.Sites()) <= overview.WebsiteCapacity(m.websiteCardInnerWidth()) {
+	if !m.pageSelectionMenuAvailable("overview") || len(m.overview.Sites()) <= overview.WebsiteCapacity(m.websiteCardInnerWidth(), m.icons()) {
 		return
 	}
 	m.websiteList = &websiteListState{viewport: viewport.New()}
@@ -38,7 +38,7 @@ func (m *Model) openWebsiteList() {
 }
 
 func (m *Model) normalizeWebsiteCardFocus() {
-	capacity := overview.WebsiteCapacity(m.websiteCardInnerWidth())
+	capacity := overview.WebsiteCapacity(m.websiteCardInnerWidth(), m.icons())
 	if m.overview.WebsiteIndex(m.focus) >= capacity {
 		m.focus = "website.viewAll"
 	} else if m.focus == "website.viewAll" && len(m.overview.Sites()) <= capacity {
@@ -90,7 +90,7 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 			return nil
 		}
 		i := m.overview.WebsiteIndex(m.focus)
-		cols := overview.WebsiteListColumns(m.websiteListInnerWidth(), len(m.overview.Sites()))
+		cols := overview.WebsiteListColumns(m.websiteListInnerWidth(), len(m.overview.Sites()), m.icons())
 		page := max(1, m.websiteList.viewport.Height()/overview.WebsiteRowStep) * cols
 		switch key {
 		case "left":
@@ -161,7 +161,7 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	}
 	footer := m.profileFooter(inner,
 		profilepage.Button{ID: "website.back", Label: m.tr("dashboard.website.back")},
-		profilepage.Button{ID: allID, Label: components.IconTest + " " + m.tr("dashboard.website.all"), Primary: true},
+		profilepage.Button{ID: allID, Label: m.icons().Prefix(components.IconTest) + m.tr("dashboard.website.all"), Primary: true},
 	)
 	height := min(len(body.Lines)+6+len(footer.Lines), m.modalHeight())
 	surface := m.newModalSurface(inner+2*components.DialogPadding, height)
@@ -202,11 +202,11 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	surface.Divider(footerY - 1)
 	hits = append(hits, surface.PutBlock(components.DialogPadding, footerY, footer)...)
 	if !v.AtBottom() || !v.AtTop() {
-		marker := components.IconScrollBoth
+		marker := m.icons().Glyph(components.IconScrollBoth)
 		if v.AtBottom() {
-			marker = components.IconScrollUp
+			marker = m.icons().Glyph(components.IconScrollUp)
 		} else if v.AtTop() {
-			marker = components.IconScrollDown
+			marker = m.icons().Glyph(components.IconScrollDown)
 		}
 		surface.Put(inner+components.DialogPadding-ansi.StringWidth(marker), footerY-1, theme.Render(marker, theme.Muted, modalBackground, false))
 	}

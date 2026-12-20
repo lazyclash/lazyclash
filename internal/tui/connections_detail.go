@@ -103,13 +103,13 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 	}
 	lines = append(lines, "")
 	labelWidth := max(ansi.StringWidth(tr("connections.network_inbound")), ansi.StringWidth(tr("connections.closed_observed")))
-	field := func(key, value string) {
+	field := func(label, value string) {
 		if width-labelWidth < 10 {
-			lines = append(lines, strings.Split(layout.Wrap(theme.Render(tr(key), theme.Muted, inspectorBackground, false), width), "\n")...)
+			lines = append(lines, strings.Split(layout.Wrap(theme.Render(label, theme.Muted, inspectorBackground, false), width), "\n")...)
 			lines = append(lines, strings.Split(layout.Wrap(connections.Text(value), width), "\n")...)
 			return
 		}
-		label := layout.Pad(tr(key), labelWidth)
+		label = layout.Pad(label, labelWidth)
 		for i, part := range strings.Split(layout.Wrap(connections.Text(value), width-labelWidth-2), "\n") {
 			if i != 0 {
 				label = strings.Repeat(" ", labelWidth)
@@ -118,31 +118,31 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 		}
 	}
 	md := c.Metadata
-	field("connections.chain", connections.Chain(c))
-	field("connections.rule", connections.Rule(c))
-	field("connections.network_inbound", md.Network+" / "+md.Type)
-	field("connections.process", md.Process)
-	field("connections.source", connections.Address(md.SourceIP, md.SourcePort))
-	field("connections.resolved_ip", md.DestinationIP)
+	field(tr("connections.chain"), connections.Chain(c))
+	field(tr("connections.rule"), connections.Rule(c))
+	field(tr("connections.network_inbound"), md.Network+" / "+md.Type)
+	field(tr("connections.process"), md.Process)
+	field(tr("connections.source"), connections.Address(md.SourceIP, md.SourcePort))
+	field(tr("connections.resolved_ip"), md.DestinationIP)
 	lines = append(lines, "")
-	field("connections.download_speed", termtext.Rate(rate.Download))
-	field("connections.upload_speed", termtext.Rate(rate.Upload))
-	field("connections.download_total", termtext.Bytes(c.Download))
-	field("connections.upload_total", termtext.Bytes(c.Upload))
+	field(tr("connections.download_speed"), termtext.Rate(rate.Download))
+	field(tr("connections.upload_speed"), termtext.Rate(rate.Upload))
+	field(tr("connections.download_total"), termtext.Bytes(c.Download))
+	field(tr("connections.upload_total"), termtext.Bytes(c.Upload))
 	if m.connections.detailHistorical {
 		lines = append(lines, strings.Split(layout.Wrap(theme.Render(tr("connections.archived_hint"), theme.Muted, inspectorBackground, false), width), "\n")...)
 	}
 	lines = append(lines, "")
-	field("connections.duration", connections.Duration(c, now))
+	field(tr("connections.duration"), connections.Duration(c, now))
 	started := ""
 	if !c.Start.IsZero() {
 		started = c.Start.Local().Format(time.RFC3339)
 	}
-	field("connections.started", started)
+	field(tr("connections.started"), started)
 	if !m.connections.detailClosedAt.IsZero() {
-		field("connections.closed_observed", m.connections.detailClosedAt.Local().Format(time.RFC3339))
+		field(tr("connections.closed_observed"), m.connections.detailClosedAt.Local().Format(time.RFC3339))
 	}
-	field("connections.process_path", md.ProcessPath)
+	field(tr("connections.process_path"), md.ProcessPath)
 	field("connections.id", c.ID)
 	return lines
 }
@@ -170,7 +170,11 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	if m.detailDismissOnly() {
 		surface := m.newInspectorSurface(layout.Region{X: x, Y: m.height / 2, W: w, H: 1})
 		m.connections.detailBounds = surface.Bounds
-		surface.Put(0, 0, "×")
+		ink := theme.Muted
+		if m.hover == "conn.back" {
+			ink = theme.Accent
+		}
+		surface.Put(0, 0, theme.Render(layout.Pad(m.icons().Glyph(components.IconClose), w), ink, inspectorBackground, false))
 		return surface.Render(base), []layout.Region{surface.Screen(layout.Region{ID: "conn.back", W: w, H: 1}.WithTooltip("tooltip.close"))}
 	}
 	inner := w - 2*components.DialogPadding
@@ -191,7 +195,7 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 		return components.FooterButton{ID: id, Label: label, Options: components.ButtonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
 			Focused: m.dialogPointer.Keyboard(m.focus) == id, Hovered: m.hover == id, Plain: m.buttonPlain()}}
 	}
-	back := button("conn.back", "×", components.ButtonIcon)
+	back := button("conn.back", m.icons().Glyph(components.IconClose), components.ButtonIcon)
 	closeButton := components.Button(back.Label, back.Options)
 	closeWidth := ansi.StringWidth(closeButton)
 	heading := layout.Pad(m.tr("connections.details"), inner-closeWidth) + closeButton
@@ -203,11 +207,11 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	hits := []layout.Region{surface.Screen(layout.Region{ID: "conn.back", X: w - components.DialogPadding - closeWidth, Y: 1, W: closeWidth, H: 1}.WithTooltip("tooltip.close"))}
 	arrow := ""
 	if !v.AtTop() || !v.AtBottom() {
-		arrow = components.IconScrollDown
+		arrow = m.icons().Glyph(components.IconScrollDown)
 		if v.AtBottom() {
-			arrow = components.IconScrollUp
+			arrow = m.icons().Glyph(components.IconScrollUp)
 		} else if !v.AtTop() {
-			arrow = components.IconScrollBoth
+			arrow = m.icons().Glyph(components.IconScrollBoth)
 		}
 	}
 	if m.canCloseDetail() {

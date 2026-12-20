@@ -129,7 +129,8 @@ func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 					remove := findTarget(t, m, actionID("remove", lastIndex))
 					m, _ = update(m, tea.MouseMotionMsg{X: remove.X + 1, Y: remove.Y})
 					action := themeViewCells(m)
-					expectThemeColor(t, "added background remains under the hovered delete button", action.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.addedRule)
+					expectThemeColor(t, "added row stays green beside delete", action.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.addedRule)
+					expectThemeColor(t, "delete button hover", action.CellAt(remove.X+1, remove.Y).Style.Bg, palette.addedRule)
 					expectThemeColor(t, "delete icon retains its hover color", action.CellAt(remove.X+1, remove.Y).Style.Fg, palette.ruleDelete)
 
 					for _, id := range []string{actionID("relocate", lastIndex), remove.ID} {
@@ -157,7 +158,8 @@ func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 					m, _ = update(m, special(tea.KeyTab))
 					m, _ = update(m, tea.MouseMotionMsg{X: restore.X + 1, Y: restore.Y})
 					restoring := themeViewCells(m)
-					expectThemeColor(t, "focused restore keeps the red surface", restoring.CellAt(restore.X+1, restore.Y).Style.Bg, palette.removed)
+					expectThemeColor(t, "restore button hover", restoring.CellAt(restore.X+1, restore.Y).Style.Bg, palette.removed)
+					expectThemeColor(t, "removed row stays red beside restore", restoring.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.removed)
 					expectThemeColor(t, "restore hover ink remains visible", restoring.CellAt(restore.X+1, restore.Y).Style.Fg, palette.restoreHover)
 					if restoring.CellAt(restore.X, restore.Y).Content != "›" {
 						t.Fatal("the focused restore action lost its marker")

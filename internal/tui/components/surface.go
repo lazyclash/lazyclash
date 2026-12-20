@@ -19,17 +19,18 @@ type Surface struct {
 	Bounds       layout.Region
 	viewW, viewH int
 	background   string
+	outlined     bool
 	rows         []string
 }
 
 func NewSurface(bounds layout.Region, viewWidth, viewHeight int, background string, outline bool) Surface {
 	width, height := bounds.W, bounds.H
 	s := Surface{
-		Bounds: bounds,
-		viewW:  viewWidth, viewH: viewHeight, background: background,
+		Bounds: bounds, viewW: viewWidth, viewH: viewHeight, background: background,
+		outlined: outline && width >= 2 && height >= 2,
 	}
 	// Reuse the outer padding cells so toggling the outline never moves content.
-	if outline && width >= 2 && height >= 2 {
+	if s.outlined {
 		inside := strings.Repeat(" ", width-2)
 		edge := strings.Repeat("─", width-2)
 		s.rows = slices.Repeat([]string{theme.Render("│"+inside+"│", theme.Border, background, false)}, height)
@@ -41,6 +42,8 @@ func NewSurface(bounds layout.Region, viewWidth, viewHeight int, background stri
 	}
 	return s
 }
+
+func (s Surface) Outlined() bool { return s.outlined }
 
 func (s Surface) Put(x, y int, line string) {
 	layout.PutRows(s.rows, x, y, theme.Render(line, theme.Foreground, s.background, false), s.Bounds.W)

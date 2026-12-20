@@ -24,6 +24,7 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 		selector = m.menu.Anchor().ID
 	}
 	return &proxies.Frame{
+		Icons: m.icons(),
 		Model: &m.proxies, Context: m.ctx, Snapshot: m.snapshot, Locale: m.locale,
 		DelayBackend: backend, CoreState: state, CoreEmpty: empty, CoreIdle: m.coreListIdle(), HasCoreEmpty: hasEmpty,
 		Page: m.page, PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Scroll: m.scroll, Visible: m.targets,

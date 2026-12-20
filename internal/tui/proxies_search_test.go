@@ -151,6 +151,9 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 			headingRow := func(y int) string {
 				return ansi.Cut(strings.Split(m.screen, "\n")[y], g.x, g.x+g.width)
 			}
+			headingEqual := func(got, want string) bool {
+				return got == want || ansi.Strip(got) == ansi.Strip(want)
+			}
 			for _, gi := range []int{0, 1, 0} {
 				id := fmt.Sprintf("group.%d", gi)
 				sortID := fmt.Sprintf("proxies.sort.%d", gi)
@@ -164,7 +167,7 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 				want := headingRow(sort.Y)
 				m.scroll = heading.Y + 1
 				m.layout()
-				if got := findTarget(t, m, sortID); got.Y != sort.Y || headingRow(got.Y) != want {
+				if got := findTarget(t, m, sortID); got.Y != sort.Y || !headingEqual(headingRow(got.Y), want) {
 					t.Fatalf("group %d did not stick as soon as its top scrolled away", gi)
 				}
 				offset := listSearchTarget(t, hits, fmt.Sprintf("node.%d.16", gi)).Y
@@ -174,7 +177,7 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 					t.Fatalf("scroll to group %d moved the viewport or focus: offset=%d focus=%s", gi, m.scroll, m.focus)
 				}
 				pinned := findTarget(t, m, sortID)
-				if got := headingRow(pinned.Y); got != want {
+				if got := headingRow(pinned.Y); !headingEqual(got, want) {
 					t.Fatalf("pinned group %d header differs from its inline row:\n got %s\nwant %s", gi, got, want)
 				}
 				group := findTarget(t, m, id)

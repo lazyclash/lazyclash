@@ -81,13 +81,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 						}
 					}
 					const width = 50
-					labelWidth := ansi.StringWidth(label)
-					wantX := width - 2 - labelWidth
-					if state.icon {
-						wantX = width - 2 - ansi.StringWidth(components.IconTest)
-					} else if state.result == "success" {
-						wantX = width - 2 - ansi.StringWidth(components.IconTest) - labelWidth + 1
-					}
+					wantX := width - 2 - ansi.StringWidth(label)
 					for _, interaction := range []string{"none", "card-hover", "delay-hover", "delay-focus"} {
 						t.Run(interaction, func(t *testing.T) {
 							current := m
@@ -136,10 +130,8 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if first == nil || first.Content != "S" || !first.Style.Equal(&wantMeta) {
 								t.Fatalf("Shadowsocks protocol label: got %+v, want style %+v", first, wantMeta)
 							}
-							visibleLabel := label
 							plain := ansi.Strip(line)
-							trailing := strings.Repeat(" ", width-wantX-labelWidth)
-							if ansi.StringWidth(plain) != width || ansi.Cut(plain, wantX-1, width) != " "+visibleLabel+trailing {
+							if ansi.StringWidth(plain) != width || ansi.Cut(plain, wantX-1, width) != " "+label+"  " {
 								t.Fatalf("delay styling changed card geometry or outside padding: %q", line)
 							}
 							valueRow := uv.NewScreenBuffer(width, 1)
@@ -150,7 +142,8 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if bold := value.Style.Attrs&uv.AttrBold != 0; bold != (interaction == "delay-hover" && !state.icon) {
 								t.Fatalf("wrong emphasis for %s under %s", state.name, interaction)
 							}
-							expectThemeColor(t, "outside delay padding", valueRow.CellAt(width-1, 0).Style.Bg, surface)
+							expectThemeColor(t, "delay padding", valueRow.CellAt(width-1, 0).Style.Bg, surface)
+							expectThemeColor(t, "outside delay button", valueRow.CellAt(slot.X-1, 0).Style.Bg, surface)
 							focusCell := valueRow.CellAt(1, 0)
 							if (focusCell.Content == components.IconFocus) != (interaction == "delay-focus") {
 								t.Fatalf("delay interaction %s painted the wrong focus marker: %q", interaction, focusCell.Content)

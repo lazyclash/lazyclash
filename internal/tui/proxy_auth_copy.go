@@ -54,7 +54,7 @@ func proxyCopyAccountID(index int) string { return proxyCopyAccountPrefix + strc
 
 func (m *Model) proxyCopyAccounts(d *wizardDocument) {
 	for i, name := range m.ports.access.auth.current.Usernames {
-		m.modalChoiceRow(d, proxyCopyAccountID(i), layout.Clean(name), m.ports.focus, "", " "+components.IconCopy)
+		m.modalChoiceRow(d, proxyCopyAccountID(i), layout.Clean(name), m.ports.focus, "", " "+m.icons().Slot(components.IconCopy))
 	}
 }
 

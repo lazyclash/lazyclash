@@ -20,7 +20,7 @@ func TestProxyDelayClickRetestsWithoutSelectingWithHistory(t *testing.T) {
 	proxy.DelayByURL = map[string]controller.ProxyURLHistory{url: {History: []controller.ProxyHistory{{Delay: 149}, {Delay: 150}, {}, {Delay: 87}}}}
 	m.snapshot.Proxies["HK 01"] = proxy
 	m.layout()
-	if label := visibleProxyReading(t, m, delay); label != "87ms" {
+	if label := visibleProxyReading(t, m, delay); label != "87" {
 		t.Fatalf("unexpected delay label %q", label)
 	}
 	readout := findTarget(t, m, delay)
@@ -32,7 +32,7 @@ func TestProxyDelayClickRetestsWithoutSelectingWithHistory(t *testing.T) {
 	m, _ = update(m, m.tooltip.generation)
 	screen := ansi.Strip(m.screen)
 	if m.tooltip.open != delay || !strings.Contains(screen, "Latency history (ms)") || !strings.Contains(screen, "149  150  Failed  87") ||
-		m.focus != focus || m.snapshot.Groups[0].Now != selected || visibleProxyReading(t, m, delay) != "87ms" {
+		m.focus != focus || m.snapshot.Groups[0].Now != selected || visibleProxyReading(t, m, delay) != "87" {
 		t.Fatalf("hover did not show the ordered history while keeping the delay visible: %+v", m.tooltip.bounds)
 	}
 	if box := m.tooltip.bounds; box.Y+box.H != readout.Anchor().Y {

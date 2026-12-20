@@ -16,7 +16,7 @@ func selectEdgeCell(screen string, x, y int) string {
 	return ansi.Strip(layout.Slice(line, x, x+1))
 }
 
-func TestSelectScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
+func TestSelectScrollbarTracksOptionsAndUsesSharedClickMapping(t *testing.T) {
 	var items []MenuItem
 	for i := range 12 {
 		items = append(items, MenuItem{ID: strconv.Itoa(i), Label: "节点 " + strconv.Itoa(i)})
@@ -54,8 +54,17 @@ func TestSelectScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
 	}
 	frame := tea.MouseClickMsg{X: m.bounds.X + m.bounds.W - 1, Y: m.optionY, Button: tea.MouseLeft}
 	m.Mouse(tea.MouseMotionMsg(frame))
-	if result := m.Mouse(frame); result != (MenuResult{}) || m.selected != 7 || !m.open {
-		t.Fatalf("rail gained a mouse action or hover: %+v, selected %d", result, m.selected)
+	if result := m.Mouse(frame); result != (MenuResult{}) || m.selected != 0 || m.offset != 0 || !m.open {
+		t.Fatalf("rail click did not jump to the first page: %+v, selected %d, offset %d", result, m.selected, m.offset)
+	}
+	bottom := tea.MouseClickMsg{X: frame.X, Y: m.optionY + m.optionCount - 1, Button: tea.MouseLeft}
+	if result := m.Mouse(bottom); result != (MenuResult{}) || m.selected != 6 || m.offset != 6 || !m.open {
+		t.Fatalf("rail click did not jump to the last page: %+v, selected %d, offset %d", result, m.selected, m.offset)
+	}
+	m.Key(menuSpecial(tea.KeyHome))
+	m.offset = 0
+	for range 7 {
+		m.Key(menuSpecial(tea.KeyDown))
 	}
 	m.Mouse(tea.MouseWheelMsg{X: frame.X, Y: frame.Y, Button: tea.MouseWheelDown})
 	check("│┃┃┃││", 3)

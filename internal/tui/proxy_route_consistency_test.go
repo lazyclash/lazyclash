@@ -54,7 +54,7 @@ func TestGroupPathAgreesAcrossOverviewAndProxies(t *testing.T) {
 			row := ""
 			for line := range strings.SplitSeq(screen, "\n") {
 				if _, after, ok := strings.Cut(line, source); ok {
-					row = strings.TrimSpace(after)
+					row = strings.TrimSpace(strings.TrimRight(after, " \t│┃↑↓↕"))
 				}
 			}
 			if row != want || strings.Contains(screen, "→ destination") != (tc.endpoint == "destination") {

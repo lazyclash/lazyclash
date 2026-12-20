@@ -16,16 +16,17 @@ func TestSearchMatchingOptionsUseTextEmphasisAndWholeWordIcon(t *testing.T) {
 				o := ButtonOptions{Selected: selected, Hovered: hovered}
 				value := renderSearchToggle(label, o)
 				color := theme.Muted
-				if hovered {
-					color = theme.Foreground
-				}
-				if selected {
+				if selected || hovered {
 					color = theme.Accent
 				}
+				if selected && hovered {
+					color = theme.ButtonAccentHoverForeground
+				}
 				face := lipgloss.NewStyle().Bold(selected).Underline(label == "ab").Render(label)
-				want := theme.Render(" ", theme.Focus, theme.Background, false) + theme.Render(face, color, theme.Background, false)
+				surface := theme.Background
+				want := theme.Render(" ", theme.Focus, surface, false) + theme.Render(face, color, surface, false)
 				if value != want {
-					t.Fatalf("selected=%t label=%s changed the page surface or icon emphasis: got %q want %q", selected, label, value, want)
+					t.Fatalf("selected=%t hovered=%t label=%s: got %q want %q", selected, hovered, label, value, want)
 				}
 			}
 		}

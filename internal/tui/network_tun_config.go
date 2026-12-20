@@ -24,7 +24,7 @@ func (m *Model) canConfigureTUN() bool {
 }
 
 func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, string) {
-	d := wizardDocument{pointer: m.ports.pointerFocus, locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
+	d := wizardDocument{icons: m.icons(), pointer: m.ports.pointerFocus, locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
 	view := m.navigationOptions().networkView()
 	subtitle := m.tr("network.tunConfig.scope")
 	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
@@ -73,14 +73,13 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 		d.line(theme.Render(m.tr("diagnostic.snapshot.tunMismatch"), theme.Warning, modalBackground, false))
 	}
 	d.space()
-	m.accessControlSwitch(&d, "tun.policy", m.tr("network.tunConfig.policy"), m.ports.tun.enabled)
+	d.networkValue(m.tr("network.tunConfig.policy"), m.tr(map[bool]string{true: "dashboard.control.on", false: "dashboard.control.off"}[m.ports.tun.enabled]))
 	d.line(m.tunImpact(s.Service.Active))
 	d.hint(m.tr("network.tunConfig.preset"))
 	buttons = []wizardButton{{"ports.cancel", m.tr("ports.cancel")}}
 	if user && s.Capabilities.TUNAuthorized && !s.TUN && !m.ports.tun.enabled {
 		buttons = append(buttons, wizardButton{"tun.revoke", m.tr("tun.revoke")})
 	}
-	buttons = append(buttons, wizardButton{"tun.save", m.tr("profile_settings.save")})
 	return d, buttons, subtitle
 }
 
@@ -99,9 +98,6 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		return nil
 	}
 	switch id {
-	case "tun.policy":
-		m.ports.tun.enabled = !m.ports.tun.enabled
-		m.animateSwitch(id, m.ports.tun.enabled)
 	case "tun.revoke":
 		if m.snapshot.Capabilities.TUNScope != "uid" || !m.snapshot.Capabilities.TUNAuthorized || m.snapshot.TUN || m.ports.tun.enabled {
 			return nil
@@ -111,13 +107,6 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		change.revoke = true
 		m.form, m.tunFocus, m.tunConfirm = "tun-confirm", "tun.cancel", change
 		m.input.Blur()
-	case "tun.save":
-		enabled := m.ports.tun.enabled
-		changed := m.ports.tun.changed() && enabled != m.snapshot.TUN
-		m.closePorts()
-		if changed {
-			return m.tunAction(enabled)
-		}
 	}
 	return nil
 }

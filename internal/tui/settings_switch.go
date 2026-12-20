@@ -37,6 +37,12 @@ func (m *Model) observedSettingsSwitch(id string) (on, known bool) {
 // it to the persisted representation and publish a fresh observation on return.
 func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 	switch id {
+	case settingspage.AllowLANToggleID:
+		return m.openLANSettingsToggle(on)
+	case settingspage.ExternalControlToggleID:
+		return m.openExternalControlSettingsToggle(on)
+	case "terminal.toggle", "system.toggle", "tun.toggle":
+		return m.applyOverviewSwitch(id, on)
 	case "key-hints.toggle":
 		save := m.saveKeyHints(!on)
 		if save == nil || m.page != "settings" {
@@ -60,4 +66,22 @@ func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 	}
 	key, current, value := settingspage.ToggleEdit(m.snapshot.CoreSettings, id, on)
 	return m.saveCoreSetting(id, key, current, value)
+}
+
+func (m *Model) openLANSettingsToggle(on bool) tea.Cmd {
+	cmd := m.openNetworkConfig("lan")
+	if cmd == nil || !m.ports.open {
+		return cmd
+	}
+	m.ports.pendingLANToggle = &on
+	return cmd
+}
+
+func (m *Model) openExternalControlSettingsToggle(on bool) tea.Cmd {
+	cmd := m.openNetworkConfig("control")
+	if cmd == nil || !m.ports.open {
+		return cmd
+	}
+	m.ports.pendingControlToggle = &on
+	return cmd
 }

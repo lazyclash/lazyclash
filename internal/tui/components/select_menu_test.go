@@ -16,6 +16,39 @@ func selectMenuItems() []MenuItem {
 	return []MenuItem{{ID: "all", Label: "All"}, {ID: "info", Label: "Info"}, {ID: "warn", Label: "Warn"}, {ID: "error", Label: "Error"}}
 }
 
+func TestNerdSelectOptionIconStopsBeforeFrame(t *testing.T) {
+	d := Select{Icons: NerdIcons, Value: "current", Items: []MenuItem{
+		{ID: "current", Label: "当前选项"}, {ID: "edit", Label: "Edit", Command: true},
+	}}
+	for _, width := range []int{7, 24} {
+		var menu Menu
+		d.Show(&menu, layout.Region{W: 6, H: 1})
+		rows := strings.Split(ansi.Strip(menu.View("", width, 16, 16, false)), "\n")
+		if width == 24 && !strings.Contains(rows[menu.OptionRegion(0).Y], "当前选项 "+NerdIcons.Glyph(IconCheck)+" ") {
+			t.Fatal("the longest option needs a gap before its checkmark")
+		}
+		for i, icon := range []string{IconCheck, IconDetail} {
+			hit := menu.OptionRegion(i)
+			right := hit.X + hit.W
+			if got := ansi.Cut(rows[hit.Y], right-2, right); got != NerdIcons.Glyph(icon)+" " {
+				t.Fatalf("width %d: missing icon padding on %q", width, rows[hit.Y])
+			}
+			for x := right - 2; x <= right; x++ {
+				copy := menu
+				copy.Mouse(tea.MouseMotionMsg{X: x, Y: hit.Y})
+				result := copy.Mouse(tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
+				if x == right {
+					if result.Closed || copy.hovered != -1 {
+						t.Fatal("option captured its frame")
+					}
+				} else if result.Action != d.Items[i].ID {
+					t.Fatalf("width %d: click at %d returned %+v", width, x, result)
+				}
+			}
+		}
+	}
+}
+
 func TestSelectMenuKeepsCurrentCheckIndependentFromPendingChoice(t *testing.T) {
 	items := selectMenuItems()
 	var menu Menu
@@ -47,7 +80,7 @@ func TestSelectTriggerAndPopupShareGeometry(t *testing.T) {
 				arrow = "▴"
 			}
 			if hit.W != 14 || ansi.StringWidth(plain) != hit.W || !strings.HasPrefix(ansi.Cut(plain, SelectGutter, hit.W), " "+language.Label) ||
-				!strings.HasSuffix(plain, " "+arrow+" ") || strings.Contains(plain, "›") == expanded {
+				!strings.HasSuffix(plain, " "+arrow) || strings.Contains(plain, "›") == expanded {
 				t.Fatalf("unexpected trigger for %s, expanded=%v: %q", language.ID, expanded, plain)
 			}
 			for _, right := range []bool{false, true} {
@@ -95,6 +128,33 @@ func TestSelectFieldLabelAlignsWithFramedPopup(t *testing.T) {
 	}
 }
 
+func TestNerdSelectArrowKeepsItsColumnWhenExpanded(t *testing.T) {
+	const width = 18
+	d := Select{Icons: NerdIcons, Layout: SelectField, Value: "selected", Items: []MenuItem{{ID: "selected", Label: "简体中文"}, {ID: "other", Label: "Direct"}}}
+	closed, hit := d.Render("field", ButtonOptions{}, false, width)
+	closedPlain := ansi.Strip(closed)
+	closedArrow := d.Icons.SelectGlyph(IconSelectClosed)
+	closedAt := strings.Index(closedPlain, closedArrow)
+	if closedAt < 0 {
+		t.Fatalf("closed field has no arrow: %q", closedPlain)
+	}
+	closedCell := ansi.StringWidth(closedPlain[:closedAt])
+	hit.X, hit.Y = 8, 3
+	var menu Menu
+	d.Show(&menu, hit)
+	view := strings.Split(ansi.Strip(menu.View("", 80, 24, 23, false)), "\n")
+	joined := ansi.Cut(view[hit.Y], hit.X, hit.X+hit.W)
+	openArrow := d.Icons.SelectGlyph(IconSelectOpen)
+	openAt := strings.Index(joined, openArrow)
+	if openAt < 0 {
+		t.Fatalf("expanded field has no arrow: %q", joined)
+	}
+	openCell := ansi.StringWidth(joined[:openAt])
+	if openCell != closedCell {
+		t.Fatalf("expanded arrow moved from cell %d to %d: closed %q, expanded %q", closedCell, openCell, closedPlain, joined)
+	}
+}
+
 func TestSelectNarrowFacesKeepTheirArrow(t *testing.T) {
 	for _, field := range []SelectLayout{SelectCompact, SelectField, SelectInline} {
 		d := Select{Value: "跨区域的长节点名字", Layout: field}
@@ -108,7 +168,7 @@ func TestSelectNarrowFacesKeepTheirArrow(t *testing.T) {
 				if hit.W > width || hit.W != ansi.StringWidth(face) || !strings.Contains(face, arrow) {
 					t.Fatalf("layout=%d width=%d: trigger lost its arrow or escaped the row: %q (hit %+v)", field, width, ansi.Strip(face), hit)
 				}
-				if field != SelectInline && hit.W >= 5 && ansi.Strip(ansi.Cut(face, hit.W-2, hit.W-1)) != arrow {
+				if field != SelectInline && hit.W >= 5 && ansi.Strip(ansi.Cut(face, hit.W-1, hit.W)) != arrow {
 					t.Fatalf("layout=%d width=%d: arrow did not stay in its own right-aligned cell: %q", field, width, ansi.Strip(face))
 				}
 			}

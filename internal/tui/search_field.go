@@ -24,5 +24,5 @@ func (m *Model) filterToolbarRows(width int) int {
 }
 
 func (m *Model) searchControls() components.ControlState {
-	return components.ControlState{PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Plain: m.buttonPlain(), Dim: m.dashboardDimmed(), Disabled: m.busy || m.quitting}
+	return components.ControlState{Icons: m.icons(), PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Plain: m.buttonPlain(), Dim: m.dashboardDimmed(), Disabled: m.busy || m.quitting}
 }

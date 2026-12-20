@@ -9,6 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -43,9 +44,30 @@ func (m *Model) focusFormInput(id string) tea.Cmd {
 }
 
 func (m *Model) textFormField(id string, input *textinput.Model, width int, compact, invalid bool) layout.Block {
-	*input = components.PrepareInput(*input, components.InputTextWidth(width, 0, true), modalBackground, invalid)
+	return m.textFormFieldWithStyle(id, input, width, compact, invalid, false)
+}
+
+func (m *Model) textFormFieldRounded(id string, input *textinput.Model, width int, invalid bool) layout.Block {
+	return m.textFormFieldWithStyle(id, input, width, true, invalid, true)
+}
+
+func (m *Model) textFormFieldFramed(id string, input *textinput.Model, width int, invalid bool) layout.Block {
+	return m.textFormFieldWithStyle(id, input, width, false, invalid, false)
+}
+
+func (m *Model) textFormFieldWithStyle(id string, input *textinput.Model, width int, compact, invalid, rounded bool) layout.Block {
+	surface := modalBackground
+	if rounded {
+		disabled := m.busy || m.quitting
+		surface = theme.FilledFieldSurface(m.hover == id, disabled)
+		focused := m.inputFocus == id || m.inputFocus == id+".clear" || input.Focused()
+		if focused && !disabled {
+			surface = theme.ButtonSelectedBackground
+		}
+	}
+	*input = components.PrepareInput(*input, components.InputTextWidth(width, 0, true), surface, invalid)
 	return components.Input(*input, components.InputOptions{
-		ID: id, ClearID: id + ".clear", Width: width, Surface: modalBackground, Compact: compact,
+		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Surface: surface, Compact: compact, Rounded: rounded,
 		ClearHovered: m.hover == id+".clear", ClearFocused: m.inputFocus == id+".clear",
 		Focused: input.Focused(), Hovered: m.hover == id, Invalid: invalid, Disabled: m.busy || m.quitting,
 	})
@@ -75,7 +97,7 @@ func (m *Model) textFormHelp() string {
 		label = m.tr("navigation.hints.clear")
 	case m.inputFocus == formCancelID:
 		label = m.tr("profiles.create_cancel")
-	case m.form == clientPreferenceForm && m.inputFocus == string(m.clientSetting.keys[0]):
+	case m.form == clientPreferenceForm && m.clientPreferenceNextField(m.inputFocus) != "":
 		label = m.tr("settings.app.next")
 	case m.inputFocus == formInputID:
 		if m.pathForm() {
@@ -124,8 +146,10 @@ func (m *Model) textFormKey(k tea.KeyPressMsg) tea.Cmd {
 		controls = append(controls, formCancelID, formSubmitID)
 		return m.focusFormInput(components.NextFocus(controls, m.inputFocus, key == "shift+tab"))
 	case "enter":
-		if m.form == clientPreferenceForm && m.inputFocus == string(m.clientSetting.keys[0]) {
-			return m.focusFormInput(string(m.clientSetting.keys[1]))
+		if m.form == clientPreferenceForm {
+			if next := m.clientPreferenceNextField(m.inputFocus); next != "" {
+				return m.focusFormInput(next)
+			}
 		}
 		if m.textFormInput(m.inputFocus) != nil {
 			return m.textFormAction(formSubmitID)
@@ -142,6 +166,15 @@ func (m *Model) textFormKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return m.updateTextForm(k)
+}
+
+func (m *Model) clientPreferenceNextField(id string) string {
+	for i, key := range m.clientSetting.keys {
+		if string(key) == id && i+1 < len(m.clientSetting.keys) {
+			return string(m.clientSetting.keys[i+1])
+		}
+	}
+	return ""
 }
 
 func (m *Model) updateTextForm(msg tea.Msg) tea.Cmd {

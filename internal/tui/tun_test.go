@@ -213,11 +213,8 @@ func TestHostTUNRunningDisableConfirmsImpactFromBothEntrypoints(t *testing.T) {
 				open := func() {
 					t.Helper()
 					if page == "settings" {
-						m.focus = "network.tunDetails"
+						m.focus = "tun.toggle"
 						m.activate(m.focus)
-						m.layout()
-						m, _ = click(m, findTarget(t, m, "tun.policy"))
-						m, _ = click(m, findTarget(t, m, "tun.save"))
 					} else {
 						m.focus = "tun.toggle"
 						m, _ = update(m, key("enter"))

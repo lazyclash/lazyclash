@@ -232,28 +232,49 @@ func TestOverviewCompactSubscriptionRefresh(t *testing.T) {
 	hit := findTarget(t, m, overview.ProfileRefreshID)
 	row := strings.Split(ansi.Strip(m.screen), "\n")[hit.Y]
 	const age = "2 小时前"
-	if hit.Y != nav.Y || nav.X+nav.W != hit.X || strings.TrimSpace(ansi.Cut(row, hit.X, hit.X+hit.W)) != "↻" ||
+	if hit.Y != nav.Y || hit.X+hit.W != nav.X || strings.TrimSpace(ansi.Cut(row, hit.X, hit.X+hit.W)) != "↻" ||
 		!strings.Contains(row, age+"  ↻") || !strings.Contains(row, m.tr("dashboard.profile.active")+"  "+m.snapshot.AppliedName) {
 		t.Fatalf("compact refresh should fit beside the library link: %q, %+v, %+v", row, hit, nav)
 	}
-	for _, x := range []int{nav.X, hit.X - 1, hit.X, hit.X + hit.W - 1, hit.X + hit.W, ansi.StringWidth(strings.TrimRight(row, " ")) - 1} {
-		want := nav.ID
-		if x >= hit.X && x < hit.X+hit.W {
+	before, _, _ := strings.Cut(row, m.snapshot.AppliedName)
+	name := ansi.StringWidth(before)
+	for _, x := range []int{name, hit.X - 1, hit.X, hit.X + hit.W - 1, nav.X, nav.X + nav.W - 1, nav.X + nav.W} {
+		want := ""
+		switch {
+		case x >= hit.X && x < hit.X+hit.W:
 			want = hit.ID
+		case x >= nav.X && x < nav.X+nav.W:
+			want = nav.ID
 		}
 		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
 		if m.hover != want {
 			t.Fatalf("column %d hovered %q, want %q", x, m.hover, want)
 		}
+		if want == "" {
+			m, _ = update(m, tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
+			if m.page != "overview" || m.busy {
+				t.Fatalf("column %d triggered navigation or refresh", x)
+			}
+		}
+		cells := themeViewCells(m)
+		for col := name; col < nav.X+nav.W; col++ {
+			cell := cells.CellAt(col, nav.Y)
+			if cell.Content == "↻" {
+				ink := theme.Muted
+				if want == hit.ID {
+					ink = theme.Accent
+				}
+				expectThemeColor(t, "refresh foreground", cell.Style.Fg, ink)
+			}
+			if cell.Width != 0 {
+				expectThemeColor(t, fmt.Sprintf("hover %d, title column %d", x, col), cell.Style.Bg, theme.Panel)
+			}
+		}
 	}
-	cells := themeViewCells(m)
-	nameX := nav.X + ansi.StringWidth(m.tr("dashboard.profile.active")) + 2
-	expectThemeColor(t, "inline subscription name", cells.CellAt(nameX, nav.Y).Style.Bg, theme.Panel)
-	expectThemeColor(t, "inline update time", cells.CellAt(hit.X-ansi.StringWidth(age), nav.Y).Style.Bg, theme.Panel)
 	m.focus = nav.ID
 	m, _ = update(m, special(tea.KeyTab))
 	if m.focus != hit.ID {
-		t.Fatalf("Tab from the split title should reach refresh, got %q", m.focus)
+		t.Fatalf("Tab from the navigation arrow should reach refresh, got %q", m.focus)
 	}
 }
 
@@ -335,19 +356,23 @@ func TestOverviewHeadingLinks(t *testing.T) {
 				m.layout()
 				hit := findTarget(t, m, tc.id)
 				title := m.tr(tc.title)
-				line := func() string { return ansi.Cut(strings.Split(m.screen, "\n")[hit.Y], hit.X, hit.X+hit.W) }
-				normal := line()
-				checkHeading := func(textColor, arrowColor string, underlined bool) {
+				row := strings.Split(ansi.Strip(m.screen), "\n")[hit.Y]
+				before, _, found := strings.Cut(row, title)
+				left := ansi.StringWidth(before)
+				if !found || left+ansi.StringWidth(title) >= hit.X || ansi.Cut(row, hit.X, hit.X+hit.W) != " › " {
+					t.Fatalf("expected a standalone arrow beside %q, got %q, %+v", title, row, hit)
+				}
+				checkHeading := func(arrowColor string, focused bool) {
 					t.Helper()
 					cells := themeViewCells(m)
-					label := cells.CellAt(hit.X, hit.Y)
-					arrow := cells.CellAt(hit.X+hit.W-1, hit.Y)
-					expectThemeColor(t, "heading text", label.Style.Fg, textColor)
+					label := cells.CellAt(left, hit.Y)
+					arrow := cells.CellAt(hit.X+1, hit.Y)
+					expectThemeColor(t, "heading text", label.Style.Fg, theme.Foreground)
 					expectThemeColor(t, "heading chevron", arrow.Style.Fg, arrowColor)
-					if (label.Style.Underline == uv.UnderlineSingle) != underlined {
-						t.Fatalf("heading underline = %v, want underlined=%t", label.Style.Underline, underlined)
+					if label.Style.Underline != uv.UnderlineNone || (arrow.Style.Underline == uv.UnderlineSingle) != focused {
+						t.Fatalf("unexpected underline on label %v or arrow %v", label.Style.Underline, arrow.Style.Underline)
 					}
-					for _, x := range []int{hit.X - 1, hit.X, hit.X + hit.W/2, hit.X + hit.W - 1, hit.X + hit.W} {
+					for _, x := range []int{left, hit.X - 1, hit.X, hit.X + 1, hit.X + hit.W - 1, hit.X + hit.W} {
 						expectThemeColor(t, "heading background", cells.CellAt(x, hit.Y).Style.Bg, theme.Panel)
 						for _, y := range []int{hit.Y - 1, hit.Y + 1} {
 							cell := cells.CellAt(x, y)
@@ -358,25 +383,30 @@ func TestOverviewHeadingLinks(t *testing.T) {
 						}
 					}
 				}
-				if got := ansi.Strip(normal); got != title+strings.Repeat(" ", hit.W-ansi.StringWidth(title)-1)+"›" {
-					t.Fatalf("heading = %q", got)
-				}
-				for _, x := range []int{hit.X, hit.X + hit.W/2, hit.X + hit.W - 1} {
+				for _, x := range []int{left, (left + hit.X) / 2, hit.X - 1, hit.X + hit.W} {
 					m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
-					if m.hover != tc.id || line() == normal || !strings.Contains(m.contextHelp(), m.tr(tc.label)) {
+					m, _ = update(m, tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
+					if m.hover != "" || m.focus == tc.id || m.page != "overview" {
+						t.Fatalf("column %d should be inert, hover=%q focus=%q page=%q", x, m.hover, m.focus, m.page)
+					}
+				}
+				checkHeading(theme.Accent, false)
+				for x := hit.X; x < hit.X+hit.W; x++ {
+					m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
+					if m.hover != tc.id || !strings.Contains(m.contextHelp(), m.tr(tc.label)) {
 						t.Fatalf("column %d: hover=%q, help=%q", x, m.hover, m.contextHelp())
 					}
 				}
-				checkHeading(theme.Accent, theme.ButtonAccentHoverForeground, false)
+				checkHeading(theme.ButtonAccentHoverForeground, false)
 				m.hover, m.focus = "", tc.id
 				m.layout()
-				checkHeading(theme.Focus, theme.Focus, true)
-				if line() == normal || findTarget(t, m, tc.id) != hit || m.contextHelp() != m.controlActionHelp(m.tr(tc.label)) {
+				checkHeading(theme.Focus, true)
+				if findTarget(t, m, tc.id) != hit || m.contextHelp() != m.controlActionHelp(m.tr(tc.label)) {
 					t.Fatalf("focus changed geometry or lost the action hint: %s", m.contextHelp())
 				}
-				m, _ = update(m, tea.MouseClickMsg{X: hit.X + hit.W/2, Y: hit.Y, Button: tea.MouseLeft})
+				m, _ = update(m, tea.MouseClickMsg{X: hit.X + 1, Y: hit.Y, Button: tea.MouseLeft})
 				if m.page != tc.page {
-					t.Fatalf("click in the title gap opened %s, want %s", m.page, tc.page)
+					t.Fatalf("click on the arrow opened %s, want %s", m.page, tc.page)
 				}
 			})
 		}
@@ -396,7 +426,7 @@ func TestOverviewSwitchHoverPreservesHeadingFocusAndBackground(t *testing.T) {
 	if first.Y != header.Y+2 || edge.Content != " " || m.focus != header.ID {
 		t.Fatal("hovering the first switch changed the spacer or displaced the heading focus")
 	}
-	expectThemeColor(t, "focused heading", cells.CellAt(header.X, header.Y).Style.Fg, theme.Focus)
+	expectThemeColor(t, "focused arrow", cells.CellAt(header.X+1, header.Y).Style.Fg, theme.Focus)
 	expectThemeColor(t, "heading gap", edge.Style.Bg, theme.Panel)
-	expectThemeColor(t, "switch row", cells.CellAt(header.X, first.Y).Style.Bg, theme.Panel)
+	expectThemeColor(t, "switch row", cells.CellAt(first.X-1, first.Y).Style.Bg, theme.Panel)
 }

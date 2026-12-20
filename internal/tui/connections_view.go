@@ -33,7 +33,7 @@ func (m *Model) connectionControls() layout.Block {
 	o.Disabled = m.busy || m.quitting || !m.canSortConnections()
 	o.Compact, o.AlignLeft = true, true
 	o.Width = connections.SortLabelWidth(m.locale)
-	value := components.Button(m.connections.sort.Label(m.connections.sortReversed, m.locale), o)
+	value := components.Button(m.connections.sort.Label(m.connections.sortReversed, m.locale, m.icons()), o)
 	b := layout.Block{Lines: []string{value}}
 	if !o.Disabled {
 		b.Targets = []layout.Region{{ID: "conn.sort", W: ansi.StringWidth(value), H: 1}}

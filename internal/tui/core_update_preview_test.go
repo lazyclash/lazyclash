@@ -10,54 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
-
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
-
-// Explicit preview export; these are model views rather than native screenshots.
-func TestExportCoreUpdateViews(t *testing.T) {
-	dir := os.Getenv("LAZYCLASH_CORE_UPDATE_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("set LAZYCLASH_CORE_UPDATE_PREVIEW_DIR to export terminal model previews")
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, language := range []string{"en", "zh-Hans"} {
-		for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {40, 16}} {
-			m := ready(&fakeBackend{snapshot: app.Snapshot{
-				Installed: true, Version: "v1.19.32", Service: service.Status{State: "active", Active: true},
-			}})
-			m.locale = i18n.New(language)
-			m.noColor, m.colorProfile = false, colorprofile.TrueColor
-			m.width, m.height = size[0], size[1]
-			m.openWizard(false)
-			m.wizard.upgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)}
-			m.wizard.upgradeResult = app.CoreUpgradeResult{PreviousVersion: "v1.19.32", InstalledVersion: "v1.19.33", Restarted: true}
-			m.wizard.progress = download.Progress{Stage: "download", Downloaded: 12 << 20, Total: 20 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading verified release bytes"}
-			for _, step := range []wizardStep{stepCore, stepInstalling, stepResult} {
-				m.wizard.step, m.wizard.upgrading = step, step != stepCore
-				m.wizard.focus = "upgrade"
-				if step == stepInstalling {
-					m.wizard.focus = "cancel"
-				} else if step == stepResult {
-					m.wizard.focus = "done"
-				}
-				screen, _ := m.renderWizard("")
-				path := filepath.Join(dir, fmt.Sprintf("%s-%dx%d-%s.ansi", language, size[0], size[1], step))
-				if err := os.WriteFile(path, []byte(screen), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-	}
-}
 
 // A real PTY can run this opt-in fixture through a test binary. It uses no
 // app storage, network, executable or system service, and writes only a report.

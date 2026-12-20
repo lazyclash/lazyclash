@@ -225,6 +225,35 @@ func TestInputCompactKeepsEditorAndClearOnOneRow(t *testing.T) {
 	}
 }
 
+func TestInputRoundedCompactUsesCapsuleWithoutChangingTargets(t *testing.T) {
+	input := textinput.New()
+	input.SetValue("example")
+	options := components.InputOptions{
+		ID: "input", ClearID: "clear", Width: 36, Surface: theme.Raised,
+		Compact: true, Rounded: true, Icons: components.NerdIcons,
+	}
+	field := components.Input(input, options)
+	if len(field.Lines) != 1 || ansi.StringWidth(field.Lines[0]) != options.Width {
+		t.Fatalf("rounded field geometry: %+v", field.Lines)
+	}
+	plain := ansi.Strip(field.Lines[0])
+	if !strings.HasPrefix(plain, "\ue0b6") || !strings.HasSuffix(plain, "\ue0b4") {
+		t.Fatalf("rounded field lost capsule ends: %q", plain)
+	}
+	var editor, clear layout.Region
+	for _, hit := range field.Targets {
+		switch hit.ID {
+		case "input":
+			editor = hit
+		case "clear":
+			clear = hit
+		}
+	}
+	if editor.W != options.Width || editor.H != 1 || clear.ID == "" || clear.Y != 0 {
+		t.Fatalf("rounded field changed hit geometry: editor=%+v clear=%+v", editor, clear)
+	}
+}
+
 func TestInputCursorAcrossAllEditorsAndResize(t *testing.T) {
 	for _, scenario := range []string{"profile-url", "generic-form", "masked-form", "create-name", "create-description", "create-source", "create-user-agent", "ports-mixed", "ports-controller", "wizard-local", "wizard-version", "wizard-prefix", "inline-local", "inline-version"} {
 		t.Run(scenario, func(t *testing.T) {

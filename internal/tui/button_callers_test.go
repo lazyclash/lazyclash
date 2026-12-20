@@ -131,7 +131,7 @@ func TestLatestLogsButtonReservesStatusAndCompactIcon(t *testing.T) {
 		width int
 		label string
 	}{
-		{120, "   " + m.tr("logs.latest") + " "},
+		{120, "   " + m.tr("logs.latest") + " ↓ "},
 		{28, "  ↓ "},
 	} {
 		body, hits := m.logsBody(tc.width)

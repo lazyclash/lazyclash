@@ -14,7 +14,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -115,6 +117,24 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 	m := headerModel("overview", 120, 32)
 	if strings.Contains(headerText(m), "Mihomo ·") || strings.Contains(headerText(m), "Running") {
 		t.Fatal("Overview header retained the global core state")
+	}
+}
+
+func TestProviderCollectionHeaderButtonsIncludeCollectionIcon(t *testing.T) {
+	for _, page := range []string{"proxies", "rules"} {
+		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
+			t.Run(page+fmt.Sprintf("/%v", icons == components.NerdIcons), func(t *testing.T) {
+				m := headerModel(page, 160, 45)
+				m.iconOverride = map[bool]string{false: preferences.IconsBasic, true: preferences.IconsNerd}[icons == components.NerdIcons]
+				m.layout()
+				hit := findTarget(t, m, page+".providers")
+				line := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[hit.Y], hit.X, hit.X+hit.W))
+				want := icons.Glyph(components.IconCollection)
+				if !strings.Contains(line, want+" "+m.tr("providers.title."+page)) {
+					t.Fatalf("provider collection header omitted %q: %q", want, line)
+				}
+			})
+		}
 	}
 }
 

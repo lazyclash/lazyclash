@@ -9,23 +9,32 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestIncrementalAddLayoutUsesLocalizedCellWidths(t *testing.T) {
-	for _, lang := range []string{i18n.English, i18n.Chinese} {
+	for _, tc := range []struct{ lang, style string }{
+		{i18n.English, preferences.IconsBasic}, {i18n.Chinese, preferences.IconsBasic},
+		{i18n.English, preferences.IconsNerd}, {i18n.Chinese, preferences.IconsNerd},
+	} {
 		for _, page := range []string{"rules", "proxies", "groups"} {
-			t.Run(lang+"/"+page, func(t *testing.T) {
+			t.Run(tc.lang+"/"+tc.style+"/"+page, func(t *testing.T) {
 				m, backend := customizationFixtureModel(t)
-				m.locale = i18n.New(lang)
+				m.locale = i18n.New(tc.lang)
+				m.iconStyle = tc.style
 				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", page))
 				fillIncrementalAddLayoutFixture(&m, page)
 				nouns := map[string][2]string{"rules": {"rules", "规则"}, "proxies": {"nodes", "节点"}, "groups": {"groups", "代理组"}}
 				noun := nouns[page]
-				labels := []string{"⤒ Prepend " + noun[0], "⤓ Append " + noun[0]}
-				if lang == i18n.Chinese {
-					labels = []string{"⤒ 添加前置" + noun[1], "⤓ 添加后置" + noun[1]}
+				prepend, appendPrefix := "⤒ ", "⤓ "
+				if tc.style == preferences.IconsNerd {
+					prepend, appendPrefix = m.icons().Glyph(components.IconPrepend)+"  ", m.icons().Glyph(components.IconAppend)+"  "
+				}
+				labels := []string{prepend + "Prepend " + noun[0], appendPrefix + "Append " + noun[0]}
+				if tc.lang == i18n.Chinese {
+					labels = []string{prepend + "添加前置" + noun[1], appendPrefix + "添加后置" + noun[1]}
 				}
 				ids := []string{incrementalPrepend, incrementalAppend}
 				widths := []int{ansi.StringWidth(labels[0]) + 3, ansi.StringWidth(labels[1]) + 3}

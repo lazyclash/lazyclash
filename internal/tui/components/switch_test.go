@@ -41,18 +41,18 @@ func TestSwitchCapsuleUsesObservedSideAndSurface(t *testing.T) {
 		control           Switch
 		text, rail, thumb string
 	}{
-		{Switch{}, "› " + left + right + "  " + right, theme.Divider, theme.Foreground},
-		{Switch{On: true}, "› " + left + "  " + left + right, theme.CapsuleOnRail, theme.CapsuleThumb},
-		{Switch{Disabled: true}, "  " + left + right + "  " + right, theme.Divider, theme.Disabled},
-		{Switch{Disabled: true, On: true}, "  " + left + "  " + left + right, theme.Divider, theme.Disabled},
-		{Switch{Pending: true}, "› " + left + "◌  " + right, theme.Divider, theme.Divider},
-		{Switch{Pending: true, On: true}, "› " + left + "  ◌" + right, theme.Divider, theme.Divider},
+		{Switch{}, "› " + left + right + " " + right, theme.Divider, theme.Foreground},
+		{Switch{On: true}, "› " + left + " " + left + right, theme.CapsuleOnRail, theme.CapsuleThumb},
+		{Switch{Disabled: true}, "  " + left + right + " " + right, theme.Divider, theme.Disabled},
+		{Switch{Disabled: true, On: true}, "  " + left + " " + left + right, theme.Divider, theme.Disabled},
+		{Switch{Pending: true}, "› " + left + "◌ " + right, theme.Divider, theme.Divider},
+		{Switch{Pending: true, On: true}, "› " + left + " ◌" + right, theme.Divider, theme.Divider},
 	} {
 		for _, surface := range []string{theme.Panel, theme.SettingsRowHighlight, theme.ModalBackground} {
 			opts := SwitchOptions{Capsule: true, Focused: true, Surface: surface}
 			got := tc.control.View(opts)
-			if ansi.Strip(got) != tc.text || ansi.StringWidth(got) != 7 || ansi.StringWidthWc(got) != 7 {
-				t.Fatalf("%+v: %q, want %q in seven cells", tc.control, ansi.Strip(got), tc.text)
+			if ansi.Strip(got) != tc.text || ansi.StringWidth(got) != switchViewWidth || ansi.StringWidthWc(got) != switchViewWidth {
+				t.Fatalf("%+v: %q, want %q in %d cells", tc.control, ansi.Strip(got), tc.text, switchViewWidth)
 			}
 			l, r, inner, ink := tc.thumb, tc.rail, right, tc.thumb
 			if tc.control.On {
@@ -65,7 +65,7 @@ func TestSwitchCapsuleUsesObservedSideAndSurface(t *testing.T) {
 				theme.Render(left, l, surface, false),
 				theme.Render(right, r, surface, false),
 				theme.Render(inner, ink, tc.rail, false),
-				theme.Render("  ", tc.rail, tc.rail, false),
+				theme.Render(" ", tc.rail, tc.rail, false),
 			} {
 				if !strings.Contains(got, span) {
 					t.Fatalf("%+v on %s missing %q in %q", tc.control, surface, span, got)
@@ -77,7 +77,7 @@ func TestSwitchCapsuleUsesObservedSideAndSurface(t *testing.T) {
 
 func TestSwitchCapsuleFallbackAndWidth(t *testing.T) {
 	for _, s := range []Switch{{}, {On: true}, {Disabled: true}, {Pending: true}, {On: true, Pending: true}} {
-		for _, opts := range []SwitchOptions{{Dim: true}, {Plain: true}, {Plain: true, Dim: true}} {
+		for _, opts := range []SwitchOptions{{Plain: true}, {Plain: true, Dim: true}} {
 			pixel := s.View(opts)
 			opts.Capsule = true
 			if s.View(opts) != pixel {
@@ -96,33 +96,34 @@ func TestSwitchCapsuleFallbackAndWidth(t *testing.T) {
 func capsuleAt(x int) string {
 	const left, right = "\ue0b6", "\ue0b4"
 	return [...]string{
-		left + right + "  " + right,
-		left + left + right + " " + right,
-		left + " " + left + right + right,
-		left + "  " + left + right,
+		left + right + " " + right,
+		left + left + right + right,
+		left + " " + left + right,
 	}[x]
 }
+
+const switchViewWidth = switchTrackWidth + 2
 
 func TestSwitchPositionMovesTwoCellThumb(t *testing.T) {
 	for _, capsule := range []bool{false, true} {
 		opts := SwitchOptions{Focused: true, Capsule: capsule, Surface: theme.Panel}
-		for x := 0; x <= 3; x++ {
-			position := float64(x) / 3
+		for x := 0; x <= SwitchTravel; x++ {
+			position := float64(x) / SwitchTravel
 			opts.Position = &position
 			got := (Switch{}).View(opts)
 			if got != (Switch{On: true}).View(opts) {
 				t.Fatalf("capsule=%t position=%v depends on direction", capsule, position)
 			}
-			want := strings.Repeat("░", x) + "██" + strings.Repeat("░", 3-x)
+			want := strings.Repeat("░", x) + "██" + strings.Repeat("░", SwitchTravel-x)
 			if capsule {
 				want = capsuleAt(x)
 			}
-			if ansi.Strip(got) != "› "+want || ansi.StringWidth(got) != 7 || ansi.StringWidthWc(got) != 7 {
-				t.Fatalf("capsule=%t position=%v: got %q, want %q in seven cells", capsule, position, ansi.Strip(got), "› "+want)
+			if ansi.Strip(got) != "› "+want || ansi.StringWidth(got) != switchViewWidth || ansi.StringWidthWc(got) != switchViewWidth {
+				t.Fatalf("capsule=%t position=%v: got %q, want %q in %d cells", capsule, position, ansi.Strip(got), "› "+want, switchViewWidth)
 			}
-			if x == 0 || x == 3 {
+			if x == 0 || x == SwitchTravel {
 				opts.Position = nil
-				if got != (Switch{On: x == 3}).View(opts) {
+				if got != (Switch{On: x == SwitchTravel}).View(opts) {
 					t.Fatalf("capsule=%t position=%v: endpoint changed", capsule, position)
 				}
 				continue
@@ -142,7 +143,7 @@ func TestSwitchPositionMovesTwoCellThumb(t *testing.T) {
 func TestSwitchIntermediateFrames(t *testing.T) {
 	for _, capsule := range []bool{true, false} {
 		o := SwitchOptions{Surface: theme.Panel, Capsule: capsule}
-		steps := 3 * 8 // Pixel thumb moves in eighths of a cell.
+		steps := SwitchTravel * 8 // Pixel thumb moves in eighths of a cell.
 		if capsule {
 			steps = 32 // The color ramp is independent of the travel distance.
 		}
@@ -154,12 +155,12 @@ func TestSwitchIntermediateFrames(t *testing.T) {
 			if view == previous || (Switch{On: true}).View(o) != view {
 				t.Fatalf("capsule=%t step=%d repeated a frame or depended on direction", capsule, step)
 			}
-			if ansi.StringWidth(view) != 7 || ansi.StringWidthWc(view) != 7 {
+			if ansi.StringWidth(view) != switchViewWidth || ansi.StringWidthWc(view) != switchViewWidth {
 				t.Fatalf("capsule=%t step=%d changed the switch width: %q", capsule, step, ansi.Strip(view))
 			}
 			if capsule {
-				// A third, blended half-circle leaves a visible trail.
-				x := (3*step + steps/2) / steps
+				// A blended half-circle leaves a visible trail.
+				x := (SwitchTravel*step + steps/2) / steps
 				if got, want := ansi.Strip(view), "  "+capsuleAt(x); got != want {
 					t.Fatalf("step %d: got %q, want one round thumb %q", step, got, want)
 				}
@@ -168,7 +169,7 @@ func TestSwitchIntermediateFrames(t *testing.T) {
 				if x == 0 {
 					left = o.Surface
 				}
-				if x == 3 {
+				if x == SwitchTravel {
 					right = o.Surface
 				}
 				if !strings.Contains(view, capsuleLeft(thumb, left)+capsuleRight(thumb, right)) {
@@ -229,14 +230,14 @@ func TestSwitchSliderUsesObservedThumbAndTheme(t *testing.T) {
 			if tc.control.Pending {
 				thumbBG = theme.Panel
 			}
-			rail := theme.Render("░░░", tc.railInk, railBG, false)
+			rail := theme.Render(strings.Repeat("░", switchTrackWidth-2), tc.railInk, railBG, false)
 			thumb := theme.Render(tc.thumb, tc.thumbInk, thumbBG, false)
 			track := thumb + rail
 			if tc.control.On {
 				track = rail + thumb
 			}
 			got := tc.control.View(SwitchOptions{Surface: theme.Panel, Focused: true, Plain: plain})
-			if want := theme.Render(tc.marker, theme.Focus, theme.Panel, false) + track; got != want || ansi.StringWidth(got) != 7 {
+			if want := theme.Render(tc.marker, theme.Focus, theme.Panel, false) + track; got != want || ansi.StringWidth(got) != switchViewWidth {
 				t.Fatalf("slider %+v plain=%t: %q, want %q", tc.control, plain, got, want)
 			}
 		}

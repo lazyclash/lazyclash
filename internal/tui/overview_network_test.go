@@ -27,6 +27,11 @@ func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m.layout()
 	header := findTarget(t, m, m.focus)
+	before, _, ok := strings.Cut(ansi.Strip(strings.Split(m.screen, "\n")[header.Y]), m.tr("dashboard.overview.network"))
+	if !ok {
+		t.Fatal("missing network title")
+	}
+	left := ansi.StringWidth(before)
 	targets := slices.Clone(m.targets)
 	idle := themeViewCells(m)
 	for _, id := range []string{"terminal.toggle", "system.toggle", "tun.toggle"} {
@@ -38,7 +43,7 @@ func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
 				t.Fatalf("%s at x=%d: hover=%q, want %q, focus=%q", id, x, m.hover, hover, m.focus)
 			}
 			cells := themeViewCells(m)
-			for _, col := range []int{header.X - 2, header.X, hit.X - 1, hit.X + hit.W} {
+			for _, col := range []int{left - 2, left, hit.X - 1, hit.X + hit.W} {
 				expectThemeColor(t, id+" row", cells.CellAt(col, hit.Y).Style.Bg, theme.Panel)
 			}
 			rail := hit.X + hit.W - 3
@@ -46,11 +51,11 @@ func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
 				t.Fatalf("%s at x=%d: rail changed=%t, hover=%q", id, x, changed, hover)
 			}
 		}
-		// The five visible cells include both ends of the track and the thumb.
-		for x := hit.X + hit.W - 5; x < hit.X+hit.W; x++ {
+		// The four visible cells include both ends of the track and the thumb.
+		for x := hit.X + hit.W - 4; x < hit.X+hit.W; x++ {
 			check(x, id)
 		}
-		for _, x := range []int{hit.X + 1, hit.X, hit.X - 1, header.X, (header.X + hit.X) / 2, hit.X + hit.W} {
+		for _, x := range []int{hit.X + 1, hit.X, hit.X - 1, left, (left + hit.X) / 2, hit.X + hit.W} {
 			check(x, "")
 		}
 	}
@@ -159,7 +164,7 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 		tab := special(tea.KeyTab)
 		back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 		m, _ = update(m, special(tea.KeyEnter))
-		actions := []string{"network.configure", "terminal.toggle", "system.toggle", "tun.toggle"}
+		actions := []string{"network.configure", "network.terminalDetails", "terminal.toggle", "network.systemDetails", "system.toggle", "network.tunDetails", "tun.toggle"}
 		if m.focus != actions[0] {
 			t.Fatal("card entry skipped its configuration action")
 		}
@@ -259,7 +264,7 @@ func TestOverviewDesktopSwitchOnlyMovesAfterReadback(t *testing.T) {
 	m.layout()
 	hit := findTarget(t, m, "system.toggle")
 	row := ansi.Strip(strings.Split(m.screen, "\n")[hit.Y])
-	for _, key := range []string{"dashboard.field.systemProxy", "dashboard.network.off"} {
+	for _, key := range []string{"dashboard.field.systemProxy"} {
 		before, _, found := strings.Cut(row, m.tr(key))
 		if !found {
 			t.Fatalf("missing %s on desktop row %q", key, row)
@@ -286,12 +291,12 @@ func TestOverviewDesktopSwitchOnlyMovesAfterReadback(t *testing.T) {
 	m.adoptSnapshot(b.snapshot)
 	m.layout()
 	m.syncSwitchMotion()
-	if m.switchMotion.position(hit.ID) != nil || hasAction(m.targets, hit.ID) || hasAction(m.targets, "system.details") || !hasAction(m.targets, "network.configure") {
+	if m.switchMotion.position(hit.ID) != nil || hasAction(m.targets, hit.ID) || !hasAction(m.targets, "network.systemDetails") || !hasAction(m.targets, "network.configure") {
 		t.Fatal("external desktop changes must disable the switch and keep configuration available")
 	}
 }
 
-func TestOverviewNetworkDetailsAreOnlyInSettings(t *testing.T) {
+func TestOverviewNetworkDetailsOpenSettings(t *testing.T) {
 	b := hostTUNBackend()
 	b.snapshot.Capabilities.TUN.Supported = false
 	m := ready(b)
@@ -302,6 +307,18 @@ func TestOverviewNetworkDetailsAreOnlyInSettings(t *testing.T) {
 		if hasAction(m.targets, id) || m.activate(id) != nil || m.ports.open || m.busy {
 			t.Fatalf("disabled overview row offered %s", id)
 		}
+	}
+	m, cmd := click(m, findTarget(t, m, "network.terminalDetails"))
+	if !m.ports.open || m.ports.kind != "terminal" || cmd == nil {
+		t.Fatalf("terminal settings icon did not open its dialog: open=%t kind=%q cmd=%t", m.ports.open, m.ports.kind, cmd != nil)
+	}
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.ports.step != "edit" || m.ports.focus != "terminal.ports" {
+		t.Fatalf("terminal settings dialog did not finish loading: step=%q focus=%q", m.ports.step, m.ports.focus)
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.ports.open || m.focus != "network.terminalDetails" {
+		t.Fatalf("closing terminal settings lost its originating icon: %q", m.focus)
 	}
 	m, _ = click(m, findTarget(t, m, "network.configure"))
 	for _, tc := range []struct{ id, kind string }{{"network.systemDetails", "system"}, {"network.tunDetails", "tun"}} {
@@ -321,6 +338,43 @@ func TestOverviewNetworkDetailsAreOnlyInSettings(t *testing.T) {
 		if m.activate(id) != nil || m.ports.open {
 			t.Fatalf("stale action %s opened a live editor", id)
 		}
+	}
+}
+
+func TestOverviewNetworkDetailIconsOpenMatchingSettings(t *testing.T) {
+	for _, tc := range []struct {
+		id, kind, loadedFocus string
+	}{
+		{"network.terminalDetails", "terminal", "terminal.ports"},
+		{"network.systemDetails", "system", "ports.cancel"},
+		{"network.tunDetails", "tun", "ports.cancel"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			b := hostTUNBackend()
+			b.snapshot.Capabilities.TUN.Supported = false
+			m := ready(b)
+			directionCleanup(t, &m)
+			m.width, m.height = 120, 32
+			m.layout()
+
+			m, cmd := click(m, findTarget(t, m, tc.id))
+			if !m.ports.open || m.ports.kind != tc.kind {
+				t.Fatalf("%s icon opened the wrong dialog: open=%t kind=%q", tc.id, m.ports.open, m.ports.kind)
+			}
+			if tc.kind == "terminal" {
+				if cmd == nil {
+					t.Fatal("terminal settings did not start loading")
+				}
+				m, _ = update(m, actionCmd(t, cmd)())
+			}
+			if m.ports.step != "edit" || m.ports.focus != tc.loadedFocus {
+				t.Fatalf("%s dialog did not reach the expected editor: step=%q focus=%q", tc.id, m.ports.step, m.ports.focus)
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.ports.open || m.focus != tc.id {
+				t.Fatalf("closing %s lost the originating icon: open=%t focus=%q", tc.id, m.ports.open, m.focus)
+			}
+		})
 	}
 }
 

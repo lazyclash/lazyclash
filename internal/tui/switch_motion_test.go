@@ -49,7 +49,7 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 	checkImage := func(pos float64) {
 		t.Helper()
 		want := (components.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, false, false)
-		want.X, want.Y = hit.X+hit.W-5, hit.Y
+		want.X, want.Y = hit.X+hit.W-4, hit.Y
 		for _, img := range m.View().Images {
 			if img == want {
 				return
@@ -65,7 +65,7 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 		}
 	}
 	const left, right = "\ue0b6", "\ue0b4"
-	check(left + right + "  " + right)
+	check(left + right + " " + right)
 	checkImage(0)
 	m, save := click(m, hit)
 	checkImage(0)
@@ -83,14 +83,14 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 	if cmd == nil || m.switchMotion.due.IsZero() || m.snapshot.CoreSettings.IPv6 != "on" || m.failure == "" {
 		t.Fatal("missing transition for a confirmed write with a subsequent error")
 	}
-	check(left + right + "  " + right)
+	check(left + right + " " + right)
 	const duration = 180 * time.Millisecond
 	start := m.switchMotion.slides[0].start
 	// At 18 ms the center has moved within the first cell, but both text halves
 	// still occupy the first two columns.
 	before := m.screen
 	m, _ = update(m, switchTick{due: m.switchMotion.due, at: start.Add(duration / 10)})
-	check(left + right + "  " + right)
+	check(left + right + " " + right)
 	checkImage(1.0 / 32)
 	if m.screen == before {
 		t.Fatal("capsule colors did not advance")
@@ -111,7 +111,7 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 		}
 		checkImage(sample.pos)
 		if sample.pos == .5 {
-			check(left + " " + left + right + right)
+			check(left + left + right + right)
 		}
 	}
 	m, cmd = update(m, switchTick{due: m.switchMotion.due, at: start.Add(duration - time.Millisecond)})
@@ -122,7 +122,7 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 	if cmd != nil || !m.switchMotion.due.IsZero() {
 		t.Fatalf("switch kept ticking after %v", duration)
 	}
-	check(left + "  " + left + right)
+	check(left + " " + left + right)
 	checkImage(1)
 }
 
@@ -195,7 +195,7 @@ func TestSwitchMotionContinuesDuringAnotherSave(t *testing.T) {
 	m, _ = update(m, switchTick{due: m.switchMotion.due, at: start.Add(switchDuration / 2)})
 	due := m.switchMotion.due
 	m, _ = click(m, findTarget(t, m, second))
-	if !m.busy || m.targetVisible(first) || m.switchMotion.due != due || !strings.Contains(ansi.Strip(m.screen), "░▌█▌░") {
+	if !m.busy || m.targetVisible(first) || m.switchMotion.due != due || !strings.Contains(ansi.Strip(m.screen), "░██░") {
 		t.Fatal("another save interrupted the visible slide or exposed its control")
 	}
 	job := m.id
@@ -231,15 +231,15 @@ func TestSwitchMotionDraftReversesAndStopsOnClose(t *testing.T) {
 			t.Fatalf("draft switch = %q, want %q", got, want)
 		}
 	}
-	check("░▌█▌░")
+	check("░██░")
 	m, _ = click(m, findTarget(t, m, coreEnabledID))
 	if m.ports.core.enabled || b.requests != 0 || m.switchMotion.due.IsZero() {
 		t.Fatal("reversing the draft did not take effect immediately")
 	}
-	check("░▌█▌░")
+	check("░██░")
 	start = m.switchMotion.slides[0].start
 	m, _ = update(m, switchTick{due: m.switchMotion.due, at: start.Add(switchDuration / 2)})
-	check("▊█▊░░")
+	check("▌█▌░")
 	stale := switchTick{due: m.switchMotion.due, at: start.Add(switchDuration)}
 	m, _ = update(m, special(tea.KeyEsc))
 	if m.ports.open || !m.switchMotion.due.IsZero() || len(m.switchMotion.slides) != 0 {
@@ -285,7 +285,7 @@ func TestSwitchMotionRespectsNewerObservation(t *testing.T) {
 	newer := settingsTestSnapshot()
 	newer.ServiceObservedAt = m.snapshot.ServiceObservedAt.Add(time.Second)
 	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: newer})
-	if m.snapshot.Service.Enabled || !m.switchMotion.due.IsZero() || !strings.HasSuffix(settingsPaintedTarget(t, m.screen, m.targets, settingspage.AutostartID), "██░░░") {
+	if m.snapshot.Service.Enabled || !m.switchMotion.due.IsZero() || !strings.HasSuffix(settingsPaintedTarget(t, m.screen, m.targets, settingspage.AutostartID), "██░░") {
 		t.Fatal("unfinished animation masked the latest service observation")
 	}
 }
@@ -307,17 +307,17 @@ func TestSwitchMotionKeyHintsOnlyAfterCurrentSave(t *testing.T) {
 	if !m.keyHints.hidden || pos == nil || *pos != 1 || m.switchMotion.due.IsZero() {
 		t.Fatal("key hints did not start sliding from on to off")
 	}
-	// The narrow drawer covers the hit region's focus marker but leaves the
-	// entire rail visible. Dropping the timer must not freeze the middle frame.
+	// The shorter switch stays to the right of the narrow drawer, so its rail
+	// remains visible and the animation keeps its timer.
 	hit := findTarget(t, m, "key-hints.toggle")
 	m, _ = update(m, switchTick{due: m.switchMotion.due, at: m.switchMotion.slides[0].start.Add(switchDuration / 2)})
 	row := func() string { return strings.Split(ansi.Strip(m.screen), "\n")[hit.Y] }
-	if !strings.Contains(row(), "░▌█▌░") {
+	if !strings.Contains(row(), "░██░") {
 		t.Fatalf("preference slide skipped its middle frame: %q", row())
 	}
 	m, _ = click(m, findTarget(t, m, "menu"))
-	if !m.sidebarOpen || !m.switchMotion.due.IsZero() || !strings.Contains(row(), "██░░░") {
-		t.Fatalf("drawer left the preference slide unfinished: %q", row())
+	if !m.sidebarOpen || m.switchMotion.due.IsZero() || !strings.Contains(row(), "░██░") {
+		t.Fatalf("drawer interrupted the preference slide: due=%v row=%q", m.switchMotion.due, row())
 	}
 }
 
@@ -339,7 +339,7 @@ func TestSwitchMotionSkipsPlainAndBlurredViews(t *testing.T) {
 		t.Fatal("true color did not animate")
 	}
 	m, _ = update(m, tea.BlurMsg{})
-	if !m.switchMotion.due.IsZero() || !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, coreEnabledID), "░░░██") {
+	if !m.switchMotion.due.IsZero() || !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, coreEnabledID), "░░██") {
 		t.Fatal("blur did not settle the slide")
 	}
 }

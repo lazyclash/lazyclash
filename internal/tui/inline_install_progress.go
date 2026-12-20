@@ -192,7 +192,7 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 	case download.FileStaged, download.FileComplete:
 		row.fraction = 1
 		if outcome == download.FileComplete {
-			row.state, row.stateColor, row.ready = "✓", theme.Success, true
+			row.state, row.stateColor, row.ready = m.icons().Glyph(components.IconCheck), theme.Success, true
 		} else {
 			row.state = m.tr("dashboard.setup.transferStaged")
 		}

@@ -60,7 +60,7 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 		t.Fatal("language was not saved and applied")
 	}
 	plain := ansi.Strip(m.screen)
-	if !strings.Contains(plain, "简体中文 ▾") || !strings.Contains(plain, "概览") || m.focus != "settings.language" {
+	if !strings.Contains(strings.Join(strings.Fields(plain), " "), "简体中文 ▾") || !strings.Contains(plain, "概览") || m.focus != "settings.language" {
 		t.Fatalf("settings did not redraw in Chinese:\n%s", plain)
 	}
 	if m.logs.Input().Placeholder == "Message or level" || !strings.Contains(m.profilesUI.URL.Placeholder, "订阅") {

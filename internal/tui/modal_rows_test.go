@@ -216,16 +216,11 @@ func TestModalRowHoverAndDisclosure(t *testing.T) {
 }
 
 func TestModalPolicySwitchesEditOnlyTheDraft(t *testing.T) {
-	for _, id := range []string{"terminal.default", "tun.policy"} {
+	for _, id := range []string{"terminal.default"} {
 		t.Run(id, func(t *testing.T) {
 			b := hostTUNBackend()
 			var m Model
-			if id == "terminal.default" {
-				m = terminalConfigModel(t, b)
-			} else {
-				m = focusedPortsEntry(b, 94, 32)
-				m.openNetworkConfig("tun")
-			}
+			m = terminalConfigModel(t, b)
 			defer m.stopRuntime()
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
 			m.switchGlyphs = switchGlyphs{}
@@ -239,21 +234,21 @@ func TestModalPolicySwitchesEditOnlyTheDraft(t *testing.T) {
 					t.Fatalf("unexpected switch or draft: %q, dirty=%v", row, m.ctrlCHasDraft())
 				}
 			}
-			check("██░░░", false)
+			check("██░░", false)
 			m, _ = update(m, tea.MouseClickMsg{X: hit.X, Y: hit.Y, Button: tea.MouseLeft})
 			m = finishSwitchMotion(t, m)
-			check("░░░██", true)
+			check("░░██", true)
 			m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
 			cells := themeViewCells(m)
 			expectThemeColor(t, "clicked switch", cells.CellAt(hit.X-1, hit.Y).Style.Bg, modalBackground)
-			if cells.CellAt(hit.X+hit.W-7, hit.Y).Content == components.IconFocus {
+			if cells.CellAt(hit.X+hit.W-6, hit.Y).Content == components.IconFocus {
 				t.Fatal("switch kept a keyboard marker after a click")
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeySpace, IsRepeat: true})
-			check("░░░██", true)
+			check("░░██", true)
 			m, _ = update(m, special(tea.KeySpace))
 			m = finishSwitchMotion(t, m)
-			check("██░░░", false)
+			check("██░░", false)
 			cells = themeViewCells(m)
 			expectThemeColor(t, "keyboard switch", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.ModalRowHighlight)
 			m, _ = update(m, special(tea.KeyEnter))

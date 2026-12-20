@@ -56,6 +56,7 @@ func SearchControlWidth(controls layout.Block) int {
 }
 
 type ControlState struct {
+	Icons                Icons
 	PointerFocus         PointerFocus
 	Focus, Hover         string
 	Surface              string
@@ -84,7 +85,7 @@ func InputExit(key tea.KeyPressMsg) (step int, done bool) {
 
 func (s ControlState) SearchField(input textinput.Model, id, clearID string, width int, trailing layout.Block, invalid bool) layout.Block {
 	return Input(input, InputOptions{
-		ID: id, ClearID: clearID, Surface: cmp.Or(s.Surface, theme.Background), Width: min(MaxInputWidth, max(1, width)),
+		ID: id, ClearID: clearID, Icons: s.Icons, Surface: cmp.Or(s.Surface, theme.Background), Width: min(MaxInputWidth, max(1, width)),
 		Focused: s.Focus == id, Hovered: s.Hover == id, Invalid: invalid, Disabled: s.Disabled,
 		ClearFocused: s.KeyboardFocus() == clearID, ClearHovered: s.Hover == clearID, Trailing: trailing,
 	})
@@ -130,11 +131,11 @@ func (options MatchOptions) Buttons(state ControlState, prefix string) layout.Bl
 // The whole-word icon is always underlined, including when the option is off.
 func renderSearchToggle(label string, o ButtonOptions) string {
 	foreground := theme.Muted
-	if o.Selected {
+	if o.Selected || o.Hovered {
 		foreground = theme.Accent
 	}
-	if o.Hovered && !o.Disabled && !o.Selected {
-		foreground = theme.Foreground
+	if o.Hovered && o.Selected {
+		foreground = theme.ButtonAccentHoverForeground
 	}
 	if o.Disabled {
 		foreground = theme.Disabled

@@ -62,7 +62,7 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 		target.X += g.x
 		target.Y += g.y
 		switch target.ID {
-		case "overview.card.dashboard.control.core", "overview.card.dashboard.overview.network":
+		case "overview.card.dashboard.control.core", "overview.card.dashboard.profile.title", "overview.card.dashboard.overview.network":
 			groupedCards = append(groupedCards, target)
 		}
 		if profileActions && target.TitleRow != 0 {
@@ -100,7 +100,7 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 		if m.page == "settings" && r.Y >= g.y && r.ID != "content" && !strings.HasPrefix(r.ID, "notification.") {
 			return g.y + 1, g.x
 		}
-		// Visit each core or network card's controls in renderer order, before
+		// Visit grouped overview controls in renderer order, before
 		// moving to the neighboring column.
 		if !strings.HasPrefix(r.ID, "notification.") {
 			for _, card := range groupedCards {
@@ -435,6 +435,12 @@ func (m *Model) formHelp() string {
 		label, confirm := m.terminalPrompt.labels()
 		if m.terminalPrompt.focus == "terminalPrompt.confirm" {
 			label = confirm
+		}
+		return m.tr("navigation.hints.form", m.tr(label))
+	case iconPreviewForm:
+		label := "wizard.cancel"
+		if m.iconPreviewFocus == "icons.confirm" {
+			label = "settings.iconStyle.confirm"
 		}
 		return m.tr("navigation.hints.form", m.tr(label))
 	case lingerForm:

@@ -350,13 +350,14 @@ func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, heig
 		if index >= workspaceProfileItem && width >= 30 {
 			indent = 2
 		}
-		titleWidth := width - 4 - indent
+		var detail string
 		if index == workspaceGlobalItem {
-			titleWidth-- // The trailing margin supplies the other cell beside the chevron.
+			detail = m.icons().Slot(components.IconDetail)
 		}
+		titleWidth := width - 4 - indent - ansi.StringWidth(detail)
 		body := " " + marker + strings.Repeat(" ", 1+indent) + m.workspaceRailLabel(index, item, bg, titleWidth)
-		if index == workspaceGlobalItem {
-			body += " " + theme.Render("❯", theme.Muted, bg, false)
+		if detail != "" {
+			body += " " + theme.Render(detail, theme.Muted, bg, false)
 		}
 		hit := layout.Region{ID: id, Y: len(rail.Lines), W: width, H: 1}
 		rail.Lines = append(rail.Lines, theme.Render(layout.Pad(body, width), theme.Foreground, bg, false))

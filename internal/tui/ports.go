@@ -39,7 +39,8 @@ type portsState struct {
 	result                    app.RuntimeSettingsResult
 	parent                    *portsState // Terminal dialog suspended by the proxy-port editor or account picker.
 	copyTarget                *terminalCopyTarget
-	copyAction                string
+	pendingLANToggle          *bool
+	pendingControlToggle      *bool
 	err, refreshError         string
 	viewport                  viewport.Model
 	bodyBounds                layout.Region
@@ -112,8 +113,8 @@ func (m *Model) openNetworkConfig(kind string) tea.Cmd {
 	case "tun":
 		p.step, p.focus = "edit", "ports.cancel"
 		p.tun = tunDraft{original: m.snapshot.TUN, enabled: m.snapshot.TUN}
-		if m.canConfigureTUN() {
-			p.focus = "tun.policy"
+		if m.canConfigureTUN() && m.snapshot.Capabilities.TUNScope == "uid" && m.snapshot.Capabilities.TUNAuthorized && !m.snapshot.TUN {
+			p.focus = "tun.revoke"
 		}
 		m.ports = p
 		return nil
@@ -278,10 +279,24 @@ func (m *Model) acceptPorts(msg portsMsg) tea.Cmd {
 				if p.kind == "control" {
 					p.access.generation, p.access.savedSecret = msg.generation, msg.secret
 					p.access.inputs["ports.secret"].SetValue(msg.secret)
+					if p.pendingControlToggle != nil {
+						desired := *p.pendingControlToggle
+						p.pendingControlToggle = nil
+						p.access.controlEnabled = desired
+						if desired && strings.TrimSpace(p.field("ports.address").Value()) == "" && strings.TrimSpace(p.field("ports.https").Value()) == "" {
+							p.field("ports.address").SetValue("127.0.0.1:9090")
+						}
+						p.focus = controlEnabledID
+					}
 				}
 			}
 			if p.kind == "lan" {
 				m.initBindMenu(msg.addresses)
+				if p.pendingLANToggle != nil {
+					p.access.allowLAN = *p.pendingLANToggle
+					p.pendingLANToggle = nil
+					p.focus = allowLANID
+				}
 			}
 		} else {
 			p.step, p.focus = "load-error", "ports.retry"
@@ -373,7 +388,7 @@ func (m *Model) closePorts() {
 	}
 	m.ports.discardDraft()
 	m.focus = m.ports.returnFocus
-	if m.ports.kind == "system" || m.ports.kind == "tun" {
+	if m.ports.kind == "system" || m.ports.kind == "tun" || m.page == "overview" && m.ports.kind == "terminal" {
 		m.syncNetworkActionFocus()
 	} else if !m.snapshot.Installed {
 		m.focus = "install"
@@ -381,7 +396,7 @@ func (m *Model) closePorts() {
 	if m.ports.step == "loading" || m.ports.step == "preparing" {
 		m.message = ""
 	}
-	if m.page == "settings" {
+	if m.page == "settings" || m.page == "overview" {
 		// A saved value can wrap onto a new line at the viewport edge.
 		m.revealContentFocus()
 	}
@@ -551,13 +566,6 @@ func (m *Model) updatePortsInput(msg tea.Msg) tea.Cmd {
 func (m *Model) portsKey(k tea.KeyPressMsg) tea.Cmd {
 	p := &m.ports
 	key := k.String()
-	if strings.HasPrefix(p.focus, "notification.close.") {
-		switch key {
-		case "enter", "space", " ", "esc":
-			m.notificationAction(p.focus)
-			return nil
-		}
-	}
 	if m.busy {
 		if key == "esc" {
 			m.cancelTask(false)
@@ -584,14 +592,9 @@ func (m *Model) portsKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) portsMouse(event tea.MouseMsg) tea.Cmd {
-	k := event.Mouse()
-	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.notification.covers(k.X, k.Y) {
-		m.hover = ""
-		return nil
-	}
 	id, activate := m.ports.pointer(event, m.targets)
 	m.hover = id
-	if !activate || m.notificationAction(id) {
+	if !activate {
 		return nil
 	}
 	if id != m.ports.focus {

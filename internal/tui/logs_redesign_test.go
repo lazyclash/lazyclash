@@ -139,7 +139,7 @@ func TestLogsLatestActionWhileBrowsingOrPaused(t *testing.T) {
 					t.Fatalf("mouse, Tab or End availability did not match footer %q", footer)
 				}
 			}
-			label := m.tr("logs.latest")
+			label := m.tr("logs.latest") + " ↓"
 			m, _ = update(m, special(tea.KeyDown))
 			assertFooter(m.tr("logs.capturing"), "")
 			list := findTarget(t, m, "logs.list")

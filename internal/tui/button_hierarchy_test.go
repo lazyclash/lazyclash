@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -30,16 +31,20 @@ func expectActionFill(t *testing.T, m Model, id, label, fill string) {
 	}
 }
 
-func TestCompactIconsKeepTheirParentSurface(t *testing.T) {
+func TestCompactIconsChangeOnlyForegroundOnHover(t *testing.T) {
 	for _, tc := range []struct {
 		page, id, glyph, hover string
 	}{
-		{"proxies", "proxies.providers", "≡", theme.Accent},
-		{"rules", "rules.providers", "≡", theme.Accent},
+		{"proxies", "proxies.providers", components.IconCollection, theme.Accent},
+		{"rules", "rules.providers", components.IconCollection, theme.Accent},
 		{"settings", "network.returnOverview", "‹", theme.Accent},
 		{"connections", "conn.pause", "Ⅱ", theme.Accent},
+		{"connections", "conn.close-all", "×", theme.Error},
+		{"logs", "core.start", "▶", theme.Success},
+		{"logs", "card.install", "↓", theme.Accent},
 		{"logs", "logs.clear", "×", theme.Error},
 		{"logs", "logs.follow", "▶", theme.Accent},
+		{"logs", "logs.search", "/", theme.Accent},
 		{"logs", "logs.latest", "↓", theme.Accent},
 		{"profiles", "profiles.update-all", "↻", theme.Accent},
 	} {
@@ -47,6 +52,10 @@ func TestCompactIconsKeepTheirParentSurface(t *testing.T) {
 			m := headerModel(tc.page, 20, 18)
 			m.locale = i18n.New(i18n.English)
 			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			if tc.id == "core.start" || tc.id == "card.install" {
+				m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
+				m.snapshot.ConfigReady, m.snapshot.Installed = true, tc.id == "core.start"
+			}
 			if tc.page == "settings" {
 				m.settings.Shortcut = "settings.network"
 			}
@@ -77,21 +86,6 @@ func TestCompactIconsKeepTheirParentSurface(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCompactHeaderKeepsPrimaryAndDangerFills(t *testing.T) {
-	m := headerModel("connections", 20, 18)
-	m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
-	m.hover = "conn.close-all"
-	m.layout()
-	expectActionFill(t, m, "conn.close-all", "×", theme.ButtonDangerHoverBackground)
-	m.page, m.snapshot.Service.Active, m.snapshot.Service.State = "logs", false, "inactive"
-	m.snapshot.ConfigReady, m.hover = true, "core.start"
-	m.layout()
-	expectActionFill(t, m, "core.start", "▶", theme.ButtonPrimaryHoverBackground)
-	m.snapshot.Installed, m.hover = false, "card.install"
-	m.layout()
-	expectActionFill(t, m, "card.install", "↓", theme.ButtonPrimaryHoverBackground)
 }
 
 func TestOverviewInstallActionUsesPrimaryFill(t *testing.T) {

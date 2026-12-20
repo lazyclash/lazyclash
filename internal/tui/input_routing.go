@@ -23,12 +23,13 @@ func (m *Model) inputLayer() inputLayer {
 	switch {
 	case m.menu.IsOpen():
 		return layerMenu
+	case m.notification.panel.open:
+		// Notification details open above the page or any dialog.
+		return layerNotice
 	case m.ports.open:
 		return layerPorts
 	case m.wizard.open || m.wizard.networkOpen:
 		return layerWizard
-	case m.notification.panel.open:
-		return layerNotice
 	case m.form != "":
 		return layerForm
 	case m.providersOpen:
@@ -48,7 +49,6 @@ func (m *Model) inputLayer() inputLayer {
 // the layout can expose its controls again.
 func (m *Model) hiddenDialog(layer inputLayer) bool {
 	if layer == layerPorts {
-		// A copy notification can still have a target over the resize notice.
 		return len(m.ports.controls) == 0
 	}
 	return (layer == layerWizard || layer == layerForm) && len(m.targets) == 0
@@ -114,7 +114,7 @@ func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 		return m.profileDialogs.runtimeConfig.updateInput(msg)
 	case "profile-document":
 		return m.inlineProfileEditorInput(msg)
-	case clientUpdateForm, "website-list", "tun-confirm", lingerForm, terminalForm, "profile-delete":
+	case clientUpdateForm, "website-list", "tun-confirm", lingerForm, iconPreviewForm, terminalForm, "profile-delete":
 		return nil
 	}
 	var cmd tea.Cmd

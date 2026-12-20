@@ -64,7 +64,7 @@ func TestInstallArrivalAnchorsSceneAndRevealsRealPanel(t *testing.T) {
 				t.Fatal("navigation consumed scene space")
 			}
 			cat := findTarget(t, m, installCat)
-			panel := strings.Split(m.screen, "\n")[hero:]
+			panel := m.inlineInstallCard(m.navigationOptions(), w).panel
 			lake := strings.Split(m.arrivalScreen(), "\n")
 			o := m.scene.cache.options
 			o.Fade = 0
@@ -82,6 +82,8 @@ func TestInstallArrivalAnchorsSceneAndRevealsRealPanel(t *testing.T) {
 			if slices.Equal(before[hero:], lake[hero:]) {
 				t.Fatal("the lake was frozen")
 			}
+			water := themeViewCells(m)
+			landed := themeViewCells(arrivalAt(m, arrivalRise))
 			shown := 0
 			for now := time.Duration(0); now < arrivalRise; now += 20 * time.Millisecond {
 				m = arrivalAt(m, now)
@@ -92,15 +94,30 @@ func TestInstallArrivalAnchorsSceneAndRevealsRealPanel(t *testing.T) {
 					t.Fatal("artwork moved while the panel rose")
 				}
 				n := 0
-				for n < len(panel) && before[hero+n] == rows[hero+n] {
+				for hero+n < h && before[hero+n] == rows[hero+n] {
 					n++
 				}
-				if len(panel)-n < shown || n == 0 || !slices.Equal(rows[hero+n:], panel[:len(panel)-n]) {
+				if h-hero-n < shown || n == 0 {
 					t.Fatalf("invalid panel slice at %s: remaining=%d shown=%d", now, n, shown)
 				}
-				shown = len(panel) - n
-				if now == arrivalRise/2 && shown != (len(panel)+1)/2 {
-					t.Fatalf("card should be halfway up at %s, showed %d of %d rows", now, shown, len(panel))
+				shown = h - hero - n
+				if now == arrivalRise/2 && shown != (h-hero+1)/2 {
+					t.Fatalf("card should be halfway up at %s, rose %d of %d rows", now, shown, h-hero)
+				}
+				// Only the opaque rectangle moves. Check colors as well as
+				// glyphs, including exposed water to either side and below.
+				frame := themeViewCells(m)
+				for y := h - shown; y < h; y++ {
+					dy := y - (h - shown)
+					for x := range w {
+						want := water.CellAt(x, y)
+						if x >= panel.X && x < panel.X+panel.W && dy < panel.H {
+							want = landed.CellAt(x, panel.Y+dy)
+						}
+						if !frame.CellAt(x, y).Equal(want) {
+							t.Fatalf("wrong panel or lake pixel at (%d,%d) after %s", x, y, now)
+						}
+					}
 				}
 			}
 			m = arrivalAt(m, arrivalRise)
@@ -123,12 +140,15 @@ func TestInstallArrivalAnchorsSceneAndRevealsRealPanel(t *testing.T) {
 }
 
 func TestInstallArrivalKeepsTheShoreAboveTheForm(t *testing.T) {
-	for _, tc := range []struct{ width, height, land, lake, cat int }{
-		{80, 24, 13, 0, 24},
-		{120, 32, 21, 0, 40},
-		{160, 45, 28, 2, 40},
-		{160, 54, 37, 2, 40}, // Growing taller alone must not double the sprites.
-		{239, 54, 37, 2, 80},
+	for _, tc := range []struct{ width, height, land, lake, cat, panelWidth, below int }{
+		{80, 24, 13, 0, 24, 80, 0},
+		{95, 32, 21, 0, 40, 95, 0},
+		{96, 30, 19, 0, 40, 96, 0},
+		{96, 31, 18, 1, 40, 80, 1},
+		{120, 32, 19, 1, 40, 80, 1},
+		{160, 45, 25, 2, 40, 96, 3},
+		{160, 54, 34, 2, 40, 96, 3}, // Growing taller alone must not double the sprites.
+		{239, 54, 36, 1, 80, 96, 2},
 	} {
 		t.Run(fmt.Sprintf("%dx%d", tc.width, tc.height), func(t *testing.T) {
 			m := freshInstall(t, tc.width, tc.height)
@@ -142,14 +162,88 @@ func TestInstallArrivalKeepsTheShoreAboveTheForm(t *testing.T) {
 			if !slices.Equal(start[:top], strings.Split(m.screen, "\n")[:top]) {
 				t.Fatal("card landing changed the landscape or its reflection")
 			}
+			panel := m.inlineInstallCard(m.navigationOptions(), tc.width).panel
+			if panel.X != (tc.width-tc.panelWidth)/2 || panel.W != tc.panelWidth || panel.Y != top ||
+				panel.Y+panel.H != tc.height-1-tc.below {
+				t.Fatalf("unexpected panel bounds: %+v", panel)
+			}
+			rows := strings.Split(m.screen, "\n")
+			if !slices.Equal(rows[panel.Y+panel.H:tc.height-1], start[panel.Y+panel.H:tc.height-1]) {
+				t.Fatal("the card covered the water below it")
+			}
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
 				region := findTarget(t, m, id)
 				key, ok := m.contentTarget(id)
-				if !ok || key.Y != region.Y || region.Y < top || region.Y >= tc.height-1 {
+				if !ok || key.X != region.X || key.Y != region.Y || region.Y < top || region.Y >= top+panel.H ||
+					region.X < panel.X+2 || region.X+region.W > panel.X+panel.W-2 {
 					t.Fatalf("%s not aligned with form: pointer %+v, keyboard %+v", id, region, key)
 				}
 			}
 		})
+	}
+}
+
+func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
+	for _, size := range [][2]int{{96, 31}, {120, 32}, {160, 45}, {239, 54}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			m := arrivalAt(freshInstall(t, size[0], size[1]), arrivalRise)
+			panel := m.inlineInstallCard(m.navigationOptions(), m.width).panel
+			shore := m.scene.cache.options.Height
+			check := func(stage string) {
+				t.Helper()
+				card := m.inlineInstallCard(m.navigationOptions(), m.width)
+				if card.panel != panel || m.scene.cache == nil || m.scene.cache.options.Height != shore || m.scroll != 0 {
+					t.Fatalf("%s moved the card or shore: got %+v, want %+v", stage, card.panel, panel)
+				}
+				if c := card.clock; c.label != "" {
+					x, y := installTextPosition(t, ansi.Strip(m.screen), c.label)
+					if x != c.x || y != c.y || x+ansi.StringWidth(c.label) != panel.X+panel.W-2 {
+						t.Fatalf("%s detached the elapsed time: (%d,%d), logical %+v", stage, x, y, c)
+					}
+				}
+			}
+			button := findTarget(t, m, "setup.install")
+			m, _ = update(m, tea.MouseClickMsg{X: panel.X - 1, Y: button.Y, Button: tea.MouseLeft})
+			if m.busy || m.menu.IsOpen() {
+				t.Fatal("the reflection activated a form control")
+			}
+			m, cmd := click(m, button)
+			for _, stage := range []string{"resolve", "prepare"} {
+				check(stage)
+				if m.job != stage || !strings.Contains(ansi.Strip(m.screen), m.message) {
+					t.Fatalf("missing %s progress message", stage)
+				}
+				m, cmd = update(m, inlineOperationMsg(t, cmd))
+			}
+			defer m.cancel()
+			for _, stage := range []string{"download", "verify", "geodata"} {
+				p := download.Progress{Stage: stage, Detail: "geoip.metadb", Total: 100, Downloaded: 25}
+				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
+				check(stage)
+			}
+			s := onboardingDefaultSnapshot()
+			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s,
+				result: app.InstallResult{InstalledVersion: s.Version, GeoData: &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}}})
+			check("result")
+			m, _ = click(m, findTarget(t, m, "setup.geo-details"))
+			expanded := m.inlineInstallCard(m.navigationOptions(), m.width)
+			if !expanded.floating() || !strings.Contains(m.screen, "GeoSite.dat") || !strings.HasPrefix(m.screen, m.scene.cache.lines[0]+"\n") {
+				t.Fatal("the file list should expand without leaving a gap above the sky")
+			}
+			m, _ = click(m, findTarget(t, m, "setup.geo-details"))
+			check("collapsed result")
+		})
+	}
+}
+
+func TestInstallArrivalFallsBackForLongDiagnostic(t *testing.T) {
+	m := arrivalAt(freshInstall(t, 120, 32), arrivalRise)
+	m.wizard.err = strings.Repeat("Long diagnostic. ", 60)
+	m.wizard.failedKind = "prepare"
+	m.layout()
+	card := m.inlineInstallCard(m.navigationOptions(), m.width)
+	if card.panel.W != m.width || !m.targetVisible("setup.resolve") {
+		t.Fatalf("long error did not reclaim the width for recovery: %+v", card.panel)
 	}
 }
 

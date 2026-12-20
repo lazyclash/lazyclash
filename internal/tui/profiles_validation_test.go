@@ -17,6 +17,9 @@ import (
 )
 
 func TestImportRequiresNonblankSource(t *testing.T) {
+	importButton := func(m Model) string {
+		return "[" + m.tr("profiles.add") + "]"
+	}
 	for _, width := range []int{60, 160} {
 		m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, width, 32)
 		m.noColor = true
@@ -24,7 +27,7 @@ func TestImportRequiresNonblankSource(t *testing.T) {
 		m, _ = update(m, tea.PasteMsg{Content: "　 "})
 		m, _ = update(m, special(tea.KeyEnter))
 		if m.busy || m.profilesUI.URLError != "" || hasAction(m.targets, "profiles.add") ||
-			strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), "[Import]") {
+			strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), importButton(m)) {
 			t.Fatal("whitespace enabled submission or produced a validation error")
 		}
 		m.focus = "profiles.url.paste"
@@ -35,7 +38,7 @@ func TestImportRequiresNonblankSource(t *testing.T) {
 
 		m.activate("profiles.url")
 		m, _ = update(m, tea.PasteMsg{Content: "/tmp/profile.yaml"})
-		if !hasAction(m.targets, "profiles.add") || !strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), "[Import]") {
+		if !hasAction(m.targets, "profiles.add") || !strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), importButton(m)) {
 			t.Fatal("entering a path did not enable Import")
 		}
 		m, _ = click(m, findTarget(t, m, "profiles.url.clear"))
