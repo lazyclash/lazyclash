@@ -31,6 +31,7 @@ func TestOverviewIPCardCentersFourFields(t *testing.T) {
 		o.ipInfo.info = netprobe.IPInfo{IP: "203.0.113.17", Country: "Japan", Region: "Tokyo", City: "Tokyo",
 			RiskScore: 25, RiskScoreKnown: true, Residential: true, ResidentialKnown: true, BroadcastKnown: true}
 		typeValue := o.Locale.T("dashboard.ip.residential") + " · " + o.Locale.T("dashboard.ip.native")
+		riskValue := "25% " + o.Locale.T("dashboard.ip.risk.neutral")
 		for _, width := range []int{36, 44, 46, 67, 82} {
 			card := overviewIPCard(o, width)
 			assertCanvas(t, strings.Join(card.Lines, "\n"), width, 9)
@@ -41,12 +42,16 @@ func TestOverviewIPCardCentersFourFields(t *testing.T) {
 			left := (inner - 1) / 2
 			right := inner - 2 - left
 			displayedType := layout.Crop(typeValue, right)
+			displayedRisk := riskValue
+			if ansi.StringWidth(riskValue) > left {
+				displayedRisk = "25%"
+			}
 			for y, want := range map[int][2]string{
 				3: {"IPv4", o.Locale.T("dashboard.ip.location")},
 				4: {"203.0.113.17", "Japan · Tokyo"},
 				5: {"", ""},
 				6: {o.Locale.T("dashboard.ip.riskScore"), o.Locale.T("dashboard.ip.type")},
-				7: {"25", displayedType},
+				7: {displayedRisk, displayedType},
 			} {
 				line := ansi.Strip(card.Lines[y])
 				if ansi.Cut(line, 2+left, 4+left) != "  " {
@@ -149,7 +154,8 @@ func TestOverviewIPCardPartialResults(t *testing.T) {
 		body := overviewIPDetails(o, 42)
 		risk := "—"
 		if tc.riskKnown {
-			risk = fmt.Sprint(tc.risk)
+			level, _ := ipRiskLevel(o, tc.risk)
+			risk = fmt.Sprintf("%d%% %s", tc.risk, level)
 		}
 		for _, field := range []struct {
 			y, x int
@@ -195,6 +201,47 @@ func TestOverviewIPCardRevealsAbbreviatedDetailsWithoutAddingControls(t *testing
 	o.Busy = true
 	if o.HasControls(90) {
 		t.Fatal("card advertises controls while only read-only details remain")
+	}
+}
+
+func TestOverviewIPRiskShowsIPPureLevel(t *testing.T) {
+	o := ipCardView(i18n.Chinese)
+	for _, tc := range []struct {
+		score        int
+		level, color string
+	}{
+		{0, "极度纯净", theme.Success},
+		{14, "极度纯净", theme.Success},
+		{15, "纯净", theme.Success},
+		{25, "中性", theme.WebsiteSlowLatency},
+		{40, "轻度风险", theme.Warning},
+		{50, "高风险", theme.Error},
+		{70, "极度风险", theme.Error},
+		{100, "极度风险", theme.Error},
+	} {
+		level, color := ipRiskLevel(o, tc.score)
+		if level != tc.level || color != tc.color {
+			t.Errorf("score %d = %s %s, want %s %s", tc.score, level, color, tc.level, tc.color)
+		}
+	}
+
+	o.Tooltips = true
+	info := netprobe.IPInfo{RiskScore: 2, RiskScoreKnown: true}
+	field := ipRisk(o, 20, info)
+	if got := strings.TrimSpace(ansi.Strip(field.Lines[1])); got != "2% 极度纯净" || len(field.Targets) != 0 {
+		t.Fatalf("wide risk = %q, targets %+v", got, field.Targets)
+	}
+	screen := uv.NewScreenBuffer(20, 1)
+	uv.NewStyledString(field.Lines[1]).Draw(screen, screen.Bounds())
+	expectThemeColor(t, "risk", screen.CellAt(strings.Index(ansi.Strip(field.Lines[1]), "2"), 0).Style.Fg, theme.Success)
+
+	field = ipRisk(o, 8, info)
+	if got := strings.TrimSpace(ansi.Strip(field.Lines[1])); got != "2%" {
+		t.Fatalf("narrow risk = %q", got)
+	}
+	hit := findTarget(t, field.Targets, layout.TooltipPrefix+"ip.risk")
+	if hit.Tooltip.Text != "2% 极度纯净" {
+		t.Fatalf("narrow risk tooltip = %+v", hit.Tooltip)
 	}
 }
 

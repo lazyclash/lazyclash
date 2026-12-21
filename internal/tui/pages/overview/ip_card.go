@@ -90,7 +90,7 @@ func overviewIPDetails(o View, width int) layout.Block {
 	}
 	address := ipField(o, left, family, ip, theme.OverviewAddressColor)
 	location := ipLocation(o, right, info, paired)
-	risk := ipField(o, left, tr("dashboard.ip.riskScore"), ipRiskScore(info), theme.Foreground)
+	risk := ipRisk(o, left, info)
 	typeValue := ipType(o, info)
 	displayedType := layout.Crop(typeValue, right)
 	typeField := ipField(o, right, tr("dashboard.ip.type"), displayedType, theme.Foreground)
@@ -119,11 +119,47 @@ func overviewIPDetails(o View, width int) layout.Block {
 	return body
 }
 
-func ipRiskScore(info netprobe.IPInfo) string {
-	if !info.RiskScoreKnown {
-		return "—"
+// ipRiskBands follow the IPPure website: a lower score means a cleaner IP.
+var ipRiskBands = []struct {
+	below int
+	key   string
+	color string
+}{
+	{15, "dashboard.ip.risk.veryClean", theme.Success},
+	{25, "dashboard.ip.risk.clean", theme.Success},
+	{40, "dashboard.ip.risk.neutral", theme.WebsiteSlowLatency},
+	{50, "dashboard.ip.risk.low", theme.Warning},
+	{70, "dashboard.ip.risk.high", theme.Error},
+	{101, "dashboard.ip.risk.veryHigh", theme.Error},
+}
+
+// ipRiskLevel returns the score's description and color.
+func ipRiskLevel(o View, score int) (string, string) {
+	for _, band := range ipRiskBands {
+		if score < band.below {
+			return o.Locale.T(band.key), band.color
+		}
 	}
-	return strconv.Itoa(info.RiskScore)
+	last := ipRiskBands[len(ipRiskBands)-1]
+	return o.Locale.T(last.key), last.color
+}
+
+// ipRisk shows the score with its IPPure level, such as "2% 极度纯净". A
+// narrow column keeps the number and reveals the level on hover.
+func ipRisk(o View, width int, info netprobe.IPInfo) layout.Block {
+	label := o.Locale.T("dashboard.ip.riskScore")
+	if !info.RiskScoreKnown {
+		return ipField(o, width, label, "—", theme.Foreground)
+	}
+	score := strconv.Itoa(info.RiskScore) + "%"
+	level, color := ipRiskLevel(o, info.RiskScore)
+	full := score + " " + level
+	if ansi.StringWidth(full) <= width {
+		return ipField(o, width, label, full, color)
+	}
+	field := ipField(o, width, label, score, color)
+	ipDetailTooltip(o, &field, width, "ip.risk", full)
+	return field
 }
 
 func ipType(o View, info netprobe.IPInfo) string {
