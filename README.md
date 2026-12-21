@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://nelvko.github.io/lazyclash/">
+  <a href="https://lazyclash.pages.dev/">
     <img src="docs/images/logo.svg" width="200" alt="lazyclash">
   </a>
 </p>
@@ -10,25 +10,25 @@
 </p>
 
 <p align="center">
-  <a href="https://nelvko.github.io/lazyclash/#demo">Try the demo</a> ·
-  <a href="https://nelvko.github.io/lazyclash/guide/start/">Get started</a> ·
+  <a href="https://lazyclash.pages.dev/#demo">Try the demo</a> ·
+  <a href="https://lazyclash.pages.dev/guide/start/">Get started</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-[![lazyclash running in a terminal window — open the interactive demo](.github/assets/terminal-en.png)](https://nelvko.github.io/lazyclash/#demo)
+[![lazyclash running in a terminal window — open the interactive demo](.github/assets/terminal-en.png)](https://lazyclash.pages.dev/#demo)
 
 ## Online installation
 
 Supports Linux on amd64 and arm64.
 
 ```sh
-curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh
+curl -fsSL https://lazyclash.pages.dev/install.sh | sh
 ```
 
 ## Accelerated installation
 
 ```sh
-curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/nelvko/lazyclash/HEAD/website/scripts/install.sh | sh -s -- --lang en --mirror https://gh-proxy.org/
+curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/lazyclash/lazyclash.github.io/HEAD/scripts/install.sh | sh -s -- --lang en --mirror https://gh-proxy.org/
 ```
 
 After installation, run `lazyclash`. If your shell can't find the command, run `~/.local/bin/lazyclash`.

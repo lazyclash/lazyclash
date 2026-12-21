@@ -6,7 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/nelvko/lazyclash.git"
   },
-  "homepage": "https://nelvko.github.io/lazyclash/",
+  "homepage": "https://lazyclash.github.io/",
   "os": ["linux"],
   "cpu": ["x64", "arm64"],
   "bin": { "lazyclash": "bin/lazyclash" },

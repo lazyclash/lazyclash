@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://nelvko.github.io/lazyclash/zh/">
+  <a href="https://lazyclash.pages.dev/zh/">
     <img src="docs/images/logo.svg" width="200" alt="lazyclash">
   </a>
 </p>
@@ -10,25 +10,25 @@
 </p>
 
 <p align="center">
-  <a href="https://nelvko.github.io/lazyclash/zh/#demo">在线体验</a> ·
-  <a href="https://nelvko.github.io/lazyclash/zh/guide/start/">快速开始</a> ·
+  <a href="https://lazyclash.pages.dev/zh/#demo">在线体验</a> ·
+  <a href="https://lazyclash.pages.dev/zh/guide/start/">快速开始</a> ·
   <a href="README.md">English</a>
 </p>
 
-[![终端窗口中的 lazyclash 概览，点击进入官网交互演示](.github/assets/terminal-zh-CN.png)](https://nelvko.github.io/lazyclash/zh/#demo)
+[![终端窗口中的 lazyclash 概览，点击进入官网交互演示](.github/assets/terminal-zh-CN.png)](https://lazyclash.pages.dev/zh/#demo)
 
 ## 在线安装
 
 支持 Linux（amd64 和 arm64）。
 
 ```sh
-curl -fsSL https://nelvko.github.io/lazyclash/zh/install.sh | sh
+curl -fsSL https://lazyclash.pages.dev/zh/install.sh | sh
 ```
 
 ## 加速安装
 
 ```sh
-curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/nelvko/lazyclash/HEAD/website/scripts/install.sh | sh -s -- --lang zh-Hans --mirror https://gh-proxy.org/
+curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/lazyclash/lazyclash.github.io/HEAD/scripts/install.sh | sh -s -- --lang zh-Hans --mirror https://gh-proxy.org/
 ```
 
 安装完成后运行 `lazyclash`。若提示找不到命令，请运行 `~/.local/bin/lazyclash`。

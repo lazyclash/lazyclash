@@ -53,23 +53,3 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fish zsh
           python3 scripts/shell-startup-pty.py --installer "$PWD/bin/packages/install.sh"
-
-  website:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: website
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: website/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-        env:
-          PLAYWRIGHT_CHANNEL: chrome
