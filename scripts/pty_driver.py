@@ -26,7 +26,7 @@ PROFILE_UPDATE_ICON = "↻"
 
 WRAPPER = """import fcntl, os, struct, sys, termios
 for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE',
-            'LAZYCLASH_SWITCH_STYLE', 'STY', 'ZELLIJ'):
+            'LAZYCLASH_SWITCH_STYLE', 'LAZYCLASH_ICONS', 'STY', 'ZELLIJ'):
     os.environ.pop(key, None)
 os.environ.update(TERM='xterm-256color', LC_ALL='C' if sys.argv[4] == 'en' else 'zh_CN.UTF-8')
 if sys.argv[3] == 'truecolor': os.environ['COLORTERM'] = 'truecolor'
@@ -69,6 +69,7 @@ class Screen:
         self.cells.extend([[" "] * columns for _ in range(rows - len(self.cells))])
         self.columns, self.rows = columns, rows
         self.x, self.y = min(self.x, columns - 1), min(self.y, rows - 1)
+        self.saved = (min(self.saved[0], columns - 1), min(self.saved[1], rows - 1))
         self.top, self.bottom = 0, rows - 1
 
     @staticmethod
@@ -291,7 +292,7 @@ class Terminal:
                 screen_type=Screen, columns=160, rows=45):
         """Start a Go fixture with matching PTY/screen geometry and isolated color settings."""
         env = dict.fromkeys(('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE',
-                             'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'LAZYCLASH_SWITCH_STYLE', 'STY', 'ZELLIJ'))
+                             'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'LAZYCLASH_SWITCH_STYLE', 'LAZYCLASH_ICONS', 'STY', 'ZELLIJ'))
         env.update(TERM="xterm-256color", LC_ALL="C" if language == "en" else "zh_CN.UTF-8")
         if profile == "truecolor":
             env['COLORTERM'] = 'truecolor'
@@ -328,7 +329,18 @@ class Terminal:
         return ANSI.sub("", self.raw.decode("utf-8", errors="replace"))
 
     def send(self, data):
-        os.write(self.fd, data)
+        # Large pastes can exceed the nonblocking PTY's input buffer.
+        # A successful write may still cover just a prefix.
+        while data:
+            try:
+                count = os.write(self.fd, data)
+            except BlockingIOError:
+                if not select.select([], [self.fd], [], 4)[1]:
+                    raise TimeoutError("PTY input did not drain")
+                continue
+            if not count:
+                raise BrokenPipeError("PTY closed during write")
+            data = data[count:]
 
     def wait_until(self, predicate, description, timeout=10, *, interval=0.05,
                    require_complete=True, read_first=True, stop_on_close=True):

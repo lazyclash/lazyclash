@@ -54,7 +54,7 @@ def png(screen, path, font_path, cjk_path, size):
     # Terminals fall back to a symbol font for the one-cell information icon.
     # Menlo has no circled i; its CJK fallback contains the glyph at full width.
     info_font = cjk.font_variant(size=cell_w)
-    # Menlo lacks the locate and paste icons used in Proxies and Profiles.
+    # A terminal can fall back to Apple Symbols for locate, paste and copy.
     symbols_path = Path("/System/Library/Fonts/Apple Symbols.ttf")
     symbols = ImageFont.truetype(str(symbols_path), cell_w + 2) if symbols_path.is_file() else None
     image = Image.new("RGB", (screen.columns * cell_w, screen.rows * cell_h), DEFAULT_STYLE[1])
@@ -67,7 +67,9 @@ def png(screen, path, font_path, cjk_path, size):
             cells = 2 if unicodedata.east_asian_width(text[0]) in "WF" else 1
             left, top = x * cell_w, y * cell_h
             draw.rectangle((left, top, left + cells * cell_w - 1, top + cell_h - 1), fill=bg)
-            if ord(text[0]) >= 0x2E80:
+            # Nerd Fonts uses both the BMP and supplementary private use areas.
+            # Those glyphs come from the requested terminal face, not CJK fallback.
+            if ord(text[0]) >= 0x2E80 and unicodedata.category(text[0]) != "Co":
                 chosen = cjk_bold if heavy else cjk
             else:
                 chosen = bold if heavy else font
@@ -89,7 +91,7 @@ def png(screen, path, font_path, cjk_path, size):
                     draw.line((left, center_y, center_x, center_y), fill=fg)
                 if text in "─┌└├┬┴┼":
                     draw.line((center_x, center_y, left + cell_w - 1, center_y), fill=fg)
-            elif (text == "ⓘ" and cjk_path) or (text in ("⌖", "⎘") and symbols):
+            elif (text == "ⓘ" and cjk_path) or (text in ("⌖", "⎘", "⧉") and symbols):
                 face = info_font if text == "ⓘ" else symbols
                 x0, y0, x1, y1 = face.getbbox(text)
                 draw.text((left + (cell_w - x1 - x0) // 2, top + (cell_h - y1 - y0) // 2),

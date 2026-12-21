@@ -22,7 +22,7 @@ class ProjectGoTest(unittest.TestCase):
             "GOFLAGS": "",
             "PATH": str(root) + os.pathsep + os.environ["PATH"],
             "RECORD": str(self.record),
-            "BLOCKS": "9765625",  # exactly 10 decimal GB in 1 KiB blocks
+            "BLOCKS": "1953125",  # exactly 2 decimal GB in 1 KiB blocks
         }
         for name, body in {
             "du": 'printf "%s\\n" "$BLOCKS"',
@@ -59,7 +59,7 @@ esac
 
     def test_cache_is_private_and_pruned_only_over_limit(self):
         self.assertEqual(self.go("build").returncode, 0)
-        self.env["BLOCKS"] = "9765626"
+        self.env["BLOCKS"] = "1953126"
         self.assertEqual(self.go("fail").returncode, 17)
         self.assertEqual(self.record.read_text().splitlines(), [
             f"{self.cache} build", f"{self.cache} fail", f"{self.cache} clean -cache",

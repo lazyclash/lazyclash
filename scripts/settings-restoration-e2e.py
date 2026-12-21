@@ -86,7 +86,7 @@ def click_save(terminal):
 
 def wait_keepalive_control(terminal, enabled, *, editor=False):
     if editor:
-        return wait_setting_control(terminal, "Enable TCP Keep Alive", "░░░██" if enabled else "██░░░")
+        return wait_setting_control(terminal, "Enable TCP Keep Alive", "░░██" if enabled else "██░░")
     return wait_setting_control(terminal, "TCP Keep Alive", "On ❯" if enabled else "Off ❯")
 
 
@@ -396,7 +396,7 @@ def check_dns_override(instance, upstream):
         terminal.wait(upstream)
         terminal.key(b" ")
         # The read-only view is shorter, so Save moves after the toggle.
-        wait_setting_control(terminal, "Enable instance override", "██░░░")
+        wait_setting_control(terminal, "Enable instance override", "██░░")
         click_save(terminal)
         terminal.wait_absent("Enable instance override")
         control = wait_setting_control(terminal, "DNS Override", inherited)

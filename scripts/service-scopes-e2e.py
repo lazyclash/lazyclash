@@ -328,8 +328,8 @@ def open_tun_confirmation(terminal, user=False, chinese=False):
             terminal.key(b"\r")
             break
         label = "虚拟网卡" if chinese else ("TUN Mode" if user else "Host TUN")
-        point = (terminal.screen.setting_control(label, "██░░░") or
-                 terminal.screen.setting_control(label, "\ue0b6\ue0b4  \ue0b4"))
+        point = (terminal.screen.setting_control(label, "██░░") or
+                 terminal.screen.setting_control(label, "\ue0b6\ue0b4 \ue0b4"))
         if point is not None:
             x, y = point
             terminal.key(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())

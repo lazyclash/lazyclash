@@ -21,7 +21,9 @@ SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
 
 
 def labels(language):
-    return load_labels(language)
+    words = load_labels(language)
+    words["logs.latest"] += " ↓"
+    return words
 
 
 def wait_until(terminal, predicate, label, timeout=10):

@@ -429,7 +429,7 @@ def assert_header_hover(preview, terminal, name, profile):
         for column in icon_columns:
             expected = hover_color if column == hx else idle_color
             assert terminal.screen.styles[y][column][0] == expected, "hover did not accent only its icon"
-        assert all(style[1] == hover for style in terminal.screen.styles[y][left:right]), "gap in header hover"
+        assert all(style[1] == hover for style in terminal.screen.styles[y][left:right]), "group icon added a fill"
         for row in (y - 1, y + 1):
             assert all(style[1] == hover for style in terminal.screen.styles[row][left:right]), "incomplete hover padding"
         assert terminal.screen.styles[y + 2][first_x][1] == normal, "card edge shares header hover"
@@ -516,8 +516,6 @@ def delay_position(terminal, name, label):
     left, y, right = card_bounds(terminal, name)
     row = terminal.screen.cells[y]
     start, end = left + CARD_INSET, right - CARD_INSET
-    if label.endswith("ms") or (label and label[0] in MINI_DOT_SPINNER_FRAMES + QUEUED_DELAY_MARKER):
-        end -= CARD_ICON_WIDTH - 1
     cells = row[start:end]
     line = "".join(cells)
     assert row[end:right] == [" "] * (right - end) and line.endswith(" " + label), (
@@ -547,9 +545,9 @@ def wait_delay(terminal, name, expected):
 
 def delay_spinner_label(terminal, name, frame=None):
     _, y, right = card_bounds(terminal, name)
-    end = right - CARD_INSET - CARD_ICON_WIDTH + 1
+    end = right - CARD_INSET
     value = "".join(terminal.screen.cells[y][end - 10:end])
-    pattern = "([" + re.escape("".join(MINI_DOT_SPINNER_FRAMES)) + r"])(?: [0-9]+ms)?$"
+    pattern = "([" + re.escape("".join(MINI_DOT_SPINNER_FRAMES)) + r"])(?: [0-9]+)?$"
     match = re.search(pattern, value)
     assert match and (frame is None or match.group(1) == frame), (
         "%s has no matching MiniDot spinner: %r" % (name, value))
@@ -750,7 +748,7 @@ def exercise(preview, binary, output, language, profile, args):
         ref_x, ref_y = candidate_position(terminal, "AUTO")
         _, _, ref_right = card_bounds(terminal, "AUTO")
         row = terminal.screen.cells[ref_y + 1]
-        link_x = ref_right - CARD_INSET - CARD_ICON_WIDTH
+        link_x = ref_right - CARD_INSET - 1
         assert "".join(row[ref_x:link_x]).rstrip() == "URLTest · HK 02", "reference metadata lost its left alignment or target group type"
         assert row[link_x - 1:ref_right] == [" ", ENTER_PROXY_GROUP] + [" "] * (ref_right - link_x - 1), (
             "reference arrow is missing its separator or right inset")
@@ -926,7 +924,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b[H\x1b[B")  # Focus the first member before starting its group.
         terminal.key(b"T")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
-        wait_delay(terminal, "HK 01", QUEUED_DELAY_MARKER + " 42ms")
+        wait_delay(terminal, "HK 01", QUEUED_DELAY_MARKER + " 42")
         preview.capture(terminal, output, "measurement-queued", args)
         first_frame = wait_delay_spinner(terminal, "HK 01", shared_with=("HK 02", "DIRECT"))
         wait_delay_spinner(terminal, "HK 01", previous=first_frame, shared_with=("HK 02", "DIRECT"))
@@ -937,17 +935,17 @@ def exercise(preview, binary, output, language, profile, args):
         assert terminal.screen.require_text("Selector", first_row=header_row, last_row=header_row + 1)[0] == type_x, "type moved during running measurement"
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
-        wait_delay(terminal, "US 01", "211ms")
+        wait_delay(terminal, "US 01", "211")
         terminal.wait(words["proxies.timeout"])
-        wait_delay(terminal, "DIRECT", "23ms")
+        wait_delay(terminal, "DIRECT", "23")
         terminal.settle()
         after = candidate_order(terminal)
         assert after == before, "measurement silently reordered candidates: %r -> %r" % (before, after)
         assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "late canceled value leaked into completed result"
         if profile != "no-color":
             soft_red = terminal_color(preview, profile, "f28d92", 210)
-            assert_delay_color(terminal, "HK 01", "45ms", terminal_color(preview, profile, "b8dfb3", 157))
-            assert_delay_color(terminal, "US 01", "211ms", terminal_color(preview, profile, "f9ae58", 215))
+            assert_delay_color(terminal, "HK 01", "45", terminal_color(preview, profile, "b8dfb3", 157))
+            assert_delay_color(terminal, "US 01", "211", terminal_color(preview, profile, "f9ae58", 215))
             assert_delay_color(terminal, "SG 01", words["proxies.timeout"], soft_red)
             assert_delay_color(terminal, "AUTO", words["proxies.test_failed"], soft_red)
         assert terminal.screen.require_text("Selector", first_row=header_row, last_row=header_row + 1)[0] == type_x, "type moved during complete measurement"
@@ -974,7 +972,7 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.settle()
             terminal.wait("HK 01")
             # Keep the completed reading after resize, without history bars or the canceled 777ms sample.
-            wait_until(terminal, lambda: re.search(r"▌[ ›]HK 01 +45ms\b", terminal.screen.text()),
+            wait_until(terminal, lambda: re.search(r"▌[ ›]HK 01 +45\b", terminal.screen.text()),
                        "HK 01 did not show just the latest latency after resizing")
             assert_proxy_header(terminal, words)
             observed = assert_card_spacing(terminal, profile, spacing)
@@ -1469,7 +1467,7 @@ def exercise_node_delay(preview, binary, output, args):
         terminal.settle()
         untested = TEST_GROUP_ICON
         failed = words["proxies.test_failed"]
-        values = {"AUTO": untested, "HK 01": "42ms", "HK 02": "36ms", "JP 01": "81ms",
+        values = {"AUTO": untested, "HK 01": "42", "HK 02": "36", "JP 01": "81",
                   "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
         for name, label in values.items():
             delay_position(terminal, name, label)
@@ -1479,13 +1477,14 @@ def exercise_node_delay(preview, binary, output, args):
         assert terminal.screen.styles[bolt_y][bolt_x][0] == idle, "idle group test icon does not match the summary color"
         preview.capture(terminal, output, "edge-aligned-initial-values-statuses", args)
 
-        x, y, _ = delay_position(terminal, "AUTO", untested)
+        x, y, end = delay_position(terminal, "AUTO", untested)
         hover_cell(terminal, *candidate_position(terminal, "AUTO"))
         assert_delay_color(terminal, "AUTO", TEST_GROUP_ICON, idle)
         assert delay_position(terminal, "AUTO", TEST_GROUP_ICON)[:2] == (x, y)
         hover_cell(terminal, 0, 0)
         delay_position(terminal, "AUTO", untested)
-        assert terminal.screen.cells[y + 1][x] == ENTER_PROXY_GROUP, "reference arrow and node bolt start in different columns"
+        arrow_x = end - 1
+        assert terminal.screen.cells[y + 1][arrow_x] == ENTER_PROXY_GROUP, "reference arrow and node bolt end in different columns"
         name_x, _ = candidate_position(terminal, "AUTO")
         arrow_y = y + 1
         terminal.key(b"\x1b[H\x1b[B")
@@ -1498,15 +1497,19 @@ def exercise_node_delay(preview, binary, output, args):
         for point, bolt_color, arrow_color, capture in (
             ((0, 0), idle, focused, "node-icons-keyboard-focus"),
             ((x, y), hovered, focused, "node-lightning-hover"),
-            ((x, arrow_y), idle, hovered, "node-arrow-hover"),
+            ((arrow_x, arrow_y), idle, hovered, "node-arrow-hover"),
             ((x - 1, y), hovered, focused, None),
-            ((x + 1, arrow_y), idle, hovered, None),
+            ((x - 1, arrow_y), idle, hovered, None),
             ((x + 3, y - 1), hovered, focused, None),
             ((x + 3, arrow_y + 1), idle, hovered, None),
         ):
             hover_cell(terminal, *point)
             assert_delay_color(terminal, "AUTO", TEST_GROUP_ICON, bolt_color)
-            assert terminal.screen.styles[arrow_y][x][0] == arrow_color, "reference arrow has the wrong color under hover"
+            assert terminal.screen.styles[arrow_y][arrow_x][0] == arrow_color, "reference arrow has the wrong color under hover"
+            for row in (y, arrow_y):
+                card = terminal.screen.styles[row][name_x][1]
+                for column in range(end - 3, end + 2):
+                    assert terminal.screen.styles[row][column][1] == card, "node icon changed the card background"
             if capture:
                 preview.capture(terminal, output, capture, args)
         hover_cell(terminal, 0, 0)
@@ -1539,8 +1542,8 @@ def exercise_node_delay(preview, binary, output, args):
         preview.capture(terminal, output, "node-test-shortcuts-160x45", args)
 
         # Keyboard and mouse share the same independent, repeatable action.
-        for expected in ("45ms", "46ms"):
-            if expected == "45ms":
+        for expected in ("45", "46"):
+            if expected == "45":
                 terminal.key(b"t")
             else:
                 click_delay(terminal, "HK 01", values["HK 01"])
@@ -1548,28 +1551,28 @@ def exercise_node_delay(preview, binary, output, args):
             spinner_label = delay_spinner_label(terminal, "HK 01", first_frame)
             assert spinner_label.endswith(" " + values["HK 01"]), "retest hid the last valid sample"
             _, _, spinner_right = delay_position(terminal, "HK 01", spinner_label)
-            if expected == "45ms":
+            if expected == "45":
                 frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame)
                 assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
                 delay_position(terminal, "AUTO", untested)
                 preview.capture(terminal, output, "individual-test-spinner", args)
             wait_delay(terminal, "HK 01", expected)
             start, row, right = delay_position(terminal, "HK 01", expected)
-            assert right == spinner_right, "completed latency moved the unit"
+            assert right == spinner_right, "completed latency moved the last digit"
             name_x, _ = candidate_position(terminal, "HK 01")
             assert not "".join(terminal.screen.cells[row][name_x+len("HK 01"):start]).strip(), "unexpected latency history on the card"
             values["HK 01"] = expected
             hover_cell(terminal, start, row)
             wait_tooltip(terminal, words["tooltip.latencyHistory"])
-            wait_tooltip(terminal, "42  45" if expected == "45ms" else "42  45  46")
+            wait_tooltip(terminal, "42  45" if expected == "45" else "42  45  46")
             delay_position(terminal, "HK 01", expected)
-            if expected == "46ms":
+            if expected == "46":
                 preview.capture(terminal, output, "node-delay-history", args)
         hover_cell(terminal, *candidate_position(terminal, "US 01"))
         click_delay(terminal, "US 01", TEST_GROUP_ICON)
         wait_delay_spinner(terminal, "US 01")
-        wait_delay(terminal, "US 01", "211ms")
-        values["US 01"] = "211ms"
+        wait_delay(terminal, "US 01", "211")
+        values["US 01"] = "211"
 
         # A reference's delay retries failures without browsing or selecting it.
         hover_cell(terminal, *candidate_position(terminal, "AUTO"))
@@ -1582,15 +1585,15 @@ def exercise_node_delay(preview, binary, output, args):
             frame = wait_delay_spinner(terminal, "AUTO")
             spinner_x, row, _ = delay_position(terminal, "AUTO", frame)
             assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "b8cfec", 153))
-            assert spinner_x == x and terminal.screen.cells[row + 1][x] == ENTER_PROXY_GROUP, (
+            assert spinner_x == arrow_x and terminal.screen.cells[row + 1][arrow_x] == ENTER_PROXY_GROUP, (
                 "reference arrow and spinner start in different columns")
             wait_delay(terminal, "AUTO", failed)
             values["AUTO"] = failed
         hover_cell(terminal, *candidate_position(terminal, "DIRECT"))
         click_delay(terminal, "DIRECT", TEST_GROUP_ICON)
         wait_delay_spinner(terminal, "DIRECT")
-        wait_delay(terminal, "DIRECT", "23ms")
-        values["DIRECT"] = "23ms"
+        wait_delay(terminal, "DIRECT", "23")
+        values["DIRECT"] = "23"
         click_delay(terminal, "REJECT", values["REJECT"])
         terminal.settle()
         assert chosen(terminal, "AUTO"), "delay click changed the selected proxy"
@@ -1611,7 +1614,7 @@ def exercise_node_delay(preview, binary, output, args):
         assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "b8cfec", 153))
         assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "b8cfec", 153))
         preview.capture(terminal, output, "individual-tests-running", args)
-        wait_delay(terminal, "DIRECT", "24ms")
+        wait_delay(terminal, "DIRECT", "24")
         wait_delay(terminal, "AUTO", failed)
         assert_delay_color(terminal, "AUTO", failed, terminal_color(preview, profile, "f8b5b8", 224))
         terminal.exit()

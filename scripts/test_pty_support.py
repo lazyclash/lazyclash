@@ -10,6 +10,16 @@ from unittest.mock import Mock, patch
 
 import pty_capture
 import pty_checks
+import pty_driver
+
+
+class TerminalInputTests(unittest.TestCase):
+    def test_send_retries_short_writes_without_repeating_the_prefix(self):
+        terminal = SimpleNamespace(fd=42)
+        with patch("pty_driver.os.write", side_effect=[3, BlockingIOError(), 2]) as write, \
+                patch("pty_driver.select.select", return_value=([], [42], [])):
+            pty_driver.Terminal.send(terminal, b"abcde")
+        self.assertEqual([call.args[1] for call in write.call_args_list], [b"abcde", b"de", b"de"])
 
 
 class CaptureTests(unittest.TestCase):

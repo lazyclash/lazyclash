@@ -65,22 +65,26 @@ def body_edges(screen):
     return 2, screen.columns - 2
 
 
+def expect_floating_card(screen, left):
+    # These scenarios show the standard form or summary with a visible footer.
+    return left == 0 and screen.columns >= 96 and screen.rows >= 31
+
+
 def check_scene_bounds(screen):
     """Verify scene coverage and return the controls' span and milestone row."""
     left, right = body_edges(screen)
     for steps, cells in enumerate(screen.cells):
-        line = "".join(cells[left:right]).rstrip()
+        line = "".join(cells[left:right]).rstrip(" ▀")
         if line.endswith(("首次启动", "First start")):
             break
     else:
         raise AssertionError("Missing setup steps\n" + screen.text())
-    inset = len(line) - len(line.lstrip())
+    inset = len(line) - len(line.lstrip(" ▀"))
     end = SMOKE.cell_width(line)
     trailing = right - left - end
     assert min(inset, trailing) >= 2 and abs(inset - trailing) <= 1, (inset, trailing, line)
     if screen.columns >= 120 and screen.rows >= 32:
-        # Full-width scenes have no outer gutters to compare with. The sky,
-        # shore and panel must all reach each edge above the footer.
+        # The landscape reaches both edges even when the card does not.
         top = 0 if left == 0 else 3
         for y in (top, steps - 2, screen.rows - 2):
             row = screen.styles[y]
@@ -90,11 +94,20 @@ def check_scene_bounds(screen):
             else:
                 assert row[left][1] != row[left - 1][1] and row[right - 1][1] != row[right][1], (
                     "Landscape does not fill the overview", screen.columns, screen.rows, y)
-        assert any("".join(row[left:right]).strip() for row in screen.cells[-4:-1]), (
-            "Unused rows below setup", screen.rows, steps)
-    # The form caps at 120 columns. Equal gutters can cost one column.
-    room = right - left - 4
-    assert min(room, 119) <= end - inset <= min(room, 120), line
+    if expect_floating_card(screen, left):
+        # Both side gutters, the row above the panel and the row above the
+        # footer must show water. Read the panel color from its own padding.
+        assert 80 <= end - inset + 4 <= 96 and inset >= 10, line
+        panel = screen.styles[steps][inset - 1][1]
+        for x in (inset - 3, end + 2):
+            assert screen.styles[steps][x][1] != panel, (x, steps, line)
+        top = steps - (2 if screen.rows >= 39 else 1)
+        for y in (top - 1, screen.rows - 2):
+            assert screen.styles[y][inset][1] != panel and "▀" in screen.cells[y], (y, line)
+    else:
+        # The full-width form caps at 120 columns. Equal gutters can cost one column.
+        room = right - left - 4
+        assert min(room, 119) <= end - inset <= min(room, 120), line
     return left + inset, left + end, steps
 
 
@@ -149,7 +162,7 @@ def exercise_scene(terminal, output, name, labels, profile, args):
     if not illustrated(screen) or "▀" not in screen.text():
         return
     if size == (160, 45):
-        for resized, suffix in (((239, 54), "-expanded"), (size, "-restored")):
+        for resized, suffix in (((239, 54), "-expanded"), ((80, 24), "-compact"), (size, "-restored")):
             terminal.resize(*resized)
             terminal.wait_until(lambda: labels["quit"] in "".join(screen.cells[-1]), "Resize did not reach the footer")
             capture(terminal, output, name + suffix, args)
@@ -159,12 +172,12 @@ def exercise_scene(terminal, output, name, labels, profile, args):
     # must support the same gesture without a pointing device.
     if size in ((120, 32), (160, 45), (239, 54)):
         left, right = body_edges(screen)
-        _, _, steps = check_scene_bounds(screen)
+        heading, _, steps = check_scene_bounds(screen)
 
         def sky():
             return screen.styles[0][left + 1][1]
 
-        original, panel = sky(), screen.styles[steps - 1][left + 1][1]
+        original, panel = sky(), screen.styles[steps - 1][heading][1]
         light = args.theme == "light"
         assert (original[1] > 150) == light, original
         # The sun and crescent are the warm pixels in the upper right sky.
@@ -180,7 +193,7 @@ def exercise_scene(terminal, output, name, labels, profile, args):
         terminal.wait_until(lambda: 60 <= sky()[1] <= 130, "Missing dusk transition")
         capture(terminal, output, name + "-dusk", args)
         terminal.wait_until(lambda: sky()[1] < 40 if light else sky()[1] > 165, "Sky did not change")
-        assert screen.styles[steps - 1][left + 1][1] == panel, "Changing the sky changed the application theme"
+        assert screen.styles[steps - 1][heading][1] == panel, "Changing the sky changed the application theme"
         capture(terminal, output, name + "-sky", args)
         terminal.key(b"s")
         terminal.wait_until(lambda: sky() == original, "Sky did not return to the selected theme")
@@ -212,7 +225,9 @@ def exercise_scene(terminal, output, name, labels, profile, args):
 def check_install_frame(screen, title, profile):
     left, right = body_edges(screen)
     if illustrated(screen):
-        heading, _, _ = check_scene_bounds(screen)
+        heading, end, _ = check_scene_bounds(screen)
+        if expect_floating_card(screen, left):
+            left, right = heading - 2, end + 2
     else:
         right = min(right, left + 72)
         heading = left + (3 if right - left == 72 else 2)
@@ -310,6 +325,8 @@ def check_ready_result_files(terminal, labels, output, name, args):
     focus_control(terminal, opened)
     terminal.key(b"\r")
     terminal.wait(closed)
+    # The last rows of the lake redraw after the disclosure changes.
+    settle(terminal)
 
 
 def check_staged_files(terminal, labels, scenario, language):
@@ -726,7 +743,9 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     screen = terminal.screen
 
                     def lake_visible():
-                        return ("▀" in "".join(screen.cells[-1]) and
+                        middle = screen.columns // 2
+                        return (labels["install_title"] not in screen.text() and
+                                "▀" in screen.cells[-1][middle - 30:middle + 30] and
                                 screen.styles[-1][-1][1] != DEFAULT_STYLE[1])
 
                     terminal.wait_until(lambda: lake_visible() or labels["install_title"] in screen.text(),
@@ -764,6 +783,9 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         terminal.wait("v1.19.33")
                 capture(terminal, output, name + "-initial", args)
                 check_install_frame(terminal.screen, labels["install_title"], profile)
+                if scenario == "phases" and illustrated(terminal.screen):
+                    check_scene_bounds(terminal.screen)
+                    initial_body_edges = body_edges(terminal.screen)
                 screen = terminal.screen.text()
                 if labels["network_card"] in screen:
                     raise AssertionError("Fresh overview displayed an installed-only card")
@@ -823,7 +845,9 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         for item in ("Mihomo", "12.0 / 20.0 MiB", "2.0 MiB/s", "下载速度" if language == "zh-Hans" else "Download speed"):
                             assert item in screen, screen
                         assert "geoip.metadb" not in screen and "▀" in screen, screen
-                        summary_edges = body_edges(terminal.screen)
+                        if scenario == "phases":
+                            check_scene_bounds(terminal.screen)
+                            assert body_edges(terminal.screen) == initial_body_edges, screen
                         summary_clock = check_clock_position(terminal, labels, "header")
                         capture(terminal, output, name + "-download-summary", args)
                         expand_file_details(terminal)
@@ -895,7 +919,8 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         if scenario == "phases" and summary:
                             terminal.wait(labels["first_start"])
                             settle(terminal)
-                            assert body_edges(terminal.screen) == summary_edges, terminal.screen.text()
+                            check_scene_bounds(terminal.screen)
+                            assert body_edges(terminal.screen) == initial_body_edges, terminal.screen.text()
                             assert check_clock_position(terminal, labels, "header") == summary_clock, terminal.screen.text()
                         if illustrated(terminal.screen):
                             capture(terminal, output, name + "-geodata-summary", args)
@@ -997,6 +1022,11 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         check_clock_position(terminal, labels, "header" if labels["core"] in screen else "pinned")
                         finished = elapsed_seconds(terminal, labels["elapsed"])
                         assert finished >= geo_elapsed, screen
+                        if scenario == "phases":
+                            if summary:
+                                check_scene_bounds(terminal.screen)
+                                assert body_edges(terminal.screen) == initial_body_edges, screen
+                            capture(terminal, output, name + "-result", args)
                         if scenario == "slow-stall" and columns == 60 and rows == 20:
                             deadline = time.monotonic() + 2
                             while time.monotonic() < deadline:

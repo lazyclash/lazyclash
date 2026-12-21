@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep short test summaries and up to 2 GB of completed failure evidence."""
+"""Keep bounded test evidence and prune old exported artifacts."""
 
 import argparse
 from contextlib import contextmanager, ExitStack
@@ -18,8 +18,13 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-STORE = ROOT / ".test-artifacts" / "managed"
+ARTIFACT_ROOT = ROOT / ".test-artifacts"
+STORE = ARTIFACT_ROOT / "managed"
 FAILURE_BUDGET = 2_000_000_000
+EXPORT_BUDGET = 2_000_000_000
+EXPORT_MAX_AGE = 7 * 24 * 60 * 60
+EXPORT_KEEP_MARKER = ".keep"
+EXPORT_LOCK_NAME = ".exports.lock"
 
 
 def write_summary(path, summary):
@@ -28,6 +33,107 @@ def write_summary(path, summary):
         json.dump(summary, stream, ensure_ascii=False)
         stream.write("\n")
     os.replace(stream.name, path)
+
+
+def artifact_size(path):
+    """Return allocated bytes without following symlinks."""
+    size = path.lstat().st_blocks * 512
+    if not path.is_dir() or path.is_symlink():
+        return size
+    for root, dirs, files in os.walk(path):
+        for name in dirs + files:
+            child = Path(root) / name
+            stat = child.lstat()
+            size += max(stat.st_size, stat.st_blocks * 512)
+    return size
+
+
+def export_root(root, output):
+    """Return the top-level export containing output, if it is under root."""
+    if output is None:
+        return None
+    root = Path(root).resolve()
+    output = Path(output).resolve()
+    try:
+        relative = output.relative_to(root)
+    except ValueError:
+        return None
+    if not relative.parts:
+        return None
+    return root / relative.parts[0]
+
+
+def _remove_artifact(path):
+    size = artifact_size(path)
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+    return size
+
+
+def prune_exports(root=ARTIFACT_ROOT, *, budget=EXPORT_BUDGET,
+                  max_age=EXPORT_MAX_AGE, protected=(), now=None):
+    """Prune unmarked top-level exports while preserving active/kept paths.
+
+    The managed failure store is handled separately by ``trim_failures``. An
+    export containing ``.keep`` is explicit user evidence and is excluded from
+    automatic pruning. ``protected`` contains outputs of the run currently
+    being started so an old destination cannot be removed before its copy.
+    """
+    root = Path(root)
+    if root.is_symlink() or not root.is_dir():
+        return 0, 0
+    lock_path = root / EXPORT_LOCK_NAME
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0, 0
+        protected = {Path(path).resolve() for path in protected}
+        now = time.time() if now is None else now
+        cutoff = now - max_age
+        removable = []
+        removed_count = 0
+        removed_size = 0
+        for child in root.iterdir():
+            if child.name in {"managed", EXPORT_LOCK_NAME} or child.is_symlink():
+                continue
+            resolved = child.resolve()
+            if any(resolved == path or resolved in path.parents for path in protected):
+                continue
+            if child.is_dir() and (child / EXPORT_KEEP_MARKER).is_file():
+                continue
+            removable.append((child, child.stat().st_mtime, artifact_size(child)))
+
+        remaining = []
+        for child, modified, size in sorted(removable, key=lambda item: item[1]):
+            if modified < cutoff:
+                removed_size += _remove_artifact(child)
+                removed_count += 1
+            else:
+                remaining.append((child, modified, size))
+
+        total = sum(size for _, _, size in remaining)
+        for child, _, size in remaining:
+            if total <= budget:
+                break
+            removed_size += _remove_artifact(child)
+            removed_count += 1
+            total -= size
+        return removed_count, removed_size
+
+
+@contextmanager
+def export_lease(root, output):
+    """Keep pruning away while a managed run writes an exported directory."""
+    if export_root(root, output) is None:
+        yield
+        return
+    lock_path = Path(root) / EXPORT_LOCK_NAME
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        yield
 
 
 @contextmanager
@@ -50,12 +156,7 @@ def owned_runs(directory):
 
 
 def evidence_size(path):
-    size = path.lstat().st_blocks * 512
-    for root, dirs, files in os.walk(path):
-        for name in dirs + files:
-            stat = (Path(root) / name).lstat()
-            size += max(stat.st_size, stat.st_blocks * 512)
-    return size
+    return artifact_size(path)
 
 
 def remove_run(run):
@@ -139,54 +240,57 @@ def managed_run(suite, *, store=STORE, budget=FAILURE_BUDGET, output=None, keep=
         output = Path(output).resolve()
         if output == store or store in output.parents:
             raise ValueError("select an output directory outside the managed test store")
+    protected_export = export_root(store.parent, output)
     with locked_store(store):
         for subdir in ("active", "failures"):
             (store / subdir).mkdir(exist_ok=True)
+        prune_exports(store.parent, protected=(protected_export,) if protected_export else ())
         recover_interrupted(store, budget)
         run = store / "active" / (suite + "-" + uuid.uuid4().hex)
         run.mkdir(mode=0o700)
         lock = (run / ".run-lock").open("x")
         fcntl.flock(lock, fcntl.LOCK_EX)
-    started = time.monotonic()
-    evidence = run / "evidence"
-    summary = {"suite": suite, "status": "passed"}
-    try:
-        evidence.mkdir()
-        yield evidence, lock.fileno()
-        if keep:
-            shutil.copytree(evidence, output, dirs_exist_ok=True, symlinks=True)
-            summary["export"] = str(output)
-    except BaseException as error:
-        if not isinstance(error, SystemExit) or error.code not in (None, 0):
-            summary["status"] = "failed"
-            summary["error"] = type(error).__name__
-            with (run / "failure.txt").open("w") as stream:
-                traceback.print_exception(type(error), error, error.__traceback__, file=stream)
-        raise
-    finally:
+    with export_lease(store.parent, output):
+        started = time.monotonic()
+        evidence = run / "evidence"
+        summary = {"suite": suite, "status": "passed"}
         try:
-            summary["seconds"] = round(time.monotonic() - started, 2)
-            with locked_store(store):
-                if summary["status"] == "failed":
-                    write_summary(run / "summary.json", summary)
-                    failure = store / "failures" / run.name
-                    run.rename(failure)
-                    trim_failures(store, budget)
-                    if failure.is_dir():
-                        summary["evidence"] = str(failure)
-                    else:
-                        summary["evidence"] = "run exceeded failure storage budget"
-                else:
-                    remove_run(run)
-                destination = store / "summaries" / (suite + ".json")
-                write_summary(destination, summary)
-                if output is not None:
-                    write_summary(output / (suite + "-summary.json"), summary)
-                print("Test summary:", destination, file=sys.stderr)
-                if "evidence" in summary:
-                    print("Failure evidence:", summary["evidence"], file=sys.stderr)
+            evidence.mkdir()
+            yield evidence, lock.fileno()
+            if keep:
+                shutil.copytree(evidence, output, dirs_exist_ok=True, symlinks=True)
+                summary["export"] = str(output)
+        except BaseException as error:
+            if not isinstance(error, SystemExit) or error.code not in (None, 0):
+                summary["status"] = "failed"
+                summary["error"] = type(error).__name__
+                with (run / "failure.txt").open("w") as stream:
+                    traceback.print_exception(type(error), error, error.__traceback__, file=stream)
+            raise
         finally:
-            lock.close()
+            try:
+                summary["seconds"] = round(time.monotonic() - started, 2)
+                with locked_store(store):
+                    if summary["status"] == "failed":
+                        write_summary(run / "summary.json", summary)
+                        failure = store / "failures" / run.name
+                        run.rename(failure)
+                        trim_failures(store, budget)
+                        if failure.is_dir():
+                            summary["evidence"] = str(failure)
+                        else:
+                            summary["evidence"] = "run exceeded failure storage budget"
+                    else:
+                        remove_run(run)
+                    destination = store / "summaries" / (suite + ".json")
+                    write_summary(destination, summary)
+                    if output is not None:
+                        write_summary(output / (suite + "-summary.json"), summary)
+                    print("Test summary:", destination, file=sys.stderr)
+                    if "evidence" in summary:
+                        print("Failure evidence:", summary["evidence"], file=sys.stderr)
+            finally:
+                lock.close()
 
 
 def logged_command(command, log_path, **kwargs):
@@ -223,9 +327,21 @@ def run_pty(parser, verify, *fixtures):
         verify(args, parser, *fixtures)
 
 
+def prune_all():
+    with locked_store(STORE):
+        for subdir in ("active", "failures"):
+            (STORE / subdir).mkdir(exist_ok=True)
+        recover_interrupted(STORE, FAILURE_BUDGET)
+        removed_count, removed_size = prune_exports(ARTIFACT_ROOT)
+    print(f"Pruned {removed_count} exported artifact(s), {removed_size} bytes", file=sys.stderr)
+
+
 def main():
+    if sys.argv[1:] == ["prune"]:
+        prune_all()
+        return
     if len(sys.argv) < 4 or sys.argv[2] != "--":
-        sys.exit("Usage: test_artifacts.py SUITE -- COMMAND [ARGS...]")
+        sys.exit("Usage: test_artifacts.py SUITE -- COMMAND [ARGS...] or test_artifacts.py prune")
     with managed_run(sys.argv[1]) as (stage, lock_fd):
         env = {**os.environ, "LAZYCLASH_TEST_OUTPUT": str(stage)}
         code = logged_command(sys.argv[3:], stage / "run.log", env=env, pass_fds=(lock_fd,))

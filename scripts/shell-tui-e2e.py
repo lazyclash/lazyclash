@@ -78,8 +78,8 @@ class Terminal(HOOKS.Shell):
 
         with self.tui(command):
             state = initial_state or ('On' if label == 'Disable' else 'Off')
-            action = '░░░██' if label == 'Disable' else '██░░░'
-            requested = '██░░░' if label == 'Disable' else '░░░██'
+            action = '░░██' if label == 'Disable' else '██░░'
+            requested = '██░░' if label == 'Disable' else '░░██'
             point = self.wait_terminal_state(state, action)
             (self.output/('network-'+label.lower()+'.txt')).write_text(self.screen.text())
             click(point)
@@ -267,10 +267,10 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
 
     def off(term, status):
         with term.tui(command):
-            click(term, term.wait_terminal_state(status, '░░░██'))
+            click(term, term.wait_terminal_state(status, '░░██'))
             term.wait_terminal_state('◌ Off after exit')
 
-    default(shell, '██░░░', '░░░██')
+    default(shell, '██░░', '░░██')
     shell.command('test "$HTTPS_PROXY" = corporate')
     auth_command = instance.fixture('settings', 'proxy-auth')
     def change_password():
@@ -319,7 +319,7 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
             active.command(f'test "$HTTPS_PROXY" = http://127.0.0.1:{port}')
         finally:
             active.close()
-        default(shell, '░░░██', '██░░░')
+        default(shell, '░░██', '██░░')
         waiting.command(f'test "$HTTPS_PROXY" = http://127.0.0.1:{port}')
         disabled = fresh()
         try:

@@ -11,7 +11,7 @@ mount -t tmpfs -o mode=0700 tmpfs /root
 mkdir /root/release /root/caller
 cp scripts/install.sh /root/release/
 cp "$1" /root/release/lazyclash
-cp website/scripts/install.sh /root/online.sh
+cp scripts/install-online.sh /root/online.sh
 cd /root/release
 version=$(./lazyclash --version)
 case "$(uname -m)" in

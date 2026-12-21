@@ -20,6 +20,52 @@ class TestArtifactRetention(unittest.TestCase):
     def summary(self, suite):
         return json.loads((self.store / "summaries" / (suite + ".json")).read_text())
 
+    def export(self, name, size=100_000, mtime=1_000_000):
+        path = self.store.parent / name
+        path.mkdir(parents=True)
+        (path / "evidence.bin").write_bytes(b"x" * size)
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_exports_expire_and_are_bounded_by_budget(self):
+        old = self.export("old", mtime=999_700)
+        middle = self.export("middle", mtime=999_950)
+        newest = self.export("newest", mtime=999_990)
+
+        removed_count, removed_size = artifacts.prune_exports(
+            self.store.parent, budget=150_000, max_age=100, now=1_000_000)
+
+        self.assertEqual(removed_count, 2)
+        self.assertGreater(removed_size, 0)
+        self.assertFalse(old.exists())
+        self.assertFalse(middle.exists())
+        self.assertTrue(newest.exists())
+
+    def test_kept_and_protected_exports_survive_pruning(self):
+        kept = self.export("kept", mtime=999_000)
+        (kept / artifacts.EXPORT_KEEP_MARKER).touch()
+        protected = self.export("protected", mtime=999_000)
+        disposable = self.export("disposable", mtime=999_000)
+
+        artifacts.prune_exports(
+            self.store.parent, budget=1, max_age=100, now=1_000_000,
+            protected=(protected,))
+
+        self.assertTrue(kept.exists())
+        self.assertTrue(protected.exists())
+        self.assertFalse(disposable.exists())
+
+    def test_managed_run_prunes_exports_and_protects_current_output(self):
+        stale = self.export("stale", mtime=1)
+        output = self.store.parent / "current" / "evidence"
+
+        with artifacts.managed_run("suite", store=self.store, output=output, keep=True) as (stage, _):
+            self.assertFalse(stale.exists())
+            (stage / "evidence.txt").write_text("keep this export")
+
+        self.assertFalse(stale.exists())
+        self.assertTrue(output.exists())
+
     def test_success_only_publishes_summary_and_keeps_requested_exports(self):
         output = self.root / "release-evidence"
         output.mkdir()

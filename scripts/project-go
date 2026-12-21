@@ -8,7 +8,9 @@ import subprocess
 import sys
 
 
-CACHE_LIMIT = 10_000_000_000
+# Keep the project-specific cache small enough that repeated TUI builds do not
+# turn it into a second copy of the repository.
+CACHE_LIMIT = 2_000_000_000
 TUI_TEST_FLAGS = "-gcflags=github.com/nelvko/lazyclash/internal/tui=-dwarf=false"
 
 
@@ -46,7 +48,8 @@ def main():
             return status
         blocks = subprocess.check_output(["du", "-sk", str(cache)]).split()[0]
         if int(blocks) * 1024 > CACHE_LIMIT:
-            print("Cleaning lazyclash Go build cache (over 10 GB)", file=sys.stderr)
+            limit_gb = CACHE_LIMIT / 1_000_000_000
+            print(f"Cleaning lazyclash Go build cache (over {limit_gb:g} GB)", file=sys.stderr)
             clean = subprocess.run(["go", "clean", "-cache"], env=env, pass_fds=(lock.fileno(),))
             return status or clean.returncode
         return status

@@ -49,10 +49,9 @@ def heading_focused(terminal, label):
     for x, y in text_points(terminal, label):
         if terminal.screen.styles[y][x][3] == 1:
             return True
-        # NO_COLOR strips underlining. Check only the first card's chevron.
-        arrow = next((c for c in terminal.screen.cells[y][x:] if c in ("›", "❯")), None)
-        if arrow == "❯":
-            return True
+        for column, cell in enumerate(terminal.screen.cells[y][x:], x):
+            if cell in ("›", "❯", "󰅂", "󰄾"):
+                return terminal.screen.styles[y][column][3] == 1 or cell in ("❯", "󰄾")
     return False
 
 
@@ -111,7 +110,7 @@ def inspect_core_management(preview, terminal, output, words, scenario, args, mo
     installed = words["settings.coreVersion"]
     version = "v1.20.0" if scenario == "drift" else "v1.19.33"
     if mouse:
-        terminal.click_text(manage)
+        terminal.click(*heading_point(terminal, manage))
     else:
         assert heading_focused(terminal, manage), "keyboard focus did not enter Manage"
         terminal.key(b"\r")
@@ -203,6 +202,14 @@ def text_point(terminal, label):
     return terminal.screen.find_text(label)
 
 
+def heading_point(terminal, label):
+    x, y = terminal.screen.require_text(label)
+    for column in range(x + cell_width(label), len(terminal.screen.cells[y])):
+        if terminal.screen.cells[y][column] in ("›", "❯", "󰅂", "󰄾"):
+            return column, y
+    raise AssertionError("Missing heading arrow: " + label)
+
+
 def text_points(terminal, label):
     return terminal.screen.text_positions(label)
 
@@ -246,7 +253,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
     focus_control(terminal, edit, heading_focused)
     point = text_point(terminal, edit)
     assert point, "network card missing its settings shortcut"
-    click_point(terminal, point)
+    click_point(terminal, heading_point(terminal, edit))
     terminal.wait(words["settings.network"])
     terminal.wait(words["terminal.title"])
     terminal.wait("17897 ❯")
@@ -325,7 +332,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             terminal.wait(label)
 
             def policy_switch(on):
-                tracks = ("░░░██", "\ue0b6  \ue0b6\ue0b4") if on else ("██░░░", "\ue0b6\ue0b4  \ue0b4")
+                tracks = ("░░██", "\ue0b6 \ue0b6\ue0b4") if on else ("██░░", "\ue0b6\ue0b4 \ue0b4")
                 return next((point for track in tracks if (point := terminal.screen.setting_control(label, track))), None)
 
             point = policy_switch(True)
@@ -474,12 +481,12 @@ def inspect_network_card(terminal, outline, words, scenario):
         assert words["dashboard.status.unavailable"] in card_rows[rows[1]], card_text
         assert words["dashboard.status.unavailable"] in card_rows[rows[2]], card_text
     for row in rows:
-        assert re.search(r"██░{3}|░{3}██|\ue0b6\ue0b4  \ue0b4|\ue0b6  \ue0b6\ue0b4", card_rows[row]), card_text
+        assert re.search(r"██░{2}|░{2}██|\ue0b6\ue0b4 \ue0b4|\ue0b6 \ue0b6\ue0b4", card_rows[row]), card_text
         assert " ›" not in card_rows[row].rstrip(), card_text
     if scenario == "running":
         terminal_row = card_rows[rows[0]]
         assert words["dashboard.network.off"] in terminal_row and "○" not in terminal_row, card_text
-        assert "██░░░" in terminal_row or "\ue0b6\ue0b4  \ue0b4" in terminal_row, card_text
+        assert "██░░" in terminal_row or "\ue0b6\ue0b4 \ue0b4" in terminal_row, card_text
     for hidden in ("127.0.0.1:", "17897"):
         assert hidden not in card_text, "network summary retained " + hidden
     if scenario == "pending":
@@ -625,8 +632,8 @@ def assert_fixture_ip(terminal, words):
     for offset, left, right in (
         (2, "IPv4", words["dashboard.ip.location"]),
         (3, "203.0.113.17", "Japan · Tokyo"),
-        (5, words["dashboard.ip.isp"], words["dashboard.ip.asn"]),
-        (6, "Example ISP", "AS64496"),
+        (5, words["dashboard.ip.riskScore"], words["dashboard.ip.type"]),
+        (6, "25", words["dashboard.ip.residential"] + " · " + words["dashboard.ip.native"]),
     ):
         row = "".join(terminal.screen.cells[title_y + offset][x:]).split("│")[0]
         assert " ".join(row.split()) == left + " " + right, row
@@ -638,6 +645,9 @@ def assert_fixture_ip(terminal, words):
 
 
 def inspect_route_picker(preview, terminal, output, words, args):
+    def member_delays():
+        return re.findall(r"(?:香港 01 · 日常线路|新加坡 02) +(\d+)\b", terminal.screen.text())
+
     for width, height in ((160, 45), (40, 16)):
         terminal.resize(width, height)
         terminal.settle()
@@ -661,15 +671,13 @@ def inspect_route_picker(preview, terminal, output, words, args):
 
         # Browsing the direct members must neither select one nor change AUTO.
         terminal.click_text("AUTO ▾")
-        terminal.wait("36ms")
-        terminal.wait("78ms")
+        terminal.wait_until(lambda: member_delays() == ["36", "78"], "missing member delays")
         preview.capture(terminal, output, f"member-menu-{width}x{height}", args)
         terminal.key(b"02")
-        terminal.wait_absent("36ms")
-        terminal.wait("78ms")
+        terminal.wait_until(lambda: member_delays() == ["78"], "wrong delay after filtering members")
         preview.capture(terminal, output, f"member-filter-{width}x{height}", args)
         terminal.key(b"\x1b")
-        terminal.wait_absent("78ms")
+        terminal.wait_until(lambda: not member_delays(), "member delays remained after closing the picker")
         terminal.wait("AUTO ▾ → 新加坡 02")
 
         terminal.click_text("▾")
@@ -887,7 +895,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
             mouse_event(terminal, 35, target, "M")
             terminal.settle()
             assert screen.styles[y][x][:2] == (accent, surface)
-            assert screen.styles[neighbor[1]][neighbor[0]][0] == idle
+            assert screen.styles[neighbor[1]][neighbor[0]][:2] == (idle, surface)
         mouse_event(terminal, 35, heading, "M")
         terminal.settle()
     preview.capture(terminal, output, "website-defaults-160x45", args)
@@ -1108,11 +1116,12 @@ def hover_website_lightning(preview, terminal, name, profile, words, *, focused=
         mouse_event(terminal, 35, point, "M")
         terminal.settle()
         assert "⠿" not in screen.text(), screen.text()
-        assert screen.styles[y][x][1:] == before[1:], (name, point, screen.styles[y][x], before)
+        assert screen.styles[y][x][2:] == before[2:], (name, point, screen.styles[y][x], before)
         if marker is not None:
             assert screen.cells[y][marker] == "›", screen.text()
         if profile != "no-color":
             assert screen.styles[y][x][0] == expected, (name, point, screen.styles[y][x][0], expected)
+            assert screen.styles[y][x][1] == before[1], "lightning hover changed the cell background"
             if marker is not None:
                 assert screen.styles[y][marker][0] == orange, screen.text()
 
@@ -1413,7 +1422,10 @@ def exercise_profile_state(preview, terminal, output, words, profile, scenario, 
     action = words["dashboard.profile.active"] if applied else words[action_key]
 
     def check_profile_link(label):
-        terminal.click_text(label)
+        if label == words["dashboard.profile.active"]:
+            terminal.click(*heading_point(terminal, label))
+        else:
+            terminal.click_text(label)
         terminal.wait(words["profiles.create"])
         if empty:
             terminal.key(b"\x15https://input.example/")
@@ -1463,7 +1475,7 @@ def exercise_profile_state(preview, terminal, output, words, profile, scenario, 
                 accent = terminal_website_color(preview, profile, "85b3e0", 110)
                 assert terminal.screen.styles[y][x][:2] == (accent, surface), "unexpected subscription hover"
                 assert terminal.screen.styles[y][start][:2] == (idle, surface), "hover recolored the timestamp"
-                assert all(terminal.screen.styles[y][i][1] == surface for i in range(x-2, x+2)), "hover filled the button"
+                assert all(terminal.screen.styles[y][i][1] == surface for i in range(x-2, x+2)), "refresh hover added a fill"
             preview.capture(terminal, output, f"refresh-hover-{width}x{height}", args)
         check_profile_link(action)
         terminal.key(b"2")
@@ -1482,7 +1494,7 @@ def exercise_profile_state(preview, terminal, output, words, profile, scenario, 
 
 
 def open_terminal_settings(terminal, words):
-    terminal.click_text(words["dashboard.overview.network"])
+    terminal.click(*heading_point(terminal, words["dashboard.overview.network"]))
     # Both cards are named Proxy Settings. Wait for the actual settings row.
     terminal.wait("17897 ❯")
     terminal.settle()
@@ -1547,12 +1559,12 @@ def exercise_desktop(preview, terminal, output, words, report, args):
         desktop_y = text_point(terminal, words["dashboard.field.systemProxy"])[1]
         tun_y = text_point(terminal, words["dashboard.network.virtualNIC"])[1]
         assert terminal_y < desktop_y < tun_y, terminal.screen.text()
-        for y, label, thumb in ((terminal_y, "dashboard.network.off", ("██░░░", "\ue0b6\ue0b4  \ue0b4")),
-                                (desktop_y, "dashboard.network.on", ("░░░██", "\ue0b6  \ue0b6\ue0b4"))):
+        for y, label, thumb in ((terminal_y, "dashboard.network.off", ("██░░", "\ue0b6\ue0b4 \ue0b4")),
+                                (desktop_y, "dashboard.network.on", ("░░██", "\ue0b6 \ue0b6\ue0b4"))):
             row = "".join(cells[y])
             assert words[label] in row and any(face in row for face in thumb), row
         tun = "".join(cells[tun_y])
-        assert words["dashboard.network.off"] in tun and ("██░░░" in tun or "\ue0b6\ue0b4  \ue0b4" in tun), tun
+        assert words["dashboard.network.off"] in tun and ("██░░" in tun or "\ue0b6\ue0b4 \ue0b4" in tun), tun
         preview.capture(terminal, output, f"desktop-{width}x{height}", args)
     focus_control(terminal, words["dashboard.overview.network"], heading_focused)
     terminal.key(b"\t\t")
@@ -1943,7 +1955,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
                     assert screen.styles[y][x - 2][:2] == (orange, surface), "IP refresh focus marker has the wrong style"
             preview.capture(terminal, output, "ipInfo-refresh-hover", args)
             terminal.key(b"\r")
-            terminal.wait(words["dashboard.ip.failed"] % "ipwho.is")
+            terminal.wait(words["dashboard.ip.failed"])
             assert focused(terminal, refresh), "failed IP lookup lost the refresh control"
             preview.capture(terminal, output, "ipInfo-failed", args)
             terminal.click(x, y)
@@ -1957,7 +1969,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
 
         # Read-only page transitions use the card's real mouse target.
         focus_control(terminal, words["dashboard.profile.active"], heading_focused)
-        terminal.click_text(words["dashboard.profile.active"])
+        terminal.click(*heading_point(terminal, words["dashboard.profile.active"]))
         terminal.wait(words["dashboard.page.profiles"])
         terminal.wait_absent(words["dashboard.action.restart"])
         preview.capture(terminal, output, "profiles-from-overview", args)
@@ -1966,7 +1978,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         terminal.settle()
         if scenario not in ("stopped", "unavailable"):
             focus_control(terminal, words["dashboard.overview.route"], heading_focused)
-            terminal.click_text(words["dashboard.overview.route"])
+            terminal.click(*heading_point(terminal, words["dashboard.overview.route"]))
             expected_proxy = words["proxies.direct.description"] if scenario == "direct" else "GLOBAL" if scenario == "drift" else "PROXY"
             terminal.wait(expected_proxy)
             terminal.wait_absent(words["dashboard.action.restart"])

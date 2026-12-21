@@ -1,4 +1,4 @@
-.PHONY: build run test check race i18n-check package
+.PHONY: build run test check race i18n-check clean-test-artifacts package
 record = python3 scripts/test_artifacts.py
 packages = ./... github.com/charmbracelet/ultraviolet/...
 RACE_TIMEOUT ?= 40m
@@ -15,6 +15,9 @@ race:
 	$(record) race -- ./scripts/project-go test -race -timeout=$(RACE_TIMEOUT) $(packages)
 i18n-check:
 	$(record) i18n-check -- ./scripts/project-go test ./internal/i18n
+
+clean-test-artifacts:
+	python3 scripts/test_artifacts.py prune
 
 package: export SNAPSHOT_VERSION := $(or $(VERSION),dev)
 package:

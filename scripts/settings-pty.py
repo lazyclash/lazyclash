@@ -103,8 +103,8 @@ def hover(terminal, x, y):
 
 def switch_track(enabled, capsule=False):
     if capsule:
-        return "\ue0b6  \ue0b6\ue0b4" if enabled else "\ue0b6\ue0b4  \ue0b4"
-    return "░░░██" if enabled else "██░░░"
+        return "\ue0b6 \ue0b6\ue0b4" if enabled else "\ue0b6\ue0b4 \ue0b4"
+    return "░░██" if enabled else "██░░"
 
 
 def wait_switch_slide(terminal, point, enabled, capsule):
@@ -182,14 +182,14 @@ def check_switch(terminal, words, key, enabled, profile, *, capsule=False):
     return track_x, y
 
 
-def open_setting_select(terminal, words, key):
+def open_setting_select(terminal, words, key, arrow="▾"):
     label_x, y = position(terminal, words[key])
     _, right = card_bounds(terminal.screen, label_x)
     # The trigger wraps below the label in compact layouts.
     for row_y in range(y, min(y+4, len(terminal.screen.cells))):
         row = terminal.screen.cells[row_y]
-        if "▾" in row[label_x:right]:
-            click(terminal, (row.index("▾", label_x, right), row_y))
+        if arrow in row[label_x:right]:
+            click(terminal, (row.index(arrow, label_x, right), row_y))
             return
     raise AssertionError("Missing dropdown for " + key)
 
@@ -255,9 +255,10 @@ def dismiss_toasts(terminal):
         if "Ctrl+C" in terminal.screen.text().splitlines()[-1]:
             terminal.wait_absent("Ctrl+C")
             continue
-        if "×" not in terminal.screen.text():
+        close = next((icon for icon in ("×", "\U000f0156") if icon in terminal.screen.text()), None)
+        if not close:
             return
-        click(terminal, position(terminal, "×"))
+        click(terminal, position(terminal, close))
     raise AssertionError("Toasts still cover the Settings cards")
 
 
@@ -290,12 +291,14 @@ def check_row_hover(terminal, y, left, right, points, profile, *, control_start=
         current = screen.styles[y][left:right]
         if profile == "no-color":
             assert current == styles, "hover added styling in monochrome"
-        elif control_start is not None:
+            continue
+        background = current[0][1]
+        assert background == current[-1][1] != styles[0][1], ("missing full-row hover", x, y)
+        if control_start is not None:
             start = control_start - left
-            assert current[:start] == styles[:start] and current[-2:] == styles[-2:], ("hover escaped control", x, y)
+            assert all(style[1] == background for style in current[:start]), ("missing label hover", x, y)
             assert current[start:-2] != styles[start:-2], ("missing control hover", x, y)
-        else:
-            assert current[0][1] == current[-1][1] != styles[0][1], ("missing full-row hover", x, y)
+            assert all(style[1] != background for style in current[start:-2]), ("control blended into row", x, y)
     for x in (*outside, left - 1):
         hover(terminal, x, y)
         assert screen.styles[y][left:right] == styles, ("hover persisted outside the target", x, y)
@@ -387,52 +390,66 @@ def check_request_preferences(preview, terminal, words, output, args):
     terminal.wait_absent("$VISUAL")
     terminal.key(b"\x1b")
     terminal.wait_absent(words["settings.editorCommand"])
+    terminal.settle()  # The title may disappear before the rows under the form repaint.
 
-    for row, first, second, value, seconds, limits in (
-        ("subscriptionsGroup", "userAgent", "timeout", "Preview/1", "75", (300, 45)),
-        ("delayGroup", "delayURL", "delayTimeout", "https://example.invalid/test", "12", (60, 5)),
+    advanced = words["settings.advanced"]
+
+    def open_advanced():
+        terminal.click_text(advanced)
+        terminal.wait(words["settings.subscriptionsGroup"])
+        terminal.wait(words["settings.delayGroup"])
+
+    def focus_input(label):
+        x, y = position(terminal, label)
+        row = terminal.screen.cells[y]
+        left = next(i for i in range(x, len(row)) if row[i] in ("│", "\ue0b6", "╭"))
+        terminal.click(left + 2, y)
+        terminal.settle()
+
+    for first, second, value, seconds in (
+        ("userAgent", "timeout", "Preview/1", "75"),
+        ("delayURL", "delayTimeout", "https://example.invalid/test", "12"),
     ):
-        title = words["settings." + row]
-        check_row(title)
+        check_row(advanced)
         field = words["settings.app." + first]
-        terminal.click_text(title)
-        terminal.wait(field + " ⓘ")
-        rule = words["settings.app.timeoutRange"] % limits
-        terminal.wait(rule)
         timeout = words["settings.app." + second]
-        assert position(terminal, rule)[1] == position(terminal, timeout)[1]
+        open_advanced()
+        terminal.wait(field + (" ⓘ" if first in ("userAgent", "delayURL") else ""))
+        terminal.wait(timeout)
         preview.capture(terminal, output, "settings-" + first, args)
         prefix = words["settings.app." + first + ".hint"][:12]
         assert prefix not in terminal.screen.text()
+        focus_input(field)
         terminal.key(b"\x1bOP")
         terminal.wait(prefix)
         preview.capture(terminal, output, "settings-" + first + "-help", args)
         terminal.key(b"\x1b")
         terminal.wait_absent(prefix)
+        terminal.resize(40, 16)
         terminal.settle()
-        terminal.resize(32, 14)
-        terminal.settle()
-        assert position(terminal, rule)[1] > position(terminal, timeout)[1]
-        preview.capture(terminal, output, "settings-" + first + "-32x14", args)
+        terminal.wait(words["settings.delayGroup"])
+        preview.capture(terminal, output, "settings-" + first + "-40x16", args)
         terminal.resize(160, 45)
         terminal.settle()
-        terminal.paste(value)
-        terminal.key(b"\r")
-        terminal.paste(seconds)
-        terminal.key(b"\r")
-        terminal.wait_absent(field)
-        terminal.settle()
-        check_row(title)
-        terminal.click_text(title)
-        terminal.wait(value)
-        terminal.settle()
-        x, y = position(terminal, words["settings.app." + second])
-        assert "".join(terminal.screen.cells[y+2][x+2:x+2+len(seconds)]) == seconds
-        terminal.key(b"\x15\r\x15")  # Clear both overrides, advancing with Enter.
+        focus_input(field)
+        terminal.key(b"\x15" + value.encode())
+        focus_input(timeout)
+        terminal.key(b"\x15" + seconds.encode())
         terminal.click_text(words["profile_settings.save"])
         terminal.wait_absent(field)
         terminal.settle()
-        check_row(title)
+        check_row(advanced)
+        open_advanced()
+        terminal.wait(value)
+        terminal.wait(seconds)
+        focus_input(field)
+        terminal.key(b"\x15")
+        focus_input(timeout)
+        terminal.key(b"\x15")
+        terminal.click_text(words["profile_settings.save"])
+        terminal.wait_absent(field)
+        terminal.settle()
+        check_row(advanced)
 
 
 def check_tab_strip(preview, terminal, words, profile, output, args):
@@ -467,9 +484,9 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
         else:
             assert gaps[0] == gaps[1] and min(gaps) >= 1, gaps
         if (width, height) == (157, 40):
-            controls = ("dashboard.language.title", "settings.startPage", "settings.theme",
+            controls = ("dashboard.language.title", "settings.startPage", "settings.theme", "settings.iconStyle",
                         "dashboard.interface.keyHints", "settings.editor", "settings.downloadSettings",
-                        "settings.subscriptionsGroup", "settings.delayGroup", "about.title")
+                        "settings.advanced", "about.title")
             ys = [position(terminal, words[key])[1] for key in controls]
             assert all(b - a == 2 for a, b in zip(ys, ys[1:])), ys
             position(terminal, words["settings.network"])
@@ -585,7 +602,7 @@ def check_proxy_auth(preview, terminal, words, output, args):
     hover(terminal, terminal.screen.cells[y].index("ⓘ", x), y)
     hint = words["settings.proxyAuth.tooltip"][:12]
     terminal.wait(hint)
-    assert "authentication" in terminal.screen.text()
+    terminal.wait("authentication")
     preview.capture(terminal, output, "proxy-auth-help", args)
     hover(terminal, x, y)
     terminal.wait_absent(hint)
@@ -886,6 +903,99 @@ def check_download_settings(preview, terminal, words, output, args):
     terminal.wait(words["wizard.method.proxy"] + " ❯")
 
 
+def check_icons(preview, terminal, words, output, args):
+    key = "settings.iconStyle"
+    basic, nerd = words[key + ".basic"], words[key + ".nerd"]
+    arrow, settings = "\U000f035d", "\U000f0493"
+    rules_label = "\U000f00fb  " + words["dashboard.page.rules"]
+    select_trigger(terminal, basic)
+    assert settings not in terminal.screen.text()
+    preview.capture(terminal, output, "basic-160x45", args)
+    open_setting_select(terminal, words, key)
+    select_option(terminal, basic, checked=True)
+    preview.capture(terminal, output, "styles-160x45", args)
+    terminal.click_text(select_option(terminal, nerd))
+    terminal.wait(words[key + ".preview"])
+    terminal.wait("\U000f0241  " + words["tooltip.testLatency"])
+    terminal.wait("\U000f102b  " + words[key + ".config"])
+    assert terminal.screen.text().count(settings) == 1, "preview leaked into the dashboard"
+    terminal.resize(120, 32)
+    terminal.wait(words[key + ".confirm"])
+    preview.capture(terminal, output, "preview-120x32", args)
+    terminal.resize(40, 16)
+    terminal.settle()
+    position(terminal, words[key + ".confirm"])
+    position(terminal, words["wizard.cancel"])
+    preview.capture(terminal, output, "preview-40x16", args)
+    terminal.resize(120, 32)
+    terminal.settle()
+    terminal.key(b"\r")  # Cancel is the safe default.
+    terminal.wait_absent(words[key + ".preview"])
+    select_trigger(terminal, basic)
+    terminal.key(b"\r")
+    select_option(terminal, nerd)
+    terminal.key(b"\x1b[B\r")
+    terminal.wait(words[key + ".preview"])
+    terminal.click_text(words[key + ".confirm"])
+    terminal.wait(settings)
+    dismiss_toasts(terminal)
+    terminal.wait(arrow)
+    preview.capture(terminal, output, "nerd-120x32", args)
+    terminal.resize(80, 24)
+    terminal.wait(words[key])
+    preview.capture(terminal, output, "nerd-80x24", args)
+    terminal.resize(160, 45)
+    terminal.wait(settings + "  " + words["dashboard.page.settings"])
+    terminal.wait("\U000f1518  " + words["dashboard.page.profiles"])
+    terminal.wait("\U000f04e1  " + words["dashboard.page.connections"])
+    terminal.wait(rules_label)
+    terminal.wait(words[key] + " \U000f02fd")
+    terminal.settle()
+    preview.capture(terminal, output, "nerd-160x45", args)
+    # Help sits over a clickable settings row. Neither half should open it.
+    label_x, y = position(terminal, words["settings.allowLAN"])
+    help_x = terminal.screen.cells[y].index("\U000f02fd", label_x)
+    hint = words["settings.allowLAN.tooltip"][:12]
+    for x in (help_x, help_x + 1):
+        terminal.hover(x, y)
+        terminal.wait(hint)
+        if x == help_x + 1:
+            preview.capture(terminal, output, "nerd-help-160x45", args)
+        terminal.click(x, y)
+        hover(terminal, label_x, y)
+        terminal.wait_absent(hint)
+        assert words["settings.bindAddress"] not in terminal.screen.text(), "help opened the LAN editor"
+    terminal.key(b"3")
+    terminal.wait("\U000f1517  " + words["dashboard.page.profiles"])
+    terminal.key(b"5")
+    terminal.wait("\U000f1518  " + words["dashboard.page.profiles"])
+    terminal.wait(rules_label)
+    terminal.key(b"1")
+    terminal.wait("\U000f056e  " + words["dashboard.page.overview"])
+    terminal.wait(rules_label)
+    for icon, label in (
+        ("\U000f035b", "dashboard.overview.service"),
+        ("\U000f1518", "dashboard.profile.active"),
+        ("\U000f1542", "dashboard.overview.network"),
+        ("\U000f046a", "dashboard.overview.route"),
+        ("\U000f04c5", "dashboard.website.title"),
+        ("\U000f01e7", "dashboard.overview.ipInfo"),
+        ("\U000f012a", "dashboard.traffic.title"),
+    ):
+        terminal.wait(icon + "  " + words[label])
+    preview.capture(terminal, output, "overview-160x45", args)
+    terminal.key(b"7")
+    terminal.wait(words[key])
+    open_setting_select(terminal, words, key, arrow)
+    terminal.wait("\U000f012c")
+    terminal.key(b"\x1b[A\r")
+    terminal.wait_absent(settings)
+    dismiss_toasts(terminal)
+    select_trigger(terminal, basic)
+    # This fixture forces pixel switches, so no glyph queries should be sent.
+    assert b"\x1b]7771;" not in terminal.raw and b"\x1b_25a1;" not in terminal.raw
+
+
 def check_switch_interactions(preview, terminal, words, profile, output, args):
     hints = "dashboard.interface.keyHints"
     capsule = profile != "no-color"
@@ -909,8 +1019,12 @@ def check_switch_interactions(preview, terminal, words, profile, output, args):
         terminal.wait(switch_track(True, capsule=True))
         assert check_hints(True) == before
 
+    track = check_hints(True)
+    left, right = card_bounds(terminal.screen, track[0])
+    check_row_hover(terminal, track[1], left, right, (track[0], right-3), profile)
+    hover(terminal, *track)
     click(terminal, check_hints(True))
-    terminal.wait("\ue0b6  ◌\ue0b4" if capsule else "░░░◌")
+    terminal.wait("\ue0b6 ◌\ue0b4" if capsule else "░░◌")
     terminal.key(b" ?\r")
     # The footer remains visible and the waiting marker stays on the confirmed side.
     assert words["dashboard.footer.quit"] in terminal.screen.text().splitlines()[-1]
@@ -1032,7 +1146,8 @@ def check_dns_override(preview, terminal, words, output, args):
     preview.capture(terminal, output, "dns-override-160x45", args)
     terminal.resize(40, 24)
     preview.capture(terminal, output, "dns-override-40x24", args)
-    assert "".join(words["dns.upstreamRule"].split()) in "".join(terminal.screen.text().split())
+    # In monochrome the dialog border separates the two halves of a wrapped hint.
+    assert "".join(words["dns.upstreamRule"].split()) in "".join(terminal.screen.text().replace("│", "").split())
     terminal.key(b"\t\t\r")
     terminal.wait_absent("resolver.example")
     terminal.resize(160, 45)
@@ -1071,6 +1186,13 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"7")
         terminal.wait(words["settings.interface"])
         terminal.settle()
+        if args.icons_only:
+            check_icons(preview, terminal, words, output, args)
+            terminal.exit()
+            calls = json.loads(report.read_text())
+            assert calls["icon_saves"] == 2 and calls["icon_style"] == "basic", calls
+            print(f"PASS {language}/{profile}: icon preview, save, icon spacing and return to basic", flush=True)
+            return
         if args.dns_only:
             terminal.click_text(words["settings.tab.network"])
             terminal.wait(words["settings.dnsOverride"])
@@ -1116,8 +1238,8 @@ def exercise(preview, binary, output, language, profile, args):
         check_switch(terminal, words, "settings.autostart", True, profile)
         download_x, download_y = position(terminal, download)
         editor_x, editor_y = position(terminal, words["settings.editor"])
-        subscriptions_x, subscriptions_y = position(terminal, words["settings.subscriptionsGroup"])
-        assert editor_x == download_x == subscriptions_x and editor_y < download_y < subscriptions_y
+        advanced_x, advanced_y = position(terminal, words["settings.advanced"])
+        assert editor_x == download_x == advanced_x and editor_y < download_y < advanced_y
         assert download_x < version_x
         assert words["about.update"] not in terminal.screen.text()
         assert words["core_update.check"] not in "".join(terminal.screen.cells[version_y][version_x:])
@@ -1361,7 +1483,7 @@ def exercise(preview, binary, output, language, profile, args):
             "settings.ipv6": True, "settings.unifiedDelay": False,
             "settings.tcpConcurrent": False, "settings.storeFakeIP": False,
         }
-        for key in ("dashboard.language.title", "settings.startPage", "settings.theme", *switch_defaults):
+        for key in ("dashboard.language.title", "settings.startPage", "settings.theme", "settings.iconStyle", *switch_defaults):
             x, y = position(terminal, words[key])
             row = terminal.screen.cells[y]
             left, right = card_bounds(terminal.screen, x)
@@ -1402,25 +1524,24 @@ def exercise(preview, binary, output, language, profile, args):
         current = select_trigger(terminal, native[language])
         trigger_x, trigger_y = position(terminal, current)
         left, right = card_bounds(terminal.screen, trigger_x)
-        cells = terminal.screen.cells[trigger_y][left:right]
         styles = terminal.screen.styles[trigger_y]
         before = styles[trigger_x][1]
         row_background = styles[trigger_x - 4][1]
         if profile != "no-color":
             assert before != row_background, "closed dropdown should have a distinct background"
             assert styles[right-4][1] == before, "the value and arrow should share a background"
-        for label in ("settings.startPage", "settings.theme"):
+        for label in ("settings.startPage", "settings.theme", "settings.iconStyle"):
             _, y = position(terminal, words[label])
             assert terminal.screen.cells[y][right-4] == "▾", "dropdown arrows are misaligned"
             assert terminal.screen.cells[y][trigger_x] not in (" ", ""), "dropdown values are misaligned"
-        hover(terminal, trigger_x, trigger_y)
-        assert terminal.screen.cells[trigger_y][left:right] == cells, "hover moved the language value"
-        if profile != "no-color":
-            assert terminal.screen.styles[trigger_y][trigger_x][1] != before, "missing dropdown hover"
-            assert terminal.screen.styles[trigger_y][trigger_x - 4][1] == row_background, "dropdown hover filled the row"
         label_x, _ = position(terminal, words["dashboard.language.title"])
         check_row_hover(terminal, trigger_y, left, right, (trigger_x, right-4), profile,
                         control_start=trigger_x-1, outside=(trigger_x-2, label_x, right-1))
+        hover(terminal, trigger_x, trigger_y)
+        preview.capture(terminal, output, "settings-select-hover", args)
+        click(terminal, (label_x, trigger_y))
+        terminal.settle()
+        assert "▴" not in terminal.screen.cells[trigger_y][left:right], "clicking the label opened the dropdown"
         terminal.click_text(current)
         select_option(terminal, native[language], checked=True)
         terminal.key(b"\x1b")
@@ -1431,10 +1552,16 @@ def exercise(preview, binary, output, language, profile, args):
         label_x, label_y = position(terminal, words["dashboard.language.title"])
         trigger = position(terminal, current)
         # Wrapped selectors keep the same trailing edge as the other controls.
-        _, right = card_bounds(terminal.screen, label_x)
+        left, right = card_bounds(terminal.screen, label_x)
         assert trigger[1] == label_y + 1 and terminal.screen.cells[trigger[1]][right-4] == "▾", \
             "wrapped dropdown lost its right alignment below the label"
         preview.capture(terminal, output, "settings-wrapped-26x24", args)
+        before = terminal.screen.styles[label_y][left][1]
+        hover(terminal, *trigger)
+        if profile != "no-color":
+            styles = terminal.screen.styles
+            assert styles[label_y][label_x][1] == styles[trigger[1]][left][1] != before, "wrapped label lost row hover"
+        preview.capture(terminal, output, "settings-select-hover-26x24", args)
         click(terminal, trigger)
         select_option(terminal, native[language], checked=True)
         terminal.key(b"\x1b")
@@ -1444,7 +1571,7 @@ def exercise(preview, binary, output, language, profile, args):
         select_option(terminal, words["dashboard.page.overview"], checked=True)
         terminal.key(b"\x1b")
         terminal.wait_absent("✓")
-        terminal.key(b"\t\t")  # Skip Theme and focus the footer switch.
+        terminal.key(b"\t\t\t")  # Skip Theme and Icon style to focus the footer switch.
         terminal.settle()
         wrapped = position(terminal, switch_track(True))
         label = position(terminal, words["dashboard.interface.keyHints"].split()[0])
@@ -1525,6 +1652,19 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\r")
         light_trigger = select_trigger(terminal, light)
         check_canvas("eef2f5")
+        # Keyboard focus is a marker in Mist. Hover can still fill that same row.
+        x, y = position(terminal, light_trigger)
+        left, right = card_bounds(terminal.screen, x)
+        assert terminal.screen.cells[y][left] == "›", "theme lost its keyboard marker"
+        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1)
+        # In Mist, both the dropdown and the off rail must stand out from the row.
+        x, y = position(terminal, process_trigger)
+        left, right = card_bounds(terminal.screen, x)
+        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1)
+        hover(terminal, x, y)
+        preview.capture(terminal, output, "settings-select-hover-light", args)
+        x, y = check_switch(terminal, words, "settings.etagSupport", False, profile)
+        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x)
         terminal.click_text(light_trigger)
         checked_x, checked_y = position(terminal, select_option(terminal, light, checked=True))
         pending_x, pending_y = position(terminal, select_option(terminal, auto))
@@ -1594,7 +1734,8 @@ def exercise(preview, binary, output, language, profile, args):
         icon_x = terminal.screen.cells[y].index("ⓘ", label_x, x)
         tip_text = words["settings.keyHints.tooltip"][:8]
         assert tip_text not in terminal.screen.text()
-        assert position(terminal, words["settings.theme"])[1] == y - 2
+        assert position(terminal, words["settings.theme"])[1] == y - 4
+        assert position(terminal, words["settings.iconStyle"])[1] == y - 2
         hover(terminal, icon_x, y)
         terminal.wait(tip_text)
         preview.capture(terminal, output, "footer-hints-tooltip", args)
@@ -1750,6 +1891,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--icons-only", action="store_true", help="Verify icon preview, switching styles and sidebar spacing")
     scenario.add_argument("--switches-only", action="store_true", help="Verify pending, failed and confirmed slider actions")
     scenario.add_argument("--dns-only", action="store_true", help="Verify and capture the instance DNS override editor")
     scenario.add_argument("--keepalive-only", action="store_true", help="Verify the TCP keepalive restart confirmation")

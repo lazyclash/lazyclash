@@ -79,6 +79,10 @@ def hover_clear(terminal, report, state, profile):
     x = next(x for x in range(region["X"], region["X"] + region["W"]) if terminal.screen.cells[y][x] == clear_glyph(state))
     assert not terminal.screen.styles[y][x][2], "clear symbol became bold on hover"
     assert terminal.screen.styles[y][x][3] == 0, "clear hover added an underline"
+    if profile == "truecolor":
+        styles = terminal.screen.styles[y]
+        assert styles[x][0] == tuple(bytes.fromhex("85b3e0")), "clear hover did not accent the symbol"
+        assert styles[x-1][1] == styles[x][1] == styles[x-2][1], "clear hover added a fill"
     assert_clear_layout(terminal, state)
     return state
 
@@ -248,6 +252,8 @@ def exercise(preview, args, output, language, profile, scenario):
             state = wait_state(terminal, report, lambda s: s["matching"][0], "case option did not toggle")
             click(terminal, target(state, "rules.word"))
             state = wait_state(terminal, report, lambda s: s["matching"][1], "word option did not toggle")
+            terminal.hover(0, 0)
+            state = wait_state(terminal, report, lambda s: s["hover"] != "rules.word", "word hover did not clear")
             preview.capture(terminal, output, "matching-selected", args)
             if profile == "truecolor":
                 for identity, label in (("rules.case", "Aa"), ("rules.word", "ab")):
@@ -271,6 +277,14 @@ def exercise(preview, args, output, language, profile, scenario):
                 for offset in range(len(label)):
                     underline = terminal.screen.styles[y][x + offset][3]
                     assert underline == (profile == "truecolor" and label == "ab"), "hover changed the icon underline: " + label
+                if profile == "truecolor":
+                    ink = "9ac1e7" if identity in ("rules.case", "rules.word") else "85b3e0"
+                    assert terminal.screen.styles[y][x][0] == tuple(bytes.fromhex(ink)), "matching option lost its hover color"
+                    surface = terminal.screen.styles[y][state["field"]["X"] + 2][1]
+                    for option in ("rules.case", "rules.word", "rules.regex"):
+                        hit = target(state, option)
+                        for col in range(hit["X"], hit["X"] + hit["W"]):
+                            assert terminal.screen.styles[y][col][1] == surface, "matching option hover added a fill"
                 preview.capture(terminal, output, "hover-" + identity.removeprefix("rules."), args)
 
         state = hover_clear(terminal, report, state, profile)

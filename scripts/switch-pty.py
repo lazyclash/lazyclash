@@ -33,7 +33,7 @@ def exercise(preview, args, output, language, profile):
     try:
         terminal.wait("focus=0 calls=0,0")
         terminal.settle()
-        assert "›" in row(2) and "██░░░" in row(2), row(2)
+        assert "›" in row(2) and "██░░" in row(2), row(2)
         assert on in row(3) and "›" not in row(3), row(3)
         preview.capture(terminal, output, "initial", args)
 
@@ -44,7 +44,7 @@ def exercise(preview, args, output, language, profile):
         assert "actual=false,true" in terminal.screen.text()
         preview.capture(terminal, output, "slider-pending", args)
         terminal.wait("actual=true,true")
-        assert "░░░██" in row(2), row(2)
+        assert "░░██" in row(2), row(2)
 
         # Clicking the state text moves focus and starts one operation. Simulate
         # a failed write, then retry it with the keyboard.
@@ -80,7 +80,7 @@ def exercise(preview, args, output, language, profile):
         for width, height in SIZES:
             terminal.resize(width, height)
             terminal.settle()
-            assert row(2).endswith("░░░██") and "›" not in row(2), row(2)
+            assert row(2).endswith("░░██") and "›" not in row(2), row(2)
             assert off in row(3) and "›" in row(3), row(3)
             preview.capture(terminal, output, "switch-%dx%d" % (width, height), args)
         terminal.exit()
