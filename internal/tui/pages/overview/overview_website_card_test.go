@@ -75,7 +75,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 			if hasAction(card.Targets, "website.viewAll") {
 				t.Fatalf("width %d: default sites should not need the full list", width)
 			}
-			cols := WebsitePreviewColumns(width-4, len(sites))
+			cols := WebsitePreviewColumns(width-4, len(sites), o.Icons)
 			for i, want := range []string{"123 ms", "37 ms", o.Locale.T("dashboard.website.timeout"), "26 ms"} {
 				site := sites[i]
 				name := findTarget(t, card.Targets, WebsiteDragID(site))
@@ -518,6 +518,40 @@ func TestWebsiteGripNeedsRoomForItsSpacer(t *testing.T) {
 	}
 }
 
+func TestWebsiteColumnsReserveTheGripWithoutMovingTheName(t *testing.T) {
+	sites := preferences.DefaultWebsites()
+	sites[0].Name = "Cloudflare"
+	for _, tc := range []struct {
+		icons         components.Icons
+		preview, list int
+	}{
+		{components.BasicIcons, 40, 50}, {components.NerdIcons, 40, 50},
+	} {
+		o := View{Model: Model{websites: sites}, Icons: tc.icons, Locale: i18n.New(i18n.English),
+			Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
+		if WebsiteCapacity(tc.preview-1, tc.icons) != 4 || WebsiteCapacity(tc.preview, tc.icons) != 6 ||
+			WebsiteListColumns(tc.list-1, 6, tc.icons) != 1 || WebsiteListColumns(tc.list, 6, tc.icons) != 2 {
+			t.Fatalf("incorrect column breakpoints for nerd=%v", tc.icons)
+		}
+		for row, width := range []int{(tc.list - 2) / 2, (tc.preview - 4) / 3} {
+			o.Hover = ""
+			idle := o.websiteCell(sites[0], width, theme.Panel, row)
+			name, result := idle.Targets[0], idle.Targets[1]
+			o.Hover = name.ID
+			hovered := o.websiteCell(sites[0], width, theme.Panel, row)
+			hit := findTarget(t, hovered.Targets, name.ID)
+			if got := hit.Tooltip.TextAnchor.Dx(); got != ansi.StringWidth(tc.icons.Slot(components.IconGrip)) {
+				t.Fatalf("grip tooltip width %d, nerd=%v", got, tc.icons)
+			}
+			wantGrip := layout.Pad(tc.icons.Slot(components.IconGrip), tc.icons.DragGripWidth())
+			if label := ansi.Strip(ansi.Cut(hovered.Lines[0], hit.X, hit.X+hit.W)); label != wantGrip+sites[0].Name ||
+				hit.X+hit.W != name.X+name.W || !slices.Contains(hovered.Targets, result) {
+				t.Fatalf("width %d: name or result displaced by grip: %q, %+v", width, label, hit)
+			}
+		}
+	}
+}
+
 func TestWebsiteDragPreviewAndKeyboardManagementShareOfflineNames(t *testing.T) {
 	sites := preferences.DefaultWebsites()
 	o := View{Locale: i18n.New(i18n.English), Model: Model{websites: sites}}
@@ -673,9 +707,9 @@ func TestStandaloneWebsitePreviewFitsVisibleRows(t *testing.T) {
 		for _, width := range []int{16, 24, 40, 44, 53, 54, 55, 72} {
 			o.Locale = i18n.New(lang)
 			inner := overviewInnerWidth(width)
-			capacity := WebsiteCapacity(inner)
+			capacity := WebsiteCapacity(inner, o.Icons)
 			for n := 0; n <= len(sites); n++ {
-				columns := WebsitePreviewColumns(inner, n)
+				columns := WebsitePreviewColumns(inner, n, o.Icons)
 				o.websites = sites[:n]
 				card := overviewWebsiteCard(o, width)
 				rows := (min(n, capacity) + columns - 1) / columns

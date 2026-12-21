@@ -75,7 +75,7 @@ func (m View) grid(width int, notices map[string]int) Grid {
 	}
 	if rows := l.RowCount(); rows > 0 {
 		for i, info := range m.Snapshot.ProfileDetails {
-			if lines := profileview.FailureLines(info, l.CardWidth, m.Locale); len(lines) > 0 {
+			if lines := m.failureLines(info, l.CardWidth, len(l.Names) > 1); len(lines) > 0 {
 				if l.failures == nil {
 					l.failures = make(map[string][]string)
 				}
@@ -232,7 +232,7 @@ func (m View) targets(width int, only string) []layout.Region {
 		if size.widths == nil {
 			actions, widths := m.profileCardActions(controls, theme.Panel)
 			size.widths = widths
-			_, size.inset = profileTitleSize(inner, actions, len(l.Names) > 1)
+			_, size.inset = m.profileTitleSize(inner, actions, len(l.Names) > 1)
 		}
 		if detail, ok := notices[name]; ok {
 			_, hit := m.profileCardDetails(m.Snapshot.ProfileDetails[detail], inner, size.inset, theme.Panel, false, int(card.TitleRow)-1)

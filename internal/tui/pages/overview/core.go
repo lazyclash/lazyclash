@@ -38,7 +38,8 @@ func overviewCoreCard(o View, width int) cardBlock {
 	if !s.Installed && !o.StateUnavailable {
 		state, color := control.StatusFace()
 		lines := append([]string{overviewHeading(o, "Mihomo"), style(state, color)}, diagnostics...)
-		heading := overviewTextBlock([]string{overviewHeading(o, tr("dashboard.overview.service"))}, inner)
+		title := o.Icons.CardTitle(components.CardCore, tr("dashboard.overview.service"), inner)
+		heading := overviewTextBlock([]string{overviewHeading(o, title)}, inner)
 		content := overviewTextBlock(lines, inner)
 		content.Blank()
 		install := overviewControlButton{id: "core.install", label: tr("dashboard.action.install"), enabled: !o.Busy}
@@ -110,20 +111,46 @@ func (o View) CoreStartLabel() string {
 	return "dashboard.core.start"
 }
 
+func (o View) coreActionButton(running bool, width int) (face, tooltip string) {
+	if o.Icons == components.NerdIcons {
+		options := o.buttonOptions("core.toggle", components.ButtonIcon, theme.Panel)
+		options.Compact = true
+		icon, tip := components.IconResume, "dashboard.action.start"
+		options.IconHoverColor = theme.Success
+		if running {
+			icon, tip = components.IconStop, "dashboard.action.stop"
+			options.IconHoverColor = theme.ButtonDangerForeground
+		} else if o.Snapshot.Service.State == "failed" {
+			tip = o.CoreStartLabel()
+		}
+		if options.Focused {
+			options.TextColor = options.IconHoverColor
+		}
+		return components.Button(o.Icons.Glyph(icon), options), tip
+	}
+	action, kind := o.CoreStartLabel(), components.ButtonPrimary
+	if running {
+		action, kind = "dashboard.core.stop", components.ButtonSecondary
+	}
+	return components.ButtonWithin(width, o.Locale.T(action), o.buttonOptions("core.toggle", kind, theme.Panel)), ""
+}
+
 // The observation is read-only. Only a confirmed state offers a separate
 // action, and its position is independent of the clock and traffic samples.
 func (o View) coreReadings(control components.StatusControl, inner int) (layout.Block, string) {
-	tr := o.Locale.T
 	state, color := control.StatusFace()
+	if o.Icons == components.NerdIcons && control.Toggle.Pending && (o.CoreAction == "start" || o.CoreAction == "stop") && o.Spinner != "" {
+		// The spinner occupies the action slot without a hit target.
+		progress := components.Button(strings.TrimSpace(o.Spinner), components.ButtonOptions{
+			Kind: components.ButtonIcon, Compact: true, TextColor: theme.Accent, Surface: theme.Panel, Dim: o.Dim,
+		})
+		return overviewLabelSlot(o, inner, theme.Render(control.Label(), color, theme.Panel, o.Dim), progress, "", true), ""
+	}
 	label := theme.Render(state, color, theme.Panel, o.Dim)
-	button := ""
+	var button, tooltip string
 	room := inner
 	if control.Toggle.Enabled() {
-		action, kind := tr(o.CoreStartLabel()), components.ButtonPrimary
-		if control.Toggle.On {
-			action, kind = tr("dashboard.core.stop"), components.ButtonSecondary
-		}
-		button = components.ButtonWithin(inner-ansi.StringWidth(label)-2, action, o.buttonOptions("core.toggle", kind, theme.Panel))
+		button, tooltip = o.coreActionButton(control.Toggle.On, inner-ansi.StringWidth(label)-2)
 		room -= ansi.StringWidth(button) + 2
 	}
 
@@ -159,6 +186,9 @@ func (o View) coreReadings(control components.StatusControl, inner int) (layout.
 		row = overviewTextBlock([]string{label}, inner)
 	} else {
 		row = overviewLabelSlot(o, inner, label, button, "core.toggle", true)
+		if tooltip != "" && len(row.Targets) != 0 {
+			row.Targets[0] = row.Targets[0].WithTooltip(tooltip)
+		}
 	}
 	if clockLine != "" {
 		row.Lines = append(row.Lines, clockLine)
@@ -237,5 +267,6 @@ func coreManagementHeading(o View, inner int) layout.Block {
 			title = identity
 		}
 	}
+	title = o.Icons.CardTitle(components.CardCore, title, inner-headingLinkSpace-ansi.StringWidth(detail))
 	return overviewLinkHeading(o, inner, title, detail, id)
 }

@@ -42,7 +42,7 @@ func overviewProfileCard(o View, width int) cardBlock {
 	if s.Applied == "" {
 		action := overviewControlButton{id: actionID, label: tr(ProfileActionLabel(s)), enabled: actionID != ""}
 		face := overviewButton(o, action, components.ButtonText)
-		title := tr("dashboard.profile.title")
+		title := o.Icons.CardTitle(components.CardProfile, tr("dashboard.profile.title"), inner)
 		heading := overviewTextBlock([]string{overviewHeading(o, title)}, inner)
 		var body layout.Block
 		if profileview.HasSaved(s.Profiles) {
@@ -104,8 +104,14 @@ func overviewProfileCard(o View, width int) cardBlock {
 
 	// Reserve the name before spending space on the timestamp or refresh.
 	nameWidth := inner
+	nameGap := "  "
 	if inline {
-		nameWidth -= ansi.StringWidth(title) + 2 + 2 // title gap, space and chevron
+		nameWidth -= ansi.StringWidth(title) + len(nameGap) + headingLinkSpace
+		// Keep a complete name when it needs just one more cell.
+		if ansi.StringWidth(name) == nameWidth+1 {
+			nameGap = " "
+			nameWidth++
+		}
 		if nameWidth < 4 {
 			inline, nameWidth = false, inner
 		}
@@ -132,8 +138,14 @@ func overviewProfileCard(o View, width int) cardBlock {
 	label = theme.Render(label, theme.Foreground, theme.Panel, o.Dim) + extra
 	detail := ""
 	if inline {
-		detail = "  " + label
+		detail = nameGap + label
 	}
+	titleRoom := inner - headingLinkSpace - ansi.StringWidth(detail)
+	inlineStamp := inline && !showSource && stamp != "" && ansi.StringWidth(title+stamp)+2 <= titleRoom
+	if inlineStamp {
+		titleRoom -= ansi.StringWidth(stamp) + 2
+	}
+	title = o.Icons.CardTitle(components.CardProfile, title, titleRoom)
 	heading := overviewLinkHeading(o, inner, title, detail, actionID)
 	var content layout.Block
 	if !inline {
@@ -150,17 +162,12 @@ func overviewProfileCard(o View, width int) cardBlock {
 			content.Targets = append(content.Targets, refresh)
 		}
 		source = layout.Pair(source, stamp, inner)
-	} else if inline && stamp != "" && ansi.StringWidth(title+detail+stamp)+2+headingLinkSpace <= inner {
+	} else if inlineStamp {
 		right := inner - headingLinkSpace
 		layout.PutRows(heading.Lines, right-ansi.StringWidth(stamp), 0, stamp, inner)
-		if actionID != "" && refresh.W > 0 {
-			// Both sides of the refresh control form one keyboard stop.
+		if refresh.ID != "" {
 			refresh.X = right - refresh.W
-			heading.Targets[0].W = refresh.X
-			heading.Targets = append(heading.Targets, layout.Region{ID: actionID, X: right, W: headingLinkSpace, H: 1})
-			if refresh.ID != "" {
-				heading.Targets = append(heading.Targets, refresh)
-			}
+			heading.Targets = append(heading.Targets, refresh)
 		}
 	}
 	if showSource && source != "" {
@@ -186,7 +193,7 @@ func (o View) profileStamp(info *app.ProfileInfo, now time.Time, width int) (str
 	if !o.Snapshot.Installed || o.Snapshot.Applied == "default" {
 		return age, layout.Region{}
 	}
-	refresh := overviewControlButton{id: ProfileRefreshID, label: components.IconRefresh, enabled: o.CanRefreshProfile()}
+	refresh := overviewControlButton{id: ProfileRefreshID, label: o.Icons.Glyph(components.IconRefresh), enabled: o.CanRefreshProfile()}
 	if strings.HasPrefix(o.PendingOperation, "profile.refresh:") && o.Spinner != "" {
 		refresh.label = strings.TrimSpace(o.Spinner)
 	}

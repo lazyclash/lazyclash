@@ -43,7 +43,8 @@ func overviewModeCard(o View, width int) cardBlock {
 	if !s.Installed || o.Busy {
 		id = ""
 	}
-	heading := overviewLinkHeading(o, inner, tr("dashboard.overview.route"), "", id)
+	title := o.Icons.CardTitle(components.CardRoute, tr("dashboard.overview.route"), inner-headingLinkSpace)
+	heading := overviewLinkHeading(o, inner, title, "", id)
 	notice := func(value, color string) layout.Block {
 		return overviewTextBlock([]string{theme.Render(value, color, theme.Panel, o.Dim)}, inner)
 	}
@@ -132,7 +133,7 @@ func (o View) RuleGroupSelect() components.Select {
 	if !canChoose {
 		return components.Select{}
 	}
-	d := components.Select{Value: o.Snapshot.Groups[index].Name, Layout: components.SelectInline}
+	d := components.Select{Icons: o.Icons, Value: o.Snapshot.Groups[index].Name, Layout: components.SelectInline}
 	for _, group := range o.Snapshot.Groups {
 		if group.Name != "GLOBAL" {
 			d.Items = append(d.Items, components.MenuItem{ID: group.Name, Label: group.Name})

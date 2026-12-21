@@ -115,7 +115,7 @@ func (m View) Toolbar(width int) layout.Block {
 	invalid := m.URLError != "" && m.URLErrorValue == input.Value()
 	disabled := m.Busy || m.Quitting
 	cancelLabel := m.Locale.T("profiles.create_cancel")
-	actionID, label, kind := "profiles.url.paste", components.IconPaste, components.ButtonIcon
+	actionID, label, kind := "profiles.url.paste", m.Icons.Glyph(components.IconPaste), components.ButtonIcon
 	if importing {
 		actionID, label, kind = CancelImportID, cancelLabel, components.ButtonText
 	}
@@ -130,7 +130,7 @@ func (m View) Toolbar(width int) layout.Block {
 		}
 		trailing = layout.Block{Lines: []string{action}, Targets: []layout.Region{hit}}
 	}
-	body := components.Input(input, components.InputOptions{ID: "profiles.url", ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
+	body := components.Input(input, components.InputOptions{ID: "profiles.url", Icons: m.Icons, ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
 		Focused: m.Focus == "profiles.url", Hovered: m.Hover == "profiles.url", Invalid: invalid,
 		Disabled: disabled, Trailing: trailing, TrailingActiveWhenDisabled: importing && !m.Quitting})
 	if inline {
@@ -223,7 +223,7 @@ func (m View) toolbarButtons(width int) layout.Block {
 
 func (m View) Card(index, width int) layout.Block {
 	grid := m.Grid(m.BodyWidth)
-	reason := profileview.FailureLines(profileview.Info(&m.Snapshot, grid.Names[index]), width, m.Locale)
+	reason := m.failureLines(profileview.Info(&m.Snapshot, grid.Names[index]), width, len(grid.Names) > 1)
 	return m.paintProfileCard(grid, index, width, 0, reason)
 }
 
@@ -252,14 +252,17 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 	inner := max(1, width-3) // One marker cell on the left and two padding cells on the right.
 	draggable := reorderable && m.DragAvailable
 	actions, widths := m.profileCardActions(controls, surface)
-	titleWidth, nameStart := profileTitleSize(inner, actions, reorderable)
+	titleWidth, nameStart := m.profileTitleSize(inner, actions, reorderable)
 	prefix, grip := "", ""
 	focused := dragging && d.SourceFocused || !dragging && m.Focus == id
-	if nameStart == 2 {
-		grip = components.DragGrip(dragging, draggable && !d.Active() && hovered, surface, false)
-		prefix = layout.Pad(grip, 1)
+	if nameStart > 1 {
+		grip = m.Icons.DragGrip(dragging, draggable && !d.Active() && hovered, surface, false)
+		// The Nerd slot includes a pointer cell. Keep the glyph itself when
+		// the profile title uses the compact two-cell inset instead of adding
+		// an ellipsis while truncating that slot.
+		prefix = layout.Slice(grip, 0, nameStart-1)
 	}
-	// The cell immediately before the name also separates it from the grip.
+	// Keep the keyboard focus marker in the last cell before the name.
 	if nameStart > 0 {
 		marker := " "
 		if focused {
@@ -316,8 +319,8 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 		}
 		targets = append(targets, titleHit)
 		if grip != "" {
-			// Keep the cell between the grip and name in the drag target.
-			gripHit := layout.Region{ID: gripID, X: x - 2, Y: titleRow, W: 2, H: 1}.WithTooltip("profiles.drag_hint")
+			// Include the gap so the grip stays visible on the way to the name.
+			gripHit := layout.Region{ID: gripID, X: x - nameStart, Y: titleRow, W: nameStart, H: 1}.WithTooltip("profiles.drag_hint")
 			gripHit.Tooltip.Owner, gripHit.Tooltip.OnFocus = id, false
 			targets = append(targets, gripHit)
 		}
@@ -363,16 +366,30 @@ func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface
 
 // The inset reserves the focus marker and, when space allows, a drag grip.
 // Hovering reveals the grip without shifting the title or diagnostic link.
-func profileTitleSize(inner int, actions string, reorderable bool) (width, inset int) {
+func (m View) profileTitleSize(inner int, actions string, reorderable bool) (width, inset int) {
 	width = max(1, inner-ansi.StringWidth(actions))
+	// The focus marker occupies the gap after the drag grip. Nerd Fonts use a
+	// wider label gap for ordinary icon + text rows, but reserving that extra
+	// cell here leaves subscription names one column farther right than their
+	// basic-icon counterparts.
+	grip := m.Icons.DragGripWidth()
 	switch {
-	case reorderable && width >= 4:
-		return width, 2
+	case reorderable && width >= grip+2:
+		return width, grip
 	case width > 1:
 		return width, 1
 	default:
 		return width, 0
 	}
+}
+
+func (m View) failureLines(info app.ProfileInfo, width int, reorderable bool) []string {
+	// Match the name inset and keep the original wrap width for a single card.
+	inset := 2
+	if reorderable {
+		inset = m.Icons.DragGripWidth()
+	}
+	return profileview.FailureLines(info, width-3-inset, m.Locale)
 }
 
 func (m View) profileCardControls(index, width int, failed bool) []Button {
@@ -382,11 +399,11 @@ func (m View) profileCardControls(index, width int, failed bool) []Button {
 		if failed {
 			controls = append(controls, Button{ID: "profiles.validate." + suffix, Label: m.Locale.T("profiles.retry")})
 		} else {
-			controls = append(controls, Button{ID: "profiles.refresh." + suffix, Label: components.IconRefresh})
+			controls = append(controls, Button{ID: "profiles.refresh." + suffix, Label: m.Icons.Glyph(components.IconRefresh)})
 		}
 	}
 	if width >= 12 {
-		controls = append(controls, Button{ID: "profiles.menu." + suffix, Label: components.IconMore})
+		controls = append(controls, Button{ID: "profiles.menu." + suffix, Label: m.Icons.Glyph(components.IconMore)})
 	}
 	return controls
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -103,7 +104,7 @@ func overviewTrafficCard(o View, width int) cardBlock {
 }
 
 func overviewTrafficHeading(o View, inner int, status string, hasGap bool) layout.Block {
-	title := overviewHeading(o, o.Locale.T("dashboard.traffic.title"))
+	title := o.Locale.T("dashboard.traffic.title")
 	window := o.Locale.T("dashboard.overview.historyWindow")
 	// The three sources arrive independently. A missing reading already has
 	// a dash, so never push the graph down for this extra annotation.
@@ -117,14 +118,15 @@ func overviewTrafficHeading(o View, inner int, status string, hasGap bool) layou
 		}
 	}
 	if status != "" {
-		title += theme.Render("  "+status, theme.Muted, theme.Panel, o.Dim)
+		status = theme.Render("  "+status, theme.Muted, theme.Panel, o.Dim)
 	}
 	if hasGap {
 		withKey := trafficChartGapMark + " " + o.Locale.T("dashboard.overview.trafficGap") + "   " + window
-		if ansi.StringWidth(title)+2+ansi.StringWidth(withKey) <= inner {
+		if ansi.StringWidth(title+status)+2+ansi.StringWidth(withKey) <= inner {
 			window = withKey
 		}
 	}
+	title = overviewActionTitle(o, inner-ansi.StringWidth(status), components.CardTraffic, title, window) + status
 	stamp := theme.Render(window, theme.Muted, theme.Panel, o.Dim)
 	if ansi.StringWidth(window) > inner {
 		return overviewTextBlock([]string{title, stamp}, inner)

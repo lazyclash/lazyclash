@@ -47,7 +47,7 @@ func TestCoreCardKeepsManagementAndActionSeparateFromStatus(t *testing.T) {
 						t.Fatalf("expected management and status controls: %+v", stops)
 					}
 					hit := stops[1]
-					if hit.ID != "core.toggle" || !strings.HasSuffix(link, "›") || manage.X != 2 ||
+					if hit.ID != "core.toggle" || link != " › " || manage.W != headingLinkSpace ||
 						hit.X+hit.W != width-2 || manage.X+manage.W != width-2 || hit.Y <= manage.Y {
 						t.Fatalf("missing right-aligned action under the management heading: %+v", block.Targets)
 					}

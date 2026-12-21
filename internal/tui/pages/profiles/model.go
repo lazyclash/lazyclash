@@ -38,6 +38,7 @@ func (p *Model) Source() string {
 }
 
 type View struct {
+	Icons components.Icons
 	*Model
 	Snapshot                                                                  app.Snapshot
 	Locale                                                                    i18n.Localizer

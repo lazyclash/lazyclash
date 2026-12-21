@@ -3,6 +3,7 @@ package overview
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -29,7 +30,7 @@ func overviewIPCard(o View, width int) cardBlock {
 		}
 		notice = theme.Render(message, theme.Muted, theme.Panel, o.Dim)
 	case state.failed && !state.loading:
-		notice = theme.Render(tr("dashboard.ip.failed", netprobe.IPInfoHost), theme.Warning, theme.Panel, o.Dim)
+		notice = theme.Render(tr("dashboard.ip.failed"), theme.Warning, theme.Panel, o.Dim)
 	case state.info.IP != "":
 		if !state.failed {
 			updated = profileview.Age(state.checkedAt, o.Now, o.Locale)
@@ -39,7 +40,7 @@ func overviewIPCard(o View, width int) cardBlock {
 	default:
 		notice = theme.Render(tr("dashboard.ip.waiting"), theme.Muted, theme.Panel, o.Dim)
 	}
-	refresh := overviewControlButton{id: "ip.refresh", label: components.IconRefresh, enabled: available && !o.Busy}
+	refresh := overviewControlButton{id: "ip.refresh", label: o.Icons.Glyph(components.IconRefresh), enabled: available && !o.Busy}
 	spinning := available && state.loading
 	if spinning {
 		refresh.label = theme.Render(o.probeFrame(), theme.ProxyNodeEmphasizedBlue, theme.Panel, o.Dim)
@@ -89,21 +90,16 @@ func overviewIPDetails(o View, width int) layout.Block {
 	}
 	address := ipField(o, left, family, ip, theme.OverviewAddressColor)
 	location := ipLocation(o, right, info, paired)
-	isp := cmp.Or(layout.Clean(info.ISP), "—")
-	var provider string
-	if paired {
-		provider = layout.Crop(isp, left)
-	} else {
-		provider = layout.Wrap(isp, left)
+	risk := ipField(o, left, tr("dashboard.ip.riskScore"), ipRiskScore(info), theme.Foreground)
+	typeValue := ipType(o, info)
+	displayedType := layout.Crop(typeValue, right)
+	typeField := ipField(o, right, tr("dashboard.ip.type"), displayedType, theme.Foreground)
+	if displayedType != typeValue {
+		ipDetailTooltip(o, &typeField, right, "ip.type", typeValue)
 	}
-	providerField := ipField(o, left, tr("dashboard.ip.isp"), provider, theme.Foreground)
-	if paired && provider != isp {
-		ipDetailTooltip(o, &providerField, left, "ip.isp", isp)
-	}
-	asn := ipField(o, right, tr("dashboard.ip.asn"), layout.Wrap(cmp.Or(layout.Clean(info.ASN), "—"), right), theme.Foreground)
 	if !columns {
 		body := address
-		for _, field := range []layout.Block{location, providerField, asn} {
+		for _, field := range []layout.Block{location, risk, typeField} {
 			body.Blank()
 			body.Append(field)
 		}
@@ -116,11 +112,37 @@ func overviewIPDetails(o View, width int) layout.Block {
 	if len(body.Lines) == 2 {
 		body.Blank()
 	}
-	body.Append(components.Join(gap, providerField, asn))
+	body.Append(components.Join(gap, risk, typeField))
 	for i, hit := range body.Targets {
 		body.Targets[i].Tooltip.AvoidAbove = hit.Y
 	}
 	return body
+}
+
+func ipRiskScore(info netprobe.IPInfo) string {
+	if !info.RiskScoreKnown {
+		return "—"
+	}
+	return strconv.Itoa(info.RiskScore)
+}
+
+func ipType(o View, info netprobe.IPInfo) string {
+	var parts []string
+	if info.ResidentialKnown {
+		if info.Residential {
+			parts = append(parts, o.Locale.T("dashboard.ip.residential"))
+		} else {
+			parts = append(parts, o.Locale.T("dashboard.ip.nonResidential"))
+		}
+	}
+	if info.BroadcastKnown {
+		if info.Broadcast {
+			parts = append(parts, o.Locale.T("dashboard.ip.broadcast"))
+		} else {
+			parts = append(parts, o.Locale.T("dashboard.ip.native"))
+		}
+	}
+	return cmp.Or(strings.Join(parts, " · "), "—")
 }
 
 func ipField(o View, width int, label, value, color string) layout.Block {
@@ -177,24 +199,25 @@ func ipDetailTooltip(o View, field *layout.Block, width int, id, full string) {
 }
 
 func overviewIPHeading(o View, width int, updated string, refresh overviewControlButton) layout.Block {
-	title := overviewHeading(o, o.Locale.T("dashboard.overview.ipInfo"))
+	title := o.Locale.T("dashboard.overview.ipInfo")
 	face := overviewButton(o, refresh, components.ButtonIcon)
 	id := ""
 	if refresh.enabled {
 		id = refresh.id
 	}
-	if updated == "" {
-		return overviewLabelSlot(o, width, title, face, id, true)
-	}
 	stamp := theme.Render(updated, theme.Muted, theme.Panel, o.Dim)
 	right := stamp + face
-	if ansi.StringWidth(right) > width {
-		b := overviewLabelSlot(o, width, title, face, id, true)
-		b.Append(overviewTextBlock([]string{stamp}, width))
+	if updated == "" || ansi.StringWidth(right) > width {
+		label := overviewActionTitle(o, width, components.CardIP, title, face)
+		b := overviewLabelSlot(o, width, label, face, id, true)
+		if updated != "" {
+			b.Append(overviewTextBlock([]string{stamp}, width))
+		}
 		return b
 	}
 	// Right-align the timestamp and refresh as a group, but only the button is clickable.
-	b := overviewLabelSlot(o, width, title, right, "", true)
+	label := overviewActionTitle(o, width, components.CardIP, title, right)
+	b := overviewLabelSlot(o, width, label, right, "", true)
 	if refresh.enabled {
 		w := ansi.StringWidth(face)
 		b.Targets = append(b.Targets, layout.Region{ID: id, X: width - w, Y: len(b.Lines) - 1, W: w, H: 1})

@@ -27,6 +27,7 @@ type Model struct {
 }
 
 type View struct {
+	Icons          components.Icons
 	PointerFocus   components.PointerFocus
 	Shape          components.Shape
 	PlainSwitches  bool
@@ -85,7 +86,9 @@ func (o View) network() networkview.View {
 }
 
 func (o View) coreStatus() (components.StatusControl, string) {
-	return corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+	control, code := corestatus.Control(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
+	control.Icons = o.Icons
+	return control, code
 }
 
 func (o View) emptyState(width, height int, state components.EmptyStateOptions) layout.Block {

@@ -109,7 +109,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 						}
 					}
 					owners := maps.Clone(commonOwners)
-					capacity := WebsiteCapacity(overviewInnerWidth(cards["overview.card.dashboard.website.title"].W))
+					capacity := WebsiteCapacity(overviewInnerWidth(cards["overview.card.dashboard.website.title"].W), o.Icons)
 					for _, site := range o.websites[:min(capacity, len(o.websites))] {
 						owners[WebsiteDragID(site)] = "dashboard.website.title"
 						owners[WebsiteActionID(site)] = "dashboard.website.title"
@@ -222,7 +222,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		if network, sites, ip := layout.Cards[2].H, layout.Cards[4].H, layout.Cards[5].H; network != 9 || sites != 9 || ip != 5 {
 			t.Fatalf("single-column heights: network %d, websites %d, waiting IP %d", network, sites, ip)
 		}
-		for len(o.websites) <= WebsiteCapacity(overviewInnerWidth(89)) {
+		for len(o.websites) <= WebsiteCapacity(overviewInnerWidth(89), o.Icons) {
 			i := len(o.websites)
 			o.websites = append(o.websites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://example.test/%d", i)})
 		}
@@ -328,20 +328,17 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 				if y < 0 {
 					t.Fatal("missing TUN row")
 				}
-				label := o.Locale.T(tc.label)
-				if tc.pending {
-					label = "◌ " + label
-				}
 				control, _ := o.Switch("tun.toggle")
-				track := components.Switch{On: tc.policy, Disabled: !control.Enabled()}
+				track := components.Switch{On: tc.policy, Disabled: !control.Enabled(), Pending: control.Pending}
 				slider := strings.TrimRight(ansi.Strip(track.View(o.switchOptions("tun.toggle", ""))), " ")
 				line := strings.TrimRight(ansi.Strip(card.Lines[y]), " ")
 				if !strings.HasSuffix(line, slider) {
 					t.Fatalf("expected a TUN switch on every row: %q", line)
 				}
-				line = strings.TrimSuffix(line, slider)
-				if got := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), o.network().TUNLabel())); got != label {
-					t.Fatalf("want one TUN observation %q, got %q", label, got)
+				prefix := strings.TrimSpace(strings.TrimSuffix(line, slider))
+				statusShown := strings.Contains(prefix, o.Locale.T(tc.label))
+				if !strings.Contains(prefix, o.network().TUNLabel()) || statusShown != tc.pending {
+					t.Fatalf("network row leaked the state text %q: %q", o.Locale.T(tc.label), prefix)
 				}
 
 				if tc.label == "tun.notApplied" {

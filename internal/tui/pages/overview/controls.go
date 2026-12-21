@@ -31,28 +31,29 @@ func overviewButton(o View, button overviewControlButton, kind components.Button
 	return components.Button(button.label, options)
 }
 
-// A navigation heading is one keyboard stop. Only the title and chevron
-// change emphasis, even when other controls share the line.
-const headingLinkSpace = 3 // two spaces and a chevron
+const headingLinkSpace = 3 // Chevron with one clickable cell on either side.
 
 func overviewLinkHeading(o View, width int, title, detail, id string) layout.Block {
+	label := overviewHeading(o, title) + detail
 	if id == "" {
-		return overviewTextBlock([]string{overviewHeading(o, title) + detail}, width)
+		return overviewTextBlock([]string{label}, width)
 	}
-	color, arrowColor, arrow := theme.Foreground, theme.Accent, "›"
+	hit := layout.Region{ID: id, W: min(headingLinkSpace, width), H: 1}
+	hit.X = width - hit.W
 	focused, hovered := o.PointerFocus.Keyboard(o.Focus) == id, o.Hover == id
+	arrow := o.Icons.CardLink((o.Monochrome || o.PlainButtons) && (focused || hovered))
+	color := theme.Accent
 	if focused {
-		color, arrowColor = theme.Focus, theme.Focus
+		color = theme.Focus
+		arrow = lipgloss.NewStyle().Underline(true).Render(arrow)
 	} else if hovered {
-		color, arrowColor = theme.Accent, theme.ButtonAccentHoverForeground
+		color = theme.ButtonAccentHoverForeground
 	}
-	if o.Monochrome && (focused || hovered) {
-		arrow = "❯"
+	if hit.W == headingLinkSpace {
+		arrow = " " + arrow
 	}
-	label := lipgloss.NewStyle().Bold(true).Underline(focused).Render(title)
-	line := theme.Render(label, color, theme.Panel, o.Dim) + detail
-	line = layout.Pad(line, width-1) + theme.Render(arrow, arrowColor, theme.Panel, o.Dim)
-	return layout.Block{Lines: []string{line}, Targets: []layout.Region{{ID: id, W: width, H: 1}}}
+	line := layout.Pad(label, hit.X) + theme.Render(layout.Pad(arrow, hit.W), color, theme.Panel, o.Dim)
+	return layout.Block{Lines: []string{line}, Targets: []layout.Region{hit}}
 }
 
 func overviewLabelSlot(o View, width int, label, face, id string, rightAlignWrapped bool) layout.Block {
@@ -89,6 +90,15 @@ func (o View) overviewPairedBodyHeight(heading layout.Block) int {
 
 func overviewHeading(o View, title string) string {
 	return theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.Foreground, theme.Panel, o.Dim)
+}
+
+// Match overviewLabelSlot's two-cell gap. A heading may use the full line
+// only when the trailing controls already need their own row.
+func overviewActionTitle(o View, width int, icon components.CardIcon, title, right string) string {
+	if room := width - ansi.StringWidth(right) - 2; ansi.StringWidth(title) <= room {
+		width = room
+	}
+	return overviewHeading(o, o.Icons.CardTitle(icon, title, width))
 }
 
 func overviewEmptyPanel(o View, width int, heading, notice layout.Block, minBodyHeight int) cardBlock {

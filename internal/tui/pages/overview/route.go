@@ -45,7 +45,7 @@ func (o View) MemberGroup() (controller.Group, bool) {
 }
 
 func (o View) routePicker(id, name, tip string, width int, bold bool) (string, layout.Region) {
-	picker := components.Select{Value: name, Layout: components.SelectInline}
+	picker := components.Select{Icons: o.Icons, Value: name, Layout: components.SelectInline}
 	opts := o.buttonOptions(id, components.ButtonText, theme.Panel)
 	opts.Compact, opts.Bold, opts.Disabled = id == RouteMemberID, bold, o.Busy
 	face, hit := picker.Render(id, opts, o.OpenSelect == id, width)
