@@ -51,7 +51,7 @@ python3 scripts/overview-pty.py --lang zh-Hans --profile truecolor --scenario ru
 
 用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，依次模拟启动被拒和重试成功，检查错误提示和成功通知的显示时间。改用 `--scenario tun-notices` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景使用模拟授权，不执行 sudo 或修改路由。
 
-「站点延迟」的四个场景覆盖默认四站的两行两列布局、闪电按钮的悬停与聚焦提示、单站和批量测试、超时与失败、增删改、拖动排序和「全部站点」列表。另用 `ip-route` 检查切换路由后仅显示最新的出口 IP、长 IPv6 换行及归属地和服务商的完整提示。默认检查中英文、真彩、256 色和无色终端，使用内存后端模拟响应。结果截图包含 160×45、120×32、80×24 和 40×16。
+「站点延迟」的四个场景覆盖默认四站的两行两列布局、闪电按钮的悬停与聚焦提示、单站和批量测试、超时与失败、增删改、拖动排序和「全部站点」列表。另用 `ip-route` 检查切换路由后仅显示最新的出口 IP、长 IPv6 换行及归属地、风险系数和 IP 类型。默认检查中英文、真彩、256 色和无色终端，使用内存后端模拟响应。结果截图包含 160×45、120×32、80×24 和 40×16。
 
 ```sh
 python3 scripts/overview-pty.py --scenario websites --scenario manage-websites \
@@ -65,9 +65,9 @@ python3 scripts/traffic-pty.py --lang zh-Hans --profile truecolor \
   --scenario steady --scenario waiting --scenario zero --scenario gap --scenario restart
 ```
 
-首装夹具在真实 PTY 中运行 TUI，内核、下载、订阅和服务操作由内存后端模拟。以下命令覆盖昼夜切换、点击小猫、文件详情、下载中断、导入及首次启动重试。去掉 `--theme light` 可检查深色主题。默认尺寸为 160×45、120×32、80×24、60×20 和 120×18。彩色终端的 `phases` 场景会将 160×45 放大到 239×54 再缩回，检查全屏开场、面板边距、点击位置和切换到 GeoData 后的构图。脚本会等安装卡片和底栏就位后再操作。可单独指定 `--size 239x54` 检查整个安装过程。
+首装夹具在真实 PTY 中运行 TUI，内核、下载、订阅和服务操作由内存后端模拟。以下命令覆盖昼夜切换、点击小猫、文件详情、下载中断、导入及首次启动重试。去掉 `--theme light` 可检查深色主题。彩色终端的 `phases` 场景在 160×45 和 120×32 检查悬浮卡片四周的湖面，在 80×24、60×20 和 120×18 检查通栏布局。脚本会等安装卡片和底栏就位后再操作，将 160×45 放大到 239×54、缩小到 80×24 再恢复原尺寸，检查点击位置以及下载、GeoData 和安装结果的卡片位置。可单独指定 `--size 239x54` 检查整个安装过程。
 
-`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-lake` 显示卡片升起前的完整湖景（若 PTY 捕获到开场），`-initial` 显示就位后的卡片，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。
+`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-lake` 显示卡片升起前的完整湖景（若 PTY 捕获到开场），`-initial` 显示就位后的卡片，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。`-result` 显示仍在首装页的安装结果，`-success` 显示返回概览后的界面。
 
 ```sh
 mkdir -p .test-artifacts/onboarding
@@ -77,13 +77,18 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
   --scenario phases --scenario resume --scenario import --scenario start-retry
 ```
 
-跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --icons-only` 检查默认基础样式、预览取消与保存、预览和侧栏的两格间距、说明图标前的一格间距、说明图标两格都只显示提示且不触发整行设置、切回基础样式，以及切换图标时不发起字形查询。输出图标截图时用 `--png --font` 指定 Nerd Font Mono 的实际字体文件。截图按伪终端的字符和颜色重绘，图标在不同终端的实际大小需在本地预览。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
 
 ```sh
 python3 scripts/empty-states-pty.py --profile truecolor
 python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
 python3 scripts/settings-pty.py --profile truecolor --tabs-only
+python3 scripts/settings-pty.py --icons-only
+# 用实际 Nerd Font 输出图标截图并人工确认没有空方块
+python3 scripts/settings-pty.py --icons-only --png \
+  --font "$HOME/Library/Fonts/JetBrainsMonoNerdFontMono-Regular.ttf" \
+  --output .test-artifacts/icon-review
 ```
 
 macOS 和 Linux 均可检查产品启动时的终端配色。
@@ -160,11 +165,11 @@ Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu �
 
 ```sh
 # 英文提示
-curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh
+curl -fsSL https://lazyclash.github.io/install.sh | sh
 # 中文提示
-curl -fsSL https://nelvko.github.io/lazyclash/zh/install.sh | sh
+curl -fsSL https://lazyclash.github.io/zh/install.sh | sh
 # 指定版本时改用以下命令
-# curl -fsSL https://nelvko.github.io/lazyclash/install.sh | sh -s -- v0.1.0
+# curl -fsSL https://lazyclash.github.io/install.sh | sh -s -- v0.1.0
 ```
 
 用 `python3 -m unittest discover -s scripts -p test_install.py` 在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。检查发行包下载时的进度条、速度、用时和预计剩余时间。换源后重新采样，续传只估算剩余字节。检查超过一小时的显示、未知总大小及连续 5 秒未收到数据时的占位符，完成时应移除预计时间。彩色终端中已下载部分为绿色，剩余部分为灰色，下载速度的数值和单位均为青色，预计剩余时间的数值为黄色。百分比、文件大小、标签、已用时间和占位符保持原色。检查 UTF-8 终端的部分填充和下载完成时的全绿进度条，确认响应未提供文件大小时仍显示已下载量和速度。直连 GitHub 时，将发行包限速到 128 KiB/s 以下并保持 8 秒，检查平均速度、分行列出的下载源和默认选项。在支持光标定位的终端分别检查 80×24、60×24 和 40×8。确认换源菜单只有 5 行，黄色标出低速提示，青色标出编号与输入位置。设置 `NO_COLOR=1` 后，进度仍应刷新，进度条和提示均无颜色。确认进度条或百分比在选项上方，输入编号后等待进度刷新，数字和光标仍在最后一行。直接回车或下载完成后，菜单应自动收起。忽略提示时下载应继续，按回车换源后只请求同一版本发行包的剩余字节。检查 `206` 响应的 `Content-Range` 与已下载位置和文件总大小一致，续传再次中断后使用新的偏移量。服务器忽略范围请求、返回 `416` 或分段不匹配时，应提示并从头下载。重新下载再次失败时，检查下次运行从两次下载中较大的有效偏移量继续。拼接后的文件必须通过原有 SHA256 校验。已选加速站或下载进度达到 90% 时不应出现低速提示。分别在英文和中文系统中验证两个入口的默认语言，检查 `--lang zh-Hans` 与 `--lang en` 覆盖入口的默认语言，提示语言一直延续到发行包内的安装脚本。自动化运行可传 `--non-interactive` 禁止询问和动态进度。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.1.0`，只选择可信站点。核对中英文首页和快速开始页复制的加速命令与 README 中的单行命令一致，通过 gh-proxy.org 下载默认分支的安装脚本，并通过 `--mirror https://gh-proxy.org/` 下载发行包。默认命令仍从官网下载脚本。
@@ -279,7 +284,7 @@ sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --evidence /
 
 ## 结果和证据
 
-经统一记录器运行的测试将最近一次摘要写入 `.test-artifacts/managed/summaries/`。失败材料保存在 `.test-artifacts/managed/failures/`，共用 2 GB 预算。支持截图的 PTY 脚本可加 `--png --keep-artifacts --output 目录` 导出画面。向他人分享前应检查订阅地址、API 密钥和原始配置是否已脱敏。
+经统一记录器运行的测试将最近一次摘要写入 `.test-artifacts/managed/summaries/`。失败材料保存在 `.test-artifacts/managed/failures/`，共用 2 GB 预算。支持截图的 PTY 脚本可加 `--png --keep-artifacts --output 目录` 导出画面。顶层导出目录自动保留 7 天，并共用 2 GB 预算。需要长期保留的导出目录可在目录根部放置 `.keep` 文件。也可以运行 `make clean-test-artifacts` 立即执行同一套清理。`scripts/project-go` 会在最后一个并发构建退出后将项目 Go 缓存限制在 2 GB 左右。向他人分享前应检查订阅地址、API 密钥和原始配置是否已脱敏。
 
 2026 年 12 月 18 日，Debian 12/arm64 通过 Linux 测试、真实终端、系统安装、交互式 Shell 和 systemd 双实例验收。Debian 与 Alpine 3.22/arm64 均通过真实 Mihomo 的用户和整机 TUN 验收。Alpine 使用内置监护进程，管理员预装了相同构建的辅助程序。
 
