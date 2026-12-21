@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://lazyclash.pages.dev/zh/">
+  <a href="https://lazyclash.pages.dev/">
     <img src="docs/images/logo.svg" width="200" alt="lazyclash">
   </a>
 </p>
@@ -10,19 +10,19 @@
 </p>
 
 <p align="center">
-  <a href="https://lazyclash.pages.dev/zh/#demo">在线体验</a> ·
-  <a href="https://lazyclash.pages.dev/zh/guide/start/">快速开始</a> ·
-  <a href="README.md">English</a>
+  <a href="https://lazyclash.pages.dev/#demo">在线体验</a> ·
+  <a href="https://lazyclash.pages.dev/guide/start/">快速开始</a> ·
+  <a href="README.en.md">English</a>
 </p>
 
-[![终端窗口中的 lazyclash 概览，点击进入官网交互演示](.github/assets/terminal-zh-CN.png)](https://lazyclash.pages.dev/zh/#demo)
+[![终端窗口中的 lazyclash 概览，点击进入官网交互演示](.github/assets/terminal-zh-CN.png)](https://lazyclash.pages.dev/#demo)
 
 ## 在线安装
 
 支持 Linux（amd64 和 arm64）。
 
 ```sh
-curl -fsSL https://lazyclash.pages.dev/zh/install.sh | sh
+curl -fsSL https://lazyclash.pages.dev/install.sh | sh
 ```
 
 ## 加速安装

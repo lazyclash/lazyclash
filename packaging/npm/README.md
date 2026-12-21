@@ -19,4 +19,4 @@ On first launch, follow the prompts to install the core and import your subscrip
 Update with `npm install -g lazyclash@latest`. Remove the client with `npm uninstall -g lazyclash`.
 Removing the client preserves your data.
 
-[Get started](https://lazyclash.github.io/guide/start/) · [快速开始](https://lazyclash.github.io/zh/guide/start/)
+[Get started](https://lazyclash.pages.dev/en/guide/start/) · [快速开始](https://lazyclash.pages.dev/guide/start/)

@@ -5,30 +5,30 @@
 </p>
 
 <p align="center">
-  <strong>A terminal client for <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a></strong><br>
-  Bring a familiar <strong>GUI</strong> experience to your terminal.
+  <strong>终端里的 <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a> 客户端</strong><br>
+  将熟悉的 <strong>GUI</strong> 操作体验带入终端。
 </p>
 
 <p align="center">
-  <a href="https://lazyclash.pages.dev/#demo">Try the demo</a> ·
-  <a href="https://lazyclash.pages.dev/guide/start/">Get started</a> ·
-  <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://lazyclash.pages.dev/#demo">在线体验</a> ·
+  <a href="https://lazyclash.pages.dev/guide/start/">快速开始</a> ·
+  <a href="README.en.md">English</a>
 </p>
 
-[![lazyclash running in a terminal window — open the interactive demo](.github/assets/terminal-en.png)](https://lazyclash.pages.dev/#demo)
+[![终端窗口中的 lazyclash 概览，点击进入官网交互演示](.github/assets/terminal-zh-CN.png)](https://lazyclash.pages.dev/#demo)
 
-## Online installation
+## 在线安装
 
-Supports Linux on amd64 and arm64.
+支持 Linux（amd64 和 arm64）。
 
 ```sh
 curl -fsSL https://lazyclash.pages.dev/install.sh | sh
 ```
 
-## Accelerated installation
+## 加速安装
 
 ```sh
-curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/lazyclash/lazyclash.github.io/HEAD/scripts/install.sh | sh -s -- --lang en --mirror https://gh-proxy.org/
+curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/lazyclash/lazyclash.github.io/HEAD/scripts/install.sh | sh -s -- --lang zh-Hans --mirror https://gh-proxy.org/
 ```
 
-After installation, run `lazyclash`. If your shell can't find the command, run `~/.local/bin/lazyclash`.
+安装完成后运行 `lazyclash`。若提示找不到命令，请运行 `~/.local/bin/lazyclash`。
