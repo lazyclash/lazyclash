@@ -8,13 +8,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 func TestStartPageEntersSelectedPage(t *testing.T) {
-	for i, page := range preferences.StartPages() {
+	for i, page := range prefs.StartPages() {
 		t.Run(page, func(t *testing.T) {
-			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{StartPage: page}}
+			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: prefs.Values{StartPage: page}}
 			m := newTestModel(t.Context(), b, "en")
 			directionCleanup(t, &m)
 			if m.page != page {
@@ -38,7 +38,7 @@ func TestStartPageEntersSelectedPage(t *testing.T) {
 func TestStartPageRespectsNavigationDuringInitialSnapshot(t *testing.T) {
 	for _, target := range []struct{ key, page string }{{"1", "overview"}, {"7", "settings"}} {
 		t.Run(target.page, func(t *testing.T) {
-			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{StartPage: "rules"}}
+			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: prefs.Values{StartPage: "rules"}}
 			m := newTestModel(t.Context(), b, "en")
 			directionCleanup(t, &m)
 			initial := m.snapshotCmd(m.id, m.opCtx, true)()
@@ -52,15 +52,15 @@ func TestStartPageRespectsNavigationDuringInitialSnapshot(t *testing.T) {
 }
 
 func TestStartPageBeforeInstallKeepsGuideOnOverview(t *testing.T) {
-	b := &fakeBackend{prefs: preferences.Values{StartPage: "profiles"}}
+	b := &fakeBackend{prefs: prefs.Values{StartPage: "profiles"}}
 	m := newTestModel(t.Context(), b, "en")
 	directionCleanup(t, &m)
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	if m.page != "profiles" || m.focus != "profiles.install" || m.wizard.inline || m.busy {
+	if m.page != "profiles" || m.focus != "profiles.install" || m.wizard.Inline || m.busy {
 		t.Fatalf("start before install: page=%s focus=%s job=%s", m.page, m.focus, m.job)
 	}
 	m, _ = update(m, key("1"))
-	if m.page != "overview" || !m.wizard.inline {
+	if m.page != "overview" || !m.wizard.Inline {
 		t.Fatal("returning to Overview did not show the installation guide")
 	}
 }
@@ -68,13 +68,13 @@ func TestStartPageBeforeInstallKeepsGuideOnOverview(t *testing.T) {
 func TestStartPageUnreadablePreferenceFallsBackToOverview(t *testing.T) {
 	b := &fakeBackend{
 		snapshot: settingsTestSnapshot(),
-		prefs:    preferences.Values{StartPage: "logs"},
+		prefs:    prefs.Values{StartPage: "logs"},
 		prefsErr: errors.New("unreadable preferences"),
 	}
 	m := newTestModel(t.Context(), b, "en")
 	directionCleanup(t, &m)
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	if m.page != preferences.StartPageOverview || !strings.Contains(m.failure, b.prefsErr.Error()) {
+	if m.page != prefs.StartPageOverview || !strings.Contains(m.failure, b.prefsErr.Error()) {
 		t.Fatalf("page=%s, failure=%q", m.page, m.failure)
 	}
 }

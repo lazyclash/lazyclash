@@ -8,17 +8,17 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) profileDragAvailable() bool {
-	return m.profileMenuAvailable() && !m.menu.IsOpen() && !m.notification.panel.open && !m.providersOpen
+	return m.profileMenuAvailable() && !m.menu.IsOpen() && !m.notification.Panel.Open && !m.providersOpen
 }
 
 func (m *Model) cancelProfileDrag() {
-	m.profilesUI.Drag = profilepage.Drag{}
+	m.profilesUI.Drag = profiles.Drag{}
 	if strings.HasPrefix(m.hover, "profile.") {
 		m.hover = ""
 	}
@@ -45,16 +45,16 @@ func (m *Model) profileDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 	hit := m.dragHit(p.X, p.Y)
 	point := image.Pt(p.X, p.Y)
 	if press {
-		if strings.HasPrefix(hit.ID, profilepage.DropPrefix) {
+		if strings.HasPrefix(hit.ID, profiles.DropPrefix) {
 			return true, nil
 		}
 		names := profileview.IDs(m.snapshot.Profiles)
-		grip := strings.HasPrefix(hit.ID, profilepage.GripPrefix)
-		prefix := profilepage.DragPrefix
+		grip := strings.HasPrefix(hit.ID, profiles.GripPrefix)
+		prefix := profiles.DragPrefix
 		if grip {
-			prefix = profilepage.GripPrefix
+			prefix = profiles.GripPrefix
 		}
-		from, ok := profilepage.ActionIndex(hit.ID, prefix, len(names))
+		from, ok := profiles.ActionIndex(hit.ID, prefix, len(names))
 		if !ok || len(names) < 2 {
 			return false, nil
 		}
@@ -62,15 +62,15 @@ func (m *Model) profileDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 		if m.revealCardFragment(id) {
 			return true, nil
 		}
-		*d = profilepage.Drag{Order: names, From: from, To: from, Press: point,
+		*d = profiles.Drag{Order: names, From: from, To: from, Press: point,
 			Grip: grip, SourceFocused: m.pagePointer.Keyboard(m.focus) == id}
 		m.tooltip.dismiss()
 		m.profilesUI.Blur()
-		m.pagePointer = components.PointerFocus(id)
+		m.pagePointer = widget.PointerFocus(id)
 		m.focus, m.hover = id, ""
 		return true, nil
 	}
-	d.To = profilepage.DropIndex(hit.ID, len(d.Order))
+	d.To = profiles.DropIndex(hit.ID, len(d.Order))
 	d.Moved = d.Moved || point != d.Press
 	if !release {
 		return true, nil

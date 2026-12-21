@@ -8,14 +8,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 )
 
-func editableYAMLFixture(t *testing.T, inline bool) (Model, func(Model) *yamlEditor, string, string, string) {
+func editableYAMLFixture(t *testing.T, inline bool) (Model, func(Model) *document.Editor, string, string, string) {
 	t.Helper()
 	if inline {
 		m := inlineProfileEditorFixture(t, "mode: rule\n")
 		m, _ = update(m, tea.WindowSizeMsg{Width: 154, Height: 42})
-		return m, func(m Model) *yamlEditor { return m.profileDialogs.editor.inline.area }, profileEditorText, profileEditorCancel, profileEditorSave
+		return m, func(m Model) *document.Editor { return m.profileDialogs.editor.inline.area }, profileEditorText, profileEditorCancel, profileEditorSave
 	}
 	m, backend := customizationFixtureModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 154, Height: 42})
@@ -29,7 +30,7 @@ func editableYAMLFixture(t *testing.T, inline bool) (Model, func(Model) *yamlEdi
 	if backend.saveCount != 0 {
 		t.Fatal("opening YAML saved the draft")
 	}
-	return m, func(m Model) *yamlEditor { return &m.profileDialogs.customization.incremental.yaml }, incrementalYAMLText, customBack, customSave
+	return m, func(m Model) *document.Editor { return &m.profileDialogs.customization.incremental.yaml }, incrementalYAMLText, customBack, customSave
 }
 
 func TestEditableYAMLZoomPreservesTheDraftAndRestoresAtNarrowWidth(t *testing.T) {
@@ -258,9 +259,9 @@ func TestEditableYAMLFormatSilentlyKeepsValidYAMLWhenFormattingIsUnsafe(t *testi
 		inline            bool
 	}{
 		{"inline unsafe", unsafe, "", true},
-		{"inline invalid", invalid, yamlEditorFormatInvalid, true},
+		{"inline invalid", invalid, document.FormatInvalid, true},
 		{"incremental unsafe", unsafe, "", false},
-		{"incremental invalid", invalid, yamlEditorFormatInvalid, false},
+		{"incremental invalid", invalid, document.FormatInvalid, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, editor, _, _, _ := editableYAMLFixture(t, tc.inline)
@@ -268,9 +269,9 @@ func TestEditableYAMLFormatSilentlyKeepsValidYAMLWhenFormattingIsUnsafe(t *testi
 			m, _ = update(m, tea.PasteMsg{Content: tc.input})
 			draft := editor(m)
 			draft.SelectAll()
-			before := draft.selection()
+			before := draft.SelectionState()
 			m, cmd := click(m, findTarget(t, m, yamlToolFormat))
-			if cmd != nil || m.busy || editor(m).Value() != tc.input || editor(m).selection() != before {
+			if cmd != nil || m.busy || editor(m).Value() != tc.input || editor(m).SelectionState() != before {
 				t.Fatalf("refused format touched the draft, caret or selection, or started an operation: %q", editor(m).Value())
 			}
 			expected := ""

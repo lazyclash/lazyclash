@@ -8,12 +8,12 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 func TestInstallSceneModalBackdrop(t *testing.T) {
 	const w, h = 133, 36
-	for _, mode := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, mode := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(mode+"/"+profile.String(), func(t *testing.T) {
 				m := freshInstall(t, w, h)
@@ -24,7 +24,7 @@ func TestInstallSceneModalBackdrop(t *testing.T) {
 				before := uv.NewScreenBuffer(w, h)
 				uv.NewStyledString(m.View().Content).Draw(before, before.Bounds())
 
-				m.openNetwork()
+				m.openDownloads()
 				m.layout()
 				if m.inputLayer() != layerWizard || m.targetVisible(installCat) || m.targetVisible(button.ID) {
 					t.Fatal("dialog left background controls active")
@@ -101,7 +101,7 @@ func TestInstallSceneResizeWhilePaused(t *testing.T) {
 	m := freshInstall(t, 133, 36)
 	m = arrivalAt(m, m.arrival.duration())
 	m, _ = update(m, key("Z"))
-	m.openNetwork()
+	m.openDownloads()
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 	if m.scene.armed || m.scene.cache == nil || m.scene.cache.options.Width != 160 || m.scene.pet == 0 {
 		t.Fatal("resize did not repaint the paused scene at the new size")

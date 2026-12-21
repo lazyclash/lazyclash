@@ -1,6 +1,6 @@
 # TUI Switch 组件
 
-[Switch](../internal/tui/components/switch.go) 处理二值选择和滑块绘制。[StatusControl](../internal/tui/components/status_control.go) 提供状态文案、颜色及切换意图。内核卡用 `StatusFace()` 显示只读状态，「启动」或「停止」按钮复用同一份切换意图。
+[Switch](../internal/tui/widget/switch.go) 处理二值选择和滑块绘制。[StatusControl](../internal/tui/widget/status_control.go) 提供状态文案、颜色及切换意图。内核卡用 `StatusFace()` 显示只读状态，「启动」或「停止」按钮复用同一份切换意图。
 
 概览的「代理设置」卡按终端代理、系统代理和 TUN 分三行。每行最右侧的开关负责启停。不可操作时保留灰色滑块，已知开启时靠右，其余靠左，键盘和鼠标跳过该控件。提交期间锁定输入，滑块保留上次确认的位置。等待 Shell 生效时可再次切换以撤销请求。TUN 需要授权或确认时仍会先显示确认框。首次需要加载集成时可直接复制激活命令并退出。点击「代理设置」标题栏可进入设置页，重新复制命令、编辑绕过列表或处理冲突。
 
@@ -50,7 +50,7 @@ LAZYCLASH_SWITCH_STYLE=capsule lazyclash
 
 真彩色和 256 色终端中的开关用 180 毫秒滑过 2 格。胶囊滑块保持圆形，轨道、焦点和点击范围在整个动画中固定。
 
-- 支持图形时，[Bubble Tea](https://pkg.go.dev/charm.land/bubbletea/v2@v2.3.0#ImageSupportMsg) 提供协议和字符格的像素尺寸。[图形滑块](../internal/tui/components/switch_image.go)取两列宽与一行高中的较小值作固定直径。圆心按动画进度在像素坐标上连续移动，保留小数部分，边缘按像素覆盖比例平滑绘制。例如每列宽 15 像素时，圆心从第 15 像素处移到第 45 像素处。静止和滑动时使用同一套绘制方式。
+- 支持图形时，[Bubble Tea](https://pkg.go.dev/charm.land/bubbletea/v2@v2.3.0#ImageSupportMsg) 提供协议和字符格的像素尺寸。[图形滑块](../internal/tui/widget/switch_image.go)取两列宽与一行高中的较小值作固定直径。圆心按动画进度在像素坐标上连续移动，保留小数部分，边缘按像素覆盖比例平滑绘制。例如每列宽 15 像素时，圆心从第 15 像素处移到第 45 像素处。静止和滑动时使用同一套绘制方式。
 - 纯文本终端中，两个 Powerline 半圆始终相邻，圆点整格移动，共 3 个位置。真彩色下，轨道和滑块的配色随动画进度分 32 步渐变，256 色下使用预选色阶。
 
 [图形能力探测](../internal/tui/switch_image.go)独立于半圆字形查询。Kitty 图形协议使用随文本更新的占位符。iTerm2 和 Sixel 需要终端确认支持同步输出，避免先擦除再绘制造成闪动。Sixel 还要求行高是 6 像素的整数倍，并避开屏幕末行。终端没有答复图形查询、使用 tmux、screen 或 Zellij、控件被部分遮挡时保留文字版。缺少半圆时，图形下方的文字沿用所在行的背景色，避免方形底色透过透明圆角。
@@ -100,7 +100,7 @@ face := control.View(SwitchOptions{Surface: panel, Focused: focused})
 ## 验证
 
 ```sh
-./scripts/project-go test ./internal/tui ./internal/tui/components ./internal/tui/theme -run 'Test(StatusControl|Switch|SettingsSwitch|OverviewCoreToggle|KeyHints)' -count=1
+./scripts/project-go test ./internal/tui ./internal/tui/widget ./internal/tui/theme -run 'Test(StatusControl|Switch|SettingsSwitch|OverviewCoreToggle|KeyHints)' -count=1
 python3 scripts/switch-pty.py --keep-artifacts --output .test-artifacts/switch/pty --png
 python3 scripts/settings-pty.py --switches-only --keep-artifacts --output .test-artifacts/switch/settings --png
 ```

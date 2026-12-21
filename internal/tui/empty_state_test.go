@@ -11,7 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
@@ -37,7 +37,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 					t.Fatalf("initial read exposed an installation state:\n%s", body)
 				}
 				m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-				m.notification.items = nil
+				m.notification.Items = nil
 				if page == "settings" {
 					m.focus = "settings.startPage"
 					m.revealContentFocus()
@@ -48,7 +48,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 					}
 					m, _ = update(m, special(tea.KeyEscape))
 					m.newJob("save-start-page")
-					m, _ = update(m, startPageSavedMsg{id: m.id, page: "settings"})
+					m, _ = update(m, choiceSavedMsg{id: m.id, choice: startPageChoice, value: "settings"})
 				}
 				if body := content(); !strings.Contains(body, reason) || !strings.Contains(body, m.tr("dashboard.snapshot.failed")) {
 					t.Fatalf("snapshot diagnosis lost after page interaction:\n%s", body)
@@ -87,7 +87,7 @@ func TestEmptyStateCentersTextAndItsActionTogether(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{100, 30}, {76, 16}, {36, 6}, {20, 3}} {
 			m := Model{locale: i18n.New(language), focus: "fixture.retry"}
-			b := m.emptyState(size[0], size[1], components.EmptyStateOptions{
+			b := m.emptyState(size[0], size[1], widget.EmptyStateOptions{
 				Title: m.tr("empty.read_failed"), Detail: "fixture: 中文诊断",
 				ActionID: "fixture.retry", ActionLabel: m.tr("empty.retry"), Error: true,
 			})
@@ -129,7 +129,7 @@ func TestEmptyStateCentersTextAndItsActionTogether(t *testing.T) {
 func TestEmptyStateKeepsRecoveryVisibleInShortViewports(t *testing.T) {
 	m := Model{locale: i18n.New(i18n.English)}
 	for _, height := range []int{1, 2, 3, 4} {
-		b := m.emptyState(24, height, components.EmptyStateOptions{
+		b := m.emptyState(24, height, widget.EmptyStateOptions{
 			Title: "Could not read data", Detail: strings.Repeat("long diagnostic ", 40),
 			ActionID: "retry", ActionLabel: "Retry",
 		})
@@ -138,7 +138,7 @@ func TestEmptyStateKeepsRecoveryVisibleInShortViewports(t *testing.T) {
 		}
 	}
 	m.busy = true
-	if b := m.emptyState(30, 10, components.EmptyStateOptions{Title: "Unavailable", ActionID: "retry", ActionLabel: "Retry"}); len(b.Targets) != 0 {
+	if b := m.emptyState(30, 10, widget.EmptyStateOptions{Title: "Unavailable", ActionID: "retry", ActionLabel: "Retry"}); len(b.Targets) != 0 {
 		t.Fatal("busy empty state exposed an enabled action")
 	}
 }
@@ -149,7 +149,7 @@ func TestInitialSnapshotFailureIsNotAnEmptyOrLoadingLivePage(t *testing.T) {
 			b := &fakeBackend{snapshotErr: errors.New("fixture initial state read failed")}
 			m := ready(b)
 			m.locale, m.page, m.width, m.height = i18n.New(language), page, 80, 24
-			m.notification.items = nil
+			m.notification.Items = nil
 			m.layout()
 			if !strings.Contains(ansi.Strip(m.screen), m.tr("empty.read_failed")) || !hasAction(m.targets, "snapshot.retry") {
 				t.Fatalf("%s %s hid an initial read failure:\n%s", language, page, ansi.Strip(m.screen))

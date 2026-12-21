@@ -6,30 +6,30 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestTerminalIssuesSeparateOverviewFromReason(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
-		v := View{Locale: i18n.New(lang)}
+		v := State{Locale: i18n.New(lang)}
 		v.Snapshot.Installed, v.Snapshot.Service.Active = true, true
 		for _, tc := range []struct {
-			shell            shellintegration.Status
+			shell            shellproxy.Status
 			port             app.TerminalPortIssue
 			overview, reason string
 		}{
-			{shellintegration.Status{State: "conflict", Diagnostic: fs.ErrPermission}, 0, "dashboard.network.error", "settings.network.fileDenied"},
-			{shellintegration.Status{State: "conflict", Diagnostic: diagnostic.New("diagnostic.shell.referenceConflict", "check the existing lazyclash startup reference in %s for edits or duplicates, then retry", "rc")}, 0, "dashboard.network.error", "settings.network.hookConflict"},
-			{shellintegration.Status{State: "error", HookConfirmed: true}, 0, "dashboard.network.error", "settings.network.syncFailed"},
-			{shellintegration.Status{State: "error"}, 0, "dashboard.status.unknown", "settings.network.syncUnknown"},
-			{shellintegration.Status{State: "unsupported"}, app.TerminalPortDisabled, "dashboard.status.unavailable", "settings.network.portDisabled"},
-			{shellintegration.Status{State: "unsupported"}, app.TerminalBindExcluded, "dashboard.status.unavailable", "settings.network.bindExcluded"},
-			{shellintegration.Status{State: "unsupported"}, app.TerminalAccessDenied, "dashboard.status.unavailable", "settings.network.accessDenied"},
-			{shellintegration.Status{State: "unsupported"}, app.TerminalProbeFailed, "dashboard.status.unknown", "settings.network.probeFailed"},
-			{shellintegration.Status{State: "unsupported"}, 0, "dashboard.status.unknown", "network.manualConfig.noPort"},
+			{shellproxy.Status{State: "conflict", Diagnostic: fs.ErrPermission}, 0, "dashboard.network.error", "settings.network.fileDenied"},
+			{shellproxy.Status{State: "conflict", Diagnostic: diag.New("diagnostic.shell.referenceConflict", "check the existing lazyclash startup reference in %s for edits or duplicates, then retry", "rc")}, 0, "dashboard.network.error", "settings.network.hookConflict"},
+			{shellproxy.Status{State: "error", HookConfirmed: true}, 0, "dashboard.network.error", "settings.network.syncFailed"},
+			{shellproxy.Status{State: "error"}, 0, "dashboard.status.unknown", "settings.network.syncUnknown"},
+			{shellproxy.Status{State: "unsupported"}, app.TerminalPortDisabled, "dashboard.status.unavailable", "settings.network.portDisabled"},
+			{shellproxy.Status{State: "unsupported"}, app.TerminalBindExcluded, "dashboard.status.unavailable", "settings.network.bindExcluded"},
+			{shellproxy.Status{State: "unsupported"}, app.TerminalAccessDenied, "dashboard.status.unavailable", "settings.network.accessDenied"},
+			{shellproxy.Status{State: "unsupported"}, app.TerminalProbeFailed, "dashboard.status.unknown", "settings.network.probeFailed"},
+			{shellproxy.Status{State: "unsupported"}, 0, "dashboard.status.unknown", "network.manualConfig.noPort"},
 		} {
 			v.Snapshot.TerminalProxy, v.Snapshot.TerminalPortIssue = tc.shell, tc.port
 			for _, overview := range []bool{true, false} {
@@ -48,7 +48,7 @@ func TestTerminalIssuesSeparateOverviewFromReason(t *testing.T) {
 }
 
 func TestTerminalDiagnosticKeepsPathsAndRejectsStaleDetails(t *testing.T) {
-	v := View{Locale: i18n.New(i18n.Chinese)}
+	v := State{Locale: i18n.New(i18n.Chinese)}
 	path := &fs.PathError{Op: "open", Path: "/home/demo/.bashrc", Err: fs.ErrPermission}
 	tm := &v.Snapshot.TerminalProxy
 	tm.State, tm.Diagnostic, tm.Detail = "conflict", path, path.Error()
@@ -61,7 +61,7 @@ func TestTerminalDiagnosticKeepsPathsAndRejectsStaleDetails(t *testing.T) {
 	}
 	tm.State = "error"
 	for code, reason := range map[string]string{"diagnostic.shell.ackInvalid": "settings.network.ackInvalid", "diagnostic.shell.ackRead": "settings.network.ackRead"} {
-		tm.Diagnostic = diagnostic.New(code, "receipt error")
+		tm.Diagnostic = diag.New(code, "receipt error")
 		tm.Detail = tm.Diagnostic.Error()
 		if issue := v.TerminalIssue(); issue.Summary != "dashboard.status.unknown" || issue.Reason != reason {
 			t.Fatalf("receipt error %s: got %+v", code, issue)
@@ -75,7 +75,7 @@ func TestTerminalDiagnosticKeepsPathsAndRejectsStaleDetails(t *testing.T) {
 
 func TestRouteCheckFailureRequiresReviewWithoutChangingPolicy(t *testing.T) {
 	for _, saved := range []bool{true, false} {
-		v := View{Overview: true}
+		v := State{Overview: true}
 		s := &v.Snapshot
 		s.Installed, s.Capabilities.TUN.Supported, s.Service.Active = true, true, true
 		s.TUN, s.TUNError = saved, "route lookup failed"
@@ -95,7 +95,7 @@ func TestRouteCheckFailureRequiresReviewWithoutChangingPolicy(t *testing.T) {
 }
 
 func TestDetailsRemainDistinctFromNetworkControl(t *testing.T) {
-	var v View
+	var v State
 	if v.CanConfigure() || v.FirstDetail() != "" {
 		t.Fatal("no core or managed desktop should leave no settings entry")
 	}
@@ -114,12 +114,12 @@ func TestDetailsRemainDistinctFromNetworkControl(t *testing.T) {
 }
 
 func TestNetworkActionsFollowCurrentObservation(t *testing.T) {
-	var v View
+	var v State
 	v.Snapshot.Installed, v.Snapshot.Service.Active = true, true
 	v.Snapshot.Capabilities.SystemProxy.Supported = true
 	v.Snapshot.Capabilities.TUN.Supported = true
 	v.Snapshot.SystemProxy = app.SystemProxyStatus{State: "off", CanEnable: true}
-	v.Snapshot.TerminalProxy = shellintegration.Status{State: "off"}
+	v.Snapshot.TerminalProxy = shellproxy.Status{State: "off"}
 	for _, test := range []struct {
 		state             string
 		busy, stale       bool
@@ -142,11 +142,11 @@ func TestNetworkActionsFollowCurrentObservation(t *testing.T) {
 }
 
 func TestStaleNetworkStatePreservesDisabledSwitchPositions(t *testing.T) {
-	v := View{StateUnavailable: true}
+	v := State{StateUnavailable: true}
 	v.Snapshot.Installed, v.Snapshot.TUN = true, true
 	v.Snapshot.Capabilities.SystemProxy.Supported = true
 	v.Snapshot.SystemProxy = app.SystemProxyStatus{State: "on", CanDisable: true}
-	v.Snapshot.TerminalProxy = shellintegration.Status{State: "on", Desired: true}
+	v.Snapshot.TerminalProxy = shellproxy.Status{State: "on", Desired: true}
 	for _, id := range []string{"terminal.toggle", "system.toggle", "tun.toggle"} {
 		if on, enabled := v.SliderValue(id); !on || enabled {
 			t.Fatalf("%s lost the last known position or accepted input", id)
@@ -155,7 +155,7 @@ func TestStaleNetworkStatePreservesDisabledSwitchPositions(t *testing.T) {
 }
 
 func TestTerminalAuthMismatchOnlyBlocksEnabling(t *testing.T) {
-	v := View{Overview: true}
+	v := State{Overview: true}
 	s := &v.Snapshot
 	s.Installed, s.Service.Active, s.TerminalAuthRequired, s.TerminalPort = true, true, true, 7890
 	for _, tc := range []struct {
@@ -165,7 +165,7 @@ func TestTerminalAuthMismatchOnlyBlocksEnabling(t *testing.T) {
 		{"off", false}, {"uninstalled", false}, {"incomplete", false},
 		{"disabling", false}, {"error", false}, {"waiting", true}, {"on", true},
 	} {
-		s.TerminalProxy = shellintegration.Status{State: tc.state, Desired: tc.on, Revision: 1}
+		s.TerminalProxy = shellproxy.Status{State: tc.state, Desired: tc.on, Revision: 1}
 		c := v.TerminalStatus()
 		if c.Label() != v.Locale.T("dashboard.network.error") || c.Color != theme.Error || c.Waiting {
 			t.Fatalf("%s: expected a visible error without a waiting indicator", tc.state)
@@ -185,11 +185,11 @@ func TestTerminalAuthMismatchOnlyBlocksEnabling(t *testing.T) {
 }
 
 func TestTerminalAvailabilityAndBypassKeepReleaseAvailable(t *testing.T) {
-	v := View{Overview: true, Locale: i18n.New(i18n.Chinese)}
+	v := State{Overview: true, Locale: i18n.New(i18n.Chinese)}
 	s := &v.Snapshot
 	s.Installed = true
 	s.Service.State = "inactive"
-	s.TerminalProxy = shellintegration.Status{State: "off"}
+	s.TerminalProxy = shellproxy.Status{State: "off"}
 	if on, ok := v.TerminalStatus().Toggle.Intent(); !ok || !on {
 		t.Fatal("confirmed stop should allow starting")
 	}
@@ -198,7 +198,7 @@ func TestTerminalAvailabilityAndBypassKeepReleaseAvailable(t *testing.T) {
 		t.Fatal("cannot start while supervisor still owns instance")
 	}
 	s.Service.SupervisorPID = 0
-	s.TerminalProxy = shellintegration.Status{State: "on", Desired: true, Applied: true, MixedPort: 7897}
+	s.TerminalProxy = shellproxy.Status{State: "on", Desired: true, Applied: true, MixedPort: 7897}
 	check := func(label string) {
 		t.Helper()
 		control := v.TerminalStatus()

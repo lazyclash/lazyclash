@@ -11,26 +11,27 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestTooltipLabelUsesRenderedCells(t *testing.T) {
 	tip := layout.Tooltip{Owner: "toggle", Text: "Help"}
 	for _, width := range []int{40, 8, 3} {
 		for _, hover := range []string{"", tip.ID()} {
-			block := components.BasicIcons.TooltipLabel(tip, "\x1b[1m内核 e\u0301 👩‍💻\x1b[m", theme.Panel, width, hover, false, true)
+			block := widget.BasicIcons.TooltipLabel(tip, "\x1b[1m内核 e\u0301 👩‍💻\x1b[m", theme.Panel, width, hover, false, true)
 			icon := block.Targets[0]
 			line := block.Lines[icon.Y]
-			if icon.Tooltip != tip || ansi.Strip(ansi.Cut(line, icon.X, icon.X+icon.W)) != components.TooltipIcon {
+			if icon.Tooltip != tip || ansi.Strip(ansi.Cut(line, icon.X, icon.X+icon.W)) != widget.TooltipIcon {
 				t.Fatalf("width %d: icon cells %+v on %q", width, icon, line)
 			}
 			ink := theme.Muted
 			if hover != "" {
 				ink = theme.Accent
 			}
-			if !strings.Contains(line, theme.Render(components.TooltipIcon, ink, theme.Panel, false)) {
+			if !strings.Contains(line, theme.Render(widget.TooltipIcon, ink, theme.Panel, false)) {
 				t.Fatalf("expected icon color %s for hover %q: %q", ink, hover, line)
 			}
 		}
@@ -40,11 +41,11 @@ func TestTooltipLabelUsesRenderedCells(t *testing.T) {
 func TestNerdTooltipWrapsBothCellsTogether(t *testing.T) {
 	tip := layout.Tooltip{Owner: "setting", Text: "Help"}
 	for width := 2; width <= 22; width++ {
-		block := components.NerdIcons.TooltipLabel(tip, "内核 / e\u0301 Proxy", theme.Panel, width, "", false, true)
+		block := widget.NerdIcons.TooltipLabel(tip, "内核 / e\u0301 Proxy", theme.Panel, width, "", false, true)
 		icon := block.Targets[0]
 		row := ansi.Strip(block.Lines[icon.Y])
 		if icon.W != 2 || icon.X < 0 || icon.X+2 > width ||
-			ansi.Cut(row, icon.X, icon.X+2) != components.NerdIcons.Glyph(components.TooltipIcon)+" " {
+			ansi.Cut(row, icon.X, icon.X+2) != widget.NerdIcons.Glyph(widget.TooltipIcon)+" " {
 			t.Fatalf("width %d: help icon at %+v on %q", width, icon, row)
 		}
 	}
@@ -352,7 +353,7 @@ func TestIncrementalRuleActionTooltipsUseTheSameLabelsForAllRows(t *testing.T) {
 			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
 			hover := func(action string, index int, label string) {
 				t.Helper()
-				id := incrementalRuleActionID(action, index)
+				id := overrides.RuleActions.ID(action, index)
 				hit := findTarget(t, m, id)
 				m, _ = update(m, tea.MouseMotionMsg{X: hit.X + 1, Y: hit.Y})
 				m, _ = update(m, m.tooltip.generation)
@@ -367,7 +368,7 @@ func TestIncrementalRuleActionTooltipsUseTheSameLabelsForAllRows(t *testing.T) {
 			hover("relocate", 4, tc.prepend)
 			for _, index := range []int{1, 2} {
 				var cmd tea.Cmd
-				m, cmd = click(m, findTarget(t, m, incrementalRuleActionID("remove", index)))
+				m, cmd = click(m, findTarget(t, m, overrides.RuleActions.ID("remove", index)))
 				m = acceptCustomizationFixture(t, m, cmd)
 			}
 			for _, index := range []int{1, 2, 3} {
@@ -420,7 +421,7 @@ func TestDialogIconHelpBelongsToTheOpenInspector(t *testing.T) {
 		t.Fatal("help described a background control instead of the inspector")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.connections.detail == nil || m.focus != close.ID || m.tooltip.open != "" {
+	if m.connections.Detail == nil || m.focus != close.ID || m.tooltip.open != "" {
 		t.Fatal("dismissing help closed or unfocused the inspector")
 	}
 	m, _ = update(m, tea.MouseMotionMsg{X: close.X, Y: close.Y})
@@ -429,7 +430,7 @@ func TestDialogIconHelpBelongsToTheOpenInspector(t *testing.T) {
 		t.Fatal("hover could not show the inspector's close action")
 	}
 	m, _ = click(m, close)
-	if m.connections.detail != nil || m.tooltip.open != "" {
+	if m.connections.Detail != nil || m.tooltip.open != "" {
 		t.Fatal("the tooltip intercepted the inspector's close action")
 	}
 }

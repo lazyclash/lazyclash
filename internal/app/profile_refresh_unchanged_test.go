@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
@@ -58,7 +58,7 @@ func TestRefreshStagesOnlyChangedSource(t *testing.T) {
 			assertMissing(t, candidate)
 			assertMissing(t, receipt)
 			if tc.editDuringValidation {
-				var conflict *diagnostic.Error
+				var conflict *diag.Error
 				if !errors.As(err, &conflict) || conflict.Code != "diagnostic.library.sourceChanged" {
 					t.Fatalf("expected a source conflict, got %v", err)
 				}
@@ -100,7 +100,7 @@ func TestLateUnchangedRefreshCannotReplaceNewerQuota(t *testing.T) {
 	if err := peer.Refresh(ctx, "remote"); err != nil {
 		t.Fatal(err)
 	}
-	var conflict *diagnostic.Error
+	var conflict *diag.Error
 	if err := finish(); !errors.As(err, &conflict) || conflict.Code != "diagnostic.profile.downloadChanged" {
 		t.Fatalf("late quota refresh returned %v", err)
 	}

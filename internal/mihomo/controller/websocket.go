@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 const metricFrameTimeout = 8 * time.Second
@@ -38,7 +38,7 @@ func (c Client) streamJSON(ctx context.Context, path string, limit int64, frameT
 		if response != nil {
 			code := response.StatusCode
 			if code == http.StatusUnauthorized || code == http.StatusForbidden {
-				return &apiHTTPError{status: code, err: diagnostic.New("diagnostic.api.httpCredentials", "Mihomo API returned HTTP %d; verify the managed listener and credentials", code)}
+				return &apiHTTPError{status: code, err: diag.New("diagnostic.api.httpCredentials", "Mihomo API returned HTTP %d; verify the managed listener and credentials", code)}
 			}
 		}
 		// Errors and server close reasons can contain URLs or raw body text.
@@ -53,7 +53,7 @@ func (c Client) streamJSON(ctx context.Context, path string, limit int64, frameT
 		c.StreamReady()
 	}
 	invalid := func() error {
-		return diagnostic.New("diagnostic.runtime.response", "invalid or interrupted Mihomo %s response", strings.TrimPrefix(strings.SplitN(path, "?", 2)[0], "/"))
+		return diag.New("diagnostic.runtime.response", "invalid or interrupted Mihomo %s response", strings.TrimPrefix(strings.SplitN(path, "?", 2)[0], "/"))
 	}
 	for {
 		readCtx, cancelRead := ctx, func() {}
@@ -68,7 +68,7 @@ func (c Client) streamJSON(ctx context.Context, path string, limit int64, frameT
 				return ctx.Err()
 			}
 			if timedOut {
-				return diagnostic.New("diagnostic.api.sampleTimeout", "Mihomo API sample timed out")
+				return diag.New("diagnostic.api.sampleTimeout", "Mihomo API sample timed out")
 			}
 			return invalid()
 		}
@@ -86,7 +86,7 @@ func (c Client) streamJSON(ctx context.Context, path string, limit int64, frameT
 
 func (c Client) StreamTraffic(ctx context.Context, emit func(Traffic)) error {
 	if emit == nil {
-		return diagnostic.New("diagnostic.api.consumer", "a live data consumer is required")
+		return diag.New("diagnostic.api.consumer", "a live data consumer is required")
 	}
 	return c.streamJSON(ctx, "/traffic", maxRuntimeSample, metricFrameTimeout, func(raw []byte) error {
 		value, err := decodeTraffic(raw, true)
@@ -99,7 +99,7 @@ func (c Client) StreamTraffic(ctx context.Context, emit func(Traffic)) error {
 
 func (c Client) StreamMemory(ctx context.Context, emit func(uint64)) error {
 	if emit == nil {
-		return diagnostic.New("diagnostic.api.consumer", "a live data consumer is required")
+		return diag.New("diagnostic.api.consumer", "a live data consumer is required")
 	}
 	first := true
 	return c.streamJSON(ctx, "/memory", maxRuntimeSample, metricFrameTimeout, func(raw []byte) error {
@@ -118,7 +118,7 @@ func (c Client) StreamMemory(ctx context.Context, emit func(uint64)) error {
 
 func (c Client) StreamConnections(ctx context.Context, emit func(ConnectionSnapshot)) error {
 	if emit == nil {
-		return diagnostic.New("diagnostic.api.consumer", "a live data consumer is required")
+		return diag.New("diagnostic.api.consumer", "a live data consumer is required")
 	}
 	return c.streamJSON(ctx, "/connections?interval=1000", maxResponseSize, metricFrameTimeout, func(raw []byte) error {
 		value, err := decodeConnections(raw)

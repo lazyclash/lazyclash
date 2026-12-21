@@ -8,9 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/clientrelease"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/selfupdate"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -28,15 +28,15 @@ func TestAboutClientUpdateManualNewer(t *testing.T) {
 	for _, width := range []int{118, 80, 24} {
 		m := clientUpdateTestModel(t, width, 18)
 		route := download.Config{Method: download.MethodProxy, ProxyURL: "socks5://127.0.0.1:1088"}
-		m.wizard.cfg = route
-		m.wizard.draft = download.Config{Method: download.MethodDirect}
+		m.downloads.Saved = route
+		m.downloads.Draft = download.Config{Method: download.MethodDirect}
 		times := 0
-		expected := clientrelease.Result{
-			Status: clientrelease.Newer, Latest: "v1.1.0",
+		expected := selfupdate.Result{
+			Status: selfupdate.Newer, Latest: "v1.1.0",
 			Notes: strings.Repeat("新功能说明，按官方发布页为准。\n", 8),
 			URL:   "https://github.com/nelvko/lazyclash/releases/tag/v1.1.0",
 		}
-		m.clientUpdate.check = func(ctx context.Context, current string, cfg download.Config) clientrelease.Result {
+		m.clientUpdate.check = func(ctx context.Context, current string, cfg download.Config) selfupdate.Result {
 			if cfg != route {
 				t.Fatal("update check did not use the saved resource download route")
 			}
@@ -95,20 +95,20 @@ func TestAboutClientUpdateManualNewer(t *testing.T) {
 
 func TestAboutClientUpdateStatusesDoNotOpenDialog(t *testing.T) {
 	for _, test := range []struct {
-		status clientrelease.Status
+		status selfupdate.Status
 		key    string
 	}{
-		{clientrelease.NoStableRelease, "no_stable"},
-		{clientrelease.NotComparable, "unknown"},
-		{clientrelease.Current, "latest"},
-		{clientrelease.Ahead, "ahead"},
-		{clientrelease.RateLimited, "rate_limit"},
-		{clientrelease.Malformed, "bad_response"},
-		{clientrelease.Unavailable, "failed"},
+		{selfupdate.NoStableRelease, "no_stable"},
+		{selfupdate.NotComparable, "unknown"},
+		{selfupdate.Current, "latest"},
+		{selfupdate.Ahead, "ahead"},
+		{selfupdate.RateLimited, "rate_limit"},
+		{selfupdate.Malformed, "bad_response"},
+		{selfupdate.Unavailable, "failed"},
 	} {
 		m := clientUpdateTestModel(t, 118, 30)
-		m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
-			return clientrelease.Result{Status: test.status}
+		m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+			return selfupdate.Result{Status: test.status}
 		}
 		m.openAbout()
 		check := m.beginClientUpdate()
@@ -121,8 +121,8 @@ func TestAboutClientUpdateStatusesDoNotOpenDialog(t *testing.T) {
 
 func TestAboutClientUpdateDoesNotInterruptAnotherDialog(t *testing.T) {
 	m := clientUpdateTestModel(t, 118, 30)
-	m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
-		return clientrelease.Result{Status: clientrelease.Newer, Latest: "v9.0.0"}
+	m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+		return selfupdate.Result{Status: selfupdate.Newer, Latest: "v9.0.0"}
 	}
 	m.openAbout()
 	cmd := m.beginClientUpdate()
@@ -144,11 +144,11 @@ func TestAboutClientUpdateDoesNotInterruptAnotherDialog(t *testing.T) {
 func TestAboutClientUpdateCancelledOnClose(t *testing.T) {
 	m := clientUpdateTestModel(t, 120, 32)
 	m.openAbout()
-	m.clientUpdate.check = func(ctx context.Context, _ string, _ download.Config) clientrelease.Result {
+	m.clientUpdate.check = func(ctx context.Context, _ string, _ download.Config) selfupdate.Result {
 		if ctx.Err() == nil {
 			t.Fatal("request still active")
 		}
-		return clientrelease.Result{Status: clientrelease.Newer}
+		return selfupdate.Result{Status: selfupdate.Newer}
 	}
 	cmd := m.beginClientUpdate()
 	if !strings.Contains(ansi.Strip(m.View().Content), m.tr("client_update.checking")) {
@@ -178,15 +178,15 @@ func TestAboutClientUpdatePointerDoesNotActivateVersion(t *testing.T) {
 	if denied.clientUpdate.request != nil {
 		t.Fatal("passive area performed an action")
 	}
-	m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
-		return clientrelease.Result{Status: clientrelease.Newer, Latest: "v9.1.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v9.1.0"}
+	m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+		return selfupdate.Result{Status: selfupdate.Newer, Latest: "v9.1.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v9.1.0"}
 	}
 	m, cmd := click(m, trigger)
 	if cmd == nil || m.clientUpdate.request == nil {
 		t.Fatal("check button was not activated by mouse")
 	}
 	m.acceptClientUpdate(clientUpdateResult{request: m.clientUpdate.request, current: "v1.0.0",
-		result: m.clientUpdate.check(t.Context(), "v1.0.0", m.wizard.cfg)})
+		result: m.clientUpdate.check(t.Context(), "v1.0.0", m.downloads.Saved)})
 	m.layout()
 	copyLink := findTarget(t, m, clientCopyLink)
 	m, write := click(m, copyLink)
@@ -208,8 +208,8 @@ func TestAboutClientUpdateInsideDrawer(t *testing.T) {
 	m := clientUpdateTestModel(t, 40, 24)
 	m.openDrawer()
 	m.layout()
-	m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
-		return clientrelease.Result{Status: clientrelease.Newer, Latest: "v9.2.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v9.2.0"}
+	m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+		return selfupdate.Result{Status: selfupdate.Newer, Latest: "v9.2.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v9.2.0"}
 	}
 	m, _ = update(m, key("a"))
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
@@ -235,9 +235,9 @@ func TestClientUpgradeConfirmationAndCancel(t *testing.T) {
 	for _, cancel := range []bool{false, true} {
 		m := clientUpdateTestModel(t, 80, 24)
 		m.openAbout()
-		r := clientrelease.Result{Status: clientrelease.Newer, CanInstall: true, Source: clientrelease.User, Latest: "v1.1.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v1.1.0"}
-		m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result { return r }
-		m.clientUpdate.install = func(ctx context.Context, review clientrelease.Result, cfg download.Config, report func(download.Progress)) error {
+		r := selfupdate.Result{Status: selfupdate.Newer, CanInstall: true, Source: selfupdate.User, Latest: "v1.1.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v1.1.0"}
+		m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result { return r }
+		m.clientUpdate.install = func(ctx context.Context, review selfupdate.Result, cfg download.Config, report func(download.Progress)) error {
 			if review != r || cancel != (ctx.Err() != nil) {
 				t.Fatal("incorrect target or cancellation")
 			}
@@ -285,8 +285,8 @@ func TestClientPackageManagerCommand(t *testing.T) {
 	for _, command := range []string{"npm install -g lazyclash@latest", "brew upgrade --cask nelvko/tap/lazyclash"} {
 		m := clientUpdateTestModel(t, 80, 24)
 		m.openAbout()
-		m.clientUpdate.check = func(context.Context, string, download.Config) clientrelease.Result {
-			return clientrelease.Result{Status: clientrelease.Newer, Latest: "v1.1.0", Command: command}
+		m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+			return selfupdate.Result{Status: selfupdate.Newer, Latest: "v1.1.0", Command: command}
 		}
 		check := m.beginClientUpdate()
 		m, _ = update(m, check())

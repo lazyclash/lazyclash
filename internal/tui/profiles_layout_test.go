@@ -13,12 +13,12 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSubscriptionInputAlignsWithRulesSearch(t *testing.T) {
@@ -124,7 +124,7 @@ func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := profilesPreview(false)
-			m.width, m.height, m.theme = size[0], size[1], preferences.ThemeDark
+			m.width, m.height, m.theme = size[0], size[1], prefs.ThemeDark
 			m.focus = "profiles.url"
 			m.layout()
 			refresh := findTarget(t, m, "profiles.refresh.0")
@@ -151,7 +151,7 @@ func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 					expectThemeColor(t, hit.ID+" background", cell.Style.Bg, background)
 					marker := screen.CellAt(hit.X, hit.Y)
 					expectThemeColor(t, hit.ID+" focus gutter", marker.Style.Bg, background)
-					if (marker.Content == components.IconFocus) != (hit == focused) {
+					if (marker.Content == widget.IconFocus) != (hit == focused) {
 						t.Fatalf("wrong keyboard focus marker for %s: %q", hit.ID, marker.Content)
 					}
 					if hit == focused {
@@ -261,7 +261,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 }
 
 func TestProfileCardHalfEdgesUsePageAndCurrentCardColors(t *testing.T) {
-	for _, palette := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, palette := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		t.Run(palette, func(t *testing.T) {
 			m := profilesPreview(false)
 			m.width, m.height, m.focus, m.hover = 160, 40, "profiles.url", "profiles.menu.1"
@@ -387,7 +387,7 @@ func TestSubscriptionQuotaTrackUsesFullWidthAndWarnsAtThresholds(t *testing.T) {
 	} {
 		info := app.ProfileInfo{Quota: &profile.Quota{UsedBytes: tc.used, TotalBytes: 100}}
 		rows := profileview.Details(info, time.Now(), i18n.New(i18n.English), width, profileview.DetailOptions{Surface: theme.Panel})
-		track := components.Progress{Width: width, FullColor: tc.color, EmptyColor: theme.Border, Surface: theme.Panel}
+		track := widget.Progress{Width: width, FullColor: tc.color, EmptyColor: theme.Border, Surface: theme.Panel}
 		if rows[2] != track.ViewAs(float64(tc.used)/100) || !strings.Contains(ansi.Strip(rows[1]), fmt.Sprintf("%d B / 100 B", tc.used)) {
 			t.Fatalf("usage %d should retain its raw value and full-width track in %s", tc.used, tc.color)
 		}
@@ -554,7 +554,7 @@ func TestProfileCardSelectionSpansEveryRowWithOrWithoutFocus(t *testing.T) {
 						t.Fatalf("incorrect left edge at %v/%d: %q", size, width, line)
 					}
 					wantFocus := y == size.titleRow && width > 1 && tc.focus == fmt.Sprintf("profile.%d", tc.index)
-					if strings.Contains(ansi.Cut(line, 1, 3), components.IconFocus) != wantFocus || strings.Contains(line, "‹") {
+					if strings.Contains(ansi.Cut(line, 1, 3), widget.IconFocus) != wantFocus || strings.Contains(line, "‹") {
 						t.Fatalf("wrong name focus at %v/%d for %s: %q", size, width, tc.focus, line)
 					}
 				}

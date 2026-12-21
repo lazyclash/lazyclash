@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 	"golang.org/x/sys/unix"
 )
@@ -26,7 +26,7 @@ func (r Registration) check(current Registration, err error) error {
 		return err
 	}
 	if r.Identity == "" || r != current {
-		return diagnostic.New("diagnostic.removal.registrationChanged", "service registration changed during removal; preserving the installation")
+		return diag.New("diagnostic.removal.registrationChanged", "service registration changed during removal; preserving the installation")
 	}
 	return nil
 }
@@ -40,7 +40,7 @@ func registrationAt(path string) (Registration, error) {
 		return Registration{}, err
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
-		return Registration{}, diagnostic.New("diagnostic.store.readRegular", "refusing to read a non-regular managed file")
+		return Registration{}, diag.New("diagnostic.store.readRegular", "refusing to read a non-regular managed file")
 	}
 	// Include ctime to recognize an inode reused for an identical unit.
 	r.Identity = fmt.Sprintf("%x:%x:%x:%x", st.Dev, st.Ino, st.Ctim.Sec, st.Ctim.Nsec)
@@ -90,7 +90,7 @@ func (s *Systemd) VerifyRemoved(ctx context.Context) error {
 		return err
 	}
 	if current.Identity != "" {
-		return diagnostic.New("diagnostic.service.exists", "service %s already exists; refusing to overwrite it", name)
+		return diag.New("diagnostic.service.exists", "service %s already exists; refusing to overwrite it", name)
 	}
 	return nil
 }
@@ -98,24 +98,24 @@ func (s *Systemd) VerifyRemoved(ctx context.Context) error {
 func (s *Systemd) checkStoppedForRemoval(ctx context.Context, name, load string) error {
 	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState,ActiveState,MainPID,UnitFileState")
 	if err != nil {
-		return diagnostic.New("diagnostic.service.checkRemoval", "check service before removal: %w", err)
+		return diag.New("diagnostic.service.checkRemoval", "check service before removal: %w", err)
 	}
 	// systemctl can omit an empty UnitFileState for an absent unit.
 	if systemdProperty(out, "LoadState") != load || strings.HasPrefix(systemdProperty(out, "UnitFileState"), "enabled") {
-		return diagnostic.New("diagnostic.service.unknownAvailability", "service %s already exists or its availability is unknown", name)
+		return diag.New("diagnostic.service.unknownAvailability", "service %s already exists or its availability is unknown", name)
 	}
 	switch systemdProperty(out, "ActiveState") {
 	case "inactive", "failed":
 	default:
-		return diagnostic.New("diagnostic.service.activeRemoval", "service is running or changing state; refusing to remove its installation")
+		return diag.New("diagnostic.service.activeRemoval", "service is running or changing state; refusing to remove its installation")
 	}
 	switch systemdProperty(out, "MainPID") {
 	case "0":
 		return ctx.Err()
 	case "":
-		return diagnostic.New("diagnostic.service.invalidPID", "systemd returned an invalid process ID")
+		return diag.New("diagnostic.service.invalidPID", "systemd returned an invalid process ID")
 	default:
-		return diagnostic.New("diagnostic.service.ownsProcess", "service still owns a process; refusing to remove its installation")
+		return diag.New("diagnostic.service.ownsProcess", "service still owns a process; refusing to remove its installation")
 	}
 }
 
@@ -127,13 +127,13 @@ func (s *Systemd) ReloadRemoved(ctx context.Context) error {
 		return err
 	}
 	if current.Identity != "" {
-		return diagnostic.New("diagnostic.service.exists", "service %s already exists; refusing to overwrite it", s.Name)
+		return diag.New("diagnostic.service.exists", "service %s already exists; refusing to overwrite it", s.Name)
 	}
 	if err := store.SyncDir(s.UnitDir); err != nil {
 		return err
 	}
 	if _, err := s.command(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
-		return diagnostic.New("diagnostic.service.reloadRemoval", "reload after service removal: %w", err)
+		return diag.New("diagnostic.service.reloadRemoval", "reload after service removal: %w", err)
 	}
 	return nil
 }

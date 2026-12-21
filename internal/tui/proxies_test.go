@@ -15,11 +15,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func setProxyTestGroup(m *Model, name string) {
@@ -176,7 +177,7 @@ func TestProxiesAutomaticMemberActivationStaysInList(t *testing.T) {
 			}
 			for _, press := range []tea.KeyPressMsg{special(tea.KeyEnter), key("i")} {
 				m, cmd = update(m, press)
-				if cmd != nil || m.busy || m.wizard.open || m.page != "proxies" || m.focus != node.ID ||
+				if cmd != nil || m.busy || m.wizard.Open || m.page != "proxies" || m.focus != node.ID ||
 					m.scroll != scrollBeforeClick || backend.selections != 0 || m.snapshot.Groups[1].Now != "HK 02" {
 					t.Fatalf("automatic member activation changed the list or selected a node: focus=%s scroll=%d", m.focus, m.scroll)
 				}
@@ -532,7 +533,7 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 	}
 
 	nameRow, metaRow := ansi.Strip(card.Lines[1]), ansi.Strip(card.Lines[2])
-	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+components.IconTest+"  ") {
+	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+widget.IconTest+"  ") {
 		t.Fatalf("name and delay lost their left and right alignment: %q", nameRow)
 	}
 	if !strings.HasPrefix(metaRow, "▌ URLTest · "+summary) || !strings.HasSuffix(metaRow, " "+proxies.IconEnterGroup+"  ") {
@@ -593,7 +594,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 			const right = width - 2
 			for _, status := range []string{"idle", "testing", "result"} {
 				t.Run(status, func(t *testing.T) {
-					expected := components.IconTest
+					expected := widget.IconTest
 					switch status {
 					case "testing":
 						setProxyTestPending(t, &m, "PROXY", "AUTO", app.ProxyDelayRunning)
@@ -615,7 +616,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 					}
 					expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)
 					focusCell := screen.CellAt(1, 1)
-					if got := focusCell.Content == components.IconFocus; got != (test.focus != "") {
+					if got := focusCell.Content == widget.IconFocus; got != (test.focus != "") {
 						t.Fatalf("keyboard focus marker did not stay at the left edge: focus=%q marked=%t", test.focus, got)
 					}
 					if test.focus != "" {
@@ -706,15 +707,15 @@ func TestProxiesReferenceTraversalIsolatesMembersAndRestoresLocation(t *testing.
 		width int
 		style string
 	}{
-		{80, preferences.IconsBasic}, {160, preferences.IconsBasic},
-		{80, preferences.IconsNerd}, {160, preferences.IconsNerd},
+		{80, prefs.IconsBasic}, {160, prefs.IconsBasic},
+		{80, prefs.IconsNerd}, {160, prefs.IconsNerd},
 	} {
 		t.Run(fmt.Sprintf("%s/%d", tc.style, tc.width), func(t *testing.T) {
 			m, _ := proxiesModel(t, tc.width, 20)
 			m.iconStyle = tc.style
 			back := "← "
-			if tc.style == preferences.IconsNerd {
-				back = m.icons().Glyph(components.IconBack) + "  "
+			if tc.style == prefs.IconsNerd {
+				back = m.icons().Glyph(widget.IconBack) + "  "
 			}
 			m.focus = "node.0.0"
 			m.scroll = 4
@@ -867,7 +868,7 @@ func TestProxiesModesAndCollapseActionRemainReachableAcrossWidths(t *testing.T) 
 				for _, mode := range []string{"rule", "global", "direct"} {
 					findTarget(t, m, "mode."+mode)
 				}
-				if width >= sidebarMinWidth {
+				if width >= frame.SidebarMinWidth {
 					findTarget(t, m, "proxies.collapse_all")
 				}
 				assertCanvas(t, m.screen, width, 40)
@@ -880,7 +881,7 @@ func TestProxiesModesAndCollapseActionRemainReachableAcrossWidths(t *testing.T) 
 func TestProxiesExpandedWideGroupHeaderAlignsNameSummaryAndType(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		rightOffset := 0
-		for _, terminalWidth := range []int{sidebarMinWidth, 160} {
+		for _, terminalWidth := range []int{frame.SidebarMinWidth, 160} {
 			t.Run(fmt.Sprint(language, "/", terminalWidth), func(t *testing.T) {
 				m, _ := proxiesModel(t, terminalWidth, 40)
 				m.locale = i18n.New(language)
@@ -932,7 +933,7 @@ func TestProxiesExpandedWideGroupHeaderAlignsNameSummaryAndType(t *testing.T) {
 
 func TestProxiesExpandedNarrowGroupHeaderKeepsTypeBelowName(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, terminalWidth := range []int{32, 80, sidebarMinWidth - 1} {
+		for _, terminalWidth := range []int{32, 80, frame.SidebarMinWidth - 1} {
 			t.Run(fmt.Sprint(language, "/", terminalWidth), func(t *testing.T) {
 				m, _ := proxiesModel(t, terminalWidth, 24)
 				m.locale = i18n.New(language)
@@ -1075,7 +1076,7 @@ func TestProxiesExpandedGroupKeepsSortingInHeader(t *testing.T) {
 				}
 			}
 			headerEnd := groupY + len(m.proxyFrame().GroupHeader(0, bodyWidth, m.proxyFrame().HeaderColumns()).Lines)
-			if test.height >= 36 && test.width >= sidebarMinWidth {
+			if test.height >= 36 && test.width >= frame.SidebarMinWidth {
 				headerEnd += 2 // Both padding rows belong to the group.
 			} else if test.height >= 17 && test.height <= 35 {
 				headerEnd++ // One empty row before the grid.
@@ -1224,9 +1225,9 @@ func TestProxiesVisibleRangeFooterStaysAboveKeyHints(t *testing.T) {
 			view, targets, _ := renderDashboard(o)
 			assertCanvas(t, view, size[0], size[1])
 			geometry := dashboardGeometry(o)
-			footerY := geometry.y + geometry.height
+			footerY := geometry.Y + geometry.Height
 			if footerY < dashboardContentBottom(o) {
-				label := proxies.VisibleRange(o.Locale, o.BodyTargets, 0, geometry.height, geometry.width)
+				label := proxies.VisibleRange(o.Locale, o.BodyTargets, 0, geometry.Height, geometry.Width)
 				if label != "" && !strings.Contains(ansi.Strip(strings.Split(view, "\n")[footerY]), label) {
 					t.Fatalf("footer row %d did not show its visible range %q", footerY, label)
 				}
@@ -1290,7 +1291,7 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	if result := m.proxyFrame().Delay("PROXY", "AUTO").Result; result.State != "" {
 		t.Fatalf("old core group history described a newly selected route: %+v", result)
 	}
-	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "AUTO"); label != components.IconTest {
+	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "AUTO"); label != widget.IconTest {
 		t.Fatalf("changed group route did not become untested: %q", label)
 	}
 	if leaf := m.proxyFrame().Delay("PROXY", "HK 01").Result; leaf.State != "success" || leaf.Delay != 42 {
@@ -1506,7 +1507,7 @@ func TestProxiesGeometryAtDesktopAndNarrowSizes(t *testing.T) {
 			if len(columns) != min(len(m.snapshot.Groups[0].All), m.proxyFrame().Grid(width).Columns) {
 				t.Fatalf("rendered columns diverged from navigation: got %d, want %d", len(columns), m.proxyFrame().Grid(width).Columns)
 			}
-			if size[0] < sidebarMinWidth {
+			if size[0] < frame.SidebarMinWidth {
 				if groups := m.proxyFrame().VisibleGroups(); len(groups) != 1 || m.snapshot.Groups[groups[0]].Name != "PROXY" {
 					t.Fatal("narrow member view mixed in the directory")
 				}

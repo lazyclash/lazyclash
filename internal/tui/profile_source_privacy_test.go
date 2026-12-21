@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileNamePrivacyAcrossViews(t *testing.T) {
@@ -28,7 +28,7 @@ func TestProfileNamePrivacyAcrossViews(t *testing.T) {
 		}
 	}
 	check("card", m.screen)
-	start := findTarget(t, m, profilepage.DragPrefix+"0")
+	start := findTarget(t, m, profiles.DragPrefix+"0")
 	m, _ = update(m, tea.MouseClickMsg{X: start.X, Y: start.Y, Button: tea.MouseLeft})
 	to := findTarget(t, m, "profile.1")
 	m, _ = update(m, tea.MouseMotionMsg{X: to.X + to.W/2, Y: to.Y + to.H/2, Button: tea.MouseLeft})
@@ -73,7 +73,7 @@ func TestProfileImportUsesSafeNameWithoutChangingReceipt(t *testing.T) {
 	}
 	m, cmd := update(m, result)
 	m = finishProfileJob(t, m, cmd)
-	if len(m.notification.items) != 1 || m.notification.items[0].Message != m.tr("profiles.imported", saved.ID) {
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Message != m.tr("profiles.imported", saved.ID) {
 		t.Fatal("final import notice did not use the stable ID")
 	}
 }
@@ -113,7 +113,7 @@ func TestProfileSettingsRevealAddressOnlyWhileEditing(t *testing.T) {
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	checkHidden()
-	if m.focus != source || m.paths.active {
+	if m.focus != source || m.paths.Active {
 		t.Fatal("a partial hidden address started path completion")
 	}
 	m, _ = update(m, special(tea.KeySpace))
@@ -175,7 +175,7 @@ func TestProfileSettingsProtectChangedSourceUntilCleared(t *testing.T) {
 	m, _ = update(m, special(tea.KeyHome))
 	for range len("https://") {
 		m, _ = update(m, special(tea.KeyDelete))
-		if m.paths.active {
+		if m.paths.Active {
 			t.Fatal("a partial address was used for path completion")
 		}
 	}
@@ -188,7 +188,7 @@ func TestProfileSettingsProtectChangedSourceUntilCleared(t *testing.T) {
 	m, _ = click(m, findTarget(t, m, source))
 	m, _ = click(m, findTarget(t, m, source+".clear"))
 	m, _ = update(m, tea.PasteMsg{Content: "/tmp/other.yaml"})
-	if !m.paths.active || m.privateProfileSource() {
+	if !m.paths.Active || m.privateProfileSource() {
 		t.Fatal("clearing the URL did not restore local path completion")
 	}
 	m, cmd := update(m, special(tea.KeyEnter))

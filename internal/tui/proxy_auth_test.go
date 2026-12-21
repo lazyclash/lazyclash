@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
 func openProxyAuthFixture(t *testing.T, b *fakeBackend, width, height int) Model {
@@ -21,7 +22,7 @@ func openProxyAuthFixture(t *testing.T, b *fakeBackend, width, height int) Model
 	m.layout()
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if !m.ports.open || m.ports.kind != "auth" || m.ports.step != "edit" {
+	if !m.network.Open || m.network.Kind != "auth" || m.network.Step != "edit" {
 		t.Fatal("settings did not open the account editor")
 	}
 	return m
@@ -34,14 +35,14 @@ func TestProxyAuthLayoutKeepsFieldsAndRemoveWithTheirAccount(t *testing.T) {
 	}
 	m := openProxyAuthFixture(t, b, 160, 45)
 	for _, width := range []int{72, 30} {
-		doc, _, _ := m.portsDocument(width)
+		doc, _, _ := m.networkDocument(width)
 		previousBottom := 0
 		for i := range 2 {
-			hits := Model{targets: doc.targets}
-			name := findTarget(t, hits, authRowID("username", i))
-			password := findTarget(t, hits, authRowID("password", i))
-			copyButton := findTarget(t, hits, authRowID("copy", i))
-			remove := findTarget(t, hits, authRowID("remove", i))
+			hits := Model{targets: doc.Targets}
+			name := findTarget(t, hits, network.AuthRowID("username", i))
+			password := findTarget(t, hits, network.AuthRowID("password", i))
+			copyButton := findTarget(t, hits, network.AuthRowID("copy", i))
+			remove := findTarget(t, hits, network.AuthRowID("remove", i))
 			if name.H != 3 || password.H != 3 || name.Y <= previousBottom {
 				t.Fatalf("width %d: account %d frames overlap or lack borders", width, i)
 			}
@@ -60,26 +61,26 @@ func TestProxyAuthLayoutKeepsFieldsAndRemoveWithTheirAccount(t *testing.T) {
 			}
 			previousBottom = max(password.Y+password.H-1, remove.Y)
 		}
-		assertRegions(t, doc.targets, width, len(doc.lines))
+		assertRegions(t, doc.Targets, width, len(doc.Lines))
 	}
 	for _, size := range [][2]int{{160, 45}, {40, 16}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		m.ports.focus, m.ports.reveal = authRowID("password", 0), true
+		m.network.Focus, m.network.Reveal = network.AuthRowID("password", 0), true
 		m.layout()
 		for _, action := range []string{"copy", "remove"} {
 			m, _ = update(m, special(tea.KeyTab))
-			if want := authRowID(action, 0); m.ports.focus != want || !hasAction(m.targets, want) {
+			if want := network.AuthRowID(action, 0); m.network.Focus != want || !hasAction(m.targets, want) {
 				t.Fatalf("%v: Tab from the password should reveal %s in reading order", size, action)
 			}
 			if action == "copy" {
 				m = finishFocusTooltip(t, m)
-				if m.tooltip.open != m.ports.focus || tooltipAnchor(m.tooltip.anchors, m.ports.focus).Tooltip.Text != m.tr("tooltip.copy") {
+				if m.tooltip.open != m.network.Focus || tooltipAnchor(m.tooltip.anchors, m.network.Focus).Tooltip.Text != m.tr("tooltip.copy") {
 					t.Fatalf("%v: keyboard focus did not identify the password copy action", size)
 				}
 			}
 		}
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		if m.ports.focus != authRowID("copy", 0) {
+		if m.network.Focus != network.AuthRowID("copy", 0) {
 			t.Fatalf("%v: Shift+Tab from Remove should return to Copy", size)
 		}
 	}
@@ -104,14 +105,14 @@ func TestProxyAuthModalReviewsAccountChangesAndPreservesPasswords(t *testing.T) 
 		return app.RuntimeSettingsResult{Changed: true, HotApplied: true}, nil
 	}
 	m := openProxyAuthFixture(t, b, 120, 38)
-	m.ports.field(authRowID("username", 0)).SetValue("alice-work")
-	m.ports.field(authRowID("password", 1)).SetValue(newPassword)
-	m, _ = click(m, findTarget(t, m, authRowID("remove", 2)))
-	m, _ = click(m, findTarget(t, m, proxyAuthAdd))
+	m.network.Field(network.AuthRowID("username", 0)).SetValue("alice-work")
+	m.network.Field(network.AuthRowID("password", 1)).SetValue(newPassword)
+	m, _ = click(m, findTarget(t, m, network.AuthRowID("remove", 2)))
+	m, _ = click(m, findTarget(t, m, network.AuthAddID))
 	m, _ = update(m, tea.PasteMsg{Content: "dana"})
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, tea.PasteMsg{Content: newPassword})
-	if m.ports.focus != authRowID("password", 2) || !strings.Contains(ansi.Strip(m.screen), newPassword) {
+	if m.network.Focus != network.AuthRowID("password", 2) || !strings.Contains(ansi.Strip(m.screen), newPassword) {
 		t.Fatal("new account password was not visible in its focused field")
 	}
 	for attempt := 0; attempt < 2; attempt++ {
@@ -121,11 +122,11 @@ func TestProxyAuthModalReviewsAccountChangesAndPreservesPasswords(t *testing.T) 
 		want := []app.ProxyAuthUser{
 			{OriginalUsername: "alice", Username: "alice-work"}, {OriginalUsername: "bob", Username: "bob", Password: newPassword}, {Username: "dana", Password: newPassword},
 		}
-		if !slices.Equal(users, want) || applies != 0 || m.ports.step != "review" || m.ports.focus != "ports.back" {
+		if !slices.Equal(users, want) || applies != 0 || m.network.Step != "review" || m.network.Focus != "ports.back" {
 			t.Fatal("review did not keep the multi-user proposal separate from apply")
 		}
-		doc, _, _ := m.portsDocument(74)
-		review := strings.Join(strings.Fields(ansi.Strip(strings.Join(doc.lines, " "))), " ")
+		doc, _, _ := m.networkDocument(74)
+		review := strings.Join(strings.Fields(ansi.Strip(strings.Join(doc.Lines, " "))), " ")
 		for _, label := range []string{"access.authRenamed", "access.authPasswordChanged", "access.authAdded", "access.authRemoved", "access.authManagedHint"} {
 			if !strings.Contains(review, m.tr(label)) {
 				t.Fatalf("review omitted %s", label)
@@ -140,10 +141,10 @@ func TestProxyAuthModalReviewsAccountChangesAndPreservesPasswords(t *testing.T) 
 	}
 	m, cmd := click(m, findTarget(t, m, "ports.apply"))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if applies != 1 || !m.ports.applied || len(m.ports.access.auth.rows) != 0 || strings.Contains(m.screen, newPassword) {
+	if applies != 1 || !m.network.Applied || len(m.network.Access.Auth.Rows) != 0 || strings.Contains(m.screen, newPassword) {
 		t.Fatal("apply failed to clear the credential draft")
 	}
-	if m.ports.open || m.focus != "settings.proxyAuth" {
+	if m.network.Open || m.focus != "settings.proxyAuth" {
 		t.Fatal("did not return to the authentication row")
 	}
 }
@@ -159,15 +160,15 @@ func TestProxyAuthNarrowModalRevealsInvalidAccountAndDiscardsDraft(t *testing.T)
 		return app.RuntimeSettingsPlan{}, nil
 	}
 	m := openProxyAuthFixture(t, b, 40, 24)
-	last := authRowID("username", len(want)-1)
-	m.ports.field(last).SetValue(want[0])
+	last := network.AuthRowID("username", len(want)-1)
+	m.network.Field(last).SetValue(want[0])
 	m.layout()
 	m, _ = click(m, findTarget(t, m, "ports.save"))
-	if m.ports.focus != last || !hasAction(m.targets, last) || m.ports.err != m.tr("access.authDuplicate") || m.busy {
+	if m.network.Focus != last || !hasAction(m.targets, last) || m.network.Problem != m.tr("access.authDuplicate") || m.busy {
 		t.Fatal("duplicate account did not reveal and focus its field on the narrow viewport")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.ports.open || len(m.ports.access.auth.rows) != 0 || m.focus != "settings.proxyAuth" {
+	if m.network.Open || len(m.network.Access.Auth.Rows) != 0 || m.focus != "settings.proxyAuth" {
 		t.Fatal("cancelling retained an account draft or lost the setting focus")
 	}
 }
@@ -187,27 +188,27 @@ func TestProxyAuthBypassEditsIndependentlyAtBothWidths(t *testing.T) {
 			return app.RuntimeSettingsPlan{Changed: true}, nil
 		}
 		m := openProxyAuthFixture(t, b, size[0], size[1])
-		if hasAction(m.targets, "ports.save") || slices.Contains(m.ports.controls, proxyAuthPrefixes) {
+		if hasAction(m.targets, "ports.save") || slices.Contains(m.network.Controls, network.SkipAuthPrefixesID) {
 			t.Fatal("unchanged form was reviewable or the collapsed field received focus")
 		}
-		m.ports.focus, m.ports.reveal = proxyAuthBypass, true
+		m.network.Focus, m.network.Reveal = network.AuthBypassID, true
 		m.layout()
 		m, _ = update(m, special(tea.KeyEnter))
 		m, _ = update(m, special(tea.KeyTab))
-		if m.ports.focus != proxyAuthPrefixes || !hasAction(m.targets, proxyAuthPrefixes) {
+		if m.network.Focus != network.SkipAuthPrefixesID || !hasAction(m.targets, network.SkipAuthPrefixesID) {
 			t.Fatal("expanded exception list is unreachable")
 		}
-		area := m.ports.textarea(proxyAuthPrefixes)
+		area := m.network.Textarea(network.SkipAuthPrefixesID)
 		area.SetValue("")
 		m, _ = update(m, tea.PasteMsg{Content: "not a prefix"})
-		if hasAction(m.targets, "ports.save") || m.preparePorts() != nil {
+		if hasAction(m.targets, "ports.save") || m.prepareNetwork() != nil {
 			t.Fatal("invalid exception reached review")
 		}
 		area.SetValue("")
 		m, _ = update(m, tea.PasteMsg{Content: "fd00::12/64\n192.168.1.5\n192.168.1.5/32"})
 		m, cmd := click(m, findTarget(t, m, "ports.save"))
 		m = finishDirectSave(t, m, cmd)
-		if calls != 1 || m.ports.access.areas != nil {
+		if calls != 1 || m.network.Access.Areas != nil {
 			t.Fatal("saving the limited exemption list retained the credential draft")
 		}
 	}
@@ -232,7 +233,7 @@ func TestCopyDisplayedProxyAddressWithoutAccounts(t *testing.T) {
 			t.Fatal("plain address has the wrong copy hint")
 		}
 		m, cmd := click(m, hit)
-		if actionCmd(t, cmd)() != tea.SetClipboard(m.locale.ProxyAddress(tc.address))() || m.ports.open {
+		if actionCmd(t, cmd)() != tea.SetClipboard(m.locale.ProxyAddress(tc.address))() || m.network.Open {
 			t.Fatal("clicking Copy should copy the displayed address directly")
 		}
 		requireCopyNotification(t, m, m.tr(tc.notice))
@@ -291,11 +292,11 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 			write := m.acceptProxyCopy(reply)
 			if len(names) > 1 {
 				m.layout()
-				if reads != 0 || write != nil || !m.ports.open || !strings.Contains(ansi.Strip(m.screen), "tablet") || !hasAction(m.targets, proxyCopyAccountID(1)) {
+				if reads != 0 || write != nil || !m.network.Open || !strings.Contains(ansi.Strip(m.screen), "tablet") || !hasAction(m.targets, network.CopyAccountID(1)) {
 					t.Fatal("multiple accounts must be offered before reading a credential")
 				}
 				m, _ = update(m, special(tea.KeyTab))
-				cmd = m.portsActivate(m.ports.focus)
+				cmd = m.activateNetwork(m.network.Focus)
 				if cmd == nil {
 					t.Fatal("selecting an account did not request a copy")
 				}
@@ -303,14 +304,14 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 				write = m.acceptProxyCopy(reply)
 			}
 			m.layout()
-			if m.ports.open || reads != 1 || write == nil || write() != tea.SetClipboard(m.locale.ProxyAddress(address))() || strings.Contains(m.screen, credential) {
+			if m.network.Open || reads != 1 || write == nil || write() != tea.SetClipboard(m.locale.ProxyAddress(address))() || strings.Contains(m.screen, credential) {
 				t.Fatal("copy did not isolate the selected credential or report the wildcard host")
 			}
 			requireCopyNotification(t, m, m.tr("access.copyTemplateRequested"))
 			cmd = m.copyProxyAddress()
 			stale := cmd().(proxyCopyMsg)
 			m.abortLookup()
-			if m.acceptProxyCopy(stale) != nil || m.ports.open {
+			if m.acceptProxyCopy(stale) != nil || m.network.Open {
 				t.Fatal("stale copy produced a write or reopened the picker")
 			}
 		}
@@ -320,20 +321,20 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 func TestProxyAuthExceptionsFollowDraftCredentials(t *testing.T) {
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	m := openProxyAuthFixture(t, b, 160, 45)
-	if m.ports.focus != authRowID("username", 0) || hasAction(m.targets, "ports.save") {
+	if m.network.Focus != network.AuthRowID("username", 0) || hasAction(m.targets, "ports.save") {
 		t.Fatal("empty form should open on the first username")
 	}
-	m, _ = click(m, findTarget(t, m, proxyAuthBypass))
+	m, _ = click(m, findTarget(t, m, network.AuthBypassID))
 	check := func(want bool) {
 		t.Helper()
-		if hasAction(m.targets, proxyAuthPrefixes) != want || slices.Contains(m.ports.controls, proxyAuthPrefixes) != want ||
-			(m.ports.textarea(proxyAuthPrefixes) != nil) != want {
+		if hasAction(m.targets, network.SkipAuthPrefixesID) != want || slices.Contains(m.network.Controls, network.SkipAuthPrefixesID) != want ||
+			(m.network.Textarea(network.SkipAuthPrefixesID) != nil) != want {
 			t.Fatalf("exception editor availability should be %t", want)
 		}
 	}
 	edit := func(id, value string) {
 		t.Helper()
-		if m.ports.field(id).Value() != "" {
+		if m.network.Field(id).Value() != "" {
 			id += ".clear"
 		}
 		m, _ = click(m, findTarget(t, m, id))
@@ -341,33 +342,33 @@ func TestProxyAuthExceptionsFollowDraftCredentials(t *testing.T) {
 	}
 	check(false)
 	m, _ = update(m, special(tea.KeyTab))
-	if m.ports.focus != "ports.cancel" {
-		t.Fatalf("Tab from read-only exceptions reached %s", m.ports.focus)
+	if m.network.Focus != "ports.cancel" {
+		t.Fatalf("Tab from read-only exceptions reached %s", m.network.Focus)
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.ports.focus != proxyAuthBypass {
+	if m.network.Focus != network.AuthBypassID {
 		t.Fatal("Shift+Tab should return to the disclosure")
 	}
-	edit(authRowID("username", 0), "desktop")
+	edit(network.AuthRowID("username", 0), "desktop")
 	check(false)
-	edit(authRowID("password", 0), "fixture-pass")
+	edit(network.AuthRowID("password", 0), "fixture-pass")
 	check(true)
-	edit(authRowID("username", 0), "invalid:name")
+	edit(network.AuthRowID("username", 0), "invalid:name")
 	check(false)
-	edit(authRowID("username", 0), "desktop")
-	m, _ = click(m, findTarget(t, m, proxyAuthAdd))
-	edit(authRowID("username", 1), "tablet")
+	edit(network.AuthRowID("username", 0), "desktop")
+	m, _ = click(m, findTarget(t, m, network.AuthAddID))
+	edit(network.AuthRowID("username", 1), "tablet")
 	check(true) // An incomplete second row leaves the first account valid.
 	m, _ = click(m, findTarget(t, m, "ports.save"))
-	if m.busy || m.ports.focus != authRowID("password", 1) {
+	if m.busy || m.network.Focus != network.AuthRowID("password", 1) {
 		t.Fatal("saving should still validate the incomplete account")
 	}
-	edit(authRowID("password", 1), "fixture-pass")
-	edit(authRowID("username", 1), "desktop")
+	edit(network.AuthRowID("password", 1), "fixture-pass")
+	edit(network.AuthRowID("username", 1), "desktop")
 	check(false)
-	m, _ = click(m, findTarget(t, m, authRowID("remove", 1)))
+	m, _ = click(m, findTarget(t, m, network.AuthRowID("remove", 1)))
 	check(true)
-	m, _ = click(m, findTarget(t, m, authRowID("remove", 0)))
+	m, _ = click(m, findTarget(t, m, network.AuthRowID("remove", 0)))
 	check(false)
 }
 
@@ -388,37 +389,37 @@ func TestRemovingLastAccountKeepsSavedExceptions(t *testing.T) {
 		return app.RuntimeSettingsPlan{Current: current, Proposed: next, Changed: true}, nil
 	}
 	m := openProxyAuthFixture(t, b, 160, 45)
-	m, _ = click(m, findTarget(t, m, proxyAuthBypass))
+	m, _ = click(m, findTarget(t, m, network.AuthBypassID))
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, tea.PasteMsg{Content: "invalid-range"})
 	if hasAction(m.targets, "ports.save") {
 		t.Fatal("an active invalid exemption list was reviewable")
 	}
-	m, _ = click(m, findTarget(t, m, authRowID("password", 0)+".clear"))
-	if m.ports.textarea(proxyAuthPrefixes) != nil || !strings.Contains(m.screen, m.tr("access.authBypassReadOnly")) {
+	m, _ = click(m, findTarget(t, m, network.AuthRowID("password", 0)+".clear"))
+	if m.network.Textarea(network.SkipAuthPrefixesID) != nil || !strings.Contains(m.screen, m.tr("access.authBypassReadOnly")) {
 		t.Fatal("clearing the saved user's password left the list editable")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "fixture-password"})
-	if !strings.Contains(m.ports.textarea(proxyAuthPrefixes).Value(), "invalid-range") {
+	if !strings.Contains(m.network.Textarea(network.SkipAuthPrefixesID).Value(), "invalid-range") {
 		t.Fatal("restoring the account lost the unsaved exemption draft")
 	}
-	m, _ = click(m, findTarget(t, m, authRowID("remove", 0)))
+	m, _ = click(m, findTarget(t, m, network.AuthRowID("remove", 0)))
 	for _, size := range [][2]int{{40, 24}, {160, 45}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		doc, _, _ := m.portsDocument(m.ports.viewport.Width())
-		body := ansi.Strip(strings.Join(doc.lines, "\n"))
-		if hasAction(doc.targets, proxyAuthPrefixes) || strings.Contains(body, "invalid-range") || !strings.Contains(body, "127.0.0.0/8") || !strings.Contains(body, "::1/128") {
+		doc, _, _ := m.networkDocument(m.network.Viewport.Width())
+		body := ansi.Strip(strings.Join(doc.Lines, "\n"))
+		if hasAction(doc.Targets, network.SkipAuthPrefixesID) || strings.Contains(body, "invalid-range") || !strings.Contains(body, "127.0.0.0/8") || !strings.Contains(body, "::1/128") {
 			t.Fatalf("%v: removing the last account should show the saved networks read-only", size)
 		}
 	}
 	m, cmd := click(m, findTarget(t, m, "ports.save"))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.focus != "ports.back" || !strings.Contains(m.screen, m.tr("ports.lastUser")) || strings.Contains(m.screen, m.tr("access.authPrefixRemoved")) {
+	if m.network.Focus != "ports.back" || !strings.Contains(m.screen, m.tr("ports.lastUser")) || strings.Contains(m.screen, m.tr("access.authPrefixRemoved")) {
 		t.Fatal("review should describe the account removal")
 	}
 	m, cmd = click(m, findTarget(t, m, "ports.apply"))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.open || m.focus != "settings.proxyAuth" || m.ports.result.Settings.SkipAuthPrefixes != saved {
+	if m.network.Open || m.focus != "settings.proxyAuth" || m.network.Result.Settings.SkipAuthPrefixes != saved {
 		t.Fatal("saving the account removal did not preserve the stored networks")
 	}
 }

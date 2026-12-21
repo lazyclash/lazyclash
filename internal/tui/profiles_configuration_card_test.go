@@ -11,8 +11,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -41,7 +42,7 @@ func TestProfilesWithSavedSubscriptionsReachGlobalOverrideFromCardMenu(t *testin
 					t.Fatalf("the global override must not have a body entry: %v", grid.Intro.Targets)
 				}
 				target := findTarget(t, m, global)
-				if target.Y >= dashboardGeometry(m.dashboardOptions()).headerHeight {
+				if target.Y >= dashboardGeometry(m.dashboardOptions()).HeaderHeight {
 					t.Fatal("global override is not in the fixed subscription header")
 				}
 				m.focus = "profiles.create"
@@ -55,7 +56,7 @@ func TestProfilesWithSavedSubscriptionsReachGlobalOverrideFromCardMenu(t *testin
 					t.Fatal("opening global management from a saved card applied a subscription or modified the global override")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
-				if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != customizationAction(workspaceGlobalItem) {
+				if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != overrides.RowID(workspaceGlobalItem) {
 					t.Fatalf("closing global management did not restore its workspace link: %q / %q", c.Page.Name, c.Page.Focus)
 				}
 				m, _ = update(m, special(tea.KeyEscape))
@@ -72,7 +73,7 @@ func openGlobalOverrideThroughProfileForTest(t *testing.T, m Model) Model {
 	m = profileMenuRightClick(t, m, "profile.0")
 	m, cmd := chooseProfileMenuItem(t, m, "customize")
 	m = acceptCustomizationFixture(t, m, cmd)
-	m, cmd = click(m, findTarget(t, m, customizationAction(workspaceGlobalItem)))
+	m, cmd = click(m, findTarget(t, m, overrides.RowID(workspaceGlobalItem)))
 	return acceptCustomizationFixture(t, m, cmd)
 }
 
@@ -86,7 +87,7 @@ func TestProfilesEmptyLibraryOffersCompactGlobalOverrideBeforeAndAfterCoreInstal
 				b.failProfileRead = true
 				m.adoptSnapshot(b.snapshot)
 				m.locale = i18n.New(language)
-				m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
+				m.theme, m.colorProfile, m.noColor = prefs.ThemeDark, colorprofile.TrueColor, false
 				m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 
 				global := profileGlobalOverrideAction
@@ -159,7 +160,7 @@ func TestProfileGlobalToolbarControlStaysInPlaceWithAndWithoutCards(t *testing.T
 					t.Fatalf("toolbar order or layout changed: %+v %+v %+v", runtime, refresh, target)
 				}
 				g := dashboardGeometry(m.dashboardOptions())
-				if target.X+target.W != g.headerX+g.headerWidth || target.Y >= g.headerHeight ||
+				if target.X+target.W != g.HeaderX+g.HeaderWidth || target.Y >= g.HeaderHeight ||
 					layout.Overlap(runtime, refresh) || layout.Overlap(refresh, target) {
 					t.Fatal("toolbar controls overlapped or spilled out of the header")
 				}

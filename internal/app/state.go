@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -49,7 +49,7 @@ func (a *App) stopIntent() ([]byte, error) {
 	}
 	expected, _ := json.Marshal([]string{a.Name, a.Home})
 	if !bytes.Equal(raw, expected) {
-		return nil, diagnostic.New("diagnostic.state.stopIntentChanged", "stop intent changed or belongs to another installation path; preserving it")
+		return nil, diag.New("diagnostic.state.stopIntentChanged", "stop intent changed or belongs to another installation path; preserving it")
 	}
 	return raw, nil
 }
@@ -81,12 +81,12 @@ func (a *App) loadRuntimeRecord(m manifest) (runtimeRecord, []byte, error) {
 		return r, nil, err
 	}
 	if json.Unmarshal(raw, &r) != nil || r.Installation != m.ID || r.Service != a.Name || !r.Desired.Known {
-		return runtimeRecord{}, nil, diagnostic.New("diagnostic.state.runtimeInvalid", "runtime state is invalid or belongs to another installation; preserving it")
+		return runtimeRecord{}, nil, diag.New("diagnostic.state.runtimeInvalid", "runtime state is invalid or belongs to another installation; preserving it")
 	}
 	switch r.Operation.State {
 	case "pending", "complete", "failed":
 	default:
-		return runtimeRecord{}, nil, diagnostic.New("diagnostic.state.operationInvalid", "runtime operation state is invalid; preserving it")
+		return runtimeRecord{}, nil, diag.New("diagnostic.state.operationInvalid", "runtime operation state is invalid; preserving it")
 	}
 	return r, raw, nil
 }
@@ -161,7 +161,7 @@ func (a *App) stopLocked(ctx context.Context) error {
 	}
 	stopErr := a.stopAndInspect(ctx)
 	if stateErr != nil || markerErr != nil {
-		return errors.Join(diagnostic.New("diagnostic.runtime.stopInspection", "stop was requested, but saved runtime state needs inspection"), stateErr, markerErr, stopErr)
+		return errors.Join(diag.New("diagnostic.runtime.stopInspection", "stop was requested, but saved runtime state needs inspection"), stateErr, markerErr, stopErr)
 	}
 	if stopErr != nil {
 		return a.finishOperation(r, raw, stopErr)
@@ -177,7 +177,7 @@ func (a *App) stopAndInspect(ctx context.Context) error {
 		s, err := a.Service.Inspect(ctx)
 		stopErr = err
 		if err == nil && (s.Active || s.PID != 0 || s.SupervisorPID != 0 || (s.State != "inactive" && s.State != "failed" && s.State != "not-found")) {
-			stopErr = diagnostic.New("diagnostic.runtime.stopIncomplete", "service has not fully stopped; inspect status and retry Stop")
+			stopErr = diag.New("diagnostic.runtime.stopIncomplete", "service has not fully stopped; inspect status and retry Stop")
 		}
 	}
 	return stopErr
@@ -240,11 +240,11 @@ func (a *App) SetAutostart(ctx context.Context, enabled bool) error {
 			return err
 		}
 		if a.backendName() == service.BuiltinBackend {
-			return diagnostic.New("diagnostic.capability.builtinAutostart", "The built-in supervisor does not configure startup at boot")
+			return diag.New("diagnostic.capability.builtinAutostart", "The built-in supervisor does not configure startup at boot")
 		}
 		svc, ok := a.Service.(autostartService)
 		if !ok {
-			return diagnostic.New("diagnostic.runtime.autostartUnsupported", "this runtime cannot configure autostart")
+			return diag.New("diagnostic.runtime.autostartUnsupported", "this runtime cannot configure autostart")
 		}
 		m, _, err := a.load()
 		if err != nil {
@@ -284,7 +284,7 @@ func (a *App) SetAutostart(ctx context.Context, enabled bool) error {
 		}
 		s, err = a.Service.Inspect(ctx)
 		if err == nil && s.Enabled != enabled {
-			err = diagnostic.New("diagnostic.state.autostartUnchanged", "the service manager did not change autostart to %t", enabled)
+			err = diag.New("diagnostic.state.autostartUnchanged", "the service manager did not change autostart to %t", enabled)
 		}
 		return a.finishOperation(r, raw, err)
 	})

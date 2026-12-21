@@ -8,10 +8,10 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/termtext"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // TrafficRates supplies the overview with the same current sample as
@@ -126,12 +126,12 @@ func overviewTrafficHeading(o View, inner int, status string, hasGap bool) layou
 			window = withKey
 		}
 	}
-	title = overviewActionTitle(o, inner-ansi.StringWidth(status), components.CardTraffic, title, window) + status
+	title = overviewActionTitle(o, inner-ansi.StringWidth(status), widget.CardTraffic, title, window) + status
 	stamp := theme.Render(window, theme.Muted, theme.Panel, o.Dim)
 	if ansi.StringWidth(window) > inner {
 		return overviewTextBlock([]string{title, stamp}, inner)
 	}
-	return overviewLabelSlot(o, inner, title, stamp, "", true)
+	return overviewLabelSlot(o, inner, title, stamp, "")
 }
 
 type trafficReadings struct {

@@ -5,9 +5,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) logControls() logs.Controls {
@@ -25,7 +25,7 @@ func (m *Model) logContext(width int) logs.ViewOptions {
 	state, label := m.corePageState()
 	empty, _ := m.coreEmptyState()
 	v := logs.ViewOptions{
-		Controls: m.logControls(), Width: width, Height: dashboardGeometry(o).height, ToolbarPinned: o.BodyTopRows > 0,
+		Controls: m.logControls(), Width: width, Height: dashboardGeometry(o).Height, ToolbarPinned: o.BodyTopRows > 0,
 		CoreIdle: m.coreListIdle(), CoreState: state, CoreLabel: label, CoreEmpty: empty, StreamAvailable: m.logStreamAvailable(),
 	}
 	if m.snapshot.ServiceError != "" {
@@ -75,18 +75,18 @@ func (m *Model) ownsLogMenu() bool { return m.menu.Anchor().ID == logs.LevelID }
 
 func (m *Model) reconcileLogsLevelMenu() {
 	if !m.menu.IsOpen() || !m.pageSelectionMenuAvailable("logs") {
-		m.logsLevelMenuResult(components.MenuResult{Closed: true})
+		m.logsLevelMenuResult(widget.MenuResult{Closed: true})
 		return
 	}
 	m.logs.LevelSelect(m.locale).Sync(&m.menu)
 }
 
-func (m *Model) logsLevelMenuResult(result components.MenuResult) tea.Cmd {
+func (m *Model) logsLevelMenuResult(result widget.MenuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}
 	available := m.pageSelectionMenuAvailable("logs")
-	m.menu, m.hover = components.Menu{}, ""
+	m.menu, m.hover = widget.Menu{}, ""
 	if m.page == "logs" {
 		m.focus = logs.LevelID
 	}

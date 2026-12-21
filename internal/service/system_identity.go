@@ -32,7 +32,7 @@ func dedicatedID(id int) bool {
 
 // ServiceIdentity verifies the same dedicated UID/GID for every root backend.
 func ServiceIdentity(name string) (int, int, error) {
-	if !validName.MatchString(name) {
+	if !ValidName(name) {
 		return 0, 0, errors.New("invalid service name")
 	}
 	account := serviceAccount(name)
@@ -108,7 +108,7 @@ func availableDedicatedGroup(group *user.Group) error {
 }
 
 func PrepareServiceIdentity(ctx context.Context, name string) error {
-	if !validName.MatchString(name) {
+	if !ValidName(name) {
 		return errors.New("invalid service name")
 	}
 	account := serviceAccount(name)

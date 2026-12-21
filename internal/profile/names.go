@@ -36,18 +36,7 @@ type NameCandidate struct {
 
 // CleanName prepares untrusted text for display, never for use as a file path.
 func CleanName(value string) string {
-	value = strings.ToValidUTF8(ansi.Strip(value), "")
-	value = strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return ' '
-		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return -1
-		}
-		return r
-	}, value)
-	value = norm.NFC.String(strings.Join(strings.Fields(value), " "))
-	return truncateName(value, MaxNameRunes)
+	return cleanMetadata(value, MaxNameRunes)
 }
 
 // DisplayName omits addresses and filesystem paths even when a user or a
@@ -68,6 +57,10 @@ func DisplayName(name, id string) string {
 // CleanDescription keeps profile metadata safe to render in a single-line
 // card/detail view. Descriptions are never fed into the Mihomo configuration.
 func CleanDescription(value string) string {
+	return cleanMetadata(value, MaxDescriptionRunes)
+}
+
+func cleanMetadata(value string, limit int) string {
 	value = strings.ToValidUTF8(ansi.Strip(value), "")
 	value = strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {
@@ -79,10 +72,10 @@ func CleanDescription(value string) string {
 		return r
 	}, value)
 	value = norm.NFC.String(strings.Join(strings.Fields(value), " "))
-	return truncateName(value, MaxDescriptionRunes)
+	return truncateRunes(value, limit)
 }
 
-func truncateName(value string, limit int) string {
+func truncateRunes(value string, limit int) string {
 	if utf8.RuneCountInString(value) > limit {
 		value = string([]rune(value)[:limit])
 	}
@@ -286,7 +279,7 @@ func uniqueName(candidate string, profiles map[string]Record, excludeID string) 
 	}
 	for number := 1; ; number++ {
 		suffix := fmt.Sprintf(" (%d)", number)
-		name := truncateName(base, MaxNameRunes-utf8.RuneCountInString(suffix)) + suffix
+		name := truncateRunes(base, MaxNameRunes-utf8.RuneCountInString(suffix)) + suffix
 		if !used[nameKey(name)] {
 			return name
 		}

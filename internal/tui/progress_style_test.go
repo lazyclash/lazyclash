@@ -12,9 +12,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProgressByUsageAndDownloadCapability(t *testing.T) {
@@ -32,18 +33,18 @@ func TestProgressByUsageAndDownloadCapability(t *testing.T) {
 			t.Fatalf("unexpected usage track at %d%%: %q", tc.used, usage)
 		}
 	}
-	bar := func() components.Progress { return m.downloadBar(24, theme.Panel, components.ProgressStrip) }
-	if bar().Style != components.ProgressRounded {
+	bar := func() widget.Progress { return m.downloadBar(24, theme.Panel, widget.ProgressStrip) }
+	if bar().Style != widget.ProgressRounded {
 		t.Fatal("capable terminal did not select the rounded bar")
 	}
-	transfer := installTransferRow{fraction: 1, meterColor: theme.Info}
-	staged := transfer.progress(bar())
-	transfer.ready = true
-	if transfer.progress(bar()) == staged {
+	transfer := core.TransferRow{Fraction: 1, MeterColor: theme.Info}
+	staged := transfer.Progress(bar())
+	transfer.Ready = true
+	if transfer.Progress(bar()) == staged {
 		t.Fatal("download completion was mistaken for a committed file")
 	}
 	m.switchGlyphs.left = false
-	if bar().Style != components.ProgressStrip {
+	if bar().Style != widget.ProgressStrip {
 		t.Fatal("missing glyph did not retain existing strip")
 	}
 	m.switchGlyphs.left = true

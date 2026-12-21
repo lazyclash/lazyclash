@@ -9,9 +9,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func visibleLatencyLabel(t *testing.T, m Model, id string) string {
@@ -141,7 +141,7 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 		t.Fatal("cancel did not stop group measurements")
 	}
 	m, cmd = update(m, oldTick)
-	if cmd != nil || visibleProxyReading(t, m, queuedID) != components.IconTest {
+	if cmd != nil || visibleProxyReading(t, m, queuedID) != widget.IconTest {
 		t.Fatal("formerly active nodes still animated after group cancellation")
 	}
 }

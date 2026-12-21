@@ -10,9 +10,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 func TestKeepAliveChangeWithMixedPortDisabled(t *testing.T) {
@@ -154,7 +154,7 @@ func requireKeepAliveReview(t *testing.T, a *App, key, value string) reviewedCor
 func requireStaleKeepAliveReview(t *testing.T, a *App, proposal reviewedCoreEdit) {
 	t.Helper()
 	_, err := a.SaveCoreSettings(t.Context(), proposal.edit, proposal.confirmation)
-	if issue, ok := errors.AsType[*diagnostic.Error](err); !ok || issue.Code != "diagnostic.settings.coreEditChanged" {
+	if issue, ok := errors.AsType[*diag.Error](err); !ok || issue.Code != "diagnostic.settings.coreEditChanged" {
 		t.Fatalf("expected stale confirmation, got %v", err)
 	}
 }
@@ -265,7 +265,7 @@ func TestKeepAliveReviewIncludesGeoRestart(t *testing.T) {
 	svc.active = true
 	_, _, data := a.paths()
 	live := filepath.Join(data, "GeoSite.dat")
-	original := testfixture.GeoSite()
+	original := geotest.GeoSite()
 	write(t, live, original)
 	updated := bytes.ReplaceAll(original, []byte("example.com"), []byte("example.org"))
 	validated := updated

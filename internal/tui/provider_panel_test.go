@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 type panelProvidersBackend struct {
@@ -116,7 +117,8 @@ func TestProviderUpdateShowsSpinnerAndPublishesSuccessNotification(t *testing.T)
 	name := b.proxies[0].Name
 	m.focus = "provider.update." + name
 	cmd, _ := m.handleKey(special(tea.KeyEnter))
-	if cmd == nil || !m.providerSpinnerActive || !m.providerSpinnerPending {
+	tick := m.providers.TakeFirstTick()
+	if cmd == nil || !m.providers.HasActiveUpdates() || tick == nil || m.providers.TakeFirstTick() != nil {
 		t.Fatal("provider update did not start the shared spinner state")
 	}
 	var result providers.UpdateResult
@@ -130,12 +132,12 @@ func TestProviderUpdateShowsSpinnerAndPublishesSuccessNotification(t *testing.T)
 		t.Fatalf("provider update returned %q, want %q", result.ProviderName(), name)
 	}
 	m.updateProviders(result)
-	if m.providerSpinnerActive {
+	if _, accepted := m.providers.Tick(tick().(spinner.TickMsg)); accepted || m.providers.HasActiveUpdates() {
 		t.Fatal("completed provider update kept the spinner active")
 	}
-	if len(m.notification.items) == 0 || m.notification.items[len(m.notification.items)-1].Kind != "done" ||
-		!strings.Contains(m.notification.items[len(m.notification.items)-1].Message, name) {
-		t.Fatalf("successful provider update did not publish a named notification: %+v", m.notification.items)
+	if len(m.notification.Items) == 0 || m.notification.Items[len(m.notification.Items)-1].Kind != "done" ||
+		!strings.Contains(m.notification.Items[len(m.notification.Items)-1].Message, name) {
+		t.Fatalf("successful provider update did not publish a named notification: %+v", m.notification.Items)
 	}
 }
 

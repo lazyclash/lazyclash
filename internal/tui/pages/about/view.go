@@ -6,10 +6,10 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 type palette struct {
@@ -54,12 +54,12 @@ func (m *Model) render() {
 	}
 	var footer layout.Block
 	name := "lazyclash"
-	version := buildinfo.DisplayVersion()
-	if m.width < len(name)+1+len(version) {
-		version = buildinfo.Version
+	label := version.Display()
+	if m.width < len(name)+1+len(label) {
+		label = version.Current
 	}
-	if m.width >= len(name)+1+len(version) {
-		name = style(name, p.ink, p.bg) + " " + style(version, p.accent, p.bg)
+	if m.width >= len(name)+1+len(label) {
+		name = style(name, p.ink, p.bg) + " " + style(label, p.accent, p.bg)
 	}
 	tagline := m.locale.T("about.tagline")
 	if m.height >= 3 {

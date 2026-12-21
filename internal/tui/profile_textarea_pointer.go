@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 )
 
 func (m *Model) profileTextarea(id string) *textarea.Model {
@@ -19,7 +20,7 @@ func (m *Model) profileTextarea(id string) *textarea.Model {
 	return m.profileDialogs.customization.incremental.area(id)
 }
 
-func (m *Model) profileYAMLEditor(id string) *yamlEditor {
+func (m *Model) profileYAMLEditor(id string) *document.Editor {
 	switch id {
 	case profileEditorText:
 		if editor := m.profileDialogs.editor.inline; editor != nil && editor.area != nil {
@@ -38,7 +39,7 @@ func (m *Model) profileYAMLEditor(id string) *yamlEditor {
 
 func (m *Model) profileTextareaOrigin(hit layout.Region) image.Point {
 	if hit.ID == profileEditorText {
-		return image.Pt(hit.X+profileTextareaInset, hit.Y)
+		return image.Pt(hit.X+document.TextareaInset, hit.Y)
 	}
 	return m.profileDialogs.customization.incremental.areaOrigin
 }
@@ -58,7 +59,7 @@ func (m *Model) profileTextareaMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 	switch event.(type) {
 	case tea.MouseClickMsg:
 		m.endProfileTextareaSelection()
-		if mouse.Button != tea.MouseLeft || m.notification.covers(mouse.X, mouse.Y) {
+		if mouse.Button != tea.MouseLeft || m.notification.Covers(mouse.X, mouse.Y) {
 			return false, nil
 		}
 		for _, hit := range m.targets {
@@ -109,13 +110,13 @@ func (m *Model) profileTextareaMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 		default:
 			return false, nil
 		}
-		if m.notification.covers(mouse.X, mouse.Y) {
+		if m.notification.Covers(mouse.X, mouse.Y) {
 			return false, nil
 		}
 		point := layout.Region{X: mouse.X, Y: mouse.Y, W: 1, H: 1}
 		for _, hit := range m.targets {
 			if editor := m.profileYAMLEditor(hit.ID); editor != nil && layout.Overlap(hit, point) {
-				return editor.scroll(delta), nil
+				return editor.Scroll(delta), nil
 			}
 		}
 	}

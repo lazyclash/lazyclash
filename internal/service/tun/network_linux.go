@@ -6,13 +6,13 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 )
 
 func canManage() bool { return os.Geteuid() == 0 }
 
 func networkNamespace() (string, error) {
-	return procfs.NamespaceID(0, procfs.NetworkNamespace)
+	return process.NamespaceID(0, process.NetworkNamespace)
 }
 
 // The device disappears with this fd until its tagged identity has been

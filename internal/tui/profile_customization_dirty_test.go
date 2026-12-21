@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestProfileCustomizationDirtyTracksRuleReversalsAndNewSavedBaseline(t *testing.T) {
@@ -44,9 +45,9 @@ func TestProfileCustomizationDirtyTracksRuleReversalsAndNewSavedBaseline(t *test
 			reverseDeletion := func(wantDirty bool) {
 				t.Helper()
 				index := slices.IndexFunc(m.profileDialogs.customization.Rules(), func(row mihomo.RuleRow) bool { return row.Text == "MATCH,DIRECT" })
-				clickJob(incrementalRuleActionID("remove", index))
+				clickJob(overrides.RuleActions.ID("remove", index))
 				checkDirty(true)
-				clickJob(incrementalRuleActionID("restore", index))
+				clickJob(overrides.RuleActions.ID("restore", index))
 				checkDirty(wantDirty)
 			}
 			checkDirty(false)
@@ -159,7 +160,7 @@ func TestProfileCustomizationDirtySurvivesFailedJobsAndInvalidYAML(t *testing.T)
 		}
 	}
 	backend.previewErr = errors.New("fixture preview failed")
-	failedClick(incrementalRuleActionID("remove", 1))
+	failedClick(overrides.RuleActions.ID("remove", 1))
 	backend.previewErr = nil
 	backend.saveErr = errors.New("fixture save failed")
 	failedClick(customSave)
@@ -237,7 +238,7 @@ func TestProfileCustomizationCancelAndEscapeUseTheSameDiscardGuard(t *testing.T)
 			}
 			cancel()
 			m, _ = click(m, findTarget(t, m, customSave))
-			if m.form != "" || fixture.saveCount != 0 || len(m.notification.items) != 0 {
+			if m.form != "" || fixture.saveCount != 0 || len(m.notification.Items) != 0 {
 				t.Fatal("confirmed discard should close without persistence or a success notice")
 			}
 		})
@@ -322,7 +323,7 @@ func TestProfileCustomizationDistinguishesTemplateFromNewDraft(t *testing.T) {
 	m, _ = update(m, tea.PasteMsg{Content: "rule.example.invalid"})
 	m, cmd := click(m, findTarget(t, m, incrementalPrepend))
 	m = acceptCustomizationFixture(t, m, cmd)
-	m, cmd = click(m, findTarget(t, m, incrementalRuleActionID("remove", 0)))
+	m, cmd = click(m, findTarget(t, m, overrides.RuleActions.ID("remove", 0)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	e := &m.profileDialogs.customization.incremental
 	if e.rule.Value() == "" || m.ctrlCHasDraft() {

@@ -3,11 +3,11 @@ package settings
 import (
 	"cmp"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 const (
@@ -29,8 +29,8 @@ func Interface(o Options, width int) Card {
 	hints := o.switchRow("key-hints.toggle", tr("dashboard.interface.keyHints"))
 	hints.tip = layout.Tooltip{Owner: "key-hints.toggle", Text: tr("settings.keyHints.tooltip")}
 	theme := settingsSelectRow(o, "settings.theme", tr("settings.theme"))
-	if o.Theme == preferences.ThemeAuto {
-		effective := components.Select{Items: ThemeItems(o.Locale), Value: o.EffectiveTheme}
+	if o.Theme == prefs.ThemeAuto {
+		effective := widget.Select{Items: ThemeItems(o.Locale), Value: o.EffectiveTheme}
 		theme.inlineNote = tr("settings.themeAuto", effective.Label())
 	}
 
@@ -45,6 +45,6 @@ func Interface(o Options, width int) Card {
 		link("network", "settings.downloadSettings", tr("wizard.method."+cmp.Or(o.DownloadMethod, download.MethodDirect))),
 		link(AdvancedID, AdvancedID, ""),
 		{label: tr("about.title"), control: settingsLink, rightAlign: true,
-			actions: []action{{id: AboutID, label: layout.Clean(buildinfo.DisplayVersion()) + " " + o.Icons.Glyph(settingsDetailChevron), enabled: !o.Busy}}},
+			actions: []action{{id: AboutID, label: layout.Clean(version.Display()) + " " + o.Icons.Glyph(settingsDetailChevron), enabled: !o.Busy}}},
 	})
 }

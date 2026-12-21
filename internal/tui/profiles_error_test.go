@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 )
 
@@ -27,10 +28,10 @@ func TestInitialProfileReadFailureDoesNotPresentAnEmptyLibrary(t *testing.T) {
 		}
 	}
 	findTarget(t, m, "page.refresh")
-	if len(m.notification.overlays) != 1 || hasAction(m.targets, "notification.details.1") {
+	if len(m.notification.Overlays) != 1 || hasAction(m.targets, "notification.details.1") {
 		t.Fatal("expected the short read error to fit on the page before retrying")
 	}
-	toast := ansi.Strip(m.notification.overlays[0].Content)
+	toast := ansi.Strip(m.notification.Overlays[0].Content)
 	body := strings.Join(strings.Fields(strings.ReplaceAll(toast, "×", "")), " ")
 	if !strings.Contains(body, b.snapshotErr.Error()) {
 		t.Fatalf("incomplete profile read error: %s", toast)
@@ -41,7 +42,7 @@ func TestInitialProfileReadFailureDoesNotPresentAnEmptyLibrary(t *testing.T) {
 	if !strings.Contains(ansi.Strip(profilesBody), b.snapshotErr.Error()) || strings.Contains(profilesBody, m.tr("profiles.loading")) {
 		t.Fatal("saving a preference replaced the subscription diagnosis with a loading message")
 	}
-	m, _ = update(m, startPageSavedMsg{id: m.id, page: "profiles"})
+	m, _ = update(m, choiceSavedMsg{id: m.id, choice: startPageChoice, value: "profiles"})
 	profilesBody, _ = m.profileView().Body(80)
 	if !strings.Contains(ansi.Strip(profilesBody), b.snapshotErr.Error()) {
 		t.Fatal("saving a preference cleared the subscription diagnosis")

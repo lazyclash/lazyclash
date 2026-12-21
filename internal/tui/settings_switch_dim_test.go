@@ -20,7 +20,7 @@ func TestSettingsModalKeepsDimmedCapsuleSwitchShape(t *testing.T) {
 	m.layout()
 	hit := findTarget(t, m, settings.AllowLANToggleID)
 
-	m.openNetworkConfig("lan")
+	m.openNetwork("lan")
 	m.layout()
 	row := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[hit.Y], hit.X, hit.X+hit.W))
 	if want := " \ue0b6\ue0b4 \ue0b4 "; row != want {

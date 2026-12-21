@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t *testing.T) {
@@ -24,7 +24,7 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 			}
 		case "/default":
 			standard.Add(1)
-			if r.UserAgent() != "lazyclash/"+buildinfo.Version+" (clash.meta)" {
+			if r.UserAgent() != "lazyclash/"+version.Current+" (clash.meta)" {
 				t.Errorf("default subscription got User-Agent %q", r.UserAgent())
 				_, _ = w.Write([]byte("c3M6Ly9leGFtcGxl\n"))
 				return
@@ -74,7 +74,7 @@ func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testin
 			return
 		case "Updated/1.0":
 			rule = "MATCH,REJECT"
-		case "Original/1.0", "lazyclash/" + buildinfo.Version + " (clash.meta)":
+		case "Original/1.0", "lazyclash/" + version.Current + " (clash.meta)":
 		default:
 			w.WriteHeader(http.StatusBadRequest)
 			return

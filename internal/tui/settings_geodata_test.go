@@ -9,10 +9,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestGeoMaintenanceHintMatchesTheAvailableAction(t *testing.T) {
@@ -26,14 +26,14 @@ func TestGeoMaintenanceHintMatchesTheAvailableAction(t *testing.T) {
 			}
 			m := ready(&fakeBackend{snapshot: s})
 			directionCleanup(t, &m)
-			m.page, m.settings.Tab, m.focus = "settings", settingspage.Resources, settingspage.GeoID
+			m.page, m.settings.Tab, m.focus = "settings", settings.Resources, settings.GeoID
 			m.width, m.height, m.locale = 120, 32, i18n.New(language)
 			m.revealContentFocus()
 			m.layout()
 			check := func(key string) {
 				t.Helper()
 				rows := strings.Split(ansi.Strip(m.screen), "\n")
-				if !m.targetVisible(settingspage.GeoID) || !strings.Contains(rows[len(rows)-1], "Enter "+m.tr(key)) {
+				if !m.targetVisible(settings.GeoID) || !strings.Contains(rows[len(rows)-1], "Enter "+m.tr(key)) {
 					t.Fatalf("expected GeoData action %q in the footer:\n%s", key, ansi.Strip(m.screen))
 				}
 			}
@@ -72,14 +72,14 @@ func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) 
 		b.updateGeo = func(ctx context.Context) error {
 			updates++
 			if err := ctx.Err(); err != nil {
-				return diagnostic.New("diagnostic.geo.updateWaitStopped", "stopped waiting for the GEO update, Mihomo may continue updating: %w", err)
+				return diag.New("diagnostic.geo.updateWaitStopped", "stopped waiting for the GEO update, Mihomo may continue updating: %w", err)
 			}
 			return nil
 		}
 		m := ready(b)
-		m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settingspage.Resources, settingspage.GeoID, 150, 46
+		m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Resources, settings.GeoID, 150, 46
 		m.layout()
-		m, run := click(m, findTarget(t, m, settingspage.GeoID))
+		m, run := click(m, findTarget(t, m, settings.GeoID))
 		if !m.busy || run == nil {
 			t.Fatal("resource page did not start an action")
 		}
@@ -93,7 +93,7 @@ func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) 
 			}
 		}
 		m, _ = update(m, inlineOperationMsg(t, run))
-		if len(m.notification.items) == 0 || m.notification.items[len(m.notification.items)-1].Silent {
+		if len(m.notification.Items) == 0 || m.notification.Items[len(m.notification.Items)-1].Silent {
 			t.Fatal("GeoData completion was hidden from the resource page")
 		}
 		if running {

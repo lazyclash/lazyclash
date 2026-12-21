@@ -1,11 +1,11 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-func (m *Model) applyOverviewGroupChoice(result components.MenuResult) {
+func (m *Model) applyOverviewGroupChoice(result widget.MenuResult) {
 	if !result.Closed {
 		return
 	}
@@ -30,7 +30,7 @@ func (m *Model) applyOverviewGroupChoice(result components.MenuResult) {
 func (m *Model) revealOverviewGroupSelection() {
 	o := m.navigationOptions()
 	g := dashboardGeometry(o)
-	if target, ok := o.overviewView(g).RouteEnd(g.width); ok {
+	if target, ok := o.overviewView(g).RouteEnd(g.Width); ok {
 		m.revealBodyTarget(target)
 	}
 }

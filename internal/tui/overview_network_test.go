@@ -14,10 +14,11 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
@@ -85,14 +86,14 @@ func TestOverviewTUNClickKeepsKeyboardFocusHiddenAfterConfirmation(t *testing.T)
 		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
 		cells := themeViewCells(m)
 		expectThemeColor(t, "clicked TUN row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
-		if cells.CellAt(hit.X, hit.Y).Content == components.IconFocus {
+		if cells.CellAt(hit.X, hit.Y).Content == widget.IconFocus {
 			t.Fatal("mouse activation left a keyboard marker on the switch")
 		}
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	m, _ = update(m, special(tea.KeyTab))
 	cells := themeViewCells(m)
-	if m.focus != hit.ID || cells.CellAt(hit.X, hit.Y).Content != components.IconFocus {
+	if m.focus != hit.ID || cells.CellAt(hit.X, hit.Y).Content != widget.IconFocus {
 		t.Fatal("keyboard traversal did not restore the TUN switch marker")
 	}
 	expectThemeColor(t, "keyboard-focused TUN row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.SettingsRowHighlight)
@@ -139,7 +140,7 @@ func TestOverviewNetworkRowHoverIsVisualOnly(t *testing.T) {
 	expectThemeColor(t, "focused edge", edge.Style.Fg, theme.SettingsRowHighlight)
 	expectThemeColor(t, "cleared edge", edge.Style.Bg, theme.Panel)
 	m, _ = update(m, tea.MouseClickMsg{X: x, Y: second.Y, Button: tea.MouseLeft})
-	if m.busy || m.focus != first.ID || m.ports.open {
+	if m.busy || m.focus != first.ID || m.network.Open {
 		t.Fatal("clicking the label activated a switch")
 	}
 	m, _ = update(m, track)
@@ -174,7 +175,7 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 			}
 			for _, want := range actions[1:] {
 				m, _ = update(m, key)
-				if m.focus != want || m.ports.open || m.form != "" || m.busy {
+				if m.focus != want || m.network.Open || m.form != "" || m.busy {
 					t.Fatalf("%dx%d %s focused %q, want %q", size[0], size[1], key.String(), m.focus, want)
 				}
 				findTarget(t, m, want)
@@ -209,7 +210,7 @@ func TestNetworkDisabledSwitchesKeepGrayThumbWithoutAcceptingInput(t *testing.T)
 		if id == "tun.toggle" {
 			pos = 1 // Unsupported here, but the stored policy is on.
 		}
-		want := (components.Switch{Disabled: true}).CapsuleImage(pos, image.Pt(12, 24), m.colorProfile, m.effectiveTheme() == preferences.ThemeLight, false)
+		want := (widget.Switch{Disabled: true}).CapsuleImage(pos, image.Pt(12, 24), m.colorProfile, m.effectiveTheme() == prefs.ThemeLight, false)
 		want.X, want.Y = hit.X+hit.W-want.Width, hit.Y
 		if !slices.Contains(images, want) {
 			t.Fatalf("%s lost its disabled thumb at position %.0f", id, pos)
@@ -220,7 +221,7 @@ func TestNetworkDisabledSwitchesKeepGrayThumbWithoutAcceptingInput(t *testing.T)
 		}
 		expectThemeColor(t, id+" disabled row", themeViewCells(m).CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
 		m, _ = click(m, hit)
-		if m.busy || m.ports.open || m.form != "" || m.focus == id {
+		if m.busy || m.network.Open || m.form != "" || m.focus == id {
 			t.Fatalf("clicking %s changed the disabled control", id)
 		}
 	}
@@ -270,7 +271,7 @@ func TestOverviewDesktopSwitchOnlyMovesAfterReadback(t *testing.T) {
 			t.Fatalf("missing %s on desktop row %q", key, row)
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: ansi.StringWidth(before), Y: hit.Y, Button: tea.MouseLeft})
-		if m.busy || m.ports.open || len(b.requests) > 0 {
+		if m.busy || m.network.Open || len(b.requests) > 0 {
 			t.Fatal("read-only text triggered a desktop action")
 		}
 	}
@@ -304,38 +305,38 @@ func TestOverviewNetworkDetailsOpenSettings(t *testing.T) {
 	m.width, m.height = 120, 32
 	m.layout()
 	for _, id := range []string{"system.bypass", "tun.help", "system.toggle", "tun.toggle"} {
-		if hasAction(m.targets, id) || m.activate(id) != nil || m.ports.open || m.busy {
+		if hasAction(m.targets, id) || m.activate(id) != nil || m.network.Open || m.busy {
 			t.Fatalf("disabled overview row offered %s", id)
 		}
 	}
 	m, cmd := click(m, findTarget(t, m, "network.terminalDetails"))
-	if !m.ports.open || m.ports.kind != "terminal" || cmd == nil {
-		t.Fatalf("terminal settings icon did not open its dialog: open=%t kind=%q cmd=%t", m.ports.open, m.ports.kind, cmd != nil)
+	if !m.network.Open || m.network.Kind != "terminal" || cmd == nil {
+		t.Fatalf("terminal settings icon did not open its dialog: open=%t kind=%q cmd=%t", m.network.Open, m.network.Kind, cmd != nil)
 	}
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.step != "edit" || m.ports.focus != "terminal.ports" {
-		t.Fatalf("terminal settings dialog did not finish loading: step=%q focus=%q", m.ports.step, m.ports.focus)
+	if m.network.Step != "edit" || m.network.Focus != "terminal.ports" {
+		t.Fatalf("terminal settings dialog did not finish loading: step=%q focus=%q", m.network.Step, m.network.Focus)
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.ports.open || m.focus != "network.terminalDetails" {
+	if m.network.Open || m.focus != "network.terminalDetails" {
 		t.Fatalf("closing terminal settings lost its originating icon: %q", m.focus)
 	}
 	m, _ = click(m, findTarget(t, m, "network.configure"))
 	for _, tc := range []struct{ id, kind string }{{"network.systemDetails", "system"}, {"network.tunDetails", "tun"}} {
 		m, _ = click(m, findTarget(t, m, tc.id))
-		if !m.ports.open || m.ports.kind != tc.kind || m.ports.focus != "ports.cancel" ||
-			slices.Contains(m.ports.controls, "system.enable") || slices.Contains(m.ports.controls, "tun.policy") {
-			t.Fatalf("%s offered a live change: %v", tc.id, m.ports.controls)
+		if !m.network.Open || m.network.Kind != tc.kind || m.network.Focus != "ports.cancel" ||
+			slices.Contains(m.network.Controls, "system.enable") || slices.Contains(m.network.Controls, "tun.policy") {
+			t.Fatalf("%s offered a live change: %v", tc.id, m.network.Controls)
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.focus != tc.id || m.ports.open || m.busy {
+		if m.focus != tc.id || m.network.Open || m.busy {
 			t.Fatalf("closing %s lost its original action: %s", tc.kind, m.focus)
 		}
 	}
 	b.snapshot.Capabilities.SystemProxy.Supported, b.snapshot.Capabilities.TUN.Supported = true, true
 	m.adoptSnapshot(b.snapshot)
 	for _, id := range []string{"system.bypass", "tun.help"} {
-		if m.activate(id) != nil || m.ports.open {
+		if m.activate(id) != nil || m.network.Open {
 			t.Fatalf("stale action %s opened a live editor", id)
 		}
 	}
@@ -358,8 +359,8 @@ func TestOverviewNetworkDetailIconsOpenMatchingSettings(t *testing.T) {
 			m.layout()
 
 			m, cmd := click(m, findTarget(t, m, tc.id))
-			if !m.ports.open || m.ports.kind != tc.kind {
-				t.Fatalf("%s icon opened the wrong dialog: open=%t kind=%q", tc.id, m.ports.open, m.ports.kind)
+			if !m.network.Open || m.network.Kind != tc.kind {
+				t.Fatalf("%s icon opened the wrong dialog: open=%t kind=%q", tc.id, m.network.Open, m.network.Kind)
 			}
 			if tc.kind == "terminal" {
 				if cmd == nil {
@@ -367,12 +368,12 @@ func TestOverviewNetworkDetailIconsOpenMatchingSettings(t *testing.T) {
 				}
 				m, _ = update(m, actionCmd(t, cmd)())
 			}
-			if m.ports.step != "edit" || m.ports.focus != tc.loadedFocus {
-				t.Fatalf("%s dialog did not reach the expected editor: step=%q focus=%q", tc.id, m.ports.step, m.ports.focus)
+			if m.network.Step != "edit" || m.network.Focus != tc.loadedFocus {
+				t.Fatalf("%s dialog did not reach the expected editor: step=%q focus=%q", tc.id, m.network.Step, m.network.Focus)
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.ports.open || m.focus != tc.id {
-				t.Fatalf("closing %s lost the originating icon: open=%t focus=%q", tc.id, m.ports.open, m.focus)
+			if m.network.Open || m.focus != tc.id {
+				t.Fatalf("closing %s lost the originating icon: open=%t focus=%q", tc.id, m.network.Open, m.focus)
 			}
 		})
 	}
@@ -381,15 +382,15 @@ func TestOverviewNetworkDetailIconsOpenMatchingSettings(t *testing.T) {
 func TestPortsDetailsShowFreshAddressesAndKeepControllerCredentialsPrivate(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		t.Run(language, func(t *testing.T) {
-			m := Model{locale: i18n.New(language), ports: newPortsState(), snapshot: app.Snapshot{
+			m := Model{locale: i18n.New(language), network: network.New(), snapshot: app.Snapshot{
 				Installed: true, MixedPort: 17890,
 				Controller: "http://private-user:private-password@[::1]:19191/private-path?token=private-token#private-fragment",
 			}}
-			m.ports.kind, m.ports.step = "control", "edit"
-			m.ports.current = app.RuntimeSettings{MixedPort: 18080, ControllerPort: 19090, ControllerHost: "::1"}
-			m.initAccessDraft()
-			doc, _, _ := m.portsDocument(80)
-			plain := ansi.Strip(strings.Join(doc.lines, "\n"))
+			m.network.Kind, m.network.Step = "control", "edit"
+			m.network.Current = app.RuntimeSettings{MixedPort: 18080, ControllerPort: 19090, ControllerHost: "::1"}
+			m.networkEditor().InitAccess()
+			doc, _, _ := m.networkDocument(80)
+			plain := ansi.Strip(strings.Join(doc.Lines, "\n"))
 			for _, want := range []string{"[::1]:19090", m.tr("access.secret")} {
 				if !strings.Contains(plain, want) {
 					t.Fatalf("freshly loaded endpoint %q missing from settings: %s", want, plain)

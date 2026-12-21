@@ -11,7 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestProxyWindowMatchesFullBody(t *testing.T) {
@@ -26,16 +26,16 @@ func TestProxyWindowMatchesFullBody(t *testing.T) {
 			full := m.dashboardOptions()
 			full.Snapshot = m.snapshot
 			g := dashboardGeometry(full)
-			full.Body, full.BodyTargets = m.proxyFrame().Body(g.width)
+			full.Body, full.BodyTargets = m.proxyFrame().Body(g.Width)
 			if full.BodyTopRows > 0 {
 				full.BodyTop = m.proxyFrameFor(full).FixedToolbar()
 			}
 			lines := strings.Count(full.Body, "\n") + 1
-			layout := m.proxyFrame().LayoutBody(g.width)
-			for _, offset := range []int{0, 1, 2, 3, 4, 17, lines / 2, max(0, lines-g.height-1), lines} {
+			layout := m.proxyFrame().LayoutBody(g.Width)
+			for _, offset := range []int{0, 1, 2, 3, 4, 17, lines / 2, max(0, lines-g.Height-1), lines} {
 				m.scroll, full.Scroll = offset, offset
-				start := min(offset, max(0, lines-g.height))
-				full.BodyPinned = layout.PinnedHeader(start, g.height)
+				start := min(offset, max(0, lines-g.Height))
+				full.BodyPinned = layout.PinnedHeader(start, g.Height)
 				window := full
 				m.populatePageBody(&window)
 				want, wantHits, wantTotal := renderDashboard(full)
@@ -111,7 +111,7 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 			g := dashboardGeometry(m.dashboardOptions())
 			assertGeometry := func(phase string) {
 				t.Run(phase, func(t *testing.T) {
-					_, all := m.proxyFrame().Body(g.width)
+					_, all := m.proxyFrame().Body(g.Width)
 					seen := make(map[string]bool)
 					var want []layout.Region
 					for _, target := range all {
@@ -122,7 +122,7 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 					}
 					var got []layout.Region
 					clear(seen)
-					for _, target := range m.proxyFrame().Targets(g.width, false) {
+					for _, target := range m.proxyFrame().Targets(g.Width, false) {
 						if !seen[target.ID] {
 							seen[target.ID] = true
 							got = append(got, target)

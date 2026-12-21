@@ -15,9 +15,11 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProxiesWideGroupsExpandAndCollapseIndependently(t *testing.T) {
@@ -110,7 +112,7 @@ func TestProxiesWideGroupClickKeepsItsHeadingInPlace(t *testing.T) {
 }
 
 func TestProxiesGroupCountStaysAlignedAcrossStates(t *testing.T) {
-	for _, terminalWidth := range []int{32, 40, 80, 96, sidebarMinWidth, 120, 160} {
+	for _, terminalWidth := range []int{32, 40, 80, 96, frame.SidebarMinWidth, 120, 160} {
 		t.Run(fmt.Sprint(terminalWidth), func(t *testing.T) {
 			m, _ := proxiesModel(t, terminalWidth, 40)
 			setProxyTestGroup(&m, "")
@@ -127,7 +129,7 @@ func TestProxiesGroupCountStaysAlignedAcrossStates(t *testing.T) {
 				header := m.proxyFrame().GroupHeader(0, width, columns)
 				line := ansi.Strip(header.Lines[0])
 				iconX := disclosureX
-				if icon == proxies.IconExpanded && terminalWidth >= 40 && terminalWidth < sidebarMinWidth {
+				if icon == proxies.IconExpanded && terminalWidth >= 40 && terminalWidth < frame.SidebarMinWidth {
 					if strings.Contains(line, proxies.IconExpanded) {
 						t.Fatalf("redundant collapse arrow: %q", line)
 					}
@@ -171,9 +173,9 @@ func TestProxiesWideGroupClickAtViewportBottomKeepsHeadingVisible(t *testing.T) 
 			id, name := fmt.Sprintf("group.%d", index), m.snapshot.Groups[index].Name
 			g := dashboardGeometry(m.dashboardOptions())
 			logical := listSearchTarget(t, m.contentTargets(), id)
-			m.scroll = logical.Y - g.height + 1
+			m.scroll = logical.Y - g.Height + 1
 			m.layout()
-			lastRow := g.y + g.height - 1
+			lastRow := g.Y + g.Height - 1
 			if !strings.Contains(ansi.Strip(strings.Split(m.screen, "\n")[lastRow]), name) {
 				t.Fatal("fixture did not put the group name on the final body row")
 			}
@@ -217,7 +219,7 @@ func TestProxiesGroupActionsFollowVisualOrder(t *testing.T) {
 					m.layout()
 				}
 				actions := []struct{ id, icon string }{
-					{"proxies.test.0", components.IconTest},
+					{"proxies.test.0", widget.IconTest},
 					{proxies.LocatePrefix + "0", proxies.IconLocate},
 					{"proxies.sort.0", proxies.IconSortDefault},
 				}
@@ -247,14 +249,14 @@ func TestProxiesGroupActionsFollowVisualOrder(t *testing.T) {
 }
 
 func TestProxyHeaderIconSpacing(t *testing.T) {
-	for _, width := range []int{32, 35, 36, 40, 80, sidebarMinWidth, 160} {
+	for _, width := range []int{32, 35, 36, 40, 80, frame.SidebarMinWidth, 160} {
 		m, _ := proxiesModel(t, width, 40)
 		for _, group := range []string{"", "PROXY"} {
 			setProxyTestGroup(&m, group)
 			m.layout()
 			row := findTarget(t, m, "proxies.test.0").Anchor().Y
 			line := ansi.Strip(strings.Split(m.screen, "\n")[row])
-			testX := proxyLabelColumn(t, line, components.IconTest)
+			testX := proxyLabelColumn(t, line, widget.IconTest)
 			locateX := proxyLabelColumn(t, line, proxies.IconLocate)
 			sortX := proxyLabelColumn(t, line, proxies.IconSortDefault)
 			if locateX-testX != sortX-locateX {
@@ -279,7 +281,7 @@ func TestProxiesGroupActionsUseEquallySpacedCenteredFaces(t *testing.T) {
 				header := m.proxyFrame().GroupHeader(0, bodyWidth, columns)
 				var previous layout.Region
 				for _, action := range []struct{ id, face string }{
-					{"proxies.test.0", "  " + components.IconTest + " "},
+					{"proxies.test.0", "  " + widget.IconTest + " "},
 					{proxies.LocatePrefix + "0", "  " + proxies.IconLocate + "  "},
 					{"proxies.sort.0", sort.face},
 				} {
@@ -359,8 +361,8 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 				t.Fatalf("collapsed test button lost its tooltip: %+v", test)
 			}
 			row := strings.Split(m.screen, "\n")[test.Anchor().Y]
-			if face := strings.TrimSpace(ansi.Strip(ansi.Cut(row, test.X, test.X+test.W))); face != components.IconTest {
-				t.Fatalf("collapsed test action displays %q, want %q", face, components.IconTest)
+			if face := strings.TrimSpace(ansi.Strip(ansi.Cut(row, test.X, test.X+test.W))); face != widget.IconTest {
+				t.Fatalf("collapsed test action displays %q, want %q", face, widget.IconTest)
 			}
 			m, cmd := click(m, test)
 			defer m.proxies.StopTests()
@@ -453,7 +455,7 @@ func TestProxiesTestButtonsBindTheOwnerAndKeepOtherGroupsRunning(t *testing.T) {
 }
 
 func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
-	for _, width := range []int{160, sidebarMinWidth, 80, 52, 40, 32} {
+	for _, width := range []int{160, frame.SidebarMinWidth, 80, 52, 40, 32} {
 		for _, lang := range []string{i18n.Chinese, i18n.English} {
 			t.Run(fmt.Sprint(width, "/", lang), func(t *testing.T) {
 				m, _ := proxiesModel(t, width, 40)
@@ -512,7 +514,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 						if test.Tooltip.Text != m.tr("proxies.test_group") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
 							t.Fatalf("idle lightning button lost its tooltip: %+v", test)
 						}
-						if !strings.Contains(action, components.IconTest) || body != initial || !reflect.DeepEqual(hits, initialHits) {
+						if !strings.Contains(action, widget.IconTest) || body != initial || !reflect.DeepEqual(hits, initialHits) {
 							t.Fatalf("completed group did not restore idle controls: %s", ansi.Strip(line))
 						}
 						continue
@@ -530,7 +532,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 }
 
 func TestWideProxyHeaderFitsLocalizedProgressForLargeGroups(t *testing.T) {
-	for _, width := range []int{sidebarMinWidth, 160} {
+	for _, width := range []int{frame.SidebarMinWidth, 160} {
 		for _, lang := range []string{i18n.Chinese, i18n.English} {
 			t.Run(fmt.Sprintf("%d/%s", width, lang), func(t *testing.T) {
 				m, _ := proxiesModel(t, width, 40)
@@ -587,8 +589,8 @@ func TestProxiesGroupIssuesCountOnlyAcceptedResultsFromThisRun(t *testing.T) {
 		commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{result}) })
 	}
 	group = m.proxies.Latency.Groups["PROXY"]
-	if group.Timeouts != 1 || group.Failures != 1 || len(m.notification.items) != 0 {
-		t.Fatalf("unexpected issue counts or mixed-result notification: %+v", m.notification.items)
+	if group.Timeouts != 1 || group.Failures != 1 || len(m.notification.Items) != 0 {
+		t.Fatalf("unexpected issue counts or mixed-result notification: %+v", m.notification.Items)
 	}
 }
 
@@ -624,20 +626,20 @@ func TestProxyGroupToastRequiresAnIssueForEveryTestedNode(t *testing.T) {
 				commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{event}) })
 			}
 			if tc.want == "" {
-				if len(m.notification.items) != 0 {
-					t.Fatalf("unwanted summary: %+v", m.notification.items)
+				if len(m.notification.Items) != 0 {
+					t.Fatalf("unwanted summary: %+v", m.notification.Items)
 				}
 				return
 			}
 			want := m.tr("proxies.test.no_latency", group.Name) + "\n" + tc.want
-			if len(m.notification.items) != 1 || m.notification.items[0].Message != want {
-				t.Fatalf("want %q, got %+v", want, m.notification.items)
+			if len(m.notification.Items) != 1 || m.notification.Items[0].Message != want {
+				t.Fatalf("want %q, got %+v", want, m.notification.Items)
 			}
 			m.layout()
 			m.syncNotificationTimers(time.Now())
-			item := m.notification.items[0]
-			m.expireNotification(notificationExpiredMsg{id: item.ID, generation: item.generation})
-			if len(m.notification.items) != 0 {
+			item := m.notification.Items[0]
+			m.expireNotification(notice.Expired{ID: item.ID, Generation: item.Generation})
+			if len(m.notification.Items) != 0 {
 				t.Fatal("expired group test persisted")
 			}
 		})
@@ -888,7 +890,7 @@ func TestProxiesExpandedHeaderEndsBeforeItsMembers(t *testing.T) {
 			}
 			content := ansi.Strip(header.Lines[0])
 			arrow := strings.LastIndex(content, proxies.IconExpanded)
-			if !strings.HasPrefix(content, components.IconFocus+" PROXY") || arrow < 0 || ansi.StringWidth(content[:arrow]) < width/2 {
+			if !strings.HasPrefix(content, widget.IconFocus+" PROXY") || arrow < 0 || ansi.StringWidth(content[:arrow]) < width/2 {
 				t.Fatalf("header kept a left disclosure arrow: %q", content)
 			}
 			assertRegions(t, header.Targets, width, len(header.Lines))

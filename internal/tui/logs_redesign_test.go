@@ -135,7 +135,7 @@ func TestLogsLatestActionWhileBrowsingOrPaused(t *testing.T) {
 				if latest == "" && footer != status || latest != "" && (!strings.Contains(footer, latest) || !strings.HasPrefix(footer, status)) {
 					t.Fatalf("unexpected footer %q for status %q and action %q", footer, status, latest)
 				}
-				if hasAction(m.targets, "logs.latest") != wantButton || hasAction(m.focusTargets(), "logs.latest") != wantButton || hintHasKey(m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()), "End") != wantButton {
+				if hasAction(m.targets, "logs.latest") != wantButton || hasAction(m.focusTargets(), "logs.latest") != wantButton || hintHasKey(m.logs.Hints(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()).String(), "End") != wantButton {
 					t.Fatalf("mouse, Tab or End availability did not match footer %q", footer)
 				}
 			}

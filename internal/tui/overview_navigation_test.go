@@ -52,10 +52,10 @@ func TestOverviewModeArrowsBrowseAndActivationAppliesOnce(t *testing.T) {
 				t.Fatalf("Tab skipped the next mode, focus=%q", m.focus)
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			m.openNetwork()
+			m.openDownloads()
 			m.layout()
 			m, _ = update(m, special(tea.KeyLeft))
-			if !m.wizard.networkOpen || m.focus != "mode.global" {
+			if !m.downloads.Open || m.focus != "mode.global" {
 				t.Fatal("Left moved mode focus behind network settings")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -85,7 +85,7 @@ func TestOverviewKeepsFocusedTrafficCardVisibleOnResize(t *testing.T) {
 			t.Fatalf("%dx%d: got %d cards, want seven", size[0], size[1], len(cards))
 		}
 		last := cards[len(cards)-1]
-		bottom := m.scroll + dashboardGeometry(m.dashboardOptions()).height
+		bottom := m.scroll + dashboardGeometry(m.dashboardOptions()).Height
 		if m.focus != id || last.ID != id || last.Y < m.scroll || last.Y+last.H > bottom {
 			t.Fatalf("%dx%d: focus %q, last card %q at [%d,%d), viewport [%d,%d)",
 				size[0], size[1], m.focus, last.ID, last.Y, last.Y+last.H, m.scroll, bottom)
@@ -106,7 +106,7 @@ func TestOverviewPagingKeepsFocusVisibleAndEnterDoesNotToggleCore(t *testing.T) 
 				g := dashboardGeometry(m.dashboardOptions())
 				visible := false
 				for _, card := range m.overviewCards() {
-					if card.ID == m.focus && card.Y < m.scroll+g.height && card.Y+card.H > m.scroll {
+					if card.ID == m.focus && card.Y < m.scroll+g.Height && card.Y+card.H > m.scroll {
 						visible = true
 					}
 				}

@@ -8,9 +8,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Bubbles' real cursor currently counts absolute rune positions, without its
@@ -45,10 +46,10 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 	case layerMenu:
 		input, field, ok := m.menu.SearchField()
 		return input, field.ID, ok
-	case layerPorts:
-		if m.ports.step == "edit" && !m.ports.access.bindMenu.open {
-			if input := m.ports.field(m.ports.focus); input != nil {
-				return *input, m.ports.focus, true
+	case layerNetwork:
+		if m.network.Step == "edit" && !m.network.Access.BindMenu.Open {
+			if input := m.network.Field(m.network.Focus); input != nil {
+				return *input, m.network.Focus, true
 			}
 		}
 		return textinput.Model{}, "", false
@@ -56,7 +57,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		return m.settings.Number.Input, m.settings.Number.ID, true
 	case layerWizard:
 		if input := m.wizardInput(); input != nil {
-			return *input, m.wizard.focus, true
+			return *input, m.wizard.Focus, true
 		}
 		return textinput.Model{}, "", false
 	case layerProviders:
@@ -77,7 +78,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 	case "profiles":
 		return m.profilesUI.URL, "profiles.url", m.profilesUI.Editing && m.focus == "profiles.url"
 	case "connections":
-		return m.connections.search, "conn.search", m.connections.editing && m.focus == "conn.search"
+		return m.connections.Search, "conn.search", m.connections.Editing && m.focus == "conn.search"
 	case "rules":
 		return m.rules.Search, "rules.search", m.rules.Editing && m.focus == "rules.search"
 	case "logs":
@@ -100,8 +101,8 @@ func (m *Model) activeFormInput() (textinput.Model, string, bool) {
 		return textinput.Model{}, "", false
 	}
 	if m.form == "runtime-config" {
-		input := m.profileDialogs.runtimeConfig.input
-		return input, runtimeSearchID, input.Focused()
+		input := m.profileDialogs.runtimeConfig.Input
+		return input, document.SearchID, input.Focused()
 	}
 	if c := &m.profileDialogs.customization; m.form == customizationForm && c.IncrementalPage() && c.Page.Focus == incrementalFilter {
 		input := c.incremental.filter
@@ -130,7 +131,7 @@ func (m *Model) inputCursor() *tea.Cursor {
 		if field.ID != id || field.H != 1 && field.H != 3 || field.InputWidth <= 0 {
 			continue
 		}
-		input = components.PrepareInput(input, field.InputWidth, theme.Background, false)
+		input = widget.PrepareInput(input, field.InputWidth, theme.Background, false)
 		input.Focus()
 		cursor := input.Cursor()
 		column, ok := searchCursorColumn(input)

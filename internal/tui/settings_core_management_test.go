@@ -14,7 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -26,7 +26,7 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 		o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 		tr := o.Locale.T
 		for _, width := range []int{44, 56, 68} {
-			card := settingspage.Core(o.settingsView(), width)
+			card := settings.Core(o.settingsView(), width)
 			var rows []string
 			for _, line := range card.Lines {
 				if fields := strings.Fields(ansi.Strip(line)); len(fields) > 0 {
@@ -59,8 +59,8 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 		o.Snapshot.GeoRestartPending = true
 		for _, known := range []bool{true, false} {
 			o.Snapshot.Service.LingerKnown = known
-			card := settingspage.Core(o.settingsView(), 120)
-			toggle := findTarget(t, Model{targets: card.Targets}, settingspage.AutostartID)
+			card := settings.Core(o.settingsView(), 120)
+			toggle := findTarget(t, Model{targets: card.Targets}, settings.AutostartID)
 			hint := "dashboard.settings.lingerLogin"
 			if !known {
 				hint = "dashboard.settings.lingerUnknown"
@@ -72,13 +72,13 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 		o.Snapshot.Capabilities.Scope = "system"
 		o.Snapshot.Service.Enabled, o.Snapshot.Service.EnableState = false, "disabled"
 		o.Snapshot.Desired.Known, o.Snapshot.Desired.Autostart = true, true
-		card := settingspage.Core(o.settingsView(), 120)
-		toggle := findTarget(t, Model{targets: card.Targets}, settingspage.AutostartID)
+		card := settings.Core(o.settingsView(), 120)
+		toggle := findTarget(t, Model{targets: card.Targets}, settings.AutostartID)
 		if !strings.Contains(ansi.Strip(card.Lines[toggle.Y+1]), tr("diagnostic.snapshot.autostartDrift")) {
 			t.Fatalf("%s: missing drift guidance under autostart", language)
 		}
 		o.Snapshot.Service.EnableState = "unknown"
-		if strings.Contains(ansi.Strip(strings.Join(settingspage.Core(o.settingsView(), 120).Lines, "\n")), tr("diagnostic.snapshot.autostartDrift")) {
+		if strings.Contains(ansi.Strip(strings.Join(settings.Core(o.settingsView(), 120).Lines, "\n")), tr("diagnostic.snapshot.autostartDrift")) {
 			t.Fatalf("%s: reported autostart drift without an observed enable state", language)
 		}
 		restart := findTarget(t, Model{targets: card.Targets}, "restart")
@@ -98,7 +98,7 @@ func TestBuiltinSettingsShowReadOnlyAutostart(t *testing.T) {
 		s.Service.LingerKnown = false
 		m := ready(&fakeBackend{snapshot: s})
 		m.page, m.locale = "settings", i18n.New(language)
-		card := settingspage.Core(m.navigationOptions().settingsView(), 80)
+		card := settings.Core(m.navigationOptions().settingsView(), 80)
 		body := ansi.Strip(strings.Join(card.Lines, "\n"))
 		for _, field := range []string{m.tr("dashboard.setup.userManager", m.tr("runtime.backend.builtin")), m.tr("settings.autostart"), m.tr("dashboard.status.unsupported")} {
 			if !strings.Contains(body, field) {
@@ -106,7 +106,7 @@ func TestBuiltinSettingsShowReadOnlyAutostart(t *testing.T) {
 			}
 		}
 		if strings.Contains(body, "systemd") || strings.Contains(strings.ToLower(body), "linger") ||
-			hasAction(card.Targets, settingspage.AutostartID) || m.activate(settingspage.AutostartID) != nil || m.busy {
+			hasAction(card.Targets, settings.AutostartID) || m.activate(settings.AutostartID) != nil || m.busy {
 			t.Fatalf("%s: builtin autostart exposed an action or systemd guidance: %s", language, body)
 		}
 	}
@@ -114,16 +114,16 @@ func TestBuiltinSettingsShowReadOnlyAutostart(t *testing.T) {
 
 func TestCoreManagementCardUnavailableActions(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: true}
-	if len(settingspage.Core(o.settingsView(), 68).Targets) != 0 {
+	if len(settings.Core(o.settingsView(), 68).Targets) != 0 {
 		t.Fatal("busy card exposes an actionable control")
 	}
 	o.Busy, o.Snapshot.Installed = false, false
-	card := settingspage.Core(o.settingsView(), 36)
+	card := settings.Core(o.settingsView(), 36)
 	if len(card.Targets) != 1 || card.Targets[0].ID != "install" {
 		t.Fatal("only installation should be available in core management")
 	}
 	o.StateUnavailable = true
-	if len(settingspage.Core(o.settingsView(), 36).Targets) != 0 || !hasAction(settingspage.Interface(o.settingsView(), 36).Targets, "network") {
+	if len(settings.Core(o.settingsView(), 36).Targets) != 0 || !hasAction(settings.Interface(o.settingsView(), 36).Targets, "network") {
 		t.Fatal("unavailable core state must leave download settings available")
 	}
 }
@@ -171,7 +171,7 @@ func TestSettingsHighlightsRestartOnlyWhenGeoDataNeedsItAndRestartIsAvailable(t 
 			o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: tc.busy}
 			o.Snapshot.Service.State, o.Snapshot.GeoRestartPending = tc.state, tc.pending
 			o.Snapshot.Service.Active = true
-			card := settingspage.Core(o.settingsView(), width)
+			card := settings.Core(o.settingsView(), width)
 			body := strings.Join(card.Lines, "\n")
 			if hasAction(card.Targets, "restart") != tc.enabled || strings.Contains(ansi.Strip(body), o.Locale.T("settings.geoRestart")) != tc.pending {
 				t.Fatalf("restart action or pending hint changed: %s", ansi.Strip(body))
@@ -201,22 +201,22 @@ func TestSettingsHighlightsRestartOnlyWhenGeoDataNeedsItAndRestartIsAvailable(t 
 
 func TestUserAutostartRequiresKnownLingerOnlyWhenEnabling(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
-		o := settingspage.Options{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot(), Tooltips: true}
+		o := settings.Options{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot(), Tooltips: true}
 		o.Snapshot.Capabilities.Scope = "user"
 		for _, linger := range []bool{true, false} {
 			o.Snapshot.Service.Linger = linger
 			for _, known := range []bool{true, false} {
 				o.Snapshot.Service.LingerKnown = known
-				card := settingspage.Core(o, 120)
+				card := settings.Core(o, 120)
 				body := ansi.Strip(strings.Join(card.Lines, "\n"))
-				control, _ := o.Switch(settingspage.AutostartID)
-				if _, ok := control.Intent(); ok != known || hasAction(card.Targets, settingspage.AutostartID) != known ||
+				control, _ := o.Switch(settings.AutostartID)
+				if _, ok := control.Intent(); ok != known || hasAction(card.Targets, settings.AutostartID) != known ||
 					strings.Contains(body, o.Locale.T("dashboard.settings.lingerUnknown")) == known ||
-					settingspage.NeedsLinger(o.Snapshot) != (known && !linger) {
+					settings.NeedsLinger(o.Snapshot) != (known && !linger) {
 					t.Fatalf("%s: inaccurate boot activation with linger=%v known=%v: %s", lang, linger, known, body)
 				}
 				if known {
-					hit := findTarget(t, Model{targets: card.Targets}, settingspage.AutostartID)
+					hit := findTarget(t, Model{targets: card.Targets}, settings.AutostartID)
 					if !strings.Contains(ansi.Strip(card.Lines[hit.Y]), o.Locale.T("settings.autostart")) ||
 						slices.ContainsFunc(card.Targets, func(target layout.Region) bool { return target.Tooltip.Owner == hit.ID }) {
 						t.Fatalf("%s: unexpected boot help: %s", lang, body)
@@ -246,7 +246,7 @@ func TestCoreManagementMatchesObservedState(t *testing.T) {
 			o := dashboardOptions{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot(), CoreAction: tc.operation, Busy: tc.operation != ""}
 			o.Snapshot.Service.State, o.Snapshot.Service.Active = tc.state, tc.active
 			for _, width := range []int{24, 36, 68} {
-				card := settingspage.Core(o.settingsView(), width)
+				card := settings.Core(o.settingsView(), width)
 				body := ansi.Strip(strings.Join(card.Lines, "\n"))
 				if !strings.Contains(body, o.Locale.T("dashboard.status."+tc.label)) ||
 					hasAction(card.Targets, "start") != (tc.action == "start") || hasAction(card.Targets, "restart") != (tc.action == "restart") {
@@ -264,7 +264,7 @@ func TestCoreManagementMatchesObservedState(t *testing.T) {
 
 func TestSessionLifetimeNoteOnlyForRunningUserServiceWithoutLinger(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
-		o := settingspage.Options{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot()}
+		o := settings.Options{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot()}
 		for _, tc := range []struct {
 			scope                        string
 			running, known, linger, show bool
@@ -283,7 +283,7 @@ func TestSessionLifetimeNoteOnlyForRunningUserServiceWithoutLinger(t *testing.T)
 			if tc.running {
 				s.State, action = "active", "restart"
 			}
-			card := settingspage.Core(o, 90)
+			card := settings.Core(o, 90)
 			body := ansi.Strip(strings.Join(card.Lines, "\n"))
 			if !hasAction(card.Targets, action) || strings.Contains(body, o.Locale.T("settings.sessionLifetime")) != tc.show {
 				t.Fatalf("%s %+v: %s", lang, tc, body)

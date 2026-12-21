@@ -9,17 +9,17 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func settingsTooltipModel() Model {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	m.locale = i18n.New(i18n.Chinese)
-	m.page, m.settings.Tab, m.focus = "settings", settingspage.Network, "settings.tcpConcurrent"
+	m.page, m.settings.Tab, m.focus = "settings", settings.Network, "settings.tcpConcurrent"
 	m.width, m.height = 160, 45
 	m.layout()
 	return m
@@ -28,20 +28,20 @@ func settingsTooltipModel() Model {
 func TestCoreSettingsTooltipsKeepYAMLKeysIntact(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		for _, tc := range []struct {
-			tab      settingspage.Tab
+			tab      settings.Tab
 			id, keys string
 		}{
-			{settingspage.Access, "settings.allowLAN", "allow-lan"},
-			{settingspage.Access, "settings.accessRules", "lan-allowed-ips lan-disallowed-ips"},
-			{settingspage.Access, "settings.externalControl", "external-controller external-controller-tls"},
-			{settingspage.Network, "settings.ipv6", "ipv6"},
-			{settingspage.Network, "settings.tcpKeepAlive", "disable-keep-alive keep-alive-idle keep-alive-interval"},
-			{settingspage.Network, "settings.dnsOverride", "dns"},
+			{settings.Access, "settings.allowLAN", "allow-lan"},
+			{settings.Access, "settings.accessRules", "lan-allowed-ips lan-disallowed-ips"},
+			{settings.Access, "settings.externalControl", "external-controller external-controller-tls"},
+			{settings.Network, "settings.ipv6", "ipv6"},
+			{settings.Network, "settings.tcpKeepAlive", "disable-keep-alive keep-alive-idle keep-alive-interval"},
+			{settings.Network, "settings.dnsOverride", "dns"},
 		} {
 			m := settingsTooltipModel()
 			m.locale, m.settings.Tab, m.focus = i18n.New(lang), tc.tab, tc.id
 			m.width, m.height = 40, 24
-			m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
+			m.theme, m.colorProfile, m.noColor = prefs.ThemeDark, colorprofile.TrueColor, false
 			m.revealContentFocus()
 			m.layout()
 			m, _ = update(m, special(tea.KeyF1))
@@ -72,8 +72,8 @@ func TestSettingsTooltipKeepsConfigKeySecondaryInsideItsColumn(t *testing.T) {
 		width             int
 		mode, body, muted string
 	}{
-		{160, preferences.ThemeDark, theme.Foreground, theme.Muted},
-		{120, preferences.ThemeLight, theme.MistBody, theme.MistMuted},
+		{160, prefs.ThemeDark, theme.Foreground, theme.Muted},
+		{120, prefs.ThemeLight, theme.MistBody, theme.MistMuted},
 	} {
 		m := settingsTooltipModel()
 		m.width, m.theme, m.colorProfile, m.noColor = tc.width, tc.mode, colorprofile.TrueColor, false
@@ -81,7 +81,7 @@ func TestSettingsTooltipKeepsConfigKeySecondaryInsideItsColumn(t *testing.T) {
 		m, _ = update(m, special(tea.KeyF1))
 		box := m.tooltip.bounds
 		g := dashboardGeometry(m.dashboardOptions())
-		if box.H < 2 || box.X < g.x+g.width/2 || box.X+box.W > g.x+g.width {
+		if box.H < 2 || box.X < g.X+g.Width/2 || box.X+box.W > g.X+g.Width {
 			t.Fatalf("width %d: expected complete help within the right column, got %+v", tc.width, box)
 		}
 		last := box.Y + box.H - 1
@@ -97,11 +97,11 @@ func TestSettingsTooltipKeepsConfigKeySecondaryInsideItsColumn(t *testing.T) {
 func TestFooterShortcutAppearsInSettingTooltipOnly(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := settingsTooltipModel()
-		m.locale, m.settings.Tab, m.focus = i18n.New(language), settingspage.Access, "key-hints.toggle"
+		m.locale, m.settings.Tab, m.focus = i18n.New(language), settings.Access, "key-hints.toggle"
 		m.layout()
 		icon := findTarget(t, m, layout.TooltipPrefix+m.focus)
 		row := ansi.Strip(strings.Split(m.screen, "\n")[icon.Y])
-		if !strings.Contains(row, m.tr("dashboard.interface.keyHints")+" "+components.TooltipIcon) || strings.Contains(row, "Ctrl+T") {
+		if !strings.Contains(row, m.tr("dashboard.interface.keyHints")+" "+widget.TooltipIcon) || strings.Contains(row, "Ctrl+T") {
 			t.Fatalf("unexpected footer setting label: %q", row)
 		}
 		m, _ = update(m, key("?"))
@@ -109,8 +109,8 @@ func TestFooterShortcutAppearsInSettingTooltipOnly(t *testing.T) {
 			t.Fatal("the settings tooltip should explain the shortcut")
 		}
 		body := dashboardGeometry(m.dashboardOptions())
-		if box := m.tooltip.bounds; box.X != body.x || box.Y+box.H != icon.Y {
-			t.Fatalf("tooltip %+v should sit above the icon within the left edge of the settings body at %d", box, body.x)
+		if box := m.tooltip.bounds; box.X != body.X || box.Y+box.H != icon.Y {
+			t.Fatalf("tooltip %+v should sit above the icon within the left edge of the settings body at %d", box, body.X)
 		}
 	}
 }
@@ -186,7 +186,7 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 
 func TestSettingWithoutHelpIgnoresQuestionMark(t *testing.T) {
 	m := settingsTooltipModel()
-	m.settings.Tab, m.focus = settingspage.Access, "runtime-settings"
+	m.settings.Tab, m.focus = settings.Access, "runtime-settings"
 	m.layout()
 	m, _ = update(m, key("？"))
 	if m.tooltip.open != "" || m.keyHints.pending || m.keyHints.hidden || m.focus != "runtime-settings" {
@@ -211,7 +211,7 @@ func TestTooltipRevealsFocusedSettingAfterScrolling(t *testing.T) {
 
 func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	m := settingsTooltipModel()
-	m.snapshotStale, m.focus = true, settingspage.Network.ID()
+	m.snapshotStale, m.focus = true, settings.Network.ID()
 	m.layout()
 	icon := findTarget(t, m, layout.TooltipPrefix+"settings.unifiedDelay")
 	before := strings.Split(m.screen, "\n")[icon.Y]
@@ -227,11 +227,11 @@ func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 
 func TestProxyAuthHelpKeepsTheRowClickable(t *testing.T) {
 	m := settingsTooltipModel()
-	m.settings.Tab, m.focus = settingspage.Access, "settings.proxyAuth"
+	m.settings.Tab, m.focus = settings.Access, "settings.proxyAuth"
 	m.layout()
 	icon := findTarget(t, m, layout.TooltipPrefix+m.focus)
 	m, _ = click(m, icon)
-	if m.ports.open || m.busy {
+	if m.network.Open || m.busy {
 		t.Fatal("the help icon opened the account editor")
 	}
 	m, _ = update(m, special(tea.KeyF1))
@@ -241,21 +241,21 @@ func TestProxyAuthHelpKeepsTheRowClickable(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	m, cmd := click(m, findTarget(t, m, "settings.proxyAuth"))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if !m.ports.open || m.ports.kind != "auth" {
+	if !m.network.Open || m.network.Kind != "auth" {
 		t.Fatal("clicking the row did not open the account editor")
 	}
 }
 
 func TestSettingsHelpStaysWithTheActivePane(t *testing.T) {
 	for _, tc := range []struct {
-		tab      settingspage.Tab
+		tab      settings.Tab
 		id, hint string
 	}{
-		{settingspage.Network, "settings.storeFakeIP", "settings.fakeIPHint"},
-		{settingspage.Resources, "settings.findProcessMode", "settings.processHint"},
-		{settingspage.Resources, "settings.etagSupport", "settings.etagHint"},
-		{settingspage.Resources, "settings.geoAutoUpdate", "settings.geoAutoUpdate.tooltip"},
-		{settingspage.Resources, "settings.geodataLoader", "settings.geodataLoader.tooltip"},
+		{settings.Network, "settings.storeFakeIP", "settings.fakeIPHint"},
+		{settings.Resources, "settings.findProcessMode", "settings.processHint"},
+		{settings.Resources, "settings.etagSupport", "settings.etagHint"},
+		{settings.Resources, "settings.geoAutoUpdate", "settings.geoAutoUpdate.tooltip"},
+		{settings.Resources, "settings.geodataLoader", "settings.geodataLoader.tooltip"},
 	} {
 		m := settingsTooltipModel()
 		m.settings.Tab, m.focus = tc.tab, tc.id
@@ -266,7 +266,7 @@ func TestSettingsHelpStaysWithTheActivePane(t *testing.T) {
 			t.Fatalf("missing contextual help for %s: %+v", tc.id, icon)
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		m, _ = click(m, findTarget(t, m, settingspage.Access.ID()))
+		m, _ = click(m, findTarget(t, m, settings.Access.ID()))
 		if m.tooltip.open != "" || hasAction(m.targets, icon.ID) || hasAction(m.targets, tc.id) {
 			t.Fatalf("inactive %s control or explanation is still visible", tc.id)
 		}

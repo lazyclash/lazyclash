@@ -12,18 +12,19 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 	for _, palette := range []struct {
 		name, surface, hover, selection, addedRule, removed, ruleText, ruleDelete, restoreHover string
 	}{
-		{preferences.ThemeDark, modalBackground, theme.HoverBackground, theme.SelectionBackground, "#2c473c", "#53393f", theme.Foreground, theme.Error, theme.Accent},
-		{preferences.ThemeLight, "#f8fafb", "#d9e4eb", theme.MistSelection, "#d8ecdd", "#f6dadd", theme.MistBody, theme.MistRed, theme.MistBlue},
+		{prefs.ThemeDark, modalBackground, theme.HoverBackground, theme.SelectionBackground, "#2c473c", "#53393f", theme.Foreground, theme.Error, theme.Accent},
+		{prefs.ThemeLight, "#f8fafb", "#d9e4eb", theme.MistSelection, "#d8ecdd", "#f6dadd", theme.MistBody, theme.MistRed, theme.MistBlue},
 	} {
 		for _, category := range []string{"rules", "proxies", "groups"} {
 			t.Run(palette.name+"/"+category, func(t *testing.T) {
@@ -52,10 +53,10 @@ func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 34})
 				m = openWorkspaceEditorFromCard(t, m, category)
 				var cmd tea.Cmd
-				m.focusIncremental(customList)
+				m.focusIncremental(overrides.ListID)
 				m.layout()
-				first := findTarget(t, m, customizationAction(0))
-				second := findTarget(t, m, customizationAction(1))
+				first := findTarget(t, m, overrides.RowID(0))
+				second := findTarget(t, m, overrides.RowID(1))
 				if first.H != 2 || second.H != 2 || second.Y != first.Y+first.H+1 || second.X != first.X || second.W != first.W {
 					t.Fatalf("expected two-line items with one non-item row between them: %+v %+v", first, second)
 				}
@@ -66,7 +67,7 @@ func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 					}
 				}
 				lastIndex := len(m.customizationRows()) - 1
-				last := findTarget(t, m, customizationAction(lastIndex))
+				last := findTarget(t, m, overrides.RowID(lastIndex))
 				const titleColumn = 5
 				initial := themeViewCells(m)
 				expectThemeColor(t, "added item background", initial.CellAt(last.X+2, last.Y).Style.Bg, palette.addedRule)
@@ -83,9 +84,9 @@ func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 				if screen.CellAt(first.X, first.Y).Content != "›" || screen.CellAt(last.X, last.Y).Content == "›" {
 					t.Fatal("only the focused selection should show the selection marker")
 				}
-				actionID := incrementalOutboundActionID
+				actionID := overrides.OutboundActions.ID
 				if category == "rules" {
-					actionID = incrementalRuleActionID
+					actionID = overrides.RuleActions.ID
 				}
 				{
 					m, _ = update(m, tea.MouseMotionMsg{X: second.X + titleColumn, Y: second.Y})
@@ -146,7 +147,7 @@ func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 
 					m, cmd = click(m, findTarget(t, m, actionID("remove", 1)))
 					m = acceptCustomizationFixture(t, m, cmd)
-					second = findTarget(t, m, customizationAction(1))
+					second = findTarget(t, m, overrides.RowID(1))
 					deleted := themeViewCells(m)
 					for y := range 2 {
 						expectThemeColor(t, "selected deleted row stays red", deleted.CellAt(second.X+titleColumn, second.Y+y).Style.Bg, palette.removed)
@@ -166,7 +167,7 @@ func TestIncrementalListHighlightsOrdinaryRowsAndPreservesEdits(t *testing.T) {
 					}
 					m, cmd = update(m, special(tea.KeyEnter))
 					m = acceptCustomizationFixture(t, m, cmd)
-					second = findTarget(t, m, customizationAction(1))
+					second = findTarget(t, m, overrides.RowID(1))
 					restored := themeViewCells(m)
 					expectThemeColor(t, "restored source row uses ordinary selection", restored.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.selection)
 					if restored.CellAt(second.X, second.Y).Content != "›" {
@@ -183,23 +184,23 @@ func TestIncrementalRuleAddedColorsRespectTerminalProfile(t *testing.T) {
 	backend.saved.Edits.Rules.Append = []string{"DOMAIN,added.example.invalid,REJECT"}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 34})
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
-	m.focusIncremental(customList)
+	m.focusIncremental(overrides.ListID)
 	for _, tc := range []struct {
 		name       string
 		profile    colorprofile.Profile
 		background color.Color
 	}{
-		{preferences.ThemeDark, colorprofile.ANSI256, ansi.IndexedColor(236)},
-		{preferences.ThemeLight, colorprofile.ANSI256, ansi.IndexedColor(194)},
-		{preferences.ThemeDark, colorprofile.ANSI, ansi.BasicColor(0)},
-		{preferences.ThemeLight, colorprofile.ANSI, ansi.BasicColor(7)},
-		{preferences.ThemeDark, colorprofile.ASCII, nil},
+		{prefs.ThemeDark, colorprofile.ANSI256, ansi.IndexedColor(236)},
+		{prefs.ThemeLight, colorprofile.ANSI256, ansi.IndexedColor(194)},
+		{prefs.ThemeDark, colorprofile.ANSI, ansi.BasicColor(0)},
+		{prefs.ThemeLight, colorprofile.ANSI, ansi.BasicColor(7)},
+		{prefs.ThemeDark, colorprofile.ASCII, nil},
 	} {
 		t.Run(tc.name+"/"+tc.profile.String(), func(t *testing.T) {
 			m.theme, m.colorProfile, m.noColor = tc.name, tc.profile, false
 			m.hover = ""
 			m.layout()
-			added := findTarget(t, m, customizationAction(1))
+			added := findTarget(t, m, overrides.RowID(1))
 			plain := themeViewCells(m)
 			if got := plain.CellAt(added.X+2, added.Y).Style.Bg; got != tc.background {
 				t.Fatalf("base added-rule swatch got %v (%T), want %v", got, got, tc.background)
@@ -280,13 +281,13 @@ func TestIncrementalRuleFilterUsesUnlabeledSharedInput(t *testing.T) {
 			body := ansi.Strip(m.View().Content)
 			lines := strings.Split(body, "\n")
 			line := layout.Slice(lines[field.Y+1], field.X, field.X+field.W)
-			if field.H != 3 || field.W > components.MaxInputWidth || field.InputWidth != components.InputTextWidth(field.W, 9, true) ||
+			if field.H != 3 || field.W > widget.MaxInputWidth || field.InputWidth != widget.InputTextWidth(field.W, 9, true) ||
 				!strings.HasPrefix(layout.Slice(lines[field.Y], field.X, field.X+1), "╭") || !strings.HasPrefix(line, "│ 筛选条件") ||
 				!strings.Contains(line, " Aa ab .*") || m.profileDialogs.customization.incremental.filter.Placeholder != m.tr("rules.search_placeholder") ||
 				strings.Contains(body, m.incrementalLabel("filter")) {
 				t.Fatalf("expected the full shared search input without a caption: %+v, %q", field, line)
 			}
-			count := findTarget(t, m, customList)
+			count := findTarget(t, m, overrides.ListID)
 			if count.X < field.X+field.W || strings.TrimSpace(layout.Slice(lines[count.Y], count.X, count.X+count.W)) != "3" {
 				t.Fatalf("unfiltered total belongs outside the frame: field %+v, count %+v", field, count)
 			}
@@ -299,8 +300,8 @@ func TestIncrementalRuleFilterUsesUnlabeledSharedInput(t *testing.T) {
 				t.Fatalf("the filter did not retain mouse focus, input and its cursor: %+v", cursor)
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if c := &m.profileDialogs.customization; c.Page.Focus != customList || c.Page.Selected != 1 || m.View().Cursor != nil ||
-				!hasAction(m.targets, customizationAction(1)) || hasAction(m.targets, customizationAction(0)) {
+			if c := &m.profileDialogs.customization; c.Page.Focus != overrides.ListID || c.Page.Selected != 1 || m.View().Cursor != nil ||
+				!hasAction(m.targets, overrides.RowID(1)) || hasAction(m.targets, overrides.RowID(0)) {
 				t.Fatal("Enter should focus the only filtered rule and hide the input cursor")
 			}
 		})
@@ -314,7 +315,7 @@ func TestIncrementalListFilterKeepsOriginalNumberAndColumn(t *testing.T) {
 	}
 	b.saved.Edits.Rules.Append = []string{"DOMAIN,tail.example.invalid,REJECT"}
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-	m.focusIncremental(customList)
+	m.focusIncremental(overrides.ListID)
 	for _, tc := range []struct {
 		query, title, leading, policy string
 		originalIndex                 int
@@ -326,7 +327,7 @@ func TestIncrementalListFilterKeepsOriginalNumberAndColumn(t *testing.T) {
 		m.profileDialogs.customization.incremental.filter.SetValue(tc.query)
 		block := m.incrementalListBlock(88, 22, true)
 		rows := incrementalListTestRows(block)
-		if len(rows) == 0 || rows[0].ID != customizationAction(tc.originalIndex) || tc.query != "" && len(rows) != 1 {
+		if len(rows) == 0 || rows[0].ID != overrides.RowID(tc.originalIndex) || tc.query != "" && len(rows) != 1 {
 			t.Fatalf("filter %q lost original item identity: %+v", tc.query, rows)
 		}
 		if line := ansi.Strip(block.Lines[rows[0].Y]); !strings.HasPrefix(line, tc.leading+tc.title) || !strings.Contains(line, "  "+tc.policy+"  ") {
@@ -406,7 +407,7 @@ func TestIncrementalListKeepsCompoundAndUnknownRulesIntact(t *testing.T) {
 		{"UNKNOWN,selector,DIRECT", "UNKNOWN,selector,DIRECT", "UNKNOWN", ""},
 		{"IP-CIDR,192.0.2.0/24,DIRECT,no-resolve", "192.0.2.0/24", "IP-CIDR  ·  no-resolve", "DIRECT"},
 	} {
-		title, detail, policy := m.incrementalRuleColumns(tc.rule)
+		title, detail, policy := overrides.RuleColumns(tc.rule, m.incrementalLabel("fallback"))
 		if title != tc.title || detail != tc.detail || policy != tc.policy {
 			t.Errorf("rule %q rendered as %q / %q / %q, want %q / %q / %q", tc.rule, title, detail, policy, tc.title, tc.detail, tc.policy)
 		}
@@ -419,7 +420,7 @@ func TestIncrementalListRuleActionsUseStableTrailingSlots(t *testing.T) {
 	b.saved.Edits.Rules.Prepend = []string{"DOMAIN,my-before.example.invalid,DIRECT"}
 	b.saved.Edits.Rules.Append = []string{"DOMAIN,my-after.example.invalid,REJECT"}
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-	m.profileDialogs.customization.Page.Focus = incrementalRuleActionID("relocate", 0)
+	m.profileDialogs.customization.Page.Focus = overrides.RuleActions.ID("relocate", 0)
 	for _, width := range []int{24, 48} {
 		block := m.incrementalListBlock(width, 22, width > 40)
 		rows := incrementalListTestRows(block)
@@ -435,8 +436,8 @@ func TestIncrementalListRuleActionsUseStableTrailingSlots(t *testing.T) {
 				action int
 				id     string
 			}{
-				{width - 5, incrementalRuleActionID("relocate", index)},
-				{width - 2, incrementalRuleActionID("remove", index)},
+				{width - 5, overrides.RuleActions.ID("relocate", index)},
+				{width - 2, overrides.RuleActions.ID("remove", index)},
 			} {
 				want := tc.id
 				if index == 1 && tc.action == width-5 {
@@ -477,13 +478,13 @@ func TestIncrementalListNavigationKeepsUncoloredSelection(t *testing.T) {
 	b.saved.Edits.Rules.Append = []string{"DOMAIN,another.example.invalid,REJECT"}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 24})
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-	m.focusIncremental(customList)
+	m.focusIncremental(overrides.ListID)
 	m.layout()
 	m, _ = update(m, special(tea.KeyDown))
-	second := findTarget(t, m, customizationAction(1))
+	second := findTarget(t, m, overrides.RowID(1))
 	m, _ = update(m, tea.MouseWheelMsg{X: second.X + 2, Y: second.Y + 1, Button: tea.MouseWheelDown})
 	for _, index := range []int{2, 1} {
-		target := findTarget(t, m, customizationAction(index))
+		target := findTarget(t, m, overrides.RowID(index))
 		screen := themeViewCells(m)
 		if marker := screen.CellAt(target.X, target.Y); marker.Content != "›" || marker.Style.Bg != nil {
 			t.Fatalf("uncolored selection lost its marker on item %d", index)

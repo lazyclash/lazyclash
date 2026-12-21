@@ -3,16 +3,18 @@ package tui
 import (
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func (m *Model) controlActionHelp(label string) string {
 	if m.page == "settings" {
 		width := dashboardBodyWidth(m.dashboardOptions())
-		if width >= settingspage.ColumnsMinWidth {
+		if width >= settings.ColumnsMinWidth {
 			return m.tr("settings.columnsActionHelp", label)
 		}
 		return m.tr("settings.actionHelp", label)
@@ -21,17 +23,17 @@ func (m *Model) controlActionHelp(label string) string {
 }
 
 func (m *Model) profilesContextHelp() string {
-	profiles := profileview.IDs(m.snapshot.Profiles)
-	keys := m.profilesKeyHelp(len(profiles))
+	ids := profileview.IDs(m.snapshot.Profiles)
+	keys := m.profilesKeyHelp(len(ids))
 	if m.hover == "" || !m.snapshot.Installed || !m.profileMenuAvailable() || m.profilesUI.Drag.Active() {
 		return keys
 	}
 	// A click on the title also selects the card. Its drag grip never does.
-	index, ok := profilepage.ActionIndex(m.hover, profilepage.DragPrefix, len(profiles))
+	index, ok := profiles.ActionIndex(m.hover, profiles.DragPrefix, len(ids))
 	if !ok {
-		index, ok = profilepage.ActionIndex(m.hover, "profile.", len(profiles))
+		index, ok = profiles.ActionIndex(m.hover, "profile.", len(ids))
 	}
-	if ok && profiles[index] != m.snapshot.Applied {
+	if ok && ids[index] != m.snapshot.Applied {
 		return m.tr("navigation.profiles.click") + " " + m.tr("profile_menu.use") + " · " + keys
 	}
 	return keys
@@ -56,7 +58,7 @@ func (m *Model) profilesKeyHelp(count int) string {
 	switch m.focus {
 	case "profiles.install":
 		action = m.tr("profiles.go_install")
-		if m.width < sidebarMinWidth {
+		if m.width < frame.SidebarMinWidth {
 			action = m.tr("profiles.go_install_short")
 		}
 	case "profiles.url.clear":
@@ -78,14 +80,14 @@ func (m *Model) profilesKeyHelp(count int) string {
 	case "page.refresh":
 		return m.tr("navigation.refresh")
 	}
-	if _, ok := profilepage.ActionIndex(m.focus, "profile.", count); ok {
+	if _, ok := profiles.ActionIndex(m.focus, "profile.", count); ok {
 		return m.tr("navigation.profiles")
 	}
 	for _, item := range []struct{ prefix, label string }{
 		{"profiles.validate.", "profiles.retry_validation"}, {"profiles.refresh.", "profiles.update"},
 		{"profiles.menu.", "navigation.controls.menu"},
 	} {
-		if _, ok := profilepage.ActionIndex(m.focus, item.prefix, count); ok {
+		if _, ok := profiles.ActionIndex(m.focus, item.prefix, count); ok {
 			action = m.tr(item.label)
 			break
 		}
@@ -166,7 +168,7 @@ func (m *Model) overviewContextHelp() string {
 
 func (m *Model) settingsContextHelp() string {
 	var label string
-	if settingspage.IsTabID(m.focus) {
+	if settings.IsTabID(m.focus) {
 		return m.tr("settings.tabHelp")
 	}
 	if m.page == "settings" && (m.focus == "settings.geoAutoUpdate" || m.focus == "settings.geoUpdateInterval") {
@@ -176,10 +178,10 @@ func (m *Model) settingsContextHelp() string {
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	}
 	switch m.focus {
-	case settingspage.GeoID:
-		label = settingspage.GeoAction(m.snapshot.Service.Active, false)
+	case settings.GeoID:
+		label = settings.GeoAction(m.snapshot.Service.Active, false)
 	case "settings.copyProxyAddress":
-		return m.controlActionHelp(m.tr(settingspage.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount, "settings.copyPlainProxyAddress")))
+		return m.controlActionHelp(m.tr(settings.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount, "settings.copyPlainProxyAddress")))
 	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.tcpKeepAlive", "settings.dnsOverride":
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	case "settings.language":
@@ -190,15 +192,15 @@ func (m *Model) settingsContextHelp() string {
 		label = "settings.chooseIconStyle"
 	case "settings.theme":
 		label = "settings.chooseTheme"
-	case settingspage.AboutID:
+	case settings.AboutID:
 		label = "about.title"
-	case settingspage.AdvancedID:
-		label = settingspage.AdvancedID
+	case settings.AdvancedID:
+		label = settings.AdvancedID
 	case "editor.configure":
 		label = "settings.editEditor"
-	case settingspage.AllowLANToggleID:
+	case settings.AllowLANToggleID:
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr("settings.allowLAN")))
-	case settingspage.ExternalControlToggleID:
+	case settings.ExternalControlToggleID:
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr("settings.externalControl")))
 	case "settings.ipv6", "settings.tcpConcurrent", "settings.storeFakeIP", "settings.unifiedDelay", "settings.etagSupport":
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
@@ -214,13 +216,13 @@ func (m *Model) settingsContextHelp() string {
 		}
 	case "runtime-settings":
 		label = "navigation.controls.editPorts"
-	case "network.systemDetails":
+	case networkview.SystemDetails:
 		label = "network.systemConfig.title"
-	case "network.terminalDetails":
+	case networkview.TerminalDetails:
 		label = "network.terminalConfig.title"
-	case "network.bypassDetails":
+	case networkview.BypassDetails:
 		label = "network.bypassConfig.title"
-	case "network.tunDetails":
+	case networkview.TUNDetails:
 		label = m.navigationOptions().networkView().TUNSettingsTitleKey()
 	case settingsSectionsID:
 		return m.tr("navigation.controls.activate", m.tr("settings.jump"))
@@ -249,8 +251,8 @@ func (m *Model) settingsContextHelp() string {
 		label = "dashboard.settings.stop"
 	case "restart", "core.restart":
 		label = "dashboard.action.restart"
-	case settingspage.AutostartID:
-		label = settingspage.AutostartHint(m.snapshot.Service.Enabled)
+	case settings.AutostartID:
+		label = settings.AutostartHint(m.snapshot.Service.Enabled)
 
 	}
 	if strings.HasPrefix(m.focus, "mode.") {

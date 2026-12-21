@@ -19,6 +19,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func onboardingReady(t *testing.T, backend memoryBackend, language string) Model {
@@ -71,8 +72,8 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 							check = cmd
 						}
 					}
-					if m.focus != "setup.install" || m.busy || m.inlineVersionCtx == nil || m.wizard.open || !m.wizard.inline || calls != 0 {
-						t.Fatalf("startup did not focus the read-only inline setup: focus=%s busy=%v wizard=%v calls=%d", m.focus, m.busy, m.wizard.open, calls)
+					if m.focus != "setup.install" || m.busy || m.inlineVersionCtx == nil || m.wizard.Open || !m.wizard.Inline || calls != 0 {
+						t.Fatalf("startup did not focus the read-only inline setup: focus=%s busy=%v wizard=%v calls=%d", m.focus, m.busy, m.wizard.Open, calls)
 					}
 					assertCanvas(t, m.screen, size[0], size[1])
 					assertRegions(t, m.targets, size[0], size[1])
@@ -82,11 +83,11 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 					findTarget(t, m, "setup.version")
 					beforeID := m.id
 					m, _ = update(m, special(tea.KeyEnter))
-					if m.wizard.open || m.wizard.step != stepVersion || m.busy || m.inlineVersionCtx == nil || m.id != beforeID || calls != 0 {
-						t.Fatalf("pending version check accepted a duplicate install: step=%s busy=%v calls=%d", m.wizard.step, m.busy, calls)
+					if m.wizard.Open || m.wizard.Step != core.Source || m.busy || m.inlineVersionCtx == nil || m.id != beforeID || calls != 0 {
+						t.Fatalf("pending version check accepted a duplicate install: step=%s busy=%v calls=%d", m.wizard.Step, m.busy, calls)
 					}
 					m, _ = update(m, inlineOperationMsg(t, check))
-					if m.busy || m.wizard.updateCheck.LatestVersion != "v1.19.33" || calls != 0 {
+					if m.busy || m.wizard.UpdateCheck.LatestVersion != "v1.19.33" || calls != 0 {
 						t.Fatal("checking the recommended version resolved, installed or started a core")
 					}
 					for _, id := range []string{"setup.install", "setup.version", "setup.method"} {
@@ -95,7 +96,7 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 						label := m.tr("wizard.download_install")
 						switch id {
 						case "setup.version":
-							label = m.wizard.updateCheck.LatestVersion
+							label = m.wizard.UpdateCheck.LatestVersion
 						case "setup.method":
 							label = m.installSelect(id).Label()
 						}
@@ -136,7 +137,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 			}
 			transfer := func(downloaded int64) {
 				p := download.Progress{Stage: "download", Downloaded: downloaded, Total: 20 << 20, BytesPerSecond: 2 << 20}
-				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
+				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
 			}
 			transfer(12 << 20)
 			screen := ansi.Strip(m.View().Content)
@@ -155,7 +156,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 				}
 			}
 			m, _ = update(m, special(tea.KeyEnter)) // repeated Enter in a legacy terminal
-			if m.wizard.cancelling {
+			if m.wizard.Cancelling {
 				t.Fatal("Enter on the progress view cancelled the install")
 			}
 			m, _ = update(m, special(tea.KeyEnd))
@@ -175,7 +176,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 				t.Fatal("Shift+Tab did not return to the progress view")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if !m.wizard.cancelling || m.opCtx.Err() == nil {
+			if !m.wizard.Cancelling || m.opCtx.Err() == nil {
 				t.Fatal("Esc did not cancel from the progress view")
 			}
 		})
@@ -189,7 +190,7 @@ func TestOnboardingLateInitialSnapshotPreservesUserNavigation(t *testing.T) {
 	m, _ = update(m, key("7"))
 	before := m.focus
 	m, _ = update(m, initial)
-	if m.page != "settings" || m.focus != before || m.wizard.open {
+	if m.page != "settings" || m.focus != before || m.wizard.Open {
 		t.Fatalf("late initial state took focus from the chosen page: page=%s focus=%s want=%s", m.page, m.focus, before)
 	}
 	before = m.focus
@@ -204,7 +205,7 @@ func TestUninstalledOverviewShowsInstallationEvenAfterGuideWasDismissed(t *testi
 	m := onboardingReady(t, b, "en")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	m, _ = update(m, key("3"))
-	if m.page != "profiles" || m.wizard.open {
+	if m.page != "profiles" || m.wizard.Open {
 		t.Fatal("uninstalled core prevented ordinary page navigation")
 	}
 	m, _ = update(m, key("1"))
@@ -283,7 +284,7 @@ func TestOnboardingInstallationResultKeepsDefaultReadyAndStopped(t *testing.T) {
 		t.Fatal("installation did not retain the ready, stopped built-in configuration")
 	}
 	m, _ = activateWizard(m, "done")
-	if m.wizard.open || m.page != "overview" || overviewSetupVisible(m.navigationOptions()) || !hasAction(m.contentTargets(), "core.toggle") || calls != 0 {
+	if m.wizard.Open || m.page != "overview" || overviewSetupVisible(m.navigationOptions()) || !hasAction(m.contentTargets(), "core.toggle") || calls != 0 {
 		t.Fatal("leaving the installation result required another onboarding step or started the core implicitly")
 	}
 }

@@ -6,12 +6,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type websiteDrag struct {
-	source, neighbor preferences.Website
+	source, neighbor prefs.Website
 	after            bool
 	direction        string
 }
@@ -21,7 +21,7 @@ func (d websiteDrag) active() bool { return d.source.URL != "" }
 func (m *Model) WebsiteIndex(id string) int {
 	for _, prefix := range []string{WebsiteDragPrefix, websiteDropPrefix, "website.site."} {
 		if url, ok := strings.CutPrefix(id, prefix); ok {
-			return slices.IndexFunc(m.websites, func(site preferences.Website) bool { return site.URL == url })
+			return slices.IndexFunc(m.websites, func(site prefs.Website) bool { return site.URL == url })
 		}
 	}
 	return -1
@@ -30,7 +30,7 @@ func (m *Model) WebsiteIndex(id string) int {
 type DragUpdate struct {
 	Handled, Release, After bool
 	Focus, Hover            string
-	From, To                preferences.Website
+	From, To                prefs.Website
 }
 
 func (m *Model) Dragging() bool { return m.websiteDrag.active() }
@@ -38,7 +38,7 @@ func (m *Model) Dragging() bool { return m.websiteDrag.active() }
 func (m *Model) CancelDrag() { m.websiteDrag = websiteDrag{} }
 
 func (m *Model) ClearDrop() {
-	m.websiteDrag.neighbor, m.websiteDrag.direction = preferences.Website{}, ""
+	m.websiteDrag.neighbor, m.websiteDrag.direction = prefs.Website{}, ""
 }
 
 func (m *Model) DragMouse(event tea.MouseMsg, hit string, columns int, available bool) DragUpdate {
@@ -88,7 +88,7 @@ func (m *Model) DragMouse(event tea.MouseMsg, hit string, columns int, available
 		return result
 	}
 	d.after = index > from
-	d.direction = components.GridDragDirection(from, index, columns)
+	d.direction = widget.GridDragDirection(from, index, columns)
 	if release && index != from {
 		result.From, result.To, result.After = d.source, d.neighbor, d.after
 		result.Hover = ""

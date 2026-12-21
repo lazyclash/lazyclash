@@ -435,3 +435,7 @@ func TestUpdateProxyProviderFailureKeepsControllerBodyPrivate(t *testing.T) {
 		t.Fatalf("update failure accepted or exposed controller error body: %v", err)
 	}
 }
+
+func (a *App) UpdateProxyProvider(ctx context.Context, name string) error {
+	return a.updateProxyProvider(ctx, name, nil)
+}

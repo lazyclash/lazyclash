@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -277,7 +277,7 @@ func TestRulesRejectResponseAfterCoreChanges(t *testing.T) {
 			select {
 			case got := <-done:
 				if change == "generation" {
-					var d *diagnostic.Error
+					var d *diag.Error
 					if got.err != nil || got.value.State != "unavailable" || !errors.As(got.value.Diagnostic, &d) || d.Code != "diagnostic.snapshot.changedRules" {
 						t.Fatalf("generation change did not invalidate the response: %+v, %v", got.value, got.err)
 					}

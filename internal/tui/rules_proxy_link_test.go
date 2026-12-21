@@ -12,8 +12,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -45,7 +46,7 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 			m.layout()
 			if test.expanded {
 				m, _ = update(m, special(tea.KeyEnter))
-				if m.rules.Expanded != rulepage.Identity(rule) {
+				if m.rules.Expanded != rules.Identity(rule) {
 					t.Fatal("Enter did not expand the long target within Rules")
 				}
 			}
@@ -72,7 +73,7 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 			if test.expanded {
 				// Scroll the start of the rule out of view. Returning should keep
 				// the same visible fragment instead of revealing the whole rule.
-				m.scroll += link.Y - dashboardGeometry(m.dashboardOptions()).y
+				m.scroll += link.Y - dashboardGeometry(m.dashboardOptions()).Y
 				m.layout()
 				link = findTarget(t, m, link.ID)
 			}
@@ -148,7 +149,7 @@ func TestRulesProxyLinkStartsANewReferencePath(t *testing.T) {
 
 		m.browsePage("rules")
 		m.rules.Active, m.rules.Received = true, true
-		m.rules.Source = rulepage.SourceOf(m.snapshot)
+		m.rules.Source = rules.SourceOf(m.snapshot)
 		m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "YouTube"}}}
 		m.focus = "rule.0"
 		m, _ = update(m, special(tea.KeyRight))
@@ -174,7 +175,7 @@ func TestRulesProxyLinkReturnGroupDoesNotCountAsAnAncestor(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 32) // Rule directory with PROXY expanded.
 	m.browsePage("rules")
 	m.rules.Active, m.rules.Received = true, true
-	m.rules.Source = rulepage.SourceOf(m.snapshot)
+	m.rules.Source = rules.SourceOf(m.snapshot)
 	m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "GLOBAL"}}}
 	m.focus = "rule.0"
 	m, _ = update(m, special(tea.KeyRight))
@@ -289,7 +290,7 @@ func TestRulesProxyReturnWhileSourceChanges(t *testing.T) {
 			if first == "rules" {
 				changed.Source.Generation = status.Generation
 				status.Source = changed.Source
-				m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
+				m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
 			}
 			want := "rules.search"
 			if first == "sidebar" {
@@ -300,7 +301,7 @@ func TestRulesProxyReturnWhileSourceChanges(t *testing.T) {
 			if !m.rules.Pending {
 				t.Fatal("missing read of replacement source")
 			}
-			m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
+			m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
 			if m.focus != want || m.pageViews["rules"].focus != "rules.search" || m.ruleOrigin != nil ||
 				m.rules.Search.Value() != "example.invalid" || m.rules.Editing || m.scroll != 0 {
 				t.Fatalf("return after source change: focus=%q saved=%q scroll=%d", m.focus, m.pageViews["rules"].focus, m.scroll)
@@ -336,9 +337,9 @@ func TestRulesProxyReturnValidatesRetainedAndFreshRows(t *testing.T) {
 					changed.Rules = slices.Clone(before.Rules)
 					changed.Rules[23].Size++
 				}
-				m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
+				m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
 			}
-			notice := slices.ContainsFunc(m.notification.items, func(n Notification) bool { return n.Message == m.tr("rules.return_changed", 24) })
+			notice := slices.ContainsFunc(m.notification.Items, func(n notice.Item) bool { return n.Message == m.tr("rules.return_changed", 24) })
 			if when == "moved" || when == "same" {
 				want := "rule.23"
 				if when == "moved" {

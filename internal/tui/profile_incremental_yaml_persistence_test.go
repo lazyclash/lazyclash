@@ -8,6 +8,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 )
 
 func TestAdvancedYAMLFormatSaveAndReopenUseAuthoredDocument(t *testing.T) {
@@ -55,7 +56,7 @@ func TestAdvancedYAMLFormatSaveAndReopenUseAuthoredDocument(t *testing.T) {
 			m, _ = click(m, findTarget(t, m, yamlToolFormat))
 			c = &m.profileDialogs.customization
 			formatted := c.incremental.yaml.Value()
-			if want, key := formatYAMLDraft(tc.original); key != "" || want == tc.original || formatted != want || !c.canSave() {
+			if want, key := document.FormatYAML(tc.original); key != "" || want == tc.original || formatted != want || !c.canSave() {
 				t.Fatalf("format was not ready to save: %q (want %q, formatter status %q)", formatted, want, key)
 			}
 			want := before

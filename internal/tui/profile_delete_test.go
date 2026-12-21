@@ -90,9 +90,9 @@ func TestReplacementSelectorKeepsIdentityAndMakesChoiceExplicit(t *testing.T) {
 	}
 	m, cmd := click(m, findTarget(t, m, deleteConfirm))
 	m = finishProfileJob(t, m, cmd)
-	if len(m.notification.items) != 1 || !strings.Contains(m.notification.items[0].Message, "Office display name") ||
-		!strings.Contains(m.notification.items[0].Message, "Gamma") {
-		t.Fatal("combined deletion and replacement lost a profile or split the result", m.notification.items)
+	if len(m.notification.Items) != 1 || !strings.Contains(m.notification.Items[0].Message, "Office display name") ||
+		!strings.Contains(m.notification.Items[0].Message, "Gamma") {
+		t.Fatal("combined deletion and replacement lost a profile or split the result", m.notification.Items)
 	}
 	if got != "alt-c" {
 		t.Fatalf("unexpected replacement %q", got)

@@ -9,10 +9,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Frame) DelayLabel(group, node string) (label, foreground string, testIcon bool) {
@@ -59,12 +59,12 @@ func (m *Frame) delayLabel(testable bool, state string, sample Measurement) (lab
 	case "error":
 		return m.tr("proxies.test_error"), theme.Warning, false
 	default:
-		return m.Icons.Glyph(components.IconTest), theme.Muted, true
+		return m.Icons.Glyph(widget.IconTest), theme.Muted, true
 	}
 }
 
 func delayValueColor(ms int) string {
-	if ms >= components.SlowLatencyMS {
+	if ms >= widget.SlowLatencyMS {
 		return theme.Warning
 	}
 	return theme.Success
@@ -90,18 +90,18 @@ func proxyNodeForeground(foreground string, emphasized bool) string {
 	return foreground
 }
 
-func (m *Frame) delayHistoryTooltip(history components.LatencyHistory) string {
+func (m *Frame) delayHistoryTooltip(history widget.LatencyHistory) string {
 	return history.Tooltip(m.tr("tooltip.latencyHistory"), m.tr("proxies.timeout"), m.tr("proxies.test_failed"), m.Monochrome, func(ms int) string {
 		color := theme.Error
 		if ms > 0 {
 			color = delayValueColor(ms)
 		}
-		return proxyNodeForeground(color, m.Theme == preferences.ThemeDark)
+		return proxyNodeForeground(color, m.Theme == prefs.ThemeDark)
 	})
 }
 
 type nodeLayout struct {
-	history                        components.LatencyHistory
+	history                        widget.LatencyHistory
 	card, delay, reference         layout.Region
 	delayLabel, delayColor         string
 	referenceLabel                 string
@@ -194,7 +194,7 @@ func (m *Frame) node(gi, ni, width, padding int) layout.Block {
 	}
 	selected := g.Now == node && g.Type != "LoadBalance" && g.Type != "Relay"
 	hovered := m.Hover == id
-	dark := m.Theme == preferences.ThemeDark
+	dark := m.Theme == prefs.ThemeDark
 	surface := theme.GridCardBackground
 	if selected {
 		surface = theme.ProxyNodeSelectedBackground

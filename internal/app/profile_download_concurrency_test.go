@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 const (
@@ -184,7 +184,7 @@ func TestLateRefreshCannotOverwriteNewerRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var conflict *diagnostic.Error
+	var conflict *diag.Error
 	if err := finish(); !errors.As(err, &conflict) || conflict.Code != "diagnostic.profile.downloadChanged" {
 		t.Fatalf("stale refresh returned %v", err)
 	}

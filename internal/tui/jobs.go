@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 type resultMsg struct {
@@ -79,7 +79,7 @@ func (m *Model) newJob(kind string, operations ...notificationOperation) context
 }
 
 func (m *Model) abortLookup() {
-	for _, item := range m.notification.items {
+	for _, item := range m.notification.Items {
 		if item.Operation == m.notification.operation.ID && item.Kind == "working" {
 			m.dismissNotificationID(item.ID)
 			break
@@ -92,7 +92,7 @@ func (m *Model) abortLookup() {
 	m.id++
 	m.busy = false
 	m.job = ""
-	m.wizard.installRequested = false
+	m.wizard.InstallRequested = false
 }
 
 func (m *Model) refresh() tea.Cmd {
@@ -139,14 +139,14 @@ func (m *Model) beginAction(label string, work func(context.Context) resultMsg, 
 		result.snapshot, result.snapshotErr = snapshotAfterAction(ctx, backend)
 		result.hasSnapshot = result.snapshotErr == nil
 		if result.snapshotErr != nil {
-			result.err = errors.Join(result.err, diagnostic.New("diagnostic.refresh_state", "refresh current state: %w", result.snapshotErr))
+			result.err = errors.Join(result.err, diag.New("diagnostic.refresh_state", "refresh current state: %w", result.snapshotErr))
 		}
 		return result
 	}, m.spinner.Tick)
 }
 
 func (m *Model) cancelTask(quit bool) {
-	if m.wizard.readingInstallStatus() && m.job == "install" {
+	if m.wizard.ReadingStatus() && m.job == "install" {
 		m.quitting = m.quitting || quit
 		return
 	}
@@ -161,19 +161,19 @@ func (m *Model) cancelTask(quit bool) {
 		m.cancel()
 	}
 	m.quitting = m.quitting || quit
-	m.wizard.installRequested = false
+	m.wizard.InstallRequested = false
 	m.message = m.tr("model.canceling")
 	if m.job == "install" {
-		m.wizard.cancelling = true
-		m.wizard.progress.Detail = "Waiting for safe cleanup before leaving"
+		m.wizard.Cancelling = true
+		m.wizard.Progress.Detail = "Waiting for safe cleanup before leaving"
 	}
-	if m.ports.open {
-		m.ports.cancelling = true
+	if m.network.Open {
+		m.network.Cancelling = true
 	}
 }
 
 func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
-	m.connections.finishCloseRequest(v)
+	m.connections.FinishClose(v.id, v.actionSucceeded)
 	if v.id != m.id || !m.busy && (v.savedProfile != nil || m.notification.operation.profileImport) {
 		return nil, true
 	}
@@ -232,7 +232,7 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	if v.err != nil {
 		m.notification.details = m.locale.Error(v.err)
 		m.notification.operation.standaloneFailure = v.standaloneFailure
-		m.notification.critical = diagnostic.RequiresAttention(v.err)
+		m.notification.critical = diag.RequiresAttention(v.err)
 		if !v.hasSnapshot && m.notification.operation.Key != "refresh" && m.snapshotReady {
 			m.markOperationStateUnknown()
 		}
@@ -252,7 +252,7 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 				m.failure = v.success
 			}
 		}
-		if diagnostic.CancellationOnly(v.err) {
+		if diag.CancellationOnly(v.err) {
 			m.message = m.tr("model.canceled")
 			if !v.transient && v.success != "" {
 				m.message += " · " + v.success

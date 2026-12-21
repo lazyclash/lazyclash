@@ -8,12 +8,14 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/termtext"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type sidebarState struct {
@@ -35,25 +37,25 @@ func (g sidebarLayout) hasRates() bool { return g.footerHeight >= sidebarStatusA
 
 func sidebarGeometry(o dashboardOptions, popup bool) sidebarLayout {
 	g := dashboardGeometry(o)
-	s := sidebarLayout{width: min(sidebarWidth, o.Width), menuY: g.headerHeight, end: dashboardContentBottom(o)}
+	s := sidebarLayout{width: min(frame.SidebarWidth, o.Width), menuY: g.HeaderHeight, end: dashboardContentBottom(o)}
 	if popup {
-		s.menuY = g.contentY + 1
+		s.menuY = g.ContentY + 1
 	}
 	available := max(0, s.end-s.menuY)
 	if !popup {
 		// Always reserve the status. The compact menu takes priority over
 		// rates, but expanding the menu must never push the rates out.
-		footerRows := min(sidebarStatusAndRates, max(1, available-len(navPages())))
+		footerRows := min(sidebarStatusAndRates, max(1, available-len(prefs.StartPages())))
 		available = max(0, available-footerRows)
 	}
 	// Keep all seven destinations visible before spending rows on padding.
-	s.itemHeight = max(1, min(3, available/len(navPages())))
-	total := len(navPages()) * s.itemHeight
+	s.itemHeight = max(1, min(3, available/len(prefs.StartPages())))
+	total := len(prefs.StartPages()) * s.itemHeight
 	if total > available {
 		available = max(0, available-1)
 	}
 	s.height = min(total, available/s.itemHeight*s.itemHeight)
-	if g.sidebar && !popup {
+	if g.Sidebar && !popup {
 		s.footerHeight = s.end - s.menuY - s.height
 		if s.height < total {
 			s.footerHeight-- // The scroll indicator owns the row below the menu.
@@ -81,7 +83,7 @@ func (s *sidebarState) prepare(o dashboardOptions, g sidebarLayout, popup bool, 
 		if strings.HasPrefix(o.Focus, "nav.") {
 			selected = strings.TrimPrefix(o.Focus, "nav.")
 		}
-		for index, page := range navPages() {
+		for index, page := range prefs.StartPages() {
 			if page != selected {
 				continue
 			}
@@ -108,7 +110,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 	var logoTarget *layout.Region
 	start := 0
 	if popup {
-		start = header.contentY
+		start = header.ContentY
 	}
 	for y := start; y < g.end; y++ {
 		layout.PutRows(rows, 0, y, theme.Render(strings.Repeat(" ", g.width), theme.Foreground, theme.SidebarBackground, o.Dim), o.Width)
@@ -116,7 +118,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			layout.PutRows(rows, g.width-1, y, theme.Render("│", theme.Divider, theme.SidebarBackground, o.Dim), o.Width)
 		}
 	}
-	logoY := header.headerY
+	logoY := header.HeaderY
 	if popup {
 		logoY = start
 	}
@@ -126,24 +128,24 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		logoX := (g.width - ansi.StringWidth(wordmark) + 1) / 2
 		layout.PutRows(rows, logoX, logoY, wordmark, o.Width)
 		frame := logoFrameAt(o.LogoFrame)
-		if !popup && header.headerY > 0 && frame.bubble != "" {
+		if !popup && header.HeaderY > 0 && frame.bubble != "" {
 			column := len(theme.WordmarkPrefix) + frame.offset
 			x := logoX + column
 			color := theme.WordmarkColor(column, 0)
 			if frame.dim {
 				color = theme.Disabled
 			}
-			layout.PutRows(rows, x, header.headerY-1, theme.Render(frame.bubble, color, theme.SidebarBackground, o.Dim), o.Width)
+			layout.PutRows(rows, x, header.HeaderY-1, theme.Render(frame.bubble, color, theme.SidebarBackground, o.Dim), o.Width)
 		}
 		hit := layout.Region{ID: "logo", X: 0, Y: logoY, W: g.width, H: 1, Tooltip: layout.Tooltip{Owner: "logo", Text: o.Locale.T("about.title")}}
 		logoTarget = &hit
 	}
-	pages := navPages()
+	pages := prefs.StartPages()
 	// A common left edge keeps icons in one column. In a narrow popup
 	// drop the whole column before clipping any page name.
 	iconGap := o.Icons.LeadingGap()
 	iconColumn := 0
-	if o.Icons == components.NerdIcons {
+	if o.Icons == widget.NerdIcons {
 		for _, page := range pages {
 			iconColumn = max(iconColumn, 1+len(iconGap)+ansi.StringWidth(pageTitle(page, o.Locale)))
 		}
@@ -184,7 +186,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		}
 		marker := "  "
 		if o.Focus == id {
-			marker = components.IconFocus + " "
+			marker = widget.IconFocus + " "
 		}
 		if iconColumn > 0 {
 			label = o.Icons.Page(page, page == o.Page) + iconGap + label
@@ -206,7 +208,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			layout.PutRows(lines, 1, y, theme.Render(line, foreground, background, o.Dim), g.width)
 		}
 		if halfRows && previous != background {
-			edge := layout.HalfRow(width, previous, background, theme.SidebarBackground)
+			edge := widget.HalfRow(width, previous, background, theme.SidebarBackground)
 			layout.PutRows(lines, x, index*g.itemHeight, edge, g.width)
 		}
 		previous = background
@@ -243,7 +245,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			scrollHits = append(scrollHits, scrollArrowHit(sidebarScrollDownID, arrowX, g.menuY+g.height))
 		}
 		scrollHits = append(scrollHits, scrollRailHit(sidebarScrollRailID, railX, g.menuY, g.height))
-		for row, cell := range components.Scrollbar(g.height, s.viewport.YOffset(), g.height, totalLines, theme.SidebarBackground) {
+		for row, cell := range widget.Scrollbar(g.height, s.viewport.YOffset(), g.height, totalLines, theme.SidebarBackground) {
 			if o.Hover == sidebarScrollRailID && ansi.Strip(cell) == "┃" {
 				cell = theme.Render("┃", theme.Focus, theme.SidebarBackground, o.Dim)
 			}
@@ -261,14 +263,14 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		if o.Hover == sidebarScrollUpID {
 			color = theme.Focus
 		}
-		layout.PutRows(rows, g.width-2, max(0, g.menuY-1), theme.Render(o.Icons.Glyph(components.IconScrollUp), color, theme.SidebarBackground, o.Dim), o.Width)
+		layout.PutRows(rows, g.width-2, max(0, g.menuY-1), theme.Render(o.Icons.Glyph(widget.IconScrollUp), color, theme.SidebarBackground, o.Dim), o.Width)
 	}
 	if !s.viewport.AtBottom() && g.menuY+g.height < o.Height {
 		color := theme.Muted
 		if o.Hover == sidebarScrollDownID {
 			color = theme.Focus
 		}
-		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render(o.Icons.Glyph(components.IconScrollDown), color, theme.SidebarBackground, o.Dim), o.Width)
+		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render(o.Icons.Glyph(widget.IconScrollDown), color, theme.SidebarBackground, o.Dim), o.Width)
 	}
 	if !popup {
 		if tip := g.drawFooter(rows, o); tip.ID != "" {
@@ -278,7 +280,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 	if y := g.menuY + g.height; halfRows && previous != theme.SidebarBackground && y < g.end {
 		// The final label may abut the rate readout or the popup border.
 		if strings.TrimSpace(ansi.Strip(ansi.Cut(rows[y], x, x+width))) == "" {
-			layout.PutRows(rows, x, y, layout.HalfRow(width, previous, theme.SidebarBackground, theme.SidebarBackground), o.Width)
+			layout.PutRows(rows, x, y, widget.HalfRow(width, previous, theme.SidebarBackground, theme.SidebarBackground), o.Width)
 		}
 	}
 	return visible
@@ -351,15 +353,15 @@ func sidebarRates(o dashboardOptions) (up, down string) {
 }
 
 func (m *Model) sidebarWheel(msg tea.MouseWheelMsg) bool {
-	if m.wizard.open || m.wizard.networkOpen || m.form != "" {
+	if m.wizard.Open || m.downloads.Open || m.form != "" {
 		return false
 	}
 	o := m.dashboardOptions()
-	if !dashboardGeometry(o).sidebar && !m.sidebarOpen {
+	if !dashboardGeometry(o).Sidebar && !m.sidebarOpen {
 		return false
 	}
 	point := msg.Mouse()
-	inside := point.X >= 0 && point.X < min(sidebarWidth, m.width)
+	inside := point.X >= 0 && point.X < min(frame.SidebarWidth, m.width)
 	if inside && m.sidebar.initialized && point.Y >= m.sidebar.bounds.Y && point.Y < m.sidebar.bounds.Y+m.sidebar.bounds.H {
 		m.sidebar.viewport, _ = m.sidebar.viewport.Update(msg)
 		m.hover = ""

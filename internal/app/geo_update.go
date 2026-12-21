@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // UpdateActiveGeo serializes explicit GEO updates with profile publication.
@@ -15,7 +15,7 @@ func (a *App) UpdateActiveGeo(ctx context.Context) error {
 			return err
 		}
 		if before.State == "stopped" {
-			return diagnostic.New("diagnostic.geo.requireRunning", "start the managed service before updating active GEO data")
+			return diag.New("diagnostic.geo.requireRunning", "start the managed service before updating active GEO data")
 		}
 		if before.State != "ready" {
 			return runtimeError(before)
@@ -29,7 +29,7 @@ func (a *App) UpdateActiveGeo(ctx context.Context) error {
 			return err
 		}
 		if !after.Active || profileProcess(after) != profileProcess(before.Service) {
-			return diagnostic.New("diagnostic.geo.updateCoreChanged", "the managed service changed during the GEO update")
+			return diag.New("diagnostic.geo.updateCoreChanged", "the managed service changed during the GEO update")
 		}
 		return nil
 	})

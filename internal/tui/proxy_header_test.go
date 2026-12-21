@@ -143,7 +143,7 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 				m.layout()
 				provider := findTarget(t, m, "proxies.providers")
 				g := dashboardGeometry(m.dashboardOptions())
-				if provider.Y >= g.headerHeight {
+				if provider.Y >= g.HeaderHeight {
 					t.Fatal("provider button escaped the fixed header")
 				}
 				wantWidth := size.en
@@ -165,7 +165,7 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 					previous = target
 				}
 				if size.width >= 50 {
-					if provider.X+provider.W != g.headerX+g.headerWidth {
+					if provider.X+provider.W != g.HeaderX+g.HeaderWidth {
 						t.Fatal("provider action is not aligned to the header's right edge")
 					}
 					if gap := provider.X - previous.X - previous.W; gap != 4 {
@@ -236,8 +236,8 @@ func TestProxiesContentFocusDoesNotPaintOrphanMarker(t *testing.T) {
 				m.focus = "content"
 				m.layout()
 				g := dashboardGeometry(m.dashboardOptions())
-				line := strings.Split(m.screen, "\n")[g.y]
-				if ansi.Strip(ansi.Cut(line, max(0, g.x-1), g.x)) == "›" {
+				line := strings.Split(m.screen, "\n")[g.Y]
+				if ansi.Strip(ansi.Cut(line, max(0, g.X-1), g.X)) == "›" {
 					t.Fatal("proxy content focus painted a standalone marker above the group list")
 				}
 				m.focus = "group.0"

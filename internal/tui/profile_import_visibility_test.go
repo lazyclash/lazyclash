@@ -84,7 +84,7 @@ func TestProfileImportRejectsClippedAndTinyInputs(t *testing.T) {
 	const source = "local.yaml"
 	m, _ = update(m, tea.PasteMsg{Content: source})
 	field := findTarget(t, m, "profiles.url")
-	m.scroll = field.Y - dashboardGeometry(m.dashboardOptions()).y + field.H - 1
+	m.scroll = field.Y - dashboardGeometry(m.dashboardOptions()).Y + field.H - 1
 	m.layout()
 	if !m.targetVisible(m.focus) || m.inputVisible(m.focus) {
 		t.Fatal("expected only the input border")
@@ -114,7 +114,7 @@ func TestProfileImportWrappedButtonsRevealSourceFirst(t *testing.T) {
 			m, _ = update(m, key("a"))
 			m, _ = update(m, tea.PasteMsg{Content: "local.yaml"})
 			bar := findTarget(t, m, "profiles.url")
-			m.scroll = bar.Y - dashboardGeometry(m.dashboardOptions()).y + bar.H
+			m.scroll = bar.Y - dashboardGeometry(m.dashboardOptions()).Y + bar.H
 			m.layout()
 			if m.targetVisible("profiles.url") {
 				t.Fatal("the source must be above its wrapped buttons")

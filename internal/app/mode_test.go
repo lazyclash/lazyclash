@@ -41,7 +41,8 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	again.Service = svc
-	actual, err := again.GetMode(t.Context())
+	snapshot, err := again.Snapshot(t.Context())
+	actual := snapshot.Mode
 	if err != nil || actual.Desired != "global" || actual.Running || actual.Actual != "" {
 		t.Fatalf("mode was not preserved across entry points: %+v %v", actual, err)
 	}
@@ -59,7 +60,8 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 	if err := again.SetMode(t.Context(), "inherit"); err == nil {
 		t.Fatal("accepted a non-concrete routing mode")
 	}
-	actual, err = again.GetMode(t.Context())
+	snapshot, err = again.Snapshot(t.Context())
+	actual = snapshot.Mode
 	if err != nil || actual.Desired != "global" || len(svc.actions) != 0 {
 		t.Fatalf("profile override changed the instance mode: %+v (%v)", actual, err)
 	}
@@ -87,6 +89,8 @@ func TestReapplySavedModePatchesBeforeReadbackAndCanRetry(t *testing.T) {
 	var requests []string
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
 		switch req.Method + " " + req.URL.Path {
+		case "GET /proxies":
+			return proxyTestResponse(req, `{"proxies":{}}`), nil
 		case "GET /version":
 			return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
 		case "PATCH /configs":
@@ -106,8 +110,8 @@ func TestReapplySavedModePatchesBeforeReadbackAndCanRetry(t *testing.T) {
 		}
 		return proxyTestResponse(req, `{"mode":"`+actual+`","tun":{"enable":false}}`), nil
 	})}
-	if _, err := a.GetMode(t.Context()); err == nil {
-		t.Fatal("expected initial mode read to fail")
+	if snapshot, err := a.Snapshot(t.Context()); err != nil || !snapshot.Mode.Running || snapshot.Mode.ErrorDiagnostic == nil || snapshot.Mode.Actual != "" {
+		t.Fatalf("expected a running core with an unreadable mode: %+v, %v", snapshot.Mode, err)
 	}
 	for _, allowReadback := range []bool{false, true} {
 		readable = allowReadback
@@ -150,6 +154,9 @@ func TestModeLiveApplyAndRollback(t *testing.T) {
 			failRead := tc.name == "readback-failure" || tc.name == "restore-rejected"
 			rejectRestore := tc.name == "restore-rejected"
 			a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet && req.URL.Path == "/proxies" {
+					return proxyTestResponse(req, `{"proxies":{}}`), nil
+				}
 				if req.URL.Path == "/version" {
 					return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
 				}
@@ -196,8 +203,9 @@ func TestModeLiveApplyAndRollback(t *testing.T) {
 				if err := a.SetMode(ctx, "direct"); err != nil {
 					t.Fatal(err)
 				}
-				mode, err := a.GetMode(ctx)
-				if err != nil || !mode.Running || mode.Desired != "direct" || mode.Actual != "direct" || len(svc.actions) != 0 {
+				snapshot, err := a.Snapshot(ctx)
+				mode := snapshot.Mode
+				if err != nil || mode.Error != "" || !mode.Running || mode.Desired != "direct" || mode.Actual != "direct" || len(svc.actions) != 0 {
 					t.Fatalf("switching back to direct: %+v actions=%v error=%v", mode, svc.actions, err)
 				}
 			} else {

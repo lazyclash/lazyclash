@@ -11,8 +11,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProfileProxyUpdatesSwitchSavesDraftOnly(t *testing.T) {
@@ -74,7 +74,7 @@ func TestProfileProxyUpdatesSwitchSavesDraftOnly(t *testing.T) {
 			m, _ = click(m, findTarget(t, m, profileProxyUpdatesID))
 			m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
 			hit := findTarget(t, m, profileProxyUpdatesID)
-			if m.focus != hit.ID || themeViewCells(m).CellAt(hit.X+hit.W-6, hit.Y).Content == components.IconFocus {
+			if m.focus != hit.ID || themeViewCells(m).CellAt(hit.X+hit.W-6, hit.Y).Content == widget.IconFocus {
 				t.Fatal("click should retain the switch position without a keyboard marker")
 			}
 			if m.profileProxyUpdateSwitch().On || m.profileSettingsDirty() {

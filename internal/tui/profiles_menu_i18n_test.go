@@ -18,7 +18,7 @@ func TestProfileFormCancellationLeavesNoFeedback(t *testing.T) {
 		m.openForm()
 		m.failure = "old validation failure"
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.form != "" || m.failure != "" || m.message != "" || len(m.notification.items) != 0 {
+		if m.form != "" || m.failure != "" || m.message != "" || len(m.notification.Items) != 0 {
 			t.Fatalf("%s: closing an unsubmitted form kept feedback", language)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalRuleListDoesNotJumpWhenPreviewAddsStatus(t *testing.T) {
@@ -37,7 +38,7 @@ func TestIncrementalRuleListDoesNotJumpWhenPreviewAddsStatus(t *testing.T) {
 			start := row()
 			for _, action := range []string{"remove", "restore"} {
 				var cmd tea.Cmd
-				m, cmd = click(m, findTarget(t, m, incrementalRuleActionID(action, 0)))
+				m, cmd = click(m, findTarget(t, m, overrides.RuleActions.ID(action, 0)))
 				if got := row(); !m.busy || got != start {
 					t.Fatalf("%s preview: first row moved from %d to %d (busy=%t)", action, start, got, m.busy)
 				}

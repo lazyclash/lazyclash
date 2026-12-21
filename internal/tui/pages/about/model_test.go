@@ -9,17 +9,17 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func TestAboutTerminalSizesAndFallback(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
-			m := New(i18n.New(language), preferences.ThemeLight, profile, false)
+			m := New(i18n.New(language), prefs.ThemeLight, profile, false)
 			for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {64, 20}, {48, 16}, {40, 8}, {39, 15}, {29, 12}, {24, 12}, {12, 5}, {1, 1}} {
 				w, h := size[0], size[1]
 				m.Handle(tea.WindowSizeMsg{Width: w, Height: h})
@@ -46,10 +46,10 @@ func TestAboutTerminalSizesAndFallback(t *testing.T) {
 						t.Fatalf("%v: target out of bounds: %+v", size, hit)
 					}
 				}
-				if w >= 40 && (!strings.Contains(view.Content, buildinfo.DisplayVersion()) || !strings.Contains(view.Content, project)) {
+				if w >= 40 && (!strings.Contains(view.Content, version.Display()) || !strings.Contains(view.Content, project)) {
 					t.Fatalf("missing project information: %v", size)
 				}
-				if w == 24 && buildinfo.IsDev() {
+				if w == 24 && version.IsDev() {
 					plain := ansi.Strip(view.Content)
 					if !strings.Contains(plain, "lazyclash dev") || strings.Contains(plain, "dev (") {
 						t.Fatalf("missing compact development version: %q", plain)
@@ -61,7 +61,7 @@ func TestAboutTerminalSizesAndFallback(t *testing.T) {
 }
 
 func TestAboutGesturesAndClock(t *testing.T) {
-	m := New(i18n.New("en"), preferences.ThemeAuto, colorprofile.TrueColor, false)
+	m := New(i18n.New("en"), prefs.ThemeAuto, colorprofile.TrueColor, false)
 	if m.Init() == nil {
 		t.Fatal("auto theme did not query the terminal")
 	}
@@ -116,7 +116,7 @@ func TestAboutGesturesAndClock(t *testing.T) {
 }
 
 func TestAboutMonochromeAndNavigation(t *testing.T) {
-	m := New(i18n.New("zh-Hans"), preferences.ThemeDark, colorprofile.TrueColor, true)
+	m := New(i18n.New("zh-Hans"), prefs.ThemeDark, colorprofile.TrueColor, true)
 	m.Handle(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.Handle(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 	if m.pending || strings.Contains(m.screen, "\x1b") || !strings.Contains(m.screen, "(-.-)") {
@@ -169,7 +169,7 @@ func TestAboutMonochromeAndNavigation(t *testing.T) {
 }
 
 func TestAboutLandscapeKeepsPlayingDuringPet(t *testing.T) {
-	m := New(i18n.New("en"), preferences.ThemeDark, colorprofile.TrueColor, false)
+	m := New(i18n.New("en"), prefs.ThemeDark, colorprofile.TrueColor, false)
 	m.Handle(tea.WindowSizeMsg{Width: 120, Height: 32})
 	tick := func(n int) {
 		t.Helper()

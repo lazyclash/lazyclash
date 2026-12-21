@@ -13,12 +13,12 @@ func TestContentScrollbarClicksMoveByPageAndRailPosition(t *testing.T) {
 	m.width = 200
 	m.layout()
 	g := dashboardGeometry(m.dashboardOptions())
-	maximum := max(0, m.total-g.height)
+	maximum := max(0, m.total-g.Height)
 	if maximum <= 0 {
 		t.Fatal("fixture does not overflow the content viewport")
 	}
-	railX := min(m.width-1, g.x+g.width)
-	cell := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[g.y], railX, railX+1))
+	railX := min(m.width-1, g.X+g.Width)
+	cell := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[g.Y], railX, railX+1))
 	if cell != "│" && cell != "┃" {
 		t.Fatalf("content scrollbar rail is not visible by default: %q", cell)
 	}
@@ -27,28 +27,28 @@ func TestContentScrollbarClicksMoveByPageAndRailPosition(t *testing.T) {
 		t.Helper()
 		m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	}
-	click(railX, g.y+g.height-1)
-	if want := min(maximum, max(1, g.height-1)); m.scroll != want {
+	click(railX, g.Y+g.Height-1)
+	if want := min(maximum, max(1, g.Height-1)); m.scroll != want {
 		t.Fatalf("down marker moved to %d, want %d", m.scroll, want)
 	}
-	click(railX, g.y)
+	click(railX, g.Y)
 	if m.scroll != 0 {
 		t.Fatalf("up marker did not return to the top, got %d", m.scroll)
 	}
-	click(railX, g.y+g.height/2)
+	click(railX, g.Y+g.Height/2)
 	if m.scroll <= 0 || m.scroll >= maximum {
 		t.Fatalf("rail click did not select an interior position: %d/%d", m.scroll, maximum)
 	}
 	m.scroll = 0
 	m.layout()
-	markerX := min(m.width-1, g.x+g.width)
-	click(markerX, g.y+g.height-1)
+	markerX := min(m.width-1, g.X+g.Width)
+	click(markerX, g.Y+g.Height-1)
 	if m.scroll == 0 {
 		t.Fatal("visible direction marker did not respond to a click")
 	}
 	m.scroll = maximum
 	m.layout()
-	click(markerX, g.y+g.height-1)
+	click(markerX, g.Y+g.Height-1)
 	if m.scroll >= maximum {
 		t.Fatal("bottom up marker did not move the content upward")
 	}

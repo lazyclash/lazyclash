@@ -13,7 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 type ruleProvidersTestBackend struct {
@@ -60,7 +60,7 @@ func ruleProvidersModel(t *testing.T, count int) (Model, *ruleProvidersTestBacke
 	m.syncRuntime()
 	m.width, m.height, m.scroll = 160, 45, 0
 	m.logoIntro.used, m.message = true, ""
-	m.notification.items = nil
+	m.notification.Items = nil
 	m.notification.source = m.notificationSource()
 	request := m.openProviders(providers.Rules)
 	if request == nil {

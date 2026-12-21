@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/termtext"
@@ -169,18 +169,18 @@ func diagnose(w io.Writer, locale i18n.Localizer, s app.Snapshot) error {
 	}
 	if s.Service.State == "failed" {
 		if s.Capabilities.Backend == service.SystemdBackend {
-			return diagnostic.New("diagnostic.cli.systemd_failed", "Mihomo service failed: %s (exit %d); inspect the systemd journal", safe(s.Service.Result), s.Service.ExitCode)
+			return diag.New("diagnostic.cli.systemd_failed", "Mihomo service failed: %s (exit %d); inspect the systemd journal", safe(s.Service.Result), s.Service.ExitCode)
 		}
 		switch s.Service.Result {
 		case "supervisor-exited":
-			return diagnostic.New("diagnostic.cli.supervisorExited", "The built-in supervisor exited. Run lazyclash core stop to verify cleanup before restarting.")
+			return diag.New("diagnostic.cli.supervisorExited", "The built-in supervisor exited. Run lazyclash core stop to verify cleanup before restarting.")
 		case "cleanup-failed":
-			return diagnostic.New("diagnostic.cli.cleanupFailed", "The built-in supervisor could not finish cleanup. Run lazyclash core stop to inspect the instance.")
+			return diag.New("diagnostic.cli.cleanupFailed", "The built-in supervisor could not finish cleanup. Run lazyclash core stop to inspect the instance.")
 		}
-		return diagnostic.New("diagnostic.cli.service_failed", "Mihomo exited: %s (exit %d)", safe(s.Service.Result), s.Service.ExitCode)
+		return diag.New("diagnostic.cli.service_failed", "Mihomo exited: %s (exit %d)", safe(s.Service.Result), s.Service.ExitCode)
 	}
 	if s.Service.Active && s.APIError != "" {
-		return diagnostic.New("diagnostic.cli.api_unavailable", "Mihomo is running but the local control API is unavailable: %s", safe(locale.Diagnostic(s.APIError, s.APIDiagnostic)))
+		return diag.New("diagnostic.cli.api_unavailable", "Mihomo is running but the local control API is unavailable: %s", safe(locale.Diagnostic(s.APIError, s.APIDiagnostic)))
 	}
 	if s.Service.Active && s.TUNError != "" {
 		return errors.New(safe(locale.Diagnostic(s.TUNError, s.TUNDiagnostic)))

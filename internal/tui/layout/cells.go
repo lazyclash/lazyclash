@@ -111,3 +111,19 @@ func Pair(left, right string, width int) string {
 	available := width - ansi.StringWidth(right)
 	return Pad(Crop(left, max(0, available-1)), available) + right
 }
+
+// CleanMultiline preserves line breaks and indentation in text displayed in the terminal.
+func CleanMultiline(value string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return r
+		}
+		if r == '\t' {
+			return ' '
+		}
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(value))
+}

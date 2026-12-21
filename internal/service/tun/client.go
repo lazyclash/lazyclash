@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"regexp"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -32,14 +32,14 @@ func AuthorizationError(err error, installing bool) error {
 	if installing && exit.ProcessState != nil {
 		switch exit.ExitCode() {
 		case 65:
-			return diagnostic.New("diagnostic.runtime.tunDigest", "The binary failed verification. Installation stopped. Download the official release again.")
+			return diag.New("diagnostic.runtime.tunDigest", "The binary failed verification. Installation stopped. Download the official release again.")
 		case 69:
-			return diagnostic.New("diagnostic.runtime.tunDownload", "Could not fetch the release digest. Check system curl and access to GitHub, then retry.")
+			return diag.New("diagnostic.runtime.tunDownload", "Could not fetch the release digest. Check system curl and access to GitHub, then retry.")
 		case 73:
-			return diagnostic.New("diagnostic.runtime.tunInstall", "Could not install the TUN helper safely. Check the system directory permissions.")
+			return diag.New("diagnostic.runtime.tunInstall", "Could not install the TUN helper safely. Check the system directory permissions.")
 		}
 	}
-	return diagnostic.New("diagnostic.runtime.tunDenied", "TUN authorization was not confirmed. Check sudo access and the TUN helper.")
+	return diag.New("diagnostic.runtime.tunDenied", "TUN authorization was not confirmed. Check sudo access and the TUN helper.")
 }
 
 func ValidOperation(id string) bool { return validInvocation.MatchString(id) }

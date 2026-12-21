@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -37,7 +37,7 @@ func (a *App) suggestStartPort(ctx context.Context, m manifest, target string, a
 		return cause
 	}
 	var busy *occupiedListener
-	if !errors.As(cause, &busy) || busy.endpoint.Address != m.Listeners.ProxyListenAddress(attempted) || diagnostic.RequiresAttention(cause) {
+	if !errors.As(cause, &busy) || busy.endpoint.Address != m.Listeners.ProxyListenAddress(attempted) || diag.RequiresAttention(cause) {
 		return cause
 	}
 	port, err := nextMixedPort(ctx, m, attempted)
@@ -90,7 +90,7 @@ next:
 // installation the user saw. A newly occupied port requires a new choice.
 func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, port int) error {
 	if port < 1 || port > 65535 {
-		return diagnostic.New("diagnostic.settings.startPortRange", "the mixed port for startup must be between 1 and 65535")
+		return diag.New("diagnostic.settings.startPortRange", "the mixed port for startup must be between 1 and 65535")
 	}
 	return a.locked(ctx, func() error {
 		m, target, err := a.load()
@@ -133,5 +133,5 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 }
 
 func changedStartPortReview() error {
-	return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
+	return diag.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 }

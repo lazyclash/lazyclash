@@ -11,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestWorkspaceDiagnosticCountStaysWithConfigurationPreview(t *testing.T) {
@@ -29,8 +30,8 @@ func TestWorkspaceDiagnosticCountStaysWithConfigurationPreview(t *testing.T) {
 		c.inlineStale = true
 		m.layout()
 
-		rail := []string{customizationRailPreview, customizationAction(workspaceProfileItem), customizationAction(workspaceRulesItem),
-			customizationAction(workspaceProxiesItem), customizationAction(workspaceGroupsItem), customizationAction(workspaceGlobalItem)}
+		rail := []string{customizationRailPreview, overrides.RowID(workspaceProfileItem), overrides.RowID(workspaceRulesItem),
+			overrides.RowID(workspaceProxiesItem), overrides.RowID(workspaceGroupsItem), overrides.RowID(workspaceGlobalItem)}
 		if !slices.Equal(m.workspaceRailIDs(), rail) {
 			t.Fatalf("width %d: focus order did not follow reading order: %v", width, m.workspaceRailIDs())
 		}
@@ -50,7 +51,7 @@ func TestWorkspaceDiagnosticCountStaysWithConfigurationPreview(t *testing.T) {
 		if width < customizationWideWidth {
 			m, _ = update(m, special(tea.KeyEscape))
 		}
-		m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
+		m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
 		text = ansi.Strip(m.View().Content)
 		if strings.Contains(text, "aggregate failure fixture") || strings.Contains(text, "aggregate notice fixture") ||
 			!strings.Contains(text, "log-level: info") {

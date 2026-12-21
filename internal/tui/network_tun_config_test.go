@@ -40,7 +40,7 @@ func TestNetworkTUNDetailsDoNotDuplicatePolicySwitch(t *testing.T) {
 	m.width, m.height, m.page, m.focus = 120, 32, "settings", "network.tunDetails"
 	m.activate(m.focus)
 	m.layout()
-	if !m.ports.open || hasAction(m.targets, "tun.policy") || hasAction(m.targets, "tun.save") {
+	if !m.network.Open || hasAction(m.targets, "tun.policy") || hasAction(m.targets, "tun.save") {
 		t.Fatalf("TUN details still expose a duplicate policy control: %+v", m.targets)
 	}
 	plain := ansi.Strip(m.screen)
@@ -48,7 +48,7 @@ func TestNetworkTUNDetailsDoNotDuplicatePolicySwitch(t *testing.T) {
 		t.Fatal("TUN details lost the scope or saved policy summary")
 	}
 	m, _ = update(m, key("esc"))
-	if m.ports.open || m.focus != "network.tunDetails" {
+	if m.network.Open || m.focus != "network.tunDetails" {
 		t.Fatal("closing TUN details lost the originating control")
 	}
 }
@@ -56,8 +56,8 @@ func TestNetworkTUNDetailsDoNotDuplicatePolicySwitch(t *testing.T) {
 func TestNetworkTUNDetailsIgnoreRemovedPolicyActions(t *testing.T) {
 	m := ready(hostTUNBackend())
 	defer m.stopRuntime()
-	m.openNetworkConfig("tun")
-	if cmd := m.networkTUNActivate("tun.policy"); cmd != nil || m.networkTUNActivate("tun.save") != nil || m.busy || !m.ports.open {
+	m.openNetwork("tun")
+	if cmd := m.networkTUNActivate("tun.policy"); cmd != nil || m.networkTUNActivate("tun.save") != nil || m.busy || !m.network.Open {
 		t.Fatal("TUN details still accepted removed policy controls")
 	}
 }
@@ -72,7 +72,7 @@ func TestNetworkTUNShowsObservedStateWithoutEditingPolicy(t *testing.T) {
 			m.page, m.focus = "settings", "network.tunDetails"
 			m.snapshot.TUN, m.snapshot.Service.Active, m.snapshot.Service.State = true, true, "active"
 			actual := false
-			m.openNetworkConfig("tun")
+			m.openNetwork("tun")
 			for _, observation := range []struct {
 				apiError, state string
 				actual          *bool
@@ -83,15 +83,15 @@ func TestNetworkTUNShowsObservedStateWithoutEditingPolicy(t *testing.T) {
 			} {
 				m.snapshot.APIError, m.snapshot.TUNActual = observation.apiError, observation.actual
 				d, _, _ := m.networkTUNDocument(76)
-				plain := ansi.Strip(strings.Join(d.lines, "\n"))
+				plain := ansi.Strip(strings.Join(d.Lines, "\n"))
 				if !strings.Contains(plain, layout.Pair(m.tr("network.tunConfig.runtime"), m.tr(observation.state), 76)) ||
-					!strings.Contains(plain, m.tr("network.tunConfig.policy")) || hasAction(d.targets, "tun.policy") || hasAction(d.targets, "tun.save") {
+					!strings.Contains(plain, m.tr("network.tunConfig.policy")) || hasAction(d.Targets, "tun.policy") || hasAction(d.Targets, "tun.save") {
 					t.Fatalf("form confused the observed and saved states:\n%s", plain)
 				}
 			}
 			m.snapshot.TUNError, m.snapshot.TUNDiagnostic = fs.ErrPermission.Error(), fs.ErrPermission
 			d, _, _ := m.networkTUNDocument(96)
-			text := ansi.Strip(strings.Join(d.lines, "\n"))
+			text := ansi.Strip(strings.Join(d.Lines, "\n"))
 			if !strings.Contains(text, m.tr("network.tunConfig.routeDenied")) ||
 				!strings.Contains(text, layout.Pair(m.tr("network.tunConfig.runtime"), m.tr("dashboard.status.unknown"), 96)) {
 				t.Fatalf("missing routing reason: %s", text)
@@ -102,7 +102,7 @@ func TestNetworkTUNShowsObservedStateWithoutEditingPolicy(t *testing.T) {
 			if subtitle != m.tr("tun.user_scope") {
 				t.Fatalf("unavailable user TUN has the wrong scope: %s", subtitle)
 			}
-			if len(d.targets) != 0 || len(buttons) != 1 || buttons[0].ID != "ports.cancel" {
+			if len(d.Targets) != 0 || len(buttons) != 1 || buttons[0].ID != "ports.cancel" {
 				t.Fatal("ordinary user service exposed TUN configuration controls")
 			}
 		})

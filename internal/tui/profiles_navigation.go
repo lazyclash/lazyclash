@@ -32,7 +32,7 @@ func (m *Model) openProfileLibrary() tea.Cmd {
 func (m *Model) profileGridKey(k tea.KeyPressMsg) bool {
 	if m.page != "profiles" || m.form != "" || m.profilesUI.Editing ||
 		m.sidebarOpen || strings.HasPrefix(m.focus, "nav.") || m.quitting ||
-		m.ports.open || m.wizard.open || m.wizard.networkOpen {
+		m.network.Open || m.wizard.Open || m.downloads.Open {
 		return false
 	}
 	grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions()))

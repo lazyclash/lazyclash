@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -18,14 +18,14 @@ import (
 func copyBinary(ctx context.Context, src, dest string) error {
 	info, err := os.Stat(src)
 	if err != nil {
-		return diagnostic.New("diagnostic.install.localRead", "cannot read local Mihomo binary")
+		return diag.New("diagnostic.install.localRead", "cannot read local Mihomo binary")
 	}
 	if !info.Mode().IsRegular() || info.Size() > 256<<20 {
-		return diagnostic.New("diagnostic.install.localRegular", "local binary must be a regular file at most 256 MiB")
+		return diag.New("diagnostic.install.localRegular", "local binary must be a regular file at most 256 MiB")
 	}
 	in, err := os.Open(src)
 	if err != nil {
-		return diagnostic.New("diagnostic.install.localOpen", "cannot open local Mihomo binary")
+		return diag.New("diagnostic.install.localOpen", "cannot open local Mihomo binary")
 	}
 	defer in.Close()
 	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
@@ -48,7 +48,7 @@ func copyBinary(ctx context.Context, src, dest string) error {
 			break
 		}
 		if readErr != nil {
-			return diagnostic.New("diagnostic.install.localCopy", "cannot copy local Mihomo binary")
+			return diag.New("diagnostic.install.localCopy", "cannot copy local Mihomo binary")
 		}
 	}
 	return out.Sync()
@@ -66,7 +66,7 @@ func (a *App) installFreshLocked(ctx context.Context, stagedBin, version string,
 	}
 	final := filepath.Join(a.Home, "installation")
 	if _, err := os.Lstat(final); !errors.Is(err, os.ErrNotExist) {
-		return diagnostic.New("diagnostic.install.exists", "installation path already exists; refusing to overwrite")
+		return diag.New("diagnostic.install.exists", "installation path already exists; refusing to overwrite")
 	}
 	if err := a.checkControlSocketLength(); err != nil {
 		return err
@@ -93,7 +93,7 @@ func (a *App) installFreshLocked(ctx context.Context, stagedBin, version string,
 			c, cancel := cleanupContext()
 			defer cancel()
 			if err := a.recoverInstall(c, raw); err != nil {
-				result = errors.Join(result, diagnostic.New("diagnostic.install.recoveryPending", "installation recovery remains pending: %w", err))
+				result = errors.Join(result, diag.New("diagnostic.install.recoveryPending", "installation recovery remains pending: %w", err))
 			} else if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
 				result = errors.Join(result, a.releaseUserInstance())
 			}

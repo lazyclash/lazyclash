@@ -12,16 +12,16 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSelectPagingHintUsesReadableTextBesideDivider(t *testing.T) {
-	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
 				m := Model{width: 24, height: 12, theme: preference, colorProfile: profile}
-				d := components.Select{Value: "node", Items: []components.MenuItem{{ID: "node", Label: strings.Repeat("上海节点", 30)}}}
+				d := widget.Select{Value: "node", Items: []widget.MenuItem{{ID: "node", Label: strings.Repeat("上海节点", 30)}}}
 				d.Show(&m.menu, layout.Region{ID: "group", W: 12, H: 1})
 				m.screen = m.renderMenu("", m.height)
 				cells := themeViewCells(m)
@@ -42,7 +42,7 @@ func TestSelectPagingHintUsesReadableTextBesideDivider(t *testing.T) {
 					t.Fatalf("missing styled hint or separator: %v / %v", hint, rule)
 				}
 				ink := func(role string) color.Color {
-					return theme.ForegroundForProfile(lipgloss.Color(role), profile, preference == preferences.ThemeLight)
+					return theme.ForegroundForProfile(lipgloss.Color(role), profile, preference == prefs.ThemeLight)
 				}
 				if ratio := terminalContrast(hint.Style.Fg, hint.Style.Bg); ratio < 4.5 {
 					t.Errorf("paging hint contrast %.2f:1, want at least 4.5:1", ratio)

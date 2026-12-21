@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -51,10 +51,10 @@ func (c Client) patchCoreSetting(ctx context.Context, key string, value any) (bo
 	}
 	var fields map[string]any
 	if json.Unmarshal(data, &fields) != nil {
-		return true, diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+		return true, diag.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 	}
 	if fields[key] != value {
-		return true, diagnostic.New("diagnostic.settings.coreUnconfirmed", "Mihomo did not confirm setting %s", key)
+		return true, diag.New("diagnostic.settings.coreUnconfirmed", "Mihomo did not confirm setting %s", key)
 	}
 	return true, nil
 }

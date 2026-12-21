@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -49,7 +49,7 @@ func customRulesApp(t *testing.T, installed bool) (*App, *fakeService, string) {
 
 func customRulesDiagnostic(t *testing.T, err error, code string) {
 	t.Helper()
-	var detail *diagnostic.Error
+	var detail *diag.Error
 	if !errors.As(err, &detail) || detail.Code != code {
 		t.Fatalf("expected diagnostic %s, got %v", code, err)
 	}

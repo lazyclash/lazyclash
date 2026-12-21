@@ -15,8 +15,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
 	"golang.org/x/sys/unix"
 )
@@ -320,7 +320,7 @@ func TestNewShellNeverAdoptsRepeatedlyRolledBackDefault(t *testing.T) {
 
 func TestTerminalDefaultProbeYieldsToWriterAndLeavesRecoveryToManager(t *testing.T) {
 	a, _ := installedApp(t)
-	var shell shellintegration.Manager
+	var shell shellproxy.Manager
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	unlock, err := store.Lock(ctx, a.Home)

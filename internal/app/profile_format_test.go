@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func TestRemoteProfileImportAndRefreshStoreDecodedYAML(t *testing.T) {
@@ -95,7 +95,7 @@ func TestRemoteProfileReportsSourceFailuresBeforeSaving(t *testing.T) {
 	} {
 		status, body = tc.status, tc.body
 		for _, err := range []error{addTestSubscription(ctx, a, "new", source), a.Refresh(ctx, "work")} {
-			var message *diagnostic.Error
+			var message *diag.Error
 			if !errors.As(err, &message) || message.Code != tc.code {
 				t.Fatalf("expected the %s diagnostic, got %v", tc.code, err)
 			}

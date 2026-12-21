@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 )
 
@@ -23,7 +23,7 @@ const maxDefaultGeoSize = 64 << 20
 func Download(ctx context.Context, kind, dest string, cfg download.Config, progress func(download.Progress)) error {
 	asset, ok := defaultAsset(kind)
 	if !ok {
-		return diagnostic.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
+		return diag.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -53,11 +53,11 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 	}
 	fields := strings.Fields(string(sum))
 	if len(sum) > maxChecksum || len(fields) != 2 || fields[1] != asset.upstream {
-		return diagnostic.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
+		return diag.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
 	}
 	want, err := hex.DecodeString(fields[0])
 	if err != nil || len(want) != sha256.Size {
-		return diagnostic.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
+		return diag.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
 	}
 
 	resp, err := fetchGeo(ctx, client, cfg, official)
@@ -66,7 +66,7 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 	}
 	defer resp.Body.Close()
 	if resp.ContentLength > maxDefaultGeoSize {
-		return diagnostic.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
+		return diag.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
 	}
 	file, err := os.CreateTemp(filepath.Dir(dest), ".geo-download-*")
 	if err != nil {
@@ -88,10 +88,10 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 		return download.Failure(ctx, "GEO data download", err)
 	}
 	if n > maxDefaultGeoSize {
-		return diagnostic.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
+		return diag.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
 	}
 	if !bytes.Equal(want, h.Sum(nil)) {
-		return diagnostic.New("diagnostic.geo.seedMismatch", "downloaded GEO data differs from the official checksum")
+		return diag.New("diagnostic.geo.seedMismatch", "downloaded GEO data differs from the official checksum")
 	}
 	if err := file.Sync(); err != nil {
 		return err
@@ -116,7 +116,7 @@ func fetchGeo(ctx context.Context, client *http.Client, cfg download.Config, off
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
-		return nil, diagnostic.New("diagnostic.geo.seedRequest", "cannot construct GEO asset request")
+		return nil, diag.New("diagnostic.geo.seedRequest", "cannot construct GEO asset request")
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := client.Do(req)

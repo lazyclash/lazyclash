@@ -3,8 +3,9 @@ package tui
 import (
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -12,11 +13,11 @@ const (
 	yamlToolPaste  = "yaml-editor.paste"
 	yamlToolFormat = "yaml-editor.format"
 
-	yamlZoomGlyph          = components.IconZoom
-	yamlRestoreGlyph       = components.IconRestore
-	yamlFormatGlyph        = components.IconFormat
-	yamlFormatEngagedGlyph = components.IconFormatActive
-	yamlExternalGlyph      = components.IconExternal
+	yamlZoomGlyph          = widget.IconZoom
+	yamlRestoreGlyph       = widget.IconRestore
+	yamlFormatGlyph        = widget.IconFormat
+	yamlFormatEngagedGlyph = widget.IconFormatActive
+	yamlExternalGlyph      = widget.IconExternal
 )
 
 func isYAMLTool(id string) bool {
@@ -36,7 +37,7 @@ type yamlFooterTools struct {
 	editable, showZoom, zoomed, external bool
 }
 
-func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, actions ...components.FooterButton) layout.Block {
+func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, actions ...widget.ButtonSpec) layout.Block {
 	type tool struct{ id, key, icon string }
 	var tools []tool
 	if options.editable {
@@ -47,7 +48,7 @@ func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, act
 				tools = append(tools, tool{yamlToolZoom, "yaml_editor.zoom", yamlZoomGlyph})
 			}
 		}
-		tools = append(tools, tool{yamlToolPaste, "yaml_editor.paste", components.IconPaste}, tool{yamlToolFormat, "yaml_editor.format", yamlFormatGlyph})
+		tools = append(tools, tool{yamlToolPaste, "yaml_editor.paste", widget.IconPaste}, tool{yamlToolFormat, "yaml_editor.format", yamlFormatGlyph})
 	}
 	if options.external {
 		tools = append(tools, tool{profileEditorExternal, "profile_menu.edit_config_external", yamlExternalGlyph})
@@ -62,10 +63,10 @@ func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, act
 	if options.editable {
 		iconWidth = max(iconWidth, ansi.StringWidth(icons.Glyph(yamlFormatEngagedGlyph)))
 	}
-	var buttons []components.FooterButton
+	var buttons []widget.ButtonSpec
 	groupWidth := max(0, len(tools)-1) // One cell between the compact actions.
 	for _, tool := range tools {
-		button := m.modalButton(tool.id, tool.icon, components.ButtonInlineIcon, focus)
+		button := m.modalButton(tool.id, tool.icon, widget.ButtonInlineIcon, focus)
 		button.Options.Compact = true
 		button.Options.Width = iconWidth
 		if tool.id == yamlToolFormat && (button.Options.Focused || button.Options.Plain && button.Options.Hovered) {
@@ -74,19 +75,19 @@ func (m *Model) yamlFooter(width int, focus string, options yamlFooterTools, act
 		buttons = append(buttons, button)
 		groupWidth += button.Width()
 	}
-	left := components.FooterButtons(min(width, groupWidth), buttons...)
+	left := widget.FooterButtons(min(width, groupWidth), buttons...)
 	for i, hit := range left.Targets {
 		left.Targets[i] = hit.WithTooltip(tools[i].key)
 	}
 	return splitWorkspaceFooter(width, left, actions...)
 }
 
-func (m *Model) formatEditableYAML(editor *yamlEditor) bool {
-	changed, key := editor.format()
+func (m *Model) formatEditableYAML(editor *document.Editor) bool {
+	changed, key := editor.Format()
 	if key != "" {
 		// A valid document that cannot be formatted faithfully stays
 		// untouched; syntax and size errors still explain what happened.
-		if key != yamlEditorFormatUnsafe {
+		if key != document.FormatUnsafe {
 			m.failure = m.tr(key)
 		}
 		return false

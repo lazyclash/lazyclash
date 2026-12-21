@@ -11,8 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func languageModel(t *testing.T, b *fakeBackend) Model {
@@ -78,11 +78,11 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 }
 
 func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
-	b := &fakeBackend{prefs: preferences.Values{Language: i18n.English}}
+	b := &fakeBackend{prefs: prefs.Values{Language: i18n.English}}
 	m := languageModel(t, b)
 	id := m.id
 	m, _ = update(m, special(tea.KeyEnter))
-	want := []components.MenuItem{{ID: i18n.Auto, Label: "Auto"}, {ID: i18n.English, Label: "English", Checked: true}, {ID: i18n.Chinese, Label: "简体中文"}}
+	want := []widget.MenuItem{{ID: i18n.Auto, Label: "Auto"}, {ID: i18n.English, Label: "English", Checked: true}, {ID: i18n.Chinese, Label: "简体中文"}}
 	if !m.menu.IsOpen() || !slices.Equal(m.menu.Items(), want) {
 		t.Fatalf("unexpected options for English locale: %+v", m.menu.Items())
 	}
@@ -102,7 +102,7 @@ func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
 }
 
 func TestLanguageMenuCanPersistDisplayedLanguageOverride(t *testing.T) {
-	b := &fakeBackend{prefs: preferences.Values{Language: i18n.Chinese}}
+	b := &fakeBackend{prefs: prefs.Values{Language: i18n.Chinese}}
 	m := languageModel(t, b) // ready starts the model with an explicit English override.
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyUp)) // Select English in place of the saved Chinese preference.
@@ -161,7 +161,7 @@ func TestSavedLanguageLoadsAndExplicitLanguageOverridesIt(t *testing.T) {
 	for _, explicit := range []string{"", "en"} {
 		t.Run("explicit="+explicit, func(t *testing.T) {
 			t.Setenv("LC_ALL", "C")
-			b := &fakeBackend{prefs: preferences.Values{Language: i18n.Chinese}}
+			b := &fakeBackend{prefs: prefs.Values{Language: i18n.Chinese}}
 			m := newTestModel(t.Context(), b, explicit)
 			msg := m.snapshotCmd(m.id, m.opCtx, true)()
 			m, _ = update(m, msg)

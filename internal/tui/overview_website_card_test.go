@@ -11,15 +11,15 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestWebsiteViewAllUsesTextHover(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 12)
-	m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, preferences.ThemeDark, false
+	m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, prefs.ThemeDark, false
 	m.layout()
 	before := findTarget(t, m, "website.viewAll")
 	m.hover = before.ID
@@ -42,7 +42,7 @@ func TestWebsiteCardScrollsFocusedTestIntoCompactViewport(t *testing.T) {
 		m := themeSample("overview-running")
 		m.locale, m.width, m.height, m.snapshot.MixedPort = i18n.New(lang), 40, 16, 7890
 		stops := []string{"website.add", "website.all"}
-		for _, site := range preferences.DefaultWebsites() {
+		for _, site := range prefs.DefaultWebsites() {
 			setWebsiteResult(&m, site, netprobe.WebsiteResult{StatusCode: 403, Duration: 231 * time.Millisecond})
 			stops = append(stops, overview.WebsiteActionID(site))
 		}
@@ -107,7 +107,7 @@ func TestWebsiteNamesAndResultsShowTheirOwnFooterActions(t *testing.T) {
 
 func TestWebsiteListHoverSeparatesNameGapAndResult(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 9)
-	m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, preferences.ThemeDark, false
+	m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, prefs.ThemeDark, false
 	m.activate("website.viewAll")
 	sites := m.overview.Sites()
 	m.focus = overview.WebsiteActionID(sites[2])
@@ -159,7 +159,7 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 	} {
 		t.Run(surface.name, func(t *testing.T) {
 			m, _ := overviewWebsiteDragModel(t, 8)
-			m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, preferences.ThemeDark, false
+			m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, prefs.ThemeDark, false
 			if surface.openList {
 				m.activate("website.viewAll")
 				if m.form != "website-list" {
@@ -172,8 +172,8 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 				t.Helper()
 				screen := themeViewCells(m)
 				cell := screen.CellAt(hit.X, hit.Y)
-				if cell.Content != components.IconTest {
-					t.Fatalf("result glyph = %q, want %q", cell.Content, components.IconTest)
+				if cell.Content != widget.IconTest {
+					t.Fatalf("result glyph = %q, want %q", cell.Content, widget.IconTest)
 				}
 				expectThemeColor(t, "result foreground", cell.Style.Fg, want)
 				expectThemeColor(t, "result background", cell.Style.Bg, background)

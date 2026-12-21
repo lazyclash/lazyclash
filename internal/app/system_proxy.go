@@ -5,10 +5,10 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/desktopproxy"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/proxy/sysproxy"
 )
 
 // SystemProxyStatus describes the calling desktop and the observed local listener.
@@ -28,7 +28,7 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 	if !enabled {
 		// Restoring the desktop must also work after a remote uninstall or a
 		// broken installation. The desktop backend serializes ownership changes.
-		return desktopproxy.Set(ctx, owner, 0, nil)
+		return sysproxy.Set(ctx, owner, 0, nil)
 	}
 	return a.locked(ctx, func() error {
 		port, err := a.runningLoopbackPortLocked(ctx, true)
@@ -38,11 +38,11 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 		if err := checkAnonymousListener(ctx, port); err != nil {
 			return err
 		}
-		p, _, err := preferences.Read(a.SettingsDir)
+		p, _, err := prefs.Read(a.SettingsDir)
 		if err != nil {
 			return err
 		}
-		return desktopproxy.Set(ctx, owner, port, configuredSystemBypass(p.BypassRules.For(localproxy.SystemBypass)))
+		return sysproxy.Set(ctx, owner, port, configuredSystemBypass(p.BypassRules.For(proxy.SystemBypass)))
 	})
 }
 
@@ -50,7 +50,7 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 // means the service is changing or the control API could not confirm its state.
 func (a *App) observeSystemProxy(ctx context.Context, port int, custom string) (Capability, SystemProxyStatus) {
 	owner := a.proxyNamespace()
-	actual, err := desktopproxy.Inspect(ctx, owner)
+	actual, err := sysproxy.Inspect(ctx, owner)
 	capability := Capability{Supported: actual.Available}
 	if !capability.Supported {
 		capability.Reason = "a writable desktop proxy configuration in the calling local graphical session is required"
@@ -68,8 +68,8 @@ func (a *App) observeSystemProxy(ctx context.Context, port int, custom string) (
 		}
 	}
 	if err == nil && actual.Owned && !actual.Conflict && port >= 0 && (actual.RefreshPending || actual.Applied && (port == 0 || port != actual.Port || actual.Bypass != strings.Join(bypass, ","))) {
-		writeErr := desktopproxy.Reconcile(ctx, owner, port, bypass)
-		actual, err = desktopproxy.Inspect(ctx, owner)
+		writeErr := sysproxy.Reconcile(ctx, owner, port, bypass)
+		actual, err = sysproxy.Inspect(ctx, owner)
 		err = errors.Join(writeErr, err)
 		if !actual.Available {
 			capability.Supported = false
@@ -85,7 +85,7 @@ func (a *App) observeSystemProxy(ctx context.Context, port int, custom string) (
 	return capability, status
 }
 
-func systemProxyStatus(actual desktopproxy.Status, port int, err error) SystemProxyStatus {
+func systemProxyStatus(actual sysproxy.Status, port int, err error) SystemProxyStatus {
 	status := SystemProxyStatus{Desktop: actual.Desktop, Port: actual.Port, Detail: actual.Detail, CanDisable: actual.Owned}
 	switch {
 	case err != nil:
@@ -111,23 +111,23 @@ func systemProxyStatus(actual desktopproxy.Status, port int, err error) SystemPr
 func (a *App) reconcileManagedDesktop(ctx context.Context, port int) error {
 	var bypass []string
 	if port > 0 {
-		p, _, err := preferences.Read(a.SettingsDir)
+		p, _, err := prefs.Read(a.SettingsDir)
 		if err != nil {
 			return err
 		}
-		bypass = configuredSystemBypass(p.BypassRules.For(localproxy.SystemBypass))
+		bypass = configuredSystemBypass(p.BypassRules.For(proxy.SystemBypass))
 	}
-	err := desktopproxy.Reconcile(ctx, a.proxyNamespace(), port, bypass)
+	err := sysproxy.Reconcile(ctx, a.proxyNamespace(), port, bypass)
 	if err != nil {
-		return diagnostic.New("diagnostic.systemProxy.sync", "core change completed; could not synchronize the desktop proxy: %w", err)
+		return diag.New("diagnostic.systemProxy.sync", "core change completed; could not synchronize the desktop proxy: %w", err)
 	}
 	return nil
 }
 
 func (a *App) syncRunningDesktopLocked(ctx context.Context) error {
-	state, err := desktopproxy.Inspect(ctx, a.proxyNamespace())
+	state, err := sysproxy.Inspect(ctx, a.proxyNamespace())
 	if err != nil {
-		return diagnostic.New("diagnostic.systemProxy.sync", "core change completed; could not synchronize the desktop proxy: %w", err)
+		return diag.New("diagnostic.systemProxy.sync", "core change completed; could not synchronize the desktop proxy: %w", err)
 	}
 	if !state.Owned || (!state.Applied && !state.RefreshPending) || state.Conflict {
 		return nil
@@ -137,7 +137,7 @@ func (a *App) syncRunningDesktopLocked(ctx context.Context) error {
 		err = checkAnonymousListener(ctx, port)
 	}
 	if err != nil {
-		return diagnostic.New("diagnostic.systemProxy.listener", "core change completed; the desktop proxy listener could not be confirmed: %w", err)
+		return diag.New("diagnostic.systemProxy.listener", "core change completed; the desktop proxy listener could not be confirmed: %w", err)
 	}
 	if state.Port == port && state.Applied && !state.RefreshPending {
 		return nil

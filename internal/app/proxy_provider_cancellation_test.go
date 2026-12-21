@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -80,7 +80,7 @@ func pendingProxyProviderUpdate(t *testing.T, a *App) func() {
 		cancel()
 		select {
 		case err := <-done:
-			var d *diagnostic.Error
+			var d *diag.Error
 			if !errors.Is(err, context.Canceled) || !errors.As(err, &d) || d.Code != "diagnostic.runtime.providerUnconfirmed" {
 				t.Fatalf("incorrect cancellation outcome: %v", err)
 			}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
@@ -25,12 +25,12 @@ func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
 			if len(collapsed) != 1 || !strings.Contains(ansi.Strip(collapsed[0]), m.tr("rules.disabled_suffix")) {
 				t.Fatal("wide rules did not use a single row with the disabled state")
 			}
-			m.rules.Expanded = rulepage.Identity(r)
+			m.rules.Expanded = rules.Identity(r)
 			expanded := m.rulesView().RowLines(r, width, 1)
 			if len(expanded) != m.rulesView().RowHeight(r, width, 1) || len(expanded) <= 1 {
 				t.Fatal("expanded geometry did not include the complete fields")
 			}
-			columns, _ := rulepage.TableColumns(width, 1)
+			columns, _ := rules.TableColumns(width, 1)
 			for column, expected := range []string{r.Payload, r.Type, r.Proxy + m.tr("rules.disabled_suffix")} {
 				x := 5
 				if column >= 1 {

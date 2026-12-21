@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestPreferenceSaveKeepsDraftOnStaleOrFailedResult(t *testing.T) {
@@ -26,11 +26,11 @@ func TestPreferenceSaveKeepsDraftOnStaleOrFailedResult(t *testing.T) {
 				stale = editorPreferenceSavedMsg{id: m.id - 1, value: "vi"}
 				failed = editorPreferenceSavedMsg{id: m.id, value: "nvim -f", err: err}
 			case clientPreferenceForm:
-				m.openClientSetting(settingspage.SubscriptionsID)
+				m.openClientSetting(settings.SubscriptionsID)
 				m.clientSetting.inputs[0].SetValue("Client/1")
 				m.clientSetting.inputs[1].SetValue("80")
 				m.saveClientSetting()
-				saved := preferences.ClientSettings{SubscriptionTimeoutSeconds: 80}
+				saved := prefs.ClientSettings{SubscriptionTimeoutSeconds: 80}
 				stale = clientSettingSaved{id: m.id - 1, value: saved}
 				failed = clientSettingSaved{id: m.id, value: saved, err: err}
 			}
@@ -46,7 +46,7 @@ func TestPreferenceSaveKeepsDraftOnStaleOrFailedResult(t *testing.T) {
 			if form == clientPreferenceForm && (m.clientSetting.inputs[0].Value() != "Client/1" || m.clientSetting.inputs[1].Value() != "80") {
 				t.Fatal("lost client draft")
 			}
-			if m.form != form || m.input.Value() != draft || m.editorPreference != "" || m.snapshot.ClientSettings != (preferences.ClientSettings{}) {
+			if m.form != form || m.input.Value() != draft || m.editorPreference != "" || m.snapshot.ClientSettings != (prefs.ClientSettings{}) {
 				t.Fatal("failed save discarded the draft or committed the submitted value")
 			}
 		})
@@ -85,9 +85,9 @@ func TestPreferenceSaveQuitWaitsForBothWrites(t *testing.T) {
 func TestPreferenceSaveReturnsAutoThemeProbe(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.page = "settings"
-	save := m.changeTheme(preferences.ThemeAuto)
+	save := m.changeTheme(prefs.ThemeAuto)
 	m, probe := update(m, actionCmd(t, save)())
-	if m.busy || m.theme != preferences.ThemeAuto || probe == nil {
+	if m.busy || m.theme != prefs.ThemeAuto || probe == nil {
 		t.Fatal("saving automatic theme did not schedule a terminal background probe")
 	}
 	msg := probe()
@@ -102,7 +102,7 @@ func TestPreferenceSaveReturnsAutoThemeProbe(t *testing.T) {
 func TestClientPreferenceHelpAndInputUseSameFields(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.page = "settings"
-	for _, key := range []string{settingspage.SubscriptionsID, settingspage.DelayID} {
+	for _, key := range []string{settings.SubscriptionsID, settings.DelayID} {
 		m.focus = key
 		if m.settingsContextHelp() != m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus))) {
 			t.Fatalf("missing edit hint for %s", key)

@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 

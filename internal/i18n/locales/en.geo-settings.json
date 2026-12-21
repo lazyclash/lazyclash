@@ -1,8 +1,0 @@
-{
-  "geo.action.prepare": "Prepare default GEO data",
-  "geo.action.update": "Update active GEO data",
-  "geo.action.cancelPreparation": "Cancel preparation",
-  "geo.action.stopWaiting": "Stop waiting",
-  "geo.result.checked": "Mihomo completed the GEO data update check",
-  "geo.result.stoppedWaiting": "Stopped waiting. Mihomo may still be updating GEO data."
-}

@@ -8,9 +8,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Check only the cells the box would cover. A wide glyph counts even when
@@ -62,7 +63,7 @@ func configKeyLines(keys string, width int) []string {
 
 // renderTooltip leaves the anchor exposed so the pointer can stay on it.
 // Notifications keep their foreground.
-func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifications []notificationOverlay) (string, layout.Region) {
+func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifications []notice.Overlay) (string, layout.Region) {
 	edge, background := 0, theme.TooltipBackground
 	if m.lowColor() {
 		edge, background = 1, theme.Raised
@@ -161,7 +162,7 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 	if bounds.Y == anchorBottom {
 		m.tooltip.belowIcon = icon
 	}
-	surface := components.NewSurface(bounds, m.width, m.height, background, edge != 0)
+	surface := widget.NewSurface(bounds, m.width, m.height, background, edge != 0)
 	for i, line := range lines[:bodyRows] {
 		if i == bodyRows-1 && len(lines) > bodyRows {
 			line += "…"

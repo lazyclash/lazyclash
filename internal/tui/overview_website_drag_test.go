@@ -13,20 +13,20 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 func overviewWebsiteDragModel(t *testing.T, count int) (Model, *fakeBackend) {
 	t.Helper()
-	sites := preferences.DefaultWebsites()
+	sites := prefs.DefaultWebsites()
 	if count < len(sites) {
 		sites = sites[:count]
 	}
 	for i := len(sites); i < count; i++ {
-		sites = append(sites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://%d.example/", i)})
+		sites = append(sites, prefs.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://%d.example/", i)})
 	}
-	b := &fakeBackend{prefs: preferences.Values{Websites: sites}, snapshot: newOverviewPTYBackend("running").snapshot}
+	b := &fakeBackend{prefs: prefs.Values{Websites: sites}, snapshot: newOverviewPTYBackend("running").snapshot}
 	m := newTestModel(t.Context(), b, "en")
 	m.busy = false
 	m.adoptSnapshot(b.snapshot)
@@ -54,7 +54,7 @@ func websitePointer(t *testing.T, m Model, id string) tea.Mouse {
 	return tea.Mouse{X: hit.X + hit.W/2, Y: hit.Y, Button: tea.MouseLeft}
 }
 
-func websiteArrowPointer(t *testing.T, m Model, site preferences.Website, arrow string) tea.Mouse {
+func websiteArrowPointer(t *testing.T, m Model, site prefs.Website, arrow string) tea.Mouse {
 	t.Helper()
 	hit := findTarget(t, m, "website.drop."+site.URL)
 	lines := strings.Split(m.screen, "\n")
@@ -139,7 +139,7 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		count, from, to int
-		targetID        func(preferences.Website) string
+		targetID        func(prefs.Website) string
 		arrow           string
 	}{
 		{"default grid down onto Bilibili", 4, 1, 3, overview.WebsiteActionID, "↓"},
@@ -163,7 +163,7 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 			saves := 0
 			want := slices.Clone(original)
 			want = slices.Insert(slices.Delete(want, tc.from, tc.from+1), tc.to, source)
-			b.relocateWebsite = func(_ context.Context, site, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
+			b.relocateWebsite = func(_ context.Context, site, neighbor prefs.Website, after bool) ([]prefs.Website, error) {
 				saves++
 				if site != source || neighbor != target || after != (tc.to > tc.from) {
 					t.Fatalf("unexpected move: %v to %v, after=%v", site, neighbor, after)
@@ -278,7 +278,7 @@ func TestWebsiteListDragAcrossScrolledRows(t *testing.T) {
 	m.layout()
 	sites := slices.Clone(m.overview.Sites())
 	source, target := sites[0], sites[14]
-	b.relocateWebsite = func(_ context.Context, s, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
+	b.relocateWebsite = func(_ context.Context, s, neighbor prefs.Website, after bool) ([]prefs.Website, error) {
 		if s != source || neighbor != target || !after {
 			t.Fatal("wrong move across rows")
 		}

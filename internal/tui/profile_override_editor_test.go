@@ -15,6 +15,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 type overrideEditFixtureBackend struct {
@@ -75,7 +77,7 @@ func openOverrideEditFixture(t *testing.T, global bool, raw string) (Model, *ove
 	} else {
 		b.saved.ProfileOverride, b.saved.HasProfileOverride = []byte(raw), raw != ""
 		m = acceptCustomizationFixture(t, m, m.openProfileCustomization(base.snapshot.Applied, "profile.0"))
-		m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
+		m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
 	}
 	m, cmd := click(m, findTarget(t, m, customOverrideEdit))
 	opened, ok := profileJobMessage(t, cmd).(profileEditorOpenedMsg)
@@ -184,7 +186,7 @@ func TestInlineYAMLOverrideExternalDraftAndValidatedSave(t *testing.T) {
 }
 
 func TestLongOverrideUsesManualExternalPreviewAndExplicitSave(t *testing.T) {
-	long := "log-level: info\n" + strings.Repeat("# long fixture line\n", yamlEditorMaxLines)
+	long := "log-level: info\n" + strings.Repeat("# long fixture line\n", document.MaxLines)
 	m, b := openOverrideEditFixture(t, false, long)
 	e := m.profileDialogs.editor.inline
 	if e.area != nil || e.preview == nil || m.busy || e.dirty || b.writes != 0 ||
@@ -367,7 +369,7 @@ func TestLocalOverrideStatusKeepsDisabledDistinctFromConfigured(t *testing.T) {
 			c := &m.profileDialogs.customization
 			c.Draft.ProfileOverrideEnabled = enabled
 			m.layout()
-			m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
+			m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
 			want := "已配置"
 			if !enabled {
 				want = "已停用"

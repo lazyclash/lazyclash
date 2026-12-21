@@ -9,7 +9,7 @@ type inputLayer uint8
 const (
 	layerPage inputLayer = iota
 	layerMenu
-	layerPorts
+	layerNetwork
 	layerWizard
 	layerNotice
 	layerForm
@@ -23,18 +23,18 @@ func (m *Model) inputLayer() inputLayer {
 	switch {
 	case m.menu.IsOpen():
 		return layerMenu
-	case m.notification.panel.open:
+	case m.notification.Panel.Open:
 		// Notification details open above the page or any dialog.
 		return layerNotice
-	case m.ports.open:
-		return layerPorts
-	case m.wizard.open || m.wizard.networkOpen:
+	case m.network.Open:
+		return layerNetwork
+	case m.wizard.Open || m.downloads.Open:
 		return layerWizard
 	case m.form != "":
 		return layerForm
 	case m.providersOpen:
 		return layerProviders
-	case m.page == "connections" && (m.connections.detail != nil || m.connections.confirming):
+	case m.page == "connections" && (m.connections.Detail != nil || m.connections.Confirming):
 		return layerConnection
 	case m.settings.Number.ID != "":
 		return layerNumber
@@ -48,8 +48,8 @@ func (m *Model) inputLayer() inputLayer {
 // A resize notice has replaced the form. There is no visible input until
 // the layout can expose its controls again.
 func (m *Model) hiddenDialog(layer inputLayer) bool {
-	if layer == layerPorts {
-		return len(m.ports.controls) == 0
+	if layer == layerNetwork {
+		return len(m.network.Controls) == 0
 	}
 	return (layer == layerWizard || layer == layerForm) && len(m.targets) == 0
 }
@@ -70,8 +70,8 @@ func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 	case layerProviders:
 		frame := m.providerFrame()
 		return m.applyProviderFrame(frame, frame.UpdateInput(msg))
-	case layerPorts:
-		return m.updatePortsInput(msg)
+	case layerNetwork:
+		return m.updateNetworkInput(msg)
 	case layerWizard:
 		return m.updateWizardInput(msg)
 	case layerForm:
@@ -111,7 +111,7 @@ func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 	case customizationForm:
 		return m.customizationTextInput(msg)
 	case "runtime-config":
-		return m.profileDialogs.runtimeConfig.updateInput(msg)
+		return m.profileDialogs.runtimeConfig.UpdateInput(msg)
 	case "profile-document":
 		return m.inlineProfileEditorInput(msg)
 	case clientUpdateForm, "website-list", "tun-confirm", lingerForm, iconPreviewForm, terminalForm, "profile-delete":
@@ -142,8 +142,8 @@ func (m *Model) forwardPageSearch(msg tea.Msg, pasted bool) tea.Cmd {
 		frame := m.proxyFrame()
 		cmd = frame.UpdateSearchInput(msg, pasted)
 		return tea.Batch(m.applyProxyFrame(frame), cmd)
-	case m.page == "connections" && m.connections.editing:
-		m.connections.search, cmd = m.connections.search.Update(msg)
+	case m.page == "connections" && m.connections.Editing:
+		m.connections.Search, cmd = m.connections.Search.Update(msg)
 		if pasted {
 			m.reconcileConnections()
 		}

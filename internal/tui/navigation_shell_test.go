@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -17,12 +18,12 @@ func TestNavigationShellBusyNoticeCancelsRealOperationWithoutQuitting(t *testing
 	ctx := m.newJob("action")
 	m.message = "Updating subscription"
 	m.syncNotification()
-	m.notification.items[0].showAfter = time.Time{} // The operation has passed the quiet-progress delay.
+	m.notification.Items[0].ShowAfter = time.Time{} // The operation has passed the quiet-progress delay.
 	m.layout()
-	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "working" {
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Kind != "working" {
 		t.Fatal("real operation did not produce a working notification")
 	}
-	id := m.notification.items[0].ID
+	id := m.notification.Items[0].ID
 	m.focus = "content"
 	m, _ = update(m, special(tea.KeyEscape))
 	if ctx.Err() != nil || m.focus != "nav.overview" || !m.busy {
@@ -39,12 +40,12 @@ func TestNavigationShellConnectionConfirmationOwnsPageShortcuts(t *testing.T) {
 	m, _ = click(m, findTarget(t, m, "conn.close-all"))
 	for _, digit := range []string{"1", "2", "3", "4", "5", "6", "7"} {
 		m, _ = update(m, key(digit))
-		if m.page != "connections" || !m.connections.confirming || m.focus != "conn.cancel" {
+		if m.page != "connections" || !m.connections.Confirming || m.focus != "conn.cancel" {
 			t.Fatalf("%s escaped the connection confirmation", digit)
 		}
 	}
 	m, _ = update(m, ctrlT())
-	if m.keyHints.hidden || m.keyHints.generation != 0 || m.keyHints.pending || !m.connections.confirming {
+	if m.keyHints.hidden || m.keyHints.generation != 0 || m.keyHints.pending || !m.connections.Confirming {
 		t.Fatal("connection confirmation leaked Ctrl+T to the global display shortcut")
 	}
 }

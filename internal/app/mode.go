@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -19,45 +19,13 @@ type ModeStatus struct {
 	ErrorDiagnostic error  `json:"-"`
 }
 
-func (a *App) GetMode(ctx context.Context) (ModeStatus, error) {
-	var out ModeStatus
-	err := a.locked(ctx, func() error {
-		if err := a.requireService(); err != nil {
-			return err
-		}
-		m, _, err := a.load()
-		if err != nil {
-			return err
-		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-			return err
-		}
-		out.Desired = m.Mode
-		status, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		out.Running = status.Active
-		if out.Running {
-			cfg, err := a.client(m, status.PID).Configuration(ctx)
-			if err != nil {
-				return err
-			}
-			out.Actual = cfg.Mode
-		}
-		return nil
-	})
-	return out, err
-}
-
 // SetMode commits the restart configuration before applying a live API change.
 // The existing guarded apply journal restores the old generation after a failed
 // PATCH, failed readback or interrupted operation. Successful changes need no
 // restart and remain effective when systemd later restarts Mihomo.
 func (a *App) SetMode(ctx context.Context, mode string) error {
 	if !mihomo.ValidMode(mode) {
-		return diagnostic.New("diagnostic.runtime.mode", "proxy mode must be rule, global or direct")
+		return diag.New("diagnostic.runtime.mode", "proxy mode must be rule, global or direct")
 	}
 	return a.locked(ctx, func() error {
 		if err := a.requireService(); err != nil {
@@ -76,7 +44,7 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 			return err
 		}
 		if status.State == "activating" || status.State == "deactivating" || status.State == "reloading" {
-			return diagnostic.New("diagnostic.runtime.modeChanging", "service is changing state; wait before changing the proxy mode")
+			return diag.New("diagnostic.runtime.modeChanging", "service is changing state; wait before changing the proxy mode")
 		}
 		raw, err := store.Read(config)
 		if err != nil {
@@ -125,7 +93,7 @@ func (a *App) ReapplySavedMode(ctx context.Context) error {
 			return err
 		}
 		if !status.Active {
-			return diagnostic.New("diagnostic.runtime.reapplyModeStopped", "start the managed service before reapplying its saved mode")
+			return diag.New("diagnostic.runtime.reapplyModeStopped", "start the managed service before reapplying its saved mode")
 		}
 		config, err := a.readGenerationConfig(old, m.SHA)
 		if err != nil {

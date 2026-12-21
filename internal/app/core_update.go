@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
@@ -38,7 +38,7 @@ type CoreUpgradeResult struct {
 func (a *App) CheckUpdate(ctx context.Context, channel mihomo.Channel, cfg download.Config) (CoreUpdateCheck, error) {
 	var check CoreUpdateCheck
 	if channel != "" && channel != mihomo.ChannelStable && channel != mihomo.ChannelAlpha {
-		return check, diagnostic.New("diagnostic.upgrade.channel", "update channel must be stable, alpha or automatic")
+		return check, diag.New("diagnostic.upgrade.channel", "update channel must be stable, alpha or automatic")
 	}
 	if err := cfg.Validate(); err != nil {
 		return check, err
@@ -93,7 +93,7 @@ func (a *App) observeCoreVersion(ctx context.Context) CoreUpdateCheck {
 	}
 	pending, err := a.hasRecoveryJournal()
 	if pending {
-		err = diagnostic.New("diagnostic.upgrade.recoveryPending", "Installation recovery is pending; inspect status before checking again")
+		err = diag.New("diagnostic.upgrade.recoveryPending", "Installation recovery is pending; inspect status before checking again")
 	}
 	if err != nil {
 		check.InstalledDiagnostic = err
@@ -111,7 +111,7 @@ func (a *App) observeCoreVersion(ctx context.Context) CoreUpdateCheck {
 	if err == nil && check.InstalledVersion != m.Version {
 		// Normalize a harmless v prefix while retaining the actual -v output.
 		if mihomo.CompareVersions(check.InstalledVersion, m.Version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
-			err = diagnostic.New("diagnostic.upgrade.localVersion", "installed Mihomo version differs from its installation metadata")
+			err = diag.New("diagnostic.upgrade.localVersion", "installed Mihomo version differs from its installation metadata")
 		}
 	}
 	if err != nil {
@@ -136,10 +136,10 @@ func (a *App) updateSeal(check CoreUpdateCheck) string {
 func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg download.Config, progress func(download.Progress)) (CoreUpgradeResult, error) {
 	var result CoreUpgradeResult
 	if check.seal == "" || check.seal != a.updateSeal(check) {
-		return result, diagnostic.New("diagnostic.upgrade.checkChanged", "update check changed or belongs to another installation; check again")
+		return result, diag.New("diagnostic.upgrade.checkChanged", "update check changed or belongs to another installation; check again")
 	}
 	if check.Channel != mihomo.ChannelStable || check.Status != mihomo.UpdateAvailable {
-		return result, diagnostic.New("diagnostic.upgrade.notAvailable", "upgrade requires a newer comparable stable version; check updates first")
+		return result, diag.New("diagnostic.upgrade.notAvailable", "upgrade requires a newer comparable stable version; check updates first")
 	}
 	if err := cfg.Validate(); err != nil {
 		return result, err
@@ -147,10 +147,10 @@ func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg downlo
 	err := a.locked(ctx, func() error {
 		fresh := a.observeCoreVersion(ctx)
 		if fresh.Status == mihomo.UpdateUnavailable || fresh.guard == "" || fresh.guard != check.guard {
-			return diagnostic.New("diagnostic.upgrade.stale", "installation changed since the update check; check again")
+			return diag.New("diagnostic.upgrade.stale", "installation changed since the update check; check again")
 		}
 		if mihomo.CompareVersions(fresh.InstalledVersion, check.LatestVersion, mihomo.ChannelStable) != mihomo.UpdateAvailable {
-			return diagnostic.New("diagnostic.upgrade.downgrade", "target is not a newer stable version; refusing to downgrade")
+			return diag.New("diagnostic.upgrade.downgrade", "target is not a newer stable version; refusing to downgrade")
 		}
 		if progress != nil {
 			progress(download.Progress{Stage: "query", Detail: "Resolving the reviewed release for this device"})
@@ -160,7 +160,7 @@ func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg downlo
 			return err
 		}
 		if mihomo.CompareVersions(release.Version, check.LatestVersion, mihomo.ChannelStable) != mihomo.UpdateCurrent {
-			return diagnostic.New("diagnostic.upgrade.target", "resolved release differs from the reviewed target")
+			return diag.New("diagnostic.upgrade.target", "resolved release differs from the reviewed target")
 		}
 		plan, err := a.prepareInstallLocked(ctx, release, "", false)
 		if err != nil {
@@ -177,7 +177,7 @@ func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg downlo
 			return err
 		}
 		if status.Active != plan.ServiceActive || (status.State != "active" && status.State != "inactive" && status.State != "failed") {
-			return diagnostic.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
+			return diag.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
 		}
 		if status.Active {
 			m, _, err := a.load()
@@ -193,7 +193,7 @@ func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg downlo
 				return err
 			}
 			if stopped != nil || intent.Desired.Known && !intent.Desired.Running {
-				return diagnostic.New("diagnostic.upgrade.runtimeDrift", "service is running despite saved stop intent; use Start or Stop to resolve the state before upgrading")
+				return diag.New("diagnostic.upgrade.runtimeDrift", "service is running despite saved stop intent; use Start or Stop to resolve the state before upgrading")
 			}
 		}
 		_, err = a.installCoreLocked(ctx, plan, cfg, progress, true)

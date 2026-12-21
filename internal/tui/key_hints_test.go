@@ -118,7 +118,7 @@ func TestKeyHintsSaveFailureReadsBackPreferenceAndPreservesOtherOperation(t *tes
 			t.Fatal("failed preference did not reflect storage or disturbed the foreground operation")
 		}
 		found := false
-		for _, item := range m.notification.items {
+		for _, item := range m.notification.Items {
 			found = found || (item.Key == "key-hints.save" && strings.Contains(item.Message, "disk full"))
 		}
 		if !found {
@@ -175,18 +175,18 @@ func TestHiddenKeyHintsReleaseLastRowAndProtectPopupTargets(t *testing.T) {
 			shown := dashboardGeometry(o)
 			o.HideKeyHints = true
 			hidden := dashboardGeometry(o)
-			if hidden.height != shown.height+1 || hidden.x != shown.x || hidden.width != shown.width || hidden.sidebar != shown.sidebar {
+			if hidden.Height != shown.Height+1 || hidden.X != shown.X || hidden.Width != shown.Width || hidden.Sidebar != shown.Sidebar {
 				t.Fatal("hiding hints did not release exactly one row with stable geometry")
 			}
-			o.Body = strings.Repeat("content\n", hidden.height-1) + "Last row"
-			o.BodyTargets = []layout.Region{{ID: "last-row", Y: hidden.height - 1, W: 8, H: 1}}
+			o.Body = strings.Repeat("content\n", hidden.Height-1) + "Last row"
+			o.BodyTargets = []layout.Region{{ID: "last-row", Y: hidden.Height - 1, W: 8, H: 1}}
 			screen, targets, _ := renderDashboard(o)
 			if !strings.Contains(ansi.Strip(strings.Split(screen, "\n")[size[1]-1]), "Last row") || strings.Contains(ansi.Strip(screen), "Shortcut bar") || !hasAction(targets, "last-row") {
 				t.Fatal("released row was not usable")
 			}
 			assertCanvas(t, screen, o.Width, o.Height)
 			assertRegions(t, targets, o.Width, o.Height)
-			if !hidden.sidebar {
+			if !hidden.Sidebar {
 				o.SidebarOpen = true
 				screen, targets, _ = renderDashboard(o)
 				if hasAction(targets, "last-row") {
@@ -230,8 +230,8 @@ func TestKeyHintsWarningKeepsOriginAcrossPageChanges(t *testing.T) {
 	m.navigate("profiles")
 	m.saveKeyHints(true)
 	m.acceptKeyHintsSaved(first().(keyHintsSavedMsg))
-	if len(m.notification.items) != 1 || m.notification.items[0].Page != "overview" || m.notification.items[0].Kind != "warning" {
-		t.Fatalf("warning lost the page originating the save: %+v", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Page != "overview" || m.notification.Items[0].Kind != "warning" {
+		t.Fatalf("warning lost the page originating the save: %+v", m.notification.Items)
 	}
 }
 
@@ -243,15 +243,15 @@ func TestRepeatedKeyHintsSaveFailureResolvesOnSuccess(t *testing.T) {
 	op := m.notification.operation
 	toggle := func() { m.acceptKeyHintsSaved(m.saveKeyHints(!m.keyHints.hidden)().(keyHintsSavedMsg)) }
 	toggle()
-	first := m.notification.items[0]
+	first := m.notification.Items[0]
 	m.navigate("logs")
 	toggle()
-	if len(m.notification.items) != 1 || m.notification.items[0].ID != first.ID || m.notification.items[0].Page != "logs" || m.notification.items[0].generation == first.generation {
-		t.Fatalf("duplicate or stale warning: %+v", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].ID != first.ID || m.notification.Items[0].Page != "logs" || m.notification.Items[0].Generation == first.Generation {
+		t.Fatalf("duplicate or stale warning: %+v", m.notification.Items)
 	}
 	saveErr = nil
 	toggle()
-	if len(m.notification.items) != 0 || !m.busy || m.notification.operation != op {
+	if len(m.notification.Items) != 0 || !m.busy || m.notification.operation != op {
 		t.Fatal("preference recovery changed the foreground task or left a warning")
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // The snapshot pins the controller source before its HTTP reads. Its service
@@ -113,12 +113,24 @@ func (m *Model) listRefreshFailed(err error) {
 	}
 }
 
-func (m *Model) listEmptyState() (components.EmptyStateOptions, bool) {
+func (m *Model) listEmptyState() (widget.EmptyStateOptions, bool) {
 	if !m.listsStale() || m.coreListIdle() {
 		return m.coreEmptyState()
 	}
 	if m.statusCancel != nil || m.runtime.refreshNeeded || m.busy {
-		return components.EmptyStateOptions{Title: m.tr("empty.loading")}, true
+		return widget.EmptyStateOptions{Title: m.tr("empty.loading")}, true
 	}
 	return m.initialSnapshotState(), true
+}
+
+func (m *Model) markOperationStateUnknown() {
+	m.snapshotStale = true
+	message := m.tr("notification.state_unknown")
+	m.snapshot.ServiceError, m.snapshot.ServiceDiagnostic = message, nil
+	m.snapshot.Service.State = "unknown"
+	m.discardRuntimeLists()
+	m.snapshot.APIError, m.snapshot.APIDiagnostic = message, nil
+	clearTUNObservation(&m.snapshot)
+	m.snapshot.Mode.Actual = ""
+	m.snapshot.RunningVersion = ""
 }

@@ -9,13 +9,13 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type Controls struct {
-	components.ControlState
+	widget.ControlState
 	Locale          i18n.Localizer
 	LevelOpen, Busy bool
 }
@@ -26,7 +26,7 @@ type ViewOptions struct {
 	ToolbarPinned                  bool
 	CoreIdle                       bool
 	CoreState, CoreLabel           string
-	CoreEmpty                      components.EmptyStateOptions
+	CoreEmpty                      widget.EmptyStateOptions
 	ServiceFailure, RuntimeFailure string
 	StreamAvailable                bool
 }
@@ -62,11 +62,11 @@ func (m *Model) countLabel(locale i18n.Localizer, room int) string {
 	return layout.Crop(count, room)
 }
 
-func (m *Model) searchBar(width int, controls Controls) components.SearchBar {
+func (m *Model) searchBar(width int, controls Controls) widget.SearchBar {
 	// Reserve the longest possible label so counters do not move the editor.
 	recent := controls.Locale.T("logs.recent_count", strconv.Itoa(RetainedLimit))
-	bar := components.SearchBar{Scope: m.levelControl(width, controls),
-		CountWidth: max(components.SearchCountWidth(RetainedLimit), ansi.StringWidth(recent))}
+	bar := widget.SearchBar{Scope: m.levelControl(width, controls),
+		CountWidth: max(widget.SearchCountWidth(RetainedLimit), ansi.StringWidth(recent))}
 	if _, offset := bar.SearchGeometry(width); offset == 0 {
 		// The level selector already has a dedicated row. Put the count
 		// there, leaving the entire next row available to the search field.
@@ -77,7 +77,7 @@ func (m *Model) searchBar(width int, controls Controls) components.SearchBar {
 
 // Keep an empty editor open through Tab navigation to the matching options.
 func (m *Model) compactSearch(width int, controls Controls) bool {
-	if width >= 44 || m.editing || m.search.Value() != "" || m.matchOptions() != (components.MatchOptions{}) {
+	if width >= 44 || m.editing || m.search.Value() != "" || m.matchOptions() != (widget.MatchOptions{}) {
 		return false
 	}
 	switch controls.Focus {
@@ -88,13 +88,13 @@ func (m *Model) compactSearch(width int, controls Controls) bool {
 }
 
 func (m *Model) scopeWithCount(scope layout.Block, width int, locale i18n.Localizer) layout.Block {
-	room := max(0, width-components.SearchControlWidth(scope)-1)
+	room := max(0, width-widget.SearchControlWidth(scope)-1)
 	count := layout.Pad(m.countLabel(locale, room), room)
-	return components.Join(1, scope, layout.Block{Lines: []string{theme.Render(count, theme.Muted, theme.Background, false)}})
+	return widget.Join(1, scope, layout.Block{Lines: []string{theme.Render(count, theme.Muted, theme.Background, false)}})
 }
 
 func (m *Model) ResizeInput(width int, controls Controls) {
-	components.ResizeInput(&m.search, m.searchBar(width, controls).InputWidth(width))
+	widget.ResizeInput(&m.search, m.searchBar(width, controls).InputWidth(width))
 }
 
 func (m *Model) ToolbarRows(width int, controls Controls) int {
@@ -113,8 +113,8 @@ func (m *Model) Toolbar(width, rows int, controls Controls) layout.Block {
 			label = "/"
 		}
 		search := controls.CompactSearch("logs.search", label)
-		scope := m.scopeWithCount(m.levelControl(width, controls), width-components.SearchControlWidth(search), controls.Locale)
-		b = components.Join(0, scope, search)
+		scope := m.scopeWithCount(m.levelControl(width, controls), width-widget.SearchControlWidth(search), controls.Locale)
+		b = widget.Join(0, scope, search)
 	} else {
 		bar := m.searchBar(width, controls)
 		fieldWidth, _ := bar.SearchGeometry(width)
@@ -245,7 +245,7 @@ func (m *Model) View(v ViewOptions) layout.Block {
 		options := m.EmptyState(v)
 		button := v.Button(options.ActionID)
 		button.Disabled = v.Disabled
-		empty := components.EmptyState(width, capacity, options, button)
+		empty := widget.EmptyState(width, capacity, options, button)
 		for _, target := range empty.Targets {
 			target.Y += len(b.Lines)
 			b.Targets = append(b.Targets, target)
@@ -268,12 +268,12 @@ func (m *Model) footer(v ViewOptions, width int, status, color string) layout.Bl
 	if !m.canJumpToLatest() {
 		return layout.Block{Lines: []string{theme.Render(layout.Pad(status, width), color, theme.Background, false)}}
 	}
-	arrow := v.Icons.Glyph(components.IconScrollDown)
+	arrow := v.Icons.Glyph(widget.IconScrollDown)
 	label := v.Locale.T("logs.latest") + " " + arrow
 	o := v.Button("logs.latest")
-	o.Kind, o.Disabled, o.Compact = components.ButtonSecondary, v.Busy, width < 60
+	o.Kind, o.Disabled, o.Compact = widget.ButtonSecondary, v.Busy, width < 60
 	if width < 34 {
-		label, o.Kind = arrow, components.ButtonIcon
+		label, o.Kind = arrow, widget.ButtonIcon
 	}
 	if m.unread > 0 {
 		if status != "" {
@@ -282,7 +282,7 @@ func (m *Model) footer(v ViewOptions, width int, status, color string) layout.Bl
 		status += v.Locale.T("logs.new_count", m.unread)
 	}
 	room := width - ansi.StringWidth(status) - 1
-	button := layout.Crop(components.ButtonWithin(room, label, o), width)
+	button := layout.Crop(widget.ButtonWithin(room, label, o), width)
 	buttonWidth := ansi.StringWidth(button)
 	x := width - buttonWidth
 	line := theme.Render(layout.Pad(status, max(0, x-1)), color, theme.Background, false)
@@ -300,7 +300,7 @@ func (m *Model) footer(v ViewOptions, width int, status, color string) layout.Bl
 	return b
 }
 
-func (m *Model) EmptyState(v ViewOptions) components.EmptyStateOptions {
+func (m *Model) EmptyState(v ViewOptions) widget.EmptyStateOptions {
 	entries, _ := m.displayEntries()
 	idle := v.CoreIdle
 	if len(entries) == 0 {
@@ -314,27 +314,27 @@ func (m *Model) EmptyState(v ViewOptions) components.EmptyStateOptions {
 		}
 	}
 	if _, err := m.matcher(); err != nil {
-		return components.EmptyStateOptions{Title: v.Locale.T("logs.invalid_regex"), Error: true,
+		return widget.EmptyStateOptions{Title: v.Locale.T("logs.invalid_regex"), Error: true,
 			ActionID: "logs.reset-filters", ActionLabel: v.Locale.T("empty.clear_filters")}
 	}
 	if len(entries) > 0 && m.filterActive() {
-		return components.EmptyStateOptions{Title: v.Locale.T("logs.no_matches"), ActionID: "logs.reset-filters", ActionLabel: v.Locale.T("empty.clear_filters")}
+		return widget.EmptyStateOptions{Title: v.Locale.T("logs.no_matches"), ActionID: "logs.reset-filters", ActionLabel: v.Locale.T("empty.clear_filters")}
 	}
 	if idle {
-		return components.EmptyStateOptions{Title: v.Locale.T("logs.core_idle")}
+		return widget.EmptyStateOptions{Title: v.Locale.T("logs.core_idle")}
 	}
 	detail := m.failure(v)
 	if m.reconnecting {
-		return components.EmptyStateOptions{Title: v.Locale.T("logs.reconnecting"), Detail: detail, Error: detail != ""}
+		return widget.EmptyStateOptions{Title: v.Locale.T("logs.reconnecting"), Detail: detail, Error: detail != ""}
 	}
 	if detail != "" {
-		return components.EmptyStateOptions{Title: v.Locale.T("empty.read_failed"), Detail: detail, Error: true}
+		return widget.EmptyStateOptions{Title: v.Locale.T("empty.read_failed"), Detail: detail, Error: true}
 	}
 	if m.paused {
-		return components.EmptyStateOptions{Title: v.Locale.T("logs.display_paused")}
+		return widget.EmptyStateOptions{Title: v.Locale.T("logs.display_paused")}
 	}
 	if !m.live {
-		return components.EmptyStateOptions{Title: v.Locale.T("logs.opening")}
+		return widget.EmptyStateOptions{Title: v.Locale.T("logs.opening")}
 	}
-	return components.EmptyStateOptions{Title: v.Locale.T("logs.waiting")}
+	return widget.EmptyStateOptions{Title: v.Locale.T("logs.waiting")}
 }

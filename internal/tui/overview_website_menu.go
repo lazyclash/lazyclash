@@ -6,10 +6,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) activateWebsite(id string) tea.Cmd {
@@ -22,7 +22,7 @@ func (m *Model) activateWebsite(id string) tea.Cmd {
 }
 
 func (m *Model) openWebsiteMenuAt(x, y int) {
-	if m.notification.covers(x, y) {
+	if m.notification.Covers(x, y) {
 		return
 	}
 	for _, target := range m.targets {
@@ -59,7 +59,7 @@ func (m *Model) openWebsiteMenu(anchor layout.Region) {
 	}
 	m.websiteMenu = m.overview.Sites()[i]
 	m.focus, m.hover = overview.WebsiteActionID(m.websiteMenu), ""
-	m.menu.ShowAtIcon([]components.MenuItem{
+	m.menu.ShowAtIcon([]widget.MenuItem{
 		{ID: "edit", Label: m.tr("dashboard.website.edit")},
 		{ID: "remove", Label: m.tr("dashboard.website.remove")},
 	}, anchor)
@@ -67,10 +67,10 @@ func (m *Model) openWebsiteMenu(anchor layout.Region) {
 
 func (m *Model) dismissWebsiteMenu() {
 	m.menu.Dismiss()
-	m.websiteMenu, m.hover = preferences.Website{}, ""
+	m.websiteMenu, m.hover = prefs.Website{}, ""
 }
 
-func (m *Model) websiteMenuResult(result components.MenuResult) tea.Cmd {
+func (m *Model) websiteMenuResult(result widget.MenuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}
@@ -110,12 +110,12 @@ func (m *Model) focusWebsiteAt(index int) {
 
 type websiteChangeMsg struct {
 	id    uint64
-	site  preferences.Website
-	sites []preferences.Website
+	site  prefs.Website
+	sites []prefs.Website
 	err   error
 }
 
-func (m *Model) removeWebsite(site preferences.Website) tea.Cmd {
+func (m *Model) removeWebsite(site prefs.Website) tea.Cmd {
 	ctx := m.newJob("website-remove")
 	list, request := m.websites, m.id
 	return func() tea.Msg {
@@ -124,7 +124,7 @@ func (m *Model) removeWebsite(site preferences.Website) tea.Cmd {
 	}
 }
 
-func (m *Model) relocateWebsite(site, neighbor preferences.Website, after bool) tea.Cmd {
+func (m *Model) relocateWebsite(site, neighbor prefs.Website, after bool) tea.Cmd {
 	if site == neighbor || !m.websiteInteractionsAvailable() {
 		return nil
 	}
@@ -144,7 +144,7 @@ func (m *Model) acceptWebsiteChange(msg websiteChangeMsg) tea.Cmd {
 	}
 	m.abortLookup()
 	if msg.sites != nil {
-		index := slices.IndexFunc(msg.sites, func(s preferences.Website) bool { return s.URL == msg.site.URL })
+		index := slices.IndexFunc(msg.sites, func(s prefs.Website) bool { return s.URL == msg.site.URL })
 		if job == "website-remove" && index < 0 {
 			index = slices.Index(m.overview.Sites(), msg.site)
 		}

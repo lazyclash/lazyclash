@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func TestPresentationDiagnosticsDoNotChangeMachineOutput(t *testing.T) {
-	err := diagnostic.New("diagnostic.api.http", "Mihomo API returned HTTP %d", 503)
+	err := diag.New("diagnostic.api.http", "Mihomo API returned HTTP %d", 503)
 	snapshot := Snapshot{ServiceError: err.Error(), APIError: err.Error(), Mode: ModeStatus{Error: err.Error()}}
 	withDiagnostics := snapshot
 	withDiagnostics.ServiceDiagnostic, withDiagnostics.APIDiagnostic, withDiagnostics.Mode.ErrorDiagnostic = err, err, err

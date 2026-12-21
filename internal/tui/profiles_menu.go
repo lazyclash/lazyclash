@@ -6,53 +6,53 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) profileMenuAvailable() bool {
 	return m.page == "profiles" && m.snapshotReady && !m.busy && !m.quitting &&
-		!m.sidebarOpen && !m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == ""
+		!m.sidebarOpen && !m.network.Open && !m.wizard.Open && !m.downloads.Open && m.form == ""
 }
 
-func (m *Model) profileMenuItems(id string) []components.MenuItem {
+func (m *Model) profileMenuItems(id string) []widget.MenuItem {
 	info := profileview.Info(&m.snapshot, id)
-	var items []components.MenuItem
+	var items []widget.MenuItem
 	current := id == m.snapshot.Applied
 	if !current {
-		apply := components.MenuItem{ID: "apply", Label: m.tr("profile_menu.use"), Icon: components.IconCheck}
+		apply := widget.MenuItem{ID: "apply", Label: m.tr("profile_menu.use"), Icon: widget.IconCheck}
 		if !m.snapshot.Installed {
 			apply.DisabledReason = m.tr("profile_menu.install_first")
 		}
 		items = append(items, apply)
 	}
 	if !info.Validated && !m.profilesNeedCore() {
-		items = append(items, components.MenuItem{ID: "validate", Label: m.tr("profiles.retry_validation"), Icon: components.IconTest})
+		items = append(items, widget.MenuItem{ID: "validate", Label: m.tr("profiles.retry_validation"), Icon: widget.IconTest})
 	}
 	items = append(items,
-		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config"), Icon: components.IconConfig},
-		components.MenuItem{ID: "edit-config-external", Label: m.tr("profile_menu.edit_config_external"), Icon: components.IconExternal},
-		components.MenuItem{ID: "customize", Label: m.tr("profile_menu.override"), Icon: components.IconTune},
+		widget.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config"), Icon: widget.IconConfig},
+		widget.MenuItem{ID: "edit-config-external", Label: m.tr("profile_menu.edit_config_external"), Icon: widget.IconExternal},
+		widget.MenuItem{ID: "customize", Label: m.tr("profile_menu.override"), Icon: widget.IconTune},
 	)
-	refresh := components.MenuItem{ID: "refresh", Label: m.tr("profile_menu.update"), Icon: components.IconRefresh}
+	refresh := widget.MenuItem{ID: "refresh", Label: m.tr("profile_menu.update"), Icon: widget.IconRefresh}
 	if m.profilesNeedCore() {
 		refresh.DisabledReason = m.tr("profiles.install_required")
 	}
 	items = append(items, refresh)
 	return append(items,
-		components.MenuItem{ID: "settings", Label: m.tr("profile_menu.settings"), Icon: components.IconAdjust},
-		components.MenuItem{ID: "delete", Label: m.tr("profile_menu.delete"), Icon: components.IconClose, Danger: true},
+		widget.MenuItem{ID: "settings", Label: m.tr("profile_menu.settings"), Icon: widget.IconAdjust},
+		widget.MenuItem{ID: "delete", Label: m.tr("profile_menu.delete"), Icon: widget.IconClose, Danger: true},
 	)
 }
 
 func (m *Model) openProfileMenu(index, x, y int) {
-	profiles := profileview.IDs(m.snapshot.Profiles)
-	if !m.profileMenuAvailable() || index < 0 || index >= len(profiles) {
+	ids := profileview.IDs(m.snapshot.Profiles)
+	if !m.profileMenuAvailable() || index < 0 || index >= len(ids) {
 		return
 	}
-	id := profiles[index]
+	id := ids[index]
 	m.profilesUI.Blur()
 	m.profileDialogs.menuProfile = id
 	m.focus, m.hover = fmt.Sprintf("profile.%d", index), ""
@@ -60,7 +60,7 @@ func (m *Model) openProfileMenu(index, x, y int) {
 }
 
 func (m *Model) openProfileMenuAt(x, y int) {
-	if !m.profileMenuAvailable() || m.notification.covers(x, y) {
+	if !m.profileMenuAvailable() || m.notification.Covers(x, y) {
 		return
 	}
 	for _, hit := range m.profileMenuCardRegions() {
@@ -70,9 +70,9 @@ func (m *Model) openProfileMenuAt(x, y int) {
 		if m.revealCardFragment(hit.ID) {
 			return
 		}
-		if _, index, ok := profilepage.CardAction(hit.ID); ok {
+		if _, index, ok := profiles.CardAction(hit.ID); ok {
 			m.openProfileMenu(index, x, y)
-			m.pagePointer = components.PointerFocus(m.focus)
+			m.pagePointer = widget.PointerFocus(m.focus)
 		}
 		return
 	}
@@ -82,13 +82,13 @@ func (m *Model) openProfileMenuAt(x, y int) {
 // A click beside an overlapping notice must still pass the visibility check.
 func (m *Model) profileMenuCardRegions() []layout.Region {
 	g := dashboardGeometry(m.dashboardOptions())
-	grid := m.profileView().Grid(g.width)
-	cards := grid.VisibleCards(m.scroll, m.scroll+g.height)
+	grid := m.profileView().Grid(g.Width)
+	cards := grid.VisibleCards(m.scroll, m.scroll+g.Height)
 	regions := cards[:0]
 	for _, hit := range cards {
-		hit.X += g.x
-		hit.Y += g.y - m.scroll
-		if visible, ok := layout.Clip(hit, g.x, g.y, g.width, g.height); ok {
+		hit.X += g.X
+		hit.Y += g.Y - m.scroll
+		if visible, ok := layout.Clip(hit, g.X, g.Y, g.Width, g.Height); ok {
 			regions = append(regions, visible)
 		}
 	}
@@ -100,8 +100,8 @@ func (m *Model) openProfileMenuForCard(index int) bool {
 		return false
 	}
 	cardID := fmt.Sprintf("profile.%d", index)
-	if m.pagePointer == components.PointerFocus(fmt.Sprintf("profiles.menu.%d", index)) {
-		m.pagePointer = components.PointerFocus(cardID)
+	if m.pagePointer == widget.PointerFocus(fmt.Sprintf("profiles.menu.%d", index)) {
+		m.pagePointer = widget.PointerFocus(cardID)
 	}
 	m.focusBodyControl(cardID)
 	m.layout()
@@ -120,7 +120,7 @@ func (m *Model) profileMenuKey(k tea.KeyPressMsg) bool {
 	}
 	switch k.String() {
 	case "m", "shift+f10", "menu":
-		if _, index, ok := profilepage.CardAction(m.focus); ok {
+		if _, index, ok := profiles.CardAction(m.focus); ok {
 			m.showPageKeyboardFocus()
 			return m.openProfileMenuForCard(index)
 		}
@@ -169,7 +169,7 @@ func (m *Model) reconcileProfileMenu() {
 	m.dismissProfileMenu()
 }
 
-func (m *Model) profileMenuResult(result components.MenuResult) tea.Cmd {
+func (m *Model) profileMenuResult(result widget.MenuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}

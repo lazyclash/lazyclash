@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // Traffic contains the latest per-second rates and the core's cumulative byte
@@ -85,7 +85,7 @@ func decodeConnections(raw []byte) (ConnectionSnapshot, error) {
 		Connections   json.RawMessage `json:"connections"`
 		Memory        uint64          `json:"memory"`
 	}
-	invalid := diagnostic.New("diagnostic.api.connectionsResponse", "invalid Mihomo connections response")
+	invalid := diag.New("diagnostic.api.connectionsResponse", "invalid Mihomo connections response")
 	if json.Unmarshal(raw, &value) != nil || value.UploadTotal == nil || value.DownloadTotal == nil || *value.UploadTotal < 0 || *value.DownloadTotal < 0 || len(value.Connections) == 0 {
 		return ConnectionSnapshot{}, invalid
 	}
@@ -124,7 +124,7 @@ func decodeConnections(raw []byte) (ConnectionSnapshot, error) {
 // CloseConnection only closes one validated opaque connection ID.
 func (c Client) CloseConnection(ctx context.Context, id string) error {
 	if !ValidConnectionID(id) {
-		return diagnostic.New("diagnostic.api.connectionID", "invalid connection ID; refresh the connections list")
+		return diag.New("diagnostic.api.connectionID", "invalid connection ID; refresh the connections list")
 	}
 	_, err := c.request(ctx, http.MethodDelete, "/connections/"+url.PathEscape(id), nil)
 	return err
@@ -156,12 +156,12 @@ func (c Client) sample(ctx context.Context, path string, frames int) (json.RawMe
 			}
 			var timeout net.Error
 			if errors.As(err, &timeout) && timeout.Timeout() {
-				return nil, diagnostic.New("diagnostic.api.sampleTimeout", "Mihomo API sample timed out")
+				return nil, diag.New("diagnostic.api.sampleTimeout", "Mihomo API sample timed out")
 			}
-			return nil, diagnostic.New("diagnostic.runtime.response", "invalid or interrupted Mihomo %s response", path[1:])
+			return nil, diag.New("diagnostic.runtime.response", "invalid or interrupted Mihomo %s response", path[1:])
 		}
 		if decoder.InputOffset()-before > maxRuntimeSample {
-			return nil, diagnostic.New("diagnostic.api.sampleSize", "Mihomo API sample exceeds 64 KiB")
+			return nil, diag.New("diagnostic.api.sampleSize", "Mihomo API sample exceeds 64 KiB")
 		}
 	}
 	return raw, nil
@@ -182,7 +182,7 @@ func decodeTraffic(raw []byte, requireTotals bool) (Traffic, error) {
 		UpTotal   *int64 `json:"upTotal"`
 		DownTotal *int64 `json:"downTotal"`
 	}
-	invalid := diagnostic.New("diagnostic.api.trafficResponse", "invalid Mihomo traffic response")
+	invalid := diag.New("diagnostic.api.trafficResponse", "invalid Mihomo traffic response")
 	if json.Unmarshal(raw, &value) != nil || value.Up == nil || value.Down == nil || *value.Up < 0 || *value.Down < 0 || requireTotals && (value.UpTotal == nil || value.DownTotal == nil) {
 		return Traffic{}, invalid
 	}
@@ -207,7 +207,7 @@ func decodeMemory(raw []byte) (uint64, error) {
 		Inuse *uint64 `json:"inuse"`
 	}
 	if json.Unmarshal(raw, &value) != nil || value.Inuse == nil {
-		return 0, diagnostic.New("diagnostic.api.memoryResponse", "invalid Mihomo memory response")
+		return 0, diag.New("diagnostic.api.memoryResponse", "invalid Mihomo memory response")
 	}
 	return *value.Inuse, nil
 }

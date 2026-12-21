@@ -16,7 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func TestCatalogsHaveMatchingKeysAndFormatParameters(t *testing.T) {
@@ -66,17 +66,29 @@ func TestCatalogsHaveMatchingKeysAndFormatParameters(t *testing.T) {
 	}
 }
 
+// Include nested pages, panels and adapters when checking catalog references.
+func productionSources(t *testing.T, root string) []string {
+	t.Helper()
+	var sources []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			sources = append(sources, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sources
+}
+
 func TestLiteralMessageReferencesExist(t *testing.T) {
 	for _, pkg := range []string{"tui", "cli"} {
 		references := 0
-		paths, err := filepath.Glob(filepath.Join("..", pkg, "*.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, path := range paths {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
+		for _, path := range productionSources(t, filepath.Join("..", pkg)) {
 			fset := token.NewFileSet()
 			file, err := parser.ParseFile(fset, path, nil, 0)
 			if err != nil {
@@ -107,7 +119,7 @@ func TestLiteralMessageReferencesExist(t *testing.T) {
 			})
 		}
 		if references == 0 {
-			t.Errorf("found no literal message references in ../%s/*.go; run from internal/i18n with sources present", pkg)
+			t.Errorf("found no literal message references under ../%s", pkg)
 		}
 	}
 }
@@ -130,11 +142,11 @@ func TestLocalizersAreIndependentAndErrorsKeepTheirCause(t *testing.T) {
 	}
 	wg.Wait()
 	cause := errors.New("untranslated external failure")
-	err := diagnostic.New("language.save_failed", "Could not save language: %w", cause)
+	err := diag.New("language.save_failed", "Could not save language: %w", cause)
 	if !errors.Is(err, cause) {
 		t.Fatal("error chain lost")
 	}
-	var typed *diagnostic.Error
+	var typed *diag.Error
 	if !errors.As(err, &typed) || typed.Code != "language.save_failed" {
 		t.Fatal("message identity lost")
 	}
@@ -153,14 +165,7 @@ func TestLocalizersAreIndependentAndErrorsKeepTheirCause(t *testing.T) {
 
 func TestDiagnosticSourcesKeepStableCatalogMessages(t *testing.T) {
 	references := 0
-	paths, err := filepath.Glob(filepath.Join("..", "*", "*.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
+	for _, path := range productionSources(t, "..") {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
@@ -176,7 +181,7 @@ func TestDiagnosticSourcesKeepStableCatalogMessages(t *testing.T) {
 				return true
 			}
 			pkg, ok := selector.X.(*ast.Ident)
-			if !ok || pkg.Name != "diagnostic" {
+			if !ok || pkg.Name != "diag" {
 				return true
 			}
 			id, ok := call.Args[0].(*ast.BasicLit)
@@ -200,12 +205,12 @@ func TestDiagnosticSourcesKeepStableCatalogMessages(t *testing.T) {
 		})
 	}
 	if references == 0 {
-		t.Fatal("found no diagnostic.New references in ../*/*.go; run from internal/i18n with sources present")
+		t.Fatal("found no diag.New references under internal")
 	}
 }
 
 func TestDynamicDiagnosticKeepsParametersAndRejectsStaleCause(t *testing.T) {
-	err := diagnostic.New("diagnostic.api.http", "Mihomo API returned HTTP %d", 503)
+	err := diag.New("diagnostic.api.http", "Mihomo API returned HTTP %d", 503)
 	locale := New(Chinese)
 	text := locale.Diagnostic(err.Error(), err)
 	if !strings.Contains(text, "503") || strings.Contains(text, "returned") {

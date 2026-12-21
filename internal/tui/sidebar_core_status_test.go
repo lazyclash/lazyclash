@@ -13,17 +13,19 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func sidebarRowContaining(t *testing.T, screen, value string) int {
 	t.Helper()
 	for y, row := range strings.Split(screen, "\n") {
-		if strings.Contains(ansi.Strip(ansi.Cut(row, 0, sidebarWidth)), value) {
+		if strings.Contains(ansi.Strip(ansi.Cut(row, 0, frame.SidebarWidth)), value) {
 			return y
 		}
 	}
@@ -50,23 +52,23 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 				o := m.navigationOptions()
 				o.Now = now
 				status := "● " + m.tr("dashboard.status.running")
-				for _, page := range navPages() {
+				for _, page := range prefs.StartPages() {
 					o.Page = page
 					screen, targets, _ := renderDashboard(o)
 					rows := strings.Split(screen, "\n")
 					y := sidebarRowContaining(t, screen, status)
-					wantX := (sidebarWidth - ansi.StringWidth(status) + 1) / 2
+					wantX := (frame.SidebarWidth - ansi.StringWidth(status) + 1) / 2
 					if x := strings.Index(ansi.Strip(rows[y]), status); x != wantX {
 						t.Fatalf("%s: sidebar status at x=%d, want %d", page, x, wantX)
 					}
 					for i, want := range []string{"  ↑   128.0  KiB/s  ", "  ↓     4.0  KiB/s  "} {
-						row := ansi.Strip(ansi.Cut(rows[y-3+i], 0, sidebarWidth))
+						row := ansi.Strip(ansi.Cut(rows[y-3+i], 0, frame.SidebarWidth))
 						if row != want {
 							t.Fatalf("%s: sidebar rate %q, want %q", page, row, want)
 						}
 					}
 					for _, hit := range targets {
-						if layout.Overlap(hit, layout.Region{Y: y - 3, W: sidebarWidth, H: 4}) {
+						if layout.Overlap(hit, layout.Region{Y: y - 3, W: frame.SidebarWidth, H: 4}) {
 							t.Fatalf("read-only footer acquired an interaction target: %+v", hit)
 						}
 					}
@@ -113,7 +115,7 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 			uv.NewStyledString(screen).Draw(view, view.Bounds())
 			for i, arrow := range []string{"↑", "↓"} {
 				r := y - 3 + i
-				row := ansi.Strip(ansi.Cut(rows[r], 0, sidebarWidth))
+				row := ansi.Strip(ansi.Cut(rows[r], 0, frame.SidebarWidth))
 				number, unit, _ := strings.Cut(tc.want, " ")
 				want := fmt.Sprintf("  %s  %6s  %-5s  ", arrow, number, unit)
 				if row != want {
@@ -156,7 +158,7 @@ func TestSidebarCoreStatusKeepsCompleteStateLabels(t *testing.T) {
 				CoreAction: tc.action, StateUnavailable: tc.unavailable}
 			screen, targets, _ := renderDashboard(o)
 			y := sidebarRowContaining(t, screen, tc.label)
-			row := strings.TrimSpace(ansi.Strip(ansi.Cut(strings.Split(screen, "\n")[y], 0, sidebarWidth)))
+			row := strings.TrimSpace(ansi.Strip(ansi.Cut(strings.Split(screen, "\n")[y], 0, frame.SidebarWidth)))
 			if y != o.Height-3 || row != tc.symbol+" "+tc.label || (tc.name == "running") != strings.Contains(sidebarText(screen), "↓") {
 				t.Fatalf("unexpected state or traffic visibility: row=%d %q", y, row)
 			}
@@ -176,7 +178,7 @@ func TestSidebarRatesYieldToNavigation(t *testing.T) {
 			visible := visibleSidebarTargets(targets)
 			last := visible[len(visible)-1]
 			bottom := dashboardContentBottom(o)
-			if bottom >= 9 && len(visible) != len(navPages()) || last.Y+last.H > y {
+			if bottom >= 9 && len(visible) != len(prefs.StartPages()) || last.Y+last.H > y {
 				t.Fatalf("height %d: footer displaced navigation", height)
 			}
 			wantRates := bottom >= 11
@@ -258,7 +260,7 @@ func TestSidebarUptimeDoesNotCoverRates(t *testing.T) {
 			up := sidebarRowContaining(t, m.screen, "↑")
 			m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
 			m, _ = update(m, m.tooltip.generation)
-			if m.tooltip.bounds.W == 0 || layout.Overlap(m.tooltip.bounds, layout.Region{Y: up, W: sidebarWidth, H: 2}) {
+			if m.tooltip.bounds.W == 0 || layout.Overlap(m.tooltip.bounds, layout.Region{Y: up, W: frame.SidebarWidth, H: 2}) {
 				t.Fatalf("height %d, plain %t: uptime should leave both rates visible:\n%s", height, plain, sidebarText(m.screen))
 			}
 		}
@@ -313,13 +315,13 @@ func TestPopupNavigationDoesNotDuplicateCompactHeaderCoreStatus(t *testing.T) {
 func TestCoreStatusMovesAcrossSidebarBreakpointWithoutResettingBody(t *testing.T) {
 	m := headerModel("rules", 120, 24)
 	m.rules.Active = true
-	m.rules.Source = rulepage.SourceOf(m.snapshot)
+	m.rules.Source = rules.SourceOf(m.snapshot)
 	m.rules.Snapshot.Rules = nil
 	for index := range 60 {
 		m.rules.Snapshot.Rules = append(m.rules.Snapshot.Rules, controller.Rule{Index: index, Type: "Domain", Payload: fmt.Sprintf("r%d.invalid", index), Proxy: "DIRECT", Size: -1})
 	}
 	m.rules.SelectedIndex = 20
-	m.rules.Selected = rulepage.Identity(m.rules.Snapshot.Rules[20])
+	m.rules.Selected = rules.Identity(m.rules.Snapshot.Rules[20])
 	m.focus, m.scroll = "rule.20", 15
 	m.layout()
 	before := m.scroll
@@ -331,7 +333,7 @@ func TestCoreStatusMovesAcrossSidebarBreakpointWithoutResettingBody(t *testing.T
 		if m.focus != "rule.20" || m.scroll != before || m.sidebarOpen {
 			t.Fatalf("width %d moved body state: focus=%s scroll=%d open=%v", width, m.focus, m.scroll, m.sidebarOpen)
 		}
-		if sidebarVisible(width, m.height) {
+		if frame.SidebarVisible(width, m.height) {
 			sidebarRowContaining(t, m.screen, "● Running")
 			if strings.Contains(headerText(m), "● Running") {
 				t.Fatal("expanding sidebar retained the title badge")

@@ -10,8 +10,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProfileCompactPairKeepsSelectionAndFocusAcrossSidebar(t *testing.T) {
@@ -38,15 +38,15 @@ func TestProfileCompactPairKeepsSelectionAndFocusAcrossSidebar(t *testing.T) {
 				rows := strings.Split(ansi.Strip(m.screen), "\n")
 				title := rows[a.Y+m.profileView().TopPadding()]
 				left, right := ansi.Cut(title, a.X, a.X+a.W), ansi.Cut(title, b.X, b.X+b.W)
-				if !strings.HasPrefix(left, "▌  常用") || strings.Contains(left, components.IconFocus) ||
-					!strings.Contains(right, components.IconFocus+"Travel") || strings.Contains(right, "▌") ||
+				if !strings.HasPrefix(left, "▌  常用") || strings.Contains(left, widget.IconFocus) ||
+					!strings.Contains(right, widget.IconFocus+"Travel") || strings.Contains(right, "▌") ||
 					strings.Contains(title, "Selected") || strings.Contains(title, "已选用") || strings.Contains(title, "✓") {
 					t.Fatalf("width %d confused focus and selection: %q / %q", width, left, right)
 				}
 				if !strings.Contains(m.screen, m.tr("profiles.refresh_failed")) || !strings.Contains(m.screen, m.tr("profiles.validation_failed")) {
 					t.Fatalf("width %d lost pending or failed status", width)
 				}
-				drag := findTarget(t, m, profilepage.DragPrefix+"0")
+				drag := findTarget(t, m, profiles.DragPrefix+"0")
 				refresh := findTarget(t, m, "profiles.refresh.0")
 				if drag.X+drag.W >= refresh.X {
 					t.Fatal("the update action became draggable")

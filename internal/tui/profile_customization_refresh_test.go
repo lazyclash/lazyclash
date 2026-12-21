@@ -11,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestCustomizationSaveSurvivesSnapshotFailure(t *testing.T) {
@@ -60,8 +61,8 @@ func TestCustomizationSaveSurvivesSnapshotFailure(t *testing.T) {
 			}
 			switch page {
 			case "rules":
-				if m.form != "" || len(m.notification.items) != 1 || m.notification.items[0].Message != want || !strings.Contains(m.notification.items[0].Details, b.snapshotErr.Error()) {
-					t.Fatalf("expected one refresh error with save receipt and details: %+v", m.notification.items)
+				if m.form != "" || len(m.notification.Items) != 1 || m.notification.Items[0].Message != want || !strings.Contains(m.notification.Items[0].Details, b.snapshotErr.Error()) {
+					t.Fatalf("expected one refresh error with save receipt and details: %+v", m.notification.Items)
 				}
 			default:
 				if !strings.Contains(ansi.Strip(m.View().Content), want) || scopedNotice(m) != nil {
@@ -83,7 +84,7 @@ func TestCustomizationSaveSurvivesSnapshotFailure(t *testing.T) {
 			b.snapshotErr = nil
 			m, cmd = update(m, tea.KeyPressMsg{Mod: tea.ModCtrl, Code: 'r'})
 			m, _ = update(m, profileJobMessage(t, cmd))
-			if m.snapshotStale || m.snapshot.Generation != "after" || b.saveCount+b.overrideWrites != 1 || m.notification.itemIndex(0, savedProfileObservationKey) >= 0 {
+			if m.snapshotStale || m.snapshot.Generation != "after" || b.saveCount+b.overrideWrites != 1 || m.notification.Index(0, savedProfileObservationKey) >= 0 {
 				t.Fatalf("retry did not recover with a read only: stale=%t generation=%q writes=%d", m.snapshotStale, m.snapshot.Generation, b.saveCount+b.overrideWrites)
 			}
 		})
@@ -162,7 +163,7 @@ func TestGlobalOverrideReturnDropsStaleParentAfterReadFailure(t *testing.T) {
 	b.failProfileRead = true
 	m, cmd = click(m, findTarget(t, m, customBack))
 	m, _ = update(m, profileJobMessage(t, cmd))
-	if b.overrideWrites != 1 || m.failure == "" || m.profileDialogs.customization.Draft.Token != "" || hasAction(m.targets, customDocument) || hasAction(m.targets, customizationAction(workspaceRulesItem)) {
+	if b.overrideWrites != 1 || m.failure == "" || m.profileDialogs.customization.Draft.Token != "" || hasAction(m.targets, customDocument) || hasAction(m.targets, overrides.RowID(workspaceRulesItem)) {
 		t.Fatalf("unreadable parent still exposed superseded preview, writes=%d failure=%q", b.overrideWrites, m.failure)
 	}
 }

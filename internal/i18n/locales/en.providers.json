@@ -36,5 +36,12 @@
   "providers.readonly": "Read only · no updateable external source",
   "providers.mode_hint": "Enter Apply mode · Tab Next control",
   "providers.rules_hint": "Enter Manage rule sources · c Check matches in Connections",
-  "providers.open_hint": "Enter Open providers · Tab Content"
+  "providers.open_hint": "Enter Open providers · Tab Content",
+  "diagnostic.api.proxyProvidersResponse": "invalid Mihomo proxy providers response",
+  "diagnostic.api.proxyProviderName": "proxy provider name must not be empty",
+  "diagnostic.api.proxyProviderReadOnly": "this proxy provider has no supported external source to update",
+  "diagnostic.api.proxyProviderUnavailable": "proxy provider is no longer available; reopen the provider list",
+  "diagnostic.runtime.proxyProvidersChanged": "core changed while loading proxy providers; reopen the provider list",
+  "diagnostic.runtime.proxyProviderChanged": "The core or configuration changed. Refresh the proxy provider list.",
+  "diagnostic.runtime.proxyProviderNotRunning": "Mihomo is not running; start it before updating proxy providers"
 }

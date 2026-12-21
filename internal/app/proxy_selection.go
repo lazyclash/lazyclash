@@ -6,7 +6,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -89,12 +89,12 @@ func (a *App) selectNode(ctx context.Context, group, node string, expected *Prox
 		return err
 	}
 	if before.State == "stopped" {
-		return diagnostic.New("diagnostic.runtime.selectStopped", "start the managed service before selecting a node")
+		return diag.New("diagnostic.runtime.selectStopped", "start the managed service before selecting a node")
 	}
 	if before.State != "ready" {
 		return runtimeError(before.RuntimeSnapshot)
 	}
-	changed := diagnostic.New("diagnostic.runtime.selectionChanged", "The core, configuration or proxy member changed. Check the current proxy list.")
+	changed := diag.New("diagnostic.runtime.selectionChanged", "The core, configuration or proxy member changed. Check the current proxy list.")
 	if !a.selectionCurrent(expected, before.source) {
 		return changed
 	}
@@ -157,11 +157,11 @@ func (a *App) selectNode(ctx context.Context, group, node string, expected *Prox
 		// make the confirmation GET refer to a different process.
 		status, err := a.inspectProcess(ctx)
 		if err != nil {
-			return diagnostic.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", err)
+			return diag.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", err)
 		}
 		if !status.Active || status.PID != current.source.PID || status.StartTimestampMonotonic != current.source.Started ||
 			!a.selectionCurrent(expected, current.source) {
-			return diagnostic.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", changed)
+			return diag.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", changed)
 		}
 		return nil
 	})

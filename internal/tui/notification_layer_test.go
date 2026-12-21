@@ -8,8 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 // drainProviderUpdates feeds every provider completion back into the model,
@@ -39,14 +40,14 @@ func TestProviderSuccessIsVisibleAboveTheOpenPanel(t *testing.T) {
 	drainProviderUpdates(t, &m, cmd)
 	m.layout()
 	m.syncNotificationTimers(time.Now())
-	if !m.providersOpen || len(m.notification.overlays) != 1 {
-		t.Fatalf("success notification was not drawn above the panel: overlays=%d", len(m.notification.overlays))
+	if !m.providersOpen || len(m.notification.Overlays) != 1 {
+		t.Fatalf("success notification was not drawn above the panel: overlays=%d", len(m.notification.Overlays))
 	}
-	item := m.notification.items[len(m.notification.items)-1]
-	if !strings.Contains(ansi.Strip(m.screen), m.tr("providers.success")+" · "+name) || item.started.IsZero() {
+	item := m.notification.Items[len(m.notification.Items)-1]
+	if !strings.Contains(ansi.Strip(m.screen), m.tr("providers.success")+" · "+name) || item.Started.IsZero() {
 		t.Fatalf("success notification was hidden or paused behind the panel: %+v", item)
 	}
-	if layout.Overlap(m.notification.overlays[0].Bounds, findTarget(t, m, "providers.search")) {
+	if layout.Overlap(m.notification.Overlays[0].Bounds, findTarget(t, m, "providers.search")) {
 		t.Fatal("notification covered the panel search field")
 	}
 }
@@ -56,8 +57,8 @@ func TestProviderBatchPublishesOneSummary(t *testing.T) {
 	m.focus = "providers.all"
 	cmd, _ := m.handleKey(special(tea.KeyEnter))
 	drainProviderUpdates(t, &m, cmd)
-	var summaries []Notification
-	for _, item := range m.notification.items {
+	var summaries []notice.Item
+	for _, item := range m.notification.Items {
 		if strings.HasPrefix(item.Key, "provider-update") {
 			summaries = append(summaries, item)
 		}
@@ -77,16 +78,16 @@ func TestDialogNotificationOwnsItsCells(t *testing.T) {
 	cmd, _ := m.handleKey(special(tea.KeyEnter))
 	drainProviderUpdates(t, &m, cmd)
 	m.layout()
-	card := m.notification.overlays[0]
+	card := m.notification.Overlays[0]
 	focus := m.focus
 	// A click on the card body must not reach the dialog beneath it.
 	m, _ = update(m, tea.MouseClickMsg{X: card.Bounds.X, Y: card.Bounds.Y, Button: tea.MouseLeft})
-	if !m.providersOpen || m.focus != focus || len(m.notification.items) == 0 {
+	if !m.providersOpen || m.focus != focus || len(m.notification.Items) == 0 {
 		t.Fatal("a click on the notification reached the dialog or dismissed the card")
 	}
-	closeID := noticeCloseID(card.itemID)
+	closeID := noticeCloseID(card.ItemID)
 	m, _ = click(m, noticeTarget(t, m, closeID))
-	if !m.providersOpen || len(m.notification.items) != 0 || len(m.notification.overlays) != 0 {
+	if !m.providersOpen || len(m.notification.Items) != 0 || len(m.notification.Overlays) != 0 {
 		t.Fatal("closing the notification above the dialog did not dismiss only the card")
 	}
 }
@@ -94,18 +95,18 @@ func TestDialogNotificationOwnsItsCells(t *testing.T) {
 func TestDialogsDoNotPauseNotificationTimers(t *testing.T) {
 	m, _ := proxyProviderPanelModel(t)
 	m.notification.nextOperation++
-	m.notification.publish(Notification{Operation: m.notification.nextOperation, Key: "fixture", Page: m.page,
-		Kind: "done", Message: "fixture result", remaining: notificationSuccessDuration}, -1)
+	m.notification.Publish(notice.Item{Operation: m.notification.nextOperation, Key: "fixture", Page: m.page,
+		Kind: "done", Message: "fixture result", Remaining: notice.SuccessDuration}, -1)
 	m.layout()
 	m.syncNotificationTimers(time.Now())
-	item := m.notification.items[len(m.notification.items)-1]
-	if item.started.IsZero() || !strings.Contains(ansi.Strip(m.screen), "fixture result") {
+	item := m.notification.Items[len(m.notification.Items)-1]
+	if item.Started.IsZero() || !strings.Contains(ansi.Strip(m.screen), "fixture result") {
 		t.Fatal("an open dialog hid the notification or paused its timer")
 	}
 	m.closeProviders()
 	m.layout()
 	m.syncNotificationTimers(time.Now())
-	if again := m.notification.items[len(m.notification.items)-1]; again.started != item.started {
+	if again := m.notification.Items[len(m.notification.Items)-1]; again.Started != item.Started {
 		t.Fatal("closing the dialog restarted the notification timer")
 	}
 }
@@ -116,7 +117,7 @@ func TestNotificationCloseTooltipCentersOnTheIcon(t *testing.T) {
 	cmd, _ := m.handleKey(special(tea.KeyEnter))
 	drainProviderUpdates(t, &m, cmd)
 	m.layout()
-	hit := noticeTarget(t, m, noticeCloseID(m.notification.overlays[0].itemID))
+	hit := noticeTarget(t, m, noticeCloseID(m.notification.Overlays[0].ItemID))
 	if hit.HoverInset == 0 {
 		t.Fatal("close button should exclude its focus gutter from hover feedback")
 	}

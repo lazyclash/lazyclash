@@ -11,9 +11,12 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func assertCanvas(t *testing.T, value string, width, height int) {
@@ -104,17 +107,17 @@ func TestOverviewUninitializedIsBrowsable(t *testing.T) {
 func TestOverviewContentFillsAreaBesideNavigationAndReservesUsableRows(t *testing.T) {
 	for _, width := range []int{115, 120, 140, 160, 197, 240, 320} {
 		g := dashboardGeometry(dashboardOptions{Width: width, Height: 45})
-		left, right := g.x-sidebarWidth, width-g.x-g.width
-		if left-right > 1 || right-left > 1 || g.width != width-sidebarWidth-5 || g.y != 3 || g.height != 41 {
+		left, right := g.X-frame.SidebarWidth, width-g.X-g.Width
+		if left-right > 1 || right-left > 1 || g.Width != width-frame.SidebarWidth-5 || g.Y != 3 || g.Height != 41 {
 			t.Fatalf("Overview does not fill the area beside the navigation: %+v", g)
 		}
 	}
 	g := dashboardGeometry(dashboardOptions{Width: 80, Height: 24})
-	if g.sidebar || g.x != 2 || g.height != 20 {
+	if g.Sidebar || g.X != 2 || g.Height != 20 {
 		t.Fatalf("compact frame wasted content space: %+v", g)
 	}
 	g = dashboardGeometry(dashboardOptions{Width: 240, Height: 45, Page: "proxies"})
-	if g.x != sidebarWidth+2 {
+	if g.X != frame.SidebarWidth+2 {
 		t.Fatalf("Overview sizing moved another page: %+v", g)
 	}
 }
@@ -132,14 +135,14 @@ func TestDashboardContentReachesRowBeforeFooter(t *testing.T) {
 			o := dashboardOptions{Width: size[0], Height: size[1], Page: "proxies"}
 			g := dashboardGeometry(o)
 			var body []string
-			for i := 0; i < g.height+3; i++ {
+			for i := 0; i < g.Height+3; i++ {
 				label := fmt.Sprintf("Row%02d", i)
 				body = append(body, label)
 				o.BodyTargets = append(o.BodyTargets, layout.Region{ID: label, Y: i, W: 5, H: 1})
 			}
 			o.Body = strings.Join(body, "\n")
 			for _, atEnd := range []bool{false, true} {
-				last, marker := g.height-1, "↓"
+				last, marker := g.Height-1, "↓"
 				if atEnd {
 					o.Scroll, last, marker = 10000, len(body)-1, "↑"
 				}
@@ -178,18 +181,18 @@ func TestSidebarExtendsToContentBottomAndShieldsMouseTargets(t *testing.T) {
 			for i := range rows {
 				rows[i] = strings.Repeat(".", o.Width)
 			}
-			drawSidebar(rows, o, !g.sidebar)
-			if strings.Contains(ansi.Strip(ansi.Cut(rows[o.Height-2], 0, min(sidebarWidth, o.Width))), ".") {
+			drawSidebar(rows, o, !g.Sidebar)
+			if strings.Contains(ansi.Strip(ansi.Cut(rows[o.Height-2], 0, min(frame.SidebarWidth, o.Width))), ".") {
 				t.Fatal("sidebar left the last content row uncovered")
 			}
 			if rows[o.Height-1] != strings.Repeat(".", o.Width) {
 				t.Fatal("sidebar painted over the footer")
 			}
-			if g.sidebar {
+			if g.Sidebar {
 				return
 			}
-			o.Body = strings.Repeat("underlay\n", g.height)
-			o.BodyTargets = []layout.Region{{ID: "underlay", Y: g.height - 1, W: 8, H: 1}}
+			o.Body = strings.Repeat("underlay\n", g.Height)
+			o.BodyTargets = []layout.Region{{ID: "underlay", Y: g.Height - 1, W: 8, H: 1}}
 			o.SidebarOpen = false
 			_, targets, _ := renderDashboard(o)
 			if !hasAction(targets, "underlay") {
@@ -212,7 +215,7 @@ func TestDashboardSidebarHasSevenCenteredContiguousItems(t *testing.T) {
 	screen, targets, _ := renderDashboard(o)
 	rows := strings.Split(screen, "\n")
 	previousY, previousHeight := -1, 0
-	for i, page := range navPages() {
+	for i, page := range prefs.StartPages() {
 		var hit layout.Region
 		for _, target := range targets {
 			if target.ID == "nav."+page {
@@ -250,7 +253,7 @@ func TestDashboardSidebarHasSevenCenteredContiguousItems(t *testing.T) {
 func sidebarText(screen string) string {
 	rows := strings.Split(screen, "\n")
 	for i := range rows {
-		rows[i] = ansi.Strip(ansi.Cut(rows[i], 0, sidebarWidth))
+		rows[i] = ansi.Strip(ansi.Cut(rows[i], 0, frame.SidebarWidth))
 	}
 	return strings.Join(rows[:len(rows)-1], "\n")
 }
@@ -263,7 +266,7 @@ func TestDashboardFooterUsesContextAndDoesNotKeepRefreshNotice(t *testing.T) {
 		t.Fatal("footer retained an idle refresh message or lost context")
 	}
 	o.Failure = "permission denied"
-	o.Notifications = []Notification{{ID: 1, Kind: "error", Message: o.Failure}}
+	o.Notifications = []notice.Item{{ID: 1, Kind: "error", Message: o.Failure}}
 	screen, _, _ = renderDashboard(o)
 	if !strings.Contains(ansi.Strip(screen), "Error") || !strings.Contains(ansi.Strip(screen), "permission denied") {
 		t.Fatal("necessary failure feedback was hidden")
@@ -387,11 +390,11 @@ func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
 	o.Scroll = 10000
 	value, regions, _ = renderDashboard(o)
 	g := dashboardGeometry(o)
-	scroll := max(0, total-g.height)
-	body := overviewFrame(o).Page(g.width)
+	scroll := max(0, total-g.Height)
+	body := overviewFrame(o).Page(g.Width)
 	scrolledAway := 0
 	for _, target := range body.Targets {
-		visible, ok := layout.Clip(target, 0, scroll, g.width, g.height)
+		visible, ok := layout.Clip(target, 0, scroll, g.Width, g.Height)
 		if hasAction(regions, target.ID) != ok {
 			t.Fatalf("scroll %d: action %s visibility disagrees with card geometry", scroll, target.ID)
 		}
@@ -399,8 +402,8 @@ func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
 			scrolledAway++
 			continue
 		}
-		visible.X += g.x
-		visible.Y += g.y - scroll
+		visible.X += g.X
+		visible.Y += g.Y - scroll
 		for _, region := range regions {
 			if region.ID == target.ID && region != visible {
 				t.Fatalf("scrolled action target misses its visible button: got %+v, want %+v", region, visible)
@@ -444,7 +447,7 @@ func TestSettingsOnlyOffersAvailableActions(t *testing.T) {
 			t.Errorf("missing %s", id)
 		}
 	}
-	for _, id := range []string{"runtime-settings", settingspage.AutostartID, "start", "restart"} {
+	for _, id := range []string{"runtime-settings", settings.AutostartID, "start", "restart"} {
 		if hasAction(regions, id) {
 			t.Errorf("uninstalled core offers %s", id)
 		}
@@ -454,7 +457,7 @@ func TestSettingsOnlyOffersAvailableActions(t *testing.T) {
 	o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 	o.Snapshot.Service.EnableState = "disabled"
 	_, regions, _ = renderDashboard(o)
-	for _, id := range []string{"install", "runtime-settings", settingspage.AutostartID, "restart"} {
+	for _, id := range []string{"install", "runtime-settings", settings.AutostartID, "restart"} {
 		if !hasAction(regions, id) {
 			t.Errorf("installed settings missing %s", id)
 		}
@@ -466,7 +469,7 @@ func TestBodyTargetTranslationAndClip(t *testing.T) {
 	_, regions, _ := renderDashboard(o)
 	g := dashboardGeometry(o)
 	for _, r := range regions {
-		if r.ID == "node.first" && (r.X != g.x+3 || r.Y != g.y) {
+		if r.ID == "node.first" && (r.X != g.X+3 || r.Y != g.Y) {
 			t.Fatal(r)
 		}
 	}
@@ -537,4 +540,8 @@ func TestShortCompactNavigationKeepsFocusedLastItemVisible(t *testing.T) {
 			check("nav.logs", "Logs")
 		})
 	}
+}
+
+func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notice.Overlay) {
+	return drawDashboardFrame(o, &dashboardFrame{})
 }

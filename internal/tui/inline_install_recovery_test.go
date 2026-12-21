@@ -12,12 +12,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -27,8 +28,8 @@ func startFailedInlineLookup(t *testing.T, b *fakeBackend, width int) Model {
 	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
 	m, query := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m, _ = update(m, inlineOperationMsg(t, query))
-	if m.wizard.failedKind != "install-check" || m.focus != "setup.resolve" {
-		t.Fatalf("initial check did not reach focused Retry: error=%q focus=%q", m.wizard.err, m.focus)
+	if m.wizard.FailedKind != "install-check" || m.focus != "setup.resolve" {
+		t.Fatalf("initial check did not reach focused Retry: error=%q focus=%q", m.wizard.Problem, m.focus)
 	}
 	return m
 }
@@ -96,7 +97,7 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 				previous = target
 			}
 			m, _ = click(m, findTarget(t, m, "setup.choose-file"))
-			if !m.wizard.localMode || !m.wizard.local.Focused() || m.focus != "setup.local" || m.wizard.err != "" {
+			if !m.wizard.LocalMode || !m.wizard.Local.Focused() || m.focus != "setup.local" || m.wizard.Problem != "" {
 				t.Fatal("Enter core path did not open a clean, focused executable path field")
 			}
 			m, _ = update(m, tea.PasteMsg{Content: "/tmp/mihomo"})
@@ -110,7 +111,7 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	var routes []string
 	b := &fakeBackend{
-		prefs: preferences.Values{Network: download.Config{Method: download.MethodDirect}},
+		prefs: prefs.Values{Network: download.Config{Method: download.MethodDirect}},
 		checkUpdate: func(_ context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 			routes = append(routes, cfg.Method)
 			if cfg.Method == download.MethodDirect {
@@ -128,20 +129,20 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 		}
 		m, _ = update(m, special(tea.KeyEnd))
 		m, _ = update(m, special(tea.KeyEnter))
-		if !m.wizard.networkOpen {
+		if !m.downloads.Open {
 			t.Fatal("Change download method did not open download settings")
 		}
 	}
 	openRoute()
 	m, _ = activateWizard(m, "method-proxy")
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.busy || m.wizard.networkOpen || m.wizard.failedKind != "install-check" {
+	if m.busy || m.downloads.Open || m.wizard.FailedKind != "install-check" {
 		t.Fatal("cancelling discarded the lookup failure or started another check")
 	}
 	openRoute()
 	m, cmd := activateWizard(m, "save-network")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.busy || m.wizard.networkOpen || m.wizard.failedKind != "install-check" {
+	if m.busy || m.downloads.Open || m.wizard.FailedKind != "install-check" {
 		t.Fatal("saving the original route should return to the failed check")
 	}
 	openRoute()
@@ -150,7 +151,7 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	m, _ = update(m, tea.PasteMsg{Content: "socks5://127.0.0.1:1080"})
 	m, cmd = activateWizard(m, "save-network")
 	m, cmd = update(m, inlineOperationMsg(t, cmd))
-	if m.busy || m.inlineVersionCtx == nil || m.wizard.networkOpen || m.wizard.installRequested {
+	if m.busy || m.inlineVersionCtx == nil || m.downloads.Open || m.wizard.InstallRequested {
 		t.Fatal("saving the new route did not start a read-only check")
 	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
@@ -220,7 +221,7 @@ func TestPendingInstallLookupShowsStatusAndKeepsLocalOptionAvailable(t *testing.
 	m, _ = update(m, special(tea.KeyEnd))
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, inlineVersionMsg{ctx: ctx, check: app.CoreUpdateCheck{LatestVersion: "late"}})
-	if m.busy || ctx.Err() == nil || m.wizard.updateCheck.LatestVersion != "" || !m.wizard.localMode || m.focus != "setup.local" {
+	if m.busy || ctx.Err() == nil || m.wizard.UpdateCheck.LatestVersion != "" || !m.wizard.LocalMode || m.focus != "setup.local" {
 		t.Fatal("selecting a local executable during lookup did not isolate and focus the path editor")
 	}
 	body, targets = m.inlineInstallBody(dashboardBodyWidth(m.dashboardOptions()))
@@ -250,7 +251,7 @@ func TestSpecificInstallVersionIsIndependentOfLatestLookup(t *testing.T) {
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, late)
-	if !m.wizard.specific || m.focus != "setup.version-input" || m.busy || m.wizard.err != "" {
+	if !m.wizard.Specific || m.focus != "setup.version-input" || m.busy || m.wizard.Problem != "" {
 		t.Fatal("selected tag inherited the latest version lookup")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "v1.19.33"})
@@ -258,13 +259,13 @@ func TestSpecificInstallVersionIsIndependentOfLatestLookup(t *testing.T) {
 		t.Fatal("tag installation still requires latest version discovery")
 	}
 	m, resolve := update(m, special(tea.KeyEnter))
-	if m.job != "resolve" || !m.wizard.installRequested {
+	if m.job != "resolve" || !m.wizard.InstallRequested {
 		t.Fatal("submitting a tag did not resolve that release")
 	}
 	m, _ = update(m, inlineOperationMsg(t, resolve))
 	m, _ = update(m, special(tea.KeyBackspace))
 	m, _ = update(m, key("4"))
-	if !m.inlineCanInstall() || m.wizard.failedKind != "" {
+	if !m.inlineCanInstall() || m.wizard.FailedKind != "" {
 		t.Fatal("editing the failed tag did not enable the new selection")
 	}
 	m, resolve = update(m, special(tea.KeyEnter))
@@ -323,22 +324,22 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 			}
 			m := ready(b)
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
-			m.wizard.localMode = tc.local
-			m.wizard.local.SetValue("/tmp/mihomo")
-			m.wizard.updateCheck.LatestVersion = r.Version
+			m.wizard.LocalMode = tc.local
+			m.wizard.Local.SetValue("/tmp/mihomo")
+			m.wizard.UpdateCheck.LatestVersion = r.Version
 			if tc.failed == "check" {
-				m.wizard.updateCheck.LatestVersion = ""
+				m.wizard.UpdateCheck.LatestVersion = ""
 			}
 			// Exercise explicit installation even when it needs version discovery.
 			cmd := m.requestInstall()
 			for m.busy {
 				m, cmd = update(m, inlineOperationMsg(t, cmd))
 			}
-			if m.wizard.err == "" {
+			if m.wizard.Problem == "" {
 				t.Fatal("expected the injected failure")
 			}
 			action := "setup.resolve"
-			if m.wizard.step == stepResult {
+			if m.wizard.Step == core.Result {
 				action = "setup.retry"
 			}
 			if tc.failed == "resolve" || tc.failed == "prepare" {
@@ -349,10 +350,10 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 			}
 			if tc.changeRoute {
 				m.inlineInstallActivate("setup.job-route")
-				m.wizard.draft = download.Config{Method: download.MethodProxy, ProxyURL: "http://localhost:3128"}
+				m.downloads.Draft = download.Config{Method: download.MethodProxy, ProxyURL: "http://localhost:3128"}
 				m, cmd = activateWizard(m, "save-network")
 				m, _ = update(m, inlineOperationMsg(t, cmd))
-				if m.busy || m.wizard.step != stepResult || m.wizard.failedKind != "install" {
+				if m.busy || m.wizard.Step != core.Result || m.wizard.FailedKind != "install" {
 					t.Fatal("saving the route forgot the failed step or began installation")
 				}
 			}
@@ -361,7 +362,7 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 				m, cmd = update(m, inlineOperationMsg(t, cmd))
 			}
 			if !slices.Equal(calls, tc.want) || m.completedInstall == nil {
-				t.Fatalf("calls %v, want %v; finished at %s", calls, tc.want, m.wizard.step)
+				t.Fatalf("calls %v, want %v; finished at %s", calls, tc.want, m.wizard.Step)
 			}
 		})
 	}
@@ -370,9 +371,9 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 func TestInstallRetryRechecksChangedPlanBeforeReplacement(t *testing.T) {
 	b := &fakeBackend{}
 	m := ready(b)
-	m.wizard.release = testRelease()
-	m.wizard.plan = app.InstallPlan{Release: m.wizard.release, Operation: "install"}
-	m.wizard.step, m.focus = stepInstalling, "content"
+	m.wizard.Release = testRelease()
+	m.wizard.Plan = app.InstallPlan{Release: m.wizard.Release, Operation: "install"}
+	m.wizard.Step, m.focus = core.Installing, "content"
 	updated := onboardingDefaultSnapshot()
 	b.prepare = func(_ context.Context, release release.Info, _ string, _ bool) (app.InstallPlan, error) {
 		if release != testRelease() {
@@ -381,13 +382,13 @@ func TestInstallRetryRechecksChangedPlanBeforeReplacement(t *testing.T) {
 		return app.InstallPlan{Release: release, ExistingVersion: updated.Version, Operation: "update"}, nil
 	}
 	m, _ = update(m, wizardMsg{id: m.id, kind: "install", snapshot: updated, hasSnapshot: true,
-		err: diagnostic.New("diagnostic.install.preflightChanged", "installation changed")})
+		err: diag.New("diagnostic.install.preflightChanged", "installation changed")})
 	cmd := m.inlineInstallActivate("setup.retry")
 	if m.job != "prepare" || !m.inlineInstallVisible() {
 		t.Fatalf("changed plan reused after retry: job %q", m.job)
 	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.busy || !m.inlineInstallVisible() || m.wizard.step != stepConfirm || m.focus != "setup.back" {
-		t.Fatalf("external installation lost its review: step %s, focus %q", m.wizard.step, m.focus)
+	if m.busy || !m.inlineInstallVisible() || m.wizard.Step != core.Confirm || m.focus != "setup.back" {
+		t.Fatalf("external installation lost its review: step %s, focus %q", m.wizard.Step, m.focus)
 	}
 }

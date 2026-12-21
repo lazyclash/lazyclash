@@ -37,11 +37,11 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 	second.Connections.Connections[0].Download += 500
 	m = acceptConnectionsSample(m, second)
 	m, _ = update(m, key("p"))
-	if !m.connections.capture.Paused() || m.connectionSnapshot() == nil || !m.runtime.active {
+	if !m.connections.Capture.Paused() || m.connectionSnapshot() == nil || !m.runtime.active {
 		t.Fatal("pause must freeze the connection view while leaving runtime monitoring active")
 	}
 	frozen := *m.connectionSnapshot()
-	frozenRates := m.connections.capture.DisplayRates().For("first")
+	frozenRates := m.connections.Capture.DisplayRates().For("first")
 	if !frozenRates.Valid {
 		t.Fatal("fixture did not establish a valid rate before pausing")
 	}
@@ -51,14 +51,14 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 	fresh.Connections.Connections[1].Upload += 200
 	fresh.Connections.Connections[1].Download += 900
 	m = acceptConnectionsSample(m, fresh)
-	if !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || m.connections.capture.DisplayRates().For("first") != frozenRates {
+	if !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || m.connections.Capture.DisplayRates().For("first") != frozenRates {
 		t.Fatal("a live update changed paused rows, counters or rates")
 	}
-	if len(m.runtime.snapshot.Connections.Connections) != 2 || m.connections.capture.LiveRate("first").Download != 900 {
+	if len(m.runtime.snapshot.Connections.Connections) != 2 || m.connections.Capture.LiveRate("first").Download != 900 {
 		t.Fatal("runtime observations stopped progressing behind the paused view")
 	}
 	m, _ = update(m, key("p"))
-	if m.connections.capture.Paused() || len(m.filteredConnections()) != 2 || m.connectionSnapshot().DownloadTotal != fresh.Connections.DownloadTotal {
+	if m.connections.Capture.Paused() || len(m.filteredConnections()) != 2 || m.connectionSnapshot().DownloadTotal != fresh.Connections.DownloadTotal {
 		t.Fatal("resume did not immediately show the latest runtime observation")
 	}
 }
@@ -68,13 +68,13 @@ func TestConnectionsPausedDisappearingTargetCannotCloseAnotherConnection(t *test
 	m := connectionsModel(t, &fakeBackend{closeConnection: func(context.Context, string, time.Time) error { closes++; return nil }})
 	m, _ = update(m, key("p"))
 	m, _ = update(m, key("x"))
-	if m.connections.confirming || m.connections.detail == nil || m.connections.detail.ID != "first" || m.focus != "conn.back" {
+	if m.connections.Confirming || m.connections.Detail == nil || m.connections.Detail.ID != "first" || m.focus != "conn.back" {
 		t.Fatal("paused active connection did not open its inspector with dismiss focused")
 	}
 	fresh := liveRuntime()
 	fresh.Connections.Connections = []controller.Connection{fixtureConnection("replacement", "replacement.example.invalid", 30)}
 	m = acceptConnectionsSample(m, fresh)
-	if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy || closes != 0 || m.connections.confirming || m.connections.detail.ID != "first" || m.detailActive() || hasAction(m.targets, "conn.close") {
+	if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy || closes != 0 || m.connections.Confirming || m.connections.Detail.ID != "first" || m.detailActive() || hasAction(m.targets, "conn.close") {
 		t.Fatal("a paused disappearing connection was closed or replaced by another live row")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
@@ -82,7 +82,7 @@ func TestConnectionsPausedDisappearingTargetCannotCloseAnotherConnection(t *test
 		t.Fatal("returning from details discarded the explicitly paused observation")
 	}
 	m, _ = update(m, key("p"))
-	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != "replacement" || m.connections.selected != "replacement" {
+	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != "replacement" || m.connections.Selected != "replacement" {
 		t.Fatal("resume did not repair the old frozen selection against live rows")
 	}
 }
@@ -111,7 +111,7 @@ func TestConnectionsUnavailableOrNewCoreDiscardsFrozenObservation(t *testing.T) 
 					t.Fatal("a new core identity resurrected an old paused observation")
 				}
 			}
-			if m.connections.capture.Paused() && m.connectionSnapshot() != nil {
+			if m.connections.Capture.Paused() && m.connectionSnapshot() != nil {
 				t.Fatal("the old core's paused snapshot survived a core identity transition")
 			}
 		})
@@ -134,7 +134,7 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 			advanced.Connections.Connections[0].Upload += 500
 			advanced.Connections.Connections[0].Download += 1000
 			m = acceptConnectionsSample(m, advanced)
-			if !m.connections.capture.Paused() || m.connectionSnapshot().UploadTotal != 1000 || m.connectionSnapshot().DownloadTotal != 2000 {
+			if !m.connections.Capture.Paused() || m.connectionSnapshot().UploadTotal != 1000 || m.connectionSnapshot().DownloadTotal != 2000 {
 				t.Fatal("ordinary live counter growth discarded or changed the frozen observation")
 			}
 			reset := advanced
@@ -146,10 +146,10 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 				reset.Connections.DownloadTotal = 5000
 			}
 			m = acceptConnectionsSample(m, reset)
-			if m.connections.capture.Paused() || m.connectionSnapshot().UploadTotal != reset.Connections.UploadTotal || m.connectionSnapshot().DownloadTotal != reset.Connections.DownloadTotal {
+			if m.connections.Capture.Paused() || m.connectionSnapshot().UploadTotal != reset.Connections.UploadTotal || m.connectionSnapshot().DownloadTotal != reset.Connections.DownloadTotal {
 				t.Fatal("counter reset above the frozen baseline failed to resume the latest live observation")
 			}
-			if m.connections.capture.LiveRate("first").Valid {
+			if m.connections.Capture.LiveRate("first").Valid {
 				t.Fatal("a counter reset retained a rate derived across different counter lifetimes")
 			}
 		})
@@ -161,7 +161,7 @@ func TestConnectionsSearchTabReachesToolbarWithoutLosingQuery(t *testing.T) {
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "one"})
 	m, _ = update(m, special(tea.KeyTab))
-	if m.connections.editing || m.connections.search.Value() != "one" || m.focus != "conn.clear" {
+	if m.connections.Editing || m.connections.Search.Value() != "one" || m.focus != "conn.clear" {
 		t.Fatalf("Tab from search must reach its adjacent Clear control, got %q", m.focus)
 	}
 	for _, id := range []string{"conn.case", "conn.word", "conn.regex", "conn.sort.destination"} {
@@ -170,7 +170,7 @@ func TestConnectionsSearchTabReachesToolbarWithoutLosingQuery(t *testing.T) {
 			t.Fatalf("matching options and first sortable column must follow search in reading order: want %s, got %q", id, m.focus)
 		}
 	}
-	if m.connections.search.Value() != "one" || len(m.filteredConnections()) != 1 {
+	if m.connections.Search.Value() != "one" || len(m.filteredConnections()) != 1 {
 		t.Fatal("cycling toolbar focus discarded the applied search")
 	}
 }
@@ -179,19 +179,19 @@ func TestConnectionsSortKeepsSelectedIDAndNeverInvokesServiceActions(t *testing.
 	controls := 0
 	m := connectionsModel(t, &fakeBackend{control: func(context.Context, string) error { controls++; return nil }})
 	m.runtime.snapshot.Connections.Connections[1].Download = 100000
-	selected := m.connections.selected
+	selected := m.connections.Selected
 	for range int(connections.ByRule) + 1 {
 		m, _ = update(m, key("s"))
-		if m.connections.selected != selected || !hasAction(m.targets, "connection."+selected) || m.busy || controls != 0 {
+		if m.connections.Selected != selected || !hasAction(m.targets, "connection."+selected) || m.busy || controls != 0 {
 			t.Fatal("sorting lost the selected connection or triggered a global service action")
 		}
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.connections.detail == nil {
+	if m.connections.Detail == nil {
 		t.Fatal("selected connection could not open after sorting")
 	}
 	m, _ = update(m, key("s"))
-	if m.busy || controls != 0 || m.connections.detail.ID != selected {
+	if m.busy || controls != 0 || m.connections.Detail.ID != selected {
 		t.Fatal("sort key on details fell through to the global Start service action")
 	}
 }
@@ -209,30 +209,30 @@ func TestConnectionsResponsiveRowsFixedToolbarAndResizeSelection(t *testing.T) {
 				connection.Rule, connection.RulePayload = "RuleSet", "github_domain"
 				m.runtime.snapshot.Connections.Connections = append(m.runtime.snapshot.Connections.Connections, connection)
 			}
-			m.connections.selected = "row-25"
+			m.connections.Selected = "row-25"
 			m.focus = "connection.row-25"
 			m.reconcileConnections()
 			for _, size := range [][2]int{{200, 45}, {160, 45}, {120, 32}, {80, 24}, {60, 20}, {40, 16}, {5, 2}, {160, 45}} {
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				assertCanvas(t, m.screen, size[0], size[1])
 				assertRegions(t, m.targets, size[0], size[1])
-				if m.connections.selected != "row-25" {
+				if m.connections.Selected != "row-25" {
 					// Very small terminals can temporarily park focus on the menu;
 					// their selected connection must still retain its identity.
-					t.Fatalf("resize to %v replaced the selected ID with %q", size, m.connections.selected)
+					t.Fatalf("resize to %v replaced the selected ID with %q", size, m.connections.Selected)
 				}
 				if size[0] >= 40 && size[1] >= 16 && !hasAction(m.targets, "connection.row-25") {
 					t.Fatalf("selected row left viewport after resize to %v", size)
 				}
 				g := dashboardGeometry(m.dashboardOptions())
-				_, targets := m.connectionsBody(g.width)
+				_, targets := m.connectionsBody(g.Width)
 				expectedHeight := 2
-				if g.width >= 85 {
+				if g.Width >= 85 {
 					expectedHeight = 1
 				}
 				for _, target := range targets {
 					if target.ID == "connection.row-25" && target.H != expectedHeight {
-						t.Fatalf("width %d row height = %d, want %d", g.width, target.H, expectedHeight)
+						t.Fatalf("width %d row height = %d, want %d", g.Width, target.H, expectedHeight)
 					}
 				}
 				if m.dashboardOptions().BodyTopRows == 0 {
@@ -261,26 +261,26 @@ func TestConnectionsHomeEndAndPagingSelectVisibleIDsAcrossLayouts(t *testing.T) 
 			for index := range 96 {
 				m.runtime.snapshot.Connections.Connections = append(m.runtime.snapshot.Connections.Connections, fixtureConnection(fmt.Sprintf("nav-%02d", index), fmt.Sprintf("nav-%02d.example.invalid", index), 96-index))
 			}
-			m.connections.selected, m.focus = "nav-00", "connection.nav-00"
+			m.connections.Selected, m.focus = "nav-00", "connection.nav-00"
 			m.reconcileConnections()
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			g := dashboardGeometry(m.dashboardOptions())
 			rowHeight := 1
-			if g.width < 85 {
+			if g.Width < 85 {
 				rowHeight = 2
 			}
-			page := max(1, g.height/rowHeight)
+			page := max(1, g.Height/rowHeight)
 			for _, step := range []struct {
 				key   rune
 				index int
 			}{{tea.KeyPgDown, page}, {tea.KeyEnd, 95}, {tea.KeyPgUp, 95 - page}, {tea.KeyHome, 0}, {tea.KeyPgUp, 0}, {tea.KeyEnd, 95}, {tea.KeyPgDown, 95}, {tea.KeyHome, 0}} {
 				m, _ = update(m, special(step.key))
 				id := fmt.Sprintf("nav-%02d", step.index)
-				if m.connections.selected != id || m.connections.selectedIndex != step.index || m.focus != "connection."+id {
-					t.Fatalf("%v at %v selected %q/index %d/focus %q, want %q", special(step.key).String(), size, m.connections.selected, m.connections.selectedIndex, m.focus, id)
+				if m.connections.Selected != id || m.connections.SelectedIndex != step.index || m.focus != "connection."+id {
+					t.Fatalf("%v at %v selected %q/index %d/focus %q, want %q", special(step.key).String(), size, m.connections.Selected, m.connections.SelectedIndex, m.focus, id)
 				}
 				hit := findTarget(t, m, "connection."+id)
-				if hit.H != rowHeight || hit.Y < g.y || hit.Y+hit.H > g.y+g.height {
+				if hit.H != rowHeight || hit.Y < g.Y || hit.Y+hit.H > g.Y+g.Height {
 					t.Fatalf("%v left selected row partly outside its viewport at %v: %+v", special(step.key).String(), size, hit)
 				}
 				assertCanvas(t, m.screen, size[0], size[1])
@@ -300,7 +300,7 @@ func TestConnectionsReturnAndSearchRevealSelectionAfterLiveInsertions(t *testing
 	fresh.Connections.Connections = append(fresh.Connections.Connections, fixtureConnection("first", "one.example.invalid", 1))
 	m = acceptConnectionsSample(m, fresh)
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.connections.selected != "first" || !hasAction(m.targets, "connection.first") {
+	if m.connections.Selected != "first" || !hasAction(m.targets, "connection.first") {
 		t.Fatal("returning from details hid the selected ID after live insertions")
 	}
 	m, _ = update(m, key("/"))

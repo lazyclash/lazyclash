@@ -7,18 +7,16 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
-
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 // DefaultService is overridden at link time only by the competing system instance in scope tests.
@@ -62,14 +60,14 @@ func New(home, name string) (*App, error) {
 	if name == "" {
 		name = DefaultService
 	}
-	if !regexp.MustCompile(`^lazyclash-[A-Za-z0-9-]+$`).MatchString(name) {
-		return nil, diagnostic.New("diagnostic.app.serviceName", "invalid lazyclash service name")
+	if !service.ValidName(name) {
+		return nil, diag.New("diagnostic.app.serviceName", "invalid lazyclash service name")
 	}
 	root, err := store.HomeForService(home, name)
 	if err != nil {
 		return nil, err
 	}
-	settingsDir, err := preferences.Directory(home, root)
+	settingsDir, err := prefs.Directory(home, root)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +88,7 @@ func New(home, name string) (*App, error) {
 // remains authoritative while its bus, service or current generation is down.
 func selectCoreManager(home, name string) (Services, error) {
 	if runtime.GOOS != "linux" {
-		return nil, diagnostic.New("diagnostic.service.platform", "core management requires Linux")
+		return nil, diag.New("diagnostic.service.platform", "core management requires Linux")
 	}
 	installation := filepath.Join(home, "installation")
 	backend, err := coreManagerName(installation, "/run/systemd/system")
@@ -107,7 +105,7 @@ func managerForBackend(home, name, backend string) (Services, error) {
 	if backend != service.SystemdBackend {
 		return nil, errors.New("unknown core manager")
 	}
-	s, err := service.New(name)
+	s, err := service.NewSystemd(name)
 	if err != nil {
 		return nil, err
 	}

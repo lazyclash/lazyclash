@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type lingerTestBackend struct {
@@ -39,7 +39,7 @@ func lingerModel(t *testing.T) (Model, *lingerTestBackend) {
 	m := ready(b.fakeBackend)
 	directionCleanup(t, &m)
 	m.backend = b
-	m.page, m.focus, m.width, m.height = "settings", settingspage.AutostartID, 160, 45
+	m.page, m.focus, m.width, m.height = "settings", settings.AutostartID, 160, 45
 	m.layout()
 	return m, b
 }
@@ -47,12 +47,12 @@ func lingerModel(t *testing.T) (Model, *lingerTestBackend) {
 func TestLingerConfirmationCancellation(t *testing.T) {
 	m, b := lingerModel(t)
 	for _, cancel := range []tea.KeyPressMsg{special(tea.KeyEnter), special(tea.KeyEscape)} {
-		m, _ = click(m, findTarget(t, m, settingspage.AutostartID))
+		m, _ = click(m, findTarget(t, m, settings.AutostartID))
 		if m.form != lingerForm || m.lingerFocus != "linger.cancel" || m.busy || !strings.Contains(ansi.Strip(m.screen), "after logout") {
 			t.Fatalf("missing account confirmation: %s", ansi.Strip(m.screen))
 		}
 		m, _ = update(m, cancel)
-		if m.form != "" || m.busy || m.focus != settingspage.AutostartID || m.snapshot.Service.Enabled || b.prepared+b.saves != 0 {
+		if m.form != "" || m.busy || m.focus != settings.AutostartID || m.snapshot.Service.Enabled || b.prepared+b.saves != 0 {
 			t.Fatal("cancel did not preserve switch and focus")
 		}
 	}
@@ -87,10 +87,10 @@ func TestLingerConfirmationAuthorization(t *testing.T) {
 		}
 		m, cmd = update(m, reply)
 		m = finishProfileJob(t, m, cmd)
-		if m.busy || b.prepared != 1 || m.snapshot.Service.Enabled == denied || m.focus != settingspage.AutostartID {
+		if m.busy || b.prepared != 1 || m.snapshot.Service.Enabled == denied || m.focus != settings.AutostartID {
 			t.Fatalf("denied=%v state=%+v focus=%s", denied, m.snapshot.Service, m.focus)
 		}
-		for _, item := range m.notification.items {
+		for _, item := range m.notification.Items {
 			if item.Kind == "working" {
 				t.Errorf("authorization notification outlived its job: %q", item.Message)
 			}

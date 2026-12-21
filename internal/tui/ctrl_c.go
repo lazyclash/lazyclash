@@ -7,7 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -154,65 +155,28 @@ func (m *Model) ctrlCHasDraft() bool {
 		e := &m.websiteEditor
 		return e.address.Value() != e.original.URL || e.name.Value() != e.original.Name
 	}
-	if p := &m.ports; p.open {
-		if p.parent != nil && m.ctrlCPortsDraft(p.parent) {
+	if p := &m.network; p.Open {
+		if p.Parent != nil && p.Parent.Changed() {
 			return true
 		}
-		if !p.applied && m.ctrlCPortsDraft(p) {
+		if !p.Applied && p.Changed() {
 			return true
 		}
 	}
 	if id := m.settings.Number.ID; id != "" {
-		_, value, _ := settingspage.NumberSetting(id, m.snapshot.CoreSettings)
+		_, value, _ := settings.NumberSetting(id, m.snapshot.CoreSettings)
 		return m.settings.Number.Input.Value() != value
 	}
 	w := &m.wizard
-	if w.networkOpen || w.inline && m.inlineInstallVisible() {
-		if m.inlineRouteChanged() {
+	if m.downloads.Open || w.Inline && m.inlineInstallVisible() {
+		if m.downloads.Changed() {
 			return true
 		}
 	}
-	if (w.open || w.inline && m.inlineInstallVisible()) && w.step == stepVersion {
-		if w.localMode && w.local.Value() != "" || w.specific && w.version.Value() != "" {
+	if (w.Open || w.Inline && m.inlineInstallVisible()) && w.Step == core.Source {
+		if w.LocalMode && w.Local.Value() != "" || w.Specific && w.Version.Value() != "" {
 			return true
 		}
 	}
 	return m.page == "profiles" && m.profilesUI.URL.Value() != ""
-}
-
-func (m *Model) ctrlCPortsDraft(p *portsState) bool {
-	switch p.kind {
-	case "terminal":
-		return p.terminal.changed(p.current.MixedPort)
-	case "bypass":
-		values, _, err := p.bypassValues()
-		return err != nil || values != p.bypassOriginal
-	case "tun":
-		return p.tun.changed()
-	case "auth":
-		prefixes, err := m.proxyAuthPrefixes()
-		return err != nil || m.proxyAuthChanged(prefixes)
-	case "lan":
-		address := p.access.inputs[bindAddressID]
-		return address != nil && (address.Value() != p.current.ConfiguredBindAddress() || p.access.allowLAN != p.current.AllowLAN)
-	case "rules":
-		allowed, denied := p.textarea(allowedNetworksID), p.textarea(deniedNetworksID)
-		return allowed != nil && allowed.Value() != p.current.LANAllowedIPs ||
-			denied != nil && denied.Value() != p.current.LANDisallowedIPs
-	case "proxy", "control":
-		values := accessValues(p.current)
-		values["ports.secret"] = p.access.savedSecret
-		for id, field := range p.access.inputs {
-			if field.Value() != values[id] {
-				return true
-			}
-		}
-		if p.kind == "proxy" {
-			return p.access.inputs != nil && p.mixed.Value() != optionalPort(p.current.MixedPort)
-		}
-		origins := p.textarea("ports.origins")
-		return origins != nil && (origins.Value() != p.current.AllowedOrigins || p.access.private != p.current.AllowPrivateNetwork ||
-			p.access.controlEnabled != p.current.ExternalControlEnabled())
-	}
-	return false
 }

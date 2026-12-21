@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
@@ -16,7 +16,7 @@ func mergeCustomizationDocuments(current profile.Customization, draft ProfileCus
 	result := current
 	touched := draft.documentEdits
 	if draft.YAMLKind != "" && draft.YAMLKind != "rules" && draft.YAMLKind != "proxies" && draft.YAMLKind != "groups" {
-		return current, touched, diagnostic.New("diagnostic.edits.encoding", "invalid configuration edits: expected one YAML mapping with known fields and unique keys")
+		return current, touched, diag.New("diagnostic.edits.encoding", "invalid configuration edits: expected one YAML mapping with known fields and unique keys")
 	}
 	if draft.YAMLKind == "rules" {
 		touched |= 1

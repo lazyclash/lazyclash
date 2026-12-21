@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestDashboardFrameSeparatesKeyboardAndPaintedRegions(t *testing.T) {
@@ -28,12 +28,12 @@ func TestDashboardFrameSeparatesKeyboardAndPaintedRegions(t *testing.T) {
 			if !hasAction(stops, m.focus) {
 				t.Fatalf("missing keyboard focus %q", m.focus)
 			}
-			if page == "settings" && (hasAction(stops, settingspage.Network.ID()) || !hasAction(stops, settingspage.Access.ID())) {
+			if page == "settings" && (hasAction(stops, settings.Network.ID()) || !hasAction(stops, settings.Access.ID())) {
 				t.Fatal("only the active tab should be a keyboard stop")
 			}
 			clear(stops) // Traversal may reorder or filter the keyboard slice.
 			_, hits, _, _ := drawDashboardFrame(o, &frame)
-			if page == "settings" && !hasAction(hits, settingspage.Network.ID()) {
+			if page == "settings" && !hasAction(hits, settings.Network.ID()) {
 				t.Fatal("inactive settings tab is no longer clickable")
 			}
 			if page == "overview" && (hasAction(hits, m.focus) || !hasAction(hits, "core.manage")) {
@@ -63,7 +63,7 @@ func TestDashboardFrameRefreshesAfterFocusRepairAndTabChange(t *testing.T) {
 		t.Fatal("focus repair painted the previous focus")
 	}
 
-	m.settings.Tab = settingspage.Network
+	m.settings.Tab = settings.Network
 	m.renderLayout()
 	if hasAction(m.targets, "runtime-settings") || !hasAction(m.targets, "settings.dnsOverride") {
 		t.Fatal("render with unchanged focus retained the previous tab's controls")

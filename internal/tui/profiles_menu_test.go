@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func profileMenuRightClick(t *testing.T, m Model, target string) Model {
@@ -138,10 +138,10 @@ func TestProfileMenuActionsCarryIconKeys(t *testing.T) {
 		icons[item.ID] = item.Icon
 	}
 	for id, icon := range map[string]string{
-		"apply": components.IconCheck, "validate": components.IconTest,
-		"edit-config": components.IconConfig, "edit-config-external": components.IconExternal,
-		"customize": components.IconTune, "refresh": components.IconRefresh,
-		"settings": components.IconAdjust, "delete": components.IconClose,
+		"apply": widget.IconCheck, "validate": widget.IconTest,
+		"edit-config": widget.IconConfig, "edit-config-external": widget.IconExternal,
+		"customize": widget.IconTune, "refresh": widget.IconRefresh,
+		"settings": widget.IconAdjust, "delete": widget.IconClose,
 	} {
 		if icons[id] != icon {
 			t.Fatalf("profile action %q has icon %q, want %q", id, icons[id], icon)
@@ -258,9 +258,9 @@ func TestProfileMenuCannotOpenBehindDialogsOrWhileBusy(t *testing.T) {
 			case "form":
 				m.openForm()
 			case "ports":
-				m.ports.open = true
+				m.network.Open = true
 			case "wizard":
-				m.wizard.open = true
+				m.wizard.Open = true
 			case "sidebar":
 				m.sidebarOpen = true
 			}
@@ -275,10 +275,10 @@ func TestProfileMenuCannotOpenBehindDialogsOrWhileBusy(t *testing.T) {
 func TestProfileMenuUsesUncoveredCardCellsWithoutClickingThroughToast(t *testing.T) {
 	m, b := profileClickModel(t, true, true, false, false)
 	publishNotice(&m, "profile.refresh", "error", "Subscription update failed")
-	if len(m.notification.overlays) != 1 {
+	if len(m.notification.Overlays) != 1 {
 		t.Fatal("expected one visible notification")
 	}
-	toast := m.notification.overlays[0].Bounds
+	toast := m.notification.Overlays[0].Bounds
 	var card layout.Region
 	for _, region := range m.profileMenuCardRegions() {
 		if region.ID == "profile.0" {

@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
@@ -392,7 +392,7 @@ func TestAdditionalHTTPSubscriptionValidatesAndRetriesItsSavedSnapshot(t *testin
 	a.Validate = func(ctx context.Context, bin, config, data string) error {
 		validations++
 		if reject && strings.Contains(string(read(t, config)), "reject-engine") {
-			return diagnostic.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", 1)
+			return diag.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", 1)
 		}
 		return ctx.Err()
 	}

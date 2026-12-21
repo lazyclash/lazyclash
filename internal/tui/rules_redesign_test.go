@@ -8,13 +8,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesFilterModesPreserveOrderAndUnicodeWords(t *testing.T) {
-	rules := []controller.Rule{
+	entries := []controller.Rule{
 		{Index: 8, Type: "DomainSuffix", Payload: "Alpha.example", Proxy: "PROXY", Size: -1},
 		{Index: 2, Type: "Domain", Payload: "alpha.example", Proxy: "DIRECT", Size: -1},
 		{Index: 6, Type: "Domain", Payload: "alphabet.example", Proxy: "REJECT", Size: -1},
@@ -49,7 +49,7 @@ func TestRulesFilterModesPreserveOrderAndUnicodeWords(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m := rulesModel(t, &fakeBackend{})
-			m.rules.Snapshot.Rules = rules
+			m.rules.Snapshot.Rules = entries
 			m.rules.Search.SetValue(test.query)
 			m.rules.CaseSensitive, m.rules.WholeWord, m.rules.Regex = test.matchCase, test.word, test.regular
 			var got []int
@@ -78,7 +78,7 @@ func TestRulesInvalidRegexRecoversWhileEditing(t *testing.T) {
 			}
 			if !hasAction(m.targets, "rules.empty.clear") {
 				g := dashboardGeometry(m.dashboardOptions())
-				m, _ = update(m, tea.MouseWheelMsg{X: g.x, Y: g.y + g.height - 1, Button: tea.MouseWheelDown})
+				m, _ = update(m, tea.MouseWheelMsg{X: g.X, Y: g.Y + g.Height - 1, Button: tea.MouseWheelDown})
 			}
 			if !hasAction(m.targets, "rules.empty.clear") {
 				t.Fatalf("clear search is unreachable below the error:\n%s", ansi.Strip(m.screen))
@@ -153,7 +153,7 @@ func TestRulesFixedToolbarRetainsScrollDuringTabNavigation(t *testing.T) {
 			}
 			scroll := m.scroll
 			navigation := "menu"
-			if dashboardGeometry(m.dashboardOptions()).sidebar {
+			if dashboardGeometry(m.dashboardOptions()).Sidebar {
 				navigation = "nav.rules"
 			}
 			for _, id := range []string{"rules.regex", "rules.word", "rules.case", "rules.search", navigation} {
@@ -184,11 +184,11 @@ func TestRulesBothRowLinesSelectWithoutExpanding(t *testing.T) {
 				t.Fatalf("rule should occupy two interactive lines: %+v", target)
 			}
 			m, _ = update(m, tea.MouseClickMsg{X: target.X + target.W/2, Y: target.Y + row, Button: tea.MouseLeft})
-			if m.rules.Expanded != "" || m.focus != "rule.1" || m.rules.Selected != rulepage.Identity(m.rules.Snapshot.Rules[1]) || !hasAction(m.targets, "rules.search") {
+			if m.rules.Expanded != "" || m.focus != "rule.1" || m.rules.Selected != rules.Identity(m.rules.Snapshot.Rules[1]) || !hasAction(m.targets, "rules.search") {
 				t.Fatal("rule click did not keep the selected rule in the list")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.rules.Expanded != rulepage.Identity(m.rules.Snapshot.Rules[1]) || !hasAction(m.targets, "rules.search") || m.focus != "rule.1" || hasAction(m.targets, "rules.back") {
+			if m.rules.Expanded != rules.Identity(m.rules.Snapshot.Rules[1]) || !hasAction(m.targets, "rules.search") || m.focus != "rule.1" || hasAction(m.targets, "rules.back") {
 				t.Fatal("Enter did not expand the selected rule in place")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -235,7 +235,7 @@ func TestRulesClickPreservesFilterAndScrolledPosition(t *testing.T) {
 		t.Fatal("click changed the filter or requested fresh data")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.Expanded != rulepage.Identity(m.rules.Snapshot.Rules[15]) {
+	if m.rules.Expanded != rules.Identity(m.rules.Snapshot.Rules[15]) {
 		t.Fatal("Enter did not inspect the clicked rule")
 	}
 	m, _ = update(m, special(tea.KeyEscape))

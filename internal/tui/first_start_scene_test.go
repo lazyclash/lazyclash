@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func firstStartScene(t *testing.T) (Model, *coreToggleTestBackend) {
@@ -38,7 +39,7 @@ func firstStartScene(t *testing.T) (Model, *coreToggleTestBackend) {
 func TestFirstStartSceneFollowsConfirmedRunAndSettles(t *testing.T) {
 	m, _ := firstStartScene(t)
 	defer func() { m.stopRuntime() }()
-	m.completedInstall = &wizardState{step: stepResult, result: app.InstallResult{InstalledVersion: "v1.19.33"}}
+	m.completedInstall = &core.Model{Step: core.Result, Result: app.InstallResult{InstalledVersion: "v1.19.33"}}
 	m.focus = "setup.start"
 	m.layout()
 	m, cmd := update(m, special(tea.KeyEnter))
@@ -144,12 +145,12 @@ func TestFirstStartSceneRespectsPortConfirmationAndInput(t *testing.T) {
 	}
 	cmd := m.setCoreRunning(true)
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.scene.waking || !m.ports.open || m.ports.focus != "ports.cancel" {
+	if m.scene.waking || !m.network.Open || m.network.Focus != "ports.cancel" {
 		t.Fatal("port conflict was treated as success")
 	}
 	m, cmd = click(m, findTarget(t, m, "ports.start"))
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if !m.scene.waking || m.ports.open {
+	if !m.scene.waking || m.network.Open {
 		t.Fatal("confirmed port retry did not wake the cat")
 	}
 	tick := installSceneTick(m.scene.generation)

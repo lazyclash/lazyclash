@@ -72,7 +72,7 @@ func TestHostTUNRequiresExplicitConfirmationAndRefreshesObservedState(t *testing
 		t.Fatal("TUN disable did not observe its saved state")
 	}
 	m.syncNotification()
-	if item := m.notification.items[len(m.notification.items)-1]; item.Silent || item.Message != m.tr("tun.savedForStart") {
+	if item := m.notification.Items[len(m.notification.Items)-1]; item.Silent || item.Message != m.tr("tun.savedForStart") {
 		t.Fatalf("next-start feedback was missing: %+v", item)
 	}
 }
@@ -247,14 +247,14 @@ func TestHostTUNRunningDisableConfirmsImpactFromBothEntrypoints(t *testing.T) {
 				if !m.busy || calls != 0 || !m.snapshot.TUN {
 					t.Fatal("disable must run asynchronously")
 				}
-				m.notification.items[0].showAfter = time.Time{}
+				m.notification.Items[0].ShowAfter = time.Time{}
 				m.layout()
 				m, _ = update(m, inlineOperationMsg(t, cmd))
 				if calls != 1 || m.busy || m.snapshot.TUN {
 					t.Fatalf("expected one disable, got %d writes, saved=%v", calls, m.snapshot.TUN)
 				}
-				item := m.notification.items[0]
-				if item.Silent || item.Message != m.tr("tun.disabled") || item.remaining != 3*time.Second {
+				item := m.notification.Items[0]
+				if item.Silent || item.Message != m.tr("tun.disabled") || item.Remaining != 3*time.Second {
 					t.Fatalf("slow disable lost its result: %+v", item)
 				}
 			})
@@ -288,19 +288,19 @@ func TestHostTUNMismatchOpensDetailsInsteadOfReversingPolicy(t *testing.T) {
 				m, _ = update(m, key("enter"))
 			}
 			doc, _, _ := m.networkTUNDocument(90)
-			if !m.ports.open || m.ports.kind != "tun" || m.ports.tun.enabled != saved || m.busy || m.form != "" ||
-				!strings.Contains(ansi.Strip(strings.Join(doc.lines, " ")), m.tr("diagnostic.snapshot.tunMismatch")) {
+			if !m.network.Open || m.network.Kind != "tun" || m.network.TUN.Enabled != saved || m.busy || m.form != "" ||
+				!strings.Contains(ansi.Strip(strings.Join(doc.Lines, " ")), m.tr("diagnostic.snapshot.tunMismatch")) {
 				t.Fatalf("mismatch did not open TUN details for saved=%v mouse=%v:\n%s", saved, viaMouse, ansi.Strip(m.screen))
 			}
 			m, _ = update(m, key("esc"))
-			if m.ports.open || m.focus != "network.tunDetails" || m.snapshot.TUN != saved {
+			if m.network.Open || m.focus != "network.tunDetails" || m.snapshot.TUN != saved {
 				t.Fatal("closing details changed saved policy or lost focus")
 			}
 		}
 		m, _ = update(m, key("esc"))
 		m.snapshot.TUNActual = nil
 		m.syncNetworkActionFocus()
-		if m.focus != "network.configure" || m.activate("tun.details") != nil || m.ports.open {
+		if m.focus != "network.configure" || m.activate("tun.details") != nil || m.network.Open {
 			t.Fatal("stale mismatch action remained after observation was lost")
 		}
 	}
@@ -315,7 +315,7 @@ func TestHostTUNRechecksObservedMismatchDuringDisable(t *testing.T) {
 	m.width, m.height, m.focus = 120, 32, "tun.toggle"
 	m.activate("tun.toggle")
 	m.snapshot.TUNActual = new(false)
-	if cmd := m.tunConfirmationAction("tun.confirm"); cmd != nil || !m.ports.open || m.ports.kind != "tun" || m.busy {
+	if cmd := m.tunConfirmationAction("tun.confirm"); cmd != nil || !m.network.Open || m.network.Kind != "tun" || m.busy {
 		t.Fatal("a new mismatch should open details instead of accepting an old toggle")
 	}
 }
@@ -394,7 +394,7 @@ func TestUserTUNGrantCancellationAndRevalidation(t *testing.T) {
 			}}
 			open := func() {
 				if outcome == "revoked" {
-					m.openNetworkConfig("tun")
+					m.openNetwork("tun")
 					m.networkTUNActivate("tun.revoke")
 				} else {
 					m.tunAction(true)
@@ -424,12 +424,12 @@ func TestUserTUNGrantCancellationAndRevalidation(t *testing.T) {
 			if !m.busy || requests != 0 || calls != 0 {
 				t.Fatal("authorization ran inline")
 			}
-			progress := m.notification.items[0]
-			m.notification.items[0].showAfter = time.Time{}
+			progress := m.notification.Items[0]
+			m.notification.Items[0].ShowAfter = time.Time{}
 			m.layout()
 			defer func() {
-				if len(m.notification.items) != 1 {
-					t.Fatalf("expected one TUN notification, got %+v", m.notification.items)
+				if len(m.notification.Items) != 1 {
+					t.Fatalf("expected one TUN notification, got %+v", m.notification.Items)
 				}
 				item := noticeByID(t, m, progress.ID)
 				if item.Kind == "working" || item.Message == m.tr("tun.authorizing") || item.Operation != progress.Operation {
@@ -445,7 +445,7 @@ func TestUserTUNGrantCancellationAndRevalidation(t *testing.T) {
 					}
 					return
 				}
-				if len(m.notification.items) != 1 || noticeByID(t, m, progress.ID).Message != m.tr("tun.applying") {
+				if len(m.notification.Items) != 1 || noticeByID(t, m, progress.ID).Message != m.tr("tun.applying") {
 					t.Fatal("applying TUN did not replace the authorization prompt")
 				}
 			}
@@ -454,14 +454,14 @@ func TestUserTUNGrantCancellationAndRevalidation(t *testing.T) {
 			if m.busy || calls > 1 || (calls == 1) != want || m.snapshot.TUN != want || (requests == 0) != (outcome == "already authorized") {
 				t.Fatalf("unexpected TUN transition: calls=%d requests=%d busy=%v failure=%q", calls, requests, m.busy, m.failure)
 			}
-			if item := noticeByID(t, m, progress.ID); want && (item.Silent || item.Message != m.tr("tun.enabled") || item.remaining != 3*time.Second) {
+			if item := noticeByID(t, m, progress.ID); want && (item.Silent || item.Message != m.tr("tun.enabled") || item.Remaining != 3*time.Second) {
 				t.Fatalf("slow enable lost its result: %+v", item)
 			}
 			if outcome == "revoked" {
-				if m.snapshot.Capabilities.TUNAuthorized || len(m.notification.items) == 0 {
+				if m.snapshot.Capabilities.TUNAuthorized || len(m.notification.Items) == 0 {
 					t.Fatal("revocation was not refreshed")
 				}
-				if item := m.notification.items[len(m.notification.items)-1]; item.Silent || item.Message != m.tr("tun.revoked") {
+				if item := m.notification.Items[len(m.notification.Items)-1]; item.Silent || item.Message != m.tr("tun.revoked") {
 					t.Fatal("revocation did not provide visible feedback after returning from sudo")
 				}
 			}

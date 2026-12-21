@@ -106,3 +106,11 @@ func TestAPIDisablesEnvironmentProxy(t *testing.T) {
 		t.Fatal("API followed configured HTTP proxy")
 	}
 }
+
+func (c Client) Select(ctx context.Context, group, node string) error {
+	prepared, err := c.PrepareSelection(ctx, group, node)
+	if err != nil {
+		return err
+	}
+	return prepared.Apply(ctx)
+}

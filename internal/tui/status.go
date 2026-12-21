@@ -11,7 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type coreStatusMsg struct {
@@ -159,8 +159,8 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	view := m.proxyFrame().ObserveDirectory(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, obsolete && m.snapshotStale
 	if m.settings.Number.ID != "" {
-		if _, _, editable := settingspage.NumberSetting(m.settings.Number.ID, snapshot.CoreSettings); !editable || !snapshot.Installed {
-			m.settings.Number = settingspage.NumberEditor{}
+		if _, _, editable := settings.NumberSetting(m.settings.Number.ID, snapshot.CoreSettings); !editable || !snapshot.Installed {
+			m.settings.Number = settings.NumberEditor{}
 		}
 	}
 	if view != nil {

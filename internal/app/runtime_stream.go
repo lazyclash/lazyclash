@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -78,7 +78,7 @@ func runtimeRetryDelay(attempt int) time.Duration {
 // Cancelling ctx releases readers, reconnect delays and the service watcher.
 func (a *App) StreamRuntime(ctx context.Context, emit func(RuntimeEvent)) error {
 	if emit == nil {
-		return diagnostic.New("diagnostic.runtime.consumer", "a runtime consumer is required")
+		return diag.New("diagnostic.runtime.consumer", "a runtime consumer is required")
 	}
 	updates := make(chan RuntimeEvent, 64)
 	watchCtx, stopWatcher := context.WithCancel(ctx)
@@ -191,7 +191,7 @@ func (a *App) rememberRuntimeStarted(ctx context.Context, expected runtimeIdenti
 			return err
 		}
 		if current.State != "ready" || identity != expected {
-			return diagnostic.New("diagnostic.runtime.changed", "Core changed while observing runtime; reconnecting")
+			return diag.New("diagnostic.runtime.changed", "Core changed while observing runtime; reconnecting")
 		}
 		return a.markHasRunLocked(ctx)
 	})

@@ -18,11 +18,12 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/localproxy"
+	"gopkg.in/yaml.v3"
+
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/proxy"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
-	"gopkg.in/yaml.v3"
 )
 
 func serveConfigReadback(a *App, body string) {
@@ -758,8 +759,8 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 	// A separate rules editor can commit while this port draft is open.
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CURRENT_DESKTOP", "")
-	rules := localproxy.BypassRules{CommonBypass: "office.test", TerminalBypass: "build.test", SystemBypass: "desktop.test"}
-	if err := a.SaveBypassRules(ctx, localproxy.BypassRules{}, rules); err != nil {
+	rules := proxy.BypassRules{CommonBypass: "office.test", TerminalBypass: "build.test", SystemBypass: "desktop.test"}
+	if err := a.SaveBypassRules(ctx, proxy.BypassRules{}, rules); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{}, original); err == nil {
@@ -817,4 +818,8 @@ func TestTerminalDefaultOnlyPreservesGenerationAndService(t *testing.T) {
 	if err != nil || readErr != nil || !res.Changed || prefs.TerminalDefault || before != after || len(svc.actions) != 0 {
 		t.Fatal("default-only save failed or modified runtime", res, err, readErr)
 	}
+}
+
+func (a *App) PrepareRuntimeSettings(ctx context.Context, proposed RuntimeSettings) (RuntimeSettingsPlan, error) {
+	return a.prepareRuntimeSettings(ctx, nil, proposed, nil)
 }

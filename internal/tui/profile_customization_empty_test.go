@@ -9,7 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestWorkspaceEmptyDetailsCenterBetweenTitleAndFooter(t *testing.T) {
@@ -34,9 +35,9 @@ func TestWorkspaceEmptyDetailsCenterBetweenTitleAndFooter(t *testing.T) {
 						m = acceptCustomizationFixture(t, m, m.openGlobalOverride())
 					} else {
 						m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-						m, _ = click(m, findTarget(t, m, customizationAction(pane.item)))
+						m, _ = click(m, findTarget(t, m, overrides.RowID(pane.item)))
 					}
-					x, end := components.DialogPadding, width-components.DialogPadding
+					x, end := widget.DialogPadding, width-widget.DialogPadding
 					body := 3 // Below dialog title and divider; 24 rows isn't floating.
 					wide := m.customizationWide() && !isGlobal
 					if wide {
@@ -93,7 +94,7 @@ func TestWorkspaceEmptyLocalKeepsCreateAndCloseInShortTerminal(t *testing.T) {
 	m.locale = i18n.New(i18n.English)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-	m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
 	focusCustomizationByTab(t, &m, customOverrideEdit)
 	for _, height := range []int{9, 8} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: height})

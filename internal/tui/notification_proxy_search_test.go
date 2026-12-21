@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -15,7 +16,7 @@ func TestNotificationLeavesProxySearchVisible(t *testing.T) {
 			m, _ := proxiesModel(t, size[0], size[1])
 			m, _ = update(m, key("/"))
 			search := findTarget(t, m, "proxies.search")
-			m.notification.items = []Notification{{ID: 1, Page: "proxies", Kind: "error", Message: strings.Repeat("Proxy test failed. ", 8)}}
+			m.notification.Items = []notice.Item{{ID: 1, Page: "proxies", Kind: "error", Message: strings.Repeat("Proxy test failed. ", 8)}}
 			o := m.navigationOptions()
 			o.Scroll = m.scroll
 			m.populatePageBody(&o)
@@ -24,7 +25,7 @@ func TestNotificationLeavesProxySearchVisible(t *testing.T) {
 				t.Fatalf("proxy search lost notification protection: got %+v, want %+v", inputs, search)
 			}
 			for _, operation := range []string{"proxy.test", "mode.direct"} {
-				m.notification.items[0].Key = operation
+				m.notification.Items[0].Key = operation
 				layers := notificationLayout(o)
 				if len(layers) == 0 {
 					t.Fatal("failure lost its notification entry point")

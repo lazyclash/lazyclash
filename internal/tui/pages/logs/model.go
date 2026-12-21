@@ -9,9 +9,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -42,7 +42,7 @@ type Model struct {
 }
 
 func New(locale i18n.Localizer) Model {
-	return Model{search: components.NewSearchInput(locale.T("logs.placeholder"), 256, theme.Background)}
+	return Model{search: widget.NewSearchInput(locale.T("logs.placeholder"), 256, theme.Background)}
 }
 
 func (s *Model) SetLocale(locale i18n.Localizer) {

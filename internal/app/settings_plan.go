@@ -6,7 +6,7 @@ import (
 	"net"
 	"slices"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -21,10 +21,6 @@ func (p RuntimeSettingsPlan) replacementSecret() string {
 func runtimeSettingsSeal(plan RuntimeSettingsPlan) string {
 	raw, _ := json.Marshal(plan)
 	return digest(append(raw, []byte(plan.guard+digest([]byte(plan.replacementSecret())))...))
-}
-
-func (a *App) PrepareRuntimeSettings(ctx context.Context, proposed RuntimeSettings) (RuntimeSettingsPlan, error) {
-	return a.prepareRuntimeSettings(ctx, nil, proposed, nil)
 }
 
 // PrepareRuntimeSettingsEdit rejects drafts based on superseded listener settings.
@@ -70,7 +66,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 			expected.installationID = ""
 		}
 		if *original != expected {
-			return plan, m, target, nil, diagnostic.New("diagnostic.settings.editChanged", "listener settings changed while editing; reopen the editor")
+			return plan, m, target, nil, diag.New("diagnostic.settings.editChanged", "listener settings changed while editing; reopen the editor")
 		}
 	}
 	users := m.proxyUsers
@@ -91,7 +87,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		}
 	} else {
 		if original == nil {
-			// Existing callers of PrepareRuntimeSettings replace listeners without editing source access.
+			// A listener-only change, such as resolving a port conflict, keeps the current access rules.
 			proposed.AccessRules = m.accessRules
 		}
 		proposed.SkipAuthPrefixes = m.accessRules.SkipAuthPrefixes
@@ -122,7 +118,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		return plan, m, target, nil, err
 	}
 	if status.State == "activating" || status.State == "deactivating" || status.State == "reloading" {
-		return plan, m, target, nil, diagnostic.New("diagnostic.settings.serviceChanging", "service is changing state; wait and review the port settings again")
+		return plan, m, target, nil, diag.New("diagnostic.settings.serviceChanging", "service is changing state; wait and review the port settings again")
 	}
 	resolve := func(address, saved string) (string, error) {
 		// Pausing must still work after the previously bound interface disappears.
@@ -131,7 +127,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		}
 		return mihomo.ResolveController(ctx, address)
 	}
-	controller, err := resolve(proposed.controller(), current.controller())
+	controller, err := resolve(proposed.HTTPControllerAddress(), current.HTTPControllerAddress())
 	if err != nil {
 		return plan, m, target, nil, err
 	}
@@ -173,7 +169,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	}
 	active := proposed.activeListeners()
 	effective, err := mihomo.EffectiveListeners(mihomo.BuildOptions{
-		Base: raw, Controller: active.controller(), Secret: secret, MixedPort: active.MixedPort,
+		Base: raw, Controller: active.HTTPControllerAddress(), Secret: secret, MixedPort: active.MixedPort,
 		Listeners: active.ListenerOptions, ProxyUsers: users, AccessRules: &active.AccessRules,
 		TUN: m.TUN, ServiceName: a.Name,
 	})

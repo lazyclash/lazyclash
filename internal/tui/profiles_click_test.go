@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -74,10 +75,10 @@ func TestProfileClickAppliesStableIDWithoutOpeningDetails(t *testing.T) {
 			if len(b.calls) != 1 || b.calls[0] != "p-stable-profile-id" || m.snapshot.Applied != b.calls[0] {
 				t.Fatalf("click did not apply the stable profile ID: calls=%v selected=%s", b.calls, m.snapshot.Applied)
 			}
-			if len(m.notification.items) != 1 {
-				t.Fatalf("expected one notification, got %+v", m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatalf("expected one notification, got %+v", m.notification.Items)
 			}
-			item := m.notification.items[0]
+			item := m.notification.Items[0]
 			if item.Kind != "done" || item.Message != tt.want || item.Details != "" {
 				t.Fatalf("expected only %q, got %+v", tt.want, item)
 			}
@@ -93,7 +94,7 @@ func TestProfileClickCurrentSelectionNeverReapplies(t *testing.T) {
 		t.Run(map[bool]string{false: "unchanged", true: "pending"}[pending], func(t *testing.T) {
 			m, b := profileClickModel(t, true, true, true, pending)
 			m, cmd := click(m, findTarget(t, m, "profile.0"))
-			if cmd != nil || m.busy || len(b.calls) != 0 || len(m.notification.items) != 0 {
+			if cmd != nil || m.busy || len(b.calls) != 0 || len(m.notification.Items) != 0 {
 				t.Fatal("clicking the current card queued an unnecessary reload")
 			}
 		})
@@ -193,9 +194,9 @@ func TestProfileClickCannotEscapeBusyOrOverlayState(t *testing.T) {
 			case "form":
 				m.openForm()
 			case "ports":
-				m.ports.open = true
+				m.network.Open = true
 			case "wizard":
-				m.wizard.open = true
+				m.wizard.Open = true
 			case "sidebar":
 				m.sidebarOpen = true
 			}
@@ -219,7 +220,7 @@ func TestProfileSwitchReportsOnlyConfirmedOutcome(t *testing.T) {
 		forbid       string
 	}{
 		{"ordinary failure", errors.New("candidate rejected"), initial, "", "Old subscription", ""},
-		{"recovery failure", diagnostic.New("diagnostic.recovery.profileSwitch", "could not restore prior generation"), initial, "", "restore", "Old subscription"},
+		{"recovery failure", diag.New("diagnostic.recovery.profileSwitch", "could not restore prior generation"), initial, "", "restore", "Old subscription"},
 		{"service read failed after commit", nil, "p-stable-profile-id", "inspect failed", "could not be confirmed", "Core is running"},
 		{"selection changed after commit", nil, initial, "", "Old subscription", "Office display name"},
 	} {
@@ -235,10 +236,10 @@ func TestProfileSwitchReportsOnlyConfirmedOutcome(t *testing.T) {
 			result.snapshot.Applied = tt.observed
 			result.snapshot.ServiceError = tt.serviceIssue
 			m, _ = update(m, result)
-			if len(m.notification.items) != 1 {
-				t.Fatal(m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatal(m.notification.Items)
 			}
-			item := m.notification.items[0]
+			item := m.notification.Items[0]
 			if item.Kind != "error" || !strings.Contains(item.Message, tt.want) ||
 				(tt.forbid != "" && strings.Contains(item.Message, tt.forbid)) {
 				t.Fatalf("incorrect switch outcome: %+v", item)
@@ -254,17 +255,17 @@ func TestProfileSwitchReplacesProgressWithObservedName(t *testing.T) {
 	m, b := profileClickModel(t, true, false, false, false)
 	b.snapshot.Service.State = "inactive"
 	m, cmd := click(m, findTarget(t, m, "profile.0"))
-	if len(m.notification.items) != 1 || m.notification.items[0].Message != m.tr("profiles.applying") {
-		t.Fatalf("missing working message: %+v", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Message != m.tr("profiles.applying") {
+		t.Fatalf("missing working message: %+v", m.notification.Items)
 	}
-	workingID := m.notification.items[0].ID
+	workingID := m.notification.Items[0].ID
 	result := inlineOperationMsg(t, cmd).(resultMsg)
 	result.snapshot.ProfileDetails[1].Name = "Maruko"
 	m, _ = update(m, result)
-	if len(m.notification.items) != 1 {
-		t.Fatalf("expected one completed notification, got %+v", m.notification.items)
+	if len(m.notification.Items) != 1 {
+		t.Fatalf("expected one completed notification, got %+v", m.notification.Items)
 	}
-	item := m.notification.items[0]
+	item := m.notification.Items[0]
 	if item.ID != workingID || item.Kind != "done" || item.Message != m.tr("feedback.selected", "Maruko") {
 		t.Fatalf("progress was not replaced with the confirmed selection: %+v", item)
 	}

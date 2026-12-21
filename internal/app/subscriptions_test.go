@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -198,7 +198,7 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 	})}
 	requireInstall := func(err error) {
 		t.Helper()
-		var detail *diagnostic.Error
+		var detail *diag.Error
 		if !errors.As(err, &detail) || detail.Code != "diagnostic.profile.installForImport" {
 			t.Fatalf("expected installation requirement, got %v", err)
 		}

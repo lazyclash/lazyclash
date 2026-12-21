@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 )
 
 func TestProxyWheelScrollsPastFocusAndBack(t *testing.T) {
@@ -17,12 +19,12 @@ func TestProxyWheelScrollsPastFocusAndBack(t *testing.T) {
 					m.width, m.focus = width, focused
 					m.layout()
 					g := dashboardGeometry(m.dashboardOptions())
-					maximum := max(0, m.total-g.height)
+					maximum := max(0, m.total-g.Height)
 					initial := m.screen
 					selected := m.snapshot.Groups[0].Now
 					for _, button := range []tea.MouseButton{tea.MouseWheelDown, tea.MouseWheelUp} {
 						for i := 0; i < 6; i++ {
-							event := tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 10, Button: button}
+							event := tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 10, Button: button}
 							want := m
 							if i == 0 {
 								want.mouse(event)
@@ -81,12 +83,12 @@ func TestProxyWheelClampsWithoutMovingFocus(t *testing.T) {
 	for _, boundary := range []struct {
 		offset int
 		button tea.MouseButton
-	}{{0, tea.MouseWheelUp}, {m.total - g.height, tea.MouseWheelDown}} {
+	}{{0, tea.MouseWheelUp}, {m.total - g.Height, tea.MouseWheelDown}} {
 		m.scroll = boundary.offset
 		m.layout()
 		screen, focus := m.screen, m.focus
 		var cmd tea.Cmd
-		m, cmd = update(m, tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 10, Button: boundary.button})
+		m, cmd = update(m, tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 10, Button: boundary.button})
 		if cmd != nil || m.scroll != boundary.offset || m.screen != screen || m.focus != focus {
 			t.Fatal("wheel at the boundary changed the viewport or keyboard focus")
 		}
@@ -97,20 +99,20 @@ func TestProxyWheelRespectsNotifications(t *testing.T) {
 	m := proxyHoverModel(t, 48)
 	m.message, m.job = "", ""
 	m.notification.source = m.notificationSource()
-	m.notification.items = []Notification{{ID: 1, Kind: "error", Message: "Example failure"}}
+	m.notification.Items = []notice.Item{{ID: 1, Kind: "error", Message: "Example failure"}}
 	m.layout()
-	toasts := m.notification.overlays
+	toasts := m.notification.Overlays
 	if len(toasts) != 1 {
 		t.Fatal("fixture did not expose one notification")
 	}
 	toast := toasts[0].Bounds
 	m, _ = update(m, tea.MouseWheelMsg{X: toast.X + 1, Y: toast.Y + toast.H/2, Button: tea.MouseWheelDown})
-	if m.scroll != 0 || len(m.notification.items) != 1 {
+	if m.scroll != 0 || len(m.notification.Items) != 1 {
 		t.Fatal("wheel over a notification scrolled the proxy viewport or dismissed the notification")
 	}
 	g := dashboardGeometry(m.dashboardOptions())
-	m, _ = update(m, tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 10, Button: tea.MouseWheelDown})
-	if m.scroll != 3 || len(m.notification.items) != 1 {
+	m, _ = update(m, tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 10, Button: tea.MouseWheelDown})
+	if m.scroll != 3 || len(m.notification.Items) != 1 {
 		t.Fatal("notification prevented scrolling outside its own bounds")
 	}
 }
@@ -127,7 +129,7 @@ func BenchmarkProxyWheel(b *testing.B) {
 				if i%2 != 0 {
 					button = tea.MouseWheelUp
 				}
-				next, _ := m.Update(tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 10, Button: button})
+				next, _ := m.Update(tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 10, Button: button})
 				m = next.(Model)
 				_ = m.View()
 			}

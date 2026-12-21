@@ -7,12 +7,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) resize(v tea.WindowSizeMsg) tea.Cmd {
@@ -44,16 +48,16 @@ func (m *Model) resize(v tea.WindowSizeMsg) tea.Cmd {
 	if m.page == "connections" {
 		m.resizeConnectionSortFocus()
 	}
-	m.wizard.reveal = true
-	m.ports.reveal = true
-	if m.page == "connections" && m.connections.detail == nil && strings.HasPrefix(m.focus, "connection.") {
+	m.wizard.Reveal = true
+	m.network.Reveal = true
+	if m.page == "connections" && m.connections.Detail == nil && strings.HasPrefix(m.focus, "connection.") {
 		m.revealConnection()
 	}
 	if m.page == "rules" && strings.HasPrefix(m.focus, "rule.") {
 		m.revealRule()
 	}
 	m.revealContentFocus()
-	if oldHeight > m.height && m.form == clientPreferenceForm && m.clientSetting.id == settingspage.AdvancedID {
+	if oldHeight > m.height && m.form == clientPreferenceForm && m.clientSetting.id == settings.AdvancedID {
 		return tea.ClearScreen
 	}
 	return nil
@@ -84,42 +88,42 @@ func (m *Model) pageBody(width int) (string, []layout.Region) {
 func (m *Model) populatePageBody(o *dashboardOptions) {
 	g := dashboardGeometry(*o)
 	if o.firstStartRows > 0 {
-		o.firstStartLines = m.firstStartBanner(g.width, o.firstStartRows, o.Now)
+		o.firstStartLines = m.firstStartBanner(g.Width, o.firstStartRows, o.Now)
 	}
 	if o.InlineInstall {
-		card := m.inlineInstallCard(*o, g.width)
-		card.paintLandscape(o, g.width)
+		card := m.inlineInstallCard(*o, g.Width)
+		card.paintLandscape(o, g.Width)
 		o.Body, o.BodyTargets = strings.Join(card.Lines, "\n"), card.Targets
 		o.installClock = card.clock
-		if m.inlineInstallState().step == stepVersion && !m.inlineInstallCompact(g.width) {
+		if m.inlineInstallState().Step == core.Source && !m.inlineInstallCompact(g.Width) {
 			// Preserve the status badge if the card's heading scrolls away.
-			scroll := min(o.Scroll, max(0, len(card.Lines)-g.height))
-			o.Header.coreStatusInBody = scroll <= card.statusRow && card.statusRow < scroll+g.height
+			scroll := min(o.Scroll, max(0, len(card.Lines)-g.Height))
+			o.Header.coreStatusInBody = scroll <= card.statusRow && card.statusRow < scroll+g.Height
 		}
 		return
 	}
 	if m.page == "connections" {
-		body := m.connectionWindow(g.width, g.height)
+		body := m.connectionWindow(g.Width, g.Height)
 		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
 		o.BodyStart, o.BodyTotal = body.Start, body.Total
 		return
 	}
 	if m.page == "logs" && o.BodyTopRows > 0 {
-		o.BodyTop = m.logs.Toolbar(g.width, o.BodyTopRows, m.logControls())
+		o.BodyTop = m.logs.Toolbar(g.Width, o.BodyTopRows, m.logControls())
 	}
 	if m.page == "rules" {
 		if o.BodyTopRows > 0 {
-			o.BodyTop = m.ruleFrame(g.width, g.height, o.BodyTopRows).Toolbar(g.width, o.BodyTopRows)
+			o.BodyTop = m.ruleFrame(g.Width, g.Height, o.BodyTopRows).Toolbar(g.Width, o.BodyTopRows)
 		}
-		body := m.ruleFrame(g.width, g.height, o.BodyTopRows).Window(g.width, m.scroll, g.height)
+		body := m.ruleFrame(g.Width, g.Height, o.BodyTopRows).Window(g.Width, m.scroll, g.Height)
 		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
 		o.BodyStart, o.BodyTotal = body.Start, body.Total
 		return
 	}
 	if m.page == "profiles" {
-		layout := m.profileView().Grid(g.width)
-		start := max(0, min(m.scroll, layout.Total-g.height))
-		body := m.profileView().Paint(layout, start, min(layout.Total, start+g.height))
+		layout := m.profileView().Grid(g.Width)
+		start := max(0, min(m.scroll, layout.Total-g.Height))
+		body := m.profileView().Paint(layout, start, min(layout.Total, start+g.Height))
 		if start == 0 {
 			m.firstImportScene(g, layout, &body, o.Now)
 		}
@@ -138,29 +142,29 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		o.ProxyRangeLabel = window.RangeLabel
 		return
 	}
-	o.Body, o.BodyTargets = m.pageBody(g.width)
+	o.Body, o.BodyTargets = m.pageBody(g.Width)
 }
 
 func (m *Model) layout() {
-	if m.page == "connections" && m.connections.frame == nil {
+	if m.page == "connections" && m.connections.Frame == nil {
 		defer m.beginConnectionFrame()()
 	}
-	var frame dashboardFrame
-	m.repairPageFocus(&frame)
-	m.renderFrame(&frame)
+	var cache dashboardFrame
+	m.repairPageFocus(&cache)
+	m.renderFrame(&cache)
 }
 
 func (m *Model) renderLayout() {
 	m.renderFrame(&dashboardFrame{})
 }
 
-func (m *Model) renderFrame(frame *dashboardFrame) {
+func (m *Model) renderFrame(cache *dashboardFrame) {
 	m.dialogBounds = layout.Region{}
 	switch m.inputLayer() {
 	case layerPage, layerDrawer, layerNumber:
 		m.dialogPointer = ""
 	}
-	if m.page == "connections" && m.connections.frame == nil {
+	if m.page == "connections" && m.connections.Frame == nil {
 		defer m.beginConnectionFrame()()
 	}
 	if !m.logoVisible() {
@@ -169,7 +173,7 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 	if !m.logoIntroVisible() {
 		m.stopLogoIntro()
 	}
-	if dashboardGeometry(m.dashboardOptions()).sidebar {
+	if dashboardGeometry(m.dashboardOptions()).Sidebar {
 		m.sidebarOpen = false
 		if m.focus == "menu" {
 			m.focus = "nav." + m.page
@@ -181,8 +185,8 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 	}
 	// The inspector shares the page footer. Repair its focus before deriving
 	// the active command so a resize or a closed connection takes effect now.
-	if m.page == "connections" && m.connections.detail != nil && m.focus == "conn.close" &&
-		(m.detailDismissOnly() || !m.canCloseDetail()) {
+	if m.page == "connections" && m.connections.Detail != nil && m.focus == "conn.close" &&
+		(connections.DismissOnly(m.width, m.height) || !m.canCloseDetail()) {
 		m.focus = "conn.back"
 	}
 	o := m.navigationOptions()
@@ -190,26 +194,26 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 	o.Sidebar = &m.sidebar
 	o.settingsPointerFocus = m.settings.PointerFocus
 	// Lay out the expanded controls before deriving their keyboard hints.
-	p := &m.notification.panel
+	p := &m.notification.Panel
 	var expanded string
-	if p.open {
-		expanded, _ = p.render(m.notification.items, m.width, m.height, dashboardOptions{Locale: m.locale, PlainButtons: m.buttonPlain(), Icons: m.icons()})
+	if p.Open {
+		expanded, _ = p.Render(m.notification.Items, m.width, m.height, notice.View{Locale: m.locale, PlainButtons: m.lowColor(), Icons: m.icons()})
 	}
 	o.Scroll = m.scroll
 	_, _, o.EditingInput = m.activeInputField()
 	modal := o.Dim
-	o.OverlayOwnsKeys = modal || p.open || m.menu.IsOpen() || m.connections.detail != nil
+	o.OverlayOwnsKeys = modal || p.Open || m.menu.IsOpen() || m.connections.Detail != nil
 	g := dashboardGeometry(o)
 	o.Header = m.pageHeader()
 	switch m.page {
 	case "connections":
-		components.ResizeInput(&m.connections.search, m.connectionSearchWidth(g.width))
+		widget.ResizeInput(&m.connections.Search, m.connectionView().SearchWidth(g.Width))
 	case "proxies":
-		components.ResizeInput(&m.proxies.Search, proxies.SearchInputWidth(g.width))
+		widget.ResizeInput(&m.proxies.Search, proxies.SearchInputWidth(g.Width))
 	case "rules":
-		components.ResizeInput(&m.rules.Search, m.rulesView().SearchWidth(g.width))
+		widget.ResizeInput(&m.rules.Search, m.rulesView().SearchWidth(g.Width))
 	case "logs":
-		m.logs.ResizeInput(g.width, m.logControls())
+		m.logs.ResizeInput(g.Width, m.logControls())
 		if m.width >= 70 && m.logs.Paused() {
 			state, _ := m.corePageState()
 			if m.logs.NeedsPauseSummary(state, o.BodyTopRows > 0) {
@@ -228,12 +232,12 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 	if !modal && !o.HideKeyHints {
 		o.Hints = m.contextHints()
 		if !o.OverlayOwnsKeys && !m.quitting && m.inlineInstallFocused() &&
-			m.installLanguageAvailable() && !m.inlineInstallCompact(g.width) {
+			m.installLanguageAvailable() && !m.inlineInstallCompact(g.Width) {
 			_, o.installLanguageName = m.alternateLanguage()
 		}
 	}
 	if m.page == "connections" && o.BodyTopRows > 0 {
-		o.BodyTop = m.connectionsToolbar(g.width, o.BodyTopRows)
+		o.BodyTop = m.connectionView().Toolbar(g.Width, o.BodyTopRows)
 	}
 	hoveredIcon := m.tooltip.pointer.ID
 	modalTips := o.OverlayOwnsKeys
@@ -242,31 +246,31 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		o.tooltips = nil
 		m.tooltip.anchors, m.tooltip.offscreen = m.tooltip.anchors[:0], layout.Region{}
 	}
-	base, hits, total, notifications := drawDashboardFrame(o, frame)
+	base, hits, total, notifications := drawDashboardFrame(o, cache)
 	m.notification.layoutWidth, m.notification.layoutHeight, m.notification.layoutPage = m.width, m.height, m.page
 	if o.Dim {
 		if o.CapsuleSwitches && !o.PlainSwitches {
 			// Powerline capsule ends need their foreground/background contrast.
 			// Preserve that contrast while dimming the underlying dashboard.
-			base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == preferences.ThemeLight)
+			base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
 		} else {
 			base = theme.Backdrop(base)
 		}
 	} else if modal {
-		base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == preferences.ThemeLight)
+		base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
 	}
 	m.total = total
-	m.scroll = min(m.scroll, max(0, total-g.height))
+	m.scroll = min(m.scroll, max(0, total-g.Height))
 	m.screen, m.targets = base, hits
 	if !modal && !m.sidebarOpen && !m.menu.IsOpen() {
-		cards := frame.overview.Cards
+		cards := cache.overview.Cards
 		if overviewSetupVisible(o) {
 			cards = nil // Setup focuses its install control directly.
 		}
 		m.decorateContentFocus(g, notifications, cards)
 		m.rememberPageView()
 	}
-	if strings.HasPrefix(m.focus, "notification.") && !m.notification.panel.open && !modal && !m.sidebarOpen {
+	if strings.HasPrefix(m.focus, "notification.") && !m.notification.Panel.Open && !modal && !m.sidebarOpen {
 		available := false
 		for _, target := range hits {
 			available = available || target.ID == m.focus
@@ -277,9 +281,9 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 			return
 		}
 	}
-	if m.ports.open {
-		m.screen, m.targets = m.renderPorts(base)
-	} else if m.wizard.open || m.wizard.networkOpen {
+	if m.network.Open {
+		m.screen, m.targets = m.renderNetwork(base)
+	} else if m.wizard.Open || m.downloads.Open {
 		m.screen, m.targets = m.renderWizard(base)
 	} else if m.form == "website-list" {
 		m.screen, m.targets = m.renderWebsiteList(base)
@@ -291,7 +295,7 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		m.screen, m.targets = m.renderWebsiteEditor(base)
 	} else if m.form == clientUpdateForm {
 		if m.about != nil {
-			base = theme.ShadeBackdrop(m.about.View().Content, m.colorProfile, o.EffectiveTheme == preferences.ThemeLight)
+			base = theme.ShadeBackdrop(m.about.View().Content, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
 		}
 		m.screen, m.targets = m.renderClientUpdate(base)
 	} else if m.form == terminalForm {
@@ -312,9 +316,10 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		}
 	} else if m.providersOpen {
 		m.screen, m.targets = m.renderProviders(base)
-	} else if m.page == "connections" && m.connections.detail != nil {
-		m.screen, m.targets = m.renderConnectionDetail(base)
-	} else if m.page == "connections" && m.connections.confirming {
+	} else if m.page == "connections" && m.connections.Detail != nil {
+		m.screen, m.targets = m.connectionInspector(m.detailActive()).Render(base, m.width, m.height)
+		m.coverDialog(m.connections.DetailBounds)
+	} else if m.page == "connections" && m.connections.Confirming {
 		m.screen, m.targets = m.renderConnectionsCloseAll(base)
 	} else if m.menu.IsOpen() {
 		m.reanchorMenu(hits)
@@ -328,16 +333,16 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		// The notification layer sits above the dialog drawn this frame.
 		notifications = m.renderDialogNotifications(o)
 	}
-	if p.open {
+	if p.Open {
 		// Details replace the cards and own input above the page or dialog.
-		m.screen = layout.Overlay(m.screen, expanded, p.bounds.X, p.bounds.Y, m.width, m.height)
-		m.targets = p.targets
+		m.screen = layout.Overlay(m.screen, expanded, p.Bounds.X, p.Bounds.Y, m.width, m.height)
+		m.targets = p.Targets
 	}
-	m.notification.overlays = notifications
+	m.notification.Overlays = notifications
 	if modalTips {
 		targets := m.targets
 		if m.dialogLayerOpen() {
-			targets = append(slices.Clone(targets), m.notification.targets()...)
+			targets = append(slices.Clone(targets), m.notification.Targets()...)
 		}
 		if m.menu.IsOpen() {
 			targets = nil
@@ -355,7 +360,7 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		}
 		if modalTips {
 			o.tooltips, o.Focus = &m.tooltip, m.tooltipFocus()
-			o.EditingInput = o.EditingInput || m.ports.open && m.ports.editingText()
+			o.EditingInput = o.EditingInput || m.network.Open && m.network.EditingText()
 		}
 		footer, _ := dashboardKeyHints(o)
 		line := theme.Render(layout.Pad("  "+footer, o.Width), theme.Foreground, theme.ShellBackground, false)
@@ -368,23 +373,23 @@ func (m *Model) renderFrame(frame *dashboardFrame) {
 		return
 	}
 	if hit := tooltipAnchor(m.tooltip.anchors, m.tooltip.open); hit.ID != "" {
-		area := layout.Region{X: g.x, Y: g.y, W: g.width, H: g.height}
-		if m.ports.hasFieldTooltips() && hit.TooltipOnly() {
-			area = m.ports.bodyBounds
-		} else if modalTips || hit.Y < g.y || g.sidebar && hit.X < sidebarWidth || strings.HasPrefix(hit.ID, "notification.") {
+		area := layout.Region{X: g.X, Y: g.Y, W: g.Width, H: g.Height}
+		if m.network.HasFieldTooltips() && hit.TooltipOnly() {
+			area = m.network.BodyBounds
+		} else if modalTips || hit.Y < g.Y || g.Sidebar && hit.X < frame.SidebarWidth || strings.HasPrefix(hit.ID, "notification.") {
 			area = layout.Region{W: m.width, H: dashboardContentBottom(o)}
 		} else if m.page == "settings" && hit.TooltipOnly() {
 			// Long field descriptions should not cross into the adjacent card.
-			for _, section := range frame.settings.Sections {
-				if x := hit.X - g.x; x >= section.X && x < section.X+section.W {
-					area.X, area.W = g.x+section.X, section.W
+			for _, section := range cache.settings.Sections {
+				if x := hit.X - g.X; x >= section.X && x < section.X+section.W {
+					area.X, area.W = g.X+section.X, section.W
 					break
 				}
 			}
-		} else if pinned := len(o.BodyPinned.Lines); !hit.Tooltip.TextAnchor.Empty() && hit.Y >= g.y+pinned {
+		} else if pinned := len(o.BodyPinned.Lines); !hit.Tooltip.TextAnchor.Empty() && hit.Y >= g.Y+pinned {
 			// Node names may extend to the terminal edge, below the pinned heading.
 			// The heading's own arrow keeps the full body as its placement area.
-			area = layout.Region{Y: g.y + pinned, W: m.width, H: g.height - pinned}
+			area = layout.Region{Y: g.Y + pinned, W: m.width, H: g.Height - pinned}
 		}
 		m.screen, m.tooltip.bounds = m.renderTooltip(hit.Tooltip.Text, hit, area, notifications)
 		// The next input must see the same card titles as the user, even
@@ -407,7 +412,7 @@ func (m Model) View() tea.View {
 	}
 	// Style the canvas cells only. View's foreground/background properties emit
 	// OSC 10/11 and change the terminal's default palette, which we do not own.
-	light := m.effectiveTheme() == preferences.ThemeLight
+	light := m.effectiveTheme() == prefs.ThemeLight
 	screen, noticeY := m.ctrlCNotice(m.arrivalScreen())
 	view := tea.NewView(theme.Adapt(theme.Render(screen, theme.Foreground, m.canvasBackground(), false), profile, light))
 	view.Images = m.switchImages(screen, light)

@@ -6,8 +6,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func Observed(s app.Snapshot) string {
@@ -17,10 +17,10 @@ func Observed(s app.Snapshot) string {
 	return ""
 }
 
-func Control(s app.Snapshot, locale i18n.Localizer) components.Segmented {
-	control := components.Segmented{Size: components.SegmentedComfortable, Selected: "mode." + cmp.Or(Observed(s), s.Mode.Desired)}
+func Control(s app.Snapshot, locale i18n.Localizer) widget.Segmented {
+	control := widget.Segmented{Size: widget.SegmentedComfortable, Selected: "mode." + cmp.Or(Observed(s), s.Mode.Desired)}
 	for _, mode := range []string{"rule", "global", "direct"} {
-		control.Items = append(control.Items, components.Segment{ID: "mode." + mode, Label: locale.T("dashboard.mode." + mode)})
+		control.Items = append(control.Items, widget.Segment{ID: "mode." + mode, Label: locale.T("dashboard.mode." + mode)})
 	}
 	return control
 }

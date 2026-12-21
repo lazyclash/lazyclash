@@ -9,8 +9,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type customizationItem struct {
@@ -89,21 +90,21 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 	}
 	if c.IncrementalPage() {
 		c.Page.Selected = index
-		return m.focusIncremental(customList)
+		return m.focusIncremental(overrides.ListID)
 	}
 	if c.Page.Name == "hub" {
 		if index == workspaceGlobalItem {
-			return m.openWorkspaceGlobalOverride(customizationAction(index))
+			return m.openWorkspaceGlobalOverride(overrides.RowID(index))
 		}
 		m.selectWorkspaceDetail(index, false)
 		return nil
 	}
-	c.Page.Selected, c.Page.Focus = index, customList
+	c.Page.Selected, c.Page.Focus = index, overrides.ListID
 	m.failure = ""
 	action := rows[index].action
 	switch action {
 	case "prepend", "append":
-		return m.openCustomizationInput(action, "", m.tr("customization.rule_placeholder"))
+		return m.openCustomizationInput(action, m.tr("customization.rule_placeholder"))
 	}
 	return nil
 }
@@ -115,7 +116,7 @@ func (m *Model) selectWorkspaceDetail(index int, followRail bool) {
 	if index < 0 || index >= len(rows) || index == workspaceGlobalItem || c.Page.Name != "hub" && c.Depth() != 1 {
 		return
 	}
-	if c.SelectDetail(index, rows[index].action, customizationAction(index), customBack) {
+	if c.SelectDetail(index, rows[index].action, overrides.RowID(index), customBack) {
 		m.failure = ""
 	}
 	if m.customizationWide() && (followRail || c.IncrementalPreview()) {
@@ -170,9 +171,8 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 		}
 		return nil
 	}
-	if row, ok := strings.CutPrefix(id, "customization.row."); ok {
-		i, err := strconv.Atoi(row)
-		if err == nil && (c.Page.Name != "hub" || m.targetVisible(id)) {
+	if i, ok := overrides.RowIndex(id); ok {
+		if c.Page.Name != "hub" || m.targetVisible(id) {
 			return m.activateCustomizationRow(i)
 		}
 		return nil
@@ -201,7 +201,7 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 		if kind := c.PreviewKind(); kind != "" && m.targetVisible(id) {
 			m.failure, m.message = "", ""
 			c.Page.Focus = id
-			c.Open(kind, customList)
+			c.Open(kind, overrides.ListID)
 			return m.beginIncrementalEditor()
 		}
 	case customDocument:
@@ -252,13 +252,13 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 	case customAdd:
 		switch c.Page.Name {
 		case "rules":
-			c.Open("rule-placement", customList)
+			c.Open("rule-placement", overrides.ListID)
 		case "proxies", "groups":
 			key := "proxy_placeholder"
 			if c.Page.Name == "groups" {
 				key = "group_placeholder"
 			}
-			return m.openCustomizationInput("add-outbound", "", m.tr("customization."+key))
+			return m.openCustomizationInput("add-outbound", m.tr("customization."+key))
 		}
 	}
 	return nil
@@ -291,7 +291,7 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 		switch key.String() {
 		case "up", "down", "left", "right", "h", "j", "k", "l", "pgup", "pgdown", "home", "end":
 			if !workspace || m.targetVisible(customDocument) {
-				return c.inline.scroll(key)
+				return c.inline.Scroll(key)
 			}
 			return nil
 		}
@@ -320,7 +320,7 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 				return nil
 			}
 		}
-		c.Page.Focus = components.NextFocus(focus, c.Page.Focus, key.String() == "shift+tab")
+		c.Page.Focus = widget.NextFocus(focus, c.Page.Focus, key.String() == "shift+tab")
 		if c.Page.Name == "hub" {
 			c.syncRailFocus()
 		}
@@ -345,7 +345,7 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 		if c.Page.Focus == customDocument {
 			return m.openWorkspaceDocument()
 		}
-		if c.Page.Focus == customList {
+		if c.Page.Focus == overrides.ListID {
 			return m.activateCustomizationRow(c.Page.Selected)
 		}
 		return m.customizationClick(c.Page.Focus)
@@ -375,5 +375,5 @@ func (m *Model) moveCustomizationRow(key string, count int) {
 		c.Page.Selected = count - 1
 	}
 	c.Page.Selected = min(max(c.Page.Selected, 0), count-1)
-	c.Page.Focus = customList
+	c.Page.Focus = overrides.ListID
 }

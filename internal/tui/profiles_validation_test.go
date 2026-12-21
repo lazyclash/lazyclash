@@ -12,8 +12,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestImportRequiresNonblankSource(t *testing.T) {
@@ -61,7 +62,7 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 				newButton := findTarget(t, m, "profiles.create")
 				paste := findTarget(t, m, "profiles.url.paste")
 				cancelSlot := paste
-				cancelSlot.ID, cancelSlot.Tooltip = profilepage.CancelImportID, layout.Tooltip{} // Cancel has a text label.
+				cancelSlot.ID, cancelSlot.Tooltip = profiles.CancelImportID, layout.Tooltip{} // Cancel has a text label.
 				m, cmd := click(m, add)
 				textAt := func(hit layout.Region) string {
 					line := strings.Split(m.screen, "\n")[hit.Y]
@@ -71,7 +72,7 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 					!strings.Contains(textAt(newButton), m.tr("profiles.create")) {
 					t.Fatalf("busy labels moved: import %q, new %q", textAt(add), textAt(newButton))
 				}
-				cancel := findTarget(t, m, profilepage.CancelImportID)
+				cancel := findTarget(t, m, profiles.CancelImportID)
 				if cancel != cancelSlot || !strings.Contains(textAt(cancel), m.tr("profiles.create_cancel")) {
 					t.Fatalf("cancel did not replace paste in place: %+v, want %+v", cancel, cancelSlot)
 				}
@@ -174,7 +175,7 @@ func TestProfileAddressValidationClearsWhenLeavingPage(t *testing.T) {
 
 func TestNormalizeProfileSource(t *testing.T) {
 	for _, source := range []string{"https://example.com/sub?token=private", "http://localhost:8080/sub", "/tmp/config.yaml"} {
-		if got, err := normalizeProfileSource(" " + source + " "); err != nil || got != source {
+		if got, err := profile.NormalizeSource(" " + source + " "); err != nil || got != source {
 			t.Errorf("valid source %q became %q: %v", source, got, err)
 		}
 	}
@@ -183,12 +184,12 @@ func TestNormalizeProfileSource(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := normalizeProfileSource(path); err != nil || got != want {
+		if got, err := profile.NormalizeSource(path); err != nil || got != want {
 			t.Errorf("path %q became %q, want %q: %v", path, got, want, err)
 		}
 	}
 	for _, source := range []string{" ", "~someone/file", "https://", "http:/bad", "https://example.com/%zz", "1243", "ftp://example.com/sub"} {
-		if _, err := normalizeProfileSource(source); err == nil {
+		if _, err := profile.NormalizeSource(source); err == nil {
 			t.Errorf("accepted invalid source %q", source)
 		}
 	}

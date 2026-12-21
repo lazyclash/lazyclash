@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -61,7 +61,7 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 	if IsRemoteSource(source) {
 		req, err := http.NewRequestWithContext(ctx, "GET", source, nil)
 		if err != nil || req.URL.Hostname() == "" {
-			return Source{}, diagnostic.New("diagnostic.source.invalidURL", "invalid subscription URL")
+			return Source{}, diag.New("diagnostic.source.invalidURL", "invalid subscription URL")
 		}
 		if userAgent == "" {
 			userAgent = DefaultSourceUserAgent()
@@ -81,10 +81,10 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 			next.Header.Del("Referer")
 			if len(via) >= 10 {
-				return diagnostic.New("diagnostic.source.redirectLimit", "too many subscription redirects")
+				return diag.New("diagnostic.source.redirectLimit", "too many subscription redirects")
 			}
 			if via[0].URL.Scheme == "https" && next.URL.Scheme != "https" {
-				return diagnostic.New("diagnostic.source.httpsDowngrade", "subscription redirect would downgrade HTTPS")
+				return diag.New("diagnostic.source.httpsDowngrade", "subscription redirect would downgrade HTTPS")
 			}
 			return nil
 		}
@@ -93,11 +93,11 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 			if ctx.Err() != nil {
 				return Source{}, ctx.Err()
 			}
-			var policy *diagnostic.Error
+			var policy *diag.Error
 			if errors.As(err, &policy) && (policy.Code == "diagnostic.source.redirectLimit" || policy.Code == "diagnostic.source.httpsDowngrade") {
 				return Source{}, policy
 			}
-			safe := diagnostic.New("diagnostic.source.download", "subscription download failed")
+			safe := diag.New("diagnostic.source.download", "subscription download failed")
 			if sourceConnectionFailure(err) {
 				return Source{}, retryableSourceError{safe}
 			}
@@ -105,26 +105,26 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return Source{}, diagnostic.New("diagnostic.source.http", "subscription download failed (HTTP %d)", resp.StatusCode)
+			return Source{}, diag.New("diagnostic.source.http", "subscription download failed (HTTP %d)", resp.StatusCode)
 		}
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxDocumentSize+1))
 		if err != nil {
 			if ctx.Err() != nil {
 				return Source{}, ctx.Err()
 			}
-			safe := diagnostic.New("diagnostic.source.readResponse", "subscription download failed while reading the response")
+			safe := diag.New("diagnostic.source.readResponse", "subscription download failed while reading the response")
 			if sourceTimeout(err) {
 				return Source{}, retryableSourceError{safe}
 			}
 			return Source{}, safe
 		}
 		if len(raw) > MaxDocumentSize {
-			return Source{}, diagnostic.New("diagnostic.source.size", "subscription download failed: response exceeds 8 MiB")
+			return Source{}, diag.New("diagnostic.source.size", "subscription download failed: response exceeds 8 MiB")
 		}
 		return Source{Raw: raw, Headers: resp.Header.Clone()}, nil
 	}
 	if !filepath.IsAbs(source) {
-		return Source{}, diagnostic.New("diagnostic.source.address", "subscription source must be an HTTP(S) URL or absolute file path")
+		return Source{}, diag.New("diagnostic.source.address", "subscription source must be an HTTP(S) URL or absolute file path")
 	}
 	var raw []byte
 	info, err := os.Lstat(source)
@@ -132,7 +132,7 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 		raw, err = store.ReadObserved(source, info, store.MaxReadSize)
 	}
 	if err != nil {
-		return Source{}, diagnostic.New("diagnostic.source.readFile", "cannot read subscription file")
+		return Source{}, diag.New("diagnostic.source.readFile", "cannot read subscription file")
 	}
 	return Source{Raw: raw, local: info}, nil
 }

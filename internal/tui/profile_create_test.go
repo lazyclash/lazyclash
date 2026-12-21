@@ -13,6 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing.T) {
@@ -187,10 +188,10 @@ func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 	if calls != 1 || m.form != "" || m.profileDialogs.fields.profileInputs != nil {
 		t.Fatal("committed creation remained ready to be submitted again")
 	}
-	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" ||
-		m.notification.items[0].Message != m.tr("feedback.refresh_failed", m.tr("feedback.profile_created", "Work")) ||
-		!strings.Contains(m.notification.items[0].Details, "state read unavailable") {
-		t.Fatalf("notification omitted the creation outcome or observation error: %+v", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Kind != "error" ||
+		m.notification.Items[0].Message != m.tr("feedback.refresh_failed", m.tr("feedback.profile_created", "Work")) ||
+		!strings.Contains(m.notification.Items[0].Details, "state read unavailable") {
+		t.Fatalf("notification omitted the creation outcome or observation error: %+v", m.notification.Items)
 	}
 	if !m.snapshotStale || len(profileview.IDs(m.snapshot.Profiles)) != 1 || profileview.IDs(m.snapshot.Profiles)[0] != "work" {
 		t.Fatalf("failed observation lost the committed card: %q, %q", m.message, m.failure)
@@ -214,7 +215,7 @@ func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	m.profileDialogs.fields.description.SetValue("local route")
 	m.profileDialogs.fields.source.SetValue(filepath.Join(dir, "配"))
 	m.profileCreateSetField(profileCreateSource)
-	request := m.paths.request(m.profileDialogs.fields.source.Value())
+	request := m.paths.Request(m.profileDialogs.fields.source.Value())
 	m, _ = update(m, request())
 	m, _ = update(m, special(tea.KeyTab))
 	if m.profileDialogs.fields.source.Value() != path || m.profileDialogs.fields.field != profileCreateSource || m.busy || calls != 0 {
@@ -222,8 +223,8 @@ func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	}
 	// A completed file is also an exact match in the next asynchronous listing.
 	// Tab must now reach the next field instead of repeating the same match.
-	matches := readPathMatches(m.profileDialogs.fields.source.Value())
-	matches.generation = m.paths.generation
+	matches := profiles.ReadPathMatches(m.profileDialogs.fields.source.Value())
+	matches.Generation = m.paths.Generation
 	m, _ = update(m, matches)
 	m, _ = update(m, special(tea.KeyTab))
 	if m.profileDialogs.fields.field != profileCreateCancel || m.busy || calls != 0 {
@@ -247,8 +248,8 @@ func TestProfileCreateResizeKeepsActionsAndErrorsVisible(t *testing.T) {
 		m.openProfileCreate()
 		m.profileCreateSetField(profileCreateSource)
 		m.failure = "Test failure"
-		m.paths.active = true
-		m.paths.matches = []pathMatch{{label: "candidate-a"}, {label: "candidate-b"}, {label: "candidate-c"}, {label: "candidate-d"}}
+		m.paths.Active = true
+		m.paths.Matches = []profiles.PathMatch{{Label: "candidate-a"}, {Label: "candidate-b"}, {Label: "candidate-c"}, {Label: "candidate-d"}}
 		m.layout()
 		view := m.View().Content
 		assertCanvas(t, view, size[0], size[1])

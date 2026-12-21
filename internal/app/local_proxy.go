@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/proxy"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -67,14 +67,14 @@ func (s Snapshot) TerminalBypassesAll() bool {
 // LoopbackMixedPort checks the IPv4 loopback binding and source rules for the
 // local mixed endpoint. Clients supply credentials separately when required.
 func (s RuntimeSettings) LoopbackMixedPort() int {
-	if s.ProxyDialHost() != localproxy.Host || !containsLoopback(s.LANAllowedIPs) || containsLoopback(s.LANDisallowedIPs) {
+	if s.ProxyDialHost() != proxy.Host || !containsLoopback(s.LANAllowedIPs) || containsLoopback(s.LANDisallowedIPs) {
 		return 0
 	}
 	return s.MixedPort
 }
 
 func containsLoopback(networks string) bool {
-	loopback := netip.MustParseAddr(localproxy.Host)
+	loopback := netip.MustParseAddr(proxy.Host)
 	for _, network := range strings.Fields(networks) {
 		if prefix, err := netip.ParsePrefix(network); err == nil && prefix.Contains(loopback) {
 			return true
@@ -112,7 +112,7 @@ func (s RuntimeSettings) observedLoopbackPorts(cfg controller.Configuration) (te
 	// Saved fallbacks may guide publication, but cannot prove a live restriction.
 	if port == 0 {
 		switch {
-		case bindingKnown && s.ProxyDialHost() != localproxy.Host:
+		case bindingKnown && s.ProxyDialHost() != proxy.Host:
 			issue = TerminalBindExcluded
 		case cfg.LANAllowedIPs != nil && !containsLoopback(s.LANAllowedIPs),
 			cfg.LANDisallowedIPs != nil && containsLoopback(s.LANDisallowedIPs):
@@ -126,7 +126,7 @@ func (s RuntimeSettings) observedLoopbackPorts(cfg controller.Configuration) (te
 }
 
 func terminalLoopbackUnavailable() error {
-	return diagnostic.New("diagnostic.settings.terminalLoopback", "the mixed proxy binding or access rules exclude 127.0.0.1")
+	return diag.New("diagnostic.settings.terminalLoopback", "the mixed proxy binding or access rules exclude 127.0.0.1")
 }
 
 func (a *App) proxyNamespace() string {
@@ -179,15 +179,15 @@ func (a *App) liveLoopbackPort(ctx context.Context, manifest manifest, status se
 	return port, nil
 }
 
-var errTerminalAuthRequired = diagnostic.New("diagnostic.settings.terminalAuth", "the local mixed proxy requires a username and password")
+var errTerminalAuthRequired = diag.New("diagnostic.settings.terminalAuth", "the local mixed proxy requires a username and password")
 
 // Negotiate SOCKS5 on the mixed port without contacting a destination or sending credentials.
 func checkAnonymousListener(ctx context.Context, port int) error {
 	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 	defer cancel()
-	invalid := diagnostic.New("diagnostic.runtime.listenerNotReady", "Mihomo mixed proxy listener is not ready")
+	invalid := diag.New("diagnostic.runtime.listenerNotReady", "Mihomo mixed proxy listener is not ready")
 	dial := net.Dialer{}
-	conn, err := dial.DialContext(ctx, "tcp", net.JoinHostPort(localproxy.Host, strconv.Itoa(port)))
+	conn, err := dial.DialContext(ctx, "tcp", net.JoinHostPort(proxy.Host, strconv.Itoa(port)))
 	if err != nil {
 		return invalid
 	}

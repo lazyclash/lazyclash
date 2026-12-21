@@ -31,7 +31,7 @@ func TestEmptyProfilesKeepImportControlsAboveCenteredHint(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.page, m.width, m.height, m.locale = "profiles", 80, 24, i18n.New(language)
-		width := dashboardGeometry(m.dashboardOptions()).width
+		width := dashboardGeometry(m.dashboardOptions()).Width
 		body, targets := m.profileView().Body(width)
 		lines := strings.Split(body, "\n")
 		row := assertAuxiliaryCentered(t, lines, m.tr("empty.profiles.none"), width)

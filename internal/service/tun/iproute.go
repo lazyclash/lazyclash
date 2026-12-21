@@ -30,12 +30,6 @@ type linkAddress struct {
 	Scope  string `json:"scope"`
 }
 
-func (l tunLink) hasGlobalIPv6() bool {
-	return slices.ContainsFunc(l.Addresses, func(address linkAddress) bool {
-		return address.Family == "inet6" && address.Scope == "global"
-	})
-}
-
 func (t Lifecycle) command(ctx context.Context, args ...string) ([]byte, error) {
 	if t.run != nil {
 		return t.run(ctx, args...)

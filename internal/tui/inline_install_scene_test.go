@@ -14,8 +14,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func readyInstallScene() Model {
@@ -51,7 +52,7 @@ func TestInstallSceneResponsiveLayoutAndFallback(t *testing.T) {
 						click := findTarget(t, m, id)
 						logical, ok := m.contentTarget(id)
 						g := dashboardGeometry(m.navigationOptions())
-						if !ok || logical.X+g.x != click.X || logical.Y+g.y != click.Y || m.scroll != 0 {
+						if !ok || logical.X+g.X != click.X || logical.Y+g.Y != click.Y || m.scroll != 0 {
 							t.Fatalf("%v %s: keyboard and mouse disagree: %+v / %+v", p, id, logical, click)
 						}
 					}
@@ -73,12 +74,12 @@ func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 			m.layout()
 			opts := m.navigationOptions()
 			g := dashboardGeometry(opts)
-			card := m.inlineInstallCard(opts, g.width)
-			if m.scene.cache == nil || m.scene.cache.options.Width != g.width ||
-				m.scene.cache.options.Height != card.panel.Y || len(card.Lines) != g.height || m.scroll != 0 {
+			card := m.inlineInstallCard(opts, g.Width)
+			if m.scene.cache == nil || m.scene.cache.options.Width != g.Width ||
+				m.scene.cache.options.Height != card.panel.Y || len(card.Lines) != g.Height || m.scroll != 0 {
 				t.Fatalf("%v (hints hidden=%v): illustration does not fill body %+v", size, hidden, g)
 			}
-			if card.width > 120 || card.width < min(119, g.width-4) {
+			if card.width > 120 || card.width < min(119, g.Width-4) {
 				t.Fatalf("%v: controls span %d columns", size, card.width)
 			}
 			if size == [2]int{239, 54} && !hidden {
@@ -89,7 +90,7 @@ func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
 				hit := findTarget(t, m, id)
 				key, ok := m.contentTarget(id)
-				if !ok || hit.X != key.X+g.x || hit.Y != key.Y+g.y || hit.Y < g.y+card.panel.Y {
+				if !ok || hit.X != key.X+g.X || hit.Y != key.Y+g.Y || hit.Y < g.Y+card.panel.Y {
 					t.Fatalf("%v: misplaced %s target %+v, logical %+v", size, id, hit, key)
 				}
 			}
@@ -99,7 +100,7 @@ func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 
 func TestInstallSceneLocalGesturesAndFiniteClock(t *testing.T) {
 	m := readyInstallScene()
-	m.theme = preferences.ThemeLight
+	m.theme = prefs.ThemeLight
 	m.layout()
 	if !m.scene.cache.options.Light || m.syncInstallScene() == nil {
 		t.Fatal("the light theme did not open on a daytime scene")
@@ -112,7 +113,7 @@ func TestInstallSceneLocalGesturesAndFiniteClock(t *testing.T) {
 	}
 	order := findTarget(t, m, "setup.install")
 	m, _ = click(m, findTarget(t, m, installSky))
-	if m.scene.transition != 1 || !m.scene.inverted || m.scene.cache.options.Light || m.theme != preferences.ThemeLight {
+	if m.scene.transition != 1 || !m.scene.inverted || m.scene.cache.options.Light || m.theme != prefs.ThemeLight {
 		t.Fatal("sky click changed the application theme or missed the transition")
 	}
 	for range 3 {
@@ -163,8 +164,8 @@ func TestInstallSceneControlsRespectEditorsAndReducedView(t *testing.T) {
 	if !m.targetVisible(installCat) || m.focus != "setup.install" {
 		t.Fatal("could not restore scene and focus")
 	}
-	m.wizard.specific, m.focus = true, "setup.version-input"
-	m.wizard.version.Focus()
+	m.wizard.Specific, m.focus = true, "setup.version-input"
+	m.wizard.Version.Focus()
 	m.layout()
 	if strings.Contains(m.contextHelp(), "Z Pet cat") {
 		t.Fatal("input hints still suggest a cat gesture")
@@ -172,7 +173,7 @@ func TestInstallSceneControlsRespectEditorsAndReducedView(t *testing.T) {
 	for _, k := range "lLsSzZdDmM" {
 		m, _ = update(m, key(string(k)))
 	}
-	if m.wizard.version.Value() != "lLsSzZdDmM" || m.scene.inverted || m.scene.pet != 0 || m.scene.simple {
+	if m.wizard.Version.Value() != "lLsSzZdDmM" || m.scene.inverted || m.scene.pet != 0 || m.scene.simple {
 		t.Fatal("the scene intercepted editor text")
 	}
 	m.noColor = true
@@ -184,7 +185,7 @@ func TestInstallSceneControlsRespectEditorsAndReducedView(t *testing.T) {
 
 func TestInstallSceneFollowsTransferAndDisclosure(t *testing.T) {
 	m := readyInstallScene()
-	m.wizard.plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
+	m.wizard.Plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
 	_ = m.runCoreInstall()
 	defer m.cancel()
 	now := time.Now()
@@ -194,7 +195,7 @@ func TestInstallSceneFollowsTransferAndDisclosure(t *testing.T) {
 		if stage == "geodata" {
 			p.Detail = "geoip.metadb"
 		}
-		m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, now)}})
+		m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, now)}})
 	}
 	progress("download")
 	if m.scene.phase != sleepcat.Download || !strings.Contains(ansi.Strip(m.screen), "Download speed") {
@@ -209,7 +210,7 @@ func TestInstallSceneFollowsTransferAndDisclosure(t *testing.T) {
 		t.Fatalf("second Tab: %s", m.focus)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.wizard.details || m.targetVisible(installCat) || !strings.Contains(m.screen, "geoip.metadb") || m.focus != "content" {
+	if !m.wizard.Details || m.targetVisible(installCat) || !strings.Contains(m.screen, "geoip.metadb") || m.focus != "content" {
 		t.Fatalf("expanded grid was not reachable, focus %s:\n%s", m.focus, ansi.Strip(m.screen))
 	}
 	m, _ = update(m, special(tea.KeyEnd))
@@ -217,7 +218,7 @@ func TestInstallSceneFollowsTransferAndDisclosure(t *testing.T) {
 		t.Fatal("last file was not reachable")
 	}
 	m, _ = update(m, key("d"))
-	if m.wizard.details || !m.targetVisible(installCat) || m.wizard.cancelling {
+	if m.wizard.Details || !m.targetVisible(installCat) || m.wizard.Cancelling {
 		t.Fatal("disclosure changed the transfer")
 	}
 	m.focus = "setup.details"
@@ -236,13 +237,13 @@ func TestInstallSceneFollowsTransferAndDisclosure(t *testing.T) {
 	if m.scene.phase != sleepcat.Geo || !strings.Contains(ansi.Strip(m.screen), "✓ Install") {
 		t.Fatal("missing core milestone in the optional file phase")
 	}
-	m.wizard.step, m.wizard.err, m.wizard.failedStage = stepResult, "network failure", "download"
-	if got := installCatPhase(m.wizard); got != sleepcat.Interrupted {
+	m.wizard.Step, m.wizard.Problem, m.wizard.FailedStage = core.Result, "network failure", "download"
+	if got := core.ScenePhase(m.wizard); got != sleepcat.Interrupted {
 		t.Fatal(got)
 	}
-	m.wizard.err = ""
+	m.wizard.Problem = ""
 	m.snapshot.ConfigReady = true
-	if installCatPhase(m.wizard) != sleepcat.Installed || strings.Contains(ansi.Strip(m.installSteps(72, true)), "✓ Add a profile") {
+	if core.ScenePhase(m.wizard) != sleepcat.Installed || strings.Contains(ansi.Strip(m.installSteps(72, true)), "✓ Add a profile") {
 		t.Fatal("a default config should neither wake the cat nor count as a subscription")
 	}
 }
@@ -256,11 +257,11 @@ func TestInstallSceneSeparatesGeoDataTracksWithoutMovingActions(t *testing.T) {
 				m.locale = i18n.New(lang)
 				m.width, m.height = size[0], size[1]
 				m.switchGlyphs = switchGlyphs{left: true, right: true}
-				m.wizard.plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
+				m.wizard.Plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
 				_ = m.runCoreInstall()
 				defer m.cancel()
 				check := download.Progress{Stage: "verify"}
-				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: check, transfers: m.wizard.transfers.observe(check, time.Now())}})
+				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: check, transfers: m.wizard.Transfers.Observe(check, time.Now())}})
 				cat, sky := findTarget(t, m, installCat), findTarget(t, m, installSky)
 				height := m.scene.cache.options.Height
 				if size == [2]int{120, 32} && (height != 18 || cat.W != 40) {
@@ -275,7 +276,7 @@ func TestInstallSceneSeparatesGeoDataTracksWithoutMovingActions(t *testing.T) {
 				report := func(status download.FileStatus) int {
 					t.Helper()
 					p := download.Progress{Stage: "geodata", Detail: "geoip.metadb", Total: 100, Downloaded: 50, FileStatus: status}
-					m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
+					m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
 					checkScene("GeoData")
 					view := ansi.Strip(m.screen)
 					if !strings.Contains(view, m.tr("dashboard.setup.geoReady", 0, 4)) || !strings.Contains(view, m.tr("dashboard.sidebar.installed")) {
@@ -310,7 +311,7 @@ func TestInstallSceneSeparatesGeoDataTracksWithoutMovingActions(t *testing.T) {
 				if report(download.FileStaged) != width || findTarget(t, m, "setup.cancel") != cancel {
 					t.Fatal("staging changed the width or moved an action")
 				}
-				m.wizard.transfers.stopped = time.Now()
+				m.wizard.Transfers.Stopped = time.Now()
 				m.layout()
 				checkScene("status refresh")
 				m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: onboardingDefaultSnapshot(),
@@ -329,8 +330,8 @@ func TestInstallSceneFollowsOnlyTheFirstProfileHandoff(t *testing.T) {
 		if saved {
 			m.snapshot.Profiles = append(m.snapshot.Profiles, "saved")
 		}
-		m.wizard.inline = false
-		m.completedInstall = &wizardState{step: stepResult}
+		m.wizard.Inline = false
+		m.completedInstall = &core.Model{Step: core.Result}
 		m.focus = "setup.import"
 		m.layout()
 		m, _ = update(m, special(tea.KeyEnter))
@@ -342,8 +343,8 @@ func TestInstallSceneFollowsOnlyTheFirstProfileHandoff(t *testing.T) {
 		}
 		m, _ = update(m, tea.WindowSizeMsg{Width: 239, Height: 54})
 		g := dashboardGeometry(m.dashboardOptions())
-		intro := len(m.profileView().Grid(g.width).Intro.Lines)
-		if m.scene.cache == nil || m.scene.cache.options.Width != g.width || m.scene.cache.options.Height != g.height-intro-4 {
+		intro := len(m.profileView().Grid(g.Width).Intro.Lines)
+		if m.scene.cache == nil || m.scene.cache.options.Width != g.Width || m.scene.cache.options.Height != g.Height-intro-4 {
 			t.Fatalf("first import did not use the space between the toolbar and guide, body %+v", g)
 		}
 		input := findTarget(t, m, "profiles.url")

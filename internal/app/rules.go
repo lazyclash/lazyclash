@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -20,6 +20,6 @@ type RuleSnapshot struct {
 }
 
 func (a *App) Rules(ctx context.Context) (RuleSnapshot, error) {
-	s, rules, err := readConfigRuntime(a, ctx, controller.Client.Rules, diagnostic.New("diagnostic.snapshot.changedRules", "Core changed while loading rules; refresh to read its current rules"))
+	s, rules, err := readConfigRuntime(a, ctx, controller.Client.Rules, diag.New("diagnostic.snapshot.changedRules", "Core changed while loading rules; refresh to read its current rules"))
 	return RuleSnapshot{State: s.State, Rules: rules, Source: s.source, ObservedAt: s.ObservedAt, Error: s.Error, Diagnostic: s.Diagnostic}, err
 }

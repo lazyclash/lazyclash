@@ -10,15 +10,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSearchControlsKeepCompactSelectionAndFocusReadableWithoutColor(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m.noColor = false
 	baseline := m.rulesView().FilterButtons()
-	if len(baseline.Targets) != 3 || ansi.Strip(baseline.Lines[0]) != " Aa ab .*" || components.SearchControlWidth(baseline) != components.MatchControlsWidth {
+	if len(baseline.Targets) != 3 || ansi.Strip(baseline.Lines[0]) != " Aa ab .*" || widget.SearchControlWidth(baseline) != widget.MatchControlsWidth {
 		t.Fatalf("matching options are not a compact three-option group: %+v", baseline)
 	}
 	for i, hit := range baseline.Targets {
@@ -63,7 +63,7 @@ func TestSearchControlsKeepCompactSelectionAndFocusReadableWithoutColor(t *testi
 		}
 	}
 	m.busy = true
-	if block := m.rulesView().FilterButtons(); len(block.Targets) != 0 || components.SearchControlWidth(block) != components.MatchControlsWidth {
+	if block := m.rulesView().FilterButtons(); len(block.Targets) != 0 || widget.SearchControlWidth(block) != widget.MatchControlsWidth {
 		t.Fatal("busy options moved or remained clickable")
 	}
 }
@@ -76,7 +76,7 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 				m.locale = i18n.New(language)
 				layout := m.rulesView().SearchBar()
 				fieldWidth, _ := layout.SearchGeometry(width)
-				fieldRows := components.InputRows(fieldWidth, components.MatchControlsWidth, true)
+				fieldRows := widget.InputRows(fieldWidth, widget.MatchControlsWidth)
 				wrapped := width < 34
 				wantRows := fieldRows
 				if wrapped {
@@ -115,7 +115,7 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 				m.focus, m.hover = "rules.case", "rules.word"
 				bar := m.rulesView().Toolbar(width, m.filterToolbarRows(width))
 				plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
-				wantBorder := components.InputFrame(nil, fieldWidth, theme.Error, theme.Background)[0]
+				wantBorder := widget.InputFrame(nil, fieldWidth, theme.Error, theme.Background)[0]
 				if bar.Lines[0] != wantBorder || !strings.Contains(plain, m.tr("rules.filtered_count", 0, len(sampleRules()))) || strings.Contains(plain, m.tr("rules.invalid_regex")) {
 					t.Fatalf("invalid expression should color the border and retain the count, with its error in the body:\n%s", plain)
 				}

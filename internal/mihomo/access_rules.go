@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -119,7 +119,7 @@ func NormalizePrefixes(text string) (string, error) {
 		if err != nil {
 			ip, ipErr := netip.ParseAddr(line)
 			if ipErr != nil || ip.Zone() != "" {
-				return "", diagnostic.New("diagnostic.settings.invalidPrefix", "line %d: enter an IPv4/IPv6 address or CIDR network", i+1)
+				return "", diag.New("diagnostic.settings.invalidPrefix", "line %d: enter an IPv4/IPv6 address or CIDR network", i+1)
 			}
 			prefix = netip.PrefixFrom(ip, ip.BitLen())
 		}
@@ -143,7 +143,7 @@ func configProxyAccess(decode func(any) error) ([]string, AccessRules, error) {
 	}
 	cfg.Allowed = prefixLines(DefaultLANAllowedIPs)
 	if err := decode(&cfg); err != nil {
-		return nil, AccessRules{}, diagnostic.New("diagnostic.settings.coreOption", "invalid Mihomo general setting or value")
+		return nil, AccessRules{}, diag.New("diagnostic.settings.coreOption", "invalid Mihomo general setting or value")
 	}
 	var rules AccessRules
 	for field, list := range map[*string][]string{&rules.LANAllowedIPs: cfg.Allowed, &rules.LANDisallowedIPs: cfg.Denied, &rules.SkipAuthPrefixes: cfg.Skip} {

@@ -563,3 +563,7 @@ func TestLingerAuthorizationOnlyPreparesCurrentUserCommand(t *testing.T) {
 		t.Fatalf("unexpected authorization command: %v, %v", cmd, err)
 	}
 }
+
+func unitContent(bin, config, data string) (string, error) {
+	return (&Systemd{}).content(bin, config, data)
+}

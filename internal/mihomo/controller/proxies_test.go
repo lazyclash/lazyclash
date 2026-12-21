@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func TestProxyMetadataAndEmptyGroups(t *testing.T) {
@@ -193,7 +193,7 @@ func TestProxyDelayTransportTimeoutIsNotControllerUnavailable(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.call()
-			var problem *diagnostic.Error
+			var problem *diag.Error
 			if !errors.As(err, &problem) || problem.Code != tt.code || ProxyDelayControllerUnavailable(err) != tt.unavailable || strings.Contains(err.Error(), "private-") {
 				t.Fatalf("unexpected error: %v", err)
 			}

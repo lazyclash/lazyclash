@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -26,7 +26,7 @@ func (r Resolver) LatestVersion(ctx context.Context, channel mihomo.Channel, cfg
 	case mihomo.ChannelAlpha:
 		endpoint = alphaVersionURL
 	default:
-		return "", diagnostic.New("diagnostic.update.channel", "choose the stable or alpha Mihomo channel")
+		return "", diag.New("diagnostic.update.channel", "choose the stable or alpha Mihomo channel")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -53,7 +53,7 @@ func (r Resolver) LatestVersion(ctx context.Context, channel mihomo.Channel, cfg
 	}
 	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if media == "text/html" || media == "application/xhtml+xml" || media == "application/json" || strings.HasSuffix(media, "+json") {
-		return "", diagnostic.New("diagnostic.update.contentType", "official version query returned HTML or JSON instead of a version")
+		return "", diag.New("diagnostic.update.contentType", "official version query returned HTML or JSON instead of a version")
 	}
 	// One short token plus the trailing newline is expected. Bound even invalid
 	// responses before reading them into memory, without retaining error bodies.
@@ -66,16 +66,16 @@ func (r Resolver) LatestVersion(ctx context.Context, channel mihomo.Channel, cfg
 		return "", download.Failure(ctx, "official version response", err)
 	}
 	if len(raw) > responseLimit {
-		return "", diagnostic.New("diagnostic.update.responseLimit", "official version response exceeds 256 bytes")
+		return "", diag.New("diagnostic.update.responseLimit", "official version response exceeds 256 bytes")
 	}
 	// Only HTTP text whitespace around the token is permitted, never internal
 	// whitespace, terminal controls, a BOM, HTML, or URL/path punctuation.
 	version := strings.Trim(string(raw), " \t\r\n")
 	if !mihomo.ValidVersionToken(version) {
-		return "", diagnostic.New("diagnostic.update.invalidVersion", "official version query returned an invalid Mihomo version")
+		return "", diag.New("diagnostic.update.invalidVersion", "official version query returned an invalid Mihomo version")
 	}
 	if channel == mihomo.ChannelStable && mihomo.ChannelForVersion(version) == mihomo.ChannelAlpha || channel == mihomo.ChannelAlpha && mihomo.ChannelForVersion(version) == mihomo.ChannelStable {
-		return "", diagnostic.New("diagnostic.update.channelMismatch", "official version response does not match the requested channel")
+		return "", diag.New("diagnostic.update.channelMismatch", "official version response does not match the requested channel")
 	}
 	return version, nil
 }

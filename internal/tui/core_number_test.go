@@ -10,7 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func numberEditorModel(t *testing.T) (Model, *fakeBackend) {
@@ -19,7 +20,7 @@ func numberEditorModel(t *testing.T) (Model, *fakeBackend) {
 	b.snapshot.CoreSettings.GeoAutoUpdate = "on"
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.focus, m.settings.Tab, m.width, m.height = "settings", "settings.geoUpdateInterval", settingspage.Resources, 160, 45
+	m.page, m.focus, m.settings.Tab, m.width, m.height = "settings", "settings.geoUpdateInterval", settings.Resources, 160, 45
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
@@ -44,7 +45,7 @@ func TestCoreNumberRequiresVisibleField(t *testing.T) {
 					t.Fatal("missing number row")
 				}
 				m.scroll = hit.Y
-				m.notification.items = []Notification{{ID: 1, Page: m.page, Kind: "error", Message: "Refresh failed due to network interruption. Check your network connection."}}
+				m.notification.Items = []notice.Item{{ID: 1, Page: m.page, Kind: "error", Message: "Refresh failed due to network interruption. Check your network connection."}}
 				m.layout()
 			}
 			if m.targetVisible(id) || m.View().Cursor != nil {
@@ -59,7 +60,7 @@ func TestCoreNumberRequiresVisibleField(t *testing.T) {
 			}
 			switch reason {
 			case "notice":
-				m, _ = click(m, findTarget(t, m, coveringNotice(m.notification.overlays, id)))
+				m, _ = click(m, findTarget(t, m, notice.Covering(m.notification.Overlays, id)))
 			case "narrow":
 				m, _ = update(m, special(tea.KeyEscape))
 				if m.settings.Number.ID != "" || m.busy {
@@ -173,7 +174,7 @@ func TestCoreNumberSaveRespectsFailureAndLaterNavigation(t *testing.T) {
 			m, cmd := update(m, special(tea.KeyTab))
 			switch outcome {
 			case "left tab":
-				m, _ = click(m, findTarget(t, m, settingspage.Network.ID()))
+				m, _ = click(m, findTarget(t, m, settings.Network.ID()))
 			case "left page":
 				m.navigate("profiles")
 			}
@@ -276,7 +277,7 @@ func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 	m, _ = update(m, tea.PasteMsg{Content: "19"})
 	tab := findTarget(t, m, "settings.tab.network")
 	m, cmd = update(m, tea.MouseClickMsg{X: tab.X, Y: tab.Y, Button: tea.MouseLeft})
-	if m.settings.Tab != settingspage.Network || m.settings.Number.ID != "" || !m.busy {
+	if m.settings.Tab != settings.Network || m.settings.Number.ID != "" || !m.busy {
 		t.Fatal("clicking another tab should save the valid draft and switch tabs")
 	}
 	m = finishProfileJob(t, m, cmd)

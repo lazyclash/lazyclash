@@ -14,18 +14,19 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func TestInstallUsesSharedStableCheckAndPinsItsVersionWithoutAnotherConfirmation(t *testing.T) {
 	var events []string
 	cfg := download.Config{Method: "environment"}
-	b := &fakeBackend{prefs: preferences.Values{Network: cfg}}
+	b := &fakeBackend{prefs: prefs.Values{Network: cfg}}
 	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, used download.Config) (app.CoreUpdateCheck, error) {
 		events = append(events, "check")
 		if channel != mihomo.ChannelStable || used != cfg {
@@ -57,13 +58,13 @@ func TestInstallUsesSharedStableCheckAndPinsItsVersionWithoutAnotherConfirmation
 	m := ready(b)
 	cmd := m.openManagementWizard(false)
 	m, _ = update(m, actionCmd(t, cmd)())
-	if strings.Join(events, ",") != "check" || m.busy || m.wizard.step != stepVersion {
+	if strings.Join(events, ",") != "check" || m.busy || m.wizard.Step != core.Source {
 		t.Fatal("entering installation downloaded, prepared or installed a core")
 	}
 	m, cmd = activateWizard(m, "install")
 	for _, job := range []string{"resolve", "prepare", "install"} {
-		if !m.busy || m.job != job || m.wizard.step == stepConfirm {
-			t.Fatalf("one install action did not proceed to %s without a confirmation: step=%s job=%s", job, m.wizard.step, m.job)
+		if !m.busy || m.job != job || m.wizard.Step == core.Confirm {
+			t.Fatalf("one install action did not proceed to %s without a confirmation: step=%s job=%s", job, m.wizard.Step, m.job)
 		}
 		id := m.id
 		if duplicate := m.wizardActivate("install"); duplicate != nil || m.id != id {
@@ -71,8 +72,8 @@ func TestInstallUsesSharedStableCheckAndPinsItsVersionWithoutAnotherConfirmation
 		}
 		m, cmd = update(m, actionCmd(t, cmd)())
 	}
-	if strings.Join(events, ",") != "check,resolve:v1.19.33,prepare,install" || m.wizard.step != stepResult || m.wizard.err != "" {
-		t.Fatalf("unexpected installation sequence: %v, step=%s error=%s", events, m.wizard.step, m.wizard.err)
+	if strings.Join(events, ",") != "check,resolve:v1.19.33,prepare,install" || m.wizard.Step != core.Result || m.wizard.Problem != "" {
+		t.Fatalf("unexpected installation sequence: %v, step=%s error=%s", events, m.wizard.Step, m.wizard.Problem)
 	}
 }
 
@@ -104,21 +105,21 @@ func TestInstallSpecificAndLocalSourcesNeedOnlyOneInstallAction(t *testing.T) {
 			}
 			m := ready(b)
 			m.openManagementWizard(true)
-			m.wizard.local.SetValue("/tmp/local-mihomo")
+			m.wizard.Local.SetValue("/tmp/local-mihomo")
 			if !local {
-				m.wizard.localMode, m.wizard.specific = false, true
-				m.wizard.version.SetValue("v1.19.33")
+				m.wizard.LocalMode, m.wizard.Specific = false, true
+				m.wizard.Version.SetValue("v1.19.33")
 			}
 			m, cmd := activateWizard(m, "install")
 			if !local {
 				m, cmd = update(m, actionCmd(t, cmd)())
 			}
 			m, cmd = update(m, actionCmd(t, cmd)())
-			if m.wizard.step != stepInstalling || !m.busy || installs != 0 {
+			if m.wizard.Step != core.Installing || !m.busy || installs != 0 {
 				t.Fatal("preflight required a second install action")
 			}
 			m, _ = update(m, actionCmd(t, cmd)())
-			if checks != 0 || installs != 1 || resolves != map[bool]int{false: 1, true: 0}[local] || m.wizard.step != stepResult {
+			if checks != 0 || installs != 1 || resolves != map[bool]int{false: 1, true: 0}[local] || m.wizard.Step != core.Result {
 				t.Fatal("source performed an unnecessary query or installation")
 			}
 		})
@@ -140,18 +141,18 @@ func TestInstallPreflightBlockAndFailureNeverDownload(t *testing.T) {
 			}}
 			m := ready(b)
 			m.openManagementWizard(true)
-			m.wizard.local.SetValue("/tmp/mihomo")
+			m.wizard.Local.SetValue("/tmp/mihomo")
 			m, cmd := activateWizard(m, "install")
 			m, _ = update(m, actionCmd(t, cmd)())
-			if m.busy || m.wizard.installRequested || installs != 0 {
+			if m.busy || m.wizard.InstallRequested || installs != 0 {
 				t.Fatal("failed preflight still authorized a download")
 			}
 			if failure == "blocked" {
 				_, buttons, _ := m.wizardDocument(80)
-				if m.wizard.step != stepConfirm || hasWizardButton(buttons, "install") {
+				if m.wizard.Step != core.Confirm || hasWizardButton(buttons, "install") {
 					t.Fatal("blocked plan exposed an executable install action")
 				}
-			} else if m.wizard.err == "" || m.wizard.focus != "local" {
+			} else if m.wizard.Problem == "" || m.wizard.Focus != "local" {
 				t.Fatal("local preflight failure was hidden or left focus on an unavailable action")
 			}
 		})
@@ -168,7 +169,7 @@ func TestInstallPendingPreflightCannotContinueAfterLeavingOrEditing(t *testing.T
 			}}
 			m := ready(b)
 			m.openManagementWizard(true)
-			m.wizard.local.SetValue("/tmp/mihomo")
+			m.wizard.Local.SetValue("/tmp/mihomo")
 			m, cmd := activateWizard(m, "install")
 			late := actionCmd(t, cmd)()
 			switch action {
@@ -177,11 +178,11 @@ func TestInstallPendingPreflightCannotContinueAfterLeavingOrEditing(t *testing.T
 			case "network":
 				m, _ = activateWizard(m, "network")
 			case "edit":
-				m.wizard.focus = "local"
+				m.wizard.Focus = "local"
 				m, _ = update(m, key("x"))
 			}
 			m, next := update(m, late)
-			if m.wizard.installRequested || installs != 0 || m.job == "install" || next != nil && m.busy {
+			if m.wizard.InstallRequested || installs != 0 || m.job == "install" || next != nil && m.busy {
 				t.Fatal("a stale preflight continued after the user changed or left installation")
 			}
 		})
@@ -203,13 +204,13 @@ func TestInstallEmptyVersionFailsAfterOneSharedCheck(t *testing.T) {
 			var cmd tea.Cmd
 			if requested {
 				m.openManagementWizard(true)
-				m.wizard.localMode = false
+				m.wizard.LocalMode = false
 				m, cmd = activateWizard(m, "install")
 			} else {
 				cmd = m.openManagementWizard(false)
 			}
 			m, _ = update(m, actionCmd(t, cmd)())
-			if checks != 1 || resolves != 0 || m.busy || m.wizard.installRequested || m.wizard.err == "" || m.wizard.focus != "resolve" {
+			if checks != 1 || resolves != 0 || m.busy || m.wizard.InstallRequested || m.wizard.Problem == "" || m.wizard.Focus != "resolve" {
 				t.Fatal("empty remote version caused a repeated query, a download, or silent success")
 			}
 		})
@@ -239,14 +240,14 @@ func TestDownloadSaveDuringResolveOrPreflightKeepsVersionWithoutResumingInstall(
 			}
 			late := actionCmd(t, cmd)()
 			m, _ = activateWizard(m, "network")
-			m.wizard.draft = download.Config{Method: download.MethodProxy, ProxyURL: "http://localhost:3128"}
+			m.downloads.Draft = download.Config{Method: download.MethodProxy, ProxyURL: "http://localhost:3128"}
 			m, save := activateWizard(m, "save-network")
 			m, _ = update(m, actionCmd(t, save)())
-			if m.wizard.networkOpen || m.busy || m.wizard.installRequested || m.wizard.cfg.Method != download.MethodProxy || m.wizard.updateCheck.LatestVersion != "v1.19.33" {
+			if m.downloads.Open || m.busy || m.wizard.InstallRequested || m.downloads.Saved.Method != download.MethodProxy || m.wizard.UpdateCheck.LatestVersion != "v1.19.33" {
 				t.Fatal("saving replaced the completed version query or retained an earlier install authorization")
 			}
 			m, _ = update(m, late)
-			if checks != 1 || resolves != 1 || installs != 0 || m.busy || m.wizard.step != stepVersion || m.wizard.installRequested {
+			if checks != 1 || resolves != 1 || installs != 0 || m.busy || m.wizard.Step != core.Source || m.wizard.InstallRequested {
 				t.Fatal("saving or a stale result resumed an installation")
 			}
 		})
@@ -259,11 +260,11 @@ func TestInstallRemoteFailureCanSwitchToLocalWithoutRetainingTheError(t *testing
 	}})
 	cmd := m.openManagementWizard(false)
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.wizard.err == "" {
+	if m.wizard.Problem == "" {
 		t.Fatal("remote failure missing")
 	}
 	m, _ = activateWizard(m, "local-mode")
-	if !m.wizard.localMode || m.wizard.focus != "local" || m.wizard.err != "" || m.wizard.failedKind != "" || m.busy {
+	if !m.wizard.LocalMode || m.wizard.Focus != "local" || m.wizard.Problem != "" || m.wizard.FailedKind != "" || m.busy {
 		t.Fatal("switching to a local source retained the failed remote operation")
 	}
 }
@@ -279,34 +280,34 @@ func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 		return app.InstallResult{}, nil
 	}
 	m := ready(b)
-	if cmd := m.openManagementWizard(false); cmd != nil || m.busy || m.wizard.step != stepCore {
+	if cmd := m.openManagementWizard(false); cmd != nil || m.busy || m.wizard.Step != core.Manage {
 		t.Fatal("opening installed-core management performed a lookup or replacement")
 	}
 	m.openManagementWizard(true)
-	m.wizard.local.SetValue("/tmp/older-mihomo")
+	m.wizard.Local.SetValue("/tmp/older-mihomo")
 	m, cmd := activateWizard(m, "install")
 	m, _ = update(m, actionCmd(t, cmd)())
 	doc, buttons, _ := m.wizardDocument(80)
-	if installs != 0 || m.busy || m.wizard.step != stepConfirm || m.wizard.plan.ExistingVersion != "v1.20.0" || !hasWizardButton(buttons, "install") || m.wizard.focus != "back" {
+	if installs != 0 || m.busy || m.wizard.Step != core.Confirm || m.wizard.Plan.ExistingVersion != "v1.20.0" || !hasWizardButton(buttons, "install") || m.wizard.Focus != "back" {
 		t.Fatal("manual replacement of an installed core skipped its impact review")
 	}
-	view := ansi.Strip(strings.Join(doc.lines, "\n"))
-	if !strings.Contains(view, "v1.20.0 → "+testRelease().Version) || !strings.Contains(view, m.tr("wizard.replace_after_restart")) || hasAction(doc.targets, "reinstall") {
+	view := ansi.Strip(strings.Join(doc.Lines, "\n"))
+	if !strings.Contains(view, "v1.20.0 → "+testRelease().Version) || !strings.Contains(view, m.tr("wizard.replace_after_restart")) || hasAction(doc.Targets, "reinstall") {
 		t.Fatalf("running replacement review has the wrong comparison, timing or controls: %s", view)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.wizard.step != stepVersion || m.busy || installs != 0 {
+	if m.wizard.Step != core.Source || m.busy || installs != 0 {
 		t.Fatal("Enter on the default replacement action did not return to version selection")
 	}
 	m, cmd = activateWizard(m, "install")
 	m, _ = update(m, actionCmd(t, cmd)())
 	m, _ = update(m, special(tea.KeyTab))
-	if m.wizard.focus != "install" {
-		t.Fatalf("Tab from Back focused %q, want Install", m.wizard.focus)
+	if m.wizard.Focus != "install" {
+		t.Fatalf("Tab from Back focused %q, want Install", m.wizard.Focus)
 	}
 	m, cmd = update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if installs != 1 || m.wizard.step != stepResult {
+	if installs != 1 || m.wizard.Step != core.Result {
 		t.Fatal("explicit confirmation did not replace the core")
 	}
 }
@@ -318,15 +319,15 @@ func TestCoreReplacementRequiresAnExistingInstallationAfterPreflight(t *testing.
 	}
 	m := ready(b)
 	m.openManagementWizard(true)
-	m.wizard.local.SetValue("/tmp/mihomo")
+	m.wizard.Local.SetValue("/tmp/mihomo")
 	m, cmd := activateWizard(m, "install")
 	m, _ = update(m, actionCmd(t, cmd)())
 	_, buttons, _ := m.wizardDocument(80)
-	if m.wizard.step != stepConfirm || m.busy || hasWizardButton(buttons, "install") {
+	if m.wizard.Step != core.Confirm || m.busy || hasWizardButton(buttons, "install") {
 		t.Fatal("a vanished installation remained replaceable or started a new installation")
 	}
 	m, _ = activateWizard(m, "install")
-	if m.wizard.step != stepConfirm || m.busy {
+	if m.wizard.Step != core.Confirm || m.busy {
 		t.Fatal("the guarded confirmation started work")
 	}
 }
@@ -356,7 +357,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	scenario := os.Getenv("LAZYCLASH_INSTALL_PTY_SCENARIO")
 	b := &installFlowPTYBackend{fakeBackend: &fakeBackend{}}
 	if os.Getenv("LAZYCLASH_INSTALL_PTY_THEME") == "light" {
-		b.prefs.Theme = preferences.ThemeLight
+		b.prefs.Theme = prefs.ThemeLight
 	}
 	initial := app.Snapshot{
 		Capabilities: app.Capabilities{Scope: "user", Backend: service.BuiltinBackend, Runtime: app.Capability{Supported: true}},
@@ -422,7 +423,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		attempt := starts.Add(1)
 		if scenario == "start-port" {
 			return &app.StartPortConflict{CurrentPort: 7897, SuggestedPort: 7898,
-				Err: diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", "tcp", "127.0.0.1:7897")}
+				Err: diag.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", "tcp", "127.0.0.1:7897")}
 		}
 		if attempt == 1 && scenario == "start-retry" {
 			return errors.New("fixture listener occupied")
@@ -630,7 +631,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 					progress(file)
 				}
 				if scenario == "publish-fail" {
-					geo.Diagnostic = diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
+					geo.Diagnostic = diag.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 					geo.Warning = geo.Diagnostic.Error()
 				}
 			}

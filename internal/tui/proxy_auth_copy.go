@@ -9,38 +9,34 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-// Reject late clipboard results when navigation, the owner, or its port changed.
-type terminalCopyTarget struct {
-	action, page, dialog, generation, shell string
-	port                                    int
-}
-
-func (m *Model) terminalCopyTarget(action string, p *portsState) (terminalCopyTarget, bool) {
-	if !m.snapshot.TerminalAuthRequired || !p.open || m.navigationOptions().networkView().HasAutomaticTerminal() ||
-		p.kind != "terminal" || p.step != "edit" {
-		return terminalCopyTarget{}, false
+func (m *Model) terminalCopyTarget(action string, p *network.Model) (network.CopyTarget, bool) {
+	if !m.snapshot.TerminalAuthRequired || !p.Open || m.navigationOptions().networkView().HasAutomaticTerminal() ||
+		p.Kind != "terminal" || p.Step != "edit" {
+		return network.CopyTarget{}, false
 	}
 	shell := m.snapshot.TerminalProxy.Shell
-	target := terminalCopyTarget{
-		action: action, page: m.page, dialog: p.kind, generation: m.snapshot.Generation,
-		shell: shell, port: m.manualPort(),
+	target := network.CopyTarget{
+		Action: action, Page: m.page, Dialog: p.Kind, Generation: m.snapshot.Generation,
+		Shell: shell, Port: m.manualProxy().Port,
 	}
-	return target, target.port > 0
+	return target, target.Port > 0
 }
 
-func (target *terminalCopyTarget) current(m *Model, dialog *portsState) bool {
-	now, ok := m.terminalCopyTarget(target.action, dialog)
+func (m *Model) currentCopyTarget(target *network.CopyTarget, dialog *network.Model) bool {
+	now, ok := m.terminalCopyTarget(target.Action, dialog)
 	return ok && now == *target
 }
 
 // Only the clipboard command captures the URL. The model and its feedback
 // retain no credentials.
 type proxyCopyMsg struct {
-	terminal *terminalCopyTarget
+	terminal *network.CopyTarget
 	id       uint64
 	accounts app.ProxyAuthSettings
 	write    tea.Cmd
@@ -48,13 +44,9 @@ type proxyCopyMsg struct {
 	err      error
 }
 
-const proxyCopyAccountPrefix = "ports.copyUser."
-
-func proxyCopyAccountID(index int) string { return proxyCopyAccountPrefix + strconv.Itoa(index) }
-
-func (m *Model) proxyCopyAccounts(d *wizardDocument) {
-	for i, name := range m.ports.access.auth.current.Usernames {
-		m.modalChoiceRow(d, proxyCopyAccountID(i), layout.Clean(name), m.ports.focus, "", " "+m.icons().Slot(components.IconCopy))
+func (m *Model) proxyCopyAccounts(d *modal.Document) {
+	for i, name := range m.network.Access.Auth.Current.Usernames {
+		m.modalRows().Choice(d, network.CopyAccountID(i), layout.Clean(name), m.network.Focus, "", " "+m.icons().Slot(widget.IconCopy))
 	}
 }
 
@@ -79,20 +71,20 @@ func proxyAddressClipboard(address string, locale i18n.Localizer) (tea.Cmd, bool
 }
 
 func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
-	index, err := strconv.Atoi(strings.TrimPrefix(id, proxyCopyAccountPrefix))
-	accounts := m.ports.access.auth.current
+	index, err := strconv.Atoi(strings.TrimPrefix(id, network.CopyAccountPrefix))
+	accounts := m.network.Access.Auth.Current
 	if err != nil || index < 0 || index >= len(accounts.Usernames) {
 		return nil
 	}
-	terminal := m.ports.copyTarget
-	m.closePorts()
-	if terminal != nil && !terminal.current(m, &m.ports) {
+	terminal := m.network.CopyTarget
+	m.closeNetwork()
+	if terminal != nil && !m.currentCopyTarget(terminal, &m.network) {
 		return nil
 	}
 	return m.requestProxyCopy(&accounts, accounts.Usernames[index], terminal)
 }
 
-func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, terminal *terminalCopyTarget) tea.Cmd {
+func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, terminal *network.CopyTarget) tea.Cmd {
 	ctx := m.newJob("settings.copyProxyAddress", notificationOperation{Key: "settings.copyProxyAddress", Context: m.tr("access.copyAddress")})
 	id, backend, locale := m.id, m.backend, m.locale
 	return func() tea.Msg {
@@ -122,11 +114,11 @@ func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, t
 			return reply
 		}
 		if terminal != nil {
-			address, err := backend.GetTerminalProxyAddress(ctx, *accounts, username, terminal.port)
+			address, err := backend.GetTerminalProxyAddress(ctx, *accounts, username, terminal.Port)
 			if err != nil {
 				return copyError(err)
 			}
-			if terminal.action == "terminal.copyCredentialSOCKS" {
+			if terminal.Action == "terminal.copyCredentialSOCKS" {
 				address = "socks5h://" + strings.TrimPrefix(address, "http://")
 			}
 			reply.write = tea.SetClipboard(address)
@@ -152,11 +144,11 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		return tea.Quit
 	}
 	if msg.terminal != nil {
-		m.ports.cancelling = false
-		if !msg.terminal.current(m, &m.ports) {
+		m.network.Cancelling = false
+		if !m.currentCopyTarget(msg.terminal, &m.network) {
 			return nil
 		}
-	} else if m.page != "settings" || m.ports.open {
+	} else if m.page != "settings" || m.network.Open {
 		return nil
 	}
 	if cancelled {
@@ -168,7 +160,7 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 			message = m.localizeError(msg.err)
 		}
 		if msg.terminal != nil {
-			m.ports.err = message
+			m.network.Problem = message
 		} else {
 			m.failure = message
 		}
@@ -180,17 +172,17 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		}
 		return m.notifyCopyRequest(msg.write, msg.template)
 	}
-	p := newPortsState()
-	p.kind, p.open, p.step = "copyProxy", true, "choose"
-	p.returnFocus, p.focus, p.reveal = "settings.copyProxyAddress", proxyCopyAccountID(0), true
-	p.access.auth.current = msg.accounts
+	p := network.New()
+	p.Kind, p.Open, p.Step = "copyProxy", true, "choose"
+	p.ReturnFocus, p.Focus, p.Reveal = "settings.copyProxyAddress", network.CopyAccountID(0), true
+	p.Access.Auth.Current = msg.accounts
 	if msg.terminal != nil {
 		// Keep the editor, including unsaved fields and scroll position,
 		// while the shared account picker is on top.
-		parent := m.ports
-		parent.focus, parent.reveal = msg.terminal.action, true
-		p.parent, p.copyTarget = &parent, msg.terminal
+		parent := m.network
+		parent.Focus, parent.Reveal = msg.terminal.Action, true
+		p.Parent, p.CopyTarget = &parent, msg.terminal
 	}
-	m.ports = p
+	m.network = p
 	return nil
 }

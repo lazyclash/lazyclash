@@ -9,8 +9,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSearchFrameKeepsCursorAndClearAcrossGlyphCapabilities(t *testing.T) {
@@ -55,10 +55,10 @@ func TestSearchFrameKeepsCursorAndClearAcrossGlyphCapabilities(t *testing.T) {
 
 func TestSearchFrameInvalidQueryKeepsActionStyles(t *testing.T) {
 	const width = 44
-	input := components.NewSearchInput("搜索", 100, theme.Background)
+	input := widget.NewSearchInput("搜索", 100, theme.Background)
 	input.SetValue("[")
-	state := components.ControlState{Focus: "rules.search"}
-	options := components.MatchOptions{Regex: true}
+	state := widget.ControlState{Focus: "rules.search"}
+	options := widget.MatchOptions{Regex: true}
 	field := state.SearchField(input, "rules.search", "rules.clear", width, options.Buttons(state, "rules"), true)
 	cells := uv.NewScreenBuffer(width, 1)
 	uv.NewStyledString(field.Lines[1]).Draw(cells, cells.Bounds())

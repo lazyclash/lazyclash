@@ -12,7 +12,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -29,10 +30,10 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 			const rule = "DOMAIN,branch.example.invalid," + target
 			m, backend := customizationFixtureModel(t)
 			m.locale = i18n.New(i18n.Chinese)
-			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, prefs.ThemeDark
 			accent, neutral, primary := theme.ModalButtonAccentBackground, theme.ModalButtonSecondaryBackground, theme.PrimaryButtonBackground
 			if tc.keyboard {
-				m.theme = preferences.ThemeLight
+				m.theme = prefs.ThemeLight
 				accent, neutral, primary = "#d6e5f5", "#bac6cf", theme.MistBlue
 			}
 			fields := map[string]any{"type": tc.kind}
@@ -60,12 +61,12 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 				t.Fatal("fixture must begin with a valid unsaved draft")
 			}
 			if tc.keyboard {
-				m, _ = click(m, findTarget(t, m, customizationAction(0)))
+				m, _ = click(m, findTarget(t, m, overrides.RowID(0)))
 				m, _ = update(m, special(tea.KeyTab)) // Move to relocate.
 				m, _ = update(m, special(tea.KeyTab)) // Move to delete.
 				m, cmd = update(m, special(tea.KeyEnter))
 			} else {
-				m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
+				m, cmd = click(m, findTarget(t, m, overrides.OutboundActions.ID("remove", 0)))
 			}
 			c = &m.profileDialogs.customization
 			if cmd != nil || m.busy || m.id != request || !reflect.DeepEqual(c.Draft.Edits, edited) ||
@@ -85,7 +86,7 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 				m, _ = click(m, findTarget(t, m, incrementalReferences))
 			}
 			if m.form != "runtime-config" || !strings.Contains(ansi.Strip(m.View().Content), "引用："+target) ||
-				!slices.Equal(m.profileDialogs.runtimeConfig.lines, []string{"第 1 条规则：" + rule}) ||
+				!slices.Equal(m.profileDialogs.runtimeConfig.Lines, []string{"第 1 条规则：" + rule}) ||
 				strings.Contains(m.View().Content, "do-not-show") {
 				t.Fatal("reference details did not show exactly the rule without node details")
 			}
@@ -102,7 +103,7 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 			if hasAction(m.targets, incrementalReferences) {
 				t.Fatal("the previous draft's reference warning survived a new preview")
 			}
-			m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
+			m, cmd = click(m, findTarget(t, m, overrides.OutboundActions.ID("remove", 0)))
 			m = acceptCustomizationFixture(t, m, cmd)
 			if slices.ContainsFunc(m.profileDialogs.customization.Outbounds(), func(row mihomo.OutboundRow) bool { return row.Name == target }) {
 				t.Fatal("after reference removal a custom outbound should be deletable")

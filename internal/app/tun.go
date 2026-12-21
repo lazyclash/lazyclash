@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/service/tun"
@@ -57,11 +57,11 @@ func (r TUNReview) AuthorizationError(err error) error {
 
 func (a *App) checkTUNReview(review TUNReview, m manifest, generation string, status service.Status) error {
 	if !review.Running && !serviceStopped(status) {
-		return diagnostic.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
+		return diag.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
 	}
 	if review.Scope != a.serviceCapabilities().TUNScope || generation != review.Generation || status.Active != review.Running ||
 		status.Active && review.Source != processIdentity(m.ID, status).config(generation) {
-		return diagnostic.New("diagnostic.runtime.tunChanged", "The installation or running core changed. Review TUN again.")
+		return diag.New("diagnostic.runtime.tunChanged", "The installation or running core changed. Review TUN again.")
 	}
 	return nil
 }
@@ -74,7 +74,7 @@ func (a *App) SetObservedTUN(ctx context.Context, enabled bool, observed TUNRevi
 
 func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error {
 	if enabled && !a.serviceCapabilities().TUN.Supported {
-		return diagnostic.New("diagnostic.runtime.tunUnavailable", "Managed TUN requires Linux")
+		return diag.New("diagnostic.runtime.tunUnavailable", "Managed TUN requires Linux")
 	}
 	return a.locked(ctx, func() error {
 		if err := a.requireService(); err != nil {
@@ -132,7 +132,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 		}
 		if enabled {
 			if !c.Authorized() {
-				return diagnostic.New("diagnostic.runtime.tunAuthorization", "Authorize TUN for this user before enabling it.")
+				return diag.New("diagnostic.runtime.tunAuthorization", "Authorize TUN for this user before enabling it.")
 			}
 			// A refused activation must leave an ordinary running proxy alone.
 			// Prepare rechecks ownership under the namespace lock after validation.
@@ -165,7 +165,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 				return err
 			}
 			if !maps.Equal(sources, candidate.Sources) {
-				return diagnostic.New("diagnostic.geo.tunSources", "GEO data sources changed; apply the profile before changing TUN")
+				return diag.New("diagnostic.geo.tunSources", "GEO data sources changed; apply the profile before changing TUN")
 			}
 			if err := a.validateGeoCandidateConfig(ctx, bin, deployed, candidate); err != nil {
 				return err
@@ -185,7 +185,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 					return err
 				}
 				if !maps.Equal(stable, after) {
-					return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
+					return diag.New("diagnostic.geo.changed", "GEO data changed during validation")
 				}
 				candidate.After = after
 			}
@@ -212,7 +212,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 			return err
 		}
 		if review != nil && !review.Running && !serviceStopped(observed) {
-			return diagnostic.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
+			return diag.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
 		}
 		if observed.Active != status.Active || observed.State != status.State || profileProcess(observed) != profileProcess(status) {
 			return fmt.Errorf("service changed while validating TUN; retry")

@@ -14,7 +14,7 @@ import (
 func TestConnectionsFrameRefreshesInPlaceChanges(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	rows := m.runtime.snapshot.Connections.Connections
-	m.connections.search.SetValue("one.example")
+	m.connections.Search.SetValue("one.example")
 	m.layout()
 	if !hasAction(m.targets, "connection.first") || hasAction(m.targets, "connection.second") {
 		t.Fatal("initial frame did not apply the filter")
@@ -26,13 +26,13 @@ func TestConnectionsFrameRefreshesInPlaceChanges(t *testing.T) {
 	if hasAction(m.targets, "connection.first") || !hasAction(m.targets, "connection.second") {
 		t.Fatal("render retained the previous frame's filtered rows")
 	}
-	if m.connections.frame != nil {
+	if m.connections.Frame != nil {
 		t.Fatal("render retained frame data for the next action")
 	}
 	rows[1].Start = rows[1].Start.Add(time.Second)
-	m.connections.selected = "second"
+	m.connections.Selected = "second"
 	m.openSelectedConnection()
-	if m.connections.detail == nil || !m.detailActive() {
+	if m.connections.Detail == nil || !m.detailActive() {
 		t.Fatal("the current row was not selected")
 	}
 	rows[1].Start = rows[1].Start.Add(time.Second)
@@ -47,7 +47,7 @@ func TestConnectionNavigationTargetsMatchRenderedGeometry(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {80, 24}, {40, 10}} {
 		m.width, m.height = size[0], size[1]
 		for _, query := range []string{"", "none.invalid"} {
-			m.connections.search.SetValue(query)
+			m.connections.Search.SetValue(query)
 			m.runtime.snapshot.ConnectionsError = "fixture connection warning"
 			width := dashboardBodyWidth(m.dashboardOptions())
 			_, painted := m.connectionsBody(width)
@@ -75,10 +75,10 @@ func BenchmarkConnections5000(b *testing.B) {
 		rows[i] = fixtureConnection(fmt.Sprintf("conn-%04d", i), host, i)
 	}
 	m.runtime.snapshot.Connections.Connections = rows
-	m.connections.sort = connections.ByDestination
-	m.connections.search.SetValue("edge")
+	m.connections.Order = connections.ByDestination
+	m.connections.Search.SetValue("edge")
 	m.reconcileConnections()
-	m.focus = "connection." + m.connections.selected
+	m.focus = "connection." + m.connections.Selected
 	m.layout()
 	if got := len(m.filteredConnections()); got != 4000 {
 		b.Fatalf("matched %d rows, want 4000", got)
@@ -98,15 +98,15 @@ func BenchmarkConnections5000(b *testing.B) {
 	b.Run("Navigate", func(b *testing.B) {
 		current := m
 		direction := key("j")
-		if next, _ := update(current, direction); next.connections.selectedIndex != 1 {
+		if next, _ := update(current, direction); next.connections.SelectedIndex != 1 {
 			b.Fatal("navigation did not advance")
 		}
 		b.ReportAllocs()
 		for b.Loop() {
 			current, _ = update(current, direction)
-			if current.connections.selectedIndex == 3999 {
+			if current.connections.SelectedIndex == 3999 {
 				direction = key("k")
-			} else if current.connections.selectedIndex == 0 {
+			} else if current.connections.SelectedIndex == 0 {
 				direction = key("j")
 			}
 		}

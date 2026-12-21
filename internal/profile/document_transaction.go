@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -191,7 +191,7 @@ func (r Repository) prepareTransaction(tx *documentTransaction, changes []docume
 		return err
 	}
 	if len(raw) > 16<<20 {
-		return diagnostic.New("diagnostic.store.fileSize", "managed file exceeds size limit")
+		return diag.New("diagnostic.store.fileSize", "managed file exceeds size limit")
 	}
 	return store.Replace(filepath.Join(dir, transactionIndex), raw, nil, 0600)
 }

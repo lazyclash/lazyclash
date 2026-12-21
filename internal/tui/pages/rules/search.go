@@ -5,13 +5,13 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/configsearch"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type ruleSearch struct {
 	query string
-	components.MatchOptions
+	widget.MatchOptions
 }
 
 // Only accepted data and the matching options change the ordered list. Each

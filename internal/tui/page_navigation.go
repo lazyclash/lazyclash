@@ -9,13 +9,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type pageViewState struct {
@@ -26,7 +29,7 @@ type pageViewState struct {
 
 func (m *Model) rememberPageView() {
 	// Inspector controls have their own focus. Remember the underlying list.
-	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
+	if m.page == "connections" && (m.connections.Detail != nil || m.connections.Confirming) {
 		return
 	}
 	// Search results are temporary. Keep the underlying navigation position
@@ -42,7 +45,7 @@ func (m *Model) rememberPageView() {
 	if m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") && !strings.HasPrefix(m.focus, "notification.") {
 		state.focus = m.focus
 		state.profile, state.group, state.node = "", "", ""
-		if _, index, ok := profilepage.CardAction(m.focus); m.page == "profiles" && ok {
+		if _, index, ok := profiles.CardAction(m.focus); m.page == "profiles" && ok {
 			if ids := profileview.IDs(m.snapshot.Profiles); index < len(ids) {
 				state.profile = ids[index]
 			}
@@ -90,7 +93,7 @@ func (m *Model) returnToNavigation() {
 	m.blurInlineInput()
 	m.blurPageEditors()
 	m.sidebar.reveal = true
-	if dashboardGeometry(m.dashboardOptions()).sidebar {
+	if dashboardGeometry(m.dashboardOptions()).Sidebar {
 		m.focus = "nav." + m.page
 	} else {
 		m.focus = "menu"
@@ -120,10 +123,10 @@ func (m *Model) contentTargets() []layout.Region {
 	return m.frameTargets(&dashboardFrame{})
 }
 
-func (m *Model) frameTargets(frame *dashboardFrame) []layout.Region {
+func (m *Model) frameTargets(cache *dashboardFrame) []layout.Region {
 	o := m.navigationOptions()
 	g := dashboardGeometry(o)
-	width := g.width
+	width := g.Width
 	switch m.page {
 	case "overview", "settings":
 		if o.InlineInstall {
@@ -131,7 +134,7 @@ func (m *Model) frameTargets(frame *dashboardFrame) []layout.Region {
 		}
 		o.tooltips = &m.tooltip
 		o.settingsPointerFocus = m.settings.PointerFocus
-		return frame.keyboardTargets(o, g)
+		return cache.keyboardTargets(o, g)
 	case "connections":
 		return m.connectionTargets(width)
 	case "rules":
@@ -157,22 +160,22 @@ func (m *Model) fixedContentTargets() []layout.Region {
 	case "proxies":
 		b = m.proxyFrameFor(o).FixedToolbar()
 	case "rules":
-		b = m.ruleFrame(g.width, g.height, o.BodyTopRows).Toolbar(g.width, o.BodyTopRows)
+		b = m.ruleFrame(g.Width, g.Height, o.BodyTopRows).Toolbar(g.Width, o.BodyTopRows)
 	case "connections":
-		b = m.connectionsToolbar(g.width, o.BodyTopRows)
+		b = m.connectionView().Toolbar(g.Width, o.BodyTopRows)
 	case "logs":
-		b = m.logs.Toolbar(g.width, o.BodyTopRows, m.logControls())
+		b = m.logs.Toolbar(g.Width, o.BodyTopRows, m.logControls())
 	}
 	for i := range b.Targets {
-		b.Targets[i].X += g.x
-		b.Targets[i].Y += g.contentY
+		b.Targets[i].X += g.X
+		b.Targets[i].Y += g.ContentY
 	}
 	return b.Targets
 }
 
 func (m *Model) restoredContentFocus(state pageViewState) string {
 	if state.profile != "" {
-		prefix, previous, ok := profilepage.CardAction(state.focus)
+		prefix, previous, ok := profiles.CardAction(state.focus)
 		ids := profileview.IDs(m.snapshot.Profiles)
 		if !ok || len(ids) == 0 {
 			return ""
@@ -200,10 +203,10 @@ func (m *Model) enterContent() {
 	if m.page == "overview" && m.inlineInstallVisible() {
 		if m.completedInstall != nil {
 			remembered = m.installResultFocus()
-		} else if m.wizard.step == stepConfirm && m.wizard.focus == "back" {
+		} else if m.wizard.Step == core.Confirm && m.wizard.Focus == "back" {
 			// Preflight may have discovered an existing core while the user was away.
 			remembered = "setup.back"
-		} else if m.wizard.step == stepVersion && m.wizard.err != "" && remembered == "setup.install" {
+		} else if m.wizard.Step == core.Source && m.wizard.Problem != "" && remembered == "setup.install" {
 			remembered = "setup.resolve"
 		}
 	}
@@ -235,18 +238,18 @@ func (m *Model) enterContent() {
 			}
 			if m.inlineInstallVisible() {
 				chosen = "setup.install"
-				if m.wizard.step == stepVersion && m.installPlatformUnavailable() {
+				if m.wizard.Step == core.Source && m.installPlatformUnavailable() {
 					chosen = "content"
-				} else if m.wizard.step == stepInstalling {
+				} else if m.wizard.Step == core.Installing {
 					chosen, m.scroll = "content", 0
-				} else if m.wizard.step == stepResult {
+				} else if m.wizard.Step == core.Result {
 					chosen = m.installResultFocus()
-					if m.wizard.err != "" {
+					if m.wizard.Problem != "" {
 						chosen = "setup.retry"
 					}
-				} else if m.wizard.step == stepConfirm && m.wizard.plan.BlockedReason != "" {
+				} else if m.wizard.Step == core.Confirm && m.wizard.Plan.BlockedReason != "" {
 					chosen = "setup.back"
-				} else if m.wizard.step == stepVersion && m.wizard.err != "" {
+				} else if m.wizard.Step == core.Source && m.wizard.Problem != "" {
 					chosen = "setup.resolve"
 				}
 				break
@@ -264,8 +267,8 @@ func (m *Model) enterContent() {
 		case "logs":
 			chosen = "logs.list"
 		case "profiles":
-			profiles := profileview.IDs(m.snapshot.Profiles)
-			if len(profiles) == 0 && m.snapshotReady {
+			ids := profileview.IDs(m.snapshot.Profiles)
+			if len(ids) == 0 && m.snapshotReady {
 				chosen = "profiles.create"
 				if m.profilesNeedCore() {
 					chosen = m.profileInstallFocus()
@@ -273,11 +276,11 @@ func (m *Model) enterContent() {
 				break
 			}
 			// The action may have disappeared, e.g. a successful retry.
-			if i := slices.Index(profiles, state.profile); i >= 0 {
+			if i := slices.Index(ids, state.profile); i >= 0 {
 				chosen = "profile." + strconv.Itoa(i)
 				break
 			}
-			for i, name := range profiles {
+			for i, name := range ids {
 				if name == m.snapshot.Applied {
 					chosen = "profile." + strconv.Itoa(i)
 					break
@@ -292,8 +295,8 @@ func (m *Model) enterContent() {
 				}
 			}
 		case "connections":
-			if m.connections.selected != "" {
-				chosen = "connection." + m.connections.selected
+			if m.connections.Selected != "" {
+				chosen = "connection." + m.connections.Selected
 			}
 		case "rules":
 			chosen = m.rules.SelectedID(m.coreListIdle())
@@ -321,7 +324,7 @@ func (m *Model) enterContent() {
 	for _, target := range targets {
 		if target.ID == chosen {
 			if chosen == remembered && strings.HasPrefix(chosen, "rule.") {
-				height := dashboardGeometry(m.dashboardOptions()).height
+				height := dashboardGeometry(m.dashboardOptions()).Height
 				if target.Y < m.scroll+height && target.Y+target.H > m.scroll {
 					// A partly visible expanded rule still marks the saved position.
 					break
@@ -344,7 +347,7 @@ func (m *Model) focusBodyControl(id string) {
 }
 
 func (m *Model) revealContentFocus() {
-	if m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.sidebarOpen {
+	if m.providersOpen || m.form != "" || m.wizard.Open || m.downloads.Open || m.network.Open || m.notification.Panel.Open || m.sidebarOpen {
 		return
 	}
 	if m.menu.IsOpen() && !m.routeMenuOpen() && !m.menu.SelectOpen(settingsSectionsID) {
@@ -364,12 +367,12 @@ func (m *Model) revealContentFocus() {
 func (m *Model) contentTarget(id string) (layout.Region, bool) {
 	switch m.page {
 	case "profiles":
-		return m.profileView().Target(dashboardGeometry(m.navigationOptions()).width, id)
+		return m.profileView().Target(dashboardGeometry(m.navigationOptions()).Width, id)
 	case "connections":
-		width := dashboardGeometry(m.navigationOptions()).width
+		width := dashboardGeometry(m.navigationOptions()).Width
 		list := m.filteredConnections()
 		leading := m.connectionBodyPrefix(width, len(list) > 0)
-		return m.connectionListView().Target(leading, list, width, id, m.connections.selectedIndex)
+		return m.connectionListView().Target(leading, list, width, id, m.connections.SelectedIndex)
 	case "proxies":
 		frame := m.proxyFrame()
 		frame.Focus = id
@@ -396,14 +399,14 @@ func (m *Model) segmentNavigation(key string) bool {
 	default:
 		return false
 	}
-	var control components.Segmented
+	var control widget.Segmented
 	switch {
 	case m.page == "overview" && (strings.HasPrefix(m.focus, "mode.") || m.focus == overview.ReapplyModeID):
 		control, _ = m.overviewFrame().ModeControl()
 	case m.page == "proxies" && strings.HasPrefix(m.focus, "mode."):
 		control = m.proxyFrame().ModeControl()
 	case m.page == "connections" && (m.focus == "conn.active" || m.focus == "conn.closed"):
-		control = m.connectionViewControl()
+		control = m.connectionView().Tabs()
 	default:
 		return false
 	}
@@ -468,7 +471,7 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 				if listTarget(target.ID) {
 					m.focus = target.ID
 					if strings.HasPrefix(target.ID, "connection.") {
-						m.connections.selected = strings.TrimPrefix(target.ID, "connection.")
+						m.connections.Selected = strings.TrimPrefix(target.ID, "connection.")
 					}
 					if strings.HasPrefix(target.ID, "rule.") {
 						m.selectRule(target.ID)
@@ -488,7 +491,7 @@ func (m *Model) overviewCardPage() overview.PageLayout {
 		return overview.PageLayout{}
 	}
 	g := dashboardGeometry(o)
-	return o.overviewView(g).Page(g.width)
+	return o.overviewView(g).Page(g.Width)
 }
 
 func (m *Model) overviewCards() []layout.Region {
@@ -514,7 +517,7 @@ func (m *Model) enterOverviewCard() {
 	}
 }
 
-func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationOverlay, cards []layout.Region) {
+func (m *Model) decorateContentFocus(g frame.Geometry, overlays []notice.Overlay, cards []layout.Region) {
 	if m.pagePointer.Keyboard(m.focus) == "" {
 		return
 	}
@@ -528,13 +531,13 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 		return false
 	}
 	if m.focus == "content" {
-		if g.x == 0 || m.page == "proxies" || m.page == "rules" || m.page == "connections" {
+		if g.X == 0 || m.page == "proxies" || m.page == "rules" || m.page == "connections" {
 			return
 		}
 		rows := strings.Split(m.screen, "\n")
-		x := g.x - 1
-		if !covered(x, g.y) {
-			layout.PutRows(rows, x, g.y, theme.Render(components.IconFocus, theme.Focus, theme.Background, false), m.width)
+		x := g.X - 1
+		if !covered(x, g.Y) {
+			layout.PutRows(rows, x, g.Y, theme.Render(widget.IconFocus, theme.Focus, theme.Background, false), m.width)
 		}
 		m.screen = strings.Join(rows, "\n")
 		return
@@ -563,11 +566,11 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 			continue
 		}
 		for row := 0; row < card.H; row++ {
-			y := g.y + card.Y + row - m.scroll
-			if y < g.y || y >= g.y+g.height {
+			y := g.Y + card.Y + row - m.scroll
+			if y < g.Y || y >= g.Y+g.Height {
 				continue
 			}
-			x := g.x + card.X
+			x := g.X + card.X
 			if row == 0 {
 				outline(x, y, "┌"+strings.Repeat("─", card.W-2)+"┐")
 			} else if row == card.H-1 {
@@ -601,8 +604,8 @@ func (m *Model) requestQuit() tea.Cmd {
 	return tea.Quit
 }
 
-func (m *Model) repairPageFocus(frame *dashboardFrame) {
-	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) || m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.menu.IsOpen() {
+func (m *Model) repairPageFocus(cache *dashboardFrame) {
+	if m.page == "connections" && (m.connections.Detail != nil || m.connections.Confirming) || m.providersOpen || m.form != "" || m.wizard.Open || m.downloads.Open || m.network.Open || m.notification.Panel.Open || m.menu.IsOpen() {
 		return
 	}
 	if m.page == "connections" && !m.canSortConnections() {
@@ -636,7 +639,7 @@ func (m *Model) repairPageFocus(frame *dashboardFrame) {
 				_, valid = m.contentTarget(m.focus)
 			}
 		default:
-			for _, target := range append(m.frameTargets(frame), m.fixedContentTargets()...) {
+			for _, target := range append(m.frameTargets(cache), m.fixedContentTargets()...) {
 				if target.ID == m.focus {
 					valid = true
 					break
@@ -645,7 +648,7 @@ func (m *Model) repairPageFocus(frame *dashboardFrame) {
 		}
 		if !valid {
 			// Stay in Core Management without transferring focus from Start to Restart.
-			if m.page == "settings" && (m.focus == "start" || m.focus == "restart" || m.focus == settingspage.AutostartID) {
+			if m.page == "settings" && (m.focus == "start" || m.focus == "restart" || m.focus == settings.AutostartID) {
 				if _, ok := m.contentTarget("install"); ok {
 					m.focusBodyControl("install")
 					return
@@ -709,7 +712,7 @@ func (m *Model) cycleFocus(delta int) {
 		}
 	}
 	previous := m.focus
-	m.focus = targets[components.NextFocusIndex(current, len(targets), delta < 0)].ID
+	m.focus = targets[widget.NextFocusIndex(current, len(targets), delta < 0)].ID
 	if !m.inlineInputActive() {
 		m.blurInlineInput()
 	}
@@ -726,7 +729,7 @@ func (m *Model) cycleFocus(delta int) {
 		m.profilesUI.Blur()
 	}
 	if strings.HasPrefix(m.focus, "connection.") {
-		m.connections.selected = strings.TrimPrefix(m.focus, "connection.")
+		m.connections.Selected = strings.TrimPrefix(m.focus, "connection.")
 		m.reconcileConnections()
 	}
 	if m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") {
@@ -748,8 +751,8 @@ func (m *Model) cycleFocus(delta int) {
 
 func (m *Model) blurPageEditors() {
 	m.profilesUI.Blur()
-	m.connections.editing = false
-	m.connections.search.Blur()
+	m.connections.Editing = false
+	m.connections.Search.Blur()
 	m.proxies.BlurSearch()
 	m.rules.Blur()
 	m.logs.Blur()

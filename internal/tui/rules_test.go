@@ -14,9 +14,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func sampleRules() []controller.Rule {
@@ -30,7 +30,7 @@ func rulesModel(t *testing.T, b *fakeBackend) Model {
 	m.syncRuntime()
 	m.page, m.focus = "rules", "rule.0"
 	m.rules.Active, m.rules.Received = true, true
-	m.rules.Source = rulepage.SourceOf(m.snapshot)
+	m.rules.Source = rules.SourceOf(m.snapshot)
 	m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules(), ObservedAt: time.Now()}
 	m.reconcileRules()
 	m.layout()
@@ -66,7 +66,7 @@ func TestRulesPreserveOrderAndSearchInputExpandsInPlace(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	plain := ansi.Strip(m.screen)
-	if m.rules.Expanded != rulepage.Identity(rule) || !hasAction(m.targets, "rules.search") || !hasAction(m.targets, "rule.1") || !strings.Contains(plain, "needle.example.invalid") || !strings.Contains(plain, "REJECT") {
+	if m.rules.Expanded != rules.Identity(rule) || !hasAction(m.targets, "rules.search") || !hasAction(m.targets, "rule.1") || !strings.Contains(plain, "needle.example.invalid") || !strings.Contains(plain, "REJECT") {
 		t.Fatal("matched rule did not expand within its list")
 	}
 	if strings.Contains(plain, "Entries:") || strings.Contains(plain, "Rule details") || hasAction(m.targets, "rules.back") {
@@ -88,15 +88,15 @@ func TestRulesRefreshCollapsesExpansionWhenIndexIsReused(t *testing.T) {
 	fresh[0].Payload = "replacement.example.invalid"
 	fresh[0].Proxy = strings.Repeat("long-target-", 10)
 	m.rules.Pending = true
-	m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
-	if before == "" || m.rules.Expanded != "" || m.rules.Selected != rulepage.Identity(fresh[0]) || strings.Contains(ansi.Strip(m.screen), "one.example.invalid") {
+	m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
+	if before == "" || m.rules.Expanded != "" || m.rules.Selected != rules.Identity(fresh[0]) || strings.Contains(ansi.Strip(m.screen), "one.example.invalid") {
 		t.Fatal("index reuse retargeted an expansion or retained a stale rule")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	fresh[0].Extra = &controller.RuleExtra{HitCount: 7}
 	m.rules.Pending = true
-	m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
-	if m.rules.Expanded != rulepage.Identity(fresh[0]) || !strings.Contains(ansi.Strip(m.screen), fresh[0].Payload) {
+	m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
+	if m.rules.Expanded != rules.Identity(fresh[0]) || !strings.Contains(ansi.Strip(m.screen), fresh[0].Payload) {
 		t.Fatal("updated statistics lost a current expansion")
 	}
 }
@@ -142,19 +142,19 @@ func TestRulesQueriesRemainIndependentAndRejectLateMessages(t *testing.T) {
 	if resized != nil || m.rules.Generation != firstID {
 		t.Fatal("resize repeated the request")
 	}
-	second := m.applyRuleAction(rulepage.Action{Retry: true})
+	second := m.applyRuleAction(rules.Action{Retry: true})
 	secondID := m.rules.Generation
 	m, _ = update(m, first())
 	if !m.rules.Pending || !m.rules.Received || m.rules.Generation != secondID {
 		t.Fatal("late response replaced retry")
 	}
-	if !m.acceptRules(second().(rulepage.ReadResult)) {
+	if !m.acceptRules(second().(rules.ReadResult)) {
 		t.Fatal("current rule observation was rejected")
 	}
 	if calls != 2 || m.rules.Pending || !m.rules.Received || m.syncRules() != nil {
 		t.Fatal("completed rules read did not settle without another request")
 	}
-	m, _ = update(m, rulepage.ReadResult{Generation: firstID, Snapshot: app.RuleSnapshot{State: "stopped"}})
+	m, _ = update(m, rules.ReadResult{Generation: firstID, Snapshot: app.RuleSnapshot{State: "stopped"}})
 	if m.rules.Pending || m.rules.Snapshot.State != "ready" || calls != 2 {
 		t.Fatal("older message replaced the completed current observation")
 	}
@@ -210,7 +210,7 @@ func TestRulesEmptyFailuresAndRecoveryDoNotShowOldRows(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			m := rulesModel(t, &fakeBackend{})
 			m.rules.Pending = true
-			result := rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: state, Error: "diagnostic fixture"}}
+			result := rules.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: state, Error: "diagnostic fixture"}}
 			if state == "empty" {
 				result.Snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{}}
 			}
@@ -224,11 +224,11 @@ func TestRulesEmptyFailuresAndRecoveryDoNotShowOldRows(t *testing.T) {
 			if state == "empty" && !strings.Contains(ansi.Strip(m.screen), "No effective rules") {
 				t.Fatal("valid empty rules did not have a distinct status")
 			}
-			request := m.applyRuleAction(rulepage.Action{Retry: true})
+			request := m.applyRuleAction(rules.Action{Retry: true})
 			if request == nil || !m.rules.Pending {
 				t.Fatal("manual retry unavailable")
 			}
-			m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: sampleRules()}})
+			m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: sampleRules()}})
 			if m.rulesView().CountLabel() != "3" || len(m.rules.List(m.coreListIdle()).Rows) != 3 {
 				t.Fatal("fresh rules did not recover from failure")
 			}
@@ -254,7 +254,7 @@ func TestRulesKeyboardMouseAndResponsiveFocus(t *testing.T) {
 			if size[0] >= 20 && size[1] >= 8 && !hasAction(m.targets, "rule.30") {
 				t.Fatal("selected rule scrolled outside the viewport")
 			}
-			if sidebarVisible(size[0], size[1]) {
+			if frame.SidebarVisible(size[0], size[1]) {
 				if !hasAction(m.targets, "nav.rules") || !strings.Contains(ansi.Strip(m.screen), "Rules") {
 					t.Fatal("sidebar core summary covered Rules navigation")
 				}
@@ -272,11 +272,11 @@ func TestRulesKeyboardMouseAndResponsiveFocus(t *testing.T) {
 	m.rules.Snapshot.Rules[1].Proxy = strings.Repeat("long-target-", 10)
 	m.reconcileRules()
 	m, _ = click(m, findTarget(t, m, "rule.1"))
-	if m.rules.Expanded != "" || m.focus != "rule.1" || m.rules.Selected != rulepage.Identity(m.rules.Snapshot.Rules[1]) {
+	if m.rules.Expanded != "" || m.focus != "rule.1" || m.rules.Selected != rules.Identity(m.rules.Snapshot.Rules[1]) {
 		t.Fatal("mouse click did not select its rule in the list")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.Expanded != rulepage.Identity(m.rules.Snapshot.Rules[1]) {
+	if m.rules.Expanded != rules.Identity(m.rules.Snapshot.Rules[1]) {
 		t.Fatal("Enter did not open the clicked rule")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
@@ -307,7 +307,7 @@ func TestRulesInlineExpansionWrapsFullPayloadAndKeepsListControls(t *testing.T) 
 		t.Fatal("collapsed rule wrapped without an explicit expansion")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.Expanded != rulepage.Identity(r) || m.focus != "rule.0" || !hasAction(m.targets, "rules.search") || hasAction(m.targets, "rules.back") {
+	if m.rules.Expanded != rules.Identity(r) || m.focus != "rule.0" || !hasAction(m.targets, "rules.search") || hasAction(m.targets, "rules.back") {
 		t.Fatal("expansion did not remain within the list")
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
@@ -333,7 +333,7 @@ func TestRulesInlineExpansionWrapsFullPayloadAndKeepsListControls(t *testing.T) 
 		t.Fatalf("wrapped expansion changed its payload: %q", complete.String())
 	}
 	m, _ = update(m, special(tea.KeyDown))
-	if m.focus != "rule.1" || m.rules.Expanded == rulepage.Identity(sampleRules()[1]) {
+	if m.focus != "rule.1" || m.rules.Expanded == rules.Identity(sampleRules()[1]) {
 		t.Fatal("moving selection automatically expanded the next rule")
 	}
 	m, _ = update(m, key("/"))

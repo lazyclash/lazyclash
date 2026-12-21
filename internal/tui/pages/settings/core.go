@@ -92,10 +92,6 @@ func AutostartHint(enabled bool) string {
 	return "dashboard.settings.enableAutostart"
 }
 
-func AutostartKnown(s app.Snapshot) bool {
-	return s.Capabilities.Autostart.Supported && s.ServiceError == "" && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled")
-}
-
 func userSystemd(s app.Snapshot) bool {
 	return s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user"
 }
@@ -110,7 +106,7 @@ func settingsAutostart(o Options) settingsRow {
 	if !s.Capabilities.Autostart.Supported {
 		return settingsRow{label: label, value: tr("dashboard.status.unsupported"), control: settingsReadOnly, rightAlign: true}
 	}
-	known := AutostartKnown(s)
+	known := corestatus.AutostartKnown(s)
 	row := settingsRow{label: label, value: tr("dashboard.status.unknown"), control: settingsReadOnly, rightAlign: true}
 	if known {
 		row = o.switchRow(AutostartID, label)

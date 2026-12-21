@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -31,7 +32,7 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 					}
 				}
 				want := 0
-				if size[0] >= sidebarMinWidth && size[1] > 16 && size[1] < 36 {
+				if size[0] >= frame.SidebarMinWidth && size[1] > 16 && size[1] < 36 {
 					want = 1
 				}
 				if firstGroupY != want {
@@ -54,7 +55,7 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 func TestProxiesCollapseAllUsesExistingTitleRow(t *testing.T) {
 	const action = "proxies.collapse_all"
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, size := range [][2]int{{sidebarMinWidth, 20}, {160, 40}} {
+		for _, size := range [][2]int{{frame.SidebarMinWidth, 20}, {160, 40}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
 				m, _ := proxiesModel(t, size[0], size[1])
 				m.locale = i18n.New(language)
@@ -69,7 +70,7 @@ func TestProxiesCollapseAllUsesExistingTitleRow(t *testing.T) {
 				m, _ = click(m, first)
 				collapse := findTarget(t, m, action)
 				mode := findTarget(t, m, "mode.rule")
-				if collapse.Y != g.headerY || collapse.X+collapse.W >= mode.X || !hasAction(m.focusTargets(), action) {
+				if collapse.Y != g.HeaderY || collapse.X+collapse.W >= mode.X || !hasAction(m.focusTargets(), action) {
 					t.Fatalf("Collapse all is not a keyboard and mouse action beside the title: collapse=%+v mode=%+v", collapse, mode)
 				}
 				row := ansi.Strip(strings.Split(m.screen, "\n")[collapse.Y])

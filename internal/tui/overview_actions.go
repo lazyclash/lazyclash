@@ -7,9 +7,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 func (m *Model) serviceAction(action string) tea.Cmd {
@@ -47,7 +48,7 @@ func (m *Model) overviewAction(id string) (bool, tea.Cmd) {
 	switch id {
 	case "website.add":
 		if m.pageSelectionMenuAvailable("overview") {
-			return true, m.beginWebsiteEdit(preferences.Website{})
+			return true, m.beginWebsiteEdit(prefs.Website{})
 		}
 		return true, nil
 	case "website.viewAll":
@@ -113,7 +114,7 @@ func (m *Model) syncNetworkActionFocus() {
 	}
 	o := m.navigationOptions()
 	network := o.networkView()
-	if m.page == "settings" && m.focus == "network.systemDetails" && !network.CanOpenSettings() && !m.ports.open {
+	if m.page == "settings" && m.focus == networkview.SystemDetails && !network.CanOpenSettings() && !m.network.Open {
 		m.focus = cmp.Or(network.FirstDetail(), "install")
 	}
 	if m.page == "overview" {

@@ -9,12 +9,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/clientrelease"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/selfupdate"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 const (
@@ -25,22 +25,22 @@ const (
 )
 
 type clientUpdateState struct {
-	check             func(context.Context, string, download.Config) clientrelease.Result
+	check             func(context.Context, string, download.Config) selfupdate.Result
 	request           context.Context
 	cancel            context.CancelFunc
-	latest            clientrelease.Result
+	latest            selfupdate.Result
 	current, focus    string
 	scroll, maxScroll int
 	copyRequested     bool
 	cfg               download.Config
-	install           func(context.Context, clientrelease.Result, download.Config, func(download.Progress)) error
+	install           func(context.Context, selfupdate.Result, download.Config, func(download.Progress)) error
 	title, detail     string
 	upgraded          bool
 }
 
 type clientUpdateResult struct {
 	request context.Context
-	result  clientrelease.Result
+	result  selfupdate.Result
 	current string
 }
 
@@ -56,7 +56,7 @@ func (m *Model) beginClientUpdate() tea.Cmd {
 	m.about.SetUpdateStatus(m.tr("client_update.checking"))
 	ctx, cancel := context.WithCancel(m.ctx)
 	s.request, s.cancel = ctx, cancel
-	current, check, cfg := buildinfo.Version, s.check, m.wizard.cfg
+	current, check, cfg := version.Current, s.check, m.downloads.Saved
 	if check == nil {
 		check = app.CheckClientUpdate
 	}
@@ -81,12 +81,12 @@ func (m *Model) acceptClientUpdate(msg clientUpdateResult) {
 	}
 	m.cancelClientUpdate()
 	if m.about == nil || m.busy || m.quitting || m.feedbackDialogOpen() ||
-		m.menu.IsOpen() || m.notification.panel.open {
+		m.menu.IsOpen() || m.notification.Panel.Open {
 		return
 	}
 	key := "failed"
 	switch msg.result.Status {
-	case clientrelease.Newer:
+	case selfupdate.Newer:
 		m.about.SetUpdateStatus("")
 		s.current, s.latest, s.focus = msg.current, msg.result, clientClose
 		s.scroll, s.copyRequested = 0, false
@@ -94,17 +94,17 @@ func (m *Model) acceptClientUpdate(msg clientUpdateResult) {
 		m.form, m.hover = clientUpdateForm, ""
 		m.tooltip.dismiss()
 		return
-	case clientrelease.Current:
+	case selfupdate.Current:
 		key = "latest"
-	case clientrelease.Ahead:
+	case selfupdate.Ahead:
 		key = "ahead"
-	case clientrelease.NotComparable:
+	case selfupdate.NotComparable:
 		key = "unknown"
-	case clientrelease.NoStableRelease:
+	case selfupdate.NoStableRelease:
 		key = "no_stable"
-	case clientrelease.RateLimited:
+	case selfupdate.RateLimited:
 		key = "rate_limit"
-	case clientrelease.Malformed:
+	case selfupdate.Malformed:
 		key = "bad_response"
 	}
 	m.about.SetUpdateStatus(m.tr("client_update." + key))
@@ -151,7 +151,7 @@ func (m *Model) finishClientInstall(v clientInstalled) {
 		s.upgraded = true
 		s.title, s.detail = "client_update.finished", m.tr("client_update.done")
 		m.about.SetUpdateStatus(s.detail)
-	case errors.Is(v.err, context.Canceled) && !clientrelease.RecoveryFailed(v.err):
+	case errors.Is(v.err, context.Canceled) && !selfupdate.RecoveryFailed(v.err):
 		s.title, s.detail = "core_update.cancelled", m.tr("model.canceled")
 	default:
 		s.title, s.detail = "client_update.error", m.localizeError(v.err)
@@ -184,7 +184,7 @@ func (m *Model) clientUpdateAction(id string) tea.Cmd {
 			return nil
 		}
 		m.form, m.hover = "", ""
-		s.latest = clientrelease.Result{}
+		s.latest = selfupdate.Result{}
 	case clientCopyLink:
 		s.focus, s.copyRequested = id, true
 		if s.latest.Command != "" {
@@ -238,7 +238,7 @@ func (m *Model) clientUpdateMouse(event tea.MouseMsg) tea.Cmd {
 			if pos.X >= hit.X && pos.X < hit.X+hit.W && pos.Y >= hit.Y && pos.Y < hit.Y+hit.H {
 				m.hover = hit.ID
 				if _, click := event.(tea.MouseClickMsg); click && pos.Button == tea.MouseLeft {
-					m.dialogPointer = components.PointerFocus(hit.ID)
+					m.dialogPointer = widget.PointerFocus(hit.ID)
 					return m.clientUpdateAction(hit.ID)
 				}
 				break
@@ -255,13 +255,13 @@ func (m *Model) renderClientUpdate(base string) (string, []layout.Region) {
 		s.focus = clientClose
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	pad := components.DialogPadding
+	pad := widget.DialogPadding
 	inner := width - 2*pad
 	closeLabel := m.tr("profiles.close")
 	if m.job == "client-install" {
 		closeLabel = m.tr("notification.cancel")
 	}
-	buttons := []components.FooterButton{m.modalButton(clientClose, closeLabel, components.ButtonSecondary, s.focus)}
+	buttons := []widget.ButtonSpec{m.modalButton(clientClose, closeLabel, widget.ButtonSecondary, s.focus)}
 	notes, title := s.latest.Notes, "client_update.title"
 	if notes == "" {
 		notes = m.tr("client_update.empty_notes")
@@ -272,19 +272,19 @@ func (m *Model) renderClientUpdate(base string) (string, []layout.Region) {
 	} else {
 		if s.latest.Command != "" {
 			hint := m.tr("client_update.managed")
-			if s.latest.Source == clientrelease.System {
+			if s.latest.Source == selfupdate.System {
 				hint = m.tr("client_update.admin")
 			}
 			notes = hint + "\n" + s.latest.Command + "\n\n" + notes
-			buttons = append(buttons, m.modalButton(clientCopyLink, m.tr("client_update.copy"), components.ButtonPrimary, s.focus))
+			buttons = append(buttons, m.modalButton(clientCopyLink, m.tr("client_update.copy"), widget.ButtonPrimary, s.focus))
 		} else {
 			if s.latest.CanInstall {
-				buttons = append(buttons, m.modalButton(clientCopyLink, m.tr("client_update.link"), components.ButtonSecondary, s.focus))
+				buttons = append(buttons, m.modalButton(clientCopyLink, m.tr("client_update.link"), widget.ButtonSecondary, s.focus))
 				heading += "\n" + m.tr("client_update.impact")
 				notes = "\n" + notes
-				buttons = append(buttons, m.modalButton(clientInstall, m.tr("client_update.install"), components.ButtonPrimary, s.focus))
+				buttons = append(buttons, m.modalButton(clientInstall, m.tr("client_update.install"), widget.ButtonPrimary, s.focus))
 			} else {
-				copy := m.modalButton(clientCopyLink, m.icons().Glyph(components.IconCopy), components.ButtonIcon, s.focus)
+				copy := m.modalButton(clientCopyLink, m.icons().Glyph(widget.IconCopy), widget.ButtonIcon, s.focus)
 				copy.Options.Compact = true
 				buttons = append(buttons, copy)
 				if s.cfg.Normalized().Method == download.MethodAccelerated {
@@ -295,7 +295,7 @@ func (m *Model) renderClientUpdate(base string) (string, []layout.Region) {
 			}
 		}
 	}
-	footer := components.FooterButtons(inner, buttons...)
+	footer := widget.FooterButtons(inner, buttons...)
 	for i, hit := range footer.Targets {
 		if hit.ID == clientCopyLink && s.latest.Command == "" && !s.latest.CanInstall {
 			footer.Targets[i] = hit.WithTooltip("tooltip.copy")

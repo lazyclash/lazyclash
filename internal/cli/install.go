@@ -8,8 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
@@ -29,10 +28,10 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 			return err
 		}
 		if flags.Changed("bin") && !filepath.IsAbs(bin) {
-			return usageError{diagnostic.New("diagnostic.install.localAbsolute", "local Mihomo path must be absolute")}
+			return usageError{diag.New("diagnostic.install.localAbsolute", "local Mihomo path must be absolute")}
 		}
 		if bin != "" && flags.Changed("core-version") {
-			return usageError{diagnostic.New("diagnostic.cli.bin_version_conflict", "--bin and --core-version cannot be combined")}
+			return usageError{diag.New("diagnostic.cli.bin_version_conflict", "--bin and --core-version cannot be combined")}
 		}
 		return nil
 	}
@@ -52,7 +51,7 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 			fmt.Fprintln(cmd.ErrOrStderr(), locale.T("cli.install.query"))
 			release, err = a.ResolveRelease(cmd.Context(), version, cfg)
 			if err != nil {
-				var d *diagnostic.Error
+				var d *diag.Error
 				if flags.Changed("core-version") && errors.As(err, &d) && d.Code == "diagnostic.release.versionChoice" && version != "latest" && version != "" {
 					return usageError{err}
 				}
@@ -88,13 +87,7 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 				DiskKnown                                             bool
 			}{plan.Release.Version, plan.Operation, plan.ActualPath, plan.Backend, plan.ExistingVersion, plan.RunningVersion, plan.FreeBytes, plan.DiskKnown})
 		}
-		result, err := a.InstallCore(cmd.Context(), plan, cfg, func(p download.Progress) {
-			if p.Total > 0 {
-				fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.progress", safe(p.Stage), p.Downloaded, p.Total, p.BytesPerSecond, locale.Detail(safe(p.Detail))))
-			} else {
-				fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.progress_detail", safe(p.Stage), locale.Detail(safe(p.Detail))))
-			}
-		})
+		result, err := a.InstallCore(cmd.Context(), plan, cfg, downloadProgress(cmd))
 		if err != nil {
 			return err
 		}

@@ -9,13 +9,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 func openDownloadProxyEditor(t *testing.T, saved download.Config) (Model, *[]download.Config) {
 	t.Helper()
 	var writes []download.Config
-	b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{Network: saved}}
+	b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: prefs.Values{Network: saved}}
 	b.save = func(_ context.Context, cfg download.Config) error {
 		writes = append(writes, cfg)
 		return nil
@@ -26,7 +26,7 @@ func openDownloadProxyEditor(t *testing.T, saved download.Config) (Model, *[]dow
 	m, _ = click(m, findTarget(t, m, "network"))
 	m, _ = click(m, findTarget(t, m, "method-proxy"))
 	m, _ = click(m, findTarget(t, m, "proxy-url"))
-	if !m.wizard.networkOpen || m.wizard.focus != "proxy-url" {
+	if !m.downloads.Open || m.wizard.Focus != "proxy-url" {
 		t.Fatal("Settings did not open the download proxy URL editor")
 	}
 	return m, &writes
@@ -54,7 +54,7 @@ func TestDownloadProxyDisplaysCompleteURLWhileTyping(t *testing.T) {
 		checkDownloadProxyFrame(t, m, address[:i+1])
 	}
 	m, _ = click(m, findTarget(t, m, "save-network"))
-	if m.busy || !m.wizard.networkOpen || m.wizard.proxy.Err == nil || len(*writes) != 0 {
+	if m.busy || !m.downloads.Open || m.downloads.Proxy.Err == nil || len(*writes) != 0 {
 		t.Fatal("submitting a proxy with credentials should retain the unsaved draft")
 	}
 	checkDownloadProxyFrame(t, m, address)
@@ -82,23 +82,23 @@ func TestDownloadProxyCanEditSavedAddressAndReplaceCredentialDraft(t *testing.T)
 		checkDownloadProxyFrame(t, m, "7QZ"[:i+1])
 	}
 	m, _ = update(m, key("@"))
-	if m.wizard.proxy.Value() != "http://fixture-user:7QZ@proxy.invalid:4555" {
+	if m.downloads.Proxy.Value() != "http://fixture-user:7QZ@proxy.invalid:4555" {
 		t.Fatal("inserting temporary credentials damaged the existing endpoint")
 	}
 	checkDownloadProxyFrame(t, m, "7QZ")
 	m, _ = click(m, findTarget(t, m, "save-network"))
-	if m.busy || m.wizard.proxy.Err == nil || len(*writes) != 0 || m.wizard.cfg.ProxyURL != before {
+	if m.busy || m.downloads.Proxy.Err == nil || len(*writes) != 0 || m.downloads.Saved.ProxyURL != before {
 		t.Fatal("temporary credentials replaced the saved proxy")
 	}
 	m, _ = click(m, findTarget(t, m, "proxy-url.clear"))
-	if m.wizard.proxy.Value() != "" {
+	if m.downloads.Proxy.Value() != "" {
 		t.Fatal("clear did not erase the credential draft")
 	}
 	const replacement = "socks5://localhost:1088"
 	m, _ = update(m, tea.PasteMsg{Content: replacement})
 	m, cmd := click(m, findTarget(t, m, "save-network"))
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if len(*writes) != 1 || (*writes)[0].ProxyURL != replacement || m.wizard.cfg.ProxyURL != replacement || m.wizard.networkOpen {
+	if len(*writes) != 1 || (*writes)[0].ProxyURL != replacement || m.downloads.Saved.ProxyURL != replacement || m.downloads.Open {
 		t.Fatal("an ordinary replacement address could not be saved")
 	}
 	m, _ = click(m, findTarget(t, m, "network"))
@@ -114,17 +114,17 @@ func TestDownloadProxyClearAndCancelRestoreReadableSavedValue(t *testing.T) {
 	m, _ = update(m, tea.PasteMsg{Content: "socks5://fixture-user:QZ789@proxy.invalid:4555"})
 	checkDownloadProxyFrame(t, m, "QZ789")
 	m, _ = click(m, findTarget(t, m, "proxy-url.clear"))
-	if m.wizard.proxy.Value() != "" || m.wizard.draft.ProxyURL != "" {
+	if m.downloads.Proxy.Value() != "" || m.downloads.Draft.ProxyURL != "" {
 		t.Fatal("clearing the input retained the credential draft")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "http://fixture-user:QZ789"})
 	checkDownloadProxyFrame(t, m, "QZ789")
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.wizard.networkOpen || len(*writes) != 0 || m.wizard.cfg.ProxyURL != saved {
+	if m.downloads.Open || len(*writes) != 0 || m.downloads.Saved.ProxyURL != saved {
 		t.Fatal("cancelling changed the saved proxy")
 	}
 	m, _ = click(m, findTarget(t, m, "network"))
-	if !strings.Contains(visibleDownloadProxyInput(t, m), saved) || m.wizard.proxy.Value() != saved || strings.Contains(ansi.Strip(m.screen), "QZ789") {
+	if !strings.Contains(visibleDownloadProxyInput(t, m), saved) || m.downloads.Proxy.Value() != saved || strings.Contains(ansi.Strip(m.screen), "QZ789") {
 		t.Fatal("reopening restored draft credentials or concealed the saved address")
 	}
 }

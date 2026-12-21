@@ -10,14 +10,14 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/spf13/cobra"
 )
 
 func newShellCommand(home, name string) *cobra.Command {
 	cmd := &cobra.Command{Use: "__shell", Hidden: true, Short: "Manage per-terminal Shell Integration", Args: noArgs, RunE: groupHelp}
 	install := &cobra.Command{Use: "install", Short: "Install the calling shell's startup hook", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -25,7 +25,7 @@ func newShellCommand(home, name string) *cobra.Command {
 	}}
 	var asJSON bool
 	status := &cobra.Command{Use: "status", Short: "Show the calling shell's integration and proxy state", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -48,7 +48,7 @@ func newShellCommand(home, name string) *cobra.Command {
 	}}
 	status.Flags().BoolVar(&asJSON, "json", false, "Print integration status as JSON")
 	uninstall := &cobra.Command{Use: "uninstall", Short: "Restore this shell and remove owned integration references", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -73,7 +73,7 @@ func newShellCommand(home, name string) *cobra.Command {
 	var shell string
 	var pid int
 	attach := &cobra.Command{Use: "_attach", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -92,7 +92,7 @@ func newShellCommand(home, name string) *cobra.Command {
 	attach.Flags().IntVar(&pid, "pid", 0, "Calling shell process ID")
 	var finalizedSession string
 	finalize := &cobra.Command{Use: "_finalize", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -101,7 +101,7 @@ func newShellCommand(home, name string) *cobra.Command {
 	finalize.Flags().StringVar(&finalizedSession, "session", "", "Session synchronized during source")
 	var finishSession string
 	finish := &cobra.Command{Use: "_uninstall-finish", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func newShellCommand(home, name string) *cobra.Command {
 	ready := &cobra.Command{Use: "_ready", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), 250*time.Millisecond)
 		defer cancel()
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -126,7 +126,7 @@ func newShellCommand(home, name string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		m, err := shellintegration.New()
+		m, err := shellproxy.New()
 		if err != nil {
 			return err
 		}
@@ -148,7 +148,7 @@ func shellActivationNotice(cmd *cobra.Command, activation string) string {
 // Bubble Tea has restored the terminal before this runs, including on a
 // handled interrupt. A crash cannot delete the durable pending request.
 func printShellActivationNotice(cmd *cobra.Command) {
-	m, err := shellintegration.New()
+	m, err := shellproxy.New()
 	if err != nil {
 		return
 	}

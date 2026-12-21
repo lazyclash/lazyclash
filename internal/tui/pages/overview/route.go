@@ -9,10 +9,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/proxyroute"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // The initial group is rendered separately from its selected path.
@@ -45,8 +45,8 @@ func (o View) MemberGroup() (controller.Group, bool) {
 }
 
 func (o View) routePicker(id, name, tip string, width int, bold bool) (string, layout.Region) {
-	picker := components.Select{Icons: o.Icons, Value: name, Layout: components.SelectInline}
-	opts := o.buttonOptions(id, components.ButtonText, theme.Panel)
+	picker := widget.Select{Icons: o.Icons, Value: name, Layout: widget.SelectInline}
+	opts := o.buttonOptions(id, widget.ButtonText, theme.Panel)
 	opts.Compact, opts.Bold, opts.Disabled = id == RouteMemberID, bold, o.Busy
 	face, hit := picker.Render(id, opts, o.OpenSelect == id, width)
 	if hit.ID != "" && o.Tooltips && o.OpenSelect == "" {
@@ -80,7 +80,7 @@ func overviewGroupSelection(o View, group controller.Group, canChoose bool, widt
 	}
 	arrow := theme.Render("→ ", theme.Muted, theme.Panel, o.Dim)
 	if member.ID != "" && o.PointerFocus.Keyboard(o.Focus) == member.ID && o.OpenSelect == "" {
-		arrow = theme.Render(components.IconFocus+" ", theme.Focus, theme.Panel, o.Dim)
+		arrow = theme.Render(widget.IconFocus+" ", theme.Focus, theme.Panel, o.Dim)
 	}
 	path.Lines = []string{face}
 	if ansi.StringWidth(face+" "+arrow+choice) <= width {
@@ -109,7 +109,7 @@ func overviewGroupSelection(o View, group controller.Group, canChoose bool, widt
 	}
 	if canChoose {
 		// Balance the leading focus gutter when centering the group.
-		path.Lines[0] = layout.Pad(path.Lines[0], min(width, ansi.StringWidth(path.Lines[0])+components.SelectGutter))
+		path.Lines[0] = layout.Pad(path.Lines[0], min(width, ansi.StringWidth(path.Lines[0])+widget.SelectGutter))
 	}
 	return path
 }

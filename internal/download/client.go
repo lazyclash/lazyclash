@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func NewClient(cfg Config, timeout time.Duration) (*http.Client, error) {
@@ -46,10 +46,10 @@ func NewClient(cfg Config, timeout time.Duration) (*http.Client, error) {
 	}
 	return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
-			return diagnostic.New("diagnostic.network.redirectLimit", "redirect limit exceeded")
+			return diag.New("diagnostic.network.redirectLimit", "redirect limit exceeded")
 		}
 		if len(via) > 0 && via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
-			return diagnostic.New("diagnostic.network.httpsDowngrade", "HTTPS downgrade redirect refused")
+			return diag.New("diagnostic.network.httpsDowngrade", "HTTPS downgrade redirect refused")
 		}
 		req.Header.Del("Referer")
 		if len(via) > 0 && via[0].URL.Host != req.URL.Host {
@@ -105,7 +105,7 @@ func environmentProxy() func(*http.Request) (*url.URL, error) {
 		}
 		if req.URL.Scheme == "http" && httpProxy != "" {
 			if cgi {
-				return nil, diagnostic.New("diagnostic.network.cgiProxy", "HTTP_PROXY is unavailable in CGI environments")
+				return nil, diag.New("diagnostic.network.cgiProxy", "HTTP_PROXY is unavailable in CGI environments")
 			}
 			raw = httpProxy
 		}
@@ -117,7 +117,7 @@ func environmentProxy() func(*http.Request) (*url.URL, error) {
 		}
 		p, err := proxyURL(raw)
 		if err != nil {
-			return nil, diagnostic.New("diagnostic.network.environmentProxy", "invalid environment proxy URL")
+			return nil, diag.New("diagnostic.network.environmentProxy", "invalid environment proxy URL")
 		}
 		return p, nil
 	}

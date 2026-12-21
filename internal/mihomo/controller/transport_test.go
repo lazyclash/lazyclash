@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func serveUnixController(t testing.TB, handler http.HandlerFunc) string {
@@ -103,7 +103,7 @@ func TestUnixReadSessionRechecksPeerAfterDisconnect(t *testing.T) {
 	if err := reads.Ping(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	var d *diagnostic.Error
+	var d *diag.Error
 	if err := reads.Ping(t.Context()); !errors.As(err, &d) || d.Code != "diagnostic.api.socketPeer" {
 		t.Fatalf("replacement peer accepted: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestProxyDelayControllerKeepsDialAndReadWriteFailuresDistinct(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			client := Client{delayRequest: tt.delayRequest}
 			err := client.controllerError(t.Context(), &url.Error{Op: "Get", Err: &net.OpError{Op: tt.operation, Net: "tcp", Err: tt.cause}})
-			var problem *diagnostic.Error
+			var problem *diag.Error
 			if !errors.As(err, &problem) || problem.Code != tt.code || ProxyDelayControllerUnavailable(err) != tt.unavailable {
 				t.Fatalf("unexpected error for %s: %v", tt.operation, err)
 			}
@@ -365,7 +365,7 @@ func TestUnixControllerFailsClosed(t *testing.T) {
 		func() error { return client.Ping(t.Context()) },
 		func() error { return client.StreamTraffic(t.Context(), func(Traffic) {}) },
 	} {
-		var d *diagnostic.Error
+		var d *diag.Error
 		err := call()
 		if !errors.As(err, &d) || d.Code != "diagnostic.api.socketPeer" || strings.Contains(err.Error(), "private-peer-detail") {
 			t.Fatalf("unexpected peer error: %v", err)

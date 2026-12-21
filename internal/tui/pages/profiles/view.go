@@ -11,11 +11,11 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Bubbles supplies the URL editor; the responsive card grid is a small custom
@@ -73,22 +73,22 @@ func (m View) profilesInstallNotice(width int, empty bool) layout.Block {
 		notice.Lines = append(notice.Lines, strings.Split(layout.Wrap(theme.Render(reason, theme.Warning, theme.Background, false), width), "\n")...)
 		return notice
 	}
-	options := components.ButtonOptions{Kind: components.ButtonPrimary, Surface: theme.Background,
+	options := widget.ButtonOptions{Kind: widget.ButtonPrimary, Surface: theme.Background,
 		Focused: m.Focus == "profiles.install", Hovered: m.Hover == "profiles.install", Disabled: m.Quitting, Plain: m.Plain, Dim: m.Dim}
 	room := width
 	if !empty {
 		room -= ansi.StringWidth(message) + 1
 	}
-	label := components.ButtonWithin(room, m.Locale.T("profiles.go_install"), options)
+	label := widget.ButtonWithin(room, m.Locale.T("profiles.go_install"), options)
 	if ansi.StringWidth(label) > width {
-		label = components.ButtonWithin(room, m.Locale.T("profiles.go_install_short"), options)
+		label = widget.ButtonWithin(room, m.Locale.T("profiles.go_install_short"), options)
 	}
 	button := layout.Block{Lines: []string{layout.Crop(label, width)}}
 	if !m.Quitting {
 		button.Targets = []layout.Region{{ID: "profiles.install", W: min(width, ansi.StringWidth(label)), H: 1}}
 	}
 	if !empty && ansi.StringWidth(message)+1+ansi.StringWidth(label) <= width {
-		return components.Join(1, notice, button)
+		return widget.Join(1, notice, button)
 	}
 	if empty {
 		notice.Blank()
@@ -115,11 +115,11 @@ func (m View) Toolbar(width int) layout.Block {
 	invalid := m.URLError != "" && m.URLErrorValue == input.Value()
 	disabled := m.Busy || m.Quitting
 	cancelLabel := m.Locale.T("profiles.create_cancel")
-	actionID, label, kind := "profiles.url.paste", m.Icons.Glyph(components.IconPaste), components.ButtonIcon
+	actionID, label, kind := "profiles.url.paste", m.Icons.Glyph(widget.IconPaste), widget.ButtonIcon
 	if importing {
-		actionID, label, kind = CancelImportID, cancelLabel, components.ButtonText
+		actionID, label, kind = CancelImportID, cancelLabel, widget.ButtonText
 	}
-	action := components.Button(label, components.ButtonOptions{Kind: kind, Surface: theme.Background, Compact: true, Plain: m.Plain,
+	action := widget.Button(label, widget.ButtonOptions{Kind: kind, Surface: theme.Background, Compact: true, Plain: m.Plain,
 		Width: ansi.StringWidth(cancelLabel), Hovered: m.Hover == actionID, Focused: m.Focus == actionID,
 		Disabled: m.Quitting || m.Busy && !importing})
 	var trailing layout.Block
@@ -130,7 +130,7 @@ func (m View) Toolbar(width int) layout.Block {
 		}
 		trailing = layout.Block{Lines: []string{action}, Targets: []layout.Region{hit}}
 	}
-	body := components.Input(input, components.InputOptions{ID: "profiles.url", Icons: m.Icons, ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
+	body := widget.Input(input, widget.InputOptions{ID: "profiles.url", Icons: m.Icons, ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
 		Focused: m.Focus == "profiles.url", Hovered: m.Hover == "profiles.url", Invalid: invalid,
 		Disabled: disabled, Trailing: trailing, TrailingActiveWhenDisabled: importing && !m.Quitting})
 	if inline {
@@ -156,31 +156,24 @@ func (m View) Toolbar(width int) layout.Block {
 	return body
 }
 
-type Button struct {
+type button struct {
 	ID, Label string
 	Primary   bool
 }
 
-func (m View) ButtonOptions(b Button, surface string) components.ButtonOptions {
-	kind := components.ButtonSecondary
+func (m View) buttonOptions(b button, surface string) widget.ButtonOptions {
+	kind := widget.ButtonSecondary
 	if b.Primary {
-		kind = components.ButtonPrimary
+		kind = widget.ButtonPrimary
 	}
-	options := components.ButtonOptions{Kind: kind, Surface: surface,
+	options := widget.ButtonOptions{Kind: kind, Surface: surface,
 		Focused: m.Focus == b.ID && b.ID != "", Hovered: m.Hover == b.ID && b.ID != "",
 		Disabled: b.ID == "" || m.Busy || m.Quitting, Plain: b.ID != "" && m.Plain}
-	switch b.ID {
-	case "profiles.add":
+	if b.ID == "profiles.add" {
 		// MiniDot occupies one cell, followed by a space before the label.
 		options.Width = max(ansi.StringWidth(m.Locale.T("profiles.add")), 2+ansi.StringWidth(m.Locale.T("profiles.importing")))
 		options.Busy = m.ImportActive
 		options.Disabled = m.Quitting || !options.Busy && (m.Busy || m.Source() == "")
-	case "profile-create.save":
-		options.Busy, options.Disabled = m.Busy, m.Quitting
-	case "profile-create.cancel":
-		if m.ImportActive {
-			options.Disabled = m.Quitting
-		}
 	}
 	return options
 }
@@ -190,12 +183,12 @@ func (m View) toolbarButtons(width int) layout.Block {
 	if m.ImportActive {
 		importLabel = m.Spinner + " " + m.Locale.T("profiles.importing")
 	}
-	buttons := []Button{{"profiles.add", importLabel, true}, {"profiles.create", m.Locale.T("profiles.create"), false}}
-	row := make([]components.ButtonSpec, len(buttons))
+	buttons := []button{{"profiles.add", importLabel, true}, {"profiles.create", m.Locale.T("profiles.create"), false}}
+	row := make([]widget.ButtonSpec, len(buttons))
 	for i, b := range buttons {
-		options := m.ButtonOptions(b, theme.Background)
+		options := m.buttonOptions(b, theme.Background)
 		options.Dim = m.Dim
-		row[i] = components.ButtonSpec{ID: b.ID, Label: b.Label, Options: options}
+		row[i] = widget.ButtonSpec{ID: b.ID, Label: b.Label, Options: options}
 	}
 	room := width
 	if width >= 70 {
@@ -204,9 +197,9 @@ func (m View) toolbarButtons(width int) layout.Block {
 	}
 	body := layout.Block{Lines: []string{""}}
 	x, y := 0, 0
-	for _, b := range components.FitButtons(room, row...) {
+	for _, b := range widget.FitButtons(room, row...) {
 		options := b.Options
-		value := components.Button(b.Label, options)
+		value := widget.Button(b.Label, options)
 		w := min(width, ansi.StringWidth(value))
 		if x > 0 && x+w > width {
 			body.Lines = append(body.Lines, "")
@@ -266,7 +259,7 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 	if nameStart > 0 {
 		marker := " "
 		if focused {
-			marker = theme.Render(components.IconFocus, theme.Focus, surface, false)
+			marker = theme.Render(widget.IconFocus, theme.Focus, surface, false)
 		}
 		prefix += marker
 	}
@@ -295,7 +288,7 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 	}
 	picture := profileCardSurface(lines, width, surface, selected, titleRow > 0 && !m.Plain && !m.Dim)
 	if diagnostic.ID != "" && m.Focus == diagnostic.ID && diagnostic.X > 1 {
-		marker := theme.Render(components.IconFocus, theme.Focus, surface, false)
+		marker := theme.Render(widget.IconFocus, theme.Focus, surface, false)
 		layout.PutRows(picture, diagnostic.X-1, diagnostic.Y, marker, width)
 	}
 	// Only the content and original top padding belong to the card's hit area.
@@ -392,23 +385,23 @@ func (m View) failureLines(info app.ProfileInfo, width int, reorderable bool) []
 	return profileview.FailureLines(info, width-3-inset, m.Locale)
 }
 
-func (m View) profileCardControls(index, width int, failed bool) []Button {
+func (m View) profileCardControls(index, width int, failed bool) []button {
 	suffix := strconv.Itoa(index)
-	controls := make([]Button, 0, 2)
+	controls := make([]button, 0, 2)
 	if width >= 16 && !m.NeedsCore {
 		if failed {
-			controls = append(controls, Button{ID: "profiles.validate." + suffix, Label: m.Locale.T("profiles.retry")})
+			controls = append(controls, button{ID: "profiles.validate." + suffix, Label: m.Locale.T("profiles.retry")})
 		} else {
-			controls = append(controls, Button{ID: "profiles.refresh." + suffix, Label: m.Icons.Glyph(components.IconRefresh)})
+			controls = append(controls, button{ID: "profiles.refresh." + suffix, Label: m.Icons.Glyph(widget.IconRefresh)})
 		}
 	}
 	if width >= 12 {
-		controls = append(controls, Button{ID: "profiles.menu." + suffix, Label: m.Icons.Glyph(components.IconMore)})
+		controls = append(controls, button{ID: "profiles.menu." + suffix, Label: m.Icons.Glyph(widget.IconMore)})
 	}
 	return controls
 }
 
-func (m View) profileCardActions(controls []Button, surface string) (string, []int) {
+func (m View) profileCardActions(controls []button, surface string) (string, []int) {
 	var actions string
 	// Virtualized cards reuse these widths for the same control order with different IDs.
 	widths := make([]int, len(controls))
@@ -418,16 +411,16 @@ func (m View) profileCardActions(controls []Button, surface string) (string, []i
 		actions = "  "
 	}
 	for i, control := range controls {
-		options := m.ButtonOptions(control, surface)
-		options.Kind, options.Compact = components.ButtonIcon, paired
-		value := components.Button(control.Label, options)
+		options := m.buttonOptions(control, surface)
+		options.Kind, options.Compact = widget.ButtonIcon, paired
+		value := widget.Button(control.Label, options)
 		actions += value
 		widths[i] = ansi.StringWidth(value)
 	}
 	return actions, widths
 }
 
-func (m View) appendProfileCardTargets(hits []layout.Region, card layout.Region, controls []Button, widths []int) []layout.Region {
+func (m View) appendProfileCardTargets(hits []layout.Region, card layout.Region, controls []button, widths []int) []layout.Region {
 	if len(controls) > 0 && !m.Busy && !m.Quitting {
 		totalWidth := 0
 		for _, w := range widths {

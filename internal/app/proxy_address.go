@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/proxy"
 )
 
 // ProxyAddressRequiresAuth reports whether the advertised endpoint can require
@@ -19,7 +19,7 @@ func (s Snapshot) ProxyAddressRequiresAuth() bool {
 	cfg := s.RuntimeSettings
 	host, _ := netip.ParseAddr(cfg.ProxyListenHost())
 	host = host.Unmap()
-	if host == netip.MustParseAddr(localproxy.Host) && s.Service.Active && s.ServiceError == "" &&
+	if host == netip.MustParseAddr(proxy.Host) && s.Service.Active && s.ServiceError == "" &&
 		s.TerminalPort > 0 && s.TerminalPort == cfg.MixedPort {
 		return s.TerminalAuthRequired
 	}
@@ -32,7 +32,7 @@ func (s Snapshot) ProxyAddressRequiresAuth() bool {
 	sources.LANDisallowedIPs += "\n" + sources.SkipAuthPrefixes
 	switch {
 	case host.IsLoopback() && host.Is4():
-		sources.LANAllowedIPs = localproxy.Host + "/32"
+		sources.LANAllowedIPs = proxy.Host + "/32"
 	case host.IsLoopback():
 		sources.LANAllowedIPs = "::1/128"
 	case host.Is4():
@@ -107,7 +107,7 @@ func (a *App) copyProxyAddress(ctx context.Context, original ProxyAuthSettings, 
 		if err != nil {
 			return err
 		}
-		stale := diagnostic.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
+		stale := diag.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
 		if original.revision != generation {
 			return stale
 		}

@@ -8,14 +8,14 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 func TestPreferencesPersistSafeSettingsAndKeepCredentialsSessionOnly(t *testing.T) {
 	a, _ := testApp(t)
-	prefs, err := a.ReadPreferences(t.Context())
-	if err != nil || prefs.Network.Method != download.MethodDirect || prefs.Theme != preferences.ThemeDark || prefs.StartPage != preferences.StartPageOverview || prefs.HasRun || prefs.GuideDismissed {
-		t.Fatalf("defaults=%+v err=%v", prefs, err)
+	saved, err := a.ReadPreferences(t.Context())
+	if err != nil || saved.Network.Method != download.MethodDirect || saved.Theme != prefs.ThemeDark || saved.StartPage != prefs.StartPageOverview || saved.HasRun || saved.GuideDismissed {
+		t.Fatalf("defaults=%+v err=%v", saved, err)
 	}
 	for _, cfg := range []download.Config{
 		{Method: download.MethodAccelerated, Prefix: "https://mirror.example/?token=private-token"},
@@ -82,10 +82,10 @@ func TestSavingDownloadRouteRemembersOnlySelectedAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefs, err := reopened.ReadPreferences(t.Context())
+	saved, err := reopened.ReadPreferences(t.Context())
 	want := download.Config{Method: download.MethodDirect, Prefix: prefix, ProxyURL: proxy}
-	if err != nil || prefs.Network != want {
-		t.Fatalf("reopened download settings = %+v, err = %v, want %+v", prefs.Network, err, want)
+	if err != nil || saved.Network != want {
+		t.Fatalf("reopened download settings = %+v, err = %v, want %+v", saved.Network, err, want)
 	}
 }
 
@@ -94,18 +94,18 @@ func TestThemePreferenceDefaultsAndPersists(t *testing.T) {
 	path := filepath.Join(a.SettingsDir, "settings.json")
 	for _, raw := range []string{`{"Language":"zh-Hans"}`, `{"Language":"zh-Hans","Theme":"unknown"}`} {
 		write(t, path, []byte(raw))
-		prefs, err := a.ReadPreferences(t.Context())
-		if err != nil || prefs.Theme != preferences.ThemeDark || string(read(t, path)) != raw {
-			t.Fatalf("reading %s: prefs=%+v err=%v", raw, prefs, err)
+		saved, err := a.ReadPreferences(t.Context())
+		if err != nil || saved.Theme != prefs.ThemeDark || string(read(t, path)) != raw {
+			t.Fatalf("reading %s: prefs=%+v err=%v", raw, saved, err)
 		}
 	}
-	for _, theme := range []string{preferences.ThemeLight, preferences.ThemeDark, preferences.ThemeAuto} {
+	for _, theme := range []string{prefs.ThemeLight, prefs.ThemeDark, prefs.ThemeAuto} {
 		if err := a.SaveThemePreference(t.Context(), theme); err != nil {
 			t.Fatal(err)
 		}
-		prefs, err := a.ReadPreferences(t.Context())
-		if err != nil || prefs.Theme != theme || prefs.Language != "zh-Hans" {
-			t.Fatalf("saved %s: prefs=%+v err=%v", theme, prefs, err)
+		saved, err := a.ReadPreferences(t.Context())
+		if err != nil || saved.Theme != theme || saved.Language != "zh-Hans" {
+			t.Fatalf("saved %s: prefs=%+v err=%v", theme, saved, err)
 		}
 	}
 	before := string(read(t, path))
@@ -121,18 +121,18 @@ func TestIconStylePreferenceDefaultsAndPersists(t *testing.T) {
 	path := filepath.Join(a.SettingsDir, "settings.json")
 	for _, raw := range []string{`{"Language":"zh-Hans"}`, `{"Language":"zh-Hans","IconStyle":"unknown"}`, `{"Language":"zh-Hans","IconStyle":"auto"}`} {
 		write(t, path, []byte(raw))
-		prefs, err := a.ReadPreferences(t.Context())
-		if err != nil || prefs.IconStyle != preferences.IconsBasic || string(read(t, path)) != raw {
-			t.Fatalf("reading %s: prefs=%+v err=%v", raw, prefs, err)
+		saved, err := a.ReadPreferences(t.Context())
+		if err != nil || saved.IconStyle != prefs.IconsBasic || string(read(t, path)) != raw {
+			t.Fatalf("reading %s: prefs=%+v err=%v", raw, saved, err)
 		}
 	}
-	for _, style := range []string{preferences.IconsNerd, preferences.IconsBasic} {
+	for _, style := range []string{prefs.IconsNerd, prefs.IconsBasic} {
 		if err := a.SaveIconStylePreference(t.Context(), style); err != nil {
 			t.Fatal(err)
 		}
-		prefs, err := a.ReadPreferences(t.Context())
-		if err != nil || prefs.IconStyle != style || prefs.Language != "zh-Hans" {
-			t.Fatalf("saved %s: prefs=%+v err=%v", style, prefs, err)
+		saved, err := a.ReadPreferences(t.Context())
+		if err != nil || saved.IconStyle != style || saved.Language != "zh-Hans" {
+			t.Fatalf("saved %s: prefs=%+v err=%v", style, saved, err)
 		}
 	}
 	before := string(read(t, path))
@@ -148,18 +148,18 @@ func TestStartPagePreferenceDefaultsAndPersists(t *testing.T) {
 	path := filepath.Join(a.SettingsDir, "settings.json")
 	for _, raw := range []string{`{"Language":"zh-Hans"}`, `{"Language":"zh-Hans","StartPage":"unknown"}`} {
 		write(t, path, []byte(raw))
-		prefs, err := a.ReadPreferences(t.Context())
-		if err != nil || prefs.StartPage != preferences.StartPageOverview || string(read(t, path)) != raw {
-			t.Fatalf("reading %s: prefs=%+v err=%v", raw, prefs, err)
+		saved, err := a.ReadPreferences(t.Context())
+		if err != nil || saved.StartPage != prefs.StartPageOverview || string(read(t, path)) != raw {
+			t.Fatalf("reading %s: prefs=%+v err=%v", raw, saved, err)
 		}
 	}
 	for _, page := range []string{"overview", "proxies", "profiles", "connections", "rules", "logs", "settings"} {
 		if err := a.SaveStartPagePreference(t.Context(), page); err != nil {
 			t.Fatal(err)
 		}
-		prefs, err := a.ReadPreferences(t.Context())
-		if err != nil || prefs.StartPage != page || prefs.Language != "zh-Hans" {
-			t.Fatalf("saved %s: prefs=%+v err=%v", page, prefs, err)
+		saved, err := a.ReadPreferences(t.Context())
+		if err != nil || saved.StartPage != page || saved.Language != "zh-Hans" {
+			t.Fatalf("saved %s: prefs=%+v err=%v", page, saved, err)
 		}
 	}
 	before := string(read(t, path))
@@ -171,9 +171,9 @@ func TestStartPagePreferenceDefaultsAndPersists(t *testing.T) {
 	if err := a.SaveLanguagePreference(t.Context(), "en"); err != nil {
 		t.Fatal(err)
 	}
-	prefs, err := a.ReadPreferences(t.Context())
-	if err != nil || prefs.StartPage != "settings" || prefs.Language != "en" {
-		t.Fatalf("language change lost startup page: prefs=%+v err=%v", prefs, err)
+	saved, err := a.ReadPreferences(t.Context())
+	if err != nil || saved.StartPage != "settings" || saved.Language != "en" {
+		t.Fatalf("language change lost startup page: prefs=%+v err=%v", saved, err)
 	}
 }
 
@@ -257,9 +257,9 @@ func TestObservedOwnedRunningEngineKeepsHistoryAfterAnIntentionalStop(t *testing
 	if err != nil || snapshot.Service.Active || !snapshot.HasRun {
 		t.Fatalf("history disappeared after stop: %+v err=%v", snapshot, err)
 	}
-	prefs, err := a.ReadPreferences(t.Context())
-	if err != nil || !prefs.HasRun {
-		t.Fatalf("history was not persisted: %+v err=%v", prefs, err)
+	saved, err := a.ReadPreferences(t.Context())
+	if err != nil || !saved.HasRun {
+		t.Fatalf("history was not persisted: %+v err=%v", saved, err)
 	}
 }
 

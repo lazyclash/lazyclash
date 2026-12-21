@@ -9,10 +9,10 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSettingsHighlightsShareOnlyBlankRows(t *testing.T) {
@@ -54,11 +54,11 @@ func TestSettingsHighlightsShareOnlyBlankRows(t *testing.T) {
 func TestSettingsSwitchAndSelectHoverHighlightsRowOnlyOverControl(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
-	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settingspage.Resources
+	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settings.Resources
 	m.width, m.height, m.noColor, m.colorProfile = 160, 45, false, colorprofile.TrueColor
 	m.layout()
 	idle := themeViewCells(m)
-	for _, id := range []string{"key-hints.toggle", "settings.findProcessMode", "settings.etagSupport", settingspage.AutostartID} {
+	for _, id := range []string{"key-hints.toggle", "settings.findProcessMode", "settings.etagSupport", settings.AutostartID} {
 		hit := findTarget(t, m, id)
 		check := func(x int, wantHover string) {
 			t.Helper()
@@ -80,7 +80,7 @@ func TestSettingsSwitchAndSelectHoverHighlightsRowOnlyOverControl(t *testing.T) 
 				t.Fatalf("%s at x=%d: control changed=%t, hover=%q", id, x, changed, wantHover)
 			}
 		}
-		start := hit.X + components.SelectGutter
+		start := hit.X + widget.SelectGutter
 		if hit.Switch {
 			start = hit.X + hit.W - 4
 		}
@@ -90,7 +90,7 @@ func TestSettingsSwitchAndSelectHoverHighlightsRowOnlyOverControl(t *testing.T) 
 		for _, x := range []int{start - 1, hit.X, hit.X - 1, hit.X + hit.W} {
 			check(x, "")
 		}
-		if id != settingspage.AutostartID {
+		if id != settings.AutostartID {
 			icon := findTarget(t, m, layout.TooltipPrefix+id)
 			check(icon.X-2, "")
 			check(icon.X, icon.ID)
@@ -180,21 +180,21 @@ func TestSettingsPointerFocus(t *testing.T) {
 		const id = "runtime-settings"
 		m, cmd := click(m, findTarget(t, m, id))
 		m, _ = update(m, actionCmd(t, cmd)())
-		if !m.ports.open || m.ports.step != "edit" {
+		if !m.network.Open || m.network.Step != "edit" {
 			t.Fatal("port editor did not open")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.ports.open {
+		if m.network.Open {
 			t.Fatal("Esc did not close the port editor")
 		}
 		checkRow(t, m, id, false)
 	})
 	t.Run("tab strip", func(t *testing.T) {
 		m := newSettings(t)
-		m, _ = click(m, findTarget(t, m, settingspage.Network.ID()))
-		checkTab := func(tab settingspage.Tab, keyboard bool) {
+		m, _ = click(m, findTarget(t, m, settings.Network.ID()))
+		checkTab := func(tab settings.Tab, keyboard bool) {
 			t.Helper()
-			id := settingspage.Tab(tab).ID()
+			id := settings.Tab(tab).ID()
 			if m.settings.Tab != tab || m.focus != id {
 				t.Fatalf("expected active tab and focus on %s", id)
 			}
@@ -211,7 +211,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 				t.Errorf("%s focus marker = %q, want keyboard focus = %t", id, focusMarker, keyboard)
 			}
 			stops := m.contentTargets()
-			for _, other := range settingspage.TabIDs() {
+			for _, other := range settings.TabIDs() {
 				if hasAction(stops, other) != (other == id) {
 					t.Errorf("%s: expected only the open pane to participate in Tab navigation", other)
 				}
@@ -226,24 +226,24 @@ func TestSettingsPointerFocus(t *testing.T) {
 				}
 			}
 		}
-		checkTab(settingspage.Network, false)
+		checkTab(settings.Network, false)
 		m, _ = update(m, special(tea.KeyRight))
-		checkTab(settingspage.Resources, true)
+		checkTab(settings.Resources, true)
 		// Selecting a pane while a numeric edit is pending also commits the edit.
 		m, _ = click(m, findTarget(t, m, "settings.geoUpdateInterval"))
 		m, _ = update(m, special(tea.KeyEscape))
 		m, _ = update(m, special(tea.KeyEnter))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
-		m, _ = click(m, findTarget(t, m, settingspage.Network.ID()))
+		m, _ = click(m, findTarget(t, m, settings.Network.ID()))
 		if m.settings.Number.ID != "" || !m.busy {
 			t.Fatal("clicking another tab did not submit the pending edit")
 		}
-		checkTab(settingspage.Network, false)
+		checkTab(settings.Network, false)
 	})
 	t.Run("inline number", func(t *testing.T) {
 		m := newSettings(t)
-		m, _ = click(m, findTarget(t, m, settingspage.Resources.ID()))
+		m, _ = click(m, findTarget(t, m, settings.Resources.ID()))
 		const id = "settings.geoUpdateInterval"
 		m, _ = click(m, findTarget(t, m, id))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})

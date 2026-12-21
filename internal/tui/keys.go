@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 )
@@ -29,10 +30,10 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	if key == "esc" || key == "?" || key == "？" || key == "f1" {
 		_, _, editing := m.activeInputField()
-		if m.tooltip.key(v, m.tooltipFocus(), editing || m.ports.open && m.ports.editingText()) {
+		if m.tooltip.key(v, m.tooltipFocus(), editing || m.network.Open && m.network.EditingText()) {
 			if m.tooltip.open != "" && m.tooltip.open == m.tooltip.offscreen.ID {
-				if m.ports.open {
-					m.ports.reveal = true
+				if m.network.Open {
+					m.network.Reveal = true
 				} else {
 					m.revealBodyTarget(m.tooltip.offscreen)
 				}
@@ -69,9 +70,9 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		case "tab", "shift+tab", "enter", " ", "space", "up", "down", "left", "right", "h", "j", "k", "l", "home", "end", "pgup", "pgdown":
 			m.pagePointer = ""
 		}
-	case layerPorts:
-		if !m.ports.access.bindMenu.open || shortcuts.Next.Matches(v) || shortcuts.Previous.Matches(v) {
-			m.ports.pointerFocus = ""
+	case layerNetwork:
+		if !m.network.Access.BindMenu.Open || shortcuts.Next.Matches(v) || shortcuts.Previous.Matches(v) {
+			m.network.PointerFocus = ""
 		}
 	case layerWizard, layerProviders, layerForm, layerConnection:
 		m.dialogPointer = ""
@@ -82,12 +83,12 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	case layerProviders:
 		frame := m.providerFrame()
 		return m.applyProviderFrame(frame, frame.Key(v)), false
-	case layerPorts:
-		return m.portsKey(v), false
+	case layerNetwork:
+		return m.networkKey(v), false
 	case layerWizard:
 		return m.wizardKey(v), false
 	case layerNotice:
-		m.notificationAction(m.notification.panel.key(v))
+		m.notificationAction(m.notification.Panel.Key(v))
 		return nil, false
 	case layerForm:
 		return m.formKey(v), false
@@ -112,7 +113,7 @@ func (m *Model) editorKey(v tea.KeyPressMsg) (bool, tea.Cmd) {
 		return m.inlineInstallKey(v)
 	case m.page == "profiles":
 		return m.profileURLKey(v)
-	case m.page == "connections" && m.connections.editing:
+	case m.page == "connections" && m.connections.Editing:
 		return true, m.connectionSearchKey(v)
 	case m.page == "proxies" && m.proxies.Editing:
 		return true, m.proxySearchKey(v)
@@ -242,7 +243,7 @@ func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	if key >= "1" && key <= "7" && len(key) == 1 {
 		m.showPageKeyboardFocus()
-		m.navigate(navPages()[int(key[0]-'1')])
+		m.navigate(prefs.StartPages()[int(key[0]-'1')])
 		return cmd, false
 	}
 	if key == "esc" && m.settings.Shortcut != "" && !m.sidebarOpen {
@@ -316,7 +317,7 @@ func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "b":
 		cmd = m.openWizard(true)
 	case "n":
-		m.openNetwork()
+		m.openDownloads()
 	case "a":
 		if m.page == "profiles" {
 			cmd = m.activate("profiles.url")
@@ -399,10 +400,10 @@ func (m *Model) scrollContentKey(key string) {
 		m.scroll = max(0, m.scroll-1)
 	case "pgdown":
 		g := dashboardGeometry(m.dashboardOptions())
-		m.scroll += max(1, g.height-1)
+		m.scroll += max(1, g.Height-1)
 	case "pgup":
 		g := dashboardGeometry(m.dashboardOptions())
-		m.scroll = max(0, m.scroll-max(1, g.height-1))
+		m.scroll = max(0, m.scroll-max(1, g.Height-1))
 	case "home":
 		m.scroll = 0
 	case "end":

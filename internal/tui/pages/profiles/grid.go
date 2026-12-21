@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -111,7 +111,7 @@ func (m View) grid(width int, notices map[string]int) Grid {
 	if m.NeedsCore {
 		l.Empty = layout.Center(m.profilesInstallNotice(width, true), width, max(1, m.ViewportHeight-l.emptyY-2))
 	} else {
-		l.Empty = m.empty(width, max(1, m.ViewportHeight-l.emptyY), components.EmptyStateOptions{Title: m.Locale.T("empty.profiles.none")})
+		l.Empty = m.empty(width, max(1, m.ViewportHeight-l.emptyY), widget.EmptyStateOptions{Title: m.Locale.T("empty.profiles.none")})
 	}
 	l.Total = l.emptyY + len(l.Empty.Lines)
 	return l

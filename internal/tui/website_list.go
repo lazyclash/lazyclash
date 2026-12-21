@@ -8,11 +8,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type websiteListState struct {
@@ -83,7 +83,7 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 		if hasWebsiteTarget(m.targets, "website.all") {
 			ids = append(ids, "website.all")
 		}
-		m.focus = components.NextFocus(ids, m.focus, key == "shift+tab")
+		m.focus = widget.NextFocus(ids, m.focus, key == "shift+tab")
 		m.websiteList.reveal = true
 	case "left", "right", "up", "down", "home", "end", "pgup", "pgdown":
 		if len(m.overview.Sites()) == 0 {
@@ -144,7 +144,7 @@ func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 	}
 }
 
-func (m *Model) websiteListInnerWidth() int { return min(82, m.width) - 2*components.DialogPadding }
+func (m *Model) websiteListInnerWidth() int { return min(82, m.width) - 2*widget.DialogPadding }
 
 func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	if m.width < 24 || m.modalHeight() < 10 {
@@ -159,13 +159,13 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	if o.overviewView(dashboardGeometry(o)).ShowTestAll() {
 		allID = "website.all"
 	}
-	footer := m.profileFooter(inner,
-		profilepage.Button{ID: "website.back", Label: m.tr("dashboard.website.back")},
-		profilepage.Button{ID: allID, Label: m.icons().Prefix(components.IconTest) + m.tr("dashboard.website.all"), Primary: true},
+	footer := widget.FooterButtons(inner,
+		m.dialogAction("website.back", m.tr("dashboard.website.back"), widget.ButtonSecondary),
+		m.dialogAction(allID, m.icons().Prefix(widget.IconTest)+m.tr("dashboard.website.all"), widget.ButtonPrimary),
 	)
 	height := min(len(body.Lines)+6+len(footer.Lines), m.modalHeight())
-	surface := m.newModalSurface(inner+2*components.DialogPadding, height)
-	accessHeader(surface, m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.overview.Sites())), components.DialogPadding)
+	surface := m.newModalSurface(inner+2*widget.DialogPadding, height)
+	modal.Header(surface, m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.overview.Sites())), widget.DialogPadding)
 	list := m.websiteList
 	v := &list.viewport
 	v.SetWidth(inner)
@@ -186,29 +186,29 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 		list.reveal = false
 	}
 	const top = 4
-	list.gridBounds = surface.Screen(layout.Region{X: components.DialogPadding, Y: top, W: inner, H: v.Height()})
+	list.gridBounds = surface.Screen(layout.Region{X: widget.DialogPadding, Y: top, W: inner, H: v.Height()})
 	for i, line := range strings.Split(v.View(), "\n") {
-		surface.Put(components.DialogPadding, top+i, layout.Crop(line, inner))
+		surface.Put(widget.DialogPadding, top+i, layout.Crop(line, inner))
 	}
 	var hits []layout.Region
 	for _, hit := range body.Targets {
 		if clipped, ok := layout.Clip(hit, 0, v.YOffset(), inner, v.Height()); ok {
-			clipped.X += components.DialogPadding
+			clipped.X += widget.DialogPadding
 			clipped.Y += top - v.YOffset()
 			hits = append(hits, surface.Screen(clipped))
 		}
 	}
 	footerY := height - 1 - len(footer.Lines)
 	surface.Divider(footerY - 1)
-	hits = append(hits, surface.PutBlock(components.DialogPadding, footerY, footer)...)
+	hits = append(hits, surface.PutBlock(widget.DialogPadding, footerY, footer)...)
 	if !v.AtBottom() || !v.AtTop() {
-		marker := m.icons().Glyph(components.IconScrollBoth)
+		marker := m.icons().Glyph(widget.IconScrollBoth)
 		if v.AtBottom() {
-			marker = m.icons().Glyph(components.IconScrollUp)
+			marker = m.icons().Glyph(widget.IconScrollUp)
 		} else if v.AtTop() {
-			marker = m.icons().Glyph(components.IconScrollDown)
+			marker = m.icons().Glyph(widget.IconScrollDown)
 		}
-		surface.Put(inner+components.DialogPadding-ansi.StringWidth(marker), footerY-1, theme.Render(marker, theme.Muted, modalBackground, false))
+		surface.Put(inner+widget.DialogPadding-ansi.StringWidth(marker), footerY-1, theme.Render(marker, theme.Muted, modalBackground, false))
 	}
 	return surface.Render(base), hits
 }

@@ -1,8 +1,12 @@
 package mihomo
 
 import (
+	"context"
+	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // ValidationConfig keeps -d-relative semantics in an isolated copy of the
@@ -104,4 +108,28 @@ func validationPathKeys(obj map[string]any, field string) []string {
 		}
 	}
 	return matches
+}
+
+// CopyValidationAssets uses the same identity as -t. In particular, root
+// must not make protected file contents accessible to the service by copying
+// entries from its writable runtime. cp -P copies links without following
+// them. The caller checks link containment before invoking the core.
+func CopyValidationAssets(ctx context.Context, paths []string, dest string) error {
+	if len(paths) == 0 {
+		return ctx.Err()
+	}
+	args := append([]string{"-R", "-P"}, paths...)
+	cmd := exec.CommandContext(ctx, "/bin/cp", append(args, dest)...)
+	if identity, ok := ctx.Value(executionIdentityKey{}).(executionIdentity); ok {
+		if err := setExecutionIdentity(cmd, identity, true); err != nil {
+			return err
+		}
+	}
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return diag.New("diagnostic.geo.copy", "could not copy runtime assets for isolated configuration validation")
+	}
+	return nil
 }

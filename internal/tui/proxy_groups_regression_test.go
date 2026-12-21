@@ -6,8 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProxiesSourceAndModeChangesResetCycleSort(t *testing.T) {
@@ -37,7 +37,7 @@ func TestProxiesContextResetPreservesOtherActionMenus(t *testing.T) {
 	for _, change := range []string{"source", "mode"} {
 		t.Run(change, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 70)
-			m.menu.Show([]components.MenuItem{{ID: "ordinary", Label: "Ordinary action"}}, 0, 0)
+			m.menu.Show([]widget.MenuItem{{ID: "ordinary", Label: "Ordinary action"}}, 0, 0)
 			if change == "source" {
 				m.snapshot.Service.PID++
 			} else {

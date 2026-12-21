@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -27,9 +27,9 @@ func TestIncrementalTabsKeepSelectionAndFocusSeparate(t *testing.T) {
 		lang, page, form, preference, selected string
 		width, height                          int
 	}{
-		{i18n.Chinese, "rules", "表单", preferences.ThemeDark, theme.ButtonSelectedBackground, 128, 36},
-		{i18n.English, "groups", "Form", preferences.ThemeLight, theme.MistSelection, 80, 24},
-		{i18n.Chinese, "proxies", "表单", preferences.ThemeDark, theme.ButtonSelectedBackground, 28, 20},
+		{i18n.Chinese, "rules", "表单", prefs.ThemeDark, theme.ButtonSelectedBackground, 128, 36},
+		{i18n.English, "groups", "Form", prefs.ThemeLight, theme.MistSelection, 80, 24},
+		{i18n.Chinese, "proxies", "表单", prefs.ThemeDark, theme.ButtonSelectedBackground, 28, 20},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			m, b := customizationFixtureModel(t)

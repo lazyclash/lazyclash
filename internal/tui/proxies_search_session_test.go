@@ -11,7 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func proxySearchScrolledReferenceModel(t *testing.T, width int) Model {
@@ -178,13 +179,13 @@ func TestProxiesSearchWhileWideGroupIsExpandedStillSearchesDirectory(t *testing.
 
 func TestProxiesSearchScopeAndCountsSurviveResize(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, initial := range []int{sidebarMinWidth - 1, sidebarMinWidth} {
+		for _, initial := range []int{frame.SidebarMinWidth - 1, frame.SidebarMinWidth} {
 			t.Run(fmt.Sprintf("%s/%d", language, initial), func(t *testing.T) {
 				m, backend := proxiesModel(t, initial, 24)
 				m.locale = i18n.New(language)
 				m, _ = update(m, key("/"))
 				m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
-				local := initial < sidebarMinWidth
+				local := initial < frame.SidebarMinWidth
 				if (m.proxyFrame().MemberGroup() != "") != local {
 					t.Fatal("resizing before typing changed the search scope")
 				}
@@ -198,7 +199,7 @@ func TestProxiesSearchScopeAndCountsSurviveResize(t *testing.T) {
 					count = m.tr("proxies.members", 2)
 					groups, compact = []int{0}, "2"
 				}
-				for _, width := range []int{40, 160, sidebarMinWidth - 1, sidebarMinWidth} {
+				for _, width := range []int{40, 160, frame.SidebarMinWidth - 1, frame.SidebarMinWidth} {
 					m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 16})
 					hit := findTarget(t, m, "proxies.search")
 					row := ansi.Strip(strings.Split(m.screen, "\n")[hit.Y])
@@ -262,7 +263,7 @@ func TestProxiesSearchClickMatchesPaintedFooterHint(t *testing.T) {
 				m.locale = i18n.New(lang)
 				label := m.tr("navigation.proxies.searchKey")
 				navigation := "menu"
-				if width >= sidebarMinWidth {
+				if width >= frame.SidebarMinWidth {
 					navigation = "nav.proxies"
 				}
 				for _, focus := range []string{navigation, "group.0"} {

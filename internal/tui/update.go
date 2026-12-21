@@ -9,15 +9,17 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/about"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 // Foreground preferences use the active job. Key hints can save concurrently
@@ -145,8 +147,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case websiteChangeMsg:
 		cmd = m.acceptWebsiteChange(v)
 	case manualCommandViewedMsg:
-		if v.err != nil && m.ports.open {
-			m.ports.err = layout.Clean(m.localizeError(v.err))
+		if v.err != nil && m.network.Open {
+			m.network.Problem = layout.Clean(m.localizeError(v.err))
 		}
 	case customizationResult:
 		cmd = m.acceptCustomization(v)
@@ -194,13 +196,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case clientUpdateResult:
 		m.acceptClientUpdate(v)
-	case notificationExpiredMsg:
+	case notice.Expired:
 		m.expireNotification(v)
-	case portsMsg:
-		if v.id != m.id || !m.ports.open {
+	case networkMsg:
+		if v.id != m.id || !m.network.Open {
 			return m, nil
 		}
-		cmd = m.acceptPorts(v)
+		cmd = m.acceptNetwork(v)
 		if m.quitting && !m.busy && !m.keyHints.pending {
 			return m, tea.Quit
 		}
@@ -217,12 +219,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.updateSwitchCapabilities(v)
 		return m, cmd
 	case tea.BackgroundColorMsg:
-		if v.Color != nil && m.theme == preferences.ThemeAuto {
+		if v.Color != nil && m.theme == prefs.ThemeAuto {
 			m.terminalLight = !v.IsDark()
 		}
 	case providers.ReadResult, providers.Poll, providers.UpdateResult:
 		cmd = m.updateProviders(v)
-	case rulepage.ReadResult:
+	case rules.ReadResult:
 		if m.acceptRules(v) && v.Err == nil {
 			cmd = m.observeCoreState(v.Snapshot.State)
 		}
@@ -274,11 +276,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case inlineVersionMsg:
 		m.acceptInlineVersion(v)
-	case networkMsg:
-		if v.id != m.id {
+	case downloads.Result:
+		if v.ID != m.id {
 			return m, nil
 		}
-		cmd = m.handleNetworkResult(v)
+		cmd = m.handleDownloadResult(v)
 		if m.quitting && !m.busy && !m.keyHints.pending {
 			return m, tea.Quit
 		}
@@ -302,16 +304,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, cmd
 		}
-		if v.ID == m.providerSpinner.ID() {
-			if m.providerSpinnerActive && m.providers.HasActiveUpdates() {
-				m.providerSpinner, cmd = m.providerSpinner.Update(v)
-				if cmd != nil {
-					m.renderLayout()
-				}
-			} else {
-				m.providerSpinnerActive = false
+		if next, handled := m.providers.Tick(v); handled {
+			if next != nil {
+				m.renderLayout()
 			}
-			return m, cmd
+			return m, next
 		}
 		if m.busy {
 			m.spinner, cmd = m.spinner.Update(v)
@@ -323,9 +320,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.advanceLogoPulse(v)
 	case logoIntroMsg:
 		cmd = m.advanceLogoIntro(v)
-	case pathMatchesMsg:
+	case profiles.PathMatchesMsg:
 		if m.pathForm() {
-			m.paths.update(v)
+			m.paths.Accept(v)
 		}
 	case tea.ClipboardMsg:
 		if v.Clipboard() == ansi.SystemClipboard {
@@ -333,7 +330,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case yamlPasteTimeout:
 		m.expireYAMLClipboard(v)
-	case profilepage.PasteTimeout:
+	case profiles.PasteTimeout:
 		if v.Deadline == m.profilesUI.PasteDeadline {
 			cmd = m.finishProfilePaste("")
 		}
@@ -342,7 +339,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.mouse(v)
 		if _, wheel := v.(tea.MouseWheelMsg); wheel && m.page == "rules" && m.scroll != previousScroll {
 			g := dashboardGeometry(m.dashboardOptions())
-			m.scroll = min(m.scroll, max(0, m.total-g.height))
+			m.scroll = min(m.scroll, max(0, m.total-g.Height))
 			point := v.Mouse()
 			m.hover = m.rulesPointerTarget(point.X, point.Y)
 		}
@@ -389,9 +386,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.reconcileMenu()
 	var completion tea.Cmd
 	if m.pathForm() {
-		completion = m.paths.request(m.pathInputValue())
+		completion = m.paths.Request(m.pathInputValue())
 	} else {
-		m.paths.reset()
+		m.paths.Reset()
 	}
 	next := m.syncRuntime()
 	if lookup := m.syncIPInfo(false); lookup != nil {
@@ -440,9 +437,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 		cmd = tea.Batch(cmd, m.probeSpinner.Tick)
 	}
-	if m.providerSpinnerActive && m.providerSpinnerPending {
-		m.providerSpinnerPending = false
-		cmd = tea.Batch(cmd, m.providerSpinner.Tick)
+	if tick := m.providers.TakeFirstTick(); tick != nil {
+		cmd = tea.Batch(cmd, tick)
 	}
 	cmd = tea.Batch(cmd, m.loadWorkspaceLocalDiff())
 	m.prepareArrival()

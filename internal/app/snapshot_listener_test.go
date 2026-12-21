@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
 func TestSnapshotExplicitMixedPortDisableDoesNotWaitForStartup(t *testing.T) {
@@ -78,7 +78,7 @@ func TestSnapshotKeepsProxyIntentDuringListenerStartup(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", cache)
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(cache, "config"))
 			t.Setenv("XDG_CURRENT_DESKTOP", "")
-			manager, err := shellintegration.New()
+			manager, err := shellproxy.New()
 			if err != nil {
 				t.Fatal(err)
 			}

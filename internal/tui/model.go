@@ -16,19 +16,23 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/about"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type parentCanceledMsg struct{}
@@ -66,70 +70,68 @@ type Model struct {
 	messageTransient      bool
 	messageInformational  bool
 	page, focus, hover    string
-	pagePointer           components.PointerFocus
-	dialogPointer         components.PointerFocus
+	pagePointer           widget.PointerFocus
+	dialogPointer         widget.PointerFocus
 	// dialogBounds is the screen area of the dialogs drawn in this frame.
 	// The notification layer is placed beside or above it.
-	dialogBounds           layout.Region
-	tooltip                tooltipState
-	scroll, total          int
-	logoFrame              int
-	logoGeneration         uint64
-	arrival                installArrival
-	logoIntro              logoIntroState
-	scene                  installScene
-	about                  *about.Model
-	sidebarOpen            bool
-	sidebar                sidebarState
-	keyHints               keyHintsState
-	pageViews              map[string]pageViewState
-	form, name             string
-	inputFocus             string // The dialog owns focus while its page keeps the opener.
-	overview               overview.Model
-	websiteMenu            preferences.Website
-	websiteEditor          websiteEditorState
-	websiteList            *websiteListState
-	lingerFocus            string
-	terminalPrompt         terminalPrompt
-	tunFocus               string
-	tunConfirm             tunConfirmation
-	settings               settingspage.Model
-	numberSave             *pendingNumberSave
-	clientSetting          clientPreferenceDraft
-	clientUpdate           clientUpdateState
-	profilesUI             profilepage.Model
-	profileDialogs         profileDialogs
-	proxies                proxies.Model
-	menu                   components.Menu
-	routeMembers           *routeMemberMenu
-	input                  textinput.Model
-	paths                  pathCompletion
-	spinner                spinner.Model
-	probeSpinner           spinner.Model
-	providerSpinner        spinner.Model
-	providerSpinnerActive  bool
-	providerSpinnerPending bool
-	width, height          int
-	targets                []layout.Region
-	screen                 string
-	colorProfile           colorprofile.Profile
-	noColor                bool
-	switchGlyphs           switchGlyphs
-	switchGraphics         switchGraphics
-	switchMotion           switchMotion
-	statusGeneration       uint64
-	statusCancel           context.CancelFunc
-	wizard                 wizardState
-	completedInstall       *wizardState
-	runtime                runtimeState
-	connections            connectionsState
-	rules                  rulepage.Model
-	ruleOrigin             *ruleOrigin
-	providersOpen          bool
-	providers              providers.Model
-	providerBatch          providerBatch
-	logs                   logs.Model
-	ports                  portsState
+	dialogBounds     layout.Region
+	tooltip          tooltipState
+	scroll, total    int
+	logoFrame        int
+	logoGeneration   uint64
+	arrival          installArrival
+	logoIntro        logoIntroState
+	scene            installScene
+	about            *about.Model
+	sidebarOpen      bool
+	sidebar          sidebarState
+	keyHints         keyHintsState
+	pageViews        map[string]pageViewState
+	form, name       string
+	inputFocus       string // The dialog owns focus while its page keeps the opener.
+	overview         overview.Model
+	websiteMenu      prefs.Website
+	websiteEditor    websiteEditorState
+	websiteList      *websiteListState
+	lingerFocus      string
+	terminalPrompt   terminalPrompt
+	tunFocus         string
+	tunConfirm       tunConfirmation
+	settings         settings.Model
+	numberSave       *pendingNumberSave
+	clientSetting    clientPreferenceDraft
+	clientUpdate     clientUpdateState
+	profilesUI       profiles.Model
+	profileDialogs   profileDialogs
+	proxies          proxies.Model
+	menu             widget.Menu
+	routeMembers     *routeMemberMenu
+	input            textinput.Model
+	paths            profiles.Completion
+	spinner          spinner.Model
+	probeSpinner     spinner.Model
+	width, height    int
+	targets          []layout.Region
+	screen           string
+	colorProfile     colorprofile.Profile
+	noColor          bool
+	switchGlyphs     switchGlyphs
+	switchGraphics   switchGraphics
+	switchMotion     switchMotion
+	statusGeneration uint64
+	statusCancel     context.CancelFunc
+	wizard           core.Model
+	downloads        downloads.Model
+	completedInstall *core.Model
+	runtime          runtimeState
+	connections      connections.Model
+	rules            rules.Model
+	ruleOrigin       *ruleOrigin
+	providersOpen    bool
+	providers        providers.Model
+	providerBatch    providerBatch
+	logs             logs.Model
+	network          network.Model
 }
 
 func New(ctx context.Context, backend Backend, websites websiteStore, languages ...string) Model {
@@ -138,53 +140,52 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	}
 	input := textinput.New()
 	input.CharLimit = 8192
-	components.StyleInput(&input, theme.InputBackground, false)
+	widget.StyleInput(&input, theme.InputBackground, false)
 	spin := spinner.New()
 	spin.Spinner = spinner.Dot
 	opCtx, cancel := context.WithCancel(ctx)
-	m := Model{ctx: ctx, backend: backend, websites: websites, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: proxies.New()}
+	m := Model{ctx: ctx, backend: backend, websites: websites, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: core.New(), downloads: downloads.New(), proxies: proxies.New()}
 	m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
-	m.providerSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	if len(languages) > 0 {
 		m.languageOverride = languages[0]
 	}
 	// Read the small, atomically published preference file before rendering.
 	// The first frame can show the selected page while the service snapshot loads.
-	prefs, err := backend.ReadPreferences(ctx)
+	saved, err := backend.ReadPreferences(ctx)
 	if err != nil {
 		m.initialPreferencesErr = err
-		prefs = preferences.Values{}
+		saved = prefs.Values{}
 	}
-	m.snapshot.ClientSettings = prefs.Client
-	m.overview.SetSites(prefs.Sites())
-	m.startPage = cmp.Or(prefs.StartPage, preferences.StartPageOverview)
+	m.snapshot.ClientSettings = saved.Client
+	m.overview.SetSites(saved.Sites())
+	m.startPage = cmp.Or(saved.StartPage, prefs.StartPageOverview)
 	m.page = m.startPage
-	if m.page == preferences.StartPageOverview {
+	if m.page == prefs.StartPageOverview {
 		m.focus = "core.install"
 	}
-	m.savedLanguage, _ = i18n.Normalize(prefs.Language)
+	m.savedLanguage, _ = i18n.Normalize(saved.Language)
 	m.savedLanguage = cmp.Or(m.savedLanguage, i18n.Auto)
 	m.locale = i18n.New(i18n.Resolve(m.languageOverride, m.savedLanguage, os.Getenv))
-	m.theme = cmp.Or(prefs.Theme, preferences.ThemeDark)
-	m.iconStyle = cmp.Or(prefs.IconStyle, preferences.IconsBasic)
-	if override := os.Getenv("LAZYCLASH_ICONS"); preferences.ValidIconStyle(override) {
+	m.theme = cmp.Or(saved.Theme, prefs.ThemeDark)
+	m.iconStyle = cmp.Or(saved.IconStyle, prefs.IconsBasic)
+	if override := os.Getenv("LAZYCLASH_ICONS"); prefs.ValidIconStyle(override) {
 		m.iconOverride = override
 	}
-	m.editorPreference = prefs.Editor
-	m.keyHints.hidden = prefs.HideKeyHints
-	m.wizard.cfg = prefs.Network.Normalized()
-	m.wizard.draft = m.wizard.cfg
-	m.profilesUI = profilepage.New(m.locale)
+	m.editorPreference = saved.Editor
+	m.keyHints.hidden = saved.HideKeyHints
+	m.downloads.Saved = saved.Network.Normalized()
+	m.downloads.Draft = m.downloads.Saved
+	m.profilesUI = profiles.New(m.locale)
 	m.message = m.tr("model.loading")
-	m.connections = newConnectionsState(m.locale)
-	m.rules = rulepage.New(m.locale)
+	m.connections = connections.New(m.locale)
+	m.rules = rules.New(m.locale)
 	m.providers = providers.New()
 	m.logs = logs.New(m.locale)
 	env := theme.ColorEnvironment(os.Environ())
 	m.colorProfile = theme.Profile(env, colorprofile.Env(env))
 	m.noColor = env.Getenv("NO_COLOR") != ""
-	if m.page == "overview" && !m.noColor && err == nil && !prefs.HasRun {
-		m.arrival = installArrival{phase: arrivalPending, returning: prefs.GuideDismissed}
+	if m.page == "overview" && !m.noColor && err == nil && !saved.HasRun {
+		m.arrival = installArrival{phase: arrivalPending, returning: saved.GuideDismissed}
 	}
 	m.prepareNotification("refresh", "")
 	m.syncNotification()
@@ -211,7 +212,7 @@ func Run(ctx context.Context, backend Backend, websites websiteStore, languages 
 func (m Model) Init() tea.Cmd {
 	ctx := m.ctx
 	var background tea.Cmd
-	if m.theme == preferences.ThemeAuto {
+	if m.theme == prefs.ThemeAuto {
 		background = tea.RequestBackgroundColor
 	}
 	return tea.Batch(m.snapshotCmd(m.id, m.opCtx, true), background, m.spinner.Tick, func() tea.Msg { <-ctx.Done(); return parentCanceledMsg{} })

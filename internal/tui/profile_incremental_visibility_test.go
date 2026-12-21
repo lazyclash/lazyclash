@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalOffscreenActionsRequireVisibleFreshPress(t *testing.T) {
@@ -12,7 +14,7 @@ func TestIncrementalOffscreenActionsRequireVisibleFreshPress(t *testing.T) {
 		name, category, focus string
 		key                   rune
 	}{
-		{"remove", "rules", incrementalRuleActionID("remove", 0), tea.KeyEnter},
+		{"remove", "rules", overrides.RuleActions.ID("remove", 0), tea.KeyEnter},
 		{"append", "rules", incrementalAppend, tea.KeySpace},
 		{"member", "groups", incrementalMemberRows, tea.KeySpace},
 	} {

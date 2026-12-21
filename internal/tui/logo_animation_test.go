@@ -10,7 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSidebarLogoIsClickableWithoutBecomingATabStop(t *testing.T) {
@@ -18,7 +19,7 @@ func TestSidebarLogoIsClickableWithoutBecomingATabStop(t *testing.T) {
 	m.width, m.height = 120, 24
 	m.layout()
 	logoHit := findTarget(t, m, "logo")
-	if logoHit.X != 0 || logoHit.Y != dashboardGeometry(m.dashboardOptions()).headerY || logoHit.W != sidebarWidth {
+	if logoHit.X != 0 || logoHit.Y != dashboardGeometry(m.dashboardOptions()).HeaderY || logoHit.W != frame.SidebarWidth {
 		t.Fatalf("unexpected logo target: %+v", logoHit)
 	}
 	for _, target := range m.focusTargets() {
@@ -63,7 +64,7 @@ func TestSidebarLogoPulseAdvancesAndIgnoresStaleTicks(t *testing.T) {
 	if m.logoFrame != 0 {
 		t.Fatalf("pulse did not settle: frame=%d", m.logoFrame)
 	}
-	if !strings.Contains(ansi.Strip(m.screen), "lazyClash") || strings.TrimSpace(ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[0], 0, sidebarWidth))) != "" {
+	if !strings.Contains(ansi.Strip(m.screen), "lazyClash") || strings.TrimSpace(ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[0], 0, frame.SidebarWidth))) != "" {
 		t.Fatal("settled logo retained a wake frame or dream bubble")
 	}
 	if cmd := m.advanceLogoPulse(logoPulseMsg{generation: generation}); cmd != nil || m.logoFrame != 0 {
@@ -75,10 +76,10 @@ func TestSidebarLogoPulseAdvancesAndIgnoresStaleTicks(t *testing.T) {
 // at the same screen position when the animation replaces z with two cells.
 func assertCenteredSidebarLogo(t *testing.T, row, wordmark string) int {
 	t.Helper()
-	space := sidebarWidth - ansi.StringWidth(wordmark)
+	space := frame.SidebarWidth - ansi.StringWidth(wordmark)
 	left := (space + 1) / 2
 	want := strings.Repeat(" ", left) + wordmark + strings.Repeat(" ", space-left)
-	if got := ansi.Cut(row, 0, sidebarWidth); got != want {
+	if got := ansi.Cut(row, 0, frame.SidebarWidth); got != want {
 		t.Fatalf("sidebar logo row = %q, want %q", got, want)
 	}
 	return left
@@ -93,7 +94,7 @@ func TestSidebarLogoFramesStayCenteredAboveNavigation(t *testing.T) {
 			o := dashboardOptions{Width: size[0], Height: size[1], Page: "overview", Focus: "nav.overview"}
 			baseline, _, _ := renderDashboard(o)
 			baseRows := strings.Split(ansi.Strip(baseline), "\n")
-			headerY := dashboardGeometry(o).headerY
+			headerY := dashboardGeometry(o).HeaderY
 			for index, center := range centers {
 				o.LogoFrame = index
 				screen, hits, _ := renderDashboard(o)
@@ -103,7 +104,7 @@ func TestSidebarLogoFramesStayCenteredAboveNavigation(t *testing.T) {
 				logoX := assertCenteredSidebarLogo(t, rows[headerY], "la"+center+"yClash")
 				for row := range rows {
 					if row == headerY {
-						if ansi.Cut(rows[row], sidebarWidth, o.Width) != ansi.Cut(baseRows[row], sidebarWidth, o.Width) {
+						if ansi.Cut(rows[row], frame.SidebarWidth, o.Width) != ansi.Cut(baseRows[row], frame.SidebarWidth, o.Width) {
 							t.Fatalf("frame %d altered the page header", index)
 						}
 						continue
@@ -114,10 +115,10 @@ func TestSidebarLogoFramesStayCenteredAboveNavigation(t *testing.T) {
 							if rows[row] != baseRows[row] {
 								t.Fatalf("frame %d retained a bubble in its quiet phase", index)
 							}
-						} else if ansi.Cut(rows[row], bubbleX, bubbleX+1) != bubbles[index] || strings.TrimSpace(ansi.Cut(rows[row], 0, sidebarWidth)) != bubbles[index] {
+						} else if ansi.Cut(rows[row], bubbleX, bubbleX+1) != bubbles[index] || strings.TrimSpace(ansi.Cut(rows[row], 0, frame.SidebarWidth)) != bubbles[index] {
 							t.Fatalf("frame %d bubble escaped its origin above the emoji: %q", index, rows[row])
 						}
-						if ansi.Cut(rows[row], sidebarWidth, o.Width) != ansi.Cut(baseRows[row], sidebarWidth, o.Width) {
+						if ansi.Cut(rows[row], frame.SidebarWidth, o.Width) != ansi.Cut(baseRows[row], frame.SidebarWidth, o.Width) {
 							t.Fatalf("frame %d painted into the page header", index)
 						}
 						continue
@@ -182,23 +183,23 @@ func TestSidebarLogoPulseStopsWhenHiddenOrBlocked(t *testing.T) {
 			case "compact":
 				m.width = 80
 			case "short":
-				m.height = sidebarMinHeight - 1
+				m.height = frame.SidebarMinHeight - 1
 			case "busy":
 				m.busy = true
 			case "quitting":
 				m.quitting = true
 			case "ports":
-				m.ports.open = true
+				m.network.Open = true
 			case "wizard":
-				m.wizard.open = true
+				m.wizard.Open = true
 			case "network":
-				m.wizard.networkOpen = true
+				m.downloads.Open = true
 			case "form":
 				m.form = "source"
 			case "notifications":
-				m.notification.panel.open = true
+				m.notification.Panel.Open = true
 			case "menu":
-				m.menu.Show([]components.MenuItem{{ID: "fixture", Label: "Fixture"}}, 0, 0)
+				m.menu.Show([]widget.MenuItem{{ID: "fixture", Label: "Fixture"}}, 0, 0)
 			case "canceled":
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()
@@ -229,13 +230,13 @@ func TestSidebarLogoPulseCancelsOnResizeAndOverlayBeforeItsNextTick(t *testing.T
 			if name == "resize" {
 				m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 			} else {
-				m.ports.open = true
+				m.network.Open = true
 				m, _ = update(m, struct{}{})
 			}
 			if m.logoFrame != 0 || m.logoGeneration == generation {
 				t.Fatal("hidden logo kept its pending playback")
 			}
-			m.ports.open = false
+			m.network.Open = false
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 24})
 			m, _ = update(m, logoPulseMsg{generation: generation})
 			if m.logoFrame != 0 {

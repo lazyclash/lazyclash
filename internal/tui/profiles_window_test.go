@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileSlotsDependOnAvailableWidth(t *testing.T) {
@@ -47,11 +47,11 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 			slices.Reverse(m.snapshot.ProfileDetails)
 			o := m.dashboardOptions()
 			g := dashboardGeometry(o)
-			o.Body, o.BodyTargets = m.profileView().Body(g.width)
+			o.Body, o.BodyTargets = m.profileView().Body(g.Width)
 			keyboardTargets := slices.DeleteFunc(slices.Clone(o.BodyTargets), func(hit layout.Region) bool {
-				return strings.HasPrefix(hit.ID, profilepage.DragPrefix) || strings.HasPrefix(hit.ID, profilepage.GripPrefix)
+				return strings.HasPrefix(hit.ID, profiles.DragPrefix) || strings.HasPrefix(hit.ID, profiles.GripPrefix)
 			})
-			if !reflect.DeepEqual(keyboardTargets, m.profileView().Targets(g.width)) {
+			if !reflect.DeepEqual(keyboardTargets, m.profileView().Targets(g.Width)) {
 				t.Fatal("logical focus and full-grid mouse targets differ")
 			}
 			for _, want := range keyboardTargets {
@@ -59,7 +59,7 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 					t.Fatalf("single lookup for %q: got %+v, want %+v", want.ID, got, want)
 				}
 			}
-			if g.width >= 90 && (!hasAction(keyboardTargets, "profiles.diagnostics.alpha") ||
+			if g.Width >= 90 && (!hasAction(keyboardTargets, "profiles.diagnostics.alpha") ||
 				!hasAction(keyboardTargets, "profiles.validate.1") || hasAction(keyboardTargets, "profiles.diagnostics.beta") ||
 				!hasAction(keyboardTargets, "profiles.refresh.5")) {
 				t.Fatal("unexpected card actions for unordered or missing details")
@@ -70,7 +70,7 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 			if rows != last.Y+last.H {
 				t.Fatalf("grid scrolls past its last card: %d rows, last card %+v", rows, last)
 			}
-			for _, offset := range []int{0, 1, 9, 14, rows / 2, rows - g.height - 1, rows} {
+			for _, offset := range []int{0, 1, 9, 14, rows / 2, rows - g.Height - 1, rows} {
 				m.scroll, o.Scroll = offset, offset
 				window := o
 				m.populatePageBody(&window)

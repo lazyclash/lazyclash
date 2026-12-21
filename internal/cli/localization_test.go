@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func localizedCLI(t *testing.T, args ...string) (string, string, error) {
@@ -100,7 +100,7 @@ func TestCLIErrorOutputStripsTerminalFormattingAndPreservesLines(t *testing.T) {
 				t.Fatalf("language=%s args=%q stdout=%q stderr=%q err=%v", lang, args, out, stderr, err)
 			}
 		}
-		cmd := New("--lang", lang)
+		cmd := testCommand("--lang", lang)
 		var stderr bytes.Buffer
 		cmd.SetErr(&stderr)
 		printCommandError(cmd, errors.Join(errors.New(label), errors.New("second\r line")))
@@ -111,7 +111,7 @@ func TestCLIErrorOutputStripsTerminalFormattingAndPreservesLines(t *testing.T) {
 }
 
 func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
-	root := New()
+	root := testCommand()
 	for _, test := range []struct {
 		args []string
 		want string
@@ -128,18 +128,18 @@ func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
 }
 
 func TestCLIVersionFlags(t *testing.T) {
-	original := buildinfo.Version
-	defer func() { buildinfo.Version = original }()
-	for _, version := range []string{"dev", "v1.2.3", "v1.2.3-rc.1"} {
-		buildinfo.Version = version
-		want := version
-		if version == "dev" {
-			want = buildinfo.DisplayVersion()
+	original := version.Current
+	defer func() { version.Current = original }()
+	for _, tag := range []string{"dev", "v1.2.3", "v1.2.3-rc.1"} {
+		version.Current = tag
+		want := tag
+		if tag == "dev" {
+			want = version.Display()
 		}
 		for _, flag := range []string{"--version", "-v"} {
 			out, stderr, err := localizedCLI(t, flag)
 			if err != nil || stderr != "" || out != want+"\n" {
-				t.Errorf("%s %s: stdout=%q stderr=%q err=%v, want %q", version, flag, out, stderr, err, want)
+				t.Errorf("%s %s: stdout=%q stderr=%q err=%v, want %q", tag, flag, out, stderr, err, want)
 			}
 		}
 	}

@@ -10,11 +10,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/process"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
@@ -36,16 +36,16 @@ func (a *App) fetchProfileSource(ctx context.Context, request profileSourceUpdat
 		}
 		return profileDownload{source: source}, err
 	}
-	prefs, _, err := preferences.Read(a.SettingsDir)
+	saved, _, err := prefs.Read(a.SettingsDir)
 	if err != nil {
 		return profileDownload{}, err
 	}
 	ua := request.userAgent
 	if ua == "" {
-		ua = prefs.Client.UserAgent()
+		ua = saved.Client.UserAgent()
 	}
 	read := func(client *http.Client) (profile.Source, error) {
-		return profile.ReadSource(ctx, request.address, ua, prefs.Client.Timeout(), client)
+		return profile.ReadSource(ctx, request.address, ua, saved.Client.Timeout(), client)
 	}
 	var result profileDownload
 	if !request.proxyUpdates {
@@ -58,7 +58,7 @@ func (a *App) fetchProfileSource(ctx context.Context, request profileSourceUpdat
 		client, proxyErr := a.subscriptionProxyClient(ctx, request.target)
 		if proxyErr != nil {
 			if !request.proxyUpdates && errors.Is(proxyErr, errSubscriptionProxyUnavailable) {
-				return profileDownload{}, diagnostic.New("diagnostic.source.noProxyRetry", "direct subscription download failed; no active local Mihomo HTTP or mixed proxy is available")
+				return profileDownload{}, diag.New("diagnostic.source.noProxyRetry", "direct subscription download failed; no active local Mihomo HTTP or mixed proxy is available")
 			}
 			return profileDownload{}, proxyErr
 		}
@@ -67,9 +67,9 @@ func (a *App) fetchProfileSource(ctx context.Context, request profileSourceUpdat
 		result.source, err = read(client)
 		if err != nil && ctx.Err() == nil {
 			if result.retried {
-				return profileDownload{}, diagnostic.New("diagnostic.source.retryFailed", "direct download failed; Mihomo retry failed: %w", err)
+				return profileDownload{}, diag.New("diagnostic.source.retryFailed", "direct download failed; Mihomo retry failed: %w", err)
 			}
-			return profileDownload{}, diagnostic.New("diagnostic.source.proxyFailed", "download through Mihomo failed: %w", err)
+			return profileDownload{}, diag.New("diagnostic.source.proxyFailed", "download through Mihomo failed: %w", err)
 		}
 	}
 	if err != nil {
@@ -82,7 +82,7 @@ func (a *App) fetchProfileSource(ctx context.Context, request profileSourceUpdat
 	return result, ctx.Err()
 }
 
-var errSubscriptionProxyUnavailable = diagnostic.New("diagnostic.source.proxyUnavailable", "no active local Mihomo HTTP or mixed proxy is available")
+var errSubscriptionProxyUnavailable = diag.New("diagnostic.source.proxyUnavailable", "no active local Mihomo HTTP or mixed proxy is available")
 
 // Never dispatch a retry to a default port, environment proxy, or unmanaged
 // listener. Check the reviewed source before resolving the live instance.
@@ -143,7 +143,7 @@ func (a *App) subscriptionProxyClient(ctx context.Context, target profileDownloa
 		return nil, errSubscriptionProxyUnavailable
 	}
 	ownsListener := func(bind string) bool {
-		return !a.hasLiveListeners() || (pid > 0 && procfs.SharesNetworkNamespace(pid) && procfs.OwnsTCP(pid, bind))
+		return !a.hasLiveListeners() || (pid > 0 && process.SharesNetworkNamespace(pid) && process.OwnsTCP(pid, bind))
 	}
 	for _, candidate := range [...]struct {
 		saved int

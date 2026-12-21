@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
@@ -154,7 +155,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 
 	m.profileCreateSetField(profileCreateSource)
 	m.profileDialogs.fields.source.SetValue("~/work")
-	m.paths = pathCompletion{active: true, matches: []pathMatch{{label: "work.yaml", path: "~/work.yaml"}}}
+	m.paths = profiles.Completion{Active: true, Matches: []profiles.PathMatch{{Label: "work.yaml", Path: "~/work.yaml"}}}
 	m.layout()
 	source := findTarget(t, m, "profile-create.source")
 	rows := strings.Split(ansi.Strip(m.screen), "\n")

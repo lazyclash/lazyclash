@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -70,7 +70,7 @@ func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
 	}
 	for _, observed := range []RuntimeSettings{{}, old.RuntimeSettings} {
 		err := a.RemoveInstalledCore(ctx, observed)
-		if issue, ok := errors.AsType[*diagnostic.Error](err); !ok || issue.Code != "diagnostic.removal.installationChanged" {
+		if issue, ok := errors.AsType[*diag.Error](err); !ok || issue.Code != "diagnostic.removal.installationChanged" {
 			t.Fatalf("expected a changed-installation diagnostic, got %v", err)
 		}
 		if svc.removes != 1 {

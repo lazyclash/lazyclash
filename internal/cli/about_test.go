@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func TestAboutPlainOutputAndAliasAreReadOnly(t *testing.T) {
@@ -22,7 +22,7 @@ func TestAboutPlainOutputAndAliasAreReadOnly(t *testing.T) {
 			}
 		}
 		out, stderr, err := localizedInstanceCLI(t, home, name, "--lang", "zh-Hans")
-		if err != nil || stderr != "" || out != "lazyclash "+buildinfo.DisplayVersion()+"\n在终端里轻松管理 Mihomo\nhttps://github.com/nelvko/lazyclash\n" {
+		if err != nil || stderr != "" || out != "lazyclash "+version.Display()+"\n在终端里轻松管理 Mihomo\nhttps://github.com/nelvko/lazyclash\n" {
 			t.Fatalf("%s: stdout=%q stderr=%q err=%v", name, out, stderr, err)
 		}
 		if output, _, err := localizedInstanceCLI(t, home, name, "extra"); ExitCode(err) != 2 || output != "" {
@@ -41,7 +41,7 @@ func TestAboutPlainOutputAndAliasAreReadOnly(t *testing.T) {
 func TestAboutUsesOnlyDisplayPreferences(t *testing.T) {
 	home := t.TempDir()
 	saved := []byte("{\"Language\":\"zh-Hans\",\"Theme\":\"light\",\"unrelated\":true}")
-	file := filepath.Join(home, preferences.Filename)
+	file := filepath.Join(home, prefs.Filename)
 	if err := os.WriteFile(file, saved, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +54,8 @@ func TestAboutUsesOnlyDisplayPreferences(t *testing.T) {
 	if err != nil || !strings.Contains(got, "A terminal client for Mihomo") {
 		t.Fatalf("explicit override: %q, %v", got, err)
 	}
-	if version, _, err := localizedInstanceCLI(t, home, "-v"); err != nil || version != buildinfo.DisplayVersion()+"\n" {
-		t.Fatalf("unexpected version: %q, %v", version, err)
+	if out, _, err := localizedInstanceCLI(t, home, "-v"); err != nil || out != version.Display()+"\n" {
+		t.Fatalf("unexpected version: %q, %v", out, err)
 	}
 	if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 {
 		t.Fatal("About should not lock or recover the instance")

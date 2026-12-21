@@ -12,9 +12,10 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 type proxyDirectBackend struct{ *proxiesPTYBackend }
@@ -176,7 +177,7 @@ func TestProxiesDirectRoundTripRestoresBrowsingAcrossGenerationChanges(t *testin
 						m.focus = fmt.Sprintf("node.%d.0", gi)
 						m.proxies.Sorts[group] = "name"
 					}
-					if view == "members" && width >= sidebarMinWidth {
+					if view == "members" && width >= frame.SidebarMinWidth {
 						moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("AUTO") })
 					}
 					if view == "reference" {
@@ -424,19 +425,19 @@ func TestProxiesDirectMessageCentersInRemainingBody(t *testing.T) {
 							}
 							m.layout()
 							g := dashboardGeometry(m.dashboardOptions())
-							body, _ := m.proxyFrame().Body(g.width)
+							body, _ := m.proxyFrame().Body(g.Width)
 							plain := ansi.Strip(body)
 							description := m.tr("proxies.direct.description")
 							if strings.Count(plain, description) != 1 {
 								t.Fatalf("Direct body did not contain exactly one description: %q", plain)
 							}
 							lines := strings.Split(plain, "\n")
-							if len(lines) > g.height || m.scroll != 0 {
-								t.Fatalf("Direct empty state overflowed its available height: rows=%d height=%d scroll=%d", len(lines), g.height, m.scroll)
+							if len(lines) > g.Height || m.scroll != 0 {
+								t.Fatalf("Direct empty state overflowed its available height: rows=%d height=%d scroll=%d", len(lines), g.Height, m.scroll)
 							}
 							prefixRows := 0 // Fixed mode controls precede the scrolling body.
 							for _, notice := range notices {
-								wrapped := strings.Split(layout.Wrap(notice, g.width), "\n")
+								wrapped := strings.Split(layout.Wrap(notice, g.Width), "\n")
 								for i, want := range wrapped {
 									if prefixRows+i >= len(lines) || strings.TrimSpace(lines[prefixRows+i]) != want {
 										t.Fatalf("mode diagnostic moved out of its leading rows: notice=%q row=%d body=%q", want, prefixRows+i, plain)
@@ -453,18 +454,18 @@ func TestProxiesDirectMessageCentersInRemainingBody(t *testing.T) {
 									}
 								}
 							}
-							left, right := messageX, g.width-messageX-ansi.StringWidth(description)
-							top, bottom := messageY-prefixRows, g.height-messageY-1
+							left, right := messageX, g.Width-messageX-ansi.StringWidth(description)
+							top, bottom := messageY-prefixRows, g.Height-messageY-1
 							if min(left, right, top, bottom) < 0 || max(left-right, right-left) > 1 || max(top-bottom, bottom-top) > 1 {
-								t.Fatalf("Direct description is not centered in the remaining body: x=%d y=%d width=%d height=%d prefix=%d left/right=%d/%d top/bottom=%d/%d", messageX, messageY, g.width, g.height, prefixRows, left, right, top, bottom)
+								t.Fatalf("Direct description is not centered in the remaining body: x=%d y=%d width=%d height=%d prefix=%d left/right=%d/%d top/bottom=%d/%d", messageX, messageY, g.Width, g.Height, prefixRows, left, right, top, bottom)
 							}
 							screen := ansi.Strip(m.screen)
 							if strings.Count(screen, description) != 1 {
 								t.Fatal("rendered screen duplicated or clipped the Direct description")
 							}
-							screenLine := strings.Split(screen, "\n")[g.y+messageY]
+							screenLine := strings.Split(screen, "\n")[g.Y+messageY]
 							index := strings.Index(screenLine, description)
-							if index < 0 || ansi.StringWidth(screenLine[:index]) != g.x+messageX {
+							if index < 0 || ansi.StringWidth(screenLine[:index]) != g.X+messageX {
 								t.Fatalf("screen placement disagrees with the centered body coordinates: %q", screenLine)
 							}
 							findTarget(t, m, "proxies.providers")

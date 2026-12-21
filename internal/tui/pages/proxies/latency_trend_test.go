@@ -10,7 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestLatencyTrendFollowsTargetAndIgnoresSharedOrStaleUpdates(t *testing.T) {
@@ -34,7 +34,7 @@ func TestLatencyTrendFollowsTargetAndIgnoresSharedOrStaleUpdates(t *testing.T) {
 	expect := func(want string) {
 		t.Helper()
 		sample := f.Delay("MAIN", "HK")
-		indicator := components.Latency{History: sample.History, Style: components.LatencyTrend, Label: "ms"}
+		indicator := widget.Latency{History: sample.History, Style: widget.LatencyTrend, Label: "ms"}
 		if got := ansi.Strip(indicator.View(30)); got != want {
 			t.Fatalf("unexpected probe history %q, want %q", got, want)
 		}
@@ -103,7 +103,7 @@ func TestNodeCardShowsOnlyLatestDelayAndKeepsHistory(t *testing.T) {
 
 func TestDelayHistoryTooltipKeepsEightLatestResults(t *testing.T) {
 	f := Frame{Locale: i18n.New(i18n.English), Monochrome: true}
-	var history components.LatencyHistory
+	var history widget.LatencyHistory
 	history.Add(99)
 	history.AddTimeout()
 	for _, ms := range []int{42, 38, 51, 46} {

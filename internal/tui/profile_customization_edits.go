@@ -1,21 +1,19 @@
 package tui
 
 import (
-	"bytes"
 	"strings"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	"gopkg.in/yaml.v3"
 
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-func (m *Model) openCustomizationInput(operation, value, placeholder string) tea.Cmd {
+func (m *Model) openCustomizationInput(operation, placeholder string) tea.Cmd {
 	c := &m.profileDialogs.customization
 	c.Open("input", customText)
 	c.Operation = operation
-	c.text = *newAccessTextarea(cleanMultiline(value), placeholder, 4)
+	c.text = *widget.NewTextarea("", placeholder, 4)
 	m.failure = ""
 	return c.text.Focus()
 }
@@ -48,7 +46,7 @@ func (m *Model) submitCustomizationText() tea.Cmd {
 			return nil
 		}
 		for _, rule := range rows {
-			if strings.IndexFunc(rule, unicode.IsControl) >= 0 {
+			if !mihomo.ValidEditLine(rule) {
 				m.failure = m.tr("customization.rule_input_error")
 				return nil
 			}
@@ -59,12 +57,12 @@ func (m *Model) submitCustomizationText() tea.Cmd {
 		if c.Category() == "groups" {
 			field = "proxy-groups"
 		}
-		values, err := profilepage.ParseOutboundInput(text, field)
+		values, err := mihomo.ParseOutboundInput(text, field)
 		if err != nil {
 			m.failure = m.tr("customization.outbound_input_error")
 			return nil
 		}
-		return m.addCustomizationOutbounds(values, false)
+		return m.appendCustomizationOutbounds(values)
 	}
 	return nil
 }
@@ -88,9 +86,9 @@ func (m *Model) editCustomizationRules(operation string, values []string) tea.Cm
 	return m.updateCustomizationEdits(edits)
 }
 
-func (m *Model) addCustomizationOutbounds(values []map[string]any, prepend bool) tea.Cmd {
+func (m *Model) appendCustomizationOutbounds(values []map[string]any) tea.Cmd {
 	c := &m.profileDialogs.customization
-	edits, selection, err := c.AddOutbounds(c.Category(), values, prepend)
+	edits, selection, err := c.AddOutbounds(c.Category(), values, false)
 	if err != nil {
 		m.failure = m.localizeError(err)
 		return nil
@@ -103,14 +101,4 @@ func (m *Model) addCustomizationOutbounds(values []map[string]any, prepend bool)
 		c.incremental.outboundSelection = selection
 	}
 	return cmd
-}
-
-func yamlDocument(value any) string {
-	var buf bytes.Buffer
-	encoder := yaml.NewEncoder(&buf)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(value); err != nil {
-		return ""
-	}
-	return strings.TrimSuffix(buf.String(), "\n")
 }

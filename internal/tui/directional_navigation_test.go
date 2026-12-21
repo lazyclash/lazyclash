@@ -101,7 +101,7 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 		{"settings", func(*testing.T) Model { m := pageNavigationModel(); m.navigate("settings"); return m }},
 		{"connections", func(t *testing.T) Model {
 			m := connectionsModel(t, &fakeBackend{})
-			m.connections.search.SetValue("example")
+			m.connections.Search.SetValue("example")
 			return m
 		}},
 		{"rules", func(t *testing.T) Model {
@@ -123,17 +123,17 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 				m := fixture.make(t)
 				directionCleanup(t, &m)
 				m.layout()
-				focus, selectedConnection, selectedRule := m.focus, m.connections.selected, m.rules.Selected
+				focus, selectedConnection, selectedRule := m.focus, m.connections.Selected, m.rules.Selected
 				id, applied := m.id, m.snapshot.Applied
 				m, _ = update(m, directionKey(back))
 				if m.page != fixture.name || m.focus != "nav."+fixture.name || m.id != id || m.snapshot.Applied != applied {
 					t.Fatalf("%s did not return to current-page navigation: page=%s focus=%s", back, m.page, m.focus)
 				}
 				m, _ = update(m, directionKey("right"))
-				if m.focus != focus || m.connections.selected != selectedConnection || m.rules.Selected != selectedRule {
+				if m.focus != focus || m.connections.Selected != selectedConnection || m.rules.Selected != selectedRule {
 					t.Fatal("returning to content lost its remembered focus or list selection")
 				}
-				if fixture.name == "connections" && m.connections.search.Value() != "example" ||
+				if fixture.name == "connections" && m.connections.Search.Value() != "example" ||
 					fixture.name == "rules" && m.rules.Search.Value() != "example" ||
 					fixture.name == "logs" && (m.logs.Filters().Query != "retained" || !m.logs.Paused()) {
 					t.Fatal("directional navigation reset page-specific state")
@@ -157,7 +157,7 @@ func TestDirectionalNavigationDetailsBackOneLayerDuringBackgroundWork(t *testing
 					directionCleanup(t, &m)
 					selected := m.focus
 					m, _ = update(m, special(tea.KeyEnter))
-					if page == "rules" && m.rules.Expanded == "" || page == "connections" && m.connections.detail == nil {
+					if page == "rules" && m.rules.Expanded == "" || page == "connections" && m.connections.Detail == nil {
 						t.Fatal("fixture did not open content before testing layered back navigation")
 					}
 					if busy {
@@ -165,7 +165,7 @@ func TestDirectionalNavigationDetailsBackOneLayerDuringBackgroundWork(t *testing
 					}
 					id := m.id
 					m, _ = update(m, directionKey(back))
-					if m.page != page || m.focus != selected || m.connections.detail != nil || m.rules.Expanded != "" {
+					if m.page != page || m.focus != selected || m.connections.Detail != nil || m.rules.Expanded != "" {
 						t.Fatalf("first %s bypassed the list layer: focus=%s", back, m.focus)
 					}
 					m, _ = update(m, directionKey(back))
@@ -211,7 +211,7 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.focusConnectionSearch()
 			return m
-		}, func(m *Model) *textinput.Model { return &m.connections.search }},
+		}, func(m *Model) *textinput.Model { return &m.connections.Search }},
 		{"rule search", func(t *testing.T) Model {
 			m := rulesModel(t, &fakeBackend{})
 			m.applyRuleAction(m.rulesView().Activate("rules.search"))
@@ -225,8 +225,8 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 		}, func(m *Model) *textinput.Model { input := m.logs.Input(); return &input }},
 		{"generic form", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.openForm(); return m }, func(m *Model) *textinput.Model { return &m.input }},
 		{"profile create", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.openProfileCreate(); return m }, func(m *Model) *textinput.Model { return m.profileCreateActive() }},
-		{"wizard local", func(*testing.T) Model { m := pageNavigationModel(); m.openWizard(true); return m }, func(m *Model) *textinput.Model { return &m.wizard.local }},
-		{"ports", func(t *testing.T) Model { return portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}}) }, func(m *Model) *textinput.Model { return &m.ports.mixed }},
+		{"wizard local", func(*testing.T) Model { m := pageNavigationModel(); m.openWizard(true); return m }, func(m *Model) *textinput.Model { return &m.wizard.Local }},
+		{"ports", func(t *testing.T) Model { return portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}}) }, func(m *Model) *textinput.Model { return &m.network.Mixed }},
 	}
 	for _, fixture := range fixtures {
 		t.Run(fixture.name, func(t *testing.T) {
@@ -271,8 +271,8 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 				m = connectionsModel(t, &fakeBackend{})
 				m, _ = click(m, findTarget(t, m, "conn.close-all"))
 			case "wizard choice":
-				m.openNetwork()
-				m.wizard.focus = "method-direct"
+				m.openDownloads()
+				m.wizard.Focus = "method-direct"
 			}
 			directionCleanup(t, &m)
 			m.layout()
@@ -284,7 +284,7 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 				}
 				switch owner {
 				case "notifications":
-					if !m.notification.panel.open {
+					if !m.notification.Panel.Open {
 						t.Fatal("direction key closed notifications")
 					}
 				case "profile menu":
@@ -292,11 +292,11 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 						t.Fatal("direction key escaped or selected the profile menu")
 					}
 				case "connection confirmation":
-					if !m.connections.confirming || m.connections.detail != nil {
+					if !m.connections.Confirming || m.connections.Detail != nil {
 						t.Fatal("direction key escaped connection confirmation")
 					}
 				case "wizard choice":
-					if !m.wizard.networkOpen || m.wizard.focus != "method-"+m.wizard.draft.Method {
+					if !m.downloads.Open || m.wizard.Focus != "method-"+m.downloads.Draft.Method {
 						t.Fatal("direction key escaped the wizard choice")
 					}
 				}

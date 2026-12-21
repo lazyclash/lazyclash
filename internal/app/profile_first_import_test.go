@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing.T) {
@@ -161,7 +161,7 @@ func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 				return nil
 			}
 			err = a.CompleteProfileImport(ctx, saved)
-			var cause *diagnostic.Error
+			var cause *diag.Error
 			if !errors.As(errors.Unwrap(err), &cause) || cause.Code != "diagnostic.profile.activationChanged" {
 				t.Fatalf("expected stale activation, got %v", err)
 			}
@@ -205,7 +205,7 @@ func TestAdditionalImportValidatesOnlyItsSavedRevisionAcrossSelectionChanges(t *
 		t.Fatal("stale completion validated a different revision")
 		return nil
 	}
-	var cause *diagnostic.Error
+	var cause *diag.Error
 	if err := a.CompleteProfileImport(ctx, saved); !errors.As(err, &cause) || cause.Code != "diagnostic.profile.activationChanged" {
 		t.Fatalf("stale import result: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestFirstImportReturnsSavedNameWhenSelectionFails(t *testing.T) {
 		return baseTransport.RoundTrip(req)
 	})
 	got, err := a.ImportProfile(t.Context(), ProfileDraft{Address: source})
-	var detail *diagnostic.Error
+	var detail *diag.Error
 	if !errors.As(err, &detail) ||
 		detail.Code != "diagnostic.profile.firstImportNotApplied" || !strings.Contains(err.Error(), "HTTP 400") {
 		t.Fatalf("partially completed import = %+v, %v", got, err)

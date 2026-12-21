@@ -1,8 +1,8 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -32,18 +32,18 @@ func (m *Model) contentScrollClick(id string, y int) bool {
 		return false
 	}
 	g := dashboardGeometry(m.dashboardOptions())
-	maximum := max(0, m.total-g.height)
-	if maximum == 0 || g.height == 0 {
+	maximum := max(0, m.total-g.Height)
+	if maximum == 0 || g.Height == 0 {
 		return true
 	}
 	switch id {
 	case contentScrollUpID:
-		m.scroll = max(0, m.scroll-max(1, g.height-1))
+		m.scroll = max(0, m.scroll-max(1, g.Height-1))
 	case contentScrollDownID:
-		m.scroll = min(maximum, m.scroll+max(1, g.height-1))
+		m.scroll = min(maximum, m.scroll+max(1, g.Height-1))
 	case contentScrollRailID:
-		position := min(max(0, y-g.y), max(0, g.height-1))
-		m.scroll = components.ScrollbarPosition(g.height, g.height, m.total, position)
+		position := min(max(0, y-g.Y), max(0, g.Height-1))
+		m.scroll = widget.ScrollbarPosition(g.Height, g.Height, m.total, position)
 	}
 	m.hover = ""
 	return true
@@ -54,7 +54,7 @@ func (m *Model) sidebarScrollClick(id string, y int) bool {
 		return false
 	}
 	o := m.dashboardOptions()
-	popup := m.sidebarOpen && !dashboardGeometry(o).sidebar
+	popup := m.sidebarOpen && !dashboardGeometry(o).Sidebar
 	g := sidebarGeometry(o, popup)
 	if !m.sidebar.initialized || g.height == 0 {
 		return true
@@ -71,7 +71,7 @@ func (m *Model) sidebarScrollClick(id string, y int) bool {
 		m.sidebar.viewport.SetYOffset(min(maximum, m.sidebar.viewport.YOffset()+step))
 	case sidebarScrollRailID:
 		position := min(max(0, y-g.menuY), max(0, g.height-1))
-		offset := components.ScrollbarPosition(g.height, g.height, m.sidebar.viewport.TotalLineCount(), position)
+		offset := widget.ScrollbarPosition(g.height, g.height, m.sidebar.viewport.TotalLineCount(), position)
 		// Navigation items are intentionally kept whole while dragging or
 		// jumping on the rail.
 		m.sidebar.viewport.SetYOffset(min(maximum, offset/step*step))

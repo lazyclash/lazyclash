@@ -6,7 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -40,7 +41,7 @@ func (m *Model) workspaceDiffShown() bool {
 	return c.AggregatePreview(m.customizationWide()) && c.PreviewTab == "diff" && c.Draft.Token != ""
 }
 
-func (m *Model) workspaceDiffScopeControl(short bool) components.Segmented {
+func (m *Model) workspaceDiffScopeControl(short bool) widget.Segmented {
 	c := &m.profileDialogs.customization
 	selected := customizationDiffLocal
 	if c.fullDiff {
@@ -50,13 +51,13 @@ func (m *Model) workspaceDiffScopeControl(short bool) components.Segmented {
 	if short {
 		suffix = "_short"
 	}
-	return components.Segmented{Shape: m.controlShape(), Surface: modalBackground,
-		Items: []components.Segment{
+	return widget.Segmented{Shape: m.controlShape(), Surface: modalBackground,
+		Items: []widget.Segment{
 			{ID: customizationDiffLocal, Label: m.tr("customization.workspace.diff_local" + suffix)},
 			{ID: customizationDiffAll, Label: m.tr("customization.workspace.diff_all" + suffix)},
 		},
 		Selected: selected, PointerFocus: m.dialogPointer, Focused: c.Page.Focus, Hovered: m.hover,
-		Disabled: m.busy, Plain: m.buttonPlain(),
+		Disabled: m.busy, Plain: m.lowColor(),
 	}
 }
 
@@ -101,7 +102,7 @@ func (m *Model) workspaceDiffInputs() (before, after []byte, err error, availabl
 	return c.localDiff.before, c.Draft.Effective, c.localDiff.err, c.localDiff.ready && c.localDiff.err == nil
 }
 
-func (m *Model) workspaceDiffInline() runtimeConfigViewer {
+func (m *Model) workspaceDiffInline() document.Viewer {
 	before, after, err, available := m.workspaceDiffInputs()
 	switch {
 	case err != nil:
@@ -113,7 +114,7 @@ func (m *Model) workspaceDiffInline() runtimeConfigViewer {
 	case len(before)+len(after) > 384<<10:
 		return plainWorkspaceViewport(m.tr("customization.workspace.large_diff"))
 	default:
-		diff, changes := compareCustomization(before, after).compact(m.tr("customization.no_diff"), m.tr("customization.rule_diff_limit"))
-		return newCompactRuntimeDiffViewer(m.workspaceInlineText(diff), changes)
+		diff, changes := document.Compare(before, after).Compact(m.tr("customization.no_diff"), m.tr("customization.rule_diff_limit"))
+		return document.NewCompactViewer(m.workspaceInlineText(diff), changes)
 	}
 }

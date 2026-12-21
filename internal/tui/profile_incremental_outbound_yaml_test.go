@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T) {
@@ -131,8 +132,8 @@ func TestAdvancedGroupAdditionKeepsNativeFieldsMembersAndProviders(t *testing.T)
 	m, cmd = click(m, otherIncrementalModeTab(t, m))
 	m = acceptCustomizationFixture(t, m, cmd)
 	got := m.profileDialogs.customization.Outbounds()[0]
-	if got.Name != "Added group" || got.Fields["hidden"] != true || !reflect.DeepEqual(outboundNames(got.Fields["proxies"]), []string{"second"}) ||
-		!reflect.DeepEqual(outboundNames(got.Fields["use"]), []string{"test-provider"}) || backend.saveCount != 0 {
+	if got.Name != "Added group" || got.Fields["hidden"] != true || !reflect.DeepEqual(overrides.OutboundNames(got.Fields["proxies"]), []string{"second"}) ||
+		!reflect.DeepEqual(overrides.OutboundNames(got.Fields["use"]), []string{"test-provider"}) || backend.saveCount != 0 {
 		t.Fatalf("Advanced did not preview the whole group edit: %+v", got)
 	}
 	m, cmd = click(m, findTarget(t, m, customSave))

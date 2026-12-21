@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -70,7 +70,7 @@ func (a *App) removeCore(ctx context.Context, observedID *string) error {
 }
 
 func removalSelectionChanged() error {
-	return diagnostic.New("diagnostic.removal.installationChanged", "reopen the core details to confirm the current installation before uninstalling")
+	return diag.New("diagnostic.removal.installationChanged", "reopen the core details to confirm the current installation before uninstalling")
 }
 
 func (a *App) checkRemovableService(ctx context.Context) error {
@@ -83,10 +83,10 @@ func (a *App) checkRemovableService(ctx context.Context) error {
 		return err
 	}
 	if !serviceStopped(status) {
-		return diagnostic.New("diagnostic.removal.stopFirst", "stop the managed core before uninstalling; the service is running or changing state")
+		return diag.New("diagnostic.removal.stopFirst", "stop the managed core before uninstalling; the service is running or changing state")
 	}
 	if status.Enabled || strings.HasPrefix(status.EnableState, "enabled") {
-		return diagnostic.New("diagnostic.removal.disableFirst", "open lazyclash and turn off Start on Boot in Settings → Core Management before uninstalling")
+		return diag.New("diagnostic.removal.disableFirst", "open lazyclash and turn off Start on Boot in Settings → Core Management before uninstalling")
 	}
 	return nil
 }
@@ -107,7 +107,7 @@ func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]s
 		expected = "control socket"
 	}
 	if tree[filepath.Join("runtime", mihomo.ControlSocketName)] != expected {
-		return nil, diagnostic.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
+		return nil, diag.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
 	}
 	record, err := service.ReadInstance(base)
 	if err != nil || record.ID != owner.ID || record.Backend != owner.Backend {
@@ -132,13 +132,13 @@ func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]s
 			var m manifest
 			if tree[path+"/manifest.json"] != "file:"+digest(raw) || json.Unmarshal(raw, &m) != nil || m.ID != owner.ID || m.Service != owner.Service || m.Backend != owner.Backend ||
 				tree[path+"/config.yaml"] != "file:"+m.SHA || !generationRecipeSourceInTree(tree, filepath.Join(base, path), path, m, false) {
-				return nil, diagnostic.New("diagnostic.removal.foreignGeneration", "installation contains a changed or foreign configuration generation; files preserved")
+				return nil, diag.New("diagnostic.removal.foreignGeneration", "installation contains a changed or foreign configuration generation; files preserved")
 			}
 		case generationName.MatchString(filepath.Dir(path)) &&
 			(filepath.Base(path) == "manifest.json" || filepath.Base(path) == "config.yaml" || filepath.Base(path) == generationRecipeSourceFile) &&
 			strings.HasPrefix(kind, "file:"):
 		default:
-			return nil, diagnostic.New("diagnostic.removal.unexpectedFiles", "installation contains unexpected files; preserve them before uninstalling")
+			return nil, diag.New("diagnostic.removal.unexpectedFiles", "installation contains unexpected files; preserve them before uninstalling")
 		}
 	}
 	return tree, nil

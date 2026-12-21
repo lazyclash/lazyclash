@@ -3,7 +3,8 @@ package tui
 import (
 	"strings"
 
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 // Keep this link separate from the proxy group's own reference stack. Esc
@@ -11,7 +12,7 @@ import (
 type ruleOrigin struct {
 	number   int
 	identity string
-	source   rulepage.Source
+	source   rules.Source
 }
 
 const returnRuleID = "rules.return"
@@ -42,7 +43,7 @@ func (m *Model) checkRuleReturn(refreshed bool) {
 	if m.page != "rules" || refreshed && (m.rules.Editing || m.rules.Selected != origin.identity) {
 		return
 	}
-	if !m.listsStale() && origin.source == rulepage.SourceOf(m.snapshot) {
+	if !m.listsStale() && origin.source == rules.SourceOf(m.snapshot) {
 		if _, exists := m.rules.List(m.coreListIdle()).Position(origin.identity); exists {
 			if !refreshed {
 				m.ruleOrigin = origin
@@ -60,6 +61,6 @@ func (m *Model) checkRuleReturn(refreshed bool) {
 	}
 	n := &m.notification
 	n.nextOperation++
-	n.publish(Notification{Operation: n.nextOperation, Key: "rules.return_changed", Page: "rules", Kind: "info",
-		Message: m.tr("rules.return_changed", origin.number), remaining: notificationSuccessDuration}, -1)
+	n.Publish(notice.Item{Operation: n.nextOperation, Key: "rules.return_changed", Page: "rules", Kind: "info",
+		Message: m.tr("rules.return_changed", origin.number), Remaining: notice.SuccessDuration}, -1)
 }

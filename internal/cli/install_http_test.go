@@ -16,8 +16,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) {
@@ -28,10 +28,10 @@ func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) 
 		remote, local string
 		data          []byte
 	}{
-		{"geoip.metadb", "geoip.metadb", testfixture.CountryMMDB()},
-		{"geosite.dat", "GeoSite.dat", testfixture.GeoSite()},
-		{"geoip.dat", "GeoIP.dat", testfixture.GeoIP()},
-		{"GeoLite2-ASN.mmdb", "ASN.mmdb", testfixture.ASNMMDB()},
+		{"geoip.metadb", "geoip.metadb", geotest.CountryMMDB()},
+		{"geosite.dat", "GeoSite.dat", geotest.GeoSite()},
+		{"geoip.dat", "GeoIP.dat", geotest.GeoIP()},
+		{"GeoLite2-ASN.mmdb", "ASN.mmdb", geotest.ASNMMDB()},
 	}
 	geoAssets := make(map[string][]byte)
 	for _, file := range geoFiles {

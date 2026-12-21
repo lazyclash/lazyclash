@@ -11,17 +11,17 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 func TestSubscriptionReusesFourGeoFilesFromFirstInstall(t *testing.T) {
 	a, _ := coreFixture(t)
 	assets := map[string][]byte{
-		"geoip.metadb": testfixture.CountryMMDB(),
-		"GeoSite.dat":  testfixture.GeoSite(),
-		"GeoIP.dat":    testfixture.GeoIP(),
-		"ASN.mmdb":     testfixture.ASNMMDB(),
+		"geoip.metadb": geotest.CountryMMDB(),
+		"GeoSite.dat":  geotest.GeoSite(),
+		"GeoIP.dat":    geotest.GeoIP(),
+		"ASN.mmdb":     geotest.ASNMMDB(),
 	}
 	a.DownloadGeo = func(_ context.Context, _, path string, _ download.Config, _ func(download.Progress)) error {
 		return os.WriteFile(path, assets[filepath.Base(path)], 0600)
@@ -199,7 +199,7 @@ func TestGeoCandidateRejectsWrongMMDBRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrong := testfixture.ASNMMDB()
+	wrong := geotest.ASNMMDB()
 	write(t, filepath.Join(live, "geoip.metadb"), wrong)
 	a.Validate = func(_ context.Context, _, _, data string) error {
 		assertMissing(t, filepath.Join(data, "geoip.metadb"))

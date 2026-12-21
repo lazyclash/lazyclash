@@ -6,10 +6,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/configsearch"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -86,21 +87,21 @@ func (m *Model) incrementalFilterClick(id string) (bool, tea.Cmd) {
 
 func (m *Model) incrementalSearchBar(width, count, total int, matchErr error) layout.Block {
 	c := &m.profileDialogs.customization
-	state := components.ControlState{
+	state := widget.ControlState{
 		PointerFocus: m.dialogPointer, Focus: c.Page.Focus, Hover: m.hover, Surface: modalBackground,
-		Plain: m.buttonPlain(), Disabled: m.busy || m.quitting,
+		Plain: m.lowColor(), Disabled: m.busy || m.quitting,
 	}
 	e := &c.incremental
 	buttons := e.ruleSearch.Buttons(state, incrementalFilter)
-	bar := components.SearchBar{
-		CountWidth: 2 + components.SearchCountWidth(total), Surface: modalBackground, CountID: customList,
+	bar := widget.SearchBar{
+		CountWidth: 2 + widget.SearchCountWidth(total), Surface: modalBackground, CountID: overrides.ListID,
 	}
 	fieldWidth, _ := bar.SearchGeometry(width)
-	components.ResizeInput(&e.filter, components.InputTextWidth(fieldWidth, components.MatchControlsWidth, true))
+	widget.ResizeInput(&e.filter, widget.InputTextWidth(fieldWidth, widget.MatchControlsWidth, true))
 	field := state.SearchField(e.filter, incrementalFilter, incrementalFilterClear, fieldWidth, buttons, matchErr != nil)
 	prefix := "  "
-	if m.dialogPointer.Keyboard(c.Page.Focus) == customList {
-		prefix = theme.Render(components.IconFocus+" ", theme.Focus, modalBackground, false)
+	if m.dialogPointer.Keyboard(c.Page.Focus) == overrides.ListID {
+		prefix = theme.Render(widget.IconFocus+" ", theme.Focus, modalBackground, false)
 	}
 	countLabel := m.tr("rules.count", total)
 	if strings.TrimSpace(e.filter.Value()) != "" {

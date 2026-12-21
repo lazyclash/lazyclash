@@ -2,14 +2,7 @@
 
 package service
 
-import (
-	"errors"
-	"os/exec"
-)
-
-func ConfigureCoreLauncher(*exec.Cmd, Scope) error {
-	return errors.New("builtin core launching requires Linux")
-}
+import "errors"
 
 func ExecSupervisedCore(Scope, int, int, string, string, string) error {
 	return errors.New("builtin core launching requires Linux")

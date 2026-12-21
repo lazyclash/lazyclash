@@ -38,19 +38,26 @@ func TestPackageDependencies(t *testing.T) {
 			}
 			projectPackage, local := strings.CutPrefix(dependency, internalImport)
 			switch {
+			case projectPackage == "mihomo/geodata/geotest":
+				t.Errorf("%s imports offline test data in production", name)
 			case businessPackage(pkg):
 				if projectPackage == "i18n" || projectPackage == "cli" || projectPackage == "tui" || strings.HasPrefix(projectPackage, "tui/") || presentationFramework(dependency) {
 					t.Errorf("%s imports presentation dependency %s", name, dependency)
 				}
-			case pkg == "tui/components" || pkg == "tui/layout" || pkg == "tui/theme":
-				if local && projectPackage != "tui/layout" && projectPackage != "tui/theme" && projectPackage != "i18n" && projectPackage != "termtext" {
+			case !local:
+				continue
+			case (pkg == "tui" || strings.HasPrefix(pkg, "tui/")) && projectPackage == "cli":
+				t.Errorf("%s calls the CLI from the TUI", name)
+			case pkg == "tui/layout" || pkg == "tui/theme":
+				t.Errorf("%s imports %s from a UI primitive", name, dependency)
+			case pkg == "tui/widget":
+				if projectPackage != "tui/layout" && projectPackage != "tui/theme" && projectPackage != "i18n" && projectPackage != "termtext" {
 					t.Errorf("%s imports %s from outside the shared UI", name, dependency)
 				}
-			case strings.HasPrefix(pkg, "tui/pages/"):
-				owner, _, _ := strings.Cut(strings.TrimPrefix(pkg, "tui/pages/"), "/")
-				peer, _, _ := strings.Cut(strings.TrimPrefix(projectPackage, "tui/pages/"), "/")
-				if projectPackage == "tui" || strings.HasPrefix(projectPackage, "tui/pages/") && peer != owner {
-					t.Errorf("%s reaches across page ownership to %s", name, dependency)
+			case strings.HasPrefix(pkg, "tui/"):
+				owner := uiOwner(projectPackage)
+				if projectPackage == "tui" || owner != "" && owner != uiOwner(pkg) {
+					t.Errorf("%s reaches across page or panel ownership to %s", name, dependency)
 				}
 			}
 		}
@@ -61,10 +68,22 @@ func TestPackageDependencies(t *testing.T) {
 	}
 }
 
+// Only the root TUI coordinates multiple pages and panels. Nested packages
+// such as profiles/document belong to the same page as their parent.
+func uiOwner(pkg string) string {
+	for _, prefix := range []string{"tui/pages/", "tui/panels/"} {
+		if rest, ok := strings.CutPrefix(pkg, prefix); ok {
+			owner, _, _ := strings.Cut(rest, "/")
+			return prefix + owner
+		}
+	}
+	return ""
+}
+
 func businessPackage(pkg string) bool {
 	root, _, _ := strings.Cut(pkg, "/")
 	switch root {
-	case ".", "cli", "tui", "i18n", "termtext", "testfixture":
+	case ".", "cli", "tui", "i18n", "termtext":
 		return false
 	default:
 		return true

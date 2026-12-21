@@ -40,7 +40,7 @@ func TestLogsRetainBoundedEventsWithFixedControlsAndScrollableHistory(t *testing
 		if !strings.Contains(plain, "event-299") || strings.Contains(plain, "event-100") {
 			t.Fatalf("%v did not retain newest rows", size)
 		}
-		if len(strings.Split(body, "\n")) > dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).height {
+		if len(strings.Split(body, "\n")) > dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).Height {
 			t.Fatalf("%v log viewport exceeded its available height", size)
 		}
 		assertRegions(t, hits, dashboardBodyWidth(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}), m.height)

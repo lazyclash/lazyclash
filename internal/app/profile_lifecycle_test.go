@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 type profileLifecycleService struct {
@@ -81,7 +81,7 @@ func TestRunningProfileSwitchRestartsWhenPublishingGeoFiles(t *testing.T) {
 	svc.active = true
 	_, _, live := a.paths()
 	a.Validate = func(_ context.Context, _, _, data string) error {
-		return os.WriteFile(filepath.Join(data, "GeoSite.dat"), testfixture.GeoSite(), 0600)
+		return os.WriteFile(filepath.Join(data, "GeoSite.dat"), geotest.GeoSite(), 0600)
 	}
 	onProfileReload(t, a, func() int {
 		t.Fatal("sent hot reload while replacing a GEO database")
@@ -91,7 +91,7 @@ func TestRunningProfileSwitchRestartsWhenPublishingGeoFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !svc.active || !slices.Equal(svc.actions, []string{"stop", "restart"}) ||
-		!slices.Equal(read(t, filepath.Join(live, "GeoSite.dat")), testfixture.GeoSite()) {
+		!slices.Equal(read(t, filepath.Join(live, "GeoSite.dat")), geotest.GeoSite()) {
 		t.Fatalf("GEO data was not published with a controlled restart: %v", svc.actions)
 	}
 }

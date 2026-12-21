@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -127,7 +127,7 @@ func TestObservedSelectionPinsProviderMember(t *testing.T) {
 				finish()
 			}
 			if phase == "during write" {
-				if writes != 1 || !diagnostic.RequiresAttention(err) {
+				if writes != 1 || !diag.RequiresAttention(err) {
 					t.Fatalf("replacement after dispatch lost an unconfirmed change: %v, PUT=%d", err, writes)
 				}
 				return

@@ -5,7 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func TestOpenSelectTabFollowsClosedFieldOrder(t *testing.T) {
@@ -61,7 +62,7 @@ func TestOpenSelectTabFollowsClosedFieldOrder(t *testing.T) {
 		t.Run(tab.String()+"/replacement", func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			m.openManagementWizard(true)
-			check(t, m, replacementSourceID, func(m Model) string { return m.wizard.focus })
+			check(t, m, core.SourceID, func(m Model) string { return m.wizard.Focus })
 		})
 		t.Run(tab.String()+"/delete", func(t *testing.T) {
 			m, _ := profileClickModel(t, true, true, true, false)

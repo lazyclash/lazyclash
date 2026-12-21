@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // A GET can sample an intermediate configuration, even if the generation
@@ -54,7 +54,7 @@ func TestRuntimeReadsRejectInPlaceRollbackByAnotherApp(t *testing.T) {
 				return proxyTestResponse(req, `{"uploadTotal":100,"downloadTotal":0,"connections":[]}`), nil
 			})
 
-			var d *diagnostic.Error
+			var d *diag.Error
 			if endpoint == "rules" {
 				got, err := a.Rules(t.Context())
 				if err != nil || got.State != "unavailable" || got.Source != before.source || got.Rules != nil ||

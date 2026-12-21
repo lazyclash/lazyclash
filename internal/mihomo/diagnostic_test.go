@@ -4,13 +4,13 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func TestConfigurationDiagnosticHasStableIdentityAndLocalizedPresentation(t *testing.T) {
 	_, err := Effective([]byte(""), "127.0.0.1:9097", "test", 7897)
-	var message *diagnostic.Error
+	var message *diag.Error
 	if !errors.As(err, &message) || message.Code != "diagnostic.config.yamlSize" {
 		t.Fatalf("configuration diagnostic identity lost: %v", err)
 	}

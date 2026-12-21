@@ -5,12 +5,13 @@ import (
 	"os"
 
 	"github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui"
 	"github.com/nelvko/lazyclash/internal/tui/pages/about"
-	"github.com/spf13/cobra"
 )
 
 // Cobra's sorting policy is process-wide. Keep the declared order within each group.
@@ -20,10 +21,6 @@ func interactive(cmd *cobra.Command) bool {
 	in, inOK := cmd.InOrStdin().(*os.File)
 	out, outOK := cmd.OutOrStdout().(*os.File)
 	return inOK && outOK && term.IsTerminal(in.Fd()) && term.IsTerminal(out.Fd())
-}
-
-func New(args ...string) *cobra.Command {
-	return newCommand("", "", args)
 }
 
 func newCommand(home, name string, args []string) *cobra.Command {
@@ -40,12 +37,12 @@ func newCommand(home, name string, args []string) *cobra.Command {
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if !interactive(cmd) {
-			return usageError{diagnostic.New("diagnostic.cli.no_terminal", "TUI requires a terminal; use status, doctor or --help for automation")}
+			return usageError{diag.New("diagnostic.cli.no_terminal", "TUI requires a terminal; use status, doctor or --help for automation")}
 		}
 		if err := initialize(cmd, args); err != nil {
 			return err
 		}
-		websites := preferences.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}
+		websites := prefs.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}
 		runErr := tui.Run(cmd.Context(), backend, websites, language)
 		printShellActivationNotice(cmd)
 		return runErr

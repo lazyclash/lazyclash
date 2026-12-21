@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 	"golang.org/x/text/language"
 )
@@ -139,7 +139,7 @@ func (l Localizer) Error(err error) string {
 	if safe, ok := err.(interface{ Diagnostic() error }); ok {
 		return l.Error(safe.Diagnostic())
 	}
-	if d, ok := err.(*diagnostic.Error); ok {
+	if d, ok := err.(*diag.Error); ok {
 		format := messages().english[d.Code]
 		if format == "" {
 			return l.Detail(err.Error())

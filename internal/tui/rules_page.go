@@ -6,23 +6,23 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
-func (m *Model) rulesView() rulepage.View {
+func (m *Model) rulesView() rules.View {
 	o := m.dashboardOptions()
 	g := dashboardGeometry(o)
-	return m.ruleFrame(g.width, g.height, o.BodyTopRows)
+	return m.ruleFrame(g.Width, g.Height, o.BodyTopRows)
 }
 
-func (m *Model) ruleFrame(width, height, fixedRows int) rulepage.View {
+func (m *Model) ruleFrame(width, height, fixedRows int) rules.View {
 	empty, known := m.listEmptyState()
 	// A toolbar-only frame does not need the proxy directory. Resolve it
 	// once on the first visible target and never share it across frames.
 	var directory *proxies.Frame
-	return rulepage.View{
+	return rules.View{
 		Model: &m.rules, Locale: m.locale, Controls: m.searchControls(),
 		Width: width, Height: height, FixedRows: fixedRows,
 		Idle: m.coreListIdle(), Busy: m.busy, Quitting: m.quitting,
@@ -38,7 +38,7 @@ func (m *Model) ruleFrame(width, height, fixedRows int) rulepage.View {
 }
 
 func (m *Model) rulesVisible() bool {
-	return m.page == "rules" && !m.providersOpen && !m.busy && !m.quitting && !m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == "" && m.ctx.Err() == nil
+	return m.page == "rules" && !m.providersOpen && !m.busy && !m.quitting && !m.network.Open && !m.wizard.Open && !m.downloads.Open && m.form == "" && m.ctx.Err() == nil
 }
 
 func (m *Model) syncRules() tea.Cmd {
@@ -46,14 +46,14 @@ func (m *Model) syncRules() tea.Cmd {
 		m.rules.Stop()
 		return nil
 	}
-	return m.rules.Sync(m.ctx, rulepage.SourceOf(m.snapshot), m.backend.Rules)
+	return m.rules.Sync(m.ctx, rules.SourceOf(m.snapshot), m.backend.Rules)
 }
 
-func (m *Model) acceptRules(result rulepage.ReadResult) bool {
+func (m *Model) acceptRules(result rules.ReadResult) bool {
 	if m.listsStale() {
 		return false
 	}
-	accepted, changed := m.rules.Accept(result, rulepage.SourceOf(m.snapshot))
+	accepted, changed := m.rules.Accept(result, rules.SourceOf(m.snapshot))
 	if changed {
 		m.listSourceChanged()
 	} else if accepted {
@@ -85,7 +85,7 @@ func (m *Model) revealRule() {
 	}
 }
 
-func (m *Model) applyRuleAction(action rulepage.Action) tea.Cmd {
+func (m *Model) applyRuleAction(action rules.Action) tea.Cmd {
 	switch {
 	case action.Providers:
 		return m.openProviders(providers.Rules)
@@ -118,7 +118,7 @@ func (m *Model) applyRuleAction(action rulepage.Action) tea.Cmd {
 func (m *Model) selectRule(id string) (controller.Rule, bool) {
 	rule, ok := m.rules.Select(id, m.coreListIdle())
 	if ok {
-		m.focus = rulepage.ID(rule)
+		m.focus = rules.ID(rule)
 		// A click may land on just the condition at the bottom edge.
 		// Reveal its target too, while preserving scroll inside an expansion.
 		if m.width < 80 && m.rules.Expanded != m.rules.Selected {
@@ -151,5 +151,5 @@ func (m *Model) openRuleProxy(ruleID string) {
 		return
 	}
 	m.openProxyLink(index, true)
-	m.ruleOrigin = &ruleOrigin{number: rule.Index + 1, identity: rulepage.Identity(rule), source: rulepage.SourceOf(m.snapshot)}
+	m.ruleOrigin = &ruleOrigin{number: rule.Index + 1, identity: rules.Identity(rule), source: rules.SourceOf(m.snapshot)}
 }

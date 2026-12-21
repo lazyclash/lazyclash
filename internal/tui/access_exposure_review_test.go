@@ -7,9 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
 func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
@@ -21,14 +23,14 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 		{"remove last account", "settings.proxyAuth", "access.lanNoAccounts",
 			func(s *app.RuntimeSettings) { s.ProxyUserCount = 1 },
 			func(t *testing.T, m Model) Model {
-				m, _ = click(m, findTarget(t, m, authRowID("remove", 0)))
+				m, _ = click(m, findTarget(t, m, network.AuthRowID("remove", 0)))
 				return m
 			}},
 		{"exempt all clients", "settings.proxyAuth", "access.lanAuthBypassed",
 			func(s *app.RuntimeSettings) { s.ProxyUserCount = 1 },
 			func(t *testing.T, m Model) Model {
-				m, _ = click(m, findTarget(t, m, proxyAuthBypass))
-				m.ports.textarea(proxyAuthPrefixes).SetValue(mihomo.DefaultLANAllowedIPs)
+				m, _ = click(m, findTarget(t, m, network.AuthBypassID))
+				m.network.Textarea(network.SkipAuthPrefixesID).SetValue(mihomo.DefaultLANAllowedIPs)
 				return m
 			}},
 		{"restore unrestricted ACL", "settings.accessRules", "access.lanNoAccounts",
@@ -40,13 +42,13 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 		{"bind all interfaces", "settings.allowLAN", "access.lanNoAccounts",
 			func(s *app.RuntimeSettings) { s.BindAddress = "127.0.0.1" },
 			func(t *testing.T, m Model) Model {
-				m, _ = click(m, findTarget(t, m, bindAllID))
+				m, _ = click(m, findTarget(t, m, network.BindAllID))
 				return m
 			}},
 		{"add first HTTP listener", "runtime-settings", "access.lanNoAccounts",
 			func(s *app.RuntimeSettings) { s.MixedPort, s.RedirPort = 0, 17892 },
 			func(_ *testing.T, m Model) Model {
-				m.ports.field("ports.http").SetValue("18080")
+				m.network.Field("ports.http").SetValue("18080")
 				return m
 			}},
 	} {
@@ -85,8 +87,8 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 					var cmd tea.Cmd
 					m, cmd = click(m, findTarget(t, m, "ports.save"))
 					m, _ = update(m, actionCmd(t, cmd)())
-					if !m.ports.open || m.ports.step != "review" || m.ports.focus != "ports.back" || writes != 0 {
-						t.Fatalf("expected existing review to focus Cancel before writing: step=%q focus=%q writes=%d", m.ports.step, m.ports.focus, writes)
+					if !m.network.Open || m.network.Step != "review" || m.network.Focus != "ports.back" || writes != 0 {
+						t.Fatalf("expected existing review to focus Cancel before writing: step=%q focus=%q writes=%d", m.network.Step, m.network.Focus, writes)
 					}
 				}
 
@@ -102,18 +104,18 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 						t.Fatalf("review action %s precedes %s", id, previous.ID)
 					}
 					m, _ = update(m, special(tea.KeyTab))
-					if m.ports.focus != id {
-						t.Fatalf("Tab focused %q instead of %q", m.ports.focus, id)
+					if m.network.Focus != id {
+						t.Fatalf("Tab focused %q instead of %q", m.network.Focus, id)
 					}
 					previous = hit
 				}
 				// Include each rendered viewport position. Long translated rows
 				// may wrap inside the review or initially appear below its fold.
 				var visible strings.Builder
-				for y := 0; y <= m.ports.viewport.TotalLineCount(); y++ {
-					m.ports.viewport.SetYOffset(y)
+				for y := 0; y <= m.network.Viewport.TotalLineCount(); y++ {
+					m.network.Viewport.SetYOffset(y)
 					m.layout()
-					for _, line := range strings.Split(ansi.Strip(m.ports.viewport.View()), "\n") {
+					for _, line := range strings.Split(ansi.Strip(m.network.Viewport.View()), "\n") {
 						visible.WriteString(strings.Join(strings.Fields(line), ""))
 					}
 				}
@@ -127,20 +129,20 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 				}
 
 				m, _ = click(m, findTarget(t, m, "ports.back"))
-				if m.ports.step != "edit" || writes != 0 {
+				if m.network.Step != "edit" || writes != 0 {
 					t.Fatal("Back discarded the editor or submitted a change")
 				}
 				m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 				review()
 				m, _ = update(m, special(tea.KeyEnter))
-				if !m.ports.open || m.ports.step != "edit" || m.busy || writes != 0 {
+				if !m.network.Open || m.network.Step != "edit" || m.busy || writes != 0 {
 					t.Fatal("default Enter applied a dangerous edit")
 				}
 				review()
-				proposal := m.ports.plan.Proposed
+				proposal := m.network.Plan.Proposed
 				m, cmd := click(m, findTarget(t, m, "ports.apply"))
 				m, _ = update(m, actionCmd(t, cmd)())
-				if m.ports.open || !m.ports.applied || writes != 1 || saved != proposal {
+				if m.network.Open || !m.network.Applied || writes != 1 || saved != proposal {
 					t.Fatal("explicit Apply did not write the reviewed change once")
 				}
 			})
@@ -165,12 +167,12 @@ func TestAccessReviewOmitsUnchangedOrNarrowerExposure(t *testing.T) {
 			next := open
 			tc.edit(&next)
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
-			m.ports = newPortsState()
-			m.ports.open, m.ports.kind, m.ports.step, m.ports.current = true, tc.kind, "preparing", open
-			m.ports.access.generation = m.snapshot.Generation
-			m.acceptPorts(portsMsg{id: m.id, kind: "prepare", plan: app.RuntimeSettingsPlan{Changed: true, Current: open, Proposed: next}})
-			doc, _, _ := m.portsDocument(85)
-			if m.ports.step != "applying" || strings.Contains(ansi.Strip(strings.Join(doc.lines, " ")), m.tr("access.lanNoAccounts")) {
+			m.network = network.New()
+			m.network.Open, m.network.Kind, m.network.Step, m.network.Current = true, tc.kind, "preparing", open
+			m.network.Access.Generation = m.snapshot.Generation
+			m.acceptNetwork(networkMsg{id: m.id, kind: "prepare", plan: app.RuntimeSettingsPlan{Changed: true, Current: open, Proposed: next}})
+			doc, _, _ := m.networkDocument(85)
+			if m.network.Step != "applying" || strings.Contains(ansi.Strip(strings.Join(doc.Lines, " ")), m.tr("access.lanNoAccounts")) {
 				t.Fatal("nonexpanding change got the anonymous LAN warning")
 			}
 		})
@@ -186,11 +188,11 @@ func TestEnablingLANWithAllClientsExemptReviewsEffectiveAuthentication(t *testin
 	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
 	m := focusedPortsEntry(b, 160, 45)
 	m = reviewLANToggle(t, m)
-	if !m.ports.open || m.ports.step != "review" || m.ports.focus != "ports.back" {
+	if !m.network.Open || m.network.Step != "review" || m.network.Focus != "ports.back" {
 		t.Fatal("saved accounts masked an authentication exception covering both families")
 	}
-	doc, _, _ := m.portsDocument(80)
-	body := ansi.Strip(strings.Join(doc.lines, " "))
+	doc, _, _ := m.networkDocument(80)
+	body := ansi.Strip(strings.Join(doc.Lines, " "))
 	if !strings.Contains(body, m.tr("access.lanAuthBypassed")) || strings.Contains(body, m.tr("access.lanNoAccounts")) {
 		t.Fatal("confirmation did not distinguish exempt clients from an empty account list")
 	}
@@ -203,13 +205,13 @@ func TestCancelledOrdinarySaveCannotApplyLatePreparation(t *testing.T) {
 		return app.RuntimeSettingsResult{}, nil
 	}
 	m := portsModel(t, b)
-	m.ports.mixed.SetValue("18443")
+	m.network.Mixed.SetValue("18443")
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "ports.save"))
 	late := actionCmd(t, cmd)()
 	m, _ = update(m, special(tea.KeyEscape))
 	m, cmd = update(m, late)
-	if m.ports.open || m.busy || cmd != nil || m.focus != "runtime-settings" {
+	if m.network.Open || m.busy || cmd != nil || m.focus != "runtime-settings" {
 		t.Fatal("a late successful check advanced the cancelled Save")
 	}
 }

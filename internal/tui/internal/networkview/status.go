@@ -3,12 +3,12 @@ package networkview
 import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-type View struct {
+type State struct {
 	Snapshot               app.Snapshot
 	Locale                 i18n.Localizer
 	PendingOperation       string
@@ -18,14 +18,14 @@ type View struct {
 
 // The overview has a narrow status column. Settings and notifications can
 // name the operation, the missing prerequisite or the available manual action.
-func (o View) statusText(summary, detail string) string {
+func (o State) statusText(summary, detail string) string {
 	if o.Overview {
 		return o.Locale.T(summary)
 	}
 	return o.Locale.T(detail)
 }
 
-func (o View) DesktopStatus() components.StatusControl {
+func (o State) DesktopStatus() widget.StatusControl {
 	control := o.networkStatus()
 	on, action := o.desktop()
 	control.Toggle.On, control.Toggle.Disabled = on, action == ""
@@ -55,14 +55,14 @@ func (o View) DesktopStatus() components.StatusControl {
 	return control
 }
 
-func (o View) networkStatus() components.StatusControl {
-	return components.StatusControl{
-		Toggle: components.Switch{Disabled: o.Busy}, Centered: true,
+func (o State) networkStatus() widget.StatusControl {
+	return widget.StatusControl{
+		Toggle: widget.Switch{Disabled: o.Busy}, Centered: true,
 		OnLabel: o.Locale.T("dashboard.network.on"), OffLabel: o.Locale.T("dashboard.network.off"),
 	}
 }
 
-func (o View) TerminalStatus() components.StatusControl {
+func (o State) TerminalStatus() widget.StatusControl {
 	tr, s := o.Locale.T, o.Snapshot
 	t := s.TerminalProxy
 	control := o.networkStatus()
@@ -117,7 +117,7 @@ func (o View) TerminalStatus() components.StatusControl {
 	return control
 }
 
-func (o View) TUNStatus() components.StatusControl {
+func (o State) TUNStatus() widget.StatusControl {
 	tr, s := o.Locale.T, o.Snapshot
 	control := o.networkStatus()
 	// The switch edits the saved policy, including when Mihomo has yet to apply it.
@@ -146,7 +146,7 @@ func (o View) TUNStatus() components.StatusControl {
 	return control
 }
 
-func (o View) ManualStatusKey() string {
+func (o State) ManualStatusKey() string {
 	switch {
 	case o.StateUnavailable || o.Snapshot.ServiceError != "":
 		return "dashboard.status.unknown"
@@ -160,7 +160,7 @@ func (o View) ManualStatusKey() string {
 		return issue.Reason
 	case o.Overview:
 		return "dashboard.network.manual"
-	case shellintegration.ManualShell(o.Snapshot.TerminalProxy.Shell):
+	case shellproxy.ManualShell(o.Snapshot.TerminalProxy.Shell):
 		return "network.manualConfig.setup"
 	default:
 		return "network.manualConfig.address"
@@ -174,26 +174,26 @@ func ManualPort(s app.Snapshot) int {
 	return s.TerminalPort
 }
 
-func ActivationCommand(status shellintegration.Status) string {
+func ActivationCommand(status shellproxy.Status) string {
 	if status.State == "pending" && status.Pending {
 		return status.ActivationCommand
 	}
 	return ""
 }
 
-func (o View) HostTUN() bool {
+func (o State) HostTUN() bool {
 	c := o.Snapshot.Capabilities
 	return c.TUNScope == "host" || c.TUNScope == "" && c.Scope == "system"
 }
 
-func (o View) TUNSettingsTitleKey() string {
+func (o State) TUNSettingsTitleKey() string {
 	if o.HostTUN() {
 		return "network.tunConfig.hostTitle"
 	}
 	return "network.tunConfig.title"
 }
 
-func (o View) TUNLabel() string {
+func (o State) TUNLabel() string {
 	if o.HostTUN() {
 		return o.Locale.T("dashboard.network.tun")
 	}

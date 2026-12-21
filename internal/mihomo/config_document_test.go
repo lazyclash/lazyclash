@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -55,7 +55,7 @@ func TestBuildAndEffectiveListenersRejectIndependentTUN(t *testing.T) {
 		opts := buildOptions(source)
 		opts.TUN, opts.ServiceName = true, "lazyclash-test"
 		for _, rewrite := range []func(BuildOptions) ([]byte, error){Build, EffectiveListeners} {
-			var d *diagnostic.Error
+			var d *diag.Error
 			if _, err := rewrite(opts); !errors.As(err, &d) || d.Code != "diagnostic.config.tunListener" {
 				t.Fatalf("expected rejection before applying managed listeners, got %v", err)
 			}
@@ -116,7 +116,7 @@ func TestRewritesCheckExpandedOutputSize(t *testing.T) {
 	// Alias expansion can exceed the limit even when the input is small.
 	source := []byte("template: &v " + strings.Repeat("x", MaxConfigSize/8) + "\nvalues: [" + strings.Repeat("*v,", 8) + "]")
 	out, err := WithMode(source, "global")
-	var d *diagnostic.Error
+	var d *diag.Error
 	if len(out) != 0 || !errors.As(err, &d) || d.Code != "diagnostic.config.yamlSize" {
 		t.Fatalf("expanded configuration returned %d bytes, err=%v", len(out), err)
 	}

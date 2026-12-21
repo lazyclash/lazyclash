@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/encoding/protowire"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // Validate does not reach the network. Validate a bounded, stable
@@ -27,7 +27,7 @@ func Validate(ctx context.Context, kind, filename string) error {
 		return err
 	}
 	if _, ok := defaultAsset(kind); !ok {
-		return diagnostic.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
+		return diag.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
 	}
 	f, err := os.OpenFile(filename, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
@@ -40,17 +40,17 @@ func Validate(ctx context.Context, kind, filename string) error {
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !info.Mode().IsRegular() || stat.Nlink != 1 {
-		return diagnostic.New("diagnostic.geo.file", "GEO assets must be regular files without links")
+		return diag.New("diagnostic.geo.file", "GEO assets must be regular files without links")
 	}
 	if info.Size() > maxDefaultGeoSize {
-		return diagnostic.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
+		return diag.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxDefaultGeoSize+1))
 	if err != nil {
 		return err
 	}
 	if len(raw) > maxDefaultGeoSize {
-		return diagnostic.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
+		return diag.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
 	}
 	switch kind {
 	case "mmdb":
@@ -58,14 +58,14 @@ func Validate(ctx context.Context, kind, filename string) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return diagnostic.New("diagnostic.geo.seedCountry", "invalid default GEO country database")
+			return diag.New("diagnostic.geo.seedCountry", "invalid default GEO country database")
 		}
 	case "asn":
 		if !ValidMMDB(ctx, kind, raw) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return diagnostic.New("diagnostic.geo.seedASN", "invalid default ASN database")
+			return diag.New("diagnostic.geo.seedASN", "invalid default ASN database")
 		}
 	case "geoip", "geosite":
 		valid := validDefaultGeoDAT(ctx, kind, raw)
@@ -74,9 +74,9 @@ func Validate(ctx context.Context, kind, filename string) error {
 		}
 		if !valid {
 			if kind == "geoip" {
-				return diagnostic.New("diagnostic.geo.seedIP", "invalid default GeoIP database or missing CN networks")
+				return diag.New("diagnostic.geo.seedIP", "invalid default GeoIP database or missing CN networks")
 			}
-			return diagnostic.New("diagnostic.geo.seedSite", "invalid default GeoSite database or missing CN domains")
+			return diag.New("diagnostic.geo.seedSite", "invalid default GeoSite database or missing CN domains")
 		}
 	}
 	return ctx.Err()

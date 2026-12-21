@@ -3,7 +3,7 @@ package tui
 import (
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSearchMatcherModesAndUnicodeWords(t *testing.T) {
@@ -29,7 +29,7 @@ func TestSearchMatcherModesAndUnicodeWords(t *testing.T) {
 		{name: "whole regex alternatives", query: "a|ab", value: "ab", wholeWord: true, regex: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			options := components.MatchOptions{CaseSensitive: tc.caseSensitive, WholeWord: tc.wholeWord, Regex: tc.regex}
+			options := widget.MatchOptions{CaseSensitive: tc.caseSensitive, WholeWord: tc.wholeWord, Regex: tc.regex}
 			match, err := options.Matcher(tc.query)
 			if (err != nil) != tc.invalid {
 				t.Fatalf("compile error = %v; invalid = %t", err, tc.invalid)

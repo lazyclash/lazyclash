@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestSettingsColumnNavigation(t *testing.T) {
@@ -29,7 +29,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		return next
 	}
 
-	advanced := settingspage.AdvancedID
+	advanced := settings.AdvancedID
 	t.Run("wide left column", func(t *testing.T) {
 		m := model(t, 160, 45, "key-hints.toggle")
 		m, _ = click(m, findTarget(t, m, "editor.configure"))
@@ -39,7 +39,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("keyboard navigation did not restore the editor row's focus arrow: %q", row)
 		}
-		ids := []string{"network", advanced, settingspage.AboutID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "network.bypassDetails"}
+		ids := []string{"network", advanced, settings.AboutID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "network.bypassDetails"}
 		for _, id := range ids {
 			m = move(t, m, special(tea.KeyDown), id)
 		}
@@ -58,15 +58,15 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		m = move(t, m, special(tea.KeyTab), "settings.startPage")
 		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "settings.language")
 		m.focus = advanced
-		m = move(t, m, special(tea.KeyTab), settingspage.AboutID)
-		tab := settingspage.Access.ID()
+		m = move(t, m, special(tea.KeyTab), settings.AboutID)
+		tab := settings.Access.ID()
 		m = move(t, m, special(tea.KeyTab), tab)
 		m = move(t, m, special(tea.KeyUp), tab)
-		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AboutID)
+		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settings.AboutID)
 	})
 	t.Run("wide Tab follows card reading order", func(t *testing.T) {
-		order := []string{"settings.externalControl", settingspage.ExternalControlToggleID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "tun.toggle", "network.bypassDetails",
-			"install", settingspage.AutostartID, "start"}
+		order := []string{"settings.externalControl", settings.ExternalControlToggleID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "tun.toggle", "network.bypassDetails",
+			"install", settings.AutostartID, "start"}
 		m := model(t, 160, 45, order[0])
 		for _, id := range order[1:] {
 			m = move(t, m, special(tea.KeyTab), id)
@@ -76,8 +76,8 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		}
 	})
 	t.Run("wide right column keeps TCP details and DNS together", func(t *testing.T) {
-		m := model(t, 160, 45, settingspage.Access.ID())
-		m.settings.Tab, m.focus = settingspage.Network, "settings.tcpKeepAlive"
+		m := model(t, 160, 45, settings.Access.ID())
+		m.settings.Tab, m.focus = settings.Network, "settings.tcpKeepAlive"
 		m.snapshot.CoreSettings.DisableKeepAlive = "on"
 		m.layout()
 		m = move(t, m, key("j"), "settings.unifiedDelay")
@@ -89,22 +89,22 @@ func TestSettingsColumnNavigation(t *testing.T) {
 	})
 	t.Run("wide right column stops at its boundary", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.externalControl")
-		for _, id := range []string{"install", settingspage.AutostartID, "start", "start"} {
+		for _, id := range []string{"install", settings.AutostartID, "start", "start"} {
 			m = move(t, m, special(tea.KeyDown), id)
 		}
 	})
 	t.Run("narrow crosses cards and reveals focus", func(t *testing.T) {
 		m := model(t, 40, 10, advanced)
 		before := m.scroll
-		m = move(t, m, special(tea.KeyDown), settingspage.AboutID)
-		m = move(t, m, special(tea.KeyDown), settingspage.Access.ID())
+		m = move(t, m, special(tea.KeyDown), settings.AboutID)
+		m = move(t, m, special(tea.KeyDown), settings.Access.ID())
 		m = move(t, m, key("j"), "runtime-settings")
 		findTarget(t, m, "runtime-settings")
 		if m.scroll <= before {
 			t.Fatalf("focus moved into the next card without scrolling in the short viewport: %d → %d", before, m.scroll)
 		}
-		m = move(t, m, key("k"), settingspage.Access.ID())
-		m = move(t, m, special(tea.KeyUp), settingspage.AboutID)
+		m = move(t, m, key("k"), settings.Access.ID())
+		m = move(t, m, special(tea.KeyUp), settings.AboutID)
 		move(t, m, special(tea.KeyUp), advanced)
 	})
 	t.Run("open controls own their keys", func(t *testing.T) {

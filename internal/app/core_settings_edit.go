@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -22,7 +22,7 @@ type CoreSettingsEdit struct {
 type CoreRestartConfirmation struct{ guard string }
 
 func staleCoreEdit() error {
-	return diagnostic.New("diagnostic.settings.coreEditChanged", "The configuration or running core changed. Reopen the settings and try again.")
+	return diag.New("diagnostic.settings.coreEditChanged", "The configuration or running core changed. Reopen the settings and try again.")
 }
 
 // SaveCoreSettings publishes all fields together. A non-nil result means

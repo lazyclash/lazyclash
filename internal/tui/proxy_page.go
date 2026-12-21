@@ -3,6 +3,7 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
@@ -28,13 +29,13 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 		Model: &m.proxies, Context: m.ctx, Snapshot: m.snapshot, Locale: m.locale,
 		DelayBackend: backend, CoreState: state, CoreEmpty: empty, CoreIdle: m.coreListIdle(), HasCoreEmpty: hasEmpty,
 		Page: m.page, PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Scroll: m.scroll, Visible: m.targets,
-		Width: m.width, Height: m.height, WideWidth: sidebarMinWidth, BodyWidth: g.width, BodyTop: g.y, BodyHeight: g.height,
-		Shape: m.controlShape(), Theme: m.effectiveTheme(), Dim: m.dashboardDimmed(), Plain: m.buttonPlain(), Monochrome: m.monochrome(),
+		Width: m.width, Height: m.height, WideWidth: frame.SidebarMinWidth, BodyWidth: g.Width, BodyTop: g.Y, BodyHeight: g.Height,
+		Shape: m.controlShape(), Theme: m.effectiveTheme(), Dim: m.dashboardDimmed(), Plain: m.lowColor(), Monochrome: m.monochrome(),
 		Spinner: m.probeSpinner.View(), OpenSelect: selector,
 		SnapshotReady: m.snapshotReady, SnapshotStale: m.listsStale(), Busy: m.busy, Quitting: m.quitting,
 		SidebarOpen: m.sidebarOpen, MenuOpen: m.menu.IsOpen(),
-		RevealBlocked: m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen ||
-			m.ports.open || m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen() && !m.routeMenuOpen(),
+		RevealBlocked: m.providersOpen || m.form != "" || m.wizard.Open || m.downloads.Open ||
+			m.network.Open || m.notification.Panel.Open || m.sidebarOpen || m.menu.IsOpen() && !m.routeMenuOpen(),
 		Bookmark: m.pageViews["proxies"].proxyBookmark(),
 	}
 }
@@ -142,4 +143,21 @@ func (m *Model) closeProxySearch() bool {
 	closed := frame.CloseSearch()
 	m.applyProxyFrame(frame)
 	return closed
+}
+
+// A plain wheel event changes the viewport, not the data or keyboard focus.
+// Popups and notifications keep their normal event and visibility handling.
+func (m *Model) updateProxyWheel(event tea.MouseWheelMsg) bool {
+	if m.page != "proxies" || m.menu.IsOpen() || m.network.Open || m.wizard.Open || m.downloads.Open || m.form != "" || m.notification.NeedsMouseUpdate() {
+		return false
+	}
+	scroll, hover, sidebarOffset := m.scroll, m.hover, m.sidebar.viewport.YOffset()
+	openTip := m.tooltip.open
+	m.mouse(event)
+	g := dashboardGeometry(m.dashboardOptions())
+	m.scroll = min(m.scroll, max(0, m.total-g.Height))
+	if m.scroll != scroll || m.hover != hover || m.sidebar.viewport.YOffset() != sidebarOffset || m.tooltip.open != openTip {
+		m.renderLayout()
+	}
+	return true
 }

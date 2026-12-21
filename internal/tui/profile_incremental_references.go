@@ -5,6 +5,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 const incrementalReferences = "customization.editor.references"
@@ -29,7 +31,7 @@ func (m *Model) incrementalDeleteWarning() string {
 func (m *Model) openIncrementalReferences() {
 	c := &m.profileDialogs.customization
 	blocked := c.incremental.blockedDelete
-	if !c.incrementalOutboundActionsVisible() || blocked == nil {
+	if c.rowActions() != overrides.OutboundActions || blocked == nil {
 		return
 	}
 	lines := make([]string, 0, len(blocked.refs))
@@ -51,5 +53,5 @@ func (m *Model) openIncrementalReferences() {
 	c.viewerTitle = m.incrementalLabel("references_title", layout.Clean(blocked.name))
 	m.form = "runtime-config"
 	m.hover = ""
-	m.profileDialogs.runtimeConfig = newPlainRuntimeConfigViewer(strings.Join(lines, "\n"))
+	m.profileDialogs.runtimeConfig = document.NewPlainViewer(strings.Join(lines, "\n"))
 }

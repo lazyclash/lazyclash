@@ -15,7 +15,7 @@ func TestLivePageRecoveryNeedsExplicitActivation(t *testing.T) {
 			t.Run(page+"/"+action, func(t *testing.T) {
 				m := emptyStreamModel(t, "en", page)
 				m.width, m.height = 40, 16
-				m.message, m.notification.items = "", nil
+				m.message, m.notification.Items = "", nil
 				m.snapshot.Installed = action != "card.install"
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				if action == "snapshot.retry" {
@@ -26,7 +26,7 @@ func TestLivePageRecoveryNeedsExplicitActivation(t *testing.T) {
 				m.enterContent()
 				m.layout()
 				m, _ = update(m, special(tea.KeyEnter))
-				if m.busy || m.page != page || m.wizard.inline {
+				if m.busy || m.page != page || m.wizard.Inline {
 					t.Fatalf("Enter on default focus triggered %s", action)
 				}
 				target := findTarget(t, m, action)
@@ -45,7 +45,7 @@ func TestLivePageRecoveryNeedsExplicitActivation(t *testing.T) {
 				check := func(method string, after Model) {
 					t.Helper()
 					if action == "card.install" {
-						if !after.wizard.inline || after.page != "overview" {
+						if !after.wizard.Inline || after.page != "overview" {
 							t.Fatalf("%s did not enter setup", method)
 						}
 						return
@@ -59,7 +59,7 @@ func TestLivePageRecoveryNeedsExplicitActivation(t *testing.T) {
 				activated, _ = click(m, target)
 				check("click", activated)
 				m.snapshot.Installed, m.snapshot.Service.Active, m.snapshot.Service.State, m.snapshot.ServiceError = true, true, "active", ""
-				if cmd := m.activate(action); cmd != nil || m.busy || m.wizard.inline {
+				if cmd := m.activate(action); cmd != nil || m.busy || m.wizard.Inline {
 					t.Fatalf("stale %s was executed after activation", action)
 				}
 			})

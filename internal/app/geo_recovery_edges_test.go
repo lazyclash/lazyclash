@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 )
 
 func TestGeoRecoveryAfterBackupBeforeFenceLeavesRunningCoreUntouched(t *testing.T) {
@@ -26,7 +26,7 @@ func TestGeoRecoveryAfterBackupBeforeFenceLeavesRunningCoreUntouched(t *testing.
 		t.Fatal(err)
 	}
 	db := "GeoSite.dat"
-	site := testfixture.GeoSite()
+	site := geotest.GeoSite()
 	p := pending{Old: old, New: next, Active: true, Geo: &geoTransition{
 		Kinds: map[string]bool{"geosite": true}, Before: map[string]string{db: digest(site)}, BackupReady: true,
 	}}
@@ -78,7 +78,7 @@ func TestGeoRecoveryRestoresRequiredCategoryWhenDATTruncatesBetweenEntries(t *te
 	}
 	_, cfg, live := a.paths()
 	db := filepath.Join(live, "GeoSite.dat")
-	cn := testfixture.GeoSite()
+	cn := geotest.GeoSite()
 	qa := bytes.ReplaceAll(cn, []byte("CN"), []byte("QA"))
 	complete := append(bytes.Clone(cn), qa...)
 	write(t, db, complete)

@@ -1,7 +1,7 @@
 package tui
 
 import (
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"strings"
 	"testing"
 
@@ -66,7 +66,7 @@ func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 			if scenario == "empty reply" {
 				model, _ = update(model, tea.ClipboardMsg{Selection: ansi.SystemClipboard})
 			} else {
-				model, _ = update(model, profilepage.PasteTimeout{Deadline: deadline})
+				model, _ = update(model, profiles.PasteTimeout{Deadline: deadline})
 			}
 			model, _ = update(model, tea.ClipboardMsg{Content: "late", Selection: ansi.SystemClipboard})
 			if model.profilesUI.URL.Value() != "https://example.invalid/" || model.busy {
@@ -96,7 +96,7 @@ func TestProfilePasteDiscardsAbandonedRequest(t *testing.T) {
 	}
 
 	model, _ = click(model, findTarget(t, model, "profiles.url.paste"))
-	model, _ = update(model, profilepage.PasteTimeout{Deadline: oldDeadline})
+	model, _ = update(model, profiles.PasteTimeout{Deadline: oldDeadline})
 	if model.profilesUI.PasteDeadline.IsZero() || model.profilesUI.PasteUnavailable {
 		t.Fatal("an old timer ended the next request")
 	}

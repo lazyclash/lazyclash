@@ -283,7 +283,7 @@ Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（M
 
 「深色」（默认）使用 Mariana 配色。「浅色」使用雾蓝灰配色。选择「自动」后，终端报告浅色背景时使用雾蓝灰，报告深色背景或尚未报告时使用 Mariana。「当前浅色／当前深色」显示在主题标签旁，不占额外一行。空间不足时，悬停或聚焦主题选项即可查看。
 
-设置卡片布局见 `internal/tui/pages/settings/layout.go` 与 `view.go`。网络和内核配置弹窗复用 `internal/tui/ports.go` 的窗口和焦点管理。数值和端口字段复用 Charm Bubbles 的单行输入组件，CORS 来源与 DNS 上游使用多行输入组件。[Charm Bubbles](https://github.com/charmbracelet/bubbles)
+设置卡片布局见 `internal/tui/pages/settings/layout.go` 与 `view.go`。网络和内核配置弹窗复用 `internal/tui/panels/network` 的窗口、草稿和焦点管理。数值和端口字段复用 Charm Bubbles 的单行输入组件，CORS 来源与 DNS 上游使用多行输入组件。[Charm Bubbles](https://github.com/charmbracelet/bubbles)
 
 设计借鉴用户提供的 Clash Verge、CFW 及工具设置截图中的分组、行对齐和当前值展示，
 并参考 [Lazygit 配置](https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md)

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // UpdateGeo waits for Mihomo to update the databases it has initialized.
@@ -26,7 +26,7 @@ func (c Client) UpdateGeo(ctx context.Context) error {
 	response, err := c.open(ctx, http.MethodPost, "/configs/geo", nil)
 	if err != nil {
 		if ctx.Err() != nil {
-			return diagnostic.New("diagnostic.geo.updateWaitStopped", "stopped waiting for the GEO update, Mihomo may continue updating: %w", ctx.Err())
+			return diag.New("diagnostic.geo.updateWaitStopped", "stopped waiting for the GEO update, Mihomo may continue updating: %w", ctx.Err())
 		}
 		return err
 	}

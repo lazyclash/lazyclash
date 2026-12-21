@@ -17,7 +17,7 @@ import (
 func archiveFixture(t *testing.T, b *fakeBackend) (Model, controller.Connection) {
 	t.Helper()
 	m := connectionsModel(t, b)
-	m.notification.items = nil
+	m.notification.Items = nil
 	base := liveRuntime()
 	base.ObservedAt = time.Now().Add(-3 * time.Second)
 	base.Service.PID = 101
@@ -52,21 +52,21 @@ func TestConnectionsInactiveListKeepsSearchAndArchiveWithoutLiveSample(t *testin
 		m.snapshot.Installed = installed
 		m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 		m.layout()
-		toolbar := ansi.Strip(strings.Join(m.connectionsToolbar(130, m.connectionToolbarRows(130)).Lines, "\n"))
+		toolbar := ansi.Strip(strings.Join(m.connectionView().Toolbar(130, m.connectionView().ToolbarRows(130)).Lines, "\n"))
 		if !strings.Contains(toolbar, m.tr("connections.tab_active")+" --") || !strings.Contains(toolbar, m.tr("connections.tab_closed")+" 1") ||
 			!hasAction(m.targets, "conn.search") || !hasAction(m.targets, "conn.closed") || len(m.filteredConnections()) != 0 {
 			t.Fatalf("inactive list showed a stale sample or lost its controls: %s", toolbar)
 		}
-		if status, _ := m.connectionStatus(); status != "" || strings.Count(ansi.Strip(m.connectionTotals(false)), "--") != 2 ||
+		if status, _ := m.connectionView().Status(); status != "" || strings.Count(ansi.Strip(m.connectionTotals(false)), "--") != 2 ||
 			m.canCloseAllConnections() || m.canPauseConnections() || m.connectionActive(m.runtime.snapshot.Connections.Connections[0]) {
 			t.Fatal("inactive list retained live metrics, status, or actions")
 		}
 		m.connectionActivate("conn.closed")
-		m.connections.search.SetValue("absent.example.invalid")
+		m.connections.Search.SetValue("absent.example.invalid")
 		if state := m.connectionsEmptyState(); state.Title != m.tr("connections.no_matches") || state.ActionID != "conn.reset-filter" {
 			t.Fatal("searching existing archive records did not distinguish no matches from an empty archive")
 		}
-		m.connections.search.SetValue(archived.Metadata.Host)
+		m.connections.Search.SetValue(archived.Metadata.Host)
 		if visible := m.filteredConnections(); len(visible) != 1 || visible.At(0).ID != archived.ID {
 			t.Fatal("local archive lost its searchable row after live sampling stopped")
 		}
@@ -100,15 +100,15 @@ func TestConnectionsForegroundServiceObservationGuardsLiveSample(t *testing.T) {
 				m.canCloseAllConnections() != test.visible || m.canPauseConnections() != test.visible {
 				t.Fatal("list or actions used a different observation from the confirmed service")
 			}
-			if _, known := m.connectionTotalCount(); known != test.visible || strings.Contains(ansi.Strip(m.connectionTotals(false)), "--") == test.visible {
+			if _, known := m.connectionView().TotalCount(); known != test.visible || strings.Contains(ansi.Strip(m.connectionTotals(false)), "--") == test.visible {
 				t.Fatal("live counts or totals did not follow the observation")
 			}
 			if !test.visible {
 				m.connectionActivate("conn.close-all")
-				if m.connections.confirming || hasAction(m.targets, "conn.close-all") {
+				if m.connections.Confirming || hasAction(m.targets, "conn.close-all") {
 					t.Fatal("the old sample offered to close connections on the current service")
 				}
-				if status, _ := m.connectionStatus(); status == m.tr("runtime.status.live") {
+				if status, _ := m.connectionView().Status(); status == m.tr("runtime.status.live") {
 					t.Fatal("a superseded connection sample was reported live")
 				}
 			}
@@ -122,26 +122,26 @@ func TestConnectionsForegroundServiceObservationGuardsLiveSample(t *testing.T) {
 
 func TestConnectionsArchiveTabsSearchAndKeyboardPreserveQuery(t *testing.T) {
 	m, first := archiveFixture(t, &fakeBackend{})
-	m.connections.search.SetValue("ONE.EXAMPLE.INVALID")
+	m.connections.Search.SetValue("ONE.EXAMPLE.INVALID")
 	m.reconcileConnections()
 	m.layout()
 	if len(m.filteredConnections()) != 0 {
 		t.Fatal("active search unexpectedly matched an archived connection")
 	}
 	m, _ = click(m, findTarget(t, m, "conn.closed"))
-	if !m.connections.closedView || len(m.filteredConnections()) != 1 || m.filteredConnections().At(0).ID != first.ID || m.connections.search.Value() != "ONE.EXAMPLE.INVALID" {
+	if !m.connections.ClosedView || len(m.filteredConnections()) != 1 || m.filteredConnections().At(0).ID != first.ID || m.connections.Search.Value() != "ONE.EXAMPLE.INVALID" {
 		t.Fatal("closed tab did not search archived metadata while retaining the query")
 	}
 	if hintHasKey(m.contextHelp(), "x") || !strings.Contains(m.contextHelp(), m.tr("navigation.connections.active")) {
 		t.Fatal("closed view still advertises actions for live connections")
 	}
-	findTarget(t, m, "connection."+m.connectionRowKey(first))
+	findTarget(t, m, "connection."+m.connections.RowKey(first))
 	m, _ = update(m, key("v"))
-	if m.connections.closedView || m.connections.search.Value() != "ONE.EXAMPLE.INVALID" || len(m.filteredConnections()) != 0 {
+	if m.connections.ClosedView || m.connections.Search.Value() != "ONE.EXAMPLE.INVALID" || len(m.filteredConnections()) != 0 {
 		t.Fatal("view toggle did not return to the filtered active list")
 	}
 	m, _ = update(m, key("v"))
-	if !m.connections.closedView || len(m.filteredConnections()) != 1 {
+	if !m.connections.ClosedView || len(m.filteredConnections()) != 1 {
 		t.Fatal("view toggle could not return to the archive")
 	}
 }
@@ -151,13 +151,13 @@ func TestConnectionsArchiveDetailAlwaysReadonlyWhenIDReappears(t *testing.T) {
 	m, first := archiveFixture(t, &fakeBackend{closeConnection: func(context.Context, string, time.Time) error { closes++; return nil }})
 	m.connectionActivate("conn.closed")
 	m.layout()
-	rowKey := m.connectionRowKey(first)
+	rowKey := m.connections.RowKey(first)
 	m, _ = click(m, findTarget(t, m, "connection."+rowKey))
-	if !m.connections.detailHistorical || m.detailActive() || hasAction(m.targets, "conn.close") {
+	if !m.connections.DetailHistorical || m.detailActive() || hasAction(m.targets, "conn.close") {
 		t.Fatal("historical details exposed a live close action")
 	}
-	closedAt := m.connections.detailClosedAt
-	body := strings.Join(m.connectionDetailLines(60, false), "\n")
+	closedAt := m.connections.DetailClosedAt
+	body := strings.Join(m.connectionInspector(false).Lines(60), "\n")
 	if closedAt.IsZero() || !strings.Contains(ansi.Strip(body), m.tr("connections.archived_hint")) {
 		t.Fatal("historical details lost their observed close time or last-sample explanation")
 	}
@@ -165,15 +165,15 @@ func TestConnectionsArchiveDetailAlwaysReadonlyWhenIDReappears(t *testing.T) {
 	replacement.Start = first.Start.Add(time.Hour)
 	replacement.Metadata.Host = "replacement.example.invalid"
 	archiveObserve(&m, []controller.Connection{replacement}, time.Now().Add(-time.Second))
-	if !m.connections.detailHistorical || !m.connections.detail.Start.Equal(first.Start) || m.connections.detail.Metadata.Host != first.Metadata.Host || !m.connections.detailClosedAt.Equal(closedAt) || m.detailActive() {
+	if !m.connections.DetailHistorical || !m.connections.Detail.Start.Equal(first.Start) || m.connections.Detail.Metadata.Host != first.Metadata.Host || !m.connections.DetailClosedAt.Equal(closedAt) || m.detailActive() {
 		t.Fatal("a reused live ID replaced the historical detail or re-enabled its close action")
 	}
 	m, _ = update(m, key("x"))
-	if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy || m.connections.confirming || closes != 0 || hasAction(m.targets, "conn.close") {
+	if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy || m.connections.Confirming || closes != 0 || hasAction(m.targets, "conn.close") {
 		t.Fatal("historical details allowed a close operation")
 	}
 	m, _ = update(m, key("v"))
-	if !m.connections.closedView || m.connections.detail == nil {
+	if !m.connections.ClosedView || m.connections.Detail == nil {
 		t.Fatal("list-only view shortcut unexpectedly switched an open detail")
 	}
 }
@@ -186,7 +186,7 @@ func TestConnectionsArchiveEndedActiveDetailStaysReadonly(t *testing.T) {
 	rows := append([]controller.Connection(nil), m.runtime.snapshot.Connections.Connections...)
 	m.connectionActivate("connection.first")
 	archiveObserve(&m, rows[1:], at.Add(time.Second))
-	if !m.connections.detailHistorical || m.detailActive() {
+	if !m.connections.DetailHistorical || m.detailActive() {
 		t.Fatal("ending a viewed active connection did not make its details read only")
 	}
 	archiveObserve(&m, rows, at.Add(2*time.Second))
@@ -200,11 +200,11 @@ func TestConnectionsArchiveRowsCannotCloseAndUseDistinctKeys(t *testing.T) {
 	m, first := archiveFixture(t, &fakeBackend{closeConnection: func(context.Context, string, time.Time) error { closes++; return nil }})
 	m.connectionActivate("conn.closed")
 	m.layout()
-	if got := m.connectionRowKey(first); got != "closed."+first.ID+"."+first.Start.UTC().Format(time.RFC3339Nano) {
+	if got := m.connections.RowKey(first); got != "closed."+first.ID+"."+first.Start.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("historical row key lost its connection lifetime: %q", got)
 	}
 	m, _ = update(m, key("x"))
-	if m.busy || m.connections.confirming || closes != 0 {
+	if m.busy || m.connections.Confirming || closes != 0 {
 		t.Fatal("archive list close shortcut reached the core")
 	}
 }
@@ -213,7 +213,7 @@ func TestConnectionsArchivePauseFreezesBothViewsWhileHistoryContinues(t *testing
 	m, first := archiveFixture(t, &fakeBackend{})
 	m, _ = update(m, key("p"))
 	archiveObserve(&m, nil, time.Now().Add(-time.Second))
-	if len(m.connections.capture.LiveArchive()) != 2 || len(m.connectionClosedEntries()) != 1 {
+	if len(m.connections.Capture.LiveArchive()) != 2 || len(m.connections.Capture.Archive()) != 1 {
 		t.Fatal("pause stopped collecting history or exposed new archived rows")
 	}
 	m.connectionActivate("conn.closed")
@@ -222,7 +222,7 @@ func TestConnectionsArchivePauseFreezesBothViewsWhileHistoryContinues(t *testing
 		t.Fatal("switching tabs discarded the explicitly frozen history")
 	}
 	m, _ = update(m, key("p"))
-	if m.connections.capture.Paused() || len(m.connectionClosedEntries()) != 2 || len(m.filteredConnections()) != 2 {
+	if m.connections.Capture.Paused() || len(m.connections.Capture.Archive()) != 2 || len(m.filteredConnections()) != 2 {
 		t.Fatal("resume did not reveal history collected during pause")
 	}
 }
@@ -236,11 +236,11 @@ func TestConnectionsPausedInspectorOpensLatestMatchingLifetime(t *testing.T) {
 	current.Download += 65536
 	at := m.runtime.snapshot.ObservedAt.Add(time.Second)
 	archiveObserve(&m, []controller.Connection{current}, at)
-	if status, _ := m.connectionStatus(); !strings.Contains(status, frozenAt.Local().Format("15:04:05")) || m.filteredConnections().At(0).Download != frozen.Download {
+	if status, _ := m.connectionView().Status(); !strings.Contains(status, frozenAt.Local().Format("15:04:05")) || m.filteredConnections().At(0).Download != frozen.Download {
 		t.Fatal("the list did not retain its frozen timestamp and traffic")
 	}
 	m, _ = click(m, findTarget(t, m, "connection."+frozen.ID))
-	if m.focus != "conn.back" || !m.canCloseDetail() || m.connections.detail.Download != current.Download ||
+	if m.focus != "conn.back" || !m.canCloseDetail() || m.connections.Detail.Download != current.Download ||
 		!strings.Contains(ansi.Strip(m.screen), m.tr("connections.live")+" · "+m.tr("connections.active")) {
 		t.Fatalf("inspector opened with stale counters or state:\n%s", ansi.Strip(m.screen))
 	}
@@ -255,7 +255,7 @@ func TestConnectionsPausedInspectorOpensLatestMatchingLifetime(t *testing.T) {
 	replacement.Download = 1
 	archiveObserve(&m, []controller.Connection{replacement}, at.Add(time.Second))
 	m, _ = click(m, findTarget(t, m, "connection."+frozen.ID))
-	if !m.connections.detailHistorical || m.connections.detail.Download != current.Download ||
+	if !m.connections.DetailHistorical || m.connections.Detail.Download != current.Download ||
 		m.canCloseDetail() || hasAction(m.targets, "conn.close") || !strings.Contains(ansi.Strip(m.screen), m.tr("connections.archived")) {
 		t.Fatalf("inspector failed to resolve the paused lifetime to its last observation:\n%s", ansi.Strip(m.screen))
 	}
@@ -266,14 +266,14 @@ func TestConnectionsArchiveRemainsSearchableWhenCoreUnavailable(t *testing.T) {
 	m.runtime.snapshot = app.RuntimeSnapshot{State: "unavailable", Service: m.runtime.snapshot.Service, RunningVersion: m.runtime.snapshot.RunningVersion, ObservedAt: time.Now().Add(-time.Second)}
 	m.observeConnections(m.runtime.snapshot.ObservedAt)
 	m.connectionActivate("conn.closed")
-	m.connections.search.SetValue("one.example.invalid")
+	m.connections.Search.SetValue("one.example.invalid")
 	m.reconcileConnections()
 	m.layout()
 	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != first.ID {
 		t.Fatal("temporary unavailability erased or hid known historical connections")
 	}
-	m, _ = click(m, findTarget(t, m, "connection."+m.connectionRowKey(first)))
-	if !m.connections.detailHistorical || m.detailActive() || hasAction(m.targets, "conn.close") {
+	m, _ = click(m, findTarget(t, m, "connection."+m.connections.RowKey(first)))
+	if !m.connections.DetailHistorical || m.detailActive() || hasAction(m.targets, "conn.close") {
 		t.Fatal("offline historical detail became actionable")
 	}
 }
@@ -282,7 +282,7 @@ func TestConnectionsArchiveCoreChangeMakesInspectedConnectionReadonly(t *testing
 	closes := 0
 	m, _ := archiveFixture(t, &fakeBackend{closeConnection: func(context.Context, string, time.Time) error { closes++; return nil }})
 	m, _ = update(m, key("x"))
-	if m.connections.detail == nil || !m.detailActive() {
+	if m.connections.Detail == nil || !m.detailActive() {
 		t.Fatal("fixture did not open a live connection inspector")
 	}
 	m.runtime.snapshot.Service.PID = 202
@@ -302,13 +302,13 @@ func TestConnectionsArchiveTabsLayoutAndSelectionAcrossSizes(t *testing.T) {
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				assertCanvas(t, m.screen, size[0], size[1])
 				assertRegions(t, m.targets, size[0], size[1])
-				if m.connections.selected != m.connectionRowKey(first) {
-					t.Fatalf("resize %v replaced the selected archived lifetime: %q", size, m.connections.selected)
+				if m.connections.Selected != m.connections.RowKey(first) {
+					t.Fatalf("resize %v replaced the selected archived lifetime: %q", size, m.connections.Selected)
 				}
 				if size[0] < 40 || size[1] < 16 {
 					continue
 				}
-				findTarget(t, m, "connection."+m.connectionRowKey(first))
+				findTarget(t, m, "connection."+m.connections.RowKey(first))
 				active := findTarget(t, m, "conn.active")
 				closed := findTarget(t, m, "conn.closed")
 				search := findTarget(t, m, "conn.search")
@@ -323,7 +323,7 @@ func TestConnectionsArchiveTabsLayoutAndSelectionAcrossSizes(t *testing.T) {
 
 func TestConnectionsArchiveTabCountsIgnoreQueryAndRepresentUnavailableLiveData(t *testing.T) {
 	m, _ := archiveFixture(t, &fakeBackend{})
-	m.connections.search.SetValue("no-match.example.invalid")
+	m.connections.Search.SetValue("no-match.example.invalid")
 	m.reconcileConnections()
 	for _, unavailable := range []bool{false, true} {
 		if unavailable {
@@ -334,7 +334,7 @@ func TestConnectionsArchiveTabCountsIgnoreQueryAndRepresentUnavailableLiveData(t
 		if unavailable {
 			active = "--"
 		}
-		bar := m.connectionsToolbar(160, m.connectionToolbarRows(160))
+		bar := m.connectionView().Toolbar(160, m.connectionView().ToolbarRows(160))
 		plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
 		if !strings.Contains(plain, m.tr("connections.tab_active")+" "+active) || !strings.Contains(plain, m.tr("connections.tab_closed")+" 1") {
 			t.Fatalf("tabs used filtered counts or confused unavailable data with zero: %q", plain)
@@ -346,11 +346,11 @@ func TestConnectionsArchiveViewShortcutRemainsTextInsideSearch(t *testing.T) {
 	m, _ := archiveFixture(t, &fakeBackend{})
 	m, _ = update(m, key("/"))
 	m, _ = update(m, key("v"))
-	if m.connections.closedView || !m.connections.editing || m.connections.search.Value() != "v" {
+	if m.connections.ClosedView || !m.connections.Editing || m.connections.Search.Value() != "v" {
 		t.Fatal("view shortcut intercepted ordinary search text")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	m.connections.search.Reset()
+	m.connections.Search.Reset()
 	m.reconcileConnections()
 	m.layout()
 	seen := map[string]bool{}
@@ -373,10 +373,10 @@ func TestConnectionsClearHistoryIgnoresFilterAndClearsPausedCopy(t *testing.T) {
 	at := m.runtime.snapshot.ObservedAt.Add(time.Second)
 	next := fixtureConnection("next", "next.invalid", 3)
 	archiveObserve(&m, []controller.Connection{next}, at)
-	m.connections.search.SetValue("no-match")
+	m.connections.Search.SetValue("no-match")
 	m.reconcileConnections()
 	m.layout()
-	if got := m.connectionSearchCount(true); got != "0 / 1" || len(m.connections.capture.LiveArchive()) != 2 {
+	if got := m.connectionView().SearchCount(true); got != "0 / 1" || len(m.connections.Capture.LiveArchive()) != 2 {
 		t.Fatalf("expected a filtered, frozen view and two recorded closures, got %q", got)
 	}
 	m.focus = "conn.clear-history"
@@ -387,21 +387,21 @@ func TestConnectionsClearHistoryIgnoresFilterAndClearsPausedCopy(t *testing.T) {
 	}
 	totals := m.connectionTotals(false)
 	m, cmd := click(m, findTarget(t, m, "conn.clear-history"))
-	if cmd != nil || m.busy || m.connections.confirming || m.focus != "conn.closed" {
+	if cmd != nil || m.busy || m.connections.Confirming || m.focus != "conn.closed" {
 		t.Fatal("clearing history should complete locally and return focus to the closed tab")
 	}
-	if !m.connections.capture.Paused() || m.connectionSearchCount(true) != "0 / 0" || m.connections.search.Value() != "no-match" || m.connectionTotals(false) != totals {
+	if !m.connections.Capture.Paused() || m.connectionView().SearchCount(true) != "0 / 0" || m.connections.Search.Value() != "no-match" || m.connectionTotals(false) != totals {
 		t.Fatal("clearing changed the pause, search or core totals, or retained frozen history")
 	}
-	if len(m.connections.capture.LiveArchive()) != 0 || m.pageHeader().enabled("conn.clear-history") || hasAction(m.targets, "conn.close-all") {
+	if len(m.connections.Capture.LiveArchive()) != 0 || m.pageHeader().enabled("conn.clear-history") || hasAction(m.targets, "conn.close-all") {
 		t.Fatal("empty history still has records or a bulk action")
 	}
 	m.connectionActivate("conn.pause")
-	if len(m.connectionClosedEntries()) != 0 || len(m.connectionSnapshot().Connections) != 1 {
+	if len(m.connections.Capture.Archive()) != 0 || len(m.connectionSnapshot().Connections) != 1 {
 		t.Fatal("resuming restored old records or lost the live connection")
 	}
 	archiveObserve(&m, nil, at.Add(time.Second))
-	entries := m.connectionClosedEntries()
+	entries := m.connections.Capture.Archive()
 	if len(entries) != 1 || entries[0].Connection.ID != next.ID || !m.pageHeader().enabled("conn.clear-history") {
 		t.Fatal("clearing lost the observation baseline for the next closure")
 	}
@@ -418,15 +418,15 @@ func TestConnectionsClearHistoryOnlyAvailableInClosedList(t *testing.T) {
 		t.Fatal("closed header offered to close live connections")
 	}
 	m.connectionActivate("conn.close-all")
-	if m.connections.confirming {
+	if m.connections.Confirming {
 		t.Fatal("archive allowed a stale Close all target")
 	}
-	m.connectionActivate("connection." + m.connectionRowKey(first))
-	if m.connections.detail == nil || m.pageHeader().enabled("conn.clear-history") {
+	m.connectionActivate("connection." + m.connections.RowKey(first))
+	if m.connections.Detail == nil || m.pageHeader().enabled("conn.clear-history") {
 		t.Fatal("history was lost or the inspector allowed clearing history behind it")
 	}
 	m.connectionActivate("conn.clear-history")
-	if len(m.connectionClosedEntries()) != 1 {
+	if len(m.connections.Capture.Archive()) != 1 {
 		t.Fatal("a stale header action cleared the archive behind its inspector")
 	}
 }

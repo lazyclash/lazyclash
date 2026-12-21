@@ -11,13 +11,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestCoreManagementShowsRunningVersionOnlyWhenDifferentOrUnknown(t *testing.T) {
@@ -31,7 +33,7 @@ func TestCoreManagementShowsRunningVersionOnlyWhenDifferentOrUnknown(t *testing.
 			m.openManagementWizard(false)
 			screen := func() string {
 				doc, _, _ := m.wizardDocument(80)
-				return ansi.Strip(strings.Join(doc.lines, "\n"))
+				return ansi.Strip(strings.Join(doc.Lines, "\n"))
 			}
 			details := screen()
 			for _, field := range []string{
@@ -88,7 +90,7 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 	m.page, m.focus, m.width, m.height = "settings", "network", 160, 45
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.wizard.networkOpen {
+	if !m.downloads.Open {
 		t.Fatal("download settings row did not open the network editor")
 	}
 	m, _ = update(m, special(tea.KeyRight))
@@ -98,50 +100,50 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 16})
 	m, save := activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, save)())
-	if m.wizard.networkOpen || m.page != "settings" || m.focus != "network" ||
+	if m.downloads.Open || m.page != "settings" || m.focus != "network" ||
 		!strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, m.focus), m.tr("wizard.method.accelerated")) {
 		t.Fatalf("after saving download settings: page %q, focus %q, modal open %t, method %q, error %q",
-			m.page, m.focus, m.wizard.networkOpen, m.wizard.cfg.Method, m.wizard.err)
+			m.page, m.focus, m.downloads.Open, m.downloads.Saved.Method, m.wizard.Problem)
 	}
 	// The download preference and core version live in different cards.
 	m, _ = update(m, key("/"))
 	m, _ = update(m, special(tea.KeyEnd))
 	m, _ = update(m, special(tea.KeyEnter))
 	m, cmd := click(m, findTarget(t, m, "install"))
-	if cmd != nil || checks != 0 || upgrades != 0 || !m.wizard.open {
+	if cmd != nil || checks != 0 || upgrades != 0 || !m.wizard.Open {
 		t.Fatal("opening management queried or upgraded the core")
 	}
 	m, cmd = activateWizard(m, "check-update")
-	if !m.busy || m.wizard.step != stepCore {
+	if !m.busy || m.wizard.Step != core.Manage {
 		t.Fatal("manual check did not show pending state")
 	}
 	m, _ = update(m, actionCmd(t, cmd)())
 	_, buttons, _ := m.wizardDocument(90)
-	if checks != 1 || upgrades != 0 || m.wizard.focus != "back" || len(buttons) != 3 ||
+	if checks != 1 || upgrades != 0 || m.wizard.Focus != "back" || len(buttons) != 3 ||
 		buttons[0].ID != "back" || buttons[1].ID != "check-update" || buttons[2].ID != "upgrade" {
 		t.Fatal("upgrade review must start on Back and end with the explicit upgrade action")
 	}
 	for _, want := range []string{"check-update", "upgrade"} {
 		m, _ = update(m, special(tea.KeyTab))
-		if m.wizard.focus != want {
-			t.Fatalf("Tab focused %q, want %q", m.wizard.focus, want)
+		if m.wizard.Focus != want {
+			t.Fatalf("Tab focused %q, want %q", m.wizard.Focus, want)
 		}
 	}
 	m, cmd = update(m, special(tea.KeyEnter))
-	if !m.busy || !m.wizard.upgrading || m.wizard.step != stepInstalling {
+	if !m.busy || !m.wizard.Upgrading || m.wizard.Step != core.Installing {
 		t.Fatal("upgrade did not reuse installation progress")
 	}
 	m, _ = update(m, actionCmd(t, cmd)())
-	if upgrades != 1 || m.wizard.step != stepResult || !m.wizard.upgradeResult.Restarted || m.wizard.err != "" {
+	if upgrades != 1 || m.wizard.Step != core.Result || !m.wizard.UpgradeResult.Restarted || m.wizard.Problem != "" {
 		t.Fatalf("upgrade result: %+v", m.wizard)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.wizard.open || m.page != "settings" || m.focus != "install" || !hasAction(m.targets, m.focus) {
+	if m.wizard.Open || m.page != "settings" || m.focus != "install" || !hasAction(m.targets, m.focus) {
 		t.Fatal("finished upgrade did not return to its visible version row")
 	}
 }
 
-func hasWizardButton(buttons []wizardButton, id string) bool {
+func hasWizardButton(buttons []modal.Action, id string) bool {
 	for _, button := range buttons {
 		if button.ID == id {
 			return true
@@ -155,7 +157,7 @@ func TestCoreUpdateStatusesDoNotAuthorizeUncertainOrDowngradeTargets(t *testing.
 		t.Run(string(status), func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.19.32"}})
 			m.openWizard(false)
-			m.wizard.upgradeCheck = app.CoreUpdateCheck{InstalledVersion: "alpha-1234567", LatestVersion: "alpha-7654321", Channel: mihomo.ChannelAlpha, Status: status, CheckedAt: time.Now()}
+			m.wizard.UpgradeCheck = app.CoreUpdateCheck{InstalledVersion: "alpha-1234567", LatestVersion: "alpha-7654321", Channel: mihomo.ChannelAlpha, Status: status, CheckedAt: time.Now()}
 			_, buttons, _ := m.wizardDocument(90)
 			if hasWizardButton(buttons, "upgrade") || m.wizardActivate("upgrade") != nil || m.busy {
 				t.Fatal("non-upgradeable check authorized an upgrade")
@@ -173,8 +175,8 @@ func TestCoreUpdateHiddenByResizeCannotActivateOrMoveFocus(t *testing.T) {
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, special(tea.KeyTab))
 	findTarget(t, m, "upgrade")
-	if m.wizard.focus != "upgrade" {
-		t.Fatalf("failed to focus the visible confirmation: %q", m.wizard.focus)
+	if m.wizard.Focus != "upgrade" {
+		t.Fatalf("failed to focus the visible confirmation: %q", m.wizard.Focus)
 	}
 
 	m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 8})
@@ -183,12 +185,12 @@ func TestCoreUpdateHiddenByResizeCannotActivateOrMoveFocus(t *testing.T) {
 	}
 	for _, key := range []tea.KeyPressMsg{special(tea.KeyEnter), special(tea.KeyTab), {Code: tea.KeyTab, Mod: tea.ModShift}} {
 		m, _ = update(m, key)
-		if m.busy || m.wizard.step != stepCore || m.wizard.focus != "upgrade" {
+		if m.busy || m.wizard.Step != core.Manage || m.wizard.Focus != "upgrade" {
 			t.Fatalf("%s activated or navigated a hidden upgrade action", key.String())
 		}
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.busy || m.wizard.open {
+	if m.busy || m.wizard.Open {
 		t.Fatal("Escape from the resize notice did not close core management")
 	}
 }
@@ -200,15 +202,15 @@ func TestCoreUpdateCancellationWaitsForRecoveryAndIgnoresLateChecks(t *testing.T
 	late := actionCmd(t, cmd)()
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	m, _ = update(m, late)
-	if !m.wizard.open || m.wizard.step != stepCore || m.busy || m.wizard.upgradeCheck.LatestVersion != "" || m.wizard.focus != "check-update" {
+	if !m.wizard.Open || m.wizard.Step != core.Manage || m.busy || m.wizard.UpgradeCheck.LatestVersion != "" || m.wizard.Focus != "check-update" {
 		t.Fatal("late cancelled check changed the management dialog")
 	}
 	m.openWizard(false)
-	m.wizard.upgrading = true
-	m.wizard.upgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable}
+	m.wizard.Upgrading = true
+	m.wizard.UpgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable}
 	cmd = m.runCoreInstall()
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if !m.busy || !m.wizard.cancelling || !m.wizard.open {
+	if !m.busy || !m.wizard.Cancelling || !m.wizard.Open {
 		t.Fatal("upgrade cancellation exited before recovery completed")
 	}
 	for _, tc := range []struct {
@@ -217,17 +219,17 @@ func TestCoreUpdateCancellationWaitsForRecoveryAndIgnoresLateChecks(t *testing.T
 		want string
 	}{
 		{"canceled", context.Canceled, "core_update.cancelled"},
-		{"recovery failed", errors.Join(context.Canceled, diagnostic.New("diagnostic.upgrade.rollbackRestart", "fixture recovery failed")), "core_update.failed"},
+		{"recovery failed", errors.Join(context.Canceled, diag.New("diagnostic.upgrade.rollbackRestart", "fixture recovery failed")), "core_update.failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, _ := update(m, wizardMsg{id: m.id, kind: "upgrade", err: tc.err})
 			doc, buttons, _ := result.wizardDocument(80)
-			body := ansi.Strip(strings.Join(doc.lines, "\n"))
-			if result.busy || result.wizard.step != stepResult || !strings.Contains(body, result.tr(tc.want)) {
+			body := ansi.Strip(strings.Join(doc.Lines, "\n"))
+			if result.busy || result.wizard.Step != core.Result || !strings.Contains(body, result.tr(tc.want)) {
 				t.Fatalf("unexpected cancellation result: %s", body)
 			}
-			if result.wizard.upgradeCancelled != (tc.err == context.Canceled) ||
-				hasWizardButton(buttons, "check-update") == result.wizard.upgradeCancelled {
+			if result.wizard.UpgradeCancelled != (tc.err == context.Canceled) ||
+				hasWizardButton(buttons, "check-update") == result.wizard.UpgradeCancelled {
 				t.Fatal("cancellation and rollback failure share the same outcome")
 			}
 		})
@@ -251,18 +253,18 @@ func TestSettingsCoreUpdateReturnsToItsTrigger(t *testing.T) {
 			m.revealContentFocus()
 			m.layout()
 			m, cmd := click(m, findTarget(t, m, trigger))
-			if cmd != nil || !m.wizard.open || m.wizard.step != stepCore || m.busy || m.wizard.focus != "check-update" {
+			if cmd != nil || !m.wizard.Open || m.wizard.Step != core.Manage || m.busy || m.wizard.Focus != "check-update" {
 				t.Fatal("click should open core management with Check focused")
 			}
 			m, cmd = update(m, special(tea.KeyEnter))
-			if m.wizard.step != stepCore || m.job != "check-update" {
+			if m.wizard.Step != core.Manage || m.job != "check-update" {
 				t.Fatal("checking updates changed dialogs or did not start the query")
 			}
 			result := actionCmd(t, cmd)()
 			button := "cancel"
 			if !tc.pending {
 				m, _ = update(m, result)
-				if m.wizard.focus != "back" || m.busy {
+				if m.wizard.Focus != "back" || m.busy {
 					t.Fatal("available update did not default to Back")
 				}
 				button = "back"
@@ -275,12 +277,12 @@ func TestSettingsCoreUpdateReturnsToItsTrigger(t *testing.T) {
 			}
 			if tc.pending {
 				m, _ = update(m, result)
-				if !m.wizard.open || m.wizard.step != stepCore || m.busy || m.wizard.upgradeCheck.LatestVersion != "" {
+				if !m.wizard.Open || m.wizard.Step != core.Manage || m.busy || m.wizard.UpgradeCheck.LatestVersion != "" {
 					t.Fatal("cancelling a check must return to the same dialog and ignore a late result")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
 			}
-			if m.wizard.open || m.busy || m.page != "settings" || m.focus != trigger || !hasAction(m.targets, trigger) {
+			if m.wizard.Open || m.busy || m.page != "settings" || m.focus != trigger || !hasAction(m.targets, trigger) {
 				t.Fatal("return did not restore the visible update action in Settings")
 			}
 		})
@@ -308,26 +310,26 @@ func TestCoreManagementDisplaysMaintenanceInReadingOrderAndKeepsReviewedUpdate(t
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
-	checked := m.wizard.upgradeCheck
+	checked := m.wizard.UpgradeCheck
 	for _, want := range []string{"remove-core", "manual-install"} {
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		if m.wizard.focus != want {
-			t.Fatalf("reverse action order: got %q, want %q", m.wizard.focus, want)
+		if m.wizard.Focus != want {
+			t.Fatalf("reverse action order: got %q, want %q", m.wizard.Focus, want)
 		}
 	}
 	for _, want := range []string{"remove-core", "back"} {
 		m, _ = update(m, special(tea.KeyTab))
-		if m.wizard.focus != want {
-			t.Fatalf("forward action order: got %q, want %q", m.wizard.focus, want)
+		if m.wizard.Focus != want {
+			t.Fatalf("forward action order: got %q, want %q", m.wizard.Focus, want)
 		}
 	}
 	m, _ = click(m, findTarget(t, m, "manual-install"))
-	if m.busy || m.wizard.step != stepVersion || !m.wizard.specific || m.wizard.focus != "version-input" {
+	if m.busy || m.wizard.Step != core.Source || !m.wizard.Specific || m.wizard.Focus != "version-input" {
 		t.Fatal("manual replacement did not open on the specific version field")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.wizard.step != stepCore || m.wizard.focus != "manual-install" ||
-		m.wizard.upgradeCheck != checked || !hasAction(m.targets, "upgrade") {
+	if m.wizard.Step != core.Manage || m.wizard.Focus != "manual-install" ||
+		m.wizard.UpgradeCheck != checked || !hasAction(m.targets, "upgrade") {
 		t.Fatal("returning from manual replacement lost the reviewed update or focus")
 	}
 }
@@ -337,11 +339,11 @@ func TestCoreUpgradeSuccessRemainsSuccessWhenStatusRefreshFails(t *testing.T) {
 	m := ready(b)
 	b.snapshotErr = errors.New("fixture status failure")
 	m.openWizard(false)
-	m.wizard.upgrading = true
-	m.wizard.upgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable}
+	m.wizard.Upgrading = true
+	m.wizard.UpgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable}
 	cmd := m.runCoreInstall()
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.wizard.err != "" || m.wizard.refreshError == "" || m.wizard.upgradeResult.InstalledVersion != "v1.19.33" {
+	if m.wizard.Problem != "" || m.wizard.RefreshError == "" || m.wizard.UpgradeResult.InstalledVersion != "v1.19.33" {
 		t.Fatal("status refresh failure disguised a committed upgrade")
 	}
 }
@@ -351,22 +353,22 @@ func TestCoreUpdateBilingualLayoutAndError(t *testing.T) {
 		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.19.32"}})
 		m.locale = i18n.New(language)
 		m.openWizard(false)
-		m.wizard.upgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Now()}
+		m.wizard.UpgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Now()}
 		for _, size := range [][2]int{{160, 45}, {110, 30}, {80, 24}, {60, 20}, {40, 12}, {20, 5}} {
 			m.width, m.height = size[0], size[1]
-			for _, step := range []wizardStep{stepCore, stepInstalling, stepResult} {
-				m.wizard.step = step
-				m.wizard.upgrading = step != stepCore
+			for _, step := range []core.Step{core.Manage, core.Installing, core.Result} {
+				m.wizard.Step = step
+				m.wizard.Upgrading = step != core.Manage
 				screen, hits := m.renderWizard("")
 				assertCanvas(t, screen, size[0], size[1])
 				assertRegions(t, hits, size[0], size[1])
 			}
 		}
-		m.wizard.step, m.wizard.upgrading = stepCore, false
-		m.wizard.upgradeCheck = app.CoreUpdateCheck{}
-		m.wizard.err = "fixture network rejected"
+		m.wizard.Step, m.wizard.Upgrading = core.Manage, false
+		m.wizard.UpgradeCheck = app.CoreUpdateCheck{}
+		m.wizard.Problem = "fixture network rejected"
 		doc, _, _ := m.wizardDocument(80)
-		if !strings.Contains(ansi.Strip(strings.Join(doc.lines, "\n")), "fixture network rejected") {
+		if !strings.Contains(ansi.Strip(strings.Join(doc.Lines, "\n")), "fixture network rejected") {
 			t.Fatal("check error not visible")
 		}
 	}
@@ -385,11 +387,11 @@ func TestCoreUpdateCompactReviewShowsVersionsStatusAndRestartWarning(t *testing.
 			m.locale = i18n.New(language)
 			m.width, m.height = 40, 16
 			m.openWizard(false)
-			m.wizard.focus = "back"
-			m.wizard.upgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Now()}
+			m.wizard.Focus = "back"
+			m.wizard.UpgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Now()}
 			screen, _ := m.renderWizard("")
 			plain := ansi.Strip(screen)
-			impactStart := strings.Split(layout.Wrap(m.tr(tc.impact), m.width-2*components.DialogInset), "\n")[0]
+			impactStart := strings.Split(layout.Wrap(m.tr(tc.impact), m.width-2*widget.DialogInset), "\n")[0]
 			for _, expected := range []string{"v1.19.32 → v1.19.33", m.tr("core_update.stable"), m.tr("core_update.service_status"), impactStart, m.tr("core_update.upgrade")} {
 				if !strings.Contains(plain, expected) {
 					t.Fatalf("%s/%s compact review hides %q: \n%s", language, tc.state, expected, plain)
@@ -406,15 +408,15 @@ func TestCoreUpdateCheckFailureHasRetryFocusAndClosedWizardDoesNotRetryOnNetwork
 	m.openWizard(false)
 	cmd := m.checkCoreUpdate()
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.wizard.err == "" || m.wizard.focus != "check-update" {
+	if m.wizard.Problem == "" || m.wizard.Focus != "check-update" {
 		t.Fatal("failed check did not focus the visible retry action")
 	}
-	m.wizard.open = false
-	m.openNetwork()
-	m.wizard.draft = download.Config{Method: download.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
+	m.wizard.Open = false
+	m.openDownloads()
+	m.downloads.Draft = download.Config{Method: download.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
 	m, save := activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, save)())
-	if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != download.MethodProxy {
+	if m.downloads.Open || m.busy || m.downloads.Saved.Method != download.MethodProxy {
 		t.Fatal("network-only settings triggered a stale update operation")
 	}
 }

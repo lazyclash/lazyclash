@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 )
 
 func diffScopeFixture(t *testing.T, width int) (Model, *customizationFixtureBackend) {
@@ -47,7 +48,7 @@ func TestWorkspaceDiffDefaultLocalWithIndependentFullScopeAndExpansion(t *testin
 			t.Fatal("default scope should load only on demand without blocking another scope")
 		}
 		m, _ = update(m, workspaceLocalDiffMessage(t, cmd))
-		local := strings.Join(m.profileDialogs.customization.inline.lines, "\n")
+		local := strings.Join(m.profileDialogs.customization.inline.Lines, "\n")
 		if strings.Contains(local, "dns.") || strings.Contains(local, "mixed-port") ||
 			!strings.Contains(local, "hosts.") || !strings.Contains(local, "added.example.invalid") ||
 			!strings.Contains(local, "tail.example.invalid") || strings.Contains(local, "MATCH,DIRECT") {
@@ -63,10 +64,10 @@ func TestWorkspaceDiffDefaultLocalWithIndependentFullScopeAndExpansion(t *testin
 		if c := &m.profileDialogs.customization; !strings.Contains(c.viewerTitle, "此订阅覆写") || c.fullDiff {
 			t.Fatal("expanded local preview lost scope")
 		}
-		m, _ = click(m, findTarget(t, m, runtimeRawDiffID))
-		if v := &m.profileDialogs.runtimeConfig; v.diff == nil || !v.diff.raw ||
-			strings.Contains(strings.Join(v.lines, "\n"), "mixed-port") ||
-			!strings.Contains(strings.Join(v.lines, "\n"), "added.example.invalid") {
+		m, _ = click(m, findTarget(t, m, document.RawDiffID))
+		if v := &m.profileDialogs.runtimeConfig; v.Diff == nil || !v.Diff.Raw ||
+			strings.Contains(strings.Join(v.Lines, "\n"), "mixed-port") ||
+			!strings.Contains(strings.Join(v.Lines, "\n"), "added.example.invalid") {
 			t.Fatal("raw representation discarded local comparison")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
@@ -80,7 +81,7 @@ func TestWorkspaceDiffDefaultLocalWithIndependentFullScopeAndExpansion(t *testin
 			t.Fatal("arrow focus should wait for Enter before changing scope")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
-		full := strings.Join(m.profileDialogs.customization.inline.lines, "\n")
+		full := strings.Join(m.profileDialogs.customization.inline.Lines, "\n")
 		if !m.profileDialogs.customization.fullDiff || !strings.Contains(full, "dns.") ||
 			!strings.Contains(full, "mixed-port") || !strings.Contains(full, "hosts.") {
 			t.Fatalf("width %d: full scope lost original-to-final changes:\n%s", w, full)
@@ -94,7 +95,7 @@ func TestWorkspaceDiffDefaultLocalWithIndependentFullScopeAndExpansion(t *testin
 			}
 		}
 		m, _ = click(m, findTarget(t, m, customizationDiffLocal))
-		if b.baselineReads != 1 || strings.Join(m.profileDialogs.customization.inline.lines, "\n") != local ||
+		if b.baselineReads != 1 || strings.Join(m.profileDialogs.customization.inline.Lines, "\n") != local ||
 			b.saveCount != 0 || b.overrideWrites != 0 {
 			t.Fatal("switching scope rebuilt the same baseline or wrote user data")
 		}
@@ -114,7 +115,7 @@ func TestWorkspaceDiffBaselineErrorStaysLocalAndStaleResultIsIgnored(t *testing.
 	// Full is usable while the local baseline is pending and after failure.
 	m, _ = click(m, findTarget(t, m, customizationDiffAll))
 	m, _ = update(m, old)
-	if full := strings.Join(m.profileDialogs.customization.inline.lines, "\n"); strings.Contains(full, cause) || !strings.Contains(full, "mixed-port") {
+	if full := strings.Join(m.profileDialogs.customization.inline.Lines, "\n"); strings.Contains(full, cause) || !strings.Contains(full, "mixed-port") {
 		t.Fatalf("an unrelated local error blocked the full view: %s", full)
 	}
 	m, _ = click(m, findTarget(t, m, customizationDiffLocal))

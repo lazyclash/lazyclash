@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -207,13 +207,13 @@ func runtimeError(s RuntimeSnapshot) error {
 		return errors.New(s.Error)
 	}
 	if s.State == "uninstalled" {
-		return diagnostic.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
+		return diag.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
 	}
-	return diagnostic.New("diagnostic.runtime.notRunning", "Mihomo is not running; start it before viewing connections")
+	return diag.New("diagnostic.runtime.notRunning", "Mihomo is not running; start it before viewing connections")
 }
 
 func runtimeChanged() error {
-	return diagnostic.New("diagnostic.snapshot.changedRuntime", "Core changed while sampling; reconnecting on the next refresh")
+	return diag.New("diagnostic.snapshot.changedRuntime", "Core changed while sampling; reconnecting on the next refresh")
 }
 
 func (a *App) Connections(ctx context.Context) (controller.ConnectionSnapshot, error) {
@@ -242,7 +242,7 @@ func (a *App) CloseObservedConnection(ctx context.Context, id string, start time
 
 func (a *App) closeConnection(ctx context.Context, id string, start *time.Time, source *ConfigSource) error {
 	if !controller.ValidConnectionID(id) {
-		return diagnostic.New("diagnostic.runtime.connectionID", "invalid connection ID")
+		return diag.New("diagnostic.runtime.connectionID", "invalid connection ID")
 	}
 	return a.withConnectionController(ctx, source, func(ctx context.Context, client controller.Client) error {
 		connections, err := client.Connections(ctx)
@@ -254,7 +254,7 @@ func (a *App) closeConnection(ctx context.Context, id string, start *time.Time, 
 				return client.CloseConnection(ctx, id)
 			}
 		}
-		return diagnostic.New("diagnostic.runtime.connectionGone", "connection is no longer active; refresh the list")
+		return diag.New("diagnostic.runtime.connectionGone", "connection is no longer active; refresh the list")
 	})
 }
 
@@ -279,7 +279,7 @@ func (a *App) withConnectionController(ctx context.Context, source *ConfigSource
 			return runtimeError(s)
 		}
 		if source != nil && (source.Installation != id.installation || source.PID != id.pid || source.Started != id.started) {
-			return diagnostic.New("diagnostic.runtime.connectionCoreChanged", "core changed, review the current connections before closing")
+			return diag.New("diagnostic.runtime.connectionCoreChanged", "core changed, review the current connections before closing")
 		}
 		return run(ctx, client)
 	})

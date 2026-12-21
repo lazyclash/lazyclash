@@ -18,6 +18,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
 // This opt-in fixture drives actual Model input views and Update methods. All
@@ -102,44 +104,44 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 		id = profileCreateFieldID(field)
 	case "ports-mixed", "ports-controller":
 		m.page, m.focus = "settings", "runtime-settings"
-		m.ports = newPortsState()
-		m.ports.open, m.ports.step = true, "edit"
-		m.ports.current = app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
-		m.ports.mixed.SetValue("7897")
-		m.ports.kind, id = "proxy", "ports.mixed"
+		m.network = network.New()
+		m.network.Open, m.network.Step = true, "edit"
+		m.network.Current = app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+		m.network.Mixed.SetValue("7897")
+		m.network.Kind, id = "proxy", "ports.mixed"
 		if scenario == "ports-controller" {
-			m.ports.kind, id = "control", "ports.address"
+			m.network.Kind, id = "control", "ports.address"
 		}
-		m.initAccessDraft()
-		m.ports.focus, m.ports.reveal = id, true
+		m.networkEditor().InitAccess()
+		m.network.Focus, m.network.Reveal = id, true
 	case "wizard-local", "wizard-version", "wizard-prefix":
 		m.openManagementWizard(true)
 		id = "local"
 		if scenario == "wizard-version" {
-			m.wizard.localMode, m.wizard.specific = false, true
-			m.wizard.local.Blur()
-			m.wizard.version.Focus()
-			m.wizard.focus, id = "version-input", "version-input"
+			m.wizard.LocalMode, m.wizard.Specific = false, true
+			m.wizard.Local.Blur()
+			m.wizard.Version.Focus()
+			m.wizard.Focus, id = "version-input", "version-input"
 		} else if scenario == "wizard-prefix" {
-			m.openNetwork()
-			m.wizard.draft.Method = "accelerated"
-			m.wizard.local.Blur()
-			m.wizard.prefix.Focus()
-			m.wizard.focus, id = "prefix", "prefix"
+			m.openDownloads()
+			m.downloads.Draft.Method = "accelerated"
+			m.wizard.Local.Blur()
+			m.downloads.Prefix.Focus()
+			m.wizard.Focus, id = "prefix", "prefix"
 		}
 	case "inline-local", "inline-version":
 		m.snapshot.Installed = false
-		m.page, m.wizard.inline, m.wizard.open = "overview", true, false
-		m.wizard.step = stepVersion
-		m.wizard.localMode = scenario == "inline-local"
-		m.wizard.specific = !m.wizard.localMode
+		m.page, m.wizard.Inline, m.wizard.Open = "overview", true, false
+		m.wizard.Step = core.Source
+		m.wizard.LocalMode = scenario == "inline-local"
+		m.wizard.Specific = !m.wizard.LocalMode
 		id = "setup.local"
-		m.wizard.focus = "local"
-		m.wizard.local.Focus()
-		if m.wizard.specific {
-			id, m.wizard.focus = "setup.version-input", "version-input"
-			m.wizard.local.Blur()
-			m.wizard.version.Focus()
+		m.wizard.Focus = "local"
+		m.wizard.Local.Focus()
+		if m.wizard.Specific {
+			id, m.wizard.Focus = "setup.version-input", "version-input"
+			m.wizard.Local.Blur()
+			m.wizard.Version.Focus()
 		}
 		m.focus = id
 	default:
@@ -167,7 +169,7 @@ func (m inputFieldsPTY) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *inputFieldsPTY) input() *textinput.Model {
 	switch m.scenario {
 	case "search-connections":
-		return &m.model.connections.search
+		return &m.model.connections.Search
 	case "search-rules":
 		return &m.model.rules.Search
 	case "search-logs":
@@ -189,15 +191,15 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 	case "create-user-agent":
 		return &m.model.profileDialogs.fields.userAgent
 	case "ports-mixed":
-		return &m.model.ports.mixed
+		return &m.model.network.Mixed
 	case "ports-controller":
-		return m.model.ports.field("ports.address")
+		return m.model.network.Field("ports.address")
 	case "wizard-local", "inline-local":
-		return &m.model.wizard.local
+		return &m.model.wizard.Local
 	case "wizard-version", "inline-version":
-		return &m.model.wizard.version
+		return &m.model.wizard.Version
 	case "wizard-prefix":
-		return &m.model.wizard.prefix
+		return &m.model.downloads.Prefix
 	}
 	panic("scenario has no input")
 }

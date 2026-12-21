@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 type globalLinkFixtureBackend struct {
@@ -53,13 +54,13 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 			endPage, yOffset := "hub", 0
 			wide := m.customizationWide()
 			if wide {
-				m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
+				m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
 				// A wider workspace can invoke the link without leaving the
 				// current document behind or treating the link as a preview.
 				m, _ = click(m, findTarget(t, m, customDocument))
 				m, _ = update(m, special(tea.KeyDown))
 				m, _ = update(m, special(tea.KeyDown))
-				endPage, yOffset = "profile", m.profileDialogs.customization.inline.view.YOffset()
+				endPage, yOffset = "profile", m.profileDialogs.customization.inline.Viewport.YOffset()
 				if yOffset == 0 {
 					t.Fatal("test needs a scrolled document")
 				}
@@ -91,7 +92,7 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 			m, cmd = click(m, findTarget(t, m, customBack))
 			c := &m.profileDialogs.customization
 			if cmd != nil || c.Page.Name != endPage || c.Page.Focus != linkID ||
-				c.inline.view.YOffset() != yOffset || b.globalReads != 1 || b.profileReads != 1 {
+				c.inline.Viewport.YOffset() != yOffset || b.globalReads != 1 || b.profileReads != 1 {
 				t.Fatalf("width %d: closing an unchanged global manager lost the workspace state or refetched", width)
 			}
 		}

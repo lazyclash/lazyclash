@@ -36,7 +36,7 @@ func (s RuntimeSettings) ExternalControlEnabled() bool {
 // ListenerEndpoints returns the sockets requested by the current configuration.
 func (s RuntimeSettings) ListenerEndpoints() []mihomo.ListenerEndpoint {
 	active := s.activeListeners()
-	return active.Endpoints(active.controller(), active.MixedPort)
+	return active.Endpoints(active.HTTPControllerAddress(), active.MixedPort)
 }
 
 func (s RuntimeSettings) activeListeners() RuntimeSettings {
@@ -102,7 +102,9 @@ func (a *App) GetRuntimeSettings(ctx context.Context) (RuntimeSettings, error) {
 	return settings, err
 }
 
-func (s RuntimeSettings) controller() string {
+// HTTPControllerAddress formats the configured HTTP endpoint, including a paused
+// listener. Call GetControllerAddress to verify a saved address before copying it.
+func (s RuntimeSettings) HTTPControllerAddress() string {
 	if s.ControllerPort == 0 {
 		return ""
 	}
@@ -128,5 +130,5 @@ func (s *RuntimeSettings) preserveHiddenPorts(installed mihomo.ListenerOptions) 
 // Only fields owned by Mihomo's external control server require its lifecycle.
 func (s RuntimeSettings) controlSettingsChanged(next RuntimeSettings) bool {
 	s, next = s.activeListeners(), next.activeListeners()
-	return s.controller() != next.controller() || s.ControllerOptions != next.ControllerOptions
+	return s.HTTPControllerAddress() != next.HTTPControllerAddress() || s.ControllerOptions != next.ControllerOptions
 }

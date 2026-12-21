@@ -1,16 +1,16 @@
 package overview
 
 import (
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const ReapplyModeID = "overview.reapplyMode"
 
-func (o View) ModeControl() (components.Segmented, string) {
+func (o View) ModeControl() (widget.Segmented, string) {
 	s := o.Snapshot
 	modes := routemode.Control(s, o.Locale)
 	modes.Shape, modes.Surface = o.Shape, theme.Panel
@@ -43,7 +43,7 @@ func overviewModeCard(o View, width int) cardBlock {
 	if !s.Installed || o.Busy {
 		id = ""
 	}
-	title := o.Icons.CardTitle(components.CardRoute, tr("dashboard.overview.route"), inner-headingLinkSpace)
+	title := o.Icons.CardTitle(widget.CardRoute, tr("dashboard.overview.route"), inner-headingLinkSpace)
 	heading := overviewLinkHeading(o, inner, title, "", id)
 	notice := func(value, color string) layout.Block {
 		return overviewTextBlock([]string{theme.Render(value, color, theme.Panel, o.Dim)}, inner)
@@ -128,15 +128,15 @@ func (o View) RouteGroup() (index int, canChoose bool) {
 
 const RouteGroupID = "overview.routeGroup"
 
-func (o View) RuleGroupSelect() components.Select {
+func (o View) RuleGroupSelect() widget.Select {
 	index, canChoose := o.RouteGroup()
 	if !canChoose {
-		return components.Select{}
+		return widget.Select{}
 	}
-	d := components.Select{Icons: o.Icons, Value: o.Snapshot.Groups[index].Name, Layout: components.SelectInline}
+	d := widget.Select{Icons: o.Icons, Value: o.Snapshot.Groups[index].Name, Layout: widget.SelectInline}
 	for _, group := range o.Snapshot.Groups {
 		if group.Name != "GLOBAL" {
-			d.Items = append(d.Items, components.MenuItem{ID: group.Name, Label: group.Name})
+			d.Items = append(d.Items, widget.MenuItem{ID: group.Name, Label: group.Name})
 		}
 	}
 	return d

@@ -10,10 +10,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func overviewIPCard(o View, width int) cardBlock {
@@ -40,7 +40,7 @@ func overviewIPCard(o View, width int) cardBlock {
 	default:
 		notice = theme.Render(tr("dashboard.ip.waiting"), theme.Muted, theme.Panel, o.Dim)
 	}
-	refresh := overviewControlButton{id: "ip.refresh", label: o.Icons.Glyph(components.IconRefresh), enabled: available && !o.Busy}
+	refresh := overviewControlButton{id: "ip.refresh", label: o.Icons.Glyph(widget.IconRefresh), enabled: available && !o.Busy}
 	spinning := available && state.loading
 	if spinning {
 		refresh.label = theme.Render(o.probeFrame(), theme.ProxyNodeEmphasizedBlue, theme.Panel, o.Dim)
@@ -106,13 +106,13 @@ func overviewIPDetails(o View, width int) layout.Block {
 		return body
 	}
 
-	body := components.Join(gap, address, location)
+	body := widget.Join(gap, address, location)
 	// A second line of address or location takes the spacer, so the
 	// bottom labels stay aligned as results change.
 	if len(body.Lines) == 2 {
 		body.Blank()
 	}
-	body.Append(components.Join(gap, risk, typeField))
+	body.Append(widget.Join(gap, risk, typeField))
 	for i, hit := range body.Targets {
 		body.Targets[i].Tooltip.AvoidAbove = hit.Y
 	}
@@ -236,7 +236,7 @@ func ipDetailTooltip(o View, field *layout.Block, width int, id, full string) {
 
 func overviewIPHeading(o View, width int, updated string, refresh overviewControlButton) layout.Block {
 	title := o.Locale.T("dashboard.overview.ipInfo")
-	face := overviewButton(o, refresh, components.ButtonIcon)
+	face := overviewButton(o, refresh, widget.ButtonIcon)
 	id := ""
 	if refresh.enabled {
 		id = refresh.id
@@ -244,16 +244,16 @@ func overviewIPHeading(o View, width int, updated string, refresh overviewContro
 	stamp := theme.Render(updated, theme.Muted, theme.Panel, o.Dim)
 	right := stamp + face
 	if updated == "" || ansi.StringWidth(right) > width {
-		label := overviewActionTitle(o, width, components.CardIP, title, face)
-		b := overviewLabelSlot(o, width, label, face, id, true)
+		label := overviewActionTitle(o, width, widget.CardIP, title, face)
+		b := overviewLabelSlot(o, width, label, face, id)
 		if updated != "" {
 			b.Append(overviewTextBlock([]string{stamp}, width))
 		}
 		return b
 	}
 	// Right-align the timestamp and refresh as a group, but only the button is clickable.
-	label := overviewActionTitle(o, width, components.CardIP, title, right)
-	b := overviewLabelSlot(o, width, label, right, "", true)
+	label := overviewActionTitle(o, width, widget.CardIP, title, right)
+	b := overviewLabelSlot(o, width, label, right, "")
 	if refresh.enabled {
 		w := ansi.StringWidth(face)
 		b.Targets = append(b.Targets, layout.Region{ID: id, X: width - w, Y: len(b.Lines) - 1, W: w, H: 1})

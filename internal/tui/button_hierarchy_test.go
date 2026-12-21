@@ -15,9 +15,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func expectActionFill(t *testing.T, m Model, id, label, fill string) {
@@ -35,8 +35,8 @@ func TestCompactIconsChangeOnlyForegroundOnHover(t *testing.T) {
 	for _, tc := range []struct {
 		page, id, glyph, hover string
 	}{
-		{"proxies", "proxies.providers", components.IconCollection, theme.Accent},
-		{"rules", "rules.providers", components.IconCollection, theme.Accent},
+		{"proxies", "proxies.providers", widget.IconCollection, theme.Accent},
+		{"rules", "rules.providers", widget.IconCollection, theme.Accent},
 		{"settings", "network.returnOverview", "‹", theme.Accent},
 		{"connections", "conn.pause", "Ⅱ", theme.Accent},
 		{"connections", "conn.close-all", "×", theme.Error},
@@ -51,7 +51,7 @@ func TestCompactIconsChangeOnlyForegroundOnHover(t *testing.T) {
 		t.Run(tc.id, func(t *testing.T) {
 			m := headerModel(tc.page, 20, 18)
 			m.locale = i18n.New(i18n.English)
-			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, prefs.ThemeDark
 			if tc.id == "core.start" || tc.id == "card.install" {
 				m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 				m.snapshot.ConfigReady, m.snapshot.Installed = true, tc.id == "core.start"
@@ -91,14 +91,14 @@ func TestCompactIconsChangeOnlyForegroundOnHover(t *testing.T) {
 func TestOverviewInstallActionUsesPrimaryFill(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
-	m.wizard.inline = false
+	m.wizard.Inline = false
 	m.focus = "core.install"
 	m.layout()
 	expectActionFill(t, m, "core.install", m.tr("dashboard.action.install"), theme.PrimaryButtonBackground)
 
 	m, cmd := update(m, special(tea.KeyEnter))
 	defer m.cancel()
-	if cmd == nil || !m.wizard.inline || m.page != "overview" || m.focus != "setup.install" {
+	if cmd == nil || !m.wizard.Inline || m.page != "overview" || m.focus != "setup.install" {
 		t.Fatal("Install no longer starts the inline setup")
 	}
 }
@@ -114,14 +114,14 @@ func TestOverviewVersionLookupRetryUsesPrimaryFill(t *testing.T) {
 	defer m.cancel()
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	// A stopped check without a result or error offers Check again, not Retry.
-	m.wizard.updateCheck = app.CoreUpdateCheck{}
+	m.wizard.UpdateCheck = app.CoreUpdateCheck{}
 	m.focus = "setup.resolve"
 	m.layout()
 	expectActionFill(t, m, "setup.resolve", m.tr("wizard.version.check_again"), theme.ButtonSecondaryBackground)
 
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if checks != 1 || m.focus != "setup.resolve" || m.wizard.failedKind != "install-check" {
+	if checks != 1 || m.focus != "setup.resolve" || m.wizard.FailedKind != "install-check" {
 		t.Fatal("Check again did not reach the version lookup failure")
 	}
 	expectActionFill(t, m, "setup.resolve", m.tr("wizard.retry"), theme.PrimaryButtonBackground)
@@ -193,8 +193,8 @@ func TestPageReadRecoveryActionsUsePrimaryFill(t *testing.T) {
 		t.Run(page+"/snapshot", func(t *testing.T) {
 			m := ready(&fakeBackend{snapshotErr: errors.New("fixture initial read failure")})
 			m.page, m.width, m.height = page, 120, 32
-			m.notification.items = nil
-			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			m.notification.Items = nil
+			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, prefs.ThemeDark
 			m.layout()
 			expectActionFill(t, m, "snapshot.retry", m.tr("empty.retry"), theme.PrimaryButtonBackground)
 		})
@@ -218,13 +218,13 @@ func TestPageReadRecoveryActionsUsePrimaryFill(t *testing.T) {
 				m.width, m.height = 120, 32
 			}
 			tc.fail(&m)
-			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, prefs.ThemeDark
 			m.layout()
 			expectActionFill(t, m, tc.action, m.tr(tc.label), theme.PrimaryButtonBackground)
 		})
 	}
 	m := headerModel("logs", 120, 32)
-	m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+	m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, prefs.ThemeDark
 	m.logs.Append(controller.LogEntry{Level: "info", Message: "Sample retained entry"})
 	setLogQuery(&m, "does-not-match")
 	m.layout()
@@ -246,7 +246,7 @@ func TestLogsHeaderRecoveryUsesPrimaryFillAndExistingActions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := headerModel("logs", 120, 32)
 			m.snapshot.Installed, m.snapshot.Service.State, m.snapshot.Service.Active = tc.installed, tc.state, tc.active
-			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, prefs.ThemeDark
 			m.layout()
 			if tc.action == "" {
 				if hasAction(m.targets, "core.start") || hasAction(m.targets, "card.install") {
@@ -263,7 +263,7 @@ func TestLogsHeaderRecoveryUsesPrimaryFillAndExistingActions(t *testing.T) {
 				if cmd == nil || !m.busy || m.page != "logs" {
 					t.Fatal("Start did not invoke the existing service action")
 				}
-			} else if !m.wizard.inline || m.page != "overview" || m.focus != "setup.install" {
+			} else if !m.wizard.Inline || m.page != "overview" || m.focus != "setup.install" {
 				t.Fatal("Install did not open the existing guided setup")
 			}
 		})

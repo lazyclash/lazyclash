@@ -12,8 +12,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
@@ -22,31 +22,31 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 		{i18n.Chinese, "新建", "连接详情", "条目：0", "搜索日志"},
 	} {
 		t.Run(language.code, func(t *testing.T) {
-			profiles := ready(&fakeBackend{snapshot: app.Snapshot{
+			library := ready(&fakeBackend{snapshot: app.Snapshot{
 				Installed: true, Profiles: []string{"work"},
 				ProfileDetails: []app.ProfileInfo{
 					{ID: "default", Name: "default", Validated: true},
 					{ID: "work", Name: "Ready", Origin: "https://Active.example", Validated: true},
 				},
 			}})
-			profiles.page, profiles.focus = "profiles", "profile.0"
+			library.page, library.focus = "profiles", "profile.0"
 			connections := connectionsModel(t, &fakeBackend{})
 			connection := fixtureConnection("Active", "Rule", 0)
 			connection.Metadata.Process = "Ready"
 			connections.runtime.snapshot.Connections.Connections = []controller.Connection{connection}
-			connections.connections.selected, connections.connections.detail = connection.ID, &connection
-			rules := rulesModel(t, &fakeBackend{})
+			connections.connections.Selected, connections.connections.Detail = connection.ID, &connection
+			list := rulesModel(t, &fakeBackend{})
 			rule := controller.Rule{Index: 0, Type: "Domain", Payload: "Active", Proxy: "Ready", Size: 0}
-			rules.rules.Snapshot.Rules, rules.rules.Expanded, rules.rules.Selected = []controller.Rule{rule}, rulepage.Identity(rule), rulepage.Identity(rule)
+			list.rules.Snapshot.Rules, list.rules.Expanded, list.rules.Selected = []controller.Rule{rule}, rules.Identity(rule), rules.Identity(rule)
 			logs := logsModel()
 			logs.logs.Append(controller.LogEntry{Level: "info", Message: "Active Ready Rule"})
 			for _, item := range []struct {
 				model        Model
 				title, value string
 			}{
-				{profiles, language.profiles, "Ready"},
+				{library, language.profiles, "Ready"},
 				{connections, language.connections, "Rule:443"},
-				{rules, language.rules, "Active"},
+				{list, language.rules, "Active"},
 				{logs, language.logs, "Active Ready Rule"},
 			} {
 				m := item.model
@@ -116,7 +116,7 @@ func TestProfileUpdateFormattingAndInputsUseSelectedLanguage(t *testing.T) {
 	if got := profileview.Age(now.Add(-2*time.Hour), now, i18n.New(i18n.English)); got != "2h ago" {
 		t.Fatalf("English formatter changed: %s", got)
 	}
-	if got := profilepage.New(i18n.New(i18n.Chinese)).URL.Placeholder; got != "订阅链接或本地文件路径" {
+	if got := profiles.New(i18n.New(i18n.Chinese)).URL.Placeholder; got != "订阅链接或本地文件路径" {
 		t.Fatalf("unexpected subscription placeholder: %s", got)
 	}
 	if got := localizedLogInput(i18n.New(i18n.Chinese)); got != "搜索日志" {

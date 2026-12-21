@@ -5,7 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
 
@@ -38,7 +38,7 @@ func (m *Model) setCoreRunning(on bool) tea.Cmd {
 		}
 		observed, _ := corestatus.Control(fresh, locale, "", false, false)
 		if !observed.Toggle.Enabled() {
-			return false, diagnostic.New("diagnostic.core.toggleChanged", "core status is unavailable or changing; wait for a confirmed state before toggling")
+			return false, diag.New("diagnostic.core.toggleChanged", "core status is unavailable or changing; wait for a confirmed state before toggling")
 		}
 		if observed.Toggle.On == on {
 			return false, nil

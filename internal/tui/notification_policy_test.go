@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 )
 
 func TestOverviewServiceProgressBecomesReadableResult(t *testing.T) {
@@ -17,10 +18,10 @@ func TestOverviewServiceProgressBecomesReadableResult(t *testing.T) {
 		defer m.stopRuntime()
 		m.activate("core.toggle")
 		m.syncNotification()
-		progress := &m.notification.items[0]
-		progress.showAfter = time.Time{}
+		progress := &m.notification.Items[0]
+		progress.ShowAfter = time.Time{}
 		m.layout()
-		if len(m.notification.overlays) != 1 || coreSwitchPhase(m.dashboardOptions()) != "pending" {
+		if len(m.notification.Overlays) != 1 || coreSwitchPhase(m.dashboardOptions()) != "pending" {
 			t.Fatal("slow operation lost its cancellable progress")
 		}
 		id := progress.ID
@@ -31,7 +32,7 @@ func TestOverviewServiceProgressBecomesReadableResult(t *testing.T) {
 		}
 		m, _ = update(m, resultMsg{id: m.id, success: "Finished", actionSucceeded: true, hasSnapshot: true, snapshot: s})
 		item := noticeByID(t, m, id)
-		if item.Kind != "done" || item.Silent || item.remaining != 3*time.Second || item.started.IsZero() || len(m.notification.overlays) != 1 {
+		if item.Kind != "done" || item.Silent || item.Remaining != 3*time.Second || item.Started.IsZero() || len(m.notification.Overlays) != 1 {
 			t.Fatalf("visible progress disappeared without a timed result: %+v", item)
 		}
 	}
@@ -50,16 +51,16 @@ func TestStartLimitExplainsOnlyRejectedServiceCommands(t *testing.T) {
 		err  error
 		want string
 	}{
-		{diagnostic.New("diagnostic.service.control", "%s service %s: %w", "start", "fixture.service", errors.New("exit status 1")), m.tr("dashboard.core.startLimit")},
+		{diag.New("diagnostic.service.control", "%s service %s: %w", "start", "fixture.service", errors.New("exit status 1")), m.tr("dashboard.core.startLimit")},
 		{errors.New("port conflict"), "port conflict"},
 	} {
 		b.control = func(context.Context, string) error { return tc.err }
 		cmd := m.activate("core.toggle")
 		m, _ = update(m, actionCmd(t, cmd)())
-		if len(m.notification.items) != 1 || len(notificationLayout(m.dashboardOptions())) != 1 {
+		if len(m.notification.Items) != 1 || len(notificationLayout(m.dashboardOptions())) != 1 {
 			t.Fatal("retry must update one visible error")
 		}
-		item := m.notification.items[0]
+		item := m.notification.Items[0]
 		if item.Kind != "error" || item.Message != tc.want || item.Details != m.locale.Error(tc.err) {
 			t.Fatalf("unexpected retry error: %+v", item)
 		}
@@ -74,21 +75,21 @@ func TestRoutineSuccessIsQuietButFailuresStillShowImmediately(t *testing.T) {
 		t.Fatal("a fast operation flashed a progress toast")
 	}
 	m, _ = update(m, resultMsg{id: m.id, success: "Theme saved", hasSnapshot: true, snapshot: m.snapshot})
-	if len(notificationLayout(m.dashboardOptions())) != 0 || len(m.notification.items) != 1 || !m.notification.items[0].Silent {
+	if len(notificationLayout(m.dashboardOptions())) != 0 || len(m.notification.Items) != 1 || !m.notification.Items[0].Silent {
 		t.Fatal("routine success covered the page instead of remaining quiet")
 	}
-	item := m.notification.items[0]
-	if item.started.IsZero() {
+	item := m.notification.Items[0]
+	if item.Started.IsZero() {
 		t.Fatal("quiet success has no expiry and would accumulate indefinitely")
 	}
-	m.expireNotification(notificationExpiredMsg{id: item.ID, generation: item.generation})
-	if len(m.notification.items) != 0 {
+	m.expireNotification(notice.Expired{ID: item.ID, Generation: item.Generation})
+	if len(m.notification.Items) != 0 {
 		t.Fatal("quiet success did not expire")
 	}
 	m.begin("Saving theme", "Theme saved", func(context.Context) error { return nil }, notificationOperation{Key: "theme", Context: "Theme"})
 	m.syncNotification()
 	m, _ = update(m, resultMsg{id: m.id, err: errors.New("fixture apply failed"), hasSnapshot: true, snapshot: m.snapshot})
-	if len(notificationLayout(m.dashboardOptions())) == 0 || m.notification.items[0].Kind != "error" || m.notification.items[0].Silent {
+	if len(notificationLayout(m.dashboardOptions())) == 0 || m.notification.Items[0].Kind != "error" || m.notification.Items[0].Silent {
 		t.Fatal("failure was hidden by the quiet-success policy")
 	}
 }
@@ -97,7 +98,7 @@ func TestLongOperationsRevealProgressWithoutResettingDelay(t *testing.T) {
 	m := noticeModel()
 	m.begin("Downloading profile", "Profile saved", func(context.Context) error { return nil }, notificationOperation{Key: "profile.refresh:work", Context: "Work profile"})
 	m.syncNotification()
-	deadline := m.notification.items[0].showAfter
+	deadline := m.notification.Items[0].ShowAfter
 	o := m.dashboardOptions()
 	o.Now = deadline.Add(-time.Nanosecond)
 	if len(notificationLayout(o)) != 0 {
@@ -105,7 +106,7 @@ func TestLongOperationsRevealProgressWithoutResettingDelay(t *testing.T) {
 	}
 	m.message = "Still downloading profile"
 	m.syncNotification()
-	if m.notification.items[0].showAfter != deadline {
+	if m.notification.Items[0].ShowAfter != deadline {
 		t.Fatal("a progress update restarted the toast delay")
 	}
 	o = m.dashboardOptions()
@@ -129,7 +130,7 @@ func TestQuietInformationDoesNotHideAttentionNotifications(t *testing.T) {
 	m.notification.critical = true
 	m.message = "Manual follow-up required"
 	m.syncNotification()
-	if m.notification.items[len(m.notification.items)-1].Silent {
+	if m.notification.Items[len(m.notification.Items)-1].Silent {
 		t.Fatal("explicitly important information was suppressed")
 	}
 }
@@ -161,20 +162,20 @@ func TestNotificationSuccessDeliveryFollowsOperationAndVisibleResult(t *testing.
 			m := noticeModel()
 			m.page = tc.origin
 			m.snapshot.Installed = true
-			m.wizard.inline = false
+			m.wizard.Inline = false
 			m.begin("Working", "Finished", func(context.Context) error { return nil }, notificationOperation{Key: tc.key})
 			m.syncNotification()
-			if len(m.notification.items) != 1 {
-				t.Fatalf("expected one in-flight operation, got %+v", m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatalf("expected one in-flight operation, got %+v", m.notification.Items)
 			}
-			progress := m.notification.items[0]
+			progress := m.notification.Items[0]
 			m.page = tc.page
 			m, _ = update(m, resultMsg{id: m.id, success: "Finished", snapshot: m.snapshot, hasSnapshot: true})
-			if len(m.notification.items) != 1 {
-				t.Fatalf("expected one result for %s, got %+v", tc.key, m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatalf("expected one result for %s, got %+v", tc.key, m.notification.Items)
 			}
-			item := m.notification.items[0]
-			if item.ID != progress.ID || item.Kind != "done" || item.Silent == tc.popup || item.remaining != 3*time.Second {
+			item := m.notification.Items[0]
+			if item.ID != progress.ID || item.Kind != "done" || item.Silent == tc.popup || item.Remaining != 3*time.Second {
 				t.Fatalf("unexpected result for %s on %s: %+v", tc.key, tc.page, item)
 			}
 		})
@@ -188,7 +189,7 @@ func TestControlNotificationReportsUnconfirmedModeAndShellActivation(t *testing.
 	snapshot.Service.Active = true
 	snapshot.Mode.Desired, snapshot.Mode.Actual = "direct", "rule"
 	m, _ = update(m, resultMsg{id: m.id, success: "Mode saved", snapshot: snapshot, actionSucceeded: true, hasSnapshot: true})
-	item := m.notification.items[0]
+	item := m.notification.Items[0]
 	if item.Kind != "warning" || item.Silent || item.Message != m.tr("notification.modeUnconfirmed") {
 		t.Fatalf("unconfirmed mode: %+v", item)
 	}
@@ -197,8 +198,8 @@ func TestControlNotificationReportsUnconfirmedModeAndShellActivation(t *testing.
 	snapshot.TerminalProxy.Pending = true
 	snapshot.TerminalProxy.ActivationCommand = "source private-path"
 	m, _ = update(m, resultMsg{id: m.id, success: "Saved", snapshot: snapshot, actionSucceeded: true, hasSnapshot: true})
-	item = m.notification.items[len(m.notification.items)-1]
-	if item.Kind != "warning" || item.Silent || item.Message != m.tr("terminal.savedActivation") || !item.started.IsZero() {
+	item = m.notification.Items[len(m.notification.Items)-1]
+	if item.Kind != "warning" || item.Silent || item.Message != m.tr("terminal.savedActivation") || !item.Started.IsZero() {
 		t.Fatalf("pending shell activation: %+v", item)
 	}
 }
@@ -210,7 +211,7 @@ func TestTerminalProxyUndoNotificationKeepsConfirmedState(t *testing.T) {
 	snapshot.TerminalProxy.State = "disabling"
 	snapshot.TerminalProxy.RevisionOnly = true
 	m, _ = update(m, resultMsg{id: m.id, success: "Off after exit", snapshot: snapshot, actionSucceeded: true, hasSnapshot: true})
-	item := m.notification.items[0]
+	item := m.notification.Items[0]
 	if item.Kind != "done" || item.Message != m.tr("terminal.unchanged") {
 		t.Fatalf("undo announced another switch: %+v", item)
 	}
@@ -236,7 +237,7 @@ func TestModeNotificationConfirmsSavedChoiceAndRunningMode(t *testing.T) {
 			s.Service.Active = tc.active
 			s.Mode.Desired, s.Mode.Actual = tc.desired, tc.actual
 			m, _ = update(m, resultMsg{id: m.id, success: "Mode saved", snapshot: s, actionSucceeded: true, hasSnapshot: true})
-			item := m.notification.items[0]
+			item := m.notification.Items[0]
 			if tc.warn {
 				if item.Kind != "warning" || item.Message != m.tr("notification.modeUnconfirmed") || item.Silent {
 					t.Fatalf("expected visible warning, got %+v", item)

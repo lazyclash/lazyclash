@@ -6,7 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestSettingsHorizontalNavigation(t *testing.T) {
@@ -22,8 +22,8 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 	move := func(t *testing.T, m Model, msg tea.KeyPressMsg, want string) Model {
 		t.Helper()
 		next, _ := update(m, msg)
-		if next.focus != want || next.page != "settings" || next.menu.IsOpen() || next.form != "" || next.ports.open || next.busy {
-			t.Fatalf("%s from %q: focus=%q page=%q menu=%t form=%q ports=%t busy=%t, want %q", msg, m.focus, next.focus, next.page, next.menu.IsOpen(), next.form, next.ports.open, next.busy, want)
+		if next.focus != want || next.page != "settings" || next.menu.IsOpen() || next.form != "" || next.network.Open || next.busy {
+			t.Fatalf("%s from %q: focus=%q page=%q menu=%t form=%q ports=%t busy=%t, want %q", msg, m.focus, next.focus, next.page, next.menu.IsOpen(), next.form, next.network.Open, next.busy, want)
 		}
 		return next
 	}
@@ -50,14 +50,14 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 
 		// Start page sits halfway between the tab strip and the first action.
 		m = model(t, 148, 22, "settings.startPage")
-		tab := findTarget(t, m, settingspage.Access.ID())
+		tab := findTarget(t, m, settings.Access.ID())
 		above := tab.Y + tab.H - 1
 		below := findTarget(t, m, "runtime-settings").Y
 		y := findTarget(t, m, m.focus).Y
 		if y <= above || y-above != below-y {
 			t.Fatalf("expected equidistant controls above and below %d, got %d and %d", y, above, below)
 		}
-		move(t, m, key("l"), settingspage.Access.ID())
+		move(t, m, key("l"), settings.Access.ID())
 	})
 
 	t.Run("installation is visible and reachable in the right column", func(t *testing.T) {
@@ -71,7 +71,7 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		}
 		m = move(t, m, special(tea.KeyRight), "install")
 		m = move(t, m, special(tea.KeyDown), "install")
-		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AboutID)
+		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settings.AboutID)
 		m = move(t, m, special(tea.KeyTab), "install")
 		if m.scroll != 0 {
 			t.Fatalf("reaching installation scrolled the viewport to %d", m.scroll)
@@ -99,13 +99,13 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 
 	t.Run("crossing into tab strip keeps tab navigation", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
-		m = move(t, m, key("l"), settingspage.Access.ID())
-		m = move(t, m, key("l"), settingspage.Network.ID())
-		if m.settings.Tab != settingspage.Network {
+		m = move(t, m, key("l"), settings.Access.ID())
+		m = move(t, m, key("l"), settings.Network.ID())
+		if m.settings.Tab != settings.Network {
 			t.Fatal("second l did not switch the active settings pane")
 		}
 		m = move(t, m, special(tea.KeyTab), "settings.ipv6")
-		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.Network.ID())
+		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settings.Network.ID())
 	})
 
 	t.Run("theme dropdown owns keys until dismissed", func(t *testing.T) {

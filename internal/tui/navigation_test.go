@@ -9,11 +9,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 func TestSevenPageKeysDoNotEscapeInputs(t *testing.T) {
 	m := ready(&fakeBackend{})
-	for i, page := range navPages() {
+	for i, page := range prefs.StartPages() {
 		m, _ = update(m, key(string(rune('1'+i))))
 		if m.page != page {
 			t.Fatalf("shortcut %d opened %s, expected %s", i+1, m.page, page)
@@ -50,9 +51,9 @@ func TestSevenPageKeysDoNotEscapeInputs(t *testing.T) {
 			case "form":
 				value = m.input.Value()
 			case "wizard":
-				value = m.wizard.local.Value()
+				value = m.wizard.Local.Value()
 			case "connection-search":
-				value = m.connections.search.Value()
+				value = m.connections.Search.Value()
 			case "rule-search":
 				value = m.rules.Search.Value()
 			case "log-search":
@@ -156,7 +157,7 @@ func TestCompactMenuCapturesPageSearchAndDismissesBeforeBodyClick(t *testing.T) 
 		m.activate("menu")
 		m.layout()
 		m, _ = update(m, key("/"))
-		if !m.sidebarOpen || m.connections.editing || m.rules.Editing || m.logs.Editing() || !strings.HasPrefix(m.focus, "nav.") {
+		if !m.sidebarOpen || m.connections.Editing || m.rules.Editing || m.logs.Editing() || !strings.HasPrefix(m.focus, "nav.") {
 			t.Fatalf("%s search activated behind the compact menu", page)
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: 60, Y: 5, Button: tea.MouseLeft})

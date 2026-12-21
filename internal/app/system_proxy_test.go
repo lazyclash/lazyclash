@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/desktopproxy"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/proxy/sysproxy"
 )
 
 func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
@@ -48,7 +48,7 @@ func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
 }
 
 func TestSystemProxyStatusRequiresDesktopAndCoreReadback(t *testing.T) {
-	live := desktopproxy.Status{Desktop: "KDE Plasma", Available: true, Owned: true, Applied: true, Port: 18900}
+	live := sysproxy.Status{Desktop: "KDE Plasma", Available: true, Owned: true, Applied: true, Port: 18900}
 	if s := systemProxyStatus(live, 18900, nil); s.State != "on" || !s.CanDisable || s.Desktop != live.Desktop {
 		t.Fatal(s)
 	}
@@ -178,7 +178,7 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 	}
 	check("on", port)
 	port = configure()
-	live, err := desktopproxy.Inspect(ctx, a.proxyNamespace())
+	live, err := sysproxy.Inspect(ctx, a.proxyNamespace())
 	if err != nil || !live.Applied || live.Port != port {
 		t.Fatalf("port commit: %+v %v", live, err)
 	}
@@ -206,7 +206,7 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 	if err := a.Control(ctx, "stop"); err != nil {
 		t.Fatal(err)
 	}
-	live, err = desktopproxy.Inspect(ctx, a.proxyNamespace())
+	live, err = sysproxy.Inspect(ctx, a.proxyNamespace())
 	if err != nil || live.Owned || live.Applied || live.Conflict {
 		t.Fatalf("stop: %+v %v", live, err)
 	}

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestReadAppliedConfigPreservesTypedSettings(t *testing.T) {
@@ -30,7 +32,7 @@ dns: {nameserver-policy: {z: first, a: second}}
 	if !slices.Equal(got.ProxyUsers, []string{"first:new", "second:fixture"}) || got.AccessRules.LANAllowedIPs != "192.0.2.0/24" || got.AccessRules.SkipAuthPrefixes != "::1/128" {
 		t.Fatal("lost effective accounts or normalized prefixes")
 	}
-	want, err := (GeneralSettings{}).ResolveApplied(raw)
+	want, err := (GeneralSettings{}).resolveApplied(func(v any) error { return yaml.Unmarshal(raw, v) })
 	if err != nil || got.General != want {
 		t.Fatalf("general settings differ from the standalone reader: %v", err)
 	}

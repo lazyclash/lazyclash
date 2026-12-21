@@ -11,9 +11,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/termtext"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const TableMinWidth = 85
@@ -21,7 +21,7 @@ const TableMinWidth = 85
 type ListView struct {
 	Source
 	Locale i18n.Localizer
-	components.ControlState
+	widget.ControlState
 	Selected                 string
 	Detail                   *controller.Connection
 	DetailCurrent            bool
@@ -52,7 +52,7 @@ func (v ListView) Table(list []controller.Connection, width int) layout.Block {
 			marker = "▌"
 		}
 		if v.KeyboardFocus() == "connection."+RowKey(c, v.Closed) {
-			marker = components.IconFocus
+			marker = widget.IconFocus
 		}
 		row := table.Row{marker, Destination(c), strings.ToUpper(layout.Clean(c.Metadata.Network))}
 		if width >= 125 {
@@ -101,7 +101,7 @@ func (v ListView) compactRow(c controller.Connection, width int) []string {
 		surface = theme.HoverBackground
 	}
 	if v.KeyboardFocus() == id {
-		marker = components.IconFocus + " "
+		marker = widget.IconFocus + " "
 	}
 	rate := v.Source.Rate(c)
 	protocol := strings.ToUpper(layout.Clean(c.Metadata.Network))

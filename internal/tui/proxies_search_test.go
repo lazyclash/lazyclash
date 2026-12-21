@@ -12,7 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestProxiesSearchFiltersNamesAndTypesWithoutChangingExpansion(t *testing.T) {
@@ -60,7 +60,7 @@ func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	for _, value := range []string{"q", "1", "s", "t", "T", "i"} {
 		m, _ = update(m, key(value))
 	}
-	if m.page != "proxies" || m.quitting || m.menu.IsOpen() || m.wizard.open || m.probeSpinnerVisible() || backend.selections != 0 {
+	if m.page != "proxies" || m.quitting || m.menu.IsOpen() || m.wizard.Open || m.probeSpinnerVisible() || backend.selections != 0 {
 		t.Fatal("search input leaked through to page or service shortcuts")
 	}
 	if m.proxies.Search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) {
@@ -149,7 +149,7 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 			g := dashboardGeometry(m.dashboardOptions())
 			hits := m.contentTargets()
 			headingRow := func(y int) string {
-				return ansi.Cut(strings.Split(m.screen, "\n")[y], g.x, g.x+g.width)
+				return ansi.Cut(strings.Split(m.screen, "\n")[y], g.X, g.X+g.Width)
 			}
 			headingEqual := func(got, want string) bool {
 				return got == want || ansi.Strip(got) == ansi.Strip(want)
@@ -203,7 +203,7 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 			second := listSearchTarget(t, hits, "group.1")
 			m.scroll = second.Y - 1
 			m.layout()
-			if hasAction(m.targets, "proxies.sort.0") || findTarget(t, m, "group.1").Y != g.y+1 {
+			if hasAction(m.targets, "proxies.sort.0") || findTarget(t, m, "group.1").Y != g.Y+1 {
 				t.Fatal("first group controls remained over the incoming second heading")
 			}
 			m.focus = "group.0"
@@ -259,7 +259,7 @@ func TestProxiesStickyGroupClampsAfterContentShrinks(t *testing.T) {
 	m.scroll = 100000
 	o := m.dashboardOptions()
 	m.populatePageBody(&o)
-	if len(strings.Split(o.Body, "\n")) > dashboardGeometry(o).height {
+	if len(strings.Split(o.Body, "\n")) > dashboardGeometry(o).Height {
 		t.Fatal("fixture should fit after the group contents shrink")
 	}
 	m.layout()
@@ -434,8 +434,8 @@ func TestProxiesFixedTargetsMatchSearchControls(t *testing.T) {
 				t.Fatalf("%d columns query %q: fixed toolbar lacks the expected search controls: %+v", width, query, want)
 			}
 			for i := range want {
-				want[i].X += g.x
-				want[i].Y += g.y - o.BodyTopRows
+				want[i].X += g.X
+				want[i].Y += g.Y - o.BodyTopRows
 			}
 			if got := m.fixedContentTargets(); !reflect.DeepEqual(got, want) {
 				t.Fatalf("%d columns query %q: logical search targets differ from painted controls: got=%+v want=%+v", width, query, got, want)

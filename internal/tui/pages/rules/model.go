@@ -11,9 +11,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Source identifies the applied configuration and its current availability.
@@ -36,13 +36,13 @@ type Model struct {
 	Generation                uint64
 	Active, Pending, Received bool
 	Editing                   bool
-	components.MatchOptions
+	widget.MatchOptions
 	Err    error
 	Cancel context.CancelFunc
 }
 
 func New(locale i18n.Localizer) Model {
-	return Model{Search: components.NewSearchInput(locale.T("model.rule_search"), 512, theme.InputBackground)}
+	return Model{Search: widget.NewSearchInput(locale.T("model.rule_search"), 512, theme.InputBackground)}
 }
 
 type ReadResult struct {

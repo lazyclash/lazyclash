@@ -5,12 +5,12 @@ import (
 	"fmt"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/clientrelease"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/selfupdate"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/version"
 	"github.com/spf13/cobra"
 )
 
@@ -25,10 +25,10 @@ func newClientUpgradeCommand(home, name string) *cobra.Command {
 			return err
 		}
 		if cmd.Flags().Changed("check") && cmd.Flags().Changed("yes") {
-			return usageError{diagnostic.New("diagnostic.cli.upgradeFlags", "--check and --yes cannot be combined")}
+			return usageError{diag.New("diagnostic.cli.upgradeFlags", "--check and --yes cannot be combined")}
 		}
 		if !checkOnly && !yes && !interactive(cmd) {
-			return usageError{diagnostic.New("diagnostic.cli.upgradeConfirmation", "non-interactive upgrade requires --check or --yes")}
+			return usageError{diag.New("diagnostic.cli.upgradeConfirmation", "non-interactive upgrade requires --check or --yes")}
 		}
 		return nil
 	}
@@ -41,37 +41,37 @@ func newClientUpgradeCommand(home, name string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		dir, err := preferences.Directory(home, instance)
+		dir, err := prefs.Directory(home, instance)
 		if err != nil {
 			return err
 		}
-		prefs, _, err := preferences.Read(dir)
+		saved, _, err := prefs.Read(dir)
 		if err != nil {
 			return err
 		}
-		cfg, err := configuredDownload(cmd, prefs.Network, *overrides)
+		cfg, err := configuredDownload(cmd, saved.Network, *overrides)
 		if err != nil {
 			return err
 		}
-		r := app.CheckClientUpdate(cmd.Context(), buildinfo.Version, cfg)
+		r := app.CheckClientUpdate(cmd.Context(), version.Current, cfg)
 		if checkOnly {
 			return writeJSON(cmd, r)
 		}
 		locale := commandLocale(cmd)
 		tr := locale.T
 		switch r.Status {
-		case clientrelease.Current, clientrelease.Ahead:
+		case selfupdate.Current, selfupdate.Ahead:
 			return writeJSON(cmd, r)
-		case clientrelease.Newer:
+		case selfupdate.Newer:
 		default:
-			key := map[clientrelease.Status]string{clientrelease.NoStableRelease: "no_stable", clientrelease.NotComparable: "unknown", clientrelease.Malformed: "bad_response", clientrelease.RateLimited: "rate_limit", clientrelease.Unavailable: "failed"}
+			key := map[selfupdate.Status]string{selfupdate.NoStableRelease: "no_stable", selfupdate.NotComparable: "unknown", selfupdate.Malformed: "bad_response", selfupdate.RateLimited: "rate_limit", selfupdate.Unavailable: "failed"}
 			return errors.New(tr("client_update." + key[r.Status]))
 		}
 		out := cmd.ErrOrStderr()
 		fmt.Fprintf(out, "lazyclash %s → %s (%s)\n", r.CurrentVersion, r.Latest, r.Source)
 		if !r.CanInstall {
 			if r.Command != "" {
-				if r.Source == clientrelease.System {
+				if r.Source == selfupdate.System {
 					return errors.New(tr("client_update.admin") + "\n" + r.Command)
 				}
 				return errors.New(tr("client_update.managed") + "\n" + r.Command)
@@ -89,7 +89,7 @@ func newClientUpgradeCommand(home, name string) *cobra.Command {
 				return err
 			}
 			if !confirmed {
-				return diagnostic.New("diagnostic.cli.upgradeDeclined", "upgrade canceled")
+				return diag.New("diagnostic.cli.upgradeDeclined", "upgrade canceled")
 			}
 		}
 		err = app.UpgradeClient(cmd.Context(), r, cfg, func(p download.Progress) {

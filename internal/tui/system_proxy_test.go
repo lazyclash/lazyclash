@@ -12,7 +12,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type systemProxyBackend struct {
@@ -49,8 +50,8 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	}
 	m.focus = "network.systemDetails"
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.ports.open || m.ports.focus != "ports.cancel" || !slices.Equal(m.ports.controls, []string{"ports.cancel", "system.enable"}) {
-		t.Fatalf("unexpected desktop controls: %v", m.ports.controls)
+	if !m.network.Open || m.network.Focus != "ports.cancel" || !slices.Equal(m.network.Controls, []string{"ports.cancel", "system.enable"}) {
+		t.Fatalf("unexpected desktop controls: %v", m.network.Controls)
 	}
 	m.layout()
 	if screen := ansi.Strip(m.screen); !strings.Contains(screen, "KDE Plasma") ||
@@ -74,9 +75,9 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 		if want {
 			label = m.tr("dashboard.network.on")
 		}
-		doc := wizardDocument{width: 72, locale: m.locale}
+		doc := modal.Document{Width: 72, Locale: m.locale}
 		m.systemProxyDocument(&doc)
-		details := ansi.Strip(strings.Join(doc.lines, "\n"))
+		details := ansi.Strip(strings.Join(doc.Lines, "\n"))
 		if !strings.Contains(details, m.tr("system.scope")) {
 			t.Fatal("system proxy details must explain which apps use it")
 		}
@@ -115,20 +116,20 @@ func TestUninstalledCoreCanReleaseOwnedDesktopSettings(t *testing.T) {
 	m.backend, m.page, m.focus = b, "settings", "network.systemDetails"
 	m.width, m.height = 120, 32
 	m.layout()
-	card := settingspage.NetworkCard(m.navigationOptions().settingsView(), 80)
+	card := settings.NetworkCard(m.navigationOptions().settingsView(), 80)
 	if !hasAction(card.Targets, m.focus) || len(card.Targets) != 1 {
 		t.Fatalf("expected the remaining desktop receipt only: %v", card.Targets)
 	}
 	m.activate(m.focus)
 	m.layout()
-	if !m.ports.open || m.ports.focus != "ports.cancel" || !hasAction(m.targets, "system.release") ||
+	if !m.network.Open || m.network.Focus != "ports.cancel" || !hasAction(m.targets, "system.release") ||
 		!strings.Contains(ansi.Strip(m.screen), m.tr("system.keepExternal")) {
 		t.Fatal("external changes are missing their explicit release action")
 	}
-	cmd := m.portsActivate("system.release")
+	cmd := m.activateNetwork("system.release")
 	m, _ = update(m, actionCmd(t, cmd)())
-	if !slices.Equal(b.requests, []bool{false}) || m.ports.open || m.focus != "install" ||
-		len(settingspage.NetworkCard(m.navigationOptions().settingsView(), 80).Targets) != 0 {
+	if !slices.Equal(b.requests, []bool{false}) || m.network.Open || m.focus != "install" ||
+		len(settings.NetworkCard(m.navigationOptions().settingsView(), 80).Targets) != 0 {
 		t.Fatal("release did not clear the residual desktop settings entry")
 	}
 }
@@ -139,7 +140,7 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 		o.Snapshot.TerminalProxy.State = "off"
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "unavailable", CanDisable: true}
 		for _, width := range []int{16, 36, 80} {
-			if hasAction(overviewFrame(o).Card("overview.card.dashboard.overview.network", width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
+			if hasAction(overviewFrame(o).Card("overview.card.dashboard.overview.network", width).Targets, "system.toggle") || !hasAction(settings.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
 				t.Fatal("headless session must expose saved settings without a desktop switch")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = true
@@ -153,7 +154,7 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 			}
 			o.Snapshot.SystemProxy.State = "error"
 			o.Snapshot.SystemProxy.CanDisable = false
-			if hasAction(overviewFrame(o).Card("overview.card.dashboard.overview.network", width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
+			if hasAction(overviewFrame(o).Card("overview.card.dashboard.overview.network", width).Targets, "system.toggle") || !hasAction(settings.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
 				t.Fatal("failed desktop readback must leave only the settings diagnostic")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = false
@@ -187,20 +188,20 @@ func TestSystemProxyOverviewRequiresExplicitDesktopRecovery(t *testing.T) {
 			m, _ = click(m, findTarget(t, m, "network.configure"))
 			m, _ = click(m, findTarget(t, m, "network.systemDetails"))
 			m.layout()
-			if !m.ports.open || m.ports.kind != "system" || m.ports.focus != "ports.cancel" || m.busy || len(b.requests) != 0 {
+			if !m.network.Open || m.network.Kind != "system" || m.network.Focus != "ports.cancel" || m.busy || len(b.requests) != 0 {
 				t.Fatal("click must only open details, focused on Close")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.ports.open || m.focus != "network.systemDetails" || m.busy {
+			if m.network.Open || m.focus != "network.systemDetails" || m.busy {
 				t.Fatal("Escape did not return to desktop details in settings")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
 			m.layout()
-			if !m.ports.open || m.busy || len(b.requests) != 0 {
+			if !m.network.Open || m.busy || len(b.requests) != 0 {
 				t.Fatal("keyboard entry must also only open details")
 			}
 			for _, id := range []string{"system.enable", "system.disable", "system.release", "system.cleanup"} {
-				if id != tc.action && (hasAction(m.targets, id) || m.portsActivate(id) != nil) {
+				if id != tc.action && (hasAction(m.targets, id) || m.activateNetwork(id) != nil) {
 					t.Fatalf("unexpected desktop action %s", id)
 				}
 			}
@@ -210,14 +211,14 @@ func TestSystemProxyOverviewRequiresExplicitDesktopRecovery(t *testing.T) {
 			if tc.action == "system.cleanup" {
 				// A refreshed observation must invalidate the old cleanup button.
 				m.snapshot.SystemProxy.State = "on"
-				if m.portsActivate(tc.action) != nil || !m.ports.open || m.busy {
+				if m.activateNetwork(tc.action) != nil || !m.network.Open || m.busy {
 					t.Fatal("a stale cleanup request could restore desktop settings")
 				}
 				m.snapshot.SystemProxy.State = tc.state
 			}
 			m, cmd := click(m, findTarget(t, m, tc.action))
 			m, _ = update(m, actionCmd(t, cmd)())
-			if !slices.Equal(b.requests, []bool{false}) || m.ports.open || m.focus != "network.systemDetails" {
+			if !slices.Equal(b.requests, []bool{false}) || m.network.Open || m.focus != "network.systemDetails" {
 				t.Fatalf("recovery requested %v, focus %q", b.requests, m.focus)
 			}
 		})

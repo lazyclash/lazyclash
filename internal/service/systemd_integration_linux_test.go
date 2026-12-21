@@ -18,7 +18,7 @@ func TestSystemdManagerIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	s, err := New(fmt.Sprintf("lazyclash-property-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	s, err := NewSystemd(fmt.Sprintf("lazyclash-property-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	s, err := New(fmt.Sprintf("lazyclash-uptime-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	s, err := NewSystemd(fmt.Sprintf("lazyclash-uptime-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	// A completely new adapter has no TUI or service-manager memory to reuse.
-	reopened, err := New(s.Name)
+	reopened, err := NewSystemd(s.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestNewIgnoresRelativeXDGConfigWithoutRegisteringService(t *testing.T) {
 	custom := filepath.Join(home, "config-custom")
 	for value, want := range map[string]string{"": filepath.Join(home, ".config"), "../relative": filepath.Join(home, ".config"), custom: custom} {
 		t.Setenv("XDG_CONFIG_HOME", value)
-		got, err := New("lazyclash-synthetic-path-test")
+		got, err := NewSystemd("lazyclash-synthetic-path-test")
 		if err != nil || got.UnitDir != filepath.Join(want, "systemd", "user") {
 			t.Fatalf("XDG_CONFIG_HOME=%q: systemd=%+v, %v", value, got, err)
 		}

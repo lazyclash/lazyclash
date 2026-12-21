@@ -16,12 +16,12 @@ func TestConnectionDetailOverlayKeepsListInPlaceAndOwnsInput(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m.width, m.height = 160, 30
 	m.colorProfile = colorprofile.TrueColor
-	m.connections.search.SetValue("host-")
+	m.connections.Search.SetValue("host-")
 	for i := range 60 {
 		c := fixtureConnection(fmt.Sprintf("id-%02d", i), fmt.Sprintf("host-%02d.example", i), i)
 		m.runtime.snapshot.Connections.Connections = append(m.runtime.snapshot.Connections.Connections, c)
 	}
-	m.connections.selected, m.focus = "id-12", "connection.id-12"
+	m.connections.Selected, m.focus = "id-12", "connection.id-12"
 	m.reconcileConnections()
 	m.revealConnection()
 	m.layout()
@@ -31,7 +31,7 @@ func TestConnectionDetailOverlayKeepsListInPlaceAndOwnsInput(t *testing.T) {
 		t.Fatal("fixture should open the inspector from a scrolled list")
 	}
 	m, _ = click(m, row)
-	box := m.connections.detailBounds
+	box := m.connections.DetailBounds
 	if m.dashboardOptions().Dim || box.X < m.width/2 || box.Y+box.H != m.height-2 {
 		t.Fatalf("wide inspector should float above an undimmed list at the lower right: %+v", box)
 	}
@@ -54,11 +54,11 @@ func TestConnectionDetailOverlayKeepsListInPlaceAndOwnsInput(t *testing.T) {
 		m, _ = update(m, msg)
 	}
 	m, _ = update(m, tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: 0, Y: 0})
-	if m.focus != "conn.back" || m.connections.detail == nil || m.connections.closedView || m.connections.capture.Paused() || m.keyHints.generation != 0 || m.scroll != scroll || m.connections.editing || m.connections.search.Value() != "host-" {
+	if m.focus != "conn.back" || m.connections.Detail == nil || m.connections.ClosedView || m.connections.Capture.Paused() || m.keyHints.generation != 0 || m.scroll != scroll || m.connections.Editing || m.connections.Search.Value() != "host-" {
 		t.Fatal("detail window leaked a shortcut, paste or wheel to the list")
 	}
 	m, _ = update(m, tea.MouseClickMsg{Button: tea.MouseLeft, X: 0, Y: 0})
-	if m.connections.detail != nil || m.page != "connections" || m.focus != "connection.id-12" || m.scroll != scroll || m.connections.search.Value() != "host-" {
+	if m.connections.Detail != nil || m.page != "connections" || m.focus != "connection.id-12" || m.scroll != scroll || m.connections.Search.Value() != "host-" {
 		t.Fatal("clicking outside did not dismiss the window and restore the selected row")
 	}
 }
@@ -66,16 +66,16 @@ func TestConnectionDetailOverlayKeepsListInPlaceAndOwnsInput(t *testing.T) {
 func TestConnectionDetailDoesNotHighlightAnotherLiveConnection(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m, _ = update(m, special(tea.KeyEnter))
-	first := *m.connections.detail
+	first := *m.connections.Detail
 	other := fixtureConnection("other", "other.example", 2)
 	reused := fixtureConnection(first.ID, "replacement.example", 3)
-	m.connections.selected = other.ID
+	m.connections.Selected = other.ID
 	if !m.connectionListView().RowSelected(first) || m.connectionListView().RowSelected(other) || m.connectionListView().RowSelected(reused) {
 		t.Fatal("only the inspected connection lifetime should be highlighted behind the inspector")
 	}
 	at := m.runtime.snapshot.ObservedAt
-	m.connections.capture.Observe(m.runtime.snapshot, at, "original")
-	m.connections.capture.Observe(m.runtime.snapshot, at, "replacement")
+	m.connections.Capture.Observe(m.runtime.snapshot, at, "original")
+	m.connections.Capture.Observe(m.runtime.snapshot, at, "replacement")
 	if m.connectionListView().RowSelected(first) {
 		t.Fatal("a replacement core's row must not be highlighted behind the old inspector")
 	}
@@ -89,13 +89,13 @@ func TestConnectionDetailNarrowViewportScrollsAndReflows(t *testing.T) {
 			m.runtime.snapshot.Connections.Connections[0].Metadata.ProcessPath = strings.Repeat("/组件-long", 15) + "/tail"
 			m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 			m, _ = update(m, special(tea.KeyEnter))
-			box := m.connections.detailBounds
-			v := m.connections.detailViewport
+			box := m.connections.DetailBounds
+			v := m.connections.DetailViewport
 			if v == nil || !v.AtTop() || v.AtBottom() || box.X != (m.width-box.W)/2 || box.Y != (m.height-box.H)/2 {
 				t.Fatal("narrow inspector did not open a centered scrollable viewport")
 			}
-			lines := strings.Join(m.connectionDetailLines(v.Width(), true), "\n")
-			for _, field := range []string{"connections.network_inbound", "connections.resolved_ip", "connections.process_path"} {
+			lines := strings.Join(m.connectionInspector(true).Lines(v.Width()), "\n")
+			for _, field := range []string{"connections.network_inbound", "connections.resolved_ip", "connections.process_path", "connections.id"} {
 				if !strings.Contains(ansi.Strip(lines), m.tr(field)) {
 					t.Fatalf("narrow view truncated the %s label", field)
 				}
@@ -117,7 +117,7 @@ func TestConnectionDetailNarrowViewportScrollsAndReflows(t *testing.T) {
 			assertCanvas(t, m.screen, m.width, m.height)
 			assertRegions(t, m.targets, m.width, m.height)
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.connections.detail != nil || m.focus != "connection.first" || m.scroll != scroll {
+			if m.connections.Detail != nil || m.focus != "connection.first" || m.scroll != scroll {
 				t.Fatal("resizing or closing the detail changed list selection or scroll")
 			}
 		})
@@ -135,7 +135,7 @@ func TestConnectionDetailOnlyOffersVisibleFreshActivation(t *testing.T) {
 			}
 			for _, key := range []rune{tea.KeyEnter, tea.KeySpace} {
 				m, _ = update(m, tea.KeyPressMsg{Code: key, IsRepeat: true})
-				if m.busy || m.focus != "conn.close" || len(m.connections.closeRequests) != 0 {
+				if m.busy || m.focus != "conn.close" || len(m.connections.Pending) != 0 {
 					t.Fatal("a held key changed the live connection")
 				}
 			}

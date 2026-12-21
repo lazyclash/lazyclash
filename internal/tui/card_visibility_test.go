@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -126,9 +127,9 @@ func TestClippedProfileContextMenuCannotBypassNotice(t *testing.T) {
 			const id = "profile.1"
 			card := findTarget(t, m, id)
 			publishNotice(&m, "profile.refresh", "error", "Subscription update failed")
-			closeID := coveringNotice(m.notification.overlays, id)
+			closeID := notice.Covering(m.notification.Overlays, id)
 			x, y := card.X+1, card.Y+card.H-1
-			if card.PointerOnly != tc.clipped || closeID == "" || m.notification.covers(x, y) || strings.Contains(ansi.Strip(m.screen), "Home") {
+			if card.PointerOnly != tc.clipped || closeID == "" || m.notification.Covers(x, y) || strings.Contains(ansi.Strip(m.screen), "Home") {
 				t.Fatal("expected a hidden title with an uncovered cell beside the notification")
 			}
 			m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})

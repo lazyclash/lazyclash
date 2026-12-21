@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -219,7 +219,7 @@ func TestEngineValidationErrorReportsOnlyTheCategoryAndEntry(t *testing.T) {
 		{`level=info msg="proxy 3: ` + private + "\"\n" + `level=error msg="unrecognized ` + private, "validation", 0},
 	} {
 		err := engineValidationError(tc.line)
-		var d *diagnostic.Error
+		var d *diag.Error
 		if !errors.As(err, &d) || d.Code != "diagnostic.config."+tc.code || strings.Contains(err.Error(), "private") {
 			t.Fatalf("unexpected diagnostic for %s: %v", tc.code, err)
 		}

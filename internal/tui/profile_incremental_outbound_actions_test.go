@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalOutboundRowsShareSearchAndRowActions(t *testing.T) {
@@ -19,7 +21,7 @@ func TestIncrementalOutboundRowsShareSearchAndRowActions(t *testing.T) {
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", page))
 			c := &m.profileDialogs.customization
-			row := findTarget(t, m, customizationAction(0))
+			row := findTarget(t, m, overrides.RowID(0))
 			line := strings.Split(ansi.Strip(m.View().Content), "\n")[row.Y]
 			if !strings.Contains(line, c.Outbounds()[0].Name) || strings.Contains(line, "⋯") || !strings.Contains(line, "×") {
 				t.Fatalf("expected an outbound row with Delete and no actions menu, got %q", line)
@@ -38,7 +40,7 @@ func TestIncrementalOutboundRowsShareSearchAndRowActions(t *testing.T) {
 			findTarget(t, m, incrementalFilterRegex)
 			m, _ = update(m, special(tea.KeyEnter))
 			m, _ = update(m, special(tea.KeyTab))
-			if focus := m.profileDialogs.customization.Page.Focus; focus != incrementalOutboundActionID("remove", 0) {
+			if focus := m.profileDialogs.customization.Page.Focus; focus != overrides.OutboundActions.ID("remove", 0) {
 				t.Fatalf("Tab should focus Delete directly, got %q", focus)
 			}
 			m, cmd := update(m, special(tea.KeyEnter))
@@ -47,7 +49,7 @@ func TestIncrementalOutboundRowsShareSearchAndRowActions(t *testing.T) {
 			if r := c.Outbounds()[0]; !r.Removed || r.Name != original || !c.Dirty {
 				t.Fatalf("existing row should remain in place after removal, got %q removed=%t dirty=%t", r.Name, r.Removed, c.Dirty)
 			}
-			m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("restore", 0)))
+			m, cmd = click(m, findTarget(t, m, overrides.OutboundActions.ID("restore", 0)))
 			m = acceptCustomizationFixture(t, m, cmd)
 			c = &m.profileDialogs.customization
 			if r := c.Outbounds()[0]; r.Removed || r.Name != original || c.Dirty || backend.saveCount != 0 {
@@ -61,16 +63,16 @@ func TestIncrementalOutboundRestoreKeepsOriginalGroup(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "groups"))
-	m, cmd := click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
+	m, cmd := click(m, findTarget(t, m, overrides.OutboundActions.ID("remove", 0)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
 	if len(c.Draft.View.Groups) != 0 || c.Outbounds()[0].Name != "choice" || !c.Outbounds()[0].Removed {
 		t.Fatal("removed group must keep its source position in the editor only")
 	}
-	m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("restore", 0)))
+	m, cmd = click(m, findTarget(t, m, overrides.OutboundActions.ID("restore", 0)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c = &m.profileDialogs.customization
-	if c.Dirty || len(c.Draft.View.Groups) != 1 || !slices.Equal(outboundNames(c.Draft.View.Groups[0].Fields["proxies"]), []string{"first", "second"}) {
+	if c.Dirty || len(c.Draft.View.Groups) != 1 || !slices.Equal(overrides.OutboundNames(c.Draft.View.Groups[0].Fields["proxies"]), []string{"first", "second"}) {
 		t.Fatal("restoring a group must retain the original membership")
 	}
 }
@@ -83,14 +85,14 @@ func TestIncrementalCustomNodeRelocatesByNameAndIsRemovedWithoutTombstone(t *tes
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, incrementalPrepend))
 	m = acceptCustomizationFixture(t, m, cmd)
-	m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("relocate", 0)))
+	m, cmd = click(m, findTarget(t, m, overrides.OutboundActions.ID("relocate", 0)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
 	i := c.Page.Selected
 	if i != len(c.Outbounds())-1 || c.Outbounds()[i].Name != "mine" || c.Outbounds()[i].Prepend || !strings.Contains(m.View().Content, "⤒") {
 		t.Fatal("moving between positions should keep selection on the same node")
 	}
-	m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", i)))
+	m, cmd = click(m, findTarget(t, m, overrides.OutboundActions.ID("remove", i)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c = &m.profileDialogs.customization
 	if len(c.Outbounds()) != 2 || c.Dirty || backend.saveCount != 0 {
@@ -112,7 +114,7 @@ func TestVisualNewGroupStillUsesTheMemberPicker(t *testing.T) {
 	m, cmd = click(m, findTarget(t, m, incrementalPrepend))
 	m = acceptCustomizationFixture(t, m, cmd)
 	row := m.profileDialogs.customization.Outbounds()[0]
-	if row.Name != "New visual group" || !row.Prepend || !slices.Equal(outboundNames(row.Fields["proxies"]), []string{"second"}) {
+	if row.Name != "New visual group" || !row.Prepend || !slices.Equal(overrides.OutboundNames(row.Fields["proxies"]), []string{"second"}) {
 		t.Fatalf("member picker did not populate the new group: %+v", row)
 	}
 	m, cmd = click(m, findTarget(t, m, customSave))

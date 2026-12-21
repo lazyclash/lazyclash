@@ -1,9 +1,9 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const settingsSectionsID = "settings.sections"
@@ -20,27 +20,27 @@ func (m *Model) settingsPageHeader() pageHeader {
 		if section == "settings.network" {
 			id = "network.returnOverview"
 		}
-		header.actions = append(header.actions, headerAction{id, m.tr("dashboard.website.back"), m.icons().Glyph(components.IconReturn), enabled})
+		header.actions = append(header.actions, headerAction{id, m.tr("dashboard.website.back"), m.icons().Glyph(widget.IconReturn), enabled})
 	}
-	if dashboardBodyWidth(m.dashboardOptions()) >= settingspage.ColumnsMinWidth {
+	if dashboardBodyWidth(m.dashboardOptions()) >= settings.ColumnsMinWidth {
 		return header
 	}
 	label := m.tr(settingsSectionsID)
-	arrow := " " + m.icons().SelectGlyph(components.SelectIcon(m.menu.SelectOpen(settingsSectionsID)))
+	arrow := " " + m.icons().SelectGlyph(widget.SelectIcon(m.menu.SelectOpen(settingsSectionsID)))
 	header.actions = append(header.actions, headerAction{settingsSectionsID, "/ " + label + arrow, "/ " + label, enabled})
 	return header
 }
 
-func (m *Model) settingsSectionLinks() []settingspage.SectionLink {
+func (m *Model) settingsSectionLinks() []settings.SectionLink {
 	o := m.navigationOptions()
 	return o.settingsView().SectionLinks(dashboardBodyWidth(o))
 }
 
-func (m *Model) settingsSectionSelect() components.Select {
-	var selectSection components.Select
+func (m *Model) settingsSectionSelect() widget.Select {
+	var selectSection widget.Select
 	for _, link := range m.settingsSectionLinks() {
 		id := link.Bounds.ID
-		selectSection.Items = append(selectSection.Items, components.MenuItem{ID: id, Label: m.tr(id)})
+		selectSection.Items = append(selectSection.Items, widget.MenuItem{ID: id, Label: m.tr(id)})
 		if link.Focused.ID != "" {
 			selectSection.Value = id
 		}
@@ -66,7 +66,7 @@ func (m *Model) settingsSectionsAnchor(targets []layout.Region) layout.Region {
 	// The keyboard shortcut also works without a visible header button.
 	// Position the popup at the right edge without adding a Tab or mouse target.
 	g := dashboardGeometry(m.dashboardOptions())
-	return layout.Region{ID: settingsSectionsID, X: g.headerX + g.headerWidth - 1, Y: g.headerY, W: 1, H: 1, SelectRight: true}
+	return layout.Region{ID: settingsSectionsID, X: g.HeaderX + g.HeaderWidth - 1, Y: g.HeaderY, W: 1, H: 1, SelectRight: true}
 }
 
 func (m *Model) jumpToSettingsSection(section string) {
@@ -81,11 +81,30 @@ func (m *Model) jumpToSettingsSection(section string) {
 	}
 }
 
-func (m *Model) revealSettingsLink(link settingspage.SectionLink) {
+func (m *Model) revealSettingsLink(link settings.SectionLink) {
 	if link.Focused.ID == link.First.ID || m.settings.Shortcut == link.Bounds.ID && link.Focused.ID == "install" {
 		card := link.Bounds
-		card.H = min(card.H, max(1, dashboardGeometry(m.dashboardOptions()).height))
+		card.H = min(card.H, max(1, dashboardGeometry(m.dashboardOptions()).Height))
 		m.revealBodyTarget(card)
 	}
 	m.revealBodyTarget(link.Focused)
+}
+
+func (m *Model) openOverviewSettings(section, target string) {
+	m.browsePage("settings")
+	m.settings.Shortcut = section
+	m.settings.PointerFocus = false
+	m.focus = target
+
+	m.revealSettingsFocus()
+}
+
+func (m *Model) revealSettingsFocus() {
+	for _, link := range m.settingsSectionLinks() {
+		if link.Focused.ID == "" {
+			continue
+		}
+		m.revealSettingsLink(link)
+		return
+	}
 }

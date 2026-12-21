@@ -20,26 +20,26 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 		input.Focus()
 		input.CursorEnd()
 	}
-	if m.ports.open {
-		input := m.ports.field(field)
+	if m.network.Open {
+		input := m.network.Field(field)
 		if input == nil {
 			return false, nil
 		}
-		if m.busy || m.quitting || m.ports.step != "edit" {
+		if m.busy || m.quitting || m.network.Step != "edit" {
 			return true, nil
 		}
-		m.ports.focus = field
+		m.network.Focus = field
 		prepare(input)
-		return true, m.updatePortsInput(clearKey)
+		return true, m.updateNetworkInput(clearKey)
 	}
-	if m.wizard.open || m.wizard.networkOpen {
-		if (m.wizard.networkOpen && field != "prefix" && field != "proxy-url") || (!m.wizard.networkOpen && field != "local" && field != "version-input") {
+	if m.wizard.Open || m.downloads.Open {
+		if (m.downloads.Open && field != "prefix" && field != "proxy-url") || (!m.downloads.Open && field != "local" && field != "version-input") {
 			return false, nil
 		}
 		if m.busy && m.job != "network" || m.quitting {
 			return true, nil
 		}
-		m.wizard.focus, m.wizard.reveal = field, true
+		m.wizard.Focus, m.wizard.Reveal = field, true
 		if input := m.wizardInput(); input != nil {
 			prepare(input)
 			return true, m.updateWizardInput(clearKey)
@@ -79,7 +79,7 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 			return true, nil
 		}
 		m.inputFocus = field
-		m.paths.reset()
+		m.paths.Reset()
 		prepare(&m.input)
 		return true, m.formKey(clearKey)
 	}
@@ -88,7 +88,7 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 			return true, nil
 		}
 		m.focus = field
-		m.wizard.focus = strings.TrimPrefix(field, "setup.")
+		m.wizard.Focus = strings.TrimPrefix(field, "setup.")
 		if input := m.wizardInput(); input != nil {
 			prepare(input)
 			return true, m.updateInlineInput(clearKey)

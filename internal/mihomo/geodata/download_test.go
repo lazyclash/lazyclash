@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 )
 
 func TestDownloadDefaultGeoVerifiesBeforePublishing(t *testing.T) {
@@ -23,10 +23,10 @@ func TestDownloadDefaultGeoVerifiesBeforePublishing(t *testing.T) {
 		kind, asset, local string
 		data               []byte
 	}{
-		{"mmdb", "geoip.metadb", "geoip.metadb", testfixture.CountryMMDB()},
-		{"geosite", "geosite.dat", "GeoSite.dat", testfixture.GeoSite()},
-		{"geoip", "geoip.dat", "GeoIP.dat", testfixture.GeoIP()},
-		{"asn", "GeoLite2-ASN.mmdb", "ASN.mmdb", testfixture.ASNMMDB()},
+		{"mmdb", "geoip.metadb", "geoip.metadb", geotest.CountryMMDB()},
+		{"geosite", "geosite.dat", "GeoSite.dat", geotest.GeoSite()},
+		{"geoip", "geoip.dat", "GeoIP.dat", geotest.GeoIP()},
+		{"asn", "GeoLite2-ASN.mmdb", "ASN.mmdb", geotest.ASNMMDB()},
 	} {
 		t.Run(fixture.kind, func(t *testing.T) {
 			var requests []string
@@ -69,7 +69,7 @@ func TestDownloadDefaultGeoVerifiesBeforePublishing(t *testing.T) {
 }
 
 func TestDownloadDefaultGeoFailureKeepsDestination(t *testing.T) {
-	valid := testfixture.GeoSite()
+	valid := geotest.GeoSite()
 	for _, tc := range []struct {
 		name   string
 		sum    string
@@ -131,16 +131,16 @@ func TestValidateDefaultGeoRejectsWrongFamilyAndCorruption(t *testing.T) {
 		kind string
 		raw  []byte
 	}{
-		{"geosite", testfixture.GeoIP()},
-		{"geosite", append(testfixture.GeoSite(), 0x0a, 0x80)},
-		{"geosite", bytes.ReplaceAll(testfixture.GeoSite(), []byte("CN"), []byte("US"))},
-		{"geoip", testfixture.GeoSite()},
-		{"geoip", append(testfixture.GeoIP(), 0x0a, 0x80)},
-		{"geoip", bytes.ReplaceAll(testfixture.GeoIP(), []byte("CN"), []byte("US"))},
-		{"geoip", bytes.ReplaceAll(testfixture.GeoIP(), []byte{0x10, 8}, []byte{0x10, 33})},
-		{"asn", testfixture.CountryMMDB()},
-		{"asn", testfixture.GeoIP()},
-		{"mmdb", testfixture.ASNMMDB()},
+		{"geosite", geotest.GeoIP()},
+		{"geosite", append(geotest.GeoSite(), 0x0a, 0x80)},
+		{"geosite", bytes.ReplaceAll(geotest.GeoSite(), []byte("CN"), []byte("US"))},
+		{"geoip", geotest.GeoSite()},
+		{"geoip", append(geotest.GeoIP(), 0x0a, 0x80)},
+		{"geoip", bytes.ReplaceAll(geotest.GeoIP(), []byte("CN"), []byte("US"))},
+		{"geoip", bytes.ReplaceAll(geotest.GeoIP(), []byte{0x10, 8}, []byte{0x10, 33})},
+		{"asn", geotest.CountryMMDB()},
+		{"asn", geotest.GeoIP()},
+		{"mmdb", geotest.ASNMMDB()},
 	} {
 		path := filepath.Join(t.TempDir(), "db")
 		if err := os.WriteFile(path, tc.raw, 0600); err != nil {
@@ -184,7 +184,7 @@ func TestGeoMMDBUsesMihomoRecordTypes(t *testing.T) {
 			if len(tc.dbType) >= 29 {
 				typ = []byte{0x5d, byte(len(tc.dbType) - 29)}
 			}
-			raw := bytes.Replace(testfixture.CountryMMDB(), []byte("\x42cn"), []byte(tc.record), 1)
+			raw := bytes.Replace(geotest.CountryMMDB(), []byte("\x42cn"), []byte(tc.record), 1)
 			raw = bytes.Replace(raw, []byte("\x4bMeta-geoip0"), append(typ, tc.dbType...), 1)
 			if got := ValidMMDB(t.Context(), tc.kind, raw); got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // Rule is one entry in Mihomo's effective matching order. Index is the core's
@@ -39,7 +39,7 @@ func (c Client) Rules(ctx context.Context) ([]Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	invalid := diagnostic.New("diagnostic.api.rulesResponse", "invalid Mihomo rules response")
+	invalid := diag.New("diagnostic.api.rulesResponse", "invalid Mihomo rules response")
 	var response struct {
 		Rules json.RawMessage `json:"rules"`
 	}

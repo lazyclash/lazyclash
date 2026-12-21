@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.T) {
@@ -22,9 +22,9 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 	cfg := download.Config{Method: download.MethodAccelerated, Prefix: "https://mirror.example"}
 	successful := []string{"GeoSite.dat", "GeoIP.dat", "ASN.mmdb"}
 	data := map[string][]byte{
-		"geosite": testfixture.GeoSite(),
-		"geoip":   testfixture.GeoIP(),
-		"asn":     testfixture.ASNMMDB(),
+		"geosite": geotest.GeoSite(),
+		"geoip":   geotest.GeoIP(),
+		"asn":     geotest.ASNMMDB(),
 	}
 	var calls atomic.Int32
 	started := make(chan struct{})
@@ -104,7 +104,7 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 		if kind != "mmdb" {
 			return errors.New("already-installed GEO file requested")
 		}
-		return os.WriteFile(target, testfixture.CountryMMDB(), 0600)
+		return os.WriteFile(target, geotest.CountryMMDB(), 0600)
 	}
 	events := map[string][]download.FileStatus{}
 	retry, err := a.PrepareDefaultGeo(t.Context(), cfg, func(p download.Progress) {
@@ -136,7 +136,7 @@ func TestPrepareDefaultGeoCancellationKeepsCompletedAsset(t *testing.T) {
 	completed := make(chan struct{})
 	a.DownloadGeo = func(ctx context.Context, kind, target string, _ download.Config, _ func(download.Progress)) error {
 		if kind == "mmdb" {
-			err := os.WriteFile(target, testfixture.CountryMMDB(), 0600)
+			err := os.WriteFile(target, geotest.CountryMMDB(), 0600)
 			close(completed)
 			return err
 		}
@@ -149,7 +149,7 @@ func TestPrepareDefaultGeoCancellationKeepsCompletedAsset(t *testing.T) {
 		t.Fatalf("outcome=%+v, err=%v", prepared, err)
 	}
 	_, _, live := a.paths()
-	if !bytes.Equal(read(t, filepath.Join(live, "geoip.metadb")), testfixture.CountryMMDB()) || svc.active || len(svc.actions) != 0 {
+	if !bytes.Equal(read(t, filepath.Join(live, "geoip.metadb")), geotest.CountryMMDB()) || svc.active || len(svc.actions) != 0 {
 		t.Fatal("completed file or stopped service intent lost")
 	}
 	assertMissing(t, filepath.Join(live, "GeoSite.dat"))
@@ -168,10 +168,10 @@ func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 	}
 	_, _, live := a.paths()
 	write(t, filepath.Join(live, "Country.mmdb"), []byte("bad preferred alias"))
-	write(t, filepath.Join(live, "geoip.metadb"), testfixture.CountryMMDB())
+	write(t, filepath.Join(live, "geoip.metadb"), geotest.CountryMMDB())
 	write(t, filepath.Join(live, "GeoSite.dat"), []byte("custom site data"))
 	write(t, filepath.Join(live, "GeoIP.dat"), []byte("custom IP data"))
-	write(t, filepath.Join(live, "ASN.mmdb"), testfixture.ASNMMDB())
+	write(t, filepath.Join(live, "ASN.mmdb"), geotest.ASNMMDB())
 	var calls atomic.Int32
 	a.DownloadGeo = func(context.Context, string, string, download.Config, func(download.Progress)) error {
 		calls.Add(1)
@@ -184,7 +184,7 @@ func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 	assertMissing(t, filepath.Join(live, "Country.mmdb"))
 	if string(read(t, filepath.Join(live, "GeoSite.dat"))) != "custom site data" ||
 		string(read(t, filepath.Join(live, "GeoIP.dat"))) != "custom IP data" ||
-		!bytes.Equal(read(t, filepath.Join(live, "ASN.mmdb")), testfixture.ASNMMDB()) {
+		!bytes.Equal(read(t, filepath.Join(live, "ASN.mmdb")), geotest.ASNMMDB()) {
 		t.Fatal("custom GEO data replaced")
 	}
 	svc.active = true
@@ -198,9 +198,9 @@ func TestPrepareDefaultGeoRechecksServiceAfterDownloads(t *testing.T) {
 	a, svc := installedApp(t)
 	a.DownloadGeo = func(ctx context.Context, kind, target string, _ download.Config, _ func(download.Progress)) error {
 		if kind == "mmdb" {
-			return os.WriteFile(target, testfixture.CountryMMDB(), 0600)
+			return os.WriteFile(target, geotest.CountryMMDB(), 0600)
 		}
-		return os.WriteFile(target, testfixture.GeoSite(), 0600)
+		return os.WriteFile(target, geotest.GeoSite(), 0600)
 	}
 	events := map[string][]download.FileStatus{}
 	result, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, func(p download.Progress) {

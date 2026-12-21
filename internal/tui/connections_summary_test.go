@@ -22,7 +22,7 @@ func totalsFixture(t *testing.T, language string) Model {
 	m.runtime.snapshot.Connections.Memory = 7 << 20
 	m.runtime.snapshot.Traffic.DownTotal = 91 << 20
 	m.runtime.snapshot.Traffic.UpTotal = 93 << 20
-	m.notification.items = nil
+	m.notification.Items = nil
 	m.layout()
 	return m
 }
@@ -42,12 +42,12 @@ func TestConnectionsHeaderTotalsUseResponseAndExcludeMemory(t *testing.T) {
 				t.Fatal("connection totals are missing from the page header")
 			}
 			before := m.connectionTotals(false)
-			m.connections.search.SetValue("one.example.invalid")
+			m.connections.Search.SetValue("one.example.invalid")
 			m.connectionActivate("conn.closed")
 			if m.connectionTotals(false) != before {
 				t.Fatal("search or archive selection changed core-wide cumulative totals")
 			}
-			bar := m.connectionsToolbar(160, m.connectionToolbarRows(160))
+			bar := m.connectionView().Toolbar(160, m.connectionView().ToolbarRows(160))
 			body := ansi.Strip(strings.Join(bar.Lines, "\n"))
 			if strings.Contains(body, m.tr("connections.summary_download")) || strings.Contains(body, m.tr("connections.summary_upload")) || strings.Contains(body, "7.0 MiB") {
 				t.Fatal("old summary metrics remain in the list toolbar")
@@ -79,7 +79,7 @@ func TestConnectionsHeaderTotalsDistinguishUnavailableAndEmpty(t *testing.T) {
 						t.Fatalf("empty active array discarded cumulative totals: %q", value)
 					}
 				} else if state == "zero" {
-					if strings.Count(value, "0 B") != 2 || !strings.Contains(ansi.Strip(strings.Join(m.connectionViewControl().Layout(80).Lines, "\n")), m.tr("connections.tab_active")+" 0") {
+					if strings.Count(value, "0 B") != 2 || !strings.Contains(ansi.Strip(strings.Join(m.connectionView().Tabs().Layout(80).Lines, "\n")), m.tr("connections.tab_active")+" 0") {
 						t.Fatalf("measured zero count or totals were hidden: %q", value)
 					}
 				} else if strings.Count(value, "--") != 2 || strings.Contains(value, "0 B") {
@@ -98,7 +98,7 @@ func TestConnectionsHeaderTotalsFreezeWithPauseAndResume(t *testing.T) {
 	fresh.ObservedAt = time.Now()
 	fresh.Connections = &controller.ConnectionSnapshot{DownloadTotal: 13 << 20, UploadTotal: 15 << 20, Connections: []controller.Connection{fixtureConnection("new", "new.example.invalid", 20)}}
 	m = acceptConnectionsSample(m, fresh)
-	if !m.connections.capture.Paused() || m.connectionTotals(false) != before {
+	if !m.connections.Capture.Paused() || m.connectionTotals(false) != before {
 		t.Fatal("live connection updates changed paused header totals")
 	}
 	m, _ = update(m, key("p"))
@@ -124,7 +124,7 @@ func TestConnectionsHeaderTotalsAndTabsRemainBoundedAcrossSizes(t *testing.T) {
 				}
 				if size[0] == 160 {
 					g := dashboardGeometry(m.dashboardOptions())
-					header := ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.y], "\n"))
+					header := ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.Y], "\n"))
 					if !strings.Contains(header, "3.0 MiB") || !strings.Contains(header, "5.0 MiB") {
 						t.Fatal("wide header did not render both cumulative totals above the list")
 					}

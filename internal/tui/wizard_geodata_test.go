@@ -5,8 +5,9 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -22,7 +23,7 @@ func TestInstallResultShowsCommittedCoreAfterPartialGeoCancellation(t *testing.T
 		m.handleWizardResult(wizardMsg{kind: "install", result: result})
 		modal, _, _ := m.wizardDocument(120)
 		inline, _ := m.inlineInstallBody(120)
-		for _, output := range []string{m.message, strings.Join(modal.lines, "\n")} {
+		for _, output := range []string{m.message, strings.Join(modal.Lines, "\n")} {
 			plain := ansi.Strip(output)
 			if !strings.Contains(plain, "GeoSite.dat") || !strings.Contains(plain, m.tr("geo.preparation.cancelled")) {
 				t.Fatalf("%s omitted the partial result: %s", lang, plain)
@@ -34,7 +35,7 @@ func TestInstallResultShowsCommittedCoreAfterPartialGeoCancellation(t *testing.T
 				t.Fatalf("%s omitted %q from the inline result: %s", lang, want, screen)
 			}
 		}
-		if m.wizard.err != "" || m.wizard.focus != "done" {
+		if m.wizard.Problem != "" || m.wizard.Focus != "done" {
 			t.Fatal("optional preparation sent an installed core to the installation retry flow")
 		}
 	}
@@ -42,7 +43,7 @@ func TestInstallResultShowsCommittedCoreAfterPartialGeoCancellation(t *testing.T
 
 func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 	files := app.DefaultGeoFiles()
-	changed := diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
+	changed := diag.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 	for _, tc := range []struct {
 		name     string
 		geo      app.GeoPreparation
@@ -72,7 +73,7 @@ func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 			if complete := tc.ready == len(files); hasAction(targets, "setup.geo-details") != complete {
 				t.Fatalf("unexpected GeoData disclosure for %s", tc.name)
 			} else if complete {
-				m.wizard.details = true
+				m.wizard.Details = true
 				body, _ = m.inlineInstallBody(124)
 				screen = ansi.Strip(body)
 			}

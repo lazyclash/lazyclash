@@ -1,6 +1,6 @@
 package tui
 
-import "github.com/nelvko/lazyclash/internal/tui/components"
+import "github.com/nelvko/lazyclash/internal/tui/widget"
 
 func searchClearID(id string) string {
 	switch id {
@@ -23,6 +23,6 @@ func (m *Model) filterToolbarRows(width int) int {
 	return m.ruleFrame(width, 0, 0).ToolbarRows(width)
 }
 
-func (m *Model) searchControls() components.ControlState {
-	return components.ControlState{Icons: m.icons(), PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Plain: m.buttonPlain(), Dim: m.dashboardDimmed(), Disabled: m.busy || m.quitting}
+func (m *Model) searchControls() widget.ControlState {
+	return widget.ControlState{Icons: m.icons(), PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Plain: m.lowColor(), Dim: m.dashboardDimmed(), Disabled: m.busy || m.quitting}
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
@@ -112,7 +112,7 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 		id := draft.ProfileID
 		entry, ok := lib.Profiles[id]
 		if !ok {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		record, err := a.recipeRecord(lib, id)
 		if err != nil {
@@ -123,7 +123,7 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 			return err
 		}
 		if draft.Token == "" || draft.Token != customizationToken(record, m, entry.Spec.Customization) {
-			return diagnostic.New("diagnostic.profile.customizationConflict", "profile configuration changed while editing. Reopen customization to review its latest content")
+			return diag.New("diagnostic.profile.customizationConflict", "profile configuration changed while editing. Reopen customization to review its latest content")
 		}
 		docs, touched, err := mergeCustomizationDocuments(entry.Spec.Customization, draft)
 		if err != nil {
@@ -190,7 +190,7 @@ func customizationToken(record buildRecord, m manifest, docs profile.Customizati
 func (a *App) customizationDraft(lib profile.Library, id string, m manifest, installed bool) (ProfileCustomization, error) {
 	entry, ok := lib.Profiles[id]
 	if !ok {
-		return ProfileCustomization{}, diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+		return ProfileCustomization{}, diag.New("diagnostic.profile.missing", "profile does not exist")
 	}
 	record, err := a.recipeRecord(lib, id)
 	if err != nil {

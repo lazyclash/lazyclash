@@ -5,12 +5,12 @@ import (
 	"errors"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func profileDownloadChanged() error {
-	return diagnostic.New("diagnostic.profile.downloadChanged", "the installation or subscription source changed")
+	return diag.New("diagnostic.profile.downloadChanged", "the installation or subscription source changed")
 }
 
 // Bind a download to the source it read. A refresh advances UpdatedAt even
@@ -72,7 +72,7 @@ func (a *App) refreshProfile(ctx context.Context, reference string, batchTarget 
 		}
 		entry, ok := index.PrepareDownload(id)
 		if !ok {
-			return diagnostic.New("diagnostic.profile.chooseUpdate", "choose a saved profile to update")
+			return diag.New("diagnostic.profile.chooseUpdate", "choose a saved profile to update")
 		}
 		target := downloadTarget(m.ID, id, entry)
 		if batchTarget != nil && target != *batchTarget {
@@ -181,11 +181,11 @@ func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, er
 			return summary, errors.Join(append(failures, err)...)
 		}
 		if result, err := a.refreshProfile(ctx, entry.target.id, &entry.target); err != nil {
-			if ctx.Err() != nil && diagnostic.CancellationOnly(err) {
+			if ctx.Err() != nil && diag.CancellationOnly(err) {
 				return summary, errors.Join(append(failures, err)...)
 			}
 			summary.Failed++
-			failures = append(failures, diagnostic.New("diagnostic.profile.namedError", "%s: %w", profile.DisplayName(entry.name, entry.target.id), err))
+			failures = append(failures, diag.New("diagnostic.profile.namedError", "%s: %w", profile.DisplayName(entry.name, entry.target.id), err))
 		} else {
 			summary.Updated++
 			if result.RetriedThroughMihomo {

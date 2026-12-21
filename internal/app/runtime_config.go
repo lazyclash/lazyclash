@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -20,11 +20,11 @@ func (a *App) ReadRuntimeConfig(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	if pending {
-		return nil, diagnostic.New("profiles.runtime_pending", "Configuration recovery is pending. Refresh the instance status and try again.")
+		return nil, diag.New("profiles.runtime_pending", "Configuration recovery is pending. Refresh the instance status and try again.")
 	}
 	m, generation, err := a.load()
 	if a.installationAbsent(err) {
-		return nil, diagnostic.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
+		return nil, diag.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
 	}
 	if err != nil {
 		return nil, err

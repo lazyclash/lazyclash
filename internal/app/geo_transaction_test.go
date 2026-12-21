@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/store"
-	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 func TestGeoSwitchPublishesValidatedBytesAndRollsBackFailedRestart(t *testing.T) {
@@ -213,7 +213,7 @@ func TestGeoBackupSurvivesStopDuringCoreUpdate(t *testing.T) {
 			}
 			_, cfgPath, live := a.paths()
 			cfg := read(t, cfgPath)
-			site, ip, country := testfixture.GeoSite(), testfixture.GeoIP(), testfixture.CountryMMDB()
+			site, ip, country := geotest.GeoSite(), geotest.GeoIP(), geotest.CountryMMDB()
 			updatedIP := bytes.ReplaceAll(ip, []byte("CN"), []byte("US"))
 			original := map[string][]byte{"GeoSite.dat": site, "GeoIP.dat": ip, "Country.mmdb": country}
 			for name, data := range original {

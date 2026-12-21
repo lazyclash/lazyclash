@@ -33,11 +33,11 @@ func TestFirstInstallPageHintsFollowAvailableActions(t *testing.T) {
 				t.Errorf("%s %d settings: unexpected footer %q", language, width, hint)
 			}
 			m.page, m.focus = "overview", "setup.install"
-			m.wizard.updateCheck.LatestVersion = ""
+			m.wizard.UpdateCheck.LatestVersion = ""
 			if hint := m.contextHelp(); hintHasKey(hint, "Enter") {
 				t.Errorf("offered installation before a version was known: %s", hint)
 			}
-			m.wizard.updateCheck.LatestVersion = "v1.19.33"
+			m.wizard.UpdateCheck.LatestVersion = "v1.19.33"
 			if hint := m.contextHelp(); !hintHasKey(hint, "Enter") {
 				t.Errorf("missing ready installation action: %s", hint)
 			}

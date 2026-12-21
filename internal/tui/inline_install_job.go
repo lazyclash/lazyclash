@@ -11,17 +11,19 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) startingInstalledCore() bool {
-	return m.busy && m.completedInstall != nil && m.completedInstall.startRequest == m.id
+	return m.busy && m.completedInstall != nil && m.completedInstall.StartRequest == m.id
 }
 
 // Keep the completed transfer record, but choose the next action from the
@@ -33,11 +35,11 @@ func (m *Model) installResultAction() string {
 	if !m.snapshotReady || m.snapshotStale || m.snapshot.ServiceError != "" {
 		return "refresh"
 	}
-	core, status := corestatus.Control(m.snapshot, m.locale, "", false, false)
+	control, status := corestatus.Control(m.snapshot, m.locale, "", false, false)
 	if status == "?" {
 		return "refresh"
 	}
-	if core.Toggle.Enabled() && !core.Toggle.On {
+	if control.Toggle.Enabled() && !control.Toggle.On {
 		return "start"
 	}
 	return "done"
@@ -71,7 +73,7 @@ func (m *Model) reconcileInstallResult() {
 		return
 	}
 	if !m.snapshotStale && installedCoreRunning(m.snapshot) {
-		m.completedInstall.startError = ""
+		m.completedInstall.StartError = ""
 	}
 	if focused && m.focus == "setup.import" && !m.canImportAfterInstall() {
 		m.focus = m.installResultFocus()
@@ -98,16 +100,16 @@ func (m *Model) dismissInstallResult() {
 
 func (m *Model) finishInstallStart(v resultMsg) {
 	w := m.completedInstall
-	if w == nil || w.startRequest == 0 || w.startRequest != v.id {
+	if w == nil || w.StartRequest == 0 || w.StartRequest != v.id {
 		return
 	}
-	w.startRequest = 0
+	w.StartRequest = 0
 	if v.actionSucceeded && v.snapshotErr != nil {
 		// The result card already shows the failed read until a fresh status arrives.
 		return
 	}
 	if v.err != nil {
-		w.startError = m.localizeError(v.err)
+		w.StartError = m.localizeError(v.err)
 		return
 	}
 	s := m.snapshot
@@ -115,18 +117,18 @@ func (m *Model) finishInstallStart(v resultMsg) {
 		m.dismissInstallResult()
 		return
 	}
-	w.startError = m.tr("dashboard.setup.startUnconfirmed")
+	w.StartError = m.tr("dashboard.setup.startUnconfirmed")
 	if v.hasSnapshot && s.ServiceError != "" {
-		w.startError = m.locale.Diagnostic(s.ServiceError, s.ServiceDiagnostic)
+		w.StartError = m.locale.Diagnostic(s.ServiceError, s.ServiceDiagnostic)
 	}
-	m.message, m.notification.warning = w.startError, true
+	m.message, m.notification.warning = w.StartError, true
 }
 
 func (m *Model) returnToInstallForm() {
 	w := &m.wizard
-	w.step, w.focus = stepVersion, "install"
-	w.err, w.failedKind, w.failedStage = "", "", ""
-	w.cancelling, w.installRequested = false, false
+	w.Step, w.Focus = core.Source, "install"
+	w.Problem, w.FailedKind, w.FailedStage = "", "", ""
+	w.Cancelling, w.InstallRequested = false, false
 	m.message, m.failure = "", ""
 	m.focus, m.scroll = "setup.install", 0
 	if !m.inlineInstallVisible() {
@@ -134,71 +136,36 @@ func (m *Model) returnToInstallForm() {
 	}
 }
 
-func (w wizardState) downloadingCore() bool {
-	return w.progress.Stage == "download" && !w.localMode && w.plan.Local == ""
-}
-
-func (w wizardState) coreInstalled() bool {
-	// Online installation starts GeoData after committing the core. A local
-	// install reports done here, while an online archive also reports done
-	// before the executable has been deployed.
-	switch w.step {
-	case stepInstalling:
-		return w.transfers.geoStarted || w.plan.Local != "" && w.progress.Stage == "done"
-	case stepResult:
-		return w.err == ""
-	}
-	return false
-}
-
-func (m *Model) inlineInstallPhase(w wizardState) string {
-	if w.cancelling {
-		return m.tr("wizard.cancelling_progress")
-	}
-	switch w.progress.Stage {
-	case "query":
-		return m.tr("header.connecting")
-	case "download":
-		if w.downloadingCore() {
-			return m.tr("dashboard.setup.downloading")
-		}
-		return m.tr("dashboard.setup.copyingCore")
-	case "extract", "verify":
-		return m.stageLabel(w.progress.Stage)
-	}
-	return m.tr("wizard.step.installing")
-}
-
-func (d *inlineInstallDocument) installHeader(w wizardState, o dashboardOptions, title, surface string) {
+func (d *inlineInstallDocument) installHeader(w core.Model, o dashboardOptions, title, surface string) {
 	m := d.model
 	status, _, _ := headerCoreState(o)
 	switch {
-	case w.step == stepInstalling && w.coreInstalled():
+	case w.Step == core.Installing && w.Installed():
 		status = m.tr("dashboard.sidebar.installed")
-	case w.readingInstallStatus():
+	case w.ReadingStatus():
 		status = m.tr("model.refreshing")
-	case w.step == stepInstalling:
-		status = m.inlineInstallPhase(w)
-		if !w.cancelling {
+	case w.Step == core.Installing:
+		status = m.transferView().Phase(w)
+		if !w.Cancelling {
 			status = theme.Render("·", theme.Warning, surface, false) + " " + status
 		}
-	case w.step == stepResult && w.err != "":
-		status = theme.Render(m.icons().Glyph(components.IconClose), theme.Error, surface, false) + m.icons().LeadingGap() + m.tr("wizard.incomplete")
+	case w.Step == core.Result && w.Problem != "":
+		status = theme.Render(m.icons().Glyph(widget.IconClose), theme.Error, surface, false) + m.icons().LeadingGap() + m.tr("wizard.incomplete")
 	}
 	d.heading(lipgloss.NewStyle().Bold(true).Render(title), theme.Render(status, theme.Muted, surface, false), surface, w, o.Now)
 }
 
-func (d *inlineInstallDocument) heading(title, status, surface string, w wizardState, now time.Time) {
+func (d *inlineInstallDocument) heading(title, status, surface string, w core.Model, now time.Time) {
 	left := title
 	if status != "" {
 		left += "  " + status
 	}
 	left = theme.Render(left, theme.Foreground, surface, false)
-	if w.step != stepInstalling && w.step != stepResult {
+	if w.Step != core.Installing && w.Step != core.Result {
 		d.Lines = append(d.Lines, strings.Split(layout.Wrap(left, d.width), "\n")...)
 		return
 	}
-	clock := d.model.installElapsed(w, now, d.width)
+	clock := d.model.transferView().Elapsed(w, now, d.width)
 	x := d.width - ansi.StringWidth(clock)
 	clockWidth := max(ansi.StringWidth(clock), ansi.StringWidth(d.model.tr("dashboard.setup.elapsed", "99:59:59")))
 	// Reserve the wrapped rows before the clock for the whole transfer. These
@@ -206,9 +173,9 @@ func (d *inlineInstallDocument) heading(title, status, surface string, w wizardS
 	headings := []string{left}
 	if surface == theme.Panel {
 		headings = append(headings,
-			title+"  · "+d.model.stageLabel("extract"),
+			title+"  · "+core.StageLabel(d.model.locale, "extract"),
 			title+"  "+d.model.tr("wizard.cancelling_progress"),
-			title+"  "+d.model.icons().Prefix(components.IconClose)+d.model.tr("wizard.incomplete"))
+			title+"  "+d.model.icons().Prefix(widget.IconClose)+d.model.tr("wizard.incomplete"))
 	}
 	rows := 0
 	for _, heading := range headings {
@@ -231,30 +198,30 @@ func (d *inlineInstallDocument) heading(title, status, surface string, w wizardS
 	d.Lines = append(d.Lines, layout.Pair(left, theme.Render(clock, theme.Muted, surface, false), d.width))
 }
 
-func (m *Model) installCancelLabel(w wizardState) string {
-	if w.transfers.geoStarted {
+func (m *Model) installCancelLabel(w core.Model) string {
+	if w.Transfers.GeoStarted {
 		return m.tr("dashboard.setup.cancelGeo")
 	}
 	return m.tr("dashboard.setup.cancelInstall")
 }
 
 // A single grid keeps columns aligned across the core and GeoData groups.
-func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (missingGeo bool) {
+func (d *inlineInstallDocument) transferRows(w core.Model, now time.Time) (missingGeo bool) {
 	names := []string{"Mihomo"}
-	if (w.plan.Operation == "install" || w.transfers.geoStarted || w.result.GeoData != nil) && w.plan.Local == "" && !w.localMode {
+	if (w.Plan.Operation == "install" || w.Transfers.GeoStarted || w.Result.GeoData != nil) && w.Plan.Local == "" && !w.LocalMode {
 		names = append(names, app.DefaultGeoFiles()...)
 	}
-	for _, file := range w.transfers.files {
-		if !slices.Contains(names, file.name()) {
-			names = append(names, file.name())
+	for _, file := range w.Transfers.Files {
+		if !slices.Contains(names, file.Name()) {
+			names = append(names, file.Name())
 		}
 	}
 
-	rows := make([]installTransferRow, len(names))
+	rows := make([]core.TransferRow, len(names))
 	ready := 0
 	for i, name := range names {
-		rows[i] = d.model.installTransferRow(w, name, now)
-		if i > 0 && rows[i].ready {
+		rows[i] = d.model.transferView().Row(w, name, now)
+		if i > 0 && rows[i].Ready {
 			ready++
 		}
 	}
@@ -262,16 +229,16 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 	summary := d.model.tr("dashboard.setup.geoReady", ready, len(files))
 	if d.illustrated {
 		switch {
-		case w.step == stepInstalling && w.transfers.geoStarted && len(files) > 0:
+		case w.Step == core.Installing && w.Transfers.GeoStarted && len(files) > 0:
 			d.geoSummary(rows[0], files, summary)
 			return ready < len(files)
-		case w.step == stepInstalling || w.err != "":
+		case w.Step == core.Installing || w.Problem != "":
 			d.archiveSummary(w, rows[0])
 			return false
 		case len(files) == 0 || ready == len(files):
-			core := rows[0]
-			name := core.name + "  " + theme.Render(layout.Clean(w.result.InstalledVersion), theme.Muted, theme.Panel, false)
-			status := theme.Render(core.size, theme.Muted, theme.Panel, false) + "  " + theme.Render(core.state, core.stateColor, theme.Panel, false)
+			archive := rows[0]
+			name := archive.Name + "  " + theme.Render(layout.Clean(w.Result.InstalledVersion), theme.Muted, theme.Panel, false)
+			status := theme.Render(archive.Size, theme.Muted, theme.Panel, false) + "  " + theme.Render(archive.State, archive.StateColor, theme.Panel, false)
 			d.Lines = append(d.Lines, layout.Pair(name, status, d.width))
 			if len(files) > 0 {
 				d.completedGeoFiles(w, summary, files)
@@ -279,18 +246,19 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 			return false
 		}
 	}
-	grid := newInstallTransferGrid(d, rows, !w.localMode && w.plan.Local == "")
-	d.transferRow(grid, rows[0])
+	bar := d.model.downloadBar(0, theme.Panel, widget.ProgressStrip)
+	grid := d.model.transferView().Grid(d.width, rows, !w.LocalMode && w.Plan.Local == "", bar)
+	d.Lines = grid.Append(d.Lines, rows[0])
 	if len(files) == 0 {
 		return false
 	}
 
 	title := lipgloss.NewStyle().Bold(true).Render("GeoData")
-	if w.step == stepResult && w.err == "" && w.result.GeoData != nil && !w.result.GeoData.Cancelled && ready == len(files) {
+	if w.Step == core.Result && w.Problem == "" && w.Result.GeoData != nil && !w.Result.GeoData.Cancelled && ready == len(files) {
 		d.completedGeoFiles(w, summary, files)
 		return false
 	}
-	if w.step == stepInstalling && !w.cancelling && slices.ContainsFunc(w.transfers.files, func(f installFile) bool {
+	if w.Step == core.Installing && !w.Cancelling && slices.ContainsFunc(w.Transfers.Files, func(f core.File) bool {
 		return f.Stage == "geodata" && f.FileStatus == "" && (f.Total <= 0 || f.Downloaded < f.Total)
 	}) {
 		active := d.model.tr("dashboard.setup.downloading") + " · " + summary
@@ -301,61 +269,56 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 	d.line(title+"  "+theme.Render(summary, theme.Muted, theme.Panel, false), theme.Foreground)
 	d.space()
 	for _, file := range files {
-		d.transferRow(grid, file)
+		d.Lines = grid.Append(d.Lines, file)
 	}
 	return ready < len(files)
 }
 
 // At completion the name, final size and checkmark fit on a single row per file.
-func (d *inlineInstallDocument) completedGeoFiles(w wizardState, summary string, files []installTransferRow) {
+func (d *inlineInstallDocument) completedGeoFiles(w core.Model, summary string, files []core.TransferRow) {
 	m := d.model
 	const id = "setup.geo-details"
-	marker := m.icons().Prefix(components.DisclosureIcon(w.details))
-	label := components.Button(marker+"GeoData "+summary, components.ButtonOptions{
-		Kind: components.ButtonText, Surface: theme.Panel, Compact: true, Plain: m.buttonPlain(),
+	marker := m.icons().Prefix(widget.DisclosureIcon(w.Details))
+	label := widget.Button(marker+"GeoData "+summary, widget.ButtonOptions{
+		Kind: widget.ButtonText, Surface: theme.Panel, Compact: true, Plain: m.lowColor(),
 		Focused: m.pagePointer.Keyboard(m.focus) == id, Hovered: m.hover == id,
 	})
 	d.Targets = append(d.Targets, layout.Region{ID: id, Y: len(d.Lines), W: d.width, H: 1})
 	d.Lines = append(d.Lines, layout.Crop(label, d.width))
-	if w.details {
-		width := d.width - len(installFileIndent)
+	if w.Details {
 		for _, file := range files {
-			status := theme.Render(file.state, file.stateColor, theme.Panel, false)
-			if file.size != "" {
-				status = theme.Render(file.size, theme.Muted, theme.Panel, false) + "  " + status
-			}
-			d.fileLine(layout.Pair(file.name, status, width), width, theme.Foreground)
+			d.line(file.CompletedLine(d.width), theme.Foreground)
 		}
 	}
 }
 
-func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
+func (d *inlineInstallDocument) installJob(w core.Model, now time.Time) {
 	m := d.model
 	missingGeo := d.transferRows(w, now)
-	var actions []wizardButton
+	var actions []modal.Action
 	switch {
-	case w.readingInstallStatus():
+	case w.ReadingStatus():
 		if !d.illustrated {
 			d.space()
 		}
 		d.line(strings.Repeat("─", d.width), theme.Divider)
 		d.line(m.tr("dashboard.setup.readingStatus"), theme.Muted)
 		return
-	case w.step == stepInstalling:
-		actions = []wizardButton{{"cancel", m.installCancelLabel(w)}}
-		if d.illustrated || w.details && m.installSceneAvailable() {
-			actions = append(actions, wizardButton{"details", m.transferDisclosure(w)})
+	case w.Step == core.Installing:
+		actions = []modal.Action{{ID: "cancel", Label: m.installCancelLabel(w)}}
+		if d.illustrated || w.Details && m.installSceneAvailable() {
+			actions = append(actions, modal.Action{ID: "details", Label: m.transferDisclosure(w)})
 		}
-	case w.err != "":
+	case w.Problem != "":
 		d.space()
-		d.line(layout.Clean(w.err), theme.Warning)
-		actions = []wizardButton{{"done", m.tr("dashboard.setup.backToInstall")}}
-		if !w.localMode {
-			actions = append(actions, wizardButton{"job-route", m.tr("dashboard.setup.changeRoute")})
+		d.line(layout.Clean(w.Problem), theme.Warning)
+		actions = []modal.Action{{ID: "done", Label: m.tr("dashboard.setup.backToInstall")}}
+		if !w.LocalMode {
+			actions = append(actions, modal.Action{ID: "job-route", Label: m.tr("dashboard.setup.changeRoute")})
 		}
-		actions = append(actions, wizardButton{"retry", m.tr("wizard.retry")})
+		actions = append(actions, modal.Action{ID: "retry", Label: m.tr("wizard.retry")})
 	default:
-		geo := w.result.GeoData
+		geo := w.Result.GeoData
 		if geo == nil {
 			if !d.floating() {
 				d.space()
@@ -374,30 +337,30 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 			d.space()
 			d.line(m.tr("dashboard.setup.refreshFailed"), theme.Warning)
 		}
-		if w.startError != "" {
+		if w.StartError != "" {
 			d.space()
-			d.line(layout.Clean(w.startError), theme.Warning)
+			d.line(layout.Clean(w.StartError), theme.Warning)
 		}
-		actions = []wizardButton{{"done", m.tr("dashboard.setup.viewOverview")}}
+		actions = []modal.Action{{ID: "done", Label: m.tr("dashboard.setup.viewOverview")}}
 		switch m.installResultAction() {
 		case "start":
 			label := m.tr("dashboard.action.start")
 			if m.startingInstalledCore() {
 				label = m.tr("dashboard.status.starting")
 			}
-			actions = append(actions, wizardButton{"start", label})
+			actions = append(actions, modal.Action{ID: "start", Label: label})
 		case "refresh":
-			actions = append(actions, wizardButton{"refresh", m.tr("header.refresh")})
+			actions = append(actions, modal.Action{ID: "refresh", Label: m.tr("header.refresh")})
 		}
 		if m.canImportAfterInstall() {
-			actions = append(actions, wizardButton{"import", m.tr("dashboard.setup.importSubscription")})
+			actions = append(actions, modal.Action{ID: "import", Label: m.tr("dashboard.setup.importSubscription")})
 		}
 	}
 
 	// The completed summary is one line shorter. Let wrapped actions use
 	// that line before taking any height from the sleeping cat.
 	footer := d.buttonGroup(actions, true)
-	if !d.illustrated || w.step == stepResult && len(footer.Lines) == 1 {
+	if !d.illustrated || w.Step == core.Result && len(footer.Lines) == 1 {
 		d.space()
 	}
 	d.line(strings.Repeat("─", d.width), theme.Divider)
@@ -410,7 +373,7 @@ type wizardMsg struct {
 	upgradeResult    app.CoreUpgradeResult
 	refreshError     error
 	progress         download.Progress
-	transfers        installTransfers
+	transfers        core.Transfers
 	id               uint64
 	kind             string
 	release          release.Info
@@ -424,7 +387,7 @@ type wizardMsg struct {
 type progressMsg struct {
 	id        uint64
 	progress  download.Progress
-	transfers installTransfers
+	transfers core.Transfers
 }
 
 type nextProgressMsg struct {
@@ -449,17 +412,17 @@ func waitProgress(ctx context.Context, updates <-chan progressMsg) tea.Cmd {
 
 func (m *Model) advanceInstallProgress(v nextProgressMsg) tea.Cmd {
 	if v.id == m.id && m.job == "install" {
-		m.wizard.progress = v.progress
-		m.wizard.transfers = v.transfers
-		if m.wizard.readingInstallStatus() {
+		m.wizard.Progress = v.progress
+		m.wizard.Transfers = v.transfers
+		if m.wizard.ReadingStatus() {
 			m.message = m.tr("dashboard.setup.readingStatus")
 			if m.page == "overview" && (m.focus == "setup.cancel" || m.focus == "setup.details") {
 				m.focus = "content"
 			}
 		} else {
-			m.wizard.logs = append(m.wizard.logs, m.stageLabel(v.progress.Stage)+": "+layout.Clean(m.localizeDetail(v.progress.Detail)))
-			if len(m.wizard.logs) > 80 {
-				m.wizard.logs = m.wizard.logs[len(m.wizard.logs)-80:]
+			m.wizard.Logs = append(m.wizard.Logs, core.StageLabel(m.locale, v.progress.Stage)+": "+layout.Clean(m.localizeDetail(v.progress.Detail)))
+			if len(m.wizard.Logs) > 80 {
+				m.wizard.Logs = m.wizard.Logs[len(m.wizard.Logs)-80:]
 			}
 		}
 		return waitProgress(v.ctx, v.updates)
@@ -477,7 +440,7 @@ func (m *Model) acceptWizardResult(v wizardMsg) tea.Cmd {
 		if v.kind == "upgrade" {
 			m.notification.operation.Context = m.tr("core_update.title")
 		}
-		m.notification.critical = diagnostic.RequiresAttention(v.err)
+		m.notification.critical = diag.RequiresAttention(v.err)
 		if !v.hasSnapshot && m.snapshotReady {
 			m.markOperationStateUnknown()
 		}
@@ -487,4 +450,8 @@ func (m *Model) acceptWizardResult(v wizardMsg) tea.Cmd {
 		}
 	}
 	return cmd
+}
+
+func (m *Model) transferView() core.TransferView {
+	return core.TransferView{Locale: m.locale, Icons: m.icons()}
 }

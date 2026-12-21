@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
 )
 
@@ -92,7 +92,7 @@ func (c Client) call(ctx context.Context, verb string, pid int) (response, error
 	r := c.identity()
 	r.Verb = verb
 	if pid != 0 {
-		stat, err := procfs.ReadStat(pid)
+		stat, err := process.ReadStat(pid)
 		if err != nil {
 			return result, err
 		}

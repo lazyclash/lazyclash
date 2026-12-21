@@ -13,7 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func proxyHoverModel(t testing.TB, count int) Model {
@@ -266,13 +266,13 @@ func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
 	m.focus = "node.0.13"
 
 	g := dashboardGeometry(m.dashboardOptions())
-	card := listSearchTarget(t, m.proxyFrame().Targets(g.width, true), m.focus)
+	card := listSearchTarget(t, m.proxyFrame().Targets(g.Width, true), m.focus)
 	const headerHeight = 1
 	m.scroll = card.Y + m.proxyFrame().CardPadding() + 1 - headerHeight
 	m.renderLayout()
 
 	visibleCard := findTarget(t, m, m.focus)
-	if visibleCard.Y != g.y+headerHeight || visibleCard.Tooltip.Text != "" || m.tooltip.offscreen.ID != m.focus {
+	if visibleCard.Y != g.Y+headerHeight || visibleCard.Tooltip.Text != "" || m.tooltip.offscreen.ID != m.focus {
 		t.Fatalf("expected only the lower rows of the card to remain visible under the pinned header: %+v", visibleCard)
 	}
 	m, cmd := update(m, tea.MouseMotionMsg{X: visibleCard.X + 2, Y: visibleCard.Y})

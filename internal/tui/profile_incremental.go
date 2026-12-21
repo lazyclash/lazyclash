@@ -10,8 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -43,12 +44,12 @@ const (
 )
 
 type incrementalEditor struct {
-	profilepage.OverrideForm
+	overrides.Form
 	template, pendingTemplate                *incrementalTemplate
 	rule, name, filter, memberFilter         textinput.Model
 	links                                    textarea.Model
-	yaml                                     yamlEditor
-	ruleSearch                               components.MatchOptions
+	yaml                                     document.Editor
+	ruleSearch                               widget.MatchOptions
 	mode                                     incrementalEditMode
 	returnToVisual                           bool
 	yamlOriginal                             string
@@ -66,7 +67,7 @@ type incrementalEditor struct {
 // Rule and group forms retain their values after a successful addition. Link
 // input is cleared on success, so it never needs a second copy here.
 type incrementalTemplate struct {
-	profilepage.OverrideForm
+	overrides.Form
 	rule, name string
 }
 
@@ -103,7 +104,7 @@ func (m *Model) beginIncrementalEditor() tea.Cmd {
 		return nil
 	}
 	input := func(placeholder string) textinput.Model {
-		v := components.NewSearchInput(placeholder, 0, modalBackground)
+		v := widget.NewSearchInput(placeholder, 0, modalBackground)
 		v.Prompt = ""
 		v.SetVirtualCursor(true)
 		return v
@@ -111,9 +112,9 @@ func (m *Model) beginIncrementalEditor() tea.Cmd {
 	c.incremental = incrementalEditor{
 		rule: input("example.com"), name: input(""), filter: input(m.incrementalLabel("filter_hint")),
 		memberFilter: input(m.incrementalLabel("filter_hint")),
-		OverrideForm: profilepage.NewOverrideForm(),
-		links:        *newAccessTextarea("", "socks5://host:1080#Name", 3),
-		yaml:         newYAMLEditor(""),
+		Form:         overrides.NewForm(),
+		links:        *widget.NewTextarea("", "socks5://host:1080#Name", 3),
+		yaml:         document.NewEditor(""),
 		mode:         incrementalFormMode,
 	}
 	c.incremental.filter.Placeholder = m.incrementalLabel("outbound_filter_hint")
@@ -143,13 +144,13 @@ func (m *Model) incrementalBodyControls() []string {
 	case "groups":
 		ids = []string{incrementalGroupType, incrementalGroupName, incrementalMembers}
 		if e.picking {
-			return append(ids, incrementalMemberQuery, incrementalMemberRows, incrementalMemberDone, incrementalFilter, customList)
+			return append(ids, incrementalMemberQuery, incrementalMemberRows, incrementalMemberDone, incrementalFilter, overrides.ListID)
 		}
 	}
 	if m.canAddIncremental() {
 		ids = append(ids, incrementalPrepend, incrementalAppend)
 	}
-	return append(ids, incrementalFilter, customList)
+	return append(ids, incrementalFilter, overrides.ListID)
 }
 
 func (m *Model) incrementalFocusOrder() []string {
@@ -164,8 +165,7 @@ func (m *Model) incrementalFocusOrder() []string {
 			ids = append(ids, incrementalFilterCase, incrementalFilterWord, incrementalFilterRegex)
 		}
 	}
-	ids = m.incrementalRuleFocusOrder(ids)
-	ids = m.incrementalOutboundFocusOrder(ids)
+	ids = c.rowActions().AppendFocus(ids, m.targets, c.Page.Selected)
 	if c.incremental.mode == incrementalYAMLMode {
 		ids = m.appendYAMLToolFocus(ids)
 	}
@@ -228,7 +228,7 @@ func (m *Model) incrementalTextInput(msg tea.Msg) tea.Cmd {
 	if m.busy || m.quitting {
 		return nil
 	}
-	if paste, ok := msg.(tea.PasteMsg); ok && len(paste.Content) > profilepage.OverridePasteLimit {
+	if paste, ok := msg.(tea.PasteMsg); ok && len(paste.Content) > overrides.PasteLimit {
 		m.failure = m.incrementalLabel("paste_limit")
 		return nil
 	}
@@ -250,7 +250,7 @@ func (m *Model) incrementalTextInput(msg tea.Msg) tea.Cmd {
 		before := area.Value()
 		if c.Page.Focus == incrementalYAMLText {
 			var failure string
-			cmd, failure = e.yaml.update(msg, before)
+			cmd, failure = e.yaml.Handle(msg, before)
 			if failure != "" {
 				m.failure = m.tr(failure)
 				return nil
@@ -296,11 +296,11 @@ func (c *customizationEditor) incrementalChoice(id string) (*string, []string) {
 	}
 	switch {
 	case c.Page.Name == "rules" && id == incrementalRuleType:
-		return &e.RuleType, profilepage.OverrideRuleTypes()
+		return &e.RuleType, overrides.RuleTypes()
 	case c.Page.Name == "rules" && id == incrementalPolicy:
 		return &e.Target, c.Draft.View.GroupMemberNames
 	case c.Page.Name == "groups" && id == incrementalGroupType:
-		return &e.GroupType, profilepage.OverrideGroupTypes()
+		return &e.GroupType, overrides.GroupTypes()
 	}
 	return nil, nil
 }
@@ -324,17 +324,17 @@ func (m *Model) openIncrementalMenu(id, value string, choices []string) {
 		if target.ID != id {
 			continue
 		}
-		items := make([]components.MenuItem, 0, len(choices))
+		items := make([]widget.MenuItem, 0, len(choices))
 		for _, choice := range choices {
-			items = append(items, components.MenuItem{ID: choice, Label: choice})
+			items = append(items, widget.MenuItem{ID: choice, Label: choice})
 		}
-		selector := components.Select{Items: items, Value: value, Layout: components.SelectField}
+		selector := widget.Select{Items: items, Value: value, Layout: widget.SelectField}
 		selector.Show(&m.menu, target)
 		return
 	}
 }
 
-func (m *Model) applyIncrementalChoice(result components.MenuResult) {
+func (m *Model) applyIncrementalChoice(result widget.MenuResult) {
 	if !result.Closed {
 		return
 	}
@@ -368,7 +368,7 @@ func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, m.customizationBack()
 	case "tab", "shift+tab":
 		ids := m.incrementalFocusOrder()
-		if next := components.NextFocus(ids, focus, name == "shift+tab"); next != "" {
+		if next := widget.NextFocus(ids, focus, name == "shift+tab"); next != "" {
 			return true, m.focusIncremental(next)
 		}
 		return true, nil
@@ -387,7 +387,7 @@ func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 				return true, nil
 			}
 			if focus == incrementalFilter {
-				return true, m.focusIncremental(customList)
+				return true, m.focusIncremental(overrides.ListID)
 			}
 			return m.incrementalKey(tea.KeyPressMsg{Code: tea.KeyTab})
 		}
@@ -414,7 +414,7 @@ func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 				return true, nil
 			}
 		}
-		if focus == customList || focus == incrementalMemberRows {
+		if focus == overrides.ListID || focus == incrementalMemberRows {
 			m.moveIncrementalSelection(name, delta)
 			return true, nil
 		}
@@ -423,7 +423,7 @@ func (m *Model) incrementalKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 			return true, nil
 		}
 	case "enter", "space", " ":
-		if key.IsRepeat || focus == customList {
+		if key.IsRepeat || focus == overrides.ListID {
 			return true, nil
 		}
 		target := c.incrementalFocusTarget()
@@ -500,10 +500,10 @@ func (m *Model) incrementalClick(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	if action, index, ok := parseIncrementalRuleActionID(id); ok {
+	if action, index, ok := overrides.RuleActions.Parse(id); ok {
 		return true, m.applyIncrementalRuleAction(action, index)
 	}
-	if action, index, ok := parseIncrementalOutboundActionID(id); ok {
+	if action, index, ok := overrides.OutboundActions.Parse(id); ok {
 		return true, m.applyIncrementalOutboundAction(action, index)
 	}
 	if handled, cmd := m.incrementalFilterClick(id); handled {
@@ -524,8 +524,8 @@ func (m *Model) incrementalClick(id string) (bool, tea.Cmd) {
 		return true, nil
 	}
 	switch id {
-	case customList:
-		return true, m.focusIncremental(customList)
+	case overrides.ListID:
+		return true, m.focusIncremental(overrides.ListID)
 	case incrementalFormTab:
 		if e.mode == incrementalYAMLMode {
 			return true, m.leaveIncrementalYAML()
@@ -576,7 +576,7 @@ func (m *Model) incrementalAdditionInput() (id, value string) {
 func (m *Model) canAddIncremental() bool {
 	id, value := m.incrementalAdditionInput()
 	c := &m.profileDialogs.customization
-	return id != "" && c.CanAdd(c.incremental.OverrideForm, value)
+	return id != "" && c.CanAdd(c.incremental.Form, value)
 }
 
 func (m *Model) addIncremental(prepend bool) tea.Cmd {
@@ -586,7 +586,7 @@ func (m *Model) addIncremental(prepend bool) tea.Cmd {
 	}
 	c := &m.profileDialogs.customization
 	e := &c.incremental
-	addition, err := c.PrepareAddition(e.OverrideForm, value, prepend)
+	addition, err := c.PrepareAddition(e.Form, value, prepend)
 	if err != nil {
 		m.failure = m.localizeError(err)
 		return m.focusIncremental(field)
@@ -604,7 +604,7 @@ func (m *Model) addIncremental(prepend bool) tea.Cmd {
 	if cmd != nil {
 		e.addCount, e.addPrepend, e.outboundSelection = addition.Count, prepend, addition.FirstName
 		if c.Page.Name != "proxies" {
-			e.pendingTemplate = &incrementalTemplate{OverrideForm: e.OverrideForm, rule: e.rule.Value(), name: e.name.Value()}
+			e.pendingTemplate = &incrementalTemplate{Form: e.Form, rule: e.rule.Value(), name: e.name.Value()}
 			e.pendingTemplate.Members = slices.Clone(e.Members)
 		}
 	}
@@ -639,5 +639,5 @@ func (m *Model) finishIncrementalAdd() tea.Cmd {
 		e.links.Reset()
 	}
 	e.addCount = 0
-	return m.focusIncremental(customList)
+	return m.focusIncremental(overrides.ListID)
 }

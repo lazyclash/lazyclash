@@ -8,16 +8,16 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestAboutRestoresFocusAndDrawer(t *testing.T) {
 	for _, width := range []int{48, 80, 120, 160} {
 		m := clientUpdateTestModel(t, width, 24)
-		m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
+		m.theme, m.colorProfile, m.noColor = prefs.ThemeDark, colorprofile.TrueColor, false
 		m.layout()
-		if !dashboardGeometry(m.dashboardOptions()).sidebar {
+		if !dashboardGeometry(m.dashboardOptions()).Sidebar {
 			m.openDrawer()
 			m.layout()
 		}
@@ -32,7 +32,7 @@ func TestAboutRestoresFocusAndDrawer(t *testing.T) {
 		m, _ = update(m, key("7"))
 		m, _ = update(m, key("s"))
 		m, _ = update(m, key("Z"))
-		if !strings.Contains(m.View().Content, "夜晚") || m.theme != preferences.ThemeDark {
+		if !strings.Contains(m.View().Content, "夜晚") || m.theme != prefs.ThemeDark {
 			t.Fatal("scene changed preferences")
 		}
 		m, _ = update(m, key("q"))
@@ -58,11 +58,11 @@ func TestAboutRestoresFocusAndDrawer(t *testing.T) {
 func TestAboutFromGeneralSettings(t *testing.T) {
 	for _, width := range []int{40, 120} {
 		m := clientUpdateTestModel(t, width, 10)
-		m.focus = settingspage.AdvancedID
+		m.focus = settings.AdvancedID
 		m.revealContentFocus()
 		m.layout()
 		m, _ = update(m, special(tea.KeyDown))
-		if m.focus != settingspage.AboutID || !strings.Contains(m.contextHelp(), m.tr("about.title")) {
+		if m.focus != settings.AboutID || !strings.Contains(m.contextHelp(), m.tr("about.title")) {
 			t.Fatalf("%d: About is missing after the advanced settings", width)
 		}
 		scroll := m.scroll
@@ -71,16 +71,16 @@ func TestAboutFromGeneralSettings(t *testing.T) {
 			t.Fatalf("%d: Enter should open About without checking for updates", width)
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.about != nil || m.page != "settings" || m.focus != settingspage.AboutID || m.scroll != scroll {
+		if m.about != nil || m.page != "settings" || m.focus != settings.AboutID || m.scroll != scroll {
 			t.Fatalf("%d: lost settings position on return", width)
 		}
 		m, _ = update(m, special(tea.KeyUp))
-		m, _ = click(m, findTarget(t, m, settingspage.AboutID))
+		m, _ = click(m, findTarget(t, m, settings.AboutID))
 		if m.about == nil || m.clientUpdate.request != nil {
 			t.Fatalf("%d: click should open About without checking for updates", width)
 		}
 		m, _ = update(m, key("q"))
-		if m.about != nil || m.focus != settingspage.AboutID || m.quitting {
+		if m.about != nil || m.focus != settings.AboutID || m.quitting {
 			t.Fatalf("%d: click did not restore focus to About", width)
 		}
 	}

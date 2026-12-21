@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 )
 
 func TestOffscreenEditorHintsFollowThePaintedField(t *testing.T) {
@@ -25,9 +26,9 @@ func TestOffscreenEditorHintsFollowThePaintedField(t *testing.T) {
 	directionCleanup(t, &setup)
 	check(setup, "navigation.hints.reveal")
 	setup.scroll = setup.total
-	setup.notification.items = []Notification{{ID: 1, Page: setup.page, Kind: "error", Message: "Refresh failed", Details: "Try again."}}
+	setup.notification.Items = []notice.Item{{ID: 1, Page: setup.page, Kind: "error", Message: "Refresh failed", Details: "Try again."}}
 	setup.layout()
-	if coveringNotice(setup.notification.overlays, setup.focus) == "" {
+	if notice.Covering(setup.notification.Overlays, setup.focus) == "" {
 		t.Fatal("expected the version editor to be under the error notice")
 	}
 	check(setup, "navigation.hints.covered")
@@ -154,19 +155,19 @@ func TestNoticeMustBeClearedBeforeActingOnCoveredControl(t *testing.T) {
 			}
 			m.layout()
 			findTarget(t, m, id)
-			m.notification.items = []Notification{{ID: 1, Page: m.page, Kind: "error",
+			m.notification.Items = []notice.Item{{ID: 1, Page: m.page, Kind: "error",
 				Message: "Refresh failed due to network interruption. Check your network connection.",
 				Details: "Resolve the networking issue, then try again."}}
 			m.layout()
-			if m.targetVisible(id) || coveringNotice(m.notification.overlays, id) == "" {
+			if m.targetVisible(id) || notice.Covering(m.notification.Overlays, id) == "" {
 				t.Fatalf("expected the notice to cover %s", id)
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.focus != "notification.close.1" || len(m.notification.items) != 1 || m.busy || m.form != "" {
+			if m.focus != "notification.close.1" || len(m.notification.Items) != 1 || m.busy || m.form != "" {
 				t.Fatalf("expected to focus the notice without dismissing it or activating %s, focus %q", id, m.focus)
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
-			if len(m.notification.items) == 0 {
+			if len(m.notification.Items) == 0 {
 				t.Fatal("held Enter dismissed the notice")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -193,11 +194,11 @@ func TestOffscreenListActivationRestoresScrolledRow(t *testing.T) {
 				t.Fatal("fixture did not scroll away from the first row")
 			}
 			m, _ = update(m, k)
-			if m.connections.detail != nil || !m.targetVisible("connection.first") {
+			if m.connections.Detail != nil || !m.targetVisible("connection.first") {
 				t.Fatal("first key must locate the row without opening it")
 			}
 			m, _ = update(m, k)
-			if m.connections.detail == nil || m.connections.detail.ID != "first" {
+			if m.connections.Detail == nil || m.connections.Detail.ID != "first" {
 				t.Fatal("second key did not open the intended row")
 			}
 		})

@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -35,11 +35,11 @@ type removalJournal struct {
 }
 
 func removalChanged() error {
-	return diagnostic.New("diagnostic.removal.registrationChanged", "service registration changed during removal; preserving the installation")
+	return diag.New("diagnostic.removal.registrationChanged", "service registration changed during removal; preserving the installation")
 }
 
 func removalFilesChanged() error {
-	return diagnostic.New("diagnostic.removal.filesChanged", "core manager registration removed, but installation files changed; files preserved for manual cleanup")
+	return diag.New("diagnostic.removal.filesChanged", "core manager registration removed, but installation files changed; files preserved for manual cleanup")
 }
 
 func removalIdentity(info os.FileInfo) string {
@@ -76,11 +76,11 @@ func (a *App) prepareRemoval(ctx context.Context, m manifest, registration servi
 	}
 	socket, err := a.inspectControlSocket(ctx, false)
 	if err != nil {
-		return j, diagnostic.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
+		return j, diag.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
 	}
 	tree, err := a.removalTree(m, socket)
 	if err != nil {
-		return j, diagnostic.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
+		return j, diag.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
 	}
 	for name := range tree {
 		if !utf8.ValidString(name) {
@@ -258,7 +258,7 @@ func (a *App) removalState(j removalJournal) (stop, runtime []byte, err error) {
 		err = nil
 	}
 	if err != nil || (runtime != nil || stop != nil || j.Phase != removingFiles) && removalDigest(runtime) != j.RuntimeSHA {
-		return nil, nil, errors.Join(err, diagnostic.New("diagnostic.removal.runtimeChanged", "core manager registration removed, but runtime state changed; installation preserved for manual cleanup"))
+		return nil, nil, errors.Join(err, diag.New("diagnostic.removal.runtimeChanged", "core manager registration removed, but runtime state changed; installation preserved for manual cleanup"))
 	}
 	return stop, runtime, nil
 }

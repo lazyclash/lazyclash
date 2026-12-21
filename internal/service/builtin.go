@@ -1,4 +1,3 @@
-// Package service's builtin backend supervises one installed core on Linux.
 package service
 
 import (
@@ -15,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
+// Builtin supervises one installed core on Linux without systemd.
 type Builtin struct {
 	Home, Name string
 }
@@ -47,7 +47,7 @@ func (b *Builtin) Check(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if runtime.GOOS != "linux" || !validName.MatchString(b.Name) || !filepath.IsAbs(b.Home) || filepath.Clean(b.Home) != b.Home {
+	if runtime.GOOS != "linux" || !ValidName(b.Name) || !filepath.IsAbs(b.Home) || filepath.Clean(b.Home) != b.Home {
 		return fmt.Errorf("builtin service requires Linux and a valid absolute instance path")
 	}
 	return builtinPlatformCheck()

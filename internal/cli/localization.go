@@ -11,19 +11,14 @@ import (
 	mango "github.com/muesli/mango-cobra"
 	"github.com/muesli/roff"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/version"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
-
-// Execute runs the default product command with an existing context.
-func Execute(ctx context.Context, args []string) error {
-	return executeInstance(ctx, "", "", args)
-}
 
 // executeInstance selects presentation before help and parse failures.
 // JSON, shell code and completion scripts continue to use their original writers.
@@ -32,7 +27,7 @@ func executeInstance(ctx context.Context, home, name string, args []string) erro
 	root.SetArgs(args)
 	if language := root.Annotations["i18n.explicit"]; language != "" {
 		if _, valid := i18n.Normalize(language); !valid {
-			err := diagnostic.New("diagnostic.cli.language", "Language must be en, zh-Hans or auto")
+			err := diag.New("diagnostic.cli.language", "Language must be en, zh-Hans or auto")
 			printCommandError(root, err)
 			return usageError{err}
 		}
@@ -95,11 +90,11 @@ func preferredAppearance(home, name string) (language, theme string) {
 	if err != nil {
 		return "", ""
 	}
-	dir, err := preferences.Directory(home, path)
+	dir, err := prefs.Directory(home, path)
 	if err != nil {
 		return "", ""
 	}
-	return preferences.ReadAppearance(dir)
+	return prefs.ReadAppearance(dir)
 }
 
 func commandAppearance(cmd *cobra.Command) (i18n.Localizer, string) {
@@ -120,7 +115,7 @@ func commandLocale(cmd *cobra.Command) i18n.Localizer {
 func invocationError(locale i18n.Localizer, err error) string {
 	// The shared removal use case also serves the TUI. CLI users can meet
 	// both prerequisites directly, in the same instance as the failed call.
-	if issue, ok := err.(*diagnostic.Error); ok {
+	if issue, ok := err.(*diag.Error); ok {
 		switch issue.Code {
 		case "diagnostic.removal.stopFirst":
 			return locale.T("cli.error.stopFirst")
@@ -171,7 +166,7 @@ func invocationError(locale i18n.Localizer, err error) string {
 }
 
 func configurePresentation(root *cobra.Command, args []string, home, name string) {
-	root.Version = buildinfo.DisplayVersion()
+	root.Version = version.Display()
 	root.SilenceErrors = true
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.Flags().BoolP("version", "v", false, "Print version information")
@@ -183,7 +178,7 @@ func configurePresentation(root *cobra.Command, args []string, home, name string
 				return err
 			}
 			if len(rest) != 0 {
-				return usageError{diagnostic.New("diagnostic.cli.help_topic", "Unknown help topic: %s", strings.Join(args, " "))}
+				return usageError{diag.New("diagnostic.cli.help_topic", "Unknown help topic: %s", strings.Join(args, " "))}
 			}
 			return target.Help()
 		},
@@ -311,7 +306,7 @@ func ExitCode(err error) int {
 
 func noArgs(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
-		return usageError{diagnostic.New("diagnostic.cli.unknown_command", "unknown command %q for %q", args[0], cmd.CommandPath())}
+		return usageError{diag.New("diagnostic.cli.unknown_command", "unknown command %q for %q", args[0], cmd.CommandPath())}
 	}
 	return nil
 }
@@ -319,7 +314,7 @@ func noArgs(cmd *cobra.Command, args []string) error {
 func exactArgs(count int) cobra.PositionalArgs {
 	return func(_ *cobra.Command, args []string) error {
 		if len(args) != count {
-			return usageError{diagnostic.New("diagnostic.cli.exact_args", "accepts %d arg(s), received %d", count, len(args))}
+			return usageError{diag.New("diagnostic.cli.exact_args", "accepts %d arg(s), received %d", count, len(args))}
 		}
 		return nil
 	}
@@ -335,7 +330,7 @@ func onlyValidArgs(cmd *cobra.Command, args []string) error {
 			}
 		}
 		if !valid {
-			return usageError{diagnostic.New("diagnostic.cli.invalid_argument", "invalid argument %q for %q", value, cmd.CommandPath())}
+			return usageError{diag.New("diagnostic.cli.invalid_argument", "invalid argument %q for %q", value, cmd.CommandPath())}
 		}
 	}
 	return nil

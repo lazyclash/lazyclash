@@ -66,7 +66,7 @@ func (m *Model) animateSwitch(id string, on bool) {
 
 func (m *Model) observedPageSwitch(id string) (bool, bool) {
 	if m.page == "overview" {
-		v := networkview.View{Snapshot: m.snapshot, Locale: m.locale, StateUnavailable: !m.snapshotReady || m.snapshotStale}
+		v := networkview.State{Snapshot: m.snapshot, Locale: m.locale, StateUnavailable: !m.snapshotReady || m.snapshotStale}
 		return v.SliderValue(id)
 	}
 	return m.observedSettingsSwitch(id)

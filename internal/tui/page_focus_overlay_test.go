@@ -18,7 +18,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 	defer m.cancel()
 	m.message = "Updating subscription; existing connections remain available while this task runs. The saved configuration remains available until the update finishes."
 	m.syncNotification()
-	m.notification.items[0].showAfter = time.Time{} // Exercise the visible, long-running progress card.
+	m.notification.Items[0].ShowAfter = time.Time{} // Exercise the visible, long-running progress card.
 	m.layout()
 
 	o := m.navigationOptions()
@@ -28,8 +28,8 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 	focused := false
 	for _, card := range m.overviewCards() {
 		bounds := card
-		bounds.X += g.x
-		bounds.Y += g.y - m.scroll
+		bounds.X += g.X
+		bounds.Y += g.Y - m.scroll
 		edges := []layout.Region{
 			{X: bounds.X, Y: bounds.Y, W: bounds.W, H: 1},
 			{X: bounds.X, Y: bounds.Y + bounds.H - 1, W: bounds.W, H: 1},
@@ -53,7 +53,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 	m.layout()
 	o = m.navigationOptions()
 	g = dashboardGeometry(o)
-	o.Body, o.BodyTargets = m.pageBody(g.width)
+	o.Body, o.BodyTargets = m.pageBody(g.Width)
 	rows := strings.Split(m.screen, "\n")
 	intersects := false
 	for _, overlay := range notificationLayout(o) {
@@ -61,8 +61,8 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 			if card.ID != m.focus {
 				continue
 			}
-			card.X += g.x
-			card.Y += g.y - m.scroll
+			card.X += g.X
+			card.Y += g.Y - m.scroll
 			intersects = intersects || layout.Overlap(card, overlay.Bounds)
 		}
 		for offset, expected := range strings.Split(overlay.Content, "\n") {

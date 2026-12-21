@@ -41,7 +41,7 @@ func TestProfileCardControlsKeepGeometryAcrossFocusAndColor(t *testing.T) {
 					if !strings.HasPrefix(painted, marker) || target.X+target.W > width {
 						t.Fatalf("control hit does not match focused button: %+v %q", target, painted)
 					}
-					if m.buttonPlain() && !strings.HasPrefix(painted, marker+"[") {
+					if m.lowColor() && !strings.HasPrefix(painted, marker+"[") {
 						t.Fatalf("hovered icon lacks a visible boundary: %q", painted)
 					}
 				}

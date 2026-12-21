@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
@@ -55,14 +55,14 @@ func (a *App) recipeRecord(lib profile.Library, name string) (buildRecord, error
 	}
 	entry, ok := lib.Profiles[name]
 	if !ok {
-		return record, diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+		return record, diag.New("diagnostic.profile.missing", "profile does not exist")
 	}
 	if err := lib.DocumentError(name); err != nil {
 		return record, err
 	}
 	p := entry.Spec
 	if p.Core != "mihomo" {
-		return record, diagnostic.New("diagnostic.profile.unsupportedCore", "this profile requires an unsupported core")
+		return record, diag.New("diagnostic.profile.unsupportedCore", "this profile requires an unsupported core")
 	}
 	source := p.Source
 	if source == "" {
@@ -154,7 +154,7 @@ func (a *App) buildRecipeView(record buildRecord, m manifest, preview bool) ([]b
 		var err error
 		opts.Edits, err = mihomo.DecodeConfigEdits([]byte(record.Recipe.Edits))
 		if err != nil {
-			return nil, opts.Base, view, diagnostic.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
+			return nil, opts.Base, view, diag.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
 		}
 	}
 	var err error
@@ -165,7 +165,7 @@ func (a *App) buildRecipeView(record buildRecord, m manifest, preview bool) ([]b
 		cfg, err = mihomo.Build(opts)
 	}
 	if err != nil {
-		err = diagnostic.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
+		err = diag.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
 	}
 	return cfg, opts.Base, view, err
 }
@@ -174,7 +174,7 @@ func (a *App) validateRecipe(ctx context.Context, name string, m manifest, cfg [
 	bin, _, _ := a.paths()
 	candidate, err := a.prepareGeoCandidate(ctx, bin, m, cfg)
 	if err != nil {
-		return diagnostic.New("diagnostic.profile.validate", "profile %s failed core validation: %w", name, err)
+		return diag.New("diagnostic.profile.validate", "profile %s failed core validation: %w", name, err)
 	}
 	candidate.Close()
 	return nil

@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -105,10 +106,10 @@ func TestSidebarLogoIntroDelayAndNaturalCompletionDoNotReplay(t *testing.T) {
 		case "resize":
 			m, _ = update(m, tea.WindowSizeMsg{Width: 121, Height: 25})
 		case "overlay":
-			m.ports.open = true
+			m.network.Open = true
 			m, _ = update(m, struct{}{})
 		case "restore":
-			m.ports.open = false
+			m.network.Open = false
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 24})
 		}
 		m, _ = update(m, msg)
@@ -144,7 +145,7 @@ func TestSidebarLogoIntroCancelsWhileWaitingOrPlaying(t *testing.T) {
 						t.Fatal("test did not change the page")
 					}
 				case "overlay":
-					m.ports.open = true
+					m.network.Open = true
 					m, _ = update(m, struct{}{})
 				case "busy":
 					m.busy = true
@@ -160,7 +161,7 @@ func TestSidebarLogoIntroCancelsWhileWaitingOrPlaying(t *testing.T) {
 				if m.logoIntro.frame != 0 || m.logoFrame != pulse {
 					t.Fatal("old intro tick changed the canceled or clicked animation")
 				}
-				m.ports.open, m.busy = false, false
+				m.network.Open, m.busy = false, false
 				m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 				m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 24})
 				if m.logoIntro.waiting || m.logoIntro.frame != 0 || m.syncLogoIntro() != nil {
@@ -190,16 +191,16 @@ func TestSidebarLogoIntroSkipsIneligibleStartupWithoutCatchingUp(t *testing.T) {
 			case "compact":
 				size.Width = 80
 			case "short":
-				size.Height = sidebarMinHeight - 1
+				size.Height = frame.SidebarMinHeight - 1
 			case "overlay":
-				m.ports.open = true
+				m.network.Open = true
 			}
 			m, _ = update(m, size)
 			m, _ = update(m, tea.ColorProfileMsg{Profile: profile})
 			if !m.logoIntro.used || m.logoIntro.waiting || m.logoIntro.frame != 0 {
 				t.Fatalf("ineligible startup did not skip the intro: %+v", m.logoIntro)
 			}
-			m.ports.open, m.noColor = false, false
+			m.network.Open, m.noColor = false, false
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 24})
 			m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 			m, _ = update(m, logoIntroMsg{generation: m.logoGeneration})
@@ -252,30 +253,30 @@ func TestSidebarLogoIntroBrieflyReplacesZWithSleepEmoji(t *testing.T) {
 		baseline, _, _ := renderDashboard(o)
 		baseRows := strings.Split(baseline, "\n")
 		basePlain := strings.Split(ansi.Strip(baseline), "\n")
-		headerY := dashboardGeometry(o).headerY
-		for frame := 0; frame <= theme.WordmarkIntroFrames; frame++ {
-			o.LogoIntroFrame = frame
+		headerY := dashboardGeometry(o).HeaderY
+		for step := 0; step <= theme.WordmarkIntroFrames; step++ {
+			o.LogoIntroFrame = step
 			screen, hits, _ := renderDashboard(o)
 			assertCanvas(t, screen, o.Width, o.Height)
 			assertRegions(t, hits, o.Width, o.Height)
 			rows := strings.Split(ansi.Strip(screen), "\n")
 			want := "lazyClash"
-			if frame >= 7 && frame <= 14 {
+			if step >= 7 && step <= 14 {
 				want = "la💤yClash"
 			}
 			assertCenteredSidebarLogo(t, rows[headerY], want)
-			if ansi.Cut(rows[headerY], sidebarWidth, o.Width) != ansi.Cut(basePlain[headerY], sidebarWidth, o.Width) {
-				t.Fatalf("frame %d changed the page header", frame)
+			if ansi.Cut(rows[headerY], frame.SidebarWidth, o.Width) != ansi.Cut(basePlain[headerY], frame.SidebarWidth, o.Width) {
+				t.Fatalf("frame %d changed the page header", step)
 			}
 			for row, value := range strings.Split(screen, "\n") {
 				if row != headerY && value != baseRows[row] {
-					t.Fatalf("frame %d added a bubble or changed another row %d", frame, row)
+					t.Fatalf("frame %d added a bubble or changed another row %d", step, row)
 				}
 			}
-			if frame == theme.WordmarkIntroFrames/2 && screen == baseline {
+			if step == theme.WordmarkIntroFrames/2 && screen == baseline {
 				t.Fatal("peak frame did not visibly change the wordmark color")
 			}
-			if (frame == 0 || frame == theme.WordmarkIntroFrames) && screen != baseline {
+			if (step == 0 || step == theme.WordmarkIntroFrames) && screen != baseline {
 				t.Fatal("intro did not restore the original sidebar styling")
 			}
 		}

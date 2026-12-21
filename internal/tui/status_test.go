@@ -14,7 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesObservedStopUpdatesSharedStateAndPageStatus(t *testing.T) {
@@ -25,9 +25,9 @@ func TestRulesObservedStopUpdatesSharedStateAndPageStatus(t *testing.T) {
 	b.snapshot.Service = service.Status{State: "inactive"}
 	m.width, m.height, m.page = 120, 32, "rules"
 	m.rules.Active, m.rules.Pending, m.rules.Generation = true, true, 4
-	m.rules.Source = rulepage.SourceOf(m.snapshot)
+	m.rules.Source = rules.SourceOf(m.snapshot)
 	var cmd tea.Cmd
-	m, cmd = update(m, rulepage.ReadResult{Generation: 4, Snapshot: app.RuleSnapshot{State: "stopped"}})
+	m, cmd = update(m, rules.ReadResult{Generation: 4, Snapshot: app.RuleSnapshot{State: "stopped"}})
 	if cmd == nil {
 		t.Fatal("stopped rules observation did not request shared core status")
 	}

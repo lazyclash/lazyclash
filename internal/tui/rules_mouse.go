@@ -1,18 +1,22 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+)
 
 // Motion and wheel messages only change pointer styling and the viewport.
 // Avoid data reconciliation and focus repair for these high frequency events.
 func (m *Model) updateRulesMouse(event tea.MouseMsg) bool {
-	if m.page != "rules" || m.providersOpen || m.menu.IsOpen() || m.ports.open || m.wizard.open || m.wizard.networkOpen || m.form != "" || m.notification.needsMouseUpdate() {
+	if m.page != "rules" || m.providersOpen || m.menu.IsOpen() || m.network.Open || m.wizard.Open || m.downloads.Open || m.form != "" || m.notification.NeedsMouseUpdate() {
 		return false
 	}
 	switch event.(type) {
 	case tea.MouseMotionMsg:
 		previous := m.hover
 		m.mouse(event)
-		if m.sidebarOpen && event.Mouse().X >= min(sidebarWidth, m.width) {
+		if m.sidebarOpen && event.Mouse().X >= min(frame.SidebarWidth, m.width) {
 			m.hover = ""
 		}
 		if m.hover != previous {
@@ -23,7 +27,7 @@ func (m *Model) updateRulesMouse(event tea.MouseMsg) bool {
 		scroll, hover, sidebarOffset := m.scroll, m.hover, m.sidebar.viewport.YOffset()
 		m.mouse(event)
 		g := dashboardGeometry(m.dashboardOptions())
-		m.scroll = min(m.scroll, max(0, m.total-g.height))
+		m.scroll = min(m.scroll, max(0, m.total-g.Height))
 		point := event.Mouse()
 		m.hover = m.rulesPointerTarget(point.X, point.Y)
 		if m.sidebarOpen || m.sidebar.viewport.YOffset() != sidebarOffset {
@@ -41,11 +45,11 @@ func (m *Model) updateRulesMouse(event tea.MouseMsg) bool {
 // against the new logical offset, including rules newly entering the viewport.
 func (m *Model) rulesPointerTarget(x, y int) string {
 	g := dashboardGeometry(m.dashboardOptions())
-	if x >= g.x && x < g.x+g.width && y >= g.y && y < g.y+g.height {
-		x, y = x-g.x, y-g.y+m.scroll
+	if x >= g.X && x < g.X+g.Width && y >= g.Y && y < g.Y+g.Height {
+		x, y = x-g.X, y-g.Y+m.scroll
 		// Resolve link cells on the row under the pointer without styling the
 		// rest of the viewport a second time.
-		for _, target := range m.ruleFrame(g.width, g.height, m.dashboardOptions().BodyTopRows).Window(g.width, y, 1).Targets {
+		for _, target := range m.ruleFrame(g.Width, g.Height, m.dashboardOptions().BodyTopRows).Window(g.Width, y, 1).Targets {
 			if x >= target.X && x < target.X+target.W && y >= target.Y && y < target.Y+target.H {
 				return target.ID
 			}

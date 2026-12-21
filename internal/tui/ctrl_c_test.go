@@ -11,6 +11,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func assertCtrlCOnlyWarns(t *testing.T, m Model) Model {
@@ -46,7 +48,7 @@ func TestCtrlCPreservesEditableYAMLDraftSelectionAndFooter(t *testing.T) {
 			m, _ = update(m, tea.PasteMsg{Content: "# pending draft\n"})
 			e = editor(m)
 			e.SelectAll()
-			value, selection := e.Value(), e.selection()
+			value, selection := e.Value(), e.SelectionState()
 			// Exercise the active text and actual Tab stops through the
 			// last save control, not just a selected textarea.
 			seen := map[string]bool{textID: true}
@@ -68,7 +70,7 @@ func TestCtrlCPreservesEditableYAMLDraftSelectionAndFooter(t *testing.T) {
 					t.Fatalf("did not exercise focus on %q: %v", id, seen)
 				}
 			}
-			if saved := editor(m); saved.Value() != value || saved.selection() != selection {
+			if saved := editor(m); saved.Value() != value || saved.SelectionState() != selection {
 				t.Fatal("Ctrl+C moved the caret or changed the YAML draft or selection")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -110,7 +112,7 @@ func TestCtrlCCopiesNothingAndDoesNotLeaveRuntimeConfigOrDiff(t *testing.T) {
 	m, _ = update(m, key("/"))
 	m, _ = update(m, key("q"))
 	m = assertCtrlCOnlyWarns(t, m)
-	if input := m.profileDialogs.runtimeConfig.input; !input.Focused() || input.Value() != "q" {
+	if input := m.profileDialogs.runtimeConfig.Input; !input.Focused() || input.Value() != "q" {
 		t.Fatal("q is no longer text in runtime search")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
@@ -132,7 +134,7 @@ func TestCtrlCCopiesNothingAndDoesNotLeaveRuntimeConfigOrDiff(t *testing.T) {
 	m, cmd = click(m, findTarget(t, m, customOpenDocument))
 	m, _ = update(m, profileJobMessage(t, cmd))
 	m = assertCtrlCOnlyWarns(t, m)
-	m, _ = click(m, findTarget(t, m, runtimeRawDiffID))
+	m, _ = click(m, findTarget(t, m, document.RawDiffID))
 	m = assertCtrlCOnlyWarns(t, m)
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.form != customizationForm {
@@ -167,8 +169,8 @@ func TestCtrlCQuitsAfterConfirmationFromAnyContext(t *testing.T) {
 	})
 	t.Run("wizard help follows field focus", func(t *testing.T) {
 		m := headerModel("overview", 128, 36)
-		m.wizard.inline = false
-		m.wizard.open, m.wizard.step, m.wizard.focus = true, stepVersion, "version-input"
+		m.wizard.Inline = false
+		m.wizard.Open, m.wizard.Step, m.wizard.Focus = true, core.Source, "version-input"
 		m.layout()
 		if !strings.Contains(m.contextHelp(), "Ctrl+C") {
 			t.Fatal("wizard hid the global shortcut while text input is active")

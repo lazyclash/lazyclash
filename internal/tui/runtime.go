@@ -392,7 +392,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		if event.Err != nil {
 			s.Connections, s.ConnectionsError, s.ConnectionsDiagnostic = nil, event.Err.Error(), event.Err
 		} else if s.Connections != nil {
-			m.connections.allowCloseRetry(at)
+			m.connections.AllowCloseRetry(at)
 		}
 		// Per-connection rates use this source's timestamp, never the most recent
 		// traffic/memory/status notification.

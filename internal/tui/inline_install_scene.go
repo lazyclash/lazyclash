@@ -7,10 +7,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -42,7 +43,7 @@ type installScene struct {
 
 type installSceneFrame struct {
 	options  sleepcat.Options
-	last     installRate
+	last     core.Sample
 	frozen   bool
 	language string
 	lines    []string
@@ -58,50 +59,23 @@ func (m *Model) installSceneAvailable() bool {
 		return m.supportsInstallScene(o.Width, dashboardContentBottom(o))
 	}
 	g := dashboardGeometry(o)
-	return m.supportsInstallScene(g.width, g.height)
+	return m.supportsInstallScene(g.Width, g.Height)
 }
 
 func (m *Model) supportsInstallScene(width, height int) bool {
 	return !m.noColor && m.colorProfile >= colorprofile.ANSI256 && width >= 46 && height >= 15
 }
 
-func (w wizardState) showInstallSummary() bool {
-	// Keep all diagnostics and the individual outcomes immediately visible
-	// if optional files need attention.
-	if geo := w.result.GeoData; w.step == stepResult && geo != nil &&
-		(geo.Cancelled || geo.Warning != "" || len(geo.Failed) > 0 || len(geo.Skipped) > 0) {
-		return false
-	}
-	return !(w.step == stepInstalling && w.details) && w.step != stepConfirm
-}
-
-func (m *Model) illustratedInstall(w wizardState) bool {
-	return !m.scene.simple && m.installSceneAvailable() && w.showInstallSummary() &&
-		!(w.step == stepVersion && m.installPlatformUnavailable())
-}
-
-func installCatPhase(w wizardState) sleepcat.Phase {
-	switch {
-	case w.step == stepResult && w.err == "":
-		return sleepcat.Installed
-	case w.step == stepResult && w.failedStage == "download" && w.plan.Local == "" && !w.localMode:
-		return sleepcat.Interrupted
-	case w.step != stepInstalling:
-		return sleepcat.Idle
-	case w.transfers.geoStarted:
-		return sleepcat.Geo
-	case w.downloadingCore():
-		return sleepcat.Download
-	default:
-		return sleepcat.Verify
-	}
+func (m *Model) illustratedInstall(w core.Model) bool {
+	return !m.scene.simple && m.installSceneAvailable() && w.ShowSummary() &&
+		!(w.Step == core.Source && m.installPlatformUnavailable())
 }
 
 // Painting is separate from calculating the logical controls. A keyboard
 // traversal never rasterizes the sky or acquires decorative focus stops.
-func (m *Model) landscape(width, height, lakeRows int, phase sleepcat.Phase, rates installRates, now time.Time) layout.Block {
+func (m *Model) landscape(width, height, lakeRows int, phase sleepcat.Phase, rates core.Rates, now time.Time) layout.Block {
 	s := &m.scene
-	if light := m.effectiveTheme() == preferences.ThemeLight; light != s.lightTheme {
+	if light := m.effectiveTheme() == prefs.ThemeLight; light != s.lightTheme {
 		s.lightTheme, s.inverted, s.transition = light, false, 0
 	}
 	if phase != s.phase {
@@ -126,12 +100,12 @@ func (m *Model) landscape(width, height, lakeRows int, phase sleepcat.Phase, rat
 			o.ExitTo = theme.MistCanvas
 		}
 	}
-	var latest installRate
+	var latest core.Sample
 	if len(rates) > 0 {
 		latest = rates[len(rates)-1]
 	}
 	lang := m.locale.Language()
-	frozen := phase == sleepcat.Interrupted || phase == sleepcat.Download && now.Sub(latest.at) >= stalledTransfer
+	frozen := phase == sleepcat.Interrupted || phase == sleepcat.Download && now.Sub(latest.At) >= core.StallTimeout
 	depth := 0
 	if m.arrival.phase == arrivalOpening || lakeRows > 0 {
 		depth = m.height - o.Height
@@ -140,7 +114,7 @@ func (m *Model) landscape(width, height, lakeRows int, phase sleepcat.Phase, rat
 		len(s.cache.water) != depth-lakeRows {
 		rows := sleepcat.Render(o)
 		if r, bg := sleepcat.Chart(o); r.W > 0 {
-			chart := m.installChart(rates, r.W, bg, o.Daytime(), frozen)
+			chart := rates.Chart(m.locale, r.W, bg, o.Daytime(), frozen)
 			layout.PutRows(rows, r.X, r.Y, chart, o.Width)
 		}
 		// Sample the same reflection before and after the rise. Drawing just
@@ -176,7 +150,7 @@ func (m *Model) sceneKey(k tea.KeyPressMsg) bool {
 	case shortcuts.ToggleScene.Matches(k):
 		if !k.IsRepeat {
 			m.scene.simple = !m.scene.simple
-			m.wizard.details = false
+			m.wizard.Details = false
 			if m.focus == "setup.details" {
 				m.focus = "content"
 			}
@@ -189,7 +163,7 @@ func (m *Model) sceneKey(k tea.KeyPressMsg) bool {
 	case shortcuts.PetCat.Matches(k):
 		return m.targetVisible(installCat) && (k.IsRepeat || m.sceneClick(installCat))
 	case shortcuts.TransferDetails.Matches(k):
-		if m.scene.simple || m.job != "install" || m.wizard.readingInstallStatus() {
+		if m.scene.simple || m.job != "install" || m.wizard.ReadingStatus() {
 			return false
 		}
 		if !k.IsRepeat {
@@ -201,16 +175,16 @@ func (m *Model) sceneKey(k tea.KeyPressMsg) bool {
 }
 
 func (m *Model) toggleTransferDetails() {
-	m.wizard.details = !m.wizard.details
+	m.wizard.Details = !m.wizard.Details
 	m.scroll = 0
 	// The expanded list can extend far beyond the viewport. Start at the
 	// heading and keep Enter from activating a now hidden footer action.
 	m.focus = "content"
 }
 
-func (m *Model) transferDisclosure(w wizardState) string {
+func (m *Model) transferDisclosure(w core.Model) string {
 	label := "dashboard.setup.details"
-	if w.details {
+	if w.Details {
 		label = "dashboard.setup.summary"
 	}
 	return shortcuts.TransferDetails.Help().Key + "  " + m.tr(label)
@@ -230,16 +204,16 @@ func (m *Model) sceneHints(base string) shortcuts.Hints {
 		return shortcuts.Legend(base)
 	}
 	switch {
-	case w.step == stepInstalling && !w.readingInstallStatus() && m.focus == "content":
+	case w.Step == core.Installing && !w.ReadingStatus() && m.focus == "content":
 		base = m.tr("dashboard.setup.transferHint", m.installCancelLabel(w))
-	case w.step == stepVersion && m.focus == "setup.install" && m.inlineCanInstall():
+	case w.Step == core.Source && m.focus == "setup.install" && m.inlineCanInstall():
 		base = m.tr("dashboard.setup.installHint")
 		if m.arrival.active() {
 			base += " · " + m.tr("navigation.hints.back")
 		}
 	}
 	key := "dashboard.setup.day"
-	if (m.effectiveTheme() == preferences.ThemeLight) != m.scene.inverted {
+	if (m.effectiveTheme() == prefs.ThemeLight) != m.scene.inverted {
 		key = "dashboard.setup.night"
 	}
 	// Let the footer drop the playful shortcut first on narrow screens.
@@ -382,7 +356,7 @@ func (d *inlineInstallDocument) paintLandscape(o *dashboardOptions, width int) {
 	if d.floating() {
 		top = o.BodyTopRows
 	}
-	block := d.model.landscape(width, top+p.Y, d.lakeRows, installCatPhase(w), w.transfers.rates, o.Now)
+	block := d.model.landscape(width, top+p.Y, d.lakeRows, core.ScenePhase(w), w.Transfers.Rates, o.Now)
 	if top > 0 {
 		o.BodyTop.Lines = block.Lines[:top]
 		for i := range block.Targets {

@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -69,7 +69,7 @@ func checkManagedDir(paths ...string) error {
 			return err
 		}
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return diagnostic.New("diagnostic.library.directory", "configuration library is not a real directory")
+			return diag.New("diagnostic.library.directory", "configuration library is not a real directory")
 		}
 	}
 	return nil
@@ -102,14 +102,14 @@ func (r Repository) readDocument(k documentKey) ([]byte, error) {
 
 func (r Repository) ReadSource(id, revision string) ([]byte, error) {
 	if !revisionPattern.MatchString(revision) {
-		return nil, diagnostic.New("diagnostic.library.revision", "invalid configuration revision")
+		return nil, diag.New("diagnostic.library.revision", "invalid configuration revision")
 	}
 	raw, err := r.readDocument(documentKey{id, sourceDocument})
 	if err != nil {
 		return nil, err
 	}
 	if len(raw) == 0 || Hash(raw) != revision {
-		return nil, diagnostic.New("diagnostic.library.sourceChanged", "configuration source is missing or was modified; preserving it")
+		return nil, diag.New("diagnostic.library.sourceChanged", "configuration source is missing or was modified; preserving it")
 	}
 	return raw, nil
 }
@@ -139,11 +139,11 @@ func (r Repository) replaceDocument(k documentKey, before, after []byte) error {
 }
 
 func documentConflict() error {
-	return diagnostic.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
+	return diag.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
 }
 
 func documentTooLarge() error {
-	return diagnostic.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
+	return diag.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
 }
 
 type documentChange struct {

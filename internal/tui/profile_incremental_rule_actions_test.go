@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
@@ -23,7 +24,7 @@ func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
 
 	clickAction := func(action string, index int) {
 		t.Helper()
-		target := findTarget(t, m, incrementalRuleActionID(action, index))
+		target := findTarget(t, m, overrides.RuleActions.ID(action, index))
 		moved, cmd := click(m, target)
 		m = acceptCustomizationFixture(t, moved, cmd)
 	}
@@ -61,7 +62,7 @@ func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
 	// Removing a source rule records a draft suppression, never edits the
 	// underlying subscription document or adds a misplaced duplicate.
 	const originalIndex = 2
-	if hasAction(m.targets, incrementalRuleActionID("relocate", originalIndex)) {
+	if hasAction(m.targets, overrides.RuleActions.ID("relocate", originalIndex)) {
 		t.Fatal("source rows cannot swap prepend/append groups")
 	}
 	clickAction("remove", originalIndex)
@@ -89,16 +90,16 @@ func TestIncrementalRuleActionsHaveKeyboardFocusOnFilteredRow(t *testing.T) {
 	m.focusIncremental(incrementalFilter)
 	m, _ = update(m, tea.PasteMsg{Content: "beta"})
 	m, _ = update(m, special(tea.KeyEnter)) // Filter -> list.
-	if m.profileDialogs.customization.Page.Focus != customList {
+	if m.profileDialogs.customization.Page.Focus != overrides.ListID {
 		t.Fatal("filter must lead to the visible rule list")
 	}
 	m, _ = update(m, special(tea.KeyTab)) // List -> current row's move button.
-	move := incrementalRuleActionID("relocate", 1)
+	move := overrides.RuleActions.ID("relocate", 1)
 	if m.profileDialogs.customization.Page.Focus != move {
 		t.Fatalf("expected keyboard focus on filtered rule's move button, got %q", m.profileDialogs.customization.Page.Focus)
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.profileDialogs.customization.Page.Focus != incrementalRuleActionID("remove", 1) {
+	if m.profileDialogs.customization.Page.Focus != overrides.RuleActions.ID("remove", 1) {
 		t.Fatalf("expected delete after relocation, got %q", m.profileDialogs.customization.Page.Focus)
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
@@ -128,13 +129,13 @@ func TestIncrementalRuleRowActionsKeepFilteredDuplicateIdentity(t *testing.T) {
 	if got := m.filteredIncrementalRows(); !slices.Equal(got, []int{13, 14}) {
 		t.Fatalf("want visible rule numbers 14 and 15, got indices %v", got)
 	}
-	m, cmd := click(m, findTarget(t, m, incrementalRuleActionID("relocate", 13)))
+	m, cmd := click(m, findTarget(t, m, overrides.RuleActions.ID("relocate", 13)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
 	if !slices.Equal(c.Draft.Edits.Rules.Append, []string{moved}) || c.Draft.Edits.Rules.Prepend[13] != untouched {
 		t.Fatal("relocate changed the wrong duplicate")
 	}
-	m, cmd = click(m, findTarget(t, m, incrementalRuleActionID("remove", c.Page.Selected)))
+	m, cmd = click(m, findTarget(t, m, overrides.RuleActions.ID("remove", c.Page.Selected)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	got := m.profileDialogs.customization.Draft.Edits.Rules
 	if len(got.Append) != 0 || len(got.Prepend) != 14 || got.Prepend[13] != untouched {

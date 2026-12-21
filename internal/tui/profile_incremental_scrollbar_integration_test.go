@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalRuleScrollbarOnlyOccupiesOverflowGutter(t *testing.T) {
@@ -14,7 +16,7 @@ func TestIncrementalRuleScrollbarOnlyOccupiesOverflowGutter(t *testing.T) {
 		b.saved.Edits.Rules.Prepend = append(b.saved.Edits.Rules.Prepend, fmt.Sprintf("DOMAIN,rule-%02d.example.invalid,DIRECT", i))
 	}
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-	m.focusIncremental(customList)
+	m.focusIncremental(overrides.ListID)
 	const width, height = 60, 14
 	block := m.incrementalListBlock(width, height, true)
 	rows := incrementalListTestRows(block)

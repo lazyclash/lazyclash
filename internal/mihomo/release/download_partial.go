@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 )
 
@@ -85,7 +85,7 @@ func readReleasePartial(path, key string, expectedSize int64) *releasePartial {
 func releaseResponse(ctx context.Context, client *http.Client, source string, saved *releasePartial) (*http.Response, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
-		return nil, 0, diagnostic.New("diagnostic.download.request", "cannot construct release-file request")
+		return nil, 0, diag.New("diagnostic.download.request", "cannot construct release-file request")
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	get := func(r *http.Request) (*http.Response, error) {

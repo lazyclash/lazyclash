@@ -10,6 +10,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -22,7 +24,7 @@ func TestWorkspaceYAMLGutterKeepsOnlyRightDivider(t *testing.T) {
 			m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
 			b.saved.Documents.Rules = "prepend: [] # " + strings.Repeat("界", 70) + "[tail]\n" + strings.Repeat("# note\n", 110)
 			m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-			m, _ = click(m, findTarget(t, m, customizationAction(workspaceRulesItem)))
+			m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceRulesItem)))
 			doc := findTarget(t, m, customDocument)
 			screen := themeViewCells(m)
 			if m.customizationWide() && screen.CellAt(doc.X-2, doc.Y).Content != "│" {
@@ -32,7 +34,7 @@ func TestWorkspaceYAMLGutterKeepsOnlyRightDivider(t *testing.T) {
 				t.Fatal("left numbered-gutter rule should become padding")
 			}
 			expectThemeColor(t, "preview padding blends into the YAML surface", screen.CellAt(doc.X, doc.Y).Style.Bg, theme.YAMLEditorBackground)
-			divider := doc.X + m.profileDialogs.customization.inline.digits + 2
+			divider := doc.X + m.profileDialogs.customization.inline.Digits + 2
 			if got := screen.CellAt(divider, doc.Y).Content; got != "│" ||
 				screen.CellAt(divider-1, doc.Y).Content != "1" ||
 				screen.CellAt(divider+1, doc.Y).Content != " " ||
@@ -44,7 +46,7 @@ func TestWorkspaceYAMLGutterKeepsOnlyRightDivider(t *testing.T) {
 			screen = themeViewCells(m)
 			expectThemeColor(t, "focused gutter number", screen.CellAt(divider-1, doc.Y).Style.Fg, theme.Accent)
 			expectThemeColor(t, "focused gutter divider stays quiet", screen.CellAt(divider, doc.Y).Style.Fg, theme.Divider)
-			m.profileDialogs.customization.inline.view.ScrollRight(1000)
+			m.profileDialogs.customization.inline.Viewport.ScrollRight(1000)
 			m.layout()
 			line := strings.Split(ansi.Strip(m.View().Content), "\n")[doc.Y]
 			got := ansi.Cut(line, doc.X, doc.X+doc.W)
@@ -58,13 +60,13 @@ func TestWorkspaceYAMLGutterKeepsOnlyRightDivider(t *testing.T) {
 func TestYAMLEditorGutterDoesNotMoveTheTextOrCursor(t *testing.T) {
 	const width, height = 28, 8
 	raw := "key: \"" + strings.Repeat("界", 18) + "\"\nport: 80\n"
-	e := newYAMLEditor(raw)
+	e := document.NewEditor(raw)
 	e.SetVirtualCursor(false)
 	e.Focus()
-	lines := e.lines(width, height)
+	lines := e.Lines(width, height)
 	screen := uv.NewScreenBuffer(width, height)
 	uv.NewStyledString(strings.Join(lines, "\n")).Draw(screen, screen.Bounds())
-	textX := width - e.Width() - profileTextareaInset
+	textX := width - e.Width() - document.TextareaInset
 	divider := textX - 2
 	if screen.CellAt(divider-1, 0).Content != "1" || screen.CellAt(divider, 0).Content != "│" ||
 		screen.CellAt(divider+1, 0).Content != " " || screen.CellAt(textX, 0).Content != "k" ||

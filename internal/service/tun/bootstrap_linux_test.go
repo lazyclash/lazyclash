@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func TestBootstrapCommandPinsCallerAndDoesNotExposeTheKey(t *testing.T) {
@@ -31,7 +31,7 @@ func TestBootstrapCommandPinsCallerAndDoesNotExposeTheKey(t *testing.T) {
 	}
 	if cmd.Dir != "/" || cmd.Path != "/usr/bin/sudo" || len(cmd.Args) != 13 ||
 		cmd.Args[1] != "--" || !filepath.IsAbs(cmd.Args[2]) || filepath.Base(cmd.Args[2]) != "sh" ||
-		!slices.Equal(cmd.Args[3:], []string{"-c", bootstrapScript, "lazyclash-tun-install", strconv.Itoa(os.Getpid()), hash(string(image)), buildinfo.Version, runtime.GOARCH, c.Service, c.Instance, hash(c.Key)}) {
+		!slices.Equal(cmd.Args[3:], []string{"-c", bootstrapScript, "lazyclash-tun-install", strconv.Itoa(os.Getpid()), hash(string(image)), version.Current, runtime.GOARCH, c.Service, c.Instance, hash(c.Key)}) {
 		t.Fatal("unexpected first-use sudo command")
 	}
 	if strings.Contains(strings.Join(cmd.Args, " "), c.Key) || strings.Contains(strings.Join(cmd.Env, " "), "/untrusted") {
@@ -41,12 +41,12 @@ func TestBootstrapCommandPinsCallerAndDoesNotExposeTheKey(t *testing.T) {
 
 func TestBootstrapReleaseTag(t *testing.T) {
 	for _, tag := range []string{"v0.1.0", "v1.2.3-rc.1", "v10.0.21-beta.1"} {
-		if !buildinfo.IsReleaseTag(tag) {
+		if !version.IsReleaseTag(tag) {
 			t.Errorf("rejected %q", tag)
 		}
 	}
 	for _, tag := range []string{"", "dev", "latest", "1.0.0", "v1.2.3/../v2.0.0", "v1.2.3?tag=a", "v1.2.3\n", "v1.2.03"} {
-		if buildinfo.IsReleaseTag(tag) {
+		if version.IsReleaseTag(tag) {
 			t.Errorf("accepted %q", tag)
 		}
 	}
@@ -127,7 +127,7 @@ cat reply > "$2"
 			if err != nil {
 				want := map[int]string{65: "tunDigest", 69: "tunDownload", 73: "tunInstall"}[tc.code]
 				for installing, code := range map[bool]string{true: want, false: "tunDenied"} {
-					d, ok := AuthorizationError(err, installing).(*diagnostic.Error)
+					d, ok := AuthorizationError(err, installing).(*diag.Error)
 					if !ok || d.Code != "diagnostic.runtime."+code {
 						t.Fatalf("wrong result for install=%v status=%d: %v", installing, tc.code, d)
 					}

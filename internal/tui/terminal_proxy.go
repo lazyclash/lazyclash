@@ -27,8 +27,8 @@ func (m *Model) terminalProxyAction(enabled bool) tea.Cmd {
 // Updating the installed hook is a separate operation. A settings draft
 // must be saved or cancelled first so closing the editor cannot discard it.
 func (m *Model) canUpdateTerminalIntegration() bool {
-	p := &m.ports
-	return p.open && p.kind == "terminal" && p.step == "edit" && !p.terminal.changed(p.current.MixedPort) &&
+	p := &m.network
+	return p.Open && p.Kind == "terminal" && p.Step == "edit" && !p.Terminal.Changed(p.Current.MixedPort) &&
 		m.navigationOptions().networkView().TerminalAction() == "terminal.updateIntegration"
 }
 
@@ -37,7 +37,7 @@ func (m *Model) updateTerminalIntegration() tea.Cmd {
 	if !ok || m.quitting || !m.canUpdateTerminalIntegration() {
 		return nil
 	}
-	m.closePorts()
+	m.closeNetwork()
 	return m.begin(m.tr("dashboard.network.updateIntegration"), m.tr("terminal.integrationUpdated"), backend.UpdateTerminalIntegration)
 }
 

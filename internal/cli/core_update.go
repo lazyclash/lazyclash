@@ -11,8 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -31,10 +30,10 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 			return err
 		}
 		if flags.Changed("check") && flags.Changed("yes") {
-			return usageError{diagnostic.New("diagnostic.cli.upgradeFlags", "--check and --yes cannot be combined")}
+			return usageError{diag.New("diagnostic.cli.upgradeFlags", "--check and --yes cannot be combined")}
 		}
 		if !checkOnly && !yes && !interactive(cmd) {
-			return usageError{diagnostic.New("diagnostic.cli.upgradeConfirmation", "non-interactive upgrade requires --check or --yes")}
+			return usageError{diag.New("diagnostic.cli.upgradeConfirmation", "non-interactive upgrade requires --check or --yes")}
 		}
 		return nil
 	}
@@ -47,7 +46,7 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 		case "alpha":
 			selected = mihomo.ChannelAlpha
 		default:
-			return usageError{diagnostic.New("diagnostic.cli.updateChannel", "channel must be auto, stable or alpha")}
+			return usageError{diag.New("diagnostic.cli.updateChannel", "channel must be auto, stable or alpha")}
 		}
 		a := backend()
 		prefs, err := a.ReadPreferences(cmd.Context())
@@ -77,16 +76,10 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 				return err
 			}
 			if !confirmed {
-				return diagnostic.New("diagnostic.cli.upgradeDeclined", "upgrade canceled")
+				return diag.New("diagnostic.cli.upgradeDeclined", "upgrade canceled")
 			}
 		}
-		result, err := a.UpgradeCore(cmd.Context(), check, cfg, func(p download.Progress) {
-			if p.Total > 0 {
-				fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.progress", safe(p.Stage), p.Downloaded, p.Total, p.BytesPerSecond, locale.Detail(safe(p.Detail))))
-			} else {
-				fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.progress_detail", safe(p.Stage), locale.Detail(safe(p.Detail))))
-			}
-		})
+		result, err := a.UpgradeCore(cmd.Context(), check, cfg, downloadProgress(cmd))
 		if err != nil {
 			return err
 		}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func openWorkspaceFooterFixture(t *testing.T, language string, width, height int) Model {
@@ -57,8 +58,8 @@ func TestWorkspaceFullConfigsAppearOnlyAfterByteLimit(t *testing.T) {
 				m, cmd := update(m, special(tea.KeyEnter))
 				if full {
 					m, _ = update(m, profileJobMessage(t, cmd))
-					if m.form != "runtime-config" || !m.profileDialogs.runtimeConfig.expanded || m.profileDialogs.runtimeConfig.diff != nil ||
-						strings.Join(m.profileDialogs.runtimeConfig.lines, "\n") != strings.TrimSuffix(string(data), "\n") {
+					if m.form != "runtime-config" || !m.profileDialogs.runtimeConfig.Expanded || m.profileDialogs.runtimeConfig.Diff != nil ||
+						strings.Join(m.profileDialogs.runtimeConfig.Lines, "\n") != strings.TrimSuffix(string(data), "\n") {
 						t.Fatal("keyboard full-view action did not show the entire original buffer")
 					}
 					m, _ = update(m, special(tea.KeyEscape))
@@ -149,7 +150,7 @@ func TestWorkspaceEachReadonlyPaneClosesToSubscription(t *testing.T) {
 							pane = "hub"
 						}
 					} else {
-						m, _ = click(m, findTarget(t, m, customizationAction(i)))
+						m, _ = click(m, findTarget(t, m, overrides.RowID(i)))
 					}
 					if c := &m.profileDialogs.customization; c.Page.Name != pane {
 						t.Fatalf("fixture entered %q, want %q", c.Page.Name, pane)
@@ -174,7 +175,7 @@ func TestWorkspaceEachReadonlyPaneClosesToSubscription(t *testing.T) {
 						}
 						row := customizationRailPreview
 						if i > 0 {
-							row = customizationAction(i)
+							row = overrides.RowID(i)
 						}
 						m, _ = click(m, findTarget(t, m, row))
 						close = findTarget(t, m, customClose)
@@ -209,7 +210,7 @@ func TestWorkspaceClosePreservesDraftGuardAndPreviewResize(t *testing.T) {
 	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != customClose {
 		t.Fatal("resizing the close-focused narrow list unexpectedly opened a detail")
 	}
-	m, _ = click(m, findTarget(t, m, customizationAction(2)))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(2)))
 	m.profileDialogs.customization.Dirty = true
 	m, _ = click(m, findTarget(t, m, customClose))
 	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != customBack || !c.Dirty {
@@ -227,7 +228,7 @@ func TestWorkspaceClosePreservesDraftGuardAndPreviewResize(t *testing.T) {
 
 func TestWorkspaceLocalOverrideKeepsCloseOnShortestFooter(t *testing.T) {
 	m, b := openPopulatedOverrideScopeFixture(t, i18n.English, 80, 24)
-	m, _ = click(m, findTarget(t, m, customizationAction(1)))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(1)))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 8})
 	actions := []string{customBack, customClose, customOverrideEdit}
 	assertCustomizationReadingOrder(t, m, actions)

@@ -11,9 +11,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 )
 
 func profileNavigationModel(width, height int) Model {
@@ -59,7 +60,7 @@ func profileNavigationVisible(t *testing.T, m Model) {
 		if card.ID != m.focus {
 			continue
 		}
-		height := dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).height
+		height := dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).Height
 		if card.Y < m.scroll || card.Y+card.H > m.scroll+height {
 			t.Fatalf("focused card is outside the viewport: card=%+v scroll=%d height=%d", card, m.scroll, height)
 		}
@@ -192,11 +193,11 @@ func TestProfileGridIgnoresGlobalKeysInputsAndModals(t *testing.T) {
 			case "inline-input":
 				m.profilesUI.Editing = true
 			case "ports":
-				m.ports.open = true
+				m.network.Open = true
 			case "wizard":
-				m.wizard.open = true
+				m.wizard.Open = true
 			case "network":
-				m.wizard.networkOpen = true
+				m.downloads.Open = true
 			case "busy":
 				m.busy = true
 			case "quitting":
@@ -308,12 +309,12 @@ func TestProfileFailedImportRetainsURLForRetry(t *testing.T) {
 		if m.form != "" || !m.busy {
 			t.Fatal("retry opened a naming form instead of reusing its URL")
 		}
-		if len(m.notification.items) != 0 {
-			t.Fatalf("attempt %d showed feedback before completion: %+v", attempt, m.notification.items)
+		if len(m.notification.Items) != 0 {
+			t.Fatalf("attempt %d showed feedback before completion: %+v", attempt, m.notification.Items)
 		}
 		m = finishProfileJob(t, m, cmd)
-		if len(m.notification.items) != 1 || m.notification.items[0].Silent || strings.Contains(m.notification.items[0].Message, address) {
-			t.Fatalf("attempt %d did not produce a single safe result: %+v", attempt, m.notification.items)
+		if len(m.notification.Items) != 1 || m.notification.Items[0].Silent || strings.Contains(m.notification.Items[0].Message, address) {
+			t.Fatalf("attempt %d did not produce a single safe result: %+v", attempt, m.notification.Items)
 		}
 		if attempt == 0 && (m.failure == "" || m.profilesUI.URL.Value() != address) {
 			t.Fatal("failed import lost its editable source URL")
@@ -348,11 +349,11 @@ func TestProfileRefreshControlsKeepTheCurrentSelection(t *testing.T) {
 	if refreshed != "work" || refreshes != 1 || backend.applied != 0 || m.form != "" || m.snapshot.Applied != "default" {
 		t.Fatal("card refresh opened, selected, or applied its containing card")
 	}
-	if len(m.notification.items) != 1 || m.notification.items[0].Message != m.tr("feedback.refreshed", "work") {
-		t.Fatal("single-profile refresh did not report its own result", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Message != m.tr("feedback.refreshed", "work") {
+		t.Fatal("single-profile refresh did not report its own result", m.notification.Items)
 	}
 	// Dismiss the single-profile result before using the header button beneath it.
-	closeID := "notification.close." + strconv.FormatUint(m.notification.items[0].ID, 10)
+	closeID := "notification.close." + strconv.FormatUint(m.notification.Items[0].ID, 10)
 	m, _ = click(m, findTarget(t, m, closeID))
 	m, cmd = click(m, findTarget(t, m, "profiles.update-all"))
 	m = finishProfileJob(t, m, cmd)
@@ -429,11 +430,11 @@ func TestProfileRefreshBatchListsOnlyFailedSubscriptions(t *testing.T) {
 			m.locale = i18n.New(tt.language)
 			m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
 			m = finishProfileJob(t, m, cmd)
-			if len(m.notification.items) != 1 {
-				t.Fatal("expected one batch result", m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatal("expected one batch result", m.notification.Items)
 			}
-			item := m.notification.items[0]
-			if item.Kind != "error" || notificationBody(item, m.locale, "") != tt.heading || notificationExtra(item) != failures.Error() {
+			item := m.notification.Items[0]
+			if item.Kind != "error" || notice.Body(item, m.locale, "") != tt.heading || notice.Extra(item) != failures.Error() {
 				t.Fatalf("unexpected batch result: %+v", item)
 			}
 		})
@@ -446,8 +447,8 @@ func TestProfileRefreshCancellationOnlySilencesUncommittedWork(t *testing.T) {
 		err         error
 		failed      int
 	}{
-		{"canceled validation", "info", diagnostic.New("diagnostic.profile.validate", "validation: %w", context.Canceled), 0},
-		{"saved but not applied", "error", diagnostic.New("diagnostic.profile.refreshNotApplied", "source saved, runtime unchanged: %w", context.Canceled), 1},
+		{"canceled validation", "info", diag.New("diagnostic.profile.validate", "validation: %w", context.Canceled), 0},
+		{"saved but not applied", "error", diag.New("diagnostic.profile.refreshNotApplied", "source saved, runtime unchanged: %w", context.Canceled), 1},
 		{"recovery failed", "error", errors.Join(context.Canceled, errors.New("service recovery failed")), 1},
 	} {
 		t.Run(tt.label, func(t *testing.T) {
@@ -458,10 +459,10 @@ func TestProfileRefreshCancellationOnlySilencesUncommittedWork(t *testing.T) {
 			m := profileInteractionsModel(b, 120, 32)
 			m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
 			m = finishProfileJob(t, m, cmd)
-			if len(m.notification.items) != 1 {
-				t.Fatal(m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatal(m.notification.Items)
 			}
-			item := m.notification.items[0]
+			item := m.notification.Items[0]
 			if item.Kind != tt.kind || item.Silent != (tt.failed == 0) {
 				t.Fatal("incorrect cancellation disposition", item)
 			}

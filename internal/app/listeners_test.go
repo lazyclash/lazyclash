@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -9,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"gopkg.in/yaml.v3"
+
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func TestReviewedListenersPersistWithInstanceACLAndWriteOnlySecret(t *testing.T) {
@@ -53,8 +56,12 @@ func TestReviewedListenersPersistWithInstanceACLAndWriteOnlySecret(t *testing.T)
 	if _, err := a.PrepareRuntimeSettingsEdit(ctx, original, original); err == nil {
 		t.Fatal("stale listener edit accepted")
 	}
-	if _, err := a.Port(ctx); err == nil {
-		t.Fatal("exported a disabled mixed endpoint")
+	err = a.locked(ctx, func() error {
+		_, err := a.terminalEndpointLocked(ctx, true)
+		return err
+	})
+	if issue, ok := errors.AsType[*diag.Error](err); !ok || issue.Code != "diagnostic.settings.mixedDisabled" {
+		t.Fatalf("terminal proxy did not reject a disabled mixed endpoint: %v", err)
 	}
 	m, _, err := a.load()
 	if err != nil || m.Secret != next.NewSecret {
@@ -141,7 +148,7 @@ func TestManagementSocketIsFixedAndExternalHTTPIsOptional(t *testing.T) {
 		if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
 			t.Fatal(err)
 		}
-		check(next.controller())
+		check(next.HTTPControllerAddress())
 	}
 }
 
@@ -220,7 +227,7 @@ func TestPauseAndResumeExternalControl(t *testing.T) {
 	if _, err := a.PrepareRuntimeSettingsEdit(ctx, next, proxy); err != nil {
 		t.Fatal("a paused controller reserved its port against a proxy listener", err)
 	}
-	clash, err := net.Listen("tcp", next.controller())
+	clash, err := net.Listen("tcp", next.HTTPControllerAddress())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,11 +246,11 @@ func TestPauseAndResumeExternalControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := apply(resume)
-	if result.Settings != resume || !result.Settings.ExternalControlEnabled() || result.Controller != next.controller() {
+	if result.Settings != resume || !result.Settings.ExternalControlEnabled() || result.Controller != next.HTTPControllerAddress() {
 		t.Fatal("resuming did not restore the original controller settings")
 	}
 	m, _, err := a.load()
-	if err != nil || m.PausedController != nil || m.Controller != resume.controller() || m.Listeners.ControllerOptions != resume.ControllerOptions {
+	if err != nil || m.PausedController != nil || m.Controller != resume.HTTPControllerAddress() || m.Listeners.ControllerOptions != resume.ControllerOptions {
 		t.Fatal("resumed generation lost controller settings", err)
 	}
 }

@@ -378,3 +378,7 @@ func TestUpdateRuleProviderFailureKeepsControllerBodyPrivate(t *testing.T) {
 		t.Fatalf("update failure accepted or exposed controller error body: %v", err)
 	}
 }
+
+func (a *App) UpdateRuleProvider(ctx context.Context, name string) error {
+	return a.updateRuleProvider(ctx, name, nil)
+}

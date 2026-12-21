@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -50,7 +50,7 @@ func releaseAsset(version, arch string) (string, error) {
 	case "amd64":
 		return "mihomo-linux-amd64-v1-" + version + ".gz", nil
 	default:
-		return "", diagnostic.New("diagnostic.release.architecture", "Mihomo release download does not support Linux %s", arch)
+		return "", diag.New("diagnostic.release.architecture", "Mihomo release download does not support Linux %s", arch)
 	}
 }
 
@@ -109,7 +109,7 @@ func (r Resolver) Resolve(ctx context.Context, selection string, cfg download.Co
 		version = "v" + version
 	}
 	if !stableTag.MatchString(version) {
-		return Info{}, diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")
+		return Info{}, diag.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")
 	}
 	amd64Level := r.AMD64Level
 	if r.Arch == "" && amd64Level == 0 {
@@ -138,11 +138,11 @@ func (r Resolver) Resolve(ctx context.Context, selection string, cfg download.Co
 		release.Size = size
 		return release, nil
 	}
-	return Info{}, diagnostic.New("diagnostic.release.missingArchitecture", "requested Linux architecture asset is missing from the official release")
+	return Info{}, diag.New("diagnostic.release.missingArchitecture", "requested Linux architecture asset is missing from the official release")
 }
 func validRelease(r Info) error {
 	if !stableTag.MatchString(r.Version) {
-		return diagnostic.New("diagnostic.release.invalidVersion", "invalid stable release version")
+		return diag.New("diagnostic.release.invalidVersion", "invalid stable release version")
 	}
 	arch := strings.TrimPrefix(r.Platform, "linux/")
 	assets, err := releaseAssets(r.Version, arch, 3)
@@ -151,13 +151,13 @@ func validRelease(r Info) error {
 		matched = matched || asset == r.Asset
 	}
 	if err != nil || r.Platform != "linux/"+arch || !matched {
-		return diagnostic.New("diagnostic.release.platformMismatch", "release asset does not match its Linux platform")
+		return diag.New("diagnostic.release.platformMismatch", "release asset does not match its Linux platform")
 	}
 	if r.URL != releaseFiles+r.Version+"/"+r.Asset {
-		return diagnostic.New("diagnostic.release.unofficialURL", "release file URL is not the expected official GitHub asset")
+		return diag.New("diagnostic.release.unofficialURL", "release file URL is not the expected official GitHub asset")
 	}
 	if r.Size < 0 || r.Size > MaxArchiveSize {
-		return diagnostic.New("diagnostic.release.assetSize", "release file size is invalid or exceeds 64 MiB")
+		return diag.New("diagnostic.release.assetSize", "release file size is invalid or exceeds 64 MiB")
 	}
 	return nil
 }
@@ -180,10 +180,10 @@ func (r Resolver) TestFile(ctx context.Context, release Info, cfg download.Confi
 		return err
 	}
 	if missing {
-		return diagnostic.New("diagnostic.release.missingArchitecture", "requested Linux architecture asset is missing from the official release")
+		return diag.New("diagnostic.release.missingArchitecture", "requested Linux architecture asset is missing from the official release")
 	}
 	if release.Size > 0 && size > 0 && size != release.Size {
-		return diagnostic.New("diagnostic.download.assetSize", "release-file size differs from the probed release size")
+		return diag.New("diagnostic.download.assetSize", "release-file size differs from the probed release size")
 	}
 	return nil
 }
@@ -211,7 +211,7 @@ func probeFile(ctx context.Context, client *http.Client, official string, cfg do
 		return 0, false, download.HTTPError("release-file connection test", resp.StatusCode)
 	}
 	if badArchiveMedia(resp.Header.Get("Content-Type")) {
-		return 0, false, diagnostic.New("diagnostic.release.testContentType", "release-file connection test returned HTML or JSON instead of gzip")
+		return 0, false, diag.New("diagnostic.release.testContentType", "release-file connection test returned HTML or JSON instead of gzip")
 	}
 	size, expected, err := probeSize(resp)
 	if err != nil {
@@ -229,7 +229,7 @@ func probeFile(ctx context.Context, client *http.Client, official string, cfg do
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return 0, false, diagnostic.New("diagnostic.release.testGzip", "release-file connection test did not return gzip bytes")
+		return 0, false, diag.New("diagnostic.release.testGzip", "release-file connection test did not return gzip bytes")
 	}
 	_ = gz.Close()
 	return size, false, nil
@@ -240,17 +240,17 @@ func probeSize(resp *http.Response) (size, expected int64, err error) {
 	if resp.StatusCode == http.StatusPartialContent {
 		parts := probeRange.FindStringSubmatch(resp.Header.Get("Content-Range"))
 		if parts == nil {
-			return 0, 0, diagnostic.New("diagnostic.release.probeRange", "release-file probe returned an invalid Content-Range")
+			return 0, 0, diag.New("diagnostic.release.probeRange", "release-file probe returned an invalid Content-Range")
 		}
 		end, err := strconv.ParseInt(parts[1], 10, 64)
 		if err != nil || end >= probeLimit || resp.ContentLength >= 0 && resp.ContentLength != end+1 {
-			return 0, 0, diagnostic.New("diagnostic.release.probeRange", "release-file probe returned an invalid Content-Range")
+			return 0, 0, diag.New("diagnostic.release.probeRange", "release-file probe returned an invalid Content-Range")
 		}
 		expected = end + 1
 		if parts[2] != "*" {
 			size, err = strconv.ParseInt(parts[2], 10, 64)
 			if err != nil || size <= end {
-				return 0, 0, diagnostic.New("diagnostic.release.probeRange", "release-file probe returned an invalid Content-Range")
+				return 0, 0, diag.New("diagnostic.release.probeRange", "release-file probe returned an invalid Content-Range")
 			}
 		}
 	} else if resp.ContentLength >= 0 {
@@ -258,7 +258,7 @@ func probeSize(resp *http.Response) (size, expected int64, err error) {
 		expected = min(size, probeLimit)
 	}
 	if size < 0 || size > MaxArchiveSize {
-		return 0, 0, diagnostic.New("diagnostic.release.probeSize", "release-file size is invalid or exceeds 64 MiB")
+		return 0, 0, diag.New("diagnostic.release.probeSize", "release-file size is invalid or exceeds 64 MiB")
 	}
 	return size, expected, nil
 }

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"slices"
@@ -10,15 +9,13 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/colorprofile"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
-
-const notificationSuccessDuration = 3 * time.Second
-
-type notificationExpiredMsg struct{ id, generation uint64 }
 
 // Keys identify an operation and resource, never its result text. Hash resources
 // so credential-bearing subscription addresses cannot leak into UI identifiers.
@@ -35,25 +32,6 @@ type notificationOperation struct {
 	standaloneFailure  bool
 }
 
-// Notification is one entry; notificationState owns the queue and surfaces.
-type Notification struct {
-	ID, Operation                        uint64
-	Key, Page, Context, Message, Details string
-	Kind                                 string
-	// scope ties a notification to one dialog instance, for example a
-	// customization preview. It is shown only above that dialog and is
-	// discarded when the dialog closes or moves on.
-	scope             string
-	Critical          bool
-	Silent            bool
-	standaloneFailure bool
-	groupTestIssues   bool
-	showAfter         time.Time
-	generation        uint64
-	remaining         time.Duration
-	started           time.Time
-}
-
 type notificationSource struct {
 	id, event        uint64
 	message, failure string
@@ -64,18 +42,15 @@ type notificationSource struct {
 }
 
 type notificationState struct {
+	notice.Queue
 	source                    notificationSource
 	operation                 notificationOperation
-	items                     []Notification
-	nextID, nextOperation     uint64
+	nextOperation             uint64
 	dismissedOperation        uint64
-	generation                uint64
 	details                   string
 	critical                  bool
 	warning                   bool
 	retainDialog              bool
-	overlays                  []notificationOverlay
-	panel                     notificationPanel
 	pointerID                 uint64
 	layoutWidth, layoutHeight int
 	layoutPage                string
@@ -87,7 +62,7 @@ func (m *Model) notificationSource() notificationSource {
 }
 
 func (m *Model) feedbackDialogOpen() bool {
-	return m.ports.open || m.wizard.open || m.wizard.networkOpen || m.form != ""
+	return m.network.Open || m.wizard.Open || m.downloads.Open || m.form != ""
 }
 
 func (m *Model) prepareNotification(key, context string) {
@@ -100,12 +75,12 @@ func (m *Model) startNotification(op notificationOperation) {
 	op.ID, op.Page, op.Dialog = n.nextOperation, m.page, m.feedbackDialogOpen()
 	n.operation = op
 	key := op.Key
-	if m.wizard.inline && (key == "check-update" || key == "resolve" || key == "prepare" || key == "install") {
+	if m.wizard.Inline && (key == "check-update" || key == "resolve" || key == "prepare" || key == "install") {
 		n.operation.Inline = true
 	}
 	n.details, n.critical, n.warning = "", false, false
 	n.retainDialog = false
-	for _, item := range n.items {
+	for _, item := range n.Items {
 		if item.Key == key && item.Critical {
 			n.retainDialog = true
 			break
@@ -124,11 +99,11 @@ func (m *Model) syncNotification() {
 	}
 	n.source = source
 	op := n.operation
-	index := n.itemIndex(op.ID, op.Key)
+	index := n.Index(op.ID, op.Key)
 	if op.profileImport {
 		// The button and card own progress. Only publish the final result,
 		// including when another dialog is covering the subscriptions page.
-		if source.busy || op.ID == n.dismissedOperation || index >= 0 && n.items[index].Operation == op.ID {
+		if source.busy || op.ID == n.dismissedOperation || index >= 0 && n.Items[index].Operation == op.ID {
 			return
 		}
 	}
@@ -142,7 +117,7 @@ func (m *Model) syncNotification() {
 		return
 	}
 	kind, message := "done", source.message
-	if source.busy && m.wizard.readingInstallStatus() {
+	if source.busy && m.wizard.ReadingStatus() {
 		kind = "info"
 	} else if source.busy {
 		kind = "working"
@@ -159,147 +134,55 @@ func (m *Model) syncNotification() {
 	if op.Page == "" {
 		op.Page = m.page
 	}
-	item := Notification{Operation: op.ID, Key: op.Key, Page: op.Page, Context: op.Context, Message: message, Kind: kind, Critical: n.critical}
+	item := notice.Item{Operation: op.ID, Key: op.Key, Page: op.Page, Context: op.Context, Message: message, Kind: kind, Critical: n.critical}
 	if source.busy && n.retainDialog {
 		item.Critical = true
 	}
-	item.Silent = !item.Critical && !op.profileImport && (kind == "info" && op.Key != settingspage.GeoID || kind == "done" && !m.announcesSuccess(op))
+	item.Silent = !item.Critical && !op.profileImport && (kind == "info" && op.Key != settings.GeoID || kind == "done" && !m.announcesSuccess(op))
 	if kind == "working" && !item.Critical {
-		item.showAfter = time.Now().Add(500 * time.Millisecond)
-		if index >= 0 && n.items[index].Kind == "working" {
-			item.showAfter = n.items[index].showAfter
+		item.ShowAfter = time.Now().Add(500 * time.Millisecond)
+		if index >= 0 && n.Items[index].Kind == "working" {
+			item.ShowAfter = n.Items[index].ShowAfter
 		}
 	}
 	if kind == "error" {
-		item.standaloneFailure = op.standaloneFailure
+		item.StandaloneFailure = op.standaloneFailure
 		item.Details = n.details
 	}
 	switch kind {
 	case "done":
-		item.remaining = notificationSuccessDuration
+		item.Remaining = notice.SuccessDuration
 	case "info":
-		item.remaining = 4 * time.Second
+		item.Remaining = 4 * time.Second
 	}
-	n.publish(item, index)
+	n.Publish(item, index)
 }
 
-// Pointer input must reconcile an open panel, toast visibility and notification timers.
-func (n *notificationState) needsMouseUpdate() bool {
-	return n.panel.open || slices.ContainsFunc(n.items, func(item Notification) bool {
-		return !item.Silent || item.remaining > 0
-	})
-}
-
-func (n *notificationState) itemIndex(operation uint64, key string) int {
-	for i, item := range n.items {
-		if operation != 0 && item.Operation == operation {
-			return i
-		}
-		if key != "" && item.Key == key && (item.Kind == "error" || item.Kind == "warning") {
-			return i
-		}
-	}
-	return -1
-}
-
-// Foreground tasks and independent preference saves share identities, retry
-// replacement and expiry. Publishing a background warning never changes the job.
-func (n *notificationState) publish(item Notification, index int) {
-	n.generation++
-	item.generation = n.generation
-	if index < 0 {
-		n.nextID++
-		item.ID = n.nextID
-		n.items = append(n.items, item)
-	} else {
-		item.ID = n.items[index].ID
-		// A new operation brings the replacement to the latest position.
-		if n.items[index].Operation != item.Operation || item.Kind == "error" && n.items[index].Kind != "error" {
-			n.items = append(append(n.items[:index:index], n.items[index+1:]...), item)
-		} else {
-			n.items[index] = item
-		}
-	}
-}
-
-// Visible cards and quiet records consume their display time. Overflow and
-// the notification panel, menus and the navigation drawer pause the timer
-// and retain the remaining display time. Dialogs never pause it: the
-// notification layer is drawn above them.
 func (m *Model) syncNotificationTimers(now time.Time) tea.Cmd {
-	n := &m.notification
-	if len(n.items) == 0 {
-		return nil
-	}
-	visible := map[uint64]bool{}
-	for _, overlay := range n.overlays {
-		for _, id := range overlay.IDs {
-			visible[id] = true
-		}
-	}
-	if held := m.heldNotification(); held != nil {
-		delete(visible, held.itemID)
-	}
-	obscured := m.notificationsObscured()
-	var commands []tea.Cmd
-	for i := range n.items {
-		item := &n.items[i]
-		if item.remaining <= 0 {
-			continue
-		}
-		running := visible[item.ID] || item.Silent && !obscured
-		if !running && !item.started.IsZero() {
-			item.remaining = max(time.Nanosecond, item.remaining-now.Sub(item.started))
-			item.started = time.Time{}
-			n.generation++
-			item.generation = n.generation
-		}
-		if running && item.started.IsZero() {
-			item.started = now
-			n.generation++
-			item.generation = n.generation
-			id, generation := item.ID, item.generation
-			commands = append(commands, tea.Tick(item.remaining, func(time.Time) tea.Msg {
-				return notificationExpiredMsg{id: id, generation: generation}
-			}))
-		}
-	}
-	return tea.Batch(commands...)
+	return m.notification.SyncTimers(now, m.heldNotification(), m.notificationsObscured())
 }
 
-func (m *Model) expireNotification(msg notificationExpiredMsg) {
-	for _, item := range m.notification.items {
-		if item.ID == msg.id && item.generation == msg.generation && !item.started.IsZero() {
-			m.dismissNotificationID(item.ID)
-			return
-		}
+func (m *Model) expireNotification(msg notice.Expired) {
+	if m.notification.Expired(msg) {
+		m.dismissNotificationID(msg.ID)
 	}
 }
 
 // A locally visible success still resolves the earlier warning or error.
 func (m *Model) resolveNotificationIssue(key string) {
 	n := &m.notification
-	if index := n.itemIndex(0, key); index >= 0 {
-		m.dismissNotificationID(n.items[index].ID)
+	if index := n.Index(0, key); index >= 0 {
+		m.dismissNotificationID(n.Items[index].ID)
 	}
 }
 
 func (m *Model) dismissNotificationID(id uint64) {
 	n := &m.notification
-	for i, item := range n.items {
-		if item.ID != id {
-			continue
+	if item, found := n.Remove(id); found {
+		if n.Panel.Open && (len(n.Items) == 0 || n.Panel.DetailID == id) {
+			m.notificationAction("notification.panel.close")
 		}
-		n.items = append(n.items[:i:i], n.items[i+1:]...)
-		if n.panel.open {
-			switch {
-			case len(n.items) == 0:
-				m.notificationAction("notification.panel.close")
-			case n.panel.detailID == id:
-				m.notificationAction("notification.panel.close")
-			}
-		}
-		if item.scope == "" && item.Operation == n.operation.ID {
+		if item.Scope == "" && item.Operation == n.operation.ID {
 			n.dismissedOperation = item.Operation
 			if !m.busy {
 				m.message, m.failure = "", ""
@@ -307,9 +190,8 @@ func (m *Model) dismissNotificationID(id uint64) {
 			}
 			n.source = m.notificationSource()
 		}
-		break
 	}
-	n.generation++
+
 	if strings.HasPrefix(m.focus, "notification.") && strings.HasSuffix(m.focus, "."+strconv.FormatUint(id, 10)) {
 		m.restoreNotificationFocus()
 	}
@@ -317,7 +199,7 @@ func (m *Model) dismissNotificationID(id uint64) {
 
 func (m *Model) hasNotificationControl(action string) bool {
 	match := func(hit layout.Region) bool { return hit.ID == action }
-	return slices.ContainsFunc(m.targets, match) || slices.ContainsFunc(m.notification.targets(), match)
+	return slices.ContainsFunc(m.targets, match) || slices.ContainsFunc(m.notification.Targets(), match)
 }
 
 func (m *Model) dismissFocusedNotification() {
@@ -338,19 +220,19 @@ func (m *Model) restoreNotificationFocus() {
 	if m.focus == "" || strings.HasPrefix(m.focus, "notification.") {
 		m.focus = "nav." + m.page
 	}
-	if !m.sidebarOpen && !sidebarVisible(m.width, m.height) && strings.HasPrefix(m.focus, "nav.") {
+	if !m.sidebarOpen && !frame.SidebarVisible(m.width, m.height) && strings.HasPrefix(m.focus, "nav.") {
 		m.focus = "menu"
 	}
 }
 
 func (m *Model) openNotifications(id uint64) {
 	n := &m.notification
-	for _, item := range n.items {
+	for _, item := range n.Items {
 		if item.ID == id {
-			if !n.panel.open && !strings.HasPrefix(m.focus, "notification.") {
+			if !n.Panel.Open && !strings.HasPrefix(m.focus, "notification.") {
 				n.restoreFocus = m.focus
 			}
-			n.panel.show(id)
+			n.Panel.Show(id)
 			m.focus, m.hover = "notification.panel", ""
 			return
 		}
@@ -365,7 +247,7 @@ func (m *Model) notificationAction(action string) bool {
 	if strings.HasPrefix(action, "notification.cancel.") {
 		id, err := strconv.ParseUint(strings.TrimPrefix(action, "notification.cancel."), 10, 64)
 		if err == nil && m.busy {
-			for _, item := range n.items {
+			for _, item := range n.Items {
 				if item.ID == id && item.Operation == n.operation.ID && item.Kind == "working" {
 					m.cancelTask(false)
 					break
@@ -376,7 +258,7 @@ func (m *Model) notificationAction(action string) bool {
 	}
 	switch action {
 	case "notification.panel.close":
-		n.panel.dismiss()
+		n.Panel.Dismiss()
 		m.restoreNotificationFocus()
 	default:
 		for _, prefix := range []string{"notification.close.", "notification.details.", "notification.panel.dismiss."} {
@@ -401,25 +283,25 @@ func (m *Model) notificationAction(action string) bool {
 // The notification layer always sits above the active page or dialog. Only
 // the notification panel, menus and the navigation drawer take its place.
 func (m *Model) notificationsObscured() bool {
-	return m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen()
+	return m.notification.Panel.Open || m.sidebarOpen || m.menu.IsOpen()
 }
 
 // dialogLayerOpen reports a surface that covers the page. Notifications are
 // then placed by the dialog strategy instead of the page header strategy.
 func (m *Model) dialogLayerOpen() bool {
-	return m.dashboardDimmed() || (m.page == "connections" && m.connections.detail != nil)
+	return m.dashboardDimmed() || (m.page == "connections" && m.connections.Detail != nil)
 }
 
 // layerNotifications lists the entries the current surface may show: global
 // entries and the entries scoped to the active dialog.
-func (m *Model) layerNotifications() []Notification {
+func (m *Model) layerNotifications() []notice.Item {
 	if m.notificationsObscured() {
 		return nil
 	}
 	scope := m.notificationScope()
-	var items []Notification
-	for _, item := range m.notification.items {
-		if item.scope != "" && item.scope != scope || m.dialogEmbeds(item) {
+	var items []notice.Item
+	for _, item := range m.notification.Items {
+		if item.Scope != "" && item.Scope != scope || m.dialogEmbeds(item) {
 			continue
 		}
 		if !m.dialogLayerOpen() && m.page == "overview" && m.inlineInstallVisible() &&
@@ -432,110 +314,28 @@ func (m *Model) layerNotifications() []Notification {
 	return items
 }
 
-func (m *Model) monochrome() bool {
-	return m.noColor || m.colorProfile == colorprofile.ASCII || m.colorProfile == colorprofile.NoTTY
-}
-
-func (m *Model) heldNotification() *notificationOverlay {
+func (m *Model) heldNotification() *notice.Overlay {
 	n := &m.notification
 	if m.width != n.layoutWidth || m.height != n.layoutHeight || m.page != n.layoutPage {
 		return nil
 	}
-	for i := range n.overlays {
-		card := &n.overlays[i]
+	for i := range n.Overlays {
+		card := &n.Overlays[i]
 		if slices.ContainsFunc(card.Targets, func(target layout.Region) bool { return target.ID == m.focus }) {
 			return card
 		}
 	}
-	for i := range n.overlays {
-		if n.overlays[i].itemID == n.pointerID {
-			return &n.overlays[i]
+	for i := range n.Overlays {
+		if n.Overlays[i].ItemID == n.pointerID {
+			return &n.Overlays[i]
 		}
 	}
 	return nil
 }
 
-func (m *Model) dashboardOptions() dashboardOptions {
-	// The page frame draws notifications only while it is the top surface.
-	// Above a dialog, renderDialogNotifications places the same entries.
-	var items []Notification
-	if !m.dialogLayerOpen() {
-		items = m.layerNotifications()
+func (m *Model) notificationStyle() widget.NotificationStyle {
+	if m.lowColor() {
+		return widget.NotificationPlain
 	}
-	o := dashboardOptions{settingsTab: m.settings.Tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible()}
-	m.configureInstallScreen(&o)
-	o.heldNotice = m.heldNotification()
-	o.NotificationStyle = m.notificationStyle()
-	o.CapsuleSwitches = m.switchGlyphs.capsule()
-	o.PlainSwitches = m.plainSwitch()
-	if len(m.switchMotion.slides) > 0 || m.switchGraphics.available() {
-		o.switchMotion = &m.switchMotion
-	}
-	o.Snapshot = m.snapshot
-	if m.page == "profiles" {
-		o.StateUnavailable = !m.snapshotReady || m.snapshotStale
-	}
-	o.KeyHintsPending = m.keyHints.pending
-	o.ShowKeyHintsPending = m.keyHints.showPending
-	if m.busy {
-		o.PendingOperation = m.notification.operation.Key
-	}
-	o.Now = time.Now()
-	if m.settings.Number.ID != "" {
-		o.coreNumber = &m.settings.Number
-	}
-	o.SelectedGroup = cmp.Or(m.overview.Group, m.proxies.ActiveGroup)
-	o.LanguagePreference = m.savedLanguage
-	o.Theme, o.EffectiveTheme = m.theme, m.effectiveTheme()
-	o.Icons = m.icons()
-	o.StartPage = m.startPage
-	o.EditorCommand = m.editorPreference
-	o.EffectiveEditorCommand = m.effectiveEditorCommand()
-	o.DownloadMethod = m.wizard.cfg.Method
-	o.TrafficHistory, o.TrafficNow = m.runtime.history.Points(), o.Now
-	o.overview = m.overview
-	if m.page == "overview" && m.overview.ProbesPending() {
-		o.probeSpinnerFrame = m.probeSpinner.View()
-	}
-	o.Monochrome = m.monochrome()
-	if m.menu.IsOpen() && m.menu.HasSelect() {
-		o.OpenSelect = m.menu.Anchor().ID
-	}
-	if strings.HasPrefix(o.PendingOperation, "service.") {
-		o.CoreAction = strings.TrimPrefix(o.PendingOperation, "service.")
-	} else if m.job == "install" && m.wizard.inline && (m.wizard.plan.Operation == "install" || !m.snapshot.Installed) {
-		o.CoreAction = "install"
-		if m.wizard.readingInstallStatus() {
-			o.StateUnavailable = true
-		} else if m.wizard.coreInstalled() {
-			o.CoreAction = "finish-install"
-		} else if m.wizard.downloadingCore() && !m.wizard.cancelling {
-			o.CoreAction = "download-core"
-		}
-	}
-	if m.page == "rules" || m.page == "logs" {
-		g := dashboardGeometry(o)
-		rows := m.filterToolbarRows(g.width)
-		if g.height >= rows+2 {
-			o.BodyTopRows = rows
-		}
-	}
-	if m.page == "proxies" {
-		frame := m.proxyFrameFor(o)
-		o.BodyRange, o.BodyTopRows = frame.ShowRange(), frame.FixedRows()
-	}
-	if m.page == "connections" {
-		g := dashboardGeometry(o)
-		rows := m.connectionToolbarRows(g.width)
-		if g.height >= rows+2 {
-			o.BodyTopRows = rows
-		}
-	}
-	if m.scene.waking {
-		g := dashboardGeometry(o)
-		if g.width >= 46 && g.height >= 15 {
-			o.firstStartRows = min(12, g.height-10)
-		}
-	}
-	return o
+	return widget.NotificationRail
 }

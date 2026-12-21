@@ -7,9 +7,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -65,8 +66,8 @@ func (m *Model) textFormFieldWithStyle(id string, input *textinput.Model, width 
 			surface = theme.ButtonSelectedBackground
 		}
 	}
-	*input = components.PrepareInput(*input, components.InputTextWidth(width, 0, true), surface, invalid)
-	return components.Input(*input, components.InputOptions{
+	*input = widget.PrepareInput(*input, widget.InputTextWidth(width, 0, true), surface, invalid)
+	return widget.Input(*input, widget.InputOptions{
 		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Surface: surface, Compact: compact, Rounded: rounded,
 		ClearHovered: m.hover == id+".clear", ClearFocused: m.inputFocus == id+".clear",
 		Focused: input.Focused(), Hovered: m.hover == id, Invalid: invalid, Disabled: m.busy || m.quitting,
@@ -81,10 +82,10 @@ func (m *Model) formSubmitLabel() string {
 }
 
 func (m *Model) textFormFooter(width int) layout.Block {
-	cancel := m.modalButton(formCancelID, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.inputFocus)
-	submit := m.modalButton(formSubmitID, m.formSubmitLabel(), components.ButtonPrimary, m.inputFocus)
+	cancel := m.modalButton(formCancelID, m.tr("profiles.create_cancel"), widget.ButtonSecondary, m.inputFocus)
+	submit := m.modalButton(formSubmitID, m.formSubmitLabel(), widget.ButtonPrimary, m.inputFocus)
 	cancel.Options.Disabled, submit.Options.Disabled = m.busy || m.quitting, m.busy || m.quitting
-	return components.FooterButtons(width, cancel, submit)
+	return widget.FooterButtons(width, cancel, submit)
 }
 
 func (m *Model) textFormHelp() string {
@@ -101,7 +102,7 @@ func (m *Model) textFormHelp() string {
 		label = m.tr("settings.app.next")
 	case m.inputFocus == formInputID:
 		if m.pathForm() {
-			if value, ok := m.paths.selectedPath(); ok && value != strings.TrimSpace(m.input.Value()) {
+			if value, ok := m.paths.SelectedPath(); ok && value != strings.TrimSpace(m.input.Value()) {
 				return m.tr("navigation.hints.completePath")
 			}
 		}
@@ -123,7 +124,7 @@ func (m *Model) textFormKey(k tea.KeyPressMsg) tea.Cmd {
 	switch key {
 	case "tab", "shift+tab":
 		if key == "tab" && m.input.Focused() && m.pathForm() {
-			if value, ok := m.paths.selectedPath(); ok && value != strings.TrimSpace(m.input.Value()) {
+			if value, ok := m.paths.SelectedPath(); ok && value != strings.TrimSpace(m.input.Value()) {
 				m.setPathInputValue(value)
 				m.failure = ""
 				return nil
@@ -144,7 +145,7 @@ func (m *Model) textFormKey(k tea.KeyPressMsg) tea.Cmd {
 			add(formInputID)
 		}
 		controls = append(controls, formCancelID, formSubmitID)
-		return m.focusFormInput(components.NextFocus(controls, m.inputFocus, key == "shift+tab"))
+		return m.focusFormInput(widget.NextFocus(controls, m.inputFocus, key == "shift+tab"))
 	case "enter":
 		if m.form == clientPreferenceForm {
 			if next := m.clientPreferenceNextField(m.inputFocus); next != "" {
@@ -161,7 +162,7 @@ func (m *Model) textFormKey(k tea.KeyPressMsg) tea.Cmd {
 			if key == "up" {
 				delta = -1
 			}
-			m.paths.move(delta)
+			m.paths.Move(delta)
 			return nil
 		}
 	}
@@ -238,7 +239,7 @@ func (m *Model) submitPathForm() tea.Cmd {
 	if m.browsePathDirectory() {
 		return m.focusFormInput(formInputID)
 	}
-	source, err := normalizeProfileSource(m.input.Value())
+	source, err := profile.NormalizeSource(m.input.Value())
 	if err != nil {
 		m.failure = m.localizeError(err)
 		return m.focusFormInput(formInputID)

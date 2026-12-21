@@ -13,7 +13,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 // This opt-in fixture renders explicit, isolated observations in the real Tea
@@ -125,9 +126,9 @@ func (f *emptyStatesPTYModel) selectCase() {
 	c := emptyStatesPTYCases()[f.index]
 	m := newTestModel(context.Background(), f.backend, f.language)
 	m.snapshot, m.snapshotReady, m.busy, m.job = f.backend.snapshot, true, false, ""
-	m.message, m.failure, m.notification.items = "", "", nil
+	m.message, m.failure, m.notification.Items = "", "", nil
 	m.logoIntro.used, m.width, m.height, m.page, m.focus = true, f.width, f.height, c.page, "content"
-	m.wizard = newWizard()
+	m.wizard = core.New()
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.rules.Active, m.rules.Received = true, true
 	m.rules.Snapshot = app.RuleSnapshot{State: "ready"}
@@ -140,7 +141,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 		m.rules.Snapshot.Rules = []controller.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
 		m.rules.Search.SetValue("missing")
 		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("fixture", "fixture.example.invalid", 1)}
-		m.connections.search.SetValue("missing")
+		m.connections.Search.SetValue("missing")
 		m.logs.Append(controller.LogEntry{Level: "info", Message: "fixture retained event"})
 		setLogQuery(&m, "missing")
 		m.snapshot.Groups = []controller.Group{{Name: "Fixture group", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}

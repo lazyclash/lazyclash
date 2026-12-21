@@ -7,8 +7,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -49,7 +51,7 @@ func (a installArrival) active() bool {
 }
 
 func (m *Model) canFillInstallScreen() bool {
-	return !m.scene.simple && m.supportsInstallScene(m.width, contentBottom(m.height, m.keyHints.hidden))
+	return !m.scene.simple && m.supportsInstallScene(m.width, frame.ContentBottom(m.height, m.keyHints.hidden))
 }
 
 func (m *Model) configureInstallScreen(o *dashboardOptions) {
@@ -60,7 +62,7 @@ func (m *Model) configureInstallScreen(o *dashboardOptions) {
 	// Only transfer and result headings have a clock to pin. A version
 	// lookup error keeps the sky flush with the top of the terminal.
 	w := m.inlineInstallState()
-	if (w.step == stepInstalling || w.step == stepResult) && (w.details || w.err != "" || !w.showInstallSummary()) {
+	if (w.Step == core.Installing || w.Step == core.Result) && (w.Details || w.Problem != "" || !w.ShowSummary()) {
 		o.BodyTopRows = 1
 	}
 }
@@ -86,8 +88,8 @@ func (m *Model) prepareArrival() {
 		a.phase = arrivalOff
 		s := &m.snapshot
 		if init.used || !m.snapshotReady || m.snapshotStale || s.Installed || s.HasRun ||
-			profileview.HasSaved(s.Profiles) || m.page != "overview" || !m.wizard.inline ||
-			m.wizard.step != stepVersion || m.wizard.localMode || m.installPlatformUnavailable() ||
+			profileview.HasSaved(s.Profiles) || m.page != "overview" || !m.wizard.Inline ||
+			m.wizard.Step != core.Source || m.wizard.LocalMode || m.installPlatformUnavailable() ||
 			m.focus != "setup.install" || m.scene.blurred || m.quitting || m.inputLayer() != layerPage ||
 			!m.canFillInstallScreen() {
 			return
@@ -121,7 +123,7 @@ func (m *Model) syncArrival() tea.Cmd {
 		return nil
 	}
 	if m.inputLayer() != layerPage || m.quitting || m.scene.blurred || m.scene.waking || m.failure != "" ||
-		a.phase == arrivalOpening && (m.scene.cache == nil || m.wizard.err != "") {
+		a.phase == arrivalOpening && (m.scene.cache == nil || m.wizard.Problem != "") {
 		a.settle()
 		return nil
 	}
@@ -253,19 +255,19 @@ func (m *Model) arrivalScreen() string {
 		g := dashboardGeometry(o)
 		rows := strings.Split(m.screen, "\n")
 		rail := 0
-		if g.sidebar {
-			rail = sidebarWidth
+		if g.Sidebar {
+			rail = frame.SidebarWidth
 		}
 		x := rail - arrivalCells(a.elapsed, arrivalReveal, rail)
-		y := g.contentY - arrivalCells(a.elapsed, arrivalReveal, g.contentY)
+		y := g.ContentY - arrivalCells(a.elapsed, arrivalReveal, g.ContentY)
 		// Center the destination body at its final width while its header
 		// and sidebar slide into place. Never reflow text between ticks.
 		left, right := strings.Repeat(" ", x/2), strings.Repeat(" ", x-x/2)
 		for i := range dashboardContentBottom(o) {
 			body := rows[i]
-			if i < g.contentY {
+			if i < g.ContentY {
 				body = ""
-				if i+y < g.contentY {
+				if i+y < g.ContentY {
 					body = rows[i+y]
 				}
 			}

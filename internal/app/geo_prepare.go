@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
@@ -45,10 +45,10 @@ func (p *GeoPreparation) setWarning(err error) {
 	if errors.Is(err, context.Canceled) {
 		p.Cancelled = true
 	}
-	if err != nil && !diagnostic.CancellationOnly(err) {
+	if err != nil && !diag.CancellationOnly(err) {
 		// Transport errors or caller-supplied paths need not be public.
-		p.Diagnostic = diagnostic.New("diagnostic.geo.prepareIncomplete", "default GEO data preparation is incomplete")
-		var cause *diagnostic.Error
+		p.Diagnostic = diag.New("diagnostic.geo.prepareIncomplete", "default GEO data preparation is incomplete")
+		var cause *diag.Error
 		if errors.As(err, &cause) {
 			switch cause.Code {
 			case "diagnostic.geo.requireStopped", "diagnostic.geo.changed", "diagnostic.profile.serviceChanged":
@@ -109,7 +109,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 		return result, err
 	}
 	if !serviceStopped(status) {
-		return result, diagnostic.New("diagnostic.geo.requireStopped", "stop the service before preparing default GEO data")
+		return result, diag.New("diagnostic.geo.requireStopped", "stop the service before preparing default GEO data")
 	}
 	config, err := a.readGenerationConfig(current, m.SHA)
 	if err != nil {
@@ -199,7 +199,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 			result.Cancelled = true
 		case outcome.err != nil:
 			result.Failed = append(result.Failed, asset.Filename)
-			failures = append(failures, diagnostic.New("diagnostic.geo.assetFailed", "could not prepare default GEO data for %s", asset.Filename))
+			failures = append(failures, diag.New("diagnostic.geo.assetFailed", "could not prepare default GEO data for %s", asset.Filename))
 		case outcome.present:
 			result.Present = append(result.Present, outcome.name)
 		default:

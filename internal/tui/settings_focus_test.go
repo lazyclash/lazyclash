@@ -22,7 +22,7 @@ func TestSettingsTabBetweenHeaderAndFirstControl(t *testing.T) {
 					t.Fatalf("settings should start at the first control, got %q", m.focus)
 				}
 				m, _ = update(m, special(tea.KeyPgDown))
-				if m.total > dashboardGeometry(m.dashboardOptions()).height && m.scroll == 0 {
+				if m.total > dashboardGeometry(m.dashboardOptions()).Height && m.scroll == 0 {
 					t.Fatal("page scrolling should remain available from a control")
 				}
 				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})

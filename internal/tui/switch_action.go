@@ -3,13 +3,13 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Page navigation or hit testing has already selected the owner. Resolve the
 // switch from the current observation even if its last paint was actionable.
 func (m *Model) activateSwitch(id string, key *tea.KeyPressMsg) (bool, tea.Cmd) {
-	var control components.Switch
+	var control widget.Switch
 	var found bool
 	var apply func(string, bool) tea.Cmd
 	switch {

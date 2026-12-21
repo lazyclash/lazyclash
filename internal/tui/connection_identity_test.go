@@ -26,7 +26,7 @@ func TestConnectionsFollowProcessAcrossIndependentRuntimeEvents(t *testing.T) {
 	row := fixtureConnection("active", "example.invalid", 0)
 	ended := fixtureConnection("ended", "closed.invalid", 1)
 	emit(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, Connections: &controller.ConnectionSnapshot{Connections: []controller.Connection{row, ended}}})
-	capture := &m.connections.capture
+	capture := &m.connections.Capture
 	capture.Pause(m.runtime.snapshot, at)
 
 	// Both the independent version query and a hot reload can precede the next sample.

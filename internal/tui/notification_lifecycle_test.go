@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func TestBackgroundInstallPhasesShareOneNotification(t *testing.T) {
@@ -17,14 +18,14 @@ func TestBackgroundInstallPhasesShareOneNotification(t *testing.T) {
 		m, _ = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
 		m, cmd := activateWizard(m, "install")
 		m, _ = update(m, key("7"))
-		if len(m.notification.items) != 1 {
-			t.Fatalf("leaving the installing page lost its operation: %+v", m.notification.items)
+		if len(m.notification.Items) != 1 {
+			t.Fatalf("leaving the installing page lost its operation: %+v", m.notification.Items)
 		}
-		id := m.notification.items[0].ID
+		id := m.notification.Items[0].ID
 		origin := m.notification.operation
 		for _, phase := range []string{"resolve", "prepare", "install"} {
-			if m.job != phase || m.notification.operation.ID != origin.ID || len(m.notification.items) != 1 || noticeByID(t, m, id).Kind != "working" {
-				t.Fatalf("phase %s lost its installation identity: %+v", phase, m.notification.items)
+			if m.job != phase || m.notification.operation.ID != origin.ID || len(m.notification.Items) != 1 || noticeByID(t, m, id).Kind != "working" {
+				t.Fatalf("phase %s lost its installation identity: %+v", phase, m.notification.Items)
 			}
 			if phase == "install" {
 				b.snapshot = onboardingDefaultSnapshot()
@@ -35,8 +36,8 @@ func TestBackgroundInstallPhasesShareOneNotification(t *testing.T) {
 			m, cmd = update(m, inlineOperationMsg(t, cmd))
 		}
 		result := noticeByID(t, m, id)
-		if m.busy || m.wizard.step != stepResult || len(m.notification.items) != 1 || result.Kind != "done" || result.Page != "overview" || result.Key != "install" {
-			t.Fatalf("completed installation retained a working phase or lost its source: %+v", m.notification.items)
+		if m.busy || m.wizard.Step != core.Result || len(m.notification.Items) != 1 || result.Kind != "done" || result.Page != "overview" || result.Key != "install" {
+			t.Fatalf("completed installation retained a working phase or lost its source: %+v", m.notification.Items)
 		}
 	}
 }
@@ -48,24 +49,24 @@ func TestInlineVersionLookupKeepsFeedbackOnOverview(t *testing.T) {
 	pending := m.inlineVersionCtx
 	m, _ = update(m, key("4"))
 	m, _ = update(m, key("v"))
-	if !m.connections.closedView || m.inlineVersionCtx != pending {
+	if !m.connections.ClosedView || m.inlineVersionCtx != pending {
 		t.Fatal("install version lookup prevented browsing connection history")
 	}
 	m, _ = update(m, key("7"))
-	if m.busy || m.inlineVersionCtx == nil || len(m.notification.items) != 0 {
-		t.Fatalf("version check leaked feedback on the other page: %+v", m.notification.items)
+	if m.busy || m.inlineVersionCtx == nil || len(m.notification.Items) != 0 {
+		t.Fatalf("version check leaked feedback on the other page: %+v", m.notification.Items)
 	}
 	m, _ = click(m, findTarget(t, m, "network"))
-	if !m.wizard.networkOpen || pending.Err() == nil {
+	if !m.downloads.Open || pending.Err() == nil {
 		t.Fatal("opening download settings did not interrupt the previous route's lookup")
 	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.wizard.err != "" || m.busy || !m.wizard.networkOpen || len(m.notification.items) != 0 {
+	if m.wizard.Problem != "" || m.busy || !m.downloads.Open || len(m.notification.Items) != 0 {
 		t.Fatal("an aborted lookup wrote feedback in the open download settings")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	pending = m.inlineVersionCtx
-	if m.wizard.networkOpen || m.page != "settings" || m.focus != "network" || pending == nil {
+	if m.downloads.Open || m.page != "settings" || m.focus != "network" || pending == nil {
 		t.Fatal("closing download settings did not restore its focus and restart the lookup")
 	}
 	m, cmd = update(m, key("q"))
@@ -88,7 +89,7 @@ func TestFailedInlineVersionLookupPreservesForegroundRefresh(t *testing.T) {
 	}
 	m, _ = update(m, inlineOperationMsg(t, refresh))
 	m, _ = update(m, key("1"))
-	if m.wizard.err != "version lookup failed" || !hasAction(m.contentTargets(), "setup.resolve") {
+	if m.wizard.Problem != "version lookup failed" || !hasAction(m.contentTargets(), "setup.resolve") {
 		t.Fatal("the install card lost the background failure and its retry action")
 	}
 }
@@ -97,15 +98,15 @@ func TestInitialSnapshotRetrySettlesBeforeOnboardingStarts(t *testing.T) {
 	b := &fakeBackend{snapshotErr: errors.New("snapshot unavailable")}
 	m := newTestModel(t.Context(), b, "en")
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	if len(m.notification.items) != 1 || m.notification.items[0].Key != "refresh" {
-		t.Fatalf("startup failure has no refresh identity: %+v", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Key != "refresh" {
+		t.Fatalf("startup failure has no refresh identity: %+v", m.notification.Items)
 	}
-	id := m.notification.items[0].ID
+	id := m.notification.Items[0].ID
 	b.snapshotErr = nil
 	cmd := m.refresh()
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if m.busy || m.inlineVersionCtx == nil || noticeByID(t, m, id).Kind != "done" {
-		t.Fatalf("starting automatic setup left the resolved failure active: %+v", m.notification.items)
+		t.Fatalf("starting automatic setup left the resolved failure active: %+v", m.notification.Items)
 	}
 }
 
@@ -128,14 +129,14 @@ func TestSuccessfulProfileSettingsRetryResolvesCriticalFailure(t *testing.T) {
 	m.profileCreateSetField(profileCreateSave)
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	if m.form != "profile-settings" || len(m.notification.items) != 1 || !m.notification.items[0].Critical {
-		t.Fatalf("lost critical failure before retry: %+v", m.notification.items)
+	if m.form != "profile-settings" || len(m.notification.Items) != 1 || !m.notification.Items[0].Critical {
+		t.Fatalf("lost critical failure before retry: %+v", m.notification.Items)
 	}
-	id := m.notification.items[0].ID
+	id := m.notification.Items[0].ID
 	m, cmd = update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	if attempts != 2 || m.form != "" || len(m.notification.items) != 1 || noticeByID(t, m, id).Kind != "done" {
-		t.Fatalf("successful retry did not settle the original failure: %+v", m.notification.items)
+	if attempts != 2 || m.form != "" || len(m.notification.Items) != 1 || noticeByID(t, m, id).Kind != "done" {
+		t.Fatalf("successful retry did not settle the original failure: %+v", m.notification.Items)
 	}
 }
 
@@ -163,17 +164,17 @@ func TestProfileReadFailuresResolveOnlyForTheirResource(t *testing.T) {
 	read("one", app.ProfileConfiguration)
 	read("two", app.ProfileConfiguration)
 	read("two", app.ProfileOverrides)
-	if len(m.notification.items) != 5 {
-		t.Fatalf("distinct read failures overwrote each other: %+v", m.notification.items)
+	if len(m.notification.Items) != 5 {
+		t.Fatalf("distinct read failures overwrote each other: %+v", m.notification.Items)
 	}
-	otherSettings, otherDocument, otherKind := m.notification.items[1].ID, m.notification.items[2].ID, m.notification.items[4].ID
+	otherSettings, otherDocument, otherKind := m.notification.Items[1].ID, m.notification.Items[2].ID, m.notification.Items[4].ID
 	readErr = nil
 	read("one", "")
 	m.closeProfileCreate()
 	read("two", app.ProfileConfiguration)
 	t.Cleanup(m.profileDialogs.editor.cleanup)
-	if len(m.notification.items) != 3 {
-		t.Fatalf("successful retries left their old failures: %+v", m.notification.items)
+	if len(m.notification.Items) != 3 {
+		t.Fatalf("successful retries left their old failures: %+v", m.notification.Items)
 	}
 	for _, id := range []uint64{otherSettings, otherDocument, otherKind} {
 		if noticeByID(t, m, id).Kind != "error" {

@@ -10,8 +10,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func connectionRateSnapshot(at time.Time, rows ...controller.Connection) app.RuntimeSnapshot {
@@ -47,8 +47,8 @@ func TestConnectionSortModesHaveStableIdentityTies(t *testing.T) {
 	prior[0].Upload = 0
 	prior[1].Upload, prior[1].Download = 30, 10
 	prior[2].Upload, prior[2].Download = 20, 0
-	m.connections.capture.Observe(connectionRateSnapshot(at.Add(-time.Second), prior...), at, "")
-	m.connections.capture.Observe(m.runtime.snapshot, at, "")
+	m.connections.Capture.Observe(connectionRateSnapshot(at.Add(-time.Second), prior...), at, "")
+	m.connections.Capture.Observe(m.runtime.snapshot, at, "")
 	tests := []struct {
 		order           connections.Sort
 		first, reversed string
@@ -66,17 +66,17 @@ func TestConnectionSortModesHaveStableIdentityTies(t *testing.T) {
 		{connections.ByRule, "acbd", "bcad"},
 	}
 	for _, test := range tests {
-		t.Run(test.order.Label(false, i18n.Localizer{}, components.BasicIcons), func(t *testing.T) {
-			m.connections.sort = test.order
+		t.Run(test.order.Label(false, i18n.Localizer{}, widget.BasicIcons), func(t *testing.T) {
+			m.connections.Order = test.order
 			for i, want := range []string{test.first, test.reversed} {
-				m.connections.sortReversed = i == 1
+				m.connections.Reversed = i == 1
 				var ids strings.Builder
 				rows := m.filteredConnections()
 				for i := range rows {
 					ids.WriteString(rows.At(i).ID)
 				}
 				if ids.String() != want {
-					t.Fatalf("reversed=%t: got %q, want %q", m.connections.sortReversed, ids.String(), want)
+					t.Fatalf("reversed=%t: got %q, want %q", m.connections.Reversed, ids.String(), want)
 				}
 			}
 		})

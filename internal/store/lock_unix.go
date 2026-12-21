@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"golang.org/x/sys/unix"
 )
 
@@ -71,7 +71,7 @@ func readLock(ctx context.Context, root string, wait bool) (func(), error) {
 		return nil, err
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, diagnostic.New("diagnostic.store.realDirectory", "application data path must be a real directory")
+		return nil, diag.New("diagnostic.store.realDirectory", "application data path must be a real directory")
 	}
 	fd, err := unix.Open(filepath.Join(root, ".lock"), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
@@ -87,7 +87,7 @@ func readLock(ctx context.Context, root string, wait bool) (func(), error) {
 func acquireFileLock(ctx context.Context, f *os.File, mode int, wait bool) (func(), error) {
 	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
 		f.Close()
-		return nil, diagnostic.New("diagnostic.store.lockFile", "application lock must be a regular file")
+		return nil, diag.New("diagnostic.store.lockFile", "application lock must be a regular file")
 	}
 	fd := int(f.Fd())
 	tick := time.NewTicker(25 * time.Millisecond)

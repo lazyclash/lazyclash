@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // RuleProvider describes a rule source loaded by the core. Inline providers
@@ -32,7 +32,7 @@ func (c Client) RuleProviders(ctx context.Context) ([]RuleProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	invalid := diagnostic.New("diagnostic.api.ruleProvidersResponse", "invalid Mihomo rule providers response")
+	invalid := diag.New("diagnostic.api.ruleProvidersResponse", "invalid Mihomo rule providers response")
 	var response struct {
 		Providers json.RawMessage `json:"providers"`
 	}
@@ -67,18 +67,7 @@ func (c Client) RuleProviders(ctx context.Context) ([]RuleProvider, error) {
 // bounded, and an explicitly shorter client timeout is preserved.
 func (c Client) UpdateRuleProvider(ctx context.Context, name string) error {
 	if strings.TrimSpace(name) == "" {
-		return diagnostic.New("diagnostic.api.ruleProviderName", "rule provider name must not be empty")
+		return diag.New("diagnostic.api.ruleProviderName", "rule provider name must not be empty")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	client := &http.Client{Timeout: 30 * time.Second}
-	if c.HTTP != nil {
-		*client = *c.HTTP
-		if client.Timeout <= 0 {
-			client.Timeout = 30 * time.Second
-		}
-	}
-	c.HTTP = client
-	_, err := c.request(ctx, http.MethodPut, "/providers/rules/"+url.PathEscape(name), nil)
-	return err
+	return c.updateProvider(ctx, "/providers/rules/"+url.PathEscape(name))
 }

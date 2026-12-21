@@ -14,6 +14,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -42,14 +44,14 @@ func TestWizardBilingualInstallKeepsReviewedMachineValues(t *testing.T) {
 			}
 			m, cmd := activateWizard(m, "install")
 			for _, stage := range []string{"resolve", "prepare", "install"} {
-				if m.job != stage || m.wizard.step == stepConfirm {
+				if m.job != stage || m.wizard.Step == core.Confirm {
 					t.Fatalf("localized installation did not continue through %s", stage)
 				}
 				m, cmd = update(m, actionCmd(t, cmd)())
 			}
 			doc, _, _ := m.wizardDocument(100)
-			plain := ansi.Strip(strings.Join(doc.lines, "\n"))
-			if installs != 1 || m.wizard.step != stepResult || !strings.Contains(plain, sample.installed) || !strings.Contains(plain, "/tmp/Install proxy core/mihomo") {
+			plain := ansi.Strip(strings.Join(doc.Lines, "\n"))
+			if installs != 1 || m.wizard.Step != core.Result || !strings.Contains(plain, sample.installed) || !strings.Contains(plain, "/tmp/Install proxy core/mihomo") {
 				t.Fatal("installation result lost localized text or changed a path", plain)
 			}
 		})
@@ -67,16 +69,16 @@ func TestWizardNetworkBilingualLabelsKeepIndependentResults(t *testing.T) {
 			}}
 			m := ready(b)
 			m.locale = i18n.New(sample.language)
-			m.wizard.release = testRelease()
-			m.openNetwork()
-			commands := commandBatch(t, m.testNetwork())
+			m.wizard.Release = testRelease()
+			m.openDownloads()
+			commands := commandBatch(t, m.probeDownloads())
 			m, _ = update(m, commands[0]())
 			m, _ = update(m, commands[2]())
-			if m.busy || m.wizard.versionTest.Status != checkFailed || m.wizard.fileTest.Status != checkPassed {
+			if m.busy || m.downloads.Version.Status != downloads.Failed || m.downloads.File.Status != downloads.Passed {
 				t.Fatal("localized status labels affected test completion")
 			}
 			doc, _, _ := m.wizardDocument(100)
-			screen := strings.Join(doc.lines, "\n")
+			screen := strings.Join(doc.Lines, "\n")
 			if !strings.Contains(screen, theme.Render(sample.failed, theme.Error, modalBackground, false)) || !strings.Contains(screen, theme.Render(sample.passed, theme.Success, modalBackground, false)) {
 				t.Fatal("network test lost a translated semantic state")
 			}
@@ -116,10 +118,10 @@ func TestReleaseVerificationDetailsDescribeActualChecksWithoutOfficialDigestClai
 			}
 			m := ready(&fakeBackend{})
 			m.locale = i18n.New(sample.language)
-			m.wizard.step = stepConfirm
-			m.wizard.plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/mihomo", Operation: "install"}
+			m.wizard.Step = core.Confirm
+			m.wizard.Plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/mihomo", Operation: "install"}
 			doc, _, _ := m.wizardDocument(180)
-			assertChecks("installation review", strings.Join(doc.lines, "\n"))
+			assertChecks("installation review", strings.Join(doc.Lines, "\n"))
 		})
 	}
 }
@@ -129,26 +131,26 @@ func TestWizardBilingualLayoutKeepsCanvasAndHitRegions(t *testing.T) {
 		m := ready(&fakeBackend{})
 		m.locale = i18n.New(language)
 		m.openManagementWizard(false)
-		m.wizard.release = testRelease()
-		m.wizard.plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/mihomo", Operation: "install", FreeBytes: 1024, DiskKnown: true}
-		m.wizard.progress = download.Progress{Stage: "download", Downloaded: 1024, Total: 4096, Detail: "fixture-progress"}
-		m.wizard.result = app.InstallResult{InstalledVersion: testRelease().Version, ActualPath: "/tmp/mihomo", Operation: "install"}
+		m.wizard.Release = testRelease()
+		m.wizard.Plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/mihomo", Operation: "install", FreeBytes: 1024, DiskKnown: true}
+		m.wizard.Progress = download.Progress{Stage: "download", Downloaded: 1024, Total: 4096, Detail: "fixture-progress"}
+		m.wizard.Result = app.InstallResult{InstalledVersion: testRelease().Version, ActualPath: "/tmp/mihomo", Operation: "install"}
 		for _, size := range [][2]int{{160, 45}, {110, 30}, {80, 24}, {60, 20}, {40, 12}, {20, 5}} {
 			m.width, m.height = size[0], size[1]
-			for _, step := range []wizardStep{stepCore, stepVersion, stepConfirm, stepInstalling, stepResult} {
-				m.wizard.step = step
+			for _, step := range []core.Step{core.Manage, core.Source, core.Confirm, core.Installing, core.Result} {
+				m.wizard.Step = step
 				screen, hits := m.renderWizard("")
 				assertCanvas(t, screen, size[0], size[1])
 				assertRegions(t, hits, size[0], size[1])
-				if m.wizard.step != step {
+				if m.wizard.Step != step {
 					t.Fatal("layout changed the semantic wizard step")
 				}
 			}
-			m.wizard.networkOpen = true
+			m.downloads.Open = true
 			screen, hits := m.renderWizard("")
 			assertCanvas(t, screen, size[0], size[1])
 			assertRegions(t, hits, size[0], size[1])
-			m.wizard.networkOpen = false
+			m.downloads.Open = false
 		}
 	}
 }
@@ -162,18 +164,18 @@ func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
 			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true}}}
 			m := portsModel(t, b)
 			m.locale = i18n.New(sample.language)
-			m.ports.mixed.SetValue("not-a-port")
-			if cmd := m.preparePorts(); cmd != nil || !strings.Contains(m.ports.proxyFieldError("ports.mixed"), sample.rangeError) {
+			m.network.Mixed.SetValue("not-a-port")
+			if cmd := m.prepareNetwork(); cmd != nil || !strings.Contains(m.network.ProxyFieldError("ports.mixed"), sample.rangeError) {
 				t.Fatal("invalid range did not get a localized field error")
 			}
-			m.ports.mixed.SetValue("18080")
-			m.ports.field("ports.http").SetValue("18080")
-			if cmd := m.preparePorts(); cmd != nil || !strings.Contains(m.ports.proxyFieldError("ports.http"), sample.sameError) {
+			m.network.Mixed.SetValue("18080")
+			m.network.Field("ports.http").SetValue("18080")
+			if cmd := m.prepareNetwork(); cmd != nil || !strings.Contains(m.network.ProxyFieldError("ports.http"), sample.sameError) {
 				t.Fatal("duplicate ports did not get a localized error")
 			}
 			m = reviewPorts(t, m)
-			_, buttons, _ := m.portsDocument(80)
-			if len(buttons) != 2 || buttons[1].ID != "ports.apply" || buttons[1].Label != sample.apply || m.ports.plan.Proposed.MixedPort != 0 {
+			_, buttons, _ := m.networkDocument(80)
+			if len(buttons) != 2 || buttons[1].ID != "ports.apply" || buttons[1].Label != sample.apply || m.network.Plan.Proposed.MixedPort != 0 {
 				t.Fatal("review translation changed apply semantics")
 			}
 			for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {40, 12}, {20, 5}} {
@@ -184,7 +186,7 @@ func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 			m, cmd := click(m, findTarget(t, m, "ports.apply"))
 			m, _ = update(m, actionCmd(t, cmd)())
-			if !m.ports.applied || m.ports.result.Settings.MixedPort != 0 || !m.ports.result.HotApplied || m.ports.result.Restarted {
+			if !m.network.Applied || m.network.Result.Settings.MixedPort != 0 || !m.network.Result.HotApplied || m.network.Result.Restarted {
 				t.Fatal("localized review failed to apply the original settings")
 			}
 		})
@@ -194,15 +196,15 @@ func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
 func TestPortsMessageCleanupUsesOperationState(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.locale = i18n.New("zh-Hans")
-	m.ports.open, m.ports.step = true, "preparing"
+	m.network.Open, m.network.Step = true, "preparing"
 	m.message = "正在检查运行设置"
-	m.closePorts()
+	m.closeNetwork()
 	if m.message != "" {
 		t.Fatal("closing a check retained its localized progress message")
 	}
-	m.ports.open, m.ports.step = true, "result"
+	m.network.Open, m.network.Step = true, "result"
 	m.message = "Checking runtime is a completed result, not a pending check"
-	m.closePorts()
+	m.closeNetwork()
 	if m.message == "" {
 		t.Fatal("closing a result discarded it based on its English prefix")
 	}

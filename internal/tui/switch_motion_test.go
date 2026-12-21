@@ -14,8 +14,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func finishSwitchMotion(t *testing.T, m Model) Model {
@@ -40,7 +41,7 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settingspage.Network, id, 160, 45
+	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, id, 160, 45
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m, _ = update(m, tea.EnvMsg{"LAZYCLASH_SWITCH_STYLE=capsule"})
 	m, _ = update(m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 15, CellHeight: 30})
@@ -48,7 +49,7 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 	hit := findTarget(t, m, id)
 	checkImage := func(pos float64) {
 		t.Helper()
-		want := (components.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, false, false)
+		want := (widget.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, false, false)
 		want.X, want.Y = hit.X+hit.W-4, hit.Y
 		for _, img := range m.View().Images {
 			if img == want {
@@ -152,7 +153,7 @@ func TestSwitchMotionReversesFromVisiblePositionAfterReadback(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settingspage.Network, id, 160, 45
+	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, id, 160, 45
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m.layout()
 	hit := findTarget(t, m, id)
@@ -185,7 +186,7 @@ func TestSwitchMotionContinuesDuringAnotherSave(t *testing.T) {
 	b.snapshot.CoreSettings.IPv6 = "on"
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settingspage.Network, first, 160, 45
+	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, first, 160, 45
 	m.noColor, m.colorProfile, m.switchGlyphs = false, colorprofile.ANSI256, switchGlyphs{}
 	m.animateSwitch(first, true)
 	m.layout()
@@ -204,36 +205,36 @@ func TestSwitchMotionContinuesDuringAnotherSave(t *testing.T) {
 		t.Fatal("an animating switch received input during another save")
 	}
 	covered := m
-	covered.openNotifications(covered.notification.items[0].ID)
+	covered.openNotifications(covered.notification.Items[0].ID)
 	covered.layout()
 	if covered.syncSwitchMotion() != nil || !covered.switchMotion.due.IsZero() {
 		t.Fatal("the notification panel left an animation running underneath it")
 	}
-	m, _ = click(m, findTarget(t, m, settingspage.Resources.ID()))
-	if m.settings.Tab != settingspage.Resources || !m.switchMotion.due.IsZero() {
+	m, _ = click(m, findTarget(t, m, settings.Resources.ID()))
+	if m.settings.Tab != settings.Resources || !m.switchMotion.due.IsZero() {
 		t.Fatal("leaving the pane did not stop the now hidden slide")
 	}
 }
 
 func TestSwitchMotionDraftReversesAndStopsOnClose(t *testing.T) {
-	m, b := coreEditorModel(t, dnsOverrideID, false)
+	m, b := coreEditorModel(t, network.DNSOverrideID, false)
 	m.noColor, m.colorProfile, m.switchGlyphs = false, colorprofile.ANSI256, switchGlyphs{}
 	m, _ = update(m, special(tea.KeySpace))
-	if !m.ports.core.enabled || m.switchMotion.due.IsZero() {
+	if !m.network.Core.Enabled || m.switchMotion.due.IsZero() {
 		t.Fatal("draft did not start sliding immediately")
 	}
 	start := m.switchMotion.slides[0].start
 	m, _ = update(m, switchTick{due: m.switchMotion.due, at: start.Add(switchDuration / 2)})
 	check := func(want string) {
 		t.Helper()
-		got := settingsPaintedTarget(t, m.screen, m.targets, coreEnabledID)
+		got := settingsPaintedTarget(t, m.screen, m.targets, network.CoreEnabledID)
 		if !strings.Contains(got, want) {
 			t.Fatalf("draft switch = %q, want %q", got, want)
 		}
 	}
 	check("░██░")
-	m, _ = click(m, findTarget(t, m, coreEnabledID))
-	if m.ports.core.enabled || b.requests != 0 || m.switchMotion.due.IsZero() {
+	m, _ = click(m, findTarget(t, m, network.CoreEnabledID))
+	if m.network.Core.Enabled || b.requests != 0 || m.switchMotion.due.IsZero() {
 		t.Fatal("reversing the draft did not take effect immediately")
 	}
 	check("░██░")
@@ -242,7 +243,7 @@ func TestSwitchMotionDraftReversesAndStopsOnClose(t *testing.T) {
 	check("▌█▌░")
 	stale := switchTick{due: m.switchMotion.due, at: start.Add(switchDuration)}
 	m, _ = update(m, special(tea.KeyEsc))
-	if m.ports.open || !m.switchMotion.due.IsZero() || len(m.switchMotion.slides) != 0 {
+	if m.network.Open || !m.switchMotion.due.IsZero() || len(m.switchMotion.slides) != 0 {
 		t.Fatal("dialog left a slide behind")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
@@ -263,7 +264,7 @@ func TestSwitchMotionRespectsNewerObservation(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.focus, m.width, m.height = "settings", settingspage.AutostartID, 160, 45
+	m.page, m.focus, m.width, m.height = "settings", settings.AutostartID, 160, 45
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m.layout()
 	m, cmd := update(m, special(tea.KeyEnter))
@@ -285,7 +286,7 @@ func TestSwitchMotionRespectsNewerObservation(t *testing.T) {
 	newer := settingsTestSnapshot()
 	newer.ServiceObservedAt = m.snapshot.ServiceObservedAt.Add(time.Second)
 	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: newer})
-	if m.snapshot.Service.Enabled || !m.switchMotion.due.IsZero() || !strings.HasSuffix(settingsPaintedTarget(t, m.screen, m.targets, settingspage.AutostartID), "██░░") {
+	if m.snapshot.Service.Enabled || !m.switchMotion.due.IsZero() || !strings.HasSuffix(settingsPaintedTarget(t, m.screen, m.targets, settings.AutostartID), "██░░") {
 		t.Fatal("unfinished animation masked the latest service observation")
 	}
 }
@@ -322,15 +323,15 @@ func TestSwitchMotionKeyHintsOnlyAfterCurrentSave(t *testing.T) {
 }
 
 func TestSwitchMotionSkipsPlainAndBlurredViews(t *testing.T) {
-	m, _ := coreEditorModel(t, dnsOverrideID, false)
+	m, _ := coreEditorModel(t, network.DNSOverrideID, false)
 	m.noColor, m.colorProfile = true, colorprofile.TrueColor
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.ports.core.enabled || !m.switchMotion.due.IsZero() {
+	if !m.network.Core.Enabled || !m.switchMotion.due.IsZero() {
 		t.Fatal("NO_COLOR did not apply the new state immediately")
 	}
 	m.noColor, m.colorProfile = false, colorprofile.ANSI
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.ports.core.enabled || !m.switchMotion.due.IsZero() {
+	if m.network.Core.Enabled || !m.switchMotion.due.IsZero() {
 		t.Fatal("ANSI16 did not apply the new state immediately")
 	}
 	m.colorProfile = colorprofile.TrueColor
@@ -339,7 +340,7 @@ func TestSwitchMotionSkipsPlainAndBlurredViews(t *testing.T) {
 		t.Fatal("true color did not animate")
 	}
 	m, _ = update(m, tea.BlurMsg{})
-	if !m.switchMotion.due.IsZero() || !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, coreEnabledID), "░░██") {
+	if !m.switchMotion.due.IsZero() || !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, network.CoreEnabledID), "░░██") {
 		t.Fatal("blur did not settle the slide")
 	}
 }
@@ -352,7 +353,7 @@ func TestSwitchMotionDraftsShareOneTimer(t *testing.T) {
 	})
 	directionCleanup(t, &m)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
-	m, _ = click(m, findTarget(t, m, controlEnabledID))
+	m, _ = click(m, findTarget(t, m, network.ControlEnabledID))
 	due := m.switchMotion.due
 	m, _ = click(m, findTarget(t, m, "ports.corsSection"))
 	m, _ = click(m, findTarget(t, m, "ports.private"))
@@ -360,11 +361,11 @@ func TestSwitchMotionDraftsShareOneTimer(t *testing.T) {
 		t.Fatal("draft controls did not use one frame timer")
 	}
 	m, _ = click(m, findTarget(t, m, "ports.corsSection"))
-	if m.switchMotion.due != due || m.switchMotion.position("ports.private") != nil || m.switchMotion.position(controlEnabledID) == nil {
+	if m.switchMotion.due != due || m.switchMotion.position("ports.private") != nil || m.switchMotion.position(network.ControlEnabledID) == nil {
 		t.Fatal("collapsing one field interrupted the visible switch")
 	}
 	m = finishSwitchMotion(t, m)
-	if !m.ports.access.controlEnabled || !m.ports.access.private {
+	if !m.network.Access.ControlEnabled || !m.network.Access.Private {
 		t.Fatal("animating or hiding a switch altered its draft")
 	}
 }

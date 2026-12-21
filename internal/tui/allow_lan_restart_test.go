@@ -8,8 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
 func TestAllowLANHotApplyAndStoppedSave(t *testing.T) {
@@ -31,7 +33,7 @@ func TestAllowLANHotApplyAndStoppedSave(t *testing.T) {
 			m := focusedPortsEntry(b, 120, 60)
 			m, cmd := saveLANToggle(t, m)
 			m = finishDirectSave(t, m, cmd)
-			if writes != 1 || m.busy || !m.ports.applied || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.Service.PID != tc.status.PID || m.snapshot.Service.Active != tc.status.Active {
+			if writes != 1 || m.busy || !m.network.Applied || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.Service.PID != tc.status.PID || m.snapshot.Service.Active != tc.status.Active {
 				t.Fatalf("LAN change did not finish with the observed service state: writes=%d service=%+v", writes, m.snapshot.Service)
 			}
 		})
@@ -73,8 +75,8 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 	openReview := func() {
 		t.Helper()
 		m = reviewLANToggle(t, m)
-		if *writes != 0 || !m.ports.open || m.ports.focus != "ports.back" || m.busy || m.snapshot.RuntimeSettings.AllowLAN {
-			t.Fatalf("preflight should await confirmation with Cancel focused: writes=%d focus=%q", *writes, m.ports.focus)
+		if *writes != 0 || !m.network.Open || m.network.Focus != "ports.back" || m.busy || m.snapshot.RuntimeSettings.AllowLAN {
+			t.Fatalf("preflight should await confirmation with Cancel focused: writes=%d focus=%q", *writes, m.network.Focus)
 		}
 		screen := ansi.Strip(m.screen)
 		for _, key := range []string{"ports.restart_warning", "ports.apply_restart"} {
@@ -85,18 +87,18 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 	}
 	openReview()
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.ports.open || m.ports.step != "edit" || !m.ports.access.allowLAN || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
+	if !m.network.Open || m.network.Step != "edit" || !m.network.Access.AllowLAN || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
 		t.Fatal("default action did not return to the unsaved LAN draft")
 	}
 	m, cmd := click(m, findTarget(t, m, "ports.save"))
 	m, _ = update(m, actionCmd(t, cmd)())
 	m, _ = update(m, special(tea.KeyTab))
-	if m.ports.focus != "ports.apply" {
-		t.Fatalf("Tab from Cancel selected %q", m.ports.focus)
+	if m.network.Focus != "ports.apply" {
+		t.Fatalf("Tab from Cancel selected %q", m.network.Focus)
 	}
 	m, cmd = update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if *writes != 1 || m.busy || !m.ports.applied || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.RuntimeSettings.MixedPort != 18081 || m.snapshot.Service.PID != 456 {
+	if *writes != 1 || m.busy || !m.network.Applied || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.RuntimeSettings.MixedPort != 18081 || m.snapshot.Service.PID != 456 {
 		t.Fatal("confirmation did not apply once and refresh the LAN, port, and running process")
 	}
 }
@@ -104,12 +106,12 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 func TestCancelledLANReviewIgnoresLatePlan(t *testing.T) {
 	b, writes := restartLANBackend(t)
 	m := openLANEditor(t, focusedPortsEntry(b, 140, 60))
-	m, _ = click(m, findTarget(t, m, allowLANID))
+	m, _ = click(m, findTarget(t, m, network.AllowLANID))
 	m, cmd := click(m, findTarget(t, m, "ports.save"))
 	result := actionCmd(t, cmd)()
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, result)
-	if m.ports.open || m.busy || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
+	if m.network.Open || m.busy || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
 		t.Fatal("late restart plan reopened the cancelled editor or changed LAN access")
 	}
 }
@@ -123,13 +125,13 @@ func TestLANLoadFailureKeepsSettingsReadOnlyUntilRetry(t *testing.T) {
 	m := focusedPortsEntry(b, 140, 60)
 	m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if *writes != 0 || m.busy || m.ports.step != "load-error" || hasAction(m.targets, allowLANID) || hasAction(m.targets, bindAddressID) {
+	if *writes != 0 || m.busy || m.network.Step != "load-error" || hasAction(m.targets, network.AllowLANID) || hasAction(m.targets, network.BindAddressID) {
 		t.Fatal("failed load must not offer an editable LAN draft")
 	}
 	b.getSettings = getSettings
 	m, cmd = click(m, findTarget(t, m, "ports.retry"))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.step != "edit" || m.ports.focus != allowLANID || *writes != 0 {
+	if m.network.Step != "edit" || m.network.Focus != network.AllowLANID || *writes != 0 {
 		t.Fatal("retry did not restore the LAN editor")
 	}
 }

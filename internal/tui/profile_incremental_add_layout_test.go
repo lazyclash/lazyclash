@@ -9,15 +9,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestIncrementalAddLayoutUsesLocalizedCellWidths(t *testing.T) {
 	for _, tc := range []struct{ lang, style string }{
-		{i18n.English, preferences.IconsBasic}, {i18n.Chinese, preferences.IconsBasic},
-		{i18n.English, preferences.IconsNerd}, {i18n.Chinese, preferences.IconsNerd},
+		{i18n.English, prefs.IconsBasic}, {i18n.Chinese, prefs.IconsBasic},
+		{i18n.English, prefs.IconsNerd}, {i18n.Chinese, prefs.IconsNerd},
 	} {
 		for _, page := range []string{"rules", "proxies", "groups"} {
 			t.Run(tc.lang+"/"+tc.style+"/"+page, func(t *testing.T) {
@@ -29,8 +29,8 @@ func TestIncrementalAddLayoutUsesLocalizedCellWidths(t *testing.T) {
 				nouns := map[string][2]string{"rules": {"rules", "规则"}, "proxies": {"nodes", "节点"}, "groups": {"groups", "代理组"}}
 				noun := nouns[page]
 				prepend, appendPrefix := "⤒ ", "⤓ "
-				if tc.style == preferences.IconsNerd {
-					prepend, appendPrefix = m.icons().Glyph(components.IconPrepend)+"  ", m.icons().Glyph(components.IconAppend)+"  "
+				if tc.style == prefs.IconsNerd {
+					prepend, appendPrefix = m.icons().Glyph(widget.IconPrepend)+"  ", m.icons().Glyph(widget.IconAppend)+"  "
 				}
 				labels := []string{prepend + "Prepend " + noun[0], appendPrefix + "Append " + noun[0]}
 				if tc.lang == i18n.Chinese {
@@ -65,10 +65,10 @@ func TestIncrementalAddLayoutUsesLocalizedCellWidths(t *testing.T) {
 						if hit.W < widths[i] {
 							label = layout.Crop(label, hit.W-3)
 						}
-						button := m.incrementalButton(ids[i], label, components.ButtonModalAccent)
+						button := m.incrementalButton(ids[i], label, widget.ButtonModalAccent)
 						button.Options.Compact = true
-						if face := layout.Slice(block.Lines[y], x, x+hit.W); ansi.Strip(face) != ansi.Strip(components.Button(label, button.Options)) ||
-							!strings.Contains(face, components.Button(label, button.Options)) {
+						if face := layout.Slice(block.Lines[y], x, x+hit.W); ansi.Strip(face) != ansi.Strip(widget.Button(label, button.Options)) ||
+							!strings.Contains(face, widget.Button(label, button.Options)) {
 							t.Fatalf("width %d: wrong label, button style or hit extent: %q", tc.width, face)
 						}
 					}
@@ -97,7 +97,7 @@ func TestVisualAddButtonsStayBelowInputsAndInTabOrder(t *testing.T) {
 				appendHit.X != prepend.X+prepend.W+1 || appendHit.Y != prepend.Y {
 				t.Fatalf("wide buttons should start at the left just after inputs: %+v %+v vs %+v", prepend, appendHit, last)
 			}
-			if footer := m.incrementalFooterButtons(); footer[1].Options.Kind != components.ButtonPrimary {
+			if footer := m.incrementalFooterButtons(); footer[1].Options.Kind != widget.ButtonPrimary {
 				t.Fatal("Save should remain the primary action")
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 28, Height: 20})

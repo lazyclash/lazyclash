@@ -11,13 +11,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/editor"
 	"github.com/nelvko/lazyclash/internal/store"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type profileEditorState struct {
@@ -151,9 +151,9 @@ func (m *Model) launchProfileEditor() tea.Cmd {
 	return terminal.ExecProcess(command, func(err error) tea.Msg {
 		if err != nil {
 			if override {
-				return profileEditorExitedMsg{request: request, err: diagnostic.New("profile_editor.override_external_failed", "The external editor did not finish. The previous draft was kept.")}
+				return profileEditorExitedMsg{request: request, err: diag.New("profile_editor.override_external_failed", "The external editor did not finish. The previous draft was kept.")}
 			}
-			return profileEditorExitedMsg{request: request, err: diagnostic.New("profile_editor.process_failed", "The editor exited with an error. Your file is available for editing or retry.")}
+			return profileEditorExitedMsg{request: request, err: diag.New("profile_editor.process_failed", "The editor exited with an error. Your file is available for editing or retry.")}
 		}
 		return readEditorOutput(request, path)
 	})
@@ -162,7 +162,7 @@ func (m *Model) launchProfileEditor() tea.Cmd {
 func readEditorOutput(request uint64, path string) profileEditorExitedMsg {
 	raw, err := store.Read(path)
 	if err != nil {
-		err = diagnostic.New("profile_editor.read_failed", "Cannot read the edited file. Use a regular YAML file.")
+		err = diag.New("profile_editor.read_failed", "Cannot read the edited file. Use a regular YAML file.")
 	}
 	return profileEditorExitedMsg{request, raw, err}
 }
@@ -238,19 +238,19 @@ const (
 
 type editorRecoveryAction struct {
 	id, labelKey string
-	kind         components.ButtonKind
+	kind         widget.ButtonKind
 }
 
 var profileEditorActions = [...]editorRecoveryAction{
-	editorRecoveryClose: {"profile-editor.close", "profiles.close", components.ButtonSecondary},
-	editorRecoveryEdit:  {"profile-editor.edit", "profile_editor.continue", components.ButtonSecondary},
-	editorRecoveryRetry: {"profile-editor.retry", "profile_editor.retry", components.ButtonPrimary},
+	editorRecoveryClose: {"profile-editor.close", "profiles.close", widget.ButtonSecondary},
+	editorRecoveryEdit:  {"profile-editor.edit", "profile_editor.continue", widget.ButtonSecondary},
+	editorRecoveryRetry: {"profile-editor.retry", "profile_editor.retry", widget.ButtonPrimary},
 }
 
 func (m *Model) profileEditorAction(index int) editorRecoveryAction {
 	action := profileEditorActions[index]
 	if index == editorRecoveryClose && m.profileDialogs.editor.tempDir != "" {
-		action.labelKey, action.kind = "profile_editor.discard", components.ButtonDanger
+		action.labelKey, action.kind = "profile_editor.discard", widget.ButtonDanger
 	}
 	return action
 }
@@ -312,7 +312,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 	if w < 10 || m.modalHeight() < 5 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := w - 2*components.DialogPadding
+	inner := w - 2*widget.DialogPadding
 	title := m.tr("profile_editor.title", m.profileDisplayName(m.name))
 	if m.profileDialogs.customization.returnFromDoc {
 		title = m.customizationTitle()
@@ -330,7 +330,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 			lines = append(lines, theme.Render(layout.Crop(line, inner), theme.Muted, modalBackground, false))
 		}
 	}
-	var actions []components.FooterButton
+	var actions []widget.ButtonSpec
 	if !m.busy {
 		focusID := profileEditorActions[m.profileDialogs.editor.action].id
 		for i := range profileEditorActions {
@@ -338,7 +338,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 			actions = append(actions, m.modalButton(action.id, m.tr(action.labelKey), action.kind, focusID))
 		}
 	}
-	buttons := components.FooterButtons(inner, actions...)
+	buttons := widget.FooterButtons(inner, actions...)
 	available := m.modalHeight() - 2 - len(buttons.Lines)
 	if available < 1 {
 		return m.renderModalNotice(m.resizeDialogMessage())
@@ -346,8 +346,8 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 	lines = lines[:min(len(lines), available)]
 	surface := m.newModalSurface(w, 2+len(lines)+len(buttons.Lines))
 	for i, line := range lines {
-		surface.Put(components.DialogPadding, 1+i, layout.Crop(line, inner))
+		surface.Put(widget.DialogPadding, 1+i, layout.Crop(line, inner))
 	}
-	hits := surface.PutBlock(components.DialogPadding, 1+len(lines), buttons)
+	hits := surface.PutBlock(widget.DialogPadding, 1+len(lines), buttons)
 	return surface.Render(base), hits
 }

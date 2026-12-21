@@ -37,9 +37,9 @@ func TestListSearchBarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 					if page == "connections" {
 						m := connectionsModel(t, &fakeBackend{})
 						m.locale = i18n.New(language)
-						baseline = m.connectionFilterBar(width)
-						m.connections.search.SetValue("one")
-						bar = m.connectionFilterBar(width)
+						baseline = m.connectionView().FilterBar(width)
+						m.connections.Search.SetValue("one")
+						bar = m.connectionView().FilterBar(width)
 						searchID, scopeID, total, count = "conn.search", "conn.closed", "", "1 / 2"
 					} else {
 						m := redesignedLogsModel(width, 24, 12)
@@ -108,7 +108,7 @@ func TestListSearchBarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						// count would have to move below the input on refresh.
 						countWidth := ansi.StringWidth(count)
 						switch {
-						case sort.Y > scope.Y && sort.X+sort.W < width-connectionRatioWidth:
+						case sort.Y > scope.Y && sort.X+sort.W < width-connections.RatioWidth:
 							if countY != sort.Y || countX != width-countWidth || search.W != width {
 								t.Fatalf("expected right-aligned count beside sort and full-width search: count=%d,%d search=%+v", countX, countY, search)
 							}
@@ -195,7 +195,7 @@ func TestListSearchConnectionsTabAndShiftTabFollowTheInputTextRow(t *testing.T) 
 			t.Run(fmt.Sprint(language, "/", size), func(t *testing.T) {
 				m := connectionsModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
-				m.connections.search.SetValue("one")
+				m.connections.Search.SetValue("one")
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				want := []string{
 					"conn.active", "conn.closed", "conn.search", "conn.clear", "conn.case", "conn.word", "conn.regex",
@@ -233,7 +233,7 @@ func TestListSearchConnectionsTabAndShiftTabFollowTheInputTextRow(t *testing.T) 
 						t.Fatalf("Shift+Tab should visit %s; got %s", want[i], m.focus)
 					}
 				}
-				if m.connections.search.Value() != "one" || len(m.filteredConnections()) != 1 {
+				if m.connections.Search.Value() != "one" || len(m.filteredConnections()) != 1 {
 					t.Fatal("keyboard traversal changed the search or its results")
 				}
 				assertCanvas(t, m.screen, size[0], size[1])

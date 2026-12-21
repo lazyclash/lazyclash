@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T) {
@@ -91,15 +92,15 @@ func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T)
 	clickControl(incrementalFilterRegex)
 	replaceQuery("^#2$")
 	m, _ = update(m, special(tea.KeyEnter))
-	if c := &m.profileDialogs.customization; c.Page.Focus != customList || c.Page.Selected != 1 {
+	if c := &m.profileDialogs.customization; c.Page.Focus != overrides.ListID || c.Page.Selected != 1 {
 		t.Fatal("Enter should focus the matched rule without renumbering")
 	}
-	row := findTarget(t, m, customizationAction(1))
+	row := findTarget(t, m, overrides.RowID(1))
 	screen := themeViewCells(m)
-	if screen.CellAt(row.X+2, row.Y).Content != "2" || hasAction(m.targets, customizationAction(0)) {
+	if screen.CellAt(row.X+2, row.Y).Content != "2" || hasAction(m.targets, overrides.RowID(0)) {
 		t.Fatal("search hid the original row number or rendered nonmatching rows")
 	}
-	count := findTarget(t, m, customList)
+	count := findTarget(t, m, overrides.ListID)
 	line := strings.Split(ansi.Strip(m.View().Content), "\n")[count.Y]
 	if got := layout.Slice(line, count.X, count.X+count.W); got != "› 1 / 5" {
 		t.Fatalf("filtered count got %q", got)
@@ -117,7 +118,7 @@ func TestIncrementalRuleSearchStacksControlsAndCountInNarrowPane(t *testing.T) {
 		switch target.ID {
 		case incrementalFilter:
 			field = target
-		case customList:
+		case overrides.ListID:
 			count = target
 		case incrementalFilterCase, incrementalFilterWord, incrementalFilterRegex:
 			toggles = append(toggles, target)

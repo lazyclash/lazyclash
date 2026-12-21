@@ -7,7 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestConnectionSortArchiveUsesObservedEndForDurationAndNewest(t *testing.T) {
@@ -36,7 +36,7 @@ func TestConnectionSortArchiveUsesObservedEndForDurationAndNewest(t *testing.T) 
 			starts = append(starts, rows.At(i).Start.Unix())
 		}
 		if !slices.Equal(starts, test.starts) {
-			t.Fatalf("%s reversed=%t: starts %v, want %v", test.order.Label(false, i18n.Localizer{}, components.BasicIcons), test.reversed, starts, test.starts)
+			t.Fatalf("%s reversed=%t: starts %v, want %v", test.order.Label(false, i18n.Localizer{}, widget.BasicIcons), test.reversed, starts, test.starts)
 		}
 	}
 }

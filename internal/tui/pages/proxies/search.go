@@ -9,9 +9,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type SearchReturn struct {
@@ -271,11 +271,11 @@ func (m *Frame) searchSummary(width int) string {
 
 // Keep the field and clear control stationary while the counts change.
 func searchFieldWidth(width int) int {
-	return min(components.MaxInputWidth, max(12, width/2), width)
+	return min(widget.MaxInputWidth, max(12, width/2), width)
 }
 
 func SearchInputWidth(width int) int {
-	return components.InputTextWidth(searchFieldWidth(width), 0, true)
+	return widget.InputTextWidth(searchFieldWidth(width), 0, true)
 }
 
 func (m *Frame) SearchBlock(width int) layout.Block {
@@ -289,7 +289,7 @@ func (m *Frame) SearchBlock(width int) layout.Block {
 	if SearchInputWidth(width) < ansi.StringWidth(input.Placeholder) {
 		input.Placeholder = m.tr("proxies.search_short")
 	}
-	b := components.Input(input, components.InputOptions{
+	b := widget.Input(input, widget.InputOptions{
 		ID: "proxies.search", Icons: m.Icons, ClearID: "proxies.clear", Surface: theme.Background,
 		Width: field, Focused: m.Focus == "proxies.search",
 		Hovered: m.Hover == "proxies.search", Disabled: m.Busy || m.Quitting, Compact: m.SearchRows() == 1,

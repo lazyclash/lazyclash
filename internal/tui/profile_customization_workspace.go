@@ -11,9 +11,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -62,7 +64,7 @@ func workspaceRailID(home bool, row int) string {
 
 func customizationRailAction(home bool, index int) string {
 	if home {
-		return customizationAction(index)
+		return overrides.RowID(index)
 	}
 	return customizationRailPrefix + strconv.Itoa(index)
 }
@@ -151,10 +153,8 @@ func (m *Model) customizationRail() []customizationItem {
 }
 
 func (c *customizationEditor) syncRailFocus() {
-	if raw, ok := strings.CutPrefix(c.Page.Focus, "customization.row."); ok {
-		if index, err := strconv.Atoi(raw); err == nil {
-			c.Page.Selected = index
-		}
+	if index, ok := overrides.RowIndex(c.Page.Focus); ok {
+		c.Page.Selected = index
 	}
 }
 
@@ -312,7 +312,7 @@ func (m *Model) workspaceRailLabel(index int, item customizationItem, bg string,
 	return layout.Pair(label, note, width)
 }
 
-func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, height int) []layout.Region {
+func (m *Model) paintWorkspaceRail(surface widget.Surface, x, y, width, height int) []layout.Region {
 	c := &m.profileDialogs.customization
 	items := m.customizationRail()
 	if len(items) == 0 || height < 1 {
@@ -323,7 +323,7 @@ func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, heig
 	// The scroll offset always counts entries, never decorative spacers.
 	spaced := height >= 2*len(workspaceRailRows)+1
 	var rail layout.Block
-	var highlights []layout.RowArea
+	var highlights []widget.RowArea
 	tile := func(index int) {
 		id := workspaceRailID(home, index)
 		var item customizationItem
@@ -336,13 +336,13 @@ func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, heig
 			selected = c.Page.Name == item.action || c.PreviewKind() == item.action
 		}
 		focus := m.dialogPointer.Keyboard(c.Page.Focus)
-		bg, icon := m.modalRowSurface(id, focus), " "
+		bg, icon := m.modalRows().Surface(id, focus), " "
 		if selected {
 			bg = theme.ModalRowSelected
 		}
 		if focus == id {
-			icon = components.IconFocus
-		} else if selected && m.buttonPlain() {
+			icon = widget.IconFocus
+		} else if selected && m.lowColor() {
 			icon = "*"
 		}
 		marker := theme.Render(icon, theme.Focus, bg, false)
@@ -352,7 +352,7 @@ func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, heig
 		}
 		var detail string
 		if index == workspaceGlobalItem {
-			detail = m.icons().Slot(components.IconDetail)
+			detail = m.icons().Slot(widget.IconDetail)
 		}
 		titleWidth := width - 4 - indent - ansi.StringWidth(detail)
 		body := " " + marker + strings.Repeat(" ", 1+indent) + m.workspaceRailLabel(index, item, bg, titleWidth)
@@ -361,8 +361,8 @@ func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, heig
 		}
 		hit := layout.Region{ID: id, Y: len(rail.Lines), W: width, H: 1}
 		rail.Lines = append(rail.Lines, theme.Render(layout.Pad(body, width), theme.Foreground, bg, false))
-		if spaced && !m.buttonPlain() && bg != modalBackground {
-			highlights = append(highlights, layout.RowArea{Region: hit, Surface: bg})
+		if spaced && !m.lowColor() && bg != modalBackground {
+			highlights = append(highlights, widget.RowArea{Region: hit, Surface: bg})
 		}
 		if !m.busy {
 			rail.Targets = append(rail.Targets, hit)
@@ -393,25 +393,25 @@ func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, heig
 			rail.Blank()
 		}
 	}
-	layout.ExtendHighlights(rail.Lines, highlights, modalBackground)
+	widget.ExtendHighlights(rail.Lines, highlights, modalBackground)
 	return surface.PutBlock(x, y, rail)
 }
 
-func (m *Model) paintWorkspacePreview(surface components.Surface, x, y, width, height int) []layout.Region {
+func (m *Model) paintWorkspacePreview(surface widget.Surface, x, y, width, height int) []layout.Region {
 	if height <= 0 {
 		return nil
 	}
 	c := &m.profileDialogs.customization
-	tabs := components.Tabs{
+	tabs := widget.Tabs{
 		Selected: customizationPreviewPrefix + c.PreviewTab, PointerFocus: m.dialogPointer, Focused: c.Page.Focus, Hovered: m.hover,
-		Variant: components.LineTabs, Surface: modalBackground,
-		Plain: m.buttonPlain(), Gap: 2,
+		Variant: widget.LineTabs, Surface: modalBackground,
+		Plain: m.lowColor(), Gap: 2,
 	}
 	if height <= 8 {
-		tabs.Variant, tabs.Compact = components.MinimalTabs, true
+		tabs.Variant, tabs.Compact = widget.MinimalTabs, true
 	}
 	for _, tab := range customizationPreviewTabs {
-		item := components.Tab{ID: customizationPreviewPrefix + tab, Label: m.tr("customization.preview." + tab), Disabled: m.busy}
+		item := widget.Tab{ID: customizationPreviewPrefix + tab, Label: m.tr("customization.preview." + tab), Disabled: m.busy}
 		if tab == "diagnostics" {
 			if count := m.workspaceDiagnosticCount(); count > 0 {
 				item.Count = strconv.Itoa(count)
@@ -421,7 +421,7 @@ func (m *Model) paintWorkspacePreview(surface components.Surface, x, y, width, h
 	}
 	block := tabs.Layout(width)
 	if len(block.Lines)+1 >= height {
-		tabs.Variant, tabs.Compact, tabs.Gap = components.MinimalTabs, true, 1
+		tabs.Variant, tabs.Compact, tabs.Gap = widget.MinimalTabs, true, 1
 		for i, tab := range customizationPreviewTabs {
 			tabs.Items[i].Label = m.tr("customization.preview_short." + tab)
 		}
@@ -437,7 +437,7 @@ func (m *Model) paintWorkspacePreview(surface components.Surface, x, y, width, h
 	return hits
 }
 
-func (m *Model) paintOverrideScope(surface components.Surface, x, y, width, height int) []layout.Region {
+func (m *Model) paintOverrideScope(surface widget.Surface, x, y, width, height int) []layout.Region {
 	c := &m.profileDialogs.customization
 	global := c.Page.Name != "profile"
 	_, present, enabled := c.currentOverride(global)
@@ -499,7 +499,7 @@ func (m *Model) overridePreviewStatus(enabled bool) string {
 
 // Center one row above the middle of the document body, leaving the
 // footer in its own position even in a short terminal.
-func paintCustomizationEmpty(surface components.Surface, x, y, width, height int, label, hint string) {
+func paintCustomizationEmpty(surface widget.Surface, x, y, width, height int, label, hint string) {
 	if width <= 0 || height <= 0 {
 		return
 	}
@@ -516,7 +516,7 @@ func paintCustomizationEmpty(surface components.Surface, x, y, width, height int
 	surface.PutBlock(x, y+top, layout.Center(content, width, len(content.Lines)))
 }
 
-func (m *Model) paintWorkspaceDocument(surface components.Surface, x, y, width, height int) []layout.Region {
+func (m *Model) paintWorkspaceDocument(surface widget.Surface, x, y, width, height int) []layout.Region {
 	if width < 6 || height <= 0 {
 		return nil
 	}
@@ -534,7 +534,7 @@ func (m *Model) paintWorkspaceDocument(surface components.Surface, x, y, width, 
 		surface.Put(x, y+height-1, theme.Render(layout.Crop(m.tr(hint), width), theme.Muted, modalBackground, false))
 		height--
 	}
-	v.setSize(width-1, height)
+	v.SetSize(width-1, height)
 	// A numbered YAML document already has a gutter divider. Preserve
 	// the inset (and hit/scroll geometry) but not the duplicate rule.
 	bg, marker, ink := theme.GridCardBackground, "│", theme.Border
@@ -543,11 +543,11 @@ func (m *Model) paintWorkspaceDocument(surface components.Surface, x, y, width, 
 		ink = theme.Focus
 	}
 	var document string
-	if v.lines != nil && !m.workspaceDiffShown() {
-		marker, markerBackground = " ", v.documentSurface()
-		document = v.yamlDocumentView(focus)
+	if v.Lines != nil && !m.workspaceDiffShown() {
+		marker, markerBackground = " ", v.Surface()
+		document = v.YAMLView(focus)
 	} else {
-		document = v.documentView()
+		document = v.View()
 	}
 	lines := strings.Split(document, "\n")
 	for i, line := range lines[:min(len(lines), height)] {
@@ -559,7 +559,7 @@ func (m *Model) paintWorkspaceDocument(surface components.Surface, x, y, width, 
 	return nil
 }
 
-func (m *Model) workspaceInline() *runtimeConfigViewer {
+func (m *Model) workspaceInline() *document.Viewer {
 	c := &m.profileDialogs.customization
 	key := c.Page.Name + "/" + c.PreviewTab
 	if c.AggregatePreview(m.customizationWide()) {
@@ -576,7 +576,7 @@ func (m *Model) workspaceInline() *runtimeConfigViewer {
 		return &c.inline
 	}
 	preserveScroll := c.inlineKey == key
-	x, y, width, height := c.inline.view.XOffset(), c.inline.view.YOffset(), c.inline.view.Width(), c.inline.view.Height()
+	x, y, width, height := c.inline.Viewport.XOffset(), c.inline.Viewport.YOffset(), c.inline.Viewport.Width(), c.inline.Viewport.Height()
 	c.inlineKey, c.inlineStale = key, false
 	c.inlineLimited = false
 	title, raw, available := m.workspaceDocument()
@@ -588,19 +588,19 @@ func (m *Model) workspaceInline() *runtimeConfigViewer {
 		if text == "" {
 			text = m.tr("customization.workspace.no_diagnostics")
 		}
-		c.inline = plainWorkspaceViewport(strings.TrimSuffix(cleanMultiline(text), "\n"))
+		c.inline = plainWorkspaceViewport(strings.TrimSuffix(layout.CleanMultiline(text), "\n"))
 	case available:
-		c.inline = newRuntimeConfigViewer(m.workspaceInlineText(string(raw)))
+		c.inline = document.NewViewer(m.workspaceInlineText(string(raw)))
 	default:
 		c.inline = plainWorkspaceViewport(m.tr("customization.workspace.preview_unavailable"))
 	}
 	if preserveScroll {
 		// Width excludes the gutter. Restore offsets before the next paint
 		// clamps them to the actual pane size and possibly shorter content.
-		c.inline.view.SetWidth(width)
-		c.inline.view.SetHeight(height)
-		c.inline.view.SetXOffset(x)
-		c.inline.view.SetYOffset(y)
+		c.inline.Viewport.SetWidth(width)
+		c.inline.Viewport.SetHeight(height)
+		c.inline.Viewport.SetXOffset(x)
+		c.inline.Viewport.SetYOffset(y)
 	}
 	return &c.inline
 }
@@ -619,11 +619,11 @@ func (m *Model) workspaceInlineText(text string) string {
 		text = text[:end]
 		c.inlineLimited = true
 	}
-	return strings.TrimSuffix(cleanMultiline(text), "\n")
+	return strings.TrimSuffix(layout.CleanMultiline(text), "\n")
 }
 
-func plainWorkspaceViewport(text string) runtimeConfigViewer {
-	v := runtimeConfigViewer{view: viewport.New()}
-	v.view.SetContent(text)
+func plainWorkspaceViewport(text string) document.Viewer {
+	v := document.Viewer{Viewport: viewport.New()}
+	v.Viewport.SetContent(text)
 	return v
 }

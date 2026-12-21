@@ -11,7 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 type profileDiagnosticsFixtureBackend struct {
@@ -54,11 +54,11 @@ func TestProfileCardDiagnosticsLinkOpensSameWorkspaceWithoutApplying(t *testing.
 			}
 			m.adoptSnapshot(b.snapshot)
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: 30})
-			linkID := profilepage.DiagnosticsPrefix + id
+			linkID := profiles.DiagnosticsPrefix + id
 			link := findTarget(t, m, linkID)
 			card := findTarget(t, m, "profile.0")
 			if link.Y <= card.Y || link.Y >= card.Y+card.H ||
-				hasAction(m.targets, profilepage.DiagnosticsPrefix+"without-diagnostics") {
+				hasAction(m.targets, profiles.DiagnosticsPrefix+"without-diagnostics") {
 				t.Fatal("diagnostic link must be a distinct card detail; a zero count must not create a link")
 			}
 			var cmd tea.Cmd
@@ -104,7 +104,7 @@ func TestProfileCardDiagnosticBiasDoesNotReplaceHigherPriorityWarnings(t *testin
 	b.snapshot.ProfileDetails = []app.ProfileInfo{{ID: id, Name: "Diagnostics source", EditNotices: 3, Validated: true, Pending: true}}
 	m.adoptSnapshot(b.snapshot)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 118, Height: 32})
-	if hasAction(m.targets, profilepage.DiagnosticsPrefix+id) {
+	if hasAction(m.targets, profiles.DiagnosticsPrefix+id) {
 		t.Fatal("a refresh failure must not be turned into a diagnostics link")
 	}
 	if plain := ansi.Strip(m.View().Content); !strings.Contains(plain, m.tr("profiles.refresh_failed")) ||
@@ -137,7 +137,7 @@ func TestProfileCardDiagnosticReturnRestoresScrollAndStableCard(t *testing.T) {
 	if initialScroll == 0 {
 		t.Fatal("test must scroll away from the top of a real card list")
 	}
-	linkID := profilepage.DiagnosticsPrefix + diagnosed
+	linkID := profiles.DiagnosticsPrefix + diagnosed
 	m, cmd := click(m, findTarget(t, m, linkID))
 	m = acceptCustomizationFixture(t, m, cmd)
 	m, _ = click(m, findTarget(t, m, customClose))

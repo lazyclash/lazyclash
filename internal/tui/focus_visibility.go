@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
@@ -43,7 +44,7 @@ func visibleInput(targets []layout.Region, id string) bool {
 
 // The footer is built before the new targets are installed on the model.
 // Use this frame, including the controls removed by notices.
-func (o dashboardOptions) visibilityHint(targets []layout.Region, notifications []notificationOverlay, total, height int) string {
+func (o dashboardOptions) visibilityHint(targets []layout.Region, notifications []notice.Overlay, total, height int) string {
 	if o.OverlayOwnsKeys || o.SidebarOpen || o.Busy {
 		return ""
 	}
@@ -60,7 +61,7 @@ func (o dashboardOptions) visibilityHint(targets []layout.Region, notifications 
 			return ""
 		}
 	}
-	if !visibleTarget(targets, o.Focus) && coveringNotice(notifications, o.Focus) != "" {
+	if !visibleTarget(targets, o.Focus) && notice.Covering(notifications, o.Focus) != "" {
 		return "navigation.hints.covered"
 	}
 	if o.Page == "profiles" && (o.Focus == "profiles.add" || o.Focus == "profiles.url.paste") && !visibleInput(targets, "profiles.url") {
@@ -87,10 +88,10 @@ func (m *Model) revealBeforeActivation(k tea.KeyPressMsg) bool {
 	switch {
 	case shortcuts.Activate.Matches(k):
 	case shortcuts.ReviewConnection.Matches(k):
-		if m.page != "connections" || m.connections.closedView || m.connections.selected == "" {
+		if m.page != "connections" || m.connections.ClosedView || m.connections.Selected == "" {
 			return false
 		}
-		id = "connection." + m.connections.selected
+		id = "connection." + m.connections.Selected
 	case shortcuts.TestNode.Matches(k), shortcuts.TestGroup.Matches(k), shortcuts.OpenGroup.Matches(k), shortcuts.Locate.Matches(k):
 		if m.page != "proxies" {
 			return false
@@ -133,13 +134,13 @@ func (m *Model) revealCardFragment(id string) bool {
 
 func (m *Model) revealHiddenTarget(id string) bool {
 	m.tooltip.dismiss()
-	if closeID := coveringNotice(m.notification.overlays, id); closeID != "" {
+	if closeID := notice.Covering(m.notification.Overlays, id); closeID != "" {
 		m.notification.restoreFocus = id
 		m.focus = closeID
 		return true
 	}
 	g := dashboardGeometry(m.dashboardOptions())
-	if !clippedPageFocus(id, m.targets, m.total, g.height) {
+	if !clippedPageFocus(id, m.targets, m.total, g.Height) {
 		return false
 	}
 	// A page switch or a resize may have replaced the document since its
@@ -149,12 +150,12 @@ func (m *Model) revealHiddenTarget(id string) bool {
 		return false
 	}
 	anchor := hit.Anchor()
-	if anchor.Y < m.scroll+g.height && anchor.Y+anchor.H > m.scroll {
+	if anchor.Y < m.scroll+g.Height && anchor.Y+anchor.H > m.scroll {
 		// A sticky proxy heading can cover a grid cell inside the viewport.
 		if m.page != "proxies" || m.scroll == 0 {
 			return false
 		}
-		pinned := m.proxyFrame().LayoutBody(g.width).PinnedHeader(m.scroll, g.height)
+		pinned := m.proxyFrame().LayoutBody(g.Width).PinnedHeader(m.scroll, g.Height)
 		if anchor.Y+anchor.H > m.scroll+len(pinned.Lines) {
 			return false
 		}

@@ -3,14 +3,9 @@ package overview
 import (
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
-)
-
-const (
-	networkTerminalDetails = "network.terminalDetails"
-	networkSystemDetails   = "network.systemDetails"
-	networkTUNDetails      = "network.tunDetails"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func overviewNetworkCard(o View, width int) cardBlock {
@@ -27,13 +22,13 @@ func overviewNetworkCard(o View, width int) cardBlock {
 			detail = theme.Render(hint, theme.Muted, theme.Panel, o.Dim)
 		}
 	}
-	title = o.Icons.CardTitle(components.CardNetwork, title, inner-headingLinkSpace-ansi.StringWidth(detail))
+	title = o.Icons.CardTitle(widget.CardNetwork, title, inner-headingLinkSpace-ansi.StringWidth(detail))
 	heading := overviewLinkHeading(o, inner, title, detail, id)
 	terminal := network.TerminalStatus()
 	rows := []networkRow{
-		o.networkRow("terminal.toggle", networkTerminalDetails, tr("terminal.title"), terminal),
-		o.networkRow("system.toggle", networkSystemDetails, tr("dashboard.field.systemProxy"), network.DesktopStatus()),
-		o.networkRow("tun.toggle", networkTUNDetails, network.TUNLabel(), network.TUNStatus()),
+		o.networkRow("terminal.toggle", networkview.TerminalDetails, tr("terminal.title"), terminal),
+		o.networkRow("system.toggle", networkview.SystemDetails, tr("dashboard.field.systemProxy"), network.DesktopStatus()),
+		o.networkRow("tun.toggle", networkview.TUNDetails, network.TUNLabel(), network.TUNStatus()),
 	}
 	for i, key := range []string{"dashboard.network.terminalShort", "dashboard.network.desktopShort"} {
 		if !rows[i].fits(inner) {
@@ -42,7 +37,7 @@ func overviewNetworkCard(o View, width int) cardBlock {
 	}
 	if !rows[0].fits(inner) && terminal.Waiting && !terminal.Toggle.Pending && o.Snapshot.TerminalProxy.State == "pending" {
 		terminal.Message = tr("dashboard.network.pendingShort")
-		rows[0] = o.networkRow("terminal.toggle", networkTerminalDetails, rows[0].name, terminal)
+		rows[0] = o.networkRow("terminal.toggle", networkview.TerminalDetails, rows[0].name, terminal)
 	}
 	body, areas := overviewNetworkBody(o, rows, inner, o.overviewPairedBodyHeight(heading))
 	return overviewPanel(o, width, heading, body, nil, areas...)
@@ -59,11 +54,11 @@ type networkRow struct {
 	surface             string
 }
 
-func (o View) networkRow(id, detail, name string, c components.StatusControl) networkRow {
+func (o View) networkRow(id, detail, name string, c widget.StatusControl) networkRow {
 	o.Focus = o.PointerFocus.Keyboard(o.Focus)
 	text, color := c.Summary()
 	switching := c.Toggle.Pending || c.Waiting
-	if o.Icons == components.BasicIcons {
+	if o.Icons == widget.BasicIcons {
 		// Basic mode keeps settled on/off labels out of the compact row. A
 		// transition remains useful feedback and belongs in the shared state
 		// column just like it does on the settings page.
@@ -75,14 +70,14 @@ func (o View) networkRow(id, detail, name string, c components.StatusControl) ne
 	}
 	// Keep the last observed position while a write uses its own pending
 	// marker.
-	track := components.Switch{On: c.Toggle.On, Disabled: !c.Toggle.Enabled(), Pending: c.Toggle.Pending}
+	track := widget.Switch{On: c.Toggle.On, Disabled: !c.Toggle.Enabled(), Pending: c.Toggle.Pending}
 	row := networkRow{name: name, surface: theme.Panel, hideState: text == ""}
 	// Keep the detail icon and its column while an operation is running. The
 	// action is removed separately below so the card does not reflow when the
 	// page enters its busy state.
 	if o.networkDetailVisible(detail) {
 		row.detail = detail
-		row.detailWidth = o.Icons.SlotWidth(components.IconAdjust)
+		row.detailWidth = o.Icons.SlotWidth(widget.IconAdjust)
 	}
 	if track.Enabled() {
 		row.id = id
@@ -105,7 +100,7 @@ func (o View) NetworkFocus() string {
 		if control, ok := o.Switch(o.Focus); ok && control.Enabled() {
 			return o.Focus
 		}
-	case networkTerminalDetails, networkSystemDetails, networkTUNDetails:
+	case networkview.TerminalDetails, networkview.SystemDetails, networkview.TUNDetails:
 		if o.networkDetailAvailable(o.Focus) {
 			return o.Focus
 		}

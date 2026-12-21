@@ -2,12 +2,12 @@ package connections
 
 import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type Filter struct {
 	Query string
-	components.MatchOptions
+	widget.MatchOptions
 }
 
 // Match fields independently, just like rules, so anchors describe a field

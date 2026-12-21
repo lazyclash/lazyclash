@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -128,7 +128,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 	}
 	var p pending
 	if json.Unmarshal(raw, &p) != nil || !generationName.MatchString(p.Old) || !generationName.MatchString(p.New) {
-		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+		return diag.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if err := a.requireService(); err != nil {
 		return err
@@ -143,26 +143,26 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 	}
 	barrier := p.Geo != nil && target == geoBarrier(p.Old)
 	if !barrier && target != p.Old && target != p.New {
-		return diagnostic.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
+		return diag.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
 	}
 	if p.Reloading != nil && (!p.HotReload || p.Reloading.PID < 0) {
-		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+		return diag.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if (p.ListenerPatch || p.ModePatch) && (!p.HotReload || !p.Active || p.ListenerPatch && p.ModePatch) {
-		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+		return diag.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.HotReload && (p.OldGuard == "" || p.NewGuard == "") {
-		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+		return diag.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.PreviousTerminalDefault != nil && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
-		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+		return diag.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.TUNChange != nil && (!p.HotReload || p.ListenerPatch || p.ModePatch || !tun.ValidOperation(p.TUNChange.Operation) || p.OldGuard == "" || p.NewGuard == "") {
 		return errors.New("TUN recovery requires guarded generations")
 	}
 	if p.OldGuard != "" || p.NewGuard != "" {
 		if len(p.OldGuard) != 64 || len(p.NewGuard) != 64 || p.Old == p.New {
-			return diagnostic.New("diagnostic.recovery.guardedJournal", "invalid guarded recovery journal; manual inspection required")
+			return diag.New("diagnostic.recovery.guardedJournal", "invalid guarded recovery journal; manual inspection required")
 		}
 		// The startup barrier cannot be traversed. Check the exact guarded
 		// generation and binary that recovery will restore in that case.
@@ -172,7 +172,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 		}
 		loadedManifest, _, err := a.loadGeneration(loaded)
 		if err != nil {
-			return diagnostic.New("diagnostic.recovery.installationChanged", "recovery installation changed; preserving files and journal: %w", err)
+			return diag.New("diagnostic.recovery.installationChanged", "recovery installation changed; preserving files and journal: %w", err)
 		}
 		if change := p.TUNChange; change != nil {
 			// Both policies must come from verified generations before the
@@ -189,7 +189,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 		for target, expected := range map[string]string{p.Old: p.OldGuard, p.New: p.NewGuard} {
 			actual, err := a.generationGuard(target)
 			if err != nil || actual != expected {
-				return diagnostic.New("diagnostic.recovery.generationChanged", "recovery generation changed; preserving files and journal for manual inspection")
+				return diag.New("diagnostic.recovery.generationChanged", "recovery generation changed; preserving files and journal for manual inspection")
 			}
 		}
 		bin, config, data := a.paths()
@@ -234,7 +234,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 			return err
 		}
 	} else if target != p.Old {
-		return diagnostic.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
+		return diag.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
 	}
 	m, _, err := a.load()
 	if err != nil {
@@ -261,7 +261,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 			readyErr = a.retryGeoBackup(ctx, p, current, m, readyErr)
 		}
 		if readyErr != nil {
-			return diagnostic.New("diagnostic.recovery.serviceFailed", "configuration restored but service recovery failed: %w", readyErr)
+			return diag.New("diagnostic.recovery.serviceFailed", "configuration restored but service recovery failed: %w", readyErr)
 		}
 	}
 	if err := a.saveTerminalDefaultLocked(ctx, p.PreviousTerminalDefault); err != nil {
@@ -296,7 +296,7 @@ func (a *App) retryGeoStartLimit(ctx context.Context, m manifest, readyErr error
 func readRecoveryJournal(path string, expected []byte) ([]byte, error) {
 	raw, err := store.Read(path)
 	if err == nil && expected != nil && !bytes.Equal(raw, expected) {
-		return nil, diagnostic.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
+		return nil, diag.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
 	}
 	return raw, err
 }
@@ -312,7 +312,7 @@ func (a *App) recoverInstall(ctx context.Context, expected []byte) error {
 	}
 	var journal installJournal
 	if json.Unmarshal(raw, &journal) != nil || journal.ID == "" || journal.Service != a.Name || len(journal.Tree) == 0 {
-		return diagnostic.New("diagnostic.recovery.invalidInstallationJournal", "invalid installation recovery journal")
+		return diag.New("diagnostic.recovery.invalidInstallationJournal", "invalid installation recovery journal")
 	}
 	m := journal.manifest
 	if err := a.requireService(); err != nil {
@@ -322,14 +322,14 @@ func (a *App) recoverInstall(ctx context.Context, expected []byte) error {
 	if _, err := os.Lstat(filepath.Join(a.Home, "installation")); err == nil {
 		current, _, err := a.load()
 		if err != nil || current.ID != m.ID || current.Backend != m.Backend {
-			return diagnostic.New("diagnostic.recovery.interruptedChanged", "interrupted installation changed; refusing to remove files")
+			return diag.New("diagnostic.recovery.interruptedChanged", "interrupted installation changed; refusing to remove files")
 		}
 		tree, err := installationTree(filepath.Join(a.Home, "installation"))
 		if err != nil || !maps.Equal(tree, journal.Tree) {
-			return diagnostic.New("diagnostic.recovery.interruptedFiles", "interrupted installation contains changed or additional files; preserving files for manual inspection")
+			return diag.New("diagnostic.recovery.interruptedFiles", "interrupted installation contains changed or additional files; preserving files for manual inspection")
 		}
 		if err := a.Service.RemoveOwned(ctx, bin, config, data); err != nil {
-			return diagnostic.New("diagnostic.recovery.rollback", "installation rollback: %w", err)
+			return diag.New("diagnostic.recovery.rollback", "installation rollback: %w", err)
 		}
 		if _, err := readRecoveryJournal(path, raw); err != nil {
 			return err

@@ -7,10 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const lingerForm = "linger-confirm"
@@ -20,7 +21,7 @@ func (m *Model) lingerConfirmationBlock() (int, layout.Block) {
 	if width < 24 || m.modalHeight() < 9 {
 		return width, layout.Block{}
 	}
-	return width, m.confirmationBlock(width,
+	return width, modal.Confirmation(width, m.modalHeight(),
 		theme.Render(m.tr("settings.linger.title"), theme.Foreground, modalBackground, false),
 		[]string{
 			theme.Render(m.tr("settings.linger.reason"), theme.Foreground, modalBackground, false),
@@ -28,8 +29,8 @@ func (m *Model) lingerConfirmationBlock() (int, layout.Block) {
 			theme.Render(m.tr("settings.linger.keep"), theme.Foreground, modalBackground, false),
 			theme.Render(m.tr("settings.linger.auth"), theme.Foreground, modalBackground, false),
 		},
-		m.modalButton("linger.cancel", m.tr("wizard.cancel"), components.ButtonSecondary, m.lingerFocus),
-		m.modalButton("linger.confirm", m.tr("settings.linger.confirm"), components.ButtonDangerConfirm, m.lingerFocus),
+		m.modalButton("linger.cancel", m.tr("wizard.cancel"), widget.ButtonSecondary, m.lingerFocus),
+		m.modalButton("linger.confirm", m.tr("settings.linger.confirm"), widget.ButtonDangerConfirm, m.lingerFocus),
 	)
 }
 
@@ -64,7 +65,7 @@ func (m *Model) lingerConfirmationAction(id string) tea.Cmd {
 		return nil
 	}
 	m.form, m.lingerFocus = "", ""
-	if on, known := m.observedSettingsSwitch(settingspage.AutostartID); !known || on || !settingspage.NeedsLinger(m.snapshot) {
+	if on, known := m.observedSettingsSwitch(settings.AutostartID); !known || on || !settings.NeedsLinger(m.snapshot) {
 		return nil
 	}
 	backend, ok := m.backend.(lingerAuthorizationBackend)
@@ -72,7 +73,7 @@ func (m *Model) lingerConfirmationAction(id string) tea.Cmd {
 		m.failure = m.tr("settings.linger.failed")
 		return nil
 	}
-	ctx := m.newJob("linger-auth", notificationOperation{Key: settingspage.AutostartID, Context: m.tr("settings.autostart")})
+	ctx := m.newJob("linger-auth", notificationOperation{Key: settings.AutostartID, Context: m.tr("settings.autostart")})
 	jobID := m.id
 	m.message = m.tr("settings.linger.authorizing")
 	return tea.Batch(func() tea.Msg {

@@ -16,7 +16,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 const MaxDocumentSize = 8 << 20
@@ -171,7 +171,7 @@ func (l Library) ResolveID(reference string) (string, error) {
 			return id, nil
 		}
 	}
-	return "", diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+	return "", diag.New("diagnostic.profile.missing", "profile does not exist")
 }
 
 // SetName updates an existing record's label and provenance under its stable ID.
@@ -218,7 +218,7 @@ func encodeIndex(lib Library) ([]byte, error) {
 	}
 	raw, err := json.MarshalIndent(wire, "", "  ")
 	if len(raw) > 16<<20 {
-		return nil, diagnostic.New("diagnostic.library.size", "configuration library exceeds 16 MiB")
+		return nil, diag.New("diagnostic.library.size", "configuration library exceeds 16 MiB")
 	}
 	return raw, err
 }
@@ -231,7 +231,7 @@ func decodeIndex(raw []byte) (Library, error) {
 	var wire profileIndex
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	fail := diagnostic.New("diagnostic.library.invalidPreserved", "invalid configuration library; preserving it for inspection")
+	fail := diag.New("diagnostic.library.invalidPreserved", "invalid configuration library; preserving it for inspection")
 	if err := decoder.Decode(&wire); err != nil || wire.Profiles == nil || decoder.Decode(new(any)) != io.EOF {
 		return Library{}, fail
 	}
@@ -386,7 +386,7 @@ func (l Library) DocumentError(id string) error {
 }
 
 func (l Library) validate() error {
-	invalid := diagnostic.New("diagnostic.library.invalid", "invalid configuration library")
+	invalid := diag.New("diagnostic.library.invalid", "invalid configuration library")
 	if l.Version != LibraryVersion || l.Profiles == nil {
 		return invalid
 	}

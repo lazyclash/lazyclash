@@ -9,7 +9,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -51,7 +52,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 		}
 	}
 	assertRows(false)
-	m, cmd := click(m, findTarget(t, m, incrementalRuleActionID("remove", secondIndex)))
+	m, cmd := click(m, findTarget(t, m, overrides.RuleActions.ID("remove", secondIndex)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	assertRows(true)
 	if got := m.profileDialogs.customization.Draft.Edits.Rules.Remove; !slices.Equal(got, []string{repeated}) {
@@ -60,7 +61,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 	if m.profileDialogs.customization.Page.Selected != secondIndex {
 		t.Fatal("deleting a source rule moved selection away from its editor row")
 	}
-	if hasAction(m.targets, incrementalRuleActionID("remove", secondIndex)) || hasAction(m.targets, incrementalRuleActionID("relocate", secondIndex)) {
+	if hasAction(m.targets, overrides.RuleActions.ID("remove", secondIndex)) || hasAction(m.targets, overrides.RuleActions.ID("relocate", secondIndex)) {
 		t.Fatal("a removed source rule should only offer restoration")
 	}
 
@@ -72,7 +73,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 	m, _ = update(m, special(tea.KeyEnter)) // Filter -> list.
 	m, _ = update(m, special(tea.KeyDown))  // Filter changes select the first match.
 	m, _ = update(m, special(tea.KeyTab))   // List -> selected removed occurrence's restore action.
-	if got := m.profileDialogs.customization.Page.Focus; got != incrementalRuleActionID("restore", secondIndex) {
+	if got := m.profileDialogs.customization.Page.Focus; got != overrides.RuleActions.ID("restore", secondIndex) {
 		t.Fatalf("Tab should focus restore for occurrence two: %q", got)
 	}
 	m, cmd = update(m, special(tea.KeyEnter))
@@ -89,8 +90,8 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 
 func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 	for _, palette := range []struct{ name, red, selected, ink, restoreHover string }{
-		{preferences.ThemeDark, "#53393f", theme.SelectionBackground, theme.Foreground, theme.Accent},
-		{preferences.ThemeLight, "#f6dadd", theme.MistSelection, theme.MistBody, theme.MistBlue},
+		{prefs.ThemeDark, "#53393f", theme.SelectionBackground, theme.Foreground, theme.Accent},
+		{prefs.ThemeLight, "#f6dadd", theme.MistSelection, theme.MistBody, theme.MistBlue},
 	} {
 		t.Run(palette.name, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
@@ -101,7 +102,7 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 			const index = 1 // The original MATCH rule follows the added domain.
 			checkRow := func(step, background, marker string) {
 				t.Helper()
-				row := findTarget(t, m, customizationAction(index))
+				row := findTarget(t, m, overrides.RowID(index))
 				screen := themeViewCells(m)
 				for y := range 2 {
 					for _, x := range []int{0, 2, 5, row.W - 2} {
@@ -113,7 +114,7 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 					t.Fatalf("%s: wrong row selection marker", step)
 				}
 			}
-			row := findTarget(t, m, customizationAction(index))
+			row := findTarget(t, m, overrides.RowID(index))
 			m, _ = click(m, row)
 			m, _ = update(m, tea.MouseMotionMsg{})
 			if screen := themeViewCells(m); screen.CellAt(row.X, row.Y).Content == "›" {
@@ -121,9 +122,9 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyEnd))
 			checkRow("before delete", palette.selected, "›")
-			m, cmd := click(m, findTarget(t, m, incrementalRuleActionID("remove", index)))
+			m, cmd := click(m, findTarget(t, m, overrides.RuleActions.ID("remove", index)))
 			m = acceptCustomizationFixture(t, m, cmd)
-			row = findTarget(t, m, customizationAction(index))
+			row = findTarget(t, m, overrides.RowID(index))
 			clicked := themeViewCells(m)
 			expectThemeColor(t, "clicked delete", clicked.CellAt(row.X+5, row.Y).Style.Bg, palette.red)
 			if clicked.CellAt(row.X, row.Y).Content == "›" {
@@ -132,16 +133,16 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 			m, _ = update(m, special(tea.KeyEnd))
 			checkRow("focused deleted rule", palette.red, "›")
 
-			row = findTarget(t, m, customizationAction(index))
+			row = findTarget(t, m, overrides.RowID(index))
 			m, _ = update(m, tea.MouseWheelMsg{X: row.X + 2, Y: row.Y, Button: tea.MouseWheelUp})
 			if m.profileDialogs.customization.Page.Selected != 0 {
 				t.Fatal("wheel should select the previous rule")
 			}
-			row = findTarget(t, m, customizationAction(index))
+			row = findTarget(t, m, overrides.RowID(index))
 			m, _ = update(m, tea.MouseWheelMsg{X: row.X + 2, Y: row.Y, Button: tea.MouseWheelDown})
 			checkRow("reselected by wheel", palette.red, "›")
-			row = findTarget(t, m, customizationAction(index))
-			restore := findTarget(t, m, incrementalRuleActionID("restore", index))
+			row = findTarget(t, m, overrides.RowID(index))
+			restore := findTarget(t, m, overrides.RuleActions.ID("restore", index))
 			m.noColor = true
 			if plain := themeViewCells(m); plain.CellAt(row.X, row.Y).Content != "›" || plain.CellAt(restore.X+1, restore.Y).Content != "↶" {
 				t.Fatal("uncolored selection lost the row marker or restore glyph")
@@ -164,7 +165,7 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 
 func TestIncrementalRuleRemovedStatusUsesYAMLInAdvancedAndRemainsRestorableInVisual(t *testing.T) {
 	for _, palette := range []struct{ name, surface, restoreHover string }{
-		{preferences.ThemeDark, "#53393f", theme.Accent}, {preferences.ThemeLight, "#f6dadd", theme.MistBlue},
+		{prefs.ThemeDark, "#53393f", theme.Accent}, {prefs.ThemeLight, "#f6dadd", theme.MistBlue},
 	} {
 		t.Run(palette.name, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
@@ -173,8 +174,8 @@ func TestIncrementalRuleRemovedStatusUsesYAMLInAdvancedAndRemainsRestorableInVis
 			backend.saved.Edits.Rules.Remove = []string{"MATCH,DIRECT"}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
-			row := findTarget(t, m, customizationAction(1))
-			restore := findTarget(t, m, incrementalRuleActionID("restore", 1))
+			row := findTarget(t, m, overrides.RowID(1))
+			restore := findTarget(t, m, overrides.RuleActions.ID("restore", 1))
 			visual := themeViewCells(m)
 			for y := range 2 {
 				expectThemeColor(t, "removed rule background", visual.CellAt(row.X+2, row.Y+y).Style.Bg, palette.surface)
@@ -201,12 +202,12 @@ func TestIncrementalRuleRemovedStatusUsesYAMLInAdvancedAndRemainsRestorableInVis
 			if err != nil || !strings.Contains(yaml, "\nremove:\n") || !slices.Equal(decoded.Remove, []string{"MATCH,DIRECT"}) || strings.Contains(yaml, "occurrence:") {
 				t.Fatalf("advanced editor should expose the root removal entry: %q", yaml)
 			}
-			if hasAction(m.targets, customizationAction(1)) || hasAction(m.targets, restore.ID) {
+			if hasAction(m.targets, overrides.RowID(1)) || hasAction(m.targets, restore.ID) {
 				t.Fatal("advanced mode should show only the YAML, not removal rows or actions")
 			}
 			m, _ = click(m, otherIncrementalModeTab(t, m))
 			preview := themeViewCells(m)
-			row = findTarget(t, m, customizationAction(1))
+			row = findTarget(t, m, overrides.RowID(1))
 			restore = findTarget(t, m, restore.ID)
 			if preview.CellAt(restore.X+1, restore.Y).Content != "↶" {
 				t.Fatal("returning to the visual editor should restore its rule actions")

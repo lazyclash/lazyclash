@@ -4,19 +4,19 @@ import (
 	"context"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // ErrLogsNotReady distinguishes failure to establish the owned API from the
 // expected end of a bounded observation window after a successful handshake.
-var ErrLogsNotReady = diagnostic.New("diagnostic.logs.notReady", "live logs unavailable")
+var ErrLogsNotReady = diag.New("diagnostic.logs.notReady", "live logs unavailable")
 
 // StreamLogs observes the current owned core only. No system journal is enabled:
 // keeping raw stdout/stderr discarded avoids persisting unredacted credentials.
 func (a *App) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) error {
 	if emit == nil {
-		return diagnostic.New("diagnostic.logs.consumer", "a log consumer is required")
+		return diag.New("diagnostic.logs.consumer", "a log consumer is required")
 	}
 	var before RuntimeSnapshot
 	var client controller.Client
@@ -28,24 +28,24 @@ func (a *App) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) er
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			return diagnostic.New("diagnostic.logs.failure", "%w: %w", ErrLogsNotReady, ctx.Err())
+			return diag.New("diagnostic.logs.failure", "%w: %w", ErrLogsNotReady, ctx.Err())
 		}
-		return diagnostic.New("diagnostic.logs.installation", "%w: cannot verify the managed installation", ErrLogsNotReady)
+		return diag.New("diagnostic.logs.installation", "%w: cannot verify the managed installation", ErrLogsNotReady)
 	}
 	if before.State != "ready" {
-		detail := diagnostic.New("diagnostic.logs.ownership", "Core or managed service ownership is unavailable; check status or doctor")
+		detail := diag.New("diagnostic.logs.ownership", "Core or managed service ownership is unavailable; check status or doctor")
 		switch before.State {
 		case "uninstalled":
-			detail = diagnostic.New("diagnostic.logs.installFirst", "Mihomo is not installed; install and start it to view live logs")
+			detail = diag.New("diagnostic.logs.installFirst", "Mihomo is not installed; install and start it to view live logs")
 		case "stopped":
-			detail = diagnostic.New("diagnostic.logs.startFirst", "Core is stopped; start it to view live logs")
+			detail = diag.New("diagnostic.logs.startFirst", "Core is stopped; start it to view live logs")
 		case "unsupported":
-			detail = diagnostic.New("diagnostic.logs.platform", "Live log viewing requires a managed Mihomo instance on Linux")
+			detail = diag.New("diagnostic.logs.platform", "Live log viewing requires a managed Mihomo instance on Linux")
 		}
-		return diagnostic.New("diagnostic.logs.unavailable", "%w: %s", ErrLogsNotReady, detail)
+		return diag.New("diagnostic.logs.unavailable", "%w: %s", ErrLogsNotReady, detail)
 	}
 	if _, err := client.Version(ctx); err != nil {
-		return diagnostic.New("diagnostic.logs.failure", "%w: %w", ErrLogsNotReady, err)
+		return diag.New("diagnostic.logs.failure", "%w: %w", ErrLogsNotReady, err)
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -53,10 +53,10 @@ func (a *App) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) er
 		return a.locked(streamCtx, func() error {
 			current, _, currentID, err := a.inspectRuntimeLocked(streamCtx)
 			if err != nil || current.State != "ready" {
-				return diagnostic.New("diagnostic.logs.stopped", "Core stopped or service ownership became unavailable; reconnect logs")
+				return diag.New("diagnostic.logs.stopped", "Core stopped or service ownership became unavailable; reconnect logs")
 			}
 			if identity != currentID {
-				return diagnostic.New("diagnostic.logs.changed", "Core changed while observing logs; reconnect to the current core")
+				return diag.New("diagnostic.logs.changed", "Core changed while observing logs; reconnect to the current core")
 			}
 			return nil
 		})
@@ -105,7 +105,7 @@ func (a *App) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) er
 		}
 	}
 	if !connected {
-		return diagnostic.New("diagnostic.logs.failure", "%w: %w", ErrLogsNotReady, err)
+		return diag.New("diagnostic.logs.failure", "%w: %w", ErrLogsNotReady, err)
 	}
 	return err
 }

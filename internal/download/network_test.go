@@ -52,8 +52,8 @@ func TestDownloadMethodsRouteEveryURLConsistently(t *testing.T) {
 			t.Fatalf("unsafe validation error: %v", err)
 		}
 	}
-	safe := RedactedURL("https://private-user:private-pass@example.org/private-token?token=private-query")
-	if strings.Contains(safe, "private-") || !strings.Contains(safe, "example.org") {
+	safe, err := (Config{Method: MethodDirect}).Preview("https://private-user:private-pass@example.org/private-token?token=private-query")
+	if err != nil || strings.Contains(safe, "private-") || !strings.Contains(safe, "example.org") {
 		t.Fatal(safe)
 	}
 }

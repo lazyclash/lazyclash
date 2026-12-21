@@ -11,9 +11,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/profile"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -28,11 +28,11 @@ func TestProfileUserAgentPlaceholderFollowsSavedDefault(t *testing.T) {
 			}
 			m := profileInteractionsModel(b, 118, 32)
 			m.locale = i18n.New(language)
-			m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
+			m.theme, m.colorProfile, m.noColor = prefs.ThemeDark, colorprofile.TrueColor, false
 			for _, global := range []string{"", "TeamClient/2.0 (test)", ""} {
 				if global != m.snapshot.ClientSettings.SubscriptionUserAgent {
-					m.page, m.focus = "settings", settingspage.SubscriptionsID
-					m.openClientSetting(settingspage.SubscriptionsID)
+					m.page, m.focus = "settings", settings.SubscriptionsID
+					m.openClientSetting(settings.SubscriptionsID)
 					m.clientSetting.inputs[0].SetValue(global)
 					cmd := m.saveClientSetting()
 					if cmd == nil {
@@ -84,7 +84,7 @@ func TestProfileUserAgentPlaceholderDoesNotPersist(t *testing.T) {
 			b := &fakeBackend{
 				snapshot: app.Snapshot{
 					Installed: true, Profiles: []string{record.ID}, ProfileDetails: profileFixtures(record.ID),
-					ClientSettings: preferences.ClientSettings{SubscriptionUserAgent: fallback},
+					ClientSettings: prefs.ClientSettings{SubscriptionUserAgent: fallback},
 				},
 				getProfileSettings: func(context.Context, string) (app.ProfileSettings, error) { return record, nil },
 				saveProfileSettings: func(_ context.Context, value app.ProfileSettings) error {

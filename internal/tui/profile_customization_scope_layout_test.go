@@ -10,8 +10,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProfileOverrideEmptyLayoutUsesFooterEdit(t *testing.T) {
@@ -33,7 +34,7 @@ func TestProfileOverrideEmptyLayoutUsesFooterEdit(t *testing.T) {
 			m = profileMenuRightClick(t, m, "profile.0")
 			m, cmd := chooseProfileMenuItem(t, m, "customize")
 			m = acceptCustomizationFixture(t, m, cmd)
-			global, profile := findTarget(t, m, customizationAction(0)), findTarget(t, m, customizationAction(1))
+			global, profile := findTarget(t, m, overrides.RowID(0)), findTarget(t, m, overrides.RowID(1))
 			if global.H != 1 || profile.H != 1 || global.X != profile.X || global.Y != profile.Y+5*tc.step {
 				t.Fatalf("expected separate single-line scope entries, got %+v and %+v", global, profile)
 			}
@@ -105,14 +106,14 @@ func TestProfileOverrideExistingKeepsYAMLPreviewAndFooterActions(t *testing.T) {
 	b.saved.ProfileOverride = []byte("dns:\n  enable: true\n")
 	b.saved.HasProfileOverride = true
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-	m, _ = click(m, findTarget(t, m, customizationAction(1)))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(1)))
 	preview, edit := findTarget(t, m, customDocument), findTarget(t, m, customOverrideEdit)
 	if edit.Y < preview.Y+preview.H || !strings.Contains(ansi.Strip(m.View().Content), "enable: true") ||
 		strings.Contains(ansi.Strip(m.View().Content), m.tr("customization.workspace.no_yaml")) {
 		t.Fatalf("saved override must have full YAML preview and footer edit: %s", m.View().Content)
 	}
 	buttons := m.customizationButtons()
-	if buttons[len(buttons)-1] != (customizationButton{customOverrideEdit, "workspace.edit_local", components.ButtonPrimary}) {
+	if buttons[len(buttons)-1] != (customizationButton{customOverrideEdit, "workspace.edit_local", widget.ButtonPrimary}) {
 		t.Fatalf("saved override edit should remain the primary footer action: %v", buttons)
 	}
 }
@@ -122,7 +123,7 @@ func TestProfileOverridePreviewEntryFollowsLayoutWithoutDuplicates(t *testing.T)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 132, Height: 38})
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 	preview := findTarget(t, m, customizationRailPreview)
-	firstScope := findTarget(t, m, customizationAction(workspaceProfileItem))
+	firstScope := findTarget(t, m, overrides.RowID(workspaceProfileItem))
 	if preview.X != firstScope.X || preview.Y >= firstScope.Y {
 		t.Fatalf("configuration preview must lead the rail: %+v vs %+v", preview, firstScope)
 	}
@@ -131,7 +132,7 @@ func TestProfileOverridePreviewEntryFollowsLayoutWithoutDuplicates(t *testing.T)
 		t.Fatalf("wide preview should be labeled once: %s", screen)
 	}
 	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"source"))
-	m, _ = click(m, findTarget(t, m, customizationAction(1)))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(1)))
 	railBack := findTarget(t, m, customBack)
 	if railBack.X != preview.X || railBack.Y != preview.Y {
 		t.Fatalf("the scope's return should be at the same rail position: %+v", railBack)
@@ -152,7 +153,7 @@ func TestProfileOverridePreviewEntryFollowsLayoutWithoutDuplicates(t *testing.T)
 		t.Fatal("resize moved or lost the return action")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.PreviewTab != "source" || c.Page.Focus != customizationAction(1) || b.saveCount != 0 {
+	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.PreviewTab != "source" || c.Page.Focus != overrides.RowID(1) || b.saveCount != 0 {
 		t.Fatal("return did not restore the original preview and scope focus")
 	}
 	m, _ = click(m, findTarget(t, m, customizationRailPreview))
@@ -187,7 +188,7 @@ func TestOverrideScopesKeepOnePreviewReturnAndNoAggregateTabs(t *testing.T) {
 				if !layoutCase.wide {
 					m, _ = update(m, special(tea.KeyEscape))
 				}
-				m, _ = click(m, findTarget(t, m, customizationAction(scope.index)))
+				m, _ = click(m, findTarget(t, m, overrides.RowID(scope.index)))
 				back := findTarget(t, m, customBack)
 				action := findTarget(t, m, scope.action)
 				screen := ansi.Strip(m.View().Content)
@@ -231,7 +232,7 @@ func TestOverrideScopesKeepOnePreviewReturnAndNoAggregateTabs(t *testing.T) {
 					m, _ = click(m, back)
 				}
 				if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.PreviewTab != "diff" ||
-					c.Page.Focus != customizationAction(scope.index) || b.saveCount != 0 {
+					c.Page.Focus != overrides.RowID(scope.index) || b.saveCount != 0 {
 					t.Fatal("return discarded the selected preview tab or scope focus, or caused a write")
 				}
 			})
@@ -244,7 +245,7 @@ func TestOverrideScopeResizeDoesNotFocusOrOpenAnUnpaintedDocument(t *testing.T) 
 	m = enterAggregatePreview(t, m)
 	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"source"))
 	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
 	m, _ = click(m, findTarget(t, m, customDocument))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 8})
 	findTarget(t, m, customBack)

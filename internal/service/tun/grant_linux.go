@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -152,7 +152,7 @@ func authorizationPath() (string, error) {
 	if err := trustedFile(helperPath, true); err == nil {
 		return helperPath, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", diagnostic.New("diagnostic.runtime.tunUnsafe", "The existing TUN helper or its parent directory is unsafe. Ask an administrator to check ownership and permissions.")
+		return "", diag.New("diagnostic.runtime.tunUnsafe", "The existing TUN helper or its parent directory is unsafe. Ask an administrator to check ownership and permissions.")
 	}
 	for _, installed := range []string{"/usr/local/bin/lazyclash", "/usr/bin/lazyclash"} {
 		if trustedFile(installed, true) == nil {
@@ -181,7 +181,7 @@ func (c Client) AuthorizationCommand(ctx context.Context, revoke, allowInstall b
 	}
 	if path == "" {
 		if revoke || !allowInstall {
-			return nil, diagnostic.New("diagnostic.runtime.tunChanged", "The installation or running core changed. Review TUN again.")
+			return nil, diag.New("diagnostic.runtime.tunChanged", "The installation or running core changed. Review TUN again.")
 		}
 		return c.bootstrapCommand(ctx, sudo)
 	}

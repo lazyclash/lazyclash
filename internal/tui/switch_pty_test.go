@@ -12,9 +12,9 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // The fixture backend returns an observation after a delay. A failed operation
@@ -25,7 +25,7 @@ type switchObservation struct {
 }
 
 type switchFixture struct {
-	controls         [2]components.Switch
+	controls         [2]widget.Switch
 	generation       [2]int
 	calls            [2]int
 	focus, stale     int
@@ -34,13 +34,13 @@ type switchFixture struct {
 	width, height    int
 	profile          colorprofile.Profile
 	pending, unknown string
-	status           components.StatusControl
+	status           widget.StatusControl
 }
 
 func newSwitchFixture(english bool) switchFixture {
 	m := switchFixture{width: 80, height: 24, profile: colorprofile.TrueColor, pending: "切换中…", unknown: "状态未知"}
 	m.controls[1].On = true
-	m.status = components.StatusControl{OnLabel: "运行中", OffLabel: "已停止"}
+	m.status = widget.StatusControl{OnLabel: "运行中", OffLabel: "已停止"}
 	if english {
 		m.status.OnLabel, m.status.OffLabel = "Running", "Stopped"
 		m.pending, m.unknown = "Switching…", "Unknown"
@@ -65,7 +65,7 @@ func (m *switchFixture) request(index int, desired bool) tea.Cmd {
 }
 
 func (m switchFixture) face(index int) string {
-	opts := components.SwitchOptions{Surface: theme.Panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII}
+	opts := widget.SwitchOptions{Surface: theme.Panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII}
 	if index == 0 {
 		return m.controls[index].View(opts)
 	}

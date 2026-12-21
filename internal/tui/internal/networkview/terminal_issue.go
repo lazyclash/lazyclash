@@ -5,8 +5,8 @@ import (
 	"io/fs"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 )
 
 // TerminalIssue carries the translation keys for the overview, settings row
@@ -15,7 +15,7 @@ type TerminalIssue struct {
 	Summary, Reason, Help string
 }
 
-func (o View) TerminalIssue() TerminalIssue {
+func (o State) TerminalIssue() TerminalIssue {
 	s := o.Snapshot
 	t := s.TerminalProxy
 	switch {
@@ -44,8 +44,8 @@ func (o View) TerminalIssue() TerminalIssue {
 	return TerminalIssue{}
 }
 
-func syncIssue(t shellintegration.Status) string {
-	if d, ok := errors.AsType[*diagnostic.Error](t.Diagnostic); ok {
+func syncIssue(t shellproxy.Status) string {
+	if d, ok := errors.AsType[*diag.Error](t.Diagnostic); ok {
 		switch d.Code {
 		case "diagnostic.shell.ackInvalid":
 			return "settings.network.ackInvalid"
@@ -56,7 +56,7 @@ func syncIssue(t shellintegration.Status) string {
 	return "settings.network.syncUnknown"
 }
 
-func (o View) TerminalDiagnostic() string {
+func (o State) TerminalDiagnostic() string {
 	t := o.Snapshot.TerminalProxy
 	if o.StateUnavailable || t.Detail == "" || t.State != "conflict" && t.State != "error" {
 		return ""
@@ -67,11 +67,11 @@ func (o View) TerminalDiagnostic() string {
 	return o.Locale.Diagnostic(t.Detail, t.Diagnostic)
 }
 
-func integrationIssue(t shellintegration.Status) string {
+func integrationIssue(t shellproxy.Status) string {
 	if errors.Is(t.Diagnostic, fs.ErrPermission) {
 		return "settings.network.fileDenied"
 	}
-	if d, ok := errors.AsType[*diagnostic.Error](t.Diagnostic); ok {
+	if d, ok := errors.AsType[*diag.Error](t.Diagnostic); ok {
 		switch d.Code {
 		case "diagnostic.shell.scriptConflict":
 			return "settings.network.scriptChanged"
@@ -84,7 +84,7 @@ func integrationIssue(t shellintegration.Status) string {
 	return "settings.network.integrationError"
 }
 
-func (o View) portIssue() TerminalIssue {
+func (o State) portIssue() TerminalIssue {
 	switch o.Snapshot.TerminalListenerIssue() {
 	case app.TerminalCoreStopped:
 		return TerminalIssue{"network.manualConfig.stopped", "network.manualConfig.stopped", "terminal.stoppedHelp"}

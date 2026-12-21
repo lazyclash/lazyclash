@@ -131,7 +131,7 @@ func TestPausedLogsCanResumeRetainedEventsDuringDisconnection(t *testing.T) {
 	}
 	if !m.logs.Paused() || strings.Contains(ansi.Strip(m.screen), "arrived in background") ||
 		!hasAction(m.targets, "logs.follow") || !hasAction(m.focusTargets(), "logs.follow") ||
-		!strings.Contains(m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()), m.tr("navigation.logs.resume")) {
+		!strings.Contains(m.logs.Hints(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()).String(), m.tr("navigation.logs.resume")) {
 		t.Fatal("interrupted stream lost its frozen view or local Resume action")
 	}
 	generation, ctx := m.runtime.generation, m.runtime.ctx
@@ -139,7 +139,7 @@ func TestPausedLogsCanResumeRetainedEventsDuringDisconnection(t *testing.T) {
 	m.layout()
 	if cmd != nil || m.logs.Paused() || m.logs.FrozenCount() != 0 || m.runtime.generation != generation || ctx.Err() != nil ||
 		!strings.Contains(ansi.Strip(m.screen), "arrived in background") || hasAction(m.targets, "logs.follow") ||
-		strings.Contains(m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()), m.tr("navigation.logs.pause")) {
+		strings.Contains(m.logs.Hints(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()).String(), m.tr("navigation.logs.pause")) {
 		t.Fatal("resuming offline failed to reveal current records or advertised another pause")
 	}
 	if status, _ := m.logs.Status(m.logViewport()); status != m.tr("logs.reconnecting") {
@@ -279,10 +279,10 @@ func TestLogsSessionKeepsCollectingAcrossNavigationOverlaysAndOrdinaryJobs(t *te
 		act  func()
 	}{
 		{"navigation", func() { m.browsePage("profiles") }},
-		{"ports", func() { m.ports.open = true }},
+		{"ports", func() { m.network.Open = true }},
 		{"form", func() { m.form = "fixture" }},
-		{"wizard", func() { m.wizard.open = true }},
-		{"network", func() { m.wizard.networkOpen = true }},
+		{"wizard", func() { m.wizard.Open = true }},
+		{"network", func() { m.downloads.Open = true }},
 		{"ordinary job", func() { m.newJob("refresh") }},
 		{"ordinary cancellation", func() { m.cancelTask(false) }},
 	}

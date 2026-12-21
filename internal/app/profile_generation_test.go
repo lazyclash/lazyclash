@@ -11,8 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -57,7 +58,7 @@ func TestProfileReloadRestoresPinnedConfigurationAndKeepsStoppedServicesStopped(
 				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: req, Header: make(http.Header)}, nil
 			})}
 			err = a.publishProfileRefresh(t.Context(), old, m, newBytes)
-			var diag *diagnostic.Error
+			var diag *diag.Error
 			if !errors.As(err, &diag) || diag.Code != tc.wantCode {
 				t.Fatalf("unexpected result: %v", err)
 			}
@@ -173,7 +174,7 @@ func TestLostProfileReloadReplyFencesOnlyTheUncertainProcess(t *testing.T) {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"version":"v1.19.33"}`)), Header: make(http.Header), Request: req}, nil
 			})}
 			err = a.publishProfileRefresh(t.Context(), old, m, newBytes)
-			var diag *diagnostic.Error
+			var diag *diag.Error
 			if !errors.As(err, &diag) || diag.Code != tc.wantCode || len(svc.actions) != tc.wantRestarts || puts != tc.wantPuts {
 				t.Fatalf("recovery result: err=%v actions=%v puts=%d", err, svc.actions, puts)
 			}
@@ -194,4 +195,10 @@ func TestLostProfileReloadReplyFencesOnlyTheUncertainProcess(t *testing.T) {
 			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 		})
 	}
+}
+
+// The caller holds the instance lock. m contains the updated recipe, and SHA
+// still identifies the previously published effective configuration.
+func (a *App) publishProfileRefresh(ctx context.Context, old string, m manifest, cfg []byte) error {
+	return a.publishProfileRefreshUpdate(ctx, old, m, cfg, nil, generationUpdate{apply: controller.Client.Reload})
 }

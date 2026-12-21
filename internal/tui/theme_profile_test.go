@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -190,10 +191,10 @@ func TestMarianaModelProfileAndResizeKeepWizardTaskAndFocus(t *testing.T) {
 			t.Setenv("NO_COLOR", env)
 			m := ready(&fakeBackend{})
 			m.openManagementWizard(false)
-			m.wizard.step = stepVersion
-			m.wizard.specific = true
-			m.wizard.version.SetValue("v1.19.33")
-			m.wizard.focus = "version-input"
+			m.wizard.Step = core.Source
+			m.wizard.Specific = true
+			m.wizard.Version.SetValue("v1.19.33")
+			m.wizard.Focus = "version-input"
 			ctx := m.newJob("resolve")
 			defer m.cancel()
 			id := m.id
@@ -202,7 +203,7 @@ func TestMarianaModelProfileAndResizeKeepWizardTaskAndFocus(t *testing.T) {
 				for _, profile := range []colorprofile.Profile{colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII, colorprofile.TrueColor} {
 					m, _ = update(m, tea.ColorProfileMsg{Profile: profile})
 					view := m.View()
-					if !m.wizard.open || m.wizard.step != stepVersion || !m.wizard.specific || m.wizard.version.Value() != "v1.19.33" || m.wizard.focus != "version-input" {
+					if !m.wizard.Open || m.wizard.Step != core.Source || !m.wizard.Specific || m.wizard.Version.Value() != "v1.19.33" || m.wizard.Focus != "version-input" {
 						t.Fatal("profile/resize changed wizard selection or focus")
 					}
 					if m.id != id || m.job != "resolve" || !m.busy || ctx.Err() != nil {
@@ -221,9 +222,9 @@ func TestMarianaModelProfileAndResizeKeepWizardTaskAndFocus(t *testing.T) {
 				}
 			}
 			m.abortLookup()
-			before := m.wizard.focus
+			before := m.wizard.Focus
 			m, _ = update(m, special(tea.KeyTab))
-			if m.wizard.focus == before || !strings.Contains(ansi.Strip(m.View().Content), "›") {
+			if m.wizard.Focus == before || !strings.Contains(ansi.Strip(m.View().Content), "›") {
 				t.Fatal("keyboard focus is not operable and visible after terminal changes")
 			}
 		})

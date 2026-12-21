@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -52,7 +52,7 @@ func TestUpdateActiveGeoChecksOwnedRunningService(t *testing.T) {
 					t.Fatal(err)
 				}
 			case tc.code != "":
-				var detail *diagnostic.Error
+				var detail *diag.Error
 				if !errors.As(err, &detail) || detail.Code != tc.code {
 					t.Fatal(err)
 				}

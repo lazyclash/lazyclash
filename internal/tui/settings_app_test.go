@@ -9,22 +9,22 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func TestGeneralSettingsRowsWithoutTabs(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{24, 40, 80} {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
-				o := settingspage.Options{Locale: i18n.New(language), Snapshot: settingsTestSnapshot()}
-				card := settingspage.Interface(o, width)
+				o := settings.Options{Locale: i18n.New(language), Snapshot: settingsTestSnapshot()}
+				card := settings.Interface(o, width)
 				body := ansi.Strip(strings.Join(card.Lines, "\n"))
-				for _, id := range []string{"editor.configure", settingspage.AdvancedID} {
+				for _, id := range []string{"editor.configure", settings.AdvancedID} {
 					row := settingsPaintedTarget(t, body, card.Targets, id)
 					if !strings.HasSuffix(row, "❯  ") {
 						t.Fatalf("%s: detail arrow not at the card inset: %q", id, row)
@@ -38,15 +38,15 @@ func TestGeneralSettingsRowsWithoutTabs(t *testing.T) {
 				if strings.Join(strings.Fields(row), " ") != want {
 					t.Fatalf("download preference = %q, want %q", row, want)
 				}
-				if len(card.Targets) != 9 || card.Targets[8].ID != settingspage.AboutID {
+				if len(card.Targets) != 9 || card.Targets[8].ID != settings.AboutID {
 					t.Fatalf("expected About after the eight preferences, got %v", card.Targets)
 				}
-				row = settingsPaintedTarget(t, body, card.Targets, settingspage.AboutID)
-				want = o.Locale.T("about.title") + " " + buildinfo.DisplayVersion() + " ❯"
+				row = settingsPaintedTarget(t, body, card.Targets, settings.AboutID)
+				want = o.Locale.T("about.title") + " " + version.Display() + " ❯"
 				if strings.Join(strings.Fields(row), " ") != want {
 					t.Fatalf("About row = %q, want %q", row, want)
 				}
-				for _, id := range []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure", "network", settingspage.AdvancedID} {
+				for _, id := range []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure", "network", settings.AdvancedID} {
 					if !hasAction(card.Targets, id) {
 						t.Fatalf("missing preference %s", id)
 					}
@@ -66,33 +66,33 @@ func TestAdvancedSettingsOpensCombinedClientPreferences(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			m.locale = i18n.New(language)
-			m.page, m.focus, m.width, m.height = "settings", settingspage.AdvancedID, 80, 24
+			m.page, m.focus, m.width, m.height = "settings", settings.AdvancedID, 80, 24
 			m.layout()
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.menu.IsOpen() || m.form != clientPreferenceForm || m.clientSetting.id != settingspage.AdvancedID || len(m.clientSetting.keys) != 4 ||
-				m.inputFocus != string(preferences.SubscriptionUserAgent) {
+			if m.menu.IsOpen() || m.form != clientPreferenceForm || m.clientSetting.id != settings.AdvancedID || len(m.clientSetting.keys) != 4 ||
+				m.inputFocus != string(prefs.SubscriptionUserAgent) {
 				t.Fatalf("unexpected advanced form: form=%q id=%q fields=%v focus=%q", m.form, m.clientSetting.id, m.clientSetting.keys, m.inputFocus)
 			}
-			firstField := findTarget(t, m, string(preferences.SubscriptionUserAgent))
-			secondField := findTarget(t, m, string(preferences.SubscriptionTimeout))
+			firstField := findTarget(t, m, string(prefs.SubscriptionUserAgent))
+			secondField := findTarget(t, m, string(prefs.SubscriptionTimeout))
 			if firstField.H != 3 || secondField.Y != firstField.Y+2 {
 				t.Fatalf("wide advanced fields should use shared search-frame edges: %+v / %+v", firstField, secondField)
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
-			if m.form != clientPreferenceForm || m.clientSetting.id != settingspage.AdvancedID {
+			if m.form != clientPreferenceForm || m.clientSetting.id != settings.AdvancedID {
 				t.Fatal("advanced form was lost on resize")
 			}
-			if field := findTarget(t, m, string(preferences.SubscriptionUserAgent)); field.H != 1 {
+			if field := findTarget(t, m, string(prefs.SubscriptionUserAgent)); field.H != 1 {
 				t.Fatalf("narrow advanced fields should collapse to one row: %+v", field)
 			}
-			for _, key := range []preferences.ClientSetting{preferences.SubscriptionUserAgent, preferences.SubscriptionTimeout, preferences.ManualDelayEndpoint} {
+			for _, key := range []prefs.ClientSetting{prefs.SubscriptionUserAgent, prefs.SubscriptionTimeout, prefs.ManualDelayEndpoint} {
 				m, _ = update(m, special(tea.KeyEnter))
 				if m.inputFocus != string(m.clientPreferenceNextField(string(key))) {
 					t.Fatalf("Enter did not advance after %s: focus=%q", key, m.inputFocus)
 				}
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.form != "" || m.focus != settingspage.AdvancedID {
+			if m.form != "" || m.focus != settings.AdvancedID {
 				t.Fatalf("cancel did not restore advanced settings: form=%q focus=%q", m.form, m.focus)
 			}
 		})
@@ -108,8 +108,8 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 			m.layout()
 			openAdvanced := func(id string) {
 				t.Helper()
-				m, _ = click(m, findTarget(t, m, settingspage.AdvancedID))
-				if m.menu.IsOpen() || m.form != clientPreferenceForm || m.clientSetting.id != settingspage.AdvancedID {
+				m, _ = click(m, findTarget(t, m, settings.AdvancedID))
+				if m.menu.IsOpen() || m.form != clientPreferenceForm || m.clientSetting.id != settings.AdvancedID {
 					t.Fatalf("advanced settings form did not open: form=%q menu=%+v", m.form, m.menu)
 				}
 				pair, ok := clientSettings[id]
@@ -118,31 +118,31 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 				}
 				m.focusFormInput(string(pair[0]))
 			}
-			id := settingspage.SubscriptionsID
+			id := settings.SubscriptionsID
 			openAdvanced(id)
 			if m.form != clientPreferenceForm || m.clientSetting.inputs[1].Placeholder != "45" || m.clientSetting.inputs[1].Value() != "" {
 				t.Fatalf("not editing the optional default timeout: %q %q", m.clientSetting.inputs[1].Value(), m.clientSetting.inputs[1].Placeholder)
 			}
 			m, _ = update(m, tea.PasteMsg{Content: "Agent/1"})
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.inputFocus != string(preferences.SubscriptionTimeout) || m.busy {
+			if m.inputFocus != string(prefs.SubscriptionTimeout) || m.busy {
 				t.Fatal("Enter did not advance to timeout")
 			}
 			m, _ = update(m, tea.PasteMsg{Content: "invalid"})
 			if cmd := m.saveClientSetting(); m.busy || m.failure == "" {
 				t.Fatalf("invalid timeout not stopped in the form: %v", cmd != nil)
 			}
-			if m.inputFocus != string(preferences.SubscriptionTimeout) || m.clientSetting.inputs[0].Value() != "Agent/1" {
+			if m.inputFocus != string(prefs.SubscriptionTimeout) || m.clientSetting.inputs[0].Value() != "Agent/1" {
 				t.Fatal("invalid timeout lost focus or sibling value")
 			}
-			m, _ = click(m, findTarget(t, m, string(preferences.SubscriptionTimeout)+".clear"))
+			m, _ = click(m, findTarget(t, m, string(prefs.SubscriptionTimeout)+".clear"))
 			m, _ = update(m, tea.PasteMsg{Content: "80"})
 			cmd := m.saveClientSetting()
 			if cmd == nil || !m.busy {
 				t.Fatal("valid timeout did not queue a save")
 			}
 			m, _ = update(m, cmd())
-			if m.form != "" || m.focus != settingspage.AdvancedID || m.snapshot.ClientSettings.TimeoutSeconds() != 80 ||
+			if m.form != "" || m.focus != settings.AdvancedID || m.snapshot.ClientSettings.TimeoutSeconds() != 80 ||
 				b.snapshot.ClientSettings.TimeoutSeconds() != 80 || b.snapshot.ClientSettings.SubscriptionUserAgent != "Agent/1" {
 				t.Fatalf("save did not return to its control with committed data: form=%q focus=%q timeout=%d backend=%d ua=%q", m.form, m.focus, m.snapshot.ClientSettings.TimeoutSeconds(), b.snapshot.ClientSettings.TimeoutSeconds(), b.snapshot.ClientSettings.SubscriptionUserAgent)
 			}
@@ -152,7 +152,7 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 			if m.snapshot.ClientSettings.TimeoutSeconds() != 45 || m.snapshot.ClientSettings.SubscriptionTimeoutSeconds != 0 {
 				t.Fatal("clear-and-save did not reset the default timeout")
 			}
-			testTimeout := settingspage.DelayID
+			testTimeout := settings.DelayID
 			openAdvanced(testTimeout)
 			if m.form != clientPreferenceForm || m.clientSetting.inputs[3].Placeholder != "5" || m.clientSetting.inputs[3].Value() != "" {
 				t.Fatal("unexpected manual timeout default")
@@ -163,7 +163,7 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 			}
 			m.clientSetting.inputs[3].SetValue("12")
 			m, _ = update(m, m.saveClientSetting()())
-			if m.focus != settingspage.AdvancedID || m.snapshot.ClientSettings.DelayTimeoutSeconds() != 12 || m.snapshot.ClientSettings.TimeoutSeconds() != 45 {
+			if m.focus != settings.AdvancedID || m.snapshot.ClientSettings.DelayTimeoutSeconds() != 12 || m.snapshot.ClientSettings.TimeoutSeconds() != 45 {
 				t.Fatal("manual timeout affected subscription settings")
 			}
 			openAdvanced(testTimeout)
@@ -172,11 +172,11 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 			if m.snapshot.ClientSettings.DelayTimeoutSeconds() != 5 {
 				t.Fatal("failed to restore default timeout")
 			}
-			delay := settingspage.DelayID
+			delay := settings.DelayID
 			openAdvanced(delay)
 			m.clientSetting.inputs[2].SetValue("https://example.invalid/test")
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.form != "" || m.focus != settingspage.AdvancedID || m.snapshot.ClientSettings.DelayURL() != controller.DefaultProxyDelayURL {
+			if m.form != "" || m.focus != settings.AdvancedID || m.snapshot.ClientSettings.DelayURL() != controller.DefaultProxyDelayURL {
 				t.Fatal("Cancel lost the opener or wrote the draft")
 			}
 
@@ -250,7 +250,7 @@ func TestClientSettingFocusAndResize(t *testing.T) {
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.form != "" || m.focus != settingspage.AdvancedID || m.snapshot.ClientSettings != (preferences.ClientSettings{}) {
+			if m.form != "" || m.focus != settings.AdvancedID || m.snapshot.ClientSettings != (prefs.ClientSettings{}) {
 				t.Fatal("cancel failed to restore the row")
 			}
 		}
@@ -258,7 +258,7 @@ func TestClientSettingFocusAndResize(t *testing.T) {
 }
 
 func TestPreferenceHelpUsesEditingFocus(t *testing.T) {
-	for _, id := range []string{settingspage.SubscriptionsID, settingspage.DelayID, "editor.configure"} {
+	for _, id := range []string{settings.SubscriptionsID, settings.DelayID, "editor.configure"} {
 		t.Run(id, func(t *testing.T) {
 			m := settingsTooltipModel()
 			if _, ok := clientSettings[id]; ok {
@@ -305,7 +305,7 @@ func TestPreferenceRulesAndErrorsStayWithFields(t *testing.T) {
 			m.locale = i18n.New(lang)
 			m.openClientSetting(id)
 			maximum, fallback := 300, 45
-			if id == settingspage.DelayID {
+			if id == settings.DelayID {
 				maximum, fallback = 60, 5
 			}
 			rule := m.tr("settings.app.timeoutRange", maximum, fallback)

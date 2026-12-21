@@ -6,16 +6,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestIncrementalFocusMarkerUsesThemeFocusColor(t *testing.T) {
 	for _, palette := range []struct{ name, focus string }{
-		{preferences.ThemeDark, theme.Focus},
-		{preferences.ThemeLight, theme.MistAmber},
+		{prefs.ThemeDark, theme.Focus},
+		{prefs.ThemeLight, theme.MistAmber},
 	} {
 		for _, category := range []string{"rules", "proxies", "groups"} {
 			t.Run(palette.name+"/"+category, func(t *testing.T) {
@@ -23,19 +24,19 @@ func TestIncrementalFocusMarkerUsesThemeFocusColor(t *testing.T) {
 				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 				m = openWorkspaceEditorFromCard(t, m, category)
-				first := findTarget(t, m, customizationAction(0))
+				first := findTarget(t, m, overrides.RowID(0))
 				m, _ = click(m, first)
 				m, _ = update(m, tea.MouseMotionMsg{})
-				count := findTarget(t, m, customList)
+				count := findTarget(t, m, overrides.ListID)
 				screen := themeViewCells(m)
-				if screen.CellAt(first.X, first.Y).Content == components.IconFocus || screen.CellAt(count.X, count.Y).Content == components.IconFocus {
+				if screen.CellAt(first.X, first.Y).Content == widget.IconFocus || screen.CellAt(count.X, count.Y).Content == widget.IconFocus {
 					t.Fatal("click left a keyboard focus marker on the row or list count")
 				}
 				m, _ = update(m, special(tea.KeyHome))
 				check := func(id string, target layout.Region) {
 					t.Helper()
 					cell := themeViewCells(m).CellAt(target.X, target.Y)
-					if cell.Content != components.IconFocus {
+					if cell.Content != widget.IconFocus {
 						t.Fatalf("%s: missing focus marker; got %q", id, cell.Content)
 					}
 					if m.noColor {
@@ -48,8 +49,8 @@ func TestIncrementalFocusMarkerUsesThemeFocusColor(t *testing.T) {
 				}
 				for _, noColor := range []bool{false, true} {
 					m.noColor = noColor
-					row := findTarget(t, m, customizationAction(0))
-					count := findTarget(t, m, customList)
+					row := findTarget(t, m, overrides.RowID(0))
+					count := findTarget(t, m, overrides.ListID)
 					check("selected row", row)
 					check("list count", count)
 				}

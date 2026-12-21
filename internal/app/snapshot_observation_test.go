@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -217,8 +217,8 @@ func TestSnapshotDiscardsUnverifiedReadsBeforePublication(t *testing.T) {
 					t.Fatal("missing verification error")
 				}
 			}
-			if prefs, _, err := preferences.Read(a.SettingsDir); err != nil || prefs.HasRun {
-				t.Fatalf("recorded unverified first run: hasRun=%v err=%v", prefs.HasRun, err)
+			if saved, _, err := prefs.Read(a.SettingsDir); err != nil || saved.HasRun {
+				t.Fatalf("recorded unverified first run: hasRun=%v err=%v", saved.HasRun, err)
 			}
 		})
 	}
@@ -337,7 +337,7 @@ func TestSnapshotReadsSharedBypassAfterProbe(t *testing.T) {
 	svc.active = true
 	other := t.TempDir()
 	a.ProbeProxy = func(ctx context.Context, port int) error {
-		return preferences.Edit(ctx, other, a.SettingsDir, func(p *preferences.Values) error {
+		return prefs.Edit(ctx, other, a.SettingsDir, func(p *prefs.Values) error {
 			p.TerminalBypass, p.SystemBypass = "terminal.test", "system.test"
 			return nil
 		})
@@ -354,7 +354,7 @@ func TestSnapshotUsesCurrentTerminalPreferencesAfterRead(t *testing.T) {
 	// Another instance can share the settings directory but own a separate lock.
 	other := t.TempDir()
 	s, err := interleaveControllerRead(t, a, "/proxies", a.Snapshot, func(ctx context.Context) {
-		if err := preferences.Edit(ctx, other, a.SettingsDir, func(p *preferences.Values) error {
+		if err := prefs.Edit(ctx, other, a.SettingsDir, func(p *prefs.Values) error {
 			p.TerminalDefault, p.TerminalBypass = true, "new.test"
 			return nil
 		}); err != nil {

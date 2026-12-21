@@ -47,13 +47,13 @@ func TestCoreCardMouseOnlyActivatesTheServiceButton(t *testing.T) {
 				for _, field := range fields {
 					found := false
 					for y, row := range strings.Split(m.screen, "\n") {
-						body := ansi.Strip(ansi.Cut(row, g.x, g.x+g.width))
+						body := ansi.Strip(ansi.Cut(row, g.X, g.X+g.Width))
 						prefix, _, ok := strings.Cut(body, field)
 						if !ok {
 							continue
 						}
 						found = true
-						m, _ = update(m, tea.MouseClickMsg{X: g.x + ansi.StringWidth(prefix), Y: y, Button: tea.MouseLeft})
+						m, _ = update(m, tea.MouseClickMsg{X: g.X + ansi.StringWidth(prefix), Y: y, Button: tea.MouseLeft})
 						if m.busy || calls != 0 || b.reads != 0 {
 							t.Fatalf("clicking read-only %q issued a service operation", field)
 						}

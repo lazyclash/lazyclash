@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
@@ -154,7 +154,7 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 		return nil, err
 	}
 	if !maps.Equal(copied, inherited) {
-		return nil, diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
+		return nil, diag.New("diagnostic.geo.changed", "GEO data changed during validation")
 	}
 	// A corrupt unused database must not block MATCH-only profiles. Let -t
 	// reacquire a corrupt inherited MMDB only when the candidate needs it.
@@ -260,7 +260,7 @@ func prepareValidationLinks(live, dir string) error {
 }
 
 func invalidValidationLink() error {
-	return diagnostic.New("diagnostic.geo.assetLink", "a runtime asset link cannot be resolved inside the isolated validation directory")
+	return diag.New("diagnostic.geo.assetLink", "a runtime asset link cannot be resolved inside the isolated validation directory")
 }
 
 func hashGeoFiles(ctx context.Context, data string) (map[string]string, error) {
@@ -295,14 +295,14 @@ func inspectGeoFiles(ctx context.Context, data string, verify bool) (map[string]
 
 var errInvalidGeoDAT = errors.New("invalid GEO database entries")
 
-var errInvalidGeoMMDB = diagnostic.New("diagnostic.geo.mmdb", "invalid or oversized GEO MaxMind database")
+var errInvalidGeoMMDB = diag.New("diagnostic.geo.mmdb", "invalid or oversized GEO MaxMind database")
 
 // GEO files are direct children of a directory anchored by the private
 // installation or stage parent. Reject the final symlink at open time.
 func inspectGeoFile(ctx context.Context, dir, name string, verify bool) (string, error) {
 	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
-		return "", diagnostic.New("diagnostic.geo.file", "GEO assets must be regular files without links")
+		return "", diag.New("diagnostic.geo.file", "GEO assets must be regular files without links")
 	}
 	defer f.Close()
 	info, err := f.Stat()
@@ -311,7 +311,7 @@ func inspectGeoFile(ctx context.Context, dir, name string, verify bool) (string,
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !info.Mode().IsRegular() || stat.Nlink != 1 {
-		return "", diagnostic.New("diagnostic.geo.file", "GEO assets must be regular files without links")
+		return "", diag.New("diagnostic.geo.file", "GEO assets must be regular files without links")
 	}
 	h := sha256.New()
 	reader := geoContextReader{ctx, f}
@@ -351,7 +351,7 @@ func inspectGeoFile(ctx context.Context, dir, name string, verify bool) (string,
 		return "", err
 	}
 	if !now.ModTime().Equal(info.ModTime()) || now.Size() != info.Size() {
-		return "", diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
+		return "", diag.New("diagnostic.geo.changed", "GEO data changed during validation")
 	}
 	return hex.EncodeToString(h.Sum(nil)), ctx.Err()
 }

@@ -138,7 +138,7 @@ func TestProxySpacingIgnoresFooterAndMemberCount(t *testing.T) {
 				t.Fatalf("157x%d: expected spaced group %d, got %+v", height, gi, hit)
 			}
 		}
-		if m.total > dashboardGeometry(m.dashboardOptions()).height {
+		if m.total > dashboardGeometry(m.dashboardOptions()).Height {
 			t.Fatalf("157x%d: group padding introduced a scrollbar", height)
 		}
 	}

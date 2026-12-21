@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestWorkspaceIncrementalPreviewShowsOnlySavedDocument(t *testing.T) {
@@ -19,7 +20,7 @@ func TestWorkspaceIncrementalPreviewShowsOnlySavedDocument(t *testing.T) {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
 		m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 		for i, kind := range []string{"rules", "proxies", "groups"} {
-			id := customizationAction(i + 2)
+			id := overrides.RowID(i + 2)
 			focusCustomizationByTab(t, &m, id)
 			m, _ = update(m, special(tea.KeyEnter))
 			c := &m.profileDialogs.customization
@@ -78,7 +79,7 @@ func TestWorkspaceNarrowKeyboardSelectsButDoesNotOpenUntilEnter(t *testing.T) {
 	for range 4 {
 		m, _ = update(m, special(tea.KeyDown))
 	}
-	groups := customizationAction(4)
+	groups := overrides.RowID(4)
 	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != groups {
 		t.Fatal("arrow navigation should select and scroll without opening a detail")
 	}
@@ -103,10 +104,10 @@ func TestWorkspaceIncrementalSaveRefreshesRawYAMLAndRetainsScroll(t *testing.T) 
 	old := "# saved rule file\n" + strings.Repeat("# retained\n", 60) + "append: []\n"
 	b.saved.Documents.Rules = old
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-	m, _ = click(m, findTarget(t, m, customizationAction(2)))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(2)))
 	m, _ = click(m, findTarget(t, m, customDocument))
 	m, _ = update(m, special(tea.KeyPgDown))
-	before := m.profileDialogs.customization.inline.view.YOffset()
+	before := m.profileDialogs.customization.inline.Viewport.YOffset()
 	if before <= 0 {
 		t.Fatal("fixture has no document scroll")
 	}
@@ -121,9 +122,9 @@ func TestWorkspaceIncrementalSaveRefreshesRawYAMLAndRetainsScroll(t *testing.T) 
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
 	if c.Page.Name != "delta-rules" || c.Page.Focus != customIncrementalEdit || b.saveCount != 1 ||
-		c.SavedIncrementalYAML() != edited || c.inline.view.YOffset() != before ||
+		c.SavedIncrementalYAML() != edited || c.inline.Viewport.YOffset() != before ||
 		!strings.Contains(ansi.Strip(m.View().Content), "# saved updated") {
-		t.Fatalf("saved bytes, returned focus or scroll lost: page=%+v saves=%d scroll=%d want=%d", c.Page, b.saveCount, c.inline.view.YOffset(), before)
+		t.Fatalf("saved bytes, returned focus or scroll lost: page=%+v saves=%d scroll=%d want=%d", c.Page, b.saveCount, c.inline.Viewport.YOffset(), before)
 	}
 }
 

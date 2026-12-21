@@ -11,8 +11,12 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -55,32 +59,32 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					return m.renderTUNConfirmation("")
 				}},
 				{"ports", "ports.back", "ports.apply", func(m *Model) (string, []layout.Region) {
-					m.ports = newPortsState()
-					m.ports.open, m.ports.step, m.ports.focus = true, "review", "ports.apply"
-					return m.renderPorts("")
+					m.network = network.New()
+					m.network.Open, m.network.Step, m.network.Focus = true, "review", "ports.apply"
+					return m.renderNetwork("")
 				}},
 				{"wizard", "done", "retry", func(m *Model) (string, []layout.Region) {
 					m.openManagementWizard(false)
 					m.abortLookup()
 					m.busy, m.job = false, ""
-					m.wizard.step, m.wizard.focus, m.wizard.err = stepResult, "retry", "Archive unavailable"
-					m.wizard.failedStage = "extract"
+					m.wizard.Step, m.wizard.Focus, m.wizard.Problem = core.Result, "retry", "Archive unavailable"
+					m.wizard.FailedStage = "extract"
 					return m.renderWizard("")
 				}},
 				{"inline-install", "setup.done", "setup.retry", func(m *Model) (string, []layout.Region) {
 					m.focus = "setup.retry"
 					d := inlineInstallDocument{model: m, width: 120}
-					d.buttons(wizardButton{"done", m.tr("wizard.overview")}, wizardButton{"retry", m.tr("wizard.retry")})
+					d.buttons(modal.Action{ID: "done", Label: m.tr("wizard.overview")}, modal.Action{ID: "retry", Label: m.tr("wizard.retry")})
 					return strings.Join(d.Lines, "\n"), d.Targets
 				}},
 				{"notification", "notification.details.1", "notification.close.1", func(m *Model) (string, []layout.Region) {
-					item := Notification{ID: 1, Kind: "done", Message: "Saved", Details: "Saved to the local profile library."}
+					item := notice.Item{ID: 1, Kind: "done", Message: "Saved", Details: "Saved to the local profile library."}
 					o := dashboardOptions{Locale: m.locale, PlainButtons: m.noColor, Focus: "notification.close.1"}
-					card := notificationCard(item, o, 54, 1, true)
+					card := notice.Card(item, o.noticeView(), 54, 1, true)
 					return card.Content, card.Targets
 				}},
 				{"core-install", "setup.done", "setup.job-route", func(m *Model) (string, []layout.Region) {
-					m.wizard.step, m.wizard.err, m.focus = stepResult, "Interrupted", "setup.job-route"
+					m.wizard.Step, m.wizard.Problem, m.focus = core.Result, "Interrupted", "setup.job-route"
 					return m.inlineInstallBody(120)
 				}},
 			} {
@@ -170,7 +174,7 @@ func TestSettingsButtonIgnoresSwitchGlyphsAndKeepsRowAndFocus(t *testing.T) {
 	m.locale, m.noColor, m.colorProfile = i18n.New(i18n.Chinese), false, colorprofile.TrueColor
 	m.switchGlyphs = switchGlyphs{left: true, right: true}
 	m.page, m.focus, m.width, m.height = "settings", "network", 120, 32
-	m.settings.Tab = settingspage.Resources
+	m.settings.Tab = settings.Resources
 	m.layout()
 	hit := findTarget(t, m, "restart")
 	check := func(background string) {

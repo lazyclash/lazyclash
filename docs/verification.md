@@ -155,7 +155,7 @@ Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu �
 客户端手动升级可在不发布软件包的情况下验证。下列测试用本地归档检查校验失败、版本不符、取消、替换后回滚和弹窗确认。Linux 验证脚本还会用独立的临时 HOME 启动测试程序，覆盖真实运行文件的原子替换、旧进程拒绝再次发布、npm 和 Homebrew 路径识别及未知位置的保护。
 
 ```sh
-./scripts/project-go test ./internal/clientrelease ./internal/cli ./internal/tui ./internal/shellintegration \
+./scripts/project-go test ./internal/selfupdate ./internal/cli ./internal/tui ./internal/proxy/shellproxy \
   -run 'Test(ClientReplacement|LinuxClientImage|InstallationSource|ClientUpgrade|ClientPackage|AboutClientUpdate|StablePackageEntry|MissingClientPath)' -count=1
 ```
 

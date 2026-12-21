@@ -1,10 +1,10 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
@@ -12,21 +12,21 @@ func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	width := min(60, m.width)
-	inner := width - 2*components.DialogPadding
+	inner := width - 2*widget.DialogPadding
 	e := &m.websiteEditor
 	title := m.tr("websiteEditor.add")
 	if e.original.URL != "" {
 		title = m.tr("websiteEditor.edit")
 	}
 	form := modalTextForm{
-		title: modalFormTitle(title, inner),
+		title: modal.Title(title, inner),
 		fields: []modalTextField{
 			m.newModalTextField("websiteEditor.address", &e.address, m.tr("websiteEditor.address"), m.tr("websiteEditor.format"), m.tr("websiteEditor.addressHelp"), inner),
 			m.newModalTextField("websiteEditor.name", &e.name, m.tr("websiteEditor.name"), m.tr("websiteEditor.hostname"), "", inner),
 		},
-		footer: m.profileFooter(inner,
-			profilepage.Button{ID: "websiteEditor.cancel", Label: m.tr("websiteEditor.cancel")},
-			profilepage.Button{ID: "websiteEditor.save", Label: m.tr("websiteEditor.save"), Primary: true},
+		footer: widget.FooterButtons(inner,
+			m.dialogAction("websiteEditor.cancel", m.tr("websiteEditor.cancel"), widget.ButtonSecondary),
+			m.dialogAction("websiteEditor.save", m.tr("websiteEditor.save"), widget.ButtonPrimary),
 		),
 		invalid: e.invalid, message: e.err, messageColor: theme.Error,
 	}

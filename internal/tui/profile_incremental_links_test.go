@@ -14,7 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 // Synthetic inputs only: nothing in these tests connects to the node.
@@ -128,9 +128,9 @@ func TestNodeShareLinkMihomoIntegration(t *testing.T) {
 		{"anytls", "anytls://fixture-pass@node.example.invalid:443?fp=chrome#AnyTLS"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
-			workspace := profilepage.NewOverrideWorkspace(nil, "proxies", "")
+			workspace := overrides.NewWorkspace(nil, "proxies", "")
 			workspace.Draft.Token = "loaded"
-			addition, err := workspace.PrepareAddition(profilepage.NewOverrideForm(), tc.link, false)
+			addition, err := workspace.PrepareAddition(overrides.NewForm(), tc.link, false)
 			if err != nil {
 				t.Fatal(err)
 			}

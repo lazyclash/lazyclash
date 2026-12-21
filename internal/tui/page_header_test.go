@@ -14,10 +14,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type headerProviderBackend struct{ *fakeBackend }
@@ -79,15 +79,15 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 					}
 					g := dashboardGeometry(m.dashboardOptions())
 					lines := strings.Split(m.screen, "\n")
-					if strings.Contains(ansi.Strip(strings.Join(lines[:g.y], "\n")), "Mihomo ·") {
+					if strings.Contains(ansi.Strip(strings.Join(lines[:g.Y], "\n")), "Mihomo ·") {
 						t.Fatal("page retained the repeated core summary")
 					}
-					if size[0] >= 30 && !strings.Contains(ansi.Strip(lines[g.headerY]), pageTitle(page)) {
+					if size[0] >= 30 && !strings.Contains(ansi.Strip(lines[g.HeaderY]), pageTitle(page)) {
 						t.Fatal("header actions overwrote the page title")
 					}
 					for _, id := range actions {
 						target := findTarget(t, m, id)
-						if target.H != 1 || target.Y >= g.headerHeight {
+						if target.H != 1 || target.Y >= g.HeaderHeight {
 							t.Fatalf("%s must occupy a single header action row: %+v", id, target)
 						}
 						painted := ansi.Strip(ansi.Cut(lines[target.Y], target.X, target.X+target.W))
@@ -122,14 +122,14 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 
 func TestProviderCollectionHeaderButtonsIncludeCollectionIcon(t *testing.T) {
 	for _, page := range []string{"proxies", "rules"} {
-		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
-			t.Run(page+fmt.Sprintf("/%v", icons == components.NerdIcons), func(t *testing.T) {
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
+			t.Run(page+fmt.Sprintf("/%v", icons == widget.NerdIcons), func(t *testing.T) {
 				m := headerModel(page, 160, 45)
-				m.iconOverride = map[bool]string{false: preferences.IconsBasic, true: preferences.IconsNerd}[icons == components.NerdIcons]
+				m.iconOverride = map[bool]string{false: prefs.IconsBasic, true: prefs.IconsNerd}[icons == widget.NerdIcons]
 				m.layout()
 				hit := findTarget(t, m, page+".providers")
 				line := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[hit.Y], hit.X, hit.X+hit.W))
-				want := icons.Glyph(components.IconCollection)
+				want := icons.Glyph(widget.IconCollection)
 				if !strings.Contains(line, want+" "+m.tr("providers.title."+page)) {
 					t.Fatalf("provider collection header omitted %q: %q", want, line)
 				}
@@ -140,24 +140,24 @@ func TestProviderCollectionHeaderButtonsIncludeCollectionIcon(t *testing.T) {
 
 func TestPageHeaderSpacingAndBoundsStayConsistentAcrossPages(t *testing.T) {
 	for _, size := range [][2]int{{30, 12}, {60, 20}, {80, 24}, {120, 18}, {120, 32}, {160, 45}, {216, 55}} {
-		for _, page := range navPages() {
+		for _, page := range prefs.StartPages() {
 			t.Run(fmt.Sprintf("%s/%dx%d", page, size[0], size[1]), func(t *testing.T) {
 				m := headerModel(page, size[0], size[1])
 				g := dashboardGeometry(m.dashboardOptions())
 				lines := strings.Split(m.screen, "\n")
 				right := size[0]
-				if strings.Contains(ansi.Strip(strings.Join(lines[:g.headerHeight+1], "\n")), "▔") {
+				if strings.Contains(ansi.Strip(strings.Join(lines[:g.HeaderHeight+1], "\n")), "▔") {
 					t.Fatal("header retained a horizontal divider")
 				}
-				bodyStart := g.y - m.dashboardOptions().BodyTopRows
+				bodyStart := g.Y - m.dashboardOptions().BodyTopRows
 				gap := 0
 				if size[1] < 24 {
 					gap = 1
 				}
-				if bodyStart != g.headerHeight+gap {
+				if bodyStart != g.HeaderHeight+gap {
 					t.Fatal("body has incorrect spacing below the header")
 				}
-				for y := 0; y < g.headerHeight; y++ {
+				for y := 0; y < g.HeaderHeight; y++ {
 					if padding := ansi.Cut(lines[y], right-1, right); !strings.Contains(padding, theme.Render(" ", theme.Foreground, theme.Background, false)) {
 						t.Fatalf("header background does not reach the right edge: %q", padding)
 					}
@@ -166,7 +166,7 @@ func TestPageHeaderSpacingAndBoundsStayConsistentAcrossPages(t *testing.T) {
 					if !action.enabled {
 						continue
 					}
-					if hit := findTarget(t, m, action.id); hit.X+hit.W > g.headerX+g.headerWidth {
+					if hit := findTarget(t, m, action.id); hit.X+hit.W > g.HeaderX+g.HeaderWidth {
 						t.Fatalf("header action exceeds the shared right edge: %+v", hit)
 					}
 				}
@@ -321,7 +321,7 @@ func TestPageCountsRequireAvailableObservations(t *testing.T) {
 
 func headerText(m Model) string {
 	g := dashboardGeometry(m.dashboardOptions())
-	return ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.headerHeight], "\n"))
+	return ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.HeaderHeight], "\n"))
 }
 
 func TestNarrowOverviewShowsFirstInstallStatusOnce(t *testing.T) {
@@ -387,7 +387,7 @@ func TestRulesReadyHeaderOmitsRefreshAndFailureOffersRetry(t *testing.T) {
 	m.rules.Snapshot = app.RuleSnapshot{State: "unavailable", Error: "fixture unavailable"}
 	m.layout()
 	target := findTarget(t, m, "rules.retry")
-	if target.Y < dashboardGeometry(m.dashboardOptions()).y {
+	if target.Y < dashboardGeometry(m.dashboardOptions()).Y {
 		t.Fatal("failed rules placed retry in the permanent header")
 	}
 }

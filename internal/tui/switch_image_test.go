@@ -11,9 +11,9 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSwitchGraphicsWithoutGlyphs(t *testing.T) {
@@ -34,7 +34,7 @@ func TestSwitchGraphicsWithoutGlyphs(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			directionCleanup(t, &m)
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
-			m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settingspage.Network, id, 160, 45
+			m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, id, 160, 45
 			m.snapshot.CoreSettings.IPv6 = "on"
 			m.layout()
 			hit := findTarget(t, m, id)
@@ -47,7 +47,7 @@ func TestSwitchGraphicsWithoutGlyphs(t *testing.T) {
 			}
 			check := func(pos float64, hovered bool) {
 				t.Helper()
-				want := (components.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, false, hovered)
+				want := (widget.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, false, hovered)
 				want.X, want.Y = hit.X+hit.W-4, hit.Y
 				for _, img := range m.View().Images {
 					if img == want {
@@ -92,7 +92,7 @@ func TestSwitchGraphicsWithoutGlyphs(t *testing.T) {
 
 func TestSwitchImageCapabilitiesAndClipping(t *testing.T) {
 	pos := .375
-	face := (components.Switch{}).View(components.SwitchOptions{Capsule: true, Position: &pos})
+	face := (widget.Switch{}).View(widget.SwitchOptions{Capsule: true, Position: &pos})
 	makeModel := func() Model {
 		m := Model{width: 20, height: 4, colorProfile: colorprofile.ANSI256}
 		m, _ = update(m, tea.EnvMsg{"TERM=xterm-256color"})

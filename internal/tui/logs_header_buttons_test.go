@@ -19,7 +19,7 @@ func TestLogsHeaderButtonsStayOnOneRow(t *testing.T) {
 	for _, id := range []string{"logs.clear", "logs.follow"} {
 		hit := findTarget(t, m, id)
 		g := dashboardGeometry(m.dashboardOptions())
-		if hit.Y != g.headerY || hit.H != 1 || hit.InputWidth != 0 {
+		if hit.Y != g.HeaderY || hit.H != 1 || hit.InputWidth != 0 {
 			t.Fatalf("%s must be a button on one row: %+v", id, hit)
 		}
 		stops := 0

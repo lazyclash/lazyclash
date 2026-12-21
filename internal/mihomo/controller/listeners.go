@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -42,7 +42,7 @@ func (c Client) ConfirmListeners(ctx context.Context, opts mihomo.ListenerOption
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+		return diag.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 	}
 	expected := listenerFields(opts, mixedPort, access)
 	for _, key := range slices.Sorted(maps.Keys(expected)) {
@@ -51,7 +51,7 @@ func (c Client) ConfirmListeners(ctx context.Context, opts mihomo.ListenerOption
 		case int:
 			var port *int
 			if json.Unmarshal(raw, &port) != nil || port == nil || *port != want {
-				return diagnostic.New("diagnostic.settings.portUnconfirmed", "Mihomo did not confirm %s = %d", key, want)
+				return diag.New("diagnostic.settings.portUnconfirmed", "Mihomo did not confirm %s = %d", key, want)
 			}
 		case []string:
 			var got reportedPrefixes
@@ -73,5 +73,5 @@ func (c Client) ConfirmListeners(ctx context.Context, opts mihomo.ListenerOption
 }
 
 func listenerUnconfirmed(key string) error {
-	return diagnostic.New("diagnostic.settings.listenerUnconfirmed", "Mihomo did not confirm listener setting %s", key)
+	return diag.New("diagnostic.settings.listenerUnconfirmed", "Mihomo did not confirm listener setting %s", key)
 }

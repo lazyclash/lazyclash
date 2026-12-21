@@ -9,16 +9,18 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func acceptPathMatches(t *testing.T, m Model) Model {
 	t.Helper()
-	if !m.paths.loading {
+	if !m.paths.Loading {
 		t.Fatal("editing a local path did not schedule completion")
 	}
-	result := readPathMatches(m.paths.query)
-	result.generation = m.paths.generation
+	result := profiles.ReadPathMatches(m.paths.Query)
+	result.Generation = m.paths.Generation
 	m, _ = update(m, result)
 	return m
 }
@@ -80,11 +82,11 @@ func TestImportCompletionUsesSelectedMatchAndRejectsClosedResults(t *testing.T) 
 	if m.input.Value() != filepath.Join(dir, "config no suffix") {
 		t.Fatal("Tab did not use the selected file")
 	}
-	late := readPathMatches(m.paths.query)
-	late.generation = m.paths.generation
+	late := profiles.ReadPathMatches(m.paths.Query)
+	late.Generation = m.paths.Generation
 	m, _ = update(m, special(tea.KeyEsc))
 	m, _ = update(m, late)
-	if m.paths.active || m.form != "" {
+	if m.paths.Active || m.form != "" {
 		t.Fatal("closed import accepted a late directory listing")
 	}
 }

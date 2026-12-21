@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 // ProxyDelaySource ties a proxy directory to the process and configuration that
@@ -18,7 +18,7 @@ type ProxyDelaySource struct {
 type ProxyDelayKey struct {
 	Source                ProxyDelaySource
 	Name, Provider, Route string
-	preferences.DelaySettings
+	prefs.DelaySettings
 }
 
 type ProxyDelayTarget struct {

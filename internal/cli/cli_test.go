@@ -9,7 +9,7 @@ import (
 )
 
 func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
-	root := New()
+	root := testCommand()
 	public := func(command *cobra.Command) []string {
 		var names []string
 		for _, child := range command.Commands() {
@@ -42,7 +42,7 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 		{"core", "install", "--remember-download-settings"}, {"--home", "/example", "status"},
 		{"core", "start", "--service-name", "lazyclash-test"}, {"core", "upgrade"}, {"core", "upgrade", "--check", "--yes"},
 	} {
-		cmd := New(args...)
+		cmd := testCommand(args...)
 		cmd.SetArgs(args)
 		cmd.SetIn(strings.NewReader("yes\n"))
 		var out bytes.Buffer
@@ -52,11 +52,15 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{{"core"}, {"help", "core", "start"}, {"completion"}, {"help"}, {"--version"}} {
-		cmd := New(args...)
+		cmd := testCommand(args...)
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		if err := cmd.Execute(); err != nil || out.Len() == 0 {
 			t.Errorf("%q: output=%q err=%v", args, out.String(), err)
 		}
 	}
+}
+
+func testCommand(args ...string) *cobra.Command {
+	return newCommand("", "", args)
 }

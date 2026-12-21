@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -121,7 +122,7 @@ func (page *Page) place(card Card, x, width, height int) {
 		return
 	}
 	page.Sections = append(page.Sections, layout.Region{ID: card.id, X: x, Y: len(page.Lines), W: width, H: height})
-	layout.ExtendHighlights(card.Lines, card.rows, theme.Panel)
+	widget.ExtendHighlights(card.Lines, card.rows, theme.Panel)
 	for _, hit := range card.Targets {
 		hit.X += x
 		hit.Y += len(page.Lines)

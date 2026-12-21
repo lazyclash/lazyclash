@@ -11,8 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func searchFieldModel(t *testing.T, page string, width, height int) (Model, string) {
@@ -38,7 +38,7 @@ func searchFieldModel(t *testing.T, page string, width, height int) (Model, stri
 func pageSearchInput(m *Model) *textinput.Model {
 	switch m.page {
 	case "connections":
-		return &m.connections.search
+		return &m.connections.Search
 	case "rules":
 		return &m.rules.Search
 	case "logs":
@@ -225,7 +225,7 @@ func TestSearchFieldFixedControlsAlignWithFrame(t *testing.T) {
 						t.Fatalf("table sort should be below search and compact sort above: field=%+v control=%+v", field, control)
 					}
 				} else if page == "logs" {
-					if field.InputWidth != components.InputTextWidth(field.W, components.MatchControlsWidth, true) {
+					if field.InputWidth != widget.InputTextWidth(field.W, widget.MatchControlsWidth, true) {
 						t.Fatalf("logs input width does not match its search options: %+v", field)
 					}
 					if control.Y == field.Y+1 {

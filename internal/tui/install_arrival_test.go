@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func freshInstall(t *testing.T, width, height int) Model {
@@ -218,7 +219,7 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 			defer m.cancel()
 			for _, stage := range []string{"download", "verify", "geodata"} {
 				p := download.Progress{Stage: stage, Detail: "geoip.metadb", Total: 100, Downloaded: 25}
-				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
+				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
 				check(stage)
 			}
 			s := onboardingDefaultSnapshot()
@@ -238,8 +239,8 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 
 func TestInstallArrivalFallsBackForLongDiagnostic(t *testing.T) {
 	m := arrivalAt(freshInstall(t, 120, 32), arrivalRise)
-	m.wizard.err = strings.Repeat("Long diagnostic. ", 60)
-	m.wizard.failedKind = "prepare"
+	m.wizard.Problem = strings.Repeat("Long diagnostic. ", 60)
+	m.wizard.FailedKind = "prepare"
 	m.layout()
 	card := m.inlineInstallCard(m.navigationOptions(), m.width)
 	if card.panel.W != m.width || !m.targetVisible("setup.resolve") {
@@ -277,7 +278,7 @@ func TestInstallArrivalSkipDoesNotActivate(t *testing.T) {
 			}
 			m, _ = update(m, arrivalTick{start: start, now: start.Add(time.Second)})
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
-			if m.arrival.phase != arrivalCard || m.arrivalScreen() != m.screen || m.busy || m.wizard.installRequested || m.focus != "setup.install" || !m.targetVisible("setup.install") {
+			if m.arrival.phase != arrivalCard || m.arrivalScreen() != m.screen || m.busy || m.wizard.InstallRequested || m.focus != "setup.install" || !m.targetVisible("setup.install") {
 				t.Fatalf("skip leaked into install: phase=%d focus=%s job=%s", m.arrival.phase, m.focus, m.job)
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -304,21 +305,21 @@ func TestInstallArrivalNarrowTogglesAndGeoData(t *testing.T) {
 		if m.scene.simple || !m.targetVisible(installCat) {
 			t.Fatalf("M did not restore artwork at %v", size)
 		}
-		m.wizard.plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
+		m.wizard.Plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
 		_ = m.runCoreInstall()
 		defer m.cancel()
 		progress := func(stage string) {
 			p := download.Progress{Stage: stage, Detail: "geoip.metadb", Downloaded: 20, Total: 100}
-			m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
+			m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
 		}
 		progress("verify")
 		cat, sky := findTarget(t, m, installCat), findTarget(t, m, installSky)
 		m, _ = update(m, key("D"))
-		if !m.wizard.details || m.targetVisible("nav.overview") {
+		if !m.wizard.Details || m.targetVisible("nav.overview") {
 			t.Fatal("file details changed navigation")
 		}
 		m, _ = update(m, key("D"))
-		if m.wizard.details {
+		if m.wizard.Details {
 			t.Fatal("D did not return to summary")
 		}
 		m.scene.frame = 9
@@ -334,7 +335,7 @@ func TestInstallArrivalHandoff(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			m := freshInstall(t, 120, 32)
 			m = arrivalAt(m, time.Second)
-			m.wizard.step, m.focus = stepInstalling, "content"
+			m.wizard.Step, m.focus = core.Installing, "content"
 			s := onboardingDefaultSnapshot()
 			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s, result: app.InstallResult{InstalledVersion: s.Version}})
 			if !m.dashboardOptions().installOnly || m.focus != "setup.import" || m.arrival.phase != arrivalCard {
@@ -443,7 +444,7 @@ func TestInstallArrivalOnlyPlaysFullIntroOnce(t *testing.T) {
 	if m.arrival.phase != arrivalCard || !m.dashboardOptions().installOnly || !m.targetVisible("setup.install") || m.targetVisible("nav.overview") {
 		t.Fatal("reopening exposed navigation before the user chose a next step")
 	}
-	m.wizard.step, m.focus = stepInstalling, "content"
+	m.wizard.Step, m.focus = core.Installing, "content"
 	s := onboardingDefaultSnapshot()
 	m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s, result: app.InstallResult{InstalledVersion: s.Version}})
 	if m.arrival.phase != arrivalCard || m.focus != "setup.import" {
@@ -468,7 +469,7 @@ func TestInstallArrivalReturningSkipDoesNotInstall(t *testing.T) {
 		t.Fatal("expected the short opening")
 	}
 	m, _ = click(m, findTarget(t, m, "setup.install"))
-	if m.arrival.phase != arrivalCard || m.busy || m.wizard.installRequested || m.targetVisible("nav.overview") {
+	if m.arrival.phase != arrivalCard || m.busy || m.wizard.InstallRequested || m.targetVisible("nav.overview") {
 		t.Fatal("click while the card was moving should only skip the animation")
 	}
 	m, _ = update(m, special(tea.KeyEscape))

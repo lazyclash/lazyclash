@@ -7,9 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Proxy cards and tooltips use the current frame's hit regions for hover.
@@ -26,8 +28,8 @@ func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	}
 	previous, previousTip, previousNotice := m.hover, m.tooltip.open, m.notification.pointerID
 	m.mouse(event)
-	if m.notification.panel.open {
-		m.hover = m.notification.panel.actionAtPointer()
+	if m.notification.Panel.Open {
+		m.hover = m.notification.Panel.ActionAtPointer()
 	}
 	cmd := m.tooltip.motion(m.hover, image.Pt(event.X, event.Y))
 	if m.hover != previous || m.tooltip.open != previousTip || m.notification.pointerID != previousNotice {
@@ -47,9 +49,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	}
 	k := event.Mouse()
 	m.notification.pointerID = 0
-	for _, card := range m.notification.overlays {
+	for _, card := range m.notification.Overlays {
 		if layout.Overlap(layout.Region{X: k.X, Y: k.Y, W: 1, H: 1}, card.Bounds) {
-			m.notification.pointerID = card.itemID
+			m.notification.pointerID = card.ItemID
 			break
 		}
 	}
@@ -62,7 +64,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		m.hover = ""
 		return nil
 	}
-	if card := m.notification.cardAt(k.X, k.Y); card != nil && dialogLayer(layer) {
+	if card := m.notification.CardAt(k.X, k.Y); card != nil && dialogLayer(layer) {
 		m.notificationCardMouse(event, card)
 		return nil
 	}
@@ -77,7 +79,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 				if target.ID == m.settings.Number.ID || m.notificationAction(target.ID) {
 					return nil
 				}
-				if settingspage.IsTabID(target.ID) {
+				if settings.IsTabID(target.ID) {
 					tab = target.ID
 				}
 			}
@@ -97,16 +99,16 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		frame := m.providerFrame()
 		cmd := frame.Mouse(event, m.targets)
 		if _, click := event.(tea.MouseClickMsg); click && k.Button == tea.MouseLeft && frame.Hover != "" {
-			m.dialogPointer = components.PointerFocus(frame.Hover)
+			m.dialogPointer = widget.PointerFocus(frame.Hover)
 		}
 		return m.applyProviderFrame(frame, cmd)
 	case layerNotice:
-		m.notificationAction(m.notification.panel.mouse(event))
+		m.notificationAction(m.notification.Panel.Mouse(event))
 		return nil
 	case layerMenu:
 		return m.applyMenuResult(m.menu.Mouse(event))
-	case layerPorts:
-		return m.portsMouse(event)
+	case layerNetwork:
+		return m.networkMouse(event)
 	case layerConnection:
 		return m.connectionDialogMouse(event)
 	case layerForm:
@@ -119,7 +121,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			}
 		}
 	}
-	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.notification.covers(k.X, k.Y) {
+	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.notification.Covers(k.X, k.Y) {
 		return nil
 	}
 	if wheel, ok := event.(tea.MouseWheelMsg); ok && layer == layerForm {
@@ -129,7 +131,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if layer == layerDrawer {
-		if _, clicked := event.(tea.MouseClickMsg); clicked && k.Button == tea.MouseLeft && k.X >= min(sidebarWidth, m.width) {
+		if _, clicked := event.(tea.MouseClickMsg); clicked && k.Button == tea.MouseLeft && k.X >= min(frame.SidebarWidth, m.width) {
 			m.sidebarOpen, m.focus = false, "menu"
 			return nil
 		}
@@ -155,7 +157,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			d = -3
 		}
 		if layer == layerWizard {
-			m.wizard.scroll = max(0, m.wizard.scroll+d)
+			m.wizard.Scroll = max(0, m.wizard.Scroll+d)
 		} else if m.page == "logs" {
 			m.applyLogs(m.logs.Scroll(d, m.logViewport()))
 		} else {
@@ -182,9 +184,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					if handled, cmd := m.clearInputField(r.ID); handled {
 						return cmd
 					}
-					m.dialogPointer = components.PointerFocus(r.ID)
+					m.dialogPointer = widget.PointerFocus(r.ID)
 					if layer == layerWizard {
-						m.wizard.focus = r.ID
+						m.wizard.Focus = r.ID
 						return m.wizardActivate(r.ID)
 					}
 					return m.formClick(r.ID)
@@ -207,12 +209,12 @@ func (m *Model) formWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 			point := layout.Region{X: wheel.X, Y: wheel.Y, W: 1, H: 1}
 			for _, hit := range m.targets {
 				if hit.ID == profileEditorPreview && layout.Overlap(hit, point) {
-					return e.preview.scroll(wheel)
+					return e.preview.Scroll(wheel)
 				}
 			}
 		}
 	case "runtime-config":
-		return m.profileDialogs.runtimeConfig.scroll(wheel)
+		return m.profileDialogs.runtimeConfig.Scroll(wheel)
 	case "website-list":
 		m.websiteListWheel(wheel)
 	default:
@@ -251,8 +253,8 @@ func (m *Model) formClick(id string) tea.Cmd {
 		cmd := m.customizationClick(id)
 		// Rows and their actions can hand focus to the owning list or rail.
 		focus := m.profileDialogs.customization.Page.Focus
-		if focus == customList || focus == incrementalMemberRows || strings.HasPrefix(focus, customizationRailPrefix) {
-			m.dialogPointer = components.PointerFocus(focus)
+		if focus == overrides.ListID || focus == incrementalMemberRows || strings.HasPrefix(focus, customizationRailPrefix) {
+			m.dialogPointer = widget.PointerFocus(focus)
 		}
 		return cmd
 	case "profile-delete":
@@ -277,7 +279,7 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 	if page, ok := strings.CutPrefix(id, "nav."); ok {
 		m.settings.PointerFocus = page == "settings"
 		m.navigate(page)
-		m.pagePointer = components.PointerFocus(m.focus)
+		m.pagePointer = widget.PointerFocus(m.focus)
 		return nil
 	}
 	if id == "logo" {
@@ -289,7 +291,7 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 	if m.notificationAction(id) {
 		return nil
 	}
-	if id == installLanguage {
+	if id == frame.InstallLanguageID {
 		return m.switchInstallLanguage()
 	}
 	if m.sceneClick(id) {
@@ -297,7 +299,7 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 	}
 	if strings.HasPrefix(id, "setup.") {
 		m.focus = id
-		m.pagePointer = components.PointerFocus(id)
+		m.pagePointer = widget.PointerFocus(id)
 		return m.inlineInstallActivate(id)
 	}
 	if !m.pageActionAvailable(id) || hit.PointerOnly && m.revealCardFragment(id) {
@@ -308,14 +310,14 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 		m.openSettingsSections()
 		return nil
 	}
-	if id == settingspage.GeoID && m.busy {
+	if id == settings.GeoID && m.busy {
 		return m.activate(id)
 	}
 	if m.page == "proxies" && (id == "proxies.search" || id == "proxies.search-hint") {
 		return m.focusProxySearch()
 	}
 	m.focus = id
-	m.pagePointer = components.PointerFocus(id)
+	m.pagePointer = widget.PointerFocus(id)
 	m.settings.PointerFocus = m.page == "settings"
 	if m.settings.PointerFocus {
 		m.hover = ""
@@ -328,4 +330,17 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 		return nil
 	}
 	return m.activate(id)
+}
+
+func (m *Model) dragHit(x, y int) layout.Region {
+	point := layout.Region{X: x, Y: y, W: 1, H: 1}
+	if m.notification.Covers(x, y) || layout.Overlap(point, m.tooltip.bounds) {
+		return layout.Region{}
+	}
+	for _, target := range m.targets {
+		if layout.Overlap(point, target) {
+			return target
+		}
+	}
+	return layout.Region{}
 }

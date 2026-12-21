@@ -23,11 +23,11 @@ func TestConnectionsCloseAllReplacesRefreshAndDefaultsToCancel(t *testing.T) {
 	}
 	for _, dismiss := range []tea.KeyPressMsg{special(tea.KeyEnter), special(tea.KeyEscape), key("n")} {
 		m, _ = click(m, findTarget(t, m, "conn.close-all"))
-		if !m.connections.confirming || m.focus != "conn.cancel" || m.busy || calls != 0 {
+		if !m.connections.Confirming || m.focus != "conn.cancel" || m.busy || calls != 0 {
 			t.Fatal("Close all must first show a confirmation focused on Cancel")
 		}
 		m, _ = update(m, dismiss)
-		if m.connections.confirming || m.focus != "conn.close-all" || m.busy || calls != 0 {
+		if m.connections.Confirming || m.focus != "conn.close-all" || m.busy || calls != 0 {
 			t.Fatal("default Enter, Esc and n must dismiss without closing connections")
 		}
 	}
@@ -42,12 +42,12 @@ func TestConnectionsCloseAllConfirmsOnceWithoutRestartingMonitor(t *testing.T) {
 	generation := m.runtime.generation
 	m, _ = click(m, findTarget(t, m, "conn.close-all"))
 	m, cmd := update(m, key("y"))
-	if !m.busy || m.connections.confirming {
+	if !m.busy || m.connections.Confirming {
 		t.Fatal("explicit confirmation must start an asynchronous operation")
 	}
 	work := actionCmd(t, cmd)
 	m, _ = update(m, key("y"))
-	if duplicate := m.connectionActivate("conn.close-all"); duplicate != nil || m.connections.confirming {
+	if duplicate := m.connectionActivate("conn.close-all"); duplicate != nil || m.connections.Confirming {
 		t.Fatal("busy operation allowed a second Close all confirmation")
 	}
 	result := work()
@@ -63,17 +63,17 @@ func TestConnectionsCloseAllConfirmsOnceWithoutRestartingMonitor(t *testing.T) {
 func TestConnectionsCloseAllUsesLiveScopeOutsideSearchAndPause(t *testing.T) {
 	calls := 0
 	m := connectionsModel(t, &fakeBackend{closeAllConnections: func(context.Context) error { calls++; return nil }})
-	m.connections.search.SetValue("one.example.invalid")
+	m.connections.Search.SetValue("one.example.invalid")
 	m.reconcileConnections()
 	m.connectionActivate("conn.pause")
 	m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("unseen", "unseen.example.invalid", 5)}
 	m.layout()
-	if len(m.filteredConnections()) != 1 || !m.connections.capture.Paused() || !m.pageHeader().enabled("conn.close-all") {
+	if len(m.filteredConnections()) != 1 || !m.connections.Capture.Paused() || !m.pageHeader().enabled("conn.close-all") {
 		t.Fatal("fixture must show a frozen filtered row while a different live connection exists")
 	}
 	m, _ = click(m, findTarget(t, m, "conn.close-all"))
 	m, cmd := update(m, key("y"))
-	if m.connections.capture.Paused() || m.connections.search.Value() != "one.example.invalid" {
+	if m.connections.Capture.Paused() || m.connections.Search.Value() != "one.example.invalid" {
 		t.Fatal("Close all must resume live display while preserving the search")
 	}
 	_ = actionCmd(t, cmd)()
@@ -105,7 +105,7 @@ func TestConnectionsCloseAllUnavailableAndEmptyAreDisabled(t *testing.T) {
 				t.Fatal("Close all must be disabled when there are no available live connections")
 			}
 			m.connectionActivate("conn.close-all")
-			if m.connections.confirming || m.busy || calls != 0 {
+			if m.connections.Confirming || m.busy || calls != 0 {
 				t.Fatal("direct activation bypassed the disabled action")
 			}
 		})
@@ -124,7 +124,7 @@ func TestConnectionsCloseAllRechecksLiveAvailabilityBeforeConfirming(t *testing.
 				m.runtime.snapshot.Connections.Connections = nil
 			}
 			m, _ = update(m, key("y"))
-			if m.busy || calls != 0 || m.connections.confirming {
+			if m.busy || calls != 0 || m.connections.Confirming {
 				t.Fatal("confirmation executed after all live connections became unavailable")
 			}
 		})
@@ -146,7 +146,7 @@ func TestConnectionsCloseAllFailureCanRetry(t *testing.T) {
 		m, cmd = update(m, key("y"))
 		result := actionCmd(t, cmd)()
 		m, _ = update(m, result)
-		if m.busy || m.connections.confirming || attempts != attempt {
+		if m.busy || m.connections.Confirming || attempts != attempt {
 			t.Fatal("operation did not finish in a retryable state")
 		}
 		if attempt == 1 {
@@ -170,7 +170,7 @@ func TestConnectionsDetailBlocksCloseAll(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m, _ = update(m, special(tea.KeyEnter))
 	m.connectionActivate("conn.close-all")
-	if m.connections.confirming || m.connections.detail == nil || hasAction(m.targets, "conn.close-all") {
+	if m.connections.Confirming || m.connections.Detail == nil || hasAction(m.targets, "conn.close-all") {
 		t.Fatal("detail allowed a background close-all action")
 	}
 }
@@ -182,14 +182,14 @@ func TestConnectionsCloseAllConfirmationBlocksBackgroundMouseAndBounds(t *testin
 			background := findTarget(t, m, "nav.settings")
 			m, _ = click(m, findTarget(t, m, "conn.close-all"))
 			m, _ = click(m, background)
-			if m.page != "connections" || !m.connections.confirming {
+			if m.page != "connections" || !m.connections.Confirming {
 				t.Fatal("Close all confirmation allowed background navigation")
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			assertCanvas(t, m.screen, size[0], size[1])
 			assertRegions(t, m.targets, size[0], size[1])
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.connections.confirming || m.busy {
+			if m.connections.Confirming || m.busy {
 				t.Fatal("confirmation could not be dismissed after resize")
 			}
 		})
@@ -203,8 +203,8 @@ func TestConnectionsBulkConfirmationFloatsOverTheScrolledList(t *testing.T) {
 		c := fixtureConnection(fmt.Sprintf("id-%02d", i), fmt.Sprintf("test-%02d.example", i), i)
 		m.runtime.snapshot.Connections.Connections = append(m.runtime.snapshot.Connections.Connections, c)
 	}
-	m.connections.search.SetValue("test-")
-	m.connections.selected, m.focus = "id-14", "connection.id-14"
+	m.connections.Search.SetValue("test-")
+	m.connections.Selected, m.focus = "id-14", "connection.id-14"
 	m.reconcileConnections()
 	m.revealConnection()
 	m.layout()
@@ -226,11 +226,11 @@ func TestConnectionsBulkConfirmationFloatsOverTheScrolledList(t *testing.T) {
 	for _, msg := range []tea.Msg{key("v"), key("/"), key("1"), tea.MouseWheelMsg{X: 100, Y: 28, Button: tea.MouseWheelDown}, tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseRight}} {
 		m, _ = update(m, msg)
 	}
-	if m.page != "connections" || !m.connections.confirming || m.focus != "conn.cancel" || m.scroll != scroll || m.connections.selected != "id-14" || m.connections.search.Value() != "test-" {
+	if m.page != "connections" || !m.connections.Confirming || m.focus != "conn.cancel" || m.scroll != scroll || m.connections.Selected != "id-14" || m.connections.Search.Value() != "test-" {
 		t.Fatal("an underlying control changed while bulk confirmation was open")
 	}
 	m, _ = click(m, cancel)
-	if m.connections.confirming || m.focus != "conn.close-all" || m.scroll != scroll {
+	if m.connections.Confirming || m.focus != "conn.close-all" || m.scroll != scroll {
 		t.Fatal("cancel must return to the header action at the same list offset")
 	}
 }
@@ -248,7 +248,7 @@ func TestConnectionsCloseAllCannotSubmitHiddenConfirmationAfterResize(t *testing
 	}
 	m, _ = update(m, key("y"))
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.connections.confirming || m.busy {
+	if !m.connections.Confirming || m.busy {
 		t.Fatal("a shortcut or stale focus submitted a hidden destructive action")
 	}
 	m, _ = update(m, special(tea.KeyTab))
@@ -256,7 +256,7 @@ func TestConnectionsCloseAllCannotSubmitHiddenConfirmationAfterResize(t *testing
 		t.Fatal("Tab focused a hidden confirmation action")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.connections.confirming || m.busy {
+	if m.connections.Confirming || m.busy {
 		t.Fatal("keyboard navigation failed to cancel the tiny confirmation")
 	}
 }
@@ -277,7 +277,7 @@ func TestConnectionInspectorCannotActivateHiddenCloseAfterResize(t *testing.T) {
 		t.Fatal("tabbing in the compact inspector must focus its only visible action")
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
-	if cmd != nil || m.busy || m.connections.detail != nil {
+	if cmd != nil || m.busy || m.connections.Detail != nil {
 		t.Fatal("Enter should dismiss the compact inspector without closing the connection")
 	}
 }
@@ -338,11 +338,11 @@ func TestConnectionsCloseAllConfirmationExpiresWithProcess(t *testing.T) {
 	m, _ = click(m, findTarget(t, m, "conn.close-all"))
 	m, _ = update(m, special(tea.KeyTab))
 	observe(1)
-	if !m.connections.confirming || m.focus != "conn.confirm" {
+	if !m.connections.Confirming || m.focus != "conn.confirm" {
 		t.Fatal("ordinary live update dismissed the confirmation")
 	}
 	observe(2)
-	if m.connections.confirming || m.focus == "conn.confirm" || hasAction(m.targets, "conn.confirm") {
+	if m.connections.Confirming || m.focus == "conn.confirm" || hasAction(m.targets, "conn.confirm") {
 		t.Fatal("replacement process inherited confirmation of the previous process")
 	}
 	m, cmd := update(m, special(tea.KeyEnter))

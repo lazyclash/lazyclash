@@ -1,13 +1,16 @@
 package tui
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
-	if settingspage.IsTabID(id) {
+	if settings.IsTabID(id) {
 		if m.settings.SelectTab(id) {
 			m.focusBodyControl(id)
 		}
@@ -20,44 +23,44 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 	case settingsSectionsID:
 		m.openSettingsSections()
 		return true, nil
-	case settingspage.AdvancedID:
+	case settings.AdvancedID:
 		return true, m.openAdvancedSettings()
 	case "runtime-settings":
-		return true, m.openNetworkConfig("proxy")
+		return true, m.openNetwork("proxy")
 	case "settings.allowLAN":
-		return true, m.openNetworkConfig("lan")
+		return true, m.openNetwork("lan")
 	case "settings.accessRules":
-		return true, m.openNetworkConfig("rules")
+		return true, m.openNetwork("rules")
 	case "settings.copyProxyAddress":
 		return true, m.copyProxyAddress()
 	case "settings.externalControl":
-		return true, m.openNetworkConfig("control")
+		return true, m.openNetwork("control")
 	case "settings.proxyAuth":
-		return true, m.openNetworkConfig("auth")
+		return true, m.openNetwork("auth")
 	case "settings.tcpKeepAlive", "settings.dnsOverride":
 		m.openCoreEditor(id)
 		return true, nil
 	case "settings.geoUpdateInterval":
 		return true, m.openCoreNumber(id)
-	case settingspage.GeoID:
+	case settings.GeoID:
 		return true, m.manageGeo()
 	case "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "settings.logLevel",
 		"settings.findProcessMode", "settings.geodataLoader":
 		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsView().Select(id))
 		return true, nil
-	case settingspage.AboutID:
+	case settings.AboutID:
 		return true, m.openAbout()
 	case "editor.configure":
 		return true, m.openEditorPreference()
-	case "network.systemDetails", "network.terminalDetails", "network.tunDetails", "network.bypassDetails":
+	case networkview.SystemDetails, networkview.TerminalDetails, networkview.TUNDetails, networkview.BypassDetails:
 		network := m.navigationOptions().networkView()
-		fromOverview := m.page == "overview" && id != "network.bypassDetails" && m.overviewFrame().HasNetworkDetails()
+		fromOverview := m.page == "overview" && id != networkview.BypassDetails && m.overviewFrame().HasNetworkDetails()
 		if (!fromOverview && m.page != "settings") || m.menu.IsOpen() || !m.pageSelectionMenuAvailable(m.page) || !network.CanConfigure() {
 			return true, nil
 		}
 		for _, detail := range network.Details() {
 			if detail.ID == id {
-				return true, m.openNetworkConfig(detail.Kind)
+				return true, m.openNetwork(detail.Kind)
 			}
 		}
 		return true, nil
@@ -77,11 +80,11 @@ func (o dashboardOptions) switchPosition() func(string) *float64 {
 	return nil
 }
 
-func (o dashboardOptions) settingsView() settingspage.Options {
-	return settingspage.Options{
+func (o dashboardOptions) settingsView() settings.Options {
+	return settings.Options{
 		Icons:    o.Icons,
 		Snapshot: o.Snapshot, Locale: o.Locale, Tab: o.settingsTab, Number: o.coreNumber,
-		InitialSnapshot: o.initialSnapshot, BodyHeight: dashboardGeometry(o).height,
+		InitialSnapshot: o.initialSnapshot, BodyHeight: dashboardGeometry(o).Height,
 		Focus: o.Focus, Hover: o.Hover, OpenSelect: o.OpenSelect, PendingOperation: o.PendingOperation, CoreAction: o.CoreAction,
 		LanguagePreference: o.LanguagePreference, Theme: o.Theme, EffectiveTheme: o.EffectiveTheme,
 		StartPage: o.StartPage, EditorCommand: o.EditorCommand, EffectiveEditorCommand: o.EffectiveEditorCommand, DownloadMethod: o.DownloadMethod,
@@ -122,4 +125,17 @@ func (m *Model) settingsDirectionKey(key string) bool {
 		m.revealBodyTarget(target)
 	}
 	return true
+}
+
+func (m *Model) saveCoreSetting(id, key, current, value string) tea.Cmd {
+	if value == current || !m.pageSelectionMenuAvailable("settings") || !m.snapshot.Installed {
+		return nil
+	}
+	label := m.tr("settings.coreSaving", m.tr(id))
+	saved := m.tr("settings.coreSaved", m.tr(id))
+	backend := m.backend
+	op := notificationOperation{Key: id, Context: m.tr(id)}
+	return m.begin(label, saved, func(ctx context.Context) error {
+		return backend.SetCoreSetting(ctx, key, value)
+	}, op)
 }

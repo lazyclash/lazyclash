@@ -11,25 +11,26 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type customizationButton struct {
 	id, label string
-	kind      components.ButtonKind
+	kind      widget.ButtonKind
 }
 
 func (m *Model) customizationButtons() []customizationButton {
 	c := &m.profileDialogs.customization
-	back := customizationButton{customBack, "back", components.ButtonSecondary}
+	back := customizationButton{customBack, "back", widget.ButtonSecondary}
 	var buttons []customizationButton
 	if c.WorkspacePage() {
 		if c.Page.Name != "hub" && !m.workspacePreviewInRail() {
-			buttons = append(buttons, customizationButton{customBack, "workspace.back_list", components.ButtonSecondary})
+			buttons = append(buttons, customizationButton{customBack, "workspace.back_list", widget.ButtonSecondary})
 		}
-		buttons = append(buttons, customizationButton{customClose, "close", components.ButtonSecondary})
+		buttons = append(buttons, customizationButton{customClose, "close", widget.ButtonSecondary})
 	} else {
 		if c.Page.Name == globalOverridePage {
 			back.label = "close"
@@ -38,25 +39,25 @@ func (m *Model) customizationButtons() []customizationButton {
 	}
 	if kind := c.PreviewKind(); kind != "" {
 		if label := m.workspaceFullDocumentLabel(); label != "" {
-			buttons = append(buttons, customizationButton{customOpenDocument, label, components.ButtonSecondary})
+			buttons = append(buttons, customizationButton{customOpenDocument, label, widget.ButtonSecondary})
 		}
-		return append(buttons, customizationButton{customIncrementalEdit, "editor." + kind, components.ButtonPrimary})
+		return append(buttons, customizationButton{customIncrementalEdit, "editor." + kind, widget.ButtonPrimary})
 	}
 	switch c.Page.Name {
 	case "confirm":
-		kind := components.ButtonDanger
+		kind := widget.ButtonDanger
 		if c.Confirmation == "delete" {
-			kind = components.ButtonDangerConfirm
+			kind = widget.ButtonDangerConfirm
 		}
 		return []customizationButton{
-			{customBack, "cancel", components.ButtonSecondary}, {customSave, c.Confirmation, kind},
+			{customBack, "cancel", widget.ButtonSecondary}, {customSave, c.Confirmation, kind},
 		}
 	case "input":
 		return []customizationButton{
-			{customBack, "cancel", components.ButtonSecondary}, {customSave, "stage", components.ButtonPrimary},
+			{customBack, "cancel", widget.ButtonSecondary}, {customSave, "stage", widget.ButtonPrimary},
 		}
 	case "profile":
-		return append(buttons, customizationButton{customOverrideEdit, "workspace.edit_local", components.ButtonPrimary})
+		return append(buttons, customizationButton{customOverrideEdit, "workspace.edit_local", widget.ButtonPrimary})
 	case globalOverridePage:
 		if _, editable := c.editableOverrideID(); !editable {
 			return buttons
@@ -68,24 +69,24 @@ func (m *Model) customizationButtons() []customizationButton {
 			if enabled {
 				toggle = "workspace.disable"
 			}
-			buttons = append(buttons, customizationButton{customOverrideToggle, toggle, components.ButtonSecondary},
-				customizationButton{customOverrideDelete, "workspace.delete", components.ButtonDanger})
+			buttons = append(buttons, customizationButton{customOverrideToggle, toggle, widget.ButtonSecondary},
+				customizationButton{customOverrideDelete, "workspace.delete", widget.ButtonDanger})
 			label = "workspace.edit"
 		}
-		return append(buttons, customizationButton{customOverrideEdit, label, components.ButtonPrimary})
+		return append(buttons, customizationButton{customOverrideEdit, label, widget.ButtonPrimary})
 
 	}
 	if label := m.workspaceFullDocumentLabel(); label != "" {
-		buttons = append(buttons, customizationButton{customOpenDocument, label, components.ButtonSecondary})
+		buttons = append(buttons, customizationButton{customOpenDocument, label, widget.ButtonSecondary})
 	}
 	switch c.Page.Name {
 	case "rules", "proxies", "groups":
-		buttons = append(buttons, customizationButton{customAdd, "add", components.ButtonSecondary})
+		buttons = append(buttons, customizationButton{customAdd, "add", widget.ButtonSecondary})
 	}
 	if c.canSave() && !c.Direct {
 		switch c.Page.Name {
 		case "hub", "rules", "proxies", "groups":
-			buttons = append(buttons, customizationButton{customSave, "save", components.ButtonPrimary})
+			buttons = append(buttons, customizationButton{customSave, "save", widget.ButtonPrimary})
 		}
 	}
 	return buttons
@@ -103,7 +104,7 @@ func (m *Model) customizationFocusOrder(hasRows bool) []string {
 		}
 		focus = append(focus, customDocument)
 	} else if hasRows && c.Page.Name != "hub" {
-		focus = append(focus, customList)
+		focus = append(focus, overrides.ListID)
 	}
 	if c.Scope() || c.IncrementalPreview() {
 		if _, _, available := m.workspaceDocument(); available {
@@ -212,8 +213,8 @@ func (m *Model) renderCustomization(base string) (string, []layout.Region) {
 	if width < 24 || height < 7 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*components.DialogPadding
-	x, paneWidth := components.DialogPadding, inner
+	inner := width - 2*widget.DialogPadding
+	x, paneWidth := widget.DialogPadding, inner
 	railWidth := inner
 	if showRail && wide {
 		railWidth = min(34, max(28, inner/3))
@@ -247,7 +248,7 @@ func (m *Model) renderCustomization(base string) (string, []layout.Region) {
 				header = layout.Pair(header, m.overridePreviewStatus(enabled), inner)
 			}
 		}
-		surface.Put(components.DialogPadding, 1, header)
+		surface.Put(widget.DialogPadding, 1, header)
 		if !compactStatus && footerRow > 2 {
 			surface.Divider(2)
 		}
@@ -274,7 +275,7 @@ func (m *Model) renderCustomization(base string) (string, []layout.Region) {
 		if !wide {
 			railTop = row
 		}
-		hits = append(hits, m.paintWorkspaceRail(surface, components.DialogPadding, railTop, railWidth, footerRow-railTop)...)
+		hits = append(hits, m.paintWorkspaceRail(surface, widget.DialogPadding, railTop, railWidth, footerRow-railTop)...)
 		if wide {
 			for y := railTop; y < footerRow; y++ {
 				surface.Put(x-2, y, theme.Render("│", theme.Divider, modalBackground, false))
@@ -333,14 +334,14 @@ func (m *Model) renderCustomization(base string) (string, []layout.Region) {
 			c.text.SetHeight(footerRow - row - frameHeight)
 			lines := strings.Split(c.text.View(), "\n")
 			if frameHeight != 0 {
-				edge := components.InputBorder(c.Page.Focus == customText, m.hover == customText, false)
-				lines = components.InputFrame(lines, inner, edge, modalBackground)
+				edge := widget.InputBorder(c.Page.Focus == customText, m.hover == customText, false)
+				lines = widget.InputFrame(lines, inner, edge, modalBackground)
 			}
 			block := layout.Block{Lines: lines[:min(len(lines), footerRow-row)]}
 			if !m.busy {
 				block.Targets = []layout.Region{{ID: customText, W: inner, H: len(block.Lines)}}
 			}
-			hits = append(hits, surface.PutBlock(components.DialogPadding, row, block)...)
+			hits = append(hits, surface.PutBlock(widget.DialogPadding, row, block)...)
 		}
 	default:
 		available := footerRow - row
@@ -357,11 +358,11 @@ func (m *Model) customizationFooter(width, maxRows int) layout.Block {
 		return layout.Block{}
 	}
 	focus := m.profileDialogs.customization.Page.Focus
-	var actions []components.FooterButton
+	var actions []widget.ButtonSpec
 	for _, button := range m.customizationButtons() {
 		actions = append(actions, m.modalButton(button.id, m.tr("customization."+button.label), button.kind, focus))
 	}
-	footer := components.FooterButtons(width, actions...)
+	footer := widget.FooterButtons(width, actions...)
 	if m.workspaceDiffShown() {
 		control := m.workspaceDiffScopeControl(false)
 		if control.Rows(width) > 1 {
@@ -375,7 +376,7 @@ func (m *Model) customizationFooter(width, maxRows int) layout.Block {
 	return footer
 }
 
-func segmentedWorkspaceFooter(width int, control components.Segmented, actions ...components.FooterButton) layout.Block {
+func segmentedWorkspaceFooter(width int, control widget.Segmented, actions ...widget.ButtonSpec) layout.Block {
 	if len(actions) > 0 {
 		control.Reserve = 1 // Gap between the segments and the trailing actions.
 		for _, action := range actions {
@@ -387,21 +388,21 @@ func segmentedWorkspaceFooter(width int, control components.Segmented, actions .
 
 // splitWorkspaceFooter lets editor tools use the left edge without moving
 // the normal actions on the right; stack the groups when they do not fit.
-func splitWorkspaceFooter(width int, left layout.Block, actions ...components.FooterButton) layout.Block {
+func splitWorkspaceFooter(width int, left layout.Block, actions ...widget.ButtonSpec) layout.Block {
 	if len(left.Lines) == 1 && len(actions) > 0 {
 		// Reserve the tools before allocating optional padding on the right.
 		room := width - ansi.StringWidth(left.Lines[0]) - 1
 		if room >= actions[0].Width() {
-			if right := components.FooterButtons(room, actions...); len(right.Lines) == 1 {
-				return components.Join(1, left, right)
+			if right := widget.FooterButtons(room, actions...); len(right.Lines) == 1 {
+				return widget.Join(1, left, right)
 			}
 		}
 	}
-	left.Append(components.FooterButtons(width, actions...))
+	left.Append(widget.FooterButtons(width, actions...))
 	return left
 }
 
-func (m *Model) paintCustomizationRows(surface components.Surface, x, row, inner, available int, items []customizationItem, put func(int, string)) []layout.Region {
+func (m *Model) paintCustomizationRows(surface widget.Surface, x, row, inner, available int, items []customizationItem, put func(int, string)) []layout.Region {
 	c := &m.profileDialogs.customization
 	if len(items) == 0 {
 		if c.Page.Name != "hub" || c.Draft.Token != "" {
@@ -415,10 +416,10 @@ func (m *Model) paintCustomizationRows(surface components.Surface, x, row, inner
 	var hits []layout.Region
 	for index := c.Page.Top; index < min(len(items), c.Page.Top+available); index++ {
 		item := items[index]
-		id := customizationAction(index)
+		id := overrides.RowID(index)
 		marker, bg := "  ", modalBackground
-		if index == c.Page.Selected && m.dialogPointer.Keyboard(c.Page.Focus) == customList {
-			marker, bg = components.IconFocus+" ", theme.SelectionBackground
+		if index == c.Page.Selected && m.dialogPointer.Keyboard(c.Page.Focus) == overrides.ListID {
+			marker, bg = widget.IconFocus+" ", theme.SelectionBackground
 		} else if m.hover == id {
 			bg = theme.SelectionBackground
 		}
@@ -454,11 +455,11 @@ func (m *Model) customizationHelp() string {
 		if c.Page.Focus == incrementalYAMLText {
 			return m.incrementalLabel("yaml_keys")
 		}
-		if c.Page.Focus == customList {
-			if c.incrementalRuleActionsVisible() {
+		if c.Page.Focus == overrides.ListID {
+			if c.rowActions() == overrides.RuleActions {
 				return m.incrementalLabel("rule_list_keys")
 			}
-			if c.incrementalOutboundActionsVisible() {
+			if c.rowActions() == overrides.OutboundActions {
 				return m.incrementalLabel("outbound_list_keys")
 			}
 		}
@@ -508,8 +509,8 @@ func (m *Model) customizationWheel(wheel tea.MouseWheelMsg) {
 			}
 			for _, target := range m.targets {
 				if wheel.X >= target.X && wheel.X < target.X+target.W && wheel.Y >= target.Y && wheel.Y < target.Y+target.H {
-					if strings.HasPrefix(target.ID, "customization.row.") || target.ID == customList {
-						m.focusIncremental(customList)
+					if _, row := overrides.RowIndex(target.ID); row || target.ID == overrides.ListID {
+						m.focusIncremental(overrides.ListID)
 						m.moveIncrementalSelection(key, delta)
 						return
 					}
@@ -525,7 +526,7 @@ func (m *Model) customizationWheel(wheel tea.MouseWheelMsg) {
 		}
 		for _, target := range m.targets {
 			if target.ID == customDocument && wheel.X >= target.X && wheel.X < target.X+target.W && wheel.Y >= target.Y && wheel.Y < target.Y+target.H {
-				c.inline.view, _ = c.inline.view.Update(wheel)
+				c.inline.Viewport, _ = c.inline.Viewport.Update(wheel)
 				return
 			}
 		}

@@ -10,8 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 )
 
 type overrideEditorPreparedMsg struct {
@@ -36,7 +38,7 @@ func (e *inlineProfileEditor) setOverridePreview(raw []byte) {
 			text = text[:len(text)-1]
 		}
 	}
-	view := newPlainRuntimeConfigViewer(strings.TrimSuffix(cleanMultiline(text), "\n"))
+	view := document.NewPlainViewer(strings.TrimSuffix(layout.CleanMultiline(text), "\n"))
 	e.preview = &view
 	e.focus = profileEditorPreview
 }
@@ -121,7 +123,7 @@ func (m *Model) finishOverrideExternal(msg profileEditorExitedMsg) tea.Cmd {
 		return nil
 	}
 	if len(msg.edited) > profile.MaxDocumentSize {
-		m.failure = m.localizeError(diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB"))
+		m.failure = m.localizeError(diag.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB"))
 		return nil
 	}
 

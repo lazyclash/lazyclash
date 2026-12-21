@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 )
 
 func TestGrantIsBoundToTheCallingAccountAndInstallation(t *testing.T) {
@@ -124,7 +124,7 @@ func TestTUNPidfdTracksOnlyTheOriginalProcess(t *testing.T) {
 		}
 	}()
 	pid, uid := cmd.Process.Pid, os.Geteuid()
-	stat, err := procfs.ReadStat(pid)
+	stat, err := process.ReadStat(pid)
 	if err != nil {
 		t.Fatal(err)
 	}

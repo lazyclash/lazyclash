@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 )
 
 func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing.T) {
@@ -30,7 +30,7 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 			}
 			_, _, live := a.paths()
 			db := filepath.Join(live, "GeoSite.dat")
-			original := testfixture.GeoSite()
+			original := geotest.GeoSite()
 			replacement := bytes.ReplaceAll(original, []byte("example.com"), []byte("example.net"))
 			write(t, db, original)
 			a.Validate = func(_ context.Context, _, _, dir string) error {
