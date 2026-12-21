@@ -290,7 +290,7 @@ func (m *Frame) SearchBlock(width int) layout.Block {
 		input.Placeholder = m.tr("proxies.search_short")
 	}
 	b := components.Input(input, components.InputOptions{
-		ID: "proxies.search", ClearID: "proxies.clear", Surface: theme.Background,
+		ID: "proxies.search", Icons: m.Icons, ClearID: "proxies.clear", Surface: theme.Background,
 		Width: field, Focused: m.Focus == "proxies.search",
 		Hovered: m.Hover == "proxies.search", Disabled: m.Busy || m.Quitting, Compact: m.SearchRows() == 1,
 		ClearFocused: m.Focus == "proxies.clear", ClearHovered: m.Hover == "proxies.clear",

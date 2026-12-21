@@ -13,6 +13,7 @@ import (
 const (
 	SubscriptionsID = "settings.subscriptionsGroup"
 	DelayID         = "settings.delayGroup"
+	AdvancedID      = "settings.advanced"
 	AboutID         = "settings.about"
 )
 
@@ -21,7 +22,7 @@ func Interface(o Options, width int) Card {
 	link := func(id, label, value string) settingsRow {
 		return settingsRow{
 			label: tr(label), value: layout.Clean(value), control: settingsLink, rightAlign: true,
-			actions: []action{{id: id, label: settingsDetailChevron, enabled: !o.Busy}},
+			actions: []action{{id: id, label: o.Icons.Glyph(settingsDetailChevron), enabled: !o.Busy}},
 		}
 	}
 
@@ -33,15 +34,17 @@ func Interface(o Options, width int) Card {
 		theme.inlineNote = tr("settings.themeAuto", effective.Label())
 	}
 
+	icons := settingsSelectRow(o, "settings.iconStyle", tr("settings.iconStyle"))
+	icons.tip = layout.Tooltip{Owner: "settings.iconStyle", Text: tr("settings.iconStyle.tooltip")}
+
 	return settingsSection(o, width, "settings.interface", []settingsRow{
 		settingsSelectRow(o, "settings.language", tr("dashboard.language.title")),
 		settingsSelectRow(o, "settings.startPage", tr("settings.startPage")),
-		theme, hints,
-		link("editor.configure", "settings.editor", cmp.Or(o.EditorCommand, tr("settings.editorAuto"))),
+		theme, icons, hints,
+		link("editor.configure", "settings.editor", cmp.Or(o.EditorCommand, o.EffectiveEditorCommand, tr("editor.none"))),
 		link("network", "settings.downloadSettings", tr("wizard.method."+cmp.Or(o.DownloadMethod, download.MethodDirect))),
-		link(SubscriptionsID, SubscriptionsID, ""),
-		link(DelayID, DelayID, ""),
+		link(AdvancedID, AdvancedID, ""),
 		{label: tr("about.title"), control: settingsLink, rightAlign: true,
-			actions: []action{{id: AboutID, label: layout.Clean(buildinfo.DisplayVersion()) + " " + settingsDetailChevron, enabled: !o.Busy}}},
+			actions: []action{{id: AboutID, label: layout.Clean(buildinfo.DisplayVersion()) + " " + o.Icons.Glyph(settingsDetailChevron), enabled: !o.Busy}}},
 	})
 }

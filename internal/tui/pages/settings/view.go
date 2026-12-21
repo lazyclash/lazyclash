@@ -15,7 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-const settingsDetailChevron = "❯"
+const settingsDetailChevron = components.IconDetail
 
 type settingsControl uint8
 
@@ -32,16 +32,18 @@ const (
 )
 
 type settingsRow struct {
-	label, value, note string
-	inlineNote         string
-	color, noteColor   string
-	actions            []action
-	control            settingsControl
-	switchValue        components.Switch
-	selector           components.Select
-	selectWidth        int
-	tip                layout.Tooltip
-	rightAlign         bool // Keep the current value at the trailing edge when the label wraps.
+	label, value, note  string
+	inlineNote          string
+	middle, middleColor string
+	color, noteColor    string
+	configAction        string
+	actions             []action
+	control             settingsControl
+	switchValue         components.Switch
+	selector            components.Select
+	selectWidth         int
+	tip                 layout.Tooltip
+	rightAlign          bool // Keep the current value at the trailing edge when the label wraps.
 }
 
 func ThemeItems(locale i18n.Localizer) []components.MenuItem {
@@ -55,7 +57,7 @@ func ThemeItems(locale i18n.Localizer) []components.MenuItem {
 func (o Options) Select(id string) components.Select {
 	switch id {
 	case "settings.language":
-		return components.Select{Layout: components.SelectColumn, Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []components.MenuItem{
+		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []components.MenuItem{
 			{ID: i18n.Auto, Label: o.Locale.T("language.auto")},
 			{ID: i18n.English, Label: i18n.EnglishName},
 			{ID: i18n.Chinese, Label: i18n.ChineseName},
@@ -66,18 +68,27 @@ func (o Options) Select(id string) components.Select {
 		for i, page := range pages {
 			items[i] = components.MenuItem{ID: page, Label: o.Locale.T("dashboard.page." + page)}
 		}
-		return components.Select{Layout: components.SelectColumn, Items: items, Value: cmp.Or(o.StartPage, preferences.StartPageOverview)}
+		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Items: items, Value: cmp.Or(o.StartPage, preferences.StartPageOverview)}
+	case "settings.iconStyle":
+		style := preferences.IconsBasic
+		if o.Icons == components.NerdIcons {
+			style = preferences.IconsNerd
+		}
+		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: style, Items: []components.MenuItem{
+			{ID: preferences.IconsBasic, Label: o.Locale.T("settings.iconStyle.basic")},
+			{ID: preferences.IconsNerd, Label: o.Locale.T("settings.iconStyle.nerd")},
+		}}
 	case "settings.theme":
-		return components.Select{Layout: components.SelectColumn, Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
+		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
 	case "settings.logLevel":
-		return components.Select{Layout: components.SelectColumn, Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
+		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
 	case "settings.geodataLoader":
-		return components.Select{Layout: components.SelectColumn, Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []components.MenuItem{
+		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []components.MenuItem{
 			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
 			{ID: "standard", Label: o.Locale.T("settings.loaderStandard")},
 		}}
 	case "settings.findProcessMode":
-		return components.Select{Layout: components.SelectColumn, Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []components.MenuItem{
+		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []components.MenuItem{
 			{ID: "strict", Label: o.Locale.T("settings.processAsNeeded")},
 			{ID: "always", Label: o.Locale.T("settings.processAlways")},
 			{ID: "off", Label: o.Locale.T("settings.processOff")},
@@ -135,14 +146,17 @@ func (o Options) settingsControlAppearance() Options {
 
 func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 	o = o.settingsControlAppearance()
+	// Keep capsule switch colors available for the final modal shade. Flattening
+	// each settings row first would erase the rail/thumb contrast.
+	renderDim := o.Dim && !o.CapsuleSwitches
 	inset := min(2, max(0, (width-1)/2))
 	inner := max(1, width-2*inset)
 	padding := strings.Repeat(" ", inset)
-	blank := theme.Render(strings.Repeat(" ", width), theme.Foreground, theme.Panel, o.Dim)
+	blank := theme.Render(strings.Repeat(" ", width), theme.Foreground, theme.Panel, renderDim)
 	b := Card{id: id, Block: layout.Block{Lines: []string{blank}}}
 	header := lipgloss.NewStyle().Bold(true).Render(o.Locale.T(id))
 	for _, line := range strings.Split(layout.Wrap(header, inner), "\n") {
-		b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Foreground, theme.Panel, o.Dim))
+		b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Foreground, theme.Panel, renderDim))
 	}
 
 	labelColumn := 0
@@ -181,15 +195,15 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 		}
 		if row.control == settingsGroup {
 			for _, line := range strings.Split(layout.Wrap(row.label, inner), "\n") {
-				b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Accent, theme.Panel, o.Dim))
+				b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Accent, theme.Panel, renderDim))
 			}
 			continue
 		}
 		focused, hovered := false, false
 		for _, action := range row.actions {
-			// Only links have a full-row hit area. Other controls paint their own hover.
-			if row.control == settingsLink && action.enabled && o.Hover == action.id {
-				hovered = true
+			// Only links expand their hit area to match the row highlight below.
+			if action.enabled && o.Hover == action.id {
+				hovered = row.control == settingsLink || row.control == settingsSwitch || row.control == settingsSelect
 			}
 			if o.Focus == action.id && (action.enabled || row.switchValue.Pending) {
 				focused = true
@@ -199,7 +213,8 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 		switch {
 		case focused && !o.markSettingsRow():
 			surface = theme.SettingsRowHighlight
-		case hovered && !focused:
+		case hovered:
+			// Mist keeps its keyboard marker visible over the hover background.
 			surface = theme.SettingsRowHover
 		}
 		item := renderSettingsRow(o, row, inner-rowIndent, min(28, labelColumn), surface)
@@ -208,11 +223,11 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
 				marker := components.IconFocus
 				if o.EffectiveTheme == preferences.ThemeLight {
-					marker = theme.Render(marker, theme.Focus, surface, o.Dim)
+					marker = theme.Render(marker, theme.Focus, surface, renderDim)
 				}
 				prefix = marker + padding[1:]
 			}
-			item.Lines[y] = theme.Render(prefix+layout.Pad(strings.Repeat(" ", rowIndent)+line, inner)+padding, theme.Foreground, surface, o.Dim)
+			item.Lines[y] = theme.Render(prefix+layout.Pad(strings.Repeat(" ", rowIndent)+line, inner)+padding, theme.Foreground, surface, renderDim)
 		}
 		for j := range item.Targets {
 			hit := &item.Targets[j]
@@ -241,6 +256,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 		return o.Number.row(row.label, inner, surface, o.Dim)
 	}
 	var b layout.Block
+	note, noteColor := row.note, row.noteColor
 	style := func(s, color string) string { return theme.Render(s, color, surface, o.Dim) }
 	addText := func(s, color string) {
 		for _, line := range strings.Split(layout.Wrap(s, inner), "\n") {
@@ -260,12 +276,13 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 	if color == "" {
 		color = theme.Muted
 	}
-	if row.tip.Text != "" {
+	configTip := row.control == settingsSwitch && row.configAction != "" && row.tip.Text != "" && ansi.StringWidth(row.label)+o.Icons.SlotWidth(components.TooltipIcon)+4 <= inner
+	if row.tip.Text != "" && !configTip {
 		hover := o.Hover
 		if row.control == settingsReadOnly {
 			hover = ""
 		}
-		b = components.TooltipLabel(row.tip, row.label, surface, inner, hover, o.Dim, o.Tooltips)
+		b = o.Icons.TooltipLabel(row.tip, row.label, surface, inner, hover, o.Dim, o.Tooltips)
 	} else if row.label != "" {
 		addText(row.label, theme.Foreground)
 	}
@@ -352,9 +369,14 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 				options.Kind, options.Compact = components.ButtonIcon, true
 				face = components.Button(action.label, options)
 			case settingsSwitch:
-				switchStyle := o.switchOptions(action.id, surface)
-				switchStyle.Focused = options.Focused
-				face = row.switchValue.View(switchStyle)
+				if action.id == row.configAction {
+					options.Kind = components.ButtonInlineIcon
+					face = components.Button(action.label, options)
+				} else {
+					switchStyle := o.switchOptions(action.id, surface)
+					switchStyle.Focused = options.Focused
+					face = row.switchValue.View(switchStyle)
+				}
 			default:
 				face = components.Button(action.label, options)
 			}
@@ -396,6 +418,8 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 			}
 			gap := labelColumn + 2 - used
 			switch {
+			case row.control == settingsSwitch && row.configAction != "":
+				gap = 0
 			case row.control != settingsInline:
 				gap = max(2, available)
 			case row.value != "":
@@ -406,54 +430,121 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 				x = used + gap
 			}
 		}
-		if x == 0 {
-			b.Blank()
-			if row.rightAlign {
-				if total > inner {
-					total = ansi.StringWidth(values[0])
+		appendHit := func(action action, actionX, actionW int) {
+			if !action.enabled {
+				return
+			}
+			hit := layout.Region{ID: action.id, X: actionX, Y: len(b.Lines) - 1, W: actionW, H: 1, SelectRight: row.control == settingsSelect && actionX > 0}
+			switch row.control {
+			case settingsSelect:
+				hit.HoverInset = selectHit.HoverInset
+			case settingsSwitch:
+				if action.id != row.configAction {
+					hit.Switch, hit.HoverInset = true, 2 // Skip the keyboard focus marker and its gap.
 				}
-				x = inner - total
-				b.Lines[len(b.Lines)-1] = style(strings.Repeat(" ", x), theme.Foreground)
+			case settingsTrailing, settingsInline:
+				hit.HoverInset = 2
+			}
+			// Keep the credential warning available across the entire copy target.
+			if o.Tooltips {
+				if row.tip.Text == "" && row.inlineNote != "" && !inlineNoteShown {
+					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: row.inlineNote, OnFocus: true}
+				} else if action.id == "settings.copyProxyAddress" {
+					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(CopyAddressHint(o.Snapshot.RuntimeSettings.ProxyUserCount, "tooltip.copy")), OnFocus: true}
+				}
+			}
+			b.Targets = append(b.Targets, hit)
+		}
+		configSwitchPlaced := false
+		if row.control == settingsSwitch && row.configAction != "" && len(row.actions) == 2 && len(b.Lines) == 1 {
+			gearIndex, switchIndex := -1, -1
+			for i, action := range row.actions {
+				if action.id == row.configAction {
+					gearIndex = i
+				} else {
+					switchIndex = i
+				}
+			}
+			if gearIndex >= 0 && switchIndex >= 0 {
+				used := ansi.StringWidth(b.Lines[len(b.Lines)-1]) + ansi.StringWidth(prefix)
+				gearWidth, switchWidth := ansi.StringWidth(values[gearIndex]), ansi.StringWidth(values[switchIndex])
+				info := ""
+				infoWidth := 0
+				if configTip {
+					icon := o.Icons.Slot(components.TooltipIcon)
+					iconColor := theme.Muted
+					if o.Hover == row.tip.ID() {
+						iconColor = theme.Accent
+					}
+					info = style(" "+theme.Render(icon, iconColor, surface, o.Dim), theme.Foreground)
+					infoWidth = 1 + ansi.StringWidth(icon)
+				}
+				gearX, switchX := used, inner-switchWidth
+				if gearX+gearWidth+infoWidth+1 <= switchX {
+					leftEnd := gearX + gearWidth + infoWidth + 1
+					middle := ""
+					middleWidth := 0
+					if row.middle != "" {
+						middle = style(row.middle, cmp.Or(row.middleColor, color))
+						middleWidth = ansi.StringWidth(middle)
+					}
+					middleEnd := switchX - 1
+					middleX := leftEnd
+					if middleWidth > 0 && middleWidth <= middleEnd-leftEnd {
+						middleX = leftEnd + (middleEnd-leftEnd-middleWidth)/2
+					} else if middleWidth > 0 {
+						// Preserve the full explanation below the controls when a long
+						// diagnostic cannot fit between the gear and the switch.
+						note, noteColor = cmp.Or(note, row.middle), cmp.Or(noteColor, row.middleColor)
+						middle = ""
+						middleWidth = 0
+					}
+					b.Lines[len(b.Lines)-1] += prefix + values[gearIndex] + info
+					if middleWidth > 0 {
+						b.Lines[len(b.Lines)-1] += style(strings.Repeat(" ", middleX-leftEnd), theme.Foreground) + middle
+						leftEnd = middleX + middleWidth
+					}
+					b.Lines[len(b.Lines)-1] += style(strings.Repeat(" ", switchX-leftEnd), theme.Foreground) + values[switchIndex]
+					appendHit(row.actions[gearIndex], gearX, gearWidth)
+					if configTip && o.Tooltips {
+						b.Targets = append(b.Targets, layout.Region{ID: row.tip.ID(), X: gearX + gearWidth, Y: len(b.Lines) - 1, W: infoWidth, H: 1, Tooltip: row.tip})
+					}
+					appendHit(row.actions[switchIndex], switchX, switchWidth)
+					configSwitchPlaced = true
+				}
 			}
 		}
-		b.Lines[len(b.Lines)-1] += prefix
-		x += ansi.StringWidth(prefix)
-		for i, action := range row.actions {
-			w := ansi.StringWidth(values[i])
-			if x+w > inner {
+		if !configSwitchPlaced {
+			if x == 0 {
 				b.Blank()
-				x = 0
 				if row.rightAlign {
-					x = inner - w
+					if total > inner {
+						total = ansi.StringWidth(values[0])
+					}
+					x = inner - total
 					b.Lines[len(b.Lines)-1] = style(strings.Repeat(" ", x), theme.Foreground)
 				}
 			}
-			if action.enabled {
-				hit := layout.Region{ID: action.id, X: x, Y: len(b.Lines) - 1, W: w, H: 1, SelectRight: row.control == settingsSelect && x > 0}
-				switch row.control {
-				case settingsSelect:
-					hit.HoverInset = selectHit.HoverInset
-				case settingsSwitch:
-					hit.Switch, hit.HoverInset = true, 2 // Skip the keyboard focus marker and its gap.
-				case settingsTrailing, settingsInline:
-					hit.HoverInset = 2
-				}
-				// Keep the credential warning available across the entire copy target.
-				if o.Tooltips {
-					if row.tip.Text == "" && row.inlineNote != "" && !inlineNoteShown {
-						hit.Tooltip = layout.Tooltip{Owner: action.id, Text: row.inlineNote, OnFocus: true}
-					} else if action.id == "settings.copyProxyAddress" {
-						hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(CopyAddressHint(o.Snapshot.RuntimeSettings.ProxyUserCount, "tooltip.copy")), OnFocus: true}
+			b.Lines[len(b.Lines)-1] += prefix
+			x += ansi.StringWidth(prefix)
+			for i, action := range row.actions {
+				w := ansi.StringWidth(values[i])
+				if x+w > inner {
+					b.Blank()
+					x = 0
+					if row.rightAlign {
+						x = inner - w
+						b.Lines[len(b.Lines)-1] = style(strings.Repeat(" ", x), theme.Foreground)
 					}
 				}
-				b.Targets = append(b.Targets, hit)
+				appendHit(action, x, w)
+				b.Lines[len(b.Lines)-1] += values[i]
+				x += w
 			}
-			b.Lines[len(b.Lines)-1] += values[i]
-			x += w
 		}
 	}
-	if row.note != "" {
-		addText(row.note, cmp.Or(row.noteColor, color))
+	if note != "" {
+		addText(note, cmp.Or(noteColor, color))
 	}
 	return b
 }

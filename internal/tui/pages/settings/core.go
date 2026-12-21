@@ -33,6 +33,7 @@ func coreStatusRow(o Options) settingsRow {
 	tr, s := o.Locale.T, o.Snapshot
 	// Resolve the observed action independently of the settings page's busy lock.
 	status, _ := corestatus.Control(s, o.Locale, o.CoreAction, false, o.StateUnavailable)
+	status.Icons = o.Icons
 	value, color := status.StatusFace()
 	row := settingsRow{label: tr("settings.coreStatus"), value: value, color: color,
 		control: settingsReadOnly, rightAlign: true}
@@ -79,7 +80,7 @@ func coreVersionRow(o Options) settingsRow {
 
 	version := cmp.Or(layout.Clean(s.Version), tr("dashboard.status.unknown"))
 	return settingsRow{label: coreName, control: settingsLink, rightAlign: true,
-		actions: []action{{id: "install", label: "Mihomo " + version + " " + settingsDetailChevron, enabled: !o.Busy}}}
+		actions: []action{{id: "install", label: "Mihomo " + version + " " + o.Icons.Glyph(settingsDetailChevron), enabled: !o.Busy}}}
 }
 
 const AutostartID = "autostart.toggle"

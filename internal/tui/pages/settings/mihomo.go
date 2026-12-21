@@ -20,6 +20,9 @@ var coreLogLevelItems = []components.MenuItem{
 	{ID: "silent", Label: "silent"},
 }
 
+const AllowLANToggleID = "settings.allowLAN.toggle"
+const ExternalControlToggleID = "settings.externalControl.toggle"
+
 type Tab int
 
 const (
@@ -140,16 +143,27 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 		return settingsRow{label: label, control: settingsLink, actions: []action{{id: id, label: value, enabled: enabled}}}
 	}
 	detail := func(id, value string) settingsRow {
-		return withTip(link(id, tr(id), value+" "+settingsDetailChevron), id+".tooltip")
+		return withTip(link(id, tr(id), value+" "+o.Icons.Glyph(settingsDetailChevron)), id+".tooltip")
 	}
 	rows := []settingsRow{{control: settingsTabStrip}}
 	switch tab {
 	case Access:
 		runtime := s.RuntimeSettings
 		summary := proxyPortSummary(runtime, o.Locale)
+		allowLAN := settingsRow{
+			label:        tr("settings.allowLAN"),
+			tip:          layout.Tooltip{Owner: "settings.allowLAN", Text: tr("settings.allowLAN.tooltip"), HasConfigKey: true},
+			control:      settingsSwitch,
+			switchValue:  components.Switch{On: runtime.AllowLAN, Disabled: !enabled},
+			configAction: "settings.allowLAN",
+			actions: []action{
+				{id: "settings.allowLAN", label: o.Icons.Glyph(components.IconAdjust), enabled: enabled},
+				{id: AllowLANToggleID, enabled: enabled},
+			},
+		}
 		rows = append(rows, o.group("settings.proxyInbound"),
-			link("runtime-settings", tr("settings.proxyPorts"), summary+" "+settingsDetailChevron),
-			detail("settings.allowLAN", LANAccessSummary(runtime, o.Locale)),
+			link("runtime-settings", tr("settings.proxyPorts"), summary+" "+o.Icons.Glyph(settingsDetailChevron)),
+			allowLAN,
 			detail("settings.accessRules", AccessRulesSummary(runtime, o.Locale)))
 		var users string
 		switch runtime.ProxyUserCount {
@@ -168,13 +182,21 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 		if address := runtime.ProxyAddress(userinfo); address != "" {
 			rows = append(rows, settingsRow{
 				label: tr("settings.proxyAddress"), value: o.Locale.ProxyAddress(address), control: settingsAddress,
-				actions: []action{{id: "settings.copyProxyAddress", label: components.IconCopy, enabled: enabled}},
+				actions: []action{{id: "settings.copyProxyAddress", label: o.Icons.Glyph(components.IconCopy), enabled: enabled}},
 			})
 		}
-		label := tr("settings.externalControl") + " " + components.TooltipIcon
-		// Allow for card padding, group indent, label gap and the detail arrow.
-		externalControl := ControlListenerSummary(runtime, width-ansi.StringWidth(label)-10, o.Locale)
-		rows = append(rows, o.group("settings.controlAPI"), detail("settings.externalControl", externalControl))
+		externalControl := settingsRow{
+			label:        tr("settings.externalControl"),
+			tip:          layout.Tooltip{Owner: "settings.externalControl", Text: tr("settings.externalControl.tooltip"), HasConfigKey: true},
+			control:      settingsSwitch,
+			switchValue:  components.Switch{On: runtime.ExternalControlEnabled(), Disabled: !enabled},
+			configAction: "settings.externalControl",
+			actions: []action{
+				{id: "settings.externalControl", label: o.Icons.Glyph(components.IconAdjust), enabled: enabled},
+				{id: ExternalControlToggleID, enabled: enabled},
+			},
+		}
+		rows = append(rows, o.group("settings.controlAPI"), externalControl)
 	case Network:
 		ipv6 := withTip(toggle("settings.ipv6"), "settings.ipv6.tooltip")
 		if s.TUN {

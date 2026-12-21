@@ -210,7 +210,7 @@ func TestSpacingGrowsWithViewport(t *testing.T) {
 			}
 			for _, pair := range [][2]string{
 				{"settings.language", "settings.startPage"}, {"settings.startPage", "settings.theme"},
-				{"settings.theme", "key-hints.toggle"}, {"settings.logLevel", "settings.findProcessMode"},
+				{"settings.theme", "settings.iconStyle"}, {"settings.iconStyle", "key-hints.toggle"}, {"settings.logLevel", "settings.findProcessMode"},
 				{"settings.etagSupport", "settings.geoAutoUpdate"},
 			} {
 				if y(pair[1])-y(pair[0]) != 2 {

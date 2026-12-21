@@ -81,6 +81,11 @@ func (m *Frame) HeaderColumns() HeaderColumns {
 
 const narrowHeaderMinWidth = 32
 
+// The keyboard marker and its space precede the back icon and group name.
+func (m *Frame) memberHeaderInset() int {
+	return 2 + ansi.StringWidth(m.Icons.Prefix(IconBack))
+}
+
 // The heading replaces both the page title and the back button only when
 // it can identify the group in full, even after the controls scroll away.
 func (m *Frame) compactMemberHeader(width int) bool {
@@ -90,7 +95,7 @@ func (m *Frame) compactMemberHeader(width int) bool {
 	_, g, ok := m.Group(m.Model.ActiveGroup)
 	nameWidth := ansi.StringWidth(layout.Clean(g.Name))
 	// Allow for the focus and back markers, the count and the disclosure slot.
-	return ok && len(g.All) > 0 && nameWidth > 0 && nameWidth <= width-4-6-m.HeaderColumns().Count
+	return ok && len(g.All) > 0 && nameWidth > 0 && nameWidth <= width-m.memberHeaderInset()-6-m.HeaderColumns().Count
 }
 
 func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
@@ -140,13 +145,14 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.ExpandedGroup(g.Name)
 	marker := proxyFocusMarker(m.PointerFocus.Keyboard(m.Focus) == id && m.OpenSelect != id) + " "
-	arrow, arrowX, arrowWidth := GroupArrow(expanded), width-2, 1
+	arrow := m.Icons.Slot(GroupArrow(expanded))
+	arrowX, arrowWidth := width-2, ansi.StringWidth(arrow)
 	back := expanded && m.compactMemberHeader(width)
 	if back {
 		arrowX = ansi.StringWidth(marker)
-		arrowWidth = ansi.StringWidth(IconBack)
-		marker += IconBack + " "
-		arrow = " " // Keep the count aligned with the directory.
+		arrowWidth = m.Icons.SlotWidth(IconBack)
+		marker += m.Icons.Prefix(IconBack)
+		arrow = strings.Repeat(" ", arrowWidth) // Keep the count aligned with the directory.
 	}
 	color := theme.Foreground
 	if expanded {
@@ -163,7 +169,10 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	trailing := "  " + count + "  " + arrow + " "
 	if width < narrowHeaderMinWidth {
 		trailing = " " + count + " " + arrow
-		arrowX = width - 1
+		arrowX = width - arrowWidth
+	} else if m.Icons == components.NerdIcons {
+		// Leave one space before the trailing chevron without moving its hit area.
+		trailing = "   " + count + " " + arrow
 	}
 	// Keep the name and current selection anchored as the route changes.
 	kind := m.GroupTypeLabel(g.Type)
@@ -179,6 +188,10 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 		// for the actions even when the title includes a back arrow.
 		typeEnd := nameX + min(ansi.StringWidth(kind), maxGroupTypeWidth)
 		minTitle = max(typeEnd+1, min(13, width-12))
+		if m.Icons == components.NerdIcons {
+			// Even a narrow type label must leave both halves of test and sort clickable.
+			minTitle = min(minTitle, max(nameX, width-2*components.NerdIconSlotWidth))
+		}
 		actionEnd = width
 	}
 	actionBudget := max(0, actionEnd-minTitle)
@@ -193,7 +206,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	locateValue := ""
 	sortValue := ""
 	testValue := ""
-	const sortBudget = 1 // Keep the sort indicator even when the full button cannot fit.
+	sortBudget := m.Icons.SlotWidth(IconSortDefault)
 	// Leave room for both trailing buttons and a complete count before using
 	// equal-width faces. The compact layout keeps the text and controls usable.
 	countWidth := 2*cols.Count + 1
@@ -213,33 +226,40 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	testOptions := m.buttonOptions(testID, surface)
 	testOptions.Kind, testOptions.Disabled = components.ButtonInlineIcon, m.Busy || m.Quitting
 	if testing || showCanceled || m.groupHasTestAction(g) {
-		testValue = layout.Crop(renderIcon(components.IconTest, testOptions), actionBudget-sortBudget)
+		testValue = renderIcon(m.Icons.Slot(components.IconTest), testOptions)
 	}
 
 	// Place the controls to the right using the idle test width. During a test,
 	// its label can use extra space to their left without displacing them.
-	available := actionBudget - ansi.StringWidth(testValue)
+	testRoom := actionBudget - sortBudget
 	if m.visibleCurrentMember(g) >= 0 {
 		o := m.buttonOptions(locateID, surface)
 		o.Kind, o.Disabled = components.ButtonInlineIcon, m.Busy || m.Quitting
 		o.Bold = true
-		button := renderIcon(IconLocate, o)
-		if buttonWidth := ansi.StringWidth(button); available-sortBudget >= buttonWidth {
+		button := renderIcon(m.Icons.Glyph(IconLocate), o)
+		minTest := ansi.StringWidth(testValue)
+		if m.Icons == components.NerdIcons {
+			minTest = min(minTest, components.NerdIconSlotWidth)
+		}
+		if buttonWidth := ansi.StringWidth(button); testRoom >= buttonWidth+minTest {
 			locateValue = button
-			available -= buttonWidth
+			testRoom -= buttonWidth
 		}
 	}
-	if available > 0 {
+	if m.Icons == components.NerdIcons && testRoom < ansi.StringWidth(testValue) {
+		// Drop the button's outer padding before hiding locate. An
+		// ellipsis would obscure the right half of the lightning bolt.
+		end := 1 + components.NerdIconSlotWidth
+		testValue = ansi.Cut(testValue, end-testRoom, end)
+	} else {
+		testValue = layout.Crop(testValue, testRoom)
+	}
+	available := actionBudget - ansi.StringWidth(testValue) - ansi.StringWidth(locateValue)
+	if available >= sortBudget {
 		o := m.buttonOptions(sortID, surface)
 		o.Kind, o.Disabled = components.ButtonInlineIcon, !sortable || m.Busy || m.Quitting
 		o.Width = iconFaceWidth
-		icon := IconSortDefault
-		switch sortOrder {
-		case "name":
-			icon = IconSortName
-		case "delay":
-			icon = IconSortDelay
-		}
+		icon := m.Icons.Glyph(sortIcon(sortOrder))
 		sortValue = renderIcon(icon, o)
 		if ansi.StringWidth(sortValue) > available {
 			width := min(o.Width, available)
@@ -258,7 +278,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	// Keep the test icon in its column for groups without a current member.
 	locateGap := 0
 	if !wide && locateValue == "" && testValue != "" {
-		slot := ansi.StringWidth(renderIcon(IconLocate, components.ButtonOptions{Kind: components.ButtonInlineIcon}))
+		slot := ansi.StringWidth(renderIcon(m.Icons.Glyph(IconLocate), components.ButtonOptions{Kind: components.ButtonInlineIcon}))
 		if available >= slot+ansi.StringWidth(sortValue) {
 			locateGap = slot
 		}
@@ -379,7 +399,8 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 func (m *Frame) narrowGroupMeta(g controller.Group, kind, surface string, indent, width int) string {
 	// Align the current member after the widest standard type, allowing
 	// for the return arrow. Prioritize the direct choice on small screens.
-	const selectionColumn = 4 + maxGroupTypeWidth + 2
+	inset := m.memberHeaderInset()
+	selectionColumn := inset + maxGroupTypeWidth + 2
 	room := max(0, width-indent)
 	gap := 2
 	if room < 18 {
@@ -388,7 +409,7 @@ func (m *Frame) narrowGroupMeta(g controller.Group, kind, surface string, indent
 	selectionX := min(selectionColumn, width-5)
 	if m.BodyWidth >= narrowHeaderMinWidth {
 		// Keep room for the back arrow even while the group is folded.
-		selectionX = min(width-4, max(selectionX, 4+len("Selector")+gap))
+		selectionX = min(width-4, max(selectionX, inset+len("Selector")+gap))
 	}
 	typeWidth := max(selectionX-indent-gap, min(ansi.StringWidth(kind), maxGroupTypeWidth))
 	selectionWidth := max(0, room-typeWidth-gap)

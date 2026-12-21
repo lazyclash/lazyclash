@@ -88,7 +88,7 @@ func (v ListView) headers(columns []connectionColumn, numericColumn int) ([]tabl
 			if ansi.StringWidth(label)+2 <= col.Width {
 				label += " "
 			}
-			label = layout.Crop(label, col.Width-1) + v.Order.Arrow(v.Reversed)
+			label = layout.Crop(label, col.Width-1) + v.Icons.Glyph(v.Order.Arrow(v.Reversed))
 		}
 		if focused || enabled && v.Hover == id {
 			label = lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Focus)).Underline(true).Render(label)

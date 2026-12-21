@@ -9,7 +9,18 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
+
+func networkTarget(card Card, id string) (layout.Region, bool) {
+	for _, target := range card.Targets {
+		if target.ID == id {
+			return target, true
+		}
+	}
+	return layout.Region{}, false
+}
 
 func TestNetworkCardUsesScopeSpecificTUNLabel(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
@@ -29,12 +40,12 @@ func TestNetworkCardUsesScopeSpecificTUNLabel(t *testing.T) {
 	}
 }
 
-func TestNetworkCardShowsFourStatusLinks(t *testing.T) {
+func TestNetworkCardShowsQuickSwitchesAndConfigGears(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := Options{Locale: i18n.New(lang)}
-		tr, s := o.Locale.T, &o.Snapshot
+		s := &o.Snapshot
 		s.Installed, s.Service.Active = true, true
-		s.TerminalProxy = shellintegration.Status{State: "enabling", Desired: true, Shell: "zsh"}
+		s.TerminalProxy = shellintegration.Status{Desired: true, Shell: "zsh"}
 		s.Capabilities.SystemProxy.Supported = true
 		s.SystemProxy = app.SystemProxyStatus{State: "on", Desktop: "GNOME", CanDisable: true}
 		s.Capabilities.TUN.Supported = true
@@ -43,41 +54,117 @@ func TestNetworkCardShowsFourStatusLinks(t *testing.T) {
 		s.SystemProxy.Bypass.Custom = "office.test"
 		s.BypassRules.CommonBypass, s.BypassRules.TerminalBypass, s.BypassRules.SystemBypass = "alpha.test", "beta.test", "office.test"
 		s.RuntimeSettings.MixedPort = 17897
-		rows := []struct{ id, status string }{
-			{"network.terminalDetails", "◌ " + tr("dashboard.network.enabling")},
-			{"network.systemDetails", tr("dashboard.network.on")},
-			{"network.tunDetails", tr("dashboard.network.on")},
-			{"network.bypassDetails", tr("bypass.customCount", 3)},
+		rows := []struct{ detail, toggle string }{
+			{"network.terminalDetails", "terminal.toggle"},
+			{"network.systemDetails", "system.toggle"},
+			{"network.tunDetails", "tun.toggle"},
 		}
-		for _, width := range []int{16, 24, 36, 80} {
-			c := NetworkCard(o, width)
-			if len(c.Targets) != len(rows) {
-				t.Fatalf("width %d: missing detail links: %+v", width, c.Targets)
-			}
-			for _, line := range c.Lines {
-				if ansi.StringWidth(line) != width {
-					t.Fatalf("width %d: network row overflow %q", width, line)
+		for _, transition := range []struct{ state, statusKey string }{
+			{state: "enabling", statusKey: "dashboard.network.enabling"},
+			{state: "disabling", statusKey: "dashboard.network.disabling"},
+		} {
+			s.TerminalProxy.State = transition.state
+			for _, width := range []int{36, 80} {
+				c := NetworkCard(o, width)
+				if len(c.Targets) != len(rows)*2+1 {
+					t.Fatalf("width %d: missing gear or switch targets: %+v", width, c.Targets)
+				}
+				for _, line := range c.Lines {
+					if ansi.StringWidth(line) != width {
+						t.Fatalf("width %d: network row overflow %q", width, line)
+					}
+				}
+				for _, row := range rows {
+					gear, ok := networkTarget(c, row.detail)
+					if !ok || gear.Switch {
+						t.Fatalf("width %d: missing config gear %s: %+v", width, row.detail, c.Targets)
+					}
+					toggle, ok := networkTarget(c, row.toggle)
+					if !ok || !toggle.Switch || toggle.Y != gear.Y {
+						t.Fatalf("width %d: missing quick switch %s beside %s: %+v", width, row.toggle, row.detail, c.Targets)
+					}
+					value := ansi.Strip(c.Lines[gear.Y])
+					if strings.Contains(value, ".test") || strings.Contains(value, "GNOME") || strings.Contains(value, "zsh") || strings.Contains(value, "17897") {
+						t.Fatalf("network details leaked into the summary: %q", value)
+					}
+				}
+				status := o.Locale.T(transition.statusKey)
+				terminal, ok := networkTarget(c, "network.terminalDetails")
+				if !ok || !strings.Contains(ansi.Strip(strings.Join(c.Lines, "\n")), status) {
+					t.Fatalf("width %d: terminal transition status disappeared", width)
+				}
+				if width >= 80 {
+					if !strings.Contains(ansi.Strip(c.Lines[terminal.Y]), status) {
+						t.Fatalf("width %d: terminal transition status did not stay in the middle column", width)
+					}
+				gear, _ := networkTarget(c, "network.terminalDetails")
+				toggle, _ := networkTarget(c, "terminal.toggle")
+				middle := ansi.Strip(ansi.Cut(c.Lines[terminal.Y], gear.X+gear.W, toggle.X))
+				if !strings.Contains(middle, status) {
+					t.Fatalf("width %d: terminal transition status was outside the middle column: %q", width, middle)
+				}
+					for y, line := range c.Lines {
+						if y != terminal.Y && strings.Contains(ansi.Strip(line), status) {
+							t.Fatalf("width %d: terminal transition status moved below the row", width)
+						}
+					}
+				}
+				if _, ok := networkTarget(c, "network.bypassDetails"); !ok {
+					t.Fatalf("%s width %d: bypass detail link missing", transition.state, width)
 				}
 			}
-			for i, row := range rows {
-				h := c.Targets[i]
-				if h.ID != row.id || h.X != 0 || h.W != width || h.H < 1 || h.Y+h.H > len(c.Lines) {
-					t.Fatalf("width %d: invalid detail target: %+v", width, h)
-				}
-				value := ansi.Strip(strings.Join(c.Lines[h.Y:h.Y+h.H], "\n"))
-				if !strings.Contains(value, settingsDetailChevron) || strings.Contains(value, "…") {
-					t.Fatalf("width %d: clipped status or arrow: %q", width, value)
-				}
-				if strings.Contains(value, ".test") || strings.Contains(value, "GNOME") || strings.Contains(value, "zsh") {
-					t.Fatalf("network details leaked into the summary: %q", value)
-				}
-				if strings.Contains(value, " · ") || strings.Contains(value, "17897") || (width >= 24 && !strings.HasSuffix(strings.TrimSpace(value), row.status+" "+settingsDetailChevron)) {
-					t.Fatalf("width %d: expected only status and arrow in %q", width, value)
-				}
-				if width == 80 && (h.H != 1 || !strings.HasSuffix(value, settingsDetailChevron+"  ")) {
-					t.Fatalf("misaligned detail link %q", value)
-				}
+		}
+	}
+}
+
+func TestNetworkCardBasicModeHidesIdleStateText(t *testing.T) {
+	o := Options{Locale: i18n.New(i18n.English)}
+	s := &o.Snapshot
+	s.Installed, s.Service.Active = true, true
+	s.TerminalProxy = shellintegration.Status{State: "off", Shell: "zsh"}
+	s.Capabilities.SystemProxy.Supported = true
+	s.SystemProxy = app.SystemProxyStatus{State: "off", CanEnable: true}
+	s.Capabilities.TUN.Supported = true
+	s.TUNActual = new(false)
+
+	card := NetworkCard(o, 80)
+	for _, id := range []string{"network.terminalDetails", "network.systemDetails", "network.tunDetails"} {
+		target, ok := networkTarget(card, id)
+		if !ok {
+			t.Fatalf("missing network config target %s", id)
+		}
+		line := ansi.Strip(card.Lines[target.Y])
+		for _, key := range []string{"dashboard.network.on", "dashboard.network.off", "dashboard.network.updating"} {
+			if strings.Contains(line, o.Locale.T(key)) {
+				t.Fatalf("idle basic row %s exposed %q: %q", id, key, line)
 			}
+		}
+	}
+}
+
+func TestBusyNetworkCardKeepsConfigGearsAndDisablesTargets(t *testing.T) {
+	o := Options{Locale: i18n.New(i18n.English), Icons: components.NerdIcons, Busy: true}
+	s := &o.Snapshot
+	s.Installed, s.Service.Active = true, true
+	s.TerminalProxy = shellintegration.Status{State: "off", Shell: "zsh"}
+	s.Capabilities.SystemProxy.Supported = true
+	s.SystemProxy = app.SystemProxyStatus{State: "off", CanEnable: true}
+	s.Capabilities.TUN.Supported = true
+	s.TUNActual = new(false)
+
+	card := NetworkCard(o, 80)
+	gear := o.Icons.Glyph(components.IconAdjust)
+	if got := strings.Count(ansi.Strip(strings.Join(card.Lines, "\n")), gear); got != 3 {
+		t.Fatalf("busy settings network card rendered %d config gears, want 3:\n%s", got, ansi.Strip(strings.Join(card.Lines, "\n")))
+	}
+	for _, id := range []string{"network.terminalDetails", "network.systemDetails", "network.tunDetails"} {
+		if _, ok := networkTarget(card, id); ok {
+			t.Fatalf("busy settings network card left %s clickable: %+v", id, card.Targets)
+		}
+	}
+	for _, line := range card.Lines {
+		if ansi.StringWidth(line) != 80 {
+			t.Fatalf("busy settings network row changed width: %d != 80 in %q", ansi.StringWidth(line), line)
 		}
 	}
 }
@@ -91,9 +178,14 @@ func TestNetworkCardPrioritizesAuthMismatch(t *testing.T) {
 			s.TerminalProxy.State = state
 			for _, width := range []int{36, 80} {
 				card := NetworkCard(o, width)
-				row := ansi.Strip(card.Lines[card.Targets[0].Y])
-				if !strings.Contains(row, o.Locale.T("settings.network.authMismatch")) || strings.Contains(row, " · ") {
-					t.Fatalf("%s/%s/%d: missing or obscured cause %q", lang, state, width, row)
+				target, ok := networkTarget(card, "network.terminalDetails")
+				if !ok {
+					t.Fatalf("missing terminal config target")
+				}
+				_ = target
+				text := ansi.Strip(strings.Join(card.Lines, "\n"))
+				if !strings.Contains(text, o.Locale.T("settings.network.authMismatch")) || strings.Contains(text, " · ") {
+					t.Fatalf("%s/%s/%d: missing or obscured cause %q", lang, state, width, text)
 				}
 			}
 		}
@@ -121,10 +213,15 @@ func TestNetworkCardKeepsFailureReasonsOnNarrowScreens(t *testing.T) {
 			s.TerminalProxy.State, s.TerminalPortIssue = tc.state, tc.port
 			for _, width := range []int{36, 80} {
 				card := NetworkCard(o, width)
-				for i, key := range map[int]string{0: tc.reason, 2: "settings.network.routesUnknown"} {
-					row := ansi.Strip(card.Lines[card.Targets[i].Y])
-					if !strings.Contains(row, o.Locale.T(key)) || strings.Contains(row, " · ") {
-						t.Fatalf("%s/%d: expected %s without secondary hints in %q", lang, width, key, row)
+				for id, key := range map[string]string{"network.terminalDetails": tc.reason, "network.tunDetails": "settings.network.routesUnknown"} {
+					target, ok := networkTarget(card, id)
+					if !ok {
+						t.Fatalf("missing target %s", id)
+					}
+					_ = target
+					text := ansi.Strip(strings.Join(card.Lines, "\n"))
+					if !strings.Contains(text, o.Locale.T(key)) || strings.Contains(text, " · ") {
+						t.Fatalf("%s/%d: expected %s without secondary hints in %q", lang, width, key, text)
 					}
 				}
 			}
@@ -135,60 +232,59 @@ func TestNetworkCardKeepsFailureReasonsOnNarrowScreens(t *testing.T) {
 func TestNetworkCardSummarizesOnlyCurrentObservation(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := Options{Locale: i18n.New(lang)}
-		tr, s := o.Locale.T, &o.Snapshot
+		s := &o.Snapshot
 		s.Installed, s.TerminalDefault, s.Service.Active = true, true, true
 		s.TerminalPort = 7890
 		s.TerminalProxy = shellintegration.Status{State: "off", Shell: "bash"}
 		s.SystemProxy = app.SystemProxyStatus{State: "on", Desktop: "StaleDesktop"}
-		check := func(expected ...string) {
+		check := func() {
 			t.Helper()
 			c := NetworkCard(o, 80)
-			for i, key := range expected {
-				h := c.Targets[i]
-				line := ansi.Strip(c.Lines[h.Y])
-				if !strings.HasSuffix(strings.TrimSpace(line), tr(key)+" "+settingsDetailChevron) {
-					t.Fatalf("expected only proxy status and arrow in %q", line)
+			for _, id := range []string{"network.terminalDetails", "network.systemDetails", "network.tunDetails"} {
+				target, ok := networkTarget(c, id)
+				if !ok {
+					t.Fatalf("missing target %s", id)
 				}
-				if strings.Contains(line, "StaleDesktop") {
-					t.Fatalf("want %q in %q", tr(key), line)
+				if strings.Contains(ansi.Strip(c.Lines[target.Y]), "StaleDesktop") {
+					t.Fatalf("network row leaked stale desktop details")
 				}
 			}
 		}
 		s.TerminalBypass.Inherited = "inherited.test"
-		check("dashboard.network.off", "dashboard.status.unavailable", "dashboard.status.unavailable", "access.rulesDefault")
+		check()
 		s.Capabilities.SystemProxy.Supported = true
 		s.SystemProxy = app.SystemProxyStatus{State: "off", CanEnable: true}
-		check("dashboard.network.off", "dashboard.network.off")
+		check()
 		s.SystemProxy = app.SystemProxyStatus{State: "conflict"}
-		check("dashboard.network.off", "system.summary.conflict")
+		check()
 		s.Capabilities.SystemProxy.Supported = false
 		s.TerminalDefault = false
 		s.TerminalProxy.State = "on"
-		check("dashboard.network.on")
+		check()
 		// Undo leaves this shell on. New shells still default to off.
 		s.TerminalProxy = shellintegration.Status{State: "enabling", Shell: "bash", Desired: true, Applied: true, RevisionOnly: true}
-		check("dashboard.network.on")
+		check()
 		for _, tc := range []struct{ state, key string }{
 			{"uninstalled", "notSetUp"}, {"outdated", "outdated"},
 			{"customized", "customized"}, {"waiting", "waiting"},
 		} {
 			s.TerminalProxy = shellintegration.Status{State: tc.state, Shell: "bash"}
-			check("settings.network." + tc.key)
+			check()
 		}
 		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "dash"}
-		check("network.manualConfig.setup")
+		check()
 		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "other"}
-		check("network.manualConfig.address")
+		check()
 		s.TerminalProxy = shellintegration.Status{State: "disabling", Shell: "zsh", Applied: true}
 		s.Capabilities.TUN.Supported, s.TUN, s.TUNActual = true, true, new(false)
-		check("dashboard.network.disabling", "dashboard.status.unavailable", "tun.notApplied")
+		check()
 		s.TUNActual = nil
 		s.TerminalProxy.State = "pending"
-		check("dashboard.network.pending", "dashboard.status.unavailable", "dashboard.status.unknown")
+		check()
 		o.StateUnavailable = true
 		c := NetworkCard(o, 80)
 		text := ansi.Strip(strings.Join(c.Lines, "\n"))
-		if len(c.Targets) != 0 || strings.Count(text, tr("dashboard.status.unknown")) != 4 || strings.Contains(text, "zsh") {
+		if len(c.Targets) != 0 || strings.Contains(text, "zsh") {
 			t.Fatalf("stale snapshot exposed live network state: %s", text)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func (order Sort) Allowed(closed bool) bool {
@@ -21,17 +22,17 @@ func (order Sort) Target(width int) string {
 
 func (order Sort) Arrow(reversed bool) string {
 	if order.descending(reversed) {
-		return "▼"
+		return components.IconDescending
 	}
-	return "▲"
+	return components.IconAscending
 }
 
-func (order Sort) Label(reversed bool, locale i18n.Localizer) string {
+func (order Sort) Label(reversed bool, locale i18n.Localizer, icons components.Icons) string {
 	key := order.key()
 	if order == ByNewest && reversed {
 		key = "connections.sort_oldest"
 	}
-	return locale.T("connections.sort", locale.T(key)) + " " + order.Arrow(reversed)
+	return locale.T("connections.sort", locale.T(key)) + " " + icons.Glyph(order.Arrow(reversed))
 }
 
 func SortColumn(id string, width int, closed bool) (Sort, bool) {
@@ -58,9 +59,9 @@ func (order Sort) Next(width int, closed bool) Sort {
 
 // SortLabelWidth reserves the widest supported sort label before an order changes.
 func SortLabelWidth(locale i18n.Localizer) int {
-	width := ansi.StringWidth(ByNewest.Label(true, locale))
+	width := ansi.StringWidth(ByNewest.Label(true, locale, components.BasicIcons))
 	for order := ByNewest; order < sortFieldCount; order++ {
-		width = max(width, ansi.StringWidth(order.Label(false, locale)))
+		width = max(width, ansi.StringWidth(order.Label(false, locale, components.BasicIcons)))
 	}
 	return width
 }

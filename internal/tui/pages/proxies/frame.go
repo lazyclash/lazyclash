@@ -14,6 +14,7 @@ import (
 // Frame holds the shell inputs for one page render or interaction. Model owns
 // the directory, search, sort and latency state across frames.
 type Frame struct {
+	Icons        components.Icons
 	Shape        components.Shape
 	PointerFocus components.PointerFocus
 	*Model

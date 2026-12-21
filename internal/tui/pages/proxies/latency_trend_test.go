@@ -86,7 +86,7 @@ func TestNodeCardShowsOnlyLatestDelayAndKeepsHistory(t *testing.T) {
 		if !strings.HasPrefix(row, "▌ "+name+" ") || strings.Contains(row, "✓") || ansi.StringWidth(row) != width {
 			t.Fatalf("damaged selected name %q", row)
 		}
-		if got := strings.TrimSpace(strings.TrimPrefix(row, "▌ "+name)); got != "76ms" {
+		if got := strings.TrimSpace(strings.TrimPrefix(row, "▌ "+name)); got != "76" {
 			t.Fatalf("expected just the latest delay at width %d, got %q", width, got)
 		}
 		if got := f.Delay("MAIN", name).History.Len(); got != 4 {
@@ -94,7 +94,7 @@ func TestNodeCardShowsOnlyLatestDelayAndKeepsHistory(t *testing.T) {
 		}
 		f.Plain = true
 		plain := f.layoutNode(0, 0, width, f.CardPadding())
-		if plain.delay.X != n.delay.X || n.delay.X != width-len("76ms")-3 || plain.delay.Anchor().Y != f.CardPadding() {
+		if plain.delay.X != n.delay.X || n.delay.X != width-5 || plain.delay.Anchor().Y != f.CardPadding() {
 			t.Fatalf("readout moved at %d cells", width)
 		}
 		f.Plain = false

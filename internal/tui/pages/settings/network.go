@@ -22,11 +22,12 @@ func NetworkCard(o Options, width int) Card {
 	for _, detail := range network.Details() {
 		var label string
 		var control components.StatusControl
+		var toggleID string
 		switch detail.Kind {
 		case "terminal":
-			label, control = tr("terminal.title"), network.TerminalStatus()
+			label, control, toggleID = tr("terminal.title"), network.TerminalStatus(), "terminal.toggle"
 		case "system":
-			label, control = tr("dashboard.field.systemProxy"), network.DesktopStatus()
+			label, control, toggleID = tr("dashboard.field.systemProxy"), network.DesktopStatus(), "system.toggle"
 		case "bypass":
 			label = tr("network.bypassConfig.title")
 			control.Color = theme.Muted
@@ -38,7 +39,31 @@ func NetworkCard(o Options, width int) Card {
 				control.Message = tr("access.rulesDefault")
 			}
 		case "tun":
-			label, control = network.TUNLabel(), network.TUNStatus()
+			label, control, toggleID = network.TUNLabel(), network.TUNStatus(), "tun.toggle"
+		}
+		if toggleID != "" {
+			control.Toggle.Disabled = control.Toggle.Disabled || !enabled
+			note, noteColor := "", ""
+			showNote := control.Toggle.Pending || control.Waiting || control.Color == theme.Warning || control.Color == theme.Error
+			switch detail.Kind {
+			case "terminal":
+				issue := network.TerminalIssue()
+				showNote = showNote || issue.Reason != "" && issue.Reason != "network.manualConfig.noPort"
+			case "tun":
+				showNote = showNote || network.TUNRoutingUnknown()
+			}
+			if control.Message != "" && showNote {
+				note, noteColor = control.Label(), control.Color
+			}
+			rows = append(rows, settingsRow{
+				label: label, middle: note, middleColor: noteColor, control: settingsSwitch, switchValue: control.Toggle, rightAlign: true,
+				configAction: detail.ID,
+				actions: []action{
+					{id: detail.ID, label: o.Icons.Glyph(components.IconAdjust), enabled: enabled},
+					{id: toggleID, enabled: control.Toggle.Enabled()},
+				},
+			})
+			continue
 		}
 		status, ink := control.Summary()
 		rows = append(rows, settingsRow{label: label, control: settingsLink, rightAlign: true, color: ink,

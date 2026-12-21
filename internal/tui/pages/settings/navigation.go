@@ -8,7 +8,7 @@ import (
 
 func (o Options) KeyboardTargets(targets []layout.Region) []layout.Region {
 	return slices.DeleteFunc(slices.Clone(targets), func(hit layout.Region) bool {
-		return hit.TooltipOnly() || IsTabID(hit.ID) && hit.ID != o.Tab.ID()
+		return hit.TooltipOnly() || hit.PointerOnly || IsTabID(hit.ID) && hit.ID != o.Tab.ID()
 	})
 }
 

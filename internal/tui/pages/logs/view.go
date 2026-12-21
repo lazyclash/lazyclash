@@ -34,7 +34,9 @@ type ViewOptions struct {
 func (m *Model) levelControl(width int, controls Controls) layout.Block {
 	o := controls.Button(LevelID)
 	o.Disabled = controls.Disabled
-	value, hit := m.LevelSelect(controls.Locale).Render(LevelID, o, controls.LevelOpen, width)
+	picker := m.LevelSelect(controls.Locale)
+	picker.Icons = controls.Icons
+	value, hit := picker.Render(LevelID, o, controls.LevelOpen, width)
 	b := layout.Block{Lines: []string{value}}
 	if !o.Disabled {
 		b.Targets = []layout.Region{hit}
@@ -266,11 +268,12 @@ func (m *Model) footer(v ViewOptions, width int, status, color string) layout.Bl
 	if !m.canJumpToLatest() {
 		return layout.Block{Lines: []string{theme.Render(layout.Pad(status, width), color, theme.Background, false)}}
 	}
-	label := v.Locale.T("logs.latest")
+	arrow := v.Icons.Glyph(components.IconScrollDown)
+	label := v.Locale.T("logs.latest") + " " + arrow
 	o := v.Button("logs.latest")
 	o.Kind, o.Disabled, o.Compact = components.ButtonSecondary, v.Busy, width < 60
 	if width < 34 {
-		label, o.Kind = components.IconScrollDown, components.ButtonIcon
+		label, o.Kind = arrow, components.ButtonIcon
 	}
 	if m.unread > 0 {
 		if status != "" {

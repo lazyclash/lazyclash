@@ -15,15 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-type delayFace uint8
-
-const (
-	delayText    delayFace = iota
-	delayAligned           // Keep the label end or spinner in the action icon's column.
-	delayTestIcon
-)
-
-func (m *Frame) DelayLabel(group, node string) (label, foreground string, face delayFace) {
+func (m *Frame) DelayLabel(group, node string) (label, foreground string, testIcon bool) {
 	return m.delayLabel(m.Testable(group, node), m.NodeTestState(group, node), m.Delay(group, node))
 }
 
@@ -41,9 +33,9 @@ func (m *Frame) CachedDelayLabel(group, node string) string {
 	return label
 }
 
-func (m *Frame) delayLabel(testable bool, state string, sample Measurement) (label, foreground string, face delayFace) {
+func (m *Frame) delayLabel(testable bool, state string, sample Measurement) (label, foreground string, testIcon bool) {
 	if !testable {
-		return "—", theme.Muted, delayText
+		return "—", theme.Muted, false
 	}
 	switch state {
 	case "testing", "queued":
@@ -52,22 +44,22 @@ func (m *Frame) delayLabel(testable bool, state string, sample Measurement) (lab
 			label, foreground = m.Spinner, theme.ProxyNodeEmphasizedBlue
 		}
 		if sample.Last.Delay > 0 {
-			label += " " + strconv.Itoa(sample.Last.Delay) + "ms"
+			label += " " + strconv.Itoa(sample.Last.Delay)
 		}
-		return label, foreground, delayAligned
+		return label, foreground, false
 	}
 	r := sample.Result
 	switch r.State {
 	case "success":
-		return strconv.Itoa(r.Delay) + "ms", delayValueColor(r.Delay), delayAligned
+		return strconv.Itoa(r.Delay), delayValueColor(r.Delay), false
 	case "timeout":
-		return m.tr("proxies.timeout"), theme.Error, delayText
+		return m.tr("proxies.timeout"), theme.Error, false
 	case "failed":
-		return m.tr("proxies.test_failed"), theme.Error, delayText
+		return m.tr("proxies.test_failed"), theme.Error, false
 	case "error":
-		return m.tr("proxies.test_error"), theme.Warning, delayText
+		return m.tr("proxies.test_error"), theme.Warning, false
 	default:
-		return components.IconTest, theme.Muted, delayTestIcon
+		return m.Icons.Glyph(components.IconTest), theme.Muted, true
 	}
 }
 
@@ -112,6 +104,7 @@ type nodeLayout struct {
 	history                        components.LatencyHistory
 	card, delay, reference         layout.Region
 	delayLabel, delayColor         string
+	referenceLabel                 string
 	nameWidth, metaWidth           int
 	delayEnabled, referenceEnabled bool
 	testIcon, delayPending         bool
@@ -134,37 +127,31 @@ func (m *Frame) layoutNode(gi, ni, width, padding int) nodeLayout {
 		return nodeLayout
 	}
 
-	// Keep the visual widths independent from the pointer targets.
+	// Both rows end at the same inset. Keep the last five cells clickable
+	// even for a single digit, without overlapping the name or metadata.
+	layoutAction := func(label string) (padded string, textWidth, hitX int) {
+		const actionWidth = 5
+		label = layout.Crop(label, contentWidth/2)
+		labelX := right - ansi.StringWidth(label)
+		hitX = max(NodeInset, min(labelX, width-actionWidth))
+		textEnd := min(labelX-gap, hitX)
+		return strings.Repeat(" ", labelX-textEnd) + label, textEnd - NodeInset, hitX
+	}
+
 	testable := m.Testable(group.Name, node)
 	sample := m.Delay(group.Name, node)
 	state := m.NodeTestState(group.Name, node)
 	nodeLayout.delayPending = state != ""
-	value, color, face := m.delayLabel(testable, state, sample)
+	value, color, testIcon := m.delayLabel(testable, state, sample)
 	switching := m.Busy && m.Model.PendingGroup == group.Name && m.Model.PendingNode == node
 	if switching {
-		value, color, face = m.tr("proxies.switching"), theme.Accent, delayText
+		value, color, testIcon = m.tr("proxies.switching"), theme.Accent, false
 	}
-	// The spinner and the end of the delay share the arrow's column.
-	iconWidth := ansi.StringWidth(components.IconTest)
-	nodeLayout.testIcon = face == delayTestIcon && iconWidth <= contentWidth/2
-	iconWidth = min(iconWidth, contentWidth/2)
-	nodeLayout.delayLabel = layout.Crop(value, contentWidth/2)
+	nodeLayout.testIcon = testIcon && ansi.StringWidth(value) <= contentWidth/2
 	nodeLayout.delayColor = color
-	delayWidth := ansi.StringWidth(nodeLayout.delayLabel)
-	if face == delayAligned {
-		delayWidth += iconWidth - 1
-	}
-	// Include the right inset and the entire reading, without taking any
-	// cell from the visible name or from the next card.
-	const actionWidth = 5
 	half := padding + 1
-	nodeLayout.nameWidth = contentWidth - delayWidth - gap
-	start := right - delayWidth
-	nameEnd := NodeInset + nodeLayout.nameWidth
-	if !testable {
-		nameEnd = min(nameEnd, NodeInset+ansi.StringWidth(layout.Clean(node)))
-	}
-	start = max(nameEnd, min(start, width-actionWidth))
+	var start int
+	nodeLayout.delayLabel, nodeLayout.nameWidth, start = layoutAction(value)
 	nodeLayout.delay = layout.Region{
 		ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: start, W: width - start,
 		H: half, TitleRow: uint8(half),
@@ -181,10 +168,7 @@ func (m *Frame) layoutNode(gi, ni, width, padding int) nodeLayout {
 	delaySupported := m.DelayBackend != nil
 	nodeLayout.delayEnabled = ready && delaySupported && testable
 	if m.canBrowseReference(group.Name, node) {
-		arrowWidth := ansi.StringWidth(IconEnterGroup)
-		referenceWidth := max(arrowWidth, iconWidth)
-		nodeLayout.metaWidth = contentWidth - referenceWidth - gap
-		start := max(NodeInset+nodeLayout.metaWidth, width-actionWidth)
+		nodeLayout.referenceLabel, nodeLayout.metaWidth, start = layoutAction(m.Icons.Glyph(IconEnterGroup))
 		nodeLayout.reference = layout.Region{
 			ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: start, Y: half,
 			W: width - start, H: half, TitleRow: 1,
@@ -232,16 +216,14 @@ func (m *Frame) node(gi, ni, width, padding int) layout.Block {
 		}
 	}
 	edge := theme.Render(rail, railColor, railSurface, false)
-	actionIconColor := func(target layout.Region, enabled bool) string {
+	actionIcon := func(target layout.Region, label string, enabled bool, color string) string {
 		if enabled && m.Hover == target.ID {
-			return theme.Accent
+			color = theme.Accent
 		}
-		return theme.Muted
+		return theme.Render(layout.Pad(label, target.W), color, surface, false)
 	}
 	delayColor := proxyNodeForeground(nodeLayout.delayColor, emphasized)
-	if nodeLayout.testIcon {
-		delayColor = actionIconColor(nodeLayout.delay, nodeLayout.delayEnabled)
-	} else if nodeLayout.delayEnabled && !nodeLayout.delayPending && m.Hover == nodeLayout.delay.ID && !m.Plain && !m.Dim {
+	if !nodeLayout.testIcon && nodeLayout.delayEnabled && !nodeLayout.delayPending && m.Hover == nodeLayout.delay.ID && !m.Plain && !m.Dim {
 		nodeLayout.delayLabel = lipgloss.NewStyle().Bold(true).Render(nodeLayout.delayLabel)
 	}
 	name, nameWidth := layout.Clean(node), nodeLayout.nameWidth
@@ -253,8 +235,10 @@ func (m *Frame) node(gi, ni, width, padding int) layout.Block {
 	}
 	nameLabel := lipgloss.NewStyle().Bold(true).Render(layout.Crop(name, nameWidth))
 	line := edge + theme.Render(prefix, theme.Focus, surface, false) + theme.Render(layout.Pad(nameLabel, nameWidth), theme.Foreground, surface, false)
-	if nodeLayout.delayLabel != "" {
-		line += theme.Render(" "+nodeLayout.delayLabel, delayColor, surface, false)
+	if nodeLayout.testIcon {
+		line += actionIcon(nodeLayout.delay, nodeLayout.delayLabel, nodeLayout.delayEnabled, theme.Muted)
+	} else if nodeLayout.delayLabel != "" {
+		line += theme.Render(nodeLayout.delayLabel, delayColor, surface, false)
 	}
 	metaColor := proxyNodeForeground(theme.Muted, emphasized)
 	metadata, currentMember := m.NodeMeta(g.Name, node)
@@ -264,11 +248,11 @@ func (m *Frame) node(gi, ni, width, padding int) layout.Block {
 	}
 	meta := edge + theme.Render(" "+layout.Pad(label, nodeLayout.metaWidth), metaColor, surface, false)
 	if nodeLayout.reference.W > 0 {
-		arrowColor := actionIconColor(nodeLayout.reference, nodeLayout.referenceEnabled)
-		if nodeLayout.referenceEnabled && m.PointerFocus.Keyboard(m.Focus) == id && m.Hover != nodeLayout.reference.ID {
+		arrowColor := theme.Muted
+		if nodeLayout.referenceEnabled && m.PointerFocus.Keyboard(m.Focus) == id {
 			arrowColor = theme.Foreground
 		}
-		meta += theme.Render(" ", metaColor, surface, false) + theme.Render(IconEnterGroup, arrowColor, surface, false)
+		meta += actionIcon(nodeLayout.reference, nodeLayout.referenceLabel, nodeLayout.referenceEnabled, arrowColor)
 	}
 	b := layout.Block{Lines: make([]string, CardHeight(padding))}
 	b.Lines[padding] = theme.Render(layout.Pad(line, width), theme.Foreground, surface, false)

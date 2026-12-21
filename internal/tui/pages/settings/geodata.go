@@ -27,7 +27,7 @@ func geoMaintenanceRow(o Options, width int) settingsRow {
 	if ansi.StringWidth(label)+8 > width {
 		// A link can wrap the full action label without clipping the button.
 		return settingsRow{label: label, control: settingsLink,
-			actions: []action{{id: GeoID, label: settingsDetailChevron, enabled: enabled}}}
+			actions: []action{{id: GeoID, label: o.Icons.Glyph(settingsDetailChevron), enabled: enabled}}}
 	}
 	return settingsRow{label: o.Locale.T("settings.geoGroup"), control: settingsTrailing,
 		actions: []action{{id: GeoID, label: label, enabled: enabled}}}

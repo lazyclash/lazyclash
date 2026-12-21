@@ -4,6 +4,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 )
 
 type coreBoolSetting struct {
@@ -39,6 +40,19 @@ func (o Options) Switch(id string) (components.Switch, bool) {
 		return components.Switch{On: !o.HideKeyHints, Pending: o.KeyHintsPending}, true
 	}
 	s := o.Snapshot
+	network := networkview.View{Snapshot: s, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable}
+	switch id {
+	case AllowLANToggleID:
+		return components.Switch{On: s.RuntimeSettings.AllowLAN, Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
+	case ExternalControlToggleID:
+		return components.Switch{On: s.RuntimeSettings.ExternalControlEnabled(), Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
+	case "terminal.toggle":
+		return network.TerminalStatus().Toggle, true
+	case "system.toggle":
+		return network.DesktopStatus().Toggle, true
+	case "tun.toggle":
+		return network.TUNStatus().Toggle, true
+	}
 	control := components.Switch{Disabled: o.Busy || o.StateUnavailable || !s.Installed, Pending: o.PendingOperation == id}
 	switch id {
 	case AutostartID:

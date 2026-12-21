@@ -56,7 +56,7 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 		o.Kind, o.Disabled = components.ButtonText, m.Busy || m.Quitting
 		compact := id == "proxies.back" && m.Narrow()
 		if compact {
-			label = IconBack
+			label = m.Icons.Glyph(IconBack)
 			o.Kind, o.Compact = components.ButtonIcon, true
 		}
 		v := components.Button(layout.Clean(label), o)
@@ -103,7 +103,7 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 	body.compactHeader = m.compactMemberHeader(width)
 	if !body.compactHeader {
 		if len(m.Model.History) > 0 {
-			button("proxies.back", IconBack+" "+m.tr("proxies.back"))
+			button("proxies.back", m.Icons.Prefix(IconBack)+m.tr("proxies.back"))
 		} else if m.MemberGroup() != "" {
 			button("proxies.directory", m.tr("proxies.directory"))
 		}

@@ -49,17 +49,18 @@ func (m *Model) MoveTab(key, focus string) string {
 func (t Tab) ID() string { return coreSettingsTabs[t] }
 
 type Options struct {
-	Snapshot                                                                                           app.Snapshot
-	Locale                                                                                             i18n.Localizer
-	Tab                                                                                                Tab
-	Number                                                                                             *NumberEditor
-	InitialSnapshot                                                                                    components.EmptyStateOptions
-	BodyHeight                                                                                         int
-	Focus, Hover, OpenSelect, PendingOperation, CoreAction                                             string
-	LanguagePreference, Theme, EffectiveTheme, StartPage, EditorCommand, DownloadMethod                string
-	Busy, Dim, PlainButtons, Monochrome, HideKeyHints, KeyHintsPending, StateUnavailable, PointerFocus bool
-	Tooltips, CapsuleSwitches, PlainSwitches, ShowKeyHintsPending                                      bool
-	SwitchPosition                                                                                     func(string) *float64
+	Icons                                                                                                       components.Icons
+	Snapshot                                                                                                    app.Snapshot
+	Locale                                                                                                      i18n.Localizer
+	Tab                                                                                                         Tab
+	Number                                                                                                      *NumberEditor
+	InitialSnapshot                                                                                             components.EmptyStateOptions
+	BodyHeight                                                                                                  int
+	Focus, Hover, OpenSelect, PendingOperation, CoreAction                                                      string
+	LanguagePreference, Theme, EffectiveTheme, StartPage, EditorCommand, EffectiveEditorCommand, DownloadMethod string
+	Busy, Dim, PlainButtons, Monochrome, HideKeyHints, KeyHintsPending, StateUnavailable, PointerFocus          bool
+	Tooltips, CapsuleSwitches, PlainSwitches, ShowKeyHintsPending                                               bool
+	SwitchPosition                                                                                              func(string) *float64
 }
 
 type action struct {
