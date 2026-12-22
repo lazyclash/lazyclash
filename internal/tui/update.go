@@ -31,6 +31,10 @@ type preferenceSaved interface {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if tick, ok := msg.(*sunsetTick); ok {
+		cmd := m.advanceSunset(tick)
+		return m, cmd
+	}
 	if _, tick := msg.(about.Tick); tick || m.about != nil {
 		if handled, cmd := m.updateAbout(msg); handled {
 			return m, cmd
@@ -451,6 +455,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, animation)
 	}
 	arrival := m.syncArrival()
+	if sunset := m.syncSunset(); sunset != nil {
+		cmd = tea.Batch(cmd, sunset)
+	}
 	intro := m.syncLogoIntro()
 	scene := m.syncInstallScene()
 	timers := m.syncNotificationTimers(time.Now())

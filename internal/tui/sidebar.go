@@ -2,7 +2,6 @@ package tui
 
 import (
 	"strings"
-	"sync"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -26,6 +25,7 @@ type sidebarState struct {
 	bounds      layout.Region
 	focus, page string
 	popup       bool
+	sunset      sunsetMotion
 }
 
 type sidebarLayout struct {
@@ -214,8 +214,8 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			y := index*g.itemHeight + g.itemHeight/2
 			layout.PutRows(lines, 0, y, theme.Render("▌", theme.PrimaryButtonBackground, background, false), g.width)
 			if g.itemHeight == 3 {
-				layout.PutRows(lines, 0, y-1, theme.Render("▖", theme.Focus, background, false), g.width)
-				layout.PutRows(lines, 0, y+1, theme.Render("▘", theme.Accent, background, false), g.width)
+				layout.PutRows(lines, 0, y-1, theme.Render("▌", theme.Focus, background, false), g.width)
+				layout.PutRows(lines, 0, y+1, theme.Render("▌", theme.Accent, background, false), g.width)
 			}
 		}
 		if halfRows && previous != background {
@@ -297,52 +297,6 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 	return visible
 }
 
-// Each row is a stencil with a foreground and a background key per cell.
-// Partial blocks shape the fronds and sun. Smaller marks pick out windows
-// and ripples without changing the terminal's cell size.
-var viceCitySunset = sync.OnceValue(func() []string {
-	rows := [...]struct{ glyphs, fg, bg string }{
-		{" ·      ✦       ·   ", ".K......s.......p...", "...................."},
-		{"▂▄▂▗▅▆▅▂▆▆▆▆▆·▆▆▆▆▆▆", "........33333K333333", "33333333222223222222"},
-		{"▃▅▙▛▘▃▅▃▂▅▆▇▇▆▅▂▄▄▄▄", "........BAAAAAAB5555", "44444444444444444444"},
-		{"▘▗▛ ▛▀▜▖▄▄▄▄▄▄▄▄▇▖━━", "........CCCCCCCCCC77", "555.555CBBBBBBBB5666"},
-		{"▗▛▗▌▝▜▖▄▄▄▄▄▄▄▄▄▄▄▄▄", ".......EEEEEEEEEEE77", "666666DDDDDDDDDDDD66"},
-		{"▘▗▘▌ ▝▌▆▆▆▆▆▆▆▆▆▆▌▅▂", "....7..eeeeeeeeeeeWW", "77777776555555555777"},
-		{"▃▂▐▘▂▆▕▅▃▄▄▄▄▄▄▃▃▕▔▃", "MW..3MpWMFFFFFFFWtqW", "888888MeF55555557MWM"},
-		{"▅▆▛▅▃▔⣊▄▔▃▂▂▁▂▅⠂▔⠆⠶⢸", ".....qp.pMWWWMWpqKpp", "MWWM3WMWW544445MWWWW"},
-		{"▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔", "wwwwwtwKpKEFCEpKtKpt", "......12MM335533MM22"},
-		{"▔▔──━━▔▔▔━━▔▔▔━━▔▔▔─", "wtwwttqtK46ECC66tqww", "...................."},
-		{"  ▔▔  ▔▔ ▔▔▔━━▔▔▔▔  ", "..ww..tw.46Fp654wK..", "...................."},
-	}
-	ink := map[byte]string{
-		'.': theme.SidebarBackground, '1': "#1c1136", '2': "#30194f",
-		'3': "#4e246f", '4': "#722d8c", '5': "#9a327e", '6': "#c33f84", '7': "#e85a90", '8': "#fb878a",
-		'A': "#fff2b4", 'B': "#ffdd92", 'C': "#ffc580", 'D': theme.Focus,
-		'E': theme.PrimaryButtonBackground, 'e': "#ff6e83", 'F': "#ff6aa9",
-		'W': "#211338", 'M': "#33164f", 'K': "#9959b0", 't': "#438cb1", 'w': "#343269",
-		'p': theme.Accent, 'q': theme.TrafficDownloadColor, 's': theme.PageTitleForeground,
-	}
-	lines := make([]string, len(rows))
-	for y, row := range rows {
-		// Omit the whole scene if the cells don't line up, e.g. wide blocks.
-		glyphs := []rune(row.glyphs)
-		if len(glyphs) != len(row.fg) || len(glyphs) != len(row.bg) || ansi.StringWidth(row.glyphs) != frame.SidebarWidth {
-			return nil
-		}
-		var line strings.Builder
-		for x := 0; x < len(glyphs); {
-			end := x + 1
-			for end < len(glyphs) && row.fg[end] == row.fg[x] && row.bg[end] == row.bg[x] {
-				end++
-			}
-			line.WriteString(theme.Render(string(glyphs[x:end]), ink[row.fg[x]], ink[row.bg[x]], false))
-			x = end
-		}
-		lines[y] = line.String()
-	}
-	return lines
-})
-
 func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Region {
 	center := func(y int, line string) layout.Region {
 		line = layout.Crop(line, g.width)
@@ -351,21 +305,7 @@ func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Regi
 		layout.PutRows(rows, x, y, line, o.Width)
 		return layout.Region{X: x, Y: y, W: w, H: 1}
 	}
-	// Reserve both readings even when stopped, plus an empty row above
-	// and below the scene. Trim only outer sky and water on short screens.
-	space := g.footerHeight - (sidebarStatusAndRates + 2)
-	limit := space - 2
-	if o.EffectiveTheme == prefs.ThemeGTAVI && limit >= 8 && g.width == frame.SidebarWidth && !o.PlainButtons && !o.Monochrome && !o.Dim {
-		lines := viceCitySunset()
-		if limit < len(lines) {
-			start := (len(lines) - limit) / 2
-			lines = lines[start : start+limit]
-		}
-		top := g.menuY + g.height + (space-len(lines))/2
-		for i, line := range lines {
-			layout.PutRows(rows, 0, top+i, line, o.Width)
-		}
-	}
+	g.drawSunset(rows, o)
 	// Anchor the status by capacity alone, even when rates disappear.
 	statusY := g.end - 1
 	if g.footerHeight == 2 || g.footerHeight > sidebarStatusAndRates {

@@ -58,12 +58,18 @@ func TestGTAVISidebarSelectionAndFocus(t *testing.T) {
 	cells := themeViewCells(m)
 	row := findTarget(t, m, "nav.settings")
 	y := row.Y + row.H/2
-	if !slices.Equal(hits, m.targets) || cells.CellAt(0, y).Content != "▌" ||
+	if !slices.Equal(hits, m.targets) || row.H != 3 ||
 		!strings.Contains(ansi.Strip(m.View().Content), "› Connections") {
 		t.Fatal("GTA VI lost the independent current-page or focus marker, or moved a control")
 	}
 	expectThemeColor(t, "sidebar", cells.CellAt(0, 0).Style.Bg, "#100d23")
-	expectThemeColor(t, "current page", cells.CellAt(0, y).Style.Fg, "#ff907d")
+	for i, want := range []string{"#ffb578", "#ff907d", "#ff86c4"} {
+		cell := cells.CellAt(0, row.Y+i)
+		if cell.Content != "▌" {
+			t.Fatalf("current-page rail at row %d: got %q, want a full-height half block", i, cell.Content)
+		}
+		expectThemeColor(t, "current page", cell.Style.Fg, want)
+	}
 	expectThemeColor(t, "canvas", cells.CellAt(row.W, y).Style.Bg, "#251934")
 	hovered := findTarget(t, m, "nav.logs")
 	expectThemeColor(t, "hovered label", cells.CellAt(hovered.W/2, hovered.Y+hovered.H/2).Style.Fg, "#fff0fa")
