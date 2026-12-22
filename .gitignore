@@ -21,8 +21,9 @@ go.work
 go.work.sum
 
 # Project build and test artifacts
-/bin/
-/.test-artifacts/
+/bin
+/.test-artifacts
+/.build-volume
 
 # Local planning and manual tests
 /TODO.md

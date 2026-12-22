@@ -1,5 +1,5 @@
 .PHONY: build run test check race i18n-check clean-test-artifacts package
-record = python3 scripts/test_artifacts.py
+record = python3 -B scripts/test_artifacts.py
 packages = ./... github.com/charmbracelet/ultraviolet/...
 RACE_TIMEOUT ?= 40m
 
@@ -21,4 +21,4 @@ clean-test-artifacts:
 
 package: export SNAPSHOT_VERSION := $(or $(VERSION),dev)
 package:
-	goreleaser release --snapshot --clean --skip=homebrew
+	python3 scripts/build_storage.py goreleaser release --snapshot --clean --skip=homebrew
