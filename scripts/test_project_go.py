@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -13,6 +14,11 @@ class ProjectGoTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
+        # Keep the fake compiler and its cache independent of a developer's disk.
+        scripts = root / "scripts"
+        scripts.mkdir()
+        self.wrapper = shutil.copy2(WRAPPER, scripts)
+        shutil.copy2(WRAPPER.with_name("build_storage.py"), scripts)
         self.cache = root / "lazyclash/go-build"
         self.record = root / "calls"
         self.env = {
@@ -39,7 +45,7 @@ esac
             path.chmod(0o755)
 
     def go(self, *args):
-        return subprocess.run([WRAPPER, *args], env=self.env, capture_output=True, timeout=10)
+        return subprocess.run([self.wrapper, *args], env=self.env, capture_output=True, timeout=10)
 
     def test_tui_debug_info_is_omitted_only_for_default_test_builds(self):
         self.assertEqual(self.go("test", "./...").returncode, 0)
@@ -67,7 +73,7 @@ esac
 
     def test_only_last_concurrent_build_trims(self):
         self.env["BLOCKS"] = "9765626"
-        with subprocess.Popen([WRAPPER, "wait"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        with subprocess.Popen([self.wrapper, "wait"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, env=self.env) as active:
             try:
                 self.assertEqual(active.stdout.readline(), b"ready\n")
@@ -87,5 +93,19 @@ esac
         self.cache.parent.unlink()
         self.cache.parent.mkdir()
         self.cache.symlink_to(unrelated, target_is_directory=True)
+        self.assertNotEqual(self.go("build").returncode, 0)
+        self.assertFalse(self.record.exists())
+
+    def test_invalid_external_volume_never_falls_back_to_local_cache(self):
+        (self.record.parent / ".build-volume").write_text("invalid")
+        result = self.go("build")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"build volume", result.stderr)
+        self.assertFalse(self.cache.exists())
+        self.assertFalse(self.record.exists())
+
+    def test_symlinked_lock_is_refused(self):
+        self.cache.mkdir(parents=True)
+        (self.cache.parent / "go-build.lock").symlink_to(self.record)
         self.assertNotEqual(self.go("build").returncode, 0)
         self.assertFalse(self.record.exists())

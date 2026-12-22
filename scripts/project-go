@@ -7,6 +7,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+from build_storage import configure
+
 
 # Keep the project-specific cache small enough that repeated TUI builds do not
 # turn it into a second copy of the repository.
@@ -19,7 +22,7 @@ def main():
     cache_root = Path(os.environ.get("XDG_CACHE_HOME") or default_root)
     if not cache_root.is_absolute():
         cache_root = default_root
-    project = cache_root / "lazyclash"
+    project = configure() or cache_root / "lazyclash"
     if project.is_symlink():
         sys.exit(f"Refusing to manage a symbolic link as the project cache: {project}")
     project.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -37,7 +40,10 @@ def main():
         args.insert(1, TUI_TEST_FLAGS)
 
     # The lock stays outside GOCACHE so go clean never replaces its inode.
-    with (project / "go-build.lock").open("ab") as lock:
+    lock_path = project / "go-build.lock"
+    if lock_path.is_symlink():
+        sys.exit(f"Refusing a symbolic link as the Go build lock: {lock_path}")
+    with lock_path.open("ab") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         # Keep the lease alive if the wrapper exits before the Go process.
         status = subprocess.run(["go", *args], env=env, pass_fds=(lock.fileno(),)).returncode

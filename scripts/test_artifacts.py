@@ -19,6 +19,11 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT_ROOT = ROOT / ".test-artifacts"
+# Linux fixtures also copy this script on its own, without the host configuration.
+if os.path.lexists(ROOT / ".build-volume"):
+    from build_storage import configure
+
+    ARTIFACT_ROOT = configure(ROOT) / "test-artifacts"
 STORE = ARTIFACT_ROOT / "managed"
 FAILURE_BUDGET = 2_000_000_000
 EXPORT_BUDGET = 2_000_000_000

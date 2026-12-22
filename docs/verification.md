@@ -41,6 +41,18 @@ LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
   ./scripts/project-go test ./internal/tui -run '^TestNodeShareLinkMihomoIntegration$' -count=1 -v
 ```
 
+### macOS 外接构建盘（可选）
+
+未配置外接盘的工作区继续使用原有路径。经常编译时，用 `make` 或 `./scripts/project-go` 复用同一份缓存。每次为 `GOCACHE` 或 `XDG_CACHE_HOME` 新建临时目录都会额外保留一套编译结果。
+
+每个工作区可用未纳入 Git 的 `.build-volume` 文件指定一个外接宗卷，文件中只写 `diskutil info` 显示的 Volume UUID。先在该卷上创建专用的 `lazyclash/{go-build,go-mod,go-tmp,bin,test-artifacts}` 目录，将仓库的 `bin` 和 `.test-artifacts` 分别链接到其中的 `bin` 和 `test-artifacts`。切换前先保存已有文件，测试产物目录不能混放其他资料，会按保留规则清理。
+
+构建和测试前会核对宗卷及链接。未挂载、换了同名盘或目录不安全时会停止。用 `./scripts/project-go env GOCACHE GOMODCACHE GOTMPDIR` 检查编译缓存、独立模块缓存和临时目录。首次使用时需下载依赖。源码、Git 和其他项目的 Go 缓存保持原位。
+
+普通 `go` 命令不会自动读取该文件。其他工具可用 `python3 -B scripts/build_storage.py 命令 参数…` 启动，继承外接盘临时目录并关闭 Python 字节码缓存。显式输出路径仍按原样使用。脚本测试可运行 `python3 -B scripts/build_storage.py python3 -m unittest discover -s scripts -p 'test_*.py'`。
+
+断开前先等待构建和测试结束。要恢复内置盘构建，先保存需要的外接盘文件，核对并移除仓库内的两个链接和 `.build-volume`，再恢复本地输出目录。无需删除外接盘中的文件。
+
 ## 真实终端
 
 概览、设置、代理、连接、规则和日志都有独立的 PTY 脚本。以下示例在终端中运行概览测试夹具，检查中文界面在不同尺寸下的渲染与交互。
