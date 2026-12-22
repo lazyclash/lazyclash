@@ -129,6 +129,12 @@ def card_bounds(screen, label_x):
     return left, end
 
 
+def aligned_dropdown(row, right, profile):
+    # Plain controls keep a closing bracket before the two-cell card inset.
+    suffix = ["▾", "]"] if profile == "no-color" else ["▾"]
+    return row[right - 2 - len(suffix):right - 2] == suffix
+
+
 def check_card_stacks(terminal, words, columns):
     screen = terminal.screen
     starts = []
@@ -1512,7 +1518,7 @@ def exercise(preview, binary, output, language, profile, args):
             if key in switch_defaults:
                 check_switch(terminal, words, key, switch_defaults[key], profile)
             else:
-                assert any(line[right-3] == "▾" for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
+                assert any(aligned_dropdown(line, right, profile) for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
 
         toggle_setting(terminal, words, "settings.storeFakeIP", False, profile)
         select_tab("resources")
@@ -1520,7 +1526,7 @@ def exercise(preview, binary, output, language, profile, args):
         for key in ("settings.logLevel", "settings.findProcessMode"):
             x, y = position(terminal, words[key])
             left, right = card_bounds(terminal.screen, x)
-            assert x == left + 4 and terminal.screen.cells[y][right-3] == "▾", key
+            assert x == left + 4 and aligned_dropdown(terminal.screen.cells[y], right, profile), key
         preview.capture(terminal, output, "settings-resources", args)
         click(terminal, check_switch(terminal, words, "settings.geoAutoUpdate", False, profile))
         dismiss_toasts(terminal)
@@ -1552,7 +1558,7 @@ def exercise(preview, binary, output, language, profile, args):
             assert styles[right-3][1] == before, "the value and arrow should share a background"
         for label in ("settings.startPage", "settings.theme", "settings.iconStyle"):
             _, y = position(terminal, words[label])
-            assert terminal.screen.cells[y][right-3] == "▾", "dropdown arrows are misaligned"
+            assert aligned_dropdown(terminal.screen.cells[y], right, profile), "dropdown arrows are misaligned"
             assert terminal.screen.cells[y][trigger_x] not in (" ", ""), "dropdown values are misaligned"
         label_x, _ = position(terminal, words["dashboard.language.title"])
         check_row_hover(terminal, trigger_y, left, right, (trigger_x, right-3), profile,
@@ -1573,7 +1579,7 @@ def exercise(preview, binary, output, language, profile, args):
         trigger = position(terminal, current)
         # Wrapped selectors keep the same trailing edge as the other controls.
         left, right = card_bounds(terminal.screen, label_x)
-        assert trigger[1] == label_y + 1 and terminal.screen.cells[trigger[1]][right-3] == "▾", \
+        assert trigger[1] == label_y + 1 and aligned_dropdown(terminal.screen.cells[trigger[1]], right, profile), \
             "wrapped dropdown lost its right alignment below the label"
         preview.capture(terminal, output, "settings-wrapped-26x24", args)
         before = terminal.screen.styles[label_y][left][1]

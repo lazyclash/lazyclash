@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -22,6 +23,12 @@ import (
 )
 
 func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
+	// Freeze the uptime tooltip so only pointer motion can change the frame.
+	synctest.Test(t, checkOverviewNetworkHover)
+}
+
+func checkOverviewNetworkHover(t *testing.T) {
+	t.Helper()
 	m := ready(newOverviewPTYBackend("desktop").fakeBackend)
 	directionCleanup(t, &m)
 	m.focus, m.width, m.height = "network.configure", 124, 34
@@ -45,7 +52,11 @@ func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
 			}
 			cells := themeViewCells(m)
 			for _, col := range []int{left - 2, left, hit.X - 1, hit.X + hit.W} {
-				expectThemeColor(t, id+" row", cells.CellAt(col, hit.Y).Style.Bg, theme.Panel)
+				cell := cells.CellAt(col, hit.Y)
+				if !cell.Equal(idle.CellAt(col, hit.Y)) {
+					t.Fatalf("%s at x=%d: hover changed row cell (%d, %d)", id, x, col, hit.Y)
+				}
+				expectThemeColor(t, id+" row", cell.Style.Bg, theme.Panel)
 			}
 			rail := hit.X + hit.W - 3
 			if changed := !cells.CellAt(rail, hit.Y).Equal(idle.CellAt(rail, hit.Y)); changed != (hover == id) {
