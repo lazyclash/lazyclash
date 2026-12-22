@@ -81,7 +81,11 @@ func TestIconPreviewKeyboardAndMouse(t *testing.T) {
 
 func TestIconPreviewLayout(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {40, 18}, {40, 16}, {24, 10}} {
+		sizes := [][2]int{{160, 45}, {120, 32}, {80, 24}, {56, 15}, {40, 18}, {40, 16}, {36, 16}, {24, 10}}
+		if language == i18n.Chinese {
+			sizes = append(sizes, [2]int{40, 15})
+		}
+		for _, size := range sizes {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
 				m := iconSettingsModel(t, &fakeBackend{})
 				directionCleanup(t, &m)
@@ -101,9 +105,13 @@ func TestIconPreviewLayout(t *testing.T) {
 				} else {
 					findTarget(t, m, "icons.cancel")
 					findTarget(t, m, "icons.confirm")
+					screen := ansi.Strip(m.screen)
+					if !strings.Contains(screen, "Symbols Nerd Font Mono") {
+						t.Fatalf("fallback font name missing or split across lines:\n%s", screen)
+					}
 					for _, id := range []string{"dashboard.page.overview", "dashboard.page.settings", "tooltip.testLatency", "settings.iconStyle.config", "header.refresh", "settings.iconStyle.locate", "tooltip.copy", "yaml_editor.paste", "connections.pause", "connections.resume"} {
-						if !strings.Contains(ansi.Strip(m.screen), m.tr(id)) {
-							t.Fatalf("missing sample %q:\n%s", m.tr(id), ansi.Strip(m.screen))
+						if !strings.Contains(screen, m.tr(id)) {
+							t.Fatalf("missing sample %q:\n%s", m.tr(id), screen)
 						}
 					}
 				}
