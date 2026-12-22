@@ -77,9 +77,11 @@ python3 scripts/traffic-pty.py --lang zh-Hans --profile truecolor \
   --scenario steady --scenario waiting --scenario zero --scenario gap --scenario restart
 ```
 
-首装夹具在真实 PTY 中运行 TUI，内核、下载、订阅和服务操作由内存后端模拟。以下命令覆盖昼夜切换、点击小猫、文件详情、下载中断、导入及首次启动重试。去掉 `--theme light` 可检查深色主题。彩色终端的 `phases` 场景在 160×45 和 120×32 检查悬浮卡片四周的湖面，在 80×24、60×20 和 120×18 检查通栏布局。脚本会等安装卡片和底栏就位后再操作，将 160×45 放大到 239×54、缩小到 80×24 再恢复原尺寸，检查点击位置以及下载、GeoData 和安装结果的卡片位置。可单独指定 `--size 239x54` 检查整个安装过程。
+首装夹具在真实 PTY 中运行 TUI，内核、下载、订阅和服务操作由内存后端模拟。以下命令覆盖首次查询、文件详情、下载中断、导入及首次启动重试。去掉 `--theme light` 可检查深色主题。
 
-`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-lake` 显示卡片升起前的完整湖景（若 PTY 捕获到开场），`-initial` 显示就位后的卡片，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。`-result` 显示仍在首装页的安装结果，`-success` 显示返回概览后的界面。
+彩色终端的 `phases` 场景检查首帧直接出现表单，版本查询期间可以展开来源菜单。160×45 和 120×32 检查双栏，80×24 检查单栏。从 160×45 依次调整到 239×54、80×24、60×20 再恢复原尺寸，检查安装按钮位置、焦点、精简视图和展开视图。
+
+`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-first` 显示版本查询期间的首帧，`-initial` 显示版本就绪后的表单，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。`-result` 显示仍在首装页的安装结果，`-success` 显示返回概览后的界面。
 
 ```sh
 mkdir -p .test-artifacts/onboarding
