@@ -590,14 +590,7 @@ func (m *Model) connectionsBody(width int) (string, []layout.Region) {
 
 func (m *Model) inlineInstallBody(width int) (string, []layout.Region) {
 	card := m.inlineInstallCard(m.navigationOptions(), width)
-	if card.Floating() {
-		// Preserve logical text positions without rasterizing the scene.
-		p := card.Panel
-		margin := strings.Repeat(" ", p.X)
-		for y := p.Y; y < p.Y+p.H; y++ {
-			card.Lines[y] = margin + card.Lines[y]
-		}
-	}
+	// Card already positions both the text and the targets inside its margins.
 	return strings.Join(card.Lines, "\n"), card.Targets
 }
 

@@ -37,12 +37,8 @@ type installScene struct {
 }
 
 type installSceneFrame struct {
-	options  sleepcat.Options
-	last     core.Sample
-	frozen   bool
-	language string
-	lines    []string
-	water    []string // Reflection from the panel's landing row to the bottom of the terminal.
+	options sleepcat.Options
+	lines   []string
 }
 
 type installSceneTick uint64
@@ -64,23 +60,28 @@ func (m *Model) supportsInstallScene(width, height int) bool {
 	return !m.noColor && m.colorProfile >= colorprofile.ANSI256 && width >= 46 && height >= 15
 }
 
-// Painting is separate from calculating the logical controls. A keyboard
-// traversal never rasterizes the sky or acquires decorative focus stops.
-func (m *Model) landscape(width, height, lakeRows int, phase sleepcat.Phase, rates core.Rates, now time.Time) layout.Block {
+// Import and the first confirmed start retain their existing illustration.
+func (m *Model) landscape(width, height int, phase sleepcat.Phase, rates core.Rates, now time.Time) layout.Block {
 	s := &m.scene
 	if light := m.effectiveTheme() == prefs.ThemeLight; light != s.lightTheme {
 		s.lightTheme, s.inverted, s.transition = light, false, 0
 	}
 	if phase != s.phase {
-		// GeoData changes the tracks below the cat, not its breathing or
-		// the phase of the rising Zs.
-		if s.phase != sleepcat.Verify || phase != sleepcat.Geo {
-			s.frame = 0
+		s.frame, s.phase = 0, phase
+	}
+	if phase == sleepcat.Download || phase == sleepcat.Interrupted {
+		// Let the trace occupy its own rows on the card, without a backdrop
+		// or an animation clock. Only actual transfer samples move the tip.
+		backgrounds := make([]string, height)
+		for i := range backgrounds {
+			backgrounds[i] = theme.Panel
 		}
-		s.phase = phase
+		frozen := phase == sleepcat.Interrupted || len(rates) == 0 || now.Sub(rates[len(rates)-1].At) >= core.StallTimeout
+		chart := rates.Chart(m.locale, width, backgrounds, s.lightTheme, frozen)
+		return layout.Block{Lines: strings.Split(chart, "\n")}
 	}
 	o := sleepcat.Options{
-		Width: width, Height: height - lakeRows, Roomy: lakeRows > 0, Light: s.lightTheme != s.inverted,
+		Width: width, Height: height, Light: s.lightTheme != s.inverted,
 		Indexed: m.colorProfile == colorprofile.ANSI256, Phase: phase,
 		Frame: s.frame, Pet: s.pet, Transition: s.transition,
 	}
@@ -93,28 +94,8 @@ func (m *Model) landscape(width, height, lakeRows int, phase sleepcat.Phase, rat
 			o.ExitTo = theme.MistCanvas
 		}
 	}
-	var latest core.Sample
-	if len(rates) > 0 {
-		latest = rates[len(rates)-1]
-	}
-	lang := m.locale.Language()
-	frozen := phase == sleepcat.Interrupted || phase == sleepcat.Download && now.Sub(latest.At) >= core.StallTimeout
-	depth := 0
-	if m.arrival.phase == arrivalOpening || lakeRows > 0 {
-		depth = m.height - o.Height
-	}
-	if s.cache == nil || s.cache.options != o || s.cache.last != latest || s.cache.language != lang || s.cache.frozen != frozen ||
-		len(s.cache.water) != depth-lakeRows {
-		rows := sleepcat.Render(o)
-		if r, bg := sleepcat.Chart(o); r.W > 0 {
-			chart := rates.Chart(m.locale, r.W, bg, o.Daytime(), frozen)
-			layout.PutRows(rows, r.X, r.Y, chart, o.Width)
-		}
-		// Sample the same reflection before and after the rise. Drawing just
-		// the uncovered strip at a new depth would move every reflected pixel.
-		water := sleepcat.Lake(o, depth)
-		rows = append(rows, water[:lakeRows]...)
-		s.cache = &installSceneFrame{options: o, last: latest, language: lang, lines: rows, water: water[lakeRows:], frozen: frozen}
+	if s.cache == nil || s.cache.options != o {
+		s.cache = &installSceneFrame{options: o, lines: sleepcat.Render(o)}
 	}
 	cat, sky := sleepcat.Regions(o)
 	cat.ID, sky.ID = installCat, installSky
@@ -151,10 +132,6 @@ func (m *Model) sceneKey(k tea.KeyPressMsg) bool {
 			m.revealContentFocus()
 		}
 		return true
-	case shortcuts.ToggleSky.Matches(k):
-		return m.targetVisible(installSky) && (k.IsRepeat || m.sceneClick(installSky))
-	case shortcuts.PetCat.Matches(k):
-		return m.targetVisible(installCat) && (k.IsRepeat || m.sceneClick(installCat))
 	case shortcuts.TransferDetails.Matches(k):
 		if m.scene.simple || m.job != "install" || m.wizard.ReadingStatus() {
 			return false
@@ -185,11 +162,8 @@ func (m *Model) sceneHints(base string) shortcuts.Hints {
 		return hints
 	}
 	w := m.inlineInstallState()
-	if m.scene.cache == nil {
-		return shortcuts.Legend(base)
-	}
 	switch {
-	case w.Step == core.Installing && !w.ReadingStatus() && m.focus == "content":
+	case w.Step == core.Installing && w.ShowSummary() && !w.ReadingStatus() && m.focus == "content":
 		base = m.tr("dashboard.setup.transferHint", w.CancelLabel(m.locale))
 	case w.Step == core.Source && m.focus == "setup.install" && m.inlineCanInstall():
 		base = m.tr("dashboard.setup.installHint")
@@ -197,15 +171,8 @@ func (m *Model) sceneHints(base string) shortcuts.Hints {
 			base += " · " + m.tr("navigation.hints.back")
 		}
 	}
-	key := "dashboard.setup.day"
-	if (m.effectiveTheme() == prefs.ThemeLight) != m.scene.inverted {
-		key = "dashboard.setup.night"
-	}
-	// Let the footer drop the playful shortcut first on narrow screens.
 	hints := shortcuts.Legend(base)
-	hints.Add(shortcuts.ToggleSky, m.tr(key))
 	hints.Add(shortcuts.ToggleScene, m.tr("dashboard.setup.plain"))
-	hints.Add(shortcuts.PetCat, m.tr("dashboard.setup.pet"))
 	return hints
 }
 
@@ -232,11 +199,10 @@ func (m *Model) confirmFirstStart(v resultMsg) {
 
 func (m *Model) firstStartBanner(width, height int, now time.Time) []string {
 	// This brief response has no controls and never receives keyboard focus.
-	return m.landscape(width, height, 0, sleepcat.Awake, nil, now).Lines
+	return m.landscape(width, height, sleepcat.Awake, nil, now).Lines
 }
 
-// The existing job spinner supplies motion during the transfer. Idle artwork
-// settles after one breath. Only finite gestures need their own clock.
+// Only the import and first-start illustrations have a clock.
 func (m *Model) syncInstallScene() tea.Cmd {
 	s := &m.scene
 	gesture := s.pet != 0 || s.transition != 0
@@ -244,16 +210,13 @@ func (m *Model) syncInstallScene() tea.Cmd {
 		return nil
 	}
 	visible := m.sceneVisible()
-	if !visible || !s.waking && !gesture &&
-		!(s.phase == sleepcat.Idle && s.frame < 24 || s.phase == sleepcat.Installed && s.frame < 8) {
+	idle := s.phase == sleepcat.Idle && s.frame < 24
+	if !visible || !s.waking && !gesture && !idle && !(s.phase == sleepcat.Installed && s.frame < 8) {
 		if s.armed {
 			s.generation++
 			s.armed = false
 		}
-		// An overlay owns the input targets while the scene is still painted.
-		paused := s.cache != nil && !s.blurred && !m.quitting && m.inputLayer() != layerPage &&
-			m.page == "overview" && m.inlineInstallVisible()
-		if !visible && !paused {
+		if !visible {
 			s.pet, s.transition, s.cache = 0, 0, nil
 		}
 		return nil
@@ -264,11 +227,7 @@ func (m *Model) syncInstallScene() tea.Cmd {
 	s.armed = true
 	s.generation++
 	id := installSceneTick(s.generation)
-	interval := time.Second / 8
-	if m.arrival.phase == arrivalCard && s.cache.options.Roomy && s.phase == sleepcat.Idle && s.pet == 0 && s.transition == 0 {
-		interval = time.Second / 5
-	}
-	return tea.Tick(interval, func(time.Time) tea.Msg { return id })
+	return tea.Tick(time.Second/8, func(time.Time) tea.Msg { return id })
 }
 
 func (m *Model) advanceInstallScene(v installSceneTick) tea.Cmd {
@@ -298,43 +257,15 @@ func (m *Model) advanceInstallScene(v installSceneTick) tea.Cmd {
 	return m.syncInstallScene()
 }
 
-func (m *Model) advanceTransferScene() {
-	if m.job == "install" && m.sceneVisible() {
-		m.scene.frame++
-	}
-}
-
+// The install form has no animation or pointer targets outside its controls.
+// During a download the only graphic is the measured speed chart.
 func (m *Model) paintLandscape(d *core.InstallCard, o *dashboardOptions, width int) {
-	p := d.Panel
-	if p.Y == 0 {
-		m.scene.cache = nil
+	w, r := m.inlineInstallState(), d.Chart
+	m.scene.cache = nil
+	m.scene.phase, m.scene.frame = core.ScenePhase(*w), 0
+	if r.W == 0 {
 		return
 	}
-	w := m.inlineInstallState()
-	// A floating card fits without scrolling. Extend the sky through the
-	// row reserved for the elapsed time on long results and diagnostics.
-	top := 0
-	if d.Floating() {
-		top = o.BodyTopRows
-	}
-	block := m.landscape(width, top+p.Y, d.LakeRows, core.ScenePhase(*w), w.Transfers.Rates, o.Now)
-	if top > 0 {
-		o.Body.Top.Lines = block.Lines[:top]
-		for i := range block.Targets {
-			block.Targets[i].Y -= top
-		}
-	}
-	copy(d.Lines, block.Lines[top:])
-	d.Targets = append(d.Targets, block.Targets...)
-	a := &m.arrival
-	if d.Floating() || a.phase == arrivalOpening {
-		panel := strings.Join(d.Lines[p.Y:p.Y+p.H], "\n")
-		if a.phase == arrivalOpening {
-			a.panelX, a.panel = p.X, panel
-		}
-		if d.Floating() {
-			copy(d.Lines[p.Y:], m.scene.cache.water)
-			layout.PutRows(d.Lines, p.X, p.Y, panel, width)
-		}
-	}
+	block := m.landscape(r.W, r.H, m.scene.phase, w.Transfers.Rates, o.Now)
+	layout.PutRows(d.Lines, r.X, r.Y, strings.Join(block.Lines, "\n"), width)
 }

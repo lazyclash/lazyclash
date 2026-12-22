@@ -29,12 +29,12 @@ func TestInstallLanguageDuringLookup(t *testing.T) {
 			m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 			m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 			lookup := m.inlineVersionCtx
-			if lookup == nil || m.arrival.phase != arrivalOpening {
-				t.Fatal("expected a pending version check and a moving card")
+			if lookup == nil || m.arrival.phase != arrivalCard {
+				t.Fatal("expected a pending version check and a stationary card")
 			}
 			m, cmd := update(m, key("l"))
 			if m.arrival.phase != arrivalCard || m.job != "language" || m.locale.Language() != i18n.English {
-				t.Fatal("L should finish the rise and wait for preference storage")
+				t.Fatal("L should immediately start saving the preference")
 			}
 			id := m.id
 			m, _ = update(m, key("l"), special(tea.KeyEnter))
@@ -76,9 +76,9 @@ func TestInstallLanguageAfterLookupFailure(t *testing.T) {
 		checkInstallLanguageFooter(t, m, destination)
 		retry := findTarget(t, m, "setup.resolve")
 		panel := m.inlineInstallCard(m.navigationOptions(), m.width).Panel
-		if m.scene.cache == nil || dashboardGeometry(m.dashboardOptions()).Y != 0 ||
+		if m.scene.cache != nil || dashboardGeometry(m.dashboardOptions()).Y != 0 ||
 			retry.Y+retry.H != panel.Y+panel.H-2 || m.focus != retry.ID || m.inlineVersionCtx != nil {
-			t.Fatal("the retry form should keep its focus and the full-screen sky until an explicit retry")
+			t.Fatal("the retry form should keep its focus and the visible form until an explicit retry")
 		}
 	}
 	checkRetry(i18n.ChineseName)
@@ -118,10 +118,9 @@ func TestInstallLanguagePointerAndKeyboard(t *testing.T) {
 	for _, size := range [][2]int{{46, 19}, {53, 20}, {54, 20}, {60, 20}, {80, 24}, {120, 32}, {239, 54}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := freshInstall(t, size[0], size[1])
-			m = arrivalAt(m, m.arrival.duration())
 			checkInstallLanguageFooter(t, m, i18n.ChineseName)
 			button := findTarget(t, m, frame.InstallLanguageID)
-			cat := findTarget(t, m, installCat)
+			panel := m.inlineInstallCard(m.navigationOptions(), m.width).Panel
 			action := findTarget(t, m, "setup.install")
 			m, cmd := click(m, button)
 			if m.targetVisible(frame.InstallLanguageID) {
@@ -132,8 +131,8 @@ func TestInstallLanguagePointerAndKeyboard(t *testing.T) {
 			if !strings.Contains(ansi.Strip(m.screen), "下载并安装") || m.focus != "setup.install" || m.wizard.InstallRequested || m.busy {
 				t.Fatalf("click failed to change the launch language in place\n%s", ansi.Strip(m.screen))
 			}
-			if button.X != findTarget(t, m, frame.InstallLanguageID).X || cat != findTarget(t, m, installCat) || action != findTarget(t, m, "setup.install") {
-				t.Fatal("switching languages moved the controls or the cat")
+			if button.X != findTarget(t, m, frame.InstallLanguageID).X || panel != m.inlineInstallCard(m.navigationOptions(), m.width).Panel || action != findTarget(t, m, "setup.install") {
+				t.Fatal("switching languages moved the controls or the panel")
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: 'l', IsRepeat: true})
 			if m.busy {
@@ -150,7 +149,6 @@ func TestInstallLanguagePointerAndKeyboard(t *testing.T) {
 
 func TestInstallLanguageHiddenFooter(t *testing.T) {
 	m := freshInstall(t, 120, 32)
-	m = arrivalAt(m, m.arrival.duration())
 	checkInstallLanguageFooter(t, m, i18n.ChineseName)
 	m, cmd := update(m, ctrlT())
 	m = finishKeyHintsSave(t, m, cmd)
@@ -168,23 +166,20 @@ func TestInstallLanguageHiddenFooter(t *testing.T) {
 	checkInstallLanguageFooter(t, m, i18n.EnglishName)
 }
 
-func TestInstallLanguageAndSkyFitTogether(t *testing.T) {
+func TestInstallLanguageFooterOnlyShowsAvailableShortcuts(t *testing.T) {
 	m := freshInstall(t, 80, 24)
-	m = arrivalAt(m, m.arrival.duration())
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		m.locale = i18n.New(lang)
 		m.layout()
 		_, destination := m.alternateLanguage()
-		for _, press := range []string{"s", "S"} {
+		for _, press := range []string{"s", "S", "z", "Z"} {
 			m, _ = update(m, key(press))
 			checkInstallLanguageFooter(t, m, destination)
-			next := "dashboard.setup.day"
-			if m.scene.cache.options.Light {
-				next = "dashboard.setup.night"
-			}
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
-			if m.busy || m.locale.Language() != lang || !strings.Contains(rows[m.height-1], "S "+m.tr(next)) {
-				t.Fatalf("sky and language should both be visible at 80 columns: %s", rows[m.height-1])
+			last := rows[m.height-1]
+			if m.busy || m.locale.Language() != lang || m.scene.inverted || m.scene.pet != 0 ||
+				strings.Contains(last, "S ") || strings.Contains(last, "Z ") || m.focus != "setup.install" {
+				t.Fatalf("retired scene controls still active: %s", last)
 			}
 		}
 	}
@@ -192,7 +187,6 @@ func TestInstallLanguageAndSkyFitTogether(t *testing.T) {
 
 func TestInstallLanguageYieldsToNavigation(t *testing.T) {
 	m := freshInstall(t, 120, 32)
-	m = arrivalAt(m, m.arrival.duration())
 	m, _ = update(m, special(tea.KeyF2))
 	if m.busy || m.focus != "setup.install" {
 		t.Fatal("the retired function key is still bound")
@@ -209,7 +203,6 @@ func TestInstallLanguageYieldsToNavigation(t *testing.T) {
 
 func TestInstallLanguageFooterYieldsToMenu(t *testing.T) {
 	m := freshInstall(t, 80, 24)
-	m = arrivalAt(m, m.arrival.duration())
 	hit := findTarget(t, m, frame.InstallLanguageID)
 	m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
 	if m.hover != frame.InstallLanguageID || m.focus != "setup.install" {
@@ -231,7 +224,6 @@ func TestInstallLanguageFooterYieldsToMenu(t *testing.T) {
 
 func TestInstallLanguageKeepsLocalEditor(t *testing.T) {
 	m := freshInstall(t, 68, 20)
-	m = arrivalAt(m, m.arrival.duration())
 	m.beginInlineInstall(true, false)
 	const path = "/tmp/mihomo"
 	m.wizard.Local.SetValue(path)

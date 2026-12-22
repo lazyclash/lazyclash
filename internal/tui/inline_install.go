@@ -558,10 +558,13 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) core.InstallCar
 		SetupStatus: m.installStatus(), Model: w, Now: o.Now,
 		Controls: widget.ControlState{Focus: m.focus, PointerFocus: m.pagePointer, Hover: m.hover, Plain: o.PlainButtons, Dim: o.Dim, Surface: theme.Panel},
 		Status:   status, StatusColor: color, Busy: m.busy,
-		Compact: core.CompactSetup(width, m.width, g.Height),
-		Scene:   scene, Illustrated: scene && !m.scene.simple && w.ShowSummary(),
+		Compact:        core.CompactSetup(width, m.width, g.Height),
+		GuideAvailable: scene, Guided: scene && !m.scene.simple && w.ShowSummary(),
 		Light: o.EffectiveTheme == prefs.ThemeLight, Tall: m.height >= 24,
 		Bar: m.downloadBar(0, theme.Panel, widget.ProgressStrip),
+	}
+	if o.installOnly && width >= 80 && v.Guided {
+		v.Wordmark = logoText(theme.Panel, o.Dim)
 	}
 	switch w.Step {
 	case core.Source:

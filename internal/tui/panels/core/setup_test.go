@@ -50,7 +50,7 @@ func (v SetupView) checkEntry(t *testing.T, saved, want string, extra ...string)
 
 func TestSetupSourceRecoveryAndReplacement(t *testing.T) {
 	v := setupCard(i18n.English, Source)
-	v.Illustrated = true
+	v.Guided = true
 	w := v.Model
 	route := download.Config{}.Normalized()
 	if w.CanInstall(false, route, route) {
@@ -58,8 +58,8 @@ func TestSetupSourceRecoveryAndReplacement(t *testing.T) {
 	}
 	w.Problem, w.FailedKind = "lookup failure", "install-check"
 	card := v.checkEntry(t, "setup.install", "setup.resolve", "setup.choose-file", "setup.change-route")
-	if !card.Floating() || card.LakeRows == 0 {
-		t.Fatal("recovery options displaced the landscape in a tall view")
+	if !card.Floating() || !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), v.Locale.T("dashboard.setup.environment")) {
+		t.Fatal("recovery options displaced the card in a tall view")
 	}
 	w.SelectSource("local")
 	w.Local.SetValue("relative")
@@ -90,7 +90,7 @@ func TestSetupSourceRecoveryAndReplacement(t *testing.T) {
 
 func TestSetupResultActionsUseCurrentServiceObservation(t *testing.T) {
 	v := setupCard(i18n.English, Result)
-	v.Scene, v.Illustrated = true, true
+	v.GuideAvailable, v.Guided = true, true
 	w := v.Model
 	w.Problem = "interrupted"
 	v.checkEntry(t, "setup.cancel", "setup.retry", "setup.done", "setup.job-route")
@@ -100,10 +100,14 @@ func TestSetupResultActionsUseCurrentServiceObservation(t *testing.T) {
 	v.Fresh = false
 	v.checkEntry(t, "setup.retry", "setup.refresh", "setup.done")
 	v.Fresh = true
-	v.checkEntry(t, "setup.retry", "setup.import", "setup.start", "setup.done")
+	ready := v.checkEntry(t, "setup.retry", "setup.import", "setup.start", "setup.done")
+	if !strings.Contains(ansi.Strip(strings.Join(ready.Lines, "\n")), v.Locale.T("dashboard.setup.nextStep")) {
+		t.Fatal("the completed installation did not explain the next actions")
+	}
 	v.Snapshot.Service.State, v.Snapshot.Service.Active = "active", true
 	card := v.checkEntry(t, "setup.start", "setup.import", "setup.done")
-	if _, ok := layout.Find(card.Targets, "setup.start"); ok || !Running(*v.Snapshot) {
+	if _, ok := layout.Find(card.Targets, "setup.start"); ok || !Running(*v.Snapshot) ||
+		strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), v.Locale.T("dashboard.setup.nextStep")) {
 		t.Fatal("running service still offered start")
 	}
 	v.Snapshot.ServiceError = "cannot read status"

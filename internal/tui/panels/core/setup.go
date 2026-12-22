@@ -7,7 +7,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
-	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -17,24 +16,25 @@ import (
 // a single frame's form, service observation and terminal capabilities.
 type SetupView struct {
 	SetupStatus
-	Model                                    *Model
-	Form                                     SourceForm
-	Controls                                 widget.ControlState
-	Now                                      time.Time
-	Bar                                      widget.Progress
-	Status, StatusColor                      string
-	Issue, Preparing, Method                 string
-	Busy, CanInstall, RouteChanged           bool
-	Compact, Scene, Illustrated, Light, Tall bool
-	InstallWidth                             int
+	Model                                        *Model
+	Form                                         SourceForm
+	Controls                                     widget.ControlState
+	Now                                          time.Time
+	Bar                                          widget.Progress
+	Status, StatusColor                          string
+	Issue, Preparing, Method, Wordmark           string
+	Busy, CanInstall, RouteChanged               bool
+	Compact, GuideAvailable, Guided, Light, Tall bool
+	InstallWidth                                 int
 }
 
-// InstallCard separates logical controls from the optional animated backdrop.
+// The chart shares the measured column with the rest of the download
+// summary and never participates in focus traversal.
 type InstallCard struct {
 	layout.Block
-	Panel               layout.Region
-	Clock               Clock
-	LakeRows, StatusRow int
+	Panel, Chart layout.Region
+	Clock        Clock
+	StatusRow    int
 }
 
 type Clock struct {
@@ -45,9 +45,10 @@ type Clock struct {
 type builder struct {
 	*SetupView
 	InstallCard
-	width     int
-	roomy     bool
-	headerGap layout.Region
+	width        int
+	roomy, tight bool
+	wideRows     int // Inner height of each column on a wide first-run page.
+	headerGap    layout.Region
 }
 
 func (d *InstallCard) Floating() bool { return d.Panel.X > 0 }
@@ -110,8 +111,10 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 		if button.ID == "install" && d.Model.Step == Source {
 			options.Compact = true
 			options.Width = d.InstallWidth
-			source, route := d.Model.sourceWidths(d.Form.FileLabelWidth)
-			room -= source + route + 2 // Keep both fields and their gaps on the same line.
+			if !footer {
+				source, route := d.Model.sourceWidths(d.Form.FileLabelWidth)
+				room -= source + route + 2 // Keep both fields and their gaps on the same line.
+			}
 		}
 		row[i] = widget.ButtonSpec{ID: id, Label: button.Label, Options: options}
 	}
@@ -139,28 +142,46 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 }
 
 func (v SetupView) Card(width, height, top int, full bool) InstallCard {
-	d := builder{SetupView: &v}
-	d.Illustrated = width >= 46 && v.Illustrated && v.Issue == ""
-	// Leave at least eight columns of water on each side. Measure the
-	// actual form first: extra inputs and diagnostics can need more rows.
-	// A panel that fits can also use the row reserved for a pinned clock.
+	d := builder{SetupView: &v, tight: width < 76 && height < 16}
+	d.Guided = width >= 46 && v.Guided && v.Issue == ""
+	// Width and height already exclude the overview's sidebar and title.
 	available := height + top
-	if d.Illustrated && full && width >= 96 && available >= 30 {
-		cols := min(96, max(80, width*2/3))
-		floating := d
-		floating.roomy = available >= 38
-		floating.Panel.X = (width - cols) / 2
-		floating.buildPanel(cols)
-		if available-floating.Panel.H >= 15 { // Stacked wordmark and cat, plus water above and below.
-			d = floating
+	wide := width >= 112 && d.Model.Step != Confirm
+	standalone := full && width >= 96 && available >= 30
+	if d.Guided && (standalone || wide && available >= 34) {
+		page := d
+		page.roomy = available >= 38
+		if wide {
+			page.buildWide(width, available)
+		} else {
+			cols := width - 8
+			page.Panel.X = (width - cols) / 2
+			page.buildPanel(cols)
+		}
+		// Long diagnostics and extra inputs can reclaim the gutters.
+		if available-page.Panel.H >= 4 {
+			d = page
 		}
 	}
 	if !d.Floating() {
-		d.roomy = d.Illustrated && full && width >= 96 && height >= 38
+		d.roomy = d.Guided && full && width >= 96 && height >= 38
 		d.buildPanel(width)
 	}
-	if d.Illustrated {
-		d.reserveLandscape(width, height)
+	if d.Guided && (full || d.Floating()) {
+		// The overview title already provides some space above the form.
+		spare := available - d.Panel.H
+		above := spare / 2
+		if !full {
+			above = spare / 3
+		}
+		d.Panel.Y = max(0, above-top)
+		lines := make([]string, max(height, d.Panel.H))
+		margin := strings.Repeat(" ", d.Panel.X)
+		for i, line := range d.Lines {
+			lines[d.Panel.Y+i] = margin + line
+		}
+		d.Lines = lines
+		d.offsetControls(0, d.Panel.Y)
 	}
 	return d.InstallCard
 }
@@ -172,7 +193,7 @@ func (d *builder) buildPanel(width int) {
 	if w.Step == Source {
 		title = d.Locale.T("dashboard.setup.coreTitle")
 	}
-	if d.Illustrated {
+	if d.Guided {
 		inset = PanelInset(width)
 	} else if w.Step == Source {
 		width = min(width, 72)
@@ -210,8 +231,8 @@ func (d *builder) buildPanel(width int) {
 	if d.roomy {
 		d.Blank()
 	}
-	if d.Illustrated {
-		if steps := d.Steps(d.width, w.Installed()); steps != "" {
+	if d.Guided {
+		if steps := d.setupSteps(d.width); steps != "" {
 			d.Lines = append(d.Lines, steps, "")
 			if d.roomy {
 				d.Blank()
@@ -222,7 +243,7 @@ func (d *builder) buildPanel(width int) {
 	if w.Step != Source {
 		d.installHeader(title, theme.Panel)
 		resultGap := w.Step == Result && (w.Problem != "" || w.Result.GeoData == nil && !d.Floating())
-		if d.roomy || !d.Illustrated || resultGap {
+		if d.roomy || !d.Guided || resultGap {
 			d.Blank()
 		}
 	}
@@ -256,6 +277,10 @@ func (d *builder) buildPanel(width int) {
 
 func (d *builder) offsetControls(x, y int) {
 	d.StatusRow += y
+	if d.Chart.W > 0 {
+		d.Chart.X += x
+		d.Chart.Y += y
+	}
 	if d.Clock.Label != "" {
 		d.Clock.X += x
 		d.Clock.Y += y
@@ -264,28 +289,4 @@ func (d *builder) offsetControls(x, y int) {
 		d.Targets[i].X += x
 		d.Targets[i].Y += y
 	}
-}
-
-func (d *builder) reserveLandscape(width, height int) {
-	free := height - d.Panel.H
-	if free < 5 {
-		return
-	}
-	d.Panel.Y = free
-	if d.Floating() {
-		// Reserve at least one row on either side of the card. Give extra
-		// rows to the lake only if the artwork keeps its integer scale.
-		water := 2
-		if d.roomy {
-			water += min(3, sleepcat.SpareRows(width, free-2))
-		}
-		d.LakeRows = water / 2
-		d.Panel.Y -= water - d.LakeRows
-	} else if d.roomy && free >= 20 {
-		d.LakeRows = 2
-	}
-	rows := make([]string, height)
-	copy(rows[d.Panel.Y:], d.Lines)
-	d.Lines = rows
-	d.offsetControls(0, d.Panel.Y)
 }
