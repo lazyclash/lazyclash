@@ -1,6 +1,6 @@
 package sleepcat
 
-// All three stencils share eight shades of blue. Resample only the fur
+// All three stencils share an eight-shade ramp. Resample only the fur
 // so the eyes and little mouth stay sharp on the destination grid.
 var fur = [...]string{
 	"............43..........................",
@@ -116,6 +116,13 @@ func (o Options) cat(dst pixels, g geometry, c scenery) {
 		edge, shadow, halo = "#fffefa", "#c3d1e5", "#dce5f1"
 	}
 
+	if c.coast {
+		ink = [...]string{"#160f32", "#201541", "#2a1c54", "#37246c", "#512c85", "#764395", "#c25b9f", "#ffabc6"}
+		edge, shadow, halo = "#ffb3ca", "#170d31", "#672a69"
+		if c.day {
+			edge, shadow, halo = "#fff4db", "#252359", "#5282b1"
+		}
+	}
 	p := sprite{dst, g.x, g.y, g.zoom}
 	w := g.size / g.zoom
 	h := w / 2
@@ -244,6 +251,23 @@ func (o Options) heart(p pixels, g geometry) {
 	x := g.x + g.size/4 - (10-o.Pet/3)*g.zoom
 	y := max(12*g.zoom, g.y+(2-o.Pet/2)*g.zoom)
 	heart := sprite{p, x, y, g.zoom}
+	if o.coast() {
+		heart.y = max(y, g.originY+14*g.zoom)
+		heart.x -= g.zoom
+		// A dark rim separates the gesture from the pink horizon.
+		fill := [...]string{"#fff3a8", "#ffb5cb", "#ff82c3", "#ff65b7"}
+		for j, row := range [...]string{"  . .  ", " .#.#. ", ".#####.", " .###. ", "  .#.  ", "   .   "} {
+			for i, ch := range row {
+				switch ch {
+				case '.':
+					heart.put(i-1, j-1, "#391440")
+				case '#':
+					heart.put(i-1, j-1, fill[j-1])
+				}
+			}
+		}
+		return
+	}
 	for j, row := range [...]string{" # # ", "#####", " ### ", "  #  "} {
 		for i, ch := range row {
 			if ch == '#' {

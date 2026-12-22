@@ -1238,6 +1238,25 @@ def check_theme_round_trip(preview, binary, output, language, profile, args):
             terminal.key(b"7")
             terminal.wait(words["settings.interface"])
             terminal.settle()
+            if current == "gta-vi":
+                terminal.click_text(words["about.title"])
+                terminal.wait(words["about.update"])
+                terminal.wait("github.com/nelvko/lazyclash")
+                preview.capture(terminal, output, "about-sunset", args)
+                terminal.key(b"z")
+                terminal.key(b"s")
+                terminal.wait(words["dashboard.setup.night"])
+                terminal.key(b"s")
+                terminal.wait(words["dashboard.setup.day"])
+                terminal.key(b"u")
+                terminal.wait("Offline preview")
+                terminal.wait(words["client_update.title"])
+                preview.capture(terminal, output, "update-preview", args)
+                terminal.key(b"\x1b")
+                terminal.wait_absent(words["client_update.title"])
+                terminal.key(b"q")
+                terminal.wait(words["settings.interface"])
+                terminal.settle()
             saved, choice = (words["settings.theme." + name] for name in (current, target))
             x, y = position(terminal, select_trigger(terminal, saved))
             _, right = card_bounds(terminal.screen, x)
@@ -1264,7 +1283,7 @@ def check_theme_round_trip(preview, binary, output, language, profile, args):
             raise
         finally:
             terminal.cleanup()
-    print(f"PASS {language}/{profile}: Dark → GTA VI → restart → Dark, connections", flush=True)
+    print(f"PASS {language}/{profile}: Dark → GTA VI → restart → Dark, connections, About and offline update", flush=True)
 
 
 def exercise(preview, binary, output, language, profile, args):

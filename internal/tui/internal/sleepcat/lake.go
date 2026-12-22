@@ -17,7 +17,7 @@ func (o Options) lakeColors() lakeColors {
 	if t == 10 {
 		return day
 	}
-	if o.Indexed && t == 0 {
+	if !o.coast() && o.Indexed && t == 0 {
 		// Preserve the silhouette and glints after 256-colour conversion.
 		return lakeColors{
 			[6]string{"#005f87", "#005f87", "#000087", "#000087", "#00005f", "#00005f"},
@@ -27,6 +27,12 @@ func (o Options) lakeColors() lakeColors {
 	night := lakeColors{
 		[6]string{"#1d4468", "#1d3a65", "#1e3560", "#172f58", "#10254a", "#0a193b"},
 		"#0b2041", "#334d80", "#6967a0", "#a49c7c", [2]string{"#28476c", "#385d84"},
+	}
+	if o.coast() {
+		night = lakeColors{
+			[6]string{"#893978", "#60327d", "#452674", "#28205d", "#201748", "#140e2b"},
+			"#1b1034", "#552467", "#f887bf", "#ffc186", [2]string{"#653f93", "#a955a5"},
+		}
 	}
 	if t == 0 {
 		return night
@@ -83,7 +89,12 @@ func (o Options) lake(water pixels) {
 	}
 	// Treat the whole cat, including its face, as a single shadow. The
 	// lettering never enters the reflection.
-	o.mountains(land, g, scenery{far: "ridge", near: "shore", snow: "peak", pine: "pine"})
+	shapes := scenery{far: "ridge", near: "shore", snow: "peak", pine: "pine", bright: "peak", soft: "peak", dim: "ridge"}
+	if o.coast() {
+		o.shoreline(land, g, shapes)
+	} else {
+		o.mountains(land, g, shapes)
+	}
 	o.cat(land, g, o.palette())
 
 	wave := [...]int{0, 1, 1, 0, -1, -1, 0, 1, 2, 1, 0, -1, -2, -1}

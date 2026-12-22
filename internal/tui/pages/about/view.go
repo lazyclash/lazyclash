@@ -17,6 +17,9 @@ type palette struct {
 }
 
 func (m *Model) palette() palette {
+	if m.scene.ViceCity {
+		return palette{"#140e2b", "#fff0fa", "#cebddb", "#ff98c8", "#462242"}
+	}
 	// Fade the entire surround along with the sky.
 	t := m.scene.Daylight()
 	bg := m.scene.Background()

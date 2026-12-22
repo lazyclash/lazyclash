@@ -89,7 +89,7 @@ Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（M
 
 `lazyclash --version` 和 `lazyclash -v` 都只输出一行，开发版包含可用的 Git 构建信息，正式版和预发布版只输出完整 Git 标签。`lazyclash about` 和 `lazyclash cat` 也会显示这些构建信息。关于页宽度不足时优先保留版本号。
 
-按 `S` 切换昼夜，按 `Z` 或点击小猫摸摸它。按 `Q` 或 `Esc` 返回原来的页面和焦点，临时昼夜变化不会保存。
+按 `S` 切换昼夜，按 `Z` 或点击小猫摸摸它。选用 GTA VI 时，「关于」页在支持 256 色或真彩色的终端里显示海湾晚霞，点击太阳可以切换到白天。按 `Q` 或 `Esc` 返回原来的页面和焦点，临时昼夜变化不会保存。
 
 打开「关于」不会自动检查或安装更新。点击「检查更新」或按 `U` 才查询 [GitHub 最新稳定版](https://github.com/nelvko/lazyclash/releases/latest)。有新版时先显示版本变化和简短发行说明，默认聚焦「关闭」。开发版和预发布版无法比较。「内核版本」和 `lazyclash core upgrade` 单独管理 [Mihomo 内核](core-updates.md)。
 
