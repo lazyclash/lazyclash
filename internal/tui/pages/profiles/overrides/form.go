@@ -16,19 +16,15 @@ type Form struct {
 	Members                     []string
 }
 
-func RuleTypes() []string {
-	return []string{"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "GEOIP", "GEOSITE", "RULE-SET"}
-}
+var ruleTypes = []string{"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "GEOIP", "GEOSITE", "RULE-SET"}
 
-func GroupTypes() []string {
-	return []string{"select", "url-test", "fallback", "load-balance", "relay"}
-}
+var groupTypes = []string{"select", "url-test", "fallback", "load-balance", "relay"}
 
 func NewForm() Form {
-	return Form{RuleType: RuleTypes()[0], Target: "DIRECT", GroupType: GroupTypes()[0]}
+	return Form{RuleType: ruleTypes[0], Target: "DIRECT", GroupType: groupTypes[0]}
 }
 
-func (f *Form) ToggleMember(name string) {
+func (f *Form) toggleMember(name string) {
 	if index := slices.Index(f.Members, name); index >= 0 {
 		f.Members = slices.Delete(slices.Clone(f.Members), index, index+1)
 	} else {
@@ -36,26 +32,26 @@ func (f *Form) ToggleMember(name string) {
 	}
 }
 
-func (w *Workspace) MemberCandidates(group, query string) []string {
+func (w *Workspace) memberCandidates(group, query string) []string {
 	group, query = strings.TrimSpace(group), strings.ToLower(strings.TrimSpace(query))
 	return slices.DeleteFunc(slices.Clone(w.Draft.View.GroupMemberNames), func(name string) bool {
 		return name == group || !strings.Contains(strings.ToLower(name), query)
 	})
 }
 
-// CanAdd checks completeness only. Parse links and explain invalid content on
+// canAdd checks completeness only. Parse links and explain invalid content on
 // submit, not during typing or on every repaint.
-func (w *Workspace) CanAdd(f Form, value string) bool {
+func (w *Workspace) canAdd(f Form, value string) bool {
 	if w.Draft.Token == "" || strings.TrimSpace(value) == "" {
 		return false
 	}
 	switch w.Page.Name {
 	case "rules":
-		return slices.Contains(RuleTypes(), f.RuleType) && slices.Contains(w.Draft.View.GroupMemberNames, f.Target)
+		return slices.Contains(ruleTypes, f.RuleType) && slices.Contains(w.Draft.View.GroupMemberNames, f.Target)
 	case "proxies":
 		return true
 	case "groups":
-		return slices.Contains(GroupTypes(), f.GroupType) && len(f.Members) > 0
+		return slices.Contains(groupTypes, f.GroupType) && len(f.Members) > 0
 	}
 	return false
 }
@@ -68,7 +64,7 @@ type Addition struct {
 }
 
 func (w *Workspace) PrepareAddition(f Form, value string, prepend bool) (Addition, error) {
-	if !w.CanAdd(f, value) {
+	if !w.canAdd(f, value) {
 		return Addition{}, nil
 	}
 	var outbounds []map[string]any
@@ -82,7 +78,7 @@ func (w *Workspace) PrepareAddition(f Form, value string, prepend bool) (Additio
 		if prepend {
 			operation = "prepend"
 		}
-		edits, _ := w.EditRules(operation, mihomo.RuleRow{}, []string{f.RuleType + "," + content + "," + f.Target})
+		edits, _ := w.editRules(operation, mihomo.RuleRow{}, []string{f.RuleType + "," + content + "," + f.Target})
 		return Addition{Edits: edits, Count: 1}, nil
 	case "proxies":
 		nodes, err := parseIncrementalLinks(value)
@@ -93,7 +89,7 @@ func (w *Workspace) PrepareAddition(f Form, value string, prepend bool) (Additio
 	case "groups":
 		outbounds = []map[string]any{{"name": strings.TrimSpace(value), "type": f.GroupType, "proxies": slices.Clone(f.Members)}}
 	}
-	edits, name, err := w.AddOutbounds(w.Page.Name, outbounds, prepend)
+	edits, name, err := w.addOutbounds(w.Page.Name, outbounds, prepend)
 	if err != nil {
 		return Addition{}, err
 	}

@@ -22,10 +22,10 @@ func openDownloadProxyEditor(t *testing.T, saved download.Config) (Model, *[]dow
 	}
 	m := ready(b)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
-	m, _ = click(m, findTarget(t, m, "nav.settings"))
-	m, _ = click(m, findTarget(t, m, "network"))
-	m, _ = click(m, findTarget(t, m, "method-proxy"))
-	m, _ = click(m, findTarget(t, m, "proxy-url"))
+	m, _ = clickTarget(t, m, "nav.settings")
+	m, _ = clickTarget(t, m, "network")
+	m, _ = clickTarget(t, m, "method-proxy")
+	m, _ = clickTarget(t, m, "proxy-url")
 	if !m.downloads.Open || m.wizard.Focus != "proxy-url" {
 		t.Fatal("Settings did not open the download proxy URL editor")
 	}
@@ -53,7 +53,7 @@ func TestDownloadProxyDisplaysCompleteURLWhileTyping(t *testing.T) {
 		m, _ = update(m, key(string(char)))
 		checkDownloadProxyFrame(t, m, address[:i+1])
 	}
-	m, _ = click(m, findTarget(t, m, "save-network"))
+	m, _ = clickTarget(t, m, "save-network")
 	if m.busy || !m.downloads.Open || m.downloads.Proxy.Err == nil || len(*writes) != 0 {
 		t.Fatal("submitting a proxy with credentials should retain the unsaved draft")
 	}
@@ -73,7 +73,7 @@ func TestDownloadProxyCanEditSavedAddressAndReplaceCredentialDraft(t *testing.T)
 	for range len("http://") {
 		m, _ = update(m, special(tea.KeyRight))
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "fixture-user:"})
+	m, _ = update(m, paste("fixture-user:"))
 	if !strings.Contains(visibleDownloadProxyInput(t, m), "proxy.invalid") {
 		t.Fatal("inserting user information hid the existing hostname")
 	}
@@ -86,22 +86,22 @@ func TestDownloadProxyCanEditSavedAddressAndReplaceCredentialDraft(t *testing.T)
 		t.Fatal("inserting temporary credentials damaged the existing endpoint")
 	}
 	checkDownloadProxyFrame(t, m, "7QZ")
-	m, _ = click(m, findTarget(t, m, "save-network"))
+	m, _ = clickTarget(t, m, "save-network")
 	if m.busy || m.downloads.Proxy.Err == nil || len(*writes) != 0 || m.downloads.Saved.ProxyURL != before {
 		t.Fatal("temporary credentials replaced the saved proxy")
 	}
-	m, _ = click(m, findTarget(t, m, "proxy-url.clear"))
+	m, _ = clickTarget(t, m, "proxy-url.clear")
 	if m.downloads.Proxy.Value() != "" {
 		t.Fatal("clear did not erase the credential draft")
 	}
 	const replacement = "socks5://localhost:1088"
 	m, _ = update(m, tea.PasteMsg{Content: replacement})
-	m, cmd := click(m, findTarget(t, m, "save-network"))
+	m, cmd := clickTarget(t, m, "save-network")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if len(*writes) != 1 || (*writes)[0].ProxyURL != replacement || m.downloads.Saved.ProxyURL != replacement || m.downloads.Open {
 		t.Fatal("an ordinary replacement address could not be saved")
 	}
-	m, _ = click(m, findTarget(t, m, "network"))
+	m, _ = clickTarget(t, m, "network")
 	if !strings.Contains(visibleDownloadProxyInput(t, m), replacement) {
 		t.Fatal("the newly saved address was not readable on reopening download settings")
 	}
@@ -110,20 +110,20 @@ func TestDownloadProxyCanEditSavedAddressAndReplaceCredentialDraft(t *testing.T)
 func TestDownloadProxyClearAndCancelRestoreReadableSavedValue(t *testing.T) {
 	const saved = "http://localhost:4555"
 	m, writes := openDownloadProxyEditor(t, download.Config{Method: download.MethodProxy, ProxyURL: saved})
-	m, _ = click(m, findTarget(t, m, "proxy-url.clear"))
-	m, _ = update(m, tea.PasteMsg{Content: "socks5://fixture-user:QZ789@proxy.invalid:4555"})
+	m, _ = clickTarget(t, m, "proxy-url.clear")
+	m, _ = update(m, paste("socks5://fixture-user:QZ789@proxy.invalid:4555"))
 	checkDownloadProxyFrame(t, m, "QZ789")
-	m, _ = click(m, findTarget(t, m, "proxy-url.clear"))
+	m, _ = clickTarget(t, m, "proxy-url.clear")
 	if m.downloads.Proxy.Value() != "" || m.downloads.Draft.ProxyURL != "" {
 		t.Fatal("clearing the input retained the credential draft")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "http://fixture-user:QZ789"})
+	m, _ = update(m, paste("http://fixture-user:QZ789"))
 	checkDownloadProxyFrame(t, m, "QZ789")
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.downloads.Open || len(*writes) != 0 || m.downloads.Saved.ProxyURL != saved {
 		t.Fatal("cancelling changed the saved proxy")
 	}
-	m, _ = click(m, findTarget(t, m, "network"))
+	m, _ = clickTarget(t, m, "network")
 	if !strings.Contains(visibleDownloadProxyInput(t, m), saved) || m.downloads.Proxy.Value() != saved || strings.Contains(ansi.Strip(m.screen), "QZ789") {
 		t.Fatal("reopening restored draft credentials or concealed the saved address")
 	}

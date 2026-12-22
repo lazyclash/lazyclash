@@ -112,10 +112,8 @@ func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
 			b.snapshot.RuntimeSettings.MixedPort = 7897
 			m := focusedPortsEntry(b, 160, 45)
 			m.theme, m.colorProfile, m.noColor = prefs.ThemeLight, profile, profile == colorprofile.ASCII
-			m.focus = "settings.copyProxyAddress"
-			m.revealContentFocus()
-			m.layout()
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			focusControl(&m, "settings.copyProxyAddress")
+			m, _ = update(m, shiftTab())
 			if m.focus == "settings.copyProxyAddress" {
 				t.Fatal("Shift+Tab did not leave the address action")
 			}

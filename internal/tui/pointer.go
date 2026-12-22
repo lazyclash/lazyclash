@@ -168,7 +168,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	m.hover = ""
 	_, pressed := event.(tea.MouseClickMsg)
 	for _, r := range m.targets {
-		if k.X >= r.X && k.X < r.X+r.W && k.Y >= r.Y && k.Y < r.Y+r.H {
+		if r.Contains(k.X, k.Y) {
 			if k.X >= r.X+int(r.HoverInset) {
 				m.hover = r.ID
 				if r.Tooltip.HoverID != "" && image.Pt(k.X, k.Y).In(r.TooltipTextRect()) {
@@ -253,7 +253,7 @@ func (m *Model) formClick(id string) tea.Cmd {
 		cmd := m.customizationClick(id)
 		// Rows and their actions can hand focus to the owning list or rail.
 		focus := m.profileDialogs.customization.Page.Focus
-		if focus == overrides.ListID || focus == incrementalMemberRows || strings.HasPrefix(focus, customizationRailPrefix) {
+		if focus == overrides.ListID || focus == overrides.MemberRowsID || strings.HasPrefix(focus, overrides.RailPrefix) {
 			m.dialogPointer = widget.PointerFocus(focus)
 		}
 		return cmd

@@ -38,8 +38,8 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 	if m.sidebarOpen {
 		return []layout.Region{{ID: "nav." + m.page}}, nil
 	}
-	var list []layout.Region
-	o := m.dashboardOptions()
+	var list layout.Region
+	o := m.layoutOptions()
 	g := dashboardGeometry(o)
 	if g.Sidebar {
 		controls = append(controls, layout.Region{ID: "nav." + m.page})
@@ -70,7 +70,9 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 		if profileActions && target.TitleRow != 0 {
 			controls = append(controls, target)
 		} else if listTarget(target.ID) || strings.HasPrefix(target.ID, "proxies.delay.") || strings.HasPrefix(target.ID, "overview.card.") || target.ID == "logs.list" {
-			list = append(list, target)
+			if list.ID == "" || list.ID != m.focus && target.ID == m.focus {
+				list = target
+			}
 		} else {
 			controls = append(controls, target)
 		}
@@ -80,18 +82,11 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 		m.page == "overview" && m.inlineInstallVisible() && m.inlineInstallState().Step != core.Installing ||
 		m.page == "profiles" && m.snapshotReady ||
 		m.page == "proxies" && m.proxyFrame().SearchVisible()
-	if len(body) == 0 || len(list) == 0 && !controlsOnly || m.focus == "content" {
-		list = append([]layout.Region{{ID: "content", X: g.X, Y: g.Y, W: g.Width, H: 1}}, list...)
+	if len(body) == 0 || list.ID == "" && !controlsOnly || m.focus == "content" {
+		list = layout.Region{ID: "content", X: g.X, Y: g.Y, W: g.Width, H: 1}
 	}
-	if len(list) > 0 {
-		chosen := list[0]
-		for _, target := range list {
-			if target.ID == m.focus {
-				chosen = target
-				break
-			}
-		}
-		controls = append(controls, chosen)
+	if list.ID != "" {
+		controls = append(controls, list)
 	}
 	tabPosition := func(r layout.Region) (int, int) {
 		if r.TitleRow != 0 && (profileActions || strings.HasPrefix(r.ID, "proxies.")) {
@@ -197,7 +192,7 @@ func (m *Model) revealBodyTarget(hit layout.Region) {
 		m.scroll = frame.Scroll
 		return
 	}
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	m.scroll = layout.RevealScroll(m.scroll, max(1, g.Height), 0, hit)
 }
 

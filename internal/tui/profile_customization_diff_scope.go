@@ -6,7 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
@@ -20,9 +20,7 @@ const (
 type workspaceLocalDiff struct {
 	request *byte
 	cancel  context.CancelFunc
-	before  []byte
-	err     error
-	ready   bool
+	overrides.LocalDiff
 }
 
 func (c *customizationEditor) resetWorkspaceLocalDiff() {
@@ -36,15 +34,10 @@ func workspaceDiffScopeID(id string) bool {
 	return id == customizationDiffLocal || id == customizationDiffAll
 }
 
-func (m *Model) workspaceDiffShown() bool {
-	c := &m.profileDialogs.customization
-	return c.AggregatePreview(m.customizationWide()) && c.PreviewTab == "diff" && c.Draft.Token != ""
-}
-
 func (m *Model) workspaceDiffScopeControl(short bool) widget.Segmented {
 	c := &m.profileDialogs.customization
 	selected := customizationDiffLocal
-	if c.fullDiff {
+	if c.FullDiff {
 		selected = customizationDiffAll
 	}
 	suffix := ""
@@ -63,8 +56,8 @@ func (m *Model) workspaceDiffScopeControl(short bool) widget.Segmented {
 
 func (m *Model) loadWorkspaceLocalDiff() tea.Cmd {
 	c := &m.profileDialogs.customization
-	if m.form != customizationForm || m.busy || m.quitting || !m.workspaceDiffShown() ||
-		c.fullDiff || c.localDiff.request != nil || len(c.Draft.Effective) == 0 {
+	if m.form != customizationForm || m.busy || m.quitting || !m.overrideView().DiffShown() ||
+		c.FullDiff || c.localDiff.request != nil || len(c.Draft.Effective) == 0 {
 		return nil
 	}
 	backend, ok := m.backend.(customizationBackend)
@@ -77,7 +70,7 @@ func (m *Model) loadWorkspaceLocalDiff() tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 		raw, err := backend.BuildProfileLocalBaseline(ctx, draft)
-		return workspaceLocalDiff{request: request, before: raw, err: err, ready: true}
+		return workspaceLocalDiff{request: request, LocalDiff: overrides.LocalDiff{Before: raw, Err: err, Ready: true}}
 	}
 }
 
@@ -85,36 +78,8 @@ func (m *Model) acceptWorkspaceLocalDiff(msg workspaceLocalDiff) {
 	c := &m.profileDialogs.customization
 	if msg.request != nil && msg.request == c.localDiff.request {
 		c.localDiff = msg
-		if !c.fullDiff {
-			c.inlineStale = true
+		if !c.FullDiff {
+			c.Inline.Stale = true
 		}
-	}
-}
-
-func (m *Model) workspaceDiffInputs() (before, after []byte, err error, available bool) {
-	c := &m.profileDialogs.customization
-	if len(c.Draft.Effective) == 0 {
-		return nil, nil, nil, false
-	}
-	if c.fullDiff {
-		return c.Draft.Source, c.Draft.Effective, nil, true
-	}
-	return c.localDiff.before, c.Draft.Effective, c.localDiff.err, c.localDiff.ready && c.localDiff.err == nil
-}
-
-func (m *Model) workspaceDiffInline() document.Viewer {
-	before, after, err, available := m.workspaceDiffInputs()
-	switch {
-	case err != nil:
-		return plainWorkspaceViewport(m.tr("customization.workspace.diff_local_failed", m.localizeError(err)))
-	case !available && len(after) != 0:
-		return plainWorkspaceViewport(m.tr("customization.workspace.diff_local_loading"))
-	case !available:
-		return plainWorkspaceViewport(m.tr("customization.workspace.preview_unavailable"))
-	case len(before)+len(after) > 384<<10:
-		return plainWorkspaceViewport(m.tr("customization.workspace.large_diff"))
-	default:
-		diff, changes := document.Compare(before, after).Compact(m.tr("customization.no_diff"), m.tr("customization.rule_diff_limit"))
-		return document.NewCompactViewer(m.workspaceInlineText(diff), changes)
 	}
 }

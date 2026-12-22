@@ -211,7 +211,7 @@ func (m *Menu) Mouse(msg tea.MouseMsg) MenuResult {
 	m.hovered = -1
 	mouse := msg.Mouse()
 	b := m.bounds
-	inside := mouse.X >= b.X && mouse.X < b.X+b.W && mouse.Y >= b.Y && mouse.Y < b.Y+b.H
+	inside := b.Contains(mouse.X, mouse.Y)
 	if _, click := msg.(tea.MouseClickMsg); click {
 		if mouse.Button == tea.MouseRight || (!inside && mouse.Button == tea.MouseLeft) {
 			m.Dismiss()

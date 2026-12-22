@@ -20,13 +20,14 @@ func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
 	backend.saved.Edits.Rules.Prepend = []string{first, other}
 	backend.saved.Edits.Rules.Append = []string{tail}
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	m.loadIncremental(t, backend.snapshot.Applied, "rules")
 
 	clickAction := func(action string, index int) {
 		t.Helper()
 		target := findTarget(t, m, overrides.RuleActions.ID(action, index))
 		moved, cmd := click(m, target)
-		m = acceptCustomizationFixture(t, moved, cmd)
+		m = moved
+		m.finishCustomization(t, cmd)
 	}
 	checkSaved := func(prepend, appendRules []string, removed int) {
 		t.Helper()
@@ -73,9 +74,7 @@ func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
 
 	clickAction("remove", 1)
 	checkDraft([]string{first}, []string{tail}, 1)
-	var cmd tea.Cmd
-	m, cmd = click(m, findTarget(t, m, customSave))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.SaveID)
 	checkSaved([]string{first}, []string{tail}, 1)
 	if backend.saveCount != 1 {
 		t.Fatalf("want one explicit Save, got %d", backend.saveCount)
@@ -85,10 +84,10 @@ func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
 func TestIncrementalRuleActionsHaveKeyboardFocusOnFilteredRow(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
 	backend.saved.Edits.Rules.Prepend = []string{"DOMAIN,alpha.example.invalid,DIRECT", "DOMAIN,beta.example.invalid,DIRECT"}
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	m.loadIncremental(t, backend.snapshot.Applied, "rules")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m.focusIncremental(incrementalFilter)
-	m, _ = update(m, tea.PasteMsg{Content: "beta"})
+	m.focusIncremental(overrides.FilterID)
+	m, _ = update(m, paste("beta"))
 	m, _ = update(m, special(tea.KeyEnter)) // Filter -> list.
 	if m.profileDialogs.customization.Page.Focus != overrides.ListID {
 		t.Fatal("filter must lead to the visible rule list")
@@ -103,7 +102,7 @@ func TestIncrementalRuleActionsHaveKeyboardFocusOnFilteredRow(t *testing.T) {
 		t.Fatalf("expected delete after relocation, got %q", m.profileDialogs.customization.Page.Focus)
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.finishCustomization(t, cmd)
 	if got := m.profileDialogs.customization.Draft.Edits.Rules.Prepend; !slices.Equal(got, []string{"DOMAIN,alpha.example.invalid,DIRECT"}) {
 		t.Fatalf("filtered action targeted the wrong rule: %v", got)
 	}
@@ -122,27 +121,25 @@ func TestIncrementalRuleRowActionsKeepFilteredDuplicateIdentity(t *testing.T) {
 	}
 	backend.saved.Edits.Rules.Prepend = append(backend.saved.Edits.Rules.Prepend, moved, untouched)
 	original := slices.Clone(backend.saved.Edits.Rules.Prepend)
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	m.loadIncremental(t, backend.snapshot.Applied, "rules")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m.focusIncremental(incrementalFilter)
-	m, _ = update(m, tea.PasteMsg{Content: "duplicate"})
-	if got := m.filteredIncrementalRows(); !slices.Equal(got, []int{13, 14}) {
+	m.focusIncremental(overrides.FilterID)
+	m, _ = update(m, paste("duplicate"))
+	if got := filteredEditorRows(m); !slices.Equal(got, []int{13, 14}) {
 		t.Fatalf("want visible rule numbers 14 and 15, got indices %v", got)
 	}
-	m, cmd := click(m, findTarget(t, m, overrides.RuleActions.ID("relocate", 13)))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.RuleActions.ID("relocate", 13))
 	c := &m.profileDialogs.customization
 	if !slices.Equal(c.Draft.Edits.Rules.Append, []string{moved}) || c.Draft.Edits.Rules.Prepend[13] != untouched {
 		t.Fatal("relocate changed the wrong duplicate")
 	}
-	m, cmd = click(m, findTarget(t, m, overrides.RuleActions.ID("remove", c.Page.Selected)))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.RuleActions.ID("remove", c.Page.Selected))
 	got := m.profileDialogs.customization.Draft.Edits.Rules
 	if len(got.Append) != 0 || len(got.Prepend) != 14 || got.Prepend[13] != untouched {
 		t.Fatal("remove changed the wrong duplicate")
 	}
-	m, _ = click(m, findTarget(t, m, customBack))
-	m, _ = click(m, findTarget(t, m, customSave)) // Confirm the discard.
+	m, _ = clickTarget(t, m, overrides.BackID)
+	m, _ = clickTarget(t, m, overrides.SaveID) // Confirm the discard.
 	if m.form != "" || backend.saveCount != 0 || !slices.Equal(backend.saved.Edits.Rules.Prepend, original) {
 		t.Fatal("cancel did not preserve saved rules")
 	}

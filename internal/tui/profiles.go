@@ -43,9 +43,9 @@ func (p *profileDialogs) detachEditors() {
 		next := *inputs
 		p.fields.profileInputs = &next
 	}
-	if widgets := p.customization.customizationWidgets; widgets != nil {
+	if widgets := p.customization.Widgets; widgets != nil {
 		next := *widgets
-		p.customization.customizationWidgets = &next
+		p.customization.Widgets = &next
 	}
 }
 
@@ -138,8 +138,7 @@ func (m *Model) profileURLKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 
 func (m *Model) focusProfileURL() tea.Cmd {
 	m.focusBodyControl("profiles.url")
-	m.profilesUI.Editing = true
-	return m.profilesUI.URL.Focus()
+	return m.profilesUI.FocusURL()
 }
 
 func (m *Model) profilePasteActive() bool {
@@ -165,8 +164,8 @@ func (m *Model) beginProfileURLImport() tea.Cmd {
 	source, err := profile.NormalizeSource(source)
 	if err != nil {
 		m.profilesUI.URLError, m.profilesUI.URLErrorValue = m.localizeError(err), m.profilesUI.URL.Value()
-		m.focus, m.profilesUI.Editing = "profiles.url", true
-		return m.profilesUI.URL.Focus()
+		m.focus = "profiles.url"
+		return m.profilesUI.FocusURL()
 	}
 	m.profilesUI.ClearValidation()
 	m.profilesUI.Blur()
@@ -297,8 +296,8 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	if id == "profiles.url.paste" && m.page == "profiles" {
 		m.focus = "profiles.url"
 		if m.profileDialogs.yamlPaste.outstanding() || (m.profileDialogs.urlPastePending && m.profilesUI.PasteDeadline.IsZero()) {
-			m.profilesUI.Editing, m.profilesUI.PasteUnavailable = true, true
-			return true, m.profilesUI.URL.Focus()
+			m.profilesUI.PasteUnavailable = true
+			return true, m.profilesUI.FocusURL()
 		}
 		m.profileDialogs.urlPastePending = true
 		return true, m.profilesUI.RequestPaste()

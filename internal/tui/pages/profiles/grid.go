@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -42,8 +43,48 @@ func CardAction(id string) (prefix string, index int, ok bool) {
 	return "", 0, false
 }
 
-func (m View) TopPadding() int {
-	return m.Grid(m.BodyWidth).CardHeight - profileCardContentRows
+// RestoreFocus follows a saved subscription across reorders. A removed
+// subscription may leave its slot to a new card, never its action.
+func RestoreFocus(profiles []string, focus, name string) string {
+	prefix, previous, ok := CardAction(focus)
+	ids := profileview.IDs(profiles)
+	if !ok || len(ids) == 0 {
+		return ""
+	}
+	if index := slices.Index(ids, name); index >= 0 {
+		return prefix + strconv.Itoa(index)
+	}
+	return "profile." + strconv.Itoa(min(previous, len(ids)-1))
+}
+
+// EntryTarget resolves disappearing actions against the current list. Prefer
+// the same subscription, then the applied one and finally the first card.
+func (v View) EntryTarget(saved string) layout.Region {
+	ids := profileview.IDs(v.Snapshot.Profiles)
+	id := ""
+	if len(ids) > 0 {
+		index := slices.Index(ids, saved)
+		if index < 0 {
+			index = max(0, slices.Index(ids, v.Snapshot.Applied))
+		}
+		id = "profile." + strconv.Itoa(index)
+	} else if v.Ready {
+		id = "profiles.create"
+		if v.NeedsCore {
+			if corestatus.InstallIssue(v.Snapshot, v.Locale) != "" {
+				return layout.Region{}
+			}
+			id = "profiles.install"
+		}
+	}
+	if id == "" {
+		return layout.Region{}
+	}
+	hit, ok := v.Target(v.BodyWidth, id)
+	if !ok {
+		hit.ID = id
+	}
+	return hit
 }
 
 func (m View) Grid(width int) Grid {
@@ -172,12 +213,7 @@ func (m View) Targets(width int) []layout.Region {
 
 // Target uses the same geometry as Tab but only measures the requested card.
 func (m View) Target(width int, id string) (layout.Region, bool) {
-	for _, hit := range m.targets(width, id) {
-		if hit.ID == id {
-			return hit, true
-		}
-	}
-	return layout.Region{}, false
+	return layout.Find(m.targets(width, id), id)
 }
 
 func (l Grid) cardRange(id string) (int, int) {
@@ -299,10 +335,6 @@ func (l Grid) Move(key, focus string) (layout.Region, bool) {
 	}
 	card := l.Card(next)
 	return card, true
-}
-
-func (l Grid) Cards() []layout.Region {
-	return l.VisibleCards(0, l.Total)
 }
 
 func (l Grid) VisibleCards(start, end int) []layout.Region {

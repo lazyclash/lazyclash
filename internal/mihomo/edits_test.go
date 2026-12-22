@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"os"
 	"path/filepath"
@@ -62,9 +64,7 @@ func TestStaleEditsDoNotChangeAbsentOrNullFields(t *testing.T) {
 	} {
 		opts := buildOptions(base)
 		unchanged, err := Build(opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		opts.Edits = ConfigEdits{
 			Rules: RuleEdits{
 				Remove: []string{"MATCH,DIRECT"},
@@ -107,9 +107,7 @@ func TestConfigEditsEncodingRejectsUnknownFieldsAndExtraDocuments(t *testing.T) 
 	}
 	edits := ConfigEdits{Proxies: []OutboundEdit{{Name: "test", Action: OutboundAdd, Fields: map[string]any{"type": "direct", "integer": ^uint64(0)}}}}
 	raw, err = EncodeConfigEdits(edits)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	decoded, err := DecodeConfigEdits(raw)
 	if err != nil || !reflect.DeepEqual(edits, decoded) {
 		t.Fatalf("saved fields did not round-trip exactly %+v, %v", decoded, err)
@@ -135,17 +133,11 @@ rules: ['MATCH,route']
 	opts.Edits.Groups = []OutboundEdit{{Name: "added-route", Action: OutboundAdd, Prepend: true, Fields: map[string]any{"type": "select", "proxies": []any{"two", "fixture-node", "DIRECT"}}}}
 	opts.Edits.Rules = RuleEdits{Prepend: []string{"DOMAIN,localhost,DIRECT", "AND,((DOMAIN,example.org),(NETWORK,tcp)),added-route"}}
 	raw, err := Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Validate(t.Context(), bin, path, dir); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, raw, 0600))
+	testutil.NoError(t, Validate(t.Context(), bin, path, dir))
 }
 
 func hasEditNotice(view ConfigEditView, code string) bool {

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"fmt"
 	"os"
@@ -19,15 +21,9 @@ func TestSystemdManagerIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	s, err := NewSystemd(fmt.Sprintf("lazyclash-property-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CheckPersistent(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Available(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, s.CheckPersistent(ctx))
+	testutil.NoError(t, s.Available(ctx))
 	status, err := s.Inspect(ctx)
 	if err != nil || status.State != "not-found" || status.Active || status.PID != 0 || status.Scope != CurrentScope() {
 		t.Fatalf("unexpected absent service status: %+v, error: %v", status, err)
@@ -47,13 +43,9 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	s, err := NewSystemd(fmt.Sprintf("lazyclash-uptime-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	sleep, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	name := s.Name + ".service"
 	args := []string{"--unit=" + name, "--collect", "--property=Type=exec", "--property=RuntimeMaxSec=45s", sleep, "45"}
 	if s.Scope != System {
@@ -77,9 +69,7 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 		t.Helper()
 		for {
 			status, err := s.Inspect(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if status.Active && status.PID > 0 && !status.StartedAt.IsZero() && status.StartTimestampMonotonic > 0 {
 				return status
 			}
@@ -100,26 +90,20 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 	}
 	// A completely new adapter has no TUI or service-manager memory to reuse.
 	reopened, err := NewSystemd(s.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	current, err := reopened.Inspect(ctx)
 	if err != nil || current.PID != initial.PID || current.StartTimestampMonotonic != initial.StartTimestampMonotonic ||
 		current.StartedAt.IsZero() || time.Since(current.StartedAt)-startUptime < time.Second {
 		t.Fatalf("reopening reset real uptime: initial=%+v current=%+v err=%v", initial, current, err)
 	}
 	beforeRestart := time.Now()
-	if err := s.Action(ctx, "restart"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.Action(ctx, "restart"))
 	restarted := inspectRunning()
 	if restarted.PID == initial.PID || restarted.StartTimestampMonotonic <= initial.StartTimestampMonotonic ||
 		restarted.StartedAt.Before(beforeRestart.Add(-100*time.Millisecond)) {
 		t.Fatalf("real restart retained previous process timing: initial=%+v restarted=%+v", initial, restarted)
 	}
-	if err := s.Action(ctx, "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.Action(ctx, "stop"))
 	stoppedCleanly = true
 	stopped, err := s.Inspect(ctx)
 	if err != nil || stopped.Active || stopped.PID != 0 || !stopped.StartedAt.IsZero() || stopped.StartTimestampMonotonic != 0 {

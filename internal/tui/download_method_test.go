@@ -55,7 +55,7 @@ func TestDownloadTabsFollowDraftAndKeyboardOrder(t *testing.T) {
 				t.Fatalf("size %v: Tab focused %s, want %s", size, m.wizard.Focus, want)
 			}
 		}
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.wizard.Focus != "save-network" {
 			t.Fatalf("Shift+Tab focused %s", m.wizard.Focus)
 		}
@@ -117,19 +117,18 @@ func TestInlineProxyAddressValidatesSavesAndRechecks(t *testing.T) {
 	if previous == nil {
 		t.Fatal("expected the initial direct version lookup")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.method"))
+	m, _ = clickTarget(t, m, "setup.method")
 	m, _ = update(m, special(tea.KeyDown)) // GitHub acceleration
 	m, _ = update(m, special(tea.KeyDown)) // Custom proxy
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.downloads.Open || m.focus != "setup.proxy-url" || !m.downloads.Proxy.Focused() {
 		t.Fatalf("choosing a new proxy should focus its inline address, focus=%q", m.focus)
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "invalid"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("invalid"), special(tea.KeyEnter))
 	if m.inlineCanInstall() || m.downloads.Proxy.Err == nil || m.focus != "setup.proxy-url" || len(writes) != 0 || m.busy {
 		t.Fatal("invalid proxy was accepted or its field lost focus")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.proxy-url.clear"))
+	m, _ = clickTarget(t, m, "setup.proxy-url.clear")
 	const address = "socks5://127.0.0.1:1080"
 	m, _ = update(m, tea.PasteMsg{Content: address})
 	if !m.inlineCanInstall() || hasAction(m.targets, "setup.save-route") {
@@ -175,7 +174,7 @@ func TestInlineInstallRetainsProxyAfterSaveFailure(t *testing.T) {
 	if m.downloads.Proxy.Value() != address || !m.inlineCanInstall() || m.wizard.InstallRequested || m.busy || m.wizard.Problem == "" {
 		t.Fatal("failed save should keep the draft and allow an explicit retry")
 	}
-	m, retry := click(m, findTarget(t, m, "setup.install"))
+	m, retry := clickTarget(t, m, "setup.install")
 	m, _ = update(m, inlineOperationMsg(t, retry))
 	if writes != 2 || m.downloads.Saved.ProxyURL != address || m.job != "check-update" || !m.wizard.InstallRequested {
 		t.Fatal("retry should resume installation only after the proxy is saved")
@@ -187,8 +186,7 @@ func TestDiscardingInvalidInlineRouteRestoresInstall(t *testing.T) {
 	m.wizard.UpdateCheck.LatestVersion = "v1.19.34"
 	m.applyInstallChoice("setup.method", download.MethodProxy)
 	m.layout()
-	m, _ = update(m, tea.PasteMsg{Content: "invalid"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("invalid"), special(tea.KeyEnter))
 	if m.wizard.FailedKind != "save-network" || m.inlineCanInstall() {
 		t.Fatal("invalid address must be corrected before installation")
 	}

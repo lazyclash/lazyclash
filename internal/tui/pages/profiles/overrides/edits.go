@@ -8,7 +8,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-func (s *Session) OutboundRows(kind string) []mihomo.OutboundRow {
+func (s *Session) outboundRows(kind string) []mihomo.OutboundRow {
 	if kind == "groups" {
 		return s.Draft.View.GroupEditorRows
 	}
@@ -25,9 +25,9 @@ func outboundEdits(edits *mihomo.ConfigEdits, kind string) *[]mihomo.OutboundEdi
 	return nil
 }
 
-// EditRules constructs a preview candidate. The accepted session and any
+// editRules constructs a preview candidate. The accepted session and any
 // parent checkpoint must survive rejected edits and stale async responses.
-func (s *Session) EditRules(operation string, row mihomo.RuleRow, values []string) (mihomo.ConfigEdits, bool) {
+func (s *Session) editRules(operation string, row mihomo.RuleRow, values []string) (mihomo.ConfigEdits, bool) {
 	edits := s.Draft.Edits
 	draft := &edits.Rules
 	switch operation {
@@ -85,15 +85,15 @@ func customRuleSlot(draft *mihomo.RuleEdits, row mihomo.RuleRow) *[]string {
 	}
 }
 
-// AddOutbounds validates the whole batch before constructing a candidate.
+// addOutbounds validates the whole batch before constructing a candidate.
 // The first name is the selection to restore once its preview is accepted.
-func (s *Session) AddOutbounds(kind string, values []map[string]any, prepend bool) (mihomo.ConfigEdits, string, error) {
+func (s *Session) addOutbounds(kind string, values []map[string]any, prepend bool) (mihomo.ConfigEdits, string, error) {
 	edits := s.Draft.Edits
 	slot := outboundEdits(&edits, kind)
 	if slot == nil || len(values) == 0 {
 		return edits, "", nil
 	}
-	rows := s.OutboundRows(kind)
+	rows := s.outboundRows(kind)
 	names := make(map[string]bool, len(values)+len(*slot)+len(rows))
 	for _, edit := range *slot {
 		names[edit.Name] = true
@@ -121,7 +121,7 @@ func (s *Session) AddOutbounds(kind string, values []map[string]any, prepend boo
 	return edits, additions[0].Name, nil
 }
 
-func (s *Session) ChangeOutbound(kind, operation, target string) (mihomo.ConfigEdits, bool) {
+func (s *Session) changeOutbound(kind, operation, target string) (mihomo.ConfigEdits, bool) {
 	candidate := s.Draft.Edits
 	slot := outboundEdits(&candidate, kind)
 	if slot == nil {

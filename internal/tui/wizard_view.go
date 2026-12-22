@@ -18,6 +18,7 @@ import (
 func (m *Model) wizardSourceName(cfg download.Config) string {
 	return m.tr("wizard.method." + cfg.Normalized().Method)
 }
+
 func (m *Model) wizardControlDisabled(id string) bool {
 	if m.job == "save-network" {
 		return true
@@ -247,4 +248,16 @@ func (m *Model) wizardFooter(buttons []modal.Action, width int) layout.Block {
 		actions = append(actions, action)
 	}
 	return widget.FooterButtons(width, actions...)
+}
+
+// A task has a prominent rounded track when the terminal can draw it.
+// Existing inline and dialog layouts choose their own fallback.
+func (m *Model) downloadBar(width int, surface string, fallback widget.ProgressStyle) widget.Progress {
+	style := fallback
+	if m.lowColor() {
+		style = widget.ProgressThin
+	} else if m.switchGlyphs.capsule() {
+		style = widget.ProgressRounded
+	}
+	return widget.Progress{Style: style, Width: width, Surface: surface, FullColor: theme.Info, EmptyColor: theme.Divider}
 }

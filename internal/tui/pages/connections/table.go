@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -176,15 +177,10 @@ func (v ListView) AppendTargets(block *layout.Block, list Matches, width int) {
 	}
 }
 
-type Window struct {
-	layout.Block
-	Start, Total int
-}
-
 // Window paints only the visible lines. Hit regions use document coordinates
 // so the dashboard can clip the first and last half-visible compact rows.
 // A negative height requests the full document.
-func (v ListView) Window(leading layout.Block, list Matches, width, height, scroll int) Window {
+func (v ListView) Window(leading layout.Block, list Matches, width, height, scroll int) frame.Body {
 	prefix, rowHeight := len(leading.Lines), RowHeight(width)
 	total := prefix + len(list)*rowHeight
 	if height < 0 {
@@ -192,7 +188,7 @@ func (v ListView) Window(leading layout.Block, list Matches, width, height, scro
 	}
 	start := max(0, min(scroll, total-height))
 	end := min(total, start+height)
-	out := Window{Block: leading, Start: start, Total: total}
+	out := frame.Body{Block: leading, Start: start, Total: total}
 	lo, hi := min(prefix, start), min(prefix, end)
 	out.Lines = leading.Lines[lo:hi:hi]
 	if end <= prefix || start == end {

@@ -35,8 +35,7 @@ func TestIconPreviewKeyboardAndMouse(t *testing.T) {
 	if !m.menu.SelectOpen("settings.iconStyle") || len(m.menu.Items()) != 2 || m.menu.SelectedItem().ID != prefs.IconsBasic {
 		t.Fatalf("wrong icon settings menu: %+v", m.menu.Items())
 	}
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 	if m.form != iconPreviewForm || m.busy || m.menu.IsOpen() || m.iconPreviewFocus != "icons.cancel" || m.icons() != widget.BasicIcons {
 		t.Fatalf("selecting Nerd Fonts must only open a preview: %s", ansi.Strip(m.screen))
 	}
@@ -49,7 +48,7 @@ func TestIconPreviewKeyboardAndMouse(t *testing.T) {
 	if m.form != "" || m.busy || m.focus != "settings.iconStyle" || b.prefs.IconStyle != "" || findTarget(t, m, m.focus).X != before.X {
 		t.Fatal("default action must close without saving and restore settings focus")
 	}
-	m, _ = click(m, findTarget(t, m, "settings.iconStyle"))
+	m, _ = clickTarget(t, m, "settings.iconStyle")
 	m, _ = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
 	m, _ = update(m, special(tea.KeyTab))
 	if m.iconPreviewFocus != "icons.confirm" {
@@ -59,9 +58,9 @@ func TestIconPreviewKeyboardAndMouse(t *testing.T) {
 	if m.form != "" || m.busy || b.prefs.IconStyle != "" {
 		t.Fatal("Esc saved the preview")
 	}
-	m, _ = click(m, findTarget(t, m, "settings.iconStyle"))
+	m, _ = clickTarget(t, m, "settings.iconStyle")
 	m, _ = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
-	m, cmd := click(m, findTarget(t, m, "icons.confirm"))
+	m, cmd := clickTarget(t, m, "icons.confirm")
 	if cmd == nil || !m.busy || m.form != "" || m.icons() != widget.BasicIcons {
 		t.Fatal("style changed before save completed")
 	}
@@ -69,7 +68,7 @@ func TestIconPreviewKeyboardAndMouse(t *testing.T) {
 	if m.busy || m.iconStyle != prefs.IconsNerd || m.icons() != widget.NerdIcons || b.prefs.IconStyle != prefs.IconsNerd || !strings.Contains(m.screen, widget.NerdIcons.Glyph(widget.IconDetail)) {
 		t.Fatal("confirm did not persist and repaint")
 	}
-	m, _ = click(m, findTarget(t, m, "settings.iconStyle"))
+	m, _ = clickTarget(t, m, "settings.iconStyle")
 	if m.menu.SelectedItem().ID != prefs.IconsNerd || !strings.Contains(m.screen, widget.NerdIcons.Glyph(widget.IconCheck)) {
 		t.Fatal("menu lost current style or check")
 	}

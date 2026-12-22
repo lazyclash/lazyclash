@@ -84,10 +84,10 @@ func TestRulesWindowMatchesCompleteBody(t *testing.T) {
 					full.Scroll, full.Header = offset, m.pageHeader()
 					g := dashboardGeometry(full)
 					if full.BodyTopRows > 0 {
-						full.BodyTop = m.rulesView().Toolbar(g.Width, full.BodyTopRows)
+						full.Body.Top = m.rulesView().Toolbar(g.Width, full.BodyTopRows)
 					}
 					window := full
-					full.Body, full.BodyTargets = m.rulesView().Full(g.Width)
+					full.Body.Block = m.rulesView().Window(g.Width, 0, -1).Block
 					m.populatePageBody(&window)
 					want, wantHits, wantTotal := renderDashboard(full)
 					got, gotHits, gotTotal := renderDashboard(window)

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,16 +27,10 @@ func TestSubscriptionDiffUsesSameSourceGlobalAndAppSettings(t *testing.T) {
 	a, svc, path := customRulesApp(t, true)
 	ctx := t.Context()
 	id := testProfileID(t, a, "saved")
-	if err := editProfileOverrides(t, a, "", []byte("dns: {enable: true, nameserver: [192.0.2.11]}\nlog-level: warning\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := editProfileOverrides(t, a, "saved", []byte("hosts: {local.example.invalid: 192.0.2.6}\nallow-lan: true\n")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {enable: true, nameserver: [192.0.2.11]}\nlog-level: warning\n")))
+	testutil.NoError(t, editProfileOverrides(t, a, "saved", []byte("hosts: {local.example.invalid: 192.0.2.6}\nallow-lan: true\n")))
 	draft, err := a.GetProfileCustomization(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	draft.Edits.Rules.Prepend = []string{"DOMAIN,local.example.invalid,LOCAL"}
 	draft.Edits.Proxies = []mihomo.OutboundEdit{{
 		Name: "new-node", Action: mihomo.OutboundAdd,
@@ -46,27 +41,19 @@ func TestSubscriptionDiffUsesSameSourceGlobalAndAppSettings(t *testing.T) {
 		Fields: map[string]any{"type": "select", "proxies": []any{"new-node", "DIRECT"}},
 	}}
 	saved, err := a.SaveProfileCustomization(ctx, draft)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if saved.localDiffRecipe == nil {
 		t.Fatal("local recipe was not captured with the final config")
 	}
 	index := filepath.Join(a.Home, "profiles.json")
 	indexBefore := read(t, index)
 	_, targetBefore, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	runtimeBefore, err := a.ReadRuntimeConfig(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	actionsBefore := len(svc.actions)
 	baseline, err := a.BuildProfileLocalBaseline(ctx, saved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	base, final := diffConfigMap(t, baseline), diffConfigMap(t, saved.Effective)
 	var changes []string
 	for k, value := range base {
@@ -96,19 +83,11 @@ func TestSubscriptionDiffUsesSameSourceGlobalAndAppSettings(t *testing.T) {
 
 	// Force source and global recipe changes after holding the old snapshot.
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.Refresh(ctx, "saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err := editProfileOverrides(t, a, "", []byte("dns: {enable: true, nameserver: [192.0.2.12]}\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(ctx, "log-level", "debug"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(ctx, "saved"))
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {enable: true, nameserver: [192.0.2.12]}\n")))
+	testutil.NoError(t, a.SetCoreSetting(ctx, "log-level", "debug"))
 	fresh, err := a.GetProfileCustomization(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	freshBaseline, err := a.BuildProfileLocalBaseline(ctx, fresh)
 	if err != nil || bytes.Equal(freshBaseline, baseline) ||
 		diffConfigMap(t, freshBaseline)["log-level"] != "debug" ||
@@ -125,12 +104,8 @@ func TestSubscriptionDiffWithoutLocalEditsReturnsEqualPreview(t *testing.T) {
 	a, _, _ := customRulesApp(t, false)
 	ctx := t.Context()
 	id := testProfileID(t, a, "saved")
-	if err := editProfileOverrides(t, a, "saved", []byte("hosts: {local.example.invalid: 192.0.2.6}\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetProfileOverrideEnabled(ctx, id, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "saved", []byte("hosts: {local.example.invalid: 192.0.2.6}\n")))
+	testutil.NoError(t, a.SetProfileOverrideEnabled(ctx, id, false))
 	snapshot, err := a.GetProfileCustomization(ctx, id)
 	if err != nil || snapshot.BuildError != nil || !snapshot.HasProfileOverride || snapshot.ProfileOverrideEnabled ||
 		snapshot.localDiffRecipe != nil {
@@ -153,13 +128,9 @@ func TestSubscriptionDiffReportsUnbuildableBaselineWithoutChangingFullPreview(t 
 	ctx := t.Context()
 	id := testProfileID(t, a, "saved")
 	// The local YAML makes the new upstream rule reference valid.
-	if err := editProfileOverrides(t, a, "saved", []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT]}, {name: FIXED, type: select, proxies: [DIRECT]}]\n")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "saved", []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT]}, {name: FIXED, type: select, proxies: [DIRECT]}]\n")))
 	write(t, path, []byte("rules: ['MATCH,FIXED']\n"))
-	if err := a.Refresh(ctx, "saved"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(ctx, "saved"))
 	draft, err := a.GetProfileCustomization(ctx, id)
 	if err != nil || draft.BuildError != nil || len(draft.Source) == 0 || len(draft.Effective) == 0 {
 		t.Fatal("valid final preview was not available", err)

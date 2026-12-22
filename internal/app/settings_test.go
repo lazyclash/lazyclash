@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,12 +19,15 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/diag"
+
 	"gopkg.in/yaml.v3"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/proxy"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func serveConfigReadback(a *App, body string) {
@@ -43,6 +47,12 @@ func serveConfigReadback(a *App, body string) {
 var settingsPortStart = rand.Uint32()
 var settingsPortOffset atomic.Uint32
 
+func applyFixtureSettings(t *testing.T, ctx context.Context, a *App, plan RuntimeSettingsPlan) {
+	t.Helper()
+	_, err := a.ApplyRuntimeSettings(ctx, plan)
+	testutil.NoError(t, err)
+}
+
 func availableSettings(t *testing.T) RuntimeSettings {
 	t.Helper()
 	settings := RuntimeSettings{AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}}
@@ -54,9 +64,7 @@ func availableSettings(t *testing.T) RuntimeSettings {
 		if errors.Is(err, syscall.EADDRINUSE) {
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		udp, err := net.ListenPacket("udp", addr)
 		if err != nil {
 			tcp.Close()
@@ -80,22 +88,13 @@ func availableSettings(t *testing.T) RuntimeSettings {
 
 func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
 	a, svc := installedApp(t)
-	source := filepath.Join(t.TempDir(), "custom.yaml")
-	write(t, source, []byte("mode: rule\nproxy-groups: [{name: custom, type: select, proxies: [DIRECT, REJECT]}]\nrules: ['MATCH,custom']\n"))
-	if err := addTestSubscription(t.Context(), a, "custom", source); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "custom"); err != nil {
-		t.Fatal(err)
-	}
+	source := fixtureFile(t, "custom.yaml", []byte("mode: rule\nproxy-groups: [{name: custom, type: select, proxies: [DIRECT, REJECT]}]\nrules: ['MATCH,custom']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "custom", source))
+	testutil.NoError(t, a.Apply(t.Context(), "custom"))
 	write(t, source, []byte("mode: direct\nrules: ['MATCH,REJECT']\n"))
-	if err := a.Refresh(t.Context(), "custom"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "custom"))
 	before, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	oldConfig := read(t, filepath.Join(a.Home, "installation", old, "config.yaml"))
 	snapshotPath := savedSourcePath(t, a, "custom")
 	rawSource := read(t, snapshotPath)
@@ -104,9 +103,7 @@ func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
 	proposed := availableSettings(t)
 	proposed.installationID = before.ID
 	plan, err := a.PrepareRuntimeSettings(t.Context(), proposed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	public, _ := json.Marshal(plan)
 	if strings.Contains(string(public), before.Secret) || plan.Active || !plan.Changed || plan.AppliedProfile != before.Applied {
 		t.Fatal("invalid or credential-bearing settings plan")
@@ -138,9 +135,7 @@ func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
 	if err != nil || snapshot.MixedPort != proposed.MixedPort || snapshot.Controller != after.Controller {
 		t.Fatalf("overview snapshot confused configured proxy and controller endpoints: %+v %v", snapshot, err)
 	}
-	if err := a.DeactivateProfile(t.Context(), ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeactivateProfile(t.Context(), ""))
 	settings, err = a.GetRuntimeSettings(t.Context())
 	if err != nil || settings != proposed {
 		t.Fatal("applying another profile reset runtime ports", err)
@@ -156,9 +151,7 @@ func TestRuntimeSettingsNoopDoesNotValidateWriteOrRestart(t *testing.T) {
 			a.Validate = func(context.Context, string, string, string) error { validations++; return nil }
 			before, _ := installationTree(filepath.Join(a.Home, "installation"))
 			settings, err := a.GetRuntimeSettings(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			plan, err := a.PrepareRuntimeSettings(t.Context(), settings)
 			if err != nil || plan.Changed {
 				t.Fatal("same settings were not treated as a no-op", err)
@@ -175,8 +168,7 @@ func TestRuntimeSettingsNoopDoesNotValidateWriteOrRestart(t *testing.T) {
 func TestRuntimeSettingsValidationConflictsAndOwnershipDoNotMutate(t *testing.T) {
 	for _, mode := range []string{"range", "same", "tcp-mixed", "udp-mixed", "tcp-controller", "foreign-unit", "modified-config"} {
 		t.Run(mode, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			next := availableSettings(t)
 			switch mode {
 			case "range":
@@ -189,15 +181,11 @@ func TestRuntimeSettingsValidationConflictsAndOwnershipDoNotMutate(t *testing.T)
 					port = next.ControllerPort
 				}
 				l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				defer l.Close()
 			case "udp-mixed":
 				l, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", next.MixedPort))
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				defer l.Close()
 			case "foreign-unit":
 				svc.verifyErr = errors.New("unit belongs to another installation")
@@ -217,6 +205,27 @@ func TestRuntimeSettingsValidationConflictsAndOwnershipDoNotMutate(t *testing.T)
 	}
 }
 
+// Verify runs between loading the generation and computing the review guard.
+// Even semantically harmless replacements must invalidate the bytes reviewed.
+func TestRuntimeSettingsRejectChangesDuringReview(t *testing.T) {
+	for _, name := range []string{"config.yaml", "manifest.json"} {
+		t.Run(name, func(t *testing.T) {
+			a, svc := installedApp(t)
+			ctx := t.Context()
+			current, err := a.GetRuntimeSettings(ctx)
+			testutil.NoError(t, err)
+			path := filepath.Join(a.Home, "installation", "current", name)
+			changed := append(read(t, path), '\n')
+			a.Service = replacingService{svc, func() { write(t, path, changed) }}
+			plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, current)
+			failure, ok := errors.AsType[*diag.Error](err)
+			if !ok || failure.Code != "diagnostic.settings.generationCheckChanged" || plan.guard != "" || len(svc.actions) != 0 || !bytes.Equal(read(t, path), changed) {
+				t.Fatalf("changed generation accepted or overwritten, guard issued=%v actions=%v err=%v", plan.guard != "", svc.actions, err)
+			}
+		})
+	}
+}
+
 func TestRuntimeSettingsPlanRejectsMutationOtherHomeAndChangedProcess(t *testing.T) {
 	for _, mode := range []string{"mutated", "other-home", "process", "active-state", "generation"} {
 		t.Run(mode, func(t *testing.T) {
@@ -227,9 +236,7 @@ func TestRuntimeSettingsPlanRejectsMutationOtherHomeAndChangedProcess(t *testing
 				return service.Status{Active: svc.active, State: map[bool]string{true: "active", false: "inactive"}[svc.active], PID: int(pid.Load())}, nil
 			}}
 			plan, err := a.PrepareRuntimeSettings(t.Context(), availableSettings(t))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			switch mode {
 			case "mutated":
 				plan.Proposed.MixedPort = availableSettings(t).MixedPort
@@ -240,10 +247,7 @@ func TestRuntimeSettingsPlanRejectsMutationOtherHomeAndChangedProcess(t *testing
 			case "active-state":
 				svc.active = true
 			case "generation":
-				addFixtureProfile(t, a, "test")
-				if err := a.Apply(t.Context(), "test"); err != nil {
-					t.Fatal(err)
-				}
+				applyFixtureProfile(t, a, "test")
 			}
 			before, _ := installationTree(filepath.Join(a.Home, "installation"))
 			if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err == nil {
@@ -263,26 +267,16 @@ func TestActiveRuntimeSettingsSwapOwnedPortsWithoutStoppingForeignUDP(t *testing
 			a, svc := installedApp(t)
 			initial := availableSettings(t)
 			plan, err := a.PrepareRuntimeSettings(t.Context(), initial)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			applyFixtureSettings(t, t.Context(), a, plan)
 			mixedTCP, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", initial.MixedPort))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer mixedTCP.Close()
 			mixedUDP, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", initial.MixedPort))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer mixedUDP.Close()
 			controllerTCP, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", initial.ControllerPort))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer controllerTCP.Close()
 			svc.active = true
 			next := initial
@@ -291,9 +285,7 @@ func TestActiveRuntimeSettingsSwapOwnedPortsWithoutStoppingForeignUDP(t *testing
 			serveConfigReadback(a, fmt.Sprintf(`{"mixed-port":%d}`, next.MixedPort))
 			if conflict {
 				foreign, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", initial.ControllerPort))
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				defer foreign.Close()
 				if _, err := a.PrepareRuntimeSettings(t.Context(), next); err == nil || !strings.Contains(err.Error(), "udp") {
 					t.Fatal("foreign UDP listener was not rejected before stopping", err)
@@ -342,9 +334,7 @@ func TestRuntimeSettingsRecheckProcessAfterEngineValidation(t *testing.T) {
 		return nil
 	}
 	plan, err := a.PrepareRuntimeSettings(t.Context(), availableSettings(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	before, _ := installationTree(filepath.Join(a.Home, "installation"))
 	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Fatal("process replacement during validation was not rejected", err)
@@ -358,16 +348,13 @@ func TestRuntimeSettingsRecheckProcessAfterEngineValidation(t *testing.T) {
 func TestActiveRuntimeSettingsRestartAndFailureRecovery(t *testing.T) {
 	for _, mode := range []string{"success", "restart-failure", "cancel-stop", "cancel-restart", "recovery-failure", "post-stop-conflict"} {
 		t.Run(mode, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			before, old, _ := a.load()
 			proposed := availableSettings(t)
 			proposed.installationID = before.ID
 			serveConfigReadback(a, fmt.Sprintf(`{"mixed-port":%d}`, proposed.MixedPort))
 			plan, err := a.PrepareRuntimeSettings(t.Context(), proposed)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			restarts := 0
@@ -449,12 +436,8 @@ func TestDisablingProxyPortRequiresExplicitZeroFromRunningCore(t *testing.T) {
 		t.Run(tc.body, func(t *testing.T) {
 			a, svc := installedApp(t)
 			initial, err := a.PrepareRuntimeSettings(t.Context(), availableSettings(t))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.ApplyRuntimeSettings(t.Context(), initial); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			applyFixtureSettings(t, t.Context(), a, initial)
 			svc.active = true
 			before, old, err := a.load()
 			if err != nil || before.Port == 0 {
@@ -474,16 +457,12 @@ func TestDisablingProxyPortRequiresExplicitZeroFromRunningCore(t *testing.T) {
 				switch r.Method {
 				case http.MethodPatch:
 					patches++
-					if err := json.NewDecoder(r.Body).Decode(&observed); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, json.NewDecoder(r.Body).Decode(&observed))
 					if patches == 1 {
 						// Simulate Mihomo accepting the PATCH without opening/closing the
 						// requested port. All other reported settings are accurate.
 						delete(observed, "mixed-port")
-						if err := json.Unmarshal([]byte(tc.body), &observed); err != nil {
-							t.Fatal(err)
-						}
+						testutil.NoError(t, json.Unmarshal([]byte(tc.body), &observed))
 					}
 				case http.MethodGet:
 				default:
@@ -495,9 +474,7 @@ func TestDisablingProxyPortRequiresExplicitZeroFromRunningCore(t *testing.T) {
 			next := manifestSettings(before)
 			next.MixedPort = 0
 			plan, err := a.PrepareRuntimeSettingsEdit(t.Context(), manifestSettings(before), next)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			result, err := a.ApplyRuntimeSettings(t.Context(), plan)
 			if result.HotApplied != tc.applied || result.Restarted || len(svc.actions) != 0 {
 				t.Fatal("unexpected listener apply method", result, svc.actions)
@@ -530,9 +507,7 @@ func TestRunningProxyPortSwapReleasesListenersBeforeRebinding(t *testing.T) {
 	chosen := availableSettings(t)
 	chosen.HTTPPort, chosen.ControllerPort = chosen.ControllerPort, 0
 	initial, err := a.PrepareRuntimeSettings(ctx, chosen)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err = a.ApplyRuntimeSettings(ctx, initial); err != nil {
 		t.Fatal(err)
 	}
@@ -548,18 +523,14 @@ func TestRunningProxyPortSwapReleasesListenersBeforeRebinding(t *testing.T) {
 			return previous.RoundTrip(req)
 		}
 		if req.Method == http.MethodPatch {
-			if err := json.NewDecoder(req.Body).Decode(&observed); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.NewDecoder(req.Body).Decode(&observed))
 			patches = append(patches, [2]int{int(observed["mixed-port"].(float64)), int(observed["port"].(float64))})
 		}
 		data, _ := json.Marshal(observed)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data))), Request: req}, nil
 	})}
 	plan, err := a.PrepareRuntimeSettingsEdit(ctx, chosen, next)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	result, err := a.ApplyRuntimeSettings(ctx, plan)
 	if err != nil || !result.HotApplied || result.Restarted || len(svc.actions) != 0 {
 		t.Fatal("proxy swap", result, svc.actions, err)
@@ -605,31 +576,21 @@ func TestGuardedSettingsRecoveryPreservesLaterUserChanges(t *testing.T) {
 		t.Run(changed, func(t *testing.T) {
 			a, svc := installedApp(t)
 			m, old, _ := a.load()
-			plan, _, _, checked, err := a.prepareRuntimeSettingsLocked(t.Context(), nil, availableSettings(t), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			plan, checked, err := a.prepareRuntimeSettingsLocked(t.Context(), nil, availableSettings(t), nil)
+			testutil.NoError(t, err)
 			defer checked.geo.Close()
 			m.Port = plan.Proposed.MixedPort
 			m.Controller = net.JoinHostPort(plan.ControllerHost, fmt.Sprint(plan.Proposed.ControllerPort))
 			next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, checked.config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			oldGuard, _ := a.generationGuard(old)
 			newGuard, _ := a.generationGuard(next)
 			originalDefault := false
-			if err := a.saveTerminalDefaultLocked(t.Context(), new(true)); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.saveTerminalDefaultLocked(t.Context(), new(true)))
 			p := pending{PreviousTerminalDefault: &originalDefault, Old: old, New: next, Active: true, OldGuard: oldGuard, NewGuard: newGuard}
 			raw, _ := json.Marshal(p)
-			if err := store.Replace(filepath.Join(a.Home, "apply-pending.json"), raw, nil, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Switch(filepath.Join(a.Home, "installation", "current"), next, old); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, store.Replace(filepath.Join(a.Home, "apply-pending.json"), raw, nil, 0600))
+			testutil.NoError(t, store.Switch(filepath.Join(a.Home, "installation", "current"), next, old))
 			switch changed {
 			case "old-config":
 				write(t, filepath.Join(a.Home, "installation", old, "config.yaml"), []byte("user: old\n"))
@@ -679,13 +640,10 @@ func TestGuardedSettingsRecoveryPreservesLaterUserChanges(t *testing.T) {
 func TestFailedRuntimeSettingsKeepModifiedNewGenerationAndRecoveryJournal(t *testing.T) {
 	for _, change := range []string{"config", "extra-file", "unit"} {
 		t.Run(change, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			_, old, _ := a.load()
 			plan, err := a.PrepareRuntimeSettings(t.Context(), availableSettings(t))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			svc.actionHook = func(_ context.Context, action string) error {
 				if action != "restart" {
 					return nil
@@ -723,8 +681,7 @@ func TestFailedRuntimeSettingsKeepModifiedNewGenerationAndRecoveryJournal(t *tes
 }
 
 func TestRuntimeSettingsEngineValidationFailureLeavesFilesAndServiceUntouched(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	before, _ := installationTree(filepath.Join(a.Home, "installation"))
 	a.Validate = func(context.Context, string, string, string) error {
 		return errors.New("engine rejected proposed configuration")
@@ -741,28 +698,20 @@ func TestRuntimeSettingsEngineValidationFailureLeavesFilesAndServiceUntouched(t 
 func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	if err := a.saveTerminalDefaultLocked(ctx, new(true)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.saveTerminalDefaultLocked(ctx, new(true)))
 	original := TerminalPreferences{DefaultEnabled: true}
 	next := TerminalPreferences{}
 	current, err := a.GetRuntimeSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	proposed := current
 	proposed.MixedPort = availableSettings(t).MixedPort
 	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, proposed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	// A separate rules editor can commit while this port draft is open.
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CURRENT_DESKTOP", "")
 	rules := proxy.BypassRules{CommonBypass: "office.test", TerminalBypass: "build.test", SystemBypass: "desktop.test"}
-	if err := a.SaveBypassRules(ctx, proxy.BypassRules{}, rules); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveBypassRules(ctx, proxy.BypassRules{}, rules))
 	if _, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{}, original); err == nil {
 		t.Fatal("accepted stale preference")
 	}
@@ -788,9 +737,7 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 		t.Fatal("retry did not save preference", err)
 	}
 	plan, err = a.PrepareRuntimeSettingsEdit(ctx, proposed, proposed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	result, err = a.ApplyTerminalSettings(ctx, plan, original, original)
 	if err != nil || result.Changed {
 		t.Fatal("untouched preference modified or blocked a no-op", err)
@@ -800,17 +747,11 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 func TestTerminalDefaultOnlyPreservesGenerationAndService(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	if err := a.saveTerminalDefaultLocked(ctx, new(true)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.saveTerminalDefaultLocked(ctx, new(true)))
 	current, err := a.GetRuntimeSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, current)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, before, _ := a.load()
 	res, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{DefaultEnabled: true}, TerminalPreferences{})
 	_, after, _ := a.load()

@@ -32,9 +32,15 @@ func (r buildRecord) fingerprint() string { raw, _ := json.Marshal(r); return di
 
 func (a *App) library() profile.Repository { return profile.Repository{Root: a.Home} }
 
-func (a *App) buildContext() (manifest, bool, error) {
-	m, target, err := a.buildTarget()
-	return m, target != "", err
+// Read the library with the instance policy used to build these entries.
+// An uninstalled instance has no applied profile.
+func (a *App) profileLibrary() (profile.Library, manifest, error) {
+	lib, _, err := a.library().Load()
+	if err != nil {
+		return lib, manifest{}, err
+	}
+	m, _, err := a.buildTarget()
+	return lib, m, err
 }
 
 func (a *App) buildTarget() (manifest, string, error) {
@@ -45,43 +51,44 @@ func (a *App) buildTarget() (manifest, string, error) {
 	return m, target, err
 }
 
-func (a *App) recipeRecord(lib profile.Library, name string) (buildRecord, error) {
+func (a *App) recipeRecord(lib profile.Library, name string) (buildRecord, mihomo.ConfigEdits, error) {
+	var edits mihomo.ConfigEdits
 	record := buildRecord{Profile: name, GlobalOverride: lib.Global.Effective()}
 	if err := lib.DocumentError(""); err != nil {
-		return record, err
+		return record, edits, err
 	}
 	if name == "default" {
-		return record, nil
+		return record, edits, nil
 	}
 	entry, ok := lib.Profiles[name]
 	if !ok {
-		return record, diag.New("diagnostic.profile.missing", "profile does not exist")
+		return record, edits, diag.New("diagnostic.profile.missing", "profile does not exist")
 	}
 	if err := lib.DocumentError(name); err != nil {
-		return record, err
+		return record, edits, err
 	}
 	p := entry.Spec
 	if p.Core != "mihomo" {
-		return record, diag.New("diagnostic.profile.unsupportedCore", "this profile requires an unsupported core")
+		return record, edits, diag.New("diagnostic.profile.unsupportedCore", "this profile requires an unsupported core")
 	}
 	source := p.Source
 	if source == "" {
 		raw, err := a.library().ReadSource(name, p.Revision)
 		if err != nil {
-			return record, err
+			return record, edits, err
 		}
 		source = string(raw)
 	}
 	edits, err := decodeProfileEdits(p.Customization)
 	if err != nil {
-		return record, err
+		return record, edits, err
 	}
 	canonical, err := mihomo.EncodeConfigEdits(edits)
 	if err != nil {
-		return record, err
+		return record, edits, err
 	}
 	record.Recipe = &pinnedProfileRecipe{Core: p.Core, Revision: p.Revision, Source: source, Overrides: p.Effective(), Edits: string(canonical)}
-	return record, nil
+	return record, edits, nil
 }
 
 func decodeProfileEdits(c profile.Customization) (mihomo.ConfigEdits, error) {
@@ -106,7 +113,7 @@ type profileBuild struct {
 }
 
 func (a *App) buildProfile(ctx context.Context, lib profile.Library, name string, m manifest, engine bool) (profileBuild, error) {
-	record, err := a.recipeRecord(lib, name)
+	record, _, err := a.recipeRecord(lib, name)
 	if err != nil {
 		return profileBuild{}, err
 	}
@@ -116,7 +123,9 @@ func (a *App) buildProfile(ctx context.Context, lib profile.Library, name string
 func (a *App) buildProfileRecipe(ctx context.Context, record buildRecord, m manifest, engine bool) (profileBuild, error) {
 	cfg, _, view, err := a.buildRecipeView(record, m, true)
 	if err == nil && engine {
-		err = a.validateRecipe(ctx, record.Profile, m, cfg)
+		var candidate *geoCandidate
+		candidate, err = a.prepareProfileCandidate(ctx, record.Profile, m, cfg)
+		candidate.Close()
 	}
 	return profileBuild{config: cfg, recipe: record, notices: len(view.Notices) + len(view.Managed)}, err
 }
@@ -168,14 +177,4 @@ func (a *App) buildRecipeView(record buildRecord, m manifest, preview bool) ([]b
 		err = diag.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
 	}
 	return cfg, opts.Base, view, err
-}
-
-func (a *App) validateRecipe(ctx context.Context, name string, m manifest, cfg []byte) error {
-	bin, _, _ := a.paths()
-	candidate, err := a.prepareGeoCandidate(ctx, bin, m, cfg)
-	if err != nil {
-		return diag.New("diagnostic.profile.validate", "profile %s failed core validation: %w", name, err)
-	}
-	candidate.Close()
-	return nil
 }

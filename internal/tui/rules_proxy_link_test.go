@@ -233,8 +233,7 @@ func TestRulesProxyReturnKeepsQueryAndPosition(t *testing.T) {
 		for _, width := range []int{26, 40, 49, 50, 54, 60, 70, 80, 114, 115, 120, 160} {
 			t.Run(fmt.Sprintf("%s/%d", lang, width), func(t *testing.T) {
 				m, scroll := openFilteredRuleLink(t, width, lang)
-				assertCanvas(t, m.screen, m.width, m.height)
-				assertRegions(t, m.targets, m.width, m.height)
+				assertScreen(t, m, m.width, m.height)
 				header := findTarget(t, m, returnRuleID)
 				if !strings.Contains(m.contextHelp(), "Backspace "+m.tr("rules.return_label", 24)) {
 					t.Fatalf("missing shortcut on proxy page: %q", m.contextHelp())
@@ -261,20 +260,15 @@ func TestRulesProxyReturnKeepsQueryAndPosition(t *testing.T) {
 
 func TestRulesProxyReturnDoesNotOverrideSearchOrEscape(t *testing.T) {
 	m, _ := openFilteredRuleLink(t, 80, i18n.English)
-	m, _ = update(m, key("/"))
-	m, _ = update(m, key("a"))
-	m, _ = update(m, special(tea.KeyBackspace))
+	m, _ = update(m, key("/"), key("a"), special(tea.KeyBackspace))
 	if m.page != "proxies" || m.proxies.Search.Value() != "" || !m.proxies.Editing || strings.Contains(m.contextHelp(), "Backspace") {
 		t.Fatal("return action took Backspace from proxy search")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
 	if m.page != "proxies" || m.ruleOrigin == nil {
 		t.Fatal("Esc skipped the proxy reference stack")
 	}
-	m, _ = update(m, key("1"))
-	m, _ = update(m, key("2"))
-	m, _ = update(m, special(tea.KeyBackspace))
+	m, _ = update(m, key("1"), key("2"), special(tea.KeyBackspace))
 	if m.page != "proxies" || m.pageHeader().owns(returnRuleID) {
 		t.Fatal("an unrelated visit inherited the previous rule link")
 	}

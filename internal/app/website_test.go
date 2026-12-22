@@ -10,22 +10,17 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestWebsiteTargetsUseConfiguredProxy(t *testing.T) {
 	a, svc := installedApp(t)
 	settings := availableSettings(t)
 	plan, err := a.PrepareRuntimeSettings(t.Context(), settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, t.Context(), a, plan)
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", settings.MixedPort))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	requests := make(chan string, 4)
 	proxy := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.Method + " " + r.Host

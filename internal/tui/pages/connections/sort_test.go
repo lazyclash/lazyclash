@@ -1,6 +1,8 @@
 package connections
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"slices"
 	"testing"
 	"time"
@@ -29,9 +31,7 @@ func TestConnectionSortArchiveUsesObservedEndForDurationAndNewest(t *testing.T) 
 	} {
 		var starts []int64
 		rows, err := source.Filter(Filter{}, test.order, test.reversed)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		for i := range rows {
 			starts = append(starts, rows.At(i).Start.Unix())
 		}

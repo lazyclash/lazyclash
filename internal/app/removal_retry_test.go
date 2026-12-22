@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // Keep the manager's idea of LoadState separate from the unit on disk.
@@ -17,18 +18,12 @@ func removalSystemd(t *testing.T) (*App, string, string) {
 	// A Systemd adapter uses the production Unix socket path length check.
 	a, _ := testApp(t)
 	home, err := os.MkdirTemp("/tmp", "lc-retry-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	a.Home, a.SettingsDir = home, home
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	removalRecord(t, a)
-	if err := a.rememberStop(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.rememberStop())
 	dir := t.TempDir()
 	unit := filepath.Join(dir, a.Name+".service")
 	calls := filepath.Join(dir, "calls")
@@ -69,24 +64,18 @@ case "$*" in
 esac
 `
 	for _, name := range []string{"systemctl", "loginctl"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0700))
 	}
 	a.Service = &service.Systemd{Name: a.Name, Scope: service.User, UnitDir: dir}
 	bin, config, data := a.paths()
-	if err := a.Service.Install(t.Context(), bin, config, data); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Service.Install(t.Context(), bin, config, data))
 	write(t, calls, nil)
 	return a, unit, calls
 }
 
 func TestRemoveCoreRequiresEvidenceOfInterruptedRemoval(t *testing.T) {
 	a, unit, calls := removalSystemd(t)
-	if err := os.Remove(unit); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(unit))
 	before := updateTree(t, a.Home)
 	if err := a.RemoveCore(t.Context()); err == nil || len(read(t, calls)) != 0 || !maps.Equal(before, updateTree(t, a.Home)) {
 		t.Fatal("a missing unit alone authorized cleanup")
@@ -135,9 +124,7 @@ func TestRemoveCoreRetryAfterFailedSystemdReload(t *testing.T) {
 				write(t, state, append(read(t, state), '\n'))
 			}
 			retry, err := New(a.Home, a.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			retry.Service = &service.Systemd{Name: retry.Name, Scope: service.User, UnitDir: dir}
 			tree, units := updateTree(t, base), updateTree(t, filepath.Dir(unit))
 			runtimeBefore, stopBefore := read(t, state), read(t, stop)
@@ -177,9 +164,7 @@ func TestRemoveCoreRejectsUnitReplacedDuringVerification(t *testing.T) {
 			// original identity is durable in the removal journal.
 			write(t, unit+".new", read(t, unit))
 			replacement, err := os.Stat(unit + ".new")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			t.Setenv("REPLACE_DURING", query)
 			err = a.RemoveCore(t.Context())
 			assertMissing(t, unit+".new")

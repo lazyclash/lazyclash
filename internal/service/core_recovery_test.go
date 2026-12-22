@@ -1,6 +1,8 @@
 package service
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -16,24 +18,16 @@ func TestResetFailedOwnedClearsOnlyVerifiedUnitWithoutChangingLifecycle(t *testi
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			content, err := unitContent("/my/mihomo", "/my/config", "/my/data")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 			before, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var calls []string
 			s.run = func(_ context.Context, command string, args ...string) ([]byte, error) {
 				calls = append(calls, command+" "+strings.Join(args, " "))
 				return []byte("FragmentPath=" + path + "\nDropInPaths=\nNeedDaemonReload=no\n"), nil
 			}
-			if err := s.ResetFailedOwned(t.Context(), "/my/mihomo", "/my/config", "/my/data"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.ResetFailedOwned(t.Context(), "/my/mihomo", "/my/config", "/my/data"))
 			want := []string{
 				"systemctl --user show lazyclash-test.service --property=FragmentPath,DropInPaths,NeedDaemonReload",
 				"systemctl --user reset-failed lazyclash-test.service",
@@ -42,9 +36,7 @@ func TestResetFailedOwnedClearsOnlyVerifiedUnitWithoutChangingLifecycle(t *testi
 				t.Fatalf("recovery changed scope, skipped ownership, or changed process state: %v", calls)
 			}
 			after, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			raw, err := os.ReadFile(path)
 			if err != nil || string(raw) != content || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) || before.Mode() != after.Mode() {
 				t.Fatalf("reset-failed rewrote the service definition: %v", err)
@@ -59,16 +51,12 @@ func TestResetFailedOwnedRejectsForeignModifiedAndUnverifiedUnits(t *testing.T) 
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			content, err := unitContent("/my/mihomo", "/my/config", "/my/data")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			fragment, dropIns, reload := path, "", "no"
 			switch scenario {
 			case "foreign-paths":
 				content, err = unitContent("/other/mihomo", "/other/config", "/other/data")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 			case "modified-file":
 				content += "\nEnvironment=USER_CHANGED=yes\n"
 			case "foreign-fragment":
@@ -81,13 +69,9 @@ func TestResetFailedOwnedRejectsForeignModifiedAndUnverifiedUnits(t *testing.T) 
 			preservedPath := path
 			if scenario == "symlink" {
 				preservedPath = filepath.Join(s.UnitDir, "foreign.service")
-				if err := os.Symlink(preservedPath, path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Symlink(preservedPath, path))
 			}
-			if err := os.WriteFile(preservedPath, []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(preservedPath, []byte(content), 0600))
 			verifyErr := errors.New("manager ownership query failed")
 			resets := 0
 			s.run = func(_ context.Context, command string, args ...string) ([]byte, error) {
@@ -120,12 +104,8 @@ func TestResetFailedOwnedPropagatesResetFailureAndCancellation(t *testing.T) {
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			content, err := unitContent("/mihomo", "/config", "/data")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if scenario == "cancel-before-verification" {

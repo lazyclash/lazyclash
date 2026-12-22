@@ -58,8 +58,7 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 		!strings.Contains(screen, strings.Fields(m.tr("system.plasmaReload"))[0]) {
 		t.Fatal("the Plasma details did not explain application reloads")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
 	if m.page != "overview" || m.focus != "network.configure" {
 		t.Fatalf("Escape lost the overview entry: %s %s", m.page, m.focus)
 	}
@@ -185,8 +184,8 @@ func TestSystemProxyOverviewRequiresExplicitDesktopRecovery(t *testing.T) {
 			if m.activate("system.toggle") != nil || hasAction(m.targets, "system.toggle") {
 				t.Fatal("a stale toggle could modify the desktop")
 			}
-			m, _ = click(m, findTarget(t, m, "network.configure"))
-			m, _ = click(m, findTarget(t, m, "network.systemDetails"))
+			m, _ = clickTarget(t, m, "network.configure")
+			m, _ = clickTarget(t, m, "network.systemDetails")
 			m.layout()
 			if !m.network.Open || m.network.Kind != "system" || m.network.Focus != "ports.cancel" || m.busy || len(b.requests) != 0 {
 				t.Fatal("click must only open details, focused on Close")
@@ -216,7 +215,7 @@ func TestSystemProxyOverviewRequiresExplicitDesktopRecovery(t *testing.T) {
 				}
 				m.snapshot.SystemProxy.State = tc.state
 			}
-			m, cmd := click(m, findTarget(t, m, tc.action))
+			m, cmd := clickTarget(t, m, tc.action)
 			m, _ = update(m, actionCmd(t, cmd)())
 			if !slices.Equal(b.requests, []bool{false}) || m.network.Open || m.focus != "network.systemDetails" {
 				t.Fatalf("recovery requested %v, focus %q", b.requests, m.focus)

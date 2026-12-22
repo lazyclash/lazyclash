@@ -22,7 +22,7 @@ func TestIncrementalRuleBodyOnlySelects(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
 			backend.saved.Edits.Rules.Prepend = []string{first, second}
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: 36})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+			m.loadIncremental(t, backend.snapshot.Applied, "rules")
 			m.focusIncremental(overrides.ListID)
 			m.layout()
 			c := &m.profileDialogs.customization
@@ -59,7 +59,7 @@ func TestIncrementalRuleBodyOnlySelects(t *testing.T) {
 				t.Fatalf("second Tab should focus the same rule's delete icon, got %q", got)
 			}
 			m, cmd := update(m, special(tea.KeySpace))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			c = &m.profileDialogs.customization
 			if !slices.Equal(c.Draft.Edits.Rules.Prepend, []string{first}) || !slices.Equal(backend.saved.Edits.Rules.Prepend, []string{first, second}) ||
 				c.Page.Name != "rules" || backend.saveCount != 0 {

@@ -21,11 +21,6 @@ type Page struct {
 	Sliding []layout.Region
 }
 
-func (o Options) Content(width int) (string, []layout.Region) {
-	page := o.Layout(width)
-	return strings.Join(page.Lines, "\n"), page.Targets
-}
-
 // Layout places cards in reading order. Each row shares the height of its
 // tallest card, so switching tabs does not move either card below it.
 func (o Options) Layout(width int) Page {

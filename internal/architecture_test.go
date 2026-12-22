@@ -38,8 +38,8 @@ func TestPackageDependencies(t *testing.T) {
 			}
 			projectPackage, local := strings.CutPrefix(dependency, internalImport)
 			switch {
-			case projectPackage == "mihomo/geodata/geotest":
-				t.Errorf("%s imports offline test data in production", name)
+			case projectPackage == "mihomo/geodata/geotest" || projectPackage == "testutil":
+				t.Errorf("%s imports test support %s in production", name, dependency)
 			case businessPackage(pkg):
 				if projectPackage == "i18n" || projectPackage == "cli" || projectPackage == "tui" || strings.HasPrefix(projectPackage, "tui/") || presentationFramework(dependency) {
 					t.Errorf("%s imports presentation dependency %s", name, dependency)

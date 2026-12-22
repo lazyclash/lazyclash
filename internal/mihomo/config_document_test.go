@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diag"
 	"gopkg.in/yaml.v3"
+
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestEffectiveListenersMatchesBuildOnDeployedConfig(t *testing.T) {
@@ -26,22 +28,18 @@ rules: ["MATCH,DIRECT"]
 	for _, tun := range []bool{false, true} {
 		opts.TUN = tun
 		deployed, err := Build(opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		next := opts
 		next.MixedPort++
 		want, err := Build(next)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		next.Base, next.Mode, next.General = deployed, "", GeneralSettings{}
 		got, err := EffectiveListeners(next)
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("listener update differs from a fresh build with TUN=%v: %v", tun, err)
 		}
-		if enabled, err := ConfigTUN(got); err != nil || enabled != tun {
-			t.Fatalf("listener update ignored TUN authorization: %v, %v", enabled, err)
+		if applied, err := ReadAppliedConfig(got, "", GeneralSettings{}); err != nil || applied.TUN != tun {
+			t.Fatalf("listener update ignored TUN authorization: %v, %v", applied.TUN, err)
 		}
 	}
 }
@@ -84,9 +82,7 @@ dns: {nameserver-policy: *policy}
 		func() ([]byte, error) { return WithMode(opts.Base, "direct") },
 	} {
 		out, err := rewrite()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var config struct{ Template map[string]string }
 		if err := yaml.Unmarshal(out, &config); err != nil || config.Template["<<"] != "literal" {
 			t.Fatalf("template no longer contains its literal key: %v", err)

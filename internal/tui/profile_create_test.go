@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -29,7 +31,7 @@ func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing
 		}
 	}
 	for _, want := range []int{profileCreateUserAgent, profileCreateSource, profileCreateDescription} {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.profileDialogs.fields.field != want {
 			t.Fatalf("Shift+Tab focus = %s, want %s", m.focus, profileCreateFieldID(want))
 		}
@@ -38,7 +40,7 @@ func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing
 	if m.profileCreateActive() != nil {
 		t.Fatal("Cancel still has an active editor")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "must not enter the name"})
+	m, _ = update(m, paste("must not enter the name"))
 	if m.profileDialogs.fields.name.Value() != "" {
 		t.Fatal("button focus forwarded pasted text into an unfocused input")
 	}
@@ -59,22 +61,19 @@ func TestProfileCreateKeepsUserAgentDraftWhenSourceChanges(t *testing.T) {
 		m, _ = update(m, special(tea.KeyTab))
 		const agent = "ExampleClient/1.0"
 		m, _ = update(m, tea.PasteMsg{Content: agent})
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		m, _ = update(m, tea.PasteMsg{Content: "/tmp/example.yaml"})
-		m, _ = update(m, special(tea.KeyTab))
+		m, _ = update(m, shiftTab(), paste("/tmp/example.yaml"), special(tea.KeyTab))
 		if m.profileDialogs.fields.field != profileCreateCancel || hasAction(m.targets, "profile-create.user-agent") {
 			t.Fatal("local file kept the User-Agent control")
 		}
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		want := ""
 		if submitRemote {
 			m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-			m, _ = update(m, tea.PasteMsg{Content: "https://example.invalid/config.yaml"})
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, paste("https://example.invalid/config.yaml"), special(tea.KeyTab))
 			if m.profileDialogs.fields.field != profileCreateUserAgent || m.profileDialogs.fields.userAgent.Value() != agent {
 				t.Fatal("returning to a remote URL lost the User-Agent draft")
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			want = agent
 		}
 		m, cmd := update(m, special(tea.KeyEnter))
@@ -96,7 +95,7 @@ func TestProfileCreateValidationFocusesSource(t *testing.T) {
 		if m.profileDialogs.fields.field != profileCreateSave {
 			t.Fatal("Enter on Description did not focus Create")
 		}
-		m, _ = click(m, findTarget(t, m, "profile-create.save"))
+		m, _ = clickTarget(t, m, "profile-create.save")
 		if m.failure == "" || m.busy || m.focus != "profile-create.source" || !m.profileDialogs.fields.source.Focused() ||
 			m.profileDialogs.fields.source.Value() != address || m.profileDialogs.fields.name.Value() != "My profile" {
 			t.Fatalf("validation for %q failed to restore the editable draft", address)
@@ -116,7 +115,7 @@ func TestProfileCreateSubmitsSourceAndMetadataTogether(t *testing.T) {
 	m.profileDialogs.fields.name.SetValue("Work")
 	m.profileDialogs.fields.description.SetValue("Test profile")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+	m, cmd := clickTarget(t, m, "profile-create.save")
 	m = finishProfileJob(t, m, cmd)
 	want := app.ProfileDraft{Address: "https://example.invalid/feed", UserAgent: "Fixture/1.0", Name: "Work", Description: "Test profile"}
 	if got != want {
@@ -138,7 +137,7 @@ func TestProfileCreateSubmitsOnlyOnceAndFreezesDraftUntilResult(t *testing.T) {
 	for _, key := range []tea.KeyPressMsg{special(tea.KeyEnter), special(tea.KeyTab), {Code: 'x', Text: "x"}} {
 		m, _ = update(m, key)
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "other input"})
+	m, _ = update(m, paste("other input"))
 	m.profileCreateMouse("profile-create.name")
 	if extra := m.profileCreateMouse("profile-create.save"); extra != nil {
 		t.Fatal("Save submitted a second job while creating")
@@ -201,9 +200,7 @@ func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "配置 with spaces.yaml")
-	if err := os.WriteFile(path, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, []byte("rules: ['MATCH,DIRECT']\n"), 0600))
 	var got app.ProfileDraft
 	calls := 0
 	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(_ context.Context, draft app.ProfileDraft) error {

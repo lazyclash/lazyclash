@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"errors"
 	"fmt"
 	"os"
@@ -262,9 +264,7 @@ func TestExportMarianaViews(t *testing.T) {
 	if !filepath.IsAbs(dir) {
 		t.Fatal("preview directory must be absolute")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(dir, 0o700))
 	for _, sample := range []struct {
 		name    string
 		w, h    int
@@ -321,8 +321,6 @@ func TestExportMarianaViews(t *testing.T) {
 		m, _ = update(m, tea.WindowSizeMsg{Width: sample.w, Height: sample.h})
 		m.colorProfile = sample.profile
 		filename := fmt.Sprintf("%s-%dx%d-%s.ansi", sample.name, sample.w, sample.h, sample.profile)
-		if err := os.WriteFile(filepath.Join(dir, filename), []byte(m.View().Content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(dir, filename), []byte(m.View().Content), 0o600))
 	}
 }

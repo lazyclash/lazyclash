@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"fmt"
 	"path/filepath"
@@ -25,24 +27,21 @@ func TestImportRequiresNonblankSource(t *testing.T) {
 		m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, width, 32)
 		m.noColor = true
 		m.activate("profiles.url")
-		m, _ = update(m, tea.PasteMsg{Content: "　 "})
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, paste("　 "), special(tea.KeyEnter))
 		if m.busy || m.profilesUI.URLError != "" || hasAction(m.targets, "profiles.add") ||
 			strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), importButton(m)) {
 			t.Fatal("whitespace enabled submission or produced a validation error")
 		}
 		m.focus = "profiles.url.paste"
 		m, _ = update(m, special(tea.KeyTab))
-		if m.focus != "profiles.create" {
-			t.Fatalf("Tab did not skip disabled Import at %d columns: %s", width, m.focus)
-		}
+		assertFocus(t, m, "profiles.create")
 
 		m.activate("profiles.url")
-		m, _ = update(m, tea.PasteMsg{Content: "/tmp/profile.yaml"})
+		m, _ = update(m, paste("/tmp/profile.yaml"))
 		if !hasAction(m.targets, "profiles.add") || !strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), importButton(m)) {
 			t.Fatal("entering a path did not enable Import")
 		}
-		m, _ = click(m, findTarget(t, m, "profiles.url.clear"))
+		m, _ = clickTarget(t, m, "profiles.url.clear")
 		if hasAction(m.targets, "profiles.add") || !hasAction(m.targets, "profiles.create") {
 			t.Fatal("clearing the field did not leave only New available")
 		}
@@ -125,11 +124,11 @@ func TestProfileAddressValidationStaysWithEditableInput(t *testing.T) {
 				if m.focus != "profiles.url" || !m.profilesUI.Editing {
 					t.Fatal("invalid input is not ready for correction")
 				}
-				body, _ := m.profileView().Body(86)
+				body, _ := bodyText(m.profileBlock(86))
 				if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(body)), " "), m.profilesUI.URLError) {
 					t.Fatal("local validation was not rendered beside the URL")
 				}
-				m, _ = update(m, tea.PasteMsg{Content: "a"})
+				m, _ = update(m, paste("a"))
 				if m.profilesUI.URLError != "" {
 					t.Fatal("editing left the previous validation issue visible")
 				}
@@ -181,9 +180,7 @@ func TestNormalizeProfileSource(t *testing.T) {
 	}
 	for _, path := range []string{"配置 folder/文件", "file", "./1243", "../config.yml", "./file#?%20"} {
 		want, err := filepath.Abs(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if got, err := profile.NormalizeSource(path); err != nil || got != want {
 			t.Errorf("path %q became %q, want %q: %v", path, got, want, err)
 		}
@@ -226,7 +223,7 @@ func TestProfileSourceAcrossImportForms(t *testing.T) {
 				}
 				m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 			}
-			m, _ = update(m, tea.PasteMsg{Content: "~/配置 folder/文件"})
+			m, _ = update(m, paste("~/配置 folder/文件"))
 			m, cmd := update(m, special(tea.KeyEnter))
 			finishProfileJob(t, m, cmd)
 			if saved != filepath.Join(home, "配置 folder/文件") {

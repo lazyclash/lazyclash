@@ -57,15 +57,14 @@ func TestIncrementalFocusMarkerUsesThemeFocusColor(t *testing.T) {
 				if category != "groups" {
 					return
 				}
-				m, _ = click(m, findTarget(t, m, incrementalMembers))
-				m, _ = update(m, tea.PasteMsg{Content: "second"})
-				m, _ = update(m, special(tea.KeyTab))
-				if got := m.profileDialogs.customization.Page.Focus; got != incrementalMemberRows {
+				m, _ = clickTarget(t, m, overrides.MembersID)
+				m, _ = update(m, paste("second"), special(tea.KeyTab))
+				if got := m.profileDialogs.customization.Page.Focus; got != overrides.MemberRowsID {
 					t.Fatalf("Tab should select a member after filtering, got %q", got)
 				}
 				for _, noColor := range []bool{false, true} {
 					m.noColor = noColor
-					check("member picker", findTarget(t, m, incrementalMemberPrefix+"second"))
+					check("member picker", findTarget(t, m, overrides.MemberPrefix+"second"))
 				}
 			})
 		}

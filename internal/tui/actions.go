@@ -47,7 +47,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if strings.HasPrefix(id, "overview.card.") {
-		m.enterOverviewCard()
+		m.overviewCardKey("enter")
 		return nil
 	}
 	if m.notificationAction(id) {

@@ -69,7 +69,7 @@ func TestProxiesDirectModeHidesBrowsingAndKeepsModeAndProviderControls(t *testin
 				moveProxyFrame(&m, func(frame *proxies.Frame) { frame.BrowseReference("AUTO") })
 				m.proxies.Sorts["AUTO"] = "delay"
 				m = proxyDirectSetMode(t, m, "direct")
-				body, _ := m.proxyFrame().Body(dashboardBodyWidth(m.dashboardOptions()))
+				body, _ := bodyText(m.proxyBlock(dashboardBodyWidth(m.dashboardOptions())))
 				plain := ansi.Strip(body)
 				if strings.TrimSpace(plain) == "" || strings.Contains(plain, m.tr("proxies.no_groups")) {
 					t.Fatalf("Direct mode did not display its own empty state: %q", plain)
@@ -113,10 +113,10 @@ func TestProxiesDirectModeEmptyStateDoesNotDependOnReturnedGroups(t *testing.T) 
 		t.Fatal("suspended expanded groups reserved the node-range footer in Direct mode")
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
-	withGroups, _ := m.proxyFrame().Body(width)
+	withGroups, _ := bodyText(m.proxyBlock(width))
 	m.snapshot.Groups, m.snapshot.Proxies = nil, nil
 	m.syncProxies()
-	withoutGroups, hits := m.proxyFrame().Body(width)
+	withoutGroups, hits := bodyText(m.proxyBlock(width))
 	if strings.TrimSpace(ansi.Strip(withoutGroups)) == "" || withGroups != withoutGroups || len(hits) != 0 {
 		t.Fatalf("missing core groups changed the Direct empty state: with=%q without=%q hits=%+v", ansi.Strip(withGroups), ansi.Strip(withoutGroups), hits)
 	}
@@ -138,7 +138,7 @@ func TestProxiesDirectModePreservesObservedModeDiagnostics(t *testing.T) {
 				m.locale = i18n.New(language)
 				m.snapshot.Mode = app.ModeStatus{Desired: state.desired, Actual: state.actual, Error: state.err}
 				m.syncProxies()
-				body, _ := m.proxyFrame().Body(120)
+				body, _ := bodyText(m.proxyBlock(120))
 				actual := m.tr("dashboard.status.unknown")
 				if state.actual != "" && state.err == "" {
 					actual = routemode.Label(state.actual, m.locale)
@@ -226,7 +226,7 @@ func TestProxiesExplicitModeSwitchKeepsActivatedControlFocused(t *testing.T) {
 					id := "mode." + mode
 					var cmd tea.Cmd
 					if input == "mouse" {
-						m, cmd = click(m, findTarget(t, m, id))
+						m, cmd = clickTarget(t, m, id)
 					} else {
 						for range len(m.focusTargets()) {
 							if m.focus == id {
@@ -234,9 +234,7 @@ func TestProxiesExplicitModeSwitchKeepsActivatedControlFocused(t *testing.T) {
 							}
 							m, _ = update(m, special(tea.KeyTab))
 						}
-						if m.focus != id {
-							t.Fatalf("Tab did not reach %s", id)
-						}
+						assertFocus(t, m, id)
 						m, cmd = update(m, special(tea.KeyEnter))
 					}
 					m, _ = update(m, actionCmd(t, cmd)())
@@ -381,9 +379,7 @@ func TestProxiesDirectReturnRestoresLocationAfterSortCycle(t *testing.T) {
 func TestProxiesDirectReturnRestoresScrollWhileNavigationKeepsFocus(t *testing.T) {
 	m := proxyHoverModel(t, 120)
 	m.height = 24
-	m.focus = "node.0.95"
-	m.revealContentFocus()
-	m.layout()
+	focusControl(&m, "node.0.95")
 	m.returnToNavigation()
 	m.layout()
 	scroll, focus := m.scroll, m.focus
@@ -425,7 +421,7 @@ func TestProxiesDirectMessageCentersInRemainingBody(t *testing.T) {
 							}
 							m.layout()
 							g := dashboardGeometry(m.dashboardOptions())
-							body, _ := m.proxyFrame().Body(g.Width)
+							body, _ := bodyText(m.proxyBlock(g.Width))
 							plain := ansi.Strip(body)
 							description := m.tr("proxies.direct.description")
 							if strings.Count(plain, description) != 1 {
@@ -474,8 +470,7 @@ func TestProxiesDirectMessageCentersInRemainingBody(t *testing.T) {
 									findTarget(t, m, "mode."+mode)
 								}
 							}
-							assertCanvas(t, m.screen, width, height)
-							assertRegions(t, m.targets, width, height)
+							assertScreen(t, m, width, height)
 						})
 					}
 				}

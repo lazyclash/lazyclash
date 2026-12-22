@@ -168,9 +168,7 @@ func TestPageEmptyListsRecoverToSafeContentFocus(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m.runtime.snapshot.Connections.Connections = nil
 	m.reconcileConnections()
-	if m.focus != "content" {
-		t.Fatal("empty connections focused a search or mutation control")
-	}
+	assertFocus(t, m, "content")
 	r := rulesModel(t, &fakeBackend{})
 	r.rules.Snapshot.Rules = nil
 	r.reconcileRules()
@@ -195,7 +193,7 @@ func TestPageLogsDepartureKeepsPauseQueryAndHistory(t *testing.T) {
 	}
 	acceptLogFixture(&m, generation, controller.LogEntry{Message: "received while away"})
 	m.browsePage("logs")
-	if m.syncRuntime() != nil || !m.logs.Paused() || logReadingView(m) != before || m.logs.Filters().Query != "retained" || m.logs.RetainedCount() != 2 || m.logs.FrozenCount() != 1 {
+	if m.syncRuntime() != nil || !m.logs.Reading().Paused || logReadingView(m) != before || m.logs.Filters().Query != "retained" || m.logs.Reading().Retained != 2 || m.logs.Reading().Frozen != 1 {
 		t.Fatal("returning to logs replaced the session, resumed display or lost history")
 	}
 }

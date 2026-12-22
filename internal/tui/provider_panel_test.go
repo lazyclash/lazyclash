@@ -216,8 +216,7 @@ func TestProxyProviderPanelOwnsInputAndRestoresUnderlyingPage(t *testing.T) {
 	if m.page != page || m.scroll != scroll || m.focus != focus || !m.providersOpen || m.keyHints.generation != 0 || m.busy {
 		t.Fatal("provider modal leaked navigation or service controls to its page")
 	}
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "File"})
+	m, _ = update(m, key("/"), paste("File"))
 	if !hasAction(m.targets, "provider.row.proxy-4-中文") || hasAction(m.targets, "provider.row.proxy-0-中文") || hasAction(m.targets, "provider.row.proxy-6-中文") {
 		t.Fatal("shared provider search did not keep external sources and hide generated sources")
 	}
@@ -242,8 +241,7 @@ func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T
 	}
 	request := m.openProviders(providers.Proxies)
 	m, _ = update(m, request())
-	m, _ = update(m, key("/"))
-	m, _ = update(m, key("p"))
+	m, _ = update(m, key("/"), key("p"))
 
 	snapshot := m.snapshot
 	snapshot.Groups = slices.DeleteFunc(slices.Clone(snapshot.Groups), func(g controller.Group) bool { return g.Name == "AUTO" })
@@ -257,8 +255,7 @@ func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T
 	if m.proxies.ActiveGroup != "PROXY" || len(m.proxies.History) != 0 {
 		t.Fatal("the underlying proxy page did not return to the available parent")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
 	if m.providersOpen || m.focus != "proxies.providers" || !hasAction(m.targets, "group.0") {
 		t.Fatalf("closing the panel did not return to its opener in the repaired page: focus=%s", m.focus)
 	}

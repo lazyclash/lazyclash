@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestRemoteProfileImportAndRefreshStoreDecodedYAML(t *testing.T) {
@@ -43,14 +44,10 @@ func TestRemoteProfileImportAndRefreshStoreDecodedYAML(t *testing.T) {
 	}
 	checkSnapshot(initial)
 	body = updated
-	if err := a.Refresh(ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(ctx, id))
 	checkSnapshot(updated)
 	body = base64.StdEncoding.EncodeToString([]byte(updated))
-	if err := a.Refresh(ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(ctx, id))
 	checkSnapshot(updated)
 }
 
@@ -69,13 +66,9 @@ func TestRemoteProfileReportsSourceFailuresBeforeSaving(t *testing.T) {
 		return resp, nil
 	})}
 	ctx := t.Context()
-	if err := addTestSubscription(ctx, a, "work", source); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(ctx, a, "work", source))
 	_, index, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	a.Validate = func(context.Context, string, string, string) error {
 		t.Fatal("rejected source reached core validation")
 		return nil

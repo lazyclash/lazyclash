@@ -35,7 +35,7 @@ func TestAccessDialogsKeepFieldsAndTargetsStableOnMouseMotion(t *testing.T) {
 	for _, entry := range []string{"runtime-settings", "settings.proxyAuth", "settings.externalControl"} {
 		t.Run(entry, func(t *testing.T) {
 			m := focusedPortsEntry(&fakeBackend{snapshot: settingsTestSnapshot()}, 160, 45)
-			m, cmd := click(m, findTarget(t, m, entry))
+			m, cmd := clickTarget(t, m, entry)
 			m, _ = update(m, actionCmd(t, cmd)())
 			m.colorProfile, m.noColor = colorprofile.TrueColor, false
 			m.layout()
@@ -337,7 +337,7 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 	if m.tooltip.open != "" || !m.network.HasFieldTooltips() {
 		t.Fatal("Escape should close only the explanation")
 	}
-	m, _ = click(m, findTarget(t, m, "ports.http"))
+	m, _ = clickTarget(t, m, "ports.http")
 	m, _ = update(m, special(tea.KeyF1))
 	if m.tooltip.open != "" || m.network.Field("ports.http").Value() != "" {
 		t.Fatal("HTTP has no explanation and should not receive the shortcut as input")
@@ -351,7 +351,7 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 func TestProxyPortTooltipHidesCursorOverItsText(t *testing.T) {
 	m := portsModel(t, &fakeBackend{snapshot: settingsTestSnapshot()})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 24})
-	m, _ = click(m, findTarget(t, m, "ports.http"))
+	m, _ = clickTarget(t, m, "ports.http")
 	cursor := m.inputCursor()
 	icon := findTarget(t, m, layout.TooltipPrefix+"ports.socks")
 	m, _ = update(m, tea.MouseMotionMsg{X: icon.X, Y: icon.Y})

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestUpdateActiveGeoChecksOwnedRunningService(t *testing.T) {
@@ -28,9 +29,7 @@ func TestUpdateActiveGeoChecksOwnedRunningService(t *testing.T) {
 				svc.verifyErr = errors.New("service unit belongs to another installation")
 			}
 			m, _, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			calls := 0
 			a.HTTP.Transport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
 				calls++

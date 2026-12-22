@@ -341,7 +341,6 @@ func TestCoreStatusMovesAcrossSidebarBreakpointWithoutResettingBody(t *testing.T
 		} else if !strings.Contains(headerText(m), "● Running") {
 			t.Fatal("folding sidebar hid the global core state")
 		}
-		assertCanvas(t, m.screen, width, 24)
-		assertRegions(t, m.targets, width, 24)
+		assertScreen(t, m, width, 24)
 	}
 }

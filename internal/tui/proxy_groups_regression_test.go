@@ -72,9 +72,7 @@ func TestProxiesScopedHeaderActionsNavigateFromTheirOwnGroup(t *testing.T) {
 					key = tea.KeyUp
 				}
 				m, _ = update(m, special(key))
-				if m.focus != want {
-					t.Fatalf("%s from group 1's %s action jumped to %s, want %s", direction, kind, m.focus, want)
-				}
+				assertFocus(t, m, want)
 			})
 		}
 	}

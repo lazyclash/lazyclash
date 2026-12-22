@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestPatchListenersConfirmsEveryManagedFieldFromCore(t *testing.T) {
@@ -37,9 +38,7 @@ func TestPatchListenersConfirmsEveryManagedFieldFromCore(t *testing.T) {
 	}
 	fields["lan-allowed-ips"] = json.RawMessage(`["::/0","0.0.0.0/0"]`)
 	fields["lan-disallowed-ips"] = json.RawMessage("null")
-	if err := c.ConfirmListeners(t.Context(), opts, 0, access); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, c.ConfirmListeners(t.Context(), opts, 0, access))
 	for key, invalid := range map[string]string{
 		"socks-port": "", "allow-lan": "null", "bind-address": `"*"`, "lan-disallowed-ips": "",
 		"lan-allowed-ips": `["bad"]`, "skip-auth-prefixes": `["0.0.0.0/0"]`,

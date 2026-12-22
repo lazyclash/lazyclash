@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestInstallRejectsChangedJournal(t *testing.T) {
@@ -22,9 +23,7 @@ func TestInstallRejectsChangedJournal(t *testing.T) {
 			var changed []byte
 			svc.installHook = func() {
 				if phase == "missing" {
-					if err := os.Remove(file); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.Remove(file))
 					return
 				}
 				// Different bytes, still a valid journal for exactly this installation.
@@ -66,9 +65,7 @@ func TestUpgradeRejectsChangedJournal(t *testing.T) {
 		t.Fatalf("replayed a replaced journal: %v actions=%v", err, svc.actions)
 	}
 	var j coreJournal
-	if err := json.Unmarshal(changed, &j); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(changed, &j))
 	if _, err := os.Stat(filepath.Join(a.Home, "installation", j.Backup)); err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +88,7 @@ func TestInstallJournalCleanupErrors(t *testing.T) {
 					return
 				}
 				svc.removeErr = errors.New("rollback unavailable")
-				if err := os.Chmod(a.Home, 0500); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Chmod(a.Home, 0500))
 				t.Cleanup(func() { _ = os.Chmod(a.Home, 0700) })
 				if f, err := os.CreateTemp(a.Home, "probe"); err == nil {
 					f.Close()
@@ -119,9 +114,7 @@ func TestInstallJournalCleanupErrors(t *testing.T) {
 			}
 			_ = read(t, journal)
 			svc.removeErr = nil
-			if err := a.recover(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.recover(t.Context()))
 			assertMissing(t, journal)
 			assertMissing(t, a.userBindingPath())
 			assertMissing(t, filepath.Join(a.Home, "installation"))
@@ -131,9 +124,7 @@ func TestInstallJournalCleanupErrors(t *testing.T) {
 
 func denyJournalSync(t *testing.T, home string) {
 	t.Helper()
-	if err := os.Chmod(home, 0300); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(home, 0300))
 	t.Cleanup(func() { _ = os.Chmod(home, 0700) })
 	if err := store.SyncDir(home); !errors.Is(err, os.ErrPermission) {
 		t.Skip("cannot deny directory sync as this user")
@@ -176,9 +167,7 @@ func TestUpgradeJournalSyncFailure(t *testing.T) {
 			} else {
 				assertMissing(t, path)
 			}
-			if err := a.recover(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.recover(t.Context()))
 			assertMissing(t, path)
 			want := "v1.20.0"
 			if phase == "create" {
@@ -191,17 +180,17 @@ func TestUpgradeJournalSyncFailure(t *testing.T) {
 	}
 }
 
-type journalChangingService struct {
+type replacingService struct {
 	Services
 	replace func()
 }
 
-func (s journalChangingService) Verify(ctx context.Context, bin, config, data string) error {
+func (s replacingService) Verify(ctx context.Context, bin, config, data string) error {
 	s.replace()
 	return s.Services.Verify(ctx, bin, config, data)
 }
 
-func (s journalChangingService) RemoveOwned(ctx context.Context, bin, config, data string) error {
+func (s replacingService) RemoveOwned(ctx context.Context, bin, config, data string) error {
 	s.replace()
 	return s.Services.RemoveOwned(ctx, bin, config, data)
 }
@@ -222,7 +211,7 @@ func TestRecoveryRechecksJournalAfterServiceCall(t *testing.T) {
 			}
 			file := filepath.Join(a.Home, kind+"-pending.json")
 			changed := append(read(t, file), '\n')
-			a.Service = journalChangingService{svc, func() { write(t, file, changed) }}
+			a.Service = replacingService{svc, func() { write(t, file, changed) }}
 			root := filepath.Join(a.Home, "installation")
 			before := updateTree(t, root)
 			if err := a.recover(t.Context()); err == nil || !bytes.Equal(read(t, file), changed) || !maps.Equal(before, updateTree(t, root)) {

@@ -28,7 +28,7 @@ func TestInputOnlyReachesTheVisiblePage(t *testing.T) {
 
 func TestConnectionConfirmationOwnsInputBeforePageSearch(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
-	m, _ = click(m, findTarget(t, m, "conn.close-all"))
+	m, _ = clickTarget(t, m, "conn.close-all")
 	m.connections.Editing = true
 	m.connections.Search.Focus()
 	m.connections.Search.SetValue("keep")
@@ -57,12 +57,11 @@ func TestDismissingDrawerLeavesSearchTextButReleasesKeys(t *testing.T) {
 					m, _ = searchFieldModel(t, page, 80, 24)
 				}
 				m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-				m, _ = update(m, key("/"))
-				m, _ = update(m, key("a"))
+				m, _ = update(m, key("/"), key("a"))
 				if input, _, ok := m.activeInputField(); !ok || input.Value() != "a" {
 					t.Fatal("search did not accept text")
 				}
-				m, _ = click(m, findTarget(t, m, "menu"))
+				m, _ = clickTarget(t, m, "menu")
 				if !m.sidebarOpen {
 					t.Fatal("drawer did not open")
 				}
@@ -71,7 +70,7 @@ func TestDismissingDrawerLeavesSearchTextButReleasesKeys(t *testing.T) {
 				} else {
 					m, _ = update(m, tea.MouseClickMsg{Button: tea.MouseLeft, X: 78, Y: 10})
 				}
-				m, _ = update(m, tea.PasteMsg{Content: "hidden"})
+				m, _ = update(m, paste("hidden"))
 				if m.focus != "menu" || m.sidebarOpen {
 					t.Fatalf("drawer retained focus: %s", m.focus)
 				}
@@ -101,8 +100,7 @@ func TestHiddenSourceDialogRejectsPasteAndKeys(t *testing.T) {
 	if _, _, active := m.activeInputField(); active || len(m.targets) > 0 {
 		t.Fatal("hidden dialog retained an active input")
 	}
-	m, _ = update(m, key("z"))
-	m, _ = update(m, tea.PasteMsg{Content: "hidden"})
+	m, _ = update(m, key("z"), paste("hidden"))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	if input, _, active := m.activeInputField(); !active || input.Value() != before {
 		t.Fatalf("dialog changed under resize notice: %q", m.input.Value())
@@ -117,8 +115,7 @@ func TestHiddenPortsDialogRejectsPasteAndKeysUntilVisible(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{{Width: 20, Height: 8}, {Width: 5, Height: 2}, {Width: 80, Height: 9}} {
 		m, _ = update(m, size)
 		_, _, active := m.activeInputField()
-		m, _ = update(m, key("9"))
-		m, _ = update(m, tea.PasteMsg{Content: "8"})
+		m, _ = update(m, key("9"), paste("8"))
 		if active || m.network.Mixed.Value() != "7897" {
 			t.Fatalf("%dx%d: hidden editor received input: active=%v value=%q", size.Width, size.Height, active, m.network.Mixed.Value())
 		}
@@ -127,7 +124,7 @@ func TestHiddenPortsDialogRejectsPasteAndKeysUntilVisible(t *testing.T) {
 			t.Fatal("restoring the terminal lost the focused port")
 		}
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "6"})
+	m, _ = update(m, paste("6"))
 	if m.network.Mixed.Value() == "7897" {
 		t.Fatal("visible editor did not resume accepting paste")
 	}

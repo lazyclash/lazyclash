@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestKeepAliveChangeWithMixedPortDisabled(t *testing.T) {
@@ -33,21 +34,15 @@ func TestKeepAliveChangeWithMixedPortDisabled(t *testing.T) {
 				settings.TProxyPort = port
 			}
 			plan, err := a.PrepareRuntimeSettings(t.Context(), settings)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			applyFixtureSettings(t, t.Context(), a, plan)
 			svc.active = true
 			reloads := 0
 			onProfileReload(t, a, func() int {
 				reloads++
 				return http.StatusNoContent
 			})
-			if err := a.SetCoreSetting(t.Context(), "keep-alive-idle", "90"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.SetCoreSetting(t.Context(), "keep-alive-idle", "90"))
 			if name == "HTTP" || name == "SOCKS" {
 				if !slices.Equal(svc.actions, []string{"restart"}) || reloads != 0 {
 					t.Fatalf("actions=%v reloads=%d", svc.actions, reloads)
@@ -60,8 +55,7 @@ func TestKeepAliveChangeWithMixedPortDisabled(t *testing.T) {
 }
 
 func TestKeepAliveRestartsOnlyForEffectiveListenerChanges(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	for _, tc := range []struct {
 		key, value string
 		restart    bool
@@ -75,9 +69,7 @@ func TestKeepAliveRestartsOnlyForEffectiveListenerChanges(t *testing.T) {
 		{"disable-keep-alive", "off", true},
 	} {
 		svc.actions = nil
-		if err := a.SetCoreSetting(t.Context(), tc.key, tc.value); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SetCoreSetting(t.Context(), tc.key, tc.value))
 		var want []string
 		if tc.restart {
 			want = []string{"restart"}
@@ -91,16 +83,12 @@ func TestKeepAliveRestartsOnlyForEffectiveListenerChanges(t *testing.T) {
 func TestKeepAliveRestartFailureRestoresPreviousListenerPolicy(t *testing.T) {
 	a, svc := installedApp(t)
 	_, previous, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	svc.active = true
 	rejected := errors.New("failed to restart the candidate")
 	svc.actionHook = func(_ context.Context, action string) error {
 		m, target, err := a.load()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if action != "restart" {
 			t.Fatalf("unexpected recovery action %s", action)
 		}
@@ -130,13 +118,9 @@ type reviewedCoreEdit struct {
 func keepAliveEdit(t *testing.T, a *App, key, value string) CoreSettingsEdit {
 	t.Helper()
 	m, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	next, err := m.CoreSettings.With(key, value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	k := next.KeepAlive()
 	return CoreSettingsEdit{Generation: generation, KeepAlive: &k}
 }
@@ -177,9 +161,7 @@ func TestKeepAliveSaveOnlyAsksBeforeRestart(t *testing.T) {
 	}
 	dir := filepath.Join(a.Home, "installation", "generations")
 	before, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	proposal := requireKeepAliveReview(t, a, "disable-keep-alive", "on")
 	after, err := os.ReadDir(dir)
 	if err != nil || len(after) != len(before) {
@@ -203,8 +185,7 @@ func TestKeepAliveSaveOnlyAsksBeforeRestart(t *testing.T) {
 func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
 	for _, name := range []string{"setting", "value", "missing setting", "generation", "reinstalled", "PID", "reused PID", "stopped", "zero"} {
 		t.Run(name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			status := service.Status{Active: true, State: "active", PID: 55, StartTimestampMonotonic: 100}
 			a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) { return status, ctx.Err() }}
 			proposal := requireKeepAliveReview(t, a, "keep-alive-idle", "90")
@@ -216,18 +197,12 @@ func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
 			case "missing setting":
 				proposal.edit.KeepAlive = nil
 			case "generation":
-				if err := a.SetCoreSetting(t.Context(), "profile.store-fake-ip", "on"); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.SetCoreSetting(t.Context(), "profile.store-fake-ip", "on"))
 			case "reinstalled":
 				a.Service = svc
 				svc.active = false
-				if err := a.RemoveCore(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-				if err := installTestCore(t.Context(), a, ""); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.RemoveCore(t.Context()))
+				testutil.NoError(t, installTestCore(t.Context(), a, ""))
 				svc.active = true
 				a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) { return status, ctx.Err() }}
 			case "PID":
@@ -240,9 +215,7 @@ func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
 				proposal.confirmation = &CoreRestartConfirmation{}
 			}
 			_, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			requireStaleKeepAliveReview(t, a, proposal)
 			if _, actual, err := a.load(); err != nil || actual != old || len(svc.actions) != 0 {
 				t.Fatalf("stale review changed generation or service: actions=%v error=%v", svc.actions, err)
@@ -256,12 +229,8 @@ func TestKeepAliveReviewIncludesGeoRestart(t *testing.T) {
 	settings := availableSettings(t)
 	settings.MixedPort = 0
 	plan, err := a.PrepareRuntimeSettings(t.Context(), settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, t.Context(), a, plan)
 	svc.active = true
 	_, _, data := a.paths()
 	live := filepath.Join(data, "GeoSite.dat")

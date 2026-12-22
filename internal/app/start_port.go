@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 
 	"github.com/nelvko/lazyclash/internal/diag"
@@ -93,11 +94,12 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 		return diag.New("diagnostic.settings.startPortRange", "the mixed port for startup must be between 1 and 65535")
 	}
 	return a.locked(ctx, func() error {
-		m, target, err := a.load()
+		m, deployed, err := a.loadCurrent()
 		if err != nil {
 			return err
 		}
-		guard, err := a.generationGuard(target)
+		target := deployed.target
+		guard, err := guardGenerationTree(filepath.Join(a.Home, "installation", target), m, deployed.manifestSHA)
 		if err != nil {
 			return err
 		}
@@ -116,7 +118,7 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 		}
 		settings := manifestSettings(m)
 		settings.MixedPort = port
-		plan, updated, old, checked, err := a.prepareRuntimeSettingsLocked(ctx, nil, settings, nil)
+		plan, checked, err := a.checkRuntimeSettings(ctx, m, deployed, nil, settings, nil)
 		if err != nil {
 			return a.suggestStartPort(ctx, m, target, port, err)
 		}
@@ -125,7 +127,7 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 			return changedStartPortReview()
 		}
 		var result RuntimeSettingsResult
-		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, updated, old, checked, TerminalPreferences{}, TerminalPreferences{}, &result); err != nil {
+		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, checked, TerminalPreferences{}, TerminalPreferences{}, &result); err != nil {
 			return a.suggestStartPort(ctx, m, target, port, err)
 		}
 		return a.startOrRestartLocked(ctx, "start")

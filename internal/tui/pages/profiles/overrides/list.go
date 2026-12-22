@@ -1,7 +1,6 @@
 package overrides
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -13,8 +12,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-// ListView renders the filtered rules, proxies or groups below the search bar.
-type ListView struct {
+// listView renders the filtered rules, proxies or groups below the search bar.
+type listView struct {
 	Focus, Hover string
 	Icons        widget.Icons
 	Plain, Roomy bool
@@ -22,9 +21,9 @@ type ListView struct {
 	Fallback     string
 }
 
-// Render keeps the selection and viewport in sync with the filtered indices.
-func (v ListView) Render(w *Workspace, block layout.Block, filtered []int, total, width, limit int) layout.Block {
-	if len(filtered) == 0 {
+// render keeps the selection and viewport in sync with the filtered indices.
+func (v listView) render(w *Workspace, block layout.Block, filtered matches, width, limit int) layout.Block {
+	if filtered.count == 0 {
 		return block
 	}
 	const linesPerItem = 2
@@ -39,20 +38,21 @@ func (v ListView) Render(w *Workspace, block layout.Block, filtered []int, total
 	// The last item has no following gap, so exactly 2N+(N−1) lines
 	// are enough for N items in the wide list.
 	maxItems := max(1, (remaining+gap)/(linesPerItem+gap))
-	selected := slices.Index(filtered, w.Page.Selected)
+	selected := filtered.index(w.Page.Selected)
 	if selected < 0 {
-		selected, w.Page.Selected = 0, filtered[0]
+		selected, w.Page.Selected = 0, filtered.at(0)
 	}
-	w.Page.Top = min(max(0, w.Page.Top, selected-maxItems+1), selected, max(len(filtered)-maxItems, 0))
-	numberWidth := len(strconv.Itoa(total))
+	w.Page.Top = min(max(0, w.Page.Top, selected-maxItems+1), selected, max(filtered.count-maxItems, 0))
+	numberWidth := len(strconv.Itoa(filtered.total))
 	titleIndent := 2 + numberWidth + 2
 	rowsStart := len(block.Lines)
 	rowWidth := width
-	if len(filtered) > maxItems && width >= 2 {
+	if filtered.count > maxItems && width >= 2 {
 		rowWidth--
 	}
 	var areas []widget.RowArea
-	for offset, index := range filtered[w.Page.Top:min(len(filtered), w.Page.Top+maxItems)] {
+	for offset := range min(filtered.count-w.Page.Top, maxItems) {
+		index := filtered.at(w.Page.Top + offset)
 		if offset > 0 && gap > 0 {
 			block.Blank()
 		}
@@ -69,7 +69,7 @@ func (v ListView) Render(w *Workspace, block layout.Block, filtered []int, total
 	}
 	widget.ExtendHighlights(block.Lines, areas, theme.ModalBackground)
 	if rowWidth < width {
-		drawScrollbar(block.Lines[rowsStart:], rowWidth, w.Page.Top, maxItems, len(filtered))
+		drawScrollbar(block.Lines[rowsStart:], rowWidth, w.Page.Top, maxItems, filtered.count)
 	}
 	return block
 }
@@ -80,7 +80,7 @@ type entry struct {
 	position              mihomo.RulePosition
 }
 
-func (v ListView) entry(w *Workspace, index int) entry {
+func (v listView) entry(w *Workspace, index int) entry {
 	if w.Page.Name == "rules" {
 		rule := w.Rules()[index]
 		title, detail, policy := RuleColumns(rule.Text, v.Fallback)
@@ -111,7 +111,7 @@ func (v ListView) entry(w *Workspace, index int) entry {
 
 const actionWidth = 3 // Inline icon with one padding cell on either side.
 
-func (v ListView) row(w *Workspace, index, width, indent int, number string) (layout.Block, string) {
+func (v listView) row(w *Workspace, index, width, indent int, number string) (layout.Block, string) {
 	item := v.entry(w, index)
 	id := RowID(index)
 	selected := v.Focus == ListID && w.Page.Selected == index
@@ -169,7 +169,7 @@ func (item entry) header(width, bodyWidth, indent int, bg string) string {
 	return body
 }
 
-func (v ListView) buttons(item entry, index, width int, bg, secondary string) (string, []layout.Region) {
+func (v listView) buttons(item entry, index, width int, bg, secondary string) (string, []layout.Region) {
 	space := strings.Repeat(" ", actionWidth)
 	if v.Actions == "" || width < 2*actionWidth {
 		return space + space, nil

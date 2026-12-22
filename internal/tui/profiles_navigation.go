@@ -35,7 +35,7 @@ func (m *Model) profileGridKey(k tea.KeyPressMsg) bool {
 		m.network.Open || m.wizard.Open || m.downloads.Open {
 		return false
 	}
-	grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions()))
+	grid := m.profileView().Grid(m.viewport().Width)
 	if m.focus == profileGlobalOverrideAction && (k.String() == "down" || k.String() == "j") {
 		if len(grid.Names) > 0 {
 			card := grid.Card(0)

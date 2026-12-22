@@ -14,27 +14,22 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestCheckRuntimePortsTransfersOnlyOwnedRedirUDP(t *testing.T) {
 	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	port := udp.LocalAddr().(*net.UDPAddr).Port
 	fd, err := udp.File()
 	_ = udp.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	// Give the child sole ownership of the outgoing Redir UDP socket.
 	core := exec.Command("sleep", "30")
 	core.ExtraFiles = []*os.File{fd}
 	err = core.Start()
 	_ = fd.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() {
 		_ = core.Process.Kill()
 		_ = core.Wait()
@@ -46,9 +41,7 @@ func TestCheckRuntimePortsTransfersOnlyOwnedRedirUDP(t *testing.T) {
 		if errors.Is(err, syscall.EAFNOSUPPORT) {
 			t.Skip("IPv6 unavailable")
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		defer foreign.Close()
 		if err := checkRuntimePorts(t.Context(), current, RuntimeSettings{MixedPort: port}, running); err != nil {
 			t.Fatalf("IPv6-only socket blocked IPv4 handoff: %v", err)
@@ -70,9 +63,7 @@ func TestCheckRuntimePortsTransfersOnlyOwnedRedirUDP(t *testing.T) {
 		})
 	}
 	foreign, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: port})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer foreign.Close()
 	widened := RuntimeSettings{ListenerOptions: mihomo.ListenerOptions{AllowLAN: true}, MixedPort: port}
 	var occupied *occupiedListener
@@ -84,9 +75,7 @@ func TestCheckRuntimePortsTransfersOnlyOwnedRedirUDP(t *testing.T) {
 func TestConfirmListenerSocketsIncludesScopeUDPAndStaleBindings(t *testing.T) {
 	a := &App{Service: &service.Systemd{}}
 	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer tcp.Close()
 	addr := tcp.Addr().(*net.TCPAddr)
 	m := manifest{Port: addr.Port}
@@ -94,19 +83,13 @@ func TestConfirmListenerSocketsIncludesScopeUDPAndStaleBindings(t *testing.T) {
 		t.Fatalf("missing UDP listener accepted: %v", err)
 	}
 	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: addr.IP, Port: addr.Port})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer udp.Close()
-	if err := a.confirmListenerSockets(os.Getpid(), manifest{}, m); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.confirmListenerSockets(os.Getpid(), manifest{}, m))
 	// A child with the same credentials provides an inspectable PID without
 	// these descriptors. The VM's own parent may be a privileged launcher.
 	other := exec.Command("sleep", "30")
-	if err := other.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, other.Start())
 	t.Cleanup(func() {
 		_ = other.Process.Kill()
 		_ = other.Wait()
@@ -130,16 +113,12 @@ func TestConfirmListenerSocketsIncludesScopeUDPAndStaleBindings(t *testing.T) {
 		t.Fatalf("obsolete optional redir UDP listener accepted: %v", err)
 	}
 	_ = udp.Close()
-	if err := a.confirmListenerSockets(os.Getpid(), m, manifest{}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.confirmListenerSockets(os.Getpid(), m, manifest{}))
 }
 
 func TestConfirmListenerSocketsRejectsWildcardAtLoopbackPort(t *testing.T) {
 	tcp, err := net.Listen("tcp4", "0.0.0.0:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer tcp.Close()
 	_, port, _ := net.SplitHostPort(tcp.Addr().String())
 	var target manifest
@@ -149,16 +128,12 @@ func TestConfirmListenerSocketsRejectsWildcardAtLoopbackPort(t *testing.T) {
 		t.Fatal("broad bind accepted for loopback-only configuration")
 	}
 	target.Listeners.AllowLAN = true
-	if err := a.confirmListenerSockets(os.Getpid(), manifest{}, target); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.confirmListenerSockets(os.Getpid(), manifest{}, target))
 }
 
 func TestConfirmListenerSocketsDiagnosesOverlappingForeignBinds(t *testing.T) {
 	other := exec.Command("sleep", "30")
-	if err := other.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, other.Start())
 	t.Cleanup(func() {
 		_ = other.Process.Kill()
 		_ = other.Wait()
@@ -198,9 +173,7 @@ func TestConfirmListenerSocketsDiagnosesOverlappingForeignBinds(t *testing.T) {
 		if errors.Is(err, syscall.EAFNOSUPPORT) {
 			t.Skip("IPv6 unavailable")
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		defer foreign.Close()
 		mixed := manifest{Port: foreign.LocalAddr().(*net.UDPAddr).Port}
 		// With both endpoints missing, IPv4 is still free and a dual-stack UDP

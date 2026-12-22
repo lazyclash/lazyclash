@@ -362,8 +362,6 @@
   "diagnostic.config.yamlDocuments": "Mihomo YAML 无效：不支持多个文档",
   "diagnostic.config.tun": "Mihomo TUN 配置无效",
   "diagnostic.config.tunEnable": "Mihomo TUN 启用设置无效",
-  "diagnostic.config.controllerLoopback": "控制 API 必须使用带端口的回环 IP 地址",
-  "diagnostic.config.controllerPort": "控制 API 必须使用回环 IP，端口范围为 1024–65535",
   "diagnostic.config.providerMapping": "提供者定义必须为映射",
   "diagnostic.config.httpProviderPath": "HTTP 提供者的 path 必须为字符串",
   "diagnostic.config.providerIdentity": "无法编码提供者缓存标识",

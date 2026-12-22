@@ -23,30 +23,30 @@ func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T)
 `)
 	backend.saved.HasProfileOverride, backend.saved.ProfileOverrideEnabled = true, true
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	m.loadIncremental(t, backend.snapshot.Applied, "rules")
 	check := func(want ...int) {
 		t.Helper()
-		if got := m.filteredIncrementalRows(); !slices.Equal(got, want) {
-			t.Fatalf("search %q with %+v matched %v, want %v", m.profileDialogs.customization.incremental.filter.Value(), m.profileDialogs.customization.incremental.ruleSearch, got, want)
+		if got := filteredEditorRows(m); !slices.Equal(got, want) {
+			t.Fatalf("search %q matched %v, want %v", m.profileDialogs.customization.Editor.Input(overrides.FilterID).Value(), got, want)
 		}
 	}
 	clickControl := func(id string) {
 		t.Helper()
-		m, _ = click(m, findTarget(t, m, id))
+		m, _ = clickTarget(t, m, id)
 	}
 	replaceQuery := func(query string) {
 		t.Helper()
-		if m.profileDialogs.customization.incremental.filter.Value() != "" {
-			clickControl(incrementalFilterClear)
+		if m.profileDialogs.customization.Editor.Input(overrides.FilterID).Value() != "" {
+			clickControl(overrides.FilterClearID)
 		} else {
-			clickControl(incrementalFilter)
+			clickControl(overrides.FilterID)
 		}
 		m, _ = update(m, tea.PasteMsg{Content: query})
 	}
 	check(0, 1, 2, 3, 4)
 	replaceQuery("cased")
 	check(0, 1) // The default is a case-insensitive substring.
-	for _, id := range []string{incrementalFilterClear, incrementalFilterCase} {
+	for _, id := range []string{overrides.FilterClearID, overrides.FilterCaseID} {
 		m, _ = update(m, special(tea.KeyTab))
 		if got := m.profileDialogs.customization.Page.Focus; got != id {
 			t.Fatalf("Tab focused %q, want %q", got, id)
@@ -55,16 +55,16 @@ func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T)
 	m, _ = update(m, special(tea.KeyEnter))
 	check(1)
 	m, _ = update(m, special(tea.KeyTab))
-	if got := m.profileDialogs.customization.Page.Focus; got != incrementalFilterWord {
+	if got := m.profileDialogs.customization.Page.Focus; got != overrides.FilterWordID {
 		t.Fatalf("word matching should follow the case toggle, got %q", got)
 	}
 	m, _ = update(m, special(tea.KeySpace))
 	check() // 'cased' is not a whole word within 'uncased'.
-	clickControl(incrementalFilterCase)
+	clickControl(overrides.FilterCaseID)
 	check(0)
-	clickControl(incrementalFilterWord)
+	clickControl(overrides.FilterWordID)
 	check(0, 1)
-	clickControl(incrementalFilterRegex)
+	clickControl(overrides.FilterRegexID)
 	replaceQuery("[")
 	check()
 	if !strings.Contains(ansi.Strip(m.View().Content), m.tr("rules.invalid_regex")) {
@@ -85,11 +85,11 @@ func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T)
 		replaceQuery(tc.query)
 		check(tc.want...)
 	}
-	clickControl(incrementalFilterRegex)
+	clickControl(overrides.FilterRegexID)
 	replaceQuery("domain,cased.example.invalid,direct")
 	check() // Literal matching, like regex, does not join independent fields.
 
-	clickControl(incrementalFilterRegex)
+	clickControl(overrides.FilterRegexID)
 	replaceQuery("^#2$")
 	m, _ = update(m, special(tea.KeyEnter))
 	if c := &m.profileDialogs.customization; c.Page.Focus != overrides.ListID || c.Page.Selected != 1 {
@@ -109,18 +109,18 @@ func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T)
 
 func TestIncrementalRuleSearchStacksControlsAndCountInNarrowPane(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	m.loadIncremental(t, backend.snapshot.Applied, "rules")
 	const width = 24
-	block, _, _ := m.incrementalListHeader(width)
+	block := m.overrideView().List(width, 0, false)
 	var field, count layout.Region
 	var toggles []layout.Region
 	for _, target := range block.Targets {
 		switch target.ID {
-		case incrementalFilter:
+		case overrides.FilterID:
 			field = target
 		case overrides.ListID:
 			count = target
-		case incrementalFilterCase, incrementalFilterWord, incrementalFilterRegex:
+		case overrides.FilterCaseID, overrides.FilterWordID, overrides.FilterRegexID:
 			toggles = append(toggles, target)
 		}
 	}

@@ -62,7 +62,7 @@ func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
 			m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: fmt.Sprintf("Group %02d", i), Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}})
 		}
 		width := dashboardBodyWidth(m.dashboardOptions())
-		body, hits := m.proxyFrame().Body(width)
+		body, hits := bodyText(m.proxyBlock(width))
 		lines := strings.Split(body, "\n")
 		n := len(m.snapshot.Groups)
 		want := n*test.rows + (n-1)*test.gap + 2*test.inset

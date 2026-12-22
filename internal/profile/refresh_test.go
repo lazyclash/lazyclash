@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"os"
 	"path/filepath"
@@ -24,18 +26,14 @@ func refreshRepository(t *testing.T) Repository {
 	second.Spec.OverridesDisabled = true
 	lib.Profiles[secondaryID] = second
 	lib.ProfileOrder = []string{secondaryID, primaryID}
-	if err := r.Save(lib, raw); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, r.Save(lib, raw))
 	return r
 }
 
 func refreshProposal(t *testing.T, r Repository) (Library, []byte) {
 	t.Helper()
 	lib, raw, err := r.LoadForRefresh(primaryID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	record := lib.Profiles[primaryID]
 	record.Spec.Source = "rules: ['MATCH,REJECT']\n"
 	record.Spec.Revision = Hash([]byte(record.Spec.Source))
@@ -47,13 +45,9 @@ func refreshProposal(t *testing.T, r Repository) (Library, []byte) {
 func TestRefreshReadsOnlyTargetDocumentsAndPreservesOtherProfiles(t *testing.T) {
 	r := refreshRepository(t)
 	original, _, err := r.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	empty := filepath.Join(r.Root, profilesDirectory, secondaryID, "groups.yaml")
-	if err := os.WriteFile(empty, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(empty, nil, 0600))
 	index, err := r.LoadIndex()
 	if err != nil || len(index.lib.observed) != 0 || !slices.Equal(index.OrderedProfileIDs(), original.ProfileOrder) {
 		t.Fatal("index must include the saved order without loading documents", err)
@@ -77,9 +71,7 @@ func TestRefreshReadsOnlyTargetDocumentsAndPreservesOtherProfiles(t *testing.T) 
 	if lib.Profiles[id].Name == "Other" {
 		t.Fatal("refresh did not disambiguate names across the entire index")
 	}
-	if err := r.Save(lib, raw); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, r.Save(lib, raw))
 	next, _, err := r.Load()
 	if err != nil || !reflect.DeepEqual(next.Profiles[secondaryID], original.Profiles[secondaryID]) || !slices.Equal(next.ProfileOrder, original.ProfileOrder) {
 		t.Fatal("refresh changed an unrelated profile or the saved order", err)
@@ -154,9 +146,7 @@ func TestRefreshSaveRechecksIndexAndSource(t *testing.T) {
 				path = filepath.Join(r.Root, profilesDirectory, primaryID, "source.yaml")
 			}
 			edited := []byte("# preserve my edits\n")
-			if err := os.WriteFile(path, edited, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(path, edited, 0600))
 			if err := r.Save(lib, raw); err == nil {
 				t.Fatal("refresh overwrote concurrent changes")
 			}
@@ -171,31 +161,21 @@ func TestRefreshRecoversDocumentsAndOnlyRequestedCandidates(t *testing.T) {
 	r := refreshRepository(t)
 	for _, id := range []string{primaryID, secondaryID} {
 		_, sidecar, err := r.candidatePaths(id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		writeCrashReceipt(t, sidecar, sourceReceipt{
 			Version: sourceCandidateVersion, Process: strings.Repeat("0", 32), Token: strings.Repeat("1", 32),
 			Revision: Hash([]byte("content")), Size: len("content"),
 		})
 	}
 	raw, err := r.readIndex()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	key := documentKey{primaryID, rulesDocument}
 	before, after := []byte("# rules\n"), []byte("# interrupted\n")
 	tx := documentTransaction{PreviousIndex: Hash(raw), NextIndex: Hash(raw)}
-	if err := r.prepareTransaction(&tx, []documentChange{{key, before, after}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.replaceDocument(key, before, after); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, r.prepareTransaction(&tx, []documentChange{{key, before, after}}))
+	testutil.NoError(t, r.replaceDocument(key, before, after))
 	index, err := r.LoadIndex()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if got, err := r.readDocument(key); err != nil || !bytes.Equal(before, got) {
 		t.Fatal("index opened before the interrupted transaction was recovered", err)
 	}

@@ -18,7 +18,7 @@ import (
 
 func openLANEditor(t *testing.T, m Model) Model {
 	t.Helper()
-	m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
+	m, cmd := clickTarget(t, m, "settings.allowLAN")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.network.Step != "edit" || m.network.Focus != network.AllowLANID {
 		t.Fatalf("LAN editor opened at %q, focus %q", m.network.Step, m.network.Focus)
@@ -29,8 +29,8 @@ func openLANEditor(t *testing.T, m Model) Model {
 func saveLANToggle(t *testing.T, m Model) (Model, tea.Cmd) {
 	t.Helper()
 	m = openLANEditor(t, m)
-	m, _ = click(m, findTarget(t, m, network.AllowLANID))
-	return click(m, findTarget(t, m, "ports.save"))
+	m, _ = clickTarget(t, m, network.AllowLANID)
+	return clickTarget(t, m, "ports.save")
 }
 
 func reviewLANToggle(t *testing.T, m Model) Model {
@@ -40,41 +40,38 @@ func reviewLANToggle(t *testing.T, m Model) Model {
 	return m
 }
 
-func TestSettingsAllowLANToggleOpensPreToggledEditor(t *testing.T) {
-	current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, RuntimeSettings: current}}
-	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
-	m := ready(b)
-	directionCleanup(t, &m)
-	m.page, m.focus, m.width, m.height = "settings", settings.AllowLANToggleID, 160, 45
-	m.layout()
-	hit := findTarget(t, m, settings.AllowLANToggleID)
-	if !hit.Switch {
-		t.Fatalf("LAN setting toggle is not rendered as a switch: %+v", hit)
-	}
-	m, cmd := click(m, hit)
-	m, _ = update(m, actionCmd(t, cmd)())
-	if !m.network.Open || m.network.Kind != "lan" || m.network.Step != "edit" || m.network.Focus != network.AllowLANID || !m.network.Access.AllowLAN {
-		t.Fatalf("LAN toggle did not open a pre-toggled editor: open=%t kind=%q step=%q focus=%q value=%t", m.network.Open, m.network.Kind, m.network.Step, m.network.Focus, m.network.Access.AllowLAN)
-	}
-}
+func TestSettingsNetworkToggleOpensPreToggledEditor(t *testing.T) {
+	for _, tc := range []struct {
+		kind, button, focus string
+		enabled             bool
+	}{
+		{"lan", settings.AllowLANToggleID, network.AllowLANID, true},
+		{"control", settings.ExternalControlToggleID, network.ControlEnabledID, false},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, RuntimeSettings: current}}
+			b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
+			m := ready(b)
+			directionCleanup(t, &m)
+			m.page, m.focus, m.width, m.height = "settings", tc.button, 160, 45
+			m.layout()
+			hit := findTarget(t, m, tc.button)
 
-func TestSettingsExternalControlToggleOpensPreToggledEditor(t *testing.T) {
-	current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, RuntimeSettings: current}}
-	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
-	m := ready(b)
-	directionCleanup(t, &m)
-	m.page, m.focus, m.width, m.height = "settings", settings.ExternalControlToggleID, 160, 45
-	m.layout()
-	hit := findTarget(t, m, settings.ExternalControlToggleID)
-	if !hit.Switch {
-		t.Fatalf("external control setting toggle is not rendered as a switch: %+v", hit)
-	}
-	m, cmd := click(m, hit)
-	m, _ = update(m, actionCmd(t, cmd)())
-	if !m.network.Open || m.network.Kind != "control" || m.network.Step != "edit" || m.network.Focus != network.ControlEnabledID || m.network.Access.ControlEnabled {
-		t.Fatalf("external control toggle did not open a pre-toggled editor: open=%t kind=%q step=%q focus=%q value=%t", m.network.Open, m.network.Kind, m.network.Step, m.network.Focus, m.network.Access.ControlEnabled)
+			if !hit.Switch {
+				t.Fatalf("%s is not rendered as a switch: %+v", tc.button, hit)
+			}
+			m, cmd := click(m, hit)
+			m, _ = update(m, actionCmd(t, cmd)())
+			n := &m.network
+			enabled := n.Access.AllowLAN
+			if tc.kind == "control" {
+				enabled = n.Access.ControlEnabled
+			}
+			if !n.Open || n.Kind != tc.kind || n.Step != "edit" || n.Focus != tc.focus || enabled != tc.enabled {
+				t.Fatalf("after %s: open=%t kind=%q step=%q focus=%q enabled=%t", tc.button, n.Open, n.Kind, n.Step, n.Focus, enabled)
+			}
+		})
 	}
 }
 
@@ -144,9 +141,9 @@ func TestAllowLANReviewsUnauthenticatedWildcardExposure(t *testing.T) {
 			if m.network.Step != "edit" || !m.network.Access.AllowLAN || m.snapshot.RuntimeSettings.AllowLAN || writes != 0 {
 				t.Fatal("default confirmation saved LAN access or lost the original switch")
 			}
-			m, cmd := click(m, findTarget(t, m, "ports.save"))
+			m, cmd := clickTarget(t, m, "ports.save")
 			m, _ = update(m, actionCmd(t, cmd)())
-			m, cmd = click(m, findTarget(t, m, "ports.apply"))
+			m, cmd = clickTarget(t, m, "ports.apply")
 			m, _ = update(m, actionCmd(t, cmd)())
 			if writes != 1 || !m.network.Applied || m.busy || m.snapshot.RuntimeSettings != next {
 				t.Fatal("explicit confirmation did not enable LAN access once")
@@ -180,7 +177,7 @@ func TestDisablingLANReviewsBeforeApplying(t *testing.T) {
 			if m.network.Focus != "ports.back" || slices.Contains(m.network.SaveWarnings, "ports.openLAN") || writes != 0 {
 				t.Fatal("closing LAN should warn only about the required restart")
 			}
-			m, cmd = click(m, findTarget(t, m, "ports.apply"))
+			m, cmd = clickTarget(t, m, "ports.apply")
 			m, _ = update(m, actionCmd(t, cmd)())
 		} else {
 			m = finishDirectSave(t, m, cmd)

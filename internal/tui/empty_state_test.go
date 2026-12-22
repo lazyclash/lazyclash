@@ -29,7 +29,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 					width := dashboardBodyWidth(o)
 					body, _ := renderOverview(o, width)
 					if page == "settings" {
-						body, _ = o.settingsView().Content(width)
+						body, _ = bodyText(o.settingsView().Layout(width).Block)
 					}
 					return ansi.Strip(body)
 				}
@@ -39,9 +39,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 				m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 				m.notification.Items = nil
 				if page == "settings" {
-					m.focus = "settings.startPage"
-					m.revealContentFocus()
-					m.layout()
+					focusControl(&m, "settings.startPage")
 					m, _ = update(m, special(tea.KeyEnter))
 					if !m.menu.IsOpen() {
 						t.Fatal("general settings did not open after the snapshot failed")
@@ -53,14 +51,12 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 				if body := content(); !strings.Contains(body, reason) || !strings.Contains(body, m.tr("dashboard.snapshot.failed")) {
 					t.Fatalf("snapshot diagnosis lost after page interaction:\n%s", body)
 				}
-				m.focus = "snapshot.retry"
-				m.revealContentFocus()
-				m.layout()
+				focusControl(&m, "snapshot.retry")
 				b.snapshotErr = nil
 				b.snapshot = settingsTestSnapshot()
 				var cmd tea.Cmd
 				if page == "settings" {
-					m, cmd = click(m, findTarget(t, m, "snapshot.retry"))
+					m, cmd = clickTarget(t, m, "snapshot.retry")
 				} else {
 					m, cmd = update(m, special(tea.KeyEnter))
 				}

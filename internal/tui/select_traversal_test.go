@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
@@ -15,7 +16,7 @@ func TestOpenSelectTabFollowsClosedFieldOrder(t *testing.T) {
 		check := func(t *testing.T, m Model, id string, focus func(Model) string) {
 			t.Helper()
 			m.layout()
-			m, _ = click(m, findTarget(t, m, id))
+			m, _ = clickTarget(t, m, id)
 			if !m.menu.SelectOpen(id) || focus(m) != id {
 				t.Fatalf("could not open %s, focus %q", id, focus(m))
 			}
@@ -35,7 +36,7 @@ func TestOpenSelectTabFollowsClosedFieldOrder(t *testing.T) {
 			if want == "" || want == id || focus(m) != want || m.menu.IsOpen() || m.busy || m.quitting {
 				t.Fatalf("%s at %s: focus=%q, want %q, menu=%t busy=%t", tab, id, focus(m), want, m.menu.IsOpen(), m.busy)
 			}
-			m, _ = click(m, findTarget(t, m, id))
+			m, _ = clickTarget(t, m, id)
 			if !m.menu.SelectOpen(id) || m.menu.SelectedItem().ID != initial {
 				t.Fatalf("%s changed the value of %s", tab, id)
 			}
@@ -73,12 +74,12 @@ func TestOpenSelectTabFollowsClosedFieldOrder(t *testing.T) {
 			}
 			check(t, m, deleteChoice, func(m Model) string { return m.profileDialogs.deleteFocus })
 		})
-		for _, id := range []string{incrementalRuleType, incrementalPolicy, incrementalGroupType} {
+		for _, id := range []string{overrides.RuleTypeID, overrides.PolicyID, overrides.GroupTypeID} {
 			t.Run(tab.String()+"/"+id, func(t *testing.T) {
 				m, _ := customizationFixtureModel(t)
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 				page := "rules"
-				if id == incrementalGroupType {
+				if id == overrides.GroupTypeID {
 					page = "groups"
 				}
 				m = openWorkspaceEditorFromCard(t, m, page)

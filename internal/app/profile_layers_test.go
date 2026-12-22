@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -13,20 +15,14 @@ func TestGlobalOverrideAppliesToBuiltinFromFreshInstallAndRetainsDisabledContent
 	a, _ := testApp(t)
 	ctx := t.Context()
 	global := []byte("dns:\n  enable: false\n  ipv6: true\n  nameserver: [223.5.5.5]\n")
-	if err := editProfileOverrides(t, a, "", global); err != nil {
-		t.Fatal(err)
-	}
-	if err := installTestCore(ctx, a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "", global))
+	testutil.NoError(t, installTestCore(ctx, a, ""))
 	assertProfileLayerDNS(t, a, "223.5.5.5", true)
 	m, _, err := a.load()
 	if err != nil || m.Applied != "default" || m.Build == nil || m.Build.Recipe != nil || m.Build.GlobalOverride != string(global) {
 		t.Fatal("global override did not pin a built-in runtime", err)
 	}
-	if err := a.SetProfileOverrideEnabled(ctx, "", false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetProfileOverrideEnabled(ctx, "", false))
 	globalDoc, err := a.GetProfileDocument(ctx, "", ProfileOverrides)
 	if err != nil || globalDoc.OverrideEnabled || !bytes.Equal(globalDoc.Bytes, global) {
 		t.Fatal("disabled global document did not retain the saved text and its status", err)
@@ -34,13 +30,9 @@ func TestGlobalOverrideAppliesToBuiltinFromFreshInstallAndRetainsDisabledContent
 	if got, err := a.ReadRuntimeConfig(ctx); err != nil || len(got) == 0 || bytes.Contains(got, []byte("223.5.5.5")) {
 		t.Fatal("built-in runtime preview was lost or still uses the disabled global override", err)
 	}
-	if err := a.SetProfileOverrideEnabled(ctx, "", true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetProfileOverrideEnabled(ctx, "", true))
 	assertProfileLayerDNS(t, a, "223.5.5.5", true)
-	if err := editProfileOverrides(t, a, "", nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "", nil))
 	globalDoc, err = a.GetProfileDocument(ctx, "", ProfileOverrides)
 	if err != nil || globalDoc.OverrideEnabled || len(globalDoc.Bytes) != 0 {
 		t.Fatal("global override was not deleted", err)
@@ -49,9 +41,7 @@ func TestGlobalOverrideAppliesToBuiltinFromFreshInstallAndRetainsDisabledContent
 
 func TestDNSPolicyReorderingReloadsButReformattingDoesNot(t *testing.T) {
 	a, svc := installedApp(t)
-	if err := editProfileOverrides(t, a, "", []byte("dns: {nameserver-policy: {z.example: 192.0.2.1, a.example: 192.0.2.2}}")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {nameserver-policy: {z.example: 192.0.2.1, a.example: 192.0.2.2}}")))
 	svc.active = true
 	reloads := 0
 	onProfileReload(t, a, func() int {
@@ -72,9 +62,7 @@ func TestBuiltinProfileCannotBeCustomized(t *testing.T) {
 	a, _ := testApp(t)
 	ctx := t.Context()
 	global := []byte("rules: ['MATCH,DIRECT']\n")
-	if err := editProfileOverrides(t, a, "", global); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "", global))
 	for _, id := range []string{"", "default"} {
 		_, err := a.GetProfileCustomization(ctx, id)
 		customRulesDiagnostic(t, err, "diagnostic.profile.missing")
@@ -116,34 +104,24 @@ func TestGlobalOverrideAppliesToPinnedSourceAndRollsBackOnReload(t *testing.T) {
 	original := []byte("rules: ['MATCH,DIRECT']\n")
 	pending := []byte("rules: ['MATCH,REJECT']\n")
 	write(t, path, original)
-	if err := addTestSubscription(ctx, a, "saved", path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(ctx, a, "saved", path))
 	// Publish a test-only pending catalog revision without switching the
 	// running generation. Ordinary failed refresh now rolls both back.
 	lib, oldIndex, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	id := testProfileID(t, a, "saved")
 	entry := lib.Profiles[id]
 	entry.Spec.Revision, entry.Spec.Source = digest(pending), string(pending)
 	lib.Profiles[id] = entry
-	if err := a.library().Save(lib, oldIndex); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.library().Save(lib, oldIndex))
 	before, target, err := a.load()
 	if err != nil || before.Build.Recipe.Revision != digest(original) {
 		t.Fatal("refresh changed the applied revision", err)
 	}
 	_, oldIndex, err = a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	doc, err := a.GetProfileDocument(ctx, "", ProfileOverrides)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	svc.active = true
 	puts := 0
 	onProfileReload(t, a, func() int {
@@ -176,9 +154,7 @@ func TestGlobalOverrideAppliesToPinnedSourceAndRollsBackOnReload(t *testing.T) {
 		t.Fatal("global edit removed pending subscription", err)
 	}
 	assertProfileLayerDNS(t, a, "223.5.5.5", false)
-	if err := a.DeactivateProfile(ctx, testProfileID(t, a, "saved")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeactivateProfile(ctx, testProfileID(t, a, "saved")))
 	assertProfileLayerDNS(t, a, "223.5.5.5", false)
 }
 
@@ -189,9 +165,7 @@ func TestGlobalOverridePreflightsInactiveRecipes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "inactive.yaml")
 	raw := []byte("proxies: [{name: NODE, type: direct}]\nproxy-groups: [{name: GROUP, type: select, proxies: [NODE]}]\nrules: ['MATCH,GROUP']\n")
 	write(t, path, raw)
-	if err := addTestSubscription(ctx, a, "inactive", path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(ctx, a, "inactive", path))
 	_, before, _ := a.library().Load()
 	if err := editProfileOverrides(t, a, "", []byte("proxies: []\n")); err == nil {
 		t.Fatal("global override invalidated a saved inactive profile")
@@ -204,9 +178,7 @@ func TestGlobalOverridePreflightsInactiveRecipes(t *testing.T) {
 func TestGlobalOverridePreflightsBuiltinWhenSubscriptionIsSelected(t *testing.T) {
 	a, _, _ := customRulesApp(t, true)
 	_, before, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	err = editProfileOverrides(t, a, "", []byte("rules: ['MATCH,ROUTE']\n"))
 	customRulesDiagnostic(t, err, "diagnostic.profile.globalBuild")
 	if _, after, err := a.library().Load(); err != nil || !bytes.Equal(after, before) {
@@ -218,9 +190,7 @@ func TestProfileCustomizationReappliesIncrementalRulesToRefreshedSource(t *testi
 	a, _, path := customRulesApp(t, true)
 	ctx := t.Context()
 	draft, err := a.GetProfileCustomization(ctx, testProfileID(t, a, "saved"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	draft.Edits.Rules.Prepend = []string{"DOMAIN,office.invalid,DIRECT"}
 	draft.Edits.Rules.Remove = []string{"MATCH,ROUTE"}
 	if _, err = a.SaveProfileCustomization(ctx, draft); err != nil {
@@ -235,9 +205,7 @@ func TestProfileCustomizationReappliesIncrementalRulesToRefreshedSource(t *testi
 	} {
 		raw := []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT, REJECT]}]\nrules: " + item.rules + "\n")
 		write(t, path, raw)
-		if err := a.Refresh(ctx, "saved"); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.Refresh(ctx, "saved"))
 		if got := generatedDocument(t, a)["rules"]; !reflect.DeepEqual(got, item.want) {
 			t.Fatalf("rules = %v, want %v", got, item.want)
 		}

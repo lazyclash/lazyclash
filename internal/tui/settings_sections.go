@@ -22,7 +22,7 @@ func (m *Model) settingsPageHeader() pageHeader {
 		}
 		header.actions = append(header.actions, headerAction{id, m.tr("dashboard.website.back"), m.icons().Glyph(widget.IconReturn), enabled})
 	}
-	if dashboardBodyWidth(m.dashboardOptions()) >= settings.ColumnsMinWidth {
+	if m.viewport().Width >= settings.ColumnsMinWidth {
 		return header
 	}
 	label := m.tr(settingsSectionsID)
@@ -65,7 +65,7 @@ func (m *Model) settingsSectionsAnchor(targets []layout.Region) layout.Region {
 	}
 	// The keyboard shortcut also works without a visible header button.
 	// Position the popup at the right edge without adding a Tab or mouse target.
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	return layout.Region{ID: settingsSectionsID, X: g.HeaderX + g.HeaderWidth - 1, Y: g.HeaderY, W: 1, H: 1, SelectRight: true}
 }
 
@@ -84,7 +84,7 @@ func (m *Model) jumpToSettingsSection(section string) {
 func (m *Model) revealSettingsLink(link settings.SectionLink) {
 	if link.Focused.ID == link.First.ID || m.settings.Shortcut == link.Bounds.ID && link.Focused.ID == "install" {
 		card := link.Bounds
-		card.H = min(card.H, max(1, dashboardGeometry(m.dashboardOptions()).Height))
+		card.H = min(card.H, max(1, m.viewport().Height))
 		m.revealBodyTarget(card)
 	}
 	m.revealBodyTarget(link.Focused)

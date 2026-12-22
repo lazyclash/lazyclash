@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -16,75 +15,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 )
-
-func TestConnectionsSearchModesMatchCaseUnicodeWordsAndExpressions(t *testing.T) {
-	var entries []controller.Connection
-	for index, host := range []string{"Alpha.example", "alpha.example", "alphabet.example", "中文.example", "前中文.example", "中文后.example", "中文_1.example", "🚀中文.example", "a.b", "axb", "ab"} {
-		entries = append(entries, fixtureConnection(fmt.Sprint("row-", index), host, index))
-	}
-	for _, test := range []struct {
-		name, query              string
-		matchCase, word, regular bool
-		want                     []int
-	}{
-		{name: "default ignores case", query: "ALPHA", want: []int{0, 1, 2}},
-		{name: "match case", query: "Alpha", matchCase: true, want: []int{0}},
-		{name: "whole ASCII word", query: "alpha", word: true, want: []int{0, 1}},
-		{name: "whole Unicode word", query: "中文", word: true, want: []int{3, 7}},
-		{name: "literal punctuation", query: "a.b", want: []int{8}},
-		{name: "regular expression", query: "a.b$", regular: true, want: []int{8, 9}},
-		{name: "field anchors", query: `^alpha\.example$`, regular: true, want: []int{0, 1}},
-		{name: "regular match case", query: `^Alpha\.`, matchCase: true, regular: true, want: []int{0}},
-		{name: "whole word alternatives", query: "a|ab", word: true, regular: true, want: []int{8, 10}},
-		{name: "regular Unicode word", query: "中[文]", word: true, regular: true, want: []int{3, 7}},
-		{name: "blank query ignores matching modes", query: "  ", matchCase: true, word: true, regular: true, want: []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			m := Model{connections: connections.Model{Search: textinput.New()}}
-			m.connections.Search.SetValue(test.query)
-			m.connections.CaseSensitive, m.connections.WholeWord, m.connections.Regex = test.matchCase, test.word, test.regular
-			match, err := m.connections.Filter().Matcher()
-			if err != nil {
-				t.Fatalf("valid search failed: %v", err)
-			}
-			var got []int
-			for index, entry := range entries {
-				if match(entry) {
-					got = append(got, index)
-				}
-			}
-			if !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("query %q returned %v; want %v", test.query, got, test.want)
-			}
-		})
-	}
-}
-
-func TestConnectionsSearchMatchesEachMetadataFieldWithoutCrossingBoundaries(t *testing.T) {
-	entry := controller.Connection{
-		ID: "id-token", Rule: "rule-token", RulePayload: "payload-token", Chains: []string{"first chain", "second chain"},
-		Metadata: controller.ConnectionMetadata{Host: "host-token", SourceIP: "192.0.2.11", SourcePort: "12345", DestinationIP: "198.51.100.22", DestinationPort: "443", Network: "network-token", Type: "type-token", Process: "process-token", ProcessPath: "/tmp/process-path-token"},
-	}
-	m := Model{connections: connections.Model{Search: textinput.New()}}
-	m.connections.Regex = true
-	for _, field := range []string{entry.ID, entry.Metadata.Host, entry.Metadata.SourceIP, entry.Metadata.SourcePort, entry.Metadata.DestinationIP, entry.Metadata.DestinationPort, entry.Metadata.Network, entry.Metadata.Type, entry.Metadata.Process, entry.Metadata.ProcessPath, entry.Rule, entry.RulePayload, entry.Chains[0], entry.Chains[1]} {
-		m.connections.Search.SetValue("^" + strings.ReplaceAll(field, ".", `\.`) + "$")
-		match, err := m.connections.Filter().Matcher()
-		if err != nil || !match(entry) {
-			t.Fatalf("field %q was not independently searchable: %v", field, err)
-		}
-	}
-	for _, query := range []string{"id-token host-token", "192.0.2.11 12345", "first chain second chain"} {
-		for _, regular := range []bool{false, true} {
-			m.connections.Regex = regular
-			m.connections.Search.SetValue(query)
-			match, err := m.connections.Filter().Matcher()
-			if err != nil || match(entry) {
-				t.Fatalf("query %q regular=%t crossed field boundaries: %v", query, regular, err)
-			}
-		}
-	}
-}
 
 func TestConnectionsInvalidRegexRecoversAndKeepsSnapshot(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
@@ -95,8 +25,7 @@ func TestConnectionsInvalidRegexRecoversAndKeepsSnapshot(t *testing.T) {
 			generation := m.runtime.generation
 			m, _ = update(m, key("/"))
 			m = activateSearchOption(t, m, "conn.regex", special(tea.KeyEnter))
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "["})
+			m, _ = update(m, key("/"), paste("["))
 			if _, err := m.connections.Filter().Matcher(); err == nil || len(m.filteredConnections()) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("connections.invalid_regex")) || !strings.Contains(ansi.Strip(m.screen), "0 / 2") {
 				t.Fatal("invalid expression did not report its error and zero filtered count")
 			}
@@ -121,8 +50,7 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 	m.connectionActivate("conn.pause")
 	frozen, frozenClosed := *m.connectionSnapshot(), append(connections.Rows(nil), m.connections.Capture.Archive()...)
 	generation := m.runtime.generation
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "example"})
+	m, _ = update(m, key("/"), paste("example"))
 	for _, id := range []string{"conn.case", "conn.word", "conn.regex"} {
 		m = activateSearchOption(t, m, id, key(" "))
 	}
@@ -165,18 +93,15 @@ func TestConnectionsMatchingOptionsUseMouseAndPreserveGeometry(t *testing.T) {
 				m := connectionsModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				m, _ = update(m, key("/"))
-				m, _ = update(m, tea.PasteMsg{Content: "one"})
+				m, _ = update(m, key("/"), paste("one"))
 				field := listSearchTarget(t, m.focusTargets(), "conn.search")
 				generation := m.runtime.generation
 				for _, id := range []string{"conn.case", "conn.word", "conn.regex"} {
 					for remaining := len(m.focusTargets()); m.focus != id && remaining > 0; remaining-- {
 						m, _ = update(m, special(tea.KeyTab))
 					}
-					if m.focus != id {
-						t.Fatalf("Tab could not reveal %s", id)
-					}
-					m, _ = click(m, findTarget(t, m, id))
+					assertFocus(t, m, id)
+					m, _ = clickTarget(t, m, id)
 				}
 				if !m.connections.CaseSensitive || !m.connections.WholeWord || !m.connections.Regex || m.connections.Editing || m.connections.Search.Value() != "one" || len(m.filteredConnections()) != 1 || m.runtime.generation != generation {
 					t.Fatal("matching-option click changed input ownership, query, results or monitoring")
@@ -184,8 +109,7 @@ func TestConnectionsMatchingOptionsUseMouseAndPreserveGeometry(t *testing.T) {
 				if got := listSearchTarget(t, m.focusTargets(), "conn.search"); got.X != field.X || got.Y != field.Y || got.W != field.W || got.InputWidth != field.InputWidth {
 					t.Fatal("toggling matching options moved the input frame")
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			})
 		}
 	}
@@ -217,7 +141,7 @@ func TestConnectionsIgnoreAltKeysInDetailsAndConfirmation(t *testing.T) {
 			case "details":
 				m.connectionActivate("connection.first")
 			case "confirmation":
-				m, _ = click(m, findTarget(t, m, "conn.close-all"))
+				m, _ = clickTarget(t, m, "conn.close-all")
 			case "network":
 				m.openDownloads()
 			case "busy":

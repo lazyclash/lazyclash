@@ -121,8 +121,7 @@ func (a *App) finishOperation(r runtimeRecord, raw []byte, cause error) error {
 // configuration is valid. Disk corruption or failed rollback must not prevent
 // the user from stopping an already running, positively identified service.
 func (a *App) stopLocked(ctx context.Context) error {
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	finishProxyChange := a.beginProxyChange(proxyCoreScope)
@@ -250,8 +249,7 @@ func (a *App) SetAutostart(ctx context.Context, enabled bool) error {
 		if err != nil {
 			return err
 		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+		if err := a.verifyService(ctx); err != nil {
 			return err
 		}
 		if enabled {

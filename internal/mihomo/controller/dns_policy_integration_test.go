@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestMihomoDNSPolicyOrderIntegration(t *testing.T) {
@@ -64,9 +65,7 @@ dns:
 		t.Run(tc.name, func(t *testing.T) {
 			// Keep the private controller socket short, including on macOS.
 			home, err := os.MkdirTemp("/tmp", "lc-dns-")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			t.Cleanup(func() { _ = os.RemoveAll(home) })
 			base := source + "  nameserver-policy:\n" + tc.policy + "  proxy-server-nameserver-policy:\n" + tc.proxyPolicy
 			opts := mihomo.BuildOptions{Base: []byte(base), Secret: "synthetic-dns-secret"}
@@ -77,13 +76,9 @@ dns:
 				opts.Overrides = []byte(tc.override)
 				config, _, err = mihomo.BuildWithReport(opts)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			path := filepath.Join(home, "config.yaml")
-			if err := os.WriteFile(path, config, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(path, config, 0600))
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			client := Client{UnixSocket: filepath.Join(home, mihomo.ControlSocketName)}
@@ -91,9 +86,7 @@ dns:
 			stop := startIntegrationCore(t, ctx, bin, home, path, client)
 			defer stop()
 			raw, err := client.request(ctx, http.MethodGet, "/dns/query?name=fixture.example&type=A", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var reply struct{ Answer []struct{ Data string } }
 			if json.Unmarshal(raw, &reply) != nil || len(reply.Answer) != 1 {
 				t.Fatal("expected one DNS answer from the local resolver")
@@ -116,9 +109,7 @@ dns:
 func dnsPolicyResolver(t *testing.T, id byte, proxyResolver *atomic.Uint32) string {
 	t.Helper()
 	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	go func() {
 		const question = "\x07fixture\x07example\x00\x00\x01\x00\x01"

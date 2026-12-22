@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"encoding/base64"
 	"net/url"
 	"os"
@@ -34,10 +36,10 @@ func TestNodeShareLinksStartWithoutTitle(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
 			m.locale = i18n.New(tc.lang)
 			cmd := m.openProfileCustomizationPage(backend.snapshot.Applied, "", "proxies")
-			m = acceptCustomizationFixture(t, m, cmd)
-			m.profileDialogs.customization.incremental.links.SetValue("socks5://127.0.0.1:1080#Fixture")
-			block := m.incrementalEditorBlock(tc.width, tc.height, tc.roomy)
-			if len(block.Targets) == 0 || block.Targets[0].ID != incrementalLinks || block.Targets[0].Y != 0 {
+			m.finishCustomization(t, cmd)
+			m.profileDialogs.customization.Editor.Area(overrides.LinksID).SetValue("socks5://127.0.0.1:1080#Fixture")
+			block := m.overrideView().FormBlock(tc.width, tc.height, tc.roomy)
+			if len(block.Targets) == 0 || block.Targets[0].ID != overrides.LinksID || block.Targets[0].Y != 0 {
 				t.Fatalf("node link input must start on the first line: %#v", block.Targets)
 			}
 			if line := ansi.Strip(block.Lines[0]); !strings.Contains(line, "socks5://") || strings.Contains(line, tc.title) {
@@ -58,27 +60,26 @@ func TestNodeShareLinksPreviewThenSave(t *testing.T) {
 		prepend       bool
 		errorSnippet  string
 	}{
-		{i18n.Chinese, 80, 24, incrementalPrepend, true, "第 2 行"},
-		{i18n.English, 120, 32, incrementalAppend, false, "line 2"},
+		{i18n.Chinese, 80, 24, overrides.PrependID, true, "第 2 行"},
+		{i18n.English, 120, 32, overrides.AppendID, false, "line 2"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
 			m.locale = i18n.New(tc.lang)
 			cmd := m.openProfileCustomizationPage(backend.snapshot.Applied, "", "proxies")
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
-			m, _ = click(m, findTarget(t, m, incrementalLinks))
+			m, _ = clickTarget(t, m, overrides.LinksID)
 			m, _ = update(m, tea.PasteMsg{Content: realityFixtureLink + "\nunknown://secret-marker@host.example.invalid:443"})
-			m, cmd = click(m, findTarget(t, m, tc.button))
+			m, cmd = clickTarget(t, m, tc.button)
 			c := &m.profileDialogs.customization
 			if cmd != nil || len(c.Draft.Edits.Proxies) != 0 || !strings.Contains(m.failure, tc.errorSnippet) ||
-				strings.Contains(m.failure, "secret-marker") || m.profileDialogs.customization.Page.Focus != incrementalLinks {
+				strings.Contains(m.failure, "secret-marker") || m.profileDialogs.customization.Page.Focus != overrides.LinksID {
 				t.Fatalf("invalid mixed batch should add nothing, return focus and redact credentials: %q", m.failure)
 			}
-			m.profileDialogs.customization.incremental.links.Reset()
+			m.profileDialogs.customization.Editor.Area(overrides.LinksID).Reset()
 			m, _ = update(m, tea.PasteMsg{Content: realityFixtureLink + "\nsocks5://127.0.0.1:1080#Second%20fixture"})
-			m, cmd = click(m, findTarget(t, m, tc.button))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.clickCustomization(t, tc.button)
 			c = &m.profileDialogs.customization
 			additions := c.Draft.Edits.Proxies
 			if len(additions) != 2 || backend.saveCount != 0 || additions[0].Name != "Reality fixture" ||
@@ -96,8 +97,7 @@ func TestNodeShareLinksPreviewThenSave(t *testing.T) {
 				(node["packet-encoding"] != nil && node["packet-encoding"] != "" && node["packet-encoding"] != "none") {
 				t.Fatal("packetEncoding=none must not enable packet encoding")
 			}
-			m, cmd = click(m, findTarget(t, m, customSave))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.clickCustomization(t, overrides.SaveID)
 			if m.profileDialogs.customization.Dirty || backend.saveCount != 1 || len(backend.saved.Edits.Proxies) != 2 {
 				t.Fatal("confirmed save failed to persist the previewed nodes")
 			}
@@ -131,9 +131,7 @@ func TestNodeShareLinkMihomoIntegration(t *testing.T) {
 			workspace := overrides.NewWorkspace(nil, "proxies", "")
 			workspace.Draft.Token = "loaded"
 			addition, err := workspace.PrepareAddition(overrides.NewForm(), tc.link, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			node := addition.Edits.Proxies[0].Fields
 			name, _ := node["name"].(string)
 			if node["type"] != tc.kind || name == "" {
@@ -145,12 +143,8 @@ func TestNodeShareLinkMihomoIntegration(t *testing.T) {
 			}
 			dir := t.TempDir()
 			config := filepath.Join(dir, "config.yaml")
-			if err := os.WriteFile(config, draft.Effective, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := mihomo.Validate(t.Context(), bin, config, dir); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(config, draft.Effective, 0600))
+			testutil.NoError(t, mihomo.Validate(t.Context(), bin, config, dir))
 		})
 	}
 }

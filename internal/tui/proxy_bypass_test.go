@@ -75,8 +75,7 @@ func TestBypassRulesFoldedDraftAndSave(t *testing.T) {
 			!slices.Contains(m.network.Controls, network.TerminalBypassSection) || !slices.Contains(m.network.Controls, network.SystemBypassSection) {
 			t.Fatalf("wrong initial controls %v", m.network.Controls)
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "*.Corp.test, shared.test"})
-		m, _ = update(m, special(tea.KeyTab))
+		m, _ = update(m, paste("*.Corp.test, shared.test"), special(tea.KeyTab))
 		if m.network.Focus != "bypass.lan" {
 			t.Fatal(m.network.Focus)
 		}
@@ -241,7 +240,7 @@ func TestSystemBypassSavedWithIncompleteStatus(t *testing.T) {
 				b.snapshotErr = nil
 				b.snapshot.SystemProxy.State = "on"
 				b.snapshot.SystemProxy.Bypass.Current = proxy.MergeBypass(proxy.Bypass, "new.test")
-				m, cmd = click(m, findTarget(t, m, "bypass.refresh"))
+				m, cmd = clickTarget(t, m, "bypass.refresh")
 				m, _ = update(m, actionCmd(t, cmd)())
 			}
 			want := "bypass.pending"

@@ -26,7 +26,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 		Prepend: []string{head}, Append: []string{tail},
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	m.loadIncremental(t, backend.snapshot.Applied, "rules")
 	const firstIndex, secondIndex, thirdIndex = 1, 3, 4
 	assertRows := func(removed bool) {
 		t.Helper()
@@ -52,8 +52,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 		}
 	}
 	assertRows(false)
-	m, cmd := click(m, findTarget(t, m, overrides.RuleActions.ID("remove", secondIndex)))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.RuleActions.ID("remove", secondIndex))
 	assertRows(true)
 	if got := m.profileDialogs.customization.Draft.Edits.Rules.Remove; !slices.Equal(got, []string{repeated}) {
 		t.Fatalf("clicking an occurrence should record one exact-text removal: %+v", got)
@@ -65,9 +64,9 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 		t.Fatal("a removed source rule should only offer restoration")
 	}
 
-	m.focusIncremental(incrementalFilter)
-	m, _ = update(m, tea.PasteMsg{Content: "duplicate.example.invalid"})
-	if got := m.filteredIncrementalRows(); !slices.Equal(got, []int{firstIndex, secondIndex, thirdIndex}) {
+	m.focusIncremental(overrides.FilterID)
+	m, _ = update(m, paste("duplicate.example.invalid"))
+	if got := filteredEditorRows(m); !slices.Equal(got, []int{firstIndex, secondIndex, thirdIndex}) {
 		t.Fatalf("filter lost removed rules or shifted their indices: %v", got)
 	}
 	m, _ = update(m, special(tea.KeyEnter)) // Filter -> list.
@@ -76,8 +75,8 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *test
 	if got := m.profileDialogs.customization.Page.Focus; got != overrides.RuleActions.ID("restore", secondIndex) {
 		t.Fatalf("Tab should focus restore for occurrence two: %q", got)
 	}
-	m, cmd = update(m, special(tea.KeyEnter))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m, cmd := update(m, special(tea.KeyEnter))
+	m.finishCustomization(t, cmd)
 	assertRows(false)
 	staged := m.profileDialogs.customization.Draft.Edits.Rules
 	if len(staged.Remove) != 0 || !slices.Equal(staged.Prepend, []string{head}) || !slices.Equal(staged.Append, []string{tail}) {
@@ -98,7 +97,7 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 			m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
 			backend.saved.Edits.Rules.Prepend = []string{"DOMAIN,added.example.invalid,DIRECT"}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+			m.loadIncremental(t, backend.snapshot.Applied, "rules")
 			const index = 1 // The original MATCH rule follows the added domain.
 			checkRow := func(step, background, marker string) {
 				t.Helper()
@@ -122,8 +121,7 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyEnd))
 			checkRow("before delete", palette.selected, "›")
-			m, cmd := click(m, findTarget(t, m, overrides.RuleActions.ID("remove", index)))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.clickCustomization(t, overrides.RuleActions.ID("remove", index))
 			row = findTarget(t, m, overrides.RowID(index))
 			clicked := themeViewCells(m)
 			expectThemeColor(t, "clicked delete", clicked.CellAt(row.X+5, row.Y).Style.Bg, palette.red)
@@ -156,8 +154,8 @@ func TestIncrementalRuleRemovalKeepsItsRedUnderSelectionAndFocus(t *testing.T) {
 			m, _ = update(m, tea.MouseMotionMsg{X: restore.X + 1, Y: restore.Y})
 			checkRow("focused and hovered restore", palette.red, "")
 			expectThemeColor(t, "restore hover ink", themeViewCells(m).CellAt(restore.X+1, restore.Y).Style.Fg, palette.restoreHover)
-			m, cmd = update(m, special(tea.KeyEnter))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m, cmd := update(m, special(tea.KeyEnter))
+			m.finishCustomization(t, cmd)
 			checkRow("restored", palette.selected, "›")
 		})
 	}
@@ -173,7 +171,7 @@ func TestIncrementalRuleRemovedStatusUsesYAMLInAdvancedAndRemainsRestorableInVis
 			backend.saved.Edits.Rules.Prepend = []string{"DOMAIN,added.example.invalid,DIRECT"}
 			backend.saved.Edits.Rules.Remove = []string{"MATCH,DIRECT"}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+			m.loadIncremental(t, backend.snapshot.Applied, "rules")
 			row := findTarget(t, m, overrides.RowID(1))
 			restore := findTarget(t, m, overrides.RuleActions.ID("restore", 1))
 			visual := themeViewCells(m)
@@ -197,7 +195,7 @@ func TestIncrementalRuleRemovedStatusUsesYAMLInAdvancedAndRemainsRestorableInVis
 			}
 			m.noColor = false
 			m, _ = click(m, otherIncrementalModeTab(t, m))
-			yaml := m.profileDialogs.customization.incremental.yaml.Value()
+			yaml := m.profileDialogs.customization.Editor.YAML.Value()
 			decoded, err := mihomo.DecodeRuleEditorYAML([]byte(yaml))
 			if err != nil || !strings.Contains(yaml, "\nremove:\n") || !slices.Equal(decoded.Remove, []string{"MATCH,DIRECT"}) || strings.Contains(yaml, "occurrence:") {
 				t.Fatalf("advanced editor should expose the root removal entry: %q", yaml)

@@ -47,8 +47,8 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 			slices.Reverse(m.snapshot.ProfileDetails)
 			o := m.dashboardOptions()
 			g := dashboardGeometry(o)
-			o.Body, o.BodyTargets = m.profileView().Body(g.Width)
-			keyboardTargets := slices.DeleteFunc(slices.Clone(o.BodyTargets), func(hit layout.Region) bool {
+			o.Body.Block = m.profileBlock(g.Width)
+			keyboardTargets := slices.DeleteFunc(slices.Clone(o.Body.Targets), func(hit layout.Region) bool {
 				return strings.HasPrefix(hit.ID, profiles.DragPrefix) || strings.HasPrefix(hit.ID, profiles.GripPrefix)
 			})
 			if !reflect.DeepEqual(keyboardTargets, m.profileView().Targets(g.Width)) {
@@ -64,8 +64,8 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 				!hasAction(keyboardTargets, "profiles.refresh.5")) {
 				t.Fatal("unexpected card actions for unordered or missing details")
 			}
-			rows := strings.Count(o.Body, "\n") + 1
-			cards := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards()
+			rows := len(o.Body.Lines)
+			cards := m.profileCards()
 			last := cards[len(cards)-1]
 			if rows != last.Y+last.H {
 				t.Fatalf("grid scrolls past its last card: %d rows, last card %+v", rows, last)

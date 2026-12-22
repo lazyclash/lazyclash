@@ -20,7 +20,7 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 			setProxyTestGroup(&m, "")
 			width := dashboardBodyWidth(m.dashboardOptions())
 			toolbar := m.proxyFrame().ModeToolbar(width)
-			body, hits := m.proxyFrame().Body(width)
+			body, hits := bodyText(m.proxyBlock(width))
 			if size[0] >= 50 {
 				if len(toolbar.Lines) != 0 || len(toolbar.Targets) != 0 {
 					t.Fatalf("empty toolbar occupied rows: %+v", toolbar)
@@ -92,7 +92,7 @@ func TestProxiesCollapseAllUsesExistingTitleRow(t *testing.T) {
 
 				// Reach the header control by cycling backward from the group.
 				for range len(m.focusTargets()) {
-					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+					m, _ = update(m, shiftTab())
 					if m.focus == action {
 						break
 					}
@@ -118,7 +118,7 @@ func TestProxiesDirectModeOmitsRedundantModeNotice(t *testing.T) {
 		m.locale = i18n.New(language)
 		m.snapshot.Mode.Desired, m.snapshot.Mode.Actual = "direct", "direct"
 		setProxyTestGroup(&m, "")
-		body, _ := m.proxyFrame().Body(120)
+		body, _ := bodyText(m.proxyBlock(120))
 		if strings.Contains(ansi.Strip(body), "Direct mode:") || strings.Contains(ansi.Strip(body), "Direct 模式：") {
 			t.Fatal("Direct mode retained its legacy explanatory paragraph")
 		}
@@ -126,7 +126,7 @@ func TestProxiesDirectModeOmitsRedundantModeNotice(t *testing.T) {
 			t.Fatal("matching Direct mode added an unnecessary observed-mode notice")
 		}
 		m.snapshot.Mode.Desired = "rule"
-		body, _ = m.proxyFrame().Body(120)
+		body, _ = bodyText(m.proxyBlock(120))
 		if !strings.Contains(ansi.Strip(body), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.direct"))) {
 			t.Fatal("different running Direct mode lost its diagnostic")
 		}

@@ -12,11 +12,11 @@ import (
 
 func TestYAMLEditorTerminalClipboardAppliesOnlyToRequestingDraft(t *testing.T) {
 	const source = "mode: rule\n"
-	const paste = "mode: direct\r\n"
+	const clipboardText = "mode: direct\r\n"
 	ctrlV := tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl}
 	for _, scenario := range []string{"accepted", "empty", "invalid characters", "oversize", "caret changed", "selection changed", "draft changed", "key returned", "editor closed", "unrelated selector", "timeout", "manual pasted"} {
 		t.Run(scenario, func(t *testing.T) {
-			reply := tea.ClipboardMsg{Content: paste, Selection: ansi.SystemClipboard}
+			reply := tea.ClipboardMsg{Content: clipboardText, Selection: ansi.SystemClipboard}
 			m := inlineProfileEditorFixture(t, source)
 			editor := m.profileDialogs.editor.inline
 			editor.area.SelectAll()
@@ -48,8 +48,7 @@ func TestYAMLEditorTerminalClipboardAppliesOnlyToRequestingDraft(t *testing.T) {
 				expected = "# different draft revision\n"
 				editor.area.SetValue(expected)
 			case "key returned":
-				m, _ = update(m, special(tea.KeyTab))
-				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+				m, _ = update(m, special(tea.KeyTab), shiftTab())
 				editor.area.SelectAll()
 			case "editor closed":
 				m, _ = update(m, special(tea.KeyEscape))
@@ -65,7 +64,7 @@ func TestYAMLEditorTerminalClipboardAppliesOnlyToRequestingDraft(t *testing.T) {
 					t.Fatal("untagged old reply could be retargeted to a new selection")
 				}
 			case "manual pasted":
-				m, _ = update(m, tea.PasteMsg{Content: "ipv6: true\n"})
+				m, _ = update(m, paste("ipv6: true\n"))
 				expected = "ipv6: true\n"
 			}
 			m, _ = update(m, reply)
@@ -80,7 +79,7 @@ func TestYAMLEditorTerminalClipboardAppliesOnlyToRequestingDraft(t *testing.T) {
 				if m.failure != m.tr(yamlClipboardFallback) || editor.area.SelectedText() != source {
 					t.Fatal("clipboard unavailable hint or selection was not preserved")
 				}
-				m, _ = update(m, tea.PasteMsg{Content: "native: true\n"})
+				m, _ = update(m, paste("native: true\n"))
 				if editor.area.Value() != "native: true\n" || m.failure != "" {
 					t.Fatal("native terminal paste fallback did not work")
 				}
@@ -109,7 +108,7 @@ func TestYAMLEditorTerminalClipboardCannotCrossIntoProfileURL(t *testing.T) {
 	if m.form != "" || !m.profileDialogs.yamlPaste.outstanding() {
 		t.Fatal("closing editor did not quarantine its outstanding request")
 	}
-	m, _ = click(m, findTarget(t, m, "profiles.url.paste"))
+	m, _ = clickTarget(t, m, "profiles.url.paste")
 	if !m.profilesUI.PasteUnavailable || !m.profilesUI.PasteDeadline.IsZero() {
 		t.Fatal("URL must use native paste while abandoned YAML request is outstanding")
 	}
@@ -117,7 +116,7 @@ func TestYAMLEditorTerminalClipboardCannotCrossIntoProfileURL(t *testing.T) {
 	if m.profilesUI.URL.Value() != "" || m.profileDialogs.yamlPaste.outstanding() {
 		t.Fatal("late YAML clipboard data escaped into the source URL field")
 	}
-	m, _ = click(m, findTarget(t, m, "profiles.url.paste"))
+	m, _ = clickTarget(t, m, "profiles.url.paste")
 	m, _ = update(m, osc(url))
 	if m.profilesUI.URL.Value() != url {
 		t.Fatal("URL paste did not become available once abandoned request was drained")

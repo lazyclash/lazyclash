@@ -12,14 +12,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/proxy/sysproxy"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
 	for _, method := range []byte{0, 2, 255} {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		done := make(chan error, 1)
 		go func() {
 			conn, err := listener.Accept()
@@ -104,13 +103,9 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 	ctx := t.Context()
 	home, name := t.TempDir(), "lazyclash-desktop-"+randomID()
 	a, err := New(home, name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	plan, err := a.PrepareInstall(ctx, release.Info{}, binary, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err = a.InstallCore(ctx, plan, download.Config{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -125,18 +120,12 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 	configure := func() int {
 		t.Helper()
 		port, err := a.GetRuntimeSettings(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		available := availableSettings(t)
 		port.MixedPort, port.ControllerPort = available.MixedPort, available.ControllerPort
 		plan, err := a.PrepareRuntimeSettings(ctx, port)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
+		applyFixtureSettings(t, ctx, a, plan)
 		return port.MixedPort
 	}
 	check := func(want string, port int) {
@@ -151,15 +140,11 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 	if err := a.SetSystemProxy(ctx, true); err == nil {
 		t.Fatal("stopped endpoint was accepted")
 	}
-	if err := a.Control(ctx, "start"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(ctx, "start"))
 	if traffic != nil {
 		traffic(a, 0)
 	}
-	if err := a.SetSystemProxy(ctx, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetSystemProxy(ctx, true))
 	defer func() {
 		if err := a.SetSystemProxy(ctx, false); err != nil {
 			t.Error(err)
@@ -170,12 +155,8 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 		traffic(a, port)
 	}
 	a, err = New(home, name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Control(ctx, "restart"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, a.Control(ctx, "restart"))
 	check("on", port)
 	port = configure()
 	live, err := sysproxy.Inspect(ctx, a.proxyNamespace())
@@ -183,29 +164,17 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 		t.Fatalf("port commit: %+v %v", live, err)
 	}
 	config := filepath.Join(t.TempDir(), "profile.yaml")
-	if err := os.WriteFile(config, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := addTestSubscription(ctx, a, "desktop-e2e", config); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(ctx, "desktop-e2e"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(config, []byte("rules: ['MATCH,DIRECT']\n"), 0600))
+	testutil.NoError(t, addTestSubscription(ctx, a, "desktop-e2e", config))
+	testutil.NoError(t, a.Apply(ctx, "desktop-e2e"))
 	check("on", port)
 	if traffic != nil {
 		traffic(a, port)
-		if err := a.SetSystemProxy(ctx, false); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SetSystemProxy(ctx, false))
 		traffic(a, 0) // The same controller is running while the client connects directly.
-		if err := a.SetSystemProxy(ctx, true); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SetSystemProxy(ctx, true))
 	}
-	if err := a.Control(ctx, "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(ctx, "stop"))
 	live, err = sysproxy.Inspect(ctx, a.proxyNamespace())
 	if err != nil || live.Owned || live.Applied || live.Conflict {
 		t.Fatalf("stop: %+v %v", live, err)

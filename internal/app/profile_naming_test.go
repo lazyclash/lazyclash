@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -48,9 +50,7 @@ func namingServer(t *testing.T, initial namingResponse) (*httptest.Server, func(
 func namedProfile(t *testing.T, a *App, name string) ProfileInfo {
 	t.Helper()
 	profiles, err := a.ListProfiles(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, profile := range profiles {
 		if profile.Name == name {
 			if profile.ID == "" {
@@ -66,9 +66,7 @@ func namedProfile(t *testing.T, a *App, name string) ProfileInfo {
 func requireProfileName(t *testing.T, a *App, id, name, source, base string) ProfileInfo {
 	t.Helper()
 	profile, err := a.ProfileDetails(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if profile.ID != id || profile.Name != name || profile.NameSource != source || profile.NameBase != base {
 		t.Fatalf("unexpected name metadata for %s: %+v; want name=%q source=%q base=%q", id, profile, name, source, base)
 	}
@@ -114,31 +112,21 @@ func TestAutomaticProfileNameLifecycleAndCustomProtection(t *testing.T) {
 	server, update, requests := namingServer(t, namingResponse{body: body})
 	a.HTTP = server.Client()
 	address := server.URL + "/old-name.yaml?token=private#fragment"
-	if err := addTestSubscription(t.Context(), a, "", address); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "", address))
 	profile := namedProfile(t, a, "old-name")
 	id := profile.ID
 	requireProfileName(t, a, id, "old-name", "url", "old-name")
 	for _, name := range []string{"机场 A", "机场 B"} {
 		update(namingResponse{title: name, body: body})
-		if err := a.Refresh(t.Context(), profile.ID); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.Refresh(t.Context(), profile.ID))
 		requireProfileName(t, a, id, name, "provider", name)
 	}
 	update(namingResponse{body: body})
-	if err := a.Refresh(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), id))
 	requireProfileName(t, a, id, "机场 B", "provider", "机场 B")
-	if err := setTestProfileName(t.Context(), a, id, "我的专用配置"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileName(t.Context(), a, id, "我的专用配置"))
 	update(namingResponse{title: "服务端新名称", body: body})
-	if err := a.Refresh(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), id))
 	requireProfileName(t, a, id, "我的专用配置", "custom", "我的专用配置")
 	if requests.Load() != 5 {
 		t.Fatalf("add and four refreshes should issue five downloads, got %d", requests.Load())
@@ -154,36 +142,24 @@ func TestDuplicateAutomaticProfileNamesDoNotAccumulateSuffixes(t *testing.T) {
 	server, update, _ := namingServer(t, namingResponse{title: "机场 A", body: "rules: ['MATCH,DIRECT']\n"})
 	a.HTTP = server.Client()
 	for range 2 {
-		if err := addTestSubscription(t.Context(), a, "", server.URL+"/subscription"); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, addTestSubscription(t.Context(), a, "", server.URL+"/subscription"))
 	}
 	first, second := namedProfile(t, a, "机场 A"), namedProfile(t, a, "机场 A (1)")
 	if first.ID == second.ID {
 		t.Fatal("duplicate labels reused the same profile ID")
 	}
 	for range 3 {
-		if err := a.Refresh(t.Context(), second.ID); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.Refresh(t.Context(), second.ID))
 		requireProfileName(t, a, second.ID, "机场 A (1)", "provider", "机场 A")
 	}
 	update(namingResponse{title: "机场 B", body: "rules: ['MATCH,DIRECT']\n"})
-	if err := a.Refresh(t.Context(), second.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), second.ID))
 	requireProfileName(t, a, second.ID, "机场 B", "provider", "机场 B")
-	if err := setTestProfileName(t.Context(), a, second.ID, "机场 A"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileName(t.Context(), a, second.ID, "机场 A"))
 	requireProfileName(t, a, second.ID, "机场 A (1)", "custom", "机场 A")
-	if err := a.DeleteProfileWithReplacement(t.Context(), first.ID, second.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeleteProfileWithReplacement(t.Context(), first.ID, second.ID))
 	update(namingResponse{title: "机场 Z", body: "rules: ['MATCH,DIRECT']\n"})
-	if err := a.Refresh(t.Context(), second.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), second.ID))
 	requireProfileName(t, a, second.ID, "机场 A (1)", "custom", "机场 A")
 }
 
@@ -191,35 +167,23 @@ func TestProfileRenameKeepsAppliedIdentityAndFilePaths(t *testing.T) {
 	a, svc := installedApp(t)
 	server, _, _ := namingServer(t, namingResponse{title: "原始机场", body: "rules: ['MATCH,DIRECT']\n"})
 	a.HTTP = server.Client()
-	if err := addTestSubscription(t.Context(), a, "", server.URL+"/profile.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "", server.URL+"/profile.yaml"))
 	profile := namedProfile(t, a, "原始机场")
-	if err := a.Apply(t.Context(), profile.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), profile.ID))
 	svc.active = true
 	beforeManifest, beforeGeneration, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	beforeFiles, err := installationTree(filepath.Join(a.Home, "installation"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	sourcePath := savedSourcePath(t, a, profile.ID)
 	sourceBytes := read(t, sourcePath)
 	a.Validate = func(context.Context, string, string, string) error {
 		t.Fatal("metadata rename unnecessarily validated or regenerated a core configuration")
 		return nil
 	}
-	if err := setTestProfileName(t.Context(), a, profile.ID, "重命名后的中文配置"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileName(t.Context(), a, profile.ID, "重命名后的中文配置"))
 	afterManifest, afterGeneration, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	afterFiles, err := installationTree(filepath.Join(a.Home, "installation"))
 	if err != nil || !maps.Equal(beforeFiles, afterFiles) || beforeGeneration != afterGeneration || beforeManifest.Build.fingerprint() != afterManifest.Build.fingerprint() {
 		t.Fatal("display rename changed runtime generation files, paths, or pinned inputs", err)
@@ -240,13 +204,9 @@ func TestProfileNameAndSourceRefreshFailuresCommitNeither(t *testing.T) {
 			a, svc := installedApp(t)
 			server, update, _ := namingServer(t, namingResponse{title: "可用名称", body: "rules: ['MATCH,DIRECT']\n"})
 			a.HTTP = server.Client()
-			if err := addTestSubscription(t.Context(), a, "", server.URL+"/profile.yaml"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "", server.URL+"/profile.yaml"))
 			profile := namedProfile(t, a, "可用名称")
-			if err := a.Apply(t.Context(), profile.ID); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.Apply(t.Context(), profile.ID))
 			before := read(t, filepath.Join(a.Home, "profiles.json"))
 			beforeFiles, _ := installationTree(filepath.Join(a.Home, "installation"))
 			response := namingResponse{title: "不应发布的名称", body: "rules: ['MATCH,REJECT']\n"}
@@ -285,35 +245,25 @@ func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T)
 			if custom {
 				explicit = "保留的自定义名称"
 			}
-			if err := addTestSubscription(t.Context(), a, explicit, server.URL+"/old.yaml"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, explicit, server.URL+"/old.yaml"))
 			oldName := "旧机场"
 			if custom {
 				oldName = explicit
 			}
 			profile := namedProfile(t, a, oldName)
-			if err := addTestSubscription(t.Context(), a, "other", server.URL+"/old.yaml"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "other", server.URL+"/old.yaml"))
 			before, _, err := a.library().Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			update(namingResponse{body: "rules: ['MATCH,REJECT']\n"})
 			address := server.URL + "/folder/" + url.PathEscape("新机场.yaml") + "?token=withheld#ignored"
-			if err := setTestProfileAddress(t.Context(), a, profile.ID, address); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, setTestProfileAddress(t.Context(), a, profile.ID, address))
 			name, source := "新机场", "url"
 			if custom {
 				name, source = explicit, "custom"
 			}
 			afterProfile := requireProfileName(t, a, profile.ID, name, source, name)
 			after, _, err := a.library().Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if afterProfile.ID != profile.ID || !reflect.DeepEqual(after.Profiles[fixtureProfileID(after, "other")], before.Profiles[fixtureProfileID(before, "other")]) {
 				t.Fatal("editing one profile's address changed its ID or another profile")
 			}

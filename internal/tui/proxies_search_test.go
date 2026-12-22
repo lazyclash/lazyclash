@@ -23,7 +23,7 @@ func TestProxiesSearchFiltersNamesAndTypesWithoutChangingExpansion(t *testing.T)
 	if !m.proxies.Editing || m.focus != "proxies.search" || !hasAction(m.targets, "proxies.search") {
 		t.Fatal("search shortcut did not focus the shared input")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "hk 02"})
+	m, _ = update(m, paste("hk 02"))
 	if m.proxies.Search.Value() != "hk 02" || !hasAction(m.contentTargets(), "node.0.2") ||
 		hasAction(m.contentTargets(), "node.0.1") || hasAction(m.contentTargets(), "node.0.0") {
 		t.Fatalf("case-insensitive search did not filter members: query=%q targets=%+v", m.proxies.Search.Value(), m.contentTargets())
@@ -52,8 +52,7 @@ func TestProxiesSearchFiltersNamesAndTypesWithoutChangingExpansion(t *testing.T)
 
 func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	m, backend := proxiesModel(t, 80, 24)
-	m, _ = update(m, key("/"))
-	m, _ = update(m, key("?"))
+	m, _ = update(m, key("/"), key("?"))
 	if m.proxyFrame().Query() != "?" || m.tooltip.open != "" {
 		t.Fatal("the search editor must own the typed question mark")
 	}
@@ -84,14 +83,10 @@ func TestProxiesSearchPreservesOriginalMemberIDsAndUnicode(t *testing.T) {
 		t.Fatalf("filtered member IDs were renumbered: %v", got)
 	}
 	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.FocusGroupMember(0) })
-	if m.focus != "node.0.2" {
-		t.Fatalf("entering filtered group did not find observed selection: %s", m.focus)
-	}
+	assertFocus(t, m, "node.0.2")
 	m.proxies.Search.SetValue("东京")
 	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.FocusGroupMember(0) })
-	if m.focus != "node.0.0" {
-		t.Fatalf("hidden current selection did not fall back to a matching member: %s", m.focus)
-	}
+	assertFocus(t, m, "node.0.0")
 }
 
 func TestProxiesEnteringGroupRevealsCurrentNodeWithoutSelecting(t *testing.T) {
@@ -206,9 +201,7 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 			if hasAction(m.targets, "proxies.sort.0") || findTarget(t, m, "group.1").Y != g.Y+1 {
 				t.Fatal("first group controls remained over the incoming second heading")
 			}
-			m.focus = "group.0"
-			m.revealContentFocus()
-			m.layout()
+			focusControl(&m, "group.0")
 			if got := findTarget(t, m, m.focus); got.H != listSearchTarget(t, hits, m.focus).H {
 				t.Fatal("keyboard focus stayed on the outgoing heading's padding")
 			}
@@ -229,7 +222,7 @@ func TestProxiesStickyGroupActionsUsePinnedPosition(t *testing.T) {
 		current.X != sort.X || current.Y != sort.Y || current.W != sort.W {
 		t.Fatalf("sorting changed the pinned position: button=%+v want=%+v offset=%d want=%d", current, sort, m.scroll, offset)
 	}
-	m, _ = click(m, findTarget(t, m, "group.0"))
+	m, _ = clickTarget(t, m, "group.0")
 	if m.proxyFrame().ExpandedGroup("PROXY") || hasAction(m.targets, "node.0.0") || !hasAction(m.targets, "group.0") {
 		t.Fatal("clicking the pinned heading did not fold the group and restore its inline heading")
 	}
@@ -259,7 +252,7 @@ func TestProxiesStickyGroupClampsAfterContentShrinks(t *testing.T) {
 	m.scroll = 100000
 	o := m.dashboardOptions()
 	m.populatePageBody(&o)
-	if len(strings.Split(o.Body, "\n")) > dashboardGeometry(o).Height {
+	if len(o.Body.Lines) > dashboardGeometry(o).Height {
 		t.Fatal("fixture should fit after the group contents shrink")
 	}
 	m.layout()
@@ -276,7 +269,7 @@ func TestProxiesNarrowMemberHeadingStaysClickableWhileScrolling(t *testing.T) {
 			m.width, m.height = width, 16
 			setProxyTestGroup(&m, "")
 			m.layout()
-			m, _ = click(m, findTarget(t, m, "group.0"))
+			m, _ = clickTarget(t, m, "group.0")
 			title := findTarget(t, m, "group.0")
 			for _, start := range []int{0, 1, 2, 7, 12} {
 				m.scroll = start
@@ -311,7 +304,7 @@ func TestProxiesNarrowMemberHeadingStaysClickableWhileScrolling(t *testing.T) {
 func TestProxiesCompactHeadingRevealsHiddenActionsBeforeActivation(t *testing.T) {
 	m, _ := proxiesModel(t, 40, 16)
 	const id = "proxies.sort.0"
-	m, _ = click(m, findTarget(t, m, id))
+	m, _ = clickTarget(t, m, id)
 	before := m.proxyFrame().SortOrder("PROXY")
 	card := findTarget(t, m, "node.0.0")
 	m, _ = update(m, tea.MouseWheelMsg{X: card.X, Y: card.Y, Button: tea.MouseWheelDown})
@@ -429,7 +422,7 @@ func TestProxiesFixedTargetsMatchSearchControls(t *testing.T) {
 			o := m.dashboardOptions()
 			m.populatePageBody(&o)
 			g := dashboardGeometry(o)
-			want := append([]layout.Region(nil), o.BodyTop.Targets...)
+			want := append([]layout.Region(nil), o.Body.Top.Targets...)
 			if !hasAction(want, "proxies.search") || hasAction(want, "proxies.clear") != (query != "") {
 				t.Fatalf("%d columns query %q: fixed toolbar lacks the expected search controls: %+v", width, query, want)
 			}

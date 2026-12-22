@@ -90,7 +90,7 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 	if !m.network.Open || m.network.Step != "edit" || !m.network.Access.AllowLAN || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
 		t.Fatal("default action did not return to the unsaved LAN draft")
 	}
-	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m, cmd := clickTarget(t, m, "ports.save")
 	m, _ = update(m, actionCmd(t, cmd)())
 	m, _ = update(m, special(tea.KeyTab))
 	if m.network.Focus != "ports.apply" {
@@ -106,8 +106,8 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 func TestCancelledLANReviewIgnoresLatePlan(t *testing.T) {
 	b, writes := restartLANBackend(t)
 	m := openLANEditor(t, focusedPortsEntry(b, 140, 60))
-	m, _ = click(m, findTarget(t, m, network.AllowLANID))
-	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m, _ = clickTarget(t, m, network.AllowLANID)
+	m, cmd := clickTarget(t, m, "ports.save")
 	result := actionCmd(t, cmd)()
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, result)
@@ -123,13 +123,13 @@ func TestLANLoadFailureKeepsSettingsReadOnlyUntilRetry(t *testing.T) {
 		return app.RuntimeSettings{}, errors.New("settings unavailable")
 	}
 	m := focusedPortsEntry(b, 140, 60)
-	m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
+	m, cmd := clickTarget(t, m, "settings.allowLAN")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if *writes != 0 || m.busy || m.network.Step != "load-error" || hasAction(m.targets, network.AllowLANID) || hasAction(m.targets, network.BindAddressID) {
 		t.Fatal("failed load must not offer an editable LAN draft")
 	}
 	b.getSettings = getSettings
-	m, cmd = click(m, findTarget(t, m, "ports.retry"))
+	m, cmd = clickTarget(t, m, "ports.retry")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.network.Step != "edit" || m.network.Focus != network.AllowLANID || *writes != 0 {
 		t.Fatal("retry did not restore the LAN editor")

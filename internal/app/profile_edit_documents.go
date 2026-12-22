@@ -68,6 +68,9 @@ func mergeEditDocument[T any](current, staged string, edits T, direct bool, text
 		return "", err
 	}
 	matches := func(raw string) bool {
+		if bytes.Equal([]byte(raw), want) {
+			return true
+		}
 		normalized, err := decode([]byte(raw))
 		if err != nil {
 			return false
@@ -75,7 +78,7 @@ func mergeEditDocument[T any](current, staged string, edits T, direct bool, text
 		got, err := encode(normalized)
 		return err == nil && bytes.Equal(got, want)
 	}
-	if (stagedPresent || staged != "") && matches(staged) {
+	if staged != current && (stagedPresent || staged != "") && matches(staged) {
 		return staged, nil
 	}
 	if matches(current) {

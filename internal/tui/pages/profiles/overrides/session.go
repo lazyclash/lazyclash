@@ -36,10 +36,6 @@ type Baseline struct {
 	editsHash *[sha256.Size]byte
 }
 
-func NewSession(store Store) Session {
-	return Session{store: store}
-}
-
 func (s Session) Load(ctx context.Context, id string) (Session, error) {
 	return s.persisted(s.store.GetProfileCustomization(ctx, id))
 }
@@ -70,11 +66,11 @@ func (s Session) Preview(ctx context.Context, draft app.ProfileCustomization) (S
 	return s, nil
 }
 
-func (s *Session) CanSave(unstagedYAML bool) bool {
+func (s *Session) canSave(unstagedYAML bool) bool {
 	return s.Draft.Token != "" && (unstagedYAML || s.Dirty && s.Draft.BuildError == nil)
 }
 
-func (s *Session) ChangedSince(start *Session) bool {
+func (s *Session) changedSince(start *Session) bool {
 	if start == nil {
 		return s.Dirty
 	}

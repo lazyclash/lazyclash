@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // Serve the subscription through its real HTTP fixture while observing the
@@ -25,9 +26,7 @@ import (
 func observeActiveRefresh(t *testing.T, a *App, svc *fakeService, server *httptest.Server) *int {
 	t.Helper()
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	svc.active = true
 	a.Service = &proxyPIDService{fakeService: svc, pid: 100}
 	reloads := 0
@@ -69,28 +68,18 @@ func TestRememberedSubscriptionRefreshLoadsNewSourceWithAppliedOverrides(t *test
 	}))
 	defer server.Close()
 	source := server.URL + "/profile?token=private-subscription-token"
-	if err := addTestSubscription(t.Context(), a, "remote", source); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveTestPrependRules(t, a, "remote", "DOMAIN,custom.example,REJECT"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "remote"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "remote", source))
+	testutil.NoError(t, saveTestPrependRules(t, a, "remote", "DOMAIN,custom.example,REJECT"))
+	testutil.NoError(t, a.Apply(t.Context(), "remote"))
 	reloads := observeActiveRefresh(t, a, svc, server)
 	previous, _, _ := a.library().Load()
 	content = "mode: direct\nrules: ['MATCH,REJECT']\n"
-	if err := a.Refresh(t.Context(), "remote"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "remote"))
 	if *reloads != 1 || !svc.active || len(svc.actions) != 0 {
 		t.Fatal("refresh failed to reload once without restarting", *reloads, svc.actions)
 	}
 	lib, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	id := fixtureProfileID(lib, "remote")
 	metadata := lib.Profiles[id]
 	raw, err := a.library().ReadSource(id, metadata.Spec.Revision)
@@ -128,9 +117,7 @@ func TestRefreshFailureNeverCommitsCandidateIndexOrControlsService(t *testing.T)
 			source := filepath.Join(t.TempDir(), "source.yaml")
 			original := []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT]}]\nrules: ['MATCH,ROUTE']\n")
 			write(t, source, original)
-			if err := addTestSubscription(t.Context(), a, "saved", source); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", source))
 			index := filepath.Join(a.Home, "profiles.json")
 			before := read(t, index)
 			write(t, source, []byte("rules: ['MATCH,REJECT']\n"))
@@ -148,9 +135,7 @@ func TestRefreshFailureNeverCommitsCandidateIndexOrControlsService(t *testing.T)
 			case "cancel-validation":
 				a.Validate = func(context.Context, string, string, string) error { cancel(); return context.Canceled }
 			case "override-reference":
-				if err := editProfileOverrides(t, a, "saved", []byte("rules: ['DOMAIN,custom.example,ROUTE', 'MATCH,DIRECT']")); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, editProfileOverrides(t, a, "saved", []byte("rules: ['DOMAIN,custom.example,ROUTE', 'MATCH,DIRECT']")))
 				before = read(t, index)
 			}
 			if err := a.Refresh(ctx, "saved"); err == nil {
@@ -172,20 +157,14 @@ func TestRefreshFailureNeverCommitsCandidateIndexOrControlsService(t *testing.T)
 func seedUnvalidatedProfile(t *testing.T, a *App, name, address string, raw []byte) {
 	t.Helper()
 	lib, old, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	id, err := a.library().NewID(lib)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	lib.Profiles[id] = profile.Record{
 		Spec:    profile.Spec{Core: "mihomo", Revision: profile.Hash(raw), Source: string(raw)},
 		Address: address, Name: name, NameBase: name, NameSource: profile.NameCustom,
 	}
-	if err := a.library().Save(lib, old); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.library().Save(lib, old))
 }
 
 func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T) {
@@ -216,9 +195,7 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 	seedUnvalidatedProfile(t, a, "saved", source, []byte("rules: ['MATCH,DIRECT']\n"))
 	seedUnvalidatedProfile(t, a, "remote", remote, []byte("rules: ['MATCH,DIRECT']\n"))
 	lib, before, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	requireInstall(a.Refresh(ctx, "saved"))
 	requireInstall(a.Refresh(ctx, "remote"))
 	summary, err = a.RefreshAllProfiles(ctx)
@@ -228,9 +205,7 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 	}
 	requireInstall(setTestProfileAddress(ctx, a, "saved", remote))
 	settings, err := a.GetProfileSettings(ctx, testProfileID(t, a, "remote"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited := settings
 	edited.UserAgent = "Custom/1.0"
 	requireInstall(a.SaveProfileSettings(ctx, edited))
@@ -242,19 +217,11 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 	}
 	edited = settings
 	edited.Description = "Offline edit"
-	if err := a.SaveProfileSettings(ctx, edited); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.DeleteProfileWithReplacement(ctx, testProfileID(t, a, "remote"), ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveProfileSettings(ctx, edited))
+	testutil.NoError(t, a.DeleteProfileWithReplacement(ctx, testProfileID(t, a, "remote"), ""))
 	write(t, source, []byte("rules: ['MATCH,REJECT']\n"))
-	if err := installTestCore(ctx, a, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Refresh(ctx, "saved"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(ctx, a, ""))
+	testutil.NoError(t, a.Refresh(ctx, "saved"))
 	lib, _, err = a.library().Load()
 	if err != nil || !lib.Profiles[fixtureProfileID(lib, "saved")].Validated {
 		t.Fatal("refresh with a stopped core did not record engine validation", err)
@@ -263,9 +230,7 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 
 func TestImportPreservesIncompleteInstallationErrorBeforeDownload(t *testing.T) {
 	a, _ := installedApp(t)
-	if err := os.Remove(filepath.Join(a.Home, "installation", service.InstanceFile)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(filepath.Join(a.Home, "installation", service.InstanceFile)))
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("downloaded a subscription with a damaged installation")
 		return nil, errors.New("unexpected request")
@@ -286,19 +251,12 @@ func TestImportPreservesIncompleteInstallationErrorBeforeDownload(t *testing.T) 
 
 func TestRefreshAllProfilesListsEachFailureOnItsOwnLine(t *testing.T) {
 	a, _ := installedApp(t)
-	path := filepath.Join(t.TempDir(), "source.yaml")
-	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
+	path := fixtureFile(t, "source.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
 	for _, name := range []string{"Home", "Work"} {
-		if err := addTestSubscription(t.Context(), a, name, path); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, addTestSubscription(t.Context(), a, name, path))
 	}
-	if err := a.RelocateProfile(t.Context(), testProfileID(t, a, "Home"), testProfileID(t, a, "Work"), false); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.RelocateProfile(t.Context(), testProfileID(t, a, "Home"), testProfileID(t, a, "Work"), false))
+	testutil.NoError(t, os.Remove(path))
 
 	summary, err := a.RefreshAllProfiles(t.Context())
 	if summary != (ProfileRefreshSummary{Failed: 2}) {
@@ -324,13 +282,9 @@ func TestSubscriptionErrorsWithholdSourceCredentials(t *testing.T) {
 	}))
 	defer server.Close()
 	source, err := url.Parse(server.URL + "/private-feed?secret=private-token")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	source.User = url.UserPassword("fixture-user", "fixture-password")
-	if err := addTestSubscription(t.Context(), a, "saved", source.String()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", source.String()))
 	status = 500
 	if err := a.Refresh(t.Context(), "saved"); err == nil || strings.Contains(err.Error(), "private-token") || strings.Contains(err.Error(), server.URL) {
 		t.Fatal("unsafe subscription error", err)
@@ -349,16 +303,11 @@ func TestSubscriptionErrorsWithholdSourceCredentials(t *testing.T) {
 
 func TestProfileRefreshValidatesItsOverridesWithoutChangingOtherProfiles(t *testing.T) {
 	a, _ := installedApp(t)
-	path := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, path, []byte("proxies: [{name: NODE, type: direct}]\nrules: ['MATCH,DIRECT']"))
+	path := fixtureFile(t, "profile.yaml", []byte("proxies: [{name: NODE, type: direct}]\nrules: ['MATCH,DIRECT']"))
 	for _, name := range []string{"custom", "other"} {
-		if err := addTestSubscription(t.Context(), a, name, path); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, addTestSubscription(t.Context(), a, name, path))
 	}
-	if err := editProfileOverrides(t, a, "custom", []byte("rules: ['DOMAIN,custom.example,NODE', 'MATCH,DIRECT']")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "custom", []byte("rules: ['DOMAIN,custom.example,NODE', 'MATCH,DIRECT']")))
 	index := filepath.Join(a.Home, "profiles.json")
 	before := read(t, index)
 	write(t, path, []byte("proxies: [{name: OTHER, type: direct}]\nrules: ['MATCH,DIRECT']"))
@@ -379,18 +328,11 @@ func TestProfileRefreshValidatesItsOverridesWithoutChangingOtherProfiles(t *test
 
 func TestSelectedRefreshAdvancesEquivalentSourceWithoutRunningValidationOrReload(t *testing.T) {
 	a, svc := installedApp(t)
-	path := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, path, []byte("mixed-port: 7899\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "active", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "active"); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "profile.yaml", []byte("mixed-port: 7899\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "active", path))
+	testutil.NoError(t, a.Apply(t.Context(), "active"))
 	before, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	svc.active = true
 	svc.verifyErr = errors.New("must not contact the service")
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
@@ -403,9 +345,7 @@ func TestSelectedRefreshAdvancesEquivalentSourceWithoutRunningValidationOrReload
 	}
 	raw := []byte("# same effective config\nrules:\n  - MATCH,DIRECT\nmixed-port: 9999\n")
 	write(t, path, raw)
-	if err := a.Refresh(t.Context(), "active"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "active"))
 	info, err := a.ProfileDetails(t.Context(), "active")
 	if err != nil || info.Pending || !info.Validated {
 		t.Fatal("equivalent source left the card pending", err, info)
@@ -418,17 +358,10 @@ func TestSelectedRefreshAdvancesEquivalentSourceWithoutRunningValidationOrReload
 
 func TestSelectedRefreshRejectsLossOfTargetUsedBySavedOverrides(t *testing.T) {
 	a, svc := installedApp(t)
-	path := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, path, []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT]}]\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "active", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "active"); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveTestPrependRules(t, a, "active", "DOMAIN,office.invalid,ROUTE"); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "profile.yaml", []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT]}]\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "active", path))
+	testutil.NoError(t, a.Apply(t.Context(), "active"))
+	testutil.NoError(t, saveTestPrependRules(t, a, "active", "DOMAIN,office.invalid,ROUTE"))
 	reloads := observeActiveRefresh(t, a, svc, nil)
 	raw := []byte("rules: ['MATCH,REJECT']\n")
 	write(t, path, raw)
@@ -443,9 +376,7 @@ func TestSelectedRefreshRejectsLossOfTargetUsedBySavedOverrides(t *testing.T) {
 	if _, err := a.SaveProfileCustomization(t.Context(), draft); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Refresh(t.Context(), "active"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "active"))
 	m, _, err := a.load()
 	if err != nil || m.Build.Recipe.Revision != digest(raw) || *reloads != 2 || len(svc.actions) != 0 {
 		t.Fatal("refresh after fixing target", err)
@@ -454,21 +385,12 @@ func TestSelectedRefreshRejectsLossOfTargetUsedBySavedOverrides(t *testing.T) {
 
 func TestFailedSelectedRefreshKeepsSourceUntilRetryAndPreservesPinnedOverrides(t *testing.T) {
 	a, svc := installedApp(t)
-	path := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "active", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "active"); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveTestPrependRules(t, a, "active", "DOMAIN,manual.invalid,DIRECT"); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "profile.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "active", path))
+	testutil.NoError(t, a.Apply(t.Context(), "active"))
+	testutil.NoError(t, saveTestPrependRules(t, a, "active", "DOMAIN,manual.invalid,DIRECT"))
 	old, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	addFixtureProfile(t, a, "other")
 	unrelated := filepath.Join(filepath.Dir(savedSourcePath(t, a, "other")), "groups.yaml")
 	write(t, unrelated, nil)
@@ -493,9 +415,7 @@ func TestFailedSelectedRefreshKeepsSourceUntilRetryAndPreservesPinnedOverrides(t
 		t.Fatal("failed refresh replaced working configuration", err)
 	}
 	svc.verifyErr = nil
-	if err := a.Refresh(t.Context(), "active"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "active"))
 	m, target, err = a.load()
 	if err != nil || target == generation || m.Build.Recipe.Revision != digest(raw) || m.Build.Recipe.Edits != old.Build.Recipe.Edits || *reloads != 1 || len(svc.actions) != 0 {
 		t.Fatal("retry did not apply the fetched source with saved overrides", err, *reloads)
@@ -510,30 +430,19 @@ func TestInterruptedSelectedRefreshPreservesNonlocalTimestamp(t *testing.T) {
 	for _, afterSave := range []bool{false, true} {
 		t.Run(map[bool]string{false: "before-index", true: "after-metadata-only"}[afterSave], func(t *testing.T) {
 			a, _ := installedApp(t)
-			addFixtureProfile(t, a, "active")
-			if err := a.Apply(t.Context(), "active"); err != nil {
-				t.Fatal(err)
-			}
+			applyFixtureProfile(t, a, "active")
 			m, _, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			lib, old, err := a.library().Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			prev := lib.Profiles[m.Applied]
 			prev.UpdatedAt = prev.UpdatedAt.In(time.FixedZone("provider", 5*3600+15*60))
 			lib.Profiles[m.Applied] = prev
-			if err := a.library().Save(lib, old); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.library().Save(lib, old))
 			next := prev
 			next.UpdatedAt = prev.UpdatedAt.Add(time.Hour)
 			lib, old, err = a.library().LoadForRefresh(m.Applied)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			next.Spec.Source = string(read(t, savedSourcePath(t, a, "active")))
 			lib.Profiles[m.Applied] = next
 			raw, err := json.Marshal(profileEditJournal{
@@ -541,19 +450,13 @@ func TestInterruptedSelectedRefreshPreservesNonlocalTimestamp(t *testing.T) {
 				OldBuild: m.Build.fingerprint(), NewBuild: "pending", SourceOnly: true,
 				Previous: profileEditState{Record: prev}, NewState: profileEditState{Record: next}.fingerprint(),
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			file := filepath.Join(a.Home, profileEditJournalName)
 			write(t, file, raw)
 			if afterSave {
-				if err := a.library().Save(lib, old); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.library().Save(lib, old))
 			}
-			if err := a.locked(t.Context(), func() error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.locked(t.Context(), func() error { return nil }))
 			assertMissing(t, file)
 			restored, _, err := a.library().Load()
 			if err != nil || !restored.Profiles[m.Applied].UpdatedAt.Equal(prev.UpdatedAt) {

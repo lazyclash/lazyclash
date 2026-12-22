@@ -150,11 +150,7 @@ func (a *App) proxyCoreLocked(ctx context.Context) (manifest, service.Status, er
 	if err != nil {
 		return manifest{}, service.Status{}, err
 	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return manifest{}, service.Status{}, err
-	}
-	status, err := a.Service.Inspect(ctx)
+	status, err := a.verifiedStatus(ctx)
 	return m, status, err
 }
 

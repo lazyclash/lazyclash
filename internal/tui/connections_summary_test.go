@@ -114,8 +114,7 @@ func TestConnectionsHeaderTotalsAndTabsRemainBoundedAcrossSizes(t *testing.T) {
 		for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {40, 16}, {40, 10}, {20, 7}, {5, 2}, {160, 45}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 				if size[0] >= 40 && size[1] >= 16 {
 					findTarget(t, m, "conn.search")
 					findTarget(t, m, "conn.active")

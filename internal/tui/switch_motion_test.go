@@ -195,7 +195,7 @@ func TestSwitchMotionContinuesDuringAnotherSave(t *testing.T) {
 	start := m.switchMotion.slides[0].start
 	m, _ = update(m, switchTick{due: m.switchMotion.due, at: start.Add(switchDuration / 2)})
 	due := m.switchMotion.due
-	m, _ = click(m, findTarget(t, m, second))
+	m, _ = clickTarget(t, m, second)
 	if !m.busy || m.targetVisible(first) || m.switchMotion.due != due || !strings.Contains(ansi.Strip(m.screen), "░██░") {
 		t.Fatal("another save interrupted the visible slide or exposed its control")
 	}
@@ -233,7 +233,7 @@ func TestSwitchMotionDraftReversesAndStopsOnClose(t *testing.T) {
 		}
 	}
 	check("░██░")
-	m, _ = click(m, findTarget(t, m, network.CoreEnabledID))
+	m, _ = clickTarget(t, m, network.CoreEnabledID)
 	if m.network.Core.Enabled || b.requests != 0 || m.switchMotion.due.IsZero() {
 		t.Fatal("reversing the draft did not take effect immediately")
 	}
@@ -246,8 +246,7 @@ func TestSwitchMotionDraftReversesAndStopsOnClose(t *testing.T) {
 	if m.network.Open || !m.switchMotion.due.IsZero() || len(m.switchMotion.slides) != 0 {
 		t.Fatal("dialog left a slide behind")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEnter))
 	due, screen := m.switchMotion.due, m.screen
 	m, cmd := update(m, stale)
 	if due.IsZero() || m.switchMotion.due != due || cmd != nil || screen != m.screen {
@@ -316,7 +315,7 @@ func TestSwitchMotionKeyHintsOnlyAfterCurrentSave(t *testing.T) {
 	if !strings.Contains(row(), "░██░") {
 		t.Fatalf("preference slide skipped its middle frame: %q", row())
 	}
-	m, _ = click(m, findTarget(t, m, "menu"))
+	m, _ = clickTarget(t, m, "menu")
 	if !m.sidebarOpen || m.switchMotion.due.IsZero() || !strings.Contains(row(), "░██░") {
 		t.Fatalf("drawer interrupted the preference slide: due=%v row=%q", m.switchMotion.due, row())
 	}
@@ -353,14 +352,14 @@ func TestSwitchMotionDraftsShareOneTimer(t *testing.T) {
 	})
 	directionCleanup(t, &m)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
-	m, _ = click(m, findTarget(t, m, network.ControlEnabledID))
+	m, _ = clickTarget(t, m, network.ControlEnabledID)
 	due := m.switchMotion.due
-	m, _ = click(m, findTarget(t, m, "ports.corsSection"))
-	m, _ = click(m, findTarget(t, m, "ports.private"))
+	m, _ = clickTarget(t, m, "ports.corsSection")
+	m, _ = clickTarget(t, m, "ports.private")
 	if due.IsZero() || m.switchMotion.due != due || len(m.switchMotion.slides) != 2 || m.syncSwitchMotion() != nil {
 		t.Fatal("draft controls did not use one frame timer")
 	}
-	m, _ = click(m, findTarget(t, m, "ports.corsSection"))
+	m, _ = clickTarget(t, m, "ports.corsSection")
 	if m.switchMotion.due != due || m.switchMotion.position("ports.private") != nil || m.switchMotion.position(network.ControlEnabledID) == nil {
 		t.Fatal("collapsing one field interrupted the visible switch")
 	}

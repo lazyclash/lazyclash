@@ -87,8 +87,7 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 			if list := m.filteredConnections(); list.At(0).ID != "first" || m.connections.Order != connections.ByChain {
 				t.Fatal("S did not reverse the selected column")
 			}
-			m, _ = update(m, key("/"))
-			m, _ = update(m, key("S"))
+			m, _ = update(m, key("/"), key("S"))
 			if m.connections.Search.Value() != "exampleS" {
 				t.Fatal("the sort shortcut consumed text in the search field")
 			}

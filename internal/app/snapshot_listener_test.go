@@ -13,6 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestSnapshotExplicitMixedPortDisableDoesNotWaitForStartup(t *testing.T) {
@@ -39,8 +40,7 @@ func TestSnapshotTerminalPortIssuesRequireLiveEvidence(t *testing.T) {
 		{"authentication challenge", `,"mixed-port":18789`, errTerminalAuthRequired, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, _ := runningApp(t)
 			serveConfigReadback(a, `{"mode":"rule","tun":{"enable":false}`+tc.fields+`}`)
 			a.ProbeProxy = func(context.Context, int) error { return tc.probe }
 			s, err := a.Snapshot(t.Context())
@@ -70,24 +70,18 @@ func TestSnapshotKeepsProxyIntentDuringListenerStartup(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cache, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			t.Setenv("SUDO_UID", "")
 			t.Setenv("HOME", cache)
 			t.Setenv("XDG_CACHE_HOME", cache)
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(cache, "config"))
 			t.Setenv("XDG_CURRENT_DESKTOP", "")
 			manager, err := shellproxy.New()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if manager.StateDir != filepath.Join(cache, "lazyclash", "shell") {
 				t.Fatal("expected an isolated shell manager")
 			}
-			if err := os.MkdirAll(filepath.Join(manager.StateDir, "sessions"), 0700); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.MkdirAll(filepath.Join(manager.StateDir, "sessions"), 0700))
 			a, svc := installedApp(t)
 			var reads atomic.Int32
 			a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {

@@ -55,11 +55,8 @@ func TestConnectionsCompactDashboard(t *testing.T) {
 				t.Fatal("click did not open the complete search editor")
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if m.focus != "conn.case" {
-				t.Fatalf("empty editor did not lead to matching controls: %q", m.focus)
-			}
-			m, _ = update(m, key("/"))
-			m, _ = update(m, special(tea.KeyEscape))
+			assertFocus(t, m, "conn.case")
+			m, _ = update(m, key("/"), special(tea.KeyEscape))
 			if findTarget(t, m, "conn.search") != search || !hasAction(m.targets, "connection.row-4") {
 				t.Fatal("leaving an empty editor did not reclaim space for five rows")
 			}

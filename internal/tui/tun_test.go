@@ -90,8 +90,7 @@ func TestHostTUNConfirmationOwnsMouseAndFitsBothLanguages(t *testing.T) {
 				m.width, m.height = size[0], size[1]
 				m.activate("tun.toggle")
 				m.layout()
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 				if language == i18n.Chinese && size[0] >= 60 {
 					plain := ansi.Strip(m.screen)
 					if !strings.Contains(plain, "为整台主机启用虚拟网卡？") || !strings.Contains(plain, "其他用户和服务") {
@@ -108,8 +107,7 @@ func TestHostTUNConfirmationOwnsMouseAndFitsBothLanguages(t *testing.T) {
 					t.Fatal("background click escaped host confirmation")
 				}
 				if size[0] < 24 {
-					m, _ = update(m, key("tab"))
-					m, _ = update(m, key("enter"))
+					m, _ = update(m, key("tab"), key("enter"))
 					if calls != 0 || m.busy || m.form != "tun-confirm" {
 						t.Fatal("unreadable confirmation accepted host TUN")
 					}
@@ -156,8 +154,7 @@ func TestHostTUNRechecksAvailabilityAtConfirmation(t *testing.T) {
 			case "started":
 				m.snapshot.Service.Active, m.snapshot.Service.State = true, "active"
 			}
-			m, _ = update(m, key("tab"))
-			m, _ = update(m, key("enter"))
+			m, _ = update(m, key("tab"), key("enter"))
 			if calls != 0 || m.busy || m.failure == "" || m.form != "" {
 				t.Fatal("stale host confirmation bypassed the current service boundary")
 			}
@@ -243,7 +240,7 @@ func TestHostTUNRunningDisableConfirmsImpactFromBothEntrypoints(t *testing.T) {
 					t.Fatal("Escape did not cancel")
 				}
 				open()
-				m, cmd := click(m, findTarget(t, m, "tun.confirm"))
+				m, cmd := clickTarget(t, m, "tun.confirm")
 				if !m.busy || calls != 0 || !m.snapshot.TUN {
 					t.Fatal("disable must run asynchronously")
 				}
@@ -278,12 +275,12 @@ func TestHostTUNMismatchOpensDetailsInsteadOfReversingPolicy(t *testing.T) {
 		if cmd := m.activate("tun.toggle"); cmd != nil || m.busy || m.form != "" {
 			t.Fatal("obsolete toggle action was still available")
 		}
-		m, _ = click(m, findTarget(t, m, "network.configure"))
+		m, _ = clickTarget(t, m, "network.configure")
 		m.focus = "network.tunDetails"
 		m.layout()
 		for _, viaMouse := range []bool{false, true} {
 			if viaMouse {
-				m, _ = click(m, findTarget(t, m, "network.tunDetails"))
+				m, _ = clickTarget(t, m, "network.tunDetails")
 			} else {
 				m, _ = update(m, key("enter"))
 			}

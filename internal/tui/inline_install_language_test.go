@@ -37,8 +37,7 @@ func TestInstallLanguageDuringLookup(t *testing.T) {
 				t.Fatal("L should finish the rise and wait for preference storage")
 			}
 			id := m.id
-			m, _ = update(m, key("l"))
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, key("l"), special(tea.KeyEnter))
 			if m.id != id || m.wizard.InstallRequested || m.inlineVersionCtx != lookup || lookup.Err() != nil {
 				t.Fatal("input during a save started work or canceled the lookup")
 			}
@@ -76,7 +75,7 @@ func TestInstallLanguageAfterLookupFailure(t *testing.T) {
 		t.Helper()
 		checkInstallLanguageFooter(t, m, destination)
 		retry := findTarget(t, m, "setup.resolve")
-		panel := m.inlineInstallCard(m.navigationOptions(), m.width).panel
+		panel := m.inlineInstallCard(m.navigationOptions(), m.width).Panel
 		if m.scene.cache == nil || dashboardGeometry(m.dashboardOptions()).Y != 0 ||
 			retry.Y+retry.H != panel.Y+panel.H-2 || m.focus != retry.ID || m.inlineVersionCtx != nil {
 			t.Fatal("the retry form should keep its focus and the full-screen sky until an explicit retry")
@@ -199,9 +198,7 @@ func TestInstallLanguageYieldsToNavigation(t *testing.T) {
 		t.Fatal("the retired function key is still bound")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.focus != "nav.overview" {
-		t.Fatal("expected the sidebar to own input")
-	}
+	assertFocus(t, m, "nav.overview")
 	checkInstallLanguageFooter(t, m, "")
 	m, _ = update(m, key("l"))
 	if m.busy || !m.inlineInstallFocused() || m.locale.Language() != i18n.English || m.scene.inverted {
@@ -219,7 +216,7 @@ func TestInstallLanguageFooterYieldsToMenu(t *testing.T) {
 		t.Fatal("hovering the footer should highlight L without focusing it")
 	}
 	checkInstallLanguageFooter(t, m, i18n.ChineseName)
-	m, _ = click(m, findTarget(t, m, "setup.method"))
+	m, _ = clickTarget(t, m, "setup.method")
 	if !m.menu.IsOpen() {
 		t.Fatal("expected an open method menu")
 	}
@@ -255,7 +252,7 @@ func TestInstallLanguageKeepsLocalEditor(t *testing.T) {
 	m, _ = update(m, languageSaveResult(t, cmd))
 	checkInstallLanguageFooter(t, m, i18n.EnglishName)
 	checkEditor(i18n.Chinese)
-	m, cmd = click(m, findTarget(t, m, frame.InstallLanguageID))
+	m, cmd = clickTarget(t, m, frame.InstallLanguageID)
 	m, _ = update(m, languageSaveResult(t, cmd))
 	checkEditor(i18n.English)
 	const letters = "lLsSmMzZdD"
@@ -280,7 +277,7 @@ func TestInstallLanguageFailureKeepsDraft(t *testing.T) {
 	m.wizard.Version.SetValue("v1.19.32")
 	m.wizard.Version.Focus()
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, frame.InstallLanguageID))
+	m, cmd := clickTarget(t, m, frame.InstallLanguageID)
 	m, _ = update(m, languageSaveResult(t, cmd))
 	checkInstallLanguageFooter(t, m, i18n.ChineseName)
 	if !strings.Contains(m.failure, "disk full") || m.languageOverride != i18n.English || m.locale.Language() != i18n.English ||

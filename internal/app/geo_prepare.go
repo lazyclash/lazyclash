@@ -100,7 +100,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	m, current, err := a.load()
+	m, deployed, err := a.loadCurrent()
 	if err != nil {
 		return result, err
 	}
@@ -111,11 +111,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 	if !serviceStopped(status) {
 		return result, diag.New("diagnostic.geo.requireStopped", "stop the service before preparing default GEO data")
 	}
-	config, err := a.readGenerationConfig(current, m.SHA)
-	if err != nil {
-		return result, err
-	}
-	sources, err := mihomo.GeoSources(config)
+	sources, err := mihomo.GeoSources(deployed.raw)
 	if err != nil {
 		return result, err
 	}
@@ -218,7 +214,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 		// already completed is independently published and reported.
 		publishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
-		err := a.publishPreparedGeo(publishCtx, current, m, config, status, c)
+		err := a.publishPreparedGeo(publishCtx, deployed.target, m, deployed.raw, status, c)
 		final := download.FileComplete
 		if err != nil {
 			final = download.FileFailed

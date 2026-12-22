@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -104,9 +105,9 @@ func (m *Model) activeFormInput() (textinput.Model, string, bool) {
 		input := m.profileDialogs.runtimeConfig.Input
 		return input, document.SearchID, input.Focused()
 	}
-	if c := &m.profileDialogs.customization; m.form == customizationForm && c.IncrementalPage() && c.Page.Focus == incrementalFilter {
-		input := c.incremental.filter
-		return input, incrementalFilter, input.Focused()
+	if c := &m.profileDialogs.customization; m.form == customizationForm && c.IncrementalPage() && c.Page.Focus == overrides.FilterID {
+		input := *c.Editor.Input(overrides.FilterID)
+		return input, overrides.FilterID, input.Focused()
 	}
 	if m.profileFieldsForm() {
 		if input := m.profileCreateActive(); input != nil && input.Focused() {

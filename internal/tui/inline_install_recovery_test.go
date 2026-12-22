@@ -50,16 +50,13 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 			}}
 			m := startFailedInlineLookup(t, b, tc.width)
 			if tc.name == "offline" {
-				m, _ = click(m, findTarget(t, m, "setup.change-route"))
+				m, _ = clickTarget(t, m, "setup.change-route")
 				if m.focus != "setup.method" || m.menu.IsOpen() {
 					t.Fatal("Change download method did not focus its selector")
 				}
-				m, _ = update(m, special(tea.KeyEnter))
-				m, _ = update(m, special(tea.KeyEnd))
-				m, _ = update(m, special(tea.KeyEnter))
+				m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEnd), special(tea.KeyEnter))
 				m, _ = activateWizard(m, "method-proxy")
-				m, _ = update(m, special(tea.KeyTab))
-				m, _ = update(m, tea.PasteMsg{Content: "socks5://127.0.0.1:1080"})
+				m, _ = update(m, special(tea.KeyTab), paste("socks5://127.0.0.1:1080"))
 				var cmd tea.Cmd
 				m, cmd = activateWizard(m, "save-network")
 				m, cmd = update(m, inlineOperationMsg(t, cmd))
@@ -78,12 +75,10 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 					t.Fatalf("expected one %q recovery action:\n%s", label, screen)
 				}
 			}
-			backTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+			backTab := shiftTab()
 			for _, id := range []string{"setup.choose-file", "setup.change-route"} {
 				m, _ = update(m, backTab)
-				if m.focus != id {
-					t.Fatalf("Shift+Tab focused %q, want %q", m.focus, id)
-				}
+				assertFocus(t, m, id)
 			}
 			var previous layout.Region
 			for _, id := range []string{"setup.change-route", "setup.choose-file", "setup.resolve"} {
@@ -96,11 +91,11 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 				}
 				previous = target
 			}
-			m, _ = click(m, findTarget(t, m, "setup.choose-file"))
+			m, _ = clickTarget(t, m, "setup.choose-file")
 			if !m.wizard.LocalMode || !m.wizard.Local.Focused() || m.focus != "setup.local" || m.wizard.Problem != "" {
 				t.Fatal("Enter core path did not open a clean, focused executable path field")
 			}
-			m, _ = update(m, tea.PasteMsg{Content: "/tmp/mihomo"})
+			m, _ = update(m, paste("/tmp/mihomo"))
 			if m.busy || !m.inlineCanInstall() || hasAction(m.contentTargets(), "setup.resolve") {
 				t.Fatal("local file could not be selected independently of the failed query")
 			}
@@ -123,12 +118,11 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	m := startFailedInlineLookup(t, b, 120)
 	openRoute := func() {
 		t.Helper()
-		m, _ = click(m, findTarget(t, m, "setup.method"))
+		m, _ = clickTarget(t, m, "setup.method")
 		if !m.menu.SelectOpen("setup.method") {
 			t.Fatal("Change download method did not focus its selector")
 		}
-		m, _ = update(m, special(tea.KeyEnd))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
 		if !m.downloads.Open {
 			t.Fatal("Change download method did not open download settings")
 		}
@@ -147,8 +141,7 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	}
 	openRoute()
 	m, _ = activateWizard(m, "method-proxy")
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, tea.PasteMsg{Content: "socks5://127.0.0.1:1080"})
+	m, _ = update(m, special(tea.KeyTab), paste("socks5://127.0.0.1:1080"))
 	m, cmd = activateWizard(m, "save-network")
 	m, cmd = update(m, inlineOperationMsg(t, cmd))
 	if m.busy || m.inlineVersionCtx == nil || m.downloads.Open || m.wizard.InstallRequested {
@@ -178,7 +171,7 @@ func TestInlineSuccessfulVersionRetryKeepsFocusOnAvailableControl(t *testing.T) 
 			}
 			want := "setup.install"
 			if focus == "setup.version" {
-				m, _ = click(m, findTarget(t, m, focus))
+				m, _ = clickTarget(t, m, focus)
 				m, _ = update(m, special(tea.KeyEscape))
 				want = focus
 			}
@@ -214,12 +207,11 @@ func TestPendingInstallLookupShowsStatusAndKeepsLocalOptionAvailable(t *testing.
 		}
 	}
 
-	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = clickTarget(t, m, "setup.version")
 	if !m.menu.IsOpen() || len(m.menu.Items()) == 0 || m.menu.Items()[0].Label != m.tr("dashboard.setup.stable") || !m.menu.Items()[0].Checked {
 		t.Fatalf("pending lookup lost the stable version choice: %+v", m.menu.Items())
 	}
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
 	m, _ = update(m, inlineVersionMsg{ctx: ctx, check: app.CoreUpdateCheck{LatestVersion: "late"}})
 	if m.busy || ctx.Err() == nil || m.wizard.UpdateCheck.LatestVersion != "" || !m.wizard.LocalMode || m.focus != "setup.local" {
 		t.Fatal("selecting a local executable during lookup did not isolate and focus the path editor")
@@ -245,16 +237,15 @@ func TestSpecificInstallVersionIsIndependentOfLatestLookup(t *testing.T) {
 		return release.Info{}, errors.New("unknown tag")
 	}}
 	m := startFailedInlineLookup(t, b, 120)
-	m, query := click(m, findTarget(t, m, "setup.resolve"))
+	m, query := clickTarget(t, m, "setup.resolve")
 	late := inlineOperationMsg(t, query)
-	m, _ = click(m, findTarget(t, m, "setup.version"))
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = clickTarget(t, m, "setup.version")
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 	m, _ = update(m, late)
 	if !m.wizard.Specific || m.focus != "setup.version-input" || m.busy || m.wizard.Problem != "" {
 		t.Fatal("selected tag inherited the latest version lookup")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "v1.19.33"})
+	m, _ = update(m, paste("v1.19.33"))
 	if !m.inlineCanInstall() || hasAction(m.contentTargets(), "setup.resolve") {
 		t.Fatal("tag installation still requires latest version discovery")
 	}
@@ -263,8 +254,7 @@ func TestSpecificInstallVersionIsIndependentOfLatestLookup(t *testing.T) {
 		t.Fatal("submitting a tag did not resolve that release")
 	}
 	m, _ = update(m, inlineOperationMsg(t, resolve))
-	m, _ = update(m, special(tea.KeyBackspace))
-	m, _ = update(m, key("4"))
+	m, _ = update(m, special(tea.KeyBackspace), key("4"))
 	if !m.inlineCanInstall() || m.wizard.FailedKind != "" {
 		t.Fatal("editing the failed tag did not enable the new selection")
 	}

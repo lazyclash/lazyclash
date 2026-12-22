@@ -1,6 +1,8 @@
 package download
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"encoding/json"
 	"testing"
 )
@@ -14,9 +16,7 @@ func TestConfigDecodesCurrentDownloadSettings(t *testing.T) {
 		{Method: MethodProxy, ProxyURL: "http://localhost:8080"},
 	} {
 		raw, err := json.Marshal(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var got Config
 		if err := json.Unmarshal(raw, &got); err != nil || got != cfg {
 			t.Fatalf("decode current settings: got %+v; want %+v; err %v", got, cfg, err)

@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -144,32 +145,32 @@ func TestDeleteGlobalOverrideConfirmationUsesDangerFillWithSafeDefault(t *testin
 
 	m.hover = ""
 	m.layout()
-	expectActionFill(t, m, customOverrideDelete, m.tr("customization.workspace.delete"), theme.Panel)
+	expectActionFill(t, m, overrides.DeleteID, m.tr("customization.workspace.delete"), theme.Panel)
 	m.profileDialogs.customization.Dirty = true
-	m, cmd := click(m, findTarget(t, m, customOverrideDelete))
+	m, cmd := clickTarget(t, m, overrides.DeleteID)
 	if cmd != nil || m.profileDialogs.customization.Page.Name == "confirm" || b.overrideWrites != 0 || m.failure != m.tr("customization.finish_draft") {
 		t.Fatal("opening confirmation bypassed the unsaved draft guard")
 	}
 	m.profileDialogs.customization.Dirty = false
 
-	m, _ = click(m, findTarget(t, m, customOverrideDelete))
-	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != customBack {
+	m, _ = clickTarget(t, m, overrides.DeleteID)
+	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != overrides.BackID {
 		t.Fatal("Delete override did not default to Cancel")
 	}
 	m.hover = ""
 	m.layout()
-	expectActionFill(t, m, customBack, m.tr("customization.cancel"), theme.ModalButtonSecondaryBackground)
-	expectActionFill(t, m, customSave, m.tr("customization.delete"), theme.Error)
+	expectActionFill(t, m, overrides.BackID, m.tr("customization.cancel"), theme.ModalButtonSecondaryBackground)
+	expectActionFill(t, m, overrides.SaveID, m.tr("customization.delete"), theme.Error)
 
 	m, cmd = update(m, special(tea.KeyEnter))
 	if cmd != nil || b.overrideWrites != 0 || m.profileDialogs.customization.Page.Name == "confirm" {
 		t.Fatal("Enter on default Cancel deleted the override")
 	}
-	m, _ = click(m, findTarget(t, m, customOverrideDelete))
+	m, _ = clickTarget(t, m, overrides.DeleteID)
 	m, _ = update(m, special(tea.KeyTab))
 	m, cmd = update(m, special(tea.KeyEnter))
-	m = acceptCustomizationFixture(t, m, cmd)
-	if b.overrideWrites != 1 || hasAction(m.targets, customOverrideDelete) {
+	m.finishCustomization(t, cmd)
+	if b.overrideWrites != 1 || hasAction(m.targets, overrides.DeleteID) {
 		t.Fatal("explicit confirmation did not delete just one override")
 	}
 }
@@ -177,15 +178,13 @@ func TestDeleteGlobalOverrideConfirmationUsesDangerFillWithSafeDefault(t *testin
 func TestDiscardCustomizationConfirmationKeepsQuietDangerStyle(t *testing.T) {
 	m, _ := customizationFixtureModel(t)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
-	m = profileMenuRightClick(t, m, "profile.0")
-	m, cmd := chooseProfileMenuItem(t, m, "customize")
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.openCustomizationMenu(t)
 	m.profileDialogs.customization.Dirty = true
 	m, _ = update(m, special(tea.KeyEscape))
-	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != customBack {
+	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != overrides.BackID {
 		t.Fatal("dirty edit did not open the confirmation focused on Cancel")
 	}
-	expectActionFill(t, m, customSave, m.tr("customization.discard"), theme.Panel)
+	expectActionFill(t, m, overrides.SaveID, m.tr("customization.discard"), theme.Panel)
 }
 
 func TestPageReadRecoveryActionsUsePrimaryFill(t *testing.T) {

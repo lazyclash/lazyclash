@@ -1,6 +1,8 @@
 package prefs
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"os"
 	"path/filepath"
 	"testing"
@@ -39,9 +41,7 @@ func TestSettingsRejectUnknownKeysWithoutOverwriting(t *testing.T) {
 	home, dir := t.TempDir(), t.TempDir()
 	path := filepath.Join(dir, Filename)
 	for _, raw := range []string{`{"retiredField":true}`, `{"Theme":"dark"}{}`} {
-		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(path, []byte(raw), 0600))
 		if err := Edit(t.Context(), home, dir, func(v *Values) error { v.Theme = ThemeLight; return nil }); err == nil {
 			t.Fatal("invalid settings rewritten")
 		}

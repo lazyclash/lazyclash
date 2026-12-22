@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func runtimeWebSocket(t *testing.T, w http.ResponseWriter, r *http.Request) *websocket.Conn {
@@ -29,9 +31,7 @@ func runtimeWebSocket(t *testing.T, w http.ResponseWriter, r *http.Request) *web
 func writeRuntimeWebSocket(t *testing.T, conn *websocket.Conn, value any) bool {
 	t.Helper()
 	raw, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return conn.Write(context.Background(), websocket.MessageText, raw) == nil
 }
 
@@ -189,8 +189,7 @@ func TestStreamRuntimeSourcesAdvanceIndependentlyAndVersionIsCached(t *testing.T
 }
 
 func TestStreamRuntimeReconnectsOnlyFailedSource(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	var traffic, memory, connections, logs, versions atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {
@@ -398,8 +397,7 @@ func TestStreamRuntimeQuietReadersReleaseTheServiceActionLock(t *testing.T) {
 }
 
 func TestStreamRuntimeContinuesFramesWhileOwnershipCheckWaitsForTheActionLock(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	var subscriptions atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {
@@ -444,9 +442,7 @@ func TestStreamRuntimeContinuesFramesWhileOwnershipCheckWaitsForTheActionLock(t 
 	for event := readRuntimeEvent(t, events); event.Traffic == nil; event = readRuntimeEvent(t, events) {
 	}
 	unlock, err := store.Lock(t.Context(), a.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer unlock()
 	lockedAt := time.Now()
 	// The shared ownership watcher runs after one second and has to wait for
@@ -493,8 +489,7 @@ func TestStreamRuntimeUnavailableServiceDoesNotOpenControllerAndCancels(t *testi
 func TestStreamRuntimeRemembersFirstRunOnlyAfterAuthenticatedAPIObservation(t *testing.T) {
 	for _, authenticated := range []bool{false, true} {
 		t.Run(fmt.Sprint(authenticated), func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, _ := runningApp(t)
 			before, err := a.ReadPreferences(t.Context())
 			if err != nil || before.HasRun {
 				t.Fatalf("fixture already remembered a running core: %+v %v", before, err)

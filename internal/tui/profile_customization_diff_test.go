@@ -12,19 +12,20 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestCompactCustomizationDiffRemainsSafeAtPreviewLimit(t *testing.T) {
 	// A cutoff can split a value containing wide glyphs or omit later
 	// replacement rows entirely. Neither should corrupt styling or indexing.
-	m, _ := customizationFixtureModel(t)
 	before := []byte("a: short\nz: true\n")
 	after := []byte("a: " + strings.Repeat("界", 40_000) + "\nz: false\n")
 	diff, changes := document.Compare(before, after).Compact("unchanged", "rule diff limit")
-	lines := strings.Split(m.workspaceInlineText(diff), "\n")
+	text, limited := document.PreviewText(diff)
+	lines := strings.Split(text, "\n")
 	styled := document.StyleCompactDiff(lines, changes)
-	if !m.profileDialogs.customization.inlineLimited || len(lines) != 1 || !utf8.ValidString(lines[0]) ||
+	if !limited || len(lines) != 1 || !utf8.ValidString(lines[0]) ||
 		ansi.Strip(styled[0]) != lines[0] || !strings.HasPrefix(lines[0], "~ a: short → 界") {
 		t.Fatal("the compact diff did not preserve UTF-8 and style at the preview limit")
 	}
@@ -51,9 +52,9 @@ func TestProfileWorkspaceExpandsCompactDiffWithSearchAndExactRawAlternative(t *t
 			c := &m.profileDialogs.customization
 			c.Draft.Source = []byte("allow-lan: true\ndns: {listen: '127.0.0.1:53'}\nlegacy: true\nrules: [A, B, C]\n")
 			c.Draft.Effective = []byte("allow-lan: false\nauthentication: []\ndns: {listen: ''}\nrules: [A, D, C]\n")
-			m.profileDialogs.customization.fullDiff = true
-			m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diff"))
-			preview := findTarget(t, m, customDocument)
+			m.profileDialogs.customization.FullDiff = true
+			m, _ = clickTarget(t, m, overrides.PreviewPrefix+"diff")
+			preview := findTarget(t, m, overrides.DocumentID)
 			compact := "~ allow-lan: true → false"
 			plain := ansi.Strip(m.View().Content)
 			for _, phrase := range []string{compact, "+ authentication: []", `~ dns.listen: 127.0.0.1:53 → ""`, "@@ rules @@"} {
@@ -66,7 +67,7 @@ func TestProfileWorkspaceExpandsCompactDiffWithSearchAndExactRawAlternative(t *t
 			}
 			canvas := themeViewCells(m)
 			// The first line starts after the workspace border and line-number gutter.
-			base := preview.X + 1 + m.profileDialogs.customization.inline.Digits + 3
+			base := preview.X + 1 + m.profileDialogs.customization.Inline.Digits + 3
 			for _, x := range []int{preview.X, preview.X + 1, base, base + ansi.StringWidth(compact), preview.X + preview.W - 2} {
 				expectThemeColor(t, "compact preview uses one surface", canvas.CellAt(x, preview.Y).Style.Bg, tc.background)
 			}
@@ -82,8 +83,8 @@ func TestProfileWorkspaceExpandsCompactDiffWithSearchAndExactRawAlternative(t *t
 			expectThemeColor(t, "previous value", canvas.CellAt(base+len("~ allow-lan: "), preview.Y).Style.Fg, tc.oldInk)
 			expectThemeColor(t, "new value", canvas.CellAt(base+ansi.StringWidth("~ allow-lan: true → "), preview.Y).Style.Fg, tc.newInk)
 
-			wantCompact := strings.Join(m.profileDialogs.customization.inline.Lines, "\n")
-			m, cmd := click(m, findTarget(t, m, customOpenDocument))
+			wantCompact := strings.Join(m.profileDialogs.customization.Inline.Lines, "\n")
+			m, cmd := clickTarget(t, m, overrides.OpenDocumentID)
 			m, _ = update(m, profileJobMessage(t, cmd))
 			v := &m.profileDialogs.runtimeConfig
 			if m.form != "runtime-config" || !v.Expanded || v.Diff == nil || v.Diff.Raw ||
@@ -107,18 +108,16 @@ func TestProfileWorkspaceExpandsCompactDiffWithSearchAndExactRawAlternative(t *t
 			textCol := search.X + v.Digits + 3
 			expectThemeColor(t, "expanded previous value", canvas.CellAt(textCol+len("~ allow-lan: "), search.Y+1).Style.Fg, tc.oldInk)
 			expectThemeColor(t, "expanded new value", canvas.CellAt(textCol+ansi.StringWidth("~ allow-lan: true → "), search.Y+1).Style.Fg, tc.newInk)
-			m, _ = update(m, tea.PasteMsg{Content: "must not write document"})
+			m, _ = update(m, paste("must not write document"))
 			if got := strings.Join(m.profileDialogs.runtimeConfig.Lines, "\n"); got != wantCompact || m.busy {
 				t.Fatal("read-only expanded document accepted paste")
 			}
 
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "allow-lan"})
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, key("/"), paste("allow-lan"), special(tea.KeyEnter))
 			if v := m.profileDialogs.runtimeConfig; v.Query != "allow-lan" || len(v.Matches) != 1 {
 				t.Fatalf("compact diff was not searchable: %q / %d matches", v.Query, len(v.Matches))
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			if m.profileDialogs.runtimeConfig.Diff.Focus != document.RawDiffID || m.profileDialogs.runtimeConfig.Diff.Raw {
 				t.Fatal("Shift+Tab should focus Raw without changing the selected format")
 			}
@@ -130,25 +129,25 @@ func TestProfileWorkspaceExpandsCompactDiffWithSearchAndExactRawAlternative(t *t
 				strings.Join(v.Lines, "\n") != wantRaw {
 				t.Fatalf("Raw did not retain the exact diff and reapply the search: %q / %d matches", strings.Join(v.Lines, "\n"), len(v.Matches))
 			}
-			m, _ = click(m, findTarget(t, m, document.CompactID))
+			m, _ = clickTarget(t, m, document.CompactID)
 			if v := m.profileDialogs.runtimeConfig; v.Diff.Raw || v.Query != "allow-lan" || len(v.Matches) != 1 ||
 				strings.Join(v.Lines, "\n") != wantCompact {
 				t.Fatal("clicking Compact did not restore its representation and search")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
 			if m.form != customizationForm || m.profileDialogs.customization.PreviewTab != "diff" ||
-				m.profileDialogs.customization.Page.Focus != customOpenDocument || !strings.Contains(ansi.Strip(m.View().Content), compact) {
+				m.profileDialogs.customization.Page.Focus != overrides.OpenDocumentID || !strings.Contains(ansi.Strip(m.View().Content), compact) {
 				t.Fatal("closing the full viewer did not restore the compact workspace and its focus")
 			}
 
 			c = &m.profileDialogs.customization
 			c.Draft.Source = []byte("long: old\n")
 			c.Draft.Effective = []byte("long: " + strings.Repeat("界", 80) + "\n")
-			c.inlineKey = ""
+			c.Inline.Stale = true
 			m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 24})
-			m, _ = click(m, findTarget(t, m, customDocument))
+			m, _ = clickTarget(t, m, overrides.DocumentID)
 			m, _ = update(m, special(tea.KeyRight))
-			if m.profileDialogs.customization.inline.Viewport.XOffset() == 0 {
+			if m.profileDialogs.customization.Inline.Viewport.XOffset() == 0 {
 				t.Fatal("a long compact scalar line cannot scroll horizontally")
 			}
 			assertCanvas(t, m.View().Content, 60, 24)

@@ -3,6 +3,8 @@
 package shellproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"encoding/json"
 	"fmt"
 	"io"
@@ -38,9 +40,7 @@ func TestLinuxIdentityPTY(t *testing.T) {
 			report.AttachError = err.Error()
 		}
 		data, _ := json.Marshal(report)
-		if err := os.WriteFile(os.Getenv("LAZYCLASH_IDENTITY_TEST_REPORT"), data, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(os.Getenv("LAZYCLASH_IDENTITY_TEST_REPORT"), data, 0600))
 		return
 	}
 	for _, name := range []string{"bash", "zsh", "fish"} {
@@ -50,22 +50,14 @@ func TestLinuxIdentityPTY(t *testing.T) {
 				t.Skipf("%s not installed", name)
 			}
 			masterFD, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			master := os.NewFile(uintptr(masterFD), "identity PTY")
 			defer master.Close()
-			if err := unix.IoctlSetPointerInt(masterFD, unix.TIOCSPTLCK, 0); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, unix.IoctlSetPointerInt(masterFD, unix.TIOCSPTLCK, 0))
 			number, err := unix.IoctlGetInt(masterFD, unix.TIOCGPTN)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			slave, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", number), os.O_RDWR, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer slave.Close()
 			args := []string{"--noprofile", "--norc", "-i"}
 			if name == "zsh" {
@@ -81,9 +73,7 @@ func TestLinuxIdentityPTY(t *testing.T) {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 			root := t.TempDir()
 			cmd.Env = append(os.Environ(), "HOME="+root, "XDG_CONFIG_HOME="+filepath.Join(root, "config"), "XDG_CACHE_HOME="+filepath.Join(root, "cache"), "TERM=xterm-256color", "PS1=identity> ")
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, cmd.Start())
 			done := make(chan error, 1)
 			go func() { done <- cmd.Wait() }()
 			defer func() {
@@ -95,9 +85,7 @@ func TestLinuxIdentityPTY(t *testing.T) {
 			}()
 			go func() { _, _ = io.Copy(io.Discard, master) }()
 			executable, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			for _, substitution := range []bool{false, true} {
 				reportPath := filepath.Join(root, fmt.Sprintf("report-%v.json", substitution))
 				quote := func(s string) string {

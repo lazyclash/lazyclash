@@ -73,7 +73,7 @@ func TestTerminalProxyPortsShortcutPreservesDraftAndReturnFocus(t *testing.T) {
 			if method == "keyboard" {
 				m, _ = update(m, special(tea.KeyEnter))
 			} else {
-				m, _ = click(m, findTarget(t, m, "terminal.ports"))
+				m, _ = clickTarget(t, m, "terminal.ports")
 			}
 			if m.network.Kind != "proxy" || m.network.Focus != "ports.mixed" || !hasAction(m.targets, "ports.mixed") || !m.ctrlCHasDraft() {
 				t.Fatal("jump missed the existing port editor or lost the suspended terminal draft")
@@ -82,7 +82,7 @@ func TestTerminalProxyPortsShortcutPreservesDraftAndReturnFocus(t *testing.T) {
 			if method == "keyboard" {
 				m, _ = update(m, special(tea.KeyEscape))
 			} else {
-				m, _ = click(m, findTarget(t, m, "ports.cancel"))
+				m, _ = clickTarget(t, m, "ports.cancel")
 			}
 			if m.network.Kind != "terminal" || m.network.Focus != "terminal.ports" ||
 				!m.network.Terminal.DefaultEnabled ||
@@ -129,7 +129,7 @@ func TestTerminalProxyPortStagesAndSavesWithPreferencesOnce(t *testing.T) {
 	}
 	m.network.Mixed.SetValue("18080")
 	m.layout()
-	m, _ = click(m, findTarget(t, m, "ports.save"))
+	m, _ = clickTarget(t, m, "ports.save")
 	if writes != 0 || m.busy || m.network.Terminal.MixedPort != 18080 || !b.snapshot.TerminalDefault || b.snapshot.TerminalBypass.Custom != "old.test" ||
 		m.network.Kind != "terminal" || m.network.Current.MixedPort != 7897 || !m.ctrlCHasDraft() || !hasAction(m.targets, "ports.save") {
 		t.Fatal("port save also applied preferences or failed to resume the editor")
@@ -153,8 +153,7 @@ func TestTerminalPortEditsRespectOtherListenersAndParentCancel(t *testing.T) {
 	defer m.stopRuntime()
 	m, _ = update(m, special(tea.KeyEnter))
 	m.network.Mixed.SetValue("")
-	m, _ = update(m, tea.PasteMsg{Content: "19080"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("19080"), special(tea.KeyEnter))
 	if m.network.Kind != "proxy" || m.network.Mixed.Err == nil || hasAction(m.targets, "ports.save") {
 		t.Fatal("hidden HTTP port was not checked for conflicts")
 	}
@@ -366,7 +365,7 @@ func TestTerminalActivationShowsAndCopiesThePendingShellCommand(t *testing.T) {
 		if !m.network.Open || m.network.Focus != "terminal.copyActivation" {
 			t.Fatal("keyboard could not reopen the activation command")
 		}
-		m, _ = click(m, findTarget(t, m, "ports.cancel"))
+		m, _ = clickTarget(t, m, "ports.cancel")
 		if m.network.Open || m.focus != "network.terminalDetails" {
 			t.Fatal("clicking Close did not return to the command")
 		}
@@ -400,7 +399,7 @@ func TestTerminalSettingsCopyPendingCommandBesideDraft(t *testing.T) {
 		m.snapshot.TerminalProxy = shellproxy.Status{State: "pending", Shell: "bash", Pending: true, ActivationCommand: command}
 		m.activateNetwork("terminal.default")
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
-		back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+		back := shiftTab()
 		m, _ = update(m, back)
 		if m.network.Focus != copyID {
 			t.Fatalf("%d columns: Shift+Tab from the port focused %s", width, m.network.Focus)
@@ -416,7 +415,7 @@ func TestTerminalSettingsCopyPendingCommandBesideDraft(t *testing.T) {
 		}
 		var cmd tea.Cmd
 		if width == 120 {
-			m, cmd = click(m, findTarget(t, m, copyID))
+			m, cmd = clickTarget(t, m, copyID)
 		} else {
 			m, _ = update(m, back)
 			m, cmd = update(m, special(tea.KeyEnter))

@@ -25,7 +25,7 @@ func TestWideningWindowDoesNotDropPairedCardsAtSidebarBreakpoint(t *testing.T) {
 					cards := overviewFrame(o).Page(g.Width).Cards
 					paired = cards[0].Y == cards[1].Y
 				} else {
-					body, _ := o.settingsView().Content(g.Width)
+					body, _ := bodyText(o.settingsView().Layout(g.Width).Block)
 					paired = strings.Contains(strings.Split(ansi.Strip(body), "\n")[1], o.Locale.T("settings.mihomo"))
 				}
 				if pairedBefore && !paired {
@@ -91,8 +91,7 @@ func TestCoreStateRemainsVisibleWhenHintsAreHidden(t *testing.T) {
 							if strings.Contains(head, full) {
 								t.Fatalf("wide header repeats the sidebar core state: %q", head)
 							}
-							assertCanvas(t, m.screen, width, 24)
-							assertRegions(t, m.targets, width, 24)
+							assertScreen(t, m, width, 24)
 							continue
 						}
 						if plain && width < 40 && compact != state.compact {
@@ -103,8 +102,7 @@ func TestCoreStateRemainsVisibleWhenHintsAreHidden(t *testing.T) {
 								t.Fatalf("%s %s %d plain=%v hides core %s in the title: %q", language, page, width, plain, state.service, head)
 							}
 						}
-						assertCanvas(t, m.screen, width, 24)
-						assertRegions(t, m.targets, width, 24)
+						assertScreen(t, m, width, 24)
 					}
 				}
 			}

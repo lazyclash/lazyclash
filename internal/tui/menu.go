@@ -93,8 +93,7 @@ func (m *Model) reconcileMenu() {
 			m.profileReplacementSelect().Sync(&m.menu)
 		}
 	case m.menu.IsOpen() && m.ownsIncrementalMenu():
-		value, _ := m.profileDialogs.customization.incrementalChoice(m.menu.Anchor().ID)
-		if m.form != customizationForm || value == nil || m.busy || m.quitting {
+		if m.form != customizationForm || m.busy || m.quitting || !m.profileDialogs.customization.HasChoice(m.menu.Anchor().ID) {
 			m.dismissMenu()
 		}
 	case m.ownsLogMenu():

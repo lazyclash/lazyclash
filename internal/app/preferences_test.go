@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestPreferencesPersistSafeSettingsAndKeepCredentialsSessionOnly(t *testing.T) {
@@ -29,27 +30,19 @@ func TestPreferencesPersistSafeSettingsAndKeepCredentialsSessionOnly(t *testing.
 		}
 	}
 	assertMissing(t, filepath.Join(a.SettingsDir, "settings.json"))
-	if err := a.SaveNetworkPreferences(t.Context(), download.Config{Method: download.MethodDirect, Prefix: "https://private-token.example/access"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveNetworkPreferences(t.Context(), download.Config{Method: download.MethodDirect, Prefix: "https://private-token.example/access"}))
 	if strings.Contains(string(read(t, filepath.Join(a.SettingsDir, "settings.json"))), "private-token") {
 		t.Fatal("inactive connection setting leaked into preferences")
 	}
 	good := download.Config{Method: download.MethodAccelerated, Prefix: "https://mirror.example/proxy/"}
-	if err := a.SaveNetworkPreferences(t.Context(), good); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetGuideDismissed(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveNetworkPreferences(t.Context(), good))
+	testutil.NoError(t, a.SetGuideDismissed(t.Context(), true))
 	info, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json"))
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("permissions=%v err=%v", info, err)
 	}
 	other, err := New(a.Home, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	loaded, err := other.ReadPreferences(t.Context())
 	if err != nil || loaded.Network != good || !loaded.GuideDismissed {
 		t.Fatalf("loaded=%+v err=%v", loaded, err)
@@ -65,9 +58,7 @@ func TestSavingDownloadRouteRemembersOnlySelectedAddress(t *testing.T) {
 		{Method: download.MethodAccelerated, Prefix: prefix, ProxyURL: "http://stale.example"},
 		{Method: download.MethodDirect, Prefix: "discarded", ProxyURL: "discarded"},
 	} {
-		if err := a.SaveNetworkPreferences(t.Context(), cfg); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SaveNetworkPreferences(t.Context(), cfg))
 	}
 	path := filepath.Join(a.SettingsDir, "settings.json")
 	before := string(read(t, path))
@@ -79,9 +70,7 @@ func TestSavingDownloadRouteRemembersOnlySelectedAddress(t *testing.T) {
 		t.Fatalf("failed save exposed credentials or changed settings: %v", err)
 	}
 	reopened, err := New(a.Home, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	saved, err := reopened.ReadPreferences(t.Context())
 	want := download.Config{Method: download.MethodDirect, Prefix: prefix, ProxyURL: proxy}
 	if err != nil || saved.Network != want {
@@ -100,9 +89,7 @@ func TestThemePreferenceDefaultsAndPersists(t *testing.T) {
 		}
 	}
 	for _, theme := range []string{prefs.ThemeLight, prefs.ThemeDark, prefs.ThemeAuto} {
-		if err := a.SaveThemePreference(t.Context(), theme); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SaveThemePreference(t.Context(), theme))
 		saved, err := a.ReadPreferences(t.Context())
 		if err != nil || saved.Theme != theme || saved.Language != "zh-Hans" {
 			t.Fatalf("saved %s: prefs=%+v err=%v", theme, saved, err)
@@ -127,9 +114,7 @@ func TestIconStylePreferenceDefaultsAndPersists(t *testing.T) {
 		}
 	}
 	for _, style := range []string{prefs.IconsNerd, prefs.IconsBasic} {
-		if err := a.SaveIconStylePreference(t.Context(), style); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SaveIconStylePreference(t.Context(), style))
 		saved, err := a.ReadPreferences(t.Context())
 		if err != nil || saved.IconStyle != style || saved.Language != "zh-Hans" {
 			t.Fatalf("saved %s: prefs=%+v err=%v", style, saved, err)
@@ -154,9 +139,7 @@ func TestStartPagePreferenceDefaultsAndPersists(t *testing.T) {
 		}
 	}
 	for _, page := range []string{"overview", "proxies", "profiles", "connections", "rules", "logs", "settings"} {
-		if err := a.SaveStartPagePreference(t.Context(), page); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SaveStartPagePreference(t.Context(), page))
 		saved, err := a.ReadPreferences(t.Context())
 		if err != nil || saved.StartPage != page || saved.Language != "zh-Hans" {
 			t.Fatalf("saved %s: prefs=%+v err=%v", page, saved, err)
@@ -168,9 +151,7 @@ func TestStartPagePreferenceDefaultsAndPersists(t *testing.T) {
 			t.Fatalf("invalid start page %q was saved", invalid)
 		}
 	}
-	if err := a.SaveLanguagePreference(t.Context(), "en"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveLanguagePreference(t.Context(), "en"))
 	saved, err := a.ReadPreferences(t.Context())
 	if err != nil || saved.StartPage != "settings" || saved.Language != "en" {
 		t.Fatalf("language change lost startup page: prefs=%+v err=%v", saved, err)
@@ -183,12 +164,8 @@ func TestSuccessfulFirstRunSurvivesStopAndLaterSessions(t *testing.T) {
 	if err != nil || !snapshot.ConfigReady || snapshot.HasRun {
 		t.Fatalf("before=%+v err=%v", snapshot, err)
 	}
-	if err := a.Control(t.Context(), "start"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Control(t.Context(), "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(t.Context(), "start"))
+	testutil.NoError(t, a.Control(t.Context(), "stop"))
 	snapshot, err = a.Snapshot(t.Context())
 	if err != nil || !snapshot.HasRun || snapshot.Service.Active {
 		t.Fatalf("after stop=%+v err=%v", snapshot, err)
@@ -201,11 +178,8 @@ func TestSuccessfulFirstRunSurvivesStopAndLaterSessions(t *testing.T) {
 
 func TestFirstImportedProfileIsPrivateValidatedAndSelected(t *testing.T) {
 	a, _ := installedApp(t)
-	source := filepath.Join(t.TempDir(), "import.yaml")
-	write(t, source, []byte("proxies: []\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "imported", source); err != nil {
-		t.Fatal(err)
-	}
+	source := fixtureFile(t, "import.yaml", []byte("proxies: []\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "imported", source))
 	write(t, source, []byte("proxies: private-token-scalar\n"))
 	if err := addTestSubscription(t.Context(), a, "bad-structure", source); err == nil || strings.Contains(err.Error(), "private-token") {
 		t.Fatalf("invalid Mihomo structure accepted or echoed: %v", err)
@@ -227,9 +201,7 @@ func TestFirstImportedProfileIsPrivateValidatedAndSelected(t *testing.T) {
 func TestInvalidPreferencesArePreserved(t *testing.T) {
 	a, _ := testApp(t)
 	path := filepath.Join(a.SettingsDir, "settings.json")
-	if err := os.MkdirAll(a.Home, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(a.Home, 0700))
 	write(t, path, []byte("user edited not JSON"))
 	if err := a.SetGuideDismissed(t.Context(), true); err == nil {
 		t.Fatal("invalid existing preferences overwritten")
@@ -250,9 +222,7 @@ func TestObservedOwnedRunningEngineKeepsHistoryAfterAnIntentionalStop(t *testing
 	if err != nil || !snapshot.Service.Active || !snapshot.HasRun {
 		t.Fatalf("observed running engine=%+v err=%v", snapshot, err)
 	}
-	if err := a.Control(t.Context(), "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(t.Context(), "stop"))
 	snapshot, err = a.Snapshot(t.Context())
 	if err != nil || snapshot.Service.Active || !snapshot.HasRun {
 		t.Fatalf("history disappeared after stop: %+v err=%v", snapshot, err)

@@ -1,6 +1,8 @@
 package sysproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bufio"
 	"bytes"
 	"context"
@@ -67,12 +69,8 @@ func TestPlasmaConfigDirs(t *testing.T) {
 			t.Fatalf("accepted substituted search path %q", value)
 		}
 	}
-	if err := os.MkdirAll(defaults, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(defaults, "kioslaverc"), []byte("[Proxy Settings]\nProxyType=1\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(defaults, 0700))
+	testutil.NoError(t, os.WriteFile(filepath.Join(defaults, "kioslaverc"), []byte("[Proxy Settings]\nProxyType=1\n"), 0600))
 	if plasmaConfigDirs(home, "/etc/xdg") || !plasmaConfigDirs(home, defaults+":/etc/xdg") {
 		t.Fatal("a shell could omit Plasma's actual default proxy layer")
 	}
@@ -99,18 +97,14 @@ func TestPlasmaKConfigTransaction(t *testing.T) {
 	global := []byte("[Proxy Settings]\nhttpProxy=http://old.invalid 3128\n")
 	write := func(path string, value []byte) {
 		t.Helper()
-		if err := os.WriteFile(path, value, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(path, value, 0600))
 	}
 	write(local, initial)
 	write(system, global)
 	inspect := func() snapshot {
 		t.Helper()
 		observed, err := invokeKConfig(t.Context(), version, env, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return observed
 	}
 	old := inspect()
@@ -136,16 +130,10 @@ lock.unlock()
 	locker := exec.CommandContext(t.Context(), "/usr/bin/python3", "-I", "-c", holdLock, version, local+".lock")
 	locker.Env = env
 	in, err := locker.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	out, err := locker.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := locker.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, locker.Start())
 	defer in.Close()
 	scan := bufio.NewScanner(out)
 	if !scan.Scan() || scan.Text() != "locked" {
@@ -157,9 +145,7 @@ lock.unlock()
 	if _, err := in.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := locker.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, locker.Wait())
 	if !reflect.DeepEqual(old, inspect()) {
 		t.Fatal("native lock contention changed the desktop")
 	}
@@ -170,9 +156,7 @@ lock.unlock()
 		t.Fatal("KConfig readback differed from the staged transaction")
 	}
 	appliedFile, err := os.Stat(local)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err := invokeKConfig(t.Context(), version, env, &change{old, target}); !errors.Is(err, errChanged) {
 		t.Fatalf("accepted obsolete snapshot: %v", err)
 	}
@@ -199,9 +183,7 @@ lock.unlock()
 		t.Fatalf("accepted a user proxy in an escaped group: %v", err)
 	}
 	write(local, initial)
-	if err := os.Link(local, filepath.Join(home, "linked-kioslaverc")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Link(local, filepath.Join(home, "linked-kioslaverc")))
 	if _, err := invokeKConfig(t.Context(), version, env, nil); !errors.Is(err, errUnavailable) {
 		t.Fatalf("accepted a linked configuration file: %v", err)
 	}
@@ -238,14 +220,10 @@ sys.addaudithook(editor)
 			env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + home, "XDG_CONFIG_DIRS=" + defaults, "PATH=/usr/bin:/bin"}
 			path := filepath.Join(home, "kioslaverc")
 			if which != "unlink" {
-				if err := os.WriteFile(path, []byte("[Proxy Settings]\nProxyType=0\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(path, []byte("[Proxy Settings]\nProxyType=0\n"), 0600))
 			}
 			old, err := invokeKConfig(t.Context(), version, env, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			target := plasmaTarget(&journal{Original: old, Bypass: []string{"localhost"}}, 18133)
 			var c *change
 			at := len(plasmaKeys)
@@ -307,32 +285,22 @@ func TestPlasmaFileRestoration(t *testing.T) {
 			file := filepath.Join(home, "kioslaverc")
 			env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + home, "XDG_CONFIG_DIRS=" + t.TempDir(), "PATH=/usr/bin:/bin"}
 			if tc.exists {
-				if err := os.WriteFile(file, []byte(tc.initial), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(file, []byte(tc.initial), 0600))
 			}
 			m := manager{dir: t.TempDir(), desktopSettings: desktopSettings{database: "kioslaverc", canTakeOver: plasmaCanTakeOver,
 				target: plasmaTarget, access: func(ctx context.Context, c *change) (snapshot, error) {
 					return invokeKConfig(ctx, version, env, c)
 				}}}
-			if err := m.update(t.Context(), "fixture", 18327, []string{"localhost"}, false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(t.Context(), "fixture", 18327, []string{"localhost"}, false))
 			raw, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if tc.reformat || tc.appendText != "" {
 				if tc.reformat {
 					raw = bytes.Replace(raw, []byte("ProxyType=1"), []byte("ProxyType =1"), 1)
 				}
-				if err := os.WriteFile(file, append(raw, tc.appendText...), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(file, append(raw, tc.appendText...), 0600))
 			}
-			if err := m.update(t.Context(), "fixture", 0, nil, false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(t.Context(), "fixture", 0, nil, false))
 			raw, err = os.ReadFile(file)
 			if tc.remove && errors.Is(err, os.ErrNotExist) {
 				return

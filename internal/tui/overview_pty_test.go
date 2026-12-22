@@ -1,8 +1,9 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -26,10 +27,7 @@ import (
 // TestOverviewPTYFixture runs the real TUI with isolated in-memory observations.
 // It does not read managed data, contact a core or change system services.
 func TestOverviewPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_OVERVIEW_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Overview PTY report path required")
-	}
+	report := ptyReportPath(t, "OVERVIEW")
 	scenario := os.Getenv("LAZYCLASH_OVERVIEW_PTY_SCENARIO")
 	if scenario == "" {
 		scenario = "running"
@@ -40,14 +38,9 @@ func TestOverviewPTYFixture(t *testing.T) {
 		b.websiteHome = filepath.Join(filepath.Dir(report), "settings")
 		websites = prefs.WebsiteList{Home: b.websiteHome, SettingsDir: b.websiteHome}
 	}
-	language := os.Getenv("LAZYCLASH_OVERVIEW_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, websites, language); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(map[string]int64{
+	language := ptyLanguage("OVERVIEW")
+	testutil.NoError(t, Run(context.Background(), b, websites, language))
+	writePTYReport(t, report, map[string]int64{
 		"service_changes": b.controls.Load(), "modes": b.modes.Load(), "reapplications": b.reapplications.Load(),
 		"selections": b.selections.Load(), "runtime_queries": b.runtimeQueries.Load(),
 		"ip_lookups":     b.ipLookups.Load(),
@@ -56,12 +49,6 @@ func TestOverviewPTYFixture(t *testing.T) {
 		"tun_changes":    b.tunChanges.Load(), "terminal_changes": b.terminalChanges.Load(),
 		"settings_reads": b.settingsReads.Load(), "settings_writes": b.settingsWrites.Load(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 type overviewPTYBackend struct {

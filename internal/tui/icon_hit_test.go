@@ -59,7 +59,7 @@ func TestNerdClearIconOwnsBothCells(t *testing.T) {
 			defer m.providers.Stop()
 			m.iconOverride = prefs.IconsNerd
 			for _, dx := range []int{1, 0} {
-				m, _ = update(m, tea.PasteMsg{Content: "7"})
+				m, _ = update(m, paste("7"))
 				p := nerdIconPoint(t, &m, tc.id, widget.IconClear)
 				hit := findTarget(t, m, tc.id)
 				if hit.X != p.X || hit.W != 2 {

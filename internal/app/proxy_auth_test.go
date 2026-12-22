@@ -3,13 +3,14 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"gopkg.in/yaml.v3"
+
+	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
@@ -18,26 +19,15 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 	ports := availableSettings(t)
 	ports.AllowLAN = true
 	plan, err := a.PrepareRuntimeSettings(ctx, ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(t.TempDir(), "local.yaml")
-	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: ['source:inherited-fixture']\nskip-auth-prefixes: ['0.0.0.0/0']\n"))
-	if err := addTestSubscription(ctx, a, "source", source); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(ctx, "source"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
+	source := fixtureFile(t, "local.yaml", []byte("rules: ['MATCH,DIRECT']\nauthentication: ['source:inherited-fixture']\nskip-auth-prefixes: ['0.0.0.0/0']\n"))
+	testutil.NoError(t, addTestSubscription(ctx, a, "source", source))
+	testutil.NoError(t, a.Apply(ctx, "source"))
 	editor := func() ProxyAuthSettings {
 		t.Helper()
 		open, err := a.GetProxyAuth(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return open
 	}
 	seedDeployedAccess(t, a, []string{"source:inherited-fixture"}, mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs, SkipAuthPrefixes: "0.0.0.0/0"})
@@ -55,9 +45,7 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 	assertPublic := func(value any) {
 		t.Helper()
 		raw, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		out := string(raw) + fmt.Sprintf("%+v %#v", value, value)
 		for _, password := range []string{"inherited-fixture", secondPassword} {
 			if strings.Contains(out, password) {
@@ -68,9 +56,7 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 	assertPublic(current)
 	assertPublic(plan)
 	result, err := a.ApplyRuntimeSettings(ctx, plan)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	assertPublic(result)
 	snap, err := a.Snapshot(ctx)
 	if err != nil || snap.RuntimeSettings.ProxyUserCount != 2 {
@@ -105,40 +91,24 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 	saved := []string{"renamed:inherited-fixture", "second:" + secondPassword}
 	verify(saved)
 	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: ['updated:discarded']\nskip-auth-prefixes: ['0.0.0.0/0']\n"))
-	if err := a.Refresh(ctx, "source"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(ctx, "source"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(ctx, "source"))
+	testutil.NoError(t, a.Apply(ctx, "source"))
 	verify(saved)
 	ports.AllowLAN = false
 	plan, err = a.PrepareRuntimeSettings(ctx, ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
 	verify(saved)
 	plan, err = a.PrepareProxyAuth(ctx, editor(), nil)
 	if err != nil || !plan.Changed || plan.Proposed.ProxyUserCount != 0 {
 		t.Fatal("cannot review removal of all proxy users", err)
 	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	applyFixtureSettings(t, ctx, a, plan)
 	ports.AllowLAN = true
 	plan, err = a.PrepareRuntimeSettings(ctx, ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(ctx, "source"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
+	testutil.NoError(t, a.Apply(ctx, "source"))
 	verify(nil)
 	if !slices.Equal(editor().Usernames, []string{}) {
 		t.Fatal("source repopulated the explicitly empty account list")

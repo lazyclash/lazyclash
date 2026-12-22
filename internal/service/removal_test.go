@@ -1,6 +1,8 @@
 package service
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -15,28 +17,18 @@ func TestRemovalPreservesReplacedOrRestartingUnit(t *testing.T) {
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			content, err := s.content("/mihomo", "/config", "/data")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 			registration, err := s.Registration()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var disabled, changed bool
 			replace := func(at string) {
 				if changed || stage != at {
 					return
 				}
 				// Same contents, different registration.
-				if err := os.WriteFile(path+".new", []byte(content), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Rename(path+".new", path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(path+".new", []byte(content), 0600))
+				testutil.NoError(t, os.Rename(path+".new", path))
 				changed = true
 			}
 			s.run = func(_ context.Context, cmd string, args ...string) ([]byte, error) {
@@ -111,9 +103,7 @@ func TestVerifyRemovedRequiresInactiveUnregisteredService(t *testing.T) {
 					t.Fatalf("unexpected manager action: %s %v", cmd, args)
 				}
 				if tc.name == "new unit" {
-					if err := os.WriteFile(filepath.Join(s.UnitDir, s.Name+".service"), []byte("replacement"), 0600); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.WriteFile(filepath.Join(s.UnitDir, s.Name+".service"), []byte("replacement"), 0600))
 				}
 				if tc.name == "manager unavailable" {
 					return []byte(tc.response), errors.New("manager unavailable")

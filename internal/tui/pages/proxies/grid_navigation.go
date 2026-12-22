@@ -149,3 +149,35 @@ func (l BodyLayout) verticalTarget(id, key string) layout.Region {
 	}
 	return groups[0].heading
 }
+
+// NearestTarget restores the closest remaining list entry when a saved
+// group disappeared. Without a bookmark it selects the first heading.
+func (m *Frame) NearestTarget(previous string) layout.Region {
+	index := 0
+	_, _ = fmt.Sscanf(previous, "group.%d", &index)
+	index = max(0, index)
+	body := m.LayoutBody(m.BodyWidth)
+	var last layout.Region
+	for i := range body.Parts {
+		part := &body.Parts[i]
+		if n := len(part.Members); n > 0 {
+			last = body.Grid.memberTarget(part, min(index, n-1))
+			if index < n {
+				return last
+			}
+			index -= n
+			continue
+		}
+		for _, hit := range part.Block.Targets {
+			if strings.HasPrefix(hit.ID, "group.") {
+				hit.Y += part.Y
+				last = hit
+				if index == 0 {
+					return last
+				}
+				index--
+			}
+		}
+	}
+	return last
+}

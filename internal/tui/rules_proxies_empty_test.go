@@ -73,8 +73,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 							t.Fatalf("rule retry is on a separate row at %v: %q", size, row)
 						}
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				})
 			}
 		}
@@ -133,7 +132,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						want = "proxies.empty_group"
 					}
 					g := dashboardGeometry(m.dashboardOptions())
-					body, hits := m.proxyFrame().Body(g.Width)
+					body, hits := bodyText(m.proxyBlock(g.Width))
 					plain := ansi.Strip(body)
 					if !strings.Contains(plain, m.tr(want)) {
 						t.Fatalf("wrong empty-state category: %s", plain)
@@ -158,8 +157,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						t.Fatal("rendering an empty state selected a proxy")
 					}
 					m.layout()
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				})
 			}
 		}
@@ -228,9 +226,7 @@ func TestProxyReadFailureRetryRecoversTheDirectory(t *testing.T) {
 						break
 					}
 				}
-				if m.focus != "proxies.retry" {
-					t.Fatal("Tab did not reach retry")
-				}
+				assertFocus(t, m, "proxies.retry")
 				m, cmd = update(m, special(tea.KeyEnter))
 			}
 			if !m.busy || hasAction(m.targets, "proxies.retry") {
@@ -291,10 +287,9 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 				} else {
 					setProxyTestGroup(&m, "")
 				}
-				m, _ = update(m, key("/"))
-				m, _ = update(m, tea.PasteMsg{Content: "unmatched query"})
+				m, _ = update(m, key("/"), paste("unmatched query"))
 				g := dashboardGeometry(m.dashboardOptions())
-				body, hits := m.proxyFrame().Body(g.Width)
+				body, hits := bodyText(m.proxyBlock(g.Width))
 				if hasAction(hits, "proxies.empty.clear") {
 					t.Fatalf("no-match %s presented a second clear action: %+v", view, hits)
 				}

@@ -128,7 +128,7 @@ func TestConnectionsArchiveTabsSearchAndKeyboardPreserveQuery(t *testing.T) {
 	if len(m.filteredConnections()) != 0 {
 		t.Fatal("active search unexpectedly matched an archived connection")
 	}
-	m, _ = click(m, findTarget(t, m, "conn.closed"))
+	m, _ = clickTarget(t, m, "conn.closed")
 	if !m.connections.ClosedView || len(m.filteredConnections()) != 1 || m.filteredConnections().At(0).ID != first.ID || m.connections.Search.Value() != "ONE.EXAMPLE.INVALID" {
 		t.Fatal("closed tab did not search archived metadata while retaining the query")
 	}
@@ -152,7 +152,7 @@ func TestConnectionsArchiveDetailAlwaysReadonlyWhenIDReappears(t *testing.T) {
 	m.connectionActivate("conn.closed")
 	m.layout()
 	rowKey := m.connections.RowKey(first)
-	m, _ = click(m, findTarget(t, m, "connection."+rowKey))
+	m, _ = clickTarget(t, m, "connection."+rowKey)
 	if !m.connections.DetailHistorical || m.detailActive() || hasAction(m.targets, "conn.close") {
 		t.Fatal("historical details exposed a live close action")
 	}
@@ -239,13 +239,12 @@ func TestConnectionsPausedInspectorOpensLatestMatchingLifetime(t *testing.T) {
 	if status, _ := m.connectionView().Status(); !strings.Contains(status, frozenAt.Local().Format("15:04:05")) || m.filteredConnections().At(0).Download != frozen.Download {
 		t.Fatal("the list did not retain its frozen timestamp and traffic")
 	}
-	m, _ = click(m, findTarget(t, m, "connection."+frozen.ID))
+	m, _ = clickTarget(t, m, "connection."+frozen.ID)
 	if m.focus != "conn.back" || !m.canCloseDetail() || m.connections.Detail.Download != current.Download ||
 		!strings.Contains(ansi.Strip(m.screen), m.tr("connections.live")+" · "+m.tr("connections.active")) {
 		t.Fatalf("inspector opened with stale counters or state:\n%s", ansi.Strip(m.screen))
 	}
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyTab))
 	if m.focus != "conn.close" || !strings.Contains(ansi.Strip(m.screen), m.tr("connections.live")+" · two.example.invalid:443") {
 		t.Fatalf("closing a scrolled detail lost its live target:\n%s", ansi.Strip(m.screen))
 	}
@@ -254,7 +253,7 @@ func TestConnectionsPausedInspectorOpensLatestMatchingLifetime(t *testing.T) {
 	replacement.Start = current.Start.Add(time.Second)
 	replacement.Download = 1
 	archiveObserve(&m, []controller.Connection{replacement}, at.Add(time.Second))
-	m, _ = click(m, findTarget(t, m, "connection."+frozen.ID))
+	m, _ = clickTarget(t, m, "connection."+frozen.ID)
 	if !m.connections.DetailHistorical || m.connections.Detail.Download != current.Download ||
 		m.canCloseDetail() || hasAction(m.targets, "conn.close") || !strings.Contains(ansi.Strip(m.screen), m.tr("connections.archived")) {
 		t.Fatalf("inspector failed to resolve the paused lifetime to its last observation:\n%s", ansi.Strip(m.screen))
@@ -300,8 +299,7 @@ func TestConnectionsArchiveTabsLayoutAndSelectionAcrossSizes(t *testing.T) {
 			m.connectionActivate("conn.closed")
 			for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {40, 16}, {20, 7}, {5, 2}, {160, 45}} {
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 				if m.connections.Selected != m.connections.RowKey(first) {
 					t.Fatalf("resize %v replaced the selected archived lifetime: %q", size, m.connections.Selected)
 				}
@@ -344,8 +342,7 @@ func TestConnectionsArchiveTabCountsIgnoreQueryAndRepresentUnavailableLiveData(t
 
 func TestConnectionsArchiveViewShortcutRemainsTextInsideSearch(t *testing.T) {
 	m, _ := archiveFixture(t, &fakeBackend{})
-	m, _ = update(m, key("/"))
-	m, _ = update(m, key("v"))
+	m, _ = update(m, key("/"), key("v"))
 	if m.connections.ClosedView || !m.connections.Editing || m.connections.Search.Value() != "v" {
 		t.Fatal("view shortcut intercepted ordinary search text")
 	}
@@ -386,7 +383,7 @@ func TestConnectionsClearHistoryIgnoresFilterAndClearsPausedCopy(t *testing.T) {
 		t.Fatalf("clear action omitted hidden records or scope:\n%s", ansi.Strip(m.screen))
 	}
 	totals := m.connectionTotals(false)
-	m, cmd := click(m, findTarget(t, m, "conn.clear-history"))
+	m, cmd := clickTarget(t, m, "conn.clear-history")
 	if cmd != nil || m.busy || m.connections.Confirming || m.focus != "conn.closed" {
 		t.Fatal("clearing history should complete locally and return focus to the closed tab")
 	}

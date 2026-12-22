@@ -42,7 +42,7 @@ func TestLightThemeDangerHoverKeepsCancelFocused(t *testing.T) {
 			}})
 			m.theme, m.colorProfile, m.noColor = prefs.ThemeLight, profile, profile == colorprofile.ASCII
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
-			m, _ = click(m, findTarget(t, m, "conn.close-all"))
+			m, _ = clickTarget(t, m, "conn.close-all")
 			button := findTarget(t, m, "conn.confirm")
 			idle := themeViewCells(m)
 			m, _ = update(m, tea.MouseMotionMsg{X: button.X + 2, Y: button.Y})

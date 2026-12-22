@@ -10,17 +10,15 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestListenerEditPublishesOnlyTheValidatedGeoFilesAndRollsBackTogether(t *testing.T) {
 	for _, confirm := range []bool{true, false} {
 		t.Run(fmt.Sprintf("ports-confirmed-%v", confirm), func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, _, data := a.paths()
 			live := filepath.Join(data, "GeoSite.dat")
 			original := geotest.GeoSite()
@@ -71,12 +69,9 @@ func TestListenerEditPublishesOnlyTheValidatedGeoFilesAndRollsBackTogether(t *te
 }
 
 func TestListenerEditRequestsNewReviewWhenGeoRepairRequiresRestart(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	proposed := manifestSettings(m)
 	proposed.MixedPort = availableSettings(t).MixedPort
 	plan, err := a.PrepareRuntimeSettings(t.Context(), proposed)

@@ -1,6 +1,8 @@
 package shellproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	_ "embed"
 	"encoding/json"
 	"os"
@@ -73,13 +75,9 @@ func TestManualAuthenticatedCommandPTY(t *testing.T) {
 			}
 			dir := t.TempDir()
 			script := filepath.Join(dir, "exercise."+shell)
-			if err := os.WriteFile(script, []byte(program.String()), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(script, []byte(program.String()), 0600))
 			entries, err := json.Marshal(append(invalid, "http://"+authority+"17891", "http://"+authority+"17892"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			args = append([]string{"-c", manualAuthPTYDriver, string(entries)}, args...)
 			cmd := exec.Command(python, append(args, script)...)
 			cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "TERM=xterm", "HTTP_PROXY=corporate"}

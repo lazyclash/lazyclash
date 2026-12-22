@@ -177,9 +177,7 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 				slices.Reverse(backend.snapshot.Profiles)
 				m.adoptSnapshot(backend.snapshot)
 				m.layout()
-				if m.focus != "profile.1" {
-					t.Fatalf("focus switched profile identities after the reorder: %q", m.focus)
-				}
+				assertFocus(t, m, "profile.1")
 			}
 			m, cmd = update(m, tea.MouseReleaseMsg(point))
 			if m.profilesUI.Drag.Active() {

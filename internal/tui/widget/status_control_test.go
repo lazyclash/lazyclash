@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -27,21 +28,17 @@ func TestStatusControlUsesLocalizedFacesAndTerminalCells(t *testing.T) {
 			t.Fatalf("status face: %q %s, want %q %s", label, ink, tc.label, tc.color)
 		}
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
-			o := SwitchOptions{Surface: theme.Panel, Plain: profile == colorprofile.ASCII}
 			for _, focused := range []bool{false, true} {
-				o.Focused = focused
-				view := theme.Adapt(tc.control.View(o), profile, false)
+				o := ButtonOptions{Kind: ButtonText, Surface: theme.Panel, TextColor: ink, Plain: profile == colorprofile.ASCII, Focused: focused, Disabled: !tc.control.Toggle.Enabled()}
+				view := theme.Adapt(Button(label, o), profile, false)
 				if !strings.Contains(ansi.Strip(view), tc.label) || ansi.StringWidth(view) != 4+ansi.StringWidth(tc.label) || strings.Contains(view, "\x1b[31mCore") {
 					t.Fatalf("profile=%v focus=%t: %q", profile, focused, view)
 				}
-				hasMarker := strings.Contains(ansi.Strip(view), "›")
-				if hasMarker != (focused && tc.control.Toggle.Enabled()) {
+				if strings.Contains(ansi.Strip(view), IconFocus) != (focused && tc.control.Toggle.Enabled()) {
 					t.Fatalf("unexpected focus: %q", view)
 				}
 				for _, width := range []int{1, 2, 4, 6, 9, 18, 32} {
-					sized := o
-					sized.Width = width
-					if painted := tc.control.View(sized); ansi.StringWidth(painted) != width || strings.ContainsAny(ansi.Strip(painted), "\r\t\n") {
+					if painted := layout.Pad(view, width); ansi.StringWidth(painted) != width || strings.ContainsAny(ansi.Strip(painted), "\r\t\n") {
 						t.Fatalf("%q exceeds %d terminal cells", painted, width)
 					}
 				}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
@@ -20,20 +21,21 @@ func openWorkspaceFooterFixture(t *testing.T, language string, width, height int
 	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: height})
 	m = profileMenuRightClick(t, m, "profile.0")
 	m, cmd := chooseProfileMenuItem(t, m, "customize")
-	return enterAggregatePreview(t, acceptCustomizationFixture(t, m, cmd))
+	m.finishCustomization(t, cmd)
+	return enterAggregatePreview(t, m)
 }
 
 func enterAggregatePreview(t *testing.T, m Model) Model {
 	t.Helper()
 	if m.profileDialogs.customization.Page.Name == "hub" && !m.customizationWide() {
-		m, _ = click(m, findTarget(t, m, customizationRailPreview))
+		m, _ = clickTarget(t, m, overrides.RailPreview)
 	}
 	return m
 }
 
 func TestWorkspaceFullConfigsAppearOnlyAfterByteLimit(t *testing.T) {
 	for _, tab := range []string{"source", "effective"} {
-		for _, limit := range []int{2_000, workspacePreviewByteLimit, workspacePreviewByteLimit + 1} {
+		for _, limit := range []int{2_000, document.PreviewLimit, document.PreviewLimit + 1} {
 			t.Run(fmt.Sprintf("%s/%d", tab, limit), func(t *testing.T) {
 				m := openWorkspaceFooterFixture(t, i18n.English, 100, 24)
 				c := &m.profileDialogs.customization
@@ -44,14 +46,14 @@ func TestWorkspaceFullConfigsAppearOnlyAfterByteLimit(t *testing.T) {
 					c.Draft.Source = data
 				} else {
 					c.Draft.Effective = data
-					c.inlineKey = ""
+					c.Inline.Stale = true
 				}
-				m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+tab))
-				full := limit > workspacePreviewByteLimit
-				if hasAction(m.targets, customOpenDocument) != full || m.profileDialogs.customization.inlineLimited != full {
+				m, _ = clickTarget(t, m, overrides.PreviewPrefix+tab)
+				full := limit > document.PreviewLimit
+				if hasAction(m.targets, overrides.OpenDocumentID) != full || m.profileDialogs.customization.Inline.Limited != full {
 					t.Fatal("buffer and button disagreed about whether the full config fits")
 				}
-				m, _ = click(m, findTarget(t, m, customDocument))
+				m, _ = clickTarget(t, m, overrides.DocumentID)
 				if hint := m.customizationHelp(); strings.Contains(hint, "Enter Expand view") != full || !strings.Contains(hint, "Scroll") {
 					t.Fatalf("the keyboard hint disagreed with the available actions: %q", hint)
 				}
@@ -64,7 +66,7 @@ func TestWorkspaceFullConfigsAppearOnlyAfterByteLimit(t *testing.T) {
 					}
 					m, _ = update(m, special(tea.KeyEscape))
 					if m.form != customizationForm || m.profileDialogs.customization.PreviewTab != tab ||
-						m.profileDialogs.customization.Page.Focus != customDocument {
+						m.profileDialogs.customization.Page.Focus != overrides.DocumentID {
 						t.Fatal("closing the full viewer did not restore the current preview")
 					}
 				} else if m.form != customizationForm || m.openWorkspaceDocument() != nil {
@@ -84,9 +86,9 @@ func TestWorkspaceDiagnosticsAreFullyBrowsableInline(t *testing.T) {
 		c.Draft.View.Notices[i] = mihomo.EditNotice{Path: "synthetic", Code: "fixture", Message: strings.Repeat("x", 3_200)}
 	}
 	c.Draft.View.Notices[40].Message = end
-	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diagnostics"))
-	m, _ = click(m, findTarget(t, m, customDocument))
-	if hasAction(m.targets, customOpenDocument) || m.profileDialogs.customization.inlineLimited || strings.Contains(m.customizationHelp(), "Enter") {
+	m, _ = clickTarget(t, m, overrides.PreviewPrefix+"diagnostics")
+	m, _ = clickTarget(t, m, overrides.DocumentID)
+	if hasAction(m.targets, overrides.OpenDocumentID) || m.profileDialogs.customization.Inline.Limited || strings.Contains(m.customizationHelp(), "Enter") {
 		t.Fatal("diagnostics should have only an uncapped inline viewer")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
@@ -103,20 +105,20 @@ func TestWorkspaceDiagnosticsAreFullyBrowsableInline(t *testing.T) {
 
 func TestWorkspaceFooterStacksWithoutPhantomFocusOnTinyWindows(t *testing.T) {
 	m := openWorkspaceFooterFixture(t, i18n.English, 80, 24)
-	m.profileDialogs.customization.fullDiff = true
-	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diff"))
+	m.profileDialogs.customization.FullDiff = true
+	m, _ = clickTarget(t, m, overrides.PreviewPrefix+"diff")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 16})
-	assertCustomizationReadingOrder(t, m, []string{customBack, customClose, customOpenDocument})
+	assertCustomizationReadingOrder(t, m, []string{overrides.BackID, overrides.CloseID, overrides.OpenDocumentID})
 	for range 20 {
 		m, _ = update(m, special(tea.KeyTab))
 		if id := m.profileDialogs.customization.Page.Focus; !hasAction(m.targets, id) {
 			t.Fatalf("Tab reached an unpainted action at 24×16: %q", id)
 		}
 	}
-	focusCustomizationByTab(t, &m, customOpenDocument)
+	focusCustomizationByTab(t, &m, overrides.OpenDocumentID)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 20, Height: 10})
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.form != customizationForm || hasAction(m.targets, customOpenDocument) {
+	if m.form != customizationForm || hasAction(m.targets, overrides.OpenDocumentID) {
 		t.Fatal("Enter invoked an invisible full-view action while the resize notice is showing")
 	}
 }
@@ -142,7 +144,7 @@ func TestWorkspaceEachReadonlyPaneClosesToSubscription(t *testing.T) {
 						b.saved.Documents.Groups = "remove: [Sample group]\n"
 					}
 					m, _ = update(m, tea.WindowSizeMsg{Width: screen.width, Height: screen.height})
-					m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+					m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 					wide := m.customizationWide()
 					if i == 0 {
 						m = enterAggregatePreview(t, m)
@@ -155,34 +157,34 @@ func TestWorkspaceEachReadonlyPaneClosesToSubscription(t *testing.T) {
 					if c := &m.profileDialogs.customization; c.Page.Name != pane {
 						t.Fatalf("fixture entered %q, want %q", c.Page.Name, pane)
 					}
-					close := findTarget(t, m, customClose)
+					close := findTarget(t, m, overrides.CloseID)
 					label := m.tr("customization.close")
 					row := strings.Split(ansi.Strip(m.View().Content), "\n")[close.Y]
 					if strings.Count(row, label) != 1 {
 						t.Fatalf("expected a single footer label %q: %q", label, row)
 					}
 					if wide {
-						for _, button := range m.customizationButtons() {
-							if button.id == customBack {
+						for _, button := range m.overrideView().Buttons() {
+							if button.ID == overrides.BackID {
 								t.Fatal("wide detail duplicated the rail navigation in the footer")
 							}
 						}
 					} else {
-						assertCustomizationReadingOrder(t, m, []string{customBack, customClose})
-						m, _ = click(m, findTarget(t, m, customBack))
+						assertCustomizationReadingOrder(t, m, []string{overrides.BackID, overrides.CloseID})
+						m, _ = clickTarget(t, m, overrides.BackID)
 						if c := m.profileDialogs.customization; m.form != customizationForm || c.Page.Name != "hub" {
 							t.Fatal("Back did not return to the workspace list")
 						}
-						row := customizationRailPreview
+						row := overrides.RailPreview
 						if i > 0 {
 							row = overrides.RowID(i)
 						}
-						m, _ = click(m, findTarget(t, m, row))
-						close = findTarget(t, m, customClose)
+						m, _ = clickTarget(t, m, row)
+						close = findTarget(t, m, overrides.CloseID)
 					}
 
 					if populated {
-						focusCustomizationByTab(t, &m, customClose)
+						focusCustomizationByTab(t, &m, overrides.CloseID)
 						m, _ = update(m, special(tea.KeyEnter))
 					} else {
 						m, _ = click(m, close)
@@ -198,30 +200,30 @@ func TestWorkspaceEachReadonlyPaneClosesToSubscription(t *testing.T) {
 
 func TestWorkspaceClosePreservesDraftGuardAndPreviewResize(t *testing.T) {
 	m := openWorkspaceFooterFixture(t, i18n.English, 132, 38)
-	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"source"))
-	focusCustomizationByTab(t, &m, customClose)
+	m, _ = clickTarget(t, m, overrides.PreviewPrefix+"source")
+	focusCustomizationByTab(t, &m, overrides.CloseID)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if c := m.profileDialogs.customization; c.Page.Name != "preview" || c.Page.Focus != customClose || c.PreviewTab != "source" {
+	if c := m.profileDialogs.customization; c.Page.Name != "preview" || c.Page.Focus != overrides.CloseID || c.PreviewTab != "source" {
 		t.Fatal("resizing with Close focused lost the selected preview or footer focus")
 	}
-	m, _ = click(m, findTarget(t, m, customBack))
-	focusCustomizationByTab(t, &m, customClose)
+	m, _ = clickTarget(t, m, overrides.BackID)
+	focusCustomizationByTab(t, &m, overrides.CloseID)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 64, Height: 24})
-	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != customClose {
+	if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != overrides.CloseID {
 		t.Fatal("resizing the close-focused narrow list unexpectedly opened a detail")
 	}
 	m, _ = click(m, findTarget(t, m, overrides.RowID(2)))
 	m.profileDialogs.customization.Dirty = true
-	m, _ = click(m, findTarget(t, m, customClose))
-	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != customBack || !c.Dirty {
+	m, _ = clickTarget(t, m, overrides.CloseID)
+	if c := m.profileDialogs.customization; c.Page.Name != "confirm" || c.Page.Focus != overrides.BackID || !c.Dirty {
 		t.Fatal("Close bypassed the existing draft guard or did not focus its safe action")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	if c := m.profileDialogs.customization; c.Page.Name != "delta-rules" || !c.Dirty {
 		t.Fatal("canceling the confirmation lost the draft or detail")
 	}
-	m, _ = click(m, findTarget(t, m, customIncrementalEdit))
-	if hasAction(m.targets, customClose) || !hasAction(m.targets, customBack) || !hasAction(m.targets, customSave) {
+	m, _ = clickTarget(t, m, overrides.IncrementalEditID)
+	if hasAction(m.targets, overrides.CloseID) || !hasAction(m.targets, overrides.BackID) || !hasAction(m.targets, overrides.SaveID) {
 		t.Fatal("the editable pane should still have Cancel/Save, not a workspace Close")
 	}
 }
@@ -230,16 +232,16 @@ func TestWorkspaceLocalOverrideKeepsCloseOnShortestFooter(t *testing.T) {
 	m, b := openPopulatedOverrideScopeFixture(t, i18n.English, 80, 24)
 	m, _ = click(m, findTarget(t, m, overrides.RowID(1)))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 8})
-	actions := []string{customBack, customClose, customOverrideEdit}
+	actions := []string{overrides.BackID, overrides.CloseID, overrides.EditID}
 	assertCustomizationReadingOrder(t, m, actions)
-	if hasAction(m.targets, customOverrideDelete) || hasAction(m.targets, customOverrideToggle) {
+	if hasAction(m.targets, overrides.DeleteID) || hasAction(m.targets, overrides.ToggleID) {
 		t.Fatal("local preview should not offer dedicated enable or delete actions")
 	}
-	focusCustomizationByTab(t, &m, customBack)
+	focusCustomizationByTab(t, &m, overrides.BackID)
 	assertCustomizationTabs(t, &m, actions)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 16})
 	assertCustomizationReadingOrder(t, m, actions)
-	m, _ = click(m, findTarget(t, m, customClose))
+	m, _ = clickTarget(t, m, overrides.CloseID)
 	if m.form != "" || b.overrideWrites != 0 {
 		t.Fatal("approached Close as an action that writes the override")
 	}

@@ -20,9 +20,8 @@ func TestSearchFrameKeepsCursorAndClearAcrossGlyphCapabilities(t *testing.T) {
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
 			m.switchGlyphs = switchGlyphs{left: true, right: true}
 			m.layout()
-			m, _ = click(m, findTarget(t, m, id))
-			m, _ = update(m, tea.PasteMsg{Content: "中文A"})
-			m, _ = update(m, special(tea.KeyLeft))
+			m, _ = clickTarget(t, m, id)
+			m, _ = update(m, paste("中文A"), special(tea.KeyLeft))
 			assertSearchCursorCell(t, m, "A")
 			hit := findTarget(t, m, id)
 			line := func() string {

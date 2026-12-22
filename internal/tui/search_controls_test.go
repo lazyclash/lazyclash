@@ -164,12 +164,12 @@ func TestSearchControlsLogClearReturnsToInputWithoutChangingCollection(t *testin
 			m.logs.Blur()
 			m.focus = "logs.reset-search"
 			ctx, generation := m.runtime.ctx, m.runtime.generation
-			retained, frozen := m.logs.RetainedCount(), m.logs.FrozenCount()
+			retained, frozen := m.logs.Reading().Retained, m.logs.Reading().Frozen
 			m.logsActivate("logs.reset-search")
 			if m.logs.Filters().Query != "" || !m.logs.Editing() || !m.logs.Input().Focused() || m.focus != "logs.search" {
 				t.Fatal("clearing search did not return to an editable empty input")
 			}
-			if !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.logs.Paused() != paused || m.logs.RetainedCount() != retained || m.logs.FrozenCount() != frozen || m.logs.Filters().Level != 2 || !m.logs.Reading().SingleLine {
+			if !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.logs.Reading().Paused != paused || m.logs.Reading().Retained != retained || m.logs.Reading().Frozen != frozen || m.logs.Filters().Level != 2 || !m.logs.Reading().SingleLine {
 				t.Fatal("clearing search changed collection, pause, entries or other display settings")
 			}
 		})

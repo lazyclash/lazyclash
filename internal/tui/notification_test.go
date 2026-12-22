@@ -212,8 +212,7 @@ func TestNotificationDialogsHidePreviousItemsWithoutReplayingValidation(t *testi
 func TestNotificationEscapeRespectsSearchAndMenu(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	id := publishNotice(&m, "close.connection", "error", "close failed")
-	m, _ = update(m, key("/"))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, key("/"), special(tea.KeyEscape))
 	if m.connections.Editing {
 		t.Fatal("Esc did not leave search")
 	}
@@ -236,7 +235,7 @@ func TestNotificationCloseWorksWithMouseAndTabWithoutCancelingTask(t *testing.T)
 		id := m.notification.Items[0].ID
 		action := fmt.Sprintf("notification.close.%d", id)
 		if mouse {
-			m, _ = click(m, findTarget(t, m, action))
+			m, _ = clickTarget(t, m, action)
 		} else {
 			for range len(m.focusTargets()) + 1 {
 				if m.focus == action {

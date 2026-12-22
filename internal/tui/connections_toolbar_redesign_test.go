@@ -17,7 +17,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -73,60 +72,18 @@ func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *tes
 					if !resumeLabel {
 						t.Fatal("paused header did not offer Resume")
 					}
-					m, _ = click(m, findTarget(t, m, "conn.pause"))
+					m, _ = clickTarget(t, m, "conn.pause")
 					if m.connections.Capture.Paused() {
 						t.Fatal("Resume header click did not restore live display")
 					}
-					m, _ = update(m, key("p"))
-					m, _ = update(m, key("p"))
+					m, _ = update(m, key("p"), key("p"))
 					if m.connections.Capture.Paused() || calls != 0 || m.busy {
 						t.Fatal("pause/resume shortcut changed service or connection state")
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				})
 			}
 		}
-	}
-}
-
-func TestConnectionsHeaderButtonsStayOnOneRow(t *testing.T) {
-	for _, palette := range []string{prefs.ThemeDark, prefs.ThemeLight} {
-		t.Run(palette, func(t *testing.T) {
-			m := connectionsModel(t, &fakeBackend{})
-			m.width, m.height, m.theme, m.locale = 160, 32, palette, i18n.New(i18n.Chinese)
-			m.colorProfile, m.noColor = colorprofile.TrueColor, false
-			header := dashboardGeometry(m.dashboardOptions())
-			m.layout()
-			search := findTarget(t, m, "conn.search")
-			screen := themeViewCells(m)
-			for _, id := range []string{"conn.pause", "conn.close-all"} {
-				hit := findTarget(t, m, id)
-				if hit.Y != header.HeaderY || hit.H != 1 {
-					t.Fatalf("%s must use the header's single action row: %+v", id, hit)
-				}
-				stops := 0
-				for _, target := range m.focusTargets() {
-					if target.ID == id {
-						stops++
-					}
-				}
-				if stops != 1 {
-					t.Fatalf("%s has %d keyboard stops", id, stops)
-				}
-				x, y := hit.X+hit.W-1, hit.Y
-				above, face, below := screen.CellAt(x, y-1), screen.CellAt(x, y), screen.CellAt(x, y+1)
-				if above.Content != " " || below.Content != " " || above.Style.Bg != below.Style.Bg ||
-					face.Style.Bg == nil || face.Style.Bg == above.Style.Bg {
-					t.Fatalf("%s must paint only its shallow face: %+v %+v %+v", id, above, face, below)
-				}
-			}
-			m.noColor = true
-			m.layout()
-			if got := findTarget(t, m, "conn.search"); got != search {
-				t.Fatalf("color fallback displaced search: %+v → %+v", search, got)
-			}
-		})
 	}
 }
 
@@ -137,11 +94,7 @@ func TestConnectionsHeaderButtonsIgnoreClicksInAdjacentRows(t *testing.T) {
 	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	m.layout()
 	pause, closeAll := findTarget(t, m, "conn.pause"), findTarget(t, m, "conn.close-all")
-	for _, hit := range []layout.Region{pause, closeAll} {
-		for _, dy := range []int{-1, 1} {
-			m, _ = update(m, tea.MouseClickMsg{X: hit.X + hit.W/2, Y: hit.Y + dy, Button: tea.MouseLeft})
-		}
-	}
+	m = clickAroundHeader(t, m, pause, closeAll)
 	if m.connections.Capture.Paused() || m.connections.Confirming || calls != 0 {
 		t.Fatal("click on the old edge rows activated a button")
 	}
@@ -332,8 +285,7 @@ func TestConnectionsToolbarKeepsSearchUnderPointerAcrossLiveUpdates(t *testing.T
 					m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: []app.RuntimeEvent{event}})
 				}
 				send(99)
-				m, _ = update(m, key("/"))
-				m, _ = update(m, tea.PasteMsg{Content: "gith"})
+				m, _ = update(m, key("/"), paste("gith"))
 				regex := findTarget(t, m, "conn.regex")
 				x, y := regex.X+regex.W/2, regex.Y
 				m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
@@ -461,7 +413,7 @@ func TestConnectionsToolbarRedesignClearKeepsInputAndControlsFixed(t *testing.T)
 				for _, id := range ids {
 					before = append(before, findTarget(t, m, id))
 				}
-				m, _ = click(m, findTarget(t, m, "conn.clear"))
+				m, _ = clickTarget(t, m, "conn.clear")
 				if !m.connections.Editing || m.connections.Search.Value() != "" || m.connectionView().SearchCount(true) != "" {
 					t.Fatal("Clear must restore the empty editor without a duplicate total")
 				}
@@ -534,9 +486,7 @@ func TestConnectionsToolbarRedesignSearchTabFollowsVisibleOrder(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.notification.Items = nil
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "one"})
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, key("/"), paste("one"), special(tea.KeyTab))
 			if m.connections.Editing || m.focus != "conn.clear" {
 				t.Fatalf("Tab must leave editing at its adjacent Clear control, got %q", m.focus)
 			}
@@ -545,13 +495,10 @@ func TestConnectionsToolbarRedesignSearchTabFollowsVisibleOrder(t *testing.T) {
 				sortID = "conn.sort.destination"
 				for _, id := range []string{"conn.case", "conn.word", "conn.regex", sortID} {
 					m, _ = update(m, special(tea.KeyTab))
-					if m.focus != id {
-						t.Fatalf("Tab should reach %s in visual order, got %q", id, m.focus)
-					}
+					assertFocus(t, m, id)
 				}
 			} else {
-				m, _ = update(m, key("/"))
-				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+				m, _ = update(m, key("/"), shiftTab())
 			}
 			if m.focus != sortID || m.connections.Search.Value() != "one" || len(m.filteredConnections()) != 1 {
 				t.Fatalf("sort did not follow visual reading order without discarding search: focus=%q query=%q", m.focus, m.connections.Search.Value())

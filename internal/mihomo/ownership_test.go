@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"reflect"
 	"slices"
@@ -29,16 +31,12 @@ func TestBuildOwnershipFollowsTUNWithoutChangingDefaults(t *testing.T) {
 			for _, tun := range []bool{false, true, false} {
 				opts.TUN = tun
 				raw, report, err := BuildWithReport(opts)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if plain, err := Build(opts); err != nil || !bytes.Equal(raw, plain) {
 					t.Fatalf("preview diverged from deployment: %v", err)
 				}
 				cfg, err := decodeConfig(raw)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				dns, _ := cfg["dns"].(map[string]any)
 				wantDNS, owner, ipv6Owner := tc.wantDNS, tc.input, EditSourceSettings
 				if tun {
@@ -123,16 +121,12 @@ func TestBuildOwnershipTracksTUNResolverDefaults(t *testing.T) {
 				for _, tun := range []bool{false, true, false} {
 					opts.TUN = tun
 					raw, report, err := BuildWithReport(opts)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					if plain, err := Build(opts); err != nil || !bytes.Equal(plain, raw) {
 						t.Fatalf("TUN=%v: preview diverged from deployment: %v", tun, err)
 					}
 					cfg, err := decodeConfig(raw)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					dns, _ := cfg["dns"].(map[string]any)
 					want, owner := tc.value, tc.input
 					if want == nil && tun {
@@ -176,9 +170,7 @@ func TestBuildOwnershipAppliesInstanceDNSBeforeTUNDefaults(t *testing.T) {
 		}
 		if !invalid {
 			cfg, err := decodeConfig(raw)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			dns := cfg["dns"].(map[string]any)
 			if !reflect.DeepEqual(dns["nameserver"], []any{"192.0.2.2"}) ||
 				!reflect.DeepEqual(dns["default-nameserver"], []any{"1.1.1.1", "8.8.8.8"}) {

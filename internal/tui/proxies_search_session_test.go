@@ -44,14 +44,14 @@ func TestProxiesSearchEscapeRestoresOriginalBrowsingSession(t *testing.T) {
 						history[i].Expanded = maps.Clone(history[i].Expanded)
 					}
 					if entry == "click" {
-						m, _ = click(m, findTarget(t, m, "proxies.search-hint"))
+						m, _ = clickTarget(t, m, "proxies.search-hint")
 					} else {
 						m, _ = update(m, key("/"))
 					}
 					if !m.proxies.Editing || m.focus != "proxies.search" {
 						t.Fatal("explicit search entry did not open its editor")
 					}
-					m, _ = update(m, tea.PasteMsg{Content: "节点 059"})
+					m, _ = update(m, paste("节点 059"))
 					if m.proxies.ActiveGroup != activeGroup || !reflect.DeepEqual(m.proxies.History, history) ||
 						!reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{1}) || !hasAction(m.contentTargets(), "node.1.59") {
 						t.Fatalf("reference search left its group or omitted the matching member: active=%q groups=%v", m.proxies.ActiveGroup, m.proxyFrame().VisibleGroups())
@@ -118,7 +118,7 @@ func TestProxiesSearchFromNarrowMembersKeepsScopeAcrossResize(t *testing.T) {
 		}
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "HK 02"})
+	m, _ = update(m, paste("HK 02"))
 	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 40}, {Width: 40, Height: 16}} {
 		m, _ = update(m, size)
 		if !m.proxies.Editing || m.proxyFrame().Query() != "hk 02" || m.proxies.ActiveGroup != "PROXY" ||
@@ -137,10 +137,7 @@ func TestProxiesGroupSearchRestoresPriorDirectoryQuery(t *testing.T) {
 	setProxyTestGroup(&m, "")
 	m.layout()
 	root := m.proxyFrame().Location()
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "HK 01"})
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, key("/"), paste("HK 01"), special(tea.KeyEnter), special(tea.KeyEnter))
 	if m.proxies.ActiveGroup != "PROXY" || m.proxyFrame().Query() != "hk 01" || m.focus != "node.0.1" {
 		t.Fatalf("entering the search result lost the directory query: active=%q query=%q focus=%q", m.proxies.ActiveGroup, m.proxyFrame().Query(), m.focus)
 	}
@@ -149,8 +146,7 @@ func TestProxiesGroupSearchRestoresPriorDirectoryQuery(t *testing.T) {
 	if !m.proxies.Editing || m.proxyFrame().Query() != "" || m.proxies.ActiveGroup != "PROXY" {
 		t.Fatal("opening group search should start a fresh query in the current group")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "US 01"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("US 01"), special(tea.KeyEnter))
 	if m.focus != "node.0.5" || hasAction(m.contentTargets(), "node.0.1") {
 		t.Fatalf("fresh group query was not applied to the current members: focus=%q", m.focus)
 	}
@@ -171,7 +167,7 @@ func TestProxiesSearchWhileWideGroupIsExpandedStillSearchesDirectory(t *testing.
 	if !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_placeholder")) {
 		t.Fatal("wide directory search did not identify its scope in the input")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "JP 02"})
+	m, _ = update(m, paste("JP 02"))
 	if !hasAction(m.contentTargets(), "node.5.1") || hasAction(m.contentTargets(), "group.0") {
 		t.Fatalf("wide directory search did not find the match in another group: visible=%v", m.proxyFrame().VisibleGroups())
 	}
@@ -189,7 +185,7 @@ func TestProxiesSearchScopeAndCountsSurviveResize(t *testing.T) {
 				if (m.proxyFrame().MemberGroup() != "") != local {
 					t.Fatal("resizing before typing changed the search scope")
 				}
-				m, _ = update(m, tea.PasteMsg{Content: "HK"})
+				m, _ = update(m, paste("HK"))
 				scope := m.tr("proxies.search_all")
 				count := m.tr("proxies.search_results", 5, 8)
 				groups := []int{0, 1, 4, 6, 9}
@@ -234,8 +230,7 @@ func TestProxiesSearchShortcutWorksWhileClosedSidebarOwnsFocus(t *testing.T) {
 	if !m.proxies.Editing || m.focus != "proxies.search" {
 		t.Fatal("slash did not open proxy search from the visible sidebar")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "unmatched search"})
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, paste("unmatched search"), special(tea.KeyEscape))
 	if m.focus != "nav.proxies" || m.scroll != scroll || m.proxies.Editing {
 		t.Fatalf("Escape lost sidebar ownership or its original scroll: focus=%s scroll=%d want=%d", m.focus, m.scroll, scroll)
 	}
@@ -335,7 +330,7 @@ func TestProxiesSearchFieldStaysPinnedAndFitsWindowHeight(t *testing.T) {
 					t.Fatalf("search field lost its full outline: top=%q bottom=%q", top, bottom)
 				}
 			}
-			m, _ = update(m, tea.PasteMsg{Content: "节点"})
+			m, _ = update(m, paste("节点"))
 			m.scroll = 10
 			m.layout()
 			after := findTarget(t, m, "proxies.search")

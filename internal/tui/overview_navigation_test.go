@@ -48,10 +48,8 @@ func TestOverviewModeArrowsBrowseAndActivationAppliesOnce(t *testing.T) {
 				t.Fatalf("mode focus has unrelated hint %q", got)
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if m.focus != "mode.direct" {
-				t.Fatalf("Tab skipped the next mode, focus=%q", m.focus)
-			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			assertFocus(t, m, "mode.direct")
+			m, _ = update(m, shiftTab())
 			m.openDownloads()
 			m.layout()
 			m, _ = update(m, special(tea.KeyLeft))
@@ -75,8 +73,7 @@ func TestOverviewKeepsFocusedTrafficCardVisibleOnResize(t *testing.T) {
 	m := themeSample("overview-running")
 	m.width, m.height, m.focus = 160, 45, "nav.overview"
 	m.layout()
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, special(tea.KeyEnd))
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyEnd))
 	const id = "overview.card.dashboard.traffic.title"
 	for _, size := range [][2]int{{160, 45}, {160, 47}, {120, 15}, {120, 14}, {40, 16}, {40, 14}, {80, 24}, {160, 45}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})

@@ -24,7 +24,7 @@ func (m *Model) resizeConnectionSortFocus() {
 		}
 		return
 	}
-	width := dashboardBodyWidth(m.dashboardOptions())
+	width := m.viewport().Width
 	if width < connections.TableMinWidth {
 		m.focus = "conn.sort"
 		return
@@ -42,7 +42,7 @@ func (m *Model) changeConnectionSort(id string) {
 	if m.busy || m.quitting || m.connections.Detail != nil || m.connections.Confirming || !m.canSortConnections() {
 		return
 	}
-	width := dashboardBodyWidth(m.dashboardOptions())
+	width := m.viewport().Width
 	order := m.connections.Order
 	switch id {
 	case "conn.reverse-sort":

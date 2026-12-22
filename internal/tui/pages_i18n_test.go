@@ -72,8 +72,7 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 						t.Fatalf("%s/%s at %v lost translated title or original data:\n%s", language.code, m.page, size, plain)
 					}
 					m.layout()
-					assertCanvas(t, m.screen, m.width, m.height)
-					assertRegions(t, m.targets, m.width, m.height)
+					assertScreen(t, m, m.width, m.height)
 				}
 			}
 		})
@@ -103,7 +102,7 @@ func TestLogRecoveryStatusLocalizesWithoutChangingCoreMessages(t *testing.T) {
 		}
 		setLogQuery(&m, "")
 	}
-	if m.logs.RetainedCount() != 1 || m.logs.Entries()[0].Message != raw {
+	if m.logs.Reading().Retained != 1 || m.logs.Entries()[0].Message != raw {
 		t.Fatal("recovery or language changes inserted a synthetic log entry")
 	}
 }

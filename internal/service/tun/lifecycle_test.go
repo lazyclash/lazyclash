@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type tunNetwork struct {
@@ -162,9 +163,7 @@ func tunFixture(t *testing.T, owner int) (Lifecycle, *tunNetwork) {
 	}
 	l := Lifecycle{Name: "lazyclash-test", InstanceID: strings.Repeat("a", 24), root: filepath.Join(t.TempDir(), "run"), invocation: strings.Repeat("b", 32), namespace: "net:[1234]", privileged: func() bool { return true }, ownerUID: owner, coreUID: core}
 	r, err := mihomo.ManagedTUN(l.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	n := &tunNetwork{rules: map[string][]json.RawMessage{}, routes: map[string][]json.RawMessage{}, policy: tunClaim{Resources: r, Invocation: l.invocation, OwnerUID: owner, CoreUID: core}}
 	n.policy.Instance = l.InstanceID
 	l.run, l.open, l.filter = n.run, n.open, n.filter
@@ -176,24 +175,16 @@ func TestTUNScopeAndActivationOrder(t *testing.T) {
 		t.Run(strconv.Itoa(uid), func(t *testing.T) {
 			l, n := tunFixture(t, uid)
 			ctx := t.Context()
-			if err := l.Prepare(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, l.Prepare(ctx))
 			if err := l.Verify(ctx); err == nil {
 				t.Fatal("uncommitted routing reported active")
 			}
 			if n.mutations[0] != "guard" || len(n.rules) != 0 || len(n.routes) != 0 {
 				t.Fatal("routed before commit")
 			}
-			if err := l.Prepare(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := l.Commit(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := l.Commit(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, l.Prepare(ctx))
+			testutil.NoError(t, l.Commit(ctx))
+			testutil.NoError(t, l.Commit(ctx))
 			c, _, err := l.claim()
 			if err != nil || !c.Ready || c.IfIndex != 42 {
 				t.Fatalf("invalid ready state: %v", err)
@@ -223,24 +214,16 @@ func TestTUNScopeAndActivationOrder(t *testing.T) {
 					t.Fatal("core exemption missing")
 				}
 			}
-			if err := l.Withdraw(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, l.Withdraw(ctx))
 			if err := l.Verify(ctx); err == nil {
 				t.Fatal("withdrawn routes reported active")
 			}
 			if len(n.links) != 1 || !n.table || len(n.routes) > 0 || len(n.rules["-4"])+len(n.rules["-6"]) != 0 {
 				t.Fatal("withdrawal must keep guarded queue without routing")
 			}
-			if err := l.Commit(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := l.Cleanup(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := l.Cleanup(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, l.Commit(ctx))
+			testutil.NoError(t, l.Cleanup(ctx))
+			testutil.NoError(t, l.Cleanup(ctx))
 			if n.table || len(n.links) != 0 || n.mutations[len(n.mutations)-1] != "unguard" {
 				t.Fatal(n.mutations)
 			}
@@ -261,9 +244,7 @@ func TestTUNPartialFailureRecovery(t *testing.T) {
 			if err == nil || n.fail != "" {
 				t.Fatal("failure not reached")
 			}
-			if err := l.Cleanup(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, l.Cleanup(ctx))
 			if len(n.links) != 0 || n.table || len(n.routes) != 0 || len(n.rules["-4"])+len(n.rules["-6"]) != 0 {
 				t.Fatal(n.mutations)
 			}
@@ -277,9 +258,7 @@ func TestTUNPartialFailureRecovery(t *testing.T) {
 func TestTUNExclusiveOwnershipAndCarrier(t *testing.T) {
 	l, n := tunFixture(t, 501)
 	ctx := t.Context()
-	if err := l.Prepare(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, l.Prepare(ctx))
 	other := l
 	other.invocation = NewOperation()
 	other.ownerUID, other.coreUID = 0, 992
@@ -293,9 +272,7 @@ func TestTUNExclusiveOwnershipAndCarrier(t *testing.T) {
 	if l.Commit(ctx) == nil || len(n.rules) != 0 {
 		t.Fatal("routed without queue")
 	}
-	if err := l.Cleanup(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, l.Cleanup(ctx))
 }
 
 func TestTUNCleanupPreservesForeignResources(t *testing.T) {
@@ -303,12 +280,8 @@ func TestTUNCleanupPreservesForeignResources(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			l, n := tunFixture(t, 501)
 			ctx := t.Context()
-			if err := l.Prepare(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := l.Commit(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, l.Prepare(ctx))
+			testutil.NoError(t, l.Commit(ctx))
 			before := len(n.mutations)
 			switch change {
 			case "index":
@@ -323,9 +296,7 @@ func TestTUNCleanupPreservesForeignResources(t *testing.T) {
 				n.routes["-4"] = []json.RawMessage{json.RawMessage(fmt.Sprintf(`{"table":%d,"dev":"foreign"}`, n.policy.Resources.Table))}
 			case "claim":
 				path, _ := l.path()
-				if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(path, []byte("{}"), 0600))
 			}
 			if err := l.Cleanup(ctx); err == nil {
 				t.Fatal("failed to report foreign resource")

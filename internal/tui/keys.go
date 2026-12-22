@@ -399,10 +399,10 @@ func (m *Model) scrollContentKey(key string) {
 	case "up", "k":
 		m.scroll = max(0, m.scroll-1)
 	case "pgdown":
-		g := dashboardGeometry(m.dashboardOptions())
+		g := m.viewport()
 		m.scroll += max(1, g.Height-1)
 	case "pgup":
-		g := dashboardGeometry(m.dashboardOptions())
+		g := m.viewport()
 		m.scroll = max(0, m.scroll-max(1, g.Height-1))
 	case "home":
 		m.scroll = 0

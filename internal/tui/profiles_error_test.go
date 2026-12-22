@@ -38,12 +38,12 @@ func TestInitialProfileReadFailureDoesNotPresentAnEmptyLibrary(t *testing.T) {
 	}
 
 	m.newJob("save-start-page")
-	profilesBody, _ := m.profileView().Body(80)
+	profilesBody, _ := bodyText(m.profileBlock(80))
 	if !strings.Contains(ansi.Strip(profilesBody), b.snapshotErr.Error()) || strings.Contains(profilesBody, m.tr("profiles.loading")) {
 		t.Fatal("saving a preference replaced the subscription diagnosis with a loading message")
 	}
 	m, _ = update(m, choiceSavedMsg{id: m.id, choice: startPageChoice, value: "profiles"})
-	profilesBody, _ = m.profileView().Body(80)
+	profilesBody, _ = bodyText(m.profileBlock(80))
 	if !strings.Contains(ansi.Strip(profilesBody), b.snapshotErr.Error()) {
 		t.Fatal("saving a preference cleared the subscription diagnosis")
 	}

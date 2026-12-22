@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type installService struct{ installs, actions, starts int }
@@ -47,9 +48,7 @@ func (s *installService) Action(ctx context.Context, action string) error {
 func installBackend(t *testing.T) (*app.App, *installService) {
 	t.Helper()
 	a, err := app.New(t.TempDir(), "lazyclash-cli-fixture")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	s := &installService{}
 	a.Service = s
 	a.PlatformError = nil
@@ -68,9 +67,7 @@ func installBackend(t *testing.T) (*app.App, *installService) {
 func TestInstallCLIUsesSharedPlanDefaultsOverridesAndExplicitReinstall(t *testing.T) {
 	a, svc := installBackend(t)
 	saved := download.Config{Method: download.MethodAccelerated, Prefix: "https://mirror.example/"}
-	if err := a.SaveNetworkPreferences(t.Context(), saved); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveNetworkPreferences(t.Context(), saved))
 	queries := 0
 	downloads := 0
 	a.Resolve = func(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
@@ -91,9 +88,7 @@ func TestInstallCLIUsesSharedPlanDefaultsOverridesAndExplicitReinstall(t *testin
 		cmd.SetOut(&out)
 		cmd.SetErr(&diagnostics)
 		cmd.SetArgs(args)
-		if err := cmd.ExecuteContext(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, cmd.ExecuteContext(t.Context()))
 		if !strings.Contains(out.String(), `"InstalledVersion": "v1.20.0"`) {
 			t.Fatal(out.String())
 		}
@@ -121,9 +116,7 @@ func TestInstallCLILocalAndEnvironmentCredentialsAreNotLoggedOrSaved(t *testing.
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs([]string{"--download-method", "environment"})
-	if err := cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, cmd.ExecuteContext(t.Context()))
 	if strings.Contains(out.String(), "private-token") {
 		t.Fatal("proxy credential leaked")
 	}
@@ -136,16 +129,12 @@ func TestInstallCLILocalAndEnvironmentCredentialsAreNotLoggedOrSaved(t *testing.
 		return release.Info{}, nil
 	}
 	local := filepath.Join(t.TempDir(), "mihomo")
-	if err := os.WriteFile(local, []byte("local fixture"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(local, []byte("local fixture"), 0700))
 	cmd = newInstallCommand(func() *app.App { return a })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs([]string{"--bin", local})
-	if err := cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, cmd.ExecuteContext(t.Context()))
 }
 
 func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testing.T) {
@@ -203,9 +192,7 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 func TestInstallCLIUsesStoredProxyAndKeepsExplicitOverridesPrivate(t *testing.T) {
 	a, _ := installBackend(t)
 	saved := download.Config{Method: download.MethodProxy, ProxyURL: "socks5h://localhost:1080"}
-	if err := a.SaveNetworkPreferences(t.Context(), saved); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveNetworkPreferences(t.Context(), saved))
 	for _, tc := range []struct {
 		args []string
 		want string

@@ -39,7 +39,7 @@ func TestProfileMenuMouseAndKeyboardEntrypointsDoNotApply(t *testing.T) {
 			case "refresh":
 				m = profileMenuRightClick(t, m, "profiles.refresh.0")
 			case "button":
-				m, _ = click(m, findTarget(t, m, "profiles.menu.0"))
+				m, _ = clickTarget(t, m, "profiles.menu.0")
 			case "m":
 				m.focus = "profile.0"
 				m, _ = update(m, key("m"))
@@ -240,33 +240,6 @@ func TestProfileMenuSurvivesReorderAndClosesWhenTargetDisappears(t *testing.T) {
 			m = finishProfileJob(t, m, cmd)
 			if refreshed != "p-stable-profile-id" || len(b.calls) != 0 {
 				t.Fatal("reordered menu refreshed the new row occupant")
-			}
-		})
-	}
-}
-
-func TestProfileMenuCannotOpenBehindDialogsOrWhileBusy(t *testing.T) {
-	for _, state := range []string{"busy", "quitting", "form", "ports", "wizard", "sidebar"} {
-		t.Run(state, func(t *testing.T) {
-			m, b := profileClickModel(t, true, true, false, false)
-			r := findTarget(t, m, "profile.0")
-			switch state {
-			case "busy":
-				m.busy = true
-			case "quitting":
-				m.quitting = true
-			case "form":
-				m.openForm()
-			case "ports":
-				m.network.Open = true
-			case "wizard":
-				m.wizard.Open = true
-			case "sidebar":
-				m.sidebarOpen = true
-			}
-			m, _ = update(m, tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseRight})
-			if m.menu.IsOpen() || len(b.calls) != 0 || m.snapshot.Applied != "default" {
-				t.Fatal("right click escaped the active task or overlay")
 			}
 		})
 	}

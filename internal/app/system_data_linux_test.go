@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestRootAppSelectsIndependentSystemDefaults(t *testing.T) {
@@ -21,9 +22,7 @@ func TestRootAppSelectsIndependentSystemDefaults(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "/tmp/inherited-user-data")
 	for _, name := range []string{"", "lazyclash-explicit-scope"} {
 		a, err := New("", name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		wantName := name
 		if wantName == "" {
 			wantName = DefaultService
@@ -44,9 +43,7 @@ func rootSystemDirectory(t *testing.T) string {
 		t.Skip("requires root to verify system data ownership")
 	}
 	dir, err := os.MkdirTemp("/tmp", "lazyclash-system-data-*")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
 }
@@ -54,31 +51,19 @@ func rootSystemDirectory(t *testing.T) string {
 func TestSystemHomeRejectsWritableAndSymlinkAncestors(t *testing.T) {
 	dir := rootSystemDirectory(t)
 	home := filepath.Join(dir, "instance")
-	if err := os.Mkdir(home, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := trustedRootAncestors(home); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0777); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(home, 0700))
+	testutil.NoError(t, trustedRootAncestors(home))
+	testutil.NoError(t, os.Chmod(dir, 0777))
 	if err := trustedRootAncestors(home); err == nil {
 		t.Fatal("accepted a writable non-sticky ancestor")
 	}
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(dir, 0700))
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(home, link); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Symlink(home, link))
 	if err := trustedRootAncestors(link); err == nil {
 		t.Fatal("accepted a symbolic link as a system data directory")
 	}
-	if err := os.Chmod(home, 0777|os.ModeSticky); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(home, 0777|os.ModeSticky))
 	if err := trustedRootAncestors(home); err == nil {
 		t.Fatal("accepted a writable system home with the sticky bit")
 	}
@@ -87,32 +72,18 @@ func TestSystemHomeRejectsWritableAndSymlinkAncestors(t *testing.T) {
 func TestSystemDataSeparatesRuntimeOwnershipFromProtectedFiles(t *testing.T) {
 	dir := rootSystemDirectory(t)
 	bin := filepath.Join(dir, "mihomo")
-	if err := os.WriteFile(bin, []byte("binary"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := setOwnership(bin, 0, 65534, 0750, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := trustedRootFile(bin); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(bin, []byte("binary"), 0600))
+	testutil.NoError(t, setOwnership(bin, 0, 65534, 0750, false))
+	testutil.NoError(t, trustedRootFile(bin))
 	runtime := filepath.Join(dir, "runtime")
-	if err := os.Mkdir(runtime, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := setOwnership(runtime, 65534, 65534, 0700, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(runtime, 0700))
+	testutil.NoError(t, setOwnership(runtime, 65534, 65534, 0700, true))
 	info, err := os.Stat(runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if stat := info.Sys().(*syscall.Stat_t); stat.Uid != 65534 || stat.Gid != 65534 || info.Mode().Perm() != 0700 {
 		t.Fatalf("runtime ownership/mode = %v / %v", stat, info.Mode())
 	}
-	if err := os.Chmod(bin, 0770); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(bin, 0770))
 	if err := trustedRootFile(bin); err == nil {
 		t.Fatal("accepted a service-writable executable")
 	}
@@ -121,21 +92,15 @@ func TestSystemDataSeparatesRuntimeOwnershipFromProtectedFiles(t *testing.T) {
 func TestRootLifecycleIdentitySurvivesDamagedCurrent(t *testing.T) {
 	dir := rootSystemDirectory(t)
 	installation := filepath.Join(dir, "installation")
-	if err := os.Mkdir(installation, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(installation, 0700))
 	id := "0123456789abcdef01234567"
 	path := filepath.Join(installation, service.InstanceFile)
-	if err := os.WriteFile(path, []byte(`{"id":"`+id+`","backend":"systemd"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, []byte(`{"id":"`+id+`","backend":"systemd"}`), 0600))
 	a := &App{Home: dir}
 	if actual, err := a.lifecycleIdentity(); err != nil || actual != id {
 		t.Fatalf("stable cleanup identity: %q %v", actual, err)
 	}
-	if err := os.Chmod(path, 0660); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(path, 0660))
 	if _, err := a.lifecycleIdentity(); err == nil {
 		t.Fatal("mutable cleanup identity accepted")
 	}
@@ -146,21 +111,15 @@ func TestSystemHomeRejectsSandboxHiddenLocations(t *testing.T) {
 			t.Fatalf("hidden system home accepted: %s", path)
 		}
 	}
-	if err := systemHomeVisible("/var/lib/lazyclash/example"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, systemHomeVisible("/var/lib/lazyclash/example"))
 }
 
 func TestControlSocketWhileServiceIsActivating(t *testing.T) {
 	a := &App{Home: t.TempDir()}
 	socket := a.controlSocket()
-	if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(filepath.Dir(socket), 0700))
 	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer listener.Close()
 	svc := &profileLifecycleService{status: service.Status{State: "activating", PID: os.Getpid()}}
 	a.Service = svc

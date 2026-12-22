@@ -121,8 +121,6 @@ func TestSettingsHintsNameTheFocusedControl(t *testing.T) {
 		}
 		m.width = 160
 		m, _ = update(m, special(tea.KeyLeft))
-		if m.focus != "nav.settings" {
-			t.Fatal("settings Back hint disagrees with horizontal-key navigation")
-		}
+		assertFocus(t, m, "nav.settings")
 	}
 }

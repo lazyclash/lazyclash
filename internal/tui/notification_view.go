@@ -182,12 +182,8 @@ func profileNotificationLayout(o dashboardOptions, g frame.Geometry, toolbar, he
 
 func notificationInputs(o dashboardOptions, g frame.Geometry) []layout.Region {
 	var targets []layout.Region
-	total := len(strings.Split(o.Body, "\n"))
-	if o.BodyTotal > 0 {
-		total = o.BodyTotal
-	}
-	scroll := max(0, min(o.Scroll, max(0, total-g.Height)))
-	for _, target := range o.BodyTop.Targets {
+	scroll, _ := o.Body.Viewport(o.Scroll, g.Height)
+	for _, target := range o.Body.Top.Targets {
 		switch target.ID {
 		case "proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
 			target.X += g.X
@@ -195,7 +191,7 @@ func notificationInputs(o dashboardOptions, g frame.Geometry) []layout.Region {
 			targets = append(targets, target)
 		}
 	}
-	for _, target := range o.BodyTargets {
+	for _, target := range o.Body.Targets {
 		switch target.ID {
 		case "profiles.url", "profiles.url.paste", "profiles.url.clear", "profiles.add", "profiles.create", profiles.CancelImportID,
 			"proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
@@ -204,9 +200,7 @@ func notificationInputs(o dashboardOptions, g frame.Geometry) []layout.Region {
 				continue
 			}
 		}
-		target.X += g.X
-		target.Y += g.Y - scroll
-		if target, ok := layout.Clip(target, g.X, g.Y, g.Width, g.Height); ok {
+		if target, ok := o.Body.Project(g, scroll, target); ok {
 			targets = append(targets, target)
 		}
 	}

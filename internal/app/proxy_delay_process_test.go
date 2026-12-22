@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type delayProcessInspector struct {
@@ -28,9 +29,7 @@ func (s *delayProcessInspector) InspectProcess(context.Context) (service.Status,
 func TestProxyDelayChecksCurrentProcessWithoutFullServiceInspection(t *testing.T) {
 	a, services := installedApp(t)
 	_, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	inspect := &delayProcessInspector{Services: services, status: service.Status{Active: true, PID: 123, StartTimestampMonotonic: 456}}
 	a.Service = inspect
 	target := ProxyDelayTarget{key: ProxyDelayKey{Source: ProxyDelaySource{ConfigSource: ConfigSource{Installation: "owned", Generation: generation, PID: 123, Started: 456}}}}

@@ -175,6 +175,26 @@ func (a *App) backendName() string {
 	return a.Service.BackendName()
 }
 
+// Control also needs the home lock when recovery is blocked. Keep both
+// ownership checks around acquisition independent of journal handling.
+func (a *App) lockHome(ctx context.Context) (func(), error) {
+	if a.systemService() == nil {
+		return store.Lock(ctx, a.Home)
+	}
+	if err := trustedRootAncestors(a.Home); err != nil {
+		return nil, err
+	}
+	unlock, err := store.Lock(ctx, a.Home)
+	if err != nil {
+		return nil, err
+	}
+	if err := trustedRootAncestors(a.Home); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
 func (a *App) locked(ctx context.Context, fn func() error) error {
 	return a.lockedAfterRecovery(ctx, func(string) error { return fn() })
 }
@@ -195,21 +215,11 @@ func (a *App) lockedAfterRecovery(ctx context.Context, fn func(removedID string)
 		}
 		needsBinding = registered == ""
 	}
-	if a.systemService() != nil {
-		if err := trustedRootAncestors(a.Home); err != nil {
-			return err
-		}
-	}
-	unlock, err := store.Lock(ctx, a.Home)
+	unlock, err := a.lockHome(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if a.systemService() != nil {
-		if err := trustedRootAncestors(a.Home); err != nil {
-			return err
-		}
-	}
 	removedID, err := a.recoverRemovalLocked(ctx)
 	if err != nil {
 		return err

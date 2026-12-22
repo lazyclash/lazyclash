@@ -48,7 +48,7 @@ func TestDeleteCurrentProfileShowsDirectRoutingBeforeConfirm(t *testing.T) {
 				}
 				return nil
 			}
-			m, cmd := click(m, findTarget(t, m, deleteConfirm))
+			m, cmd := clickTarget(t, m, deleteConfirm)
 			_ = finishProfileJob(t, m, cmd)
 			if calls != 1 {
 				t.Fatal("single confirmation did not run the shared deletion exactly once")
@@ -66,7 +66,7 @@ func TestReplacementSelectorKeepsIdentityAndMakesChoiceExplicit(t *testing.T) {
 	if hasAction(m.targets, deleteConfirm) || m.profileDialogs.deleteReplacement != "" {
 		t.Fatal("multiple saved alternatives must not pick arbitrary routing")
 	}
-	m, _ = click(m, findTarget(t, m, deleteChoice))
+	m, _ = clickTarget(t, m, deleteChoice)
 	if !m.menu.IsOpen() {
 		t.Fatal("chooser did not open")
 	}
@@ -88,7 +88,7 @@ func TestReplacementSelectorKeepsIdentityAndMakesChoiceExplicit(t *testing.T) {
 		got = replacement
 		return nil
 	}
-	m, cmd := click(m, findTarget(t, m, deleteConfirm))
+	m, cmd := clickTarget(t, m, deleteConfirm)
 	m = finishProfileJob(t, m, cmd)
 	if len(m.notification.Items) != 1 || !strings.Contains(m.notification.Items[0].Message, "Office display name") ||
 		!strings.Contains(m.notification.Items[0].Message, "Gamma") {
@@ -105,7 +105,7 @@ func TestReplacementSelectClosesWhenPendingOptionDisappears(t *testing.T) {
 	m.openProfileDelete("p-stable-profile-id")
 	m.profileDialogs.deleteReplacement = "gamma"
 	m.layout()
-	m, _ = click(m, findTarget(t, m, deleteChoice))
+	m, _ = clickTarget(t, m, deleteChoice)
 	m, _ = update(m, special(tea.KeyUp))
 	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "beta" {
 		t.Fatal("expected to be browsing beta with gamma still chosen")
@@ -154,7 +154,7 @@ func TestReplacementPickerSupportsMouseAndEscapeAcrossResize(t *testing.T) {
 	m.snapshot.ProfileDetails = append(m.snapshot.ProfileDetails, app.ProfileInfo{ID: "office", Name: "Office"})
 	m.openProfileDelete("p-stable-profile-id")
 	m.layout()
-	m, _ = click(m, findTarget(t, m, deleteChoice))
+	m, _ = clickTarget(t, m, deleteChoice)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
 	if !m.menu.IsOpen() {
 		t.Fatal("resize unexpectedly closed replacement picker")
@@ -163,7 +163,7 @@ func TestReplacementPickerSupportsMouseAndEscapeAcrossResize(t *testing.T) {
 	if m.form != "profile-delete" || m.profileDialogs.deleteReplacement != "office" || m.menu.IsOpen() {
 		t.Fatal("canceling picker changed deletion or replacement")
 	}
-	m, _ = click(m, findTarget(t, m, deleteChoice))
+	m, _ = clickTarget(t, m, deleteChoice)
 	m, _ = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
 	if m.menu.IsOpen() || m.busy || m.profileDialogs.deleteReplacement != "default" || !strings.Contains(profileDeleteDialogText(m), m.tr("profiles.delete_direct")) {
 		t.Fatal("choosing direct routing must show its consequence and await confirmation")

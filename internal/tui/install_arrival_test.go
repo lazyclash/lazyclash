@@ -65,7 +65,7 @@ func TestInstallArrivalAnchorsSceneAndRevealsRealPanel(t *testing.T) {
 				t.Fatal("navigation consumed scene space")
 			}
 			cat := findTarget(t, m, installCat)
-			panel := m.inlineInstallCard(m.navigationOptions(), w).panel
+			panel := m.inlineInstallCard(m.navigationOptions(), w).Panel
 			lake := strings.Split(m.arrivalScreen(), "\n")
 			o := m.scene.cache.options
 			o.Fade = 0
@@ -128,14 +128,10 @@ func TestInstallArrivalAnchorsSceneAndRevealsRealPanel(t *testing.T) {
 			assertRegions(t, m.targets, w, h)
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
 				m, _ = update(m, special(tea.KeyTab))
-				if m.focus != id {
-					t.Fatalf("Tab focused %s, want %s", m.focus, id)
-				}
+				assertFocus(t, m, id)
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			if m.focus != "setup.method" {
-				t.Fatal("Shift+Tab missed the previous field")
-			}
+			m, _ = update(m, shiftTab())
+			assertFocus(t, m, "setup.method")
 		})
 	}
 }
@@ -163,7 +159,7 @@ func TestInstallArrivalKeepsTheShoreAboveTheForm(t *testing.T) {
 			if !slices.Equal(start[:top], strings.Split(m.screen, "\n")[:top]) {
 				t.Fatal("card landing changed the landscape or its reflection")
 			}
-			panel := m.inlineInstallCard(m.navigationOptions(), tc.width).panel
+			panel := m.inlineInstallCard(m.navigationOptions(), tc.width).Panel
 			if panel.X != (tc.width-tc.panelWidth)/2 || panel.W != tc.panelWidth || panel.Y != top ||
 				panel.Y+panel.H != tc.height-1-tc.below {
 				t.Fatalf("unexpected panel bounds: %+v", panel)
@@ -188,17 +184,17 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 	for _, size := range [][2]int{{96, 31}, {120, 32}, {160, 45}, {239, 54}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m := arrivalAt(freshInstall(t, size[0], size[1]), arrivalRise)
-			panel := m.inlineInstallCard(m.navigationOptions(), m.width).panel
+			panel := m.inlineInstallCard(m.navigationOptions(), m.width).Panel
 			shore := m.scene.cache.options.Height
 			check := func(stage string) {
 				t.Helper()
 				card := m.inlineInstallCard(m.navigationOptions(), m.width)
-				if card.panel != panel || m.scene.cache == nil || m.scene.cache.options.Height != shore || m.scroll != 0 {
-					t.Fatalf("%s moved the card or shore: got %+v, want %+v", stage, card.panel, panel)
+				if card.Panel != panel || m.scene.cache == nil || m.scene.cache.options.Height != shore || m.scroll != 0 {
+					t.Fatalf("%s moved the card or shore: got %+v, want %+v", stage, card.Panel, panel)
 				}
-				if c := card.clock; c.label != "" {
-					x, y := installTextPosition(t, ansi.Strip(m.screen), c.label)
-					if x != c.x || y != c.y || x+ansi.StringWidth(c.label) != panel.X+panel.W-2 {
+				if c := card.Clock; c.Label != "" {
+					x, y := installTextPosition(t, ansi.Strip(m.screen), c.Label)
+					if x != c.X || y != c.Y || x+ansi.StringWidth(c.Label) != panel.X+panel.W-2 {
 						t.Fatalf("%s detached the elapsed time: (%d,%d), logical %+v", stage, x, y, c)
 					}
 				}
@@ -226,12 +222,12 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s,
 				result: app.InstallResult{InstalledVersion: s.Version, GeoData: &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}}})
 			check("result")
-			m, _ = click(m, findTarget(t, m, "setup.geo-details"))
+			m, _ = clickTarget(t, m, "setup.geo-details")
 			expanded := m.inlineInstallCard(m.navigationOptions(), m.width)
-			if !expanded.floating() || !strings.Contains(m.screen, "GeoSite.dat") || !strings.HasPrefix(m.screen, m.scene.cache.lines[0]+"\n") {
+			if !expanded.Floating() || !strings.Contains(m.screen, "GeoSite.dat") || !strings.HasPrefix(m.screen, m.scene.cache.lines[0]+"\n") {
 				t.Fatal("the file list should expand without leaving a gap above the sky")
 			}
-			m, _ = click(m, findTarget(t, m, "setup.geo-details"))
+			m, _ = clickTarget(t, m, "setup.geo-details")
 			check("collapsed result")
 		})
 	}
@@ -243,8 +239,8 @@ func TestInstallArrivalFallsBackForLongDiagnostic(t *testing.T) {
 	m.wizard.FailedKind = "prepare"
 	m.layout()
 	card := m.inlineInstallCard(m.navigationOptions(), m.width)
-	if card.panel.W != m.width || !m.targetVisible("setup.resolve") {
-		t.Fatalf("long error did not reclaim the width for recovery: %+v", card.panel)
+	if card.Panel.W != m.width || !m.targetVisible("setup.resolve") {
+		t.Fatalf("long error did not reclaim the width for recovery: %+v", card.Panel)
 	}
 }
 
@@ -285,8 +281,7 @@ func TestInstallArrivalSkipDoesNotActivate(t *testing.T) {
 			if m.arrival.phase != arrivalOff || m.focus != "nav.overview" || !m.targetVisible(m.focus) {
 				t.Fatalf("no way back to navigation: %s", m.focus)
 			}
-			m, _ = update(m, key("3"))
-			m, _ = update(m, key("1"))
+			m, _ = update(m, key("3"), key("1"))
 			if m.dashboardOptions().installOnly || m.arrival.moving() {
 				t.Fatal("re-entering overview replayed the intro")
 			}
@@ -468,7 +463,7 @@ func TestInstallArrivalReturningSkipDoesNotInstall(t *testing.T) {
 	if m.arrival.phase != arrivalOpening || !m.arrival.returning {
 		t.Fatal("expected the short opening")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.install"))
+	m, _ = clickTarget(t, m, "setup.install")
 	if m.arrival.phase != arrivalCard || m.busy || m.wizard.InstallRequested || m.targetVisible("nav.overview") {
 		t.Fatal("click while the card was moving should only skip the animation")
 	}

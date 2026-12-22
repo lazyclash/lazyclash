@@ -126,7 +126,7 @@ func TestAutostartToggleRetainsFocusAfterRefresh(t *testing.T) {
 	directionCleanup(t, &m)
 	m.page, m.focus, m.width, m.height = "settings", "settings.language", 160, 45
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, settings.AutostartID))
+	m, cmd := clickTarget(t, m, settings.AutostartID)
 	m = finishProfileJob(t, m, cmd)
 	if !m.snapshot.Service.Enabled || m.focus != settings.AutostartID || !strings.Contains(m.contextHelp(), m.tr("dashboard.settings.disableAutostart")) {
 		t.Fatalf("enabling autostart should leave its disable action focused, got %q", m.focus)

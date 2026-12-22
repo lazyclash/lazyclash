@@ -101,8 +101,8 @@ func TestSearchCursorTracksChineseAndScrolledMiddleEditing(t *testing.T) {
 	for _, page := range []string{"connections", "rules", "logs", "providers"} {
 		t.Run(page, func(t *testing.T) {
 			m, id := cursorSearchModel(t, page)
-			m, _ = click(m, findTarget(t, m, id))
-			m, _ = update(m, tea.PasteMsg{Content: "中文"})
+			m, _ = clickTarget(t, m, id)
+			m, _ = update(m, paste("中文"))
 			field := findTarget(t, m, id)
 			cursor := m.View().Cursor
 			if cursor == nil || cursor.X != field.X+2+4 || cursor.Y != field.Y+1 {
@@ -136,7 +136,7 @@ func TestSearchCursorTracksChineseAndScrolledMiddleEditing(t *testing.T) {
 
 func TestSearchCursorHidesBehindOverlaysAndClippedFields(t *testing.T) {
 	m, id := cursorSearchModel(t, "rules")
-	m, _ = click(m, findTarget(t, m, id))
+	m, _ = clickTarget(t, m, id)
 	if m.View().Cursor == nil {
 		t.Fatal("fixture has no focused cursor")
 	}
@@ -183,7 +183,7 @@ func TestSearchCursorRespectsColorCapability(t *testing.T) {
 			t.Run(fmt.Sprint(profile, "/", noColor), func(t *testing.T) {
 				m, id := cursorSearchModel(t, "logs")
 				m.colorProfile, m.noColor = profile, noColor
-				m, _ = click(m, findTarget(t, m, id))
+				m, _ = clickTarget(t, m, id)
 				view := m.View()
 				if view.Cursor == nil || view.Cursor.Shape != tea.CursorBar {
 					t.Fatal("color capability removed the real search cursor")
@@ -223,7 +223,7 @@ func TestProxySearchCursorAndClearAcrossResize(t *testing.T) {
 				assertRegions(t, m.targets, size[0], size[1])
 			}
 			field := findTarget(t, m, "proxies.search")
-			m, _ = click(m, findTarget(t, m, "proxies.clear"))
+			m, _ = clickTarget(t, m, "proxies.clear")
 			if m.proxies.Search.Value() != "" || !m.proxies.Search.Focused() || !m.proxies.Editing || m.focus != "proxies.search" || hasAction(m.targets, "proxies.clear") || m.View().Cursor == nil {
 				t.Fatal("clear action lost the editable input or retained its query")
 			}

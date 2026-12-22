@@ -54,8 +54,12 @@ func (m *Model) canFillInstallScreen() bool {
 	return !m.scene.simple && m.supportsInstallScene(m.width, frame.ContentBottom(m.height, m.keyHints.hidden))
 }
 
+func (m *Model) installFillsScreen() bool {
+	return m.arrival.active() && m.page == "overview" && m.inlineInstallVisible() && m.canFillInstallScreen()
+}
+
 func (m *Model) configureInstallScreen(o *dashboardOptions) {
-	if !o.InlineInstall || !m.arrival.active() || !m.canFillInstallScreen() {
+	if !m.installFillsScreen() {
 		return
 	}
 	o.installOnly = true

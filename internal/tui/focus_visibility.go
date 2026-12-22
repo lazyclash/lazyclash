@@ -139,7 +139,7 @@ func (m *Model) revealHiddenTarget(id string) bool {
 		m.focus = closeID
 		return true
 	}
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	if !clippedPageFocus(id, m.targets, m.total, g.Height) {
 		return false
 	}

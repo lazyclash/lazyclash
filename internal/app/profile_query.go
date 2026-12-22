@@ -28,7 +28,7 @@ type ProfileInfo struct {
 	Quota             *profile.Quota            `json:"quota,omitempty"`
 }
 
-func (a *App) profileInfo(lib profile.Library, name string, m manifest, installed bool) (ProfileInfo, error) {
+func (a *App) profileInfo(lib profile.Library, name string, m manifest) (ProfileInfo, error) {
 	entry, ok := lib.Profiles[name]
 	if !ok {
 		return ProfileInfo{}, diag.New("diagnostic.profile.missing", "profile does not exist")
@@ -46,8 +46,8 @@ func (a *App) profileInfo(lib profile.Library, name string, m manifest, installe
 	if address, err := url.Parse(entry.Address); err == nil && (address.Scheme == "http" || address.Scheme == "https") {
 		info.Kind, info.Origin = "remote", address.Hostname()
 	}
-	if installed && m.Applied == name {
-		record, err := a.recipeRecord(lib, name)
+	if m.Applied == name {
+		record, _, err := a.recipeRecord(lib, name)
 		info.Pending = err != nil || m.Build == nil || m.Build.fingerprint() != record.fingerprint()
 		if !info.Pending {
 			// A published generation already passed validation. An older
@@ -66,16 +66,12 @@ func (a *App) profileInfo(lib profile.Library, name string, m manifest, installe
 func (a *App) ListProfiles(ctx context.Context) ([]ProfileInfo, error) {
 	out := []ProfileInfo{}
 	err := a.locked(ctx, func() error {
-		lib, _, err := a.library().Load()
-		if err != nil {
-			return err
-		}
-		m, installed, err := a.buildContext()
+		lib, m, err := a.profileLibrary()
 		if err != nil {
 			return err
 		}
 		for _, name := range lib.OrderedProfileIDs() {
-			info, err := a.profileInfo(lib, name, m, installed)
+			info, err := a.profileInfo(lib, name, m)
 			if err != nil {
 				return err
 			}
@@ -89,11 +85,7 @@ func (a *App) ListProfiles(ctx context.Context) ([]ProfileInfo, error) {
 func (a *App) ProfileDetails(ctx context.Context, name string) (ProfileInfo, error) {
 	var info ProfileInfo
 	err := a.locked(ctx, func() error {
-		lib, _, err := a.library().Load()
-		if err != nil {
-			return err
-		}
-		m, installed, err := a.buildContext()
+		lib, m, err := a.profileLibrary()
 		if err != nil {
 			return err
 		}
@@ -101,7 +93,7 @@ func (a *App) ProfileDetails(ctx context.Context, name string) (ProfileInfo, err
 		if err != nil {
 			return err
 		}
-		info, err = a.profileInfo(lib, id, m, installed)
+		info, err = a.profileInfo(lib, id, m)
 		return err
 	})
 	return info, err

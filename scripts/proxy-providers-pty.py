@@ -61,7 +61,7 @@ def exercise(preview, binary, output, language, profile, args):
     terminal = fixture_terminal(preview, binary, report, language, profile)
 
     def wait_slow_provider_row():
-        RULES.wait_until(terminal, lambda: any("remote_slow" in row and words["providers.update"] in row
+        RULES.wait_until(terminal, lambda: any("remote_slow" in row and "↻" in row
                                                for row in terminal.screen.text().splitlines()),
                          "Filtered provider row did not show its Update action")
 
@@ -94,7 +94,7 @@ def exercise(preview, binary, output, language, profile, args):
                          "Tab did not focus the in-field clear button")
         preview.capture(terminal, output, "providers-no-matches-40x16", args)
         terminal.key(b"\r")
-        terminal.wait("remote_nodes")
+        terminal.wait("remote_node…" if language == "en" else "remote_nodes")
         terminal.wait_absent(words["providers.no_matches.proxies"])
         terminal.key(b"\x1b")  # Clearing returns to the search editor.
         terminal.resize(160, 45)
@@ -103,57 +103,42 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b[H")
         terminal.key(b"u")
         RULES.wait_until(terminal, lambda: calls(report)["updates"] == ["remote_nodes"], "single provider did not update")
-        terminal.wait(words["providers.success"])
-        PANEL.click_label(terminal, words["providers.update_all"])
-        RULES.wait_until(terminal, lambda: len(calls(report)["attempts"] or []) == 6 and len(calls(report)["updates"] or []) == 5, "batch did not finish external sources")
+        terminal.wait(words["providers.entries.proxies"] % "6")
+        sources = ["remote_nodes", "local_nodes", "remote_second", "remote_third", "remote_slow", *PANEL.SCROLL_SOURCES]
+        PANEL.click_refresh(terminal, words["providers.update_all"])
+        expected = ["remote_nodes", *sources]
+        RULES.wait_until(terminal, lambda: len(calls(report)["updates"]) == len(sources), "batch did not finish external sources")
         failure = words["providers.failed"] % "fixture local source read failed"
         terminal.wait(failure)
         result = calls(report)
         assert result["failures"] == ["local_nodes"] and result["max_active"] == 3, result
-        assert all(not name.startswith(("inline", "compatible")) for name in result["attempts"]), result
+        assert sorted(result["attempts"]) == sorted(expected), result
+        assert sorted(result["updates"] + ["local_nodes"]) == sorted(expected), result
         preview.capture(terminal, output, "providers-partial-failure", args)
-        PANEL.click_label(terminal, words["providers.retry"])
-        RULES.wait_until(terminal, lambda: len(calls(report)["updates"] or []) == 6, "failed file provider did not retry")
+        PANEL.click_refresh(terminal, words["providers.retry"], "local_nodes")
+        RULES.wait_until(terminal, lambda: len(calls(report)["updates"]) == len(expected), "failed file provider did not retry")
         terminal.wait_absent(failure)
+        assert calls(report)["attempts"][-1] == "local_nodes"
         search(terminal, "remote_second")
-        terminal.wait(words["providers.update_scope"] % (1, 5))
+        terminal.wait(words["providers.filtered_count"] % (1, len(sources)))
         preview.capture(terminal, output, "providers-matching-only", args)
-        PANEL.click_label(terminal, words["providers.update_matches"])
-        RULES.wait_until(terminal, lambda: len(calls(report)["updates"] or []) >= 7, "filtered update did not finish")
-        assert calls(report)["attempts"][7:] == ["remote_second"], "filtered update touched a hidden provider"
-        search(terminal, "compatible")
-        terminal.wait("compatible_nodes")
-        terminal.wait(words["providers.update_scope"] % (0, 5))
-        terminal.wait(words["providers.readonly"])
+        PANEL.click_refresh(terminal, words["providers.update_matches"])
+        RULES.wait_until(terminal, lambda: len(calls(report)["updates"]) == len(expected) + 1, "filtered update did not finish")
+        assert calls(report)["attempts"][len(expected) + 1:] == ["remote_second"], "filtered update touched a hidden provider"
         attempts = len(calls(report)["attempts"])
-        PANEL.click_label(terminal, words["providers.update_matches"])
-        terminal.key(b"\x1b[H")
-        terminal.key(b"u")
-        terminal.settle()
-        assert len(calls(report)["attempts"]) == attempts, "read-only provider updated"
-        search(terminal, "inline")
-        terminal.key(b"\x1b[H")
-        terminal.settle()
-        terminal.wait("inline_nodes")
-        for width, height in PANEL.SIZES:
-            terminal.resize(width, height)
-            terminal.settle()
+        for hidden in ("compatible", "inline"):
+            search(terminal, hidden)
+            terminal.wait(words["providers.no_matches.proxies"])
+            terminal.wait(words["providers.filtered_count"] % (0, len(sources)))
+            assert hidden + "_nodes" not in terminal.screen.text()
+            RULES.click_cell(terminal, *PANEL.refresh_position(terminal))
             terminal.key(b"\x1b[H")
+            terminal.key(b"u")
             terminal.settle()
-            terminal.wait("inline_nodes")
-            controls = {key: PANEL.label_position(terminal, words[key]) for key in ("providers.update_matches", "providers.close")}
-            x, y = RULES.position(terminal, "inline_nodes")
-            PANEL.wheel(terminal, x + 1, y + 1, count=8)
-            terminal.wait_absent("inline_nodes")
-            def controls_restored():
-                try:
-                    return controls == {key: PANEL.label_position(terminal, words[key]) for key in controls}
-                except AssertionError:
-                    return False  # A resize/wheel redraw can split a fixed footer row.
-            RULES.wait_until(terminal, controls_restored, "panel controls scrolled")
-            preview.capture(terminal, output, "providers-scroll-%dx%d" % (width, height), args)
+            assert len(calls(report)["attempts"]) == attempts, "read-only provider updated"
+        PANEL.check_filtered_scroll(preview, terminal, output, words, args, len(sources))
         PANEL.click_label(terminal, words["providers.close"])
-        terminal.wait_absent("inline-extra")
+        terminal.wait_absent(PANEL.SCROLL_SOURCES[0])
         PROXIES.open_group(terminal, "PROXY")
         terminal.wait("Updated node")
         PROXIES.wait_delay(terminal, "Updated node", "67")
@@ -176,7 +161,8 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(160, 45)
         terminal.settle()
         PANEL.click_label(terminal, words["providers.title.proxies"], header=True)
-        terminal.wait("inline_nodes")
+        terminal.wait(PANEL.SCROLL_SOURCES[0])
+        terminal.wait(words["providers.filtered_count"] % (len(PANEL.SCROLL_SOURCES), len(sources)))
         search(terminal, "remote_slow")
         wait_slow_provider_row()
         terminal.key(b"\x1b[H")

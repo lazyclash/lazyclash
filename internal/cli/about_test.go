@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"github.com/nelvko/lazyclash/internal/version"
 )
 
@@ -42,9 +43,7 @@ func TestAboutUsesOnlyDisplayPreferences(t *testing.T) {
 	home := t.TempDir()
 	saved := []byte("{\"Language\":\"zh-Hans\",\"Theme\":\"light\",\"unrelated\":true}")
 	file := filepath.Join(home, prefs.Filename)
-	if err := os.WriteFile(file, saved, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(file, saved, 0600))
 	root := newCommand(home, "", []string{"about"})
 	locale, theme := commandAppearance(root)
 	if theme != "light" || locale.Language() != "zh-Hans" {

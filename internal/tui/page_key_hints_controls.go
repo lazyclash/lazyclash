@@ -13,7 +13,7 @@ import (
 
 func (m *Model) controlActionHelp(label string) string {
 	if m.page == "settings" {
-		width := dashboardBodyWidth(m.dashboardOptions())
+		width := m.viewport().Width
 		if width >= settings.ColumnsMinWidth {
 			return m.tr("settings.columnsActionHelp", label)
 		}
@@ -131,7 +131,7 @@ func (m *Model) overviewContextHelp() string {
 		return m.tr("navigation.overview.modeChoice")
 	}
 	if strings.HasPrefix(m.focus, "overview.card.") {
-		if m.overviewFrame().HasControls(dashboardBodyWidth(m.dashboardOptions())) {
+		if m.overviewFrame().HasControls(m.viewport().Width) {
 			return m.tr("overview.cardHint")
 		}
 		return m.tr("navigation.overview.readOnlyCard")

@@ -74,11 +74,7 @@ func removalSelectionChanged() error {
 }
 
 func (a *App) checkRemovableService(ctx context.Context) error {
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return err
-	}
-	status, err := a.Service.Inspect(ctx)
+	status, err := a.verifiedStatus(ctx)
 	if err != nil {
 		return err
 	}

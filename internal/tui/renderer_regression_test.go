@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"fmt"
 	"strings"
@@ -30,9 +32,7 @@ func TestRendererLeavesUnchangedWideRowsAlone(t *testing.T) {
 						screen.Clear()
 						uv.NewStyledString(fmt.Sprintf("\x1b[48;2;48;56;65m%s\ncounter: %d\x1b[m", title, counter)).Draw(screen, screen.Bounds())
 						renderer.Render(screen.RenderBuffer)
-						if err := renderer.Flush(); err != nil {
-							t.Fatal(err)
-						}
+						testutil.NoError(t, renderer.Flush())
 					}
 					draw(1)
 					output.Reset()
@@ -75,9 +75,7 @@ func TestRendererStillRepaintsChangedWideRows(t *testing.T) {
 				screen.Clear()
 				uv.NewStyledString(content).Draw(screen, screen.Bounds())
 				renderer.Render(screen.RenderBuffer)
-				if err := renderer.Flush(); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, renderer.Flush())
 			}
 			draw(change.before)
 			output.Reset()
@@ -106,9 +104,7 @@ func TestRendererKeepsWideGlyphAtRightMargin(t *testing.T) {
 		screen.Clear()
 		uv.NewStyledString(content).Draw(screen, screen.Bounds())
 		renderer.Render(screen.RenderBuffer)
-		if err := renderer.Flush(); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, renderer.Flush())
 	}
 	draw("ABCDEFGH")
 	output.Reset()

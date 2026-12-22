@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestModeRequiresObservedAPIState(t *testing.T) {
@@ -89,9 +90,7 @@ func TestSelectionSeparatesRejectionFromLostConfirmation(t *testing.T) {
 				return response, nil
 			})}}
 			prepared, err := client.PrepareSelection(ctx, "Choice", "REJECT")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if phase == "before" {
 				cancel()
 			}

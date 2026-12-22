@@ -22,6 +22,7 @@ import (
 func sampleRules() []controller.Rule {
 	return []controller.Rule{{Index: 0, Type: "DomainSuffix", Payload: "one.example.invalid", Proxy: "PROXY", Size: -1}, {Index: 1, Type: "Domain", Payload: "needle.example.invalid", Proxy: "REJECT", Size: -1}, {Index: 2, Type: "Match", Proxy: "DIRECT", Size: -1}}
 }
+
 func rulesModel(t *testing.T, b *fakeBackend) Model {
 	t.Helper()
 	m := runtimeModel(t, b)
@@ -55,7 +56,7 @@ func TestRulesPreserveOrderAndSearchInputExpandsInPlace(t *testing.T) {
 		t.Fatal("search characters triggered global commands")
 	}
 	m.rules.Search.Reset()
-	m, _ = update(m, tea.PasteMsg{Content: "NEEDLE"})
+	m, _ = update(m, paste("NEEDLE"))
 	list = m.rules.List(m.coreListIdle()).Rows
 	if len(list) != 1 || list[0].Index != 1 {
 		t.Fatal("case-insensitive payload search failed")
@@ -249,8 +250,7 @@ func TestRulesKeyboardMouseAndResponsiveFocus(t *testing.T) {
 			for i := 0; i < 30; i++ {
 				m, _ = update(m, special(tea.KeyDown))
 			}
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			if size[0] >= 20 && size[1] >= 8 && !hasAction(m.targets, "rule.30") {
 				t.Fatal("selected rule scrolled outside the viewport")
 			}
@@ -260,8 +260,7 @@ func TestRulesKeyboardMouseAndResponsiveFocus(t *testing.T) {
 				}
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			m, _ = update(m, special(tea.KeyEscape))
 			if m.rules.Expanded != "" {
 				t.Fatal("tiny rules expansion could not be collapsed")
@@ -271,7 +270,7 @@ func TestRulesKeyboardMouseAndResponsiveFocus(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m.rules.Snapshot.Rules[1].Proxy = strings.Repeat("long-target-", 10)
 	m.reconcileRules()
-	m, _ = click(m, findTarget(t, m, "rule.1"))
+	m, _ = clickTarget(t, m, "rule.1")
 	if m.rules.Expanded != "" || m.focus != "rule.1" || m.rules.Selected != rules.Identity(m.rules.Snapshot.Rules[1]) {
 		t.Fatal("mouse click did not select its rule in the list")
 	}
@@ -311,7 +310,7 @@ func TestRulesInlineExpansionWrapsFullPayloadAndKeepsListControls(t *testing.T) 
 		t.Fatal("expansion did not remain within the list")
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
-	body, targets := m.rulesView().Full(width)
+	body, targets := bodyText(m.rulesView().Window(width, 0, -1).Block)
 	var expanded layout.Region
 	for _, target := range targets {
 		if target.ID == "rule.0" {
@@ -336,8 +335,7 @@ func TestRulesInlineExpansionWrapsFullPayloadAndKeepsListControls(t *testing.T) 
 	if m.focus != "rule.1" || m.rules.Expanded == rules.Identity(sampleRules()[1]) {
 		t.Fatal("moving selection automatically expanded the next rule")
 	}
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "needle"})
+	m, _ = update(m, key("/"), paste("needle"))
 	if m.rules.Expanded != "" || len(m.rules.List(m.coreListIdle()).Rows) != 1 {
 		t.Fatal("filtering away an expanded rule retained its expansion")
 	}

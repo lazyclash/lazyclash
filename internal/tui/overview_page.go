@@ -33,7 +33,7 @@ func (m *Model) syncIPInfo(force bool) tea.Cmd {
 }
 
 func (m *Model) websiteCardInnerWidth() int {
-	return overview.WebsiteInnerWidth(dashboardBodyWidth(m.dashboardOptions()))
+	return overview.WebsiteInnerWidth(m.viewport().Width)
 }
 
 func (m *Model) testWebsites(target string) tea.Cmd {
@@ -50,7 +50,7 @@ func (m *Model) testWebsites(target string) tea.Cmd {
 func (m *Model) revealWebsiteCard() {
 	for _, card := range m.overviewCards() {
 		if card.ID == "overview.card.dashboard.website.title" {
-			card.H = min(card.H, max(1, dashboardGeometry(m.dashboardOptions()).Height))
+			card.H = min(card.H, max(1, m.viewport().Height))
 			m.revealBodyTarget(card)
 			return
 		}

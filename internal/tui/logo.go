@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -95,9 +96,13 @@ func logoIntroCenter(frame int) string {
 	return "z"
 }
 
+func (m *Model) sidebarVisible() bool {
+	return frame.SidebarVisible(m.width, m.height) && !m.installFillsScreen()
+}
+
 func (m *Model) logoVisible() bool {
-	o := m.dashboardOptions()
-	return dashboardGeometry(o).Sidebar && !o.Dim && !m.notification.Panel.Open && !m.menu.IsOpen() && !m.busy && !m.quitting && m.ctx.Err() == nil
+	return m.sidebarVisible() && !m.dashboardDimmed() && !m.notification.Panel.Open &&
+		!m.menu.IsOpen() && !m.busy && !m.quitting && m.ctx.Err() == nil
 }
 
 func (m *Model) logoIntroVisible() bool {

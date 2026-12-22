@@ -113,106 +113,119 @@ func readGenerationRecipeSource(dir string, m *manifest, rootOwned bool) error {
 	return nil
 }
 
+// deployedConfig pairs the bytes validated against the manifest with their
+// immutable generation. Keep it local to a locked operation, out of snapshots
+// and journals. After a generation switch, load the new pair.
+type deployedConfig struct {
+	target, manifestSHA string
+	raw                 []byte
+}
+
 func (a *App) load() (manifest, string, error) {
+	m, deployed, err := a.loadCurrent()
+	return m, deployed.target, err
+}
+
+func (a *App) loadCurrent() (manifest, deployedConfig, error) {
 	dir := filepath.Join(a.Home, "installation")
 	if _, err := os.Lstat(dir); err != nil {
-		return manifest{}, "", err
+		return manifest{}, deployedConfig{}, err
 	}
 
 	target, err := os.Readlink(filepath.Join(dir, "current"))
 	if err != nil {
-		return manifest{}, "", diag.New("diagnostic.installation.noGeneration", "installation has no valid current generation; refusing to modify")
+		return manifest{}, deployedConfig{}, diag.New("diagnostic.installation.noGeneration", "installation has no valid current generation; refusing to modify")
 	}
 	return a.loadGeneration(target)
 }
 
 // During a GEO switch current deliberately cannot be used as a directory.
 // Recovery may load only the guarded old generation named by its journal.
-func (a *App) loadGeneration(target string) (manifest, string, error) {
+func (a *App) loadGeneration(target string) (manifest, deployedConfig, error) {
 	dir := filepath.Join(a.Home, "installation")
 	for _, p := range []string{dir, filepath.Join(dir, "generations"), filepath.Join(dir, "runtime")} {
 		if err := existingDir(p); err != nil {
-			return manifest{}, "", diag.New("diagnostic.installation.incomplete", "installation is incomplete or unsafe: %v", err)
+			return manifest{}, deployedConfig{}, diag.New("diagnostic.installation.incomplete", "installation is incomplete or unsafe: %v", err)
 		}
 	}
 	if !generationName.MatchString(target) {
-		return manifest{}, "", diag.New("diagnostic.installation.generationTarget", "invalid current generation target")
+		return manifest{}, deployedConfig{}, diag.New("diagnostic.installation.generationTarget", "invalid current generation target")
 	}
 	if err := existingDir(filepath.Join(dir, target)); err != nil {
-		return manifest{}, "", diag.New("diagnostic.installation.generationUnsafe", "installation generation is incomplete or unsafe: %v", err)
+		return manifest{}, deployedConfig{}, diag.New("diagnostic.installation.generationUnsafe", "installation generation is incomplete or unsafe: %v", err)
 	}
 	if a.systemService() != nil {
 		if err := trustedRootAncestors(filepath.Join(dir, target)); err != nil {
-			return manifest{}, "", err
+			return manifest{}, deployedConfig{}, err
 		}
 		for _, path := range []string{filepath.Join(dir, "mihomo"), filepath.Join(dir, target, "config.yaml"), filepath.Join(dir, target, "manifest.json")} {
 			if err := trustedRootFile(path); err != nil {
-				return manifest{}, "", err
+				return manifest{}, deployedConfig{}, err
 			}
 		}
 	}
 	raw, err := store.Read(filepath.Join(dir, target, "manifest.json"))
 	if err != nil {
-		return manifest{}, "", diag.New("diagnostic.installation.manifestUnavailable", "installation manifest is unavailable: %v", err)
+		return manifest{}, deployedConfig{}, diag.New("diagnostic.installation.manifestUnavailable", "installation manifest is unavailable: %v", err)
 	}
 	var m manifest
 	if json.Unmarshal(raw, &m) != nil || m.ID == "" || m.Secret == "" || m.Service != a.Name {
-		return m, "", diag.New("diagnostic.installation.manifestInvalid", "invalid installation manifest or service name mismatch")
+		return m, deployedConfig{}, diag.New("diagnostic.installation.manifestInvalid", "invalid installation manifest or service name mismatch")
 	}
 	record, err := service.ReadInstance(dir)
 	if err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
 	if record.ID != m.ID || record.Backend != m.Backend || (a.Service != nil && record.Backend != a.backendName()) {
-		return m, "", errors.New("installation identity or core manager differs from the active generation")
+		return m, deployedConfig{}, errors.New("installation identity or core manager differs from the active generation")
 	}
 	if m.Mode != "" && !mihomo.ValidMode(m.Mode) {
-		return m, "", diag.New("diagnostic.installation.persistedMode", "invalid persisted proxy mode")
+		return m, deployedConfig{}, diag.New("diagnostic.installation.persistedMode", "invalid persisted proxy mode")
 	}
 	cfg, err := a.readGenerationConfig(target, m.SHA)
 	if err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
 	if err := readGenerationRecipeSource(filepath.Join(dir, target), &m, a.systemService() != nil); err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
 	applied, err := mihomo.ReadAppliedConfig(cfg, m.Mode, m.CoreSettings)
 	if err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
 	m.proxyUsers, m.accessRules = applied.ProxyUsers, applied.AccessRules
 	m.Mode, m.CoreSettings = applied.Mode, applied.General
 	m.DNSOverride, err = m.DNSOverride.Normalize()
 	if err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
 	bin, _, _ := a.paths()
 	info, err := os.Lstat(bin)
 	if err != nil {
-		return m, "", diag.New("diagnostic.installation.binaryUnavailable", "installation binary is unavailable: %v", err)
+		return m, deployedConfig{}, diag.New("diagnostic.installation.binaryUnavailable", "installation binary is unavailable: %v", err)
 	}
 	if !info.Mode().IsRegular() {
-		return m, "", diag.New("diagnostic.installation.binaryRegular", "installed binary is not a regular file")
+		return m, deployedConfig{}, diag.New("diagnostic.installation.binaryRegular", "installed binary is not a regular file")
 	}
 	hash, err := fileDigest(bin)
 	if err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
 	if hash != m.BinarySHA {
-		return m, "", diag.New("diagnostic.installation.binaryModified", "installed binary was modified; refusing to operate")
+		return m, deployedConfig{}, diag.New("diagnostic.installation.binaryModified", "installed binary was modified; refusing to operate")
 	}
 	m.Listeners.CoreOS = installedCoreOS(bin)
 	if err := a.verifyLifecycle(m); err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
 	// Validate stored connection settings without exposing credentials.
 	if err := m.Listeners.Validate(m.Controller, m.Secret, m.Port); err != nil {
-		return m, "", diag.New("diagnostic.installation.controllerSettings", "invalid managed controller settings")
+		return m, deployedConfig{}, diag.New("diagnostic.installation.controllerSettings", "invalid managed controller settings")
 	}
 	if err := a.validateTUN(m, applied.TUN); err != nil {
-		return m, "", err
+		return m, deployedConfig{}, err
 	}
-	return m, target, nil
+	return m, deployedConfig{target: target, manifestSHA: digest(raw), raw: cfg}, nil
 }
 
 func (a *App) readGenerationConfig(target, sha string) ([]byte, error) {

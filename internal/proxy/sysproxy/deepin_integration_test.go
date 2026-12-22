@@ -1,6 +1,8 @@
 package sysproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -15,16 +17,12 @@ import (
 func checkDormantDeepinAuthentication(t *testing.T, ctx context.Context, m manager) {
 	t.Helper()
 	const key = "/system/proxy/https/use-authentication"
-	if err := exec.CommandContext(ctx, "dconf", "write", key, "true").Run(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, exec.CommandContext(ctx, "dconf", "write", key, "true").Run())
 	state, err := m.access(ctx, nil)
 	if err != nil || state["https.use-authentication"] != (field{true, true}) || m.canTakeOver(state) {
 		t.Fatalf("shared dconf authentication flag failed to prevent acquisition: %v", err)
 	}
-	if err := exec.CommandContext(ctx, "dconf", "reset", key).Run(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, exec.CommandContext(ctx, "dconf", "reset", key).Run())
 }
 
 // Opt in only from a disposable Deepin graphical account. Exercise the same
@@ -84,9 +82,7 @@ func TestDeepinSessionIntegration(t *testing.T) {
 			t.Errorf("restoring the disposable Deepin configuration: %v", err)
 		}
 	}()
-	if err := m.update(ctx, owner, 18321, []string{"127.0.0.1"}, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, owner, 18321, []string{"127.0.0.1"}, false))
 	command("gdbus", "call", "--session", "--dest", "org.deepin.dde.Network1", "--object-path",
 		"/org/deepin/dde/Network1", "--method", "org.deepin.dde.Network1.SetProxy", "https",
 		"external-control-center.invalid", "18444")
@@ -108,13 +104,9 @@ func TestDeepinSessionIntegration(t *testing.T) {
 		if err != nil || !s.Owned || !s.Conflict || s.Applied {
 			t.Fatalf("expected an externally changed owned proxy, error = %v", err)
 		}
-		if err := viewer.update(ctx, owner, 18322, nil, true); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, viewer.update(ctx, owner, 18322, nil, true))
 	}
-	if err := m.update(ctx, owner, 0, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, owner, 0, nil, false))
 	live, err := m.access(ctx, nil)
 	if err != nil || !reflect.DeepEqual(live, external) {
 		t.Fatalf("release replaced DDE's external edits: %v", err)

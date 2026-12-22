@@ -11,7 +11,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 func (a *App) requireService() error {
@@ -22,6 +21,41 @@ func (a *App) requireService() error {
 		return diag.New("diagnostic.runtime.serviceUnavailable", "Linux core management is unavailable")
 	}
 	return nil
+}
+
+// Verify the installed command and paths before trusting a manager's status.
+// Verification alone is also used on stop and recovery paths.
+func (a *App) verifyService(ctx context.Context) error {
+	if err := a.requireService(); err != nil {
+		return err
+	}
+	bin, config, data := a.paths()
+	return a.Service.Verify(ctx, bin, config, data)
+}
+
+func (a *App) verifiedStatus(ctx context.Context) (service.Status, error) {
+	if err := a.verifyService(ctx); err != nil {
+		return service.Status{}, err
+	}
+	return a.Service.Inspect(ctx)
+}
+
+// loadManaged checks ownership of the service before editing the live core.
+// The caller holds the instance lock and decides which states permit the edit.
+func (a *App) loadManaged(ctx context.Context) (manifest, deployedConfig, service.Status, error) {
+	if err := a.requireService(); err != nil {
+		return manifest{}, deployedConfig{}, service.Status{}, err
+	}
+	m, base, err := a.loadCurrent()
+	if err != nil {
+		return manifest{}, deployedConfig{}, service.Status{}, err
+	}
+	status, err := a.verifiedStatus(ctx)
+	return m, base, status, err
+}
+
+func serviceChanging(status service.Status) bool {
+	return status.State == "activating" || status.State == "deactivating" || status.State == "reloading"
 }
 
 // registerService uses published installation paths. The installation use case
@@ -136,12 +170,12 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 		}
 	}
 }
+
 func (a *App) restartReady(ctx context.Context, m manifest) error {
 	if err := a.checkListenerFiles(ctx, manifestSettings(m)); err != nil {
 		return err
 	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	finishProxyChange := a.beginProxyChange(proxyCoreScope)
@@ -158,21 +192,11 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if action != "start" && action != "stop" && action != "restart" {
 		return diag.New("diagnostic.runtime.action", "unsupported service action")
 	}
-	if a.systemService() != nil {
-		if err := trustedRootAncestors(a.Home); err != nil {
-			return err
-		}
-	}
-	unlock, err := store.Lock(ctx, a.Home)
+	unlock, err := a.lockHome(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if a.systemService() != nil {
-		if err := trustedRootAncestors(a.Home); err != nil {
-			return err
-		}
-	}
 	if err := a.requireService(); err != nil {
 		return err
 	}
@@ -186,8 +210,7 @@ func (a *App) Control(ctx context.Context, action string) error {
 		if action != "stop" {
 			return removalErr
 		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+		if err := a.verifyService(ctx); err != nil {
 			return errors.Join(removalErr, err)
 		}
 		if err := a.stopAndInspect(ctx); err != nil {
@@ -216,15 +239,12 @@ func serviceStopped(status service.Status) bool {
 }
 
 func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
-	m, target, err := a.load()
+	m, deployed, err := a.loadCurrent()
 	if err != nil {
 		return err
 	}
 	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return err
-	}
-	status, err := a.Service.Inspect(ctx)
+	status, err := a.verifiedStatus(ctx)
 	if err != nil {
 		return err
 	}
@@ -242,14 +262,10 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	// after preparation because another process may have taken a socket meanwhile.
 	if action == "start" && serviceStopped(status) {
 		if err := a.checkPorts(ctx, m); err != nil {
-			return a.suggestStartPort(ctx, m, target, m.Port, err)
+			return a.suggestStartPort(ctx, m, deployed.target, m.Port, err)
 		}
 	}
-	configBytes, err := store.Read(config)
-	if err != nil {
-		return err
-	}
-	candidate, err := a.prepareGeoCandidate(ctx, bin, m, configBytes)
+	candidate, err := a.prepareGeoCandidate(ctx, bin, m, deployed.raw)
 	if err != nil {
 		return err
 	}
@@ -268,7 +284,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	if !status.Active && status.State != "activating" {
 		if err := a.checkPorts(ctx, m); err != nil {
 			if action == "start" && serviceStopped(status) {
-				return a.suggestStartPort(ctx, m, target, m.Port, err)
+				return a.suggestStartPort(ctx, m, deployed.target, m.Port, err)
 			}
 			return err
 		}
@@ -300,7 +316,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 		}
 	}
 	if needsGeo {
-		if err := a.publishPreparedGeo(ctx, target, m, configBytes, status, candidate); err != nil {
+		if err := a.publishPreparedGeo(ctx, deployed.target, m, deployed.raw, status, candidate); err != nil {
 			return a.finishOperation(r, raw, err)
 		}
 	}

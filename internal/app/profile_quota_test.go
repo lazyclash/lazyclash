@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *testing.T) {
@@ -40,21 +41,13 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 			t.Fatal("stored quota differs from the published metadata", err)
 		}
 	}
-	if err := addTestSubscription(t.Context(), a, "work", "https://profile.invalid/work"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "work"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "work", "https://profile.invalid/work"))
+	testutil.NoError(t, a.Apply(t.Context(), "work"))
 	_, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	check(profile.Quota{UsedBytes: 30, TotalBytes: 100, ExpiresAt: 2000000000})
 	header = "upload=11;download=25;total=200"
-	if err := a.Refresh(t.Context(), "work"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "work"))
 	updated := profile.Quota{UsedBytes: 36, TotalBytes: 200}
 	check(updated)
 	body, header = "invalid: response", "expire=999"
@@ -63,25 +56,17 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 	}
 	check(updated)
 	body, header = valid, "invalid"
-	if err := a.Refresh(t.Context(), "work"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "work"))
 	check(profile.Quota{})
 	header = "expire=123"
-	if err := a.Refresh(t.Context(), "work"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "work"))
 	check(profile.Quota{ExpiresAt: 123})
 	local := filepath.Join(t.TempDir(), "local.yaml")
 	write(t, local, []byte(valid))
-	if err := setTestProfileAddress(t.Context(), a, "work", local); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileAddress(t.Context(), a, "work", local))
 	check(profile.Quota{})
 	header = "upload=1;download=3;total=20"
-	if err := setTestProfileAddress(t.Context(), a, "work", "https://new.invalid"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileAddress(t.Context(), a, "work", "https://new.invalid"))
 	check(profile.Quota{UsedBytes: 4, TotalBytes: 20})
 	if _, current, err := a.load(); err != nil || current != generation || requests != 6 || len(svc.actions) != 0 {
 		t.Fatal("reading quota downloaded twice or changed the active generation", current, requests, err)

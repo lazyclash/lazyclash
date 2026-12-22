@@ -67,7 +67,7 @@ func TestProfileClickAppliesStableIDWithoutOpeningDetails(t *testing.T) {
 			b.snapshot.Service.State = tt.state
 			controls := 0
 			b.control = func(context.Context, string) error { controls++; return nil }
-			m, cmd := click(m, findTarget(t, m, "profile.0"))
+			m, cmd := clickTarget(t, m, "profile.0")
 			if !m.busy || m.form != "" || m.snapshot.Applied != "default" {
 				t.Fatal("single click did not queue application while preserving the last committed selection")
 			}
@@ -93,7 +93,7 @@ func TestProfileClickCurrentSelectionNeverReapplies(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unchanged", true: "pending"}[pending], func(t *testing.T) {
 			m, b := profileClickModel(t, true, true, true, pending)
-			m, cmd := click(m, findTarget(t, m, "profile.0"))
+			m, cmd := clickTarget(t, m, "profile.0")
 			if cmd != nil || m.busy || len(b.calls) != 0 || len(m.notification.Items) != 0 {
 				t.Fatal("clicking the current card queued an unnecessary reload")
 			}
@@ -103,7 +103,7 @@ func TestProfileClickCurrentSelectionNeverReapplies(t *testing.T) {
 
 func TestProfileClickRequiresInstalledCore(t *testing.T) {
 	m, b := profileClickModel(t, false, false, false, false)
-	m, load := click(m, findTarget(t, m, "profile.0"))
+	m, load := clickTarget(t, m, "profile.0")
 	m = finishProfileSettingsLoad(t, m, load)
 	if m.form != "profile-settings" || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" {
 		t.Fatal("clicking a profile without an installed core tried to apply it")
@@ -114,7 +114,7 @@ func TestProfileClickRefreshButtonDoesNotApplyItsCard(t *testing.T) {
 	m, b := profileClickModel(t, true, true, false, false)
 	var refreshed string
 	b.refresh = func(_ context.Context, id string) error { refreshed = id; return nil }
-	m, cmd := click(m, findTarget(t, m, "profiles.refresh.0"))
+	m, cmd := clickTarget(t, m, "profiles.refresh.0")
 	m = finishProfileJob(t, m, cmd)
 	if refreshed != "p-stable-profile-id" || len(b.calls) != 0 || m.snapshot.Applied != "default" {
 		t.Fatal("refresh button clicked through to its containing profile")
@@ -124,7 +124,7 @@ func TestProfileClickRefreshButtonDoesNotApplyItsCard(t *testing.T) {
 func TestProfileClickFailureRetainsCommittedSelection(t *testing.T) {
 	m, b := profileClickModel(t, true, true, false, false)
 	b.err = errors.New("core rejected the candidate configuration")
-	m, cmd := click(m, findTarget(t, m, "profile.0"))
+	m, cmd := clickTarget(t, m, "profile.0")
 	m = finishProfileJob(t, m, cmd)
 	if len(b.calls) != 1 || m.snapshot.Applied != "default" || m.busy || !strings.Contains(m.failure, b.err.Error()) {
 		t.Fatal("failed application changed selection or hid its failure", m.failure)
@@ -152,7 +152,7 @@ func TestProfileSettingsNeverChangesSelection(t *testing.T) {
 			if len(actions) != 2 || actions[0].field != profileCreateCancel || actions[1].field != profileCreateSave {
 				t.Fatalf("unexpected settings actions: %+v", actions)
 			}
-			m, _ = click(m, findTarget(t, m, "profile-create.cancel"))
+			m, _ = clickTarget(t, m, "profile-create.cancel")
 			if m.form != "" || m.snapshot.Applied != selected || len(b.calls) != 0 {
 				t.Fatal("closing settings unexpectedly changed selection")
 			}
@@ -181,31 +181,37 @@ func TestProfileClickIgnoresRightButtonAndMotion(t *testing.T) {
 	}
 }
 
-func TestProfileClickCannotEscapeBusyOrOverlayState(t *testing.T) {
+func TestProfileCardBlocksInputBehindOverlays(t *testing.T) {
 	for _, state := range []string{"busy", "quitting", "form", "ports", "wizard", "sidebar"} {
-		t.Run(state, func(t *testing.T) {
-			m, b := profileClickModel(t, true, true, false, false)
-			card := findTarget(t, m, "profile.0")
-			switch state {
-			case "busy":
-				m.busy = true
-			case "quitting":
-				m.quitting = true
-			case "form":
-				m.openForm()
-			case "ports":
-				m.network.Open = true
-			case "wizard":
-				m.wizard.Open = true
-			case "sidebar":
-				m.sidebarOpen = true
-			}
-			job, generation := m.job, m.id
-			m, _ = click(m, card)
-			if len(b.calls) != 0 || m.job != job || m.id != generation || m.snapshot.Applied != "default" {
-				t.Fatal("a card click escaped the current task or modal layer")
-			}
-		})
+		for _, button := range []tea.MouseButton{tea.MouseLeft, tea.MouseRight} {
+			t.Run(state+"/"+button.String(), func(t *testing.T) {
+				m, b := profileClickModel(t, true, true, false, false)
+				card := findTarget(t, m, "profile.0")
+				switch state {
+				case "busy":
+					m.busy = true
+				case "quitting":
+					m.quitting = true
+				case "form":
+					m.openForm()
+				case "ports":
+					m.network.Open = true
+				case "wizard":
+					m.wizard.Open = true
+				case "sidebar":
+					m.sidebarOpen = true
+				}
+				job, generation := m.job, m.id
+				if button == tea.MouseLeft {
+					m, _ = click(m, card)
+				} else {
+					m, _ = update(m, tea.MouseClickMsg{X: card.X + card.W/2, Y: card.Y + card.H/2, Button: button})
+				}
+				if m.menu.IsOpen() || len(b.calls) != 0 || m.job != job || m.id != generation || m.snapshot.Applied != "default" {
+					t.Fatalf("blocked input escaped %s: menu=%t, calls=%d, job=%q, generation=%d", state, m.menu.IsOpen(), len(b.calls), m.job, m.id)
+				}
+			})
+		}
 	}
 }
 
@@ -231,7 +237,7 @@ func TestProfileSwitchReportsOnlyConfirmedOutcome(t *testing.T) {
 			b.snapshot.Service.State = "active"
 			b.snapshot.ProfileDetails = append(b.snapshot.ProfileDetails, app.ProfileInfo{ID: initial, Name: "Old subscription"})
 			m.snapshot = b.snapshot
-			m, cmd := click(m, findTarget(t, m, "profile.0"))
+			m, cmd := clickTarget(t, m, "profile.0")
 			result := inlineOperationMsg(t, cmd).(resultMsg)
 			result.snapshot.Applied = tt.observed
 			result.snapshot.ServiceError = tt.serviceIssue
@@ -254,7 +260,7 @@ func TestProfileSwitchReportsOnlyConfirmedOutcome(t *testing.T) {
 func TestProfileSwitchReplacesProgressWithObservedName(t *testing.T) {
 	m, b := profileClickModel(t, true, false, false, false)
 	b.snapshot.Service.State = "inactive"
-	m, cmd := click(m, findTarget(t, m, "profile.0"))
+	m, cmd := clickTarget(t, m, "profile.0")
 	if len(m.notification.Items) != 1 || m.notification.Items[0].Message != m.tr("profiles.applying") {
 		t.Fatalf("missing working message: %+v", m.notification.Items)
 	}

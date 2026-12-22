@@ -20,11 +20,6 @@ import (
 
 // Bubbles supplies the URL editor; the responsive card grid is a small custom
 // view because a vertical list/table would not preserve its spatial navigation.
-func (m View) Body(width int) (string, []layout.Region) {
-	layout := m.Grid(width)
-	body := m.Paint(layout, 0, layout.Total)
-	return strings.Join(body.Lines, "\n"), body.Targets
-}
 
 func (m View) paintProfileRow(grid Grid, first int) layout.Block {
 	var cards []layout.Block

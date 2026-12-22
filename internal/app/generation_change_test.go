@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func (a *App) writeGeneration(base string, m manifest, config []byte) (string, error) {
@@ -20,14 +21,10 @@ func (a *App) writeGeneration(base string, m manifest, config []byte) (string, e
 func stageFixtureGeneration(t *testing.T, a *App) *generationChange {
 	t.Helper()
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, config, _ := a.paths()
 	tx, err := a.stageApply(old, m, read(t, config), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return tx
 }
 
@@ -35,13 +32,9 @@ func TestVerifiedCleanupKeepsFilesReplacedAfterInspection(t *testing.T) {
 	for _, change := range []string{"root", "child", "edited"} {
 		t.Run(change, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "candidate")
-			if err := os.Mkdir(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Mkdir(dir, 0700))
 			info, err := os.Lstat(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			file := filepath.Join(dir, "config.yaml")
 			write(t, file, []byte("before"))
 			err = removeVerifiedFiles(dir, removalIdentity(info), "", func(tree map[string]string) error {
@@ -50,16 +43,10 @@ func TestVerifiedCleanupKeepsFilesReplacedAfterInspection(t *testing.T) {
 				}
 				switch change {
 				case "root":
-					if err := os.Rename(dir, dir+".old"); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.Mkdir(dir, 0700); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.Rename(dir, dir+".old"))
+					testutil.NoError(t, os.Mkdir(dir, 0700))
 				case "child":
-					if err := os.Rename(file, file+".old"); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.Rename(file, file+".old"))
 				}
 				write(t, file, []byte("replacement"))
 				return nil
@@ -88,23 +75,15 @@ func TestGenerationDiscardRequiresUnpublishedOriginalCandidate(t *testing.T) {
 			case "extra file":
 				write(t, filepath.Join(dir, "keep"), []byte("local data"))
 			case "replaced":
-				if err := os.Rename(dir, dir+".original"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Rename(dir, dir+".original"))
+				testutil.NoError(t, os.Mkdir(dir, 0700))
 				for _, file := range []string{"manifest.json", "config.yaml"} {
 					write(t, filepath.Join(dir, file), read(t, filepath.Join(dir+".original", file)))
 				}
 			case "current changed":
-				if err := store.Switch(tx.current, tx.New, tx.Old); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, store.Switch(tx.current, tx.New, tx.Old))
 			case "current missing":
-				if err := os.Remove(tx.current); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Remove(tx.current))
 			default:
 				write(t, filepath.Join(a.Home, change), []byte("{}"))
 			}
@@ -121,23 +100,17 @@ func TestGenerationDiscardRequiresUnpublishedOriginalCandidate(t *testing.T) {
 func TestGenerationDiskOnlyPublishKeepsNewTargetOnSyncFailure(t *testing.T) {
 	a, s := installedApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, config, _ := a.paths()
 	tx, err := a.stageGeneration(old, m, read(t, config), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	base := filepath.Dir(tx.current)
 	denyJournalSync(t, base)
 	if err := tx.publish(); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("expected a sync failure after rename, got %v", err)
 	}
 	tx.discard()
-	if err := os.Chmod(base, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(base, 0700))
 	if _, current, err := a.load(); err != nil || current != tx.New || len(s.actions) != 0 {
 		t.Fatal("published generation was lost after sync failure", current, err)
 	}
@@ -176,9 +149,7 @@ func TestGenerationPublishDetectsCandidateChangedDuringPolicyUpdate(t *testing.T
 	var p pending
 	var config string
 	s.policyHook = func(enabled bool) error {
-		if err := json.Unmarshal(read(t, path), &p); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal(read(t, path), &p))
 		config = filepath.Join(a.Home, "installation", p.New, "config.yaml")
 		write(t, config, []byte("local changes"))
 		return nil
@@ -212,9 +183,7 @@ func TestGenerationCoreRollbackChecksOwnershipBeforeCleanup(t *testing.T) {
 			j := stageCoreRecovery(t, a, true, true, false)
 			j.Restart = true
 			raw, err := json.Marshal(j)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			journal := filepath.Join(a.Home, "core-pending.json")
 			write(t, journal, raw)
 			base := filepath.Join(a.Home, "installation")
@@ -238,9 +207,7 @@ func TestGenerationCoreRollbackChecksOwnershipBeforeCleanup(t *testing.T) {
 				case "apply during restart":
 					writeOther()
 				case "backup during restart":
-					if err := os.Rename(backup, backup+".saved"); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.Rename(backup, backup+".saved"))
 					write(t, backup, []byte("keep me"))
 				}
 				return ctx.Err()
@@ -264,15 +231,9 @@ func TestGenerationFinishRequiresPublishedTarget(t *testing.T) {
 	a, _ := installedApp(t)
 	tx := stageFixtureGeneration(t, a)
 	defer tx.discard()
-	if err := tx.begin(); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.publish(); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Switch(tx.current, tx.Old, tx.New); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, tx.begin())
+	testutil.NoError(t, tx.publish())
+	testutil.NoError(t, store.Switch(tx.current, tx.Old, tx.New))
 	if err := tx.finish(func(cause error) error { t.Fatal("unexpected rollback", cause); return cause }); err == nil {
 		t.Fatal("confirmed a target that was no longer current")
 	}
@@ -286,15 +247,11 @@ func TestGenerationGeoCleanupRequiresOriginalJournal(t *testing.T) {
 	tx := stageFixtureGeneration(t, a)
 	tx.Geo = &geoTransition{}
 	undo := a.geoUndoDirectory(tx.pending)
-	if err := os.Mkdir(undo, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(undo, 0700))
 	asset := filepath.Join(undo, "GeoSite.dat")
 	write(t, asset, []byte("protected backup"))
 	raw, err := json.Marshal(tx.pending)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	replacement := append(bytes.Clone(raw), '\n')
 	write(t, tx.journal(), replacement)
 	if err := a.finishGeoJournal(tx.pending, raw); err == nil {

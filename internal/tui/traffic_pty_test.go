@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"os"
@@ -15,23 +17,13 @@ import (
 // TestTrafficPTYFixture observes the real TUI against a changing memory backend.
 // Samples use actual receipt times; no graph history is seeded or accelerated.
 func TestTrafficPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_TRAFFIC_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit traffic PTY report path required")
-	}
-	language := os.Getenv("LAZYCLASH_TRAFFIC_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
+	report := ptyReportPath(t, "TRAFFIC")
+	language := ptyLanguage("TRAFFIC")
 	b := &trafficPTYBackend{overviewPTYBackend: newOverviewPTYBackend("running"), report: report,
 		scenario: os.Getenv("LAZYCLASH_TRAFFIC_PTY_SCENARIO")}
 	b.pid.Store(4242)
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.writeReport(report, "finished"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Run(context.Background(), b, b, language))
+	testutil.NoError(t, b.writeReport(report, "finished"))
 }
 
 type trafficPTYBackend struct {

@@ -130,7 +130,7 @@ func TestProfileToolbarKeepsSourceForRetryAndClearsItAfterSuccess(t *testing.T) 
 	m, _ = update(m, tea.PasteMsg{Content: source})
 	for attempt := 1; attempt <= 2; attempt++ {
 		var cmd tea.Cmd
-		m, cmd = click(m, findTarget(t, m, "profiles.add"))
+		m, cmd = clickTarget(t, m, "profiles.add")
 		m = finishProfileJob(t, m, cmd)
 		if attempt == 1 && m.profilesUI.URL.Value() != source {
 			t.Fatal("failed import lost the source")
@@ -427,7 +427,7 @@ func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 		t.Fatal("expected a single download failure in the form", view)
 	}
 	m.profileCreateSetField(profileCreateCancel)
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if !strings.HasPrefix(m.focus, "notification.close.") {
 		t.Fatal("cannot focus the download result from the form", m.focus)
 	}
@@ -448,7 +448,7 @@ func TestProfileCreateFormButtonsUseModalHitTargets(t *testing.T) {
 	m.activate("profiles.create")
 	m.profileDialogs.fields.source.SetValue("https://example.com/profile.yaml")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+	m, cmd := clickTarget(t, m, "profile-create.save")
 	m = finishProfileJob(t, m, cmd)
 	if !called || m.form != "" {
 		t.Fatal("modal Save target did not submit and close the form")
@@ -513,7 +513,7 @@ func TestDeletingLastSavedProfileShowsEmptyLibrary(t *testing.T) {
 	}
 	m = profileMenuRightClick(t, m, "profile.0")
 	m, _ = chooseProfileMenuItem(t, m, "delete")
-	m, cmd := click(m, findTarget(t, m, "profile-delete.confirm"))
+	m, cmd := clickTarget(t, m, "profile-delete.confirm")
 	m = finishProfileJob(t, m, cmd)
 	if !strings.Contains(ansi.Strip(m.View().Content), m.tr("empty.profiles.none")) || hasAction(m.targets, "profile.0") ||
 		m.snapshot.Applied != "default" || !m.snapshot.Service.Active || len(b.calls) != 0 {

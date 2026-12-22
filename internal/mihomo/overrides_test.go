@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"reflect"
 	"strings"
 	"testing"
@@ -23,17 +25,11 @@ func TestYAMLDeepMerge(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original, err := decodeConfig([]byte(tc.original))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			override, err := decodeOverride([]byte(tc.override))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			want, err := decodeConfig([]byte(tc.want))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			mergeMapping(original, override)
 			if !reflect.DeepEqual(original, want) {
 				t.Fatalf("merged = %#v, want %#v", original, want)

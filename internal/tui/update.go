@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
@@ -338,7 +339,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		previousScroll := m.scroll
 		cmd = m.mouse(v)
 		if _, wheel := v.(tea.MouseWheelMsg); wheel && m.page == "rules" && m.scroll != previousScroll {
-			g := dashboardGeometry(m.dashboardOptions())
+			g := m.viewport()
 			m.scroll = min(m.scroll, max(0, m.total-g.Height))
 			point := v.Mouse()
 			m.hover = m.rulesPointerTarget(point.X, point.Y)
@@ -414,7 +415,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg, tea.BlurMsg, tea.ColorProfileMsg:
 			m.scene.waking = false
 		}
-		if m.page != previousPage || m.inputLayer() != layerPage || m.snapshotStale || !installedCoreRunning(m.snapshot) {
+		if m.page != previousPage || m.inputLayer() != layerPage || m.snapshotStale || !core.Running(m.snapshot) {
 			m.scene.waking = false
 		}
 	}

@@ -37,7 +37,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 	m.snapshot.Proxies["HK 01"] = proxy
 
 	idleID := m.probeSpinner.ID()
-	m, cmd := click(m, findTarget(t, m, delay))
+	m, cmd := clickTarget(t, m, delay)
 	if cmd == nil || m.probeSpinner.ID() == idleID || !m.probeSpinnerVisible() {
 		t.Fatal("clicking a node delay did not start a new spinner run")
 	}
@@ -69,7 +69,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 		t.Fatal("a tick after completion resumed the animation")
 	}
 
-	m, cmd = click(m, findTarget(t, m, delay))
+	m, cmd = clickTarget(t, m, delay)
 	if cmd == nil || m.probeSpinner.ID() == stale.ID || !m.probeSpinnerVisible() {
 		t.Fatal("retest did not start an independent spinner run")
 	}

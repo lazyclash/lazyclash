@@ -15,7 +15,7 @@ func inlineScrolledAway(t *testing.T, id string, height int) Model {
 	m := ready(&fakeBackend{})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 	if id != "setup.install" {
-		m, _ = click(m, findTarget(t, m, "setup.version"))
+		m, _ = clickTarget(t, m, "setup.version")
 		choice, value := tea.KeyDown, "v1.19.33"
 		if id == "setup.local" {
 			choice, value = tea.KeyEnd, "/tmp/fixture-mihomo"
@@ -125,8 +125,7 @@ func TestInlineInstallCoveredEditorRespectsNotice(t *testing.T) {
 	if m.targetVisible(id) || notice.Covering(m.notification.Overlays, id) == "" {
 		t.Fatal("expected a notice covering the input")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "hidden"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("hidden"), special(tea.KeyEnter))
 	if m.focus != "notification.close.1" || m.busy || m.wizard.InstallRequested || m.wizard.Version.Value() != draft {
 		t.Fatal("editing or activation reached through the notice")
 	}

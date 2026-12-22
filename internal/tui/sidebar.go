@@ -356,7 +356,7 @@ func (m *Model) sidebarWheel(msg tea.MouseWheelMsg) bool {
 	if m.wizard.Open || m.downloads.Open || m.form != "" {
 		return false
 	}
-	o := m.dashboardOptions()
+	o := m.layoutOptions()
 	if !dashboardGeometry(o).Sidebar && !m.sidebarOpen {
 		return false
 	}

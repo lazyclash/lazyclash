@@ -130,7 +130,7 @@ func TestProxiesNodeDelayClickTestsOnlyItsNodeWithoutSelecting(t *testing.T) {
 			if !hasAction(m.contentTargets(), id) {
 				t.Fatalf("keyboard navigation omits delay action %s for %s", id, node)
 			}
-			m, cmd := click(m, findTarget(t, m, id))
+			m, cmd := clickTarget(t, m, id)
 			if cmd == nil || m.busy || m.proxyFrame().GroupTesting(group) || m.proxies.PendingNode != "" || backend.selections != 0 || m.focus != id || !reflect.DeepEqual(m.proxies.Expanded, beforeExpansion) {
 				t.Fatalf("delay click selected a node or changed the group: focus=%s pending=%s expanded=%+v", m.focus, m.proxies.PendingNode, m.proxies.Expanded)
 			}
@@ -625,7 +625,7 @@ func TestProxiesPartialDelayDirectoryStillAllowsNodeSelection(t *testing.T) {
 	m.snapshot.ProxyMembersDiagnostic = fmt.Errorf("fixture provider metadata unavailable")
 	prepareProxyTestDirectory(&m)
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "node.0.1"))
+	m, cmd := clickTarget(t, m, "node.0.1")
 	if !m.busy || m.proxies.PendingNode != "HK 01" {
 		t.Fatal("a latency directory error blocked selector activation")
 	}
@@ -694,7 +694,7 @@ func TestProxiesPartialDelayRetryOnlyAppearsWithBrowsableGroups(t *testing.T) {
 				m.snapshot.Groups = nil
 			}
 			prepareProxyTestDirectory(&m)
-			_, hits := m.proxyFrame().Body(95)
+			_, hits := bodyText(m.proxyBlock(95))
 			if hasAction(hits, "proxies.retry") != tc.wantRetry {
 				t.Fatalf("unexpected retry availability: %v", tc.wantRetry)
 			}

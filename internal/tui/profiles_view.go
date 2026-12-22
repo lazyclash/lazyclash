@@ -7,12 +7,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) profileView() profiles.View {
-	viewport := dashboardGeometry(m.dashboardOptions())
+	viewport := m.viewport()
 	focus := m.pagePointer.Keyboard(m.focus)
 	if m.focus == "profiles.url" {
 		focus = m.focus // The live input always shows its cursor.
@@ -44,7 +45,7 @@ func (m *Model) firstImportScene(g frame.Geometry, grid profiles.Grid, body *lay
 	if height < 5 {
 		return
 	}
-	inset := installPanelInset(g.Width)
+	inset := core.PanelInset(g.Width)
 	width := g.Width - 2*inset
 	hint := m.tr("dashboard.setup.profileGuide")
 	phase := sleepcat.Idle
@@ -55,7 +56,7 @@ func (m *Model) firstImportScene(g frame.Geometry, grid profiles.Grid, body *lay
 		phase = sleepcat.Installed
 	}
 	art := m.landscape(g.Width, height, 0, phase, nil, now)
-	guide := []string{m.installSteps(width, true), theme.Render(layout.Crop(hint, width), theme.Muted, theme.Panel, false)}
+	guide := []string{m.installStatus().Steps(width, true), theme.Render(layout.Crop(hint, width), theme.Muted, theme.Panel, false)}
 	if top > len(body.Lines) {
 		body.Blank()
 	}

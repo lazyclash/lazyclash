@@ -258,13 +258,17 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
     terminal.wait(words["terminal.title"])
     terminal.wait("17897 ❯")
     terminal.settle()
+    if scenario == "pending":
+        note = words["tun.notApplied"]
+        assert terminal.screen.setting_control(words["dashboard.network.tun"], note)
+        assert terminal.screen.text().count(note) == 1
     if scenario == "running":
         # The unfocused settings behind the dialog can also contain 关闭.
         close = words["profiles.close"]
         close_button = f"›[{close}]" if profile == "no-color" else f"› {close}"
         for heading, title, marker in (("dashboard.field.systemProxy", "network.systemConfig.title", words["bypass.offline"]),
                                        ("dashboard.network.virtualNIC", "network.tunConfig.title", close_button)):
-            click_point(terminal, terminal.screen.setting_control(words[heading], "❯"))
+            click_point(terminal, terminal.screen.setting_control(words[heading], "⚙"))
             terminal.wait(words[title])
             terminal.wait(marker)
             assert words["system.enable"] not in terminal.screen.text()
@@ -291,7 +295,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         sections.append(("tun", words["dashboard.network.tun"], words["network.tunConfig.hostTitle"]))
     for section, heading, title in sections:
         terminal.settle()
-        point = terminal.screen.setting_control(heading, "❯")
+        point = terminal.screen.setting_control(heading, "⚙")
         assert point, "missing settings detail: " + heading
         click_point(terminal, point)
         cancel = words["profiles.close" if section == "system" else "ports.cancel"]
@@ -328,21 +332,20 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         terminal.resize(160, 45)
         terminal.settle()
         if section == "tun" and scenario == "pending":
-            label = words["network.tunConfig.policy"]
-            terminal.wait(label)
-
-            def policy_switch(on):
-                tracks = ("░░██", "\ue0b6 \ue0b6\ue0b4") if on else ("██░░", "\ue0b6\ue0b4 \ue0b4")
-                return next((point for track in tracks if (point := terminal.screen.setting_control(label, track))), None)
-
-            point = policy_switch(True)
-            assert point, terminal.screen.text()
-            click_point(terminal, point)
-            terminal.wait_until(lambda: policy_switch(False), "TUN draft switch did not turn off")
+            terminal.wait(cancel)
+            # Host policy is a readout here. The saved policy differs from
+            # the running state, and leaving the dialog must not change either.
+            terminal.wait(words["diagnostic.snapshot.tunMismatch"])
+            for key, state in (("runtime", "off"), ("policy", "on")):
+                label = words["network.tunConfig." + key]
+                assert terminal.screen.setting_control(label, words["dashboard.control." + state])
         if section == "tun":
             # The backdrop can contain the same Chinese word in a status label.
             left, top, right, bottom = check_network_modal(terminal, title, profile)
             point = next((x, y) for x, y in text_points(terminal, cancel) if left < x < right and top < y < bottom)
+            # The Chinese mismatch explanation also contains the word "save".
+            footer = "".join(terminal.screen.cells[point[1]][left:right])
+            assert words["profile_settings.save"] not in footer, footer
             click_point(terminal, point)
         else:
             terminal.key(b"\x1b")
@@ -477,21 +480,19 @@ def inspect_network_card(terminal, outline, words, scenario):
     names = (words["terminal.title"], desktop, tun)
     rows = [next(i for i, line in enumerate(card_rows) if name in line) for name in names]
     assert rows[0] < rows[1] < rows[2], card_text
-    if scenario != "pending":
-        assert words["dashboard.status.unavailable"] in card_rows[rows[1]], card_text
-        assert words["dashboard.status.unavailable"] in card_rows[rows[2]], card_text
-    for row in rows:
-        assert re.search(r"██░{2}|░{2}██|\ue0b6\ue0b4 \ue0b4|\ue0b6 \ue0b6\ue0b4", card_rows[row]), card_text
+    # Basic mode uses the slider for steady state and the gear for details.
+    for i, row in enumerate(rows):
+        check_network_switch(card_rows[row], on=i == 2 and scenario == "pending")
         assert " ›" not in card_rows[row].rstrip(), card_text
     if scenario == "running":
-        terminal_row = card_rows[rows[0]]
-        assert words["dashboard.network.off"] in terminal_row and "○" not in terminal_row, card_text
-        assert "██░░" in terminal_row or "\ue0b6\ue0b4 \ue0b4" in terminal_row, card_text
+        assert "○" not in card_rows[rows[0]], card_text
     for hidden in ("127.0.0.1:", "17897"):
         assert hidden not in card_text, "network summary retained " + hidden
-    if scenario == "pending":
-        # The saved policy is on, but this running core reports TUN off.
-        assert card_text.count(words["tun.notApplied"]) == 1, card_text
+
+
+def check_network_switch(row, on):
+    tracks = ("░░██", "\ue0b6 \ue0b6\ue0b4") if on else ("██░░", "\ue0b6\ue0b4 \ue0b4")
+    assert "⚙" in row and any(track in row for track in tracks), row
 
 
 def route_mode_titles(preview, terminal, words, x, y, right, bottom):
@@ -633,7 +634,7 @@ def assert_fixture_ip(terminal, words):
         (2, "IPv4", words["dashboard.ip.location"]),
         (3, "203.0.113.17", "Japan · Tokyo"),
         (5, words["dashboard.ip.riskScore"], words["dashboard.ip.type"]),
-        (6, "25", words["dashboard.ip.residential"] + " · " + words["dashboard.ip.native"]),
+        (6, "25% " + words["dashboard.ip.risk.neutral"], words["dashboard.ip.residential"] + " · " + words["dashboard.ip.native"]),
     ):
         row = "".join(terminal.screen.cells[title_y + offset][x:]).split("│")[0]
         assert " ".join(row.split()) == left + " " + right, row
@@ -1498,7 +1499,7 @@ def open_terminal_settings(terminal, words):
     # Both cards are named Proxy Settings. Wait for the actual settings row.
     terminal.wait("17897 ❯")
     terminal.settle()
-    click_point(terminal, terminal.screen.setting_control(words["terminal.title"], "❯"))
+    click_point(terminal, terminal.screen.setting_control(words["terminal.title"], "⚙"))
     terminal.wait(words["profile_settings.save"])
     terminal.settle()
 
@@ -1508,7 +1509,7 @@ def exercise_manual_credentials(preview, terminal, output, words, args):
 
     copy = "⧉"
     receipt = words["notification.copyRequested"]
-    terminal.wait(words["dashboard.network.manual"])
+    terminal.wait(words["terminal.title"])
     open_terminal_settings(terminal, words)
     terminal.wait(words["network.manualConfig.setup"])
     for width, height in ((160, 45), (40, 24), (40, 16)):
@@ -1559,15 +1560,16 @@ def exercise_desktop(preview, terminal, output, words, report, args):
         desktop_y = text_point(terminal, words["dashboard.field.systemProxy"])[1]
         tun_y = text_point(terminal, words["dashboard.network.virtualNIC"])[1]
         assert terminal_y < desktop_y < tun_y, terminal.screen.text()
-        for y, label, thumb in ((terminal_y, "dashboard.network.off", ("██░░", "\ue0b6\ue0b4 \ue0b4")),
-                                (desktop_y, "dashboard.network.on", ("░░██", "\ue0b6 \ue0b6\ue0b4"))):
-            row = "".join(cells[y])
-            assert words[label] in row and any(face in row for face in thumb), row
-        tun = "".join(cells[tun_y])
-        assert words["dashboard.network.off"] in tun and ("██░░" in tun or "\ue0b6\ue0b4 \ue0b4" in tun), tun
+        for y in (terminal_y, desktop_y, tun_y):
+            check_network_switch("".join(cells[y]), on=y == desktop_y)
         preview.capture(terminal, output, f"desktop-{width}x{height}", args)
     focus_control(terminal, words["dashboard.overview.network"], heading_focused)
+    # Each gear precedes its switch in keyboard order.
+    terminal.key(b"\t")
+    terminal.wait("Enter " + words["network.terminalConfig.title"])
     terminal.key(b"\t\t")
+    terminal.wait("Enter " + words["network.systemConfig.title"])
+    terminal.key(b"\t")
     terminal.wait("Enter " + words["system.disable"])
     terminal.exit()
     calls = json.loads(report.read_text())
@@ -1599,7 +1601,7 @@ def exercise_activation_command(preview, terminal, output, words, args):
 
 
 def exercise_manual_commands(preview, terminal, output, words, args):
-    terminal.wait(words["dashboard.network.manual"])
+    terminal.wait(words["terminal.title"])
     open_terminal_settings(terminal, words)
     terminal.wait(words["network.manualConfig.setup"])
     terminal.wait(words["network.manualConfig.viewRestore"])
@@ -1628,7 +1630,12 @@ def exercise_manual_commands(preview, terminal, output, words, args):
     terminal.key(b"\x1b")
     terminal.wait_absent(words["network.manualConfig.viewRestore"])
     terminal.wait("Enter " + words["network.terminalConfig.title"])
-    assert terminal.screen.setting_control(words["terminal.title"], words["network.manualConfig.setup"] + " ❯")
+    assert terminal.screen.setting_control(words["terminal.title"], "⚙")
+    terminal.key(b"\r")
+    terminal.wait(words["network.manualConfig.setup"])
+    focus_control(terminal, words["network.manualConfig.viewRestore"])
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["network.manualConfig.viewRestore"])
     terminal.exit()
     print("PASS selectable restore/apply commands in native scrollback at 160x45 and 40x16", flush=True)
 

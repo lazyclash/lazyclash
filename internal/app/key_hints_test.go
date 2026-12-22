@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestKeyHintsPreferenceDefaultsAndPreservesOtherSettings(t *testing.T) {
@@ -18,13 +19,9 @@ func TestKeyHintsPreferenceDefaultsAndPreservesOtherSettings(t *testing.T) {
 		t.Fatalf("legacy preference should show hints: %+v, %v", p, err)
 	}
 	for _, hidden := range []bool{true, false} {
-		if err := a.SaveKeyHintsPreference(t.Context(), hidden); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SaveKeyHintsPreference(t.Context(), hidden))
 		other, err := New(a.Home, a.Name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		p, err = other.ReadPreferences(t.Context())
 		if err != nil || p.HideKeyHints != hidden || p.Language != "zh-Hans" || !p.HasRun || !p.GuideDismissed || p.Network != (download.Config{Method: download.MethodEnvironment}) {
 			t.Fatalf("save replaced another preference: %+v, %v", p, err)

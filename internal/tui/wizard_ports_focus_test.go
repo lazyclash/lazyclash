@@ -28,8 +28,7 @@ func TestWizardRevealBeforeRemovalAndIgnoreRepeatedConfirmation(t *testing.T) {
 	if m.wizard.Step != core.Manage || !hasAction(m.targets, "remove-core") {
 		t.Fatal("first Enter should only reveal the removal action")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab))
 	findTarget(t, m, "confirm-removal")
 	for _, code := range []rune{tea.KeyEnter, tea.KeySpace} {
 		m, _ = update(m, tea.KeyPressMsg{Code: code, IsRepeat: true})

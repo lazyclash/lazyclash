@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type removalService struct {
@@ -36,9 +37,7 @@ func (s removalService) RemoveRegistered(ctx context.Context, bin, config, data 
 func removalRecord(t *testing.T, a *App) {
 	t.Helper()
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err := a.saveRuntimeRecord(runtimeRecord{Installation: m.ID, Service: a.Name, Desired: DesiredState{Known: true}, Operation: OperationState{Action: "stop", State: "complete"}}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -48,9 +47,7 @@ func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
 	old, err := a.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if old.ServiceName != a.Name || old.ServiceName == "" {
 		t.Fatal("uninstall confirmation missing the installed service name")
 	}
@@ -58,16 +55,10 @@ func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
 	if err != nil || strings.Contains(string(raw), `"ServiceName"`) {
 		t.Fatal("service name changed status JSON", err)
 	}
-	if err := a.RemoveCore(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := installTestCore(ctx, a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.RemoveCore(ctx))
+	testutil.NoError(t, installTestCore(ctx, a, ""))
 	current, err := a.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, observed := range []RuntimeSettings{{}, old.RuntimeSettings} {
 		err := a.RemoveInstalledCore(ctx, observed)
 		if issue, ok := errors.AsType[*diag.Error](err); !ok || issue.Code != "diagnostic.removal.installationChanged" {
@@ -85,9 +76,7 @@ func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
 		t.Fatal("uninstall removed a core started after the snapshot")
 	}
 	svc.active = false
-	if err := a.RemoveInstalledCore(ctx, current.RuntimeSettings); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.RemoveInstalledCore(ctx, current.RuntimeSettings))
 	if svc.removes != 2 {
 		t.Fatal("uninstall missed the confirmed installation")
 	}
@@ -97,11 +86,8 @@ func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
 func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {
 	a, s := installedApp(t)
 	addFixtureProfile(t, a, "saved")
-	source := filepath.Join(t.TempDir(), "subscription.yaml")
-	write(t, source, []byte("mode: rule\nproxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "subscription", source); err != nil {
-		t.Fatal(err)
-	}
+	source := fixtureFile(t, "subscription.yaml", []byte("mode: rule\nproxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "subscription", source))
 	removalRecord(t, a)
 	write(t, filepath.Join(a.SettingsDir, "settings.json"), []byte(`{"Network":{"method":"direct"}}`))
 	profilePath := savedSourcePath(t, a, "saved")
@@ -110,9 +96,7 @@ func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {
 	metadata := read(t, metadataPath)
 	subscriptionPath := savedSourcePath(t, a, "subscription")
 	subscription := read(t, subscriptionPath)
-	if err := a.RemoveCore(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.RemoveCore(t.Context()))
 	assertMissing(t, filepath.Join(a.Home, "installation"))
 	assertMissing(t, filepath.Join(a.Home, "runtime-state.json"))
 	if s.removes != 1 || len(s.actions) != 0 {
@@ -160,9 +144,7 @@ func TestRemoveCorePreservesForeignOrChangedData(t *testing.T) {
 			case "unexpected-file":
 				write(t, filepath.Join(a.Home, "installation", "my-data"), []byte("preserve"))
 			case "symlink":
-				if err := os.Symlink(t.TempDir(), filepath.Join(a.Home, "installation", "runtime", "foreign")); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Symlink(t.TempDir(), filepath.Join(a.Home, "installation", "runtime", "foreign")))
 			case "foreign-generation":
 				m, _, _ := a.load()
 				m.ID = "other-installation"
@@ -184,29 +166,19 @@ func TestRemoveCoreRequiresTheControlSocketToBeStale(t *testing.T) {
 	a, svc := testApp(t)
 	var err error
 	a.Home, err = os.MkdirTemp("/tmp", "lc-remove-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(a.Home) })
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	path := a.controlSocket()
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	listener.SetUnlinkOnClose(false)
 	defer listener.Close()
 	if err := a.RemoveCore(t.Context()); err == nil || svc.removes != 0 {
 		t.Fatal("uninstall accepted a live socket", err)
 	}
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.RemoveCore(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, listener.Close())
+	testutil.NoError(t, a.RemoveCore(t.Context()))
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("uninstall left the owned stale socket", err)
 	}

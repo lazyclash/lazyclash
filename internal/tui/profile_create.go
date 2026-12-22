@@ -374,7 +374,7 @@ func (m *Model) updateProfileInput(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg, tea.PasteMsg:
 		m.profileDialogs.fields.manualScroll = false
 	}
-	changed, cmd := updateProfileText(input, msg)
+	changed, cmd := widget.UpdateText(input, msg)
 	if changed {
 		fields := &m.profileDialogs.fields
 		m.failure, fields.invalid = "", ""
@@ -387,21 +387,6 @@ func (m *Model) updateProfileInput(msg tea.Msg) tea.Cmd {
 		}
 	}
 	return cmd
-}
-
-func updateProfileText(input *textinput.Model, msg tea.Msg) (bool, tea.Cmd) {
-	before := input.Value()
-	// Bubbles can edit the rune slice in place. Detach it from the previous
-	// frame before changing text, without rebuilding the editor or its cursor.
-	switch msg.(type) {
-	case tea.KeyPressMsg, tea.PasteMsg:
-		if input.Focused() && before != "" {
-			input.SetValue(before)
-		}
-	}
-	next, cmd := input.Update(msg)
-	*input = next
-	return before != input.Value(), cmd
 }
 
 func (m *Model) profileFieldError(id string) bool {

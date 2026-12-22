@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"fmt"
@@ -51,6 +53,8 @@ func settingsPaintedTarget(t *testing.T, body string, hits []layout.Region, id s
 	t.Fatalf("setting %q has no target", id)
 	return ""
 }
+
+var settingsTabs = [...]string{"settings.tab.access", "settings.tab.network", "settings.tab.resources"}
 
 func TestVersionsAndServicesOmitClientRegardlessOfCore(t *testing.T) {
 	for _, o := range []dashboardOptions{
@@ -124,7 +128,7 @@ func TestSettingsCardsPreserveLocalRowsAndActionsInGridAndStack(t *testing.T) {
 		for _, language := range []string{i18n.English, i18n.Chinese} {
 			t.Run(tc.name+"/"+language, func(t *testing.T) {
 				o := dashboardOptions{Locale: i18n.New(language), Height: tc.height, Snapshot: tc.snapshot}
-				body, hits := o.settingsView().Content(tc.width)
+				body, hits := bodyText(o.settingsView().Layout(tc.width).Block)
 				rows := strings.Split(ansi.Strip(body), "\n")
 				assertCanvas(t, body, tc.width, len(rows))
 				assertRegions(t, hits, tc.width, len(rows))
@@ -223,22 +227,22 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 				{"settings.logLevel", "settings.findProcessMode", "settings.etagSupport", "settings.geoAutoUpdate", "settings.geodataLoader", settings.GeoID},
 			}
 			height := 0
-			for tab, id := range settings.TabIDs() {
+			for tab, id := range settingsTabs {
 				o.settingsTab = settings.Tab(tab)
 				card := settings.Mihomo(o.settingsView(), width)
 				if tab > 0 && len(card.Lines) != height {
 					t.Fatalf("%s/card=%d,terminalHeight=%d: tab %s changed height from %d to %d", language, width, size.terminalHeight, id, height, len(card.Lines))
 				}
 				height = len(card.Lines)
-				if len(card.Targets) != len(settings.TabIDs())+len(want[tab]) {
+				if len(card.Targets) != len(settingsTabs)+len(want[tab]) {
 					t.Fatalf("%s: unexpected controls %+v", id, card.Targets)
 				}
-				for i, name := range settings.TabIDs() {
+				for i, name := range settingsTabs {
 					if card.Targets[i].ID != name {
 						t.Fatalf("%s: clickable tab %d = %s, want %s", id, i, card.Targets[i].ID, name)
 					}
 				}
-				for i, target := range card.Targets[len(settings.TabIDs()):] {
+				for i, target := range card.Targets[len(settingsTabs):] {
 					if target.ID != want[tab][i] {
 						t.Fatalf("%s: target %d = %s", id, i, target.ID)
 					}
@@ -291,7 +295,7 @@ func TestSettingsProxyAuthSummary(t *testing.T) {
 		o := dashboardOptions{Locale: i18n.New(tc.language), Snapshot: settingsTestSnapshot()}
 		for count, value := range tc.values {
 			o.Snapshot.RuntimeSettings.ProxyUserCount = count
-			body, hits := o.settingsView().Content(160)
+			body, hits := bodyText(o.settingsView().Layout(160).Block)
 			row := settingsPaintedTarget(t, body, hits, "settings.proxyAuth")
 			want := o.Locale.T("settings.proxyAuth") + " " + widget.TooltipIcon + " " + value
 			if got := strings.Join(strings.Fields(row), " "); got != want {
@@ -304,9 +308,7 @@ func TestSettingsProxyAuthSummary(t *testing.T) {
 func TestSettingsEditorRowShowsSavedCommandAndOpensFullValue(t *testing.T) {
 	const width = 40
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "vi"), []byte("#!/bin/sh\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(filepath.Join(dir, "vi"), []byte("#!/bin/sh\n"), 0700))
 	t.Setenv("PATH", dir)
 	t.Setenv("VISUAL", "vi -f")
 	t.Setenv("EDITOR", "")
@@ -347,9 +349,7 @@ func TestCoreSettingsTabKeyboardAndMouseNavigation(t *testing.T) {
 		t.Fatal("right arrow did not select the next tab")
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.focus != "settings.ipv6" {
-		t.Fatalf("Tab selected %s outside the current pane", m.focus)
-	}
+	assertFocus(t, m, "settings.ipv6")
 	target := findTarget(t, m, settings.Resources.ID())
 	m, _ = update(m, tea.MouseClickMsg{X: target.X + target.W - 1, Y: target.Y, Button: tea.MouseLeft})
 	if m.settings.Tab != settings.Resources || m.focus != target.ID || hasAction(m.targets, "settings.ipv6") {
@@ -504,7 +504,7 @@ func TestSettingsMihomoLogMenuOffersOnlyFixedLevels(t *testing.T) {
 	if m.menu.IsOpen() || m.busy {
 		t.Fatal("selecting the current log level started a save")
 	}
-	m, _ = click(m, findTarget(t, m, m.focus))
+	m, _ = clickTarget(t, m, m.focus)
 	last := menuMouse(m.menu, len(want)-1, tea.MouseLeft)
 	before := strings.Split(m.screen, "\n")[last.Y]
 	m, _ = update(m, tea.MouseMotionMsg{X: last.X, Y: last.Y})
@@ -594,7 +594,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 			m.settings.Tab = settings.Resources
 			m.page, m.focus, m.width, m.height = "settings", "settings.findProcessMode", 160, 45
 			m.layout()
-			m, _ = click(m, findTarget(t, m, m.focus))
+			m, _ = clickTarget(t, m, m.focus)
 			want := []widget.MenuItem{
 				{ID: "strict", Label: m.tr("settings.processAsNeeded"), Checked: true},
 				{ID: "always", Label: m.tr("settings.processAlways")},
@@ -622,7 +622,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 
 func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 160, Height: 45}
-	body, hits := o.settingsView().Content(120)
+	body, hits := bodyText(o.settingsView().Layout(120).Block)
 	actions := []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure",
 		"network", settings.AdvancedID, settings.AboutID, "install"}
 	for _, id := range actions {
@@ -633,7 +633,7 @@ func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	if len(hits) != len(actions) || !strings.Contains(ansi.Strip(body), o.Locale.T("settings.afterInstall")) {
 		t.Fatal("uninstalled settings expose installed-core actions or omit their availability")
 	}
-	stacked, _ := o.settingsView().Content(36)
+	stacked, _ := bodyText(o.settingsView().Layout(36).Block)
 	stacked = strings.Join(strings.Fields(ansi.Strip(stacked)), " ")
 	interfaceAt := strings.Index(stacked, o.Locale.T("settings.interface"))
 	coreAt := strings.Index(stacked, o.Locale.T("settings.core"))
@@ -831,7 +831,7 @@ func TestSettingsDoesNotRepeatRuntimeAndProfileActions(t *testing.T) {
 		o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot()}
 		o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 		o.Snapshot.Mode.Error, o.Snapshot.TUNError = "mode fixture diagnostic", "TUN fixture diagnostic"
-		body, hits := o.settingsView().Content(160)
+		body, hits := bodyText(o.settingsView().Layout(160).Block)
 		for _, hit := range hits {
 			if strings.HasPrefix(hit.ID, "mode.") || strings.HasPrefix(hit.ID, "tun.") || hit.ID == "start" || hit.ID == "stop" || hit.ID == "import" {
 				t.Fatalf("settings repeated the page-owned action %s", hit.ID)
@@ -868,8 +868,7 @@ func TestSettingsRepeatedResizePreservesFocusAndTabRevealsEveryAction(t *testing
 		m.locale, m.page, m.focus = i18n.New(language), "settings", "runtime-settings"
 		for _, size := range [][2]int{{240, 45}, {200, 40}, {160, 45}, {120, 32}, {105, 32}, {104, 32}, {100, 28}, {99, 28}, {84, 24}, {83, 24}, {80, 24}, {60, 20}, {40, 16}, {5, 2}, {120, 18}, {240, 45}} {
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			if m.focus != "runtime-settings" || m.network.Open || m.busy {
 				t.Fatalf("resize changed focused setting or activated it: focus=%s busy=%t", m.focus, m.busy)
 			}

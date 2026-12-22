@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
@@ -46,7 +47,7 @@ func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
 				}
 				platform := runtime.GOOS + " / " + release.RecommendedVariant()
 				_, platformY := installTextPosition(t, strings.ToLower(screen), strings.ToLower(platform))
-				_, managerY := installTextPosition(t, screen, m.installManagerLabel())
+				_, managerY := installTextPosition(t, screen, corestatus.ManagerLabel(m.locale, m.snapshot.Capabilities))
 				if platformY <= titleY || managerY != platformY {
 					t.Fatalf("platform and manager do not share an environment row:\n%s", screen)
 				}
@@ -192,7 +193,7 @@ func TestInstallManagerReflectsServiceScope(t *testing.T) {
 		m.snapshot.Capabilities.Runtime.Supported = tc.supported
 		m.snapshot.Capabilities.Backend = tc.backend
 		m.snapshot.Capabilities.Scope = tc.scope
-		if got := m.installManagerLabel(); got != tc.label {
+		if got := corestatus.ManagerLabel(m.locale, m.snapshot.Capabilities); got != tc.label {
 			t.Fatalf("supported=%v scope=%s: got %q, want %q", tc.supported, tc.scope, got, tc.label)
 		}
 	}

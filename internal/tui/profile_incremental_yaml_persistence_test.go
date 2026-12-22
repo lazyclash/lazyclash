@@ -9,6 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestAdvancedYAMLFormatSaveAndReopenUseAuthoredDocument(t *testing.T) {
@@ -49,14 +50,14 @@ func TestAdvancedYAMLFormatSaveAndReopenUseAuthoredDocument(t *testing.T) {
 			}
 			open()
 			c := &m.profileDialogs.customization
-			if got := c.incremental.yaml.Value(); got != tc.original || c.canSave() {
+			if got := c.Editor.YAML.Value(); got != tc.original || c.CanSave() {
 				t.Fatalf("opening did not display only the exact authored category, or marked it dirty: %q", got)
 			}
 
-			m, _ = click(m, findTarget(t, m, yamlToolFormat))
+			m, _ = clickTarget(t, m, yamlToolFormat)
 			c = &m.profileDialogs.customization
-			formatted := c.incremental.yaml.Value()
-			if want, key := document.FormatYAML(tc.original); key != "" || want == tc.original || formatted != want || !c.canSave() {
+			formatted := c.Editor.YAML.Value()
+			if want, key := document.FormatYAML(tc.original); key != "" || want == tc.original || formatted != want || !c.CanSave() {
 				t.Fatalf("format was not ready to save: %q (want %q, formatter status %q)", formatted, want, key)
 			}
 			want := before
@@ -71,27 +72,26 @@ func TestAdvancedYAMLFormatSaveAndReopenUseAuthoredDocument(t *testing.T) {
 			if tc.switchThroughForm {
 				var cmd tea.Cmd
 				m, cmd = click(m, otherIncrementalModeTab(t, m))
-				m = acceptCustomizationFixture(t, m, cmd)
+				m.finishCustomization(t, cmd)
 				c = &m.profileDialogs.customization
-				if c.incremental.mode != incrementalFormMode || c.Draft.Documents != want || !c.canSave() || backend.saveCount != 0 {
+				if c.Editor.Mode != overrides.FormMode || c.Draft.Documents != want || !c.CanSave() || backend.saveCount != 0 {
 					t.Fatal("preview did not stage the formatted bytes for exactly one category")
 				}
 				if !tc.saveForm {
 					m, _ = click(m, otherIncrementalModeTab(t, m))
-					if got := m.profileDialogs.customization.incremental.yaml.Value(); got != formatted {
+					if got := m.profileDialogs.customization.Editor.YAML.Value(); got != formatted {
 						t.Fatalf("Form → YAML regenerated the staged document: %q", got)
 					}
 				}
 			}
 
-			m, cmd := click(m, findTarget(t, m, customSave))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.clickCustomization(t, overrides.SaveID)
 			if backend.saved.Documents != want || backend.saveCount != 1 || m.profileDialogs.customization.PreviewKind() != tc.page {
 				t.Fatal("Save did not persist the exact category document and preserve the unrelated file bytes")
 			}
 			open()
 			c = &m.profileDialogs.customization
-			if got := c.incremental.yaml.Value(); got != formatted || c.canSave() {
+			if got := c.Editor.YAML.Value(); got != formatted || c.CanSave() {
 				t.Fatalf("reopen did not load formatted YAML as the clean baseline: %q", got)
 			}
 		})
@@ -104,7 +104,7 @@ func TestAdvancedYAMLCommentOnlyDocumentAndExplicitClear(t *testing.T) {
 	const unchanged = "# do not rewrite the unrelated category\nappend: []\n"
 	backend.saved.Documents.Proxies = unchanged
 	open := func() {
-		m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+		m.loadIncremental(t, backend.snapshot.Applied, "rules")
 		m, _ = click(m, otherIncrementalModeTab(t, m))
 	}
 	replace := func(value string) {
@@ -113,9 +113,7 @@ func TestAdvancedYAMLCommentOnlyDocumentAndExplicitClear(t *testing.T) {
 	}
 	save := func() {
 		t.Helper()
-		var cmd tea.Cmd
-		m, cmd = click(m, findTarget(t, m, customSave))
-		m = acceptCustomizationFixture(t, m, cmd)
+		m.clickCustomization(t, overrides.SaveID)
 	}
 	open()
 	replace(note)
@@ -125,7 +123,7 @@ func TestAdvancedYAMLCommentOnlyDocumentAndExplicitClear(t *testing.T) {
 	}
 
 	open()
-	if m.profileDialogs.customization.incremental.yaml.Value() != note {
+	if m.profileDialogs.customization.Editor.YAML.Value() != note {
 		t.Fatal("opening explicit comment-only YAML replaced it with a template")
 	}
 	replace("")
@@ -134,7 +132,7 @@ func TestAdvancedYAMLCommentOnlyDocumentAndExplicitClear(t *testing.T) {
 		t.Fatal("empty YAML did not clear just the category document")
 	}
 	open()
-	if got := m.profileDialogs.customization.incremental.yaml.Value(); got != "prepend: []\nappend: []\nremove: []\n" {
+	if got := m.profileDialogs.customization.Editor.YAML.Value(); got != "prepend: []\nappend: []\nremove: []\n" {
 		t.Fatalf("expected generated template only after removal: %q", got)
 	}
 }

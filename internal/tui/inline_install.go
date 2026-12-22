@@ -2,19 +2,16 @@ package tui
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 
 	bubbleskey "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
-	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
-	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -40,11 +37,11 @@ func (m *Model) inlineInstallFocused() bool {
 
 // The overview owns the result until acknowledgement. Settings can use the
 // shared wizard for unrelated network and core-management dialogs meanwhile.
-func (m *Model) inlineInstallState() core.Model {
+func (m *Model) inlineInstallState() *core.Model {
 	if m.completedInstall != nil {
-		return *m.completedInstall
+		return m.completedInstall
 	}
-	return m.wizard
+	return &m.wizard
 }
 
 func (m *Model) syncInlineInstall() tea.Cmd {
@@ -167,7 +164,7 @@ func (m *Model) handleInlineWizardResult(v wizardMsg) tea.Cmd {
 				}
 			}
 		case "install", "upgrade":
-			m.focus = m.installResultFocus()
+			m.focus = m.installStatus().ResultFocus()
 			if m.wizard.InstallCancelled {
 				m.focus = "setup.install"
 			} else if m.wizard.Problem != "" {
@@ -206,7 +203,7 @@ func (m *Model) handleInlineWizardResult(v wizardMsg) tea.Cmd {
 func (m *Model) inlineInputActive() bool {
 	return m.page == "overview" && m.inlineInstallVisible() && !m.sidebarOpen &&
 		!m.wizard.Open && !m.downloads.Open &&
-		!m.inlineInstallCompact(dashboardBodyWidth(m.dashboardOptions())) &&
+		!m.inlineInstallCompact() &&
 		m.inlineField(m.focus) != nil
 }
 
@@ -232,8 +229,9 @@ func (m *Model) inlineField(id string) *textinput.Model {
 	return nil
 }
 
-func (m *Model) inlineInstallCompact(width int) bool {
-	return width < 34 || m.width < frame.MinInstallColumns || dashboardGeometry(m.dashboardOptions()).Height < 6
+func (m *Model) inlineInstallCompact() bool {
+	g := m.viewport()
+	return core.CompactSetup(g.Width, m.width, g.Height)
 }
 
 func (m *Model) updateInlineInput(msg tea.Msg) tea.Cmd {
@@ -261,30 +259,15 @@ func (m *Model) blurInlineInput() {
 }
 
 func (m *Model) inlineCanInstall() bool {
-	if m.busy || m.quitting || m.installPlatformUnavailable() || (m.wizard.Problem != "" && m.wizard.FailedKind != "save-network") || m.inlineInstallCompact(dashboardBodyWidth(m.dashboardOptions())) {
-		return false
-	}
-	w := m.wizard
-	if w.Step == core.Confirm {
-		return w.Plan.BlockedReason == ""
-	}
-	if w.Step != core.Source {
-		return false
-	}
-	if w.LocalMode {
-		return filepath.IsAbs(strings.TrimSpace(w.Local.Value()))
-	}
-	if m.snapshot.ReleaseDownloadDiagnostic != nil || m.downloads.Route().ValidateForSave() != nil {
-		return false
-	}
-	if w.Specific {
-		return strings.TrimSpace(w.Version.Value()) != ""
-	}
-	return w.UpdateCheck.LatestVersion != "" || m.downloads.Changed()
+	return !m.inlineInstallCompact() && !m.installPlatformUnavailable() && m.installReady()
+}
+
+func (m *Model) installReady() bool {
+	return !m.busy && !m.quitting && m.wizard.CanInstall(m.snapshot.ReleaseDownloadDiagnostic != nil, m.downloads.Route(), m.downloads.Saved)
 }
 
 func (m *Model) inlineInstallHint() string {
-	if m.inlineInstallCompact(dashboardBodyWidth(m.dashboardOptions())) && m.job != "install" {
+	if m.inlineInstallCompact() && m.job != "install" {
 		return m.tr("navigation.hints.back")
 	}
 	if m.inlineInputActive() {
@@ -308,14 +291,14 @@ func (m *Model) inlineInstallHint() string {
 	}
 	if w.Step == core.Installing {
 		if m.focus == "content" {
-			return m.tr("dashboard.setup.progressBrowseHint", m.installCancelLabel(w))
+			return m.tr("dashboard.setup.progressBrowseHint", w.CancelLabel(m.locale))
 		}
-		return m.tr("dashboard.setup.progressHint", m.installCancelLabel(w))
+		return m.tr("dashboard.setup.progressHint", w.CancelLabel(m.locale))
 	}
 	if w.Step == core.Result {
 		switch m.focus {
 		case "setup.import":
-			if !m.busy && m.canImportAfterInstall() {
+			if !m.busy && m.installStatus().CanImport() {
 				return m.controlActionHelp(m.tr("dashboard.setup.importSubscription"))
 			}
 		case "setup.geo-details":
@@ -338,7 +321,7 @@ func (m *Model) inlineInstallKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		m.returnToNavigation()
 		return true, nil
 	}
-	if m.inlineInstallCompact(dashboardBodyWidth(m.dashboardOptions())) {
+	if m.inlineInstallCompact() {
 		if key == "esc" {
 			if m.job == "install" {
 				m.cancelTask(false)
@@ -459,7 +442,7 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 				m.dismissInstallResult()
 			}
 		case "import":
-			if !m.busy && m.canImportAfterInstall() {
+			if !m.busy && m.installStatus().CanImport() {
 				m.dismissInstallResult()
 				m.navigate("profiles")
 				m.scene.firstImport = !m.snapshot.HasRun && !profileview.HasSaved(m.snapshot.Profiles)
@@ -468,7 +451,7 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 				return cmd
 			}
 		case "start":
-			if !m.busy && m.installResultAction() == "start" {
+			if !m.busy && m.installStatus().ResultAction() == "start" {
 				cmd := m.setCoreRunning(true)
 				m.completedInstall.StartRequest = m.id
 				m.completedInstall.StartError = ""
@@ -476,7 +459,7 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 				return cmd
 			}
 		case "refresh":
-			if !m.busy && m.installResultAction() == "refresh" {
+			if !m.busy && m.installStatus().ResultAction() == "refresh" {
 				return m.refresh()
 			}
 		}
@@ -566,246 +549,37 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 	return nil
 }
 
-type inlineInstallDocument struct {
-	layout.Block
-	model       *Model
-	width       int
-	clock       inlineInstallClock
-	headerGap   layout.Region
-	illustrated bool
-	roomy       bool
-	panel       layout.Region
-	lakeRows    int
-	statusRow   int
-}
-
-type inlineInstallClock struct {
-	x, y  int
-	label string
-}
-
-func (d *inlineInstallDocument) line(value, color string) {
-	d.Lines = append(d.Lines, strings.Split(layout.Wrap(theme.Render(value, color, theme.Panel, false), d.width), "\n")...)
-}
-
-func (d *inlineInstallDocument) space() { d.Lines = append(d.Lines, "") }
-
-func (d *inlineInstallDocument) control(action, label string) {
-	id := "setup." + action
-	kind := widget.ButtonSecondary
-	if action == "details" {
-		kind = widget.ButtonText
-	}
-	value := widget.ButtonWithin(d.width, label, widget.ButtonOptions{Kind: kind, Surface: theme.Panel,
-		Focused: d.model.pagePointer.Keyboard(d.model.focus) == id, Hovered: d.model.hover == id, Plain: d.model.lowColor()})
-	row := len(d.Lines)
-	d.Lines = append(d.Lines, layout.Crop(value, d.width))
-	d.Targets = append(d.Targets, layout.Region{ID: id, Y: row, W: min(d.width, ansi.StringWidth(value)), H: 1})
-}
-
-func (d *inlineInstallDocument) buttons(buttons ...modal.Action) {
-	d.Append(d.buttonGroup(buttons, false))
-}
-
-func (d *inlineInstallDocument) buttonGroup(buttons []modal.Action, footer bool) layout.Block {
-	room := d.width
-	row := make([]widget.ButtonSpec, len(buttons))
-	for i, button := range buttons {
-		id := "setup." + button.ID
-		primary := false
-		if i == len(buttons)-1 {
-			switch button.ID {
-			case "install", "retry", "start", "refresh", "import":
-				primary = true
-			case "resolve":
-				// Error recovery uses this group; the ordinary Check again uses control.
-				primary = d.model.wizard.Problem != ""
-			}
-		}
-		kind := widget.ButtonSecondary
-		if primary {
-			kind = widget.ButtonPrimary
-		} else if footer {
-			kind = widget.ButtonText
-		}
-		blocked := button.ID == "install" && !d.model.inlineCanInstall() || d.model.wizard.Cancelling && button.ID == "cancel" ||
-			(button.ID == "start" || button.ID == "refresh" || button.ID == "import") && d.model.busy || button.ID == "done" && d.model.startingInstalledCore()
-		compact := button.ID == "change-route" || button.ID == "choose-file" || button.ID == "resolve"
-		options := widget.ButtonOptions{
-			Kind: kind, Surface: theme.Panel, Compact: compact, Focused: !blocked && d.model.pagePointer.Keyboard(d.model.focus) == id, Hovered: d.model.hover == id,
-			Disabled: blocked && !d.model.busy, Busy: blocked && d.model.busy, Plain: d.model.lowColor(),
-		}
-		if button.ID == "install" && d.model.wizard.Step == core.Source {
-			options.Compact = true
-			options.Width = max(d.model.installLabelWidth("wizard.download_install"), d.model.installLabelWidth("dashboard.setup.installLocal"))
-			source, route := d.model.wizard.SourceWidths(d.model.installLabelWidth("dashboard.setup.file"))
-			room -= source + route + 2 // Keep both fields and their gaps on the same line.
-		}
-		row[i] = widget.ButtonSpec{ID: id, Label: button.Label, Options: options}
-	}
-	var group layout.Block
-	line := ""
-	for _, button := range widget.FitButtons(room, row...) {
-		label := layout.Crop(widget.Button(button.Label, button.Options), d.width)
-		width := ansi.StringWidth(label)
-		if line != "" && ansi.StringWidth(line)+width > d.width {
-			group.Lines = append(group.Lines, line)
-			line = ""
-		}
-		if footer && (button.Options.Kind == widget.ButtonPrimary || button.ID == "setup.details") {
-			line += strings.Repeat(" ", d.width-ansi.StringWidth(line)-width)
-		}
-		if !button.Options.Disabled && !button.Options.Busy {
-			group.Targets = append(group.Targets, layout.Region{ID: button.ID, X: ansi.StringWidth(line), Y: len(group.Lines), W: width, H: 1})
-		}
-		line += label
-	}
-	if line != "" {
-		group.Lines = append(group.Lines, line)
-	}
-	return group
-}
-
-func (d *inlineInstallDocument) floating() bool { return d.panel.X > 0 }
-
-func (m *Model) inlineInstallBody(width int) (string, []layout.Region) {
-	card := m.inlineInstallCard(m.navigationOptions(), width)
-	if card.floating() {
-		// Preserve logical text positions without rasterizing the scene.
-		p := card.panel
-		margin := strings.Repeat(" ", p.X)
-		for y := p.Y; y < p.Y+p.H; y++ {
-			card.Lines[y] = margin + card.Lines[y]
-		}
-	}
-	return strings.Join(card.Lines, "\n"), card.Targets
-}
-
-func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDocument {
+func (m *Model) inlineInstallCard(o dashboardOptions, width int) core.InstallCard {
 	w := m.inlineInstallState()
-	height := dashboardGeometry(o).Height
-	d := inlineInstallDocument{model: m, illustrated: width >= 46 && m.illustratedInstall(w)}
-	// Leave at least eight columns of water on each side. Measure the
-	// actual form first: extra inputs and diagnostics can need more rows.
-	// A panel that fits can also use the row reserved for a pinned clock.
-	available := height + o.BodyTopRows
-	if d.illustrated && o.installOnly && width >= 96 && available >= 30 {
-		cols := min(96, max(80, width*2/3))
-		floating := d
-		floating.roomy = available >= 38
-		floating.panel.X = (width - cols) / 2
-		floating.buildPanel(o, w, cols)
-		if available-floating.panel.H >= 15 { // Stacked wordmark and cat, plus water above and below.
-			d = floating
-		}
-	}
-	if !d.floating() {
-		d.roomy = d.illustrated && o.installOnly && width >= 96 && height >= 38
-		d.buildPanel(o, w, width)
-	}
-	if d.illustrated {
-		d.reserveLandscape(width, height)
-	}
-	return d
-}
-
-func (d *inlineInstallDocument) buildPanel(o dashboardOptions, w core.Model, width int) {
-	m := d.model
-	title := m.tr("dashboard.overview.service")
-	inset := 2
-	if w.Step == core.Source {
-		title = m.tr("dashboard.setup.coreTitle")
-	}
-	if d.illustrated {
-		inset = installPanelInset(width)
-	} else if w.Step == core.Source {
-		width = min(width, 72)
-		if width == 72 {
-			inset = 3
-		}
-	}
-	d.width = width
-	if m.inlineInstallCompact(width) {
-		if reason := corestatus.InstallIssue(m.snapshot, m.locale); w.Step == core.Source && reason != "" {
-			d.heading(layout.Crop(title, width), "", theme.Background, w, o.Now)
-			d.line(reason, theme.Warning)
-			return
-		}
-		status, _, color := headerCoreState(o)
-		if w.Installed() {
-			d.installHeader(w, o, title, theme.Background)
-			row := m.transferView().Row(w, "Mihomo", o.Now)
-			status, color = row.State, row.StateColor
-		} else {
-			d.heading(layout.Crop(title, width), "", theme.Background, w, o.Now)
-		}
-		d.Lines = append(d.Lines,
-			layout.Crop(theme.Render("Mihomo   ", theme.Foreground, theme.Background, false)+theme.Render(status, color, theme.Background, false), width),
-			theme.Render(layout.Crop(m.tr("wizard.enlarge"), width), theme.Foreground, theme.Background, false),
-		)
-		if w.ReadingStatus() {
-			d.Lines = append(d.Lines, theme.Render(layout.Crop(m.tr("dashboard.setup.readingStatus"), width), theme.Muted, theme.Background, false))
-		} else if w.Step == core.Installing && !w.Installed() {
-			d.Lines = append(d.Lines, theme.Render(layout.Crop(m.transferView().Phase(w), width), theme.Muted, theme.Background, false))
-		}
-		return
-	}
-	d.width = max(1, width-2*inset)
-	if d.roomy {
-		d.space()
-	}
-	if d.illustrated {
-		if steps := m.installSteps(d.width, w.Installed()); steps != "" {
-			d.Lines = append(d.Lines, steps, "")
-			if d.roomy {
-				d.space()
-			}
-		}
-	}
-	d.statusRow = len(d.Lines)
-	if w.Step != core.Source {
-		d.installHeader(w, o, title, theme.Panel)
-		resultGap := w.Step == core.Result && (w.Problem != "" || w.Result.GeoData == nil && !d.floating())
-		if d.roomy || !d.illustrated || resultGap {
-			d.space()
-		}
+	g := dashboardGeometry(o)
+	status, _, color := headerCoreState(o)
+	scene := m.sceneAvailable(o, g)
+	v := core.SetupView{
+		SetupStatus: m.installStatus(), Model: w, Now: o.Now,
+		Controls: widget.ControlState{Focus: m.focus, PointerFocus: m.pagePointer, Hover: m.hover, Plain: o.PlainButtons, Dim: o.Dim, Surface: theme.Panel},
+		Status:   status, StatusColor: color, Busy: m.busy,
+		Compact: core.CompactSetup(width, m.width, g.Height),
+		Scene:   scene, Illustrated: scene && !m.scene.simple && w.ShowSummary(),
+		Light: o.EffectiveTheme == prefs.ThemeLight, Tall: m.height >= 24,
+		Bar: m.downloadBar(0, theme.Panel, widget.ProgressStrip),
 	}
 	switch w.Step {
-	case core.Installing, core.Result:
-		d.installJob(w, o.Now)
-	case core.Confirm:
-		// An external installation can appear after the initial snapshot. Its
-		// replacement still requires the same reviewed plan as core management.
-		buttons := []modal.Action{{ID: "back", Label: m.tr("wizard.back")}}
-		if w.Plan.BlockedReason != "" {
-			d.line(layout.Clean(m.locale.Diagnostic(w.Plan.BlockedReason, w.Plan.BlockedDiagnostic)), theme.Error)
-		} else {
-			if w.Plan.ExistingVersion != "" {
-				d.line(m.tr("wizard.replace_summary"), theme.Warning)
-				d.line(w.Plan.ExistingVersion+" → "+w.Plan.Release.Version, theme.Foreground)
-			}
-			buttons = append(buttons, modal.Action{ID: "install", Label: m.tr("wizard.install")})
-		}
-		d.buttons(buttons...)
 	case core.Source:
-		d.installOptions(o, title)
+		v.Issue = corestatus.InstallIssue(m.snapshot, m.locale)
+		v.CanInstall = v.Issue == "" && !v.Compact && m.installReady()
+		v.Form = m.installSourceForm(width, true)
+		v.RouteChanged = m.downloads.Changed()
+		v.InstallWidth = max(m.installLabelWidth("wizard.download_install"), m.installLabelWidth("dashboard.setup.installLocal"))
+		if !o.StateUnavailable && !o.Snapshot.Installed && o.CoreAction == "" {
+			v.Status = "○ " + m.tr("dashboard.status.notInstalled")
+		}
+		if m.busy && (m.job == "resolve" || m.job == "prepare") {
+			v.Preparing = o.Spinner + " " + layout.Clean(m.message)
+		}
+	case core.Confirm:
+		v.CanInstall = !v.Compact && !m.installPlatformUnavailable() && m.installReady()
+	case core.Installing, core.Result:
+		v.Method = m.downloads.Saved.Normalized().Method
 	}
-	if d.roomy {
-		d.space()
-	}
-	d.Lines = widget.Panel(d.Lines, width, len(d.Lines)+2, inset, o.Dim)
-	d.panel.W, d.panel.H = width, len(d.Lines)
-	d.offsetControls(d.panel.X+inset, 1)
-}
-
-func (d *inlineInstallDocument) offsetControls(x, y int) {
-	d.statusRow += y
-	if d.clock.label != "" {
-		d.clock.x += x
-		d.clock.y += y
-	}
-	for i := range d.Targets {
-		d.Targets[i].X += x
-		d.Targets[i].Y += y
-	}
+	return v.Card(width, g.Height, o.BodyTopRows, o.installOnly)
 }

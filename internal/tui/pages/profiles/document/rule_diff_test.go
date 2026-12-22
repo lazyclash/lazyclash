@@ -1,6 +1,8 @@
 package document
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"slices"
 	"strings"
@@ -25,9 +27,7 @@ func TestRuleDiffReportsOnlySeparatedAdditionsFromBuiltConfig(t *testing.T) {
 		Base: before, Controller: "127.0.0.1:19797", Secret: "fixture-only", MixedPort: 17890,
 		Edits: mihomo.ConfigEdits{Rules: mihomo.RuleEdits{Prepend: []string{head}, Append: []string{tail}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var built struct{ Rules []string }
 	wantRules := append(append([]string{head}, rules...), tail)
 	if err := yaml.Unmarshal(after, &built); err != nil || !slices.Equal(built.Rules, wantRules) {

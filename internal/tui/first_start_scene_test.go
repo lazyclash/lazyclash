@@ -148,7 +148,7 @@ func TestFirstStartSceneRespectsPortConfirmationAndInput(t *testing.T) {
 	if m.scene.waking || !m.network.Open || m.network.Focus != "ports.cancel" {
 		t.Fatal("port conflict was treated as success")
 	}
-	m, cmd = click(m, findTarget(t, m, "ports.start"))
+	m, cmd = clickTarget(t, m, "ports.start")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if !m.scene.waking || m.network.Open {
 		t.Fatal("confirmed port retry did not wake the cat")
@@ -183,7 +183,7 @@ func TestFirstStartSceneChecksForOtherClients(t *testing.T) {
 			m, _ = update(m, inlineOperationMsg(t, cmd))
 			if state == "port" {
 				b.prefs.HasRun = true
-				m, cmd = click(m, findTarget(t, m, "ports.start"))
+				m, cmd = clickTarget(t, m, "ports.start")
 				m, _ = update(m, inlineOperationMsg(t, cmd))
 			}
 			if !m.snapshot.Service.Active || m.scene.waking {
@@ -215,7 +215,7 @@ func TestFirstStartSceneOnLivePageAndOverviewClick(t *testing.T) {
 	if !overview.scene.waking {
 		t.Fatal("missing first start response")
 	}
-	overview, _ = click(overview, findTarget(t, overview, "core.toggle"))
+	overview, _ = clickTarget(t, overview, "core.toggle")
 	if overview.scene.waking || !overview.busy || overview.notification.operation.Key != "service.stop" {
 		t.Fatal("stretch swallowed the next click")
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) {
@@ -16,16 +17,12 @@ func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) 
 	server, response, requests := namingServer(t, namingResponse{title: "Original", body: valid})
 	a.HTTP = server.Client()
 	address := server.URL + "/original?token=private"
-	if err := addTestSubscription(t.Context(), a, "", address); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "", address))
 	id := namedProfile(t, a, "Original").ID
 	load := func() ProfileSettings {
 		t.Helper()
 		s, err := a.GetProfileSettings(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return s
 	}
 	edited := load()
@@ -54,12 +51,8 @@ func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) 
 	edited = load()
 	edited.Name, edited.Description, edited.Address = "Personal", "", server.URL+"/again"
 	response(namingResponse{title: "Other provider", body: valid})
-	if err := a.SaveProfileSettings(t.Context(), edited); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Refresh(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveProfileSettings(t.Context(), edited))
+	testutil.NoError(t, a.Refresh(t.Context(), id))
 	requireProfileName(t, a, id, "Personal", profile.NameCustom, "Personal")
 	if got := load(); got.Address != edited.Address || got.Description != "" || requests.Load() != 4 {
 		t.Fatal("source, description or request count incorrect")
@@ -71,21 +64,13 @@ func TestProfileSettingsInvalidSourcePreservesAllFieldsAndAllowsRetry(t *testing
 	const valid = "rules: ['MATCH,DIRECT']\n"
 	server, response, _ := namingServer(t, namingResponse{title: "Provider", body: valid})
 	a.HTTP = server.Client()
-	if err := addTestSubscription(t.Context(), a, "", server.URL+"/original"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "", server.URL+"/original"))
 	id := namedProfile(t, a, "Provider").ID
-	if err := a.Apply(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), id))
 	_, before, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited, err := a.GetProfileSettings(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited.Name, edited.Description, edited.Address = "Private", "Keep draft", server.URL+"/new"
 	response(namingResponse{title: "Broken", body: "invalid response"})
 	if err := a.SaveProfileSettings(t.Context(), edited); err == nil {
@@ -96,9 +81,7 @@ func TestProfileSettingsInvalidSourcePreservesAllFieldsAndAllowsRetry(t *testing
 		t.Fatal("failed replacement published part of the edit", err)
 	}
 	m, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	response(namingResponse{title: "Fixed", body: "rules: ['MATCH,REJECT']\n"})
 	if err := a.SaveProfileSettings(t.Context(), edited); err != nil {
 		t.Fatal("same form could not retry after validation failure", err)
@@ -116,9 +99,7 @@ func TestReplacementSourceDoesNotOverwriteSettingsEditedDuringDownload(t *testin
 	a, _ := installedApp(t)
 	addFixtureProfile(t, a, "work")
 	current, err := a.GetProfileSettings(t.Context(), testProfileID(t, a, "work"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited := current
 	edited.Address = "http://fixture.invalid/new"
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {

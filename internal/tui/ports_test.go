@@ -31,7 +31,7 @@ func focusedPortsEntry(backend *fakeBackend, width, height int) Model {
 func portsModel(t *testing.T, backend *fakeBackend) Model {
 	t.Helper()
 	m := focusedPortsEntry(backend, 120, 32)
-	m, cmd := click(m, findTarget(t, m, "runtime-settings"))
+	m, cmd := clickTarget(t, m, "runtime-settings")
 	if !m.network.Open || !m.busy || m.network.Step != "loading" {
 		t.Fatal("runtime settings did not load asynchronously")
 	}
@@ -56,7 +56,7 @@ func TestSettingsOpensProxyPortEditorWithoutApplying(t *testing.T) {
 		return app.RuntimeSettingsResult{}, nil
 	}
 	m := focusedPortsEntry(backend, 160, 60)
-	m, cmd := click(m, findTarget(t, m, "runtime-settings"))
+	m, cmd := clickTarget(t, m, "runtime-settings")
 	if m.page != "settings" || !m.network.Open || !m.busy || m.network.Step != "loading" || reads != 0 || writes != 0 {
 		t.Fatal("settings action did not open the existing settings dialog with an asynchronous read")
 	}
@@ -92,7 +92,7 @@ func saveOrdinaryPorts(t *testing.T, m Model) (Model, tea.Cmd) {
 	m.network.Mixed.SetValue("18080")
 	m.network.Field("ports.http").SetValue("19090")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m, cmd := clickTarget(t, m, "ports.save")
 	m, cmd = update(m, actionCmd(t, cmd)())
 	if !m.busy || m.network.Step != "applying" || cmd == nil {
 		t.Fatal("ordinary Save did not start applying the prepared settings")
@@ -120,7 +120,7 @@ func reviewPorts(t *testing.T, m Model) Model {
 	m.network.Mixed.SetValue("")
 	m.network.Field("ports.http").SetValue("")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m, cmd := clickTarget(t, m, "ports.save")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.busy || m.network.Step != "review" || m.network.Focus != "ports.back" {
 		t.Fatal("closing the last listener did not offer a safe return to editing")
@@ -170,12 +170,12 @@ func TestRuntimePortsInputOwnsDigitsPasteAndNormalCharacters(t *testing.T) {
 		t.Fatal("invalid port started a backend task without an input error")
 	}
 	m.network.Mixed.SetValue("")
-	m, _ = update(m, tea.PasteMsg{Content: "0000000000000001x"})
+	m, _ = update(m, paste("0000000000000001x"))
 	if m.network.Mixed.Value() != "0000000000000001x" || m.network.ProxyFieldError("ports.mixed") == "" {
 		t.Fatal("invalid pasted port was silently truncated to a valid number")
 	}
 	m.network.Mixed.SetValue("")
-	m, _ = update(m, tea.PasteMsg{Content: "18080"})
+	m, _ = update(m, paste("18080"))
 	for steps := 0; m.network.Focus != "ports.http" && steps < len(m.network.Controls); steps++ {
 		m, _ = update(m, special(tea.KeyTab))
 	}
@@ -183,8 +183,7 @@ func TestRuntimePortsInputOwnsDigitsPasteAndNormalCharacters(t *testing.T) {
 		t.Fatal("Tab did not reach the HTTP editor while preserving the proxy port")
 	}
 	m.network.Field("ports.http").SetValue("")
-	m, _ = update(m, tea.PasteMsg{Content: "18080"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("18080"), special(tea.KeyEnter))
 	if m.busy || !strings.Contains(m.network.ProxyFieldError("ports.http"), "must differ") || hasAction(m.targets, "ports.save") {
 		t.Fatal("duplicate listener ports were accepted")
 	}
@@ -271,7 +270,7 @@ func TestRuntimePortsCancellingDisablesRepeatedCancelAction(t *testing.T) {
 func TestRuntimePortsModalKeepsSharedSessionAndDoesNotClickThrough(t *testing.T) {
 	m := focusedPortsEntry(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 32)
 	background := findTarget(t, m, "nav.overview")
-	m, cmd := click(m, findTarget(t, m, "runtime-settings"))
+	m, cmd := clickTarget(t, m, "runtime-settings")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !m.runtime.active || m.rulesVisible() {
 		t.Fatal("modal interrupted shared monitoring or kept rules polling visible")
@@ -334,7 +333,7 @@ func TestRuntimePortsConflictPreservesDraftAndAllowsCorrectionBeforeReview(t *te
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "18081"})
+	m, _ = update(m, paste("18081"))
 	m, cmd = update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
 	if checks != 2 || applies != 0 || m.network.Step != "applying" || m.network.Problem != "" || (m.network.Plan.Proposed.MixedPort != 18081 || m.network.Plan.Proposed.HTTPPort != 19090 || m.network.Plan.Proposed.ControllerPort != 9097) {
@@ -352,11 +351,11 @@ func TestProxyPortConflictDuringApplyReopensOffendingField(t *testing.T) {
 	if m.network.Step != "edit" || m.network.Focus != "ports.http" || m.network.Applied || !strings.Contains(m.network.ProxyFieldError("ports.http"), "19090") || hasAction(m.targets, "ports.save") {
 		t.Fatal("late bind conflict did not return to the failed input")
 	}
-	m, _ = click(m, findTarget(t, m, "ports.mixed.clear"))
+	m, _ = clickTarget(t, m, "ports.mixed.clear")
 	if m.network.ProxyFieldError("ports.http") == "" || hasAction(m.targets, "ports.save") {
 		t.Fatal("editing an unrelated field cleared the failed port")
 	}
-	m, _ = click(m, findTarget(t, m, "ports.http.clear"))
+	m, _ = clickTarget(t, m, "ports.http.clear")
 	if m.network.ProxyFieldError("ports.http") != "" || !hasAction(m.targets, "ports.save") {
 		t.Fatal("correcting the failed port did not restore review")
 	}
@@ -406,8 +405,7 @@ func TestRuntimePortsShortWindowKeepsValidationAndFocusedFieldsVisible(t *testin
 					if hasAction(m.targets, "ports.save") || slices.Contains(m.network.Controls, "ports.save") {
 						t.Fatal("invalid draft kept an active review action")
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				}
 			})
 		}
@@ -578,13 +576,13 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	m := focusedPortsEntry(b, 120, 60)
 	m.focus = "settings.externalControl"
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, cmd := clickTarget(t, m, "settings.externalControl")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.network.Kind != "control" || m.network.Focus != network.ControlEnabledID || m.network.Field("ports.secret").Value() != "example-api-key" || hasAction(m.targets, "ports.https") {
 		t.Fatal("external control did not open on its base fields")
 	}
 	m.network.Field("ports.address").SetValue("127.0.0.1:9098")
-	m, _ = click(m, findTarget(t, m, network.RandomSecretID))
+	m, _ = clickTarget(t, m, network.RandomSecretID)
 	first := m.network.Field("ports.secret").Value()
 	m, _ = update(m, special(tea.KeyEnter))
 	replacement = m.network.Field("ports.secret").Value()
@@ -598,23 +596,19 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 		t.Fatal("Tab after Random should reach Copy and copy the full new key")
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 60})
-	m, _ = click(m, findTarget(t, m, "ports.tlsSection"))
+	m, _ = clickTarget(t, m, "ports.tlsSection")
 	m.network.Field("ports.https").SetValue("[::1]:9443")
 	m.network.Field("ports.cert").SetValue("server.crt")
 	m.network.Field("ports.key").SetValue("server.key")
-	m, _ = click(m, findTarget(t, m, "ports.corsSection"))
-	m, _ = click(m, findTarget(t, m, "ports.origins"))
-	m, _ = update(m, tea.PasteMsg{Content: "https://one.example"})
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, tea.PasteMsg{Content: "https://two.example"})
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = clickTarget(t, m, "ports.corsSection")
+	m, _ = clickTarget(t, m, "ports.origins")
+	m, _ = update(m, paste("https://one.example"), special(tea.KeyEnter), paste("https://two.example"))
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyEnter), special(tea.KeyTab))
 	m, _ = update(m, special(tea.KeyEnter))
 	m.network.Field("ports.mark").SetValue("0x10")
 	m.network.Field("ports.doh").SetValue("/dns-query")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
-	m, cmd = click(m, findTarget(t, m, "ports.save"))
+	m, cmd = clickTarget(t, m, "ports.save")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.network.Step != "review" || prepared != 1 || applied != 0 {
 		t.Fatal("review did not stop before applying")
@@ -632,13 +626,13 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	if strings.Contains(plain, replacement) || strings.Contains(plain, "8080") {
 		t.Fatal("review exposed raw credentials or an unrelated proxy field")
 	}
-	m, _ = click(m, findTarget(t, m, "ports.back"))
+	m, _ = clickTarget(t, m, "ports.back")
 	if m.network.Field("ports.secret").Value() != replacement || m.network.Textarea("ports.origins").Value() != "https://one.example\nhttps://two.example" {
 		t.Fatal("back discarded the draft")
 	}
-	m, cmd = click(m, findTarget(t, m, "ports.save"))
+	m, cmd = clickTarget(t, m, "ports.save")
 	m, _ = update(m, actionCmd(t, cmd)())
-	m, cmd = click(m, findTarget(t, m, "ports.apply"))
+	m, cmd = clickTarget(t, m, "ports.apply")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if prepared != 2 || applied != 1 || !m.network.Applied || m.snapshot.RuntimeSettings.ControllerPort != 9098 || len(m.network.Access.Inputs) != 0 || strings.Contains(ansi.Strip(m.screen), replacement) {
 		t.Fatal("application lost the reviewed result or retained the secret draft")
@@ -657,7 +651,7 @@ func TestExternalControlCanDisableHTTPWhileKeepingLocalSocketAndHTTPS(t *testing
 		getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil },
 	}
 	m := focusedPortsEntry(b, 120, 60)
-	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, cmd := clickTarget(t, m, "settings.externalControl")
 	m, _ = update(m, actionCmd(t, cmd)())
 	doc, _, _ := m.networkDocument(78)
 	body := ansi.Strip(strings.Join(doc.Lines, "\n"))
@@ -666,7 +660,7 @@ func TestExternalControlCanDisableHTTPWhileKeepingLocalSocketAndHTTPS(t *testing
 	}
 	m.network.Field("ports.address").SetValue("")
 	m.layout()
-	m, cmd = click(m, findTarget(t, m, "ports.save"))
+	m, cmd = clickTarget(t, m, "ports.save")
 	m, _ = update(m, actionCmd(t, cmd)())
 	next := m.network.Plan.Proposed
 	if m.network.Step != "review" || next.ControllerHost != "" || next.ControllerPort != 0 || next.HTTPSAddress != current.HTTPSAddress {
@@ -689,7 +683,7 @@ func TestExternalControlCanEnableHTTPFromDisabled(t *testing.T) {
 	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !hasAction(m.targets, settings.ExternalControlToggleID) {
 		t.Fatalf("settings did not show the external controller switch: %s", plain)
 	}
-	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, cmd := clickTarget(t, m, "settings.externalControl")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.network.Field("ports.address") != nil || hasAction(m.targets, "ports.address") {
 		t.Fatal("disabled HTTP listener offered an editable address")
@@ -698,7 +692,7 @@ func TestExternalControlCanEnableHTTPFromDisabled(t *testing.T) {
 	if !m.network.Access.ControlEnabled || m.network.Field("ports.address").Value() != "127.0.0.1:9090" {
 		t.Fatal("enabling unconfigured network listeners did not offer the loopback default")
 	}
-	m, cmd = click(m, findTarget(t, m, "ports.save"))
+	m, cmd = clickTarget(t, m, "ports.save")
 	m = finishDirectSave(t, m, cmd)
 	if next := m.network.Result.Settings; m.network.Open || next.ControllerPort != 9090 || !next.ExternalControlEnabled() {
 		t.Fatalf("enabling HTTP did not reach review: %#v", next)
@@ -737,15 +731,15 @@ func TestExternalControlSwitchRetainsHTTPSOnlyAcrossEdits(t *testing.T) {
 		if m.network.Focus != first {
 			t.Fatalf("pause %t: Tab reached %q, want %q", paused, m.network.Focus, first)
 		}
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.network.Focus != network.ControlEnabledID {
 			t.Fatal("Shift+Tab did not return to the switch")
 		}
-		m, _ = click(m, findTarget(t, m, network.ControlEnabledID))
+		m, _ = clickTarget(t, m, network.ControlEnabledID)
 		if m.network.Access.ControlEnabled != paused || m.network.Access.Inputs["ports.address"].Value() != "" {
 			t.Fatal("toggling an HTTPS-only configuration added HTTP or kept the prior switch state")
 		}
-		m, cmd := click(m, findTarget(t, m, "ports.save"))
+		m, cmd := clickTarget(t, m, "ports.save")
 		m = finishDirectSave(t, m, cmd)
 		want := current
 		want.ExternalControlPaused = !paused
@@ -763,11 +757,11 @@ func TestExternalControlPauseShowsAndSavesOnlyStoredValues(t *testing.T) {
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, RuntimeSettings: current}}
 	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
 	m := openControlCopyTest(t, b)
-	m, _ = click(m, findTarget(t, m, "ports.address.clear"))
-	m, _ = update(m, tea.PasteMsg{Content: "invalid-address"})
-	m, _ = click(m, findTarget(t, m, network.RandomSecretID))
+	m, _ = clickTarget(t, m, "ports.address.clear")
+	m, _ = update(m, paste("invalid-address"))
+	m, _ = clickTarget(t, m, network.RandomSecretID)
 	draftSecret := m.network.Field("ports.secret").Value()
-	m, _ = click(m, findTarget(t, m, network.ControlEnabledID))
+	m, _ = clickTarget(t, m, network.ControlEnabledID)
 	for _, section := range []string{"ports.tlsSection", "ports.corsSection", "ports.advancedSection"} {
 		m.activateNetwork(section)
 	}
@@ -792,19 +786,19 @@ func TestExternalControlPauseShowsAndSavesOnlyStoredValues(t *testing.T) {
 		}
 	}
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "ports.copyControlSecret"))
+	m, cmd := clickTarget(t, m, "ports.copyControlSecret")
 	if actionCmd(t, cmd)() != tea.SetClipboard(m.network.Access.SavedSecret)() {
 		t.Fatal("copy while paused did not use the saved key")
 	}
 	m.activateNetwork(network.RandomSecretID)
 	m.activateNetwork("ports.address.clear")
 	m.activateNetwork("ports.private")
-	m, _ = click(m, findTarget(t, m, network.ControlEnabledID))
+	m, _ = clickTarget(t, m, network.ControlEnabledID)
 	if m.network.Field("ports.address").Value() != "invalid-address" || m.network.Field("ports.secret").Value() != draftSecret || !m.network.Access.Private {
 		t.Fatal("returning to the enabled draft lost edits or accepted a disabled action")
 	}
 	m, _ = update(m, special(tea.KeySpace))
-	m, cmd = click(m, findTarget(t, m, "ports.save"))
+	m, cmd = clickTarget(t, m, "ports.save")
 	m = finishDirectSave(t, m, cmd)
 	want := current
 	want.ExternalControlPaused = true
@@ -824,7 +818,7 @@ func TestProxyPortEditorCanDisableMixedAndPreservesExternalControl(t *testing.T)
 	m.network.Field("ports.redir").SetValue("7892")
 	m.network.Field("ports.tproxy").SetValue("7893")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m, cmd := clickTarget(t, m, "ports.save")
 	m = finishDirectSave(t, m, cmd)
 	p := m.network.Result.Settings
 	if p.MixedPort != 0 || p.HTTPPort != 8080 || p.SOCKSPort != 1080 || p.RedirPort != 7892 || p.TProxyPort != 7893 || !p.AllowLAN || p.ControllerPort != 9097 || p.HTTPSAddress != s.HTTPSAddress {
@@ -864,20 +858,20 @@ func TestProxyPortReviewRequiresAnActualValidChange(t *testing.T) {
 func TestProxyPortZeroNormalizesOnKeyboardAndMouseBlur(t *testing.T) {
 	for _, mouse := range []bool{false, true} {
 		m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
-		m, _ = click(m, findTarget(t, m, "ports.mixed.clear"))
+		m, _ = clickTarget(t, m, "ports.mixed.clear")
 		m, _ = update(m, key("0"))
 		if m.network.Mixed.Value() != "0" || !hasAction(m.targets, "ports.save") {
 			t.Fatal("zero did not disable the enabled mixed port")
 		}
 		if mouse {
-			m, _ = click(m, findTarget(t, m, "ports.http"))
+			m, _ = clickTarget(t, m, "ports.http")
 		} else {
 			m, _ = update(m, special(tea.KeyTab))
 		}
 		if m.network.Focus != "ports.http" || m.network.Mixed.Value() != "" || hasAction(m.targets, "ports.mixed.clear") {
 			t.Fatalf("mouse=%v: zero field failed to normalize on blur", mouse)
 		}
-		m, cmd := click(m, findTarget(t, m, "ports.save"))
+		m, cmd := clickTarget(t, m, "ports.save")
 		m, _ = update(m, actionCmd(t, cmd)())
 		if m.network.Step != "review" || m.network.Plan.Proposed.MixedPort != 0 {
 			t.Fatal("disabled port did not reach review as 0")
@@ -951,7 +945,7 @@ func TestProxyPortPlatformControlsEditingAndReview(t *testing.T) {
 			}
 			m.network.Field("ports.http").SetValue("80")
 			m.layout()
-			m, cmd := click(m, findTarget(t, m, "ports.save"))
+			m, cmd := clickTarget(t, m, "ports.save")
 			m = finishDirectSave(t, m, cmd)
 			want := current
 			want.HTTPPort = 80
@@ -988,7 +982,7 @@ func TestAllowLANUpdatesOnlyThatSettingFromTheCurrentInstance(t *testing.T) {
 
 func TestControlErrorsRestoreCollapsedSectionAndDraft(t *testing.T) {
 	m := focusedPortsEntry(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 60)
-	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, cmd := clickTarget(t, m, "settings.externalControl")
 	m, _ = update(m, actionCmd(t, cmd)())
 	m.network.Textarea("ports.origins").SetValue("malformed")
 	m.network.Step = "preparing"
@@ -1019,12 +1013,12 @@ func TestOrdinarySaveRechecksRiskAfterStalePlan(t *testing.T) {
 	b.prepareSettings = func(_ context.Context, next app.RuntimeSettings) (app.RuntimeSettingsPlan, error) {
 		return app.RuntimeSettingsPlan{Current: current, Proposed: next, Active: true, Changed: true, RestartRequired: true}, nil
 	}
-	m, cmd = click(m, findTarget(t, m, "ports.save"))
+	m, cmd = clickTarget(t, m, "ports.save")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.network.Focus != "ports.back" || m.network.Step != "review" || writes != 1 {
 		t.Fatal("retry auto-applied a newly required restart")
 	}
-	m, cmd = click(m, findTarget(t, m, "ports.apply"))
+	m, cmd = clickTarget(t, m, "ports.apply")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.network.Open || !m.network.Result.Restarted || writes != 2 {
 		t.Fatal("confirmed retry did not apply exactly once")

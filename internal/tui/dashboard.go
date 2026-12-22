@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -83,24 +85,13 @@ type dashboardOptions struct {
 	TrafficNow                      time.Time
 	overview                        overview.Model
 	probeSpinnerFrame               string
-	// Body and its targets are relative to the first content row beneath the
-	// page header. They are used by the Proxies, Profiles, Connections, Rules and Logs pages.
-	Body            string
-	BodyTargets     []layout.Region
-	BodyRange       bool
-	installOnly     bool
-	InlineInstall   bool
-	firstStartRows  int
-	firstStartLines []string
-	// BodyTop stays above the scrolling body; its rows share the body width.
-	BodyTopRows int
-	BodyTop     layout.Block
-	// A windowed body supplies only these logical rows, while targets retain
-	// their positions in the complete body for clipping and keyboard navigation.
-	BodyStart, BodyTotal int
-	BodyPinned           layout.Block // Overlays the first rows of the scrolling viewport.
-	ProxyRangeLabel      string
-	installClock         inlineInstallClock
+	Body                            frame.Body
+	BodyTopRows                     int
+	BodyRange                       bool
+	installOnly, InlineInstall      bool
+	firstStartRows                  int
+	firstStartLines                 []string
+	installClock                    core.Clock
 }
 
 func dashboardGeometry(o dashboardOptions) frame.Geometry {
@@ -213,8 +204,9 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 	}
 	g := dashboardGeometry(o)
 	rows := make([]string, o.Height)
+	blank := theme.Render(strings.Repeat(" ", o.Width), theme.Foreground, theme.Background, o.Dim)
 	for i := range rows {
-		rows[i] = theme.Render(strings.Repeat(" ", o.Width), theme.Foreground, theme.Background, o.Dim)
+		rows[i] = blank
 	}
 	put := func(x, y int, s string) { layout.PutRows(rows, x, y, s, o.Width) }
 	var targets []layout.Region
@@ -261,110 +253,32 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 	for i, line := range o.firstStartLines {
 		put(g.X, g.ContentY-o.firstStartRows+i, line)
 	}
-	for i, line := range o.BodyTop.Lines {
-		if i < o.BodyTopRows {
-			put(g.X, g.ContentY+i, layout.Pad(line, g.Width))
-		}
-	}
-	for _, hit := range o.BodyTop.Targets {
-		hit.X += g.X
-		hit.Y += g.ContentY
-		if hit, ok := layout.Clip(hit, g.X, g.ContentY, g.Width, o.BodyTopRows); ok {
-			add(hit)
-		}
-	}
-
-	var bodyLines []string
-	bodyTargets := o.BodyTargets
-	if (o.Page == "overview" && !o.InlineInstall) || o.Page == "settings" {
-		body := cache.cardBody(o, g)
-		bodyLines, bodyTargets = body.Lines, body.Targets
+	if o.Page == "overview" && !o.InlineInstall || o.Page == "settings" {
+		o.Body.Block = cache.cardBody(o, g)
 		if !o.OverlayOwnsKeys {
-			bodyTargets = append(bodyTargets, cache.settings.Sliding...)
-			bodyTargets = append(bodyTargets, cache.overview.DisabledSwitches...)
+			o.Body.Targets = append(o.Body.Targets, cache.settings.Sliding...)
+			o.Body.Targets = append(o.Body.Targets, cache.overview.DisabledSwitches...)
 		}
-	} else if o.Body != "" {
-		bodyLines = strings.Split(o.Body, "\n")
 	}
-	total := len(bodyLines)
-	if o.BodyTotal > 0 {
-		total = o.BodyTotal
-	}
-	scroll := max(0, min(o.Scroll, max(0, total-g.Height)))
+	scroll, total := o.Body.Viewport(o.Scroll, g.Height)
 	o.Scroll = scroll
 	// Pin just the clock when its card heading scrolls out of view.
-	if c := o.installClock; c.label != "" && (c.y < scroll || c.y >= scroll+g.Height) {
-		put(g.X+c.x, g.Y-1, theme.Render(c.label, theme.Muted, theme.Background, o.Dim))
+	if c := o.installClock; c.Label != "" && (c.Y < scroll || c.Y >= scroll+g.Height) {
+		put(g.X+c.X, g.Y-1, theme.Render(c.Label, theme.Muted, theme.Background, o.Dim))
 	}
-	pinned := len(o.BodyPinned.Lines)
-	for i, line := range o.BodyPinned.Lines {
-		put(g.X, g.Y+i, line)
+	var focus string
+	if tipsEnabled && !o.EditingInput {
+		focus = o.Focus
 	}
-	for _, r := range o.BodyPinned.Targets {
-		r.X += g.X
-		r.Y += g.Y
-		add(r)
-	}
-	for i := pinned; i < g.Height && scroll+i < total; i++ {
-		index := scroll + i - o.BodyStart
-		if index >= 0 && index < len(bodyLines) {
-			put(g.X, g.Y+i, layout.Pad(bodyLines[index], g.Width))
-		}
-	}
-	for _, r := range bodyTargets {
-		bodyHit := r
-		r.X += g.X
-		r.Y += g.Y - scroll
-		r, visible := layout.Clip(r, g.X, g.Y+pinned, g.Width, g.Height-pinned)
-		if visible {
-			add(r)
-		}
-		if tipsEnabled && !o.EditingInput && (!visible || r.Tooltip.Owner == "") && bodyHit.Tooltip.Owner != "" && bodyHit.Tooltip.Owner == o.Focus {
-			o.tooltips.offscreen = bodyHit
-		}
-	}
+	o.tooltips.offscreen = o.Body.Paint(g, scroll, focus, put, add)
 	if total > g.Height && g.Height > 0 {
-		// Keep the track and its hit targets in the outer gutter at the right
-		// edge. The direction marker shares that column on the final row.
-		railX := min(o.Width-1, g.X+g.Width)
-		markerX := railX
-		marker := o.Icons.Glyph(widget.IconScrollDown)
-		if scroll > 0 && scroll+g.Height >= total {
-			marker = o.Icons.Glyph(widget.IconScrollUp)
-		} else if scroll > 0 {
-			marker = o.Icons.Glyph(widget.IconScrollBoth)
-		}
-		markerColor := theme.Accent
-		if o.Hover == contentScrollUpID || o.Hover == contentScrollDownID {
-			markerColor = theme.Focus
-		}
-		// Keep the track visible whenever the document overflows. Hovering a
-		// control raises its contrast and shows the matching direction glyph.
-		for row, cell := range widget.Scrollbar(g.Height, scroll, g.Height, total, theme.Background) {
-			put(railX, g.Y+row, cell)
-		}
-		put(markerX, g.Y+g.Height-1, theme.Render(marker, markerColor, theme.Background, o.Dim))
-		if o.Hover == contentScrollUpID {
-			put(railX, g.Y, theme.Render(o.Icons.Glyph(widget.IconScrollUp), theme.Focus, theme.Background, o.Dim))
-		}
-		if o.Hover == contentScrollDownID {
-			put(railX, g.Y+g.Height-1, theme.Render(o.Icons.Glyph(widget.IconScrollDown), theme.Focus, theme.Background, o.Dim))
-		}
-		if scroll > 0 {
-			targets = append(targets, scrollArrowHit(contentScrollUpID, railX, g.Y))
-		}
-		if scroll+g.Height < total {
-			targets = append(targets, scrollArrowHit(contentScrollDownID, railX, g.Y+g.Height-1))
-		}
-		if scroll+g.Height >= total && scroll > 0 {
-			targets = append(targets, scrollArrowHit(contentScrollUpID, markerX, g.Y+g.Height-1))
-		}
-		targets = append(targets, scrollRailHit(contentScrollRailID, railX, g.Y, g.Height))
+		targets = drawContentScroll(&o, g, total, targets, put)
 	}
 	if o.BodyRange && g.Y+g.Height < dashboardContentBottom(o) {
-		label := o.ProxyRangeLabel
-		if o.BodyTotal == 0 {
-			label = proxies.VisibleRange(o.Locale, bodyTargets, scroll+pinned, g.Height-pinned, g.Width)
+		label := o.Body.RangeLabel
+		if o.Body.Total == 0 {
+			pinned := len(o.Body.Pinned.Lines)
+			label = proxies.VisibleRange(o.Locale, o.Body.Targets, scroll+pinned, g.Height-pinned, g.Width)
 		}
 		put(g.X+max(0, g.Width-ansi.StringWidth(label)), g.Y+g.Height, theme.Render(layout.Crop(label, g.Width), theme.Muted, theme.Background, o.Dim))
 	}
@@ -378,12 +292,7 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 		menuWidth := min(frame.SidebarWidth, o.Width)
 		menuBounds := layout.Region{Y: g.ContentY, W: menuWidth, H: max(0, dashboardContentBottom(o)-g.ContentY)}
 		// Underlying buttons must not receive a click through the navigation menu.
-		kept := targets[:0]
-		for _, r := range targets {
-			if !layout.Overlap(r, menuBounds) {
-				kept = append(kept, r)
-			}
-		}
+		kept := slices.DeleteFunc(targets, func(hit layout.Region) bool { return layout.Overlap(hit, menuBounds) })
 		targets = append(kept, drawSidebar(rows, o, true)...)
 	}
 	notifications := notificationLayout(o, headerTargets...)
@@ -393,15 +302,13 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 		put(bounds.X, bounds.Y, notification.Content)
 		// A Toast owns every cell it covers, including its padding and border.
 		// Remove underlying controls so a click cannot pass through the card.
-		kept := targets[:0]
-		for _, target := range targets {
-			if layout.Overlap(target, bounds) {
-				notification.Covered = append(notification.Covered, target.ID)
-			} else {
-				kept = append(kept, target)
+		targets = slices.DeleteFunc(targets, func(hit layout.Region) bool {
+			if !layout.Overlap(hit, bounds) {
+				return false
 			}
-		}
-		targets = kept
+			notification.Covered = append(notification.Covered, hit.ID)
+			return true
+		})
 		for _, target := range notification.Targets {
 			add(target)
 		}

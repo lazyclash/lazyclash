@@ -37,13 +37,17 @@ def mouse_text(terminal, label, button=0, first_row=0):
     terminal.click(*point, button=button)
 
 
-def menu_item_position(terminal, label):
-    # A label such as Settings may also appear in the dashboard sidebar.
-    pattern = re.compile(r"│[ ›]*(" + re.escape(label) + r") *│")
+def menu_items(terminal):
+    # Restrict labels to menu cells. Each action includes a one-glyph
+    # prefix, sometimes with a Unicode text presentation selector.
     for y, cells in enumerate(terminal.screen.cells):
-        if match := pattern.search("".join(cells)):
-            return terminal.screen.cell_offset(cells, match.start(1)), y
-    return None
+        match = re.search(r"│[ ›]+[^\w\s│]\ufe0e? +([^│]+?) *│", "".join(cells))
+        if match:
+            yield match[1], (terminal.screen.cell_offset(cells, match.start(1)), y)
+
+
+def menu_item_position(terminal, label):
+    return next((point for name, point in menu_items(terminal) if name == label), None)
 
 
 def wait_profile_menu(terminal, visible=True):
@@ -488,7 +492,7 @@ def run_suite(args, parser, preview):
             before = len(requests)
             mouse_text(terminal, "pty-airport", button=2)
             wait_profile_menu(terminal)
-            menu_rows = [line.split("│")[1].strip(" ›") for line in terminal.screen.text().splitlines() if line.count("│") == 2]
+            menu_rows = [name for name, _ in menu_items(terminal)]
             assert "Use" not in menu_rows, "current profile was offered for selection again"
             first = menu_rows.index("Edit")
             assert menu_rows[first:] == [

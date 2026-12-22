@@ -47,8 +47,7 @@ func TestInlineVersionLookupKeepsFeedbackOnOverview(t *testing.T) {
 	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m, _ = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
 	pending := m.inlineVersionCtx
-	m, _ = update(m, key("4"))
-	m, _ = update(m, key("v"))
+	m, _ = update(m, key("4"), key("v"))
 	if !m.connections.ClosedView || m.inlineVersionCtx != pending {
 		t.Fatal("install version lookup prevented browsing connection history")
 	}
@@ -56,7 +55,7 @@ func TestInlineVersionLookupKeepsFeedbackOnOverview(t *testing.T) {
 	if m.busy || m.inlineVersionCtx == nil || len(m.notification.Items) != 0 {
 		t.Fatalf("version check leaked feedback on the other page: %+v", m.notification.Items)
 	}
-	m, _ = click(m, findTarget(t, m, "network"))
+	m, _ = clickTarget(t, m, "network")
 	if !m.downloads.Open || pending.Err() == nil {
 		t.Fatal("opening download settings did not interrupt the previous route's lookup")
 	}

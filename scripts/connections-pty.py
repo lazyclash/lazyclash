@@ -807,18 +807,22 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent("flow-04.example.invalid")
         row = position(terminal, "www.youtube.com")
         row_colors = cell_colors(terminal, row)
+        header = position(terminal, words["connections.summary_download"])
+        header_colors = cell_colors(terminal, header)
         terminal.click_text(words["connections.close_all"])
         terminal.wait(words["connections.confirm_all_title"])
         assert position(terminal, "www.youtube.com") == row, "bulk close displaced the filtered list"
         if profile != "no-color":
-            header = position(terminal, words["connections.summary_download"])
-            backdrop = cell_colors(terminal, row)
-            assert backdrop != row_colors, "bulk close left the selected row undimmed"
-            assert cell_colors(terminal, header) == backdrop, "bulk close backdrop did not cover the page header"
+            # The translucent veil preserves the different base colors.
+            assert position(terminal, words["connections.summary_download"]) == header
+            assert cell_colors(terminal, row) != row_colors, "bulk close left the selected row undimmed"
+            assert cell_colors(terminal, header) != header_colors, "bulk close left the page header undimmed"
         preview.capture(terminal, output, "close-all-default-cancel", args)
         terminal.key(b"\r")
         terminal.wait_absent(words["connections.confirm_all_title"])
         terminal.wait("www.youtube.com")
+        if profile != "no-color":
+            assert cell_colors(terminal, header) == header_colors, "cancel left the page header dimmed"
         action_hint = words["connections.close_all_hint"].split(" · ")[0]
         terminal.wait(action_hint)
         terminal.settle()

@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"maps"
-	"net"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,22 +20,6 @@ const DefaultMode = "rule"
 
 // DefaultProfile is the built-in routing configuration for a fresh instance.
 const DefaultProfile = "mode: " + DefaultMode + "\n"
-
-// Default routes directly in rule mode without a subscription or geodata files.
-func Default(controller, secret string, mixedPort int) ([]byte, error) {
-	if err := loopbackAddress(controller); err != nil {
-		return nil, err
-	}
-	return Build(BuildOptions{Base: []byte(DefaultProfile), Controller: controller, Secret: secret, MixedPort: mixedPort})
-}
-
-// Effective builds the default, loopback-only listener policy.
-func Effective(raw []byte, controller, secret string, mixedPort int) ([]byte, error) {
-	if err := loopbackAddress(controller); err != nil {
-		return nil, err
-	}
-	return EffectiveListeners(BuildOptions{Base: raw, Controller: controller, Secret: secret, MixedPort: mixedPort})
-}
 
 // EffectiveListeners reapplies only listener, access and authorized TUN
 // settings to the deployed Base. Routing and general settings stay pinned.
@@ -141,14 +124,6 @@ func WithMode(raw []byte, mode string) ([]byte, error) {
 	return cfg.encode()
 }
 
-func ConfigTUN(raw []byte) (bool, error) {
-	cfg, err := decodeConfig(raw)
-	if err != nil {
-		return false, err
-	}
-	return configTUN(cfg)
-}
-
 func configTUN(cfg configDocument) (bool, error) {
 	tun, ok := cfg["tun"].(map[string]any)
 	if !ok && cfg["tun"] != nil {
@@ -159,22 +134,6 @@ func configTUN(cfg configDocument) (bool, error) {
 		return false, diag.New("diagnostic.config.tunEnable", "invalid Mihomo TUN enable setting")
 	}
 	return enabled, nil
-}
-
-func loopbackAddress(address string) error {
-	if address == "" {
-		return nil
-	}
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return diag.New("diagnostic.config.controllerLoopback", "controller must be a loopback IP address with a port")
-	}
-	ip := net.ParseIP(host)
-	p, err := strconv.Atoi(port)
-	if ip == nil || !ip.IsLoopback() || err != nil || p < 1024 || p > 65535 {
-		return diag.New("diagnostic.config.controllerPort", "controller must use a loopback IP and a port between 1024 and 65535")
-	}
-	return nil
 }
 
 type limitedOutput struct {

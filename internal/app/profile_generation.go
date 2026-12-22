@@ -166,11 +166,7 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 }
 
 func (a *App) checkProfileProcess(ctx context.Context, expected service.Status) error {
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return err
-	}
-	observed, err := a.Service.Inspect(ctx)
+	observed, err := a.verifiedStatus(ctx)
 	if err != nil {
 		return err
 	}

@@ -74,8 +74,7 @@ func TestKeyHintsSwitchWaitsForSaveAndRejectsRepeatedInputs(t *testing.T) {
 	if !m.keyHints.showPending || !strings.Contains(m.screen, "◌") || m.targetVisible(hit.ID) {
 		t.Fatal("a slow save must show progress and keep the switch locked")
 	}
-	m, _ = update(m, ctrlT())
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, ctrlT(), special(tea.KeyEnter))
 	m, _ = click(m, hit)
 	if m.keyHints.generation != 1 || !m.keyHints.pending || m.keyHints.hidden {
 		t.Fatal("pending save accepted another input")
@@ -178,8 +177,8 @@ func TestHiddenKeyHintsReleaseLastRowAndProtectPopupTargets(t *testing.T) {
 			if hidden.Height != shown.Height+1 || hidden.X != shown.X || hidden.Width != shown.Width || hidden.Sidebar != shown.Sidebar {
 				t.Fatal("hiding hints did not release exactly one row with stable geometry")
 			}
-			o.Body = strings.Repeat("content\n", hidden.Height-1) + "Last row"
-			o.BodyTargets = []layout.Region{{ID: "last-row", Y: hidden.Height - 1, W: 8, H: 1}}
+			o.Body.Lines = strings.Split(strings.Repeat("content\n", hidden.Height-1)+"Last row", "\n")
+			o.Body.Targets = []layout.Region{{ID: "last-row", Y: hidden.Height - 1, W: 8, H: 1}}
 			screen, targets, _ := renderDashboard(o)
 			if !strings.Contains(ansi.Strip(strings.Split(screen, "\n")[size[1]-1]), "Last row") || strings.Contains(ansi.Strip(screen), "Shortcut bar") || !hasAction(targets, "last-row") {
 				t.Fatal("released row was not usable")
@@ -216,8 +215,7 @@ func TestCtrlTTogglesAndPersistsKeyHintsInPlace(t *testing.T) {
 				if m.keyHints.hidden != hidden || b.prefs.HideKeyHints != m.keyHints.hidden || m.keyHints.pending {
 					t.Fatal("Ctrl+T did not finish saving footer visibility")
 				}
-				assertCanvas(t, m.screen, m.width, m.height)
-				assertRegions(t, m.targets, m.width, m.height)
+				assertScreen(t, m, m.width, m.height)
 			}
 		})
 	}

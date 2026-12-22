@@ -46,7 +46,7 @@ func workspaceSavingFixture(t *testing.T, category string, width int, reloaded, 
 	const old = "# reviewed document\n"
 	b.saved.Documents.Rules, b.saved.Documents.Proxies, b.saved.Documents.Groups = old, old, old
 	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 26})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+	m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 	index, raw := 2, "prepend: ['DOMAIN,saved.invalid,DIRECT']\n"
 	switch category {
 	case "proxies":
@@ -55,12 +55,12 @@ func workspaceSavingFixture(t *testing.T, category string, width int, reloaded, 
 		index, raw = 4, "prepend: [{name: Fixture group, type: select, proxies: [DIRECT]}]\n"
 	}
 	m, _ = click(m, findTarget(t, m, overrides.RowID(index)))
-	before := findTarget(t, m, customDocument)
-	m, _ = click(m, findTarget(t, m, customIncrementalEdit))
-	m, _ = click(m, findTarget(t, m, incrementalYAMLTab))
+	before := findTarget(t, m, overrides.DocumentID)
+	m, _ = clickTarget(t, m, overrides.IncrementalEditID)
+	m, _ = clickTarget(t, m, overrides.YAMLTabID)
 	m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: raw})
-	m, cmd := click(m, findTarget(t, m, customSave))
+	m, cmd := clickTarget(t, m, overrides.SaveID)
 	if !m.busy || scopedNotice(m) != nil {
 		t.Fatal("the editor should not show a toast while saving")
 	}
@@ -79,15 +79,15 @@ func TestWorkspaceSaveNoticeUsesOnlyConfirmedResultAboveSamePreview(t *testing.T
 	} {
 		t.Run(tc.category, func(t *testing.T) {
 			m, before, cmd := workspaceSavingFixture(t, tc.category, tc.width, tc.reloaded, tc.pending)
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			item := scopedNotice(m)
 			c := &m.profileDialogs.customization
 			if item == nil || item.Message != tc.message || item.Kind != "done" || item.Remaining != notice.SuccessDuration ||
 				item.Started.IsZero() || m.message != "" || len(m.notification.Overlays) != 1 || len(m.notification.Items) != 1 ||
-				c.Page.Focus != customIncrementalEdit || c.Page.Name != "delta-"+tc.category {
+				c.Page.Focus != overrides.IncrementalEditID || c.Page.Name != "delta-"+tc.category {
 				t.Fatalf("expected only one timed success above the original preview: item=%+v editor=%+v", item, c.Page)
 			}
-			after := findTarget(t, m, customDocument)
+			after := findTarget(t, m, overrides.DocumentID)
 			card := m.notification.Overlays[0].Bounds
 			screen := ansi.Strip(m.View().Content)
 			if after != before || layout.Overlap(after, card) || card.X <= m.width/2 || strings.Count(screen, tc.message) != 1 {
@@ -96,11 +96,11 @@ func TestWorkspaceSaveNoticeUsesOnlyConfirmedResultAboveSamePreview(t *testing.T
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 34})
 			item = scopedNotice(m)
 			if item == nil || item.Started.IsZero() || !hasAction(m.notification.Targets(), noticeCloseID(item.ID)) ||
-				layout.Overlap(findTarget(t, m, customDocument), m.notification.Overlays[0].Bounds) {
+				layout.Overlap(findTarget(t, m, overrides.DocumentID), m.notification.Overlays[0].Bounds) {
 				t.Fatal("resizing a visible preview lost or duplicated its toast")
 			}
 			m, _ = update(m, notice.Expired{ID: item.ID, Generation: item.Generation})
-			if len(m.notification.Items) != 0 || scopedNotice(m) != nil || m.profileDialogs.customization.Page.Focus != customIncrementalEdit {
+			if len(m.notification.Items) != 0 || scopedNotice(m) != nil || m.profileDialogs.customization.Page.Focus != overrides.IncrementalEditID {
 				t.Fatal("the normal expiry event did not quietly clear the toast")
 			}
 		})
@@ -111,7 +111,7 @@ func TestWorkspaceSaveNoticeDismissalAndNavigationCannotReplay(t *testing.T) {
 	for _, via := range []string{"mouse", "leave preview", "open editor", "unpainted resize"} {
 		t.Run(via, func(t *testing.T) {
 			m, _, cmd := workspaceSavingFixture(t, "rules", 132, false, false)
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			item := scopedNotice(m)
 			if item == nil {
 				t.Fatal("fixture did not publish toast")
@@ -124,7 +124,7 @@ func TestWorkspaceSaveNoticeDismissalAndNavigationCannotReplay(t *testing.T) {
 				m, _ = update(m, special(tea.KeyEscape))
 				m, _ = click(m, findTarget(t, m, overrides.RowID(2)))
 			case "open editor":
-				m, _ = click(m, findTarget(t, m, customIncrementalEdit))
+				m, _ = clickTarget(t, m, overrides.IncrementalEditID)
 				if !m.profileDialogs.customization.IncrementalPage() || hasAction(m.notification.Targets(), id) {
 					t.Fatal("toast carried over into the editable surface")
 				}
@@ -138,12 +138,11 @@ func TestWorkspaceSaveNoticeDismissalAndNavigationCannotReplay(t *testing.T) {
 				t.Fatal("cleared preview toast survived, replayed, or dismissed the wrong modal")
 			}
 			if via == "mouse" {
-				if focus := m.profileDialogs.customization.Page.Focus; focus != customIncrementalEdit {
+				if focus := m.profileDialogs.customization.Page.Focus; focus != overrides.IncrementalEditID {
 					t.Fatal("closing the scoped notice stole edit-action focus")
 				}
 			}
-			m, _ = update(m, special(tea.KeyEscape))
-			m, _ = update(m, special(tea.KeyEscape))
+			m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
 			if m.form != "" || len(m.notification.Items) != 0 || strings.Contains(ansi.Strip(m.View().Content), "已保存") {
 				t.Fatal("success replayed on the profile cards after exit")
 			}
@@ -157,18 +156,18 @@ func TestWorkspaceSaveFailureAndUnsavedStateStayBelowYAML(t *testing.T) {
 	m, _ = update(m, customizationResult{id: m.id, operation: "save", err: errors.New(msg)})
 	assertBelow := func(m Model, status string) {
 		t.Helper()
-		tab := findTarget(t, m, incrementalYAMLTab)
-		doc := findTarget(t, m, incrementalYAMLText)
-		back := findTarget(t, m, customBack)
+		tab := findTarget(t, m, overrides.YAMLTabID)
+		doc := findTarget(t, m, overrides.YAMLTextID)
+		back := findTarget(t, m, overrides.BackID)
 		lines := strings.Split(ansi.Strip(m.View().Content), "\n")
 		if doc.Y != tab.Y+tab.H || !strings.Contains(lines[back.Y-1], status) || doc.Y+doc.H != back.Y-1 ||
-			!m.profileDialogs.customization.hasUnstagedYAML() || scopedNotice(m) != nil ||
+			!m.profileDialogs.customization.HasUnstagedYAML() || scopedNotice(m) != nil ||
 			len(m.notification.Items) != 0 {
 			t.Fatalf("editable feedback must stay below the YAML without adding a header or a toast:\n%s", m.View().Content)
 		}
 	}
 	assertBelow(m, msg)
-	m, _ = click(m, findTarget(t, m, incrementalYAMLText))
+	m, _ = clickTarget(t, m, overrides.YAMLTextID)
 	m, _ = update(m, tea.KeyPressMsg{Code: 'x', Text: "x"})
 	assertBelow(m, m.tr("customization.dirty"))
 }
@@ -176,14 +175,14 @@ func TestWorkspaceSaveFailureAndUnsavedStateStayBelowYAML(t *testing.T) {
 func TestWorkspaceAggregateStatusDoesNotMovePreviewTabs(t *testing.T) {
 	for _, width := range []int{132, 80} {
 		m := openWorkspaceFooterFixture(t, i18n.English, width, 26)
-		tab := findTarget(t, m, customizationPreviewPrefix+"effective")
-		doc := findTarget(t, m, customDocument)
+		tab := findTarget(t, m, overrides.PreviewPrefix+"effective")
+		doc := findTarget(t, m, overrides.DocumentID)
 		m.failure = "Fixture preview diagnostic"
 		m.layout()
 		lines := strings.Split(ansi.Strip(m.View().Content), "\n")
-		bottom := findTarget(t, m, customClose).Y - 1
-		if findTarget(t, m, customizationPreviewPrefix+"effective").Y != tab.Y ||
-			findTarget(t, m, customDocument).Y != doc.Y || !strings.Contains(lines[bottom], m.failure) {
+		bottom := findTarget(t, m, overrides.CloseID).Y - 1
+		if findTarget(t, m, overrides.PreviewPrefix+"effective").Y != tab.Y ||
+			findTarget(t, m, overrides.DocumentID).Y != doc.Y || !strings.Contains(lines[bottom], m.failure) {
 			t.Fatal("the aggregate diagnostic appeared above the preview or shifted the tabs")
 		}
 	}
@@ -193,14 +192,13 @@ func TestWorkspaceSaveNoticeSharesTheLayerWithGlobalNotifications(t *testing.T) 
 	m, _, cmd := workspaceSavingFixture(t, "rules", 132, false, false)
 	m.notification.Publish(notice.Item{Key: "profile.refresh", Page: "profiles", Kind: "error", Message: "unrelated dashboard error"}, -1)
 	ordinary := m.notification.NextID
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.finishCustomization(t, cmd)
 	item := scopedNotice(m)
 	if item == nil || len(m.notification.Items) != 2 || len(m.notification.Overlays) == 0 ||
 		!strings.Contains(ansi.Strip(m.View().Content), "unrelated dashboard error") {
 		t.Fatal("a global error was hidden behind the customization dialog")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
 	if len(m.notification.Items) != 1 || m.notification.Items[0].ID != ordinary ||
 		!strings.Contains(ansi.Strip(m.View().Content), "unrelated dashboard error") {
 		t.Fatal("leaving the workspace dropped or replaced the unrelated dashboard feedback")
@@ -209,16 +207,16 @@ func TestWorkspaceSaveNoticeSharesTheLayerWithGlobalNotifications(t *testing.T) 
 
 func TestWorkspaceFooterCloseDiscardsScopedNotice(t *testing.T) {
 	m, _, cmd := workspaceSavingFixture(t, "rules", 132, false, false)
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.finishCustomization(t, cmd)
 	if scopedNotice(m) == nil {
 		t.Fatal("fixture did not show success on the preview")
 	}
 	profileID := m.profileDialogs.customization.id
-	m, _ = click(m, findTarget(t, m, customClose))
+	m, _ = clickTarget(t, m, overrides.CloseID)
 	if m.form != "" || scopedNotice(m) != nil || len(m.notification.Items) != 0 {
 		t.Fatal("workspace Close failed to remove the one-time save notification")
 	}
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(profileID, "profile.0"))
+	m.finishCustomization(t, m.openProfileCustomization(profileID, "profile.0"))
 	m, _ = click(m, findTarget(t, m, overrides.RowID(2)))
 	if len(m.notification.Items) != 0 || scopedNotice(m) != nil {
 		t.Fatal("saved notification replayed on a reopened preview")

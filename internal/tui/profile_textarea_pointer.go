@@ -8,16 +8,17 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func (m *Model) profileTextarea(id string) *textarea.Model {
 	if editor := m.profileYAMLEditor(id); editor != nil {
 		return editor.Model
 	}
-	if m.profileDialogs.customization.customizationWidgets == nil {
+	if m.profileDialogs.customization.Widgets == nil {
 		return nil
 	}
-	return m.profileDialogs.customization.incremental.area(id)
+	return m.profileDialogs.customization.Editor.Area(id)
 }
 
 func (m *Model) profileYAMLEditor(id string) *document.Editor {
@@ -26,11 +27,11 @@ func (m *Model) profileYAMLEditor(id string) *document.Editor {
 		if editor := m.profileDialogs.editor.inline; editor != nil && editor.area != nil {
 			return editor.area
 		}
-	case incrementalYAMLText:
-		if m.profileDialogs.customization.customizationWidgets == nil {
+	case overrides.YAMLTextID:
+		if m.profileDialogs.customization.Widgets == nil {
 			return nil
 		}
-		if editor := &m.profileDialogs.customization.incremental.yaml; editor.Model != nil {
+		if editor := &m.profileDialogs.customization.Editor.YAML; editor.Model != nil {
 			return editor
 		}
 	}
@@ -41,7 +42,7 @@ func (m *Model) profileTextareaOrigin(hit layout.Region) image.Point {
 	if hit.ID == profileEditorText {
 		return image.Pt(hit.X+document.TextareaInset, hit.Y)
 	}
-	return m.profileDialogs.customization.incremental.areaOrigin
+	return m.profileDialogs.customization.Editor.AreaOrigin
 }
 
 func (m *Model) endProfileTextareaSelection() {
@@ -73,7 +74,7 @@ func (m *Model) profileTextareaMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 				} else {
 					cmd = m.focusIncremental(hit.ID)
 					// Keep the clicked row under the pointer if the body was scrolled.
-					m.profileDialogs.customization.incremental.followFocus = false
+					m.profileDialogs.customization.Editor.FollowFocus = false
 				}
 				m.profileDialogs.textareaSelection = hit.ID
 				m.hover = hit.ID

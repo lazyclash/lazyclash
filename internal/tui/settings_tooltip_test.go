@@ -157,13 +157,11 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 			t.Fatalf("%s did not dismiss just the tooltip", open)
 		}
 	}
-	m, _ = update(m, key("?"))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, key("?"), special(tea.KeyEscape))
 	if m.tooltip.open != "" || m.focus != owner {
 		t.Fatal("Escape should dismiss just the explanation")
 	}
-	m, _ = update(m, special(tea.KeyF1))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyF1), special(tea.KeyTab))
 	if m.focus != "settings.tcpKeepAlive" || m.tooltip.open != "" || !strings.Contains(footer(), info) {
 		t.Fatal("Tab did not advance directly to the next control")
 	}
@@ -171,8 +169,7 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 	if m.tooltip.open != layout.TooltipPrefix+m.focus || m.keyHints.pending || m.keyHints.hidden {
 		t.Fatal("the question mark should show TCP Keep Alive help")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	m, _ = update(m, special(tea.KeyF1))
+	m, _ = update(m, shiftTab(), special(tea.KeyF1))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	if m.tooltip.bounds.W == 0 || m.focus != owner {
 		t.Fatal("resizing lost a visible keyboard tooltip")
@@ -239,7 +236,7 @@ func TestProxyAuthHelpKeepsTheRowClickable(t *testing.T) {
 		t.Fatal("missing user verification YAML key")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	m, cmd := click(m, findTarget(t, m, "settings.proxyAuth"))
+	m, cmd := clickTarget(t, m, "settings.proxyAuth")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !m.network.Open || m.network.Kind != "auth" {
 		t.Fatal("clicking the row did not open the account editor")

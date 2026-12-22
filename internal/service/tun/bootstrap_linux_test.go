@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"github.com/nelvko/lazyclash/internal/version"
 )
 
@@ -22,13 +23,9 @@ func TestBootstrapCommandPinsCallerAndDoesNotExposeTheKey(t *testing.T) {
 	t.Setenv("BASH_ENV", "/untrusted")
 	t.Setenv("CURL_CA_BUNDLE", "/untrusted")
 	cmd, err := c.bootstrapCommand(t.Context(), "/usr/bin/sudo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	image, err := os.ReadFile("/proc/self/exe")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if cmd.Dir != "/" || cmd.Path != "/usr/bin/sudo" || len(cmd.Args) != 13 ||
 		cmd.Args[1] != "--" || !filepath.IsAbs(cmd.Args[2]) || filepath.Base(cmd.Args[2]) != "sh" ||
 		!slices.Equal(cmd.Args[3:], []string{"-c", bootstrapScript, "lazyclash-tun-install", strconv.Itoa(os.Getpid()), hash(string(image)), version.Current, runtime.GOARCH, c.Service, c.Instance, hash(c.Key)}) {
@@ -78,9 +75,7 @@ func TestBootstrapVerificationAndCleanup(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, body string) {
 				t.Helper()
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0700))
 			}
 			write("client", image)
 			write("reply", tc.reply)
@@ -92,18 +87,12 @@ test "$3" = https://github.com/nelvko/lazyclash/releases/download/v1.2.3/lazycla
 test -s reply
 cat reply > "$2"
 `)
-			if err := os.Mkdir(filepath.Join(dir, "libexec"), 0755); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Mkdir(filepath.Join(dir, "libexec"), 0755))
 			if tc.name == "unsafe directory" {
-				if err := os.Chmod(filepath.Join(dir, "libexec"), 0777); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Chmod(filepath.Join(dir, "libexec"), 0777))
 			}
 			if tc.name == "existing symlink" {
-				if err := os.Symlink("missing", filepath.Join(dir, "libexec/lazyclash-tun")); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Symlink("missing", filepath.Join(dir, "libexec/lazyclash-tun")))
 			}
 			script := strings.NewReplacer(
 				"cd /\n", "",

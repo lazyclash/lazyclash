@@ -55,7 +55,7 @@ func TestCloseAllKeepsBothButtonsAt24Columns(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.locale = i18n.New(lang)
-			m, _ = click(m, findTarget(t, m, "conn.close-all"))
+			m, _ = clickTarget(t, m, "conn.close-all")
 			m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 18})
 			cancel, confirm := findTarget(t, m, "conn.cancel"), findTarget(t, m, "conn.confirm")
 			if m.focus != cancel.ID || cancel.X != confirm.X || cancel.W != confirm.W || cancel.Y+1 != confirm.Y || confirm.X+confirm.W != 21 {
@@ -70,8 +70,7 @@ func TestCloseAllKeepsBothButtonsAt24Columns(t *testing.T) {
 			if m.focus != confirm.ID {
 				t.Fatal("Tab did not reach the lower action")
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, shiftTab(), special(tea.KeyEnter))
 			if m.connections.Confirming || m.busy {
 				t.Fatal("Shift+Tab then Enter should cancel")
 			}

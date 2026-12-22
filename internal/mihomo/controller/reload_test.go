@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +31,5 @@ func TestSubmittedReloadWaitsForTheCoreDespiteCallerCancellation(t *testing.T) {
 	<-submitted
 	cancel()
 	close(complete)
-	if err := <-result; err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, <-result)
 }

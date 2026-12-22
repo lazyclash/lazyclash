@@ -53,7 +53,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 	m.layout()
 	o = m.navigationOptions()
 	g = dashboardGeometry(o)
-	o.Body, o.BodyTargets = m.pageBody(g.Width)
+	m.populatePageBody(&o)
 	rows := strings.Split(m.screen, "\n")
 	intersects := false
 	for _, overlay := range notificationLayout(o) {

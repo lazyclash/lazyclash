@@ -29,20 +29,20 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 		{"exempt all clients", "settings.proxyAuth", "access.lanAuthBypassed",
 			func(s *app.RuntimeSettings) { s.ProxyUserCount = 1 },
 			func(t *testing.T, m Model) Model {
-				m, _ = click(m, findTarget(t, m, network.AuthBypassID))
+				m, _ = clickTarget(t, m, network.AuthBypassID)
 				m.network.Textarea(network.SkipAuthPrefixesID).SetValue(mihomo.DefaultLANAllowedIPs)
 				return m
 			}},
 		{"restore unrestricted ACL", "settings.accessRules", "access.lanNoAccounts",
 			func(s *app.RuntimeSettings) { s.LANAllowedIPs = "192.0.2.0/24" },
 			func(t *testing.T, m Model) Model {
-				m, _ = click(m, findTarget(t, m, "ports.rulesReset"))
+				m, _ = clickTarget(t, m, "ports.rulesReset")
 				return m
 			}},
 		{"bind all interfaces", "settings.allowLAN", "access.lanNoAccounts",
 			func(s *app.RuntimeSettings) { s.BindAddress = "127.0.0.1" },
 			func(t *testing.T, m Model) Model {
-				m, _ = click(m, findTarget(t, m, network.BindAllID))
+				m, _ = clickTarget(t, m, network.BindAllID)
 				return m
 			}},
 		{"add first HTTP listener", "runtime-settings", "access.lanNoAccounts",
@@ -77,7 +77,7 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 				openEditor := func() {
 					t.Helper()
 					var cmd tea.Cmd
-					m, cmd = click(m, findTarget(t, m, tc.entry))
+					m, cmd = clickTarget(t, m, tc.entry)
 					m, _ = update(m, actionCmd(t, cmd)())
 					m = tc.edit(t, m)
 					m.layout()
@@ -85,7 +85,7 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 				review := func() {
 					t.Helper()
 					var cmd tea.Cmd
-					m, cmd = click(m, findTarget(t, m, "ports.save"))
+					m, cmd = clickTarget(t, m, "ports.save")
 					m, _ = update(m, actionCmd(t, cmd)())
 					if !m.network.Open || m.network.Step != "review" || m.network.Focus != "ports.back" || writes != 0 {
 						t.Fatalf("expected existing review to focus Cancel before writing: step=%q focus=%q writes=%d", m.network.Step, m.network.Focus, writes)
@@ -95,8 +95,7 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 				openEditor()
 				review()
 				m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 24})
-				assertCanvas(t, m.screen, 40, 24)
-				assertRegions(t, m.targets, 40, 24)
+				assertScreen(t, m, 40, 24)
 				previous := findTarget(t, m, "ports.back")
 				for _, id := range []string{"ports.apply"} {
 					hit := findTarget(t, m, id)
@@ -128,7 +127,7 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 					t.Fatal("review did not show the IPv4 and IPv6 reach")
 				}
 
-				m, _ = click(m, findTarget(t, m, "ports.back"))
+				m, _ = clickTarget(t, m, "ports.back")
 				if m.network.Step != "edit" || writes != 0 {
 					t.Fatal("Back discarded the editor or submitted a change")
 				}
@@ -140,7 +139,7 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 				}
 				review()
 				proposal := m.network.Plan.Proposed
-				m, cmd := click(m, findTarget(t, m, "ports.apply"))
+				m, cmd := clickTarget(t, m, "ports.apply")
 				m, _ = update(m, actionCmd(t, cmd)())
 				if m.network.Open || !m.network.Applied || writes != 1 || saved != proposal {
 					t.Fatal("explicit Apply did not write the reviewed change once")
@@ -207,7 +206,7 @@ func TestCancelledOrdinarySaveCannotApplyLatePreparation(t *testing.T) {
 	m := portsModel(t, b)
 	m.network.Mixed.SetValue("18443")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m, cmd := clickTarget(t, m, "ports.save")
 	late := actionCmd(t, cmd)()
 	m, _ = update(m, special(tea.KeyEscape))
 	m, cmd = update(m, late)

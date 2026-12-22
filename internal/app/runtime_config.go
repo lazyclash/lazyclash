@@ -22,7 +22,7 @@ func (a *App) ReadRuntimeConfig(ctx context.Context) ([]byte, error) {
 	if pending {
 		return nil, diag.New("profiles.runtime_pending", "Configuration recovery is pending. Refresh the instance status and try again.")
 	}
-	m, generation, err := a.load()
+	_, deployed, err := a.loadCurrent()
 	if a.installationAbsent(err) {
 		return nil, diag.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
 	}
@@ -32,5 +32,5 @@ func (a *App) ReadRuntimeConfig(ctx context.Context) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return a.readGenerationConfig(generation, m.SHA)
+	return deployed.raw, nil
 }

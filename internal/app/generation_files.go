@@ -127,11 +127,17 @@ func (a *App) generationGuard(target string) (string, error) {
 	if json.Unmarshal(raw, &m) != nil || m.ID == "" || m.Service != a.Name || digest(config) != m.SHA {
 		return "", diag.New("diagnostic.settings.generationChanged", "configuration generation changed; preserving files for manual inspection")
 	}
+	return guardGenerationTree(dir, m, digest(raw))
+}
+
+// The caller has verified the configuration against m.SHA. Sample the
+// directory again to catch replacements while reading or reviewing settings.
+func guardGenerationTree(dir string, m manifest, manifestSHA string) (string, error) {
 	tree, err := installationTree(dir)
 	if err != nil {
 		return "", err
 	}
-	if tree["manifest.json"] != "file:"+digest(raw) || tree["config.yaml"] != "file:"+digest(config) || !generationRecipeSourceInTree(tree, dir, "", m, true) {
+	if tree["manifest.json"] != "file:"+manifestSHA || tree["config.yaml"] != "file:"+m.SHA || !generationRecipeSourceInTree(tree, dir, "", m, true) {
 		return "", diag.New("diagnostic.settings.generationCheckChanged", "configuration changed while checking its generation; review again")
 	}
 	return generationTreeDigest(tree), nil

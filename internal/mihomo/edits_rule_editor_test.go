@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"slices"
 	"strings"
@@ -30,9 +32,7 @@ func TestRuleEditorRowsKeepAllRemovedOccurrencesAtTheirAnchors(t *testing.T) {
 				Remove: []string{repeated},
 			}
 			raw, view, err := BuildWithReport(opts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if want := []string{front, repeated, middle, repeated, match, tail}; !sameRuleEditorText(view.RuleEditorRows, want) {
 				t.Fatalf("editor rows got %+v; want %v", view.RuleEditorRows, want)
 			}
@@ -52,9 +52,7 @@ func TestRuleEditorRowsKeepAllRemovedOccurrencesAtTheirAnchors(t *testing.T) {
 				t.Fatalf("requesting a report changed runtime YAML: %v", err)
 			}
 			cfg, err := decodeConfig(raw)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if effective, err := configRules(cfg); err != nil || !slices.Equal(effective, wantEffective) {
 				t.Fatalf("runtime configuration got %v, %v", effective, err)
 			}
@@ -90,9 +88,7 @@ func TestRuleEditorTextRemovalsFollowRefreshedSourceRulesNotAddedRules(t *testin
 			check := func(wantRuntime []string, wantRemoved []int) {
 				t.Helper()
 				raw, view, err := BuildWithReport(opts)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				var removed []int
 				for i, row := range view.RuleEditorRows {
 					if row.Removed {
@@ -109,9 +105,7 @@ func TestRuleEditorTextRemovalsFollowRefreshedSourceRulesNotAddedRules(t *testin
 					t.Fatalf("runtime without report diverged after source suppression: %v", err)
 				}
 				cfg, err := decodeConfig(raw)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if effective, err := configRules(cfg); err != nil || !slices.Equal(effective, wantRuntime) {
 					t.Fatalf("runtime rules %v, want %v: %v", effective, wantRuntime, err)
 				}

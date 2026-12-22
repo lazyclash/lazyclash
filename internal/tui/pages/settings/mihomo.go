@@ -236,5 +236,3 @@ func CopyAddressHint(accounts int, plain string) string {
 	}
 	return plain
 }
-
-func TabIDs() [3]string { return coreSettingsTabs }

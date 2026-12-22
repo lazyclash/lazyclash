@@ -26,9 +26,7 @@ func languageModel(t *testing.T, b *fakeBackend) Model {
 }
 
 func chooseChineseLanguage(m Model) (Model, tea.Cmd) {
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown), special(tea.KeyDown))
 	return update(m, special(tea.KeyEnter))
 }
 
@@ -66,7 +64,7 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 	if m.logs.Input().Placeholder == "Message or level" || !strings.Contains(m.profilesUI.URL.Placeholder, "订阅") {
 		t.Fatal("input placeholders did not follow locale")
 	}
-	m, _ = click(m, findTarget(t, m, "settings.language"))
+	m, _ = clickTarget(t, m, "settings.language")
 	if !m.menu.IsOpen() || m.menu.SelectedIndex() != 2 || !m.menu.Items()[2].Checked {
 		t.Fatal("reopening the language menu did not select the saved Chinese preference")
 	}
@@ -94,8 +92,7 @@ func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
 	if m.menu.IsOpen() || m.busy || m.id != id || m.focus != "settings.language" {
 		t.Fatal("cancelling the language dropdown started a save or lost focus")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEnter))
 	if m.menu.IsOpen() || m.busy || m.id != id || m.locale.Language() != i18n.English {
 		t.Fatal("reselecting the saved language started a redundant save")
 	}
@@ -128,8 +125,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	m = newTestModel(t.Context(), b)
 	m.busy, m.page, m.focus = false, "settings", "settings.language"
 	m.layout()
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyUp))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyUp))
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, languageSaveResult(t, cmd))
 	if m.locale.Language() != i18n.Chinese || b.prefs.Language != i18n.Auto {

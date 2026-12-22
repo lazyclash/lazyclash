@@ -24,17 +24,15 @@ func TestLogsInvalidRegexRecoversWithoutReplacingCapture(t *testing.T) {
 			ctx, generation := m.runtime.ctx, m.runtime.generation
 			m, _ = update(m, key("/"))
 			m = activateSearchOption(t, m, "logs.regex", special(tea.KeyEnter))
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "["})
+			m, _ = update(m, key("/"), paste("["))
 			if !m.logs.Filters().Regex || strings.Contains(logReadingView(m), "Needle.example") || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.invalid_regex")) {
 				t.Fatal("invalid expression did not hide matches and report its error")
 			}
-			m, _ = update(m, special(tea.KeyBackspace))
-			m, _ = update(m, tea.PasteMsg{Content: "^info needle\\."})
+			m, _ = update(m, special(tea.KeyBackspace), paste("^info needle\\."))
 			if m.logs.Count(m.locale) != m.tr("logs.filtered_count", 1, 2) || strings.Contains(ansi.Strip(m.screen), m.tr("logs.invalid_regex")) {
 				t.Fatal("correcting the expression did not restore matching events")
 			}
-			if !m.logs.Editing() || !m.logs.Input().Focused() || m.logs.RetainedCount() != 2 || m.runtime.generation != generation || ctx.Err() != nil {
+			if !m.logs.Editing() || !m.logs.Input().Focused() || m.logs.Reading().Retained != 2 || m.runtime.generation != generation || ctx.Err() != nil {
 				t.Fatal("editing a regular expression changed capture, entries or input ownership")
 			}
 		})
@@ -48,8 +46,7 @@ func TestLogsSearchButtonsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 	m.logs.Append(make([]controller.LogEntry, 5)...)
 	frozen := append([]controller.LogEntry(nil), m.logs.Displayed()...)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "event"})
+	m, _ = update(m, key("/"), paste("event"))
 	options := []string{"logs.case", "logs.word", "logs.regex"}
 	for _, id := range options {
 		m = activateSearchOption(t, m, id, special(tea.KeyEnter))
@@ -71,10 +68,10 @@ func TestLogsSearchButtonsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 	if m.logs.Filters().CaseSensitive || m.logs.Filters().WholeWord || m.logs.Filters().Regex || m.logs.Editing() {
 		t.Fatal("search buttons did not disable matching modes from the log list")
 	}
-	if !m.logs.Paused() || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.runtime.generation != generation || ctx.Err() != nil || m.logs.RetainedCount() != 17 {
+	if !m.logs.Reading().Paused || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.runtime.generation != generation || ctx.Err() != nil || m.logs.Reading().Retained != 17 {
 		t.Fatal("toggling matching modes replaced capture or the paused display snapshot")
 	}
-	m, _ = click(m, findTarget(t, m, "logs.reset-search"))
+	m, _ = clickTarget(t, m, "logs.reset-search")
 	if m.logs.Filters().Query != "" || m.logs.Reading().Unread != 5 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.new_count", 5)) {
 		t.Fatal("editing the search, toggling matching modes or clearing the query discarded new events")
 	}
@@ -91,8 +88,7 @@ func TestLogsMatchingOptionsSupportMouseAndTabAtWideAndNarrowSizes(t *testing.T)
 			m := redesignedLogsModel(size[0], size[1], 12)
 			defer m.stopRuntime()
 			ctx, generation := m.runtime.ctx, m.runtime.generation
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "event"})
+			m, _ = update(m, key("/"), paste("event"))
 			order := logToolbarTabIDs(m)
 			for len(order) > 0 && order[0] != "logs.search" {
 				order = order[1:]
@@ -112,10 +108,8 @@ func TestLogsMatchingOptionsSupportMouseAndTabAtWideAndNarrowSizes(t *testing.T)
 				for remaining := len(m.focusTargets()); m.focus != id && remaining > 0; remaining-- {
 					m, _ = update(m, special(tea.KeyTab))
 				}
-				if m.focus != id {
-					t.Fatalf("Tab could not reveal %s for mouse interaction", id)
-				}
-				m, _ = click(m, findTarget(t, m, id))
+				assertFocus(t, m, id)
+				m, _ = clickTarget(t, m, id)
 			}
 			if !m.logs.Filters().CaseSensitive || !m.logs.Filters().WholeWord || !m.logs.Filters().Regex || m.logs.Filters().Query != "event" || m.logs.Editing() {
 				t.Fatal("matching-option click edited or cleared search instead of toggling its mode")
@@ -123,8 +117,7 @@ func TestLogsMatchingOptionsSupportMouseAndTabAtWideAndNarrowSizes(t *testing.T)
 			if got := listSearchTarget(t, m.focusTargets(), "logs.search"); got.X != field.X || got.Y != field.Y || got.W != field.W || m.runtime.generation != generation || ctx.Err() != nil {
 				t.Fatal("toggling matching options moved the search field or reconnected capture")
 			}
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 		})
 	}
 }
@@ -144,7 +137,7 @@ func TestLogsClearSearchKeepsMatchingModesAndResetFiltersClearsThem(t *testing.T
 	if m.logs.Filters().Query != "" || m.logs.Filters().CaseSensitive || m.logs.Filters().WholeWord || m.logs.Filters().Regex || m.logs.Filters().Level != 0 || m.logs.Editing() || m.focus != "logs.list" {
 		t.Fatal("reset filters did not clear text, level and matching modes")
 	}
-	if m.runtime.generation != generation || ctx.Err() != nil || m.logs.RetainedCount() != 12 || m.logs.Count(m.locale) != "12" {
+	if m.runtime.generation != generation || ctx.Err() != nil || m.logs.Reading().Retained != 12 || m.logs.Count(m.locale) != "12" {
 		t.Fatal("clearing filters changed capture or lost retained entries")
 	}
 }

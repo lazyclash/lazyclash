@@ -37,9 +37,7 @@ func TestSettingsStartPageMenu(t *testing.T) {
 		}
 	}
 	id := m.id
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyEscape), special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.menu.IsOpen() || m.busy || m.id != id || m.focus != trigger {
 		t.Fatal("cancelling and reselecting the default should leave the preference alone")
@@ -48,7 +46,7 @@ func TestSettingsStartPageMenu(t *testing.T) {
 	// A failed write leaves the saved selection checked so the user can retry.
 	b.saveStartPage = func(context.Context, string) error { return errors.New("disk full") }
 	for attempt := range 2 {
-		m, _ = click(m, findTarget(t, m, trigger))
+		m, _ = clickTarget(t, m, trigger)
 		if !m.menu.Items()[0].Checked {
 			t.Fatalf("default page no longer checked on attempt %d", attempt+1)
 		}

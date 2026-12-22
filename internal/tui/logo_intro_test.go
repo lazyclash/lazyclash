@@ -102,7 +102,7 @@ func TestSidebarLogoIntroDelayAndNaturalCompletionDoNotReplay(t *testing.T) {
 	for _, event := range []string{"page", "resize", "overlay", "restore"} {
 		switch event {
 		case "page":
-			m, _ = click(m, findTarget(t, m, "nav.profiles"))
+			m, _ = clickTarget(t, m, "nav.profiles")
 		case "resize":
 			m, _ = update(m, tea.WindowSizeMsg{Width: 121, Height: 25})
 		case "overlay":
@@ -133,14 +133,14 @@ func TestSidebarLogoIntroCancelsWhileWaitingOrPlaying(t *testing.T) {
 				}
 				switch event {
 				case "click":
-					m, _ = click(m, findTarget(t, m, "logo"))
+					m, _ = clickTarget(t, m, "logo")
 					if m.about == nil || m.logoFrame != 0 {
 						t.Fatal("logo click did not take priority over the intro")
 					}
 				case "resize":
 					m, _ = update(m, tea.WindowSizeMsg{Width: 121, Height: 24})
 				case "page":
-					m, _ = click(m, findTarget(t, m, "nav.profiles"))
+					m, _ = clickTarget(t, m, "nav.profiles")
 					if m.page != "profiles" {
 						t.Fatal("test did not change the page")
 					}

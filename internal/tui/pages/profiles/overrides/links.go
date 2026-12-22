@@ -8,10 +8,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
-const PasteLimit = profile.MaxDocumentSize
+const pasteLimit = profile.MaxDocumentSize
 
 func parseIncrementalLinks(raw string) ([]map[string]any, error) {
-	if len(raw) > PasteLimit {
+	if len(raw) > pasteLimit {
 		return nil, diag.New("customization.editor.paste_limit", "Paste up to 8 MiB at a time.")
 	}
 	nodes, err := sharelink.Parse(raw)

@@ -144,7 +144,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 					m.width, m.height = size[0], size[1]
 					body, targets := m.logsBody(dashboardBodyWidth(m.dashboardOptions()))
 					footerRows := 0
-					if status, _ := m.logs.Status(m.logViewport()); status != "" || (m.logs.Paused() || m.logs.Reading().Browsing) {
+					if status, _ := m.logs.Status(m.logViewport()); status != "" || (m.logs.Reading().Paused || m.logs.Reading().Browsing) {
 						footerRows = 1
 					}
 					assertStreamEmptyCentered(t, body, dashboardBodyWidth(m.dashboardOptions()), footerRows)
@@ -203,8 +203,7 @@ func TestConnectionSortingTracksLiveSamplesAndOfflineHistory(t *testing.T) {
 				t.Fatalf("size=%v closed=%v: sort hit regions, Tab order and hint should be available=%v", size, m.connections.ClosedView, enabled)
 			}
 			order, reverse := m.connections.Order, m.connections.Reversed
-			m, _ = update(m, key("s"))
-			m, _ = update(m, key("S"))
+			m, _ = update(m, key("s"), key("S"))
 			if (m.connections.Order != order) != enabled || enabled && !m.connections.Reversed || !enabled && m.connections.Reversed != reverse {
 				t.Fatal("sort shortcuts did not follow the visible controls")
 			}
@@ -216,16 +215,14 @@ func TestConnectionSortingTracksLiveSamplesAndOfflineHistory(t *testing.T) {
 		m.focus = sortID
 		m.snapshot.Installed = false
 		m.layout()
-		if m.focus != "conn.active" {
-			t.Fatalf("disappearing sort control left focus on %q", m.focus)
-		}
+		assertFocus(t, m, "conn.active")
 		assertSort(false)
-		m, _ = click(m, findTarget(t, m, "conn.closed"))
+		m, _ = clickTarget(t, m, "conn.closed")
 		assertSort(true)
-		m, _ = click(m, findTarget(t, m, "conn.clear-history"))
+		m, _ = clickTarget(t, m, "conn.clear-history")
 		assertSort(false)
 		m.snapshot.Installed = true
-		m, _ = click(m, findTarget(t, m, "conn.active"))
+		m, _ = clickTarget(t, m, "conn.active")
 		assertSort(true)
 	}
 }
@@ -307,9 +304,8 @@ func TestLivePageRecoveryLeavesSearchWithoutClearingTheQuery(t *testing.T) {
 				m.rules.Snapshot.State, m.rules.Received = "stopped", true
 				m.enterContent()
 				m.layout()
-				m, _ = update(m, key("/"))
-				m, _ = update(m, key("z"))
-				m, _ = click(m, findTarget(t, m, action))
+				m, _ = update(m, key("/"), key("z"))
+				m, _ = clickTarget(t, m, action)
 				if m.rules.Editing || m.connections.Editing || m.logs.Editing() ||
 					m.rules.Search.Value()+m.connections.Search.Value()+m.logs.Filters().Query != "z" {
 					t.Fatal("recovery left a hidden editor active or lost the search")
@@ -442,8 +438,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 					if !strings.Contains(joined, state.Title) || state.ActionID != "" && !hasAction(m.targets, state.ActionID) {
 						t.Fatalf("empty reason or action was unreachable at %v:\n%s", size, plain)
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 					m, _ = update(m, special(tea.KeyHome))
 					if m.scroll != 0 {
 						t.Fatal("Home did not return to the complete toolbar")

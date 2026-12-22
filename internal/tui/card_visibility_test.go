@@ -165,7 +165,7 @@ func TestClippedProfileClickRevealsBeforeApplying(t *testing.T) {
 			if !m.targetVisible(id) || m.focus != id || m.busy || m.menu.IsOpen() || m.form != "" || len(b.calls) > 0 || m.snapshot.Applied != "Work" || !strings.Contains(ansi.Strip(m.screen), "Home") {
 				t.Fatalf("first click should only show Home:\n%s", ansi.Strip(m.screen))
 			}
-			m, cmd := click(m, findTarget(t, m, id))
+			m, cmd := clickTarget(t, m, id)
 			m = finishProfileJob(t, m, cmd)
 			if len(b.calls) != 1 || b.calls[0] != "Home" || m.snapshot.Applied != "Home" {
 				t.Fatalf("visible card should apply Home once, calls=%v", b.calls)

@@ -56,7 +56,7 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 		if m.connections.Detail != nil {
 			t.Fatal("Esc did not return from details")
 		}
-		m, _ = click(m, findTarget(t, m, "conn.close-all"))
+		m, _ = clickTarget(t, m, "conn.close-all")
 		if !m.connections.Confirming || !strings.HasPrefix(m.contextHelp(), m.tr("navigation.connections.action.cancel")) {
 			t.Fatal("confirmation did not advertise default Enter Cancel")
 		}
@@ -69,8 +69,7 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 		if m.focus != "conn.confirm" || !strings.HasPrefix(m.contextHelp(), m.tr("navigation.connections.action.confirm")) {
 			t.Fatal("confirmation focus did not update Enter action")
 		}
-		m, _ = update(m, special(tea.KeyTab))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyTab), special(tea.KeyEnter))
 		if m.connections.Confirming || m.busy {
 			t.Fatal("default Enter did not cancel without closing")
 		}
@@ -130,7 +129,7 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 			t.Fatal("empty logs advertise browsing nonexistent entries")
 		}
 		m, _ = update(m, key("f"))
-		if !m.logs.Paused() || !strings.Contains(m.contextHelp(), m.tr("navigation.logs.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.logs.pause")) {
+		if !m.logs.Reading().Paused || !strings.Contains(m.contextHelp(), m.tr("navigation.logs.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.logs.pause")) {
 			t.Fatal("paused logs still advertise Pause")
 		}
 		m.focus = "logs.follow"
@@ -138,7 +137,7 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 			t.Fatal("follow button did not advertise Resume")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
-		if m.logs.Paused() {
+		if m.logs.Reading().Paused {
 			t.Fatal("Enter Resume did not resume the logs")
 		}
 		m.focus = "logs.level"
@@ -150,8 +149,7 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 		if !m.menu.IsOpen() || m.logs.Filters().Level != 0 {
 			t.Fatal("Enter did not open the advertised level selector")
 		}
-		m, _ = update(m, special(tea.KeyDown))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 		if m.menu.IsOpen() || m.logs.Filters().Level != 1 {
 			t.Fatal("Enter did not commit the chosen filter")
 		}

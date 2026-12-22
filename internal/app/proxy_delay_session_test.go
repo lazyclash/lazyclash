@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"net/http"
 	"strings"
@@ -10,8 +12,7 @@ import (
 )
 
 func TestProxyDelaySessionSharesDirectoryAndProbeAcrossGroups(t *testing.T) {
-	a, service := installedApp(t)
-	service.active = true
+	a, _ := runningApp(t)
 	var directoryReads, providerReads, probes atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -75,8 +76,7 @@ func TestProxyDelaySessionRejectsReplacedStaticAdapter(t *testing.T) {
 			name = "before dispatch"
 		}
 		t.Run(name, func(t *testing.T) {
-			a, service := installedApp(t)
-			service.active = true
+			a, _ := runningApp(t)
 			const directory = `{"proxies":{"MAIN":{"type":"Selector","all":["HK"]},"HK":{"type":"Socks5","id":"original"}}}`
 			var probes atomic.Int32
 			a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -115,8 +115,7 @@ func TestProxyDelaySessionRejectsReplacedStaticAdapter(t *testing.T) {
 }
 
 func TestProxyDelaySessionReportsSharedDirectoryFailureAndCanRetry(t *testing.T) {
-	a, service := installedApp(t)
-	service.active = true
+	a, _ := runningApp(t)
 	var broken atomic.Bool
 	var probes atomic.Int32
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -144,9 +143,7 @@ func TestProxyDelaySessionReportsSharedDirectoryFailureAndCanRetry(t *testing.T)
 	t.Cleanup(func() { session.Close(); session.Wait() })
 	broken.Store(true)
 	id, err := session.Start([]ProxyDelayTarget{first, second}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	update := waitDelaySessionRuns(t, session, id)[id]
 	if update.Err == nil || update.Completed != 2 || probes.Load() != 0 {
 		t.Fatalf("shared discovery failure reported as node results: %+v, probes=%d", update, probes.Load())
@@ -165,8 +162,7 @@ func TestProxyDelaySessionReportsSharedDirectoryFailureAndCanRetry(t *testing.T)
 }
 
 func testProxyDelayProviderReplacement(t *testing.T, useID bool) {
-	a, service := installedApp(t)
-	service.active = true
+	a, _ := runningApp(t)
 	var replaced atomic.Bool
 	const before, after = "2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z"
 	directory := strings.Replace(providerDelayDirectory, `"vehicleType":"HTTP"`, `"vehicleType":"HTTP","updatedAt":"`+before+`"`, 1)
@@ -214,8 +210,7 @@ func testProxyDelayProviderReplacement(t *testing.T, useID bool) {
 }
 
 func TestProxyDelaySessionCancellationDuringPreparationDoesNotProbe(t *testing.T) {
-	a, service := installedApp(t)
-	service.active = true
+	a, _ := runningApp(t)
 	var preparing atomic.Bool
 	var probes atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})
@@ -262,8 +257,7 @@ func TestProxyDelaySessionCancellationDuringPreparationDoesNotProbe(t *testing.T
 }
 
 func TestProxyDelaySessionRejectsATargetFromBeforeReload(t *testing.T) {
-	a, service := installedApp(t)
-	service.active = true
+	a, _ := runningApp(t)
 	var probes atomic.Int32
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
@@ -313,9 +307,7 @@ func startDelaySessionRun(t *testing.T, session *ProxyDelayScheduler, target Pro
 		t.Fatal("test target was not resolved")
 	}
 	id, err := session.Start([]ProxyDelayTarget{target}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return id
 }
 

@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"reflect"
 	"slices"
@@ -18,9 +20,7 @@ func TestOutboundEditorYAMLUsesFlatOperationsAndPreservesNativeDefinitions(t *te
 		{Name: "absent", Action: OutboundRemove},
 	}
 	raw, err := EncodeOutboundEditorYAML(edits)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, key := range []string{"prepend:", "append:", "remove:"} {
 		if !slices.ContainsFunc(strings.Split(string(raw), "\n"), func(line string) bool { return strings.HasPrefix(line, key) }) {
 			t.Fatalf("missing flat operation %q from %s", key, raw)
@@ -35,9 +35,7 @@ func TestOutboundEditorYAMLUsesFlatOperationsAndPreservesNativeDefinitions(t *te
 	}
 
 	got, err := DecodeOutboundEditorYAML(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	byName := make(map[string]OutboundEdit, len(got))
 	for _, edit := range got {
 		byName[edit.Name] = edit
@@ -119,17 +117,11 @@ func TestOutboundEditorYAMLOrdersDisplayFieldsWithoutChangingTypedData(t *testin
 				edits.Proxies, edits.Groups = nil, []OutboundEdit{edit}
 			}
 			before, err := EncodeConfigEdits(edits)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			display, err := EncodeOutboundEditorYAML([]OutboundEdit{edit})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var doc yaml.Node
-			if err := yaml.Unmarshal(display, &doc); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, yaml.Unmarshal(display, &doc))
 			root := doc.Content[0]
 			if !slices.Equal(outboundEditorTestKeys(root), []string{"prepend", "append", "remove"}) {
 				t.Fatalf("editor lost an operation or changed its order: %s", display)

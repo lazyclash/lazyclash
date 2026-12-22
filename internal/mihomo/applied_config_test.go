@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"slices"
 	"strings"
 	"testing"
@@ -23,9 +25,7 @@ func TestReadAppliedConfigPreservesTypedSettings(t *testing.T) {
 dns: {nameserver-policy: {z: first, a: second}}
 `)
 	got, err := ReadAppliedConfig(raw, "", GeneralSettings{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if got.Mode != "global" || !got.TUN || got.General.IPv6 != "off" || got.General.StoreFakeIP != "on" {
 		t.Fatal("lost typed settings or merged fields")
 	}

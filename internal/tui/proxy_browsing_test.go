@@ -219,10 +219,7 @@ func TestProxiesEscapeRevealsFocusAfterLayoutChanges(t *testing.T) {
 		m := longParent(t)
 		setProxyTestGroup(&m, "")
 		m.layout()
-		m, _ = update(m, special(tea.KeyDown))
-		m, _ = update(m, key("o"))
-		m, _ = update(m, special(tea.KeyUp))
-		m, _ = update(m, key("o"))
+		m, _ = update(m, special(tea.KeyDown), key("o"), special(tea.KeyUp), key("o"))
 		if !m.proxyFrame().ExpandedGroup("PROXY") || !m.proxyFrame().ExpandedGroup("AUTO") {
 			t.Fatal("fixture did not open both root groups")
 		}
@@ -243,9 +240,7 @@ func TestProxiesEscapeRevealsFocusAfterLayoutChanges(t *testing.T) {
 func TestProxiesEscapeRestoresSearchResultBeforeEndingSearch(t *testing.T) {
 	m, backend := proxiesModel(t, 160, 28)
 	directory := m.proxyFrame().Location()
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "AUTO"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, key("/"), paste("AUTO"), special(tea.KeyEnter))
 	result := m.proxyFrame().Location()
 	if result.Focus != "node.0.0" || m.proxies.SearchReturn == nil {
 		t.Fatalf("fixture did not focus the matching reference: focus=%s", result.Focus)
@@ -255,9 +250,7 @@ func TestProxiesEscapeRestoresSearchResultBeforeEndingSearch(t *testing.T) {
 		t.Fatal("search result did not open the referenced group")
 	}
 	child := m.proxyFrame().Location()
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "HK 02"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, key("/"), paste("HK 02"), special(tea.KeyEnter))
 	if m.proxies.Search.Value() != "HK 02" || m.proxies.SearchReturn == nil {
 		t.Fatal("the child did not start its own search")
 	}
@@ -277,9 +270,7 @@ func TestProxiesEscapeRestoresSearchResultBeforeEndingSearch(t *testing.T) {
 
 func TestProxiesSearchKeepsFocusedMemberWhenInventoryReorders(t *testing.T) {
 	m, backend := proxiesModel(t, 160, 28)
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "HK"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, key("/"), paste("HK"), special(tea.KeyEnter))
 	m.focus = "node.0.1"
 	m.layout()
 
@@ -287,9 +278,7 @@ func TestProxiesSearchKeepsFocusedMemberWhenInventoryReorders(t *testing.T) {
 	members[1], members[2] = members[2], members[1]
 	backend.snapshot.Groups[0].All = members
 	m, _ = update(m, m.snapshotCmd(m.id, t.Context(), false)())
-	if m.focus != "node.0.2" {
-		t.Fatalf("focus followed the old search result index: %s", m.focus)
-	}
+	assertFocus(t, m, "node.0.2")
 	_, cmd := update(m, special(tea.KeyEnter))
 	if cmd == nil {
 		t.Fatal("reordered node could not be selected")

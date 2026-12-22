@@ -47,7 +47,7 @@ func lingerModel(t *testing.T) (Model, *lingerTestBackend) {
 func TestLingerConfirmationCancellation(t *testing.T) {
 	m, b := lingerModel(t)
 	for _, cancel := range []tea.KeyPressMsg{special(tea.KeyEnter), special(tea.KeyEscape)} {
-		m, _ = click(m, findTarget(t, m, settings.AutostartID))
+		m, _ = clickTarget(t, m, settings.AutostartID)
 		if m.form != lingerForm || m.lingerFocus != "linger.cancel" || m.busy || !strings.Contains(ansi.Strip(m.screen), "after logout") {
 			t.Fatalf("missing account confirmation: %s", ansi.Strip(m.screen))
 		}
@@ -58,7 +58,7 @@ func TestLingerConfirmationCancellation(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	m.snapshotStale = true
-	m, _ = click(m, findTarget(t, m, "linger.confirm"))
+	m, _ = clickTarget(t, m, "linger.confirm")
 	if m.busy || b.prepared+b.saves != 0 {
 		t.Fatal("stale switch accepted authorization")
 	}
@@ -68,7 +68,7 @@ func TestLingerConfirmationAuthorization(t *testing.T) {
 	for _, denied := range []bool{false, true} {
 		m, b := lingerModel(t)
 		m, _ = update(m, special(tea.KeySpace))
-		m, cmd := click(m, findTarget(t, m, "linger.confirm"))
+		m, cmd := clickTarget(t, m, "linger.confirm")
 		request := profileJobMessage(t, cmd).(lingerAuthorizationMsg)
 		if request.command == nil || b.prepared != 1 || b.saves != 0 || m.form != "" || !m.busy {
 			t.Fatal("expected only a command preparation")

@@ -1,7 +1,8 @@
 package tui
 
 import (
-	"encoding/json"
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"os"
 	"strings"
@@ -19,10 +20,7 @@ import (
 // TestButtonsPTYFixture is an opt-in terminal harness for the actual shared
 // button view. It uses no backend, files other than the report, or services.
 func TestButtonsPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_BUTTONS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit button PTY report path required")
-	}
+	report := ptyReportPath(t, "BUTTONS")
 	m := buttonsPTYModel{width: 120, height: 32, selected: "global", focus: "global", profile: colorprofile.ANSI256, actions: map[string]int{}}
 	if os.Getenv("COLORTERM") == "truecolor" {
 		m.profile = colorprofile.TrueColor
@@ -30,17 +28,9 @@ func TestButtonsPTYFixture(t *testing.T) {
 	m.profile = theme.Profile(os.Environ(), m.profile)
 	m.chinese = os.Getenv("LAZYCLASH_BUTTONS_PTY_LANGUAGE") == "zh-Hans"
 	result, err := tea.NewProgram(m, tea.WithoutSignalHandler()).Run()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	final := result.(buttonsPTYModel)
-	raw, err := json.Marshal(map[string]any{"selected": final.selected, "actions": final.actions})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePTYReport(t, report, map[string]any{"selected": final.selected, "actions": final.actions})
 }
 
 type buttonsPTYModel struct {

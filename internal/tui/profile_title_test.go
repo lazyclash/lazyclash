@@ -56,8 +56,7 @@ func TestProfileTitleTooltipAndSelection(t *testing.T) {
 			if strings.ReplaceAll(shown, " ", "") != strings.ReplaceAll(name, " ", "") || !strings.Contains(rows[m.height-1], m.tr("navigation.profiles.click")) {
 				t.Fatalf("wrapped title %q, footer %q", shown, rows[m.height-1])
 			}
-			m, _ = update(m, special(tea.KeyEscape))
-			m, _ = update(m, special(tea.KeyF1))
+			m, _ = update(m, special(tea.KeyEscape), special(tea.KeyF1))
 			if m.focus != card.ID || !m.tooltip.keyboard || m.tooltip.bounds != bounds {
 				t.Fatal("F1 should show the same name on the focused card")
 			}

@@ -178,9 +178,7 @@ func TestProxyTypeHoverHighlightsItsGroup(t *testing.T) {
 			focus := m.focus
 			before := themeViewCells(m)
 			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
-			if m.focus != focus {
-				t.Fatal("type hover moved focus")
-			}
+			assertFocus(t, m, focus)
 			after := themeViewCells(m)
 			right := group.X + dashboardBodyWidth(m.dashboardOptions()) - 1
 			for row := group.Y; row < group.Y+group.H; row++ {

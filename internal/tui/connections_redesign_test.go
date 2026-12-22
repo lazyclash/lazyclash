@@ -66,8 +66,7 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 func TestConnectionsPausedDisappearingTargetCannotCloseAnotherConnection(t *testing.T) {
 	closes := 0
 	m := connectionsModel(t, &fakeBackend{closeConnection: func(context.Context, string, time.Time) error { closes++; return nil }})
-	m, _ = update(m, key("p"))
-	m, _ = update(m, key("x"))
+	m, _ = update(m, key("p"), key("x"))
 	if m.connections.Confirming || m.connections.Detail == nil || m.connections.Detail.ID != "first" || m.focus != "conn.back" {
 		t.Fatal("paused active connection did not open its inspector with dismiss focused")
 	}
@@ -158,17 +157,13 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 
 func TestConnectionsSearchTabReachesToolbarWithoutLosingQuery(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "one"})
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, key("/"), paste("one"), special(tea.KeyTab))
 	if m.connections.Editing || m.connections.Search.Value() != "one" || m.focus != "conn.clear" {
 		t.Fatalf("Tab from search must reach its adjacent Clear control, got %q", m.focus)
 	}
 	for _, id := range []string{"conn.case", "conn.word", "conn.regex", "conn.sort.destination"} {
 		m, _ = update(m, special(tea.KeyTab))
-		if m.focus != id {
-			t.Fatalf("matching options and first sortable column must follow search in reading order: want %s, got %q", id, m.focus)
-		}
+		assertFocus(t, m, id)
 	}
 	if m.connections.Search.Value() != "one" || len(m.filteredConnections()) != 1 {
 		t.Fatal("cycling toolbar focus discarded the applied search")
@@ -214,8 +209,7 @@ func TestConnectionsResponsiveRowsFixedToolbarAndResizeSelection(t *testing.T) {
 			m.reconcileConnections()
 			for _, size := range [][2]int{{200, 45}, {160, 45}, {120, 32}, {80, 24}, {60, 20}, {40, 16}, {5, 2}, {160, 45}} {
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 				if m.connections.Selected != "row-25" {
 					// Very small terminals can temporarily park focus on the menu;
 					// their selected connection must still retain its identity.
@@ -283,8 +277,7 @@ func TestConnectionsHomeEndAndPagingSelectVisibleIDsAcrossLayouts(t *testing.T) 
 				if hit.H != rowHeight || hit.Y < g.Y || hit.Y+hit.H > g.Y+g.Height {
 					t.Fatalf("%v left selected row partly outside its viewport at %v: %+v", special(step.key).String(), size, hit)
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			}
 		})
 	}
@@ -303,8 +296,7 @@ func TestConnectionsReturnAndSearchRevealSelectionAfterLiveInsertions(t *testing
 	if m.connections.Selected != "first" || !hasAction(m.targets, "connection.first") {
 		t.Fatal("returning from details hid the selected ID after live insertions")
 	}
-	m, _ = update(m, key("/"))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, key("/"), special(tea.KeyEnter))
 	if m.focus != "connection.first" || !hasAction(m.targets, m.focus) {
 		t.Fatal("finishing search failed to reveal its retained selection")
 	}

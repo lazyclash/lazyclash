@@ -112,9 +112,7 @@ func TestInlineFailureFocusPreservesOptionsAndRevealsLocalInput(t *testing.T) {
 		m.checkInstallVersion()
 		m.focus = "setup.version"
 		m, _ = update(m, inlineVersionMsg{ctx: m.inlineVersionCtx, err: errors.New("check failed")})
-		if m.focus != "setup.version" {
-			t.Fatal("failed background check took focus from the chosen options")
-		}
+		assertFocus(t, m, "setup.version")
 	})
 	t.Run("local-preflight", func(t *testing.T) {
 		m := ready(&fakeBackend{})
@@ -246,7 +244,7 @@ func TestInlineInstallKeepsResultUntilUserReturnsToOverview(t *testing.T) {
 	m := ready(b)
 	m.width, m.height = 120, 32
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "setup.install"))
+	m, cmd := clickTarget(t, m, "setup.install")
 	for _, job := range []string{"resolve", "prepare", "install"} {
 		if m.job != job || m.wizard.Open || m.wizard.Step == core.Confirm {
 			t.Fatalf("unexpected %s state: job=%s step=%s", job, m.job, m.wizard.Step)
@@ -270,7 +268,7 @@ func TestInlineInstallKeepsResultUntilUserReturnsToOverview(t *testing.T) {
 	if !m.inlineInstallVisible() || !hasAction(m.contentTargets(), "setup.done") {
 		t.Fatal("refreshing the installed snapshot dismissed the pending result")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.done"))
+	m, _ = clickTarget(t, m, "setup.done")
 	if starts != 0 || m.busy || m.snapshot.Service.Active || m.inlineInstallVisible() || !hasAction(m.contentTargets(), "core.toggle") {
 		t.Fatal("acknowledging the result should display the ordinary stopped overview")
 	}
@@ -302,9 +300,7 @@ func TestInlineReplacementDefaultsToBackEvenAfterLeavingOverview(t *testing.T) {
 				}
 				m, _ = update(m, key("1"))
 			}
-			if m.focus != "setup.back" {
-				t.Fatalf("review initially focused %q", m.focus)
-			}
+			assertFocus(t, m, "setup.back")
 			m, _ = update(m, special(tea.KeyEnter))
 			if m.busy || !m.inlineInstallVisible() || m.wizard.Step != core.Source {
 				t.Fatal("default Enter did not leave the existing core alone")
@@ -337,7 +333,7 @@ func TestInlineActionOrderMatchesTabTraversal(t *testing.T) {
 			if m.focus != tc.second {
 				t.Fatalf("Tab from %s landed on %s", tc.first, m.focus)
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			if m.focus != tc.first {
 				t.Fatalf("Shift+Tab from %s landed on %s", tc.second, m.focus)
 			}
@@ -353,7 +349,7 @@ func TestInlineInstallControlsFollowVisualTabOrder(t *testing.T) {
 				m.locale = i18n.New(language)
 				m.width, m.height = width, 45
 				m.layout()
-				m, _ = click(m, findTarget(t, m, "setup.version"))
+				m, _ = clickTarget(t, m, "setup.version")
 				if !m.menu.SelectOpen("setup.version") {
 					t.Fatal("initial source selector is not clickable")
 				}
@@ -361,15 +357,13 @@ func TestInlineInstallControlsFollowVisualTabOrder(t *testing.T) {
 
 				chain := []string{"setup.version", "setup.method", "setup.install"}
 				for i, id := range chain {
-					if m.focus != id {
-						t.Fatalf("Tab reached %s, want %s", m.focus, id)
-					}
+					assertFocus(t, m, id)
 					if i+1 < len(chain) {
 						m, _ = update(m, special(tea.KeyTab))
 					}
 				}
 				for i := len(chain) - 2; i >= 0; i-- {
-					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+					m, _ = update(m, shiftTab())
 					if m.focus != chain[i] {
 						t.Fatalf("Shift+Tab reached %s, want %s", m.focus, chain[i])
 					}
@@ -390,7 +384,7 @@ func TestInstallOptionSelectionPreservesDraftAndCurrentChoice(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.width, m.height = 160, 45
 	m.layout()
-	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = clickTarget(t, m, "setup.version")
 	m, _ = update(m, special(tea.KeyDown))
 	if !m.menu.SelectOpen("setup.version") || m.wizard.Specific || m.busy {
 		t.Fatal("browsing versions changed the selection")
@@ -399,21 +393,19 @@ func TestInstallOptionSelectionPreservesDraftAndCurrentChoice(t *testing.T) {
 	if !m.wizard.Specific || m.focus != "setup.version-input" {
 		t.Fatal("choosing a specific version did not focus its editor")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "v1.2.3"})
-	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = update(m, paste("v1.2.3"))
+	m, _ = clickTarget(t, m, "setup.version")
 	m, _ = update(m, special(tea.KeyEnter))
 	if !m.wizard.Specific || m.busy || m.wizard.Version.Value() != "v1.2.3" {
 		t.Fatal("reselecting the current version changed the draft or began a lookup")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.version"))
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = clickTarget(t, m, "setup.version")
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
 	if !m.wizard.LocalMode || m.focus != "setup.local" || hasAction(m.contentTargets(), "setup.method") {
 		t.Fatal("choosing a local file did not reveal its editor and hide the network selector")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.version"))
-	m, _ = update(m, special(tea.KeyUp))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = clickTarget(t, m, "setup.version")
+	m, _ = update(m, special(tea.KeyUp), special(tea.KeyEnter))
 	if m.wizard.LocalMode || !m.wizard.Specific || m.wizard.Version.Value() != "v1.2.3" || !hasAction(m.contentTargets(), "setup.method") {
 		t.Fatal("returning to a specific version lost the previous draft")
 	}
@@ -447,17 +439,14 @@ func TestLocalInstallRequiresAbsolutePath(t *testing.T) {
 func TestInlineInputsOwnPrintableKeysAndPreserveDraftAcrossPages(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m, _ = activateWizard(m, "version")
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 	for _, r := range "q1234567" {
 		m, _ = update(m, key(string(r)))
 	}
 	if m.wizard.Version.Value() != "q1234567" || m.page != "overview" || m.quitting {
 		t.Fatal("global shortcuts intercepted inline input")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, key("7"))
-	m, _ = update(m, key("1"))
+	m, _ = update(m, special(tea.KeyEscape), key("7"), key("1"))
 	if m.wizard.Version.Value() != "q1234567" || !m.wizard.Specific {
 		t.Fatal("page navigation lost inline input state")
 	}
@@ -548,7 +537,7 @@ func TestDownloadEditorResumesInterruptedVersionQueryWithCommittedRoute(t *testi
 				t.Fatalf("unexpected writes to download preferences %+v", written)
 			}
 			m, _ = update(m, key("7"))
-			m, _ = click(m, findTarget(t, m, "network"))
+			m, _ = clickTarget(t, m, "network")
 			if !m.downloads.Open || m.downloads.Draft != want || m.downloads.Proxy.Value() != want.ProxyURL {
 				t.Fatal("settings did not show the route committed in the installer")
 			}
@@ -573,9 +562,8 @@ func TestInstallerDisplaysAuthenticatedProxyInEditorWithoutSavingCredentials(t *
 		},
 	})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 150, Height: 40})
-	m, _ = click(m, findTarget(t, m, "setup.method"))
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = clickTarget(t, m, "setup.method")
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
 	m, _ = activateWizard(m, "method-proxy")
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, tea.PasteMsg{Content: endpoint})
@@ -633,18 +621,12 @@ func TestInlineSuccessfulInstallFocusesSubscriptionImport(t *testing.T) {
 	if m.busy || m.page != "overview" || !m.inlineInstallVisible() {
 		t.Fatal("a held key activated the newly focused import button")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.focus != "setup.start" {
-		t.Fatalf("Shift+Tab from Import focused %q", m.focus)
-	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.focus != "setup.done" {
-		t.Fatalf("Shift+Tab from Start focused %q", m.focus)
-	}
+	m, _ = update(m, shiftTab())
+	assertFocus(t, m, "setup.start")
+	m, _ = update(m, shiftTab())
+	assertFocus(t, m, "setup.done")
 	m, _ = update(m, special(tea.KeyTab))
-	if m.focus != "setup.start" {
-		t.Fatalf("Tab from View overview focused %q", m.focus)
-	}
+	assertFocus(t, m, "setup.start")
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.wizard.Step != core.Result || !m.inlineInstallVisible() {
 		t.Fatal("leaving the content area dismissed the install result")
@@ -670,7 +652,7 @@ func TestInlineInstallResultImportsThroughProfileToolbar(t *testing.T) {
 			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: b.snapshot,
 				result: app.InstallResult{InstalledVersion: b.snapshot.Version}})
 			if mouse {
-				m, _ = click(m, findTarget(t, m, "setup.import"))
+				m, _ = clickTarget(t, m, "setup.import")
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
@@ -724,12 +706,12 @@ func TestInlineResultRetainsInstalledCoreUntilStartSucceeds(t *testing.T) {
 		!strings.Contains(ansi.Strip(m.screen), problem) || hasAction(m.contentTargets(), "setup.retry") {
 		t.Fatalf("start failure lost the installed result, its error, or offered an install retry:\n%s", ansi.Strip(m.screen))
 	}
-	m, cmd = click(m, findTarget(t, m, "setup.start"))
+	m, cmd = clickTarget(t, m, "setup.start")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if attempts != 2 || m.busy || m.completedInstall == nil || m.snapshot.Service.Active {
 		t.Fatal("a successful control call dismissed the result without an active service observation")
 	}
-	m, cmd = click(m, findTarget(t, m, "setup.start"))
+	m, cmd = clickTarget(t, m, "setup.start")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if attempts != 3 || m.busy || !m.snapshot.Service.Active || m.inlineInstallVisible() || m.page != "overview" || !hasAction(m.contentTargets(), "core.toggle") {
 		t.Fatal("successful start did not display the running overview")
@@ -766,18 +748,18 @@ func TestInlineCommittedInstallRemainsAcknowledgableAfterRefreshFailure(t *testi
 	if m.inlineInstallActivate("setup.start") != nil || m.inlineInstallActivate("setup.import") != nil || m.page != "overview" {
 		t.Fatal("an unconfirmed installation accepted start or import")
 	}
-	m, cmd := click(m, findTarget(t, m, "setup.refresh"))
+	m, cmd := clickTarget(t, m, "setup.refresh")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if starts != 0 || strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.setup.refreshFailed")) || !hasAction(m.contentTargets(), "setup.start") {
 		t.Fatal("refresh did not restore the stopped result and clear the old warning")
 	}
-	m, cmd = click(m, findTarget(t, m, "setup.start"))
+	m, cmd = clickTarget(t, m, "setup.start")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if starts != 1 || !m.inlineInstallVisible() || !m.snapshotStale {
 		t.Fatal("the result was dismissed before actual service state could be confirmed")
 	}
 	b.snapshotErr = nil
-	m, cmd = click(m, findTarget(t, m, "setup.refresh"))
+	m, cmd = clickTarget(t, m, "setup.refresh")
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if starts != 1 || !m.snapshot.Service.Active || m.completedInstall == nil || len(m.contentTargets()) != 2 || !hasAction(m.contentTargets(), "setup.done") || !hasAction(m.contentTargets(), "setup.import") || m.completedInstall.StartError != "" {
 		t.Fatal("refresh did not retain the completed record and confirm the running core without starting it again")
@@ -829,7 +811,7 @@ func TestInlineInstallResultFollowsExternalServiceChanges(t *testing.T) {
 	if m.page != "profiles" || m.completedInstall != nil {
 		t.Fatal("confirmed external uninstall retained a historical result or switched pages")
 	}
-	m, _ = click(m, findTarget(t, m, "profiles.install"))
+	m, _ = clickTarget(t, m, "profiles.install")
 	if m.page != "overview" || m.wizard.Step != core.Source || !m.wizard.Inline || hasAction(m.contentTargets(), "setup.start") {
 		t.Fatal("the subscription installation shortcut returned to the historical result")
 	}
@@ -856,13 +838,12 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 			result := app.InstallResult{InstalledVersion: b.snapshot.Version}
 			m, _ = update(m, wizardMsg{id: m.id, kind: "install", result: result, hasSnapshot: true, snapshot: b.snapshot})
 			m, _ = update(m, key("7"))
-			m, _ = click(m, findTarget(t, m, "network"))
+			m, _ = clickTarget(t, m, "network")
 			if !m.downloads.Open {
 				t.Fatal("settings download row did not open the editor")
 			}
 			m, _ = activateWizard(m, "method-proxy")
-			m, _ = update(m, special(tea.KeyTab))
-			m, _ = update(m, tea.PasteMsg{Content: "socks5://127.0.0.1:1080"})
+			m, _ = update(m, special(tea.KeyTab), paste("socks5://127.0.0.1:1080"))
 			m, cmd := activateWizard(m, "save-network")
 			m, _ = update(m, actionCmd(t, cmd)())
 			if saveFails {
@@ -874,7 +855,7 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 				if m.downloads.Open || m.busy || m.downloads.Saved.Method != download.MethodProxy {
 					t.Fatalf("saving download settings launched another job or lost the new method: %s %+v", m.job, m.downloads.Saved)
 				}
-				m, _ = click(m, findTarget(t, m, "install"))
+				m, _ = clickTarget(t, m, "install")
 				m, cmd = update(m, special(tea.KeyEnter))
 				m, _ = update(m, actionCmd(t, cmd)())
 				m, _ = update(m, special(tea.KeyEscape))
@@ -891,7 +872,7 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 					t.Fatalf("settings replaced the completed transfer record %q: %s", want, ansi.Strip(body))
 				}
 			}
-			m, _ = click(m, findTarget(t, m, "setup.done"))
+			m, _ = clickTarget(t, m, "setup.done")
 			if m.inlineInstallVisible() || !hasAction(m.contentTargets(), "core.toggle") {
 				t.Fatal("acknowledging the pending result did not show the stopped core")
 			}
@@ -903,18 +884,15 @@ func TestInlineSourceChangeRemovesHiddenFieldsFromTabOrder(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.width, m.height = 80, 24
 	m, _ = activateWizard(m, "version")
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, key("x"))
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter), key("x"))
 	if m.focus != "setup.local" || !m.wizard.Local.Focused() {
 		t.Fatal("local source did not focus its Bubbles input")
 	}
 	if !hasAction(m.targets, "setup.local") || hasAction(m.contentTargets(), "setup.method") {
 		t.Fatal("local source did not reveal its input or retained irrelevant remote version controls")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.version"))
-	m, _ = update(m, special(tea.KeyHome))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = clickTarget(t, m, "setup.version")
+	m, _ = update(m, special(tea.KeyHome), special(tea.KeyEnter))
 	if m.wizard.Local.Focused() || m.focus != "setup.version" {
 		t.Fatal("switching to stable left focus in the hidden path input")
 	}
@@ -923,9 +901,8 @@ func TestInlineSourceChangeRemovesHiddenFieldsFromTabOrder(t *testing.T) {
 			t.Fatalf("stable mode retained a hidden Tab stop %s", target.ID)
 		}
 	}
-	m, _ = click(m, findTarget(t, m, "setup.version"))
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = clickTarget(t, m, "setup.version")
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
 	if m.focus != "setup.local" || m.wizard.Local.Value() != "x" {
 		t.Fatal("returning to the local source lost the path draft or focus")
 	}

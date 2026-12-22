@@ -63,7 +63,7 @@ func TestProfileDeleteDefaultsToCancelAndRequiresExplicitConfirmation(t *testing
 		t.Fatal("default Enter did not cancel deletion")
 	}
 	m.openProfileDelete("work")
-	m.formKey(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m.formKey(shiftTab())
 	if m.profileDialogs.deleteFocus != "profile-delete.confirm" || m.input.Focused() {
 		t.Fatal("Shift+Tab did not reach the confirmation button")
 	}
@@ -93,8 +93,7 @@ func TestProfileDeleteButtonsStayVisibleAndMouseConfirmsWithoutName(t *testing.T
 				m.locale = i18n.New(language)
 				m.openProfileDelete("work")
 				m.layout()
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 				rows := strings.Split(m.screen, "\n")
 				for _, target := range m.targets {
 					if strings.HasPrefix(target.ID, "import-input") {
@@ -107,7 +106,7 @@ func TestProfileDeleteButtonsStayVisibleAndMouseConfirmsWithoutName(t *testing.T
 						t.Fatalf("button hidden or hit misplaced: %+v", hit)
 					}
 				}
-				m, cmd := click(m, findTarget(t, m, "profile-delete.confirm"))
+				m, cmd := clickTarget(t, m, "profile-delete.confirm")
 				m = finishProfileJob(t, m, cmd)
 				if calls != 1 || m.form != "" {
 					t.Fatal("mouse confirmation did not delete exactly once")
@@ -129,7 +128,7 @@ func TestProfileDeleteOwnsInputAndCancellation(t *testing.T) {
 		for _, text := range []string{"q", "3", "work"} {
 			m, _ = update(m, tea.KeyPressMsg{Code: rune(text[0]), Text: text})
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "must not edit or confirm"})
+		m, _ = update(m, paste("must not edit or confirm"))
 		if m.input.Value() != "" || m.input.Focused() || m.busy || m.quitting || m.page != "profiles" || m.form != "profile-delete" {
 			t.Fatal("text input escaped or activated the confirmation")
 		}

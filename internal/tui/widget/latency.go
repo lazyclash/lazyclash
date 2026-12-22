@@ -1,15 +1,10 @@
 package widget
 
 import (
-	"cmp"
 	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-
-	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -73,52 +68,4 @@ func (h LatencyHistory) Tooltip(title, timeout, failed string, monochrome bool, 
 		text.WriteString(label)
 	}
 	return text.String()
-}
-
-type LatencyStyle uint8
-
-const (
-	LatencyValue LatencyStyle = iota
-	LatencyTrend
-)
-
-// Latency keeps the current label readable even when the history cannot fit.
-type Latency struct {
-	Style                 LatencyStyle
-	History               LatencyHistory
-	Label, Color, Surface string
-	Fast, Slow, Failed    string
-}
-
-// Width includes only visible cells, so the same span can be used for clicks.
-func (l Latency) Width(room int) int {
-	label := ansi.StringWidth(l.Label)
-	if n := min(l.History.count, room-label-1); l.Style == LatencyTrend && n >= 2 {
-		return label + 1 + n
-	}
-	return min(max(0, room), label)
-}
-
-func (l Latency) View(room int) string {
-	bg := cmp.Or(l.Surface, theme.Background)
-	label := theme.Render(layout.Crop(l.Label, max(0, room)), cmp.Or(l.Color, theme.Foreground), bg, false)
-	n := l.Width(room) - ansi.StringWidth(l.Label) - 1
-	if n < 2 {
-		return label
-	}
-	var trend strings.Builder
-	for _, sample := range l.History.values[l.History.count-n : l.History.count] {
-		ms := sample.Millis
-		glyph, fg := "·", cmp.Or(l.Failed, theme.Error)
-		if ms > 0 {
-			// Thirty milliseconds per step, capped at six eighths of a row.
-			glyph = string(rune('▁' + min(5, ms/30)))
-			fg = cmp.Or(l.Fast, theme.Success)
-			if ms >= SlowLatencyMS {
-				fg = cmp.Or(l.Slow, theme.Warning)
-			}
-		}
-		trend.WriteString(theme.Render(glyph, fg, bg, false))
-	}
-	return trend.String() + theme.Render(" ", theme.Foreground, bg, false) + label
 }

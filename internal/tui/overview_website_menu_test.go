@@ -34,8 +34,7 @@ func TestWebsiteListOfflineManagementWithoutTestResults(t *testing.T) {
 			if m.form != "website-list" || !strings.Contains(ansi.Strip(m.screen), m.tr(state.message)) || hasAction(m.targets, "website.all") {
 				t.Fatalf("missing initial offline state in the all-sites viewport:\n%s", ansi.Strip(m.screen))
 			}
-			m, _ = update(m, special(tea.KeyEnd))
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
 			if !m.menu.IsOpen() || m.websiteMenu != m.overview.Sites()[len(m.overview.Sites())-1] || m.overview.WebsiteTestsPending() {
 				t.Fatal("keyboard management failed after scrolling to the last offline website")
 			}
@@ -109,9 +108,7 @@ func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	if !slices.Equal(actions, []string{"edit", "remove"}) {
 		t.Fatalf("website actions = %v, want edit and remove", actions)
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, key("m"))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEscape), key("m"), special(tea.KeyEnter))
 	if m.form != "website-editor" || m.websiteEditor.original != site || m.overview.WebsiteTestsPending() {
 		t.Fatal("the keyboard menu should edit the focused, stopped site")
 	}
@@ -121,8 +118,7 @@ func TestOverviewWebsiteMenuDismissesOnStaleSelection(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 3)
 	site := m.overview.Sites()[1]
 	m.focus = overview.WebsiteActionID(site)
-	m, _ = update(m, key("m"))
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, key("m"), special(tea.KeyDown))
 	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "remove" {
 		t.Fatal("Remove should follow Edit in the site menu")
 	}
@@ -170,8 +166,7 @@ func TestOverviewWebsiteMenuRemovesSelectedSiteImmediately(t *testing.T) {
 				return tc.saved, tc.err
 			}
 			m.focus = overview.WebsiteActionID(tc.selected)
-			m, _ = update(m, key("m"))
-			m, _ = update(m, special(tea.KeyDown))
+			m, _ = update(m, key("m"), special(tea.KeyDown))
 			m, cmd := update(m, special(tea.KeyEnter))
 			if m.form != "" || m.menu.IsOpen() || !m.busy || !slices.Equal(m.overview.Sites(), tc.initial) {
 				t.Fatal("choosing Remove should close the menu and submit the selected site without a dialog")

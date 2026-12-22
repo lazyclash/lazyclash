@@ -23,9 +23,9 @@ func TestWorkspaceYAMLGutterKeepsOnlyRightDivider(t *testing.T) {
 			m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 			m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
 			b.saved.Documents.Rules = "prepend: [] # " + strings.Repeat("界", 70) + "[tail]\n" + strings.Repeat("# note\n", 110)
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-			m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceRulesItem)))
-			doc := findTarget(t, m, customDocument)
+			m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+			m, _ = click(m, findTarget(t, m, overrides.RowID(overrides.RulesItem)))
+			doc := findTarget(t, m, overrides.DocumentID)
 			screen := themeViewCells(m)
 			if m.customizationWide() && screen.CellAt(doc.X-2, doc.Y).Content != "│" {
 				t.Fatal("removing the document gutter erased the rail divider")
@@ -34,7 +34,7 @@ func TestWorkspaceYAMLGutterKeepsOnlyRightDivider(t *testing.T) {
 				t.Fatal("left numbered-gutter rule should become padding")
 			}
 			expectThemeColor(t, "preview padding blends into the YAML surface", screen.CellAt(doc.X, doc.Y).Style.Bg, theme.YAMLEditorBackground)
-			divider := doc.X + m.profileDialogs.customization.inline.Digits + 2
+			divider := doc.X + m.profileDialogs.customization.Inline.Digits + 2
 			if got := screen.CellAt(divider, doc.Y).Content; got != "│" ||
 				screen.CellAt(divider-1, doc.Y).Content != "1" ||
 				screen.CellAt(divider+1, doc.Y).Content != " " ||
@@ -46,7 +46,7 @@ func TestWorkspaceYAMLGutterKeepsOnlyRightDivider(t *testing.T) {
 			screen = themeViewCells(m)
 			expectThemeColor(t, "focused gutter number", screen.CellAt(divider-1, doc.Y).Style.Fg, theme.Accent)
 			expectThemeColor(t, "focused gutter divider stays quiet", screen.CellAt(divider, doc.Y).Style.Fg, theme.Divider)
-			m.profileDialogs.customization.inline.Viewport.ScrollRight(1000)
+			m.profileDialogs.customization.Inline.Viewport.ScrollRight(1000)
 			m.layout()
 			line := strings.Split(ansi.Strip(m.View().Content), "\n")[doc.Y]
 			got := ansi.Cut(line, doc.X, doc.X+doc.W)
@@ -82,9 +82,9 @@ func TestYAMLEditorGutterDoesNotMoveTheTextOrCursor(t *testing.T) {
 func TestWorkspaceDiffAndDiagnosticsKeepTheirOwnBorder(t *testing.T) {
 	m := openWorkspaceFooterFixture(t, "en", 118, 24)
 	for _, tab := range []string{"diff", "diagnostics"} {
-		m.profileDialogs.customization.fullDiff = true
-		m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+tab))
-		doc := findTarget(t, m, customDocument)
+		m.profileDialogs.customization.FullDiff = true
+		m, _ = clickTarget(t, m, overrides.PreviewPrefix+tab)
+		doc := findTarget(t, m, overrides.DocumentID)
 		if canvas := themeViewCells(m); canvas.CellAt(doc.X, doc.Y).Content != "│" {
 			t.Fatalf("YAML gutter change affected the %s view", tab)
 		}

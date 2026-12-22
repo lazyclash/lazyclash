@@ -116,7 +116,7 @@ func TestProfileUserAgentPlaceholderDoesNotPersist(t *testing.T) {
 				}
 				want := custom
 				if clear {
-					m, _ = click(m, findTarget(t, m, hit.ID+".clear"))
+					m, _ = clickTarget(t, m, hit.ID+".clear")
 					row = strings.Split(ansi.Strip(m.View().Content), "\n")[hit.Y+1]
 					frame := ansi.Cut(row, hit.X, hit.X+hit.W)
 					if m.profileDialogs.fields.userAgent.Value() != "" || strings.TrimSpace(strings.Trim(frame, "│")) != fallback {
@@ -124,7 +124,7 @@ func TestProfileUserAgentPlaceholderDoesNotPersist(t *testing.T) {
 					}
 					want = ""
 				}
-				m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+				m, cmd := clickTarget(t, m, "profile-create.save")
 				m = finishProfileJob(t, m, cmd)
 				if m.form != "" || len(saved) == 0 || saved[len(saved)-1] != want {
 					t.Fatalf("saved %q after clearing=%v, want last value %q", saved, clear, want)

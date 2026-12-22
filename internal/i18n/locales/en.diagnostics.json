@@ -362,8 +362,6 @@
   "diagnostic.config.yamlDocuments": "invalid Mihomo YAML: multiple documents are not supported",
   "diagnostic.config.tun": "invalid Mihomo TUN configuration",
   "diagnostic.config.tunEnable": "invalid Mihomo TUN enable setting",
-  "diagnostic.config.controllerLoopback": "controller must be a loopback IP address with a port",
-  "diagnostic.config.controllerPort": "controller must use a loopback IP and a port between 1024 and 65535",
   "diagnostic.config.providerMapping": "provider definition must be a mapping",
   "diagnostic.config.httpProviderPath": "HTTP provider path must be a string when present",
   "diagnostic.config.providerIdentity": "cannot encode provider cache identity",

@@ -42,9 +42,7 @@ func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
 					t.Fatal("empty library did not show its empty state")
 				}
 				m.enterContent()
-				if m.focus != "profiles.install" {
-					t.Fatalf("keyboard focus = %q, want the installation button", m.focus)
-				}
+				assertFocus(t, m, "profiles.install")
 				m, _ = update(m, special(tea.KeyEnter))
 			} else {
 				findTarget(t, m, "profile.0")
@@ -54,7 +52,7 @@ func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
 				if !strings.Contains(view, "saved") {
 					t.Fatal("an existing subscription disappeared after uninstall")
 				}
-				m, _ = click(m, findTarget(t, m, "profiles.install"))
+				m, _ = clickTarget(t, m, "profiles.install")
 			}
 			if m.page != "overview" || !m.inlineInstallVisible() || m.wizard.InstallRequested || m.id != job || ctx.Err() != nil || m.inlineVersionCtx != ctx {
 				t.Fatalf("installation shortcut interrupted the active check: page=%q, job=%q, install requested=%t", m.page, m.job, m.wizard.InstallRequested)
@@ -133,7 +131,7 @@ func TestProfileSettingsWithoutCorePermitMetadataAndBlockSourceChanges(t *testin
 			case "description":
 				m.profileDialogs.fields.description.SetValue("New description")
 			}
-			m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+			m, cmd := clickTarget(t, m, "profile-create.save")
 			if field == "description" {
 				m = finishProfileJob(t, m, cmd)
 				if saves != 1 || m.form != "" {

@@ -75,8 +75,7 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 					if m.focus != "setup.install" || m.busy || m.inlineVersionCtx == nil || m.wizard.Open || !m.wizard.Inline || calls != 0 {
 						t.Fatalf("startup did not focus the read-only inline setup: focus=%s busy=%v wizard=%v calls=%d", m.focus, m.busy, m.wizard.Open, calls)
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 					if hasAction(m.targets, "setup.install") {
 						t.Fatal("pending version check retained a clickable Install button")
 					}
@@ -162,8 +161,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 			m, _ = update(m, special(tea.KeyEnd))
 			scrolled := m.scroll
 			transfer(14 << 20)
-			m, _ = update(m, key("3"))
-			m, _ = update(m, key("1"))
+			m, _ = update(m, key("3"), key("1"))
 			if scrolled == 0 || m.scroll != scrolled || m.focus != "content" {
 				t.Fatalf("manual scroll %d was lost: scroll=%d focus=%s", scrolled, m.scroll, m.focus)
 			}
@@ -171,10 +169,8 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 			if m.focus != "setup.cancel" || !hasAction(m.targets, "setup.cancel") {
 				t.Fatal("Tab failed to focus and reveal the cancel button")
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			if m.focus != "content" {
-				t.Fatal("Shift+Tab did not return to the progress view")
-			}
+			m, _ = update(m, shiftTab())
+			assertFocus(t, m, "content")
 			m, _ = update(m, special(tea.KeyEscape))
 			if !m.wizard.Cancelling || m.opCtx.Err() == nil {
 				t.Fatal("Esc did not cancel from the progress view")

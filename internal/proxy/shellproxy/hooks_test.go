@@ -1,6 +1,8 @@
 package shellproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,31 +19,21 @@ func hookFixture(t *testing.T, shell string) (script, dir string) {
 	t.Helper()
 	dir = t.TempDir()
 	session := filepath.Join(dir, "session")
-	if err := os.Mkdir(session, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(session, 0700))
 	for name, value := range map[string]string{"request": "1 1 1 127.0.0.1 17891 0\n", "endpoint": "1 1 127.0.0.1 17891\n"} {
-		if err := os.WriteFile(filepath.Join(session, name), []byte(value), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(session, name), []byte(value), 0600))
 	}
 	binary := filepath.Join(dir, "attach")
 	body := "#!/bin/sh\nif [ \"$2\" = _attach ]; then printf '%s\\n' fixture " + hookQuote(session) + " " + hookQuote(filepath.Join(session, "endpoint")) + "; fi\n"
-	if err := os.WriteFile(binary, []byte(body), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(binary, []byte(body), 0700))
 	filename := shell + ".sh"
 	if shell == "fish" {
 		filename = "fish.fish"
 	}
 	data, err := renderIntegrationScript(filename, shell, binary)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	script = filepath.Join(dir, filename)
-	if err := os.WriteFile(script, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(script, data, 0600))
 	return script, session
 }
 func runHookShell(t *testing.T, shell, body string) {
@@ -374,19 +366,13 @@ func TestNewShellHooksWaitForLiveDefaultAndStopProbingAfterApply(t *testing.T) {
 				"endpoint": "1 1 127.0.0.1 0\n",
 			}
 			for name, contents := range writes {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600))
 			}
 			binary := filepath.Join(filepath.Dir(dir), "attach")
 			fixture, err := os.ReadFile(binary)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			fixture = append(fixture, []byte("if [ \"$2\" = _ready ]; then\ncd "+hookQuote(dir)+" || exit 1\necho probe >> calls\n[ -e ready ] || exit 1\nprintf '1 2 127.0.0.1 17891\\n' > endpoint\nprintf '1 2 1 127.0.0.1 17891 0\\n' > request\nfi\n")...)
-			if err := os.WriteFile(binary, fixture, 0700); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(binary, fixture, 0700))
 			if shell == "fish" {
 				runHookShell(t, shell, fmt.Sprintf(`set -gx HTTPS_PROXY corporate
 source %s

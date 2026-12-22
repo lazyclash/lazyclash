@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
@@ -149,9 +151,7 @@ func TestProfileMetadataRoundTripKeepsIDsSourceAndCAS(t *testing.T) {
 			primaryID: {Spec: Spec{Core: "mihomo", Revision: revision, Source: string(source)}, Name: "机场 A (1)", NameSource: NameProvider, NameBase: "机场 A", Address: "https://example.invalid/feed"},
 		},
 	}
-	if err := r.Save(lib, nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, r.Save(lib, nil))
 	reopened, expected, err := r.Load()
 	baseline := lib.Profiles[primaryID]
 	baseline.Spec.Source = ""
@@ -166,9 +166,7 @@ func TestProfileMetadataRoundTripKeepsIDsSourceAndCAS(t *testing.T) {
 	entry := reopened.Profiles[primaryID]
 	entry.Name, entry.NameSource, entry.NameBase = "用户名称", NameCustom, "用户名称"
 	reopened.Profiles[primaryID] = entry
-	if err := r.Save(reopened, expected); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, r.Save(reopened, expected))
 	published, _, err := r.Load()
 	if err != nil || len(published.Profiles) != 1 || published.Profiles[primaryID].Name != "用户名称" || published.Profiles[primaryID].Spec.Revision != revision {
 		t.Fatal("display metadata change affected stable IDs or recipe relationships", err)
@@ -221,12 +219,8 @@ func TestRepositoryRejectsUnsupportedSchemaAndMissingNameMetadata(t *testing.T) 
 				t.Fatal("rejected save changed the committed index", err)
 			}
 			invalid, err := json.Marshal(lib)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, invalid, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			testutil.NoError(t, os.WriteFile(path, invalid, 0600))
 			if _, _, err := r.Load(); err == nil {
 				t.Fatal("unsupported schema or incomplete metadata was loaded")
 			}

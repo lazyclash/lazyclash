@@ -1,7 +1,8 @@
 package tui
 
 import (
-	"encoding/json"
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"os"
 	"strings"
@@ -75,7 +76,9 @@ func (m switchFixture) face(index int) string {
 	} else if m.status.Toggle.Disabled {
 		m.status.Message = m.unknown
 	}
-	return m.status.View(opts)
+	label, ink := m.status.StatusFace()
+	return widget.Button(label, widget.ButtonOptions{Kind: widget.ButtonText, Surface: opts.Surface, TextColor: ink,
+		Focused: opts.Focused, Disabled: !m.status.Toggle.Enabled(), Plain: opts.Plain})
 }
 
 const switchFixtureFirstRow = 2
@@ -152,21 +155,10 @@ func (m switchFixture) View() tea.View {
 }
 
 func TestSwitchPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_SWITCH_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit switch PTY report path required")
-	}
+	report := ptyReportPath(t, "SWITCH")
 	m := newSwitchFixture(os.Getenv("LC_ALL") == "C")
 	result, err := tea.NewProgram(m, tea.WithoutSignalHandler()).Run()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	final := result.(switchFixture)
-	raw, err := json.Marshal(map[string]any{"calls": final.calls, "stale": final.stale, "failures": final.failures})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePTYReport(t, report, map[string]any{"calls": final.calls, "stale": final.stale, "failures": final.failures})
 }

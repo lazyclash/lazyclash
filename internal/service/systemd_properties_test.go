@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestCheckReadsNamedManagerStateWithoutValueFlag(t *testing.T) {
@@ -121,9 +122,7 @@ func TestAvailableRequiresExplicitNamedNotFoundState(t *testing.T) {
 					return []byte(tc.output), tc.queryErr
 				}
 				if tc.available {
-					if err := s.Available(t.Context()); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, s.Available(t.Context()))
 					return
 				}
 				err := s.Install(t.Context(), "/mihomo", "/config", "/data")

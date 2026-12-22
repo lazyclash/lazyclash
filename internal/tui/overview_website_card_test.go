@@ -46,9 +46,7 @@ func TestWebsiteCardScrollsFocusedTestIntoCompactViewport(t *testing.T) {
 			setWebsiteResult(&m, site, netprobe.WebsiteResult{StatusCode: 403, Duration: 231 * time.Millisecond})
 			stops = append(stops, overview.WebsiteActionID(site))
 		}
-		m.focus = "overview.card.dashboard.website.title"
-		m.revealContentFocus()
-		m.layout()
+		focusControl(&m, "overview.card.dashboard.website.title")
 		for _, id := range stops {
 			k := special(tea.KeyTab)
 			if id == "website.add" {

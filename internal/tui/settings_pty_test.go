@@ -1,8 +1,9 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -22,10 +23,7 @@ import (
 // TestSettingsPTYFixture runs the real TUI using only an opt-in memory backend.
 // Setting writes and port reads are observed without storage or services.
 func TestSettingsPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_SETTINGS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Settings PTY report path required")
-	}
+	report := ptyReportPath(t, "SETTINGS")
 	b := &settingsPTYBackend{
 		coreSettings:    mihomo.DefaultGeneralSettings(),
 		runtimeSettings: app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097, AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}},
@@ -42,21 +40,16 @@ func TestSettingsPTYFixture(t *testing.T) {
 	b.getControlSecret = func(ctx context.Context, _ app.RuntimeSettings) (string, error) {
 		return "example-api-key", ctx.Err()
 	}
-	language := os.Getenv("LAZYCLASH_SETTINGS_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
+	language := ptyLanguage("SETTINGS")
 	b.preferences.Language = language
-	if err := Run(context.Background(), b, b); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Run(context.Background(), b, b))
 	b.mu.Lock()
 	saved := b.preferences
 	coreChanges := b.coreChanges
 	authCounts := b.authCounts
 	bindAddress := b.runtimeSettings.BindAddress
 	b.mu.Unlock()
-	raw, err := json.Marshal(map[string]any{
+	writePTYReport(t, report, map[string]any{
 		"language_saves": b.languages.Load(), "hint_saves": b.hints.Load(), "port_reads": b.portReads.Load(),
 		"service_changes": b.controls.Load(), "mode_changes": b.modes.Load(), "port_applies": b.portApplies.Load(),
 		"log_streams": b.logStreams.Load(),
@@ -67,12 +60,6 @@ func TestSettingsPTYFixture(t *testing.T) {
 		"auth_changes": authCounts,
 		"bind_address": bindAddress,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 type settingsPTYBackend struct {

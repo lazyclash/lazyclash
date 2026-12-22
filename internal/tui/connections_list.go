@@ -37,7 +37,7 @@ func (m *Model) connectionView() connections.View {
 }
 
 func (m *Model) connectionHints() shortcuts.Hints {
-	return m.connectionView().Hints(dashboardBodyWidth(m.dashboardOptions()))
+	return m.connectionView().Hints(m.viewport().Width)
 }
 
 func (m *Model) connectionTotals(compact bool) string {

@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -81,9 +82,7 @@ func TestClientCheckUsesOfficialTagAndSafeShortNotes(t *testing.T) {
 		"body": "Highlights\r\n\x1b[2J- 新功能\x1b]52;c;ZmFrZQ==\a\u009b\x07\x00\u202E\n\n" +
 			"- <b>plain text</b>\tstill plain\n" + strings.Repeat("字", 800),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	got := check(t.Context(), "v1.0.0", endpoint, fixtureClient(t, http.StatusOK, nil, string(raw)))
 	if got.Status != Newer || got.Latest != "v1.1.0" ||
 		got.URL != "https://github.com/nelvko/lazyclash/releases/tag/v1.1.0" {

@@ -108,7 +108,7 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 		}
 		lib.Profiles[id] = entry
 		lib.SetName(id, profile.ResolveName(draft.Name, download.source.Headers, draft.Address))
-		info, err := a.profileInfo(lib, id, m, true)
+		info, err := a.profileInfo(lib, id, m)
 		if err != nil {
 			return err
 		}

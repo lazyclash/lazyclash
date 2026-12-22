@@ -58,8 +58,7 @@ func TestPageNavigationArrowsSwitchContentWithoutLeavingSidebar(t *testing.T) {
 		if !strings.Contains(ansi.Strip(ansi.Cut(row, g.X, m.width)), pageTitle(step.page)) {
 			t.Fatal("navigation selection changed without updating the content header")
 		}
-		assertCanvas(t, m.screen, m.width, m.height)
-		assertRegions(t, m.targets, m.width, m.height)
+		assertScreen(t, m, m.width, m.height)
 	}
 }
 
@@ -163,7 +162,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 			m.layout()
 			scroll, id := m.scroll, m.id
 			if tc.mouse {
-				m, _ = click(m, findTarget(t, m, "network.configure"))
+				m, _ = clickTarget(t, m, "network.configure")
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
@@ -177,7 +176,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 				t.Fatal("network settings rows do not match the current session and service scope")
 			}
 			if tc.mouse {
-				m, _ = click(m, findTarget(t, m, "network.returnOverview"))
+				m, _ = clickTarget(t, m, "network.returnOverview")
 			} else {
 				m, _ = update(m, special(tea.KeyEscape))
 			}
@@ -239,7 +238,7 @@ func TestPageNavigationCoreCardControlsAndManagementShortcut(t *testing.T) {
 	if m.wizard.Open || m.page != "overview" || m.focus != "core.toggle" {
 		t.Fatal("closing shortcut-opened details lost the original core control")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != "core.manage" || m.contextHelp() != m.controlActionHelp(m.tr("navigation.controls.manageCore")) {
 		t.Fatalf("Shift+Tab did not restore Manage and its action hint: %s / %s", m.focus, m.contextHelp())
 	}
@@ -267,7 +266,7 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 			m.layout()
 			id, scroll := m.id, m.scroll
 			if tc.entry == "click" {
-				m, _ = click(m, findTarget(t, m, "core.manage"))
+				m, _ = clickTarget(t, m, "core.manage")
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 				if m.focus != "core.manage" || m.page != "overview" {
@@ -301,7 +300,7 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 			if m.focus != settings.AutostartID || !hasAction(m.targets, m.focus) || m.wizard.Open || m.busy || m.id != id {
 				t.Fatalf("Tab from the installed version should focus Autostart: focus=%s", m.focus)
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			if m.focus != "install" || !hasAction(m.targets, m.focus) {
 				t.Fatalf("Shift+Tab from Autostart should focus the installed version: focus=%s", m.focus)
 			}
@@ -330,7 +329,7 @@ func TestPageNavigationOrdinarySettingsKeepsItsOwnBackAction(t *testing.T) {
 			directionCleanup(t, &m)
 			m.width, m.height = 160, 45
 			m.layout()
-			m, _ = click(m, findTarget(t, m, "core.manage"))
+			m, _ = clickTarget(t, m, "core.manage")
 			if m.page != "settings" {
 				t.Fatal("Manage did not open Settings")
 			}
@@ -338,7 +337,7 @@ func TestPageNavigationOrdinarySettingsKeepsItsOwnBackAction(t *testing.T) {
 				m, _ = update(m, key("6"))
 			}
 			if entry == "same-page sidebar" {
-				m, _ = click(m, findTarget(t, m, "nav.settings"))
+				m, _ = clickTarget(t, m, "nav.settings")
 			} else {
 				m, _ = update(m, key("7"))
 			}
@@ -427,8 +426,7 @@ func TestPageNavigationRestoresScrollSelectionAndDraft(t *testing.T) {
 		t.Fatal("fixture did not focus a profile below the fold")
 	}
 	m.returnToNavigation()
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, key("3"))
+	m, _ = update(m, special(tea.KeyEnd), key("3"))
 	if m.page != "profiles" || m.focus != "profile.20" || m.scroll != wantScroll || m.profilesUI.URL.Value() != "https://example.invalid/unfinished-subscription" {
 		t.Fatalf("returning reset the profile view: focus=%s scroll=%d want=%d draft=%q", m.focus, m.scroll, wantScroll, m.profilesUI.URL.Value())
 	}
@@ -447,9 +445,7 @@ func TestPageNavigationRestoresProfilesAndNodesByIdentity(t *testing.T) {
 		m.browsePage("settings")
 		m.snapshot.Profiles = []string{"gamma", "alpha", "beta"}
 		m.navigate("profiles")
-		if m.focus != "profile.2" {
-			t.Fatalf("restored a different profile after reordering: %s", m.focus)
-		}
+		assertFocus(t, m, "profile.2")
 	})
 	t.Run("node", func(t *testing.T) {
 		m := pageNavigationModel()
@@ -485,8 +481,7 @@ func TestPageNavigationCompactDrawerBrowsesAndEntersContent(t *testing.T) {
 		t.Fatal("Enter did not close the drawer and enter its current page")
 	}
 	m.returnToNavigation()
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyDown))
 	if m.page != "profiles" {
 		t.Fatal("fixture did not browse to another page")
 	}
@@ -513,7 +508,7 @@ func TestPageNavigationMouseFocusFollowsSidebarAndDrawer(t *testing.T) {
 					clicked.activate("menu")
 					clicked.layout()
 				}
-				clicked, _ = click(clicked, findTarget(t, clicked, "nav."+page))
+				clicked, _ = clickTarget(t, clicked, "nav."+page)
 				keyboard, _ = update(keyboard, key(fmt.Sprint(index+1)))
 				if clicked.page != page || clicked.focus != keyboard.focus || clicked.sidebarOpen ||
 					strings.HasPrefix(clicked.focus, "nav.") || clicked.focus == "menu" {
@@ -534,11 +529,11 @@ func TestPageNavigationClickDrawerDuringWrite(t *testing.T) {
 	m.newJob("action")
 	m.layout()
 	id := m.id
-	m, _ = click(m, findTarget(t, m, "menu"))
+	m, _ = clickTarget(t, m, "menu")
 	if !m.sidebarOpen {
 		t.Fatal("clicking the menu while busy did not open the drawer")
 	}
-	m, _ = click(m, findTarget(t, m, "nav.logs"))
+	m, _ = clickTarget(t, m, "nav.logs")
 	if m.page != "logs" || m.sidebarOpen || !m.busy || m.id != id {
 		t.Fatal("navigating during a background write disturbed the active job")
 	}
@@ -555,8 +550,7 @@ func TestPageNavigationCanBrowseDuringBackgroundWriteWithoutCanceling(t *testing
 	if m.page != "proxies" || m.focus != "nav.proxies" || !m.busy || m.id != id || operationCtx.Err() != nil {
 		t.Fatal("browsing during a background write canceled or replaced the operation")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEscape))
 	if m.focus != "nav.proxies" || !m.busy || m.id != id || operationCtx.Err() != nil {
 		t.Fatal("returning to navigation canceled a background write")
 	}
@@ -590,9 +584,7 @@ func TestPageNavigationActiveFocusSurvivesSnapshotReordering(t *testing.T) {
 		}
 		m.snapshot.Groups[0].All = []string{"b1"}
 		m.layout()
-		if m.focus != "group.0" {
-			t.Fatalf("removed node did not fall back to its own group: %s", m.focus)
-		}
+		assertFocus(t, m, "group.0")
 	})
 }
 

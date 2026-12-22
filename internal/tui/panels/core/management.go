@@ -60,7 +60,7 @@ func (v View) management(d modal.Document) (modal.Document, []modal.Action, stri
 		if check.LatestVersion != "" && check.Status != mihomo.UpdateCurrent {
 			d.Pair(d.Locale.T("core_update.latest"), check.LatestVersion)
 		}
-		if status := UpdateStatusLabel(d.Locale, check.Status); status != "" {
+		if status := updateStatusLabel(d.Locale, check.Status); status != "" {
 			d.Line(status)
 		}
 		if check.InstalledError != "" {

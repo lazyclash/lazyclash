@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestProxyAddressUsesRegularListenerAndEffectiveHost(t *testing.T) {
@@ -34,21 +35,15 @@ func TestCopyProxyAddressEncodesSelectedAccountAndRejectsStaleChoice(t *testing.
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	ports, err := a.PrepareRuntimeSettings(ctx, availableSettings(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err = a.ApplyRuntimeSettings(ctx, ports); err != nil {
 		t.Fatal(err)
 	}
 	first, err := a.GetProxyAuth(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	user, password := "g@st", "a:/%密"
 	plan, err := a.PrepareProxyAuth(ctx, first, []ProxyAuthUser{{Username: user, Password: password}, {Username: "reader", Password: "example"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err = a.ApplyRuntimeSettings(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
@@ -60,9 +55,7 @@ func TestCopyProxyAddressEncodesSelectedAccountAndRejectsStaleChoice(t *testing.
 		current := first
 		if tc.current {
 			current, err = a.GetProxyAuth(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 		}
 		address, err := a.GetProxyAddress(ctx, current, tc.name)
 		if (err == nil) != tc.want {

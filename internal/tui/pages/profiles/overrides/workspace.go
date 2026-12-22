@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -22,18 +23,21 @@ type Page struct {
 // Workers only receive a Session snapshot, never the navigation stack.
 type Workspace struct {
 	Session
+	*Widgets
+	Global                   *app.ProfileDocument
+	railTop                  int
 	Page                     Page
 	history                  []Page
 	checkpoint               *Session
-	Direct                   bool
+	Direct, FullDiff         bool
 	PreviewTab, PreviewFocus string
-	Rule                     mihomo.RuleRow
 	Operation, Confirmation  string
 }
 
 func NewWorkspace(store Store, page, focus string) Workspace {
 	return Workspace{
-		Session:    NewSession(store),
+		Session:    Session{store: store},
+		Widgets:    &Widgets{},
 		Page:       Page{Name: page, Focus: focus},
 		Direct:     isIncrementalPage(page),
 		PreviewTab: "effective",
@@ -59,7 +63,7 @@ func (w *Workspace) PreviewKind() string {
 
 func (w *Workspace) IncrementalPreview() bool { return w.PreviewKind() != "" }
 
-func (w *Workspace) SavedIncrementalYAML() string { return w.Saved.YAML(w.PreviewKind()) }
+func (w *Workspace) SavedIncrementalYAML() string { return w.Saved.yaml(w.PreviewKind()) }
 
 func (w *Workspace) AggregatePreview(wide bool) bool {
 	return w.Page.Name == "preview" || wide && w.Page.Name == "hub"
@@ -89,6 +93,10 @@ func (w *Workspace) ParentIsEditor() bool {
 }
 
 func (w *Workspace) Open(name, focus string) {
+	if name == GlobalPage {
+		current := w.Inline
+		w.parent = &current
+	}
 	if isIncrementalPage(name) && w.PreviewKind() == name {
 		start := w.Session
 		w.checkpoint = &start
@@ -101,6 +109,11 @@ func (w *Workspace) Back() {
 	if len(w.history) == 0 {
 		return
 	}
+	if w.Page.Name == GlobalPage && w.parent != nil {
+		// The local diff may have completed while its parent was hidden.
+		w.Inline, w.parent = *w.parent, nil
+		w.Inline.Stale = true
+	}
 	if w.Page.Name == "preview" {
 		w.PreviewFocus = w.Page.Focus
 	}
@@ -111,8 +124,8 @@ func (w *Workspace) Back() {
 	w.history = w.history[:len(w.history)-1]
 }
 
-// SelectDetail replaces a sibling pane, leaving a single hub entry behind.
-func (w *Workspace) SelectDetail(index int, name, parentFocus, detailFocus string) bool {
+// selectDetail replaces a sibling pane, leaving a single hub entry behind.
+func (w *Workspace) selectDetail(index int, name, parentFocus, detailFocus string) bool {
 	if index < 0 || w.Page.Name != "hub" && (len(w.history) != 1 || w.history[0].Name != "hub") {
 		return false
 	}
@@ -136,7 +149,7 @@ func (w *Workspace) BackToList() {
 	}
 }
 
-func (w *Workspace) Category() string {
+func (w *Workspace) category() string {
 	for i := len(w.history) - 1; i >= 0; i-- {
 		if name := w.history[i].Name; isIncrementalPage(name) {
 			return name
@@ -147,10 +160,14 @@ func (w *Workspace) Category() string {
 
 func (w *Workspace) Rules() []mihomo.RuleRow { return w.Draft.View.RuleEditorRows }
 
-func (w *Workspace) Outbounds() []mihomo.OutboundRow { return w.OutboundRows(w.Category()) }
+func (w *Workspace) Outbounds() []mihomo.OutboundRow { return w.outboundRows(w.category()) }
 
-func (w *Workspace) EditorChanged(unstagedYAML bool) bool {
-	return unstagedYAML || w.ChangedSince(w.checkpoint)
+func (w *Workspace) EditorChanged() bool {
+	return w.HasUnstagedYAML() || w.changedSince(w.checkpoint) || w.Widgets != nil && w.Editor.HasUnaddedInput()
+}
+
+func (w *Workspace) CanSave() bool {
+	return w.Session.canSave(w.HasUnstagedYAML())
 }
 
 // FinishEditor returns to the captured preview, retaining the committed
@@ -164,6 +181,28 @@ func (w *Workspace) FinishEditor(saved bool) bool {
 		w.Session = *w.checkpoint
 	}
 	w.checkpoint = nil
+	w.Editor = Editor{}
 	w.Back()
 	return true
+}
+
+func (c *Workspace) Override(global bool) (raw []byte, present, enabled bool) {
+	if global {
+		if c.Page.Name == GlobalPage {
+			if c.Global == nil {
+				return nil, false, false
+			}
+			return c.Global.Bytes, len(c.Global.Bytes) != 0, c.Global.OverrideEnabled
+		}
+		return c.Draft.GlobalOverride, c.Draft.HasGlobalOverride, c.Draft.GlobalOverrideEnabled
+	}
+	return c.Draft.ProfileOverride, c.Draft.HasProfileOverride, c.Draft.ProfileOverrideEnabled
+}
+
+func (c *Workspace) diagnosticCount() int {
+	count := len(c.Draft.View.Notices) + len(c.Draft.View.Managed)
+	if c.Draft.BuildError != nil {
+		count++
+	}
+	return count
 }

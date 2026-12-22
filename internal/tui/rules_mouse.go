@@ -26,7 +26,7 @@ func (m *Model) updateRulesMouse(event tea.MouseMsg) bool {
 	case tea.MouseWheelMsg:
 		scroll, hover, sidebarOffset := m.scroll, m.hover, m.sidebar.viewport.YOffset()
 		m.mouse(event)
-		g := dashboardGeometry(m.dashboardOptions())
+		g := m.viewport()
 		m.scroll = min(m.scroll, max(0, m.total-g.Height))
 		point := event.Mouse()
 		m.hover = m.rulesPointerTarget(point.X, point.Y)
@@ -44,20 +44,20 @@ func (m *Model) updateRulesMouse(event tea.MouseMsg) bool {
 // A wheel event also contains the current pointer position. Resolve its target
 // against the new logical offset, including rules newly entering the viewport.
 func (m *Model) rulesPointerTarget(x, y int) string {
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	if x >= g.X && x < g.X+g.Width && y >= g.Y && y < g.Y+g.Height {
 		x, y = x-g.X, y-g.Y+m.scroll
 		// Resolve link cells on the row under the pointer without styling the
 		// rest of the viewport a second time.
-		for _, target := range m.ruleFrame(g.Width, g.Height, m.dashboardOptions().BodyTopRows).Window(g.Width, y, 1).Targets {
-			if x >= target.X && x < target.X+target.W && y >= target.Y && y < target.Y+target.H {
+		for _, target := range m.ruleFrame(g.Width, g.Height, m.layoutOptions().BodyTopRows).Window(g.Width, y, 1).Targets {
+			if target.Contains(x, y) {
 				return target.ID
 			}
 		}
 		return ""
 	}
 	for _, target := range m.targets {
-		if x >= target.X && x < target.X+target.W && y >= target.Y && y < target.Y+target.H {
+		if target.Contains(x, y) {
 			return target.ID
 		}
 	}

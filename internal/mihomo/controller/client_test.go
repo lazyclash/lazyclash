@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,16 +44,12 @@ func TestAPIGroupsSelectionAndEscapedPath(t *testing.T) {
 	}))
 	defer server.Close()
 	c := Client{BaseURL: server.URL, Secret: "private-api-secret"}
-	if err := c.Ping(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, c.Ping(t.Context()))
 	groups, err := c.Groups(t.Context())
 	if err != nil || len(groups) != 1 || groups[0].Name != group {
 		t.Fatalf("groups=%+v err=%v", groups, err)
 	}
-	if err := c.Select(t.Context(), group, "REJECT"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, c.Select(t.Context(), group, "REJECT"))
 	if selected != "REJECT" {
 		t.Fatal("node not selected")
 	}
@@ -99,9 +97,7 @@ func TestAPIDisablesEnvironmentProxy(t *testing.T) {
 	proxyURL, _ := http.NewRequest(http.MethodGet, proxy.URL, nil)
 	transport.Proxy = http.ProxyURL(proxyURL.URL)
 	c := Client{BaseURL: server.URL, HTTP: &http.Client{Transport: transport}}
-	if err := c.Ping(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, c.Ping(t.Context()))
 	if proxyCalls != 0 {
 		t.Fatal("API followed configured HTTP proxy")
 	}

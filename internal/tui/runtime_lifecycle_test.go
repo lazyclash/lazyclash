@@ -35,7 +35,7 @@ func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(
 				t.Fatal("ended session retained live metrics or failed to schedule recovery")
 			}
 			points := m.runtime.history.Points()
-			if len(points) != 2 || points[1].Valid || m.logs.RetainedCount() != 1 || !m.logs.Feed().Reconnecting || m.logs.Feed().Error == nil {
+			if len(points) != 2 || points[1].Valid || m.logs.Reading().Retained != 1 || !m.logs.Feed().Reconnecting || m.logs.Feed().Error == nil {
 				t.Fatal("ended session fabricated zero, erased history, or lost its log diagnostic")
 			}
 			for range 8 {

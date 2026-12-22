@@ -108,8 +108,7 @@ func TestRulesCompactTargetsRespectLifetimeOfProxyDirectory(t *testing.T) {
 			t.Fatalf("unreachable target %q was interactive", target)
 		}
 	}
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 	if !hasAction(m.targets, "rules.proxy.1") || m.rules.Expanded == "" {
 		t.Fatalf("expanding a long condition hid its target:\n%s", ansi.Strip(m.screen))
 	}

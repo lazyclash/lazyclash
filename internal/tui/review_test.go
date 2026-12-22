@@ -185,12 +185,10 @@ func TestNetworkSaveLocksDraftAgainstKeyboardPasteAndMouse(t *testing.T) {
 	ctx := m.newJob("save-network")
 	id := m.id
 	m.wizard.Focus = "prefix"
-	m, _ = update(m, key("q123"))
-	m, _ = update(m, tea.PasteMsg{Content: "https://different.example.invalid/"})
+	m, _ = update(m, key("q123"), paste("https://different.example.invalid/"))
 	for _, control := range []string{"method-accelerated", "method-proxy"} {
 		m.wizard.Focus = control
-		m, _ = update(m, special(tea.KeyRight))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyRight), special(tea.KeyEnter))
 	}
 	m.wizard.Focus = "method-accelerated"
 	m.wizard.Reveal = true
@@ -299,7 +297,7 @@ func TestV2ViewFlagsPasteMouseAndKeyboardReleaseSemantics(t *testing.T) {
 	if !view.AltScreen || view.MouseMode != tea.MouseModeAllMotion || view.DisableBracketedPasteMode || ansi.Strip(view.Content) != ansi.Strip(m.screen) {
 		t.Fatal("v2 View did not request terminal capabilities")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "q"})
+	m, _ = update(m, paste("q"))
 	if m.quitting || m.page != "overview" {
 		t.Fatal("dashboard paste acted as a shortcut")
 	}
@@ -312,14 +310,13 @@ func TestV2ViewFlagsPasteMouseAndKeyboardReleaseSemantics(t *testing.T) {
 	m.wizard.Specific = true
 	m.wizard.Focus = "version-input"
 	m.layout()
-	m, _ = update(m, tea.PasteMsg{Content: "q1234"})
+	m, _ = update(m, paste("q1234"))
 	if m.wizard.Version.Value() != "q1234" || m.quitting || m.page != "overview" || m.wizard.Step != core.Source {
 		t.Fatal("bracketed paste escaped wizard input")
 	}
 	m.wizard.Open = false
 	m.layout()
-	m, _ = update(m, key("a"))
-	m, _ = update(m, tea.PasteMsg{Content: "q1234"})
+	m, _ = update(m, key("a"), paste("q1234"))
 	if m.input.Value() != "q1234" || m.quitting || m.page != "overview" {
 		t.Fatal("bracketed paste escaped import input")
 	}

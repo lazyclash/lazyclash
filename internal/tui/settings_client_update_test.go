@@ -82,7 +82,7 @@ func TestAboutClientUpdateManualNewer(t *testing.T) {
 		if write == nil || write() != tea.SetClipboard(expected.URL)() {
 			t.Fatal("copy did not use the official link")
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "unexpected input"})
+		m, _ = update(m, paste("unexpected input"))
 		if m.form != clientUpdateForm || m.input.Value() != "" {
 			t.Fatal("read-only update dialog accepted paste")
 		}
@@ -198,7 +198,7 @@ func TestAboutClientUpdatePointerDoesNotActivateVersion(t *testing.T) {
 	if write == nil || themeViewCells(m).CellAt(copyLink.X, copyLink.Y).Content != "›" {
 		t.Fatal("Enter did not restore keyboard focus to the copy button")
 	}
-	m, _ = click(m, findTarget(t, m, clientClose))
+	m, _ = clickTarget(t, m, clientClose)
 	if m.form != "" {
 		t.Fatal("clicking Close did not dismiss release preview")
 	}
@@ -211,8 +211,7 @@ func TestAboutClientUpdateInsideDrawer(t *testing.T) {
 	m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
 		return selfupdate.Result{Status: selfupdate.Newer, Latest: "v9.2.0", URL: "https://github.com/nelvko/lazyclash/releases/tag/v9.2.0"}
 	}
-	m, _ = update(m, key("a"))
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, key("a"), shiftTab())
 	m, cmd := update(m, special(tea.KeyEnter))
 	if cmd == nil || m.clientUpdate.request == nil {
 		t.Fatal("keyboard could not reach Check for updates")
@@ -249,7 +248,7 @@ func TestClientUpgradeConfirmationAndCancel(t *testing.T) {
 		if m.clientUpdate.focus != clientClose || !strings.Contains(ansi.Strip(m.screen), "下载并升级") {
 			t.Fatal(ansi.Strip(m.screen))
 		}
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.clientUpdate.focus != clientInstall {
 			t.Fatal("reverse traversal")
 		}

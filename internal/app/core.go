@@ -10,10 +10,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diag"
-
 	"golang.org/x/sys/unix"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
@@ -358,19 +357,16 @@ type coreJournal struct {
 // A restarting upgrade keeps its rollback journal until the new process is
 // ready. Ordinary installation retains its existing no-restart contract.
 func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, restart bool, progress func(download.Progress)) (result error) {
-	m, old, err := a.load()
+	m, deployed, err := a.loadCurrent()
 	if err != nil {
 		return err
 	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	bin, _, _ := a.paths()
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	base := filepath.Join(a.Home, "installation")
-	cfg, err := store.Read(config)
-	if err != nil {
-		return err
-	}
+	old, cfg := deployed.target, deployed.raw
 	candidate, err := a.prepareGeoCandidate(ctx, newBin, m, cfg)
 	if err != nil {
 		return err
@@ -392,10 +388,11 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 		if err := a.publishPreparedGeo(ctx, old, m, cfg, status, candidate); err != nil {
 			return err
 		}
-		m, old, err = a.load()
+		m, deployed, err = a.loadCurrent()
 		if err != nil {
 			return err
 		}
+		old, cfg = deployed.target, deployed.raw
 	}
 	oldSHA := m.BinarySHA
 	m.BinarySHA, err = fileDigest(newBin)
@@ -531,10 +528,7 @@ func (a *App) recoverCore(ctx context.Context, expected []byte) error {
 		}
 	}
 	bin, config, data := a.paths()
-	if err := a.requireService(); err != nil {
-		return err
-	}
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	info, err := os.Lstat(bin)

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
@@ -14,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -108,7 +110,7 @@ func TestIconActionsPreserveHitTargets(t *testing.T) {
 
 func TestIconInstallStepAndDisclosureSpacing(t *testing.T) {
 	m := Model{iconStyle: prefs.IconsNerd, locale: i18n.New(i18n.Chinese)}
-	steps := ansi.Strip(m.installSteps(80, true))
+	steps := ansi.Strip(m.installStatus().Steps(80, true))
 	if ansi.StringWidth(steps) != 80 ||
 		!strings.Contains(steps, m.icons().Glyph(widget.IconCheck)+"  "+m.tr("dashboard.setup.stepInstall")) ||
 		!strings.Contains(steps, m.icons().Glyph(widget.IconOn)+"  "+m.tr("dashboard.setup.stepProfile")) {
@@ -123,10 +125,13 @@ func TestIconInstallStepAndDisclosureSpacing(t *testing.T) {
 		if !strings.Contains(ansi.Strip(d.Lines[0]), prefix+m.tr("wizard.network.tests_passed")) {
 			t.Fatalf("download test disclosure: %q", d.Lines[0])
 		}
-		job := inlineInstallDocument{model: &m, width: 40}
-		job.completedGeoFiles(m.wizard, "4/4", nil)
-		if !strings.Contains(ansi.Strip(job.Lines[0]), prefix+"GeoData 4/4") {
-			t.Fatalf("GeoData disclosure: %q", job.Lines[0])
+		m.width, m.height = 100, 32
+		m.wizard.Step = core.Result
+		m.wizard.Plan.Operation = "install"
+		m.wizard.Result.GeoData = &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}
+		body, _ := m.inlineInstallBody(80)
+		if !strings.Contains(ansi.Strip(body), prefix+"GeoData "+m.tr("dashboard.setup.geoReady", 4, 4)) {
+			t.Fatalf("GeoData disclosure: %q", body)
 		}
 	}
 }
@@ -176,7 +181,7 @@ func TestIconSingleProfileCardKeepsTitleInsetOnNarrowWidths(t *testing.T) {
 			m.iconStyle = style
 			view := m.profileView()
 			card := view.Card(0, width)
-			line := ansi.Strip(card.Lines[view.TopPadding()])
+			line := ansi.Strip(card.Lines[int(view.Grid(view.BodyWidth).Card(0).TitleRow)-1])
 			at := strings.Index(line, "Everyday")
 			if at < 0 {
 				t.Fatalf("%s/%d single profile title was clipped: %q", style, width, line)

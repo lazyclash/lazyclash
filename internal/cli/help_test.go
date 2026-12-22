@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -81,9 +83,7 @@ func TestHelpUsesRealCommandMetadataWithoutRunningHandlers(t *testing.T) {
 			var out, stderr bytes.Buffer
 			root.SetOut(&out)
 			root.SetErr(&stderr)
-			if err := root.ExecuteContext(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, root.ExecuteContext(context.Background()))
 			text := out.String()
 			if ran || stderr.Len() != 0 || strings.Contains(text, "\x1b") ||
 				!strings.Contains(text, "Usage") || !strings.Contains(text, "--fixture-root") ||

@@ -51,9 +51,9 @@ func (a RowActions) Parse(id string) (action string, index int, ok bool) {
 	return action, index, err == nil && index >= 0
 }
 
-// AppendFocus adds visible buttons for the selected row only. Arrow keys
+// appendFocus adds visible buttons for the selected row only. Arrow keys
 // still navigate between rows and Tab steps through the row's actions.
-func (a RowActions) AppendFocus(ids []string, targets []layout.Region, selected int) []string {
+func (a RowActions) appendFocus(ids []string, targets []layout.Region, selected int) []string {
 	if a == "" {
 		return ids
 	}

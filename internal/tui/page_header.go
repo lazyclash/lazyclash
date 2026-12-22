@@ -120,7 +120,7 @@ func (m *Model) pageHeader() pageHeader {
 		h.actions = []headerAction{{"rules.providers", icon + " " + tr("providers.title.rules"), icon, m.canOpenProviders(providers.Rules)}}
 	case "logs":
 		follow, compact := tr("logs.pause_display"), m.icons().Glyph(widget.IconPause)
-		if m.logs.Paused() {
+		if m.logs.Reading().Paused {
 			follow, compact = tr("logs.resume_display"), m.icons().Glyph(widget.IconResume)
 		}
 		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), m.icons().Glyph(widget.IconClose), m.logs.CanClear()}, {"logs.follow", follow, compact, m.logs.CanPause(m.logStreamAvailable())}}

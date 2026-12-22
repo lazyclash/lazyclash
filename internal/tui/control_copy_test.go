@@ -18,7 +18,7 @@ import (
 func openControlCopyTest(t *testing.T, b *fakeBackend) Model {
 	t.Helper()
 	m := focusedPortsEntry(b, 120, 45)
-	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, cmd := clickTarget(t, m, "settings.externalControl")
 	m, _ = update(m, actionCmd(t, cmd)())
 	return m
 }
@@ -177,9 +177,9 @@ func TestCredentialEditorDisplaysAndCopiesCurrentField(t *testing.T) {
 			if first.Started.IsZero() || findTarget(t, m, copyID) != copyButton || findTarget(t, m, "ports.cancel") != cancel {
 				t.Fatal("the visible toast should start its timer without moving the dialog actions")
 			}
-			m, _ = click(m, findTarget(t, m, field+".clear"))
+			m, _ = clickTarget(t, m, field+".clear")
 			m, _ = update(m, tea.PasteMsg{Content: replacement})
-			m, cmd = click(m, findTarget(t, m, copyID))
+			m, cmd = clickTarget(t, m, copyID)
 			if reads != 1 || actionCmd(t, cmd)() != tea.SetClipboard(replacement)() || !strings.Contains(ansi.Strip(m.screen), replacement) {
 				t.Fatalf("copy did not use the visible edit: reads=%d, cmd=%t, visible=%t, correct input=%t", reads, cmd != nil, strings.Contains(ansi.Strip(m.screen), replacement), m.network.Field(field).Value() == replacement)
 			}
@@ -203,7 +203,7 @@ func TestCredentialEditorDisplaysAndCopiesCurrentField(t *testing.T) {
 func TestCredentialEditorDropsStaleLoad(t *testing.T) {
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	m := focusedPortsEntry(b, 120, 45)
-	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, cmd := clickTarget(t, m, "settings.externalControl")
 	reply := actionCmd(t, cmd)()
 	m.snapshot.Generation += "-new"
 	m, _ = update(m, reply)

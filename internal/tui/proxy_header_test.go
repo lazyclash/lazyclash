@@ -53,8 +53,7 @@ func TestProxiesHeaderOmitsGroupTotalAndManualRefresh(t *testing.T) {
 				if strings.Contains(m.contextHelp(), "r Refresh") {
 					t.Fatal("proxy help retained manual refresh instructions")
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			})
 		}
 	}
@@ -110,7 +109,7 @@ func TestProxiesIdleSearchLeavesDirectoryAndMembersUnobstructed(t *testing.T) {
 	m.layout()
 	for _, expanded := range []bool{false, true} {
 		if expanded {
-			m, _ = click(m, findTarget(t, m, "group.0"))
+			m, _ = clickTarget(t, m, "group.0")
 		}
 		if m.proxyFrame().ExpandedGroup("PROXY") != expanded {
 			t.Fatal("directory did not reach the expected expansion state")
@@ -172,8 +171,7 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 						t.Fatalf("mode choices should sit beside providers with a four-cell gap, got %d", gap)
 					}
 				}
-				assertCanvas(t, m.screen, size.width, size.height)
-				assertRegions(t, m.targets, size.width, size.height)
+				assertScreen(t, m, size.width, size.height)
 			})
 		}
 	}

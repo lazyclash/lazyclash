@@ -80,7 +80,7 @@ func (w *Model) Selection() string {
 	return "latest"
 }
 
-func (w Model) ReadingStatus() bool {
+func (w *Model) ReadingStatus() bool {
 	return w.Step == Installing && !w.Transfers.Stopped.IsZero()
 }
 
@@ -118,11 +118,11 @@ func (w *Model) UpgradeAvailable() bool {
 	return !check.CheckedAt.IsZero() && check.Status == mihomo.UpdateAvailable && check.Channel == mihomo.ChannelStable
 }
 
-func (w Model) Downloading() bool {
+func (w *Model) Downloading() bool {
 	return w.Progress.Stage == "download" && !w.LocalMode && w.Plan.Local == ""
 }
 
-func (w Model) Installed() bool {
+func (w *Model) Installed() bool {
 	// Online installation starts GeoData after committing the core. A local
 	// install reports done here, while an online archive also reports done
 	// before the executable has been deployed.
@@ -135,7 +135,7 @@ func (w Model) Installed() bool {
 	return false
 }
 
-func (w Model) ShowSummary() bool {
+func (w *Model) ShowSummary() bool {
 	// Keep all diagnostics and the individual outcomes immediately visible
 	// if optional files need attention.
 	if geo := w.Result.GeoData; w.Step == Result && geo != nil &&

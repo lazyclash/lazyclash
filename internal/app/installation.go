@@ -14,8 +14,10 @@ import (
 )
 
 func (a *App) paths() (string, string, string) {
-	return filepath.Join(a.Home, "installation", "mihomo"), filepath.Join(a.Home, "installation", "current", "config.yaml"), filepath.Join(a.Home, "installation", "runtime")
+	base := filepath.Join(a.Home, "installation")
+	return filepath.Join(base, "mihomo"), filepath.Join(base, "current", "config.yaml"), filepath.Join(base, "runtime")
 }
+
 func randomID() string {
 	var b [12]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -23,6 +25,7 @@ func randomID() string {
 	}
 	return hex.EncodeToString(b[:])
 }
+
 func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 func fileDigest(path string) (string, error) {
 	f, err := os.Open(path)

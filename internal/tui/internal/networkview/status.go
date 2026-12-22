@@ -57,7 +57,7 @@ func (o State) DesktopStatus() widget.StatusControl {
 
 func (o State) networkStatus() widget.StatusControl {
 	return widget.StatusControl{
-		Toggle: widget.Switch{Disabled: o.Busy}, Centered: true,
+		Toggle:  widget.Switch{Disabled: o.Busy},
 		OnLabel: o.Locale.T("dashboard.network.on"), OffLabel: o.Locale.T("dashboard.network.off"),
 	}
 }

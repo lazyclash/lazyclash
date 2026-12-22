@@ -35,7 +35,7 @@ func TestNotificationDirectDetailsCollapseAndOutsideClickIsConsumed(t *testing.T
 	details := fmt.Sprintf("notification.details.%d", id)
 	outside := findTarget(t, m, "nav.settings")
 	for _, outsideClick := range []bool{false, true} {
-		m, _ = click(m, findTarget(t, m, details))
+		m, _ = clickTarget(t, m, details)
 		if m.notification.Panel.DetailID != id {
 			t.Fatal("clicking the card did not open its details")
 		}

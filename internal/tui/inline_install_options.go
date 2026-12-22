@@ -1,18 +1,9 @@
 package tui
 
 import (
-	"runtime"
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
-	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -70,105 +61,6 @@ func (m *Model) applyInstallChoice(trigger, choice string) tea.Cmd {
 	}
 	m.revealContentFocus()
 	return cmd
-}
-
-func (m *Model) installManagerLabel() string {
-	return corestatus.ManagerLabel(m.locale, m.snapshot.Capabilities)
-}
-
-func (d *inlineInstallDocument) installOptions(o dashboardOptions, title string) {
-	m := d.model
-	w := &m.wizard
-	state, _, color := headerCoreState(o)
-	if !o.StateUnavailable && !o.Snapshot.Installed && o.CoreAction == "" {
-		state = "○ " + m.tr("dashboard.status.notInstalled")
-	}
-	// Keep the card and shoreline fixed while resolving and preflighting.
-	preparing := m.busy && (m.job == "resolve" || m.job == "prepare")
-	if preparing && d.floating() {
-		state, color = m.spinner.View()+" "+layout.Clean(m.message), theme.Muted
-	}
-	heading := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.PageTitleForeground, theme.Panel, o.Dim)
-	status := theme.Render(state, color, theme.Panel, o.Dim)
-	d.Lines = append(d.Lines, layout.Pair(heading, status, d.width))
-	if reason := corestatus.InstallIssue(m.snapshot, m.locale); reason != "" {
-		d.space()
-		d.line(reason, theme.Warning)
-		return
-	}
-	osName := runtime.GOOS
-	if osName == "linux" {
-		osName = "Linux"
-	}
-	platform := osName + " / " + release.RecommendedVariant() + " · " + m.installManagerLabel()
-	if d.illustrated && ansi.StringWidth(platform) > d.width {
-		platform = strings.Replace(platform, " / ", "/", 1)
-	}
-	if purpose := m.tr("dashboard.setup.purpose"); d.illustrated && ansi.StringWidth(platform+purpose)+3 <= d.width {
-		platform = layout.Pair(platform, purpose, d.width)
-	}
-	d.line(platform, theme.Muted)
-	if d.roomy || !d.illustrated {
-		d.space()
-	}
-	d.line(strings.Repeat("─", d.width), theme.Divider)
-	if err := m.snapshot.ReleaseDownloadDiagnostic; err != nil {
-		d.line(m.localizeError(err), theme.Warning)
-		d.space()
-	}
-	d.installFields(o)
-	if !w.LocalMode && !w.Specific {
-		failed := w.FailedKind == "install-check" && w.Problem != ""
-		if failed {
-			notice := inlineInstallDocument{model: m, width: d.width - 1}
-			// Start the message at the first button face, after its focus gutter.
-			notice.line(" "+m.tr("dashboard.setup.versionCheckFailed"), theme.Warning)
-			notice.space()
-			notice.buttons(
-				modal.Action{ID: "change-route", Label: m.tr("dashboard.setup.changeRoute")},
-				modal.Action{ID: "choose-file", Label: m.tr("dashboard.setup.chooseFile")},
-				modal.Action{ID: "resolve", Label: m.tr("wizard.retry")},
-			)
-			marker := layout.Block{Lines: make([]string, len(notice.Lines))}
-			for i := range marker.Lines {
-				marker.Lines[i] = theme.Render("▌", theme.Warning, theme.Panel, false)
-			}
-			d.space()
-			d.Append(widget.Join(0, marker, notice.Block))
-		} else if !m.busy && !m.downloads.Changed() && m.inlineVersionCtx == nil && w.UpdateCheck.LatestVersion == "" && w.Problem == "" {
-			d.control("resolve", m.tr("wizard.version.check_again"))
-		}
-	}
-	if preparing && !d.floating() {
-		d.line(m.spinner.View()+" "+layout.Clean(m.message), theme.Muted)
-	}
-	if w.Problem != "" && w.FailedKind != "install-check" {
-		d.line(layout.Clean(w.Problem), theme.Error)
-		if w.FailedKind != "save-network" {
-			var actions []modal.Action
-			if !w.LocalMode {
-				actions = append(actions, modal.Action{ID: "network", Label: m.tr("dashboard.setup.changeRoute")})
-			}
-			d.buttons(append(actions, modal.Action{ID: "resolve", Label: m.tr("wizard.retry")})...)
-		}
-	}
-	if w.InstallCancelled {
-		d.space()
-		d.line(m.tr("dashboard.setup.installCancelled"), theme.Muted)
-	}
-}
-
-func (d *inlineInstallDocument) installFields(o dashboardOptions) {
-	m := d.model
-	label := m.tr("wizard.download_install")
-	if m.wizard.LocalMode {
-		label = m.tr("dashboard.setup.installLocal")
-	}
-	action := inlineInstallDocument{model: m, width: d.width}
-	action.buttons(modal.Action{ID: "install", Label: label})
-	form := m.installSourceForm(d.width, true)
-	form.Controls.Dim, form.Compact = o.Dim, d.illustrated
-	d.Append(form.Render(action.Block))
 }
 
 func (m *Model) installSelect(id string) widget.Select {

@@ -31,11 +31,6 @@ func (m *Frame) ModeToolbar(width int) layout.Block {
 	}
 	return layout.Block{}
 }
-func (m *Frame) Body(width int) (string, []layout.Region) {
-	layout := m.LayoutBody(width)
-	body := m.PaintBody(layout, 0, layout.Total)
-	return strings.Join(body.Lines, "\n"), body.Targets
-}
 
 func (m *Frame) LayoutBody(width int) BodyLayout {
 	width = max(1, width)
@@ -189,7 +184,7 @@ func (m *Frame) groupRows(gi, width int, grid Grid, indices []int, firstRow, end
 		}
 		var cells []layout.Block
 		for c := 0; c < grid.Columns && first+c < len(indices); c++ {
-			cells = append(cells, m.node(gi, indices[first+c], grid.CardWidth, grid.CardPadding))
+			cells = append(cells, m.Node(gi, indices[first+c], grid.CardWidth))
 		}
 		rowY := len(b.Lines)
 		for y := range cells[0].Lines {
@@ -218,6 +213,7 @@ func (m *Frame) groupRows(gi, width int, grid Grid, indices []int, firstRow, end
 	}
 	return b
 }
+
 func (m *Frame) EmptyDirectory() widget.EmptyStateOptions {
 	if m.Query() != "" && m.groupsForMode() > 0 {
 		return widget.EmptyStateOptions{Title: m.tr("proxies.search_no_match")}

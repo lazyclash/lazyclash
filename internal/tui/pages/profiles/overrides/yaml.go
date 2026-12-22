@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
-// YAML returns only the saved document, never an unsaved preview or a template.
-func (b *Baseline) YAML(kind string) string {
+// yaml returns only the saved document, never an unsaved preview or a template.
+func (b *Baseline) yaml(kind string) string {
 	return overrideDocument(b.Documents, kind)
 }
 
@@ -26,9 +27,9 @@ func overrideDocument(docs profile.Customization, kind string) string {
 	return ""
 }
 
-// YAMLValue opens the authored text verbatim. Only an empty document needs
+// yamlValue opens the authored text verbatim. Only an empty document needs
 // a generated template, which is not itself a pending edit.
-func (s *Session) YAMLValue(kind string) (string, error) {
+func (s *Session) yamlValue(kind string) (string, error) {
 	if stored := overrideDocument(s.Draft.Documents, kind); stored != "" {
 		return stored, nil
 	}
@@ -45,9 +46,9 @@ func (s *Session) YAMLValue(kind string) (string, error) {
 	return string(raw), err
 }
 
-// YAMLSubmission builds a candidate for either preview or save without
+// yamlSubmission builds a candidate for either preview or save without
 // changing the accepted draft, even if the edited YAML cannot be parsed.
-func (s *Session) YAMLSubmission(kind, text string, crlf bool) (app.ProfileCustomization, error) {
+func (s *Session) yamlSubmission(kind, text string, crlf bool) (app.ProfileCustomization, error) {
 	draft := s.Draft
 	if kind == "rules" {
 		rules, err := mihomo.DecodeRuleEditorYAML([]byte(text))
@@ -112,4 +113,55 @@ func overrideCounts(docs profile.Customization) [3]Count {
 		}
 	}
 	return counts
+}
+
+func (w *Workspace) HasUnstagedYAML() bool {
+	// A discard confirmation covers its editor without resolving the draft.
+	return (w.IncrementalPage() || w.ParentIsEditor()) && w.Editor.Mode == YAMLMode && w.Editor.yamlDirty
+}
+
+func (e *Editor) YAMLChanged() { e.yamlDirty = e.YAML.Value() != e.yamlOriginal }
+
+func (w *Workspace) SubmitYAML(visual bool) (app.ProfileCustomization, error) {
+	draft, err := w.yamlSubmission(w.Page.Name, w.Editor.YAML.Value(), w.Editor.yamlCRLF)
+	if err == nil {
+		w.Editor.pending = pendingEdit{visual: visual}
+	}
+	return draft, err
+}
+
+func (w *Workspace) formMode() string {
+	w.Editor.Mode = FormMode
+	w.Editor.resetMode()
+	return w.bodyControls(false)[0]
+}
+
+func (e *Editor) resetMode() {
+	e.Picking, e.scroll, e.BlockedDelete = false, 0, nil
+	e.yamlDirty, e.Zoomed = false, false
+}
+
+func (w *Workspace) SwitchMode(mode EditMode) (string, error) {
+	if mode == FormMode {
+		return w.formMode(), nil
+	}
+	value, err := w.yamlValue(w.Page.Name)
+	if err != nil {
+		return "", err
+	}
+	e := &w.Editor
+	// The editor shows LF and restores a uniform CRLF convention on submission.
+	e.yamlCRLF = strings.Contains(value, "\r\n") && strings.Count(value, "\r\n") == strings.Count(value, "\n")
+	if e.yamlCRLF {
+		value = strings.ReplaceAll(value, "\r\n", "\n")
+	}
+	e.YAML.SetValue(value)
+	if e.YAML.Value() != value {
+		return "", diag.New("customization.editor.yaml_load_error", "Could not open the complete incremental YAML.")
+	}
+	e.YAML.MoveToBegin()
+	e.yamlOriginal = value
+	e.Mode = YAMLMode
+	e.resetMode()
+	return YAMLTextID, nil
 }

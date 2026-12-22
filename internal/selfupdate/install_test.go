@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"github.com/nelvko/lazyclash/internal/version"
 )
 
@@ -54,19 +55,13 @@ func releaseFixture(t *testing.T, script, mode string) *http.Client {
 	tw := tar.NewWriter(gz)
 	for _, name := range []string{"install.sh", "lazyclash"} {
 		h := &tar.Header{Name: name, Mode: 0755, Size: int64(len(script))}
-		if err := tw.WriteHeader(h); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, tw.WriteHeader(h))
 		if _, err := io.WriteString(tw, script); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, tw.Close())
+	testutil.NoError(t, gz.Close())
 	filename := "lazyclash_v1.2.3_linux_" + runtime.GOARCH + ".tar.gz"
 	sum := fmt.Sprintf("%x  %s\n", sha256.Sum256(archive.Bytes()), filename)
 	if mode == "duplicate" {
@@ -93,9 +88,7 @@ func TestClientReplacement(t *testing.T) {
 	for _, mode := range []string{"success", "stale", "duplicate", "corrupt", "wrong-version", "rollback", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "lazyclash")
-			if err := os.WriteFile(path, []byte("old"), 0755); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(path, []byte("old"), 0755))
 			script := "#!/bin/sh\ntest \"$1\" = --version || exit 2\necho v1.2.3\n"
 			if mode == "wrong-version" {
 				script = "#!/bin/sh\necho v1.2.4\n"

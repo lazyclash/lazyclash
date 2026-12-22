@@ -12,14 +12,13 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func dnsEdit(t *testing.T, a *App, dns mihomo.DNSOverride) CoreSettingsEdit {
 	t.Helper()
 	_, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return CoreSettingsEdit{Generation: generation, DNS: &dns}
 }
 
@@ -36,22 +35,14 @@ func TestInstanceDNSOverrideSurvivesRefreshAndReleasesInheritedFields(t *testing
 	path := filepath.Join(t.TempDir(), "first.yaml")
 	source := []byte("dns: {enable: false, nameserver: [192.0.2.1]}\nrules: ['MATCH,DIRECT']\n")
 	write(t, path, source)
-	if err := addTestSubscription(ctx, a, "one", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := editProfileOverrides(t, a, "", []byte("dns: {ipv6: true, enhanced-mode: redir-host}")); err != nil {
-		t.Fatal(err)
-	}
-	if err := editProfileOverrides(t, a, "one", []byte("dns: {nameserver: [192.0.2.2]}")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(ctx, a, "one", path))
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {ipv6: true, enhanced-mode: redir-host}")))
+	testutil.NoError(t, editProfileOverrides(t, a, "one", []byte("dns: {nameserver: [192.0.2.2]}")))
 	const resolver = "https://resolver.invalid/private-user-path"
 	d := mihomo.DNSOverride{Enabled: true, EnhancedMode: "fake-ip", IPv6: "off", Nameservers: resolver}
 	saveDNS(t, a, d)
 	reopened, err := New(a.Home, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	reopened.Service, reopened.Validate = svc, a.Validate
 	snap, err := reopened.Snapshot(ctx)
 	if err != nil || snap.DNSOverride != d || snap.ProfileEditNotices != 3 {
@@ -79,19 +70,12 @@ func TestInstanceDNSOverrideSurvivesRefreshAndReleasesInheritedFields(t *testing
 	d.Nameservers, d.IPv6 = "", ""
 	saveDNS(t, reopened, d)
 	assert(true, "fake-ip", true, "192.0.2.2")
-	second := filepath.Join(t.TempDir(), "second.yaml")
-	write(t, second, []byte("dns: {enable: true, nameserver: [192.0.2.3]}\n"))
-	if err := addTestSubscription(ctx, reopened, "two", second); err != nil {
-		t.Fatal(err)
-	}
-	if err := reopened.Apply(ctx, "two"); err != nil {
-		t.Fatal(err)
-	}
+	second := fixtureFile(t, "second.yaml", []byte("dns: {enable: true, nameserver: [192.0.2.3]}\n"))
+	testutil.NoError(t, addTestSubscription(ctx, reopened, "two", second))
+	testutil.NoError(t, reopened.Apply(ctx, "two"))
 	assert(true, "fake-ip", true, "192.0.2.3")
 	write(t, second, []byte("dns: {enable: false, nameserver: [192.0.2.4]}\n"))
-	if err := reopened.Refresh(ctx, "two"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, reopened.Refresh(ctx, "two"))
 	assert(true, "fake-ip", true, "192.0.2.4")
 	saveDNS(t, reopened, mihomo.DNSOverride{})
 	assert(false, "redir-host", true, "192.0.2.4")
@@ -113,23 +97,16 @@ func TestInstanceDNSOverrideSurvivesRefreshAndReleasesInheritedFields(t *testing
 func TestInstanceDNSOverrideUsesPinnedInputAndRollsBack(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "source.yaml")
-	write(t, path, []byte("dns: {enable: false, nameserver: [192.0.2.7]}\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(ctx, a, "saved", path); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "source.yaml", []byte("dns: {enable: false, nameserver: [192.0.2.7]}\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(ctx, a, "saved", path))
 	lib, oldIndex, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	id := testProfileID(t, a, "saved")
 	pending := "dns: {enable: true, nameserver: [192.0.2.8]}\nrules: ['MATCH,REJECT']\n"
 	entry := lib.Profiles[id]
 	entry.Spec.Revision, entry.Spec.Source = digest([]byte(pending)), pending
 	lib.Profiles[id] = entry
-	if err := a.library().Save(lib, oldIndex); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.library().Save(lib, oldIndex))
 	svc.active = true
 	puts := 0
 	onProfileReload(t, a, func() int {
@@ -163,9 +140,7 @@ func TestInstanceDNSOverrideUsesPinnedInputAndRollsBack(t *testing.T) {
 func TestDNSOverrideFailureAndMetadataOnlySave(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	if err := editProfileOverrides(t, a, "", []byte("dns: {enable: true, nameserver: [192.0.2.1]}")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {enable: true, nameserver: [192.0.2.1]}")))
 	rejected := errors.New("core rejected configuration")
 	a.Validate = func(context.Context, string, string, string) error { return rejected }
 	svc.active = true
@@ -181,8 +156,7 @@ func TestDNSOverrideFailureAndMetadataOnlySave(t *testing.T) {
 }
 
 func TestKeepAliveDialogPublishesOneConfirmedEdit(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	edit := keepAliveEdit(t, a, "keep-alive-idle", "3")
 	edit.KeepAlive.Interval = "11"
 	confirmation, err := a.SaveCoreSettings(t.Context(), edit, nil)
@@ -203,12 +177,8 @@ func TestDNSOverrideAndTUNRefreshManagedFields(t *testing.T) {
 	attachTUN(t, a, svc)
 	ctx := t.Context()
 	addFixtureProfile(t, a, "one")
-	if err := a.Apply(ctx, "one"); err != nil {
-		t.Fatal(err)
-	}
-	if err := editProfileOverrides(t, a, "", []byte("dns: {enable: false}")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(ctx, "one"))
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {enable: false}")))
 	check := func(enabled bool, notices int) {
 		t.Helper()
 		snap, err := a.Snapshot(ctx)
@@ -221,17 +191,13 @@ func TestDNSOverrideAndTUNRefreshManagedFields(t *testing.T) {
 		}
 	}
 	check(false, 0)
-	if err := a.SetTUN(ctx, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(ctx, true))
 	check(true, 1)
 	saveDNS(t, a, mihomo.DNSOverride{Enabled: true, Nameservers: "192.0.2.9"})
 	check(true, 1)
 	saveDNS(t, a, mihomo.DNSOverride{})
 	check(true, 1)
-	if err := a.SetTUN(ctx, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(ctx, false))
 	check(false, 0)
 }
 
@@ -260,30 +226,18 @@ func TestDNSAndTUNPreserveAccessSettings(t *testing.T) {
 	attachTUN(t, a, svc)
 	ctx := t.Context()
 	current, err := a.GetRuntimeSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	ports := availableSettings(t)
 	ports.ExternalControlPaused = true
 	ports.LANAllowedIPs = "192.0.2.0/24"
 	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
 	auth, err := a.GetProxyAuth(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	plan, err = a.PrepareProxyAuth(ctx, auth, []ProxyAuthUser{{Username: "client", Password: "test-only"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
 	before := appliedConfigFields(t, a)
 	check := func() {
 		t.Helper()
@@ -302,13 +256,9 @@ func TestDNSAndTUNPreserveAccessSettings(t *testing.T) {
 	check()
 	saveDNS(t, a, mihomo.DNSOverride{Enabled: true, Nameservers: "192.0.2.53"})
 	check()
-	if err := a.SetTUN(ctx, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(ctx, true))
 	check()
-	if err := a.SetTUN(ctx, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(ctx, false))
 	check()
 	saveDNS(t, a, mihomo.DNSOverride{})
 	check()

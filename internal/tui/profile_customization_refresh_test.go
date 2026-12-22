@@ -28,35 +28,34 @@ func TestCustomizationSaveSurvivesSnapshotFailure(t *testing.T) {
 			switch page {
 			case "rules", "workspace":
 				if page == "rules" {
-					m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(b.snapshot.Applied, "profile-card", "rules"))
+					m.finishCustomization(t, m.openProfileCustomizationPage(b.snapshot.Applied, "profile-card", "rules"))
 				} else {
 					m = openWorkspaceEditorFromCard(t, m, "rules")
 				}
-				m.profileDialogs.customization.incremental.rule.SetValue("save.example")
+				m.profileDialogs.customization.Editor.Input(overrides.RuleContentID).SetValue("save.example")
 				m.layout()
-				m, cmd = click(m, findTarget(t, m, incrementalPrepend))
-				m = acceptCustomizationFixture(t, m, cmd)
-				m, cmd = click(m, findTarget(t, m, customSave))
+				m.clickCustomization(t, overrides.PrependID)
+				m, cmd = clickTarget(t, m, overrides.SaveID)
 				receipt = m.tr("customization.editor.saved_applied")
 			case "hub":
-				m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+				m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 				edits := m.profileDialogs.customization.Draft.Edits
 				edits.Rules.Prepend = []string{"DOMAIN,save.example,DIRECT"}
-				m = acceptCustomizationFixture(t, m, m.updateCustomizationEdits(edits))
-				m, cmd = click(m, findTarget(t, m, customSave))
+				m.finishCustomization(t, m.updateCustomizationEdits(edits))
+				m, cmd = clickTarget(t, m, overrides.SaveID)
 			case "global":
 				b.saved.GlobalOverride = []byte("ipv6: true")
-				m = acceptCustomizationFixture(t, m, m.openGlobalOverride())
-				m, cmd = click(m, findTarget(t, m, customOverrideToggle))
+				m.finishCustomization(t, m.openGlobalOverride())
+				m, cmd = clickTarget(t, m, overrides.ToggleID)
 			}
 			b.snapshot.Generation = "after"
 			b.snapshotErr = errors.New("simulated refresh failure")
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			if !m.snapshotStale || len(m.snapshot.Groups) != 0 || m.snapshot.Generation != "before" {
 				t.Fatalf("failed refresh left previous runtime usable: stale=%t generation=%q groups=%d", m.snapshotStale, m.snapshot.Generation, len(m.snapshot.Groups))
 			}
 			want := m.tr("feedback.refresh_failed", receipt)
-			if b.saveCount+b.overrideWrites != 1 || m.busy || m.profileDialogs.customization.canSave() || m.failure != want {
+			if b.saveCount+b.overrideWrites != 1 || m.busy || m.profileDialogs.customization.CanSave() || m.failure != want {
 				t.Fatalf("committed edit not reflected: saves=%d overrides=%d failure=%q", b.saveCount, b.overrideWrites, m.failure)
 			}
 			switch page {
@@ -70,15 +69,15 @@ func TestCustomizationSaveSurvivesSnapshotFailure(t *testing.T) {
 				}
 				c := &m.profileDialogs.customization
 				if page == "global" {
-					if c.global == nil || !c.global.OverrideEnabled || c.Page.Focus == customOverrideToggle {
+					if c.Global == nil || !c.Global.OverrideEnabled || c.Page.Focus == overrides.ToggleID {
 						t.Fatal("toggle left a stale or replayable global override")
 					}
-					m, _ = click(m, findTarget(t, m, customBack))
+					m, _ = clickTarget(t, m, overrides.BackID)
 				} else {
 					if c.Dirty || len(c.Draft.Edits.Rules.Prepend) != 1 {
 						t.Fatal("new draft baseline was not accepted")
 					}
-					m, _ = click(m, findTarget(t, m, customClose))
+					m, _ = clickTarget(t, m, overrides.CloseID)
 				}
 			}
 			b.snapshotErr = nil
@@ -104,14 +103,14 @@ func TestGlobalOverrideCommittedBeforeDocumentReadFailure(t *testing.T) {
 	m, b := customizationFixtureModel(t)
 	m.backend = &unreadableGlobalOverride{b}
 	b.saved.GlobalOverride = []byte("ipv6: true")
-	m = acceptCustomizationFixture(t, m, m.openGlobalOverride())
-	m, cmd := click(m, findTarget(t, m, customOverrideToggle))
+	m.finishCustomization(t, m.openGlobalOverride())
+	m, cmd := clickTarget(t, m, overrides.ToggleID)
 	b.snapshot.Generation = "after"
 	m, _ = update(m, profileJobMessage(t, cmd))
 	if b.overrideWrites != 1 || !b.saved.GlobalOverrideEnabled || m.snapshot.Generation != "after" || m.snapshotStale {
 		t.Fatalf("committed override not reconciled: writes=%d generation=%q stale=%t", b.overrideWrites, m.snapshot.Generation, m.snapshotStale)
 	}
-	if m.profileDialogs.customization.global != nil || hasAction(m.targets, customOverrideToggle) || m.failure != m.tr("feedback.refresh_failed", m.tr("customization.saved")) {
+	if m.profileDialogs.customization.Global != nil || hasAction(m.targets, overrides.ToggleID) || m.failure != m.tr("feedback.refresh_failed", m.tr("customization.saved")) {
 		t.Fatalf("expected saved receipt without stale override actions: %q", m.failure)
 	}
 }
@@ -121,9 +120,9 @@ func TestCustomizationInlineOverrideReloadPreservesSnapshotFailure(t *testing.T)
 		m, b := openOverrideEditFixture(t, global, "")
 		m = replaceInlineProfileText(m, "log-level: info\n")
 		b.snapshotErr = errors.New("simulated inline read failure")
-		m, cmd := click(m, findTarget(t, m, profileEditorSave))
+		m, cmd := clickTarget(t, m, profileEditorSave)
 		m, cmd = update(m, profileJobResult(t, cmd))
-		m = acceptCustomizationFixture(t, m, cmd)
+		m.finishCustomization(t, cmd)
 		want := m.tr("feedback.refresh_failed", m.tr("profile_editor.saved"))
 		if !m.snapshotStale || b.writes != 1 || m.failure != want || !strings.Contains(ansi.Strip(m.View().Content), "log-level: info") {
 			t.Fatalf("global=%t: nested editor lost receipt or saved YAML, stale=%t writes=%d failure=%q", global, m.snapshotStale, b.writes, m.failure)
@@ -136,18 +135,18 @@ func TestCustomizationReloadFailureDiscardsSupersededDraft(t *testing.T) {
 	m, b := openOverrideEditFixture(t, false, old)
 	m = replaceInlineProfileText(m, "log-level: info\n")
 	b.failProfileRead = true
-	m, cmd := click(m, findTarget(t, m, profileEditorSave))
+	m, cmd := clickTarget(t, m, profileEditorSave)
 	m, cmd = update(m, profileJobResult(t, cmd))
 	m, _ = update(m, profileJobMessage(t, cmd))
 	if b.writes != 1 || m.snapshotStale || m.failure != m.tr("feedback.refresh_failed", m.tr("profile_editor.saved")) {
 		t.Fatalf("failed to distinguish a committed write and current snapshot from a failed preview read: writes=%d stale=%t failure=%q", b.writes, m.snapshotStale, m.failure)
 	}
-	if c := m.profileDialogs.customization; c.Draft.Token != "" || hasAction(m.targets, customOverrideEdit) || strings.Contains(ansi.Strip(m.View().Content), old) {
-		t.Fatalf("previous preview still actionable: token=%t edit=%t old visible=%t", c.Draft.Token != "", hasAction(m.targets, customOverrideEdit), strings.Contains(ansi.Strip(m.View().Content), old))
+	if c := m.profileDialogs.customization; c.Draft.Token != "" || hasAction(m.targets, overrides.EditID) || strings.Contains(ansi.Strip(m.View().Content), old) {
+		t.Fatalf("previous preview still actionable: token=%t edit=%t old visible=%t", c.Draft.Token != "", hasAction(m.targets, overrides.EditID), strings.Contains(ansi.Strip(m.View().Content), old))
 	}
-	m, _ = click(m, findTarget(t, m, customClose))
+	m, _ = clickTarget(t, m, overrides.CloseID)
 	b.failProfileRead = false
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+	m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 	if b.writes != 1 || string(m.profileDialogs.customization.Draft.ProfileOverride) != "log-level: info\n" {
 		t.Fatal("reopening the preview must read the committed YAML without resubmitting it")
 	}
@@ -158,12 +157,11 @@ func TestGlobalOverrideReturnDropsStaleParentAfterReadFailure(t *testing.T) {
 	b.saved.GlobalOverride = []byte("ipv6: true")
 	b.saved.HasGlobalOverride = true
 	m = openGlobalOverrideThroughProfileForTest(t, m)
-	m, cmd := click(m, findTarget(t, m, customOverrideToggle))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.ToggleID)
 	b.failProfileRead = true
-	m, cmd = click(m, findTarget(t, m, customBack))
+	m, cmd := clickTarget(t, m, overrides.BackID)
 	m, _ = update(m, profileJobMessage(t, cmd))
-	if b.overrideWrites != 1 || m.failure == "" || m.profileDialogs.customization.Draft.Token != "" || hasAction(m.targets, customDocument) || hasAction(m.targets, overrides.RowID(workspaceRulesItem)) {
+	if b.overrideWrites != 1 || m.failure == "" || m.profileDialogs.customization.Draft.Token != "" || hasAction(m.targets, overrides.DocumentID) || hasAction(m.targets, overrides.RowID(overrides.RulesItem)) {
 		t.Fatalf("unreadable parent still exposed superseded preview, writes=%d failure=%q", b.overrideWrites, m.failure)
 	}
 }

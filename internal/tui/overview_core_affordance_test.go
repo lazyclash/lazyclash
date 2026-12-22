@@ -99,7 +99,7 @@ func TestNarrowCoreActionStaysWholeAndSeparateFromStatus(t *testing.T) {
 		t.Fatal("clicking the last painted cell missed the button")
 	}
 	next, _ := update(m, special(tea.KeyTab))
-	back, _ := update(next, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	back, _ := update(next, shiftTab())
 	if next.focus == "core.toggle" || back.focus != "core.toggle" {
 		t.Fatalf("service button should occupy one Tab stop, got %q then %q", next.focus, back.focus)
 	}

@@ -11,7 +11,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
@@ -71,11 +70,9 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					m.wizard.FailedStage = "extract"
 					return m.renderWizard("")
 				}},
-				{"inline-install", "setup.done", "setup.retry", func(m *Model) (string, []layout.Region) {
-					m.focus = "setup.retry"
-					d := inlineInstallDocument{model: m, width: 120}
-					d.buttons(modal.Action{ID: "done", Label: m.tr("wizard.overview")}, modal.Action{ID: "retry", Label: m.tr("wizard.retry")})
-					return strings.Join(d.Lines, "\n"), d.Targets
+				{"inline-install", "setup.back", "setup.install", func(m *Model) (string, []layout.Region) {
+					m.focus, m.wizard.Step = "setup.install", core.Confirm
+					return m.inlineInstallBody(120)
 				}},
 				{"notification", "notification.details.1", "notification.close.1", func(m *Model) (string, []layout.Region) {
 					item := notice.Item{ID: 1, Kind: "done", Message: "Saved", Details: "Saved to the local profile library."}

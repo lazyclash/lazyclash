@@ -23,7 +23,7 @@ func TestBusyLogsEndResumesDisplayWithoutReplacingTheSession(t *testing.T) {
 	m.newJob("action")
 	defer m.cancel()
 	m, _ = update(m, special(tea.KeyEnd))
-	if !m.busy || m.logs.Paused() || !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.statusCancel != nil {
+	if !m.busy || m.logs.Reading().Paused || !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.statusCancel != nil {
 		t.Fatal("busy End replaced the session or failed to resume display independently")
 	}
 	m, _ = update(m, resultMsg{id: m.id, snapshot: b.snapshot, hasSnapshot: true})
@@ -51,7 +51,7 @@ func TestBusyLogResultsKeepCollectionWithoutRacingTheForegroundSnapshot(t *testi
 		t.Fatal("a background disconnect started a snapshot read during a foreground operation")
 	}
 	m, _ = update(m, runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{logSessionEvent("collecting during the operation")}})
-	if m.logs.RetainedCount() != 1 || !m.runtime.active || m.statusCancel != nil || !m.busy {
+	if m.logs.Reading().Retained != 1 || !m.runtime.active || m.statusCancel != nil || !m.busy {
 		t.Fatal("a background event interrupted capture or raced the foreground snapshot")
 	}
 }

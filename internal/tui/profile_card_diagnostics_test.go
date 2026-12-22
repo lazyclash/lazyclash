@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 type profileDiagnosticsFixtureBackend struct {
@@ -74,10 +75,10 @@ func TestProfileCardDiagnosticsLinkOpensSameWorkspaceWithoutApplying(t *testing.
 			} else {
 				m, cmd = click(m, link)
 			}
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			c := &m.profileDialogs.customization
 			if m.form != customizationForm || c.id != id || c.PreviewTab != "diagnostics" ||
-				!c.AggregatePreview(m.customizationWide()) || !hasAction(m.targets, customizationPreviewPrefix+"diagnostics") ||
+				!c.AggregatePreview(m.customizationWide()) || !hasAction(m.targets, overrides.PreviewPrefix+"diagnostics") ||
 				b.applications != 0 || m.snapshot.Applied != b.snapshot.Applied {
 				t.Fatal("the card link did not open the ordinary diagnostics tab for its own subscription")
 			}
@@ -88,7 +89,7 @@ func TestProfileCardDiagnosticsLinkOpensSameWorkspaceWithoutApplying(t *testing.
 			if !strings.Contains(ansi.Strip(m.View().Content), want) {
 				t.Fatalf("view does not show the current diagnostic or empty state: %s", m.View().Content)
 			}
-			m, _ = click(m, findTarget(t, m, customClose))
+			m, _ = clickTarget(t, m, overrides.CloseID)
 			if m.form != "" || m.focus != "profile.0" || m.scroll != 0 {
 				t.Fatal("closing diagnostics did not return to the originating card")
 			}
@@ -138,19 +139,17 @@ func TestProfileCardDiagnosticReturnRestoresScrollAndStableCard(t *testing.T) {
 		t.Fatal("test must scroll away from the top of a real card list")
 	}
 	linkID := profiles.DiagnosticsPrefix + diagnosed
-	m, cmd := click(m, findTarget(t, m, linkID))
-	m = acceptCustomizationFixture(t, m, cmd)
-	m, _ = click(m, findTarget(t, m, customClose))
+	m.clickCustomization(t, linkID)
+	m, _ = clickTarget(t, m, overrides.CloseID)
 	if m.scroll != initialScroll || m.focus != "profile.8" {
 		t.Fatalf("normal return lost the initiating card or scroll: %s at %d (was %d)", m.focus, m.scroll, initialScroll)
 	}
 
-	m, cmd = click(m, findTarget(t, m, linkID))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, linkID)
 	b.snapshot.Profiles[8], b.snapshot.Profiles[10] = b.snapshot.Profiles[10], b.snapshot.Profiles[8]
 	m.adoptSnapshot(b.snapshot)
 	m.layout()
-	m, _ = click(m, findTarget(t, m, customClose))
+	m, _ = clickTarget(t, m, overrides.CloseID)
 	if m.focus != "profile.10" || !hasAction(m.targets, linkID) || b.applications != 0 {
 		t.Fatal("return after reordering did not find the initiating profile by stable ID")
 	}

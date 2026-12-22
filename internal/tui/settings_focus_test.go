@@ -25,7 +25,7 @@ func TestSettingsTabBetweenHeaderAndFirstControl(t *testing.T) {
 				if m.total > dashboardGeometry(m.dashboardOptions()).Height && m.scroll == 0 {
 					t.Fatal("page scrolling should remain available from a control")
 				}
-				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+				m, _ = update(m, shiftTab())
 				if size[0] < 84 {
 					if m.focus != settingsSectionsID {
 						t.Fatalf("Shift+Tab should reach the section menu, got %q", m.focus)
@@ -40,8 +40,7 @@ func TestSettingsTabBetweenHeaderAndFirstControl(t *testing.T) {
 				if !m.menu.IsOpen() {
 					t.Fatal("Enter on the header did not open the section menu")
 				}
-				m, _ = update(m, special(tea.KeyEscape))
-				m, _ = update(m, special(tea.KeyTab))
+				m, _ = update(m, special(tea.KeyEscape), special(tea.KeyTab))
 				if m.focus != "settings.language" || !m.targetVisible(m.focus) {
 					t.Fatalf("Tab should return to the visible language setting, got %q", m.focus)
 				}
@@ -63,16 +62,12 @@ func TestSettingsUnavailableControlsKeepScrollableBody(t *testing.T) {
 	if m.focus == settingsSectionsID {
 		m, _ = update(m, special(tea.KeyTab))
 	}
-	if m.focus != "content" {
-		t.Fatalf("no scroll stop without settings controls: %s", m.focus)
-	}
+	assertFocus(t, m, "content")
 	m, _ = update(m, special(tea.KeyPgDown))
 	if m.scroll == 0 {
 		t.Fatal("empty settings controls prevented scrolling")
 	}
 	m.busy, m.keyHints.pending = false, false
 	m.layout()
-	if m.focus != "settings.language" {
-		t.Fatalf("body stop outlived the empty state: %s", m.focus)
-	}
+	assertFocus(t, m, "settings.language")
 }

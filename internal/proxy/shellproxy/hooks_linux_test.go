@@ -3,6 +3,8 @@
 package shellproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"os"
 	"os/exec"
@@ -31,13 +33,9 @@ func TestShellPTYDriver(t *testing.T) {
 		t.Skip("PTY subprocess helper")
 	}
 	m, err := New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	status, err := m.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	port, _ := strconv.Atoi(os.Getenv("LAZYCLASH_SHELL_PTY_PORT"))
 	if port == 0 {
 		port = 17891
@@ -57,9 +55,7 @@ func TestShellPTYDriver(t *testing.T) {
 	default:
 		t.Fatalf("unknown PTY helper action %q", action)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 }
 func TestShellIntegrationPTY(t *testing.T) {
 	binary := os.Getenv("LAZYCLASH_TEST_SHELL_BINARY")
@@ -71,9 +67,7 @@ func TestShellIntegrationPTY(t *testing.T) {
 		t.Skip("python3 unavailable")
 	}
 	helper, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	command := exec.Command(python, "../../../scripts/shell-integration-pty.py", "--binary", binary, "--helper", helper)
 	command.Env = append(os.Environ(), "LAZYCLASH_SHELL_PTY_DRIVER=1")
 	if output, err := command.CombinedOutput(); err != nil {

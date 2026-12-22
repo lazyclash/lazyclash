@@ -235,7 +235,7 @@ func (m *Model) clientUpdateMouse(event tea.MouseMsg) tea.Cmd {
 		}
 	case tea.MouseClickMsg, tea.MouseMotionMsg:
 		for _, hit := range m.targets {
-			if pos.X >= hit.X && pos.X < hit.X+hit.W && pos.Y >= hit.Y && pos.Y < hit.Y+hit.H {
+			if hit.Contains(pos.X, pos.Y) {
 				m.hover = hit.ID
 				if _, click := event.(tea.MouseClickMsg); click && pos.Button == tea.MouseLeft {
 					m.dialogPointer = widget.PointerFocus(hit.ID)

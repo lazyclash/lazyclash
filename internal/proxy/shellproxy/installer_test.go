@@ -11,14 +11,13 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func installerManager(t *testing.T) *Manager {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Setenv("ZDOTDIR", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	return &Manager{HomeDir: home, ConfigDir: filepath.Join(home, ".config", "lazyclash", "shell"), StateDir: filepath.Join(home, ".cache", "lazyclash", "shell")}
@@ -26,20 +25,14 @@ func installerManager(t *testing.T) *Manager {
 
 func writeStartup(t *testing.T, path, value string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(value), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+	testutil.NoError(t, os.WriteFile(path, []byte(value), 0600))
 }
 
 func startupValue(t *testing.T, path string) string {
 	t.Helper()
 	value, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return string(value)
 }
 
@@ -50,9 +43,7 @@ func TestInstallBashUsesActualLoginPriority(t *testing.T) {
 			for _, file := range files {
 				writeStartup(t, filepath.Join(m.HomeDir, file), "# user "+file+"\n")
 			}
-			if err := m.Install("bash"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.Install("bash"))
 			selected := ".bash_profile"
 			if len(files) > 0 {
 				selected = files[0]
@@ -89,9 +80,7 @@ func TestInstallationDetectsShadowedStartupFile(t *testing.T) {
 				next = filepath.Join(m.HomeDir, "custom", ".zshrc")
 			}
 			writeStartup(t, old, "# original\n")
-			if err := m.Install(shell); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.Install(shell))
 			installed := startupValue(t, old)
 			writeStartup(t, next, "# new login\n")
 			if shell == "zsh" {
@@ -103,9 +92,7 @@ func TestInstallationDetectsShadowedStartupFile(t *testing.T) {
 			if err := m.Install(shell); err == nil || startupValue(t, old) != installed || startupValue(t, next) != "# new login\n" {
 				t.Fatal("moved a startup reference without approval")
 			}
-			if err := m.removeInstallation(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.removeInstallation())
 			if startupValue(t, old) != "# original\n" || startupValue(t, next) != "# new login\n" {
 				t.Fatal("uninstall must remove only the previously installed reference")
 			}
@@ -118,23 +105,15 @@ func TestInstallIdempotentPreservesConfigAndPermissions(t *testing.T) {
 		t.Run(shell, func(t *testing.T) {
 			m := installerManager(t)
 			paths, err := m.startupPaths(shell)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			const original = "# custom configuration without final newline"
 			for _, path := range paths {
 				writeStartup(t, path, original)
-				if err := os.Chmod(path, 0640); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Chmod(path, 0640))
 			}
-			if err := m.Install(shell); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.Install(shell))
 			first := startupValue(t, paths[0])
-			if err := m.Install(shell); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.Install(shell))
 			if got := startupValue(t, paths[0]); got != first || strings.Count(got, "# >>> lazyclash") != 1 || !strings.HasPrefix(got, original) {
 				t.Fatalf("repeat installation changed user configuration: %q", got)
 			}
@@ -175,35 +154,25 @@ func TestInstallIdempotentPreservesConfigAndPermissions(t *testing.T) {
 func TestUpdateOutdatedHookPreservesReferencesAndSessionIntent(t *testing.T) {
 	owner := testOwner(100)
 	m := stateManager(t, owner)
-	if err := m.InstallCurrent(); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Set(true, Endpoint{Host: "127.0.0.1", Port: 17891}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.InstallCurrent())
+	testutil.NoError(t, m.Set(true, Endpoint{Host: "127.0.0.1", Port: 17891}))
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	beforeRC := startupValue(t, rc) + "# user's later change\n"
 	writeStartup(t, rc, beforeRC)
 
 	receipt, _, err := m.readInstallReceipt("bash")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	expected := startupValue(t, receipt.Script)
 	_, old, _ := strings.Cut(expected, "\n")
 	old = strings.ReplaceAll(old, "__shell _attach", "shell _attach")
 	writeStartup(t, receipt.Script, old)
 	receipt.ScriptHash = installerHash([]byte(old))
-	if err := jsonFile(m.installReceiptPath("bash"), receipt); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, jsonFile(m.installReceiptPath("bash"), receipt))
 	s, err := m.Current()
 	if err != nil || s.State != "outdated" || s.ActivationCommand != "" {
 		t.Fatalf("outdated hook status: %+v, %v", s, err)
 	}
-	if err := m.UpdateCurrent(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.UpdateCurrent())
 	if startupValue(t, rc) != beforeRC || startupValue(t, receipt.Script) != expected {
 		t.Fatal("update should replace only the receipt-owned hook")
 	}
@@ -215,9 +184,7 @@ func TestUpdateOutdatedHookPreservesReferencesAndSessionIntent(t *testing.T) {
 
 func TestUpdateAfterHookRemovalDoesNotReinstall(t *testing.T) {
 	m := stateManager(t, testOwner(100))
-	if err := m.UpdateCurrent(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.UpdateCurrent())
 	if _, err := os.Stat(m.IntegrationPath("bash")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("update unexpectedly installed a hook: %v", err)
 	}
@@ -228,24 +195,18 @@ func TestRepairMissingBashReferencePreservesUserFiles(t *testing.T) {
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	profile := filepath.Join(m.HomeDir, ".profile")
 	writeStartup(t, profile, "# login\n")
-	if err := m.InstallCurrent(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.InstallCurrent())
 	originalScript := startupValue(t, m.IntegrationPath("bash"))
 	originalProfile := startupValue(t, profile)
 	const userRC = "export MY_OPTION=yes" // no final newline
 	writeStartup(t, rc, userRC)
-	if err := os.Chmod(rc, 0640); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(rc, 0640))
 	status, err := m.Current()
 	if err != nil || status.State != "incomplete" || status.ActivationCommand != "" {
 		t.Fatalf("expected a repairable installation, got %+v, %v", status, err)
 	}
 	for range 2 {
-		if err := m.InstallCurrent(); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, m.InstallCurrent())
 	}
 	if got := startupValue(t, rc); got != userRC+"\n"+m.integrationReference("bash") {
 		t.Fatalf("unexpected repaired rc: %q", got)
@@ -253,9 +214,7 @@ func TestRepairMissingBashReferencePreservesUserFiles(t *testing.T) {
 	if startupValue(t, profile) != originalProfile || startupValue(t, m.IntegrationPath("bash")) != originalScript {
 		t.Fatal("repair changed an intact file")
 	}
-	if err := m.removeInstallation(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.removeInstallation())
 	if got := startupValue(t, rc); got != userRC {
 		t.Fatalf("uninstall did not restore user's exact contents: %q", got)
 	}
@@ -269,9 +228,7 @@ func TestRepairPreservesConflictingStartupFilesAndScripts(t *testing.T) {
 	for _, issue := range []string{"partial reference", "duplicate reference", "unmarked source", "edited script"} {
 		t.Run(issue, func(t *testing.T) {
 			m := stateManager(t, testOwner(100))
-			if err := m.InstallCurrent(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.InstallCurrent())
 			rc := filepath.Join(m.HomeDir, ".bashrc")
 			script := m.IntegrationPath("bash")
 			path := rc
@@ -303,21 +260,15 @@ func TestRepairPreservesConflictingStartupFilesAndScripts(t *testing.T) {
 
 func TestRepairRecreatesMissingHookAndNeverShadowsBashLoginProfile(t *testing.T) {
 	m := stateManager(t, testOwner(100))
-	if err := m.InstallCurrent(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.InstallCurrent())
 	hook := m.IntegrationPath("bash")
 	expected := startupValue(t, hook)
-	if err := os.Remove(hook); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(hook))
 	if err := m.InstallCurrent(); err != nil || startupValue(t, hook) != expected {
 		t.Fatalf("failed to restore the missing hook: %v", err)
 	}
 	oldLogin := filepath.Join(m.HomeDir, ".bash_profile")
-	if err := os.Remove(oldLogin); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(oldLogin))
 	writeStartup(t, filepath.Join(m.HomeDir, ".profile"), "# new login configuration\n")
 	if err := m.InstallCurrent(); err == nil {
 		t.Fatal("repair accepted a stale Bash login path")
@@ -331,9 +282,7 @@ func TestInstallZshRespectsZDOTDIR(t *testing.T) {
 	m := installerManager(t)
 	dot := filepath.Join(m.HomeDir, "custom-zsh")
 	t.Setenv("ZDOTDIR", dot)
-	if err := m.Install("zsh"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.Install("zsh"))
 	if !strings.Contains(startupValue(t, filepath.Join(dot, ".zshrc")), "source ") {
 		t.Fatal("custom ZDOTDIR not initialized")
 	}
@@ -353,28 +302,18 @@ func TestInstallRejectsUnsafeOrUnmanagedFiles(t *testing.T) {
 				target := filepath.Join(m.HomeDir, "realrc")
 				writeStartup(t, target, "# target\n")
 				os.Remove(rc)
-				if err := os.Symlink(target, rc); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Symlink(target, rc))
 			case "writable-rc":
-				if err := os.Chmod(rc, 0666); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Chmod(rc, 0666))
 			case "unmanaged-marker":
 				writeStartup(t, rc, "# >>> lazyclash Shell Integration (bash) >>>\n# unknown\n")
 			case "unmanaged-script":
 				writeStartup(t, m.IntegrationPath("bash"), "# unknown\n")
 			case "symlink-config":
 				target := filepath.Join(m.HomeDir, "actual-shell")
-				if err := os.MkdirAll(filepath.Dir(m.ConfigDir), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(target, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(target, m.ConfigDir); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.MkdirAll(filepath.Dir(m.ConfigDir), 0700))
+				testutil.NoError(t, os.Mkdir(target, 0700))
+				testutil.NoError(t, os.Symlink(target, m.ConfigDir))
 			}
 			before := startupValue(t, rc)
 			if err := m.Install("bash"); err == nil {
@@ -393,27 +332,17 @@ func TestInstallRejectsUnsafeOrUnmanagedFiles(t *testing.T) {
 func TestInstallRecoveryCompletesInterruptedExactEdits(t *testing.T) {
 	m := installerManager(t)
 	writeStartup(t, filepath.Join(m.HomeDir, ".bashrc"), "# original\n")
-	if err := m.prepareInstallDirs(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.prepareInstallDirs())
 	journal, err := m.planInstall("bash", "/bin/lazyclash")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, _ := json.Marshal(journal)
-	if err := store.Replace(m.installJournalPath("bash"), raw, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(m.installJournalPath("bash"), raw, nil, 0600))
 	change := journal.Changes[0]
-	if err := store.Replace(change.Path, change.After, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(change.Path, change.After, nil, 0600))
 	if ok, err := m.Installation("bash"); ok || err == nil {
 		t.Fatal("unfinished installation was reported as complete")
 	}
-	if err := m.Install("bash"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.Install("bash"))
 	if ok, err := m.Installation("bash"); !ok || err != nil {
 		t.Fatalf("recovered installation not verified: %t %v", ok, err)
 	}
@@ -426,17 +355,11 @@ func TestInstallRecoveryPreservesConcurrentUserEdits(t *testing.T) {
 	m := installerManager(t)
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	writeStartup(t, rc, "# original\n")
-	if err := m.prepareInstallDirs(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.prepareInstallDirs())
 	journal, err := m.planInstall("bash", "/bin/lazyclash")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, _ := json.Marshal(journal)
-	if err := store.Replace(m.installJournalPath("bash"), raw, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(m.installJournalPath("bash"), raw, nil, 0600))
 	const edited = "# user edited after interrupted installation\n"
 	writeStartup(t, rc, edited)
 	if err := m.Install("bash"); err == nil {
@@ -454,20 +377,12 @@ func TestInstallRecoveryPreservesConcurrentPermissionEdits(t *testing.T) {
 	m := installerManager(t)
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	writeStartup(t, rc, "# original\n")
-	if err := m.prepareInstallDirs(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.prepareInstallDirs())
 	journal, err := m.planInstall("bash", "/bin/lazyclash")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, _ := json.Marshal(journal)
-	if err := store.Replace(m.installJournalPath("bash"), raw, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(rc, 0640); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(m.installJournalPath("bash"), raw, nil, 0600))
+	testutil.NoError(t, os.Chmod(rc, 0640))
 	if err := m.Install("bash"); err == nil {
 		t.Fatal("concurrent chmod was overwritten")
 	}
@@ -481,16 +396,12 @@ func TestInstallMetadataRequiresPrivateFiles(t *testing.T) {
 	for _, target := range []string{"receipt", "script"} {
 		t.Run(target, func(t *testing.T) {
 			m := installerManager(t)
-			if err := m.Install("bash"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.Install("bash"))
 			path := m.installReceiptPath("bash")
 			if target == "script" {
 				path = m.IntegrationPath("bash")
 			}
-			if err := os.Chmod(path, 0644); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Chmod(path, 0644))
 			if ok, err := m.Installation("bash"); ok || err == nil {
 				t.Fatal("non-private metadata accepted")
 			}
@@ -503,31 +414,21 @@ func TestInstallLargeStartupRecovery(t *testing.T) {
 	rc := filepath.Join(m.HomeDir, ".zshrc")
 	original := strings.Repeat("# note\n", 960000)
 	writeStartup(t, rc, original)
-	if err := m.prepareInstallDirs(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.prepareInstallDirs())
 	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	journal, err := m.planInstall("zsh", executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, err := json.Marshal(journal)
 	if err != nil || len(raw) <= store.MaxReadSize || len(raw) > maxInstallMetadata {
 		t.Fatalf("expected journal larger than ordinary managed files, size=%d, err=%v", len(raw), err)
 	}
 	path := m.installJournalPath("zsh")
-	if err := os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, raw, 0600))
 	if _, err := store.Read(path); !errors.Is(err, store.ErrFileSize) {
 		t.Fatalf("ordinary managed-file limit changed: %v", err)
 	}
-	if err := m.Install("zsh"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.Install("zsh"))
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("completed journal retained: %v", err)
 	}
@@ -550,9 +451,7 @@ func TestInstallRejectsOversizedChangesBeforePublication(t *testing.T) {
 			for _, file := range tc.files {
 				path := filepath.Join(m.HomeDir, file)
 				writeStartup(t, path, "# user settings\n")
-				if err := os.Truncate(path, tc.size); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Truncate(path, tc.size))
 			}
 			if err := m.Install(tc.shell); !errors.Is(err, store.ErrFileSize) {
 				t.Fatalf("expected size error: %v", err)
@@ -576,20 +475,14 @@ func TestUninstallPreservesUserEditsAndLiveState(t *testing.T) {
 		t.Run(shell, func(t *testing.T) {
 			m := installerManager(t)
 			paths, err := m.startupPaths(shell)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			const original = "# original no final newline"
 			writeStartup(t, paths[0], original)
-			if err := m.Install(shell); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.Install(shell))
 			writeStartup(t, paths[0], startupValue(t, paths[0])+"# added after install\n")
 			live := filepath.Join(m.StateDir, "sessions", "other-terminal", "request")
 			writeStartup(t, live, "1 99 1 127.0.0.1 7890 0\n")
-			if err := m.removeInstallation(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.removeInstallation())
 			if got := startupValue(t, paths[0]); got != original+"# added after install\n" {
 				// Removing precisely the appended block retains all user bytes.
 				t.Fatalf("uninstall changed user bytes: %q", got)
@@ -614,9 +507,7 @@ func TestUninstallPreservesUserEditsAndLiveState(t *testing.T) {
 
 func TestUninstallRejectsModifiedOwnedReference(t *testing.T) {
 	m := installerManager(t)
-	if err := m.Install("bash"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.Install("bash"))
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	edited := strings.Replace(startupValue(t, rc), "# >>> lazyclash", "# user changed lazyclash", 1)
 	writeStartup(t, rc, edited)
@@ -633,28 +524,16 @@ func TestUninstallRecoveryCompletesInterruptedOwnedEdits(t *testing.T) {
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	const original = "# user configuration\n"
 	writeStartup(t, rc, original)
-	if err := m.Install("bash"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.Install("bash"))
 	receipt, _, err := m.readInstallReceipt("bash")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	journal, err := m.planUninstall(receipt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, _ := json.Marshal(journal)
-	if err := store.Replace(m.installJournalPath("bash"), raw, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(m.installJournalPath("bash"), raw, nil, 0600))
 	first := journal.Changes[0]
-	if err := store.Replace(first.Path, first.After, first.Before, os.FileMode(first.Mode)); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.removeInstallation(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(first.Path, first.After, first.Before, os.FileMode(first.Mode)))
+	testutil.NoError(t, m.removeInstallation())
 	if got := startupValue(t, rc); got != original {
 		t.Fatalf("recovered uninstall lost configuration: %q", got)
 	}
@@ -701,12 +580,8 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 	m.attachCaller = func(string, int) (Identity, error) { return owner, nil }
 	m.alive = func(Identity) bool { return true }
 	clearSessionMarker(t)
-	if err := m.Install("bash"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Set(true, Endpoint{Namespace: "test-instance", Host: "127.0.0.1", Port: 7890}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.Install("bash"))
+	testutil.NoError(t, m.Set(true, Endpoint{Namespace: "test-instance", Host: "127.0.0.1", Port: 7890}))
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	before := startupValue(t, rc)
 	if err := m.removeInstallation(); !errors.Is(err, ErrUninstallPending) {
@@ -719,17 +594,11 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 		t.Fatalf("pending terminal cannot source installation: %t %v", ok, err)
 	}
 	attachment, err := m.Attach("bash", owner.PID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	request, err := m.readRequest(attachment.SessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	ackState(t, m, attachment.SessionID, request, false)
-	if err := m.FinalizeAttach(attachment.SessionID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.FinalizeAttach(attachment.SessionID))
 	if err := m.removeInstallation(); err != nil {
 		t.Fatal("retry after foreign activation failed:", err)
 	}
@@ -753,9 +622,7 @@ func TestFishInstallUsesResolvedXDGRoots(t *testing.T) {
 	for _, custom := range []bool{false, true} {
 		t.Run(map[bool]string{false: "relative", true: "absolute"}[custom], func(t *testing.T) {
 			home, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			t.Setenv("HOME", home)
 			t.Setenv("SUDO_UID", "")
 			config, cache := filepath.Join(home, ".config"), filepath.Join(home, ".cache")
@@ -768,18 +635,14 @@ func TestFishInstallUsesResolvedXDGRoots(t *testing.T) {
 				t.Setenv("XDG_CACHE_HOME", "relative-cache")
 			}
 			m, err := New()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if m.ConfigDir != filepath.Join(config, "lazyclash", "shell") || m.StateDir != filepath.Join(cache, "lazyclash", "shell") {
 				t.Fatalf("unexpected resolved roots: %q, %q", m.ConfigDir, m.StateDir)
 			}
 			// Installation must use the constructor's resolved scope, not reload
 			// an XDG value from an inherited/since-changed environment.
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "unrelated"))
-			if err := m.Install("fish"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.Install("fish"))
 			script := m.IntegrationPath("fish")
 			startup := filepath.Join(config, "fish", "conf.d", "lazyclash.fish")
 			if !strings.Contains(startupValue(t, startup), script) {
@@ -794,22 +657,14 @@ func TestFishInstallUsesResolvedXDGRoots(t *testing.T) {
 
 func TestStablePackageEntry(t *testing.T) {
 	prefix, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	entry := filepath.Join(prefix, "bin/lazyclash")
 	image := filepath.Join(prefix, "Caskroom/lazyclash/0.1.0/lazyclash")
 	for _, path := range []string{entry, image} {
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 	}
-	if err := os.WriteFile(image, nil, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(image, entry); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(image, nil, 0755))
+	testutil.NoError(t, os.Symlink(image, entry))
 	if stableEntry(image) != entry {
 		t.Fatal("hook would follow versioned Cask path")
 	}
@@ -820,22 +675,14 @@ func TestStablePackageEntry(t *testing.T) {
 
 func TestMissingClientPathOffersHookRepair(t *testing.T) {
 	m := installerManager(t)
-	if err := m.prepareInstallDirs(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.prepareInstallDirs())
 	j, err := m.planInstall("bash", filepath.Join(m.HomeDir, "Caskroom/lazyclash/old/lazyclash"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.commitInstall(j); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, m.commitInstall(j))
 	if state, err := m.installationState("bash"); err != nil || state != "outdated" {
 		t.Fatalf("missing path: %s %v", state, err)
 	}
-	if err := m.install("bash", true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.install("bash", true))
 	if state, err := m.installationState("bash"); err != nil || state != "installed" {
 		t.Fatalf("repair: %s %v", state, err)
 	}

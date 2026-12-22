@@ -25,13 +25,11 @@ func TestAboutRestoresFocusAndDrawer(t *testing.T) {
 			t.Fatalf("%d: expected lazyClash in the logo region", width)
 		}
 		before, scroll, drawer := m.focus, m.scroll, m.sidebarOpen
-		m, _ = click(m, findTarget(t, m, "logo"))
+		m, _ = clickTarget(t, m, "logo")
 		if m.about == nil || !strings.Contains(m.View().Content, "github.com/nelvko/lazyclash") || m.clientUpdate.request != nil || m.busy {
 			t.Fatalf("%d: logo did not open local About", width)
 		}
-		m, _ = update(m, key("7"))
-		m, _ = update(m, key("s"))
-		m, _ = update(m, key("Z"))
+		m, _ = update(m, key("7"), key("s"), key("Z"))
 		if !strings.Contains(m.View().Content, "夜晚") || m.theme != prefs.ThemeDark {
 			t.Fatal("scene changed preferences")
 		}
@@ -75,7 +73,7 @@ func TestAboutFromGeneralSettings(t *testing.T) {
 			t.Fatalf("%d: lost settings position on return", width)
 		}
 		m, _ = update(m, special(tea.KeyUp))
-		m, _ = click(m, findTarget(t, m, settings.AboutID))
+		m, _ = clickTarget(t, m, settings.AboutID)
 		if m.about == nil || m.clientUpdate.request != nil {
 			t.Fatalf("%d: click should open About without checking for updates", width)
 		}

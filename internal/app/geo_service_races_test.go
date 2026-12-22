@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestGeoStartDuringSupervisorRetryDoesNotDrainSupervisor(t *testing.T) {
@@ -25,9 +26,7 @@ func TestGeoStartDuringSupervisorRetryDoesNotDrainSupervisor(t *testing.T) {
 				return os.WriteFile(filepath.Join(dir, "GeoSite.dat"), geotest.GeoSite(), 0600)
 			}
 			_, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			marker := filepath.Join(a.Home, "runtime-state.json")
 			intent, readErr := os.ReadFile(marker)
 			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -56,9 +55,7 @@ func TestStoppedGeoFencePreservesAnExternalStart(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			a, svc := installedApp(t)
 			_, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, _, live := a.paths()
 			db := filepath.Join(live, "GeoSite.dat")
 			write(t, db, []byte("original stale file"))
@@ -68,9 +65,7 @@ func TestStoppedGeoFencePreservesAnExternalStart(t *testing.T) {
 			arrived := false
 			a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
 				target, err := os.Readlink(current)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if target == geoBarrier(old) && !arrived {
 					// The last pre-journal inspection was inactive. Another starter
 					// got through immediately before the -f fence and updated its DB.

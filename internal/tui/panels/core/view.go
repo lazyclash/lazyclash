@@ -64,9 +64,9 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 		if p.RunningVersion != "" {
 			d.Pair(d.Locale.T("wizard.running_current"), p.RunningVersion)
 		}
-		d.Pair(d.Locale.T("wizard.operation"), OperationLabel(d.Locale, p.Operation))
+		d.Pair(d.Locale.T("wizard.operation"), operationLabel(d.Locale, p.Operation))
 		if p.DiskKnown {
-			d.Pair(d.Locale.T("wizard.disk_space"), ByteSize(d.Locale, int64(p.FreeBytes)))
+			d.Pair(d.Locale.T("wizard.disk_space"), byteSize(d.Locale, int64(p.FreeBytes)))
 		} else {
 			d.Pair(d.Locale.T("wizard.disk_space"), d.Locale.T("wizard.disk_unknown"))
 		}
@@ -117,14 +117,14 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 			d.Pair(d.Locale.T("wizard.asset"), w.Plan.Release.Asset)
 		}
 		if w.Progress.Stage == "download" || w.Progress.Stage == "geodata" {
-			summary := ByteSize(d.Locale, w.Progress.Downloaded)
+			summary := byteSize(d.Locale, w.Progress.Downloaded)
 			if w.Progress.Total > 0 {
-				summary += " / " + ByteSize(d.Locale, w.Progress.Total) + fmt.Sprintf("  %.1f%%", min(100, float64(w.Progress.Downloaded)*100/float64(w.Progress.Total)))
+				summary += " / " + byteSize(d.Locale, w.Progress.Total) + fmt.Sprintf("  %.1f%%", min(100, float64(w.Progress.Downloaded)*100/float64(w.Progress.Total)))
 			} else {
 				summary += d.Locale.T("wizard.total_unknown")
 			}
 			d.Line(summary)
-			d.Pair(d.Locale.T("wizard.speed"), ByteSize(d.Locale, int64(w.Progress.BytesPerSecond))+"/s")
+			d.Pair(d.Locale.T("wizard.speed"), byteSize(d.Locale, int64(w.Progress.BytesPerSecond))+"/s")
 			if w.Progress.Total > 0 {
 				bar := v.Bar
 				bar.EmptyColor = theme.Border
@@ -177,7 +177,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 		}
 		d.Pair(d.Locale.T("wizard.installed_version"), w.Result.InstalledVersion)
 		d.Pair(d.Locale.T("wizard.install_path"), w.Result.ActualPath)
-		d.Pair(d.Locale.T("wizard.operation"), OperationLabel(d.Locale, w.Result.Operation))
+		d.Pair(d.Locale.T("wizard.operation"), operationLabel(d.Locale, w.Result.Operation))
 		if w.Result.RunningVersion != "" {
 			d.Pair(d.Locale.T("wizard.running_current"), w.Result.RunningVersion)
 			if w.Result.RestartRequired {
@@ -213,7 +213,7 @@ func (v View) source(d modal.Document, title string) (modal.Document, []modal.Ac
 		d.Line(theme.Render(layout.Clean(d.Locale.Error(err)), theme.Warning, theme.ModalBackground, false))
 		d.Blank()
 	}
-	fields := v.Form.Render(layout.Block{})
+	fields := v.Form.render(layout.Block{})
 	for _, hit := range fields.Targets {
 		hit.Y += len(d.Lines)
 		d.Targets = append(d.Targets, hit)

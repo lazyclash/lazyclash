@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,9 +56,7 @@ func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 func TestCLIHelpRestoresSavedLanguageAndSupportsExplicitOverride(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"Language":"zh-Hans"}`), 0600))
 	out, _, err := localizedInstanceCLI(t, home, "help", "core", "install")
 	if err != nil || !strings.Contains(out, "用法") || !strings.Contains(out, "下载方式") {
 		t.Fatalf("out=%s err=%v", out, err)
@@ -173,9 +172,7 @@ func TestUserSettingsSharedByBackendAndCLIHelp(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("LC_ALL", "C")
 	a, err := app.New("", "lazyclash-settings-test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if got, _ := preferredAppearance("", "lazyclash-settings-test"); got != "" {
 		t.Fatal(got)
 	}
@@ -185,12 +182,8 @@ func TestUserSettingsSharedByBackendAndCLIHelp(t *testing.T) {
 		}
 	}
 	// A stray old data file is left untouched and does not select a language.
-	if err := os.MkdirAll(a.Home, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SaveLanguagePreference(t.Context(), "zh-Hans"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(a.Home, 0700))
+	testutil.NoError(t, a.SaveLanguagePreference(t.Context(), "zh-Hans"))
 	out, _, err := localizedCLI(t, "--help")
 	if err != nil || !strings.Contains(out, "直接运行 lazyclash") {
 		t.Fatal("CLI missed saved language", err)

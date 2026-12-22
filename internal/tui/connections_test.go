@@ -41,7 +41,7 @@ func TestConnectionsSearchAcceptsNormalInputAndOpensExactMatch(t *testing.T) {
 		t.Fatal("search input triggered global navigation or quit")
 	}
 	m.connections.Search.Reset()
-	m, _ = update(m, tea.PasteMsg{Content: "SECOND"})
+	m, _ = update(m, paste("SECOND"))
 	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != "second" {
 		t.Fatal("case-insensitive ID search did not select exact connection")
 	}
@@ -99,12 +99,10 @@ func TestConnectionInspectorExplicitActivationClosesExactTargetOnce(t *testing.T
 			}
 			var cmd tea.Cmd
 			if method == "click" {
-				m, cmd = click(m, findTarget(t, m, "conn.close"))
+				m, cmd = clickTarget(t, m, "conn.close")
 			} else {
 				m, _ = update(m, special(tea.KeyTab))
-				if m.focus != "conn.close" {
-					t.Fatal("Tab did not focus the disconnect button")
-				}
+				assertFocus(t, m, "conn.close")
 				for _, input := range []string{"x", "y"} {
 					m, cmd = update(m, key(input))
 					if cmd != nil || m.busy || m.focus != "conn.close" || len(closed) != 0 {
@@ -145,11 +143,10 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	snapshot.ObservedAt = time.Now().Add(-5 * time.Second)
 	m = acceptRuntimeFixture(m, snapshot)
 	m, _ = update(m, key("x"))
-	m, cmd := click(m, findTarget(t, m, "conn.close"))
+	m, cmd := clickTarget(t, m, "conn.close")
 	queued := time.Now()
 	m, _ = update(m, actionCmd(t, cmd)())
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
 	if m.connections.Detail == nil || m.connectionActivate("conn.close") != nil || m.busy || len(closedStarts) != 1 {
 		t.Fatal("reopening the same cached row enabled a duplicate close")
 	}
@@ -168,7 +165,7 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: m.runtime.instance, ObservedAt: time.Now(), Connections: snapshot.Connections})
 	m.layout()
-	m, cmd = click(m, findTarget(t, m, "conn.close"))
+	m, cmd = clickTarget(t, m, "conn.close")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if len(closedStarts) != 2 || !closedStarts[0].Equal(closedStarts[1]) {
 		t.Fatal("a deliberate retry failed after a fresh observation confirmed the same connection remained active")
@@ -182,9 +179,8 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	if hasAction(m.targets, "conn.close") {
 		t.Fatal("an old inspector exposed the replacement lifetime’s close button")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEnter))
-	m, cmd = click(m, findTarget(t, m, "conn.close"))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
+	m, cmd = clickTarget(t, m, "conn.close")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if len(closedStarts) != 3 || !closedStarts[2].Equal(replacement.Start) {
 		t.Fatal("a fresh inspector could not explicitly close the replacement lifetime")
@@ -198,8 +194,7 @@ func TestConnectionsGoneOrReusedDuringInspectionCannotCloseAnotherLifetime(t *te
 				t.Fatal("closed an uninspected connection lifetime")
 				return nil
 			}})
-			m, _ = update(m, key("x"))
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, key("x"), special(tea.KeyTab))
 			fresh := liveRuntime()
 			fresh.Connections.Connections = []controller.Connection{fixtureConnection(id, "replacement.example.invalid", 2)}
 			m = acceptConnectionsSample(m, fresh)
@@ -228,7 +223,7 @@ func TestConnectionCloseFailurePreservesDetailsAndCanRetry(t *testing.T) {
 	m, _ = update(m, key("x"))
 	for attempt := 1; attempt <= 2; attempt++ {
 		var cmd tea.Cmd
-		m, cmd = click(m, findTarget(t, m, "conn.close"))
+		m, cmd = clickTarget(t, m, "conn.close")
 		m, _ = update(m, actionCmd(t, cmd)())
 		if m.busy || attempts != attempt {
 			t.Fatalf("explicit activation %d did not finish exactly once", attempt)
@@ -262,17 +257,14 @@ func TestConnectionsLayoutAndFocusedRowSurviveResize(t *testing.T) {
 			for i := 0; i < 25; i++ {
 				m, _ = update(m, special(tea.KeyDown))
 			}
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			if size[0] >= 20 && size[1] >= 8 && !hasAction(m.targets, "connection."+m.connections.Selected) {
 				t.Fatal("keyboard-selected row is outside the visible viewport")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			m, _ = update(m, key("x"))
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			m, _ = update(m, special(tea.KeyEscape))
 			if m.connections.Detail != nil || m.connections.Confirming || m.busy {
 				t.Fatal("Esc should dismiss details safely after resize")

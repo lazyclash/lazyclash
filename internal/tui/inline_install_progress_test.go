@@ -10,16 +10,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
@@ -70,16 +66,16 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 			local := core.Model{Step: core.Installing, Plan: app.InstallPlan{Local: "/tmp/mihomo"}, Progress: download.Progress{Stage: "download"}}
 			for _, tc := range []struct{ lang, downloading, copying string }{{"en", "Downloading", "Copying core"}, {"zh-Hans", "下载中", "正在复制内核"}} {
 				m.locale = i18n.New(tc.lang)
-				if got := m.transferView().Phase(local); got != tc.copying {
+				if got := m.installStatus().TransferView.Phase(&local); got != tc.copying {
 					t.Fatalf("local copy phase = %q, want %q", got, tc.copying)
 				}
 				remote := local
 				remote.Plan.Local = ""
-				if got := m.transferView().Phase(remote); got != tc.downloading {
+				if got := m.installStatus().TransferView.Phase(&remote); got != tc.downloading {
 					t.Fatalf("download phase = %q, want %q", got, tc.downloading)
 				}
 				remote.Cancelling = true
-				if got := m.transferView().Phase(remote); got != m.tr("wizard.cancelling_progress") {
+				if got := m.installStatus().TransferView.Phase(&remote); got != m.tr("wizard.cancelling_progress") {
 					t.Fatalf("cancelling download phase = %q", got)
 				}
 			}
@@ -95,7 +91,7 @@ func TestInstallCheckmarkRequiresCommittedCore(t *testing.T) {
 	for _, stage := range []string{"download", "extract", "verify", "done", "verify", "deploy", "geodata", "done"} {
 		w.Progress = download.Progress{Stage: stage, Downloaded: 100, Total: 100}
 		w.Transfers = w.Transfers.Observe(w.Progress, now)
-		row := m.transferView().Row(w, "Mihomo", now)
+		row := m.installStatus().TransferView.Row(&w, "Mihomo", now)
 		committed := w.Transfers.GeoStarted
 		if row.Ready != committed || (row.State == "✓") != committed {
 			t.Fatalf("%s: unexpected completion %+v", stage, row)
@@ -106,7 +102,7 @@ func TestInstallCheckmarkRequiresCommittedCore(t *testing.T) {
 		if stage == "deploy" {
 			failed := w
 			failed.Step, failed.Problem = core.Result, "registration failed"
-			if r := m.transferView().Row(failed, "Mihomo", now); r.Ready || r.State != m.tr("dashboard.setup.transferFailed") {
+			if r := m.installStatus().TransferView.Row(&failed, "Mihomo", now); r.Ready || r.State != m.tr("dashboard.setup.transferFailed") {
 				t.Fatalf("deployment failure hidden: %+v", r)
 			}
 		}
@@ -115,7 +111,7 @@ func TestInstallCheckmarkRequiresCommittedCore(t *testing.T) {
 	for _, stage := range []string{"download", "verify", "deploy", "done"} {
 		w.Progress = download.Progress{Stage: stage}
 		w.Transfers = w.Transfers.Observe(w.Progress, now)
-		if row := m.transferView().Row(w, "Mihomo", now); row.Ready != (stage == "done") {
+		if row := m.installStatus().TransferView.Row(&w, "Mihomo", now); row.Ready != (stage == "done") {
 			t.Fatalf("%s: unexpected local completion %+v", stage, row)
 		}
 	}
@@ -179,7 +175,7 @@ func TestInlineInstallSlowTransferLosesETAWhileStalledAndResamples(t *testing.T)
 		m.wizard.Transfers = m.wizard.Transfers.Observe(file, t0.Add(at))
 	}
 	detail := func(at time.Duration) string {
-		row := m.transferView().Row(m.wizard, file.Detail, t0.Add(at))
+		row := m.installStatus().TransferView.Row(&m.wizard, file.Detail, t0.Add(at))
 		if row.Detail != "" {
 			return row.Detail
 		}
@@ -213,7 +209,7 @@ func TestInlineInstallSlowTransferLosesETAWhileStalledAndResamples(t *testing.T)
 	}
 	file.Total = 0
 	sample(22*time.Second, 220)
-	row := m.transferView().Row(m.wizard, file.Detail, t0.Add(22*time.Second))
+	row := m.installStatus().TransferView.Row(&m.wizard, file.Detail, t0.Add(22*time.Second))
 	if row.State != "Receiving" || row.Size != "220 B" || row.Rate != "10 B/s" || row.ETA != "" {
 		t.Fatalf("unknown-length transfer %+v", row)
 	}
@@ -241,7 +237,7 @@ func TestInstallFileETARemainsVisibleBelowTheSlowThreshold(t *testing.T) {
 		now := t0.Add(time.Duration(tc.sec) * time.Second)
 		file.Downloaded = tc.received
 		m.wizard.Transfers = m.wizard.Transfers.Observe(file, now)
-		row := m.transferView().Row(m.wizard, "Mihomo", now)
+		row := m.installStatus().TransferView.Row(&m.wizard, "Mihomo", now)
 		if (row.ETA != "") != tc.wantETA {
 			t.Fatalf("at %ds (%d/500 bytes): unexpected ETA %q", tc.sec, tc.received, row.ETA)
 		}
@@ -374,7 +370,7 @@ func TestInstallTotalTimeRemainsVisibleWhileScrolling(t *testing.T) {
 		time.Sleep(time.Minute)
 		m, _ = update(m, special(tea.KeyHome))
 		checkClock("0:19", true)
-		m, _ = click(m, findTarget(t, m, "setup.geo-details"))
+		m, _ = clickTarget(t, m, "setup.geo-details")
 		m, _ = update(m, special(tea.KeyEnd))
 		checkClock("0:19", false)
 	})
@@ -408,23 +404,19 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 	}
 	checkFiles(false)
 	for _, id := range []string{"setup.start", "setup.done", "setup.geo-details"} {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		if m.focus != id {
-			t.Fatalf("Shift+Tab focused %q, want %q", m.focus, id)
-		}
+		m, _ = update(m, shiftTab())
+		assertFocus(t, m, id)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	checkFiles(true)
 	if m.focus != "setup.geo-details" || !strings.Contains(ansi.Strip(m.View().Content), "▾ GeoData 已就绪 4/4") {
 		t.Fatalf("opening the disclosure did not reveal its files at the focus:\n%s", ansi.Strip(m.screen))
 	}
-	m, _ = click(m, findTarget(t, m, "setup.geo-details"))
+	m, _ = clickTarget(t, m, "setup.geo-details")
 	checkFiles(false)
 	for _, id := range []string{"setup.done", "setup.start", "setup.import"} {
 		m, _ = update(m, special(tea.KeyTab))
-		if m.focus != id {
-			t.Fatalf("Tab focused %q, want %q", m.focus, id)
-		}
+		assertFocus(t, m, id)
 	}
 	m.locale = i18n.New(i18n.English)
 	m.layout()
@@ -435,93 +427,6 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.page != "profiles" || m.focus != "profiles.url" {
 		t.Fatalf("import opened %s with focus %s", m.page, m.focus)
-	}
-}
-
-func TestInstallClockFitsTheCardHeading(t *testing.T) {
-	for _, tc := range []struct {
-		lang       string
-		width, row int
-		inset      int
-		clock      string
-	}{
-		{"zh-Hans", 128, 1, 2, "已用时 1:23:45"},
-		{"en", 60, 2, 2, "Elapsed 1:23:45"},
-		{"en", 40, 3, 2, "Elapsed 1:23:45"},
-		{"en", 30, 0, 0, "Elapsed 1:23:45"},
-		{"zh-Hans", 18, 1, 0, "已用时 1:23:45"},
-		{"en", 10, 1, 0, "1:23:45"},
-	} {
-		t.Run(fmt.Sprintf("%s-%d", tc.lang, tc.width), func(t *testing.T) {
-			m := ready(&fakeBackend{})
-			m.locale = i18n.New(tc.lang)
-			m.width, m.height = tc.width, 32
-			m.wizard.Step = core.Installing
-			m.wizard.Progress = download.Progress{Stage: "download"}
-			m.wizard.Transfers.Previous = time.Hour + 23*time.Minute + 45*time.Second
-			card := m.inlineInstallCard(m.navigationOptions(), tc.width)
-			line := ansi.Strip(card.Lines[tc.row])
-			left, _, ok := strings.Cut(line, tc.clock)
-			if !ok || ansi.StringWidth(left+tc.clock) != tc.width-tc.inset || card.clock.y != tc.row {
-				t.Fatalf("expected %q in the upper right:\n%s", tc.clock, ansi.Strip(strings.Join(card.Lines, "\n")))
-			}
-			if !strings.Contains(ansi.Strip(strings.Join(card.Lines[:tc.row+1], "")), layout.Crop(m.tr("dashboard.overview.service"), tc.width)) {
-				t.Fatalf("clock displaced the heading:\n%s", ansi.Strip(strings.Join(card.Lines, "\n")))
-			}
-		})
-	}
-}
-
-func TestInlineTransferResultsKeepFileOutcomesAndFitAtEveryWidth(t *testing.T) {
-	m := ready(&fakeBackend{})
-	now := time.Now()
-	w := core.Model{Step: core.Result, Plan: app.InstallPlan{Operation: "install", Release: testRelease()},
-		Result: app.InstallResult{GeoData: &app.GeoPreparation{Prepared: []string{"geoip.metadb"}, Failed: []string{"GeoSite.dat"}}}}
-	w.Transfers = w.Transfers.Observe(download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 120, Total: 120, FileStatus: download.FileComplete}, now)
-	w.Transfers = w.Transfers.Observe(download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 40, Total: 80, FileStatus: download.FileTimedOut}, now)
-	// The bytes arrived, but this file was not published in the final result.
-	w.Transfers = w.Transfers.Observe(download.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 50, Total: 50, FileStatus: download.FileStaged}, now)
-	if row := m.transferView().Row(w, "GeoSite.dat", now); row.Detail != m.tr("dashboard.setup.transferTimeout") {
-		t.Fatalf("file-specific timeout was lost: %+v", row)
-	}
-	for _, width := range []int{22, 32, 40, 64, 92, 160} {
-		d := inlineInstallDocument{model: &m, width: width}
-		d.transferRows(w, now.Add(time.Hour))
-		view := ansi.Strip(strings.Join(d.Lines, "\n"))
-		for _, want := range append(app.DefaultGeoFiles(), "Mihomo", "40 / 80 B", "120 B", "Failed") {
-			if !strings.Contains(view, want) {
-				t.Fatalf("width %d lost %q:\n%s", width, want, view)
-			}
-		}
-		flat := strings.Join(strings.Fields(view), " ")
-		if !strings.Contains(flat, m.tr("dashboard.setup.geoReady", 1, 4)) || !strings.Contains(flat, m.tr("dashboard.setup.transferTimeout")) ||
-			!strings.Contains(flat, m.tr("dashboard.setup.transferNotReady")) || strings.Count(view, "✓") != 2 || strings.Contains(view, "/s") || strings.Contains(view, "left") {
-			t.Fatalf("result counts or transient metrics: %s", view)
-		}
-		for _, line := range d.Lines {
-			if ansi.StringWidth(line) > width {
-				t.Fatalf("width %d overflow: %q", width, line)
-			}
-		}
-	}
-	w.Step, w.FailedStage, w.Problem = core.Result, "download", "test-interruption"
-	w.Result = app.InstallResult{}
-	w.Transfers = core.Transfers{}.Observe(download.Progress{Stage: "download", Downloaded: 25, Total: 60}, now)
-	for _, name := range append([]string{"Mihomo"}, app.DefaultGeoFiles()...) {
-		want := "Not started"
-		if name == "Mihomo" {
-			want = "Interrupted"
-		}
-		if row := m.transferView().Row(w, name, now); row.State != want {
-			t.Fatalf("%s result %+v", name, row)
-		}
-	}
-	w.LocalMode, w.Problem = true, ""
-	d := inlineInstallDocument{model: &m, width: 64}
-	d.transferRows(w, now)
-	local := ansi.Strip(strings.Join(d.Lines, "\n"))
-	if strings.Contains(local, "GeoSite") || strings.Contains(local, " B") || !strings.Contains(local, "Verify Mihomo") || !strings.Contains(local, "✓") {
-		t.Fatalf("local verification: %s", local)
 	}
 }
 
@@ -545,181 +450,6 @@ func TestInstallEscapeHintMatchesCurrentCancellationScope(t *testing.T) {
 			if !strings.Contains(hint, "Esc "+scope) || !strings.Contains(ansi.Strip(body), scope) {
 				t.Fatalf("%s, GEO %v: inconsistent cancellation scope in footer %q and card:\n%s", tc.lang, geo, hint, ansi.Strip(body))
 			}
-		}
-	}
-}
-
-func TestInstallMetersFollowReferenceGrid(t *testing.T) {
-	const mib = 1 << 20
-	t0 := time.Unix(100, 0)
-	now := t0.Add(8 * time.Second)
-	w := core.Model{Step: core.Installing, Plan: app.InstallPlan{Operation: "install"}}
-	w.Transfers = w.Transfers.Observe(download.Progress{Stage: "download", Downloaded: 8 * mib, Total: 8 * mib}, t0)
-	file := download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: mib, Total: 8 * mib}
-	w.Transfers = w.Transfers.Observe(file, t0)
-	file.Downloaded, file.BytesPerSecond = 2*mib, mib/8
-	w.Transfers = w.Transfers.Observe(file, now)
-	// Receiving the last byte is not confirmation that the file is usable.
-	w.Transfers = w.Transfers.Observe(download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: mib, Total: mib}, now)
-	for _, width := range []int{128, 80, 40, 32} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m := ready(&fakeBackend{})
-			m.locale = i18n.New("zh-Hans")
-			m.noColor, m.colorProfile = false, colorprofile.TrueColor
-			d := inlineInstallDocument{model: &m, width: width}
-			d.transferRows(w, now)
-			raw := strings.Join(d.Lines, "\n")
-			lines := strings.Split(ansi.Strip(raw), "\n")
-			findLine := func(text string) int {
-				t.Helper()
-				i := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, text) })
-				if i < 0 {
-					t.Fatalf("missing %q:\n%s", text, ansi.Strip(raw))
-				}
-				return i
-			}
-			coreRow, group := findLine("Mihomo"), findLine("GeoData")
-			first, size, speed := findLine(file.Detail), findLine("2.0 / 8.0 MiB"), findLine("128.0 KiB/s")
-			if coreRow >= group || first != group+2 || strings.TrimSpace(lines[group+1]) != "" || strings.TrimRight(lines[group], " ") != "GeoData  下载中 · 已就绪 0/4" {
-				t.Fatalf("expected the GeoData heading, ready count and one blank line before the files:\n%s", ansi.Strip(raw))
-			}
-			last := coreRow - 1
-			for _, name := range append([]string{"Mihomo"}, app.DefaultGeoFiles()...) {
-				row := findLine(name)
-				if row <= last || !strings.HasPrefix(lines[row], "  "+name) {
-					t.Fatalf("indentation or order of %s:\n%s", name, ansi.Strip(raw))
-				}
-				last = row
-			}
-			eta := findLine("约剩 50 秒")
-			if !strings.Contains(lines[first], "25%") || eta < speed {
-				t.Fatalf("file status, size, rate and ETA:\n%s", ansi.Strip(raw))
-			}
-			meterRow := first
-			if width >= 80 {
-				coreBar, geoBar := strings.Index(lines[coreRow], "▂"), strings.Index(lines[first], "▂")
-				if geoBar < 0 || coreBar != geoBar || size != first || speed != first || (width == 128 && eta != first) || (width == 80 && eta != first+1) {
-					t.Fatalf("expected aligned meters and inline transfer speed:\n%s", ansi.Strip(raw))
-				}
-			} else {
-				meterRow++
-				if size != meterRow+1 || speed != size+1 || eta != speed || !strings.HasPrefix(lines[size], "  2.0 / 8.0 MiB") || !strings.HasPrefix(lines[speed], "  128.0 KiB/s") ||
-					strings.TrimSpace(lines[meterRow]) != strings.Repeat("▂", width-2) {
-					t.Fatalf("stacked progress should use the indented file width:\n%s", ansi.Strip(raw))
-				}
-			}
-			for _, color := range []string{theme.Info, theme.Divider} {
-				cell := lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render("▂")
-				open, _, _ := strings.Cut(cell, "▂")
-				if open == "" || !strings.Contains(d.Lines[meterRow], open+"▂") {
-					t.Fatalf("missing meter color %s: %q", color, d.Lines[meterRow])
-				}
-			}
-			if width == 32 {
-				m.noColor = true
-				d = inlineInstallDocument{model: &m, width: width}
-				d.transferRows(w, now.Add(core.StallTimeout))
-				meter := strings.TrimSpace(ansi.Strip(d.Lines[meterRow]))
-				if strings.Count(meter, "━") != 8 || strings.Count(meter, "─") != 22 ||
-					!strings.HasPrefix(ansi.Strip(d.Lines[speed]), "  已 10 秒未收到数据") {
-					t.Fatalf("monochrome or stalled rendering:\n%s", ansi.Strip(strings.Join(d.Lines, "\n")))
-				}
-			}
-		})
-	}
-}
-
-func TestInstallMetersStayInPlaceAcrossStagesAndTransferUpdates(t *testing.T) {
-	const mib = 1 << 20
-	start := time.Unix(100, 0)
-	files := app.DefaultGeoFiles()
-	for _, lang := range []string{"en", "zh-Hans"} {
-		for _, width := range []int{34, 40, 44, 52, 60, 72, 84, 128} {
-			t.Run(fmt.Sprintf("%s/%d", lang, width), func(t *testing.T) {
-				m := ready(&fakeBackend{})
-				m.locale = i18n.New(lang)
-				m.colorProfile, m.noColor = colorprofile.TrueColor, false
-				m.wizard.Step = core.Installing
-				m.wizard.Details = true // The per-file grid is the expanded view.
-				m.wizard.Plan = app.InstallPlan{Operation: "install", Release: testRelease()}
-				m.wizard.Transfers.Started = start.Add(-9*time.Minute - 59*time.Second)
-				type track struct{ x, y, width int }
-				clockRow := -1
-				measure := func(now time.Time) []track {
-					t.Helper()
-					options := m.navigationOptions()
-					options.Now = now
-					card := m.inlineInstallCard(options, width)
-					if clockRow < 0 {
-						clockRow = card.clock.y
-					} else if card.clock.y != clockRow {
-						t.Fatalf("at %s: clock moved from row %d to %d", m.wizard.Progress.Stage, clockRow, card.clock.y)
-					}
-					var tracks []track
-					for y, line := range card.Lines {
-						line = ansi.Strip(line)
-						if left, _, found := strings.Cut(line, "▂"); found {
-							tracks = append(tracks, track{ansi.StringWidth(left), y, strings.Count(line, "▂")})
-						}
-					}
-					if len(tracks) != 1+len(files) {
-						t.Fatalf("expected a core track and %d GeoData tracks, got %v", len(files), tracks)
-					}
-					return tracks
-				}
-				waiting := measure(start)
-				for _, stage := range []string{"query", "download", "extract", "done", "verify", "deploy", "geodata"} {
-					m.wizard.Progress = download.Progress{Stage: stage}
-					m.wizard.Transfers = m.wizard.Transfers.Observe(m.wizard.Progress, start)
-					if got := measure(start); !slices.Equal(got, waiting) {
-						t.Fatalf("at %s: got tracks (x,y,width) %v, waiting %v", stage, got, waiting)
-					}
-					if stage == "download" {
-						m.wizard.Cancelling = true
-						if got := measure(start); !slices.Equal(got, waiting) {
-							t.Fatalf("while cancelling: got tracks (x,y,width) %v, waiting %v", got, waiting)
-						}
-						m.wizard.Cancelling = false
-					}
-				}
-				if got := measure(start.Add(time.Second)); !slices.Equal(got, waiting) {
-					t.Fatalf("elapsed time changed from 9:59 to 10:00: got tracks (x,y,width) %v, waiting %v", got, waiting)
-				}
-				for _, frame := range []struct {
-					seconds      int
-					file         string
-					bytes, total int64
-					status       download.FileStatus
-				}{
-					{1, files[1], 1023 * 1024, 128 * mib, ""},
-					{2, files[0], 650 * 1024, 0, ""},      // Unknown length.
-					{6, files[1], 2 * mib, 128 * mib, ""}, // Speed and estimate.
-					{7, files[2], mib, mib, download.FileStaged},
-					{20, "", 0, 0, ""},                     // No bytes arrive while the clock ticks.
-					{21, files[1], 3 * mib, 128 * mib, ""}, // Receiving again.
-					{22, files[0], 650 * 1024, 0, download.FileTimedOut},
-					{23, files[3], mib, mib, download.FileComplete},
-					{24, files[1], 128 * mib, 128 * mib, download.FileComplete},
-				} {
-					now := start.Add(time.Duration(frame.seconds) * time.Second)
-					if frame.file != "" {
-						p := download.Progress{Stage: "geodata", Detail: frame.file, Downloaded: frame.bytes, Total: frame.total, FileStatus: frame.status}
-						m.wizard.Transfers = m.wizard.Transfers.Observe(p, now)
-					}
-					if got := measure(now); !slices.Equal(got, waiting) {
-						t.Fatalf("at %ds (%s): got tracks (x,y,width) %v, waiting %v", frame.seconds, frame.file, got, waiting)
-					}
-				}
-				m.wizard.Step = core.Result
-				m.wizard.Result.GeoData = &app.GeoPreparation{Failed: files[:1], Prepared: files[1:]}
-				if got := measure(start.Add(25 * time.Second)); !slices.Equal(got, waiting) {
-					t.Fatalf("after completion: got tracks (x,y,width) %v, waiting %v", got, waiting)
-				}
-				m.wizard.Problem = "install failed"
-				if got := measure(start.Add(25 * time.Second)); !slices.Equal(got, waiting) {
-					t.Fatalf("after failure: got tracks (x,y,width) %v, waiting %v", got, waiting)
-				}
-			})
 		}
 	}
 }

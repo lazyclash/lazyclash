@@ -28,9 +28,7 @@ func TestStartPageEntersSelectedPage(t *testing.T) {
 			// The configured destination should have the same focus as a normal visit.
 			focus := m.focus
 			m, _ = update(m, key(strconv.Itoa(i+1)))
-			if m.focus != focus {
-				t.Fatalf("startup focus=%s, navigation focus=%s", focus, m.focus)
-			}
+			assertFocus(t, m, focus)
 		})
 	}
 }

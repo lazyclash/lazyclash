@@ -87,13 +87,7 @@ func (a *App) inspectRuntimeLocked(ctx context.Context) (RuntimeSnapshot, contro
 		s.Diagnostic = err
 		return s, controller.Client{}, runtimeIdentity{}, nil
 	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		s.State, s.Error = "unavailable", err.Error()
-		s.Diagnostic = err
-		return s, controller.Client{}, runtimeIdentity{}, nil
-	}
-	s.Service, err = a.Service.Inspect(ctx)
+	s.Service, err = a.verifiedStatus(ctx)
 	if err != nil {
 		s.State, s.Error = "unavailable", err.Error()
 		s.Diagnostic = err

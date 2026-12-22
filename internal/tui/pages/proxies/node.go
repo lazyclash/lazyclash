@@ -181,10 +181,7 @@ func (m *Frame) layoutNode(gi, ni, width, padding int) nodeLayout {
 }
 
 func (m *Frame) Node(gi, ni, width int) layout.Block {
-	return m.node(gi, ni, width, m.CardPadding())
-}
-
-func (m *Frame) node(gi, ni, width, padding int) layout.Block {
+	padding := m.CardPadding()
 	g := m.Snapshot.Groups[gi]
 	node := g.All[ni]
 	nodeLayout := m.layoutNode(gi, ni, width, padding)

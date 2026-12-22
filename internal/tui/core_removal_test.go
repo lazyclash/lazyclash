@@ -44,7 +44,7 @@ func coreRemovalDetails(t *testing.T, language string, scope service.Scope) (Mod
 	m.width, m.height, m.page, m.focus = 120, 36, "settings", "install"
 	m.revealContentFocus()
 	m.layout()
-	m, _ = click(m, findTarget(t, m, "install"))
+	m, _ = clickTarget(t, m, "install")
 	if !m.wizard.Open || m.wizard.Step != core.Manage {
 		t.Fatal("the installed version did not open core details")
 	}
@@ -69,13 +69,12 @@ func TestCoreRemovalConfirmationNamesInstanceAndDefaultsToCancel(t *testing.T) {
 				t.Fatal("core details point to an unscoped shell command")
 			}
 			for _, size := range [][2]int{{120, 36}, {40, 16}} {
-				m, _ = click(m, findTarget(t, m, "remove-core"))
+				m, _ = clickTarget(t, m, "remove-core")
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				if m.wizard.Step != core.Remove || m.wizard.Focus != "cancel" || m.busy {
 					t.Fatalf("%v: expected an idle confirmation focused on Cancel", size)
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 				cancel, confirm := findTarget(t, m, "cancel"), findTarget(t, m, "confirm-removal")
 				if cancel.Y > confirm.Y || cancel.Y == confirm.Y && cancel.X+cancel.W > confirm.X {
 					t.Fatalf("%v: Cancel must precede removal visually", size)
@@ -91,7 +90,7 @@ func TestCoreRemovalConfirmationNamesInstanceAndDefaultsToCancel(t *testing.T) {
 				if m.wizard.Focus != "confirm-removal" {
 					t.Fatalf("%v: Tab did not reach confirmation", size)
 				}
-				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+				m, _ = update(m, shiftTab())
 				if m.wizard.Focus != "cancel" {
 					t.Fatalf("%v: Shift+Tab did not return to Cancel", size)
 				}
@@ -100,8 +99,7 @@ func TestCoreRemovalConfirmationNamesInstanceAndDefaultsToCancel(t *testing.T) {
 					t.Fatalf("%v: default Enter did not return safely to the removal entry", size)
 				}
 			}
-			m, _ = update(m, special(tea.KeyEnter))
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab))
 			m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 8})
 			m, _ = update(m, special(tea.KeyEnter))
 			if m.wizard.Step != core.Remove || m.busy || len(b.observed) != 0 {
@@ -161,7 +159,7 @@ func TestCoreRemovalSubmitsReviewedSettingsAndRefreshes(t *testing.T) {
 			m, b := coreRemovalDetails(t, i18n.English, service.System)
 			directionCleanup(t, &m)
 			reviewed := m.snapshot.RuntimeSettings
-			m, _ = click(m, findTarget(t, m, "remove-core"))
+			m, _ = clickTarget(t, m, "remove-core")
 			b.snapshot.RuntimeSettings.MixedPort++
 			m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: b.snapshot})
 			if tc.removalErr != "" {
@@ -175,7 +173,7 @@ func TestCoreRemovalSubmitsReviewedSettingsAndRefreshes(t *testing.T) {
 				m, _ = update(m, special(tea.KeyTab))
 				m, cmd = update(m, special(tea.KeyEnter))
 			} else {
-				m, cmd = click(m, findTarget(t, m, "confirm-removal"))
+				m, cmd = clickTarget(t, m, "confirm-removal")
 			}
 			if m.wizard.Open || !m.busy || m.page != "settings" {
 				t.Fatal("confirmation did not return to Settings while submitting")
@@ -211,7 +209,7 @@ func TestCoreRemovalRechecksServiceAndRetainsReviewedTarget(t *testing.T) {
 			m, b := coreRemovalDetails(t, i18n.English, service.User)
 			directionCleanup(t, &m)
 			name := m.snapshot.ServiceName
-			m, _ = click(m, findTarget(t, m, "remove-core"))
+			m, _ = clickTarget(t, m, "remove-core")
 			m, _ = update(m, special(tea.KeyTab))
 			tc.change(&b.snapshot)
 			m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: b.snapshot})

@@ -1,6 +1,8 @@
 package store
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -50,35 +52,21 @@ func TestLockBoundariesRejectFIFOAndDirectoryWithoutWriting(t *testing.T) {
 				root := t.TempDir()
 				lockPath := filepath.Join(root, ".lock")
 				protected := filepath.Join(root, "protected")
-				if err := os.WriteFile(protected, []byte("original bytes"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(protected, []byte("original bytes"), 0600))
 				switch kind {
 				case "fifo":
-					if err := unix.Mkfifo(lockPath, 0600); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, unix.Mkfifo(lockPath, 0600))
 				case "directory":
-					if err := os.Mkdir(lockPath, 0700); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.Mkdir(lockPath, 0700))
 				case "symlink":
-					if err := os.Symlink(protected, lockPath); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.Symlink(protected, lockPath))
 				}
 				before, err := os.Lstat(lockPath)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				protectedBefore, err := os.Stat(protected)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				entriesBefore, err := os.ReadDir(root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				fifo := ""
 				if kind == "fifo" {
 					fifo = lockPath
@@ -89,9 +77,7 @@ func TestLockBoundariesRejectFIFOAndDirectoryWithoutWriting(t *testing.T) {
 					t.Fatalf("unsafe lock path was modified: %v", err)
 				}
 				protectedAfter, err := os.Stat(protected)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				raw, err := os.ReadFile(protected)
 				if err != nil || string(raw) != "original bytes" || !os.SameFile(protectedBefore, protectedAfter) || !protectedBefore.ModTime().Equal(protectedAfter.ModTime()) {
 					t.Fatalf("protected file was modified: %v", err)
@@ -110,13 +96,9 @@ func TestLockBoundariesRejectRootSymlinkWithoutCreatingLock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			parent := t.TempDir()
 			realRoot := filepath.Join(parent, "actual")
-			if err := os.Mkdir(realRoot, 0700); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Mkdir(realRoot, 0700))
 			root := filepath.Join(parent, "alias")
-			if err := os.Symlink(realRoot, root); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Symlink(realRoot, root))
 			rejectUnsafeLockPromptly(t, acquire, root, "")
 			entries, err := os.ReadDir(realRoot)
 			if err != nil || len(entries) != 0 {
@@ -148,9 +130,7 @@ func TestNamedReservationsDoNotBlockTheNamespace(t *testing.T) {
 	defer cancel()
 	const name = "updates.lock"
 	first, err := TrySharedLockFile(ctx, root, name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	second, err := TrySharedLockFile(ctx, root, name)
 	if err != nil {
 		first()
@@ -178,9 +158,7 @@ func TestNamedReservationsDoNotBlockTheNamespace(t *testing.T) {
 	busy(TryLockFile)
 	second()
 	exclusive, err := TryLockFile(ctx, root, name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer exclusive()
 	busy(TrySharedLockFile)
 }

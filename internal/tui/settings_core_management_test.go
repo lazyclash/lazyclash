@@ -143,7 +143,7 @@ func TestSettingsStartRechecksStateAndKeepsFocusInCoreManagement(t *testing.T) {
 			b.snapshot.Service.State, b.snapshot.Service.Active = "active", true
 			return nil
 		}
-		m, cmd := click(m, findTarget(t, m, "start"))
+		m, cmd := clickTarget(t, m, "start")
 		if alreadyStarted {
 			b.snapshot.Service.State, b.snapshot.Service.Active = "active", true
 		}

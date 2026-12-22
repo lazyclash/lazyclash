@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,10 +19,7 @@ import (
 // TestProxiesPTYFixture is an explicit in-memory backend for a real controlling
 // PTY. It does not read managed storage, access a network or change services.
 func TestProxiesPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_PROXIES_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Proxies PTY report path required")
-	}
+	report := ptyReportPath(t, "PROXIES")
 	b := newProxiesPTYBackend()
 	b.varyDelays = os.Getenv("LAZYCLASH_PROXIES_PTY_RETEST") == "1"
 	if name := os.Getenv("LAZYCLASH_PROXIES_PTY_LONG_NODE"); name != "" {
@@ -31,13 +30,8 @@ func TestProxiesPTYFixture(t *testing.T) {
 		b.snapshot.Proxies[group.Name] = proxy
 		b.snapshot.Proxies[name] = controller.Proxy{Name: name, Type: "Shadowsocks", UDP: true}
 	}
-	language := os.Getenv("LAZYCLASH_PROXIES_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
+	language := ptyLanguage("PROXIES")
+	testutil.NoError(t, Run(context.Background(), b, b, language))
 	b.mu.Lock()
 	raw, err := json.Marshal(struct {
 		Selections int               `json:"selections"`
@@ -50,12 +44,8 @@ func TestProxiesPTYFixture(t *testing.T) {
 		ModeWrites []string          `json:"mode_writes,omitempty"`
 	}{b.selections, b.modes, b.tests, b.canceled, b.maxTests, b.selectedLocked(), b.delayRequests, b.modeWrites})
 	b.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.WriteFile(report, raw, 0600))
 }
 
 type proxiesPTYBackend struct {

@@ -72,8 +72,7 @@ func assertSidebarFocusVisible(t *testing.T, m Model, id string, height int) {
 	if !strings.Contains(label, "› "+pageTitle(strings.TrimPrefix(id, "nav."))) {
 		t.Fatalf("focused menu label is not visible: %+v %q", hit, label)
 	}
-	assertCanvas(t, m.screen, m.width, m.height)
-	assertRegions(t, m.targets, m.width, m.height)
+	assertScreen(t, m, m.width, m.height)
 }
 
 func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
@@ -199,7 +198,7 @@ func TestSidebarWheelDoesNotPauseOrScrollLogs(t *testing.T) {
 	offset := m.sidebar.viewport.YOffset()
 	hit := visibleSidebarTargets(m.targets)[0]
 	m, _ = update(m, tea.MouseWheelMsg{X: 2, Y: hit.Y + 1, Button: tea.MouseWheelUp})
-	if m.sidebar.viewport.YOffset() != offset || m.logs.Paused() || m.logs.Reading().Browsing {
+	if m.sidebar.viewport.YOffset() != offset || m.logs.Reading().Paused || m.logs.Reading().Browsing {
 		t.Fatal("sidebar wheel paused or scrolled the log stream")
 	}
 }
@@ -217,7 +216,7 @@ func TestSidebarTabReturnsToLogicalNavigationAfterMouseScrolling(t *testing.T) {
 	if strings.HasPrefix(m.focus, "nav.") {
 		t.Fatal("Tab walked visible menu entries instead of entering the content")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != "nav.overview" || m.sidebar.viewport.YOffset() != 0 {
 		t.Fatal("reverse Tab forgot the logical navigation target")
 	}
@@ -271,8 +270,7 @@ func TestSidebarTinyPopupFallsBackWithoutEscapingCanvas(t *testing.T) {
 			m.width, m.height = size[0], size[1]
 			m.sidebarOpen, m.focus = true, "nav.settings"
 			m.layout()
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			if size[0] >= 20 {
 				assertSidebarFocusVisible(t, m, "nav.settings", 1)
 				m, _ = update(m, special(tea.KeyHome))

@@ -27,7 +27,7 @@ func TestRuntimeConfigOpensFromFixedHeaderAndScrollsIndependently(t *testing.T) 
 			t.Fatal("runtime viewer must precede update in the fixed header")
 		}
 		m.focus = refresh.ID
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.focus != header.ID {
 			t.Fatal("reverse Tab skipped the viewer")
 		}
@@ -48,7 +48,7 @@ func TestRuntimeConfigOpensFromFixedHeaderAndScrollsIndependently(t *testing.T) 
 		if m.scroll != before || !strings.Contains(ansi.Strip(m.screen), "ipv6: true") {
 			t.Fatal("End failed to reach the last line independently of the page")
 		}
-		m, _ = click(m, findTarget(t, m, "runtime-config.close"))
+		m, _ = clickTarget(t, m, "runtime-config.close")
 		if m.form != "" || m.focus != header.ID || m.profileDialogs.runtimeConfig.Viewport.GetContent() != "" {
 			t.Fatal("closing must release the document and restore header focus")
 		}
@@ -81,8 +81,7 @@ func TestRuntimeConfigSearchKeepsYAMLColorsAndMovesBetweenOccurrences(t *testing
 	if cursor := m.View().Cursor; cursor == nil || cursor.Y != findTarget(t, m, document.SearchID).Y {
 		t.Fatal("slash did not focus the search field")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "mode: rule"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("mode: rule"), special(tea.KeyEnter))
 	checkHit := func(index int, status string) {
 		t.Helper()
 		v := m.profileDialogs.runtimeConfig
@@ -143,21 +142,16 @@ func TestRuntimeConfigSearchKeepsYAMLColorsAndMovesBetweenOccurrences(t *testing
 	if m.profileDialogs.runtimeConfig.Input.Value() != "mode: rule" {
 		t.Fatal("Escape did not restore the previous search")
 	}
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "38;2;"})
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, key("N"))
+	m, _ = update(m, key("/"), paste("38;2;"), special(tea.KeyEnter), key("N"))
 	if len(m.profileDialogs.runtimeConfig.Matches) != 0 || !strings.Contains(ansi.Strip(m.screen), "No matches") {
 		t.Fatal("a search matched an ANSI sequence or lost its empty result")
 	}
-	m, _ = update(m, key("/"))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, key("/"), special(tea.KeyEnter))
 	if m.profileDialogs.runtimeConfig.Query != "" || strings.Contains(ansi.Strip(m.screen), "No matches") {
 		t.Fatal("empty search did not clear the query")
 	}
-	m, _ = click(m, findTarget(t, m, document.SearchID))
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = clickTarget(t, m, document.SearchID)
+	m, _ = update(m, shiftTab(), special(tea.KeyEnter))
 	if v := m.profileDialogs.runtimeConfig; m.form != "" || v.Lines != nil || v.Matches != nil || v.Input.Value() != "" {
 		t.Fatal("closing the viewer retained search or source data")
 	}
@@ -207,10 +201,7 @@ func TestRuntimeConfigNavigationAfterManualScrolling(t *testing.T) {
 	pad := strings.Repeat("# padding\n", 20)
 	m.profileDialogs.runtimeConfig = document.NewViewer("hit: hit\n" + pad + "wide: " + strings.Repeat("界", 24) + "hit\n" + pad + "last: hit\n" + pad)
 	m.layout()
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "hit"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnd), key("/"), paste("hit"), special(tea.KeyEnter))
 	check := func(index int, fragment string) {
 		t.Helper()
 		v := &m.profileDialogs.runtimeConfig
@@ -222,14 +213,12 @@ func TestRuntimeConfigNavigationAfterManualScrolling(t *testing.T) {
 	m, _ = update(m, key("n"))
 	check(1, "1 › hit: hit")
 	m, _ = update(m, tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, key("n"))
+	m, _ = update(m, special(tea.KeyEnd), key("n"))
 	check(2, "界hit")
 	if m.profileDialogs.runtimeConfig.Viewport.XOffset() == 0 {
 		t.Fatal("the native jump did not reveal the match beyond the right edge")
 	}
-	m, _ = update(m, special(tea.KeyHome))
-	m, _ = update(m, key("N"))
+	m, _ = update(m, special(tea.KeyHome), key("N"))
 	check(1, "1 › hit: hit")
 	m, _ = update(m, key("N"))
 	check(0, "1 › hit: hit")

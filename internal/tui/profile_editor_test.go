@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"errors"
@@ -67,9 +69,7 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 		file := ""
 		if local {
 			file = filepath.Join(t.TempDir(), "my config.yaml")
-			if err := os.WriteFile(file, before, 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(file, before, 0600))
 		}
 		b.getDocument = func(_ context.Context, id string, kind app.ProfileDocumentKind) (app.ProfileDocument, error) {
 			return app.ProfileDocument{ID: id, Kind: kind, Bytes: before, LocalPath: file, Remote: !local}, nil
@@ -90,9 +90,7 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 		if local && (state.path != file || state.tempDir != "") {
 			t.Fatal("local source did not use its original path")
 		}
-		if err := os.WriteFile(state.path, edited, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(state.path, edited, 0600))
 		save := m.finishProfileEditor(readEditorOutput(m.id, state.path))
 		m = finishProfileJob(t, m, save)
 		if m.form != "profile-document" || !strings.Contains(m.failure, "rejected") {
@@ -112,8 +110,7 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 		}
 		for _, size := range [][2]int{{160, 40}, {60, 20}, {40, 16}, {20, 7}} {
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			previous := layout.Region{Y: -1}
 			for _, id := range []string{"profile-editor.close", "profile-editor.edit", "profile-editor.retry"} {
 				hit := findTarget(t, m, id)
@@ -133,7 +130,7 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 				t.Fatalf("Tab should focus %s", profileEditorActions[action].id)
 			}
 		}
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.profileDialogs.editor.action != editorRecoveryRetry {
 			t.Fatal("Shift+Tab from exit should wrap to Retry save")
 		}
@@ -162,9 +159,7 @@ func TestProfileEditorCloseOnlyRemovesItsPrivateWorkingDirectory(t *testing.T) {
 	m = openedEditorForTest(t, m, "p-stable-profile-id", app.ProfileConfiguration)
 	state := m.profileDialogs.editor
 	m.finishProfileEditor(profileEditorExitedMsg{request: m.id, err: errors.New("editor failed")})
-	if err := os.WriteFile(state.path+".swp", nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(state.path+".swp", nil, 0600))
 	m.profileEditorActivate("profile-editor.close")
 	if _, err := os.Stat(state.tempDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("editor working or swap files retained after discard")
@@ -188,9 +183,7 @@ func TestInterruptedProfileEditorQuitsAndKeepsPotentialEdits(t *testing.T) {
 			m = openedEditorForTest(t, m, "p-stable-profile-id", app.ProfileConfiguration)
 			state := m.profileDialogs.editor
 			if tc.changed {
-				if err := os.WriteFile(state.path, []byte("# edited\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(state.path, []byte("# edited\n"), 0600))
 			}
 			m, _ = update(m, parentCanceledMsg{})
 			msg := readEditorOutput(m.id, state.path)

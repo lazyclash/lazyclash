@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -184,20 +185,13 @@ func (m *Frame) ListFocusValid() bool {
 	return node != "" && m.ExpandedGroup(group.Name) && (m.searchIncludesGroup(query, group) || m.SearchMatchesNode(query, group.Name, node))
 }
 
-type Window struct {
-	layout.Block
-	Pinned       layout.Block
-	Start, Total int
-	RangeLabel   string
-}
-
-func (m *Frame) Window() Window {
+func (m *Frame) Window() frame.Body {
 	body := m.LayoutBody(m.BodyWidth)
 	height, _ := m.viewport()
 	start := min(m.Scroll, max(0, body.Total-height))
 	end := min(body.Total, start+height)
 	pinned := body.PinnedHeader(start, height)
 	bodyStart := start + len(pinned.Lines)
-	return Window{Block: m.PaintBody(body, bodyStart, end), Pinned: pinned, Start: bodyStart,
+	return frame.Body{Block: m.PaintBody(body, bodyStart, end), Pinned: pinned, Start: bodyStart,
 		Total: body.Total, RangeLabel: m.BodyRangeLabel(body, bodyStart, end)}
 }

@@ -79,14 +79,14 @@ func TestStartPortConflictFromOverviewAndInstallResult(t *testing.T) {
 				m, cmd = update(m, special(tea.KeyEnter))
 				m, _ = update(m, actionCmd(t, cmd)())
 				if !manual {
-					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+					m, _ = update(m, shiftTab())
 				} else {
-					m, _ = click(m, findTarget(t, m, "ports.manual"))
+					m, _ = clickTarget(t, m, "ports.manual")
 					if m.network.Step != "edit" || m.network.Focus != "ports.mixed" {
 						t.Fatal("manual action did not focus the port input")
 					}
 					m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-					m, _ = update(m, tea.PasteMsg{Content: "8103"})
+					m, _ = update(m, paste("8103"))
 				}
 				m, cmd = update(m, special(tea.KeyEnter))
 				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
@@ -118,7 +118,7 @@ func TestStartPortConflictRechecksAndRequiresAnotherDecision(t *testing.T) {
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
-	m, cmd = click(m, findTarget(t, m, "ports.start"))
+	m, cmd = clickTarget(t, m, "ports.start")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if attempts != 1 || m.busy || m.network.StartConflict != second || m.snapshot.Service.Active || !strings.Contains(ansi.Strip(m.screen), "7899") {
 		t.Fatalf("raced candidate did not await fresh consent: %s", ansi.Strip(m.screen))
@@ -164,7 +164,7 @@ func TestStartPortConflictRequiresFreshStoppedObservation(t *testing.T) {
 	m, cmd := update(m, special(tea.KeyEnter))
 	result := actionCmd(t, cmd)()
 	m, _ = update(m, result)
-	m, _ = click(m, findTarget(t, m, "ports.manual"))
+	m, _ = clickTarget(t, m, "ports.manual")
 	m, _ = update(m, result)
 	if !m.network.Open || m.network.Step != "edit" {
 		t.Fatal("a duplicate start result discarded the manual port editor")

@@ -114,7 +114,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `logs.go` 核对内核身份并订阅私有 Unix socket 上的实时日志。`runtime_stream.go` 给 TUI 的共享监控会话提供日志、流量、内存和连接数据。
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
 - `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`prefs` 包维护 `settings.json` 的数据、校验和原子更新。CLI、TUI 和终端代理读取同一设置文件；概览编辑站点列表时通过 `prefs.WebsiteList` 写入该文件，站点探测仍由应用用例核验运行中的代理。
-- `settings.go` 定义运行设置和审阅结果。`RuntimeSettingsPlan.Warnings` 根据已准备的变更给出警告类型，`tui/panels/network` 负责选择文案。`settings_plan.go` 准备并验证修改。`settings_apply.go` 管理热更新或重启、发布与回滚。
+- `settings.go` 定义运行设置和审阅结果。`RuntimeSettingsPlan.Warnings` 根据已准备的变更给出警告类型，`tui/panels/network` 负责选择文案。`settings_plan.go` 在实例锁内准备并验证修改。`loadCurrent` 返回同一次验证的清单、运行代、配置字节和清单摘要。准备修改时复用这些字节，审阅身份仍对照磁盘上的文件树，执行时重新核对运行代、进程和计划。`settings_apply.go` 管理热更新或重启、发布与回滚。
 - `core_settings_edit.go` 按配置代际提交 DNS 或 TCP Keep Alive 弹窗中的完整改动。DNS 从已部署代固定的输入重新构建，保活时间与开关一起保存。重启确认绑定已审阅的修改、配置代际、进程和 GEO 文件。
 - `listeners.go` 决定哪些监听地址可由当前操作复用。`process` 读取实际监听及进程归属，`manifest.go` 和 `installation_tree.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
@@ -155,16 +155,17 @@ systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `Exec
 
 ### 输入、焦点与绘制
 
-- `inputLayer()` 为按键、鼠标、粘贴、终端光标和底栏提示选择当前输入层。下拉菜单优先于它所属的表单。输入框消费文字，浏览快捷键由当前页面解释。退出和取消任务仍有独立入口。
+- `contentLayer()` 决定页面上当前可见的表单或弹窗。`inputLayer()` 先处理覆盖它的通知和菜单，再为按键、鼠标、粘贴、终端光标和底栏提示选择当前输入层。下拉菜单优先于它所属的表单。输入框消费文字，浏览快捷键由当前页面解释。退出和取消任务仍有独立入口。
 - `tui/internal/shortcuts` 使用 Bubbles 的按键绑定。单项操作的按键和提示共用声明，页面按当前焦点、数据与权限决定哪些操作可用。组合说明保留本地化文案。窄屏底栏优先显示当前动作和返回方式。
 - 键盘遍历使用完整文档中的目标，鼠标命中和执行操作依据当前可见区域。`layout.Block.ClipRows` 同时裁剪文字与命中区。焦点已滚出视口时，先定位再执行。输入框只剩边框时，`InputWidth` 为零。通知遮住的控件从当前可操作区域移除。
+- `layoutOptions` 只准备几何计算需要的状态。`populatePageBody` 把正文和命中区一起交给 `internal/frame.Body`。规则、代理和连接共享视口投影。绘制时区分固定页头、吸顶行和可滚动内容，通知避让复用同一份裁剪结果。
 - `dashboardFrame` 为概览和设置复用本次布局的正文与目标。`connections.Frame` 复用当前连接视图的筛选和排序。焦点修复导致重新排版时重新计算，计算结果不跨帧沿用。搜索框只在所属页面活动时按可用宽度调整。
 
 ### 页面职责
 
 - `pages/overview` 管理卡片、路由展示选择、出口 IP、站点探测和流量图量程。与代理页共用 `tui/internal/proxyroute` 解析组内成员的来源，区分同名的集合节点和代理组。
 - `pages/proxies` 管理组展开、引用路径、搜索范围、排序、网格与延迟测试会话。定位和方向键移动按组和成员索引计算，显式遍历控件时才生成完整顺序。根 Model 负责集合弹窗、节点切换和通知。
-- `pages/profiles` 管理订阅网格、导入输入、剪贴板和拖拽。卡片及其操作按订阅 ID 恢复。`profiles.Completion` 校验异步路径补全的查询和代次。`profiles/document` 提供原文查看、编辑与差异比较。`profiles/overrides` 的 `Session` 与 `Workspace` 管理草稿、保存基准和页面栈。根 Model 协调弹窗、写入及完成后的快照。
+- `pages/profiles` 管理订阅网格、导入输入、剪贴板和拖拽。卡片及其操作按订阅 ID 恢复。`profiles.Completion` 校验异步路径补全的查询和代次。`profiles/document` 提供原文查看、编辑与差异比较。`profiles/overrides` 的 `Session` 与 `Workspace` 管理草稿、保存基准和页面栈。增量编辑的字段、选择与校验由 `Editor` 和 `Workspace` 管理。未筛选时直接使用行号，启用筛选后才建立索引。`overrides.View` 按当帧尺寸和焦点绘制导航栏、编辑区、预览和操作按钮。根 Model 协调弹窗、异步校验、写入及完成后的快照。
 - `pages/connections` 管理当前采集、暂停快照、速率和最多 500 条关闭历史。按实例、进程身份和采样连续性判断能否沿用观测。同一帧的筛选和排序共用索引，单条记录按值读取。列表只为可见区域生成文本和鼠标区域，键盘导航、滚动位置和总高度仍基于全部匹配结果。根 Model 协调详情及关闭请求，应用层在执行前复核连接身份。
 - `pages/rules` 管理异步读取、搜索、展开和选择。跳转代理组时，根 Model 记录来源、规则序号与内容身份。返回时对保留的列表和新读取的数据分别核对，避免复用序号指向另一条规则。
 - `pages/logs` 保留最多 200 条脱敏记录、暂停快照和阅读锚点。相同筛选和宽度下复用每条记录的匹配和换行结果。后台继续采集，不可见的日志批次无需重绘其他页面。
@@ -172,7 +173,7 @@ systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `Exec
 
 ### 面板职责
 
-- `panels/core` 管理安装、替换、升级和移除步骤。概览首次安装和内核替换复用 `SourceForm`。进度按任务、文件和下载尝试区分，失败阶段使用原始进度 ID 本地化。
+- `panels/core` 管理安装、替换、升级和移除步骤。概览首次安装和内核替换复用 `SourceForm` 和 `SourceReady`。首次安装的 `SetupView` 统一绘制来源选择、下载进度和结果卡片，`SetupStatus` 决定当前步骤可用的启动操作和入口焦点。进度按任务、文件和下载尝试区分，失败阶段使用原始进度 ID 本地化。
 - `panels/downloads` 分开保存已生效的下载方式和编辑草稿，分别跟踪版本检查和文件探测。根 TUI 调度、取消任务并在关闭面板时恢复原入口。
 - `panels/network` 持有输入、焦点、滚动、审阅计划和重启确认。Tab 按完整文档顺序移动，鼠标只命中视口内的控件，嵌套的清空按钮优先。返回编辑时保留输入并清除上一次计划和确认。提交由根 TUI 调用应用用例，凭据和确认必须与当前配置代际一致。
 - `panels/providers` 为代理集合和规则集合提供搜索、滚动、轮询与最多三项并发的更新队列。批量更新只包含操作时匹配且可更新的项目。刷新在途时，后续请求合并为一次补读。关闭面板后到达的结果仍按配置代次和进程核对。

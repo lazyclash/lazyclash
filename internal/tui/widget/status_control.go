@@ -5,10 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -19,34 +17,7 @@ type StatusControl struct {
 	MessageIcon                       string
 	Toggle                            Switch
 	OnLabel, OffLabel, Message, Color string
-	Centered, Waiting                 bool
-}
-
-func (s StatusControl) View(o SwitchOptions) string {
-	o.Surface = cmp.Or(o.Surface, theme.Background)
-	enabled := s.Toggle.Enabled()
-	marker := " "
-	if o.Focused && enabled {
-		marker = IconFocus
-	}
-	label, ink := s.StatusFace()
-	if enabled && (o.Focused || o.Hovered) {
-		label = ansi.NewStyle().Underline(true).UnderlineColor(lipgloss.Color(theme.Focus)).Styled(label)
-	}
-	left, right := " ", " "
-	if enabled && o.Plain {
-		left, right = "[", "]"
-	}
-	if s.Centered {
-		right += " "
-	} else {
-		marker = " " + marker
-	}
-	face := theme.Render(marker+left, theme.Focus, o.Surface, o.Dim) + theme.Render(label, ink, o.Surface, o.Dim) + theme.Render(right, theme.Muted, o.Surface, o.Dim)
-	if o.Width > 0 {
-		face = layout.Pad(face, o.Width)
-	}
-	return face
+	Waiting                           bool
 }
 
 // Label omits all status glyphs.

@@ -1,8 +1,9 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -349,10 +350,7 @@ func (b *installFlowPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, err
 // Explicit real-PTY fixture: all backend activity is in memory. No executable,
 // network, managed installation or system service is touched.
 func TestInstallFlowPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_INSTALL_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit PTY report path required")
-	}
+	report := ptyReportPath(t, "INSTALL")
 	var checks, resolves, prepares, installs, starts, imports atomic.Int32
 	scenario := os.Getenv("LAZYCLASH_INSTALL_PTY_SCENARIO")
 	b := &installFlowPTYBackend{fakeBackend: &fakeBackend{}}
@@ -644,11 +642,6 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		return app.InstallResult{}, ctx.Err()
 	}
 	language := os.Getenv("LAZYCLASH_INSTALL_PTY_LANGUAGE")
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(map[string]int32{"checks": checks.Load(), "resolves": resolves.Load(), "prepares": prepares.Load(), "installs": installs.Load(), "starts": starts.Load(), "imports": imports.Load()})
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Run(context.Background(), b, b, language))
+	writePTYReport(t, report, map[string]int32{"checks": checks.Load(), "resolves": resolves.Load(), "prepares": prepares.Load(), "installs": installs.Load(), "starts": starts.Load(), "imports": imports.Load()})
 }

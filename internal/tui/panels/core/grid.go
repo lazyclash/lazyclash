@@ -15,8 +15,8 @@ const (
 	columnGap  = "  "
 )
 
-// TransferGrid holds the fixed column widths shared by all files in a frame.
-type TransferGrid struct {
+// transferGrid holds the fixed column widths shared by all files in a frame.
+type transferGrid struct {
 	width                                       int
 	nameWidth, stateWidth, sizeWidth, rateWidth int
 	narrow, remote                              bool
@@ -24,13 +24,13 @@ type TransferGrid struct {
 	bar                                         widget.Progress
 }
 
-func (v TransferView) Grid(width int, rows []TransferRow, remote bool, bar widget.Progress) TransferGrid {
+func (v TransferView) grid(width int, rows []TransferRow, remote bool, bar widget.Progress) transferGrid {
 	// Size the grid for all phases, including the result. Live values change
 	// cell contents, never the track width or the choice of stacked layout.
-	g := TransferGrid{
+	g := transferGrid{
 		width:     width,
 		nameWidth: 12, sizeWidth: len("1023.9 KiB / 1023.9 MiB"), rateWidth: len("1023.9 KiB/s"),
-		stateWidth: v.StateWidth(), remote: remote,
+		stateWidth: v.stateWidth(), remote: remote,
 	}
 	for _, r := range rows {
 		g.nameWidth = max(g.nameWidth, ansi.StringWidth(r.Name))
@@ -55,7 +55,7 @@ func (v TransferView) Grid(width int, rows []TransferRow, remote bool, bar widge
 	return g
 }
 
-func (g TransferGrid) Append(lines []string, r TransferRow) []string {
+func (g transferGrid) append(lines []string, r TransferRow) []string {
 	put := func(value, color string) {
 		lines = append(lines, strings.Split(layout.Wrap(theme.Render(value, color, theme.Panel, false), g.width), "\n")...)
 	}
@@ -113,7 +113,7 @@ func (g TransferGrid) Append(lines []string, r TransferRow) []string {
 	return lines
 }
 
-func (r TransferRow) CompletedLine(width int) string {
+func (r TransferRow) completedLine(width int) string {
 	width -= len(fileIndent)
 	status := theme.Render(r.State, r.StateColor, theme.Panel, false)
 	if r.Size != "" {

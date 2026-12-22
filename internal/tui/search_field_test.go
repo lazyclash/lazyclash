@@ -56,9 +56,7 @@ func activateSearchOption(t *testing.T, m Model, id string, button tea.KeyPressM
 		}
 		m, _ = update(m, special(tea.KeyTab))
 	}
-	if m.focus != id {
-		t.Fatalf("Tab did not reach %s; focused %s", id, m.focus)
-	}
+	assertFocus(t, m, id)
 	m, _ = update(m, button)
 	if m.focus != id || pageSearchInput(&m).Focused() {
 		t.Fatalf("activating %s lost button focus", id)
@@ -81,8 +79,7 @@ func TestSearchFieldsLeaveAltMatchingShortcutsUnbound(t *testing.T) {
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			m, _ := searchFieldModel(t, tc.page, 80, 24)
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "example"})
+			m, _ = update(m, key("/"), paste("example"))
 			for _, editing := range []bool{true, false} {
 				if !editing {
 					m, _ = update(m, special(tea.KeyEnter))
@@ -123,8 +120,7 @@ func TestSearchFieldPaddingClicksFocusInput(t *testing.T) {
 					}
 					m, _ = update(m, special(tea.KeyEscape))
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			})
 		}
 	}
@@ -154,17 +150,15 @@ func TestSearchFieldLogsShortWindowRetainsVisibleTargets(t *testing.T) {
 				t.Fatal("visible short-window search field did not accept a click")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			m, _ = click(m, findTarget(t, m, "logs.level"))
+			m, _ = clickTarget(t, m, "logs.level")
 			if !m.menu.IsOpen() {
 				t.Fatal("visible short-window level control did not open its menu")
 			}
-			m, _ = update(m, special(tea.KeyDown))
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 			if m.logs.Filters().Level != 1 {
 				t.Fatal("visible short-window filter control did not accept a click")
 			}
-			assertCanvas(t, m.screen, width, height)
-			assertRegions(t, m.targets, width, height)
+			assertScreen(t, m, width, height)
 		})
 	}
 }
@@ -176,7 +170,7 @@ func TestSearchFieldUnicodeQueryRetainsCursorAcrossResize(t *testing.T) {
 			t.Run(page+"/"+language, func(t *testing.T) {
 				m, id := searchFieldModel(t, page, 160, 45)
 				m.locale = i18n.New(language)
-				m, _ = click(m, findTarget(t, m, id))
+				m, _ = clickTarget(t, m, id)
 				m, _ = update(m, tea.PasteMsg{Content: query})
 				for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {40, 16}, {5, 2}, {160, 45}} {
 					m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -187,8 +181,7 @@ func TestSearchFieldUnicodeQueryRetainsCursorAcrossResize(t *testing.T) {
 					if size[0] >= 40 && !strings.Contains(ansi.Strip(m.screen), "BLE-TAIL") {
 						t.Fatalf("resize to %v hid the current query tail:\n%s", size, ansi.Strip(m.screen))
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				}
 			})
 		}
@@ -337,8 +330,8 @@ func TestSearchFieldClearClickReturnsToEditableInput(t *testing.T) {
 				if hasAction(m.targets, clearID) {
 					t.Fatal("empty input exposed an inactive clear action")
 				}
-				m, _ = click(m, findTarget(t, m, id))
-				m, _ = update(m, tea.PasteMsg{Content: "needle"})
+				m, _ = clickTarget(t, m, id)
+				m, _ = update(m, paste("needle"))
 				field, clear := findTarget(t, m, id), findTarget(t, m, clearID)
 				if clear.Y != field.Y+1 || clear.X != field.X+field.InputWidth+3 || clear.W != 2 {
 					t.Fatalf("clear action no longer follows the editor: field=%+v clear=%+v", field, clear)

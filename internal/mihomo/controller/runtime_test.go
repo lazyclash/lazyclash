@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,9 +51,7 @@ func TestConnectionsSnapshotTotalsAndSingleConnectionClose(t *testing.T) {
 	if connection.Metadata.DestinationPort != "443" || connection.Metadata.SourcePort != "54321" || connection.Start.IsZero() || connection.Download != 20 || len(connection.Chains) != 2 {
 		t.Fatalf("connection not decoded: %+v", connection)
 	}
-	if err := c.CloseConnection(t.Context(), connection.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, c.CloseConnection(t.Context(), connection.ID))
 	snapshot, err = c.Connections(t.Context())
 	if err != nil || len(snapshot.Connections) != 0 || snapshot.Connections == nil || snapshot.UploadTotal != 1024 || snapshot.DownloadTotal != 4096 {
 		t.Fatalf("closing a connection changed cumulative counters: %+v %v", snapshot, err)
@@ -300,9 +300,7 @@ func TestCloseAllConnectionsUsesOneAuthenticatedBulkRequest(t *testing.T) {
 	}))
 	defer server.Close()
 	client := Client{BaseURL: server.URL, Secret: "private-api-secret"}
-	if err := client.CloseAllConnections(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, client.CloseAllConnections(t.Context()))
 	if calls.Load() != 1 {
 		t.Fatalf("bulk close made %d requests, want one", calls.Load())
 	}

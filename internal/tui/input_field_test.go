@@ -275,8 +275,7 @@ func TestInputCursorAcrossAllEditorsAndResize(t *testing.T) {
 				if scenario != "masked-form" {
 					assertSearchCursorCell(t, m, "A")
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			}
 		})
 	}

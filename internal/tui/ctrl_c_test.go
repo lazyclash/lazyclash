@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
@@ -45,7 +46,7 @@ func TestCtrlCPreservesEditableYAMLDraftSelectionAndFooter(t *testing.T) {
 			m, editor, textID, cancelID, saveID := editableYAMLFixture(t, source)
 			e := editor(m)
 			e.MoveToEnd()
-			m, _ = update(m, tea.PasteMsg{Content: "# pending draft\n"})
+			m, _ = update(m, paste("# pending draft\n"))
 			e = editor(m)
 			e.SelectAll()
 			value, selection := e.Value(), e.SelectionState()
@@ -106,11 +107,10 @@ func TestCtrlCCopiesNothingAndDoesNotLeaveRuntimeConfigOrDiff(t *testing.T) {
 	m := headerModel("profiles", 128, 36)
 	m.snapshot.ConfigReady = true
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "profiles.runtime"))
+	m, cmd := clickTarget(t, m, "profiles.runtime")
 	m, _ = update(m, profileJobMessage(t, cmd))
 	m = assertCtrlCOnlyWarns(t, m)
-	m, _ = update(m, key("/"))
-	m, _ = update(m, key("q"))
+	m, _ = update(m, key("/"), key("q"))
 	m = assertCtrlCOnlyWarns(t, m)
 	if input := m.profileDialogs.runtimeConfig.Input; !input.Focused() || input.Value() != "q" {
 		t.Fatal("q is no longer text in runtime search")
@@ -123,18 +123,18 @@ func TestCtrlCCopiesNothingAndDoesNotLeaveRuntimeConfigOrDiff(t *testing.T) {
 
 	m = openWorkspaceFooterFixture(t, i18n.English, 128, 36)
 	for _, tab := range []string{"source", "effective", "diff"} {
-		m, cmd = click(m, findTarget(t, m, customizationPreviewPrefix+tab))
-		findTarget(t, m, customDocument)
+		m, cmd = clickTarget(t, m, overrides.PreviewPrefix+tab)
+		findTarget(t, m, overrides.DocumentID)
 		m = assertCtrlCOnlyWarns(t, m)
 		if tab == "diff" {
 			m, _ = update(m, workspaceLocalDiffMessage(t, cmd))
 			m = assertCtrlCOnlyWarns(t, m)
 		}
 	}
-	m, cmd = click(m, findTarget(t, m, customOpenDocument))
+	m, cmd = clickTarget(t, m, overrides.OpenDocumentID)
 	m, _ = update(m, profileJobMessage(t, cmd))
 	m = assertCtrlCOnlyWarns(t, m)
-	m, _ = click(m, findTarget(t, m, document.RawDiffID))
+	m, _ = clickTarget(t, m, document.RawDiffID)
 	m = assertCtrlCOnlyWarns(t, m)
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.form != customizationForm {
@@ -145,9 +145,8 @@ func TestCtrlCCopiesNothingAndDoesNotLeaveRuntimeConfigOrDiff(t *testing.T) {
 func TestCtrlCQuitsAfterConfirmationFromAnyContext(t *testing.T) {
 	t.Run("subscription source input", func(t *testing.T) {
 		m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 128, 36)
-		m, _ = click(m, findTarget(t, m, "profiles.url"))
-		m, _ = update(m, tea.PasteMsg{Content: "https://fixture.invalid/subscription"})
-		m, _ = update(m, key("q"))
+		m, _ = clickTarget(t, m, "profiles.url")
+		m, _ = update(m, paste("https://fixture.invalid/subscription"), key("q"))
 		m = assertCtrlCOnlyWarns(t, m)
 		if m.profilesUI.URL.Value() != "https://fixture.invalid/subscriptionq" {
 			t.Fatal("source input content changed")
@@ -160,8 +159,7 @@ func TestCtrlCQuitsAfterConfirmationFromAnyContext(t *testing.T) {
 	})
 	t.Run("rules search", func(t *testing.T) {
 		m := rulesModel(t, &fakeBackend{})
-		m, _ = update(m, key("/"))
-		m, _ = update(m, key("q"))
+		m, _ = update(m, key("/"), key("q"))
 		m = assertCtrlCOnlyWarns(t, m)
 		if !m.rules.Editing || m.rules.Search.Value() != "q" {
 			t.Fatal("search exited or changed")
@@ -268,7 +266,7 @@ func TestCtrlCConfirmedSaveIsNotCanceledAndFailureNeedsDiscardConsent(t *testing
 		if cmd != nil || !m.ctrlQuit.waiting || m.quitting || ctx.Err() != nil {
 			t.Fatal("confirmation must wait without requesting cancellation")
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "cannot edit while leaving"})
+		m, _ = update(m, paste("cannot edit while leaving"))
 		// Exercise the failure path with a surviving draft, also covering a
 		// transaction which did not have a draft when quit was confirmed.
 		e := m.profileDialogs.editor.inline

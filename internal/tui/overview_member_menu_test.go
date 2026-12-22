@@ -73,15 +73,12 @@ func TestOverviewMemberSwitch(t *testing.T) {
 func TestOverviewMemberMenuFilteringAndCancel(t *testing.T) {
 	m, b := overviewMemberFixture(t, 120, 32)
 	defer m.stopRuntime()
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, tea.PasteMsg{Content: "not present"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyDown), paste("not present"), special(tea.KeyEnter))
 	if m.menu.SelectedIndex() != -1 || !m.menu.IsOpen() || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) {
 		t.Fatalf("empty search became actionable:\n%s", ansi.Strip(m.screen))
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "hk"})
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, paste("hk"), special(tea.KeyDown))
 	if m.menu.SelectedItem().ID != "HK 02" || len(m.menu.Items()) != 2 {
 		t.Fatalf("paste or arrow navigation did not filter: %+v", m.menu.Items())
 	}
@@ -95,8 +92,7 @@ func TestOverviewMemberMenuFilteringAndCancel(t *testing.T) {
 			t.Fatalf("resizing lost or misplaced the filtered menu: %+v\n%s", popup, ansi.Strip(m.screen))
 		}
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
 	if len(m.menu.Items()) != 8 || !m.menu.SelectedItem().Checked {
 		t.Fatalf("reopening retained stale filter: %+v", m.menu.Items())
 	}
@@ -111,8 +107,7 @@ func TestOverviewMemberMenuRejectsStaleDirectory(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			m, b := overviewMemberFixture(t, 120, 32)
 			defer m.stopRuntime()
-			m, _ = update(m, special(tea.KeyEnter))
-			m, _ = update(m, special(tea.KeyDown))
+			m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown))
 			if m.menu.SelectedItem().ID != "HK 01" {
 				t.Fatal("missing pending option")
 			}
@@ -170,7 +165,7 @@ func TestOverviewMemberMenuUsesDisplayedGroupOnly(t *testing.T) {
 	if m.menu.SelectedItem().ID != "Japan" {
 		t.Fatal("did not target the shown group")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "sg"})
+	m, _ = update(m, paste("sg"))
 	m, cmd := update(m, special(tea.KeyEnter))
 	if m.proxies.PendingGroup != "ChatGPT" || m.proxies.PendingNode != "SG 01" {
 		t.Fatal("edited a child group or the proxy page bookmark")
@@ -199,8 +194,7 @@ func TestOverviewMemberUnconfirmedSwitchKeepsExistingChoice(t *testing.T) {
 			} else {
 				m.backend = &proxyUnconfirmedSelectionBackend{proxiesPTYBackend: b}
 			}
-			m, _ = update(m, special(tea.KeyEnter))
-			m, _ = update(m, special(tea.KeyDown))
+			m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown))
 			m, cmd := update(m, special(tea.KeyEnter))
 			if !m.busy || m.proxies.PendingNode != "HK 01" {
 				t.Fatal("no pending switch")
@@ -225,17 +219,15 @@ func TestOverviewMemberTabAndStaleFocus(t *testing.T) {
 	if m.focus != overview.RouteMemberID {
 		t.Fatalf("member is not the next tab stop: %s", m.focus)
 	}
-	m, _ = update(m, special(tea.KeyUp))
-	m, _ = update(m, key("q"))
+	m, _ = update(m, special(tea.KeyUp), key("q"))
 	if m.quitting || !m.menu.IsOpen() {
 		t.Fatal("search input ran a page command")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != overview.RouteGroupID || m.menu.IsOpen() || m.inputCursor() != nil || m.routeMembers != nil || b.selections != 0 {
 		t.Fatalf("shift-tab did not return to the group: %s", m.focus)
 	}
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyEnter))
 	m.snapshot.Groups = slices.Clone(m.snapshot.Groups)
 	m.snapshot.Groups[0].Type = "URLTest"
 	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: m.snapshot})

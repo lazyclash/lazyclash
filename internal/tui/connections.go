@@ -67,6 +67,7 @@ func (m *Model) reconcileConnections() {
 		}
 	}
 }
+
 func (m *Model) detailActive() bool {
 	return m.connections.DetailActive(m.liveConnectionSnapshot())
 }
@@ -90,6 +91,7 @@ func (m *Model) canClearConnectionHistory() bool {
 func (m *Model) canPauseConnections() bool {
 	return !m.busy && !m.quitting && !m.connections.Confirming && m.connections.Detail == nil && (m.connections.Capture.Paused() || m.connectionSnapshot() != nil)
 }
+
 func (m *Model) focusConnectionSearch() tea.Cmd {
 	m.connections.Detail = nil
 	m.connections.Confirming = false
@@ -98,6 +100,7 @@ func (m *Model) focusConnectionSearch() tea.Cmd {
 	m.scroll = 0
 	return m.connections.Search.Focus()
 }
+
 func (m *Model) connectionSearchKey(k tea.KeyPressMsg) tea.Cmd {
 	if step, done := widget.InputExit(k); done {
 		m.connections.Editing = false
@@ -121,6 +124,7 @@ func (m *Model) connectionSearchKey(k tea.KeyPressMsg) tea.Cmd {
 	m.reconcileConnections()
 	return cmd
 }
+
 func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	key := k.String()
 	if m.connections.Confirming {
@@ -164,7 +168,7 @@ func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		index := max(0, m.connections.SelectedRow(list))
 		delta := 1
-		g := dashboardGeometry(m.dashboardOptions())
+		g := m.viewport()
 		page := max(1, g.Height/connections.RowHeight(g.Width))
 		switch key {
 		case "up", "k":
@@ -187,11 +191,12 @@ func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	return false, nil
 }
+
 func (m *Model) revealConnection() {
 	if m.connections.Selected == "" {
 		return
 	}
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	prefix := m.connectionBodyPrefix(g.Width, true)
 	height := connections.RowHeight(g.Width)
 	hit := layout.Region{Y: len(prefix.Lines) + m.connections.SelectedIndex*height, H: height}

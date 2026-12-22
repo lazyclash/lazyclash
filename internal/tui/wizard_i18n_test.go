@@ -180,11 +180,10 @@ func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
 			}
 			for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {40, 12}, {20, 5}} {
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
-			m, cmd := click(m, findTarget(t, m, "ports.apply"))
+			m, cmd := clickTarget(t, m, "ports.apply")
 			m, _ = update(m, actionCmd(t, cmd)())
 			if !m.network.Applied || m.network.Result.Settings.MixedPort != 0 || !m.network.Result.HotApplied || m.network.Result.Restarted {
 				t.Fatal("localized review failed to apply the original settings")

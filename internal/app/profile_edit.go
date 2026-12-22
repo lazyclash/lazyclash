@@ -172,7 +172,7 @@ func (a *App) checkGlobalOverride(ctx context.Context, lib profile.Library, prev
 }
 
 func (a *App) checkRecipeStructure(lib profile.Library, id string, m manifest) error {
-	recipe, err := a.recipeRecord(lib, id)
+	recipe, _, err := a.recipeRecord(lib, id)
 	if err != nil {
 		return err
 	}

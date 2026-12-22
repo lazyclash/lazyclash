@@ -1,6 +1,8 @@
 package sysproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bufio"
 	"context"
 	_ "embed"
@@ -57,9 +59,7 @@ func verifyDesktopHTTP(t *testing.T, family, clientType string) {
 	// Use a local non-loopback origin. Real application traffic, including the
 	// direct control request, stays inside the VM and needs no DNS or Internet.
 	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var host string
 	for _, addr := range addrs {
 		if n, ok := addr.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() {
@@ -73,9 +73,7 @@ func verifyDesktopHTTP(t *testing.T, family, clientType string) {
 	marker := func(ip, name string) *net.TCPAddr {
 		t.Helper()
 		listener, err := net.Listen("tcp4", net.JoinHostPort(ip, "0"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Connection", "close")
 			w.Header().Set("Cache-Control", "no-store")
@@ -93,9 +91,7 @@ func verifyDesktopHTTP(t *testing.T, family, clientType string) {
 	first, second := marker("127.0.0.1", "first"), marker("127.0.0.1", "second")
 	set := func(port int, automatic bool) {
 		t.Helper()
-		if err := m.update(ctx, "qt-integration", port, []string{"localhost", "127.0.0.1", "::1"}, automatic); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, m.update(ctx, "qt-integration", port, []string{"localhost", "127.0.0.1", "::1"}, automatic))
 	}
 	defer func() {
 		if err := m.update(t.Context(), "qt-integration", 0, nil, false); err != nil {
@@ -125,16 +121,10 @@ func verifyDesktopHTTP(t *testing.T, family, clientType string) {
 	}
 	client.Stderr = os.Stderr
 	out, err := client.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	in, err := client.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, client.Start())
 	defer func() { in.Close(); client.Wait() }()
 	reader := bufio.NewScanner(out)
 	if !reader.Scan() || reader.Text() != "ready" {

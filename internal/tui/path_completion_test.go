@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,14 +20,10 @@ func completionDirectory(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, directory := range []string{"config folder", "配置目录", ".private-dir"} {
-		if err := os.Mkdir(filepath.Join(dir, directory), 0700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.Mkdir(filepath.Join(dir, directory), 0700))
 	}
 	for _, file := range []string{"config.yaml", "config no suffix", "配置.yml", ".private.yaml", "ignore.txt", "unsafe\x1b.yaml"} {
-		if err := os.WriteFile(filepath.Join(dir, file), []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte("rules: ['MATCH,DIRECT']\n"), 0600))
 	}
 	return dir
 }
@@ -59,25 +57,17 @@ func TestPathCompletionMatchesDirectoriesFilesAndTypedPrefixes(t *testing.T) {
 	}
 
 	working, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	relative, err := filepath.Rel(working, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	result = profiles.ReadPathMatches(relative + "/config.y")
 	if len(result.Matches) != 1 || result.Matches[0].Path != relative+"/config.yaml" {
 		t.Fatal("relative completion did not preserve the typed path style", result)
 	}
 	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	homeRelative, err := filepath.Rel(home, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	query := "~/" + homeRelative + "/config.y"
 	result = profiles.ReadPathMatches(query)
 	if len(result.Matches) != 1 || result.Matches[0].Path != "~/"+homeRelative+"/config.yaml" {
@@ -145,9 +135,7 @@ func TestPathCompletionReportsMissingDirectoryAndNoMatches(t *testing.T) {
 func TestPathCompletionBoundsLargeDirectoriesAndListGeometry(t *testing.T) {
 	dir := t.TempDir()
 	for index := range profiles.MaxPathMatches + 1 {
-		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file-%03d.yaml", index)), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("file-%03d.yaml", index)), nil, 0600))
 	}
 	var completion profiles.Completion
 	completion.Accept(completion.Request(dir + "/")().(profiles.PathMatchesMsg))
@@ -193,13 +181,9 @@ func TestPathCompletionFocusColorOnlyMarksTheCursor(t *testing.T) {
 
 func TestResolveLocalPathPreservesURLsAndExpandsLocalPaths(t *testing.T) {
 	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	working, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, tc := range []struct{ input, want string }{
 		{"~/配置 folder/config.yaml", filepath.Join(home, "配置 folder/config.yaml")},
 		{"~", home},

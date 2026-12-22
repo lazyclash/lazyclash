@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"reflect"
 	"slices"
@@ -23,18 +25,14 @@ func TestDNSOverrideInheritsUnselectedFieldsAndPreservesPolicyOrder(t *testing.T
 	for _, tun := range []bool{false, true} {
 		opts.TUN = tun
 		raw, report, err := BuildWithReport(opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if plain, err := Build(opts); err != nil || !bytes.Equal(plain, raw) {
 			t.Fatalf("preview and deployment diverged: %v", err)
 		}
 		checkDNSPolicy(t, raw, "nameserver-policy", "z", "a")
 		checkDNSPolicy(t, raw, "proxy-server-nameserver-policy", "y", "b")
 		cfg, err := decodeConfig(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		dns := cfg["dns"].(map[string]any)
 		if dns["enable"] != true || dns["listen"] != "" || dns["ipv6"] != true || dns["enhanced-mode"] != "fake-ip" ||
 			!reflect.DeepEqual(dns["nameserver"], []any{"192.0.2.8", "https://resolver.example/dns-query#DIRECT"}) ||

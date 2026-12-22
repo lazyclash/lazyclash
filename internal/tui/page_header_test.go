@@ -72,8 +72,7 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 					m := headerModel(page, size[0], size[1])
 					m.focus = focused
 					m.layout()
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 					if page == "logs" && (hasAction(m.targets, "logs.retry") || hasAction(m.focusTargets(), "logs.retry")) {
 						t.Fatal("logs retained a visible or tabbable reconnect button")
 					}
@@ -206,7 +205,7 @@ func TestProfilesHeaderUpdateUsesSharedUseCaseWithoutApplying(t *testing.T) {
 		return app.ProfileRefreshSummary{Updated: 1}, nil
 	}}}
 	m.backend = b
-	m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
+	m, cmd := clickTarget(t, m, "profiles.update-all")
 	m = finishProfileJob(t, m, cmd)
 	if updates != 1 || b.applied != 0 || m.snapshot.Applied != "default" {
 		t.Fatal("header Update all bypassed profile refresh or applied a profile")
@@ -334,11 +333,11 @@ func TestNarrowOverviewShowsFirstInstallStatusOnce(t *testing.T) {
 			if strings.Contains(headerText(m), status) || strings.Count(ansi.Strip(m.screen), status) != 1 {
 				t.Fatalf("expected the first-install card to own %q:\n%s", status, ansi.Strip(m.screen))
 			}
-			m, _ = click(m, findTarget(t, m, "menu"))
+			m, _ = clickTarget(t, m, "menu")
 			if !m.sidebarOpen || !hasAction(m.targets, "nav.settings") {
 				t.Fatal("narrow menu did not open")
 			}
-			m, _ = click(m, findTarget(t, m, "nav.settings"))
+			m, _ = clickTarget(t, m, "nav.settings")
 			if !strings.Contains(headerText(m), status) {
 				t.Fatal("settings lost the compact header state")
 			}
@@ -366,7 +365,7 @@ func TestRulesFailureRetryUsesExistingReader(t *testing.T) {
 	}}
 	m.rules.Snapshot.State = "unavailable"
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "rules.retry"))
+	m, cmd := clickTarget(t, m, "rules.retry")
 	if cmd == nil || m.busy {
 		t.Fatal("rules retry did not start an independent page reader")
 	}
@@ -396,14 +395,14 @@ func TestLogsHeaderPauseResumeEndsSearchAndKeepsCapture(t *testing.T) {
 	m := headerModel("logs", 120, 32)
 	m.logsActivate("logs.search")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "logs.follow"))
-	if cmd != nil || !m.runtime.active || m.logs.Paused() || m.logs.Editing() || m.logs.Input().Focused() {
+	m, cmd := clickTarget(t, m, "logs.follow")
+	if cmd != nil || !m.runtime.active || m.logs.Reading().Paused || m.logs.Editing() || m.logs.Input().Focused() {
 		t.Fatal("Resume did not leave search and preserve the existing capture")
 	}
 	defer m.stopRuntime()
 	defer m.stopCoreStatus()
-	m, _ = click(m, findTarget(t, m, "logs.follow"))
-	if !m.runtime.active || !m.logs.Paused() {
+	m, _ = clickTarget(t, m, "logs.follow")
+	if !m.runtime.active || !m.logs.Reading().Paused {
 		t.Fatal("Pause interrupted capture instead of freezing display")
 	}
 }

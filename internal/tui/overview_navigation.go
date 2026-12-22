@@ -12,7 +12,7 @@ func (m *Model) overviewScrollKey(key tea.KeyPressMsg) bool {
 	if m.page != "overview" || m.inlineInstallVisible() || key.String() != "pgdown" && key.String() != "pgup" {
 		return false
 	}
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	delta := max(1, g.Height-1)
 	if key.String() == "pgup" {
 		delta = -delta
@@ -21,23 +21,6 @@ func (m *Model) overviewScrollKey(key tea.KeyPressMsg) bool {
 	if m.focus == "menu" || m.focus == "logo" || strings.HasPrefix(m.focus, "nav.") || strings.HasPrefix(m.focus, "notification.") {
 		return true
 	}
-	for _, target := range m.contentTargets() {
-		if target.ID == m.focus && target.Y >= m.scroll && target.Y < m.scroll+g.Height {
-			return true
-		}
-	}
-	cards := m.overviewCards()
-	for _, card := range cards {
-		if card.Y >= m.scroll && card.Y < m.scroll+g.Height {
-			m.focus = card.ID
-			return true
-		}
-	}
-	for _, card := range cards {
-		if card.Y < m.scroll+g.Height && card.Y+card.H > m.scroll {
-			m.focus = card.ID
-			return true
-		}
-	}
+	m.focus = m.overviewCardPage().PageFocus(m.focus, m.scroll, g.Height)
 	return true
 }

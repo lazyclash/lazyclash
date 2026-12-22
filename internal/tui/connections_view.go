@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -27,11 +27,11 @@ func (m *Model) connectionObservedAt() time.Time {
 
 func (m *Model) connectionBodyPrefix(width int, hasRows bool) layout.Block {
 	var body layout.Block
-	if m.dashboardOptions().BodyTopRows == 0 {
+	if m.layoutOptions().BodyTopRows == 0 {
 		body = m.connectionView().Toolbar(width, m.connectionView().ToolbarRows(width))
 	}
 	if !hasRows {
-		height := max(2, dashboardGeometry(m.dashboardOptions()).Height-len(body.Lines))
+		height := max(2, m.viewport().Height-len(body.Lines))
 		body.Append(m.emptyState(width, height, m.connectionsEmptyState()))
 		return body
 	}
@@ -55,15 +55,10 @@ func (m *Model) connectionTargets(width int) []layout.Region {
 	return body.Targets
 }
 
-func (m *Model) connectionWindow(width, height int) connections.Window {
+func (m *Model) connectionWindow(width, height int) frame.Body {
 	list := m.filteredConnections()
 	body := m.connectionBodyPrefix(width, len(list) > 0)
 	return m.connectionListView().Window(body, list, width, height, m.scroll)
-}
-
-func (m *Model) connectionsBody(width int) (string, []layout.Region) {
-	body := m.connectionWindow(width, -1)
-	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
 func (m *Model) connectionFocusValid() bool {
@@ -71,7 +66,7 @@ func (m *Model) connectionFocusValid() bool {
 	if key, ok := strings.CutPrefix(m.focus, "connection."); ok {
 		return list.Index(key, m.connections.SelectedIndex, m.connections.ClosedView) >= 0
 	}
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	leading := m.connectionBodyPrefix(g.Width, len(list) > 0)
 	for _, target := range append(leading.Targets, m.fixedContentTargets()...) {
 		if target.ID == m.focus {

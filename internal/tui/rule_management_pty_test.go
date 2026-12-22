@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,23 +21,13 @@ import (
 // TestRuleManagementPTYFixture is opt-in and uses no managed storage, core,
 // network, or system services.
 func TestRuleManagementPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_RULE_MANAGEMENT_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit rule management PTY report path required")
-	}
+	report := ptyReportPath(t, "RULE_MANAGEMENT")
 	b := newRuleManagementPTYBackend(report)
-	language := os.Getenv("LAZYCLASH_RULE_MANAGEMENT_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
+	language := ptyLanguage("RULE_MANAGEMENT")
+	testutil.NoError(t, Run(context.Background(), b, b, language))
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.writeReport(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, b.writeReport())
 }
 
 type ruleManagementPTYBackend struct {
@@ -75,7 +67,7 @@ func newRuleManagementPTYBackend(report string) *ruleManagementPTYBackend {
 		},
 	}
 	for index := range 15 {
-		b.providers = append(b.providers, controller.RuleProvider{Name: fmt.Sprintf("inline-extra-%02d", index), Type: "Rule", VehicleType: "Inline", Behavior: "domain", RuleCount: 100 + index})
+		b.providers = append(b.providers, controller.RuleProvider{Name: fmt.Sprintf("scroll-%02d", index), Type: "Rule", VehicleType: "HTTP", Behavior: "domain", RuleCount: 100 + index})
 	}
 	return b
 }

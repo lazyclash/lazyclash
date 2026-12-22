@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
@@ -22,8 +23,7 @@ func TestProxiesRecoverNestedViewAfterDirectoryReadFails(t *testing.T) {
 			}
 			m.focus = "node.0.0"
 			m.rememberPageView()
-			m, _ = update(m, key("o"))
-			m, _ = update(m, special(tea.KeyEnd))
+			m, _ = update(m, key("o"), special(tea.KeyEnd))
 			location := m.proxyFrame().Location()
 			if location.Group != "AUTO" || location.Identity.Node != "Extra 29" || location.Scroll == 0 || len(m.proxies.History) != 1 {
 				t.Fatalf("invalid scrolled nested fixture: %+v", location)
@@ -95,9 +95,7 @@ func TestProxiesRecoverLocationAfterLeavingSearchDuringDirectoryFailure(t *testi
 	m.focus = "node.1.2"
 	m.layout()
 	original := m.proxyFrame().Location()
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "HK"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, key("/"), paste("HK"), special(tea.KeyEnter))
 	healthy := m.snapshot
 	unavailable := healthy
 	unavailable.APIError = "fixture directory read failed"

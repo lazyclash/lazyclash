@@ -68,8 +68,8 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 		if m.focus != "websiteEditor.address" || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.required")) {
 			t.Fatal("blank address did not keep focus and explain the required input")
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "q"})
-		m, _ = click(m, findTarget(t, m, "websiteEditor.address.clear"))
+		m, _ = update(m, paste("q"))
+		m, _ = clickTarget(t, m, "websiteEditor.address.clear")
 		if m.websiteEditor.address.Value() != "" || m.quitting {
 			t.Fatal("failed to clear pasted text")
 		}
@@ -77,13 +77,13 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 		m, _ = update(m, special(tea.KeyEnter))
 		m, _ = update(m, tea.PasteMsg{Content: got.Name})
 		var cmd tea.Cmd
-		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
+		m, cmd = clickTarget(t, m, "websiteEditor.save")
 		m = finishWebsiteAction(t, m, cmd)
 		if m.form != "website-editor" || !strings.Contains(ansi.Strip(m.screen), "save failed") ||
 			m.websiteEditor.address.Value() != got.URL || m.websiteEditor.name.Value() != got.Name || !slices.Equal(m.overview.Sites(), prefs.DefaultWebsites()) {
 			t.Fatal("failed save lost the draft or changed the website list")
 		}
-		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
+		m, cmd = clickTarget(t, m, "websiteEditor.save")
 		m = finishWebsiteAction(t, m, cmd)
 		if m.form != "website-list" || m.focus != overview.WebsiteActionID(added) || !hasAction(m.targets, m.focus) || !slices.Contains(m.overview.Sites(), added) {
 			t.Fatalf("new website did not receive focus in the full list: %s/%s", m.form, m.focus)
@@ -117,7 +117,7 @@ func TestWebsiteEditorCancelPrecedesSubmit(t *testing.T) {
 			if m.focus != action.ID {
 				t.Fatalf("Tab from Cancel focused %q, want %q", m.focus, action.ID)
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			if m.focus != cancel.ID {
 				t.Fatalf("Shift+Tab from submit focused %q, want %q", m.focus, cancel.ID)
 			}
@@ -139,7 +139,7 @@ func TestWebsiteEditorStaleSiteRestoresCurrentList(t *testing.T) {
 	directionCleanup(t, &m)
 	m.beginWebsiteEdit(initial[0])
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "websiteEditor.save"))
+	m, cmd := clickTarget(t, m, "websiteEditor.save")
 	m = finishWebsiteAction(t, m, cmd)
 	if m.form != "" || m.focus != overview.WebsiteActionID(current[0]) || !slices.Equal(m.overview.Sites(), current) {
 		t.Fatal("stale edit did not restore the current list and focus")
@@ -171,9 +171,9 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 		if m.form != "website-editor" || m.focus != "websiteEditor.address" || m.websiteEditor.address.Value() != initial[1].URL || m.websiteEditor.name.Value() != initial[1].Name || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.edit")) {
 			t.Fatal("existing site's editor did not open prefilled")
 		}
-		m, _ = click(m, findTarget(t, m, "websiteEditor.address.clear"))
-		m, _ = update(m, tea.PasteMsg{Content: "Work.Example"})
-		m, _ = click(m, findTarget(t, m, "websiteEditor.name.clear"))
+		m, _ = clickTarget(t, m, "websiteEditor.address.clear")
+		m, _ = update(m, paste("Work.Example"))
+		m, _ = clickTarget(t, m, "websiteEditor.name.clear")
 		m, _ = update(m, tea.PasteMsg{Content: changed.Name})
 		if cancel {
 			m, _ = update(m, special(tea.KeyEscape))
@@ -264,15 +264,12 @@ func TestWebsiteEditorKeepsRulesAndFieldErrorsLocal(t *testing.T) {
 		if m.tooltip.bounds.W == 0 || m.focus != "websiteEditor.address" {
 			t.Fatal("no help for the site address")
 		}
-		m, _ = update(m, special(tea.KeyEsc))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyEsc), special(tea.KeyEnter))
 		field := findTarget(t, m, "websiteEditor.address")
 		if row := strings.Split(ansi.Strip(m.screen), "\n")[field.Y+field.H]; !strings.Contains(row, m.tr("websiteEditor.required")) {
 			t.Fatalf("missing address error: %s", row)
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "example.invalid"})
-		m, _ = update(m, special(tea.KeyEnter))
-		m, _ = update(m, tea.PasteMsg{Content: "Example"})
+		m, _ = update(m, paste("example.invalid"), special(tea.KeyEnter), paste("Example"))
 		for _, size := range [][2]int{{80, 24}, {32, 14}, {24, 11}} {
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			assertCanvas(t, m.screen, m.width, m.height)

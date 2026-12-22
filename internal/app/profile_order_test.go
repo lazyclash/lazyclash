@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"errors"
@@ -14,9 +16,7 @@ func TestRelocateProfilePersistsOrderWithoutChangingSelection(t *testing.T) {
 	for _, id := range []string{"gamma", "alpha", "beta"} {
 		addFixtureProfile(t, a, id)
 	}
-	if err := a.Apply(t.Context(), "gamma"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "gamma"))
 	before, err := a.Snapshot(t.Context())
 	ids := testProfileIDs(t, a, "alpha", "beta", "gamma")
 	slices.Sort(ids)
@@ -24,9 +24,7 @@ func TestRelocateProfilePersistsOrderWithoutChangingSelection(t *testing.T) {
 		t.Fatalf("initial profile order = %v, error = %v", before.Profiles, err)
 	}
 	libraryBefore, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	actionsBefore := len(svc.actions)
 	alpha, beta, gamma := testProfileID(t, a, "alpha"), testProfileID(t, a, "beta"), testProfileID(t, a, "gamma")
 	for _, move := range []struct {
@@ -38,9 +36,7 @@ func TestRelocateProfilePersistsOrderWithoutChangingSelection(t *testing.T) {
 		{alpha, beta, true}, // Retrying the same move keeps the saved order.
 		{gamma, beta, false},
 	} {
-		if err := a.RelocateProfile(t.Context(), move.id, move.neighbor, move.after); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.RelocateProfile(t.Context(), move.id, move.neighbor, move.after))
 	}
 	after, err := a.Snapshot(t.Context())
 	if err != nil || !slices.Equal(after.Profiles, []string{gamma, beta, alpha}) {
@@ -69,25 +65,17 @@ func TestRelocateProfileOrderFollowsImportsAndDeletes(t *testing.T) {
 	for _, id := range []string{"a", "b", "c"} {
 		addFixtureProfile(t, a, id)
 	}
-	if err := a.RelocateProfile(t.Context(), testProfileID(t, a, "c"), testProfileID(t, a, "a"), false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.RelocateProfile(t.Context(), testProfileID(t, a, "c"), testProfileID(t, a, "a"), false))
 	oldA := testProfileID(t, a, "a")
 	c, b := testProfileID(t, a, "c"), testProfileID(t, a, "b")
 	// Guarantee we exercise an explicit saved order, even if the random
 	// IDs happened to put C directly ahead of B by default.
 	for _, after := range []bool{true, false} {
-		if err := a.RelocateProfile(t.Context(), c, b, after); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.RelocateProfile(t.Context(), c, b, after))
 	}
-	if err := a.DeleteProfileWithReplacement(t.Context(), oldA, testProfileID(t, a, "b")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeleteProfileWithReplacement(t.Context(), oldA, testProfileID(t, a, "b")))
 	_, before, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if err := a.RelocateProfile(t.Context(), testProfileID(t, a, "b"), oldA, false); err == nil {
 		t.Fatal("reorder accepted a deleted neighbor")
 	}

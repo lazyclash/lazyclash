@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -170,4 +171,36 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		surface.Put(inset, i+edge, layout.Crop(line, contentWidth))
 	}
 	return surface.Render(m.screen), bounds
+}
+
+// The same anchor bounds govern painting and keyboard access to covered cards.
+func (m *Model) paintTooltip(o *dashboardOptions, g frame.Geometry, cache *dashboardFrame) {
+	if hit := tooltipAnchor(m.tooltip.anchors, m.tooltip.open); hit.ID != "" {
+		area := layout.Region{X: g.X, Y: g.Y, W: g.Width, H: g.Height}
+		if m.network.HasFieldTooltips() && hit.TooltipOnly() {
+			area = m.network.BodyBounds
+		} else if o.OverlayOwnsKeys || hit.Y < g.Y || g.Sidebar && hit.X < frame.SidebarWidth || strings.HasPrefix(hit.ID, "notification.") {
+			area = layout.Region{W: m.width, H: dashboardContentBottom(*o)}
+		} else if m.page == "settings" && hit.TooltipOnly() {
+			// Long field descriptions should not cross into the adjacent card.
+			for _, section := range cache.settings.Sections {
+				if x := hit.X - g.X; x >= section.X && x < section.X+section.W {
+					area.X, area.W = g.X+section.X, section.W
+					break
+				}
+			}
+		} else if pinned := len(o.Body.Pinned.Lines); !hit.Tooltip.TextAnchor.Empty() && hit.Y >= g.Y+pinned {
+			// Node names may extend to the terminal edge, below the pinned heading.
+			// The heading's own arrow keeps the full body as its placement area.
+			area = layout.Region{Y: g.Y + pinned, W: m.width, H: g.Height - pinned}
+		}
+		m.screen, m.tooltip.bounds = m.renderTooltip(hit.Tooltip.Text, hit, area, m.notification.Overlays)
+		// The next input must see the same card titles as the user, even
+		// though a click or Enter dismisses the tooltip before dispatch.
+		for i, target := range m.targets {
+			if target.TitleRow != 0 && layout.Overlap(target.Anchor(), m.tooltip.bounds) {
+				m.targets[i].PointerOnly = true
+			}
+		}
+	}
 }

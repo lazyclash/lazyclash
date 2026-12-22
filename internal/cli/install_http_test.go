@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) {
@@ -42,9 +43,7 @@ func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) 
 	var archive bytes.Buffer
 	gz := gzip.NewWriter(&archive)
 	_, _ = fmt.Fprintf(gz, "#!/bin/sh\necho 'Mihomo Meta %s fixture'\n", version)
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, gz.Close())
 	prefix := archive.Len() / 2
 	const etag = `"fixture-v1"`
 	var mu sync.Mutex

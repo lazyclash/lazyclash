@@ -1,6 +1,8 @@
 package store
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -12,18 +14,14 @@ import (
 func TestGuardAndSymlink(t *testing.T) {
 	root := t.TempDir()
 	p := filepath.Join(root, "file")
-	if err := Replace(p, []byte("old"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Replace(p, []byte("old"), nil, 0600))
 	if err := Replace(p, []byte("new"), nil, 0600); err == nil {
 		t.Fatal("overwrite")
 	}
 	if err := Replace(p, []byte("new"), []byte("wrong"), 0600); err == nil {
 		t.Fatal("modified file")
 	}
-	if err := Replace(p, []byte("new"), []byte("old"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Replace(p, []byte("new"), []byte("old"), 0600))
 	link := filepath.Join(root, "link")
 	os.Symlink(p, link)
 	if _, err := Read(link); err == nil {
@@ -36,9 +34,7 @@ func TestGuardAndSymlink(t *testing.T) {
 func TestLockCancellationAndReuse(t *testing.T) {
 	root := t.TempDir()
 	unlock, err := Lock(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancel()
 	if _, err := Lock(ctx, root); !errors.Is(err, context.DeadlineExceeded) {
@@ -46,9 +42,7 @@ func TestLockCancellationAndReuse(t *testing.T) {
 	}
 	unlock()
 	again, err := Lock(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	again()
 	if _, err := os.Stat(filepath.Join(root, ".lock")); err != nil {
 		t.Fatal(err)
@@ -60,19 +54,13 @@ func TestLockFileUsesSeparateNamespace(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	dataUnlock, err := Lock(ctx, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer dataUnlock()
 	settingsUnlock, err := LockFile(ctx, root, "settings.lock")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer settingsUnlock()
 	info, err := os.Stat(filepath.Join(root, "settings.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("lock mode = %o, want 0600", info.Mode().Perm())
 	}
@@ -102,9 +90,7 @@ func TestLockFileRejectsPathsAndSymlinks(t *testing.T) {
 	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("invalid lock names created storage: %v", err)
 	}
-	if err := os.Symlink("missing", filepath.Join(parent, "settings.lock")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Symlink("missing", filepath.Join(parent, "settings.lock")))
 	if unlock, err := LockFile(t.Context(), parent, "settings.lock"); err == nil {
 		unlock()
 		t.Fatal("opened a symlink as a lock")
@@ -114,17 +100,13 @@ func TestLockFileRejectsPathsAndSymlinks(t *testing.T) {
 func TestReadLockDoesNotCreateStorageAndCoordinatesWithWriters(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "absent")
 	readUnlock, err := ReadLock(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	readUnlock()
 	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("read lock created storage: %v", err)
 	}
 	writeUnlock, err := Lock(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Millisecond)
 	defer cancel()
 	if _, err := ReadLock(ctx, root); !errors.Is(err, context.DeadlineExceeded) {
@@ -132,13 +114,9 @@ func TestReadLockDoesNotCreateStorageAndCoordinatesWithWriters(t *testing.T) {
 	}
 	writeUnlock()
 	readUnlock, err = ReadLock(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	second, err := ReadLock(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	second()
 	ctx, cancelWriter := context.WithTimeout(t.Context(), 60*time.Millisecond)
 	defer cancelWriter()
@@ -147,8 +125,6 @@ func TestReadLockDoesNotCreateStorageAndCoordinatesWithWriters(t *testing.T) {
 	}
 	readUnlock()
 	writeUnlock, err = Lock(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	writeUnlock()
 }

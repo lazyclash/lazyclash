@@ -22,7 +22,7 @@ func confirmationModel(t *testing.T, prefix string) Model {
 		return m
 	}
 	m := connectionsModel(t, &fakeBackend{})
-	m, _ = click(m, findTarget(t, m, "conn.close-all"))
+	m, _ = clickTarget(t, m, "conn.close-all")
 	return m
 }
 

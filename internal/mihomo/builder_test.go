@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func buildOptions(base string) BuildOptions {
@@ -18,13 +19,9 @@ func buildOptions(base string) BuildOptions {
 func builtConfig(t *testing.T, opts BuildOptions) map[string]any {
 	t.Helper()
 	raw, err := Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var cfg map[string]any
-	if err := yaml.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, yaml.Unmarshal(raw, &cfg))
 	return cfg
 }
 
@@ -132,17 +129,13 @@ ipv6: false
 `)
 	opts.Edits.Rules.Prepend = []string{"DOMAIN,local.invalid,DIRECT"}
 	raw, report, err := BuildWithReport(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	again, err := Build(opts)
 	if err != nil || !bytes.Equal(again, raw) {
 		t.Fatal("repeated build did not generate identical YAML", err)
 	}
 	cfg, err := decodeConfig(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	dns := cfg["dns"].(map[string]any)
 	if !reflect.DeepEqual(dns, map[string]any{
 		"enable": true, "default-nameserver": []any{"127.0.0.3"},
@@ -260,9 +253,7 @@ func TestBuildPreservesMihomoRegexAndPassRuleSyntax(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before, err := decodeConfig([]byte(tc.base))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			after := builtConfig(t, buildOptions(tc.base))
 			if !reflect.DeepEqual(before["rules"], after["rules"]) {
 				t.Fatal("builder rewrote core-specific rule syntax")

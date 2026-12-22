@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"slices"
 	"testing"
 )
@@ -48,9 +50,7 @@ rules:
 	}
 
 	_, view, err := BuildWithReport(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	want := []OutboundReference{
 		{Kind: OutboundReferenceRule, Index: 1, Rule: customRule},
 		{Kind: OutboundReferenceRule, Index: 3, Rule: sourceRule},

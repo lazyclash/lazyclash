@@ -108,7 +108,7 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 			m.layout()
 			openAdvanced := func(id string) {
 				t.Helper()
-				m, _ = click(m, findTarget(t, m, settings.AdvancedID))
+				m, _ = clickTarget(t, m, settings.AdvancedID)
 				if m.menu.IsOpen() || m.form != clientPreferenceForm || m.clientSetting.id != settings.AdvancedID {
 					t.Fatalf("advanced settings form did not open: form=%q menu=%+v", m.form, m.menu)
 				}
@@ -123,12 +123,11 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 			if m.form != clientPreferenceForm || m.clientSetting.inputs[1].Placeholder != "45" || m.clientSetting.inputs[1].Value() != "" {
 				t.Fatalf("not editing the optional default timeout: %q %q", m.clientSetting.inputs[1].Value(), m.clientSetting.inputs[1].Placeholder)
 			}
-			m, _ = update(m, tea.PasteMsg{Content: "Agent/1"})
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, paste("Agent/1"), special(tea.KeyEnter))
 			if m.inputFocus != string(prefs.SubscriptionTimeout) || m.busy {
 				t.Fatal("Enter did not advance to timeout")
 			}
-			m, _ = update(m, tea.PasteMsg{Content: "invalid"})
+			m, _ = update(m, paste("invalid"))
 			if cmd := m.saveClientSetting(); m.busy || m.failure == "" {
 				t.Fatalf("invalid timeout not stopped in the form: %v", cmd != nil)
 			}
@@ -136,7 +135,7 @@ func TestAppSettingsSelectSaveResetAndCancel(t *testing.T) {
 				t.Fatal("invalid timeout lost focus or sibling value")
 			}
 			m, _ = click(m, findTarget(t, m, string(prefs.SubscriptionTimeout)+".clear"))
-			m, _ = update(m, tea.PasteMsg{Content: "80"})
+			m, _ = update(m, paste("80"))
 			cmd := m.saveClientSetting()
 			if cmd == nil || !m.busy {
 				t.Fatal("valid timeout did not queue a save")
@@ -231,13 +230,12 @@ func TestClientSettingFocusAndResize(t *testing.T) {
 			if m.inputFocus != second || m.View().Cursor == nil || save != findTarget(t, m, formSubmitID) {
 				t.Fatalf("%s/%s: focus or buttons moved unexpectedly", lang, id)
 			}
-			m, _ = update(m, tea.PasteMsg{Content: "17"})
+			m, _ = update(m, paste("17"))
 			if !m.ctrlCHasDraft() {
 				t.Fatal("timeout-only draft not detected")
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 22, Height: 9})
-			m, _ = update(m, tea.PasteMsg{Content: "99"})
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, paste("99"), special(tea.KeyEnter))
 			m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 			if m.inputFocus != second || m.clientSetting.inputs[1].Value() != "17" || m.busy {
 				t.Fatal("hidden form consumed input or lost draft")
@@ -248,8 +246,7 @@ func TestClientSettingFocusAndResize(t *testing.T) {
 					t.Fatalf("focus %s, want %s", m.inputFocus, want)
 				}
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, shiftTab(), special(tea.KeyEnter))
 			if m.form != "" || m.focus != settings.AdvancedID || m.snapshot.ClientSettings != (prefs.ClientSettings{}) {
 				t.Fatal("cancel failed to restore the row")
 			}

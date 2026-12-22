@@ -75,10 +75,9 @@ def proxy_mode_faces(terminal, words):
 
 def proxy_header_positions(terminal, words):
     title = control_position(terminal, words["dashboard.page.proxies"])
-    try:
-        provider = control_position(terminal, words["providers.title.proxies"])
-    except AssertionError:
-        provider = control_position(terminal, "≡")
+    # The compact action keeps the collection icon. The sort icon in
+    # the first directory row is not a provider action.
+    provider = control_position(terminal, "▦")
     modes = []
     bottom = max(title[1], provider[1])
     if terminal.screen.columns >= 50:
@@ -109,9 +108,10 @@ def assert_proxy_header(terminal, words, direct=False):
         # The rectangular action has two focus cells and one padding cell.
         x, _, width = faces[-1]
         assert provider[0] - 3 - (x + width) == 4, "mode/provider spacing changed"
-        provider_label = words["providers.title.proxies"]
-        if not "".join(terminal.screen.cells[provider[1]][provider[0]:]).startswith(provider_label):
-            provider_label = "≡"
+        provider_label = "▦"
+        if terminal.screen.columns >= 90:
+            provider_label += " " + words["providers.title.proxies"]
+            assert "".join(terminal.screen.cells[provider[1]][provider[0]:]).startswith(provider_label)
         provider_width = terminal.screen.cell_offset(terminal.screen.cells[provider[1]][provider[0]:], len(provider_label))
         row = terminal.screen.cells[provider[1]]
         edges = row[provider[0] - 1], row[provider[0] + provider_width]
@@ -193,6 +193,7 @@ def wait_mode(terminal, words, mode):
 
 
 def is_candidate_row(line, following):
+    line = group_line(line)
     return CARD_META.search(following) and not (GROUP_TRAILING.search(line) or MEMBER_HEADER.match(line))
 
 
@@ -239,11 +240,15 @@ def wheel_body(terminal, down=True):
     terminal.settle()
 
 
+def group_line(row):
+    # The dashboard scrollbar occupies the outer gutter. Only drop a
+    # trailing rail cell, never punctuation inside a group or node name.
+    return re.sub(r"[│┃↑↓↕] *$", "", "".join(row))
 
 
 def group_header(terminal, name):
     for y, row in enumerate(terminal.screen.cells):
-        line = "".join(row)
+        line = group_line(row)
         match = re.search(r"(?<!\S)" + re.escape(name) + r"(?=[ \t]{2,}|[ \t]›)", line)
         if match and terminal.screen.columns >= SIDEBAR_MIN_WIDTH:
             # Only the first field in the body names this group. The next
@@ -293,7 +298,7 @@ def collapse_all(terminal, words):
         terminal.click_text(words["proxies.collapse_all"])
         terminal.settle()
     assert words["proxies.collapse_all"] not in terminal.screen.text(), "collapse-all action did not clear expansion state"
-    assert not any("".join(row).rstrip().endswith(DISCLOSURE_EXPANDED) for row in terminal.screen.cells), "collapse-all left a visible group open"
+    assert not any(group_line(row).rstrip().endswith(DISCLOSURE_EXPANDED) for row in terminal.screen.cells), "collapse-all left a visible group open"
 
 
 def browse_group(terminal, words, name):
@@ -620,7 +625,7 @@ def assert_card_spacing(terminal, profile, spacing):
     elif not edges:
         first = min(x for x, _ in positions) - 2
         gap_row = terminal.screen.cells[ys[0] - 1]
-        assert not "".join(gap_row[first:]).strip(), "group header touches the first card row"
+        assert not group_line(gap_row[first:]).strip(), "group header touches the first card row"
     cells, styles = terminal.screen.cells, terminal.screen.styles
     xs = sorted({x for x, _ in positions})
     if edges:
@@ -810,7 +815,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(" URLTest ")
         terminal.settle()
         assert not any(re.search(r"(?<!\S)PROXY\s{2,}", line) and GROUP_TRAILING.search(line)
-                       for line in terminal.screen.text().splitlines()), "reference view still renders the parent directory"
+                       for line in map(group_line, terminal.screen.cells)), "reference view still renders the parent directory"
         auto_row = group_header(terminal, "AUTO")[1]
         jp_x, jp_y = candidate_position(terminal, "JP 01", auto_row + 1)
         click_cell(terminal, jp_x, jp_y)

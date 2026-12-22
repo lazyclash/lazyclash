@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -34,7 +33,7 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 		}
 		proposed := plan.Proposed
 		proposed.NewSecret = plan.replacementSecret()
-		fresh, m, old, checked, err := a.prepareRuntimeSettingsLocked(ctx, &plan.Current, proposed, plan.proxyAuth)
+		fresh, checked, err := a.prepareRuntimeSettingsLocked(ctx, &plan.Current, proposed, plan.proxyAuth)
 		if err != nil {
 			return err
 		}
@@ -56,12 +55,12 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 				}
 			}
 		}
-		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, checked, original, next, &result)
+		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, checked, original, next, &result)
 	})
 	return result, err
 }
 
-func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, checked *checkedRuntimeSettings, originalPrefs, nextPrefs TerminalPreferences, result *RuntimeSettingsResult) error {
+func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, checked *checkedRuntimeSettings, originalPrefs, nextPrefs TerminalPreferences, result *RuntimeSettingsResult) error {
 	active := fresh.Proposed.activeListeners()
 	controllerAddress := active.HTTPControllerAddress()
 	var enabled *bool
@@ -75,8 +74,8 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controllerAddress, Changed: originalPrefs != nextPrefs}
 		return nil
 	}
-	oldManifest := m
-	oldManifest.accessRules = fresh.Current.AccessRules
+	m := checked.before
+	m.accessRules, m.proxyUsers = fresh.Proposed.AccessRules, checked.users
 	m.Controller, m.Port, m.Listeners = controllerAddress, active.MixedPort, active.ListenerOptions
 	m.PausedController = nil
 	if fresh.Proposed.ExternalControlPaused {
@@ -89,7 +88,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	}
 	change := planGeoTransition(m.GeoSources, checked.geo)
 	m.GeoSources = checked.geo.Sources
-	tx, err := a.stageApply(old, m, checked.config, checked.geo)
+	tx, err := a.stageApply(checked.target, m, checked.config, checked.geo)
 	if err != nil {
 		return err
 	}
@@ -100,12 +99,10 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err != nil {
 		return err
 	}
-	identity, _ := json.Marshal([]any{a.Home, a.Name, old, tx.OldGuard, m.BinarySHA, status.Active, status.State, profileProcess(status)})
-	if digest(identity) != fresh.guard {
+	if a.settingsIdentity(tx.Old, tx.OldGuard, m.BinarySHA, status) != fresh.guard {
 		return diag.New("diagnostic.settings.checkChanged", "service changed while checking the settings; review them again")
 	}
-	bin, activeConfig, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, activeConfig, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	// A saved address edited while paused changes only the manifest.
@@ -157,7 +154,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		}
 	}
 	if tx.ListenerPatch {
-		if err := a.patchSettingsReady(ctx, oldManifest, m, status, &tx.pending, &tx.raw); err != nil {
+		if err := a.patchSettingsReady(ctx, checked.before, m, status, &tx.pending, &tx.raw); err != nil {
 			return rollback(err)
 		}
 	}
@@ -169,14 +166,14 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		if err := a.applyProfileReady(ctx, m, status, &tx.pending, &tx.raw, controller.Client.Reload); err != nil {
 			return rollback(err)
 		}
-		if err := a.confirmSettings(ctx, oldManifest, m, status); err != nil {
+		if err := a.confirmSettings(ctx, checked.before, m, status); err != nil {
 			return rollback(err)
 		}
 	case fresh.RestartRequired:
 		if err := a.restartReady(ctx, m); err != nil {
 			return rollback(err)
 		}
-		if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(oldManifest, m)); err != nil {
+		if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(checked.before, m)); err != nil {
 			return rollback(err)
 		}
 	default:

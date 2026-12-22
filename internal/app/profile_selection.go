@@ -81,15 +81,8 @@ func (a *App) publishProfileSelection(ctx context.Context, old string, m manifes
 }
 
 func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) {
-	if err := a.requireService(); err != nil {
-		return service.Status{}, err
-	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return service.Status{}, err
-	}
-	status, err := a.Service.Inspect(ctx)
-	if err == nil && (status.State == "activating" || status.State == "deactivating" || status.State == "reloading") {
+	status, err := a.verifiedStatus(ctx)
+	if err == nil && serviceChanging(status) {
 		return status, diag.New("diagnostic.profile.serviceChanging", "service is changing state")
 	}
 	return status, err

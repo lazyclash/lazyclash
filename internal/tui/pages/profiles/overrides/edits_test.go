@@ -31,15 +31,15 @@ func TestOverrideRuleCandidatesPreserveParent(t *testing.T) {
 	var session Session
 	session.Draft.Edits.Rules = mihomo.RuleEdits{Prepend: []string{"first", "next"}, Append: []string{"last"}, Remove: []string{"base"}}
 	row := mihomo.RuleRow{Source: mihomo.EditSourceCustom, Position: mihomo.RulePrepend, Index: 0}
-	moved, ok := session.EditRules("relocate", row, nil)
+	moved, ok := session.editRules("relocate", row, nil)
 	if !ok || !slices.Equal(moved.Rules.Prepend, []string{"next"}) || !slices.Equal(moved.Rules.Append, []string{"last", "first"}) {
 		t.Fatal("relocating a custom rule did not preserve placement order")
 	}
 	base := mihomo.RuleRow{Text: "base"}
-	if _, ok := session.EditRules("remove", base, nil); ok {
+	if _, ok := session.editRules("remove", base, nil); ok {
 		t.Fatal("a repeated removal produced another candidate")
 	}
-	restored, ok := session.EditRules("restore", base, nil)
+	restored, ok := session.editRules("restore", base, nil)
 	if !ok || len(restored.Rules.Remove) != 0 || session.Draft.Edits.Rules.Remove[0] != "base" ||
 		!slices.Equal(session.Draft.Edits.Rules.Prepend, []string{"first", "next"}) {
 		t.Fatal("constructing an edit changed the accepted session")
@@ -54,16 +54,16 @@ func TestOverrideOutboundsValidateWholeBatchAndKeepSelection(t *testing.T) {
 	for _, invalid := range []map[string]any{
 		first, {"name": "existing", "type": "select"}, {"name": "added", "type": "select"}, {"name": "missing type"},
 	} {
-		draft, name, err := session.AddOutbounds("groups", []map[string]any{first, invalid}, true)
+		draft, name, err := session.addOutbounds("groups", []map[string]any{first, invalid}, true)
 		if err == nil || name != "" || len(draft.Groups) != 1 || draft.Groups[0].Name != "added" {
 			t.Fatal("an invalid batch produced a partial import")
 		}
 	}
-	draft, name, err := session.AddOutbounds("groups", []map[string]any{first}, true)
+	draft, name, err := session.addOutbounds("groups", []map[string]any{first}, true)
 	if err != nil || name != "new" || len(draft.Groups) != 2 || draft.Groups[0].Name != name || !draft.Groups[0].Prepend {
 		t.Fatal("a valid prepend lost the new selection")
 	}
-	removed, ok := session.ChangeOutbound("groups", "remove", "added")
+	removed, ok := session.changeOutbound("groups", "remove", "added")
 	if !ok || len(removed.Groups) != 0 || session.Draft.Edits.Groups[0].Name != "added" {
 		t.Fatal("a pending removal changed the accepted list")
 	}

@@ -26,6 +26,14 @@ func (m *Model) inputLayer() inputLayer {
 	case m.notification.Panel.Open:
 		// Notification details open above the page or any dialog.
 		return layerNotice
+	}
+	return m.contentLayer()
+}
+
+// A menu or expanded notification takes input above the surface it covers.
+// Keep the underlying dialog visible while that happens.
+func (m *Model) contentLayer() inputLayer {
+	switch {
 	case m.network.Open:
 		return layerNetwork
 	case m.wizard.Open || m.downloads.Open:

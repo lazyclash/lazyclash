@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"errors"
@@ -65,21 +67,19 @@ func openOverrideEditFixture(t *testing.T, global bool, raw string) (Model, *ove
 	t.Helper()
 	m, base := customizationFixtureModel(t)
 	b := &overrideEditFixtureBackend{customizationFixtureBackend: base, source: filepath.Join(t.TempDir(), "never-edit.yaml")}
-	if err := os.WriteFile(b.source, []byte("sentinel\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(b.source, []byte("sentinel\n"), 0600))
 	m.backend, m.editorPreference = b, "true"
 	m.locale = i18n.New(i18n.Chinese)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 118, Height: 32})
 	if global {
 		b.saved.GlobalOverride, b.saved.HasGlobalOverride = []byte(raw), raw != ""
-		m = acceptCustomizationFixture(t, m, m.openGlobalOverride())
+		m.finishCustomization(t, m.openGlobalOverride())
 	} else {
 		b.saved.ProfileOverride, b.saved.HasProfileOverride = []byte(raw), raw != ""
-		m = acceptCustomizationFixture(t, m, m.openProfileCustomization(base.snapshot.Applied, "profile.0"))
-		m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
+		m.finishCustomization(t, m.openProfileCustomization(base.snapshot.Applied, "profile.0"))
+		m, _ = click(m, findTarget(t, m, overrides.RowID(overrides.ProfileItem)))
 	}
-	m, cmd := click(m, findTarget(t, m, customOverrideEdit))
+	m, cmd := clickTarget(t, m, overrides.EditID)
 	opened, ok := profileJobMessage(t, cmd).(profileEditorOpenedMsg)
 	if !ok || opened.err != nil || opened.state.inline == nil || opened.state.tempDir != "" {
 		t.Fatalf("opening the override should load inline without preparing an external file: %+v", opened)
@@ -90,7 +90,7 @@ func openOverrideEditFixture(t *testing.T, global bool, raw string) (Model, *ove
 
 func editOverrideExternallyForTest(t *testing.T, m Model, draft, external string, failed bool) Model {
 	t.Helper()
-	m, cmd := click(m, findTarget(t, m, profileEditorExternal))
+	m, cmd := clickTarget(t, m, profileEditorExternal)
 	prepared, ok := profileJobMessage(t, cmd).(overrideEditorPreparedMsg)
 	if !ok || prepared.err != nil || prepared.temp.tempDir == "" {
 		t.Fatalf("expected the explicit external handoff to prepare a private draft: %+v", prepared)
@@ -109,9 +109,7 @@ func editOverrideExternallyForTest(t *testing.T, m Model, draft, external string
 	}
 	// Exercise the real result and cleanup code without starting an editor
 	// in a unit test. The terminal fixture covers tea.ExecProcess itself.
-	if err := os.WriteFile(prepared.temp.path, []byte(external), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(prepared.temp.path, []byte(external), 0600))
 	exited := readEditorOutput(m.id, prepared.temp.path)
 	if failed {
 		exited.err = errors.New("fixture editor failed")
@@ -165,13 +163,13 @@ func TestInlineYAMLOverrideExternalDraftAndValidatedSave(t *testing.T) {
 				t.Fatal("failed save didn't leave the same draft ready to retry")
 			}
 			b.err = nil
-			m, cmd = click(m, findTarget(t, m, profileEditorSave))
+			m, cmd = clickTarget(t, m, profileEditorSave)
 			m, reload := update(m, profileJobResult(t, cmd))
-			if m.form != customizationForm || m.profileDialogs.customization.Page.Focus != customOverrideEdit ||
+			if m.form != customizationForm || m.profileDialogs.customization.Page.Focus != overrides.EditID ||
 				b.writes != 2 || b.docID != id || string(b.written) != external {
 				t.Fatal("explicit Save didn't submit the complete draft to the right scope")
 			}
-			m = acceptCustomizationFixture(t, m, reload)
+			m.finishCustomization(t, reload)
 			if hasAction(m.targets, profileEditorExternal) {
 				t.Fatal("a saved override preview exposed the draft's edit tool")
 			}
@@ -208,12 +206,12 @@ func TestLongOverrideUsesManualExternalPreviewAndExplicitSave(t *testing.T) {
 	if e = m.profileDialogs.editor.inline; e.area != nil || e.preview == nil || !e.dirty || b.writes != 0 {
 		t.Fatal("return should preview the edited long draft without saving")
 	}
-	m, cmd := click(m, findTarget(t, m, profileEditorSave))
+	m, cmd := clickTarget(t, m, profileEditorSave)
 	m, reload := update(m, profileJobResult(t, cmd))
 	if b.writes != 1 || string(b.written) != edited {
 		t.Fatal("Save read from the preview rather than the full draft")
 	}
-	m = acceptCustomizationFixture(t, m, reload)
+	m.finishCustomization(t, reload)
 	if m.form != customizationForm {
 		t.Fatal("long draft did not return to the current scope")
 	}
@@ -222,9 +220,9 @@ func TestLongOverrideUsesManualExternalPreviewAndExplicitSave(t *testing.T) {
 func TestCancelOverrideAfterExternalImportNeverWrites(t *testing.T) {
 	m, b := openOverrideEditFixture(t, false, "log-level: info\n")
 	m = editOverrideExternallyForTest(t, m, "log-level: info\n", "log-level: debug\n", false)
-	m, _ = click(m, findTarget(t, m, profileEditorCancel))
-	m, _ = click(m, findTarget(t, m, profileEditorDiscard))
-	if m.form != customizationForm || m.profileDialogs.customization.Page.Focus != customOverrideEdit ||
+	m, _ = clickTarget(t, m, profileEditorCancel)
+	m, _ = clickTarget(t, m, profileEditorDiscard)
+	if m.form != customizationForm || m.profileDialogs.customization.Page.Focus != overrides.EditID ||
 		b.writes != 0 || string(b.saved.ProfileOverride) != "log-level: info\n" {
 		t.Fatal("discard did not return without persisting the imported draft")
 	}
@@ -339,22 +337,22 @@ func TestClearingLocalOverrideOnlyRemovesItOnExplicitSave(t *testing.T) {
 	if plain := ansi.Strip(m.View().Content); strings.Contains(plain, removeHint) || !strings.Contains(plain, m.failure) {
 		t.Fatal("the removal hint should never replace an actionable error")
 	}
-	m, _ = click(m, findTarget(t, m, profileEditorCancel))
-	m, _ = click(m, findTarget(t, m, profileEditorDiscard))
+	m, _ = clickTarget(t, m, profileEditorCancel)
+	m, _ = clickTarget(t, m, profileEditorDiscard)
 	if b.writes != 0 || string(b.saved.ProfileOverride) != original ||
-		hasAction(m.targets, customOverrideDelete) || hasAction(m.targets, customOverrideToggle) {
+		hasAction(m.targets, overrides.DeleteID) || hasAction(m.targets, overrides.ToggleID) {
 		t.Fatal("Cancel did not preserve the configured override and simple preview")
 	}
 
-	m, cmd := click(m, findTarget(t, m, customOverrideEdit))
+	m, cmd := clickTarget(t, m, overrides.EditID)
 	m, _ = update(m, profileJobMessage(t, cmd))
 	m = removeDraft(m)
-	m, cmd = click(m, findTarget(t, m, profileEditorSave))
+	m, cmd = clickTarget(t, m, profileEditorSave)
 	m, cmd = update(m, profileJobResult(t, cmd))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.finishCustomization(t, cmd)
 	if b.writes != 1 || b.saved.HasProfileOverride || len(b.saved.ProfileOverride) != 0 ||
 		string(b.saved.GlobalOverride) != "ipv6: false\n" ||
-		!strings.Contains(ansi.Strip(m.View().Content), "未配置") || !hasAction(m.targets, customOverrideEdit) {
+		!strings.Contains(ansi.Strip(m.View().Content), "未配置") || !hasAction(m.targets, overrides.EditID) {
 		t.Fatal("saving the empty draft did not remove only the subscription YAML")
 	}
 	if source, err := os.ReadFile(b.source); err != nil || string(source) != "sentinel\n" {
@@ -369,25 +367,25 @@ func TestLocalOverrideStatusKeepsDisabledDistinctFromConfigured(t *testing.T) {
 			c := &m.profileDialogs.customization
 			c.Draft.ProfileOverrideEnabled = enabled
 			m.layout()
-			m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
+			m, _ = click(m, findTarget(t, m, overrides.RowID(overrides.ProfileItem)))
 			want := "已配置"
 			if !enabled {
 				want = "已停用"
 			}
 			lines := strings.Split(ansi.Strip(m.View().Content), "\n")
 			if width >= customizationWideWidth {
-				row := findTarget(t, m, customizationRailAction(false, workspaceProfileItem))
+				row := findTarget(t, m, overrides.RailID(false, overrides.ProfileItem))
 				lines = lines[row.Y : row.Y+1]
 			} else {
-				doc := findTarget(t, m, customDocument)
+				doc := findTarget(t, m, overrides.DocumentID)
 				lines = lines[doc.Y-1 : doc.Y]
 			}
 			if !strings.Contains(lines[0], want) || strings.Contains(lines[0], "⋯") || b.overrideWrites != 0 {
 				t.Fatalf("width %d: truthful read-only status missing: %q", width, lines[0])
 			}
-			buttons := m.customizationButtons()
-			if got := buttons[len(buttons)-2:]; got[0].id != customClose || got[1].id != customOverrideEdit ||
-				got[1].label != "workspace.edit_local" {
+			buttons := m.overrideView().Buttons()
+			if got := buttons[len(buttons)-2:]; got[0].ID != overrides.CloseID || got[1].ID != overrides.EditID ||
+				got[1].Label != m.tr("customization.workspace.edit_local") {
 				t.Fatal("the local scope preview should only offer Close and Edit after any Back control")
 			}
 		}

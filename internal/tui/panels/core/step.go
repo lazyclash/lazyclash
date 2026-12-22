@@ -7,7 +7,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func UpdateStatusLabel(locale i18n.Localizer, status mihomo.UpdateStatus) string {
+func updateStatusLabel(locale i18n.Localizer, status mihomo.UpdateStatus) string {
 	switch status {
 	case mihomo.UpdateCurrent:
 		return locale.T("core_update.current")

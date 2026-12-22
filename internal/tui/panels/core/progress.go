@@ -21,7 +21,7 @@ type TransferView struct {
 	Icons  widget.Icons
 }
 
-func (m TransferView) Elapsed(w Model, now time.Time, width int) string {
+func (m TransferView) elapsed(w *Model, now time.Time, width int) string {
 	seconds := int(w.Transfers.Elapsed(now) / time.Second)
 	value := fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 	if seconds >= 3600 {
@@ -41,7 +41,7 @@ type TransferRow struct {
 	Ready                                bool
 }
 
-func (m TransferView) Row(w Model, name string, now time.Time) TransferRow {
+func (m TransferView) Row(w *Model, name string, now time.Time) TransferRow {
 	f := w.Transfers.File(name)
 	isCore := name == "Mihomo"
 	local := isCore && (w.LocalMode || w.Plan.Local != "")
@@ -57,9 +57,9 @@ func (m TransferView) Row(w Model, name string, now time.Time) TransferRow {
 		row.Fraction = min(1, float64(f.Downloaded)/float64(total))
 	}
 	if !local && (total > 0 || f.Downloaded > 0) {
-		row.Size = ByteSize(m.Locale, f.Downloaded)
+		row.Size = byteSize(m.Locale, f.Downloaded)
 		if total > 0 {
-			totalSize := ByteSize(m.Locale, total)
+			totalSize := byteSize(m.Locale, total)
 			_, unit, _ := strings.Cut(totalSize, " ")
 			if f.Downloaded == 0 && total >= 1024 {
 				row.Size = "0.0"
@@ -102,7 +102,7 @@ func (m TransferView) Row(w Model, name string, now time.Time) TransferRow {
 			row.State = m.Locale.T("dashboard.setup.transferStaged")
 		}
 		if row.Size != "" {
-			row.Size = ByteSize(m.Locale, max(total, f.Downloaded))
+			row.Size = byteSize(m.Locale, max(total, f.Downloaded))
 		}
 		return row
 	case download.FileFailed, download.FileTimedOut:
@@ -151,7 +151,7 @@ func (m TransferView) Row(w Model, name string, now time.Time) TransferRow {
 		row.Detail = m.Locale.T("dashboard.setup.idleSeconds", int(idle/time.Second))
 		row.DetailColor = theme.Warning
 	} else if f.BytesPerSecond > 0 {
-		row.Rate = ByteSize(m.Locale, int64(f.BytesPerSecond)) + "/s"
+		row.Rate = byteSize(m.Locale, int64(f.BytesPerSecond)) + "/s"
 		if remaining := f.ETASeconds; remaining > 0 {
 			key, value := "dashboard.setup.etaSeconds", int(math.Ceil(remaining/10))*10
 			if remaining >= 60 {
@@ -165,7 +165,7 @@ func (m TransferView) Row(w Model, name string, now time.Time) TransferRow {
 	return row
 }
 
-func (m TransferView) StateWidth() int {
+func (m TransferView) stateWidth() int {
 	return max(6, ansi.StringWidth(m.Locale.T("dashboard.setup.interrupted")),
 		ansi.StringWidth(m.Locale.T("dashboard.setup.notStarted")),
 		ansi.StringWidth(m.Locale.T("dashboard.setup.transferStaged")),
@@ -181,7 +181,7 @@ func (r TransferRow) Progress(bar widget.Progress) string {
 	return bar.ViewAs(r.Fraction)
 }
 
-func (m TransferView) Phase(w Model) string {
+func (m TransferView) Phase(w *Model) string {
 	if w.Cancelling {
 		return m.Locale.T("wizard.cancelling_progress")
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestPresentationDiagnosticsDoNotChangeMachineOutput(t *testing.T) {
@@ -31,13 +32,9 @@ func TestPresentationDiagnosticsDoNotChangeMachineOutput(t *testing.T) {
 	} {
 		t.Run(pair.name, func(t *testing.T) {
 			before, err := json.Marshal(pair.before)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			after, err := json.Marshal(pair.after)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if string(before) != string(after) {
 				t.Fatalf("machine output changed:\n%s\n%s", before, after)
 			}

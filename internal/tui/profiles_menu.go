@@ -81,7 +81,7 @@ func (m *Model) openProfileMenuAt(x, y int) {
 // Use the whole visible card, including its buttons, for menu positioning.
 // A click beside an overlapping notice must still pass the visibility check.
 func (m *Model) profileMenuCardRegions() []layout.Region {
-	g := dashboardGeometry(m.dashboardOptions())
+	g := m.viewport()
 	grid := m.profileView().Grid(g.Width)
 	cards := grid.VisibleCards(m.scroll, m.scroll+g.Height)
 	regions := cards[:0]

@@ -3,6 +3,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -16,9 +18,7 @@ func TestFileCapabilityRejectedBeforeExecution(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "executed")
 	bin := filepath.Join(dir, "mihomo")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+marker+"'\necho 'Mihomo Meta v1.19.33 linux amd64'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+marker+"'\necho 'Mihomo Meta v1.19.33 linux amd64'\n"), 0700))
 	// VFS_CAP_REVISION_2 plus EFFECTIVE, with CAP_NET_ADMIN in permitted.
 	capability := make([]byte, 20)
 	binary.LittleEndian.PutUint32(capability[0:4], 0x02000001)

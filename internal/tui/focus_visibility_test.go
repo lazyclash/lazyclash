@@ -35,8 +35,7 @@ func TestOffscreenEditorHintsFollowThePaintedField(t *testing.T) {
 
 	m := profileNavigationModel(40, 16)
 	directionCleanup(t, &m)
-	m, _ = update(m, key("a"))
-	m, _ = update(m, tea.PasteMsg{Content: "https://example.invalid/demo"})
+	m, _ = update(m, key("a"), paste("https://example.invalid/demo"))
 	for range 3 {
 		m, _ = update(m, tea.MouseWheelMsg{X: 9, Y: 10, Button: tea.MouseWheelDown})
 	}
@@ -114,10 +113,7 @@ func TestOffscreenLanguageAndReverseTraversal(t *testing.T) {
 	if !m.menu.IsOpen() {
 		t.Fatal("visible language menu did not open")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyTab), special(tea.KeyEnd), shiftTab())
 	if m.focus != "settings.language" || !m.targetVisible(m.focus) {
 		t.Fatalf("Shift+Tab lost the logical previous stop: %s", m.focus)
 	}

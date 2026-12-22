@@ -31,7 +31,7 @@ func TestCoreNumberRequiresVisibleField(t *testing.T) {
 	for _, reason := range []string{"short", "narrow", "notice"} {
 		t.Run(reason, func(t *testing.T) {
 			m, _ := numberEditorModel(t)
-			m, _ = update(m, tea.PasteMsg{Content: "33"})
+			m, _ = update(m, paste("33"))
 			id := m.settings.Number.ID
 			switch reason {
 			case "short":
@@ -51,7 +51,7 @@ func TestCoreNumberRequiresVisibleField(t *testing.T) {
 			if m.targetVisible(id) || m.View().Cursor != nil {
 				t.Fatal("expected the number field and cursor to be hidden")
 			}
-			for _, msg := range []tea.Msg{key("8"), tea.PasteMsg{Content: "8"}, special(tea.KeyEnter), special(tea.KeyTab), tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift},
+			for _, msg := range []tea.Msg{key("8"), tea.PasteMsg{Content: "8"}, special(tea.KeyEnter), special(tea.KeyTab), shiftTab(),
 				tea.MouseClickMsg{X: 1, Y: m.height - 1, Button: tea.MouseLeft}} {
 				m, _ = update(m, msg)
 				if m.busy || m.settings.Number.ID != id || m.settings.Number.Input.Value() != "33" {
@@ -104,7 +104,7 @@ func TestCoreNumberTabWaitsForSaveBeforeMoving(t *testing.T) {
 		next  string
 	}{
 		{special(tea.KeyTab), "settings.geodataLoader"},
-		{tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "settings.geoAutoUpdate"},
+		{shiftTab(), "settings.geoAutoUpdate"},
 	} {
 		for _, draft := range []string{"0", "0024", "0033"} {
 			t.Run(tc.press.String()+"/"+draft, func(t *testing.T) {
@@ -170,7 +170,7 @@ func TestCoreNumberSaveRespectsFailureAndLaterNavigation(t *testing.T) {
 				}
 				return nil
 			}
-			m, _ = update(m, tea.PasteMsg{Content: "0033"})
+			m, _ = update(m, paste("0033"))
 			m, cmd := update(m, special(tea.KeyTab))
 			switch outcome {
 			case "left tab":
@@ -203,7 +203,7 @@ func TestCoreNumberRetryRequiresFreshUnchangedValue(t *testing.T) {
 		id := m.focus
 		b.setCoreSetting = func(context.Context, string, string) error { return errors.New("write failed") }
 		b.snapshotErr = errors.New("read failed")
-		m, _ = update(m, tea.PasteMsg{Content: "0033"})
+		m, _ = update(m, paste("0033"))
 		m, cmd := update(m, special(tea.KeyTab))
 		m = finishProfileJob(t, m, cmd)
 		if !m.snapshotStale || m.settings.Number.ID != "" || m.openCoreNumber(id) != nil {
@@ -229,7 +229,7 @@ func TestCoreNumberEnterRevealsAfterResizeDuringSave(t *testing.T) {
 		return nil
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m, _ = update(m, tea.PasteMsg{Content: "0033"})
+	m, _ = update(m, paste("0033"))
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	m = finishProfileJob(t, m, cmd)
@@ -252,8 +252,7 @@ func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 	if m.form != "" || hit.InputWidth == 0 || m.settings.Number.ID != m.focus {
 		t.Fatal("expected an editable field in the row")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "invalid"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("invalid"), special(tea.KeyEnter))
 	if !m.settings.Number.Invalid || m.busy || m.contextHelp() != m.tr("settings.numberInvalid") {
 		t.Fatal("invalid draft escaped validation")
 	}
@@ -263,7 +262,7 @@ func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "0033"})
+	m, _ = update(m, paste("0033"))
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
 	if got := m.snapshot.CoreSettings.GeoUpdateInterval; got != "33" {
@@ -274,7 +273,7 @@ func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 		t.Fatalf("editor opened with %q", got)
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "19"})
+	m, _ = update(m, paste("19"))
 	tab := findTarget(t, m, "settings.tab.network")
 	m, cmd = update(m, tea.MouseClickMsg{X: tab.X, Y: tab.Y, Button: tea.MouseLeft})
 	if m.settings.Tab != settings.Network || m.settings.Number.ID != "" || !m.busy {

@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"reflect"
 	"slices"
@@ -44,9 +46,7 @@ proxy-groups:
 		{Name: "start-group", Action: OutboundAdd, Prepend: true, Fields: map[string]any{"type": "select", "proxies": []string{"start-node"}}},
 	}
 	raw, view, err := BuildWithReport(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, tc := range []struct {
 		name string
 		rows []OutboundRow
@@ -117,13 +117,9 @@ rules: ['MATCH,DIRECT']
 `)
 	opts.Edits.Groups = []OutboundEdit{{Name: "route", Action: OutboundRemove}}
 	raw, err := EncodeConfigEdits(opts.Edits)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	opts.Edits, err = DecodeConfigEdits(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, view, err := BuildWithReport(opts)
 	if err != nil || len(view.Groups) != 0 || len(view.GroupEditorRows) != 1 || !view.GroupEditorRows[0].Removed {
 		t.Fatalf("suppressed group was not editor-only: %+v, %v", view.GroupEditorRows, err)

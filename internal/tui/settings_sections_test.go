@@ -51,7 +51,7 @@ func TestSettingsSectionShortcuts(t *testing.T) {
 					if !narrow || i%2 == 0 {
 						m, _ = update(m, key("/"))
 					} else {
-						m, _ = click(m, findTarget(t, m, settingsSectionsID))
+						m, _ = clickTarget(t, m, settingsSectionsID)
 					}
 					if !m.menu.SelectOpen(settingsSectionsID) || len(m.menu.Items()) != 4 || m.menu.Items()[i].ID != tc.title {
 						t.Fatalf("unexpected menu for %s: %+v", tc.title, m.menu.Items())
@@ -70,8 +70,7 @@ func TestSettingsSectionShortcuts(t *testing.T) {
 						m, _ = update(m, menuMouse(m.menu, i, tea.MouseLeft))
 					}
 					assertSettingsDestination(t, m, tc.title, tc.target, before)
-					m, _ = update(m, special(tea.KeyTab))
-					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+					m, _ = update(m, special(tea.KeyTab), shiftTab())
 					if m.focus != tc.target || m.settings.Tab != settings.Resources {
 						t.Fatalf("Tab lost jump destination %s", tc.target)
 					}
@@ -80,7 +79,7 @@ func TestSettingsSectionShortcuts(t *testing.T) {
 				// Dismissing the menu restores the original body control.
 				scroll := m.scroll
 				if narrow {
-					m, _ = click(m, findTarget(t, m, settingsSectionsID))
+					m, _ = clickTarget(t, m, settingsSectionsID)
 				} else {
 					m, _ = update(m, key("/"))
 				}
@@ -115,8 +114,7 @@ func TestSettingsSectionMenuSurvivesResizeAndKeepsOverviewReturn(t *testing.T) {
 	if m.scroll != scroll || m.focus != "install" || m.page != "settings" {
 		t.Fatal("dismissing the menu lost the original target")
 	}
-	m, _ = update(m, key("/"))
-	m, _ = update(m, special(tea.KeyUp))
+	m, _ = update(m, key("/"), special(tea.KeyUp))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 	if !m.menu.SelectOpen(settingsSectionsID) || m.menu.SelectedItem().ID != "settings.network" {
 		t.Fatal("resize changed the pending destination")
@@ -126,7 +124,7 @@ func TestSettingsSectionMenuSurvivesResizeAndKeepsOverviewReturn(t *testing.T) {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		assertSettingsDestination(t, m, "settings.network", "network.terminalDetails", job)
 	}
-	m, _ = click(m, findTarget(t, m, "settings.returnOverview"))
+	m, _ = clickTarget(t, m, "settings.returnOverview")
 	if m.page != "overview" || m.focus != "core.manage" || m.id != job {
 		t.Fatalf("lost overview origin: %s/%s", m.page, m.focus)
 	}
@@ -141,8 +139,7 @@ func TestSettingsSectionMenuCancelAfterResize(t *testing.T) {
 		m.jumpToSettingsSection("settings.network")
 		m.layout()
 		job := m.id
-		m, _ = update(m, key("/"))
-		m, _ = update(m, special(tea.KeyHome))
+		m, _ = update(m, key("/"), special(tea.KeyHome))
 		m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 		if !m.menu.SelectOpen(settingsSectionsID) || m.menu.SelectedItem().ID != "settings.interface" {
 			t.Fatal("resize dismissed the menu or lost its pending selection")
@@ -157,9 +154,7 @@ func TestSettingsSectionMenuRejectsMissingTargetsAndEditors(t *testing.T) {
 	directionCleanup(t, &m)
 	m.page, m.focus, m.width, m.height = "settings", "settings.language", 80, 24
 	m.layout()
-	m, _ = update(m, key("/"))
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyUp))
+	m, _ = update(m, key("/"), special(tea.KeyEnd), special(tea.KeyUp))
 	m.snapshot = app.Snapshot{}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	if m.menu.IsOpen() {
@@ -253,7 +248,7 @@ func TestSettingsHeaderScopeAndSectionBreakpoint(t *testing.T) {
 		}
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != settingsSectionsID {
 		t.Fatalf("expected section focus, got %q", m.focus)
 	}

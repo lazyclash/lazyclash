@@ -6,14 +6,14 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func ByteSize(locale i18n.Localizer, n int64) string {
+func byteSize(locale i18n.Localizer, n int64) string {
 	if n < 0 {
 		return locale.T("wizard.unknown")
 	}
 	return termtext.BytesUpToGiB(n)
 }
 
-func OperationLabel(locale i18n.Localizer, operation string) string {
+func operationLabel(locale i18n.Localizer, operation string) string {
 	switch operation {
 	case "install", "update", "reinstall":
 		return locale.T("wizard.operation." + operation)

@@ -5,8 +5,45 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 )
+
+// Measurement is also used for pointer hit testing, scrolling and focus.
+// It must not build the status bar, notifications or traffic chart.
+func (m *Model) layoutOptions() dashboardOptions {
+	o := dashboardOptions{
+		Width: m.width, Height: m.height, Page: m.page, HideKeyHints: m.keyHints.hidden,
+		Snapshot: m.snapshot, StateUnavailable: m.page == "profiles" && (!m.snapshotReady || m.snapshotStale),
+		InlineInstall: m.page == "overview" && m.inlineInstallVisible(),
+	}
+	m.configureInstallScreen(&o)
+	switch m.page {
+	case "rules", "logs", "connections":
+		g := dashboardGeometry(o)
+		var rows int
+		if m.page == "connections" {
+			rows = m.connectionView().ToolbarRows(g.Width)
+		} else {
+			rows = m.filterToolbarRows(g.Width)
+		}
+		if g.Height >= rows+2 {
+			o.BodyTopRows = rows
+		}
+	case "proxies":
+		frame := m.proxyFrameFor(o)
+		o.BodyRange, o.BodyTopRows = frame.ShowRange(), frame.FixedRows()
+	}
+	if m.scene.waking {
+		g := dashboardGeometry(o)
+		if g.Width >= 46 && g.Height >= 15 {
+			o.firstStartRows = min(12, g.Height-10)
+		}
+	}
+	return o
+}
+
+func (m *Model) viewport() frame.Geometry { return dashboardGeometry(m.layoutOptions()) }
 
 func (m *Model) dashboardOptions() dashboardOptions {
 	// The page frame draws notifications only while it is the top surface.
@@ -15,18 +52,17 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	if !m.dialogLayerOpen() {
 		items = m.layerNotifications()
 	}
-	o := dashboardOptions{settingsTab: m.settings.Tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.lowColor(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible()}
-	m.configureInstallScreen(&o)
+	o := m.layoutOptions()
+	o.settingsTab, o.Locale, o.Busy = m.settings.Tab, m.locale, m.busy
+	o.PlainButtons, o.Dim, o.SidebarOpen = m.lowColor(), m.dashboardDimmed(), m.sidebarOpen
+	o.Notifications, o.Spinner = items, m.spinner.View()
+	o.LogoFrame, o.LogoIntroFrame = m.logoFrame, m.logoIntro.frame
 	o.heldNotice = m.heldNotification()
 	o.NotificationStyle = m.notificationStyle()
 	o.CapsuleSwitches = m.switchGlyphs.capsule()
 	o.PlainSwitches = m.plainSwitch()
 	if len(m.switchMotion.slides) > 0 || m.switchGraphics.available() {
 		o.switchMotion = &m.switchMotion
-	}
-	o.Snapshot = m.snapshot
-	if m.page == "profiles" {
-		o.StateUnavailable = !m.snapshotReady || m.snapshotStale
 	}
 	o.KeyHintsPending = m.keyHints.pending
 	o.ShowKeyHintsPending = m.keyHints.showPending
@@ -66,29 +102,21 @@ func (m *Model) dashboardOptions() dashboardOptions {
 			o.CoreAction = "download-core"
 		}
 	}
-	if m.page == "rules" || m.page == "logs" {
-		g := dashboardGeometry(o)
-		rows := m.filterToolbarRows(g.Width)
-		if g.Height >= rows+2 {
-			o.BodyTopRows = rows
+	return o
+}
+
+func (m *Model) navigationOptions() dashboardOptions {
+	o := m.dashboardOptions()
+	o.Focus, o.Hover = m.focus, m.hover
+	o.pointerFocus = m.pagePointer
+	o.StateUnavailable = !m.snapshotReady || m.snapshotStale
+	if !m.snapshotReady && (m.page == "overview" || m.page == "settings") {
+		o.initialSnapshot = m.initialSnapshotState()
+		if o.initialSnapshot.Error {
+			o.initialSnapshot.Title = m.tr("dashboard.snapshot.failed")
+			o.initialSnapshot.InlineAction = true
 		}
 	}
-	if m.page == "proxies" {
-		frame := m.proxyFrameFor(o)
-		o.BodyRange, o.BodyTopRows = frame.ShowRange(), frame.FixedRows()
-	}
-	if m.page == "connections" {
-		g := dashboardGeometry(o)
-		rows := m.connectionView().ToolbarRows(g.Width)
-		if g.Height >= rows+2 {
-			o.BodyTopRows = rows
-		}
-	}
-	if m.scene.waking {
-		g := dashboardGeometry(o)
-		if g.Width >= 46 && g.Height >= 15 {
-			o.firstStartRows = min(12, g.Height-10)
-		}
-	}
+	o.Runtime, o.RuntimeReceived, o.RuntimePending = m.runtime.snapshot, m.runtime.received, m.runtime.pending
 	return o
 }

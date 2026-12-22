@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -22,12 +24,8 @@ func assertCandidateAbsent(t *testing.T, paths ...string) {
 func writeCrashReceipt(t *testing.T, path string, stage sourceReceipt) {
 	t.Helper()
 	raw, err := json.Marshal(stage)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, sourceCandidateMode); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.WriteFile(path, raw, sourceCandidateMode))
 }
 
 func TestUnchangedSourceStillChecksCandidateOwnership(t *testing.T) {
@@ -35,9 +33,7 @@ func TestUnchangedSourceStillChecksCandidateOwnership(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			r, _, _, original := publishedRepository(t)
 			path, receipt, err := r.candidatePaths(primaryID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			accepted := Hash(original)
 			switch state {
 			case "interrupted", "live receipt":
@@ -50,13 +46,9 @@ func TestUnchangedSourceStillChecksCandidateOwnership(t *testing.T) {
 					Revision: accepted, Size: len(original),
 				})
 			case "unrecognized YAML":
-				if err := os.WriteFile(path, original, sourceCandidateMode); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(path, original, sourceCandidateMode))
 			case "invalid receipt":
-				if err := os.WriteFile(receipt, []byte("invalid"), sourceCandidateMode); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(receipt, []byte("invalid"), sourceCandidateMode))
 			}
 			if state == "free" || state == "interrupted" {
 				revision, cleanup, err := r.StageSource(primaryID, accepted, original)
@@ -72,9 +64,7 @@ func TestUnchangedSourceStillChecksCandidateOwnership(t *testing.T) {
 				occupied = path
 			}
 			before, err := os.ReadFile(occupied)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if _, cleanup, err := r.StageSource(primaryID, accepted, original); err == nil || cleanup != nil {
 				t.Fatal("unchanged download bypassed a conflicting reservation")
 			}
@@ -88,14 +78,10 @@ func TestUnchangedSourceStillChecksCandidateOwnership(t *testing.T) {
 func TestLiveSourceCandidateSurvivesNestedRepositoryLoadAndCleanupIsIdempotent(t *testing.T) {
 	r, _, _, original := publishedRepository(t)
 	candidate, sidecar, err := r.candidatePaths(primaryID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	first := []byte("# new raw source\nrules: ['MATCH,DIRECT']\n")
 	_, cleanup, err := r.StageSource(primaryID, Hash(original), first)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer cleanup()
 	if _, _, err := (Repository{Root: r.Root}).Load(); err != nil {
 		t.Fatal(err)
@@ -110,9 +96,7 @@ func TestLiveSourceCandidateSurvivesNestedRepositoryLoadAndCleanupIsIdempotent(t
 	assertCandidateAbsent(t, candidate, sidecar)
 	next := []byte("# later stage\n")
 	_, cleanupNext, err := r.StageSource(primaryID, Hash(original), next)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer cleanupNext()
 	cleanup()
 	if got, err := os.ReadFile(candidate); err != nil || !bytes.Equal(got, next) {
@@ -125,9 +109,7 @@ func TestLoadRemovesOwnedCrashResidueWithoutRefreshing(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			r, _, old, accepted := publishedRepository(t)
 			path, sidecar, err := r.candidatePaths(primaryID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			const target = "# planned download\nrules: ['MATCH,REJECT']\n"
 			stage := sourceReceipt{
 				Version: sourceCandidateVersion, Process: strings.Repeat("0", 32), Token: strings.Repeat("1", 32),
@@ -140,14 +122,10 @@ func TestLoadRemovesOwnedCrashResidueWithoutRefreshing(t *testing.T) {
 				} else if state == "complete" {
 					payload, stage.Complete = target, true
 				}
-				if err := os.WriteFile(path, []byte(payload), sourceCandidateMode); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(path, []byte(payload), sourceCandidateMode))
 				if state != "reserved-empty" {
 					info, err := os.Lstat(path)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, err)
 					if stage.Identity, err = candidateIdentityOf(info); err != nil {
 						t.Fatal(err)
 					}
@@ -172,32 +150,20 @@ func TestCandidateCleanupDoesNotRemoveUnrecognizedFilesOrScanForSubscriptions(t 
 			id := primaryID
 			if state == "unindexed directory" {
 				id = secondaryID
-				if err := os.Mkdir(filepath.Join(r.Root, profilesDirectory, id), 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Mkdir(filepath.Join(r.Root, profilesDirectory, id), 0700))
 			}
 			path, sidecar, err := r.candidatePaths(id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			const note = "# reserved filename has external contents\n"
-			if err := os.WriteFile(path, []byte(note), sourceCandidateMode); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(path, []byte(note), sourceCandidateMode))
 			if state == "invalid receipt" {
-				if err := os.WriteFile(sidecar, []byte("not a receipt\n"), sourceCandidateMode); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(sidecar, []byte("not a receipt\n"), sourceCandidateMode))
 			}
 			if state == "changed complete candidate" || state == "symlink candidate" || state == "unindexed directory" {
 				info, err := os.Lstat(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				identity, err := candidateIdentityOf(info)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				revision := Hash([]byte(note))
 				if state == "changed complete candidate" {
 					revision = Hash([]byte(strings.TrimRight(note, "\n") + "*"))
@@ -209,12 +175,8 @@ func TestCandidateCleanupDoesNotRemoveUnrecognizedFilesOrScanForSubscriptions(t 
 			}
 			if state == "symlink candidate" {
 				out := filepath.Join(t.TempDir(), "outside.yaml")
-				if err := os.Rename(path, out); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(out, path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Rename(path, out))
+				testutil.NoError(t, os.Symlink(out, path))
 			}
 			if lib, _, err := r.Load(); err != nil || len(lib.Profiles) != 1 {
 				t.Fatal("unrecognized files blocked the index", err)

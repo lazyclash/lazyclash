@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/nelvko/lazyclash/internal/profile"
 	"net/http"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 
 	"gopkg.in/yaml.v3"
 )
@@ -18,30 +20,21 @@ func generatedDocument(t *testing.T, a *App) map[string]any {
 	t.Helper()
 	_, path, _ := a.paths()
 	var cfg map[string]any
-	if err := yaml.Unmarshal(read(t, path), &cfg); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, yaml.Unmarshal(read(t, path), &cfg))
 	return cfg
 }
 
 func TestCreateProfileStoresDescriptionWithoutChangingRuntimeRecipe(t *testing.T) {
 	a, _ := installedApp(t)
-	path := filepath.Join(t.TempDir(), "remote-like.yaml")
-	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "Work", Description: "  office\nroute  ", Address: path}); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "remote-like.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, createTestProfile(t.Context(), a, ProfileDraft{Name: "Work", Description: "  office\nroute  ", Address: path}))
 	info, err := a.ProfileDetails(t.Context(), "Work")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if info.Description != "office route" {
 		t.Fatalf("unexpected profile metadata: %+v", info)
 	}
 	lib, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if got := lib.Profiles[info.ID].Spec.Overrides; got != "" {
 		t.Fatalf("description leaked into runtime recipe: %q", got)
 	}
@@ -49,19 +42,12 @@ func TestCreateProfileStoresDescriptionWithoutChangingRuntimeRecipe(t *testing.T
 
 func TestUpdateProfileDescriptionOnlyChangesMetadata(t *testing.T) {
 	a, _ := installedApp(t)
-	path := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "Work", path); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "profile.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "Work", path))
 	lib, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	revision := lib.Profiles[fixtureProfileID(lib, "Work")].Spec.Revision
-	if err := setTestProfileDescription(t.Context(), a, "Work", "  office\nroute  "); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileDescription(t.Context(), a, "Work", "  office\nroute  "))
 	updated, _, err := a.library().Load()
 	if err != nil || updated.Profiles[fixtureProfileID(updated, "Work")].Spec.Revision != revision || updated.Profiles[fixtureProfileID(updated, "Work")].Description != "office route" {
 		t.Fatalf("description update changed recipe or was not saved: %+v %v", updated.Profiles[fixtureProfileID(updated, "Work")], err)
@@ -71,15 +57,10 @@ func TestUpdateProfileDescriptionOnlyChangesMetadata(t *testing.T) {
 func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 	a, svc := installedApp(t)
 	addFixtureProfile(t, a, "current")
-	path := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, path, []byte("proxies: [{name: node-one, type: socks5, server: example.invalid, port: 1080}]\nproxy-groups: [{name: PROXY, type: select, proxies: [node-one, DIRECT]}]\nrules: ['MATCH,PROXY']\n"))
-	if err := addTestSubscription(t.Context(), a, "saved", path); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "profile.yaml", []byte("proxies: [{name: node-one, type: socks5, server: example.invalid, port: 1080}]\nproxy-groups: [{name: PROXY, type: select, proxies: [node-one, DIRECT]}]\nrules: ['MATCH,PROXY']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", path))
 	overrides := "rules: ['DOMAIN,custom.invalid,REJECT', 'MATCH,PROXY']\n"
-	if err := editProfileOverrides(t, a, "saved", []byte(overrides)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "saved", []byte(overrides)))
 	info, err := a.ProfileDetails(t.Context(), "saved")
 	if err != nil || !info.Validated || info.Pending {
 		t.Fatalf("unexpected saved profile: %+v %v", info, err)
@@ -88,9 +69,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 	if err != nil || m.Applied != testProfileID(t, a, "current") || len(svc.actions) != 0 {
 		t.Fatal("adding or editing another profile changed selection or started the core", err)
 	}
-	if err := a.Apply(t.Context(), "saved"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "saved"))
 	m, applied, err := a.load()
 	if err != nil || applied == old || m.Build == nil || m.Build.Recipe == nil || m.Build.Recipe.Revision == "" {
 		t.Fatal("applied generation did not pin its profile and content revision", err)
@@ -109,9 +88,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 	}
 	_, appliedPath, _ := a.paths()
 	write(t, path, []byte("proxies: [{name: node-one, type: socks5, server: updated.invalid, port: 2080}]\nproxy-groups: [{name: PROXY, type: select, proxies: [node-one, DIRECT]}]\nrules: ['MATCH,PROXY']\n"))
-	if err := a.Refresh(t.Context(), "saved"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(t.Context(), "saved"))
 	info, err = a.ProfileDetails(t.Context(), "saved")
 	if err != nil || info.Pending {
 		t.Fatal("stopped refresh left a pending subscription revision", err)
@@ -129,9 +106,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 		t.Fatal("a changed endpoint with the same group and node names should change the snapshot's routing inputs", err)
 	}
 	changed := []byte("rules: ['DOMAIN,new-rule.invalid,DIRECT', 'MATCH,PROXY']")
-	if err := editProfileOverrides(t, a, "saved", changed); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "saved", changed))
 	next, updated, err := a.load()
 	if err != nil || updated == current || next.Build.Recipe.Revision != lib.Profiles[fixtureProfileID(lib, "saved")].Spec.Revision ||
 		next.Build.Recipe.Overrides != string(changed) || !strings.Contains(string(read(t, appliedPath)), "new-rule.invalid") || svc.active || len(svc.actions) != 0 {
@@ -141,8 +116,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 
 func TestFirstProfileSavesDanglingRoutingButRejectsActivation(t *testing.T) {
 	a, svc := installedApp(t)
-	path := filepath.Join(t.TempDir(), "invalid.yaml")
-	write(t, path, []byte("proxies: [{name: node, type: direct}]\nproxy-groups: [{name: supplier, type: select, proxies: [absent]}]\nrules: ['MATCH,supplier']\n"))
+	path := fixtureFile(t, "invalid.yaml", []byte("proxies: [{name: node, type: direct}]\nproxy-groups: [{name: supplier, type: select, proxies: [absent]}]\nrules: ['MATCH,supplier']\n"))
 	result, err := a.ImportProfile(t.Context(), ProfileDraft{Name: "invalid", Address: path})
 	if err == nil || result.Name != "invalid" || !profile.ValidID(result.ID) || result.Selected {
 		t.Fatalf("expected a saved profile with a failed selection: %+v, %v", result, err)
@@ -159,17 +133,12 @@ func TestFirstProfileSavesDanglingRoutingButRejectsActivation(t *testing.T) {
 
 func TestProfileOverrideEditsValidateBeforeChangingTheNextStart(t *testing.T) {
 	a, svc := installedApp(t)
-	addFixtureProfile(t, a, "custom")
-	if err := a.Apply(t.Context(), "custom"); err != nil {
-		t.Fatal(err)
-	}
+	applyFixtureProfile(t, a, "custom")
 	_, applied, _ := a.load()
 	_, appliedPath, _ := a.paths()
 	before := read(t, appliedPath)
 	override := []byte("rules: ['DOMAIN,user.invalid,REJECT', 'MATCH,DIRECT']\nlog-level: info\n")
-	if err := editProfileOverrides(t, a, "custom", override); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "custom", override))
 	info, err := a.ProfileDetails(t.Context(), "custom")
 	if err != nil || info.Pending || bytes.Equal(before, read(t, appliedPath)) || len(svc.actions) != 0 {
 		t.Fatal("override save failed to update the stopped instance", err)
@@ -200,22 +169,16 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 	for _, name := range []string{"primary", "secondary"} {
 		addFixtureProfile(t, a, name)
 	}
-	if err := a.Apply(t.Context(), "primary"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "primary"))
 	snapshotPath := savedSourcePath(t, a, "primary")
 	_, selectedGeneration, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	pinned := filepath.Join(a.Home, "installation", selectedGeneration, "recipe-source.yaml")
 	selectedSource := read(t, pinned)
 	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "primary"), ""); err == nil {
 		t.Fatal("deleted selected profile")
 	}
-	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "primary"), testProfileID(t, a, "secondary")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "primary"), testProfileID(t, a, "secondary")))
 	lib, _, err := a.library().Load()
 	if err != nil || len(lib.Profiles) != 1 || lib.Profiles[fixtureProfileID(lib, "secondary")].Name != "secondary" {
 		t.Fatal("deleting one profile changed another profile", err)
@@ -226,9 +189,7 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 	}
 	secondary := filepath.Join(a.Home, "installation", retentionTarget(t, a), generationRecipeSourceFile)
 	secondarySource := read(t, secondary)
-	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "secondary"), "default"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "secondary"), "default"))
 	m, _, err := a.load()
 	if err != nil || m.selectedProfile() != "" {
 		t.Fatal("deleting the last selected profile left a dangling selection", err)
@@ -251,22 +212,16 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 	for _, id := range []string{"current", "next", "other"} {
 		addFixtureProfile(t, a, id)
 	}
-	if err := a.Apply(t.Context(), "current"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "current"))
 	// A stale card ID must not resolve to another profile's display name.
-	if err := setTestProfileName(t.Context(), a, "other", "vanished"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileName(t.Context(), a, "other", "vanished"))
 	current, replacement := testProfileID(t, a, "current"), testProfileID(t, a, "next")
 	for _, pair := range [][2]string{{current, current}, {current, "vanished"}, {"vanished", ""}, {replacement, "default"}, {current, ""}} {
 		if err := a.DeleteProfileWithReplacement(t.Context(), pair[0], pair[1]); err == nil {
 			t.Fatalf("accepted stale or incomplete delete %q", pair)
 		}
 	}
-	if err := editProfileOverrides(t, a, "next", []byte("rules: ['DOMAIN,next.example,DIRECT', 'MATCH,DIRECT']\n")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "next", []byte("rules: ['DOMAIN,next.example,DIRECT', 'MATCH,DIRECT']\n")))
 	svc.active = true
 	reloads := 0
 	onProfileReload(t, a, func() int {
@@ -277,9 +232,7 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 		}
 		return http.StatusNoContent
 	})
-	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "current"), testProfileID(t, a, "next")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "current"), testProfileID(t, a, "next")))
 	status, err := a.Snapshot(t.Context())
 	if err != nil || status.Applied != testProfileID(t, a, "next") || !status.Service.Active || len(status.Profiles) != 2 || len(svc.actions) != 0 || reloads != 1 {
 		t.Fatalf("unexpected state after replacement: %+v, %v", status, err)
@@ -294,10 +247,7 @@ func TestDeleteSelectedProfileFailurePreservesRecord(t *testing.T) {
 	for _, failure := range []string{"validation", "reload", "external-edit"} {
 		t.Run(failure, func(t *testing.T) {
 			a, svc := installedApp(t)
-			addFixtureProfile(t, a, "current")
-			if err := a.Apply(t.Context(), "current"); err != nil {
-				t.Fatal(err)
-			}
+			applyFixtureProfile(t, a, "current")
 			svc.active = true
 			switch failure {
 			case "validation":
@@ -344,14 +294,9 @@ func TestDeleteSelectedProfileFailurePreservesRecord(t *testing.T) {
 
 func TestDeactivateProfileOnlyChangesTheExpectedSelection(t *testing.T) {
 	a, svc := installedApp(t)
-	addFixtureProfile(t, a, "selected")
-	if err := a.Apply(t.Context(), "selected"); err != nil {
-		t.Fatal(err)
-	}
+	applyFixtureProfile(t, a, "selected")
 	_, selectedGeneration, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if err := a.DeactivateProfile(t.Context(), "old-selection"); err == nil {
 		t.Fatal("a stale card deactivated another profile")
 	}
@@ -359,16 +304,12 @@ func TestDeactivateProfileOnlyChangesTheExpectedSelection(t *testing.T) {
 	if err != nil || m.Applied != testProfileID(t, a, "selected") || target != selectedGeneration {
 		t.Fatal("stale deactivation changed the generation", err)
 	}
-	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "selected")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeactivateProfile(t.Context(), testProfileID(t, a, "selected")))
 	m, target, err = a.load()
 	if err != nil || m.selectedProfile() != "" || selectedGeneration == target || len(svc.actions) != 0 {
 		t.Fatal("deactivation did not preserve the stopped instance", err)
 	}
-	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "selected")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeactivateProfile(t.Context(), testProfileID(t, a, "selected")))
 	_, retriedTarget, err := a.load()
 	if err != nil || retriedTarget != target {
 		t.Fatal("retry regenerated the already deactivated profile", err)

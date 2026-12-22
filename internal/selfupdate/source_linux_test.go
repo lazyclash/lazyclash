@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestLinuxClientImage(t *testing.T) {
@@ -35,9 +36,7 @@ func TestLinuxClientImage(t *testing.T) {
 		if Plan(r, "v1.2.3", cfg).CanInstall || Plan(r, "v2.0.0", cfg).CanInstall || Plan(r, "v1.0.0", download.Config{Method: download.MethodAccelerated}).CanInstall {
 			t.Fatal("allowed unsafe plan")
 		}
-		if err := install(t.Context(), path, r.Latest, releaseFixture(t, "#!/bin/sh\necho v1.2.3\n", ""), nil, func() bool { return eligible(path, kind) }); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, install(t.Context(), path, r.Latest, releaseFixture(t, "#!/bin/sh\necho v1.2.3\n", ""), nil, func() bool { return eligible(path, kind) }))
 		if eligible(path, kind) {
 			t.Fatal("old process can upgrade a replaced executable")
 		}
@@ -47,18 +46,12 @@ func TestLinuxClientImage(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			home := t.TempDir()
 			path := filepath.Join(home, rel)
-			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 			src, err := os.Open("/proc/self/exe")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer src.Close()
 			dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0755)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if _, err = io.Copy(dst, src); err != nil {
 				t.Fatal(err)
 			}

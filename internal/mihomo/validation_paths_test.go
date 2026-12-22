@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"reflect"
 	"slices"
@@ -30,9 +32,7 @@ rule-providers: {local: {type: file, path: /runtime/rules.yaml}}
 geox-url: {geosite: "https://example.test/runtime/site.dat"}
 `)
 	out, original, err := ValidationConfig(raw, "/runtime")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	// Parse both YAML values: the candidate can reformat YAML, but only
 	// filesystem references under the actual -d root change interpretation.
 	expected := raw
@@ -40,9 +40,7 @@ geox-url: {geosite: "https://example.test/runtime/site.dat"}
 		expected = bytes.ReplaceAll(expected, []byte(v[0]), []byte(v[1]))
 	}
 	want, err := decodeConfig(expected)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	got, err := decodeConfig(out)
 	if err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatal("changed a non-path field or failed to map a native asset path", err)

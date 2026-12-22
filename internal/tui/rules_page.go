@@ -12,7 +12,7 @@ import (
 )
 
 func (m *Model) rulesView() rules.View {
-	o := m.dashboardOptions()
+	o := m.layoutOptions()
 	g := dashboardGeometry(o)
 	return m.ruleFrame(g.Width, g.Height, o.BodyTopRows)
 }

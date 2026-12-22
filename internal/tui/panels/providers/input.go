@@ -262,15 +262,12 @@ func (m *Frame) CycleFocus(delta int) {
 
 func (m *Frame) Mouse(event tea.MouseMsg, targets []layout.Region) tea.Cmd {
 	p, point := m.Model, event.Mouse()
-	inside := func(hit layout.Region) bool {
-		return point.X >= hit.X && point.X < hit.X+hit.W && point.Y >= hit.Y && point.Y < hit.Y+hit.H
-	}
-	if !inside(p.bounds) {
+	if !p.bounds.Contains(point.X, point.Y) {
 		m.Hover = ""
 		return nil
 	}
 	if _, wheel := event.(tea.MouseWheelMsg); wheel {
-		if inside(p.bodyBounds) {
+		if p.bodyBounds.Contains(point.X, point.Y) {
 			// The stable leading gap is part of the viewport document. Advance
 			// by one record pitch so a two-line record and its separator
 			// leave the viewport in a single gesture.
@@ -282,7 +279,7 @@ func (m *Frame) Mouse(event tea.MouseMsg, targets []layout.Region) tea.Cmd {
 	}
 	m.Hover = ""
 	for _, hit := range targets {
-		if !inside(hit) {
+		if !hit.Contains(point.X, point.Y) {
 			continue
 		}
 		m.Hover = hit.ID

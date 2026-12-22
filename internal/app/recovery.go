@@ -24,6 +24,7 @@ type reloadProcess struct {
 	PID     int    `json:"pid"`
 	Started uint64 `json:"started"`
 }
+
 type pending struct {
 	PreviousTerminalDefault *bool `json:"previous_terminal_default,omitempty"`
 
@@ -192,8 +193,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 				return diag.New("diagnostic.recovery.generationChanged", "recovery generation changed; preserving files and journal for manual inspection")
 			}
 		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+		if err := a.verifyService(ctx); err != nil {
 			return err
 		}
 	}
@@ -275,6 +275,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 	}
 	return store.Remove(path, raw)
 }
+
 func (a *App) retryGeoStartLimit(ctx context.Context, m manifest, readyErr error) error {
 	// A boot attempt while the pointer was fenced can exhaust the start
 	// limit. Only a failed, loaded unit needs reset-failed.

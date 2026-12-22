@@ -1,6 +1,8 @@
 package service
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -58,21 +60,15 @@ func TestInspectReportsProcessIdentityAndRejectsInvalidPID(t *testing.T) {
 
 func TestInstallIsAtomicAndDoesNotEnable(t *testing.T) {
 	s, calls := testManager(t)
-	if err := s.Install(context.Background(), "/tmp/my bin/mihomo", "/tmp/config.yaml", "/tmp/data"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.Install(context.Background(), "/tmp/my bin/mihomo", "/tmp/config.yaml", "/tmp/data"))
 	path := filepath.Join(s.UnitDir, s.Name+".service")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("unit permissions: %o", info.Mode().Perm())
 	}
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if !strings.Contains(string(content), `ExecStart=:"/tmp/my bin/mihomo" -d "/tmp/data" -f "/tmp/config.yaml"`) {
 		t.Fatalf("invalid unit: %s", content)
 	}
@@ -104,18 +100,14 @@ func TestInstallIsAtomicAndDoesNotEnable(t *testing.T) {
 func TestAvailableRejectsDanglingSymlinkAndVendorUnit(t *testing.T) {
 	s, calls := testManager(t)
 	path := filepath.Join(s.UnitDir, s.Name+".service")
-	if err := os.Symlink("missing", path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Symlink("missing", path))
 	if err := s.Available(context.Background()); err == nil {
 		t.Fatal("accepted dangling symlink")
 	}
 	if len(*calls) != 0 {
 		t.Fatal("should reject existing path before querying manager")
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(path))
 	s.run = func(context.Context, string, ...string) ([]byte, error) { return []byte("LoadState=loaded\n"), nil }
 	if err := s.Available(context.Background()); err == nil {
 		t.Fatal("accepted existing vendor unit")
@@ -146,26 +138,16 @@ func TestFailedReloadRollsBackUnit(t *testing.T) {
 func TestRemoveProtectsForeignUnitAndSymlink(t *testing.T) {
 	s, _ := testManager(t)
 	path := filepath.Join(s.UnitDir, s.Name+".service")
-	if err := os.WriteFile(path, []byte("[Service]\nExecStart=/existing\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, []byte("[Service]\nExecStart=/existing\n"), 0600))
 	if err := s.Remove(context.Background()); err == nil {
 		t.Fatal("removed foreign unit")
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(path))
 	other := filepath.Join(s.UnitDir, "foreign")
 	content, err := unitContent("/mihomo", "/config", "/data")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(other, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(other, path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.WriteFile(other, []byte(content), 0600))
+	testutil.NoError(t, os.Symlink(other, path))
 	if err := s.Remove(context.Background()); err == nil {
 		t.Fatal("removed symlink")
 	}
@@ -205,9 +187,7 @@ func TestCancellationAndActionValidation(t *testing.T) {
 
 func TestSystemdQuotingAndPathValidation(t *testing.T) {
 	quoted, err := quoteArg(`/tmp/a%t/$SECRET/"quoted"\bin`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if quoted != `"/tmp/a%%t/$SECRET/\"quoted\"\\bin"` {
 		t.Fatalf("incorrect escaping: %s", quoted)
 	}
@@ -250,21 +230,15 @@ func TestVerifyRejectsAnotherInstallationModifiedUnitAndDropIns(t *testing.T) {
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			content, err := unitContent("/my/mihomo", "/my/config", "/my/data")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			switch tc.content {
 			case "other":
 				content, err = unitContent("/other/mihomo", "/other/config", "/other/data")
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 			case "edited":
 				content += "\nEnvironment=MODIFIED=yes\n"
 			}
-			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 			fragment := tc.fragment
 			if fragment == "" {
 				fragment = path
@@ -295,21 +269,15 @@ func TestRemoveOwnedAllowsAbsentAndRemovesExactUnit(t *testing.T) {
 	}
 	path := filepath.Join(s.UnitDir, s.Name+".service")
 	content, err := unitContent("/mihomo", "/config", "/data")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 	s.run = func(context.Context, string, ...string) ([]byte, error) {
 		return []byte("FragmentPath=" + path + "\nDropInPaths=\nLoadState=loaded\nActiveState=inactive\nMainPID=0\n"), nil
 	}
 	if err := s.Remove(context.Background()); err == nil {
 		t.Fatal("unrelated operation could remove unit")
 	}
-	if err := s.RemoveOwned(context.Background(), "/mihomo", "/config", "/data"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.RemoveOwned(context.Background(), "/mihomo", "/config", "/data"))
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unit was not removed: %v", err)
 	}
@@ -321,12 +289,8 @@ func TestRemoveOwnedPreservesRunningOrTransitioningService(t *testing.T) {
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			content, err := unitContent("/mihomo", "/config", "/data")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 			s.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 				return []byte("FragmentPath=" + path + "\nDropInPaths=\nLoadState=loaded\nActiveState=" + state + "\nMainPID=0\n"), nil
 			}
@@ -392,9 +356,7 @@ func TestInspectRetainsFailureAndActivationDiagnostics(t *testing.T) {
 
 func TestUnitRecoveryAndDirectSupervision(t *testing.T) {
 	content, err := unitContent("/bin/mihomo", "/config.yaml", "/data")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, directive := range []string{"Type=exec", `ExecStart=:"/bin/mihomo" -d "/data" -f "/config.yaml"`, "Restart=on-failure", "StartLimitIntervalSec=60s", "StartLimitBurst=5", "TimeoutStopSec=15s", "KillMode=control-group", "StandardOutput=null", "StandardError=null", "NoNewPrivileges=true"} {
 		if !strings.Contains(content, directive+"\n") {
 			t.Fatalf("missing supervision policy: %s", directive)
@@ -416,9 +378,7 @@ func TestStopWaitsUntilProcessAndTransitionHaveEnded(t *testing.T) {
 		}
 		return []byte("LoadState=loaded\nActiveState=inactive\nMainPID=0\n"), nil
 	}
-	if err := s.Action(t.Context(), "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.Action(t.Context(), "stop"))
 	if inspections != 2 {
 		t.Fatalf("stop was not confirmed: %v", *calls)
 	}
@@ -466,9 +426,7 @@ func TestSetEnabledUsesUserScopeAndConfirmsResultWithoutStarting(t *testing.T) {
 				}
 				return []byte("LoadState=loaded\nActiveState=inactive\nMainPID=0\nUnitFileState=" + state + "\n"), nil
 			}
-			if err := s.SetEnabled(t.Context(), enabled); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, s.SetEnabled(t.Context(), enabled))
 			for _, call := range calls {
 				if strings.Contains(call, " start ") || strings.Contains(call, " stop ") || strings.Contains(call, "--now") {
 					t.Fatalf("activation setting changed process lifecycle: %v", calls)
@@ -484,9 +442,7 @@ func TestRemoveOwnedClearsActivationBeforeDeletingUnit(t *testing.T) {
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			content, _ := unitContent("/mihomo", "/config", "/data")
-			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 			disabled := false
 			s.run = func(_ context.Context, command string, args ...string) ([]byte, error) {
 				if command == "loginctl" {

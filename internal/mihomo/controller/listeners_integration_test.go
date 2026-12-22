@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestMihomoAdditionalListenerIntegration(t *testing.T) {
@@ -22,17 +23,13 @@ func TestMihomoAdditionalListenerIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	home, err := os.MkdirTemp("/tmp", "lc-access-") // Unix socket paths are length-limited on both supported platforms.
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	certServer := httptest.NewTLSServer(http.NotFoundHandler())
 	pair := certServer.TLS.Certificates[0]
 	certServer.Close()
 	key, err := x509.MarshalPKCS8PrivateKey(pair.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pair.Certificate[0]})
 	if err = os.WriteFile(filepath.Join(home, "api.crt"), cert, 0600); err != nil {
 		t.Fatal(err)
@@ -43,9 +40,7 @@ func TestMihomoAdditionalListenerIntegration(t *testing.T) {
 	var reservations []net.Listener
 	reserve := func() int {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		t.Cleanup(func() { _ = l.Close() })
 		reservations = append(reservations, l)
 		return l.Addr().(*net.TCPAddr).Port
@@ -57,9 +52,7 @@ func TestMihomoAdditionalListenerIntegration(t *testing.T) {
 	}}
 	const secret = "synthetic-access-fixture"
 	config, err := mihomo.Build(mihomo.BuildOptions{Base: []byte(mihomo.DefaultProfile), Controller: controller, Secret: secret, Listeners: opts})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	path := filepath.Join(home, "config.yaml")
 	if err = os.WriteFile(path, config, 0600); err != nil {
 		t.Fatal(err)
@@ -102,9 +95,7 @@ func TestMihomoAdditionalListenerIntegration(t *testing.T) {
 	req.Header.Set("Origin", "https://panel.example")
 	req.Header.Set("Authorization", "Bearer "+secret)
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer resp.Body.Close()
 	if resp.Header.Get("Access-Control-Allow-Origin") != "https://panel.example" {
 		t.Fatal("CORS origin missing")

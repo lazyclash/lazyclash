@@ -3,6 +3,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"os"
 	"strings"
@@ -39,9 +41,7 @@ func TestRootMihomoExecutionDropsIdentityAndSupplementaryGroups(t *testing.T) {
 		{"-G", "65534"},
 	} {
 		cmd, err := executableCommand(ctx, "/usr/bin/id", test.flag)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("id %s: %v", test.flag, err)

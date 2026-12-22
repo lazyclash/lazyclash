@@ -85,10 +85,8 @@ func TestNavigationArrowsAndTabHaveIndependentRegions(t *testing.T) {
 	if strings.HasPrefix(m.focus, "nav.") {
 		t.Fatal("Tab walked through every sidebar entry instead of entering the content")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.focus != "nav.overview" {
-		t.Fatal("reverse Tab did not restore the navigation group")
-	}
+	m, _ = update(m, shiftTab())
+	assertFocus(t, m, "nav.overview")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	if m.sidebarOpen || m.focus != "menu" || !hasAction(m.targets, m.focus) || hasAction(m.targets, "nav.overview") {
 		t.Fatal("folding the sidebar did not collapse navigation into its menu entry")
@@ -181,7 +179,7 @@ func TestUninstalledOverviewKeepsSubscriptionsAccessibleFromSidebar(t *testing.T
 	if !hasAction(m.targets, "setup.install") || hasAction(m.targets, "card.profiles") {
 		t.Fatal("expected only the core installation card")
 	}
-	m, _ = click(m, findTarget(t, m, "nav.profiles"))
+	m, _ = clickTarget(t, m, "nav.profiles")
 	if m.page != "profiles" || m.form != "" || added {
 		t.Fatal("Manage profiles did not open the configuration page without importing")
 	}

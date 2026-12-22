@@ -120,9 +120,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 	}
 	checkRow := func(t *testing.T, m Model, id string, highlighted bool) {
 		t.Helper()
-		if m.focus != id {
-			t.Fatalf("expected focus on %s, got %s", id, m.focus)
-		}
+		assertFocus(t, m, id)
 		hit := findTarget(t, m, id)
 		row := uv.NewScreenBuffer(m.width, 1)
 		uv.NewStyledString(strings.Split(m.screen, "\n")[hit.Y]).Draw(row, row.Bounds())
@@ -142,7 +140,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 	t.Run("switch and Tab", func(t *testing.T) {
 		m := newSettings(t)
 		const id = "key-hints.toggle"
-		m, save := click(m, findTarget(t, m, id))
+		m, save := clickTarget(t, m, id)
 		m = finishKeyHintsSave(t, m, save)
 		if !m.keyHints.hidden {
 			t.Fatal("switch did not hide the footer")
@@ -160,12 +158,11 @@ func TestSettingsPointerFocus(t *testing.T) {
 	t.Run("dropdown", func(t *testing.T) {
 		m := newSettings(t)
 		const id = "settings.theme"
-		m, _ = click(m, findTarget(t, m, id))
+		m, _ = clickTarget(t, m, id)
 		if !m.menu.IsOpen() {
 			t.Fatal("theme menu did not open")
 		}
-		m, _ = update(m, special(tea.KeyUp))
-		m, _ = update(m, special(tea.KeyEscape))
+		m, _ = update(m, special(tea.KeyUp), special(tea.KeyEscape))
 		if m.menu.IsOpen() {
 			t.Fatal("Esc did not close the menu")
 		}
@@ -178,7 +175,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 	t.Run("proxy ports", func(t *testing.T) {
 		m := newSettings(t)
 		const id = "runtime-settings"
-		m, cmd := click(m, findTarget(t, m, id))
+		m, cmd := clickTarget(t, m, id)
 		m, _ = update(m, actionCmd(t, cmd)())
 		if !m.network.Open || m.network.Step != "edit" {
 			t.Fatal("port editor did not open")
@@ -211,7 +208,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 				t.Errorf("%s focus marker = %q, want keyboard focus = %t", id, focusMarker, keyboard)
 			}
 			stops := m.contentTargets()
-			for _, other := range settings.TabIDs() {
+			for _, other := range settingsTabs {
 				if hasAction(stops, other) != (other == id) {
 					t.Errorf("%s: expected only the open pane to participate in Tab navigation", other)
 				}
@@ -230,9 +227,8 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m, _ = update(m, special(tea.KeyRight))
 		checkTab(settings.Resources, true)
 		// Selecting a pane while a numeric edit is pending also commits the edit.
-		m, _ = click(m, findTarget(t, m, "settings.geoUpdateInterval"))
-		m, _ = update(m, special(tea.KeyEscape))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = clickTarget(t, m, "settings.geoUpdateInterval")
+		m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
 		m, _ = click(m, findTarget(t, m, settings.Network.ID()))
@@ -245,7 +241,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m := newSettings(t)
 		m, _ = click(m, findTarget(t, m, settings.Resources.ID()))
 		const id = "settings.geoUpdateInterval"
-		m, _ = click(m, findTarget(t, m, id))
+		m, _ = clickTarget(t, m, id)
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
 		if m.settings.Number.ID != id || m.settings.Number.Input.Value() != "5" {

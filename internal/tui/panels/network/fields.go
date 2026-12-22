@@ -382,11 +382,7 @@ func (m Editor) Textarea(d *modal.Document, id string, invalid bool) {
 	} else {
 		v.Blur()
 	}
-	base := lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Foreground)).Background(lipgloss.Color(theme.ModalBackground))
-	state := textarea.StyleState{Base: base, Text: base, CursorLine: base, Placeholder: base.Foreground(lipgloss.Color(theme.Muted))}
-	v.SetStyles(textarea.Styles{Focused: state, Blurred: state, Cursor: textarea.CursorStyle{Color: lipgloss.Color(theme.Focus)}})
-	v.SetWidth(d.Width - 4)
-	lines := widget.InputFrame(strings.Split(v.View(), "\n"), d.Width, edge, theme.ModalBackground)
+	lines := widget.ModalTextarea(v, d.Width, v.Height()+2, edge)
 	d.Targets = append(d.Targets, layout.Region{ID: id, Y: len(d.Lines), W: d.Width, H: len(lines)})
 	d.Lines = append(d.Lines, lines...)
 }

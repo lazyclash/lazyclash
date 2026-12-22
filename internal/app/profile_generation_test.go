@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestProfileReloadRestoresPinnedConfigurationAndKeepsStoppedServicesStopped(t *testing.T) {
@@ -28,12 +29,9 @@ func TestProfileReloadRestoresPinnedConfigurationAndKeepsStoppedServicesStopped(
 		{"interrupted recovery is retried", true, false, "diagnostic.profile.reloadRecovery"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, cfgPath, _ := a.paths()
 			oldBytes := read(t, cfgPath)
 			newBytes := append([]byte("# changed\n"), oldBytes...)
@@ -92,9 +90,7 @@ func TestProfileReloadRestoresPinnedConfigurationAndKeepsStoppedServicesStopped(
 func TestUnchangedEffectiveProfileAdvancesRecipeWithoutContactingService(t *testing.T) {
 	a, svc := installedApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	source := mihomo.DefaultProfile
 	m.Applied = runtimePinFixtureID
 	m.Build = &buildRecord{Profile: m.Applied, Recipe: &pinnedProfileRecipe{Core: "mihomo", Revision: digest([]byte(source)), Source: source}}
@@ -105,9 +101,7 @@ func TestUnchangedEffectiveProfileAdvancesRecipeWithoutContactingService(t *test
 		t.Fatal("unchanged settings contacted core")
 		return nil, nil
 	})}
-	if err := a.publishProfileRefresh(context.Background(), old, m, previous); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.publishProfileRefresh(context.Background(), old, m, previous))
 	fresh, current, err := a.load()
 	if err != nil || fresh.Build.Profile != runtimePinFixtureID || fresh.Build.Recipe.Source != source || current == old || fresh.SHA != m.SHA || len(svc.actions) != 0 {
 		t.Fatal("recipe not advanced", err)
@@ -134,9 +128,7 @@ func TestLostProfileReloadReplyFencesOnlyTheUncertainProcess(t *testing.T) {
 			unit := &profileLifecycleService{Services: svc, status: service.Status{State: "active", Active: true, PID: 42, StartTimestampMonotonic: 1234}}
 			a.Service = unit
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, cfgPath, _ := a.paths()
 			original := read(t, cfgPath)
 			newBytes := append([]byte("# changed\n"), original...)
@@ -158,9 +150,7 @@ func TestLostProfileReloadReplyFencesOnlyTheUncertainProcess(t *testing.T) {
 					puts++
 					if puts == 1 {
 						if tc.stopIntent {
-							if err := a.rememberStop(); err != nil {
-								t.Fatal(err)
-							}
+							testutil.NoError(t, a.rememberStop())
 						}
 						if tc.duringRequest != nil {
 							tc.duringRequest(&unit.status)
@@ -188,9 +178,7 @@ func TestLostProfileReloadReplyFencesOnlyTheUncertainProcess(t *testing.T) {
 					t.Fatal("lost outstanding reload journal")
 				}
 				unit.status = service.Status{State: "inactive"}
-				if err := a.recover(t.Context()); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.recover(t.Context()))
 			}
 			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 		})

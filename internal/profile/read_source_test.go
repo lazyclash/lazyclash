@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,16 +14,12 @@ import (
 
 func TestLocalSourceIdentityUntilCommit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "source.yaml")
-	if err := os.WriteFile(path, []byte("rules: []"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, []byte("rules: []"), 0600))
 	s, err := ReadSource(t.Context(), path, "", 0, nil)
 	if err != nil || !s.StillAvailable(path) {
 		t.Fatal("lost a valid local source", err)
 	}
-	if err := os.Rename(path, path+".previous"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Rename(path, path+".previous"))
 	if s.StillAvailable(path) {
 		t.Fatal("accepted a retired source")
 	}

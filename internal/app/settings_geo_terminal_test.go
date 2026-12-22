@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing.T) {
@@ -21,13 +22,9 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 			ctx := t.Context()
 			previous := TerminalPreferences{DefaultEnabled: true}
 			proposed := TerminalPreferences{}
-			if err := a.saveTerminalDefaultLocked(ctx, &previous.DefaultEnabled); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.saveTerminalDefaultLocked(ctx, &previous.DefaultEnabled))
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, _, live := a.paths()
 			db := filepath.Join(live, "GeoSite.dat")
 			original := geotest.GeoSite()
@@ -112,9 +109,7 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				}
 				// Reproduce SIGKILL after the preference write but before the
 				// transaction's commit marker. A shell must still see the old value.
-				if err := a.saveTerminalDefaultLocked(ctx, &proposed.DefaultEnabled); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.saveTerminalDefaultLocked(ctx, &proposed.DefaultEnabled))
 				if a.TerminalDefaultNamespace(ctx) == "" {
 					t.Fatal("a new terminal adopted the pending preference")
 				}

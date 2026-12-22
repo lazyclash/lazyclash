@@ -21,10 +21,7 @@ import (
 // program. It never runs page commands or contacts a core. n selects the next
 // fixture observation; q exits. Ordinary app interactions are tested elsewhere.
 func TestEmptyStatesPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_EMPTY_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit empty-state PTY report path required")
-	}
+	report := ptyReportPath(t, "EMPTY")
 	backend := &emptyStatesPTYBackend{rulesPTYBackend: newRulesPTYBackend(20)}
 	fixture := emptyStatesPTYModel{backend: backend, language: os.Getenv("LAZYCLASH_EMPTY_PTY_LANGUAGE"), report: report, width: 80, height: 24}
 	fixture.selectCase()
@@ -32,13 +29,7 @@ func TestEmptyStatesPTYFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := map[string]int64{"rules_reads": backend.queries.Load(), "service_changes": backend.controls.Load(), "modes": backend.modes.Load(), "selections": backend.selections.Load()}
-	data, err := json.Marshal(calls)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report+".calls.json", data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePTYReport(t, report+".calls.json", calls)
 }
 
 type emptyStatesPTYBackend struct {

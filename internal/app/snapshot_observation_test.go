@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // Pause only the first read. A retry sees a distinct proxy directory and port.
@@ -86,8 +87,7 @@ func interleaveControllerRead[T any](t *testing.T, a *App, path string, read fun
 func TestSnapshotAndConnectionsRejectReadAcrossStop(t *testing.T) {
 	for _, path := range []string{"/proxies", "/connections"} {
 		t.Run(path[1:], func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			a.ProbeProxy = func(_ context.Context, port int) error {
 				t.Errorf("probed stale terminal port %d after stop", port)
 				return nil
@@ -131,9 +131,7 @@ func TestSnapshotRejectsChangedControllerSource(t *testing.T) {
 				return nil
 			}
 			_, generation, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			s, err := interleaveControllerRead(t, a, "/proxies", a.Snapshot, func(context.Context) {
 				switch change {
 				case "generation":
@@ -162,8 +160,7 @@ func TestSnapshotRejectsChangedControllerSource(t *testing.T) {
 func TestSnapshotDiscardsUnverifiedReadsBeforePublication(t *testing.T) {
 	for _, change := range []string{"external stop", "ownership lost", "binary replaced", "recovery blocked", "cancelled"} {
 		t.Run(change, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			a.ProbeProxy = func(context.Context, int) error {
 				t.Error("probed an unverified endpoint")
 				return nil
@@ -231,25 +228,17 @@ func TestSnapshotRejectsListenerRollbackByAnotherApp(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CURRENT_DESKTOP", "")
 	initial, err := a.PrepareRuntimeSettings(t.Context(), availableSettings(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(t.Context(), initial); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, t.Context(), a, initial)
 	svc.active = true
 	other, _ := testApp(t)
 	other.Home, other.SettingsDir, other.Service = a.Home, a.SettingsDir, svc
 	before, generation, err := other.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	next := manifestSettings(before)
 	next.MixedPort = 0
 	plan, err := other.PrepareRuntimeSettingsEdit(t.Context(), manifestSettings(before), next)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var patched map[string]json.RawMessage
 	patches, reads := 0, 0
 	api := other.HTTP.Transport
@@ -292,8 +281,7 @@ func TestSnapshotRejectsListenerRollbackByAnotherApp(t *testing.T) {
 }
 
 func TestSnapshotPreservesForeignRevisionAndAllowsStop(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	path := filepath.Join(a.Home, controllerRevisionFile)
 	if _, err := a.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
@@ -312,8 +300,7 @@ func TestSnapshotPreservesForeignRevisionAndAllowsStop(t *testing.T) {
 }
 
 func TestSnapshotRetriesChangedSourceOnlyOnce(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	var queries atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/proxies" {
@@ -333,8 +320,7 @@ func TestSnapshotRetriesChangedSourceOnlyOnce(t *testing.T) {
 }
 
 func TestSnapshotReadsSharedBypassAfterProbe(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	other := t.TempDir()
 	a.ProbeProxy = func(ctx context.Context, port int) error {
 		return prefs.Edit(ctx, other, a.SettingsDir, func(p *prefs.Values) error {
@@ -349,8 +335,7 @@ func TestSnapshotReadsSharedBypassAfterProbe(t *testing.T) {
 }
 
 func TestSnapshotUsesCurrentTerminalPreferencesAfterRead(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	// Another instance can share the settings directory but own a separate lock.
 	other := t.TempDir()
 	s, err := interleaveControllerRead(t, a, "/proxies", a.Snapshot, func(ctx context.Context) {

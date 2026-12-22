@@ -77,8 +77,7 @@ func TestLogsToolbarShowsTotalOrFilteredCount(t *testing.T) {
 					if strings.Contains(plain, "Mihomo logs") || strings.Contains(plain, "Mihomo 日志") {
 						t.Fatalf("%s restored the removed persistent summary:\n%s", test.name, plain)
 					}
-					assertCanvas(t, m.screen, width, 24)
-					assertRegions(t, m.targets, width, 24)
+					assertScreen(t, m, width, 24)
 				}
 				setLogQuery(&m, "")
 				setLogLevel(&m, 0)
@@ -122,7 +121,7 @@ func TestLogsToolbarCountAndCacheGrowthKeepControlGeometry(t *testing.T) {
 				setLogQuery(&m, "match")
 				assertStable()
 				for _, total := range []int{99, 100, logs.RetainedLimit} {
-					for m.logs.RetainedCount() < total {
+					for m.logs.Reading().Retained < total {
 						m.logs.Append(controller.LogEntry{Level: "info", Message: "match incoming"})
 					}
 					assertStable()
@@ -143,10 +142,10 @@ func TestLogsToolbarCountUsesPausedSnapshotWhileLiveCacheGrows(t *testing.T) {
 	defer m.stopRuntime()
 	pauseLogFixture(&m)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
-	for m.logs.RetainedCount() < logs.RetainedLimit {
+	for m.logs.Reading().Retained < logs.RetainedLimit {
 		m.logs.Append(controller.LogEntry{Level: "info", Message: "match incoming"})
 	}
-	if got := m.logs.Count(m.locale); got != "12" || m.logs.FrozenCount() != 12 || m.logs.RetainedCount() != logs.RetainedLimit {
+	if got := m.logs.Count(m.locale); got != "12" || m.logs.Reading().Frozen != 12 || m.logs.Reading().Retained != logs.RetainedLimit {
 		t.Fatalf("paused total followed the growing live cache: %q", got)
 	}
 	setLogQuery(&m, "match")
@@ -154,7 +153,7 @@ func TestLogsToolbarCountUsesPausedSnapshotWhileLiveCacheGrows(t *testing.T) {
 		t.Fatalf("paused search counted the live cache: %q", got)
 	}
 	setLogLevel(&m, 2)
-	if m.logs.Count(m.locale) != "2 / 12" || m.runtime.generation != generation || ctx.Err() != nil || !m.logs.Paused() {
+	if m.logs.Count(m.locale) != "2 / 12" || m.runtime.generation != generation || ctx.Err() != nil || !m.logs.Reading().Paused {
 		t.Fatal("filtering the paused snapshot changed capture or used live events")
 	}
 }
@@ -228,14 +227,14 @@ func TestLogsCompactToolbarAndReadingStates(t *testing.T) {
 			if findTarget(t, m, "logs.search") != search {
 				t.Fatal("a wider total moved compact search")
 			}
-			m, _ = click(m, findTarget(t, m, "logs.follow"))
+			m, _ = clickTarget(t, m, "logs.follow")
 			m.logs.Append(make([]controller.LogEntry, logs.RetainedLimit)...)
 			m.layout()
 			if !strings.Contains(ansi.Strip(m.screen), m.tr("logs.display_paused")+" · "+m.tr("logs.new_count", logs.RetainedLimit)) || strings.Contains(headerText(m), m.tr("header.paused")) {
 				t.Fatalf("paused status disappeared, moved, or was duplicated:\n%s", ansi.Strip(m.screen))
 			}
 			m, _ = click(m, search)
-			m, _ = update(m, tea.PasteMsg{Content: "nothing"})
+			m, _ = update(m, paste("nothing"))
 			if findTarget(t, m, "logs.search").H != 3 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.filtered_count", 0, logs.RetainedLimit)) {
 				t.Fatalf("full search lost its matching count:\n%s", ansi.Strip(m.screen))
 			}

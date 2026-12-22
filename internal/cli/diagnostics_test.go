@@ -9,6 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestHumanStatusProxyAuthenticationAndHostPlaceholders(t *testing.T) {
@@ -38,9 +39,7 @@ func TestHumanStatusProxyAuthenticationAndHostPlaceholders(t *testing.T) {
 			cfg.AllowLAN, cfg.BindAddress = tc.bind != "", tc.bind
 			cfg.LANAllowedIPs, cfg.SkipAuthPrefixes = mihomo.DefaultLANAllowedIPs, tc.skip
 			var out bytes.Buffer
-			if err := printStatus(&out, i18n.New(i18n.Chinese), "test", s); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, printStatus(&out, i18n.New(i18n.Chinese), "test", s))
 			if want := "代理入口  http://" + tc.wantHost + ":7897\n"; !strings.Contains(out.String(), want) {
 				t.Fatalf("missing %q in %s", want, out.String())
 			}
@@ -77,9 +76,7 @@ func TestHumanStatusDistinguishesInstalledAndRunningVersions(t *testing.T) {
 		RuntimeSettings: app.RuntimeSettings{MixedPort: 7897}, AppliedName: "office\nprofile",
 	}
 	var out bytes.Buffer
-	if err := printStatus(&out, i18n.New(i18n.Chinese), "lazyclash-test", s); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, printStatus(&out, i18n.New(i18n.Chinese), "lazyclash-test", s))
 	for _, want := range []string{"系统 · lazyclash-test.service", "v2", "运行版本  v1", "http://127.0.0.1:7897", "控制 API  可用", "本地控制套接字  /run/user/1000/lazyclash/control.sock", "officeprofile"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("summary missing %q: %s", want, out.String())
@@ -91,9 +88,7 @@ func TestDiagnosisTreatsStoppedCoreAndLingerAsNormal(t *testing.T) {
 	s := app.Snapshot{Installed: true, Capabilities: app.Capabilities{Backend: service.SystemdBackend, Autostart: app.Capability{Supported: true}, Scope: "user"},
 		Service: service.Status{State: "inactive", LingerKnown: true}, APIError: "Start the service to view proxy groups"}
 	var out bytes.Buffer
-	if err := diagnose(&out, i18n.New(i18n.English), s); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, diagnose(&out, i18n.New(i18n.English), s))
 	if !strings.Contains(out.String(), "Linger") || !strings.Contains(out.String(), "lazyclash core start") {
 		t.Fatalf("missing actionable findings: %s", out.String())
 	}
@@ -112,18 +107,14 @@ func TestBuiltinManagerStatusAndDoctor(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		locale := i18n.New(lang)
 		var summary, doctor bytes.Buffer
-		if err := printStatus(&summary, locale, "lazyclash-test", s); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, printStatus(&summary, locale, "lazyclash-test", s))
 		for _, want := range []string{locale.T("runtime.backend.builtin"), locale.T("cli.status.corePID") + "  81",
 			locale.T("cli.status.supervisorPID") + "  79", locale.T("cli.status.autostart") + "  " + locale.T("dashboard.status.unsupported")} {
 			if !strings.Contains(summary.String(), want) {
 				t.Errorf("status missing %q: %s", want, summary.String())
 			}
 		}
-		if err := diagnose(&doctor, locale, s); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, diagnose(&doctor, locale, s))
 		if strings.Contains(summary.String(), ".service") || !strings.Contains(doctor.String(), locale.T("runtime.backend.builtin")) ||
 			strings.Contains(strings.ToLower(doctor.String()), "linger") || strings.Contains(doctor.String(), "systemd") {
 			t.Fatalf("misleading status or diagnosis: %s %s", summary.String(), doctor.String())
@@ -167,9 +158,7 @@ func TestTerminalProxyStatusNextSteps(t *testing.T) {
 			t.Helper()
 			s.TerminalProxy.State = state
 			var out bytes.Buffer
-			if err := printStatus(&out, l, "test", s); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, printStatus(&out, l, "test", s))
 			for _, v := range want {
 				if !strings.Contains(out.String(), v) {
 					t.Errorf("missing %q in %s", v, out.String())

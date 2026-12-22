@@ -93,8 +93,7 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 	if !m.downloads.Open {
 		t.Fatal("download settings row did not open the network editor")
 	}
-	m, _ = update(m, special(tea.KeyRight))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyRight), special(tea.KeyTab))
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: route.Prefix})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 16})
@@ -106,10 +105,8 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 			m.page, m.focus, m.downloads.Open, m.downloads.Saved.Method, m.wizard.Problem)
 	}
 	// The download preference and core version live in different cards.
-	m, _ = update(m, key("/"))
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
-	m, cmd := click(m, findTarget(t, m, "install"))
+	m, _ = update(m, key("/"), special(tea.KeyEnd), special(tea.KeyEnter))
+	m, cmd := clickTarget(t, m, "install")
 	if cmd != nil || checks != 0 || upgrades != 0 || !m.wizard.Open {
 		t.Fatal("opening management queried or upgraded the core")
 	}
@@ -170,10 +167,9 @@ func TestCoreUpdateHiddenByResizeCannotActivateOrMoveFocus(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	m.openManagementWizard(false)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
-	m, cmd := click(m, findTarget(t, m, "check-update"))
+	m, cmd := clickTarget(t, m, "check-update")
 	m, _ = update(m, actionCmd(t, cmd)())
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyTab))
 	findTarget(t, m, "upgrade")
 	if m.wizard.Focus != "upgrade" {
 		t.Fatalf("failed to focus the visible confirmation: %q", m.wizard.Focus)
@@ -252,7 +248,7 @@ func TestSettingsCoreUpdateReturnsToItsTrigger(t *testing.T) {
 			m.page, m.focus, m.width, m.height = "settings", trigger, 80, 24
 			m.revealContentFocus()
 			m.layout()
-			m, cmd := click(m, findTarget(t, m, trigger))
+			m, cmd := clickTarget(t, m, trigger)
 			if cmd != nil || !m.wizard.Open || m.wizard.Step != core.Manage || m.busy || m.wizard.Focus != "check-update" {
 				t.Fatal("click should open core management with Check focused")
 			}
@@ -273,7 +269,7 @@ func TestSettingsCoreUpdateReturnsToItsTrigger(t *testing.T) {
 			if tc.key != 0 {
 				m, _ = update(m, special(tc.key))
 			} else {
-				m, _ = click(m, findTarget(t, m, button))
+				m, _ = clickTarget(t, m, button)
 			}
 			if tc.pending {
 				m, _ = update(m, result)
@@ -312,7 +308,7 @@ func TestCoreManagementDisplaysMaintenanceInReadingOrderAndKeepsReviewedUpdate(t
 	m, _ = update(m, actionCmd(t, cmd)())
 	checked := m.wizard.UpgradeCheck
 	for _, want := range []string{"remove-core", "manual-install"} {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.wizard.Focus != want {
 			t.Fatalf("reverse action order: got %q, want %q", m.wizard.Focus, want)
 		}
@@ -323,7 +319,7 @@ func TestCoreManagementDisplaysMaintenanceInReadingOrderAndKeepsReviewedUpdate(t
 			t.Fatalf("forward action order: got %q, want %q", m.wizard.Focus, want)
 		}
 	}
-	m, _ = click(m, findTarget(t, m, "manual-install"))
+	m, _ = clickTarget(t, m, "manual-install")
 	if m.busy || m.wizard.Step != core.Source || !m.wizard.Specific || m.wizard.Focus != "version-input" {
 		t.Fatal("manual replacement did not open on the specific version field")
 	}

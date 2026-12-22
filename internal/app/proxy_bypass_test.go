@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/proxy"
 	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestSaveBypassRulesWithoutDesktop(t *testing.T) {
@@ -17,9 +18,7 @@ func TestSaveBypassRulesWithoutDesktop(t *testing.T) {
 	_, before, _ := a.load()
 	empty := proxy.BypassRules{}
 	draft := proxy.BypassRules{CommonBypass: "*.corp.test, Shared.test", TerminalBypass: " BUILD.test,\nbuild.test", SystemBypass: proxy.PrivateNetworks}
-	if err := a.SaveBypassRules(ctx, empty, draft); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveBypassRules(ctx, empty, draft))
 	_, after, _ := a.load()
 	if before != after || len(svc.actions) != 0 {
 		t.Fatal("bypass commit touched the runtime")
@@ -38,9 +37,7 @@ func TestSaveBypassRulesWithoutDesktop(t *testing.T) {
 	if data, err := json.Marshal(s); err != nil || strings.Contains(string(data), "corp.test") {
 		t.Fatal("rules leaked to status")
 	}
-	if err := a.SaveBypassRules(ctx, saved, empty); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveBypassRules(ctx, saved, empty))
 	if p, err := a.ReadPreferences(ctx); err != nil || p.BypassRules != empty {
 		t.Fatal("clearing rules failed", err)
 	}

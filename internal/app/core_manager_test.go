@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestCoreManagerSelectionKeepsInstalledBackendDuringOutages(t *testing.T) {
@@ -20,27 +21,19 @@ func TestCoreManagerSelectionKeepsInstalledBackendDuringOutages(t *testing.T) {
 		}
 	}
 	check(service.BuiltinBackend)
-	if err := os.Mkdir(bootMarker, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(bootMarker, 0700))
 	check(service.SystemdBackend)
-	if err := os.Mkdir(installation, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(installation, 0700))
 	path := filepath.Join(installation, service.InstanceFile)
 	for _, invalid := range []string{"", `{"id":"0123456789abcdef01234567"}`} {
-		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(path, []byte(invalid), 0600))
 		if _, err := coreManagerName(installation, bootMarker); err == nil {
 			t.Fatal("damaged installation selected a new manager")
 		}
 	}
 	write(t, path, []byte(`{"id":"0123456789abcdef01234567","backend":"builtin"}`))
 	check(service.BuiltinBackend)
-	if err := os.Remove(bootMarker); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(bootMarker))
 	write(t, path, []byte(`{"id":"0123456789abcdef01234567","backend":"systemd"}`))
 	check(service.SystemdBackend)
 }

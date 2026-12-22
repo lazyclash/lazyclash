@@ -297,7 +297,7 @@ func TestOverviewRefreshesOnlyAppliedSubscription(t *testing.T) {
 			}
 			m, cmd = update(m, special(tea.KeyEnter))
 		} else {
-			m, cmd = click(m, findTarget(t, m, overview.ProfileRefreshID))
+			m, cmd = clickTarget(t, m, overview.ProfileRefreshID)
 		}
 		if cmd == nil || !m.busy || m.activate(overview.ProfileRefreshID) != nil {
 			t.Fatal("refresh should start once and ignore a second activation")

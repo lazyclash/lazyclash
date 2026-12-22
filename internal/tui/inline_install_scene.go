@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -23,12 +24,6 @@ const (
 	awakeStretchFrames = 5
 	awakeFadeFrames    = 8
 )
-
-// Limit the reading width even when a panel spans the entire viewport.
-func installPanelInset(width int) int {
-	const maxContent = 120
-	return max(2, (width-maxContent+1)/2)
-}
 
 type installScene struct {
 	simple, inverted, lightTheme, blurred bool
@@ -53,22 +48,20 @@ type installSceneFrame struct {
 type installSceneTick uint64
 
 func (m *Model) installSceneAvailable() bool {
-	o := m.dashboardOptions()
+	o := m.layoutOptions()
+	return m.sceneAvailable(o, dashboardGeometry(o))
+}
+
+func (m *Model) sceneAvailable(o dashboardOptions, g frame.Geometry) bool {
 	if o.InlineInstall && m.arrival.active() {
 		// Count the space that switching back from text or details recovers.
 		return m.supportsInstallScene(o.Width, dashboardContentBottom(o))
 	}
-	g := dashboardGeometry(o)
 	return m.supportsInstallScene(g.Width, g.Height)
 }
 
 func (m *Model) supportsInstallScene(width, height int) bool {
 	return !m.noColor && m.colorProfile >= colorprofile.ANSI256 && width >= 46 && height >= 15
-}
-
-func (m *Model) illustratedInstall(w core.Model) bool {
-	return !m.scene.simple && m.installSceneAvailable() && w.ShowSummary() &&
-		!(w.Step == core.Source && m.installPlatformUnavailable())
 }
 
 // Painting is separate from calculating the logical controls. A keyboard
@@ -182,14 +175,6 @@ func (m *Model) toggleTransferDetails() {
 	m.focus = "content"
 }
 
-func (m *Model) transferDisclosure(w core.Model) string {
-	label := "dashboard.setup.details"
-	if w.Details {
-		label = "dashboard.setup.summary"
-	}
-	return shortcuts.TransferDetails.Help().Key + "  " + m.tr(label)
-}
-
 func (m *Model) sceneHints(base string) shortcuts.Hints {
 	if !m.installSceneAvailable() || m.inlineInputActive() {
 		return shortcuts.Legend(base)
@@ -205,7 +190,7 @@ func (m *Model) sceneHints(base string) shortcuts.Hints {
 	}
 	switch {
 	case w.Step == core.Installing && !w.ReadingStatus() && m.focus == "content":
-		base = m.tr("dashboard.setup.transferHint", m.installCancelLabel(w))
+		base = m.tr("dashboard.setup.transferHint", w.CancelLabel(m.locale))
 	case w.Step == core.Source && m.focus == "setup.install" && m.inlineCanInstall():
 		base = m.tr("dashboard.setup.installHint")
 		if m.arrival.active() {
@@ -232,7 +217,7 @@ func (m *Model) sceneVisible() bool {
 // alone cannot wake the cat. The action and its readback must both succeed.
 func (m *Model) confirmFirstStart(v resultMsg) {
 	if m.scene.welcomed || !v.actionSucceeded || v.err != nil || !v.hasSnapshot || v.snapshotErr != nil ||
-		!v.snapshot.HasRun || !installedCoreRunning(v.snapshot) || !m.snapshotReady || m.snapshotStale || !installedCoreRunning(m.snapshot) {
+		!v.snapshot.HasRun || !core.Running(v.snapshot) || !m.snapshotReady || m.snapshotStale || !core.Running(m.snapshot) {
 		return
 	}
 	m.scene.welcomed = true
@@ -319,60 +304,36 @@ func (m *Model) advanceTransferScene() {
 	}
 }
 
-func (d *inlineInstallDocument) reserveLandscape(width, height int) {
-	free := height - d.panel.H
-	if free < 5 {
-		return
-	}
-	d.panel.Y = free
-	if d.floating() {
-		// Reserve at least one row on either side of the card. Give extra
-		// rows to the lake only if the artwork keeps its integer scale.
-		water := 2
-		if d.roomy {
-			water += min(3, sleepcat.SpareRows(width, free-2))
-		}
-		d.lakeRows = water / 2
-		d.panel.Y -= water - d.lakeRows
-	} else if d.roomy && free >= 20 {
-		d.lakeRows = 2
-	}
-	rows := make([]string, height)
-	copy(rows[d.panel.Y:], d.Lines)
-	d.Lines = rows
-	d.offsetControls(0, d.panel.Y)
-}
-
-func (d *inlineInstallDocument) paintLandscape(o *dashboardOptions, width int) {
-	p := d.panel
+func (m *Model) paintLandscape(d *core.InstallCard, o *dashboardOptions, width int) {
+	p := d.Panel
 	if p.Y == 0 {
-		d.model.scene.cache = nil
+		m.scene.cache = nil
 		return
 	}
-	w := d.model.inlineInstallState()
+	w := m.inlineInstallState()
 	// A floating card fits without scrolling. Extend the sky through the
 	// row reserved for the elapsed time on long results and diagnostics.
 	top := 0
-	if d.floating() {
+	if d.Floating() {
 		top = o.BodyTopRows
 	}
-	block := d.model.landscape(width, top+p.Y, d.lakeRows, core.ScenePhase(w), w.Transfers.Rates, o.Now)
+	block := m.landscape(width, top+p.Y, d.LakeRows, core.ScenePhase(*w), w.Transfers.Rates, o.Now)
 	if top > 0 {
-		o.BodyTop.Lines = block.Lines[:top]
+		o.Body.Top.Lines = block.Lines[:top]
 		for i := range block.Targets {
 			block.Targets[i].Y -= top
 		}
 	}
 	copy(d.Lines, block.Lines[top:])
 	d.Targets = append(d.Targets, block.Targets...)
-	a := &d.model.arrival
-	if d.floating() || a.phase == arrivalOpening {
+	a := &m.arrival
+	if d.Floating() || a.phase == arrivalOpening {
 		panel := strings.Join(d.Lines[p.Y:p.Y+p.H], "\n")
 		if a.phase == arrivalOpening {
 			a.panelX, a.panel = p.X, panel
 		}
-		if d.floating() {
-			copy(d.Lines[p.Y:], d.model.scene.cache.water)
+		if d.Floating() {
+			copy(d.Lines[p.Y:], m.scene.cache.water)
 			layout.PutRows(d.Lines, p.X, p.Y, panel, width)
 		}
 	}

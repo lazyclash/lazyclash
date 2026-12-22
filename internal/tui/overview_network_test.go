@@ -75,7 +75,7 @@ func TestOverviewTUNClickKeepsKeyboardFocusHiddenAfterConfirmation(t *testing.T)
 	m.layout()
 	hit := findTarget(t, m, "tun.toggle")
 	m, _ = update(m, tea.MouseClickMsg{X: hit.X + hit.W - 3, Y: hit.Y, Button: tea.MouseLeft})
-	m, cmd := click(m, findTarget(t, m, "tun.confirm"))
+	m, cmd := clickTarget(t, m, "tun.confirm")
 	m, _ = update(m, actionCmd(t, cmd)())
 	m = finishSwitchMotion(t, m)
 	if !m.snapshot.TUN || m.focus != hit.ID {
@@ -90,8 +90,7 @@ func TestOverviewTUNClickKeepsKeyboardFocusHiddenAfterConfirmation(t *testing.T)
 			t.Fatal("mouse activation left a keyboard marker on the switch")
 		}
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, shiftTab(), special(tea.KeyTab))
 	cells := themeViewCells(m)
 	if m.focus != hit.ID || cells.CellAt(hit.X, hit.Y).Content != widget.IconFocus {
 		t.Fatal("keyboard traversal did not restore the TUN switch marker")
@@ -163,7 +162,7 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 		m.focus = "overview.card.dashboard.overview.network"
 		m.layout()
 		tab := special(tea.KeyTab)
-		back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+		back := shiftTab()
 		m, _ = update(m, special(tea.KeyEnter))
 		actions := []string{"network.configure", "network.terminalDetails", "terminal.toggle", "network.systemDetails", "system.toggle", "network.tunDetails", "tun.toggle"}
 		if m.focus != actions[0] {
@@ -238,20 +237,14 @@ func TestNetworkToggleFocusFollowsNewObservation(t *testing.T) {
 	snapshot.TerminalProxy.Desired = true
 	m := Model{page: "overview", width: 120, height: 32, focus: "terminal.toggle"}
 	m.adoptSnapshot(snapshot)
-	if m.focus != "terminal.toggle" {
-		t.Fatalf("updated terminal switch lost focus: %s", m.focus)
-	}
+	assertFocus(t, m, "terminal.toggle")
 	m.focus = "tun.toggle"
 	snapshot.TUN = true
 	m.adoptSnapshot(snapshot)
-	if m.focus != "tun.toggle" {
-		t.Fatalf("updated host TUN switch lost focus: %s", m.focus)
-	}
+	assertFocus(t, m, "tun.toggle")
 	snapshot.Capabilities.TUN.Supported = false
 	m.adoptSnapshot(snapshot)
-	if m.focus != "network.configure" {
-		t.Fatalf("unavailable switch stole focus from the TUN row: %s", m.focus)
-	}
+	assertFocus(t, m, "network.configure")
 }
 
 func TestOverviewDesktopSwitchOnlyMovesAfterReadback(t *testing.T) {
@@ -309,7 +302,7 @@ func TestOverviewNetworkDetailsOpenSettings(t *testing.T) {
 			t.Fatalf("disabled overview row offered %s", id)
 		}
 	}
-	m, cmd := click(m, findTarget(t, m, "network.terminalDetails"))
+	m, cmd := clickTarget(t, m, "network.terminalDetails")
 	if !m.network.Open || m.network.Kind != "terminal" || cmd == nil {
 		t.Fatalf("terminal settings icon did not open its dialog: open=%t kind=%q cmd=%t", m.network.Open, m.network.Kind, cmd != nil)
 	}
@@ -321,9 +314,9 @@ func TestOverviewNetworkDetailsOpenSettings(t *testing.T) {
 	if m.network.Open || m.focus != "network.terminalDetails" {
 		t.Fatalf("closing terminal settings lost its originating icon: %q", m.focus)
 	}
-	m, _ = click(m, findTarget(t, m, "network.configure"))
+	m, _ = clickTarget(t, m, "network.configure")
 	for _, tc := range []struct{ id, kind string }{{"network.systemDetails", "system"}, {"network.tunDetails", "tun"}} {
-		m, _ = click(m, findTarget(t, m, tc.id))
+		m, _ = clickTarget(t, m, tc.id)
 		if !m.network.Open || m.network.Kind != tc.kind || m.network.Focus != "ports.cancel" ||
 			slices.Contains(m.network.Controls, "system.enable") || slices.Contains(m.network.Controls, "tun.policy") {
 			t.Fatalf("%s offered a live change: %v", tc.id, m.network.Controls)
@@ -358,7 +351,7 @@ func TestOverviewNetworkDetailIconsOpenMatchingSettings(t *testing.T) {
 			m.width, m.height = 120, 32
 			m.layout()
 
-			m, cmd := click(m, findTarget(t, m, tc.id))
+			m, cmd := clickTarget(t, m, tc.id)
 			if !m.network.Open || m.network.Kind != tc.kind {
 				t.Fatalf("%s icon opened the wrong dialog: open=%t kind=%q", tc.id, m.network.Open, m.network.Kind)
 			}

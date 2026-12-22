@@ -243,9 +243,7 @@ func TestProxyNetworkDialogClearsCardEdgesWithoutReflow(t *testing.T) {
 
 func TestProxyGridResizeKeepsNodeIdentityAndRevealsItsNewRow(t *testing.T) {
 	m := proxyHoverModel(t, 48)
-	m.focus = "node.0.37"
-	m.revealContentFocus()
-	m.layout()
+	focusControl(&m, "node.0.37")
 	selected := m.snapshot.Groups[0].Now
 	for _, size := range [][2]int{{200, 40}, {160, 40}, {96, 40}, {80, 24}, {60, 20}, {40, 16}, {100, 40}, {120, 18}, {200, 40}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
@@ -266,18 +264,12 @@ func TestProxyGridResizeKeepsNodeIdentityAndRevealsItsNewRow(t *testing.T) {
 				t.Fatalf("Down after resize used the previous column count: got %s want %s", m.focus, want)
 			}
 			m, _ = update(m, special(tea.KeyUp))
-			if m.focus != "node.0.37" {
-				t.Fatal("Up after resize did not return to the same node")
-			}
+			assertFocus(t, m, "node.0.37")
 			if columns > 1 {
 				m, _ = update(m, special(tea.KeyLeft))
-				if m.focus != "node.0.36" {
-					t.Fatal("Left after resize did not reach the adjacent card")
-				}
+				assertFocus(t, m, "node.0.36")
 				m, _ = update(m, special(tea.KeyRight))
-				if m.focus != "node.0.37" {
-					t.Fatal("Right after resize did not return to the same node")
-				}
+				assertFocus(t, m, "node.0.37")
 			}
 		})
 	}

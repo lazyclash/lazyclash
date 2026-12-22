@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -82,16 +83,6 @@ func (m View) Toolbar(width, rows int) layout.Block {
 	}
 	b.ClipRows(width, 0, rows)
 	return b
-}
-
-type Body struct {
-	layout.Block
-	Start, Total int
-}
-
-func (m View) Full(width int) (string, []layout.Region) {
-	body := m.Window(width, 0, -1)
-	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
 func (m View) Targets(width int) []layout.Region {
@@ -200,11 +191,11 @@ func (m View) rulesBodyLeading(width int, list *List) layout.Block {
 
 // A window includes only the rows it paints. Zero requests the complete
 // logical geometry for keyboard focus, and a negative height exports all rows.
-func (m View) Window(width, start, height int) Body {
+func (m View) Window(width, start, height int) frame.Body {
 	list := m.List(m.Idle)
 	leading := m.rulesBodyLeading(width, list)
 	prefix := len(leading.Lines)
-	body := Body{Block: leading, Total: prefix}
+	body := frame.Body{Block: leading, Total: prefix}
 	if len(list.Rows) == 0 {
 		return body
 	}
@@ -562,12 +553,23 @@ func (m View) FocusValid() bool {
 	}
 	leading := m.rulesBodyLeading(m.Width, list)
 	fixed := m.Toolbar(m.Width, m.FixedRows)
-	for _, target := range append(leading.Targets, fixed.Targets...) {
-		if target.ID == m.Controls.Focus {
-			return true
-		}
+	if _, ok := layout.Find(leading.Targets, m.Controls.Focus); ok {
+		return true
 	}
-	return false
+	_, ok := layout.Find(fixed.Targets, m.Controls.Focus)
+	return ok
+}
+
+// Target resolves one row from its stable identity without building all
+// the keyboard targets of a long rules list.
+func (m View) Target(id string) (layout.Region, bool) {
+	list := m.List(m.Idle)
+	leading := m.rulesBodyLeading(m.Width, list)
+	if index, ok := list.Positions[id]; ok {
+		rows := m.rulesRowLayout(m.Width, len(leading.Lines), list)
+		return rows.target(list.Rows[index], index), true
+	}
+	return layout.Find(leading.Targets, id)
 }
 
 func (m View) SelectedRegion() (layout.Region, bool) {
@@ -582,6 +584,7 @@ func (m View) SelectedRegion() (layout.Region, bool) {
 	hit.H = min(hit.H, max(1, m.Height))
 	return hit, true
 }
+
 func (m View) status() string {
 	if !m.Received {
 		return m.Locale.T("rules.loading")

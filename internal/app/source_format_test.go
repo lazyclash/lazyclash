@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"maps"
@@ -30,26 +32,18 @@ func TestSubscriptionErrorResponsesNeverReplacePublishedInputsOrRuntime(t *testi
 			defer server.Close()
 			a.HTTP = server.Client()
 			address := server.URL + "/private-source-token?token=private-source-token"
-			if err := addTestSubscription(t.Context(), a, "saved", address); err != nil {
-				t.Fatal(err)
-			}
-			if err := a.Apply(t.Context(), "saved"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", address))
+			testutil.NoError(t, a.Apply(t.Context(), "saved"))
 			svc.active = true
 			beforeTree, err := installationTree(filepath.Join(a.Home, "installation"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			indexPath := filepath.Join(a.Home, "profiles.json")
 			beforeIndex := read(t, indexPath)
 			snapshotPath := savedSourcePath(t, a, "saved")
 			beforeSnapshot := read(t, snapshotPath)
 			snapshotsPath := filepath.Dir(snapshotPath)
 			beforeEntries, err := os.ReadDir(snapshotsPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			validations := 0
 			a.Validate = func(context.Context, string, string, string) error { validations++; return nil }
 			content.Store([]byte(response.raw))

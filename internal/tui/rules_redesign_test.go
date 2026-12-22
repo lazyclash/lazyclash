@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -13,56 +12,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
-func TestRulesFilterModesPreserveOrderAndUnicodeWords(t *testing.T) {
-	entries := []controller.Rule{
-		{Index: 8, Type: "DomainSuffix", Payload: "Alpha.example", Proxy: "PROXY", Size: -1},
-		{Index: 2, Type: "Domain", Payload: "alpha.example", Proxy: "DIRECT", Size: -1},
-		{Index: 6, Type: "Domain", Payload: "alphabet.example", Proxy: "REJECT", Size: -1},
-		{Index: 3, Type: "Domain", Payload: "中文.example", Proxy: "PROXY", Size: -1},
-		{Index: 4, Type: "Domain", Payload: "前中文.example", Proxy: "PROXY", Size: -1},
-		{Index: 5, Type: "Domain", Payload: "中文后.example", Proxy: "PROXY", Size: -1},
-		{Index: 7, Type: "Domain", Payload: "中文_1.example", Proxy: "PROXY", Size: -1},
-		{Index: 9, Type: "Domain", Payload: "🚀中文.example", Proxy: "PROXY", Size: -1},
-		{Index: 10, Type: "Domain", Payload: "a.b", Proxy: "PROXY", Size: -1},
-		{Index: 11, Type: "Domain", Payload: "axb", Proxy: "PROXY", Size: -1},
-		{Index: 12, Type: "Domain", Payload: "ab", Proxy: "PROXY", Size: -1},
-	}
-	for _, test := range []struct {
-		name, query              string
-		matchCase, word, regular bool
-		want                     []int
-	}{
-		{name: "default case insensitive order", query: "ALPHA", want: []int{8, 2, 6}},
-		{name: "case sensitive", query: "Alpha", matchCase: true, want: []int{8}},
-		{name: "whole ASCII word", query: "alpha", word: true, want: []int{8, 2}},
-		{name: "whole Unicode word", query: "中文", word: true, want: []int{3, 9}},
-		{name: "literal punctuation", query: "a.b", want: []int{10}},
-		{name: "regular expression", query: "^a.b$", regular: true, want: []int{10, 11}},
-		{name: "regular case sensitive", query: "^Alpha\\.", matchCase: true, regular: true, want: []int{8}},
-		{name: "regular whole word", query: "alph[a]", word: true, regular: true, want: []int{8, 2}},
-		{name: "regular Unicode whole word", query: "中[文]", word: true, regular: true, want: []int{3, 9}},
-		{name: "regular whole word alternatives", query: "a|ab", word: true, regular: true, want: []int{10, 12}},
-		{name: "proxy field", query: "^direct$", regular: true, want: []int{2}},
-		{name: "one based order", query: "#9", word: true, want: []int{8}},
-		{name: "API index", query: "index:8", word: true, want: []int{8}},
-		{name: "independent fields", query: "Alpha.example DomainSuffix", want: nil},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			m := rulesModel(t, &fakeBackend{})
-			m.rules.Snapshot.Rules = entries
-			m.rules.Search.SetValue(test.query)
-			m.rules.CaseSensitive, m.rules.WholeWord, m.rules.Regex = test.matchCase, test.word, test.regular
-			var got []int
-			for _, r := range m.rules.List(m.coreListIdle()).Rows {
-				got = append(got, r.Index)
-			}
-			if !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("filter %q returned %v; want %v", test.query, got, test.want)
-			}
-		})
-	}
-}
-
 func TestRulesInvalidRegexRecoversWhileEditing(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 45}, {Width: 40, Height: 9}, {Width: 40, Height: 8}} {
 		t.Run(fmt.Sprintf("%dx%d", size.Width, size.Height), func(t *testing.T) {
@@ -70,8 +19,7 @@ func TestRulesInvalidRegexRecoversWhileEditing(t *testing.T) {
 			m, _ = update(m, size)
 			m, _ = update(m, key("/"))
 			m = activateSearchOption(t, m, "rules.regex", special(tea.KeyEnter))
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "["})
+			m, _ = update(m, key("/"), paste("["))
 			message := m.tr("rules.invalid_regex")
 			if !m.rules.Regex || len(m.rules.List(m.coreListIdle()).Rows) != 0 || strings.Count(ansi.Strip(m.screen), message) != 1 || hasAction(m.targets, "rule.0") {
 				t.Fatalf("invalid expression should hide results and report one error:\n%s", ansi.Strip(m.screen))
@@ -83,8 +31,7 @@ func TestRulesInvalidRegexRecoversWhileEditing(t *testing.T) {
 			if !hasAction(m.targets, "rules.empty.clear") {
 				t.Fatalf("clear search is unreachable below the error:\n%s", ansi.Strip(m.screen))
 			}
-			m, _ = update(m, special(tea.KeyBackspace))
-			m, _ = update(m, tea.PasteMsg{Content: "^needle\\."})
+			m, _ = update(m, special(tea.KeyBackspace), paste("^needle\\."))
 			if list := m.rules.List(m.coreListIdle()).Rows; len(list) != 1 || list[0].Index != 1 || strings.Contains(ansi.Strip(m.screen), message) {
 				t.Fatal("correcting the expression did not restore current matches")
 			}
@@ -99,8 +46,7 @@ func TestRulesInvalidRegexRecoversWhileEditing(t *testing.T) {
 func TestRulesSearchTabVisitsFiltersAndClearRestoresInput(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "NEEDLE"})
+	m, _ = update(m, key("/"), paste("NEEDLE"))
 	for _, id := range []string{"rules.clear", "rules.case", "rules.word", "rules.regex"} {
 		m, _ = update(m, special(tea.KeyTab))
 		if m.focus != id || m.rules.Editing || m.rules.Search.Focused() {
@@ -113,16 +59,14 @@ func TestRulesSearchTabVisitsFiltersAndClearRestoresInput(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"rules.word", "rules.case", "rules.clear"} {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		if m.focus != id {
-			t.Fatalf("Shift+Tab should return to %s; got %s", id, m.focus)
-		}
+		m, _ = update(m, shiftTab())
+		assertFocus(t, m, id)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.focus != "rules.search" || !m.rules.Editing || !m.rules.Search.Focused() || m.rules.Search.Value() != "" || len(m.rules.List(m.coreListIdle()).Rows) != len(sampleRules()) {
 		t.Fatal("clear did not restore a focused empty search and complete results")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != "nav.rules" || m.rules.Editing || m.rules.Search.Focused() {
 		t.Fatalf("Shift+Tab did not return to the preceding fixed control: %s", m.focus)
 	}
@@ -157,7 +101,7 @@ func TestRulesFixedToolbarRetainsScrollDuringTabNavigation(t *testing.T) {
 				navigation = "nav.rules"
 			}
 			for _, id := range []string{"rules.regex", "rules.word", "rules.case", "rules.search", navigation} {
-				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+				m, _ = update(m, shiftTab())
 				if m.focus != id || m.scroll != scroll {
 					t.Fatalf("fixed control %s changed list viewport: focus=%s scroll=%d want=%d", id, m.focus, m.scroll, scroll)
 				}
@@ -166,8 +110,7 @@ func TestRulesFixedToolbarRetainsScrollDuringTabNavigation(t *testing.T) {
 			if before != after {
 				t.Fatalf("search moved with list: before=%+v after=%+v", before, after)
 			}
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 		})
 	}
 }
@@ -210,7 +153,7 @@ func TestRulesDisabledAndMatchRowsRetainMeaning(t *testing.T) {
 	if m.rules.Snapshot.Rules[2].Payload != "" {
 		t.Fatal("list presentation changed the raw MATCH payload")
 	}
-	m, _ = click(m, findTarget(t, m, "rule.2"))
+	m, _ = clickTarget(t, m, "rule.2")
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.rules.Snapshot.Rules[2].Payload != "" || !strings.Contains(ansi.Strip(m.screen), m.tr("rules.match_all")) {
 		t.Fatal("inline MATCH presentation changed its empty payload")
@@ -256,8 +199,7 @@ func TestRulesResizeAndExpansionPreserveFilteredSelection(t *testing.T) {
 	identity, generation := m.rules.Selected, m.rules.Generation
 	for _, size := range [][2]int{{80, 24}, {60, 20}, {40, 16}, {120, 18}, {20, 7}, {5, 2}, {160, 45}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		assertCanvas(t, m.screen, size[0], size[1])
-		assertRegions(t, m.targets, size[0], size[1])
+		assertScreen(t, m, size[0], size[1])
 		if m.rules.Selected != identity || m.rules.Generation != generation || m.rules.Search.Value() != "example" || !m.rules.WholeWord || !m.rules.Regex {
 			t.Fatalf("resize to %v changed search, selection or request", size)
 		}

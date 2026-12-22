@@ -210,8 +210,7 @@ func (a *App) inspectSnapshotLocked(ctx context.Context, out *Snapshot) (manifes
 	out.ServiceObservedAt = time.Now()
 	out.GeoRestartPending = m.GeoScheduleAtStart.pending(out.Service, m.CoreSettings)
 	if out.Installed && a.Service != nil && out.ServiceError == "" {
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+		if err := a.verifyService(ctx); err != nil {
 			out.ServiceError = err.Error()
 			out.ServiceDiagnostic = err
 		}
@@ -253,7 +252,7 @@ func (a *App) describeSnapshotLocked(out *Snapshot, m manifest) error {
 	out.Profiles = lib.OrderedProfileIDs()
 	out.ProfileDetails = make([]ProfileInfo, 0, len(lib.Profiles))
 	for _, name := range out.Profiles {
-		info, err := a.profileInfo(lib, name, m, out.Installed)
+		info, err := a.profileInfo(lib, name, m)
 		if err != nil {
 			return err
 		}

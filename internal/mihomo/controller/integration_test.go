@@ -1,9 +1,6 @@
 package controller
 
 import (
-	"github.com/nelvko/lazyclash/internal/mihomo"
-	"gopkg.in/yaml.v3"
-
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -23,7 +21,32 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
+
+// The application can explicitly configure a LAN controller. Standalone
+// integration cores must only expose their synthetic API on loopback.
+func integrationBuild(opts mihomo.BuildOptions) ([]byte, error) {
+	if opts.Controller != "" {
+		addr, err := netip.ParseAddrPort(opts.Controller)
+		if err != nil || !addr.Addr().IsLoopback() {
+			return nil, fmt.Errorf("integration controller must use a loopback address")
+		}
+	}
+	return mihomo.Build(opts)
+}
+
+func TestIntegrationBuildRejectsUnsafeController(t *testing.T) {
+	for _, address := range []string{"0.0.0.0:19090", "localhost:19090", "192.168.1.1:19090", "127.0.0.1:80", "127.0.0.1:17890"} {
+		if _, err := integrationBuild(mihomo.BuildOptions{Base: []byte(mihomo.DefaultProfile), Controller: address, Secret: "managed-secret", MixedPort: 17890}); err == nil {
+			t.Fatalf("accepted %q", address)
+		}
+	}
+}
 
 // This opt-in test starts an independent unprivileged core, never a systemd
 // service. It uses only synthetic local inputs and does not download anything.
@@ -32,9 +55,7 @@ func TestMihomoIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	version, err := mihomo.BinaryVersion(ctx, bin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Logf("testing standalone Mihomo %s on %s/%s", version, runtime.GOOS, runtime.GOARCH)
 
 	reserve := func() (net.Listener, int) {
@@ -72,10 +93,8 @@ dns:
 rules: ["MATCH,PROXY"]
 `)
 	opts := mihomo.BuildOptions{Base: source, Controller: controller, Secret: secret, MixedPort: mixedPort}
-	full, err := mihomo.Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	full, err := integrationBuild(opts)
+	testutil.NoError(t, err)
 	opts.GlobalOverride = []byte("dns: {ipv6: false, nameserver: [127.0.0.2]}\n")
 	opts.Overrides = []byte("dns: {nameserver: [127.0.0.1]}\n")
 	opts.Edits = mihomo.ConfigEdits{
@@ -85,14 +104,10 @@ rules: ["MATCH,PROXY"]
 		Groups: []mihomo.OutboundEdit{{Name: "CUSTOM-ROUTE", Action: mihomo.OutboundAdd,
 			Fields: map[string]any{"type": "select", "proxies": []any{"custom-node", "DIRECT"}}}},
 	}
-	patched, err := mihomo.Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defaultConfig, err := mihomo.Default(controller, secret, mixedPort)
-	if err != nil {
-		t.Fatal(err)
-	}
+	patched, err := integrationBuild(opts)
+	testutil.NoError(t, err)
+	defaultConfig, err := integrationBuild(mihomo.BuildOptions{Base: []byte(mihomo.DefaultProfile), Controller: controller, Secret: secret, MixedPort: mixedPort})
+	testutil.NoError(t, err)
 	paths := make(map[string]string)
 	for _, fixture := range []struct {
 		name string
@@ -123,9 +138,7 @@ rules: ["MATCH,PROXY"]
 		t.Fatalf("fresh core mode: %q, error %v", cfg.Mode, err)
 	}
 	groups, err := client.Groups(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, group := range groups {
 		if group.Name != "GLOBAL" {
 			t.Fatalf("fresh core exposed an unexpected group %q", group.Name)
@@ -144,9 +157,7 @@ rules: ["MATCH,PROXY"]
 	t.Cleanup(proxyTransport.CloseIdleConnections)
 	throughCore := &http.Client{Transport: proxyTransport, Timeout: 2 * time.Second}
 	resp, err := throughCore.Get(origin.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("fresh core could not reach the local origin: HTTP %d", resp.StatusCode)
@@ -158,9 +169,7 @@ rules: ["MATCH,PROXY"]
 		t.Fatal("real core did not expose the expected runtime settings")
 	}
 	waitIntegrationMixed(t, ctx, mixedAddress)
-	if err := client.Select(ctx, "PROXY", "REJECT"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, client.Select(ctx, "PROXY", "REJECT"))
 	reload := func(path string, wantStatus int) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]string{"path": path})
@@ -190,9 +199,7 @@ rules: ["MATCH,PROXY"]
 	reload(paths["patched"], http.StatusNoContent)
 	assertPatchedRules()
 	groups, err = client.Groups(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var original, added []string
 	for _, group := range groups {
 		switch group.Name {
@@ -303,16 +310,12 @@ func TestMihomoProviderCacheIntegration(t *testing.T) {
 			Base:       []byte(fmt.Sprintf("proxy-providers: {remote: {type: http, url: '%s/%s', path: ./shared.yaml, interval: 3600}}\nproxy-groups: [{name: PROXY, type: select, proxies: [DIRECT], use: [remote]}]\nrules: ['MATCH,PROXY']\n", server.URL, suffix)),
 			Controller: controller, Secret: secret, MixedPort: mixedPort,
 		}
-		raw, err := mihomo.Build(opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		raw, err := integrationBuild(opts)
+		testutil.NoError(t, err)
 		var decoded struct {
 			Providers map[string]struct{ Path string } `yaml:"proxy-providers"`
 		}
-		if err := yaml.Unmarshal(raw, &decoded); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, yaml.Unmarshal(raw, &decoded))
 		caches[suffix] = decoded.Providers["remote"].Path
 		if caches[suffix] == "" {
 			t.Fatal("provider cache path was not written")
@@ -321,9 +324,7 @@ func TestMihomoProviderCacheIntegration(t *testing.T) {
 		if err := os.WriteFile(configs[suffix], raw, 0600); err != nil {
 			t.Fatal("cannot write provider integration fixture")
 		}
-		if err := mihomo.Validate(ctx, bin, configs[suffix], home); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, mihomo.Validate(ctx, bin, configs[suffix], home))
 	}
 	if caches["a"] == caches["b"] {
 		t.Fatal("different provider sources still share their legacy cache path")
@@ -420,9 +421,7 @@ func startIntegrationCore(t *testing.T, ctx context.Context, bin, home, config s
 func assertIntegrationSelection(t *testing.T, ctx context.Context, client Client, want string) {
 	t.Helper()
 	groups, err := client.Groups(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, group := range groups {
 		if group.Name == "PROXY" && group.Now == want {
 			return

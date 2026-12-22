@@ -3,7 +3,6 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -42,12 +41,9 @@ func (m *Model) connectionDetailKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) connectionDialogMouse(event tea.MouseMsg) tea.Cmd {
 	point := event.Mouse()
-	inside := func(h layout.Region) bool {
-		return point.X >= h.X && point.X < h.X+h.W && point.Y >= h.Y && point.Y < h.Y+h.H
-	}
 	_, clicked := event.(tea.MouseClickMsg)
 	m.hover = ""
-	if m.connections.Detail != nil && !inside(m.connections.DetailBounds) {
+	if m.connections.Detail != nil && !m.connections.DetailBounds.Contains(point.X, point.Y) {
 		if clicked && point.Button == tea.MouseLeft {
 			return m.connectionActivate("conn.back")
 		}
@@ -60,7 +56,7 @@ func (m *Model) connectionDialogMouse(event tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	for _, hit := range m.targets {
-		if inside(hit) {
+		if hit.Contains(point.X, point.Y) {
 			m.hover = hit.ID
 			if clicked && point.Button == tea.MouseLeft {
 				m.dialogPointer = widget.PointerFocus(hit.ID)

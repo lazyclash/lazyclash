@@ -24,7 +24,7 @@ func TestIncrementalRuleListDoesNotJumpWhenPreviewAddsStatus(t *testing.T) {
 			backend.saved.ProfileOverride = []byte(raw.String())
 			backend.saved.HasProfileOverride, backend.saved.ProfileOverrideEnabled = true, true
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: height})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+			m.loadIncremental(t, backend.snapshot.Applied, "rules")
 			row := func() int {
 				t.Helper()
 				for y, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
@@ -38,11 +38,11 @@ func TestIncrementalRuleListDoesNotJumpWhenPreviewAddsStatus(t *testing.T) {
 			start := row()
 			for _, action := range []string{"remove", "restore"} {
 				var cmd tea.Cmd
-				m, cmd = click(m, findTarget(t, m, overrides.RuleActions.ID(action, 0)))
+				m, cmd = clickTarget(t, m, overrides.RuleActions.ID(action, 0))
 				if got := row(); !m.busy || got != start {
 					t.Fatalf("%s preview: first row moved from %d to %d (busy=%t)", action, start, got, m.busy)
 				}
-				m = acceptCustomizationFixture(t, m, cmd)
+				m.finishCustomization(t, cmd)
 				if got := row(); got != start {
 					t.Fatalf("%s finished: first row moved from %d to %d", action, start, got)
 				}
@@ -57,10 +57,10 @@ func TestIncrementalAddButtonsUseBoundaryArrows(t *testing.T) {
 			t.Run(lang+"/"+category, func(t *testing.T) {
 				m, backend := customizationFixtureModel(t)
 				m.locale = i18n.New(lang)
-				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", category))
+				m.loadIncremental(t, backend.snapshot.Applied, category)
 				fillIncrementalAddLayoutFixture(&m, category)
-				block := m.incrementalAddButtons(40)
-				if len(block.Targets) != 2 || block.Targets[0].ID != incrementalPrepend || block.Targets[1].ID != incrementalAppend {
+				block := m.overrideView().AddButtons(40)
+				if len(block.Targets) != 2 || block.Targets[0].ID != overrides.PrependID || block.Targets[1].ID != overrides.AppendID {
 					t.Fatalf("unexpected add button targets: %+v", block.Targets)
 				}
 				for i, want := range []string{"⤒ ", "⤓ "} {

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"os"
 	"path/filepath"
@@ -21,9 +23,7 @@ func TestSystemScopeUsesSystemManagerWithoutLinger(t *testing.T) {
 		}
 		return []byte("LoadState=loaded\nActiveState=inactive\nMainPID=0\n"), nil
 	}
-	if err := s.CheckPersistent(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, s.CheckPersistent(t.Context()))
 	status, err := s.Inspect(t.Context())
 	if err != nil || status.Scope != System || status.LingerKnown {
 		t.Fatalf("system status: %+v %v", status, err)
@@ -37,14 +37,10 @@ func TestBothManagersRunUnprivilegedAndKeepFixedLifecycleHooks(t *testing.T) {
 		s.Home = "/var/lib/lazyclash/test"
 		s.Lifecycle = s.Home + "/installation/lazyclash"
 		bin, config, data := "/managed/mihomo", "/managed/current/config.yaml", "/managed/runtime"
-		if err := s.Install(t.Context(), bin, config, data); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.Install(t.Context(), bin, config, data))
 		path := filepath.Join(s.UnitDir, s.Name+".service")
 		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		unit := string(raw)
 		prefix := ":"
 		if scope == System {
@@ -64,12 +60,8 @@ func TestBothManagersRunUnprivilegedAndKeepFixedLifecycleHooks(t *testing.T) {
 		s.run = func(context.Context, string, ...string) ([]byte, error) {
 			return []byte("FragmentPath=" + path + "\nDropInPaths=\nNeedDaemonReload=no\n"), nil
 		}
-		if err := s.Verify(t.Context(), bin, config, data); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, append(raw, []byte("AmbientCapabilities=CAP_NET_ADMIN\n")...), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, s.Verify(t.Context(), bin, config, data))
+		testutil.NoError(t, os.WriteFile(path, append(raw, []byte("AmbientCapabilities=CAP_NET_ADMIN\n")...), 0600))
 		if err := s.Verify(t.Context(), bin, config, data); err == nil {
 			t.Fatal("accepted privileged unit")
 		}

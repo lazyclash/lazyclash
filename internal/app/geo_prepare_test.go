@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.T) {
@@ -50,9 +51,7 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 		return os.WriteFile(target, data[kind], 0600)
 	}
 	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0", Size: 128}, "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var stages []string
 	terminal := map[string]download.Progress{}
 	bin, _, live := a.paths()
@@ -158,14 +157,9 @@ func TestPrepareDefaultGeoCancellationKeepsCompletedAsset(t *testing.T) {
 
 func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 	a, svc := installedApp(t)
-	p := filepath.Join(t.TempDir(), "custom.yaml")
-	write(t, p, []byte("mode: rule\ngeox-url:\n  geosite: https://example.invalid/own.dat\n  geoip: https://example.invalid/own-ip.dat\n  asn: https://example.invalid/own-asn.mmdb\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "custom", p); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "custom"); err != nil {
-		t.Fatal(err)
-	}
+	p := fixtureFile(t, "custom.yaml", []byte("mode: rule\ngeox-url:\n  geosite: https://example.invalid/own.dat\n  geoip: https://example.invalid/own-ip.dat\n  asn: https://example.invalid/own-asn.mmdb\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "custom", p))
+	testutil.NoError(t, a.Apply(t.Context(), "custom"))
 	_, _, live := a.paths()
 	write(t, filepath.Join(live, "Country.mmdb"), []byte("bad preferred alias"))
 	write(t, filepath.Join(live, "geoip.metadb"), geotest.CountryMMDB())
@@ -226,8 +220,7 @@ func TestPrepareDefaultGeoRechecksServiceAfterDownloads(t *testing.T) {
 
 func TestCoreLocalInstallAndLaterReplacementsSkipGeoSeeding(t *testing.T) {
 	a, _ := coreFixture(t)
-	local := filepath.Join(t.TempDir(), "binary")
-	write(t, local, []byte("version:v1.20.0"))
+	local := fixtureFile(t, "binary", []byte("version:v1.20.0"))
 	var calls atomic.Int32
 	a.DownloadGeo = func(context.Context, string, string, download.Config, func(download.Progress)) error {
 		calls.Add(1)
@@ -243,9 +236,7 @@ func TestCoreLocalInstallAndLaterReplacementsSkipGeoSeeding(t *testing.T) {
 		{"v1.21.0", "", false},
 	} {
 		plan, err := a.PrepareInstall(t.Context(), release.Info{Version: step.version, Size: 128}, step.local, step.reinstall)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		result, err := a.InstallCore(t.Context(), plan, download.Config{}, nil)
 		if err != nil || result.GeoData != nil || calls.Load() != 0 {
 			t.Fatalf("operation %s: GEO=%+v, calls=%d, err=%v", plan.Operation, result.GeoData, calls.Load(), err)

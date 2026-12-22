@@ -45,6 +45,7 @@ func assertRegions(t *testing.T, regions []layout.Region, width, height int) {
 		}
 	}
 }
+
 func hasAction(regions []layout.Region, id string) bool {
 	for _, r := range regions {
 		if r.ID == id {
@@ -62,7 +63,7 @@ func TestDashboardResponsiveCanvas(t *testing.T) {
 		for _, page := range []string{"overview", "proxies", "profiles", "settings"} {
 			for _, scroll := range []int{0, 3, 10000} {
 				t.Run(fmt.Sprintf("%dx%d/%s/%d", size[0], size[1], page, scroll), func(t *testing.T) {
-					options := dashboardOptions{Width: size[0], Height: size[1], Page: page, Snapshot: snapshot, Scroll: scroll, Body: layout.Wrap(long, max(1, size[0]-4)), BodyTargets: []layout.Region{{ID: "test", X: 0, Y: 0, W: 4, H: 1}}}
+					options := dashboardOptions{Width: size[0], Height: size[1], Page: page, Snapshot: snapshot, Scroll: scroll, Body: frame.Body{Block: layout.Block{Lines: strings.Split(layout.Wrap(long, max(1, size[0]-4)), "\n"), Targets: []layout.Region{{ID: "test", X: 0, Y: 0, W: 4, H: 1}}}}}
 					screen, regions, _ := renderDashboard(options)
 					assertCanvas(t, screen, size[0], size[1])
 					assertRegions(t, regions, size[0], size[1])
@@ -138,9 +139,9 @@ func TestDashboardContentReachesRowBeforeFooter(t *testing.T) {
 			for i := 0; i < g.Height+3; i++ {
 				label := fmt.Sprintf("Row%02d", i)
 				body = append(body, label)
-				o.BodyTargets = append(o.BodyTargets, layout.Region{ID: label, Y: i, W: 5, H: 1})
+				o.Body.Targets = append(o.Body.Targets, layout.Region{ID: label, Y: i, W: 5, H: 1})
 			}
-			o.Body = strings.Join(body, "\n")
+			o.Body.Lines = body
 			for _, atEnd := range []bool{false, true} {
 				last, marker := g.Height-1, "↓"
 				if atEnd {
@@ -191,8 +192,8 @@ func TestSidebarExtendsToContentBottomAndShieldsMouseTargets(t *testing.T) {
 			if g.Sidebar {
 				return
 			}
-			o.Body = strings.Repeat("underlay\n", g.Height)
-			o.BodyTargets = []layout.Region{{ID: "underlay", Y: g.Height - 1, W: 8, H: 1}}
+			o.Body.Lines = strings.Split(strings.Repeat("underlay\n", g.Height), "\n")
+			o.Body.Targets = []layout.Region{{ID: "underlay", Y: g.Height - 1, W: 8, H: 1}}
 			o.SidebarOpen = false
 			_, targets, _ := renderDashboard(o)
 			if !hasAction(targets, "underlay") {
@@ -465,7 +466,7 @@ func TestSettingsOnlyOffersAvailableActions(t *testing.T) {
 }
 
 func TestBodyTargetTranslationAndClip(t *testing.T) {
-	o := dashboardOptions{Width: 80, Height: 24, Page: "proxies", Body: strings.Repeat("row\n", 30), BodyTargets: []layout.Region{{ID: "node.first", X: 3, Y: 0, W: 8, H: 1}, {ID: "node.last", X: 3, Y: 29, W: 8, H: 1}}}
+	o := dashboardOptions{Width: 80, Height: 24, Page: "proxies", Body: frame.Body{Block: layout.Block{Lines: strings.Split(strings.Repeat("row\n", 30), "\n"), Targets: []layout.Region{{ID: "node.first", X: 3, Y: 0, W: 8, H: 1}, {ID: "node.last", X: 3, Y: 29, W: 8, H: 1}}}}}
 	_, regions, _ := renderDashboard(o)
 	g := dashboardGeometry(o)
 	for _, r := range regions {
@@ -525,8 +526,7 @@ func TestShortCompactNavigationKeepsFocusedLastItemVisible(t *testing.T) {
 				if !strings.Contains(visible, "› "+label) {
 					t.Fatalf("focused menu item is hidden: %q", visible)
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			}
 			check("nav.settings", "Settings")
 			if m.sidebar.viewport.YOffset() > 0 && hasAction(m.targets, "nav.overview") {
@@ -544,4 +544,64 @@ func TestShortCompactNavigationKeepsFocusedLastItemVisible(t *testing.T) {
 
 func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notice.Overlay) {
 	return drawDashboardFrame(o, &dashboardFrame{})
+}
+
+// Full documents are test oracles for the production windowed renderers.
+func bodyText(b layout.Block) (string, []layout.Region) {
+	return strings.Join(b.Lines, "\n"), b.Targets
+}
+
+func (m *Model) profileBlock(width int) layout.Block {
+	v := m.profileView()
+	g := v.Grid(width)
+	return v.Paint(g, 0, g.Total)
+}
+
+func (m *Model) proxyBlock(width int) layout.Block {
+	f := m.proxyFrame()
+	g := f.LayoutBody(width)
+	return f.PaintBody(g, 0, g.Total)
+}
+
+func (m *Model) pageBody(width int) (string, []layout.Region) {
+	switch m.page {
+	case "overview":
+		if m.inlineInstallVisible() {
+			return m.inlineInstallBody(width)
+		}
+	case "connections":
+		return m.connectionsBody(width)
+	case "rules":
+		return bodyText(m.rulesView().Window(width, 0, -1).Block)
+	case "logs":
+		return m.logsBody(width)
+	case "profiles":
+		return bodyText(m.profileBlock(width))
+	case "proxies":
+		return bodyText(m.proxyBlock(width))
+	}
+	return "", nil
+}
+
+func (m *Model) connectionsBody(width int) (string, []layout.Region) {
+	body := m.connectionWindow(width, -1)
+	return strings.Join(body.Lines, "\n"), body.Targets
+}
+
+func (m *Model) inlineInstallBody(width int) (string, []layout.Region) {
+	card := m.inlineInstallCard(m.navigationOptions(), width)
+	if card.Floating() {
+		// Preserve logical text positions without rasterizing the scene.
+		p := card.Panel
+		margin := strings.Repeat(" ", p.X)
+		for y := p.Y; y < p.Y+p.H; y++ {
+			card.Lines[y] = margin + card.Lines[y]
+		}
+	}
+	return strings.Join(card.Lines, "\n"), card.Targets
+}
+
+func (m *Model) logsBody(width int) (string, []layout.Region) {
+	body := m.logs.View(m.logContext(width))
+	return strings.Join(body.Lines, "\n"), body.Targets
 }

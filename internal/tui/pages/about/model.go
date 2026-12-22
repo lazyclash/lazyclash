@@ -165,7 +165,7 @@ func (m *Model) Handle(msg tea.Msg) (closed bool, cmd tea.Cmd) {
 			return false, nil
 		}
 		for _, r := range m.targets {
-			if v.X >= r.X && v.X < r.X+r.W && v.Y >= r.Y && v.Y < r.Y+r.H {
+			if r.Contains(v.X, v.Y) {
 				action = r.ID
 				m.focus = ""
 				break

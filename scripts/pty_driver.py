@@ -376,9 +376,14 @@ class Terminal:
                         interval=0.1, require_complete=False, read_first=False)
 
     def resize(self, columns, rows):
+        changed = (columns, rows) != (self.screen.columns, self.screen.rows)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         self.screen.resize(columns, rows)
         os.kill(self.pid, signal.SIGWINCH)
+        if changed:
+            # A quiet PTY before the first SIGWINCH redraw is not a settled
+            # frame. Give the program a chance to replace the clipped old view.
+            self.read(0.5)
 
     def key(self, data):
         self.send(data)

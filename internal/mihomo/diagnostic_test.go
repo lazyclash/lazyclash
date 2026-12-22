@@ -9,7 +9,7 @@ import (
 )
 
 func TestConfigurationDiagnosticHasStableIdentityAndLocalizedPresentation(t *testing.T) {
-	_, err := Effective([]byte(""), "127.0.0.1:9097", "test", 7897)
+	_, err := EffectiveListeners(buildOptions(""))
 	var message *diag.Error
 	if !errors.As(err, &message) || message.Code != "diagnostic.config.yamlSize" {
 		t.Fatalf("configuration diagnostic identity lost: %v", err)

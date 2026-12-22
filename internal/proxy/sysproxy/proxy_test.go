@@ -1,6 +1,8 @@
 package sysproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"maps"
@@ -56,9 +58,7 @@ func TestBypassEditAtSamePortRecoversAndRespectsExternalChanges(t *testing.T) {
 		ctx := t.Context()
 		before := maps.Clone(f.live)
 		old, updated := []string{"localhost", "old.test"}, []string{"localhost", "new.test"}
-		if err := m.update(ctx, "owner", 7897, old, false); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, m.update(ctx, "owner", 7897, old, false))
 		m.access = func(ctx context.Context, c *change) (snapshot, error) {
 			if c != nil {
 				if after {
@@ -72,9 +72,7 @@ func TestBypassEditAtSamePortRecoversAndRespectsExternalChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.access = f.backend
-		if err := m.update(ctx, "owner", 7897, updated, true); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, m.update(ctx, "owner", 7897, updated, true))
 		s, err := m.inspect(ctx, "owner")
 		if err != nil || !s.Applied || s.LiveBypass != "corp.invalid,localhost,new.test" || s.InheritedBypass != "corp.invalid" {
 			t.Fatalf("same-port readback %+v %v", s, err)
@@ -82,9 +80,7 @@ func TestBypassEditAtSamePortRecoversAndRespectsExternalChanges(t *testing.T) {
 		if after {
 			f.live["ignore-hosts"] = field{[]any{"external.test"}, true}
 			before = maps.Clone(f.live)
-			if err := m.update(ctx, "owner", 7897, old, true); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(ctx, "owner", 7897, old, true))
 		}
 		if err := m.update(ctx, "owner", 0, nil, false); err != nil || !reflect.DeepEqual(f.live, before) {
 			t.Fatalf("restoration or external edit lost: %v", err)
@@ -102,27 +98,21 @@ func TestReconcileCannotAcquireOrReplaceAnExternalProxy(t *testing.T) {
 	if err := update("one", 17890, true); err != nil || !reflect.DeepEqual(original, f.live) {
 		t.Fatalf("unowned reconcile: %v", err)
 	}
-	if err := update("one", 17890, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, update("one", 17890, false))
 	if got := f.live["ignore-hosts"]; !reflect.DeepEqual(got.Value, []any{"corp.invalid", "localhost"}) {
 		t.Fatalf("lost user's previous exceptions")
 	}
 	if err := update("two", 17891, false); !errors.Is(err, errChanged) {
 		t.Fatalf("foreign acquisition: %v", err)
 	}
-	if err := update("two", 0, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, update("two", 0, true))
 	s, err := m.inspect(ctx, "one")
 	if err != nil || !s.Applied || s.Port != 17890 {
 		t.Fatalf("changed another owner's proxy: %+v, %v", s, err)
 	}
 	f.live["https.port"] = field{float64(3128), true}
 	edit := maps.Clone(f.live)
-	if err := update("one", 17891, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, update("one", 17891, true))
 	s, err = m.inspect(ctx, "one")
 	if err != nil || !s.Owned || !s.Conflict || s.Applied {
 		t.Fatalf("stale desktop reported applied: %+v %v", s, err)
@@ -142,21 +132,15 @@ func TestClearingUnappliedDesktopRecordKeepsOriginalSettings(t *testing.T) {
 	ctx := t.Context()
 	m, f := newFake(t)
 	original := maps.Clone(f.live)
-	if err := m.update(ctx, "one", 17890, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, "one", 17890, nil, false))
 	f.live = original // The desktop has already returned to its original settings.
 	f.beforeWrite = func() { t.Fatal("cleanup must not write desktop settings") }
-	if err := m.update(ctx, "two", 0, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, "two", 0, nil, false))
 	s, err := m.inspect(ctx, "one")
 	if err != nil || !s.Owned || s.Applied || s.Conflict {
 		t.Fatalf("another instance cleared the record: %+v, %v", s, err)
 	}
-	if err := m.update(ctx, "one", 0, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, "one", 0, nil, false))
 	if s, err := m.inspect(ctx, "one"); err != nil || s.Owned || s.Conflict {
 		t.Fatalf("record remains after cleanup: %+v, %v", s, err)
 	}
@@ -167,9 +151,7 @@ func TestInterruptedPortChangeRecoversFromObservedTransaction(t *testing.T) {
 		t.Run(map[bool]string{true: "after_commit", false: "before_commit"}[committed], func(t *testing.T) {
 			m, f := newFake(t)
 			original := maps.Clone(f.live)
-			if err := m.update(t.Context(), "owner", 18001, nil, false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(t.Context(), "owner", 18001, nil, false))
 			backend := m.access
 			m.access = func(ctx context.Context, req *change) (snapshot, error) {
 				if req != nil {
@@ -189,9 +171,7 @@ func TestInterruptedPortChangeRecoversFromObservedTransaction(t *testing.T) {
 			if err != nil || !s.Applied || s.Port != want {
 				t.Fatalf("restart observed %+v %v, wanted port %d", s, err, want)
 			}
-			if err := m.update(t.Context(), "owner", 18003, nil, true); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(t.Context(), "owner", 18003, nil, true))
 			if err := m.update(t.Context(), "owner", 0, nil, false); err != nil || !reflect.DeepEqual(original, f.live) {
 				t.Fatalf("rollback after restart: %v", err)
 			}
@@ -217,9 +197,7 @@ func TestObservedPortChangeProtectsExternalReturnToPreviousPort(t *testing.T) {
 			ctx := t.Context()
 			m, f := newFake(t)
 			const oldPort, newPort = 18001, 18002
-			if err := m.update(ctx, "owner", oldPort, nil, false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(ctx, "owner", oldPort, nil, false))
 			old := maps.Clone(f.live)
 			// The desktop applied the new port, but the process did not
 			// reach its final journal update.
@@ -241,9 +219,7 @@ func TestObservedPortChangeProtectsExternalReturnToPreviousPort(t *testing.T) {
 				return s, err
 			}
 			if when == "during_automatic_update" {
-				if err := m.update(ctx, "owner", newPort, nil, true); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, m.update(ctx, "owner", newPort, nil, true))
 			} else {
 				s, err := m.inspect(ctx, "owner")
 				if err != nil || !s.Applied || s.Port != newPort {
@@ -254,9 +230,7 @@ func TestObservedPortChangeProtectsExternalReturnToPreviousPort(t *testing.T) {
 			if when == "after_snapshot" {
 				f.live = maps.Clone(old)
 			}
-			if err := m.update(ctx, "owner", newPort, nil, true); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(ctx, "owner", newPort, nil, true))
 			s, err := m.inspect(ctx, "owner")
 			if err != nil || !s.Conflict || s.Applied || !reflect.DeepEqual(old, f.live) {
 				t.Fatalf("automatic reconciliation reclaimed an external edit: %+v, %v", s, err)
@@ -289,13 +263,9 @@ func TestCredentialBearingDormantProxyIsNotRecorded(t *testing.T) {
 
 func TestDamagedOwnershipRecordLeavesSettingsVisibleAndUntouched(t *testing.T) {
 	m, f := newFake(t)
-	if err := m.update(t.Context(), "owner", 18001, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(t.Context(), "owner", 18001, nil, false))
 	want := maps.Clone(f.live)
-	if err := os.WriteFile(filepath.Join(m.dir, "gnome.json"), []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(filepath.Join(m.dir, "gnome.json"), []byte("{}"), 0600))
 	status, err := m.inspect(t.Context(), "owner")
 	if !status.Available || status.Applied || err == nil {
 		t.Fatalf("corrupt recovery state reported as %+v, %v", status, err)
@@ -307,9 +277,7 @@ func TestDamagedOwnershipRecordLeavesSettingsVisibleAndUntouched(t *testing.T) {
 
 func TestOwnedDesktopBecomingReadOnlyReportsPartialFailure(t *testing.T) {
 	m, f := newFake(t)
-	if err := m.update(t.Context(), "owner", 18001, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(t.Context(), "owner", 18001, nil, false))
 	m.access = func(context.Context, *change) (snapshot, error) { return nil, errUnavailable }
 	if err := m.update(t.Context(), "owner", 0, nil, true); !errors.Is(err, errUnavailable) {
 		t.Fatalf("unconfirmed restoration reported as %v", err)
@@ -317,9 +285,7 @@ func TestOwnedDesktopBecomingReadOnlyReportsPartialFailure(t *testing.T) {
 	if s, err := m.inspect(t.Context(), "owner"); s.Available || !errors.Is(err, errUnavailable) {
 		t.Fatalf("read-only desktop still advertised: %+v, %v", s, err)
 	}
-	if err := m.update(t.Context(), "another", 0, nil, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(t.Context(), "another", 0, nil, true))
 	m.access = f.backend
 	if s, err := m.inspect(t.Context(), "owner"); err != nil || !s.Applied {
 		t.Fatalf("ownership lost after failure: %+v, %v", s, err)
@@ -335,9 +301,7 @@ func TestFailedClientNotificationRetriesAfterRestart(t *testing.T) {
 			notifyErr := errors.New("bus unavailable")
 			calls := 0
 			m.refresh = func(context.Context) error { calls++; return nil }
-			if err := m.update(ctx, "owner", 18001, nil, false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(ctx, "owner", 18001, nil, false))
 			m.refresh = func(context.Context) error { calls++; return notifyErr }
 			port := 18002
 			if release {
@@ -351,9 +315,7 @@ func TestFailedClientNotificationRetriesAfterRestart(t *testing.T) {
 				t.Fatalf("lost pending notification: %+v %v", status, err)
 			}
 			m.refresh = func(context.Context) error { calls++; return nil }
-			if err := m.update(ctx, "owner", 18002, nil, true); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, m.update(ctx, "owner", 18002, nil, true))
 			status, err = m.inspect(ctx, "owner")
 			if err != nil || status.RefreshPending || calls != 3 || release != !status.Owned {
 				t.Fatalf("after retry: %+v %v, calls %d", status, err, calls)
@@ -369,9 +331,7 @@ func TestDesktopJournalFollowsSettingsDatabase(t *testing.T) {
 	m, f := newFake(t)
 	ctx := t.Context()
 	original := maps.Clone(f.live)
-	if err := m.update(ctx, "one", 18001, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, "one", 18001, nil, false))
 	other, _ := newFake(t)
 	other.dir = m.dir
 	other.database = "kioslaverc"

@@ -236,7 +236,7 @@ func TestProfileModalHelpProtectsPrivateSource(t *testing.T) {
 		}
 	}
 	m.profileDialogs.fields.source.SetValue(secret)
-	m, _ = click(m, findTarget(t, m, "profile-create.save"))
+	m, _ = clickTarget(t, m, "profile-create.save")
 	source := findTarget(t, m, "profile-create.source")
 	rows := strings.Split(ansi.Strip(m.screen), "\n")
 	if m.focus != source.ID || m.failure == "" || !strings.Contains(rows[source.Y+source.H], m.failure) || strings.Contains(ansi.Strip(m.screen), secret) {

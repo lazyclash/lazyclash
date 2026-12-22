@@ -2,7 +2,7 @@ package tui
 
 import (
 	"fmt"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,7 +142,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 				baseline := logBar(m, width)
 				ctx, generation := m.runtime.ctx, m.runtime.generation
 				for _, total := range []int{12, 99, 100, logs.RetainedLimit} {
-					for m.logs.RetainedCount() < total {
+					for m.logs.Reading().Retained < total {
 						m.logs.Append(controller.LogEntry{Level: "info", Message: "event incoming"})
 					}
 					for level, item := range m.logs.LevelSelect(m.locale).Items {
@@ -189,6 +189,24 @@ func TestLogsSelectKeepsChevronWhenToolbarClipsTheLabel(t *testing.T) {
 	}
 }
 
+func checkToolbarTabs(t *testing.T, m Model, got, want []string) Model {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Fatalf("Tab targets must follow the input text row, including offscreen controls: got %v; want %v", got, want)
+	}
+	m.focus = want[0]
+	m.layout()
+	for _, id := range want[1:] {
+		m, _ = update(m, special(tea.KeyTab))
+		assertFocus(t, m, id)
+	}
+	for _, id := range slices.Backward(want[:len(want)-1]) {
+		m, _ = update(m, shiftTab())
+		assertFocus(t, m, id)
+	}
+	return m
+}
+
 func TestListSearchConnectionsTabAndShiftTabFollowTheInputTextRow(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{160, 45}, {60, 20}, {40, 16}, {40, 9}} {
@@ -216,28 +234,11 @@ func TestListSearchConnectionsTabAndShiftTabFollowTheInputTextRow(t *testing.T) 
 						}
 					}
 				}
-				if !reflect.DeepEqual(got, want) {
-					t.Fatalf("Tab targets must follow the input text row: got %v; want %v", got, want)
-				}
-				m.focus = want[0]
-				m.layout()
-				for _, id := range want[1:] {
-					m, _ = update(m, special(tea.KeyTab))
-					if m.focus != id {
-						t.Fatalf("Tab should visit %s; got %s", id, m.focus)
-					}
-				}
-				for i := len(want) - 2; i >= 0; i-- {
-					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-					if m.focus != want[i] {
-						t.Fatalf("Shift+Tab should visit %s; got %s", want[i], m.focus)
-					}
-				}
+				m = checkToolbarTabs(t, m, got, want)
 				if m.connections.Search.Value() != "one" || len(m.filteredConnections()) != 1 {
 					t.Fatal("keyboard traversal changed the search or its results")
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			})
 		}
 	}
@@ -264,25 +265,8 @@ func TestListSearchLogsTabAndShiftTabFollowTheInputTextRow(t *testing.T) {
 				setLogQuery(&m, "event")
 				m.layout()
 				want := []string{"logs.level", "logs.search", "logs.reset-search", "logs.case", "logs.word", "logs.regex", "logs.list"}
-				if got := logToolbarTabIDs(m); !reflect.DeepEqual(got, want) {
-					t.Fatalf("Tab targets must follow the text row, including offscreen controls: got %v; want %v", got, want)
-				}
-				m.focus = want[0]
-				m.layout()
-				for _, id := range want[1:] {
-					m, _ = update(m, special(tea.KeyTab))
-					if m.focus != id {
-						t.Fatalf("Tab should visit %s; got %s", id, m.focus)
-					}
-				}
-				for i := len(want) - 2; i >= 0; i-- {
-					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-					if m.focus != want[i] {
-						t.Fatalf("Shift+Tab should visit %s; got %s", want[i], m.focus)
-					}
-				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				m = checkToolbarTabs(t, m, logToolbarTabIDs(m), want)
+				assertScreen(t, m, size[0], size[1])
 			})
 		}
 	}

@@ -132,7 +132,7 @@ func (m *Model) ctrlCNotice(screen string) (string, int) {
 func (m *Model) ctrlCHasDraft() bool {
 	c := &m.profileDialogs.customization
 	if m.form == customizationForm || c.viewerTitle != "" || c.returnFromDoc {
-		if c.Dirty || c.incrementalChanged() || c.Page.Name == "input" && c.text.Value() != "" {
+		if c.Dirty || c.EditorChanged() || c.Page.Name == "input" && c.Text.Value() != "" {
 			return true
 		}
 	}

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -94,9 +96,7 @@ func TestYAMLHighlightingKeepsEscapedNamesAndFollowingKeys(t *testing.T) {
 			Append:  []string{"DOMAIN,office.example,DIRECT"},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	source := string(raw)
 	styled := document.Highlight(source)
 	if ansi.Strip(styled) != source {

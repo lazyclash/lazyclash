@@ -1,6 +1,8 @@
 package sysproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -43,9 +45,7 @@ func TestGnomeSessionIntegration(t *testing.T) {
 			"LAZYCLASH_PRIVATE_DCONF=1"}
 		out, err := cmd.CombinedOutput()
 		t.Logf("%s", out)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return
 	}
 	if mode == "isolated" {
@@ -107,9 +107,7 @@ print(json.dumps([r.lookup(uri, None)[0] for uri in uris]))
 	}
 	set := func(port int, automatic bool) {
 		t.Helper()
-		if err := m.update(ctx, "integration-test", port, []string{"localhost", "127.0.0.1", "::1"}, automatic); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, m.update(ctx, "integration-test", port, []string{"localhost", "127.0.0.1", "::1"}, automatic))
 	}
 	checkGIO := func(port int) {
 		t.Helper()
@@ -123,9 +121,7 @@ print(json.dumps([r.lookup(uri, None)[0] for uri in uris]))
 	}
 	set(client.first, false)
 	checkGIO(client.first)
-	if err := m.update(ctx, "integration-test", client.first, []string{"localhost", "127.0.0.1", "::1", "bypass-edit.test"}, true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, "integration-test", client.first, []string{"localhost", "127.0.0.1", "::1", "bypass-edit.test"}, true))
 	state, err := m.inspect(ctx, "integration-test")
 	if err != nil || !state.Applied || !slices.Contains(strings.Split(state.LiveBypass, ","), "bypass-edit.test") {
 		t.Fatalf("custom bypass missing from desktop readback: %+v, %v", state, err)
@@ -159,20 +155,14 @@ func checkExternalGSettingsEdit(t *testing.T, ctx context.Context, m manager, fi
 	t.Helper()
 	set := func(port int, automatic bool) {
 		t.Helper()
-		if err := m.update(ctx, "external-edit-test", port, []string{"localhost", "127.0.0.1", "::1"}, automatic); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, m.update(ctx, "external-edit-test", port, []string{"localhost", "127.0.0.1", "::1"}, automatic))
 	}
 	set(first, false)
 	live, err := m.access(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	external := maps.Clone(live)
 	external["http.host"] = field{"externally-managed.invalid", true}
-	if err := m.replace(ctx, live, external); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.replace(ctx, live, external))
 	set(second, true)
 	set(0, false)
 	live, err = m.access(ctx, nil)
@@ -205,9 +195,7 @@ func TestUnsupportedDesktopGSettingsIntegration(t *testing.T) {
 	prepareGSettingsTest(t, ctx, m)
 	client := newDesktopClient(t, ctx)
 	client.check(0)
-	if err := m.update(ctx, "test", client.first, []string{"localhost", "127.0.0.1", "::1"}, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.update(ctx, "test", client.first, []string{"localhost", "127.0.0.1", "::1"}, false))
 	client.check(0)
 }
 
@@ -236,9 +224,7 @@ func prepareGSettingsTest(t *testing.T, ctx context.Context, m manager) snapshot
 	// without resolving or reaching anything outside the machine.
 	baseline := maps.Clone(original)
 	baseline["ignore-hosts"] = field{[]any{"127.0.0.3", "lc-desktop-bypass.test"}, true}
-	if err := m.replace(ctx, original, baseline); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, m.replace(ctx, original, baseline))
 	return baseline
 }
 
@@ -259,9 +245,7 @@ func TestDesktopFirefoxIntegration(t *testing.T) {
 	client := startDesktopClient(t, ctx, firefoxClientProgram)
 	client.check(0)
 	for _, port := range []int{client.first, client.second, 0} {
-		if err := m.update(ctx, "firefox-integration", port, []string{"localhost", "127.0.0.1", "::1"}, port == client.second); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, m.update(ctx, "firefox-integration", port, []string{"localhost", "127.0.0.1", "::1"}, port == client.second))
 		client.check(port)
 	}
 	live, err := m.access(ctx, nil)

@@ -19,20 +19,17 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func serveUnixController(t testing.TB, handler http.HandlerFunc) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "lc-controller-") // Keep the pathname short on macOS as well as Linux.
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "control.sock")
 	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	server := &http.Server{Handler: handler}
 	t.Cleanup(func() { _ = server.Close() })
 	go func() { _ = server.Serve(listener) }()
@@ -54,9 +51,7 @@ func TestUnixReadSessionReusesOnePeerAndClosesIt(t *testing.T) {
 	}}
 	for range 2 {
 		reads, closeReads := client.ReadSession()
-		if err := reads.Ping(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, reads.Ping(t.Context()))
 		var readPeer *net.UnixConn
 		select {
 		case readPeer = <-verified:
@@ -71,9 +66,7 @@ func TestUnixReadSessionReusesOnePeerAndClosesIt(t *testing.T) {
 		default:
 			t.Fatal("PATCH reused the read session")
 		}
-		if err := reads.Ping(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, reads.Ping(t.Context()))
 		if len(verified) != 0 {
 			t.Fatal("second GET opened a new connection")
 		}
@@ -100,9 +93,7 @@ func TestUnixReadSessionRechecksPeerAfterDisconnect(t *testing.T) {
 	}}
 	reads, closeReads := client.ReadSession()
 	defer closeReads()
-	if err := reads.Ping(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, reads.Ping(t.Context()))
 	var d *diag.Error
 	if err := reads.Ping(t.Context()); !errors.As(err, &d) || d.Code != "diagnostic.api.socketPeer" {
 		t.Fatalf("replacement peer accepted: %v", err)
@@ -131,9 +122,7 @@ func TestProxyDelayBypassesUnixReadSession(t *testing.T) {
 	}}
 	reads, closeReads := client.ReadSession()
 	defer closeReads()
-	if err := reads.Ping(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, reads.Ping(t.Context()))
 
 	top, err := reads.TestProxyDelay(t.Context(), "ordinary", DefaultProxyDelayURL, ProxyDelayTimeout)
 	if err != nil || top.State != "timeout" || verified.Load() != 2 {

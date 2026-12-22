@@ -1,6 +1,8 @@
 package sysproxy
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bufio"
 	"context"
 	_ "embed"
@@ -35,18 +37,12 @@ func startDesktopClient(t *testing.T, ctx context.Context, program string) *desk
 	t.Helper()
 	cmd := exec.CommandContext(ctx, "/usr/bin/python3", "-I", "-u", "-c", program)
 	input, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	cmd.Cancel = input.Close
 	cmd.WaitDelay = 10 * time.Second
 	output, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, cmd.Start())
 	t.Cleanup(func() {
 		input.Close()
 		cmd.Wait()

@@ -562,6 +562,7 @@ func TestProfileCardSelectionSpansEveryRowWithOrWithoutFocus(t *testing.T) {
 		}
 	}
 }
+
 func TestProfileCardsLocalizeSourceType(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := profilesPreview(false)
@@ -583,7 +584,7 @@ func TestProfilesGridListsOnlySavedProfiles(t *testing.T) {
 			},
 		}})
 		m.locale, m.page, m.focus = i18n.New(language), "profiles", "profiles.url"
-		body, targets := m.profileView().Body(112)
+		body, targets := bodyText(m.profileBlock(112))
 		view := ansi.Strip(body)
 		if !hasAction(targets, "profile.0") || hasAction(targets, "profile.1") ||
 			strings.Count(view, "Work subscription") != 1 || strings.Contains(view, m.tr("profiles.none_selected")) ||
@@ -593,7 +594,7 @@ func TestProfilesGridListsOnlySavedProfiles(t *testing.T) {
 		for _, tc := range []struct{ focus, prefix string }{{"profiles.url", "  "}, {"profile.0", " ›"}} {
 			m.focus = tc.focus
 			card := m.profileView().Card(0, 55)
-			title := ansi.Strip(card.Lines[m.profileView().TopPadding()])
+			title := ansi.Strip(card.Lines[int(m.profileView().Grid(55).Card(0).TitleRow)-1])
 			if !strings.HasPrefix(title, tc.prefix+"Work subscription") || strings.Contains(title, "⠿") {
 				t.Fatalf("wrong focus or grip for the only subscription: %q", title)
 			}

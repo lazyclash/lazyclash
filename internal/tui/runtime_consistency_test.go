@@ -102,9 +102,7 @@ func TestRuntimeListsBlockSelectionUntilSuccessfulRetry(t *testing.T) {
 	}
 	next.ServiceObservedAt = time.Now()
 	b.snapshot = next
-	if m.focus != "snapshot.retry" {
-		t.Fatalf("failed directory left keyboard focus on %q", m.focus)
-	}
+	assertFocus(t, m, "snapshot.retry")
 	m, cmd := update(m, special(tea.KeyEnter))
 	if !m.busy || m.job != "refresh" || cmd == nil {
 		t.Fatal("retry did not start a read-only refresh")

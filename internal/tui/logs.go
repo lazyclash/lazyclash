@@ -1,11 +1,8 @@
 package tui
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -21,7 +18,7 @@ func (m *Model) logStreamAvailable() bool {
 }
 
 func (m *Model) logContext(width int) logs.ViewOptions {
-	o := m.dashboardOptions()
+	o := m.layoutOptions()
 	state, label := m.corePageState()
 	empty, _ := m.coreEmptyState()
 	v := logs.ViewOptions{
@@ -39,12 +36,7 @@ func (m *Model) logContext(width int) logs.ViewOptions {
 }
 
 func (m *Model) logViewport() logs.ViewOptions {
-	return m.logContext(dashboardBodyWidth(m.dashboardOptions()))
-}
-
-func (m *Model) logsBody(width int) (string, []layout.Region) {
-	body := m.logs.View(m.logContext(width))
-	return strings.Join(body.Lines, "\n"), body.Targets
+	return m.logContext(m.viewport().Width)
 }
 
 func (m *Model) logsActivate(id string) tea.Cmd {

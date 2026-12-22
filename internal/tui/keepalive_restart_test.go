@@ -68,7 +68,7 @@ func coreEditorModel(t *testing.T, id string, restart bool) (Model, *coreEditBac
 	m.backend = b
 	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, id, 160, 45
 	m.layout()
-	m, _ = click(m, findTarget(t, m, id))
+	m, _ = clickTarget(t, m, id)
 	if !m.network.Open || m.network.Focus != network.CoreEnabledID || m.busy {
 		t.Fatal("core editor did not open on its first control")
 	}
@@ -77,7 +77,7 @@ func coreEditorModel(t *testing.T, id string, restart bool) (Model, *coreEditBac
 
 func submitCoreEdit(t *testing.T, m Model, button string) Model {
 	t.Helper()
-	m, cmd := click(m, findTarget(t, m, button))
+	m, cmd := clickTarget(t, m, button)
 	if !m.busy || m.network.Step != "applying" {
 		t.Fatal("save did not begin")
 	}
@@ -133,7 +133,7 @@ func TestKeepAliveDisabledAndEmptyFieldsPreserveTimers(t *testing.T) {
 	}
 	m.network.Field(network.IdleID).SetValue("")
 	m.network.Field(network.IntervalID).SetValue("0")
-	m, _ = click(m, findTarget(t, m, "ports.save"))
+	m, _ = clickTarget(t, m, "ports.save")
 	if m.network.Focus != network.IntervalID || m.network.Problem == "" || m.busy || b.requests != 0 {
 		t.Fatal("invalid interval submitted")
 	}
@@ -142,8 +142,7 @@ func TestKeepAliveDisabledAndEmptyFieldsPreserveTimers(t *testing.T) {
 	if m.network.Open || m.snapshot.CoreSettings.KeepAliveIdle != "15" || m.snapshot.CoreSettings.KeepAliveInterval != "9" || b.commits != 1 {
 		t.Fatal("blank idle timer was not preserved")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEnter))
 	m = submitCoreEdit(t, m, "ports.save")
 	if m.snapshot.CoreSettings.DisableKeepAlive != "on" || m.snapshot.CoreSettings.KeepAliveInterval != "9" || b.commits != 2 {
 		t.Fatal("disable did not preserve timer values")
@@ -155,29 +154,26 @@ func TestDNSOverrideEditor(t *testing.T) {
 	if hasAction(m.targets, network.NameserversID) || hasAction(m.targets, network.ModePrefix+"fake-ip") {
 		t.Fatal("disabled settings exposed controls")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, special(tea.KeyRight))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab), special(tea.KeyRight))
 	if m.network.Focus != network.ModePrefix+"fake-ip" || m.network.Core.DNS.EnhancedMode != "" {
 		t.Fatal("arrow selected instead of moving focus")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab))
 	if m.network.Focus != network.IPv6Prefix {
 		t.Fatalf("Tab did not advance to the IPv6 group: %s", m.network.Focus)
 	}
-	m, _ = click(m, findTarget(t, m, network.IPv6Prefix+"off"))
+	m, _ = clickTarget(t, m, network.IPv6Prefix+"off")
 	m, _ = update(m, special(tea.KeyTab))
 	if m.network.Focus != network.NameserversID {
 		t.Fatal("Tab did not advance to DNS servers")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.network.Focus != network.IPv6Prefix+"off" {
 		t.Fatal("Shift+Tab did not focus the chosen IPv6 value")
 	}
-	m, _ = click(m, findTarget(t, m, network.NameserversID))
-	m, _ = update(m, tea.PasteMsg{Content: "192.0.2.1\ninvalid upstream"})
-	m, _ = click(m, findTarget(t, m, "ports.save"))
+	m, _ = clickTarget(t, m, network.NameserversID)
+	m, _ = update(m, paste("192.0.2.1\ninvalid upstream"))
+	m, _ = clickTarget(t, m, "ports.save")
 	if m.network.Focus != network.NameserversID || m.network.Problem == "" || b.requests != 0 || m.network.Textarea(network.NameserversID).LineCount() != 2 {
 		t.Fatal("invalid DNS draft escaped the dialog")
 	}
@@ -195,14 +191,13 @@ func TestDNSOverrideEditor(t *testing.T) {
 		t.Fatal("DNS save did not return to its summary")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = click(m, findTarget(t, m, network.CoreEnabledID))
+	m, _ = clickTarget(t, m, network.CoreEnabledID)
 	m = submitCoreEdit(t, m, "ports.save")
 	want.Enabled = false
 	if m.snapshot.DNSOverride != want || b.commits != 2 {
 		t.Fatal("disabling DNS lost the saved fields")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEnter))
 	if m.network.Textarea(network.NameserversID).Value() != servers {
 		t.Fatal("re-enabled editor lost its saved DNS")
 	}
@@ -220,7 +215,7 @@ func TestDNSOverrideReviewRequiresExplicitConfirmation(t *testing.T) {
 	if m.network.Step != "review" || m.network.Focus != "ports.back" || strings.Contains(m.screen, "private-path") || b.commits != 0 {
 		t.Fatal("restart confirmation was unsafe or disclosed a private server path")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.network.Focus != "ports.apply" {
 		t.Fatal("reverse footer traversal broke")
 	}

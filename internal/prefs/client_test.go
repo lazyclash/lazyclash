@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestClientSettingsDefaultsAndValidation(t *testing.T) {
@@ -76,12 +77,8 @@ func TestInvalidClientSettingsAreNotOverwritten(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, Filename)
 	original, err := json.Marshal(Values{Client: ClientSettings{ManualDelayURL: "http://user:private@host"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(f, original, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.WriteFile(f, original, 0600))
 	if err := Edit(t.Context(), dir, dir, func(p *Values) error { p.Theme = ThemeLight; return nil }); err == nil {
 		t.Fatal("invalid file was accepted")
 	}

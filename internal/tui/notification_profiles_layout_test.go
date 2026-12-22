@@ -78,7 +78,7 @@ func TestSubscriptionNoticePrefersCompleteTextWhenOnlyTwoRowsFit(t *testing.T) {
 		Notifications: []notice.Item{{ID: 1, Kind: "error", Message: "Refresh failed", Details: "Connection timed out"}}}
 	g := dashboardGeometry(o)
 	// Two rows above the toolbar, one below it and none beside it.
-	o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.Width, H: dashboardContentBottom(o) - g.Y - 1}}
+	o.Body.Targets = []layout.Region{{ID: "profiles.url", W: g.Width, H: dashboardContentBottom(o) - g.Y - 1}}
 	cards := notificationLayout(o)
 	if len(cards) != 1 || cards[0].Bounds.Y != 0 || cards[0].Bounds.H != 2 || len(cards[0].IDs) != 1 ||
 		!strings.Contains(ansi.Strip(cards[0].Content), "Connection timed out") {
@@ -92,7 +92,7 @@ func TestSubscriptionUpdateKeepsPaddingAfterScrollingPastToolbar(t *testing.T) {
 	if m.scroll == 0 || hasAction(m.targets, "profiles.url") {
 		t.Fatal("End should scroll the address field out of the viewport")
 	}
-	m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
+	m, cmd := clickTarget(t, m, "profiles.update-all")
 	if !m.busy || cmd == nil || hasAction(m.targets, "profiles.url") || len(m.notification.Items) != 1 {
 		t.Fatal("the header should start Update all from the scrolled page")
 	}

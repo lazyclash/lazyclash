@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestProfileOverrideReportsManagedAccessAndPreservesPolicy(t *testing.T) {
@@ -19,9 +20,7 @@ func TestProfileOverrideReportsManagedAccessAndPreservesPolicy(t *testing.T) {
 	}
 	raw := []byte("lan-allowed-ips: []\nlan-disallowed-ips: [192.0.2.0/24]\nskip-auth-prefixes: [192.0.2.7]\n")
 	for _, id := range []string{"active", "other"} {
-		if err := editProfileOverrides(t, a, id, raw); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, editProfileOverrides(t, a, id, raw))
 		doc, err := a.GetProfileDocument(ctx, testProfileID(t, a, id), ProfileOverrides)
 		if err != nil || !bytes.Equal(doc.Bytes, raw) {
 			t.Fatal("override text was lost", err)
@@ -35,9 +34,7 @@ func TestProfileOverrideReportsManagedAccessAndPreservesPolicy(t *testing.T) {
 		t.Fatal("masked edits should pin the recipe without touching service", err)
 	}
 	draft, err := a.GetProfileCustomization(ctx, testProfileID(t, a, "active"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	draft.Edits.Rules.Prepend = []string{"DOMAIN,example.org,DIRECT"}
 	if _, err := a.SaveProfileCustomization(ctx, draft); err != nil {
 		t.Fatal("unrelated rules could not be saved", err)

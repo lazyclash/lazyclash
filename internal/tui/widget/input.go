@@ -265,6 +265,25 @@ func Join(gap int, fields ...layout.Block) layout.Block {
 	return row
 }
 
+// ModalTextarea paints a multiline field. Omit the frame when only one
+// or two rows fit. The caller owns focus, selection and input validation.
+func ModalTextarea(v *textarea.Model, width, height int, edge string) []string {
+	base := lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Foreground)).Background(lipgloss.Color(theme.ModalBackground))
+	state := textarea.StyleState{Base: base, Text: base, CursorLine: base, Placeholder: base.Foreground(lipgloss.Color(theme.Muted))}
+	v.SetStyles(textarea.Styles{Focused: state, Blurred: state, Cursor: textarea.CursorStyle{Color: lipgloss.Color(theme.Focus)}})
+	border := 0
+	if height >= 3 {
+		border = 2
+	}
+	v.SetWidth(width - 2*border)
+	v.SetHeight(height - border)
+	lines := strings.Split(v.View(), "\n")
+	if border != 0 {
+		lines = InputFrame(lines, width, edge, theme.ModalBackground)
+	}
+	return lines[:min(len(lines), height)]
+}
+
 // NewTextarea creates a multiline editor and reports incomplete loads in Err.
 func NewTextarea(value, placeholder string, height int) *textarea.Model {
 	v := textarea.New()
@@ -278,4 +297,20 @@ func NewTextarea(value, placeholder string, height int) *textarea.Model {
 	}
 	v.SetVirtualCursor(true)
 	return &v
+}
+
+// UpdateText detaches the previous frame before editing an input in place.
+func UpdateText(input *textinput.Model, msg tea.Msg) (bool, tea.Cmd) {
+	before := input.Value()
+	// Bubbles can edit the rune slice in place. Detach it from the previous
+	// frame before changing text, without rebuilding the editor or its cursor.
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		if input.Focused() && before != "" {
+			input.SetValue(before)
+		}
+	}
+	next, cmd := input.Update(msg)
+	*input = next
+	return before != input.Value(), cmd
 }

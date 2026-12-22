@@ -26,16 +26,16 @@ func TestProxyWindowMatchesFullBody(t *testing.T) {
 			full := m.dashboardOptions()
 			full.Snapshot = m.snapshot
 			g := dashboardGeometry(full)
-			full.Body, full.BodyTargets = m.proxyFrame().Body(g.Width)
+			full.Body.Block = m.proxyBlock(g.Width)
 			if full.BodyTopRows > 0 {
-				full.BodyTop = m.proxyFrameFor(full).FixedToolbar()
+				full.Body.Top = m.proxyFrameFor(full).FixedToolbar()
 			}
-			lines := strings.Count(full.Body, "\n") + 1
+			lines := len(full.Body.Lines)
 			layout := m.proxyFrame().LayoutBody(g.Width)
 			for _, offset := range []int{0, 1, 2, 3, 4, 17, lines / 2, max(0, lines-g.Height-1), lines} {
 				m.scroll, full.Scroll = offset, offset
 				start := min(offset, max(0, lines-g.Height))
-				full.BodyPinned = layout.PinnedHeader(start, g.Height)
+				full.Body.Pinned = layout.PinnedHeader(start, g.Height)
 				window := full
 				m.populatePageBody(&window)
 				want, wantHits, wantTotal := renderDashboard(full)
@@ -83,7 +83,7 @@ func TestProxyMemberRangeCountsVisibleCardRowsAndSkipsGaps(t *testing.T) {
 		m.colorProfile = mode.profile
 		width := dashboardBodyWidth(m.dashboardOptions())
 		layout := m.proxyFrame().LayoutBody(width)
-		_, hits := m.proxyFrame().Body(width)
+		_, hits := bodyText(m.proxyBlock(width))
 		first := listSearchTarget(t, hits, "node.0.0").Y
 		for _, tc := range mode.windows {
 			t.Run(fmt.Sprintf("%v/%s", mode.profile, tc.name), func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 			g := dashboardGeometry(m.dashboardOptions())
 			assertGeometry := func(phase string) {
 				t.Run(phase, func(t *testing.T) {
-					_, all := m.proxyFrame().Body(g.Width)
+					_, all := bodyText(m.proxyBlock(g.Width))
 					seen := make(map[string]bool)
 					var want []layout.Region
 					for _, target := range all {

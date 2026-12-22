@@ -76,21 +76,21 @@ func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 			g := dashboardGeometry(opts)
 			card := m.inlineInstallCard(opts, g.Width)
 			if m.scene.cache == nil || m.scene.cache.options.Width != g.Width ||
-				m.scene.cache.options.Height != card.panel.Y || len(card.Lines) != g.Height || m.scroll != 0 {
+				m.scene.cache.options.Height != card.Panel.Y || len(card.Lines) != g.Height || m.scroll != 0 {
 				t.Fatalf("%v (hints hidden=%v): illustration does not fill body %+v", size, hidden, g)
 			}
-			if card.width > 120 || card.width < min(119, g.Width-4) {
-				t.Fatalf("%v: controls span %d columns", size, card.width)
+			if width := card.Panel.W - 2*core.PanelInset(card.Panel.W); width > 120 || width < min(119, g.Width-4) {
+				t.Fatalf("%v: controls span %d columns", size, width)
 			}
 			if size == [2]int{239, 54} && !hidden {
-				if card.panel.Y != 40 || findTarget(t, m, installCat).W != 80 {
+				if card.Panel.Y != 40 || findTarget(t, m, installCat).W != 80 {
 					t.Fatalf("expected the full 214×40 landscape and 2x cat, got %+v", m.scene.cache.options)
 				}
 			}
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
 				hit := findTarget(t, m, id)
 				key, ok := m.contentTarget(id)
-				if !ok || hit.X != key.X+g.X || hit.Y != key.Y+g.Y || hit.Y < g.Y+card.panel.Y {
+				if !ok || hit.X != key.X+g.X || hit.Y != key.Y+g.Y || hit.Y < g.Y+card.Panel.Y {
 					t.Fatalf("%v: misplaced %s target %+v, logical %+v", size, id, hit, key)
 				}
 			}
@@ -112,7 +112,7 @@ func TestInstallSceneLocalGesturesAndFiniteClock(t *testing.T) {
 		t.Fatal("the idle animation kept polling")
 	}
 	order := findTarget(t, m, "setup.install")
-	m, _ = click(m, findTarget(t, m, installSky))
+	m, _ = clickTarget(t, m, installSky)
 	if m.scene.transition != 1 || !m.scene.inverted || m.scene.cache.options.Light || m.theme != prefs.ThemeLight {
 		t.Fatal("sky click changed the application theme or missed the transition")
 	}
@@ -123,7 +123,7 @@ func TestInstallSceneLocalGesturesAndFiniteClock(t *testing.T) {
 	if m.scene.transition != 6 || m.scene.inverted {
 		t.Fatal("keyboard reversal restarted the transition")
 	}
-	m, _ = click(m, findTarget(t, m, installCat))
+	m, _ = clickTarget(t, m, installCat)
 	if m.scene.pet != 1 || m.focus != "setup.install" || m.busy || findTarget(t, m, "setup.install") != order {
 		t.Fatal("petting the cat changed installation state, focus or geometry")
 	}
@@ -141,8 +141,7 @@ func TestInstallSceneLocalGesturesAndFiniteClock(t *testing.T) {
 		t.Fatal("blur left a live animation")
 	}
 	m, _ = update(m, tea.FocusMsg{})
-	m, _ = update(m, key("z"))
-	m, _ = update(m, key("3"))
+	m, _ = update(m, key("z"), key("3"))
 	m, _ = update(m, installSceneTick(m.scene.generation))
 	if m.scene.armed || m.scene.cache != nil || m.scene.pet != 0 || m.page != "profiles" {
 		t.Fatal("a late frame escaped the onboarding page")
@@ -202,13 +201,9 @@ func TestInstallSceneFollowsTransferAndDisclosure(t *testing.T) {
 		t.Fatal("download is missing the speed chart")
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.focus != "setup.cancel" {
-		t.Fatalf("first Tab: %s", m.focus)
-	}
+	assertFocus(t, m, "setup.cancel")
 	m, _ = update(m, special(tea.KeyTab))
-	if m.focus != "setup.details" {
-		t.Fatalf("second Tab: %s", m.focus)
-	}
+	assertFocus(t, m, "setup.details")
 	m, _ = update(m, special(tea.KeyEnter))
 	if !m.wizard.Details || m.targetVisible(installCat) || !strings.Contains(m.screen, "geoip.metadb") || m.focus != "content" {
 		t.Fatalf("expanded grid was not reachable, focus %s:\n%s", m.focus, ansi.Strip(m.screen))
@@ -243,7 +238,7 @@ func TestInstallSceneFollowsTransferAndDisclosure(t *testing.T) {
 	}
 	m.wizard.Problem = ""
 	m.snapshot.ConfigReady = true
-	if core.ScenePhase(m.wizard) != sleepcat.Installed || strings.Contains(ansi.Strip(m.installSteps(72, true)), "✓ Add a profile") {
+	if core.ScenePhase(m.wizard) != sleepcat.Installed || strings.Contains(ansi.Strip(m.installStatus().Steps(72, true)), "✓ Add a profile") {
 		t.Fatal("a default config should neither wake the cat nor count as a subscription")
 	}
 }

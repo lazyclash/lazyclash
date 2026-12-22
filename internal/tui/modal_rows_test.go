@@ -253,8 +253,7 @@ func TestModalPolicySwitchesEditOnlyTheDraft(t *testing.T) {
 			check("██░░", false)
 			cells = themeViewCells(m)
 			expectThemeColor(t, "keyboard switch", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.ModalRowHighlight)
-			m, _ = update(m, special(tea.KeyEnter))
-			m, _ = update(m, special(tea.KeyEscape))
+			m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEscape))
 			if m.network.Open || m.ctrlCHasDraft() || m.busy || m.snapshot.TUN || m.snapshot.TerminalProxy.State != b.snapshot.TerminalProxy.State {
 				t.Fatal("cancel did not discard the switch draft")
 			}

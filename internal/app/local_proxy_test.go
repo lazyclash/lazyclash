@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestTerminalPortIssueDoesNotInferRestrictionsFromSavedSettings(t *testing.T) {
@@ -40,17 +41,12 @@ func TestRunningLoopbackPortUsesLiveBindingAndFilters(t *testing.T) {
 		{"null allow excludes loopback", local + `,"lan-allowed-ips":null,"lan-disallowed-ips":null`, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, _ := runningApp(t)
 			serveConfigReadback(a, fmt.Sprintf(`{"mode":"rule","tun":{"enable":false},"mixed-port":%d%s}`, port, tc.fields))
 			m, _, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			cfg, err := a.client(m, 0).Configuration(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if shell, desktop, _ := manifestSettings(m).observedLoopbackPorts(cfg); shell != tc.terminal || desktop != tc.desktop {
 				t.Fatalf("observed shell=%d desktop=%d, want %d and %d", shell, desktop, tc.terminal, tc.desktop)
 			}

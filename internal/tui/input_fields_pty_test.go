@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,18 +27,13 @@ import (
 // This opt-in fixture drives actual Model input views and Update methods. All
 // backend operations use memory; the only writes are its explicit JSON report.
 func TestInputFieldsPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_INPUT_FIELDS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit input-fields PTY report required")
-	}
+	report := ptyReportPath(t, "INPUT_FIELDS")
 	scenario := os.Getenv("LAZYCLASH_INPUT_FIELDS_PTY_SCENARIO")
 	m, id, writes := inputFieldsScenario(t, scenario, os.Getenv("LAZYCLASH_INPUT_FIELDS_PTY_LANGUAGE"))
 	fixture := inputFieldsPTY{model: m, scenario: scenario, fieldID: id, report: report, writes: writes}
 	fixture.writeState()
 	result, err := tea.NewProgram(fixture, tea.WithoutSignalHandler()).Run()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	final := result.(inputFieldsPTY)
 	final.model.stopRuntime()
 	final.model.rules.Stop()
@@ -57,7 +54,7 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 			m, _ = update(m, key("/"))
 		} else {
 			m, id = searchFieldModel(t, page, 160, 45)
-			m, _ = click(m, findTarget(t, m, id))
+			m, _ = clickTarget(t, m, id)
 		}
 		m.locale = i18n.New(language)
 		m.width, m.height = 160, 45

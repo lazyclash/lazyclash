@@ -1,6 +1,8 @@
 package prefs
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -13,9 +15,7 @@ import (
 func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
 	path := filepath.Join(a.SettingsDir, "settings.json")
-	if err := os.WriteFile(path, []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, []byte(`{"Language":"zh-Hans"}`), 0600))
 	p, _, err := Read(a.SettingsDir)
 	defaults := []Website{
 		{Name: "GitHub", URL: "https://github.com/"},
@@ -31,9 +31,7 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Edit(t.Context(), a.Home, a.SettingsDir, func(v *Values) error { v.Theme = ThemeLight; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Edit(t.Context(), a.Home, a.SettingsDir, func(v *Values) error { v.Theme = ThemeLight; return nil }))
 	p, _, err = Read(a.SettingsDir)
 	if err != nil || p.Websites == nil || len(p.Sites()) != 0 || p.Language != "zh-Hans" {
 		t.Fatal(p, err)
@@ -72,9 +70,7 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 
 func TestWebsitePreferencesKeepSavedSitesAndOrder(t *testing.T) {
 	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
-	if err := os.WriteFile(filepath.Join(a.SettingsDir, "settings.json"), []byte(`{"Websites":[{"Name":"YouTube","URL":"https://www.youtube.com/"},{"Name":"GitHub","URL":"https://github.com/"}]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(filepath.Join(a.SettingsDir, "settings.json"), []byte(`{"Websites":[{"Name":"YouTube","URL":"https://www.youtube.com/"},{"Name":"GitHub","URL":"https://github.com/"}]}`), 0600))
 	prefs, _, err := Read(a.SettingsDir)
 	want := []Website{
 		{Name: "YouTube", URL: "https://www.youtube.com/"},
@@ -100,13 +96,9 @@ func TestInvalidWebsitePreferencesAreRejectedAndPreserved(t *testing.T) {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unexpected preference file", err)
 	}
-	if err := os.WriteFile(path, []byte(`{"Websites":[{"Name":"Example","URL":"https://example.org/?token=private-token"}]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, []byte(`{"Websites":[{"Name":"Example","URL":"https://example.org/?token=private-token"}]}`), 0600))
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, _, err := Read(a.SettingsDir); err == nil || strings.Contains(err.Error(), "private-token") {
 		t.Fatal("invalid stored URL exposed")
 	}
@@ -122,9 +114,7 @@ func TestUpdateWebsitePreservesPositionAndOtherSessionEdits(t *testing.T) {
 	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
 	b := a
 	current, err := b.Add(t.Context(), Website{URL: "status.example"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	original := current[1]
 	want := slices.Clone(current)
 	want[1] = Website{Name: original.Name, URL: "https://google.example/check"}
@@ -155,9 +145,7 @@ func TestUpdateWebsitePreservesPositionAndOtherSessionEdits(t *testing.T) {
 		t.Fatal(prefs.Websites, err)
 	}
 	left, err := b.Remove(t.Context(), renamed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if result, err := a.Update(t.Context(), renamed, Website{URL: "old.example"}); err == nil || !slices.Equal(result, left) {
 		t.Fatal("stale update after deletion did not return the current list", result, err)
 	}
@@ -170,9 +158,7 @@ func TestConcurrentWebsiteEditsPreserveOtherSessions(t *testing.T) {
 	go func() { _, err := a.Add(t.Context(), Website{URL: "a.example"}); errs <- err }()
 	go func() { _, err := b.Add(t.Context(), Website{URL: "b.example"}); errs <- err }()
 	for range 2 {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, <-errs)
 	}
 	p, _, err := Read(a.SettingsDir)
 	if err != nil || len(p.Sites()) != len(DefaultWebsites())+2 {
@@ -242,9 +228,7 @@ func TestRelocateWebsiteRejectsStaleSourceAndNeighbor(t *testing.T) {
 				case "delete":
 					current, err = b.Remove(t.Context(), stale)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if got, err := a.Relocate(t.Context(), source, anchor, true); err != errWebsiteMissing || !slices.Equal(got, current) {
 					t.Fatal("stale drag did not return the current list", got, err)
 				}

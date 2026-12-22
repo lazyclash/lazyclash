@@ -147,7 +147,7 @@ func TestManualFocusFollowsActionsAfterCoreStops(t *testing.T) {
 			m.width, m.height = size[0], size[1]
 			m = openTerminalSettingsForTest(t, m)
 			m.layout()
-			tab, back := special(tea.KeyTab), tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+			tab, back := special(tea.KeyTab), shiftTab()
 			order := slices.Clone(m.network.Controls)
 			first := slices.Index(order, m.network.Focus)
 			for i := 1; i <= len(order); i++ {
@@ -171,9 +171,7 @@ func TestManualFocusFollowsActionsAfterCoreStops(t *testing.T) {
 				t.Fatalf("%v %s returned focus to %s", size, tc.focused, m.network.Focus)
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.focus != "network.terminalDetails" {
-				t.Fatalf("%v %s closed to %s", size, tc.shell, m.focus)
-			}
+			assertFocus(t, m, "network.terminalDetails")
 			m.stopRuntime()
 		}
 	}

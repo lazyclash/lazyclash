@@ -34,7 +34,7 @@ func TestProfileImportNeedsVisibleInputAndFreshEnter(t *testing.T) {
 				}
 				m, _ = update(m, tea.PasteMsg{Content: source})
 				if tc.name == "clipboard" {
-					m, _ = click(m, findTarget(t, m, "profiles.url.paste"))
+					m, _ = clickTarget(t, m, "profiles.url.paste")
 					if !m.profileDialogs.urlPastePending || m.profilesUI.PasteDeadline.IsZero() {
 						t.Fatal("paste button did not request the clipboard")
 					}
@@ -111,15 +111,14 @@ func TestProfileImportWrappedButtonsRevealSourceFirst(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			m := profileNavigationModel(24, 16)
 			directionCleanup(t, &m)
-			m, _ = update(m, key("a"))
-			m, _ = update(m, tea.PasteMsg{Content: "local.yaml"})
+			m, _ = update(m, key("a"), paste("local.yaml"))
 			bar := findTarget(t, m, "profiles.url")
 			m.scroll = bar.Y - dashboardGeometry(m.dashboardOptions()).Y + bar.H
 			m.layout()
 			if m.targetVisible("profiles.url") {
 				t.Fatal("the source must be above its wrapped buttons")
 			}
-			m, _ = click(m, findTarget(t, m, id))
+			m, _ = clickTarget(t, m, id)
 			if m.busy || m.profileDialogs.urlPastePending || m.focus != "profiles.url" || !m.inputVisible(m.focus) || m.profilesUI.URL.Value() != "local.yaml" {
 				t.Fatal("clicking a wrapped action must reveal the source before submitting or requesting paste")
 			}

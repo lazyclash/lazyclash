@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
@@ -27,6 +28,18 @@ const (
 	CompactID = "runtime-config.compact"
 	RawDiffID = "runtime-config.raw-diff"
 )
+
+const PreviewLimit = 96 << 10
+
+// PreviewText bounds display work without truncating the original bytes used
+// for editing, saving, or opening the full document.
+func PreviewText[T string | []byte](raw T) (string, bool) {
+	end := min(PreviewLimit, len(raw))
+	for end > 0 && end < len(raw) && !utf8.RuneStart(raw[end]) {
+		end--
+	}
+	return strings.TrimSuffix(layout.CleanMultiline(string(raw[:end])), "\n"), end < len(raw)
+}
 
 type Viewer struct {
 	Viewport viewport.Model

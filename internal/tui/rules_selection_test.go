@@ -54,7 +54,7 @@ func assertRuleSelectionGutter(t *testing.T, screen string, target layout.Region
 
 func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 45)
-	m, _ = click(m, findTarget(t, m, "rule.3"))
+	m, _ = clickTarget(t, m, "rule.3")
 	selected := m.rules.Selected
 	if m.focus != "rule.3" || m.rules.Expanded != "" {
 		t.Fatal("click did not select a list rule")
@@ -91,7 +91,7 @@ func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 
 func TestRulesSelectionAndHoverKeepIndependentFeedback(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 45)
-	m, _ = click(m, findTarget(t, m, "rule.3"))
+	m, _ = clickTarget(t, m, "rule.3")
 	m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
 	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"  "}, theme.Background)
 	m.returnToNavigation()
@@ -157,8 +157,7 @@ func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
 				t.Fatalf("first-line target did not clip to bottom: %+v", target)
 			}
 			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, theme.Background)
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 		})
 	}
 }

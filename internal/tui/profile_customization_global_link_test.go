@@ -50,22 +50,21 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 				b.saved.GlobalOverride = []byte("log-level: debug\n")
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 28})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+			m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 			endPage, yOffset := "hub", 0
 			wide := m.customizationWide()
 			if wide {
-				m, _ = click(m, findTarget(t, m, overrides.RowID(workspaceProfileItem)))
+				m, _ = click(m, findTarget(t, m, overrides.RowID(overrides.ProfileItem)))
 				// A wider workspace can invoke the link without leaving the
 				// current document behind or treating the link as a preview.
-				m, _ = click(m, findTarget(t, m, customDocument))
-				m, _ = update(m, special(tea.KeyDown))
-				m, _ = update(m, special(tea.KeyDown))
-				endPage, yOffset = "profile", m.profileDialogs.customization.inline.Viewport.YOffset()
+				m, _ = clickTarget(t, m, overrides.DocumentID)
+				m, _ = update(m, special(tea.KeyDown), special(tea.KeyDown))
+				endPage, yOffset = "profile", m.profileDialogs.customization.Inline.Viewport.YOffset()
 				if yOffset == 0 {
 					t.Fatal("test needs a scrolled document")
 				}
 			}
-			linkID := workspaceRailID(!wide, workspaceGlobalItem)
+			linkID := overrides.RailID(!wide, overrides.GlobalItem)
 			hit := findTarget(t, m, linkID)
 			row := strings.Split(ansi.Strip(m.View().Content), "\n")[hit.Y]
 			if !strings.Contains(row, "全局覆写") || !strings.Contains(row, tc.label) || !strings.HasSuffix(ansi.Cut(row, hit.X, hit.X+hit.W), "❯") {
@@ -73,7 +72,7 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 			}
 			var cmd tea.Cmd
 			if wide {
-				focusCustomizationByTab(t, &m, customizationRailAction(false, workspaceGroupsItem))
+				focusCustomizationByTab(t, &m, overrides.RailID(false, overrides.GroupsItem))
 				m, cmd = update(m, special(tea.KeyDown))
 				c := &m.profileDialogs.customization
 				if cmd != nil || c.Page.Name != endPage || c.Page.Focus != linkID || b.globalReads != 0 {
@@ -83,16 +82,16 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 			} else {
 				m, cmd = click(m, hit)
 			}
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			if c := m.profileDialogs.customization; c.Page.Name != globalOverridePage ||
 				!strings.Contains(ansi.Strip(m.View().Content), "全局覆写 · 适用于所有订阅") ||
 				hasAction(m.targets, linkID) || b.globalReads != 1 || b.profileReads != 1 {
 				t.Fatalf("width %d: link did not enter the ordinary global manager directly", width)
 			}
-			m, cmd = click(m, findTarget(t, m, customBack))
+			m, cmd = clickTarget(t, m, overrides.BackID)
 			c := &m.profileDialogs.customization
 			if cmd != nil || c.Page.Name != endPage || c.Page.Focus != linkID ||
-				c.inline.Viewport.YOffset() != yOffset || b.globalReads != 1 || b.profileReads != 1 {
+				c.Inline.Viewport.YOffset() != yOffset || b.globalReads != 1 || b.profileReads != 1 {
 				t.Fatalf("width %d: closing an unchanged global manager lost the workspace state or refetched", width)
 			}
 		}

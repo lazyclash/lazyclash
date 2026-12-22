@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -92,9 +93,9 @@ func TestProxyTestToastKeepsCountsVisibleAndStyled(t *testing.T) {
 func TestNotificationLayoutKeepsSubscriptionInputAccessible(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}, {20, 7}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			o := dashboardOptions{Locale: i18n.New(i18n.English), Width: size[0], Height: size[1], Page: "profiles", Body: strings.Repeat("body\n", 50)}
+			o := dashboardOptions{Locale: i18n.New(i18n.English), Width: size[0], Height: size[1], Page: "profiles", Body: frame.Body{Block: layout.Block{Lines: strings.Split(strings.Repeat("body\n", 50), "\n")}}}
 			g := dashboardGeometry(o)
-			o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.Width, H: 3}}
+			o.Body.Targets = []layout.Region{{ID: "profiles.url", W: g.Width, H: 3}}
 			for id := uint64(1); id <= 3; id++ {
 				o.Notifications = append(o.Notifications, notice.Item{ID: id, Page: "profiles", Kind: "error", Message: "Save failed. Check the connection and retry.", Details: "technical detail"})
 			}
@@ -161,9 +162,9 @@ func TestNotificationDetailsMatchWhatTheCardCanDisplay(t *testing.T) {
 }
 
 func TestOversizedNotificationKeepsDetailAndCloseTargetsWhileTruncated(t *testing.T) {
-	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 60, Height: 20, Page: "profiles", Body: strings.Repeat("body\n", 50)}
+	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 60, Height: 20, Page: "profiles", Body: frame.Body{Block: layout.Block{Lines: strings.Split(strings.Repeat("body\n", 50), "\n")}}}
 	g := dashboardGeometry(o)
-	o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.Width, H: 3}}
+	o.Body.Targets = []layout.Region{{ID: "profiles.url", W: g.Width, H: 3}}
 	o.Notifications = []notice.Item{{ID: 8, Kind: "error", Page: "profiles", Message: strings.Repeat("Complete user explanation. ", 40), Details: "full technical details"}}
 	layers := notificationLayout(o)
 	if len(layers) != 1 || len(layers[0].IDs) != 0 || !hasAction(layers[0].Targets, "notification.details.8") || !hasAction(layers[0].Targets, "notification.close.8") || !strings.Contains(ansi.Strip(layers[0].Content), "…") {
@@ -174,9 +175,9 @@ func TestOversizedNotificationKeepsDetailAndCloseTargetsWhileTruncated(t *testin
 func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {100, 24}, {80, 24}, {40, 24}, {60, 20}, {120, 18}} {
 		for _, language := range []string{i18n.English, i18n.Chinese} {
-			o := dashboardOptions{Locale: i18n.New(language), Width: size[0], Height: size[1], Page: "profiles", Body: strings.Repeat("body\n", 50)}
+			o := dashboardOptions{Locale: i18n.New(language), Width: size[0], Height: size[1], Page: "profiles", Body: frame.Body{Block: layout.Block{Lines: strings.Split(strings.Repeat("body\n", 50), "\n")}}}
 			g := dashboardGeometry(o)
-			o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.Width, H: 3}}
+			o.Body.Targets = []layout.Region{{ID: "profiles.url", W: g.Width, H: 3}}
 			o.Notifications = []notice.Item{{ID: 1, Page: "profiles", Context: "switch profile", Kind: "done", Message: "Saved"}}
 			layers := notificationLayout(o)
 			if len(layers) != 1 || len(layers[0].IDs) != 1 || len(layers[0].Targets) != 1 || layers[0].Targets[0].ID != "notification.close.1" {
@@ -209,7 +210,7 @@ func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T
 func TestOneRowWorkingNotificationKeepsItsMessageAndCancelAction(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 120, Height: 18, Page: "connections", Busy: true,
 		Notifications: []notice.Item{{ID: 1, Kind: "working", Message: "Refreshing subscription"}}}
-	o.BodyTargets = []layout.Region{{ID: "conn.search", W: dashboardGeometry(o).Width, H: 1}}
+	o.Body.Targets = []layout.Region{{ID: "conn.search", W: dashboardGeometry(o).Width, H: 1}}
 	layers := notificationLayout(o)
 	if len(layers) != 1 || !hasAction(layers[0].Targets, "notification.cancel.1") || !strings.Contains(ansi.Strip(layers[0].Content), "Refreshing subscription") {
 		t.Fatalf("folded task lost its progress or the entry to its controls: %+v", layers)

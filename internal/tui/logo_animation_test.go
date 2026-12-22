@@ -224,7 +224,7 @@ func TestSidebarLogoPulseCancelsOnResizeAndOverlayBeforeItsNextTick(t *testing.T
 			m := ready(&fakeBackend{})
 			m.width, m.height = 120, 24
 			m.layout()
-			m, _ = click(m, findTarget(t, m, "logo"))
+			m, _ = clickTarget(t, m, "logo")
 			m, _ = update(m, key("q"))
 			generation := m.logoGeneration
 			if name == "resize" {

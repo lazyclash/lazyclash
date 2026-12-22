@@ -28,8 +28,7 @@ func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
 			if !strings.Contains(footer, m.tr("dashboard.footer.hideHintsAfterClose")) || strings.Contains(footer, m.tr("dashboard.footer.quit")) {
 				t.Fatalf("%s advertised unavailable global shortcuts: %s", kind, footer)
 			}
-			m, _ = update(m, ctrlT())
-			m, _ = update(m, key("q"))
+			m, _ = update(m, ctrlT(), key("q"))
 			if m.keyHints.hidden || m.quitting || kind == "menu" && !m.menu.IsOpen() || kind == "confirmation" && !m.connections.Confirming {
 				t.Fatal("exclusive input did not retain Ctrl+T and q")
 			}

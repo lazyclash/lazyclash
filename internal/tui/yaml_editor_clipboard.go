@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 const yamlClipboardTimeout = 2 * time.Second
@@ -54,8 +55,8 @@ func (m *Model) activeYAMLClipboardEditor() *document.Editor {
 		}
 	case customizationForm:
 		c := &m.profileDialogs.customization
-		if c.IncrementalPage() && c.incremental.mode == incrementalYAMLMode && c.Draft.Token != "" && c.Page.Focus == incrementalYAMLText {
-			editor, textID = &c.incremental.yaml, incrementalYAMLText
+		if c.IncrementalPage() && c.Editor.Mode == overrides.YAMLMode && c.Draft.Token != "" && c.Page.Focus == overrides.YAMLTextID {
+			editor, textID = &c.Editor.YAML, overrides.YAMLTextID
 		}
 	}
 	if editor != nil && editor.Model != nil && editor.Focused() {

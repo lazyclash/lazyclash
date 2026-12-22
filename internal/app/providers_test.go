@@ -20,6 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func fixtureProxyProvider() controller.ProxyProvider {
@@ -36,78 +37,150 @@ func writeProxyProviders(w http.ResponseWriter, provider controller.ProxyProvide
 	}}})
 }
 
-func TestProxyProvidersUnavailableStatesNeverQueryOrStartService(t *testing.T) {
-	for _, state := range []string{"uninstalled", "stopped", "unsupported", "unavailable"} {
-		t.Run(state, func(t *testing.T) {
-			a, svc := testApp(t)
-			if state != "uninstalled" {
-				if err := installTestCore(t.Context(), a, ""); err != nil {
-					t.Fatal(err)
-				}
-			}
-			switch state {
-			case "unsupported":
-				a.Service, a.PlatformError = nil, errors.New("fixture service unsupported")
-			case "unavailable":
-				svc.active = true
-				svc.verifyErr = errors.New("loaded service belongs to another installation")
-			}
-			var calls atomic.Int32
-			monitorFixture(t, a, func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); w.WriteHeader(500) })
-			got, err := a.ProxyProviders(t.Context())
-			if err != nil || got.State != state || got.Providers != nil || got.ObservedAt.IsZero() {
-				t.Fatalf("invalid unavailable provider snapshot: %+v %v", got, err)
-			}
-			if err := a.UpdateProxyProvider(t.Context(), "fixture"); err == nil {
-				t.Fatal("unavailable service accepted provider update")
-			}
-			if calls.Load() != 0 || len(svc.actions) != 0 {
-				t.Fatal("unavailable provider operation contacted controller or changed service state")
-			}
-		})
-	}
+func fixtureRuleProvider() controller.RuleProvider {
+	return controller.RuleProvider{Name: "fixture", Type: "Rule", VehicleType: "HTTP", Behavior: "Domain", Format: "YamlRule", RuleCount: 42, UpdatedAt: time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)}
 }
 
-func TestProxyProvidersReadAndUpdateUseLiveMetadataWithoutChangingManagedFiles(t *testing.T) {
+func writeRuleProviders(w http.ResponseWriter, provider controller.RuleProvider) {
+	_ = json.NewEncoder(w).Encode(map[string]any{"providers": map[string]controller.RuleProvider{provider.Name: provider}})
+}
+
+// Both provider lists use the same lifecycle, through distinct controller
+// endpoints and response formats. Keep nil, empty and populated lists distinct.
+type providerEndpoint string
+
+const (
+	proxyEndpoint providerEndpoint = "/providers/proxies"
+	ruleEndpoint  providerEndpoint = "/providers/rules"
+)
+
+type providerRead struct {
+	State, Error string
+	ObservedAt   time.Time
+	Diagnostic   error
+	Providers    []providerRecord
+}
+
+type providerRecord struct {
+	Count     int
+	UpdatedAt time.Time
+}
+
+func (p providerEndpoint) read(ctx context.Context, a *App) (providerRead, error) {
+	if p == proxyEndpoint {
+		s, err := a.ProxyProviders(ctx)
+		out := providerRead{s.State, s.Error, s.ObservedAt, s.Diagnostic, nil}
+		if s.Providers != nil {
+			out.Providers = make([]providerRecord, len(s.Providers))
+			for i, v := range s.Providers {
+				out.Providers[i] = providerRecord{v.ProxyCount, v.UpdatedAt}
+			}
+		}
+		return out, err
+	}
+	s, err := a.RuleProviders(ctx)
+	out := providerRead{s.State, s.Error, s.ObservedAt, s.Diagnostic, nil}
+	if s.Providers != nil {
+		out.Providers = make([]providerRecord, len(s.Providers))
+		for i, v := range s.Providers {
+			out.Providers[i] = providerRecord{v.RuleCount, v.UpdatedAt}
+		}
+	}
+	return out, err
+}
+
+func (p providerEndpoint) write(w http.ResponseWriter, vehicle string, updates int32) {
+	if p == proxyEndpoint {
+		v := fixtureProxyProvider()
+		v.VehicleType = vehicle
+		v.ProxyCount += int(updates)
+		v.UpdatedAt = v.UpdatedAt.Add(time.Duration(updates) * time.Second)
+		writeProxyProviders(w, v)
+		return
+	}
+	v := fixtureRuleProvider()
+	v.VehicleType = vehicle
+	if vehicle == "Inline" {
+		v.Format = ""
+	}
+	v.RuleCount += int(updates)
+	v.UpdatedAt = v.UpdatedAt.Add(time.Duration(updates) * time.Second)
+	writeRuleProviders(w, v)
+}
+
+func (p providerEndpoint) update(ctx context.Context, a *App, name string) error {
+	if p == proxyEndpoint {
+		return a.updateProxyProvider(ctx, name, nil)
+	}
+	return a.updateRuleProvider(ctx, name, nil)
+}
+
+func (p providerEndpoint) updateObserved(ctx context.Context, a *App, source ConfigSource) error {
+	if p == proxyEndpoint {
+		return a.UpdateObservedProxyProvider(ctx, "fixture", source)
+	}
+	return a.UpdateObservedRuleProvider(ctx, "fixture", source)
+}
+
+func TestProxyProviders(t *testing.T) { proxyEndpoint.testLifecycle(t) }
+func TestRuleProviders(t *testing.T)  { ruleEndpoint.testLifecycle(t) }
+
+func (p providerEndpoint) testLifecycle(t *testing.T) {
+	t.Run("Unavailable", p.unavailable)
+	t.Run("LiveMetadata", p.liveMetadata)
+	t.Run("EmptyAndAPIError", p.emptyAndAPIError)
+	t.Run("ReadOnly", p.readOnly)
+	t.Run("Cancellation", p.cancellation)
+	t.Run("ChangedCore", p.changedCore)
+	t.Run("PrivateError", p.privateError)
+}
+
+func (p providerEndpoint) unavailable(t *testing.T) {
+	checkUnavailable(t, func(t *testing.T, a *App, state string) {
+		got, err := p.read(t.Context(), a)
+		if err != nil || got.State != state || got.Providers != nil || got.ObservedAt.IsZero() {
+			t.Fatalf("invalid unavailable provider snapshot: %+v %v", got, err)
+		}
+		if err := p.update(t.Context(), a, "fixture"); err == nil {
+			t.Fatal("unavailable service accepted provider update")
+		}
+
+	})
+}
+
+func (p providerEndpoint) liveMetadata(t *testing.T) {
 	for _, vehicle := range []string{"HTTP", "File"} {
 		t.Run(vehicle, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			before, err := installationTree(filepath.Join(a.Home, "installation"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var updates atomic.Int32
 			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") == "" {
 					t.Error("provider request lacked authentication")
 				}
 				if r.Method == http.MethodPut {
-					if r.URL.Path != "/providers/proxies/fixture" || r.URL.RawQuery != "" {
+					if r.URL.Path != string(p)+"/fixture" || r.URL.RawQuery != "" {
 						t.Errorf("unexpected update endpoint: %s", r.URL.Path)
 					}
 					updates.Add(1)
 					w.WriteHeader(http.StatusNoContent)
 					return
 				}
-				if r.Method != http.MethodGet || r.URL.Path != "/providers/proxies" {
+				if r.Method != http.MethodGet || r.URL.Path != string(p) {
 					t.Errorf("unexpected provider observation: %s %s", r.Method, r.URL.Path)
 				}
-				provider := fixtureProxyProvider()
-				provider.VehicleType = vehicle
-				provider.ProxyCount += int(updates.Load())
-				provider.UpdatedAt = provider.UpdatedAt.Add(time.Duration(updates.Load()) * time.Second)
-				writeProxyProviders(w, provider)
+				p.write(w, vehicle, updates.Load())
 			})
-			initial, err := a.ProxyProviders(t.Context())
-			if err != nil || initial.State != "ready" || len(initial.Providers) != 1 || initial.Providers[0].ProxyCount != 42 {
+			initial, err := p.read(t.Context(), a)
+			if err != nil || initial.State != "ready" || len(initial.Providers) != 1 || initial.Providers[0].Count != 42 {
 				t.Fatalf("missing live provider metadata: %+v %v", initial, err)
 			}
-			if err := a.UpdateProxyProvider(t.Context(), "fixture"); err != nil || updates.Load() != 1 {
+			if err := p.update(t.Context(), a, "fixture"); err != nil || updates.Load() != 1 {
 				t.Fatalf("single provider update failed: %v updates=%d", err, updates.Load())
 			}
-			fresh, err := a.ProxyProviders(t.Context())
-			if err != nil || fresh.State != "ready" || len(fresh.Providers) != 1 || fresh.Providers[0].ProxyCount != 43 || !fresh.Providers[0].UpdatedAt.After(initial.Providers[0].UpdatedAt) {
+			fresh, err := p.read(t.Context(), a)
+			if err != nil || fresh.State != "ready" || len(fresh.Providers) != 1 || fresh.Providers[0].Count != 43 || !fresh.Providers[0].UpdatedAt.After(initial.Providers[0].UpdatedAt) {
 				t.Fatalf("old provider metadata substituted for current response: %+v %v", fresh, err)
 			}
 			after, err := installationTree(filepath.Join(a.Home, "installation"))
@@ -121,14 +194,13 @@ func TestProxyProvidersReadAndUpdateUseLiveMetadataWithoutChangingManagedFiles(t
 	}
 }
 
-func TestProxyProvidersEmptyAndAPIErrorDoNotRetainOldMetadata(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+func (p providerEndpoint) emptyAndAPIError(t *testing.T) {
+	a, _ := runningApp(t)
 	var phase atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, _ *http.Request) {
 		switch phase.Load() {
 		case 0:
-			writeProxyProviders(w, fixtureProxyProvider())
+			p.write(w, "HTTP", 0)
 		case 1:
 			_, _ = fmt.Fprint(w, `{"providers":{}}`)
 		case 2:
@@ -138,10 +210,8 @@ func TestProxyProvidersEmptyAndAPIErrorDoNotRetainOldMetadata(t *testing.T) {
 	})
 	for value := int32(0); value < 3; value++ {
 		phase.Store(value)
-		got, err := a.ProxyProviders(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		got, err := p.read(t.Context(), a)
+		testutil.NoError(t, err)
 		switch value {
 		case 0:
 			if got.State != "ready" || len(got.Providers) != 1 {
@@ -159,12 +229,15 @@ func TestProxyProvidersEmptyAndAPIErrorDoNotRetainOldMetadata(t *testing.T) {
 	}
 }
 
-func TestUpdateProxyProviderRejectsMissingAndReadOnlySources(t *testing.T) {
-	for _, vehicle := range []string{"Inline", "Compatible", "Unknown"} {
+func (p providerEndpoint) readOnly(t *testing.T) {
+	vehicles := []string{"Inline"}
+	if p == proxyEndpoint {
+		vehicles = append(vehicles, "Compatible", "Unknown")
+	}
+	for _, vehicle := range vehicles {
 		for _, name := range []string{"", "private-missing-provider", "fixture"} {
 			t.Run(vehicle+"/"+name, func(t *testing.T) {
-				a, svc := installedApp(t)
-				svc.active = true
+				a, svc := runningApp(t)
 				var reads, updates atomic.Int32
 				monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != http.MethodGet {
@@ -173,11 +246,9 @@ func TestUpdateProxyProviderRejectsMissingAndReadOnlySources(t *testing.T) {
 						return
 					}
 					reads.Add(1)
-					provider := fixtureProxyProvider()
-					provider.VehicleType = vehicle
-					writeProxyProviders(w, provider)
+					p.write(w, vehicle, 0)
 				})
-				err := a.UpdateProxyProvider(t.Context(), name)
+				err := p.update(t.Context(), a, name)
 				if err == nil || strings.Contains(err.Error(), "private-") || updates.Load() != 0 || len(svc.actions) != 0 || (name == "" && reads.Load() != 0) {
 					t.Fatalf("missing/inline provider update was accepted or leaked identity: %v reads=%d updates=%d", err, reads.Load(), updates.Load())
 				}
@@ -186,15 +257,14 @@ func TestUpdateProxyProviderRejectsMissingAndReadOnlySources(t *testing.T) {
 	}
 }
 
-func TestProxyProviderReadAndUpdateCancellationReleaseRequests(t *testing.T) {
+func (p providerEndpoint) cancellation(t *testing.T) {
 	for _, phase := range []string{"read", "discovery", "update"} {
 		t.Run(phase, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			started, finished := make(chan struct{}), make(chan struct{})
 			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 				if phase == "update" && r.Method == http.MethodGet {
-					writeProxyProviders(w, fixtureProxyProvider())
+					p.write(w, "HTTP", 0)
 					return
 				}
 				close(started)
@@ -206,10 +276,10 @@ func TestProxyProviderReadAndUpdateCancellationReleaseRequests(t *testing.T) {
 			done := make(chan error, 1)
 			go func() {
 				if phase == "read" {
-					_, err := a.ProxyProviders(ctx)
+					_, err := p.read(ctx, a)
 					done <- err
 				} else {
-					done <- a.UpdateProxyProvider(ctx, "fixture")
+					done <- p.update(ctx, a, "fixture")
 				}
 			}()
 			select {
@@ -241,61 +311,25 @@ func TestProxyProviderReadAndUpdateCancellationReleaseRequests(t *testing.T) {
 	}
 }
 
-func TestProviderUpdateReservesMembersDuringFinalCheck(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
-	ctx := t.Context()
-	checkLock := func(phase string, wantLocked bool) {
-		t.Helper()
-		unlock, err := store.TryReadLock(ctx, a.Home)
-		if err == nil {
-			unlock()
-		} else if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
-			t.Fatal(err)
-		}
-		if (err != nil) != wantLocked {
-			t.Fatalf("application lock during %s = %v, want %v", phase, err != nil, wantLocked)
-		}
-	}
-	scope := proxyScope{"provider", "fixture"}
-	err := a.updateProvider(ctx, nil, providerUpdate{
-		discover: func(controller.Client, context.Context) error {
-			checkLock("discovery", false)
-			return nil
-		},
-		beginLocked: func() func() {
-			checkLock("reservation", true)
-			return a.beginProxyChange(scope)
-		},
-		send: func(controller.Client, context.Context) error {
-			checkLock("PUT", false)
-			if a.proxyRevisions()[scope].changes != 1 {
-				t.Fatal("member was not reserved before PUT")
-			}
-			return nil
-		},
-		runtimeFailure: proxyProviderRuntimeError,
-		changed:        errors.New("unexpected runtime change"),
-	})
-	if got := a.proxyRevisions()[scope]; err != nil || got.changes != 0 || got.version != 2 {
-		t.Fatalf("reservation not released: %+v, err=%v", got, err)
-	}
-}
-
-func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *testing.T) {
+func (p providerEndpoint) changedCore(t *testing.T) {
 	for _, phase := range []string{"read", "discovery", "update"} {
 		for _, change := range []string{"process", "reused PID", "installation", "generation", "ownership", "stop"} {
 			t.Run(phase+"/"+change, func(t *testing.T) {
-				a, svc := installedApp(t)
-				svc.active = true
+				a, svc := runningApp(t)
 				var changed atomic.Bool
 				if change == "ownership" {
 					a.Service = rulesOwnerService{Services: svc, changed: &changed}
 				} else if change == "process" || change == "reused PID" {
 					a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
-						status := service.Status{Active: true, State: "active", PID: 101, StartTimestampMonotonic: 10}
+						status := service.Status{Active: true, State: "active", PID: 101}
+						withStart := p == proxyEndpoint || change == "reused PID"
+						if withStart {
+							status.StartTimestampMonotonic = 10
+						}
 						if changed.Load() {
-							status.StartTimestampMonotonic = 20
+							if withStart {
+								status.StartTimestampMonotonic = 20
+							}
 							if change == "process" {
 								status.PID = 202
 							}
@@ -326,20 +360,20 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 					if r.Method == http.MethodPut {
 						w.WriteHeader(http.StatusNoContent)
 					} else {
-						writeProxyProviders(w, fixtureProxyProvider())
+						p.write(w, "HTTP", 0)
 					}
 				})
 				type observation struct {
-					snapshot ProxyProviderSnapshot
+					snapshot providerRead
 					err      error
 				}
 				done := make(chan observation, 1)
 				go func() {
 					if phase == "read" {
-						snapshot, err := a.ProxyProviders(t.Context())
+						snapshot, err := p.read(t.Context(), a)
 						done <- observation{snapshot, err}
 					} else {
-						done <- observation{err: a.UpdateObservedProxyProvider(t.Context(), "fixture", core.source)}
+						done <- observation{err: p.updateObserved(t.Context(), a, core.source)}
 					}
 				}()
 				select {
@@ -350,7 +384,7 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 				ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 				defer cancel()
 				pending := a.proxyRevisions()[proxyScope{"provider", "fixture"}]
-				if (pending.changes > 0) != (phase == "update") {
+				if (pending.changes > 0) != (phase == "update" && p == proxyEndpoint) {
 					t.Fatalf("unexpected member reservation during %s: %+v", phase, pending)
 				}
 				var changeErr error
@@ -419,23 +453,58 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 	}
 }
 
-func TestUpdateProxyProviderFailureKeepsControllerBodyPrivate(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+func (p providerEndpoint) privateError(t *testing.T) {
+	a, svc := runningApp(t)
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			writeProxyProviders(w, fixtureProxyProvider())
+			p.write(w, "HTTP", 0)
 			return
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = fmt.Fprint(w, "private-subscription-url-secret")
 	})
-	err := a.UpdateProxyProvider(t.Context(), "fixture")
+	err := p.update(t.Context(), a, "fixture")
 	if err == nil || !strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), "private-") || len(svc.actions) != 0 {
 		t.Fatalf("update failure accepted or exposed controller error body: %v", err)
 	}
 }
 
-func (a *App) UpdateProxyProvider(ctx context.Context, name string) error {
-	return a.updateProxyProvider(ctx, name, nil)
+func TestProviderUpdateReservesMembersDuringFinalCheck(t *testing.T) {
+	a, _ := runningApp(t)
+	ctx := t.Context()
+	checkLock := func(phase string, wantLocked bool) {
+		t.Helper()
+		unlock, err := store.TryReadLock(ctx, a.Home)
+		if err == nil {
+			unlock()
+		} else if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			t.Fatal(err)
+		}
+		if (err != nil) != wantLocked {
+			t.Fatalf("application lock during %s = %v, want %v", phase, err != nil, wantLocked)
+		}
+	}
+	scope := proxyScope{"provider", "fixture"}
+	err := a.updateProvider(ctx, nil, providerUpdate{
+		discover: func(controller.Client, context.Context) error {
+			checkLock("discovery", false)
+			return nil
+		},
+		beginLocked: func() func() {
+			checkLock("reservation", true)
+			return a.beginProxyChange(scope)
+		},
+		send: func(controller.Client, context.Context) error {
+			checkLock("PUT", false)
+			if a.proxyRevisions()[scope].changes != 1 {
+				t.Fatal("member was not reserved before PUT")
+			}
+			return nil
+		},
+		runtimeFailure: proxyProviderRuntimeError,
+		changed:        errors.New("unexpected runtime change"),
+	})
+	if got := a.proxyRevisions()[scope]; err != nil || got.changes != 0 || got.version != 2 {
+		t.Fatalf("reservation not released: %+v, err=%v", got, err)
+	}
 }

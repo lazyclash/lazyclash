@@ -175,7 +175,7 @@ func TestTooltipFocusCancelsStaleTimers(t *testing.T) {
 	m.snapshot.ConfigReady = true
 	m.focus = "profiles.update-all"
 	m.layout()
-	back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	back := shiftTab()
 	m, _ = update(m, back)
 	first := m.tooltip.pendingFocus
 	m, _ = update(m, special(tea.KeyTab))
@@ -258,7 +258,7 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 		m.focus = "profiles.update-all"
 		m.layout()
 		viewer := findTarget(t, m, "profiles.runtime")
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		m = finishFocusTooltip(t, m)
 		label := m.tr("profiles.runtime_title")
 		assertShown := func() {
@@ -284,8 +284,7 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 			m, _ = update(m, toggle)
 			assertShown()
 		}
-		m, _ = update(m, special(tea.KeyEscape))
-		m, _ = update(m, special(tea.KeyTab))
+		m, _ = update(m, special(tea.KeyEscape), special(tea.KeyTab))
 		m = finishFocusTooltip(t, m)
 		if m.tooltip.open != "profiles.update-all" {
 			t.Fatal("Tab did not replace the dismissed description with the next icon's")
@@ -305,9 +304,8 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 			t.Fatal("a tooltip intercepted the click on its icon")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		m, _ = click(m, findTarget(t, m, "profiles.url"))
-		m, _ = update(m, key("?"))
-		m, _ = update(m, key("？"))
+		m, _ = clickTarget(t, m, "profiles.url")
+		m, _ = update(m, key("?"), key("？"))
 		if m.profilesUI.URL.Value() != "?？" || m.tooltip.open != "" {
 			t.Fatal("typing question marks into the subscription address invoked help")
 		}
@@ -350,7 +348,7 @@ func TestIncrementalRuleActionTooltipsUseTheSameLabelsForAllRows(t *testing.T) {
 			backend.saved.Edits.Rules.Prepend = []string{"DOMAIN,added-before.example.invalid,DIRECT"}
 			backend.saved.Edits.Rules.Append = []string{"DOMAIN,added-after.example.invalid,DIRECT"}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+			m.loadIncremental(t, backend.snapshot.Applied, "rules")
 			hover := func(action string, index int, label string) {
 				t.Helper()
 				id := overrides.RuleActions.ID(action, index)
@@ -367,9 +365,7 @@ func TestIncrementalRuleActionTooltipsUseTheSameLabelsForAllRows(t *testing.T) {
 			hover("relocate", 0, tc.append)
 			hover("relocate", 4, tc.prepend)
 			for _, index := range []int{1, 2} {
-				var cmd tea.Cmd
-				m, cmd = click(m, findTarget(t, m, overrides.RuleActions.ID("remove", index)))
-				m = acceptCustomizationFixture(t, m, cmd)
+				m.clickCustomization(t, overrides.RuleActions.ID("remove", index))
 			}
 			for _, index := range []int{1, 2, 3} {
 				hover("restore", index, tc.restored)
@@ -402,8 +398,7 @@ func TestProxyGroupArrowTooltipAndFooterUseTheirOwnLabels(t *testing.T) {
 				if footer := rows[len(rows)-1]; !strings.Contains(footer, m.tr(tc.hintKey)) {
 					t.Fatalf("group footer lost the shortcut: %q", footer)
 				}
-				m, _ = update(m, special(tea.KeyEscape))
-				m, _ = update(m, special(tea.KeyEnter))
+				m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
 			}
 		})
 	}

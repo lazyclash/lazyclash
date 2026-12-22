@@ -69,20 +69,18 @@ func TestInstallSceneModalBackdrop(t *testing.T) {
 func TestInstallScenePauseAcrossMethodMenuAndDialog(t *testing.T) {
 	m := freshInstall(t, 133, 36)
 	m = arrivalAt(m, m.arrival.duration())
-	m, _ = update(m, key("S"))
-	m, _ = update(m, key("Z"))
+	m, _ = update(m, key("S"), key("Z"))
 	m, _ = update(m, installSceneTick(m.scene.generation))
 	frame := m.scene.cache
 	stale := installSceneTick(m.scene.generation)
 	if !m.scene.armed || m.scene.pet == 0 || m.scene.transition == 0 {
 		t.Fatal("gestures did not start")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.method"))
+	m, _ = clickTarget(t, m, "setup.method")
 	if m.inputLayer() != layerMenu || m.scene.armed || m.scene.cache != frame {
 		t.Fatal("opening the menu did not pause the current frame")
 	}
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
 	m, _ = update(m, stale)
 	if m.inputLayer() != layerWizard || m.scene.armed || m.scene.cache != frame {
 		t.Fatal("opening the dialog or receiving a late tick changed the paused frame")

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"image/color"
 	"slices"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -152,9 +155,7 @@ func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	backend := &app.App{Home: t.TempDir(), SettingsDir: t.TempDir()}
 	for _, preference := range []string{prefs.ThemeLight, prefs.ThemeAuto} {
-		if err := backend.SaveThemePreference(t.Context(), preference); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, backend.SaveThemePreference(t.Context(), preference))
 		m := New(t.Context(), backend, prefs.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}, "en")
 		m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 		m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 30})
@@ -181,7 +182,7 @@ func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 func TestLightThemeUpdatesActiveSearchCursor(t *testing.T) {
 	m, id := cursorSearchModel(t, "logs")
 	m.theme, m.colorProfile, m.noColor = prefs.ThemeAuto, colorprofile.TrueColor, false
-	m, _ = click(m, findTarget(t, m, id))
+	m, _ = clickTarget(t, m, id)
 	before := m.View().Cursor
 	m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
 	after := m.View().Cursor
@@ -211,11 +212,11 @@ func TestIncrementalDialogSurfaceMatchesInVisualAndAdvancedModes(t *testing.T) {
 				m, _ := customizationFixtureModel(t)
 				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
 				m, _ = update(m, tea.WindowSizeMsg{Width: size.width, Height: size.height})
-				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-				mode := findTarget(t, m, incrementalYAMLTab)
+				m.finishCustomization(t, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
+				mode := findTarget(t, m, overrides.YAMLTabID)
 				visual := themeViewCells(m)
 				m, _ = click(m, mode)
-				editor := findTarget(t, m, incrementalYAMLText)
+				editor := findTarget(t, m, overrides.YAMLTextID)
 				advanced := themeViewCells(m)
 				expectThemeColor(t, "visual dialog", visual.CellAt(editor.X, mode.Y).Style.Bg, palette.dialog)
 				expectThemeColor(t, "advanced dialog", advanced.CellAt(editor.X, mode.Y).Style.Bg, palette.dialog)

@@ -78,7 +78,7 @@ func TestConnectionClosePreflightFailureDoesNotOverwriteUnrelatedOperation(t *te
 	}})
 	id := publishNotice(&m, "service.start", "error", "service failed")
 	m, _ = update(m, key("x"))
-	m, cmd := click(m, findTarget(t, m, "conn.close"))
+	m, cmd := clickTarget(t, m, "conn.close")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if len(m.notification.Items) != 2 || noticeByID(t, m, id).Message != "service failed" {
 		t.Fatal("close preflight failure overwrote an unrelated operation notification")

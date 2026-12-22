@@ -166,7 +166,7 @@ func TestTruncatedNamedSuccessRemainsAvailableUntilRead(t *testing.T) {
 	if !hasAction(m.targets, details) || !item.Started.IsZero() || strings.Contains(ansi.Strip(m.screen), "London") {
 		t.Fatal("a truncated name counted as a complete selection confirmation")
 	}
-	m, _ = click(m, findTarget(t, m, details))
+	m, _ = clickTarget(t, m, details)
 	m, _ = update(m, special(tea.KeyEnd))
 	if m.notification.Panel.DetailID != id || !strings.Contains(ansi.Strip(m.screen), "London") {
 		t.Fatal("the complete selection was unavailable from the truncated toast")

@@ -114,8 +114,7 @@ func TestConnectionDetailNarrowViewportScrollsAndReflows(t *testing.T) {
 				t.Fatal("Home did not return to the destination")
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 34})
-			assertCanvas(t, m.screen, m.width, m.height)
-			assertRegions(t, m.targets, m.width, m.height)
+			assertScreen(t, m, m.width, m.height)
 			m, _ = update(m, special(tea.KeyEscape))
 			if m.connections.Detail != nil || m.focus != "connection.first" || m.scroll != scroll {
 				t.Fatal("resizing or closing the detail changed list selection or scroll")
@@ -128,8 +127,7 @@ func TestConnectionDetailOnlyOffersVisibleFreshActivation(t *testing.T) {
 	for _, tc := range []string{"resize", "ended"} {
 		t.Run(tc, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
-			m, _ = update(m, special(tea.KeyEnter))
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab))
 			if m.focus != "conn.close" || !m.targetVisible(m.focus) {
 				t.Fatal("close did not receive focus")
 			}

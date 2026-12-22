@@ -137,7 +137,7 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 					}
 				}
 				if tc.name == "running" {
-					body, _ := m.proxyFrame().Body(120)
+					body, _ := bodyText(m.proxyBlock(120))
 					for _, want := range []string{m.tr("dashboard.control.savedMode", m.tr("dashboard.mode.rule")), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.global"))} {
 						if !strings.Contains(ansi.Strip(body), want) {
 							t.Fatalf("mode mismatch omitted %q", want)
@@ -298,8 +298,7 @@ func TestNarrowRulesFiltersKeepEveryLabelAndStableHitRegions(t *testing.T) {
 									t.Fatalf("visible filter %s lost label %q: %q", filter.id, filter.label, painted)
 								}
 							}
-							assertCanvas(t, m.screen, width, 32)
-							assertRegions(t, m.targets, width, 32)
+							assertScreen(t, m, width, 32)
 						}
 					}
 				})

@@ -1,6 +1,8 @@
 package overrides
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"testing"
@@ -29,17 +31,15 @@ func (overrideStoreFixture) SaveProfileCustomization(ctx context.Context, draft 
 
 func TestOverrideSessionAdoptsOnlySuccessfulResults(t *testing.T) {
 	ctx := t.Context()
-	initial, err := NewSession(overrideStoreFixture{}).Load(ctx, "office")
-	if err != nil || initial.Draft.ProfileID != "office" || initial.CanSave(false) {
+	initial, err := Session{store: overrideStoreFixture{}}.Load(ctx, "office")
+	if err != nil || initial.Draft.ProfileID != "office" || initial.canSave(false) {
 		t.Fatalf("opening a clean subscription: %v", err)
 	}
 	const authored = "# note\nprepend: ['DOMAIN,example.invalid,DIRECT']\n"
-	candidate, err := initial.YAMLSubmission("rules", authored, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	candidate, err := initial.yamlSubmission("rules", authored, false)
+	testutil.NoError(t, err)
 	preview, err := initial.Preview(ctx, candidate)
-	if err != nil || !preview.CanSave(false) || !preview.ChangedSince(&initial) || preview.Saved != initial.Saved {
+	if err != nil || !preview.canSave(false) || !preview.changedSince(&initial) || preview.Saved != initial.Saved {
 		t.Fatalf("preview must change the draft only: %v", err)
 	}
 	if initial.Dirty || len(initial.Draft.Edits.Rules.Prepend) != 0 || initial.Draft.Documents.Rules != "" {
@@ -48,14 +48,14 @@ func TestOverrideSessionAdoptsOnlySuccessfulResults(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	failed, err := preview.Save(cancelled, preview.Draft)
-	if !errors.Is(err, context.Canceled) || !failed.Dirty || failed.ChangedSince(&preview) || failed.Draft.Token != "loaded" || failed.Saved != initial.Saved {
+	if !errors.Is(err, context.Canceled) || !failed.Dirty || failed.changedSince(&preview) || failed.Draft.Token != "loaded" || failed.Saved != initial.Saved {
 		t.Fatal("cancelled save modified the pending draft or saved baseline")
 	}
 	saved, err := preview.Save(ctx, preview.Draft)
-	if err != nil || saved.Dirty || saved.Draft.Token != "saved" || saved.Saved.YAML("rules") != authored || saved.Saved.Counts[0].Added != 1 {
+	if err != nil || saved.Dirty || saved.Draft.Token != "saved" || saved.Saved.yaml("rules") != authored || saved.Saved.Counts[0].Added != 1 {
 		t.Fatalf("save did not adopt the new token, YAML and counts together: %v", err)
 	}
-	if !preview.Dirty || preview.Saved.YAML("rules") != "" {
+	if !preview.Dirty || preview.Saved.yaml("rules") != "" {
 		t.Fatal("save changed the in-flight preview")
 	}
 }
@@ -74,13 +74,9 @@ func TestWorkspaceCountsAuthoredOperationsBeforeMatching(t *testing.T) {
 	// The authored removed count is still two, independent of three matches
 	// in the source and the unmatched removal of missing.invalid.
 	rules, err := mihomo.DecodeRuleEditorYAML([]byte(docs.Rules))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, view, err := mihomo.BuildWithReport(mihomo.BuildOptions{Base: []byte(base), Edits: mihomo.ConfigEdits{Rules: rules}, Secret: "fixture"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	matches := 0
 	for _, row := range view.RuleEditorRows {
 		if row.Removed {

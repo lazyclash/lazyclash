@@ -135,7 +135,7 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 				}
 				if fixture.name == "connections" && m.connections.Search.Value() != "example" ||
 					fixture.name == "rules" && m.rules.Search.Value() != "example" ||
-					fixture.name == "logs" && (m.logs.Filters().Query != "retained" || !m.logs.Paused()) {
+					fixture.name == "logs" && (m.logs.Filters().Query != "retained" || !m.logs.Reading().Paused) {
 					t.Fatal("directional navigation reset page-specific state")
 				}
 			})
@@ -233,7 +233,7 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 			m := fixture.setup(t)
 			directionCleanup(t, &m)
 			if fixture.name == "log search" {
-				m, _ = update(m, tea.PasteMsg{Content: "ab"})
+				m, _ = update(m, paste("ab"))
 			} else {
 				fixture.input(&m).SetValue("ab")
 				fixture.input(&m).CursorEnd()
@@ -269,7 +269,7 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 				m.openProfileMenuForCard(1)
 			case "connection confirmation":
 				m = connectionsModel(t, &fakeBackend{})
-				m, _ = click(m, findTarget(t, m, "conn.close-all"))
+				m, _ = clickTarget(t, m, "conn.close-all")
 			case "wizard choice":
 				m.openDownloads()
 				m.wizard.Focus = "method-direct"
@@ -318,7 +318,7 @@ func TestDirectionalNavigationShiftTabStillMovesToPreviousControl(t *testing.T) 
 				previous = "profiles.url"
 			}
 			m.layout()
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			if m.focus != previous || m.page != "profiles" || m.busy != busy {
 				t.Fatalf("Shift+Tab did not move to the preceding input control: %s", m.focus)
 			}

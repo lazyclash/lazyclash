@@ -49,14 +49,14 @@ type SourceForm struct {
 
 const localPathExample = "/usr/local/bin/mihomo"
 
-func (w *Model) SourceWidths(fileLabelWidth int) (int, int) {
+func (w *Model) sourceWidths(fileLabelWidth int) (int, int) {
 	if w.LocalMode {
 		return fileLabelWidth + 3, ansi.StringWidth(localPathExample) + 7
 	}
 	return 21, 19
 }
 
-func (f SourceForm) Render(action layout.Block) layout.Block {
+func (f SourceForm) render(action layout.Block) layout.Block {
 	w := f.Model
 	source := w.SourceSelector(f.Locale, f.Controls.Icons)
 	if source.Value == "stable" && f.Checking {
@@ -68,7 +68,7 @@ func (f SourceForm) Render(action layout.Block) layout.Block {
 	if len(action.Lines) > 0 {
 		space -= ansi.StringWidth(action.Lines[0]) + gap
 	}
-	minSource, minRoute := w.SourceWidths(f.FileLabelWidth)
+	minSource, minRoute := w.sourceWidths(f.FileLabelWidth)
 	wrapAction := f.Compact && space < minSource+minRoute && f.Width-gap >= minSource+minRoute
 	if wrapAction {
 		space = f.Width - gap

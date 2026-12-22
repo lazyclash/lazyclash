@@ -76,7 +76,7 @@ func TestLogsPauseRequiresCurrentStreamAndStoppingKeepsLiveCacheReadable(t *test
 	status("ready", "active", true)
 	canPause(false)
 	logKey(m, key("f"))
-	if m.logs.Paused() {
+	if m.logs.Reading().Paused {
 		t.Fatal("shortcut paused the display before the log handshake")
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, Connected: true})
@@ -86,11 +86,11 @@ func TestLogsPauseRequiresCurrentStreamAndStoppingKeepsLiveCacheReadable(t *test
 	m.acceptRuntimeEvent(logSessionEvent("collected while display paused"))
 	status("stopped", "inactive", false)
 	canPause(false)
-	if !strings.Contains(ansi.Strip(m.screen), "collected while display paused") || m.logs.Paused() || m.logs.Reading().Unread != 0 {
+	if !strings.Contains(ansi.Strip(m.screen), "collected while display paused") || m.logs.Reading().Paused || m.logs.Reading().Unread != 0 {
 		t.Fatal("stopping hid the latest retained records behind a paused snapshot")
 	}
 	logKey(m, special(tea.KeySpace))
-	if m.logs.Paused() || !m.pageHeader().enabled("logs.clear") || retryLogs(m) != nil {
+	if m.logs.Reading().Paused || !m.pageHeader().enabled("logs.clear") || retryLogs(m) != nil {
 		t.Fatal("stopped stream exposed a live action or disabled clearing the cache")
 	}
 	setLogQuery(m, "missing")
@@ -129,7 +129,7 @@ func TestPausedLogsCanResumeRetainedEventsDuringDisconnection(t *testing.T) {
 	if !strings.Contains(headerText(*m), m.tr("header.paused")) || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.reconnecting")) {
 		t.Fatal("a reconnect must keep both the pause and stream states visible")
 	}
-	if !m.logs.Paused() || strings.Contains(ansi.Strip(m.screen), "arrived in background") ||
+	if !m.logs.Reading().Paused || strings.Contains(ansi.Strip(m.screen), "arrived in background") ||
 		!hasAction(m.targets, "logs.follow") || !hasAction(m.focusTargets(), "logs.follow") ||
 		!strings.Contains(m.logs.Hints(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()).String(), m.tr("navigation.logs.resume")) {
 		t.Fatal("interrupted stream lost its frozen view or local Resume action")
@@ -137,7 +137,7 @@ func TestPausedLogsCanResumeRetainedEventsDuringDisconnection(t *testing.T) {
 	generation, ctx := m.runtime.generation, m.runtime.ctx
 	_, cmd := logKey(m, key("f"))
 	m.layout()
-	if cmd != nil || m.logs.Paused() || m.logs.FrozenCount() != 0 || m.runtime.generation != generation || ctx.Err() != nil ||
+	if cmd != nil || m.logs.Reading().Paused || m.logs.Reading().Frozen != 0 || m.runtime.generation != generation || ctx.Err() != nil ||
 		!strings.Contains(ansi.Strip(m.screen), "arrived in background") || hasAction(m.targets, "logs.follow") ||
 		strings.Contains(m.logs.Hints(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()).String(), m.tr("navigation.logs.pause")) {
 		t.Fatal("resuming offline failed to reveal current records or advertised another pause")
@@ -294,11 +294,11 @@ func TestLogsSessionKeepsCollectingAcrossNavigationOverlaysAndOrdinaryJobs(t *te
 		message := fmt.Sprintf("off-page event %d", index)
 		input <- logSessionEvent(message)
 		reader = m.acceptRuntime(readLogSessionMessage(t, reader))
-		if m.logs.Entries()[m.logs.RetainedCount()-1].Message != message {
+		if m.logs.Entries()[m.logs.Reading().Retained-1].Message != message {
 			t.Fatalf("%s discarded a live event outside the Logs page", stage.name)
 		}
 	}
-	if m.page != "profiles" || m.logs.RetainedCount() != len(stages) {
+	if m.page != "profiles" || m.logs.Reading().Retained != len(stages) {
 		t.Fatal("background capture navigated the page or failed to keep the session cache")
 	}
 	m.stopRuntime()
@@ -321,13 +321,13 @@ func TestLogsSessionPauseFreezesIndependentHistoryWhileLiveCacheRemainsBounded(t
 	if got := logReadingView(*m); got != frozen {
 		t.Fatal("live-cache eviction overwrote the paused display snapshot")
 	}
-	if m.logs.RetainedCount() != logs.RetainedLimit || m.logs.FrozenCount() != logs.RetainedLimit || m.logs.Entries()[0].Message != "after-050" || m.logs.Displayed()[0].Message != "before-000" {
+	if m.logs.Reading().Retained != logs.RetainedLimit || m.logs.Reading().Frozen != logs.RetainedLimit || m.logs.Entries()[0].Message != "after-050" || m.logs.Displayed()[0].Message != "before-000" {
 		t.Fatal("pause retained unbounded storage or shared the mutable live-cache slice")
 	}
 	if !m.runtime.active || ctx.Err() != nil || m.runtime.ctx != ctx || m.runtime.generation != generation || m.logs.Reading().Unread != logs.RetainedLimit {
 		t.Fatal("pausing display interrupted collection or lost its bounded new-event count")
 	}
-	if cmd := m.logsActivate("logs.latest"); cmd != nil || m.logs.Paused() || m.logs.FrozenCount() != 0 || m.logs.Reading().Browsing || m.logs.Reading().Unread != 0 || m.runtime.generation != generation {
+	if cmd := m.logsActivate("logs.latest"); cmd != nil || m.logs.Reading().Paused || m.logs.Reading().Frozen != 0 || m.logs.Reading().Browsing || m.logs.Reading().Unread != 0 || m.runtime.generation != generation {
 		t.Fatal("resuming display replaced the stream or retained the frozen reading state")
 	}
 	if got := logReadingView(*m); !strings.Contains(got, "after-249") || strings.Contains(got, "before-") {
@@ -358,7 +358,7 @@ func TestLogsSessionSourceFailureAndRecoveryLeaveTheSharedGenerationIntact(t *te
 	if strings.TrimSpace(lines[len(lines)-1]) != m.tr("logs.recovered") || strings.Count(ansi.Strip(body), m.tr("logs.recovered")) != 1 {
 		t.Fatalf("expected one recovery notice in the footer:\n%s", body)
 	}
-	if m.logs.RetainedCount() != 1 || m.logs.Entries()[0].Message != "restored event" {
+	if m.logs.Reading().Retained != 1 || m.logs.Entries()[0].Message != "restored event" {
 		t.Fatal("source recovery inserted synthetic records or lost the resumed real event")
 	}
 }
@@ -374,7 +374,7 @@ func TestLogsQuietHandshakeRecoversWithoutInventingAnEvent(t *testing.T) {
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("fixture stream disconnected")})
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Connected: true})
-	if m.logs.Feed().Error != nil || m.logs.Feed().Reconnecting || !m.runtime.active || m.logs.RetainedCount() != 0 || m.runtime.generation != generation {
+	if m.logs.Feed().Error != nil || m.logs.Feed().Reconnecting || !m.runtime.active || m.logs.Reading().Retained != 0 || m.runtime.generation != generation {
 		t.Fatal("quiet successful handshake waited for a log event, invented one, or replaced the session")
 	}
 	if state := m.logs.EmptyState(m.logViewport()); state.Title != m.tr("logs.waiting") || state.Detail != "" {
@@ -419,7 +419,7 @@ func TestLogsOnlyCurrentRecoveryNoticeExpires(t *testing.T) {
 		t.Fatalf("older timer cleared the current recovery notice: %q", status)
 	}
 	*m, _ = update(*m, logs.RecoveryExpired{Until: second})
-	if status, _ := m.logs.Status(m.logViewport()); status != m.tr("logs.capturing") || m.logs.RetainedCount() != 2 {
+	if status, _ := m.logs.Status(m.logViewport()); status != m.tr("logs.capturing") || m.logs.Reading().Retained != 2 {
 		t.Fatalf("expiry must restore live status and preserve real events: %q", status)
 	}
 }
@@ -449,11 +449,11 @@ func TestLogsSessionManualReconnectRejectsAllOldMessagesAndPreservesPausedView(t
 		logSessionEvent("stale old event"),
 		{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("stale old failure")},
 	} {
-		if m.acceptRuntime(runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{event}}) != nil || m.runtime.generation != newGeneration || m.logs.RetainedCount() != 1 {
+		if m.acceptRuntime(runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{event}}) != nil || m.runtime.generation != newGeneration || m.logs.Reading().Retained != 1 {
 			t.Fatal("an old source event or failure changed the replacement session")
 		}
 	}
-	if got := logReadingView(*m); !m.logs.Paused() || got != frozen {
+	if got := logReadingView(*m); !m.logs.Reading().Paused || got != frozen {
 		t.Fatal("manual reconnect discarded the paused reading snapshot")
 	}
 }

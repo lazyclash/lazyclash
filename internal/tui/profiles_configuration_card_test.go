@@ -34,7 +34,7 @@ func TestProfilesWithSavedSubscriptionsReachGlobalOverrideFromCardMenu(t *testin
 					t.Fatalf("configuration entries displaced runtime or batch header actions: %v", header.actions)
 				}
 				grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions()))
-				if !slices.Equal(grid.Names, b.snapshot.Profiles) || len(grid.Cards()) != 1 {
+				if !slices.Equal(grid.Names, b.snapshot.Profiles) || len(grid.VisibleCards(0, grid.Total)) != 1 {
 					t.Fatalf("unexpected saved cards: %v", grid.Names)
 				}
 				if hasAction(grid.Intro.Targets, global) ||
@@ -47,16 +47,14 @@ func TestProfilesWithSavedSubscriptionsReachGlobalOverrideFromCardMenu(t *testin
 				}
 				m.focus = "profiles.create"
 				m, _ = update(m, special(tea.KeyDown))
-				if m.focus != "profile.0" {
-					t.Fatalf("Down from toolbar landed on %s", m.focus)
-				}
+				assertFocus(t, m, "profile.0")
 				m = openGlobalOverrideThroughProfileForTest(t, m)
 				if m.form != customizationForm || m.profileDialogs.customization.Page.Name != globalOverridePage ||
 					m.snapshot.Applied != "default" || b.overrideWrites != 0 {
 					t.Fatal("opening global management from a saved card applied a subscription or modified the global override")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
-				if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != overrides.RowID(workspaceGlobalItem) {
+				if c := m.profileDialogs.customization; c.Page.Name != "hub" || c.Page.Focus != overrides.RowID(overrides.GlobalItem) {
 					t.Fatalf("closing global management did not restore its workspace link: %q / %q", c.Page.Name, c.Page.Focus)
 				}
 				m, _ = update(m, special(tea.KeyEscape))
@@ -70,11 +68,10 @@ func TestProfilesWithSavedSubscriptionsReachGlobalOverrideFromCardMenu(t *testin
 
 func openGlobalOverrideThroughProfileForTest(t *testing.T, m Model) Model {
 	t.Helper()
-	m = profileMenuRightClick(t, m, "profile.0")
-	m, cmd := chooseProfileMenuItem(t, m, "customize")
-	m = acceptCustomizationFixture(t, m, cmd)
-	m, cmd = click(m, findTarget(t, m, overrides.RowID(workspaceGlobalItem)))
-	return acceptCustomizationFixture(t, m, cmd)
+	m.openCustomizationMenu(t)
+	m, cmd := click(m, findTarget(t, m, overrides.RowID(overrides.GlobalItem)))
+	m.finishCustomization(t, cmd)
+	return m
 }
 
 func TestProfilesEmptyLibraryOffersCompactGlobalOverrideBeforeAndAfterCoreInstall(t *testing.T) {
@@ -94,7 +91,7 @@ func TestProfilesEmptyLibraryOffersCompactGlobalOverrideBeforeAndAfterCoreInstal
 				target := findTarget(t, m, global)
 				label, scope := m.tr("customization.global_menu"), m.tr("customization.scope.global_description")
 				grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions()))
-				if len(grid.Cards()) != 0 || target.W != 3+ansi.StringWidth(label) || target.H != 1 ||
+				if len(grid.VisibleCards(0, grid.Total)) != 0 || target.W != 3+ansi.StringWidth(label) || target.H != 1 ||
 					target.Tooltip.MessageKey != "customization.scope.global_description" || hasAction(grid.Intro.Targets, global) {
 					t.Fatalf("empty library did not offer one label-sized link: %+v", target)
 				}
@@ -112,9 +109,7 @@ func TestProfilesEmptyLibraryOffersCompactGlobalOverrideBeforeAndAfterCoreInstal
 						t.Fatalf("Up from Install landed on %q", m.focus)
 					}
 					m, _ = update(m, special(tea.KeyDown))
-					if m.focus != "profiles.install" {
-						t.Fatalf("Down from the link landed on %q", m.focus)
-					}
+					assertFocus(t, m, "profiles.install")
 				}
 				m, _ = update(m, tea.MouseMotionMsg{X: target.X + 2, Y: target.Y})
 				if m.tooltip.open != "" || m.tooltip.pointer.ID != global {
@@ -128,8 +123,7 @@ func TestProfilesEmptyLibraryOffersCompactGlobalOverrideBeforeAndAfterCoreInstal
 				if m.menu.IsOpen() || m.profilesUI.Drag.Active() {
 					t.Fatal("right-clicking the link acted on a subscription")
 				}
-				m, cmd := click(m, findTarget(t, m, global))
-				m = acceptCustomizationFixture(t, m, cmd)
+				m.clickCustomization(t, global)
 				if m.profileDialogs.customization.Page.Name != globalOverridePage || b.lastReadID != "" {
 					t.Fatal("global management required a subscription")
 				}
@@ -207,10 +201,10 @@ func TestProfilesWithoutASubscriptionCanStillViewTheRunningConfiguration(t *test
 	m.adoptSnapshot(backend.snapshot)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	findTarget(t, m, profileGlobalOverrideAction)
-	if grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())); len(grid.Cards()) != 0 || len(grid.Names) != 0 {
+	if grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())); len(grid.VisibleCards(0, grid.Total)) != 0 || len(grid.Names) != 0 {
 		t.Fatal("the built-in configuration must not appear as a saved subscription")
 	}
-	m, cmd := click(m, findTarget(t, m, "profiles.runtime"))
+	m, cmd := clickTarget(t, m, "profiles.runtime")
 	m, _ = update(m, profileJobMessage(t, cmd))
 	if m.form != "runtime-config" || m.snapshot.Applied != "default" || backend.lastReadID != "" || !strings.Contains(ansi.Strip(m.View().Content), "MATCH,DIRECT") {
 		t.Fatal("the default runtime configuration did not open independently of a subscription editor")

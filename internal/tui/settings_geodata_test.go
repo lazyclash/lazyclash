@@ -79,7 +79,7 @@ func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) 
 		m := ready(b)
 		m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Resources, settings.GeoID, 150, 46
 		m.layout()
-		m, run := click(m, findTarget(t, m, settings.GeoID))
+		m, run := clickTarget(t, m, settings.GeoID)
 		if !m.busy || run == nil {
 			t.Fatal("resource page did not start an action")
 		}
