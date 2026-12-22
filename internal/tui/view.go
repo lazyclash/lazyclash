@@ -155,16 +155,18 @@ func (m *Model) renderFrame(repairFocus bool) {
 	modal := o.Dim
 	o.OverlayOwnsKeys = modal || p.Open || m.menu.IsOpen() || m.connections.Detail != nil
 	o.Header = m.pageHeader()
-	// The overview uses foreground and background colors as pixels. Render
-	// its complete layer before dimming, including the install card and chart.
-	if modal && !m.lowColor() && (o.Page == "overview" || o.firstStartRows > 0) {
+	// Installation and the first subscription handoff have their own scenery.
+	setup := o.InlineInstall || o.firstStartRows > 0 || o.Page == "overview" && overviewSetupVisible(o) ||
+		o.Page == "profiles" && m.scene.firstImport && !o.Snapshot.HasRun
+	if o.EffectiveTheme == prefs.ThemeGTAVI && m.colorProfile == colorprofile.TrueColor && !m.noColor && !setup {
+		o.skyline = &m.skyline
+	}
+	// Draw the full pixel layer before dimming so half-blocks retain
+	// their foreground and background colours behind a modal.
+	if modal && !m.lowColor() && (o.skyline != nil || o.Page == "overview" || o.firstStartRows > 0) {
 		o.Dim = false
 	}
 	g := m.populatePageBody(&o)
-	if o.Page == "overview" && o.EffectiveTheme == prefs.ThemeGTAVI && m.colorProfile == colorprofile.TrueColor &&
-		!m.noColor && !o.InlineInstall && o.firstStartRows == 0 && !overviewSetupVisible(o) {
-		o.skyline = &m.skyline
-	}
 	// A short setup card can make room for diagnostics by dropping the
 	// landscape. Derive shortcuts from this frame's visible controls.
 	if !modal && !o.HideKeyHints {

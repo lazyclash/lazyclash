@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/about"
@@ -90,7 +91,7 @@ type Model struct {
 	form, name       string
 	inputFocus       string // The dialog owns focus while its page keeps the opener.
 	overview         overview.Model
-	skyline          overview.Skyline
+	skyline          frame.Skyline
 	websiteMenu      prefs.Website
 	websiteEditor    websiteEditorState
 	websiteList      *websiteListState

@@ -122,6 +122,72 @@ func TestGTAVIOverviewSkyline(t *testing.T) {
 	}
 }
 
+func TestGTAVISkylineKeepsListAndFormControls(t *testing.T) {
+	for _, page := range []string{"proxies", "settings", "profiles", "connections", "rules", "logs"} {
+		t.Run(page, func(t *testing.T) {
+			const w, h = 177, 43
+			var m Model
+			switch page {
+			case "proxies":
+				m, _ = proxiesModel(t, w, h)
+				m.hover = "node.0.2"
+			case "settings":
+				m = ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+				m.navigate(page)
+				m.hover = "settings.advanced"
+			case "profiles":
+				m = profileNavigationModel(w, h)
+			case "connections":
+				m = connectionsModel(t, &fakeBackend{})
+			case "rules":
+				m = rulesMouseModel(t, 60, w, h)
+			case "logs":
+				m = redesignedLogsModel(w, h, 60)
+				defer m.stopRuntime()
+			}
+			m.width, m.height, m.noColor = w, h, false
+			m.applyThemePreference(prefs.ThemeGTAVI)
+			m.colorProfile = colorprofile.ANSI256
+			m.layout()
+			plain, targets := ansi.Strip(m.screen), slices.Clone(m.targets)
+			m.colorProfile = colorprofile.TrueColor
+			m.layout()
+			painted := ansi.Strip(m.screen)
+			if !slices.Equal(targets, m.targets) {
+				t.Fatal("skyline moved controls")
+			}
+			screen := themeViewCells(m)
+			if page == "connections" || page == "rules" || page == "logs" {
+				if painted != plain {
+					t.Fatal("background added characters to a table or log")
+				}
+				// Sample the same column in the empty gutter beside the rows.
+				x := m.viewport().X - 1
+				if screen.CellAt(x, 1).Style.Bg == screen.CellAt(x, h-8).Style.Bg {
+					t.Fatal("missing vertical gradient")
+				}
+				return
+			}
+			text := func(s string) string { return strings.ReplaceAll(s, "▀", " ") }
+			if strings.Count(painted, "▀") <= strings.Count(plain, "▀") || text(painted) != text(plain) {
+				t.Fatal("missing skyline or changed labels")
+			}
+			if page == "profiles" {
+				return
+			}
+			hit := findTarget(t, m, m.hover)
+			hover := screen.CellAt(hit.X+2, hit.Y+hit.H/2).Style.Bg
+			if page == "settings" {
+				expectThemeColor(t, "hovered row", hover, "#100b20")
+			} else {
+				expectThemeColor(t, "hovered proxy", hover, "#422b50")
+				node := findTarget(t, m, "node.0.0")
+				expectThemeColor(t, "selected proxy", screen.CellAt(node.X+2, node.Y+node.H/2).Style.Bg, "#5a2351")
+			}
+		})
+	}
+}
+
 func TestGTAVISunsetKeepsRatesAndStatusInPlace(t *testing.T) {
 	for _, tc := range []struct {
 		height                      int

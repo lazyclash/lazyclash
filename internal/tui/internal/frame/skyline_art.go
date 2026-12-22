@@ -1,4 +1,4 @@
-package overview
+package frame
 
 import (
 	"image/color"
@@ -25,9 +25,18 @@ func (c duskRGB) mix(other duskRGB, amount float64) duskRGB {
 	return c
 }
 
-// A single continuous panorama across the overview cards. The drawing has
+type skyDetail uint8
+
+const (
+	gradientOnly skyDetail = iota
+	starsOnly
+	cityLights
+	insetTowers
+)
+
+// A single continuous panorama across the page. The drawing has
 // its own pixel grid, independent of the terminal, labels and card layout.
-func drawSkyline() *[2 * skyRows][skyCols]duskRGB {
+func drawSkyline(detail skyDetail) *[2 * skyRows][skyCols]duskRGB {
 	const h = 2 * skyRows
 	art := new([h][skyCols]duskRGB)
 	box := func(x, y, w, height int, ink duskRGB) {
@@ -36,6 +45,14 @@ func drawSkyline() *[2 * skyRows][skyCols]duskRGB {
 				art[row][col] = ink
 			}
 		}
+	}
+	if detail == gradientOnly {
+		// The log tail changes frequently. Keep each scanline uniform.
+		for y := range art {
+			ink := duskRGB{12, 9, 26}.mix(duskRGB{52, 20, 90}, float64(y)/(h-1))
+			box(0, y, skyCols, 1, ink)
+		}
+		return art
 	}
 	// Keep the windows and star field fixed across sessions and resizes.
 	seed := uint32(1049)
@@ -83,6 +100,9 @@ func drawSkyline() *[2 * skyRows][skyCols]duskRGB {
 		box(x, y-1, 1, 3, sky.add(glint, .23))
 		art[y][x] = sky.add(glint, .82)
 	}
+	if detail == starsOnly {
+		return art
+	}
 	for _, cloud := range [...][3]int{
 		{0, 39, 21}, {11, 38, 6}, {5, 41, 24}, {54, 42, 14}, {57, 41, 8},
 		{89, 39, 10}, {88, 41, 22}, {95, 40, 7}, {129, 36, 24}, {137, 35, 9},
@@ -117,14 +137,19 @@ func drawSkyline() *[2 * skyRows][skyCols]duskRGB {
 		antenna
 	)
 	pink, blue, violet := duskRGB{109, 47, 91}, duskRGB{47, 75, 105}, duskRGB{92, 54, 109}
+	// Leave the right-hand column of actions clear of the tallest spire.
+	hotelX, towerX := 97, 136
+	if detail == insetTowers {
+		hotelX, towerX = 136, 96
+	}
 	for _, tower := range [...]struct {
 		x, w, height, style int
 		light               duskRGB
 	}{
 		{-1, 7, 14, flat, violet}, {7, 6, 11, hotel, pink}, {13, 5, 8, flat, blue}, {25, 6, 9, flat, violet},
 		{27, 9, 18, stepped, blue}, {37, 8, 15, hotel, pink}, {48, 4, 10, flat, violet}, {61, 6, 9, flat, violet},
-		{69, 7, 10, antenna, blue}, {81, 5, 9, flat, violet}, {89, 6, 11, flat, blue}, {97, 8, 14, hotel, pink},
-		{105, 4, 11, flat, blue}, {117, 9, 8, flat, violet}, {128, 7, 15, antenna, pink}, {136, 9, 22, stepped, blue},
+		{69, 7, 10, antenna, blue}, {81, 5, 9, flat, violet}, {89, 6, 11, flat, blue}, {hotelX, 8, 14, hotel, pink},
+		{105, 4, 11, flat, blue}, {117, 9, 8, flat, violet}, {128, 7, 15, antenna, pink}, {towerX, 9, 22, stepped, blue},
 		{146, 6, 14, hotel, violet}, {152, 5, 10, flat, blue},
 	} {
 		x, w, y := tower.x, tower.w, h-tower.height

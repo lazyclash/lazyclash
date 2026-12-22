@@ -84,7 +84,7 @@ type dashboardOptions struct {
 	TrafficHistory                  []traffic.Point
 	TrafficNow                      time.Time
 	overview                        overview.Model
-	skyline                         *overview.Skyline
+	skyline                         *frame.Skyline
 	probeSpinnerFrame               string
 	Body                            frame.Body
 	BodyTopRows                     int
@@ -273,7 +273,7 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 	}
 	o.tooltips.offscreen = o.Body.Paint(g, scroll, focus, put, add)
 	if o.skyline != nil {
-		o.skyline.Paint(rows, g, cache.overview.Cards, scroll)
+		o.skyline.Paint(rows[:dashboardContentBottom(o)], g, o.Page, cache.overview.Cards, scroll)
 	}
 	if total > g.Height && g.Height > 0 {
 		targets = drawContentScroll(&o, g, total, targets, put)
