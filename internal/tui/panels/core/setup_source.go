@@ -17,52 +17,58 @@ import (
 
 func (d *builder) installOptions(title string) {
 	w := d.Model
-	state, color := d.Status, d.StatusColor
-	preparing := d.Preparing != ""
-	if preparing && d.Floating() {
-		state, color = d.Preparing, theme.Muted
-	}
 	heading := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.PageTitleForeground, theme.Panel, d.Controls.Dim)
-	status := theme.Render(state, color, theme.Panel, d.Controls.Dim)
-	d.Lines = append(d.Lines, layout.Pair(heading, status, d.width))
+	status := theme.Render(d.Status, d.StatusColor, theme.Panel, d.Controls.Dim)
 	if reason := d.Issue; reason != "" {
+		d.Lines = append(d.Lines, layout.Pair(heading, status, d.width))
 		d.Blank()
 		d.line(reason, theme.Warning)
 		return
 	}
-	osName := runtime.GOOS
-	if osName == "linux" {
-		osName = "Linux"
+	d.installIntro(heading, status)
+	if !d.tight && d.wideRows == 0 {
+		platform := platformName() + " · " + corestatus.ManagerLabel(d.Locale, d.Snapshot.Capabilities)
+		if d.Guided && ansi.StringWidth(platform) > d.width {
+			platform = strings.Replace(platform, " / ", "/", 1)
+		}
+		// Reuse the platform row during preflight to keep the action in place.
+		if d.Guided && d.Preparing != "" {
+			platform = d.Preparing
+		}
+		if d.Guided && ansi.StringWidth(platform) <= d.width {
+			d.Blank()
+		}
+		d.line(platform, theme.Muted)
+		if d.roomy || !d.Guided && d.width >= 42 {
+			d.Blank()
+		}
+		d.line(strings.Repeat("─", d.width), theme.Divider)
 	}
-	platform := osName + " / " + release.RecommendedVariant() + " · " + corestatus.ManagerLabel(d.Locale, d.Snapshot.Capabilities)
-	if d.Illustrated && ansi.StringWidth(platform) > d.width {
-		platform = strings.Replace(platform, " / ", "/", 1)
-	}
-	if purpose := d.Locale.T("dashboard.setup.purpose"); d.Illustrated && ansi.StringWidth(platform+purpose)+3 <= d.width {
-		platform = layout.Pair(platform, purpose, d.width)
-	}
-	d.line(platform, theme.Muted)
-	if d.roomy || !d.Illustrated {
-		d.Blank()
-	}
-	d.line(strings.Repeat("─", d.width), theme.Divider)
 	if err := d.Snapshot.ReleaseDownloadDiagnostic; err != nil {
 		d.line(layout.Clean(d.Locale.Error(err)), theme.Warning)
 		d.Blank()
 	}
-	d.installFields()
-	if !w.LocalMode && !w.Specific {
-		failed := w.FailedKind == "install-check" && w.Problem != ""
+	stable := !w.LocalMode && !w.Specific
+	failed := stable && w.FailedKind == "install-check" && w.Problem != ""
+	d.installFields(failed)
+	if stable {
 		if failed {
+			actions := []modal.Action{
+				{ID: "change-route", Label: d.Locale.T("dashboard.setup.changeRoute")},
+				{ID: "choose-file", Label: d.Locale.T("dashboard.setup.chooseFile")},
+				{ID: "resolve", Label: d.Locale.T("wizard.retry")},
+			}
+			if d.wideRows != 0 {
+				d.Blank()
+				d.line(d.Locale.T("dashboard.setup.versionCheckFailed"), theme.Warning)
+				d.wideFooter(d.buttonGroup(actions, true))
+				return
+			}
 			notice := builder{SetupView: d.SetupView, width: d.width - 1}
 			// Start the message at the first button face, after its focus gutter.
 			notice.line(" "+d.Locale.T("dashboard.setup.versionCheckFailed"), theme.Warning)
 			notice.Blank()
-			notice.buttons(
-				modal.Action{ID: "change-route", Label: d.Locale.T("dashboard.setup.changeRoute")},
-				modal.Action{ID: "choose-file", Label: d.Locale.T("dashboard.setup.chooseFile")},
-				modal.Action{ID: "resolve", Label: d.Locale.T("wizard.retry")},
-			)
+			notice.buttons(actions...)
 			marker := layout.Block{Lines: make([]string, len(notice.Lines))}
 			for i := range marker.Lines {
 				marker.Lines[i] = theme.Render("▌", theme.Warning, theme.Panel, false)
@@ -73,7 +79,7 @@ func (d *builder) installOptions(title string) {
 			d.control("resolve", d.Locale.T("wizard.version.check_again"))
 		}
 	}
-	if preparing && !d.Floating() {
+	if d.Preparing != "" && !d.Guided {
 		d.line(d.Preparing, theme.Muted)
 	}
 	if w.Problem != "" && w.FailedKind != "install-check" {
@@ -90,18 +96,61 @@ func (d *builder) installOptions(title string) {
 		d.Blank()
 		d.line(d.Locale.T("dashboard.setup.installCancelled"), theme.Muted)
 	}
+	if d.wideRows != 0 {
+		if d.Preparing != "" {
+			d.Blank()
+			d.line(d.Preparing, theme.Accent)
+		}
+		d.wideFooter(d.buttonGroup([]modal.Action{d.installButton()}, true))
+	}
 }
 
-func (d *builder) installFields() {
+func platformName() string {
+	osName := runtime.GOOS
+	if osName == "linux" {
+		osName = "Linux"
+	}
+	return osName + " / " + release.RecommendedVariant()
+}
 
+func (d *builder) installIntro(heading, status string) {
+	if ansi.StringWidth(heading+status) < d.width {
+		d.Lines = append(d.Lines, layout.Pair(heading, status, d.width))
+	} else {
+		d.Lines = append(d.Lines, heading, status)
+	}
+	if d.roomy || d.wideRows != 0 {
+		d.Blank()
+	}
+	d.line(d.Locale.T("dashboard.setup.purpose"), theme.Muted)
+	d.line(d.Locale.T("dashboard.setup.manualStart"), theme.Foreground)
+	if d.wideRows != 0 {
+		d.Blank()
+		d.line(strings.Repeat("─", d.width), theme.Divider)
+		d.Blank()
+	}
+}
+
+func (d *builder) installButton() modal.Action {
 	label := d.Locale.T("wizard.download_install")
 	if d.Model.LocalMode {
 		label = d.Locale.T("dashboard.setup.installLocal")
 	}
+	return modal.Action{ID: "install", Label: label}
+}
+
+func (d *builder) installFields(failed bool) {
 	action := builder{SetupView: d.SetupView, width: d.width}
-	action.buttons(modal.Action{ID: "install", Label: label})
+	// A failed lookup gives its footer to the recovery actions.
+	if d.wideRows == 0 || failed {
+		action.buttons(d.installButton())
+	}
 	form := d.Form
 	form.Width = d.width
-	form.Controls.Dim, form.Compact = d.Controls.Dim, d.Illustrated
+	form.Controls.Dim, form.Compact = d.Controls.Dim, d.Guided
 	d.Append(form.render(action.Block))
+	if d.wideRows != 0 && !d.Model.Specific && !d.Model.LocalMode && d.Model.Problem == "" && d.Preparing == "" && !d.Model.InstallCancelled {
+		d.Blank()
+		d.line(d.Locale.T("dashboard.setup.sourceHelp"), theme.Muted)
+	}
 }

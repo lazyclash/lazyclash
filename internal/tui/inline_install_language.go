@@ -28,7 +28,7 @@ func (m *Model) switchInstallLanguage() tea.Cmd {
 }
 
 // Keep the form's wrap points and pointer targets stable when switching
-// languages. A row gained or lost here also resizes the landscape above it.
+// languages, including the first frame while the version is unknown.
 func (m *Model) installLabelWidth(id string) int {
 	width := ansi.StringWidth(m.tr(id))
 	if m.installLanguageAvailable() {

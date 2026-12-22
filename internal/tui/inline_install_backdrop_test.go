@@ -1,26 +1,26 @@
 package tui
 
 import (
-	"image/color"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 func TestInstallSceneModalBackdrop(t *testing.T) {
-	const w, h = 133, 36
+	const w, h = 160, 45
 	for _, mode := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(mode+"/"+profile.String(), func(t *testing.T) {
 				m := freshInstall(t, w, h)
 				m.theme, m.colorProfile = mode, profile
-				m = arrivalAt(m, m.arrival.duration())
 				m.layout()
 				button := findTarget(t, m, "setup.install")
+				bx, by := installTextPosition(t, ansi.Strip(m.screen), logo)
 				before := uv.NewScreenBuffer(w, h)
 				uv.NewStyledString(m.View().Content).Draw(before, before.Bounds())
 
@@ -31,27 +31,22 @@ func TestInstallSceneModalBackdrop(t *testing.T) {
 				}
 				covered := uv.NewScreenBuffer(w, h)
 				uv.NewStyledString(m.View().Content).Draw(covered, covered.Bounds())
-				// The unobstructed sky must retain its two-color pixels and
-				// gradients. Stripping ANSI leaves a single pair of colors.
-				colors := make(map[color.Color]bool)
+				// The text wordmark remains visible beside the dialog.
 				changed := false
-				for y := range 6 {
-					for x := range w {
-						a, b := before.CellAt(x, y), covered.CellAt(x, y)
-						if a.Content != b.Content {
-							t.Fatalf("sky moved at (%d, %d)", x, y)
-						}
-						changed = changed || !a.Style.Equal(&b.Style)
-						colors[b.Style.Fg], colors[b.Style.Bg] = true, true
+				for x := bx; x < bx+len(logo); x++ {
+					a, b := before.CellAt(x, by), covered.CellAt(x, by)
+					if a.Content != b.Content {
+						t.Fatalf("wordmark moved at (%d, %d)", x, by)
 					}
+					changed = changed || !a.Style.Equal(&b.Style)
 				}
-				if !changed || len(colors) <= 2 {
-					t.Fatalf("sky was not shaded in color (changed=%v, colors=%d)", changed, len(colors))
+				if !changed {
+					t.Fatal("the text header was not shaded")
 				}
 
 				// Both actions use the same primary fill. Only the one
 				// underneath the dialog should change.
-				x := button.X + button.W/2
+				x := button.X + button.W - 2
 				primary := before.CellAt(x, button.Y).Style.Bg
 				fill := covered.CellAt(x, button.Y).Style.Bg
 				if fill == primary || fill == covered.CellAt(0, button.Y).Style.Bg {
@@ -66,46 +61,41 @@ func TestInstallSceneModalBackdrop(t *testing.T) {
 	}
 }
 
-func TestInstallScenePauseAcrossMethodMenuAndDialog(t *testing.T) {
+func TestInstallFormRemainsStaticAcrossMenuAndDialog(t *testing.T) {
 	m := freshInstall(t, 133, 36)
-	m = arrivalAt(m, m.arrival.duration())
-	m, _ = update(m, key("S"), key("Z"))
-	m, _ = update(m, installSceneTick(m.scene.generation))
-	frame := m.scene.cache
-	stale := installSceneTick(m.scene.generation)
-	if !m.scene.armed || m.scene.pet == 0 || m.scene.transition == 0 {
-		t.Fatal("gestures did not start")
+	method := findTarget(t, m, "setup.method")
+	install := findTarget(t, m, "setup.install")
+	m, _ = click(m, method)
+	if m.inputLayer() != layerMenu || m.scene.armed {
+		t.Fatal("the menu did not take focus")
 	}
-	m, _ = clickTarget(t, m, "setup.method")
-	if m.inputLayer() != layerMenu || m.scene.armed || m.scene.cache != frame {
-		t.Fatal("opening the menu did not pause the current frame")
+	// The button remains visible. A click outside the selector only closes it.
+	m, _ = click(m, install)
+	if m.inputLayer() != layerPage || m.wizard.InstallRequested || m.busy {
+		t.Fatal("the menu let a click through to the install button")
 	}
-	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
-	m, _ = update(m, stale)
-	if m.inputLayer() != layerWizard || m.scene.armed || m.scene.cache != frame {
-		t.Fatal("opening the dialog or receiving a late tick changed the paused frame")
+	m, _ = click(m, method)
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter), installSceneTick(m.scene.generation))
+	if m.inputLayer() != layerWizard || m.scene.armed || m.targetVisible(install.ID) {
+		t.Fatal("dialog left the install button active")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if !m.scene.armed || m.scene.cache != frame || m.inputLayer() != layerPage {
-		t.Fatal("closing the dialog did not resume the paused frame")
-	}
-	m, _ = update(m, installSceneTick(m.scene.generation))
-	if m.scene.pet <= frame.options.Pet || m.scene.transition <= frame.options.Transition {
-		t.Fatal("the next tick did not continue both gestures")
+	if m.inputLayer() != layerPage || m.scene.cache != nil || findTarget(t, m, method.ID) != method || findTarget(t, m, install.ID) != install {
+		t.Fatal("returning from the dialog moved a form control")
 	}
 }
 
-func TestInstallSceneResizeWhilePaused(t *testing.T) {
+func TestInstallFormResizeBehindModal(t *testing.T) {
 	m := freshInstall(t, 133, 36)
-	m = arrivalAt(m, m.arrival.duration())
-	m, _ = update(m, key("Z"))
 	m.openDownloads()
-	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
-	if m.scene.armed || m.scene.cache == nil || m.scene.cache.options.Width != 160 || m.scene.pet == 0 {
-		t.Fatal("resize did not repaint the paused scene at the new size")
+	for _, size := range [][2]int{{160, 45}, {40, 16}, {60, 20}, {120, 32}} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		if m.inputLayer() != layerWizard || m.targetVisible("setup.install") || m.scene.cache != nil || m.scene.armed {
+			t.Fatalf("resizing to %v exposed background controls or animation", size)
+		}
 	}
-	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
-	if m.scene.cache != nil || m.scene.armed || m.scene.pet != 0 {
-		t.Fatal("switching to the text layout left an invisible gesture pending")
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.inputLayer() != layerPage || !m.targetVisible("setup.install") {
+		t.Fatal("dismissal failed to restore the install form")
 	}
 }

@@ -313,9 +313,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.busy {
 			m.spinner, cmd = m.spinner.Update(v)
-			if cmd != nil {
-				m.advanceTransferScene()
-			}
 		}
 	case logoPulseMsg:
 		cmd = m.advanceLogoPulse(v)

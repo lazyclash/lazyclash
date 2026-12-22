@@ -100,7 +100,7 @@ func (d *builder) transferRows() (missingGeo bool) {
 	}
 	files := rows[1:]
 	summary := d.Locale.T("dashboard.setup.geoReady", ready, len(files))
-	if d.Illustrated {
+	if d.Guided {
 		switch {
 		case w.Step == Installing && w.Transfers.GeoStarted && len(files) > 0:
 			d.geoSummary(rows[0], files, summary)
@@ -171,15 +171,12 @@ func (d *builder) installJob() {
 	var actions []modal.Action
 	switch {
 	case w.ReadingStatus():
-		if !d.Illustrated {
-			d.Blank()
-		}
-		d.line(strings.Repeat("─", d.width), theme.Divider)
+		d.jobDivider(1)
 		d.line(d.Locale.T("dashboard.setup.readingStatus"), theme.Muted)
 		return
 	case w.Step == Installing:
 		actions = []modal.Action{{ID: "cancel", Label: d.Model.CancelLabel(d.Locale)}}
-		if d.Illustrated || w.Details && d.Scene {
+		if d.Guided || w.Details && d.GuideAvailable {
 			actions = append(actions, modal.Action{ID: "details", Label: d.disclosure()})
 		}
 	case w.Problem != "":
@@ -220,6 +217,9 @@ func (d *builder) installJob() {
 			label := d.Locale.T("dashboard.action.start")
 			if d.Starting {
 				label = d.Locale.T("dashboard.status.starting")
+			} else if d.Guided && d.CanImport() && !w.Details && w.StartError == "" {
+				d.Blank()
+				d.line(d.Locale.T("dashboard.setup.nextStep"), theme.Foreground)
 			}
 			actions = append(actions, modal.Action{ID: "start", Label: label})
 		case "refresh":
@@ -230,14 +230,46 @@ func (d *builder) installJob() {
 		}
 	}
 
-	// The completed summary is one line shorter. Let wrapped actions use
-	// that line before taking any height from the sleeping cat.
 	footer := d.buttonGroup(actions, true)
-	if !d.Illustrated || w.Step == Result && len(footer.Lines) == 1 {
+	if d.wideRows != 0 {
+		if w.Step == Installing && !w.Cancelling && d.Chart.W == 0 {
+			d.Blank()
+			d.line(strings.Repeat("─", d.width), theme.Divider)
+			d.Blank()
+			if w.Transfers.GeoStarted {
+				d.line(d.Locale.T("dashboard.setup.geoHelp"), theme.Muted)
+			} else {
+				key := "wizard.verification.download"
+				if w.LocalMode || w.Plan.Local != "" {
+					key = "wizard.local.verification"
+				}
+				d.line(d.Locale.T(key), theme.Muted)
+			}
+		}
+		d.wideFooter(footer)
+		return
+	}
+	d.jobDivider(len(footer.Lines))
+	d.Append(footer)
+}
+
+// Keep the actions at the same height as the source form while the
+// summary changes from a transfer to verification, GeoData and result.
+func (d *builder) jobDivider(footerRows int) {
+	if d.Guided {
+		// The clock can wrap below the title. Anchor to that reserved row
+		// so the chart can disappear without moving the elapsed time.
+		rows := 9
+		if d.roomy {
+			rows += 2
+		}
+		for len(d.Lines)+1+footerRows < d.Clock.Y+rows {
+			d.Blank()
+		}
+	} else {
 		d.Blank()
 	}
 	d.line(strings.Repeat("─", d.width), theme.Divider)
-	d.Append(footer)
 }
 
 func (d *builder) archiveSummary(archive TransferRow) {
@@ -275,6 +307,19 @@ func (d *builder) archiveSummary(archive TransferRow) {
 		metadata += route
 	}
 	d.Lines = append(d.Lines, theme.Render(layout.Pair(metadata, archive.ETA, d.width), theme.Muted, theme.Panel, false))
+	if w.Step == Installing && w.Downloading() || w.Step == Result && w.FailedStage == "download" && !w.LocalMode && w.Plan.Local == "" {
+		rows := 3
+		if d.wideRows != 0 {
+			d.Blank()
+			rows = d.wideRows - 13
+		} else if d.roomy {
+			rows++
+		}
+		d.Chart = layout.Region{Y: len(d.Lines), W: d.width, H: rows}
+		for range d.Chart.H {
+			d.Blank()
+		}
+	}
 }
 
 func (d *builder) geoSummary(archive TransferRow, files []TransferRow, summary string) {

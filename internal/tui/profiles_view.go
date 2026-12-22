@@ -55,7 +55,7 @@ func (m *Model) firstImportScene(g frame.Geometry, grid profiles.Grid, body *lay
 		hint = m.tr("dashboard.setup.startGuide")
 		phase = sleepcat.Installed
 	}
-	art := m.landscape(g.Width, height, 0, phase, nil, now)
+	art := m.landscape(g.Width, height, phase, nil, now)
 	guide := []string{m.installStatus().Steps(width, true), theme.Render(layout.Crop(hint, width), theme.Muted, theme.Panel, false)}
 	if top > len(body.Lines) {
 		body.Blank()

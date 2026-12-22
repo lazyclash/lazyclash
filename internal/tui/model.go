@@ -185,7 +185,7 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	m.colorProfile = theme.Profile(env, colorprofile.Env(env))
 	m.noColor = env.Getenv("NO_COLOR") != ""
 	if m.page == "overview" && !m.noColor && err == nil && !saved.HasRun {
-		m.arrival = installArrival{phase: arrivalPending, returning: saved.GuideDismissed}
+		m.arrival = installArrival{phase: arrivalPending}
 	}
 	m.prepareNotification("refresh", "")
 	m.syncNotification()

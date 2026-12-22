@@ -58,9 +58,9 @@ def run(binary, output):
         terminal = Terminal([*env, "LC_ALL=C", *command])
         try:
             terminal.wait("Overview")
-            cancel_initial_lookup(terminal, "Mihomo core", "GitHub acceleration")
+            cancel_initial_lookup(terminal, "Install Mihomo core", "GitHub acceleration")
             # Closing the modal resumes the lookup. Settings enables its download row when it finishes.
-            terminal.wait_absent("Checking…", timeout=40)
+            terminal.wait_absent("Checking version…", timeout=40)
             terminal.key(b"7")
             terminal.wait("Language")
             click(terminal, "Resource Downloads")
@@ -102,7 +102,7 @@ def run(binary, output):
         terminal = Terminal([*env, "LC_ALL=C", *command])
         try:
             terminal.wait("概览")
-            cancel_initial_lookup(terminal, "Mihomo 内核", "GitHub 加速")
+            cancel_initial_lookup(terminal, "安装 Mihomo 内核", "GitHub 加速")
             terminal.key(b"7")
             terminal.wait("语言")
             select_trigger(terminal, "简体中文")
@@ -112,7 +112,7 @@ def run(binary, output):
             terminal.wait("常规")
             capture(terminal, output, "settings-zh-hints-shown")
             terminal.key(b"1")
-            terminal.wait("Mihomo 内核")
+            terminal.wait("安装 Mihomo 内核")
             terminal.key(b"n")
             terminal.wait("代理服务器地址")
             terminal.wait(proxy)
@@ -141,7 +141,7 @@ def run(binary, output):
         terminal = Terminal([*env, "LC_ALL=zh_CN.UTF-8", *command])
         try:
             terminal.wait("概览")
-            cancel_initial_lookup(terminal, "Mihomo 内核", "GitHub 加速")
+            cancel_initial_lookup(terminal, "安装 Mihomo 内核", "GitHub 加速")
             terminal.key(b"7")
             terminal.wait("语言")
             click(terminal, select_trigger(terminal, "自动"))

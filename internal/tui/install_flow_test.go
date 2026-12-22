@@ -456,7 +456,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 			return app.CoreUpdateCheck{}, ctx.Err()
 		case <-time.After(120 * time.Millisecond):
 		}
-		if scenario == "check-local" && attempt == 1 {
+		if (scenario == "check-local" || scenario == "phases") && attempt == 1 {
 			if err := waitForCapture(ctx, "checking"); err != nil {
 				return app.CoreUpdateCheck{}, err
 			}
