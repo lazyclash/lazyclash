@@ -76,20 +76,35 @@ func TestGTAVISidebarSelectionAndFocus(t *testing.T) {
 
 func TestGTAVISunsetKeepsRatesAndStatusInPlace(t *testing.T) {
 	for _, tc := range []struct {
-		height     int
-		plain, dim bool
-		want       int
+		height                      int
+		plain, mono, dim, hideHints bool
+		want                        int
 	}{
-		{42, false, false, 8},
-		{32, false, false, 0},
-		{42, true, false, 0},
-		{42, false, true, 0},
+		{height: 32},
+		{height: 39},
+		{height: 39, hideHints: true, want: 8},
+		{height: 40, want: 8},
+		{height: 41, want: 9},
+		{height: 42, want: 10},
+		{height: 43, want: 11},
+		{height: 43, hideHints: true, want: 11},
+		{height: 52, want: 11},
+		{height: 43, plain: true},
+		{height: 43, mono: true},
+		{height: 43, dim: true},
 	} {
 		o := dashboardOptions{Width: 150, Height: tc.height, Page: "settings",
-			PlainButtons: tc.plain, Dim: tc.dim, Snapshot: settingsTestSnapshot()}
+			PlainButtons: tc.plain, Monochrome: tc.mono, Dim: tc.dim, HideKeyHints: tc.hideHints,
+			Snapshot: settingsTestSnapshot()}
 		o.Snapshot.Service.Active, o.Snapshot.Service.State = true, "active"
 		g := sidebarGeometry(o, false)
 		before, after := make([]string, tc.height), make([]string, tc.height)
+		// Put content immediately to the right of the full-width illustration.
+		body := strings.Repeat("x", o.Width-g.width)
+		blank := strings.Repeat(" ", g.width) + body
+		for y := range before {
+			before[y], after[y] = blank, blank
+		}
 		o.EffectiveTheme = prefs.ThemeDark
 		g.drawFooter(before, o)
 		o.EffectiveTheme = prefs.ThemeGTAVI
@@ -99,8 +114,11 @@ func TestGTAVISunsetKeepsRatesAndStatusInPlace(t *testing.T) {
 			if before[y] == after[y] {
 				continue
 			}
-			if before[y] != "" || y <= g.menuY+g.height || y >= g.end-6 || ansi.StringWidth(strings.TrimRight(ansi.Strip(after[y]), " ")) > g.width {
+			if before[y] != blank || y <= g.menuY+g.height || y >= g.end-6 {
 				t.Fatalf("sunset overlapped sidebar contents at row %d in %+v", y, tc)
+			}
+			if got := ansi.Strip(ansi.Cut(after[y], g.width, o.Width)); got != body {
+				t.Fatalf("sunset changed adjacent content at row %d in %+v", y, tc)
 			}
 			changed++
 		}
