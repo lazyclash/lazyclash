@@ -14,10 +14,10 @@ import (
 
 // CapsuleImage covers the same cells as the text track. The
 // terminal keeps the row's background behind the transparent corners.
-func (s Switch) CapsuleImage(position float64, cell image.Point, profile colorprofile.Profile, light, hovered bool) tea.Image {
+func (s Switch) CapsuleImage(position float64, cell image.Point, profile colorprofile.Profile, palette theme.Palette, hovered bool) tea.Image {
 	rail, thumb := s.colors(true, position, hovered)
 	resolve := func(s string) color.RGBA64 {
-		c := theme.ForegroundForProfile(lipgloss.Color(s), profile, light)
+		c := theme.ForegroundForProfile(lipgloss.Color(s), profile, palette)
 		return color.RGBA64Model.Convert(c).(color.RGBA64)
 	}
 	// Keep the center in pixel coordinates all the way to rasterization.

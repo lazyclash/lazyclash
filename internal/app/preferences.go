@@ -66,7 +66,7 @@ func (a *App) SaveLanguagePreference(ctx context.Context, language string) error
 
 func (a *App) SaveThemePreference(ctx context.Context, theme string) error {
 	if !prefs.ValidTheme(theme) {
-		return diag.New("theme.unsupported", "Theme must be Light, Dark or Auto")
+		return diag.New("theme.unsupported", "Theme must be Auto, Light, Dark or GTA VI")
 	}
 	return prefs.Edit(ctx, a.Home, a.SettingsDir, func(p *prefs.Values) error { p.Theme = theme; return nil })
 }

@@ -115,6 +115,33 @@ func TestAboutGesturesAndClock(t *testing.T) {
 	}
 }
 
+func TestGTAVIAboutControls(t *testing.T) {
+	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
+		m := New(i18n.New(i18n.Chinese), prefs.ThemeGTAVI, profile, false)
+		m.EnableUpdates()
+		m.Handle(tea.WindowSizeMsg{Width: 80, Height: 24})
+		m.Handle(tea.BackgroundColorMsg{Color: color.White})
+		if !m.scene.ViceCity || m.scene.Light || m.Init() != nil || !strings.Contains(m.screen, "检查更新") {
+			t.Fatal("expected the coastal sunset with update controls, independent of terminal background")
+		}
+		cat, sun := sleepcat.Regions(m.scene)
+		for _, hit := range []layout.Region{cat, sun} {
+			m.Handle(tea.MouseClickMsg{Button: tea.MouseLeft, X: hit.X + hit.W/2, Y: hit.Y + hit.H/2})
+		}
+		if !m.scene.Light || m.scene.Pet != 1 || m.CheckRequested {
+			t.Fatal("cat and sunset must have independent targets")
+		}
+		m.Handle(tea.KeyPressMsg{Code: 'u'})
+		if !m.CheckRequested {
+			t.Fatal("update shortcut did not reach the dashboard")
+		}
+		m.Handle(tea.ColorProfileMsg{Profile: colorprofile.ANSI})
+		if strings.Contains(m.screen, "\x1b") || !strings.Contains(m.screen, "(^.^)") || m.CheckRequested {
+			t.Fatal("basic color fallback must preserve the pet gesture and clear the update request")
+		}
+	}
+}
+
 func TestAboutMonochromeAndNavigation(t *testing.T) {
 	m := New(i18n.New("zh-Hans"), prefs.ThemeDark, colorprofile.TrueColor, true)
 	m.Handle(tea.WindowSizeMsg{Width: 80, Height: 24})

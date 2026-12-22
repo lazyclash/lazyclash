@@ -17,7 +17,7 @@ func (o Options) lakeColors() lakeColors {
 	if t == 10 {
 		return day
 	}
-	if o.Indexed && t == 0 {
+	if !o.coast() && o.Indexed && t == 0 {
 		// Preserve the silhouette and glints after 256-colour conversion.
 		return lakeColors{
 			[6]string{"#005f87", "#005f87", "#000087", "#000087", "#00005f", "#00005f"},
@@ -27,6 +27,12 @@ func (o Options) lakeColors() lakeColors {
 	night := lakeColors{
 		[6]string{"#1d4468", "#1d3a65", "#1e3560", "#172f58", "#10254a", "#0a193b"},
 		"#0b2041", "#334d80", "#6967a0", "#a49c7c", [2]string{"#28476c", "#385d84"},
+	}
+	if o.coast() {
+		night = lakeColors{
+			[6]string{"#893978", "#60327d", "#452674", "#28205d", "#201748", "#140e2b"},
+			"#1b1034", "#552467", "#f887bf", "#ffc186", [2]string{"#653f93", "#a955a5"},
+		}
 	}
 	if t == 0 {
 		return night
@@ -83,12 +89,26 @@ func (o Options) lake(water pixels) {
 	}
 	// Treat the whole cat, including its face, as a single shadow. The
 	// lettering never enters the reflection.
-	o.mountains(land, g, scenery{far: "ridge", near: "shore", snow: "peak", pine: "pine"})
+	shapes := scenery{far: "ridge", near: "shore", snow: "peak", pine: "pine", bright: "peak", soft: "peak", dim: "ridge"}
+	t := o.Daylight()
+	neon, glints := c.peak, c.ripples
+	if o.coast() {
+		// Keep the hotels' cyan roof lights distinct from the pink towers.
+		// In shallow water a scanline can skip a roof entirely, so carry
+		// some of its colour into the moving glints flanking the cat.
+		shapes.bright = "neon"
+		fade := (t*FadeSteps + 5) / 10
+		neon = mix("#56e4ed", c.peak, fade)
+		glints[0] = mix("#438cb1", c.ripples[0], fade)
+		glints[1] = mix("#56e4ed", c.ripples[1], fade)
+		o.shoreline(land, g, shapes)
+	} else {
+		o.mountains(land, g, shapes)
+	}
 	o.cat(land, g, o.palette())
 
 	wave := [...]int{0, 1, 1, 0, -1, -1, 0, 1, 2, 1, 0, -1, -2, -1}
 	// Let the glint fade as the sun or moon slips behind the ridge.
-	t := o.Daylight()
 	horizon := min(t, 10-t)
 	cabinX, scale := o.cabin(g)
 	c.shine = mix(c.shine, c.ripples[1], max(0, horizon-2)*FadeSteps/3)
@@ -106,6 +126,8 @@ func (o Options) lake(water pixels) {
 				row[x] = c.water[0]
 			case "peak":
 				row[x] = c.peak
+			case "neon":
+				row[x] = neon
 			default:
 				row[x] = c.shadow
 			}
@@ -113,9 +135,13 @@ func (o Options) lake(water pixels) {
 		// Fix each glint's position within its strip as the waves move.
 		rng := rand.New(rand.NewPCG(17, uint64(y)))
 		for x := rng.IntN(18); x < o.Width; x += 14 + rng.IntN(15) {
-			color := c.ripples[0]
+			colors := c.ripples
+			if y%3 == 1 && (x < g.x || x >= g.x+g.size) {
+				colors = glints
+			}
+			color := colors[0]
 			if (rng.IntN(8)+frame%8)%8 >= 5 {
-				color = c.ripples[1]
+				color = colors[1]
 			}
 			for i := range 1 + rng.IntN(5) {
 				water.put(x+dx+i, y, color)

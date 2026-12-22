@@ -10,22 +10,32 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func TestPaletteCoverage(t *testing.T) {
+	for source, swatches := range interfaceSwatches {
+		for palette, swatch := range swatches {
+			if swatch.rgb == nil || swatch.indexed < 16 || swatch.basic > 15 {
+				t.Errorf("missing RGB or invalid fallback for %v in palette %d: %+v", source, palette, swatch)
+			}
+		}
+	}
+}
+
 func TestRowHoverIsDarkerThanCardAndCanvas(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
-		for _, light := range []bool{false, true} {
-			palette := framePalette{profile: profile, light: light}
+		for _, scheme := range []Palette{Mariana, Mist, ViceCity} {
+			palette := framePalette{profile: profile, palette: scheme}
 			gray := func(token string) uint8 {
 				bg := palette.color(lipgloss.Color(token), 48)
 				return color.GrayModel.Convert(bg).(color.Gray).Y
 			}
 			hover, card, canvas := gray(SettingsRowHover), gray(Panel), gray(Background)
 			if hover >= card || card >= canvas {
-				t.Errorf("%s light=%t: want hover < card < canvas, got %d, %d, %d", profile, light, hover, card, canvas)
+				t.Errorf("%s palette=%d: want hover < card < canvas, got %d, %d, %d", profile, scheme, hover, card, canvas)
 			}
 			field := SelectSurface(SettingsRowHover, true, false)
 			offRail, _ := SwitchHoverColors(false, false)
 			if hover == gray(field) || hover == gray(offRail) {
-				t.Errorf("%s light=%t: hovered dropdown or off switch blends into the row", profile, light)
+				t.Errorf("%s palette=%d: hovered dropdown or off switch blends into the row", profile, scheme)
 			}
 		}
 	}
@@ -33,11 +43,11 @@ func TestRowHoverIsDarkerThanCardAndCanvas(t *testing.T) {
 
 func TestHoverColorsRemainDistinct(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
-		for _, light := range []bool{false, true} {
-			palette := framePalette{profile: profile, light: light}
+		for _, scheme := range []Palette{Mariana, Mist, ViceCity} {
+			palette := framePalette{profile: profile, palette: scheme}
 			bg := func(token string) color.Color { return palette.color(lipgloss.Color(token), 48) }
 			if bg(ButtonPrimaryHoverBackground) == bg(PrimaryButtonBackground) {
-				t.Errorf("%s light=%v: primary button loses hover feedback", profile, light)
+				t.Errorf("%s palette=%d: primary button loses hover feedback", profile, scheme)
 			}
 			fg := func(token string) color.Color { return palette.color(lipgloss.Color(token), 38) }
 			for _, pair := range [][2]string{
@@ -45,7 +55,7 @@ func TestHoverColorsRemainDistinct(t *testing.T) {
 				{NoticeText, NoticeIconHover}, {NoticeErrorText, NoticeIconHover}, {NoticeText, NoticeCancelHover},
 			} {
 				if fg(pair[0]) == fg(pair[1]) {
-					t.Errorf("%s light=%v: indistinguishable icon colors %v", profile, light, pair)
+					t.Errorf("%s palette=%d: indistinguishable icon colors %v", profile, scheme, pair)
 				}
 			}
 		}

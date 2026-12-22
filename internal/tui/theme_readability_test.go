@@ -118,10 +118,10 @@ func TestMistInstallPathUsesReadableStateSurfaces(t *testing.T) {
 							continue
 						}
 						style := cells.CellAt(ansi.StringWidth(before), row).Style
-						if want := theme.ForegroundForProfile(lipgloss.Color(state.ink), profile, true); rgba(style.Fg) != rgba(want) {
+						if want := theme.ForegroundForProfile(lipgloss.Color(state.ink), profile, theme.Mist); rgba(style.Fg) != rgba(want) {
 							t.Errorf("path foreground = %v, want %v", style.Fg, want)
 						}
-						if want := theme.ForegroundForProfile(lipgloss.Color(state.surface), profile, true); rgba(style.Bg) != rgba(want) {
+						if want := theme.ForegroundForProfile(lipgloss.Color(state.surface), profile, theme.Mist); rgba(style.Bg) != rgba(want) {
 							t.Errorf("path background = %v, want %v", style.Bg, want)
 						}
 						if ratio := terminalContrast(style.Fg, style.Bg); ratio < 4.5 {
@@ -155,7 +155,7 @@ func TestMistLinkHoverKeepsDistinctReadableInk(t *testing.T) {
 
 func TestConnectionFocusInkInBothLayouts(t *testing.T) {
 	for _, width := range []int{80, 160} {
-		for _, preference := range []string{prefs.ThemeLight, prefs.ThemeDark} {
+		for _, preference := range []string{prefs.ThemeLight, prefs.ThemeDark, prefs.ThemeGTAVI} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 				t.Run(fmt.Sprintf("%d/%s/%s", width, preference, profile), func(t *testing.T) {
 					m := connectionsModel(t, &fakeBackend{})
@@ -178,7 +178,7 @@ func TestConnectionFocusInkInBothLayouts(t *testing.T) {
 						x         int
 					}{{"arrow", theme.Focus, target.X}, {"hostname", hostInk, target.X + 2}} {
 						style := cells.CellAt(cell.x, target.Y).Style
-						want := theme.ForegroundForProfile(lipgloss.Color(cell.ink), profile, light)
+						want := theme.ForegroundForProfile(lipgloss.Color(cell.ink), profile, m.palette())
 						if rgba(style.Fg) != rgba(want) {
 							t.Errorf("%s foreground %v, want %v", cell.name, style.Fg, want)
 						}

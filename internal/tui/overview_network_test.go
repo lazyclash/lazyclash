@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -22,7 +23,25 @@ import (
 )
 
 func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
-	m := ready(newOverviewPTYBackend("desktop").fakeBackend)
+	for _, tc := range []struct{ preference, panel string }{
+		{prefs.ThemeDark, theme.Panel},
+		{prefs.ThemeGTAVI, "#1a132c"},
+	} {
+		t.Run(tc.preference, func(t *testing.T) {
+			// The targets include a live uptime tooltip. Hold time still so
+			// only pointer motion can change the rendered state.
+			synctest.Test(t, func(t *testing.T) {
+				checkOverviewNetworkHover(t, tc.preference, tc.panel)
+			})
+		})
+	}
+}
+
+func checkOverviewNetworkHover(t *testing.T, preference, panel string) {
+	t.Helper()
+	b := newOverviewPTYBackend("desktop").fakeBackend
+	b.prefs.Theme = preference
+	m := ready(b)
 	directionCleanup(t, &m)
 	m.focus, m.width, m.height = "network.configure", 124, 34
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
@@ -45,7 +64,7 @@ func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
 			}
 			cells := themeViewCells(m)
 			for _, col := range []int{left - 2, left, hit.X - 1, hit.X + hit.W} {
-				expectThemeColor(t, id+" row", cells.CellAt(col, hit.Y).Style.Bg, theme.Panel)
+				expectThemeColor(t, id+" row", cells.CellAt(col, hit.Y).Style.Bg, panel)
 			}
 			rail := hit.X + hit.W - 3
 			if changed := !cells.CellAt(rail, hit.Y).Equal(idle.CellAt(rail, hit.Y)); changed != (hover == id) {
@@ -209,7 +228,7 @@ func TestNetworkDisabledSwitchesKeepGrayThumbWithoutAcceptingInput(t *testing.T)
 		if id == "tun.toggle" {
 			pos = 1 // Unsupported here, but the stored policy is on.
 		}
-		want := (widget.Switch{Disabled: true}).CapsuleImage(pos, image.Pt(12, 24), m.colorProfile, m.effectiveTheme() == prefs.ThemeLight, false)
+		want := (widget.Switch{Disabled: true}).CapsuleImage(pos, image.Pt(12, 24), m.colorProfile, m.palette(), false)
 		want.X, want.Y = hit.X+hit.W-want.Width, hit.Y
 		if !slices.Contains(images, want) {
 			t.Fatalf("%s lost its disabled thumb at position %.0f", id, pos)

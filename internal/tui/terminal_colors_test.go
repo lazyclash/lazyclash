@@ -12,9 +12,9 @@ func rgba(c color.Color) color.RGBA { return color.RGBAModel.Convert(c).(color.R
 
 // terminalTheme is the Mariana profile adapter used by standalone components.
 func terminalTheme(screen string, profile colorprofile.Profile) string {
-	return theme.Adapt(screen, profile, false)
+	return theme.Adapt(screen, profile, theme.Mariana)
 }
 
 func terminalColor(c color.Color, profile colorprofile.Profile) color.Color {
-	return theme.ForegroundForProfile(c, profile, false)
+	return theme.ForegroundForProfile(c, profile, theme.Mariana)
 }

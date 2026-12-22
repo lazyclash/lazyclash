@@ -47,7 +47,7 @@ type scenery struct {
 	sky                                             [8]string
 	far, snow, near, pine, grass, grassTop, firefly string
 	bright, soft, dim, disc, rim                    string
-	day                                             bool
+	day, coast                                      bool
 }
 
 // Daylight returns a reversible step between midnight (0) and noon (10).
@@ -66,25 +66,28 @@ func (o Options) Daylight() int {
 func (o Options) Daytime() bool { return o.Daylight() >= 6 }
 
 func (o Options) palette() scenery {
+	if o.coast() {
+		return scenery{day: o.Daytime(), coast: true, bright: "#fff3d7", soft: "#ffd0ea", dim: "#ab78d7"}
+	}
 	t := o.Daylight()
 	if o.Daytime() {
 		return scenery{
 			skyRamps[t],
 			"#92b4e9", "#fff0da", "#64a6cb", "#277a91", "#247f89", "#71c9aa", "#ffe891",
-			"#fffefa", "#f1faff", "#d8edff", "#fff0a8", "#ffe098", true,
+			"#fffefa", "#f1faff", "#d8edff", "#fff0a8", "#ffe098", true, false,
 		}
 	}
 	if o.Indexed && t == 0 {
 		return scenery{
 			[8]string{"#00005f", "#00005f", "#00005f", "#00005f", "#000087", "#000087", "#000087", "#5f5faf"},
 			"#5f5faf", "#afafff", "#005f87", "#00005f", "#00005f", "#005f87", "#ffdf87",
-			"#eef7ff", "#87afff", "#5f87d7", "#fff2cc", "#ffe7bc", false,
+			"#eef7ff", "#87afff", "#5f87d7", "#fff2cc", "#ffe7bc", false, false,
 		}
 	}
 	return scenery{
 		skyRamps[t],
 		"#5353a3", "#ac90d3", "#283f82", "#0f2653", "#081a39", "#1d476b", "#ffd780",
-		"#e0f2ff", "#8abdff", "#466bb2", "#fff2cc", "#ffe7bc", false,
+		"#e0f2ff", "#8abdff", "#466bb2", "#fff2cc", "#ffe7bc", false, false,
 	}
 }
 
@@ -114,6 +117,10 @@ func (o Options) skyColor(c scenery, y int) string {
 }
 
 func (o Options) landscape(p pixels, g geometry, c scenery) {
+	if c.coast {
+		o.bay(p, g, c)
+		return
+	}
 	for y, row := range p {
 		color := o.skyColor(c, y)
 		for x := range row {

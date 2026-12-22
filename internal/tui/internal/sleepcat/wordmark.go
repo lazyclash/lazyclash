@@ -53,6 +53,22 @@ func (c scenery) stamp(p sprite, x, y int, glyph []string, z bool) {
 		gradient = []string{"#00c1f8", "#00b4ff", "#00a2fa", "#0087fe", "#0078ff", "#0066f9", "#0060ed", "#015dec"}
 		ink = "#081a3a"
 	}
+	if c.coast {
+		gradient = []string{"#fff49f", "#ffdc94", "#ffbb8a", "#ff9e98", "#ff7aaf", "#ff69bf", "#ff5cc6", "#ff5bd6"}
+		ink = "#fff4fa"
+		shadow := "#431b56"
+		if c.day {
+			gradient = []string{"#cd296c", "#b21b78", "#9f197f", "#921987", "#821788", "#69188c", "#56158a", "#431579"}
+			ink, shadow = "#241343", "#ffe6cb"
+		}
+		for j, row := range glyph {
+			for i, k := range row {
+				if k == '1' {
+					p.put(x+i+1, y+j+1, shadow)
+				}
+			}
+		}
+	}
 	for j, row := range glyph {
 		if z {
 			ink = gradient[min(j, len(gradient)-1)]

@@ -161,7 +161,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	surface := theme.Background
 	if m.Hover == id {
 		surface = theme.HoverBackground
-		if m.Theme == prefs.ThemeDark {
+		if m.Theme != prefs.ThemeLight {
 			surface = theme.Raised
 		}
 	}

@@ -97,6 +97,37 @@ func TestNoColorCannotBeOverriddenByCapabilityResponse(t *testing.T) {
 }
 
 func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
+	checkDarkPaletteContrast(t, theme.Mariana)
+}
+
+func TestGTAVITrueColorAnd256Contrast(t *testing.T) {
+	checkDarkPaletteContrast(t, theme.ViceCity)
+	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
+		ink := func(token string) color.Color {
+			return theme.ForegroundForProfile(lipgloss.Color(token), profile, theme.ViceCity)
+		}
+		// Counts use the muted ink even when their segment is selected.
+		for _, surface := range []string{theme.SelectionBackground, theme.ButtonSelectedBackground,
+			theme.ButtonSelectedHoverBackground, theme.ButtonSecondaryHoverBackground, theme.ModalRowHighlight} {
+			for _, label := range []string{theme.Muted, theme.Focus} {
+				if ratio := terminalContrast(ink(label), ink(surface)); ratio < 4.5 {
+					t.Errorf("%s %s on %s: contrast %.2f:1, want 4.5:1", profile, label, surface, ratio)
+				}
+			}
+		}
+		for _, surface := range []string{theme.Panel, theme.Raised, theme.ModalBackground, theme.Background} {
+			if ratio := terminalContrast(ink(theme.Disabled), ink(surface)); ratio < 4.5 {
+				t.Errorf("%s disabled text on %s: contrast %.2f:1, want 4.5:1", profile, surface, ratio)
+			}
+			if ratio := terminalContrast(ink(theme.Border), ink(surface)); ratio < 3 {
+				t.Errorf("%s border on %s: contrast %.2f:1, want 3:1", profile, surface, ratio)
+			}
+		}
+	}
+}
+
+func checkDarkPaletteContrast(t *testing.T, palette theme.Palette) {
+	t.Helper()
 	for _, pair := range []struct {
 		name, foreground, background string
 	}{
@@ -146,8 +177,8 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 	} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(profile.String()+"/"+pair.name, func(t *testing.T) {
-				foreground := terminalColor(lipgloss.Color(pair.foreground), profile)
-				background := terminalColor(lipgloss.Color(pair.background), profile)
+				foreground := theme.ForegroundForProfile(lipgloss.Color(pair.foreground), profile, palette)
+				background := theme.ForegroundForProfile(lipgloss.Color(pair.background), profile, palette)
 				if ratio := terminalContrast(foreground, background); ratio < 4.5 {
 					t.Fatalf("contrast %.2f:1 is below 4.5:1", ratio)
 				}

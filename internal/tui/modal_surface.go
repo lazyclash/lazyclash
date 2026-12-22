@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -39,7 +38,7 @@ func (m *Model) modalHeight() int {
 func (m *Model) newModalSurface(width, height int) widget.Surface {
 	width, height = max(0, min(width, m.width)), max(0, min(height, m.modalHeight()))
 	bounds := layout.Region{X: (m.width - width) / 2, Y: (m.height - height) / 2, W: width, H: height}
-	outline := (m.lowColor() || m.effectiveTheme() == prefs.ThemeLight) && (width < m.width || height < m.modalHeight())
+	outline := (m.lowColor() || m.palette() != theme.Mariana) && (width < m.width || height < m.modalHeight())
 	m.coverDialog(bounds)
 	return widget.NewSurface(bounds, m.width, m.height, modalBackground, outline)
 }

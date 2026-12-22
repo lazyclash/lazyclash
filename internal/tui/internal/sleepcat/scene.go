@@ -49,6 +49,7 @@ type Options struct {
 	Width, Height int  // Terminal cells.
 	Light         bool // Daytime, or the destination during a transition.
 	Roomy         bool // Reserve sky around the full-screen installation artwork.
+	ViceCity      bool // Use the coastal sunset on the About page.
 	Indexed       bool // Increase colour separation before ANSI256 conversion.
 	Phase         Phase
 	Frame         int    // Local animation clock, independent of the backdrop.
@@ -57,6 +58,8 @@ type Options struct {
 	Fade          int    // First-start exit progress, from 0 to FadeSteps.
 	ExitTo        string // On first start the foreground follows the scenery into the dashboard.
 }
+
+func (o Options) coast() bool { return o.Phase == About && o.ViceCity }
 
 func (o Options) graph() bool { return o.Phase == Download || o.Phase == Interrupted }
 
@@ -146,14 +149,25 @@ func (o Options) geometry() geometry {
 	default:
 		g.sunX, g.sunY, g.radius = w-4, 1, 1
 	}
-	if o.graph() {
-		g.sunX = max(g.sunX, g.x+g.radius)
-	}
 	if g.stack {
 		g.originY = max(0, h-36*z) * 2 / 3
 		if w < 64 && o.Phase != About {
 			g.originY = max(g.originY, g.sunY+g.radius+1)
 		}
+	}
+	// Park the sunset in the open sky beside the cat. The same geometry
+	// determines the clickable area on both sides of a day/night switch.
+	if o.coast() && g.stack && g.x >= 12 {
+		g.sunX = w - g.x/2
+		g.radius = min(g.x/4, h/5)
+		g.sunY = (h - 2*z) / 2
+		if w < 96*z {
+			g.radius = min(g.x/5, h/6)
+			g.sunY = min(h-2*z-g.radius-1, max(g.sunY, g.originY+14*z+g.radius))
+		}
+	}
+	if o.graph() {
+		g.sunX = max(g.sunX, g.x+g.radius)
 	}
 	return g
 }
@@ -168,6 +182,9 @@ func Regions(o Options) (cat, sky layout.Region) {
 	r := g.radius
 	sky = layout.Region{X: g.sunX - r, Y: (g.sunY - r) / 2, W: 2*r + g.zoom, H: (g.sunY+r+g.zoom-1)/2 - (g.sunY-r)/2 + 1}
 	top := max(sky.Y+sky.H, g.y/2)
+	if o.coast() && sky.X >= g.x+g.size {
+		top = g.y / 2
+	}
 	cat = layout.Region{X: g.x, Y: top, W: g.size, H: o.Height - g.zoom - top}
 	return
 }
@@ -227,6 +244,12 @@ func (o Options) labels(rows []string, p pixels, g geometry, colors scenery) {
 	if colors.day {
 		ink, color = "#081a3a", "#015dec"
 	}
+	if colors.coast {
+		ink, color = "#fff0fa", "#fff49f"
+		if colors.day {
+			ink, color = "#241343", "#8b1969"
+		}
+	}
 	if !o.graph() && o.Height < 7 && g.x < 43 {
 		x, y := (g.x-9)/2, (o.Height-1)/2
 		bg := p[2*y][x]
@@ -259,7 +282,11 @@ func (o Options) labels(rows []string, p pixels, g geometry, colors scenery) {
 		if g.size < 18 {
 			x = g.x - 1
 		}
-		layout.PutRows(rows, x, y, theme.Render(symbol, color, p[2*y][x], false), o.Width)
+		bg := p[2*y][x]
+		if colors.coast && o.Pet > 0 {
+			color, bg = "#ffb5cb", "#391440"
+		}
+		layout.PutRows(rows, x, y, theme.Render(symbol, color, bg, false), o.Width)
 	}
 }
 

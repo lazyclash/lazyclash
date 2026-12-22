@@ -44,6 +44,7 @@ func (m *Model) updateAbout(msg tea.Msg) (bool, tea.Cmd) {
 			m.about = nil
 			cmd = m.startLogoPulse()
 			m.layout()
+			cmd = tea.Batch(cmd, m.syncSunset())
 		}
 		return true, cmd
 	}

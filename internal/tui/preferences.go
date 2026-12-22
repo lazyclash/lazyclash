@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) applyThemePreference(theme string) tea.Cmd {
@@ -20,10 +21,24 @@ func (m *Model) applyThemePreference(theme string) tea.Cmd {
 }
 
 func (m *Model) effectiveTheme() string {
+	if m.theme == prefs.ThemeGTAVI {
+		return prefs.ThemeGTAVI
+	}
 	if m.theme == prefs.ThemeLight || m.theme == prefs.ThemeAuto && m.terminalLight {
 		return prefs.ThemeLight
 	}
 	return prefs.ThemeDark
+}
+
+func (m *Model) palette() theme.Palette {
+	switch m.effectiveTheme() {
+	case prefs.ThemeLight:
+		return theme.Mist
+	case prefs.ThemeGTAVI:
+		return theme.ViceCity
+	default:
+		return theme.Mariana
+	}
 }
 
 func (m *Model) changeTheme(theme string) tea.Cmd {

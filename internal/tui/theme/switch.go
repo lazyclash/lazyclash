@@ -34,7 +34,7 @@ func SwitchColors(capsule bool, position float64) (string, string) {
 	return rail[i], thumb[i]
 }
 
-// SwitchHoverColors keeps the resting track neutral when off and blue when on.
+// SwitchHoverColors distinguishes the active and inactive tracks on hover.
 func SwitchHoverColors(capsule, on bool) (string, string) {
 	if !on {
 		return ButtonSecondaryHoverBackground, PageTitleForeground
@@ -51,31 +51,50 @@ func addSwitchColors(swatches map[color.RGBA]themeSwatches) {
 	// Use the same nine hand-picked ANSI 256 stops at either resolution.
 	const last256 = 8
 	type indices [last256 + 1]ansi.IndexedColor
-	add := func(ramp []string, dark256, light256 indices) {
+	type paletteStops [paletteCount]indices
+	add := func(ramp []string, stops paletteStops) {
 		last := len(ramp) - 1
 		from := swatches[rgba(lipgloss.Color(ramp[0]))]
 		to := swatches[rgba(lipgloss.Color(ramp[last]))]
-		dark := lipgloss.Blend1D(len(ramp), from.dark.rgb, to.dark.rgb)
-		light := lipgloss.Blend1D(len(ramp), from.light.rgb, to.light.rgb)
-		dark256[0], dark256[last256] = from.dark.indexed, to.dark.indexed
-		light256[0], light256[last256] = from.light.indexed, to.light.indexed
+		var gradients [paletteCount][]color.Color
+		for p := range gradients {
+			gradients[p] = lipgloss.Blend1D(len(ramp), from[p].rgb, to[p].rgb)
+			stops[p][0], stops[p][last256] = from[p].indexed, to[p].indexed
+		}
 		for i := 1; i < last; i++ {
 			j := (i*last256 + last/2) / last
-			d, l := rgba(dark[i]), rgba(light[i])
+			d := rgba(gradients[Mariana][i])
 			ramp[i] = fmt.Sprintf("#%02x%02x%02x", d.R, d.G, d.B)
 			if _, exists := swatches[d]; !exists {
-				swatches[d] = themeSwatches{
-					dark:  terminalSwatch{d, dark256[j], from.dark.basic},
-					light: terminalSwatch{l, light256[j], from.light.basic},
+				var step themeSwatches
+				for p, gradient := range gradients {
+					step[p] = terminalSwatch{rgba(gradient[i]), stops[p][j], from[p].basic}
 				}
+				swatches[d] = step
 			}
 		}
 	}
 
 	// Directly quantizing near-neutral colors can flash saturated hues in
 	// the middle of the transition, even for a fixed Mist thumb.
-	add(pixelRail[:], indices{1: 238, 239, 239, 239, 240, 240, 24}, indices{1: 252, 252, 188, 188, 188, 189, 189})
-	add(pixelThumb[:], indices{1: 249, 146, 146, 146, 146, 146, 117}, indices{1: 240, 240, 240, 240, 24, 24, 24})
-	add(capsuleRail[:], indices{1: 239, 240, 60, 60, 60, 67, 67}, indices{1: 252, 152, 152, 110, 110, 110, 74})
-	add(capsuleThumb[:], indices{1: 253, 254, 254, 254, 255, 255, 231}, indices{1: 237, 237, 237, 237, 237, 237, 237})
+	add(pixelRail[:], paletteStops{
+		Mariana:  {1: 238, 239, 239, 239, 240, 240, 24},
+		Mist:     {1: 252, 252, 188, 188, 188, 189, 189},
+		ViceCity: {1: 236, 236, 236, 53, 53, 53, 54},
+	})
+	add(pixelThumb[:], paletteStops{
+		Mariana:  {1: 249, 146, 146, 146, 146, 146, 117},
+		Mist:     {1: 240, 240, 240, 240, 24, 24, 24},
+		ViceCity: {1: 250, 250, 251, 189, 189, 159, 159},
+	})
+	add(capsuleRail[:], paletteStops{
+		Mariana:  {1: 239, 240, 60, 60, 60, 67, 67},
+		Mist:     {1: 252, 152, 152, 110, 110, 110, 74},
+		ViceCity: {1: 237, 238, 239, 60, 60, 97, 97},
+	})
+	add(capsuleThumb[:], paletteStops{
+		Mariana:  {1: 253, 254, 254, 254, 255, 255, 231},
+		Mist:     {1: 237, 237, 237, 237, 237, 237, 237},
+		ViceCity: {1: 255, 255, 255, 255, 231, 231, 231},
+	})
 }

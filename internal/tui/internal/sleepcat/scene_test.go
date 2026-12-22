@@ -19,15 +19,15 @@ var sizes = [][2]int{
 
 func TestSceneFitsCells(t *testing.T) {
 	for _, size := range sizes {
-		for _, light := range []bool{false, true} {
+		for _, palette := range []theme.Palette{theme.Mariana, theme.Mist} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 				for _, phase := range []Phase{Idle, Download, Interrupted, Awake, About} {
-					o := Options{Width: size[0], Height: size[1], Light: light, Indexed: profile == colorprofile.ANSI256, Phase: phase}
+					o := Options{Width: size[0], Height: size[1], Light: palette == theme.Mist, Indexed: profile == colorprofile.ANSI256, Phase: phase}
 					rows := Render(o)
 					if len(rows) != o.Height {
 						t.Fatalf("%+v has %d rows", o, len(rows))
 					}
-					content := theme.Adapt(strings.Join(rows, "\n"), profile, light)
+					content := theme.Adapt(strings.Join(rows, "\n"), profile, palette)
 					if !strings.Contains(content, "▀") || strings.Contains(ansi.Strip(content), "?") != (phase == Interrupted) {
 						t.Fatalf("missing artwork or incorrect interruption marker for %+v", o)
 					}
@@ -45,8 +45,8 @@ func TestSceneFitsCells(t *testing.T) {
 func TestRegions(t *testing.T) {
 	for w := 40; w <= 360; w++ {
 		for h := 5; h <= 80; h++ {
-			for _, phase := range []Phase{Idle, Download, About} {
-				o := Options{Width: w, Height: h, Phase: phase}
+			for _, o := range []Options{{Phase: Idle}, {Phase: Download}, {Phase: About}, {Phase: About, ViceCity: true}} {
+				o.Width, o.Height = w, h
 				cat, sky := Regions(o)
 				chart, _ := Chart(o)
 				if layout.Overlap(cat, sky) || layout.Overlap(cat, chart) || layout.Overlap(sky, chart) {
@@ -57,13 +57,38 @@ func TestRegions(t *testing.T) {
 						t.Fatalf("off-screen target for %+v: %+v", o, r)
 					}
 				}
-				if (chart.W > 0) != (phase == Download) {
+				if (chart.W > 0) != (o.Phase == Download) {
 					t.Fatalf("unexpected chart for %+v", o)
 				}
 				z := o.geometry().zoom
 				if cat.W > 40*z || cat.W < 14*z || cat.W%(2*z) != 0 {
 					t.Fatalf("cat is outside stencil size for %+v", o)
 				}
+			}
+		}
+	}
+}
+
+func TestGTAVICoastOnlyOnAbout(t *testing.T) {
+	for _, phase := range []Phase{Idle, Download, Verify, Geo, Interrupted, Installed, Awake, About} {
+		o := Options{Width: 150, Height: 29, Phase: phase}
+		sky, water := Render(o), Lake(o, 7)
+		o.ViceCity = true
+		if slices.Equal(sky, Render(o)) == (phase == About) || slices.Equal(water, Lake(o, 7)) == (phase == About) {
+			t.Fatalf("unexpected sunset or reflection for phase %d", phase)
+		}
+	}
+}
+
+func TestGTAVISunsetReversesWithItsReflection(t *testing.T) {
+	for _, size := range [][2]int{{40, 5}, {56, 13}, {80, 17}, {96, 26}, {150, 29}, {240, 40}} {
+		o := Options{Width: size[0], Height: size[1], Phase: About, ViceCity: true}
+		for step := 1; step <= 9; step++ {
+			o.Light, o.Transition = true, step
+			sky, water := Render(o), Lake(o, 5)
+			o.Light, o.Transition = false, Reverse(step)
+			if !slices.Equal(sky, Render(o)) || !slices.Equal(water, Lake(o, 5)) {
+				t.Fatalf("sky or reflection jumped when reversing at %+v", o)
 			}
 		}
 	}
@@ -364,5 +389,31 @@ func BenchmarkRender(b *testing.B) {
 				o.Frame++
 			}
 		})
+	}
+}
+
+func TestGTAVIPetHeartClearsWordmarkAndCat(t *testing.T) {
+	for _, size := range [][2]int{{56, 14}, {64, 13}, {80, 17}, {120, 21}, {150, 29}, {240, 40}} {
+		o := Options{Width: size[0], Height: size[1], Phase: About, ViceCity: true}
+		g, c := o.geometry(), o.palette()
+		for o.Pet = 1; o.Pet <= 8; o.Pet++ {
+			heart, art := canvas(o.Width, 2*o.Height), canvas(o.Width, 2*o.Height)
+			o.heart(heart, g)
+			o.sky(art, g, c)
+			o.wordmark(art, g, c)
+			o.cat(art, g, c)
+			visible := 0
+			for y, row := range heart {
+				for x, ink := range row {
+					if ink != "" && art[y][x] == ink {
+						visible++
+					}
+				}
+			}
+			// Eleven pink/gold pixels and twelve in the outline.
+			if visible != 23*g.zoom*g.zoom {
+				t.Fatalf("clipped pet heart at %+v (%d pixels)", o, visible)
+			}
+		}
 	}
 }

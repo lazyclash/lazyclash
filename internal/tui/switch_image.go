@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
@@ -94,7 +95,7 @@ func (g switchGraphics) available() bool {
 
 // The same renderer owns both resting and moving thumbs. Switching between
 // glyphs and images during a slide can change the rendering of nearby text.
-func (m *Model) switchImages(screen string, light bool) []tea.Image {
+func (m *Model) switchImages(screen string, palette theme.Palette) []tea.Image {
 	if m.lowColor() || !m.switchGraphics.available() {
 		return nil
 	}
@@ -123,7 +124,7 @@ func (m *Model) switchImages(screen string, light bool) []tea.Image {
 			}
 			track := widget.Switch{Disabled: hit.ID == ""}
 			hovered := group == 0 && hit.ID != "" && hit.ID == m.hover && m.inputLayer() == layerPage
-			img := track.CapsuleImage(pos, image.Pt(c.CellWidth, c.CellHeight), m.colorProfile, light, hovered)
+			img := track.CapsuleImage(pos, image.Pt(c.CellWidth, c.CellHeight), m.colorProfile, palette, hovered)
 			img.X, img.Y = hit.X+x, y
 			images = append(images, img)
 		}

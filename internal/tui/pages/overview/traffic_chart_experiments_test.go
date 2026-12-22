@@ -405,7 +405,7 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 					statistics[scheme.name] = map[string]int{"visible_cells": visible, "shared_cells": shared}
 				}
 				name := fmt.Sprintf("%s-%dx%d-%s", scenario.name, width, height, profile.name)
-				content := theme.Adapt(strings.Join(lines, "\n"), profile.value, false)
+				content := theme.Adapt(strings.Join(lines, "\n"), profile.value, theme.Mariana)
 				testutil.NoError(t, os.WriteFile(filepath.Join(output, name+".ansi"), []byte(content), 0600))
 				testutil.NoError(t, os.WriteFile(filepath.Join(output, name+".txt"), []byte(ansi.Strip(content)), 0600))
 				manifest = append(manifest, map[string]any{

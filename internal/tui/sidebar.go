@@ -25,6 +25,7 @@ type sidebarState struct {
 	bounds      layout.Region
 	focus, page string
 	popup       bool
+	sunset      sunsetMotion
 }
 
 type sidebarLayout struct {
@@ -207,6 +208,16 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			}
 			layout.PutRows(lines, 1, y, theme.Render(line, foreground, background, o.Dim), g.width)
 		}
+		// The sunset rail occupies the existing inset. Focus keeps its own
+		// arrow, and low-color terminals keep the plain current-page bullet.
+		if page == o.Page && o.EffectiveTheme == prefs.ThemeGTAVI && !popup && !o.PlainButtons && !o.Dim {
+			y := index*g.itemHeight + g.itemHeight/2
+			layout.PutRows(lines, 0, y, theme.Render("▌", theme.PrimaryButtonBackground, background, false), g.width)
+			if g.itemHeight == 3 {
+				layout.PutRows(lines, 0, y-1, theme.Render("▌", theme.Focus, background, false), g.width)
+				layout.PutRows(lines, 0, y+1, theme.Render("▌", theme.Accent, background, false), g.width)
+			}
+		}
 		if halfRows && previous != background {
 			edge := widget.HalfRow(width, previous, background, theme.SidebarBackground)
 			layout.PutRows(lines, x, index*g.itemHeight, edge, g.width)
@@ -294,6 +305,7 @@ func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Regi
 		layout.PutRows(rows, x, y, line, o.Width)
 		return layout.Region{X: x, Y: y, W: w, H: 1}
 	}
+	g.drawSunset(rows, o)
 	// Anchor the status by capacity alone, even when rates disappear.
 	statusY := g.end - 1
 	if g.footerHeight == 2 || g.footerHeight > sidebarStatusAndRates {

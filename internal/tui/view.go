@@ -155,9 +155,15 @@ func (m *Model) renderFrame(repairFocus bool) {
 	modal := o.Dim
 	o.OverlayOwnsKeys = modal || p.Open || m.menu.IsOpen() || m.connections.Detail != nil
 	o.Header = m.pageHeader()
-	// The overview uses foreground and background colors as pixels. Render
-	// its complete layer before dimming, including the install card and chart.
-	if modal && !m.lowColor() && (o.Page == "overview" || o.firstStartRows > 0) {
+	// Installation and the first subscription handoff have their own scenery.
+	setup := o.InlineInstall || o.firstStartRows > 0 || o.Page == "overview" && overviewSetupVisible(o) ||
+		o.Page == "profiles" && m.scene.firstImport && !o.Snapshot.HasRun
+	if o.EffectiveTheme == prefs.ThemeGTAVI && m.colorProfile == colorprofile.TrueColor && !m.noColor && !setup {
+		o.skyline = &m.skyline
+	}
+	// Draw the full pixel layer before dimming so half-blocks retain
+	// their foreground and background colours behind a modal.
+	if modal && !m.lowColor() && (o.skyline != nil || o.Page == "overview" || o.firstStartRows > 0) {
 		o.Dim = false
 	}
 	g := m.populatePageBody(&o)
@@ -181,7 +187,7 @@ func (m *Model) renderFrame(repairFocus bool) {
 	if modal {
 		// Keep contrast for pixel graphics and capsule ends while dimming.
 		if !o.Dim || o.CapsuleSwitches && !o.PlainSwitches {
-			base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
+			base = theme.ShadeBackdrop(base, m.colorProfile, m.palette())
 		} else {
 			base = theme.Backdrop(base)
 		}
@@ -310,7 +316,7 @@ func (m *Model) renderOverlay(base string, o *dashboardOptions) {
 			m.screen, m.targets = m.renderWebsiteEditor(base)
 		case clientUpdateForm:
 			if m.about != nil {
-				base = theme.ShadeBackdrop(m.about.View().Content, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
+				base = theme.ShadeBackdrop(m.about.View().Content, m.colorProfile, m.palette())
 			}
 			m.screen, m.targets = m.renderClientUpdate(base)
 		case terminalForm:
@@ -348,10 +354,10 @@ func (m Model) View() tea.View {
 	}
 	// Style the canvas cells only. View's foreground/background properties emit
 	// OSC 10/11 and change the terminal's default palette, which we do not own.
-	light := m.effectiveTheme() == prefs.ThemeLight
+	palette := m.palette()
 	screen, noticeY := m.ctrlCNotice(m.arrivalScreen())
-	view := tea.NewView(theme.Adapt(theme.Render(screen, theme.Foreground, m.canvasBackground(), false), profile, light))
-	view.Images = m.switchImages(screen, light)
+	view := tea.NewView(theme.Adapt(theme.Render(screen, theme.Foreground, m.canvasBackground(), false), profile, palette))
+	view.Images = m.switchImages(screen, palette)
 	view.KeyboardEnhancements.ReportEventTypes = true
 	view.ReportFocus = true // Blurring disarms a pending Ctrl+C confirmation.
 	view.AltScreen = true
@@ -363,7 +369,7 @@ func (m Model) View() tea.View {
 		if view.Cursor.Position.Y >= noticeY {
 			view.Cursor = nil
 		} else {
-			view.Cursor.Color = theme.ForegroundForProfile(view.Cursor.Color, profile, light)
+			view.Cursor.Color = theme.ForegroundForProfile(view.Cursor.Color, profile, palette)
 		}
 	}
 	return view

@@ -80,7 +80,7 @@ func New(locale i18n.Localizer, preference string, profile colorprofile.Profile,
 	return &Model{
 		locale: locale, profile: profile, noColor: noColor, auto: preference == prefs.ThemeAuto,
 		controls: sceneControls,
-		scene:    sleepcat.Options{Phase: sleepcat.About, Light: preference == prefs.ThemeLight},
+		scene:    sleepcat.Options{Phase: sleepcat.About, Light: preference == prefs.ThemeLight, ViceCity: preference == prefs.ThemeGTAVI},
 	}
 }
 

@@ -91,6 +91,16 @@ python3 scripts/settings-pty.py --icons-only --png \
   --output .test-artifacts/icon-review
 ```
 
+### 主题切换与重启
+
+`--themes-only` 以真实 PTY 启动两个独立 TUI 进程，共用一份临时偏好文件。首次从默认深色切换到 GTA VI，重启后检查主题与画布颜色，浏览 160×45 的连接列表和 80×24 的中文进程详情，再打开「关于」页，验证摸猫、昼夜切换和更新弹窗。最后切回深色并核对保存值。连接数据和更新结果来自内存夹具，无需安装内核、启用代理或访问更新服务器。默认覆盖中英文、真彩色、256 色与 `NO_COLOR`。可加 `--png` 按终端字符和颜色生成预览。
+
+```sh
+python3 scripts/settings-pty.py --themes-only --keep-artifacts --output .test-artifacts/gta-vi
+```
+
+### 启动配色
+
 macOS 和 Linux 均可检查产品启动时的终端配色。
 
 ```sh

@@ -188,11 +188,11 @@ func TestSettingsHighlightsRestartOnlyWhenGeoDataNeedsItAndRestartIsAvailable(t 
 				t.Fatal("restart button was not rendered")
 			}
 			for _, palette := range []struct {
-				light bool
-				want  string
-			}{{false, tc.dark}, {true, tc.light}} {
+				colors theme.Palette
+				want   string
+			}{{theme.Mariana, tc.dark}, {theme.Mist, tc.light}} {
 				canvas := uv.NewScreenBuffer(width, len(card.Lines))
-				uv.NewStyledString(theme.Adapt(body, colorprofile.TrueColor, palette.light)).Draw(canvas, canvas.Bounds())
+				uv.NewStyledString(theme.Adapt(body, colorprofile.TrueColor, palette.colors)).Draw(canvas, canvas.Bounds())
 				expectThemeColor(t, "restart face", canvas.CellAt(x, y).Style.Bg, palette.want)
 			}
 		})
