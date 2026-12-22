@@ -96,3 +96,28 @@ func TestLakeLightsFollowTheScene(t *testing.T) {
 		}
 	}
 }
+
+func TestGTAVILakeReflectsNeonAtDusk(t *testing.T) {
+	o := Options{Width: 150, Height: 29, Phase: About, ViceCity: true}
+	water := canvas(o.Width, 14)
+	o.lake(water)
+	g, c := o.geometry(), o.lakeColors()
+	// Both hotels face the water. The central shadow, pink towers and
+	// warm reflection under the sun should survive the cool highlights.
+	if !slices.Contains(water[2][:g.x], "#56e4ed") ||
+		!slices.Contains(water[3][g.x+g.size:], "#56e4ed") {
+		t.Fatal("hotel lights missing from the reflected skyline")
+	}
+	dusk := slices.Concat(water...)
+	for _, ink := range []string{"#438cb1", c.shadow, c.peak, c.shine} {
+		if !slices.Contains(dusk, ink) {
+			t.Fatalf("missing reflected light %s", ink)
+		}
+	}
+	o.Light = true
+	o.lake(water)
+	day := slices.Concat(water...)
+	if slices.Contains(day, "#56e4ed") || slices.Contains(day, "#438cb1") {
+		t.Fatal("neon reflections remained in daylight")
+	}
+}

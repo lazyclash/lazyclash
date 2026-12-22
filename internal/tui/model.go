@@ -90,6 +90,7 @@ type Model struct {
 	form, name       string
 	inputFocus       string // The dialog owns focus while its page keeps the opener.
 	overview         overview.Model
+	skyline          overview.Skyline
 	websiteMenu      prefs.Website
 	websiteEditor    websiteEditorState
 	websiteList      *websiteListState

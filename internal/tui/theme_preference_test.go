@@ -20,6 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/selfupdate"
 	"github.com/nelvko/lazyclash/internal/testutil"
 	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -77,6 +78,47 @@ func TestGTAVISidebarSelectionAndFocus(t *testing.T) {
 	m.layout()
 	if m.View().Content != before {
 		t.Fatal("returning to Dark did not restore the original frame")
+	}
+}
+
+func TestGTAVIOverviewSkyline(t *testing.T) {
+	m := themeSample("overview-running")
+	m.width, m.height, m.keyHints.hidden = 177, 43, true
+	m.focus = "overview.card.dashboard.control.core"
+	m.applyThemePreference(prefs.ThemeGTAVI)
+	// The unadapted 256-colour layout has the same labels, chart and
+	// targets, but retains the plain card surfaces.
+	m.colorProfile = colorprofile.ANSI256
+	m.layout()
+	plain, targets := strings.Split(m.screen, "\n"), slices.Clone(m.targets)
+	chart, ok := layout.Find(m.overviewCards(), "overview.card.dashboard.traffic.title")
+	if !ok {
+		t.Fatal("fixture has no traffic card")
+	}
+	chartY := m.viewport().Y + chart.Y
+	m.colorProfile = colorprofile.TrueColor
+	m.layout()
+	if !slices.Equal(targets, m.targets) {
+		t.Fatal("skyline changed overview controls")
+	}
+	painted := strings.Split(m.screen, "\n")
+	if strings.Count(m.screen, "▀") <= strings.Count(strings.Join(plain, "\n"), "▀") ||
+		!slices.Equal(plain[chartY:], painted[chartY:]) {
+		t.Fatal("missing skyline or changed traffic chart")
+	}
+	text := func(row string) string { return strings.ReplaceAll(ansi.Strip(row), "▀", " ") }
+	for y, row := range painted {
+		if text(row) != text(plain[y]) {
+			t.Fatalf("changed text or control at row %d", y)
+		}
+	}
+	m.scroll = 3
+	m.renderLayout()
+	scrolled := strings.Split(m.screen, "\n")
+	m.colorProfile = colorprofile.ANSI256
+	m.renderLayout()
+	if !slices.Equal(scrolled[chartY-3:], strings.Split(m.screen, "\n")[chartY-3:]) {
+		t.Fatal("skyline scrolled into the chart")
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -160,6 +161,10 @@ func (m *Model) renderFrame(repairFocus bool) {
 		o.Dim = false
 	}
 	g := m.populatePageBody(&o)
+	if o.Page == "overview" && o.EffectiveTheme == prefs.ThemeGTAVI && m.colorProfile == colorprofile.TrueColor &&
+		!m.noColor && !o.InlineInstall && o.firstStartRows == 0 && !overviewSetupVisible(o) {
+		o.skyline = &m.skyline
+	}
 	// A short setup card can make room for diagnostics by dropping the
 	// landscape. Derive shortcuts from this frame's visible controls.
 	if !modal && !o.HideKeyHints {
