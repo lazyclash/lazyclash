@@ -1198,17 +1198,19 @@ def check_theme_round_trip(preview, binary, output, language, profile, args):
     """Start separate TUI processes with the same isolated settings directory."""
     words = labels(language)
     output.mkdir(parents=True)
-    canvas = {
-        "truecolor": {"dark": (46, 56, 66), "gta-vi": (37, 25, 52)},
-        "256": {"dark": (48, 48, 48), "gta-vi": (38, 38, 38)},
+    # The skyline shades the page title by position. At 160x45 the top
+    # left cell belongs to the solid sidebar, outside both illustrations.
+    sidebar = {
+        "truecolor": {"dark": (29, 34, 39), "gta-vi": (16, 13, 35)},
+        "256": {"dark": (28, 28, 28), "gta-vi": (18, 18, 18)},
     }
 
     def check_canvas(terminal, page, theme):
         if profile == "no-color":
             return
-        x, y = terminal.screen.require_text(words["dashboard.page." + page], last_row=3)
-        bg = terminal.screen.styles[y][x][1]
-        assert bg == canvas[profile][theme], (theme, profile, bg)
+        terminal.screen.require_text(words["dashboard.page." + page], last_row=3)
+        bg = terminal.screen.styles[0][0][1]
+        assert bg == sidebar[profile][theme], (theme, profile, bg)
 
     for current, target, arrow in (("dark", "gta-vi", b"\x1b[B"), ("gta-vi", "dark", b"\x1b[A")):
         report = output / (current + ".json")
