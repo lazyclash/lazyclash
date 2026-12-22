@@ -327,7 +327,7 @@ def main():
                 raise AssertionError("The proxy-port-only edit replaced Mihomo")
 
             runtime_stage = "editing the HTTP listener"
-            terminal.click_text("HTTP(S) Listener")
+            terminal.click_settings_gear("HTTP(S) Listener")
             terminal.wait("Edit External Control (API)")
             terminal.wait("API listening address")
             has_address = bool(initial["controller_port"] or initial.get("https_address"))
@@ -370,7 +370,7 @@ def main():
             paused = dict(expected, external_control_paused=True)
             for before, after in ((expected, paused), (paused, expected)):
                 runtime_stage = "pausing the listeners" if after.get("external_control_paused") else "resuming the listeners"
-                terminal.click_text("HTTP(S) Listener")
+                terminal.click_settings_gear("HTTP(S) Listener")
                 terminal.wait("Edit External Control (API)")
                 terminal.wait("Enable HTTP(S) API listeners")
                 terminal.wait(address)

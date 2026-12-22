@@ -122,7 +122,7 @@ def verify(instance, origin, output):
         terminal.wait("Allow LAN")
 
         def toggle(bind=None):
-            terminal.click_text("Allow LAN")
+            terminal.click_settings_gear("Allow LAN")
             terminal.wait("Binding address")
             terminal.key(b" ")
             if bind is not None:
@@ -131,15 +131,18 @@ def verify(instance, origin, output):
             terminal.settle()
             terminal.click_text("Save")
 
-        def returned():
-            terminal.wait("Edit Allow LAN", timeout=30)
+        def returned(enabled):
+            terminal.wait_absent("Binding address", timeout=30)
+            face = "░░██" if enabled else "██░░"
+            terminal.wait_until(lambda: terminal.screen.setting_control("Allow LAN", face),
+                                "LAN switch did not reflect the saved state", timeout=30)
             terminal.settle()
 
         toggle(address)
-        returned()
+        returned(True)
         assert check_state(True, address, []) == original_pid
         toggle()
-        returned()
+        returned(False)
         assert check_state(False, address, []) == original_pid
 
         # The running core keeps its rules in memory. On the next edit the real
@@ -157,12 +160,12 @@ def verify(instance, origin, output):
         assert not geo.exists() and lifecycle_events(unit) == initial
         terminal.click_text("Save")
         terminal.click_text("Apply & restart")
-        returned()
+        returned(True)
         assert geo.read_bytes() == origin.content["/geosite"]
         restarted_pid = check_state(True, "*", [STOPPED, STARTED])
         assert restarted_pid != original_pid, "confirmed restart kept the original process"
         toggle()
-        returned()
+        returned(False)
         assert check_state(False, "*", [STOPPED, STARTED]) == restarted_pid
         terminal.exit()
     except Exception:

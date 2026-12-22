@@ -443,6 +443,11 @@ class Terminal:
             raise AssertionError("Current PTY screen has no clickable text: " + label)
         self.click(*point)
 
+    def click_settings_gear(self, label):
+        self.wait_until(lambda: self.screen.setting_control(label, "⚙"),
+                        "Missing settings gear beside " + label)
+        self.click(*self.screen.setting_control(label, "⚙"))
+
     def replace_default_acceleration_url(self, address):
         default = "https://gh-proxy.org/"
         self.wait(default)
