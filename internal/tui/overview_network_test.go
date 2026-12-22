@@ -23,21 +23,18 @@ import (
 )
 
 func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
-	for _, tc := range []struct{ preference, panel string }{
-		{prefs.ThemeDark, theme.Panel},
-		{prefs.ThemeGTAVI, "#1a132c"},
-	} {
-		t.Run(tc.preference, func(t *testing.T) {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeGTAVI} {
+		t.Run(preference, func(t *testing.T) {
 			// The targets include a live uptime tooltip. Hold time still so
 			// only pointer motion can change the rendered state.
 			synctest.Test(t, func(t *testing.T) {
-				checkOverviewNetworkHover(t, tc.preference, tc.panel)
+				checkOverviewNetworkHover(t, preference)
 			})
 		})
 	}
 }
 
-func checkOverviewNetworkHover(t *testing.T, preference, panel string) {
+func checkOverviewNetworkHover(t *testing.T, preference string) {
 	t.Helper()
 	b := newOverviewPTYBackend("desktop").fakeBackend
 	b.prefs.Theme = preference
@@ -64,7 +61,15 @@ func checkOverviewNetworkHover(t *testing.T, preference, panel string) {
 			}
 			cells := themeViewCells(m)
 			for _, col := range []int{left - 2, left, hit.X - 1, hit.X + hit.W} {
-				expectThemeColor(t, id+" row", cells.CellAt(col, hit.Y).Style.Bg, panel)
+				// The skyline shades each cell differently. Hover must preserve
+				// the exact rendered cell on either side of the switch.
+				cell := cells.CellAt(col, hit.Y)
+				if !cell.Equal(idle.CellAt(col, hit.Y)) {
+					t.Fatalf("%s at x=%d: hover changed row cell (%d, %d)", id, x, col, hit.Y)
+				}
+				if preference == prefs.ThemeDark {
+					expectThemeColor(t, id+" row", cell.Style.Bg, theme.Panel)
+				}
 			}
 			rail := hit.X + hit.W - 3
 			if changed := !cells.CellAt(rail, hit.Y).Equal(idle.CellAt(rail, hit.Y)); changed != (hover == id) {
