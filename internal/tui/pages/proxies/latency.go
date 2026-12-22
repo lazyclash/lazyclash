@@ -38,8 +38,9 @@ type DelayPending struct {
 }
 
 type LatencyRun struct {
-	Group string
-	Key   app.ProxyDelayKey
+	Group  string
+	Key    app.ProxyDelayKey
+	Notify bool
 }
 
 type LatencyGroup struct {
@@ -104,10 +105,24 @@ func (m *Frame) syncDelaySettings() {
 	}
 }
 
+// A single test requested from a dialog outlives that dialog. Navigation
+// still cancels tests, and a normal off-page frame needs no delay directory.
+func (m *Frame) needsDelayDirectory() bool {
+	if m.Page == "proxies" || m.NodeTestOverlay {
+		return true
+	}
+	for _, run := range m.Model.Latency.Runs {
+		if run.Notify {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Frame) SyncDelayDirectory() tea.Cmd {
 	m.syncDelaySettings()
 	p := &m.Model.Latency
-	if p.Directory != nil || p.Obsolete || m.Page != "proxies" || m.Quitting || m.Direct() || !m.Ready() {
+	if p.Directory != nil || p.Obsolete || !m.needsDelayDirectory() || m.Quitting || m.Direct() || !m.Ready() {
 		return nil
 	}
 	p.Directory = app.NewProxyDelayDirectory(m.Snapshot)
@@ -212,7 +227,7 @@ func (m *Frame) delayHistory(group, node string) Measurement {
 }
 
 func (m *Frame) TestNode(group, node string) tea.Cmd {
-	if m.Page != "proxies" || m.Direct() || !m.Ready() || m.Busy || m.Quitting {
+	if m.Page != "proxies" && !m.NodeTestOverlay || m.Direct() || !m.Ready() || m.Busy || m.Quitting {
 		return nil
 	}
 	if m.DelayBackend == nil {
@@ -274,7 +289,7 @@ func (m *Frame) startDelay(group string, targets []app.ProxyDelayTarget, interac
 	}
 	if interactive {
 		key := targets[0].Key()
-		p.Runs[id] = LatencyRun{Key: key}
+		p.Runs[id] = LatencyRun{Key: key, Notify: m.NodeTestOverlay}
 		p.Interactive[key] = id
 	} else {
 		p.Runs[id] = LatencyRun{Group: group}
@@ -345,6 +360,16 @@ func (m *Frame) ApplyDelayUpdates(updates []app.ProxyDelayRunUpdate) tea.Cmd {
 		canceled := 0
 		for _, target := range update.Targets {
 			m.ApplyDelayTarget(update.ID, target)
+			if run.Notify && update.Done && !update.Cancelled && update.Err == nil {
+				group, node := target.Target.Group, target.Target.Name
+				if sample := m.Delay(group, node); sample.Run == update.ID {
+					label := m.CachedDelayLabel(group, node)
+					if sample.Result.State == "success" {
+						label += " ms"
+					}
+					m.Reports = append(m.Reports, LatencyReport{Node: node, Result: label})
+				}
+			}
 			switch target.State {
 			case app.ProxyDelayTimeout:
 				group.Timeouts++

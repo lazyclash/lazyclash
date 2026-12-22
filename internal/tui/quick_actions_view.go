@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -26,16 +27,32 @@ func (m *Model) renderQuickActions(base string, o dashboardOptions) (string, []l
 	// Keep the search field stationary while filtering. Short windows give
 	// its border and the gap below it to the list before dropping any rows.
 	q := &m.quick
-	q.items = m.quickActionMatches(o)
+	title, empty := m.tr("quick.title"), m.tr("quick.empty")
+	capacity := quickActionRows
+	if p := q.picker; p != nil {
+		title, capacity = p.title, min(capacity, len(p.control.Items))
+		if p.control.NoMatches != "" {
+			empty = p.control.NoMatches
+		}
+		if !m.quickPickerCurrent(p) {
+			q.items, empty = nil, m.tr("quick.changed")
+		} else if q.items == nil {
+			q.items = p.matches(m.input.Value())
+		}
+	} else {
+		q.refresh(m.quickActionMatches(o))
+		if len(q.items) == 0 && strings.TrimSpace(m.input.Value()) == "" {
+			empty = m.tr("quick.unavailable")
+		}
+	}
 	q.move(0)
 	field := m.textFormField(formInputID, &m.input, inner, height < 13, false)
 	top := 2 + len(field.Lines)
 	if height >= 13 {
 		top++
 	}
-	rows := min(quickActionRows, height-top-1)
+	rows := min(capacity, height-top-1)
 	s := m.newModalSurface(width, top+rows+1)
-	title := m.tr("quick.title")
 	s.PutBlock(inset, 1, modal.Title(title, inner))
 	count := fmt.Sprintf("%d / %d", q.selected+1, len(q.items))
 	if len(q.items) > 0 && ansi.StringWidth(title+count)+2 <= inner {
@@ -43,7 +60,7 @@ func (m *Model) renderQuickActions(base string, o dashboardOptions) (string, []l
 	}
 	hits := s.PutBlock(inset, 2, field)
 	if len(q.items) == 0 {
-		s.Put(inset, top, theme.Render(layout.Crop(m.tr("quick.empty"), inner), theme.Muted, modalBackground, false))
+		s.Put(inset, top, theme.Render(layout.Crop(empty, inner), theme.Muted, modalBackground, false))
 	}
 	start := max(0, q.selected-rows+1)
 	for i := start; i < min(start+rows, len(q.items)); i++ {
@@ -55,6 +72,10 @@ func (m *Model) renderQuickActions(base string, o dashboardOptions) (string, []l
 }
 
 func (m *Model) quickActionRow(a quickAction, width int, selected bool) string {
+	if p := m.quick.picker; p != nil {
+		option := widget.MenuItem{Label: a.label, Suffix: a.detail, Checked: a.value == p.control.Value}
+		return m.icons().SelectOptionRow(option, width, selected, a.id == m.hover, 0)
+	}
 	bg, marker := modalBackground, "  "
 	if selected {
 		bg, marker = theme.ModalRowSelected, widget.IconFocus+" "
@@ -82,7 +103,7 @@ func (m *Model) quickActionRow(a quickAction, width int, selected bool) string {
 	}
 	// Verbs and the Enter hint still distinguish navigation from a write
 	// when the right column would cut into the command or its scope.
-	if width >= 44 && ansi.StringWidth(label+kind)+6 <= width {
+	if width >= 44 && ansi.StringWidth(a.label+kind)+6 <= width {
 		label = layout.Pair(label, theme.Render(kind+" ", ink, bg, false), width-2)
 	}
 	return theme.Render(marker, theme.Focus, bg, false) +

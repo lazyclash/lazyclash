@@ -32,10 +32,17 @@ func (m *Model) openRouteMembers() {
 		return
 	}
 	group, ok := m.overviewFrame().MemberGroup()
-	proxies := m.proxyFrame()
-	if !ok || !proxies.Ready() {
+	if !ok || !m.proxyFrame().Ready() {
 		return
 	}
+	control := m.routeMemberSelect(group)
+	if len(control.Items) > 1 && m.openPageSelectionMenu("overview", overview.RouteMemberID, control) {
+		m.routeMembers = &routeMemberMenu{group: group, directory: m.snapshot}
+	}
+}
+
+func (m *Model) routeMemberSelect(group controller.Group) widget.Select {
+	proxies := m.proxyFrame()
 	control := widget.Select{
 		Value: group.Now, Layout: widget.SelectInline,
 		SearchPlaceholder: m.tr("proxies.search_group_placeholder"),
@@ -51,14 +58,15 @@ func (m *Model) openRouteMembers() {
 			ID: node, Label: node, Suffix: proxies.CachedDelayLabel(group.Name, node),
 		})
 	}
-	if len(control.Items) > 1 && m.openPageSelectionMenu("overview", overview.RouteMemberID, control) {
-		m.routeMembers = &routeMemberMenu{group: group, directory: m.snapshot}
-	}
+	return control
 }
 
 func (m *Model) routeMembersCurrent() bool {
-	saved := m.routeMembers
-	if saved == nil || !m.pageSelectionMenuAvailable("overview") || !m.proxyFrame().Ready() {
+	return m.pageSelectionMenuAvailable("overview") && m.routeSelectionCurrent(m.routeMembers)
+}
+
+func (m *Model) routeSelectionCurrent(saved *routeMemberMenu) bool {
+	if saved == nil || !m.proxyFrame().Ready() {
 		return false
 	}
 	group, ok := m.overviewFrame().MemberGroup()
@@ -79,12 +87,16 @@ func (m *Model) applyRouteMember(result widget.MenuResult) tea.Cmd {
 		return nil
 	}
 	m.revealOverviewGroupSelection()
-	if result.Action == "" || result.Action == saved.group.Now {
+	return m.applyObservedMember(saved, result.Action)
+}
+
+func (m *Model) applyObservedMember(saved *routeMemberMenu, node string) tea.Cmd {
+	if node == "" || node == saved.group.Now {
 		return nil
 	}
-	if saved.directory.ProxySelection(saved.group.Name, result.Action) != m.snapshot.ProxySelection(saved.group.Name, result.Action) {
+	if saved.directory.ProxySelection(saved.group.Name, node) != m.snapshot.ProxySelection(saved.group.Name, node) {
 		m.failure = m.tr("diagnostic.runtime.selectionChanged")
 		return nil
 	}
-	return m.submitProxyMember(saved.group, result.Action)
+	return m.submitProxyMember(saved.group, node)
 }

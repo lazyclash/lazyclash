@@ -25,8 +25,9 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 		selector = m.menu.Anchor().ID
 	}
 	return &proxies.Frame{
-		Icons: m.icons(),
-		Model: &m.proxies, Context: m.ctx, Snapshot: m.snapshot, Locale: m.locale,
+		Icons:           m.icons(),
+		NodeTestOverlay: m.form == quickActionsForm && backend != nil,
+		Model:           &m.proxies, Context: m.ctx, Snapshot: m.snapshot, Locale: m.locale,
 		DelayBackend: backend, CoreState: state, CoreEmpty: empty, CoreIdle: m.coreListIdle(), HasCoreEmpty: hasEmpty,
 		Page: m.page, PointerFocus: m.pagePointer, Focus: m.focus, Hover: m.hover, Scroll: m.scroll, Visible: m.targets,
 		Width: m.width, Height: m.height, WideWidth: frame.SidebarMinWidth, BodyWidth: g.Width, BodyTop: g.Y, BodyHeight: g.Height,
@@ -59,6 +60,8 @@ func (m *Model) applyProxyFrame(frame *proxies.Frame) tea.Cmd {
 	for _, report := range frame.Reports {
 		if report.Err != nil {
 			m.reportProxyDelayError(report.Err)
+		} else if report.Node != "" {
+			m.notifyNodeDelay(report.Node, report.Result)
 		} else {
 			m.notifyProxyTestIssues(report)
 		}

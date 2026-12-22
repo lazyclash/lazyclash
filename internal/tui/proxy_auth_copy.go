@@ -51,17 +51,25 @@ func (m *Model) proxyCopyAccounts(d *modal.Document) {
 }
 
 func (m *Model) copyProxyAddress() tea.Cmd {
-	if !m.pageSelectionMenuAvailable("settings") || !m.snapshotReady || m.snapshotStale || !m.snapshot.Installed {
+	if m.page != "settings" {
+		return nil
+	}
+	return m.copyAddressFromPage()
+}
+
+func (m *Model) canCopyProxyAddress() bool {
+	return m.snapshotReady && !m.snapshotStale && m.snapshot.Installed &&
+		m.snapshot.RuntimeSettings.ProxyAddress("") != ""
+}
+
+func (m *Model) copyAddressFromPage() tea.Cmd {
+	if !m.pageSelectionMenuAvailable(m.page) || !m.canCopyProxyAddress() {
 		return nil
 	}
 	saved := m.snapshot.RuntimeSettings
 	if saved.ProxyUserCount == 0 {
-		address := saved.ProxyAddress("")
-		if address == "" {
-			return nil
-		}
 		m.resolveNotificationIssue("settings.copyProxyAddress")
-		return m.notifyCopyRequest(proxyAddressClipboard(address, m.locale))
+		return m.notifyCopyRequest(proxyAddressClipboard(saved.ProxyAddress(""), m.locale))
 	}
 	return m.requestProxyCopy(nil, "", nil)
 }
@@ -148,7 +156,7 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		if !m.currentCopyTarget(msg.terminal, &m.network) {
 			return nil
 		}
-	} else if m.page != "settings" || m.network.Open {
+	} else if !m.pageSelectionMenuAvailable(m.notification.operation.Page) || !m.canCopyProxyAddress() {
 		return nil
 	}
 	if cancelled {
@@ -174,7 +182,7 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 	}
 	p := network.New()
 	p.Kind, p.Open, p.Step = "copyProxy", true, "choose"
-	p.ReturnFocus, p.Focus, p.Reveal = "settings.copyProxyAddress", network.CopyAccountID(0), true
+	p.ReturnFocus, p.Focus, p.Reveal = m.focus, network.CopyAccountID(0), true
 	p.Access.Auth.Current = msg.accounts
 	if msg.terminal != nil {
 		// Keep the editor, including unsaved fields and scroll position,

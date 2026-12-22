@@ -99,7 +99,7 @@ func (m *Frame) Sync() tea.Cmd {
 		m.Model.Order = make(map[string][]string)
 	}
 	m.syncDelaySettings()
-	if m.Page != "proxies" || m.Direct() || m.Quitting || !m.Ready() {
+	if !m.needsDelayDirectory() || m.Direct() || m.Quitting || !m.Ready() {
 		m.StopTests()
 	}
 	if sourceChanged {

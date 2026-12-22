@@ -60,6 +60,18 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 	cmd := frame.Activate(id)
 	return tea.Batch(m.applyProxyFrame(frame), cmd)
 }
+
+func (m *Model) notifyNodeDelay(node, result string) {
+	n := &m.notification
+	key := notificationKey("proxy.node-test", node)
+	index := slices.IndexFunc(n.Items, func(item notice.Item) bool { return item.Key == key })
+	n.nextOperation++
+	n.Publish(notice.Item{
+		Operation: n.nextOperation, Key: key, Page: m.page, Kind: "info",
+		Message: layout.Clean(node) + " · " + result, Remaining: 4 * time.Second,
+	}, index)
+}
+
 func (m *Model) reportProxyDelayError(err error) {
 	n := &m.notification
 	key := "proxy.test.error"

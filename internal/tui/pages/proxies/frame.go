@@ -22,6 +22,7 @@ type Frame struct {
 	Snapshot                                             app.Snapshot
 	Locale                                               i18n.Localizer
 	DelayBackend                                         DelayBackend
+	NodeTestOverlay                                      bool
 	CoreEmpty                                            widget.EmptyStateOptions
 	Visible                                              []layout.Region
 	CoreState                                            string
@@ -61,6 +62,7 @@ type Selection struct {
 
 type LatencyReport struct {
 	Group                     string
+	Node, Result              string
 	Total, Failures, Timeouts int
 	Err                       error
 }
