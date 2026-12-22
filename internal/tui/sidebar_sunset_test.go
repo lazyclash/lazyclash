@@ -21,12 +21,13 @@ func sunsetModel(height int) Model {
 }
 
 func TestGTAVISunsetMotion(t *testing.T) {
-	for _, height := range []int{40, 43} {
+	for _, height := range []int{40, 41, 42, 43} {
 		m := sunsetModel(height)
 		focus, scroll, hits := m.focus, m.scroll, slices.Clone(m.targets)
 		start := strings.Split(m.screen, "\n")
 		s := m.sidebar.sunset
-		star, wave := false, false
+		star := false
+		waves := make(map[int]bool)
 		for range sunsetPeriod {
 			tick := m.sidebar.sunset.pending
 			if tick == nil || m.syncSunset() != nil {
@@ -47,10 +48,10 @@ func TestGTAVISunsetMotion(t *testing.T) {
 					t.Fatalf("changed dashboard row %d outside sunset", y)
 				case s.first+i < 2:
 					star = true
-				case s.first+i >= 8:
-					wave = true
+				case s.first+i >= firstRipple:
+					waves[s.first+i] = true
 				default:
-					t.Fatalf("moved the skyline at row %d", y)
+					t.Fatalf("moved the palm or sunset at row %d", y)
 				}
 				tail, ok := strings.CutPrefix(start[y], s.lines(s.phase)[i])
 				if !ok || row != s.lines(tick.phase)[i]+tail {
@@ -58,7 +59,7 @@ func TestGTAVISunsetMotion(t *testing.T) {
 				}
 			}
 		}
-		if !star || !wave || focus != m.focus || scroll != m.scroll || !slices.Equal(hits, m.targets) {
+		if !star || len(waves) != s.first+s.height-firstRipple || focus != m.focus || scroll != m.scroll || !slices.Equal(hits, m.targets) {
 			t.Fatalf("height %d: missing motion or moved controls", height)
 		}
 	}

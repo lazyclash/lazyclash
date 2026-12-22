@@ -15,7 +15,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-const sunsetPeriod = 48 // Twelve seconds at four frames per second.
+const (
+	sunsetPeriod = 48 // Twelve seconds at four frames per second.
+	firstRipple  = 7
+)
 
 type sunsetTick struct{ phase int }
 
@@ -116,7 +119,7 @@ func moveSunset(phase, y int, glyphs []rune, fg []byte) {
 	// A single star brightens for three ticks. The lower star remains
 	// visible even when the outer sky is cropped on short screens.
 	if y < 2 {
-		stars := [...]struct{ row, col, start int }{{0, 16, 5}, {1, 13, 16}, {0, 1, 30}, {1, 13, 41}}
+		stars := [...]struct{ row, col, start int }{{0, 10, 5}, {1, 17, 16}, {0, 10, 30}, {1, 17, 41}}
 		for _, star := range stars {
 			if t := phase - star.start; y == star.row && t >= 0 && t < 3 {
 				fg[star.col] = "sAs"[t]
@@ -127,13 +130,15 @@ func moveSunset(phase, y int, glyphs []rune, fg []byte) {
 		}
 		return
 	}
-	if y < 8 {
+	if y < firstRipple {
 		return
 	}
 	// Only the light moves. Keep the water's depth gradient and the
 	// shoreline fixed. Near ripples travel faster than distant ones.
 	wave := [...]int{0, 1, 1, 0, 0, -1, -1, 0}
-	step := phase / (11 - y)
+	// Each strip completes a whole number of waves in the loop.
+	interval := [...]int{6, 3, 2, 1}
+	step := phase / interval[y-firstRipple]
 	shift := func(left, right, offset int) {
 		dx := wave[(step+offset)%len(wave)]
 		switch dx {
@@ -145,38 +150,44 @@ func moveSunset(phase, y int, glyphs []rune, fg []byte) {
 			copy(glyphs[left:right-1], glyphs[left+1:right])
 		}
 	}
+	if y == firstRipple {
+		shift(9, 16, 2) // Keep the palm's headland still.
+		return
+	}
 	shift(0, 8, 3)
 	shift(8, 16, 0)
 	shift(16, 20, 7)
 }
 
 // Each row is a stencil with a foreground and a background key per cell.
-// Partial blocks shape the fronds and sun. Smaller marks pick out windows
-// and ripples without changing the terminal's cell size.
+// Partial blocks shape the palm, striped sun and low headland. The four
+// water rows taper into the sidebar below the horizon.
 var sunsetFrames = sync.OnceValue(func() [][]string {
 	type stencil struct{ glyphs, fg, bg string }
 	rows := [...]stencil{
-		{" ·      ✦       ·   ", ".K......s.......p...", "...................."},
-		{"▂▄▂▗▅▆▅▂▆▆▆▆▆·▆▆▆▆▆▆", "........33333K333333", "33333333222223222222"},
-		{"▃▅▙▛▘▃▅▃▂▅▆▇▇▆▅▂▄▄▄▄", "........BAAAAAAB5555", "44444444444444444444"},
-		{"▘▗▛ ▛▀▜▖▄▄▄▄▄▄▄▄▇▖━━", "........CCCCCCCCCC77", "555.555CBBBBBBBB5666"},
-		{"▗▛▗▌▝▜▖▄▄▄▄▄▄▄▄▄▄▄▄▄", ".......EEEEEEEEEEE77", "666666DDDDDDDDDDDD66"},
-		{"▘▗▘▌ ▝▌▆▆▆▆▆▆▆▆▆▆▌▅▂", "....7..eeeeeeeeeeeWW", "77777776555555555777"},
-		{"▃▂▐▘▂▆▕▅▃▄▄▄▄▄▄▃▃▕▔▃", "MW..3MpWMFFFFFFFWtqW", "888888MeF55555557MWM"},
-		{"▅▆▛▅▃▔⣊▄▔▃▂▂▁▂▅⠂▔⠆⠶⢸", ".....qp.pMWWWMWpqKpp", "MWWM3WMWW544445MWWWW"},
-		{"▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔", "wwwwwtwKpKEFCEpKtKpt", "......12MM335533MM22"},
-		{"▔▔──━━▔▔▔━━▔▔▔━━▔▔▔─", "wtwwttqtK46ECC66tqww", "...................."},
-		{"  ▔▔  ▔▔ ▔▔▔━━▔▔▔▔  ", "..ww..tw.46Fp654wK..", "...................."},
+		{"          ✦         ", "..........p.........", "...................."},
+		{"▁▃▅▃▗▅▇▆▃▁▆▆▆▆▆▆▆·▆▆", "..........3333333p33", "33333333332222222322"},
+		{"▃▅▃▙▛▘▃▅▃▄▆▇▇▇▆▄▁▄▆▆", ".........AAAAAAAB555", "44444444444444444444"},
+		{"▘▗▛ ▛▀▜▖▄▄▄▄▄▄▄▄▄▆━━", "........CCCCCCCCCC77", "555.555CBBBBBBBBB566"},
+		{"▗▛▘▌▝▜▖▄▄▄▄▄▄▄▄▄▄▄▌▄", ".......EEEEEEEEEEED7", "6666666DDDDDDDDDDD66"},
+		{"▘ ▗▘ ▝▌▆▆▆▆▆▆▆▆▆▆▆▘▄", ".8..8..eeeeeeeeeeeE8", "788888E5555555555577"},
+		{"▅▆▟▅▄▂▁▁▃▅▅▅▅▅▅▅▃▁▂▃", ".......gFFFFFFFFFggg", "88888888555555555788"},
+		{"▔▔▔▔▔▔▔━━━━━━━━━━━━━", ".......tqKpFECEFKtqt", "WWWWWTTTT3ig5fg33TTT"},
+		{"──▔▔▔▔▔▔━━▔▔▔▔▔━━▔▔▔", "wwwtqtwVKGpFEFpKVqtw", "11TTTTThMM34G43MhTTT"},
+		{"──  ▔▔▔▔ ▔▔━━━▔▔▔▔──", "ww..tqtK.gGFPFGgwvww", "...................."},
+		{"   ▔▔ ▔  ▔▔▔▔▔  ▔▔  ", "...ww.v..gGpjf..tw..", "...................."},
 	}
 	ink := map[byte]string{
 		'.': theme.SidebarBackground, '1': "#1c1136", '2': "#30194f",
 		'3': "#4e246f", '4': "#722d8c", '5': "#9a327e", '6': "#c33f84", '7': "#e85a90", '8': "#fb878a",
 		'A': "#fff2b4", 'B': "#ffdd92", 'C': "#ffc580", 'D': theme.Focus,
 		'E': theme.PrimaryButtonBackground, 'e': "#ff6e83", 'F': "#ff6aa9",
+		'P': "#ffada5", 'G': "#b34085", 'f': "#85306e", 'g': "#532761", 'j': "#e83a8e",
+		'T': "#29204d", 'v': "#474384", 'V': "#685194", 'h': "#361d54", 'i': "#492050",
 		'W': "#211338", 'M': "#33164f", 'K': "#9959b0", 't': "#438cb1", 'w': "#343269",
 		'p': theme.Accent, 'q': theme.TrafficDownloadColor, 's': theme.PageTitleForeground,
 	}
-	// Share identical scanlines across the loop, including the entire skyline.
+	// Share identical scanlines across the loop, including the palm and sun.
 	cache := make(map[stencil]string)
 	frames := make([][]string, sunsetPeriod)
 	for phase := range frames {
