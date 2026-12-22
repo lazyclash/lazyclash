@@ -115,7 +115,7 @@ func (m *Model) render() {
 	m.targets = canvas.Targets
 	m.screen = style(strings.Join(canvas.Lines, "\n"), p.ink, p.bg)
 	if colored {
-		m.screen = theme.Adapt(m.screen, m.profile, false)
+		m.screen = theme.Adapt(m.screen, m.profile, theme.Mariana)
 	}
 }
 

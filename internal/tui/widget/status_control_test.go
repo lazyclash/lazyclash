@@ -30,7 +30,7 @@ func TestStatusControlUsesLocalizedFacesAndTerminalCells(t *testing.T) {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 			for _, focused := range []bool{false, true} {
 				o := ButtonOptions{Kind: ButtonText, Surface: theme.Panel, TextColor: ink, Plain: profile == colorprofile.ASCII, Focused: focused, Disabled: !tc.control.Toggle.Enabled()}
-				view := theme.Adapt(Button(label, o), profile, false)
+				view := theme.Adapt(Button(label, o), profile, theme.Mariana)
 				if !strings.Contains(ansi.Strip(view), tc.label) || ansi.StringWidth(view) != 4+ansi.StringWidth(tc.label) || strings.Contains(view, "\x1b[31mCore") {
 					t.Fatalf("profile=%v focus=%t: %q", profile, focused, view)
 				}

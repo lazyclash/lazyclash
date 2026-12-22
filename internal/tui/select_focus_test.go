@@ -44,6 +44,10 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 		{"Mist truecolor", prefs.ThemeLight, colorprofile.TrueColor, true},
 		{"Mist no color", prefs.ThemeLight, colorprofile.ASCII, true},
 		{"Mariana truecolor", prefs.ThemeDark, colorprofile.TrueColor, false},
+		{"GTA VI truecolor", prefs.ThemeGTAVI, colorprofile.TrueColor, true},
+		{"GTA VI ANSI256", prefs.ThemeGTAVI, colorprofile.ANSI256, true},
+		{"GTA VI ANSI16", prefs.ThemeGTAVI, colorprofile.ANSI, true},
+		{"GTA VI no color", prefs.ThemeGTAVI, colorprofile.ASCII, true},
 		{"No color", prefs.ThemeDark, colorprofile.ASCII, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,7 +95,7 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 			if tc.theme == prefs.ThemeLight && tc.profile == colorprofile.TrueColor {
 				screen := themeViewCells(m)
 				frame := screen.CellAt(bounds.X, bounds.Y).Style
-				ink := theme.ForegroundForProfile(lipgloss.Color(theme.Border), tc.profile, true)
+				ink := theme.ForegroundForProfile(lipgloss.Color(theme.Border), tc.profile, theme.Mist)
 				if frame.Fg == nil || rgba(frame.Fg) != rgba(ink) {
 					t.Fatalf("dropdown edge color %v, want theme border %v", frame.Fg, ink)
 				}
@@ -127,7 +131,7 @@ func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
 }
 
 func TestSettingsSelectArrowContrast(t *testing.T) {
-	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight} {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight, prefs.ThemeGTAVI} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			directionCleanup(t, &m)
@@ -158,7 +162,7 @@ func TestSelectCheckAndScrollbarColors(t *testing.T) {
 	for _, name := range strings.Fields("Auto DIRECT Work Group Proxy Office Home One Two Three Four Five") {
 		d.Items = append(d.Items, widget.MenuItem{ID: name, Label: name})
 	}
-	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight} {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight, prefs.ThemeGTAVI} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
 				m := Model{width: 24, height: 8, theme: preference, colorProfile: profile}
@@ -180,9 +184,8 @@ func TestSelectCheckAndScrollbarColors(t *testing.T) {
 						}
 						return
 					}
-					light := preference == prefs.ThemeLight
-					if rgba(mark.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(ink), profile, light)) ||
-						rgba(cursor.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(theme.Focus), profile, light)) {
+					if rgba(mark.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(ink), profile, m.palette())) ||
+						rgba(cursor.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(theme.Focus), profile, m.palette())) {
 						t.Fatal("check or focus marker lost its semantic color")
 					}
 					if ratio := terminalContrast(mark.Style.Fg, mark.Style.Bg); ratio < 4.5 {

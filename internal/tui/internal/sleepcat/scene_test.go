@@ -19,15 +19,15 @@ var sizes = [][2]int{
 
 func TestSceneFitsCells(t *testing.T) {
 	for _, size := range sizes {
-		for _, light := range []bool{false, true} {
+		for _, palette := range []theme.Palette{theme.Mariana, theme.Mist} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 				for _, phase := range []Phase{Idle, Download, Interrupted, Awake, About} {
-					o := Options{Width: size[0], Height: size[1], Light: light, Indexed: profile == colorprofile.ANSI256, Phase: phase}
+					o := Options{Width: size[0], Height: size[1], Light: palette == theme.Mist, Indexed: profile == colorprofile.ANSI256, Phase: phase}
 					rows := Render(o)
 					if len(rows) != o.Height {
 						t.Fatalf("%+v has %d rows", o, len(rows))
 					}
-					content := theme.Adapt(strings.Join(rows, "\n"), profile, light)
+					content := theme.Adapt(strings.Join(rows, "\n"), profile, palette)
 					if !strings.Contains(content, "▀") || strings.Contains(ansi.Strip(content), "?") != (phase == Interrupted) {
 						t.Fatalf("missing artwork or incorrect interruption marker for %+v", o)
 					}

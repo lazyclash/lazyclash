@@ -685,9 +685,10 @@ func TestSettingsThemeMenuTracksTriggerAndKeepsChoicePending(t *testing.T) {
 				{ID: prefs.ThemeAuto, Label: tc.auto},
 				{ID: prefs.ThemeLight, Label: tc.light},
 				{ID: prefs.ThemeDark, Label: tc.dark, Checked: true},
+				{ID: prefs.ThemeGTAVI, Label: "GTA VI"},
 			}
 			if !m.menu.IsOpen() || len(m.menu.Items()) != len(options) {
-				t.Fatalf("expected three theme options, got %+v", m.menu)
+				t.Fatalf("expected %d theme options, got %+v", len(options), m.menu)
 			}
 			for i, want := range options {
 				if got := m.menu.Items()[i]; got != want {
@@ -719,6 +720,7 @@ func TestSettingsThemeExplainsAutoChoiceWithoutMovingControls(t *testing.T) {
 			for _, want := range []struct{ theme, effective, label, note string }{
 				{prefs.ThemeDark, prefs.ThemeDark, tc.dark, ""},
 				{prefs.ThemeLight, prefs.ThemeLight, tc.light, ""},
+				{prefs.ThemeGTAVI, prefs.ThemeGTAVI, "GTA VI", ""},
 				{prefs.ThemeAuto, prefs.ThemeDark, tc.auto, tc.autoDark},
 				{prefs.ThemeAuto, prefs.ThemeLight, tc.auto, tc.autoLight},
 			} {

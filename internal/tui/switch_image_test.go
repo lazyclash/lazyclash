@@ -47,7 +47,7 @@ func TestSwitchGraphicsWithoutGlyphs(t *testing.T) {
 			}
 			check := func(pos float64, hovered bool) {
 				t.Helper()
-				want := (widget.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, false, hovered)
+				want := (widget.Switch{}).CapsuleImage(pos, image.Pt(15, 30), colorprofile.TrueColor, m.palette(), hovered)
 				want.X, want.Y = hit.X+hit.W-4, hit.Y
 				for _, img := range m.View().Images {
 					if img == want {

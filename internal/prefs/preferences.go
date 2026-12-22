@@ -21,6 +21,7 @@ const (
 	ThemeLight = "light"
 	ThemeDark  = "dark"
 	ThemeAuto  = "auto"
+	ThemeGTAVI = "gta-vi"
 )
 
 const (
@@ -207,5 +208,5 @@ func ValidIconStyle(style string) bool {
 }
 
 func ValidTheme(theme string) bool {
-	return theme == ThemeLight || theme == ThemeDark || theme == ThemeAuto
+	return theme == ThemeLight || theme == ThemeDark || theme == ThemeAuto || theme == ThemeGTAVI
 }

@@ -88,7 +88,7 @@ func TestThemePreferenceDefaultsAndPersists(t *testing.T) {
 			t.Fatalf("reading %s: prefs=%+v err=%v", raw, saved, err)
 		}
 	}
-	for _, theme := range []string{prefs.ThemeLight, prefs.ThemeDark, prefs.ThemeAuto} {
+	for _, theme := range []string{prefs.ThemeLight, prefs.ThemeGTAVI, prefs.ThemeDark, prefs.ThemeAuto} {
 		testutil.NoError(t, a.SaveThemePreference(t.Context(), theme))
 		saved, err := a.ReadPreferences(t.Context())
 		if err != nil || saved.Theme != theme || saved.Language != "zh-Hans" {

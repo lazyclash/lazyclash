@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"sync"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -207,6 +208,16 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 			}
 			layout.PutRows(lines, 1, y, theme.Render(line, foreground, background, o.Dim), g.width)
 		}
+		// The sunset rail occupies the existing inset. Focus keeps its own
+		// arrow, and low-color terminals keep the plain current-page bullet.
+		if page == o.Page && o.EffectiveTheme == prefs.ThemeGTAVI && !popup && !o.PlainButtons && !o.Dim {
+			y := index*g.itemHeight + g.itemHeight/2
+			layout.PutRows(lines, 0, y, theme.Render("▌", theme.PrimaryButtonBackground, background, false), g.width)
+			if g.itemHeight == 3 {
+				layout.PutRows(lines, 0, y-1, theme.Render("▖", theme.Focus, background, false), g.width)
+				layout.PutRows(lines, 0, y+1, theme.Render("▘", theme.Accent, background, false), g.width)
+			}
+		}
 		if halfRows && previous != background {
 			edge := widget.HalfRow(width, previous, background, theme.SidebarBackground)
 			layout.PutRows(lines, x, index*g.itemHeight, edge, g.width)
@@ -286,6 +297,49 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 	return visible
 }
 
+// Pair two pixel rows per cell. The palm, sunset and reflections use the
+// same palette tokens as the controls, including their indexed fallbacks.
+var viceCitySunset = sync.OnceValue(func() []string {
+	pixels := [...]string{
+		"..........aaaa....",
+		"....v..vvAAAAAA...",
+		".vv.v.vvAAAAAAAA..",
+		"...vvv.OOOOOOOOOO.",
+		".vvvvvvvOOOOOOOOO.",
+		"v..vv..vv.........",
+		"..v.v.PP.vPPPPPPP.",
+		".v..v.PPPPPPPPPPP.",
+		"....v.............",
+		"...v...RRRRRRRRR..",
+		"...v....RRRRRRR...",
+		"..vv..V....V...V..",
+		"VVVVVVVVVVVVVVVVVV",
+		"....t....PPPP..tt.",
+		".VV....RRRR....V..",
+		".........RR.......",
+	}
+	ink := map[byte]string{
+		'.': theme.SidebarBackground, 'a': theme.PageTitleForeground, 'A': theme.Focus,
+		'O': theme.PrimaryButtonBackground, 'P': theme.Accent, 'R': theme.CapsuleOnRail,
+		'v': theme.Border, 'V': theme.ProxyNodeSelectedBackground, 't': theme.TrafficDownloadColor,
+	}
+	lines := make([]string, len(pixels)/2)
+	for y := range lines {
+		var line strings.Builder
+		top, bottom := pixels[2*y], pixels[2*y+1]
+		for x := 0; x < len(top); {
+			end := x + 1
+			for end < len(top) && top[end] == top[x] && bottom[end] == bottom[x] {
+				end++
+			}
+			line.WriteString(widget.HalfRow(end-x, ink[top[x]], ink[bottom[x]], theme.SidebarBackground))
+			x = end
+		}
+		lines[y] = line.String()
+	}
+	return lines
+})
+
 func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Region {
 	center := func(y int, line string) layout.Region {
 		line = layout.Crop(line, g.width)
@@ -293,6 +347,17 @@ func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Regi
 		x := (g.width - w + 1) / 2
 		layout.PutRows(rows, x, y, line, o.Width)
 		return layout.Region{X: x, Y: y, W: w, H: 1}
+	}
+	// Use only the empty space between the menu and the maximum rate block.
+	// Reserving both readings makes the scene stationary as the service changes.
+	if o.EffectiveTheme == prefs.ThemeGTAVI && !o.PlainButtons && !o.Monochrome && !o.Dim && ansi.StringWidth("▀") == 1 {
+		lines := viceCitySunset()
+		spare := g.footerHeight - (sidebarStatusAndRates + 2) - len(lines)
+		if spare >= 2 && g.width >= ansi.StringWidth(lines[0])+2 {
+			for i, line := range lines {
+				center(g.menuY+g.height+spare/2+i, line)
+			}
+		}
 	}
 	// Anchor the status by capacity alone, even when rates disappear.
 	statusY := g.end - 1

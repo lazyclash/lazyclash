@@ -31,7 +31,7 @@ func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 						if ansi.StringWidth(prefix) != ansi.StringWidth(idlePrefix) {
 							t.Fatalf("%s moved the button label", state)
 						}
-						plain := ansi.Strip(theme.Adapt(value, profile, false))
+						plain := ansi.Strip(theme.Adapt(value, profile, theme.Mariana))
 						marker := " ›"
 						if kind == ButtonInlineIcon {
 							marker = "›"

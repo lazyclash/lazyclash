@@ -13,7 +13,7 @@ import (
 
 func TestInstallSceneModalBackdrop(t *testing.T) {
 	const w, h = 133, 36
-	for _, mode := range []string{prefs.ThemeDark, prefs.ThemeLight} {
+	for _, mode := range []string{prefs.ThemeDark, prefs.ThemeLight, prefs.ThemeGTAVI} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(mode+"/"+profile.String(), func(t *testing.T) {
 				m := freshInstall(t, w, h)

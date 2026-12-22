@@ -39,9 +39,18 @@ func (s terminalSwatch) forProfile(profile colorprofile.Profile) color.Color {
 	}
 }
 
-type themeSwatches struct {
-	dark, light terminalSwatch
-}
+// Palette selects the application colors independently of terminal color depth.
+// Its zero value keeps the canonical Mariana colors.
+type Palette uint8
+
+const (
+	Mariana Palette = iota
+	Mist
+	ViceCity
+	paletteCount
+)
+
+type themeSwatches [paletteCount]terminalSwatch
 
 func rgba(c color.Color) color.RGBA {
 	return color.RGBAModel.Convert(c).(color.RGBA)
@@ -54,15 +63,15 @@ var (
 	mistActionLabel   = terminalSwatch{color.White, 231, 15}
 )
 
-// Index the canonical colors once. Each entry pairs Mariana and Mist, with
-// explicit indices for 256-color and 16-color terminals respectively.
+// Index the canonical Mariana colors once, with explicit fallbacks for
+// 256-color and 16-color terminals in each palette.
 var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	swatches := make(map[color.RGBA]themeSwatches)
 	add := func(source string, dark256 ansi.IndexedColor, dark16 ansi.BasicColor, light string, light256 ansi.IndexedColor, light16 ansi.BasicColor) {
 		dark := lipgloss.Color(source)
 		swatches[rgba(dark)] = themeSwatches{
-			dark:  terminalSwatch{dark, dark256, dark16},
-			light: terminalSwatch{lipgloss.Color(light), light256, light16},
+			Mariana: {dark, dark256, dark16},
+			Mist:    {lipgloss.Color(light), light256, light16},
 		}
 	}
 	add(Background, 236, 0, MistCanvas, 255, 15)
@@ -147,25 +156,31 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	}
 	addApproximate(SettingsRowHighlight, "#d9e4eb", 253, 7)
 	addApproximate(TrafficDownloadColor, MistBlue, 24, 4)
+	addViceCityColors(swatches)
 	addSwitchColors(swatches)
 	return swatches
 }()
 
 // The logo's generated colors are looked up after semantic colors, so an
 // intermediate animation frame cannot override an interface token.
-var mistWordmark = func() map[color.RGBA]terminalSwatch {
+var wordmarks = [paletteCount]map[color.RGBA]terminalSwatch{
+	Mist:     wordmarkSwatches(MistBlue, "#566583", "#204d76", "#413e70", 4),
+	ViceCity: wordmarkSwatches("#ffbf80", "#ff71c6", "#fff1c9", "#ffceec", 13),
+}
+
+func wordmarkSwatches(start, end, flashStart, flashEnd string, basic ansi.BasicColor) map[color.RGBA]terminalSwatch {
 	colors := make(map[color.RGBA]terminalSwatch)
-	base := lipgloss.Blend1D(logoColumns, lipgloss.Color(MistBlue), lipgloss.Color("#566583"))
-	peak := lipgloss.Blend1D(logoColumns, lipgloss.Color("#204d76"), lipgloss.Color("#413e70"))
+	base := lipgloss.Blend1D(logoColumns, lipgloss.Color(start), lipgloss.Color(end))
+	peak := lipgloss.Blend1D(logoColumns, lipgloss.Color(flashStart), lipgloss.Color(flashEnd))
 	for frame := 0; frame < WordmarkIntroFrames; frame++ {
 		for column := 0; column < logoColumns; column++ {
 			dark := lipgloss.Color(WordmarkColor(column, frame))
-			light := lipgloss.Color(blendedLogoColor(base[column], peak[column], frame))
-			colors[rgba(dark)] = terminalSwatch{light, ansi.Convert256(light), 4}
+			ink := lipgloss.Color(blendedLogoColor(base[column], peak[column], frame))
+			colors[rgba(dark)] = terminalSwatch{ink, ansi.Convert256(ink), basic}
 		}
 	}
 	return colors
-}()
+}
 
 func (p framePalette) color(c color.Color, role int) color.Color {
 	if p.profile == colorprofile.Unknown {
@@ -174,7 +189,7 @@ func (p framePalette) color(c color.Color, role int) color.Color {
 	if c == nil || p.profile <= colorprofile.ASCII {
 		return nil
 	}
-	if !p.light && p.profile == colorprofile.TrueColor {
+	if p.palette == Mariana && p.profile == colorprofile.TrueColor {
 		return c
 	}
 	// Indexed colors may be customized by the terminal. Only RGB tokens belong
@@ -184,19 +199,14 @@ func (p framePalette) color(c color.Color, role int) color.Color {
 		return p.profile.Convert(c)
 	}
 	key := rgba(c)
-	if p.light && role == 38 && key == actionLabelSource {
+	if p.palette == Mist && role == 38 && key == actionLabelSource {
 		return mistActionLabel.forProfile(p.profile)
 	}
 	if swatches, ok := interfaceSwatches[key]; ok {
-		if p.light {
-			return swatches.light.forProfile(p.profile)
-		}
-		return swatches.dark.forProfile(p.profile)
+		return swatches[p.palette].forProfile(p.profile)
 	}
-	if p.light {
-		if swatch, ok := mistWordmark[key]; ok {
-			return swatch.forProfile(p.profile)
-		}
+	if swatch, ok := wordmarks[p.palette][key]; ok {
+		return swatch.forProfile(p.profile)
 	}
 	return p.profile.Convert(c)
 }

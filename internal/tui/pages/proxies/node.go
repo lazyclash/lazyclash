@@ -96,7 +96,7 @@ func (m *Frame) delayHistoryTooltip(history widget.LatencyHistory) string {
 		if ms > 0 {
 			color = delayValueColor(ms)
 		}
-		return proxyNodeForeground(color, m.Theme == prefs.ThemeDark)
+		return proxyNodeForeground(color, m.Theme != prefs.ThemeLight)
 	})
 }
 
@@ -191,7 +191,7 @@ func (m *Frame) Node(gi, ni, width int) layout.Block {
 	}
 	selected := g.Now == node && g.Type != "LoadBalance" && g.Type != "Relay"
 	hovered := m.Hover == id
-	dark := m.Theme == prefs.ThemeDark
+	dark := m.Theme != prefs.ThemeLight
 	surface := theme.GridCardBackground
 	if selected {
 		surface = theme.ProxyNodeSelectedBackground

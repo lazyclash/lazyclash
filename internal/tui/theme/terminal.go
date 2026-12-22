@@ -40,24 +40,26 @@ func Profile(environ []string, detected colorprofile.Profile) colorprofile.Profi
 
 // Apply the selected palette and terminal capability to the final composed screen,
 // including nested Bubbles controls. Only control sequences require decoding.
-func Adapt(screen string, profile colorprofile.Profile, light bool) string {
-	if !light && (profile == colorprofile.TrueColor || profile == colorprofile.Unknown) {
+func Adapt(screen string, profile colorprofile.Profile, palette Palette) string {
+	if palette == Mariana && (profile == colorprofile.TrueColor || profile == colorprofile.Unknown) {
 		return screen
 	}
 	if profile != colorprofile.Unknown && profile <= colorprofile.ASCII {
 		return ansi.Strip(screen)
 	}
-	return mapColors(screen, framePalette{profile, light}.color)
+	return mapColors(screen, framePalette{profile, palette}.color)
 }
 
 // ShadeBackdrop blends both halves of a pixel cell with the same opaque veil.
-// Resolve UI colors before blending so the rail and its end caps match on
-// Mist. Leave quantization to Adapt, after the dialog has been composited.
-func ShadeBackdrop(screen string, profile colorprofile.Profile, light bool) string {
-	palette := framePalette{colorprofile.TrueColor, light}
+// Resolve UI colors before blending so the rail and its end caps match.
+// Leave quantization to Adapt, after the dialog has been composited.
+func ShadeBackdrop(screen string, profile colorprofile.Profile, palette Palette) string {
+	colors := framePalette{colorprofile.TrueColor, palette}
 	veil := color.RGBA{8, 15, 26, 255}
-	if light {
+	if palette == Mist {
 		veil = color.RGBA{157, 177, 197, 255}
+	} else if palette == ViceCity {
+		veil = color.RGBA{6, 5, 23, 255}
 	} else if profile == colorprofile.ANSI256 {
 		// Keep the primary action above the first blue step in the xterm cube.
 		veil = color.RGBA{18, 25, 36, 255}
@@ -66,7 +68,7 @@ func ShadeBackdrop(screen string, profile colorprofile.Profile, light bool) stri
 		return uint8((45*int(ink) + 55*int(cover) + 50) / 100)
 	}
 	return mapColors(Render(screen, Foreground, Background, false), func(c color.Color, role int) color.Color {
-		ink := rgba(palette.color(c, role))
+		ink := rgba(colors.color(c, role))
 		r, g, b := blend(ink.R, veil.R), blend(ink.G, veil.G), blend(ink.B, veil.B)
 		if profile == colorprofile.ANSI256 && max(r, g, b)-min(r, g, b) < 32 {
 			// Near-neutral fills can otherwise jump to saturated cyan or blue.
@@ -115,7 +117,7 @@ func mapColors(screen string, transform func(color.Color, int) color.Color) stri
 
 type framePalette struct {
 	profile colorprofile.Profile
-	light   bool
+	palette Palette
 }
 
 func mapStyle(params ansi.Params, transform func(color.Color, int) color.Color) string {
@@ -150,6 +152,6 @@ func mapStyle(params ansi.Params, transform func(color.Color, int) color.Color) 
 	return style.String()
 }
 
-func ForegroundForProfile(c color.Color, profile colorprofile.Profile, light bool) color.Color {
-	return (framePalette{profile, light}).color(c, 38)
+func ForegroundForProfile(c color.Color, profile colorprofile.Profile, palette Palette) color.Color {
+	return (framePalette{profile, palette}).color(c, 38)
 }

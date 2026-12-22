@@ -51,6 +51,7 @@ func ThemeItems(locale i18n.Localizer) []widget.MenuItem {
 		{ID: prefs.ThemeAuto, Label: locale.T("settings.theme.auto")},
 		{ID: prefs.ThemeLight, Label: locale.T("settings.theme.light")},
 		{ID: prefs.ThemeDark, Label: locale.T("settings.theme.dark")},
+		{ID: prefs.ThemeGTAVI, Label: locale.T("settings.theme.gta-vi")},
 	}
 }
 
@@ -129,7 +130,7 @@ func (o Options) group(id string) settingsRow {
 
 // Keep keyboard focus distinct from both the card and the inactive rail in ANSI 256.
 func (o Options) markSettingsRow() bool {
-	return o.Monochrome || o.EffectiveTheme == prefs.ThemeLight
+	return o.Monochrome || o.EffectiveTheme == prefs.ThemeLight || o.EffectiveTheme == prefs.ThemeGTAVI
 }
 
 // Navigation, hints and tooltips use the logical focus even when the settings
@@ -214,7 +215,7 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 		case focused && !o.markSettingsRow():
 			surface = theme.SettingsRowHighlight
 		case hovered:
-			// Mist keeps its keyboard marker visible over the hover background.
+			// Keep the keyboard marker visible over the hover background.
 			surface = theme.SettingsRowHover
 		}
 		item := renderSettingsRow(o, row, inner-rowIndent, min(28, labelColumn), surface)
@@ -222,7 +223,7 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 			prefix := padding
 			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
 				marker := widget.IconFocus
-				if o.EffectiveTheme == prefs.ThemeLight {
+				if o.EffectiveTheme == prefs.ThemeLight || o.EffectiveTheme == prefs.ThemeGTAVI {
 					marker = theme.Render(marker, theme.Focus, surface, renderDim)
 				}
 				prefix = marker + padding[1:]

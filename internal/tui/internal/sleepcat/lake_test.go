@@ -30,21 +30,21 @@ func TestWaveSpeedIncreasesWithDepth(t *testing.T) {
 
 func TestLakeFitsPanel(t *testing.T) {
 	for _, size := range [][3]int{{40, 5, 1}, {60, 7, 13}, {80, 12, 12}, {120, 21, 11}, {239, 43, 11}, {440, 87, 11}} {
-		for _, day := range []bool{false, true} {
+		for _, palette := range []theme.Palette{theme.Mariana, theme.Mist} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
-				o := Options{Width: size[0], Height: size[1], Light: day, Indexed: profile == colorprofile.ANSI256}
+				o := Options{Width: size[0], Height: size[1], Light: palette == theme.Mist, Indexed: profile == colorprofile.ANSI256}
 				rows := Lake(o, size[2])
 				if len(rows) != size[2] || !slices.Equal(rows, Lake(o, size[2])) {
 					t.Fatalf("incorrect panel height or unstable frame for %+v", o)
 				}
-				screen := theme.Adapt(strings.Join(rows, "\n"), profile, day)
+				screen := theme.Adapt(strings.Join(rows, "\n"), profile, palette)
 				for _, row := range strings.Split(screen, "\n") {
 					if ansi.StringWidth(row) != o.Width || strings.Trim(ansi.Strip(row), " ▀") != "" {
 						t.Fatalf("unexpected lake row for %+v", o)
 					}
 				}
 				o.Frame++
-				if screen == theme.Adapt(strings.Join(Lake(o, size[2]), "\n"), profile, day) {
+				if screen == theme.Adapt(strings.Join(Lake(o, size[2]), "\n"), profile, palette) {
 					t.Fatalf("water did not move for %+v", o)
 				}
 			}

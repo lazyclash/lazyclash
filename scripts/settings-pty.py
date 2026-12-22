@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Verify Settings in a real controlling PTY with an opt-in memory backend.
 
-No core, network, managed files or service is used. Optional PNGs redraw actual
-PTY cells and colors; they are not native terminal-app screenshots.
+Only --themes-only writes preferences, in a fresh fixture directory. No core,
+network or service is used. Optional PNGs reproduce the cells and colors
+captured from the PTY.
 """
 import argparse
 import json
@@ -127,6 +128,12 @@ def card_bounds(screen, label_x):
         else:
             left = split + 2
     return left, end
+
+
+def aligned_dropdown(row, right, profile):
+    # Plain controls keep a closing bracket before the two-cell card inset.
+    suffix = ["▾", "]"] if profile == "no-color" else ["▾"]
+    return row[right - 2 - len(suffix):right - 2] == suffix
 
 
 def check_card_stacks(terminal, words, columns):
@@ -1187,7 +1194,82 @@ def check_dns_override(preview, terminal, words, output, args):
     terminal.wait_absent(words["dns.enable"])
 
 
+def check_theme_round_trip(preview, binary, output, language, profile, args):
+    """Start separate TUI processes with the same isolated settings directory."""
+    words = labels(language)
+    output.mkdir(parents=True)
+    canvas = {
+        "truecolor": {"dark": (46, 56, 66), "gta-vi": (37, 25, 52)},
+        "256": {"dark": (48, 48, 48), "gta-vi": (38, 38, 38)},
+    }
+
+    def check_canvas(terminal, page, theme):
+        if profile == "no-color":
+            return
+        x, y = terminal.screen.require_text(words["dashboard.page." + page], last_row=3)
+        bg = terminal.screen.styles[y][x][1]
+        assert bg == canvas[profile][theme], (theme, profile, bg)
+
+    for current, target, arrow in (("dark", "gta-vi", b"\x1b[B"), ("gta-vi", "dark", b"\x1b[A")):
+        report = output / (current + ".json")
+        env = {"LAZYCLASH_THEME_PTY_REPORT": str(report), "LAZYCLASH_THEME_PTY_LANGUAGE": language,
+               "LAZYCLASH_SWITCH_STYLE": "pixel"}
+        terminal = preview.Terminal.fixture(binary, "TestThemePTYFixture", environment=env, language=language,
+                                            profile=profile, screen_type=preview.StyledScreen)
+        try:
+            terminal.wait("Connections preview")
+            check_canvas(terminal, "overview", current)
+            if current == "gta-vi":
+                terminal.key(b"c")
+                terminal.wait("中文.example.invalid")
+                preview.capture(terminal, output, "connections", args)
+                terminal.click_text("中文.example.invalid")
+                terminal.wait("pty-connection-02")
+                preview.capture(terminal, output, "details", args)
+                terminal.resize(80, 24)
+                terminal.wait(words["connections.details"])
+                terminal.wait("中文进程")
+                preview.capture(terminal, output, "details-80x24", args)
+                terminal.key(b"\x1b")
+                terminal.wait_absent(words["connections.details"])
+                terminal.resize(160, 45)
+                # Wait for a row below the compact viewport before clicking at wide coordinates.
+                terminal.wait("flow-30.example.invalid")
+            terminal.key(b"7")
+            terminal.wait(words["settings.interface"])
+            terminal.settle()
+            saved, choice = (words["settings.theme." + name] for name in (current, target))
+            x, y = position(terminal, select_trigger(terminal, saved))
+            _, right = card_bounds(terminal.screen, x)
+            assert aligned_dropdown(terminal.screen.cells[y], right, profile), "misaligned theme dropdown"
+            terminal.click(x, y)
+            select_option(terminal, saved, checked=True)
+            x, y = position(terminal, select_option(terminal, choice))
+            terminal.key(arrow)
+            terminal.wait_until(lambda: terminal.screen.cells[y][x - 2] == "›",
+                                "pending theme lost keyboard focus", read_first=False)
+            select_option(terminal, saved, checked=True)
+            check_canvas(terminal, "settings", current)
+            preview.capture(terminal, output, "menu-" + current, args)
+            terminal.key(b"\r")
+            select_trigger(terminal, choice)
+            check_canvas(terminal, "settings", target)
+            preview.capture(terminal, output, "saved-" + target, args)
+            terminal.exit()
+            assert json.loads(report.read_text()) == {"loaded": current, "saved": target}
+            check_color_profile(bytes(terminal.raw), profile, require_rgb=profile == "truecolor",
+                                require_indexed=profile == "256")
+        except Exception:
+            preview.capture_failure(terminal, output, args)
+            raise
+        finally:
+            terminal.cleanup()
+    print(f"PASS {language}/{profile}: Dark → GTA VI → restart → Dark, connections", flush=True)
+
+
 def exercise(preview, binary, output, language, profile, args):
+    if args.themes_only:
+        return check_theme_round_trip(preview, binary, output, language, profile, args)
     if args.bind_only:
         for no_ips in (False, True):
             check_bind_address(preview, binary, output / ("manual" if no_ips else "options"),
@@ -1512,7 +1594,7 @@ def exercise(preview, binary, output, language, profile, args):
             if key in switch_defaults:
                 check_switch(terminal, words, key, switch_defaults[key], profile)
             else:
-                assert any(line[right-3] == "▾" for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
+                assert any(aligned_dropdown(line, right, profile) for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
 
         toggle_setting(terminal, words, "settings.storeFakeIP", False, profile)
         select_tab("resources")
@@ -1520,7 +1602,7 @@ def exercise(preview, binary, output, language, profile, args):
         for key in ("settings.logLevel", "settings.findProcessMode"):
             x, y = position(terminal, words[key])
             left, right = card_bounds(terminal.screen, x)
-            assert x == left + 4 and terminal.screen.cells[y][right-3] == "▾", key
+            assert x == left + 4 and aligned_dropdown(terminal.screen.cells[y], right, profile), key
         preview.capture(terminal, output, "settings-resources", args)
         click(terminal, check_switch(terminal, words, "settings.geoAutoUpdate", False, profile))
         dismiss_toasts(terminal)
@@ -1552,7 +1634,7 @@ def exercise(preview, binary, output, language, profile, args):
             assert styles[right-3][1] == before, "the value and arrow should share a background"
         for label in ("settings.startPage", "settings.theme", "settings.iconStyle"):
             _, y = position(terminal, words[label])
-            assert terminal.screen.cells[y][right-3] == "▾", "dropdown arrows are misaligned"
+            assert aligned_dropdown(terminal.screen.cells[y], right, profile), "dropdown arrows are misaligned"
             assert terminal.screen.cells[y][trigger_x] not in (" ", ""), "dropdown values are misaligned"
         label_x, _ = position(terminal, words["dashboard.language.title"])
         check_row_hover(terminal, trigger_y, left, right, (trigger_x, right-3), profile,
@@ -1573,7 +1655,7 @@ def exercise(preview, binary, output, language, profile, args):
         trigger = position(terminal, current)
         # Wrapped selectors keep the same trailing edge as the other controls.
         left, right = card_bounds(terminal.screen, label_x)
-        assert trigger[1] == label_y + 1 and terminal.screen.cells[trigger[1]][right-3] == "▾", \
+        assert trigger[1] == label_y + 1 and aligned_dropdown(terminal.screen.cells[trigger[1]], right, profile), \
             "wrapped dropdown lost its right alignment below the label"
         preview.capture(terminal, output, "settings-wrapped-26x24", args)
         before = terminal.screen.styles[label_y][left][1]
@@ -1913,6 +1995,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--themes-only", action="store_true", help="Save and reload GTA VI across two isolated TUI sessions")
     scenario.add_argument("--icons-only", action="store_true", help="Verify icon preview, switching styles and sidebar spacing")
     scenario.add_argument("--switches-only", action="store_true", help="Verify pending, failed and confirmed slider actions")
     scenario.add_argument("--dns-only", action="store_true", help="Verify and capture the instance DNS override editor")

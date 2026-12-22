@@ -4,16 +4,27 @@ import (
 	"context"
 	"errors"
 	"image/color"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/selfupdate"
+	"github.com/nelvko/lazyclash/internal/testutil"
+	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestSavedThemeResolvesTerminalBackgroundOnlyInAuto(t *testing.T) {
-	for _, theme := range []string{prefs.ThemeLight, prefs.ThemeDark, prefs.ThemeAuto} {
+	for _, theme := range []string{prefs.ThemeLight, prefs.ThemeDark, prefs.ThemeAuto, prefs.ThemeGTAVI} {
 		t.Run(theme, func(t *testing.T) {
 			m := ready(&fakeBackend{prefs: prefs.Values{Theme: theme}})
 			if m.theme != theme {
@@ -36,6 +47,87 @@ func TestSavedThemeResolvesTerminalBackgroundOnlyInAuto(t *testing.T) {
 	}
 }
 
+func TestGTAVISidebarSelectionAndFocus(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	m.page, m.focus, m.hover = "settings", "nav.connections", "nav.logs"
+	m.width, m.height, m.colorProfile, m.noColor = 160, 45, colorprofile.TrueColor, false
+	m.layout()
+	before, hits := m.View().Content, slices.Clone(m.targets)
+	m.applyThemePreference(prefs.ThemeGTAVI)
+	m.layout()
+	cells := themeViewCells(m)
+	row := findTarget(t, m, "nav.settings")
+	y := row.Y + row.H/2
+	if !slices.Equal(hits, m.targets) || cells.CellAt(0, y).Content != "▌" ||
+		!strings.Contains(ansi.Strip(m.View().Content), "› Connections") {
+		t.Fatal("GTA VI lost the independent current-page or focus marker, or moved a control")
+	}
+	expectThemeColor(t, "sidebar", cells.CellAt(0, 0).Style.Bg, "#100d23")
+	expectThemeColor(t, "current page", cells.CellAt(0, y).Style.Fg, "#ff907d")
+	expectThemeColor(t, "canvas", cells.CellAt(row.W, y).Style.Bg, "#251934")
+	hovered := findTarget(t, m, "nav.logs")
+	expectThemeColor(t, "hovered label", cells.CellAt(hovered.W/2, hovered.Y+hovered.H/2).Style.Fg, "#fff0fa")
+	m.applyThemePreference(prefs.ThemeDark)
+	m.layout()
+	if m.View().Content != before {
+		t.Fatal("returning to Dark did not restore the original frame")
+	}
+}
+
+func TestGTAVISunsetKeepsRatesAndStatusInPlace(t *testing.T) {
+	for _, tc := range []struct {
+		height     int
+		plain, dim bool
+		want       int
+	}{
+		{42, false, false, 8},
+		{32, false, false, 0},
+		{42, true, false, 0},
+		{42, false, true, 0},
+	} {
+		o := dashboardOptions{Width: 150, Height: tc.height, Page: "settings",
+			PlainButtons: tc.plain, Dim: tc.dim, Snapshot: settingsTestSnapshot()}
+		o.Snapshot.Service.Active, o.Snapshot.Service.State = true, "active"
+		g := sidebarGeometry(o, false)
+		before, after := make([]string, tc.height), make([]string, tc.height)
+		o.EffectiveTheme = prefs.ThemeDark
+		g.drawFooter(before, o)
+		o.EffectiveTheme = prefs.ThemeGTAVI
+		g.drawFooter(after, o)
+		changed := 0
+		for y := range before {
+			if before[y] == after[y] {
+				continue
+			}
+			if before[y] != "" || y <= g.menuY+g.height || y >= g.end-6 || ansi.StringWidth(strings.TrimRight(ansi.Strip(after[y]), " ")) > g.width {
+				t.Fatalf("sunset overlapped sidebar contents at row %d in %+v", y, tc)
+			}
+			changed++
+		}
+		if changed != tc.want {
+			t.Errorf("sunset uses %d rows in %+v", changed, tc)
+		}
+	}
+}
+
+func TestGTAVIActiveSearchCursor(t *testing.T) {
+	m, id := cursorSearchModel(t, "logs")
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	m, _ = clickTarget(t, m, id)
+	before := m.View().Cursor
+	m.applyThemePreference(prefs.ThemeGTAVI)
+	after := m.View().Cursor
+	if before == nil || after == nil || before.Position != after.Position || before.Shape != after.Shape {
+		t.Fatalf("changing the theme moved the cursor: before=%+v after=%+v", before, after)
+	}
+	expectThemeColor(t, "GTA VI cursor", after.Color, "#ffb578")
+	m.noColor = true
+	v := m.View()
+	if v.Cursor == nil || v.Cursor.Color != nil || strings.Contains(v.Content, "\x1b") {
+		t.Fatal("NO_COLOR must keep the input cursor visible and uncolored")
+	}
+}
+
 func TestThemeSaveFailureAndStaleResultKeepCurrentPreference(t *testing.T) {
 	b := &fakeBackend{saveTheme: func(context.Context, string) error { return errors.New("disk full") }}
 	m := ready(b)
@@ -49,4 +141,31 @@ func TestThemeSaveFailureAndStaleResultKeepCurrentPreference(t *testing.T) {
 	if m.busy || m.theme != prefs.ThemeDark || !strings.Contains(m.failure, "disk full") {
 		t.Fatalf("failed save left busy=%v, theme=%q, error=%q", m.busy, m.theme, m.failure)
 	}
+}
+
+// TestThemePTYFixture shares only a temporary preference file across runs.
+// Connection data and all actions other than saving the theme stay in memory.
+func TestThemePTYFixture(t *testing.T) {
+	report := ptyReportPath(t, "THEME")
+	dir := filepath.Join(filepath.Dir(report), "preferences")
+	store := &app.App{Home: dir, SettingsDir: dir}
+	loaded, err := store.ReadPreferences(t.Context())
+	testutil.NoError(t, err)
+	b := newConnectionsPTYBackend()
+	b.prefs, b.saveTheme = loaded, store.SaveThemePreference
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m := New(ctx, b, b, ptyLanguage("THEME"))
+	// Client updates normally run outside the backend. Keep U offline and
+	// return a non-installable release so the real dialog can be exercised.
+	m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+		return selfupdate.Result{Status: selfupdate.Newer, Latest: "v0.0.0-preview", Notes: "Offline preview · 离线预览"}
+	}
+	_, err = terminal.NewProgram(m, os.Stdout,
+		tea.WithEnvironment(theme.ColorEnvironment(os.Environ())), tea.WithFilter(filterImageSize),
+		tea.WithFPS(switchImageFPS), tea.WithoutSignalHandler()).Run()
+	testutil.NoError(t, err)
+	saved, err := store.ReadPreferences(t.Context())
+	testutil.NoError(t, err)
+	writePTYReport(t, report, map[string]string{"loaded": loaded.Theme, "saved": saved.Theme})
 }

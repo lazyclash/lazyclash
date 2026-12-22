@@ -463,7 +463,7 @@ func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 		o.Hover = name.ID
 		hovered := o.websiteCell(sites[0], 24, theme.Panel, 0)
 		hit := findTarget(t, hovered.Targets, name.ID)
-		line := theme.Adapt(hovered.Lines[0], profile, false)
+		line := theme.Adapt(hovered.Lines[0], profile, theme.Mariana)
 		if hit.X != name.X-2 || hit.X+hit.W != name.X+name.W || hit.Y != name.Y || hit.H != name.H ||
 			ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W)) != "⠿ "+sites[0].Name {
 			t.Fatalf("%v: visible grip, space and name must share one mouse target: %+v", profile, hit)
@@ -472,7 +472,7 @@ func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 			t.Fatal("the idle hover grip should use the muted color")
 		}
 		screen := uv.NewScreenBuffer(24, 2)
-		uv.NewStyledString(theme.Adapt(idle.Lines[0], profile, false)+"\n"+line).Draw(screen, screen.Bounds())
+		uv.NewStyledString(theme.Adapt(idle.Lines[0], profile, theme.Mariana)+"\n"+line).Draw(screen, screen.Bounds())
 		for x := name.X; x < name.X+name.W; x++ {
 			if screen.CellAt(x, 0).Style.Attrs&uv.AttrBold != 0 {
 				t.Fatalf("%v: idle site name is bold at column %d", profile, x)
