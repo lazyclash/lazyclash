@@ -44,11 +44,30 @@
 | 基础（默认） | 使用 Unicode 符号，侧栏只显示菜单名称。 |
 | Nerd Fonts | 先预览导航和操作图标。确认图标清晰、对齐后，用 Tab 选择「使用此样式」并按 Enter，或直接点击。默认焦点在「取消」，按 Esc 不保存。启用后，侧栏菜单名和概览卡片标题前会显示图标。空间不足时优先保留文字和操作按钮。 |
 
-Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（MDI）](https://github.com/ryanoasis/nerd-fonts/wiki/Glyph-Sets-and-Code-Points#material-design-icons)。部分终端自带 Nerd Fonts，预览正常即可启用。若出现方框、缺字或重叠，请在**显示界面的本地终端**选用 [JetBrainsMono Nerd Font Mono](https://www.nerdfonts.com/font-downloads) 等 Nerd Fonts v3 等宽字体。支持字体回退的终端也可保留原有正文字体，使用 Symbols Nerd Font Mono 补齐图标。通过 SSH 使用时只需配置本地终端。
-
-图标的实际大小由本地终端和字体决定。Nerd Fonts 模式在前置图标后留两格，给较宽的图标留出空间。若觉得图标偏小，可在终端试用没有 `Mono` 后缀的 `JetBrainsMono Nerd Font`，再回到设置页预览。部分终端仍会把图标缩到一格宽。
+Nerd Fonts 模式使用 Nerd Fonts v3 的 [Material Design Icons（MDI）](https://github.com/ryanoasis/nerd-fonts/wiki/Glyph-Sets-and-Code-Points#material-design-icons)。**预览正常就直接启用**，无需安装或更换字体。通过 SSH 使用时，只需在显示界面的本地电脑上配置终端字体，远端无需安装。
 
 图标样式保存在当前实例中，切换终端后仍沿用该选择。不同终端连接同一个实例时，可用 `LAZYCLASH_ICONS=basic lazyclash` 或 `LAZYCLASH_ICONS=nerd lazyclash` 临时指定本次启动的样式。在设置页主动选择并保存会更新实例偏好。[开关外形](tui-switch.md)独立判断。
+
+#### 图标缺失或显示为方框
+
+建议保留当前主字体，用 **Symbols Nerd Font Mono** 补齐图标。它只提供符号，适合作为补充字体。终端设置中常称它为「回退字体」（fallback font），主字体缺少某个字符时，终端才会尝试用它显示该字符。
+
+1. 如果终端尚未内置这些图标，下载 [Nerd Fonts 纯符号字体包（ZIP）](https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.zip)，解压并安装 `SymbolsNerdFontMono-Regular.ttf`。
+2. 重新打开本地终端并预览。安装后不一定会自动生效。如果仍缺图标，按下表将 `Symbols Nerd Font Mono` 加到主字体之后，或单独指定图标所用的字体。
+3. 如果终端无法设置补充字体，或你希望只选一款字体，可将主字体换成 [JetBrainsMono Nerd Font Mono](https://www.nerdfonts.com/font-downloads) 或其他包含 MDI 的完整 Nerd Font Mono v3。
+
+| 本地终端 | 配置方法 |
+| --- | --- |
+| [Ghostty](https://ghostty.org/docs/config)、[kitty](https://sw.kovidgoyal.net/kitty/faq/#kitty-is-not-able-to-use-my-favorite-font)、[WezTerm](https://wezterm.org/config/fonts.html#fallback) | 已内置 Nerd Fonts 图标，默认配置下通常可以直接使用。 |
+| [VS Code 集成终端](https://code.visualstudio.com/docs/terminal/appearance) | 在 `terminal.integrated.fontFamily` 中把补充字体放在主字体之后，例如 `'Fira Code', 'Symbols Nerd Font Mono', monospace`。将 `Fira Code` 换成你原来的主字体。 |
+| [Windows Terminal 1.21 及以上](https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-21-release/) | 在当前配置文件的「外观 → 字体」中用逗号分隔字体名，例如 `Cascadia Mono, Symbols Nerd Font Mono`。 |
+| [iTerm2](https://iterm2.com/documentation-preferences-profiles-text.html) | 在 Profiles → Text 启用独立的非 ASCII 字体后，打开 Special Exceptions，将 MDI 范围 `U+F0001` 至 `U+F1AF0` 指定给 `Symbols Nerd Font Mono`，保留原来的中文字体。 |
+
+#### 图标重叠或偏小
+
+主字体已有图标时，添加补充字体通常不会替换它。若图标重叠或被裁切，试用将图标限制在单格内的 **Nerd Font Mono**（NFM）。若图标偏小，可试用名称末尾不带 `Mono` 的 **Nerd Font**（NF）。例如，同一字体的两个版本可能显示为 `JetBrainsMono NFM` 和 `JetBrainsMono NF`。[Nerd Fonts 版本说明](https://github.com/ryanoasis/nerd-fonts/wiki/FAQ-and-Troubleshooting#which-font)
+
+lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决定。切换后请回到图标预览检查间距。
 
 ## 代理设置
 

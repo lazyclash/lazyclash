@@ -89,7 +89,11 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
   --scenario phases --scenario resume --scenario import --scenario start-retry
 ```
 
-跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --icons-only` 检查默认基础样式、预览取消与保存、预览和侧栏的两格间距、说明图标前的一格间距、说明图标两格都只显示提示且不触发整行设置、切回基础样式，以及切换图标时不发起字形查询。输出图标截图时用 `--png --font` 指定 Nerd Font Mono 的实际字体文件。截图按伪终端的字符和颜色重绘，图标在不同终端的实际大小需在本地预览。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+
+`settings-pty.py --icons-only` 检查默认基础样式、预览取消与保存、预览和侧栏的两格间距、说明图标前的一格间距、说明图标两格都只显示提示且不触发整行设置、切回基础样式，以及切换图标时不发起字形查询。
+
+截图脚本按伪终端的字符和颜色重绘画面，英文和图标共用 `--font` 指定的字体。下例使用完整的 JetBrainsMono Nerd Font Mono。检查中英文预览里的图标是否清晰，40×16 下补充字体名是否完整显示在同一行。要验证[补充字体](settings.md#图标缺失或显示为方框)的实际效果，请在本地终端打开图标预览。
 
 ```sh
 python3 scripts/empty-states-pty.py --profile truecolor
@@ -97,8 +101,8 @@ python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
 python3 scripts/settings-pty.py --profile truecolor --tabs-only
 python3 scripts/settings-pty.py --icons-only
-# 用实际 Nerd Font 输出图标截图并人工确认没有空方块
-python3 scripts/settings-pty.py --icons-only --png \
+# 保留中英文图标截图，检查图标是否显示成空方块
+python3 scripts/settings-pty.py --icons-only --png --keep-artifacts \
   --font "$HOME/Library/Fonts/JetBrainsMonoNerdFontMono-Regular.ttf" \
   --output .test-artifacts/icon-review
 ```
