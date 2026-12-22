@@ -38,7 +38,9 @@ func (m *Model) ruleFrame(width, height, fixedRows int) rules.View {
 }
 
 func (m *Model) rulesVisible() bool {
-	return m.page == "rules" && !m.providersOpen && !m.busy && !m.quitting && !m.network.Open && !m.wizard.Open && !m.downloads.Open && m.form == "" && m.ctx.Err() == nil
+	// The palette leaves this page in place. Closing it must not start a new read.
+	return m.page == "rules" && !m.providersOpen && !m.busy && !m.quitting && !m.network.Open &&
+		!m.wizard.Open && !m.downloads.Open && (m.form == "" || m.form == quickActionsForm) && m.ctx.Err() == nil
 }
 
 func (m *Model) syncRules() tea.Cmd {

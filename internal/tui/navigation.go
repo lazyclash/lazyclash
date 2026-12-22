@@ -393,6 +393,8 @@ func (m *Model) formHelp() string {
 		return hint
 	}
 	switch m.form {
+	case quickActionsForm:
+		return m.quickActionsHelp()
 	case clientUpdateForm:
 		return m.tr("client_update.keys")
 	case "editor-preference", "source", clientPreferenceForm:

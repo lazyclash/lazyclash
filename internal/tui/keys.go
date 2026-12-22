@@ -135,6 +135,12 @@ func (m *Model) showPageKeyboardFocus() {
 func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	var cmd tea.Cmd
 	key := v.String()
+	if shortcuts.QuickActions.Matches(v) {
+		if !v.IsRepeat && m.canOpenQuickActions() {
+			return m.openQuickActions(), false
+		}
+		return nil, false
+	}
 	// A held Tab must not navigate past a pending save before its result arrives.
 	if v.IsRepeat && m.numberSave != nil && (shortcuts.Next.Matches(v) || shortcuts.Previous.Matches(v)) {
 		return nil, false
@@ -338,6 +344,8 @@ func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 
 func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	switch m.form {
+	case quickActionsForm:
+		return m.quickActionsKey(k)
 	case clientUpdateForm:
 		if k.IsRepeat && shortcuts.Activate.Matches(k) {
 			return nil

@@ -112,6 +112,8 @@ func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 
 func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 	switch m.form {
+	case quickActionsForm:
+		return m.quickActionsInput(msg)
 	case clientPreferenceForm:
 		return m.updateTextForm(msg)
 	case "website-editor":

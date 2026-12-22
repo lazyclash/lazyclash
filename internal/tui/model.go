@@ -89,6 +89,7 @@ type Model struct {
 	pageViews        map[string]pageViewState
 	form, name       string
 	inputFocus       string // The dialog owns focus while its page keeps the opener.
+	quick            quickActionsState
 	overview         overview.Model
 	websiteMenu      prefs.Website
 	websiteEditor    websiteEditorState

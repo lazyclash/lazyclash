@@ -27,13 +27,14 @@ func letter(label string) Command {
 }
 
 var (
-	Activate  = bind("Enter", "enter", "space", " ")
-	Back      = bind("Esc", "esc")
-	Search    = bind("/")
-	Next      = bind("Tab", "tab")
-	Previous  = bind("Shift+Tab", "shift+tab")
-	HideHints = bind("Ctrl+T", "ctrl+t")
-	Quit      = bind("q")
+	Activate     = bind("Enter", "enter", "space", " ")
+	Back         = bind("Esc", "esc")
+	Search       = bind("/")
+	Next         = bind("Tab", "tab")
+	Previous     = bind("Shift+Tab", "shift+tab")
+	HideHints    = bind("Ctrl+T", "ctrl+t")
+	QuickActions = bind("Ctrl+K", "ctrl+k")
+	Quit         = bind("q")
 
 	InstallLanguage = letter("L")
 	ToggleSky       = letter("S")

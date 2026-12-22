@@ -202,6 +202,15 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 
 func (m *Model) formWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 	switch m.form {
+	case quickActionsForm:
+		if m.dialogBounds.Contains(wheel.X, wheel.Y) {
+			switch wheel.Button {
+			case tea.MouseWheelUp:
+				m.quick.move(-1)
+			case tea.MouseWheelDown:
+				m.quick.move(1)
+			}
+		}
 	case customizationForm:
 		m.customizationWheel(wheel)
 	case "profile-document":
@@ -233,6 +242,8 @@ func (m *Model) formWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 
 func (m *Model) formClick(id string) tea.Cmd {
 	switch m.form {
+	case quickActionsForm:
+		return m.chooseQuickAction(id)
 	case "runtime-config":
 		return m.runtimeConfigClick(id)
 	case "website-list":

@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
@@ -165,6 +166,9 @@ func (m *Model) renderFrame(repairFocus bool) {
 	// landscape. Derive shortcuts from this frame's visible controls.
 	if !modal && !o.HideKeyHints {
 		o.Hints = m.contextHints()
+		if !o.EditingInput && m.canOpenQuickActions() {
+			o.Hints.Add(shortcuts.QuickActions, m.tr("quick.title"))
+		}
 		if !o.OverlayOwnsKeys && !m.quitting && m.inlineInstallFocused() &&
 			m.installLanguageAvailable() && !core.CompactSetup(g.Width, m.width, g.Height) {
 			_, o.installLanguageName = m.alternateLanguage()
@@ -300,6 +304,8 @@ func (m *Model) renderOverlay(base string, o *dashboardOptions) {
 		}
 	case layerForm:
 		switch m.form {
+		case quickActionsForm:
+			m.screen, m.targets = m.renderQuickActions(base, *o)
 		case "website-list":
 			m.screen, m.targets = m.renderWebsiteList(base)
 			if m.menu.IsOpen() {
