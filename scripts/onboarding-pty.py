@@ -65,13 +65,17 @@ def body_edges(screen):
     return 2, screen.columns - 2
 
 
-def expect_floating_card(screen, left):
+def expect_floating_card(screen):
     # These scenarios show the standard form or summary with a visible footer.
-    return left == 0 and screen.columns >= 96 and screen.rows >= 31
+    left, right = body_edges(screen)
+    if left == 0:
+        return screen.columns >= 96 and screen.rows >= 31
+    # The overview also reserves three rows for its title.
+    return right - left >= 112 and screen.rows - 4 >= 34
 
 
 def wide_setup(screen):
-    return expect_floating_card(screen, body_edges(screen)[0]) and screen.columns >= 112
+    return expect_floating_card(screen) and screen.columns >= 112
 
 
 def check_card_bounds(screen):
@@ -87,24 +91,31 @@ def check_card_bounds(screen):
     end = SMOKE.cell_width(line)
     trailing = right - left - end
     assert min(inset, trailing) >= 2 and abs(inset - trailing) <= 1, (inset, trailing, line)
-    if expect_floating_card(screen, left):
+    if expect_floating_card(screen):
         padding = 3 if wide_setup(screen) else 2
         if wide_setup(screen):
             # The page must use the viewport without stretching controls
             # indefinitely on an ultrawide display.
-            assert min(180, screen.columns * 4 // 5) <= end - inset <= 182, line
+            assert min(180, (right - left) * 4 // 5) <= end - inset <= 182, line
         else:
             assert screen.columns - 12 == end - inset, line
-        panel = screen.styles[steps][inset - 1][1]
-        for x in (inset - padding - 1, end + padding):
+        panel = screen.styles[steps][left + inset - 1][1]
+        for x in (left + inset - padding - 1, left + end + padding):
             assert screen.styles[steps][x][1] != panel, (x, steps, line)
-        # Check the whole page, including the gutters beside both columns.
-        rows = [y for y, row in enumerate(screen.styles[:-1]) if row[inset - 1][1] == panel]
+        # Measure both gutters inside the body, excluding navigation and title.
+        body_top = 3 if left else 0
+        body_rows = range(body_top, screen.rows - 1)
+        rows = [y for y in body_rows if screen.styles[y][left + inset - 1][1] == panel]
         top, bottom = rows[0], rows[-1]
-        assert top >= 2 and abs(top - (screen.rows - 2 - bottom)) <= 1, (top, bottom, screen.text())
+        above, below = top - body_top, screen.rows - 2 - bottom
+        if left:
+            assert above >= 1 and 0 <= below - 2 * above <= 2, (top, bottom, screen.text())
+        else:
+            assert above >= 2 and abs(above - below) <= 1, (top, bottom, screen.text())
         if wide_setup(screen):
             assert bottom - top + 1 >= min(26, screen.rows // 2), screen.text()
-        for y, cells in enumerate(screen.cells[:-1]):
+        for y in body_rows:
+            cells = screen.cells[y][left:right]
             margin = cells if y < top or y > bottom else cells[:inset - padding] + cells[end + padding:]
             assert not "".join(margin).strip(), (y, line, screen.text())
     else:
@@ -205,7 +216,7 @@ def check_install_frame(screen, labels, profile, *, supported=True):
             assert side > screen.columns // 2, text
             for key in ("source", "network", "install"):
                 assert screen.require_text(labels[key])[0] + SMOKE.cell_width(labels[key]) < side, text
-        if expect_floating_card(screen, left):
+        if expect_floating_card(screen):
             padding = 3 if wide_setup(screen) else 2
             left, right = heading - padding, end + padding
     else:
@@ -304,7 +315,10 @@ def reveal_install_text(terminal, needle, rows_after=0):
 def expand_file_details(terminal):
     if guided(terminal.screen):
         terminal.key(b"d")
-        terminal.wait("geoip.metadb")
+        # The GeoData summary already includes this file. Wait for the
+        # details view itself before checking its rows.
+        terminal.wait_until(lambda: not guided(terminal.screen) and "geoip.metadb" in terminal.screen.text(),
+                            "File details did not replace the summary", read_first=False)
         settle(terminal)
         assert not guided(terminal.screen), terminal.screen.text()
 
@@ -1139,6 +1153,15 @@ def run(binary, output, language, profile, sizes, args, scenario):
                 terminal.key(b"3")
                 terminal.wait(labels["profiles"])
                 capture(terminal, output, name + "-profiles", args)
+                if args.test_binary and scenario == "cancel":
+                    # Returning to Overview uses the regular dashboard body.
+                    terminal.wait_absent(labels["install_title"])
+                    terminal.key(b"1")
+                    terminal.wait(labels["install_title"])
+                    terminal.wait("v1.19.33")
+                    capture(terminal, output, name + "-returned", args)
+                    assert body_edges(terminal.screen)[0] > 0, terminal.screen.text()
+                    check_install_frame(terminal.screen, labels, profile)
                 terminal.exit()
                 assert_uninstalled(home)
                 if args.test_binary:

@@ -61,7 +61,7 @@ func TestInstallSceneResponsiveLayoutAndFallback(t *testing.T) {
 
 func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 	m := readyInstallScene()
-	for _, size := range [][2]int{{120, 32}, {239, 54}, {160, 45}, {240, 25}, {96, 56}, {120, 32}} {
+	for _, size := range [][2]int{{120, 32}, {239, 54}, {160, 45}, {240, 25}, {96, 56}, {136, 45}, {137, 37}, {137, 38}, {120, 32}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		for _, hidden := range []bool{false, true} {
 			m.keyHints.hidden = hidden
@@ -72,7 +72,17 @@ func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 			if m.scene.cache != nil || m.scene.armed || m.scroll != 0 {
 				t.Fatalf("%v (hints hidden=%v): resize started an animation or hid controls", size, hidden)
 			}
-			if width := card.Panel.W - 2*core.PanelInset(card.Panel.W); width > 120 || width < min(119, g.Width-4) {
+			// The sidebar consumes 25 columns including its margins. Hiding
+			// the keyboard hints gives the body one more row at the boundary.
+			wide := size[0] >= 137 && (size[1] >= 38 || size[1] == 37 && hidden)
+			if card.Floating() != wide || strings.Contains(m.screen, m.tr("dashboard.setup.environment")) != wide {
+				t.Fatalf("%v (hints hidden=%v): unexpected overview layout: %+v", size, hidden, card.Panel)
+			}
+			if wide {
+				if !g.Sidebar || card.Panel.X != (g.Width-card.Panel.W)/2 || card.Panel.Y != (g.Height-card.Panel.H)/3 {
+					t.Fatalf("%v: misplaced two-column panel %+v in %+v", size, card.Panel, g)
+				}
+			} else if width := card.Panel.W - 2*core.PanelInset(card.Panel.W); width > 120 || width < min(119, g.Width-4) {
 				t.Fatalf("%v: controls span %d columns", size, width)
 			}
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
@@ -83,6 +93,43 @@ func TestInstallSceneUsesTheViewportAfterResize(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestInstallSceneSidebarKeepsActionsInForm(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		t.Run(lang, func(t *testing.T) {
+			m := freshInstall(t, 177, 43)
+			m.locale = i18n.New(lang)
+			m.downloads.Saved = m.downloads.Saved.WithMethod(download.MethodAccelerated)
+			m.downloads.Reset()
+			m, _ = update(m, special(tea.KeyEscape), key("3"), key("1"))
+			screen := ansi.Strip(m.screen)
+			if !m.targetVisible("nav.overview") || strings.Count(screen, logo) != 1 {
+				t.Fatalf("returning to overview lost the sidebar or repeated its wordmark:\n%s", screen)
+			}
+			left, _ := installTextPosition(t, screen, m.tr("dashboard.setup.coreTitle"))
+			side, _ := installTextPosition(t, screen, m.tr("dashboard.setup.environment"))
+			profileX, _ := installTextPosition(t, screen, m.tr("dashboard.setup.profilesTitle"))
+			if side <= m.width/2 || side != profileX {
+				t.Fatalf("misaligned overview guidance:\n%s", screen)
+			}
+			for _, id := range []string{"setup.version", "setup.method", "setup.prefix", "setup.install"} {
+				hit := findTarget(t, m, id)
+				if hit.X < left || hit.X+hit.W > side {
+					t.Fatalf("%s escaped the form: %+v", id, hit)
+				}
+			}
+			button := findTarget(t, m, "setup.install")
+			if button.Y <= findTarget(t, m, "setup.prefix").Y {
+				t.Fatal("the install button should follow the acceleration URL")
+			}
+			m, _ = click(m, button)
+			defer m.cancel()
+			if !m.wizard.InstallRequested || m.job != "resolve" {
+				t.Fatalf("clicking the visible action did not start resolution: %s", m.job)
+			}
+		})
 	}
 }
 

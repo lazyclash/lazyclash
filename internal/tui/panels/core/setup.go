@@ -144,19 +144,21 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 func (v SetupView) Card(width, height, top int, full bool) InstallCard {
 	d := builder{SetupView: &v, tight: width < 76 && height < 16}
 	d.Guided = width >= 46 && v.Guided && v.Issue == ""
-	// Measure the real form before centering it. Long diagnostics and extra
-	// inputs can reclaim the gutters, including the pinned clock's row.
+	// Width and height already exclude the overview's sidebar and title.
 	available := height + top
-	if d.Guided && full && width >= 96 && available >= 30 {
+	wide := width >= 112 && d.Model.Step != Confirm
+	standalone := full && width >= 96 && available >= 30
+	if d.Guided && (standalone || wide && available >= 34) {
 		page := d
 		page.roomy = available >= 38
-		if width >= 112 && d.Model.Step != Confirm {
+		if wide {
 			page.buildWide(width, available)
 		} else {
 			cols := width - 8
 			page.Panel.X = (width - cols) / 2
 			page.buildPanel(cols)
 		}
+		// Long diagnostics and extra inputs can reclaim the gutters.
 		if available-page.Panel.H >= 4 {
 			d = page
 		}
@@ -165,8 +167,14 @@ func (v SetupView) Card(width, height, top int, full bool) InstallCard {
 		d.roomy = d.Guided && full && width >= 96 && height >= 38
 		d.buildPanel(width)
 	}
-	if d.Guided && full {
-		d.Panel.Y = max(0, (available-d.Panel.H)/2-top)
+	if d.Guided && (full || d.Floating()) {
+		// The overview title already provides some space above the form.
+		spare := available - d.Panel.H
+		above := spare / 2
+		if !full {
+			above = spare / 3
+		}
+		d.Panel.Y = max(0, above-top)
 		lines := make([]string, max(height, d.Panel.H))
 		margin := strings.Repeat(" ", d.Panel.X)
 		for i, line := range d.Lines {
