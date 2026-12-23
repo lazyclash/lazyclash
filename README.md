@@ -16,24 +16,38 @@
   <a href="README.en.md">English</a>
 </p>
 
-[![终端窗口中的 lazyclash 概览，点击进入官网交互演示](.github/assets/terminal-zh-CN.png)](https://lazyclash.pages.dev/#demo)
+[![lazyclash 概览，显示代理设置、站点延迟和实时流量。点击体验在线演示](.github/assets/terminal-zh-CN.png)](https://lazyclash.pages.dev/#demo)
 
-## 在线安装
+## 安装
 
-支持 Linux（amd64 和 arm64）。
+目前支持 Linux（amd64 和 arm64）。任选一种方式安装即可。
+
+### 在线安装
 
 ```sh
 curl -fsSL https://lazyclash.pages.dev/install.sh | sh
 ```
 
-**从 v0.1.0 升级** · 仓库迁移后，旧版可能无法检查更新。脚本安装的用户请用原账号重新运行上面的命令。通过 npm 或 Homebrew 安装的用户请用原包管理器升级。
-
-## 加速安装
+### 加速安装
 
 ```sh
-curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/lazyclash/lazyclash.github.io/HEAD/scripts/install.sh | sh -s -- --lang zh-Hans --mirror https://gh-proxy.org/
+curl -fsSL https://lazyclash.pages.dev/install.sh | sh -s -- --mirror https://gh-proxy.org/
 ```
 
-安装完成后运行 `lazyclash`。若提示找不到命令，请运行 `~/.local/bin/lazyclash`。
+### npm
 
-首次安装 Mihomo 时，向导默认沿用加速安装时选定的镜像，可切回直连或更换镜像。已有的下载设置优先。
+```sh
+npm install -g lazyclash
+```
+
+### Homebrew
+
+```sh
+brew install --cask nelvko/tap/lazyclash
+```
+
+## 首次启动
+
+1. 运行 `lazyclash`。若通过脚本安装后提示找不到命令，可直接运行 `~/.local/bin/lazyclash`。
+2. 按向导安装 Mihomo，然后导入订阅链接或本地 YAML 配置。
+3. 回到「概览」，在「内核状态」中选择「启动」。
