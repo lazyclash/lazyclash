@@ -532,7 +532,7 @@ def check_user_tun(user, root, profile, fixture, dns, terminal_class, work, mixe
         terminal.wait("Proxy Settings")
         terminal.wait("TUN Mode")
         terminal.settle()
-        terminal.click_text("TUN Mode")
+        terminal.click_settings_gear("TUN Mode")
         terminal.wait("Authorized")
         terminal.click_text("Revoke access")
         terminal.wait("Revoke TUN access for the current user?")
