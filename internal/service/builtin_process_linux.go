@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 )
 
 type processIdentity struct {
@@ -42,7 +42,7 @@ func builtinPlatformCheck() error {
 }
 
 func procIdentity(pid int) (processIdentity, error) {
-	stat, err := procfs.ReadStat(pid)
+	stat, err := process.ReadStat(pid)
 	if err != nil {
 		return processIdentity{}, err
 	}
@@ -188,14 +188,14 @@ func stopOrphan(ctx context.Context, s builtinState) error {
 }
 
 func namespaceIdentity() (boot, pidns, netns string, err error) {
-	boot, err = procfs.BootID()
+	boot, err = process.BootID()
 	if err != nil {
 		return
 	}
-	pidns, err = procfs.NamespaceID(0, procfs.PIDNamespace)
+	pidns, err = process.NamespaceID(0, process.PIDNamespace)
 	if err != nil {
 		return
 	}
-	netns, err = procfs.NamespaceID(0, procfs.NetworkNamespace)
+	netns, err = process.NamespaceID(0, process.NetworkNamespace)
 	return
 }

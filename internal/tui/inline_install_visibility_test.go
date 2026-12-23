@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -14,7 +15,7 @@ func inlineScrolledAway(t *testing.T, id string, height int) Model {
 	m := ready(&fakeBackend{})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 	if id != "setup.install" {
-		m, _ = click(m, findTarget(t, m, "setup.version"))
+		m, _ = clickTarget(t, m, "setup.version")
 		choice, value := tea.KeyDown, "v1.19.33"
 		if id == "setup.local" {
 			choice, value = tea.KeyEnd, "/tmp/fixture-mihomo"
@@ -54,13 +55,13 @@ func TestInlineInstallOffscreenActivationOnlyReveals(t *testing.T) {
 				repeat.IsRepeat = true
 				for _, msg := range []tea.KeyPressMsg{repeat, press, repeat} {
 					m, _ = update(m, msg)
-					if m.focus != tc.id || m.busy || m.id != job || m.wizard.installRequested {
+					if m.focus != tc.id || m.busy || m.id != job || m.wizard.InstallRequested {
 						t.Fatal("hidden or repeated activation requested an installation")
 					}
 				}
 				findTarget(t, m, tc.id)
 				m, _ = update(m, press)
-				if !m.busy || !m.wizard.installRequested || m.job != tc.job {
+				if !m.busy || !m.wizard.InstallRequested || m.job != tc.job {
 					t.Fatalf("fresh activation of visible %s did not start %s", tc.id, tc.job)
 				}
 			})
@@ -72,22 +73,22 @@ func TestInlineInstallHiddenEditsDoNotChangeDraft(t *testing.T) {
 	for _, msg := range []tea.Msg{key("x"), special(tea.KeySpace), tea.PasteMsg{Content: "/other"}, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}} {
 		m := inlineScrolledAway(t, "setup.local", 10)
 		directionCleanup(t, &m)
-		draft := m.wizard.local.Value()
+		draft := m.wizard.Local.Value()
 		m, _ = update(m, msg)
-		if !m.inputVisible("setup.local") || m.wizard.local.Value() != draft || m.busy || m.wizard.installRequested {
+		if !m.inputVisible("setup.local") || m.wizard.Local.Value() != draft || m.busy || m.wizard.InstallRequested {
 			t.Fatalf("%T must only reveal the input", msg)
 		}
 		m, _ = update(m, key("x"))
-		if m.wizard.local.Value() != draft+"x" {
+		if m.wizard.Local.Value() != draft+"x" {
 			t.Fatal("visible editor did not resume typing")
 		}
 	}
 
 	m := inlineScrolledAway(t, "setup.local", 10)
 	directionCleanup(t, &m)
-	draft := m.wizard.local.Value()
+	draft := m.wizard.Local.Value()
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.focus != "menu" || m.wizard.local.Value() != draft || m.busy {
+	if m.focus != "menu" || m.wizard.Local.Value() != draft || m.busy {
 		t.Fatal("Escape did not leave the hidden input with its draft intact")
 	}
 }
@@ -96,7 +97,7 @@ func TestInlineInstallClippedEditorRejectsEditsAndSubmission(t *testing.T) {
 	m := inlineScrolledAway(t, "setup.local", 10)
 	directionCleanup(t, &m)
 	m, _ = update(m, special(tea.KeyEnter))
-	id, draft := m.focus, m.wizard.local.Value()
+	id, draft := m.focus, m.wizard.Local.Value()
 	for _, msg := range []tea.Msg{tea.PasteMsg{Content: "hidden"}, special(tea.KeyEnter)} {
 		// A clipped input can retain a mouse hit without the editable row.
 		for i, hit := range m.targets {
@@ -108,7 +109,7 @@ func TestInlineInstallClippedEditorRejectsEditsAndSubmission(t *testing.T) {
 			t.Fatal("expected a partial input")
 		}
 		m, _ = update(m, msg)
-		if !m.inputVisible(id) || m.wizard.local.Value() != draft || m.busy || m.wizard.installRequested {
+		if !m.inputVisible(id) || m.wizard.Local.Value() != draft || m.busy || m.wizard.InstallRequested {
 			t.Fatalf("%T reached a clipped input", msg)
 		}
 	}
@@ -117,16 +118,15 @@ func TestInlineInstallClippedEditorRejectsEditsAndSubmission(t *testing.T) {
 func TestInlineInstallCoveredEditorRespectsNotice(t *testing.T) {
 	m := inlineScrolledAway(t, "setup.version-input", 10)
 	directionCleanup(t, &m)
-	id, draft := m.focus, m.wizard.version.Value()
+	id, draft := m.focus, m.wizard.Version.Value()
 	m.scroll = m.total
-	m.notification.items = []Notification{{ID: 1, Page: m.page, Kind: "error", Message: "Refresh failed", Details: "Try again."}}
+	m.notification.Items = []notice.Item{{ID: 1, Page: m.page, Kind: "error", Message: "Refresh failed", Details: "Try again."}}
 	m.layout()
-	if m.targetVisible(id) || coveringNotice(m.notification.overlays, id) == "" {
+	if m.targetVisible(id) || notice.Covering(m.notification.Overlays, id) == "" {
 		t.Fatal("expected a notice covering the input")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "hidden"})
-	m, _ = update(m, special(tea.KeyEnter))
-	if m.focus != "notification.close.1" || m.busy || m.wizard.installRequested || m.wizard.version.Value() != draft {
+	m, _ = update(m, paste("hidden"), special(tea.KeyEnter))
+	if m.focus != "notification.close.1" || m.busy || m.wizard.InstallRequested || m.wizard.Version.Value() != draft {
 		t.Fatal("editing or activation reached through the notice")
 	}
 	m, _ = update(m, special(tea.KeyEscape))

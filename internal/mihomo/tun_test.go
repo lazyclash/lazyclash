@@ -1,40 +1,32 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"testing"
 )
 
 func TestTUNRequiresManagedAuthorizationAndUsesPrivateResources(t *testing.T) {
-	raw, err := Default("127.0.0.1:9097", "test-secret", 7897)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw, err := Build(buildOptions(DefaultProfile))
+	testutil.NoError(t, err)
 	first, err := ManagedTUN("lazyclash-first")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	second, _ := ManagedTUN("lazyclash-second")
 	if first == second || len(first.Device) > 15 || first.Rule+10 >= 32766 {
 		t.Fatalf("invalid resource allocation: %+v %+v", first, second)
 	}
 	enabled, err := WithTUN(raw, true, "lazyclash-first")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	cfg, err := decodeConfig(enabled)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	tun := cfg["tun"].(map[string]any)
 	if tun["device"] != first.Device || tun["iproute2-table-index"] != nil || tun["iproute2-rule-index"] != nil || tun["stack"] != "gvisor" || tun["auto-route"] != false || tun["auto-redirect"] != false || tun["dns-mode"] != "disabled" {
 		t.Fatalf("unexpected TUN policy: %#v", tun)
 	}
 	disabled, err := WithTUN(enabled, false, "lazyclash-first")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if on, err := ConfigTUN(disabled); err != nil || on {
-		t.Fatalf("disable TUN: %v %v", on, err)
+	testutil.NoError(t, err)
+	if applied, err := ReadAppliedConfig(disabled, "", GeneralSettings{}); err != nil || applied.TUN {
+		t.Fatalf("disable TUN: %v %v", applied.TUN, err)
 	}
 	if _, err := WithTUN(raw, true, "../../foreign"); err == nil {
 		t.Fatal("invalid service identity accepted")
@@ -43,11 +35,9 @@ func TestTUNRequiresManagedAuthorizationAndUsesPrivateResources(t *testing.T) {
 
 func TestBuildPreservesExplicitTUNPolicyAcrossProfileBuild(t *testing.T) {
 	raw, err := Build(BuildOptions{Base: []byte("tun: {enable: false, device: foreign}\nrules: [\"MATCH,DIRECT\"]\n"), Controller: "127.0.0.1:9097", Secret: "test-secret", MixedPort: 7897, Mode: "direct", TUN: true, ServiceName: "lazyclash-test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if on, err := ConfigTUN(raw); err != nil || !on {
-		t.Fatalf("TUN lost during build: %v %v", on, err)
+	testutil.NoError(t, err)
+	if applied, err := ReadAppliedConfig(raw, "", GeneralSettings{}); err != nil || !applied.TUN {
+		t.Fatalf("TUN lost during build: %v %v", applied.TUN, err)
 	}
 	if mode, err := ConfigMode(raw); err != nil || mode != "direct" {
 		t.Fatalf("mode lost during build: %q %v", mode, err)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 const monitorConnectionID = "4c87089e-0cbc-4a18-bb08-35e0bd073324"
@@ -30,9 +31,7 @@ func monitorFixture(t *testing.T, a *App, handler http.HandlerFunc) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	target, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	t.Cleanup(transport.CloseIdleConnections)
@@ -65,47 +64,55 @@ func monitorResponse(w http.ResponseWriter, r *http.Request, connections control
 	}
 }
 
-func TestRuntimeUnavailableStatesNeverContactController(t *testing.T) {
-	for _, state := range []string{"uninstalled", "stopped", "unsupported", "unavailable"} {
-		t.Run(state, func(t *testing.T) {
+// Each reader gets a fresh instance for every service state. A failed
+// ownership check must keep both stopped and active instances off the API.
+func checkUnavailable(t *testing.T, check func(*testing.T, *App, string)) {
+	t.Helper()
+	for _, scenario := range []string{"uninstalled", "stopped", "unsupported", "unavailable", "unavailable/stopped"} {
+		t.Run(scenario, func(t *testing.T) {
+			state, _, _ := strings.Cut(scenario, "/")
 			a, svc := testApp(t)
 			if state != "uninstalled" {
-				if err := installTestCore(t.Context(), a, ""); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, installTestCore(t.Context(), a, ""))
 			}
-			if state == "unsupported" {
+			switch state {
+			case "unsupported":
 				a.Service, a.PlatformError = nil, errors.New("unsupported fixture platform")
-			}
-			if state == "unavailable" {
-				svc.active = true
-				svc.verifyErr = errors.New("unit belongs to another installation")
+			case "unavailable":
+				svc.active = scenario == "unavailable"
+				svc.verifyErr = errors.New("private-service-error")
 			}
 			var calls atomic.Int32
-			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(500) })
-			got, err := a.Runtime(t.Context())
-			if err != nil || got.State != state || got.Traffic != nil || got.Connections != nil || got.Memory != nil {
-				t.Fatalf("state=%+v error=%v", got, err)
-			}
-			if _, err := a.Connections(t.Context()); err == nil {
-				t.Fatal("connections accepted an unavailable owned service")
-			}
-			if err := a.CloseConnection(t.Context(), monitorConnectionID); err == nil {
-				t.Fatal("close accepted an unavailable owned service")
-			}
-			if err := a.CloseAllConnections(t.Context(), ConfigSource{}); err == nil {
-				t.Fatal("bulk close accepted an unavailable or unowned service")
-			}
-			if calls.Load() != 0 {
-				t.Fatal("unavailable service caused controller requests")
+			monitorFixture(t, a, func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); w.WriteHeader(500) })
+			check(t, a, state)
+			if calls.Load() != 0 || len(svc.actions) != 0 {
+				t.Fatalf("unavailable service received %d controller requests and %v actions", calls.Load(), svc.actions)
 			}
 		})
 	}
 }
 
+func TestRuntimeUnavailableStatesNeverContactController(t *testing.T) {
+	checkUnavailable(t, func(t *testing.T, a *App, state string) {
+		got, err := a.Runtime(t.Context())
+		if err != nil || got.State != state || got.Traffic != nil || got.Connections != nil || got.Memory != nil {
+			t.Fatalf("state=%+v error=%v", got, err)
+		}
+		if _, err := a.Connections(t.Context()); err == nil {
+			t.Fatal("connections accepted an unavailable owned service")
+		}
+		if err := a.CloseConnection(t.Context(), monitorConnectionID); err == nil {
+			t.Fatal("close accepted an unavailable owned service")
+		}
+		if err := a.CloseAllConnections(t.Context(), ConfigSource{}); err == nil {
+			t.Fatal("bulk close accepted an unavailable or unowned service")
+		}
+
+	})
+}
+
 func TestRuntimeUsesCoreTotalsIncludingClosedConnectionsAndCounterReset(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	var phase atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		snapshot := controller.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: []controller.Connection{monitorConnection(monitorConnectionID)}}
@@ -151,8 +158,7 @@ func TestRuntimeUsesCoreTotalsIncludingClosedConnectionsAndCounterReset(t *testi
 func TestRuntimeMetricFailuresRemainIndependentAndRedacted(t *testing.T) {
 	for _, failed := range []string{"traffic", "memory", "connections", "version"} {
 		t.Run(failed, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, _ := runningApp(t)
 			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/"+failed {
 					w.WriteHeader(http.StatusBadGateway)
@@ -162,9 +168,7 @@ func TestRuntimeMetricFailuresRemainIndependentAndRedacted(t *testing.T) {
 				monitorResponse(w, r, controller.ConnectionSnapshot{UploadTotal: 100, DownloadTotal: 200, Connections: []controller.Connection{}})
 			})
 			got, err := a.Runtime(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			want := "ready"
 			if failed == "version" {
 				want = "unavailable"
@@ -181,8 +185,7 @@ func TestRuntimeMetricFailuresRemainIndependentAndRedacted(t *testing.T) {
 }
 
 func TestRuntimeSamplingReleasesLockAndRejectsLateStoppedSample(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
@@ -228,8 +231,7 @@ func TestRuntimeSamplingReleasesLockAndRejectsLateStoppedSample(t *testing.T) {
 }
 
 func TestRuntimeCancellationClosesAllMetricStreams(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	started, finished := make(chan string, 2), make(chan string, 2)
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/memory" || r.URL.Path == "/traffic" {
@@ -312,8 +314,7 @@ func TestRuntimeRejectsSamplesSpanningDifferentCoreProcesses(t *testing.T) {
 }
 
 func TestRuntimeRechecksServiceOwnershipAfterSampling(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
@@ -355,8 +356,7 @@ func TestRuntimeRechecksServiceOwnershipAfterSampling(t *testing.T) {
 }
 
 func TestCloseConnectionRechecksExactIDWithoutCloseAll(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	var mu sync.Mutex
 	closed := false
 	var requests, deletes atomic.Int32
@@ -389,9 +389,7 @@ func TestCloseConnectionRechecksExactIDWithoutCloseAll(t *testing.T) {
 	if requests.Load() != 0 {
 		t.Fatal("unsafe ID reached the controller")
 	}
-	if err := a.CloseConnection(t.Context(), monitorConnectionID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.CloseConnection(t.Context(), monitorConnectionID))
 	if err := a.CloseConnection(t.Context(), monitorConnectionID); err == nil || !strings.Contains(err.Error(), "no longer active") {
 		t.Fatalf("stale ID was not explicitly rejected: %v", err)
 	}
@@ -411,8 +409,7 @@ func observedConnectionsSource(t *testing.T, a *App) ConfigSource {
 }
 
 func TestObservedConnectionCommandsRecheckProcessBeforeControllerAccess(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	var requests atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -453,8 +450,7 @@ func TestCloseObservedConnectionRechecksStartBeforeDeleting(t *testing.T) {
 		{"unknown live start", current.Start, time.Time{}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, _ := runningApp(t)
 			var reads, deletes atomic.Int32
 			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 				switch {
@@ -480,8 +476,7 @@ func TestCloseObservedConnectionRechecksStartBeforeDeleting(t *testing.T) {
 }
 
 func TestCloseAllConnectionsUsesBulkEndpointWithoutListingRows(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	var calls atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -492,17 +487,14 @@ func TestCloseAllConnectionsUsesBulkEndpointWithoutListingRows(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	if err := a.CloseAllConnections(t.Context(), observedConnectionsSource(t, a)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.CloseAllConnections(t.Context(), observedConnectionsSource(t, a)))
 	if calls.Load() != 1 {
 		t.Fatalf("bulk close made %d controller requests, want one", calls.Load())
 	}
 }
 
 func TestCloseAllConnectionsHoldsManagementLockUntilCancellation(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	started, canceled := make(chan struct{}), make(chan struct{})
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete || r.URL.Path != "/connections" {
@@ -541,9 +533,7 @@ func TestCloseAllConnectionsHoldsManagementLockUntilCancellation(t *testing.T) {
 	}
 	select {
 	case err := <-lockDone:
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 	case <-time.After(time.Second):
 		t.Fatal("bulk close did not release management lock after cancellation")
 	}
@@ -557,8 +547,7 @@ func TestCloseAllConnectionsHoldsManagementLockUntilCancellation(t *testing.T) {
 func TestCloseAllConnectionsHTTPFailureDoesNotExposeResponse(t *testing.T) {
 	for _, code := range []int{http.StatusUnauthorized, http.StatusInternalServerError, http.StatusFound} {
 		t.Run(fmt.Sprint(code), func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, _ := runningApp(t)
 			var calls atomic.Int32
 			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)

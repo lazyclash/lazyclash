@@ -13,6 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // Exercise the app independently of the TUI, with two real profile generations
@@ -22,13 +23,9 @@ func TestObservedSelectionRejectsSameNamesAfterProfileReload(t *testing.T) {
 	for i, label := range []string{"one", "two"} {
 		path := filepath.Join(t.TempDir(), "sub.yaml")
 		write(t, path, []byte(fmt.Sprintf("proxies: [{name: Same, type: socks5, server: 192.0.2.%d, port: 1080}]\nproxy-groups: [{name: Choice, type: select, proxies: [DIRECT, Same]}]\nrules: ['MATCH,Choice']\n", i+10)))
-		if err := addTestSubscription(t.Context(), a, label, path); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, addTestSubscription(t.Context(), a, label, path))
 	}
-	if err := a.Apply(t.Context(), "one"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "one"))
 	a.Service = &profileLifecycleService{Services: svc, status: service.Status{State: "active", Active: true, PID: 42, StartTimestampMonotonic: 1234}}
 	_, config, _ := a.paths()
 	if !bytes.Contains(read(t, config), []byte("192.0.2.10")) {
@@ -50,9 +47,7 @@ func TestObservedSelectionRejectsSameNamesAfterProfileReload(t *testing.T) {
 			return response, nil
 		case "PUT /proxies/Choice":
 			var body struct{ Name string }
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 			selected = body.Name
 			writes++
 			return proxyTestResponse(r, ""), nil
@@ -65,9 +60,7 @@ func TestObservedSelectionRejectsSameNamesAfterProfileReload(t *testing.T) {
 		t.Fatalf("snapshot failed: %v %s, groups=%d", err, snap.APIError, len(snap.Groups))
 	}
 	group, node := snap.Groups[0].Name, snap.Groups[0].All[1]
-	if err := a.Apply(t.Context(), "two"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "two"))
 	_, current, err := a.load()
 	if err != nil || current == snap.Generation || reloads != 1 {
 		t.Fatal("expected a hot reload", err)
@@ -113,25 +106,15 @@ func TestConfigSourcePinsAllControllerListsAndActions(t *testing.T) {
 	})
 	ctx := t.Context()
 	snap, err := a.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	rules, err := a.Rules(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	r, err := a.RuleProviders(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	p, err := a.ProxyProviders(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	manifest, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	want := ConfigSource{Installation: manifest.ID, Generation: generation, PID: 77, Started: 100}
 	if rules.State != "ready" || r.State != "ready" || p.State != "ready" || snap.Source != want || rules.Source != want || r.Source != want || p.Source != want {
 		t.Fatalf("observations do not agree: %s %s %s", rules.State, r.State, p.State)
@@ -142,12 +125,8 @@ func TestConfigSourcePinsAllControllerListsAndActions(t *testing.T) {
 			t.Fatal("runtime source exposed in JSON", err)
 		}
 	}
-	if err := a.UpdateObservedRuleProvider(ctx, "fixture", r.Source); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.UpdateObservedProxyProvider(ctx, "fixture", p.Source); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.UpdateObservedRuleProvider(ctx, "fixture", r.Source))
+	testutil.NoError(t, a.UpdateObservedProxyProvider(ctx, "fixture", p.Source))
 	if writes.Load() != 2 {
 		t.Fatal("missing current updates")
 	}
@@ -187,9 +166,7 @@ func TestObservedSelectionRechecksProcessAcrossRequests(t *testing.T) {
 			status := service.Status{State: "active", Active: true, PID: 101, StartTimestampMonotonic: 100}
 			a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) { return status, ctx.Err() }}
 			m, generation, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			source := processIdentity(m.ID, status).config(generation)
 			puts := 0
 			selected := "DIRECT"

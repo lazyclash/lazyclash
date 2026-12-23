@@ -6,28 +6,29 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/localproxy"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 )
 
 // Backend provides the use cases consumed by the terminal program.
 type Backend interface {
+	downloads.Backend
 	Snapshot(context.Context) (app.Snapshot, error)
 	LookupIPInfo(context.Context) (netprobe.IPInfo, error)
-	TestWebsite(context.Context, preferences.Website) (netprobe.WebsiteResult, error)
-	ReadPreferences(context.Context) (preferences.Values, error)
+	TestWebsite(context.Context, prefs.Website) (netprobe.WebsiteResult, error)
+	ReadPreferences(context.Context) (prefs.Values, error)
 	SetGuideDismissed(context.Context, bool) error
 	SaveNetworkPreferences(context.Context, download.Config) error
-	SaveBypassRules(context.Context, localproxy.BypassRules, localproxy.BypassRules) error
+	SaveBypassRules(context.Context, proxy.BypassRules, proxy.BypassRules) error
 	SaveLanguagePreference(context.Context, string) error
 	SaveStartPagePreference(context.Context, string) error
 	SaveThemePreference(context.Context, string) error
 	SaveIconStylePreference(context.Context, string) error
 	SaveEditorPreference(context.Context, string) error
-	SaveClientSettings(context.Context, ...preferences.ClientEdit) (preferences.ClientSettings, error)
+	SaveClientSettings(context.Context, ...prefs.ClientEdit) (prefs.ClientSettings, error)
 	SaveKeyHintsPreference(context.Context, bool) error
 	SetAutostart(context.Context, bool) error
 	RemoveInstalledCore(context.Context, app.RuntimeSettings) error
@@ -38,10 +39,7 @@ type Backend interface {
 	SetMode(context.Context, string) error
 	ReapplySavedMode(context.Context) error
 	SetObservedTUN(context.Context, bool, app.TUNReview) error
-	CheckUpdate(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error)
 	UpgradeCore(context.Context, app.CoreUpdateCheck, download.Config, func(download.Progress)) (app.CoreUpgradeResult, error)
-	ResolveRelease(context.Context, string, download.Config) (release.Info, error)
-	TestReleaseFile(context.Context, release.Info, download.Config) error
 	PrepareInstall(context.Context, release.Info, string, bool) (app.InstallPlan, error)
 	InstallCore(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error)
 	SaveProfile(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error)
@@ -81,8 +79,8 @@ type Backend interface {
 
 // websiteStore edits the instance preferences used by the Overview target list.
 type websiteStore interface {
-	Add(context.Context, preferences.Website) ([]preferences.Website, error)
-	Update(context.Context, preferences.Website, preferences.Website) ([]preferences.Website, error)
-	Relocate(context.Context, preferences.Website, preferences.Website, bool) ([]preferences.Website, error)
-	Remove(context.Context, preferences.Website) ([]preferences.Website, error)
+	Add(context.Context, prefs.Website) ([]prefs.Website, error)
+	Update(context.Context, prefs.Website, prefs.Website) ([]prefs.Website, error)
+	Relocate(context.Context, prefs.Website, prefs.Website, bool) ([]prefs.Website, error)
+	Remove(context.Context, prefs.Website) ([]prefs.Website, error)
 }

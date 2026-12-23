@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"errors"
 	"fmt"
 	"os"
@@ -19,7 +21,11 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -66,18 +72,18 @@ func themeSample(name string) Model {
 	case "notification-stack", "notification-details", "notification-details-end", "notification-profile-error":
 		m.locale = i18n.New(i18n.English)
 		m.page, m.focus = "overview", "card.profiles"
-		m.notification.items = []Notification{
+		m.notification.Items = []notice.Item{
 			{ID: 1, Page: "settings", Context: "Save language", Kind: "done", Message: "Language saved. The new selection is active."},
 			{ID: 2, Page: "profiles", Context: "Update subscription", Kind: "error", Message: "Subscription download timed out. Check your connection and retry.", Details: "Download failed: connection timeout.\nThe saved subscription remains available."},
 			{ID: 3, Page: "overview", Context: "Start service", Kind: "error", Message: "Could not start Mihomo. Check the service and retry.", Details: "Start failed: the user service manager could not confirm that Mihomo is ready.\n" + strings.Repeat("A bounded notification viewport retains full diagnostic paragraphs.\n", 24) + "End of full diagnostic."},
 		}
 		if name == "notification-details" || name == "notification-details-end" {
-			m.notification.panel.show(3)
+			m.notification.Panel.Show(3)
 		} else if name == "notification-profile-error" {
 			m.snapshot.Installed = true
 			m.page, m.focus = "profiles", "profiles.add"
 			m.profilesUI.URL.SetValue("https://example.invalid/subscription")
-			m.notification.items = m.notification.items[1:2]
+			m.notification.Items = m.notification.Items[1:2]
 		}
 	case "notification-profile-validation":
 		m.snapshot.Installed = true
@@ -98,47 +104,47 @@ func themeSample(name string) Model {
 		m.openManagementWizard(false)
 		switch name {
 		case "version-input", "input-error":
-			m.wizard.step, m.wizard.specific, m.wizard.focus = stepVersion, true, "version-input"
+			m.wizard.Step, m.wizard.Specific, m.wizard.Focus = core.Source, true, "version-input"
 			if name == "input-error" {
-				m.wizard.version.SetValue("not-a-version")
-				m.wizard.version.Err = errors.New("Invalid stable version")
-				m.wizard.err = "Enter a valid stable version, for example v1.19.33."
+				m.wizard.Version.SetValue("not-a-version")
+				m.wizard.Version.Err = errors.New("Invalid stable version")
+				m.wizard.Problem = "Enter a valid stable version, for example v1.19.33."
 			}
 		case "network", "network-tests":
-			m.openNetwork()
-			m.wizard.draft.Method = "accelerated"
-			m.wizard.prefix.SetValue("https://accelerator.example.invalid/")
-			m.wizard.versionTest = checkState{Status: "Failed", Detail: "Version information: request timed out; retry later."}
-			m.wizard.fileTest = checkState{Status: "Passed", Detail: "Release file probe passed (4 KiB)."}
-			m.wizard.focus = "method-accelerated"
+			m.openDownloads()
+			m.downloads.Draft.Method = "accelerated"
+			m.downloads.Prefix.SetValue("https://accelerator.example.invalid/")
+			m.downloads.Version = downloads.Check{Status: "Failed", Detail: "Version information: request timed out; retry later."}
+			m.downloads.File = downloads.Check{Status: "Passed", Detail: "Release file probe passed (4 KiB)."}
+			m.wizard.Focus = "method-accelerated"
 			m.hover = "method-accelerated"
 		case "confirm":
-			m.wizard.step, m.wizard.focus = stepConfirm, "install"
-			m.wizard.plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/lazyclash-preview/installation/mihomo", Operation: "install", DiskKnown: true, FreeBytes: 1 << 30}
+			m.wizard.Step, m.wizard.Focus = core.Confirm, "install"
+			m.wizard.Plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/lazyclash-preview/installation/mihomo", Operation: "install", DiskKnown: true, FreeBytes: 1 << 30}
 		case "installing", "disabled":
-			m.wizard.step, m.wizard.focus = stepInstalling, "cancel"
-			m.wizard.plan.Release = testRelease()
-			m.wizard.progress = download.Progress{Stage: "download", Downloaded: 9 << 20, Total: 16 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading the selected release asset"}
+			m.wizard.Step, m.wizard.Focus = core.Installing, "cancel"
+			m.wizard.Plan.Release = testRelease()
+			m.wizard.Progress = download.Progress{Stage: "download", Downloaded: 9 << 20, Total: 16 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading the selected release asset"}
 			m.busy, m.job = true, "install"
 			if name == "disabled" {
-				m.wizard.cancelling = true
+				m.wizard.Cancelling = true
 			}
 		case "success", "failure":
-			m.wizard.step, m.wizard.focus = stepResult, "done"
-			m.wizard.result = app.InstallResult{InstalledVersion: "v1.19.33", ActualPath: "/tmp/lazyclash-preview/installation/mihomo", Operation: "install"}
+			m.wizard.Step, m.wizard.Focus = core.Result, "done"
+			m.wizard.Result = app.InstallResult{InstalledVersion: "v1.19.33", ActualPath: "/tmp/lazyclash-preview/installation/mihomo", Operation: "install"}
 			if name == "failure" {
-				m.wizard.failedStage, m.wizard.err = "extract", "Gzip integrity check failed; the downloaded archive is incomplete or damaged."
-				m.wizard.focus = "retry"
+				m.wizard.FailedStage, m.wizard.Problem = "extract", "Gzip integrity check failed; the downloaded archive is incomplete or damaged."
+				m.wizard.Focus = "retry"
 			}
 		}
 	}
 	m.syncNotification()
 	m.layout()
 	if name == "network-tests" {
-		m.wizard.scroll = 14
+		m.wizard.Scroll = 14
 		m.layout()
 	} else if name == "notification-details-end" {
-		m.notification.panel.viewport.GotoBottom()
+		m.notification.Panel.Viewport.GotoBottom()
 		m.layout()
 	}
 	return m
@@ -179,7 +185,7 @@ func TestMarianaSidebarCurrentHoverAndFocusAreIndependent(t *testing.T) {
 		t.Fatal("colored navigation repeated the current marker or lost keyboard focus")
 	}
 	for _, row := range strings.Split(screen, "\n") {
-		line := ansi.Cut(row, 0, sidebarWidth)
+		line := ansi.Cut(row, 0, frame.SidebarWidth)
 		if strings.Contains(line, "\x1b[4m") {
 			t.Fatal("sidebar added underline emphasis")
 		}
@@ -192,8 +198,8 @@ func TestMarianaSidebarCurrentHoverAndFocusAreIndependent(t *testing.T) {
 		t.Fatal("current page lost its sidebar highlight or bold label")
 	}
 	labelTail := func(label string) string {
-		left := (sidebarWidth - ansi.StringWidth(label)) / 2
-		return layout.Pad(label, sidebarWidth-1-left)
+		left := (frame.SidebarWidth - ansi.StringWidth(label)) / 2
+		return layout.Pad(label, frame.SidebarWidth-1-left)
 	}
 	if !strings.Contains(screen, theme.Render(labelTail("Rules"), theme.Foreground, theme.SidebarBackground, false)) {
 		t.Fatal("persistent hover lost its text emphasis or changed the sidebar background")
@@ -240,7 +246,7 @@ func TestThemedHeaderHitRegionsFollowRenderedButtons(t *testing.T) {
 	m.focus = "conn.close-all"
 	m.layout()
 	target := findTarget(t, m, m.focus)
-	if target.Y >= dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).y {
+	if target.Y >= dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).Y {
 		t.Fatal("Close all action is outside the fixed header")
 	}
 	line := strings.Split(m.screen, "\n")[target.Y]
@@ -258,9 +264,7 @@ func TestExportMarianaViews(t *testing.T) {
 	if !filepath.IsAbs(dir) {
 		t.Fatal("preview directory must be absolute")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(dir, 0o700))
 	for _, sample := range []struct {
 		name    string
 		w, h    int
@@ -317,8 +321,6 @@ func TestExportMarianaViews(t *testing.T) {
 		m, _ = update(m, tea.WindowSizeMsg{Width: sample.w, Height: sample.h})
 		m.colorProfile = sample.profile
 		filename := fmt.Sprintf("%s-%dx%d-%s.ansi", sample.name, sample.w, sample.h, sample.profile)
-		if err := os.WriteFile(filepath.Join(dir, filename), []byte(m.View().Content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(dir, filename), []byte(m.View().Content), 0o600))
 	}
 }

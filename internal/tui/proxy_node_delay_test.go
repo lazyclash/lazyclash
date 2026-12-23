@@ -17,10 +17,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type proxyNodeDelayFixture struct {
@@ -130,7 +130,7 @@ func TestProxiesNodeDelayClickTestsOnlyItsNodeWithoutSelecting(t *testing.T) {
 			if !hasAction(m.contentTargets(), id) {
 				t.Fatalf("keyboard navigation omits delay action %s for %s", id, node)
 			}
-			m, cmd := click(m, findTarget(t, m, id))
+			m, cmd := clickTarget(t, m, id)
 			if cmd == nil || m.busy || m.proxyFrame().GroupTesting(group) || m.proxies.PendingNode != "" || backend.selections != 0 || m.focus != id || !reflect.DeepEqual(m.proxies.Expanded, beforeExpansion) {
 				t.Fatalf("delay click selected a node or changed the group: focus=%s pending=%s expanded=%+v", m.focus, m.proxies.PendingNode, m.proxies.Expanded)
 			}
@@ -162,7 +162,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				proxy := m.snapshot.Proxies["HK 01"]
 				proxy.DelayByURL = nil
 				m.snapshot.Proxies["HK 01"] = proxy
-				expected := components.IconTest
+				expected := widget.IconTest
 				switch state {
 				case "success", "timeout", "failed":
 					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: state, Delay: 57})
@@ -216,11 +216,11 @@ func TestProxyReferenceActionsKeepEqualCardInsets(t *testing.T) {
 		if ms > 0 {
 			setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: ms})
 		}
-		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
 			frame := m.proxyFrame()
 			frame.Icons = icons
 			card := frame.Node(0, 0, 38)
-			label := icons.Glyph(components.IconTest)
+			label := icons.Glyph(widget.IconTest)
 			if ms > 0 {
 				label = fmt.Sprint(ms)
 			}
@@ -513,7 +513,7 @@ func TestProxiesDelayRefreshesDirectoryWhenWorkerRejectsObsoleteTarget(t *testin
 				t.Fatal("obsolete route was not cleared and scheduled for refresh")
 			}
 			defer m.stopCoreStatus()
-			if len(m.notification.items) != 0 {
+			if len(m.notification.Items) != 0 {
 				t.Fatal("obsolete route was reported as a probe failure")
 			}
 		})
@@ -602,7 +602,7 @@ func TestProxiesPartialDelayDirectoryRetriesInPlace(t *testing.T) {
 						break
 					}
 				}
-				if m.focus != hit.ID || !strings.Contains(m.proxyFrame().Help(), m.tr("empty.retry")) {
+				if m.focus != hit.ID || !strings.Contains(m.proxyFrame().Hints().String(), m.tr("empty.retry")) {
 					t.Fatal("failed to focus the directory retry")
 				}
 				m, cmd = update(m, special(tea.KeyEnter))
@@ -625,7 +625,7 @@ func TestProxiesPartialDelayDirectoryStillAllowsNodeSelection(t *testing.T) {
 	m.snapshot.ProxyMembersDiagnostic = fmt.Errorf("fixture provider metadata unavailable")
 	prepareProxyTestDirectory(&m)
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "node.0.1"))
+	m, cmd := clickTarget(t, m, "node.0.1")
 	if !m.busy || m.proxies.PendingNode != "HK 01" {
 		t.Fatal("a latency directory error blocked selector activation")
 	}
@@ -694,7 +694,7 @@ func TestProxiesPartialDelayRetryOnlyAppearsWithBrowsableGroups(t *testing.T) {
 				m.snapshot.Groups = nil
 			}
 			prepareProxyTestDirectory(&m)
-			_, hits := m.proxyFrame().Body(95)
+			_, hits := bodyText(m.proxyBlock(95))
 			if hasAction(hits, "proxies.retry") != tc.wantRetry {
 				t.Fatalf("unexpected retry availability: %v", tc.wantRetry)
 			}

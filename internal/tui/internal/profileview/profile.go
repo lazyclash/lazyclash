@@ -11,9 +11,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/termtext"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func Subtitle(info app.ProfileInfo, locale i18n.Localizer) string {
@@ -77,7 +77,7 @@ func UsageRows(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner
 			barWidth -= ansi.StringWidth(status) + 2
 		}
 		if barWidth >= 4 {
-			bar := components.Progress{Style: components.ProgressThin, Width: barWidth, Surface: surface, FullColor: color, EmptyColor: theme.Border}
+			bar := widget.Progress{Style: widget.ProgressThin, Width: barWidth, Surface: surface, FullColor: color, EmptyColor: theme.Border}
 			graph := bar.ViewAs(ratio)
 			if status != "" {
 				graph += "  " + footer

@@ -1,8 +1,9 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -15,17 +16,14 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
 // TestSettingsPTYFixture runs the real TUI using only an opt-in memory backend.
 // Setting writes and port reads are observed without storage or services.
 func TestSettingsPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_SETTINGS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Settings PTY report path required")
-	}
+	report := ptyReportPath(t, "SETTINGS")
 	b := &settingsPTYBackend{
 		coreSettings:    mihomo.DefaultGeneralSettings(),
 		runtimeSettings: app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097, AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}},
@@ -42,43 +40,32 @@ func TestSettingsPTYFixture(t *testing.T) {
 	b.getControlSecret = func(ctx context.Context, _ app.RuntimeSettings) (string, error) {
 		return "example-api-key", ctx.Err()
 	}
-	language := os.Getenv("LAZYCLASH_SETTINGS_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
+	language := ptyLanguage("SETTINGS")
 	b.preferences.Language = language
-	if err := Run(context.Background(), b, b); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Run(context.Background(), b, b))
 	b.mu.Lock()
-	prefs := b.preferences
+	saved := b.preferences
 	coreChanges := b.coreChanges
 	authCounts := b.authCounts
 	bindAddress := b.runtimeSettings.BindAddress
 	b.mu.Unlock()
-	raw, err := json.Marshal(map[string]any{
+	writePTYReport(t, report, map[string]any{
 		"language_saves": b.languages.Load(), "hint_saves": b.hints.Load(), "port_reads": b.portReads.Load(),
 		"service_changes": b.controls.Load(), "mode_changes": b.modes.Load(), "port_applies": b.portApplies.Load(),
 		"log_streams": b.logStreams.Load(),
-		"language":    prefs.Language, "hints_hidden": prefs.HideKeyHints,
-		"theme_saves": b.themes.Load(), "theme": prefs.Theme,
-		"icon_saves": b.icons.Load(), "icon_style": prefs.IconStyle,
+		"language":    saved.Language, "hints_hidden": saved.HideKeyHints,
+		"theme_saves": b.themes.Load(), "theme": saved.Theme,
+		"icon_saves": b.icons.Load(), "icon_style": saved.IconStyle,
 		"core_changes": coreChanges,
 		"auth_changes": authCounts,
 		"bind_address": bindAddress,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 type settingsPTYBackend struct {
 	*fakeBackend
 	mu                                                      sync.Mutex
-	preferences                                             preferences.Values
+	preferences                                             prefs.Values
 	coreSettings                                            mihomo.GeneralSettings
 	runtimeSettings                                         app.RuntimeSettings
 	coreChanges                                             [][2]string
@@ -146,7 +133,7 @@ func (b *settingsPTYBackend) SaveCoreSettings(ctx context.Context, edit app.Core
 	return nil, nil
 }
 
-func (b *settingsPTYBackend) ReadPreferences(ctx context.Context) (preferences.Values, error) {
+func (b *settingsPTYBackend) ReadPreferences(ctx context.Context) (prefs.Values, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.preferences, ctx.Err()

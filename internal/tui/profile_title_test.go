@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileTitleTooltipAndSelection(t *testing.T) {
@@ -35,7 +35,7 @@ func TestProfileTitleTooltipAndSelection(t *testing.T) {
 			if label := ansi.Cut(row, at.Min.X, at.Max.X); !strings.HasSuffix(label, "… (2)") || m.tooltip.open != "" {
 				t.Fatalf("expected a distinctive title without automatic help, got %q", label)
 			}
-			if tc.pair && findTarget(t, m, profilepage.DragPrefix+"0").TooltipTextRect() != at {
+			if tc.pair && findTarget(t, m, profiles.DragPrefix+"0").TooltipTextRect() != at {
 				t.Fatal("dragging and F1 disagree on the title position")
 			}
 			m, _ = update(m, tea.MouseMotionMsg{X: at.Min.X, Y: at.Min.Y + 1})
@@ -56,8 +56,7 @@ func TestProfileTitleTooltipAndSelection(t *testing.T) {
 			if strings.ReplaceAll(shown, " ", "") != strings.ReplaceAll(name, " ", "") || !strings.Contains(rows[m.height-1], m.tr("navigation.profiles.click")) {
 				t.Fatalf("wrapped title %q, footer %q", shown, rows[m.height-1])
 			}
-			m, _ = update(m, special(tea.KeyEscape))
-			m, _ = update(m, special(tea.KeyF1))
+			m, _ = update(m, special(tea.KeyEscape), special(tea.KeyF1))
 			if m.focus != card.ID || !m.tooltip.keyboard || m.tooltip.bounds != bounds {
 				t.Fatal("F1 should show the same name on the focused card")
 			}
@@ -108,7 +107,7 @@ func TestProfileTitleAvoidsRedundantOrSensitiveTooltips(t *testing.T) {
 	if strings.Contains(ansi.Strip(m.screen), "example.invalid") {
 		t.Fatal("subscription address appeared as a display name")
 	}
-	for _, id := range []string{"profile.0", "profile.1", profilepage.DragPrefix + "0", profilepage.DragPrefix + "1"} {
+	for _, id := range []string{"profile.0", "profile.1", profiles.DragPrefix + "0", profiles.DragPrefix + "1"} {
 		if findTarget(t, m, id).Tooltip.Text != "" {
 			t.Fatalf("%s has unnecessary name help", id)
 		}

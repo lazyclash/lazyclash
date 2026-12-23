@@ -2,6 +2,7 @@ package connections
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -64,4 +65,21 @@ func Text(s string) string {
 		return "--"
 	}
 	return layout.Clean(s)
+}
+
+func Destination(c controller.Connection) string {
+	host := c.Metadata.Host
+	if host == "" {
+		host = c.Metadata.DestinationIP
+	}
+	return Address(host, c.Metadata.DestinationPort)
+}
+func Address(host, port string) string {
+	if host == "" {
+		return "--"
+	}
+	if port == "" || port == "0" {
+		return layout.Clean(host)
+	}
+	return layout.Clean(net.JoinHostPort(host, port))
 }

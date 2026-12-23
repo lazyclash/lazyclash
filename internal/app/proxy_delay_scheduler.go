@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -114,7 +114,7 @@ func newProxyDelayScheduler(ctx context.Context, limit int, execute func(context
 // target already queued or running can be shared by several runs.
 func (s *ProxyDelayScheduler) Start(targets []ProxyDelayTarget, interactive bool) (ProxyDelayRunID, error) {
 	if len(targets) == 0 {
-		return 0, diagnostic.New("diagnostic.proxyDelay.empty", "There are no testable proxies.")
+		return 0, diag.New("diagnostic.proxyDelay.empty", "There are no testable proxies.")
 	}
 	targetLimit, runLimit := maxProxyDelayTargets, maxProxyDelayRuns
 	if !interactive {
@@ -133,7 +133,7 @@ func (s *ProxyDelayScheduler) Start(targets []ProxyDelayTarget, interactive bool
 		}
 		if _, exists := pending[key]; !exists {
 			if len(keys) == targetLimit {
-				return 0, diagnostic.New("diagnostic.proxyDelay.oversized", "This group has too many proxies for one latency test.")
+				return 0, diag.New("diagnostic.proxyDelay.oversized", "This group has too many proxies for one latency test.")
 			}
 			keys = append(keys, key)
 			pending[key] = target
@@ -142,10 +142,10 @@ func (s *ProxyDelayScheduler) Start(targets []ProxyDelayTarget, interactive bool
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.ctx.Err() != nil {
-		return 0, diagnostic.New("diagnostic.proxyDelay.closed", "The latency test session has ended.")
+		return 0, diag.New("diagnostic.proxyDelay.closed", "The latency test session has ended.")
 	}
 	if len(s.runs) >= runLimit || s.retained+len(keys) > targetLimit {
-		return 0, diagnostic.New("diagnostic.proxyDelay.capacity", "Too many proxy tests are queued. Wait or cancel a test.")
+		return 0, diag.New("diagnostic.proxyDelay.capacity", "Too many proxy tests are queued. Wait or cancel a test.")
 	}
 	s.next++
 	id := s.next
@@ -319,7 +319,7 @@ func (s *ProxyDelayScheduler) run(job *proxyDelayJob) {
 		state = ProxyDelayError
 	case state != ProxyDelaySuccess && state != ProxyDelayTimeout && state != ProxyDelayFailed:
 		state = ProxyDelayError
-		err = diagnostic.New("diagnostic.proxyDelay.result", "The latency test returned an invalid result.")
+		err = diag.New("diagnostic.proxyDelay.result", "The latency test returned an invalid result.")
 	}
 
 	s.mu.Lock()

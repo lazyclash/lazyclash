@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -62,9 +64,7 @@ func TestConfigurationReadsReportedLoopbackPolicy(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if !reflect.DeepEqual(cfg.LANAllowedIPs, tc.allowed) || !reflect.DeepEqual(cfg.LANDisallowedIPs, tc.denied) {
 				t.Fatalf("allowed=%#v denied=%#v", cfg.LANAllowedIPs, cfg.LANDisallowedIPs)
 			}

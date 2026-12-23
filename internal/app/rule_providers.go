@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -19,12 +19,8 @@ type RuleProviderSnapshot struct {
 }
 
 func (a *App) RuleProviders(ctx context.Context) (RuleProviderSnapshot, error) {
-	s, providers, err := readConfigRuntime(a, ctx, controller.Client.RuleProviders, diagnostic.New("diagnostic.runtime.ruleProvidersChanged", "core changed while loading rule providers; refresh to read its current providers"))
+	s, providers, err := readConfigRuntime(a, ctx, controller.Client.RuleProviders, diag.New("diagnostic.runtime.ruleProvidersChanged", "core changed while loading rule providers; refresh to read its current providers"))
 	return RuleProviderSnapshot{State: s.State, Providers: providers, Source: s.source, ObservedAt: s.ObservedAt, Error: s.Error, Diagnostic: s.Diagnostic}, err
-}
-
-func (a *App) UpdateRuleProvider(ctx context.Context, name string) error {
-	return a.updateRuleProvider(ctx, name, nil)
 }
 
 // UpdateObservedRuleProvider rejects names from an obsolete controller list.
@@ -34,7 +30,7 @@ func (a *App) UpdateObservedRuleProvider(ctx context.Context, name string, sourc
 
 func (a *App) updateRuleProvider(ctx context.Context, name string, expected *ConfigSource) error {
 	if strings.TrimSpace(name) == "" {
-		return diagnostic.New("diagnostic.api.ruleProviderName", "rule provider name must not be empty")
+		return diag.New("diagnostic.api.ruleProviderName", "rule provider name must not be empty")
 	}
 	discover := func(client controller.Client, ctx context.Context) error {
 		providers, err := client.RuleProviders(ctx)
@@ -46,11 +42,11 @@ func (a *App) updateRuleProvider(ctx context.Context, name string, expected *Con
 				continue
 			}
 			if strings.EqualFold(provider.VehicleType, "Inline") {
-				return diagnostic.New("diagnostic.api.ruleProviderInline", "inline rule providers have no external source to update")
+				return diag.New("diagnostic.api.ruleProviderInline", "inline rule providers have no external source to update")
 			}
 			return nil
 		}
-		return diagnostic.New("diagnostic.api.ruleProviderUnavailable", "rule provider is no longer available; refresh the provider list")
+		return diag.New("diagnostic.api.ruleProviderUnavailable", "rule provider is no longer available; refresh the provider list")
 	}
 	return a.updateProvider(ctx, expected, providerUpdate{
 		discover: discover,
@@ -58,13 +54,13 @@ func (a *App) updateRuleProvider(ctx context.Context, name string, expected *Con
 			return client.UpdateRuleProvider(ctx, name)
 		},
 		runtimeFailure: ruleProviderRuntimeError,
-		changed:        diagnostic.New("diagnostic.runtime.ruleProviderChanged", "The core or configuration changed. Refresh the rule provider list."),
+		changed:        diag.New("diagnostic.runtime.ruleProviderChanged", "The core or configuration changed. Refresh the rule provider list."),
 	})
 }
 
 func ruleProviderRuntimeError(s RuntimeSnapshot) error {
 	if s.State == "stopped" {
-		return diagnostic.New("diagnostic.runtime.ruleProviderNotRunning", "Mihomo is not running; start it before updating rule providers")
+		return diag.New("diagnostic.runtime.ruleProviderNotRunning", "Mihomo is not running; start it before updating rule providers")
 	}
 	return runtimeError(s)
 }

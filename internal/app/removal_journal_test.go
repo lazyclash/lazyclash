@@ -8,36 +8,26 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/service"
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func stagedRemoval(t *testing.T, a *App) (removalJournal, []byte) {
 	t.Helper()
 	a.userBinding = t.TempDir()
-	if err := a.bindUserInstance(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.bindUserInstance())
 	removalRecord(t, a)
-	if err := a.rememberStop(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.rememberStop())
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	registration, err := a.Service.Registration()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	j, err := a.prepareRemoval(t.Context(), m, registration)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, err := a.saveRemoval(j, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return j, raw
 }
 
@@ -65,16 +55,12 @@ func TestRemovalResumesAtEachFileBoundary(t *testing.T) {
 				a.releaseUserInstance,
 			}
 			for _, step := range steps[:i] {
-				if err := step(); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, step())
 			}
 			next, nextService := testApp(t)
 			next.Home, next.userBinding = a.Home, a.userBinding
 			nextService.removed = true
-			if err := next.RemoveCore(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, next.RemoveCore(t.Context()))
 			if nextService.removes != 0 || len(nextService.actions) != 0 {
 				t.Fatal("replayed service mutation")
 			}
@@ -118,19 +104,13 @@ func TestRemovalRechecksFilesAfterRetiringState(t *testing.T) {
 				changed = true
 				switch change {
 				case "symlink", "directory":
-					if err := os.Rename(dir, dir+".saved"); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.Rename(dir, dir+".saved"))
 					other := dir
 					if change == "symlink" {
 						other = t.TempDir()
-						if err := os.Symlink(other, dir); err != nil {
-							t.Fatal(err)
-						}
+						testutil.NoError(t, os.Symlink(other, dir))
 					}
-					if err := os.MkdirAll(filepath.Join(other, "runtime"), 0700); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, os.MkdirAll(filepath.Join(other, "runtime"), 0700))
 					path = filepath.Join(other, "runtime", "cached")
 					// Even identical file bytes do not identify the directory.
 					want = original
@@ -165,17 +145,11 @@ func TestRemovalInterruptedBeforeUnlinkLeavesServiceManageable(t *testing.T) {
 			stagedRemoval(t, a)
 			// An administrator started the still-registered service.
 			s.active = true
-			if err := a.clearStop(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.clearStop())
 			m, _, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			state, old, err := a.loadRuntimeRecord(m)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			state.Desired.Running = true
 			if _, err := a.saveRuntimeRecord(state, old); err != nil {
 				t.Fatal(err)
@@ -223,9 +197,7 @@ func TestRemovalPreservesUnexpectedChanges(t *testing.T) {
 			case "missing binding":
 				err = a.releaseUserInstance()
 			default:
-				if err := os.Rename(base, j.retiredPath()); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Rename(base, j.retiredPath()))
 				j.Phase = removingFiles
 				switch change {
 				case "invalid journal":
@@ -242,9 +214,7 @@ func TestRemovalPreservesUnexpectedChanges(t *testing.T) {
 					write(t, filepath.Join(j.retiredPath(), service.InstanceFile), []byte("replacement"))
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if _, err := a.saveRemoval(j, raw); err != nil {
 				t.Fatal(err)
 			}
@@ -263,33 +233,21 @@ func TestRemovalRechecksDetachedSocketListener(t *testing.T) {
 	a, s := testApp(t)
 	var err error
 	a.Home, err = os.MkdirTemp("/tmp", "lc-remove-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(a.Home) })
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer unix.Close(fd)
-	if err := unix.Bind(fd, &unix.SockaddrUnix{Name: a.controlSocket()}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, unix.Bind(fd, &unix.SockaddrUnix{Name: a.controlSocket()}))
 	j, raw := stagedRemoval(t, a)
 	s.removed = true
 	j.Phase = detachingFiles
 	if _, err := a.saveRemoval(j, raw); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(filepath.Join(a.Home, "installation"), j.retiredPath()); err != nil {
-		t.Fatal(err)
-	}
-	if err := unix.Listen(fd, 1); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Rename(filepath.Join(a.Home, "installation"), j.retiredPath()))
+	testutil.NoError(t, unix.Listen(fd, 1))
 	if err := a.RemoveCore(t.Context()); err == nil || errors.Is(err, os.ErrNotExist) {
 		t.Fatal("detached listener was not protected", err)
 	}
@@ -316,24 +274,18 @@ func TestRemovalUsesRegisteredBackendAfterDetach(t *testing.T) {
 	}
 	a, s := testApp(t)
 	a.Service = removalBuiltinService{s, a.Home, a.Name}
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	j, raw := stagedRemoval(t, a)
 	j.Phase = detachingFiles
 	if _, err := a.saveRemoval(j, raw); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(filepath.Join(a.Home, "installation"), j.retiredPath()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Rename(filepath.Join(a.Home, "installation"), j.retiredPath()))
 	// New now sees a systemd host without an installation.
 	next, systemd := testApp(t)
 	next.Home, next.userBinding = a.Home, a.userBinding
 	systemd.removed = true
-	if err := next.RemoveCore(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, next.RemoveCore(t.Context()))
 	if next.Service != systemd || systemd.removes != 0 {
 		t.Fatal("cleanup replaced or mutated the new manager")
 	}
@@ -342,8 +294,7 @@ func TestRemovalUsesRegisteredBackendAfterDetach(t *testing.T) {
 }
 
 func TestRemovalDamagedJournalAllowsStopAndReportsMissingIntent(t *testing.T) {
-	a, s := installedApp(t)
-	s.active = true
+	a, s := runningApp(t)
 	path := filepath.Join(a.Home, removalJournalName)
 	write(t, path, []byte("{"))
 	if err := a.Control(t.Context(), "stop"); err == nil || s.active {

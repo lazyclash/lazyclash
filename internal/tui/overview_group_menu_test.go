@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -24,7 +24,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 			m.revealContentFocus()
 			m.layout()
 			if entry == "mouse" {
-				m, _ = click(m, findTarget(t, m, overview.RouteGroupID))
+				m, _ = clickTarget(t, m, overview.RouteGroupID)
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
@@ -52,9 +52,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 			if m.busy || m.proxies.ActiveGroup != "PROXY" || backend.selections != 0 || backend.modes != 0 {
 				t.Fatal("inspecting a group changed proxy browsing or wrote to the core")
 			}
-			m, _ = update(m, special(tea.KeyEnter))
-			m, _ = update(m, special(tea.KeyDown))
-			m, _ = update(m, special(tea.KeyEscape))
+			m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown), special(tea.KeyEscape))
 			if m.menu.IsOpen() || m.focus != overview.RouteGroupID || m.overview.Group != "AUTO" {
 				t.Fatal("cancelling the menu changed the displayed group or lost focus")
 			}
@@ -69,8 +67,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m.focus, m.overview.Group = overview.RouteGroupID, "AUTO"
 	m.revealContentFocus()
 	m.layout()
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown))
 	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "ChatGPT" {
 		t.Fatal("missing pending group")
 	}
@@ -125,17 +122,13 @@ func TestOverviewRuleGroupMenuRevealsTheEndOfTheRoute(t *testing.T) {
 	m.revealContentFocus()
 	m.layout()
 	start := m.scroll
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown), special(tea.KeyEnter))
 	if m.menu.IsOpen() || m.focus != overview.RouteGroupID || m.scroll <= start || !strings.Contains(m.screen, "Hong Kong main endpoint") {
 		t.Fatalf("the selected route did not scroll into view: %s", m.screen)
 	}
 	findTarget(t, m, overview.RouteGroupID)
 	start = m.scroll
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyUp))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyUp), special(tea.KeyEnter))
 	if m.overview.Group != "PROXY" || m.scroll != start {
 		t.Fatal("selecting an already visible shorter route moved the viewport")
 	}
@@ -154,9 +147,7 @@ func TestOverviewRuleGroupMenuKeepsItsTriggerAndEndpointOnVeryLongRoutes(t *test
 	m.focus = overview.RouteGroupID
 	m.revealContentFocus()
 	m.layout()
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown), special(tea.KeyEnter))
 	if !strings.Contains(m.screen, "Last endpoint") || !strings.Contains(ansi.Strip(m.screen), "… →") || !hasAction(m.targets, overview.RouteGroupID) {
 		t.Fatalf("long route pushed its endpoint or trigger out of view:\n%s", ansi.Strip(m.screen))
 	}
@@ -164,8 +155,7 @@ func TestOverviewRuleGroupMenuKeepsItsTriggerAndEndpointOnVeryLongRoutes(t *test
 	if !m.menu.SelectOpen(overview.RouteGroupID) || m.menu.Items()[m.menu.SelectedIndex()].ID != name(0) {
 		t.Fatal("Enter did not immediately reopen the visible group selector")
 	}
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyEscape))
 	if m.menu.IsOpen() || m.overview.Group != name(0) || !strings.Contains(m.screen, "Last endpoint") {
 		t.Fatal("Escape did not restore the previously chosen route summary")
 	}
@@ -230,11 +220,9 @@ func TestOverviewProxyLinkOpensTheDisplayedSourceGroup(t *testing.T) {
 				m.snapshot.Groups = slices.Clone(m.snapshot.Groups)
 				m.snapshot.Groups[0], m.snapshot.Groups[1] = m.snapshot.Groups[1], m.snapshot.Groups[0]
 				setProxyTestGroup(&m, "")
-				m.focus = "card.proxies"
-				m.revealContentFocus()
-				m.layout()
+				focusControl(&m, "card.proxies")
 				if width == 40 {
-					m, _ = click(m, findTarget(t, m, "card.proxies"))
+					m, _ = clickTarget(t, m, "card.proxies")
 				} else {
 					m, _ = update(m, special(tea.KeyEnter))
 				}
@@ -270,9 +258,7 @@ func TestOverviewGroupContextOnlyAppliesToItsLinkWithAnObservedGroup(t *testing.
 			if tc.entry == "shortcut" {
 				m, _ = update(m, key("2"))
 			} else {
-				m.focus = "card.proxies"
-				m.revealContentFocus()
-				m.layout()
+				focusControl(&m, "card.proxies")
 				m, _ = update(m, special(tea.KeyEnter))
 			}
 			_, group, member, ok := m.proxyFrame().AtFocus()

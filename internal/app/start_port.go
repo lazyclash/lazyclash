@@ -3,9 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -37,7 +38,7 @@ func (a *App) suggestStartPort(ctx context.Context, m manifest, target string, a
 		return cause
 	}
 	var busy *occupiedListener
-	if !errors.As(cause, &busy) || busy.endpoint.Address != m.Listeners.ProxyListenAddress(attempted) || diagnostic.RequiresAttention(cause) {
+	if !errors.As(cause, &busy) || busy.endpoint.Address != m.Listeners.ProxyListenAddress(attempted) || diag.RequiresAttention(cause) {
 		return cause
 	}
 	port, err := nextMixedPort(ctx, m, attempted)
@@ -90,14 +91,15 @@ next:
 // installation the user saw. A newly occupied port requires a new choice.
 func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, port int) error {
 	if port < 1 || port > 65535 {
-		return diagnostic.New("diagnostic.settings.startPortRange", "the mixed port for startup must be between 1 and 65535")
+		return diag.New("diagnostic.settings.startPortRange", "the mixed port for startup must be between 1 and 65535")
 	}
 	return a.locked(ctx, func() error {
-		m, target, err := a.load()
+		m, deployed, err := a.loadCurrent()
 		if err != nil {
 			return err
 		}
-		guard, err := a.generationGuard(target)
+		target := deployed.target
+		guard, err := guardGenerationTree(filepath.Join(a.Home, "installation", target), m, deployed.manifestSHA)
 		if err != nil {
 			return err
 		}
@@ -116,7 +118,7 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 		}
 		settings := manifestSettings(m)
 		settings.MixedPort = port
-		plan, updated, old, checked, err := a.prepareRuntimeSettingsLocked(ctx, nil, settings, nil)
+		plan, checked, err := a.checkRuntimeSettings(ctx, m, deployed, nil, settings, nil)
 		if err != nil {
 			return a.suggestStartPort(ctx, m, target, port, err)
 		}
@@ -125,7 +127,7 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 			return changedStartPortReview()
 		}
 		var result RuntimeSettingsResult
-		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, updated, old, checked, TerminalPreferences{}, TerminalPreferences{}, &result); err != nil {
+		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, checked, TerminalPreferences{}, TerminalPreferences{}, &result); err != nil {
 			return a.suggestStartPort(ctx, m, target, port, err)
 		}
 		return a.startOrRestartLocked(ctx, "start")
@@ -133,5 +135,5 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 }
 
 func changedStartPortReview() error {
-	return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
+	return diag.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 }

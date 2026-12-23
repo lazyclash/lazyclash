@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 type panelProvidersBackend struct {
@@ -116,7 +117,8 @@ func TestProviderUpdateShowsSpinnerAndPublishesSuccessNotification(t *testing.T)
 	name := b.proxies[0].Name
 	m.focus = "provider.update." + name
 	cmd, _ := m.handleKey(special(tea.KeyEnter))
-	if cmd == nil || !m.providerSpinnerActive || !m.providerSpinnerPending {
+	tick := m.providers.TakeFirstTick()
+	if cmd == nil || !m.providers.HasActiveUpdates() || tick == nil || m.providers.TakeFirstTick() != nil {
 		t.Fatal("provider update did not start the shared spinner state")
 	}
 	var result providers.UpdateResult
@@ -130,12 +132,12 @@ func TestProviderUpdateShowsSpinnerAndPublishesSuccessNotification(t *testing.T)
 		t.Fatalf("provider update returned %q, want %q", result.ProviderName(), name)
 	}
 	m.updateProviders(result)
-	if m.providerSpinnerActive {
+	if _, accepted := m.providers.Tick(tick().(spinner.TickMsg)); accepted || m.providers.HasActiveUpdates() {
 		t.Fatal("completed provider update kept the spinner active")
 	}
-	if len(m.notification.items) == 0 || m.notification.items[len(m.notification.items)-1].Kind != "done" ||
-		!strings.Contains(m.notification.items[len(m.notification.items)-1].Message, name) {
-		t.Fatalf("successful provider update did not publish a named notification: %+v", m.notification.items)
+	if len(m.notification.Items) == 0 || m.notification.Items[len(m.notification.Items)-1].Kind != "done" ||
+		!strings.Contains(m.notification.Items[len(m.notification.Items)-1].Message, name) {
+		t.Fatalf("successful provider update did not publish a named notification: %+v", m.notification.Items)
 	}
 }
 
@@ -214,8 +216,7 @@ func TestProxyProviderPanelOwnsInputAndRestoresUnderlyingPage(t *testing.T) {
 	if m.page != page || m.scroll != scroll || m.focus != focus || !m.providersOpen || m.keyHints.generation != 0 || m.busy {
 		t.Fatal("provider modal leaked navigation or service controls to its page")
 	}
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.PasteMsg{Content: "File"})
+	m, _ = update(m, key("/"), paste("File"))
 	if !hasAction(m.targets, "provider.row.proxy-4-中文") || hasAction(m.targets, "provider.row.proxy-0-中文") || hasAction(m.targets, "provider.row.proxy-6-中文") {
 		t.Fatal("shared provider search did not keep external sources and hide generated sources")
 	}
@@ -240,8 +241,7 @@ func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T
 	}
 	request := m.openProviders(providers.Proxies)
 	m, _ = update(m, request())
-	m, _ = update(m, key("/"))
-	m, _ = update(m, key("p"))
+	m, _ = update(m, key("/"), key("p"))
 
 	snapshot := m.snapshot
 	snapshot.Groups = slices.DeleteFunc(slices.Clone(snapshot.Groups), func(g controller.Group) bool { return g.Name == "AUTO" })
@@ -255,8 +255,7 @@ func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T
 	if m.proxies.ActiveGroup != "PROXY" || len(m.proxies.History) != 0 {
 		t.Fatal("the underlying proxy page did not return to the available parent")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
 	if m.providersOpen || m.focus != "proxies.providers" || !hasAction(m.targets, "group.0") {
 		t.Fatalf("closing the panel did not return to its opener in the repaired page: focus=%s", m.focus)
 	}

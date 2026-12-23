@@ -9,15 +9,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Locate the rendered glyph. A target can have the right width while
 // starting one cell too far left.
 func nerdIconPoint(t *testing.T, m *Model, id, symbol string) image.Point {
-	return nerdIconPointGlyph(t, m, id, components.NerdIcons.Glyph(symbol))
+	return nerdIconPointGlyph(t, m, id, widget.NerdIcons.Glyph(symbol))
 }
 
 func nerdIconPointGlyph(t *testing.T, m *Model, id, glyph string) image.Point {
@@ -35,7 +35,7 @@ func nerdIconPointGlyph(t *testing.T, m *Model, id, glyph string) image.Point {
 			}
 			// Select markers are intentionally flush with the trigger edge,
 			// so their row can end immediately after the glyph.
-			selectMarker := glyph == components.NerdIcons.SelectGlyph(components.IconSelectClosed) || glyph == components.NerdIcons.SelectGlyph(components.IconSelectOpen)
+			selectMarker := glyph == widget.NerdIcons.SelectGlyph(widget.IconSelectClosed) || glyph == widget.NerdIcons.SelectGlyph(widget.IconSelectOpen)
 			if !selectMarker && !strings.HasPrefix(after, " ") {
 				t.Fatalf("%s does not include a blank cell after its icon at %dx%d: %q", id, m.width, m.height, row)
 			}
@@ -57,10 +57,10 @@ func TestNerdClearIconOwnsBothCells(t *testing.T) {
 			m, _, writes := inputFieldsScenario(t, tc.scenario, i18n.Chinese)
 			directionCleanup(t, &m)
 			defer m.providers.Stop()
-			m.iconOverride = preferences.IconsNerd
+			m.iconOverride = prefs.IconsNerd
 			for _, dx := range []int{1, 0} {
-				m, _ = update(m, tea.PasteMsg{Content: "7"})
-				p := nerdIconPoint(t, &m, tc.id, components.IconClear)
+				m, _ = update(m, paste("7"))
+				p := nerdIconPoint(t, &m, tc.id, widget.IconClear)
 				hit := findTarget(t, m, tc.id)
 				if hit.X != p.X || hit.W != 2 {
 					t.Fatalf("clear target %v does not start at %v", hit, p)
@@ -81,10 +81,10 @@ func TestNerdClearIconOwnsBothCells(t *testing.T) {
 func TestNerdTooltipDoesNotActivateEnclosingRow(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
-	m.width, m.height, m.page, m.focus, m.iconOverride = 160, 45, "settings", "settings.language", preferences.IconsNerd
+	m.width, m.height, m.page, m.focus, m.iconOverride = 160, 45, "settings", "settings.language", prefs.IconsNerd
 	m.layout()
 	const id = "tooltip:settings.allowLAN"
-	p := nerdIconPoint(t, &m, id, components.TooltipIcon)
+	p := nerdIconPoint(t, &m, id, widget.TooltipIcon)
 	for _, x := range []int{p.X, p.X + 1} {
 		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: p.Y})
 		m, _ = update(m, m.tooltip.generation)
@@ -92,12 +92,12 @@ func TestNerdTooltipDoesNotActivateEnclosingRow(t *testing.T) {
 			t.Fatalf("hover at %d opened %q", x, m.tooltip.open)
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: x, Y: p.Y, Button: tea.MouseLeft})
-		if m.ports.open || m.focus != "settings.language" {
+		if m.network.Open || m.focus != "settings.language" {
 			t.Fatalf("click on help at %d activated %q", x, m.focus)
 		}
 	}
 	m, _ = update(m, tea.MouseClickMsg{X: p.X + 2, Y: p.Y, Button: tea.MouseLeft})
-	if m.ports.open || m.focus != "settings.language" {
+	if m.network.Open || m.focus != "settings.language" {
 		t.Fatalf("adjacent row cell activated the setting, focus=%q", m.focus)
 	}
 }
@@ -105,10 +105,10 @@ func TestNerdTooltipDoesNotActivateEnclosingRow(t *testing.T) {
 func TestNerdRoutePickerClicks(t *testing.T) {
 	m, _ := overviewMemberFixture(t, 160, 45)
 	defer m.stopRuntime()
-	m.iconOverride = preferences.IconsNerd
+	m.iconOverride = prefs.IconsNerd
 	m.layout()
 	for _, id := range []string{overview.RouteGroupID, overview.RouteMemberID} {
-		p := nerdIconPointGlyph(t, &m, id, components.NerdIcons.SelectGlyph(components.IconSelectClosed))
+		p := nerdIconPointGlyph(t, &m, id, widget.NerdIcons.SelectGlyph(widget.IconSelectClosed))
 		m, _ = update(m, tea.MouseClickMsg{X: p.X + 1, Y: p.Y, Button: tea.MouseLeft})
 		if !m.menu.SelectOpen(id) {
 			t.Fatalf("right half did not open %s", id)
@@ -120,32 +120,32 @@ func TestNerdRoutePickerClicks(t *testing.T) {
 func TestNerdDisclosureClicks(t *testing.T) {
 	form, _, _ := inputFieldsScenario(t, "ports-controller", i18n.Chinese)
 	directionCleanup(t, &form)
-	form.iconOverride = preferences.IconsNerd
+	form.iconOverride = prefs.IconsNerd
 	form.layout()
-	for _, symbol := range []string{components.IconDisclosureClosed, components.IconDisclosureOpen} {
+	for _, symbol := range []string{widget.IconDisclosureClosed, widget.IconDisclosureOpen} {
 		p := nerdIconPoint(t, &form, "ports.tlsSection", symbol)
 		form, _ = update(form, tea.MouseClickMsg{X: p.X + 1, Y: p.Y, Button: tea.MouseLeft})
 	}
-	nerdIconPoint(t, &form, "ports.tlsSection", components.IconDisclosureClosed)
+	nerdIconPoint(t, &form, "ports.tlsSection", widget.IconDisclosureClosed)
 }
 
 func TestNerdProxyGroupIconHover(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 45)
 	defer m.stopRuntime()
-	m.iconOverride = preferences.IconsNerd
+	m.iconOverride = prefs.IconsNerd
 	for _, width := range []int{160, 40, 31, 22, 20} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 45})
-		arrow := components.IconCollapse
+		arrow := widget.IconCollapse
 		if width == 40 {
-			arrow = components.IconBack
+			arrow = widget.IconBack
 		}
 		for _, tc := range []struct{ id, icon string }{
 			{"group.0", arrow},
-			{"proxies.test.0", components.IconTest},
-			{"proxies.locate.0", components.IconLocate},
-			{"proxies.sort.0", components.IconSort},
+			{"proxies.test.0", widget.IconTest},
+			{"proxies.locate.0", widget.IconLocate},
+			{"proxies.sort.0", widget.IconSort},
 		} {
-			if width == 20 && tc.icon == components.IconLocate {
+			if width == 20 && tc.icon == widget.IconLocate {
 				continue // At 22 columns all three actions still fit.
 			}
 			p := nerdIconPoint(t, &m, tc.id, tc.icon)

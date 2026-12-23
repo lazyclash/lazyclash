@@ -28,7 +28,7 @@ func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
 					ctx, generation := m.runtime.ctx, m.runtime.generation
 					m.layout()
 					if entry == "mouse" {
-						m, _ = click(m, findTarget(t, m, "logs.level"))
+						m, _ = clickTarget(t, m, "logs.level")
 					} else {
 						m, _ = update(m, key("l"))
 					}
@@ -52,11 +52,10 @@ func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
 					if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 3 || m.focus != "logs.level" {
 						t.Fatal("choosing a level failed to close the menu or restore the trigger focus")
 					}
-					if !m.logs.Paused() || m.logs.Reading().Browsing || m.logs.Reading().Unread != 5 || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.logs.Filters().Query != "event" || m.runtime.generation != generation || ctx.Err() != nil || m.logs.RetainedCount() != 17 {
+					if !m.logs.Reading().Paused || m.logs.Reading().Browsing || m.logs.Reading().Unread != 5 || !reflect.DeepEqual(m.logs.Displayed(), frozen) || m.logs.Filters().Query != "event" || m.runtime.generation != generation || ctx.Err() != nil || m.logs.Reading().Retained != 17 {
 						t.Fatal("choosing a display level changed capture, retained events, search or the paused snapshot")
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				})
 			}
 		}
@@ -76,8 +75,7 @@ func TestLogsLevelMenuOwnsInputAndCancelsWithoutClickThrough(t *testing.T) {
 			clear := findTarget(t, m, "logs.clear")
 			ctx, generation := m.runtime.ctx, m.runtime.generation
 			frozen := append([]controller.LogEntry(nil), m.logs.Displayed()...)
-			m, _ = update(m, key("l"))
-			m, _ = update(m, special(tea.KeyDown))
+			m, _ = update(m, key("l"), special(tea.KeyDown))
 			for _, msg := range []tea.Msg{key("q"), key("2"), tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt}, tea.PasteMsg{Content: "q123"}} {
 				m, _ = update(m, msg)
 				if !m.menu.IsOpen() || !m.ownsLogMenu() || m.page != "logs" || m.quitting || m.logs.Filters().Query != "event" || m.logs.Filters().Regex || m.logs.Filters().Level != 2 || m.runtime.generation != generation || ctx.Err() != nil {
@@ -100,7 +98,7 @@ func TestLogsLevelMenuOwnsInputAndCancelsWithoutClickThrough(t *testing.T) {
 			case "outside click":
 				m, _ = click(m, clear)
 			}
-			if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 2 || m.focus != wantFocus || !m.logs.Paused() || !m.logs.Reading().Browsing || m.logs.Reading().Unread != 5 || m.logs.RetainedCount() != 17 || !reflect.DeepEqual(m.logs.Displayed(), frozen) {
+			if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 2 || m.focus != wantFocus || !m.logs.Reading().Paused || !m.logs.Reading().Browsing || m.logs.Reading().Unread != 5 || m.logs.Reading().Retained != 17 || !reflect.DeepEqual(m.logs.Displayed(), frozen) {
 				t.Fatalf("cancel changed the filters or log snapshot, or left focus at %q instead of %q", m.focus, wantFocus)
 			}
 		})
@@ -113,15 +111,14 @@ func TestLogsLevelMenuSurvivesCaptureAndTracksResizedTrigger(t *testing.T) {
 	setLogLevel(&m, 2)
 	m.layout()
 	ctx, generation := m.runtime.ctx, m.runtime.generation
-	m, _ = update(m, key("l"))
-	m, _ = update(m, special(tea.KeyUp))
+	m, _ = update(m, key("l"), special(tea.KeyUp))
 	for _, size := range [][2]int{{120, 32}, {60, 20}, {40, 16}, {40, 9}, {160, 45}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		event := logSessionEvent(fmt.Sprint("while selecting ", size))
 		event.Instance = m.runtime.instance
-		before := m.logs.RetainedCount()
+		before := m.logs.Reading().Retained
 		m, _ = update(m, runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{event}})
-		if !m.menu.IsOpen() || !m.ownsLogMenu() || m.menu.SelectedIndex() != 1 || m.logs.Filters().Level != 2 || m.logs.RetainedCount() != before+1 || m.runtime.generation != generation || ctx.Err() != nil {
+		if !m.menu.IsOpen() || !m.ownsLogMenu() || m.menu.SelectedIndex() != 1 || m.logs.Filters().Level != 2 || m.logs.Reading().Retained != before+1 || m.runtime.generation != generation || ctx.Err() != nil {
 			t.Fatalf("resize or background capture at %v closed the menu, changed its pending choice or replaced capture", size)
 		}
 		trigger := findTarget(t, m, "logs.level")
@@ -136,8 +133,7 @@ func TestLogsLevelMenuSurvivesCaptureAndTracksResizedTrigger(t *testing.T) {
 		if bottom-(trigger.Y+trigger.H) < bounds.H && trigger.Y >= bounds.H && bounds.Y+bounds.H > trigger.Y {
 			t.Fatalf("level menu did not move above its trigger at %v: trigger=%+v menu=%+v", size, trigger, bounds)
 		}
-		assertCanvas(t, m.screen, size[0], size[1])
-		assertRegions(t, m.targets, size[0], size[1])
+		assertScreen(t, m, size[0], size[1])
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 2 || m.focus != "logs.level" {
@@ -152,8 +148,7 @@ func TestLogsLevelMenuClosesWithoutCommitWhenContextChanges(t *testing.T) {
 			defer m.stopRuntime()
 			setLogLevel(&m, 2)
 			m.layout()
-			m, _ = update(m, key("l"))
-			m, _ = update(m, special(tea.KeyDown))
+			m, _ = update(m, key("l"), special(tea.KeyDown))
 			switch change {
 			case "busy":
 				m.busy = true

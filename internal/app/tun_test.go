@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type tunService struct {
@@ -45,6 +46,7 @@ func (n testNetwork) event(event string) error {
 	}
 	return nil
 }
+
 func (n testNetwork) Check(context.Context) error   { return n.event("check") }
 func (n testNetwork) Prepare(context.Context) error { return n.event("prepare") }
 func (n testNetwork) Commit(context.Context, int) error {
@@ -54,6 +56,7 @@ func (n testNetwork) Commit(context.Context, int) error {
 	n.policy = true
 	return nil
 }
+
 func (n testNetwork) Active(context.Context, int) (bool, error) { return n.policy, nil }
 func (n testNetwork) Withdraw(context.Context) error {
 	if err := n.event("withdraw"); err != nil {
@@ -62,6 +65,7 @@ func (n testNetwork) Withdraw(context.Context) error {
 	n.policy = false
 	return nil
 }
+
 func (n testNetwork) Release(context.Context) error     { n.policy = false; return n.event("release") }
 func (n testNetwork) Cleanup(ctx context.Context) error { return n.Release(ctx) }
 
@@ -82,12 +86,12 @@ func attachTUN(t *testing.T, a *App, base *fakeService) *tunService {
 			return &http.Response{StatusCode: 204, Body: http.NoBody, Request: r}, nil
 		}
 		_, config, _ := a.paths()
-		on, err := mihomo.ConfigTUN(read(t, config))
+		applied, err := mihomo.ReadAppliedConfig(read(t, config), "", mihomo.GeneralSettings{})
 		if err != nil {
 			return nil, err
 		}
 		body := `{"mode":"rule","tun":{"enable":false}}`
-		if on {
+		if applied.TUN {
 			body = `{"mode":"rule","tun":{"enable":true}}`
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
@@ -98,27 +102,20 @@ func attachTUN(t *testing.T, a *App, base *fakeService) *tunService {
 func TestTUNTransactionPreservesStoppedIntentAndProfilePolicy(t *testing.T) {
 	a, base := installedApp(t)
 	s := attachTUN(t, a, base)
-	if err := a.SetTUN(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(t.Context(), true))
 	m, _, err := a.load()
 	if err != nil || !m.TUN || s.policy || s.active || len(s.actions) != 0 {
 		t.Fatalf("stopped TUN intent lost: %+v %+v %v", m, s, err)
 	}
-	addFixtureProfile(t, a, "test")
-	if err := a.Apply(t.Context(), "test"); err != nil {
-		t.Fatal(err)
-	}
+	applyFixtureProfile(t, a, "test")
 	_, cfg, _ := a.paths()
-	if on, err := mihomo.ConfigTUN(read(t, cfg)); err != nil || !on {
-		t.Fatalf("apply lost TUN: %v %v", on, err)
+	if applied, err := mihomo.ReadAppliedConfig(read(t, cfg), "", mihomo.GeneralSettings{}); err != nil || !applied.TUN {
+		t.Fatalf("apply lost TUN: %v %v", applied.TUN, err)
 	}
 	if _, err := a.PrepareRuntimeSettings(t.Context(), RuntimeSettings{MixedPort: 17997, ControllerPort: 19097}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetTUN(t.Context(), false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(t.Context(), false))
 	if s.policy || s.active {
 		t.Fatal("TUN disable did not clear policy without starting")
 	}
@@ -160,9 +157,7 @@ func TestTUNHotSwitchNeverTouchesCoreManager(t *testing.T) {
 			s.scope = scope
 			s.active = true
 			for _, enabled := range []bool{true, true, false, false} {
-				if err := a.SetTUN(t.Context(), enabled); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.SetTUN(t.Context(), enabled))
 				if s.policy != enabled || !s.active || len(s.actions) != 0 {
 					t.Fatalf("routing or process changed unexpectedly: %+v", s)
 				}
@@ -179,31 +174,19 @@ func TestTUNRecoveryRejectsReversedTransitionBeforeStop(t *testing.T) {
 	a, base := installedApp(t)
 	s := attachTUN(t, a, base)
 	_, previous, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetTUN(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, a.SetTUN(t.Context(), true))
 	_, current, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	oldGuard, err := a.generationGuard(previous)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	newGuard, err := a.generationGuard(current)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, err := json.Marshal(pending{
 		Old: previous, New: current, OldGuard: oldGuard, NewGuard: newGuard,
 		HotReload: true, TUNChange: &tunTransition{Operation: tun.NewOperation(), Old: true, New: false},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	write(t, filepath.Join(a.Home, "apply-pending.json"), raw)
 	s.active = true
 	if err := a.recover(t.Context()); err == nil {
@@ -222,9 +205,7 @@ func TestTUNTransactionRollsBackNetworkAndGeneration(t *testing.T) {
 			s.active = true
 			initial := failure == "withdraw" || failure == "release"
 			if initial {
-				if err := a.SetTUN(t.Context(), true); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.SetTUN(t.Context(), true))
 			}
 			_, old, _ := a.load()
 			ctx, cancel := context.WithCancel(t.Context())
@@ -260,32 +241,20 @@ func TestTUNInterruptedRecoveryHonorsStop(t *testing.T) {
 	m, old, _ := a.load()
 	_, config, _ := a.paths()
 	raw, err := mihomo.WithTUN(read(t, config), true, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	m.TUN = true
 	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	oldGuard, _ := a.generationGuard(old)
 	newGuard, _ := a.generationGuard(next)
 	p := pending{Old: old, New: next, Active: true, OldGuard: oldGuard, NewGuard: newGuard, HotReload: true, TUNChange: &tunTransition{Operation: tun.NewOperation(), New: true}}
 	encoded, _ := json.Marshal(p)
-	if err := os.WriteFile(filepath.Join(a.Home, "apply-pending.json"), encoded, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Switch(filepath.Join(a.Home, "installation", "current"), next, old); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(filepath.Join(a.Home, "apply-pending.json"), encoded, 0600))
+	testutil.NoError(t, store.Switch(filepath.Join(a.Home, "installation", "current"), next, old))
 	s.policy = true
 	s.active = true
-	if err := a.rememberStop(); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.rememberStop())
+	testutil.NoError(t, a.recover(t.Context()))
 	m, current, err := a.load()
 	if err != nil || current != old || m.TUN || s.policy || s.active || !reflect.DeepEqual(s.actions, []string{"stop"}) {
 		t.Fatalf("recovery ignored Stop: %v %+v %+v", err, m, s)
@@ -294,8 +263,7 @@ func TestTUNInterruptedRecoveryHonorsStop(t *testing.T) {
 
 func TestTUNReadinessWaitsForCoreStackInitialization(t *testing.T) {
 	for _, ready := range []bool{true, false} {
-		a, s := installedApp(t)
-		s.active = true
+		a, _ := runningApp(t)
 		reads := 0
 		a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 			body := `{"version":"v1.19.33"}`
@@ -310,9 +278,7 @@ func TestTUNReadinessWaitsForCoreStackInitialization(t *testing.T) {
 		})}
 		ctx, cancel := context.WithTimeout(t.Context(), 350*time.Millisecond)
 		m, _, err := a.load()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		m.TUN = true
 		err = a.waitReady(ctx, m)
 		cancel()
@@ -331,13 +297,9 @@ func TestTUNApplyJournalDirectorySyncFailure(t *testing.T) {
 			a, base := installedApp(t)
 			s := attachTUN(t, a, base)
 			_, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			denySync := func() error {
-				if err := os.Chmod(a.Home, 0300); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Chmod(a.Home, 0300))
 				t.Cleanup(func() { _ = os.Chmod(a.Home, 0700) })
 				if err := store.SyncDir(a.Home); !errors.Is(err, os.ErrPermission) {
 					t.Skip("cannot deny directory sync on this filesystem or as this user")
@@ -353,15 +315,11 @@ func TestTUNApplyJournalDirectorySyncFailure(t *testing.T) {
 			if !errors.Is(err, os.ErrPermission) {
 				t.Fatalf("expected journal sync failure, got %v", err)
 			}
-			if err := os.Chmod(a.Home, 0700); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Chmod(a.Home, 0700))
 			journal := filepath.Join(a.Home, "apply-pending.json")
 			if phase == "create" {
 				var p pending
-				if err := json.Unmarshal(read(t, journal), &p); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, json.Unmarshal(read(t, journal), &p))
 				if s.policy || len(s.actions) != 0 || p.Old != old || p.TUNChange == nil {
 					t.Fatal("unexpected service change or journal")
 				}
@@ -407,14 +365,10 @@ func TestTUNForStartRejectsAnUnexpectedlyRunningCore(t *testing.T) {
 		a, base := installedApp(t)
 		s := attachTUN(t, a, base)
 		if !enabled {
-			if err := a.SetTUN(t.Context(), true); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.SetTUN(t.Context(), true))
 		}
 		_, original, err := a.load()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		s.active = true
 		s.policyHook = func(bool) error {
 			t.Fatal("attempted to change a newly started core")
@@ -435,13 +389,9 @@ func TestObservedTUNChecksReviewedIdentityBeforeActivation(t *testing.T) {
 	s := attachTUN(t, a, base)
 	s.scope, s.active = service.User, true
 	m, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	status, err := s.Inspect(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	review := TUNReview{Scope: "uid", Generation: generation, Running: true, Source: processIdentity(m.ID, status).config(generation)}
 	for _, change := range []string{"scope", "generation", "instance", "pid", "start"} {
 		stale := review

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type websocketIntegrationTraffic struct {
@@ -43,9 +44,7 @@ func TestMihomoWebSocketIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(samples+20)*time.Second)
 	defer cancel()
 	version, err := mihomo.BinaryVersion(ctx, bin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	reserve := func() (net.Listener, int) {
 		t.Helper()
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -57,15 +56,11 @@ func TestMihomoWebSocketIntegration(t *testing.T) {
 	}
 	mixedReservation, mixedPort := reserve()
 	home, err := os.MkdirTemp("/tmp", "lc-ws-") // Unix socket paths are length limited.
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	const secret = "synthetic-websocket-integration-secret"
-	raw, err := mihomo.Effective([]byte("mode: rule\nlog-level: silent\nproxies: []\nrules: ['MATCH,DIRECT']\n"), "", secret, mixedPort)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw, err := mihomo.EffectiveListeners(mihomo.BuildOptions{Base: []byte("mode: rule\nlog-level: silent\nproxies: []\nrules: ['MATCH,DIRECT']\n"), Secret: secret, MixedPort: mixedPort})
+	testutil.NoError(t, err)
 	config := filepath.Join(home, "config.yaml")
 	if err := os.WriteFile(config, raw, 0600); err != nil {
 		t.Fatal("cannot write isolated core configuration")

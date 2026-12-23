@@ -3,11 +3,12 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
-func (o dashboardOptions) overviewView(g dashboardLayout) overview.View {
+func (o dashboardOptions) overviewView(g frame.Geometry) overview.View {
 	return o.overview.View(overview.View{
 		Icons:        o.Icons,
 		PointerFocus: o.pointerFocus, PlainSwitches: o.PlainSwitches, SwitchPosition: o.switchPosition(),
@@ -15,13 +16,13 @@ func (o dashboardOptions) overviewView(g dashboardLayout) overview.View {
 		Locale: o.Locale, Initial: o.initialSnapshot, SelectedGroup: o.SelectedGroup, Focus: o.Focus, Hover: o.Hover,
 		Shape: o.controlShape(), OpenSelect: o.OpenSelect, Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,
 		PendingOperation: o.PendingOperation, CoreAction: o.CoreAction, StateUnavailable: o.StateUnavailable, Spinner: o.Spinner,
-		SidebarRates: g.sidebar && sidebarGeometry(o, false).hasRates(),
-		Now:          o.Now, Height: o.Height, ViewportHeight: g.height, TrafficHistory: o.TrafficHistory, TrafficNow: o.TrafficNow, Tooltips: o.tooltips != nil,
+		SidebarRates: g.Sidebar && sidebarGeometry(o, false).hasRates(),
+		Now:          o.Now, Height: o.Height, ViewportHeight: g.Height, TrafficHistory: o.TrafficHistory, TrafficNow: o.TrafficNow, Tooltips: o.tooltips != nil,
 	}, o.probeSpinnerFrame)
 }
 
-func (o dashboardOptions) networkView() networkview.View {
-	return networkview.View{
+func (o dashboardOptions) networkView() networkview.State {
+	return networkview.State{
 		Snapshot: o.Snapshot, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable,
 	}
 }
@@ -32,7 +33,7 @@ func (m *Model) syncIPInfo(force bool) tea.Cmd {
 }
 
 func (m *Model) websiteCardInnerWidth() int {
-	return overview.WebsiteInnerWidth(dashboardBodyWidth(m.dashboardOptions()))
+	return overview.WebsiteInnerWidth(m.viewport().Width)
 }
 
 func (m *Model) testWebsites(target string) tea.Cmd {
@@ -49,7 +50,7 @@ func (m *Model) testWebsites(target string) tea.Cmd {
 func (m *Model) revealWebsiteCard() {
 	for _, card := range m.overviewCards() {
 		if card.ID == "overview.card.dashboard.website.title" {
-			card.H = min(card.H, max(1, dashboardGeometry(m.dashboardOptions()).height))
+			card.H = min(card.H, max(1, m.viewport().Height))
 			m.revealBodyTarget(card)
 			return
 		}

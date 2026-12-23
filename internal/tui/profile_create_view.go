@@ -8,19 +8,21 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
-	width, height := min(profilepage.InputMaxWidth+2*components.DialogPadding, m.width), m.height-2
+	width, height := min(profiles.InputMaxWidth+2*widget.DialogPadding, m.width), m.height-2
 	if width < 24 || height < 12 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*components.DialogPadding
+	inner := width - 2*widget.DialogPadding
 	title := m.tr("profiles.create_title")
 	if m.form == "profile-settings" {
 		title = m.tr("profile_settings.title")
@@ -39,25 +41,25 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 	}
 	height = bodyY + bodyH + len(footer.Lines) + 2
 	surface := m.newModalSurface(width, height)
-	put := func(row int, line string) { surface.Put(components.DialogPadding, row, layout.Crop(line, inner)) }
+	put := func(row int, line string) { surface.Put(widget.DialogPadding, row, layout.Crop(line, inner)) }
 	put(1, header)
 	if bodyY == 3 {
 		surface.Divider(2)
 	}
-	bounds := layout.Region{X: components.DialogPadding, Y: bodyY, W: inner, H: bodyH}
-	m.putModalBody(surface, bounds, body.Lines, body.Targets, m.dialogPointer.Keyboard(m.focus), 0)
+	bounds := layout.Region{X: widget.DialogPadding, Y: bodyY, W: inner, H: bodyH}
+	m.modalRows().PutBody(surface, bounds, body.Lines, body.Targets, m.dialogPointer.Keyboard(m.focus), 0)
 	surface.Divider(bodyY + bodyH)
 	if overflow {
-		surface.Put(width-components.DialogPadding-1, bodyY+bodyH, theme.Render(m.icons().Glyph(components.IconScrollBoth), theme.Muted, modalBackground, false))
+		surface.Put(width-widget.DialogPadding-1, bodyY+bodyH, theme.Render(m.icons().Glyph(widget.IconScrollBoth), theme.Muted, modalBackground, false))
 	}
 	var targets []layout.Region
 	for _, hit := range body.Targets {
-		hit.X += components.DialogPadding
+		hit.X += widget.DialogPadding
 		hit.Y += bodyY
 		targets = append(targets, surface.Screen(hit))
 	}
 	footerY := bodyY + bodyH + 1
-	targets = append(targets, surface.PutBlock(components.DialogPadding, footerY, footer)...)
+	targets = append(targets, surface.PutBlock(widget.DialogPadding, footerY, footer)...)
 	return surface.Render(base), targets
 }
 
@@ -101,7 +103,7 @@ func (m *Model) profileFormField(field, width, height int) layout.Block {
 	if invalid || below != "" {
 		needed++
 	}
-	options := components.InputOptions{
+	options := widget.InputOptions{
 		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Surface: modalBackground,
 		Compact: height < needed,
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: invalid,
@@ -119,16 +121,16 @@ func (m *Model) profileFormField(field, width, height int) layout.Block {
 		if options.Disabled {
 			hint = "profile_settings.hidden_address"
 		}
-		input.Placeholder = layout.Crop(m.tr(hint), components.InputTextWidth(width, 0, false))
+		input.Placeholder = layout.Crop(m.tr(hint), widget.InputTextWidth(width, 0, false))
 	}
 	if field == profileCreateUserAgent && input.Value() == "" {
 		agent := layout.Clean(strings.ReplaceAll(m.snapshot.ClientSettings.UserAgent(), "\t", " "))
-		textWidth := components.InputTextWidth(width, 0, options.ClearID != "")
+		textWidth := widget.InputTextWidth(width, 0, options.ClearID != "")
 		input.Placeholder = layout.Crop(agent, textWidth)
 	}
-	block.Append(components.Input(input, options))
+	block.Append(widget.Input(input, options))
 	if invalid {
-		block.Lines = append(block.Lines, modalFeedback(m.failure, theme.Error, width, height-len(block.Lines))...)
+		block.Lines = append(block.Lines, modal.Feedback(m.failure, theme.Error, width, height-len(block.Lines))...)
 	} else if below != "" {
 		block.Lines = append(block.Lines, below)
 	}
@@ -147,7 +149,7 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 		}
 		row := m.profileFormField(field, width, height)
 		if field == profileCreateSource && m.profileDialogs.fields.field == field {
-			row.Lines = append(row.Lines, m.paths.view(width, min(4, height-len(row.Lines)), m.locale)...)
+			row.Lines = append(row.Lines, m.paths.View(width, min(4, height-len(row.Lines)), m.locale)...)
 		}
 		rows = append(rows, row)
 	}
@@ -211,9 +213,9 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 
 func (m *Model) profileFormFooter(width int) layout.Block {
 	var footer layout.Block
-	if notice := m.profileCreateNotice(); notice != nil {
-		options := dashboardOptions{Locale: m.locale, Focus: m.focus, Hover: m.hover, PlainButtons: m.buttonPlain(), NotificationStyle: m.notificationStyle()}
-		card := notificationCard(*notice, options, width, max(1, min(4, m.height-13)), true)
+	if item := m.profileCreateNotice(); item != nil {
+		options := dashboardOptions{Locale: m.locale, Focus: m.focus, Hover: m.hover, PlainButtons: m.lowColor(), NotificationStyle: m.notificationStyle()}
+		card := notice.Card(*item, options.noticeView(), width, max(1, min(4, m.height-13)), true)
 		footer = layout.Block{Lines: strings.Split(card.Content, "\n"), Targets: card.Targets}
 	} else if m.failure != "" && m.profileDialogs.fields.invalid == "" {
 		footer.Lines = append(footer.Lines, theme.Render(layout.Crop(m.failure, width), theme.Error, modalBackground, false))
@@ -221,13 +223,20 @@ func (m *Model) profileFormFooter(width int) layout.Block {
 		footer.Lines = append(footer.Lines, theme.Render(layout.Crop(m.spinner.View()+" "+m.message, width), theme.Accent, modalBackground, false))
 	}
 
-	var buttons []profilepage.Button
+	var buttons []widget.ButtonSpec
 	for _, action := range m.profileFormActions() {
-		buttons = append(buttons, profilepage.Button{
-			ID: profileCreateFieldID(action.field), Label: m.tr(action.label), Primary: action.field == profileCreateSave,
-		})
+		id, label := profileCreateFieldID(action.field), m.tr(action.label)
+		button := m.dialogAction(id, label, widget.ButtonSecondary)
+		if action.field == profileCreateSave {
+			button.Options.Kind = widget.ButtonPrimary
+			button.Options.Busy = m.busy
+			button.Options.Disabled = m.quitting
+		} else if action.field == profileCreateCancel && m.importingProfile() {
+			button.Options.Disabled = m.quitting
+		}
+		buttons = append(buttons, button)
 	}
-	actions := m.profileFooter(width, buttons...)
+	actions := widget.FooterButtons(width, buttons...)
 	if m.form == "profile-settings" {
 		info := profileview.Info(&m.snapshot, m.name)
 		if status := m.profileSettingsLastUpdate(info, width); status != "" {

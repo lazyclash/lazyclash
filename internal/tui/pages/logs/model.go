@@ -9,9 +9,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -42,7 +42,7 @@ type Model struct {
 }
 
 func New(locale i18n.Localizer) Model {
-	return Model{search: components.NewSearchInput(locale.T("logs.placeholder"), 256, theme.Background)}
+	return Model{search: widget.NewSearchInput(locale.T("logs.placeholder"), 256, theme.Background)}
 }
 
 func (s *Model) SetLocale(locale i18n.Localizer) {
@@ -88,9 +88,6 @@ func (s *Model) Feed() FeedStatus {
 
 func (s *Model) CanPause(available bool) bool { return s.paused || available && s.live }
 func (s *Model) CanClear() bool               { return len(s.entries) > 0 || len(s.frozen) > 0 }
-func (s *Model) Paused() bool                 { return s.paused }
-func (s *Model) FrozenCount() int             { return len(s.frozen) }
-func (s *Model) RetainedCount() int           { return len(s.entries) }
 func (s *Model) Editing() bool                { return s.editing }
 func (s *Model) Input() textinput.Model       { return s.search }
 
@@ -102,18 +99,20 @@ func (s *Model) Displayed() []controller.LogEntry {
 }
 
 type Reading struct {
-	Browsing, SingleLine bool
-	Unread               int
+	Paused, Browsing, SingleLine bool
+	Unread, Retained, Frozen     int
 }
 
 func (s *Model) Reading() Reading {
-	return Reading{Browsing: s.holding, SingleLine: s.singleLine, Unread: s.unread}
+	return Reading{Paused: s.paused, Browsing: s.holding, SingleLine: s.singleLine,
+		Unread: s.unread, Retained: len(s.entries), Frozen: len(s.frozen)}
 }
 
 func (s *Model) Blur() {
 	s.editing = false
 	s.search.Blur()
 }
+
 func (s *Model) StartReconnect(err error) {
 	s.live, s.reconnecting, s.err = false, true, err
 	s.recoveryUntil = time.Time{}

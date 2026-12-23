@@ -7,7 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -92,13 +93,41 @@ func (m *Model) ctrlCWorkSettled() tea.Cmd {
 	return m.requestQuit()
 }
 
+// Confirming exit leaves the installation running. Only an explicit cancel
+// may interrupt it, and exit still waits for the install result and cleanup.
+func (m *Model) canCancelInstallOnExit() bool {
+	return m.busy && m.job == "install" && m.wizard.Inline && m.wizard.Step == core.Installing &&
+		!m.wizard.Cancelling && !m.wizard.ReadingStatus() && m.page == "overview" && m.inputLayer() == layerPage
+}
+
+func (m *Model) isInstallCancelOnExit(msg tea.Msg) bool {
+	if !m.canCancelInstallOnExit() {
+		return false
+	}
+	switch v := msg.(type) {
+	case tea.KeyPressMsg:
+		return !v.IsRepeat && v.String() == "esc"
+	case tea.MouseClickMsg:
+		if v.Button != tea.MouseLeft || m.tooltip.covers(v.X, v.Y) || m.notification.Covers(v.X, v.Y) {
+			return false
+		}
+		hit, ok := layout.Find(m.targets, "setup.cancel")
+		return ok && hit.Contains(v.X, v.Y) && v.Y < m.height-len(m.ctrlCHintLines(ctrlCWaitingHint))
+	}
+	return false
+}
+
 func (m *Model) ctrlCHintLines(hint string) []string {
 	if hint == "" || m.width <= 0 {
 		return nil
 	}
 	// A sufficiently narrow terminal wraps the warning rather than hiding
 	// the text that distinguishes a normal exit from discarding changes.
-	return strings.Split(layout.Wrap(m.tr(hint), m.width-m.ctrlCHintInset()), "\n")
+	text := m.tr(hint)
+	if hint == ctrlCWaitingHint && m.canCancelInstallOnExit() {
+		text = m.tr("navigation.ctrl_c.install_wait", m.wizard.CancelLabel(m.locale))
+	}
+	return strings.Split(layout.Wrap(text, m.width-m.ctrlCHintInset()), "\n")
 }
 
 func (m *Model) ctrlCHintInset() int {
@@ -131,7 +160,7 @@ func (m *Model) ctrlCNotice(screen string) (string, int) {
 func (m *Model) ctrlCHasDraft() bool {
 	c := &m.profileDialogs.customization
 	if m.form == customizationForm || c.viewerTitle != "" || c.returnFromDoc {
-		if c.Dirty || c.incrementalChanged() || c.Page.Name == "input" && c.text.Value() != "" {
+		if c.Dirty || c.EditorChanged() || c.Page.Name == "input" && c.Text.Value() != "" {
 			return true
 		}
 	}
@@ -154,65 +183,28 @@ func (m *Model) ctrlCHasDraft() bool {
 		e := &m.websiteEditor
 		return e.address.Value() != e.original.URL || e.name.Value() != e.original.Name
 	}
-	if p := &m.ports; p.open {
-		if p.parent != nil && m.ctrlCPortsDraft(p.parent) {
+	if p := &m.network; p.Open {
+		if p.Parent != nil && p.Parent.Changed() {
 			return true
 		}
-		if !p.applied && m.ctrlCPortsDraft(p) {
+		if !p.Applied && p.Changed() {
 			return true
 		}
 	}
 	if id := m.settings.Number.ID; id != "" {
-		_, value, _ := settingspage.NumberSetting(id, m.snapshot.CoreSettings)
+		_, value, _ := settings.NumberSetting(id, m.snapshot.CoreSettings)
 		return m.settings.Number.Input.Value() != value
 	}
 	w := &m.wizard
-	if w.networkOpen || w.inline && m.inlineInstallVisible() {
-		if m.inlineRouteChanged() {
+	if m.downloads.Open || w.Inline && m.inlineInstallVisible() {
+		if m.downloads.Changed() {
 			return true
 		}
 	}
-	if (w.open || w.inline && m.inlineInstallVisible()) && w.step == stepVersion {
-		if w.localMode && w.local.Value() != "" || w.specific && w.version.Value() != "" {
+	if (w.Open || w.Inline && m.inlineInstallVisible()) && w.Step == core.Source {
+		if w.LocalMode && w.Local.Value() != "" || w.Specific && w.Version.Value() != "" {
 			return true
 		}
 	}
 	return m.page == "profiles" && m.profilesUI.URL.Value() != ""
-}
-
-func (m *Model) ctrlCPortsDraft(p *portsState) bool {
-	switch p.kind {
-	case "terminal":
-		return p.terminal.changed(p.current.MixedPort)
-	case "bypass":
-		values, _, err := p.bypassValues()
-		return err != nil || values != p.bypassOriginal
-	case "tun":
-		return p.tun.changed()
-	case "auth":
-		prefixes, err := m.proxyAuthPrefixes()
-		return err != nil || m.proxyAuthChanged(prefixes)
-	case "lan":
-		address := p.access.inputs[bindAddressID]
-		return address != nil && (address.Value() != p.current.ConfiguredBindAddress() || p.access.allowLAN != p.current.AllowLAN)
-	case "rules":
-		allowed, denied := p.textarea(allowedNetworksID), p.textarea(deniedNetworksID)
-		return allowed != nil && allowed.Value() != p.current.LANAllowedIPs ||
-			denied != nil && denied.Value() != p.current.LANDisallowedIPs
-	case "proxy", "control":
-		values := accessValues(p.current)
-		values["ports.secret"] = p.access.savedSecret
-		for id, field := range p.access.inputs {
-			if field.Value() != values[id] {
-				return true
-			}
-		}
-		if p.kind == "proxy" {
-			return p.access.inputs != nil && p.mixed.Value() != optionalPort(p.current.MixedPort)
-		}
-		origins := p.textarea("ports.origins")
-		return origins != nil && (origins.Value() != p.current.AllowedOrigins || p.access.private != p.current.AllowPrivateNetwork ||
-			p.access.controlEnabled != p.current.ExternalControlEnabled())
-	}
-	return false
 }

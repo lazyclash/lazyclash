@@ -56,49 +56,28 @@ var blue = [...]string{"#081c41", "#0a2350", "#0c2b60", "#10336d", "#153e80", "#
 var indexedBlue = [...]string{"#00005f", "#00005f", "#000087", "#005f87", "#005faf", "#005faf", "#0087d7", "#0087d7"}
 
 type pose struct {
-	awake, content             bool
-	ear, back, head, tail, paw int
+	content         bool
+	ear, back, tail int
 }
 
 func (o Options) pose() pose {
 	f := max(0, o.Frame)
 	var p pose
-	switch {
-	case o.Pet > 0 && o.Phase != Awake:
+	if o.Pet > 0 {
 		p.content = true
 		p.tail = max(0, min(o.Pet, 9-o.Pet)/2)
 		if o.Pet <= 3 {
 			p.ear = 1
 		}
-	case o.Phase == Awake:
-		p.awake = true
-		p.head = -1
-		if f < 10 {
-			stretch := min(f, 10-f)
-			p.paw = stretch
-			p.back = stretch / 2
-			p.tail = stretch / 2
-		}
-	case o.Phase == Interrupted:
-		// A paused transfer should stay completely still.
-	case o.Phase == Installed:
-		if f < 8 {
-			p.paw = min(f, 8-f)
-		}
-	default:
+	} else {
 		if f%24 >= 8 && f%24 < 18 {
 			p.back = 1
 		}
 		if f%40 >= 12 && f%40 < 20 {
 			p.tail = min(f%40-12, 20-f%40) / 2
 		}
-		if o.Phase == Verify && (f%16 == 2 || f%16 == 4) ||
-			o.Phase == About && (f%73 == 36 || f%73 == 38) {
+		if f%73 == 36 || f%73 == 38 {
 			p.ear = 1
-		}
-		if o.Phase == Geo {
-			// Curl the tail in towards the body, keeping the face above the paws.
-			p.tail = 2 - p.tail
 		}
 	}
 	return p
@@ -125,7 +104,6 @@ func (o Options) cat(dst pixels, g geometry, c scenery) {
 	}
 	if w < 18 {
 		stencil = tinyFur[:]
-		pose.head = 0
 	}
 	// Draw the outline first, then refill the interior. The shoulder
 	// breathes, while the tail and ear tips move about fixed roots.
@@ -139,17 +117,11 @@ func (o Options) cat(dst pixels, g geometry, c scenery) {
 			case i >= w*5/8 && j > h/4 && j < h*3/4:
 				y += pose.back
 			case i < w*5/8 && j < h*3/4:
-				y -= pose.head
 				if j < h/4 && i < w/2 {
 					x += pose.ear
 				}
-			case j >= h*3/4 && i < w/2:
-				x += pose.paw / 2
-				if !pose.awake && i < w/4 {
-					y += pose.paw / 3
-				}
 			}
-			if y < 0 || x >= w {
+			if x >= w {
 				continue
 			}
 			sx := min(len(stencil[0])-1, (2*x+1)*len(stencil[0])/(2*w))
@@ -182,12 +154,12 @@ const eye = "#f3faff"
 
 func (s pose) face(p sprite, w int) {
 	h := w / 2
-	y := min((54*h+50)/100, h-4) + s.head
+	y := min((54*h+50)/100, h-4)
 	// The zoomed stencils have room for the full sleeping expression.
 	// Keep its bottom row above the paws even in the shortest composition.
 	full := w >= 36 || p.zoom > 1
 	if p.zoom > 1 {
-		y = min(y, h-8+s.head)
+		y = min(y, h-8)
 	} else if w >= 24 && w < 32 {
 		y-- // Leave a clear row between the eyelids and the little mouth.
 	}
@@ -198,30 +170,21 @@ func (s pose) face(p sprite, w int) {
 		if x == right && full {
 			row++
 		}
-		if s.awake {
-			p.put(x, row, eye)
-			p.put(x, row+1, eye)
-			if w >= 32 || full {
-				p.put(x-1, row, eye)
-				p.put(x-1, row+1, eye)
-			}
-		} else {
-			l, r := 1, 1
-			if w >= 32 || full {
-				l, r = 2, 2
-			} else if w >= 24 {
-				r = 2
-			}
-			// A stroke turns the resting eyelids into happy arcs.
-			tip, middle := row, row+1
-			if s.content {
-				tip, middle = middle, tip
-			}
-			p.put(x-l, tip, eye)
-			p.put(x+r, tip, eye)
-			for i := 1 - l; i < r; i++ {
-				p.put(x+i, middle, eye)
-			}
+		l, r := 1, 1
+		if w >= 32 || full {
+			l, r = 2, 2
+		} else if w >= 24 {
+			r = 2
+		}
+		// A stroke turns the resting eyelids into happy arcs.
+		tip, middle := row, row+1
+		if s.content {
+			tip, middle = middle, tip
+		}
+		p.put(x-l, tip, eye)
+		p.put(x+r, tip, eye)
+		for i := 1 - l; i < r; i++ {
+			p.put(x+i, middle, eye)
 		}
 	}
 	x := (left + right) / 2

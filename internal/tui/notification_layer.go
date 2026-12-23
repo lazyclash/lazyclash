@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -29,7 +32,7 @@ func (m *Model) dialogNotificationAreas() []noticeArea {
 		d = layout.Region{W: m.width, H: height}
 	}
 	stack := max(3, height/3)
-	full := min(maxNotificationWidth, right)
+	full := min(notice.MaxWidth, right)
 	var areas []noticeArea
 	if d.Y >= 3 {
 		// Keep the usual one-row margin above the stack when it still leaves
@@ -37,8 +40,8 @@ func (m *Model) dialogNotificationAreas() []noticeArea {
 		top := min(1, d.Y-3)
 		areas = append(areas, noticeArea{layout.Region{X: right - full, Y: top, W: full, H: min(stack, d.Y-top)}, false})
 	}
-	if gap := right - (d.X + d.W) - 1; gap >= minNotificationWidth {
-		w := min(maxNotificationWidth, gap)
+	if gap := right - (d.X + d.W) - 1; gap >= notice.MinWidth {
+		w := min(notice.MaxWidth, gap)
 		areas = append(areas, noticeArea{layout.Region{X: right - w, Y: 1, W: w, H: min(stack, height-1)}, false})
 	}
 	if d.Y > 0 && d.Y < 3 {
@@ -60,12 +63,12 @@ func (m *Model) dialogNotificationAvoid() []layout.Region {
 	return avoid
 }
 
-func (m *Model) renderDialogNotifications(o dashboardOptions) []notificationOverlay {
+func (m *Model) renderDialogNotifications(o dashboardOptions) []notice.Overlay {
 	if m.width < 20 || m.height < 7 {
 		return nil
 	}
 	o.Notifications = m.layerNotifications()
-	items, _, _ := orderedNotifications(o)
+	items, _, _ := notice.Ordered(o.noticeView())
 	if len(items) == 0 {
 		return nil
 	}
@@ -75,14 +78,14 @@ func (m *Model) renderDialogNotifications(o dashboardOptions) []notificationOver
 	o.heldNotice = m.heldNotification()
 	avoid := m.dialogNotificationAvoid()
 	areas := m.dialogNotificationAreas()
-	cards := anchoredNotifications(o, areas[0].area.X+areas[0].area.W, avoid, avoid)
+	cards := notice.Anchored(o.noticeView(), areas[0].area.X+areas[0].area.W, avoid, avoid)
 	for _, candidate := range areas {
 		if len(cards) > 0 {
 			break
 		}
 		// Prefer the first area that shows anything. Waiting entries keep
 		// their remaining time until a card leaves.
-		cards = placeNotificationStack(o, candidate.area, candidate.compact, avoid)
+		cards = notice.Place(o.noticeView(), candidate.area, candidate.compact, avoid)
 	}
 	for _, card := range cards {
 		m.screen = layout.Overlay(m.screen, card.Content, card.Bounds.X, card.Bounds.Y, m.width, m.height)
@@ -93,25 +96,15 @@ func (m *Model) renderDialogNotifications(o dashboardOptions) []notificationOver
 // dialogLayer reports an input owner drawn above the page.
 func dialogLayer(layer inputLayer) bool {
 	switch layer {
-	case layerPorts, layerWizard, layerForm, layerProviders, layerConnection:
+	case layerNetwork, layerWizard, layerMirrorGuide, layerForm, layerProviders, layerConnection:
 		return true
 	}
 	return false
 }
 
-func (n *notificationState) cardAt(x, y int) *notificationOverlay {
-	point := layout.Region{X: x, Y: y, W: 1, H: 1}
-	for i := range n.overlays {
-		if layout.Overlap(point, n.overlays[i].Bounds) {
-			return &n.overlays[i]
-		}
-	}
-	return nil
-}
-
 // A card above a dialog owns every cell it covers, including padding. The
 // dialog never receives a hover, click or wheel event through it.
-func (m *Model) notificationCardMouse(event tea.MouseMsg, card *notificationOverlay) {
+func (m *Model) notificationCardMouse(event tea.MouseMsg, card *notice.Overlay) {
 	k := event.Mouse()
 	m.hover = ""
 	point := layout.Region{X: k.X, Y: k.Y, W: 1, H: 1}
@@ -131,11 +124,13 @@ func (m *Model) notificationCardMouse(event tea.MouseMsg, card *notificationOver
 	}
 }
 
-// targets lists the controls of the visible cards.
-func (n *notificationState) targets() []layout.Region {
-	var targets []layout.Region
-	for _, card := range n.overlays {
-		targets = append(targets, card.Targets...)
+func (m *Model) notificationContextHelp() string {
+	action := "details"
+	switch {
+	case strings.HasPrefix(m.focus, "notification.close."):
+		action = "dismiss"
+	case strings.HasPrefix(m.focus, "notification.cancel."):
+		action = "cancel"
 	}
-	return targets
+	return m.tr("notification.hints."+action) + " · " + m.tr("notification.hints.controls")
 }

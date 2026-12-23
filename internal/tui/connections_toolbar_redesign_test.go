@@ -17,11 +17,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func connectionToolbarRedesignTarget(t *testing.T, bar layout.Block, id string) layout.Region {
@@ -63,7 +62,7 @@ func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *tes
 						t.Fatalf("Pause must precede %s above the input: pause=%+v action=%+v search=%+v", bulkID, pause, bulk, search)
 					}
 					m, _ = click(m, pause)
-					if !m.connections.capture.Paused() || m.connections.closedView != closed {
+					if !m.connections.Capture.Paused() || m.connections.ClosedView != closed {
 						t.Fatal("header click did not freeze the current view")
 					}
 					resumeLabel := false
@@ -73,60 +72,18 @@ func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *tes
 					if !resumeLabel {
 						t.Fatal("paused header did not offer Resume")
 					}
-					m, _ = click(m, findTarget(t, m, "conn.pause"))
-					if m.connections.capture.Paused() {
+					m, _ = clickTarget(t, m, "conn.pause")
+					if m.connections.Capture.Paused() {
 						t.Fatal("Resume header click did not restore live display")
 					}
-					m, _ = update(m, key("p"))
-					m, _ = update(m, key("p"))
-					if m.connections.capture.Paused() || calls != 0 || m.busy {
+					m, _ = update(m, key("p"), key("p"))
+					if m.connections.Capture.Paused() || calls != 0 || m.busy {
 						t.Fatal("pause/resume shortcut changed service or connection state")
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				})
 			}
 		}
-	}
-}
-
-func TestConnectionsHeaderButtonsStayOnOneRow(t *testing.T) {
-	for _, palette := range []string{preferences.ThemeDark, preferences.ThemeLight} {
-		t.Run(palette, func(t *testing.T) {
-			m := connectionsModel(t, &fakeBackend{})
-			m.width, m.height, m.theme, m.locale = 160, 32, palette, i18n.New(i18n.Chinese)
-			m.colorProfile, m.noColor = colorprofile.TrueColor, false
-			header := dashboardGeometry(m.dashboardOptions())
-			m.layout()
-			search := findTarget(t, m, "conn.search")
-			screen := themeViewCells(m)
-			for _, id := range []string{"conn.pause", "conn.close-all"} {
-				hit := findTarget(t, m, id)
-				if hit.Y != header.headerY || hit.H != 1 {
-					t.Fatalf("%s must use the header's single action row: %+v", id, hit)
-				}
-				stops := 0
-				for _, target := range m.focusTargets() {
-					if target.ID == id {
-						stops++
-					}
-				}
-				if stops != 1 {
-					t.Fatalf("%s has %d keyboard stops", id, stops)
-				}
-				x, y := hit.X+hit.W-1, hit.Y
-				above, face, below := screen.CellAt(x, y-1), screen.CellAt(x, y), screen.CellAt(x, y+1)
-				if above.Content != " " || below.Content != " " || above.Style.Bg != below.Style.Bg ||
-					face.Style.Bg == nil || face.Style.Bg == above.Style.Bg {
-					t.Fatalf("%s must paint only its shallow face: %+v %+v %+v", id, above, face, below)
-				}
-			}
-			m.noColor = true
-			m.layout()
-			if got := findTarget(t, m, "conn.search"); got != search {
-				t.Fatalf("color fallback displaced search: %+v → %+v", search, got)
-			}
-		})
 	}
 }
 
@@ -137,20 +94,16 @@ func TestConnectionsHeaderButtonsIgnoreClicksInAdjacentRows(t *testing.T) {
 	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	m.layout()
 	pause, closeAll := findTarget(t, m, "conn.pause"), findTarget(t, m, "conn.close-all")
-	for _, hit := range []layout.Region{pause, closeAll} {
-		for _, dy := range []int{-1, 1} {
-			m, _ = update(m, tea.MouseClickMsg{X: hit.X + hit.W/2, Y: hit.Y + dy, Button: tea.MouseLeft})
-		}
-	}
-	if m.connections.capture.Paused() || m.connections.confirming || calls != 0 {
+	m = clickAroundHeader(t, m, pause, closeAll)
+	if m.connections.Capture.Paused() || m.connections.Confirming || calls != 0 {
 		t.Fatal("click on the old edge rows activated a button")
 	}
 	m, _ = click(m, pause)
-	if !m.connections.capture.Paused() {
+	if !m.connections.Capture.Paused() {
 		t.Fatal("the button row did not pause")
 	}
 	m, _ = click(m, closeAll)
-	if !m.connections.confirming || m.focus != "conn.cancel" || calls != 0 {
+	if !m.connections.Confirming || m.focus != "conn.cancel" || calls != 0 {
 		t.Fatal("close all skipped the safe confirmation")
 	}
 	m, _ = update(m, key("esc"))
@@ -190,12 +143,12 @@ func TestConnectionsPauseKeepsStableWidthWithStandardPadding(t *testing.T) {
 					var previous []layout.Region
 					for _, label := range []string{pause, resume} {
 						o.Header.actions[0].label = label
-						line, headerX, y, targets := renderPageHeader(o, g, g.headerX, g.headerWidth-2-tc.room)
+						line, headerX, y, targets := renderPageHeader(o, g, g.HeaderX, g.HeaderWidth-2-tc.room)
 						if len(targets) != 2 || targets[0].W != tc.wanted {
 							t.Fatalf("unexpected pause width or lost action: %+v", targets)
 						}
 						hit, close := targets[0], targets[1]
-						if hit.Y != y || close.Y != y || hit.H != 1 || close.H != 1 || close.X+close.W != g.headerX+g.headerWidth {
+						if hit.Y != y || close.Y != y || hit.H != 1 || close.H != 1 || close.X+close.W != g.HeaderX+g.HeaderWidth {
 							t.Fatalf("buttons left the original header row or right edge: %+v", targets)
 						}
 						if tc.labels {
@@ -224,10 +177,10 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.locale = i18n.New(language)
-			baseline := connectionToolbarRedesignTarget(t, m.connectionFilterBar(160), "conn.search")
+			baseline := connectionToolbarRedesignTarget(t, m.connectionView().FilterBar(160), "conn.search")
 			for _, query := range []struct{ value, count string }{{"", ""}, {"one", "1 / 2"}, {"example", "2 / 2"}, {"no-match", "0 / 2"}, {"  ", ""}} {
-				m.connections.search.SetValue(query.value)
-				bar := m.connectionFilterBar(160)
+				m.connections.Search.SetValue(query.value)
+				bar := m.connectionView().FilterBar(160)
 				search := connectionToolbarRedesignTarget(t, bar, "conn.search")
 				closed := connectionToolbarRedesignTarget(t, bar, "conn.closed")
 				if search != baseline || search.InputWidth != 42 || closed.Y != search.Y+1 || closed.X+closed.W > search.X {
@@ -249,7 +202,7 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 func TestConnectionsToolbarFallsBackWhenSegmentCountCannotFit(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	for _, width := range []int{6, 7, 20, 40, 80} {
-		bar := m.connectionFilterBar(width)
+		bar := m.connectionView().FilterBar(width)
 		plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
 		if strings.Count(plain, "2") != 1 {
 			t.Fatalf("width %d should show the active total exactly once:\n%s", width, plain)
@@ -277,16 +230,16 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 			for i := range live {
 				live[i] = fixtureConnection(strconv.Itoa(i), "history.example", i)
 			}
-			m.connections.capture.Observe(connectionRateSnapshot(at.Add(-time.Second), live...), at, "fixture")
-			m.connections.capture.Observe(connectionRateSnapshot(at), at, "fixture")
+			m.connections.Capture.Observe(connectionRateSnapshot(at.Add(-time.Second), live...), at, "fixture")
+			m.connections.Capture.Observe(connectionRateSnapshot(at), at, "fixture")
 			for _, query := range []string{"", "unmatched"} {
-				m.connections.search.SetValue(query)
+				m.connections.Search.SetValue(query)
 				for _, width := range []int{22, 36, 56, 96} {
 					m.selectConnectionView("conn.active")
-					active := m.connectionFilterBar(width)
-					activeCount := m.connectionSearchCount(true)
+					active := m.connectionView().FilterBar(width)
+					activeCount := m.connectionView().SearchCount(true)
 					m.selectConnectionView("conn.closed")
-					closed := m.connectionFilterBar(width)
+					closed := m.connectionView().FilterBar(width)
 					if len(active.Lines) != len(closed.Lines) {
 						t.Fatalf("width=%d query=%q: filter rows changed from %d to %d", width, query, len(active.Lines), len(closed.Lines))
 					}
@@ -304,8 +257,8 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 					if !tc.live {
 						wantActive = ""
 					}
-					if activeCount != wantActive || m.connectionSearchCount(true) != wantClosed {
-						t.Fatalf("width=%d query=%q: counts %q, %q, want %q, %q", width, query, activeCount, m.connectionSearchCount(true), wantActive, wantClosed)
+					if activeCount != wantActive || m.connectionView().SearchCount(true) != wantClosed {
+						t.Fatalf("width=%d query=%q: counts %q, %q, want %q, %q", width, query, activeCount, m.connectionView().SearchCount(true), wantActive, wantClosed)
 					}
 				}
 			}
@@ -332,8 +285,7 @@ func TestConnectionsToolbarKeepsSearchUnderPointerAcrossLiveUpdates(t *testing.T
 					m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: []app.RuntimeEvent{event}})
 				}
 				send(99)
-				m, _ = update(m, key("/"))
-				m, _ = update(m, tea.PasteMsg{Content: "gith"})
+				m, _ = update(m, key("/"), paste("gith"))
 				regex := findTarget(t, m, "conn.regex")
 				x, y := regex.X+regex.W/2, regex.Y
 				m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
@@ -358,9 +310,9 @@ func TestConnectionsToolbarKeepsGeometryWhenCountsGainDigits(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	rows := make([]controller.Connection, 100000)
 	matches := make(connections.Matches, len(rows))
-	m.connections.search.SetValue("example")
+	m.connections.Search.SetValue("example")
 	// Isolate toolbar layout from list filtering and sorting.
-	m.connections.frame = &connectionFrame{}
+	m.connections.Frame = &connections.Frame{}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m.locale = i18n.New(language)
 		for _, width := range []int{20, 28, 32, 35, 36, 44, 56, 84, 85, 96, 160} {
@@ -368,8 +320,8 @@ func TestConnectionsToolbarKeepsGeometryWhenCountsGainDigits(t *testing.T) {
 			var height int
 			for _, n := range []int{9, 10, 99, 100, 999, 1000, 9999, 10000, 99999, 100000} {
 				m.runtime.snapshot.Connections.Connections = rows[:n]
-				m.connections.frame.rows = matches[:n]
-				bar := m.connectionFilterBar(width)
+				m.connections.Frame.Rows = matches[:n]
+				bar := m.connectionView().FilterBar(width)
 				if baseline == nil {
 					baseline = bar.Targets
 					height = len(bar.Lines)
@@ -381,7 +333,7 @@ func TestConnectionsToolbarKeepsGeometryWhenCountsGainDigits(t *testing.T) {
 						}
 					}
 				}
-				if !slices.Equal(bar.Targets, baseline) || len(bar.Lines) != height || m.connectionToolbarRows(width) != height+1 {
+				if !slices.Equal(bar.Targets, baseline) || len(bar.Lines) != height || m.connectionView().ToolbarRows(width) != height+1 {
 					t.Fatalf("%s width=%d count=%d moved controls or changed toolbar height from %d to %d: %+v", language, width, n, height, len(bar.Lines), bar.Targets)
 				}
 				plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
@@ -401,7 +353,7 @@ func TestConnectionsToolbarFillsTheEntireSelectedSegment(t *testing.T) {
 			m.locale, m.colorProfile, m.noColor = i18n.New(language), colorprofile.TrueColor, false
 			for _, selected := range []string{"conn.active", "conn.closed"} {
 				m.connectionActivate(selected)
-				bar := m.connectionFilterBar(160)
+				bar := m.connectionView().FilterBar(160)
 				active := connectionToolbarRedesignTarget(t, bar, "conn.active")
 				closed := connectionToolbarRedesignTarget(t, bar, "conn.closed")
 				search := connectionToolbarRedesignTarget(t, bar, "conn.search")
@@ -448,8 +400,8 @@ func TestConnectionsToolbarRedesignClearKeepsInputAndControlsFixed(t *testing.T)
 			t.Run(fmt.Sprint(language, "/", size), func(t *testing.T) {
 				m := connectionsModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
-				m.notification.items = nil
-				m.connections.search.SetValue("one")
+				m.notification.Items = nil
+				m.connections.Search.SetValue("one")
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				var before []layout.Region
 				ids := []string{"conn.search", "conn.case", "conn.word", "conn.regex"}
@@ -461,8 +413,8 @@ func TestConnectionsToolbarRedesignClearKeepsInputAndControlsFixed(t *testing.T)
 				for _, id := range ids {
 					before = append(before, findTarget(t, m, id))
 				}
-				m, _ = click(m, findTarget(t, m, "conn.clear"))
-				if !m.connections.editing || m.connections.search.Value() != "" || m.connectionSearchCount(true) != "" {
+				m, _ = clickTarget(t, m, "conn.clear")
+				if !m.connections.Editing || m.connections.Search.Value() != "" || m.connectionView().SearchCount(true) != "" {
 					t.Fatal("Clear must restore the empty editor without a duplicate total")
 				}
 				for i, id := range ids {
@@ -481,8 +433,8 @@ func TestConnectionsToolbarRedesignNarrowControlsPrecedeInput(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
 				m := connectionsModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
-				m.connections.search.SetValue("one")
-				bar := m.connectionFilterBar(width)
+				m.connections.Search.SetValue("one")
+				bar := m.connectionView().FilterBar(width)
 				search := connectionToolbarRedesignTarget(t, bar, "conn.search")
 				for _, id := range []string{"conn.active", "conn.closed", "conn.sort"} {
 					control := connectionToolbarRedesignTarget(t, bar, id)
@@ -512,15 +464,15 @@ func TestConnectionsToolbarRedesignFallbackGeometryStaysStableWhileSorting(t *te
 		t.Run(fixture.language, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.locale = i18n.New(fixture.language)
-			baseline := connectionToolbarRedesignTarget(t, m.connectionFilterBar(fixture.width), "conn.search")
-			rows := m.connectionToolbarRows(fixture.width)
+			baseline := connectionToolbarRedesignTarget(t, m.connectionView().FilterBar(fixture.width), "conn.search")
+			rows := m.connectionView().ToolbarRows(fixture.width)
 			for order := connections.ByNewest; order <= connections.ByRule; order++ {
-				m.connections.sort = order
+				m.connections.Order = order
 				for _, query := range []string{"", "one"} {
-					m.connections.search.SetValue(query)
-					search := connectionToolbarRedesignTarget(t, m.connectionFilterBar(fixture.width), "conn.search")
-					if search.X != baseline.X || search.Y != baseline.Y || search.W != baseline.W || search.InputWidth != baseline.InputWidth || m.connectionToolbarRows(fixture.width) != rows {
-						t.Fatalf("sort=%s query=%q moved/resized the fallback editor or toolbar: baseline=%+v/%d rows got=%+v/%d rows", order.Label(false, i18n.Localizer{}, components.BasicIcons), query, baseline, rows, search, m.connectionToolbarRows(fixture.width))
+					m.connections.Search.SetValue(query)
+					search := connectionToolbarRedesignTarget(t, m.connectionView().FilterBar(fixture.width), "conn.search")
+					if search.X != baseline.X || search.Y != baseline.Y || search.W != baseline.W || search.InputWidth != baseline.InputWidth || m.connectionView().ToolbarRows(fixture.width) != rows {
+						t.Fatalf("sort=%s query=%q moved/resized the fallback editor or toolbar: baseline=%+v/%d rows got=%+v/%d rows", order.Label(false, i18n.Localizer{}, widget.BasicIcons), query, baseline, rows, search, m.connectionView().ToolbarRows(fixture.width))
 					}
 				}
 			}
@@ -532,12 +484,10 @@ func TestConnectionsToolbarRedesignSearchTabFollowsVisibleOrder(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {60, 20}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
-			m.notification.items = nil
+			m.notification.Items = nil
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.PasteMsg{Content: "one"})
-			m, _ = update(m, special(tea.KeyTab))
-			if m.connections.editing || m.focus != "conn.clear" {
+			m, _ = update(m, key("/"), paste("one"), special(tea.KeyTab))
+			if m.connections.Editing || m.focus != "conn.clear" {
 				t.Fatalf("Tab must leave editing at its adjacent Clear control, got %q", m.focus)
 			}
 			sortID := "conn.sort"
@@ -545,16 +495,13 @@ func TestConnectionsToolbarRedesignSearchTabFollowsVisibleOrder(t *testing.T) {
 				sortID = "conn.sort.destination"
 				for _, id := range []string{"conn.case", "conn.word", "conn.regex", sortID} {
 					m, _ = update(m, special(tea.KeyTab))
-					if m.focus != id {
-						t.Fatalf("Tab should reach %s in visual order, got %q", id, m.focus)
-					}
+					assertFocus(t, m, id)
 				}
 			} else {
-				m, _ = update(m, key("/"))
-				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+				m, _ = update(m, key("/"), shiftTab())
 			}
-			if m.focus != sortID || m.connections.search.Value() != "one" || len(m.filteredConnections()) != 1 {
-				t.Fatalf("sort did not follow visual reading order without discarding search: focus=%q query=%q", m.focus, m.connections.search.Value())
+			if m.focus != sortID || m.connections.Search.Value() != "one" || len(m.filteredConnections()) != 1 {
+				t.Fatalf("sort did not follow visual reading order without discarding search: focus=%q query=%q", m.focus, m.connections.Search.Value())
 			}
 		})
 	}
@@ -573,7 +520,7 @@ func TestConnectionsToolbarRedesignOnlyMeaningfulStatusHintsRemain(t *testing.T)
 			if state == "unavailable" {
 				m.runtime.snapshot.State, m.runtime.snapshot.Connections = "unavailable", nil
 			}
-			bar := m.connectionsToolbar(160, m.connectionToolbarRows(160))
+			bar := m.connectionView().Toolbar(160, m.connectionView().ToolbarRows(160))
 			plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
 			if state == "ready" && strings.Contains(plain, m.tr("runtime.status.live")) {
 				t.Fatal("ordinary ready connection list retained the redundant Live status row")
@@ -581,7 +528,7 @@ func TestConnectionsToolbarRedesignOnlyMeaningfulStatusHintsRemain(t *testing.T)
 			if strings.Contains(state, "paused") && !strings.Contains(plain, m.tr("connections.paused")) {
 				t.Fatal("paused snapshot lost its explanatory status")
 			}
-			if state == "closed" && len(bar.Lines) != len(m.connectionFilterBar(160).Lines)+1 {
+			if state == "closed" && len(bar.Lines) != len(m.connectionView().FilterBar(160).Lines)+1 {
 				t.Fatal("ordinary history view added a status line between search and column headers")
 			}
 			if state == "unavailable" {

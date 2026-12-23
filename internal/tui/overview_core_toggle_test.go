@@ -14,7 +14,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -77,8 +77,8 @@ func TestOverviewCoreIconActionHints(t *testing.T) {
 			t.Run(fmt.Sprintf("active=%t/keyboard=%t", tc.active, keyboard), func(t *testing.T) {
 				m, _ := coreToggleTestModel(t, tc.active)
 				defer m.stopRuntime()
-				m.colorProfile, m.noColor, m.theme = colorprofile.TrueColor, false, preferences.ThemeDark
-				m.iconOverride, m.focus = preferences.IconsNerd, "core.manage"
+				m.colorProfile, m.noColor, m.theme = colorprofile.TrueColor, false, prefs.ThemeDark
+				m.iconOverride, m.focus = prefs.IconsNerd, "core.manage"
 				m.layout()
 				hit := findTarget(t, m, "core.toggle")
 				face := func() string {

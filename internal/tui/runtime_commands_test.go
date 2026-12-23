@@ -6,7 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 func pinListSource(s *app.Snapshot, generation string) app.ConfigSource {

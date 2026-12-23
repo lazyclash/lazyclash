@@ -31,20 +31,20 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 			t.Fatal("search input advertises list actions")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
-		if m.connections.detail != nil || m.connections.editing {
+		if m.connections.Detail != nil || m.connections.Editing {
 			t.Fatal("search Enter did not just return to the results")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
-		if m.connections.detail == nil || !strings.Contains(m.contextHelp(), m.tr("navigation.connections.action.back")) {
+		if m.connections.Detail == nil || !strings.Contains(m.contextHelp(), m.tr("navigation.connections.action.back")) {
 			t.Fatal("details did not advertise the focused Back action")
 		}
 		for _, ignored := range []string{"p", "s", "v", "x", "y"} {
 			if hintHasKey(m.contextHelp(), ignored) {
 				t.Fatalf("detail advertises ignored %s key", ignored)
 			}
-			paused, sort, closed := m.connections.capture.Paused(), m.connections.sort, m.connections.closedView
+			paused, sort, closed := m.connections.Capture.Paused(), m.connections.Order, m.connections.ClosedView
 			m, _ = update(m, key(ignored))
-			if m.connections.capture.Paused() != paused || m.connections.sort != sort || m.connections.closedView != closed {
+			if m.connections.Capture.Paused() != paused || m.connections.Order != sort || m.connections.ClosedView != closed {
 				t.Fatalf("detail unexpectedly acted on %s", ignored)
 			}
 		}
@@ -53,11 +53,11 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 			t.Fatal("focused disconnect button advertised another shortcut or another action")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.connections.detail != nil {
+		if m.connections.Detail != nil {
 			t.Fatal("Esc did not return from details")
 		}
-		m, _ = click(m, findTarget(t, m, "conn.close-all"))
-		if !m.connections.confirming || !strings.HasPrefix(m.contextHelp(), m.tr("navigation.connections.action.cancel")) {
+		m, _ = clickTarget(t, m, "conn.close-all")
+		if !m.connections.Confirming || !strings.HasPrefix(m.contextHelp(), m.tr("navigation.connections.action.cancel")) {
 			t.Fatal("confirmation did not advertise default Enter Cancel")
 		}
 		for _, ignored := range []string{"/", "p", "s", "v", "x"} {
@@ -69,9 +69,8 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 		if m.focus != "conn.confirm" || !strings.HasPrefix(m.contextHelp(), m.tr("navigation.connections.action.confirm")) {
 			t.Fatal("confirmation focus did not update Enter action")
 		}
-		m, _ = update(m, special(tea.KeyTab))
-		m, _ = update(m, special(tea.KeyEnter))
-		if m.connections.confirming || m.busy {
+		m, _ = update(m, special(tea.KeyTab), special(tea.KeyEnter))
+		if m.connections.Confirming || m.busy {
 			t.Fatal("default Enter did not cancel without closing")
 		}
 	}
@@ -80,7 +79,7 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 func TestConnectionsHintsOnlyOfferAvailableRowActions(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m, _ = update(m, key("p"))
-	if !m.connections.capture.Paused() || !strings.Contains(m.contextHelp(), m.tr("navigation.connections.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.connections.pause")) {
+	if !m.connections.Capture.Paused() || !strings.Contains(m.contextHelp(), m.tr("navigation.connections.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.connections.pause")) {
 		t.Fatal("paused list still advertises Pause")
 	}
 	m.runtime.snapshot.Connections.Connections = nil
@@ -97,8 +96,8 @@ func TestConnectionsHintsOnlyOfferAvailableRowActions(t *testing.T) {
 	}
 	m, first := archiveFixture(t, &fakeBackend{})
 	m.connectionActivate("conn.closed")
-	m.connections.selected = m.connectionRowKey(first)
-	m.focus = "connection." + m.connections.selected
+	m.connections.Selected = m.connections.RowKey(first)
+	m.focus = "connection." + m.connections.Selected
 	if !hintHasKey(m.contextHelp(), "Enter") || hintHasKey(m.contextHelp(), "x") {
 		t.Fatal("closed row did not offer read-only details")
 	}
@@ -130,7 +129,7 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 			t.Fatal("empty logs advertise browsing nonexistent entries")
 		}
 		m, _ = update(m, key("f"))
-		if !m.logs.Paused() || !strings.Contains(m.contextHelp(), m.tr("navigation.logs.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.logs.pause")) {
+		if !m.logs.Reading().Paused || !strings.Contains(m.contextHelp(), m.tr("navigation.logs.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.logs.pause")) {
 			t.Fatal("paused logs still advertise Pause")
 		}
 		m.focus = "logs.follow"
@@ -138,7 +137,7 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 			t.Fatal("follow button did not advertise Resume")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
-		if m.logs.Paused() {
+		if m.logs.Reading().Paused {
 			t.Fatal("Enter Resume did not resume the logs")
 		}
 		m.focus = "logs.level"
@@ -150,8 +149,7 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 		if !m.menu.IsOpen() || m.logs.Filters().Level != 0 {
 			t.Fatal("Enter did not open the advertised level selector")
 		}
-		m, _ = update(m, special(tea.KeyDown))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 		if m.menu.IsOpen() || m.logs.Filters().Level != 1 {
 			t.Fatal("Enter did not commit the chosen filter")
 		}

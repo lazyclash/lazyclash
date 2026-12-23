@@ -15,29 +15,26 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 const testMihomoVersion = "v1.19.33"
 
 func TestInstalledCoreOSReadsExecutableBuildInfo(t *testing.T) {
 	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if got := installedCoreOS(binary); got != runtime.GOOS {
 		t.Fatalf("test executable GOOS = %q, want %q", got, runtime.GOOS)
 	}
 	unknown := filepath.Join(t.TempDir(), "mihomo")
-	if err := os.WriteFile(unknown, []byte("no build information"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(unknown, []byte("no build information"), 0o700))
 	if got := installedCoreOS(unknown); got != "" {
 		t.Fatalf("executable without metadata reported GOOS %q", got)
 	}
@@ -122,9 +119,7 @@ func (f fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) { r
 func testApp(t *testing.T) (*App, *fakeService) {
 	t.Helper()
 	a, err := New(t.TempDir(), "lazyclash-unit-test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	s := &fakeService{}
 	a.Service = s
 	a.DiskSpace = func(string) (uint64, error) { return 1 << 30, nil }
@@ -182,23 +177,38 @@ func installTestRelease(ctx context.Context, a *App, version, local string) erro
 func installedApp(t *testing.T) (*App, *fakeService) {
 	t.Helper()
 	a, s := testApp(t)
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	return a, s
 }
+
+func runningApp(t *testing.T) (*App, *fakeService) {
+	t.Helper()
+	a, svc := installedApp(t)
+	svc.active = true
+	return a, svc
+}
+
+func fixtureFile(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), name)
+	write(t, file, data)
+	return file
+}
+
+func applyFixtureProfile(t *testing.T, a *App, name string) {
+	t.Helper()
+	addFixtureProfile(t, a, name)
+	testutil.NoError(t, a.Apply(t.Context(), name))
+}
+
 func write(t *testing.T, path string, raw []byte) {
 	t.Helper()
-	if err := os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, raw, 0600))
 }
 func read(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return b
 }
 func assertMissing(t *testing.T, path string) {
@@ -218,13 +228,9 @@ func testProfileID(t *testing.T, a *App, ref string) string {
 		return ref
 	}
 	lib, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	id, err := lib.ResolveID(ref)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return id
 }
 
@@ -244,20 +250,15 @@ func savedSourcePath(t *testing.T, a *App, name string) string {
 func assertLibraryEntryMissing(t *testing.T, a *App, name string) {
 	t.Helper()
 	lib, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if id, _ := lib.ResolveID(name); id != "" {
 		t.Fatal("rejected profile was published")
 	}
 }
 func addFixtureProfile(t *testing.T, a *App, name string) {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "subscription.yaml")
-	write(t, p, []byte("mode: rule\nproxies: []\nproxy-groups:\n  - name: custom\n    type: select\n    proxies: [DIRECT, REJECT]\nrules: ['MATCH,custom']\n"))
-	if err := addTestSubscription(t.Context(), a, name, p); err != nil {
-		t.Fatal(err)
-	}
+	p := fixtureFile(t, "subscription.yaml", []byte("mode: rule\nproxies: []\nproxy-groups:\n  - name: custom\n    type: select\n    proxies: [DIRECT, REJECT]\nrules: ['MATCH,custom']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, name, p))
 }
 
 func TestInstallFailureRollsBackAndPreservesRollbackErrors(t *testing.T) {
@@ -309,14 +310,9 @@ func TestInstallRefusesExistingFilesAndLeavesLocalSourceUntouched(t *testing.T) 
 	if string(read(t, existing)) != "user data" || s.installs != 0 {
 		t.Fatal("foreign data or service changed")
 	}
-	if err := os.Remove(existing); err != nil {
-		t.Fatal(err)
-	}
-	local := filepath.Join(t.TempDir(), "mihomo")
-	write(t, local, []byte("local fixture engine"))
-	if err := installTestCore(t.Context(), a, local); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(existing))
+	local := fixtureFile(t, "mihomo", []byte("local fixture engine"))
+	testutil.NoError(t, installTestCore(t.Context(), a, local))
 	if string(read(t, local)) != "local fixture engine" {
 		t.Fatal("local source changed")
 	}
@@ -325,12 +321,8 @@ func TestInstallRefusesExistingFilesAndLeavesLocalSourceUntouched(t *testing.T) 
 	}
 	bin, _, _ := a.paths()
 	before, err := os.Stat(bin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := installTestCore(t.Context(), a, local); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, installTestCore(t.Context(), a, local))
 	after, err := os.Stat(bin)
 	if err != nil || !os.SameFile(before, after) {
 		t.Fatal("install of the same version replaced the managed binary", err)
@@ -392,13 +384,11 @@ func TestAdditionalHTTPSubscriptionValidatesAndRetriesItsSavedSnapshot(t *testin
 	a.Validate = func(ctx context.Context, bin, config, data string) error {
 		validations++
 		if reject && strings.Contains(string(read(t, config)), "reject-engine") {
-			return diagnostic.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", 1)
+			return diag.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", 1)
 		}
 		return ctx.Err()
 	}
-	if err := addTestSubscription(t.Context(), a, "good", server.URL+"/private-token"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "good", server.URL+"/private-token"))
 	if !bytes.Equal(read(t, savedSourcePath(t, a, "good")), valid) {
 		t.Fatal("source was not preserved")
 	}
@@ -476,14 +466,9 @@ func TestAddCancellationAfterResponseHeadersIsPreserved(t *testing.T) {
 
 func TestApplyStoppedOnlyStagesAndActiveFailureRestoresConfigAndSelection(t *testing.T) {
 	a, s := installedApp(t)
-	addFixtureProfile(t, a, "custom")
-	if err := a.Apply(t.Context(), "custom"); err != nil {
-		t.Fatal(err)
-	}
+	applyFixtureProfile(t, a, "custom")
 	m, target, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if m.Applied != testProfileID(t, a, "custom") || len(s.actions) != 0 || s.active {
 		t.Fatal("staged application started service")
 	}
@@ -501,9 +486,7 @@ func TestApplyStoppedOnlyStagesAndActiveFailureRestoresConfigAndSelection(t *tes
 		t.Fatalf("missing reload failure: %v", err)
 	}
 	restored, actual, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if actual != target || restored.Applied != testProfileID(t, a, "custom") || !bytes.Equal(old, read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))) {
 		t.Fatal("old generation and metadata were not restored")
 	}
@@ -518,9 +501,7 @@ func TestApplyRecoveryRetainsJournalUntilServiceCanBeRecovered(t *testing.T) {
 	addFixtureProfile(t, a, "original")
 	addFixtureProfile(t, a, "custom")
 	before, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	s.active = true
 	code := http.StatusServiceUnavailable
 	onProfileReload(t, a, func() int { return code })
@@ -528,9 +509,7 @@ func TestApplyRecoveryRetainsJournalUntilServiceCanBeRecovered(t *testing.T) {
 		t.Fatal("failed reload accepted")
 	}
 	m, current, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if current != old || m.Applied != before.Applied {
 		t.Fatal("old configuration not restored")
 	}
@@ -549,9 +528,7 @@ func TestApplyRefusesUserModifiedConfigurationAndSymlinkedDirectories(t *testing
 	a, s := installedApp(t)
 	addFixtureProfile(t, a, "custom")
 	_, target, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	cfg := filepath.Join(a.Home, "installation", target, "config.yaml")
 	write(t, cfg, []byte("user: changed configuration\n"))
 	if err := a.Apply(t.Context(), "custom"); err == nil || !strings.Contains(err.Error(), "modified") {
@@ -562,14 +539,10 @@ func TestApplyRefusesUserModifiedConfigurationAndSymlinkedDirectories(t *testing
 	}
 	a, s = installedApp(t)
 	runtimePath := filepath.Join(a.Home, "installation", "runtime")
-	if err := os.Remove(runtimePath); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(runtimePath))
 	external := t.TempDir()
 	write(t, filepath.Join(external, "keep"), []byte("outside"))
-	if err := os.Symlink(external, runtimePath); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Symlink(external, runtimePath))
 	if _, err := a.Snapshot(t.Context()); err == nil {
 		t.Fatal("symlinked runtime accepted")
 	}
@@ -581,9 +554,7 @@ func TestApplyRefusesUserModifiedConfigurationAndSymlinkedDirectories(t *testing
 func TestSnapshotDoesNotRepairIncompleteInstallation(t *testing.T) {
 	a, _ := installedApp(t)
 	runtimePath := filepath.Join(a.Home, "installation", "runtime")
-	if err := os.Remove(runtimePath); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(runtimePath))
 	if _, err := a.Snapshot(t.Context()); err == nil {
 		t.Fatal("incomplete installation presented as fresh")
 	}
@@ -593,39 +564,22 @@ func TestSnapshotDoesNotRepairIncompleteInstallation(t *testing.T) {
 func TestPendingApplyFromInterruptedProcessRollsBackOnNextOperation(t *testing.T) {
 	a, s := installedApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, source, []byte("rules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, err)
+	source := fixtureFile(t, "profile.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
 	saved, err := a.SaveProfile(t.Context(), ProfileDraft{Name: "interrupted", Address: source})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	lib, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	built, err := a.buildProfile(t.Context(), lib, saved.ID, m, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	m.Applied, m.Build = saved.ID, &built.recipe
 	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, built.config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, _ := json.Marshal(pending{Old: old, New: next, Active: false})
-	if err := store.Replace(filepath.Join(a.Home, "apply-pending.json"), raw, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Switch(filepath.Join(a.Home, "installation", "current"), next, old); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(filepath.Join(a.Home, "apply-pending.json"), raw, nil, 0600))
+	testutil.NoError(t, store.Switch(filepath.Join(a.Home, "installation", "current"), next, old))
 	snap, err := a.Snapshot(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if snap.Applied != "" || len(s.actions) != 0 {
 		t.Fatalf("unexpected recovered state: %+v", snap)
 	}
@@ -639,9 +593,7 @@ func TestPendingApplyFromInterruptedProcessRollsBackOnNextOperation(t *testing.T
 func TestCancelledLockWaitDoesNotMutateState(t *testing.T) {
 	a, _ := installedApp(t)
 	unlock, err := store.Lock(t.Context(), a.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -677,9 +629,7 @@ func TestControlCancellationAfterAcceptedJobPreservesManagedService(t *testing.T
 				t.Fatalf("cancelled observer undid the managed start: active=%v actions=%v", s.active, s.actions)
 			}
 			m, _, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			r, _, err := a.loadRuntimeRecord(m)
 			if err != nil || !r.Desired.Running || r.Operation.State != "pending" {
 				t.Fatalf("lost submitted intent: %+v %v", r, err)
@@ -689,17 +639,14 @@ func TestControlCancellationAfterAcceptedJobPreservesManagedService(t *testing.T
 }
 
 func TestSnapshotRejectsChangedUnitBeforeUsingAPI(t *testing.T) {
-	a, s := installedApp(t)
-	s.active = true
+	a, s := runningApp(t)
 	s.verifyErr = errors.New("unit was modified")
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
 		t.Error("API must not be called")
 		return nil, errors.New("unexpected API")
 	})}
 	snapshot, err := a.Snapshot(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if snapshot.ServiceError != "unit was modified" || snapshot.APIError == "" || len(snapshot.Groups) != 0 {
 		t.Fatalf("%+v", snapshot)
 	}

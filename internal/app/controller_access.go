@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -53,7 +53,7 @@ func (a *App) savedAccess(ctx context.Context, original RuntimeSettings, generat
 			return err
 		}
 		if original != manifestSettings(m) || generation != nil && *generation != target {
-			return diagnostic.New("diagnostic.settings.editChanged", "listener settings changed while editing; reopen the editor")
+			return diag.New("diagnostic.settings.editChanged", "listener settings changed while editing; reopen the editor")
 		}
 		if err := ctx.Err(); err != nil {
 			return err

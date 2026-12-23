@@ -9,21 +9,19 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestListenerEditPublishesOnlyTheValidatedGeoFilesAndRollsBackTogether(t *testing.T) {
 	for _, confirm := range []bool{true, false} {
 		t.Run(fmt.Sprintf("ports-confirmed-%v", confirm), func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, _, data := a.paths()
 			live := filepath.Join(data, "GeoSite.dat")
-			original := testfixture.GeoSite()
+			original := geotest.GeoSite()
 			write(t, live, original)
 			var validated []byte
 			validations := 0
@@ -71,12 +69,9 @@ func TestListenerEditPublishesOnlyTheValidatedGeoFilesAndRollsBackTogether(t *te
 }
 
 func TestListenerEditRequestsNewReviewWhenGeoRepairRequiresRestart(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	proposed := manifestSettings(m)
 	proposed.MixedPort = availableSettings(t).MixedPort
 	plan, err := a.PrepareRuntimeSettings(t.Context(), proposed)
@@ -84,7 +79,7 @@ func TestListenerEditRequestsNewReviewWhenGeoRepairRequiresRestart(t *testing.T)
 		t.Fatalf("expected a hot plan, err=%v", err)
 	}
 	a.Validate = func(_ context.Context, _, _, dir string) error {
-		return os.WriteFile(filepath.Join(dir, "GeoSite.dat"), testfixture.GeoSite(), 0600)
+		return os.WriteFile(filepath.Join(dir, "GeoSite.dat"), geotest.GeoSite(), 0600)
 	}
 	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err == nil {
 		t.Fatal("restarted a process without review")
@@ -113,7 +108,7 @@ func TestTUNEditKeepsValidatedGeoRepairAcrossPolicyFailure(t *testing.T) {
 
 			_, config, data := a.paths()
 			original := read(t, config)
-			asset := testfixture.GeoSite()
+			asset := geotest.GeoSite()
 			validations := 0
 			a.Validate = func(_ context.Context, _, file, dir string) error {
 				validations++
@@ -124,7 +119,7 @@ func TestTUNEditKeepsValidatedGeoRepairAcrossPolicyFailure(t *testing.T) {
 					}
 					// The original DNS policy also uses GeoIP. Both policies must
 					// have been tested against the final set before touching runtime.
-					return os.WriteFile(filepath.Join(dir, "GeoIP.dat"), testfixture.GeoIP(), 0600)
+					return os.WriteFile(filepath.Join(dir, "GeoIP.dat"), geotest.GeoIP(), 0600)
 				}
 				return os.WriteFile(db, asset, 0600)
 			}
@@ -143,7 +138,7 @@ func TestTUNEditKeepsValidatedGeoRepairAcrossPolicyFailure(t *testing.T) {
 				t.Fatalf("repaired TUN transition: policy=%v validations=%d load=%v error=%v", manager.policy, validations, loadErr, err)
 			}
 			if !bytes.Equal(read(t, filepath.Join(data, "GeoSite.dat")), asset) ||
-				!bytes.Equal(read(t, filepath.Join(data, "GeoIP.dat")), testfixture.GeoIP()) {
+				!bytes.Equal(read(t, filepath.Join(data, "GeoIP.dat")), geotest.GeoIP()) {
 				t.Fatal("independent old-policy repair was lost")
 			}
 			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))

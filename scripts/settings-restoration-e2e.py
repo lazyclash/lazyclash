@@ -153,7 +153,7 @@ def check_keepalive(terminal, instance, port):
 
 def configure_controller(terminal, instance, tls_port):
     initial = saved_settings(instance)
-    terminal.click_text("HTTP(S) Listener")
+    terminal.click_settings_gear("HTTP(S) Listener")
     terminal.wait("Enable HTTP(S) API listeners")
     terminal.click_text("HTTPS-API")
     set_field(terminal, "HTTPS-API listening address", f"127.0.0.1:{tls_port}")
@@ -177,7 +177,7 @@ def configure_controller(terminal, instance, tls_port):
     for paused in (True, False):
         toggle_controller(terminal, paused, running=False)
         assert saved_settings(instance) == (dict(expected, external_control_paused=True) if paused else expected)
-    terminal.click_text("HTTP(S) Listener")
+    terminal.click_settings_gear("HTTP(S) Listener")
     terminal.wait("Enable HTTP(S) API listeners")
     terminal.click_text("Routing mark and DoH")
     set_field(terminal, "Listener routing mark", "0")
@@ -189,7 +189,7 @@ def configure_controller(terminal, instance, tls_port):
 
 
 def toggle_controller(terminal, paused, *, running):
-    terminal.click_text("HTTP(S) Listener")
+    terminal.click_settings_gear("HTTP(S) Listener")
     terminal.wait("Enable HTTP(S) API listeners")
     terminal.key(b" ")
     # The editor changes height when the listeners are enabled. Wait for the

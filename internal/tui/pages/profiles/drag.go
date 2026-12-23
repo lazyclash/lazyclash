@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -44,14 +44,14 @@ func (m View) paintProfileDropArrow(out *layout.Block, l Grid, start int) {
 	if !d.Active() || d.To < 0 || d.From == d.To {
 		return
 	}
-	direction := components.GridDragDirection(d.From, d.To, l.Columns)
+	direction := widget.GridDragDirection(d.From, d.To, l.Columns)
 	card := l.Card(d.To)
 	card.Y -= start
 	if direction == "→" || direction == "←" {
 		card.Y = card.Anchor().Y
 	}
 	visible := layout.Block{Lines: out.Lines}
-	components.PaintGridDropArrowIcons(&visible, l.width, card, DropPrefix+strconv.Itoa(d.To), direction, theme.Background, false, m.Icons)
+	widget.PaintGridDropArrowIcons(&visible, l.width, card, DropPrefix+strconv.Itoa(d.To), direction, theme.Background, false, m.Icons)
 	for _, target := range visible.Targets {
 		target.Y += start
 		out.Targets = append(out.Targets, target)

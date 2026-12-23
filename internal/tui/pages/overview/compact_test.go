@@ -12,8 +12,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func compactOverviewFixture() View {
@@ -92,7 +92,7 @@ func TestCompactOverviewFirstScreen(t *testing.T) {
 func TestCompactCoreKeepsRatesAndControlsInPlaceAsHoursGrow(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := compactOverviewFixture()
-		o.Locale, o.Shape, o.ViewportHeight = i18n.New(lang), components.ShapeCapsule, 20
+		o.Locale, o.Shape, o.ViewportHeight = i18n.New(lang), widget.ShapeCapsule, 20
 		o.Snapshot.Service.PID, o.Runtime.Service.PID = 42, 42
 		o.Snapshot.Service.StartedAt = o.Now.Add(-time.Hour)
 		before := o.Page(76) // 80 columns including page margins.

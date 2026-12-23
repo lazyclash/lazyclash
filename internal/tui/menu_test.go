@@ -5,10 +5,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-func menuMouse(m components.Menu, index int, button tea.MouseButton) tea.MouseClickMsg {
+func menuMouse(m widget.Menu, index int, button tea.MouseButton) tea.MouseClickMsg {
 	r := m.OptionRegion(index)
 	return tea.MouseClickMsg{X: r.X, Y: r.Y, Button: button}
 }

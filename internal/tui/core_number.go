@@ -3,17 +3,17 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type pendingNumberSave struct {
 	job           uint64
 	width, height int
-	settingspage.NumberChange
+	settings.NumberChange
 }
 
 func (m *Model) openCoreNumber(id string) tea.Cmd {
-	_, value, enabled := settingspage.NumberSetting(id, m.snapshot.CoreSettings)
+	_, value, enabled := settings.NumberSetting(id, m.snapshot.CoreSettings)
 	if !enabled || !m.snapshot.Installed || !m.snapshotReady || m.snapshotStale || !m.pageSelectionMenuAvailable("settings") {
 		return nil
 	}
@@ -57,13 +57,13 @@ func (m *Model) finishCoreNumber(v resultMsg) tea.Cmd {
 	if !v.actionSucceeded {
 		m.settings.Number.Retry = &save.NumberChange
 	}
-	if m.page != "settings" || m.settings.Tab != settingspage.Resources || m.focus != save.ID || m.inputLayer() != layerPage {
+	if m.page != "settings" || m.settings.Tab != settings.Resources || m.focus != save.ID || m.inputLayer() != layerPage {
 		return nil
 	}
 	if !v.actionSucceeded {
 		return m.openCoreNumber(save.ID)
 	}
-	_, _, enabled := settingspage.NumberSetting(save.ID, m.snapshot.CoreSettings)
+	_, _, enabled := settings.NumberSetting(save.ID, m.snapshot.CoreSettings)
 	if v.err != nil || !v.hasSnapshot || m.snapshotStale || !m.snapshot.Installed || !enabled {
 		return nil
 	}

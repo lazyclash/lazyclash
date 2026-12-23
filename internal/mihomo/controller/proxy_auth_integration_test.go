@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestMihomoProxyAuthIntegration(t *testing.T) {
@@ -31,9 +32,7 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 	var listeners []net.Listener
 	reserve := func() *net.TCPAddr {
 		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		listeners = append(listeners, ln)
 		t.Cleanup(func() { _ = ln.Close() })
 		return ln.Addr().(*net.TCPAddr)
@@ -46,14 +45,10 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 		ProxyUsers: []string{"test-one:first:password", "test-two:second-password"},
 	}
 	raw, err := mihomo.Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	home := t.TempDir()
 	config := filepath.Join(home, "config.yaml")
-	if err := os.WriteFile(config, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(config, raw, 0600))
 	for _, ln := range listeners {
 		_ = ln.Close()
 	}
@@ -99,13 +94,9 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 	readConfig := func() map[string]json.RawMessage {
 		t.Helper()
 		raw, err := client.request(ctx, http.MethodGet, "/configs", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var config map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &config); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, json.Unmarshal(raw, &config))
 		return config
 	}
 
@@ -114,9 +105,7 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 	patch := func(fields map[string][]string) {
 		t.Helper()
 		body, err := json.Marshal(fields)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if _, err := client.request(ctx, http.MethodPatch, "/configs", body); err != nil {
 			t.Fatal(err)
 		}
@@ -156,12 +145,8 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 	// Reload with a new instance account while the subscription supplies a different account.
 	opts.ProxyUsers = []string{"local:reviewed"}
 	raw, err = mihomo.Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(config, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.WriteFile(config, raw, 0600))
 	if _, err := client.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}

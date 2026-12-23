@@ -12,8 +12,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/store"
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestGeoSwitchPublishesValidatedBytesAndRollsBackFailedRestart(t *testing.T) {
@@ -23,12 +24,9 @@ func TestGeoSwitchPublishesValidatedBytesAndRollsBackFailedRestart(t *testing.T)
 			name = "rollback"
 		}
 		t.Run(name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, config, runtime := a.paths()
 			oldCfg := read(t, config)
 			newCfg := append([]byte("# new GEO source\n"), oldCfg...)
@@ -74,9 +72,7 @@ func TestGeoSwitchPublishesValidatedBytesAndRollsBackFailedRestart(t *testing.T)
 				t.Fatal("original running intent was lost")
 			}
 			actual, target, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if failRestart {
 				if target != old || !maps.Equal(actual.GeoSources, m.GeoSources) ||
 					string(read(t, filepath.Join(runtime, "Country.mmdb"))) != "old country" ||
@@ -99,43 +95,29 @@ func TestGeoSwitchPublishesValidatedBytesAndRollsBackFailedRestart(t *testing.T)
 func TestGeoRecoveryFromPartialPublicationWhileStopped(t *testing.T) {
 	a, svc := installedApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, cfgPath, runtime := a.paths()
 	base := filepath.Dir(runtime)
 	previous := read(t, cfgPath)
 	next, err := a.writeGeneration(base, m, append([]byte("# next\n"), previous...))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	oldHash, err := a.generationGuard(old)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	newHash, err := a.generationGuard(next)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	undoBytes := []byte("verified original")
 	p := pending{Old: old, New: next, OldGuard: oldHash, NewGuard: newHash, Geo: &geoTransition{
 		Kinds: map[string]bool{"mmdb": true, "geosite": true}, Before: map[string]string{"Country.mmdb": digest(undoBytes)}, Ready: true,
 	}}
 	undo := a.geoUndoDirectory(p)
-	if err := os.Mkdir(undo, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(undo, 0700))
 	write(t, filepath.Join(undo, "Country.mmdb"), undoBytes)
 	raw, _ := json.Marshal(p)
 	write(t, filepath.Join(a.Home, "apply-pending.json"), raw)
-	if err := store.Switch(filepath.Join(base, "current"), geoBarrier(old), old); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Switch(filepath.Join(base, "current"), geoBarrier(old), old))
 	write(t, filepath.Join(runtime, "geoip.metadb"), []byte("new file"))
 	write(t, filepath.Join(runtime, "geosite.dat"), []byte("new file"))
-	if err := a.recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.recover(t.Context()))
 	if svc.active || string(read(t, cfgPath)) != string(previous) ||
 		string(read(t, filepath.Join(runtime, "Country.mmdb"))) != string(undoBytes) {
 		t.Fatal("interrupted switch did not restore original data and stopped state")
@@ -154,9 +136,7 @@ func TestGeoCopyRejectsChangedAndLinkedDatabase(t *testing.T) {
 	if err := copyGeoForSwitch(t.Context(), src, stage, dst, "GeoSite.dat", hash, -1, -1); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Fatalf("changed candidate accepted: %v", err)
 	}
-	if err := os.Link(file, filepath.Join(src, "another")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Link(file, filepath.Join(src, "another")))
 	if err := copyGeoForSwitch(t.Context(), src, stage, dst, "GeoSite.dat", digest([]byte("new")), -1, -1); err == nil {
 		t.Fatal("should not open multiply linked files as root")
 	}
@@ -166,9 +146,7 @@ func TestGeoCopyRejectsChangedAndLinkedDatabase(t *testing.T) {
 func TestGeoTakeoverKeepsOnlyAssetsWithUnknownProvenance(t *testing.T) {
 	a, svc := installedApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, cfgPath, runtime := a.paths()
 	cfg := read(t, cfgPath)
 	sources := maps.Clone(m.GeoSources)
@@ -182,13 +160,9 @@ func TestGeoTakeoverKeepsOnlyAssetsWithUnknownProvenance(t *testing.T) {
 		"geosite.dat": digest([]byte("manual site")), "GeoIP.dat": digest([]byte("managed IP")),
 	}, After: map[string]string{}}
 	status, _ := svc.Inspect(t.Context())
-	if err := a.publishPreparedGeo(t.Context(), old, m, cfg, status, c); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.publishPreparedGeo(t.Context(), old, m, cfg, status, c))
 	_, target, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	archive := filepath.Join(a.Home, "geodata-backup-"+filepath.Base(target))
 	if data := string(read(t, filepath.Join(archive, "geosite.dat"))); data != "manual site" {
 		t.Fatal("untracked file not retained")
@@ -205,24 +179,19 @@ func TestGeoBackupSurvivesStopDuringCoreUpdate(t *testing.T) {
 			name = "next-invocation"
 		}
 		t.Run(name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, cfgPath, live := a.paths()
 			cfg := read(t, cfgPath)
-			site, ip, country := testfixture.GeoSite(), testfixture.GeoIP(), testfixture.CountryMMDB()
+			site, ip, country := geotest.GeoSite(), geotest.GeoIP(), geotest.CountryMMDB()
 			updatedIP := bytes.ReplaceAll(ip, []byte("CN"), []byte("US"))
 			original := map[string][]byte{"GeoSite.dat": site, "GeoIP.dat": ip, "Country.mmdb": country}
 			for name, data := range original {
 				write(t, filepath.Join(live, name), data)
 			}
 			before, err := hashGeoFiles(t.Context(), live)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			c := &geoCandidate{Data: t.TempDir(), Before: before, After: maps.Clone(before), Sources: maps.Clone(m.GeoSources)}
 			c.Sources["geosite"] = digest([]byte("other source"))
 			status, _ := svc.Inspect(t.Context())
@@ -231,9 +200,7 @@ func TestGeoBackupSurvivesStopDuringCoreUpdate(t *testing.T) {
 				if action == "stop" && stops == 0 {
 					stops++
 					var journal pending
-					if err := json.Unmarshal(read(t, filepath.Join(a.Home, "apply-pending.json")), &journal); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, json.Unmarshal(read(t, filepath.Join(a.Home, "apply-pending.json")), &journal))
 					if !journal.Geo.BackupReady || journal.Geo.Ready {
 						t.Fatal("stop before durable undo or after candidate writes")
 					}
@@ -264,9 +231,7 @@ func TestGeoBackupSurvivesStopDuringCoreUpdate(t *testing.T) {
 					t.Fatal("unexpectedly published against changed files")
 				}
 			}()
-			if err := a.recover(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.recover(t.Context()))
 			for name, want := range map[string][]byte{"GeoSite.dat": site, "GeoIP.dat": updatedIP, "Country.mmdb": country} {
 				if !bytes.Equal(read(t, filepath.Join(live, name)), want) {
 					t.Fatalf("wrong recovered bytes for %s", name)

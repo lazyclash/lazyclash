@@ -78,12 +78,9 @@ func TestProfileSettingsSaveTogetherAndRetainFailedEdits(t *testing.T) {
 	}
 	m.profileDialogs.fields.source.SetValue(original.Address)
 	m, _ = update(m, special(tea.KeyTab))
-	if m.focus != "profile-create.user-agent" {
-		t.Fatalf("remote settings skipped User-Agent, focus = %s", m.focus)
-	}
+	assertFocus(t, m, "profile-create.user-agent")
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "Updated/2.0"})
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, paste("Updated/2.0"), special(tea.KeyTab))
 	if m.focus != profileProxyUpdatesID {
 		t.Fatal("remote settings skipped the proxy update switch")
 	}

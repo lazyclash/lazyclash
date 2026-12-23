@@ -21,20 +21,18 @@ func TestSceneFitsCells(t *testing.T) {
 	for _, size := range sizes {
 		for _, light := range []bool{false, true} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
-				for _, phase := range []Phase{Idle, Download, Interrupted, Awake, About} {
-					o := Options{Width: size[0], Height: size[1], Light: light, Indexed: profile == colorprofile.ANSI256, Phase: phase}
-					rows := Render(o)
-					if len(rows) != o.Height {
-						t.Fatalf("%+v has %d rows", o, len(rows))
-					}
-					content := theme.Adapt(strings.Join(rows, "\n"), profile, light)
-					if !strings.Contains(content, "▀") || strings.Contains(ansi.Strip(content), "?") != (phase == Interrupted) {
-						t.Fatalf("missing artwork or incorrect interruption marker for %+v", o)
-					}
-					for i, row := range strings.Split(content, "\n") {
-						if w := ansi.StringWidth(row); w != o.Width {
-							t.Fatalf("%+v row %d width %d", o, i, w)
-						}
+				o := Options{Width: size[0], Height: size[1], Light: light, Indexed: profile == colorprofile.ANSI256}
+				rows := Render(o)
+				if len(rows) != o.Height {
+					t.Fatalf("%+v has %d rows", o, len(rows))
+				}
+				content := theme.Adapt(strings.Join(rows, "\n"), profile, light)
+				if !strings.Contains(content, "▀") {
+					t.Fatalf("missing artwork for %+v", o)
+				}
+				for i, row := range strings.Split(content, "\n") {
+					if w := ansi.StringWidth(row); w != o.Width {
+						t.Fatalf("%+v row %d width %d", o, i, w)
 					}
 				}
 			}
@@ -45,25 +43,19 @@ func TestSceneFitsCells(t *testing.T) {
 func TestRegions(t *testing.T) {
 	for w := 40; w <= 360; w++ {
 		for h := 5; h <= 80; h++ {
-			for _, phase := range []Phase{Idle, Download, About} {
-				o := Options{Width: w, Height: h, Phase: phase}
-				cat, sky := Regions(o)
-				chart, _ := Chart(o)
-				if layout.Overlap(cat, sky) || layout.Overlap(cat, chart) || layout.Overlap(sky, chart) {
-					t.Fatalf("overlap for %+v", o)
+			o := Options{Width: w, Height: h}
+			cat, sky := Regions(o)
+			if layout.Overlap(cat, sky) {
+				t.Fatalf("overlap for %+v", o)
+			}
+			for _, r := range []layout.Region{cat, sky} {
+				if visible, ok := layout.Clip(r, 0, 0, w, h); !ok || visible != r {
+					t.Fatalf("off-screen target for %+v: %+v", o, r)
 				}
-				for _, r := range []layout.Region{cat, sky} {
-					if visible, ok := layout.Clip(r, 0, 0, w, h); !ok || visible != r {
-						t.Fatalf("off-screen target for %+v: %+v", o, r)
-					}
-				}
-				if (chart.W > 0) != (phase == Download) {
-					t.Fatalf("unexpected chart for %+v", o)
-				}
-				z := o.geometry().zoom
-				if cat.W > 40*z || cat.W < 14*z || cat.W%(2*z) != 0 {
-					t.Fatalf("cat is outside stencil size for %+v", o)
-				}
+			}
+			z := o.geometry().zoom
+			if cat.W > 40*z || cat.W < 14*z || cat.W%(2*z) != 0 {
+				t.Fatalf("cat is outside stencil size for %+v", o)
 			}
 		}
 	}
@@ -80,21 +72,19 @@ func TestLargeSpritesRepeatEverySourcePixelOnBothAxes(t *testing.T) {
 		{"cat", 96, Options.cat},
 		{"wordmark", 95, Options.wordmark},
 	} {
-		for _, phase := range []Phase{Idle, Verify, Geo, Awake} {
-			o := Options{Width: part.width, Height: 18, Phase: phase, Frame: 4}
-			source := canvas(o.Width, 2*o.Height)
-			part.draw(o, source, o.geometry(), o.palette())
-			for _, scale := range []int{2, 3, 4} {
-				big := o
-				big.Width *= scale
-				big.Height *= scale
-				dst := canvas(big.Width, 2*big.Height)
-				part.draw(big, dst, big.geometry(), big.palette())
-				for y, row := range dst {
-					for x, got := range row {
-						if want := source[y/scale][x/scale]; got != want {
-							t.Fatalf("%s at %dx (%+v): pixel %d,%d = %q, want %q", part.name, scale, big, x, y, got, want)
-						}
+		o := Options{Width: part.width, Height: 18, Frame: 4}
+		source := canvas(o.Width, 2*o.Height)
+		part.draw(o, source, o.geometry(), o.palette())
+		for _, scale := range []int{2, 3, 4} {
+			big := o
+			big.Width *= scale
+			big.Height *= scale
+			dst := canvas(big.Width, 2*big.Height)
+			part.draw(big, dst, big.geometry(), big.palette())
+			for y, row := range dst {
+				for x, got := range row {
+					if want := source[y/scale][x/scale]; got != want {
+						t.Fatalf("%s at %dx (%+v): pixel %d,%d = %q, want %q", part.name, scale, big, x, y, got, want)
 					}
 				}
 			}
@@ -111,7 +101,7 @@ func TestWordmarkClearsTheEarsAndSkyControl(t *testing.T) {
 	} {
 		for _, frame := range []int{0, 4, 8, 15, 18, 20} {
 			// At frames 18 and 20, both the left ear and the Zs move.
-			o := Options{Width: size[0], Height: size[1], Light: true, Phase: Verify, Frame: frame}
+			o := Options{Width: size[0], Height: size[1], Light: true, Frame: frame}
 			g, c := o.geometry(), o.palette()
 			logo := canvas(o.Width, 2*o.Height)
 			objects := canvas(o.Width, 2*o.Height)
@@ -129,58 +119,8 @@ func TestWordmarkClearsTheEarsAndSkyControl(t *testing.T) {
 	}
 }
 
-func TestChartIsUnobstructed(t *testing.T) {
-	for _, size := range sizes {
-		for transition := 0; transition <= 9; transition++ {
-			o := Options{Width: size[0], Height: size[1], Phase: Download, Light: true, Transition: transition, Frame: 15}
-			g, c := o.geometry(), o.palette()
-			p := canvas(o.Width, o.Height*2)
-			o.sky(p, g, c)
-			o.wordmark(p, g, c)
-			o.cat(p, g, c)
-			rect, bg := Chart(o)
-			if len(bg) != rect.H || rect.W < 1 || rect.H < 1 {
-				t.Fatalf("invalid chart or backgrounds %+v", o)
-			}
-			for y, color := range bg {
-				for x := rect.X; x < rect.X+rect.W; x++ {
-					row := 2 * (rect.Y + y)
-					if p[row][x] != color || p[row+1][x] != color {
-						t.Fatalf("%+v decoration covers chart at (%d,%d)", o, x, row/2)
-					}
-				}
-			}
-		}
-	}
-}
-
-func TestCatOnlyOpensEyesOnFirstStart(t *testing.T) {
-	for _, size := range sizes {
-		for _, phase := range []Phase{Idle, Download, Verify, Geo, Interrupted, Installed, Awake, About} {
-			for _, pet := range []int{0, 4} {
-				o := Options{Width: size[0], Height: size[1], Phase: phase, Pet: pet, Frame: 4}
-				g := o.geometry()
-				p := canvas(o.Width, o.Height*2)
-				o.cat(p, g, o.palette())
-				// Open eyes have vertical highlights, closed eyelids are two shallow arcs.
-				open := 0
-				for y := g.y; y < g.y+g.size/2-g.zoom; y += g.zoom {
-					for x := g.x; x < g.x+g.size; x += g.zoom {
-						if p[y][x] == eye && p[y+g.zoom][x] == eye {
-							open++
-						}
-					}
-				}
-				if (open >= 2) != (phase == Awake) {
-					t.Fatalf("unexpected open eye highlights %d for %+v", open, o)
-				}
-			}
-		}
-	}
-}
-
 func TestStarsPulseIndependentlyAndFadeAtDawn(t *testing.T) {
-	o := Options{Width: 80, Height: 16, Phase: About}
+	o := Options{Width: 80, Height: 16}
 	// These two stars in the compact sky used to blink in discrete steps.
 	var a, b []int
 	for o.Frame = 0; o.Frame < 64; o.Frame++ {
@@ -212,7 +152,7 @@ func TestStarsPulseIndependentlyAndFadeAtDawn(t *testing.T) {
 }
 
 func TestOrbEasesSymmetricallyBehindTheRidge(t *testing.T) {
-	o := Options{Width: 120, Height: 21, Phase: About}
+	o := Options{Width: 120, Height: 21}
 	g := o.geometry()
 	prev, speed := g.sunY, 0
 	for step := 1; step <= 5; step++ {
@@ -252,7 +192,7 @@ func TestAboutCabinFitsBesideTheCat(t *testing.T) {
 		{60, 15, false}, {80, 17, false}, {95, 18, false}, {96, 18, true},
 		{120, 21, true}, {160, 31, true}, {239, 43, true},
 	} {
-		o := Options{Width: tc.width, Height: tc.height, Phase: About}
+		o := Options{Width: tc.width, Height: tc.height}
 		g := o.geometry()
 		for _, window := range []string{"#ffcd78", "#457d94"} {
 			p := canvas(o.Width, 2*o.Height)
@@ -274,7 +214,7 @@ func TestAboutCabinFitsBesideTheCat(t *testing.T) {
 
 func TestSleepingFaceAndPetHeart(t *testing.T) {
 	for _, size := range [][2]int{{56, 14}, {60, 15}, {64, 13}, {80, 13}, {64, 14}, {80, 18}, {96, 18}, {120, 26}, {128, 28}, {160, 39}, {196, 48}} {
-		o := Options{Width: size[0], Height: size[1], Phase: About}
+		o := Options{Width: size[0], Height: size[1]}
 		g, c := o.geometry(), o.palette()
 		for _, frame := range []int{0, 14, 36, 57} {
 			o.Frame = frame
@@ -284,7 +224,7 @@ func TestSleepingFaceAndPetHeart(t *testing.T) {
 			o.cat(art, g, c)
 			base := canvas(o.Width, o.Height*2)
 			resting := o
-			resting.Phase, resting.Frame = Idle, 0
+			resting.Frame = 0
 			resting.cat(base, g, c)
 			for y, row := range base {
 				for x, v := range row {
@@ -294,28 +234,24 @@ func TestSleepingFaceAndPetHeart(t *testing.T) {
 				}
 			}
 		}
-		for _, phase := range []Phase{Idle, About} {
-			o.Phase = phase
-			g := o.geometry()
-			if !g.stack {
-				continue
-			}
-			for o.Pet = 1; o.Pet <= 8; o.Pet++ {
-				art := canvas(o.Width, o.Height*2)
-				o.sky(art, g, c)
-				o.wordmark(art, g, c)
-				o.cat(art, g, c)
-				hearts := 0
-				for _, row := range art {
-					for _, v := range row {
-						if v == heartColor {
-							hearts++
-						}
+		if !g.stack {
+			continue
+		}
+		for o.Pet = 1; o.Pet <= 8; o.Pet++ {
+			art := canvas(o.Width, o.Height*2)
+			o.sky(art, g, c)
+			o.wordmark(art, g, c)
+			o.cat(art, g, c)
+			hearts := 0
+			for _, row := range art {
+				for _, v := range row {
+					if v == heartColor {
+						hearts++
 					}
 				}
-				if hearts != 11*g.zoom*g.zoom {
-					t.Fatalf("clipped pet heart at %+v (%d pixels)", o, hearts)
-				}
+			}
+			if hearts != 11*g.zoom*g.zoom {
+				t.Fatalf("clipped pet heart at %+v (%d pixels)", o, hearts)
 			}
 		}
 	}
@@ -331,26 +267,10 @@ func TestCatMotion(t *testing.T) {
 		return slices.Concat(p...)
 	}
 	idle := draw()
-	o.Phase = Geo
-	geo := draw()
-	if slices.Equal(idle, geo) {
-		t.Fatal("cat should change sleeping position when loading Geo data")
-	}
-	// The tail can curl, but the sleeping face must stay above the paws.
-	g := o.geometry()
-	for y := range o.Height * 2 {
-		start := y * o.Width
-		end := start + g.x + g.size*3/4 - 1 // Allow one pixel for the tail outline.
-		if !slices.Equal(idle[start:end], geo[start:end]) {
-			t.Fatalf("GeoData moved the cat outside the tail at row %d", y)
-		}
-	}
-	for phase, frame := range map[Phase]int{Idle: 12, Download: 16, Verify: 2, Installed: 4, Awake: 5, Interrupted: 24} {
-		o.Phase, o.Frame = phase, 0
-		first := draw()
+	for _, frame := range []int{12, 16, 36} {
 		o.Frame = frame
-		if slices.Equal(first, draw()) != (phase == Interrupted) {
-			t.Fatalf("unexpected motion for %+v", o)
+		if slices.Equal(idle, draw()) {
+			t.Fatalf("expected motion at frame %d", frame)
 		}
 	}
 }

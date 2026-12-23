@@ -12,7 +12,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -61,7 +61,7 @@ func (c Client) open(ctx context.Context, method, path string, body []byte) (io.
 func (c Client) openHTTP(ctx context.Context, client *http.Client, method, url string, body []byte) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
-		return nil, diagnostic.New("diagnostic.api.request", "cannot construct local controller request")
+		return nil, diag.New("diagnostic.api.request", "cannot construct local controller request")
 	}
 	c.authorize(req.Header)
 	if body != nil {
@@ -74,9 +74,9 @@ func (c Client) openHTTP(ctx context.Context, client *http.Client, method, url s
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		_ = resp.Body.Close()
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			return nil, &apiHTTPError{status: resp.StatusCode, err: diagnostic.New("diagnostic.api.httpCredentials", "Mihomo API returned HTTP %d; verify the managed listener and credentials", resp.StatusCode)}
+			return nil, &apiHTTPError{status: resp.StatusCode, err: diag.New("diagnostic.api.httpCredentials", "Mihomo API returned HTTP %d; verify the managed listener and credentials", resp.StatusCode)}
 		}
-		return nil, &apiHTTPError{status: resp.StatusCode, err: diagnostic.New("diagnostic.api.http", "Mihomo API returned HTTP %d", resp.StatusCode)}
+		return nil, &apiHTTPError{status: resp.StatusCode, err: diag.New("diagnostic.api.http", "Mihomo API returned HTTP %d", resp.StatusCode)}
 	}
 	return resp.Body, nil
 }
@@ -122,10 +122,10 @@ func (c Client) request(ctx context.Context, method, path string, body []byte) (
 		if timeout := c.proxyDelayTimeout(err); timeout != nil {
 			return nil, timeout
 		}
-		return nil, diagnostic.New("diagnostic.api.readResponse", "cannot read Mihomo API response")
+		return nil, diag.New("diagnostic.api.readResponse", "cannot read Mihomo API response")
 	}
 	if len(data) > maxResponseSize {
-		return nil, diagnostic.New("diagnostic.api.responseSize", "Mihomo API response exceeds 8 MiB")
+		return nil, diag.New("diagnostic.api.responseSize", "Mihomo API response exceeds 8 MiB")
 	}
 	return data, nil
 }
@@ -144,7 +144,7 @@ func (c Client) Version(ctx context.Context) (string, error) {
 		Version string `json:"version"`
 	}
 	if json.Unmarshal(raw, &v) != nil || v.Version == "" {
-		return "", diagnostic.New("diagnostic.api.version", "local listener did not return a Mihomo version")
+		return "", diag.New("diagnostic.api.version", "local listener did not return a Mihomo version")
 	}
 	return v.Version, nil
 }
@@ -155,14 +155,6 @@ func (c Client) Groups(ctx context.Context) ([]Group, error) {
 		return nil, err
 	}
 	return ProxyGroups(proxies), nil
-}
-
-func (c Client) Select(ctx context.Context, group, node string) error {
-	prepared, err := c.PrepareSelection(ctx, group, node)
-	if err != nil {
-		return err
-	}
-	return prepared.Apply(ctx)
 }
 
 // Selectable reports whether the controller accepts manual member changes.
@@ -196,7 +188,7 @@ func (c Client) PrepareSelection(ctx context.Context, group, node string) (Prepa
 			continue
 		}
 		if !g.Selectable() {
-			return PreparedSelection{}, diagnostic.New("diagnostic.api.automaticGroup", "this group is selected automatically by Mihomo")
+			return PreparedSelection{}, diag.New("diagnostic.api.automaticGroup", "this group is selected automatically by Mihomo")
 		}
 		if count := g.MemberCount(node); count > 0 {
 			return PreparedSelection{
@@ -205,7 +197,7 @@ func (c Client) PrepareSelection(ctx context.Context, group, node string) (Prepa
 			}, nil
 		}
 	}
-	return PreparedSelection{}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+	return PreparedSelection{}, diag.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 }
 
 func (c Client) selectAndConfirm(ctx context.Context, group, node string) error {
@@ -218,18 +210,18 @@ func (c Client) selectAndConfirm(ctx context.Context, group, node string) error 
 		if RequestRejected(err) {
 			return err
 		}
-		return diagnostic.New("diagnostic.api.selectUncertain", "The selection may have taken effect. Check the proxy list. %w", err)
+		return diag.New("diagnostic.api.selectUncertain", "The selection may have taken effect. Check the proxy list. %w", err)
 	}
 	groups, err := c.Groups(ctx)
 	if err != nil {
-		return diagnostic.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", err)
+		return diag.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", err)
 	}
 	for _, g := range groups {
 		if g.Name == group && g.Now == node {
 			return nil
 		}
 	}
-	return diagnostic.New("diagnostic.api.selectUnapplied", "Mihomo did not apply the requested node selection")
+	return diag.New("diagnostic.api.selectUnapplied", "Mihomo did not apply the requested node selection")
 }
 
 type Configuration struct {
@@ -276,12 +268,12 @@ func (c Client) ConfirmProxyPorts(ctx context.Context, changes map[string]int) e
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+		return diag.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 	}
 	for key, want := range changes {
 		var got *int
 		if json.Unmarshal(fields[key], &got) != nil || got == nil || *got != want {
-			return diagnostic.New("diagnostic.settings.portUnconfirmed", "Mihomo did not confirm %s = %d", key, want)
+			return diag.New("diagnostic.settings.portUnconfirmed", "Mihomo did not confirm %s = %d", key, want)
 		}
 	}
 	return nil
@@ -307,11 +299,11 @@ func (c Client) Configuration(ctx context.Context) (Configuration, error) {
 		} `json:"tun"`
 	}
 	if json.Unmarshal(raw, &cfg) != nil || !mihomo.ValidMode(cfg.Mode) || cfg.TUN == nil || cfg.TUN.Enable == nil {
-		return Configuration{}, diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+		return Configuration{}, diag.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 	}
 	for _, port := range []*int{cfg.MixedPort, cfg.HTTPPort} {
 		if port != nil && (*port < 0 || *port > 65535) {
-			return Configuration{}, diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+			return Configuration{}, diag.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 		}
 	}
 	return Configuration{
@@ -336,14 +328,7 @@ func (c Client) applyConfigRequest(ctx context.Context, method, path string, pay
 	// away. Wait for an answer even if the TUI cancels, then let the transaction
 	// observe cancellation. A lost answer needs a process fence on rollback.
 	const limit = 30 * time.Second
-	cl := http.Client{}
-	if c.HTTP != nil {
-		cl = *c.HTTP
-	}
-	if cl.Timeout <= 0 {
-		cl.Timeout = limit
-	}
-	c.HTTP = &cl
+	c = c.withDefaultTimeout(limit)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
 	response, err := c.open(ctx, method, path, payload)
@@ -356,7 +341,7 @@ func (c Client) applyConfigRequest(ctx context.Context, method, path string, pay
 
 func (c Client) SetMode(ctx context.Context, mode string) (bool, error) {
 	if !mihomo.ValidMode(mode) {
-		return true, diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
+		return true, diag.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
 	}
 	payload, _ := json.Marshal(map[string]string{"mode": mode})
 	if replied, err := c.applyConfigRequest(ctx, http.MethodPatch, "/configs", payload); err != nil {
@@ -364,10 +349,21 @@ func (c Client) SetMode(ctx context.Context, mode string) (bool, error) {
 	}
 	cfg, err := c.Configuration(ctx)
 	if err != nil {
-		return true, diagnostic.New("diagnostic.api.modeConfirm", "mode update was accepted but could not be confirmed: %w", err)
+		return true, diag.New("diagnostic.api.modeConfirm", "mode update was accepted but could not be confirmed: %w", err)
 	}
 	if cfg.Mode != mode {
-		return true, diagnostic.New("diagnostic.api.modeUnapplied", "Mihomo did not apply the requested mode")
+		return true, diag.New("diagnostic.api.modeUnapplied", "Mihomo did not apply the requested mode")
 	}
 	return true, nil
+}
+
+// Provider refreshes can outlast ordinary API reads. Preserve a shorter
+// caller deadline or HTTP timeout without mutating the shared client.
+func (c Client) updateProvider(ctx context.Context, path string) error {
+	const limit = 30 * time.Second
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	c = c.withDefaultTimeout(limit)
+	_, err := c.request(ctx, http.MethodPut, path, nil)
+	return err
 }

@@ -3,13 +3,13 @@ package tui
 import (
 	"slices"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) canOpenProviders(kind providers.Kind) bool {
@@ -20,15 +20,14 @@ func (m *Model) canOpenProviders(kind providers.Kind) bool {
 func (m *Model) providerFrame() *providers.Frame {
 	kind := m.providers.Kind()
 	visible := m.providersOpen && !m.listsStale() && m.page == string(kind) && !m.busy && !m.quitting && !m.sidebarOpen &&
-		!m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == "" && !m.notification.panel.open && m.ctx.Err() == nil
+		!m.network.Open && !m.wizard.Open && !m.downloads.Open && m.form == "" && !m.notification.Panel.Open && m.ctx.Err() == nil
 	return &providers.Frame{
 		Icons: m.icons(),
 		Model: &m.providers, Context: m.ctx, Access: providers.AccessFor(m.backend, kind), Locale: m.locale,
 		Source: providers.Source{
 			ListSource: corestatus.ListSourceOf(&m.snapshot), Profile: m.snapshot.Applied, Version: m.snapshot.RunningVersion,
 		},
-		PointerFocus: m.dialogPointer, Focus: m.focus, Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.buttonPlain(),
-		Spinner: m.providerSpinner.View(),
+		PointerFocus: m.dialogPointer, Focus: m.focus, Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.lowColor(),
 	}
 }
 
@@ -49,23 +48,11 @@ func (m *Model) closeProviders() {
 	m.providers.Close()
 	m.providersOpen = false
 	m.providerBatch = providerBatch{}
-	m.providerSpinnerActive = false
-	m.providerSpinnerPending = false
 	m.focus, m.hover = string(m.providers.Kind())+".providers", ""
 }
 
 func (m *Model) applyProviderFrame(frame *providers.Frame, cmd tea.Cmd) tea.Cmd {
 	m.focus, m.hover = frame.Focus, frame.Hover
-	if frame.HasActiveUpdates() {
-		if !m.providerSpinnerActive {
-			m.providerSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
-			m.providerSpinnerActive = true
-			m.providerSpinnerPending = true
-		}
-	} else {
-		m.providerSpinnerActive = false
-		m.providerSpinnerPending = false
-	}
 	if frame.CloseRequested {
 		m.closeProviders()
 	}
@@ -89,10 +76,10 @@ func (m *Model) updateProviders(msg tea.Msg) tea.Cmd {
 			n := &m.notification
 			key := "providers.unconfirmed." + string(result.Kind)
 			n.nextOperation++
-			n.publish(Notification{
+			n.Publish(notice.Item{
 				Operation: n.nextOperation, Key: key, Page: string(result.Kind),
 				Kind: "warning", Critical: true, Message: m.localizeError(frame.DetachedWarning),
-			}, n.itemIndex(0, key))
+			}, n.Index(0, key))
 		}
 		if !m.listsStale() && result.Source == frame.Source {
 			switch result.Kind {
@@ -135,15 +122,15 @@ func (m *Model) publishProviderSuccess(kind providers.Kind, name string) {
 	// One summary per collection kind. A later batch replaces an earlier one
 	// that is still on screen.
 	key := "provider-update:" + string(kind)
-	index := slices.IndexFunc(n.items, func(item Notification) bool { return item.Key == key })
-	n.publish(Notification{
+	index := slices.IndexFunc(n.Items, func(item notice.Item) bool { return item.Key == key })
+	n.Publish(notice.Item{
 		Operation: b.operation, Key: key, Page: string(kind),
 		Context: m.tr("providers.title." + string(kind)), Kind: "done",
-		Message: message, remaining: notificationSuccessDuration,
+		Message: message, Remaining: notice.SuccessDuration,
 	}, index)
 }
 
-func (m *Model) providerSurface() components.Surface {
+func (m *Model) providerSurface() widget.Surface {
 	w, h := m.width, m.modalHeight()
 	if m.canFloatDocument() {
 		w, h = min(96, w-12), min(34, h-4)

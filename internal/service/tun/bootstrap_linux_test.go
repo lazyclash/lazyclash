@@ -11,8 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func TestBootstrapCommandPinsCallerAndDoesNotExposeTheKey(t *testing.T) {
@@ -22,16 +23,12 @@ func TestBootstrapCommandPinsCallerAndDoesNotExposeTheKey(t *testing.T) {
 	t.Setenv("BASH_ENV", "/untrusted")
 	t.Setenv("CURL_CA_BUNDLE", "/untrusted")
 	cmd, err := c.bootstrapCommand(t.Context(), "/usr/bin/sudo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	image, err := os.ReadFile("/proc/self/exe")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if cmd.Dir != "/" || cmd.Path != "/usr/bin/sudo" || len(cmd.Args) != 13 ||
 		cmd.Args[1] != "--" || !filepath.IsAbs(cmd.Args[2]) || filepath.Base(cmd.Args[2]) != "sh" ||
-		!slices.Equal(cmd.Args[3:], []string{"-c", bootstrapScript, "lazyclash-tun-install", strconv.Itoa(os.Getpid()), hash(string(image)), buildinfo.Version, runtime.GOARCH, c.Service, c.Instance, hash(c.Key)}) {
+		!slices.Equal(cmd.Args[3:], []string{"-c", bootstrapScript, "lazyclash-tun-install", strconv.Itoa(os.Getpid()), hash(string(image)), version.Current, runtime.GOARCH, c.Service, c.Instance, hash(c.Key)}) {
 		t.Fatal("unexpected first-use sudo command")
 	}
 	if strings.Contains(strings.Join(cmd.Args, " "), c.Key) || strings.Contains(strings.Join(cmd.Env, " "), "/untrusted") {
@@ -41,12 +38,12 @@ func TestBootstrapCommandPinsCallerAndDoesNotExposeTheKey(t *testing.T) {
 
 func TestBootstrapReleaseTag(t *testing.T) {
 	for _, tag := range []string{"v0.1.0", "v1.2.3-rc.1", "v10.0.21-beta.1"} {
-		if !buildinfo.IsReleaseTag(tag) {
+		if !version.IsReleaseTag(tag) {
 			t.Errorf("rejected %q", tag)
 		}
 	}
 	for _, tag := range []string{"", "dev", "latest", "1.0.0", "v1.2.3/../v2.0.0", "v1.2.3?tag=a", "v1.2.3\n", "v1.2.03"} {
-		if buildinfo.IsReleaseTag(tag) {
+		if version.IsReleaseTag(tag) {
 			t.Errorf("accepted %q", tag)
 		}
 	}
@@ -78,9 +75,7 @@ func TestBootstrapVerificationAndCleanup(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, body string) {
 				t.Helper()
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0700))
 			}
 			write("client", image)
 			write("reply", tc.reply)
@@ -88,22 +83,16 @@ func TestBootstrapVerificationAndCleanup(t *testing.T) {
 set -eu
 test "$1" = -qfsSL
 while [ "$1" != --output ]; do shift; done
-test "$3" = https://github.com/nelvko/lazyclash/releases/download/v1.2.3/lazyclash_linux_arm64.sha256
+test "$3" = https://github.com/lazyclash/lazyclash/releases/download/v1.2.3/lazyclash_linux_arm64.sha256
 test -s reply
 cat reply > "$2"
 `)
-			if err := os.Mkdir(filepath.Join(dir, "libexec"), 0755); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Mkdir(filepath.Join(dir, "libexec"), 0755))
 			if tc.name == "unsafe directory" {
-				if err := os.Chmod(filepath.Join(dir, "libexec"), 0777); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Chmod(filepath.Join(dir, "libexec"), 0777))
 			}
 			if tc.name == "existing symlink" {
-				if err := os.Symlink("missing", filepath.Join(dir, "libexec/lazyclash-tun")); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Symlink("missing", filepath.Join(dir, "libexec/lazyclash-tun")))
 			}
 			script := strings.NewReplacer(
 				"cd /\n", "",
@@ -127,7 +116,7 @@ cat reply > "$2"
 			if err != nil {
 				want := map[int]string{65: "tunDigest", 69: "tunDownload", 73: "tunInstall"}[tc.code]
 				for installing, code := range map[bool]string{true: want, false: "tunDenied"} {
-					d, ok := AuthorizationError(err, installing).(*diagnostic.Error)
+					d, ok := AuthorizationError(err, installing).(*diag.Error)
 					if !ok || d.Code != "diagnostic.runtime."+code {
 						t.Fatalf("wrong result for install=%v status=%d: %v", installing, tc.code, d)
 					}

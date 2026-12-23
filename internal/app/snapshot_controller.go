@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -27,7 +27,7 @@ func (a *App) controllerRevisionLocked() ([]byte, error) {
 		return nil, nil
 	}
 	if err == nil && !controllerRevisionPattern.Match(raw) {
-		return nil, diagnostic.New("diagnostic.runtime.invalidRevision", "invalid controller revision file; preserving it for inspection")
+		return nil, diag.New("diagnostic.runtime.invalidRevision", "invalid controller revision file; preserving it for inspection")
 	}
 	return raw, err
 }
@@ -130,15 +130,15 @@ func (r *snapshotObservation) apply(a *App, out *Snapshot) {
 	if r.routingErr != nil {
 		// Active's boolean is not evidence of an inactive route when the query failed.
 		out.TUNActual = nil
-		out.TUNDiagnostic = diagnostic.New("diagnostic.snapshot.tunRouting", "Mihomo has opened TUN, but its routes could not be verified: %w", r.routingErr)
+		out.TUNDiagnostic = diag.New("diagnostic.snapshot.tunRouting", "Mihomo has opened TUN, but its routes could not be verified: %w", r.routingErr)
 	} else {
 		actual := cfg.TUN && r.routed
 		out.TUNActual = &actual
 		switch {
 		case cfg.TUN && !r.routed:
-			out.TUNDiagnostic = diagnostic.New("diagnostic.snapshot.tunMissing", "Mihomo has opened TUN but its routes are inactive.")
+			out.TUNDiagnostic = diag.New("diagnostic.snapshot.tunMissing", "Mihomo has opened TUN but its routes are inactive.")
 		case actual != out.TUN:
-			out.TUNDiagnostic = diagnostic.New("diagnostic.snapshot.tunMismatch", "Running TUN differs from the saved policy; restart the service")
+			out.TUNDiagnostic = diag.New("diagnostic.snapshot.tunMismatch", "Running TUN differs from the saved policy; restart the service")
 		}
 	}
 	if out.TUNDiagnostic != nil {

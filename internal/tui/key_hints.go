@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 )
 
@@ -76,10 +77,10 @@ func (m *Model) acceptKeyHintsSaved(msg keyHintsSavedMsg) tea.Cmd {
 	} else if m.ctx.Err() == nil && !m.quitting {
 		n := &m.notification
 		n.nextOperation++
-		n.publish(Notification{
+		n.Publish(notice.Item{
 			Operation: n.nextOperation, Key: key, Page: m.keyHints.originPage,
 			Kind: "warning", Message: m.tr("keyHints.saveFailed", m.localizeError(msg.err)),
-		}, n.itemIndex(0, key))
+		}, n.Index(0, key))
 	}
 	if m.quitting && !m.busy {
 		return tea.Quit

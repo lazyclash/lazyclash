@@ -347,14 +347,18 @@ print("TUI local installation and CLI same-version reuse passed")
 PY
 local_cli core enable
 [[ $(systemctl --user show "$local_name.service" --property=ActiveState --value) == inactive ]]
-if local_cli core uninstall 2>"$work/disable-first.txt"; then
-  printf 'Enabled core was unexpectedly removed\n' >&2
-  exit 1
-fi
-grep -Fq 'lazyclash core disable' "$work/disable-first.txt"
-local_cli core disable
-local_cli core uninstall
-[[ ! -d "$local_home/installation" ]]
+local_cli core start
+local_pid=$(systemctl --user show "$local_name.service" --property=MainPID --value)
+non_tty_exit=0
+local_cli core uninstall <<<y 2>"$work/uninstall-confirmation.err" || non_tty_exit=$?
+[[ $non_tty_exit == 2 && $local_pid != 0 ]]
+grep -Fq -- '--yes' "$work/uninstall-confirmation.err"
+[[ $(systemctl --user show "$local_name.service" --property=MainPID --value) == "$local_pid" ]]
+systemctl --user is-enabled --quiet "$local_name.service"
+local_cli core uninstall --yes
+for file in installation runtime-state.json stop-intent.json remove-pending.json; do
+  test ! -e "$local_home/$file"
+done
 local_owned=no
 [[ $(systemctl --user show "$local_name.service" --property=LoadState --value) == not-found ]]
 printf 'Local --bin installation passed and dedicated unit cleaned\n'

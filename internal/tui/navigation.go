@@ -8,10 +8,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func listTarget(id string) bool {
@@ -36,17 +38,17 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 	if m.sidebarOpen {
 		return []layout.Region{{ID: "nav." + m.page}}, nil
 	}
-	var list []layout.Region
-	o := m.dashboardOptions()
+	var list layout.Region
+	o := m.layoutOptions()
 	g := dashboardGeometry(o)
-	if g.sidebar {
+	if g.Sidebar {
 		controls = append(controls, layout.Region{ID: "nav." + m.page})
 	} else if !o.installOnly {
 		controls = append(controls, layout.Region{ID: "menu"})
 	}
 	first := len(controls)
 	for _, target := range m.targets {
-		if !target.TooltipOnly() && target.ID != "menu" && target.ID != "logo" && !strings.HasPrefix(target.ID, "nav.") && (target.Y < g.y || strings.HasPrefix(target.ID, "notification.")) {
+		if !target.TooltipOnly() && target.ID != "menu" && target.ID != "logo" && !strings.HasPrefix(target.ID, "nav.") && (target.Y < g.Y || strings.HasPrefix(target.ID, "notification.")) {
 			controls = append(controls, target)
 		}
 	}
@@ -59,8 +61,8 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 	}
 	var groupedCards []layout.Region
 	for _, target := range body {
-		target.X += g.x
-		target.Y += g.y
+		target.X += g.X
+		target.Y += g.Y
 		switch target.ID {
 		case "overview.card.dashboard.control.core", "overview.card.dashboard.profile.title", "overview.card.dashboard.overview.network":
 			groupedCards = append(groupedCards, target)
@@ -68,28 +70,23 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 		if profileActions && target.TitleRow != 0 {
 			controls = append(controls, target)
 		} else if listTarget(target.ID) || strings.HasPrefix(target.ID, "proxies.delay.") || strings.HasPrefix(target.ID, "overview.card.") || target.ID == "logs.list" {
-			list = append(list, target)
+			if list.ID == "" || list.ID != m.focus && target.ID == m.focus {
+				list = target
+			}
 		} else {
 			controls = append(controls, target)
 		}
 	}
 	// Pages made up of controls need a body stop only when none are available.
 	controlsOnly := m.page == "settings" ||
-		m.page == "overview" && m.inlineInstallVisible() && m.inlineInstallState().step != stepInstalling ||
+		m.page == "overview" && m.inlineInstallVisible() && m.inlineInstallState().Step != core.Installing ||
 		m.page == "profiles" && m.snapshotReady ||
 		m.page == "proxies" && m.proxyFrame().SearchVisible()
-	if len(body) == 0 || len(list) == 0 && !controlsOnly || m.focus == "content" {
-		list = append([]layout.Region{{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1}}, list...)
+	if len(body) == 0 || list.ID == "" && !controlsOnly || m.focus == "content" {
+		list = layout.Region{ID: "content", X: g.X, Y: g.Y, W: g.Width, H: 1}
 	}
-	if len(list) > 0 {
-		chosen := list[0]
-		for _, target := range list {
-			if target.ID == m.focus {
-				chosen = target
-				break
-			}
-		}
-		controls = append(controls, chosen)
+	if list.ID != "" {
+		controls = append(controls, list)
 	}
 	tabPosition := func(r layout.Region) (int, int) {
 		if r.TitleRow != 0 && (profileActions || strings.HasPrefix(r.ID, "proxies.")) {
@@ -97,8 +94,8 @@ func (m *Model) tabTargets() (controls, body []layout.Region) {
 		}
 		// Settings already provides card-by-card reading order, including
 		// the active tab and its pane. Keep it intact across both columns.
-		if m.page == "settings" && r.Y >= g.y && r.ID != "content" && !strings.HasPrefix(r.ID, "notification.") {
-			return g.y + 1, g.x
+		if m.page == "settings" && r.Y >= g.Y && r.ID != "content" && !strings.HasPrefix(r.ID, "notification.") {
+			return g.Y + 1, g.X
 		}
 		// Visit grouped overview controls in renderer order, before
 		// moving to the neighboring column.
@@ -149,7 +146,7 @@ func (m *Model) navigationKey(k tea.KeyPressMsg) bool {
 		m.enterContent()
 		return true
 	}
-	pages := navPages()
+	pages := prefs.StartPages()
 	index := 0
 	for i, page := range pages {
 		if page == m.page {
@@ -195,8 +192,8 @@ func (m *Model) revealBodyTarget(hit layout.Region) {
 		m.scroll = frame.Scroll
 		return
 	}
-	g := dashboardGeometry(m.dashboardOptions())
-	m.scroll = layout.RevealScroll(m.scroll, max(1, g.height), 0, hit)
+	g := m.viewport()
+	m.scroll = layout.RevealScroll(m.scroll, max(1, g.Height), 0, hit)
 }
 
 func (m *Model) contextHelp() string { return m.contextHints().String() }
@@ -209,7 +206,7 @@ func (m *Model) contextHints() shortcuts.Hints {
 		return m.connectionHints()
 	}
 	if layer == layerPage && m.inlineInstallFocused() {
-		return m.sceneHints(m.inlineInstallHint())
+		return shortcuts.Legend(m.inlineInstallHint())
 	}
 	if text := m.contextOverride(layer); text != "" {
 		return shortcuts.Legend(text)
@@ -254,13 +251,15 @@ func (m *Model) contextOverride(layer inputLayer) string {
 			return m.tr("navigation.hints.menuClose")
 		}
 		return m.tr("navigation.actionMenu")
-	case layerPorts:
-		return m.portsContextHelp()
+	case layerNetwork:
+		return m.networkEditor().Help(m.canConfigureTUN())
+	case layerMirrorGuide:
+		return m.tr("wizard.help")
 	case layerWizard:
 		switch {
 		case m.job == "save-network":
 			return m.tr("navigation.hints.quit")
-		case m.wizard.networkOpen:
+		case m.downloads.Open:
 			return m.tr("wizard.network.help")
 		case m.busy:
 			return m.tr("wizard.busy_help")
@@ -283,7 +282,7 @@ func (m *Model) contextOverride(layer inputLayer) string {
 	}
 	// Editors supply their own bindings before navigation and page actions.
 	if m.page == "profiles" && m.focus == "profiles.url" && !m.busy && !m.quitting ||
-		m.page == "connections" && m.connections.editing || m.page == "proxies" && m.proxies.Editing ||
+		m.page == "connections" && m.connections.Editing || m.page == "proxies" && m.proxies.Editing ||
 		m.page == "rules" && m.rules.Editing || m.page == "logs" && m.logs.Editing() {
 		return ""
 	}
@@ -312,8 +311,8 @@ func (m *Model) contextOverride(layer inputLayer) string {
 		return m.tr("profiles.import_cancel_keys")
 	}
 	if m.busy && !savingSettingsSwitch(m.page, m.notification.operation.Key) {
-		if m.page == "settings" && m.focus == settingspage.GeoID && m.notification.operation.Key == m.focus {
-			return m.tr("navigation.controls.activate", m.tr(settingspage.GeoAction(m.snapshot.Service.Active, true)))
+		if m.page == "settings" && m.focus == settings.GeoID && m.notification.operation.Key == m.focus {
+			return m.tr("navigation.controls.activate", m.tr(settings.GeoAction(m.snapshot.Service.Active, true)))
 		}
 		return m.tr("navigation.hints.busy")
 	}
@@ -377,7 +376,7 @@ func (m *Model) formHelp() string {
 		}
 		hint := m.tr("profiles.create_footer")
 		if m.profileDialogs.fields.field == profileCreateSource {
-			if _, ok := m.paths.selectedPath(); ok {
+			if _, ok := m.paths.SelectedPath(); ok {
 				hint = m.tr("profiles.create_path_keys")
 			} else if m.form == "profile-create" && strings.TrimSpace(m.profileDialogs.fields.source.Value()) != "" {
 				hint = m.tr("profiles.create_source_keys")
@@ -403,10 +402,10 @@ func (m *Model) formHelp() string {
 	case customizationForm:
 		return m.customizationHelp()
 	case "runtime-config":
-		if m.profileDialogs.runtimeConfig.input.Focused() {
+		if m.profileDialogs.runtimeConfig.Input.Focused() {
 			return m.tr("profiles.runtime_search_keys")
 		}
-		if m.profileDialogs.runtimeConfig.diff != nil {
+		if m.profileDialogs.runtimeConfig.Diff != nil {
 			return m.tr("customization.workspace.expanded_diff_keys")
 		}
 		return m.tr("profiles.runtime_keys")

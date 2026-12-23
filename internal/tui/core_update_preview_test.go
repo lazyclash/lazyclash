@@ -1,10 +1,10 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -20,10 +20,7 @@ import (
 // A real PTY can run this opt-in fixture through a test binary. It uses no
 // app storage, network, executable or system service, and writes only a report.
 func TestCoreUpdatePTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_CORE_UPDATE_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit PTY fixture report path required")
-	}
+	report := ptyReportPath(t, "CORE_UPDATE")
 	var checks, upgrades atomic.Int32
 	var resolves, prepares, reinstalls, replacements atomic.Int32
 	b := &fakeBackend{snapshot: app.Snapshot{
@@ -80,18 +77,10 @@ func TestCoreUpdatePTYFixture(t *testing.T) {
 		}
 		return app.InstallResult{InstalledVersion: p.Release.Version, Operation: p.Operation}, ctx.Err()
 	}
-	language := os.Getenv("LAZYCLASH_CORE_UPDATE_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(map[string]int32{
+	language := ptyLanguage("CORE_UPDATE")
+	testutil.NoError(t, Run(context.Background(), b, b, language))
+	writePTYReport(t, report, map[string]int32{
 		"checks": checks.Load(), "upgrades": upgrades.Load(),
 		"resolves": resolves.Load(), "prepares": prepares.Load(), "reinstalls": reinstalls.Load(), "replacements": replacements.Load(),
 	})
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
 }

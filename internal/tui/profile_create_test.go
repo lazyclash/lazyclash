@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"errors"
 	"os"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing.T) {
@@ -28,7 +31,7 @@ func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing
 		}
 	}
 	for _, want := range []int{profileCreateUserAgent, profileCreateSource, profileCreateDescription} {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.profileDialogs.fields.field != want {
 			t.Fatalf("Shift+Tab focus = %s, want %s", m.focus, profileCreateFieldID(want))
 		}
@@ -37,7 +40,7 @@ func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing
 	if m.profileCreateActive() != nil {
 		t.Fatal("Cancel still has an active editor")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "must not enter the name"})
+	m, _ = update(m, paste("must not enter the name"))
 	if m.profileDialogs.fields.name.Value() != "" {
 		t.Fatal("button focus forwarded pasted text into an unfocused input")
 	}
@@ -58,22 +61,19 @@ func TestProfileCreateKeepsUserAgentDraftWhenSourceChanges(t *testing.T) {
 		m, _ = update(m, special(tea.KeyTab))
 		const agent = "ExampleClient/1.0"
 		m, _ = update(m, tea.PasteMsg{Content: agent})
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		m, _ = update(m, tea.PasteMsg{Content: "/tmp/example.yaml"})
-		m, _ = update(m, special(tea.KeyTab))
+		m, _ = update(m, shiftTab(), paste("/tmp/example.yaml"), special(tea.KeyTab))
 		if m.profileDialogs.fields.field != profileCreateCancel || hasAction(m.targets, "profile-create.user-agent") {
 			t.Fatal("local file kept the User-Agent control")
 		}
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		want := ""
 		if submitRemote {
 			m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-			m, _ = update(m, tea.PasteMsg{Content: "https://example.invalid/config.yaml"})
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, paste("https://example.invalid/config.yaml"), special(tea.KeyTab))
 			if m.profileDialogs.fields.field != profileCreateUserAgent || m.profileDialogs.fields.userAgent.Value() != agent {
 				t.Fatal("returning to a remote URL lost the User-Agent draft")
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			want = agent
 		}
 		m, cmd := update(m, special(tea.KeyEnter))
@@ -95,7 +95,7 @@ func TestProfileCreateValidationFocusesSource(t *testing.T) {
 		if m.profileDialogs.fields.field != profileCreateSave {
 			t.Fatal("Enter on Description did not focus Create")
 		}
-		m, _ = click(m, findTarget(t, m, "profile-create.save"))
+		m, _ = clickTarget(t, m, "profile-create.save")
 		if m.failure == "" || m.busy || m.focus != "profile-create.source" || !m.profileDialogs.fields.source.Focused() ||
 			m.profileDialogs.fields.source.Value() != address || m.profileDialogs.fields.name.Value() != "My profile" {
 			t.Fatalf("validation for %q failed to restore the editable draft", address)
@@ -115,7 +115,7 @@ func TestProfileCreateSubmitsSourceAndMetadataTogether(t *testing.T) {
 	m.profileDialogs.fields.name.SetValue("Work")
 	m.profileDialogs.fields.description.SetValue("Test profile")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+	m, cmd := clickTarget(t, m, "profile-create.save")
 	m = finishProfileJob(t, m, cmd)
 	want := app.ProfileDraft{Address: "https://example.invalid/feed", UserAgent: "Fixture/1.0", Name: "Work", Description: "Test profile"}
 	if got != want {
@@ -137,7 +137,7 @@ func TestProfileCreateSubmitsOnlyOnceAndFreezesDraftUntilResult(t *testing.T) {
 	for _, key := range []tea.KeyPressMsg{special(tea.KeyEnter), special(tea.KeyTab), {Code: 'x', Text: "x"}} {
 		m, _ = update(m, key)
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "other input"})
+	m, _ = update(m, paste("other input"))
 	m.profileCreateMouse("profile-create.name")
 	if extra := m.profileCreateMouse("profile-create.save"); extra != nil {
 		t.Fatal("Save submitted a second job while creating")
@@ -187,10 +187,10 @@ func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 	if calls != 1 || m.form != "" || m.profileDialogs.fields.profileInputs != nil {
 		t.Fatal("committed creation remained ready to be submitted again")
 	}
-	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" ||
-		m.notification.items[0].Message != m.tr("feedback.refresh_failed", m.tr("feedback.profile_created", "Work")) ||
-		!strings.Contains(m.notification.items[0].Details, "state read unavailable") {
-		t.Fatalf("notification omitted the creation outcome or observation error: %+v", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Kind != "error" ||
+		m.notification.Items[0].Message != m.tr("feedback.refresh_failed", m.tr("feedback.profile_created", "Work")) ||
+		!strings.Contains(m.notification.Items[0].Details, "state read unavailable") {
+		t.Fatalf("notification omitted the creation outcome or observation error: %+v", m.notification.Items)
 	}
 	if !m.snapshotStale || len(profileview.IDs(m.snapshot.Profiles)) != 1 || profileview.IDs(m.snapshot.Profiles)[0] != "work" {
 		t.Fatalf("failed observation lost the committed card: %q, %q", m.message, m.failure)
@@ -200,9 +200,7 @@ func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "配置 with spaces.yaml")
-	if err := os.WriteFile(path, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(path, []byte("rules: ['MATCH,DIRECT']\n"), 0600))
 	var got app.ProfileDraft
 	calls := 0
 	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(_ context.Context, draft app.ProfileDraft) error {
@@ -214,7 +212,7 @@ func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	m.profileDialogs.fields.description.SetValue("local route")
 	m.profileDialogs.fields.source.SetValue(filepath.Join(dir, "配"))
 	m.profileCreateSetField(profileCreateSource)
-	request := m.paths.request(m.profileDialogs.fields.source.Value())
+	request := m.paths.Request(m.profileDialogs.fields.source.Value())
 	m, _ = update(m, request())
 	m, _ = update(m, special(tea.KeyTab))
 	if m.profileDialogs.fields.source.Value() != path || m.profileDialogs.fields.field != profileCreateSource || m.busy || calls != 0 {
@@ -222,8 +220,8 @@ func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	}
 	// A completed file is also an exact match in the next asynchronous listing.
 	// Tab must now reach the next field instead of repeating the same match.
-	matches := readPathMatches(m.profileDialogs.fields.source.Value())
-	matches.generation = m.paths.generation
+	matches := profiles.ReadPathMatches(m.profileDialogs.fields.source.Value())
+	matches.Generation = m.paths.Generation
 	m, _ = update(m, matches)
 	m, _ = update(m, special(tea.KeyTab))
 	if m.profileDialogs.fields.field != profileCreateCancel || m.busy || calls != 0 {
@@ -247,8 +245,8 @@ func TestProfileCreateResizeKeepsActionsAndErrorsVisible(t *testing.T) {
 		m.openProfileCreate()
 		m.profileCreateSetField(profileCreateSource)
 		m.failure = "Test failure"
-		m.paths.active = true
-		m.paths.matches = []pathMatch{{label: "candidate-a"}, {label: "candidate-b"}, {label: "candidate-c"}, {label: "candidate-d"}}
+		m.paths.Active = true
+		m.paths.Matches = []profiles.PathMatch{{Label: "candidate-a"}, {Label: "candidate-b"}, {Label: "candidate-c"}, {Label: "candidate-d"}}
 		m.layout()
 		view := m.View().Content
 		assertCanvas(t, view, size[0], size[1])

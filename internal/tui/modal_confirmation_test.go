@@ -22,13 +22,13 @@ func confirmationModel(t *testing.T, prefix string) Model {
 		return m
 	}
 	m := connectionsModel(t, &fakeBackend{})
-	m, _ = click(m, findTarget(t, m, "conn.close-all"))
+	m, _ = clickTarget(t, m, "conn.close-all")
 	return m
 }
 
 func checkConfirmationFocus(t *testing.T, m Model, prefix, action string) {
 	t.Helper()
-	open, focus := m.connections.confirming, m.focus
+	open, focus := m.connections.Confirming, m.focus
 	if prefix == "linger" {
 		open, focus = m.form == lingerForm, m.lingerFocus
 	}
@@ -84,14 +84,14 @@ func TestConfirmationResizeInvalidatesDestructiveFocus(t *testing.T) {
 			}
 			for _, k := range []tea.KeyPressMsg{special(tea.KeyEnter), key("y"), special(tea.KeySpace)} {
 				m, _ = update(m, k)
-				if m.busy || (!m.connections.confirming && m.form == "") {
+				if m.busy || (!m.connections.Confirming && m.form == "") {
 					t.Fatal("resize notice accepted a confirmation key")
 				}
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 			checkConfirmationFocus(t, m, prefix, "cancel")
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.busy || m.connections.confirming || m.form != "" {
+			if m.busy || m.connections.Confirming || m.form != "" {
 				t.Fatal("Enter after restoring the window should safely cancel")
 			}
 		})

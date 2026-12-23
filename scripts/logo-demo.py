@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture and verify the sidebar logo's wake-and-dream animation in a real PTY.
+"""Capture and verify the static sidebar logo and About shortcut in a real PTY.
 
 The demo opens Profiles in an isolated lazyclash home. It
 does not install a core, create a service, change network settings, or read a
@@ -23,21 +23,6 @@ import pty_driver as SMOKE
 WRAPPER = "import os, sys; os.environ['LC_ALL'] = 'C'; os.execv(sys.argv[1], sys.argv[1:])"
 LOGO = "lazyClash"
 SIDEBAR_WIDTH = 20
-# (phase, central two cells, character above the center, column offset).
-FRAMES = [
-    ("wake", "!!", "", 0),
-    ("pause", "..", "", 0),
-    ("doze", "z ", "", 0),
-    ("sleep", " Z", "", 0),
-    ("asleep", "💤", "", 0),
-    ("dream-small", "💤", "z", 0),
-    ("dream-rise", "💤", "Z", 1),
-    ("dream-away", "💤", "Z", 2),
-    ("dream-gap", "💤", "", 0),
-    ("dream-small-again", "💤", "z", 0),
-    ("dream-rise-again", "💤", "Z", 1),
-    ("dream-gone", "💤", "", 0),
-]
 
 
 def prepare_settings(config):
@@ -58,7 +43,7 @@ def wait_until(terminal, predicate, label, timeout=10):
 
 
 def locate_logo(terminal, height):
-    """The odd-width resting logo rounds right so yClash stays put during the animation."""
+    """The nine-cell logo rounds right in the sidebar."""
     y = 1 if height >= 24 else 0
     x = (SIDEBAR_WIDTH - len(LOGO) + 1) // 2
     if "".join(terminal.screen.cells[y][x:x + len(LOGO)]) != LOGO:
@@ -66,32 +51,15 @@ def locate_logo(terminal, height):
     return x, y
 
 
-def logo_state(terminal, origin):
+def open_and_close_about(terminal, origin):
     x, y = origin
-    row = terminal.screen.cells[y]
-    if "".join(row[x + 3:x + len(LOGO)]) != "yClash":
-        return None
-    if "".join(row[x:x + 3]) == "laz":
-        left, center = x, "z"
-    elif "".join(row[x - 1:x + 1]) == "la":
-        left, center = x - 1, "".join(row[x + 1:x + 3])
-    else:
-        return None  # A partial repaint must never pass an animation assertion.
-    if any(cell.strip() for cell in row[:left] + row[x + len(LOGO):SIDEBAR_WIDTH]):
-        raise AssertionError("extra content flanks the centered logo")
-    if not y:
-        return center, "", 0
-    top = terminal.screen.cells[y - 1]
-    marks = [(column - left - 2, cell) for column, cell in enumerate(top[:SIDEBAR_WIDTH]) if cell.strip()]
-    if not marks:
-        return center, "", 0
-    if len(marks) != 1:
-        return None
-    offset, mark = marks[0]
-    return center, mark, offset
+    terminal.send(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.wait("github.com/lazyclash/lazyclash")
+    terminal.send(b"q")
+    terminal.wait_absent("github.com/lazyclash/lazyclash")
 
 
-def capture(binary, output, size, frames=None):
+def capture(binary, output, size):
     columns, rows = size
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="lazyclash-logo-demo-") as temporary:
@@ -116,42 +84,12 @@ def capture(binary, output, size, frames=None):
 
             wait_until(terminal, ready, "startup or resize did not finish")
             origin = locate_logo(terminal, rows)
-            if logo_state(terminal, origin) != ("z", "", 0):
-                raise AssertionError("initial logo is already animated")
-            (output / "frame-00.txt").write_text(terminal.screen.text() + "\n")
-            manifest = [{"file": "frame-00.txt", "phase": "idle", "elapsed_ms": 0}]
-            x, y = origin
-            # Send directly so the first 120ms frame is captured immediately.
-            terminal.send(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
-            terminal.wait("github.com/nelvko/lazyclash")
-            terminal.send(b"q")
-            started = time.monotonic()
-            expected_frames = FRAMES if y else FRAMES[:5]
-            if frames is not None:
-                expected_frames = expected_frames[:frames]
-            for index, (phase, center, bubble, offset) in enumerate(expected_frames, 1):
-                expected = center, bubble, offset
-                wait_until(terminal, lambda: logo_state(terminal, origin) == expected,
-                           "animation missed phase " + phase, timeout=2)
-                filename = "frame-%02d.txt" % index
-                (output / filename).write_text(terminal.screen.text() + "\n")
-                manifest.append({"file": filename, "phase": phase,
-                                 "elapsed_ms": round((time.monotonic() - started) * 1000)})
-            if frames is None or frames >= len(FRAMES):
-                # The last visible change precedes the final idle timer. Drain
-                # the PTY through its end and ensure no bubble or suffix remains.
-                while time.monotonic() - started < 1.9:
-                    terminal.read(0.02)
-                if logo_state(terminal, origin) != ("z", "", 0):
-                    raise AssertionError("logo did not settle after its animation")
-                filename = "frame-%02d.txt" % len(manifest)
-                (output / filename).write_text(terminal.screen.text() + "\n")
-                manifest.append({"file": filename, "phase": "settled",
-                                 "elapsed_ms": round((time.monotonic() - started) * 1000)})
-            (output / "frames.json").write_text(json.dumps({"columns": columns, "rows": rows,
-                                                           "frames": manifest}, indent=2) + "\n")
+            (output / "sidebar.txt").write_text(terminal.screen.text() + "\n")
+            open_and_close_about(terminal, origin)
+            wait_until(terminal, ready, "About did not return to Profiles")
+            locate_logo(terminal, rows)
+            (output / "restored.txt").write_text(terminal.screen.text() + "\n")
             terminal.exit()
-            return len(manifest)
         finally:
             terminal.cleanup()
 
@@ -171,20 +109,16 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--size", type=size_arg, action="append", help="terminal size; repeat for a matrix (default: 160x45)")
-    parser.add_argument("--frames", type=int, help="capture only this many animation phases; omit for the full sequence")
-    parser.add_argument("--interval", type=float, help=argparse.SUPPRESS)  # Accepted for older demo commands; capture follows real frames.
     args = parser.parse_args()
     if not args.binary.is_file() or not os.access(args.binary, os.X_OK):
         parser.error("--binary must point to an executable")
-    if args.frames is not None and args.frames < 1:
-        parser.error("--frames must be positive")
     sizes = args.size or [(160, 45)]
     for size in sizes:
         output = args.output.resolve()
         if len(sizes) > 1:
             output /= "%dx%d" % size
-        count = capture(args.binary.resolve(), output, size, args.frames)
-        print("verified %dx%d; wrote %d frames to %s" % (*size, count, output))
+        capture(args.binary.resolve(), output, size)
+        print("verified %dx%d; wrote captures to %s" % (*size, output))
 
 
 if __name__ == "__main__":

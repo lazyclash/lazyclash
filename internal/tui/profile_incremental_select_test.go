@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalMemberFieldKeepsChevronAndSharesTheTypeFieldEdge(t *testing.T) {
@@ -15,11 +17,11 @@ func TestIncrementalMemberFieldKeepsChevronAndSharesTheTypeFieldEdge(t *testing.
 	m = openWorkspaceEditorFromCard(t, m, "groups")
 	// A value wider than the field must truncate before the chevron cell.
 	selection := []string{strings.Repeat("很长的节点名", 20)}
-	m.profileDialogs.customization.incremental.Members = slices.Clone(selection)
+	m.profileDialogs.customization.Editor.Members = slices.Clone(selection)
 	m.layout()
 	check := func(arrow string) {
 		t.Helper()
-		members, groupType := findTarget(t, m, incrementalMembers), findTarget(t, m, incrementalGroupType)
+		members, groupType := findTarget(t, m, overrides.MembersID), findTarget(t, m, overrides.GroupTypeID)
 		right := members.X + members.W
 		if right != groupType.X+groupType.W {
 			t.Fatalf("member and type fields end in different columns: %+v vs %+v", members, groupType)
@@ -28,14 +30,14 @@ func TestIncrementalMemberFieldKeepsChevronAndSharesTheTypeFieldEdge(t *testing.
 		if cell := ansi.Strip(ansi.Cut(row, right-2, right-1)); cell != arrow {
 			t.Fatalf("expected %s in the member field chevron slot, got %q", arrow, cell)
 		}
-		if !slices.Equal(m.profileDialogs.customization.incremental.Members, selection) {
+		if !slices.Equal(m.profileDialogs.customization.Editor.Members, selection) {
 			t.Fatal("opening or closing the picker edited its selections")
 		}
 	}
 	check("▾")
-	m, _ = click(m, findTarget(t, m, incrementalMembers))
+	m, _ = clickTarget(t, m, overrides.MembersID)
 	check("▴")
-	m, _ = click(m, findTarget(t, m, incrementalMemberDone))
+	m, _ = clickTarget(t, m, overrides.MemberDoneID)
 	check("▾")
 }
 
@@ -44,19 +46,18 @@ func TestIncrementalMemberHoverPreservesKeyboardSelectionAndChecks(t *testing.T)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 	m = openWorkspaceEditorFromCard(t, m, "groups")
 	m.profileDialogs.customization.Draft.View.GroupMemberNames = []string{"first", "second", "third"}
-	m, _ = click(m, findTarget(t, m, incrementalMembers))
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, special(tea.KeyUp))
-	second := findTarget(t, m, incrementalMemberPrefix+"second")
+	m, _ = clickTarget(t, m, overrides.MembersID)
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyUp))
+	second := findTarget(t, m, overrides.MemberPrefix+"second")
 	before := strings.Split(m.screen, "\n")[second.Y]
 	m, _ = update(m, tea.MouseMotionMsg{X: second.X, Y: second.Y})
 	after := strings.Split(m.screen, "\n")[second.Y]
-	if before == after || ansi.Strip(before) != ansi.Strip(after) || m.profileDialogs.customization.incremental.memberIndex != 0 {
+	if before == after || ansi.Strip(before) != ansi.Strip(after) || m.profileDialogs.customization.FocusTarget() != overrides.MemberPrefix+"first" {
 		t.Fatal("hover should style the pointed member while the first remains focused")
 	}
 	assertOptionHover(t, m, second)
 	m, _ = update(m, special(tea.KeySpace))
-	if !slices.Equal(m.profileDialogs.customization.incremental.Members, []string{"first"}) || m.hover != "" {
+	if !slices.Equal(m.profileDialogs.customization.Editor.Members, []string{"first"}) || m.hover != "" {
 		t.Fatal("Space did not select just the keyboard candidate")
 	}
 	m, _ = click(m, second)
@@ -69,13 +70,13 @@ func TestIncrementalMemberHoverPreservesKeyboardSelectionAndChecks(t *testing.T)
 		t.Fatal("End did not restore keyboard focus to the last member")
 	}
 	m, _ = update(m, special(tea.KeyDown))
-	if m.profileDialogs.customization.incremental.memberIndex != 2 ||
-		!slices.Equal(m.profileDialogs.customization.incremental.Members, []string{"first", "second"}) {
+	if m.profileDialogs.customization.FocusTarget() != overrides.MemberPrefix+"third" ||
+		!slices.Equal(m.profileDialogs.customization.Editor.Members, []string{"first", "second"}) {
 		t.Fatal("click lost prior checks or navigation wrapped past the last member")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if c := m.profileDialogs.customization; c.incremental.picking || c.Page.Focus != incrementalMembers ||
-		!slices.Equal(c.incremental.Members, []string{"first", "second"}) {
+	if c := m.profileDialogs.customization; c.Editor.Picking || c.Page.Focus != overrides.MembersID ||
+		!slices.Equal(c.Editor.Members, []string{"first", "second"}) {
 		t.Fatal("closing the inline picker should retain both checked members in the draft")
 	}
 }

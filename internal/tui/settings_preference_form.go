@@ -5,30 +5,31 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type clientPreferenceFieldSpec struct {
 	key, label, rule, help string
 }
 
-func (m *Model) clientPreferenceFieldSpec(key preferences.ClientSetting) clientPreferenceFieldSpec {
+func (m *Model) clientPreferenceFieldSpec(key prefs.ClientSetting) clientPreferenceFieldSpec {
 	spec := clientPreferenceFieldSpec{key: string(key), label: m.tr(string(key))}
 	switch key {
-	case preferences.SubscriptionUserAgent:
-		spec.rule = m.tr("settings.app.userAgent.limit", preferences.MaxDefaultUserAgentBytes)
+	case prefs.SubscriptionUserAgent:
+		spec.rule = m.tr("settings.app.userAgent.limit", prefs.MaxDefaultUserAgentBytes)
 		spec.help = m.tr(string(key) + ".hint")
-	case preferences.SubscriptionTimeout:
-		spec.rule = m.tr("settings.app.timeoutRange", preferences.MaxSubscriptionSeconds, preferences.DefaultSubscriptionSeconds)
-	case preferences.ManualDelayEndpoint:
+	case prefs.SubscriptionTimeout:
+		spec.rule = m.tr("settings.app.timeoutRange", prefs.MaxSubscriptionSeconds, prefs.DefaultSubscriptionSeconds)
+	case prefs.ManualDelayEndpoint:
 		spec.rule = "HTTP(S)"
 		spec.help = m.tr(string(key) + ".hint")
-	case preferences.ManualDelayTimeout:
-		spec.rule = m.tr("settings.app.timeoutRange", preferences.MaxManualDelaySeconds, preferences.DefaultManualDelaySeconds)
+	case prefs.ManualDelayTimeout:
+		spec.rule = m.tr("settings.app.timeoutRange", prefs.MaxManualDelaySeconds, prefs.DefaultManualDelaySeconds)
 	}
 	return spec
 }
@@ -53,10 +54,10 @@ func (m *Model) renderPreferenceForm(base string) (string, []layout.Region) {
 	if width < 24 || available < 6 || !editor && available < 10 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	if !editor && m.clientSetting.id == settingspage.AdvancedID {
+	if !editor && m.clientSetting.id == settings.AdvancedID {
 		return m.renderAdvancedPreferenceForm(base)
 	}
-	inner := width - 2*components.DialogPadding
+	inner := width - 2*widget.DialogPadding
 	fields := m.preferenceFields(inner)
 	footer := m.textFormFooter(inner)
 	form := modalTextForm{fields: fields, footer: footer, message: m.failure, messageColor: theme.Error}
@@ -64,7 +65,7 @@ func (m *Model) renderPreferenceForm(base string) (string, []layout.Region) {
 		form.title, form.invalid = fields[0].label, formInputID
 		fields[0].label = layout.Block{}
 	} else {
-		form.title = modalFormTitle(m.tr(m.clientSetting.id), inner)
+		form.title = modal.Title(m.tr(m.clientSetting.id), inner)
 		form.invalid = m.clientSetting.invalid
 	}
 	return m.renderTextForm(base, width, form)
@@ -75,14 +76,14 @@ func (m *Model) renderAdvancedPreferenceForm(base string) (string, []layout.Regi
 	if width < 36 || available < 13 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*components.DialogPadding
+	inner := width - 2*widget.DialogPadding
 	framed := width >= 56 && available >= 20
 	specs := make([]clientPreferenceFieldSpec, 0, len(m.clientSetting.keys))
 	labelMin := 1
 	for _, key := range m.clientSetting.keys {
 		spec := m.clientPreferenceFieldSpec(key)
 		specs = append(specs, spec)
-		labelMin = max(labelMin, lipgloss.Width(spec.label)+m.icons().SlotWidth(components.TooltipIcon)+2)
+		labelMin = max(labelMin, lipgloss.Width(spec.label)+m.icons().SlotWidth(widget.TooltipIcon)+2)
 	}
 	inputWidth := min(36, max(12, inner-labelMin-1))
 	labelWidth := inner - inputWidth - 1
@@ -96,9 +97,9 @@ func (m *Model) renderAdvancedPreferenceForm(base string) (string, []layout.Regi
 			if i > 0 && !framed {
 				body.Blank()
 			}
-			group := settingspage.SubscriptionsID
+			group := settings.SubscriptionsID
 			if i == 2 {
-				group = settingspage.DelayID
+				group = settings.DelayID
 			}
 			body.Lines = append(body.Lines, theme.Render(m.tr(group), theme.Accent, modalBackground, false))
 		}
@@ -121,7 +122,7 @@ func (m *Model) renderAdvancedPreferenceForm(base string) (string, []layout.Regi
 		} else {
 			input = m.textFormFieldRounded(string(spec.key), &m.clientSetting.inputs[i], inputWidth, m.clientSetting.invalid == string(spec.key))
 		}
-		field := components.Join(1, label, input)
+		field := widget.Join(1, label, input)
 		if framed && i%2 == 1 {
 			previous := specs[i-1]
 			body.Lines[len(body.Lines)-1] = m.advancedPreferenceSeparator(labelWidth, inputWidth, previous.key, m.clientSetting.invalid == previous.key)
@@ -134,7 +135,7 @@ func (m *Model) renderAdvancedPreferenceForm(base string) (string, []layout.Regi
 	}
 	if m.failure != "" {
 		body.Blank()
-		body.Lines = append(body.Lines, modalFeedback(m.failure, theme.Error, inner, available)...)
+		body.Lines = append(body.Lines, modal.Feedback(m.failure, theme.Error, inner, available)...)
 	}
 
 	footer := m.textFormFooter(inner)
@@ -145,15 +146,15 @@ func (m *Model) renderAdvancedPreferenceForm(base string) (string, []layout.Regi
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	surface := m.newModalSurface(width, height)
-	hits := surface.PutBlock(components.DialogPadding, 1, modalFormTitle(m.tr(settingspage.AdvancedID), inner))
+	hits := surface.PutBlock(widget.DialogPadding, 1, modal.Title(m.tr(settings.AdvancedID), inner))
 	surface.Divider(2)
-	hits = append(hits, surface.PutBlock(components.DialogPadding, bodyY, body)...)
+	hits = append(hits, surface.PutBlock(widget.DialogPadding, bodyY, body)...)
 	surface.Divider(footerY - 1)
-	hits = append(hits, surface.PutBlock(components.DialogPadding, footerY, footer)...)
+	hits = append(hits, surface.PutBlock(widget.DialogPadding, footerY, footer)...)
 	return surface.Render(base), hits
 }
 
 func (m *Model) advancedPreferenceSeparator(labelWidth, inputWidth int, id string, invalid bool) string {
-	edge := components.InputBorder(m.inputFocus == id || m.inputFocus == id+".clear", m.hover == id, invalid)
+	edge := widget.InputBorder(m.inputFocus == id || m.inputFocus == id+".clear", m.hover == id, invalid)
 	return strings.Repeat(" ", labelWidth+1) + theme.Render("├"+strings.Repeat("─", inputWidth-2)+"┤", edge, modalBackground, false)
 }

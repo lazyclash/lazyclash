@@ -9,6 +9,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -33,9 +34,9 @@ func TestTooltipSurfacePlacement(t *testing.T) {
 		{"outside the body", layout.Region{X: 18, Y: 4, W: 1, H: 1}, layout.Region{}, layout.Region{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var notifications []notificationOverlay
+			var notifications []notice.Overlay
 			if tc.toast.W > 0 {
-				notifications = []notificationOverlay{{Bounds: tc.toast}}
+				notifications = []notice.Overlay{{Bounds: tc.toast}}
 			}
 			screen, bounds := m.renderTooltip("说明", tc.anchor, area, notifications)
 			if bounds != tc.want {
@@ -149,9 +150,9 @@ func TestTooltipSurfacePlacementAtName(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			anchor := layout.Region{X: tc.x, Y: tc.y, W: 5, H: 4, Tooltip: layout.Tooltip{TextAnchor: image.Rect(2, 1, 5, 2), AboveRows: tc.aboveRows}}
-			var notifications []notificationOverlay
+			var notifications []notice.Overlay
 			if tc.toast.W > 0 {
-				notifications = []notificationOverlay{{Bounds: tc.toast}}
+				notifications = []notice.Overlay{{Bounds: tc.toast}}
 			}
 			_, bounds := m.renderTooltip("说明", anchor, layout.Region{Y: 2, W: m.width, H: 7}, notifications)
 			if bounds != tc.want {

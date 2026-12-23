@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -26,12 +27,12 @@ func TestCompactNotificationCancelsTaskWithoutQuitting(t *testing.T) {
 					defer m.cancel()
 					task := actionCmd(t, cmd)
 					m.syncNotification()
-					m.notification.items[0].showAfter = time.Time{}
+					m.notification.Items[0].ShowAfter = time.Time{}
 					m.layout()
-					id := m.notification.items[0].ID
+					id := m.notification.Items[0].ID
 					cancelID := fmt.Sprintf("notification.cancel.%d", id)
 					if mouse {
-						m, _ = click(m, findTarget(t, m, cancelID))
+						m, _ = clickTarget(t, m, cancelID)
 					} else {
 						for range len(m.focusTargets()) + 1 {
 							if m.focus == cancelID {
@@ -52,13 +53,12 @@ func TestCompactNotificationCancelsTaskWithoutQuitting(t *testing.T) {
 						t.Fatalf("Cancel must cancel the task without quitting: err=%v quitting=%v", m.opCtx.Err(), m.quitting)
 					}
 					m, _ = update(m, task())
-					if m.busy || m.quitting || m.notification.panel.open {
+					if m.busy || m.quitting || m.notification.Panel.Open {
 						t.Fatal("canceling from the card left a task or a modal active")
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 					m, _ = update(m, special(tea.KeyEscape))
-					if m.notification.panel.open || m.quitting {
+					if m.notification.Panel.Open || m.quitting {
 						t.Fatal("Escape after canceling a task opened a modal or quit")
 					}
 				})

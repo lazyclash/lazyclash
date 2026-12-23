@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestProxyMetadataAndEmptyGroups(t *testing.T) {
@@ -28,9 +29,7 @@ func TestProxyMetadataAndEmptyGroups(t *testing.T) {
 	}))
 	defer server.Close()
 	proxies, err := (Client{BaseURL: server.URL}).Proxies(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if proxies["MAIN"].Name != "MAIN" || proxies["MAIN"].Now != "AUTO" || proxies["HK"].IsGroup() || !proxies["HK"].UDP || len(proxies["HK"].History) != 1 || proxies["HK"].History[0].Delay != 41 {
 		t.Fatalf("metadata=%+v", proxies)
 	}
@@ -193,7 +192,7 @@ func TestProxyDelayTransportTimeoutIsNotControllerUnavailable(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.call()
-			var problem *diagnostic.Error
+			var problem *diag.Error
 			if !errors.As(err, &problem) || problem.Code != tt.code || ProxyDelayControllerUnavailable(err) != tt.unavailable || strings.Contains(err.Error(), "private-") {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -215,9 +214,7 @@ func TestProxyDelayCancellationDoesNotBecomeTimeout(t *testing.T) {
 func TestProxyDelayHistoryIsScopedToURLAndNotExported(t *testing.T) {
 	raw := `{"type":"Socks5","history":[{"time":"2026-01-01T00:00:00Z","delay":88}],"extra":{"https://probe.test/a?key=private":{"history":[{"time":"2026-01-01T00:00:00Z","delay":50}]},"https://probe.test/b":{"history":[{"time":"2026-01-01T00:00:00Z","delay":10}]}}}`
 	var proxy Proxy
-	if err := json.Unmarshal([]byte(raw), &proxy); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal([]byte(raw), &proxy))
 	if history := proxy.DelayByURL["https://probe.test/b"].History; len(history) != 1 ||
 		history[0].Delay != 10 || len(proxy.History) != 1 || proxy.History[0].Delay != 88 {
 		t.Fatalf("per-URL histories lost identity: %+v", proxy)

@@ -8,14 +8,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/termtext"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-const settingsDetailChevron = components.IconDetail
+const settingsDetailChevron = widget.IconDetail
 
 type settingsControl uint8
 
@@ -39,62 +39,62 @@ type settingsRow struct {
 	configAction        string
 	actions             []action
 	control             settingsControl
-	switchValue         components.Switch
-	selector            components.Select
+	switchValue         widget.Switch
+	selector            widget.Select
 	selectWidth         int
 	tip                 layout.Tooltip
 	rightAlign          bool // Keep the current value at the trailing edge when the label wraps.
 }
 
-func ThemeItems(locale i18n.Localizer) []components.MenuItem {
-	return []components.MenuItem{
-		{ID: preferences.ThemeAuto, Label: locale.T("settings.theme.auto")},
-		{ID: preferences.ThemeLight, Label: locale.T("settings.theme.light")},
-		{ID: preferences.ThemeDark, Label: locale.T("settings.theme.dark")},
+func ThemeItems(locale i18n.Localizer) []widget.MenuItem {
+	return []widget.MenuItem{
+		{ID: prefs.ThemeAuto, Label: locale.T("settings.theme.auto")},
+		{ID: prefs.ThemeLight, Label: locale.T("settings.theme.light")},
+		{ID: prefs.ThemeDark, Label: locale.T("settings.theme.dark")},
 	}
 }
 
-func (o Options) Select(id string) components.Select {
+func (o Options) Select(id string) widget.Select {
 	switch id {
 	case "settings.language":
-		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []components.MenuItem{
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []widget.MenuItem{
 			{ID: i18n.Auto, Label: o.Locale.T("language.auto")},
 			{ID: i18n.English, Label: i18n.EnglishName},
 			{ID: i18n.Chinese, Label: i18n.ChineseName},
 		}}
 	case "settings.startPage":
-		pages := preferences.StartPages()
-		items := make([]components.MenuItem, len(pages))
+		pages := prefs.StartPages()
+		items := make([]widget.MenuItem, len(pages))
 		for i, page := range pages {
-			items[i] = components.MenuItem{ID: page, Label: o.Locale.T("dashboard.page." + page)}
+			items[i] = widget.MenuItem{ID: page, Label: o.Locale.T("dashboard.page." + page)}
 		}
-		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Items: items, Value: cmp.Or(o.StartPage, preferences.StartPageOverview)}
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Items: items, Value: cmp.Or(o.StartPage, prefs.StartPageOverview)}
 	case "settings.iconStyle":
-		style := preferences.IconsBasic
-		if o.Icons == components.NerdIcons {
-			style = preferences.IconsNerd
+		style := prefs.IconsBasic
+		if o.Icons == widget.NerdIcons {
+			style = prefs.IconsNerd
 		}
-		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: style, Items: []components.MenuItem{
-			{ID: preferences.IconsBasic, Label: o.Locale.T("settings.iconStyle.basic")},
-			{ID: preferences.IconsNerd, Label: o.Locale.T("settings.iconStyle.nerd")},
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: style, Items: []widget.MenuItem{
+			{ID: prefs.IconsBasic, Label: o.Locale.T("settings.iconStyle.basic")},
+			{ID: prefs.IconsNerd, Label: o.Locale.T("settings.iconStyle.nerd")},
 		}}
 	case "settings.theme":
-		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, prefs.ThemeDark)}
 	case "settings.logLevel":
-		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
 	case "settings.geodataLoader":
-		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []components.MenuItem{
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []widget.MenuItem{
 			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
 			{ID: "standard", Label: o.Locale.T("settings.loaderStandard")},
 		}}
 	case "settings.findProcessMode":
-		return components.Select{Icons: o.Icons, Layout: components.SelectColumn, Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []components.MenuItem{
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []widget.MenuItem{
 			{ID: "strict", Label: o.Locale.T("settings.processAsNeeded")},
 			{ID: "always", Label: o.Locale.T("settings.processAlways")},
 			{ID: "off", Label: o.Locale.T("settings.processOff")},
 		}}
 	}
-	return components.Select{}
+	return widget.Select{}
 }
 
 func settingsSelectRow(o Options, id, label string) settingsRow {
@@ -129,7 +129,7 @@ func (o Options) group(id string) settingsRow {
 
 // Keep keyboard focus distinct from both the card and the inactive rail in ANSI 256.
 func (o Options) markSettingsRow() bool {
-	return o.Monochrome || o.EffectiveTheme == preferences.ThemeLight
+	return o.Monochrome || o.EffectiveTheme == prefs.ThemeLight
 }
 
 // Navigation, hints and tooltips use the logical focus even when the settings
@@ -221,8 +221,8 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 		for y, line := range item.Lines {
 			prefix := padding
 			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
-				marker := components.IconFocus
-				if o.EffectiveTheme == preferences.ThemeLight {
+				marker := widget.IconFocus
+				if o.EffectiveTheme == prefs.ThemeLight {
 					marker = theme.Render(marker, theme.Focus, surface, renderDim)
 				}
 				prefix = marker + padding[1:]
@@ -239,7 +239,7 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 			}
 		}
 		if !o.PlainButtons && !o.Monochrome && !o.Dim && surface != theme.Panel {
-			b.rows = append(b.rows, layout.RowArea{
+			b.rows = append(b.rows, widget.RowArea{
 				Region:  layout.Region{Y: len(b.Lines), W: width, H: len(item.Lines)},
 				Surface: surface,
 			})
@@ -276,7 +276,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 	if color == "" {
 		color = theme.Muted
 	}
-	configTip := row.control == settingsSwitch && row.configAction != "" && row.tip.Text != "" && ansi.StringWidth(row.label)+o.Icons.SlotWidth(components.TooltipIcon)+4 <= inner
+	configTip := row.control == settingsSwitch && row.configAction != "" && row.tip.Text != "" && ansi.StringWidth(row.label)+o.Icons.SlotWidth(widget.TooltipIcon)+4 <= inner
 	if row.tip.Text != "" && !configTip {
 		hover := o.Hover
 		if row.control == settingsReadOnly {
@@ -319,19 +319,19 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 		var values []string
 		var selectHit layout.Region
 		total := 0
-		var buttons []components.ButtonSpec
+		var buttons []widget.ButtonSpec
 		if row.control == settingsTrailing {
 			room := inner - ansi.StringWidth(row.label) - 2
 			if valueWithAction {
 				room -= ansi.StringWidth(row.value) + 1
 			}
 			for _, action := range row.actions {
-				buttons = append(buttons, components.ButtonSpec{Label: action.label, Options: o.button(action.id, action.primary, surface)})
+				buttons = append(buttons, widget.ButtonSpec{Label: action.label, Options: o.button(action.id, action.primary, surface)})
 			}
-			buttons = components.FitButtons(room, buttons...)
+			buttons = widget.FitButtons(room, buttons...)
 		}
 		for i, action := range row.actions {
-			var options components.ButtonOptions
+			var options widget.ButtonOptions
 			if len(buttons) > 0 {
 				options = buttons[i].Options
 			} else {
@@ -366,19 +366,19 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 				}
 				face = style(caption, ink)
 			case settingsAddress:
-				options.Kind, options.Compact = components.ButtonIcon, true
-				face = components.Button(action.label, options)
+				options.Kind, options.Compact = widget.ButtonIcon, true
+				face = widget.Button(action.label, options)
 			case settingsSwitch:
 				if action.id == row.configAction {
-					options.Kind = components.ButtonInlineIcon
-					face = components.Button(action.label, options)
+					options.Kind = widget.ButtonInlineIcon
+					face = widget.Button(action.label, options)
 				} else {
 					switchStyle := o.switchOptions(action.id, surface)
 					switchStyle.Focused = options.Focused
 					face = row.switchValue.View(switchStyle)
 				}
 			default:
-				face = components.Button(action.label, options)
+				face = widget.Button(action.label, options)
 			}
 			value := layout.Crop(face, inner)
 			values = append(values, value)
@@ -471,7 +471,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 				info := ""
 				infoWidth := 0
 				if configTip {
-					icon := o.Icons.Slot(components.TooltipIcon)
+					icon := o.Icons.Slot(widget.TooltipIcon)
 					iconColor := theme.Muted
 					if o.Hover == row.tip.ID() {
 						iconColor = theme.Accent

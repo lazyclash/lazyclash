@@ -23,9 +23,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/cli"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
-	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 func main() {
@@ -94,7 +94,7 @@ func run(ctx context.Context, a *app.App, args []string) error {
 	case "geo-fixture":
 		if len(args) == 2 {
 			generate := map[string]func() []byte{
-				"mmdb": testfixture.CountryMMDB, "geoip": testfixture.GeoIP, "asn": testfixture.ASNMMDB,
+				"mmdb": geotest.CountryMMDB, "geoip": geotest.GeoIP, "asn": geotest.ASNMMDB,
 			}
 			if data := generate[args[1]]; data != nil {
 				_, err := os.Stdout.Write(data())

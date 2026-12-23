@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -164,7 +164,7 @@ func (a *App) checkGlobalOverride(ctx context.Context, lib profile.Library, prev
 			// A recipe with a pre-existing failure can be repaired separately.
 			// The active pinned recipe always has to build and validate below.
 			if id == "default" || a.checkRecipeStructure(oldLib, id, m) == nil {
-				return diagnostic.New("diagnostic.profile.globalBuild", "global override could not be applied: %w", err)
+				return diag.New("diagnostic.profile.globalBuild", "global override could not be applied: %w", err)
 			}
 		}
 	}
@@ -172,7 +172,7 @@ func (a *App) checkGlobalOverride(ctx context.Context, lib profile.Library, prev
 }
 
 func (a *App) checkRecipeStructure(lib profile.Library, id string, m manifest) error {
-	recipe, err := a.recipeRecord(lib, id)
+	recipe, _, err := a.recipeRecord(lib, id)
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func (a *App) checkRecipeStructure(lib profile.Library, id string, m manifest) e
 }
 
 func missingPinnedRecipe() error {
-	return diagnostic.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
+	return diag.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
 }
 
 func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate, update generationUpdate) error {
@@ -205,7 +205,7 @@ func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old [
 	}
 	// store.Read must be able to read the whole undo record after a crash.
 	if len(raw) > 16<<20 {
-		return diagnostic.New("diagnostic.store.fileSize", "managed file exceeds size limit")
+		return diag.New("diagnostic.store.fileSize", "managed file exceeds size limit")
 	}
 	file := filepath.Join(a.Home, profileEditJournalName)
 	if err = store.Replace(file, raw, nil, 0600); err != nil {
@@ -257,7 +257,7 @@ func (a *App) recoverProfileEdit() error {
 		return err
 	}
 	var p profileEditJournal
-	conflict := diagnostic.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
+	conflict := diag.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
 	if json.Unmarshal(raw, &p) != nil || (p.Applied != "default" && !profile.ValidID(p.Applied)) ||
 		(p.Scope != "" && (!profile.ValidID(p.Scope) || p.Scope != p.Applied)) ||
 		(p.SourceOnly && p.Scope == "") || p.OldBuild == p.NewBuild {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 const runtimePinFixtureID = "0123456789abcdef"
@@ -15,22 +16,16 @@ const runtimePinFixtureID = "0123456789abcdef"
 func writeAppliedPinFixture(t *testing.T, a *App) (manifest, string) {
 	t.Helper()
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	const source = "# private runtime input\nrules: ['DOMAIN,runtime-pin.invalid,DIRECT', 'MATCH,REJECT']\n"
 	m.Applied = runtimePinFixtureID
 	m.Build = &buildRecord{Profile: runtimePinFixtureID, Recipe: &pinnedProfileRecipe{
 		Core: "mihomo", Revision: digest([]byte(source)), Source: source,
 	}}
 	built, err := a.buildAppliedRecipe(t.Context(), m)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, built.config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if old == next {
 		t.Fatal("expected a separate generation")
 	}
@@ -54,25 +49,19 @@ func TestSubscriptionRuntimeReadsOnlyItsPrivateGenerationPin(t *testing.T) {
 	// The writable subscription is absent from the library altogether. A
 	// different same-ID managed file cannot change this single-generation pin.
 	managed := filepath.Join(a.Home, "profiles", runtimePinFixtureID, "source.yaml")
-	if err := os.MkdirAll(filepath.Dir(managed), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(filepath.Dir(managed), 0700))
 	write(t, managed, []byte("rules: ['DOMAIN,new-unselected.invalid,DIRECT', 'MATCH,REJECT']\n"))
 	for _, test := range []string{"changed saved file", "deleted saved file"} {
 		t.Run(test, func(t *testing.T) {
 			applied, _, err := a.loadGeneration(generation)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			built, err := a.buildAppliedRecipe(t.Context(), applied)
 			if err != nil || !bytes.Contains(built.config, []byte("runtime-pin.invalid")) || bytes.Contains(built.config, []byte("new-unselected.invalid")) {
 				t.Fatalf("generation did not rebuild its own accepted source: %s, %v", built.config, err)
 			}
 		})
 		if test == "changed saved file" {
-			if err := os.Remove(managed); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Remove(managed))
 		}
 	}
 }
@@ -92,18 +81,14 @@ func TestGenerationPinTamperingPreventsRecoveryAndRemoval(t *testing.T) {
 			if _, err := a.removalTree(owner, nil); err != nil {
 				t.Fatal("ordinary installation removal did not recognize the pin", err)
 			}
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Remove(path))
 			switch change {
 			case "changed":
 				write(t, path, []byte("rules: []\n"))
 			case "symlink":
 				target := filepath.Join(t.TempDir(), "original.yaml")
 				write(t, target, []byte(owner.Build.Recipe.Source))
-				if err := os.Symlink(target, path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Symlink(target, path))
 			}
 			if _, _, err := a.loadGeneration(generation); err == nil {
 				t.Fatal("accepted an unavailable or modified pin")
@@ -134,10 +119,8 @@ func TestScopedYAMLFormattingDoesNotChangePinnedRecipeIdentity(t *testing.T) {
 		lib := profile.Library{Profiles: map[string]profile.Record{runtimePinFixtureID: {Spec: profile.Spec{
 			Core: "mihomo", Revision: digest([]byte(source)), Source: source, Customization: profile.Customization{Rules: raw},
 		}}}}
-		r, err := a.recipeRecord(lib, runtimePinFixtureID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		r, _, err := a.recipeRecord(lib, runtimePinFixtureID)
+		testutil.NoError(t, err)
 		if r.Recipe == nil || !strings.Contains(r.Recipe.Edits, rule) || strings.Contains(r.Recipe.Edits, "annotation") {
 			t.Fatal("runtime recipe did not compile only the semantic patch")
 		}

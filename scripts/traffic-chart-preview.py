@@ -19,7 +19,7 @@ import time
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary")
+    parser.add_argument("--binary", type=Path, help="Use an existing overview package test binary")
     parser.add_argument("--output", required=True, type=Path)
     import pty_driver as preview
     preview.capture_arguments(parser)
@@ -32,7 +32,7 @@ def main():
             parser.error("--binary must identify an executable test binary")
         command = [str(binary), "-test.run=^TestTrafficChartRenderExperiments$", "-test.count=1"]
     else:
-        command = [str(root / "scripts/project-go"), "test", "./internal/tui",
+        command = [str(root / "scripts/project-go"), "test", "./internal/tui/pages/overview",
                    "-run=^TestTrafficChartRenderExperiments$", "-count=1"]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)

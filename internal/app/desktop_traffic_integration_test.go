@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bufio"
 	"context"
 	"encoding/json"
@@ -62,9 +64,7 @@ func TestLiveDesktopProxyTraffic(t *testing.T) {
 	}
 	t.Log(strings.TrimSpace(string(route)))
 	origin, err := net.Listen("tcp4", net.JoinHostPort(ip, "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	type heldRequest struct {
 		path    string
 		release chan struct{}
@@ -99,20 +99,14 @@ func TestLiveDesktopProxyTraffic(t *testing.T) {
 		client = exec.CommandContext(ctx, helper)
 	}
 	input, err := client.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	// The harness owns its GUI subprocesses and uses EOF to close them.
 	client.Cancel = input.Close
 	client.WaitDelay = 8 * time.Second
 	client.Stderr = os.Stderr
 	out, err := client.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, client.Start())
 	defer func() { cancel(); client.Wait() }()
 	replies := make(chan string, 1)
 	go func() {
@@ -184,9 +178,7 @@ func TestLiveDesktopProxyTraffic(t *testing.T) {
 func desktopTrafficAddress(t *testing.T) string {
 	t.Helper()
 	addresses, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, address := range addresses {
 		if ip, ok := address.(*net.IPNet); ok && ip.IP.To4() != nil && ip.IP.IsGlobalUnicast() {
 			return ip.IP.String()
@@ -199,9 +191,7 @@ func desktopTrafficAddress(t *testing.T) string {
 func desktopConnectionPort(t *testing.T, ctx context.Context, a *App, target *net.TCPAddr, expected int) string {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://mihomo/connections", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	transport := &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -210,9 +200,7 @@ func desktopConnectionPort(t *testing.T, ctx context.Context, a *App, target *ne
 	}
 	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer resp.Body.Close()
 	var frame struct{ Connections json.RawMessage }
 	var connections []struct {
@@ -242,13 +230,9 @@ func desktopConnectionPort(t *testing.T, ctx context.Context, a *App, target *ne
 		// Older Mihomo versions omit inboundPort. Correlate the live API source
 		// tuple with the established socket of this exact core's service PID.
 		status, err := a.Snapshot(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		sockets, err := exec.CommandContext(ctx, "ss", "-tnHp", "state", "established", "sport", "=", ":"+strconv.Itoa(expected), "and", "dport", "=", ":"+m.SourcePort.String()).Output()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		if strings.Contains(string(sockets), net.JoinHostPort(m.SourceIP, m.SourcePort.String())) && strings.Contains(string(sockets), fmt.Sprintf("pid=%d,", status.Service.PID)) {
 			t.Logf("Mihomo /connections type=%s src=%s:%s dst=%s, ss mixed port=%d core PID=%d", m.Type, m.SourceIP, m.SourcePort, target, expected, status.Service.PID)
 			return strconv.Itoa(expected)

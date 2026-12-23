@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func TestNormalizeSubscriptionPreservesSourceYAML(t *testing.T) {
@@ -65,7 +65,7 @@ func TestNormalizeSubscriptionReportsSafeFormatErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := NormalizeSubscription([]byte(tc.raw), "text/plain")
-			var d *diagnostic.Error
+			var d *diag.Error
 			if got != nil || !errors.As(err, &d) || d.Code != tc.code || strings.Contains(err.Error(), "private") {
 				t.Fatalf("wanted safe %s diagnostic, got %v", tc.code, err)
 			}
@@ -87,7 +87,7 @@ func TestNormalizeSubscriptionChecksSizeBeforeUnwrapping(t *testing.T) {
 	if got, err := NormalizeSubscription(body, ""); err != nil || string(got) != DefaultProfile {
 		t.Fatalf("subscription at size limit failed: %v", err)
 	}
-	var d *diagnostic.Error
+	var d *diag.Error
 	if _, err := NormalizeSubscription(append(body, '\n'), ""); !errors.As(err, &d) || d.Code != "diagnostic.config.yamlSize" {
 		t.Fatalf("oversized encoded subscription returned %v", err)
 	}

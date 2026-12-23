@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -39,8 +40,7 @@ func TestFirstRuntimeHeartbeatPreservesObservedVersionAndProxyFocus(t *testing.T
 	m, _ := proxiesModel(t, 160, 40)
 	m.snapshot.Service.StartTimestampMonotonic = 12345
 	m.syncProxies()
-	m, _ = update(m, key("o"))
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, key("o"), special(tea.KeyDown))
 	wantFocus, wantVersion := m.focus, m.snapshot.RunningVersion
 	if !strings.HasPrefix(wantFocus, "node.") || wantVersion == "" {
 		t.Fatalf("expected an observed core and a focused proxy member, got %q and %q", wantVersion, wantFocus)
@@ -116,11 +116,11 @@ func TestRuntimeSharedSessionSurvivesPagesResizeOverlaysAndForegroundJobs(t *tes
 	}
 	defer m.stopRuntime()
 	generation, ctx := m.runtime.generation, m.runtime.ctx
-	for _, page := range navPages() {
+	for _, page := range prefs.StartPages() {
 		m.browsePage(page)
 		for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 16}} {
 			m.width, m.height = size[0], size[1]
-			m.ports.open, m.wizard.open, m.wizard.networkOpen = true, true, true
+			m.network.Open, m.wizard.Open, m.downloads.Open = true, true, true
 			if m.syncRuntime() != nil || m.runtime.generation != generation || m.runtime.ctx != ctx || ctx.Err() != nil {
 				t.Fatal("page/size/modal replaced shared sources")
 			}
@@ -153,7 +153,7 @@ func TestRuntimeSourcesUpdateIndependentlyAndConnectionRatesUseTheirOwnClock(t *
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, ObservedAt: base.Add(time.Second), Connections: connections})
 	connections = &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one", Download: 500}}, UploadTotal: 1 << 20, DownloadTotal: 2 << 20}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, ObservedAt: base.Add(3 * time.Second), Connections: connections})
-	if got := m.connections.capture.LiveRate("one"); !got.Valid || got.Download != 200 {
+	if got := m.connections.Capture.LiveRate("one"); !got.Valid || got.Download != 200 {
 		t.Fatalf("connection source used another source clock: %+v", got)
 	}
 	if len(m.runtime.snapshot.Connections.Connections) != 1 || len(m.runtime.history.Points()) != 4 {
@@ -229,7 +229,7 @@ func TestRuntimeProcessTransitionClearsMetricsAndHistoryButKeepsLogHistory(t *te
 	m.logs.Append(controller.LogEntry{Level: "info", Message: "retained"})
 	changed := app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 43}}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 2, ObservedAt: time.Now(), Snapshot: changed})
-	if len(m.runtime.history.Points()) != 0 || m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory != nil || m.runtime.snapshot.Connections != nil || m.logs.RetainedCount() != 1 {
+	if len(m.runtime.history.Points()) != 0 || m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory != nil || m.runtime.snapshot.Connections != nil || m.logs.Reading().Retained != 1 {
 		t.Fatal("new core inherited old observations or erased retained logs")
 	}
 }

@@ -37,13 +37,17 @@ def mouse_text(terminal, label, button=0, first_row=0):
     terminal.click(*point, button=button)
 
 
-def menu_item_position(terminal, label):
-    # A label such as Settings may also appear in the dashboard sidebar.
-    pattern = re.compile(r"│[ ›]*(" + re.escape(label) + r") *│")
+def menu_items(terminal):
+    # Restrict labels to menu cells. Each action includes a one-glyph
+    # prefix, sometimes with a Unicode text presentation selector.
     for y, cells in enumerate(terminal.screen.cells):
-        if match := pattern.search("".join(cells)):
-            return terminal.screen.cell_offset(cells, match.start(1)), y
-    return None
+        match = re.search(r"│[ ›]+[^\w\s│]\ufe0e? +([^│]+?) *│", "".join(cells))
+        if match:
+            yield match[1], (terminal.screen.cell_offset(cells, match.start(1)), y)
+
+
+def menu_item_position(terminal, label):
+    return next((point for name, point in menu_items(terminal) if name == label), None)
 
 
 def wait_profile_menu(terminal, visible=True):
@@ -439,7 +443,7 @@ def run_suite(args, parser, preview):
             assert all(smoke.PROFILE_UPDATE_ICON not in "".join(row) for row in terminal.screen.cells[:3])
             (output / "profiles-empty.txt").write_text(terminal.screen.text())
             assert "Sources (" not in terminal.screen.text(), "source management remained in the Profiles header"
-            terminal.click_text("Subscription URL or local file path")
+            terminal.click_text("Subscription URL or config path")
             terminal.key(b"\r")
             assert not library().get("profiles"), "empty import created a profile"
             secret = "pty-private-token-q1234567"
@@ -488,7 +492,7 @@ def run_suite(args, parser, preview):
             before = len(requests)
             mouse_text(terminal, "pty-airport", button=2)
             wait_profile_menu(terminal)
-            menu_rows = [line.split("│")[1].strip(" ›") for line in terminal.screen.text().splitlines() if line.count("│") == 2]
+            menu_rows = [name for name, _ in menu_items(terminal)]
             assert "Use" not in menu_rows, "current profile was offered for selection again"
             first = menu_rows.index("Edit")
             assert menu_rows[first:] == [
@@ -803,7 +807,7 @@ def run_suite(args, parser, preview):
             terminal.key(b"7")
             terminal.wait("Resource Downloads")
             terminal.key(b"3")
-            terminal.click_text("Subscription URL or local file path")
+            terminal.click_text("Subscription URL or config path")
             terminal.wait("Esc Leave input")
             provider_name[0] = "My Airport"
             before = len(requests)
@@ -952,7 +956,7 @@ def run_activation_suite(binary, output, preview, args):
         new_position = terminal.screen.require_text("New")
 
         def import_from_page(name):
-            terminal.click_text("Subscription URL or local file path")
+            terminal.click_text("Subscription URL or config path")
             terminal.paste(f"{url}/{name}.yaml")
             terminal.wait("Enter Import")
             terminal.key(b"\r")
@@ -996,7 +1000,7 @@ def run_activation_suite(binary, output, preview, args):
             dismiss_notifications(terminal)
             terminal.click_text(name + ".yaml")
             terminal.key(b"\x01\x0b")
-            terminal.wait("Subscription URL or local file path")
+            terminal.wait("Subscription URL or config path")
 
         def import_in_progress(validating=False):
             terminal.wait("Importing")

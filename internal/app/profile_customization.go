@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
@@ -43,18 +43,14 @@ type ProfileCustomization struct {
 func (a *App) GetProfileCustomization(ctx context.Context, id string) (ProfileCustomization, error) {
 	var out ProfileCustomization
 	err := a.locked(ctx, func() error {
-		lib, _, err := a.library().Load()
-		if err != nil {
-			return err
-		}
-		m, installed, err := a.buildContext()
+		lib, m, err := a.profileLibrary()
 		if err != nil {
 			return err
 		}
 		if id == "" {
 			id = m.Applied
 		}
-		out, err = a.customizationDraft(lib, id, m, installed)
+		out, err = a.customizationDraft(lib, id, m)
 		if err != nil {
 			return err
 		}
@@ -112,9 +108,9 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 		id := draft.ProfileID
 		entry, ok := lib.Profiles[id]
 		if !ok {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
-		record, err := a.recipeRecord(lib, id)
+		record, _, err := a.recipeRecord(lib, id)
 		if err != nil {
 			return err
 		}
@@ -123,7 +119,7 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 			return err
 		}
 		if draft.Token == "" || draft.Token != customizationToken(record, m, entry.Spec.Customization) {
-			return diagnostic.New("diagnostic.profile.customizationConflict", "profile configuration changed while editing. Reopen customization to review its latest content")
+			return diag.New("diagnostic.profile.customizationConflict", "profile configuration changed while editing. Reopen customization to review its latest content")
 		}
 		docs, touched, err := mergeCustomizationDocuments(entry.Spec.Customization, draft)
 		if err != nil {
@@ -148,7 +144,13 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 			out.Reloaded = reloaded
 			return nil
 		}
-		out, err = a.customizationDraft(lib, id, m, target != "")
+		// The token check already loaded and verified this source. Only
+		// the edit documents changed. Never put the source into a save.
+		if record.Recipe != nil {
+			entry.Spec.Source = record.Recipe.Source
+			lib.Profiles[id] = entry
+		}
+		out, err = a.customizationDraft(lib, id, m)
 		if err == nil && !save {
 			// Each keystroke still reviews the same saved snapshot.
 			out.Token, out.documentEdits = draft.Token, touched
@@ -166,15 +168,11 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 
 // Read within the Save lock so the refreshed draft reports committed metadata.
 func (a *App) readSavedCustomization(out *ProfileCustomization, id string) error {
-	lib, _, err := a.library().Load()
+	lib, m, err := a.profileLibrary()
 	if err != nil {
 		return err
 	}
-	m, installed, err := a.buildContext()
-	if err != nil {
-		return err
-	}
-	*out, err = a.customizationDraft(lib, id, m, installed)
+	*out, err = a.customizationDraft(lib, id, m)
 	return err
 }
 
@@ -187,29 +185,25 @@ func customizationToken(record buildRecord, m manifest, docs profile.Customizati
 	return digest(raw)
 }
 
-func (a *App) customizationDraft(lib profile.Library, id string, m manifest, installed bool) (ProfileCustomization, error) {
+func (a *App) customizationDraft(lib profile.Library, id string, m manifest) (ProfileCustomization, error) {
 	entry, ok := lib.Profiles[id]
 	if !ok {
-		return ProfileCustomization{}, diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+		return ProfileCustomization{}, diag.New("diagnostic.profile.missing", "profile does not exist")
 	}
-	record, err := a.recipeRecord(lib, id)
+	record, edits, err := a.recipeRecord(lib, id)
 	if err != nil {
 		return ProfileCustomization{}, err
 	}
-	applied := installed && m.Applied == id
+	applied := m.Applied == id
 	pending := applied && (m.Build == nil || m.Build.fingerprint() != record.fingerprint())
 	global, local := lib.Global, profileOverride(lib, id)
 	out := ProfileCustomization{
-		ProfileID: id, ProfileName: entry.Name, Token: customizationToken(record, m, entry.Spec.Customization),
+		ProfileID: id, ProfileName: entry.Name, Edits: edits, Token: customizationToken(record, m, entry.Spec.Customization),
 		GlobalOverride: []byte(global.Overrides), ProfileOverride: []byte(local.Overrides),
 		Documents:             entry.Spec.Customization,
 		GlobalOverrideEnabled: global.Effective() != "", ProfileOverrideEnabled: local.Effective() != "",
 		HasGlobalOverride: global.Overrides != "", HasProfileOverride: local.Overrides != "",
 		Applied: applied, Pending: pending, Validated: applied && !pending || entry.Validated && entry.ValidatedGlobal == m.validationStamp(global),
-	}
-	out.Edits, err = decodeProfileEdits(entry.Spec.Customization)
-	if err != nil {
-		return out, err
 	}
 	out.Effective, out.Source, out.View, out.BuildError = a.buildRecipeView(record, m, true)
 	if out.BuildError == nil && record.Recipe != nil && (record.Recipe.Overrides != "" || record.Recipe.Edits != "") {

@@ -8,10 +8,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 func (a *App) requireService() error {
@@ -19,9 +18,44 @@ func (a *App) requireService() error {
 		if a.PlatformError != nil {
 			return a.PlatformError
 		}
-		return diagnostic.New("diagnostic.runtime.serviceUnavailable", "Linux core management is unavailable")
+		return diag.New("diagnostic.runtime.serviceUnavailable", "Linux core management is unavailable")
 	}
 	return nil
+}
+
+// Verify the installed command and paths before trusting a manager's status.
+// Verification alone is also used on stop and recovery paths.
+func (a *App) verifyService(ctx context.Context) error {
+	if err := a.requireService(); err != nil {
+		return err
+	}
+	bin, config, data := a.paths()
+	return a.Service.Verify(ctx, bin, config, data)
+}
+
+func (a *App) verifiedStatus(ctx context.Context) (service.Status, error) {
+	if err := a.verifyService(ctx); err != nil {
+		return service.Status{}, err
+	}
+	return a.Service.Inspect(ctx)
+}
+
+// loadManaged checks ownership of the service before editing the live core.
+// The caller holds the instance lock and decides which states permit the edit.
+func (a *App) loadManaged(ctx context.Context) (manifest, deployedConfig, service.Status, error) {
+	if err := a.requireService(); err != nil {
+		return manifest{}, deployedConfig{}, service.Status{}, err
+	}
+	m, base, err := a.loadCurrent()
+	if err != nil {
+		return manifest{}, deployedConfig{}, service.Status{}, err
+	}
+	status, err := a.verifiedStatus(ctx)
+	return m, base, status, err
+}
+
+func serviceChanging(status service.Status) bool {
+	return status.State == "activating" || status.State == "deactivating" || status.State == "reloading"
 }
 
 // registerService uses published installation paths. The installation use case
@@ -51,7 +85,7 @@ func (a *App) client(m manifest, pid int) controller.Client {
 				expected = status.PID
 			}
 			if expected <= 0 || socketPeerPID(conn) != expected {
-				return diagnostic.New("diagnostic.api.socketPeer", "the Mihomo control socket is not served by the managed process")
+				return diag.New("diagnostic.api.socketPeer", "the Mihomo control socket is not served by the managed process")
 			}
 			return nil
 		},
@@ -79,7 +113,7 @@ func (a *App) probeProxyHost(ctx context.Context, host string, port int) error {
 	dialer := net.Dialer{Timeout: 200 * time.Millisecond}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
-		return diagnostic.New("diagnostic.runtime.listenerNotReady", "Mihomo mixed proxy listener is not ready")
+		return diag.New("diagnostic.runtime.listenerNotReady", "Mihomo mixed proxy listener is not ready")
 	}
 	return conn.Close()
 }
@@ -95,12 +129,12 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 	var lastAPIError error
 	timeout := func(err error) error {
 		if waitingForListeners {
-			return diagnostic.New("diagnostic.runtime.listenersNotReady", "Mihomo did not open all configured listeners; check ports, TLS files and service permissions: %w", err)
+			return diag.New("diagnostic.runtime.listenersNotReady", "Mihomo did not open all configured listeners; check ports, TLS files and service permissions: %w", err)
 		}
 		if errors.Is(err, context.DeadlineExceeded) && !errors.Is(lastAPIError, context.DeadlineExceeded) {
 			err = errors.Join(lastAPIError, err)
 		}
-		return diagnostic.New("diagnostic.runtime.apiNotReady", "Mihomo API did not become ready: %w", err)
+		return diag.New("diagnostic.runtime.apiNotReady", "Mihomo API did not become ready: %w", err)
 	}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -111,7 +145,7 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 			return err
 		}
 		if status.State == "failed" {
-			return diagnostic.New("diagnostic.runtime.serviceFailed", "Mihomo service failed (result=%s, exit=%d); inspect status before retrying", status.Result, status.ExitCode)
+			return diag.New("diagnostic.runtime.serviceFailed", "Mihomo service failed (result=%s, exit=%d); inspect status before retrying", status.Result, status.ExitCode)
 		}
 		client := a.client(m, status.PID)
 		apiReady := false
@@ -136,12 +170,12 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 		}
 	}
 }
+
 func (a *App) restartReady(ctx context.Context, m manifest) error {
 	if err := a.checkListenerFiles(ctx, manifestSettings(m)); err != nil {
 		return err
 	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	finishProxyChange := a.beginProxyChange(proxyCoreScope)
@@ -156,23 +190,13 @@ func (a *App) restartReady(ctx context.Context, m manifest) error {
 // cancelled UI observation must never turn into an implicit stop request.
 func (a *App) Control(ctx context.Context, action string) error {
 	if action != "start" && action != "stop" && action != "restart" {
-		return diagnostic.New("diagnostic.runtime.action", "unsupported service action")
+		return diag.New("diagnostic.runtime.action", "unsupported service action")
 	}
-	if a.systemService() != nil {
-		if err := trustedRootAncestors(a.Home); err != nil {
-			return err
-		}
-	}
-	unlock, err := store.Lock(ctx, a.Home)
+	unlock, err := a.lockHome(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if a.systemService() != nil {
-		if err := trustedRootAncestors(a.Home); err != nil {
-			return err
-		}
-	}
 	if err := a.requireService(); err != nil {
 		return err
 	}
@@ -186,14 +210,13 @@ func (a *App) Control(ctx context.Context, action string) error {
 		if action != "stop" {
 			return removalErr
 		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+		if err := a.verifyService(ctx); err != nil {
 			return errors.Join(removalErr, err)
 		}
 		if err := a.stopAndInspect(ctx); err != nil {
 			return errors.Join(removalErr, err)
 		}
-		return errors.Join(diagnostic.New("diagnostic.runtime.stopInspection", "stop was requested, but saved runtime state needs inspection"), removalErr, a.reconcileManagedDesktop(ctx, 0))
+		return errors.Join(diag.New("diagnostic.runtime.stopInspection", "stop was requested, but saved runtime state needs inspection"), removalErr, a.reconcileManagedDesktop(ctx, 0))
 	}
 	if action == "stop" {
 		if err := a.stopLocked(ctx); err != nil {
@@ -216,15 +239,12 @@ func serviceStopped(status service.Status) bool {
 }
 
 func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
-	m, target, err := a.load()
+	m, deployed, err := a.loadCurrent()
 	if err != nil {
 		return err
 	}
 	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return err
-	}
-	status, err := a.Service.Inspect(ctx)
+	status, err := a.verifiedStatus(ctx)
 	if err != nil {
 		return err
 	}
@@ -242,14 +262,10 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	// after preparation because another process may have taken a socket meanwhile.
 	if action == "start" && serviceStopped(status) {
 		if err := a.checkPorts(ctx, m); err != nil {
-			return a.suggestStartPort(ctx, m, target, m.Port, err)
+			return a.suggestStartPort(ctx, m, deployed.target, m.Port, err)
 		}
 	}
-	configBytes, err := store.Read(config)
-	if err != nil {
-		return err
-	}
-	candidate, err := a.prepareGeoCandidate(ctx, bin, m, configBytes)
+	candidate, err := a.prepareGeoCandidate(ctx, bin, m, deployed.raw)
 	if err != nil {
 		return err
 	}
@@ -260,7 +276,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	}
 	needsGeo := geoCandidateNeedsPublication(candidate, m)
 	if status.State == "deactivating" || status.State == "reloading" || (needsGeo && !status.Active && !serviceStopped(status)) {
-		return diagnostic.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
+		return diag.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
 	}
 	if err := a.checkListenerFiles(ctx, manifestSettings(m)); err != nil {
 		return err
@@ -268,7 +284,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	if !status.Active && status.State != "activating" {
 		if err := a.checkPorts(ctx, m); err != nil {
 			if action == "start" && serviceStopped(status) {
-				return a.suggestStartPort(ctx, m, target, m.Port, err)
+				return a.suggestStartPort(ctx, m, deployed.target, m.Port, err)
 			}
 			return err
 		}
@@ -300,7 +316,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 		}
 	}
 	if needsGeo {
-		if err := a.publishPreparedGeo(ctx, target, m, configBytes, status, candidate); err != nil {
+		if err := a.publishPreparedGeo(ctx, deployed.target, m, deployed.raw, status, candidate); err != nil {
 			return a.finishOperation(r, raw, err)
 		}
 	}
@@ -350,23 +366,4 @@ func (a *App) retryLimitedStart(ctx context.Context, action string, svc startLim
 
 func geoCandidateNeedsPublication(c *geoCandidate, m manifest) bool {
 	return !maps.Equal(c.Before, c.After) || !maps.Equal(c.Sources, m.GeoSources)
-}
-
-func (a *App) Port(ctx context.Context) (int, error) {
-	var port int
-	err := a.locked(ctx, func() error {
-		m, _, err := a.load()
-		if err != nil {
-			return err
-		}
-		port = manifestSettings(m).LoopbackMixedPort()
-		if port == 0 && m.Port != 0 {
-			return terminalLoopbackUnavailable()
-		}
-		return nil
-	})
-	if err == nil && port == 0 {
-		return 0, diagnostic.New("diagnostic.settings.mixedDisabled", "enable a mixed proxy port before exporting shell proxy settings")
-	}
-	return port, err
 }

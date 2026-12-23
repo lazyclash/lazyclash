@@ -1,4 +1,3 @@
-// Package download applies one download method to all Mihomo requests.
 package download
 
 import (
@@ -11,9 +10,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
+// Error carries a stable category without retaining a sensitive URL or body.
 type Error struct {
 	Kind, Operation string
 	StatusCode      int
@@ -34,47 +34,47 @@ func (e *Error) Diagnostic() error {
 	operation := networkDiagnosticLabel(e.Operation)
 	kind := networkDiagnosticLabel(e.Kind)
 	if e.StatusCode != 0 {
-		return diagnostic.New("diagnostic.network.httpFailure", "%s failed: HTTP %d (%s)", operation, e.StatusCode, kind)
+		return diag.New("diagnostic.network.httpFailure", "%s failed: HTTP %d (%s)", operation, e.StatusCode, kind)
 	}
-	return diagnostic.New("diagnostic.network.failure", "%s failed: %s", operation, kind)
+	return diag.New("diagnostic.network.failure", "%s failed: %s", operation, kind)
 }
 
 func networkDiagnosticLabel(value string) error {
 	switch value {
 	case "connection proxy":
-		return diagnostic.New("diagnostic.network.operation.proxy", "connection proxy")
+		return diag.New("diagnostic.network.operation.proxy", "connection proxy")
 	case "official version query":
-		return diagnostic.New("diagnostic.network.operation.versionQuery", "official version query")
+		return diag.New("diagnostic.network.operation.versionQuery", "official version query")
 	case "official version response":
-		return diagnostic.New("diagnostic.network.operation.versionResponse", "official version response")
+		return diag.New("diagnostic.network.operation.versionResponse", "official version response")
 	case "release-file connection test":
-		return diagnostic.New("diagnostic.network.operation.fileTest", "release-file connection test")
+		return diag.New("diagnostic.network.operation.fileTest", "release-file connection test")
 	case "GEO data download":
-		return diagnostic.New("diagnostic.network.operation.geoDownload", "GEO data download")
+		return diag.New("diagnostic.network.operation.geoDownload", "GEO data download")
 	case "release-file download":
-		return diagnostic.New("diagnostic.network.operation.download", "release-file download")
+		return diag.New("diagnostic.network.operation.download", "release-file download")
 	case "canceled":
-		return diagnostic.New("diagnostic.network.kind.canceled", "canceled")
+		return diag.New("diagnostic.network.kind.canceled", "canceled")
 	case "timeout":
-		return diagnostic.New("diagnostic.network.kind.timeout", "timeout")
+		return diag.New("diagnostic.network.kind.timeout", "timeout")
 	case "DNS lookup":
-		return diagnostic.New("diagnostic.network.kind.dns", "DNS lookup")
+		return diag.New("diagnostic.network.kind.dns", "DNS lookup")
 	case "TLS certificate":
-		return diagnostic.New("diagnostic.network.kind.certificate", "TLS certificate")
+		return diag.New("diagnostic.network.kind.certificate", "TLS certificate")
 	case "TLS handshake":
-		return diagnostic.New("diagnostic.network.kind.handshake", "TLS handshake")
+		return diag.New("diagnostic.network.kind.handshake", "TLS handshake")
 	case "proxy connection":
-		return diagnostic.New("diagnostic.network.kind.proxyConnection", "proxy connection")
+		return diag.New("diagnostic.network.kind.proxyConnection", "proxy connection")
 	case "network connection":
-		return diagnostic.New("diagnostic.network.kind.connection", "network connection")
+		return diag.New("diagnostic.network.kind.connection", "network connection")
 	case "HTTP response":
-		return diagnostic.New("diagnostic.network.kind.response", "HTTP response")
+		return diag.New("diagnostic.network.kind.response", "HTTP response")
 	case "proxy authentication":
-		return diagnostic.New("diagnostic.network.kind.proxyAuthentication", "proxy authentication")
+		return diag.New("diagnostic.network.kind.proxyAuthentication", "proxy authentication")
 	case "rate limit":
-		return diagnostic.New("diagnostic.network.kind.rateLimit", "rate limit")
+		return diag.New("diagnostic.network.kind.rateLimit", "rate limit")
 	case "permission denied or rate limit":
-		return diagnostic.New("diagnostic.network.kind.permission", "permission denied or rate limit")
+		return diag.New("diagnostic.network.kind.permission", "permission denied or rate limit")
 	default:
 		return errors.New(value)
 	}

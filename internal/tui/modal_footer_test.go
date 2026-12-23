@@ -10,18 +10,18 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestModalFooterFitsWholeGroupOrStacksAllButtons(t *testing.T) {
-	buttons := []components.FooterButton{
-		{ID: "cancel", Label: "取消", Options: components.ButtonOptions{Focused: true, Plain: true}},
-		{ID: "test", Label: "Test", Options: components.ButtonOptions{Disabled: true, Plain: true, Width: 8}},
-		{ID: "save", Label: "保存", Options: components.ButtonOptions{Kind: components.ButtonPrimary, Plain: true}},
+	buttons := []widget.ButtonSpec{
+		{ID: "cancel", Label: "取消", Options: widget.ButtonOptions{Focused: true, Plain: true}},
+		{ID: "test", Label: "Test", Options: widget.ButtonOptions{Disabled: true, Plain: true, Width: 8}},
+		{ID: "save", Label: "保存", Options: widget.ButtonOptions{Kind: widget.ButtonPrimary, Plain: true}},
 	}
 	// Natural widths are 8, 12 (reserved label width) and 8 terminal cells.
 	for _, width := range []int{40, 28, 27, 10} {
-		block := components.FooterButtons(width, buttons...)
+		block := widget.FooterButtons(width, buttons...)
 		if len(block.Targets) != 2 || block.Targets[0].ID != "cancel" || block.Targets[1].ID != "save" {
 			t.Fatalf("width %d: disabled action acquired a target: %+v", width, block.Targets)
 		}
@@ -55,7 +55,7 @@ func TestCloseAllKeepsBothButtonsAt24Columns(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.locale = i18n.New(lang)
-			m, _ = click(m, findTarget(t, m, "conn.close-all"))
+			m, _ = clickTarget(t, m, "conn.close-all")
 			m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 18})
 			cancel, confirm := findTarget(t, m, "conn.cancel"), findTarget(t, m, "conn.confirm")
 			if m.focus != cancel.ID || cancel.X != confirm.X || cancel.W != confirm.W || cancel.Y+1 != confirm.Y || confirm.X+confirm.W != 21 {
@@ -70,9 +70,8 @@ func TestCloseAllKeepsBothButtonsAt24Columns(t *testing.T) {
 			if m.focus != confirm.ID {
 				t.Fatal("Tab did not reach the lower action")
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			m, _ = update(m, special(tea.KeyEnter))
-			if m.connections.confirming || m.busy {
+			m, _ = update(m, shiftTab(), special(tea.KeyEnter))
+			if m.connections.Confirming || m.busy {
 				t.Fatal("Shift+Tab then Enter should cancel")
 			}
 		})
@@ -87,11 +86,11 @@ func TestPortReviewCanReturnToEditingAt24Columns(t *testing.T) {
 			m = reviewPorts(t, m)
 			m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 18})
 			back, apply := findTarget(t, m, "ports.back"), findTarget(t, m, "ports.apply")
-			if m.ports.focus != back.ID || apply.Y != back.Y+1 || back.X != apply.X || back.W != apply.W {
-				t.Fatalf("unexpected confirmation order: %+v %+v, focus %s", back, apply, m.ports.focus)
+			if m.network.Focus != back.ID || apply.Y != back.Y+1 || back.X != apply.X || back.W != apply.W {
+				t.Fatalf("unexpected confirmation order: %+v %+v, focus %s", back, apply, m.network.Focus)
 			}
 			m, _ = click(m, back)
-			if m.ports.step != "edit" || m.ports.mixed.Value() != "" || m.busy {
+			if m.network.Step != "edit" || m.network.Mixed.Value() != "" || m.busy {
 				t.Fatal("clicking Back to edit lost or submitted the draft")
 			}
 			findTarget(t, m, "ports.save")

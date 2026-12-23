@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"os"
 	"path/filepath"
@@ -21,9 +23,7 @@ func TestReadRuntimeConfigUsesVerifiedCommittedGeneration(t *testing.T) {
 	if got, err := a.ReadRuntimeConfig(t.Context()); err == nil || got != nil {
 		t.Fatal("returned a generation with an outstanding apply transaction")
 	}
-	if err := os.Remove(journal); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(journal))
 	write(t, path, append(raw, '#'))
 	if got, err := a.ReadRuntimeConfig(t.Context()); err == nil || got != nil || len(svc.actions) != actions {
 		t.Fatal("returned a modified file or changed the service")

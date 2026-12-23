@@ -2,8 +2,6 @@ package tui
 
 import (
 	"context"
-	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -12,20 +10,21 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type profileDialogs struct {
 	editor            profileEditorState
 	customization     customizationEditor
 	fields            profileCreateState
-	runtimeConfig     runtimeConfigViewer
+	runtimeConfig     document.Viewer
 	expiryAt          int64
 	cancelExpiry      context.CancelFunc
 	menuProfile       string
@@ -44,9 +43,9 @@ func (p *profileDialogs) detachEditors() {
 		next := *inputs
 		p.fields.profileInputs = &next
 	}
-	if widgets := p.customization.customizationWidgets; widgets != nil {
+	if widgets := p.customization.Widgets; widgets != nil {
 		next := *widgets
-		p.customization.customizationWidgets = &next
+		p.customization.Widgets = &next
 	}
 }
 
@@ -139,8 +138,7 @@ func (m *Model) profileURLKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 
 func (m *Model) focusProfileURL() tea.Cmd {
 	m.focusBodyControl("profiles.url")
-	m.profilesUI.Editing = true
-	return m.profilesUI.URL.Focus()
+	return m.profilesUI.FocusURL()
 }
 
 func (m *Model) profilePasteActive() bool {
@@ -163,37 +161,17 @@ func (m *Model) beginProfileURLImport() tea.Cmd {
 	if source == "" {
 		return nil
 	}
-	source, err := normalizeProfileSource(source)
+	source, err := profile.NormalizeSource(source)
 	if err != nil {
 		m.profilesUI.URLError, m.profilesUI.URLErrorValue = m.localizeError(err), m.profilesUI.URL.Value()
-		m.focus, m.profilesUI.Editing = "profiles.url", true
-		return m.profilesUI.URL.Focus()
+		m.focus = "profiles.url"
+		return m.profilesUI.FocusURL()
 	}
 	m.profilesUI.ClearValidation()
 	m.profilesUI.Blur()
 	m.profilesUI.Importing = true
 	m.focus = "profiles.add"
 	return m.beginProfileImport(app.ProfileDraft{Address: source}, "profile.add")
-}
-
-func normalizeProfileSource(source string) (string, error) {
-	source = strings.TrimSpace(source)
-	if source == "" {
-		return "", diagnostic.New("profiles.source_required", "Subscription source is required")
-	}
-	if profile.IsRemoteSource(source) {
-		u, err := url.ParseRequestURI(source)
-		if err != nil || u.Hostname() == "" {
-			return "", diagnostic.New("diagnostic.source.invalidURL", "invalid subscription URL")
-		}
-		return source, nil
-	}
-	// Check ambiguous input before filepath.Abs turns it into a plausible path.
-	first, _, _ := strings.Cut(source, "/")
-	if !filepath.IsAbs(source) && (strings.Contains(first, ":") || strings.Trim(source, "0123456789") == "") {
-		return "", diagnostic.New("profiles.source_invalid", "Enter an HTTP(S) URL or prefix the local path with ./")
-	}
-	return resolveLocalPath(source)
 }
 
 func (m *Model) reconcileProfileValidation() {
@@ -207,7 +185,7 @@ func (m *Model) reconcileProfileValidation() {
 func (m *Model) reconcileProfiles() {
 	m.reconcileProfileValidation()
 	if m.page == "profiles" && m.form == "" {
-		if m.focus == profilepage.CancelImportID && !m.importingProfile() {
+		if m.focus == profiles.CancelImportID && !m.importingProfile() {
 			m.focus = "profiles.url.paste"
 		}
 		if m.profilesNeedCore() && profileDownloadControl(m.focus) {
@@ -241,8 +219,8 @@ func (m *Model) profileCardClick(id string) (bool, tea.Cmd) {
 	if m.page != "profiles" || !strings.HasPrefix(id, "profile.") {
 		return false, nil
 	}
-	profiles := profileview.IDs(m.snapshot.Profiles)
-	index, card := profilepage.ActionIndex(id, "profile.", len(profiles))
+	ids := profileview.IDs(m.snapshot.Profiles)
+	index, card := profiles.ActionIndex(id, "profile.", len(ids))
 	if !card {
 		return false, nil
 	}
@@ -250,7 +228,7 @@ func (m *Model) profileCardClick(id string) (bool, tea.Cmd) {
 		return true, nil
 	}
 	m.profilesUI.Blur()
-	name := profiles[index]
+	name := ids[index]
 	if !m.snapshot.Installed {
 		return true, m.openProfileSettings(name)
 	}
@@ -272,8 +250,8 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	if !strings.HasPrefix(id, "profile.") && !strings.HasPrefix(id, "profiles.") {
 		return false, nil
 	}
-	profiles := profileview.IDs(m.snapshot.Profiles)
-	index, card := profilepage.ActionIndex(id, "profile.", len(profiles))
+	ids := profileview.IDs(m.snapshot.Profiles)
+	index, card := profiles.ActionIndex(id, "profile.", len(ids))
 	if !card && !strings.HasPrefix(id, "profiles.") && !strings.HasPrefix(id, "profile.delete.") {
 		return false, nil
 	}
@@ -283,7 +261,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	if id == profilepage.CancelImportID {
+	if id == profiles.CancelImportID {
 		if m.importingProfile() && !m.quitting {
 			m.cancelTask(false)
 		}
@@ -296,8 +274,8 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		m.focus = m.profileInstallFocus()
 		return true, nil
 	}
-	if profileID, ok := strings.CutPrefix(id, profilepage.DiagnosticsPrefix); ok {
-		if m.page != "profiles" || m.form != "" || !slices.Contains(profiles, profileID) {
+	if profileID, ok := strings.CutPrefix(id, profiles.DiagnosticsPrefix); ok {
+		if m.page != "profiles" || m.form != "" || !slices.Contains(ids, profileID) {
 			return true, nil
 		}
 		info := profileview.Info(&m.snapshot, profileID)
@@ -307,7 +285,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		return true, m.openProfileDiagnostics(profileID)
 	}
 
-	if index, ok := profilepage.ActionIndex(id, "profiles.menu.", len(profiles)); ok {
+	if index, ok := profiles.ActionIndex(id, "profiles.menu.", len(ids)); ok {
 		m.openProfileMenuForCard(index)
 		return true, nil
 	}
@@ -318,8 +296,8 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	if id == "profiles.url.paste" && m.page == "profiles" {
 		m.focus = "profiles.url"
 		if m.profileDialogs.yamlPaste.outstanding() || (m.profileDialogs.urlPastePending && m.profilesUI.PasteDeadline.IsZero()) {
-			m.profilesUI.Editing, m.profilesUI.PasteUnavailable = true, true
-			return true, m.profilesUI.URL.Focus()
+			m.profilesUI.PasteUnavailable = true
+			return true, m.profilesUI.FocusURL()
 		}
 		m.profileDialogs.urlPastePending = true
 		return true, m.profilesUI.RequestPaste()
@@ -329,7 +307,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	}
 	m.profilesUI.Blur()
 	if card {
-		return true, m.openProfileSettings(profiles[index])
+		return true, m.openProfileSettings(ids[index])
 	}
 	switch id {
 	case "profiles.create":
@@ -345,7 +323,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case "profiles.update-all":
-		if len(profiles) == 0 {
+		if len(ids) == 0 {
 			return true, nil
 		}
 		label := m.tr("profiles.updating_all")
@@ -372,11 +350,11 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		{"profiles.validate.", "validate"}, {"profiles.apply.", "apply"}, {"profiles.refresh.", "refresh"}, {"profiles.update.", "refresh"},
 		{"profiles.delete.", "delete"}, {"profile.delete.", "delete"},
 	} {
-		i, ok := profilepage.ActionIndex(id, action.prefix, len(profiles))
+		i, ok := profiles.ActionIndex(id, action.prefix, len(ids))
 		if !ok {
 			continue
 		}
-		name := profiles[i]
+		name := ids[i]
 		switch action.operation {
 		case "validate":
 			return true, m.beginProfileValidation(name)
@@ -459,11 +437,11 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 }
 
 func (m *Model) renderSourceForm(base string) (string, []layout.Region) {
-	width := min(profilepage.InputMaxWidth+2*components.DialogPadding, m.width)
+	width := min(profiles.InputMaxWidth+2*widget.DialogPadding, m.width)
 	if width < 24 || m.modalHeight() < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*components.DialogPadding
+	inner := width - 2*widget.DialogPadding
 	field := m.newModalTextField(formInputID, &m.input, m.tr("profiles.source_label"), m.tr("profiles.source_rule"), m.tr("profiles.source_help"), inner)
 	footer := m.textFormFooter(inner)
 	room := m.modalHeight() - 4 - len(footer.Lines)
@@ -481,7 +459,7 @@ func (m *Model) renderSourceForm(base string) (string, []layout.Region) {
 		field.label = heading
 	}
 	form := modalTextForm{
-		title:  modalFormTitle(m.tr("profiles.add_subscription"), inner),
+		title:  modal.Title(m.tr("profiles.add_subscription"), inner),
 		footer: footer, fields: []modalTextField{field},
 		invalid: formInputID, message: m.failure, messageColor: theme.Error,
 	}
@@ -500,7 +478,7 @@ func (m *Model) openForm() tea.Cmd {
 	m.form = "source"
 	m.name = ""
 	m.input.Reset()
-	m.paths.reset()
+	m.paths.Reset()
 	m.input.EchoMode = textinput.EchoNormal
 	m.input.Placeholder = m.tr("model.source_placeholder")
 	return m.focusFormInput(formInputID)

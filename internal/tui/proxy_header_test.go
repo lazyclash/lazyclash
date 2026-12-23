@@ -53,8 +53,7 @@ func TestProxiesHeaderOmitsGroupTotalAndManualRefresh(t *testing.T) {
 				if strings.Contains(m.contextHelp(), "r Refresh") {
 					t.Fatal("proxy help retained manual refresh instructions")
 				}
-				assertCanvas(t, m.screen, size[0], size[1])
-				assertRegions(t, m.targets, size[0], size[1])
+				assertScreen(t, m, size[0], size[1])
 			})
 		}
 	}
@@ -110,7 +109,7 @@ func TestProxiesIdleSearchLeavesDirectoryAndMembersUnobstructed(t *testing.T) {
 	m.layout()
 	for _, expanded := range []bool{false, true} {
 		if expanded {
-			m, _ = click(m, findTarget(t, m, "group.0"))
+			m, _ = clickTarget(t, m, "group.0")
 		}
 		if m.proxyFrame().ExpandedGroup("PROXY") != expanded {
 			t.Fatal("directory did not reach the expected expansion state")
@@ -143,7 +142,7 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 				m.layout()
 				provider := findTarget(t, m, "proxies.providers")
 				g := dashboardGeometry(m.dashboardOptions())
-				if provider.Y >= g.headerHeight {
+				if provider.Y >= g.HeaderHeight {
 					t.Fatal("provider button escaped the fixed header")
 				}
 				wantWidth := size.en
@@ -165,15 +164,14 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 					previous = target
 				}
 				if size.width >= 50 {
-					if provider.X+provider.W != g.headerX+g.headerWidth {
+					if provider.X+provider.W != g.HeaderX+g.HeaderWidth {
 						t.Fatal("provider action is not aligned to the header's right edge")
 					}
 					if gap := provider.X - previous.X - previous.W; gap != 4 {
 						t.Fatalf("mode choices should sit beside providers with a four-cell gap, got %d", gap)
 					}
 				}
-				assertCanvas(t, m.screen, size.width, size.height)
-				assertRegions(t, m.targets, size.width, size.height)
+				assertScreen(t, m, size.width, size.height)
 			})
 		}
 	}
@@ -236,8 +234,8 @@ func TestProxiesContentFocusDoesNotPaintOrphanMarker(t *testing.T) {
 				m.focus = "content"
 				m.layout()
 				g := dashboardGeometry(m.dashboardOptions())
-				line := strings.Split(m.screen, "\n")[g.y]
-				if ansi.Strip(ansi.Cut(line, max(0, g.x-1), g.x)) == "›" {
+				line := strings.Split(m.screen, "\n")[g.Y]
+				if ansi.Strip(ansi.Cut(line, max(0, g.X-1), g.X)) == "›" {
 					t.Fatal("proxy content focus painted a standalone marker above the group list")
 				}
 				m.focus = "group.0"

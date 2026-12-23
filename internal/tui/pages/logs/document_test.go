@@ -1,6 +1,8 @@
 package logs
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"strings"
 	"testing"
@@ -93,9 +95,7 @@ func TestLogsLevelAndTextFiltersKeepOnlyMatchingCoreEvents(t *testing.T) {
 		m.level = tc.level
 		m.search.SetValue(tc.query)
 		match, err := m.matcher()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		var got []string
 		for _, entry := range m.entries {
 			if match(entry) {

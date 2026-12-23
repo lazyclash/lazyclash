@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestObservedSelectionPinsProviderMember(t *testing.T) {
@@ -63,9 +64,7 @@ func TestObservedSelectionPinsProviderMember(t *testing.T) {
 						// client replaces the adapter without switching generations.
 						other := peer()
 						other.HTTP = a.HTTP
-						if err := other.UpdateProxyProvider(t.Context(), "remote"); err != nil {
-							t.Fatal(err)
-						}
+						testutil.NoError(t, other.updateProxyProvider(t.Context(), "remote", nil))
 					}
 					return proxyTestResponse(r, fmt.Sprintf(`{"type":"Socks5","id":"%s","name":"Same"}`, observed)), nil
 				case "GET /providers/proxies/remote":
@@ -88,9 +87,7 @@ func TestObservedSelectionPinsProviderMember(t *testing.T) {
 			})
 			snapshot, err := a.Snapshot(t.Context())
 			member, ok := snapshot.ProxyMembers.Lookup(snapshot.Proxies, "Choice", "Same")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if duplicate || metadataFailed {
 				if ok || metadataFailed != (snapshot.ProxyMembersDiagnostic != nil) {
 					t.Fatal("fixture unexpectedly resolved a member")
@@ -110,9 +107,7 @@ func TestObservedSelectionPinsProviderMember(t *testing.T) {
 				if phase == "unrelated update" || phase == "new duplicate" {
 					target = "other"
 				}
-				if err := a.UpdateObservedProxyProvider(t.Context(), target, snapshot.Source); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.UpdateObservedProxyProvider(t.Context(), target, snapshot.Source))
 				duplicate = duplicate || phase == "new duplicate"
 			case "during discovery":
 				replacing = true
@@ -127,7 +122,7 @@ func TestObservedSelectionPinsProviderMember(t *testing.T) {
 				finish()
 			}
 			if phase == "during write" {
-				if writes != 1 || !diagnostic.RequiresAttention(err) {
+				if writes != 1 || !diag.RequiresAttention(err) {
 					t.Fatalf("replacement after dispatch lost an unconfirmed change: %v, PUT=%d", err, writes)
 				}
 				return

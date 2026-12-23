@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"path/filepath"
 	"testing"
@@ -15,9 +17,7 @@ func TestObsoleteCustomizationSyntaxDoesNotRewriteStoredEdits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _, _ := customRulesApp(t, false)
 			lib, raw, err := a.library().Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			id := fixtureProfileID(lib, "saved")
 			record := lib.Profiles[id]
 			switch tc.category {
@@ -29,9 +29,7 @@ func TestObsoleteCustomizationSyntaxDoesNotRewriteStoredEdits(t *testing.T) {
 				record.Spec.Groups = tc.stored
 			}
 			lib.Profiles[id] = record
-			if err := a.library().Save(lib, raw); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.library().Save(lib, raw))
 			path := filepath.Join(a.Home, "profiles", id, tc.category+".yaml")
 			before := read(t, path)
 			_, err = a.GetProfileCustomization(t.Context(), id)

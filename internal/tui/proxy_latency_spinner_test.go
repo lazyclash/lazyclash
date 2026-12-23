@@ -9,9 +9,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func visibleLatencyLabel(t *testing.T, m Model, id string) string {
@@ -37,7 +37,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 	m.snapshot.Proxies["HK 01"] = proxy
 
 	idleID := m.probeSpinner.ID()
-	m, cmd := click(m, findTarget(t, m, delay))
+	m, cmd := clickTarget(t, m, delay)
 	if cmd == nil || m.probeSpinner.ID() == idleID || !m.probeSpinnerVisible() {
 		t.Fatal("clicking a node delay did not start a new spinner run")
 	}
@@ -69,7 +69,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 		t.Fatal("a tick after completion resumed the animation")
 	}
 
-	m, cmd = click(m, findTarget(t, m, delay))
+	m, cmd = clickTarget(t, m, delay)
 	if cmd == nil || m.probeSpinner.ID() == stale.ID || !m.probeSpinnerVisible() {
 		t.Fatal("retest did not start an independent spinner run")
 	}
@@ -141,7 +141,7 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 		t.Fatal("cancel did not stop group measurements")
 	}
 	m, cmd = update(m, oldTick)
-	if cmd != nil || visibleProxyReading(t, m, queuedID) != components.IconTest {
+	if cmd != nil || visibleProxyReading(t, m, queuedID) != widget.IconTest {
 		t.Fatal("formerly active nodes still animated after group cancellation")
 	}
 }

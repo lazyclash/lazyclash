@@ -9,7 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestWorkspaceEmptyDetailsCenterBetweenTitleAndFooter(t *testing.T) {
@@ -19,11 +20,11 @@ func TestWorkspaceEmptyDetailsCenterBetweenTitleAndFooter(t *testing.T) {
 				name, key, action string
 				item, groupRows   int
 			}{
-				{"local", "no_yaml", customOverrideEdit, workspaceProfileItem, 1},
-				{"global", "no_yaml", customOverrideEdit, -1, 2},
-				{"rules", "empty_rules", customIncrementalEdit, workspaceRulesItem, 1},
-				{"nodes", "empty_proxies", customIncrementalEdit, workspaceProxiesItem, 1},
-				{"groups", "empty_groups", customIncrementalEdit, workspaceGroupsItem, 1},
+				{"local", "no_yaml", overrides.EditID, overrides.ProfileItem, 1},
+				{"global", "no_yaml", overrides.EditID, -1, 2},
+				{"rules", "empty_rules", overrides.IncrementalEditID, overrides.RulesItem, 1},
+				{"nodes", "empty_proxies", overrides.IncrementalEditID, overrides.ProxiesItem, 1},
+				{"groups", "empty_groups", overrides.IncrementalEditID, overrides.GroupsItem, 1},
 			} {
 				t.Run(fmt.Sprintf("%d/%s/%s", width, language, pane.name), func(t *testing.T) {
 					m, b := customizationFixtureModel(t)
@@ -31,24 +32,24 @@ func TestWorkspaceEmptyDetailsCenterBetweenTitleAndFooter(t *testing.T) {
 					m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
 					isGlobal := pane.item < 0
 					if isGlobal {
-						m = acceptCustomizationFixture(t, m, m.openGlobalOverride())
+						m.finishCustomization(t, m.openGlobalOverride())
 					} else {
-						m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-						m, _ = click(m, findTarget(t, m, customizationAction(pane.item)))
+						m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+						m, _ = click(m, findTarget(t, m, overrides.RowID(pane.item)))
 					}
-					x, end := components.DialogPadding, width-components.DialogPadding
+					x, end := widget.DialogPadding, width-widget.DialogPadding
 					body := 3 // Below dialog title and divider; 24 rows isn't floating.
 					wide := m.customizationWide() && !isGlobal
 					if wide {
-						rail := findTarget(t, m, customBack)
+						rail := findTarget(t, m, overrides.BackID)
 						x = rail.X + rail.W + 3
 					}
 					if !wide && !isGlobal {
 						body++ // Detail title, omitted when the rail already labels the pane.
 					}
-					closeID := customClose
+					closeID := overrides.CloseID
 					if isGlobal {
-						closeID = customBack
+						closeID = overrides.BackID
 					}
 					footer := findTarget(t, m, closeID).Y
 					rows := strings.Split(ansi.Strip(m.View().Content), "\n")
@@ -62,12 +63,12 @@ func TestWorkspaceEmptyDetailsCenterBetweenTitleAndFooter(t *testing.T) {
 						t.Fatal("existing footer action moved into the empty state", action)
 					}
 					if pane.name == "local" {
-						assertCustomizationReadingOrder(t, m, []string{customClose, customOverrideEdit})
+						assertCustomizationReadingOrder(t, m, []string{overrides.CloseID, overrides.EditID})
 						if strings.Count(strings.Join(rows, "\n"), m.tr("customization.workspace.edit_local")) != 1 {
 							t.Fatalf("Edit must occur only once: %+v", action)
 						}
 					}
-					if hasAction(m.targets, customDocument) || b.overrideWrites != 0 {
+					if hasAction(m.targets, overrides.DocumentID) || b.overrideWrites != 0 {
 						t.Fatal("empty preview unexpectedly had a document or made a write")
 					}
 				})
@@ -92,17 +93,17 @@ func TestWorkspaceEmptyLocalKeepsCreateAndCloseInShortTerminal(t *testing.T) {
 	m, b := customizationFixtureModel(t)
 	m.locale = i18n.New(i18n.English)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-	m, _ = click(m, findTarget(t, m, customizationAction(workspaceProfileItem)))
-	focusCustomizationByTab(t, &m, customOverrideEdit)
+	m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+	m, _ = click(m, findTarget(t, m, overrides.RowID(overrides.ProfileItem)))
+	focusCustomizationByTab(t, &m, overrides.EditID)
 	for _, height := range []int{9, 8} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: height})
-		if m.profileDialogs.customization.Page.Focus != customOverrideEdit {
+		if m.profileDialogs.customization.Page.Focus != overrides.EditID {
 			t.Fatal("resizing lost focus on the footer create button")
 		}
-		actions := []string{customBack, customClose, customOverrideEdit}
+		actions := []string{overrides.BackID, overrides.CloseID, overrides.EditID}
 		assertCustomizationReadingOrder(t, m, actions)
-		focusCustomizationByTab(t, &m, customBack)
+		focusCustomizationByTab(t, &m, overrides.BackID)
 		assertCustomizationTabs(t, &m, actions)
 	}
 	if b.overrideWrites != 0 {

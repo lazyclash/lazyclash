@@ -68,8 +68,7 @@ const providerDelayDirectory = `{"providers":{
 }}`
 
 func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
-	a, s := installedApp(t)
-	s.active = true
+	a, _ := runningApp(t)
 	var delayPath string
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/proxies" {
@@ -119,8 +118,7 @@ func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 func TestProxyDelayRejectsEmptyAndNonmemberSelectedReferences(t *testing.T) {
 	for _, selected := range []string{"", "outside"} {
 		t.Run("selected="+selected, func(t *testing.T) {
-			a, s := installedApp(t)
-			s.active = true
+			a, _ := runningApp(t)
 			delayCalls := 0
 			a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 				if r.URL.Path == "/proxies" {
@@ -140,8 +138,7 @@ func TestProxyDelayRejectsEmptyAndNonmemberSelectedReferences(t *testing.T) {
 }
 
 func TestProxyDelayUsesLiveProviderSourceAndPreservesGroupRoute(t *testing.T) {
-	a, s := installedApp(t)
-	s.active = true
+	a, _ := runningApp(t)
 	directory := providerDelayDirectory
 	var tested string
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -196,8 +193,7 @@ func TestProxyDelayReleasesLockAndRejectsChangedCore(t *testing.T) {
 }
 
 func testProxyDelayChangedCore(t *testing.T, change string) {
-	a, s := installedApp(t)
-	s.active = true
+	a, s := runningApp(t)
 	owner := &proxyPIDService{fakeService: s, pid: 100}
 	a.Service = owner
 	started, finish := make(chan struct{}), make(chan struct{})
@@ -294,8 +290,7 @@ func TestProxyDelayUnavailableOwnershipAndCancellation(t *testing.T) {
 }
 
 func TestSnapshotGroupsAndMetadataShareOneObservation(t *testing.T) {
-	a, s := installedApp(t)
-	s.active = true
+	a, _ := runningApp(t)
 	proxyCalls := 0
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
@@ -321,8 +316,7 @@ func TestSnapshotGroupsAndMetadataShareOneObservation(t *testing.T) {
 }
 
 func TestSnapshotIncludesLiveProviderMembers(t *testing.T) {
-	a, s := installedApp(t)
-	s.active = true
+	a, _ := runningApp(t)
 	directory := providerDelayDirectory
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {

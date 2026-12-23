@@ -8,13 +8,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestKeyHintsPrioritizeContentBeforePinningToggle(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{20, 26, 40, 60, 80, 120} {
-			for _, page := range navPages() {
+			for _, page := range prefs.StartPages() {
 				t.Run(fmt.Sprintf("%s/%s/%d", language, page, width), func(t *testing.T) {
 					m := ready(&fakeBackend{})
 					m.locale, m.page, m.focus = i18n.New(language), page, "content"
@@ -110,7 +112,7 @@ func TestInstallLanguageHintFitsBetweenFormAndQuit(t *testing.T) {
 			plain := ansi.Strip(line)
 			if ansi.StringWidth(plain) != width-4 || strings.Contains(plain, "…") ||
 				!strings.Contains(plain, "Enter") || !strings.Contains(plain, "Esc") ||
-				hit.ID != installLanguage || ansi.Cut(plain, hit.X, hit.X+hit.W) != "L "+destination ||
+				hit.ID != frame.InstallLanguageID || ansi.Cut(plain, hit.X, hit.X+hit.W) != "L "+destination ||
 				width >= 54 && !strings.HasSuffix(plain, m.tr("dashboard.footer.quit")) ||
 				width >= 80 && !strings.Contains(plain, "Tab") ||
 				width >= 100 && !strings.Contains(plain, m.tr("dashboard.footer.hideHints")) {
@@ -153,7 +155,7 @@ func TestEditingHintExplainsHowToToggleHints(t *testing.T) {
 			case "profiles":
 				m.focus, m.profilesUI.Editing = "profiles.url", true
 			case "connections":
-				m.focus, m.connections.editing = "conn.search", true
+				m.focus, m.connections.Editing = "conn.search", true
 			case "rules":
 				m.focus, m.rules.Editing = "rules.search", true
 			case "logs":

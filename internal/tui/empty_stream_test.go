@@ -7,7 +7,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -35,9 +34,9 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 			{"empty", "connections.empty", "", func(*Model) {}},
 			{"filter", "connections.no_matches", "conn.reset-filter", func(m *Model) {
 				m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 0)}
-				m.connections.search.SetValue("missing")
+				m.connections.Search.SetValue("missing")
 			}},
-			{"filtered-empty", "connections.empty", "", func(m *Model) { m.connections.search.SetValue("missing") }},
+			{"filtered-empty", "connections.empty", "", func(m *Model) { m.connections.Search.SetValue("missing") }},
 			{"uninstalled", "runtime.status.not_installed", "card.install", func(m *Model) {
 				m.snapshot.Installed = false
 			}},
@@ -47,36 +46,36 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 			{"filtered-stopped", "runtime.status.stopped", "core.start", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.runtime.snapshot.State, m.runtime.snapshot.Connections = "stopped", nil
-				m.connections.search.SetValue("missing")
+				m.connections.Search.SetValue("missing")
 			}},
 			{"filtered-uninstalled", "runtime.status.not_installed", "card.install", func(m *Model) {
 				m.snapshot.Installed = false
-				m.connections.search.SetValue("missing")
+				m.connections.Search.SetValue("missing")
 			}},
 			{"invalid-regex-stopped", "connections.invalid_regex", "conn.reset-filter", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.connections.Regex = true
-				m.connections.search.SetValue("[")
+				m.connections.Search.SetValue("[")
 			}},
 			{"failed-service", "runtime.status.failed", "core.start", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "failed", false
 			}},
 			{"read-failure", "empty.read_failed", "conn.retry", func(m *Model) {
 				m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "connection source unavailable"
-				m.connections.search.SetValue("missing")
+				m.connections.Search.SetValue("missing")
 			}},
 			{"loading", "connections.loading", "", func(m *Model) {
 				m.runtime.received = false
-				m.connections.search.SetValue("missing")
+				m.connections.Search.SetValue("missing")
 			}},
 			{"closed-history", "connections.closed_empty", "", func(m *Model) {
-				m.connections.closedView = true
+				m.connections.ClosedView = true
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
-				m.connections.search.SetValue("missing")
+				m.connections.Search.SetValue("missing")
 			}},
 			{"invalid-regex-archive", "connections.invalid_regex", "conn.reset-filter", func(m *Model) {
-				m.connections.closedView, m.connections.Regex = true, true
-				m.connections.search.SetValue("[")
+				m.connections.ClosedView, m.connections.Regex = true, true
+				m.connections.Search.SetValue("[")
 			}},
 		} {
 			t.Run(language+"/"+test.name, func(t *testing.T) {
@@ -145,7 +144,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 					m.width, m.height = size[0], size[1]
 					body, targets := m.logsBody(dashboardBodyWidth(m.dashboardOptions()))
 					footerRows := 0
-					if status, _ := m.logs.Status(m.logViewport()); status != "" || (m.logs.Paused() || m.logs.Reading().Browsing) {
+					if status, _ := m.logs.Status(m.logViewport()); status != "" || (m.logs.Reading().Paused || m.logs.Reading().Browsing) {
 						footerRows = 1
 					}
 					assertStreamEmptyCentered(t, body, dashboardBodyWidth(m.dashboardOptions()), footerRows)
@@ -200,13 +199,12 @@ func TestConnectionSortingTracksLiveSamplesAndOfflineHistory(t *testing.T) {
 		}
 		assertSort := func(enabled bool) {
 			t.Helper()
-			if hasAction(m.targets, sortID) != enabled || hasAction(m.focusTargets(), sortID) != enabled || strings.Contains(m.connectionsContextHelp(), m.tr("navigation.connections.sort")) != enabled {
-				t.Fatalf("size=%v closed=%v: sort hit regions, Tab order and hint should be available=%v", size, m.connections.closedView, enabled)
+			if hasAction(m.targets, sortID) != enabled || hasAction(m.focusTargets(), sortID) != enabled || strings.Contains(m.connectionHints().String(), m.tr("navigation.connections.sort")) != enabled {
+				t.Fatalf("size=%v closed=%v: sort hit regions, Tab order and hint should be available=%v", size, m.connections.ClosedView, enabled)
 			}
-			order, reverse := m.connections.sort, m.connections.sortReversed
-			m, _ = update(m, key("s"))
-			m, _ = update(m, key("S"))
-			if (m.connections.sort != order) != enabled || enabled && !m.connections.sortReversed || !enabled && m.connections.sortReversed != reverse {
+			order, reverse := m.connections.Order, m.connections.Reversed
+			m, _ = update(m, key("s"), key("S"))
+			if (m.connections.Order != order) != enabled || enabled && !m.connections.Reversed || !enabled && m.connections.Reversed != reverse {
 				t.Fatal("sort shortcuts did not follow the visible controls")
 			}
 		}
@@ -217,16 +215,14 @@ func TestConnectionSortingTracksLiveSamplesAndOfflineHistory(t *testing.T) {
 		m.focus = sortID
 		m.snapshot.Installed = false
 		m.layout()
-		if m.focus != "conn.active" {
-			t.Fatalf("disappearing sort control left focus on %q", m.focus)
-		}
+		assertFocus(t, m, "conn.active")
 		assertSort(false)
-		m, _ = click(m, findTarget(t, m, "conn.closed"))
+		m, _ = clickTarget(t, m, "conn.closed")
 		assertSort(true)
-		m, _ = click(m, findTarget(t, m, "conn.clear-history"))
+		m, _ = clickTarget(t, m, "conn.clear-history")
 		assertSort(false)
 		m.snapshot.Installed = true
-		m, _ = click(m, findTarget(t, m, "conn.active"))
+		m, _ = clickTarget(t, m, "conn.active")
 		assertSort(true)
 	}
 }
@@ -266,14 +262,14 @@ func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) 
 		t.Fatal("clear filters did not restore retained log entries")
 	}
 	m.focus = "logs.reset-filters"
-	if !strings.HasPrefix(m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()), m.tr("empty.clear_filters_hint")) {
+	if !strings.HasPrefix(m.logs.Hints(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()).String(), m.tr("empty.clear_filters_hint")) {
 		t.Fatal("clear filters advertised a different action")
 	}
 	m = emptyStreamModel(t, i18n.English, "connections")
 	m.runtime.active, m.runtime.pending = false, false
 	m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "connection source unavailable"
 	m.focus = "conn.retry"
-	if m.activate("conn.retry") == nil || !m.runtime.active || !strings.HasPrefix(m.connectionsContextHelp(), m.tr("empty.connections.retry_hint")) {
+	if m.activate("conn.retry") == nil || !m.runtime.active || !strings.HasPrefix(m.connectionHints().String(), m.tr("empty.connections.retry_hint")) {
 		t.Fatal("connection retry did not restart observation with a matching hint")
 	}
 	m.stopRuntime()
@@ -282,13 +278,13 @@ func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) 
 		t.Fatal("busy connection retry started another observation")
 	}
 	m.busy = false
-	m.connections.search.SetValue("missing")
+	m.connections.Search.SetValue("missing")
 	m.focus = "conn.reset-filter"
-	if !strings.HasPrefix(m.connectionsContextHelp(), m.tr("empty.clear_filters_hint")) {
+	if !strings.HasPrefix(m.connectionHints().String(), m.tr("empty.clear_filters_hint")) {
 		t.Fatal("clear connection filters advertised a different action")
 	}
 	m.connectionActivate("conn.reset-filter")
-	if m.connections.search.Value() != "" || !m.connections.editing {
+	if m.connections.Search.Value() != "" || !m.connections.Editing {
 		t.Fatal("clear connection search did not restore the list input")
 	}
 }
@@ -308,11 +304,10 @@ func TestLivePageRecoveryLeavesSearchWithoutClearingTheQuery(t *testing.T) {
 				m.rules.Snapshot.State, m.rules.Received = "stopped", true
 				m.enterContent()
 				m.layout()
-				m, _ = update(m, key("/"))
-				m, _ = update(m, key("z"))
-				m, _ = click(m, findTarget(t, m, action))
-				if m.rules.Editing || m.connections.editing || m.logs.Editing() ||
-					m.rules.Search.Value()+m.connections.search.Value()+m.logs.Filters().Query != "z" {
+				m, _ = update(m, key("/"), key("z"))
+				m, _ = clickTarget(t, m, action)
+				if m.rules.Editing || m.connections.Editing || m.logs.Editing() ||
+					m.rules.Search.Value()+m.connections.Search.Value()+m.logs.Filters().Query != "z" {
 					t.Fatal("recovery left a hidden editor active or lost the search")
 				}
 				if action == "card.install" {
@@ -346,7 +341,7 @@ func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing
 					switch condition {
 					case "filter":
 						setLogQuery(&m, "missing")
-						m.connections.search.SetValue("missing")
+						m.connections.Search.SetValue("missing")
 					case "failure":
 						m.logs.StartReconnect(errors.New("log source unavailable"))
 						m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "connection source unavailable"
@@ -401,7 +396,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 					switch condition {
 					case "filter":
 						m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 0)}
-						m.connections.search.SetValue("missing")
+						m.connections.Search.SetValue("missing")
 					case "failure":
 						m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "source unreadable"
 					case "initial-failure":
@@ -414,7 +409,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 						// A source failure occurs inside the existing monitor, not
 						// during the first pending subscription.
 						m.runtime.active, m.runtime.pending = true, false
-					} else if status, _ := m.connectionStatus(); status != "" || m.connectionsEmptyState().Title != m.tr("empty.read_failed") {
+					} else if status, _ := m.connectionView().Status(); status != "" || m.connectionsEmptyState().Title != m.tr("empty.read_failed") {
 						t.Fatal("initial failure should only appear in the empty viewport")
 					}
 					m.layout()
@@ -424,8 +419,8 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 						t.Fatalf("toolbar height at %v = %d, want pinned=%t", size, o.BodyTopRows, pinned)
 					}
 					g := dashboardGeometry(o)
-					bar := m.connectionsToolbar(g.width, m.connectionToolbarRows(g.width))
-					body, _ := m.connectionsBody(g.width)
+					bar := m.connectionView().Toolbar(g.Width, m.connectionView().ToolbarRows(g.Width))
+					body, _ := m.connectionsBody(g.Width)
 					if !pinned && !strings.HasPrefix(body, strings.Join(bar.Lines, "\n")) {
 						t.Fatal("making room for an empty state truncated the toolbar")
 					}
@@ -434,7 +429,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 						t.Fatal("test did not exercise an empty state with a recovery action")
 					}
 					m, _ = update(m, special(tea.KeyPgDown))
-					if len(strings.Split(body, "\n")) > g.height && m.scroll == 0 {
+					if len(strings.Split(body, "\n")) > g.Height && m.scroll == 0 {
 						t.Fatal("empty list swallowed PgDn instead of scrolling its document")
 					}
 					m, _ = update(m, special(tea.KeyEnd))
@@ -443,8 +438,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 					if !strings.Contains(joined, state.Title) || state.ActionID != "" && !hasAction(m.targets, state.ActionID) {
 						t.Fatalf("empty reason or action was unreachable at %v:\n%s", size, plain)
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 					m, _ = update(m, special(tea.KeyHome))
 					if m.scroll != 0 {
 						t.Fatal("Home did not return to the complete toolbar")

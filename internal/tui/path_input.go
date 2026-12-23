@@ -34,7 +34,7 @@ func (m *Model) browsePathDirectory() bool {
 	if value == "" || profile.IsRemoteSource(value) {
 		return false
 	}
-	path, err := normalizeProfileSource(value)
+	path, err := profile.NormalizeSource(value)
 	if err != nil {
 		if m.profileFieldsForm() {
 			m.profileSourceError(m.localizeError(err))

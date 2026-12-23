@@ -18,6 +18,8 @@ type Region struct {
 	SelectRight bool
 	// The final line contains a switch, sometimes after a wrapped caption.
 	Switch bool `json:"-"`
+	// The complete row participates in modal highlighting and spacing.
+	ControlRow bool `json:"-"`
 	// Leading cells that accept clicks without triggering hover feedback.
 	HoverInset uint8 `json:"-"`
 	// Cards require their title row (one-based) to identify the action.

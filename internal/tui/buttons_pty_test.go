@@ -1,7 +1,8 @@
 package tui
 
 import (
-	"encoding/json"
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"os"
 	"strings"
@@ -11,18 +12,15 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // TestButtonsPTYFixture is an opt-in terminal harness for the actual shared
 // button view. It uses no backend, files other than the report, or services.
 func TestButtonsPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_BUTTONS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit button PTY report path required")
-	}
+	report := ptyReportPath(t, "BUTTONS")
 	m := buttonsPTYModel{width: 120, height: 32, selected: "global", focus: "global", profile: colorprofile.ANSI256, actions: map[string]int{}}
 	if os.Getenv("COLORTERM") == "truecolor" {
 		m.profile = colorprofile.TrueColor
@@ -30,17 +28,9 @@ func TestButtonsPTYFixture(t *testing.T) {
 	m.profile = theme.Profile(os.Environ(), m.profile)
 	m.chinese = os.Getenv("LAZYCLASH_BUTTONS_PTY_LANGUAGE") == "zh-Hans"
 	result, err := tea.NewProgram(m, tea.WithoutSignalHandler()).Run()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	final := result.(buttonsPTYModel)
-	raw, err := json.Marshal(map[string]any{"selected": final.selected, "actions": final.actions})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePTYReport(t, report, map[string]any{"selected": final.selected, "actions": final.actions})
 }
 
 type buttonsPTYModel struct {
@@ -76,7 +66,7 @@ func (m buttonsPTYModel) layout() ([]string, []layout.Region) {
 			lines = append(lines, row, "", "Actions")
 			row, x = "", 0
 		}
-		o := components.ButtonOptions{Surface: theme.Panel, Focused: m.focus == id, Hovered: m.hover == id,
+		o := widget.ButtonOptions{Surface: theme.Panel, Focused: m.focus == id, Hovered: m.hover == id,
 			Disabled: m.disabled || id == "unavailable", Busy: m.busy,
 			Plain: m.profile <= colorprofile.ANSI}
 		if index < 3 {
@@ -84,15 +74,15 @@ func (m buttonsPTYModel) layout() ([]string, []layout.Region) {
 		}
 		switch id {
 		case "apply":
-			o.Kind = components.ButtonPrimary
+			o.Kind = widget.ButtonPrimary
 		case "delete":
-			o.Kind = components.ButtonDanger
+			o.Kind = widget.ButtonDanger
 		case "confirm":
-			o.Kind = components.ButtonDangerConfirm
+			o.Kind = widget.ButtonDangerConfirm
 		case "details":
-			o.Kind = components.ButtonText
+			o.Kind = widget.ButtonText
 		}
-		button := components.Button(labels[index], o)
+		button := widget.Button(labels[index], o)
 		width := ansi.StringWidth(button)
 		if x > 0 && x+width > m.width {
 			lines = append(lines, row)

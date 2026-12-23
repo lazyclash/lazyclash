@@ -7,16 +7,16 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const ModeHeaderMinWidth = 50
 
-func (m *Frame) ModeControl() components.Segmented {
+func (m *Frame) ModeControl() widget.Segmented {
 	modes := routemode.Control(m.Snapshot, m.Locale)
 	modes.Shape = m.Shape
 	modes.Disabled = !m.Ready() || m.Snapshot.Mode.Error != "" || m.Busy || m.Quitting
@@ -30,11 +30,6 @@ func (m *Frame) ModeToolbar(width int) layout.Block {
 		return m.ModeControl().Layout(width)
 	}
 	return layout.Block{}
-}
-func (m *Frame) Body(width int) (string, []layout.Region) {
-	layout := m.LayoutBody(width)
-	body := m.PaintBody(layout, 0, layout.Total)
-	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
 func (m *Frame) LayoutBody(width int) BodyLayout {
@@ -53,13 +48,13 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 	}
 	button := func(id, label string) {
 		o := m.buttonOptions(id, theme.Background)
-		o.Kind, o.Disabled = components.ButtonText, m.Busy || m.Quitting
+		o.Kind, o.Disabled = widget.ButtonText, m.Busy || m.Quitting
 		compact := id == "proxies.back" && m.Narrow()
 		if compact {
 			label = m.Icons.Glyph(IconBack)
-			o.Kind, o.Compact = components.ButtonIcon, true
+			o.Kind, o.Compact = widget.ButtonIcon, true
 		}
-		v := components.Button(layout.Clean(label), o)
+		v := widget.Button(layout.Clean(label), o)
 		hit := layout.Region{ID: id, Y: len(b.Lines), W: min(width, ansi.StringWidth(v)), H: 1}
 		if compact && !o.Disabled {
 			hit = hit.WithTooltip("proxies.back")
@@ -67,7 +62,7 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 		b.Targets = append(b.Targets, hit)
 		b.Lines = append(b.Lines, layout.Crop(v, width))
 	}
-	finishEmpty := func(state components.EmptyStateOptions) BodyLayout {
+	finishEmpty := func(state widget.EmptyStateOptions) BodyLayout {
 		height, _ := m.viewport()
 		height = max(1, height-len(b.Lines))
 		b.Append(m.empty(width, height, state))
@@ -81,8 +76,8 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 		if !m.Snapshot.Service.Active {
 			detail = m.tr("dashboard.status.unknown")
 		}
-		return finishEmpty(components.EmptyStateOptions{Title: m.tr("empty.proxies.failed"), Detail: detail, Error: true,
-			ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), ActionKind: components.ButtonPrimary, InlineAction: true})
+		return finishEmpty(widget.EmptyStateOptions{Title: m.tr("empty.proxies.failed"), Detail: detail, Error: true,
+			ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), ActionKind: widget.ButtonPrimary, InlineAction: true})
 	}
 	if m.Snapshot.Mode.Error != "" {
 		add(m.Locale.Diagnostic(m.Snapshot.Mode.Error, m.Snapshot.Mode.ErrorDiagnostic), theme.Warning)
@@ -92,10 +87,10 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 		add(saved+"  "+running, theme.Muted)
 	}
 	if m.Direct() {
-		return finishEmpty(components.EmptyStateOptions{Title: m.tr("proxies.direct.description")})
+		return finishEmpty(widget.EmptyStateOptions{Title: m.tr("proxies.direct.description")})
 	}
 	if m.MembersNeedRetry() {
-		b.Append(m.empty(width, 4, components.EmptyStateOptions{
+		b.Append(m.empty(width, 4, widget.EmptyStateOptions{
 			Title: m.tr("proxies.delay_members_unavailable"), Detail: m.localizeError(m.Snapshot.ProxyMembersDiagnostic),
 			Error: true, ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true,
 		}))
@@ -116,7 +111,7 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 	columns := m.HeaderColumns()
 	spacer := func(upper, lower string) {
 		if m.halfRowHeaders() && upper != lower {
-			b.Lines = append(b.Lines, layout.HalfRow(width, upper, lower, theme.Background))
+			b.Lines = append(b.Lines, widget.HalfRow(width, upper, lower, theme.Background))
 		} else {
 			b.Blank()
 		}
@@ -189,7 +184,7 @@ func (m *Frame) groupRows(gi, width int, grid Grid, indices []int, firstRow, end
 		}
 		var cells []layout.Block
 		for c := 0; c < grid.Columns && first+c < len(indices); c++ {
-			cells = append(cells, m.node(gi, indices[first+c], grid.CardWidth, grid.CardPadding))
+			cells = append(cells, m.Node(gi, indices[first+c], grid.CardWidth))
 		}
 		rowY := len(b.Lines)
 		for y := range cells[0].Lines {
@@ -218,28 +213,29 @@ func (m *Frame) groupRows(gi, width int, grid Grid, indices []int, firstRow, end
 	}
 	return b
 }
-func (m *Frame) EmptyDirectory() components.EmptyStateOptions {
+
+func (m *Frame) EmptyDirectory() widget.EmptyStateOptions {
 	if m.Query() != "" && m.groupsForMode() > 0 {
-		return components.EmptyStateOptions{Title: m.tr("proxies.search_no_match")}
+		return widget.EmptyStateOptions{Title: m.tr("proxies.search_no_match")}
 	}
 	if m.Snapshot.Mode.Actual == "global" && len(m.Snapshot.Groups) > 0 {
-		return components.EmptyStateOptions{Title: m.tr("proxies.no_groups_for_mode")}
+		return widget.EmptyStateOptions{Title: m.tr("proxies.no_groups_for_mode")}
 	}
 	if m.Snapshot.Applied != "" {
-		return components.EmptyStateOptions{Title: m.tr("proxies.no_groups")}
+		return widget.EmptyStateOptions{Title: m.tr("proxies.no_groups")}
 	}
 	title := m.tr("proxies.no_profiles")
 	if profileview.HasSaved(m.Snapshot.Profiles) {
 		title = m.tr("dashboard.profile.unselected")
 	}
-	return components.EmptyStateOptions{
+	return widget.EmptyStateOptions{
 		Title: title, ActionID: "proxies.profiles", ActionLabel: m.tr("proxies.open_profiles"),
 		Disabled: m.SnapshotStale,
 	}
 }
 
-func (m *Frame) emptyMembers(gi int) components.EmptyStateOptions {
-	state := components.EmptyStateOptions{Title: m.tr("proxies.empty_group")}
+func (m *Frame) emptyMembers(gi int) widget.EmptyStateOptions {
+	state := widget.EmptyStateOptions{Title: m.tr("proxies.empty_group")}
 	if len(m.Snapshot.Groups[gi].All) > 0 && m.Query() != "" {
 		state.Title = m.tr("proxies.search_no_match")
 		if m.SearchGroup() != "" {

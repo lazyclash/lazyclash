@@ -82,9 +82,6 @@ func (c scenery) word(p sprite, text string, x, y int, f font, offsets [9]int) i
 }
 
 func (o Options) wordmark(dst pixels, g geometry, c scenery) {
-	if o.graph() {
-		return
-	}
 	h := len(dst) / g.zoom
 	width := (g.x - g.originX) / g.zoom
 	p := sprite{dst, g.originX, g.originY, g.zoom}
@@ -123,7 +120,7 @@ func (o Options) wordmark(dst pixels, g geometry, c scenery) {
 		y = (h - 7) / 2
 	}
 	zx := c.word(p, "lazyclash", x, y, f, arc)
-	if o.Pet > 0 || o.Phase == Awake {
+	if o.Pet > 0 {
 		return
 	}
 	// The little Z beside the cat rises first. The next follows half a

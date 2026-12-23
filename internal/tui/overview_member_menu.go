@@ -7,9 +7,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Keep the directory that supplied the visible options until the user decides.
@@ -36,8 +36,8 @@ func (m *Model) openRouteMembers() {
 	if !ok || !proxies.Ready() {
 		return
 	}
-	control := components.Select{
-		Value: group.Now, Layout: components.SelectInline,
+	control := widget.Select{
+		Value: group.Now, Layout: widget.SelectInline,
 		SearchPlaceholder: m.tr("proxies.search_group_placeholder"),
 		NoMatches:         m.tr("proxies.search_no_members_match"),
 	}
@@ -47,7 +47,7 @@ func (m *Model) openRouteMembers() {
 			continue
 		}
 		seen[node] = true
-		control.Items = append(control.Items, components.MenuItem{
+		control.Items = append(control.Items, widget.MenuItem{
 			ID: node, Label: node, Suffix: proxies.CachedDelayLabel(group.Name, node),
 		})
 	}
@@ -67,7 +67,7 @@ func (m *Model) routeMembersCurrent() bool {
 		group.Now == saved.group.Now && slices.Equal(group.All, saved.group.All)
 }
 
-func (m *Model) applyRouteMember(result components.MenuResult) tea.Cmd {
+func (m *Model) applyRouteMember(result widget.MenuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}

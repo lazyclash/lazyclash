@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -12,8 +11,9 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
@@ -36,15 +36,11 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 	}))
 	defer server.Close()
 	a.HTTP = server.Client()
-	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: "Global-One"}); err != nil {
+	if _, err := a.SaveClientSettings(ctx, prefs.ClientEdit{Key: prefs.SubscriptionUserAgent, Value: "Global-One"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestProfile(ctx, a, ProfileDraft{Name: "inherited", Address: server.URL + "/inherited"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := createTestProfile(ctx, a, ProfileDraft{Name: "explicit", Address: server.URL + "/explicit", UserAgent: "Own/1"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, createTestProfile(ctx, a, ProfileDraft{Name: "inherited", Address: server.URL + "/inherited"}))
+	testutil.NoError(t, createTestProfile(ctx, a, ProfileDraft{Name: "explicit", Address: server.URL + "/explicit", UserAgent: "Own/1"}))
 	if *inherited.Load() != "Global-One" || *explicit.Load() != "Own/1" {
 		t.Fatal("initial User-Agent inheritance incorrect")
 	}
@@ -52,21 +48,18 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 	saved := func(name string) ProfileSettings {
 		t.Helper()
 		r, err := a.GetProfileSettings(ctx, testProfileID(t, a, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return r
 	}
 	original := saved("inherited")
 	if original.UserAgent != "" {
 		t.Fatal("global default was copied into the profile record")
 	}
-	local := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, local, []byte("rules: ['MATCH,DIRECT']\n"))
-	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionTimeout, Value: "1"}); err != nil {
+	local := fixtureFile(t, "profile.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
+	if _, err := a.SaveClientSettings(ctx, prefs.ClientEdit{Key: prefs.SubscriptionTimeout, Value: "1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: "Global-Two"}); err != nil {
+	if _, err := a.SaveClientSettings(ctx, prefs.ClientEdit{Key: prefs.SubscriptionUserAgent, Value: "Global-Two"}); err != nil {
 		t.Fatal(err)
 	}
 	if *inherited.Load() != "Global-One" || *explicit.Load() != "Own/1" || svc.active {
@@ -86,14 +79,14 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 		t.Fatal("configured timeout did not preserve the prior subscription", err)
 	}
 	slow.Store(false)
-	if _, err := a.SaveClientSettings(ctx, preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: ""}); err != nil {
+	if _, err := a.SaveClientSettings(ctx, prefs.ClientEdit{Key: prefs.SubscriptionUserAgent, Value: ""}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Refresh(ctx, "inherited"); err != nil || *inherited.Load() != profile.DefaultSourceUserAgent() {
 		t.Fatal("reset did not restore the built-in User-Agent", err)
 	}
-	prefs, err := a.ReadPreferences(ctx)
-	if err != nil || prefs.Client.TimeoutSeconds() != 1 {
+	values, err := a.ReadPreferences(ctx)
+	if err != nil || values.Client.TimeoutSeconds() != 1 {
 		t.Fatal("resetting one setting unexpectedly changed another", err)
 	}
 }
@@ -101,20 +94,19 @@ func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
 func TestManualProxyDelaySettingsAreRevalidatedAndSharedByBatch(t *testing.T) {
 	t.Run("URL", func(t *testing.T) {
 		const url = "https://delay.test/check?code=204"
-		testManualProxyDelaySetting(t, preferences.ManualDelayEndpoint, url, url, 5*time.Second, http.StatusOK)
+		testManualProxyDelaySetting(t, prefs.ManualDelayEndpoint, url, url, 5*time.Second, http.StatusOK)
 	})
 	// Stale errors must neither replace a sample nor abort other tests as a
 	// controller-wide failure.
 	for _, code := range []int{http.StatusOK, http.StatusNotFound, http.StatusUnauthorized} {
 		t.Run("timeout/"+http.StatusText(code), func(t *testing.T) {
-			testManualProxyDelaySetting(t, preferences.ManualDelayTimeout, "12", controller.DefaultProxyDelayURL, 12*time.Second, code)
+			testManualProxyDelaySetting(t, prefs.ManualDelayTimeout, "12", controller.DefaultProxyDelayURL, 12*time.Second, code)
 		})
 	}
 }
 
-func testManualProxyDelaySetting(t *testing.T, key preferences.ClientSetting, value, wantURL string, wantTimeout time.Duration, firstStatus int) {
-	a, svc := installedApp(t)
-	svc.active = true
+func testManualProxyDelaySetting(t *testing.T, key prefs.ClientSetting, value, wantURL string, wantTimeout time.Duration, firstStatus int) {
+	a, _ := runningApp(t)
 	entered, released := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -165,7 +157,7 @@ func testManualProxyDelaySetting(t *testing.T, key preferences.ClientSetting, va
 	case <-time.After(4 * time.Second):
 		t.Fatal("manual probe never reached the controller")
 	}
-	if _, err := a.SaveClientSettings(t.Context(), preferences.ClientEdit{Key: key, Value: value}); err != nil {
+	if _, err := a.SaveClientSettings(t.Context(), prefs.ClientEdit{Key: key, Value: value}); err != nil {
 		t.Fatal(err)
 	}
 	close(released)
@@ -192,9 +184,7 @@ func testManualProxyDelaySetting(t *testing.T, key preferences.ClientSetting, va
 		t.Fatal("missing group targets")
 	}
 	id, err := session.Start(batch, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	results := make(map[string]ProxyDelayTargetUpdate)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
@@ -232,8 +222,8 @@ func testManualProxyDelaySetting(t *testing.T, key preferences.ClientSetting, va
 
 func TestClientSettingsCommitTogether(t *testing.T) {
 	a, _ := installedApp(t)
-	agent := preferences.ClientEdit{Key: preferences.SubscriptionUserAgent, Value: "Agent/1"}
-	timeout := preferences.ClientEdit{Key: preferences.SubscriptionTimeout, Value: "301"}
+	agent := prefs.ClientEdit{Key: prefs.SubscriptionUserAgent, Value: "Agent/1"}
+	timeout := prefs.ClientEdit{Key: prefs.SubscriptionTimeout, Value: "301"}
 	if _, err := a.SaveClientSettings(t.Context(), agent, timeout); err == nil {
 		t.Fatal("accepted invalid timeout")
 	}

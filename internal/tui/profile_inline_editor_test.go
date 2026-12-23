@@ -49,7 +49,7 @@ func TestInlineProfileEditorDirtyCancelConfirmsBeforeDiscard(t *testing.T) {
 				if entry == "escape" {
 					m, _ = update(m, special(tea.KeyEscape))
 				} else {
-					m, _ = click(m, findTarget(t, m, profileEditorCancel))
+					m, _ = clickTarget(t, m, profileEditorCancel)
 				}
 				e := m.profileDialogs.editor.inline
 				if e == nil || !e.dirty || e.focus != profileEditorContinue || e.area.Value() != draft || e.area.Focused() {
@@ -70,7 +70,7 @@ func TestInlineProfileEditorDirtyCancelConfirmsBeforeDiscard(t *testing.T) {
 				}
 			}
 			m = showPrompt(m)
-			m, _ = update(m, tea.PasteMsg{Content: "unintended paste"})
+			m, _ = update(m, paste("unintended paste"))
 			m, cmd := update(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 			if cmd != nil || m.busy {
 				t.Fatal("save shortcut escaped the confirmation")
@@ -87,7 +87,7 @@ func TestInlineProfileEditorDirtyCancelConfirmsBeforeDiscard(t *testing.T) {
 			assertDraft(m)
 
 			m = showPrompt(m)
-			m, _ = click(m, findTarget(t, m, profileEditorContinue))
+			m, _ = clickTarget(t, m, profileEditorContinue)
 			assertDraft(m)
 
 			m = showPrompt(m)
@@ -101,7 +101,7 @@ func TestInlineProfileEditorDirtyCancelConfirmsBeforeDiscard(t *testing.T) {
 				m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 				m, cmd = update(m, special(tea.KeyEnter))
 			} else {
-				m, cmd = click(m, findTarget(t, m, profileEditorDiscard))
+				m, cmd = clickTarget(t, m, profileEditorDiscard)
 			}
 			if m.form != "" || m.profileDialogs.editor.inline != nil || cmd != nil || m.busy || m.focus != "profile.0" {
 				t.Fatal("explicit discard should close without saving and return focus to the subscription")

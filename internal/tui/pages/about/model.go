@@ -12,18 +12,18 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/internal/sleepcat"
 	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 const (
-	project       = "https://github.com/nelvko/lazyclash"
+	project       = version.ProjectURL
 	frameInterval = time.Second / 8
 	closeID       = "close"
 	skyID         = "sky"
@@ -45,7 +45,7 @@ var sceneControls = []control{
 
 // Print never enters the alternate screen, reads input or produces ANSI.
 func Print(out io.Writer, locale i18n.Localizer) error {
-	_, err := fmt.Fprintf(out, "lazyclash %s\n%s\n%s\n", buildinfo.DisplayVersion(), locale.T("about.tagline"), project)
+	_, err := fmt.Fprintf(out, "lazyclash %s\n%s\n%s\n", version.Display(), locale.T("about.tagline"), project)
 	return err
 }
 
@@ -78,9 +78,9 @@ type Tick struct{ owner *Model }
 
 func New(locale i18n.Localizer, preference string, profile colorprofile.Profile, noColor bool) *Model {
 	return &Model{
-		locale: locale, profile: profile, noColor: noColor, auto: preference == preferences.ThemeAuto,
+		locale: locale, profile: profile, noColor: noColor, auto: preference == prefs.ThemeAuto,
 		controls: sceneControls,
-		scene:    sleepcat.Options{Phase: sleepcat.About, Light: preference == preferences.ThemeLight},
+		scene:    sleepcat.Options{Light: preference == prefs.ThemeLight},
 	}
 }
 
@@ -165,7 +165,7 @@ func (m *Model) Handle(msg tea.Msg) (closed bool, cmd tea.Cmd) {
 			return false, nil
 		}
 		for _, r := range m.targets {
-			if v.X >= r.X && v.X < r.X+r.W && v.Y >= r.Y && v.Y < r.Y+r.H {
+			if r.Contains(v.X, v.Y) {
 				action = r.ID
 				m.focus = ""
 				break

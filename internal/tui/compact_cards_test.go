@@ -62,7 +62,7 @@ func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
 			m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: fmt.Sprintf("Group %02d", i), Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}})
 		}
 		width := dashboardBodyWidth(m.dashboardOptions())
-		body, hits := m.proxyFrame().Body(width)
+		body, hits := bodyText(m.proxyBlock(width))
 		lines := strings.Split(body, "\n")
 		n := len(m.snapshot.Groups)
 		want := n*test.rows + (n-1)*test.gap + 2*test.inset
@@ -138,7 +138,7 @@ func TestProxySpacingIgnoresFooterAndMemberCount(t *testing.T) {
 				t.Fatalf("157x%d: expected spaced group %d, got %+v", height, gi, hit)
 			}
 		}
-		if m.total > dashboardGeometry(m.dashboardOptions()).height {
+		if m.total > dashboardGeometry(m.dashboardOptions()).Height {
 			t.Fatalf("157x%d: group padding introduced a scrollbar", height)
 		}
 	}

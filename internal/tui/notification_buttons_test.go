@@ -12,13 +12,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestSingleRowCancelIconUsesDangerHover(t *testing.T) {
 	o := dashboardOptions{Busy: true, Locale: i18n.New(i18n.Chinese), Hover: "notification.cancel.7"}
-	card := notificationCard(Notification{ID: 7, Kind: "working", Message: "Task"}, o, 18, 1, true)
+	card := notice.Card(notice.Item{ID: 7, Kind: "working", Message: "Task"}, o.noticeView(), 18, 1, true)
 	hit := findTarget(t, Model{targets: card.Targets}, o.Hover)
 	screen := uv.NewScreenBuffer(card.Bounds.W, 1)
 	uv.NewStyledString(card.Content).Draw(screen, screen.Bounds())
@@ -34,9 +35,9 @@ func TestSingleRowCancelIconUsesDangerHover(t *testing.T) {
 
 func TestNotificationSuccessPaintsOneSurfaceThroughItsControls(t *testing.T) {
 	for _, compact := range []bool{false, true} {
-		item := Notification{ID: 7, Kind: "done", Message: "Saved"}
+		item := notice.Item{ID: 7, Kind: "done", Message: "Saved"}
 		o := dashboardOptions{Locale: i18n.New(i18n.English), Focus: "notification.close.7"}
-		card := notificationCard(item, o, 34, 4, compact)
+		card := notice.Card(item, o.noticeView(), 34, 4, compact)
 		screen := uv.NewScreenBuffer(card.Bounds.W, card.Bounds.H)
 		uv.NewStyledString(card.Content).Draw(screen, screen.Bounds())
 		for y := range card.Bounds.H {
@@ -71,11 +72,11 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 			for _, plain := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%d/plain=%v", language, width, plain), func(t *testing.T) {
 					o := dashboardOptions{Locale: i18n.New(language), Busy: true, PlainButtons: plain}
-					item := Notification{ID: 7, Kind: "working", Message: "Saved.", Details: "Full details"}
-					before := notificationCard(item, o, width, 5, width < 54)
+					item := notice.Item{ID: 7, Kind: "working", Message: "Saved.", Details: "Full details"}
+					before := notice.Card(item, o.noticeView(), width, 5, width < 54)
 					for _, target := range before.Targets {
 						o.Focus, o.Hover = target.ID, target.ID
-						after := notificationCard(item, o, width, 5, width < 54)
+						after := notice.Card(item, o.noticeView(), width, 5, width < 54)
 						if after.Bounds != before.Bounds || len(after.Targets) != len(before.Targets) {
 							t.Fatal("focusing a toast action changed its geometry")
 						}
@@ -118,7 +119,7 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 }
 
 func TestNotificationDetailsKeepsItsLabelOnHover(t *testing.T) {
-	item := Notification{ID: 1, Kind: "done", Message: strings.Repeat("Long message. ", 16)}
+	item := notice.Item{ID: 1, Kind: "done", Message: strings.Repeat("Long message. ", 16)}
 	for _, tc := range []struct {
 		width     int
 		want, tip string
@@ -127,7 +128,7 @@ func TestNotificationDetailsKeepsItsLabelOnHover(t *testing.T) {
 		{16, "[⋯]", "tooltip.noticeDetails"},
 	} {
 		o := dashboardOptions{Locale: i18n.New(i18n.English), PlainButtons: true, Hover: "notification.details.1"}
-		card := notificationCard(item, o, tc.width, 2, true)
+		card := notice.Card(item, o.noticeView(), tc.width, 2, true)
 		var face string
 		for _, hit := range card.Targets {
 			if hit.ID == o.Hover {
@@ -152,17 +153,17 @@ func TestNotificationCloseHighlightsOnlyItsButtonOnHover(t *testing.T) {
 					m := profileNavigationModel(size[0], size[1])
 					m.noColor, m.colorProfile = false, colorprofile.TrueColor
 					m.notification.source = m.notificationSource()
-					m.notification.publish(Notification{Kind: kind, Message: "Test result"}, -1)
-					id := m.notification.nextID
+					m.notification.Publish(notice.Item{Kind: kind, Message: "Test result"}, -1)
+					id := m.notification.NextID
 					control := fmt.Sprintf("notification.close.%d", id)
 					if surface == "detail" {
 						m.openNotifications(id)
 						control = fmt.Sprintf("notification.panel.dismiss.%d", id)
 					}
 					m.layout()
-					count := len(m.notification.items)
-					m = clickHoveredNotificationControl(t, m, control, "×", notificationPaint(kind).background)
-					if len(m.notification.items) != count-1 {
+					count := len(m.notification.Items)
+					m = clickHoveredNotificationControl(t, m, control, "×", notice.Colors(kind).Background)
+					if len(m.notification.Items) != count-1 {
 						t.Fatal("clicking Close should dismiss one notification")
 					}
 				})
@@ -184,9 +185,9 @@ func TestNotificationDetailsAndCancelHover(t *testing.T) {
 				ctx := m.newJob("action")
 				t.Cleanup(m.cancel)
 				m.notification.source = m.notificationSource()
-				m.notification.publish(Notification{Kind: "working", Operation: m.notification.operation.ID,
+				m.notification.Publish(notice.Item{Kind: "working", Operation: m.notification.operation.ID,
 					Message: strings.Repeat("Waiting for download. ", 160)}, -1)
-				id := m.notification.nextID
+				id := m.notification.NextID
 				control := fmt.Sprintf("notification.%s.%d", action, id)
 				m.layout()
 				label := strings.Trim(m.tr("notification."+action), "[]")
@@ -194,7 +195,7 @@ func TestNotificationDetailsAndCancelHover(t *testing.T) {
 					label = "⋯"
 				}
 				m = clickHoveredNotificationControl(t, m, control, label, theme.NoticeSlate)
-				if action == "details" && m.notification.panel.detailID != id || action == "cancel" && ctx.Err() == nil {
+				if action == "details" && m.notification.Panel.DetailID != id || action == "cancel" && ctx.Err() == nil {
 					t.Fatalf("click did not activate %s", control)
 				}
 			})
@@ -206,9 +207,9 @@ func clickHoveredNotificationControl(t *testing.T, m Model, control, label, back
 	t.Helper()
 	hit := findTarget(t, m, control)
 	before := themeViewCells(m)
-	focus, detail := m.focus, m.notification.panel.detailID
+	focus, detail := m.focus, m.notification.Panel.DetailID
 	m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W - 2, Y: hit.Y})
-	if findTarget(t, m, control) != hit || focus != m.focus || detail != m.notification.panel.detailID {
+	if findTarget(t, m, control) != hit || focus != m.focus || detail != m.notification.Panel.DetailID {
 		t.Fatal("hover moved the target or keyboard focus")
 	}
 	hovered := themeViewCells(m)

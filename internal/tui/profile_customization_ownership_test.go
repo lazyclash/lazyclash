@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestCustomizationDiagnosticsShowSourceAndPolicyWithoutValues(t *testing.T) {
@@ -18,20 +21,18 @@ func TestCustomizationDiagnosticsShowSourceAndPolicyWithoutValues(t *testing.T) 
 		Overrides:      []byte("dns: {enable: false, nameserver: null}"),
 		Secret:         "never-render-that", TUN: true, ServiceName: "lazyclash-test",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, width := range []int{80, 132} {
 		m, b := customizationFixtureModel(t)
 		m.locale = i18n.New(i18n.Chinese)
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 28})
-		m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+		m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 		c := &m.profileDialogs.customization
 		c.Draft.View = report
-		c.inlineStale = true
+		c.Inline.Stale = true
 		m.layout()
 		m = enterAggregatePreview(t, m)
-		m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"diagnostics"))
+		m, _ = clickTarget(t, m, overrides.PreviewPrefix+"diagnostics")
 		text := ansi.Strip(m.View().Content)
 		if strings.Contains(text, "never-render") || strings.Contains(text, "1.1.1.1") || strings.Contains(text, "8.8.8.8") {
 			t.Fatal("configuration value leaked into diagnostics")
@@ -46,7 +47,7 @@ func TestCustomizationDiagnosticsShowSourceAndPolicyWithoutValues(t *testing.T) 
 			}
 		}
 		m.locale = i18n.New(i18n.English)
-		if english := m.customizationDiagnostics(); !strings.Contains(english, "dns.default-nameserver · Global YAML → TUN default") ||
+		if english := m.overrideView().Diagnostics(); !strings.Contains(english, "dns.default-nameserver · Global YAML → TUN default") ||
 			!strings.Contains(english, "dns.enable · Profile YAML → Required by TUN") {
 			t.Fatal("English diagnostics lost the distinction between a default and a forced setting")
 		}

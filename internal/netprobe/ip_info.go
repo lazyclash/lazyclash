@@ -24,10 +24,6 @@ type IPInfo struct {
 	BroadcastKnown            bool
 }
 
-// IPInfoHost identifies the providers used by the exit-IP lookup. IPPure is
-// tried first, with ipwho.is retained as a basic-information fallback.
-const IPInfoHost = "IPPure / ipwho.is"
-
 const (
 	ipPureEndpoint = "https://my.ippure.com/v1/info"
 	ipWhoEndpoint  = "https://ipwho.is/?fields=success,ip,country,region,city,connection.isp,connection.asn"

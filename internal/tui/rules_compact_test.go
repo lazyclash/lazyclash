@@ -65,8 +65,8 @@ func TestRulesRowDensityIndependentOfSearchFrame(t *testing.T) {
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
 			g := dashboardGeometry(m.dashboardOptions())
 			complete := 0
-			for _, target := range m.rulesView().Targets(g.width) {
-				if strings.HasPrefix(target.ID, "rule.") && target.Y+target.H <= g.height {
+			for _, target := range m.rulesView().Targets(g.Width) {
+				if strings.HasPrefix(target.ID, "rule.") && target.Y+target.H <= g.Height {
 					complete++
 				}
 			}
@@ -108,8 +108,7 @@ func TestRulesCompactTargetsRespectLifetimeOfProxyDirectory(t *testing.T) {
 			t.Fatalf("unreachable target %q was interactive", target)
 		}
 	}
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyEnter))
 	if !hasAction(m.targets, "rules.proxy.1") || m.rules.Expanded == "" {
 		t.Fatalf("expanding a long condition hid its target:\n%s", ansi.Strip(m.screen))
 	}

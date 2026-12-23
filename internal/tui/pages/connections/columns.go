@@ -6,9 +6,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type connectionField struct {
@@ -82,7 +82,7 @@ func (v ListView) headers(columns []connectionColumn, numericColumn int) ([]tabl
 			hits = append(hits, layout.Region{ID: id, X: x, W: col.Width + 1, H: 1})
 		}
 		if focused && v.Plain {
-			label = components.IconFocus + label
+			label = widget.IconFocus + label
 		}
 		if selected {
 			if ansi.StringWidth(label)+2 <= col.Width {

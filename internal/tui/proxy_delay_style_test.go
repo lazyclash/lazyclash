@@ -12,9 +12,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProxiesLatencyResultColors(t *testing.T) {
@@ -145,7 +145,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							expectThemeColor(t, "delay padding", valueRow.CellAt(width-1, 0).Style.Bg, surface)
 							expectThemeColor(t, "outside delay button", valueRow.CellAt(slot.X-1, 0).Style.Bg, surface)
 							focusCell := valueRow.CellAt(1, 0)
-							if (focusCell.Content == components.IconFocus) != (interaction == "delay-focus") {
+							if (focusCell.Content == widget.IconFocus) != (interaction == "delay-focus") {
 								t.Fatalf("delay interaction %s painted the wrong focus marker: %q", interaction, focusCell.Content)
 							}
 							if interaction == "delay-focus" {

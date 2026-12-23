@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"errors"
 	"net/http"
 	"os"
@@ -17,9 +19,7 @@ func TestHotReloadRejectsForeignRevisionBeforeJournal(t *testing.T) {
 			id := testProfileID(t, a, "one")
 			s.active = true
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			generations := profileGenerationNames(t, a)
 			apply := func() error { return a.Apply(t.Context(), "one") }
 			if operation == "listeners" {
@@ -68,8 +68,7 @@ func TestHotReloadRejectsForeignRevisionBeforeJournal(t *testing.T) {
 }
 
 func TestHotReloadRevisionSyncFailureLeavesNoJournal(t *testing.T) {
-	a, s := installedApp(t)
-	s.active = true
+	a, _ := runningApp(t)
 	tx := stageFixtureGeneration(t, a)
 	tx.Active, tx.HotReload = true, true
 	denyJournalSync(t, a.Home)
@@ -84,20 +83,13 @@ func TestHotReloadRevisionSyncFailureLeavesNoJournal(t *testing.T) {
 func TestHotReloadPinsRevisionUntilDispatchAndRenewsOnRecovery(t *testing.T) {
 	for _, change := range []string{"unchanged", "replaced", "removed"} {
 		t.Run(change, func(t *testing.T) {
-			a, s := installedApp(t)
-			s.active = true
+			a, s := runningApp(t)
 			status, err := s.Inspect(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			tx := stageFixtureGeneration(t, a)
 			tx.Active, tx.HotReload = true, true
-			if err := tx.begin(); err != nil {
-				t.Fatal(err)
-			}
-			if err := tx.publish(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, tx.begin())
+			testutil.NoError(t, tx.publish())
 			path := filepath.Join(a.Home, controllerRevisionFile)
 			token := string(read(t, path))
 			if strings.Contains(string(tx.raw), token) {
@@ -107,9 +99,7 @@ func TestHotReloadPinsRevisionUntilDispatchAndRenewsOnRecovery(t *testing.T) {
 			case "replaced":
 				write(t, path, []byte("lazyclash-"+randomID()))
 			case "removed":
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Remove(path))
 			}
 			sent := false
 			err = a.trackedReload(t.Context(), status, &tx.pending, &tx.raw, func() (bool, error) {

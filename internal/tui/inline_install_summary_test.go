@@ -12,7 +12,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func installTextPosition(t *testing.T, screen, label string) (int, int) {
@@ -45,7 +47,7 @@ func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
 				}
 				platform := runtime.GOOS + " / " + release.RecommendedVariant()
 				_, platformY := installTextPosition(t, strings.ToLower(screen), strings.ToLower(platform))
-				_, managerY := installTextPosition(t, screen, m.installManagerLabel())
+				_, managerY := installTextPosition(t, screen, corestatus.ManagerLabel(m.locale, m.snapshot.Capabilities))
 				if platformY <= titleY || managerY != platformY {
 					t.Fatalf("platform and manager do not share an environment row:\n%s", screen)
 				}
@@ -75,8 +77,8 @@ func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
 					t.Fatalf("source begins at %d, title begins at %d", source.X, titleX)
 				}
 				if width > 42 {
-					m.wizard.specific = true
-					m.wizard.version.SetValue("v1.19.33")
+					m.wizard.Specific = true
+					m.wizard.Version.SetValue("v1.19.33")
 					_, pinned := m.inlineInstallBody(width)
 					if len(pinned) < 4 || pinned[0] != source || pinned[1] != route || pinned[2] != install {
 						t.Fatalf("editing the version tag moved the action row: %+v", pinned)
@@ -91,15 +93,15 @@ func TestInlineInstallFieldsFollowSelectedSource(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.locale = i18n.New("zh-Hans")
 	m.width, m.height = 120, 32
-	m.wizard.specific = true
-	m.wizard.version.SetValue("v1.18.0")
+	m.wizard.Specific = true
+	m.wizard.Version.SetValue("v1.18.0")
 	body, targets := m.inlineInstallBody(90)
-	if !strings.Contains(body, "v1.18.0") || strings.Contains(body, m.wizard.updateCheck.LatestVersion) ||
+	if !strings.Contains(body, "v1.18.0") || strings.Contains(body, m.wizard.UpdateCheck.LatestVersion) ||
 		!hasAction(targets, "setup.version-input") || !hasAction(targets, "setup.method") {
 		t.Fatalf("specific version controls missing or stale:\n%s", ansi.Strip(body))
 	}
-	m.wizard.localMode = true
-	m.wizard.local.SetValue("/tmp/mihomo")
+	m.wizard.LocalMode = true
+	m.wizard.Local.SetValue("/tmp/mihomo")
 	body, targets = m.inlineInstallBody(42)
 	screen := ansi.Strip(body)
 	for _, want := range []string{m.tr("dashboard.setup.file"), m.tr("dashboard.setup.coreFile"), "/tmp/mihomo", m.tr("dashboard.setup.installLocal")} {
@@ -150,7 +152,7 @@ func TestFailedInstallLookupSpacing(t *testing.T) {
 		m := ready(&fakeBackend{})
 		m.locale = i18n.New("zh-Hans")
 		m.width, m.height = width, 24
-		m.wizard.failedKind, m.wizard.err = "install-check", "unavailable"
+		m.wizard.FailedKind, m.wizard.Problem = "install-check", "unavailable"
 		body, _ := m.inlineInstallBody(width)
 		lines := strings.Split(ansi.Strip(body), "\n")
 		message := m.tr("dashboard.setup.versionCheckFailed")
@@ -191,7 +193,7 @@ func TestInstallManagerReflectsServiceScope(t *testing.T) {
 		m.snapshot.Capabilities.Runtime.Supported = tc.supported
 		m.snapshot.Capabilities.Backend = tc.backend
 		m.snapshot.Capabilities.Scope = tc.scope
-		if got := m.installManagerLabel(); got != tc.label {
+		if got := corestatus.ManagerLabel(m.locale, m.snapshot.Capabilities); got != tc.label {
 			t.Fatalf("supported=%v scope=%s: got %q, want %q", tc.supported, tc.scope, got, tc.label)
 		}
 	}
@@ -202,7 +204,7 @@ func TestInstallJobFooterKeepsReturnAndRetryAtOppositeEdges(t *testing.T) {
 		m := ready(&fakeBackend{})
 		m.locale = i18n.New("zh-Hans")
 		m.width, m.height = width, 32
-		m.wizard.step, m.wizard.err = stepResult, "下载中断"
+		m.wizard.Step, m.wizard.Problem = core.Result, "下载中断"
 		body, targets := m.inlineInstallBody(width)
 		if len(targets) != 3 || targets[0].ID != "setup.done" || targets[1].ID != "setup.job-route" || targets[2].ID != "setup.retry" {
 			t.Fatalf("%d columns: unexpected actions %+v", width, targets)
@@ -224,19 +226,18 @@ func TestInstallJobFooterKeepsReturnAndRetryAtOppositeEdges(t *testing.T) {
 		if elapsedRow < 1 || elapsedRow > 2 || dividerRow <= elapsedRow || back.Y <= dividerRow {
 			t.Fatalf("%d columns: misplaced header clock or footer:\n%s", width, ansi.Strip(body))
 		}
-		m.wizard.err = ""
+		m.wizard.Problem = ""
 		m.snapshot = onboardingDefaultSnapshot()
-		m.wizard.result.InstalledVersion = m.snapshot.Version
+		m.wizard.Result.InstalledVersion = m.snapshot.Version
 		body, targets = m.inlineInstallBody(width)
-		if len(targets) != 3 || targets[0].ID != "setup.done" || targets[1].ID != "setup.start" || targets[2].ID != "setup.import" {
+		if len(targets) != 2 || targets[0].ID != "setup.import" || targets[1].ID != "setup.start" {
 			t.Fatalf("%d columns: unexpected result actions %+v", width, targets)
 		}
-		view, start, add := targets[0], targets[1], targets[2]
-		if view.X != 2 || add.X+add.W != width-2 || start.Y < view.Y || start.Y == view.Y && start.X < view.X+view.W ||
-			add.Y < start.Y || add.Y == start.Y && add.X < start.X+start.W {
+		add, start := targets[0], targets[1]
+		if start.X+start.W != width-2 || add.Y != start.Y || add.X+add.W != start.X {
 			t.Fatalf("%d columns: misplaced result actions %+v", width, targets)
 		}
-		if !strings.Contains(ansi.Strip(body), "查看概览") || !strings.Contains(ansi.Strip(body), "启动内核") {
+		if !strings.Contains(ansi.Strip(body), "导入订阅") || !strings.Contains(ansi.Strip(body), "启动内核") {
 			t.Fatalf("%d columns: missing result actions:\n%s", width, ansi.Strip(body))
 		}
 	}

@@ -1,8 +1,9 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -19,32 +20,18 @@ import (
 // TestConnectionsPTYFixture runs the real TUI against an explicitly enabled
 // memory backend; it never contacts a core, reads managed data or changes services.
 func TestConnectionsPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_CONNECTIONS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Connections PTY report path required")
-	}
+	report := ptyReportPath(t, "CONNECTIONS")
 	b := newConnectionsPTYBackend()
 	b.queryReport = report + ".runtime"
-	language := os.Getenv("LAZYCLASH_CONNECTIONS_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
+	language := ptyLanguage("CONNECTIONS")
+	testutil.NoError(t, Run(context.Background(), b, b, language))
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	raw, err := json.Marshal(map[string]any{
+	writePTYReport(t, report, map[string]any{
 		"runtime_queries": b.queries.Load(), "closes": len(b.closedIDs), "closed_ids": b.closedIDs,
 		"service_changes": b.controls.Load(), "modes": b.modes.Load(), "selections": b.selections.Load(),
 		"connections": len(b.entries), "close_all": b.closeAllCalls,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 type connectionsPTYBackend struct {

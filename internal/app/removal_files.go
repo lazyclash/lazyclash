@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -83,12 +83,12 @@ func (a *App) retireInstallation(ctx context.Context, j removalJournal, raw []by
 	}
 	if stop != nil {
 		if err := store.Remove(filepath.Join(a.Home, "stop-intent.json"), stop); err != nil {
-			return diagnostic.New("diagnostic.removal.stopIntentCleanup", "core manager registration removed, but saved stop intent needs manual cleanup: %w", err)
+			return diag.New("diagnostic.removal.stopIntentCleanup", "core manager registration removed, but saved stop intent needs manual cleanup: %w", err)
 		}
 	}
 	if runtime != nil {
 		if err := store.Remove(filepath.Join(a.Home, "runtime-state.json"), runtime); err != nil {
-			return diagnostic.New("diagnostic.removal.runtimeCleanup", "core manager registration removed, but runtime state needs manual cleanup: %w", err)
+			return diag.New("diagnostic.removal.runtimeCleanup", "core manager registration removed, but runtime state needs manual cleanup: %w", err)
 		}
 	}
 	if len(remaining) > 0 {
@@ -102,11 +102,11 @@ func (a *App) retireInstallation(ctx context.Context, j removalJournal, raw []by
 			return nil
 		})
 		if err != nil {
-			return diagnostic.New("diagnostic.removal.installationCleanup", "core manager registration removed, but installation files need manual cleanup: %w", err)
+			return diag.New("diagnostic.removal.installationCleanup", "core manager registration removed, but installation files need manual cleanup: %w", err)
 		}
 	}
 	if err := store.SyncDir(a.Home); err != nil {
-		return diagnostic.New("diagnostic.removal.sync", "core removed, but syncing the data directory failed: %w", err)
+		return diag.New("diagnostic.removal.sync", "core removed, but syncing the data directory failed: %w", err)
 	}
 	if _, err := os.Lstat(retired); !errors.Is(err, os.ErrNotExist) {
 		return errors.Join(err, removalFilesChanged())

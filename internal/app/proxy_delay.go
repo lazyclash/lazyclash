@@ -8,15 +8,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 const proxyDelayPreparationTimeout = 9 * time.Second
 
 type proxyDelayPreparation struct {
-	settings  preferences.DelaySettings
+	settings  prefs.DelaySettings
 	source    ProxyDelaySource
 	observed  time.Time
 	client    controller.Client
@@ -52,7 +52,7 @@ type proxyDelayRuntimeError struct{ error }
 func (e proxyDelayRuntimeError) Unwrap() error { return e.error }
 
 func proxyDelayCoreChanged() error {
-	return proxyDelayRuntimeError{diagnostic.New("diagnostic.runtime.delayCoreChanged", "core changed during the delay test; retry after it is ready")}
+	return proxyDelayRuntimeError{diag.New("diagnostic.runtime.delayCoreChanged", "core changed during the delay test; retry after it is ready")}
 }
 
 func proxyDelayTargetChanged() error {
@@ -116,12 +116,12 @@ func (a *App) prepareProxyDelay(ctx context.Context, source ProxyDelaySource) pr
 		if source.Installation != "" && source != current || revisions[proxyCoreScope].changes > 0 {
 			return proxyDelayCoreChanged()
 		}
-		prefs, _, err := preferences.Read(a.SettingsDir)
+		saved, _, err := prefs.Read(a.SettingsDir)
 		if err != nil {
 			return err
 		}
-		prepared.client, prepared.settings = client, prefs.Client.DelaySettings()
-		snapshot.ClientSettings = prefs.Client
+		prepared.client, prepared.settings = client, saved.Client.DelaySettings()
+		snapshot.ClientSettings = saved.Client
 		snapshot.Source = current.ConfigSource
 		snapshot.Generation, snapshot.Service, snapshot.proxyRevisions = state.Generation, state.Service, revisions
 		return nil
@@ -214,12 +214,12 @@ func (a *App) executeProxyDelay(ctx context.Context, client controller.Client, t
 
 // A queued or in-flight measurement must still match the saved URL and timeout,
 // even if another invocation changed it without changing the core generation.
-func (a *App) checkProxyDelaySettings(ctx context.Context, expected preferences.DelaySettings) error {
-	prefs, err := a.ReadPreferences(ctx)
+func (a *App) checkProxyDelaySettings(ctx context.Context, expected prefs.DelaySettings) error {
+	saved, err := a.ReadPreferences(ctx)
 	if err != nil {
 		return err
 	}
-	if prefs.Client.DelaySettings() != expected {
+	if saved.Client.DelaySettings() != expected {
 		return proxyDelayTargetChanged()
 	}
 	return nil

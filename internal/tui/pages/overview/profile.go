@@ -8,10 +8,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const ProfileRefreshID = "overview.profile.refresh"
@@ -41,14 +41,14 @@ func overviewProfileCard(o View, width int) cardBlock {
 	}
 	if s.Applied == "" {
 		action := overviewControlButton{id: actionID, label: tr(ProfileActionLabel(s)), enabled: actionID != ""}
-		face := overviewButton(o, action, components.ButtonText)
-		title := o.Icons.CardTitle(components.CardProfile, tr("dashboard.profile.title"), inner)
+		face := overviewButton(o, action, widget.ButtonText)
+		title := o.Icons.CardTitle(widget.CardProfile, tr("dashboard.profile.title"), inner)
 		heading := overviewTextBlock([]string{overviewHeading(o, title)}, inner)
 		var body layout.Block
 		if profileview.HasSaved(s.Profiles) {
 			body = overviewTextBlock([]string{theme.Render(tr("dashboard.profile.unselected"), theme.Muted, theme.Panel, o.Dim)}, inner)
 		}
-		overviewControl{face: face, id: actionID}.place(&body, 0, len(body.Lines), inner)
+		appendControl(&body, face, actionID, inner)
 		return overviewEmptyPanel(o, width, heading, body, len(body.Lines))
 	}
 
@@ -145,7 +145,7 @@ func overviewProfileCard(o View, width int) cardBlock {
 	if inlineStamp {
 		titleRoom -= ansi.StringWidth(stamp) + 2
 	}
-	title = o.Icons.CardTitle(components.CardProfile, title, titleRoom)
+	title = o.Icons.CardTitle(widget.CardProfile, title, titleRoom)
 	heading := overviewLinkHeading(o, inner, title, detail, actionID)
 	var content layout.Block
 	if !inline {
@@ -193,11 +193,11 @@ func (o View) profileStamp(info *app.ProfileInfo, now time.Time, width int) (str
 	if !o.Snapshot.Installed || o.Snapshot.Applied == "default" {
 		return age, layout.Region{}
 	}
-	refresh := overviewControlButton{id: ProfileRefreshID, label: o.Icons.Glyph(components.IconRefresh), enabled: o.CanRefreshProfile()}
+	refresh := overviewControlButton{id: ProfileRefreshID, label: o.Icons.Glyph(widget.IconRefresh), enabled: o.CanRefreshProfile()}
 	if strings.HasPrefix(o.PendingOperation, "profile.refresh:") && o.Spinner != "" {
 		refresh.label = strings.TrimSpace(o.Spinner)
 	}
-	icon := overviewButton(o, refresh, components.ButtonIcon)
+	icon := overviewButton(o, refresh, widget.ButtonIcon)
 	w := ansi.StringWidth(icon)
 	if ansi.StringWidth(age)+w > width {
 		return age, layout.Region{}

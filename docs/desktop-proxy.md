@@ -77,15 +77,15 @@ Fedora 43 的默认 `10-timeout-abort.conf` 属于系统级 unit drop-in，服�
 以下入口会修改当前账号的代理，请仅在一次性本地图形登录中运行。真实内核用例还会创建和清理独立命名的用户服务。
 
 ```sh
-LAZYCLASH_TEST_DESKTOP_PROXY=session go test ./internal/desktopproxy -run '^TestGnomeSessionIntegration$' -v
-LAZYCLASH_TEST_DESKTOP_FIREFOX=/usr/bin/firefox go test ./internal/desktopproxy -run '^TestDesktopFirefoxIntegration$' -v
-LAZYCLASH_TEST_DESKTOP_PROXY=deepin-session go test ./internal/desktopproxy -run '^TestDeepinSessionIntegration$' -v
-LAZYCLASH_TEST_DESKTOP_PROXY=plasma6 go test ./internal/desktopproxy -run '^TestPlasma(ClientIntegration|KConfigTransaction|FileRestoration)$' -v
-LAZYCLASH_TEST_BROWSER_PROXY=kde go test ./internal/desktopproxy -run '^TestChromiumClientIntegration$' -v
+LAZYCLASH_TEST_DESKTOP_PROXY=session go test ./internal/proxy/sysproxy -run '^TestGnomeSessionIntegration$' -v
+LAZYCLASH_TEST_DESKTOP_FIREFOX=/usr/bin/firefox go test ./internal/proxy/sysproxy -run '^TestDesktopFirefoxIntegration$' -v
+LAZYCLASH_TEST_DESKTOP_PROXY=deepin-session go test ./internal/proxy/sysproxy -run '^TestDeepinSessionIntegration$' -v
+LAZYCLASH_TEST_DESKTOP_PROXY=plasma6 go test ./internal/proxy/sysproxy -run '^TestPlasma(ClientIntegration|KConfigTransaction|FileRestoration)$' -v
+LAZYCLASH_TEST_BROWSER_PROXY=kde go test ./internal/proxy/sysproxy -run '^TestChromiumClientIntegration$' -v
 LAZYCLASH_TEST_DESKTOP_PROXY=session LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo go test ./internal/app -run '^TestLiveDesktopSystemProxy$' -v
 LAZYCLASH_TEST_DESKTOP_TRAFFIC=1 LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo go test ./internal/app -run '^TestLiveDesktopProxyTraffic$' -v
 ```
 
-Plasma 5 使用 `plasma5`。通过 `LAZYCLASH_TEST_KIO_CLIENT` 可让桌面测试使用与 Qt 主版本配套编译的 `internal/desktopproxy/testdata/kio_client.cpp`；真实内核测试通过 `LAZYCLASH_TEST_DESKTOP_CLIENT` 选择同一客户端。Chromium 测试需要匹配的 ChromeDriver。真实内核测试也可以直接把 `LAZYCLASH_TEST_DESKTOP_CLIENT` 指向仓库中的 `internal/desktopproxy/testdata/chromium_client.py` 或 `firefox_traffic.py` 的绝对路径。Firefox 使用内置 Marionette 并从 `LAZYCLASH_TEST_DESKTOP_FIREFOX` 读取浏览器路径。通过 `LAZYCLASH_TEST_CLIENT_START_ENABLED=1` 可单独复测应用在代理开启后启动的情形。
+Plasma 5 使用 `plasma5`。通过 `LAZYCLASH_TEST_KIO_CLIENT` 可让桌面测试使用与 Qt 主版本配套编译的 `internal/proxy/sysproxy/testdata/kio_client.cpp`；真实内核测试通过 `LAZYCLASH_TEST_DESKTOP_CLIENT` 选择同一客户端。Chromium 测试需要匹配的 ChromeDriver。真实内核测试也可以直接把 `LAZYCLASH_TEST_DESKTOP_CLIENT` 指向仓库中的 `internal/proxy/sysproxy/testdata/chromium_client.py` 或 `firefox_traffic.py` 的绝对路径。Firefox 使用内置 Marionette 并从 `LAZYCLASH_TEST_DESKTOP_FIREFOX` 读取浏览器路径。通过 `LAZYCLASH_TEST_CLIENT_START_ENABLED=1` 可单独复测应用在代理开启后启动的情形。
 
 Firefox 测试要求客机将 `lc-desktop-origin.test` 和 `lc-desktop-bypass.test` 分别解析到 `127.0.0.2` 和 `127.0.0.3`。已知默认 GIO 持续直连的发行版用 `LAZYCLASH_TEST_GIO_STAYS_DIRECT=1` 断言该行为。仅 FTP 持续直连的环境用 `LAZYCLASH_TEST_GIO_FTP_DIRECT=1`。DDE 缺少服务时使用 `deepin-no-service` 验证开关隐藏。

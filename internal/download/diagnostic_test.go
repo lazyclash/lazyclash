@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -19,7 +19,7 @@ func TestNetworkDiagnosticTranslatesPublicFieldsWithoutTransportCredentials(t *t
 	if !errors.As(err, &safe) || safe.Kind != "DNS lookup" {
 		t.Fatalf("classification lost: %v", err)
 	}
-	var message *diagnostic.Error
+	var message *diag.Error
 	if !errors.As(safe.Diagnostic(), &message) || message.Code != "diagnostic.network.failure" {
 		t.Fatal("message identity missing")
 	}

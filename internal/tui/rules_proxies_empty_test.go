@@ -54,7 +54,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 						want, action = "rules.invalid_regex", "rules.empty.clear"
 					}
 					g := dashboardGeometry(m.dashboardOptions())
-					body := m.rulesView().Window(g.width, 0, -1)
+					body := m.rulesView().Window(g.Width, 0, -1)
 					plain := ansi.Strip(strings.Join(body.Lines, "\n"))
 					if !strings.Contains(plain, m.tr(want)) {
 						t.Fatalf("wrong empty-state category: %s", plain)
@@ -65,7 +65,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 					if action == "" && len(body.Targets) != 0 {
 						t.Fatalf("unexpected empty-list action: %+v", body.Targets)
 					}
-					assertRulesProxyEmptyCentered(t, body.Lines, body.Targets, g.width, g.height)
+					assertRulesProxyEmptyCentered(t, body.Lines, body.Targets, g.Width, g.Height)
 					m.layout()
 					if action == "rules.retry" {
 						retry := findTarget(t, m, action)
@@ -73,8 +73,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 							t.Fatalf("rule retry is on a separate row at %v: %q", size, row)
 						}
 					}
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				})
 			}
 		}
@@ -133,7 +132,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						want = "proxies.empty_group"
 					}
 					g := dashboardGeometry(m.dashboardOptions())
-					body, hits := m.proxyFrame().Body(g.width)
+					body, hits := bodyText(m.proxyBlock(g.Width))
 					plain := ansi.Strip(body)
 					if !strings.Contains(plain, m.tr(want)) {
 						t.Fatalf("wrong empty-state category: %s", plain)
@@ -149,7 +148,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						t.Fatalf("wrong core action in proxy directory: %+v", hits)
 					}
 					if state != "empty group" {
-						assertRulesProxyEmptyCentered(t, strings.Split(body, "\n"), hits, g.width, g.height)
+						assertRulesProxyEmptyCentered(t, strings.Split(body, "\n"), hits, g.Width, g.Height)
 					}
 					if state == "no matches" && m.proxies.Search.Value() != "unmatched query" {
 						t.Fatal("counting the unfiltered directory mutated the live search")
@@ -158,8 +157,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						t.Fatal("rendering an empty state selected a proxy")
 					}
 					m.layout()
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 				})
 			}
 		}
@@ -228,9 +226,7 @@ func TestProxyReadFailureRetryRecoversTheDirectory(t *testing.T) {
 						break
 					}
 				}
-				if m.focus != "proxies.retry" {
-					t.Fatal("Tab did not reach retry")
-				}
+				assertFocus(t, m, "proxies.retry")
 				m, cmd = update(m, special(tea.KeyEnter))
 			}
 			if !m.busy || hasAction(m.targets, "proxies.retry") {
@@ -291,10 +287,9 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 				} else {
 					setProxyTestGroup(&m, "")
 				}
-				m, _ = update(m, key("/"))
-				m, _ = update(m, tea.PasteMsg{Content: "unmatched query"})
+				m, _ = update(m, key("/"), paste("unmatched query"))
 				g := dashboardGeometry(m.dashboardOptions())
-				body, hits := m.proxyFrame().Body(g.width)
+				body, hits := bodyText(m.proxyBlock(g.Width))
 				if hasAction(hits, "proxies.empty.clear") {
 					t.Fatalf("no-match %s presented a second clear action: %+v", view, hits)
 				}
@@ -308,7 +303,7 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 				if got := strings.TrimSpace(ansi.Strip(strings.Join(lines, "\n"))); got != message {
 					t.Fatalf("no-match %s should only show its message in the viewport: %q", view, got)
 				}
-				assertRulesProxyEmptyCentered(t, lines, nil, g.width, g.height-firstBodyRow)
+				assertRulesProxyEmptyCentered(t, lines, nil, g.Width, g.Height-firstBodyRow)
 				m.scroll = 1000
 				m.layout()
 				assertSearchTabStop(t, m, "proxies.clear")

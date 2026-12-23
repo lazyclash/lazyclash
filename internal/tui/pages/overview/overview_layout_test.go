@@ -12,10 +12,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T) {
@@ -44,7 +44,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 		for _, width := range []int{16, 40, 72, 89, 90, 91, 112, 180} {
 			for _, height := range []int{19, 20, 45} {
 				t.Run(fmt.Sprintf("%s/%dx%d", language, width, height), func(t *testing.T) {
-					o := View{Model: Model{websites: preferences.DefaultWebsites()}, Locale: i18n.New(language), Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true, Height: height}
+					o := View{Model: Model{websites: prefs.DefaultWebsites()}, Locale: i18n.New(language), Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true, Height: height}
 					body := o.Page(width)
 					assertCanvas(t, strings.Join(body.Lines, "\n"), width, len(body.Lines))
 					assertRegions(t, body.Targets, width, len(body.Lines))
@@ -143,7 +143,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 }
 
 func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
-	base := View{Locale: i18n.New(i18n.Chinese), Model: Model{websites: preferences.DefaultWebsites()}, Snapshot: app.Snapshot{
+	base := View{Locale: i18n.New(i18n.Chinese), Model: Model{websites: prefs.DefaultWebsites()}, Snapshot: app.Snapshot{
 		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		Mode: app.ModeStatus{Desired: "rule", Actual: "rule"},
 	}}
@@ -224,7 +224,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		}
 		for len(o.websites) <= WebsiteCapacity(overviewInnerWidth(89), o.Icons) {
 			i := len(o.websites)
-			o.websites = append(o.websites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://example.test/%d", i)})
+			o.websites = append(o.websites, prefs.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://example.test/%d", i)})
 		}
 		layout = o.Page(89)
 		if layout.Cards[4].H != 9 || !hasAction(layout.Targets, "website.viewAll") || hasAction(layout.Targets, WebsiteActionID(o.websites[len(o.websites)-1])) {
@@ -329,7 +329,7 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 					t.Fatal("missing TUN row")
 				}
 				control, _ := o.Switch("tun.toggle")
-				track := components.Switch{On: tc.policy, Disabled: !control.Enabled(), Pending: control.Pending}
+				track := widget.Switch{On: tc.policy, Disabled: !control.Enabled(), Pending: control.Pending}
 				slider := strings.TrimRight(ansi.Strip(track.View(o.switchOptions("tun.toggle", ""))), " ")
 				line := strings.TrimRight(ansi.Strip(card.Lines[y]), " ")
 				if !strings.HasSuffix(line, slider) {

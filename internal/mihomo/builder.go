@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
@@ -45,7 +45,7 @@ func BuildWithReport(opts BuildOptions) ([]byte, ConfigEditView, error) {
 func build(opts BuildOptions, report *ConfigEditView) ([]byte, error) {
 	cfg, err := decodeConfig(opts.Base)
 	if err != nil {
-		return nil, diagnostic.New("diagnostic.config.sourceLayer", "original configuration: %w", err)
+		return nil, diag.New("diagnostic.config.sourceLayer", "original configuration: %w", err)
 	}
 	if opts.General == (GeneralSettings{}) {
 		opts.General = DefaultGeneralSettings()
@@ -79,7 +79,7 @@ func build(opts BuildOptions, report *ConfigEditView) ([]byte, error) {
 		return nil, err
 	}
 	if !ValidMode(mode) {
-		return nil, diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
+		return nil, diag.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
 	}
 	if err := opts.General.apply(cfg, policy.general); err != nil {
 		return nil, err
@@ -114,7 +114,7 @@ func applyGeoDefaults(cfg map[string]any) error {
 	urls, ok := cfg["geox-url"].(map[string]any)
 	if !ok {
 		if cfg["geox-url"] != nil {
-			return diagnostic.New("diagnostic.config.geoURLs", "geox-url must be a mapping of GEO download URLs")
+			return diag.New("diagnostic.config.geoURLs", "geox-url must be a mapping of GEO download URLs")
 		}
 		urls = make(map[string]any)
 		cfg["geox-url"] = urls
@@ -149,7 +149,7 @@ func ValidateSource(raw []byte) error {
 	}
 	for _, key := range []string{"outbounds", "inbounds"} {
 		if _, exists := cfg[key]; exists && !hasRouting {
-			return diagnostic.New("diagnostic.config.otherCore", "subscription appears to use another core's configuration format; expected Mihomo YAML")
+			return diag.New("diagnostic.config.otherCore", "subscription appears to use another core's configuration format; expected Mihomo YAML")
 		}
 	}
 	hasField := hasRouting
@@ -160,7 +160,7 @@ func ValidateSource(raw []byte) error {
 		}
 	}
 	if !hasField {
-		return diagnostic.New("diagnostic.config.noFields", "subscription contains no recognized Mihomo configuration fields")
+		return diag.New("diagnostic.config.noFields", "subscription contains no recognized Mihomo configuration fields")
 	}
 	return validateContainers(cfg)
 }
@@ -172,7 +172,7 @@ func configEntries(cfg map[string]any, key string) ([]any, error) {
 	}
 	items, ok := value.([]any)
 	if !ok {
-		return nil, diagnostic.New("diagnostic.config.list", "Mihomo %s must be a YAML list", key)
+		return nil, diag.New("diagnostic.config.list", "Mihomo %s must be a YAML list", key)
 	}
 	return items, nil
 }
@@ -186,7 +186,7 @@ func configRules(cfg map[string]any) ([]string, error) {
 	for _, entry := range entries {
 		rule, ok := entry.(string)
 		if !ok || strings.TrimSpace(rule) == "" {
-			return nil, diagnostic.New("diagnostic.config.ruleStrings", "Mihomo rules must contain nonempty strings")
+			return nil, diag.New("diagnostic.config.ruleStrings", "Mihomo rules must contain nonempty strings")
 		}
 		rules = append(rules, rule)
 	}
@@ -218,7 +218,7 @@ func validateContainers(cfg map[string]any) error {
 				return invalidEntryError(key, i)
 			}
 			if names[name] || builtinOutbounds[name] || (key == "proxies" && name == "GLOBAL") {
-				return diagnostic.New("diagnostic.config.names", "Mihomo %s entry %d has a duplicate or reserved outbound name", key, i+1)
+				return diag.New("diagnostic.config.names", "Mihomo %s entry %d has a duplicate or reserved outbound name", key, i+1)
 			}
 			names[name] = true
 		}
@@ -233,11 +233,11 @@ func validateContainers(cfg map[string]any) error {
 		}
 		providers, ok := value.(map[string]any)
 		if !ok {
-			return diagnostic.New("diagnostic.config.mapping", "Mihomo %s must be a mapping", key)
+			return diag.New("diagnostic.config.mapping", "Mihomo %s must be a mapping", key)
 		}
 		for name, item := range providers {
 			if _, ok := item.(map[string]any); !ok || name == "" {
-				return diagnostic.New("diagnostic.config.namedMappings", "Mihomo %s entries must be named mappings", key)
+				return diag.New("diagnostic.config.namedMappings", "Mihomo %s entries must be named mappings", key)
 			}
 		}
 	}
@@ -245,7 +245,7 @@ func validateContainers(cfg map[string]any) error {
 }
 
 func invalidEntryError(key string, index int) error {
-	return diagnostic.New("diagnostic.config.entry", "Mihomo %s entry %d requires a mapping with nonempty name and type", key, index+1)
+	return diag.New("diagnostic.config.entry", "Mihomo %s entry %d requires a mapping with nonempty name and type", key, index+1)
 }
 
 func stringReferences(entry map[string]any, key string) ([]string, bool) {
@@ -300,32 +300,32 @@ func validateReferences(cfg map[string]any) error {
 		name := group["name"].(string)
 		refs, ok := stringReferences(group, "proxies")
 		if !ok {
-			return diagnostic.New("diagnostic.config.groupMembers", "proxy-groups[%d].proxies requires a list of nonempty names", i+1)
+			return diag.New("diagnostic.config.groupMembers", "proxy-groups[%d].proxies requires a list of nonempty names", i+1)
 		}
 		for _, ref := range refs {
 			if !outbounds[ref] {
-				return diagnostic.New("diagnostic.config.unknownOutbound", "proxy-groups[%d].proxies references an unknown outbound", i+1)
+				return diag.New("diagnostic.config.unknownOutbound", "proxy-groups[%d].proxies references an unknown outbound", i+1)
 			}
 			edges[name] = append(edges[name], ref)
 		}
 		uses, ok := stringReferences(group, "use")
 		if !ok {
-			return diagnostic.New("diagnostic.config.groupProviders", "proxy-groups[%d].use requires a list of nonempty names", i+1)
+			return diag.New("diagnostic.config.groupProviders", "proxy-groups[%d].use requires a list of nonempty names", i+1)
 		}
 		for _, ref := range uses {
 			if _, ok := providers[ref]; !ok {
-				return diagnostic.New("diagnostic.config.unknownProvider", "proxy-groups[%d].use references an unknown proxy provider", i+1)
+				return diag.New("diagnostic.config.unknownProvider", "proxy-groups[%d].use references an unknown proxy provider", i+1)
 			}
 		}
 		if value := group["empty-fallback"]; value != nil && value != "" {
 			fallback, ok := value.(string)
 			if !ok || !concrete[fallback] {
-				return diagnostic.New("diagnostic.config.groupFallback", "proxy-groups[%d].empty-fallback must reference a concrete outbound", i+1)
+				return diag.New("diagnostic.config.groupFallback", "proxy-groups[%d].empty-fallback must reference a concrete outbound", i+1)
 			}
 		}
 	}
 	if hasReferenceCycle(edges) {
-		return diagnostic.New("diagnostic.config.referenceCycle", "proxy-groups contain a reference cycle")
+		return diag.New("diagnostic.config.referenceCycle", "proxy-groups contain a reference cycle")
 	}
 	// Nodes may dial through groups or other nodes. Validate the complete
 	// namespace, including node-to-node loops.
@@ -338,12 +338,12 @@ func validateReferences(cfg map[string]any) error {
 		}
 		ref, ok := value.(string)
 		if !ok || !outbounds[ref] {
-			return diagnostic.New("diagnostic.config.unknownDialer", "proxies[%d].dialer-proxy references an unknown outbound", i+1)
+			return diag.New("diagnostic.config.unknownDialer", "proxies[%d].dialer-proxy references an unknown outbound", i+1)
 		}
 		edges[node["name"].(string)] = append(edges[node["name"].(string)], ref)
 	}
 	if hasReferenceCycle(edges) {
-		return diagnostic.New("diagnostic.config.dialerCycle", "outbound dialer references contain a cycle")
+		return diag.New("diagnostic.config.dialerCycle", "outbound dialer references contain a cycle")
 	}
 	return validateRuleReferences(cfg, outbounds)
 }
@@ -352,21 +352,21 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 	ruleProviders, _ := cfg["rule-providers"].(map[string]any)
 	subRules, ok := cfg["sub-rules"].(map[string]any)
 	if cfg["sub-rules"] != nil && !ok {
-		return diagnostic.New("diagnostic.config.subRulesMapping", "sub-rules requires a mapping of named rule lists")
+		return diag.New("diagnostic.config.subRulesMapping", "sub-rules requires a mapping of named rule lists")
 	}
 	rules, _ := configRules(cfg)
 	for i, rule := range rules {
 		kind, payload, target := RuleFields(rule)
 		if kind == "SUB-RULE" {
 			if _, exists := subRules[target]; !exists {
-				return diagnostic.New("diagnostic.config.ruleSubRule", "rules[%d] references an unknown sub-rule", i+1)
+				return diag.New("diagnostic.config.ruleSubRule", "rules[%d] references an unknown sub-rule", i+1)
 			}
 		} else if target != "" && !outbounds[target] {
-			return diagnostic.New("diagnostic.config.ruleOutbound", "rule %d references an unknown outbound", i+1)
+			return diag.New("diagnostic.config.ruleOutbound", "rule %d references an unknown outbound", i+1)
 		}
 		if kind == "RULE-SET" && target != "" {
 			if _, exists := ruleProviders[payload]; !exists {
-				return diagnostic.New("diagnostic.config.ruleProvider", "rule %d references an unknown rule provider", i+1)
+				return diag.New("diagnostic.config.ruleProvider", "rule %d references an unknown rule provider", i+1)
 			}
 		}
 	}
@@ -374,28 +374,28 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 	for i, name := range slices.Sorted(maps.Keys(subRules)) {
 		rules, ok := stringReferences(subRules, name)
 		if name == "" || !ok {
-			return diagnostic.New("diagnostic.config.subRulesList", "sub-rules entry %d requires a name and a list of nonempty rules", i+1)
+			return diag.New("diagnostic.config.subRulesList", "sub-rules entry %d requires a name and a list of nonempty rules", i+1)
 		}
 		for j, rule := range rules {
 			kind, payload, target := RuleFields(rule)
 			switch {
 			case kind == "SUB-RULE":
 				if _, exists := subRules[target]; !exists {
-					return diagnostic.New("diagnostic.config.nestedSubRule", "sub-rules entry %d rule %d references an unknown sub-rule", i+1, j+1)
+					return diag.New("diagnostic.config.nestedSubRule", "sub-rules entry %d rule %d references an unknown sub-rule", i+1, j+1)
 				}
 				edges[name] = append(edges[name], target)
 			case target != "" && !outbounds[target]:
-				return diagnostic.New("diagnostic.config.nestedRuleOutbound", "sub-rules entry %d rule %d references an unknown outbound", i+1, j+1)
+				return diag.New("diagnostic.config.nestedRuleOutbound", "sub-rules entry %d rule %d references an unknown outbound", i+1, j+1)
 			}
 			if kind == "RULE-SET" && target != "" {
 				if _, exists := ruleProviders[payload]; !exists {
-					return diagnostic.New("diagnostic.config.nestedRuleProvider", "sub-rules entry %d rule %d references an unknown rule provider", i+1, j+1)
+					return diag.New("diagnostic.config.nestedRuleProvider", "sub-rules entry %d rule %d references an unknown rule provider", i+1, j+1)
 				}
 			}
 		}
 	}
 	if hasReferenceCycle(edges) {
-		return diagnostic.New("diagnostic.config.subRuleCycle", "sub-rules contains a reference cycle")
+		return diag.New("diagnostic.config.subRuleCycle", "sub-rules contains a reference cycle")
 	}
 	return nil
 }

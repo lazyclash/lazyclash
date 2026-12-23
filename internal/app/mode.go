@@ -4,11 +4,10 @@ import (
 	"bytes"
 	"context"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 type ModeStatus struct {
@@ -19,72 +18,26 @@ type ModeStatus struct {
 	ErrorDiagnostic error  `json:"-"`
 }
 
-func (a *App) GetMode(ctx context.Context) (ModeStatus, error) {
-	var out ModeStatus
-	err := a.locked(ctx, func() error {
-		if err := a.requireService(); err != nil {
-			return err
-		}
-		m, _, err := a.load()
-		if err != nil {
-			return err
-		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-			return err
-		}
-		out.Desired = m.Mode
-		status, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		out.Running = status.Active
-		if out.Running {
-			cfg, err := a.client(m, status.PID).Configuration(ctx)
-			if err != nil {
-				return err
-			}
-			out.Actual = cfg.Mode
-		}
-		return nil
-	})
-	return out, err
-}
-
 // SetMode commits the restart configuration before applying a live API change.
 // The existing guarded apply journal restores the old generation after a failed
 // PATCH, failed readback or interrupted operation. Successful changes need no
 // restart and remain effective when systemd later restarts Mihomo.
 func (a *App) SetMode(ctx context.Context, mode string) error {
 	if !mihomo.ValidMode(mode) {
-		return diagnostic.New("diagnostic.runtime.mode", "proxy mode must be rule, global or direct")
+		return diag.New("diagnostic.runtime.mode", "proxy mode must be rule, global or direct")
 	}
 	return a.locked(ctx, func() error {
-		if err := a.requireService(); err != nil {
-			return err
-		}
-		m, old, err := a.load()
+		m, base, status, err := a.loadManaged(ctx)
 		if err != nil {
 			return err
 		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-			return err
-		}
-		status, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		if status.State == "activating" || status.State == "deactivating" || status.State == "reloading" {
-			return diagnostic.New("diagnostic.runtime.modeChanging", "service is changing state; wait before changing the proxy mode")
-		}
-		raw, err := store.Read(config)
-		if err != nil {
-			return err
+		bin, _, _ := a.paths()
+		if serviceChanging(status) {
+			return diag.New("diagnostic.runtime.modeChanging", "service is changing state; wait before changing the proxy mode")
 		}
 		previous := m.Mode
 		m.Mode = mode
-		nextConfig, err := mihomo.WithMode(raw, mode)
+		nextConfig, err := mihomo.WithMode(base.raw, mode)
 		if err != nil {
 			return err
 		}
@@ -94,9 +47,9 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 		}
 		defer candidate.Close()
 		if geoCandidateNeedsPublication(candidate, m) {
-			return a.publishPreparedGeo(ctx, old, m, nextConfig, status, candidate)
+			return a.publishPreparedGeo(ctx, base.target, m, nextConfig, status, candidate)
 		}
-		if previous == m.Mode && bytes.Equal(raw, nextConfig) {
+		if previous == m.Mode && bytes.Equal(base.raw, nextConfig) {
 			if !status.Active {
 				return nil
 			}
@@ -108,7 +61,7 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 				return a.checkProfileProcess(ctx, status)
 			}
 		}
-		return a.publishProfileGeneration(ctx, old, m, nextConfig, status, generationUpdate{apply: patchMode(mode), modePatch: true}, candidate)
+		return a.publishProfileGeneration(ctx, base.target, m, nextConfig, status, generationUpdate{apply: patchMode(mode), modePatch: true}, candidate)
 	})
 }
 
@@ -116,7 +69,7 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 // first controller request is the PATCH; its readback confirms the live mode.
 func (a *App) ReapplySavedMode(ctx context.Context) error {
 	return a.locked(ctx, func() error {
-		m, old, err := a.load()
+		m, base, err := a.loadCurrent()
 		if err != nil {
 			return err
 		}
@@ -125,13 +78,9 @@ func (a *App) ReapplySavedMode(ctx context.Context) error {
 			return err
 		}
 		if !status.Active {
-			return diagnostic.New("diagnostic.runtime.reapplyModeStopped", "start the managed service before reapplying its saved mode")
+			return diag.New("diagnostic.runtime.reapplyModeStopped", "start the managed service before reapplying its saved mode")
 		}
-		config, err := a.readGenerationConfig(old, m.SHA)
-		if err != nil {
-			return err
-		}
-		return a.publishProfileGeneration(ctx, old, m, config, status, generationUpdate{apply: patchMode(m.Mode), modePatch: true}, nil)
+		return a.publishProfileGeneration(ctx, base.target, m, base.raw, status, generationUpdate{apply: patchMode(m.Mode), modePatch: true}, nil)
 	})
 }
 

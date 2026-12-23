@@ -7,34 +7,34 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 const clientPreferenceForm = "client-preference"
 
 type clientSettingSaved struct {
 	id    uint64
-	value preferences.ClientSettings
+	value prefs.ClientSettings
 	err   error
 }
 
 type clientPreferenceDraft struct {
 	id, invalid, returnFocus string
-	keys                     []preferences.ClientSetting
+	keys                     []prefs.ClientSetting
 	inputs                   []textinput.Model
 }
 
-var clientSettings = map[string][2]preferences.ClientSetting{
-	settingspage.SubscriptionsID: {preferences.SubscriptionUserAgent, preferences.SubscriptionTimeout},
-	settingspage.DelayID:         {preferences.ManualDelayEndpoint, preferences.ManualDelayTimeout},
+var clientSettings = map[string][2]prefs.ClientSetting{
+	settings.SubscriptionsID: {prefs.SubscriptionUserAgent, prefs.SubscriptionTimeout},
+	settings.DelayID:         {prefs.ManualDelayEndpoint, prefs.ManualDelayTimeout},
 }
 
-var clientSettingPlaceholders = map[preferences.ClientSetting]string{
-	preferences.SubscriptionUserAgent: preferences.ClientSettings{}.UserAgent(),
-	preferences.SubscriptionTimeout:   strconv.Itoa(preferences.DefaultSubscriptionSeconds),
-	preferences.ManualDelayEndpoint:   preferences.ClientSettings{}.DelayURL(),
-	preferences.ManualDelayTimeout:    strconv.Itoa(preferences.DefaultManualDelaySeconds),
+var clientSettingPlaceholders = map[prefs.ClientSetting]string{
+	prefs.SubscriptionUserAgent: prefs.ClientSettings{}.UserAgent(),
+	prefs.SubscriptionTimeout:   strconv.Itoa(prefs.DefaultSubscriptionSeconds),
+	prefs.ManualDelayEndpoint:   prefs.ClientSettings{}.DelayURL(),
+	prefs.ManualDelayTimeout:    strconv.Itoa(prefs.DefaultManualDelaySeconds),
 }
 
 func (m *Model) openClientSetting(id string) tea.Cmd {
@@ -42,23 +42,23 @@ func (m *Model) openClientSetting(id string) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	return m.openClientPreferences(id, []preferences.ClientSetting{pair[0], pair[1]})
+	return m.openClientPreferences(id, []prefs.ClientSetting{pair[0], pair[1]})
 }
 
 func (m *Model) openAdvancedSettings() tea.Cmd {
-	return m.openClientPreferences(settingspage.AdvancedID, []preferences.ClientSetting{
-		preferences.SubscriptionUserAgent,
-		preferences.SubscriptionTimeout,
-		preferences.ManualDelayEndpoint,
-		preferences.ManualDelayTimeout,
+	return m.openClientPreferences(settings.AdvancedID, []prefs.ClientSetting{
+		prefs.SubscriptionUserAgent,
+		prefs.SubscriptionTimeout,
+		prefs.ManualDelayEndpoint,
+		prefs.ManualDelayTimeout,
 	})
 }
 
-func (m *Model) openClientPreferences(id string, keys []preferences.ClientSetting) tea.Cmd {
+func (m *Model) openClientPreferences(id string, keys []prefs.ClientSetting) tea.Cmd {
 	if len(keys) == 0 || m.busy || m.quitting || m.page != "settings" {
 		return nil
 	}
-	d := clientPreferenceDraft{id: id, keys: slices.Clone(keys), returnFocus: settingspage.AdvancedID,
+	d := clientPreferenceDraft{id: id, keys: slices.Clone(keys), returnFocus: settings.AdvancedID,
 		inputs: make([]textinput.Model, len(keys))}
 	for i, key := range d.keys {
 		input := textinput.New()
@@ -71,12 +71,12 @@ func (m *Model) openClientPreferences(id string, keys []preferences.ClientSettin
 	return m.focusFormInput(string(keys[0]))
 }
 
-func (m *Model) clientEdits() []preferences.ClientEdit {
+func (m *Model) clientEdits() []prefs.ClientEdit {
 	d := &m.clientSetting
-	var edits []preferences.ClientEdit
+	var edits []prefs.ClientEdit
 	for i, key := range d.keys {
 		if value := d.inputs[i].Value(); value != m.snapshot.ClientSettings.Value(key) {
-			edits = append(edits, preferences.ClientEdit{Key: key, Value: value})
+			edits = append(edits, prefs.ClientEdit{Key: key, Value: value})
 		}
 	}
 	return edits

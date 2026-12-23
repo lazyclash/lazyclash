@@ -18,8 +18,7 @@ type InputAction struct {
 }
 
 func (m *Model) InputKey(key tea.KeyPressMsg) (InputAction, bool) {
-	m.Editing = true
-	m.URL.Focus()
+	m.FocusURL()
 	switch key.String() {
 	case "tab", "shift+tab":
 		m.Blur()
@@ -39,6 +38,11 @@ func (m *Model) InputKey(key tea.KeyPressMsg) (InputAction, bool) {
 	return InputAction{Command: cmd}, true
 }
 
+func (m *Model) FocusURL() tea.Cmd {
+	m.Editing = true
+	return m.URL.Focus()
+}
+
 func (m *Model) Blur() {
 	m.Editing = false
 	m.URL.Blur()
@@ -49,8 +53,7 @@ func (m *Model) ClearValidation() {
 }
 
 func (m *Model) RequestPaste() tea.Cmd {
-	m.Editing = true
-	focus := m.URL.Focus()
+	focus := m.FocusURL()
 	if !m.PasteDeadline.IsZero() {
 		return focus
 	}
@@ -79,8 +82,7 @@ func (m *Model) FinishPaste(content string, active bool) tea.Cmd {
 
 func (m *Model) Paste(paste tea.PasteMsg) tea.Cmd {
 	m.PasteDeadline, m.PasteUnavailable = time.Time{}, false
-	m.Editing = true
-	m.URL.Focus()
+	m.FocusURL()
 	var cmd tea.Cmd
 	m.URL, cmd = m.URL.Update(paste)
 	return cmd

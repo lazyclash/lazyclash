@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // The second client starts its GET after dispatch. The PUT may have taken
 // effect before cancellation, while its HTTP reply never reached the writer.
 func TestCancelledProxyProviderUpdateInvalidatesConcurrentSnapshot(t *testing.T) {
-	writer, svc := installedApp(t)
-	svc.active = true
+	writer, svc := runningApp(t)
 	reader, _ := testApp(t)
 	reader.Home, reader.SettingsDir, reader.Service = writer.Home, writer.SettingsDir, svc
 	cancelUpdate := pendingProxyProviderUpdate(t, writer)
@@ -31,16 +31,13 @@ func TestCancelledProxyProviderUpdateInvalidatesConcurrentSnapshot(t *testing.T)
 func TestCancelledProxyProviderUpdateSkipsBusyOrChangedInstance(t *testing.T) {
 	for _, state := range []string{"busy", "stopped"} {
 		t.Run(state, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			cancelUpdate := pendingProxyProviderUpdate(t, a)
 			path := filepath.Join(a.Home, controllerRevisionFile)
 			revision := string(read(t, path))
 			if state == "busy" {
 				release, err := store.Lock(t.Context(), a.Home)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				defer release()
 			} else {
 				svc.active = false
@@ -67,7 +64,7 @@ func pendingProxyProviderUpdate(t *testing.T, a *App) func() {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
-	go func() { done <- a.UpdateProxyProvider(ctx, "remote") }()
+	go func() { done <- a.updateProxyProvider(ctx, "remote", nil) }()
 	select {
 	case <-dispatched:
 	case err := <-done:
@@ -80,7 +77,7 @@ func pendingProxyProviderUpdate(t *testing.T, a *App) func() {
 		cancel()
 		select {
 		case err := <-done:
-			var d *diagnostic.Error
+			var d *diag.Error
 			if !errors.Is(err, context.Canceled) || !errors.As(err, &d) || d.Code != "diagnostic.runtime.providerUnconfirmed" {
 				t.Fatalf("incorrect cancellation outcome: %v", err)
 			}

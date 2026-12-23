@@ -39,7 +39,7 @@ func TestHiddenLogBatchesKeepThePaintedFrameAndResumeReading(t *testing.T) {
 	if &next.targets[0] != before || next.screen != m.screen || next.focus != m.focus || next.scroll != m.scroll {
 		t.Fatal("a pure log append repainted or moved the settings page")
 	}
-	if next.logs.RetainedCount() != 32 || next.runtime.observed[app.RuntimeLogs] != batch.events[31].ObservedAt {
+	if next.logs.Reading().Retained != 32 || next.runtime.observed[app.RuntimeLogs] != batch.events[31].ObservedAt {
 		t.Fatal("lost events or observation ordering while the log page was hidden")
 	}
 	if cmd == nil {
@@ -47,7 +47,7 @@ func TestHiddenLogBatchesKeepThePaintedFrameAndResumeReading(t *testing.T) {
 	}
 	next, _ = update(next, cmd())
 	next, _ = update(next, batch) // A late batch cannot replay the original events.
-	if next.logs.RetainedCount() != 33 {
+	if next.logs.Reading().Retained != 33 {
 		t.Fatal("late or duplicate entries were retained")
 	}
 	next, _ = update(next, key("6"))

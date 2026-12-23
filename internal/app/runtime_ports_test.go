@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"errors"
 	"fmt"
 	"maps"
@@ -14,17 +16,11 @@ func TestStoppedCoreStartRejectsMixedUDPConflict(t *testing.T) {
 	a, svc := installedApp(t)
 	ports := availableSettings(t)
 	plan, err := a.PrepareRuntimeSettings(t.Context(), ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, t.Context(), a, plan)
 	a.CheckPorts = nil
 	listener, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", ports.MixedPort))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer listener.Close()
 	before, _ := installationTree(filepath.Join(a.Home, "installation"))
 	var conflict *StartPortConflict
@@ -39,9 +35,7 @@ func TestStoppedCoreStartRejectsMixedUDPConflict(t *testing.T) {
 
 	// Another process takes the offered candidate before the user accepts it.
 	occupied, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", conflict.SuggestedPort))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer occupied.Close()
 	var replacement *StartPortConflict
 	if err := a.StartWithPort(t.Context(), conflict, conflict.SuggestedPort); !errors.As(err, &replacement) ||
@@ -52,9 +46,7 @@ func TestStoppedCoreStartRejectsMixedUDPConflict(t *testing.T) {
 	if err != nil || settings.MixedPort != ports.MixedPort || svc.active {
 		t.Fatal("lost the original stopped state after a candidate was taken", settings.MixedPort, err)
 	}
-	if err := a.StartWithPort(t.Context(), replacement, replacement.SuggestedPort); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.StartWithPort(t.Context(), replacement, replacement.SuggestedPort))
 	settings, err = a.GetRuntimeSettings(t.Context())
 	if err != nil || settings.MixedPort != replacement.SuggestedPort || !svc.active || len(svc.actions) != 1 || svc.actions[0] != "start" {
 		t.Fatal("confirmed choice was not saved and started exactly once", settings.MixedPort, svc.actions, err)
@@ -67,21 +59,15 @@ func TestManualStartPortHonorsStoppedInstallationReview(t *testing.T) {
 			a, svc := installedApp(t)
 			ports := availableSettings(t)
 			plan, err := a.PrepareRuntimeSettings(t.Context(), ports)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			applyFixtureSettings(t, t.Context(), a, plan)
 			a.CheckPorts = nil
 			busy := ports.MixedPort
 			if change == "controller conflict" {
 				busy = ports.ControllerPort
 			}
 			blocker, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", busy))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer blocker.Close()
 			var conflict *StartPortConflict
 			err = a.Control(t.Context(), "start")
@@ -103,12 +89,8 @@ func TestManualStartPortHonorsStoppedInstallationReview(t *testing.T) {
 				next := ports
 				next.MixedPort = selected
 				edit, err := a.PrepareRuntimeSettings(t.Context(), next)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := a.ApplyRuntimeSettings(t.Context(), edit); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
+				applyFixtureSettings(t, t.Context(), a, edit)
 				wantPort = selected
 				selected = availableSettings(t).MixedPort
 			}
@@ -134,28 +116,18 @@ func TestStoppedAccountEditWithOccupiedMixedPort(t *testing.T) {
 	ctx := t.Context()
 	ports := availableSettings(t)
 	plan, err := a.PrepareRuntimeSettings(ctx, ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err = a.ApplyRuntimeSettings(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
 	busy, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ports.MixedPort))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer busy.Close()
 	current, err := a.GetProxyAuth(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	plan, err = a.PrepareProxyAuth(ctx, current, []ProxyAuthUser{{Username: "local", Password: "fixture"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
 	saved, err := a.GetProxyAuth(ctx)
 	if err != nil || len(saved.Usernames) != 1 || saved.Usernames[0] != "local" {
 		t.Fatalf("saved accounts %v, error %v", saved.Usernames, err)

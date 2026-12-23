@@ -10,7 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 func TestOverviewRuntimeControlsWaitForObservedState(t *testing.T) {
@@ -59,7 +59,7 @@ func TestOverviewRuntimeControlsWaitForObservedState(t *testing.T) {
 			m.width, m.height = 160, 60
 			m.layout()
 			beforeService, beforeMode, beforeVersion := m.snapshot.Service, m.snapshot.Mode, m.snapshot.RunningVersion
-			m, cmd := click(m, findTarget(t, m, tc.id))
+			m, cmd := clickTarget(t, m, tc.id)
 			if calls != 0 || !m.busy || m.snapshot.Service != beforeService || m.snapshot.Mode != beforeMode || m.snapshot.RunningVersion != beforeVersion {
 				t.Fatal("overview control ran inline or changed observed state optimistically")
 			}

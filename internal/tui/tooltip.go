@@ -12,14 +12,17 @@ import (
 
 // Each dialog uses the same owner as its Enter handler.
 func (m *Model) tooltipFocus() string {
-	if p := &m.notification.panel; p.open && len(p.targets) == 1 {
-		return p.targets[0].ID
+	if p := &m.notification.Panel; p.Open && len(p.Targets) == 1 {
+		return p.Targets[0].ID
 	}
-	if m.ports.open {
-		return m.ports.focus
+	if m.mirrorGuideFocus != "" {
+		return m.mirrorGuideFocus
 	}
-	if m.wizard.open || m.wizard.networkOpen {
-		return m.wizard.focus
+	if m.network.Open {
+		return m.network.Focus
+	}
+	if m.wizard.Open || m.downloads.Open {
+		return m.wizard.Focus
 	}
 	switch m.form {
 	case "editor-preference", "source", clientPreferenceForm:

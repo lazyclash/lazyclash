@@ -11,17 +11,14 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestRuntimeIntentSurvivesNewControllerAndShowsDrift(t *testing.T) {
 	a, s := installedApp(t)
-	if err := a.Control(t.Context(), "start"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(t.Context(), "start"))
 	reopened, err := New(a.Home, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	reopened.Service, reopened.HTTP = s, a.HTTP
 	reopened.controlClient = fixtureControlClient(reopened)
 	snap, err := reopened.Snapshot(t.Context())
@@ -39,9 +36,7 @@ func TestRuntimeIntentSurvivesNewControllerAndShowsDrift(t *testing.T) {
 	if len(s.actions) != 1 {
 		t.Fatal("observation implicitly restarted a service")
 	}
-	if err := reopened.Control(t.Context(), "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, reopened.Control(t.Context(), "stop"))
 	snap, err = reopened.Snapshot(t.Context())
 	if err != nil || snap.Desired.Running || snap.Drift != "" || snap.Operation.State != "complete" {
 		t.Fatalf("stop: %+v %v", snap, err)
@@ -54,29 +49,17 @@ func TestRuntimeIntentSurvivesNewControllerAndShowsDrift(t *testing.T) {
 
 func TestStopSupersedesInterruptedApplyRecovery(t *testing.T) {
 	a, s := installedApp(t)
-	if err := a.Control(t.Context(), "start"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(t.Context(), "start"))
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, cfg, _ := a.paths()
 	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, read(t, cfg))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, _ := json.Marshal(pending{Old: old, New: next, Active: true})
-	if err := store.Replace(filepath.Join(a.Home, "apply-pending.json"), raw, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Switch(filepath.Join(a.Home, "installation", "current"), next, old); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(filepath.Join(a.Home, "apply-pending.json"), raw, nil, 0600))
+	testutil.NoError(t, store.Switch(filepath.Join(a.Home, "installation", "current"), next, old))
 	s.actions = nil
-	if err := a.Control(t.Context(), "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(t.Context(), "stop"))
 	if s.active || len(s.actions) != 1 || s.actions[0] != "stop" {
 		t.Fatalf("recovery resurrected the service: %v", s.actions)
 	}
@@ -111,9 +94,7 @@ func TestAutostartIsDurableIndependentOfCurrentProcess(t *testing.T) {
 	a, s := installedApp(t)
 	svc := &preferenceService{fakeService: s}
 	a.Service = svc
-	if err := a.SetAutostart(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetAutostart(t.Context(), true))
 	snap, err := a.Snapshot(t.Context())
 	if err != nil || !snap.Desired.Autostart || snap.Desired.Running || !snap.Service.Enabled || s.active || len(s.actions) != 0 {
 		t.Fatalf("enable changed process: %+v %v", snap, err)
@@ -179,9 +160,7 @@ func TestManualStartClearsOnlyOwnedLaunchCounters(t *testing.T) {
 		{"stop", 4, 3},
 		{"start", 5, 4},
 	} {
-		if err := a.Control(t.Context(), step.action); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.Control(t.Context(), step.action))
 		if len(s.actions) != step.calls || s.resets != step.resets || s.resetArgs != [3]string{bin, config, data} {
 			t.Fatalf("%s: actions=%v resets=%d args=%v", step.action, s.actions, s.resets, s.resetArgs)
 		}
@@ -248,9 +227,7 @@ func TestStopStillStopsOwnedServiceWhenRecoveryOrConfigIsBroken(t *testing.T) {
 	for _, broken := range []string{"journal", "config", "runtime-state"} {
 		t.Run(broken, func(t *testing.T) {
 			a, s := installedApp(t)
-			if err := a.Control(t.Context(), "start"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.Control(t.Context(), "start"))
 			switch broken {
 			case "journal":
 				write(t, filepath.Join(a.Home, "apply-pending.json"), []byte("invalid journal"))
@@ -275,26 +252,18 @@ func TestStopMarkerSurvivesDamagedStateAndLaterRecovery(t *testing.T) {
 	for _, broken := range []string{"config", "runtime-state"} {
 		t.Run(broken, func(t *testing.T) {
 			a, s := installedApp(t)
-			if err := a.Control(t.Context(), "start"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.Control(t.Context(), "start"))
 			m, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, config, _ := a.paths()
 			originalConfig := read(t, config)
 			runtimePath := filepath.Join(a.Home, "runtime-state.json")
 			originalState := read(t, runtimePath)
 			next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, originalConfig)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			raw, _ := json.Marshal(pending{Old: old, New: next, Active: true})
 			write(t, filepath.Join(a.Home, "apply-pending.json"), raw)
-			if err := store.Switch(filepath.Join(a.Home, "installation", "current"), next, old); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, store.Switch(filepath.Join(a.Home, "installation", "current"), next, old))
 			if broken == "config" {
 				write(t, config, []byte("damaged"))
 			} else {
@@ -314,9 +283,7 @@ func TestStopMarkerSurvivesDamagedStateAndLaterRecovery(t *testing.T) {
 				t.Fatalf("repair revived explicitly stopped core: %+v %v actions=%v", snapshot, err, s.actions)
 			}
 			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
-			if err := a.Control(t.Context(), "start"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.Control(t.Context(), "start"))
 			assertMissing(t, filepath.Join(a.Home, "stop-intent.json"))
 			snapshot, err = a.Snapshot(t.Context())
 			if err != nil || !snapshot.Desired.Running || !s.active {
@@ -336,9 +303,7 @@ func TestStartWaitsForProxyListenerAfterAPIBecomesReady(t *testing.T) {
 		}
 		return nil
 	}
-	if err := a.Control(t.Context(), "start"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(t.Context(), "start"))
 	if attempts < 2 || !s.active {
 		t.Fatal("API availability was mistaken for proxy readiness")
 	}

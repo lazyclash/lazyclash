@@ -9,10 +9,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProxyHeaderShowsDirectChoiceAndType(t *testing.T) {
@@ -43,8 +44,8 @@ func TestProxyHeaderShowsDirectChoiceAndType(t *testing.T) {
 
 func TestWideGroupTypeUsesRowSurfaceAndThemeColors(t *testing.T) {
 	for _, tc := range []struct{ mode, selector, other string }{
-		{preferences.ThemeDark, theme.Success, theme.Muted},
-		{preferences.ThemeLight, theme.MistGreen, theme.MistMuted},
+		{prefs.ThemeDark, theme.Success, theme.Muted},
+		{prefs.ThemeLight, theme.MistGreen, theme.MistMuted},
 	} {
 		m, _ := proxiesModel(t, 160, 40)
 		m.theme = tc.mode
@@ -177,9 +178,7 @@ func TestProxyTypeHoverHighlightsItsGroup(t *testing.T) {
 			focus := m.focus
 			before := themeViewCells(m)
 			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
-			if m.focus != focus {
-				t.Fatal("type hover moved focus")
-			}
+			assertFocus(t, m, focus)
 			after := themeViewCells(m)
 			right := group.X + dashboardBodyWidth(m.dashboardOptions()) - 1
 			for row := group.Y; row < group.Y+group.H; row++ {
@@ -225,7 +224,7 @@ func TestProxyTypeHoverHighlightsItsGroup(t *testing.T) {
 }
 
 func TestNarrowGroupActionsKeepColumnsWithoutLocate(t *testing.T) {
-	for _, width := range []int{32, 40, 80, sidebarMinWidth - 1} {
+	for _, width := range []int{32, 40, 80, frame.SidebarMinWidth - 1} {
 		m, _ := proxiesModel(t, width, 40)
 		setProxyTestGroup(&m, "")
 		m.layout()
@@ -243,7 +242,7 @@ func TestNarrowGroupActionsKeepColumnsWithoutLocate(t *testing.T) {
 }
 
 func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
-	for _, width := range []int{32, 35, 36, 40, 48, 51, 52, 80, sidebarMinWidth - 1} {
+	for _, width := range []int{32, 35, 36, 40, 48, 51, 52, 80, frame.SidebarMinWidth - 1} {
 		m, _ := proxiesModel(t, width, 40)
 		node := "AUTO"
 		if width >= 51 {
@@ -276,7 +275,7 @@ func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
 			}
 			expectThemeColor(t, "folded type", themeViewCells(m).CellAt(typeX, y+1).Style.Fg, theme.Muted)
 			for _, action := range []struct{ id, icon string }{
-				{"proxies.test.0", components.IconTest},
+				{"proxies.test.0", widget.IconTest},
 				{proxies.LocatePrefix + "0", proxies.IconLocate},
 				{"proxies.sort.0", proxies.IconSortDefault},
 			} {

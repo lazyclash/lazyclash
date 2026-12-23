@@ -10,7 +10,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
@@ -41,9 +42,7 @@ func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
 					t.Fatal("empty library did not show its empty state")
 				}
 				m.enterContent()
-				if m.focus != "profiles.install" {
-					t.Fatalf("keyboard focus = %q, want the installation button", m.focus)
-				}
+				assertFocus(t, m, "profiles.install")
 				m, _ = update(m, special(tea.KeyEnter))
 			} else {
 				findTarget(t, m, "profile.0")
@@ -53,13 +52,13 @@ func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
 				if !strings.Contains(view, "saved") {
 					t.Fatal("an existing subscription disappeared after uninstall")
 				}
-				m, _ = click(m, findTarget(t, m, "profiles.install"))
+				m, _ = clickTarget(t, m, "profiles.install")
 			}
-			if m.page != "overview" || !m.inlineInstallVisible() || m.wizard.installRequested || m.id != job || ctx.Err() != nil || m.inlineVersionCtx != ctx {
-				t.Fatalf("installation shortcut interrupted the active check: page=%q, job=%q, install requested=%t", m.page, m.job, m.wizard.installRequested)
+			if m.page != "overview" || !m.inlineInstallVisible() || m.wizard.InstallRequested || m.id != job || ctx.Err() != nil || m.inlineVersionCtx != ctx {
+				t.Fatalf("installation shortcut interrupted the active check: page=%q, job=%q, install requested=%t", m.page, m.job, m.wizard.InstallRequested)
 			}
 			m, _ = update(m, inlineOperationMsg(t, check))
-			if m.busy || m.wizard.installRequested || m.wizard.step != stepVersion {
+			if m.busy || m.wizard.InstallRequested || m.wizard.Step != core.Source {
 				t.Fatal("completing the original version check started an installation")
 			}
 		})
@@ -132,7 +131,7 @@ func TestProfileSettingsWithoutCorePermitMetadataAndBlockSourceChanges(t *testin
 			case "description":
 				m.profileDialogs.fields.description.SetValue("New description")
 			}
-			m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+			m, cmd := clickTarget(t, m, "profile-create.save")
 			if field == "description" {
 				m = finishProfileJob(t, m, cmd)
 				if saves != 1 || m.form != "" {
@@ -157,7 +156,7 @@ func TestEmptyProfilesInstallShortcutAtNarrowWidths(t *testing.T) {
 		{"English 20x12", i18n.English, 20, 12, []string{"No saved", "profiles"}, "Core setup", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b := &fakeBackend{prefs: preferences.Values{StartPage: "profiles"}}
+			b := &fakeBackend{prefs: prefs.Values{StartPage: "profiles"}}
 			m := newTestModel(t.Context(), b, tc.language)
 			t.Cleanup(m.cancel)
 			m.noColor = true
@@ -184,7 +183,7 @@ func TestEmptyProfilesInstallShortcutAtNarrowWidths(t *testing.T) {
 				t.Errorf("footer = %q, want %q first", footer, tc.hint)
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.page != "overview" || !m.inlineInstallVisible() || m.wizard.installRequested {
+			if m.page != "overview" || !m.inlineInstallVisible() || m.wizard.InstallRequested {
 				t.Fatal("Enter did not open the installation controls")
 			}
 		})

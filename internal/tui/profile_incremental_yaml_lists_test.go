@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"strings"
 	"testing"
@@ -30,24 +32,22 @@ func TestAdvancedEditorShowsEmptyOperationsInGeneratedTemplate(t *testing.T) {
 				backend.saved.Edits.Groups = []mihomo.OutboundEdit{{Name: "Test", Action: mihomo.OutboundAdd, Fields: map[string]any{"type": "select", "proxies": []any{"DIRECT"}}}}
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", tc.page))
+			m.loadIncremental(t, backend.snapshot.Applied, tc.page)
 			before, err := mihomo.EncodeConfigEdits(backend.saved.Edits)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			m, _ = click(m, otherIncrementalModeTab(t, m))
 			c := &m.profileDialogs.customization
-			value := c.incremental.yaml.Value()
+			value := c.Editor.YAML.Value()
 			if tc.initial != "" && value != tc.initial {
 				t.Fatalf("unexpected rule editor text: %q", value)
 			}
-			if !strings.HasPrefix(value, "prepend: []\nappend:\n") || !strings.HasSuffix(value, "\nremove: []\n") || c.hasUnstagedYAML() || c.canSave() {
+			if !strings.HasPrefix(value, "prepend: []\nappend:\n") || !strings.HasSuffix(value, "\nremove: []\n") || c.HasUnstagedYAML() || c.CanSave() {
 				t.Fatalf("empty lists were missing or dirtied the draft: %q", value)
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 			m, _ = update(m, tea.PasteMsg{Content: tc.raw})
 			m, cmd := click(m, otherIncrementalModeTab(t, m))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			c = &m.profileDialogs.customization
 			after, err := mihomo.EncodeConfigEdits(c.Draft.Edits)
 			if err != nil || !bytes.Equal(before, after) || !c.Dirty || backend.saveCount != 0 {

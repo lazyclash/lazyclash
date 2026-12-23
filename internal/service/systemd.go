@@ -1,4 +1,3 @@
-// Package service manages independent Linux systemd user and system services.
 package service
 
 import (
@@ -7,56 +6,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
-
-	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
 const managedHeader = "# Managed by lazyclash.\n"
-
-var validName = regexp.MustCompile(`^lazyclash-[A-Za-z0-9-]+$`)
-
-type Scope string
-
-const (
-	User   Scope = "user"
-	System Scope = "system"
-)
-
-func CurrentScope() Scope {
-	if os.Geteuid() == 0 {
-		return System
-	}
-	return User
-}
-
-type Status struct {
-	Scope         Scope `json:"scope"`
-	Active        bool
-	State         string
-	SubState      string
-	Result        string
-	ExitCode      int
-	Restarts      uint64
-	Enabled       bool
-	EnableState   string
-	Linger        bool
-	LingerKnown   bool
-	PID           int
-	SupervisorPID int `json:"supervisor_pid,omitempty"`
-	// StartTimestampMonotonic is systemd's current main-process creation time
-	// in microseconds since boot. StartedAt carries a local monotonic anchor
-	// so callers can advance uptime without further systemd queries.
-	StartTimestampMonotonic uint64    `json:"-"`
-	StartedAt               time.Time `json:"-"`
-}
 
 // Name excludes the .service suffix. UnitDir is the systemd user unit directory.
 type Systemd struct {
@@ -69,12 +29,12 @@ type Systemd struct {
 	installedContent string
 }
 
-func New(name string) (*Systemd, error) {
+func NewSystemd(name string) (*Systemd, error) {
 	if runtime.GOOS != "linux" {
-		return nil, diagnostic.New("diagnostic.service.platform", "core management requires Linux")
+		return nil, diag.New("diagnostic.service.platform", "core management requires Linux")
 	}
-	if !validName.MatchString(name) {
-		return nil, diagnostic.New("diagnostic.service.name", "service name must match lazyclash-[A-Za-z0-9-]+")
+	if !ValidName(name) {
+		return nil, diag.New("diagnostic.service.name", "service name must match lazyclash-[A-Za-z0-9-]+")
 	}
 	if CurrentScope() == System {
 		return &Systemd{Name: name, Scope: System, UnitDir: "/etc/systemd/system"}, nil
@@ -83,12 +43,12 @@ func New(name string) (*Systemd, error) {
 	if config == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, diagnostic.New("diagnostic.service.userConfigDirectory", "find user config directory: %w", err)
+			return nil, diag.New("diagnostic.service.userConfigDirectory", "find user config directory: %w", err)
 		}
 		config = filepath.Join(home, ".config")
 	}
 	if !filepath.IsAbs(config) {
-		return nil, diagnostic.New("diagnostic.service.configPath", "XDG_CONFIG_HOME must be an absolute path")
+		return nil, diag.New("diagnostic.service.configPath", "XDG_CONFIG_HOME must be an absolute path")
 	}
 	return &Systemd{Name: name, Scope: User, UnitDir: filepath.Join(config, "systemd", "user")}, nil
 }
@@ -122,14 +82,14 @@ func (s *Systemd) command(ctx context.Context, command string, args ...string) (
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, diagnostic.New("diagnostic.service.commandFailed", "%s failed: %w", command, err)
+		return nil, diag.New("diagnostic.service.commandFailed", "%s failed: %w", command, err)
 	}
 	return out, nil
 }
 
 func (s *Systemd) unit() (string, error) {
-	if !validName.MatchString(s.Name) || !filepath.IsAbs(s.UnitDir) {
-		return "", diagnostic.New("diagnostic.service.invalidUnitDirectory", "invalid systemd service name or unit directory")
+	if !ValidName(s.Name) || !filepath.IsAbs(s.UnitDir) {
+		return "", diag.New("diagnostic.service.invalidUnitDirectory", "invalid systemd service name or unit directory")
 	}
 	return s.Name + ".service", nil
 }
@@ -140,13 +100,13 @@ func (s *Systemd) Check(ctx context.Context) error {
 	}
 	out, err := s.command(ctx, "systemctl", "--user", "show", "--property=SystemState")
 	if err == nil && systemdProperty(out, "SystemState") == "" {
-		err = diagnostic.New("diagnostic.service.managerState", "systemd did not return a nonempty SystemState property")
+		err = diag.New("diagnostic.service.managerState", "systemd did not return a nonempty SystemState property")
 	}
 	if err != nil {
 		if s.Scope == System {
-			return diagnostic.New("diagnostic.service.systemManager", "systemd system manager is unavailable: %w", err)
+			return diag.New("diagnostic.service.systemManager", "systemd system manager is unavailable: %w", err)
 		}
-		return diagnostic.New("diagnostic.service.manager", "systemd user manager is unavailable (check your user session and XDG_RUNTIME_DIR): %w", err)
+		return diag.New("diagnostic.service.manager", "systemd user manager is unavailable (check your user session and XDG_RUNTIME_DIR): %w", err)
 	}
 	return nil
 }
@@ -178,7 +138,7 @@ func (s *Systemd) CheckPersistent(ctx context.Context) error {
 		return err
 	}
 	if !known || !enabled {
-		return diagnostic.New("diagnostic.service.linger", "persistent user service requires linger; run loginctl enable-linger %d (administrator authorization may be required), then retry", os.Getuid())
+		return diag.New("diagnostic.service.linger", "persistent user service requires linger; run loginctl enable-linger %d (administrator authorization may be required), then retry", os.Getuid())
 	}
 	return nil
 }
@@ -230,16 +190,16 @@ func (s *Systemd) Available(ctx context.Context) error {
 		return err
 	}
 	if _, err := os.Lstat(filepath.Join(s.UnitDir, name)); err == nil {
-		return diagnostic.New("diagnostic.service.exists", "service %s already exists; refusing to overwrite it", name)
+		return diag.New("diagnostic.service.exists", "service %s already exists; refusing to overwrite it", name)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return diagnostic.New("diagnostic.service.inspectUnit", "inspect unit path: %w", err)
+		return diag.New("diagnostic.service.inspectUnit", "inspect unit path: %w", err)
 	}
 	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState")
 	if err != nil {
-		return diagnostic.New("diagnostic.service.checkAvailability", "check service availability: %w", err)
+		return diag.New("diagnostic.service.checkAvailability", "check service availability: %w", err)
 	}
 	if systemdProperty(out, "LoadState") != "not-found" {
-		return diagnostic.New("diagnostic.service.unknownAvailability", "service %s already exists or its availability is unknown", name)
+		return diag.New("diagnostic.service.unknownAvailability", "service %s already exists or its availability is unknown", name)
 	}
 	return nil
 }
@@ -265,9 +225,9 @@ func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 	}
 	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState,ActiveState,SubState,MainPID,ExecMainPID,ExecMainStartTimestampMonotonic,Result,ExecMainStatus,NRestarts,UnitFileState")
 	if err != nil {
-		return Status{}, diagnostic.New("diagnostic.service.inspect", "inspect service: %w", err)
+		return Status{}, diag.New("diagnostic.service.inspect", "inspect service: %w", err)
 	}
-	status := Status{Scope: s.scope(), State: "unknown"}
+	status := Status{Scope: s.ServiceScope(), State: "unknown"}
 	load := ""
 	for line := range strings.SplitSeq(string(out), "\n") {
 		key, value, ok := strings.Cut(line, "=")
@@ -286,13 +246,13 @@ func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 		case "ExecMainStatus":
 			exit, err := strconv.Atoi(value)
 			if err != nil || exit < 0 {
-				return Status{}, diagnostic.New("diagnostic.service.invalidExit", "systemd returned an invalid exit status")
+				return Status{}, diag.New("diagnostic.service.invalidExit", "systemd returned an invalid exit status")
 			}
 			status.ExitCode = exit
 		case "NRestarts":
 			restarts, err := strconv.ParseUint(value, 10, 64)
 			if err != nil {
-				return Status{}, diagnostic.New("diagnostic.service.invalidRestarts", "systemd returned an invalid restart count")
+				return Status{}, diag.New("diagnostic.service.invalidRestarts", "systemd returned an invalid restart count")
 			}
 			status.Restarts = restarts
 		case "UnitFileState":
@@ -301,7 +261,7 @@ func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 		case "MainPID":
 			pid, err := strconv.Atoi(value)
 			if err != nil || pid < 0 {
-				return Status{}, diagnostic.New("diagnostic.service.invalidPID", "systemd returned an invalid process ID")
+				return Status{}, diag.New("diagnostic.service.invalidPID", "systemd returned an invalid process ID")
 			}
 			status.PID = pid
 		}
@@ -333,7 +293,7 @@ func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 // also happens inside quotes, so literal percent signs must be doubled.
 func quoteArg(path string) (string, error) {
 	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\x00\n\r") {
-		return "", diagnostic.New("diagnostic.service.absolutePaths", "service paths must be absolute and contain no NUL or newline")
+		return "", diag.New("diagnostic.service.absolutePaths", "service paths must be absolute and contain no NUL or newline")
 	}
 	path = strings.ReplaceAll(path, "\\", "\\\\")
 	path = strings.ReplaceAll(path, `"`, `\"`)
@@ -343,11 +303,7 @@ func quoteArg(path string) (string, error) {
 	return `"` + path + `"`, nil
 }
 
-func unitContent(bin, config, data string) (string, error) {
-	return (&Systemd{}).content(bin, config, data)
-}
-
-func (s *Systemd) scope() Scope {
+func (s *Systemd) ServiceScope() Scope {
 	if s.Scope == System {
 		return System
 	}
@@ -355,8 +311,6 @@ func (s *Systemd) scope() Scope {
 }
 
 func (s *Systemd) BackendName() string { return SystemdBackend }
-
-func (s *Systemd) ServiceScope() Scope { return s.scope() }
 
 func (s *Systemd) Account() string { return serviceAccount(s.Name) }
 
@@ -378,7 +332,7 @@ func (s *Systemd) content(bin, config, data string) (string, error) {
 			return "", err
 		}
 	}
-	scope := s.scope()
+	scope := s.ServiceScope()
 	content := managedHeader + "[Unit]\nDescription=lazyclash Mihomo " + string(scope) + " service\nAfter=network.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Service]\nType=exec\nExecStart=:" + paths[0] + " -d " + paths[2] + " -f " + paths[1] + "\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=15s\nKillMode=control-group\nStandardOutput=null\nStandardError=null\nUMask=0077\nNoNewPrivileges=true\n"
 	// Mihomo's launch environment can otherwise override the generated YAML,
 	// including redirecting the authentication-free Unix listener.
@@ -424,11 +378,11 @@ func (s *Systemd) Install(ctx context.Context, bin, config, data string) error {
 		return err
 	}
 	if err := os.MkdirAll(s.UnitDir, 0700); err != nil {
-		return diagnostic.New("diagnostic.service.createDirectory", "create user unit directory: %w", err)
+		return diag.New("diagnostic.service.createDirectory", "create user unit directory: %w", err)
 	}
 	tmp, err := os.CreateTemp(s.UnitDir, ".lazyclash-unit-*")
 	if err != nil {
-		return diagnostic.New("diagnostic.service.stageUnit", "stage service unit: %w", err)
+		return diag.New("diagnostic.service.stageUnit", "stage service unit: %w", err)
 	}
 	defer os.Remove(tmp.Name())
 	_, writeErr := tmp.WriteString(content)
@@ -437,14 +391,14 @@ func (s *Systemd) Install(ctx context.Context, bin, config, data string) error {
 	}
 	closeErr := tmp.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
-		return diagnostic.New("diagnostic.service.writeUnit", "write service unit: %w", err)
+		return diag.New("diagnostic.service.writeUnit", "write service unit: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	path := filepath.Join(s.UnitDir, s.Name+".service")
 	if err := os.Link(tmp.Name(), path); err != nil {
-		return diagnostic.New("diagnostic.service.publishUnit", "publish service unit without overwriting: %w", err)
+		return diag.New("diagnostic.service.publishUnit", "publish service unit without overwriting: %w", err)
 	}
 	s.installedContent = content
 	if _, err := s.command(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
@@ -457,7 +411,7 @@ func (s *Systemd) Install(ctx context.Context, bin, config, data string) error {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_, reloadErr := s.command(cleanupCtx, "systemctl", "--user", "daemon-reload")
-		return errors.Join(diagnostic.New("diagnostic.service.reloadDefinitions", "reload user service definitions: %w", err), removeErr, reloadErr)
+		return errors.Join(diag.New("diagnostic.service.reloadDefinitions", "reload user service definitions: %w", err), removeErr, reloadErr)
 	}
 	return nil
 }
@@ -480,7 +434,7 @@ func (s *Systemd) Verify(ctx context.Context, bin, config, data string) error {
 
 	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=FragmentPath,DropInPaths,NeedDaemonReload")
 	if err != nil {
-		return diagnostic.New("diagnostic.service.verifyLoaded", "verify loaded service ownership: %w", err)
+		return diag.New("diagnostic.service.verifyLoaded", "verify loaded service ownership: %w", err)
 	}
 	fragment := ""
 	for line := range strings.SplitSeq(string(out), "\n") {
@@ -493,16 +447,16 @@ func (s *Systemd) Verify(ctx context.Context, bin, config, data string) error {
 			fragment = value
 		case "NeedDaemonReload":
 			if value == "yes" {
-				return diagnostic.New("diagnostic.service.changedDefinition", "service definition changed without daemon-reload; refusing to control an unverified loaded unit")
+				return diag.New("diagnostic.service.changedDefinition", "service definition changed without daemon-reload; refusing to control an unverified loaded unit")
 			}
 		case "DropInPaths":
 			if value != "" {
-				return diagnostic.New("diagnostic.service.dropins", "service has additional drop-ins; refusing to control a modified unit")
+				return diag.New("diagnostic.service.dropins", "service has additional drop-ins; refusing to control a modified unit")
 			}
 		}
 	}
 	if fragment != path {
-		return diagnostic.New("diagnostic.service.foreignLoaded", "loaded service belongs to a different installation or is not loaded")
+		return diag.New("diagnostic.service.foreignLoaded", "loaded service belongs to a different installation or is not loaded")
 	}
 	return nil
 }
@@ -510,17 +464,17 @@ func (s *Systemd) Verify(ctx context.Context, bin, config, data string) error {
 func verifyFile(path, expected string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return diagnostic.New("diagnostic.service.inspectOwnership", "inspect service ownership: %w", err)
+		return diag.New("diagnostic.service.inspectOwnership", "inspect service ownership: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return diagnostic.New("diagnostic.service.regularUnit", "refusing to modify a service unit that is not a regular file")
+		return diag.New("diagnostic.service.regularUnit", "refusing to modify a service unit that is not a regular file")
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return diagnostic.New("diagnostic.service.readOwnership", "read service ownership: %w", err)
+		return diag.New("diagnostic.service.readOwnership", "read service ownership: %w", err)
 	}
 	if string(content) != expected {
-		return diagnostic.New("diagnostic.service.modifiedUnit", "service unit differs from this installation; refusing to modify it")
+		return diag.New("diagnostic.service.modifiedUnit", "service unit differs from this installation; refusing to modify it")
 	}
 	return nil
 }
@@ -552,7 +506,7 @@ func (s *Systemd) RemoveRegistered(ctx context.Context, bin, config, data string
 // Use RemoveOwned when the installation was created by an earlier process.
 func (s *Systemd) Remove(ctx context.Context) error {
 	if s.installedContent == "" {
-		return diagnostic.New("diagnostic.service.noInstalledUnit", "no service unit was installed by this operation")
+		return diag.New("diagnostic.service.noInstalledUnit", "no service unit was installed by this operation")
 	}
 	registration, err := s.Registration()
 	if err != nil || registration.Identity == "" {
@@ -583,14 +537,14 @@ func (s *Systemd) remove(ctx context.Context, expected string, registration Regi
 	// dangling wants/ link could silently enable a later installation of the
 	// same name. disable never stops or starts the already verified service.
 	if _, err := s.command(ctx, "systemctl", "--user", "disable", name); err != nil {
-		return diagnostic.New("diagnostic.service.disableRemoval", "disable activation before removing service: %w", err)
+		return diag.New("diagnostic.service.disableRemoval", "disable activation before removing service: %w", err)
 	}
 	// A manual start or replacement during disable must preserve the unit.
 	if err := check(); err != nil {
 		return err
 	}
 	if err := os.Remove(path); err != nil {
-		return diagnostic.New("diagnostic.service.removeUnit", "remove service unit: %w", err)
+		return diag.New("diagnostic.service.removeUnit", "remove service unit: %w", err)
 	}
 	s.installedContent = ""
 	return s.ReloadRemoved(ctx)
@@ -604,10 +558,10 @@ func (s *Systemd) Action(ctx context.Context, action string) error {
 	switch action {
 	case "start", "stop", "restart", "try-restart":
 	default:
-		return diagnostic.New("diagnostic.service.action", "service action must be start, stop, or restart")
+		return diag.New("diagnostic.service.action", "service action must be start, stop, or restart")
 	}
 	if _, err := s.command(ctx, "systemctl", "--user", action, name); err != nil {
-		return diagnostic.New("diagnostic.service.control", "%s service %s: %w", action, name, err)
+		return diag.New("diagnostic.service.control", "%s service %s: %w", action, name, err)
 	}
 	if action == "stop" {
 		waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -615,14 +569,14 @@ func (s *Systemd) Action(ctx context.Context, action string) error {
 		for {
 			status, err := s.InspectProcess(waitCtx)
 			if err != nil {
-				return diagnostic.New("diagnostic.service.confirmStop", "confirm service stop: %w", err)
+				return diag.New("diagnostic.service.confirmStop", "confirm service stop: %w", err)
 			}
 			if status.PID == 0 && (status.State == "inactive" || status.State == "failed" || status.State == "not-found") {
 				return nil
 			}
 			select {
 			case <-waitCtx.Done():
-				return diagnostic.New("diagnostic.service.notStopped", "service did not stop: %w", waitCtx.Err())
+				return diag.New("diagnostic.service.notStopped", "service did not stop: %w", waitCtx.Err())
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
@@ -641,7 +595,7 @@ func (s *Systemd) ResetFailedOwned(ctx context.Context, bin, config, data string
 		return err
 	}
 	if _, err := s.command(ctx, "systemctl", "--user", "reset-failed", name); err != nil {
-		return diagnostic.New("diagnostic.service.resetFailed", "reset systemd service failure and start counters: %w", err)
+		return diag.New("diagnostic.service.resetFailed", "reset systemd service failure and start counters: %w", err)
 	}
 	return nil
 }
@@ -661,14 +615,24 @@ func (s *Systemd) SetEnabled(ctx context.Context, enabled bool) error {
 		action = "enable"
 	}
 	if _, err := s.command(ctx, "systemctl", "--user", action, name); err != nil {
-		return diagnostic.New("diagnostic.service.activation", "%s service activation: %w", action, err)
+		return diag.New("diagnostic.service.activation", "%s service activation: %w", action, err)
 	}
 	status, err := s.InspectProcess(ctx)
 	if err != nil {
 		return err
 	}
-	if status.Enabled != enabled || status.EnableState == "" {
-		return diagnostic.New("diagnostic.service.enableConfirm", "systemd did not confirm the requested service activation setting")
+	// A separate runtime-only wants link can survive a persistent disable.
+	if !enabled && status.EnableState == "enabled-runtime" {
+		if _, err := s.command(ctx, "systemctl", "--user", "--runtime", "disable", name); err != nil {
+			return diag.New("diagnostic.service.activation", "%s service activation: %w", action, err)
+		}
+		status, err = s.InspectProcess(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if status.Enabled != enabled || status.EnableState == "" || status.EnableState == "enabled-runtime" {
+		return diag.New("diagnostic.service.enableConfirm", "systemd did not confirm the requested service activation setting")
 	}
 	return nil
 }

@@ -12,16 +12,16 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	fixture := newOverviewPTYBackend("running")
-	backend := &fakeBackend{snapshot: fixture.snapshot, testWebsite: func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
+	backend := &fakeBackend{snapshot: fixture.snapshot, testWebsite: func(context.Context, prefs.Website) (netprobe.WebsiteResult, error) {
 		return netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
 	}}
 	m := newTestModel(t.Context(), backend, "en")
@@ -39,7 +39,7 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	if cmd == nil || !m.probeSpinnerVisible() || m.probeSpinner.ID() == initialID {
 		t.Fatal("starting a website request did not start the visible spinner")
 	}
-	if got := strings.TrimSpace(visibleLatencyLabel(t, m, "website.all")); got != components.IconTest {
+	if got := strings.TrimSpace(visibleLatencyLabel(t, m, "website.all")); got != widget.IconTest {
 		t.Fatalf("single-site test changed the test-all icon to %q", got)
 	}
 	resultMsg := cmd()
@@ -112,7 +112,7 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 			if card.H == 0 {
 				t.Fatal("missing website card")
 			}
-			height := dashboardGeometry(m.dashboardOptions()).height
+			height := dashboardGeometry(m.dashboardOptions()).Height
 			// Put only the header's button at the bottom of the viewport.
 			if tc.width < 160 {
 				for _, target := range m.contentTargets() {
@@ -136,7 +136,7 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 			if tc.width == 160 && before != m.scroll {
 				t.Fatalf("visible card moved scroll from %d to %d", before, m.scroll)
 			}
-			if got := strings.TrimSpace(visibleLatencyLabel(t, m, "website.all")); got != components.IconFocus+" "+m.probeSpinner.View() {
+			if got := strings.TrimSpace(visibleLatencyLabel(t, m, "website.all")); got != widget.IconFocus+" "+m.probeSpinner.View() {
 				t.Fatalf("batch action did not show a focused spinner: %q", got)
 			}
 		})
@@ -150,12 +150,12 @@ func TestOverviewProbeButtonsAnimateAndRejectRepeatedActivation(t *testing.T) {
 	backend.lookupIPInfo = func(context.Context) (netprobe.IPInfo, error) {
 		return netprobe.IPInfo{IP: ip}, nil
 	}
-	backend.testWebsite = func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
+	backend.testWebsite = func(context.Context, prefs.Website) (netprobe.WebsiteResult, error) {
 		return netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
 	}
 	m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
 	m.layout()
-	for _, button := range []struct{ id, icon string }{{"ip.refresh", "↻"}, {"website.all", components.IconTest}} {
+	for _, button := range []struct{ id, icon string }{{"ip.refresh", "↻"}, {"website.all", widget.IconTest}} {
 		id := button.id
 		idle := findTarget(t, m, id)
 		next, cmd := click(m, idle)
@@ -166,8 +166,8 @@ func TestOverviewProbeButtonsAnimateAndRejectRepeatedActivation(t *testing.T) {
 			t.Fatalf("%s lost its position or focus while starting", id)
 		}
 		startFrame := m.probeSpinner.View()
-		wantLabel := components.IconFocus + " " + startFrame
-		restored := components.IconFocus + " " + button.icon
+		wantLabel := widget.IconFocus + " " + startFrame
+		restored := widget.IconFocus + " " + button.icon
 		if got := strings.TrimSpace(visibleLatencyLabel(t, m, id)); got != startFrame {
 			t.Fatalf("%s should show just the spinner after a click, got %q", id, got)
 		}
@@ -254,7 +254,7 @@ func TestWebsiteHistorySharedByOverviewAndList(t *testing.T) {
 	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	id := overview.WebsiteActionID(m.overview.Sites()[0])
 	probe := func(ms int, err error) {
-		backend.testWebsite = func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
+		backend.testWebsite = func(context.Context, prefs.Website) (netprobe.WebsiteResult, error) {
 			if err != nil {
 				return netprobe.WebsiteResult{}, err
 			}

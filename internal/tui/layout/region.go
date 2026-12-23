@@ -23,6 +23,10 @@ type Tooltip struct {
 
 func (b Tooltip) ID() string { return TooltipPrefix + b.Owner }
 
+func (r Region) Contains(x, y int) bool {
+	return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+}
+
 func (r Region) WithTooltip(key string) Region {
 	r.Tooltip = Tooltip{Owner: r.ID, MessageKey: key, OnFocus: true}
 	return r
@@ -55,4 +59,14 @@ func RevealScroll(scroll, height, inset int, hit Region) int {
 		scroll = max(0, hit.Y+hit.H-height)
 	}
 	return scroll
+}
+
+// Find returns the first region with the given logical control ID.
+func Find(regions []Region, id string) (Region, bool) {
+	for i := range regions {
+		if regions[i].ID == id {
+			return regions[i], true
+		}
+	}
+	return Region{}, false
 }

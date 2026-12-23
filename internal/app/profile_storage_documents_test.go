@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestScopedProfileYAMLSavePreservesDraftBytesWithoutReapplyingRecipe(t *testing.T) {
@@ -19,9 +20,7 @@ func TestScopedProfileYAMLSavePreservesDraftBytesWithoutReapplyingRecipe(t *test
 	external := filepath.Join(t.TempDir(), "source.yaml")
 	write(t, external, []byte(source))
 	saved, err := a.SaveProfile(t.Context(), ProfileDraft{Name: "storage-fixture", Address: external})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	id := saved.ID
 	if !regexp.MustCompile(`^[a-f0-9]{16}$`).MatchString(id) {
 		t.Fatalf("expected an opaque 16-hex identifier, got %q", id)
@@ -42,24 +41,18 @@ func TestScopedProfileYAMLSavePreservesDraftBytesWithoutReapplyingRecipe(t *test
 			t.Fatalf("unexpected empty document %s: %v", name, err)
 		}
 	}
-	if err := a.Apply(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), id))
 	get := func() ProfileCustomization {
 		t.Helper()
 		d, err := a.GetProfileCustomization(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return d
 	}
 	save := func(d ProfileCustomization, kind, raw string) ProfileCustomization {
 		t.Helper()
 		d.YAMLKind, d.YAMLText = kind, raw
 		result, err := a.SaveProfileCustomization(t.Context(), d)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return result
 	}
 
@@ -68,9 +61,7 @@ func TestScopedProfileYAMLSavePreservesDraftBytesWithoutReapplyingRecipe(t *test
 	initial := save(get(), "rules", initialRule)
 	readPath("rules.yaml", initialRule)
 	_, oldGeneration, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	beforeIndex := read(t, filepath.Join(a.Home, profile.IndexFile))
 	beforeConfig := read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))
 
@@ -135,15 +126,10 @@ func TestScopedProfileYAMLSavePreservesDraftBytesWithoutReapplyingRecipe(t *test
 
 func TestRawProfileOverrideFormattingPreservesExactTextWithoutControllerReload(t *testing.T) {
 	a, svc := installedApp(t)
-	source := filepath.Join(t.TempDir(), "source.yaml")
-	write(t, source, []byte("rules: ['MATCH,DIRECT']\n"))
+	source := fixtureFile(t, "source.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
 	saved, err := a.SaveProfile(t.Context(), ProfileDraft{Name: "override-fixture", Address: source})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), saved.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, a.Apply(t.Context(), saved.ID))
 	calls := 0
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -153,12 +139,8 @@ func TestRawProfileOverrideFormattingPreservesExactTextWithoutControllerReload(t
 		writeOverride := func(raw string) {
 			t.Helper()
 			doc, err := a.GetProfileDocument(t.Context(), tc.id, ProfileOverrides)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := a.WriteProfileDocument(t.Context(), doc, []byte(raw)); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
+			testutil.NoError(t, a.WriteProfileDocument(t.Context(), doc, []byte(raw)))
 		}
 		svc.active = false
 		writeOverride("log-level: warning\n")
@@ -184,13 +166,9 @@ func TestProfileEditJournalKeepsNonUTF8UndoBytes(t *testing.T) {
 	raw.Previous.Record.Spec.Rules = string(utf16YAML)
 	raw.Previous.Global.Overrides = string(utf16YAML)
 	encoded, err := json.Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var recovered profileEditJournal
-	if err := json.Unmarshal(encoded, &recovered); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(encoded, &recovered))
 	if !bytes.Equal(recovered.PreviousSource, utf16YAML) ||
 		recovered.Previous.Record.Spec.Overrides != string(utf16YAML) ||
 		recovered.Previous.Record.Spec.Rules != string(utf16YAML) ||

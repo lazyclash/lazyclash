@@ -87,3 +87,7 @@ func ManagerLabel(locale i18n.Localizer, c app.Capabilities) string {
 	}
 	return locale.T("dashboard.status.unavailable")
 }
+
+func AutostartKnown(s app.Snapshot) bool {
+	return s.Capabilities.Autostart.Supported && s.ServiceError == "" && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled")
+}

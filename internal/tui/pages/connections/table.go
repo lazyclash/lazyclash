@@ -11,9 +11,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/termtext"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const TableMinWidth = 85
@@ -21,7 +22,7 @@ const TableMinWidth = 85
 type ListView struct {
 	Source
 	Locale i18n.Localizer
-	components.ControlState
+	widget.ControlState
 	Selected                 string
 	Detail                   *controller.Connection
 	DetailCurrent            bool
@@ -52,7 +53,7 @@ func (v ListView) Table(list []controller.Connection, width int) layout.Block {
 			marker = "▌"
 		}
 		if v.KeyboardFocus() == "connection."+RowKey(c, v.Closed) {
-			marker = components.IconFocus
+			marker = widget.IconFocus
 		}
 		row := table.Row{marker, Destination(c), strings.ToUpper(layout.Clean(c.Metadata.Network))}
 		if width >= 125 {
@@ -101,7 +102,7 @@ func (v ListView) compactRow(c controller.Connection, width int) []string {
 		surface = theme.HoverBackground
 	}
 	if v.KeyboardFocus() == id {
-		marker = components.IconFocus + " "
+		marker = widget.IconFocus + " "
 	}
 	rate := v.Source.Rate(c)
 	protocol := strings.ToUpper(layout.Clean(c.Metadata.Network))
@@ -176,15 +177,10 @@ func (v ListView) AppendTargets(block *layout.Block, list Matches, width int) {
 	}
 }
 
-type Window struct {
-	layout.Block
-	Start, Total int
-}
-
 // Window paints only the visible lines. Hit regions use document coordinates
 // so the dashboard can clip the first and last half-visible compact rows.
 // A negative height requests the full document.
-func (v ListView) Window(leading layout.Block, list Matches, width, height, scroll int) Window {
+func (v ListView) Window(leading layout.Block, list Matches, width, height, scroll int) frame.Body {
 	prefix, rowHeight := len(leading.Lines), RowHeight(width)
 	total := prefix + len(list)*rowHeight
 	if height < 0 {
@@ -192,7 +188,7 @@ func (v ListView) Window(leading layout.Block, list Matches, width, height, scro
 	}
 	start := max(0, min(scroll, total-height))
 	end := min(total, start+height)
-	out := Window{Block: leading, Start: start, Total: total}
+	out := frame.Body{Block: leading, Start: start, Total: total}
 	lo, hi := min(prefix, start), min(prefix, end)
 	out.Lines = leading.Lines[lo:hi:hi]
 	if end <= prefix || start == end {

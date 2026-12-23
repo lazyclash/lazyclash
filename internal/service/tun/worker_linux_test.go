@@ -13,7 +13,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestGrantIsBoundToTheCallingAccountAndInstallation(t *testing.T) {
@@ -77,19 +78,13 @@ func TestWorkerRejectsUntrustedRequestsBeforeDispatch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := &net.UnixAddr{Name: filepath.Join(t.TempDir(), "s"), Net: "unix"}
 			ln, err := net.ListenUnix("unix", addr)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer ln.Close()
 			client, err := net.DialUnix("unix", nil, addr)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer client.Close()
 			server, err := ln.AcceptUnix()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer server.Close()
 			uid, err := peerUID(server)
 			if err != nil || uid != os.Geteuid() {
@@ -114,9 +109,7 @@ func TestTUNPidfdTracksOnlyTheOriginalProcess(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sleep", "10")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, cmd.Start())
 	defer func() {
 		cancel()
 		if cmd.ProcessState == nil {
@@ -124,10 +117,8 @@ func TestTUNPidfdTracksOnlyTheOriginalProcess(t *testing.T) {
 		}
 	}()
 	pid, uid := cmd.Process.Pid, os.Geteuid()
-	stat, err := procfs.ReadStat(pid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stat, err := process.ReadStat(pid)
+	testutil.NoError(t, err)
 	if _, err := pinCore(pid, uid+1, stat.StartTicks); err == nil {
 		t.Fatal("wrong UID")
 	}
@@ -135,9 +126,7 @@ func TestTUNPidfdTracksOnlyTheOriginalProcess(t *testing.T) {
 		t.Fatal("wrong start time")
 	}
 	fd, err := pinCore(pid, uid, stat.StartTicks)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer unix.Close(fd)
 	if !alive(fd) || alive(-1) {
 		t.Fatal("bad initial pidfd state")

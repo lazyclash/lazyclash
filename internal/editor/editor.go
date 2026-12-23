@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/shlex"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func arguments(setting string) ([]string, error) {
@@ -19,11 +19,11 @@ func arguments(setting string) ([]string, error) {
 	}
 	args, err := shlex.Split(setting)
 	if err != nil || len(args) == 0 {
-		return nil, diagnostic.New("editor.invalid", "Enter an executable name or path with optional arguments.")
+		return nil, diag.New("editor.invalid", "Enter an executable name or path with optional arguments.")
 	}
 	path, err := exec.LookPath(args[0])
 	if err != nil {
-		return nil, diagnostic.New("editor.unavailable", "Editor executable was not found on this host.")
+		return nil, diag.New("editor.unavailable", "Editor executable was not found on this host.")
 	}
 	args[0] = path
 	return args, nil
@@ -55,7 +55,7 @@ func resolve(preference string) (string, []string, error) {
 			return option, args, nil
 		}
 	}
-	return "", nil, diagnostic.New("editor.none", "No editor found. Set a command in Settings → General → External Editor.")
+	return "", nil, diag.New("editor.none", "No editor found. Set a command in Settings → General → External Editor.")
 }
 
 // Effective returns the command spelling that will be used for an editor

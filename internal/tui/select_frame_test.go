@@ -9,10 +9,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSettingsSelectKeepsSquareFieldAndProtectsPreviousControl(t *testing.T) {
@@ -28,11 +28,11 @@ func TestSettingsSelectKeepsSquareFieldAndProtectsPreviousControl(t *testing.T) 
 		return ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
 	}
 	prev, face := field(hit.Y-1), field(hit.Y)
-	if !strings.Contains(prev, components.IconSelectClosed) || strings.ContainsAny(prev+face, "\ue0b6\ue0b4") || !strings.HasSuffix(face, components.IconSelectClosed) {
+	if !strings.Contains(prev, widget.IconSelectClosed) || strings.ContainsAny(prev+face, "\ue0b6\ue0b4") || !strings.HasSuffix(face, widget.IconSelectClosed) {
 		t.Fatalf("expected adjacent rectangular fields, got %q / %q", prev, face)
 	}
 	screen := themeViewCells(m)
-	label := screen.CellAt(hit.X+components.SelectGutter+1, hit.Y)
+	label := screen.CellAt(hit.X+widget.SelectGutter+1, hit.Y)
 	arrow := screen.CellAt(hit.X+hit.W-1, hit.Y)
 	expectThemeColor(t, "select arrow", arrow.Style.Fg, theme.Accent)
 	if label.Style.Bg == nil || arrow.Style.Bg == nil || rgba(arrow.Style.Bg) != rgba(label.Style.Bg) {
@@ -62,8 +62,8 @@ func TestSettingsSelectKeepsSquareFieldAndProtectsPreviousControl(t *testing.T) 
 func TestSettingsSelectColumnsAlignByGroup(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		for _, width := range []int{22, 26, 40, 56, 120} {
-			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, Snapshot: settingsTestSnapshot(), settingsTab: settingspage.Resources}.settingsView()
-			check := func(card settingspage.Card, ids ...string) {
+			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, Snapshot: settingsTestSnapshot(), settingsTab: settings.Resources}.settingsView()
+			check := func(card settings.Card, ids ...string) {
 				t.Helper()
 				group := Model{targets: card.Targets}
 				first := findTarget(t, group, ids[0])
@@ -83,8 +83,8 @@ func TestSettingsSelectColumnsAlignByGroup(t *testing.T) {
 					}
 				}
 			}
-			check(settingspage.Interface(o, width), "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle")
-			card := settingspage.Mihomo(o, width)
+			check(settings.Interface(o, width), "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle")
+			card := settings.Mihomo(o, width)
 			check(card, "settings.logLevel", "settings.findProcessMode")
 			if width >= 40 {
 				check(card, "settings.geodataLoader")
@@ -98,8 +98,8 @@ func TestSettingsSelectHoverSkipsOnlyRenderedGutter(t *testing.T) {
 	for _, tc := range []struct {
 		width int
 		inset uint8
-	}{{8, 0}, {9, components.SelectGutter}} {
-		card := settingspage.Interface(o.settingsView(), tc.width)
+	}{{8, 0}, {9, widget.SelectGutter}} {
+		card := settings.Interface(o.settingsView(), tc.width)
 		hit := findTarget(t, Model{targets: card.Targets}, "settings.language")
 		if hit.HoverInset != tc.inset {
 			t.Fatalf("card width %d: hover inset = %d, want %d", tc.width, hit.HoverInset, tc.inset)
@@ -119,7 +119,7 @@ func TestSettingsSelectHoverHighlightsRowAndKeepsKeyboardFocus(t *testing.T) {
 		cells := themeViewCells(m)
 		expectThemeColor(t, "label gap", cells.CellAt(hit.X-1, hit.Y).Style.Bg, row)
 		expectThemeColor(t, "focus marker", cells.CellAt(hit.X, hit.Y).Style.Bg, row)
-		for x := hit.X + components.SelectGutter; x < hit.X+hit.W; x++ {
+		for x := hit.X + widget.SelectGutter; x < hit.X+hit.W; x++ {
 			cell := cells.CellAt(x, hit.Y)
 			if cell.Width > 0 {
 				expectThemeColor(t, hit.ID, cell.Style.Bg, field)

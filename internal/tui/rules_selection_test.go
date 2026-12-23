@@ -11,9 +11,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
-
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func assertRuleSelectionGutter(t *testing.T, screen string, target layout.Region, markers []string, surface string) {
@@ -55,7 +54,7 @@ func assertRuleSelectionGutter(t *testing.T, screen string, target layout.Region
 
 func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 45)
-	m, _ = click(m, findTarget(t, m, "rule.3"))
+	m, _ = clickTarget(t, m, "rule.3")
 	selected := m.rules.Selected
 	if m.focus != "rule.3" || m.rules.Expanded != "" {
 		t.Fatal("click did not select a list rule")
@@ -77,7 +76,7 @@ func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 	}
 	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"› "}, theme.Panel)
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.Expanded != rulepage.Identity(m.rules.Snapshot.Rules[3]) {
+	if m.rules.Expanded != rules.Identity(m.rules.Snapshot.Rules[3]) {
 		t.Fatal("Enter on the focused rule did not expand in place")
 	}
 	m.returnToNavigation()
@@ -92,7 +91,7 @@ func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 
 func TestRulesSelectionAndHoverKeepIndependentFeedback(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 45)
-	m, _ = click(m, findTarget(t, m, "rule.3"))
+	m, _ = clickTarget(t, m, "rule.3")
 	m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
 	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"  "}, theme.Background)
 	m.returnToNavigation()
@@ -129,7 +128,7 @@ func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
 			m.focus = "rules.case"
 			g := dashboardGeometry(m.dashboardOptions())
 			var logical layout.Region
-			for _, target := range m.rulesView().Targets(g.width) {
+			for _, target := range m.rulesView().Targets(g.Width) {
 				if target.ID == "rule.60" {
 					logical = target
 				}
@@ -139,27 +138,26 @@ func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
 			m.scroll = row + logical.H - 1
 			m.renderLayout()
 			target := findTarget(t, m, "rule.60")
-			if target.Y != g.y || target.H != 1 {
+			if target.Y != g.Y || target.H != 1 {
 				t.Fatalf("second-line target did not clip to top: %+v", target)
 			}
 			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, theme.Background)
 			// Scrolling past the remembered row must not decorate the next rule.
 			m.scroll = row + logical.H
 			m.renderLayout()
-			line := strings.Split(m.screen, "\n")[g.y]
-			if hasAction(m.targets, "rule.60") || strings.Contains(ansi.Strip(ansi.Cut(line, g.x, g.x+2)), "▌") {
+			line := strings.Split(m.screen, "\n")[g.Y]
+			if hasAction(m.targets, "rule.60") || strings.Contains(ansi.Strip(ansi.Cut(line, g.X, g.X+2)), "▌") {
 				t.Fatal("selection marker leaked onto the next rule")
 			}
 			// The first content line can also be the last visible viewport row.
-			m.scroll = row - g.height + 1
+			m.scroll = row - g.Height + 1
 			m.renderLayout()
 			target = findTarget(t, m, "rule.60")
-			if target.Y != g.y+g.height-1 || target.H != 1 {
+			if target.Y != g.Y+g.Height-1 || target.H != 1 {
 				t.Fatalf("first-line target did not clip to bottom: %+v", target)
 			}
 			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, theme.Background)
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 		})
 	}
 }
@@ -198,7 +196,7 @@ func TestRulesExpansionKeepsMetadataColumns(t *testing.T) {
 			rows := m.rulesView().RowLines(r, width, 1)
 			metadataRow := len(rows) - 1
 			collapsed := ansi.Strip(rows[metadataRow])
-			m.rules.Expanded = rulepage.Identity(r)
+			m.rules.Expanded = rules.Identity(r)
 			expanded := ansi.Strip(m.rulesView().RowLines(r, width, 1)[metadataRow])
 			for _, value := range []string{"→", r.Proxy} {
 				before, _, found := strings.Cut(collapsed, value)
@@ -222,7 +220,7 @@ func TestRulesExpandedMetadataHeightMatchesWrappedRows(t *testing.T) {
 				r := sampleRules()[0]
 				r.Type, r.Proxy = ruleType, "一个完整的目标组名-with-a-long-target"
 				r.Size, r.Extra = 12345, &controller.RuleExtra{Disabled: true}
-				m.rules.Expanded = rulepage.Identity(r)
+				m.rules.Expanded = rules.Identity(r)
 				rows := m.rulesView().RowLines(r, width, 1)
 				if height := m.rulesView().RowHeight(r, width, 1); height != len(rows) {
 					t.Fatalf("geometry height=%d, rendered=%d: %q", height, len(rows), rows)

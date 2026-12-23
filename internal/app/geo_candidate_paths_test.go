@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,17 +18,13 @@ import (
 func TestGeoCandidateIsolatesAbsoluteAssetsAndIgnoresUnusedDanglingLinks(t *testing.T) {
 	a, _ := installedApp(t)
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	bin, _, live := a.paths()
 	const original = "user's test fixture"
 	filename := filepath.Join(live, "key.pem")
 	write(t, filename, []byte(original))
 	for name, target := range map[string]string{"b-alias": filename, "a-chain": "b-alias", "unused": "old-file"} {
-		if err := os.Symlink(target, filepath.Join(live, name)); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.Symlink(target, filepath.Join(live, name)))
 	}
 	cfg := []byte(fmt.Sprintf("proxies: [{type: ssh, private-key: %q}]\nrules: ['MATCH,DIRECT']\n", filepath.Join(live, "a-chain")))
 	a.Validate = func(_ context.Context, _, config, data string) error {
@@ -42,9 +39,7 @@ func TestGeoCandidateIsolatesAbsoluteAssetsAndIgnoresUnusedDanglingLinks(t *test
 		return os.WriteFile(filepath.Join(data, "a-chain"), []byte("independent copy"), 0600)
 	}
 	c, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer c.Close()
 	if string(read(t, filename)) != original {
 		t.Fatal("wrote back through the absolute link")
@@ -64,33 +59,21 @@ func TestRealGeoCandidateRebasesSSHKeyForEachValidation(t *testing.T) {
 		t.Skip("this standalone probe uses the ordinary user scope")
 	}
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, _, live := a.paths()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	pk, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	name := filepath.Join(live, "ssh.pem")
 	write(t, name, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk}))
 	cfg := []byte(fmt.Sprintf("proxies: [{name: fixture, type: ssh, server: 127.0.0.1, port: 9999, username: test, private-key: %q}]\nrules: ['MATCH,DIRECT']\n", name))
 	a.Validate = mihomo.Validate
 	c, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer c.Close()
-	if err := a.validateGeoCandidateConfig(t.Context(), bin, []byte("rules: ['MATCH,DIRECT']\n"), c); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.validateGeoCandidateConfig(t.Context(), bin, cfg, c); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.validateGeoCandidateConfig(t.Context(), bin, []byte("rules: ['MATCH,DIRECT']\n"), c))
+	testutil.NoError(t, a.validateGeoCandidateConfig(t.Context(), bin, cfg, c))
 	// A shell allowlist must not permit reading the original runtime from -t.
 	t.Setenv("SKIP_SAFE_PATH_CHECK", "true")
 	t.Setenv("SAFE_PATHS", live)

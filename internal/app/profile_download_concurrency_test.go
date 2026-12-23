@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 const (
@@ -35,9 +36,7 @@ func concurrentProfileApps(t *testing.T, blockRequest int32) (*App, *App, *fakeS
 	t.Helper()
 	a, svc := installedApp(t)
 	peer, err := New(a.Home, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	peer.Service, peer.PlatformError = svc, nil
 	peer.Validate, peer.DownloadGeo = a.Validate, a.DownloadGeo
 	peer.ProbeProxy, peer.ProbeUDP = a.ProbeProxy, a.ProbeUDP
@@ -124,9 +123,7 @@ func TestSlowRefreshPreservesConcurrentStopOrSelection(t *testing.T) {
 	for _, action := range []string{"stop", "select"} {
 		t.Run(action, func(t *testing.T) {
 			a, peer, svc, source := concurrentProfileApps(t, 2)
-			if err := addTestSubscription(t.Context(), a, "remote", source.url); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "remote", source.url))
 			addFixtureProfile(t, a, "other")
 			svc.active = true
 			finish := source.pause(t, func(ctx context.Context) error { return a.Refresh(ctx, "remote") })
@@ -142,13 +139,9 @@ func TestSlowRefreshPreservesConcurrentStopOrSelection(t *testing.T) {
 				t.Fatalf("%s did not finish while the download was paused: %v", action, err)
 			}
 			_, generation, err := peer.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			reloads := source.reloads.Load()
-			if err := finish(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, finish())
 			lib, _, err := a.library().Load()
 			revision := digest([]byte(secondSubscription))
 			if err != nil || lib.Profiles[fixtureProfileID(lib, "remote")].Spec.Revision != revision {
@@ -171,9 +164,7 @@ func TestSlowRefreshPreservesConcurrentStopOrSelection(t *testing.T) {
 
 func TestLateRefreshCannotOverwriteNewerRefresh(t *testing.T) {
 	a, peer, _, source := concurrentProfileApps(t, 2)
-	if err := addTestSubscription(t.Context(), a, "remote", source.url); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "remote", source.url))
 	finish := source.pause(t, func(ctx context.Context) error { return a.Refresh(ctx, "remote") })
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -181,10 +172,8 @@ func TestLateRefreshCannotOverwriteNewerRefresh(t *testing.T) {
 		t.Fatal("newer refresh could not finish before the old response arrived", err)
 	}
 	_, latest, err := peer.load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var conflict *diagnostic.Error
+	testutil.NoError(t, err)
+	var conflict *diag.Error
 	if err := finish(); !errors.As(err, &conflict) || conflict.Code != "diagnostic.profile.downloadChanged" {
 		t.Fatalf("stale refresh returned %v", err)
 	}
@@ -227,18 +216,12 @@ func TestRefreshAllProfilesRereadsCurrentDocumentsAndBatchTargets(t *testing.T) 
 	for _, action := range []string{"rename and edit", "delete next", "replace next address", "reorder"} {
 		t.Run(action, func(t *testing.T) {
 			a, peer, _, source := concurrentProfileApps(t, 2)
-			if err := addTestSubscription(t.Context(), a, "first", source.url); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "first", source.url))
 			path := filepath.Join(t.TempDir(), "local.yaml")
 			write(t, path, []byte(initialSubscription))
-			if err := addTestSubscription(t.Context(), a, "next", path); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "next", path))
 			first, next := testProfileID(t, a, "first"), testProfileID(t, a, "next")
-			if err := a.RelocateProfile(t.Context(), first, next, false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.RelocateProfile(t.Context(), first, next, false))
 			var summary ProfileRefreshSummary
 			finish := source.pause(t, func(ctx context.Context) error {
 				var err error
@@ -252,31 +235,19 @@ func TestRefreshAllProfilesRereadsCurrentDocumentsAndBatchTargets(t *testing.T) 
 			want := ProfileRefreshSummary{Updated: 2}
 			switch action {
 			case "rename and edit":
-				if err := setTestProfileName(ctx, peer, first, "renamed"); err != nil {
-					t.Fatal(err)
-				}
-				if err := editProfileOverrides(t, peer, "", []byte(global)); err != nil {
-					t.Fatal(err)
-				}
-				if err := editProfileOverrides(t, peer, first, []byte(scoped)); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, setTestProfileName(ctx, peer, first, "renamed"))
+				testutil.NoError(t, editProfileOverrides(t, peer, "", []byte(global)))
+				testutil.NoError(t, editProfileOverrides(t, peer, first, []byte(scoped)))
 			case "delete next":
-				if err := peer.DeleteProfileWithReplacement(ctx, next, ""); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, peer.DeleteProfileWithReplacement(ctx, next, ""))
 				want = ProfileRefreshSummary{Updated: 1, Failed: 1}
 			case "replace next address":
 				path = filepath.Join(t.TempDir(), "replacement.yaml")
 				write(t, path, []byte(thirdSubscription))
-				if err := setTestProfileAddress(ctx, peer, next, path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, setTestProfileAddress(ctx, peer, next, path))
 				want = ProfileRefreshSummary{Updated: 1, Failed: 1}
 			case "reorder":
-				if err := peer.RelocateProfile(ctx, next, first, false); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, peer.RelocateProfile(ctx, next, first, false))
 			}
 			if err := finish(); (err == nil) != (want.Failed == 0) || summary != want {
 				t.Fatalf("batch result: %+v, %v", summary, err)

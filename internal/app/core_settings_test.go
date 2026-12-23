@@ -16,18 +16,18 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
-	"gopkg.in/yaml.v3"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func appliedConfigFields(t *testing.T, a *App) map[string]any {
 	t.Helper()
 	_, path, _ := a.paths()
 	var cfg map[string]any
-	if err := yaml.Unmarshal(read(t, path), &cfg); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, yaml.Unmarshal(read(t, path), &cfg))
 	return cfg
 }
 
@@ -53,26 +53,18 @@ rules: ['MATCH,DIRECT']
 `)
 	write(t, first, source)
 	write(t, second, []byte("ipv6: false\nlog-level: info\nrules: ['MATCH,REJECT']\n"))
-	if err := addTestSubscription(ctx, a, "one", first); err != nil {
-		t.Fatal(err)
-	}
-	if err := addTestSubscription(ctx, a, "two", second); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(ctx, a, "one", first))
+	testutil.NoError(t, addTestSubscription(ctx, a, "two", second))
 	wantDefaults := mihomo.DefaultGeneralSettings()
 	assertInstanceSettings(t, a, wantDefaults)
-	if err := a.Apply(ctx, "one"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(ctx, "one"))
 	assertInstanceSettings(t, a, wantDefaults)
 	for key, value := range map[string]string{
 		"ipv6": "off", "unified-delay": "on", "log-level": "debug",
 		"tcp-concurrent": "on", "disable-keep-alive": "on", "find-process-mode": "off", "etag-support": "off",
 		"keep-alive-idle": "45", "keep-alive-interval": "15", "geo-auto-update": "on", "geo-update-interval": "8", "geodata-loader": "standard", "profile.store-fake-ip": "on",
 	} {
-		if err := a.SetCoreSetting(ctx, key, value); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SetCoreSetting(ctx, key, value))
 	}
 	want := mihomo.GeneralSettings{
 		IPv6: "off", UnifiedDelay: "on", LogLevel: "debug",
@@ -86,42 +78,28 @@ rules: ['MATCH,DIRECT']
 		t.Fatal("editing settings changed the raw subscription")
 	}
 	overrides := []byte("{log-level: warning, tcp-concurrent: false, disable-keep-alive: false, find-process-mode: always, etag-support: true}\n")
-	if err := editProfileOverrides(t, a, "two", overrides); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(ctx, "two"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, a, "two", overrides))
+	testutil.NoError(t, a.Apply(ctx, "two"))
 	assertInstanceSettings(t, a, want)
 	revision := []byte("ipv6: true\nunified-delay: false\nlog-level: info\nrules: ['MATCH,DIRECT']\n")
 	write(t, second, revision)
-	if err := a.Refresh(ctx, "two"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(ctx, "two"))
 	assertInstanceSettings(t, a, want)
 	if !bytes.Equal(revision, read(t, savedSourcePath(t, a, "two"))) {
 		t.Fatal("refresh overwrote source fields with instance overrides")
 	}
 	reopened, err := New(a.Home, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	reopened.Service, reopened.Validate = service, a.Validate
 	snap, err := reopened.Snapshot(ctx)
 	if err != nil || snap.CoreSettings != want {
 		t.Fatalf("reopened settings = %+v, err = %v", snap.CoreSettings, err)
 	}
-	if err := reopened.DeactivateProfile(ctx, testProfileID(t, reopened, "two")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, reopened.DeactivateProfile(ctx, testProfileID(t, reopened, "two")))
 	assertInstanceSettings(t, reopened, want)
-	if err := reopened.SetMode(ctx, "global"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, reopened.SetMode(ctx, "global"))
 	plan, err := reopened.PrepareRuntimeSettings(ctx, availableSettings(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err := reopened.ApplyRuntimeSettings(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
@@ -133,12 +111,9 @@ rules: ['MATCH,DIRECT']
 
 func TestCoreSettingsChangeOnRunningServiceCommitsOnlyAfterReload(t *testing.T) {
 	for _, reject := range []bool{false, true} {
-		a, svc := installedApp(t)
-		svc.active = true
+		a, svc := runningApp(t)
 		_, old, err := a.load()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		requests := 0
 		a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 			code := http.StatusOK
@@ -166,8 +141,7 @@ func TestCoreSettingsChangeOnRunningServiceCommitsOnlyAfterReload(t *testing.T) 
 }
 
 func TestCoreSettingPatchConfirmsLiveValue(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	for _, tc := range []struct {
 		key, value string
 		want       any
@@ -196,16 +170,12 @@ func TestCoreSettingPatchConfirmsLiveValue(t *testing.T) {
 				raw, _ := json.Marshal(want)
 				return proxyTestResponse(req, string(raw)), nil
 			})}
-			if err := a.SetCoreSetting(t.Context(), tc.key, tc.value); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.SetCoreSetting(t.Context(), tc.key, tc.value))
 			if !slices.Equal(methods, []string{"PATCH", "GET"}) || len(svc.actions) != 0 {
 				t.Fatalf("controller methods %v, service actions %v", methods, svc.actions)
 			}
 			m, _, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			switch tc.key {
 			case "log-level":
 				if m.CoreSettings.LogLevel != tc.value {
@@ -238,12 +208,9 @@ func TestCoreSettingPatchFallbackAndRollback(t *testing.T) {
 		{"unreported", 204, `{}`, false, []string{"PATCH", "GET", "PUT"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			_, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var methods []string
 			a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
 				if req.URL.Path == "/version" {
@@ -277,22 +244,13 @@ func TestCoreSettingPatchFallbackAndRollback(t *testing.T) {
 
 func TestCoreSettingEditsDeployedConfigWithMissingProfileSource(t *testing.T) {
 	a, _ := installedApp(t)
-	source := filepath.Join(t.TempDir(), "source.yaml")
-	write(t, source, []byte("keep-alive-idle: 30\nkeep-alive-interval: 10\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "source", source); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "source"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(savedSourcePath(t, a, "source")); err != nil {
-		t.Fatal(err)
-	}
+	source := fixtureFile(t, "source.yaml", []byte("keep-alive-idle: 30\nkeep-alive-interval: 10\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "source", source))
+	testutil.NoError(t, a.Apply(t.Context(), "source"))
+	testutil.NoError(t, os.Remove(savedSourcePath(t, a, "source")))
 	want := appliedConfigFields(t, a)
 	want["disable-keep-alive"] = true
-	if err := a.SetCoreSetting(t.Context(), "disable-keep-alive", "on"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetCoreSetting(t.Context(), "disable-keep-alive", "on"))
 	if !reflect.DeepEqual(appliedConfigFields(t, a), want) {
 		t.Fatal("setting edit changed unrelated deployed configuration")
 	}
@@ -306,9 +264,7 @@ func assertInstanceSettings(t *testing.T, a *App, want mihomo.GeneralSettings) {
 	t.Helper()
 	var m manifest
 	path := filepath.Join(a.Home, "installation", "current", "manifest.json")
-	if err := json.Unmarshal(read(t, path), &m); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, json.Unmarshal(read(t, path), &m))
 	if m.CoreSettings != want {
 		t.Fatalf("stored settings = %+v, want %+v", m.CoreSettings, want)
 	}
@@ -377,9 +333,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 			a, _ := installedApp(t)
 			addFixtureProfile(t, a, "source")
 			_, current, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			dir := filepath.Join(a.Home, "installation", current)
 			manifestPath := filepath.Join(dir, "manifest.json")
 			cfg := appliedConfigFields(t, a)
@@ -391,14 +345,10 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 			}
 			cfg["mode"] = "direct"
 			cfgBytes, err := yaml.Marshal(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			write(t, filepath.Join(dir, "config.yaml"), cfgBytes)
 			var disk map[string]any
-			if err := json.Unmarshal(read(t, manifestPath), &disk); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.Unmarshal(read(t, manifestPath), &disk))
 			delete(disk, "mode")
 			disk["config_sha256"] = digest(cfgBytes)
 			if tc.saved == nil {
@@ -407,9 +357,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 				disk["core_settings"] = tc.saved
 			}
 			rawManifest, err := json.Marshal(disk)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			write(t, manifestPath, rawManifest)
 			snap, err := a.Snapshot(t.Context())
 			if err != nil || snap.CoreSettings != tc.want || snap.Mode.Desired != "direct" {
@@ -418,9 +366,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 			if _, target, err := a.load(); err != nil || target != current || !bytes.Equal(rawManifest, read(t, manifestPath)) {
 				t.Fatal("reading settings changed the generation", err)
 			}
-			if err := a.Apply(t.Context(), "source"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.Apply(t.Context(), "source"))
 			assertInstanceSettings(t, a, tc.want)
 			if mode := appliedConfigFields(t, a)["mode"]; mode != "direct" {
 				t.Fatalf("switch lost the deployed mode: %v", mode)
@@ -432,9 +378,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 func TestCoreSettingsValidationAndNoopPreserveGeneration(t *testing.T) {
 	a, _ := installedApp(t)
 	_, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for key, value := range map[string]string{
 		"log-level": "verbose", "ipv6": "auto", "allow-lan": "on", "unified-delay": "invalid",
 		"tcp-concurrent": "true", "disable-keep-alive": "auto", "find-process-mode": "on", "etag-support": "true",
@@ -466,18 +410,12 @@ func TestCoreSettingsValidationAndNoopPreserveGeneration(t *testing.T) {
 func TestTUNTemporarilyOverridesSavedIPv6(t *testing.T) {
 	a, svc := installedApp(t)
 	attachTUN(t, a, svc)
-	if err := a.SetTUN(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(t.Context(), "ipv6", "off"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(t.Context(), true))
+	testutil.NoError(t, a.SetCoreSetting(t.Context(), "ipv6", "off"))
 	if cfg := appliedConfigFields(t, a); cfg["ipv6"] != true {
 		t.Fatal("active TUN lost required IPv6")
 	}
-	if err := a.SetTUN(t.Context(), false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(t.Context(), false))
 	if cfg := appliedConfigFields(t, a); cfg["ipv6"] != false {
 		t.Fatal("saved IPv6 preference lost when TUN turned off")
 	}
@@ -488,27 +426,16 @@ func TestTUNCanBeDisabledWithoutPinnedInputs(t *testing.T) {
 		t.Run(missing, func(t *testing.T) {
 			a, svc := installedApp(t)
 			attachTUN(t, a, svc)
-			addFixtureProfile(t, a, "profile")
-			if err := a.Apply(t.Context(), "profile"); err != nil {
-				t.Fatal(err)
-			}
-			if err := a.SetCoreSetting(t.Context(), "ipv6", "off"); err != nil {
-				t.Fatal(err)
-			}
+			applyFixtureProfile(t, a, "profile")
+			testutil.NoError(t, a.SetCoreSetting(t.Context(), "ipv6", "off"))
 			if missing == "source" {
-				if err := os.Remove(savedSourcePath(t, a, "profile")); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.Remove(savedSourcePath(t, a, "profile")))
 			} else {
 				m, current, err := a.load()
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				m.Build = nil
 				raw, err := json.Marshal(m)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				write(t, filepath.Join(a.Home, "installation", current, "manifest.json"), raw)
 			}
 			if err := a.SetTUN(t.Context(), true); err != nil {
@@ -535,9 +462,7 @@ func TestGeoScheduleTracksRunningProcessAndRevertedEdits(t *testing.T) {
 	check := func(key, value string, pending bool) {
 		t.Helper()
 		if key != "" {
-			if err := a.SetCoreSetting(t.Context(), key, value); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.SetCoreSetting(t.Context(), key, value))
 		}
 		snap, err := a.Snapshot(t.Context())
 		if err != nil || snap.GeoRestartPending != pending {

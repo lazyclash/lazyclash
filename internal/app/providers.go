@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -197,5 +197,5 @@ func (a *App) updateProvider(ctx context.Context, expected *ConfigSource, update
 }
 
 func providerUnconfirmed(err error) error {
-	return diagnostic.New("diagnostic.runtime.providerUnconfirmed", "The provider update may have taken effect. %w", err)
+	return diag.New("diagnostic.runtime.providerUnconfirmed", "The provider update may have taken effect. %w", err)
 }

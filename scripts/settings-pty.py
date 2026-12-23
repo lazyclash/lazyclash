@@ -129,6 +129,12 @@ def card_bounds(screen, label_x):
     return left, end
 
 
+def aligned_dropdown(row, right, profile):
+    # Plain controls keep a closing bracket before the two-cell card inset.
+    suffix = ["▾", "]"] if profile == "no-color" else ["▾"]
+    return row[right - 2 - len(suffix):right - 2] == suffix
+
+
 def check_card_stacks(terminal, words, columns):
     screen = terminal.screen
     starts = []
@@ -194,8 +200,15 @@ def open_setting_select(terminal, words, key, arrow="▾"):
     raise AssertionError("Missing dropdown for " + key)
 
 
+def settings_gear(terminal, label):
+    terminal.wait(label)
+    point = terminal.screen.setting_control(label, "⚙")
+    assert point, "Missing settings gear beside " + label
+    return point
+
+
 def open_lan_editor(terminal, words):
-    terminal.click_text(words["settings.allowLAN"])
+    click(terminal, settings_gear(terminal, words["settings.allowLAN"]))
     terminal.wait(words["settings.bindAddress"])
     assert "bind-address" not in terminal.screen.text(), "LAN editor duplicated the label with the YAML key"
 
@@ -301,7 +314,8 @@ def check_row_hover(terminal, y, left, right, points, profile, *, control_start=
             assert all(style[1] != background for style in current[start:-2]), ("control blended into row", x, y)
     for x in (*outside, left - 1):
         hover(terminal, x, y)
-        assert screen.styles[y][left:right] == styles, ("hover persisted outside the target", x, y)
+        terminal.wait_until(lambda: screen.styles[y][left:right] == styles,
+                            f"hover persisted outside the target at {x}, {y}", read_first=False)
 
 
 def check_tab_hover(preview, terminal, names, starts, left, right, profile, output, args):
@@ -536,7 +550,12 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
         row_x, row_y = points[1]
         check_row_hover(terminal, row_y, left, right, (row_x, right-3), profile)
         lan_x, lan_y = points[2]
-        check_row_hover(terminal, lan_y, left, right, (lan_x, right-3), profile)
+        # The gear and the switch are independent controls. The label and
+        # the focus gutter are inert, including when the mouse leaves a control.
+        gear_x, gear_y = settings_gear(terminal, words["settings.allowLAN"])
+        assert gear_y == lan_y
+        check_row_hover(terminal, lan_y, left, right, (gear_x, right-6, right-3), profile,
+                        outside=(lan_x, right-7))
         # Keyboard focus stays on the selected tab as the mouse moves.
         for key, group in (("settings.ipv6", "networkGroup"), ("settings.geodataLoader", "runtimeGroup")):
             terminal.key(b"\x1b[C")
@@ -835,7 +854,12 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
             commit_edit()
             if no_ips or width == 160:
                 value = ("192.0.2.71" if width == 160 else "[fd00::71]") if no_ips else "192.0.2.20"
-                terminal.wait(value + " ❯")
+                # The binding lives in the editor, not in the switch row.
+                open_lan_editor(terminal, words)
+                terminal.wait(value)
+                terminal.key(b"\x1b")
+                terminal.wait_absent(words["settings.bindAddress"])
+                terminal.settle()
             if not no_ips:
                 reveal_rules()
                 terminal.click_text(words["settings.accessRules"])
@@ -870,7 +894,7 @@ def check_download_settings(preview, terminal, words, output, args):
     preview.capture(terminal, output, "download-direct-160x45", args)
     terminal.click_text(words["wizard.method.accelerated"])
     terminal.wait(words["wizard.network.prefix"])
-    terminal.replace_default_acceleration_url("https://mirror.example/")
+    terminal.enter_acceleration_url("https://mirror.example/")
     terminal.click_text(words["wizard.network.preview_toggle"])
     terminal.wait("https://mirror.example/https://github.com/")
     preview.capture(terminal, output, "download-preview-160x45", args)
@@ -907,7 +931,12 @@ def check_icons(preview, terminal, words, output, args):
     key = "settings.iconStyle"
     basic, nerd = words[key + ".basic"], words[key + ".nerd"]
     arrow, settings = "\U000f035d", "\U000f0493"
-    rules_label = "\U000f00fb  " + words["dashboard.page.rules"]
+    # Shortcut, page, inactive sidebar icon, active sidebar and header icon.
+    page_icons = (
+        (b"2", "proxies", "\U000f059f", "\U000f059f"),
+        (b"5", "rules", "\U000f09be", "\U000f09bb"),
+        (b"6", "logs", "\U000f018d", "\U000f018d"),
+    )
     select_trigger(terminal, basic)
     assert settings not in terminal.screen.text()
     preview.capture(terminal, output, "basic-160x45", args)
@@ -946,9 +975,10 @@ def check_icons(preview, terminal, words, output, args):
     preview.capture(terminal, output, "nerd-80x24", args)
     terminal.resize(160, 45)
     terminal.wait(settings + "  " + words["dashboard.page.settings"])
+    for _, page, icon, _ in page_icons:
+        terminal.wait(icon + "  " + words["dashboard.page." + page])
     terminal.wait("\U000f1518  " + words["dashboard.page.profiles"])
     terminal.wait("\U000f04e1  " + words["dashboard.page.connections"])
-    terminal.wait(rules_label)
     terminal.wait(words[key] + " \U000f02fd")
     terminal.settle()
     preview.capture(terminal, output, "nerd-160x45", args)
@@ -967,12 +997,17 @@ def check_icons(preview, terminal, words, output, args):
         assert words["settings.bindAddress"] not in terminal.screen.text(), "help opened the LAN editor"
     terminal.key(b"3")
     terminal.wait("\U000f1517  " + words["dashboard.page.profiles"])
-    terminal.key(b"5")
+    for shortcut, page, _, active_icon in page_icons:
+        terminal.key(shortcut)
+        label = active_icon + "  " + words["dashboard.page." + page]
+        # The same glyph appears in the sidebar and the active page header.
+        terminal.wait_until(lambda: terminal.screen.text().count(label) == 2,
+                            f"missing {page} icon in the sidebar or header")
+        preview.capture(terminal, output, page + "-160x45", args)
+    terminal.wait("\U000f09be  " + words["dashboard.page.rules"])
     terminal.wait("\U000f1518  " + words["dashboard.page.profiles"])
-    terminal.wait(rules_label)
     terminal.key(b"1")
     terminal.wait("\U000f056e  " + words["dashboard.page.overview"])
-    terminal.wait(rules_label)
     for icon, label in (
         ("\U000f035b", "dashboard.overview.service"),
         ("\U000f1518", "dashboard.profile.active"),
@@ -1044,7 +1079,7 @@ def check_switch_interactions(preview, terminal, words, profile, output, args):
     terminal.resize(40, 24)
     terminal.settle()
     # English values and Chinese labels can wrap across the modal's frame.
-    review = re.sub(r"[\s│]", "", terminal.screen.text())
+    review = re.sub(r"[\s│┃]", "", terminal.screen.text())
     for key in ("access.lanListenAddress", "access.lanSources", "access.lanAllSources",
                 "access.lanAuth", "access.lanNoAccounts", "ports.back_edit", "ports.apply"):
         assert re.sub(r"\s", "", words[key]) in review, (key, terminal.screen.text())
@@ -1109,7 +1144,7 @@ def check_keepalive_restart(preview, terminal, words, output, args):
     terminal.wait(words["settings.keepAliveRestartTitle"])
     terminal.resize(40, 24)
     terminal.settle()
-    body = re.sub(r"[\s│]", "", terminal.screen.text())
+    body = re.sub(r"[\s│┃]", "", terminal.screen.text())
     for value in (words["settings.keepAliveIdle"], words["settings.seconds"] % "52",
                   words["ports.restart_warning"], words["ports.back_edit"], words["ports.apply_restart"]):
         assert re.sub(r"\s", "", value) in body, (value, terminal.screen.text())
@@ -1255,7 +1290,7 @@ def exercise(preview, binary, output, language, profile, args):
         client_version = row[len(words["about.title"]):-2].strip()
         assert client_version, row
         terminal.click_text(words["about.title"])
-        terminal.wait("github.com/nelvko/lazyclash")
+        terminal.wait("github.com/lazyclash/lazyclash")
         terminal.wait("lazyclash " + client_version)
         terminal.wait(words["about.update"])
         assert words["client_update.checking"] not in terminal.screen.text()
@@ -1301,10 +1336,12 @@ def exercise(preview, binary, output, language, profile, args):
 
         def select_tab(tab):
             click(terminal, position(terminal, words["settings.tab." + tab]))
+            first_setting = {"access": "proxyPorts", "network": "ipv6", "resources": "geodataLoader"}
+            terminal.wait(words["settings." + first_setting[tab]])
             terminal.settle()
             assert position(terminal, words["settings.core"])[1] == tab_y, "tab switch moved the next card"
 
-        click(terminal, position(terminal, words["settings.externalControl"]))
+        click(terminal, settings_gear(terminal, words["settings.externalControl"]))
         terminal.wait(words["access.controlTitle"])
         terminal.wait(words["access.controlEnabled"])
         check_dialog_heading(terminal, words, "access.controlTitle", "access.controlEnabled")
@@ -1338,7 +1375,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_until(full_key_visible, "random key was not displayed in full")
         terminal.key(b"\x1b")
         terminal.wait_absent(words["access.controlTitle"])
-        terminal.click_text(words["settings.externalControl"])
+        click(terminal, settings_gear(terminal, words["settings.externalControl"]))
         terminal.wait("example-api-key")
         terminal.click_text(words["access.tlsSection"])
         terminal.wait(words["access.cert"])
@@ -1492,7 +1529,7 @@ def exercise(preview, binary, output, language, profile, args):
             if key in switch_defaults:
                 check_switch(terminal, words, key, switch_defaults[key], profile)
             else:
-                assert any(line[right-4] == "▾" for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
+                assert any(aligned_dropdown(line, right, profile) for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
 
         toggle_setting(terminal, words, "settings.storeFakeIP", False, profile)
         select_tab("resources")
@@ -1500,7 +1537,7 @@ def exercise(preview, binary, output, language, profile, args):
         for key in ("settings.logLevel", "settings.findProcessMode"):
             x, y = position(terminal, words[key])
             left, right = card_bounds(terminal.screen, x)
-            assert x == left + 4 and terminal.screen.cells[y][right-4] == "▾", key
+            assert x == left + 4 and aligned_dropdown(terminal.screen.cells[y], right, profile), key
         preview.capture(terminal, output, "settings-resources", args)
         click(terminal, check_switch(terminal, words, "settings.geoAutoUpdate", False, profile))
         dismiss_toasts(terminal)
@@ -1529,13 +1566,13 @@ def exercise(preview, binary, output, language, profile, args):
         row_background = styles[trigger_x - 4][1]
         if profile != "no-color":
             assert before != row_background, "closed dropdown should have a distinct background"
-            assert styles[right-4][1] == before, "the value and arrow should share a background"
+            assert styles[right-3][1] == before, "the value and arrow should share a background"
         for label in ("settings.startPage", "settings.theme", "settings.iconStyle"):
             _, y = position(terminal, words[label])
-            assert terminal.screen.cells[y][right-4] == "▾", "dropdown arrows are misaligned"
+            assert aligned_dropdown(terminal.screen.cells[y], right, profile), "dropdown arrows are misaligned"
             assert terminal.screen.cells[y][trigger_x] not in (" ", ""), "dropdown values are misaligned"
         label_x, _ = position(terminal, words["dashboard.language.title"])
-        check_row_hover(terminal, trigger_y, left, right, (trigger_x, right-4), profile,
+        check_row_hover(terminal, trigger_y, left, right, (trigger_x, right-3), profile,
                         control_start=trigger_x-1, outside=(trigger_x-2, label_x, right-1))
         hover(terminal, trigger_x, trigger_y)
         preview.capture(terminal, output, "settings-select-hover", args)
@@ -1553,7 +1590,7 @@ def exercise(preview, binary, output, language, profile, args):
         trigger = position(terminal, current)
         # Wrapped selectors keep the same trailing edge as the other controls.
         left, right = card_bounds(terminal.screen, label_x)
-        assert trigger[1] == label_y + 1 and terminal.screen.cells[trigger[1]][right-4] == "▾", \
+        assert trigger[1] == label_y + 1 and aligned_dropdown(terminal.screen.cells[trigger[1]], right, profile), \
             "wrapped dropdown lost its right alignment below the label"
         preview.capture(terminal, output, "settings-wrapped-26x24", args)
         before = terminal.screen.styles[label_y][left][1]
@@ -1616,9 +1653,7 @@ def exercise(preview, binary, output, language, profile, args):
         dismiss_toasts(terminal)
 
         select_tab("resources")
-        click(terminal, check_switch(terminal, words, "settings.etagSupport", True, profile))
-        dismiss_toasts(terminal)
-        check_switch(terminal, words, "settings.etagSupport", False, profile)
+        toggle_setting(terminal, words, "settings.etagSupport", True, profile)
 
         open_setting_select(terminal, words, "settings.findProcessMode")
         select_option(terminal, words["settings.processAsNeeded"], checked=True)
@@ -1742,8 +1777,12 @@ def exercise(preview, binary, output, language, profile, args):
         hover(terminal, label_x, y)
         terminal.wait_absent(tip_text)
         focus(terminal, switch_track(True), words["dashboard.interface.keyHints"], words["navigation.controls.hideHints"])
+        # The right margin is outside the four-cell switch.
         click(terminal, (x + 4, y))
         terminal.settle()
+        check_switch(terminal, words, "dashboard.interface.keyHints", True, profile)
+        click(terminal, (x + 3, y))
+        wait_switch_slide(terminal, (x, y), False, False)
         check_switch(terminal, words, "dashboard.interface.keyHints", False, profile)
         preview.capture(terminal, output, "hints-hidden", args)
         terminal.key(b"?")
@@ -1751,7 +1790,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b")
         terminal.wait_absent(tip_text)
         terminal.key(b"\x14")
-        terminal.settle()
+        wait_switch_slide(terminal, (x, y), True, False)
         check_switch(terminal, words, "dashboard.interface.keyHints", True, profile)
 
         # Completed preference Toasts can cover the right card's heading.

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 )
 
 // Redir UDP is optional. Its owned socket can mask whether the new listener
@@ -19,7 +19,7 @@ func redirOwnsUDPConflict(pid int, old mihomo.ListenerOptions, target mihomo.Lis
 	if port == 0 || !target.Conflicts(redir) {
 		return false
 	}
-	sockets, err := procfs.Listeners(pid, map[int]bool{port: true})
+	sockets, err := process.Listeners(pid, map[int]bool{port: true})
 	if err != nil {
 		return false
 	}
@@ -60,13 +60,13 @@ func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
 			ports[n] = true
 		}
 	}
-	listeners, err := procfs.Listeners(pid, ports)
+	listeners, err := process.Listeners(pid, ports)
 	if err != nil {
-		return diagnostic.New("diagnostic.settings.listenerInspect", "could not inspect the managed Mihomo process sockets: %w", err)
+		return diag.New("diagnostic.settings.listenerInspect", "could not inspect the managed Mihomo process sockets: %w", err)
 	}
 	var missing error
 	for _, ep := range required {
-		if slices.ContainsFunc(listeners, func(s procfs.Listener) bool { return s.Owned && s.Matches(ep.Network, ep.Address) }) {
+		if slices.ContainsFunc(listeners, func(s process.Listener) bool { return s.Owned && s.Matches(ep.Network, ep.Address) }) {
 			continue
 		}
 		// Mixed and SOCKS close TCP when their UDP bind fails. Check every
@@ -76,7 +76,7 @@ func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
 			return err
 		}
 		if missing == nil {
-			missing = diagnostic.New("diagnostic.settings.listenerSocketMissing", "the managed Mihomo process does not own the expected %s listener at %s", ep.Network, ep.Address)
+			missing = diag.New("diagnostic.settings.listenerSocketMissing", "the managed Mihomo process does not own the expected %s listener at %s", ep.Network, ep.Address)
 		}
 	}
 	if missing != nil {
@@ -85,7 +85,7 @@ func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
 	for _, s := range listeners {
 		matches := func(ep mihomo.ListenerEndpoint) bool { return s.Matches(ep.Network, ep.Address) }
 		if s.Owned && slices.ContainsFunc(oldEndpoints, matches) && !slices.ContainsFunc(permitted, matches) {
-			return diagnostic.New("diagnostic.settings.listenerSocketStale", "the managed Mihomo process still owns the previous %s listener at %s", s.Network, s.Address.String())
+			return diag.New("diagnostic.settings.listenerSocketStale", "the managed Mihomo process still owns the previous %s listener at %s", s.Network, s.Address.String())
 		}
 	}
 	return nil

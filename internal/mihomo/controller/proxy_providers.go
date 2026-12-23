@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // ProxyProvider is an observation of a loaded source. Proxies contains display
@@ -45,7 +45,7 @@ func (c Client) ProxyProviderUpdatedAt(ctx context.Context, name string) (time.T
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
 	if err := json.Unmarshal(raw, &provider); err != nil || provider.Name != name {
-		return time.Time{}, diagnostic.New("diagnostic.api.proxyProvidersResponse", "invalid Mihomo proxy providers response")
+		return time.Time{}, diag.New("diagnostic.api.proxyProvidersResponse", "invalid Mihomo proxy providers response")
 	}
 	return provider.UpdatedAt, nil
 }
@@ -57,7 +57,7 @@ func (c Client) ProxyProviders(ctx context.Context) ([]ProxyProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	invalid := diagnostic.New("diagnostic.api.proxyProvidersResponse", "invalid Mihomo proxy providers response")
+	invalid := diag.New("diagnostic.api.proxyProvidersResponse", "invalid Mihomo proxy providers response")
 	var response struct {
 		Providers json.RawMessage `json:"providers"`
 	}
@@ -108,18 +108,7 @@ func (c Client) ProxyProviders(ctx context.Context) ([]ProxyProvider, error) {
 // modifies the caller's HTTP client. Source eligibility is checked by the app.
 func (c Client) UpdateProxyProvider(ctx context.Context, name string) error {
 	if strings.TrimSpace(name) == "" {
-		return diagnostic.New("diagnostic.api.proxyProviderName", "proxy provider name must not be empty")
+		return diag.New("diagnostic.api.proxyProviderName", "proxy provider name must not be empty")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	client := &http.Client{Timeout: 30 * time.Second}
-	if c.HTTP != nil {
-		*client = *c.HTTP
-		if client.Timeout <= 0 {
-			client.Timeout = 30 * time.Second
-		}
-	}
-	c.HTTP = client
-	_, err := c.request(ctx, http.MethodPut, "/providers/proxies/"+escapeProxyControllerName(name), nil)
-	return err
+	return c.updateProvider(ctx, "/providers/proxies/"+escapeProxyControllerName(name))
 }

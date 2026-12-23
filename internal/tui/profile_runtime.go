@@ -8,37 +8,31 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-)
-
-const (
-	runtimeSearchID  = "runtime-config.search"
-	runtimeCloseID   = "runtime-config.close"
-	runtimeCompactID = "runtime-config.compact"
-	runtimeRawDiffID = "runtime-config.raw-diff"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type runtimeConfigLoadedMsg struct {
 	request uint64
-	view    runtimeConfigViewer
+	view    document.Viewer
 	err     error
 }
 
 func (m *Model) openRuntimeConfig() tea.Cmd {
 	m.form = "runtime-config"
 	m.message = m.tr("profiles.runtime_loading")
-	m.profileDialogs.runtimeConfig = runtimeConfigViewer{view: viewport.New()}
-	m.profileDialogs.runtimeConfig.view.SetContent(m.message)
+	m.profileDialogs.runtimeConfig = document.Viewer{Viewport: viewport.New()}
+	m.profileDialogs.runtimeConfig.Viewport.SetContent(m.message)
 	ctx := m.newJob("profiles.runtime", notificationOperation{Key: "profiles.runtime", Context: m.tr("profiles.runtime_read_failed")})
 	request, backend := m.id, m.backend
 	return func() tea.Msg {
 		raw, err := backend.ReadRuntimeConfig(ctx)
-		var view runtimeConfigViewer
+		var view document.Viewer
 		if err == nil {
 			if ctx.Err() == nil {
-				source := strings.TrimSuffix(cleanMultiline(string(raw)), "\n")
-				view = newRuntimeConfigViewer(source)
+				source := strings.TrimSuffix(layout.CleanMultiline(string(raw)), "\n")
+				view = document.NewViewer(source)
 			}
 			err = ctx.Err()
 		}
@@ -71,7 +65,7 @@ func (m *Model) closeRuntimeConfig() {
 	if m.busy {
 		m.abortLookup()
 	}
-	m.profileDialogs.runtimeConfig = runtimeConfigViewer{}
+	m.profileDialogs.runtimeConfig = document.Viewer{}
 	if m.customizationBackFromPreview() {
 		return
 	}
@@ -80,21 +74,21 @@ func (m *Model) closeRuntimeConfig() {
 
 func (m *Model) runtimeConfigKey(k tea.KeyPressMsg) tea.Cmd {
 	v := &m.profileDialogs.runtimeConfig
-	if v.diff != nil && (k.String() == "tab" || k.String() == "shift+tab") {
+	if v.Diff != nil && (k.String() == "tab" || k.String() == "shift+tab") {
 		return m.cycleRuntimeDiffFocus(k.String() == "shift+tab")
 	}
-	if v.input.Focused() {
+	if v.Input.Focused() {
 		switch k.String() {
 		case "enter":
-			v.search()
+			v.Search()
 		case "esc", "tab", "shift+tab":
-			v.input.SetValue(v.query)
-			v.input.Blur()
+			v.Input.SetValue(v.Query)
+			v.Input.Blur()
 		default:
-			return v.updateInput(k)
+			return v.UpdateInput(k)
 		}
-		if v.diff != nil {
-			v.diff.focus = runtimeCloseID
+		if v.Diff != nil {
+			v.Diff.Focus = document.CloseID
 		}
 		return nil
 	}
@@ -102,42 +96,42 @@ func (m *Model) runtimeConfigKey(k tea.KeyPressMsg) tea.Cmd {
 	case "esc", "q":
 		m.closeRuntimeConfig()
 	case "enter", "space", " ":
-		if v.diff != nil && runtimeDiffModeID(v.diff.focus) {
-			if m.targetVisible(v.diff.focus) {
-				return m.runtimeConfigClick(v.diff.focus)
+		if v.Diff != nil && runtimeDiffModeID(v.Diff.Focus) {
+			if m.targetVisible(v.Diff.Focus) {
+				return m.runtimeConfigClick(v.Diff.Focus)
 			}
 			return nil
 		}
 		m.closeRuntimeConfig()
 	case "/", "tab", "shift+tab":
-		if v.lines != nil && (v.diff == nil || m.targetVisible(runtimeSearchID)) {
+		if v.Lines != nil && (v.Diff == nil || m.targetVisible(document.SearchID)) {
 			if k.String() == "/" {
-				v.input.Reset()
+				v.Input.Reset()
 			}
-			return m.runtimeConfigClick(runtimeSearchID)
+			return m.runtimeConfigClick(document.SearchID)
 		}
 	case "n":
-		v.jump(1)
+		v.Jump(1)
 	case "N", "shift+n":
-		v.jump(-1)
+		v.Jump(-1)
 	case "home":
-		v.view.SetYOffset(0)
+		v.Viewport.SetYOffset(0)
 	case "end":
-		v.view.SetYOffset(v.view.TotalLineCount())
+		v.Viewport.SetYOffset(v.Viewport.TotalLineCount())
 	case "left", "right":
-		if v.diff != nil && runtimeDiffModeID(v.diff.focus) {
+		if v.Diff != nil && runtimeDiffModeID(v.Diff.Focus) {
 			step := 1
 			if k.String() == "left" {
 				step = -1
 			}
 			if id := m.runtimeDiffModeTabs().NextFocus(step); m.targetVisible(id) {
-				v.diff.focus = id
+				v.Diff.Focus = id
 			}
 		} else {
-			return v.scroll(k)
+			return v.Scroll(k)
 		}
 	default:
-		return v.scroll(k)
+		return v.Scroll(k)
 	}
 	return nil
 }
@@ -145,14 +139,14 @@ func (m *Model) runtimeConfigKey(k tea.KeyPressMsg) tea.Cmd {
 func (m *Model) runtimeConfigClick(id string) tea.Cmd {
 	v := &m.profileDialogs.runtimeConfig
 	switch id {
-	case runtimeSearchID:
-		if v.diff != nil {
-			v.diff.focus = runtimeSearchID
+	case document.SearchID:
+		if v.Diff != nil {
+			v.Diff.Focus = document.SearchID
 		}
-		return v.input.Focus()
-	case runtimeCompactID, runtimeRawDiffID:
-		v.selectDiffMode(id == runtimeRawDiffID)
-	case runtimeCloseID:
+		return v.Input.Focus()
+	case document.CompactID, document.RawDiffID:
+		v.SelectDiffMode(id == document.RawDiffID)
+	case document.CloseID:
 		m.closeRuntimeConfig()
 	}
 	return nil
@@ -160,61 +154,61 @@ func (m *Model) runtimeConfigClick(id string) tea.Cmd {
 
 func (m *Model) cycleRuntimeDiffFocus(reverse bool) tea.Cmd {
 	v := &m.profileDialogs.runtimeConfig
-	order := []string{runtimeSearchID, runtimeCompactID, runtimeRawDiffID, runtimeCloseID}
+	order := []string{document.SearchID, document.CompactID, document.RawDiffID, document.CloseID}
 	order = slices.DeleteFunc(order, func(id string) bool { return !m.targetVisible(id) })
 	if len(order) == 0 {
 		return nil
 	}
-	v.diff.focus = components.NextFocus(order, v.diff.focus, reverse)
-	if v.diff.focus == runtimeSearchID {
-		return v.input.Focus()
+	v.Diff.Focus = widget.NextFocus(order, v.Diff.Focus, reverse)
+	if v.Diff.Focus == document.SearchID {
+		return v.Input.Focus()
 	}
-	if v.input.Focused() {
-		v.input.SetValue(v.query)
-		v.input.Blur()
+	if v.Input.Focused() {
+		v.Input.SetValue(v.Query)
+		v.Input.Blur()
 	}
 	return nil
 }
 
 func runtimeDiffModeID(id string) bool {
-	return id == runtimeCompactID || id == runtimeRawDiffID
+	return id == document.CompactID || id == document.RawDiffID
 }
 
-func (m *Model) runtimeDiffModeTabs() components.Segmented {
+func (m *Model) runtimeDiffModeTabs() widget.Segmented {
 	v := &m.profileDialogs.runtimeConfig
-	selected := runtimeCompactID
-	if v.diff.raw {
-		selected = runtimeRawDiffID
+	selected := document.CompactID
+	if v.Diff.Raw {
+		selected = document.RawDiffID
 	}
-	return components.Segmented{Shape: m.controlShape(), Surface: modalBackground,
-		Items: []components.Segment{
-			{ID: runtimeCompactID, Label: m.tr("customization.workspace.compact_diff")},
-			{ID: runtimeRawDiffID, Label: m.tr("customization.workspace.raw_diff")},
+	return widget.Segmented{Shape: m.controlShape(), Surface: modalBackground,
+		Items: []widget.Segment{
+			{ID: document.CompactID, Label: m.tr("customization.workspace.compact_diff")},
+			{ID: document.RawDiffID, Label: m.tr("customization.workspace.raw_diff")},
 		},
-		Selected: selected, PointerFocus: m.dialogPointer, Focused: v.diff.focus, Hovered: m.hover, Plain: m.buttonPlain(),
+		Selected: selected, PointerFocus: m.dialogPointer, Focused: v.Diff.Focus, Hovered: m.hover, Plain: m.lowColor(),
 	}
 }
 
 func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 	w, h := m.width, m.modalHeight()
 	v := &m.profileDialogs.runtimeConfig
-	if m.canFloatDocument() && !v.expanded {
+	if m.canFloatDocument() && !v.Expanded {
 		w, h = min(112, w-12), min(36, h-4)
 	}
 	if w < 16 || h < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := w - 2*components.DialogPadding
-	focusID := runtimeCloseID
-	if v.diff != nil {
-		focusID = v.diff.focus
+	inner := w - 2*widget.DialogPadding
+	focusID := document.CloseID
+	if v.Diff != nil {
+		focusID = v.Diff.Focus
 	}
-	if v.input.Focused() {
-		focusID = runtimeSearchID
+	if v.Input.Focused() {
+		focusID = document.SearchID
 	}
-	close := m.modalButton(runtimeCloseID, m.tr("profiles.close"), components.ButtonSecondary, focusID)
-	var modes components.Segmented
-	if v.diff != nil {
+	close := m.modalButton(document.CloseID, m.tr("profiles.close"), widget.ButtonSecondary, focusID)
+	var modes widget.Segmented
+	if v.Diff != nil {
 		modes = m.runtimeDiffModeTabs()
 	}
 	footer := segmentedWorkspaceFooter(inner, modes, close)
@@ -222,36 +216,36 @@ func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 	if footerY <= 3 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	v.setSize(inner, footerY-3)
+	v.SetSize(inner, footerY-3)
 	surface := m.newModalSurface(w, h)
 	title := m.tr("profiles.runtime_title")
 	if previewTitle := m.profileDialogs.customization.viewerTitle; previewTitle != "" {
 		title = previewTitle
 	}
-	surface.Put(components.DialogPadding, 1, layout.Crop(title, inner))
+	surface.Put(widget.DialogPadding, 1, layout.Crop(title, inner))
 	var hits []layout.Region
-	if v.lines != nil {
+	if v.Lines != nil {
 		status := ""
-		if !v.input.Focused() && len(v.matches) > 0 {
-			hit := v.matches[v.current]
-			status = m.tr("profiles.runtime_match", v.current+1, len(v.matches), hit.line+1, hit.start+1)
-		} else if !v.input.Focused() && v.query != "" {
+		if !v.Input.Focused() && len(v.Matches) > 0 {
+			hit := v.Matches[v.Current]
+			status = m.tr("profiles.runtime_match", v.Current+1, len(v.Matches), hit.Line+1, hit.Start+1)
+		} else if !v.Input.Focused() && v.Query != "" {
 			status = m.tr("profiles.runtime_no_matches")
 		}
 		status = layout.Crop(status, inner-7)
-		fieldWidth := min(inner, components.MaxInputWidth)
+		fieldWidth := min(inner, widget.MaxInputWidth)
 		if status != "" {
 			fieldWidth = min(fieldWidth, inner-2-ansi.StringWidth(status))
-			surface.Put(components.DialogPadding+fieldWidth+2, 2, status)
+			surface.Put(widget.DialogPadding+fieldWidth+2, 2, status)
 		}
-		v.input.Placeholder = m.tr("profiles.runtime_search")
-		field := components.Input(v.input, components.InputOptions{ID: runtimeSearchID, Width: fieldWidth,
-			Surface: modalBackground, Compact: true, Focused: v.input.Focused(), Hovered: m.hover == runtimeSearchID})
-		hits = surface.PutBlock(components.DialogPadding, 2, field)
+		v.Input.Placeholder = m.tr("profiles.runtime_search")
+		field := widget.Input(v.Input, widget.InputOptions{ID: document.SearchID, Width: fieldWidth,
+			Surface: modalBackground, Compact: true, Focused: v.Input.Focused(), Hovered: m.hover == document.SearchID})
+		hits = surface.PutBlock(widget.DialogPadding, 2, field)
 	}
-	for i, line := range strings.Split(v.documentView(), "\n") {
-		surface.Put(components.DialogPadding, 3+i, line)
+	for i, line := range strings.Split(v.View(), "\n") {
+		surface.Put(widget.DialogPadding, 3+i, line)
 	}
-	hits = append(hits, surface.PutBlock(components.DialogPadding, footerY, footer)...)
+	hits = append(hits, surface.PutBlock(widget.DialogPadding, footerY, footer)...)
 	return surface.Render(base), hits
 }

@@ -1,8 +1,9 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -19,10 +20,7 @@ import (
 // TestRulesPTYFixture runs the real TUI against an opt-in, in-memory backend.
 // It does not read managed storage, contact a core or change system services.
 func TestRulesPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_RULES_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Rules PTY report path required")
-	}
+	report := ptyReportPath(t, "RULES")
 	count := 60
 	if value := os.Getenv("LAZYCLASH_RULES_PTY_COUNT"); value != "" {
 		var err error
@@ -33,24 +31,13 @@ func TestRulesPTYFixture(t *testing.T) {
 	}
 	b := newRulesPTYBackend(count)
 	b.queryReport = report + ".queries"
-	language := os.Getenv("LAZYCLASH_RULES_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(map[string]int64{
+	language := ptyLanguage("RULES")
+	testutil.NoError(t, Run(context.Background(), b, b, language))
+	writePTYReport(t, report, map[string]int64{
 		"queries": b.queries.Load(), "service_changes": b.controls.Load(),
 		"modes": b.modes.Load(), "selections": b.selections.Load(),
 		"rules": int64(len(b.entries)),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 type rulesPTYBackend struct {

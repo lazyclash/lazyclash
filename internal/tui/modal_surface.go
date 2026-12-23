@@ -1,19 +1,17 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-const (
-	modalBackground     = theme.ModalBackground
-	inspectorBackground = theme.Panel
-)
+const modalBackground = theme.ModalBackground
 
 func (m *Model) dashboardDimmed() bool {
-	return m.feedbackDialogOpen() || m.providersOpen || (m.page == "connections" && m.connections.confirming)
+	return m.feedbackDialogOpen() || m.providersOpen || (m.page == "connections" && m.connections.Confirming)
 }
 
 // Clipping half of a wide character leaves a plain space. Give it the same
@@ -38,12 +36,12 @@ func (m *Model) modalHeight() int {
 	return m.height
 }
 
-func (m *Model) newModalSurface(width, height int) components.Surface {
+func (m *Model) newModalSurface(width, height int) widget.Surface {
 	width, height = max(0, min(width, m.width)), max(0, min(height, m.modalHeight()))
 	bounds := layout.Region{X: (m.width - width) / 2, Y: (m.height - height) / 2, W: width, H: height}
-	outline := (m.lowColor() || m.effectiveTheme() == preferences.ThemeLight) && (width < m.width || height < m.modalHeight())
+	outline := (m.lowColor() || m.effectiveTheme() == prefs.ThemeLight) && (width < m.width || height < m.modalHeight())
 	m.coverDialog(bounds)
-	return components.NewSurface(bounds, m.width, m.height, modalBackground, outline)
+	return widget.NewSurface(bounds, m.width, m.height, modalBackground, outline)
 }
 
 // coverDialog records the area a dialog occupies in the current frame.
@@ -57,12 +55,6 @@ func (m *Model) coverDialog(bounds layout.Region) {
 	m.dialogBounds = layout.Region{X: x, Y: y, W: max(d.X+d.W, bounds.X+bounds.W) - x, H: max(d.Y+d.H, bounds.Y+bounds.H) - y}
 }
 
-// The inspector floats against undimmed content and needs a visible edge in every palette.
-func (m *Model) newInspectorSurface(bounds layout.Region) components.Surface {
-	m.coverDialog(bounds)
-	return components.NewSurface(bounds, m.width, m.height, inspectorBackground, true)
-}
-
 func (m *Model) resizeDialogMessage() string {
 	if m.keyHints.hidden || m.modalHeight() < m.height {
 		return m.tr("wizard.enlarge")
@@ -74,4 +66,13 @@ func (m *Model) renderModalNotice(message string) (string, []layout.Region) {
 	s := m.newModalSurface(m.width, m.height)
 	s.Put(0, 0, layout.Crop(message, m.width))
 	return s.Render(""), nil
+}
+
+func (m *Model) modalRows() modal.Rows {
+	return modal.Rows{
+		Icons: m.icons(), Hover: m.hover, Plain: m.lowColor(),
+		Inactive:    m.busy || m.quitting || m.network.Access.BindMenu.Open,
+		SwitchStyle: widget.SwitchOptions{Capsule: m.switchGlyphs.capsule(), Plain: m.plainSwitch()},
+		Position:    m.switchMotion.position,
+	}
 }

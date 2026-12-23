@@ -12,34 +12,23 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestLookupIPInfoUsesConfirmedProxyAndCredentials(t *testing.T) {
 	a, svc := installedApp(t)
 	settings := availableSettings(t)
 	plan, err := a.PrepareRuntimeSettings(t.Context(), settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, t.Context(), a, plan)
 	auth, err := a.GetProxyAuth(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	user := ProxyAuthUser{Username: "fixture", Password: "private:password"}
 	plan, err = a.PrepareProxyAuth(t.Context(), auth, []ProxyAuthUser{user})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, t.Context(), a, plan)
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", settings.MixedPort))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var connects atomic.Int32
 	proxy := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		connects.Add(1)

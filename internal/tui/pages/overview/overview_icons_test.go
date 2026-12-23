@@ -9,11 +9,11 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestOverviewIconsPreserveInlineProfileName(t *testing.T) {
@@ -23,7 +23,7 @@ func TestOverviewIconsPreserveInlineProfileName(t *testing.T) {
 	title := o.Locale.T("dashboard.profile.active") + "  " + o.Snapshot.AppliedName
 	// With the sidebar visible these correspond to 116x32 and 120x32.
 	for _, width := range []int{90, 94} {
-		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
 			o.Icons = icons
 			p := o.Page(width)
 			hit := findTarget(t, p.Targets, "card.profiles")
@@ -31,10 +31,10 @@ func TestOverviewIconsPreserveInlineProfileName(t *testing.T) {
 			label := strings.TrimSpace(ansi.Cut(line, p.Cards[1].X, hit.X))
 			link := ansi.Cut(line, hit.X, hit.X+hit.W)
 			want := title
-			if icons == components.NerdIcons && width == 94 {
-				want = string(components.CardProfile) + "  " + title
+			if icons == widget.NerdIcons && width == 94 {
+				want = string(widget.CardProfile) + "  " + title
 			}
-			if label != want || link != " "+icons.Glyph(components.IconLink)+" " {
+			if label != want || link != " "+icons.Glyph(widget.IconLink)+" " {
 				t.Fatalf("width %d, nerd=%v: unexpected subscription heading %q", width, icons, line)
 			}
 		}
@@ -44,11 +44,11 @@ func TestOverviewIconsKeepHeadingActionsInPlace(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := compactOverviewFixture()
 		o.Locale = i18n.New(lang)
-		o.websites = make([]preferences.Website, 7) // Include the overflow action at every width.
+		o.websites = make([]prefs.Website, 7) // Include the overflow action at every width.
 		refresh := overviewControlButton{id: "ip.refresh", enabled: true}
-		headings := func(icons components.Icons, width int) []layout.Block {
+		headings := func(icons widget.Icons, width int) []layout.Block {
 			o.Icons = icons
-			refresh.label = icons.Glyph(components.IconRefresh)
+			refresh.label = icons.Glyph(widget.IconRefresh)
 			return []layout.Block{
 				overviewWebsiteHeading(o, width),
 				overviewIPHeading(o, width, "12:34", refresh),
@@ -56,7 +56,7 @@ func TestOverviewIconsKeepHeadingActionsInPlace(t *testing.T) {
 			}
 		}
 		for width := 12; width <= 64; width++ {
-			basic, nerd := headings(components.BasicIcons, width), headings(components.NerdIcons, width)
+			basic, nerd := headings(widget.BasicIcons, width), headings(widget.NerdIcons, width)
 			for i, b := range basic {
 				n := nerd[i]
 				if len(b.Lines) != len(n.Lines) || !slices.Equal(b.Targets, n.Targets) {
@@ -67,14 +67,14 @@ func TestOverviewIconsKeepHeadingActionsInPlace(t *testing.T) {
 	}
 }
 func TestOverviewIconsOnEmptyCards(t *testing.T) {
-	o := View{Locale: i18n.New(i18n.English), Icons: components.NerdIcons}
+	o := View{Locale: i18n.New(i18n.English), Icons: widget.NerdIcons}
 	for _, tc := range []struct {
 		render func(View, int) cardBlock
-		icon   components.CardIcon
+		icon   widget.CardIcon
 		key    string
 	}{
-		{overviewCoreCard, components.CardCore, "dashboard.overview.service"},
-		{overviewProfileCard, components.CardProfile, "dashboard.profile.title"},
+		{overviewCoreCard, widget.CardCore, "dashboard.overview.service"},
+		{overviewProfileCard, widget.CardProfile, "dashboard.profile.title"},
 	} {
 		lines := tc.render(o, 44).Lines
 		if got := strings.TrimSpace(ansi.Strip(lines[1])); got != string(tc.icon)+"  "+o.Locale.T(tc.key) {
@@ -85,7 +85,7 @@ func TestOverviewIconsOnEmptyCards(t *testing.T) {
 func TestOverviewCardTitlesUseTheSameNerdGap(t *testing.T) {
 	base := View{
 		Locale: i18n.New(i18n.English),
-		Model:  Model{websites: preferences.DefaultWebsites()},
+		Model:  Model{websites: prefs.DefaultWebsites()},
 		Snapshot: app.Snapshot{
 			Installed: true,
 			Service:   service.Status{Active: true, State: "active"},
@@ -94,25 +94,25 @@ func TestOverviewCardTitlesUseTheSameNerdGap(t *testing.T) {
 	cases := []struct {
 		name   string
 		render func(View, int) cardBlock
-		icon   components.CardIcon
+		icon   widget.CardIcon
 		key    string
 	}{
-		{"core", overviewCoreCard, components.CardCore, "dashboard.overview.service"},
-		{"profile", overviewProfileCard, components.CardProfile, "dashboard.profile.title"},
-		{"network", overviewNetworkCard, components.CardNetwork, "dashboard.overview.network"},
-		{"route", overviewModeCard, components.CardRoute, "dashboard.overview.route"},
-		{"website", overviewWebsiteCard, components.CardLatency, "dashboard.website.title"},
-		{"ip", overviewIPCard, components.CardIP, "dashboard.overview.ipInfo"},
-		{"traffic", overviewTrafficCard, components.CardTraffic, "dashboard.traffic.title"},
+		{"core", overviewCoreCard, widget.CardCore, "dashboard.overview.service"},
+		{"profile", overviewProfileCard, widget.CardProfile, "dashboard.profile.title"},
+		{"network", overviewNetworkCard, widget.CardNetwork, "dashboard.overview.network"},
+		{"route", overviewModeCard, widget.CardRoute, "dashboard.overview.route"},
+		{"website", overviewWebsiteCard, widget.CardLatency, "dashboard.website.title"},
+		{"ip", overviewIPCard, widget.CardIP, "dashboard.overview.ipInfo"},
+		{"traffic", overviewTrafficCard, widget.CardTraffic, "dashboard.traffic.title"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
+			for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
 				o := base
 				o.Icons = icons
 				line := ansi.Strip(tc.render(o, 80).Lines[1])
 				title := o.Locale.T(tc.key)
-				if icons == components.NerdIcons {
+				if icons == widget.NerdIcons {
 					want := string(tc.icon) + icons.LeadingGap() + title
 					if !strings.Contains(line, want) {
 						t.Fatalf("Nerd title %q is missing its consistent icon gap in %q", want, line)
@@ -125,10 +125,10 @@ func TestOverviewCardTitlesUseTheSameNerdGap(t *testing.T) {
 	}
 }
 func TestOverviewWebsiteNamesKeepTheirInsetAcrossIconModes(t *testing.T) {
-	site := preferences.DefaultWebsites()[0]
+	site := prefs.DefaultWebsites()[0]
 	base := View{
 		Locale: i18n.New(i18n.English),
-		Model:  Model{websites: []preferences.Website{site, preferences.DefaultWebsites()[1]}},
+		Model:  Model{websites: []prefs.Website{site, prefs.DefaultWebsites()[1]}},
 		Snapshot: app.Snapshot{
 			Installed: true,
 			Service:   service.Status{Active: true, State: "active"},
@@ -136,12 +136,12 @@ func TestOverviewWebsiteNamesKeepTheirInsetAcrossIconModes(t *testing.T) {
 	}
 	for _, width := range []int{8, 12, 16, 20, 24} {
 		var basic layout.Region
-		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
 			o := base
 			o.Icons = icons
 			cell := o.websiteCell(site, width, theme.Panel, 0)
 			name := findTarget(t, cell.Targets, WebsiteDragID(site))
-			if icons == components.BasicIcons {
+			if icons == widget.BasicIcons {
 				basic = name
 				continue
 			}
@@ -151,7 +151,7 @@ func TestOverviewWebsiteNamesKeepTheirInsetAcrossIconModes(t *testing.T) {
 			o.Hover = name.ID
 			hovered := o.websiteCell(site, width, theme.Panel, 0)
 			hit := findTarget(t, hovered.Targets, name.ID)
-			wantGrip := layout.Pad(icons.Slot(components.IconGrip), icons.DragGripWidth())
+			wantGrip := layout.Pad(icons.Slot(widget.IconGrip), icons.DragGripWidth())
 			if got := ansi.Strip(ansi.Cut(hovered.Lines[0], hit.X, hit.X+hit.W)); got != wantGrip+site.Name {
 				t.Fatalf("width %d: Nerd website grip gap changed: got %q want %q", width, got, wantGrip+site.Name)
 			}
@@ -162,7 +162,7 @@ func TestOverviewWebsiteNamesKeepTheirInsetAcrossIconModes(t *testing.T) {
 func TestOverviewNarrowCardsStayWithinCanvas(t *testing.T) {
 	base := View{
 		Locale: i18n.New(i18n.English),
-		Model:  Model{websites: preferences.DefaultWebsites()},
+		Model:  Model{websites: prefs.DefaultWebsites()},
 		Snapshot: app.Snapshot{
 			Installed: true,
 			Service:   service.Status{Active: true, State: "active"},
@@ -175,7 +175,7 @@ func TestOverviewNarrowCardsStayWithinCanvas(t *testing.T) {
 	for width := 8; width <= 64; width++ {
 		for _, render := range cards {
 			basic, nerd := base, base
-			basic.Icons, nerd.Icons = components.BasicIcons, components.NerdIcons
+			basic.Icons, nerd.Icons = widget.BasicIcons, widget.NerdIcons
 			b, n := render(basic, width), render(nerd, width)
 			assertCanvas(t, strings.Join(b.Lines, "\n"), width, len(b.Lines))
 			assertCanvas(t, strings.Join(n.Lines, "\n"), width, len(n.Lines))
@@ -187,24 +187,24 @@ func TestOverviewNarrowCardTitlesUseAvailableIconBudget(t *testing.T) {
 	base := View{Locale: i18n.New(i18n.English)}
 	cases := []struct {
 		name string
-		icon components.CardIcon
+		icon widget.CardIcon
 		key  string
 	}{
-		{"core", components.CardCore, "dashboard.overview.service"},
-		{"profile", components.CardProfile, "dashboard.profile.title"},
-		{"network", components.CardNetwork, "dashboard.overview.network"},
-		{"route", components.CardRoute, "dashboard.overview.route"},
-		{"website", components.CardLatency, "dashboard.website.title"},
-		{"ip", components.CardIP, "dashboard.overview.ipInfo"},
-		{"traffic", components.CardTraffic, "dashboard.traffic.title"},
+		{"core", widget.CardCore, "dashboard.overview.service"},
+		{"profile", widget.CardProfile, "dashboard.profile.title"},
+		{"network", widget.CardNetwork, "dashboard.overview.network"},
+		{"route", widget.CardRoute, "dashboard.overview.route"},
+		{"website", widget.CardLatency, "dashboard.website.title"},
+		{"ip", widget.CardIP, "dashboard.overview.ipInfo"},
+		{"traffic", widget.CardTraffic, "dashboard.traffic.title"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			title := base.Locale.T(tc.key)
 			for width := 8; width <= 64; width++ {
 				available := max(1, overviewInnerWidth(width)-headingLinkSpace)
-				full := string(tc.icon) + components.NerdIcons.LeadingGap() + title
-				got := components.NerdIcons.CardTitle(tc.icon, title, available)
+				full := string(tc.icon) + widget.NerdIcons.LeadingGap() + title
+				got := widget.NerdIcons.CardTitle(tc.icon, title, available)
 				if ansi.StringWidth(full) > available && got != title {
 					t.Fatalf("width %d kept an orphaned icon gap in %q", width, got)
 				}
@@ -215,7 +215,7 @@ func TestOverviewNarrowCardTitlesUseAvailableIconBudget(t *testing.T) {
 
 func TestOverviewMonochromeCardLinkFocus(t *testing.T) {
 	o := compactOverviewFixture()
-	o.Locale, o.Icons, o.Monochrome = i18n.New(i18n.English), components.NerdIcons, true
+	o.Locale, o.Icons, o.Monochrome = i18n.New(i18n.English), widget.NerdIcons, true
 	for _, state := range []struct{ focus, hover, arrow string }{
 		{"", "", "\U000f0142"},
 		{"core.manage", "", "\U000f013e"},

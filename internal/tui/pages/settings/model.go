@@ -5,8 +5,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type Model struct {
@@ -49,12 +49,12 @@ func (m *Model) MoveTab(key, focus string) string {
 func (t Tab) ID() string { return coreSettingsTabs[t] }
 
 type Options struct {
-	Icons                                                                                                       components.Icons
+	Icons                                                                                                       widget.Icons
 	Snapshot                                                                                                    app.Snapshot
 	Locale                                                                                                      i18n.Localizer
 	Tab                                                                                                         Tab
 	Number                                                                                                      *NumberEditor
-	InitialSnapshot                                                                                             components.EmptyStateOptions
+	InitialSnapshot                                                                                             widget.EmptyStateOptions
 	BodyHeight                                                                                                  int
 	Focus, Hover, OpenSelect, PendingOperation, CoreAction                                                      string
 	LanguagePreference, Theme, EffectiveTheme, StartPage, EditorCommand, EffectiveEditorCommand, DownloadMethod string
@@ -70,27 +70,27 @@ type action struct {
 
 type Card struct {
 	layout.Block
-	rows    []layout.RowArea
+	rows    []widget.RowArea
 	id      string
 	gaps    []cardGap
 	heights [spacingLevels]int // includes the tallest inactive tab at each level
 	padding int                // extra lines reserved for inactive tabs
 }
 
-func (o Options) button(id string, primary bool, surface string) components.ButtonOptions {
-	kind := components.ButtonSecondary
+func (o Options) button(id string, primary bool, surface string) widget.ButtonOptions {
+	kind := widget.ButtonSecondary
 	if primary {
-		kind = components.ButtonPrimary
+		kind = widget.ButtonPrimary
 	}
-	return components.ButtonOptions{Kind: kind, Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
+	return widget.ButtonOptions{Kind: kind, Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
 }
 
-func (o Options) switchOptions(id, surface string) components.SwitchOptions {
+func (o Options) switchOptions(id, surface string) widget.SwitchOptions {
 	var position *float64
 	if o.SwitchPosition != nil {
 		position = o.SwitchPosition(id)
 	}
-	return components.SwitchOptions{
+	return widget.SwitchOptions{
 		Position: position,
 		Surface:  surface, Focused: o.Focus == id, Hovered: o.Hover == id,
 		Capsule: o.CapsuleSwitches, Plain: o.PlainSwitches, Dim: o.Dim,

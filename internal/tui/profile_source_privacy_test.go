@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileNamePrivacyAcrossViews(t *testing.T) {
@@ -28,7 +28,7 @@ func TestProfileNamePrivacyAcrossViews(t *testing.T) {
 		}
 	}
 	check("card", m.screen)
-	start := findTarget(t, m, profilepage.DragPrefix+"0")
+	start := findTarget(t, m, profiles.DragPrefix+"0")
 	m, _ = update(m, tea.MouseClickMsg{X: start.X, Y: start.Y, Button: tea.MouseLeft})
 	to := findTarget(t, m, "profile.1")
 	m, _ = update(m, tea.MouseMotionMsg{X: to.X + to.W/2, Y: to.Y + to.H/2, Button: tea.MouseLeft})
@@ -73,7 +73,7 @@ func TestProfileImportUsesSafeNameWithoutChangingReceipt(t *testing.T) {
 	}
 	m, cmd := update(m, result)
 	m = finishProfileJob(t, m, cmd)
-	if len(m.notification.items) != 1 || m.notification.items[0].Message != m.tr("profiles.imported", saved.ID) {
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Message != m.tr("profiles.imported", saved.ID) {
 		t.Fatal("final import notice did not use the stable ID")
 	}
 }
@@ -99,7 +99,7 @@ func TestProfileSettingsRevealAddressOnlyWhileEditing(t *testing.T) {
 	for range 2 {
 		m, _ = update(m, special(tea.KeyTab))
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "unexpected"})
+	m, _ = update(m, paste("unexpected"))
 	checkHidden()
 	if m.focus != source || m.View().Cursor != nil || m.profileSettingsDirty() ||
 		!strings.Contains(ansi.Strip(m.View().Content), m.tr("profile_settings.edit_address")) {
@@ -110,10 +110,9 @@ func TestProfileSettingsRevealAddressOnlyWhileEditing(t *testing.T) {
 		t.Fatal("Enter did not open the full original address for editing")
 	}
 	m.profileDialogs.fields.source.SetValue("private?token=secret")
-	m, _ = update(m, special(tea.KeyTab))
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, special(tea.KeyTab), shiftTab())
 	checkHidden()
-	if m.focus != source || m.paths.active {
+	if m.focus != source || m.paths.Active {
 		t.Fatal("a partial hidden address started path completion")
 	}
 	m, _ = update(m, special(tea.KeySpace))
@@ -122,10 +121,9 @@ func TestProfileSettingsRevealAddressOnlyWhileEditing(t *testing.T) {
 	}
 	m.profileDialogs.fields.source.SetValue(initial.Address)
 	m.profileDialogs.fields.source.CursorEnd()
-	m, _ = update(m, tea.PasteMsg{Content: "-new"})
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, paste("-new"), special(tea.KeyTab))
 	checkHidden()
-	m, _ = click(m, findTarget(t, m, source))
+	m, _ = clickTarget(t, m, source)
 	if !strings.Contains(ansi.Strip(m.View().Content), "secret-new") {
 		t.Fatal("clicking the address did not restore the draft")
 	}
@@ -152,8 +150,8 @@ func TestProfileSettingsRenameRetainsPrivateAddress(t *testing.T) {
 		hasAction(m.targets, "profile-create.source") || m.profileSettingsDirty() {
 		t.Fatal("the read-only address was exposed, actionable, or changed on load")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "-renamed"})
-	m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+	m, _ = update(m, paste("-renamed"))
+	m, cmd := clickTarget(t, m, "profile-create.save")
 	finishProfileJob(t, m, cmd)
 	if saved.Name != initial.Name+"-renamed" || saved.Address != initial.Address {
 		t.Fatal("renaming should retain the entire private address even without a core")
@@ -170,25 +168,24 @@ func TestProfileSettingsProtectChangedSourceUntilCleared(t *testing.T) {
 	}
 	m := openSettingsForTest(t, profileInteractionsModel(b, 120, 32), initial.ID)
 	const source = "profile-create.source"
-	m, _ = click(m, findTarget(t, m, source+".clear"))
-	m, _ = update(m, tea.PasteMsg{Content: "https://example.org/private?token=secret"})
-	m, _ = update(m, special(tea.KeyHome))
+	m, _ = clickTarget(t, m, source+".clear")
+	m, _ = update(m, paste("https://example.org/private?token=secret"), special(tea.KeyHome))
 	for range len("https://") {
 		m, _ = update(m, special(tea.KeyDelete))
-		if m.paths.active {
+		if m.paths.Active {
 			t.Fatal("a partial address was used for path completion")
 		}
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	m, _ = click(m, findTarget(t, m, "profile-create.save"))
+	m, _ = clickTarget(t, m, "profile-create.save")
 	if m.busy || m.failure != m.tr("profile_settings.partial_address") ||
 		strings.Contains(ansi.Strip(m.View().Content), "secret") {
 		t.Fatal("a partial address was saved as a path or became visible after leaving its field")
 	}
-	m, _ = click(m, findTarget(t, m, source))
-	m, _ = click(m, findTarget(t, m, source+".clear"))
-	m, _ = update(m, tea.PasteMsg{Content: "/tmp/other.yaml"})
-	if !m.paths.active || m.privateProfileSource() {
+	m, _ = clickTarget(t, m, source)
+	m, _ = clickTarget(t, m, source+".clear")
+	m, _ = update(m, paste("/tmp/other.yaml"))
+	if !m.paths.Active || m.privateProfileSource() {
 		t.Fatal("clearing the URL did not restore local path completion")
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
@@ -221,15 +218,12 @@ func TestProfileSettingsRequireVisibleRevealAndFreshEnter(t *testing.T) {
 	if m.form != "profile-settings" || m.View().Cursor == nil || !strings.Contains(ansi.Strip(m.View().Content), "secret") {
 		t.Fatal("holding Enter should open the editor without submitting it")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "-edited"})
-	m, _ = update(m, special(tea.KeyPgUp))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("-edited"), special(tea.KeyPgUp), special(tea.KeyEnter))
 	if m.busy || m.form != "profile-settings" || !hasAction(m.targets, m.focus) || m.View().Cursor != nil {
 		t.Fatal("an offscreen edited address was submitted or revealed")
 	}
 	for _, field := range []int{profileCreateUserAgent, profileCreateProxyUpdates} {
-		m, _ = update(m, special(tea.KeyTab))
-		m, _ = update(m, special(tea.KeyPgUp))
+		m, _ = update(m, special(tea.KeyTab), special(tea.KeyPgUp))
 		id := profileCreateFieldID(field)
 		if m.focus != id || hasAction(m.targets, id) {
 			t.Fatalf("expected %s to be selected and offscreen", id)

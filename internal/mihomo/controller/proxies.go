@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // Proxy contains display metadata and observed references returned by the core.
@@ -90,7 +90,7 @@ func (c Client) Proxies(ctx context.Context) (map[string]Proxy, error) {
 		Proxies map[string]Proxy `json:"proxies"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil || result.Proxies == nil {
-		return nil, diagnostic.New("diagnostic.api.proxyResponse", "invalid Mihomo proxy response")
+		return nil, diag.New("diagnostic.api.proxyResponse", "invalid Mihomo proxy response")
 	}
 	for name, proxy := range result.Proxies {
 		// References use the map key; never trust a conflicting embedded name.
@@ -126,14 +126,14 @@ type ProxyDelay struct {
 
 func (c Client) TestProxyDelay(ctx context.Context, node, targetURL string, timeout time.Duration) (ProxyDelay, error) {
 	if node == "" {
-		return ProxyDelay{URL: targetURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+		return ProxyDelay{URL: targetURL}, diag.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
 	return c.testProxyDelay(ctx, proxyControllerPath("", node)+"/delay", targetURL, timeout)
 }
 
 func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node, targetURL string, timeout time.Duration) (ProxyDelay, error) {
 	if strings.TrimSpace(provider) == "" || node == "" {
-		return ProxyDelay{URL: targetURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+		return ProxyDelay{URL: targetURL}, diag.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
 	return c.testProxyDelay(ctx, proxyControllerPath(provider, node)+"/healthcheck", targetURL, timeout)
 }
@@ -141,7 +141,7 @@ func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node, targ
 // ProxyObject reads the live metadata of an adapter by name.
 func (c Client) ProxyObject(ctx context.Context, provider, node string) (Proxy, error) {
 	if node == "" || (provider != "" && strings.TrimSpace(provider) == "") {
-		return Proxy{}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+		return Proxy{}, diag.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
 	c.delayRequest = true
 	path := proxyControllerPath(provider, node)
@@ -156,7 +156,7 @@ func (c Client) ProxyObject(ctx context.Context, provider, node string) (Proxy, 
 	}
 	var proxy *Proxy
 	if err := json.Unmarshal(raw, &proxy); err != nil || proxy == nil || (proxy.Name != "" && proxy.Name != node) {
-		return Proxy{}, diagnostic.New("diagnostic.api.proxyResponse", "invalid Mihomo proxy response")
+		return Proxy{}, diag.New("diagnostic.api.proxyResponse", "invalid Mihomo proxy response")
 	}
 	proxy.Name = node
 	return *proxy, nil
@@ -184,7 +184,7 @@ func escapeProxyControllerName(name string) string {
 // ProxyDelayControllerUnavailable reports failures to reach or verify the
 // controller serving a delay operation.
 func ProxyDelayControllerUnavailable(err error) bool {
-	var problem *diagnostic.Error
+	var problem *diag.Error
 	if !errors.As(err, &problem) {
 		return false
 	}
@@ -231,7 +231,7 @@ func (c Client) testProxyDelay(ctx context.Context, path, targetURL string, time
 		Delay int `json:"delay"`
 	}
 	if json.Unmarshal(raw, &response) != nil || response.Delay <= 0 || response.Delay > 65535 {
-		return result, diagnostic.New("diagnostic.api.delayResponse", "invalid Mihomo proxy delay response")
+		return result, diag.New("diagnostic.api.delayResponse", "invalid Mihomo proxy delay response")
 	}
 	result.State, result.Delay = "success", response.Delay
 	return result, nil

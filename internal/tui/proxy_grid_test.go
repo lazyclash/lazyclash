@@ -221,10 +221,10 @@ func TestProxyNetworkDialogClearsCardEdgesWithoutReflow(t *testing.T) {
 		t.Fatal("rich grid fixture lost its visible card edges")
 	}
 
-	m.openNetwork()
+	m.openDownloads()
 	m.layout()
 	card := m.proxyFrame().Node(0, 0, grid.CardWidth)
-	if !m.wizard.networkOpen || strings.ContainsAny(m.screen, "▄▀▗▝") {
+	if !m.downloads.Open || strings.ContainsAny(m.screen, "▄▀▗▝") {
 		t.Fatal("opening network settings left block glyphs in the backdrop")
 	}
 	if m.total != total || len(card.Lines) != len(before.Lines) || m.proxyFrame().Grid(width) != grid {
@@ -236,16 +236,14 @@ func TestProxyNetworkDialogClearsCardEdgesWithoutReflow(t *testing.T) {
 		}
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.wizard.networkOpen || !strings.Contains(m.screen, "▄") || !strings.Contains(m.screen, "▗") || m.total != total {
+	if m.downloads.Open || !strings.Contains(m.screen, "▄") || !strings.Contains(m.screen, "▗") || m.total != total {
 		t.Fatal("closing network settings did not restore the card edges in place")
 	}
 }
 
 func TestProxyGridResizeKeepsNodeIdentityAndRevealsItsNewRow(t *testing.T) {
 	m := proxyHoverModel(t, 48)
-	m.focus = "node.0.37"
-	m.revealContentFocus()
-	m.layout()
+	focusControl(&m, "node.0.37")
 	selected := m.snapshot.Groups[0].Now
 	for _, size := range [][2]int{{200, 40}, {160, 40}, {96, 40}, {80, 24}, {60, 20}, {40, 16}, {100, 40}, {120, 18}, {200, 40}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
@@ -255,29 +253,23 @@ func TestProxyGridResizeKeepsNodeIdentityAndRevealsItsNewRow(t *testing.T) {
 			}
 			g := dashboardGeometry(m.dashboardOptions())
 			hit := findTarget(t, m, m.focus)
-			cardHeight := len(m.proxyFrame().Node(0, 37, m.proxyFrame().Grid(g.width).CardWidth).Lines)
-			if hit.H != cardHeight || hit.Y < g.y || hit.Y+hit.H > g.y+g.height || m.scroll < 0 || m.scroll > max(0, m.total-g.height) {
+			cardHeight := len(m.proxyFrame().Node(0, 37, m.proxyFrame().Grid(g.Width).CardWidth).Lines)
+			if hit.H != cardHeight || hit.Y < g.Y || hit.Y+hit.H > g.Y+g.Height || m.scroll < 0 || m.scroll > max(0, m.total-g.Height) {
 				t.Fatalf("resize failed to reveal the new card row: hit=%+v scroll=%d", hit, m.scroll)
 			}
 			assertCanvas(t, m.View().Content, size[0], size[1])
-			columns := m.proxyFrame().Grid(g.width).Columns
+			columns := m.proxyFrame().Grid(g.Width).Columns
 			m, _ = update(m, special(tea.KeyDown))
 			if want := fmt.Sprintf("node.0.%d", 37+columns); m.focus != want {
 				t.Fatalf("Down after resize used the previous column count: got %s want %s", m.focus, want)
 			}
 			m, _ = update(m, special(tea.KeyUp))
-			if m.focus != "node.0.37" {
-				t.Fatal("Up after resize did not return to the same node")
-			}
+			assertFocus(t, m, "node.0.37")
 			if columns > 1 {
 				m, _ = update(m, special(tea.KeyLeft))
-				if m.focus != "node.0.36" {
-					t.Fatal("Left after resize did not reach the adjacent card")
-				}
+				assertFocus(t, m, "node.0.36")
 				m, _ = update(m, special(tea.KeyRight))
-				if m.focus != "node.0.37" {
-					t.Fatal("Right after resize did not return to the same node")
-				}
+				assertFocus(t, m, "node.0.37")
 			}
 		})
 	}

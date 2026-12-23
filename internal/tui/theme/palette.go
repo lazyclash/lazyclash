@@ -151,18 +151,13 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	return swatches
 }()
 
-// The logo's generated colors are looked up after semantic colors, so an
-// intermediate animation frame cannot override an interface token.
+// Look up the wordmark gradient after semantic colors.
 var mistWordmark = func() map[color.RGBA]terminalSwatch {
 	colors := make(map[color.RGBA]terminalSwatch)
-	base := lipgloss.Blend1D(logoColumns, lipgloss.Color(MistBlue), lipgloss.Color("#566583"))
-	peak := lipgloss.Blend1D(logoColumns, lipgloss.Color("#204d76"), lipgloss.Color("#413e70"))
-	for frame := 0; frame < WordmarkIntroFrames; frame++ {
-		for column := 0; column < logoColumns; column++ {
-			dark := lipgloss.Color(WordmarkColor(column, frame))
-			light := lipgloss.Color(blendedLogoColor(base[column], peak[column], frame))
-			colors[rgba(dark)] = terminalSwatch{light, ansi.Convert256(light), 4}
-		}
+	base := lipgloss.Blend1D(len(Wordmark), lipgloss.Color(MistBlue), lipgloss.Color("#566583"))
+	for column, light := range base {
+		dark := lipgloss.Color(WordmarkColor(column))
+		colors[rgba(dark)] = terminalSwatch{light, ansi.Convert256(light), 4}
 	}
 	return colors
 }()

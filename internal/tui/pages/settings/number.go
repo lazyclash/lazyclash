@@ -8,9 +8,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type NumberEditor struct {
@@ -29,7 +29,7 @@ func NumberSetting(id string, s mihomo.GeneralSettings) (key, value string, enab
 
 func (e *NumberEditor) row(label string, width int, surface string, dim bool) layout.Block {
 	fieldWidth := min(15, width)
-	field := components.Input(e.Input, components.InputOptions{ID: e.ID, Width: fieldWidth, Surface: surface, Compact: true, Focused: true, Invalid: e.Invalid})
+	field := widget.Input(e.Input, widget.InputOptions{ID: e.ID, Width: fieldWidth, Surface: surface, Compact: true, Focused: true, Invalid: e.Invalid})
 	var b layout.Block
 	lines := strings.Split(layout.Wrap(label, width), "\n")
 	for _, line := range lines {
@@ -76,7 +76,7 @@ func (e *NumberEditor) Update(msg tea.Msg, current mihomo.GeneralSettings, insta
 			*e = NumberEditor{}
 			return NumberChange{}, nil
 		}
-		if step, submit := components.InputExit(key); submit {
+		if step, submit := widget.InputExit(key); submit {
 			if key.IsRepeat {
 				return NumberChange{}, nil
 			}

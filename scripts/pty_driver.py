@@ -376,9 +376,14 @@ class Terminal:
                         interval=0.1, require_complete=False, read_first=False)
 
     def resize(self, columns, rows):
+        changed = (columns, rows) != (self.screen.columns, self.screen.rows)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         self.screen.resize(columns, rows)
         os.kill(self.pid, signal.SIGWINCH)
+        if changed:
+            # A quiet PTY before the first SIGWINCH redraw is not a settled
+            # frame. Give the program a chance to replace the clipped old view.
+            self.read(0.5)
 
     def key(self, data):
         self.send(data)
@@ -438,13 +443,14 @@ class Terminal:
             raise AssertionError("Current PTY screen has no clickable text: " + label)
         self.click(*point)
 
-    def replace_default_acceleration_url(self, address):
-        default = "https://gh-proxy.org/"
-        self.wait(default)
-        self.key(b"\t")  # Move from the selected method to its address.
-        self.key(b"\x05x")  # Appending confirms the URL is an editable value.
-        self.wait(default + "x")
-        self.key(b"\x15" + address.encode("ascii"))
+    def click_settings_gear(self, label):
+        self.wait_until(lambda: self.screen.setting_control(label, "⚙"),
+                        "Missing settings gear beside " + label)
+        self.click(*self.screen.setting_control(label, "⚙"))
+
+    def enter_acceleration_url(self, address):
+        self.key(b"\t")  # Move from the selected method to its empty address.
+        self.key(address.encode("ascii"))
         self.wait(address)
 
     def local_ready(self, source):

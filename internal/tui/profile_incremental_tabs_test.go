@@ -7,19 +7,20 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 
+	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func otherIncrementalModeTab(t *testing.T, m Model) layout.Region {
 	t.Helper()
-	if m.profileDialogs.customization.incremental.mode == incrementalYAMLMode {
-		return findTarget(t, m, incrementalFormTab)
+	if m.profileDialogs.customization.Editor.Mode == overrides.YAMLMode {
+		return findTarget(t, m, overrides.FormTabID)
 	}
-	return findTarget(t, m, incrementalYAMLTab)
+	return findTarget(t, m, overrides.YAMLTabID)
 }
 
 func TestIncrementalTabsKeepSelectionAndFocusSeparate(t *testing.T) {
@@ -27,17 +28,17 @@ func TestIncrementalTabsKeepSelectionAndFocusSeparate(t *testing.T) {
 		lang, page, form, preference, selected string
 		width, height                          int
 	}{
-		{i18n.Chinese, "rules", "表单", preferences.ThemeDark, theme.ButtonSelectedBackground, 128, 36},
-		{i18n.English, "groups", "Form", preferences.ThemeLight, theme.MistSelection, 80, 24},
-		{i18n.Chinese, "proxies", "表单", preferences.ThemeDark, theme.ButtonSelectedBackground, 28, 20},
+		{i18n.Chinese, "rules", "表单", prefs.ThemeDark, theme.ButtonSelectedBackground, 128, 36},
+		{i18n.English, "groups", "Form", prefs.ThemeLight, theme.MistSelection, 80, 24},
+		{i18n.Chinese, "proxies", "表单", prefs.ThemeDark, theme.ButtonSelectedBackground, 28, 20},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			m, b := customizationFixtureModel(t)
 			m.locale = i18n.New(tc.lang)
 			m.theme, m.colorProfile, m.noColor = tc.preference, colorprofile.TrueColor, false
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(b.snapshot.Applied, "", tc.page))
-			form, yaml := findTarget(t, m, incrementalFormTab), findTarget(t, m, incrementalYAMLTab)
+			m.loadIncremental(t, b.snapshot.Applied, tc.page)
+			form, yaml := findTarget(t, m, overrides.FormTabID), findTarget(t, m, overrides.YAMLTabID)
 			if form.Y != yaml.Y || form.X+form.W != yaml.X || form.W != yaml.W {
 				t.Fatalf("mode tabs should be side by side and equally wide: %+v %+v", form, yaml)
 			}
@@ -53,15 +54,15 @@ func TestIncrementalTabsKeepSelectionAndFocusSeparate(t *testing.T) {
 				expectThemeColor(t, "selected tab", themeViewCells(m).CellAt(hit.X+hit.W/2, hit.Y).Style.Bg, tc.selected)
 			}
 			selected(form)
-			m.focusIncremental(incrementalFormTab)
+			m.focusIncremental(overrides.FormTabID)
 			m, _ = update(m, special(tea.KeyRight))
-			if c := m.profileDialogs.customization; c.Page.Focus != incrementalYAMLTab || c.incremental.mode != incrementalFormMode {
+			if c := m.profileDialogs.customization; c.Page.Focus != overrides.YAMLTabID || c.Editor.Mode != overrides.FormMode {
 				t.Fatal("arrow should move focus without switching mode")
 			}
 			selected(form)
 			m, _ = update(m, special(tea.KeyEnter))
 			selected(yaml)
-			if findTarget(t, m, incrementalFormTab) != form || findTarget(t, m, incrementalYAMLTab) != yaml {
+			if findTarget(t, m, overrides.FormTabID) != form || findTarget(t, m, overrides.YAMLTabID) != yaml {
 				t.Fatal("switching mode moved the tabs")
 			}
 
@@ -69,11 +70,11 @@ func TestIncrementalTabsKeepSelectionAndFocusSeparate(t *testing.T) {
 			const invalid = "prepend: ["
 			m, _ = update(m, tea.PasteMsg{Content: invalid})
 			m, cmd := click(m, yaml)
-			if c := m.profileDialogs.customization; cmd != nil || c.incremental.yaml.Value() != invalid || !c.hasUnstagedYAML() {
+			if c := m.profileDialogs.customization; cmd != nil || c.Editor.YAML.Value() != invalid || !c.HasUnstagedYAML() {
 				t.Fatal("reselecting YAML lost or applied the unsaved text")
 			}
 			m, cmd = click(m, form)
-			if c := m.profileDialogs.customization; cmd != nil || c.incremental.yaml.Value() != invalid || c.incremental.mode != incrementalYAMLMode || m.failure == "" {
+			if c := m.profileDialogs.customization; cmd != nil || c.Editor.YAML.Value() != invalid || c.Editor.Mode != overrides.YAMLMode || m.failure == "" {
 				t.Fatal("invalid YAML should stay selected, keep its text and show the validation error")
 			}
 			m.noColor, m.colorProfile = true, colorprofile.ASCII

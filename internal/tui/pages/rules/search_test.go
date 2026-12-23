@@ -39,3 +39,35 @@ func TestRuleSearchMatchesOriginalNumbersAndSeparateFields(t *testing.T) {
 		}
 	}
 }
+
+func TestRuleFieldBoundariesAndOriginalIndex(t *testing.T) {
+	m := New(i18n.New(i18n.English))
+	m.Received, m.Snapshot.State = true, "ready"
+	m.Snapshot.Rules = []controller.Rule{
+		{Index: 8, Type: "DomainSuffix", Payload: "Alpha.example", Proxy: "PROXY", Size: -1},
+		{Index: 2, Type: "Domain", Payload: "alpha.example", Proxy: "DIRECT", Size: -1},
+	}
+	for _, test := range []struct {
+		name, query   string
+		word, regular bool
+		want          []int
+	}{
+		{name: "proxy field", query: "^direct$", regular: true, want: []int{2}},
+		{name: "one based order", query: "#9", word: true, want: []int{8}},
+		{name: "API index", query: "index:8", word: true, want: []int{8}},
+		{name: "independent fields", query: "Alpha.example DomainSuffix", want: nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m.Search.SetValue(test.query)
+			m.WholeWord, m.Regex = test.word, test.regular
+			list := m.List(false)
+			var got []int
+			for _, row := range list.Rows {
+				got = append(got, row.Index)
+			}
+			if list.MatchErr != nil || !slices.Equal(got, test.want) {
+				t.Fatalf("filter %q: got %v err=%v; want %v", test.query, got, list.MatchErr, test.want)
+			}
+		})
+	}
+}

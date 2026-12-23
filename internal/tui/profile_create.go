@@ -9,8 +9,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -82,17 +83,17 @@ func (m *Model) openProfileFields(form string, initialField int) {
 	m.failure = ""
 	m.profileDialogs.fields = newProfileCreateState()
 	m.profileDialogs.fields.source.Placeholder = m.tr("profiles.create_source_placeholder")
-	components.StyleInput(&m.profileDialogs.fields.name, theme.InputBackground, false)
-	components.StyleInput(&m.profileDialogs.fields.description, theme.InputBackground, false)
-	components.StyleInput(&m.profileDialogs.fields.source, theme.InputBackground, false)
-	components.StyleInput(&m.profileDialogs.fields.userAgent, theme.InputBackground, false)
+	widget.StyleInput(&m.profileDialogs.fields.name, theme.InputBackground, false)
+	widget.StyleInput(&m.profileDialogs.fields.description, theme.InputBackground, false)
+	widget.StyleInput(&m.profileDialogs.fields.source, theme.InputBackground, false)
+	widget.StyleInput(&m.profileDialogs.fields.userAgent, theme.InputBackground, false)
 	m.profileCreateSetField(initialField)
 }
 
-func (m *Model) profileCreateNotice() *Notification {
+func (m *Model) profileCreateNotice() *notice.Item {
 	if id := m.profileDialogs.fields.resultOperation; id != 0 {
-		if i := m.notification.itemIndex(id, ""); i >= 0 {
-			return &m.notification.items[i]
+		if i := m.notification.Index(id, ""); i >= 0 {
+			return &m.notification.Items[i]
 		}
 	}
 	return nil
@@ -108,7 +109,7 @@ func (m *Model) closeProfileCreate() {
 	m.form = ""
 	m.failure = ""
 	m.profileDialogs.fields = profileCreateState{}
-	m.paths.reset()
+	m.paths.Reset()
 	m.focus = "profiles.create"
 	if settings {
 		m.focusProfileByID(id)
@@ -192,7 +193,7 @@ func (m *Model) moveProfileField(delta int) {
 	if i < 0 {
 		i = slices.IndexFunc(controls, func(c control) bool { return c.id == profileCreateFieldID(m.profileDialogs.fields.field) })
 	}
-	next := controls[components.NextFocusIndex(i, len(controls), delta < 0)]
+	next := controls[widget.NextFocusIndex(i, len(controls), delta < 0)]
 	m.profileCreateSetField(next.field)
 	if next.field == profileCreateSource && m.privateProfileSource() {
 		// Keep the field selected, but only activate the editor on explicit intent.
@@ -217,7 +218,7 @@ func (m *Model) profileCreateSetField(field int) {
 	if input := m.profileCreateActive(); input != nil {
 		input.Focus()
 	}
-	m.paths.reset()
+	m.paths.Reset()
 	m.focus = profileCreateFieldID(field)
 	if field == profileCreateSource {
 		m.profileDialogs.fields.source.CursorEnd()
@@ -310,10 +311,10 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, nil
 	case "tab", "shift+tab":
 		if k.String() == "tab" && m.profileDialogs.fields.field == profileCreateSource {
-			if value, ok := m.paths.selectedPath(); ok && value != strings.TrimSpace(m.profileDialogs.fields.source.Value()) {
+			if value, ok := m.paths.SelectedPath(); ok && value != strings.TrimSpace(m.profileDialogs.fields.source.Value()) {
 				m.profileDialogs.fields.source.SetValue(value)
 				m.profileDialogs.fields.source.CursorEnd()
-				m.paths.reset()
+				m.paths.Reset()
 				return true, nil
 			}
 		}
@@ -324,12 +325,12 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		m.moveProfileField(delta)
 		return true, textinput.Blink
 	case "up", "down":
-		if m.profileDialogs.fields.field == profileCreateSource && m.paths.active {
+		if m.profileDialogs.fields.field == profileCreateSource && m.paths.Active {
 			delta := 1
 			if k.String() == "up" {
 				delta = -1
 			}
-			m.paths.move(delta)
+			m.paths.Move(delta)
 			return true, nil
 		}
 		delta := 1
@@ -373,12 +374,12 @@ func (m *Model) updateProfileInput(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg, tea.PasteMsg:
 		m.profileDialogs.fields.manualScroll = false
 	}
-	changed, cmd := updateProfileText(input, msg)
+	changed, cmd := widget.UpdateText(input, msg)
 	if changed {
 		fields := &m.profileDialogs.fields
 		m.failure, fields.invalid = "", ""
 		if fields.field == profileCreateSource {
-			m.paths.reset()
+			m.paths.Reset()
 			// Removing a URL's scheme must not turn credentials into a path.
 			if m.form == "profile-settings" {
 				fields.privateDraft = input.Value() != "" && (fields.privateDraft || fields.remoteSource())
@@ -386,21 +387,6 @@ func (m *Model) updateProfileInput(msg tea.Msg) tea.Cmd {
 		}
 	}
 	return cmd
-}
-
-func updateProfileText(input *textinput.Model, msg tea.Msg) (bool, tea.Cmd) {
-	before := input.Value()
-	// Bubbles can edit the rune slice in place. Detach it from the previous
-	// frame before changing text, without rebuilding the editor or its cursor.
-	switch msg.(type) {
-	case tea.KeyPressMsg, tea.PasteMsg:
-		if input.Focused() && before != "" {
-			input.SetValue(before)
-		}
-	}
-	next, cmd := input.Update(msg)
-	*input = next
-	return before != input.Value(), cmd
 }
 
 func (m *Model) profileFieldError(id string) bool {
@@ -433,7 +419,7 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 		m.failure = m.tr("profiles.install_required")
 		return nil
 	}
-	source, err := normalizeProfileSource(m.profileDialogs.fields.source.Value())
+	source, err := profile.NormalizeSource(m.profileDialogs.fields.source.Value())
 	if err != nil {
 		m.profileSourceError(m.localizeError(err))
 		return nil

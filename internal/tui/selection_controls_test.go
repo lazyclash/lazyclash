@@ -10,9 +10,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestOverviewModeSegmentsStayCenteredWhenWrapped(t *testing.T) {
@@ -137,7 +137,7 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 					}
 				}
 				if tc.name == "running" {
-					body, _ := m.proxyFrame().Body(120)
+					body, _ := bodyText(m.proxyBlock(120))
 					for _, want := range []string{m.tr("dashboard.control.savedMode", m.tr("dashboard.mode.rule")), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.global"))} {
 						if !strings.Contains(ansi.Strip(body), want) {
 							t.Fatalf("mode mismatch omitted %q", want)
@@ -199,12 +199,12 @@ func TestConnectionSegmentsPreserveFieldAndSortSpace(t *testing.T) {
 		m.locale = i18n.New(lang)
 		for width := 20; width <= 140; width++ {
 			m.switchGlyphs = switchGlyphs{}
-			square, _ := m.connectionSearchBar(width)
+			square, _ := m.connectionView().SearchBar(width)
 			m.switchGlyphs = switchGlyphs{left: true, right: true}
-			after, _ := m.connectionSearchBar(width)
+			after, _ := m.connectionView().SearchBar(width)
 			before := after
-			control := m.connectionViewControl()
-			control.Size = components.SegmentedCompact
+			control := m.connectionView().Tabs()
+			control.Size = widget.SegmentedCompact
 			before.Scope = control.Layout(width)
 			beforeWidth, beforeOffset := before.SearchGeometry(width)
 			field, offset := after.SearchGeometry(width)
@@ -214,7 +214,7 @@ func TestConnectionSegmentsPreserveFieldAndSortSpace(t *testing.T) {
 			if field != beforeWidth || (offset == 0) != (beforeOffset == 0) || before.Rows(width) != after.Rows(width) {
 				t.Fatalf("padding displaced the field or sorting action at %s/%d", lang, width)
 			}
-			if width == 140 && components.SearchControlWidth(after.Scope) != components.SearchControlWidth(before.Scope)+4 {
+			if width == 140 && widget.SearchControlWidth(after.Scope) != widget.SearchControlWidth(before.Scope)+4 {
 				t.Fatal("the two segments should use spare space on wide screens")
 			}
 		}
@@ -239,17 +239,17 @@ func TestProxyAndConnectionSegmentsBrowseBeforeApplying(t *testing.T) {
 
 	m, _ = archiveFixture(t, &fakeBackend{})
 	m.focus = "conn.active"
-	m.connections.search.SetValue("example")
+	m.connections.Search.SetValue("example")
 	m, _ = update(m, special(tea.KeyLeft))
-	if m.focus != "conn.closed" || m.connections.closedView {
+	if m.focus != "conn.closed" || m.connections.ClosedView {
 		t.Fatal("browsing connection segments changed the view before activation")
 	}
 	m, _ = update(m, special(tea.KeySpace))
-	if !m.connections.closedView {
+	if !m.connections.ClosedView {
 		t.Fatal("Space did not open the focused connection view")
 	}
 	m, _ = update(m, key("v"))
-	if m.connections.closedView || m.focus != "conn.active" || m.connections.search.Value() != "example" {
+	if m.connections.ClosedView || m.focus != "conn.active" || m.connections.Search.Value() != "example" {
 		t.Fatal("v did not return to the filtered active view")
 	}
 }
@@ -298,8 +298,7 @@ func TestNarrowRulesFiltersKeepEveryLabelAndStableHitRegions(t *testing.T) {
 									t.Fatalf("visible filter %s lost label %q: %q", filter.id, filter.label, painted)
 								}
 							}
-							assertCanvas(t, m.screen, width, 32)
-							assertRegions(t, m.targets, width, 32)
+							assertScreen(t, m, width, 32)
 						}
 					}
 				})

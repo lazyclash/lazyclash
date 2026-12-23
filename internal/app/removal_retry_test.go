@@ -2,12 +2,15 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // Keep the manager's idea of LoadState separate from the unit on disk.
@@ -17,18 +20,12 @@ func removalSystemd(t *testing.T) (*App, string, string) {
 	// A Systemd adapter uses the production Unix socket path length check.
 	a, _ := testApp(t)
 	home, err := os.MkdirTemp("/tmp", "lc-retry-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	a.Home, a.SettingsDir = home, home
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	removalRecord(t, a)
-	if err := a.rememberStop(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.rememberStop())
 	dir := t.TempDir()
 	unit := filepath.Join(dir, a.Name+".service")
 	calls := filepath.Join(dir, "calls")
@@ -69,27 +66,78 @@ case "$*" in
 esac
 `
 	for _, name := range []string{"systemctl", "loginctl"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0700))
 	}
 	a.Service = &service.Systemd{Name: a.Name, Scope: service.User, UnitDir: dir}
 	bin, config, data := a.paths()
-	if err := a.Service.Install(t.Context(), bin, config, data); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Service.Install(t.Context(), bin, config, data))
 	write(t, calls, nil)
 	return a, unit, calls
 }
 
 func TestRemoveCoreRequiresEvidenceOfInterruptedRemoval(t *testing.T) {
 	a, unit, calls := removalSystemd(t)
-	if err := os.Remove(unit); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(unit))
 	before := updateTree(t, a.Home)
 	if err := a.RemoveCore(t.Context()); err == nil || len(read(t, calls)) != 0 || !maps.Equal(before, updateTree(t, a.Home)) {
 		t.Fatal("a missing unit alone authorized cleanup")
+	}
+}
+
+func TestRemoveOrphanUserRegistration(t *testing.T) {
+	for _, scenario := range []string{"clean", "reload", "foreign", "unbound", "runtime", "reviewed", "new tree"} {
+		t.Run(scenario, func(t *testing.T) {
+			a, unit, calls := removalSystemd(t)
+			a.userBinding = t.TempDir()
+			if scenario != "unbound" {
+				testutil.NoError(t, a.bindUserInstance())
+			}
+			testutil.NoError(t, os.Rename(filepath.Join(a.Home, "installation"), filepath.Join(a.Home, "saved")))
+			if scenario != "runtime" {
+				testutil.NoError(t, os.Remove(filepath.Join(a.Home, "runtime-state.json")))
+			}
+			if scenario == "foreign" {
+				write(t, unit, []byte("other unit"))
+			}
+			if scenario == "reload" || scenario == "new tree" {
+				t.Setenv("FAIL_RELOAD", "yes")
+				if err := a.RemoveCore(t.Context()); err == nil {
+					t.Fatal("missing reload failure")
+				}
+				assertMissing(t, unit)
+				t.Setenv("FAIL_RELOAD", "")
+				if scenario == "new tree" {
+					testutil.NoError(t, os.Rename(filepath.Join(a.Home, "saved"), filepath.Join(a.Home, "installation")))
+					if err := a.RemoveCore(t.Context()); err == nil {
+						t.Fatal("registration-only recovery touched a new installation")
+					}
+					_, _, err := a.load()
+					testutil.NoError(t, err)
+					return
+				}
+			}
+			var err error
+			if scenario == "reviewed" {
+				err = a.RemoveInstalledCore(t.Context(), RuntimeSettings{})
+			} else {
+				err = a.RemoveCore(t.Context())
+			}
+			if scenario != "clean" && scenario != "reload" {
+				if err == nil || len(read(t, calls)) != 0 || len(read(t, unit)) == 0 {
+					t.Fatalf("unexpected cleanup for %s: %v", scenario, err)
+				}
+				return
+			}
+			testutil.NoError(t, err)
+			for _, path := range []string{unit, a.userBindingPath(), filepath.Join(a.Home, "stop-intent.json"), filepath.Join(a.Home, removalJournalName)} {
+				assertMissing(t, path)
+			}
+			before := read(t, calls)
+			err = a.RemoveCore(t.Context())
+			if issue, ok := errors.AsType[*diag.Error](err); !ok || issue.Code != "diagnostic.removal.notInstalled" || !bytes.Equal(before, read(t, calls)) {
+				t.Fatalf("repeated uninstall did not report a missing core cleanly: %v", err)
+			}
+		})
 	}
 }
 
@@ -135,9 +183,7 @@ func TestRemoveCoreRetryAfterFailedSystemdReload(t *testing.T) {
 				write(t, state, append(read(t, state), '\n'))
 			}
 			retry, err := New(a.Home, a.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			retry.Service = &service.Systemd{Name: retry.Name, Scope: service.User, UnitDir: dir}
 			tree, units := updateTree(t, base), updateTree(t, filepath.Dir(unit))
 			runtimeBefore, stopBefore := read(t, state), read(t, stop)
@@ -177,9 +223,7 @@ func TestRemoveCoreRejectsUnitReplacedDuringVerification(t *testing.T) {
 			// original identity is durable in the removal journal.
 			write(t, unit+".new", read(t, unit))
 			replacement, err := os.Stat(unit + ".new")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			t.Setenv("REPLACE_DURING", query)
 			err = a.RemoveCore(t.Context())
 			assertMissing(t, unit+".new")

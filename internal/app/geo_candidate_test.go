@@ -11,25 +11,24 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestSubscriptionReusesFourGeoFilesFromFirstInstall(t *testing.T) {
 	a, _ := coreFixture(t)
 	assets := map[string][]byte{
-		"geoip.metadb": testfixture.CountryMMDB(),
-		"GeoSite.dat":  testfixture.GeoSite(),
-		"GeoIP.dat":    testfixture.GeoIP(),
-		"ASN.mmdb":     testfixture.ASNMMDB(),
+		"geoip.metadb": geotest.CountryMMDB(),
+		"GeoSite.dat":  geotest.GeoSite(),
+		"GeoIP.dat":    geotest.GeoIP(),
+		"ASN.mmdb":     geotest.ASNMMDB(),
 	}
 	a.DownloadGeo = func(_ context.Context, _, path string, _ download.Config, _ func(download.Progress)) error {
 		return os.WriteFile(path, assets[filepath.Base(path)], 0600)
 	}
 	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0", Size: 128}, "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err := a.InstallCore(t.Context(), plan, download.Config{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -47,17 +46,12 @@ func TestSubscriptionReusesFourGeoFilesFromFirstInstall(t *testing.T) {
 		validations++
 		return nil
 	}
-	profile := filepath.Join(t.TempDir(), "routing.yaml")
-	write(t, profile, []byte("geodata-mode: true\nrules: ['GEOSITE,cn,DIRECT', 'GEOIP,cn,DIRECT', 'IP-ASN,64512,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "geo", profile); err != nil {
-		t.Fatal(err)
-	}
+	profile := fixtureFile(t, "routing.yaml", []byte("geodata-mode: true\nrules: ['GEOSITE,cn,DIRECT', 'GEOIP,cn,DIRECT', 'IP-ASN,64512,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "geo", profile))
 	if validations != 1 {
 		t.Fatalf("subscription import invoked validation %d times", validations)
 	}
-	if err := a.Apply(t.Context(), "geo"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "geo"))
 	if validations != 2 {
 		t.Fatalf("expected one more validation when applying, got %d in total", validations)
 	}
@@ -66,21 +60,15 @@ func TestSubscriptionReusesFourGeoFilesFromFirstInstall(t *testing.T) {
 func TestGeoCandidateIsolatesValidationAndChecksSourceByKind(t *testing.T) {
 	a, _ := installedApp(t)
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	bin, _, live := a.paths()
 	base := []byte("geox-url: {geoip: https://a.invalid/ip, geosite: https://a.invalid/site}\n")
 	m.GeoSources, err = mihomo.GeoSources(base)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	write(t, filepath.Join(live, "GeoIP.DAT"), []byte("same"))
 	write(t, filepath.Join(live, "geosite.dat"), []byte("from A"))
 	write(t, filepath.Join(live, "cache.db"), []byte("private process cache"))
-	if err := os.Mkdir(filepath.Join(live, "assets"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(filepath.Join(live, "assets"), 0700))
 	write(t, filepath.Join(live, "assets", "relative.yaml"), []byte("relative asset"))
 	cfg := []byte("geox-url: {geoip: https://a.invalid/ip, geosite: https://b.invalid/site}\n")
 	a.Validate = func(ctx context.Context, _, config, data string) error {
@@ -101,9 +89,7 @@ func TestGeoCandidateIsolatesValidationAndChecksSourceByKind(t *testing.T) {
 		return ctx.Err()
 	}
 	c, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer c.Close()
 	if c.After["GeoSite.dat"] != digest([]byte("from B")) || c.Before["geosite.dat"] != digest([]byte("from A")) ||
 		c.After["GeoIP.DAT"] != digest([]byte("validated ip")) || c.Before["GeoIP.DAT"] != digest([]byte("same")) {
@@ -118,15 +104,11 @@ func TestGeoCandidateIsolatesValidationAndChecksSourceByKind(t *testing.T) {
 func TestGeoCandidateRejectsCorruptDownloadAndUnsafeLinks(t *testing.T) {
 	a, _ := installedApp(t)
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	bin, _, live := a.paths()
 	cfg := []byte("rules: [MATCH,DIRECT]\n")
 	m.GeoSources, err = mihomo.GeoSources(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	write(t, filepath.Join(live, "country.mmdb"), []byte("old corrupt file"))
 	a.Validate = func(context.Context, string, string, string) error { return nil }
 	c, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg)
@@ -148,16 +130,12 @@ func TestGeoCandidateRejectsCorruptDownloadAndUnsafeLinks(t *testing.T) {
 	if string(read(t, filepath.Join(live, "country.mmdb"))) != "old corrupt file" {
 		t.Fatal("live file was modified")
 	}
-	if err := os.Symlink(filepath.Join(t.TempDir(), "external.mmdb"), filepath.Join(live, "asset")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "external.mmdb"), filepath.Join(live, "asset")))
 	a.Validate = func(context.Context, string, string, string) error { t.Fatal("followed an unsafe link"); return nil }
 	if _, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg); err == nil {
 		t.Fatal("accepted absolute link outside the runtime")
 	}
-	if err := os.Symlink("country.mmdb", filepath.Join(live, "ASN.mmdb")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Symlink("country.mmdb", filepath.Join(live, "ASN.mmdb")))
 	if _, err := hashGeoFiles(t.Context(), live); err == nil {
 		t.Fatal("accepted GEO symlink")
 	}
@@ -166,21 +144,13 @@ func TestGeoCandidateRejectsCorruptDownloadAndUnsafeLinks(t *testing.T) {
 func TestOrphanedGeoCandidateCleanup(t *testing.T) {
 	a, _ := installedApp(t)
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	bin, _, _ := a.paths()
 	c, err := a.prepareGeoCandidate(t.Context(), bin, m, []byte("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	foreign := filepath.Join(a.Home, geoStagePrefix+"foreign")
-	if err := os.Mkdir(foreign, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.locked(t.Context(), func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(foreign, 0700))
+	testutil.NoError(t, a.locked(t.Context(), func() error { return nil }))
 	assertMissing(t, c.stage)
 	if _, err := os.Stat(foreign); err != nil {
 		t.Fatal("removed unrelated directory")
@@ -190,16 +160,12 @@ func TestOrphanedGeoCandidateCleanup(t *testing.T) {
 func TestGeoCandidateRejectsWrongMMDBRole(t *testing.T) {
 	a, _ := installedApp(t)
 	m, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	bin, _, live := a.paths()
 	cfg := []byte("rules: ['GEOIP,CN,DIRECT','MATCH,REJECT']\n")
 	m.GeoSources, err = mihomo.GeoSources(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrong := testfixture.ASNMMDB()
+	testutil.NoError(t, err)
+	wrong := geotest.ASNMMDB()
 	write(t, filepath.Join(live, "geoip.metadb"), wrong)
 	a.Validate = func(_ context.Context, _, _, data string) error {
 		assertMissing(t, filepath.Join(data, "geoip.metadb"))

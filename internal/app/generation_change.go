@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -93,7 +93,7 @@ func (tx *generationChange) adoptJournal(name string, raw []byte) {
 }
 
 func generationChanged() error {
-	return diagnostic.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
+	return diag.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
 }
 
 // Long service operations can outlive changes made by another program.

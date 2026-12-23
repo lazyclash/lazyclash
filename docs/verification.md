@@ -41,6 +41,18 @@ LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
   ./scripts/project-go test ./internal/tui -run '^TestNodeShareLinkMihomoIntegration$' -count=1 -v
 ```
 
+### macOS 外接构建盘（可选）
+
+未配置外接盘的工作区继续使用原有路径。经常编译时，用 `make` 或 `./scripts/project-go` 复用同一份缓存。每次为 `GOCACHE` 或 `XDG_CACHE_HOME` 新建临时目录都会额外保留一套编译结果。
+
+每个工作区可用未纳入 Git 的 `.build-volume` 文件指定一个外接宗卷，文件中只写 `diskutil info` 显示的 Volume UUID。先在该卷上创建专用的 `lazyclash/{go-build,go-mod,go-tmp,bin,test-artifacts}` 目录，将仓库的 `bin` 和 `.test-artifacts` 分别链接到其中的 `bin` 和 `test-artifacts`。切换前先保存已有文件，测试产物目录不能混放其他资料，会按保留规则清理。
+
+构建和测试前会核对宗卷及链接。未挂载、换了同名盘或目录不安全时会停止。用 `./scripts/project-go env GOCACHE GOMODCACHE GOTMPDIR` 检查编译缓存、独立模块缓存和临时目录。首次使用时需下载依赖。源码、Git 和其他项目的 Go 缓存保持原位。
+
+普通 `go` 命令不会自动读取该文件。其他工具可用 `python3 -B scripts/build_storage.py 命令 参数…` 启动，继承外接盘临时目录并关闭 Python 字节码缓存。显式输出路径仍按原样使用。脚本测试可运行 `python3 -B scripts/build_storage.py python3 -m unittest discover -s scripts -p 'test_*.py'`。
+
+断开前先等待构建和测试结束。要恢复内置盘构建，先保存需要的外接盘文件，核对并移除仓库内的两个链接和 `.build-volume`，再恢复本地输出目录。无需删除外接盘中的文件。
+
 ## 真实终端
 
 概览、设置、代理、连接、规则和日志都有独立的 PTY 脚本。以下示例在终端中运行概览测试夹具，检查中文界面在不同尺寸下的渲染与交互。
@@ -65,9 +77,21 @@ python3 scripts/traffic-pty.py --lang zh-Hans --profile truecolor \
   --scenario steady --scenario waiting --scenario zero --scenario gap --scenario restart
 ```
 
-首装夹具在真实 PTY 中运行 TUI，内核、下载、订阅和服务操作由内存后端模拟。以下命令覆盖昼夜切换、点击小猫、文件详情、下载中断、导入及首次启动重试。去掉 `--theme light` 可检查深色主题。彩色终端的 `phases` 场景在 160×45 和 120×32 检查悬浮卡片四周的湖面，在 80×24、60×20 和 120×18 检查通栏布局。脚本会等安装卡片和底栏就位后再操作，将 160×45 放大到 239×54、缩小到 80×24 再恢复原尺寸，检查点击位置以及下载、GeoData 和安装结果的卡片位置。可单独指定 `--size 239x54` 检查整个安装过程。
+首装夹具在真实 PTY 中运行 TUI，内核、下载、订阅和服务操作由内存后端模拟。以下命令覆盖首次查询、内核与 GeoData 下载进度、下载中断、导入及首次启动重试。去掉 `--theme light` 可检查深色主题。
 
-`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-lake` 显示卡片升起前的完整湖景（若 PTY 捕获到开场），`-initial` 显示就位后的卡片，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。`-result` 显示仍在首装页的安装结果，`-success` 显示返回概览后的界面。
+用 `--scenario import` 检查从结果卡进入常规订阅页后输入框自动获得焦点，成功后出现订阅卡片。用 `--scenario start` 检查结果卡默认聚焦「启动内核」，无需订阅即可启动，成功后直接显示概览。两种场景均不应出现睡猫动画。
+
+彩色终端的 `phases` 场景检查首帧直接出现表单，版本查询期间可以展开来源菜单。160×45 和 120×32 检查双栏，80×24 检查单栏。从 160×45 依次调整到 239×54、80×24、60×20 再恢复原尺寸，检查单栏和双栏布局切换后安装按钮的位置与焦点。
+
+用 `--scenario options` 切换内核来源，核对版本号、「本地内核」的可执行文件路径和加速地址。确认「导入配置」单独说明订阅链接和本地配置文件。全屏首装直接显示居中的卡片，顶部没有品牌标识和步骤栏。默认双栏表单高 17 行，上下各留两行，手动启动提示与安装按钮同排。已有非默认配置时，右侧提示到「订阅」页管理配置。
+
+用 `--scenario service-conflict` 检查同名服务阻止安装时的界面。确认安装向导保留进度和错误提示，按返回后没有开始安装。
+
+手动选择「GitHub 加速」且没有历史地址时，检查输入框为空并提示填写可信的镜像地址。用 `--scenario mirror` 在 160×45、120×32 和 80×24 下检查首次安装。确认向导预选「GitHub 加速」并显示安装脚本选定的镜像地址，切回「直连」后重新查询版本。
+
+`--scenario mirror` 和 `--scenario options` 模拟 SSH 会话，分别用鼠标和键盘打开候选镜像弹窗。检查完整网址指向当前语言的快速开始文档，打开和关闭弹窗期间始终留在全屏界面，按 Esc 或 Enter 返回后保留原加速地址。`mirror` 检查弹窗内的复制按钮，`options` 检查地址下方的复制按钮，两者发出的 OSC 52 请求都应包含文档链接。`options` 还验证返回后仍能预览下载 URL。桌面环境可用普通用户手动检查默认浏览器能否定位到候选镜像列表。
+
+`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。检查卡片标题随 Mihomo 下载、解压、校验、安装和 GeoData 下载切换。安装完成后标题旁显示绿色 ✓。下载期间检查底栏已隐藏、取消按钮带有 `Esc` 提示且「已用时」与按钮同排靠右，进入 GeoData 阶段后核对已下载数量、四行进度和速率，安装结束后核对标题区的总用时。用 `success` 检查暂存完成后的 ✓ 和就绪数量，用 `slow-stall` 检查整体剩余时间在下载停滞时消失。`-download` 和 `-geodata` 分别记录这两个阶段。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-first` 显示版本查询期间的首帧，`-initial` 显示版本就绪后的表单，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。`-result` 显示仍在首装页的安装结果，`-success` 显示返回概览后的界面。
 
 ```sh
 mkdir -p .test-artifacts/onboarding
@@ -77,7 +101,11 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
   --scenario phases --scenario resume --scenario import --scenario start-retry
 ```
 
-跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --icons-only` 检查默认基础样式、预览取消与保存、预览和侧栏的两格间距、说明图标前的一格间距、说明图标两格都只显示提示且不触发整行设置、切回基础样式，以及切换图标时不发起字形查询。输出图标截图时用 `--png --font` 指定 Nerd Font Mono 的实际字体文件。截图按伪终端的字符和颜色重绘，图标在不同终端的实际大小需在本地预览。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+
+`settings-pty.py --icons-only` 检查默认基础样式、预览取消与保存、预览和侧栏的两格间距、说明图标前的一格间距、说明图标两格都只显示提示且不触发整行设置、切回基础样式，以及切换图标时不发起字形查询。
+
+截图脚本按伪终端的字符和颜色重绘画面，英文和图标共用 `--font` 指定的字体。下例使用完整的 JetBrainsMono Nerd Font Mono。检查中英文预览里的图标是否清晰，40×16 下补充字体名是否完整显示在同一行。要验证[补充字体](settings.md#图标缺失或显示为方框)的实际效果，请在本地终端打开图标预览。
 
 ```sh
 python3 scripts/empty-states-pty.py --profile truecolor
@@ -85,8 +113,8 @@ python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
 python3 scripts/settings-pty.py --profile truecolor --tabs-only
 python3 scripts/settings-pty.py --icons-only
-# 用实际 Nerd Font 输出图标截图并人工确认没有空方块
-python3 scripts/settings-pty.py --icons-only --png \
+# 保留中英文图标截图，检查图标是否显示成空方块
+python3 scripts/settings-pty.py --icons-only --png --keep-artifacts \
   --font "$HOME/Library/Fonts/JetBrainsMonoNerdFontMono-Regular.ttf" \
   --output .test-artifacts/icon-review
 ```
@@ -119,7 +147,7 @@ make package
 (cd bin/packages && sha256sum -c lazyclash_dev_SHA256SUMS)
 ```
 
-macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install .` 和 `make package` 的默认版本均为 `dev`。默认快照的 `bin/release-meta/version.txt` 只包含 `dev`。用 `make package VERSION=v0.1.0` 在本地演练版本注入时，确认该文件和客户端的 `--version`、`-v` 均输出 `v0.1.0`。
+macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install .` 和 `make package` 的默认版本均为 `dev`。默认快照的 `bin/release-meta/version.txt` 只包含 `dev`。用 `make package VERSION=v0.2.0` 在本地演练版本注入时，确认该文件和客户端的 `--version`、`-v` 均输出 `v0.2.0`。
 
 在 Git 仓库中执行 `make build` 后，检查 `./bin/lazyclash --version` 和 `./bin/lazyclash -v` 输出相同，且与 `./bin/lazyclash about | head -n 1` 中的版本一致。开发版显示 `dev (提交号前八位)`，构建时有未提交改动应带 `-dirty`。使用 `-buildvcs=false` 构建开发版时，三处均回退为 `dev`。
 
@@ -128,13 +156,16 @@ macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install 
 正式[发行流程](settings.md#lazyclash-客户端更新与发布)还需从草稿重新下载附件并重复校验。标签工作流会对六份附件生成 [GitHub 构建来源证明](https://github.com/actions/attest)，这一步发生在草稿阶段，证明元数据可能早于正式发布公开。仅在标签工作流成功后，使用有草稿访问权限的账号在下载目录运行以下命令。核对签名工作流为 `.github/workflows/release.yml`、源码提交为已批准的提交。快照不生成证明。
 
 ```bash
-version=v0.1.0
+version=v0.2.0
+: "${approved_sha:?请设置已核准的完整提交 SHA}"
 test "$(cat version.txt)" = "$version" || exit 1
 sha256sum -c "lazyclash_${version}_SHA256SUMS" || exit 1
 for asset in version.txt "lazyclash_${version}_SHA256SUMS" \
   lazyclash_linux_{amd64,arm64}.sha256 lazyclash_${version}_linux_{amd64,arm64}.tar.gz
 do
-  gh attestation verify "$asset" --repo nelvko/lazyclash || exit 1
+  gh attestation verify "$asset" --repo lazyclash/lazyclash \
+    --signer-workflow lazyclash/lazyclash/.github/workflows/release.yml \
+    --source-ref "refs/tags/$version" --source-digest "$approved_sha" --deny-self-hosted-runners || exit 1
 done
 ```
 
@@ -146,7 +177,7 @@ python3 scripts/shell-startup-pty.py --installer "$PACKAGE/install.sh"
 
 Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu 的全局补全初始化，避免主机补全目录的权限询问抢占输入。测试等到用户 `.zshrc` 设置的提示符出现后，再检查会话和原有提示符钩子。
 
-在专用 Debian VM 中，传入带稳定版本号（例如 `v0.1.0`）的可信 Linux 客户端，额外验收系统安装。测试需要免密 sudo、挂载命名空间和 `/usr/bin/curl`。脚本在私有挂载中临时覆盖 `/usr/local`、`/root` 和 curl，使用本地构造的发行包，不下载外部文件。检查 root 与 sudo 的安装位置、所有权、权限、更新失败后的旧版本和不安全目标拒绝行为。
+在专用 Debian VM 中，传入带稳定版本号（例如 `v0.2.0`）的可信 Linux 客户端，额外验收系统安装。测试需要免密 sudo、挂载命名空间和 `/usr/bin/curl`。脚本在私有挂载中临时覆盖 `/usr/local`、`/root` 和 curl，使用本地构造的发行包，不下载外部文件。检查 root 与 sudo 的安装位置、所有权、权限、更新失败后的旧版本和不安全目标拒绝行为。
 
 ```sh
 ./scripts/verify-install-linux.sh "$PACKAGE/lazyclash"
@@ -155,11 +186,11 @@ Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu �
 客户端手动升级可在不发布软件包的情况下验证。下列测试用本地归档检查校验失败、版本不符、取消、替换后回滚和弹窗确认。Linux 验证脚本还会用独立的临时 HOME 启动测试程序，覆盖真实运行文件的原子替换、旧进程拒绝再次发布、npm 和 Homebrew 路径识别及未知位置的保护。
 
 ```sh
-./scripts/project-go test ./internal/clientrelease ./internal/cli ./internal/tui ./internal/shellintegration \
+./scripts/project-go test ./internal/selfupdate ./internal/cli ./internal/tui ./internal/proxy/shellproxy \
   -run 'Test(ClientReplacement|LinuxClientImage|InstallationSource|ClientUpgrade|ClientPackage|AboutClientUpdate|StablePackageEntry|MissingClientPath)' -count=1
 ```
 
-在发布新稳定版后，分别从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。核对原 Mihomo 进程和用户配置保持不变。
+请按原安装渠道验证从 v0.1.0 升级到 v0.2.0 的流程。旧版直连旧仓库接口会收到 HTTP 301，预期检查失败。升级后应能从新仓库查到当前稳定版。后续版本发布后，分别从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。核对原 Mihomo 进程和用户配置保持不变。
 
 在干净的 Linux 测试账号中分别验证最新稳定版和指定版本。检查 `~/.local/bin/lazyclash --version` 与对应标签一致，Shell 启动文件未改变，且安装目录中没有临时文件。以下命令一次选用一条。
 
@@ -169,10 +200,10 @@ curl -fsSL https://lazyclash.pages.dev/install.sh | sh
 # 英文提示
 curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh
 # 指定版本时改用以下命令
-# curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh -s -- v0.1.0
+# curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh -s -- v0.2.0
 ```
 
-用 `python3 -m unittest discover -s scripts -p test_install.py` 在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。检查发行包下载时的进度条、速度、用时和预计剩余时间。换源后重新采样，续传只估算剩余字节。检查超过一小时的显示、未知总大小及连续 5 秒未收到数据时的占位符，完成时应移除预计时间。彩色终端中已下载部分为绿色，剩余部分为灰色，下载速度的数值和单位均为青色，预计剩余时间的数值为黄色。百分比、文件大小、标签、已用时间和占位符保持原色。检查 UTF-8 终端的部分填充和下载完成时的全绿进度条，确认响应未提供文件大小时仍显示已下载量和速度。直连 GitHub 时，将发行包限速到 128 KiB/s 以下并保持 8 秒，检查平均速度、分行列出的下载源和默认选项。在支持光标定位的终端分别检查 80×24、60×24 和 40×8。确认换源菜单只有 5 行，黄色标出低速提示，青色标出编号与输入位置。设置 `NO_COLOR=1` 后，进度仍应刷新，进度条和提示均无颜色。确认进度条或百分比在选项上方，输入编号后等待进度刷新，数字和光标仍在最后一行。直接回车或下载完成后，菜单应自动收起。忽略提示时下载应继续，按回车换源后只请求同一版本发行包的剩余字节。检查 `206` 响应的 `Content-Range` 与已下载位置和文件总大小一致，续传再次中断后使用新的偏移量。服务器忽略范围请求、返回 `416` 或分段不匹配时，应提示并从头下载。重新下载再次失败时，检查下次运行从两次下载中较大的有效偏移量继续。拼接后的文件必须通过原有 SHA256 校验。已选加速站或下载进度达到 90% 时不应出现低速提示。分别在英文和中文系统中验证两个入口的默认语言，检查 `--lang zh-Hans` 与 `--lang en` 覆盖入口的默认语言，提示语言一直延续到发行包内的安装脚本。自动化运行可传 `--non-interactive` 禁止询问和动态进度。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.1.0`，只选择可信站点。核对中英文首页和快速开始页复制的加速命令与 README 中的单行命令一致，通过 gh-proxy.org 下载默认分支的安装脚本，并通过 `--mirror https://gh-proxy.org/` 下载发行包。默认命令仍从官网下载脚本。
+用 `python3 -m unittest discover -s scripts -p test_install.py` 在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。检查发行包下载时的进度条、速度、用时和预计剩余时间。换源后重新采样，续传只估算剩余字节。检查超过一小时的显示、未知总大小及连续 5 秒未收到数据时的占位符，完成时应移除预计时间。彩色终端中已下载部分为绿色，剩余部分为灰色，下载速度的数值和单位均为青色，预计剩余时间的数值为黄色。百分比、文件大小、标签、已用时间和占位符保持原色。检查 UTF-8 终端的部分填充和下载完成时的全绿进度条，确认响应未提供文件大小时仍显示已下载量和速度。直连 GitHub 时，将发行包限速到 128 KiB/s 以下并保持 8 秒，检查平均速度、分行列出的下载源和默认选项。在支持光标定位的终端分别检查 80×24、60×24 和 40×8。确认换源菜单只有 5 行，黄色标出低速提示，青色标出编号与输入位置。设置 `NO_COLOR=1` 后，进度仍应刷新，进度条和提示均无颜色。确认进度条或百分比在选项上方，输入编号后等待进度刷新，数字和光标仍在最后一行。直接回车或下载完成后，菜单应自动收起。忽略提示时下载应继续，按回车换源后只请求同一版本发行包的剩余字节。检查 `206` 响应的 `Content-Range` 与已下载位置和文件总大小一致，续传再次中断后使用新的偏移量。服务器忽略范围请求、返回 `416` 或分段不匹配时，应提示并从头下载。重新下载再次失败时，检查下次运行从两次下载中较大的有效偏移量继续。拼接后的文件必须通过原有 SHA256 校验。已选加速站或下载进度达到 90% 时不应出现低速提示。分别在英文和中文系统中验证两个入口的默认语言，检查 `--lang zh-Hans` 与 `--lang en` 覆盖入口的默认语言，提示语言一直延续到发行包内的安装脚本。自动化运行可传 `--non-interactive` 禁止询问和动态进度。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.2.0`，只选择可信站点。核对中英文首页和快速开始页复制的加速命令与 README 中的单行命令一致，通过 gh-proxy.org 下载默认分支的安装脚本，并通过 `--mirror https://gh-proxy.org/` 下载发行包。默认命令仍从官网下载脚本。
 
 下载版本标记、校验清单的单次请求限时 30 秒，发行包限时 30 分钟。连接限时 8 秒，持续约 20 秒无数据时中止。版本标记最多 128 字节，校验清单最多 64 KiB，发行包最多 64 MiB。使用本地 HTTPS 夹具验证时，先返回带 512 字节正文的重定向，再返回短版本号，确认中间响应不会被误判为版本文件过大。也要检查超限的最终文件不会进入安装流程。
 
@@ -212,6 +243,8 @@ orb -m "$VM" systemctl --user is-active default.target
 # 使用环境代理时运行
 ./scripts/e2e.sh "$VM" --download-method environment
 ```
+
+本地安装用例启用自启并启动测试服务后，向 `core uninstall` 重定向输入 `y`，检查退出码为 2、提示包含 `--yes`、进程 PID 和自启状态保持不变。再运行 `core uninstall --yes`，核对 systemd 已卸载服务，安装目录、运行记录、停机标记和卸载日志均已清理。
 
 局域网访问用例从虚拟机 IPv4 主路由表中读取默认路由的首选源地址。若路由未指定源地址，则读取对应网卡的主 IPv4 地址。这样即使用户 TUN 接管了到 `host.orb.internal` 的路由，macOS 也能探测虚拟机的局域网地址。关闭局域网访问时，宿主机必须连接失败（curl 返回 7），测试源站不能收到请求。开启后，宿主机必须收到 HTTP 200 和预期正文，源站恰好收到一次请求。
 

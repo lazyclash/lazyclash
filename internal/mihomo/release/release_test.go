@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func releaseFixture(t *testing.T, version string) (Info, []byte) {
@@ -22,9 +23,7 @@ func releaseFixture(t *testing.T, version string) (Info, []byte) {
 	var archive bytes.Buffer
 	gz := gzip.NewWriter(&archive)
 	_, _ = gz.Write([]byte("#!/bin/sh\necho 'Mihomo Meta " + version + " fixture'\n"))
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, gz.Close())
 	asset, _ := releaseAsset(version, "arm64")
 	r := Info{Version: version, Asset: asset, URL: releaseFiles + version + "/" + asset, Platform: "linux/arm64", Size: int64(archive.Len())}
 	return r, archive.Bytes()
@@ -229,9 +228,7 @@ func TestFileProbeIsIndependentAndReadsAtMost4KiB(t *testing.T) {
 		response.Body = &limitedProbeBody{Reader: *bytes.NewReader(body), read: &consumed}
 		return response, nil
 	})}}
-	if err := resolver.TestFile(t.Context(), release, download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.invalid/"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, resolver.TestFile(t.Context(), release, download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.invalid/"}))
 	if consumed != 4096 {
 		t.Fatalf("server ignored Range; probe consumed %d bytes", consumed)
 	}
@@ -347,16 +344,10 @@ func TestAcceleratedInstallRoutesVersionAndAllFileRequestsThroughOnePrefix(t *te
 	cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL + "/proxy///"}
 	resolver := Resolver{Arch: "arm64"}
 	resolved, err := resolver.Resolve(t.Context(), "latest", cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := resolver.TestFile(t.Context(), resolved, cfg); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, resolver.TestFile(t.Context(), resolved, cfg))
 	dest := filepath.Join(t.TempDir(), "mihomo")
-	if err := Download(t.Context(), dest, "", resolved, cfg, nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Download(t.Context(), dest, "", resolved, cfg, nil))
 	var requests []string
 	for len(requestPaths) > 0 {
 		requests = append(requests, <-requestPaths)

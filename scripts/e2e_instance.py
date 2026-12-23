@@ -123,7 +123,7 @@ class UserInstance:
             assert status["Installed"] and not status["Service"]["Active"] and not status["Applied"]
             yield status
         finally:
-            subprocess.run(self.product("core", "uninstall"), check=True)
+            subprocess.run(self.product("core", "uninstall", "--yes"), check=True)
 
     def fixture(self, *arguments):
         binary = self.binary.with_name("lazyclash-fixture")

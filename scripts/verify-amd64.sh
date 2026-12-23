@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$payload/stable"
 mkdir "$payload/scripts"
-cp scripts/{install.sh,verify-install-linux.sh,shell-startup-pty.py,test_artifacts.py,service-scopes-e2e.py,e2e_instance.py,pty_*.py} "$payload/scripts/"
+cp scripts/{install.sh,install-online.sh,verify-install-linux.sh,shell-startup-pty.py,test_artifacts.py,service-scopes-e2e.py,e2e_instance.py,pty_*.py} "$payload/scripts/"
 other=lazyclash-scopes-$(openssl rand -hex 6)
 export CGO_ENABLED=0
 go build -ldflags "-X github.com/nelvko/lazyclash/internal/app.DefaultService=$other" -o "$payload/lazyclash-other" .
@@ -22,7 +22,7 @@ go build -o "$payload/lazyclash-fixture" ./scripts/fixture
 
 # The first user grant for a release requires a published digest. Exercise
 # that flow with a dev build and use the versioned snapshot for installation.
-for version in dev v0.1.0; do
+for version in dev v0.2.0; do
   make package VERSION="$version"
   (cd bin/packages && sha256sum -c "lazyclash_${version}_SHA256SUMS")
   dest=$payload
@@ -94,7 +94,7 @@ systemctl --user start default.target
 work=$(mktemp -d /tmp/lazyclash-scopes.XXXXXXXX)
 cp -R /opt/acceptance/. "$work/"
 cd "$work"
-test "$(stable/lazyclash --version)" = v0.1.0
+test "$(stable/lazyclash --version)" = v0.2.0
 stable/lazyclash --help >/dev/null
 for shell in bash zsh fish; do command -v "$shell" >/dev/null; done
 ./scripts/verify-install-linux.sh "$work/stable/lazyclash"

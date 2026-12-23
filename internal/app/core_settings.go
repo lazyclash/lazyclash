@@ -25,7 +25,7 @@ func (s *runningGeoSchedule) pending(status service.Status, desired mihomo.Gener
 // edits to different settings compose.
 func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
 	return a.locked(ctx, func() error {
-		m, target, err := a.load()
+		m, base, err := a.loadCurrent()
 		if err != nil {
 			return err
 		}
@@ -38,7 +38,7 @@ func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
 		}
 		previous := m.CoreSettings
 		m.CoreSettings = next
-		cfg, err := a.generalSettingsConfig(target, m)
+		cfg, err := mihomo.WithGeneralSettings(base.raw, next, m.TUN)
 		if err != nil {
 			return err
 		}
@@ -58,19 +58,11 @@ func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
 			if !m.GeoScheduleAtStart.pending(status, next) {
 				m.GeoScheduleAtStart = nil
 			}
-			return a.publishProfileGeneration(ctx, target, m, cfg, status, generationUpdate{apply: controller.Client.Reload}, candidate)
+			return a.publishProfileGeneration(ctx, base.target, m, cfg, status, generationUpdate{apply: controller.Client.Reload}, candidate)
 		}
 		change := generationUpdate{apply: controller.ConfigUpdateForSetting(key, next)}
-		return a.publishProfileRefreshUpdate(ctx, target, m, cfg, candidate, change)
+		return a.publishProfileRefreshUpdate(ctx, base.target, m, cfg, candidate, change)
 	})
-}
-
-func (a *App) generalSettingsConfig(target string, m manifest) ([]byte, error) {
-	deployed, err := a.readGenerationConfig(target, m.SHA)
-	if err != nil {
-		return nil, err
-	}
-	return mihomo.WithGeneralSettings(deployed, m.CoreSettings, m.TUN)
 }
 
 func (a *App) checkCoreChange(ctx context.Context, m manifest, cfg []byte) (*geoCandidate, error) {

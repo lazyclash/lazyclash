@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -87,13 +87,13 @@ func trustedRootAncestors(path string) error {
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || stat.Uid != 0 {
-			return diagnostic.New("diagnostic.install.systemHomeOwner", "system service data and its ancestors must be real directories owned by root")
+			return diag.New("diagnostic.install.systemHomeOwner", "system service data and its ancestors must be real directories owned by root")
 		}
 		// Standard sticky temporary directories cannot be used to replace an
 		// existing root-owned child by another account.
 		temporaryBoundary := path != home && (path == "/tmp" || path == "/var/tmp") && info.Mode()&os.ModeSticky != 0
 		if info.Mode().Perm()&0022 != 0 && !temporaryBoundary {
-			return diagnostic.New("diagnostic.install.systemHomeWritable", "system service data ancestors must not be writable by other accounts")
+			return diag.New("diagnostic.install.systemHomeWritable", "system service data ancestors must not be writable by other accounts")
 		}
 		if path == filepath.Dir(path) {
 			return nil
@@ -109,7 +109,7 @@ func serviceCanTraverse(home string, gid int) error {
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || (info.Mode().Perm()&0001 == 0 && !(int(stat.Gid) == gid && info.Mode().Perm()&0010 != 0)) {
-			return diagnostic.New("diagnostic.install.systemHomeTraverse", "the dedicated service account cannot traverse a system data ancestor; use a protected path under /var/lib")
+			return diag.New("diagnostic.install.systemHomeTraverse", "the dedicated service account cannot traverse a system data ancestor; use a protected path under /var/lib")
 		}
 		if path == filepath.Dir(path) {
 			return nil
@@ -123,7 +123,7 @@ func setOwnership(path string, uid, gid int, mode os.FileMode, directory bool) e
 		return err
 	}
 	if info.Mode()&os.ModeSymlink != 0 || (directory && !info.IsDir()) || (!directory && !info.Mode().IsRegular()) {
-		return diagnostic.New("diagnostic.install.systemPath", "system service data contains an unsafe file or directory")
+		return diag.New("diagnostic.install.systemPath", "system service data contains an unsafe file or directory")
 	}
 	if err := os.Chown(path, uid, gid); err != nil {
 		return err
@@ -138,7 +138,7 @@ func trustedRootFile(path string) error {
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !info.Mode().IsRegular() || stat.Uid != 0 || info.Mode().Perm()&0022 != 0 || info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
-		return diagnostic.New("diagnostic.install.systemFileOwner", "system service managed files must be ordinary files owned by root and not writable by other accounts")
+		return diag.New("diagnostic.install.systemFileOwner", "system service managed files must be ordinary files owned by root and not writable by other accounts")
 	}
 	return nil
 }
@@ -163,7 +163,7 @@ func (a *App) verifyLifecycle(m manifest) error {
 		return err
 	}
 	if m.LifecycleSHA == "" || hash != m.LifecycleSHA {
-		return diagnostic.New("diagnostic.install.lifecycleModified", "the protected service lifecycle executable was modified; refusing to operate")
+		return diag.New("diagnostic.install.lifecycleModified", "the protected service lifecycle executable was modified; refusing to operate")
 	}
 	return nil
 }

@@ -11,10 +11,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 func finishWebsiteAction(t *testing.T, m Model, cmd tea.Cmd) Model {
@@ -37,10 +37,10 @@ func finishWebsiteAction(t *testing.T, m Model, cmd tea.Cmd) Model {
 func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		b := &fakeBackend{snapshot: settingsTestSnapshot()}
-		got := preferences.Website{Name: "Status", URL: "status.example"}
-		added := preferences.Website{Name: got.Name, URL: "https://status.example/"}
+		got := prefs.Website{Name: "Status", URL: "status.example"}
+		added := prefs.Website{Name: got.Name, URL: "https://status.example/"}
 		calls := 0
-		b.addWebsite = func(_ context.Context, site preferences.Website) ([]preferences.Website, error) {
+		b.addWebsite = func(_ context.Context, site prefs.Website) ([]prefs.Website, error) {
 			calls++
 			if site != got {
 				t.Fatalf("incorrect draft: %+v", site)
@@ -48,18 +48,18 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 			if calls == 1 {
 				return nil, errors.New("save failed")
 			}
-			return append(preferences.DefaultWebsites(), added), nil
+			return append(prefs.DefaultWebsites(), added), nil
 		}
 		m := ready(b)
 		directionCleanup(t, &m)
 		m.locale, m.width, m.height = i18n.New(language), 40, 16
-		m.beginWebsiteEdit(preferences.Website{})
+		m.beginWebsiteEdit(prefs.Website{})
 		m.layout()
 		m, _ = update(m, special(tea.KeyEscape))
 		if m.form != "" || m.focus != "website.add" || calls != 0 {
 			t.Fatal("canceling Add should return to the plus button")
 		}
-		m.beginWebsiteEdit(preferences.Website{})
+		m.beginWebsiteEdit(prefs.Website{})
 		m.layout()
 		if m.form != "website-editor" || m.focus != "websiteEditor.address" || m.inputCursor() == nil {
 			t.Fatalf("unexpected initial form focus %s/%s", m.form, m.focus)
@@ -68,8 +68,8 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 		if m.focus != "websiteEditor.address" || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.required")) {
 			t.Fatal("blank address did not keep focus and explain the required input")
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "q"})
-		m, _ = click(m, findTarget(t, m, "websiteEditor.address.clear"))
+		m, _ = update(m, paste("q"))
+		m, _ = clickTarget(t, m, "websiteEditor.address.clear")
 		if m.websiteEditor.address.Value() != "" || m.quitting {
 			t.Fatal("failed to clear pasted text")
 		}
@@ -77,13 +77,13 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 		m, _ = update(m, special(tea.KeyEnter))
 		m, _ = update(m, tea.PasteMsg{Content: got.Name})
 		var cmd tea.Cmd
-		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
+		m, cmd = clickTarget(t, m, "websiteEditor.save")
 		m = finishWebsiteAction(t, m, cmd)
 		if m.form != "website-editor" || !strings.Contains(ansi.Strip(m.screen), "save failed") ||
-			m.websiteEditor.address.Value() != got.URL || m.websiteEditor.name.Value() != got.Name || !slices.Equal(m.overview.Sites(), preferences.DefaultWebsites()) {
+			m.websiteEditor.address.Value() != got.URL || m.websiteEditor.name.Value() != got.Name || !slices.Equal(m.overview.Sites(), prefs.DefaultWebsites()) {
 			t.Fatal("failed save lost the draft or changed the website list")
 		}
-		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
+		m, cmd = clickTarget(t, m, "websiteEditor.save")
 		m = finishWebsiteAction(t, m, cmd)
 		if m.form != "website-list" || m.focus != overview.WebsiteActionID(added) || !hasAction(m.targets, m.focus) || !slices.Contains(m.overview.Sites(), added) {
 			t.Fatalf("new website did not receive focus in the full list: %s/%s", m.form, m.focus)
@@ -92,14 +92,14 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 }
 
 func TestWebsiteEditorCancelPrecedesSubmit(t *testing.T) {
-	site := preferences.DefaultWebsites()[0]
+	site := prefs.DefaultWebsites()[0]
 	for _, operation := range []string{"add", "edit"} {
 		t.Run(operation, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			directionCleanup(t, &m)
 			m.width, m.height = 40, 16
 			if operation == "add" {
-				m.beginWebsiteEdit(preferences.Website{})
+				m.beginWebsiteEdit(prefs.Website{})
 			} else {
 				m.beginWebsiteEdit(site)
 			}
@@ -117,7 +117,7 @@ func TestWebsiteEditorCancelPrecedesSubmit(t *testing.T) {
 			if m.focus != action.ID {
 				t.Fatalf("Tab from Cancel focused %q, want %q", m.focus, action.ID)
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			if m.focus != cancel.ID {
 				t.Fatalf("Shift+Tab from submit focused %q, want %q", m.focus, cancel.ID)
 			}
@@ -126,11 +126,11 @@ func TestWebsiteEditorCancelPrecedesSubmit(t *testing.T) {
 }
 
 func TestWebsiteEditorStaleSiteRestoresCurrentList(t *testing.T) {
-	initial := preferences.DefaultWebsites()
+	initial := prefs.DefaultWebsites()
 	current := initial[1:]
-	stale := diagnostic.New("diagnostic.website.missing", "website was removed")
+	stale := diag.New("diagnostic.website.missing", "website was removed")
 	b := &fakeBackend{snapshot: settingsTestSnapshot(),
-		updateWebsite: func(context.Context, preferences.Website, preferences.Website) ([]preferences.Website, error) {
+		updateWebsite: func(context.Context, prefs.Website, prefs.Website) ([]prefs.Website, error) {
 			return current, stale
 		},
 	}
@@ -139,28 +139,28 @@ func TestWebsiteEditorStaleSiteRestoresCurrentList(t *testing.T) {
 	directionCleanup(t, &m)
 	m.beginWebsiteEdit(initial[0])
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "websiteEditor.save"))
+	m, cmd := clickTarget(t, m, "websiteEditor.save")
 	m = finishWebsiteAction(t, m, cmd)
 	if m.form != "" || m.focus != overview.WebsiteActionID(current[0]) || !slices.Equal(m.overview.Sites(), current) {
 		t.Fatal("stale edit did not restore the current list and focus")
 	}
-	if len(m.notification.items) == 0 || m.notification.items[0].Message != m.tr("diagnostic.website.missing") || m.notification.items[0].Kind != "warning" {
+	if len(m.notification.Items) == 0 || m.notification.Items[0].Message != m.tr("diagnostic.website.missing") || m.notification.Items[0].Kind != "warning" {
 		t.Fatal("stale edit did not explain the changed list")
 	}
 }
 
 func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
-	initial := preferences.DefaultWebsites()
-	changed := preferences.Website{Name: "Work", URL: "https://work.example/"}
+	initial := prefs.DefaultWebsites()
+	changed := prefs.Website{Name: "Work", URL: "https://work.example/"}
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	calls := 0
-	b.updateWebsite = func(_ context.Context, original, replacement preferences.Website) ([]preferences.Website, error) {
+	b.updateWebsite = func(_ context.Context, original, replacement prefs.Website) ([]prefs.Website, error) {
 		calls++
-		if original != initial[1] || replacement != (preferences.Website{Name: changed.Name, URL: "Work.Example"}) {
+		if original != initial[1] || replacement != (prefs.Website{Name: changed.Name, URL: "Work.Example"}) {
 			t.Fatalf("incorrect update %+v -> %+v", original, replacement)
 		}
 		// Another session moved the website before this edit acquired the lock.
-		return []preferences.Website{initial[0], initial[2], changed}, nil
+		return []prefs.Website{initial[0], initial[2], changed}, nil
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
@@ -171,9 +171,9 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 		if m.form != "website-editor" || m.focus != "websiteEditor.address" || m.websiteEditor.address.Value() != initial[1].URL || m.websiteEditor.name.Value() != initial[1].Name || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.edit")) {
 			t.Fatal("existing site's editor did not open prefilled")
 		}
-		m, _ = click(m, findTarget(t, m, "websiteEditor.address.clear"))
-		m, _ = update(m, tea.PasteMsg{Content: "Work.Example"})
-		m, _ = click(m, findTarget(t, m, "websiteEditor.name.clear"))
+		m, _ = clickTarget(t, m, "websiteEditor.address.clear")
+		m, _ = update(m, paste("Work.Example"))
+		m, _ = clickTarget(t, m, "websiteEditor.name.clear")
 		m, _ = update(m, tea.PasteMsg{Content: changed.Name})
 		if cancel {
 			m, _ = update(m, special(tea.KeyEscape))
@@ -194,21 +194,21 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 	for _, tc := range []struct{ edit, committed bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
 		committed := tc.committed
-		original := preferences.Website{}
+		original := prefs.Website{}
 		if tc.edit {
-			original = preferences.DefaultWebsites()[0]
+			original = prefs.DefaultWebsites()[0]
 		}
 		entered := make(chan struct{})
-		added := preferences.Website{Name: "New", URL: "https://status.example/"}
+		added := prefs.Website{Name: "New", URL: "https://status.example/"}
 		b := &fakeBackend{snapshot: settingsTestSnapshot()}
-		publish := func(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
+		publish := func(ctx context.Context, site prefs.Website) ([]prefs.Website, error) {
 			if site != added {
 				t.Errorf("incorrect draft: %+v", site)
 			}
 			close(entered)
 			<-ctx.Done()
 			if committed {
-				sites := preferences.DefaultWebsites()
+				sites := prefs.DefaultWebsites()
 				if tc.edit {
 					sites[0] = added
 					return sites, nil
@@ -218,7 +218,7 @@ func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 			return nil, ctx.Err()
 		}
 		b.addWebsite = publish
-		b.updateWebsite = func(ctx context.Context, before, after preferences.Website) ([]preferences.Website, error) {
+		b.updateWebsite = func(ctx context.Context, before, after prefs.Website) ([]prefs.Website, error) {
 			if before != original {
 				t.Errorf("submitted stale draft base %+v", before)
 			}
@@ -258,21 +258,18 @@ func TestWebsiteEditorKeepsRulesAndFieldErrorsLocal(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 		m.locale, m.width, m.height = i18n.New(lang), 80, 24
-		m.beginWebsiteEdit(preferences.Website{})
+		m.beginWebsiteEdit(prefs.Website{})
 		m.layout()
 		m, _ = update(m, special(tea.KeyF1))
 		if m.tooltip.bounds.W == 0 || m.focus != "websiteEditor.address" {
 			t.Fatal("no help for the site address")
 		}
-		m, _ = update(m, special(tea.KeyEsc))
-		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, special(tea.KeyEsc), special(tea.KeyEnter))
 		field := findTarget(t, m, "websiteEditor.address")
 		if row := strings.Split(ansi.Strip(m.screen), "\n")[field.Y+field.H]; !strings.Contains(row, m.tr("websiteEditor.required")) {
 			t.Fatalf("missing address error: %s", row)
 		}
-		m, _ = update(m, tea.PasteMsg{Content: "example.invalid"})
-		m, _ = update(m, special(tea.KeyEnter))
-		m, _ = update(m, tea.PasteMsg{Content: "Example"})
+		m, _ = update(m, paste("example.invalid"), special(tea.KeyEnter), paste("Example"))
 		for _, size := range [][2]int{{80, 24}, {32, 14}, {24, 11}} {
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			assertCanvas(t, m.screen, m.width, m.height)

@@ -148,4 +148,4 @@
 | 等待恢复 | 上一份运行配置已恢复到磁盘，等待服务完成停止后确认恢复结果 / 无法确认原内核进程已经退出，恢复仍待完成 |
 | 服务管理、权限、控制 API、系统 I/O | {服务、控制 API 或操作系统返回的具体原因} |
 
-共享诊断的逐条中文原文可在语言资源中查阅。[存储、监听、服务和控制 API](../internal/i18n/locales/zh-Hans.diagnostics.json) · [运行资源校验](../internal/i18n/locales/zh-Hans.geo-validation.json) · [页面与结果文案](../internal/i18n/locales/zh-Hans.pages.json)
+共享诊断的逐条中文原文可在语言资源中查阅。[存储、监听、服务和控制 API](../internal/i18n/locales/zh-Hans.diagnostics.json) · [运行资源校验](../internal/i18n/locales/zh-Hans.geo.json) · [页面与结果文案](../internal/i18n/locales/zh-Hans.pages.json)

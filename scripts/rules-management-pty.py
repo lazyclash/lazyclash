@@ -76,7 +76,7 @@ def no_matches_clear_position(terminal, message):
     body = ["".join(row[left:right]).strip() for row in cells[top + 1:bottom]]
     assert [line for line in body if line] == [message], "provider body has content beyond its no-matches message"
     assert message_y == top + (bottom - top) // 2, "provider no-matches message is not vertically centered"
-    search_y = top - 3
+    search_y = top - 2
     search_row = cells[search_y]
     clear_x = next(x for x in range(left, right - 2) if search_row[x:x + 3] == ["x", " ", "│"])
     return clear_x, search_y
@@ -97,9 +97,50 @@ def rule_positions(terminal):
     return result
 
 
-def fixed_controls(terminal, words, *, filtered=False):
-    return {key: label_position(terminal, words[key]) for key in
-            ("providers.update_matches" if filtered else "providers.update_all", "providers.close")}
+SCROLL_SOURCES = ["scroll-%02d" % i for i in range(15)]
+
+
+def refresh_position(terminal, name=None):
+    # The batch icon is on the modal title row. Row actions share the
+    # same glyph, so bind retry to the failed provider's own row.
+    if name is None:
+        y = next(y for y, row in enumerate(terminal.screen.cells) if "▦" in row and "↻" in row)
+    else:
+        _, y = RULES.position(terminal, name)
+    return terminal.screen.cells[y].index("↻"), y
+
+
+def click_refresh(terminal, label, name=None):
+    point = refresh_position(terminal, name)
+    terminal.hover(*point)
+    terminal.wait(label)
+    RULES.click_cell(terminal, *point)
+    terminal.hover(0, 0)
+
+
+def fixed_controls(terminal, words):
+    return refresh_position(terminal), label_position(terminal, words["providers.close"])
+
+
+def check_filtered_scroll(preview, terminal, output, words, args, total):
+    RULES.search(terminal, "scroll-")
+    terminal.wait(words["providers.filtered_count"] % (len(SCROLL_SOURCES), total))
+    first = SCROLL_SOURCES[0]
+    for width, height in SIZES:
+        terminal.resize(width, height)
+        terminal.settle()
+        terminal.key(b"\x1b[H")
+        terminal.wait(first)
+        terminal.settle()
+        fixed = fixed_controls(terminal, words)
+        x, y = RULES.position(terminal, first)
+        wheel(terminal, x + 1, y + 1, count=8)
+        terminal.wait_absent(first)
+        assert fixed_controls(terminal, words) == fixed, "panel controls scrolled"
+        preview.capture(terminal, output, "providers-scrolled-%dx%d" % (width, height), args)
+        terminal.key(b"\x1b[H")
+        terminal.wait(first)
+        preview.capture(terminal, output, "providers-filtered-%dx%d" % (width, height), args)
 
 
 def calls(report):
@@ -123,8 +164,10 @@ def exercise(preview, binary, output, language, profile, args):
         assert "source.example.invalid" not in main_positions, "main-list fixture never scrolled"
         click_label(terminal, words["providers.title.rules"], header=True)
         terminal.wait("remote_rules")
-        terminal.wait("inline_rules")
+        terminal.wait("local_rules")
         terminal.wait(words["providers.close"])
+        assert "inline_rules" not in terminal.screen.text()
+        sources = ["remote_rules", "local_rules", *SCROLL_SOURCES]
         preview.capture(terminal, output, "providers-clean", args)
 
         # A modal owns normal keys, clicks and wheels. Neither navigation nor
@@ -153,7 +196,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         terminal.wait("remote_rules")
 
-        # A long Inline-only fixture verifies independent body scrolling. The
+        # A long external-provider fixture verifies independent body scrolling. The
         # title/actions and footer stay fixed while body rows leave the screen.
         first_x, first_y = RULES.position(terminal, "remote_rules")
         wheel(terminal, first_x + 2, first_y + 1, count=8)
@@ -165,63 +208,58 @@ def exercise(preview, binary, output, language, profile, args):
         # Home selects the first source in the backend's observed order.
         terminal.key(b"u")
         RULES.wait_until(terminal, lambda: report.exists() and calls(report)["provider_updates"] == ["remote_rules"], "single HTTP provider update did not finish")
-        terminal.wait(words["providers.success"])
-        click_label(terminal, words["providers.update_all"])
-        RULES.wait_until(terminal, lambda: len(calls(report)["provider_attempts"] or []) == 3, "Update all did not attempt its external providers")
+        terminal.wait(words["providers.entries.rules"] % "21")
+        click_refresh(terminal, words["providers.update_all"])
+        expected = ["remote_rules", *sources]
+        RULES.wait_until(terminal, lambda: len(calls(report)["provider_attempts"]) == len(expected),
+                         "Update all did not attempt its external providers")
         failure = words["providers.failed"] % "fixture local source read failed"
         terminal.wait(failure)
         terminal.settle()
         partial = calls(report)
-        assert sorted(partial["provider_attempts"]) == ["local_rules", "remote_rules", "remote_rules"], partial
-        assert partial["provider_updates"] == ["remote_rules", "remote_rules"] and partial["provider_failures"] == ["local_rules"], partial
+        assert sorted(partial["provider_attempts"]) == sorted(expected), partial
+        assert sorted(partial["provider_updates"] + ["local_rules"]) == sorted(expected), partial
+        assert partial["provider_failures"] == ["local_rules"], partial
         preview.capture(terminal, output, "providers-partial-failure", args)
-        click_label(terminal, words["providers.retry"])
-        RULES.wait_until(terminal, lambda: len(calls(report)["provider_attempts"] or []) == 4, "failed File source did not retry independently")
+        click_refresh(terminal, words["providers.retry"], "local_rules")
+        RULES.wait_until(terminal, lambda: len(calls(report)["provider_attempts"]) == len(expected) + 1,
+                         "failed File source did not retry independently")
         terminal.wait_absent(failure)
         terminal.settle()
-        assert sorted(calls(report)["provider_updates"]) == ["local_rules", "remote_rules", "remote_rules"], calls(report)
+        assert calls(report)["provider_attempts"][-1] == "local_rules"
+        assert sorted(calls(report)["provider_updates"]) == sorted(expected), calls(report)
         preview.capture(terminal, output, "providers-updated", args)
         terminal.key(b"/")
         RULES.paste(terminal, "remote_rules")
-        terminal.wait(words["providers.update_scope"] % (1, 2))
+        terminal.wait(words["providers.filtered_count"] % (1, len(sources)))
         terminal.key(b"\x1b[Z")  # Shift+Tab moves from search to the matching batch.
-        terminal.settle()
+        terminal.wait(words["providers.update_matches"])
         preview.capture(terminal, output, "providers-matching-only", args)
         terminal.key(b"\r")
-        RULES.wait_until(terminal, lambda: len(calls(report)["provider_updates"]) >= 4, "filtered update did not finish")
-        assert calls(report)["provider_attempts"][4:] == ["remote_rules"], "filtered update touched a hidden source"
+        RULES.wait_until(terminal, lambda: len(calls(report)["provider_updates"]) == len(expected) + 1,
+                         "filtered update did not finish")
+        assert calls(report)["provider_attempts"][len(expected) + 1:] == ["remote_rules"], "filtered update touched a hidden source"
         RULES.search(terminal, "inline")
-        terminal.wait("inline_rules")
-        terminal.wait(words["providers.update_scope"] % (0, 2))
-        click_label(terminal, words["providers.update_matches"])
+        terminal.wait(words["providers.no_matches.rules"])
+        terminal.wait(words["providers.filtered_count"] % (0, len(sources)))
+        # A just-completed update can still name its source in a toast.
+        no_matches_clear_position(terminal, words["providers.no_matches.rules"])
+        assert "inline_rules" not in terminal.screen.text()
+        RULES.click_cell(terminal, *refresh_position(terminal))
+        terminal.key(b"u")
         terminal.settle()
-        assert len(calls(report)["provider_attempts"]) == 5, "read-only results updated hidden sources"
-        terminal.wait_absent("remote_rules")
-        assert words["providers.readonly"] in terminal.screen.text(), "inline source was not presented read only"
-        for width, height in SIZES:
-            terminal.resize(width, height)
-            terminal.settle()
-            terminal.wait("inline_rules")
-            fixed = fixed_controls(terminal, words, filtered=True)
-            first_x, first_y = RULES.position(terminal, "inline_rules")
-            wheel(terminal, first_x + 1, first_y + 1, count=8)
-            terminal.wait_absent("inline_rules")
-            assert fixed_controls(terminal, words, filtered=True) == fixed, "resizing mixed fixed controls with scrolling content"
-            preview.capture(terminal, output, "providers-scrolled-%dx%d" % (width, height), args)
-            terminal.key(b"\x1b[H")
-            terminal.settle()
-            terminal.wait("inline_rules")
-            preview.capture(terminal, output, "providers-filtered-%dx%d" % (width, height), args)
+        assert len(calls(report)["provider_attempts"]) == len(expected) + 2, "hidden sources were updated"
+        check_filtered_scroll(preview, terminal, output, words, args, len(sources))
         click_label(terminal, words["providers.close"])
         terminal.wait("source-59.example.invalid")
         assert rule_positions(terminal) == main_positions, "closing modal lost the main rule-list position"
         assert any(re.search(r"(?:^|\s)source\s+" + r"x" + r"(?:\s|$)", row) for row in terminal.screen.text().splitlines()), "closing modal lost the main rule search"
         preview.capture(terminal, output, "main-rules-restored", args)
         terminal.key(b"\r")  # Focus returns to the original header button.
-        terminal.wait("inline_rules")
-        terminal.settle()
+        terminal.wait(SCROLL_SOURCES[0])
+        terminal.wait(words["providers.filtered_count"] % (len(SCROLL_SOURCES), len(sources)))
         terminal.key(b"q")
-        terminal.wait_absent("inline_rules")
+        terminal.wait_absent(SCROLL_SOURCES[0])
         terminal.settle()
         terminal.wait("source-59.example.invalid")
         assert rule_positions(terminal) == main_positions, "q-close lost the main rule-list position"

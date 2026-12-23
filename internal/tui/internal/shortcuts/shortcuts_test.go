@@ -10,8 +10,8 @@ import (
 
 func TestSceneLetters(t *testing.T) {
 	for label, cmd := range map[string]Command{
-		"L": InstallLanguage, "S": ToggleSky, "M": ToggleScene,
-		"Z": PetCat, "D": TransferDetails, "Q": CloseAbout,
+		"L": InstallLanguage, "S": ToggleSky,
+		"Z": PetCat, "Q": CloseAbout,
 	} {
 		if cmd.Help().Key != label {
 			t.Fatalf("expected keycap %s, got %q", label, cmd.Help().Key)

@@ -113,7 +113,7 @@ def main():
                 terminal.resize(columns, rows)
                 terminal.wait("Go to installation")
                 terminal.settle()
-                if "Subscription URL or local file path" in terminal.screen.text():
+                if "Subscription URL or config path" in terminal.screen.text():
                     raise AssertionError("uninstalled profile page exposed a source input")
             terminal.click_text("Go to installation")
             terminal.wait("Download and install")
@@ -132,7 +132,7 @@ def main():
                 terminal.wait(label)
             terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
             terminal.wait("Acceleration URL")
-            terminal.replace_default_acceleration_url("https://accelerator.example.invalid/")
+            terminal.enter_acceleration_url("https://accelerator.example.invalid/")
             terminal.key(b"\x1b")
             terminal.wait_absent("Acceleration URL")
 
@@ -214,7 +214,6 @@ def main():
             mark = len(terminal.text())
             terminal.key(b"\r")
             terminal.wait("is installed and verified", after=mark)
-            terminal.wait("View overview")
             terminal.wait("Import subscription")
             terminal.wait("Start core")
             if args.conflict_port:
@@ -222,8 +221,9 @@ def main():
                     if unexpected in terminal.text():
                         raise AssertionError("Installation reported a port issue before explicit Start: " + unexpected)
             terminal.key(b"3")
-            terminal.wait_absent("View overview")
+            terminal.wait_absent("Import subscription")
             terminal.key(b"1")
+            terminal.wait("Start core")
             if args.mode == "install-local-start" and args.conflict_port:
                 start_with_port_conflict(terminal, instance, args.conflict_port, args.mixed_port)
             elif args.mode == "install-local-start":
@@ -242,9 +242,9 @@ def main():
                 if not active["Active"] or active["PID"] <= 0:
                     raise AssertionError("Start core did not start the dedicated service")
             else:
-                terminal.click_text("View overview")
+                terminal.key(b"\x1b")
                 terminal.wait("Stopped")
-            terminal.wait_absent("View overview")
+            terminal.wait_absent("Import subscription")
             terminal.exit()
         elif args.mode == "no-profile":
             terminal.wait("Running")
@@ -327,7 +327,7 @@ def main():
                 raise AssertionError("The proxy-port-only edit replaced Mihomo")
 
             runtime_stage = "editing the HTTP listener"
-            terminal.click_text("HTTP(S) Listener")
+            terminal.click_settings_gear("HTTP(S) Listener")
             terminal.wait("Edit External Control (API)")
             terminal.wait("API listening address")
             has_address = bool(initial["controller_port"] or initial.get("https_address"))
@@ -370,7 +370,7 @@ def main():
             paused = dict(expected, external_control_paused=True)
             for before, after in ((expected, paused), (paused, expected)):
                 runtime_stage = "pausing the listeners" if after.get("external_control_paused") else "resuming the listeners"
-                terminal.click_text("HTTP(S) Listener")
+                terminal.click_settings_gear("HTTP(S) Listener")
                 terminal.wait("Edit External Control (API)")
                 terminal.wait("Enable HTTP(S) API listeners")
                 terminal.wait(address)
@@ -684,7 +684,7 @@ def main():
             if cli("status", "--json")["Service"]["PID"] != pid:
                 raise AssertionError("Pressing r in Proxies restarted the running core")
             terminal.key(b"3")
-            terminal.wait("Subscription URL or local file path")
+            terminal.wait("Subscription URL or config path")
             terminal.resize(20, 5)
             time.sleep(0.1)
             terminal.resize(120, 40)

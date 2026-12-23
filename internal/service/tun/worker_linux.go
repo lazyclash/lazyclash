@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -64,7 +64,7 @@ func pinCore(pid, uid int, start uint64) (int, error) {
 	if err != nil {
 		return -1, fmt.Errorf("TUN requires pidfd support: %w", err)
 	}
-	stat, err := procfs.ReadStat(pid)
+	stat, err := process.ReadStat(pid)
 	if err != nil || stat.StartTicks != start || stat.State == 'Z' {
 		unix.Close(fd)
 		return -1, errors.New("TUN core process changed")

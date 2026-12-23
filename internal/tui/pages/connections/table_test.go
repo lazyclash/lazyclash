@@ -1,6 +1,8 @@
 package connections
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"slices"
 	"strings"
@@ -96,9 +98,7 @@ func TestWindowClipsCompactRowsWithoutChangingDocumentCoordinates(t *testing.T) 
 			}
 			v := ListView{Source: Source{Live: snapshot, ObservedAt: time.Unix(1200, 0)}, Locale: i18n.New(i18n.English)}
 			list, err := v.Filter(Filter{}, ByNewest, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			leading := layout.Block{Lines: []string{"search", "sort", "warning"}}
 			full := v.Window(leading, list, width, -1, 0)
 			if full.Total != 3+len(list)*RowHeight(width) || len(full.Lines) != full.Total || len(full.Targets) != len(list) {
@@ -146,9 +146,7 @@ func TestWindowBoundsLineAndHitStorageForLargeSamples(t *testing.T) {
 	}
 	v := ListView{Source: Source{Live: snapshot}, Locale: i18n.New(i18n.English)}
 	list, err := v.Filter(Filter{}, ByNewest, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	copy := list.At(0)
 	copy.ID = "edited"
 	if list.At(0).ID == copy.ID || list.Index("0", 0, false) != len(list)-1 {

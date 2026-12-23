@@ -14,11 +14,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-
-	"github.com/nelvko/lazyclash/internal/tui/components"
-
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func rulesMouseModel(t testing.TB, count, width, height int) Model {
@@ -29,18 +28,18 @@ func rulesMouseModel(t testing.TB, count, width, height int) Model {
 	m := newTestModel(context.Background(), backend, "zh-Hans")
 	t.Cleanup(m.cancel)
 	m.snapshot, m.snapshotReady = backend.snapshot, true
-	m.busy, m.job, m.logoIntro.used = false, "", true
+	m.busy, m.job = false, ""
 	m.width, m.height, m.page, m.focus = width, height, "rules", "rule.0"
 	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	m.rules.Active, m.rules.Received = true, true
-	m.rules.Source = rulepage.SourceOf(m.snapshot)
-	rules := make([]controller.Rule, count)
-	for i := range rules {
-		rules[i] = controller.Rule{Index: i, Type: "RuleSet", Payload: fmt.Sprintf("%04d.中文规则.example.invalid", i), Proxy: "默认代理", Size: 100}
+	m.rules.Source = rules.SourceOf(m.snapshot)
+	rows := make([]controller.Rule, count)
+	for i := range rows {
+		rows[i] = controller.Rule{Index: i, Type: "RuleSet", Payload: fmt.Sprintf("%04d.中文规则.example.invalid", i), Proxy: "默认代理", Size: 100}
 	}
-	m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: rules}
+	m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: rows}
 	m.message, m.failure = "", ""
-	m.notification.items = nil
+	m.notification.Items = nil
 	m.notification.source = m.notificationSource()
 	m.reconcileRules()
 	m.layout()
@@ -60,7 +59,7 @@ func TestRulesWindowMatchesCompleteBody(t *testing.T) {
 						{Index: 3, Type: "Domain", Payload: "needle.example", Proxy: "REJECT", Size: -1, Extra: &controller.RuleExtra{Disabled: true}},
 					}
 					m.rules.Search.SetValue("needle")
-					m.rules.Selected = rulepage.Identity(m.rules.Snapshot.Rules[2])
+					m.rules.Selected = rules.Identity(m.rules.Snapshot.Rules[2])
 					m.focus, m.hover = "rule.3", "rule.95"
 				case "empty":
 					m.rules.Snapshot.Rules = nil
@@ -77,7 +76,7 @@ func TestRulesWindowMatchesCompleteBody(t *testing.T) {
 					r.Payload = strings.Repeat("中文🚀.example.invalid/", 12)
 					r.Extra = &controller.RuleExtra{Disabled: true, HitCount: 4, MissCount: 8}
 					m.rules.Snapshot.Rules[0] = r
-					m.rules.Expanded, m.rules.Selected, m.focus = rulepage.Identity(r), rulepage.Identity(r), "rule.0"
+					m.rules.Expanded, m.rules.Selected, m.focus = rules.Identity(r), rules.Identity(r), "rule.0"
 				}
 				for _, offset := range []int{0, 1, 2, 3, 17, 80, 10000} {
 					m.scroll = offset
@@ -85,10 +84,10 @@ func TestRulesWindowMatchesCompleteBody(t *testing.T) {
 					full.Scroll, full.Header = offset, m.pageHeader()
 					g := dashboardGeometry(full)
 					if full.BodyTopRows > 0 {
-						full.BodyTop = m.rulesView().Toolbar(g.width, full.BodyTopRows)
+						full.Body.Top = m.rulesView().Toolbar(g.Width, full.BodyTopRows)
 					}
 					window := full
-					full.Body, full.BodyTargets = m.rulesView().Full(g.width)
+					full.Body.Block = m.rulesView().Window(g.Width, 0, -1).Block
 					m.populatePageBody(&window)
 					want, wantHits, wantTotal := renderDashboard(full)
 					got, gotHits, gotTotal := renderDashboard(window)
@@ -109,9 +108,9 @@ func TestRulesWindowBuildsTargetsOnlyForVisibleRows(t *testing.T) {
 			m := rulesMouseModel(t, 2000, size[0], size[1])
 			expanded := &m.rules.Snapshot.Rules[1000]
 			expanded.Payload = strings.Repeat("中文规则🚀.example.invalid/", 12)
-			m.rules.Expanded = rulepage.Identity(*expanded)
+			m.rules.Expanded = rules.Identity(*expanded)
 			g := dashboardGeometry(m.dashboardOptions())
-			full := m.rulesView().Targets(g.width)
+			full := m.rulesView().Targets(g.Width)
 			var middle layout.Region
 			for _, target := range full {
 				if target.ID == "rule.1000" {
@@ -123,10 +122,10 @@ func TestRulesWindowBuildsTargetsOnlyForVisibleRows(t *testing.T) {
 				t.Fatalf("fixture must contain one tall row: %+v", middle)
 			}
 			for _, offset := range []int{0, middle.Y - 1, middle.Y + 1, middle.Y + middle.H - 1, middle.Y + middle.H, 10000} {
-				body := m.rulesView().Window(g.width, offset, g.height)
+				body := m.rulesView().Window(g.Width, offset, g.Height)
 				var want, got []layout.Region
 				for _, hit := range full {
-					if strings.HasPrefix(hit.ID, "rule.") && hit.Y < body.Start+g.height && hit.Y+hit.H > body.Start {
+					if strings.HasPrefix(hit.ID, "rule.") && hit.Y < body.Start+g.Height && hit.Y+hit.H > body.Start {
 						want = append(want, hit)
 					}
 				}
@@ -188,7 +187,7 @@ func TestRulesWheelPreservesSelectionAndMapsNewHover(t *testing.T) {
 				for _, button := range []tea.MouseButton{tea.MouseWheelDown, tea.MouseWheelUp} {
 					for i := 0; i < 20; i++ {
 						var cmd tea.Cmd
-						m, cmd = update(m, tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 1, Button: button})
+						m, cmd = update(m, tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 1, Button: button})
 						offset := 3 * (i + 1)
 						if button == tea.MouseWheelUp {
 							offset = 60 - offset
@@ -204,13 +203,13 @@ func TestRulesWheelPreservesSelectionAndMapsNewHover(t *testing.T) {
 				for _, boundary := range []struct {
 					offset int
 					button tea.MouseButton
-				}{{0, tea.MouseWheelUp}, {m.total - g.height, tea.MouseWheelDown}} {
+				}{{0, tea.MouseWheelUp}, {m.total - g.Height, tea.MouseWheelDown}} {
 					m.scroll = boundary.offset
 					m.renderLayout()
-					m, _ = update(m, tea.MouseMotionMsg{X: g.x + 8, Y: g.y + 1})
+					m, _ = update(m, tea.MouseMotionMsg{X: g.X + 8, Y: g.Y + 1})
 					screen, hover := m.screen, m.hover
 					var cmd tea.Cmd
-					m, cmd = update(m, tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 1, Button: boundary.button})
+					m, cmd = update(m, tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 1, Button: boundary.button})
 					if cmd != nil || m.scroll != boundary.offset || m.screen != screen || m.hover != hover || m.focus != focus || m.rules.Selected != selected || m.rules.Generation != generation {
 						t.Fatal("boundary wheel changed view, focus or selection")
 					}
@@ -235,14 +234,14 @@ func TestRulesMousePreservesOverlayOwnership(t *testing.T) {
 		m.layout()
 		focus, selected := m.focus, m.rules.Selected
 		g := dashboardGeometry(m.dashboardOptions())
-		m, _ = update(m, tea.MouseWheelMsg{X: 50, Y: g.y + 1, Button: tea.MouseWheelDown})
+		m, _ = update(m, tea.MouseWheelMsg{X: 50, Y: g.Y + 1, Button: tea.MouseWheelDown})
 		if !m.sidebarOpen || m.scroll != 0 || m.focus != focus || m.rules.Selected != selected || strings.HasPrefix(m.hover, "rule.") {
 			t.Fatal("popup backdrop allowed wheel into rules")
 		}
 	})
 	t.Run("menu", func(t *testing.T) {
 		m := rulesMouseModel(t, 670, 160, 45)
-		m.menu.Show([]components.MenuItem{{ID: "first", Label: "First"}, {ID: "second", Label: "Second"}}, 30, 10)
+		m.menu.Show([]widget.MenuItem{{ID: "first", Label: "First"}, {ID: "second", Label: "Second"}}, 30, 10)
 		m.renderLayout()
 		bounds := m.menu.Bounds()
 		event := tea.MouseWheelMsg{X: bounds.X + 1, Y: bounds.Y + 1, Button: tea.MouseWheelDown}
@@ -256,21 +255,21 @@ func TestRulesMousePreservesOverlayOwnership(t *testing.T) {
 	})
 	t.Run("notification", func(t *testing.T) {
 		m := rulesMouseModel(t, 670, 160, 45)
-		m.notification.items = []Notification{{ID: 1, Kind: "error", Message: "Fixture notification"}}
+		m.notification.Items = []notice.Item{{ID: 1, Kind: "error", Message: "Fixture notification"}}
 		m.layout()
-		toasts := m.notification.overlays
+		toasts := m.notification.Overlays
 		if len(toasts) != 1 {
 			t.Fatal("fixture did not expose one notification")
 		}
 		focus, selected, generation := m.focus, m.rules.Selected, m.rules.Generation
 		toast := toasts[0].Bounds
 		m, _ = update(m, tea.MouseWheelMsg{X: toast.X + 1, Y: toast.Y, Button: tea.MouseWheelDown})
-		if m.scroll != 0 || len(m.notification.items) != 1 || m.focus != focus || m.rules.Selected != selected || m.rules.Generation != generation {
+		if m.scroll != 0 || len(m.notification.Items) != 1 || m.focus != focus || m.rules.Selected != selected || m.rules.Generation != generation {
 			t.Fatal("notification wheel affected rules or dismissed notification")
 		}
 		g := dashboardGeometry(m.dashboardOptions())
-		m, _ = update(m, tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 10, Button: tea.MouseWheelDown})
-		if m.scroll != 3 || len(m.notification.items) != 1 || m.focus != focus || m.rules.Selected != selected {
+		m, _ = update(m, tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 10, Button: tea.MouseWheelDown})
+		if m.scroll != 3 || len(m.notification.Items) != 1 || m.focus != focus || m.rules.Selected != selected {
 			t.Fatal("notification blocked wheel outside its bounds")
 		}
 	})
@@ -307,22 +306,22 @@ func BenchmarkRulesMouse(b *testing.B) {
 				b.Run(fmt.Sprintf("%d/%dx%d/%s", count, size[0], size[1], mode), func(b *testing.B) {
 					m := rulesMouseModel(b, count, size[0], size[1])
 					g := dashboardGeometry(m.dashboardOptions())
-					m, _ = update(m, tea.MouseMotionMsg{X: g.x + 8, Y: g.y})
+					m, _ = update(m, tea.MouseMotionMsg{X: g.X + 8, Y: g.Y})
 					b.ReportAllocs()
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						var msg tea.Msg
 						switch mode {
 						case "motion-change":
-							msg = tea.MouseMotionMsg{X: g.x + 8, Y: g.y + 3*((i+1)%2)}
+							msg = tea.MouseMotionMsg{X: g.X + 8, Y: g.Y + 3*((i+1)%2)}
 						case "motion-same":
-							msg = tea.MouseMotionMsg{X: g.x + 8, Y: g.y}
+							msg = tea.MouseMotionMsg{X: g.X + 8, Y: g.Y}
 						case "wheel":
 							button := tea.MouseWheelDown
 							if i%2 != 0 {
 								button = tea.MouseWheelUp
 							}
-							msg = tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 1, Button: button}
+							msg = tea.MouseWheelMsg{X: g.X + 8, Y: g.Y + 1, Button: button}
 						}
 						next, _ := m.Update(msg)
 						m = next.(Model)

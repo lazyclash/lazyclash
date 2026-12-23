@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -32,7 +34,7 @@ func TestCoreHelpAndCompletionsAreReadOnly(t *testing.T) {
 		want []string
 	}{
 		{[]string{"core"}, []string{"运行管理", "开机自启", "安装与更新", "enable", "disable", "upgrade"}},
-		{[]string{"help", "core", "uninstall"}, []string{"lazyclash core disable", "lazyclash core stop"}},
+		{[]string{"help", "core", "uninstall"}, []string{"自动停止", "关闭自启", "保留订阅", "-y, --yes", "跳过卸载确认"}},
 		{[]string{"on", "--help"}, []string{"Bash", "source", "提示符"}},
 		{[]string{"help", "off"}, []string{"清除 lazyclash", "恢复原有绕过列表", "--stop", "所有终端和应用"}},
 		{[]string{"__complete", "core", ""}, []string{"start\t", "enable\t", "disable\t", "uninstall\t"}},
@@ -81,9 +83,7 @@ func TestHelpUsesRealCommandMetadataWithoutRunningHandlers(t *testing.T) {
 			var out, stderr bytes.Buffer
 			root.SetOut(&out)
 			root.SetErr(&stderr)
-			if err := root.ExecuteContext(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, root.ExecuteContext(context.Background()))
 			text := out.String()
 			if ran || stderr.Len() != 0 || strings.Contains(text, "\x1b") ||
 				!strings.Contains(text, "Usage") || !strings.Contains(text, "--fixture-root") ||

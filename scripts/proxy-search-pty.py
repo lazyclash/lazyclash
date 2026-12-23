@@ -194,8 +194,10 @@ def expanded_restoration(terminal, proxy, preview, output, words, args):
     node_y = proxy.candidate_position(terminal, "US 01")[1]
     proxy.wheel_body(terminal)
     pinned_x, pinned_y, pinned_arrow, pinned = proxy.group_header(terminal, "PROXY")
-    assert (pinned_x, pinned_y, pinned_arrow) == (heading_x, heading_y, arrow_x) and pinned_y > search_y, (
-        "the pinned group header moved relative to the search field")
+    # The inline heading follows a blank row. On scroll it sticks directly
+    # below the search frame, with both action columns unchanged.
+    assert (heading_y, pinned_y) == (search_y + 3, search_y + 2)
+    assert (pinned_x, pinned_arrow) == (heading_x, arrow_x), "pinning moved group actions"
     assert pinned.endswith(heading[heading.index("PROXY"):]), "the pinned search result lost group fields or actions"
     assert pinned_y < proxy.candidate_position(terminal, "US 01")[1] < node_y, "the matching nodes did not scroll below their header"
     assert placeholder in "".join(terminal.screen.cells[search_y]), "scrolling moved the pinned search field"

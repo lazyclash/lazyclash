@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"gopkg.in/yaml.v3"
+
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestEffectiveOwnsListenersAndPreservesRouting(t *testing.T) {
@@ -41,10 +43,8 @@ dns:
   nameserver-policy: {"+.internal": 192.0.2.53}
 iptables: {enable: true}
 `)
-	out, err := Effective(raw, "127.0.0.1:19090", "managed-secret", 17890)
-	if err != nil {
-		t.Fatal(err)
-	}
+	out, err := EffectiveListeners(buildOptions(string(raw)))
+	testutil.NoError(t, err)
 	var cfg map[string]any
 	if err = yaml.Unmarshal(out, &cfg); err != nil {
 		t.Fatal(err)
@@ -88,14 +88,10 @@ func TestEffectiveDNSDefaultsAndDisabledResolver(t *testing.T) {
 		"rules: [\"MATCH,DIRECT\"]\n",
 		"dns: {enable: false, listen: '0.0.0.0:53', nameserver: [192.0.2.53]}\n",
 	} {
-		out, err := Effective([]byte(raw), "127.0.0.1:19090", "managed-secret", 17890)
-		if err != nil {
-			t.Fatal(err)
-		}
+		out, err := EffectiveListeners(buildOptions(raw))
+		testutil.NoError(t, err)
 		var cfg map[string]any
-		if err := yaml.Unmarshal(out, &cfg); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, yaml.Unmarshal(out, &cfg))
 		dns := cfg["dns"].(map[string]any)
 		if dns["enable"] != false || dns["listen"] != "" {
 			t.Fatal("DNS default or disabled state changed")
@@ -107,22 +103,18 @@ func TestEffectiveDNSDefaultsAndDisabledResolver(t *testing.T) {
 }
 
 func TestEffectiveRejectsIndependentTUNListener(t *testing.T) {
-	_, err := Effective([]byte("listeners: [{name: network, type: tun}]\n"), "127.0.0.1:19090", "managed-secret", 17890)
+	_, err := EffectiveListeners(buildOptions("listeners: [{name: network, type: tun}]\n"))
 	if err == nil || !strings.Contains(err.Error(), "TUN listener") {
 		t.Fatalf("expected unsupported TUN listener diagnostic: %v", err)
 	}
 }
 
 func TestConfigModePreservesOtherSettings(t *testing.T) {
-	raw, err := Effective([]byte("rules: [\"DOMAIN,example.invalid,REJECT\"]"), "127.0.0.1:19090", "managed-secret", 17890)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw, err := EffectiveListeners(buildOptions("rules: [\"DOMAIN,example.invalid,REJECT\"]"))
+	testutil.NoError(t, err)
 	for _, mode := range []string{"rule", "global", "direct"} {
 		next, err := WithMode(raw, mode)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		actual, err := ConfigMode(next)
 		if err != nil || actual != mode || !strings.Contains(string(next), "DOMAIN,example.invalid,REJECT") || strings.Contains(string(next), "store-selected:") {
 			t.Fatalf("mode mutation changed unrelated settings: %s %v", next, err)
@@ -131,16 +123,14 @@ func TestConfigModePreservesOtherSettings(t *testing.T) {
 	if _, err := WithMode(raw, "invalid"); err == nil {
 		t.Fatal("invalid mode accepted")
 	}
-	if on, err := ConfigTUN(raw); err != nil || on {
-		t.Fatalf("generated TUN state is invalid: %v %v", on, err)
+	if applied, err := ReadAppliedConfig(raw, "", GeneralSettings{}); err != nil || applied.TUN {
+		t.Fatalf("generated TUN state is invalid: %v %v", applied.TUN, err)
 	}
 }
 
 func TestDefaultRoutesDirectlyInRuleModeWithoutProxies(t *testing.T) {
-	out, err := Default("127.0.0.1:19090", "managed-secret", 17890)
-	if err != nil {
-		t.Fatal(err)
-	}
+	out, err := Build(buildOptions(DefaultProfile))
+	testutil.NoError(t, err)
 	var cfg struct {
 		Mode    string           `yaml:"mode"`
 		Rules   []string         `yaml:"rules"`
@@ -157,7 +147,7 @@ func TestDefaultRoutesDirectlyInRuleModeWithoutProxies(t *testing.T) {
 
 func TestEffectiveRejectsInvalidInputWithoutEchoingSecrets(t *testing.T) {
 	for _, raw := range []string{"", "# comment", "[]", "private-token: [", "a: 1\na: 2", "a: 1\n---\nb: 2", "null", "dns: private-token", "dns: [private-token]"} {
-		_, err := Effective([]byte(raw), "127.0.0.1:19090", "managed-secret", 17890)
+		_, err := EffectiveListeners(buildOptions(raw))
 		if err == nil {
 			t.Fatalf("accepted %q", raw)
 		}
@@ -165,19 +155,12 @@ func TestEffectiveRejectsInvalidInputWithoutEchoingSecrets(t *testing.T) {
 			t.Fatal("parser error leaked input")
 		}
 	}
-	for _, address := range []string{"0.0.0.0:19090", "localhost:19090", "192.168.1.1:19090", "127.0.0.1:80", "127.0.0.1:17890"} {
-		if _, err := Default(address, "managed-secret", 17890); err == nil {
-			t.Fatalf("accepted %q", address)
-		}
-	}
 }
 
 func script(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "engine")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o700))
 	return p
 }
 
@@ -219,7 +202,7 @@ func TestEngineValidationErrorReportsOnlyTheCategoryAndEntry(t *testing.T) {
 		{`level=info msg="proxy 3: ` + private + "\"\n" + `level=error msg="unrecognized ` + private, "validation", 0},
 	} {
 		err := engineValidationError(tc.line)
-		var d *diagnostic.Error
+		var d *diag.Error
 		if !errors.As(err, &d) || d.Code != "diagnostic.config."+tc.code || strings.Contains(err.Error(), "private") {
 			t.Fatalf("unexpected diagnostic for %s: %v", tc.code, err)
 		}

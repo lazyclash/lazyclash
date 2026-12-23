@@ -1,8 +1,9 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -12,24 +13,21 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
 // TestOverviewPTYFixture runs the real TUI with isolated in-memory observations.
 // It does not read managed data, contact a core or change system services.
 func TestOverviewPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_OVERVIEW_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Overview PTY report path required")
-	}
+	report := ptyReportPath(t, "OVERVIEW")
 	scenario := os.Getenv("LAZYCLASH_OVERVIEW_PTY_SCENARIO")
 	if scenario == "" {
 		scenario = "running"
@@ -38,16 +36,11 @@ func TestOverviewPTYFixture(t *testing.T) {
 	var websites websiteStore = b.fakeBackend
 	if scenario == "manage-websites" || scenario == "website-list" {
 		b.websiteHome = filepath.Join(filepath.Dir(report), "settings")
-		websites = preferences.WebsiteList{Home: b.websiteHome, SettingsDir: b.websiteHome}
+		websites = prefs.WebsiteList{Home: b.websiteHome, SettingsDir: b.websiteHome}
 	}
-	language := os.Getenv("LAZYCLASH_OVERVIEW_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, websites, language); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(map[string]int64{
+	language := ptyLanguage("OVERVIEW")
+	testutil.NoError(t, Run(context.Background(), b, websites, language))
+	writePTYReport(t, report, map[string]int64{
 		"service_changes": b.controls.Load(), "modes": b.modes.Load(), "reapplications": b.reapplications.Load(),
 		"selections": b.selections.Load(), "runtime_queries": b.runtimeQueries.Load(),
 		"ip_lookups":     b.ipLookups.Load(),
@@ -56,12 +49,6 @@ func TestOverviewPTYFixture(t *testing.T) {
 		"tun_changes":    b.tunChanges.Load(), "terminal_changes": b.terminalChanges.Load(),
 		"settings_reads": b.settingsReads.Load(), "settings_writes": b.settingsWrites.Load(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 type overviewPTYBackend struct {
@@ -86,7 +73,7 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		Installed: true, ConfigReady: true, HasRun: true, GuideDismissed: true,
 		Version: "v1.19.33", RunningVersion: "v1.19.33",
 		Applied: "overview-preview", AppliedName: "日常订阅 · 工作与生活.yaml", Generation: "overview-pty-generation",
-		TerminalProxy: shellintegration.Status{Shell: "bash", State: "off", Loaded: true, Installed: true},
+		TerminalProxy: shellproxy.Status{Shell: "bash", State: "off", Loaded: true, Installed: true},
 		Profiles:      []string{"default", "overview-preview", "travel"},
 		ProfileDetails: []app.ProfileInfo{{ID: "overview-preview", Name: "日常订阅 · 工作与生活.yaml",
 			Core: "mihomo", Kind: "remote", Origin: "subscription.example", Validated: true,
@@ -106,12 +93,12 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	}
 	s.RuntimeSettings.MixedPort = s.MixedPort
 	if scenario == "desktop" || scenario == "pending" {
-		s.TerminalBypass.Current = localproxy.Bypass
+		s.TerminalBypass.Current = proxy.Bypass
 	}
 	if scenario == "desktop" || scenario == "tun-notices" {
 		s.Capabilities.SystemProxy.Supported = true
 		s.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "on", CanDisable: true, Port: s.MixedPort}
-		s.SystemProxy.Bypass.Current = localproxy.Bypass
+		s.SystemProxy.Bypass.Current = proxy.Bypass
 		s.Capabilities.TUN.Supported, s.Capabilities.TUNScope = true, "uid"
 		s.TUNActual = new(false)
 	}
@@ -133,14 +120,14 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 			}}
 		}
 	case "manual-credentials":
-		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "dash"}
+		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash"}
 		s.TerminalPort, s.TerminalAuthRequired = s.MixedPort, true
 		s.RuntimeSettings.ProxyUserCount = 2
 	case "activation-command":
-		s.TerminalProxy = shellintegration.Status{Shell: "bash", State: "pending", Pending: true, Desired: true,
+		s.TerminalProxy = shellproxy.Status{Shell: "bash", State: "pending", Pending: true, Desired: true,
 			ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
 	case "manual-dash", "manual-nu":
-		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: scenario[len("manual-"):]}
+		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: scenario[len("manual-"):]}
 		s.TerminalPort = s.MixedPort
 	case "profiles-empty", "profiles-unselected", "profiles-applied":
 		s.Groups, s.Proxies = nil, nil
@@ -164,7 +151,7 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		s.Service.State = "unknown"
 		s.RunningVersion, s.Mode.Actual = "", ""
 	case "mode-read-error":
-		err := diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+		err := diag.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 		s.Mode = app.ModeStatus{Desired: "direct", Running: true, Error: err.Error(), ErrorDiagnostic: err}
 	case "drift":
 		s.Version = "v1.20.0"
@@ -251,18 +238,18 @@ func (b *overviewPTYBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo,
 	}, ctx.Err()
 }
 
-func (b *overviewPTYBackend) ReadPreferences(ctx context.Context) (preferences.Values, error) {
+func (b *overviewPTYBackend) ReadPreferences(ctx context.Context) (prefs.Values, error) {
 	if b.websiteHome == "" {
 		return b.fakeBackend.ReadPreferences(ctx)
 	}
 	if err := ctx.Err(); err != nil {
-		return preferences.Values{}, err
+		return prefs.Values{}, err
 	}
-	values, _, err := preferences.Read(b.websiteHome)
+	values, _, err := prefs.Read(b.websiteHome)
 	return values, err
 }
 
-func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {
+func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site prefs.Website) (netprobe.WebsiteResult, error) {
 	if b.scenario == "website-list" {
 		// Leave the bounded batch visible long enough for the PTY to inspect its rows.
 		select {
@@ -303,7 +290,7 @@ func (b *overviewPTYBackend) Control(ctx context.Context, _ string) error {
 			return ctx.Err()
 		case <-time.After(time.Second):
 			if attempt == 1 {
-				return diagnostic.New("diagnostic.service.control", "%s service %s: %w", "start", "fixture.service", errors.New("exit status 1"))
+				return diag.New("diagnostic.service.control", "%s service %s: %w", "start", "fixture.service", errors.New("exit status 1"))
 			}
 			b.recovered.Store(true)
 		}
@@ -325,7 +312,7 @@ func (b *overviewPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error)
 	if b.scenario == "terminal-start" && b.recovered.Load() {
 		s.Desired.Running = true
 		s.TerminalPort = s.MixedPort
-		s.TerminalProxy = shellintegration.Status{State: "pending", Shell: "bash", Pending: true, Desired: true, ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
+		s.TerminalProxy = shellproxy.Status{State: "pending", Shell: "bash", Pending: true, Desired: true, ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
 	}
 	if b.recovered.Load() {
 		s.Service, s.RunningVersion = recoveredCore(), s.Version
@@ -384,7 +371,7 @@ func (b *overviewPTYBackend) SetObservedTUN(ctx context.Context, enabled bool, _
 	return ctx.Err()
 }
 
-func (b *overviewPTYBackend) EnsureTerminalProxy(ctx context.Context) (shellintegration.Status, error) {
+func (b *overviewPTYBackend) EnsureTerminalProxy(ctx context.Context) (shellproxy.Status, error) {
 	b.terminalChanges.Add(1)
 	b.recovered.Store(true)
 	s, err := b.Snapshot(ctx)

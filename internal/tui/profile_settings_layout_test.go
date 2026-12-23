@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
@@ -40,7 +41,7 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 			m, _ = click(m, description)
 			m, _ = update(m, special(tea.KeyLeft))
 			assertSearchCursorCell(t, m, "作")
-			m, _ = click(m, findTarget(t, m, "profile-create.description.clear"))
+			m, _ = clickTarget(t, m, "profile-create.description.clear")
 			if m.focus != description.ID || m.profileDialogs.fields.description.Value() != "" || m.profileDialogs.fields.name.Value() == "" {
 				t.Fatal("clicking the description's clear button should clear only that editor")
 			}
@@ -116,7 +117,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 	if hasAction(m.targets, name.ID) {
 		t.Fatal("paging down should move the first editor out of view")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "q"})
+	m, _ = update(m, paste("q"))
 	if m.View().Cursor == nil || !strings.Contains(m.profileDialogs.fields.name.Value(), "q") {
 		t.Fatal("typing into the focused editor should bring it back into view")
 	}
@@ -140,7 +141,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		m, _ = update(m, special(tea.KeyTab))
 	}
 	for i := len(actions) - 1; i >= 0; i-- {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.focus != actions[i].ID {
 			t.Fatalf("reverse action focus = %s, want %s", m.focus, actions[i].ID)
 		}
@@ -154,7 +155,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 
 	m.profileCreateSetField(profileCreateSource)
 	m.profileDialogs.fields.source.SetValue("~/work")
-	m.paths = pathCompletion{active: true, matches: []pathMatch{{label: "work.yaml", path: "~/work.yaml"}}}
+	m.paths = profiles.Completion{Active: true, Matches: []profiles.PathMatch{{Label: "work.yaml", Path: "~/work.yaml"}}}
 	m.layout()
 	source := findTarget(t, m, "profile-create.source")
 	rows := strings.Split(ansi.Strip(m.screen), "\n")

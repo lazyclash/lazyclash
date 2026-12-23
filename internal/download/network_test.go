@@ -1,6 +1,8 @@
 package download
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"crypto/x509"
 	"encoding/binary"
@@ -52,8 +54,8 @@ func TestDownloadMethodsRouteEveryURLConsistently(t *testing.T) {
 			t.Fatalf("unsafe validation error: %v", err)
 		}
 	}
-	safe := RedactedURL("https://private-user:private-pass@example.org/private-token?token=private-query")
-	if strings.Contains(safe, "private-") || !strings.Contains(safe, "example.org") {
+	safe, err := (Config{Method: MethodDirect}).Preview("https://private-user:private-pass@example.org/private-token?token=private-query")
+	if err != nil || strings.Contains(safe, "private-") || !strings.Contains(safe, "example.org") {
 		t.Fatal(safe)
 	}
 }
@@ -70,15 +72,11 @@ func TestEnvironmentSnapshotAndNoProxyDoNotAffectDirectOrAccelerated(t *testing.
 	t.Setenv("HTTP_PROXY", "http://first.example:8080")
 	t.Setenv("NO_PROXY", ".internal.example,10.0.0.0/8,exact.example:8081")
 	first, err := NewClient(Config{Method: MethodEnvironment}, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer first.CloseIdleConnections()
 	t.Setenv("HTTP_PROXY", "http://second.example:8080")
 	second, err := NewClient(Config{Method: MethodEnvironment}, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer second.CloseIdleConnections()
 	req, _ := http.NewRequest(http.MethodGet, "http://public.example/file", nil)
 	p1, _ := first.Transport.(*http.Transport).Proxy(req)
@@ -95,9 +93,7 @@ func TestEnvironmentSnapshotAndNoProxyDoNotAffectDirectOrAccelerated(t *testing.
 	}
 	for _, cfg := range []Config{{}, {Method: MethodAccelerated, Prefix: "https://accelerator.example/"}} {
 		client, err := NewClient(cfg, time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		defer client.CloseIdleConnections()
 		if client.Transport.(*http.Transport).Proxy != nil {
 			t.Fatal("direct or accelerated method inherited an environment proxy")
@@ -106,9 +102,7 @@ func TestEnvironmentSnapshotAndNoProxyDoNotAffectDirectOrAccelerated(t *testing.
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("ALL_PROXY", "socks5h://fallback.example:1080")
 	all, err := NewClient(Config{Method: MethodEnvironment}, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer all.CloseIdleConnections()
 	p, err := all.Transport.(*http.Transport).Proxy(req)
 	if err != nil || p.Scheme != "socks5h" {
@@ -179,9 +173,7 @@ func TestRealHTTPAndHTTPSProxyConnect(t *testing.T) {
 			parsed.User = url.UserPassword("user", "pass")
 			cfg := fixtureProxyRoute(t, tc.method, "HTTPS_PROXY", parsed.String())
 			client, err := NewClient(cfg, 3*time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer client.CloseIdleConnections()
 			roots := x509.NewCertPool()
 			roots.AddCert(origin.Certificate())
@@ -193,9 +185,7 @@ func TestRealHTTPAndHTTPSProxyConnect(t *testing.T) {
 			client.Transport.(*http.Transport).TLSClientConfig.ServerName = "example.com"
 			originURL, _ := url.Parse(origin.URL)
 			resp, err := client.Get("https://origin.example.com:" + originURL.Port() + "/download")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			raw, err := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			if err != nil || string(raw) != "proxy fixture origin" || calls.Load() != 1 {
@@ -217,9 +207,7 @@ func TestRealSOCKS5AndSOCKS5HProxy(t *testing.T) {
 			}))
 			defer origin.Close()
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer listener.Close()
 			finished := make(chan error, 1)
 			go func() {
@@ -294,15 +282,11 @@ func TestRealSOCKS5AndSOCKS5HProxy(t *testing.T) {
 			}()
 			cfg := fixtureProxyRoute(t, tc.method, "HTTP_PROXY", tc.scheme+"://user:pass@"+listener.Addr().String())
 			client, err := NewClient(cfg, 3*time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer client.CloseIdleConnections()
 			parsed, _ := url.Parse(origin.URL)
 			resp, err := client.Get("http://origin.fixture:" + parsed.Port() + "/download")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			raw, err := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			if err != nil || string(raw) != "SOCKS fixture" {
@@ -349,9 +333,7 @@ func TestProxyConnectAuthenticationAndOriginAuthenticationRemainDistinct(t *test
 	defer proxy.Close()
 	t.Setenv("HTTPS_PROXY", proxy.URL)
 	client, err := NewClient(Config{Method: MethodEnvironment}, 3*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer client.CloseIdleConnections()
 	_, err = client.Get("https://origin.example.invalid/private-url-token")
 	if err == nil {

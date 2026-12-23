@@ -10,9 +10,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -50,12 +50,12 @@ func documentToken(lib profile.Library, id string, kind ProfileDocumentKind) str
 func (a *App) editableOriginal(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return diagnostic.New("diagnostic.source.readFile", "cannot read subscription file")
+		return diag.New("diagnostic.source.readFile", "cannot read subscription file")
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil || !ok || stat.Nlink != 1 {
-		return diagnostic.New("diagnostic.profile.unsafeEditPath", "choose an independent source file outside managed application files")
+		return diag.New("diagnostic.profile.unsafeEditPath", "choose an independent source file outside managed application files")
 	}
 	// Compare filesystem identity rather than a text prefix: the source may
 	// use a symlinked ancestor or different casing on a case-insensitive disk.
@@ -64,7 +64,7 @@ func (a *App) editableOriginal(path string) error {
 		name := strings.ToLower(filepath.Base(item))
 		dir := a.Home
 		switch name {
-		case preferences.Filename, preferences.LockFilename:
+		case prefs.Filename, prefs.LockFilename:
 			dir = a.SettingsDir
 		case "profiles", "profiles.json", "installation", "builtin-service", ".lock", "runtime-state.json", "stop-intent.json",
 			"apply-pending.json", "core-pending.json", "install-pending.json", profileEditJournalName, profileSourceEditJournalName:
@@ -77,7 +77,7 @@ func (a *App) editableOriginal(path string) error {
 		}
 		actual, statErr := os.Stat(item)
 		if err != nil || statErr != nil || os.SameFile(managed, actual) {
-			return diagnostic.New("diagnostic.profile.unsafeEditPath", "choose an independent source file outside managed application files")
+			return diag.New("diagnostic.profile.unsafeEditPath", "choose an independent source file outside managed application files")
 		}
 	}
 	return nil
@@ -92,7 +92,7 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 		}
 		entry, ok := lib.Profiles[id]
 		if !ok && (kind != ProfileOverrides || id != "") {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		doc = ProfileDocument{ID: id, Kind: kind, reviewed: documentToken(lib, id, kind)}
 		switch kind {
@@ -118,7 +118,7 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 			return invalidDocumentKind()
 		}
 		if err == nil && len(doc.Bytes) > profile.MaxDocumentSize {
-			return diagnostic.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
+			return diag.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
 		}
 		return err
 	})
@@ -129,10 +129,10 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 }
 
 func invalidDocumentKind() error {
-	return diagnostic.New("diagnostic.profile.documentKind", "unknown editable profile document")
+	return diag.New("diagnostic.profile.documentKind", "unknown editable profile document")
 }
 func documentConflict() error {
-	return diagnostic.New("diagnostic.profile.documentConflict", "profile or source changed while editing; reopen the document to review its latest content")
+	return diag.New("diagnostic.profile.documentConflict", "profile or source changed while editing; reopen the document to review its latest content")
 }
 
 func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte) error {
@@ -153,7 +153,7 @@ func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 		}
 		entry, ok := lib.Profiles[doc.ID]
 		if !ok && (doc.Kind != ProfileOverrides || doc.ID != "") {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		if doc.reviewed == "" || doc.reviewed != documentToken(lib, doc.ID, doc.Kind) {
 			return documentConflict()
@@ -166,7 +166,7 @@ func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 		switch doc.Kind {
 		case ProfileConfiguration:
 			if len(edited) > profile.MaxDocumentSize {
-				return diagnostic.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
+				return diag.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
 			}
 			if filepath.IsAbs(entry.Address) {
 				if err := a.editableOriginal(entry.Address); err != nil {
@@ -200,7 +200,7 @@ func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			}
 		case ProfileOverrides:
 			if len(edited) > profile.MaxDocumentSize {
-				return diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB")
+				return diag.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB")
 			}
 			if len(bytes.TrimSpace(edited)) == 0 {
 				edited = nil
@@ -225,9 +225,9 @@ func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 func checkOverrideDocument(id string, raw []byte) error {
 	if err := mihomo.CheckOverride(raw); err != nil {
 		if id == "" {
-			return diagnostic.New("diagnostic.config.globalOverrideLayer", "global YAML override: %w", err)
+			return diag.New("diagnostic.config.globalOverrideLayer", "global YAML override: %w", err)
 		}
-		return diagnostic.New("diagnostic.config.profileOverrideLayer", "profile YAML override: %w", err)
+		return diag.New("diagnostic.config.profileOverrideLayer", "profile YAML override: %w", err)
 	}
 	return nil
 }
@@ -246,7 +246,7 @@ func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled 
 			return err
 		}
 		if _, ok := lib.Profiles[id]; !ok && id != "" {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		if err := lib.DocumentError(id); err != nil {
 			return err

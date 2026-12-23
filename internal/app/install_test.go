@@ -12,22 +12,18 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestFreshStagingHasNoServiceDependencyOrPublishedState(t *testing.T) {
 	a, _ := testApp(t)
 	a.Service = nil
 	a.PlatformError = errors.New("service manager unavailable")
-	if err := store.Dir(a.Home); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Dir(a.Home))
 	m := manifest{ID: randomID(), Version: testMihomoVersion, Backend: "systemd", Service: a.Name, Controller: "127.0.0.1:9097", Secret: "fixture-secret", Port: 7897, Applied: "default"}
-	bin := filepath.Join(t.TempDir(), "mihomo")
-	write(t, bin, []byte("verified executable"))
+	bin := fixtureFile(t, "mihomo", []byte("verified executable"))
 	stage, err := a.stageFreshInstallation(t.Context(), m, bin, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer os.RemoveAll(stage.path)
 	if stage.manifest.Version == "" || stage.manifest.BinarySHA == "" || len(stage.tree) == 0 {
 		t.Fatal("staging did not produce a verified installation")
@@ -101,9 +97,7 @@ func TestFirstInstallationRegistersValidatedPublishedPathsBeforeCommitting(t *te
 			err := installTestCore(ctx, a, "")
 			switch outcome {
 			case "success":
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if _, _, err := a.load(); err != nil || svc.removes != 0 {
 					t.Fatalf("successful installation was not retained: %v", err)
 				}

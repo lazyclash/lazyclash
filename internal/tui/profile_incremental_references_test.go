@@ -12,7 +12,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -29,10 +30,10 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 			const rule = "DOMAIN,branch.example.invalid," + target
 			m, backend := customizationFixtureModel(t)
 			m.locale = i18n.New(i18n.Chinese)
-			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, preferences.ThemeDark
+			m.noColor, m.colorProfile, m.theme = false, colorprofile.TrueColor, prefs.ThemeDark
 			accent, neutral, primary := theme.ModalButtonAccentBackground, theme.ModalButtonSecondaryBackground, theme.PrimaryButtonBackground
 			if tc.keyboard {
-				m.theme = preferences.ThemeLight
+				m.theme = prefs.ThemeLight
 				accent, neutral, primary = "#d6e5f5", "#bac6cf", theme.MistBlue
 			}
 			fields := map[string]any{"type": tc.kind}
@@ -53,57 +54,56 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 			var cmd tea.Cmd
 			edited := m.profileDialogs.customization.Draft.Edits
 			edited.Rules.Append = []string{"DOMAIN,unsaved.example.invalid,DIRECT"}
-			m = acceptCustomizationFixture(t, m, m.updateCustomizationEdits(edited))
+			m.finishCustomization(t, m.updateCustomizationEdits(edited))
 			c := &m.profileDialogs.customization
 			request := m.id
-			if !c.Dirty || !c.canSave() || !hasAction(m.targets, customSave) {
+			if !c.Dirty || !c.CanSave() || !hasAction(m.targets, overrides.SaveID) {
 				t.Fatal("fixture must begin with a valid unsaved draft")
 			}
 			if tc.keyboard {
-				m, _ = click(m, findTarget(t, m, customizationAction(0)))
+				m, _ = click(m, findTarget(t, m, overrides.RowID(0)))
 				m, _ = update(m, special(tea.KeyTab)) // Move to relocate.
 				m, _ = update(m, special(tea.KeyTab)) // Move to delete.
 				m, cmd = update(m, special(tea.KeyEnter))
 			} else {
-				m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
+				m, cmd = clickTarget(t, m, overrides.OutboundActions.ID("remove", 0))
 			}
 			c = &m.profileDialogs.customization
 			if cmd != nil || m.busy || m.id != request || !reflect.DeepEqual(c.Draft.Edits, edited) ||
-				!c.Dirty || !c.canSave() || !hasAction(m.targets, customSave) || c.Page.Focus != incrementalReferences || c.Draft.BuildError != nil {
+				!c.Dirty || !c.CanSave() || !hasAction(m.targets, overrides.SaveID) || c.Page.Focus != overrides.ReferencesID || c.Draft.BuildError != nil {
 				t.Fatal("the blocked deletion changed or revalidated a saveable draft")
 			}
 			if c.Outbounds()[0].Name != target || c.Outbounds()[0].Removed ||
 				!strings.Contains(ansi.Strip(m.View().Content), "仍有 1 处引用") {
 				t.Fatal("the target must stay present and the reference count must be visible")
 			}
-			expectActionFill(t, m, incrementalReferences, m.incrementalLabel("view_references"), accent)
-			expectActionFill(t, m, customBack, m.tr("customization.cancel"), neutral)
-			expectActionFill(t, m, customSave, m.tr("customization.save"), primary)
+			expectActionFill(t, m, overrides.ReferencesID, m.incrementalLabel("view_references"), accent)
+			expectActionFill(t, m, overrides.BackID, m.tr("customization.cancel"), neutral)
+			expectActionFill(t, m, overrides.SaveID, m.tr("customization.save"), primary)
 			if tc.keyboard {
 				m, _ = update(m, special(tea.KeyEnter))
 			} else {
-				m, _ = click(m, findTarget(t, m, incrementalReferences))
+				m, _ = clickTarget(t, m, overrides.ReferencesID)
 			}
 			if m.form != "runtime-config" || !strings.Contains(ansi.Strip(m.View().Content), "引用："+target) ||
-				!slices.Equal(m.profileDialogs.runtimeConfig.lines, []string{"第 1 条规则：" + rule}) ||
+				!slices.Equal(m.profileDialogs.runtimeConfig.Lines, []string{"第 1 条规则：" + rule}) ||
 				strings.Contains(m.View().Content, "do-not-show") {
 				t.Fatal("reference details did not show exactly the rule without node details")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
 			c = &m.profileDialogs.customization
-			if m.form != customizationForm || c.Page.Name != tc.category || c.Page.Selected != 0 || c.Page.Focus != incrementalReferences || !c.canSave() || backend.saveCount != 0 {
+			if m.form != customizationForm || c.Page.Name != tc.category || c.Page.Selected != 0 || c.Page.Focus != overrides.ReferencesID || !c.CanSave() || backend.saveCount != 0 {
 				t.Fatal("the reference viewer did not return to the same saveable draft and focus")
 			}
 
 			// Simulate the next validated draft after removing the referencing
 			// rule. The guard must not retain a remembered block.
 			edited.Rules.Prepend = nil
-			m = acceptCustomizationFixture(t, m, m.updateCustomizationEdits(edited))
-			if hasAction(m.targets, incrementalReferences) {
+			m.finishCustomization(t, m.updateCustomizationEdits(edited))
+			if hasAction(m.targets, overrides.ReferencesID) {
 				t.Fatal("the previous draft's reference warning survived a new preview")
 			}
-			m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.clickCustomization(t, overrides.OutboundActions.ID("remove", 0))
 			if slices.ContainsFunc(m.profileDialogs.customization.Outbounds(), func(row mihomo.OutboundRow) bool { return row.Name == target }) {
 				t.Fatal("after reference removal a custom outbound should be deletable")
 			}

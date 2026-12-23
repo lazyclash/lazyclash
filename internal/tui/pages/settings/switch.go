@@ -2,9 +2,9 @@ package settings
 
 import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type coreBoolSetting struct {
@@ -35,17 +35,17 @@ func IsSwitchSave(id string) bool {
 	return id == AutostartID || coreBool(mihomo.GeneralSettings{}, id).key != ""
 }
 
-func (o Options) Switch(id string) (components.Switch, bool) {
+func (o Options) Switch(id string) (widget.Switch, bool) {
 	if id == "key-hints.toggle" {
-		return components.Switch{On: !o.HideKeyHints, Pending: o.KeyHintsPending}, true
+		return widget.Switch{On: !o.HideKeyHints, Pending: o.KeyHintsPending}, true
 	}
 	s := o.Snapshot
-	network := networkview.View{Snapshot: s, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable}
+	network := networkview.State{Snapshot: s, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable}
 	switch id {
 	case AllowLANToggleID:
-		return components.Switch{On: s.RuntimeSettings.AllowLAN, Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
+		return widget.Switch{On: s.RuntimeSettings.AllowLAN, Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
 	case ExternalControlToggleID:
-		return components.Switch{On: s.RuntimeSettings.ExternalControlEnabled(), Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
+		return widget.Switch{On: s.RuntimeSettings.ExternalControlEnabled(), Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
 	case "terminal.toggle":
 		return network.TerminalStatus().Toggle, true
 	case "system.toggle":
@@ -53,11 +53,11 @@ func (o Options) Switch(id string) (components.Switch, bool) {
 	case "tun.toggle":
 		return network.TUNStatus().Toggle, true
 	}
-	control := components.Switch{Disabled: o.Busy || o.StateUnavailable || !s.Installed, Pending: o.PendingOperation == id}
+	control := widget.Switch{Disabled: o.Busy || o.StateUnavailable || !s.Installed, Pending: o.PendingOperation == id}
 	switch id {
 	case AutostartID:
 		control.On = s.Service.Enabled
-		control.Disabled = control.Disabled || corestatus.StopIssue(s, o.Locale) != "" || !AutostartKnown(s)
+		control.Disabled = control.Disabled || corestatus.StopIssue(s, o.Locale) != "" || !corestatus.AutostartKnown(s)
 		// A user unit can still be disabled after linger is revoked.
 		if userSystemd(s) && !control.On && !s.Service.LingerKnown {
 			control.Disabled = true
@@ -65,7 +65,7 @@ func (o Options) Switch(id string) (components.Switch, bool) {
 	default:
 		setting := coreBool(s.CoreSettings, id)
 		if setting.key == "" {
-			return components.Switch{}, false
+			return widget.Switch{}, false
 		}
 		control.On = setting.current == "on"
 		control.Disabled = control.Disabled || (setting.current != "on" && setting.current != "off") || (id == "settings.ipv6" && s.TUN)

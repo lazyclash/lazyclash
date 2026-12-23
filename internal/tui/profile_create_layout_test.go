@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
@@ -118,7 +119,7 @@ func TestProfileCreateShortWindowPlacesMatchesBelowSource(t *testing.T) {
 	m.width, m.height = 40, 16
 	m.openProfileCreate()
 	m.profileDialogs.fields.source.SetValue("~/sub")
-	m.paths = pathCompletion{active: true, index: 1, matches: []pathMatch{{label: "sub-a.yaml", path: "~/sub-a.yaml"}, {label: "sub-b.yaml", path: "~/sub-b.yaml"}}}
+	m.paths = profiles.Completion{Active: true, Index: 1, Matches: []profiles.PathMatch{{Label: "sub-a.yaml", Path: "~/sub-a.yaml"}, {Label: "sub-b.yaml", Path: "~/sub-b.yaml"}}}
 	m.layout()
 	source := findTarget(t, m, "profile-create.source")
 	save := findTarget(t, m, "profile-create.save")
@@ -235,7 +236,7 @@ func TestProfileModalHelpProtectsPrivateSource(t *testing.T) {
 		}
 	}
 	m.profileDialogs.fields.source.SetValue(secret)
-	m, _ = click(m, findTarget(t, m, "profile-create.save"))
+	m, _ = clickTarget(t, m, "profile-create.save")
 	source := findTarget(t, m, "profile-create.source")
 	rows := strings.Split(ansi.Strip(m.screen), "\n")
 	if m.focus != source.ID || m.failure == "" || !strings.Contains(rows[source.Y+source.H], m.failure) || strings.Contains(ansi.Strip(m.screen), secret) {

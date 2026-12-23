@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"os"
 	"path/filepath"
@@ -9,16 +11,18 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func acceptPathMatches(t *testing.T, m Model) Model {
 	t.Helper()
-	if !m.paths.loading {
+	if !m.paths.Loading {
 		t.Fatal("editing a local path did not schedule completion")
 	}
-	result := readPathMatches(m.paths.query)
-	result.generation = m.paths.generation
+	result := profiles.ReadPathMatches(m.paths.Query)
+	result.Generation = m.paths.Generation
 	m, _ = update(m, result)
 	return m
 }
@@ -26,13 +30,9 @@ func acceptPathMatches(t *testing.T, m Model) Model {
 func TestImportPathCompletionSelectsWithoutSubmittingAndNavigatesFolders(t *testing.T) {
 	dir := t.TempDir()
 	folder := filepath.Join(dir, "配置 folder")
-	if err := os.Mkdir(folder, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(folder, 0700))
 	file := filepath.Join(folder, "config no suffix")
-	if err := os.WriteFile(file, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(file, []byte("rules: ['MATCH,DIRECT']\n"), 0600))
 	calls, imported := 0, ""
 	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, add: func(_ context.Context, name, source string) error {
 		calls++
@@ -75,16 +75,15 @@ func TestImportCompletionUsesSelectedMatchAndRejectsClosedResults(t *testing.T) 
 	m.openForm()
 	m, _ = update(m, tea.PasteMsg{Content: dir + "/config"})
 	m = acceptPathMatches(t, m)
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyTab))
 	if m.input.Value() != filepath.Join(dir, "config no suffix") {
 		t.Fatal("Tab did not use the selected file")
 	}
-	late := readPathMatches(m.paths.query)
-	late.generation = m.paths.generation
+	late := profiles.ReadPathMatches(m.paths.Query)
+	late.Generation = m.paths.Generation
 	m, _ = update(m, special(tea.KeyEsc))
 	m, _ = update(m, late)
-	if m.paths.active || m.form != "" {
+	if m.paths.Active || m.form != "" {
 		t.Fatal("closed import accepted a late directory listing")
 	}
 }
@@ -92,17 +91,11 @@ func TestImportCompletionUsesSelectedMatchAndRejectsClosedResults(t *testing.T) 
 func TestRelativePathImportResolvesBeforeCallingBackend(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(file, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(file, []byte("rules: ['MATCH,DIRECT']\n"), 0600))
 	working, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	relative, err := filepath.Rel(working, file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	imports := 0
 	m := ready(&fakeBackend{
 		snapshot: app.Snapshot{Installed: true},

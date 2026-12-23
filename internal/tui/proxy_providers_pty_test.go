@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,23 +20,13 @@ import (
 // TestProxyProvidersPTYFixture runs only when explicitly requested. All source,
 // core and service state belongs to this in-memory backend.
 func TestProxyProvidersPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_PROXY_PROVIDERS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit proxy provider PTY report path required")
-	}
+	report := ptyReportPath(t, "PROXY_PROVIDERS")
 	b := newProxyProvidersPTYBackend(report)
-	language := os.Getenv("LAZYCLASH_PROXY_PROVIDERS_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
+	language := ptyLanguage("PROXY_PROVIDERS")
+	testutil.NoError(t, Run(context.Background(), b, b, language))
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.writeProviderReport(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, b.writeProviderReport())
 }
 
 type proxyProvidersPTYBackend struct {
@@ -70,7 +62,7 @@ func newProxyProvidersPTYBackend(report string) *proxyProvidersPTYBackend {
 		b.providers = append(b.providers, controller.ProxyProvider{Name: p.name, Type: "Proxy", VehicleType: p.vehicle, ProxyCount: 5})
 	}
 	for index := range 15 {
-		b.providers = append(b.providers, controller.ProxyProvider{Name: fmt.Sprintf("inline-extra-%02d", index), Type: "Proxy", VehicleType: "Inline", ProxyCount: index + 1})
+		b.providers = append(b.providers, controller.ProxyProvider{Name: fmt.Sprintf("scroll-%02d", index), Type: "Proxy", VehicleType: "HTTP", ProxyCount: index + 1})
 	}
 	return b
 }

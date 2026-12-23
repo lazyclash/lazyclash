@@ -10,13 +10,13 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-
 	"golang.org/x/sys/unix"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -89,11 +89,11 @@ func (a *App) prepareInstallLocked(ctx context.Context, asset release.Info, loca
 	}
 	if local != "" {
 		if !filepath.IsAbs(local) {
-			return p, diagnostic.New("diagnostic.install.localAbsolute", "local Mihomo path must be absolute")
+			return p, diag.New("diagnostic.install.localAbsolute", "local Mihomo path must be absolute")
 		}
 		info, err := os.Stat(local)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 256<<20 {
-			return p, diagnostic.New("diagnostic.install.localReadable", "local Mihomo must be a readable regular file at most 256 MiB")
+			return p, diag.New("diagnostic.install.localReadable", "local Mihomo must be a readable regular file at most 256 MiB")
 		}
 		if err := a.prepareSystemHome(ctx); err != nil {
 			return p, err
@@ -109,7 +109,7 @@ func (a *App) prepareInstallLocked(ctx context.Context, asset release.Info, loca
 		}
 	}
 	if p.Release.Version == "" {
-		return p, diagnostic.New("diagnostic.install.resolveFirst", "resolve a Mihomo version before preparing installation")
+		return p, diag.New("diagnostic.install.resolveFirst", "resolve a Mihomo version before preparing installation")
 	}
 	if free, err := a.freeSpace(a.Home); err == nil {
 		p.FreeBytes, p.DiskKnown = free, true
@@ -185,7 +185,7 @@ func (a *App) prepareInstallLocked(ctx context.Context, asset release.Info, loca
 			need += release.MaxArchiveSize
 		}
 		if p.FreeBytes < need {
-			block(diagnostic.New("diagnostic.install.diskSpace", "insufficient free disk space for staging and recovery"))
+			block(diag.New("diagnostic.install.diskSpace", "insufficient free disk space for staging and recovery"))
 		}
 	}
 	probeDirs := []string{a.Home}
@@ -195,11 +195,11 @@ func (a *App) prepareInstallLocked(ctx context.Context, asset release.Info, loca
 	for _, dir := range probeDirs {
 		f, err := os.CreateTemp(dir, ".lazyclash-preflight-*")
 		if err != nil {
-			block(diagnostic.New("diagnostic.install.destination", "installation destination is not writable"))
+			block(diag.New("diagnostic.install.destination", "installation destination is not writable"))
 			continue
 		}
 		if err := errors.Join(f.Close(), os.Remove(f.Name())); err != nil {
-			block(diagnostic.New("diagnostic.install.probeCleanup", "installation destination write probe could not be cleaned up"))
+			block(diag.New("diagnostic.install.probeCleanup", "installation destination write probe could not be cleaned up"))
 		}
 	}
 	p.guard = digest([]byte(a.Home + "\x00" + a.Name + "\x00" + p.guard))
@@ -229,14 +229,14 @@ func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg download.Co
 	var result InstallResult
 	err := a.locked(ctx, func() error {
 		if plan.seal == "" || plan.seal != planSeal(plan) {
-			return diagnostic.New("diagnostic.install.planChanged", "installation plan was changed; prepare it again")
+			return diag.New("diagnostic.install.planChanged", "installation plan was changed; prepare it again")
 		}
 		fresh, err := a.prepareInstallLocked(ctx, plan.Release, plan.Local, plan.reinstall)
 		if err != nil {
 			return err
 		}
 		if fresh.guard != plan.guard || fresh.localSHA != plan.localSHA || fresh.Operation != plan.Operation || fresh.Backend != plan.Backend {
-			return diagnostic.New("diagnostic.install.preflightChanged", "installation changed since preflight; prepare installation again")
+			return diag.New("diagnostic.install.preflightChanged", "installation changed since preflight; prepare installation again")
 		}
 		if fresh.BlockedReason != "" {
 			if fresh.BlockedDiagnostic != nil {
@@ -245,6 +245,10 @@ func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg download.Co
 			return errors.New(fresh.BlockedReason)
 		}
 		result, err = a.installCoreLocked(ctx, fresh, cfg, progress, false)
+		if err == nil && fresh.Operation == "install" {
+			// The core is committed. Hint cleanup must not turn success into failure.
+			_ = prefs.SetFirstInstallMirror(ctx, a.SettingsDir, "")
+		}
 		if err == nil && fresh.Operation == "install" && fresh.Local == "" {
 			// Core and unit are already committed. Optional resource failures
 			// have a distinct result, including cancellation after this point.
@@ -304,7 +308,7 @@ func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg down
 	if fresh.Local != "" {
 		copiedSHA, err := fileDigest(newBin)
 		if err != nil || copiedSHA != fresh.localSHA {
-			return result, diagnostic.New("diagnostic.install.localChanged", "local Mihomo changed during staging; prepare installation again")
+			return result, diag.New("diagnostic.install.localChanged", "local Mihomo changed during staging; prepare installation again")
 		}
 	}
 	report("verify", "Verifying the staged Mihomo executable")
@@ -316,7 +320,7 @@ func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg down
 		return result, err
 	}
 	if version != fresh.Release.Version {
-		return result, diagnostic.New("diagnostic.install.stagedVersion", "staged Mihomo version differs from the reviewed version")
+		return result, diag.New("diagnostic.install.stagedVersion", "staged Mihomo version differs from the reviewed version")
 	}
 	if upgrading {
 		status, err := a.Service.Inspect(ctx)
@@ -324,7 +328,7 @@ func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg down
 			return result, err
 		}
 		if status.Active != fresh.ServiceActive || (status.State != "active" && status.State != "inactive" && status.State != "failed") {
-			return result, diagnostic.New("diagnostic.upgrade.serviceChanged", "service state changed while staging the upgrade; check updates again")
+			return result, diag.New("diagnostic.upgrade.serviceChanged", "service state changed while staging the upgrade; check updates again")
 		}
 	}
 	report("deploy", "Validating configuration and committing the staged installation")
@@ -358,19 +362,16 @@ type coreJournal struct {
 // A restarting upgrade keeps its rollback journal until the new process is
 // ready. Ordinary installation retains its existing no-restart contract.
 func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, restart bool, progress func(download.Progress)) (result error) {
-	m, old, err := a.load()
+	m, deployed, err := a.loadCurrent()
 	if err != nil {
 		return err
 	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	bin, _, _ := a.paths()
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	base := filepath.Join(a.Home, "installation")
-	cfg, err := store.Read(config)
-	if err != nil {
-		return err
-	}
+	old, cfg := deployed.target, deployed.raw
 	candidate, err := a.prepareGeoCandidate(ctx, newBin, m, cfg)
 	if err != nil {
 		return err
@@ -382,7 +383,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 			return err
 		}
 		if status.Active && !restart {
-			return diagnostic.New("diagnostic.geo.runningRepair", "the replacement core needs different GEO files; stop the service before replacing it without a restart")
+			return diag.New("diagnostic.geo.runningRepair", "the replacement core needs different GEO files; stop the service before replacing it without a restart")
 		}
 		// Repair the deployed generation first. Its old binary must also accept
 		// these exact files, since the binary replacement may still roll back.
@@ -392,10 +393,11 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 		if err := a.publishPreparedGeo(ctx, old, m, cfg, status, candidate); err != nil {
 			return err
 		}
-		m, old, err = a.load()
+		m, deployed, err = a.loadCurrent()
 		if err != nil {
 			return err
 		}
+		old, cfg = deployed.target, deployed.raw
 	}
 	oldSHA := m.BinarySHA
 	m.BinarySHA, err = fileDigest(newBin)
@@ -458,14 +460,14 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 			progress(download.Progress{Stage: "restart", Detail: "Restarting Mihomo and checking the running version, API and proxy listener"})
 		}
 		if err := a.restartReady(ctx, m); err != nil {
-			return diagnostic.New("diagnostic.upgrade.restart", "new Mihomo failed to restart; attempting rollback: %w", err)
+			return diag.New("diagnostic.upgrade.restart", "new Mihomo failed to restart; attempting rollback: %w", err)
 		}
 		running, err := a.client(m, 0).Version(ctx)
 		if err != nil {
 			return err
 		}
 		if mihomo.CompareVersions(running, version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
-			return diagnostic.New("diagnostic.upgrade.runningVersion", "running Mihomo does not match the upgraded version; attempting rollback")
+			return diag.New("diagnostic.upgrade.runningVersion", "running Mihomo does not match the upgraded version; attempting rollback")
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -482,7 +484,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 	}
 	rollback = false
 	if err := a.recoverCore(ctx, complete); err != nil {
-		return diagnostic.New("diagnostic.recovery.coreCleanup", "new binary installed; recovery cleanup remains pending: %w", err)
+		return diag.New("diagnostic.recovery.coreCleanup", "new binary installed; recovery cleanup remains pending: %w", err)
 	}
 	a.retainGenerations(tx.Old, tx.files)
 	return nil
@@ -502,7 +504,7 @@ func (a *App) recoverCore(ctx context.Context, expected []byte) error {
 	}
 	var j coreJournal
 	if json.Unmarshal(raw, &j) != nil || !generationName.MatchString(j.Old) || !generationName.MatchString(j.New) || j.Old == j.New || !regexpCoreBackup(j.Backup) || j.Service != a.Name || j.ID == "" {
-		return diagnostic.New("diagnostic.recovery.coreJournal", "invalid core recovery journal; preserving installation")
+		return diag.New("diagnostic.recovery.coreJournal", "invalid core recovery journal; preserving installation")
 	}
 	base := filepath.Join(a.Home, "installation")
 	if err := existingDir(base); err != nil {
@@ -519,47 +521,44 @@ func (a *App) recoverCore(ctx context.Context, expected []byte) error {
 		}
 		manifestBytes, err := store.Read(filepath.Join(base, gen.target, "manifest.json"))
 		if err != nil || digest(manifestBytes) != gen.manifestSHA {
-			return diagnostic.New("diagnostic.recovery.coreMetadataChanged", "core recovery metadata changed; preserving installation")
+			return diag.New("diagnostic.recovery.coreMetadataChanged", "core recovery metadata changed; preserving installation")
 		}
 		var m manifest
 		if json.Unmarshal(manifestBytes, &m) != nil || m.ID != j.ID || m.Service != j.Service || m.BinarySHA != gen.binarySHA || m.SHA != j.ConfigSHA || m.Version == "" {
-			return diagnostic.New("diagnostic.recovery.coreTransactionMismatch", "core recovery metadata does not match its transaction; preserving installation")
+			return diag.New("diagnostic.recovery.coreTransactionMismatch", "core recovery metadata does not match its transaction; preserving installation")
 		}
 		cfg, err := store.Read(filepath.Join(base, gen.target, "config.yaml"))
 		if err != nil || digest(cfg) != j.ConfigSHA || readGenerationRecipeSource(filepath.Join(base, gen.target), &m, a.systemService() != nil) != nil {
-			return diagnostic.New("diagnostic.recovery.coreConfigurationChanged", "core recovery configuration changed; preserving installation")
+			return diag.New("diagnostic.recovery.coreConfigurationChanged", "core recovery configuration changed; preserving installation")
 		}
 	}
 	bin, config, data := a.paths()
-	if err := a.requireService(); err != nil {
-		return err
-	}
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	info, err := os.Lstat(bin)
 	if err != nil || !info.Mode().IsRegular() {
-		return diagnostic.New("diagnostic.recovery.coreBinaryChanged", "core recovery binary changed; preserving installation")
+		return diag.New("diagnostic.recovery.coreBinaryChanged", "core recovery binary changed; preserving installation")
 	}
 	actualSHA, err := fileDigest(bin)
 	if err != nil || (actualSHA != j.OldBinarySHA && actualSHA != j.NewBinarySHA) {
-		return diagnostic.New("diagnostic.recovery.coreBinaryModified", "core recovery binary was modified; preserving it")
+		return diag.New("diagnostic.recovery.coreBinaryModified", "core recovery binary was modified; preserving it")
 	}
 	current := filepath.Join(base, "current")
 	target, err := os.Readlink(current)
 	if err != nil || (target != j.Old && target != j.New) {
-		return diagnostic.New("diagnostic.recovery.coreGenerationChanged", "core recovery current generation changed; preserving it")
+		return diag.New("diagnostic.recovery.coreGenerationChanged", "core recovery current generation changed; preserving it")
 	}
 	backup := filepath.Join(base, j.Backup)
 	backupExists := false
 	var backupInfo os.FileInfo
 	if candidate, err := os.Lstat(backup); err == nil {
 		if !candidate.Mode().IsRegular() {
-			return diagnostic.New("diagnostic.recovery.coreBackupRegular", "core recovery backup is not a regular file")
+			return diag.New("diagnostic.recovery.coreBackupRegular", "core recovery backup is not a regular file")
 		}
 		backupSHA, err := fileDigest(backup)
 		if err != nil || backupSHA != j.OldBinarySHA {
-			return diagnostic.New("diagnostic.recovery.coreBackupModified", "core recovery backup was modified; preserving it")
+			return diag.New("diagnostic.recovery.coreBackupModified", "core recovery backup was modified; preserving it")
 		}
 		backupExists = true
 		backupInfo = candidate
@@ -571,11 +570,11 @@ func (a *App) recoverCore(ctx context.Context, expected []byte) error {
 	}
 	if j.Committed {
 		if target != j.New || actualSHA != j.NewBinarySHA {
-			return diagnostic.New("diagnostic.recovery.coreCommittedModified", "committed core transaction was modified; preserving installation")
+			return diag.New("diagnostic.recovery.coreCommittedModified", "committed core transaction was modified; preserving installation")
 		}
 	} else {
 		if !backupExists && (actualSHA != j.OldBinarySHA || target != j.Old) {
-			return diagnostic.New("diagnostic.recovery.coreBackupUnavailable", "core rollback backup is unavailable; preserving installation")
+			return diag.New("diagnostic.recovery.coreBackupUnavailable", "core rollback backup is unavailable; preserving installation")
 		}
 		if backupExists && !os.SameFile(info, backupInfo) {
 			restore := filepath.Join(base, ".core-restore-"+randomID())
@@ -612,18 +611,18 @@ func (a *App) recoverCore(ctx context.Context, expected []byte) error {
 		if stopped == nil && (!intent.Desired.Known || intent.Desired.Running) {
 			if svc, ok := a.Service.(startLimitResetter); ok {
 				if err := svc.ResetFailedOwned(ctx, bin, config, data); err != nil {
-					return diagnostic.New("diagnostic.upgrade.rollbackRestart", "previous Mihomo files restored, but service recovery failed; rollback journal retained: %w", err)
+					return diag.New("diagnostic.upgrade.rollbackRestart", "previous Mihomo files restored, but service recovery failed; rollback journal retained: %w", err)
 				}
 			}
 			if err := a.restartReady(ctx, old); err != nil {
-				return diagnostic.New("diagnostic.upgrade.rollbackRestart", "previous Mihomo files restored, but service recovery failed; rollback journal retained: %w", err)
+				return diag.New("diagnostic.upgrade.rollbackRestart", "previous Mihomo files restored, but service recovery failed; rollback journal retained: %w", err)
 			}
 			running, err := a.client(old, 0).Version(ctx)
 			if err != nil {
 				return err
 			}
 			if mihomo.CompareVersions(running, old.Version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
-				return diagnostic.New("diagnostic.upgrade.rollbackVersion", "previous Mihomo files restored, but the running version is incorrect; rollback journal retained")
+				return diag.New("diagnostic.upgrade.rollbackVersion", "previous Mihomo files restored, but the running version is incorrect; rollback journal retained")
 			}
 		}
 	}
@@ -681,7 +680,7 @@ func removeStagedGeneration(path, manifestSHA, configSHA string) error {
 	if err != nil {
 		return err
 	}
-	changed := diagnostic.New("diagnostic.recovery.unusedChanged", "unused core generation changed; preserving it")
+	changed := diag.New("diagnostic.recovery.unusedChanged", "unused core generation changed; preserving it")
 	raw, err := store.Read(filepath.Join(path, "manifest.json"))
 	if err != nil || digest(raw) != manifestSHA {
 		return changed
@@ -699,7 +698,7 @@ func removeStagedGeneration(path, manifestSHA, configSHA string) error {
 		count++
 	}
 	if len(entries) != count {
-		return diagnostic.New("diagnostic.recovery.unusedUserFiles", "unused core generation contains user files; preserving it")
+		return diag.New("diagnostic.recovery.unusedUserFiles", "unused core generation contains user files; preserving it")
 	}
 	cfg, err := store.Read(filepath.Join(path, "config.yaml"))
 	if err != nil || digest(cfg) != configSHA || readGenerationRecipeSource(path, &m, false) != nil {

@@ -12,10 +12,14 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func (m *Model) focusTargets() []layout.Region {
@@ -50,12 +54,11 @@ func TestPageNavigationArrowsSwitchContentWithoutLeavingSidebar(t *testing.T) {
 			t.Fatalf("%s: page=%s focus=%s; wanted navigation on %s", step.key.String(), m.page, m.focus, step.page)
 		}
 		g := dashboardGeometry(m.dashboardOptions())
-		row := strings.Split(m.screen, "\n")[g.headerY]
-		if !strings.Contains(ansi.Strip(ansi.Cut(row, g.x, m.width)), pageTitle(step.page)) {
+		row := strings.Split(m.screen, "\n")[g.HeaderY]
+		if !strings.Contains(ansi.Strip(ansi.Cut(row, g.X, m.width)), pageTitle(step.page)) {
 			t.Fatal("navigation selection changed without updating the content header")
 		}
-		assertCanvas(t, m.screen, m.width, m.height)
-		assertRegions(t, m.targets, m.width, m.height)
+		assertScreen(t, m, m.width, m.height)
 	}
 }
 
@@ -91,12 +94,12 @@ func TestPageNavigationOverviewStartsAtCardBeforeItsControls(t *testing.T) {
 	m.snapshot.Installed = true
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
-	if !strings.HasPrefix(m.focus, "overview.card.") || m.busy || m.wizard.open || m.form != "" {
+	if !strings.HasPrefix(m.focus, "overview.card.") || m.busy || m.wizard.Open || m.form != "" {
 		t.Fatalf("Overview did not enter a safe card focus: %s", m.focus)
 	}
 	id := m.id
 	m, _ = update(m, special(tea.KeyEnter))
-	if strings.HasPrefix(m.focus, "overview.card.") || m.busy || m.id != id || m.wizard.open || m.form != "" {
+	if strings.HasPrefix(m.focus, "overview.card.") || m.busy || m.id != id || m.wizard.Open || m.form != "" {
 		t.Fatal("entering a card's controls performed an action")
 	}
 }
@@ -114,7 +117,7 @@ func TestOverviewHeadingActionsRequireExplicitActivationAfterEnteringCard(t *tes
 				Installed: true, ConfigReady: true, HasRun: true, GuideDismissed: true,
 				Service:       service.Status{Active: true, State: "active"},
 				Mode:          app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
-				TerminalProxy: shellintegration.Status{State: "off", Shell: "bash"},
+				TerminalProxy: shellproxy.Status{State: "off", Shell: "bash"},
 			}}
 			backend.getSettings = func(context.Context) (app.RuntimeSettings, error) { reads++; return app.RuntimeSettings{}, nil }
 			backend.control = func(context.Context, string) error { mutations++; return nil }
@@ -125,7 +128,7 @@ func TestOverviewHeadingActionsRequireExplicitActivationAfterEnteringCard(t *tes
 			m.layout()
 			id := m.id
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.page != "overview" || m.focus != action.id || m.id != id || m.busy || m.ports.open || m.wizard.open || reads != 0 || mutations != 0 {
+			if m.page != "overview" || m.focus != action.id || m.id != id || m.busy || m.network.Open || m.wizard.Open || reads != 0 || mutations != 0 {
 				t.Fatalf("entering a card activated its heading navigation: page=%s focus=%s", m.page, m.focus)
 			}
 		})
@@ -149,21 +152,21 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 			}
 			s.TerminalProxy.State = "unsupported"
 			if tc.shell != "" {
-				s.TerminalProxy = shellintegration.Status{State: "off", Shell: tc.shell}
+				s.TerminalProxy = shellproxy.Status{State: "off", Shell: tc.shell}
 			}
 			m := ready(&fakeBackend{snapshot: s})
 			directionCleanup(t, &m)
 			m.width, m.height, m.focus = tc.width, tc.height, "network.configure"
-			m.settings.Tab = settingspage.Resources
+			m.settings.Tab = settings.Resources
 			m.revealContentFocus()
 			m.layout()
 			scroll, id := m.scroll, m.id
 			if tc.mouse {
-				m, _ = click(m, findTarget(t, m, "network.configure"))
+				m, _ = clickTarget(t, m, "network.configure")
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			if m.page != "settings" || m.focus != tc.target || m.settings.Tab != settingspage.Resources || m.ports.open || m.id != id {
+			if m.page != "settings" || m.focus != tc.target || m.settings.Tab != settings.Resources || m.network.Open || m.id != id {
 				t.Fatalf("configuration landed at %s/%s instead of %s", m.page, m.focus, tc.target)
 			}
 			if !strings.Contains(ansi.Strip(m.screen), m.tr("settings.network")) || !hasAction(m.targets, tc.target) {
@@ -173,7 +176,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 				t.Fatal("network settings rows do not match the current session and service scope")
 			}
 			if tc.mouse {
-				m, _ = click(m, findTarget(t, m, "network.returnOverview"))
+				m, _ = clickTarget(t, m, "network.returnOverview")
 			} else {
 				m, _ = update(m, special(tea.KeyEscape))
 			}
@@ -191,16 +194,16 @@ func TestUnavailableTUNDetailsAreReadOnly(t *testing.T) {
 	m.focus = "network.tunDetails"
 	m.activate(m.focus)
 	m.layout()
-	if !m.ports.open || len(m.ports.controls) != 1 || m.ports.controls[0] != "ports.cancel" ||
+	if !m.network.Open || len(m.network.Controls) != 1 || m.network.Controls[0] != "ports.cancel" ||
 		!strings.Contains(ansi.Strip(m.screen), m.tr("network.tunConfig.userHelp")) {
-		t.Fatalf("unavailable TUN must explain the limitation with only Close, got %v\n%s", m.ports.controls, ansi.Strip(m.screen))
+		t.Fatalf("unavailable TUN must explain the limitation with only Close, got %v\n%s", m.network.Controls, ansi.Strip(m.screen))
 	}
 }
 
 func TestPageNavigationNetworkSettingsReturnAfterCapabilityLoss(t *testing.T) {
 	s := settingsTestSnapshot()
 	s.Capabilities.Scope, s.Capabilities.TUN = "user", app.Capability{}
-	s.TerminalProxy = shellintegration.Status{State: "off", Shell: "fish"}
+	s.TerminalProxy = shellproxy.Status{State: "off", Shell: "fish"}
 	m := ready(&fakeBackend{snapshot: s})
 	directionCleanup(t, &m)
 	m.width, m.height, m.focus = 80, 24, "network.configure"
@@ -220,7 +223,7 @@ func TestPageNavigationCoreCardControlsAndManagementShortcut(t *testing.T) {
 	m.layout()
 	id := m.id
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.focus != "core.manage" || m.wizard.open || m.busy || m.id != id {
+	if m.focus != "core.manage" || m.wizard.Open || m.busy || m.id != id {
 		t.Fatalf("entering the core card did not safely focus Manage: %s", m.focus)
 	}
 	m, _ = update(m, special(tea.KeyTab))
@@ -228,14 +231,14 @@ func TestPageNavigationCoreCardControlsAndManagementShortcut(t *testing.T) {
 		t.Fatalf("Tab did not focus the service control: %s", m.focus)
 	}
 	m, _ = update(m, key("i"))
-	if m.page != "overview" || !m.wizard.open || m.wizard.step != stepCore || m.wizard.focus != "check-update" || m.busy || m.id != id {
+	if m.page != "overview" || !m.wizard.Open || m.wizard.Step != core.Manage || m.wizard.Focus != "check-update" || m.busy || m.id != id {
 		t.Fatal("the independent i shortcut did not open version details directly")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.wizard.open || m.page != "overview" || m.focus != "core.toggle" {
+	if m.wizard.Open || m.page != "overview" || m.focus != "core.toggle" {
 		t.Fatal("closing shortcut-opened details lost the original core control")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != "core.manage" || m.contextHelp() != m.controlActionHelp(m.tr("navigation.controls.manageCore")) {
 		t.Fatalf("Shift+Tab did not restore Manage and its action hint: %s / %s", m.focus, m.contextHelp())
 	}
@@ -263,7 +266,7 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 			m.layout()
 			id, scroll := m.id, m.scroll
 			if tc.entry == "click" {
-				m, _ = click(m, findTarget(t, m, "core.manage"))
+				m, _ = clickTarget(t, m, "core.manage")
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 				if m.focus != "core.manage" || m.page != "overview" {
@@ -275,8 +278,8 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 				}
 				m, _ = update(m, activate)
 			}
-			if m.page != "settings" || m.focus != "install" || m.wizard.open || m.busy || m.id != id {
-				t.Fatalf("Manage should navigate to the installed-version row: page=%s focus=%s details=%t busy=%t", m.page, m.focus, m.wizard.open, m.busy)
+			if m.page != "settings" || m.focus != "install" || m.wizard.Open || m.busy || m.id != id {
+				t.Fatalf("Manage should navigate to the installed-version row: page=%s focus=%s details=%t busy=%t", m.page, m.focus, m.wizard.Open, m.busy)
 			}
 			if m.pageHeader().owns("network.returnOverview") {
 				t.Fatal("Manage exposed the network settings return button")
@@ -288,26 +291,26 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 			if tc.width == 40 {
 				g := dashboardGeometry(m.navigationOptions())
 				hit := findTarget(t, m, "install")
-				before := strings.Split(m.screen, "\n")[g.y:hit.Y]
+				before := strings.Split(m.screen, "\n")[g.Y:hit.Y]
 				if m.scroll == 0 || !strings.Contains(ansi.Strip(strings.Join(before, "\n")), m.tr("settings.core")) {
 					t.Fatal("narrow settings did not reveal the core management title above the focused version")
 				}
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if m.focus != settingspage.AutostartID || !hasAction(m.targets, m.focus) || m.wizard.open || m.busy || m.id != id {
+			if m.focus != settings.AutostartID || !hasAction(m.targets, m.focus) || m.wizard.Open || m.busy || m.id != id {
 				t.Fatalf("Tab from the installed version should focus Autostart: focus=%s", m.focus)
 			}
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, _ = update(m, shiftTab())
 			if m.focus != "install" || !hasAction(m.targets, m.focus) {
 				t.Fatalf("Shift+Tab from Autostart should focus the installed version: focus=%s", m.focus)
 			}
 			if tc.openDetails {
 				m, _ = update(m, special(tea.KeyEnter))
-				if !m.wizard.open || m.wizard.step != stepCore || m.wizard.focus != "check-update" || m.busy || m.id != id {
+				if !m.wizard.Open || m.wizard.Step != core.Manage || m.wizard.Focus != "check-update" || m.busy || m.id != id {
 					t.Fatal("activating the installed version did not open its details")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
-				if m.wizard.open || m.page != "settings" || m.focus != "install" || !hasAction(m.targets, m.focus) {
+				if m.wizard.Open || m.page != "settings" || m.focus != "install" || !hasAction(m.targets, m.focus) {
 					t.Fatalf("Esc from details should restore the visible version row: %s/%s", m.page, m.focus)
 				}
 			}
@@ -326,7 +329,7 @@ func TestPageNavigationOrdinarySettingsKeepsItsOwnBackAction(t *testing.T) {
 			directionCleanup(t, &m)
 			m.width, m.height = 160, 45
 			m.layout()
-			m, _ = click(m, findTarget(t, m, "core.manage"))
+			m, _ = clickTarget(t, m, "core.manage")
 			if m.page != "settings" {
 				t.Fatal("Manage did not open Settings")
 			}
@@ -334,7 +337,7 @@ func TestPageNavigationOrdinarySettingsKeepsItsOwnBackAction(t *testing.T) {
 				m, _ = update(m, key("6"))
 			}
 			if entry == "same-page sidebar" {
-				m, _ = click(m, findTarget(t, m, "nav.settings"))
+				m, _ = clickTarget(t, m, "nav.settings")
 			} else {
 				m, _ = update(m, key("7"))
 			}
@@ -360,7 +363,7 @@ func TestOverviewManageIgnoresStaleActivation(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: onboardingDefaultSnapshot()})
 			m.focus = "core.manage"
 			m.snapshotReady, m.snapshot.Installed, m.busy, m.quitting = tc.ready, tc.installed, tc.busy, tc.quitting
-			if cmd := m.activate(m.focus); cmd != nil || m.page != "overview" || m.wizard.open || m.wizard.inline || strings.Contains(m.contextHelp(), "Enter") {
+			if cmd := m.activate(m.focus); cmd != nil || m.page != "overview" || m.wizard.Open || m.wizard.Inline || strings.Contains(m.contextHelp(), "Enter") {
 				t.Fatal("stale Manage focus exposed installation or management")
 			}
 		})
@@ -385,25 +388,25 @@ func TestPageNavigationRemovingCoreMovesWebsiteFocusToInstallation(t *testing.T)
 func TestPageNavigationEscapeReturnsToSidebarWithoutDismissingToast(t *testing.T) {
 	m := pageNavigationModel()
 	m.navigate("overview")
-	m.notification.items = []Notification{{ID: 77, Kind: "error", Page: "profiles", Context: "Update", Message: "Subscription is unavailable"}}
+	m.notification.Items = []notice.Item{{ID: 77, Kind: "error", Page: "profiles", Context: "Update", Message: "Subscription is unavailable"}}
 	m.layout()
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.focus != "nav.overview" || m.page != "overview" {
 		t.Fatalf("Escape did not return to current-page navigation: %s / %s", m.page, m.focus)
 	}
-	if len(m.notification.items) != 1 || m.notification.items[0].ID != 77 {
+	if len(m.notification.Items) != 1 || m.notification.Items[0].ID != 77 {
 		t.Fatal("an ordinary toast consumed or was dismissed by navigation Escape")
 	}
 }
 
 func TestPageNavigationDigitKeysEnterContent(t *testing.T) {
 	m := pageNavigationModel()
-	for index, page := range navPages() {
+	for index, page := range prefs.StartPages() {
 		m, _ = update(m, key(fmt.Sprint(index+1)))
 		if m.page != page || strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" || m.sidebarOpen {
 			t.Fatalf("shortcut %d did not enter %s content: page=%s focus=%s", index+1, page, m.page, m.focus)
 		}
-		if m.busy || m.wizard.open || m.form != "" {
+		if m.busy || m.wizard.Open || m.form != "" {
 			t.Fatal("a page shortcut activated an operation")
 		}
 	}
@@ -423,8 +426,7 @@ func TestPageNavigationRestoresScrollSelectionAndDraft(t *testing.T) {
 		t.Fatal("fixture did not focus a profile below the fold")
 	}
 	m.returnToNavigation()
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, key("3"))
+	m, _ = update(m, special(tea.KeyEnd), key("3"))
 	if m.page != "profiles" || m.focus != "profile.20" || m.scroll != wantScroll || m.profilesUI.URL.Value() != "https://example.invalid/unfinished-subscription" {
 		t.Fatalf("returning reset the profile view: focus=%s scroll=%d want=%d draft=%q", m.focus, m.scroll, wantScroll, m.profilesUI.URL.Value())
 	}
@@ -443,9 +445,7 @@ func TestPageNavigationRestoresProfilesAndNodesByIdentity(t *testing.T) {
 		m.browsePage("settings")
 		m.snapshot.Profiles = []string{"gamma", "alpha", "beta"}
 		m.navigate("profiles")
-		if m.focus != "profile.2" {
-			t.Fatalf("restored a different profile after reordering: %s", m.focus)
-		}
+		assertFocus(t, m, "profile.2")
 	})
 	t.Run("node", func(t *testing.T) {
 		m := pageNavigationModel()
@@ -481,8 +481,7 @@ func TestPageNavigationCompactDrawerBrowsesAndEntersContent(t *testing.T) {
 		t.Fatal("Enter did not close the drawer and enter its current page")
 	}
 	m.returnToNavigation()
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, special(tea.KeyDown), special(tea.KeyDown))
 	if m.page != "profiles" {
 		t.Fatal("fixture did not browse to another page")
 	}
@@ -494,7 +493,7 @@ func TestPageNavigationCompactDrawerBrowsesAndEntersContent(t *testing.T) {
 
 func TestPageNavigationMouseFocusFollowsSidebarAndDrawer(t *testing.T) {
 	for _, width := range []int{120, 80} {
-		for index, page := range navPages() {
+		for index, page := range prefs.StartPages() {
 			t.Run(fmt.Sprintf("%d/%s", width, page), func(t *testing.T) {
 				setup := func() Model {
 					m := pageNavigationModel()
@@ -504,18 +503,18 @@ func TestPageNavigationMouseFocusFollowsSidebarAndDrawer(t *testing.T) {
 					return m
 				}
 				clicked, keyboard := setup(), setup()
-				if width < sidebarMinWidth {
+				if width < frame.SidebarMinWidth {
 					clicked.returnToNavigation()
 					clicked.activate("menu")
 					clicked.layout()
 				}
-				clicked, _ = click(clicked, findTarget(t, clicked, "nav."+page))
+				clicked, _ = clickTarget(t, clicked, "nav."+page)
 				keyboard, _ = update(keyboard, key(fmt.Sprint(index+1)))
 				if clicked.page != page || clicked.focus != keyboard.focus || clicked.sidebarOpen ||
 					strings.HasPrefix(clicked.focus, "nav.") || clicked.focus == "menu" {
 					t.Fatalf("click entered %s/%s, digit entered %s/%s", clicked.page, clicked.focus, keyboard.page, keyboard.focus)
 				}
-				if clicked.busy || clicked.menu.IsOpen() || clicked.dashboardDimmed() || clicked.connections.detail != nil {
+				if clicked.busy || clicked.menu.IsOpen() || clicked.dashboardDimmed() || clicked.connections.Detail != nil {
 					t.Fatal("navigation activated the first control")
 				}
 			})
@@ -530,11 +529,11 @@ func TestPageNavigationClickDrawerDuringWrite(t *testing.T) {
 	m.newJob("action")
 	m.layout()
 	id := m.id
-	m, _ = click(m, findTarget(t, m, "menu"))
+	m, _ = clickTarget(t, m, "menu")
 	if !m.sidebarOpen {
 		t.Fatal("clicking the menu while busy did not open the drawer")
 	}
-	m, _ = click(m, findTarget(t, m, "nav.logs"))
+	m, _ = clickTarget(t, m, "nav.logs")
 	if m.page != "logs" || m.sidebarOpen || !m.busy || m.id != id {
 		t.Fatal("navigating during a background write disturbed the active job")
 	}
@@ -551,8 +550,7 @@ func TestPageNavigationCanBrowseDuringBackgroundWriteWithoutCanceling(t *testing
 	if m.page != "proxies" || m.focus != "nav.proxies" || !m.busy || m.id != id || operationCtx.Err() != nil {
 		t.Fatal("browsing during a background write canceled or replaced the operation")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEscape))
 	if m.focus != "nav.proxies" || !m.busy || m.id != id || operationCtx.Err() != nil {
 		t.Fatal("returning to navigation canceled a background write")
 	}
@@ -586,9 +584,7 @@ func TestPageNavigationActiveFocusSurvivesSnapshotReordering(t *testing.T) {
 		}
 		m.snapshot.Groups[0].All = []string{"b1"}
 		m.layout()
-		if m.focus != "group.0" {
-			t.Fatalf("removed node did not fall back to its own group: %s", m.focus)
-		}
+		assertFocus(t, m, "group.0")
 	})
 }
 

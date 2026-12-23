@@ -3,12 +3,12 @@ package app
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
+	"github.com/nelvko/lazyclash/internal/testutil"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t *testing.T) {
@@ -24,7 +24,7 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 			}
 		case "/default":
 			standard.Add(1)
-			if r.UserAgent() != "lazyclash/"+buildinfo.Version+" (clash.meta)" {
+			if r.UserAgent() != "lazyclash/"+version.Current+" (clash.meta)" {
 				t.Errorf("default subscription got User-Agent %q", r.UserAgent())
 				_, _ = w.Write([]byte("c3M6Ly9leGFtcGxl\n"))
 				return
@@ -37,29 +37,18 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 	defer server.Close()
 	a.HTTP = server.Client()
 	ctx := t.Context()
-	if err := createTestProfile(ctx, a, ProfileDraft{Name: "custom", Address: server.URL + "/custom", UserAgent: "  " + agent + " "}); err != nil {
-		t.Fatal(err)
-	}
-	if err := addTestSubscription(ctx, a, "standard", server.URL+"/default"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Refresh(ctx, "custom"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, createTestProfile(ctx, a, ProfileDraft{Name: "custom", Address: server.URL + "/custom", UserAgent: "  " + agent + " "}))
+	testutil.NoError(t, addTestSubscription(ctx, a, "standard", server.URL+"/default"))
+	testutil.NoError(t, a.Refresh(ctx, "custom"))
 	if summary, err := a.RefreshAllProfiles(ctx); err != nil || summary.Updated != 2 || custom.Load() != 3 || standard.Load() != 2 {
 		t.Fatal("refresh did not send each profile's request exactly once", summary, err)
 	}
-	local := filepath.Join(t.TempDir(), "local.yaml")
-	write(t, local, []byte("rules: ['MATCH,REJECT']\n"))
-	if err := setTestProfileAddress(ctx, a, "custom", local); err != nil {
-		t.Fatal(err)
-	}
+	local := fixtureFile(t, "local.yaml", []byte("rules: ['MATCH,REJECT']\n"))
+	testutil.NoError(t, setTestProfileAddress(ctx, a, "custom", local))
 	if settings, err := a.GetProfileSettings(ctx, testProfileID(t, a, "custom")); err != nil || settings.UserAgent != "" {
 		t.Fatal("local replacement retained the previous subscription User-Agent", err)
 	}
-	if err := setTestProfileAddress(ctx, a, "custom", server.URL+"/default"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileAddress(ctx, a, "custom", server.URL+"/default"))
 }
 
 func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testing.T) {
@@ -74,7 +63,7 @@ func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testin
 			return
 		case "Updated/1.0":
 			rule = "MATCH,REJECT"
-		case "Original/1.0", "lazyclash/" + buildinfo.Version + " (clash.meta)":
+		case "Original/1.0", "lazyclash/" + version.Current + " (clash.meta)":
 		default:
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -89,15 +78,11 @@ func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testin
 		t.Fatal("malformed User-Agent was sent or exposed", err)
 	}
 	draft.UserAgent = "Original/1.0"
-	if err := createTestProfile(ctx, a, draft); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, createTestProfile(ctx, a, draft))
 	load := func() ProfileSettings {
 		t.Helper()
 		s, err := a.GetProfileSettings(ctx, testProfileID(t, a, "work"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		return s
 	}
 	original := load()

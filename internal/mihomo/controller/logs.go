@@ -11,7 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 const MaxLogMessage = 4096
@@ -68,7 +68,7 @@ func SafeLogMessage(message, controllerSecret string) string {
 // never writes raw messages to disk. emit runs serially and must return promptly.
 func (c Client) StreamLogs(ctx context.Context, emit func(LogEntry)) error {
 	if emit == nil {
-		return diagnostic.New("diagnostic.logs.consumer", "a log consumer is required")
+		return diag.New("diagnostic.logs.consumer", "a log consumer is required")
 	}
 	return c.streamJSON(ctx, "/logs?level=info", maxLogFrame, 0, func(raw []byte) error {
 		var event struct {
@@ -76,12 +76,12 @@ func (c Client) StreamLogs(ctx context.Context, emit func(LogEntry)) error {
 			Payload *string `json:"payload"`
 		}
 		if json.Unmarshal(raw, &event) != nil || event.Type == nil || event.Payload == nil {
-			return diagnostic.New("diagnostic.logs.event", "invalid Mihomo log event")
+			return diag.New("diagnostic.logs.event", "invalid Mihomo log event")
 		}
 		switch *event.Type {
 		case "debug", "info", "warning", "error", "fatal":
 		default:
-			return diagnostic.New("diagnostic.logs.level", "invalid Mihomo log level")
+			return diag.New("diagnostic.logs.level", "invalid Mihomo log level")
 		}
 		emit(LogEntry{Time: time.Now(), Level: *event.Type, Message: SafeLogMessage(*event.Payload, c.Secret)})
 		return nil

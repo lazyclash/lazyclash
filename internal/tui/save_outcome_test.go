@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/proxy"
 )
 
 type bypassReadProbe struct {
@@ -16,7 +16,7 @@ type bypassReadProbe struct {
 	reads      int
 }
 
-func (b *bypassReadProbe) SaveBypassRules(ctx context.Context, original, value localproxy.BypassRules) error {
+func (b *bypassReadProbe) SaveBypassRules(ctx context.Context, original, value proxy.BypassRules) error {
 	err := b.bypassSaveBackend.SaveBypassRules(ctx, original, value)
 	b.afterWrite()
 	return err
@@ -40,25 +40,25 @@ func TestSystemBypassReadAfterCommitSurvivesCancelButExplicitRetryCanStop(t *tes
 	m.backend = b
 	b.syncErr = errors.New("desktop unavailable")
 	b.snapshot.Generation = "committed"
-	action := actionCmd(t, m.portsActivate("ports.save"))
+	action := actionCmd(t, m.activateNetwork("ports.save"))
 	b.afterWrite = m.cancel
 	m, _ = update(m, action())
-	if b.reads != 1 || m.snapshotStale || m.snapshot.Generation != "committed" || !m.ports.applied || m.ports.step != "result" {
+	if b.reads != 1 || m.snapshotStale || m.snapshot.Generation != "committed" || !m.network.Applied || m.network.Step != "result" {
 		t.Fatal("cancel after the write obscured the saved preference or its fresh snapshot")
 	}
 
-	retry := actionCmd(t, m.portsActivate("bypass.refresh"))
+	retry := actionCmd(t, m.activateNetwork("bypass.refresh"))
 	m.cancel()
-	reply := retry().(portsMsg)
+	reply := retry().(networkMsg)
 	if !errors.Is(reply.refreshError, context.Canceled) || reply.snapshot != nil {
 		t.Fatal("explicit refresh ignored cancellation or retained a partial snapshot")
 	}
 	m, _ = update(m, reply)
-	if !m.snapshotStale || m.snapshot.Generation != "committed" || !m.ports.applied || m.ports.bypassOriginal.SystemBypass != "new.test" {
+	if !m.snapshotStale || m.snapshot.Generation != "committed" || !m.network.Applied || m.network.BypassOriginal.SystemBypass != "new.test" {
 		t.Fatal("cancelled refresh lost the receipt or published a partial snapshot")
 	}
-	m, _ = update(m, actionCmd(t, m.portsActivate("bypass.refresh"))())
-	if m.snapshotStale || m.ports.open || b.reads != 3 || b.writes != 1 {
+	m, _ = update(m, actionCmd(t, m.activateNetwork("bypass.refresh"))())
+	if m.snapshotStale || m.network.Open || b.reads != 3 || b.writes != 1 {
 		t.Fatalf("retry repeated the write or did not restore current state: %d reads, %d writes", b.reads, b.writes)
 	}
 }
@@ -72,8 +72,8 @@ func TestLateSaveObservationCannotInvalidateCurrentState(t *testing.T) {
 		observedSave(true, app.Snapshot{Generation: "old"}, nil),
 		observedSave(true, app.Snapshot{}, errors.New("previous read failed")),
 	} {
-		m.acceptPorts(portsMsg{id: m.id - 1, kind: "bypass", savedBypass: localproxy.BypassRules{SystemBypass: "stale.test"}, saveOutcome: outcome})
-		if m.snapshotStale || m.snapshot.Generation != "current" || m.ports.bypassOriginal.SystemBypass != "old.test" {
+		m.acceptNetwork(networkMsg{id: m.id - 1, kind: "bypass", savedBypass: proxy.BypassRules{SystemBypass: "stale.test"}, saveOutcome: outcome})
+		if m.snapshotStale || m.snapshot.Generation != "current" || m.network.BypassOriginal.SystemBypass != "old.test" {
 			t.Fatal("late save affected the new editor")
 		}
 	}

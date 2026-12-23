@@ -9,25 +9,25 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type websiteEditorState struct {
 	address, name textinput.Model
-	original      preferences.Website
+	original      prefs.Website
 	err, invalid  string
 	canceled      bool
 }
 
 type websiteListSavedMsg struct {
 	id    uint64
-	sites []preferences.Website
+	sites []prefs.Website
 	err   error
 }
 
-func (m *Model) beginWebsiteEdit(original preferences.Website) tea.Cmd {
+func (m *Model) beginWebsiteEdit(original prefs.Website) tea.Cmd {
 	e := websiteEditorState{original: original, address: textinput.New(), name: textinput.New()}
 	e.address.Placeholder = "example.com"
 	e.address.SetValue(original.URL)
@@ -44,8 +44,8 @@ func (m *Model) closeWebsiteEditor(index int) {
 	m.focusWebsiteAt(index)
 }
 
-func (e *websiteEditorState) draft() preferences.Website {
-	return preferences.Website{Name: strings.TrimSpace(e.name.Value()), URL: strings.TrimSpace(e.address.Value())}
+func (e *websiteEditorState) draft() prefs.Website {
+	return prefs.Website{Name: strings.TrimSpace(e.name.Value()), URL: strings.TrimSpace(e.address.Value())}
 }
 
 func (m *Model) websiteEditorInput() *textinput.Model {
@@ -101,7 +101,7 @@ func (m *Model) websiteEditorKey(key tea.KeyPressMsg) tea.Cmd {
 	switch key.String() {
 	case "tab", "shift+tab":
 		controls := []string{"websiteEditor.address", "websiteEditor.name", "websiteEditor.cancel", "websiteEditor.save"}
-		return m.focusWebsiteEditor(components.NextFocus(controls, m.focus, key.String() == "shift+tab"))
+		return m.focusWebsiteEditor(widget.NextFocus(controls, m.focus, key.String() == "shift+tab"))
 	case "enter":
 		if m.focus == "websiteEditor.address" {
 			if strings.TrimSpace(m.websiteEditor.address.Value()) == "" {
@@ -148,7 +148,7 @@ func (m *Model) websiteEditorAction(id string) tea.Cmd {
 		list, request := m.websites, m.id
 		e.err, e.invalid, e.canceled = "", "", false
 		return func() tea.Msg {
-			var sites []preferences.Website
+			var sites []prefs.Website
 			var err error
 			if original.URL != "" {
 				sites, err = list.Update(ctx, original, site)
@@ -176,7 +176,7 @@ func (m *Model) acceptWebsiteList(msg websiteListSavedMsg) tea.Cmd {
 			if saved, err := e.draft().Normalized(); err == nil {
 				index = slices.Index(msg.sites, saved)
 			}
-		} else if current := slices.IndexFunc(msg.sites, func(s preferences.Website) bool { return s.URL == e.original.URL }); current >= 0 {
+		} else if current := slices.IndexFunc(msg.sites, func(s prefs.Website) bool { return s.URL == e.original.URL }); current >= 0 {
 			index = current
 		}
 		m.overview.SetSites(msg.sites)
@@ -189,7 +189,7 @@ func (m *Model) acceptWebsiteList(msg websiteListSavedMsg) tea.Cmd {
 		m.websiteEditor.canceled = true
 	default:
 		m.websiteEditor.err = m.localizeError(msg.err)
-		if issue, ok := errors.AsType[*diagnostic.Error](msg.err); ok {
+		if issue, ok := errors.AsType[*diag.Error](msg.err); ok {
 			switch issue.Code {
 			case "diagnostic.website.url":
 				m.websiteEditor.invalid = "websiteEditor.address"

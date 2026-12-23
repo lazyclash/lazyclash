@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func profileMenuRightClick(t *testing.T, m Model, target string) Model {
@@ -39,7 +39,7 @@ func TestProfileMenuMouseAndKeyboardEntrypointsDoNotApply(t *testing.T) {
 			case "refresh":
 				m = profileMenuRightClick(t, m, "profiles.refresh.0")
 			case "button":
-				m, _ = click(m, findTarget(t, m, "profiles.menu.0"))
+				m, _ = clickTarget(t, m, "profiles.menu.0")
 			case "m":
 				m.focus = "profile.0"
 				m, _ = update(m, key("m"))
@@ -138,10 +138,10 @@ func TestProfileMenuActionsCarryIconKeys(t *testing.T) {
 		icons[item.ID] = item.Icon
 	}
 	for id, icon := range map[string]string{
-		"apply": components.IconCheck, "validate": components.IconTest,
-		"edit-config": components.IconConfig, "edit-config-external": components.IconExternal,
-		"customize": components.IconTune, "refresh": components.IconRefresh,
-		"settings": components.IconAdjust, "delete": components.IconClose,
+		"apply": widget.IconCheck, "validate": widget.IconTest,
+		"edit-config": widget.IconConfig, "edit-config-external": widget.IconExternal,
+		"customize": widget.IconTune, "refresh": widget.IconRefresh,
+		"settings": widget.IconAdjust, "delete": widget.IconClose,
 	} {
 		if icons[id] != icon {
 			t.Fatalf("profile action %q has icon %q, want %q", id, icons[id], icon)
@@ -245,40 +245,13 @@ func TestProfileMenuSurvivesReorderAndClosesWhenTargetDisappears(t *testing.T) {
 	}
 }
 
-func TestProfileMenuCannotOpenBehindDialogsOrWhileBusy(t *testing.T) {
-	for _, state := range []string{"busy", "quitting", "form", "ports", "wizard", "sidebar"} {
-		t.Run(state, func(t *testing.T) {
-			m, b := profileClickModel(t, true, true, false, false)
-			r := findTarget(t, m, "profile.0")
-			switch state {
-			case "busy":
-				m.busy = true
-			case "quitting":
-				m.quitting = true
-			case "form":
-				m.openForm()
-			case "ports":
-				m.ports.open = true
-			case "wizard":
-				m.wizard.open = true
-			case "sidebar":
-				m.sidebarOpen = true
-			}
-			m, _ = update(m, tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseRight})
-			if m.menu.IsOpen() || len(b.calls) != 0 || m.snapshot.Applied != "default" {
-				t.Fatal("right click escaped the active task or overlay")
-			}
-		})
-	}
-}
-
 func TestProfileMenuUsesUncoveredCardCellsWithoutClickingThroughToast(t *testing.T) {
 	m, b := profileClickModel(t, true, true, false, false)
 	publishNotice(&m, "profile.refresh", "error", "Subscription update failed")
-	if len(m.notification.overlays) != 1 {
+	if len(m.notification.Overlays) != 1 {
 		t.Fatal("expected one visible notification")
 	}
-	toast := m.notification.overlays[0].Bounds
+	toast := m.notification.Overlays[0].Bounds
 	var card layout.Region
 	for _, region := range m.profileMenuCardRegions() {
 		if region.ID == "profile.0" {

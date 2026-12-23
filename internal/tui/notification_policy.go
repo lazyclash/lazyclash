@@ -5,19 +5,20 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // A previous rate limit can outlive its window. Only explain a rejected
 // manager command this way, never a new preflight or snapshot error.
 func (m *Model) actionFailure(result resultMsg) string {
 	key := m.notification.operation.Key
-	var cause *diagnostic.Error
+	var cause *diag.Error
 	if (key == "service.start" || key == "service.restart" || key == "terminal-proxy") && result.hasSnapshot &&
 		corestatus.StartLimited(result.snapshot) && errors.As(result.err, &cause) && cause.Code == "diagnostic.service.control" {
 		return m.tr("dashboard.core.startLimit")
@@ -31,7 +32,7 @@ func (m *Model) announcesSuccess(op notificationOperation) bool {
 	page := m.page
 	action, _, _ := strings.Cut(op.Key, ":")
 	switch action {
-	case settingspage.GeoID, "core.remove", "profile.customization.save", "tun-auth":
+	case settings.GeoID, "core.remove", "profile.customization.save", "tun-auth":
 		return true
 	case "profile.apply", "profile.add", "profile.create", "profile.validate",
 		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart", "terminal-proxy":
@@ -45,9 +46,9 @@ func (m *Model) announcesSuccess(op notificationOperation) bool {
 		// Fast changes are visible in the overview. If a progress toast
 		// actually appeared, replace it with a readable result.
 		n := &m.notification
-		i := n.itemIndex(op.ID, op.Key)
-		return i >= 0 && n.items[i].Kind == "working" && slices.ContainsFunc(n.overlays, func(card notificationOverlay) bool {
-			return card.itemID == n.items[i].ID
+		i := n.Index(op.ID, op.Key)
+		return i >= 0 && n.Items[i].Kind == "working" && slices.ContainsFunc(n.Overlays, func(card notice.Overlay) bool {
+			return card.ItemID == n.Items[i].ID
 		})
 	case "system-proxy":
 		return page != "overview"

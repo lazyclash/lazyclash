@@ -13,17 +13,15 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 // This opt-in fixture renders explicit, isolated observations in the real Tea
 // program. It never runs page commands or contacts a core. n selects the next
 // fixture observation; q exits. Ordinary app interactions are tested elsewhere.
 func TestEmptyStatesPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_EMPTY_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit empty-state PTY report path required")
-	}
+	report := ptyReportPath(t, "EMPTY")
 	backend := &emptyStatesPTYBackend{rulesPTYBackend: newRulesPTYBackend(20)}
 	fixture := emptyStatesPTYModel{backend: backend, language: os.Getenv("LAZYCLASH_EMPTY_PTY_LANGUAGE"), report: report, width: 80, height: 24}
 	fixture.selectCase()
@@ -31,13 +29,7 @@ func TestEmptyStatesPTYFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := map[string]int64{"rules_reads": backend.queries.Load(), "service_changes": backend.controls.Load(), "modes": backend.modes.Load(), "selections": backend.selections.Load()}
-	data, err := json.Marshal(calls)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report+".calls.json", data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePTYReport(t, report+".calls.json", calls)
 }
 
 type emptyStatesPTYBackend struct {
@@ -125,9 +117,9 @@ func (f *emptyStatesPTYModel) selectCase() {
 	c := emptyStatesPTYCases()[f.index]
 	m := newTestModel(context.Background(), f.backend, f.language)
 	m.snapshot, m.snapshotReady, m.busy, m.job = f.backend.snapshot, true, false, ""
-	m.message, m.failure, m.notification.items = "", "", nil
-	m.logoIntro.used, m.width, m.height, m.page, m.focus = true, f.width, f.height, c.page, "content"
-	m.wizard = newWizard()
+	m.message, m.failure, m.notification.Items = "", "", nil
+	m.width, m.height, m.page, m.focus = f.width, f.height, c.page, "content"
+	m.wizard = core.New()
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.rules.Active, m.rules.Received = true, true
 	m.rules.Snapshot = app.RuleSnapshot{State: "ready"}
@@ -140,7 +132,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 		m.rules.Snapshot.Rules = []controller.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
 		m.rules.Search.SetValue("missing")
 		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("fixture", "fixture.example.invalid", 1)}
-		m.connections.search.SetValue("missing")
+		m.connections.Search.SetValue("missing")
 		m.logs.Append(controller.LogEntry{Level: "info", Message: "fixture retained event"})
 		setLogQuery(&m, "missing")
 		m.snapshot.Groups = []controller.Group{{Name: "Fixture group", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalOffscreenActionsRequireVisibleFreshPress(t *testing.T) {
@@ -12,9 +14,9 @@ func TestIncrementalOffscreenActionsRequireVisibleFreshPress(t *testing.T) {
 		name, category, focus string
 		key                   rune
 	}{
-		{"remove", "rules", incrementalRuleActionID("remove", 0), tea.KeyEnter},
-		{"append", "rules", incrementalAppend, tea.KeySpace},
-		{"member", "groups", incrementalMemberRows, tea.KeySpace},
+		{"remove", "rules", overrides.RuleActions.ID("remove", 0), tea.KeyEnter},
+		{"append", "rules", overrides.AppendID, tea.KeySpace},
+		{"member", "groups", overrides.MemberRowsID, tea.KeySpace},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, b := customizationFixtureModel(t)
@@ -23,13 +25,13 @@ func TestIncrementalOffscreenActionsRequireVisibleFreshPress(t *testing.T) {
 				height = 13
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 32, Height: height})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(b.snapshot.Applied, "", tc.category))
+			m.loadIncremental(t, b.snapshot.Applied, tc.category)
 			switch tc.focus {
-			case incrementalAppend:
-				m.focusIncremental(incrementalRuleContent)
-				m, _ = update(m, tea.PasteMsg{Content: "example.invalid"})
-			case incrementalMemberRows:
-				m.focusIncremental(incrementalMembers)
+			case overrides.AppendID:
+				m.focusIncremental(overrides.RuleContentID)
+				m, _ = update(m, paste("example.invalid"))
+			case overrides.MemberRowsID:
+				m.focusIncremental(overrides.MembersID)
 				m.layout()
 				m, _ = update(m, special(tea.KeyEnter))
 			}
@@ -40,18 +42,17 @@ func TestIncrementalOffscreenActionsRequireVisibleFreshPress(t *testing.T) {
 				}
 				m, _ = update(m, special(tea.KeyTab))
 			}
-			target := c.incrementalFocusTarget()
+			target := c.FocusTarget()
 			if c.Page.Focus != tc.focus || !m.targetVisible(target) {
 				t.Fatalf("could not navigate to %q", tc.focus)
 			}
-			if tc.focus == incrementalMemberRows {
+			if tc.focus == overrides.MemberRowsID {
 				// Page keys change the selected member. Scroll the enclosing
 				// editor to the bottom instead.
-				m.scrollIncremental(c.incremental.scrollMax)
+				c.Editor.ScrollBy(m.height * 10)
 				m.layout()
-			} else if tc.focus == incrementalAppend {
-				m, _ = update(m, special(tea.KeyPgDown))
-				m, _ = update(m, special(tea.KeyPgDown))
+			} else if tc.focus == overrides.AppendID {
+				m, _ = update(m, special(tea.KeyPgDown), special(tea.KeyPgDown))
 			} else {
 				m, _ = update(m, special(tea.KeyPgUp))
 			}
@@ -60,17 +61,17 @@ func TestIncrementalOffscreenActionsRequireVisibleFreshPress(t *testing.T) {
 			}
 			m, _ = update(m, special(tc.key))
 			m, _ = update(m, tea.KeyPressMsg{Code: tc.key, IsRepeat: true})
-			if !m.targetVisible(target) || m.busy || c.Dirty || len(c.incremental.Members) != 0 {
+			if !m.targetVisible(target) || m.busy || c.Dirty || len(c.Editor.Members) != 0 {
 				t.Fatal("revealing a control or holding the key activated it")
 			}
 			m, cmd := update(m, special(tc.key))
-			if tc.focus == incrementalMemberRows {
-				if !slices.Equal(c.incremental.Members, []string{c.incrementalCandidates()[0]}) {
+			if tc.focus == overrides.MemberRowsID {
+				if !slices.Equal(c.Editor.Members, []string{c.Candidates()[0]}) {
 					t.Fatal("the next press did not toggle the visible member")
 				}
 				return
 			}
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			if !c.Dirty || b.saveCount != 0 {
 				t.Fatal("a fresh press should update only the preview")
 			}

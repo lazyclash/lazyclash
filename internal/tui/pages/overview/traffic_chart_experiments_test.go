@@ -1,6 +1,8 @@
 package overview
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -351,20 +353,14 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 	if output == "" {
 		t.Skip("set LAZYCLASH_TRAFFIC_CHART_EXPERIMENTS to export ANSI comparisons")
 	}
-	if err := os.MkdirAll(output, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(output, 0700))
 	now := trafficChartTestNow()
 	scale := trafficChartScale{maximum: 2 << 20, top: "2 MiB/s", mid: "1 MiB/s"}
 	var manifest []map[string]any
 	for _, scenario := range trafficExperimentScenarios(now) {
 		input, err := json.Marshal(scenario.points)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(output, scenario.name+"-data.json"), append(input, '\n'), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
+		testutil.NoError(t, os.WriteFile(filepath.Join(output, scenario.name+"-data.json"), append(input, '\n'), 0600))
 		digest := fmt.Sprintf("%x", sha256.Sum256(input))
 		for _, size := range [][2]int{{128, 6}, {80, 4}, {40, 4}} {
 			width, height := size[0], size[1]
@@ -410,12 +406,8 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 				}
 				name := fmt.Sprintf("%s-%dx%d-%s", scenario.name, width, height, profile.name)
 				content := theme.Adapt(strings.Join(lines, "\n"), profile.value, false)
-				if err := os.WriteFile(filepath.Join(output, name+".ansi"), []byte(content), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(output, name+".txt"), []byte(ansi.Strip(content)), 0600); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, os.WriteFile(filepath.Join(output, name+".ansi"), []byte(content), 0600))
+				testutil.NoError(t, os.WriteFile(filepath.Join(output, name+".txt"), []byte(ansi.Strip(content)), 0600))
 				manifest = append(manifest, map[string]any{
 					"name": name, "scenario": scenario.name, "columns": width, "plot_rows": height,
 					"rows": len(lines), "profile": profile.name, "data_sha256": digest,
@@ -425,10 +417,6 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 		}
 	}
 	encoded, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(output, "manifest.json"), append(encoded, '\n'), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.WriteFile(filepath.Join(output, "manifest.json"), append(encoded, '\n'), 0600))
 }

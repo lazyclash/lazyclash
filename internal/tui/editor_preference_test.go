@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,9 +17,7 @@ import (
 
 func TestEditorPreferenceCanBeSetAndReturnedToAutomatic(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "vi"), []byte("#!/bin/sh\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(filepath.Join(dir, "vi"), []byte("#!/bin/sh\n"), 0700))
 	t.Setenv("PATH", dir)
 	t.Setenv("VISUAL", "vi -f")
 	t.Setenv("EDITOR", "")
@@ -77,7 +77,7 @@ func TestEditorRowFocusAfterMouseAndKeyboardActivation(t *testing.T) {
 			t.Fatalf("cancel should return to the editor row, got form %q, focus %q", m.form, m.focus)
 		}
 	}
-	m, _ = click(m, findTarget(t, m, editor))
+	m, _ = clickTarget(t, m, editor)
 	m, _ = update(m, key("x"))
 	cancel()
 	if row() != normal {
@@ -88,7 +88,7 @@ func TestEditorRowFocusAfterMouseAndKeyboardActivation(t *testing.T) {
 	if m.focus == editor {
 		t.Fatal("Tab did not advance from the editor row")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	focused := row()
 	if m.focus != editor || !strings.HasPrefix(ansi.Strip(focused), "›") {
 		t.Fatal("tabbing back did not visibly focus the editor row")
@@ -98,7 +98,7 @@ func TestEditorRowFocusAfterMouseAndKeyboardActivation(t *testing.T) {
 	if row() != focused {
 		t.Fatal("keyboard-opened editor lost its visible focus after cancel")
 	}
-	m, _ = click(m, findTarget(t, m, editor))
+	m, _ = clickTarget(t, m, editor)
 	cancel()
 	if row() != normal {
 		t.Fatal("clicking the keyboard-focused editor should return it to its normal appearance")
@@ -157,8 +157,8 @@ func TestEditorButtonsAndKeyHintsFollowFocus(t *testing.T) {
 	m.page, m.focus = "settings", "editor.configure"
 	m.width, m.height = 80, 24
 	m.layout()
-	m, _ = click(m, findTarget(t, m, "editor.configure"))
-	m, _ = update(m, tea.PasteMsg{Content: "vi"})
+	m, _ = clickTarget(t, m, "editor.configure")
+	m, _ = update(m, paste("vi"))
 	check := func(id, label string) {
 		t.Helper()
 		rows := strings.Split(ansi.Strip(m.screen), "\n")
@@ -177,13 +177,13 @@ func TestEditorButtonsAndKeyHintsFollowFocus(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyTab))
 	check(formCancelID, "profiles.create_cancel")
-	m, _ = update(m, tea.PasteMsg{Content: "ignored"})
+	m, _ = update(m, paste("ignored"))
 	if m.input.Value() != "" || m.View().Cursor != nil {
 		t.Fatal("a footer button accepted text input")
 	}
 	m, _ = update(m, special(tea.KeyTab))
 	check(formSubmitID, "profile_settings.save")
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	check(formCancelID, "profiles.create_cancel")
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.form != "" || m.focus != "editor.configure" {
@@ -191,12 +191,11 @@ func TestEditorButtonsAndKeyHintsFollowFocus(t *testing.T) {
 	}
 
 	m.keyHints.hidden = true
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, tea.PasteMsg{Content: "vi -f"})
+	m, _ = update(m, special(tea.KeyEnter), paste("vi -f"))
 	if strings.Contains(ansi.Strip(m.screen), "Enter "+m.tr("profile_settings.save")) {
 		t.Fatal("hidden footer still painted a shortcut")
 	}
-	m, save := click(m, findTarget(t, m, formSubmitID))
+	m, save := clickTarget(t, m, formSubmitID)
 	if save == nil || !m.busy {
 		t.Fatal("clicking Save did not start the write")
 	}

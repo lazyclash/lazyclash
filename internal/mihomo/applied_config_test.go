@@ -1,9 +1,13 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestReadAppliedConfigPreservesTypedSettings(t *testing.T) {
@@ -21,16 +25,14 @@ func TestReadAppliedConfigPreservesTypedSettings(t *testing.T) {
 dns: {nameserver-policy: {z: first, a: second}}
 `)
 	got, err := ReadAppliedConfig(raw, "", GeneralSettings{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if got.Mode != "global" || !got.TUN || got.General.IPv6 != "off" || got.General.StoreFakeIP != "on" {
 		t.Fatal("lost typed settings or merged fields")
 	}
 	if !slices.Equal(got.ProxyUsers, []string{"first:new", "second:fixture"}) || got.AccessRules.LANAllowedIPs != "192.0.2.0/24" || got.AccessRules.SkipAuthPrefixes != "::1/128" {
 		t.Fatal("lost effective accounts or normalized prefixes")
 	}
-	want, err := (GeneralSettings{}).ResolveApplied(raw)
+	want, err := (GeneralSettings{}).resolveApplied(func(v any) error { return yaml.Unmarshal(raw, v) })
 	if err != nil || got.General != want {
 		t.Fatalf("general settings differ from the standalone reader: %v", err)
 	}

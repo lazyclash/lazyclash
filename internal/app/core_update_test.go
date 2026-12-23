@@ -21,6 +21,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func updateFixture(t *testing.T, installed string) (*App, *fakeService) {
@@ -42,9 +43,7 @@ func updateFixture(t *testing.T, installed string) (*App, *fakeService) {
 	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 		return "v1.20.0", ctx.Err()
 	}
-	if err := installTestRelease(t.Context(), a, installed, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestRelease(t.Context(), a, installed, ""))
 	// Make API version observations track the fixture executable that the fake
 	// systemd service starts, without contacting a real controller.
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -104,9 +103,7 @@ func updateTree(t *testing.T, root string) map[string]string {
 		tree[rel] = value
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return tree
 }
 
@@ -257,9 +254,7 @@ func TestUpgradeCoreRunningServiceRestartsAfterAtomicPublication(t *testing.T) {
 	bin, _, _ := a.paths()
 	beforeBin := read(t, bin)
 	oldProcess, err := os.Open(bin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer oldProcess.Close()
 	downloadFixture := a.DownloadRelease
 	a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
@@ -303,9 +298,7 @@ func TestUpgradeCoreFailuresBeforePublicationPreserveFilesAndProcess(t *testing.
 			bin, config, _ := a.paths()
 			beforeBin, beforeConfig := read(t, bin), read(t, config)
 			beforeManifest, beforeGeneration, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			switch failure {
@@ -356,9 +349,7 @@ func TestUpgradeCoreRestartFailureRestoresBinaryGenerationAndRunningState(t *tes
 	bin, config, _ := a.paths()
 	beforeBin, beforeConfig := read(t, bin), read(t, config)
 	_, oldGeneration, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	newStartFailed := errors.New("new service restart failed")
 	starts := 0
 	svc.actionHook = func(ctx context.Context, action string) error {
@@ -479,18 +470,12 @@ func TestInterruptedRestartingUpgradeRecoversEachPublicationBoundary(t *testing.
 			j := stageCoreRecovery(t, a, tc.binary, tc.pointer, tc.committed)
 			j.Restart = true
 			raw, err := json.Marshal(j)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			write(t, filepath.Join(a.Home, "core-pending.json"), raw)
 			svc.active = tc.committed
-			if err := a.locked(t.Context(), func() error { return nil }); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, a.locked(t.Context(), func() error { return nil }))
 			m, generation, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if tc.committed {
 				if generation != j.New || m.Version != "v1.20.0" || len(svc.actions) != 0 {
 					t.Fatalf("committed upgrade was rolled back: manifest=%+v generation=%q actions=%v", m, generation, svc.actions)
@@ -510,14 +495,10 @@ func TestExplicitStopSuppressesRestartDuringInterruptedUpgradeRecovery(t *testin
 	j := stageCoreRecovery(t, a, true, true, false)
 	j.Restart = true
 	raw, err := json.Marshal(j)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	write(t, filepath.Join(a.Home, "core-pending.json"), raw)
 	svc.active = true
-	if err := a.Control(t.Context(), "stop"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Control(t.Context(), "stop"))
 	if svc.active || !reflect.DeepEqual(svc.actions, []string{"stop"}) || !bytes.Equal(beforeBin, read(t, bin)) {
 		t.Fatalf("explicit Stop was undone by recovery: active=%v actions=%v", svc.active, svc.actions)
 	}
@@ -560,9 +541,7 @@ func TestUpgradeCoreRecoveryFailurePreservesJournalAndReportsBothFailures(t *tes
 	}
 	// A subsequent explicit recovery can complete after systemd becomes usable.
 	svc.actionHook = nil
-	if err := a.locked(t.Context(), func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.locked(t.Context(), func() error { return nil }))
 	if !svc.active {
 		t.Fatal("pending recovery did not restore the original running state")
 	}
@@ -582,10 +561,7 @@ func TestUpgradeCoreRejectsUnreviewedEditedAndStaleChecks(t *testing.T) {
 			case "edited-status":
 				check.Status = mihomo.UpdateCurrent
 			case "stale-installation":
-				addFixtureProfile(t, a, "test")
-				if err := a.Apply(t.Context(), "test"); err != nil {
-					t.Fatal(err)
-				}
+				applyFixtureProfile(t, a, "test")
 			case "other-home":
 				a, svc = updateFixture(t, "v1.19.33")
 			}
@@ -614,9 +590,7 @@ func TestUpgradeCoreCannotDowngradeOrOrderAlphaHashes(t *testing.T) {
 			a, svc := updateFixture(t, tc.installed)
 			a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) { return tc.latest, nil }
 			check, err := a.CheckUpdate(t.Context(), "", download.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if _, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil); err == nil {
 				t.Fatalf("unsafe upgrade accepted: %+v", check)
 			}
@@ -672,16 +646,10 @@ func TestUpgradeCoreRejectsActiveServiceAgainstSavedStopIntent(t *testing.T) {
 		t.Run(intent, func(t *testing.T) {
 			a, svc := updateFixture(t, "v1.19.33")
 			if intent == "stop-marker" {
-				if err := a.rememberStop(); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.rememberStop())
 			} else {
-				if err := a.Control(t.Context(), "stop"); err != nil {
-					t.Fatal(err)
-				}
-				if err := a.clearStop(); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.Control(t.Context(), "stop"))
+				testutil.NoError(t, a.clearStop())
 				svc.actions = nil
 			}
 			// A unit started outside lazyclash must not silently erase an explicit
@@ -786,9 +754,7 @@ func TestUpgradeRollbackResetFailurePreservesRecoveryMaterials(t *testing.T) {
 		t.Fatalf("reset failure discarded recovery backup: %v %v", backups, err)
 	}
 	startLimited.resetErr = nil
-	if err := a.locked(t.Context(), func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.locked(t.Context(), func() error { return nil }))
 	if !svc.active || startLimited.blocked || startLimited.resets != 2 {
 		t.Fatalf("retry did not recover old running state: active=%v blocked=%v resets=%d", svc.active, startLimited.blocked, startLimited.resets)
 	}
@@ -804,9 +770,7 @@ func TestUpgradeCoreRejectsExternalServiceStateChangeDuringStaging(t *testing.T)
 			bin, config, _ := a.paths()
 			beforeBin, beforeConfig := read(t, bin), read(t, config)
 			_, oldGeneration, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			downloadFixture := a.DownloadRelease
 			a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
 				if err := downloadFixture(ctx, dest, release, cfg, progress); err != nil {

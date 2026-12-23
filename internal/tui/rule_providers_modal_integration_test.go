@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesProviderModalOwnsInputAndRestoresUnderlyingList(t *testing.T) {
@@ -16,7 +16,7 @@ func TestRulesProviderModalOwnsInputAndRestoresUnderlyingList(t *testing.T) {
 	m.backend = backend
 	m.rules.Search.SetValue("中文")
 	m.rules.CaseSensitive = true
-	m.rules.Selected = rulepage.Identity(m.rules.Snapshot.Rules[40])
+	m.rules.Selected = rules.Identity(m.rules.Snapshot.Rules[40])
 	m.rules.Expanded = m.rules.Selected
 	m.focus = "rule.40"
 	m.revealRule()

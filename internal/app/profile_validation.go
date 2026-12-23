@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
@@ -40,7 +40,7 @@ func (a *App) ValidateSavedProfile(ctx context.Context, id string) error {
 			return err
 		}
 		if _, ok := lib.Profiles[id]; !ok {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		return a.checkSavedProfile(ctx, lib, old, id, m)
 	})
@@ -63,7 +63,7 @@ func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, 
 	if checkErr != nil {
 		// A missing or tampered source never reached the builder or core.
 		// Preserve the index for recovery, including its last actual check.
-		var d *diagnostic.Error
+		var d *diag.Error
 		if !errors.As(checkErr, &d) || (d.Code != "diagnostic.profile.build" && d.Code != "diagnostic.profile.validate") {
 			return checkErr
 		}
@@ -92,7 +92,7 @@ func validationFailure(err error) profile.ValidationFailure {
 	}
 causes:
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
-		d, ok := cause.(*diagnostic.Error)
+		d, ok := cause.(*diag.Error)
 		if !ok || (len(d.Args) > 0 && !strings.HasPrefix(d.Code, "diagnostic.config.")) {
 			continue
 		}

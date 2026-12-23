@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // ProxyAuthSettings exposes account names and source exemptions to the editor.
@@ -80,7 +80,7 @@ func (a *App) PrepareProxyAuthRules(ctx context.Context, original ProxyAuthSetti
 
 func (e *proxyAuthEdit) resolve(current []string, target string) ([]string, error) {
 	if e.revision != target {
-		return nil, diagnostic.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
+		return nil, diag.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
 	}
 	passwords := make(map[string]string, len(current))
 	for _, entry := range current {
@@ -93,7 +93,7 @@ func (e *proxyAuthEdit) resolve(current []string, target string) ([]string, erro
 		if user.OriginalUsername != "" {
 			saved, ok := passwords[user.OriginalUsername]
 			if !ok {
-				return nil, diagnostic.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
+				return nil, diag.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
 			}
 			delete(passwords, user.OriginalUsername)
 			if user.Password == "" {
@@ -105,7 +105,7 @@ func (e *proxyAuthEdit) resolve(current []string, target string) ([]string, erro
 			return nil, err
 		}
 		if seen[user.Username] {
-			return nil, diagnostic.New("diagnostic.settings.proxyAuthDuplicate", "each proxy user needs a distinct username")
+			return nil, diag.New("diagnostic.settings.proxyAuthDuplicate", "each proxy user needs a distinct username")
 		}
 		seen[user.Username] = true
 		records = append(records, user.Username+":"+user.Password)
@@ -115,10 +115,10 @@ func (e *proxyAuthEdit) resolve(current []string, target string) ([]string, erro
 
 func (u ProxyAuthUser) Validate() error {
 	if strings.TrimSpace(u.Username) == "" || strings.Contains(u.Username, ":") || !validProxyAuthField(u.Username) {
-		return diagnostic.New("diagnostic.settings.proxyAuthUsername", "enter a username of up to 255 bytes without colons or control characters")
+		return diag.New("diagnostic.settings.proxyAuthUsername", "enter a username of up to 255 bytes without colons or control characters")
 	}
 	if (u.Password == "" && u.OriginalUsername == "") || !validProxyAuthField(u.Password) {
-		return diagnostic.New("diagnostic.settings.proxyAuthPassword", "enter a nonempty password of up to 255 bytes without control characters")
+		return diag.New("diagnostic.settings.proxyAuthPassword", "enter a nonempty password of up to 255 bytes without control characters")
 	}
 	return nil
 }

@@ -11,7 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -61,8 +61,8 @@ func TestProfileHoverExplainsOnlyClicksThatSelect(t *testing.T) {
 			}
 			hover("profile.0", false)
 			hover("profile.1", true)
-			hover(profilepage.GripPrefix+"1", false)
-			hover(profilepage.DragPrefix+"1", true)
+			hover(profiles.GripPrefix+"1", false)
+			hover(profiles.DragPrefix+"1", true)
 			hover("profiles.menu.1", false)
 			hover("profiles.refresh.2", false)
 			hover("profile.1", true)
@@ -106,10 +106,10 @@ func TestProfileGripTooltipDoesNotRepeatInFooter(t *testing.T) {
 				}
 			}
 
-			title := findTarget(t, m, profilepage.DragPrefix+"1")
+			title := findTarget(t, m, profiles.DragPrefix+"1")
 			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
 			assertNoHoverHelp()
-			grip := findTarget(t, m, profilepage.GripPrefix+"1")
+			grip := findTarget(t, m, profiles.GripPrefix+"1")
 			m, _ = update(m, tea.MouseMotionMsg{X: grip.X, Y: grip.Y})
 			if m.tooltip.open != "" || m.tooltip.pointer.ID != grip.ID {
 				t.Fatal("the grip tooltip should wait for hover dwell")
@@ -152,11 +152,11 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 			m.adoptSnapshot(backend.snapshot)
 			m.layout()
 
-			title := findTarget(t, m, profilepage.DragPrefix+"0")
+			title := findTarget(t, m, profiles.DragPrefix+"0")
 			point := tea.Mouse{X: title.X, Y: title.Y, Button: tea.MouseLeft}
 			if action == "grip click" {
 				m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
-				grip := findTarget(t, m, profilepage.GripPrefix+"0")
+				grip := findTarget(t, m, profiles.GripPrefix+"0")
 				if grip.X+2 != title.X || grip.Y != title.Y {
 					t.Fatalf("grip moved the title or missed its left edge: title=%+v grip=%+v", title, grip)
 				}
@@ -170,16 +170,14 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 			case "escape":
 				m, _ = update(m, key("esc"))
 			case "return to source":
-				target := findTarget(t, m, profilepage.DragPrefix+"1")
+				target := findTarget(t, m, profiles.DragPrefix+"1")
 				m, _ = update(m, tea.MouseMotionMsg{X: target.X, Y: target.Y, Button: tea.MouseLeft})
 			case "snapshot reordered":
 				backend.snapshot.Profiles = slices.Clone(backend.snapshot.Profiles)
 				slices.Reverse(backend.snapshot.Profiles)
 				m.adoptSnapshot(backend.snapshot)
 				m.layout()
-				if m.focus != "profile.1" {
-					t.Fatalf("focus switched profile identities after the reorder: %q", m.focus)
-				}
+				assertFocus(t, m, "profile.1")
 			}
 			m, cmd = update(m, tea.MouseReleaseMsg(point))
 			if m.profilesUI.Drag.Active() {
@@ -193,7 +191,7 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 			}
 			m = finishProfileJob(t, m, cmd)
 			m, _ = update(m, tea.MouseMotionMsg{})
-			title = findTarget(t, m, profilepage.DragPrefix+"0")
+			title = findTarget(t, m, profiles.DragPrefix+"0")
 			if m.focus != "profile.0" || themeViewCells(m).CellAt(title.X-1, title.Y).Content == "›" {
 				t.Fatal("applying a subscription by its title left a keyboard marker")
 			}
@@ -213,7 +211,7 @@ func TestProfileGripAndFocusKeepTitleInPlace(t *testing.T) {
 			info.Description, info.Kind, info.Origin = "", "remote", "subscription.example"
 			info.Quota = &profile.Quota{UsedBytes: 25, TotalBytes: 100}
 			m.layout()
-			title := findTarget(t, m, profilepage.DragPrefix+"0")
+			title := findTarget(t, m, profiles.DragPrefix+"0")
 			card := findTarget(t, m, "profile.0")
 			assertTitle := func(prefix string) {
 				t.Helper()
@@ -245,13 +243,13 @@ func TestProfileGripAndFocusKeepTitleInPlace(t *testing.T) {
 				hit := findTarget(t, m, control)
 				m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
 				assertTitle("▌  ")
-				if hasAction(m.targets, profilepage.GripPrefix+"0") {
+				if hasAction(m.targets, profiles.GripPrefix+"0") {
 					t.Fatalf("hidden grip retained its hit region over %s", control)
 				}
 			}
 			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
 			assertTitle("▌⠿ ")
-			grip := findTarget(t, m, profilepage.GripPrefix+"0")
+			grip := findTarget(t, m, profiles.GripPrefix+"0")
 			if grip.X != title.X-2 || grip.Y != title.Y || grip.W != 2 {
 				t.Fatalf("grip hit must cover its glyph and spacer: %+v", grip)
 			}

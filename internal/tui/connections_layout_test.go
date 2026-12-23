@@ -44,11 +44,11 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 			m.runtime.snapshot.Connections.Connections[1].Chains = []string{"Alpha"}
 			m.runtime.snapshot.Connections.Connections = append(m.runtime.snapshot.Connections.Connections,
 				fixtureConnection("hidden", "outside.invalid", 2))
-			m.connections.search.SetValue("example")
-			m.notification.items = nil
+			m.connections.Search.SetValue("example")
+			m.notification.Items = nil
 			m.reconcileConnections()
 			m, _ = update(m, tea.WindowSizeMsg{Width: 200, Height: 40})
-			selected := m.connections.selected
+			selected := m.connections.Selected
 			search := findTarget(t, m, "conn.search")
 			m, _ = click(m, search)
 			chain := findTarget(t, m, "conn.sort.chain")
@@ -61,10 +61,10 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 				}
 				m, _ = update(m, tea.MouseClickMsg{X: ansi.StringWidth(line[:label]), Y: chain.Y, Button: tea.MouseLeft})
 				list := m.filteredConnections()
-				if m.connections.editing || m.connections.detail != nil || len(list) != 2 || list.At(0).ID != step.first || m.connections.selected != selected {
+				if m.connections.Editing || m.connections.Detail != nil || len(list) != 2 || list.At(0).ID != step.first || m.connections.Selected != selected {
 					t.Fatalf("click on chain %s did not sort the filtered rows and preserve selection: %+v", step.arrow, list)
 				}
-				if m.connections.search.Value() != "example" || findTarget(t, m, "conn.search") != search || findTarget(t, m, "conn.sort.chain") != chain {
+				if m.connections.Search.Value() != "example" || findTarget(t, m, "conn.search") != search || findTarget(t, m, "conn.sort.chain") != chain {
 					t.Fatal("clicking the column moved the search or column or discarded the query")
 				}
 				line = ansi.Strip(strings.Split(m.View().Content, "\n")[chain.Y])
@@ -78,18 +78,17 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 			}
 			m, _ = update(m, special(tea.KeyEnter))
 			heading := ansi.Strip(strings.Split(m.View().Content, "\n")[chain.Y])
-			if strings.ContainsAny(heading, "▲▼") || m.connections.sort != connections.ByNewest || m.connections.sortReversed ||
+			if strings.ContainsAny(heading, "▲▼") || m.connections.Order != connections.ByNewest || m.connections.Reversed ||
 				m.filteredConnections().At(0).ID != "first" || m.focus != chain.ID {
 				t.Fatal("third activation did not restore newest first and clear the indicator")
 			}
 			m, _ = click(m, chain)
 			m, _ = update(m, key("S"))
-			if list := m.filteredConnections(); list.At(0).ID != "first" || m.connections.sort != connections.ByChain {
+			if list := m.filteredConnections(); list.At(0).ID != "first" || m.connections.Order != connections.ByChain {
 				t.Fatal("S did not reverse the selected column")
 			}
-			m, _ = update(m, key("/"))
-			m, _ = update(m, key("S"))
-			if m.connections.search.Value() != "exampleS" {
+			m, _ = update(m, key("/"), key("S"))
+			if m.connections.Search.Value() != "exampleS" {
 				t.Fatal("the sort shortcut consumed text in the search field")
 			}
 		})
@@ -98,14 +97,14 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 
 func TestConnectionsSortFocusAndDirectionSurviveResponsiveLayouts(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
-	m.notification.items = nil
+	m.notification.Items = nil
 	m, _ = update(m, tea.WindowSizeMsg{Width: 200, Height: 40})
 	total := findTarget(t, m, "conn.sort.download_total")
 	m, _ = click(m, total)
 	m, _ = click(m, total)
 	for _, width := range []int{120, 60, 200} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
-		if !hasAction(m.targets, m.focus) || m.connections.sort != connections.ByDownloadTotal || !m.connections.sortReversed {
+		if !hasAction(m.targets, m.focus) || m.connections.Order != connections.ByDownloadTotal || !m.connections.Reversed {
 			t.Fatalf("resizing to %d lost actionable focus or the intended sort direction: focus=%q", width, m.focus)
 		}
 	}
@@ -122,7 +121,7 @@ func TestConnectionsSortTargetsFollowVisibleColumnsAndHistory(t *testing.T) {
 		}
 		for _, width := range []int{200, 160, 120, 60, 200} {
 			m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
-			bodyWidth := dashboardGeometry(m.dashboardOptions()).width
+			bodyWidth := dashboardGeometry(m.dashboardOptions()).Width
 			for _, field := range []struct {
 				id         string
 				minWidth   int

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -36,19 +36,19 @@ func NormalizeSubscription(raw []byte, contentType string) ([]byte, error) {
 		}
 	}
 	if len(body) == 0 || bytes.Equal(body, []byte("\ufeff")) {
-		return nil, diagnostic.New("diagnostic.source.emptyResponse", "The subscription link returned empty content.")
+		return nil, diag.New("diagnostic.source.emptyResponse", "The subscription link returned empty content.")
 	}
 	if isNodeLinkList(raw) {
-		return nil, diagnostic.New("diagnostic.config.nodeLinks", "The subscription returned node sharing links.")
+		return nil, diag.New("diagnostic.config.nodeLinks", "The subscription returned node sharing links.")
 	}
 	if err := ValidateSource(raw); err != nil {
 		// Some providers serve valid subscriptions as text/html. Only diagnose
 		// a web page after checking the subscription itself.
 		if isWebPage(raw, contentType) {
-			return nil, diagnostic.New("diagnostic.source.webPage", "This link returned a web page.")
+			return nil, diag.New("diagnostic.source.webPage", "This link returned a web page.")
 		}
 		if unrecognizedSubscription(raw, err) {
-			return nil, diagnostic.New("diagnostic.source.unrecognized", "The response could not be recognized as a subscription.")
+			return nil, diag.New("diagnostic.source.unrecognized", "The response could not be recognized as a subscription.")
 		}
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func NormalizeSubscription(raw []byte, contentType string) ([]byte, error) {
 }
 
 func unrecognizedSubscription(raw []byte, err error) bool {
-	issue, ok := errors.AsType[*diagnostic.Error](err)
+	issue, ok := errors.AsType[*diag.Error](err)
 	if !ok {
 		return false
 	}

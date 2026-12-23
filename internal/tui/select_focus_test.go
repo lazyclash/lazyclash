@@ -10,10 +10,10 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func assertOptionHover(t *testing.T, m Model, row layout.Region) {
@@ -38,13 +38,13 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 		profile      colorprofile.Profile
 		markOwnerRow bool
 	}{
-		{"Mist ANSI16", preferences.ThemeLight, colorprofile.ANSI, true},
-		{"Mariana ANSI16", preferences.ThemeDark, colorprofile.ANSI, false},
-		{"Mist ANSI256", preferences.ThemeLight, colorprofile.ANSI256, true},
-		{"Mist truecolor", preferences.ThemeLight, colorprofile.TrueColor, true},
-		{"Mist no color", preferences.ThemeLight, colorprofile.ASCII, true},
-		{"Mariana truecolor", preferences.ThemeDark, colorprofile.TrueColor, false},
-		{"No color", preferences.ThemeDark, colorprofile.ASCII, true},
+		{"Mist ANSI16", prefs.ThemeLight, colorprofile.ANSI, true},
+		{"Mariana ANSI16", prefs.ThemeDark, colorprofile.ANSI, false},
+		{"Mist ANSI256", prefs.ThemeLight, colorprofile.ANSI256, true},
+		{"Mist truecolor", prefs.ThemeLight, colorprofile.TrueColor, true},
+		{"Mist no color", prefs.ThemeLight, colorprofile.ASCII, true},
+		{"Mariana truecolor", prefs.ThemeDark, colorprofile.TrueColor, false},
+		{"No color", prefs.ThemeDark, colorprofile.ASCII, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
@@ -61,11 +61,11 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 			if tc.markOwnerRow && !ownerMarker() {
 				t.Fatal("closed language selector has no keyboard focus marker")
 			}
-			if tc.theme == preferences.ThemeLight && tc.profile == colorprofile.TrueColor {
+			if tc.theme == prefs.ThemeLight && tc.profile == colorprofile.TrueColor {
 				field := findTarget(t, m, "settings.language")
 				screen := themeViewCells(m)
 				gap := screen.CellAt(field.X-1, field.Y).Style.Bg
-				face := screen.CellAt(field.X+components.SelectGutter, field.Y).Style.Bg
+				face := screen.CellAt(field.X+widget.SelectGutter, field.Y).Style.Bg
 				expectThemeColor(t, "space between setting name and trigger", gap, theme.MistCard)
 				expectThemeColor(t, "dropdown keeps its field background", face, "#f8fafb")
 			}
@@ -88,7 +88,7 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				strings.Contains(saved, "›") || !strings.Contains(saved, "✓") || strings.Contains(ansi.Strip(after), "✓") {
 				t.Fatalf("arrow navigation did not indicate the pending option: before %q, after %q", before, after)
 			}
-			if tc.theme == preferences.ThemeLight && tc.profile == colorprofile.TrueColor {
+			if tc.theme == prefs.ThemeLight && tc.profile == colorprofile.TrueColor {
 				screen := themeViewCells(m)
 				frame := screen.CellAt(bounds.X, bounds.Y).Style
 				ink := theme.ForegroundForProfile(lipgloss.Color(theme.Border), tc.profile, true)
@@ -111,11 +111,9 @@ func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
 			b.snapshot.RuntimeSettings.ProxyUserCount = 1
 			b.snapshot.RuntimeSettings.MixedPort = 7897
 			m := focusedPortsEntry(b, 160, 45)
-			m.theme, m.colorProfile, m.noColor = preferences.ThemeLight, profile, profile == colorprofile.ASCII
-			m.focus = "settings.copyProxyAddress"
-			m.revealContentFocus()
-			m.layout()
-			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m.theme, m.colorProfile, m.noColor = prefs.ThemeLight, profile, profile == colorprofile.ASCII
+			focusControl(&m, "settings.copyProxyAddress")
+			m, _ = update(m, shiftTab())
 			if m.focus == "settings.copyProxyAddress" {
 				t.Fatal("Shift+Tab did not leave the address action")
 			}
@@ -129,7 +127,7 @@ func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
 }
 
 func TestSettingsSelectArrowContrast(t *testing.T) {
-	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			directionCleanup(t, &m)
@@ -144,7 +142,7 @@ func TestSettingsSelectArrowContrast(t *testing.T) {
 				}
 				cells := themeViewCells(m)
 				arrow := cells.CellAt(x, hit.Y)
-				if arrow.Content != components.IconSelectClosed || arrow.Style.Fg == nil || arrow.Style.Bg == nil {
+				if arrow.Content != widget.IconSelectClosed || arrow.Style.Fg == nil || arrow.Style.Bg == nil {
 					t.Fatalf("missing dropdown arrow or colors for %s/%v", preference, profile)
 				}
 				if ratio := terminalContrast(arrow.Style.Fg, arrow.Style.Bg); ratio < 4.5 {
@@ -156,11 +154,11 @@ func TestSettingsSelectArrowContrast(t *testing.T) {
 }
 
 func TestSelectCheckAndScrollbarColors(t *testing.T) {
-	d := components.Select{Value: "DIRECT", Layout: components.SelectField}
+	d := widget.Select{Value: "DIRECT", Layout: widget.SelectField}
 	for _, name := range strings.Fields("Auto DIRECT Work Group Proxy Office Home One Two Three Four Five") {
-		d.Items = append(d.Items, components.MenuItem{ID: name, Label: name})
+		d.Items = append(d.Items, widget.MenuItem{ID: name, Label: name})
 	}
-	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
 				m := Model{width: 24, height: 8, theme: preference, colorProfile: profile}
@@ -182,7 +180,7 @@ func TestSelectCheckAndScrollbarColors(t *testing.T) {
 						}
 						return
 					}
-					light := preference == preferences.ThemeLight
+					light := preference == prefs.ThemeLight
 					if rgba(mark.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(ink), profile, light)) ||
 						rgba(cursor.Style.Fg) != rgba(theme.ForegroundForProfile(lipgloss.Color(theme.Focus), profile, light)) {
 						t.Fatal("check or focus marker lost its semantic color")

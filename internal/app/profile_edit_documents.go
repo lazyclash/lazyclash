@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
@@ -16,7 +16,7 @@ func mergeCustomizationDocuments(current profile.Customization, draft ProfileCus
 	result := current
 	touched := draft.documentEdits
 	if draft.YAMLKind != "" && draft.YAMLKind != "rules" && draft.YAMLKind != "proxies" && draft.YAMLKind != "groups" {
-		return current, touched, diagnostic.New("diagnostic.edits.encoding", "invalid configuration edits: expected one YAML mapping with known fields and unique keys")
+		return current, touched, diag.New("diagnostic.edits.encoding", "invalid configuration edits: expected one YAML mapping with known fields and unique keys")
 	}
 	if draft.YAMLKind == "rules" {
 		touched |= 1
@@ -68,6 +68,9 @@ func mergeEditDocument[T any](current, staged string, edits T, direct bool, text
 		return "", err
 	}
 	matches := func(raw string) bool {
+		if bytes.Equal([]byte(raw), want) {
+			return true
+		}
 		normalized, err := decode([]byte(raw))
 		if err != nil {
 			return false
@@ -75,7 +78,7 @@ func mergeEditDocument[T any](current, staged string, edits T, direct bool, text
 		got, err := encode(normalized)
 		return err == nil && bytes.Equal(got, want)
 	}
-	if (stagedPresent || staged != "") && matches(staged) {
+	if staged != current && (stagedPresent || staged != "") && matches(staged) {
 		return staged, nil
 	}
 	if matches(current) {

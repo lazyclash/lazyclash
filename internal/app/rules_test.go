@@ -16,48 +16,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestRulesUnavailableStatesDoNotQueryController(t *testing.T) {
-	for _, state := range []string{"uninstalled", "stopped", "unsupported", "unavailable"} {
-		t.Run(state, func(t *testing.T) {
-			a, svc := testApp(t)
-			if state != "uninstalled" {
-				if err := installTestCore(t.Context(), a, ""); err != nil {
-					t.Fatal(err)
-				}
-			}
-			switch state {
-			case "unsupported":
-				a.Service, a.PlatformError = nil, errors.New("fixture service unsupported")
-			case "unavailable":
-				svc.active = true
-				svc.verifyErr = errors.New("loaded service belongs to another installation")
-			}
-			var queries atomic.Int32
-			monitorFixture(t, a, func(w http.ResponseWriter, _ *http.Request) { queries.Add(1); w.WriteHeader(500) })
-			got, err := a.Rules(t.Context())
-			if err != nil || got.State != state || got.Rules != nil || queries.Load() != 0 {
-				t.Fatalf("unavailable core produced live rules: %+v error=%v queries=%d", got, err, queries.Load())
-			}
-			if len(svc.actions) != 0 {
-				t.Fatal("reading rules changed service state")
-			}
-		})
-	}
+	checkUnavailable(t, func(t *testing.T, a *App, state string) {
+		got, err := a.Rules(t.Context())
+		if err != nil || got.State != state || got.Rules != nil {
+			t.Fatalf("unavailable core produced live rules: %+v error=%v", got, err)
+		}
+
+	})
 }
 
 func TestRulesUseCurrentAPIOrderAndDoNotPersistOrModifyConfiguration(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	before, err := installationTree(filepath.Join(a.Home, "installation"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	want := []controller.Rule{{Index: 3, Type: "DomainSuffix", Payload: "example.invalid", Proxy: "PROXY", Size: -1}, {Index: 8, Type: "Match", Payload: "", Proxy: "DIRECT", Size: -1}}
 	var phase atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
@@ -105,8 +84,7 @@ func TestRulesUseCurrentAPIOrderAndDoNotPersistOrModifyConfiguration(t *testing.
 }
 
 func TestRulesCancellationClosesSlowHTTPResponse(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	started, finished := make(chan struct{}), make(chan struct{})
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, `{"rules":[`)
@@ -146,8 +124,7 @@ type ruleObservation struct {
 }
 
 func TestRulesSlowRequestDoesNotHoldServiceLockOrPublishAfterStop(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
@@ -200,7 +177,7 @@ func switchRuntimeGeneration(t *testing.T, a *App) string {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	var next string
-	if err := a.locked(ctx, func() error {
+	testutil.NoError(t, a.locked(ctx, func() error {
 		m, old, err := a.load()
 		if err != nil {
 			return err
@@ -212,17 +189,14 @@ func switchRuntimeGeneration(t *testing.T, a *App) string {
 			return err
 		}
 		return store.Switch(filepath.Join(base, "current"), next, old)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return next
 }
 
 func TestRulesRejectResponseAfterCoreChanges(t *testing.T) {
 	for _, change := range []string{"process", "installation", "ownership", "generation"} {
 		t.Run(change, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			var changed atomic.Bool
 			if change == "ownership" {
 				a.Service = rulesOwnerService{Services: svc, changed: &changed}
@@ -256,7 +230,7 @@ func TestRulesRejectResponseAfterCoreChanges(t *testing.T) {
 			if change == "generation" {
 				switchRuntimeGeneration(t, a)
 			} else if change == "installation" {
-				if err := a.locked(t.Context(), func() error {
+				testutil.NoError(t, a.locked(t.Context(), func() error {
 					m, target, err := a.load()
 					if err != nil {
 						return err
@@ -267,9 +241,7 @@ func TestRulesRejectResponseAfterCoreChanges(t *testing.T) {
 						return err
 					}
 					return os.WriteFile(filepath.Join(a.Home, "installation", target, "manifest.json"), raw, 0600)
-				}); err != nil {
-					t.Fatal(err)
-				}
+				}))
 			} else {
 				changed.Store(true)
 			}
@@ -277,7 +249,7 @@ func TestRulesRejectResponseAfterCoreChanges(t *testing.T) {
 			select {
 			case got := <-done:
 				if change == "generation" {
-					var d *diagnostic.Error
+					var d *diag.Error
 					if got.err != nil || got.value.State != "unavailable" || !errors.As(got.value.Diagnostic, &d) || d.Code != "diagnostic.snapshot.changedRules" {
 						t.Fatalf("generation change did not invalidate the response: %+v, %v", got.value, got.err)
 					}

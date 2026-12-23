@@ -8,18 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
-// Consume known options explicitly so a typo, conflicting duplicate, or an
-// option not representable by this converter cannot silently change the node.
-type proxyOptions struct {
-	values  map[string]string
-	invalid bool
-}
-
-func newProxyOptions(u *url.URL) *proxyOptions {
-	q := &proxyOptions{values: make(map[string]string)}
+func newProxyOptions(u *url.URL) *linkFields {
+	q := &linkFields{values: make(map[string]string)}
 	values, err := url.ParseQuery(u.RawQuery)
 	q.invalid = err != nil
 	for key, v := range values {
@@ -28,7 +20,7 @@ func newProxyOptions(u *url.URL) *proxyOptions {
 			if previous, set := q.values[key]; set && previous != value {
 				q.invalid = true
 			}
-			if key == "" || !cleanValue(key) || !cleanValue(value) {
+			if key == "" || !validText(key) || !validText(value) {
 				q.invalid = true
 			}
 			q.values[key] = value
@@ -37,31 +29,7 @@ func newProxyOptions(u *url.URL) *proxyOptions {
 	return q
 }
 
-func cleanValue(value string) bool {
-	return utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
-}
-
-func (q *proxyOptions) value(names ...string) (string, bool) {
-	var value string
-	var found bool
-	for _, name := range names {
-		if next, set := q.values[name]; set {
-			delete(q.values, name)
-			if found && next != value {
-				q.invalid = true
-			}
-			value, found = next, true
-		}
-	}
-	return value, found
-}
-
-func (q *proxyOptions) take(names ...string) string {
-	value, _ := q.value(names...)
-	return value
-}
-
-func (q *proxyOptions) flag(target map[string]any, key string, names ...string) {
+func (q *linkFields) flag(target map[string]any, key string, names ...string) {
 	if raw, set := q.value(names...); set {
 		flag, err := strconv.ParseBool(raw)
 		if err != nil && raw != "" {
@@ -72,7 +40,7 @@ func (q *proxyOptions) flag(target map[string]any, key string, names ...string) 
 	}
 }
 
-func (q *proxyOptions) finish(node map[string]any) (map[string]any, string) {
+func (q *linkFields) finish(node map[string]any) (map[string]any, string) {
 	if q.invalid {
 		return nil, "invalid"
 	}
@@ -80,12 +48,6 @@ func (q *proxyOptions) finish(node map[string]any) (map[string]any, string) {
 		return nil, "option"
 	}
 	return node, ""
-}
-
-func putText(target map[string]any, key, value string) {
-	if value != "" {
-		target[key] = value
-	}
 }
 
 func parseForwardProxy(u *url.URL, scheme string) (map[string]any, string) {
@@ -106,7 +68,7 @@ func parseForwardProxy(u *url.URL, scheme string) (map[string]any, string) {
 	if u.User != nil {
 		username := u.User.Username()
 		password, hasPassword := u.User.Password()
-		if !cleanValue(username) || !cleanValue(password) {
+		if !validText(username) || !validText(password) {
 			return nil, "invalid"
 		}
 		node["username"] = username
@@ -149,7 +111,7 @@ func parseVLESS(line string) (map[string]any, string) {
 		if i < 0 {
 			i = len(authority)
 		}
-		if decoded, ok := decodeBase64(authority[:i]); ok && cleanValue(string(decoded)) && strings.ContainsRune(string(decoded), '@') {
+		if decoded, ok := decodeBase64(authority[:i]); ok && validText(string(decoded)) && strings.ContainsRune(string(decoded), '@') {
 			u, err = url.Parse("vless://" + string(decoded) + authority[i:])
 			packed = true
 		}
@@ -245,7 +207,7 @@ func parseTrojan(u *url.URL) (map[string]any, string) {
 	return q.finish(node)
 }
 
-func applyRemark(node map[string]any, u *url.URL, q *proxyOptions) {
+func applyRemark(node map[string]any, u *url.URL, q *linkFields) {
 	if remark := q.take("remarks", "remark"); remark != "" && u.Fragment == "" {
 		if !validName(remark) {
 			q.invalid = true
@@ -254,7 +216,7 @@ func applyRemark(node map[string]any, u *url.URL, q *proxyOptions) {
 	}
 }
 
-func applyURLTLS(node map[string]any, q *proxyOptions, trojan, packed bool) string {
+func applyURLTLS(node map[string]any, q *linkFields, trojan, packed bool) string {
 	security := strings.ToLower(q.take("security"))
 	if value, set := q.value("tls"); set {
 		tls, err := strconv.ParseBool(value)
@@ -322,17 +284,7 @@ func applyURLTLS(node map[string]any, q *proxyOptions, trojan, packed bool) stri
 	return ""
 }
 
-func csvFields(raw string) []string {
-	var out []string
-	for part := range strings.SplitSeq(raw, ",") {
-		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
-		}
-	}
-	return out
-}
-
-func applyURLTransport(node map[string]any, q *proxyOptions, trojan, packed bool) string {
+func applyURLTransport(node map[string]any, q *linkFields, trojan, packed bool) string {
 	network := strings.ToLower(q.take("type", "network"))
 	header := strings.ToLower(q.take("headertype", "header-type"))
 	if header == "http" && (network == "" || network == "tcp" || network == "raw" || network == "http") {
@@ -370,7 +322,7 @@ func applyURLTransport(node map[string]any, q *proxyOptions, trojan, packed bool
 				return "option"
 			}
 			for key, value := range headers {
-				if !validName(key) || !cleanValue(value) {
+				if !validName(key) || !validText(value) {
 					return "invalid"
 				}
 				if strings.EqualFold(key, "Host") && host != "" && value != host {

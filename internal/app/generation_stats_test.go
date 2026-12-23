@@ -11,14 +11,13 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func generationReport(t *testing.T, a *App) GenerationStats {
 	t.Helper()
 	stats, err := a.GenerationStats(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return stats
 }
 
@@ -26,18 +25,12 @@ func TestGenerationStatsCountPinnedHistoryAfterProfileDeletion(t *testing.T) {
 	a, svc := installedApp(t)
 	addFixtureProfile(t, a, "private")
 	base := filepath.Join(a.Home, "installation")
-	if err := a.SetMode(t.Context(), "global"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetMode(t.Context(), "global"))
 	m, target, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	source := filepath.Join(base, target, generationRecipeSourceFile)
 	original := read(t, source)
-	if err := a.DeleteProfileWithReplacement(t.Context(), m.Applied, "default"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeleteProfileWithReplacement(t.Context(), m.Applied, "default"))
 	var size int64
 	err = filepath.WalkDir(filepath.Join(base, "generations"), func(path string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
@@ -45,9 +38,7 @@ func TestGenerationStatsCountPinnedHistoryAfterProfileDeletion(t *testing.T) {
 		}
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	want := GenerationStats{Count: 2, LogicalBytes: size, SourceCopies: 1, SourceBytes: int64(len(original)), Current: 1, History: 1}
 	if got := generationReport(t, a); got != want || len(svc.actions) != 0 {
 		t.Fatalf("report = %+v, want %+v", got, want)
@@ -63,9 +54,7 @@ func TestGenerationStatsCountPinnedHistoryAfterProfileDeletion(t *testing.T) {
 
 func TestGenerationStatsLeaveCoreRecoveryPending(t *testing.T) {
 	a, svc := installedApp(t)
-	if err := a.SetMode(t.Context(), "global"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetMode(t.Context(), "global"))
 	j := stageCoreRecovery(t, a, true, true, false)
 	journal := filepath.Join(a.Home, "core-pending.json")
 	raw := read(t, journal)
@@ -87,15 +76,11 @@ func TestGenerationStatsLeaveCoreRecoveryPending(t *testing.T) {
 func TestGenerationStatsRespectGeoBarrierAndGuard(t *testing.T) {
 	a, _ := installedApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	base := filepath.Join(a.Home, "installation")
 	current := filepath.Join(base, "current")
 	next, err := a.writeGeneration(base, m, read(t, filepath.Join(current, "config.yaml")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	p := pending{Old: old, New: next, Geo: &geoTransition{Kinds: map[string]bool{"geosite": true}}}
 	if p.OldGuard, err = a.generationGuard(old); err != nil {
 		t.Fatal(err)
@@ -104,14 +89,10 @@ func TestGenerationStatsRespectGeoBarrierAndGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	path := filepath.Join(a.Home, "apply-pending.json")
 	write(t, path, raw)
-	if err := store.Switch(current, geoBarrier(old), old); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Switch(current, geoBarrier(old), old))
 	got := generationReport(t, a)
 	if got.Count != 2 || got.Current != 1 || got.Recovery != 2 || got.History != 0 || got.Unverified != 0 || got.Incomplete {
 		t.Fatalf("GEO startup barrier: %+v", got)
@@ -128,9 +109,7 @@ func TestGenerationStatsRespectGeoBarrierAndGuard(t *testing.T) {
 
 func TestGenerationStatsConservativelyProtectWholeTree(t *testing.T) {
 	a, _ := installedApp(t)
-	if err := a.SetMode(t.Context(), "global"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetMode(t.Context(), "global"))
 	for _, name := range []string{"install-pending.json", "remove-pending.json", "core-pending.json", "apply-pending.json"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(a.Home, name)
@@ -143,9 +122,7 @@ func TestGenerationStatsConservativelyProtectWholeTree(t *testing.T) {
 			if (name == "core-pending.json" || name == "apply-pending.json") && !got.Incomplete {
 				t.Fatal("cannot trust the references of a corrupt journal")
 			}
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.Remove(path))
 		})
 	}
 }
@@ -153,19 +130,13 @@ func TestGenerationStatsConservativelyProtectWholeTree(t *testing.T) {
 func TestGenerationStatsSkipSymlinks(t *testing.T) {
 	a, _ := installedApp(t)
 	_, target, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	initial := generationReport(t, a)
 	base := filepath.Join(a.Home, "installation")
 	external := t.TempDir()
 	write(t, filepath.Join(external, generationRecipeSourceFile), []byte("private"))
-	if err := os.Symlink(external, filepath.Join(base, "generations", "g-"+randomID())); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(external, generationRecipeSourceFile), filepath.Join(base, target, generationRecipeSourceFile)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Symlink(external, filepath.Join(base, "generations", "g-"+randomID())))
+	testutil.NoError(t, os.Symlink(filepath.Join(external, generationRecipeSourceFile), filepath.Join(base, target, generationRecipeSourceFile)))
 	want := initial
 	want.Unverified, want.Incomplete = 1, true
 	if got := generationReport(t, a); got != want {
@@ -176,9 +147,7 @@ func TestGenerationStatsSkipSymlinks(t *testing.T) {
 func TestGenerationStatsHonorReadLockCancellation(t *testing.T) {
 	a, _ := installedApp(t)
 	locked, err := store.Lock(t.Context(), a.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer locked()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -192,12 +161,8 @@ func TestGenerationStatsMissingCurrentKeepsHistoryUnverified(t *testing.T) {
 	base := filepath.Join(a.Home, "installation")
 	current := filepath.Join(base, "current")
 	_, active, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Switch(current, "generations/g-"+randomID(), active); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, store.Switch(current, "generations/g-"+randomID(), active))
 	if got := generationReport(t, a); got.Count != 1 || got.Current != 0 || got.Unverified != 1 || !got.Incomplete || got.History != 0 {
 		t.Fatalf("lost current generation incorrectly classified as history: %+v", got)
 	}
@@ -206,9 +171,7 @@ func TestGenerationStatsMissingCurrentKeepsHistoryUnverified(t *testing.T) {
 func TestGenerationStatsIgnoreDetachedTree(t *testing.T) {
 	a, _ := installedApp(t)
 	base := filepath.Join(a.Home, "installation")
-	if err := os.Rename(base, filepath.Join(a.Home, ".removing")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Rename(base, filepath.Join(a.Home, ".removing")))
 	path := filepath.Join(a.Home, "remove-pending.json")
 	write(t, path, []byte("interrupted"))
 	if got := generationReport(t, a); got != (GenerationStats{Incomplete: true}) {
@@ -231,22 +194,14 @@ func TestGenerationStatsKeepPrivateDataOutOfJSON(t *testing.T) {
 	}
 	base := filepath.Join(home, "installation")
 	target := "generations/g-0123456789abcdef12345678"
-	if err := os.MkdirAll(filepath.Join(base, target), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, filepath.Join(base, "current")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(filepath.Join(base, target), 0700))
+	testutil.NoError(t, os.Symlink(target, filepath.Join(base, "current")))
 	const private = "sensitive-profile-name"
 	for _, file := range []string{"manifest.json", "recipe-source.yaml", "config.yaml"} {
-		if err := os.WriteFile(filepath.Join(base, target, file), []byte(private), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.WriteFile(filepath.Join(base, target, file), []byte(private), 0600))
 	}
 	report, err := json.Marshal(generationReport(t, a))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, value := range []string{home, private, target} {
 		if bytes.Contains(report, []byte(value)) {
 			t.Fatal("report contains private data")

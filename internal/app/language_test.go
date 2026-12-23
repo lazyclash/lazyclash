@@ -8,25 +8,18 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestLanguagePreferencePersistsAndPreservesOtherPreferences(t *testing.T) {
 	a, _ := testApp(t)
 	network := download.Config{Method: download.MethodEnvironment}
-	if err := a.SaveNetworkPreferences(t.Context(), network); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetGuideDismissed(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveNetworkPreferences(t.Context(), network))
+	testutil.NoError(t, a.SetGuideDismissed(t.Context(), true))
 	for _, language := range []string{"zh-Hans", "auto", "en"} {
-		if err := a.SaveLanguagePreference(t.Context(), language); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.SaveLanguagePreference(t.Context(), language))
 		other, err := New(a.Home, a.Name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		p, err := other.ReadPreferences(t.Context())
 		if err != nil || p.Language != language || p.Network != network || !p.GuideDismissed {
 			t.Fatalf("preferences=%+v err=%v", p, err)
@@ -58,9 +51,7 @@ func TestLanguagePreferenceAcceptsLegacyFileAndPreservesDamagedFile(t *testing.T
 	if err != nil || p.Language != "" || !p.HasRun {
 		t.Fatalf("legacy=%+v err=%v", p, err)
 	}
-	if err := a.SaveLanguagePreference(t.Context(), "zh-Hans"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveLanguagePreference(t.Context(), "zh-Hans"))
 	write(t, path, []byte("damaged user preferences"))
 	if err := a.SaveLanguagePreference(t.Context(), "en"); err == nil {
 		t.Fatal("damaged preferences overwritten")

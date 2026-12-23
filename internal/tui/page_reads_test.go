@@ -7,8 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestPageRuntimeStoppedSessionKeepsCacheAndRejectsCanceledResult(t *testing.T) {
@@ -17,13 +16,13 @@ func TestPageRuntimeStoppedSessionKeepsCacheAndRejectsCanceledResult(t *testing.
 	m.runtime.active, m.runtime.pending, m.runtime.generation = true, true, 10
 	ctx, cancel := context.WithCancel(t.Context())
 	m.runtime.cancel = cancel
-	m.connections.search.SetValue("keep query")
+	m.connections.Search.SetValue("keep query")
 	m.stopRuntime()
 	if ctx.Err() == nil || m.runtime.active || m.runtime.pending || !m.runtime.received || m.runtime.snapshot.State != "ready" {
 		t.Fatal("leaving runtime did not cancel its request while retaining the observation")
 	}
 	m.acceptRuntime(runtimeResultMsg{generation: 10, events: fixtureRuntimeEvents(app.RuntimeSnapshot{State: "stopped"}, 1)})
-	if m.runtime.snapshot.State != "ready" || m.connections.search.Value() != "keep query" {
+	if m.runtime.snapshot.State != "ready" || m.connections.Search.Value() != "keep query" {
 		t.Fatal("late canceled runtime result replaced cached state")
 	}
 	m.page, m.width = "connections", 80
@@ -44,7 +43,7 @@ func TestPageRulesDepartureKeepsCacheAndRejectsCanceledResult(t *testing.T) {
 	if ctx.Err() == nil || m.rules.Active || m.rules.Pending || !m.rules.Received || m.rules.Snapshot.State != "ready" {
 		t.Fatal("leaving rules did not cancel its request while retaining the observation")
 	}
-	m.acceptRules(rulepage.ReadResult{Generation: 10, Snapshot: app.RuleSnapshot{State: "stopped"}})
+	m.acceptRules(rules.ReadResult{Generation: 10, Snapshot: app.RuleSnapshot{State: "stopped"}})
 	if m.rules.Snapshot.State != "ready" || m.rules.Search.Value() != "keep query" {
 		t.Fatal("late canceled rules result replaced cached state")
 	}
@@ -52,7 +51,7 @@ func TestPageRulesDepartureKeepsCacheAndRejectsCanceledResult(t *testing.T) {
 	if request == nil || !m.rules.Pending || !m.rules.Received {
 		t.Fatal("returning rules hid the cache while refreshing")
 	}
-	m.applyRuleAction(rulepage.Action{Retry: true})
+	m.applyRuleAction(rules.Action{Retry: true})
 	if !m.rules.Received || m.rules.Snapshot.State != "ready" {
 		t.Fatal("explicit reread discarded a usable same-source observation")
 	}
@@ -61,8 +60,8 @@ func TestPageRulesDepartureKeepsCacheAndRejectsCanceledResult(t *testing.T) {
 
 func TestPageConnectionRefreshKeepsStableFocusAndScroll(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
-	m.connections.selected, m.focus, m.scroll = "second", "connection.second", 20
-	m.connections.selectedIndex = 1
+	m.connections.Selected, m.focus, m.scroll = "second", "connection.second", 20
+	m.connections.SelectedIndex = 1
 	m.reconcileConnections()
 	if m.focus != "connection.second" || m.scroll != 20 {
 		t.Fatal("unchanged connection refresh moved the viewport")
@@ -70,12 +69,12 @@ func TestPageConnectionRefreshKeepsStableFocusAndScroll(t *testing.T) {
 	m.scroll = 0
 	m.runtime.snapshot.Connections.Connections = append(m.runtime.snapshot.Connections.Connections, fixtureConnection("newest", "new.example.invalid", 2))
 	m.reconcileConnections()
-	if m.focus != "connection.second" || m.scroll != 0 || m.connections.selectedIndex != 2 {
+	if m.focus != "connection.second" || m.scroll != 0 || m.connections.SelectedIndex != 2 {
 		t.Fatal("connection insertion stole selection or scrolled content")
 	}
 	m.runtime.snapshot.Connections.Connections = m.runtime.snapshot.Connections.Connections[:1]
 	m.reconcileConnections()
-	if m.connections.selected != "first" || m.focus != "connection.first" {
+	if m.connections.Selected != "first" || m.focus != "connection.first" {
 		t.Fatal("removed connection did not choose the closest surviving position")
 	}
 	m.page, m.focus, m.scroll = "settings", "connection.second", 30
@@ -87,7 +86,7 @@ func TestPageConnectionRefreshKeepsStableFocusAndScroll(t *testing.T) {
 
 func TestPageRuleRefreshKeepsStableFocusAndScroll(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.Selected, m.focus, m.scroll = rulepage.Identity(sampleRules()[2]), "rule.2", 20
+	m.rules.Selected, m.focus, m.scroll = rules.Identity(sampleRules()[2]), "rule.2", 20
 	m.rules.SelectedIndex = 2
 	m.reconcileRules()
 	if m.focus != "rule.2" || m.scroll != 20 || m.rules.SelectedIndex != 2 {
@@ -95,7 +94,7 @@ func TestPageRuleRefreshKeepsStableFocusAndScroll(t *testing.T) {
 	}
 	m.rules.Snapshot.Rules = m.rules.Snapshot.Rules[:2]
 	m.reconcileRules()
-	if m.rules.Selected != rulepage.Identity(sampleRules()[1]) || m.focus != "rule.1" {
+	if m.rules.Selected != rules.Identity(sampleRules()[1]) || m.focus != "rule.1" {
 		t.Fatal("removed rule did not choose the closest surviving position")
 	}
 	m.page, m.focus, m.scroll = "settings", "rule.2", 30
@@ -114,14 +113,14 @@ func TestPageRuleReorderingKeepsKeyboardFocusVisible(t *testing.T) {
 	}
 	fresh = append(fresh, sampleRules()[0])
 	m.rules.Pending = true
-	m.acceptRules(rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
+	m.acceptRules(rules.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
 	m.layout()
 	if m.focus != "rule.0" || !hasAction(m.targets, "rule.0") {
 		t.Fatal("inserting rules before the selected item hid keyboard focus")
 	}
 	scroll := m.scroll
 	m.rules.Pending = true
-	m.acceptRules(rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
+	m.acceptRules(rules.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
 	if m.scroll != scroll {
 		t.Fatal("unchanged rule refresh moved an already visible focus")
 	}
@@ -138,11 +137,11 @@ func TestPageDetailsReturnToRememberedListScroll(t *testing.T) {
 		}
 		m.scroll = 8
 		m.connectionActivate("connection.connection-08")
-		if m.connections.detail == nil || m.scroll != 8 {
+		if m.connections.Detail == nil || m.scroll != 8 {
 			t.Fatal("connection details did not open")
 		}
 		m.connectionActivate("conn.back")
-		if m.scroll != 8 || m.focus != "connection.connection-08" || m.connections.detail != nil {
+		if m.scroll != 8 || m.focus != "connection.connection-08" || m.connections.Detail != nil {
 			t.Fatal("returning from connection details lost the list position")
 		}
 	})
@@ -155,7 +154,7 @@ func TestPageDetailsReturnToRememberedListScroll(t *testing.T) {
 		m.selectRule("rule.8")
 		m.scroll = 8
 		m.applyRuleAction(m.rulesView().Activate("rule.8"))
-		if m.rules.Expanded != rulepage.Identity(m.rules.Snapshot.Rules[8]) || m.focus != "rule.8" || m.scroll != 8 {
+		if m.rules.Expanded != rules.Identity(m.rules.Snapshot.Rules[8]) || m.focus != "rule.8" || m.scroll != 8 {
 			t.Fatal("inline expansion lost the list position")
 		}
 		m.applyRuleAction(m.rulesView().Activate("rule.8"))
@@ -169,9 +168,7 @@ func TestPageEmptyListsRecoverToSafeContentFocus(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m.runtime.snapshot.Connections.Connections = nil
 	m.reconcileConnections()
-	if m.focus != "content" {
-		t.Fatal("empty connections focused a search or mutation control")
-	}
+	assertFocus(t, m, "content")
 	r := rulesModel(t, &fakeBackend{})
 	r.rules.Snapshot.Rules = nil
 	r.reconcileRules()
@@ -196,7 +193,7 @@ func TestPageLogsDepartureKeepsPauseQueryAndHistory(t *testing.T) {
 	}
 	acceptLogFixture(&m, generation, controller.LogEntry{Message: "received while away"})
 	m.browsePage("logs")
-	if m.syncRuntime() != nil || !m.logs.Paused() || logReadingView(m) != before || m.logs.Filters().Query != "retained" || m.logs.RetainedCount() != 2 || m.logs.FrozenCount() != 1 {
+	if m.syncRuntime() != nil || !m.logs.Reading().Paused || logReadingView(m) != before || m.logs.Filters().Query != "retained" || m.logs.Reading().Retained != 2 || m.logs.Reading().Frozen != 1 {
 		t.Fatal("returning to logs replaced the session, resumed display or lost history")
 	}
 }

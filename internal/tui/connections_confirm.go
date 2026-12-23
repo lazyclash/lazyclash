@@ -3,8 +3,9 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) connectionConfirmationKey(k tea.KeyPressMsg) tea.Cmd {
@@ -17,7 +18,7 @@ func (m *Model) connectionConfirmationKey(k tea.KeyPressMsg) tea.Cmd {
 	case "y":
 		return m.connectionActivate("conn.confirm")
 	case "tab", "shift+tab":
-		m.focus = nextConfirmationFocus(m.focus, "conn.cancel", "conn.confirm", m.targetVisible("conn.confirm"))
+		m.focus = modal.NextConfirmationFocus(m.focus, "conn.cancel", "conn.confirm", m.targetVisible("conn.confirm"))
 	case "enter", "space", " ":
 		if m.focus == "conn.cancel" || m.focus == "conn.confirm" {
 			return m.connectionActivate(m.focus)
@@ -32,10 +33,10 @@ func (m *Model) renderConnectionsCloseAll(base string) (string, []layout.Region)
 	if focus != "conn.confirm" {
 		focus = "conn.cancel"
 	}
-	cancel := m.modalButton("conn.cancel", m.tr("connections.cancel"), components.ButtonSecondary, focus)
-	confirm := m.modalButton("conn.confirm", m.tr("connections.close_all"), components.ButtonDangerConfirm, focus)
+	cancel := m.modalButton("conn.cancel", m.tr("connections.cancel"), widget.ButtonSecondary, focus)
+	confirm := m.modalButton("conn.confirm", m.tr("connections.close_all"), widget.ButtonDangerConfirm, focus)
 	cancel.Options.Compact, confirm.Options.Compact = true, true
-	b := m.confirmationBlock(width, m.tr("connections.confirm_all_title"), []string{m.tr("connections.confirm_all_hint")}, cancel, confirm)
+	b := modal.Confirmation(width, m.modalHeight(), m.tr("connections.confirm_all_title"), []string{m.tr("connections.confirm_all_hint")}, cancel, confirm)
 	if len(b.Targets) == 0 {
 		// A hidden confirmation cannot retain Enter, even after resizing back.
 		if m.focus == "conn.confirm" {

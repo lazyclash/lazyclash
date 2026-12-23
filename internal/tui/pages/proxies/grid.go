@@ -36,7 +36,10 @@ func (m *Frame) directorySpacing(groups int) (gap, inset int) {
 }
 
 func (m *Frame) CardPadding() int {
-	return m.Grid(m.BodyWidth).CardPadding
+	if m.Height >= spaciousMinHeight && !m.Plain {
+		return 1
+	}
+	return 0
 }
 
 // bodyWidth already excludes the sidebar and the dashboard's outer margins.
@@ -60,12 +63,11 @@ func (m *Frame) Grid(width int) Grid {
 	}
 	grid := layoutGrid(width, indent)
 	grid.fullHeader = !m.Narrow() && m.Height >= spaciousMinHeight
+	grid.CardPadding = m.CardPadding()
 	switch {
 	case m.Height >= spaciousMinHeight && m.Plain:
 		grid.RowGap = 2 // Replace both half-block edges with non-interactive whitespace.
-	case m.Height >= spaciousMinHeight:
-		grid.CardPadding = 1
-	case m.Height > denseMaxHeight:
+	case m.Height > denseMaxHeight && grid.CardPadding == 0:
 		grid.RowGap = 1
 	}
 	return grid

@@ -10,7 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func assertRuleExpansionHint(t *testing.T, m Model, action string) {
@@ -59,7 +59,7 @@ func TestRulesExpansionHintsFollowVisibleContent(t *testing.T) {
 					}
 					assertRuleExpansionHint(t, m, "expand")
 					m, _ = update(m, special(tea.KeyEnter))
-					if m.rules.Expanded != rulepage.Identity(test.rule) {
+					if m.rules.Expanded != rules.Identity(test.rule) {
 						t.Fatal("Enter did not reveal hidden content")
 					}
 					assertRuleExpansionHint(t, m, "collapse")

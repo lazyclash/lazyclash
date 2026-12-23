@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // cardBlock carries section locations and vertical padding anchors for the two card layouts.
@@ -164,7 +165,7 @@ func overviewNamedCard(id string, block cardBlock, width int) cardBlock {
 // Reserve the same perimeter as a framed panel so focus can draw an outline
 // without moving the content, actions or adjacent cards.
 func overviewSurface(lines []string, width, height int, o View) []string {
-	return layout.Panel(lines, width, height, 2, o.Dim)
+	return widget.Panel(lines, width, height, 2, o.Dim)
 }
 
 func (o View) pairedRow(index, width int) cardBlock {

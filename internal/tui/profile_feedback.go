@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 )
@@ -131,7 +131,7 @@ func (m *Model) finishImportFailure(result resultMsg) {
 		// A stale receipt or a separate recovery error can coincide with an old
 		// card failure. Only replace wrappers for this check's own diagnostic.
 		for cause := result.err; cause != nil; cause = errors.Unwrap(cause) {
-			if d, ok := cause.(*diagnostic.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
+			if d, ok := cause.(*diag.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
 				m.failure = m.tr("profiles.import_validation_failed", name) + "\n" + profileview.FailureReason(m.locale, info.ValidationFailure)
 				m.notification.details = ""
 				m.notification.operation.standaloneFailure = true
@@ -220,7 +220,7 @@ func (m *Model) finishProfileInput(v resultMsg) {
 			m.closeProfileCreate()
 		} else if m.form == "profile-create" {
 			m.profileDialogs.fields.resultOperation = m.notification.operation.ID
-		} else if issue, ok := errors.AsType[*diagnostic.Error](v.err); ok {
+		} else if issue, ok := errors.AsType[*diag.Error](v.err); ok {
 			switch issue.Code {
 			case "diagnostic.profile.emptyName":
 				m.profileCreateSetField(profileCreateName)

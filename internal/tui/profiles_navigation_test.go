@@ -11,9 +11,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func profileNavigationModel(width, height int) Model {
@@ -55,11 +57,11 @@ func profileNavigationPress(t *testing.T, m *Model, button string, expected int)
 
 func profileNavigationVisible(t *testing.T, m Model) {
 	t.Helper()
-	for _, card := range m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards() {
+	for _, card := range m.profileCards() {
 		if card.ID != m.focus {
 			continue
 		}
-		height := dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).height
+		height := dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).Height
 		if card.Y < m.scroll || card.Y+card.H > m.scroll+height {
 			t.Fatalf("focused card is outside the viewport: card=%+v scroll=%d height=%d", card, m.scroll, height)
 		}
@@ -68,9 +70,15 @@ func profileNavigationVisible(t *testing.T, m Model) {
 	t.Fatalf("focused card %s is missing", m.focus)
 }
 
+func (m *Model) profileCards() []layout.Region {
+	v := m.profileView()
+	g := v.Grid(v.BodyWidth)
+	return g.VisibleCards(0, g.Total)
+}
+
 func TestProfileGridArrowsFollowRowsAndColumns(t *testing.T) {
 	m := profileNavigationModel(160, 32)
-	cards := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards()
+	cards := m.profileCards()
 	if len(cards) != 5 || cards[0].Y != cards[1].Y || cards[0].X == cards[1].X || cards[2].Y <= cards[0].Y {
 		t.Fatalf("wide Profiles did not render a two-column grid: %+v", cards)
 	}
@@ -94,7 +102,7 @@ func TestProfileGridSingleColumnAndReflowPreserveFocus(t *testing.T) {
 	m.focus = "profile.3"
 	m.width, m.height = 80, 24
 	m.layout()
-	cards := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards()
+	cards := m.profileCards()
 	if cards[0].X != cards[1].X || cards[0].Y == cards[1].Y {
 		t.Fatalf("narrow Profiles did not render one column: %+v", cards)
 	}
@@ -106,9 +114,7 @@ func TestProfileGridSingleColumnAndReflowPreserveFocus(t *testing.T) {
 	profileNavigationVisible(t, m)
 	m.width, m.height = 160, 32
 	m.layout()
-	if m.focus != "profile.4" {
-		t.Fatal("resizing changed the selected card")
-	}
+	assertFocus(t, m, "profile.4")
 	profileNavigationPress(t, &m, "home", 0)
 	profileNavigationVisible(t, m)
 }
@@ -127,9 +133,7 @@ func TestWideProfileGridNavigationAfterResize(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 200, Height: 32})
-	if m.focus != "profile.3" {
-		t.Fatalf("reflow changed the focused card to %s", m.focus)
-	}
+	assertFocus(t, m, "profile.3")
 	profileNavigationPress(t, &m, "up", 0)
 	profileNavigationPress(t, &m, "right", 1)
 	profileNavigationPress(t, &m, "down", 4)
@@ -192,11 +196,11 @@ func TestProfileGridIgnoresGlobalKeysInputsAndModals(t *testing.T) {
 			case "inline-input":
 				m.profilesUI.Editing = true
 			case "ports":
-				m.ports.open = true
+				m.network.Open = true
 			case "wizard":
-				m.wizard.open = true
+				m.wizard.Open = true
 			case "network":
-				m.wizard.networkOpen = true
+				m.downloads.Open = true
 			case "busy":
 				m.busy = true
 			case "quitting":
@@ -224,7 +228,7 @@ func TestProfileURLInputOwnsTextPasteAndFocusKeys(t *testing.T) {
 	for _, text := range []string{"https://", "1", "q"} {
 		m, _ = update(m, key(text))
 	}
-	m, _ = update(m, tea.PasteMsg{Content: ".example/private?token=secret123"})
+	m, _ = update(m, paste(".example/private?token=secret123"))
 	want := "https://1q.example/private?token=secret123"
 	if m.profilesUI.URL.Value() != want || m.page != "profiles" || m.quitting || !m.profilesUI.Editing {
 		t.Fatalf("URL text escaped the editor: url=%q page=%s quitting=%v", m.profilesUI.URL.Value(), m.page, m.quitting)
@@ -239,12 +243,12 @@ func TestProfileURLInputOwnsTextPasteAndFocusKeys(t *testing.T) {
 		}
 	}
 	for _, target := range []string{"profiles.url.paste", "profiles.url.clear"} {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		m, _ = update(m, shiftTab())
 		if m.focus != target {
 			t.Fatalf("Shift+Tab focused %s instead of %s", m.focus, target)
 		}
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != "profiles.url" || !m.profilesUI.Editing || !m.profilesUI.URL.Focused() {
 		t.Fatalf("Shift+Tab did not return to the URL editor: %s", m.focus)
 	}
@@ -278,7 +282,7 @@ func TestProfileURLImportUsesAutomaticNameWithoutModalOrApply(t *testing.T) {
 	backend := &profileBackend{fakeBackend: b}
 	m.backend = backend
 	m.activate("profiles.url")
-	m, _ = update(m, tea.PasteMsg{Content: "https://example.com/private-token"})
+	m, _ = update(m, paste("https://example.com/private-token"))
 	m, cmd := update(m, special(tea.KeyEnter))
 	if m.form != "" || !m.busy {
 		t.Fatal("URL submission opened a naming modal instead of adding immediately")
@@ -308,12 +312,12 @@ func TestProfileFailedImportRetainsURLForRetry(t *testing.T) {
 		if m.form != "" || !m.busy {
 			t.Fatal("retry opened a naming form instead of reusing its URL")
 		}
-		if len(m.notification.items) != 0 {
-			t.Fatalf("attempt %d showed feedback before completion: %+v", attempt, m.notification.items)
+		if len(m.notification.Items) != 0 {
+			t.Fatalf("attempt %d showed feedback before completion: %+v", attempt, m.notification.Items)
 		}
 		m = finishProfileJob(t, m, cmd)
-		if len(m.notification.items) != 1 || m.notification.items[0].Silent || strings.Contains(m.notification.items[0].Message, address) {
-			t.Fatalf("attempt %d did not produce a single safe result: %+v", attempt, m.notification.items)
+		if len(m.notification.Items) != 1 || m.notification.Items[0].Silent || strings.Contains(m.notification.Items[0].Message, address) {
+			t.Fatalf("attempt %d did not produce a single safe result: %+v", attempt, m.notification.Items)
 		}
 		if attempt == 0 && (m.failure == "" || m.profilesUI.URL.Value() != address) {
 			t.Fatal("failed import lost its editable source URL")
@@ -343,18 +347,18 @@ func TestProfileRefreshControlsKeepTheCurrentSelection(t *testing.T) {
 	m := profileInteractionsModel(b, 160, 40)
 	backend := &profileBackend{fakeBackend: b}
 	m.backend = backend
-	m, cmd := click(m, findTarget(t, m, "profiles.refresh.0"))
+	m, cmd := clickTarget(t, m, "profiles.refresh.0")
 	m = finishProfileJob(t, m, cmd)
 	if refreshed != "work" || refreshes != 1 || backend.applied != 0 || m.form != "" || m.snapshot.Applied != "default" {
 		t.Fatal("card refresh opened, selected, or applied its containing card")
 	}
-	if len(m.notification.items) != 1 || m.notification.items[0].Message != m.tr("feedback.refreshed", "work") {
-		t.Fatal("single-profile refresh did not report its own result", m.notification.items)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Message != m.tr("feedback.refreshed", "work") {
+		t.Fatal("single-profile refresh did not report its own result", m.notification.Items)
 	}
 	// Dismiss the single-profile result before using the header button beneath it.
-	closeID := "notification.close." + strconv.FormatUint(m.notification.items[0].ID, 10)
-	m, _ = click(m, findTarget(t, m, closeID))
-	m, cmd = click(m, findTarget(t, m, "profiles.update-all"))
+	closeID := "notification.close." + strconv.FormatUint(m.notification.Items[0].ID, 10)
+	m, _ = clickTarget(t, m, closeID)
+	m, cmd = clickTarget(t, m, "profiles.update-all")
 	m = finishProfileJob(t, m, cmd)
 	if all != 1 || backend.applied != 0 || m.snapshot.Applied != "default" || m.message != m.tr("feedback.refreshed_all", 1) {
 		t.Fatal("Update all bypassed the shared refresh use case or changed the runtime")
@@ -367,8 +371,7 @@ func TestProfileURLCannotStartAnotherOperationWhileBusy(t *testing.T) {
 	m.focus, m.busy = "profiles.url", true
 	m.profilesUI.URL.SetValue("https://example.com/new")
 	before := m.id
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, key("q"))
+	m, _ = update(m, special(tea.KeyEnter), key("q"))
 	if m.form != "" || m.id != before || !m.quitting {
 		t.Fatal("busy URL input opened a second job or swallowed Quit")
 	}
@@ -427,13 +430,13 @@ func TestProfileRefreshBatchListsOnlyFailedSubscriptions(t *testing.T) {
 			}
 			m := profileInteractionsModel(b, 120, 32)
 			m.locale = i18n.New(tt.language)
-			m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
+			m, cmd := clickTarget(t, m, "profiles.update-all")
 			m = finishProfileJob(t, m, cmd)
-			if len(m.notification.items) != 1 {
-				t.Fatal("expected one batch result", m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatal("expected one batch result", m.notification.Items)
 			}
-			item := m.notification.items[0]
-			if item.Kind != "error" || notificationBody(item, m.locale, "") != tt.heading || notificationExtra(item) != failures.Error() {
+			item := m.notification.Items[0]
+			if item.Kind != "error" || notice.Body(item, m.locale, "") != tt.heading || notice.Extra(item) != failures.Error() {
 				t.Fatalf("unexpected batch result: %+v", item)
 			}
 		})
@@ -446,8 +449,8 @@ func TestProfileRefreshCancellationOnlySilencesUncommittedWork(t *testing.T) {
 		err         error
 		failed      int
 	}{
-		{"canceled validation", "info", diagnostic.New("diagnostic.profile.validate", "validation: %w", context.Canceled), 0},
-		{"saved but not applied", "error", diagnostic.New("diagnostic.profile.refreshNotApplied", "source saved, runtime unchanged: %w", context.Canceled), 1},
+		{"canceled validation", "info", diag.New("diagnostic.profile.validate", "validation: %w", context.Canceled), 0},
+		{"saved but not applied", "error", diag.New("diagnostic.profile.refreshNotApplied", "source saved, runtime unchanged: %w", context.Canceled), 1},
 		{"recovery failed", "error", errors.Join(context.Canceled, errors.New("service recovery failed")), 1},
 	} {
 		t.Run(tt.label, func(t *testing.T) {
@@ -456,12 +459,12 @@ func TestProfileRefreshCancellationOnlySilencesUncommittedWork(t *testing.T) {
 					return app.ProfileRefreshSummary{Failed: tt.failed}, tt.err
 				}}
 			m := profileInteractionsModel(b, 120, 32)
-			m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
+			m, cmd := clickTarget(t, m, "profiles.update-all")
 			m = finishProfileJob(t, m, cmd)
-			if len(m.notification.items) != 1 {
-				t.Fatal(m.notification.items)
+			if len(m.notification.Items) != 1 {
+				t.Fatal(m.notification.Items)
 			}
-			item := m.notification.items[0]
+			item := m.notification.Items[0]
 			if item.Kind != tt.kind || item.Silent != (tt.failed == 0) {
 				t.Fatal("incorrect cancellation disposition", item)
 			}

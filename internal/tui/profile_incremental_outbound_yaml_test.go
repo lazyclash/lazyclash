@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T) {
@@ -31,18 +32,18 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 			var cmd tea.Cmd
 			openYAML := func() {
 				m, _ = click(m, otherIncrementalModeTab(t, m))
-				findTarget(t, m, incrementalYAMLText)
+				findTarget(t, m, overrides.YAMLTextID)
 			}
 			replaceYAML := func(raw string) {
 				m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 				m, _ = update(m, tea.PasteMsg{Content: raw})
-				if got := m.profileDialogs.customization.incremental.yaml.Value(); got != raw {
+				if got := m.profileDialogs.customization.Editor.YAML.Value(); got != raw {
 					t.Fatalf("paste differs from raw input: %q", got)
 				}
 			}
 			openYAML()
 			c := &m.profileDialogs.customization
-			current := c.incremental.yaml.Value()
+			current := c.Editor.YAML.Value()
 			if !strings.HasPrefix(current, "prepend: []\nappend:\n") || !strings.HasSuffix(current, "remove: []\n") || strings.Contains(current, tc.unrelated) ||
 				strings.Contains(current, "retained.example.invalid") || strings.Contains(current, "action:") {
 				t.Fatalf("Advanced did not show only the category's YAML: %s", current)
@@ -51,20 +52,20 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 				replaceYAML(unsupported)
 				m, _ = update(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 				c = &m.profileDialogs.customization
-				if m.busy || m.failure == "" || backend.saveCount != 0 || c.incremental.yaml.Value() != unsupported || c.Page.Focus != incrementalYAMLText {
+				if m.busy || m.failure == "" || backend.saveCount != 0 || c.Editor.YAML.Value() != unsupported || c.Page.Focus != overrides.YAMLTextID {
 					t.Fatalf("unsupported YAML %q should not be saved, discarded, or lose keyboard focus", unsupported)
 				}
 			}
 
 			replaceYAML(tc.next)
 			m, cmd = click(m, otherIncrementalModeTab(t, m))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			c = &m.profileDialogs.customization
 			edited := c.Draft.Edits.Proxies
 			if tc.page == "groups" {
 				edited = c.Draft.Edits.Groups
 			}
-			if c.incremental.mode != incrementalFormMode || len(edited) != 1 || edited[0].Name != tc.current || backend.saveCount != 0 || !c.Dirty {
+			if c.Editor.Mode != overrides.FormMode || len(edited) != 1 || edited[0].Name != tc.current || backend.saveCount != 0 || !c.Dirty {
 				t.Fatal("Visual did not preview the edit without saving")
 			}
 			if !reflect.DeepEqual(c.Draft.Edits.Rules, original.Rules) ||
@@ -76,7 +77,7 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 			openYAML()
 			replaceYAML("prepend: []\nappend: []\n")
 			m, cmd = update(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			want := original
 			if tc.page == "groups" {
 				want.Groups = nil
@@ -84,7 +85,7 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 				want.Proxies = nil
 			}
 			c = &m.profileDialogs.customization
-			if backend.saveCount != 1 || !reflect.DeepEqual(backend.saved.Edits, want) || c.Dirty || c.hasUnstagedYAML() {
+			if backend.saveCount != 1 || !reflect.DeepEqual(backend.saved.Edits, want) || c.Dirty || c.HasUnstagedYAML() {
 				t.Fatalf("editing an empty category did not clear only that category: %+v", backend.saved.Edits)
 			}
 		})
@@ -102,7 +103,7 @@ func TestAdvancedOutboundYAMLFormattingStagesTextWithoutChangingSemantics(t *tes
 	m = openWorkspaceEditorFromCard(t, m, "proxies")
 	var cmd tea.Cmd
 	m, _ = click(m, otherIncrementalModeTab(t, m))
-	raw := m.profileDialogs.customization.incremental.yaml.Value()
+	raw := m.profileDialogs.customization.Editor.YAML.Value()
 	name, kind := strings.Index(raw, "name: front"), strings.Index(raw, "type: direct")
 	if name < 0 || kind < name {
 		t.Fatalf("Advanced did not display the node name before its type: %q", raw)
@@ -111,7 +112,7 @@ func TestAdvancedOutboundYAMLFormattingStagesTextWithoutChangingSemantics(t *tes
 	const authored = "# Same edits in another order\nremove: [second]\nappend: [{type: direct, name: end}]\nprepend: [{type: direct, name: front}]\n"
 	m, _ = update(m, tea.PasteMsg{Content: authored})
 	m, cmd = click(m, otherIncrementalModeTab(t, m))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.finishCustomization(t, cmd)
 	c := &m.profileDialogs.customization
 	if !c.Dirty || c.Draft.Documents.Proxies != authored || backend.saveCount != 0 || !reflect.DeepEqual(c.Draft.Edits.Proxies, backend.saved.Edits.Proxies) {
 		t.Fatal("formatting-only edits did not preserve the raw text without changing the typed recipe")
@@ -127,16 +128,15 @@ func TestAdvancedGroupAdditionKeepsNativeFieldsMembersAndProviders(t *testing.T)
 	var cmd tea.Cmd
 	m, _ = click(m, otherIncrementalModeTab(t, m))
 	m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "prepend: [{name: Added group, type: select, hidden: true, proxies: [second], use: [test-provider]}]\n"})
+	m, _ = update(m, paste("prepend: [{name: Added group, type: select, hidden: true, proxies: [second], use: [test-provider]}]\n"))
 	m, cmd = click(m, otherIncrementalModeTab(t, m))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.finishCustomization(t, cmd)
 	got := m.profileDialogs.customization.Outbounds()[0]
-	if got.Name != "Added group" || got.Fields["hidden"] != true || !reflect.DeepEqual(outboundNames(got.Fields["proxies"]), []string{"second"}) ||
-		!reflect.DeepEqual(outboundNames(got.Fields["use"]), []string{"test-provider"}) || backend.saveCount != 0 {
+	if got.Name != "Added group" || got.Fields["hidden"] != true || !reflect.DeepEqual(overrides.OutboundNames(got.Fields["proxies"]), []string{"second"}) ||
+		!reflect.DeepEqual(overrides.OutboundNames(got.Fields["use"]), []string{"test-provider"}) || backend.saveCount != 0 {
 		t.Fatalf("Advanced did not preview the whole group edit: %+v", got)
 	}
-	m, cmd = click(m, findTarget(t, m, customSave))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.SaveID)
 	if m.profileDialogs.customization.Page.Name != "delta-groups" || backend.saveCount != 1 {
 		t.Fatal("saving the Advanced edit should persist it and return to the preview")
 	}

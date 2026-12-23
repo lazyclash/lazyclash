@@ -13,7 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 type ruleProvidersTestBackend struct {
@@ -59,8 +59,8 @@ func ruleProvidersModel(t *testing.T, count int) (Model, *ruleProvidersTestBacke
 	// tests execute only the finite provider commands, not background readers.
 	m.syncRuntime()
 	m.width, m.height, m.scroll = 160, 45, 0
-	m.logoIntro.used, m.message = true, ""
-	m.notification.items = nil
+	m.message = ""
+	m.notification.Items = nil
 	m.notification.source = m.notificationSource()
 	request := m.openProviders(providers.Rules)
 	if request == nil {
@@ -163,8 +163,7 @@ func TestRulesProvidersPageOwnsSearchKeysAndExactUpdateActions(t *testing.T) {
 		t.Fatal("provider search input leaked into global navigation or quit")
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "inline"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("inline"), special(tea.KeyEnter))
 	if _, editing := m.providers.Input(); editing || m.focus != "providers.search" {
 		t.Fatal("hidden Inline source changed provider search focus")
 	}
@@ -177,7 +176,7 @@ func TestRulesProvidersPageOwnsSearchKeysAndExactUpdateActions(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m.layout()
 	file := backend.providers[1].Name
-	m, command = click(m, findTarget(t, m, "provider.update."+file))
+	m, command = clickTarget(t, m, "provider.update."+file)
 	for _, result := range providerMessages(command) {
 		if _, ok := result.(providers.UpdateResult); ok {
 			m, command = update(m, result)
@@ -249,8 +248,7 @@ func TestRulesProvidersTabSelectionMatchesItsFocusedRow(t *testing.T) {
 func TestRulesProvidersModalSearchEscapeThenClose(t *testing.T) {
 	m, _ := ruleProvidersModel(t, 5)
 	m.layout()
-	m, _ = update(m, key("/"))
-	m, _ = update(m, key("q"))
+	m, _ = update(m, key("/"), key("q"))
 	if input, _ := m.providers.Input(); !m.providersOpen || input.Value() != "q" {
 		t.Fatal("search q closed the provider modal")
 	}

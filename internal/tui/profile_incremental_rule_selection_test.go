@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 func TestIncrementalRuleBodyOnlySelects(t *testing.T) {
@@ -20,18 +22,18 @@ func TestIncrementalRuleBodyOnlySelects(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
 			backend.saved.Edits.Rules.Prepend = []string{first, second}
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: 36})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
-			m.focusIncremental(customList)
+			m.loadIncremental(t, backend.snapshot.Applied, "rules")
+			m.focusIncremental(overrides.ListID)
 			m.layout()
 			c := &m.profileDialogs.customization
 			original := c.Draft.Edits.Rules
 			history := c.Depth()
-			row := findTarget(t, m, customizationAction(1))
+			row := findTarget(t, m, overrides.RowID(1))
 			m, _ = update(m, tea.MouseClickMsg{X: row.X + 2, Y: row.Y + 1, Button: tea.MouseLeft})
 			assertSelectedOnly := func() {
 				t.Helper()
 				c := &m.profileDialogs.customization
-				if c.Page.Name != "rules" || c.Page.Focus != customList || c.Page.Selected != 1 ||
+				if c.Page.Name != "rules" || c.Page.Focus != overrides.ListID || c.Page.Selected != 1 ||
 					m.form != customizationForm || m.menu.IsOpen() || m.busy || c.Depth() != history {
 					t.Fatalf("plain rule interaction must only select the row; got %+v", c.Page)
 				}
@@ -49,15 +51,15 @@ func TestIncrementalRuleBodyOnlySelects(t *testing.T) {
 			assertSelectedOnly()
 
 			m, _ = update(m, special(tea.KeyTab))
-			if got := m.profileDialogs.customization.Page.Focus; got != incrementalRuleActionID("relocate", 1) {
+			if got := m.profileDialogs.customization.Page.Focus; got != overrides.RuleActions.ID("relocate", 1) {
 				t.Fatalf("Tab should focus the currently selected rule's arrow, got %q", got)
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if got := m.profileDialogs.customization.Page.Focus; got != incrementalRuleActionID("remove", 1) {
+			if got := m.profileDialogs.customization.Page.Focus; got != overrides.RuleActions.ID("remove", 1) {
 				t.Fatalf("second Tab should focus the same rule's delete icon, got %q", got)
 			}
 			m, cmd := update(m, special(tea.KeySpace))
-			m = acceptCustomizationFixture(t, m, cmd)
+			m.finishCustomization(t, cmd)
 			c = &m.profileDialogs.customization
 			if !slices.Equal(c.Draft.Edits.Rules.Prepend, []string{first}) || !slices.Equal(backend.saved.Edits.Rules.Prepend, []string{first, second}) ||
 				c.Page.Name != "rules" || backend.saveCount != 0 {

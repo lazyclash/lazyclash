@@ -7,21 +7,21 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // The badge and card use the same service observation. During an initial
 // installation the operation also knows when the core has been committed.
-func Control(s app.Snapshot, locale i18n.Localizer, action string, busy, unavailable bool) (components.StatusControl, string) {
+func Control(s app.Snapshot, locale i18n.Localizer, action string, busy, unavailable bool) (widget.StatusControl, string) {
 	tr := locale.T
-	control := components.StatusControl{
-		Toggle:  components.Switch{Disabled: true},
+	control := widget.StatusControl{
+		Toggle:  widget.Switch{Disabled: true},
 		OnLabel: tr("dashboard.status.running"), OffLabel: tr("dashboard.status.stopped"),
 	}
 	switch {
 	case unavailable:
-		control.Message, control.Color = "? "+tr("dashboard.status.unknown"), theme.Muted
+		control.MessageIcon, control.Message, control.Color = widget.IconUnavailable, tr("dashboard.status.unknown"), theme.Muted
 		return control, "?"
 	case action == "download-core":
 		control.Toggle.Pending, control.Message, control.Color = true, tr("dashboard.setup.downloading"), theme.Warning
@@ -32,7 +32,7 @@ func Control(s app.Snapshot, locale i18n.Localizer, action string, busy, unavail
 	case action == "finish-install":
 		return control, "OFF"
 	case !s.Installed:
-		control.Message, control.Color = "− "+tr("dashboard.status.notInstalled"), theme.Muted
+		control.MessageIcon, control.Message, control.Color = widget.IconOff, tr("dashboard.status.notInstalled"), theme.Muted
 		return control, "N/A"
 	}
 
@@ -61,7 +61,7 @@ func Control(s app.Snapshot, locale i18n.Localizer, action string, busy, unavail
 	}
 	if s.ServiceError != "" {
 		label, color := Summary(s, locale)
-		control.Message, control.Color = "! "+label, color
+		control.MessageIcon, control.Message, control.Color = widget.IconAlert, label, color
 		return control, "ERR"
 	}
 
@@ -69,7 +69,7 @@ func Control(s app.Snapshot, locale i18n.Localizer, action string, busy, unavail
 	switch {
 	case s.Service.State == "failed":
 		control.Toggle.Disabled = control.Toggle.Disabled || s.Service.Active
-		control.Message, control.Color = "! "+tr("dashboard.status.failed"), theme.Error
+		control.MessageIcon, control.Message, control.Color = widget.IconAlert, tr("dashboard.status.failed"), theme.Error
 		return control, "ERR"
 	case s.Service.State == "active" && s.Service.Active:
 		control.Toggle.On, control.Color = true, theme.Success
@@ -78,10 +78,10 @@ func Control(s app.Snapshot, locale i18n.Localizer, action string, busy, unavail
 		control.Color = theme.Muted
 		return control, "OFF"
 	case s.Service.State == "unsupported":
-		control.Toggle.Disabled, control.Message, control.Color = true, "! "+tr("dashboard.status.unavailable"), theme.Error
+		control.Toggle.Disabled, control.MessageIcon, control.Message, control.Color = true, widget.IconAlert, tr("dashboard.status.unavailable"), theme.Error
 		return control, "N/A"
 	default:
-		control.Toggle.Disabled, control.Message, control.Color = true, "? "+tr("dashboard.status.unknown"), theme.Muted
+		control.Toggle.Disabled, control.MessageIcon, control.Message, control.Color = true, widget.IconUnavailable, tr("dashboard.status.unknown"), theme.Muted
 		return control, "?"
 	}
 }
@@ -116,7 +116,7 @@ func Summary(s app.Snapshot, locale i18n.Localizer) (string, string) {
 
 // Uptime uses the same confirmed running state as the status face. An old
 // process timestamp must not survive an error or a pending operation.
-func Uptime(control components.StatusControl, status service.Status, now time.Time) string {
+func Uptime(control widget.StatusControl, status service.Status, now time.Time) string {
 	if !control.Toggle.On || status.PID <= 0 || status.StartedAt.IsZero() {
 		return ""
 	}

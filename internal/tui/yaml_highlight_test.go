@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -12,19 +14,20 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	source := "# example\n'配置: 键': [true, -12, \"12\", null]\nurl: https://example.invalid:443/a#b  # note\ntext: |-\n  port: 8080 # literal\n  第二行\n\n"
-	styled := highlightYAML(source)
+	styled := document.Highlight(source)
 	if ansi.Strip(styled) != source {
 		t.Fatal("highlighting changed the YAML source")
 	}
 	rows := strings.Split(source, "\n")
 	m := Model{width: 72, height: len(rows), screen: styled, colorProfile: colorprofile.TrueColor}
-	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		m.theme = preference
 		cells := themeViewCells(m)
 		for _, tc := range []struct {
@@ -44,7 +47,7 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 		} {
 			before, _, _ := strings.Cut(rows[tc.row], tc.value)
 			want := tc.dark
-			if preference == preferences.ThemeLight {
+			if preference == prefs.ThemeLight {
 				want = tc.light
 			}
 			expectThemeColor(t, tc.value, cells.CellAt(ansi.StringWidth(before), tc.row).Style.Fg, want)
@@ -63,7 +66,7 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	v.SetContent(styled)
 	v.SetYOffset(4)
 	v.SetXOffset(8)
-	m = Model{width: 4, height: 1, screen: v.View(), theme: preferences.ThemeDark, colorProfile: colorprofile.TrueColor}
+	m = Model{width: 4, height: 1, screen: v.View(), theme: prefs.ThemeDark, colorProfile: colorprofile.TrueColor}
 	if ansi.Strip(m.screen) != "8080" {
 		t.Fatalf("clipped viewport shows %q", ansi.Strip(m.screen))
 	}
@@ -73,7 +76,7 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 func TestYAMLHighlightingSurvivesWhitespaceOnlyLinesAndUnfinishedValues(t *testing.T) {
 	rows := []string{"", "  ", "rules:", "  prepend: []", " ", "  append:", "    - \"DOMAIN,unsaved.example,DIRECT"}
 	source := strings.Join(rows, "\n")
-	styled := highlightYAML(source)
+	styled := document.Highlight(source)
 	if got := ansi.Strip(styled); got != source {
 		t.Fatalf("highlighting changed draft text: %q", got)
 	}
@@ -93,11 +96,9 @@ func TestYAMLHighlightingKeepsEscapedNamesAndFollowingKeys(t *testing.T) {
 			Append:  []string{"DOMAIN,office.example,DIRECT"},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	source := string(raw)
-	styled := highlightYAML(source)
+	styled := document.Highlight(source)
 	if ansi.Strip(styled) != source {
 		t.Fatal("highlighting changed the escaped rule")
 	}
@@ -123,14 +124,14 @@ func TestYAMLEditorHighlightsWrappedTextAndPreservesSelection(t *testing.T) {
 	const width = 25
 	const height = 8
 	source := "列表: \"" + strings.Repeat("香港", 15) + "\"\nport: 8080\n"
-	editor := newYAMLEditor(source)
+	editor := document.NewEditor(source)
 	editor.Focus()
 	render := func() uv.ScreenBuffer {
 		t.Helper()
 		screen := uv.NewScreenBuffer(width, height)
-		lines := editor.lines(width, height)
-		plain := profileTextareaLines(editor.Model, theme.YAMLEditorBackground, width, height)
-		textX := width - editor.Width() - profileTextareaInset
+		lines := editor.Lines(width, height)
+		plain := document.TextareaLines(editor.Model, theme.YAMLEditorBackground, width, height)
+		textX := width - editor.Width() - document.TextareaInset
 		for i, line := range lines {
 			if ansi.Strip(ansi.Cut(line, textX, width)) != ansi.Strip(ansi.Cut(plain[i], textX, width)) {
 				t.Fatalf("highlighting or gutter changed the visible text on row %d", i)
@@ -140,14 +141,14 @@ func TestYAMLEditorHighlightsWrappedTextAndPreservesSelection(t *testing.T) {
 		return screen
 	}
 	screen := render()
-	textX := width - editor.Width() - profileTextareaInset
+	textX := width - editor.Width() - document.TextareaInset
 	expectThemeColor(t, "cursor over mapping key", screen.CellAt(textX, 0).Style.Fg, theme.Focus)
 	if got := screen.CellAt(textX, 2).Content; got != "香" && got != "港" {
 		t.Fatalf("test expected a visible continuation of the string, got %q", got)
 	}
 	expectThemeColor(t, "wrapped string", screen.CellAt(textX, 2).Style.Fg, theme.Success)
-	editor.BeginSelection(textX-profileTextareaInset, 2)
-	editor.ExtendSelection(textX-profileTextareaInset+4, 2)
+	editor.BeginSelection(textX-document.TextareaInset, 2)
+	editor.ExtendSelection(textX-document.TextareaInset+4, 2)
 	editor.EndSelection()
 	screen = render()
 	expectThemeColor(t, "wrapped selection", screen.CellAt(textX, 2).Style.Bg, theme.SelectionBackground)
@@ -157,18 +158,18 @@ func TestYAMLEditorHighlightsWrappedTextAndPreservesSelection(t *testing.T) {
 }
 
 func TestYAMLEditorRejectsTruncatingPasteBeforeReplacingSelection(t *testing.T) {
-	editor := newYAMLEditor("port: 8080\n")
+	editor := document.NewEditor("port: 8080\n")
 	editor.Focus()
 	editor.SelectAll()
 	before := editor.Value()
-	tooManyLines := strings.Repeat("# note\r\n", yamlEditorMaxLines)
-	if _, failure := editor.update(tea.PasteMsg{Content: tooManyLines}, before); failure == "" {
+	tooManyLines := strings.Repeat("# note\r\n", document.MaxLines)
+	if _, failure := editor.Handle(tea.PasteMsg{Content: tooManyLines}, before); failure == "" {
 		t.Fatal("expected a paste error")
 	}
 	if editor.Value() != before || editor.SelectedText() != before {
 		t.Fatal("paste changed the buffer or selection before it was accepted")
 	}
-	if _, failure := editor.update(tea.PasteMsg{Content: "port: 9090\r\n"}, before); failure != "" || editor.Value() != "port: 9090\n" {
+	if _, failure := editor.Handle(tea.PasteMsg{Content: "port: 9090\r\n"}, before); failure != "" || editor.Value() != "port: 9090\n" {
 		t.Fatalf("valid paste did not replace the selection: %q", editor.Value())
 	}
 }

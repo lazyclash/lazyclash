@@ -23,7 +23,7 @@ func TestLivePageRecoveryRechecksTheCurrentAction(t *testing.T) {
 			}
 			m.snapshot.Service.State, m.snapshot.Service.Active = "active", true
 			for _, id := range []string{"core.start", "card.install"} {
-				if m.activate(id) != nil || m.busy || m.wizard.open {
+				if m.activate(id) != nil || m.busy || m.wizard.Open {
 					t.Fatalf("stale %s remained actionable", id)
 				}
 			}

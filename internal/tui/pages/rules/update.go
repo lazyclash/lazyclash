@@ -5,8 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const ProxyActionPrefix = "rules.proxy."
@@ -54,7 +54,7 @@ func (m View) Key(key tea.KeyPressMsg) (Action, bool) {
 }
 
 func (m View) SearchKey(key tea.KeyPressMsg) Action {
-	if step, done := components.InputExit(key); done {
+	if step, done := widget.InputExit(key); done {
 		m.Blur()
 		if step != 0 {
 			return Action{Cycle: step}

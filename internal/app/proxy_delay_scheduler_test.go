@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func delaySchedulerTarget(node string) ProxyDelayTarget {
@@ -19,9 +20,7 @@ func delaySchedulerTarget(node string) ProxyDelayTarget {
 func startDelaySchedulerRun(t *testing.T, scheduler *ProxyDelayScheduler, interactive bool, targets ...ProxyDelayTarget) ProxyDelayRunID {
 	t.Helper()
 	id, err := scheduler.Start(targets, interactive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return id
 }
 

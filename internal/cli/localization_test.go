@@ -5,14 +5,15 @@ import (
 	"context"
 	"errors"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 func localizedCLI(t *testing.T, args ...string) (string, string, error) {
@@ -31,6 +32,45 @@ func localizedInstanceCLI(t *testing.T, home string, args ...string) (string, st
 		printCommandError(root, err)
 	}
 	return out.String(), stderr.String(), err
+}
+
+func TestShellActivationNotice(t *testing.T) {
+	const command = "source '/home/a b/bash.sh'"
+	for _, tc := range []struct{ lang, instruction string }{
+		{i18n.Chinese, "在当前终端执行以下命令即可生效。"},
+		{i18n.English, "Run the following command in this terminal to enable the proxy."},
+	} {
+		root := newCommand(t.TempDir(), "", []string{"--lang", tc.lang})
+		want := i18n.New(tc.lang).T("terminal.activateTitle") + "\n" + tc.instruction + "\n\n" + command
+		if got := shellActivationNotice(root, command); got != want {
+			t.Errorf("%s: got %q, want %q", tc.lang, got, want)
+		}
+	}
+}
+
+func TestCopyAndQuitPrintsPasteHintAndFullCommand(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("SUDO_UID", "")
+	const command = "source '/home/a b/bash.sh'"
+	for _, tc := range []struct{ lang, hint string }{
+		{i18n.Chinese, "粘贴并按回车即可启用代理。"},
+		{i18n.English, "Paste and press Enter to enable the proxy."},
+	} {
+		root := newCommand(t.TempDir(), "", []string{"--lang", tc.lang})
+		var out bytes.Buffer
+		root.SetOut(&out)
+		printShellActivationNotice(root, command)
+		if want := tc.hint + "\n\n" + command + "\n"; out.String() != want {
+			t.Errorf("%s: got %q, want %q", tc.lang, out.String(), want)
+		}
+		out.Reset()
+		printShellActivationNotice(root, "")
+		if out.Len() != 0 {
+			t.Errorf("ordinary exit repeated the paste hint: %q", out.String())
+		}
+	}
 }
 
 func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
@@ -55,9 +95,7 @@ func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 func TestCLIHelpRestoresSavedLanguageAndSupportsExplicitOverride(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"Language":"zh-Hans"}`), 0600))
 	out, _, err := localizedInstanceCLI(t, home, "help", "core", "install")
 	if err != nil || !strings.Contains(out, "用法") || !strings.Contains(out, "下载方式") {
 		t.Fatalf("out=%s err=%v", out, err)
@@ -100,7 +138,7 @@ func TestCLIErrorOutputStripsTerminalFormattingAndPreservesLines(t *testing.T) {
 				t.Fatalf("language=%s args=%q stdout=%q stderr=%q err=%v", lang, args, out, stderr, err)
 			}
 		}
-		cmd := New("--lang", lang)
+		cmd := testCommand("--lang", lang)
 		var stderr bytes.Buffer
 		cmd.SetErr(&stderr)
 		printCommandError(cmd, errors.Join(errors.New(label), errors.New("second\r line")))
@@ -111,7 +149,7 @@ func TestCLIErrorOutputStripsTerminalFormattingAndPreservesLines(t *testing.T) {
 }
 
 func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
-	root := New()
+	root := testCommand()
 	for _, test := range []struct {
 		args []string
 		want string
@@ -128,18 +166,18 @@ func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
 }
 
 func TestCLIVersionFlags(t *testing.T) {
-	original := buildinfo.Version
-	defer func() { buildinfo.Version = original }()
-	for _, version := range []string{"dev", "v1.2.3", "v1.2.3-rc.1"} {
-		buildinfo.Version = version
-		want := version
-		if version == "dev" {
-			want = buildinfo.DisplayVersion()
+	original := version.Current
+	defer func() { version.Current = original }()
+	for _, tag := range []string{"dev", "v1.2.3", "v1.2.3-rc.1"} {
+		version.Current = tag
+		want := tag
+		if tag == "dev" {
+			want = version.Display()
 		}
 		for _, flag := range []string{"--version", "-v"} {
 			out, stderr, err := localizedCLI(t, flag)
 			if err != nil || stderr != "" || out != want+"\n" {
-				t.Errorf("%s %s: stdout=%q stderr=%q err=%v, want %q", version, flag, out, stderr, err, want)
+				t.Errorf("%s %s: stdout=%q stderr=%q err=%v, want %q", tag, flag, out, stderr, err, want)
 			}
 		}
 	}
@@ -173,9 +211,7 @@ func TestUserSettingsSharedByBackendAndCLIHelp(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("LC_ALL", "C")
 	a, err := app.New("", "lazyclash-settings-test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if got, _ := preferredAppearance("", "lazyclash-settings-test"); got != "" {
 		t.Fatal(got)
 	}
@@ -185,12 +221,8 @@ func TestUserSettingsSharedByBackendAndCLIHelp(t *testing.T) {
 		}
 	}
 	// A stray old data file is left untouched and does not select a language.
-	if err := os.MkdirAll(a.Home, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SaveLanguagePreference(t.Context(), "zh-Hans"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(a.Home, 0700))
+	testutil.NoError(t, a.SaveLanguagePreference(t.Context(), "zh-Hans"))
 	out, _, err := localizedCLI(t, "--help")
 	if err != nil || !strings.Contains(out, "直接运行 lazyclash") {
 		t.Fatal("CLI missed saved language", err)

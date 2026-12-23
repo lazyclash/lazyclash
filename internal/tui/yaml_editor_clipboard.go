@@ -9,21 +9,13 @@ import (
 	bubbleskey "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 )
 
 const yamlClipboardTimeout = 2 * time.Second
 const yamlClipboardFallback = "yaml_editor.paste_unavailable"
-
-type yamlSelection struct {
-	caret      textarea.Position
-	start, end textarea.Position
-	selected   bool
-}
-
-func (e *yamlEditor) selection() yamlSelection {
-	start, end, selected := e.Selection()
-	return yamlSelection{caret: textarea.Position{Row: e.Line(), Col: e.Column()}, start: start, end: end, selected: selected}
-}
 
 type yamlPasteTimeout struct{ deadline time.Time }
 
@@ -32,7 +24,7 @@ type yamlPasteRequest struct {
 	editor    *textarea.Model
 	context   string
 	buffer    [sha256.Size]byte
-	selection yamlSelection
+	selection document.SelectionState
 }
 
 // OSC 52 replies contain no request identifier. An abandoned or timed-out
@@ -44,16 +36,16 @@ func (r *yamlPasteRequest) abandon() {
 	*r = yamlPasteRequest{deadline: r.deadline}
 }
 
-func yamlPasteKey(editor *yamlEditor, k tea.KeyPressMsg) bool {
+func yamlPasteKey(editor *document.Editor, k tea.KeyPressMsg) bool {
 	return bubbleskey.Matches(k, editor.KeyMap.Paste)
 }
 
-func (m *Model) activeYAMLClipboardEditor() *yamlEditor {
-	if m.busy || m.quitting || m.sidebarOpen || m.notification.panel.open || m.menu.IsOpen() ||
-		m.settings.Number.ID != "" || m.providersOpen || m.ports.open || m.wizard.open || m.wizard.networkOpen {
+func (m *Model) activeYAMLClipboardEditor() *document.Editor {
+	if m.busy || m.quitting || m.sidebarOpen || m.notification.Panel.Open || m.menu.IsOpen() ||
+		m.settings.Number.ID != "" || m.providersOpen || m.network.Open || m.wizard.Open || m.downloads.Open {
 		return nil
 	}
-	var editor *yamlEditor
+	var editor *document.Editor
 	var textID string
 	switch m.form {
 	case "profile-document":
@@ -63,8 +55,8 @@ func (m *Model) activeYAMLClipboardEditor() *yamlEditor {
 		}
 	case customizationForm:
 		c := &m.profileDialogs.customization
-		if c.IncrementalPage() && c.incremental.mode == incrementalYAMLMode && c.Draft.Token != "" && c.Page.Focus == incrementalYAMLText {
-			editor, textID = &c.incremental.yaml, incrementalYAMLText
+		if c.IncrementalPage() && c.Editor.Mode == overrides.YAMLMode && c.Draft.Token != "" && c.Page.Focus == overrides.YAMLTextID {
+			editor, textID = &c.Editor.YAML, overrides.YAMLTextID
 		}
 	}
 	if editor != nil && editor.Model != nil && editor.Focused() {
@@ -84,7 +76,7 @@ func (m *Model) yamlClipboardContext() string {
 	return m.name
 }
 
-func (m *Model) requestYAMLClipboard(editor *yamlEditor) tea.Cmd {
+func (m *Model) requestYAMLClipboard(editor *document.Editor) tea.Cmd {
 	if editor == nil || m.activeYAMLClipboardEditor() != editor {
 		return nil
 	}
@@ -97,7 +89,7 @@ func (m *Model) requestYAMLClipboard(editor *yamlEditor) tea.Cmd {
 	}
 	deadline := time.Now().Add(yamlClipboardTimeout)
 	*r = yamlPasteRequest{deadline: deadline, editor: editor.Model, context: m.yamlClipboardContext(),
-		buffer: sha256.Sum256([]byte(editor.Value())), selection: editor.selection()}
+		buffer: sha256.Sum256([]byte(editor.Value())), selection: editor.SelectionState()}
 	m.failure = ""
 	return tea.Batch(tea.ReadClipboard, tea.Tick(yamlClipboardTimeout, func(time.Time) tea.Msg {
 		return yamlPasteTimeout{deadline: deadline}
@@ -149,13 +141,13 @@ func (m *Model) expireYAMLClipboard(timeout yamlPasteTimeout) {
 	r.abandon()
 }
 
-func (m *Model) matchYAMLClipboard(r yamlPasteRequest) *yamlEditor {
+func (m *Model) matchYAMLClipboard(r yamlPasteRequest) *document.Editor {
 	if r.editor == nil {
 		return nil
 	}
 	editor := m.activeYAMLClipboardEditor()
 	if editor == nil || editor.Model != r.editor || m.yamlClipboardContext() != r.context ||
-		editor.selection() != r.selection || r.buffer != sha256.Sum256([]byte(editor.Value())) {
+		editor.SelectionState() != r.selection || r.buffer != sha256.Sum256([]byte(editor.Value())) {
 		return nil
 	}
 	return editor

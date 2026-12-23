@@ -7,37 +7,38 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
-	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
+func (m *Model) systemProxyDocument(d *modal.Document) []modal.Action {
+	buttons := []modal.Action{{ID: "ports.cancel", Label: m.tr("profiles.close")}}
 	o := m.navigationOptions()
 	if !o.networkView().CanOpenSettings() || o.StateUnavailable {
-		d.line(m.tr("dashboard.status.unavailable"))
+		d.Line(m.tr("dashboard.status.unavailable"))
 		return buttons
 	}
 	desktop := o.networkView().HasDesktop()
 	if desktop {
 		m.systemProxyReadback(d)
-		d.space()
+		d.Blank()
 	}
-	d.hint(m.tr("system.scope"))
+	d.Hint(m.tr("system.scope"))
 	if !desktop {
-		d.space()
-		d.line(m.tr("bypass.offline"))
+		d.Blank()
+		d.Line(m.tr("bypass.offline"))
 	}
 	if action := o.networkView().DesktopAction(); action != "" {
-		buttons = append(buttons, wizardButton{action, m.tr(action)})
+		buttons = append(buttons, modal.Action{ID: action, Label: m.tr(action)})
 	}
 	return buttons
 }
 
-func (m *Model) systemProxyReadback(d *wizardDocument) {
+func (m *Model) systemProxyReadback(d *modal.Document) {
 	o := m.navigationOptions()
 	s := o.Snapshot.SystemProxy
-	d.networkValue(m.tr("system.desktop"), s.Desktop)
+	d.Value(m.tr("system.desktop"), s.Desktop)
 	state := m.tr("dashboard.status.unknown")
 	switch s.State {
 	case "on", "off":
@@ -45,19 +46,19 @@ func (m *Model) systemProxyReadback(d *wizardDocument) {
 	case "unavailable", "unapplied", "conflict":
 		state = m.tr("system.state." + s.State)
 	}
-	d.networkValue(m.tr("dashboard.field.systemProxy"), state)
+	d.Value(m.tr("dashboard.field.systemProxy"), state)
 	if s.Port > 0 {
-		d.networkValue(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(s.Port)))
+		d.Value(m.tr("ports.proxy_address"), net.JoinHostPort(proxy.Host, strconv.Itoa(s.Port)))
 	}
 	if o.networkView().DesktopAction() == "system.release" {
-		d.line(m.tr("system.keepExternal"))
+		d.Line(m.tr("system.keepExternal"))
 	} else if s.Detail != "" {
-		d.line(layout.Clean(m.locale.Detail(s.Detail)))
+		d.Line(layout.Clean(m.locale.Detail(s.Detail)))
 	} else if s.State == "off" && !s.CanEnable {
-		d.line(m.tr("system.listenerRequired"))
+		d.Line(m.tr("system.listenerRequired"))
 	}
 	if s.Desktop == "KDE Plasma" {
-		d.line(m.tr("system.plasmaReload"))
+		d.Line(m.tr("system.plasmaReload"))
 	}
 }
 

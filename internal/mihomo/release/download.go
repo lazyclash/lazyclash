@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -41,7 +41,7 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		}
 	}
 	if _, err := os.Lstat(dest); err == nil {
-		return diagnostic.New("diagnostic.download.noReplace", "refusing to replace an existing binary")
+		return diag.New("diagnostic.download.noReplace", "refusing to replace an existing binary")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -70,13 +70,13 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		os.Remove(partialPath)
 	}
 	if badArchiveMedia(resp.Header.Get("Content-Type")) {
-		return diagnostic.New("diagnostic.download.contentType", "release-file source returned HTML or JSON instead of gzip")
+		return diag.New("diagnostic.download.contentType", "release-file source returned HTML or JSON instead of gzip")
 	}
 	if expectedSize > 0 && resp.ContentLength >= 0 && resp.ContentLength != expectedSize-offset {
-		return diagnostic.New("diagnostic.download.contentLength", "release-file Content-Length differs from the probed release size")
+		return diag.New("diagnostic.download.contentLength", "release-file Content-Length differs from the probed release size")
 	}
 	if resp.ContentLength > MaxArchiveSize {
-		return diagnostic.New("diagnostic.download.archiveLimit", "Mihomo archive exceeds 64 MiB")
+		return diag.New("diagnostic.download.archiveLimit", "Mihomo archive exceeds 64 MiB")
 	}
 	archive, err := os.CreateTemp(filepath.Dir(dest), ".mihomo-download-*")
 	if err != nil {
@@ -119,7 +119,7 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		return ctx.Err()
 	}
 	if n > MaxArchiveSize {
-		return diagnostic.New("diagnostic.download.archiveLimit", "Mihomo archive exceeds 64 MiB")
+		return diag.New("diagnostic.download.archiveLimit", "Mihomo archive exceeds 64 MiB")
 	}
 	if err != nil || (total > 0 && n != total) {
 		report(download.Progress{Stage: "download", Downloaded: n, Total: total, Detail: detail})
@@ -133,7 +133,7 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		if err != nil {
 			return download.Failure(ctx, "release-file download", err)
 		}
-		return diagnostic.New("diagnostic.download.assetSize", "release-file size differs from the probed release size")
+		return diag.New("diagnostic.download.assetSize", "release-file size differs from the probed release size")
 	}
 	if saved != nil {
 		os.Remove(partialPath)
@@ -145,7 +145,7 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 	}
 	gz, err := gzip.NewReader(archive)
 	if err != nil {
-		return diagnostic.New("diagnostic.download.invalidArchive", "Mihomo release archive is invalid")
+		return diag.New("diagnostic.download.invalidArchive", "Mihomo release archive is invalid")
 	}
 	defer gz.Close()
 	report(download.Progress{Stage: "extract", Downloaded: n, Total: total, Detail: "Extracting and checking gzip integrity"})
@@ -161,10 +161,10 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		return ctx.Err()
 	}
 	if err != nil || extracted == 0 {
-		return diagnostic.New("diagnostic.download.extract", "cannot extract Mihomo release")
+		return diag.New("diagnostic.download.extract", "cannot extract Mihomo release")
 	}
 	if extracted > binaryLimit {
-		return diagnostic.New("diagnostic.download.executableLimit", "Mihomo executable exceeds 128 MiB")
+		return diag.New("diagnostic.download.executableLimit", "Mihomo executable exceeds 128 MiB")
 	}
 	if err = mihomo.PrepareExecutable(ctx, out); err != nil {
 		return err
@@ -181,13 +181,13 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		return err
 	}
 	if version != expectedVersion {
-		return diagnostic.New("diagnostic.download.versionMismatch", "downloaded Mihomo version does not match the selected release")
+		return diag.New("diagnostic.download.versionMismatch", "downloaded Mihomo version does not match the selected release")
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
 	if err = os.Link(out.Name(), dest); err != nil {
-		return diagnostic.New("diagnostic.download.commit", "commit downloaded Mihomo: %w", err)
+		return diag.New("diagnostic.download.commit", "commit downloaded Mihomo: %w", err)
 	}
 	report(download.Progress{Stage: "done", Downloaded: n, Total: total, Detail: "Mihomo release downloaded and checked"})
 	return nil

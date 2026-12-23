@@ -13,12 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
-	"golang.org/x/sys/unix"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestTerminalProxyExplicitEnableStartsOnlyOnceAndUsesLivePort(t *testing.T) {
@@ -33,9 +35,7 @@ func TestTerminalProxyExplicitEnableStartsOnlyOnceAndUsesLivePort(t *testing.T) 
 			}
 			return err
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 	}
 	if !svc.active || strings.Join(svc.actions, ",") != "start" {
 		t.Fatalf("repeated enable changed core lifecycle: %v", svc.actions)
@@ -53,9 +53,7 @@ func TestTerminalProxyExplicitEnableRejectsUnsafeStarts(t *testing.T) {
 			ctx := t.Context()
 			a, svc := testApp(t)
 			if name != "uninstalled" {
-				if err := installTestCore(ctx, a, ""); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, installTestCore(ctx, a, ""))
 			}
 			wantAction := ""
 			switch name {
@@ -67,18 +65,12 @@ func TestTerminalProxyExplicitEnableRejectsUnsafeStarts(t *testing.T) {
 				a.Service = removalService{fakeService: svc, status: service.Status{State: "failed", SupervisorPID: 19}}
 			case "disabled":
 				current, err := a.GetRuntimeSettings(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				next := current
 				next.MixedPort = 0
 				plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, next)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
+				applyFixtureSettings(t, ctx, a, plan)
 			case "start failed":
 				wantAction = "start"
 				svc.actionHook = func(context.Context, string) error { return errors.New("start failed") }
@@ -149,29 +141,22 @@ func TestCancelledSnapshotReleasesInstanceWhileWaitingForShell(t *testing.T) {
 func checkTerminalPublicationLock(t *testing.T, cancelWaiting bool) {
 	t.Helper()
 	cache, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	t.Setenv("XDG_CACHE_HOME", cache)
 	state := filepath.Join(cache, "lazyclash", "shell")
-	if err := os.MkdirAll(filepath.Join(state, "sessions"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(filepath.Join(state, "sessions"), 0700))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	readCtx, stopRead := context.WithCancel(ctx)
 	defer stopRead()
 	unlock, err := store.Lock(ctx, state)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer func() {
 		if unlock != nil {
 			unlock()
 		}
 	}()
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	observed := make(chan struct{})
 	a.ProbeProxy = func(context.Context, int) error {
 		// HTTP is outside the instance lock. The endpoint probe and publish
@@ -214,19 +199,13 @@ func checkTerminalPublicationLock(t *testing.T, cancelWaiting bool) {
 		case <-time.After(time.Second):
 			t.Fatal("cancelled snapshot kept waiting for the shell lock")
 		}
-		if err := <-writer; err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, <-writer)
 		return
 	}
 	unlock()
 	unlock = nil
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-writer; err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, <-done)
+	testutil.NoError(t, <-writer)
 }
 
 func pendingTerminalSave(t *testing.T, original bool) []byte {
@@ -235,9 +214,7 @@ func pendingTerminalSave(t *testing.T, original bool) []byte {
 		Old: "generations/g-aaaaaaaaaaaaaaaaaaaaaaaa", New: "generations/g-bbbbbbbbbbbbbbbbbbbbbbbb",
 		OldGuard: strings.Repeat("a", 64), NewGuard: strings.Repeat("b", 64), PreviousTerminalDefault: &original,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	return raw
 }
 
@@ -250,9 +227,7 @@ func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
 			defer cancel()
 			journal := filepath.Join(a.Home, "apply-pending.json")
 			unlock, err := store.Lock(ctx, a.Home)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			defer unlock()
 			check := func(want bool) {
 				t.Helper()
@@ -262,9 +237,7 @@ func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
 			}
 			save := func(value bool) {
 				t.Helper()
-				if err := a.saveTerminalDefaultLocked(ctx, &value); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.saveTerminalDefaultLocked(ctx, &value))
 			}
 			// An unrelated manager holding the lock must not stall attachment.
 			save(original)
@@ -273,9 +246,7 @@ func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
 			write(t, journal, raw)
 			save(!original)
 			check(original)
-			if err := store.Remove(journal, raw); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, store.Remove(journal, raw))
 			check(!original)
 			save(true)
 			write(t, journal, []byte("{"))
@@ -303,30 +274,20 @@ func TestNewShellNeverAdoptsRepeatedlyRolledBackDefault(t *testing.T) {
 	journal := filepath.Join(a.Home, "apply-pending.json")
 	raw := pendingTerminalSave(t, false)
 	for range 20 {
-		if err := store.Replace(journal, raw, nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := a.saveTerminalDefaultLocked(ctx, new(true)); err != nil {
-			t.Fatal(err)
-		}
-		if err := a.saveTerminalDefaultLocked(ctx, new(false)); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.Remove(journal, raw); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, store.Replace(journal, raw, nil, 0600))
+		testutil.NoError(t, a.saveTerminalDefaultLocked(ctx, new(true)))
+		testutil.NoError(t, a.saveTerminalDefaultLocked(ctx, new(false)))
+		testutil.NoError(t, store.Remove(journal, raw))
 	}
 }
 
 func TestTerminalDefaultProbeYieldsToWriterAndLeavesRecoveryToManager(t *testing.T) {
 	a, _ := installedApp(t)
-	var shell shellintegration.Manager
+	var shell shellproxy.Manager
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	unlock, err := store.Lock(ctx, a.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	err = a.ResolveTerminalDefault(ctx, &shell)
 	unlock()
 	if !errors.Is(err, unix.EWOULDBLOCK) {
@@ -366,9 +327,7 @@ func TestAuthenticatedTerminalUsesFirstAccountAndManualCopyUsesSelectedAccount(t
 		t.Fatalf("authenticated manual port missing: port=%d required=%t err=%v", snapshot.TerminalPort, snapshot.TerminalAuthRequired, err)
 	}
 	accounts, err := a.GetProxyAuth(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	address, err := a.GetTerminalProxyAddress(ctx, accounts, "name@", port)
 	u, parseErr := url.Parse(address)
 	if err != nil || parseErr != nil || u.Host != fmt.Sprintf("127.0.0.1:%d", port) || u.User == nil || u.User.Username() != "name@" {

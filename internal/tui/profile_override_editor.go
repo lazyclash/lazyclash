@@ -5,13 +5,13 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 )
 
 type overrideEditorPreparedMsg struct {
@@ -30,13 +30,8 @@ func (m *Model) inlineOverrideEditor() bool {
 // bytes separately; the preview is never a source for Save.
 func (e *inlineProfileEditor) setOverridePreview(raw []byte) {
 	e.externalDraft = raw
-	text := string(raw[:min(len(raw), workspacePreviewByteLimit)])
-	if len(text) < len(raw) {
-		for len(text) > 0 && !utf8.RuneStart(raw[len(text)]) {
-			text = text[:len(text)-1]
-		}
-	}
-	view := newPlainRuntimeConfigViewer(strings.TrimSuffix(cleanMultiline(text), "\n"))
+	text, _ := document.PreviewText(raw)
+	view := document.NewPlainViewer(text)
 	e.preview = &view
 	e.focus = profileEditorPreview
 }
@@ -121,7 +116,7 @@ func (m *Model) finishOverrideExternal(msg profileEditorExitedMsg) tea.Cmd {
 		return nil
 	}
 	if len(msg.edited) > profile.MaxDocumentSize {
-		m.failure = m.localizeError(diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB"))
+		m.failure = m.localizeError(diag.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB"))
 		return nil
 	}
 

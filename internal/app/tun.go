@@ -10,11 +10,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/service/tun"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 type tunTransition struct {
@@ -57,11 +56,11 @@ func (r TUNReview) AuthorizationError(err error) error {
 
 func (a *App) checkTUNReview(review TUNReview, m manifest, generation string, status service.Status) error {
 	if !review.Running && !serviceStopped(status) {
-		return diagnostic.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
+		return diag.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
 	}
 	if review.Scope != a.serviceCapabilities().TUNScope || generation != review.Generation || status.Active != review.Running ||
 		status.Active && review.Source != processIdentity(m.ID, status).config(generation) {
-		return diagnostic.New("diagnostic.runtime.tunChanged", "The installation or running core changed. Review TUN again.")
+		return diag.New("diagnostic.runtime.tunChanged", "The installation or running core changed. Review TUN again.")
 	}
 	return nil
 }
@@ -74,29 +73,19 @@ func (a *App) SetObservedTUN(ctx context.Context, enabled bool, observed TUNRevi
 
 func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error {
 	if enabled && !a.serviceCapabilities().TUN.Supported {
-		return diagnostic.New("diagnostic.runtime.tunUnavailable", "Managed TUN requires Linux")
+		return diag.New("diagnostic.runtime.tunUnavailable", "Managed TUN requires Linux")
 	}
 	return a.locked(ctx, func() error {
-		if err := a.requireService(); err != nil {
-			return err
-		}
-		m, old, err := a.load()
+		m, base, status, err := a.loadManaged(ctx)
 		if err != nil {
 			return err
 		}
-		bin, config, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-			return err
-		}
-		status, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		if status.State == "activating" || status.State == "deactivating" || status.State == "reloading" {
+		bin, _, _ := a.paths()
+		if serviceChanging(status) {
 			return fmt.Errorf("service is changing state; wait before changing TUN")
 		}
 		if review != nil {
-			if err := a.checkTUNReview(*review, m, old, status); err != nil {
+			if err := a.checkTUNReview(*review, m, base.target, status); err != nil {
 				return err
 			}
 		}
@@ -132,7 +121,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 		}
 		if enabled {
 			if !c.Authorized() {
-				return diagnostic.New("diagnostic.runtime.tunAuthorization", "Authorize TUN for this user before enabling it.")
+				return diag.New("diagnostic.runtime.tunAuthorization", "Authorize TUN for this user before enabling it.")
 			}
 			// A refused activation must leave an ordinary running proxy alone.
 			// Prepare rechecks ownership under the namespace lock after validation.
@@ -144,7 +133,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 		}
 		nextManifest := m
 		nextManifest.TUN = enabled
-		nextConfig, err := a.tunConfig(ctx, &nextManifest, config)
+		nextConfig, err := a.tunConfig(ctx, &nextManifest, base.raw)
 		if err != nil {
 			return err
 		}
@@ -156,18 +145,14 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 		if geoCandidateNeedsPublication(candidate, m) {
 			// Repair the old configuration first. A rejected TUN permission change
 			// can then restore that generation without downloading its GEO inputs.
-			deployed, err := a.readGenerationConfig(old, m.SHA)
-			if err != nil {
-				return err
-			}
-			sources, err := mihomo.GeoSources(deployed)
+			sources, err := mihomo.GeoSources(base.raw)
 			if err != nil {
 				return err
 			}
 			if !maps.Equal(sources, candidate.Sources) {
-				return diagnostic.New("diagnostic.geo.tunSources", "GEO data sources changed; apply the profile before changing TUN")
+				return diag.New("diagnostic.geo.tunSources", "GEO data sources changed; apply the profile before changing TUN")
 			}
-			if err := a.validateGeoCandidateConfig(ctx, bin, deployed, candidate); err != nil {
+			if err := a.validateGeoCandidateConfig(ctx, bin, base.raw, candidate); err != nil {
 				return err
 			}
 			after, err := inspectGeoFiles(ctx, candidate.Data, true)
@@ -185,14 +170,14 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 					return err
 				}
 				if !maps.Equal(stable, after) {
-					return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
+					return diag.New("diagnostic.geo.changed", "GEO data changed during validation")
 				}
 				candidate.After = after
 			}
-			if err := a.publishPreparedGeo(ctx, old, m, deployed, status, candidate); err != nil {
+			if err := a.publishPreparedGeo(ctx, base.target, m, base.raw, status, candidate); err != nil {
 				return err
 			}
-			m, old, err = a.load()
+			m, base, err = a.loadCurrent()
 			if err != nil {
 				return err
 			}
@@ -202,7 +187,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 				return err
 			}
 		}
-		tx, err := a.stageApply(old, nextManifest, nextConfig, candidate)
+		tx, err := a.stageApply(base.target, nextManifest, nextConfig, candidate)
 		if err != nil {
 			return err
 		}
@@ -212,7 +197,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 			return err
 		}
 		if review != nil && !review.Running && !serviceStopped(observed) {
-			return diagnostic.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
+			return diag.New("diagnostic.runtime.tunStarted", "the core is no longer stopped; review the TUN change again")
 		}
 		if observed.Active != status.Active || observed.State != status.State || profileProcess(observed) != profileProcess(status) {
 			return fmt.Errorf("service changed while validating TUN; retry")
@@ -266,7 +251,7 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 	})
 }
 
-func (a *App) tunConfig(ctx context.Context, next *manifest, configPath string) ([]byte, error) {
+func (a *App) tunConfig(ctx context.Context, next *manifest, raw []byte) ([]byte, error) {
 	// Refresh ownership of dns.enable and restore inherited DNS and IPv6
 	// values when TUN is disabled. Use only the deployed generation's inputs.
 	if built, err := a.buildAppliedRecipe(ctx, *next); err == nil {
@@ -274,10 +259,6 @@ func (a *App) tunConfig(ctx context.Context, next *manifest, configPath string) 
 		return built.config, nil
 	}
 	// Losing the original inputs must never prevent disabling host TUN.
-	raw, err := store.Read(configPath)
-	if err != nil {
-		return nil, err
-	}
 	if next.TUN {
 		return mihomo.WithTUN(raw, true, a.Name)
 	}
@@ -411,8 +392,7 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 	if (a.systemService() != nil) != (os.Geteuid() == 0) {
 		return errors.New("service instance and execution identity differ")
 	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	operation := os.Getenv("INVOCATION_ID")

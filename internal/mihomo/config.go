@@ -5,13 +5,12 @@ import (
 	"bytes"
 	"context"
 	"maps"
-	"net"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 const MaxConfigSize = 8 << 20
@@ -21,22 +20,6 @@ const DefaultMode = "rule"
 
 // DefaultProfile is the built-in routing configuration for a fresh instance.
 const DefaultProfile = "mode: " + DefaultMode + "\n"
-
-// Default routes directly in rule mode without a subscription or geodata files.
-func Default(controller, secret string, mixedPort int) ([]byte, error) {
-	if err := loopbackAddress(controller); err != nil {
-		return nil, err
-	}
-	return Build(BuildOptions{Base: []byte(DefaultProfile), Controller: controller, Secret: secret, MixedPort: mixedPort})
-}
-
-// Effective builds the default, loopback-only listener policy.
-func Effective(raw []byte, controller, secret string, mixedPort int) ([]byte, error) {
-	if err := loopbackAddress(controller); err != nil {
-		return nil, err
-	}
-	return EffectiveListeners(BuildOptions{Base: raw, Controller: controller, Secret: secret, MixedPort: mixedPort})
-}
 
 // EffectiveListeners reapplies only listener, access and authorized TUN
 // settings to the deployed Base. Routing and general settings stay pinned.
@@ -76,7 +59,7 @@ func (opts BuildOptions) applyListeners(cfg configDocument, fields map[string]an
 				kind = entry["type"]
 			}
 			if kind == "tun" {
-				return diagnostic.New("diagnostic.config.tunListener", "this profile contains a TUN listener; managed TUN must be explicitly authorized in lazyclash settings")
+				return diag.New("diagnostic.config.tunListener", "this profile contains a TUN listener; managed TUN must be explicitly authorized in lazyclash settings")
 			}
 		}
 	}
@@ -91,7 +74,7 @@ func (opts BuildOptions) applyListeners(cfg configDocument, fields map[string]an
 	case value != nil:
 		dns, ok := value.(map[string]any)
 		if !ok {
-			return diagnostic.New("diagnostic.config.dnsMapping", "invalid Mihomo DNS configuration: expected a mapping")
+			return diag.New("diagnostic.config.dnsMapping", "invalid Mihomo DNS configuration: expected a mapping")
 		}
 		dns[dnsListenKey] = ""
 	}
@@ -122,7 +105,7 @@ func configMode(cfg map[string]any) (string, error) {
 	mode, ok := cfg["mode"].(string)
 	mode = strings.ToLower(mode) // Mihomo accepts case-insensitive mode names in YAML.
 	if !ok || !ValidMode(mode) {
-		return "", diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
+		return "", diag.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
 	}
 	return mode, nil
 }
@@ -131,7 +114,7 @@ func configMode(cfg map[string]any) (string, error) {
 // remain with the effective configuration that the application already built.
 func WithMode(raw []byte, mode string) ([]byte, error) {
 	if !ValidMode(mode) {
-		return nil, diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
+		return nil, diag.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
 	}
 	cfg, err := decodeConfig(raw)
 	if err != nil {
@@ -141,40 +124,16 @@ func WithMode(raw []byte, mode string) ([]byte, error) {
 	return cfg.encode()
 }
 
-func ConfigTUN(raw []byte) (bool, error) {
-	cfg, err := decodeConfig(raw)
-	if err != nil {
-		return false, err
-	}
-	return configTUN(cfg)
-}
-
 func configTUN(cfg configDocument) (bool, error) {
 	tun, ok := cfg["tun"].(map[string]any)
 	if !ok && cfg["tun"] != nil {
-		return false, diagnostic.New("diagnostic.config.tun", "invalid Mihomo TUN configuration")
+		return false, diag.New("diagnostic.config.tun", "invalid Mihomo TUN configuration")
 	}
 	enabled, ok := tun["enable"].(bool)
 	if !ok && tun["enable"] != nil {
-		return false, diagnostic.New("diagnostic.config.tunEnable", "invalid Mihomo TUN enable setting")
+		return false, diag.New("diagnostic.config.tunEnable", "invalid Mihomo TUN enable setting")
 	}
 	return enabled, nil
-}
-
-func loopbackAddress(address string) error {
-	if address == "" {
-		return nil
-	}
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return diagnostic.New("diagnostic.config.controllerLoopback", "controller must be a loopback IP address with a port")
-	}
-	ip := net.ParseIP(host)
-	p, err := strconv.Atoi(port)
-	if ip == nil || !ip.IsLoopback() || err != nil || p < 1024 || p > 65535 {
-		return diagnostic.New("diagnostic.config.controllerPort", "controller must use a loopback IP and a port between 1024 and 65535")
-	}
-	return nil
 }
 
 type limitedOutput struct {
@@ -213,7 +172,7 @@ func BinaryVersion(ctx context.Context, bin string) (string, error) {
 		return "", ctx.Err()
 	}
 	if err != nil {
-		return "", diagnostic.New("diagnostic.executable.version", "cannot execute Mihomo binary with -v; check the OS, architecture and executable permission")
+		return "", diag.New("diagnostic.executable.version", "cannot execute Mihomo binary with -v; check the OS, architecture and executable permission")
 	}
 	for _, line := range strings.Split(out.String(), "\n") {
 		fields := strings.Fields(line)
@@ -228,7 +187,7 @@ func BinaryVersion(ctx context.Context, bin string) (string, error) {
 			return fields[index], nil
 		}
 	}
-	return "", diagnostic.New("diagnostic.executable.identity", "binary did not identify itself as Mihomo with a version")
+	return "", diag.New("diagnostic.executable.identity", "binary did not identify itself as Mihomo with a version")
 }
 
 // Validate intentionally keeps engine output private: parser errors may include
@@ -273,9 +232,9 @@ func engineValidationError(output string) error {
 		}
 		switch {
 		case strings.Contains(line, "can't download geosite.dat"), strings.Contains(line, "can't initial geosite"), strings.Contains(line, "load geosite data error"):
-			return diagnostic.New("diagnostic.config.validationGeoSite", "Mihomo could not load the GeoSite database")
+			return diag.New("diagnostic.config.validationGeoSite", "Mihomo could not load the GeoSite database")
 		case strings.Contains(line, "can't download geoip.dat"), strings.Contains(line, "can't initial geoip"), strings.Contains(line, "can't download mmdb"), strings.Contains(line, "load geoip data error"):
-			return diagnostic.New("diagnostic.config.validationGeoIP", "Mihomo could not load the GeoIP database")
+			return diag.New("diagnostic.config.validationGeoIP", "Mihomo could not load the GeoIP database")
 		}
 		match := validationEntry.FindStringSubmatch(line)
 		if match == nil {
@@ -283,10 +242,10 @@ func engineValidationError(output string) error {
 		}
 		if match[1] != "" {
 			index, _ := strconv.Atoi(match[1])
-			return diagnostic.New("diagnostic.config.validationProxy", "proxy %d has invalid or unsupported settings", index+1)
+			return diag.New("diagnostic.config.validationProxy", "proxy %d has invalid or unsupported settings", index+1)
 		}
 		index, _ := strconv.Atoi(match[2])
-		return diagnostic.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", index+1)
+		return diag.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", index+1)
 	}
-	return diagnostic.New("diagnostic.config.validation", "Mihomo configuration validation failed (engine output withheld to protect credentials)")
+	return diag.New("diagnostic.config.validation", "Mihomo configuration validation failed (engine output withheld to protect credentials)")
 }

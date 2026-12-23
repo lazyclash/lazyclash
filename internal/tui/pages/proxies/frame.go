@@ -7,22 +7,22 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Frame holds the shell inputs for one page render or interaction. Model owns
 // the directory, search, sort and latency state across frames.
 type Frame struct {
-	Icons        components.Icons
-	Shape        components.Shape
-	PointerFocus components.PointerFocus
+	Icons        widget.Icons
+	Shape        widget.Shape
+	PointerFocus widget.PointerFocus
 	*Model
 	Context                                              context.Context
 	Snapshot                                             app.Snapshot
 	Locale                                               i18n.Localizer
 	DelayBackend                                         DelayBackend
-	CoreEmpty                                            components.EmptyStateOptions
+	CoreEmpty                                            widget.EmptyStateOptions
 	Visible                                              []layout.Region
 	CoreState                                            string
 	Page                                                 string
@@ -71,16 +71,16 @@ func (m *Frame) localizeError(err error) string { return layout.Clean(m.Locale.E
 
 func (m *Frame) actionHelp(label string) string { return m.tr("navigation.controls.activate", label) }
 
-func (m *Frame) buttonOptions(id, surface string) components.ButtonOptions {
-	return components.ButtonOptions{Kind: components.ButtonSecondary, Surface: surface, Focused: m.PointerFocus.Keyboard(m.Focus) == id,
+func (m *Frame) buttonOptions(id, surface string) widget.ButtonOptions {
+	return widget.ButtonOptions{Kind: widget.ButtonSecondary, Surface: surface, Focused: m.PointerFocus.Keyboard(m.Focus) == id,
 		Hovered: m.Hover == id, Plain: m.Plain, Dim: m.Dim}
 }
 
-func (m *Frame) empty(width, height int, state components.EmptyStateOptions) layout.Block {
+func (m *Frame) empty(width, height int, state widget.EmptyStateOptions) layout.Block {
 	state.Disabled = state.Disabled || m.Quitting
 	options := m.buttonOptions(state.ActionID, state.Surface)
 	options.Disabled = m.Busy
-	return components.EmptyState(width, height, state, options)
+	return widget.EmptyState(width, height, state, options)
 }
 
 func (m *Frame) ShowRange() bool {

@@ -9,9 +9,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/proxyroute"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type DelayBackend interface {
@@ -24,7 +24,7 @@ type Latency struct {
 	Wait        *DelayWait
 	Running     int
 	Obsolete    bool
-	settings    preferences.DelaySettings
+	settings    prefs.DelaySettings
 	Runs        map[app.ProxyDelayRunID]LatencyRun
 	Groups      map[string]LatencyGroup
 	Interactive map[app.ProxyDelayKey]app.ProxyDelayRunID
@@ -50,7 +50,7 @@ type LatencyGroup struct {
 }
 
 type Measurement struct {
-	History components.LatencyHistory
+	History widget.LatencyHistory
 	Result  controller.ProxyDelay
 	Last    controller.ProxyDelay
 	Run     app.ProxyDelayRunID
@@ -196,7 +196,7 @@ func (m *Frame) delayHistory(group, node string) Measurement {
 	}
 	latest := history[len(history)-1]
 	sample := Measurement{Result: controller.ProxyDelay{State: "failed", Delay: latest.Delay, Time: latest.Time, URL: url}}
-	for _, probe := range history[max(0, len(history)-components.LatencySamples):] {
+	for _, probe := range history[max(0, len(history)-widget.LatencySamples):] {
 		sample.History.Add(probe.Delay)
 	}
 	if latest.Delay > 0 {

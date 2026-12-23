@@ -9,8 +9,9 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestGeoStartDuringSupervisorRetryDoesNotDrainSupervisor(t *testing.T) {
@@ -22,12 +23,10 @@ func TestGeoStartDuringSupervisorRetryDoesNotDrainSupervisor(t *testing.T) {
 			}}
 			a.Service = unit
 			a.Validate = func(_ context.Context, _, _, dir string) error {
-				return os.WriteFile(filepath.Join(dir, "GeoSite.dat"), testfixture.GeoSite(), 0600)
+				return os.WriteFile(filepath.Join(dir, "GeoSite.dat"), geotest.GeoSite(), 0600)
 			}
 			_, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			marker := filepath.Join(a.Home, "runtime-state.json")
 			intent, readErr := os.ReadFile(marker)
 			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -56,21 +55,17 @@ func TestStoppedGeoFencePreservesAnExternalStart(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			a, svc := installedApp(t)
 			_, old, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			_, _, live := a.paths()
 			db := filepath.Join(live, "GeoSite.dat")
 			write(t, db, []byte("original stale file"))
-			externalData := testfixture.GeoSite()
+			externalData := geotest.GeoSite()
 			current := filepath.Join(a.Home, "installation", "current")
 			interrupted := errors.New("management process exited at the fence")
 			arrived := false
 			a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
 				target, err := os.Readlink(current)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, err)
 				if target == geoBarrier(old) && !arrived {
 					// The last pre-journal inspection was inactive. Another starter
 					// got through immediately before the -f fence and updated its DB.
@@ -83,8 +78,8 @@ func TestStoppedGeoFencePreservesAnExternalStart(t *testing.T) {
 				return svc.Inspect(ctx)
 			}}
 			a.DownloadGeo = func(_ context.Context, kind, path string, _ download.Config, _ func(download.Progress)) error {
-				data := map[string][]byte{"mmdb": testfixture.CountryMMDB(), "geosite": testfixture.GeoSite(),
-					"geoip": testfixture.GeoIP(), "asn": testfixture.ASNMMDB()}
+				data := map[string][]byte{"mmdb": geotest.CountryMMDB(), "geosite": geotest.GeoSite(),
+					"geoip": geotest.GeoIP(), "asn": geotest.ASNMMDB()}
 				return os.WriteFile(path, data[kind], 0600)
 			}
 			if action == "recover-interruption" {

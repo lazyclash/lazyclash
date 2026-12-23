@@ -9,7 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestIPv6SettingShowsForcedTUNStateAndRestoresSavedSwitch(t *testing.T) {
@@ -18,7 +18,7 @@ func TestIPv6SettingShowsForcedTUNStateAndRestoresSavedSwitch(t *testing.T) {
 			t.Run(lang+"/"+strconv.Itoa(width), func(t *testing.T) {
 				m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 				m.locale = i18n.New(lang)
-				m.page, m.settings.Tab, m.width, m.height = "settings", settingspage.Network, width, 45
+				m.page, m.settings.Tab, m.width, m.height = "settings", settings.Network, width, 45
 				m.snapshot.CoreSettings.IPv6 = "off"
 				for _, tun := range []bool{false, true, false} {
 					m.snapshot.TUN = tun

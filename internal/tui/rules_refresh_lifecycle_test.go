@@ -8,9 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesReadOnPageEntryAndSettleWithoutPolling(t *testing.T) {
@@ -29,7 +29,7 @@ func TestRulesReadOnPageEntryAndSettleWithoutPolling(t *testing.T) {
 	if request == nil || m.syncRules() != nil {
 		t.Fatal("entering Rules did not start exactly one finite read")
 	}
-	if !m.acceptRules(request().(rulepage.ReadResult)) {
+	if !m.acceptRules(request().(rules.ReadResult)) {
 		t.Fatal("current rule observation was rejected")
 	}
 	for range 20 {
@@ -53,7 +53,7 @@ func TestRulesReadOnPageEntryAndSettleWithoutPolling(t *testing.T) {
 	if request == nil {
 		t.Fatal("returning to Rules did not request its current contents")
 	}
-	m.acceptRules(request().(rulepage.ReadResult))
+	m.acceptRules(request().(rules.ReadResult))
 	if reads != 2 || m.rules.Search.Value() != "needle" || m.rules.Selected != selected || m.rules.Expanded != expanded {
 		t.Fatal("returning to Rules lost its query or current expansion")
 	}
@@ -80,13 +80,13 @@ func TestRulesRefreshWhenAppliedConfigurationOrProcessChanges(t *testing.T) {
 			m.page = "rules"
 			m.snapshot.Generation, m.snapshot.Applied = "generation-1", "work"
 			m.snapshot.Service.PID, m.snapshot.Service.StartTimestampMonotonic = 123, 1000
-			m.acceptRules(m.syncRules()().(rulepage.ReadResult))
+			m.acceptRules(m.syncRules()().(rules.ReadResult))
 			change.mutate(&m.snapshot)
 			request := m.syncRules()
 			if request == nil || m.syncRules() != nil {
 				t.Fatal("changed source did not start exactly one replacement read")
 			}
-			m.acceptRules(request().(rulepage.ReadResult))
+			m.acceptRules(request().(rules.ReadResult))
 			if reads != 2 || m.syncRules() != nil {
 				t.Fatalf("source transition did not settle after one read: reads=%d", reads)
 			}
@@ -104,7 +104,7 @@ func TestRulesMetadataChangesDoNotRefreshTheRunningRuleList(t *testing.T) {
 	m.snapshot.Generation, m.snapshot.Applied = "generation-1", "work"
 	m.snapshot.Service.PID, m.snapshot.Service.StartTimestampMonotonic = 123, 1000
 	m.snapshot.Service.StartedAt = time.Now().Add(-time.Minute)
-	m.acceptRules(m.syncRules()().(rulepage.ReadResult))
+	m.acceptRules(m.syncRules()().(rules.ReadResult))
 	// Downloading a newer subscription changes its draft metadata and pending
 	// flag, while the published generation and running process stay the same.
 	m.snapshot.ProfilePending = true
@@ -128,7 +128,7 @@ func TestRulesSourceChangeCancelsInflightReadAndRejectsItsResult(t *testing.T) {
 	m.page = "rules"
 	m.snapshot.Generation = "generation-1"
 	oldRequest := m.syncRules()
-	old := oldRequest().(rulepage.ReadResult)
+	old := oldRequest().(rules.ReadResult)
 	m.snapshot.Generation = "generation-2"
 	m.acceptRules(old)
 	if m.rules.Received || !m.rules.Pending {
@@ -142,7 +142,7 @@ func TestRulesSourceChangeCancelsInflightReadAndRejectsItsResult(t *testing.T) {
 	if m.rules.Received || !m.rules.Pending {
 		t.Fatal("a result from the previous applied configuration was published")
 	}
-	m.acceptRules(currentRequest().(rulepage.ReadResult))
+	m.acceptRules(currentRequest().(rules.ReadResult))
 	if !m.rules.Received || m.rules.Pending || len(m.rules.List(m.coreListIdle()).Rows) != len(sampleRules()) {
 		t.Fatal("the current configuration could not publish its rule observation")
 	}
@@ -158,7 +158,7 @@ func TestRulesManualReloadKeepsTheCurrentListWhileReading(t *testing.T) {
 			fresh := m.rules.Snapshot
 			b.rules = func(ctx context.Context) (app.RuleSnapshot, error) { return fresh, ctx.Err() }
 			m.rules.Search.SetValue("中文")
-			m.rules.Selected = rulepage.Identity(fresh.Rules[40])
+			m.rules.Selected = rules.Identity(fresh.Rules[40])
 			m.rules.Expanded, m.focus = m.rules.Selected, "rule.40"
 			m.revealRule()
 			m.layout()
@@ -186,7 +186,7 @@ func TestRulesProviderCompletionAfterPanelCloseRefreshesOnlyItsCurrentCore(t *te
 			}}
 			m := rulesModel(t, b)
 			m.rules.Stop()
-			m.acceptRules(m.syncRules()().(rulepage.ReadResult))
+			m.acceptRules(m.syncRules()().(rules.ReadResult))
 			// An update may have reached Mihomo before closing the panel canceled
 			// its client request. Its row completion is stale, but this core's
 			// effective rule observation must still be invalidated.
@@ -206,7 +206,7 @@ func TestRulesProviderCompletionAfterPanelCloseRefreshesOnlyItsCurrentCore(t *te
 			if request == nil || m.syncRules() != nil {
 				t.Fatal("provider completion after closing its panel did not start exactly one rule read")
 			}
-			m.acceptRules(request().(rulepage.ReadResult))
+			m.acceptRules(request().(rules.ReadResult))
 			if reads != 2 || m.syncRules() != nil {
 				t.Fatal("provider-triggered rule refresh did not settle after completion")
 			}
@@ -224,14 +224,14 @@ func TestRulesRuntimeAvailabilityTransitionsInvalidateOnce(t *testing.T) {
 	}}
 	m := runtimeModel(t, b)
 	m.page = "rules"
-	m.acceptRules(m.syncRules()().(rulepage.ReadResult))
+	m.acceptRules(m.syncRules()().(rules.ReadResult))
 	m.snapshot.ServiceError = "fixture owner inspection failed"
 	observed = app.RuleSnapshot{State: "unavailable", Error: "fixture owner inspection failed"}
 	request := m.syncRules()
 	if request == nil || m.rules.Received || len(m.rules.List(m.coreListIdle()).Rows) != 0 {
 		t.Fatal("lost process observation kept a ready rule list")
 	}
-	m.acceptRules(request().(rulepage.ReadResult))
+	m.acceptRules(request().(rules.ReadResult))
 	m.snapshot.ServiceError = "fixture owner inspection still failing with another message"
 	m.snapshot.APIError = "an independent proxy query failed"
 	if m.syncRules() != nil || reads != 2 || m.rules.Snapshot.State != "unavailable" {
@@ -243,7 +243,7 @@ func TestRulesRuntimeAvailabilityTransitionsInvalidateOnce(t *testing.T) {
 	if request == nil {
 		t.Fatal("restored process observation did not recover its rules")
 	}
-	m.acceptRules(request().(rulepage.ReadResult))
+	m.acceptRules(request().(rules.ReadResult))
 	m.snapshot.APIError = "another independent proxy query failure"
 	if reads != 3 || m.syncRules() != nil || len(m.rules.List(m.coreListIdle()).Rows) != len(sampleRules()) {
 		t.Fatal("recovered rules failed to settle independently of proxy API observations")

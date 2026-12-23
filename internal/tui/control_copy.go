@@ -5,13 +5,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 )
 
 const copyNotificationKey = "clipboard.copy"
 
 func (n *notificationState) copyNotificationIndex() int {
-	return slices.IndexFunc(n.items, func(item Notification) bool { return item.Key == copyNotificationKey })
+	return slices.IndexFunc(n.Items, func(item notice.Item) bool { return item.Key == copyNotificationKey })
 }
 
 func (m *Model) notifyCopyRequest(write tea.Cmd, template bool) tea.Cmd {
@@ -21,9 +21,9 @@ func (m *Model) notifyCopyRequest(write tea.Cmd, template bool) tea.Cmd {
 	}
 	n := &m.notification
 	n.nextOperation++
-	n.publish(Notification{
+	n.Publish(notice.Item{
 		Operation: n.nextOperation, Key: copyNotificationKey, Page: m.page,
-		Kind: "done", Message: message, remaining: notificationSuccessDuration,
+		Kind: "done", Message: message, Remaining: notice.SuccessDuration,
 	}, n.copyNotificationIndex())
 	return write
 }
@@ -35,60 +35,18 @@ type controlCopyMsg struct {
 	write      tea.Cmd
 }
 
-func (p *portsState) copyCredentialField(action string) string {
-	if p.kind == "control" && action == "ports.copyControlSecret" {
-		return "ports.secret"
-	}
-	if p.kind == "auth" {
-		if control, i := p.access.auth.target(action); control == "copy" {
-			return authRowID("password", i)
-		}
-	}
-	return ""
-}
-
-func (p *portsState) canCopyAccessValue(action string) bool {
-	if !p.open || p.step != "edit" {
-		return false
-	}
-	if field := p.copyCredentialField(action); field != "" {
-		return p.credentialCopyValue(field) != ""
-	}
-	if p.kind != "control" || p.access.inputs == nil || !p.current.ExternalControlEnabled() || !p.access.controlEnabled {
-		return false
-	}
-	switch action {
-	case "ports.copyHTTPControl":
-		return p.field("ports.address").Value() == settingspage.ControllerAddress(p.current) && p.current.ControllerPort != 0
-	case "ports.copyHTTPSControl":
-		return p.access.sections["ports.tlsSection"] && p.current.HTTPSAddress != "" && p.field("ports.https").Value() == p.current.HTTPSAddress
-	default:
-		return false
-	}
-}
-
-func (p *portsState) credentialCopyValue(field string) string {
-	if input := p.field(field); input != nil {
-		return input.Value()
-	}
-	if field == "ports.secret" {
-		return p.access.savedSecret
-	}
-	return ""
-}
-
 func (m *Model) requestAccessCopy(action string) tea.Cmd {
-	p := &m.ports
-	if !p.canCopyAccessValue(action) || m.busy {
+	p := &m.network
+	if !p.CanCopyAccessValue(action) || m.busy {
 		return nil
 	}
-	p.focus, p.reveal, p.err = action, true, ""
-	if field := p.copyCredentialField(action); field != "" {
-		return m.notifyCopyRequest(tea.SetClipboard(p.credentialCopyValue(field)), false)
+	p.Focus, p.Reveal, p.Problem = action, true, ""
+	if field := p.CopyCredentialField(action); field != "" {
+		return m.notifyCopyRequest(tea.SetClipboard(p.CredentialCopyValue(field)), false)
 	}
 	ctx := m.newJob("ports-copy")
 	reply := controlCopyMsg{id: m.id, action: action, generation: m.snapshot.Generation}
-	backend, saved := m.backend, p.current
+	backend, saved := m.backend, p.Current
 	return func() tea.Msg {
 		value, err := backend.GetControllerAddress(ctx, saved, action == "ports.copyHTTPSControl")
 		if err == nil && value != "" && ctx.Err() == nil {
@@ -104,16 +62,16 @@ func (m *Model) acceptControlCopy(msg controlCopyMsg) tea.Cmd {
 	}
 	cancelled := m.opCtx.Err() != nil
 	m.abortLookup()
-	p := &m.ports
-	p.cancelling = false
+	p := &m.network
+	p.Cancelling = false
 	if m.quitting {
 		return tea.Quit
 	}
-	if cancelled || !p.canCopyAccessValue(msg.action) {
+	if cancelled || !p.CanCopyAccessValue(msg.action) {
 		return nil
 	}
 	if msg.write == nil || !m.snapshot.Installed || msg.generation != m.snapshot.Generation {
-		p.err = m.tr("access.controlCopyFailed")
+		p.Problem = m.tr("access.controlCopyFailed")
 		return nil
 	}
 	return m.notifyCopyRequest(msg.write, false)

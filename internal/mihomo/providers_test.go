@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"path"
 	"regexp"
 	"strings"
@@ -10,12 +12,8 @@ import (
 func normalizedProviders(t *testing.T, raw string) map[string]any {
 	t.Helper()
 	cfg, err := decodeConfig([]byte(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := normalizeProviderPaths(cfg); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, normalizeProviderPaths(cfg))
 	return cfg
 }
 

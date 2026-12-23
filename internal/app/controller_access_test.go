@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -18,9 +20,7 @@ func controllerCertificate(t *testing.T) (string, string) {
 	t.Cleanup(server.Close)
 	cert := server.TLS.Certificates[0]
 	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
 	write(t, certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}))
@@ -32,9 +32,7 @@ func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	current, err := a.GetRuntimeSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for _, https := range []bool{false, true} {
 		if value, err := a.GetControllerAddress(ctx, current, https); err == nil || value != "" {
 			t.Fatal("disabled controller returned a client address")
@@ -48,20 +46,12 @@ func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 	next.CertificatePath, next.PrivateKeyPath = controllerCertificate(t)
 	next.NewSecret = strings.Repeat("0123456789abcdef", 3)
 	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
 	saved, err := a.GetRuntimeSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	for https, want := range map[bool]string{false: "http://127.0.0.1:" + strconv.Itoa(next.ControllerPort), true: "https://" + next.HTTPSAddress} {
 		address, err := a.GetControllerAddress(ctx, saved, https)
 		if err != nil || address != want {
@@ -82,12 +72,8 @@ func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 		}
 	}
 	plan, err = a.PrepareRuntimeSettingsEdit(ctx, saved, draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
 	if secret, err := a.GetControllerSecret(ctx, saved, generation); err == nil || secret != "" {
 		t.Fatal("the old editor received a key rotated without changing any listener")
 	}
@@ -97,13 +83,9 @@ func TestCopyControllerSecretRejectsReinstalledInstance(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	first, err := a.GetRuntimeSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	installed, generation, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	raw, err := base64.RawURLEncoding.DecodeString(installed.Secret)
 	if err != nil || len(installed.Secret) != 32 || len(raw) != 24 {
 		t.Fatal("expected the installed controller secret to encode 24 bytes as 32 unpadded Base64URL characters")
@@ -113,12 +95,8 @@ func TestCopyControllerSecretRejectsReinstalledInstance(t *testing.T) {
 	if secret, err := a.GetControllerSecret(ctx, unbound, generation); err == nil || secret != "" {
 		t.Fatal("settings without a saved installation identity exposed a credential")
 	}
-	if err := a.RemoveCore(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := installTestCore(ctx, a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.RemoveCore(ctx))
+	testutil.NoError(t, installTestCore(ctx, a, ""))
 	if secret, err := a.GetControllerSecret(ctx, first, generation); err == nil || secret != "" {
 		t.Fatal("a stale editor received the new installation's secret")
 	}

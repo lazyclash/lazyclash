@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 func TestUpdateGeoUsesAuthenticatedLocalControllerAndRedactsErrors(t *testing.T) {
@@ -42,7 +42,7 @@ func TestUpdateGeoUsesAuthenticatedLocalControllerAndRedactsErrors(t *testing.T)
 					Header: http.Header{"Location": []string{sensitive}}, Request: r}, nil
 			})
 			err := client.UpdateGeo(t.Context())
-			var detail *diagnostic.Error
+			var detail *diag.Error
 			if tc.code == "" && err != nil || tc.code != "" && (!errors.As(err, &detail) || detail.Code != tc.code || strings.Contains(err.Error(), sensitive)) {
 				t.Fatalf("unexpected update result: %v", err)
 			}
@@ -84,7 +84,7 @@ func TestUpdateGeoDistinguishesPreflightCancellationFromAbandonedWait(t *testing
 				t.Fatalf("%s: unexpected result %v", mode, err)
 			}
 			if mode == "preflight" {
-				if calls != 0 || !diagnostic.CancellationOnly(err) {
+				if calls != 0 || !diag.CancellationOnly(err) {
 					t.Fatal("canceled caller dispatched a request or reported a background update")
 				}
 			} else if calls != 1 || !strings.Contains(err.Error(), "may continue updating") {

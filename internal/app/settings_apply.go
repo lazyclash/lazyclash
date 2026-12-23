@@ -2,14 +2,13 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -30,25 +29,25 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 	var result RuntimeSettingsResult
 	err := a.locked(ctx, func() error {
 		if plan.Current.NewSecret != "" || plan.Proposed.NewSecret != "" || plan.seal == "" || plan.seal != runtimeSettingsSeal(plan) {
-			return diagnostic.New("diagnostic.settings.planChanged", "port settings plan changed; review the settings again")
+			return diag.New("diagnostic.settings.planChanged", "port settings plan changed; review the settings again")
 		}
 		proposed := plan.Proposed
 		proposed.NewSecret = plan.replacementSecret()
-		fresh, m, old, checked, err := a.prepareRuntimeSettingsLocked(ctx, &plan.Current, proposed, plan.proxyAuth)
+		fresh, checked, err := a.prepareRuntimeSettingsLocked(ctx, &plan.Current, proposed, plan.proxyAuth)
 		if err != nil {
 			return err
 		}
 		defer checked.geo.Close()
 		if fresh.guard != plan.guard || fresh.RestartRequired && !plan.RestartRequired {
-			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
+			return diag.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
 		if original != next {
-			prefs, _, err := preferences.Read(a.SettingsDir)
+			saved, _, err := prefs.Read(a.SettingsDir)
 			if err != nil {
 				return err
 			}
-			if original.DefaultEnabled != next.DefaultEnabled && prefs.TerminalDefault != original.DefaultEnabled {
-				return diagnostic.New("network.terminalConfig.defaultChanged", "The new-terminal preference changed while editing. Reopen these settings.")
+			if original.DefaultEnabled != next.DefaultEnabled && saved.TerminalDefault != original.DefaultEnabled {
+				return diag.New("network.terminalConfig.defaultChanged", "The new-terminal preference changed while editing. Reopen these settings.")
 			}
 			if !original.DefaultEnabled && next.DefaultEnabled {
 				if err := prepareTerminalIntegration(ctx); err != nil {
@@ -56,14 +55,14 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 				}
 			}
 		}
-		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, checked, original, next, &result)
+		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, checked, original, next, &result)
 	})
 	return result, err
 }
 
-func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, checked *checkedRuntimeSettings, originalPrefs, nextPrefs TerminalPreferences, result *RuntimeSettingsResult) error {
+func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, checked *checkedRuntimeSettings, originalPrefs, nextPrefs TerminalPreferences, result *RuntimeSettingsResult) error {
 	active := fresh.Proposed.activeListeners()
-	controllerAddress := active.controller()
+	controllerAddress := active.HTTPControllerAddress()
 	var enabled *bool
 	if originalPrefs != nextPrefs {
 		enabled = &nextPrefs.DefaultEnabled
@@ -75,12 +74,12 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controllerAddress, Changed: originalPrefs != nextPrefs}
 		return nil
 	}
-	oldManifest := m
-	oldManifest.accessRules = fresh.Current.AccessRules
+	m := checked.before
+	m.accessRules, m.proxyUsers = fresh.Proposed.AccessRules, checked.users
 	m.Controller, m.Port, m.Listeners = controllerAddress, active.MixedPort, active.ListenerOptions
 	m.PausedController = nil
 	if fresh.Proposed.ExternalControlPaused {
-		m.PausedController = &savedController{Address: fresh.Proposed.controller(), ControllerOptions: fresh.Proposed.ControllerOptions}
+		m.PausedController = &savedController{Address: fresh.Proposed.HTTPControllerAddress(), ControllerOptions: fresh.Proposed.ControllerOptions}
 	}
 	if fresh.SecretChanged {
 		m.Secret = fresh.replacementSecret()
@@ -89,7 +88,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	}
 	change := planGeoTransition(m.GeoSources, checked.geo)
 	m.GeoSources = checked.geo.Sources
-	tx, err := a.stageApply(old, m, checked.config, checked.geo)
+	tx, err := a.stageApply(checked.target, m, checked.config, checked.geo)
 	if err != nil {
 		return err
 	}
@@ -100,12 +99,10 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err != nil {
 		return err
 	}
-	identity, _ := json.Marshal([]any{a.Home, a.Name, old, tx.OldGuard, m.BinarySHA, status.Active, status.State, profileProcess(status)})
-	if digest(identity) != fresh.guard {
-		return diagnostic.New("diagnostic.settings.checkChanged", "service changed while checking the settings; review them again")
+	if a.settingsIdentity(tx.Old, tx.OldGuard, m.BinarySHA, status) != fresh.guard {
+		return diag.New("diagnostic.settings.checkChanged", "service changed while checking the settings; review them again")
 	}
-	bin, activeConfig, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, activeConfig, data); err != nil {
+	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
 	// A saved address edited while paused changes only the manifest.
@@ -127,10 +124,10 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 			if !hot {
 				return errors.Join(cause, recoveryErr)
 			}
-			return diagnostic.New("diagnostic.profile.reloadRecovery", "reload failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
+			return diag.New("diagnostic.profile.reloadRecovery", "reload failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
 		}
 		if hot {
-			return diagnostic.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
+			return diag.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
 		}
 		return cause
 	}
@@ -146,7 +143,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if fresh.RestartRequired {
 		stopped, err := a.Service.Inspect(ctx)
 		if err != nil || stopped.Active {
-			return rollback(errors.Join(diagnostic.New("diagnostic.settings.stopRequired", "managed service did not stop before changing ports"), err))
+			return rollback(errors.Join(diag.New("diagnostic.settings.stopRequired", "managed service did not stop before changing ports"), err))
 		}
 		// Once our old sockets are gone, repeat the preflight without exemptions.
 		if err := a.checkListenerFiles(ctx, fresh.Proposed); err != nil {
@@ -157,7 +154,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		}
 	}
 	if tx.ListenerPatch {
-		if err := a.patchSettingsReady(ctx, oldManifest, m, status, &tx.pending, &tx.raw); err != nil {
+		if err := a.patchSettingsReady(ctx, checked.before, m, status, &tx.pending, &tx.raw); err != nil {
 			return rollback(err)
 		}
 	}
@@ -169,14 +166,14 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		if err := a.applyProfileReady(ctx, m, status, &tx.pending, &tx.raw, controller.Client.Reload); err != nil {
 			return rollback(err)
 		}
-		if err := a.confirmSettings(ctx, oldManifest, m, status); err != nil {
+		if err := a.confirmSettings(ctx, checked.before, m, status); err != nil {
 			return rollback(err)
 		}
 	case fresh.RestartRequired:
 		if err := a.restartReady(ctx, m); err != nil {
 			return rollback(err)
 		}
-		if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(oldManifest, m)); err != nil {
+		if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(checked.before, m)); err != nil {
 			return rollback(err)
 		}
 	default:
@@ -214,7 +211,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		return errors.Join(desktopErr, err)
 	}
 	if publishErr := publishTerminalEndpoint(context.WithoutCancel(ctx), endpoint); publishErr != nil {
-		return errors.Join(desktopErr, diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))
+		return errors.Join(desktopErr, diag.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))
 	}
 	return desktopErr
 }

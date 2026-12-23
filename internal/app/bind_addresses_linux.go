@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 )
 
 // BindAddressOptions suggests addresses only when the managed main process is
@@ -22,7 +22,7 @@ func (a *App) BindAddressOptions(ctx context.Context) []BindAddressOption {
 		return nil
 	}
 	bin, _, _ := a.paths()
-	if !procfs.RunsExecutable(status.PID, bin) || !procfs.SharesNetworkNamespace(status.PID) {
+	if !process.RunsExecutable(status.PID, bin) || !process.SharesNetworkNamespace(status.PID) {
 		return nil
 	}
 	interfaces, err := net.Interfaces()

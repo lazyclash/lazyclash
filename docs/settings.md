@@ -18,7 +18,9 @@
 普通用户的偏好保存在 `$XDG_CONFIG_HOME/lazyclash/settings.json`。未设置 XDG 路径或路径为相对路径时，使用 `~/.config/lazyclash/settings.json`。Linux 系统实例使用自己的 `/var/lib/lazyclash/<服务名>/settings.json`，不读取调用 sudo 的用户配置。
 
 - 语言、启动页面、主题和[图标样式](#图标样式)用下拉菜单选择。点击「外部编辑器」可指定命令。「快捷键提示」控制屏幕底部的提示栏。浏览页面时按 `Ctrl+T` 也可切换，开关状态会同步保存。
-- **资源下载方式**用于 Mihomo 安装与更新、补齐默认 GEO 数据和检查 lazyClash 客户端更新。行末显示当前方式，默认为「直连」。点击或按 Enter 打开与安装向导共用的弹窗。用 ← / → 切换「直连」「GitHub 加速」「指定代理」，配置了环境代理或沿用此偏好时还可选「环境代理」。首次选择「GitHub 加速」会预填 `https://gh-proxy.org/`，可直接使用或编辑，之后沿用已保存的地址。「指定代理」直接显示完整 URL，包括输入或粘贴的用户名和密码。含账号密码的地址仅供本次测试连接。「取消」丢弃草稿，「保存」将选择应用到当前实例。「测试连接」只探测 Mihomo 版本信息和安装包。
+- **资源下载方式**用于 Mihomo 安装与更新、补齐默认 GEO 数据和检查 lazyClash 客户端更新。行末显示当前方式，默认为「直连」。点击或按 Enter 打开与安装向导共用的弹窗。用 ← / → 切换「直连」「GitHub 加速」「指定代理」，配置了环境代理或沿用此偏好时还可选「环境代理」。手动选择「GitHub 加速」时，客户端会沿用已保存的地址。没有可用地址时，输入框留空，请填写可信的镜像地址。命令行可用 `--download-method accelerated --acceleration-prefix <URL>` 指定。「指定代理」直接显示完整 URL，包括输入或粘贴的用户名和密码。含账号密码的地址仅供本次测试连接。「取消」丢弃草稿，「保存」将选择应用到当前实例。「测试连接」只探测 Mihomo 版本信息和安装包。
+  - 在首次安装向导或「资源下载方式」中选择「GitHub 加速」后，点击「查看候选镜像地址」，或用 Tab 选中后按 Enter，即可在浏览器中打开对应语言的镜像列表。使用 SSH、以 root 身份运行、Linux 没有图形桌面或浏览器打开失败时，LazyClash 会在当前界面弹出完整的文档网址。选择「复制链接」后，可在本地浏览器中打开。按 Esc 或选择「返回」即可继续编辑原加速地址。弹窗和加速地址下方的复制按钮都通过 OSC 52 请求终端复制文档链接。
+  - 通过在线脚本加速安装 lazyClash 后，当前实例首次安装 Mihomo 时会用最后选定的镜像查询版本、下载内核和补齐默认 GEO 数据。已有的下载设置优先。可在向导中换源，或用 `lazyclash core install --download-method direct` 单次直连。取消或失败后重试仍可沿用镜像，安装成功或手动保存下载方式后清除这次选择。用户实例与系统实例各自独立。
 - **高级设置**包含「订阅下载」和「代理延迟测试」。点击后打开统一弹窗，四个字段按分组排列，名称在左侧，输入框在右侧。
 - **订阅下载**包含默认 User-Agent 和下载超时。远程订阅优先使用自己指定的 User-Agent，其次使用此处的默认值，均未填写时使用内置请求头。默认值上限为 512 字节。新建或编辑远程订阅时，留空的 User-Agent 输入框会用灰色显示当前默认值。下载超时默认为 45 秒，可设为 1–300 秒。本地订阅文件不使用这些设置。
 - **代理延迟测试**包含测试地址和每个节点的测试超时，适用于节点和代理组的手动测试。默认地址为 `https://www.gstatic.com/generate_204`，超时默认为 5 秒，可设为 1–60 秒。地址必须是完整的 HTTP(S) URL，不能包含账号密码或片段。内核自动健康检查的配置保持原样。同一节点的手动与自动检查使用相同 URL 时，内核会将结果记入同一份历史。
@@ -44,11 +46,30 @@
 | 基础（默认） | 使用 Unicode 符号，侧栏只显示菜单名称。 |
 | Nerd Fonts | 先预览导航和操作图标。确认图标清晰、对齐后，用 Tab 选择「使用此样式」并按 Enter，或直接点击。默认焦点在「取消」，按 Esc 不保存。启用后，侧栏菜单名和概览卡片标题前会显示图标。空间不足时优先保留文字和操作按钮。 |
 
-Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（MDI）](https://github.com/ryanoasis/nerd-fonts/wiki/Glyph-Sets-and-Code-Points#material-design-icons)。部分终端自带 Nerd Fonts，预览正常即可启用。若出现方框、缺字或重叠，请在**显示界面的本地终端**选用 [JetBrainsMono Nerd Font Mono](https://www.nerdfonts.com/font-downloads) 等 Nerd Fonts v3 等宽字体。支持字体回退的终端也可保留原有正文字体，使用 Symbols Nerd Font Mono 补齐图标。通过 SSH 使用时只需配置本地终端。
-
-图标的实际大小由本地终端和字体决定。Nerd Fonts 模式在前置图标后留两格，给较宽的图标留出空间。若觉得图标偏小，可在终端试用没有 `Mono` 后缀的 `JetBrainsMono Nerd Font`，再回到设置页预览。部分终端仍会把图标缩到一格宽。
+Nerd Fonts 模式使用 Nerd Fonts v3 的 [Material Design Icons（MDI）](https://github.com/ryanoasis/nerd-fonts/wiki/Glyph-Sets-and-Code-Points#material-design-icons)。**预览正常就直接启用**，无需安装或更换字体。通过 SSH 使用时，只需在显示界面的本地电脑上配置终端字体，远端无需安装。
 
 图标样式保存在当前实例中，切换终端后仍沿用该选择。不同终端连接同一个实例时，可用 `LAZYCLASH_ICONS=basic lazyclash` 或 `LAZYCLASH_ICONS=nerd lazyclash` 临时指定本次启动的样式。在设置页主动选择并保存会更新实例偏好。[开关外形](tui-switch.md)独立判断。
+
+#### 图标缺失或显示为方框
+
+建议保留当前主字体，用 **Symbols Nerd Font Mono** 补齐图标。它只提供符号，适合作为补充字体。终端设置中常称它为「回退字体」（fallback font），主字体缺少某个字符时，终端才会尝试用它显示该字符。
+
+1. 如果终端尚未内置这些图标，下载 [Nerd Fonts 纯符号字体包（ZIP）](https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.zip)，解压并安装 `SymbolsNerdFontMono-Regular.ttf`。
+2. 重新打开本地终端并预览。安装后不一定会自动生效。如果仍缺图标，按下表将 `Symbols Nerd Font Mono` 加到主字体之后，或单独指定图标所用的字体。
+3. 如果终端无法设置补充字体，或你希望只选一款字体，可将主字体换成 [JetBrainsMono Nerd Font Mono](https://www.nerdfonts.com/font-downloads) 或其他包含 MDI 的完整 Nerd Font Mono v3。
+
+| 本地终端 | 配置方法 |
+| --- | --- |
+| [Ghostty](https://ghostty.org/docs/config)、[kitty](https://sw.kovidgoyal.net/kitty/faq/#kitty-is-not-able-to-use-my-favorite-font)、[WezTerm](https://wezterm.org/config/fonts.html#fallback) | 已内置 Nerd Fonts 图标，默认配置下通常可以直接使用。 |
+| [VS Code 集成终端](https://code.visualstudio.com/docs/terminal/appearance) | 在 `terminal.integrated.fontFamily` 中把补充字体放在主字体之后，例如 `'Fira Code', 'Symbols Nerd Font Mono', monospace`。将 `Fira Code` 换成你原来的主字体。 |
+| [Windows Terminal 1.21 及以上](https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-21-release/) | 在当前配置文件的「外观 → 字体」中用逗号分隔字体名，例如 `Cascadia Mono, Symbols Nerd Font Mono`。 |
+| [iTerm2](https://iterm2.com/documentation-preferences-profiles-text.html) | 在 Profiles → Text 启用独立的非 ASCII 字体后，打开 Special Exceptions，将 MDI 范围 `U+F0001` 至 `U+F1AF0` 指定给 `Symbols Nerd Font Mono`，保留原来的中文字体。 |
+
+#### 图标重叠或偏小
+
+主字体已有图标时，添加补充字体通常不会替换它。若图标重叠或被裁切，试用将图标限制在单格内的 **Nerd Font Mono**（NFM）。若图标偏小，可试用名称末尾不带 `Mono` 的 **Nerd Font**（NF）。例如，同一字体的两个版本可能显示为 `JetBrainsMono NFM` 和 `JetBrainsMono NF`。[Nerd Fonts 版本说明](https://github.com/ryanoasis/nerd-fonts/wiki/FAQ-and-Troubleshooting#which-font)
+
+lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决定。切换后请回到图标预览检查间距。
 
 ## 代理设置
 
@@ -91,7 +112,9 @@ Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（M
 
 按 `S` 切换昼夜，按 `Z` 或点击小猫摸摸它。按 `Q` 或 `Esc` 返回原来的页面和焦点，临时昼夜变化不会保存。
 
-打开「关于」不会自动检查或安装更新。点击「检查更新」或按 `U` 才查询 [GitHub 最新稳定版](https://github.com/nelvko/lazyclash/releases/latest)。有新版时先显示版本变化和简短发行说明，默认聚焦「关闭」。开发版和预发布版无法比较。「内核版本」和 `lazyclash core upgrade` 单独管理 [Mihomo 内核](core-updates.md)。
+**从 v0.1.0 升级** · 仓库迁移后，旧版会拒绝版本接口的重定向。脚本安装的用户请用原账号重新运行安装脚本，系统安装请联系管理员。npm 和 Homebrew 用户请使用下表中的命令。v0.2.0 起，客户端直接查询新仓库。
+
+打开「关于」不会自动检查或安装更新。点击「检查更新」或按 `U` 才查询 [GitHub 最新稳定版](https://github.com/lazyclash/lazyclash/releases/latest)。有新版时先显示版本变化和简短发行说明，默认聚焦「关闭」。开发版和预发布版无法比较。「内核版本」和 `lazyclash core upgrade` 单独管理 [Mihomo 内核](core-updates.md)。
 
 | 当前客户端来源 | 手动升级 |
 | --- | --- |
@@ -111,25 +134,25 @@ Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（M
 
 ### 准备发布
 
-普通分支推送不发布客户端。维护者按以下顺序准备发行。
+普通分支推送不发布客户端。打标签前，在根目录的 [CHANGELOG.md](../CHANGELOG.md) 顶部添加中英文说明。每版使用独立的二级标题，如 `## v0.2.0` 或 `## v0.2.0 - YYYY-MM-DD`。版内小节使用三级或更低的标题。发布和预演工作流按完整标签提取正文，遇到下一个二级标题即停止。标题由 GoReleaser 生成。缺少该版本时可在草稿中手动补写，重复或空白的版本条目会报错。客户端最多显示前 8 个非空行、560 个字符，请把主要变化和升级提醒放在开头。
 
 1. 在干净的候选提交运行 `make check`、[快照包和 Linux 验收](verification.md#客户端发行包)。明确批准发布该提交后，才创建并推送 `vMAJOR.MINOR.PATCH` 标签。预发布标签可加 `-alpha.1`、`-beta.1` 或 `-rc.1` 等后缀。
 2. [发行工作流](../.github/workflows/release.yml) 复用 CI，通过后由 GoReleaser 创建 GitHub Release 草稿。下载草稿中的两份 Linux 归档、同版本的 SHA256SUMS、`version.txt` 和两份 `lazyclash_linux_<arch>.sha256`，核验归档和包内可执行文件。后两份摘要供用户首次开启 TUN 时核验辅助程序。客户端和 `version.txt` 均须与完整标签一致，包含开头的 `v`。
-3. 工作流读取标签对应的 `docs/releases/<标签>.md`，跳过首行一级标题，将正文自动填入草稿。首版使用[中英文发行说明](releases/v0.1.0.md)，标题由 GoReleaser 生成，显示为 `v0.1.0 — Initial Release`。若未提供对应文件，在审核草稿时手动填写。客户端只展示开头几行，把最重要的用户可见变更放在最前面。核对附件与说明并获得发布确认后，手动发布，关闭 Pre-release 并标记为 Latest。补发老版本时保留原 Latest，预发布版本不能成为 Latest。
+3. 核对附件与说明并获得发布确认后，手动发布，关闭 Pre-release 并标记为 Latest。补发老版本时保留原 Latest，预发布版本不能成为 Latest。
 4. 从未登录会话复查公开页面、附件和在线安装流程。验证 Latest 安装、客户端更新检查和首次 TUN 授权。核对[官网](https://lazyclash.pages.dev/guide/start/)中英文首页与快速开始指南中的安装命令和发行包链接。
 
 ### 分发到 Homebrew 和 npm
 
-[分发工作流](../.github/workflows/distribute.yml)只在正式发布且版本为 Latest 时写入分发渠道。草稿、预发布版和旧版不会覆盖当前版本。手动从 master 运行仅预演，检查当前 Latest、Tap 和 npm 本地包，不推送或发布。若发布时未设为 Latest，之后单独修改 Latest 不会再触发发布事件。
+[分发工作流](../.github/workflows/distribute.yml)只在正式发布且版本为 Latest 时写入分发渠道。草稿、预发布版和旧版不会覆盖当前版本。手动从 master 运行仅预演，不推送或发布。Latest 仍为 v0.1.0 时，工作流从 master 构建 v0.2.0 候选包，对照现有 Tap 校验 Cask，并在两种架构上从临时 npm 仓库安装。旧版由迁移前的仓库签发，不使用旧版附件进行分发。后续预演使用已验签的当前 Latest。若发布时未设为 Latest，之后单独修改 Latest 不会再触发发布事件。
 
-- Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两个 Linux 归档、Cask 下载地址和 SHA256。除从 v0.1.0 升级时加入固定的安装检查外，只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
-- npm 保留 `npm install -g lazyclash`。从下一稳定版起，主包用 `optionalDependencies` 精确锁定同版本的 `@nelvko/lazyclash-linux-x64` 和 `@nelvko/lazyclash-linux-arm64`。npm 只安装当前架构的二进制。禁用可选依赖时用 `npm install -g lazyclash --include=optional` 重装。v0.1.0 已发布，仍包含两种架构。
+- Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两个 Linux 归档、Cask 下载地址和 SHA256。从 v0.1.0 升级时允许把主页及两个归档地址迁到 `lazyclash/lazyclash`，并加入固定的安装检查。之后只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
+- npm 保留 `npm install -g lazyclash`。从 v0.2.0 起，主包用 `optionalDependencies` 精确锁定同版本的 `@nelvko/lazyclash-linux-x64` 和 `@nelvko/lazyclash-linux-arm64`。npm 只安装当前架构的二进制。禁用可选依赖时用 `npm install -g lazyclash --include=optional` 重装。v0.1.0 已发布，仍包含两种架构。
 
 安装脚本、Homebrew 的 `preflight` 和 npm 全局安装的 `preinstall` 会检查 PATH 和常用安装目录。若发现已有命令，默认阻止新增副本。npm 禁用安装脚本时，仅在通过 npm 入口启动交互界面时提示。确需在不同路径并存时，可为安装进程设置 `LAZYCLASH_ALLOW_MULTIPLE=1`（管道安装时传给 `sh`）。脚本始终拒绝覆盖符号链接。
 
 首次发布分包时，用 `python3 scripts/pack-npm.py <标签> <已验签附件目录> <输出目录>` 生成三个包，输出目录需已存在。核对账号和作用域，先在两种 Linux 环境完成本地安装验收。正式发布时运行 `scripts/publish-npm.sh <标签> <输出目录>`，先发布两个公开架构包，逐一核验 npm 的 SHA-512，再发布主包。重试时只接受与本地包完整性一致的已发布版本。不能覆盖同名同版本的包。
 
-三个包都要在 npm 配置 GitHub Trusted Publisher，仓库为 `nelvko/lazyclash`，工作流为 `distribute.yml`，允许 `npm publish`。全部配置完成后再设置 Actions 变量 `NPM_TRUSTED_PUBLISHING=true`，后续正式版在本地包双架构测试通过后用 OIDC 发布。
+首次分包若还没有架构包或未配置发布权限，请保留手动发布流程。三个包都要在 npm 配置 [GitHub Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，仓库为 `lazyclash/lazyclash`，工作流为 `distribute.yml`，允许 `npm publish`。全部配置完成后再设置 Actions 变量 `NPM_TRUSTED_PUBLISHING=true`，后续正式版在本地包双架构测试通过后用 OIDC 发布。
 
 [渠道验收](../.github/workflows/verify-channel.yml)可从 master 独立复跑。指定 Latest 的完整标签，选择 `homebrew` 或 `npm` 验证公开安装。`npm-local` 用回环地址上的临时仓库验收未发布的包，检查实际下载了主包和唯一匹配的架构包。公开安装仍需分别验证 `homebrew` 和 `npm`。测试在原生 Linux amd64 和 arm64 上重复安装，核对二进制摘要、版本、更新来源、TUI 启动和卸载后数据保留。
 
@@ -143,7 +166,7 @@ Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（M
 
 「代理端口」按混合、HTTP、SOCKS 的顺序显示首个启用的端口号，例如 `7897 ❯`。只有透明代理端口启用时，显示协议名和端口号，优先显示 Redirect，其次是 TProxy。所有端口停用时显示「已停用」。点击整行可设置混合、HTTP(S) 和 SOCKS 端口，可用范围为 1–65535。留空或填 0 即停用该监听。Linux（含 Android）内核另有 Redirect 和 TProxy 端口，macOS 内核另有 Redirect 端口。平台取自已校验的内核可执行文件。无法识别时展示全部端口，并在说明中列出平台限制。关闭「允许局域网」时，常规代理通过 `127.0.0.1` 接收连接。设置页的「允许局域网」一行显示文字、齿轮和开关，齿轮打开完整配置，开关进入带预选状态的配置窗口。绑定地址在配置窗口内编辑。默认的 `*` 表示所有接口。控制 API 使用自己的监听地址。[Mihomo 代理端口](https://wiki.metacubex.one/config/inbound/port/)
 
-点击「允许局域网」进入同一个弹窗编辑开关和绑定地址。关闭时，绑定地址只读，保留已保存的值。在弹窗中打开开关后可以输入 IPv4 或 IPv6，保存时一起应用。在弹窗内临时关闭再打开开关，可继续编辑刚才输入的地址。确认运行中的 Mihomo 与 TUI 共享网卡时，下拉框会列出地址及网卡名。长地址在窄屏自动换行，点击任意一行都能填入该地址。用方向键或列表内的滚轮浏览，到两端即停。Home、End 跳到首尾，Enter 填入地址。Esc 或点击列表外部只收起列表，Tab 和 Shift+Tab 收起后继续移动焦点。直接输入或粘贴会回到手动编辑。列表外的滚轮只滚动弹窗正文。内核已停止或无法确认网卡归属时，可手输或选择「所有接口（*）」。
+点击「允许局域网」旁的齿轮，打开弹窗编辑开关和绑定地址。点击右侧开关会在弹窗中预选新状态，保存后生效。关闭时，绑定地址只读，保留已保存的值。在弹窗中打开开关后可以输入 IPv4 或 IPv6，保存时一起应用。在弹窗内临时关闭再打开开关，可继续编辑刚才输入的地址。确认运行中的 Mihomo 与 TUI 共享网卡时，下拉框会列出地址及网卡名。长地址在窄屏自动换行，点击任意一行都能填入该地址。用方向键或列表内的滚轮浏览，到两端即停。Home、End 跳到首尾，Enter 填入地址。Esc 或点击列表外部只收起列表，Tab 和 Shift+Tab 收起后继续移动焦点。直接输入或粘贴会回到手动编辑。列表外的滚轮只滚动弹窗正文。内核已停止或无法确认网卡归属时，可手输或选择「所有接口（*）」。
 
 「来源 IP 限制」集中编辑允许网段和禁止网段。入口显示「默认」或网段数量，例如「允许 2 段 · 禁止 1 段」。允许列表为空，或禁止网段覆盖了全部允许网段时，入口显示「拒绝全部来源」，包括本机在内的客户端都会被拒绝。规则按客户端来源 IP 匹配，每行可填一个 IPv4、IPv6 或 CIDR，禁止优先。「恢复默认」填入两个地址族的全网段并清空禁止列表，点击「保存」后生效。允许网段、禁止网段和免验证网段分别保存。新实例使用默认访问规则和空账号列表。已有实例沿用当前已部署的账号、允许网段、禁止网段和免验证网段。刷新或切换订阅时，这些值由实例提供。
 
@@ -219,7 +242,7 @@ Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（M
 
 - **内核版本**行右侧显示内核名称和已安装的版本号，例如 `Mihomo v1.19.33 ❯`。点击整行，或聚焦后按 Enter，可查看版本和运行状态。运行版本与已安装版本不同时会单列。可在概览查看运行时长，也可将鼠标悬停在常驻侧栏的「● 运行中」上。点击「检查更新」查询远端版本，发现新正式版时，弹窗会显示版本变化和生效时机，默认聚焦「返回」。选择「确认升级」后才下载并安装。检查失败时，可以在弹窗里更改下载方式后重试。
 - 「更换版本…」默认选中「指定版本」，与概览首次安装共用「内核来源」表单，也可选稳定版或本地可执行文件。点「检查并继续」预检，核对当前版本、目标版本和生效时机，再点「确认更换」。仅在两个版本相同时可勾选「重新安装同版本」。内核运行中时，需手动重启才会生效。内核已停止时，下次启动即生效。
-- 「卸载 Mihomo…」紧随「更换版本…」，窄屏时两项依次换行。停止内核并关闭开机自启后，可以选择卸载。确认页列出当前用户服务或系统服务的名称，默认聚焦「取消」。确认后会移除该实例的 Mihomo、服务注册和内核运行设置，保留订阅和通用设置。内置托管实例只需先停止内核。
+- 「卸载 Mihomo…」紧随「更换版本…」，窄屏时两项依次换行。确认页列出当前用户服务或系统服务的名称，默认聚焦「取消」。确认后会自动停止内核、关闭该服务的自启，移除该实例的 Mihomo、服务注册和内核运行设置，保留订阅和通用设置。命令行运行 `lazyclash core uninstall` 后输入 `y` 确认，直接回车取消。脚本可使用 `lazyclash core uninstall --yes`。
 - **托管方式**同时显示管理器和实例范围，例如「systemd（用户级）」或「内置托管（系统级）」。
 - **开机自启**只改变下次启动策略，保留当前运行状态。系统级 systemd 实例可直接设置。内置托管显示「不支持」。保存的偏好和 systemd 报告的状态不一致时，开关下方会提示重新应用。
   - 用户级 systemd 实例已启用 [linger](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) 时，可直接切换「开机自启」。未启用时，打开开关会先显示影响范围，默认聚焦「取消」。选择「授权并开启」后，按系统提示验证身份。只有确认 linger 生效后才会开启自启。
@@ -283,7 +306,7 @@ Nerd Fonts 模式统一使用 Nerd Fonts v3 内置的 [Material Design Icons（M
 
 「深色」（默认）使用 Mariana 配色。「浅色」使用雾蓝灰配色。选择「自动」后，终端报告浅色背景时使用雾蓝灰，报告深色背景或尚未报告时使用 Mariana。「当前浅色／当前深色」显示在主题标签旁，不占额外一行。空间不足时，悬停或聚焦主题选项即可查看。
 
-设置卡片布局见 `internal/tui/pages/settings/layout.go` 与 `view.go`。网络和内核配置弹窗复用 `internal/tui/ports.go` 的窗口和焦点管理。数值和端口字段复用 Charm Bubbles 的单行输入组件，CORS 来源与 DNS 上游使用多行输入组件。[Charm Bubbles](https://github.com/charmbracelet/bubbles)
+设置卡片布局见 `internal/tui/pages/settings/layout.go` 与 `view.go`。网络和内核配置弹窗复用 `internal/tui/panels/network` 的窗口、草稿和焦点管理。数值和端口字段复用 Charm Bubbles 的单行输入组件，CORS 来源与 DNS 上游使用多行输入组件。[Charm Bubbles](https://github.com/charmbracelet/bubbles)
 
 设计借鉴用户提供的 Clash Verge、CFW 及工具设置截图中的分组、行对齐和当前值展示，
 并参考 [Lazygit 配置](https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md)

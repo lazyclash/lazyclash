@@ -3,15 +3,15 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (m *Model) rememberWebsiteClick(id string) {
 	if m.form == "website-list" {
-		m.dialogPointer = components.PointerFocus(id)
+		m.dialogPointer = widget.PointerFocus(id)
 	} else {
-		m.pagePointer = components.PointerFocus(id)
+		m.pagePointer = widget.PointerFocus(id)
 	}
 }
 

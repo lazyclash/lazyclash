@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 	"golang.org/x/sys/unix"
@@ -112,7 +112,7 @@ func (a *App) prepareProfileCandidate(ctx context.Context, profile string, m man
 	bin, _, _ := a.paths()
 	candidate, err := a.prepareGeoCandidate(ctx, bin, m, cfg)
 	if err != nil {
-		return nil, diagnostic.New("diagnostic.profile.validate", "profile %s failed core validation: %w", profile, err)
+		return nil, diag.New("diagnostic.profile.validate", "profile %s failed core validation: %w", profile, err)
 	}
 	return candidate, nil
 }
@@ -340,7 +340,7 @@ func (a *App) stopGeoService(ctx context.Context, allowStop bool) error {
 		return nil
 	}
 	if !allowStop {
-		return diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
+		return diag.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 	}
 	return a.Service.Action(ctx, "stop")
 }

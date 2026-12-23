@@ -3,9 +3,9 @@ package overview
 import (
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func (r networkRow) labelWidth() int {
@@ -29,7 +29,7 @@ func (r networkRow) fits(width int) bool {
 	return leading+stateWidth+r.actionWidth() <= width
 }
 
-func overviewNetworkBody(o View, rows []networkRow, width, pairedHeight int) (layout.Block, []layout.RowArea) {
+func overviewNetworkBody(o View, rows []networkRow, width, pairedHeight int) (layout.Block, []widget.RowArea) {
 	// Reserve space for a normal slider and a pending status to keep the
 	// middle column stable when a switch is activated.
 	nameWidth, stateWidth, actionWidth, detailWidth := 0, 12, 0, 0
@@ -65,14 +65,14 @@ func overviewNetworkBody(o View, rows []networkRow, width, pairedHeight int) (la
 		gaps = min(gaps, pairedHeight-height)
 	}
 	var body layout.Block
-	var areas []layout.RowArea
+	var areas []widget.RowArea
 	top := max(0, (pairedHeight-height-gaps)/2)
 	for i, b := range lines {
 		if i > 0 && i <= gaps {
 			body.Blank()
 		}
 		if r := rows[i]; r.surface != theme.Panel {
-			areas = append(areas, layout.RowArea{
+			areas = append(areas, widget.RowArea{
 				Region:  layout.Region{Y: top + len(body.Lines), H: len(b.Lines)},
 				Surface: r.surface,
 			})
@@ -96,7 +96,7 @@ func (r networkRow) detailFace(o View) string {
 	case o.Hover == r.detail:
 		color = theme.Accent
 	}
-	return theme.Render(o.Icons.Slot(components.IconAdjust), color, r.surface, o.Dim)
+	return theme.Render(o.Icons.Slot(widget.IconAdjust), color, r.surface, o.Dim)
 }
 
 func (r networkRow) render(o View, width, stateX, nameWidth, detailWidth int) layout.Block {

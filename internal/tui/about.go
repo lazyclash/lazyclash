@@ -12,8 +12,6 @@ func (m *Model) openAbout() tea.Cmd {
 		return nil
 	}
 	m.hover = ""
-	m.stopLogoIntro()
-	m.stopLogoPulse()
 	m.tooltip.dismiss()
 	m.about = about.New(m.locale, m.effectiveTheme(), m.colorProfile, m.noColor)
 	m.about.EnableUpdates()
@@ -42,7 +40,6 @@ func (m *Model) updateAbout(msg tea.Msg) (bool, tea.Cmd) {
 		if closePage {
 			m.cancelClientUpdate()
 			m.about = nil
-			cmd = m.startLogoPulse()
 			m.layout()
 		}
 		return true, cmd

@@ -10,9 +10,10 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // View carries the shell state for one frame. The shell owns global focus and
@@ -20,10 +21,10 @@ import (
 type View struct {
 	*Model
 	Locale                   i18n.Localizer
-	Controls                 components.ControlState
+	Controls                 widget.ControlState
 	Width, Height, FixedRows int
 	Idle, Busy, Quitting     bool
-	CoreEmpty                components.EmptyStateOptions
+	CoreEmpty                widget.EmptyStateOptions
 	HasCoreEmpty             bool
 	CanOpenProxy             func(string) bool
 }
@@ -36,10 +37,10 @@ func (m View) SearchWidth(width int) int {
 	return m.SearchBar().InputWidth(width)
 }
 
-func (m View) SearchBar() components.SearchBar {
-	var bar components.SearchBar
+func (m View) SearchBar() widget.SearchBar {
+	var bar widget.SearchBar
 	if m.ready(m.Idle) {
-		bar.CountWidth = components.SearchCountWidth(len(m.Snapshot.Rules))
+		bar.CountWidth = widget.SearchCountWidth(len(m.Snapshot.Rules))
 	}
 	return bar
 }
@@ -63,7 +64,7 @@ func (m View) Toolbar(width, rows int) layout.Block {
 	if m.compactSearch(width) {
 		search := m.Controls.CompactSearch("rules.search", m.Locale.T("rules.search_compact"))
 		count := layout.Block{Lines: []string{theme.Render(m.CountLabel(), theme.Muted, theme.Background, false)}}
-		bar := components.Join(2, search, m.FilterButtons(), count)
+		bar := widget.Join(2, search, m.FilterButtons(), count)
 		if m.Busy {
 			bar.Targets = nil
 		}
@@ -82,16 +83,6 @@ func (m View) Toolbar(width, rows int) layout.Block {
 	}
 	b.ClipRows(width, 0, rows)
 	return b
-}
-
-type Body struct {
-	layout.Block
-	Start, Total, Prefix int
-}
-
-func (m View) Full(width int) (string, []layout.Region) {
-	body := m.Window(width, 0, -1)
-	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
 func (m View) Targets(width int) []layout.Region {
@@ -200,11 +191,11 @@ func (m View) rulesBodyLeading(width int, list *List) layout.Block {
 
 // A window includes only the rows it paints. Zero requests the complete
 // logical geometry for keyboard focus, and a negative height exports all rows.
-func (m View) Window(width, start, height int) Body {
+func (m View) Window(width, start, height int) frame.Body {
 	list := m.List(m.Idle)
 	leading := m.rulesBodyLeading(width, list)
 	prefix := len(leading.Lines)
-	body := Body{Block: leading, Total: prefix, Prefix: prefix}
+	body := frame.Body{Block: leading, Total: prefix}
 	if len(list.Rows) == 0 {
 		return body
 	}
@@ -247,7 +238,7 @@ func (m View) Window(width, start, height int) Body {
 	return body
 }
 
-func (m View) EmptyState() components.EmptyStateOptions {
+func (m View) EmptyState() widget.EmptyStateOptions {
 	// Snapshot errors take priority over search, including a ready snapshot
 	// whose refresh failed before it returned any rows.
 	detail := ""
@@ -262,34 +253,34 @@ func (m View) EmptyState() components.EmptyStateOptions {
 		return m.CoreEmpty
 	}
 	if detail != "" {
-		return components.EmptyStateOptions{Title: m.Locale.T("empty.rules.failed"), Detail: detail, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), ActionKind: components.ButtonPrimary, InlineAction: true}
+		return widget.EmptyStateOptions{Title: m.Locale.T("empty.rules.failed"), Detail: detail, Error: true,
+			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), ActionKind: widget.ButtonPrimary, InlineAction: true}
 	}
 	if m.Idle {
 		switch m.Snapshot.State {
 		case "", "ready", "uninstalled", "stopped":
-			return components.EmptyStateOptions{Title: m.Locale.T("rules.core_idle")}
+			return widget.EmptyStateOptions{Title: m.Locale.T("rules.core_idle")}
 		}
 	}
 	if !m.Received {
-		return components.EmptyStateOptions{Title: m.Locale.T("rules.loading"), Detail: m.Locale.T("rules.description")}
+		return widget.EmptyStateOptions{Title: m.Locale.T("rules.loading"), Detail: m.Locale.T("rules.description")}
 	}
 	if m.Snapshot.State != "ready" {
 		title := m.status()
 		if m.Snapshot.State == "unavailable" {
 			title = m.Locale.T("empty.rules.failed")
 		}
-		return components.EmptyStateOptions{Title: title, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), ActionKind: components.ButtonPrimary, InlineAction: true}
+		return widget.EmptyStateOptions{Title: title, Error: true,
+			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), ActionKind: widget.ButtonPrimary, InlineAction: true}
 	}
 	if m.List(m.Idle).MatchErr != nil {
-		return components.EmptyStateOptions{Title: m.Locale.T("rules.invalid_regex"), Detail: m.Locale.T("empty.rules.invalid_search"), Error: true,
+		return widget.EmptyStateOptions{Title: m.Locale.T("rules.invalid_regex"), Detail: m.Locale.T("empty.rules.invalid_search"), Error: true,
 			ActionID: "rules.empty.clear", ActionLabel: m.Locale.T("empty.rules.clear_search")}
 	}
 	if len(m.Snapshot.Rules) > 0 && strings.TrimSpace(m.Search.Value()) != "" {
-		return components.EmptyStateOptions{Title: m.Locale.T("rules.no_matches")}
+		return widget.EmptyStateOptions{Title: m.Locale.T("rules.no_matches")}
 	}
-	return components.EmptyStateOptions{Title: m.Locale.T("rules.empty")}
+	return widget.EmptyStateOptions{Title: m.Locale.T("rules.empty")}
 }
 
 // Compare the focused row's rendered text so expansion follows actual clipping,
@@ -314,7 +305,7 @@ func (m View) ruleRowBlock(r controller.Rule, width, numberWidth int, expanded b
 	id := "rule." + index
 	surface, marker := theme.Background, "  "
 	if m.Controls.KeyboardFocus() == id {
-		marker = components.IconFocus + " "
+		marker = widget.IconFocus + " "
 		surface = theme.Panel
 	}
 	if m.Controls.Hover == id {
@@ -547,11 +538,11 @@ func (m View) ToolbarRows(width int) int {
 	return m.SearchBar().Rows(width)
 }
 
-func (m View) empty(width, height int, state components.EmptyStateOptions) layout.Block {
+func (m View) empty(width, height int, state widget.EmptyStateOptions) layout.Block {
 	state.Disabled = state.Disabled || m.Quitting
 	action := m.Controls.Button(state.ActionID)
-	action.Kind, action.Surface, action.Disabled = components.ButtonSecondary, state.Surface, m.Busy
-	return components.EmptyState(width, height, state, action)
+	action.Kind, action.Surface, action.Disabled = widget.ButtonSecondary, state.Surface, m.Busy
+	return widget.EmptyState(width, height, state, action)
 }
 
 func (m View) FocusValid() bool {
@@ -562,12 +553,23 @@ func (m View) FocusValid() bool {
 	}
 	leading := m.rulesBodyLeading(m.Width, list)
 	fixed := m.Toolbar(m.Width, m.FixedRows)
-	for _, target := range append(leading.Targets, fixed.Targets...) {
-		if target.ID == m.Controls.Focus {
-			return true
-		}
+	if _, ok := layout.Find(leading.Targets, m.Controls.Focus); ok {
+		return true
 	}
-	return false
+	_, ok := layout.Find(fixed.Targets, m.Controls.Focus)
+	return ok
+}
+
+// Target resolves one row from its stable identity without building all
+// the keyboard targets of a long rules list.
+func (m View) Target(id string) (layout.Region, bool) {
+	list := m.List(m.Idle)
+	leading := m.rulesBodyLeading(m.Width, list)
+	if index, ok := list.Positions[id]; ok {
+		rows := m.rulesRowLayout(m.Width, len(leading.Lines), list)
+		return rows.target(list.Rows[index], index), true
+	}
+	return layout.Find(leading.Targets, id)
 }
 
 func (m View) SelectedRegion() (layout.Region, bool) {
@@ -582,6 +584,7 @@ func (m View) SelectedRegion() (layout.Region, bool) {
 	hit.H = min(hit.H, max(1, m.Height))
 	return hit, true
 }
+
 func (m View) status() string {
 	if !m.Received {
 		return m.Locale.T("rules.loading")

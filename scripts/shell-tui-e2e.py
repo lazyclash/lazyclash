@@ -38,7 +38,7 @@ def load(name, filename):
 
 
 HOOKS = load('shell_hooks', 'shell-integration-pty.py')
-ACTIVATION_NOTICE = 'On first use, run the command to enable the proxy in this terminal.'
+ACTIVATION_NOTICE = 'Run the following command in this terminal to enable the proxy.'
 
 
 class Terminal(HOOKS.Shell):
@@ -173,7 +173,7 @@ def check_terminal_cli(env, run, argv, port, instance):
             sessions.callback(cleanup.command, command + ' __shell uninstall')
             shell = sessions.enter_context(closing(HOOKS.Shell(name, shell_env)))
             notice = shell.command(command + ' on')
-            expected = f"{ACTIVATION_NOTICE}\n\nsource '{script}'\n"
+            expected = f"First-Time Terminal Proxy Setup\n{ACTIVATION_NOTICE}\n\nsource '{script}'\n"
             assert expected in notice.replace('\r\n', '\n') and script.is_file()
             pid = status()['PID']
             assert pid > 1
@@ -408,7 +408,7 @@ def run_suite(args, parser):
             run(argv+['core', 'install', '--bin', str(Path(args.mihomo).resolve())])
             # Only the product can verify the service still belongs to this instance.
             cleanup.callback(clear_integration)
-            cleanup.callback(run, argv+['core', 'uninstall'])
+            cleanup.callback(run, argv+['core', 'uninstall', '--yes'])
             cleanup.callback(run, argv+['core', 'stop'])
             mixed = port()
             run(instance.fixture('settings', 'ports', '--mixed-port', str(mixed)))

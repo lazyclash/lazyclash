@@ -9,10 +9,12 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestSwitchGlyphEnvironment(t *testing.T) {
@@ -105,16 +107,16 @@ func TestSwitchGlyphQueries(t *testing.T) {
 }
 
 func TestSwitchGlyphThumbContrast(t *testing.T) {
-	for _, name := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, name := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			for _, surface := range []string{theme.Panel, theme.SettingsRowHighlight, theme.ModalBackground} {
 				for _, on := range []bool{false, true} {
-					m := Model{theme: name, colorProfile: profile, width: components.SwitchTravel + 4, height: 1}
-					m.screen = (components.Switch{On: on}).View(components.SwitchOptions{Capsule: true, Surface: surface})
+					m := Model{theme: name, colorProfile: profile, width: widget.SwitchTravel + 4, height: 1}
+					m.screen = (widget.Switch{On: on}).View(widget.SwitchOptions{Capsule: true, Surface: surface})
 					cells := themeViewCells(m)
 					start := 2
 					if on {
-						start += components.SwitchTravel
+						start += widget.SwitchTravel
 					}
 					for _, x := range []int{start, start + 1} {
 						c := cells.CellAt(x, 0).Style
@@ -132,7 +134,7 @@ func TestSwitchGlyphLayoutAndLateReply(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
-	m.page, m.focus, m.settings.Tab = "settings", "settings.ipv6", settingspage.Network
+	m.page, m.focus, m.settings.Tab = "settings", "settings.ipv6", settings.Network
 	m.width, m.height = 160, 45
 	m.snapshot.CoreSettings.IPv6 = "on"
 	m.layout()
@@ -144,9 +146,9 @@ func TestSwitchGlyphLayoutAndLateReply(t *testing.T) {
 		if !strings.HasSuffix(got, want) || first != findTarget(t, m, "settings.ipv6") {
 			t.Fatalf("settings switch %q, want %q with unchanged hit area", got, want)
 		}
-		d := wizardDocument{width: 40}
-		m.accessControlSwitch(&d, allowLANID, "LAN", true)
-		if !strings.Contains(ansi.Strip(strings.Join(d.lines, "\n")), want) {
+		d := modal.Document{Width: 40}
+		m.networkEditor().ControlSwitch(&d, network.AllowLANID, "LAN", true)
+		if !strings.Contains(ansi.Strip(strings.Join(d.Lines, "\n")), want) {
 			t.Fatal("access dialog did not follow settings style")
 		}
 		// A remote source makes the proxy update switch available.

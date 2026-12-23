@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
@@ -42,7 +42,7 @@ func (a *App) GetProfileSettings(ctx context.Context, id string) (ProfileSetting
 		}
 		entry, ok := lib.Profiles[id]
 		if !ok {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		settings = profileSettings(id, entry)
 		return nil
@@ -55,7 +55,7 @@ func (a *App) GetProfileSettings(ctx context.Context, id string) (ProfileSetting
 func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) error {
 	edited.Name = profile.CleanName(edited.Name)
 	if edited.Name == "" {
-		return diagnostic.New("diagnostic.profile.emptyName", "profile name must not be empty")
+		return diag.New("diagnostic.profile.emptyName", "profile name must not be empty")
 	}
 	edited.Description = profile.CleanDescription(edited.Description)
 	edited.Address = strings.TrimSpace(edited.Address)
@@ -74,7 +74,7 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 		id := edited.ID
 		entry, ok := lib.Profiles[id]
 		if !ok {
-			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		current := profileSettings(id, entry)
 		if current.reviewed != edited.reviewed {
@@ -119,5 +119,5 @@ func (s ProfileSettings) applyMetadata(lib *profile.Library) {
 }
 
 func profileSettingsChanged() error {
-	return diagnostic.New("diagnostic.profile.settingsChanged", "Profile settings changed. Reopen settings to edit the latest values.")
+	return diag.New("diagnostic.profile.settingsChanged", "Profile settings changed. Reopen settings to edit the latest values.")
 }

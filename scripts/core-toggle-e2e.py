@@ -88,10 +88,11 @@ def core_switch(terminal, label):
         button = terminal.screen.find_text(action, first_row=y, last_row=y + 1)
         if not button or x >= button[0]:
             continue
-        # Compact cards show the service identity instead of Core Status.
-        right = button[0] + len(action) - 1
+        # The heading chevron has one clickable cell to its right. Compact
+        # cards show the service identity instead of Core Status.
+        chevron = button[0] + len(action) - 2
         for row in terminal.screen.cells[max(0, y - 2):y]:
-            if row[right] in ("›", "❯") and "".join(row[x:right]).startswith(("Core Status", "Mihomo", "User Service")):
+            if row[chevron] in ("›", "❯") and "".join(row[x:chevron]).startswith(("Core Status", "Mihomo", "User Service")):
                 return button
     return None
 
@@ -278,7 +279,7 @@ def run_suite(args, parser):
             finally:
                 subprocess.run(argv+['core', 'stop'],env=env,capture_output=True,timeout=30)
                 subprocess.run(['systemctl','--user','stop',name+'.service'],capture_output=True,timeout=30)
-                subprocess.run(argv+['core', 'uninstall'],env=env,capture_output=True,timeout=30)
+                subprocess.run(argv+['core', 'uninstall', '--yes'],env=env,capture_output=True,timeout=30)
                 if unit.exists():
                     if unit_bytes is None or unit.read_bytes()!=unit_bytes:
                         raise AssertionError('test unit changed externally; preserving it for inspection')

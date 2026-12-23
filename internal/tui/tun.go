@@ -8,10 +8,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 // Freeze both the traffic scope and the expected process before leaving
@@ -85,7 +86,7 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 		return m.authorizeTUN(change)
 	}
 	if !change.reviewedMismatch && m.navigationOptions().networkView().CanReviewTUN() {
-		return m.openNetworkConfig("tun")
+		return m.openNetwork("tun")
 	}
 	if change.authorize {
 		return m.authorizeTUN(change)
@@ -138,7 +139,7 @@ func (m *Model) tunConfirmationBlock() (int, layout.Block) {
 	if m.tunConfirm.authorize {
 		if m.tunConfirm.review.InstallHelper {
 			verify := "tun.verify_release"
-			if buildinfo.IsDev() {
+			if version.IsDev() {
 				verify = "tun.trust_build"
 			}
 			details = append(details,
@@ -149,11 +150,11 @@ func (m *Model) tunConfirmationBlock() (int, layout.Block) {
 		}
 	}
 	details = append(details, theme.Render(impact, theme.Foreground, modalBackground, false))
-	return width, m.confirmationBlock(width,
+	return width, modal.Confirmation(width, m.modalHeight(),
 		theme.Render(m.tr(title), theme.Foreground, modalBackground, false),
 		details,
-		m.modalButton("tun.cancel", m.tr("wizard.cancel"), components.ButtonSecondary, m.tunFocus),
-		m.modalButton("tun.confirm", m.tr(m.tunConfirm.action()), components.ButtonDangerConfirm, m.tunFocus),
+		m.modalButton("tun.cancel", m.tr("wizard.cancel"), widget.ButtonSecondary, m.tunFocus),
+		m.modalButton("tun.confirm", m.tr(m.tunConfirm.action()), widget.ButtonDangerConfirm, m.tunFocus),
 	)
 }
 

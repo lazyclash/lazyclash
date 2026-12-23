@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 )
 
 func TestInputClearMouseEditsWithoutSubmitting(t *testing.T) {
@@ -18,14 +19,14 @@ func TestInputClearMouseEditsWithoutSubmitting(t *testing.T) {
 			input := inputForClearTest(&m, id)
 			input.SetValue("中文-long-value")
 			input.SetCursor(2) // Clear also removes the text after the cursor.
-			form, step, job, generation := m.form, m.wizard.step, m.job, m.id
+			form, step, job, generation := m.form, m.wizard.Step, m.job, m.id
 			m.layout()
 			clear := findTarget(t, m, id+".clear")
 			m.mouse(tea.MouseClickMsg{X: clear.X + clear.W/2, Y: clear.Y, Button: tea.MouseLeft})
 			if input.Value() != "" || !input.Focused() {
 				t.Fatalf("clear value = %q, focused = %v", input.Value(), input.Focused())
 			}
-			if m.form != form || m.wizard.step != step || m.job != job || m.id != generation || m.busy || writes.Load() != 0 {
+			if m.form != form || m.wizard.Step != step || m.job != job || m.id != generation || m.busy || writes.Load() != 0 {
 				t.Fatal("clearing submitted, advanced a form, or started backend work")
 			}
 		})
@@ -45,10 +46,10 @@ func TestInputClearTabAndEnter(t *testing.T) {
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: mod})
 			focus := m.focus
-			if m.ports.open {
-				focus = m.ports.focus
-			} else if m.wizard.open || m.wizard.networkOpen {
-				focus = m.wizard.focus
+			if m.network.Open {
+				focus = m.network.Focus
+			} else if m.wizard.Open || m.downloads.Open {
+				focus = m.wizard.Focus
 			}
 			if focus != id+".clear" || inputForClearTest(&m, id).Value() != "draft" {
 				t.Fatalf("Tab focus = %q, want clear control", focus)
@@ -76,15 +77,15 @@ func inputForClearTest(m *Model, id string) *textinput.Model {
 	case "profile-create.user-agent":
 		return &m.profileDialogs.fields.userAgent
 	case "ports.mixed":
-		return &m.ports.mixed
+		return &m.network.Mixed
 	case "ports.address":
-		return m.ports.field("ports.address")
+		return m.network.Field("ports.address")
 	case "local", "setup.local":
-		return &m.wizard.local
+		return &m.wizard.Local
 	case "version-input", "setup.version-input":
-		return &m.wizard.version
+		return &m.wizard.Version
 	case "prefix":
-		return &m.wizard.prefix
+		return &m.downloads.Prefix
 	}
 	panic("unknown input field " + id)
 }
@@ -102,10 +103,10 @@ func TestInputClearInvalidatesErrorsCompletionAndPlans(t *testing.T) {
 	t.Run("path", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "generic-form", "en")
 		m.input.SetValue("/tmp/invalid")
-		m.paths.active, m.paths.query, m.failure = true, "/tmp/invalid", "invalid file"
-		generation := m.paths.generation
+		m.paths.Active, m.paths.Query, m.failure = true, "/tmp/invalid", "invalid file"
+		generation := m.paths.Generation
 		m.clearInputField(id + ".clear")
-		if m.paths.active || m.paths.query != "" || m.paths.generation <= generation || m.failure != "" {
+		if m.paths.Active || m.paths.Query != "" || m.paths.Generation <= generation || m.failure != "" {
 			t.Fatal("clear retained completion or validation")
 		}
 	})
@@ -115,40 +116,40 @@ func TestInputClearInvalidatesErrorsCompletionAndPlans(t *testing.T) {
 		m.profileDialogs.fields.description.SetValue("description")
 		m.profileDialogs.fields.source.SetValue("/tmp/profile")
 		m.profileCreateSetField(profileCreateName)
-		m.failure, m.paths.active = "invalid source", true
+		m.failure, m.paths.Active = "invalid source", true
 		m.clearInputField(id + ".clear")
-		if m.profileDialogs.fields.name.Value() != "name" || m.profileDialogs.fields.description.Value() != "description" || m.profileDialogs.fields.field != profileCreateSource || m.failure != "" || m.paths.active {
+		if m.profileDialogs.fields.name.Value() != "name" || m.profileDialogs.fields.description.Value() != "description" || m.profileDialogs.fields.field != profileCreateSource || m.failure != "" || m.paths.Active {
 			t.Fatal("clear altered another draft field or retained stale validation")
 		}
 	})
 	t.Run("ports", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "ports-controller", "en")
-		m.ports.plan = app.RuntimeSettingsPlan{Changed: true}
-		m.ports.field(id).Err, m.ports.err = errors.New("invalid port"), "invalid port"
+		m.network.Plan = app.RuntimeSettingsPlan{Changed: true}
+		m.network.Field(id).Err, m.network.Problem = errors.New("invalid port"), "invalid port"
 		m.clearInputField(id + ".clear")
-		if m.ports.plan.Changed || m.ports.err != "" || m.ports.field(id).Err != nil || !m.ports.reveal || m.ports.mixed.Value() != "7897" {
+		if m.network.Plan.Changed || m.network.Problem != "" || m.network.Field(id).Err != nil || !m.network.Reveal || m.network.Mixed.Value() != "7897" {
 			t.Fatal("clear retained reviewed ports or altered the other port")
 		}
 	})
 	t.Run("install", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "wizard-version", "en")
-		m.wizard.version.SetValue("v1.2.3")
-		m.wizard.release = release.Info{Asset: "stale"}
-		m.wizard.plan = app.InstallPlan{BlockedReason: "stale"}
-		m.wizard.installRequested, m.wizard.err = true, "invalid release"
+		m.wizard.Version.SetValue("v1.2.3")
+		m.wizard.Release = release.Info{Asset: "stale"}
+		m.wizard.Plan = app.InstallPlan{BlockedReason: "stale"}
+		m.wizard.InstallRequested, m.wizard.Problem = true, "invalid release"
 		m.clearInputField(id + ".clear")
-		if m.wizard.release.Asset != "" || m.wizard.plan.BlockedReason != "" || m.wizard.installRequested || m.wizard.err != "" {
+		if m.wizard.Release.Asset != "" || m.wizard.Plan.BlockedReason != "" || m.wizard.InstallRequested || m.wizard.Problem != "" {
 			t.Fatal("clear retained release or install plan")
 		}
 	})
 	t.Run("network", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "wizard-prefix", "en")
-		m.wizard.prefix.SetValue("https://example.invalid/")
-		m.wizard.draft.Prefix = m.wizard.prefix.Value()
-		m.wizard.versionTest.Status, m.wizard.fileTest.Status = checkPassed, checkPassed
-		m.wizard.err, m.wizard.testPending = "stale check", 2
+		m.downloads.Prefix.SetValue("https://example.invalid/")
+		m.downloads.Draft.Prefix = m.downloads.Prefix.Value()
+		m.downloads.Version.Status, m.downloads.File.Status = downloads.Passed, downloads.Passed
+		m.wizard.Problem, m.downloads.Pending = "stale check", 2
 		m.clearInputField(id + ".clear")
-		if m.wizard.draft.Prefix != "" || m.wizard.err != "" || m.wizard.testPending != 0 || m.wizard.versionTest.Status != checkNotTested || m.wizard.fileTest.Status != checkNotTested {
+		if m.downloads.Draft.Prefix != "" || m.wizard.Problem != "" || m.downloads.Pending != 0 || m.downloads.Version.Status != downloads.NotTested || m.downloads.File.Status != downloads.NotTested {
 			t.Fatal("clear retained network draft or check results")
 		}
 	})

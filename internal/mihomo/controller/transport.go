@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -62,7 +62,7 @@ func (c Client) controllerHTTP(stream bool) (string, *http.Client, error) {
 
 	base, err := url.Parse(c.BaseURL)
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") {
-		return "", nil, diagnostic.New("diagnostic.api.controllerURL", "invalid local controller URL")
+		return "", nil, diag.New("diagnostic.api.controllerURL", "invalid local controller URL")
 	}
 	base.Host, err = mihomo.ControllerTarget(base.Host)
 	if err != nil {
@@ -112,18 +112,18 @@ func (c Client) controllerError(ctx context.Context, err error) error {
 		return ctx.Err()
 	}
 	if errors.Is(err, errControllerPeer) {
-		return diagnostic.New("diagnostic.api.socketPeer", "the Mihomo control socket is not served by the managed process")
+		return diag.New("diagnostic.api.socketPeer", "the Mihomo control socket is not served by the managed process")
 	}
 	if timeout := c.proxyDelayTimeout(err); timeout != nil {
 		return timeout
 	}
 	if c.delayRequest && controllerResponseInterrupted(err) {
-		return diagnostic.New("diagnostic.api.readResponse", "cannot read Mihomo API response")
+		return diag.New("diagnostic.api.readResponse", "cannot read Mihomo API response")
 	}
 	if c.UnixSocket != "" {
-		return diagnostic.New("diagnostic.api.socketUnreachable", "cannot reach local Mihomo API; check the service and control socket")
+		return diag.New("diagnostic.api.socketUnreachable", "cannot reach local Mihomo API; check the service and control socket")
 	}
-	return diagnostic.New("diagnostic.api.unreachable", "cannot reach local Mihomo API; check the service and controller port")
+	return diag.New("diagnostic.api.unreachable", "cannot reach local Mihomo API; check the service and controller port")
 }
 
 func controllerResponseInterrupted(err error) bool {
@@ -145,7 +145,18 @@ func (c Client) proxyDelayTimeout(err error) error {
 	}
 	var timeout net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
-		return diagnostic.New("diagnostic.api.requestTimeout", "Mihomo controller request timed out")
+		return diag.New("diagnostic.api.requestTimeout", "Mihomo controller request timed out")
 	}
 	return nil
+}
+
+func (c Client) withDefaultTimeout(limit time.Duration) Client {
+	if c.HTTP == nil {
+		c.HTTP = &http.Client{Timeout: limit}
+	} else if c.HTTP.Timeout <= 0 {
+		client := *c.HTTP
+		client.Timeout = limit
+		c.HTTP = &client
+	}
+	return c
 }

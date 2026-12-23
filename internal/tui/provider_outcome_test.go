@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 func TestProviderUnconfirmedAfterPanelChange(t *testing.T) {
@@ -25,7 +25,7 @@ func TestProviderUnconfirmedAfterPanelChange(t *testing.T) {
 			m.layout()
 			b.update = func(context.Context, string) error {
 				// The controller received the update before the client lost confirmation.
-				return diagnostic.New("diagnostic.runtime.providerUnconfirmed", "The provider update may have taken effect. %w", context.Canceled)
+				return diag.New("diagnostic.runtime.providerUnconfirmed", "The provider update may have taken effect. %w", context.Canceled)
 			}
 			m.focus = "provider.update." + b.proxies[0].Name
 			cmd, _ := m.handleKey(special(tea.KeyEnter))
@@ -48,17 +48,17 @@ func TestProviderUnconfirmedAfterPanelChange(t *testing.T) {
 			m, _ = update(m, result)
 			switch scenario {
 			case "cancelled before dispatch":
-				if len(m.notification.items) > 0 || len(b.updates) > 0 {
+				if len(m.notification.Items) > 0 || len(b.updates) > 0 {
 					t.Fatal("a canceled queue item was sent or reported as an uncertain write")
 				}
 			case "current":
 				screen := ansi.Strip(m.screen)
-				if !strings.Contains(screen, "may have taken effect") || strings.Contains(screen, m.tr("providers.failed", "")) || len(m.notification.items) > 0 {
+				if !strings.Contains(screen, "may have taken effect") || strings.Contains(screen, m.tr("providers.failed", "")) || len(m.notification.Items) > 0 {
 					t.Fatal("the live row lost the uncertain outcome or incorrectly announced failure")
 				}
 			default:
-				if len(m.notification.items) != 1 || m.notification.items[0].Kind != "warning" ||
-					!strings.Contains(m.notification.items[0].Message, "may have taken effect") {
+				if len(m.notification.Items) != 1 || m.notification.Items[0].Kind != "warning" ||
+					!strings.Contains(m.notification.Items[0].Message, "may have taken effect") {
 					t.Fatal("the panel departed and lost the unconfirmed update")
 				}
 				if scenario == "reloaded" && (id != m.statusGeneration || strings.Contains(ansi.Strip(m.screen), b.proxies[0].Name)) {

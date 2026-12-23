@@ -7,8 +7,7 @@ import (
 )
 
 func TestSnapshotTUNRoutingFailureLeavesActualUnknown(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	attachTUN(t, a, svc)
 	failure := errors.New("route query failed")
 	a.tunNetwork = func(_, _ string) (tunControl, error) { return nil, failure }
@@ -33,8 +32,7 @@ func TestSnapshotTUNRequiresConfigsAndRouting(t *testing.T) {
 		{"tun invalid", "", `{"mode":"rule","tun":{"enable":"no"}}`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
+			a, svc := runningApp(t)
 			network := attachTUN(t, a, svc)
 			network.policy = tc.on
 			reads := 0

@@ -34,8 +34,8 @@ func TestOverviewRouteAndIPFocusIndependently(t *testing.T) {
 		screen := themeViewCells(m)
 		for _, card := range m.overviewCards() {
 			if card.ID == "overview.card.dashboard.overview.ipInfo" {
-				y := g.y + card.Y - m.scroll - 1
-				for x := g.x; x < g.x+g.width; x++ {
+				y := g.Y + card.Y - m.scroll - 1
+				for x := g.X; x < g.X+g.Width; x++ {
 					expectThemeColor(t, "route/IP row gap", screen.CellAt(x, y).Style.Bg, theme.Background)
 				}
 			}
@@ -72,7 +72,7 @@ func TestOverviewOutlineFollowsCardFocusWithoutMovingContents(t *testing.T) {
 			assertOverviewCardPerimeters(t, m, m.focus)
 			assertGeometry()
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.focus != "core.manage" || m.wizard.open || m.busy {
+			if m.focus != "core.manage" || m.wizard.Open || m.busy {
 				t.Fatal("entering the core controls did not safely focus Manage")
 			}
 			assertOverviewCardPerimeters(t, m, "")
@@ -92,11 +92,11 @@ func assertOverviewCardPerimeters(t *testing.T, m Model, focused string) {
 	checked := 0
 	for _, card := range m.overviewCards() {
 		for row := 0; row < card.H; row++ {
-			y := g.y + card.Y + row - m.scroll
-			if y < g.y || y >= g.y+g.height {
+			y := g.Y + card.Y + row - m.scroll
+			if y < g.Y || y >= g.Y+g.Height {
 				continue
 			}
-			x := g.x + card.X
+			x := g.X + card.X
 			check := func(x, width int, expected string) {
 				t.Helper()
 				actual := ansi.Strip(ansi.Cut(rows[y], x, x+width))
@@ -297,7 +297,7 @@ func TestOverviewRefreshesOnlyAppliedSubscription(t *testing.T) {
 			}
 			m, cmd = update(m, special(tea.KeyEnter))
 		} else {
-			m, cmd = click(m, findTarget(t, m, overview.ProfileRefreshID))
+			m, cmd = clickTarget(t, m, overview.ProfileRefreshID)
 		}
 		if cmd == nil || !m.busy || m.activate(overview.ProfileRefreshID) != nil {
 			t.Fatal("refresh should start once and ignore a second activation")

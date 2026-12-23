@@ -6,9 +6,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type overviewControlButton struct {
@@ -24,11 +24,11 @@ func overviewTextBlock(lines []string, width int) layout.Block {
 	return b
 }
 
-func overviewButton(o View, button overviewControlButton, kind components.ButtonKind) string {
+func overviewButton(o View, button overviewControlButton, kind widget.ButtonKind) string {
 	options := o.buttonOptions(button.id, kind, theme.Panel)
 	options.Disabled = !button.enabled
-	options.Compact = kind == components.ButtonIcon
-	return components.Button(button.label, options)
+	options.Compact = kind == widget.ButtonIcon
+	return widget.Button(button.label, options)
 }
 
 const headingLinkSpace = 3 // Chevron with one clickable cell on either side.
@@ -56,19 +56,16 @@ func overviewLinkHeading(o View, width int, title, detail, id string) layout.Blo
 	return layout.Block{Lines: []string{line}, Targets: []layout.Region{hit}}
 }
 
-func overviewLabelSlot(o View, width int, label, face, id string, rightAlignWrapped bool) layout.Block {
+func overviewLabelSlot(o View, width int, label, face, id string) layout.Block {
 	width = max(1, width)
 	value := layout.Crop(face, width)
 	buttonWidth := ansi.StringWidth(value)
 	b := overviewTextBlock([]string{label}, width)
-	x, y := 0, len(b.Lines)
+	x, y := width-buttonWidth, len(b.Lines)
 	if gap := width - ansi.StringWidth(label) - buttonWidth; gap >= 2 {
-		x, y = width-buttonWidth, 0
+		y = 0
 		b.Lines[0] = label + theme.Render(strings.Repeat(" ", gap), theme.Foreground, theme.Panel, o.Dim) + value
 	} else {
-		if rightAlignWrapped {
-			x = width - buttonWidth
-		}
 		b.Lines = append(b.Lines, strings.Repeat(" ", x)+value)
 	}
 	if id != "" && buttonWidth > 0 {
@@ -94,7 +91,7 @@ func overviewHeading(o View, title string) string {
 
 // Match overviewLabelSlot's two-cell gap. A heading may use the full line
 // only when the trailing controls already need their own row.
-func overviewActionTitle(o View, width int, icon components.CardIcon, title, right string) string {
+func overviewActionTitle(o View, width int, icon widget.CardIcon, title, right string) string {
 	if room := width - ansi.StringWidth(right) - 2; ansi.StringWidth(title) <= room {
 		width = room
 	}
@@ -108,7 +105,7 @@ func overviewEmptyPanel(o View, width int, heading, notice layout.Block, minBody
 	return card
 }
 
-func overviewPanel(o View, width int, heading, content layout.Block, footer *layout.Block, rows ...layout.RowArea) cardBlock {
+func overviewPanel(o View, width int, heading, content layout.Block, footer *layout.Block, rows ...widget.RowArea) cardBlock {
 	b := cardBlock{Block: heading}
 	left, top := 2, 1
 	if width < 4 {
@@ -137,7 +134,7 @@ func overviewPanel(o View, width int, heading, content layout.Block, footer *lay
 	return b
 }
 
-func (card *cardBlock) highlightBodyRows(o View, width, top int, body layout.Block, rows []layout.RowArea) {
+func (card *cardBlock) highlightBodyRows(o View, width, top int, body layout.Block, rows []widget.RowArea) {
 	if len(rows) == 0 || width < 5 || o.PlainButtons || o.Monochrome || o.Dim {
 		return
 	}
@@ -149,39 +146,31 @@ func (card *cardBlock) highlightBodyRows(o View, width, top int, body layout.Blo
 			card.Lines[y] = theme.Render("  "+body.Lines[y-top]+"  ", theme.Foreground, row.Surface, false)
 		}
 	}
-	layout.ExtendHighlights(card.Lines, rows, theme.Panel)
-}
-
-type overviewControl struct {
-	face, id string
+	widget.ExtendHighlights(card.Lines, rows, theme.Panel)
 }
 
 // Place a face and its per-line hit regions together. Very narrow cards wrap the label
 // independently of the two-cell focus marker, so tabbing never reflows a row.
-func (c overviewControl) place(b *layout.Block, x, y, width int) {
-	available := width - x
-	lines := []string{c.face}
-	if cells := ansi.StringWidth(c.face); cells > available {
-		gutter := min(2, max(0, available-2))
-		marker := ansi.Cut(c.face, 2-gutter, 2)
-		lines = overviewTextBlock([]string{ansi.Cut(c.face, 2, cells)}, available-gutter).Lines
+func appendControl(b *layout.Block, face, id string, width int) {
+	lines := []string{face}
+	if cells := ansi.StringWidth(face); cells > width {
+		gutter := min(2, max(0, width-2))
+		marker := ansi.Cut(face, 2-gutter, 2)
+		lines = overviewTextBlock([]string{ansi.Cut(face, 2, cells)}, width-gutter).Lines
 		for i, line := range lines {
 			lines[i] = marker + line
 			marker = strings.Repeat(" ", gutter)
 		}
 	}
-	for i, line := range lines {
-		if y+i == len(b.Lines) {
-			b.Blank()
+	for _, line := range lines {
+		if cells := ansi.StringWidth(line); id != "" && cells > 0 {
+			b.Targets = append(b.Targets, layout.Region{ID: id, Y: len(b.Lines), W: cells, H: 1})
 		}
-		b.Lines[y+i] = layout.Pad(b.Lines[y+i], x) + line
-		if cells := ansi.StringWidth(line); c.id != "" && cells > 0 {
-			b.Targets = append(b.Targets, layout.Region{ID: c.id, X: x, Y: y + i, W: cells, H: 1})
-		}
+		b.Lines = append(b.Lines, line)
 	}
 }
 
-func (o View) Switch(id string) (components.Switch, bool) {
+func (o View) Switch(id string) (widget.Switch, bool) {
 	switch id {
 	case "core.toggle":
 		control, _ := o.coreStatus()
@@ -193,17 +182,17 @@ func (o View) Switch(id string) (components.Switch, bool) {
 	case "tun.toggle":
 		return o.network().TUNStatus().Toggle, true
 	default:
-		return components.Switch{}, false
+		return widget.Switch{}, false
 	}
 }
 
-func (o View) switchOptions(id, surface string) components.SwitchOptions {
+func (o View) switchOptions(id, surface string) widget.SwitchOptions {
 	var position *float64
 	if o.SwitchPosition != nil {
 		position = o.SwitchPosition(id)
 	}
-	return components.SwitchOptions{
+	return widget.SwitchOptions{
 		Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id && o.OpenSelect == "", Dim: o.Dim,
-		Capsule: o.Shape == components.ShapeCapsule, Plain: o.PlainSwitches || o.PlainButtons, Position: position,
+		Capsule: o.Shape == widget.ShapeCapsule, Plain: o.PlainSwitches || o.PlainButtons, Position: position,
 	}
 }

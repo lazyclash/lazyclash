@@ -24,6 +24,16 @@ class ProxyActionLookupTests(unittest.TestCase):
         screen.feed("  PROXY   AUTO    Selector   ⚡︎   ⌖   ≡   7  ⌄\r\n  AUTO    HK 02   URLTest    ⚡︎   ⌖   ≡   4  ⌄".encode())
         self.assertEqual(helpers["group_header"](terminal, "AUTO")[:2], (2, 1))
 
+    def test_group_disclosure_stops_before_the_scrollbar(self):
+        helpers = runpy.run_path(str(Path(__file__).with_name("proxies-pty.py")))
+        for rail in ("│", "┃", "↑", "↓", "↕"):
+            with self.subTest(rail=rail):
+                screen = Screen(40, 4)
+                screen.feed(f"  工作│组  台北  7  ⌄    {rail} \r\n  NODE  1  ⌄  text".encode())
+                terminal = SimpleNamespace(screen=screen)
+                self.assertEqual(helpers["group_disclosure"](terminal, "工作│组"), "⌄")
+                self.assertIsNone(helpers["group_disclosure"](terminal, "NODE"))
+
     def test_rule_mode_marker_precedes_title_padding(self):
         helpers = runpy.run_path(str(Path(__file__).with_name("proxies-pty.py")))
         words = helpers["labels"]("en")

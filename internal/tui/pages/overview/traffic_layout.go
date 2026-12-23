@@ -5,9 +5,9 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type trafficField struct {
@@ -83,7 +83,7 @@ func (f trafficFields) lines(o View, width, fixedRows int) []string {
 			w := (col+1)*inner/cols - col*inner/cols
 			row[col] = layout.Center(layout.Block{Lines: []string{field.label, field.value}}, w, 2)
 		}
-		body.Append(components.Join(0, row[:cols]...))
+		body.Append(widget.Join(0, row[:cols]...))
 	}
 	return body.Lines
 }
@@ -122,8 +122,8 @@ func (f trafficFields) inline(o View, width int) []string {
 		if col >= minWidth {
 			return []string{layout.Pair(a.label, a.value, col) + strings.Repeat(" ", gap) + layout.Pair(b.label, b.value, inner-col-gap)}
 		}
-		return append(overviewLabelSlot(o, inner, a.label, a.value, "", true).Lines,
-			overviewLabelSlot(o, inner, b.label, b.value, "", true).Lines...)
+		return append(overviewLabelSlot(o, inner, a.label, a.value, "").Lines,
+			overviewLabelSlot(o, inner, b.label, b.value, "").Lines...)
 	}
 	lines := pair(up, down, rateWidth)
 	lines = append(lines, pair(totalUp, totalDown, detailWidth)...)

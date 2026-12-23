@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"reflect"
 	"slices"
@@ -14,9 +16,7 @@ import (
 func checkDNSPolicy(t *testing.T, raw []byte, field string, want ...string) {
 	t.Helper()
 	var config struct{ DNS map[string]yaml.Node }
-	if err := yaml.Unmarshal(raw, &config); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, yaml.Unmarshal(raw, &config))
 	policy := config.DNS[field]
 	if policy.Kind != yaml.MappingNode {
 		t.Fatalf("dns.%s is not a mapping", field)
@@ -52,7 +52,7 @@ dns:
 		}},
 		{"mode", func() ([]byte, error) { return WithMode(opts.Base, "global") }},
 		{"general", func() ([]byte, error) { return WithGeneralSettings(opts.Base, DefaultGeneralSettings(), false) }},
-		{"listeners", func() ([]byte, error) { return Effective(opts.Base, opts.Controller, opts.Secret, opts.MixedPort) }},
+		{"listeners", func() ([]byte, error) { return EffectiveListeners(opts) }},
 		{"enable TUN", func() ([]byte, error) { return WithTUN(opts.Base, true, "lazyclash-test") }},
 		{"disable TUN", func() ([]byte, error) { return WithTUN(opts.Base, false, "") }},
 		{"without TUN", func() ([]byte, error) { return WithoutTUN(opts.Base, DefaultGeneralSettings()) }},
@@ -63,9 +63,7 @@ dns:
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := tc.rewrite()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			checkDNSPolicy(t, out, "nameserver-policy", "rule-set:z", "rule-set:a")
 			checkDNSPolicy(t, out, "proxy-server-nameserver-policy", "z.example", "a.example")
 		})
@@ -86,9 +84,7 @@ func TestDNSPolicyLayerOrderAndValues(t *testing.T) {
   proxy-server-nameserver-policy: {w: fourth, a: fifth}
 `)
 	out, err := Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	preview, _, err := BuildWithReport(opts)
 	if err != nil || !bytes.Equal(out, preview) {
 		t.Fatalf("preview and build disagree: %v", err)
@@ -100,9 +96,7 @@ func TestDNSPolicyLayerOrderAndValues(t *testing.T) {
 			Policy map[string]any `yaml:"nameserver-policy"`
 		}
 	}
-	if err := yaml.Unmarshal(out, &actual); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, yaml.Unmarshal(out, &actual))
 	want := map[string]any{"z": []any{"new"}, "a": "kept", "m": "replaced", "c": "added", "v": "local", "d": "last"}
 	if !reflect.DeepEqual(actual.DNS.Policy, want) {
 		t.Fatalf("merged policy = %#v, want %#v", actual.DNS.Policy, want)
@@ -115,9 +109,7 @@ func TestDNSPolicyResetAndAliases(t *testing.T) {
 		opts.GlobalOverride = []byte(reset)
 		opts.Overrides = []byte("dns: {nameserver-policy: {z: new, a: new}}")
 		out, err := Build(opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		checkDNSPolicy(t, out, "nameserver-policy", "z", "a")
 	}
 	opts := buildOptions(`upstream: &upstream [192.0.2.1]
@@ -133,9 +125,7 @@ defaults: &defaults
 dns: {nameserver-policy: *custom}
 `)
 	out, err := Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	checkDNSPolicy(t, out, "nameserver-policy", "z", "a", "x", "b")
 	checkDNSPolicy(t, out, "proxy-server-nameserver-policy", "z", "a", "m")
 }
@@ -184,9 +174,7 @@ dns:
     123: [192.0.2.3]
 `)
 	out, err := Build(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	checkDNSPolicy(t, out, "nameserver-policy", "before", "z", "a", "y", "after")
 	checkDNSPolicy(t, out, "proxy-server-nameserver-policy", "z.example", "<<", "123")
 	var parsed struct {
@@ -195,9 +183,7 @@ dns:
 			Proxy  map[any]any       `yaml:"proxy-server-nameserver-policy"`
 		}
 	}
-	if err := yaml.Unmarshal(out, &parsed); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, yaml.Unmarshal(out, &parsed))
 	if p := parsed.DNS.Policy; p["z"] != "first" || p["a"] != "explicit" || p["y"] != "second" {
 		t.Fatalf("incorrect YAML merge precedence: %v", p)
 	}

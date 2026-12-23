@@ -1,16 +1,16 @@
 package proxies
 
-import "github.com/nelvko/lazyclash/internal/tui/components"
+import "github.com/nelvko/lazyclash/internal/tui/widget"
 
 const (
-	IconCollapsed   = components.IconExpand
-	IconExpanded    = components.IconCollapse
-	IconBack        = components.IconBack
-	IconEnterGroup  = components.IconEnter
-	IconLocate      = components.IconLocate
-	IconSortDefault = components.IconSort
-	IconSortName    = components.IconSortName
-	IconSortDelay   = components.IconSortDelay
+	IconCollapsed   = widget.IconExpand
+	IconExpanded    = widget.IconCollapse
+	IconBack        = widget.IconBack
+	IconEnterGroup  = widget.IconEnter
+	IconLocate      = widget.IconLocate
+	IconSortDefault = widget.IconSort
+	IconSortName    = widget.IconSortName
+	IconSortDelay   = widget.IconSortDelay
 	IconDelayQueued = "·"
 )
 

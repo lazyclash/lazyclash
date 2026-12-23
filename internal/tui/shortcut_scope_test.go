@@ -30,7 +30,7 @@ func TestShortcutBindingsFollowActivePageAndLayer(t *testing.T) {
 	if got := m.contextHelp(); got != m.tr("navigation.drawer") {
 		t.Fatalf("drawer left editor hints behind: %s", got)
 	}
-	m.notification.panel.open = true
+	m.notification.Panel.Open = true
 	if got := m.contextHelp(); got != m.tr("notification.hints.detail") {
 		t.Fatalf("notification inherited drawer hints: %s", got)
 	}

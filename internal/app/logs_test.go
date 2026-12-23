@@ -14,44 +14,24 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestLogsUnavailableStatesDoNotOpenAPIOrChangeService(t *testing.T) {
-	for _, state := range []string{"uninstalled", "stopped", "unsupported", "unavailable"} {
-		t.Run(state, func(t *testing.T) {
-			a, svc := testApp(t)
-			if state != "uninstalled" {
-				if err := installTestCore(t.Context(), a, ""); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if state == "unsupported" {
-				a.Service, a.PlatformError = nil, errors.New("unsupported fixture")
-			}
-			if state == "unavailable" {
-				svc.verifyErr = errors.New("private-service-error")
-			}
-			var calls atomic.Int32
-			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(500) })
-			err := a.StreamLogs(t.Context(), func(controller.LogEntry) { t.Error("unavailable core emitted logs") })
-			if !errors.Is(err, ErrLogsNotReady) || calls.Load() != 0 || len(svc.actions) != 0 || strings.Contains(err.Error(), "private-") {
-				t.Fatalf("bad unavailable outcome: %v", err)
-			}
-		})
-	}
+	checkUnavailable(t, func(t *testing.T, a *App, state string) {
+		err := a.StreamLogs(t.Context(), func(controller.LogEntry) { t.Error("unavailable core emitted logs") })
+		if !errors.Is(err, ErrLogsNotReady) || strings.Contains(err.Error(), "private-") {
+			t.Fatalf("bad unavailable outcome: %v", err)
+		}
+	})
 }
 
 func TestLogsAreReadOnlyAndParentCancellationClosesLiveConnection(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	before, err := installationTree(filepath.Join(a.Home, "installation"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	manifest, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	started, finished := make(chan struct{}), make(chan struct{})
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {
@@ -131,8 +111,7 @@ func TestLogsDetectChangedCoreEvenWhileStreamIsQuiet(t *testing.T) {
 }
 
 func TestQuietLogsDoNotHoldServiceActionLock(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	started := make(chan struct{})
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {

@@ -10,22 +10,23 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
 func TestOnlySettingsSummarizesSavedMixedPort(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		m := Model{locale: i18n.New(language), ports: newPortsState(), snapshot: app.Snapshot{
+		m := Model{locale: i18n.New(language), network: network.New(), snapshot: app.Snapshot{
 			Installed: true, MixedPort: 7897, RuntimeSettings: app.RuntimeSettings{MixedPort: 7897},
 			Controller: "http://private-user:private-password@127.0.0.1:9097/private-path?token=private-token#private-fragment",
 		}}
-		m.ports.current = app.RuntimeSettings{MixedPort: 18080, ControllerPort: 19090}
-		m.ports.mixed.SetValue("18888")
+		m.network.Current = app.RuntimeSettings{MixedPort: 18080, ControllerPort: 19090}
+		m.network.Mixed.SetValue("18888")
 		for _, width := range []int{40, 100} {
 			o := m.dashboardOptions()
 			o.Snapshot = m.snapshot
 			for name, card := range map[string]layout.Block{
-				"overview": overviewFrame(o).Card("overview.card.dashboard.overview.network", width), "settings": settingspage.Mihomo(o.settingsView(), width).Block,
+				"overview": overviewFrame(o).Card("overview.card.dashboard.overview.network", width), "settings": settings.Mihomo(o.settingsView(), width).Block,
 			} {
 				t.Run(fmt.Sprintf("%s/%s/%d", language, name, width), func(t *testing.T) {
 					plain := ansi.Strip(strings.Join(card.Lines, "\n"))
@@ -67,10 +68,10 @@ func TestProxyPortSummaryPrefersMixedThenHTTPThenSOCKS(t *testing.T) {
 		{0, 0, 0, 0, 7893, "linux", "TProxy 7893"},
 		{0, 0, 0, 0, 7893, "darwin", "已停用"},
 	} {
-		settings := &o.Snapshot.RuntimeSettings
-		settings.MixedPort, settings.HTTPPort, settings.SOCKSPort = tc.mixed, tc.http, tc.socks
-		settings.CoreOS, settings.RedirPort, settings.TProxyPort = tc.coreOS, tc.redirect, tc.tproxy
-		card := settingspage.Mihomo(o.settingsView(), 60)
+		runtimeSettings := &o.Snapshot.RuntimeSettings
+		runtimeSettings.MixedPort, runtimeSettings.HTTPPort, runtimeSettings.SOCKSPort = tc.mixed, tc.http, tc.socks
+		runtimeSettings.CoreOS, runtimeSettings.RedirPort, runtimeSettings.TProxyPort = tc.coreOS, tc.redirect, tc.tproxy
+		card := settings.Mihomo(o.settingsView(), 60)
 		row := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "runtime-settings")
 		want := o.Locale.T("settings.proxyPorts") + " " + tc.summary + " ❯"
 		if strings.Join(strings.Fields(row), " ") != want {
@@ -81,9 +82,9 @@ func TestProxyPortSummaryPrefersMixedThenHTTPThenSOCKS(t *testing.T) {
 
 func TestControlSummaryUsesSavedActiveProtocolsAtEachWidth(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Snapshot: settingsTestSnapshot()}
-	settings := &o.Snapshot.RuntimeSettings
-	settings.ControllerPort, settings.HTTPSAddress = 9090, "[::1]:9443"
-	settings.AllowedOrigins, settings.DoHPath = "https://panel.example", "/dns-query"
+	runtimeSettings := &o.Snapshot.RuntimeSettings
+	runtimeSettings.ControllerPort, runtimeSettings.HTTPSAddress = 9090, "[::1]:9443"
+	runtimeSettings.AllowedOrigins, runtimeSettings.DoHPath = "https://panel.example", "/dns-query"
 	for _, tc := range []struct {
 		width  int
 		paused bool
@@ -92,12 +93,12 @@ func TestControlSummaryUsesSavedActiveProtocolsAtEachWidth(t *testing.T) {
 		{40, false},
 		{120, true},
 	} {
-		settings.ExternalControlPaused = tc.paused
-		card := settingspage.Mihomo(o.settingsView(), tc.width)
-		if !hasAction(card.Targets, "settings.externalControl") || !hasAction(card.Targets, settingspage.ExternalControlToggleID) {
+		runtimeSettings.ExternalControlPaused = tc.paused
+		card := settings.Mihomo(o.settingsView(), tc.width)
+		if !hasAction(card.Targets, "settings.externalControl") || !hasAction(card.Targets, settings.ExternalControlToggleID) {
 			t.Fatalf("width %d, paused %t: external control lost gear or switch", tc.width, tc.paused)
 		}
-		toggle := findTarget(t, Model{targets: card.Targets}, settingspage.ExternalControlToggleID)
+		toggle := findTarget(t, Model{targets: card.Targets}, settings.ExternalControlToggleID)
 		if !toggle.Switch || strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), "panel.example") || strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), "9443") {
 			t.Fatalf("width %d, paused %t: external control row exposed listener details or lost switch", tc.width, tc.paused)
 		}

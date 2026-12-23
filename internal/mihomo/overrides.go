@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,7 +18,7 @@ func CheckOverride(raw []byte) error {
 
 func decodeOverride(raw []byte) (map[string]any, error) {
 	if len(raw) > MaxConfigSize {
-		return nil, diagnostic.New("diagnostic.config.overrideSize", "YAML override exceeds 8 MiB")
+		return nil, diag.New("diagnostic.config.overrideSize", "YAML override exceeds 8 MiB")
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	var doc yaml.Node
@@ -27,7 +27,7 @@ func decodeOverride(raw []byte) (map[string]any, error) {
 		return nil, nil
 	}
 	invalid := func() error {
-		return diagnostic.New("diagnostic.config.overridesMapping", "override must be one YAML mapping with unique keys")
+		return diag.New("diagnostic.config.overridesMapping", "override must be one YAML mapping with unique keys")
 	}
 	if err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, invalid()
@@ -36,7 +36,7 @@ func decodeOverride(raw []byte) (map[string]any, error) {
 		return nil, invalid()
 	}
 	if !standardYAMLTags(&doc) {
-		return nil, diagnostic.New("diagnostic.config.overrideTag", "YAML overrides only accept standard YAML tags")
+		return nil, diag.New("diagnostic.config.overrideTag", "YAML overrides only accept standard YAML tags")
 	}
 	fields, err := configFields(&doc)
 	if err != nil || fields == nil {
@@ -44,7 +44,7 @@ func decodeOverride(raw []byte) (map[string]any, error) {
 	}
 	for _, key := range []string{"set", "prepend-rules", "append-rules"} {
 		if _, exists := fields[key]; exists {
-			return nil, diagnostic.New("diagnostic.config.overrideLegacy", "override contains retired field %s. Use native Mihomo fields and the configuration editors", key)
+			return nil, diag.New("diagnostic.config.overrideLegacy", "override contains retired field %s. Use native Mihomo fields and the configuration editors", key)
 		}
 	}
 	return fields, nil
@@ -68,11 +68,11 @@ func standardYAMLTags(node *yaml.Node) bool {
 func applyOverrideLayers(cfg map[string]any, global, profile []byte, policy instancePolicy, report *ConfigEditView) error {
 	instance, err := decodeOverride(global)
 	if err != nil {
-		return diagnostic.New("diagnostic.config.globalOverrideLayer", "global YAML override: %w", err)
+		return diag.New("diagnostic.config.globalOverrideLayer", "global YAML override: %w", err)
 	}
 	local, err := decodeOverride(profile)
 	if err != nil {
-		return diagnostic.New("diagnostic.config.profileOverrideLayer", "profile YAML override: %w", err)
+		return diag.New("diagnostic.config.profileOverrideLayer", "profile YAML override: %w", err)
 	}
 	mergeMapping(cfg, instance)
 	mergeMapping(cfg, local)

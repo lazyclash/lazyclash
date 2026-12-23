@@ -11,7 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
+	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
@@ -46,7 +46,7 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 			if got := m.restoredContentFocus(pageViewState{group: group, node: node, focus: delayID}); got != delayID {
 				t.Fatalf("provider delay focus restored to %q", got)
 			}
-			m, cmd := click(m, findTarget(t, m, delayID))
+			m, cmd := clickTarget(t, m, delayID)
 			defer m.proxies.StopTests()
 			if cmd == nil {
 				t.Fatal("provider test did not start")

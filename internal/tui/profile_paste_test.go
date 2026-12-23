@@ -1,9 +1,10 @@
 package tui
 
 import (
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -66,7 +67,7 @@ func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 			if scenario == "empty reply" {
 				model, _ = update(model, tea.ClipboardMsg{Selection: ansi.SystemClipboard})
 			} else {
-				model, _ = update(model, profilepage.PasteTimeout{Deadline: deadline})
+				model, _ = update(model, profiles.PasteTimeout{Deadline: deadline})
 			}
 			model, _ = update(model, tea.ClipboardMsg{Content: "late", Selection: ansi.SystemClipboard})
 			if model.profilesUI.URL.Value() != "https://example.invalid/" || model.busy {
@@ -86,7 +87,7 @@ func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 
 func TestProfilePasteDiscardsAbandonedRequest(t *testing.T) {
 	model := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 24)
-	model, _ = click(model, findTarget(t, model, "profiles.url.paste"))
+	model, _ = clickTarget(t, model, "profiles.url.paste")
 	oldDeadline := model.profilesUI.PasteDeadline
 	model, _ = update(model, special(tea.KeyTab))
 	model.activate("profiles.url")
@@ -95,8 +96,8 @@ func TestProfilePasteDiscardsAbandonedRequest(t *testing.T) {
 		t.Fatal("a reply after leaving and returning to the field changed the draft")
 	}
 
-	model, _ = click(model, findTarget(t, model, "profiles.url.paste"))
-	model, _ = update(model, profilepage.PasteTimeout{Deadline: oldDeadline})
+	model, _ = clickTarget(t, model, "profiles.url.paste")
+	model, _ = update(model, profiles.PasteTimeout{Deadline: oldDeadline})
 	if model.profilesUI.PasteDeadline.IsZero() || model.profilesUI.PasteUnavailable {
 		t.Fatal("an old timer ended the next request")
 	}

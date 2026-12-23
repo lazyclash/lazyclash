@@ -9,9 +9,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -19,23 +19,23 @@ func TestWorkspaceBadgeDoesNotTruncateLabelOrPartialCounts(t *testing.T) {
 	m, _ := customizationFixtureModel(t)
 	m.locale = i18n.New(i18n.Chinese)
 	const label = "代理组" // Six display cells.
-	both := profilepage.OverrideCount{Added: 10, Removed: 2}
+	both := overrides.Count{Added: 10, Removed: 2}
 	for _, tc := range []struct {
 		name  string
-		count profilepage.OverrideCount
+		count overrides.Count
 		width int
 		want  string
 	}{
 		{"fits", both, 13, "+10 −2"},
 		{"one short", both, 12, ""},
-		{"addition", profilepage.OverrideCount{Added: 10}, 10, "+10"},
-		{"removal", profilepage.OverrideCount{Removed: 2}, 9, "−2"},
-		{"zero", profilepage.OverrideCount{}, 20, ""},
-		{"error", profilepage.OverrideCount{Unavailable: true}, 20, "计数不可用"},
-		{"compact error", profilepage.OverrideCount{Unavailable: true}, 8, "!"},
+		{"addition", overrides.Count{Added: 10}, 10, "+10"},
+		{"removal", overrides.Count{Removed: 2}, 9, "−2"},
+		{"zero", overrides.Count{}, 20, ""},
+		{"error", overrides.Count{Unavailable: true}, 20, "计数不可用"},
+		{"compact error", overrides.Count{Unavailable: true}, 8, "!"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ansi.Strip(m.workspaceOperationNote(tc.count, label, theme.GridCardBackground, tc.width)); got != tc.want {
+			if got := ansi.Strip(m.overrideView().OperationNote(tc.count, label, theme.GridCardBackground, tc.width)); got != tc.want {
 				t.Fatalf("badge=%q, want %q", got, tc.want)
 			}
 		})
@@ -44,14 +44,14 @@ func TestWorkspaceBadgeDoesNotTruncateLabelOrPartialCounts(t *testing.T) {
 
 func TestWorkspaceRailSeparatesCurrentFocusAndHover(t *testing.T) {
 	m, b := customizationFixtureModel(t)
-	m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
+	m.theme, m.colorProfile, m.noColor = prefs.ThemeDark, colorprofile.TrueColor, false
 	m, _ = update(m, tea.WindowSizeMsg{Width: 132, Height: 38})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+	m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
 	m, _ = update(m, special(tea.KeyTab))
-	preview := findTarget(t, m, customizationRailPreview)
-	local := findTarget(t, m, customizationAction(workspaceProfileItem))
-	rules := findTarget(t, m, customizationAction(workspaceRulesItem))
-	nodes := findTarget(t, m, customizationAction(workspaceProxiesItem))
+	preview := findTarget(t, m, overrides.RailPreview)
+	local := findTarget(t, m, overrides.RowID(overrides.ProfileItem))
+	rules := findTarget(t, m, overrides.RowID(overrides.RulesItem))
+	nodes := findTarget(t, m, overrides.RowID(overrides.ProxiesItem))
 	m, _ = update(m, tea.MouseMotionMsg{X: rules.X + 5, Y: rules.Y})
 	screen := themeViewCells(m)
 	for _, tc := range []struct {
@@ -89,9 +89,9 @@ func TestWorkspaceRailSeparatesCurrentFocusAndHover(t *testing.T) {
 func TestWorkspaceRailKeepsFocusAcrossCompactAndScrolledLayouts(t *testing.T) {
 	m, b := customizationFixtureModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-	local := findTarget(t, m, customizationAction(workspaceProfileItem))
-	rules := findTarget(t, m, customizationAction(workspaceRulesItem))
+	m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+	local := findTarget(t, m, overrides.RowID(overrides.ProfileItem))
+	rules := findTarget(t, m, overrides.RowID(overrides.RulesItem))
 	if rules.Y != local.Y+1 {
 		t.Fatal("short rail should have consecutive entries")
 	}
@@ -105,12 +105,12 @@ func TestWorkspaceRailKeepsFocusAcrossCompactAndScrolledLayouts(t *testing.T) {
 		if size.Width == 40 {
 			m, _ = update(m, special(tea.KeyEnd))
 		}
-		global := findTarget(t, m, customizationAction(workspaceGlobalItem))
+		global := findTarget(t, m, overrides.RowID(overrides.GlobalItem))
 		if themeViewCells(m).CellAt(global.X+1, global.Y).Content != "›" {
 			t.Fatalf("global override lost focus at %+v", size)
 		}
 	}
-	if m.profileDialogs.customization.railTop != 0 {
+	if !hasAction(m.targets, overrides.RailPreview) {
 		t.Fatal("rail remained scrolled after growing")
 	}
 }
@@ -122,9 +122,9 @@ func TestWorkspaceOperationRailSplitsScopesAndKeepsFocusAndInk(t *testing.T) {
 		add, remove   string
 		plain         bool
 	}{
-		{"split-dark", preferences.ThemeDark, 132, 38, theme.Success, theme.Error, false},
-		{"compact-light", preferences.ThemeLight, 80, 24, theme.MistGreen, theme.MistRed, false},
-		{"no-color", preferences.ThemeDark, 80, 24, "", "", true},
+		{"split-dark", prefs.ThemeDark, 132, 38, theme.Success, theme.Error, false},
+		{"compact-light", prefs.ThemeLight, 80, 24, theme.MistGreen, theme.MistRed, false},
+		{"no-color", prefs.ThemeDark, 80, 24, "", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, b := customizationFixtureModel(t)
@@ -134,10 +134,10 @@ func TestWorkspaceOperationRailSplitsScopesAndKeepsFocusAndInk(t *testing.T) {
 			b.saved.Documents.Proxies = "remove: [absent]"
 			b.saved.Documents.Groups = "remove: [12]"
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
-			rules := findTarget(t, m, customizationAction(2))
-			local := findTarget(t, m, customizationAction(workspaceProfileItem))
-			global := findTarget(t, m, customizationAction(workspaceGlobalItem))
+			m.finishCustomization(t, m.openProfileCustomization(b.snapshot.Applied, "profile.0"))
+			rules := findTarget(t, m, overrides.RowID(2))
+			local := findTarget(t, m, overrides.RowID(overrides.ProfileItem))
+			global := findTarget(t, m, overrides.RowID(overrides.GlobalItem))
 			screen := ansi.Strip(m.View().Content)
 			lines := strings.Split(screen, "\n")
 			if strings.Contains(screen, "增量编辑") || !strings.Contains(lines[local.Y-2], "此订阅") ||
@@ -167,20 +167,20 @@ func TestWorkspaceOperationRailSplitsScopesAndKeepsFocusAndInk(t *testing.T) {
 				}
 			}
 			check(rules)
-			if !strings.Contains(lines[findTarget(t, m, customizationAction(3)).Y], "−1") ||
-				!strings.Contains(lines[findTarget(t, m, customizationAction(4)).Y], "计数不可用") {
+			if !strings.Contains(lines[findTarget(t, m, overrides.RowID(3)).Y], "−1") ||
+				!strings.Contains(lines[findTarget(t, m, overrides.RowID(4)).Y], "计数不可用") {
 				t.Fatal("removal-only and unavailable states were not rendered separately")
 			}
 			for range 2 {
 				m, _ = update(m, special(tea.KeyDown))
 			}
 			if tc.width >= customizationWideWidth {
-				rules = findTarget(t, m, customizationRailAction(false, 2))
+				rules = findTarget(t, m, overrides.RailID(false, 2))
 				if m.profileDialogs.customization.Page.Name != "delta-rules" {
 					t.Fatal("wide keyboard navigation did not select Rules")
 				}
 			} else {
-				rules = findTarget(t, m, customizationAction(2))
+				rules = findTarget(t, m, overrides.RowID(2))
 				if m.profileDialogs.customization.Page.Name != "hub" {
 					t.Fatal("compact keyboard navigation opened without Enter")
 				}
@@ -197,20 +197,18 @@ func TestWorkspaceBadgesOnlyRefreshAfterSaving(t *testing.T) {
 	m, b := customizationFixtureModel(t)
 	b.saved.Documents.Rules = "append: ['DOMAIN,old.invalid,DIRECT']\n"
 	m = openWorkspaceEditorFromCard(t, m, "rules")
-	m, _ = click(m, findTarget(t, m, incrementalYAMLTab))
+	m, _ = clickTarget(t, m, overrides.YAMLTabID)
 	m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	const edited = "prepend: ['DOMAIN,new1.invalid,DIRECT']\nappend: ['DOMAIN,new2.invalid,DIRECT']\nremove: ['DOMAIN,old.invalid,DIRECT']\n"
 	m, _ = update(m, tea.PasteMsg{Content: edited})
-	m, cmd := click(m, findTarget(t, m, incrementalFormTab))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.FormTabID)
 	c := &m.profileDialogs.customization
-	if !c.Dirty || c.Saved.Counts[0] != (profilepage.OverrideCount{Added: 1}) {
+	if !c.Dirty || c.Saved.Counts[0] != (overrides.Count{Added: 1}) {
 		t.Fatal("previewing a draft updated the saved-count cache")
 	}
-	m, cmd = click(m, findTarget(t, m, customSave))
-	m = acceptCustomizationFixture(t, m, cmd)
+	m.clickCustomization(t, overrides.SaveID)
 	c = &m.profileDialogs.customization
-	if c.Page.Name != "delta-rules" || c.Saved.Counts[0] != (profilepage.OverrideCount{Added: 2, Removed: 1}) ||
+	if c.Page.Name != "delta-rules" || c.Saved.Counts[0] != (overrides.Count{Added: 2, Removed: 1}) ||
 		!strings.Contains(ansi.Strip(m.View().Content), "+2 −1") {
 		t.Fatal("saving did not refresh the declaration count in the same detail")
 	}

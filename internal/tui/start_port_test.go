@@ -11,8 +11,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
 func (f *fakeBackend) StartWithPort(ctx context.Context, conflict *app.StartPortConflict, port int) error {
@@ -24,7 +26,7 @@ func (f *fakeBackend) StartWithPort(ctx context.Context, conflict *app.StartPort
 
 func testStartConflict(current, suggested int) *app.StartPortConflict {
 	return &app.StartPortConflict{CurrentPort: current, SuggestedPort: suggested,
-		Err: diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", "tcp", fmt.Sprintf("127.0.0.1:%d", current))}
+		Err: diag.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", "tcp", fmt.Sprintf("127.0.0.1:%d", current))}
 }
 
 func TestStartPortConflictFromOverviewAndInstallResult(t *testing.T) {
@@ -55,36 +57,36 @@ func TestStartPortConflictFromOverviewAndInstallResult(t *testing.T) {
 				origin := "core.toggle"
 				if inline {
 					origin = "setup.start"
-					m.completedInstall = &wizardState{step: stepResult, result: app.InstallResult{InstalledVersion: "v1.19.33"}}
+					m.completedInstall = &core.Model{Step: core.Result, Result: app.InstallResult{InstalledVersion: "v1.19.33"}}
 				}
 				m.focus = origin
 				m.layout()
 				m, cmd := update(m, special(tea.KeyEnter))
 				m, _ = update(m, actionCmd(t, cmd)())
 				body := ansi.Strip(m.screen)
-				if !m.ports.open || m.ports.focus != "ports.cancel" || m.ports.startConflict != conflict || !strings.Contains(body, "127.0.0.1:7897") || !strings.Contains(body, "7898") ||
-					!slices.Equal(m.ports.controls, []string{"ports.cancel", "ports.manual", "ports.start"}) {
-					t.Fatalf("missing conflict decision: %v\n%s", m.ports.controls, body)
+				if !m.network.Open || m.network.Focus != "ports.cancel" || m.network.StartConflict != conflict || !strings.Contains(body, "127.0.0.1:7897") || !strings.Contains(body, "7898") ||
+					!slices.Equal(m.network.Controls, []string{"ports.cancel", "ports.manual", "ports.start"}) {
+					t.Fatalf("missing conflict decision: %v\n%s", m.network.Controls, body)
 				}
 				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
 				if m.busy || changes != 0 {
 					t.Fatal("held Enter accepted the new port")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
-				if m.ports.open || m.focus != origin || b.snapshot.Service.Active || changes != 0 {
+				if m.network.Open || m.focus != origin || b.snapshot.Service.Active || changes != 0 {
 					t.Fatalf("cancel did not return to the stopped control: %s", m.focus)
 				}
 				m, cmd = update(m, special(tea.KeyEnter))
 				m, _ = update(m, actionCmd(t, cmd)())
 				if !manual {
-					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+					m, _ = update(m, shiftTab())
 				} else {
-					m, _ = click(m, findTarget(t, m, "ports.manual"))
-					if m.ports.step != "edit" || m.ports.focus != "ports.mixed" {
+					m, _ = clickTarget(t, m, "ports.manual")
+					if m.network.Step != "edit" || m.network.Focus != "ports.mixed" {
 						t.Fatal("manual action did not focus the port input")
 					}
 					m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-					m, _ = update(m, tea.PasteMsg{Content: "8103"})
+					m, _ = update(m, paste("8103"))
 				}
 				m, cmd = update(m, special(tea.KeyEnter))
 				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
@@ -92,8 +94,8 @@ func TestStartPortConflictFromOverviewAndInstallResult(t *testing.T) {
 					t.Fatal("decision did not launch a single asynchronous start")
 				}
 				m, _ = update(m, actionCmd(t, cmd)())
-				if m.ports.open || m.busy || m.completedInstall != nil || !m.snapshot.Service.Active || checks != 2 || changes != 1 {
-					t.Fatalf("start incomplete: open=%v busy=%v inline=%v active=%v checks=%d changes=%d", m.ports.open, m.busy, m.completedInstall != nil, m.snapshot.Service.Active, checks, changes)
+				if m.network.Open || m.busy || m.completedInstall != nil || !m.snapshot.Service.Active || checks != 2 || changes != 1 {
+					t.Fatalf("start incomplete: open=%v busy=%v inline=%v active=%v checks=%d changes=%d", m.network.Open, m.busy, m.completedInstall != nil, m.snapshot.Service.Active, checks, changes)
 				}
 			})
 		}
@@ -116,13 +118,13 @@ func TestStartPortConflictRechecksAndRequiresAnotherDecision(t *testing.T) {
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
-	m, cmd = click(m, findTarget(t, m, "ports.start"))
+	m, cmd = clickTarget(t, m, "ports.start")
 	m, _ = update(m, actionCmd(t, cmd)())
-	if attempts != 1 || m.busy || m.ports.startConflict != second || m.snapshot.Service.Active || !strings.Contains(ansi.Strip(m.screen), "7899") {
+	if attempts != 1 || m.busy || m.network.StartConflict != second || m.snapshot.Service.Active || !strings.Contains(ansi.Strip(m.screen), "7899") {
 		t.Fatalf("raced candidate did not await fresh consent: %s", ansi.Strip(m.screen))
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.ports.open || attempts != 1 || m.focus != "core.toggle" {
+	if m.network.Open || attempts != 1 || m.focus != "core.toggle" {
 		t.Fatal("dismissing changed suggestion started the core")
 	}
 }
@@ -150,7 +152,7 @@ func TestStartPortConflictRequiresFreshStoppedObservation(t *testing.T) {
 				m, _ = update(m, key("3"))
 			}
 			m, _ = update(m, msg)
-			if m.ports.open {
+			if m.network.Open {
 				t.Fatal("opened a conflict decision without a current start intent and a fresh, stopped observation")
 			}
 		})
@@ -162,14 +164,14 @@ func TestStartPortConflictRequiresFreshStoppedObservation(t *testing.T) {
 	m, cmd := update(m, special(tea.KeyEnter))
 	result := actionCmd(t, cmd)()
 	m, _ = update(m, result)
-	m, _ = click(m, findTarget(t, m, "ports.manual"))
+	m, _ = clickTarget(t, m, "ports.manual")
 	m, _ = update(m, result)
-	if !m.ports.open || m.ports.step != "edit" {
+	if !m.network.Open || m.network.Step != "edit" {
 		t.Fatal("a duplicate start result discarded the manual port editor")
 	}
 	b.snapshot.Service.Active, b.snapshot.Service.State, b.snapshot.ServiceObservedAt = true, "active", time.Now()
 	m, _ = update(m, m.refreshCoreStatus()())
-	if m.ports.open || !m.snapshot.Service.Active {
+	if m.network.Open || !m.snapshot.Service.Active {
 		t.Fatal("an external start left a stale port editor open")
 	}
 }

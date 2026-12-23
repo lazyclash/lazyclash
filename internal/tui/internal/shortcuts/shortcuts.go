@@ -37,9 +37,7 @@ var (
 
 	InstallLanguage = letter("L")
 	ToggleSky       = letter("S")
-	ToggleScene     = letter("M")
 	PetCat          = letter("Z")
-	TransferDetails = letter("D")
 	OpenAbout       = letter("A")
 	CloseAbout      = letter("Q")
 	CheckUpdate     = letter("U")

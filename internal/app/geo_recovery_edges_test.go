@@ -10,23 +10,19 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestGeoRecoveryAfterBackupBeforeFenceLeavesRunningCoreUntouched(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, svc := runningApp(t)
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, cfg, live := a.paths()
 	next, err := a.writeGeneration(filepath.Dir(live), m, append([]byte("# candidate\n"), read(t, cfg)...))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	db := "GeoSite.dat"
-	site := testfixture.GeoSite()
+	site := geotest.GeoSite()
 	p := pending{Old: old, New: next, Active: true, Geo: &geoTransition{
 		Kinds: map[string]bool{"geosite": true}, Before: map[string]string{db: digest(site)}, BackupReady: true,
 	}}
@@ -37,23 +33,17 @@ func TestGeoRecoveryAfterBackupBeforeFenceLeavesRunningCoreUntouched(t *testing.
 		t.Fatal(err)
 	}
 	undo := a.geoUndoDirectory(p)
-	if err := os.Mkdir(undo, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Mkdir(undo, 0700))
 	write(t, filepath.Join(undo, db), site)
 	raw, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	journal := filepath.Join(a.Home, "apply-pending.json")
 	write(t, journal, raw)
 	// The manager died between fsyncing BackupReady and installing the
 	// startup fence. The original process subsequently finished an update.
 	updated := bytes.ReplaceAll(site, []byte("example.com"), []byte("example.org"))
 	write(t, filepath.Join(live, db), updated)
-	if err := a.recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.recover(t.Context()))
 	_, current, err := a.load()
 	if err != nil || current != old || !svc.active || len(svc.actions) != 0 || !bytes.Equal(read(t, filepath.Join(live, db)), updated) {
 		t.Fatalf("disturbed a running old generation after backup: current=%q actions=%v err=%v", current, svc.actions, err)
@@ -64,28 +54,19 @@ func TestGeoRecoveryAfterBackupBeforeFenceLeavesRunningCoreUntouched(t *testing.
 
 func TestGeoRecoveryRestoresRequiredCategoryWhenDATTruncatesBetweenEntries(t *testing.T) {
 	a, svc := installedApp(t)
-	source := filepath.Join(t.TempDir(), "source.yaml")
-	write(t, source, []byte("rules: ['GEOSITE,QA,DIRECT', 'MATCH,REJECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "custom-site", source); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "custom-site"); err != nil {
-		t.Fatal(err)
-	}
+	source := fixtureFile(t, "source.yaml", []byte("rules: ['GEOSITE,QA,DIRECT', 'MATCH,REJECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "custom-site", source))
+	testutil.NoError(t, a.Apply(t.Context(), "custom-site"))
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	_, cfg, live := a.paths()
 	db := filepath.Join(live, "GeoSite.dat")
-	cn := testfixture.GeoSite()
+	cn := geotest.GeoSite()
 	qa := bytes.ReplaceAll(cn, []byte("CN"), []byte("QA"))
 	complete := append(bytes.Clone(cn), qa...)
 	write(t, db, complete)
 	before, err := hashGeoFiles(t.Context(), live)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	c := &geoCandidate{Data: t.TempDir(), Before: before, After: maps.Clone(before), Sources: maps.Clone(m.GeoSources)}
 	c.Sources["mmdb"] = digest([]byte("different country source"))
 	svc.active = true
@@ -127,9 +108,7 @@ func TestGeoRecoveryRestoresRequiredCategoryWhenDATTruncatesBetweenEntries(t *te
 		return nil
 	}
 	for range 2 {
-		if err := a.recover(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.recover(t.Context()))
 	}
 	if attempts != 2 || !svc.active || !bytes.Equal(read(t, db), complete) {
 		t.Fatalf("expected one readiness failure then recovery using the original GEO bytes: attempts=%d active=%v", attempts, svc.active)

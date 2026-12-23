@@ -11,9 +11,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/profile"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -28,11 +28,11 @@ func TestProfileUserAgentPlaceholderFollowsSavedDefault(t *testing.T) {
 			}
 			m := profileInteractionsModel(b, 118, 32)
 			m.locale = i18n.New(language)
-			m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
+			m.theme, m.colorProfile, m.noColor = prefs.ThemeDark, colorprofile.TrueColor, false
 			for _, global := range []string{"", "TeamClient/2.0 (test)", ""} {
 				if global != m.snapshot.ClientSettings.SubscriptionUserAgent {
-					m.page, m.focus = "settings", settingspage.SubscriptionsID
-					m.openClientSetting(settingspage.SubscriptionsID)
+					m.page, m.focus = "settings", settings.SubscriptionsID
+					m.openClientSetting(settings.SubscriptionsID)
 					m.clientSetting.inputs[0].SetValue(global)
 					cmd := m.saveClientSetting()
 					if cmd == nil {
@@ -84,7 +84,7 @@ func TestProfileUserAgentPlaceholderDoesNotPersist(t *testing.T) {
 			b := &fakeBackend{
 				snapshot: app.Snapshot{
 					Installed: true, Profiles: []string{record.ID}, ProfileDetails: profileFixtures(record.ID),
-					ClientSettings: preferences.ClientSettings{SubscriptionUserAgent: fallback},
+					ClientSettings: prefs.ClientSettings{SubscriptionUserAgent: fallback},
 				},
 				getProfileSettings: func(context.Context, string) (app.ProfileSettings, error) { return record, nil },
 				saveProfileSettings: func(_ context.Context, value app.ProfileSettings) error {
@@ -116,7 +116,7 @@ func TestProfileUserAgentPlaceholderDoesNotPersist(t *testing.T) {
 				}
 				want := custom
 				if clear {
-					m, _ = click(m, findTarget(t, m, hit.ID+".clear"))
+					m, _ = clickTarget(t, m, hit.ID+".clear")
 					row = strings.Split(ansi.Strip(m.View().Content), "\n")[hit.Y+1]
 					frame := ansi.Cut(row, hit.X, hit.X+hit.W)
 					if m.profileDialogs.fields.userAgent.Value() != "" || strings.TrimSpace(strings.Trim(frame, "│")) != fallback {
@@ -124,7 +124,7 @@ func TestProfileUserAgentPlaceholderDoesNotPersist(t *testing.T) {
 					}
 					want = ""
 				}
-				m, cmd := click(m, findTarget(t, m, "profile-create.save"))
+				m, cmd := clickTarget(t, m, "profile-create.save")
 				m = finishProfileJob(t, m, cmd)
 				if m.form != "" || len(saved) == 0 || saved[len(saved)-1] != want {
 					t.Fatalf("saved %q after clearing=%v, want last value %q", saved, clear, want)

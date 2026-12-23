@@ -16,32 +16,25 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 	a, svc := installedApp(t)
-	if err := a.SetMode(t.Context(), "global"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetMode(t.Context(), "global"))
 	if svc.active || len(svc.actions) != 0 {
 		t.Fatal("mode change started the stopped service")
 	}
 	cache := filepath.Join(a.Home, "installation", "runtime", "cache.db")
 	write(t, cache, []byte("engine-owned-persistent-cache"))
-	profile := filepath.Join(t.TempDir(), "subscription.yaml")
-	write(t, profile, []byte("mode: direct\nproxies: []\nrules: [MATCH,DIRECT]\n"))
-	if err := addTestSubscription(t.Context(), a, "saved", profile); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "saved"); err != nil {
-		t.Fatal(err)
-	}
+	profile := fixtureFile(t, "subscription.yaml", []byte("mode: direct\nproxies: []\nrules: [MATCH,DIRECT]\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", profile))
+	testutil.NoError(t, a.Apply(t.Context(), "saved"))
 	again, err := New(a.Home, a.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	again.Service = svc
-	actual, err := again.GetMode(t.Context())
+	snapshot, err := again.Snapshot(t.Context())
+	actual := snapshot.Mode
 	if err != nil || actual.Desired != "global" || actual.Running || actual.Actual != "" {
 		t.Fatalf("mode was not preserved across entry points: %+v %v", actual, err)
 	}
@@ -53,13 +46,12 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 		t.Fatal("profile switch modified the engine-owned cache")
 	}
 	again.Validate = a.Validate
-	if err := editProfileOverrides(t, again, "saved", []byte("mode: rule")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, editProfileOverrides(t, again, "saved", []byte("mode: rule")))
 	if err := again.SetMode(t.Context(), "inherit"); err == nil {
 		t.Fatal("accepted a non-concrete routing mode")
 	}
-	actual, err = again.GetMode(t.Context())
+	snapshot, err = again.Snapshot(t.Context())
+	actual = snapshot.Mode
 	if err != nil || actual.Desired != "global" || len(svc.actions) != 0 {
 		t.Fatalf("profile override changed the instance mode: %+v (%v)", actual, err)
 	}
@@ -68,13 +60,9 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 func runningDirectMode(t *testing.T) (*App, *fakeService, *profileLifecycleService, string) {
 	t.Helper()
 	a, svc := installedApp(t)
-	if err := a.SetMode(t.Context(), "direct"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetMode(t.Context(), "direct"))
 	_, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	unit := &profileLifecycleService{Services: svc, status: service.Status{Active: true, State: "active", PID: 42, StartTimestampMonotonic: 1234}}
 	a.Service = unit
 	return a, svc, unit, old
@@ -87,13 +75,13 @@ func TestReapplySavedModePatchesBeforeReadbackAndCanRetry(t *testing.T) {
 	var requests []string
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
 		switch req.Method + " " + req.URL.Path {
+		case "GET /proxies":
+			return proxyTestResponse(req, `{"proxies":{}}`), nil
 		case "GET /version":
 			return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
 		case "PATCH /configs":
 			var payload struct{ Mode string }
-			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.NewDecoder(req.Body).Decode(&payload))
 			requests = append(requests, "PATCH "+payload.Mode)
 			actual = payload.Mode
 		case "GET /configs":
@@ -106,8 +94,8 @@ func TestReapplySavedModePatchesBeforeReadbackAndCanRetry(t *testing.T) {
 		}
 		return proxyTestResponse(req, `{"mode":"`+actual+`","tun":{"enable":false}}`), nil
 	})}
-	if _, err := a.GetMode(t.Context()); err == nil {
-		t.Fatal("expected initial mode read to fail")
+	if snapshot, err := a.Snapshot(t.Context()); err != nil || !snapshot.Mode.Running || snapshot.Mode.ErrorDiagnostic == nil || snapshot.Mode.Actual != "" {
+		t.Fatalf("expected a running core with an unreadable mode: %+v, %v", snapshot.Mode, err)
 	}
 	for _, allowReadback := range []bool{false, true} {
 		readable = allowReadback
@@ -150,6 +138,9 @@ func TestModeLiveApplyAndRollback(t *testing.T) {
 			failRead := tc.name == "readback-failure" || tc.name == "restore-rejected"
 			rejectRestore := tc.name == "restore-rejected"
 			a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet && req.URL.Path == "/proxies" {
+					return proxyTestResponse(req, `{"proxies":{}}`), nil
+				}
 				if req.URL.Path == "/version" {
 					return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
 				}
@@ -165,9 +156,7 @@ func TestModeLiveApplyAndRollback(t *testing.T) {
 					}
 				case http.MethodPatch:
 					var payload struct{ Mode string }
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, json.NewDecoder(req.Body).Decode(&payload))
 					requests = append(requests, "PATCH "+payload.Mode)
 					if tc.name == "rejected" || (payload.Mode == "direct" && rejectRestore) {
 						code = http.StatusBadRequest
@@ -193,11 +182,10 @@ func TestModeLiveApplyAndRollback(t *testing.T) {
 				if err != nil || current == old || m.Mode != "global" || actual != "global" {
 					t.Fatalf("mode was not committed: generation=%q saved=%q actual=%q error=%v", current, m.Mode, actual, err)
 				}
-				if err := a.SetMode(ctx, "direct"); err != nil {
-					t.Fatal(err)
-				}
-				mode, err := a.GetMode(ctx)
-				if err != nil || !mode.Running || mode.Desired != "direct" || mode.Actual != "direct" || len(svc.actions) != 0 {
+				testutil.NoError(t, a.SetMode(ctx, "direct"))
+				snapshot, err := a.Snapshot(ctx)
+				mode := snapshot.Mode
+				if err != nil || mode.Error != "" || !mode.Running || mode.Desired != "direct" || mode.Actual != "direct" || len(svc.actions) != 0 {
 					t.Fatalf("switching back to direct: %+v actions=%v error=%v", mode, svc.actions, err)
 				}
 			} else {
@@ -252,9 +240,7 @@ func TestLostModePatchReplyFencesOnlyItsRunningProcess(t *testing.T) {
 				case "PATCH /configs":
 					patches++
 					var payload struct{ Mode string }
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, json.NewDecoder(req.Body).Decode(&payload))
 					if patches != 1 {
 						if scenario != "replaced-process" || profileProcess(unit.status) == original || patches != 2 || payload.Mode != "direct" {
 							t.Fatal("unexpected reverse PATCH after losing the first reply")
@@ -269,9 +255,7 @@ func TestLostModePatchReplyFencesOnlyItsRunningProcess(t *testing.T) {
 					}
 					switch scenario {
 					case "stop-requested":
-						if err := a.rememberStop(); err != nil {
-							t.Fatal(err)
-						}
+						testutil.NoError(t, a.rememberStop())
 					case "process-stopped":
 						unit.status = service.Status{State: "inactive"}
 					case "replaced-process":
@@ -309,9 +293,7 @@ func TestLostModePatchReplyFencesOnlyItsRunningProcess(t *testing.T) {
 					t.Fatal("pending request lost before the service stopped", err)
 				}
 				unit.status = service.Status{State: "inactive"}
-				if err := a.recover(t.Context()); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.recover(t.Context()))
 				fallthrough
 			case "process-stopped", "replaced-process":
 				if len(svc.actions) != 0 {
@@ -333,9 +315,7 @@ func TestUnsupportedManagerTUNBoundary(t *testing.T) {
 	if err := a.SetTUN(t.Context(), true); err == nil || !strings.Contains(err.Error(), "requires Linux") {
 		t.Fatal("TUN enable did not expose its unsupported privilege boundary", err)
 	}
-	if err := a.SetTUN(t.Context(), false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SetTUN(t.Context(), false))
 	c := a.serviceCapabilities()
 	if c.Scope != "user" || c.TUN.Supported || c.TUN.Reason == "" {
 		t.Fatalf("incorrect capability report: %+v", c)
@@ -344,17 +324,12 @@ func TestUnsupportedManagerTUNBoundary(t *testing.T) {
 	if !maps.Equal(before, after) || len(svc.actions) != 0 {
 		t.Fatal("unsupported TUN operation modified the installation or service")
 	}
-	profile := filepath.Join(t.TempDir(), "tun.yaml")
-	write(t, profile, []byte("mixed-port: 7899\ntun: {enable: true, device: foreign}\nrules: ['MATCH,DIRECT']\n"))
-	if err := addTestSubscription(t.Context(), a, "tun", profile); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "tun"); err != nil {
-		t.Fatal(err)
-	}
+	profile := fixtureFile(t, "tun.yaml", []byte("mixed-port: 7899\ntun: {enable: true, device: foreign}\nrules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "tun", profile))
+	testutil.NoError(t, a.Apply(t.Context(), "tun"))
 	_, config, _ := a.paths()
 	raw := read(t, config)
-	if on, err := mihomo.ConfigTUN(raw); err != nil || on || strings.Contains(string(raw), "foreign") {
+	if applied, err := mihomo.ReadAppliedConfig(raw, "", mihomo.GeneralSettings{}); err != nil || applied.TUN || strings.Contains(string(raw), "foreign") {
 		t.Fatal("applying the profile imported its TUN policy", err)
 	}
 	if strings.Contains(string(raw), "mixed-port: 7899") || len(svc.actions) != 0 {
@@ -363,8 +338,7 @@ func TestUnsupportedManagerTUNBoundary(t *testing.T) {
 }
 
 func TestTUNOffConfirmsActualState(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
+	a, _ := runningApp(t)
 	for _, body := range []string{`{"mode":"rule","tun":{"enable":false}}`, `{"mode":"rule","tun":{"enable":true}}`, `{}`} {
 		a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), Request: r}, nil
@@ -378,14 +352,9 @@ func TestTUNOffConfirmsActualState(t *testing.T) {
 
 func TestSelectWithSubscriptionSelectionCacheDisabled(t *testing.T) {
 	a, svc := installedApp(t)
-	path := filepath.Join(t.TempDir(), "subscription.yaml")
-	write(t, path, []byte("profile: {store-selected: false}\nproxy-groups: [{name: Choice, type: select, proxies: [DIRECT, REJECT]}]\nrules: ['MATCH,Choice']\n"))
-	if err := addTestSubscription(t.Context(), a, "saved", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "saved"); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "subscription.yaml", []byte("profile: {store-selected: false}\nproxy-groups: [{name: Choice, type: select, proxies: [DIRECT, REJECT]}]\nrules: ['MATCH,Choice']\n"))
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", path))
+	testutil.NoError(t, a.Apply(t.Context(), "saved"))
 	_, config, _ := a.paths()
 	before := read(t, config)
 	if !bytes.Contains(before, []byte("store-selected: false")) {
@@ -403,9 +372,7 @@ func TestSelectWithSubscriptionSelectionCacheDisabled(t *testing.T) {
 			return proxyTestResponse(r, `{"proxies":{"Choice":{"type":"Selector","now":"`+selected+`","all":["DIRECT","REJECT"]}}}`), nil
 		case "PUT /proxies/Choice":
 			var payload struct{ Name string }
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 			selected = payload.Name
 			return proxyTestResponse(r, ""), nil
 		default:
@@ -413,9 +380,7 @@ func TestSelectWithSubscriptionSelectionCacheDisabled(t *testing.T) {
 			return nil, nil
 		}
 	})}
-	if err := a.Select(t.Context(), "Choice", "REJECT"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Select(t.Context(), "Choice", "REJECT"))
 	if selected != "REJECT" || !reflect.DeepEqual(requests, []string{"GET /proxies", "PUT /proxies/Choice", "GET /proxies"}) {
 		t.Fatalf("selection = %q, controller requests = %v", selected, requests)
 	}

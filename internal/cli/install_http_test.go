@@ -16,8 +16,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) {
@@ -28,10 +29,10 @@ func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) 
 		remote, local string
 		data          []byte
 	}{
-		{"geoip.metadb", "geoip.metadb", testfixture.CountryMMDB()},
-		{"geosite.dat", "GeoSite.dat", testfixture.GeoSite()},
-		{"geoip.dat", "GeoIP.dat", testfixture.GeoIP()},
-		{"GeoLite2-ASN.mmdb", "ASN.mmdb", testfixture.ASNMMDB()},
+		{"geoip.metadb", "geoip.metadb", geotest.CountryMMDB()},
+		{"geosite.dat", "GeoSite.dat", geotest.GeoSite()},
+		{"geoip.dat", "GeoIP.dat", geotest.GeoIP()},
+		{"GeoLite2-ASN.mmdb", "ASN.mmdb", geotest.ASNMMDB()},
 	}
 	geoAssets := make(map[string][]byte)
 	for _, file := range geoFiles {
@@ -42,9 +43,7 @@ func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) 
 	var archive bytes.Buffer
 	gz := gzip.NewWriter(&archive)
 	_, _ = fmt.Fprintf(gz, "#!/bin/sh\necho 'Mihomo Meta %s fixture'\n", version)
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, gz.Close())
 	prefix := archive.Len() / 2
 	const etag = `"fixture-v1"`
 	var mu sync.Mutex

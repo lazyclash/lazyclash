@@ -100,6 +100,14 @@ class ScreenLookupTests(unittest.TestCase):
 
 
 class InputTests(unittest.TestCase):
+    def test_settings_gear_click_uses_the_requested_row(self):
+        terminal = PollingTerminal([{}])
+        terminal.screen = smoke.Screen(40, 3)
+        terminal.screen.feed("Allow LAN ⚙︎  ⓘ    ██░░\r\nHTTP(S) Listener ⚙︎    ░░██".encode())
+        terminal.click = Mock()
+        terminal.click_settings_gear("HTTP(S) Listener")
+        terminal.click.assert_called_once_with(17, 1)
+
     def test_mouse_and_paste_keep_one_write_and_read_without_settling(self):
         terminal = object.__new__(smoke.Terminal)
         terminal.send, terminal.read, terminal.settle = Mock(), Mock(), Mock()

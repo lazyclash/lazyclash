@@ -18,6 +18,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func transfer(ctx context.Context, dest string, source string, expectedSize int64, expectedVersion string, client *http.Client, progress func(download.Progress)) error {
@@ -35,9 +36,7 @@ func TestDownloadChecksBeforePublishAndKeepsExistingFiles(t *testing.T) {
 	dest := filepath.Join(dir, "mihomo")
 	cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL}
 	var events []download.Progress
-	if err := Download(t.Context(), dest, "", release, cfg, func(p download.Progress) { events = append(events, p) }); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, Download(t.Context(), dest, "", release, cfg, func(p download.Progress) { events = append(events, p) }))
 	var stages []string
 	for _, p := range events {
 		if !slices.Contains(stages, p.Stage) {
@@ -146,9 +145,7 @@ func TestDownloadUnknownTotalReportsActualBytes(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "mihomo")
 	var final download.Progress
 	err := transfer(t.Context(), dest, server.URL, 0, "v1.2.3", server.Client(), func(p download.Progress) { final = p })
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if final.Total != 0 || final.Downloaded != int64(len(archive)) || final.Stage != "done" {
 		t.Fatalf("incorrect unknown-length progress %+v", final)
 	}
@@ -182,9 +179,7 @@ func TestDownloadBoundsActualCompressedAndExtractedBytes(t *testing.T) {
 		var archive bytes.Buffer
 		gz := gzip.NewWriter(&archive)
 		_, _ = io.Copy(gz, io.LimitReader(zeroReader{}, (128<<20)+1))
-		if err := gz.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, gz.Close())
 		client := &http.Client{Transport: downloadTransportFunc(func(r *http.Request) (*http.Response, error) {
 			return fixtureResponse(r, 200, "application/gzip", archive.Bytes()), nil
 		})}
@@ -208,9 +203,7 @@ func TestDownloadDoesNotReplaceDestinationCreatedDuringVerification(t *testing.T
 	dest := filepath.Join(dir, "mihomo")
 	err := transfer(t.Context(), dest, "https://fixture.invalid/core", 0, "v1.2.3", client, func(p download.Progress) {
 		if p.Stage == "verify" {
-			if err := os.WriteFile(dest, []byte("existing"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(dest, []byte("existing"), 0600))
 		}
 	})
 	if err == nil {

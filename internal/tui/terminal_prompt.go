@@ -8,11 +8,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const terminalForm = "terminal-prompt"
@@ -35,8 +36,8 @@ func (m *Model) offerTerminalActivation() {
 	if command == "" || !m.snapshot.TerminalProxy.Desired || m.quitting || op.Page != m.page || m.inputLayer() != layerPage {
 		return
 	}
-	if i := m.notification.itemIndex(op.ID, op.Key); i >= 0 && m.notification.items[i].Kind == "working" {
-		m.dismissNotificationID(m.notification.items[i].ID)
+	if i := m.notification.Index(op.ID, op.Key); i >= 0 && m.notification.Items[i].Kind == "working" {
+		m.dismissNotificationID(m.notification.Items[i].ID)
 	}
 	m.form, m.terminalPrompt = terminalForm, terminalPrompt{focus: "terminalPrompt.confirm", command: command}
 }
@@ -48,7 +49,7 @@ func (m *Model) renderTerminalPrompt(base string) (string, []layout.Region) {
 	width := min(m.width, 72)
 	if p.command != "" {
 		title = m.tr("terminal.activateTitle")
-		inner := max(1, width-2*components.DialogPadding)
+		inner := max(1, width-2*widget.DialogPadding)
 		help := m.tr("terminal.activateHelp")
 		if ansi.StringWidth(help) > inner {
 			// Break between steps so the final punctuation never wraps alone.
@@ -61,9 +62,9 @@ func (m *Model) renderTerminalPrompt(base string) (string, []layout.Region) {
 		}
 	}
 	cancel, confirm := p.labels()
-	b := m.confirmationBlock(width, theme.Render(title, theme.Foreground, modalBackground, false), details,
-		m.modalButton("terminalPrompt.cancel", m.tr(cancel), components.ButtonSecondary, p.focus),
-		m.modalButton("terminalPrompt.confirm", m.tr(confirm), components.ButtonPrimary, p.focus))
+	b := modal.Confirmation(width, m.modalHeight(), theme.Render(title, theme.Foreground, modalBackground, false), details,
+		m.modalButton("terminalPrompt.cancel", m.tr(cancel), widget.ButtonSecondary, p.focus),
+		m.modalButton("terminalPrompt.confirm", m.tr(confirm), widget.ButtonPrimary, p.focus))
 	if len(b.Targets) == 0 {
 		p.focus = "terminalPrompt.cancel"
 		return m.renderModalNotice(m.resizeDialogMessage())
@@ -87,6 +88,7 @@ func (m *Model) terminalPromptAction(id string) tea.Cmd {
 		if m.snapshotStale || !m.snapshot.TerminalProxy.Desired || command != networkview.ActivationCommand(m.snapshot.TerminalProxy) {
 			return nil
 		}
+		m.exitResult.ActivationToPaste = command
 		return tea.Sequence(tea.SetClipboard(command), m.requestQuit())
 	}
 	if on, ok := m.navigationOptions().networkView().TerminalStatus().Toggle.Intent(); !ok || !on {
@@ -98,7 +100,7 @@ func (m *Model) terminalPromptAction(id string) tea.Cmd {
 func (m *Model) startTerminalProxy(conflict *app.StartPortConflict, port int) tea.Cmd {
 	backend, ok := m.backend.(interface {
 		terminalProxyBackend
-		EnsureTerminalProxy(context.Context) (shellintegration.Status, error)
+		EnsureTerminalProxy(context.Context) (shellproxy.Status, error)
 		StartWithPort(context.Context, *app.StartPortConflict, int) error
 	})
 	if !ok {

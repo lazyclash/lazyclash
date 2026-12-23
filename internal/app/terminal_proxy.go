@@ -9,29 +9,29 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
-func (a *App) terminalEndpoint(port int) shellintegration.Endpoint {
-	return shellintegration.Endpoint{Namespace: a.proxyNamespace(), Host: localproxy.Host, Port: port}
+func (a *App) terminalEndpoint(port int) shellproxy.Endpoint {
+	return shellproxy.Endpoint{Namespace: a.proxyNamespace(), Host: proxy.Host, Port: port}
 }
 
-func (a *App) terminalProxyStatus() shellintegration.Status {
-	m, err := shellintegration.New()
+func (a *App) terminalProxyStatus() shellproxy.Status {
+	m, err := shellproxy.New()
 	if err != nil {
-		return shellintegration.Status{State: "unsupported", Detail: err.Error()}
+		return shellproxy.Status{State: "unsupported", Detail: err.Error()}
 	}
 	s, err := m.Current()
 	if err != nil {
 		s.Detail, s.Diagnostic = err.Error(), err
 		s.State = "error"
-		if errors.Is(err, shellintegration.ErrInstallPending) {
+		if errors.Is(err, shellproxy.ErrInstallPending) {
 			s.State = "incomplete" // Enabling can resume this interrupted installation.
 		}
 	}
@@ -45,25 +45,25 @@ func (a *App) SetTerminalProxy(ctx context.Context, enabled bool) error {
 
 // EnsureTerminalProxy starts a stopped core if necessary. Only the calling
 // shell's hook can apply the request when the prompt returns.
-func (a *App) EnsureTerminalProxy(ctx context.Context) (shellintegration.Status, error) {
+func (a *App) EnsureTerminalProxy(ctx context.Context) (shellproxy.Status, error) {
 	if err := a.setTerminalProxy(ctx, true, true); err != nil {
-		return shellintegration.Status{}, err
+		return shellproxy.Status{}, err
 	}
 	return a.terminalProxyStatus(), nil
 }
 
 func (a *App) setTerminalProxy(ctx context.Context, enabled, startIfStopped bool) error {
-	m, err := shellintegration.New()
+	m, err := shellproxy.New()
 	if err != nil {
 		return err
 	}
 	s, err := m.Current()
 	// An interrupted startup-file transaction can be resumed by the next enable.
-	if err != nil && !(enabled && errors.Is(err, shellintegration.ErrInstallPending)) {
+	if err != nil && !(enabled && errors.Is(err, shellproxy.ErrInstallPending)) {
 		return err
 	}
 	if s.State == "unsupported" {
-		return diagnostic.New("diagnostic.shell.interactive", "Terminal proxy requires an interactive Bash, Zsh or Fish session on Linux")
+		return diag.New("diagnostic.shell.interactive", "Terminal proxy requires an interactive Bash, Zsh or Fish session on Linux")
 	}
 	if !enabled {
 		if err := ctx.Err(); err != nil {
@@ -105,11 +105,11 @@ func (a *App) startTerminalCoreLocked(ctx context.Context, m manifest, status se
 		return a.waitReady(ctx, m)
 	}
 	if !serviceStopped(status) {
-		return diagnostic.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
+		return diag.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
 	}
 	settings := manifestSettings(m)
 	if settings.MixedPort == 0 {
-		return diagnostic.New("diagnostic.settings.mixedDisabled", "enable a mixed proxy port before exporting shell proxy settings")
+		return diag.New("diagnostic.settings.mixedDisabled", "enable a mixed proxy port before exporting shell proxy settings")
 	}
 	if settings.LoopbackMixedPort() == 0 {
 		return terminalLoopbackUnavailable()
@@ -121,37 +121,37 @@ func (a *App) startTerminalCoreLocked(ctx context.Context, m manifest, status se
 
 // Inspect and probe under the same lock. A live core with a failed probe must
 // never be restarted. Only an explicit enable may start a stopped core.
-func (a *App) terminalEndpointLocked(ctx context.Context, startIfStopped bool) (shellintegration.Endpoint, error) {
+func (a *App) terminalEndpointLocked(ctx context.Context, startIfStopped bool) (shellproxy.Endpoint, error) {
 	m, status, err := a.proxyCoreLocked(ctx)
 	if startIfStopped && a.installationAbsent(err) {
-		return shellintegration.Endpoint{}, diagnostic.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
+		return shellproxy.Endpoint{}, diag.New("diagnostic.runtime.notInstalled", "Mihomo is not installed")
 	}
 	if err != nil {
-		return shellintegration.Endpoint{}, err
+		return shellproxy.Endpoint{}, err
 	}
 	if startIfStopped && !status.Active {
 		if err := a.startTerminalCoreLocked(ctx, m, status); err != nil {
-			return shellintegration.Endpoint{}, err
+			return shellproxy.Endpoint{}, err
 		}
 		// Starting can publish a new generation. Verify its actual listener.
 		return a.terminalEndpointLocked(ctx, false)
 	}
 	port, err := a.liveLoopbackPort(ctx, m, status, false)
 	if err != nil {
-		return shellintegration.Endpoint{}, err
+		return shellproxy.Endpoint{}, err
 	}
 	return a.configuredTerminalEndpointLocked(ctx, port, m.proxyUsers)
 }
 
-func (a *App) configuredTerminalEndpointLocked(ctx context.Context, port int, users []string) (shellintegration.Endpoint, error) {
-	prefs, _, err := preferences.Read(a.SettingsDir)
+func (a *App) configuredTerminalEndpointLocked(ctx context.Context, port int, users []string) (shellproxy.Endpoint, error) {
+	saved, _, err := prefs.Read(a.SettingsDir)
 	if err != nil {
-		return shellintegration.Endpoint{}, err
+		return shellproxy.Endpoint{}, err
 	}
-	return a.probeTerminalEndpoint(ctx, port, users, prefs.BypassRules.For(localproxy.TerminalBypass))
+	return a.probeTerminalEndpoint(ctx, port, users, saved.BypassRules.For(proxy.TerminalBypass))
 }
 
-func (a *App) probeTerminalEndpoint(ctx context.Context, port int, users []string, bypass string) (shellintegration.Endpoint, error) {
+func (a *App) probeTerminalEndpoint(ctx context.Context, port int, users []string, bypass string) (shellproxy.Endpoint, error) {
 	endpoint := a.terminalEndpoint(port)
 	endpoint.Bypass = bypass
 	if port == 0 {
@@ -168,8 +168,8 @@ func (a *App) probeTerminalEndpoint(ctx context.Context, port int, users []strin
 	return endpoint, err
 }
 
-func publishTerminalEndpoint(ctx context.Context, endpoint shellintegration.Endpoint) error {
-	m, err := shellintegration.New()
+func publishTerminalEndpoint(ctx context.Context, endpoint shellproxy.Endpoint) error {
+	m, err := shellproxy.New()
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func (a *App) UpdateTerminalIntegration(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	manager, err := shellintegration.New()
+	manager, err := shellproxy.New()
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func prepareTerminalIntegration(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	manager, err := shellintegration.New()
+	manager, err := shellproxy.New()
 	if err != nil {
 		return err
 	}
@@ -210,18 +210,18 @@ func (a *App) saveTerminalDefaultLocked(ctx context.Context, enabled *bool) erro
 	if enabled == nil {
 		return nil
 	}
-	prefs, old, err := preferences.Read(a.SettingsDir)
+	values, old, err := prefs.Read(a.SettingsDir)
 	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if prefs.TerminalDefault == *enabled {
+	if values.TerminalDefault == *enabled {
 		return nil
 	}
-	prefs.TerminalDefault = *enabled
-	return preferences.Write(ctx, a.SettingsDir, prefs, old)
+	values.TerminalDefault = *enabled
+	return prefs.Write(ctx, a.SettingsDir, values, old)
 }
 
 func (a *App) TerminalDefaultNamespace(ctx context.Context) string {
@@ -240,7 +240,7 @@ func (a *App) TerminalDefaultNamespace(ctx context.Context) string {
 }
 
 func (a *App) observeTerminalDefault(ctx context.Context) (enabled, retry bool) {
-	path := filepath.Join(a.SettingsDir, preferences.Filename)
+	path := filepath.Join(a.SettingsDir, prefs.Filename)
 	// Pin the inode across both reads. A rollback can replace preferences and
 	// remove its journal between reads, even if neither read returns an error.
 	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
@@ -252,11 +252,11 @@ func (a *App) observeTerminalDefault(ctx context.Context) (enabled, retry bool) 
 	if err != nil || !before.Mode().IsRegular() {
 		return false, false
 	}
-	prefs, err := a.ReadPreferences(ctx)
+	saved, err := a.ReadPreferences(ctx)
 	if err != nil {
 		return false, false
 	}
-	enabled = prefs.TerminalDefault
+	enabled = saved.TerminalDefault
 	raw, err := store.Read(filepath.Join(a.Home, "apply-pending.json"))
 	switch {
 	case err == nil:
@@ -281,7 +281,7 @@ func (a *App) observeTerminalDefault(ctx context.Context) (enabled, retry bool) 
 }
 
 // ResolveTerminalDefault observes the live endpoint before a waiting shell takes over.
-func (a *App) ResolveTerminalDefault(ctx context.Context, m *shellintegration.Manager) error {
+func (a *App) ResolveTerminalDefault(ctx context.Context, m *shellproxy.Manager) error {
 	// A prompt must yield to management operations and must never run their recovery.
 	if a.systemService() != nil {
 		if err := trustedRootAncestors(a.Home); err != nil {

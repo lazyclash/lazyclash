@@ -8,9 +8,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func networkTarget(card Card, id string) (layout.Region, bool) {
@@ -45,7 +45,7 @@ func TestNetworkCardShowsQuickSwitchesAndConfigGears(t *testing.T) {
 		o := Options{Locale: i18n.New(lang)}
 		s := &o.Snapshot
 		s.Installed, s.Service.Active = true, true
-		s.TerminalProxy = shellintegration.Status{Desired: true, Shell: "zsh"}
+		s.TerminalProxy = shellproxy.Status{Desired: true, Shell: "zsh"}
 		s.Capabilities.SystemProxy.Supported = true
 		s.SystemProxy = app.SystemProxyStatus{State: "on", Desktop: "GNOME", CanDisable: true}
 		s.Capabilities.TUN.Supported = true
@@ -97,12 +97,12 @@ func TestNetworkCardShowsQuickSwitchesAndConfigGears(t *testing.T) {
 					if !strings.Contains(ansi.Strip(c.Lines[terminal.Y]), status) {
 						t.Fatalf("width %d: terminal transition status did not stay in the middle column", width)
 					}
-				gear, _ := networkTarget(c, "network.terminalDetails")
-				toggle, _ := networkTarget(c, "terminal.toggle")
-				middle := ansi.Strip(ansi.Cut(c.Lines[terminal.Y], gear.X+gear.W, toggle.X))
-				if !strings.Contains(middle, status) {
-					t.Fatalf("width %d: terminal transition status was outside the middle column: %q", width, middle)
-				}
+					gear, _ := networkTarget(c, "network.terminalDetails")
+					toggle, _ := networkTarget(c, "terminal.toggle")
+					middle := ansi.Strip(ansi.Cut(c.Lines[terminal.Y], gear.X+gear.W, toggle.X))
+					if !strings.Contains(middle, status) {
+						t.Fatalf("width %d: terminal transition status was outside the middle column: %q", width, middle)
+					}
 					for y, line := range c.Lines {
 						if y != terminal.Y && strings.Contains(ansi.Strip(line), status) {
 							t.Fatalf("width %d: terminal transition status moved below the row", width)
@@ -121,7 +121,7 @@ func TestNetworkCardBasicModeHidesIdleStateText(t *testing.T) {
 	o := Options{Locale: i18n.New(i18n.English)}
 	s := &o.Snapshot
 	s.Installed, s.Service.Active = true, true
-	s.TerminalProxy = shellintegration.Status{State: "off", Shell: "zsh"}
+	s.TerminalProxy = shellproxy.Status{State: "off", Shell: "zsh"}
 	s.Capabilities.SystemProxy.Supported = true
 	s.SystemProxy = app.SystemProxyStatus{State: "off", CanEnable: true}
 	s.Capabilities.TUN.Supported = true
@@ -143,17 +143,17 @@ func TestNetworkCardBasicModeHidesIdleStateText(t *testing.T) {
 }
 
 func TestBusyNetworkCardKeepsConfigGearsAndDisablesTargets(t *testing.T) {
-	o := Options{Locale: i18n.New(i18n.English), Icons: components.NerdIcons, Busy: true}
+	o := Options{Locale: i18n.New(i18n.English), Icons: widget.NerdIcons, Busy: true}
 	s := &o.Snapshot
 	s.Installed, s.Service.Active = true, true
-	s.TerminalProxy = shellintegration.Status{State: "off", Shell: "zsh"}
+	s.TerminalProxy = shellproxy.Status{State: "off", Shell: "zsh"}
 	s.Capabilities.SystemProxy.Supported = true
 	s.SystemProxy = app.SystemProxyStatus{State: "off", CanEnable: true}
 	s.Capabilities.TUN.Supported = true
 	s.TUNActual = new(false)
 
 	card := NetworkCard(o, 80)
-	gear := o.Icons.Glyph(components.IconAdjust)
+	gear := o.Icons.Glyph(widget.IconAdjust)
 	if got := strings.Count(ansi.Strip(strings.Join(card.Lines, "\n")), gear); got != 3 {
 		t.Fatalf("busy settings network card rendered %d config gears, want 3:\n%s", got, ansi.Strip(strings.Join(card.Lines, "\n")))
 	}
@@ -235,7 +235,7 @@ func TestNetworkCardSummarizesOnlyCurrentObservation(t *testing.T) {
 		s := &o.Snapshot
 		s.Installed, s.TerminalDefault, s.Service.Active = true, true, true
 		s.TerminalPort = 7890
-		s.TerminalProxy = shellintegration.Status{State: "off", Shell: "bash"}
+		s.TerminalProxy = shellproxy.Status{State: "off", Shell: "bash"}
 		s.SystemProxy = app.SystemProxyStatus{State: "on", Desktop: "StaleDesktop"}
 		check := func() {
 			t.Helper()
@@ -262,20 +262,20 @@ func TestNetworkCardSummarizesOnlyCurrentObservation(t *testing.T) {
 		s.TerminalProxy.State = "on"
 		check()
 		// Undo leaves this shell on. New shells still default to off.
-		s.TerminalProxy = shellintegration.Status{State: "enabling", Shell: "bash", Desired: true, Applied: true, RevisionOnly: true}
+		s.TerminalProxy = shellproxy.Status{State: "enabling", Shell: "bash", Desired: true, Applied: true, RevisionOnly: true}
 		check()
 		for _, tc := range []struct{ state, key string }{
 			{"uninstalled", "notSetUp"}, {"outdated", "outdated"},
 			{"customized", "customized"}, {"waiting", "waiting"},
 		} {
-			s.TerminalProxy = shellintegration.Status{State: tc.state, Shell: "bash"}
+			s.TerminalProxy = shellproxy.Status{State: tc.state, Shell: "bash"}
 			check()
 		}
-		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "dash"}
+		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash"}
 		check()
-		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "other"}
+		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "other"}
 		check()
-		s.TerminalProxy = shellintegration.Status{State: "disabling", Shell: "zsh", Applied: true}
+		s.TerminalProxy = shellproxy.Status{State: "disabling", Shell: "zsh", Applied: true}
 		s.Capabilities.TUN.Supported, s.TUN, s.TUNActual = true, true, new(false)
 		check()
 		s.TUNActual = nil

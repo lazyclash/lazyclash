@@ -61,15 +61,11 @@ def check_overview_colors(screen, profile):
     if profile == "no-color":
         return  # The raw output check also rejects styled cells outside this page.
     canvas, card = ((48, 48, 48), (38, 38, 38)) if profile == "256" else ((46, 56, 66), (38, 45, 52))
-    for label, expected in (("▎ Overview", canvas), ("Mihomo core", card)):
-        for y, row in enumerate(screen.text().splitlines()):
-            if label in row:
-                x = SMOKE.cell_width(row[:row.index(label)])
-                background = screen.styles[y][x][1]
-                assert background == expected, (profile, label, background, expected)
-                break
-        else:
-            raise AssertionError("Missing overview label: " + label)
+    # Sample the header before the sidebar's duplicate Overview label.
+    for label, expected, limit in (("Overview", canvas, 2), ("Mihomo core", card, None)):
+        x, y = screen.require_text(label, last_row=limit)
+        background = screen.styles[y][x][1]
+        assert background == expected, (profile, label, background, expected)
 
 
 def settle(terminal):
@@ -357,7 +353,7 @@ def exercise_network(terminal, output, profile):
     enter_network(terminal)
     terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
     terminal.wait("Acceleration URL")
-    terminal.replace_default_acceleration_url(PREFIX)
+    terminal.enter_acceleration_url(PREFIX)
     for columns, rows in SIZES:
         mark = len(terminal.text())
         terminal.resize(columns, rows)

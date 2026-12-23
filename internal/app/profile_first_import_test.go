@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing.T) {
@@ -21,11 +22,8 @@ func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing
 			reloads := observeActiveRefresh(t, a, svc, nil)
 			svc.active = state == "running"
 			initial, err := a.Service.Inspect(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			source := filepath.Join(t.TempDir(), "first.yaml")
-			write(t, source, []byte("rules: ['MATCH,REJECT']"))
+			testutil.NoError(t, err)
+			source := fixtureFile(t, "first.yaml", []byte("rules: ['MATCH,REJECT']"))
 			validations := 0
 			a.Validate = func(ctx context.Context, _, _, _ string) error {
 				validations++
@@ -63,8 +61,7 @@ func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing
 
 func TestSaveProfilePublishesBeforeCoreValidationAndKeepsRejectedSnapshot(t *testing.T) {
 	a, _ := installedApp(t)
-	path := filepath.Join(t.TempDir(), "first.yaml")
-	write(t, path, []byte("rules: ['MATCH,REJECT']"))
+	path := fixtureFile(t, "first.yaml", []byte("rules: ['MATCH,REJECT']"))
 	validations := 0
 	a.Validate = func(context.Context, string, string, string) error {
 		validations++
@@ -81,9 +78,7 @@ func TestSaveProfilePublishesBeforeCoreValidationAndKeepsRejectedSnapshot(t *tes
 	if err != nil || second.AutoActivate || validations != 0 {
 		t.Fatal("second save claimed first activation or ran validation", err)
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(path))
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := a.CompleteProfileImport(cancelled, first); !errors.Is(err, context.Canceled) || validations != 0 {
@@ -115,8 +110,7 @@ func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			a, _ := installedApp(t)
 			ctx := t.Context()
-			path := filepath.Join(t.TempDir(), "first.yaml")
-			write(t, path, []byte("rules: ['MATCH,DIRECT']"))
+			path := fixtureFile(t, "first.yaml", []byte("rules: ['MATCH,DIRECT']"))
 			draft := ProfileDraft{Name: "First", Address: path}
 			saved, err := a.SaveProfile(ctx, draft)
 			if err != nil || !saved.AutoActivate {
@@ -125,43 +119,29 @@ func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 			switch change {
 			case "selection", "selected then deactivated":
 				addFixtureProfile(t, a, "other")
-				if err := a.Apply(ctx, "other"); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.Apply(ctx, "other"))
 				if change == "selected then deactivated" {
-					if err := a.DeactivateProfile(ctx, testProfileID(t, a, "other")); err != nil {
-						t.Fatal(err)
-					}
+					testutil.NoError(t, a.DeactivateProfile(ctx, testProfileID(t, a, "other")))
 				}
 			case "edit":
-				if err := setTestProfileDescription(ctx, a, saved.ID, "updated"); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, setTestProfileDescription(ctx, a, saved.ID, "updated"))
 			case "delete and recreate":
-				if err := a.DeleteProfileWithReplacement(ctx, saved.ID, ""); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.DeleteProfileWithReplacement(ctx, saved.ID, ""))
 				if replacement, err := a.SaveProfile(ctx, draft); err != nil || replacement.ID == saved.ID || replacement.Name != draft.Name {
 					t.Fatal("reimport did not receive a fresh ID under the same name", err)
 				}
 			case "reinstall":
-				if err := a.RemoveCore(ctx); err != nil {
-					t.Fatal(err)
-				}
-				if err := installTestCore(ctx, a, ""); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, a.RemoveCore(ctx))
+				testutil.NoError(t, installTestCore(ctx, a, ""))
 			}
 			_, before, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			a.Validate = func(context.Context, string, string, string) error {
 				t.Fatal("stale activation ran the validator")
 				return nil
 			}
 			err = a.CompleteProfileImport(ctx, saved)
-			var cause *diagnostic.Error
+			var cause *diag.Error
 			if !errors.As(errors.Unwrap(err), &cause) || cause.Code != "diagnostic.profile.activationChanged" {
 				t.Fatalf("expected stale activation, got %v", err)
 			}
@@ -176,21 +156,14 @@ func TestAdditionalImportValidatesOnlyItsSavedRevisionAcrossSelectionChanges(t *
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	addFixtureProfile(t, a, "current")
-	path := filepath.Join(t.TempDir(), "extra.yaml")
-	write(t, path, []byte("rules: ['MATCH,REJECT']"))
+	path := fixtureFile(t, "extra.yaml", []byte("rules: ['MATCH,REJECT']"))
 	saved, err := a.SaveProfile(ctx, ProfileDraft{Name: "extra", Address: path})
 	if err != nil || saved.AutoActivate {
 		t.Fatal("save an additional profile", err)
 	}
-	if err := a.DeactivateProfile(ctx, testProfileID(t, a, "current")); err != nil {
-		t.Fatal(err)
-	}
-	if err := setTestProfileDescription(ctx, a, saved.ID, "new description"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.CompleteProfileImport(ctx, saved); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeactivateProfile(ctx, testProfileID(t, a, "current")))
+	testutil.NoError(t, setTestProfileDescription(ctx, a, saved.ID, "new description"))
+	testutil.NoError(t, a.CompleteProfileImport(ctx, saved))
 	if info, err := a.ProfileDetails(ctx, saved.ID); err != nil || !info.Validated || info.Description != "new description" {
 		t.Fatalf("check after metadata edit: %+v, %v", info, err)
 	}
@@ -198,14 +171,12 @@ func TestAdditionalImportValidatesOnlyItsSavedRevisionAcrossSelectionChanges(t *
 		t.Fatalf("inactive validation changed selection: %v, %v", m.Applied, err)
 	}
 	write(t, path, []byte("rules: ['MATCH,DIRECT']"))
-	if err := a.Refresh(ctx, saved.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Refresh(ctx, saved.ID))
 	a.Validate = func(context.Context, string, string, string) error {
 		t.Fatal("stale completion validated a different revision")
 		return nil
 	}
-	var cause *diagnostic.Error
+	var cause *diag.Error
 	if err := a.CompleteProfileImport(ctx, saved); !errors.As(err, &cause) || cause.Code != "diagnostic.profile.activationChanged" {
 		t.Fatalf("stale import result: %v", err)
 	}
@@ -213,8 +184,7 @@ func TestAdditionalImportValidatesOnlyItsSavedRevisionAcrossSelectionChanges(t *
 
 func TestFirstImportSelectsAgainOnlyAfterLibraryIsEmpty(t *testing.T) {
 	a, svc := installedApp(t)
-	source := filepath.Join(t.TempDir(), "profile.yaml")
-	write(t, source, []byte("rules: ["))
+	source := fixtureFile(t, "profile.yaml", []byte("rules: ["))
 	importNamed := func(name string) (ProfileImportResult, error) {
 		return a.ImportProfile(t.Context(), ProfileDraft{Name: name, Address: source})
 	}
@@ -225,16 +195,12 @@ func TestFirstImportSelectsAgainOnlyAfterLibraryIsEmpty(t *testing.T) {
 	if got, err := importNamed("First"); err != nil || !got.Selected {
 		t.Fatalf("first valid import = %+v, %v", got, err)
 	}
-	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "First")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeactivateProfile(t.Context(), testProfileID(t, a, "First")))
 	if got, err := importNamed("Second"); err != nil || got.Selected {
 		t.Fatalf("import after deactivation = %+v, %v", got, err)
 	}
 	for _, name := range []string{"First", "Second"} {
-		if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, name), ""); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, name), ""))
 	}
 	if got, err := importNamed("Third"); err != nil || !got.Selected {
 		t.Fatalf("import after emptying library = %+v, %v", got, err)
@@ -255,8 +221,7 @@ func TestFirstImportRestartsForChangedGeoData(t *testing.T) {
 		write(t, filepath.Join(data, "GeoSite.dat"), []byte("new GEO data"))
 		return nil
 	}
-	source := filepath.Join(t.TempDir(), "geo.yaml")
-	write(t, source, []byte("geox-url: {geosite: https://example.invalid/custom.dat}\nrules: ['MATCH,DIRECT']"))
+	source := fixtureFile(t, "geo.yaml", []byte("geox-url: {geosite: https://example.invalid/custom.dat}\nrules: ['MATCH,DIRECT']"))
 	got, err := a.ImportProfile(t.Context(), ProfileDraft{Address: source})
 	if err != nil || !got.Selected || *reloads != 0 || !slices.Equal(svc.actions, []string{"stop", "restart"}) || !svc.active {
 		t.Fatalf("GEO switch: result=%+v, reloads=%d, actions=%v, active=%v, err=%v", got, *reloads, svc.actions, svc.active, err)
@@ -269,20 +234,15 @@ func TestFirstImportRestartsForChangedGeoData(t *testing.T) {
 func TestFirstImportReturnsSavedNameWhenSelectionFails(t *testing.T) {
 	a, svc := installedApp(t)
 	observeActiveRefresh(t, a, svc, nil)
-	source := filepath.Join(t.TempDir(), "My Profile.yaml")
-	write(t, source, []byte("rules: ['MATCH,REJECT']"))
+	source := fixtureFile(t, "My Profile.yaml", []byte("rules: ['MATCH,REJECT']"))
 	_, previous, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var loaded []string
 	baseTransport := a.HTTP.Transport
 	a.HTTP.Transport = fixtureTransport(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPut && req.URL.Path == "/configs" {
 			m, _, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			loaded = append(loaded, m.Applied)
 			if len(loaded) == 1 {
 				resp := proxyTestResponse(req, "")
@@ -293,7 +253,7 @@ func TestFirstImportReturnsSavedNameWhenSelectionFails(t *testing.T) {
 		return baseTransport.RoundTrip(req)
 	})
 	got, err := a.ImportProfile(t.Context(), ProfileDraft{Address: source})
-	var detail *diagnostic.Error
+	var detail *diag.Error
 	if !errors.As(err, &detail) ||
 		detail.Code != "diagnostic.profile.firstImportNotApplied" || !strings.Contains(err.Error(), "HTTP 400") {
 		t.Fatalf("partially completed import = %+v, %v", got, err)
@@ -316,9 +276,7 @@ func TestFirstImportReturnsSavedNameWhenSelectionFails(t *testing.T) {
 	if !slices.Equal(loaded, []string{p.ID, "default"}) || len(svc.actions) != 0 {
 		t.Fatalf("expected candidate and rollback reloads, got %v; actions %v", loaded, svc.actions)
 	}
-	if err := os.Remove(source); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(source))
 	if err := a.Apply(t.Context(), p.ID); err != nil {
 		t.Fatalf("selecting saved snapshot with unavailable source failed: %v", err)
 	}

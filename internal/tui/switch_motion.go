@@ -41,7 +41,7 @@ func (s switchMotion) position(id string) *float64 {
 }
 
 func (m *Model) animateSwitch(id string, on bool) {
-	if m.lowColor() || m.scene.blurred || m.quitting {
+	if m.lowColor() || m.blurred || m.quitting {
 		return
 	}
 	to := 0.0
@@ -66,7 +66,7 @@ func (m *Model) animateSwitch(id string, on bool) {
 
 func (m *Model) observedPageSwitch(id string) (bool, bool) {
 	if m.page == "overview" {
-		v := networkview.View{Snapshot: m.snapshot, Locale: m.locale, StateUnavailable: !m.snapshotReady || m.snapshotStale}
+		v := networkview.State{Snapshot: m.snapshot, Locale: m.locale, StateUnavailable: !m.snapshotReady || m.snapshotStale}
 		return v.SliderValue(id)
 	}
 	return m.observedSettingsSwitch(id)
@@ -93,7 +93,7 @@ func (m *Model) syncSwitchMotion() tea.Cmd {
 		// A partially covered control can still have visible cells.
 		m.renderLayout()
 	}
-	if len(s.slides) == 0 || m.lowColor() || m.scene.blurred || m.quitting {
+	if len(s.slides) == 0 || m.lowColor() || m.blurred || m.quitting {
 		// The frame still owns its locked switch cells until the next layout.
 		s.slides, s.due = nil, time.Time{}
 		return nil

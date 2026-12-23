@@ -3,10 +3,12 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
 func TestPageShortcutsNeverFallThroughToServiceControl(t *testing.T) {
-	for _, page := range navPages() {
+	for _, page := range prefs.StartPages() {
 		for _, shortcut := range []string{"s", "x", "r"} {
 			t.Run(page+"/"+shortcut, func(t *testing.T) {
 				snapshot := settingsTestSnapshot()

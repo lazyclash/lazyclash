@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -14,23 +16,15 @@ func TestBindAddressOptionsRequireLocalRunningCore(t *testing.T) {
 	a.Service = running
 	svc.active = true
 	bin, _, _ := a.paths()
-	if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.MkdirAll(filepath.Dir(bin), 0700))
 	write(t, bin, []byte("different executable"))
 	if options := a.BindAddressOptions(t.Context()); len(options) != 0 {
 		t.Fatal("suggested addresses for a different executable")
 	}
-	if err := os.Remove(bin); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Remove(bin))
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(exe, bin); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	testutil.NoError(t, os.Symlink(exe, bin))
 	seen := map[netip.Addr]bool{}
 	for _, opt := range a.BindAddressOptions(t.Context()) {
 		ip, err := netip.ParseAddr(strings.Trim(opt.Address, "[]"))

@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -115,7 +116,7 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 			m.profileSourceError(m.tr("profile_settings.partial_address"))
 			return nil
 		}
-		normalized, err := normalizeProfileSource(address)
+		normalized, err := profile.NormalizeSource(address)
 		if err != nil {
 			m.profileSourceError(m.localizeError(err))
 			return nil

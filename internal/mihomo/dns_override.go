@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // DNSOverride is an instance preference, not a copy of a profile's DNS block.
@@ -37,7 +37,7 @@ func (d DNSOverride) Normalize() (DNSOverride, error) {
 			continue
 		}
 		if !validNameserver(s) {
-			return d, diagnostic.New("diagnostic.settings.nameserver", "Check the DNS server on line %d. Enter one address per line.", line)
+			return d, diag.New("diagnostic.settings.nameserver", "Check the DNS server on line %d. Enter one address per line.", line)
 		}
 		servers = append(servers, s)
 	}
@@ -93,7 +93,7 @@ func (cfg configDocument) applyDNSOverride(fields map[string]any) error {
 	dns, ok := cfg["dns"].(map[string]any)
 	if !ok {
 		if cfg["dns"] != nil {
-			return diagnostic.New("diagnostic.config.dnsMapping", "invalid Mihomo DNS configuration: expected a mapping")
+			return diag.New("diagnostic.config.dnsMapping", "invalid Mihomo DNS configuration: expected a mapping")
 		}
 		dns = make(map[string]any)
 		cfg["dns"] = dns

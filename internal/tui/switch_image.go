@@ -9,8 +9,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type switchGraphics struct {
@@ -121,7 +121,7 @@ func (m *Model) switchImages(screen string, light bool) []tea.Image {
 			if !ok {
 				continue
 			}
-			track := components.Switch{Disabled: hit.ID == ""}
+			track := widget.Switch{Disabled: hit.ID == ""}
 			hovered := group == 0 && hit.ID != "" && hit.ID == m.hover && m.inputLayer() == layerPage
 			img := track.CapsuleImage(pos, image.Pt(c.CellWidth, c.CellHeight), m.colorProfile, light, hovered)
 			img.X, img.Y = hit.X+x, y
@@ -134,14 +134,14 @@ func (m *Model) switchImages(screen string, light bool) []tea.Image {
 // Only replace an intact text track. A dialog may wrap its caption or an
 // overlay may cover part of a control after its hit box has been placed.
 func switchTrackText(capsule bool, position float64) string {
-	face := (components.Switch{}).View(components.SwitchOptions{Capsule: capsule, Position: &position})
+	face := (widget.Switch{}).View(widget.SwitchOptions{Capsule: capsule, Position: &position})
 	return strings.TrimSpace(ansi.Strip(face))
 }
 
-var capsuleTracks = func() [components.SwitchTravel + 1]string {
-	var tracks [components.SwitchTravel + 1]string
+var capsuleTracks = func() [widget.SwitchTravel + 1]string {
+	var tracks [widget.SwitchTravel + 1]string
 	for i := range tracks {
-		tracks[i] = switchTrackText(true, float64(i)/components.SwitchTravel)
+		tracks[i] = switchTrackText(true, float64(i)/widget.SwitchTravel)
 	}
 	return tracks
 }()
@@ -150,11 +150,11 @@ var pixelTracks = [2]string{switchTrackText(false, 0), switchTrackText(false, 1)
 
 func switchTrack(line string, position *float64, capsule bool) (int, float64, bool) {
 	if capsule && position != nil {
-		text := capsuleTracks[int(math.Round(*position*components.SwitchTravel))]
+		text := capsuleTracks[int(math.Round(*position*widget.SwitchTravel))]
 		before, _, found := strings.Cut(line, text)
 		return ansi.StringWidth(before), *position, found
 	}
-	tracks := [2]string{capsuleTracks[0], capsuleTracks[components.SwitchTravel]}
+	tracks := [2]string{capsuleTracks[0], capsuleTracks[widget.SwitchTravel]}
 	if !capsule {
 		// Plain text stays at the confirmed endpoint during the slide.
 		tracks = pixelTracks

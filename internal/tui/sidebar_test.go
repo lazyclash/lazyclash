@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -32,7 +34,7 @@ func TestTwoLineSidebarSharesSpacerWithoutMovingTargets(t *testing.T) {
 			t.Fatal("missing upper edge of current page")
 		}
 		if popup {
-			if lower.Content != "▄" || lower.Style.Bg != upper.Style.Fg || cells.CellAt(sidebarWidth-1, next.Y).Content != "│" {
+			if lower.Content != "▄" || lower.Style.Bg != upper.Style.Fg || cells.CellAt(frame.SidebarWidth-1, next.Y).Content != "│" {
 				t.Fatal("popup hover damaged the selected edge or border")
 			}
 			expectThemeColor(t, "drawer hover", lower.Style.Fg, theme.HoverBackground)
@@ -42,7 +44,7 @@ func TestTwoLineSidebarSharesSpacerWithoutMovingTargets(t *testing.T) {
 		o.PlainButtons = true
 		plain, _, _ := renderDashboard(o)
 		for _, line := range strings.Split(plain, "\n") {
-			if strings.ContainsAny(ansi.Strip(ansi.Cut(line, 0, sidebarWidth)), "▄▀") {
+			if strings.ContainsAny(ansi.Strip(ansi.Cut(line, 0, frame.SidebarWidth)), "▄▀") {
 				t.Fatal("plain menu retained decorative blocks")
 			}
 		}
@@ -70,8 +72,7 @@ func assertSidebarFocusVisible(t *testing.T, m Model, id string, height int) {
 	if !strings.Contains(label, "› "+pageTitle(strings.TrimPrefix(id, "nav."))) {
 		t.Fatalf("focused menu label is not visible: %+v %q", hit, label)
 	}
-	assertCanvas(t, m.screen, m.width, m.height)
-	assertRegions(t, m.targets, m.width, m.height)
+	assertScreen(t, m, m.width, m.height)
 }
 
 func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
@@ -83,7 +84,7 @@ func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
 			if len(visible) == 0 {
 				t.Fatal("short menu is empty")
 			}
-			geometry := sidebarGeometry(o, !sidebarVisible(o.Width, o.Height))
+			geometry := sidebarGeometry(o, !frame.SidebarVisible(o.Width, o.Height))
 			itemHeight := size[2]
 			for i, target := range visible {
 				if target.H != itemHeight {
@@ -93,14 +94,14 @@ func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
 					t.Fatal("menu spacing changed between visible items")
 				}
 			}
-			if geometry.height < len(navPages())*itemHeight {
-				if len(visible) >= len(navPages()) || hasAction(targets, "nav.settings") {
+			if geometry.height < len(prefs.StartPages())*itemHeight {
+				if len(visible) >= len(prefs.StartPages()) || hasAction(targets, "nav.settings") {
 					t.Fatal("overflowing navigation retained offscreen targets")
 				}
 				if !strings.Contains(sidebarText(screen), "↓") {
 					t.Fatal("overflowing navigation lost its downward hint")
 				}
-			} else if len(visible) != len(navPages()) {
+			} else if len(visible) != len(prefs.StartPages()) {
 				t.Fatal("navigation scrolled before using compact items")
 			}
 			assertCanvas(t, screen, size[0], size[1])
@@ -114,7 +115,7 @@ func TestSidebarKeyboardRevealsFirstAndLastWithoutScrollingBody(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := ready(&fakeBackend{})
 			m.width, m.height = size[0], size[1]
-			m.sidebarOpen, m.focus = !sidebarVisible(size[0], size[1]), "nav.overview"
+			m.sidebarOpen, m.focus = !frame.SidebarVisible(size[0], size[1]), "nav.overview"
 			m.layout()
 			bodyScroll := m.scroll
 			m, _ = update(m, special(tea.KeyEnd))
@@ -153,7 +154,7 @@ func TestSidebarWheelKeepsFittingMenuAndBodyIndependent(t *testing.T) {
 		t.Fatal("render snapped mouse-scrolled navigation back to the focused item")
 	}
 	g := dashboardGeometry(m.dashboardOptions())
-	m, _ = update(m, tea.MouseWheelMsg{X: g.x + 2, Y: g.y + 2, Button: tea.MouseWheelDown})
+	m, _ = update(m, tea.MouseWheelMsg{X: g.X + 2, Y: g.Y + 2, Button: tea.MouseWheelDown})
 	if m.scroll <= bodyScroll || m.sidebar.viewport.YOffset() != offset {
 		t.Fatal("body wheel failed to scroll independently of navigation")
 	}
@@ -174,7 +175,7 @@ func TestSidebarScrolledMouseTargetOpensVisiblePage(t *testing.T) {
 			m.width, m.height, m.focus, m.sidebarOpen = width, 7, "nav.overview", true
 			m.layout()
 			hit := findTarget(t, m, "nav.overview")
-			for range len(navPages()) {
+			for range len(prefs.StartPages()) {
 				m, _ = update(m, tea.MouseWheelMsg{X: 2, Y: hit.Y + 1, Button: tea.MouseWheelDown})
 			}
 			if hasAction(m.targets, "nav.overview") || m.scroll != 0 {
@@ -197,7 +198,7 @@ func TestSidebarWheelDoesNotPauseOrScrollLogs(t *testing.T) {
 	offset := m.sidebar.viewport.YOffset()
 	hit := visibleSidebarTargets(m.targets)[0]
 	m, _ = update(m, tea.MouseWheelMsg{X: 2, Y: hit.Y + 1, Button: tea.MouseWheelUp})
-	if m.sidebar.viewport.YOffset() != offset || m.logs.Paused() || m.logs.Reading().Browsing {
+	if m.sidebar.viewport.YOffset() != offset || m.logs.Reading().Paused || m.logs.Reading().Browsing {
 		t.Fatal("sidebar wheel paused or scrolled the log stream")
 	}
 }
@@ -215,7 +216,7 @@ func TestSidebarTabReturnsToLogicalNavigationAfterMouseScrolling(t *testing.T) {
 	if strings.HasPrefix(m.focus, "nav.") {
 		t.Fatal("Tab walked visible menu entries instead of entering the content")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, shiftTab())
 	if m.focus != "nav.overview" || m.sidebar.viewport.YOffset() != 0 {
 		t.Fatal("reverse Tab forgot the logical navigation target")
 	}
@@ -249,11 +250,11 @@ func TestSidebarPopupWheelAndOutsideClickRemainModal(t *testing.T) {
 	if m.sidebar.viewport.YOffset() != offset {
 		t.Fatal("popup render reset its mouse scroll")
 	}
-	m, _ = update(m, tea.MouseWheelMsg{X: sidebarWidth + 3, Y: hit.Y + 1, Button: tea.MouseWheelDown})
+	m, _ = update(m, tea.MouseWheelMsg{X: frame.SidebarWidth + 3, Y: hit.Y + 1, Button: tea.MouseWheelDown})
 	if m.sidebar.viewport.YOffset() != offset || m.scroll != bodyScroll || !m.sidebarOpen {
 		t.Fatal("wheel outside the popup escaped its modal boundary")
 	}
-	m, _ = update(m, tea.MouseClickMsg{X: sidebarWidth, Y: hit.Y + 1, Button: tea.MouseLeft})
+	m, _ = update(m, tea.MouseClickMsg{X: frame.SidebarWidth, Y: hit.Y + 1, Button: tea.MouseLeft})
 	if m.sidebarOpen || m.focus != "menu" || m.page != page || m.scroll != bodyScroll {
 		t.Fatal("outside click did not only dismiss the popup")
 	}
@@ -269,8 +270,7 @@ func TestSidebarTinyPopupFallsBackWithoutEscapingCanvas(t *testing.T) {
 			m.width, m.height = size[0], size[1]
 			m.sidebarOpen, m.focus = true, "nav.settings"
 			m.layout()
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			if size[0] >= 20 {
 				assertSidebarFocusVisible(t, m, "nav.settings", 1)
 				m, _ = update(m, special(tea.KeyHome))
@@ -311,7 +311,7 @@ func TestSidebarLabelsStayCenteredAcrossStatesAndColorProfiles(t *testing.T) {
 							screen := terminalTheme(strings.Join(rows, "\n"), profile)
 							assertCanvas(t, screen, o.Width, o.Height)
 							assertRegions(t, targets, o.Width, o.Height)
-							width := min(sidebarWidth, o.Width)
+							width := min(frame.SidebarWidth, o.Width)
 							label := layout.Crop(pageTitle(page, o.Locale), max(1, width-6))
 							left := (width - ansi.StringWidth(label)) / 2
 							for _, hit := range targets {

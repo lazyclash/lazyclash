@@ -8,9 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // GeneralSettings belongs to one managed instance and applies to every profile.
@@ -39,12 +37,8 @@ func DefaultGeneralSettings() GeneralSettings {
 	}
 }
 
-// ResolveApplied fills unset selections from the verified generation that was
+// resolveApplied fills unset selections from the verified generation that was
 // actually deployed. Its profile may since have been edited or refreshed.
-func (s GeneralSettings) ResolveApplied(raw []byte) (GeneralSettings, error) {
-	return s.resolveApplied(func(v any) error { return yaml.Unmarshal(raw, v) })
-}
-
 func (s GeneralSettings) resolveApplied(decode func(any) error) (GeneralSettings, error) {
 	if s.validate() == nil {
 		return s, nil
@@ -190,7 +184,7 @@ func (s GeneralSettings) With(key, value string) (GeneralSettings, error) {
 }
 
 func invalidGeneralSetting() error {
-	return diagnostic.New("diagnostic.settings.coreOption", "invalid Mihomo general setting or value")
+	return diag.New("diagnostic.settings.coreOption", "invalid Mihomo general setting or value")
 }
 
 func (s GeneralSettings) validate() error {

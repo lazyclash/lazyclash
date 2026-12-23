@@ -23,7 +23,7 @@ from pty_driver import Screen
 ROOT = Path(__file__).resolve().parents[1]
 ONLINE = ROOT / "scripts/install-online.sh"
 OFFLINE = ROOT / "scripts/install.sh"
-RELEASES = "https://github.com/nelvko/lazyclash/releases"
+RELEASES = "https://github.com/lazyclash/lazyclash/releases"
 VERSION = "v1.2.3"
 
 
@@ -176,7 +176,7 @@ except BlockingIOError:
 
     def package(self, arch="amd64", binary=None, version=VERSION):
         if binary is None:
-            binary = f'#!/bin/sh\ncase "$1" in --version) echo {version} ;; --help) exit 0 ;; *) exit 1 ;; esac\n'.encode()
+            binary = f'#!/bin/sh\ncase "$1" in --version) echo {version} ;; --help) exit 0 ;; __install-mirror) echo "$LAZYCLASH_INSTALL_MIRROR" > "$LOG.mirror" ;; *) exit 1 ;; esac\n'.encode()
         self.sums = self.release / f"lazyclash_{version}_SHA256SUMS"
         self.archive = self.release / f"lazyclash_{version}_linux_{arch}.tar.gz"
         with tarfile.open(self.archive, "w:gz") as bundle:
@@ -494,6 +494,7 @@ progress 4685 256 ''
         result = self.install("--lang", "zh-Hans", answers=b"3\n", SLOW="resumable")
         self.assertEqual(result.stderr.count("GitHub 直连较慢".encode()), 1, result.stderr)
         self.assertEqual(self.log.with_suffix(".offsets").read_text(), "512\n")
+        self.assertEqual(self.log.with_suffix(".mirror").read_text(), "https://ghproxy.net/\n")
         self.assertIn("续传".encode(), result.stderr)
         self.assertNotIn("下载失败".encode(), result.stderr)
         asset = f"{RELEASES}/download/{VERSION}/{self.archive.name}"
@@ -723,6 +724,16 @@ progress 4685 256 ''
         result = self.install(VERSION, FAIL_AT="4", CURL_ERROR="63", success=False)
         self.assertIn(b"size limit", result.stderr)
         self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_final_download_choice_reaches_installed_client(self):
+        choice = self.log.with_suffix(".mirror")
+        self.install(VERSION, LAZYCLASH_INSTALL_MIRROR="https://stale.example/")
+        self.assertEqual(choice.read_text(), "\n")
+        self.install("--mirror", "https://example.org/proxy", VERSION)
+        self.assertEqual(choice.read_text(), "https://example.org/proxy/\n")
+        self.log.write_text("")
+        self.install(answers=b"3\n", FAIL_AT="1")
+        self.assertEqual(choice.read_text(), "https://ghproxy.net/\n")
 
     def test_offline_github_and_explicit_mirror(self):
         self.install(answers=b"3\n", FAIL_AT="1", CURL_ERROR="22", HTTP_STATUS="503")

@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/testfixture"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 type profileLifecycleService struct {
@@ -41,9 +42,7 @@ func TestRunningProfileSwitchAndDeactivationHotReload(t *testing.T) {
 	a, svc := installedApp(t)
 	addFixtureProfile(t, a, "one")
 	addFixtureProfile(t, a, "two")
-	if err := a.Apply(t.Context(), "one"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "one"))
 	// The two profiles have identical bytes. An explicit selection must still
 	// validate and load the newly selected generation in the observed process.
 	unit := &profileLifecycleService{Services: svc, status: service.Status{State: "active", Active: true, PID: 42, StartTimestampMonotonic: 1234}}
@@ -62,13 +61,9 @@ func TestRunningProfileSwitchAndDeactivationHotReload(t *testing.T) {
 		reloads++
 		return http.StatusNoContent
 	})
-	if err := a.Apply(t.Context(), "two"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "two"))
 	want = "default"
-	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "two")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.DeactivateProfile(t.Context(), testProfileID(t, a, "two")))
 	if len(svc.actions) != 0 || reloads != 2 || validations != 2 {
 		t.Fatalf("switch and deactivate: actions=%v reloads=%d validations=%d", svc.actions, reloads, validations)
 	}
@@ -81,17 +76,15 @@ func TestRunningProfileSwitchRestartsWhenPublishingGeoFiles(t *testing.T) {
 	svc.active = true
 	_, _, live := a.paths()
 	a.Validate = func(_ context.Context, _, _, data string) error {
-		return os.WriteFile(filepath.Join(data, "GeoSite.dat"), testfixture.GeoSite(), 0600)
+		return os.WriteFile(filepath.Join(data, "GeoSite.dat"), geotest.GeoSite(), 0600)
 	}
 	onProfileReload(t, a, func() int {
 		t.Fatal("sent hot reload while replacing a GEO database")
 		return http.StatusBadRequest
 	})
-	if err := a.Apply(t.Context(), "geo"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.Apply(t.Context(), "geo"))
 	if !svc.active || !slices.Equal(svc.actions, []string{"stop", "restart"}) ||
-		!slices.Equal(read(t, filepath.Join(live, "GeoSite.dat")), testfixture.GeoSite()) {
+		!slices.Equal(read(t, filepath.Join(live, "GeoSite.dat")), geotest.GeoSite()) {
 		t.Fatalf("GEO data was not published with a controlled restart: %v", svc.actions)
 	}
 }
@@ -111,9 +104,7 @@ func TestProfileApplyRejectsServiceTransitionsBeforeValidation(t *testing.T) {
 				return nil
 			}
 			_, before, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			generations := profileGenerationNames(t, a)
 			if err := a.Apply(t.Context(), "test"); err == nil || !strings.Contains(err.Error(), "changing state") {
 				t.Fatalf("transition accepted: %v", err)
@@ -143,9 +134,7 @@ func TestProfileApplyRejectsLifecycleChangesDuringValidation(t *testing.T) {
 				return nil
 			}
 			_, before, err := a.load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			generations := profileGenerationNames(t, a)
 			if err := a.Apply(t.Context(), "test"); err == nil || !strings.Contains(err.Error(), "service changed") {
 				t.Fatalf("stale service observation accepted: %v", err)
@@ -158,9 +147,7 @@ func TestProfileApplyRejectsLifecycleChangesDuringValidation(t *testing.T) {
 func profileGenerationNames(t *testing.T, a *App) []string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(a.Home, "installation", "generations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	var names []string
 	for _, entry := range entries {
 		names = append(names, entry.Name())
@@ -188,13 +175,9 @@ func TestProfileApplyJournalGuardsBothGenerations(t *testing.T) {
 	addFixtureProfile(t, a, "test")
 	s.active = true
 	_, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	oldGuard, err := a.generationGuard(old)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	checked := false
 	onProfileReload(t, a, func() int {
 		if checked {

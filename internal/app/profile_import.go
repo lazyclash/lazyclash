@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
@@ -44,7 +44,7 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (ProfileImp
 	}
 	err = a.CompleteProfileImport(ctx, saved)
 	if err != nil && !saved.AutoActivate {
-		return result, diagnostic.New("diagnostic.profile.savedNotValidated", "subscription %s was saved; validation did not complete: %w", saved.Name, err)
+		return result, diag.New("diagnostic.profile.savedNotValidated", "subscription %s was saved; validation did not complete: %w", saved.Name, err)
 	}
 	result.Selected = saved.AutoActivate && err == nil
 	return result, err
@@ -55,7 +55,7 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (ProfileImp
 func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveResult, error) {
 	var result ProfileSaveResult
 	if draft.Name != "" && profile.CleanName(draft.Name) == "" {
-		return result, diagnostic.New("diagnostic.profile.emptyName", "profile name must not be empty")
+		return result, diag.New("diagnostic.profile.emptyName", "profile name must not be empty")
 	}
 	draft.Description = profile.CleanDescription(draft.Description)
 	draft.Address = strings.TrimSpace(draft.Address)
@@ -108,7 +108,7 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 		}
 		lib.Profiles[id] = entry
 		lib.SetName(id, profile.ResolveName(draft.Name, download.source.Headers, draft.Address))
-		info, err := a.profileInfo(lib, id, m, true)
+		info, err := a.profileInfo(lib, id, m)
 		if err != nil {
 			return err
 		}
@@ -150,7 +150,7 @@ func (a *App) CompleteProfileImport(ctx context.Context, saved ProfileSaveResult
 		}
 		entry, ok := lib.Profiles[saved.ID]
 		if !ok || (saved.AutoActivate && m.Applied != "default") || saved.guard != saved.importGuard(m.ID, target, entry) {
-			return diagnostic.New("diagnostic.profile.activationChanged", "the selected configuration or saved subscription has changed")
+			return diag.New("diagnostic.profile.activationChanged", "the selected configuration or saved subscription has changed")
 		}
 		if !saved.AutoActivate {
 			return a.checkSavedProfile(ctx, lib, old, saved.ID, m)
@@ -158,7 +158,7 @@ func (a *App) CompleteProfileImport(ctx context.Context, saved ProfileSaveResult
 		return a.applyProfileLocked(ctx, lib, old, saved.ID, m, target)
 	})
 	if err != nil && saved.AutoActivate {
-		return diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed: %w", saved.Name, err)
+		return diag.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed: %w", saved.Name, err)
 	}
 	return err
 }
@@ -167,7 +167,7 @@ func (a *App) CompleteProfileImport(ctx context.Context, saved ProfileSaveResult
 func (a *App) profileImportTarget() (manifest, string, error) {
 	m, target, err := a.load()
 	if a.installationAbsent(err) {
-		return manifest{}, "", diagnostic.New("diagnostic.profile.installForImport", "Mihomo is not installed")
+		return manifest{}, "", diag.New("diagnostic.profile.installForImport", "Mihomo is not installed")
 	}
 	return m, target, err
 }

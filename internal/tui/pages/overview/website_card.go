@@ -11,10 +11,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -25,13 +25,13 @@ const (
 	WebsiteRowStep     = 2 // One site line and one gap for drag feedback.
 )
 
-func WebsiteCapacity(inner int, icons components.Icons) int {
+func WebsiteCapacity(inner int, icons widget.Icons) int {
 	// Keep all four default sites reachable on very small screens.
 	return max(4, 2*WebsitePreviewColumns(inner, 6, icons))
 }
 
 // The scrollable list keeps the name and its reading on one line.
-func WebsiteListColumns(inner, count int, icons components.Icons) int {
+func WebsiteListColumns(inner, count int, icons widget.Icons) int {
 	// Reserve the drop arrow and focus marker between the name and its reading.
 	columnWidth := icons.DragGripWidth() + len("Cloudflare") + 2 + 1 + len("Timed out")
 	if count > 3 && inner >= 2*columnWidth+websiteColumnGap {
@@ -42,7 +42,7 @@ func WebsiteListColumns(inner, count int, icons components.Icons) int {
 
 // The overview puts readings below the site names. Four sites use
 // the same two-by-two grid as the exit IP card.
-func WebsitePreviewColumns(inner, count int, icons components.Icons) int {
+func WebsitePreviewColumns(inner, count int, icons widget.Icons) int {
 	columnWidth := icons.DragGripWidth() + len("Cloudflare")
 	columns := min(3, count, (inner+websiteColumnGap)/(columnWidth+websiteColumnGap))
 	if count == 4 {
@@ -51,7 +51,7 @@ func WebsitePreviewColumns(inner, count int, icons components.Icons) int {
 	return max(1, columns)
 }
 
-func WebsiteDragID(site preferences.Website) string {
+func WebsiteDragID(site prefs.Website) string {
 	return WebsiteDragPrefix + site.URL
 }
 
@@ -87,7 +87,7 @@ func (o View) websiteNotice(width int, surface string) layout.Block {
 	return layout.Center(notice, width, len(notice.Lines))
 }
 
-func (o View) websiteGrid(sites []preferences.Website, inner int, surface string, preview bool) layout.Block {
+func (o View) websiteGrid(sites []prefs.Website, inner int, surface string, preview bool) layout.Block {
 	if len(sites) == 0 {
 		return overviewTextBlock([]string{theme.Render(o.Locale.T("dashboard.website.empty"), theme.Muted, surface, o.Dim)}, inner)
 	}
@@ -134,12 +134,12 @@ func (o View) websiteGrid(sites []preferences.Website, inner int, surface string
 			}
 			// Share the gap vertically within this column, never across the gutter.
 			if highlight && i > 0 && (previous[col] != surface || background != surface) {
-				edge := layout.HalfRow(width, previous[col], background, surface)
+				edge := widget.HalfRow(width, previous[col], background, surface)
 				layout.PutRows(content.Lines, x, len(content.Lines)-1, edge, inner)
 			}
 			previous[col] = background
 		}
-		content.Append(components.Join(websiteColumnGap, cells...))
+		content.Append(widget.Join(websiteColumnGap, cells...))
 	}
 	return content
 }
@@ -157,7 +157,7 @@ func (o View) paintWebsiteDropArrow(card *layout.Block, width int, surface strin
 					break
 				}
 			}
-			components.PaintGridDropArrow(card, width, name, websiteDropPrefix+drag.neighbor.URL, drag.direction, surface, o.Dim)
+			widget.PaintGridDropArrow(card, width, name, websiteDropPrefix+drag.neighbor.URL, drag.direction, surface, o.Dim)
 			return
 		}
 	}
@@ -165,8 +165,8 @@ func (o View) paintWebsiteDropArrow(card *layout.Block, width int, surface strin
 
 func overviewWebsiteHeading(o View, width int) layout.Block {
 	title := o.Locale.T("dashboard.website.title")
-	add := overviewControlButton{id: "website.add", label: o.Icons.Slot(components.IconAdd), enabled: !o.Busy}
-	all := overviewControlButton{id: "website.all", label: o.Icons.Slot(components.IconTest)}
+	add := overviewControlButton{id: "website.add", label: o.Icons.Slot(widget.IconAdd), enabled: !o.Busy}
+	all := overviewControlButton{id: "website.all", label: o.Icons.Slot(widget.IconTest)}
 	batchPending := o.WebsiteProxyAvailable() && o.websiteTests.batchPending()
 	if batchPending {
 		all.label = theme.Render(o.probeFrame(), theme.ProxyNodeEmphasizedBlue, theme.Panel, o.Dim)
@@ -176,18 +176,18 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 	overflow := len(o.websites) > WebsiteCapacity(width, o.Icons)
 	more := overviewControlButton{id: "website.viewAll", label: o.Locale.T("dashboard.website.viewAll"), enabled: overflow && !o.Busy}
 	iconFace := func(button overviewControlButton) string {
-		options := o.buttonOptions(button.id, components.ButtonInlineIcon, theme.Panel)
+		options := o.buttonOptions(button.id, widget.ButtonInlineIcon, theme.Panel)
 		options.Width, options.Disabled = 3, !button.enabled
 		options.Busy = button.id == all.id && batchPending
-		return components.Button(" "+button.label, options)
+		return widget.Button(" "+button.label, options)
 	}
 	addFace, allFace := iconFace(add), iconFace(all)
 	var moreFace, counted string
 	if overflow {
-		options := o.buttonOptions(more.id, components.ButtonText, theme.Panel)
+		options := o.buttonOptions(more.id, widget.ButtonText, theme.Panel)
 		options.Compact, options.Disabled = true, !more.enabled
-		moreFace = components.Button(more.label, options)
-		counted = components.Button(fmt.Sprintf("%s (%d)", more.label, len(o.websites)), options)
+		moreFace = widget.Button(more.label, options)
+		counted = widget.Button(fmt.Sprintf("%s (%d)", more.label, len(o.websites)), options)
 	}
 	room := width - ansi.StringWidth(title+addFace) - 2
 	if overflow && ansi.StringWidth(counted+allFace) <= room {
@@ -214,8 +214,8 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 		x := width - ansi.StringWidth(face)
 		row := layout.Block{Lines: []string{strings.Repeat(" ", x) + face}}
 		if start == 0 {
-			label := overviewActionTitle(o, width, components.CardLatency, title, face)
-			row = overviewLabelSlot(o, width, label, face, "", true)
+			label := overviewActionTitle(o, width, widget.CardLatency, title, face)
+			row = overviewLabelSlot(o, width, label, face, "")
 		}
 		for _, action := range slots[start:end] {
 			w := min(width, ansi.StringWidth(action.face))
@@ -250,7 +250,7 @@ func (o View) WebsiteProxyAvailable() bool {
 }
 
 // valueRow is zero in the full list and one or two in the overview.
-func (o View) websiteCell(site preferences.Website, width int, background string, valueRow int) layout.Block {
+func (o View) websiteCell(site prefs.Website, width int, background string, valueRow int) layout.Block {
 	dragID, id := WebsiteDragID(site), WebsiteActionID(site)
 	showResult := o.WebsiteProxyAvailable()
 	centered := valueRow > 0
@@ -271,7 +271,7 @@ func (o View) websiteCell(site preferences.Website, width int, background string
 		marker = o.Icons.DragGrip(source, hovered, background, o.Dim)
 	}
 	if !showResult && o.PointerFocus.Keyboard(o.Focus) == id && marker == "" && inset > 0 {
-		marker = strings.Repeat(" ", max(0, inset-2)) + theme.Render(components.IconFocus, theme.Focus, background, o.Dim)
+		marker = strings.Repeat(" ", max(0, inset-2)) + theme.Render(widget.IconFocus, theme.Focus, background, o.Dim)
 	}
 	surface, style := background, lipgloss.NewStyle()
 	switch {
@@ -344,7 +344,7 @@ func (o View) websiteCell(site preferences.Website, width int, background string
 		value = lipgloss.NewStyle().Bold(true).Render(value)
 	}
 	if o.PointerFocus.Keyboard(o.Focus) == id && start > 0 {
-		face = layout.Pad(face, focusX) + theme.Render(components.IconFocus, theme.Focus, background, o.Dim)
+		face = layout.Pad(face, focusX) + theme.Render(widget.IconFocus, theme.Focus, background, o.Dim)
 	}
 	line := layout.Pad(face, start) + theme.Render(value, color, background, o.Dim)
 	b.Lines[y] = theme.Render(layout.Pad(line, width), theme.Foreground, background, o.Dim)
@@ -391,7 +391,7 @@ func (o View) websiteTestStatus(site string) (label, foreground string, testIcon
 	case row.err != nil:
 		return tr("dashboard.status.failed"), theme.Error, false
 	default:
-		return o.Icons.Slot(components.IconTest), theme.Muted, true
+		return o.Icons.Slot(widget.IconTest), theme.Muted, true
 	}
 }
 

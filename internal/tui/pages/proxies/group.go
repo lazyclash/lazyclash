@@ -10,11 +10,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/proxyroute"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const maxGroupTypeWidth = len("LoadBalance")
@@ -43,7 +43,7 @@ func (m *Frame) headerSelection(g controller.Group, width int, hovered bool) str
 
 func proxyFocusMarker(focused bool) string {
 	if focused {
-		return components.IconFocus
+		return widget.IconFocus
 	}
 	return " "
 }
@@ -69,9 +69,9 @@ func (m *Frame) HeaderColumns() HeaderColumns {
 		// Reserve the longest possible progress label even while idle. Starting,
 		// canceling or completing a test must not move the type column.
 		for _, canceled := range []bool{false, true} {
-			button := components.ButtonSpec{
+			button := widget.ButtonSpec{
 				Label:   m.testProgressLabel(maxMembers, maxMembers, canceled),
-				Options: components.ButtonOptions{Kind: components.ButtonText},
+				Options: widget.ButtonOptions{Kind: widget.ButtonText},
 			}
 			cols.Progress = max(cols.Progress, button.Width())
 		}
@@ -161,7 +161,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	surface := theme.Background
 	if m.Hover == id {
 		surface = theme.HoverBackground
-		if m.Theme == preferences.ThemeDark {
+		if m.Theme == prefs.ThemeDark {
 			surface = theme.Raised
 		}
 	}
@@ -170,7 +170,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	if width < narrowHeaderMinWidth {
 		trailing = " " + count + " " + arrow
 		arrowX = width - arrowWidth
-	} else if m.Icons == components.NerdIcons {
+	} else if m.Icons == widget.NerdIcons {
 		// Leave one space before the trailing chevron without moving its hit area.
 		trailing = "   " + count + " " + arrow
 	}
@@ -188,9 +188,9 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 		// for the actions even when the title includes a back arrow.
 		typeEnd := nameX + min(ansi.StringWidth(kind), maxGroupTypeWidth)
 		minTitle = max(typeEnd+1, min(13, width-12))
-		if m.Icons == components.NerdIcons {
+		if m.Icons == widget.NerdIcons {
 			// Even a narrow type label must leave both halves of test and sort clickable.
-			minTitle = min(minTitle, max(nameX, width-2*components.NerdIconSlotWidth))
+			minTitle = min(minTitle, max(nameX, width-2*widget.NerdIconSlotWidth))
 		}
 		actionEnd = width
 	}
@@ -211,7 +211,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	// equal-width faces. The compact layout keeps the text and controls usable.
 	countWidth := 2*cols.Count + 1
 	equalButtons := (wide || width >= narrowHeaderMinWidth) && actionBudget >= 2*iconButtonWidth+max(iconButtonWidth, countWidth)
-	renderIcon := func(label string, options components.ButtonOptions) string {
+	renderIcon := func(label string, options widget.ButtonOptions) string {
 		if equalButtons {
 			options.Width = iconFaceWidth
 			if ansi.StringWidth(label) == 2 {
@@ -219,14 +219,14 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 				label = " " + label
 			}
 		}
-		return components.Button(label, options)
+		return widget.Button(label, options)
 	}
 	progress := m.Model.Latency.Groups[g.Name]
 	testing, showCanceled := progress.Testing, progress.Canceled
 	testOptions := m.buttonOptions(testID, surface)
-	testOptions.Kind, testOptions.Disabled = components.ButtonInlineIcon, m.Busy || m.Quitting
+	testOptions.Kind, testOptions.Disabled = widget.ButtonInlineIcon, m.Busy || m.Quitting
 	if testing || showCanceled || m.groupHasTestAction(g) {
-		testValue = renderIcon(m.Icons.Slot(components.IconTest), testOptions)
+		testValue = renderIcon(m.Icons.Slot(widget.IconTest), testOptions)
 	}
 
 	// Place the controls to the right using the idle test width. During a test,
@@ -234,22 +234,22 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	testRoom := actionBudget - sortBudget
 	if m.visibleCurrentMember(g) >= 0 {
 		o := m.buttonOptions(locateID, surface)
-		o.Kind, o.Disabled = components.ButtonInlineIcon, m.Busy || m.Quitting
+		o.Kind, o.Disabled = widget.ButtonInlineIcon, m.Busy || m.Quitting
 		o.Bold = true
 		button := renderIcon(m.Icons.Glyph(IconLocate), o)
 		minTest := ansi.StringWidth(testValue)
-		if m.Icons == components.NerdIcons {
-			minTest = min(minTest, components.NerdIconSlotWidth)
+		if m.Icons == widget.NerdIcons {
+			minTest = min(minTest, widget.NerdIconSlotWidth)
 		}
 		if buttonWidth := ansi.StringWidth(button); testRoom >= buttonWidth+minTest {
 			locateValue = button
 			testRoom -= buttonWidth
 		}
 	}
-	if m.Icons == components.NerdIcons && testRoom < ansi.StringWidth(testValue) {
+	if m.Icons == widget.NerdIcons && testRoom < ansi.StringWidth(testValue) {
 		// Drop the button's outer padding before hiding locate. An
 		// ellipsis would obscure the right half of the lightning bolt.
-		end := 1 + components.NerdIconSlotWidth
+		end := 1 + widget.NerdIconSlotWidth
 		testValue = ansi.Cut(testValue, end-testRoom, end)
 	} else {
 		testValue = layout.Crop(testValue, testRoom)
@@ -257,7 +257,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	available := actionBudget - ansi.StringWidth(testValue) - ansi.StringWidth(locateValue)
 	if available >= sortBudget {
 		o := m.buttonOptions(sortID, surface)
-		o.Kind, o.Disabled = components.ButtonInlineIcon, !sortable || m.Busy || m.Quitting
+		o.Kind, o.Disabled = widget.ButtonInlineIcon, !sortable || m.Busy || m.Quitting
 		o.Width = iconFaceWidth
 		icon := m.Icons.Glyph(sortIcon(sortOrder))
 		sortValue = renderIcon(icon, o)
@@ -278,7 +278,7 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	// Keep the test icon in its column for groups without a current member.
 	locateGap := 0
 	if !wide && locateValue == "" && testValue != "" {
-		slot := ansi.StringWidth(renderIcon(m.Icons.Glyph(IconLocate), components.ButtonOptions{Kind: components.ButtonInlineIcon}))
+		slot := ansi.StringWidth(renderIcon(m.Icons.Glyph(IconLocate), widget.ButtonOptions{Kind: widget.ButtonInlineIcon}))
 		if available >= slot+ansi.StringWidth(sortValue) {
 			locateGap = slot
 		}
@@ -293,15 +293,15 @@ func (m *Frame) groupHeader(gi, width int, cols HeaderColumns) (layout.Block, st
 	locateWidth, sortWidth := ansi.StringWidth(locateValue), ansi.StringWidth(sortValue)
 	if testing || showCanceled {
 		testBudget := actionBudget - locateWidth - locateGap - sortWidth
-		testOptions.Kind, testOptions.Compact = components.ButtonText, width < 52
+		testOptions.Kind, testOptions.Compact = widget.ButtonText, width < 52
 		label := m.testProgressLabel(progress.Completed, progress.Total, showCanceled)
 		if showCanceled {
 			testOptions.TextColor = theme.Muted
 		}
-		testValue = components.Button(label, testOptions)
+		testValue = widget.Button(label, testOptions)
 		if ansi.StringWidth(testValue) > testBudget {
 			count := fmt.Sprintf("%d/%d", progress.Completed, progress.Total)
-			testValue = components.Button(count, testOptions)
+			testValue = widget.Button(count, testOptions)
 			if buttonWidth := ansi.StringWidth(testValue); buttonWidth > testBudget {
 				// Trim the button padding before clipping any of the progress count.
 				end := buttonWidth - 1

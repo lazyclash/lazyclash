@@ -15,15 +15,14 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestCoreCheckCLIIsReadOnlyAndUsesSessionNetworkSettings(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "absent")
 	t.Setenv("HTTPS_PROXY", "http://user:private-token@127.0.0.1:18080")
 	a, err := app.New(home, "lazyclash-cli-readonly")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	queries := 0
 	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 		queries++
@@ -41,9 +40,7 @@ func TestCoreCheckCLIIsReadOnlyAndUsesSessionNetworkSettings(t *testing.T) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&stderr)
 	cmd.SetArgs([]string{"--check", "--channel", "alpha", "--download-method", "environment"})
-	if err := cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, cmd.ExecuteContext(t.Context()))
 	var check app.CoreUpdateCheck
 	if err := json.Unmarshal(out.Bytes(), &check); err != nil || check.Status != mihomo.UpdateNotInstalled || check.LatestVersion != "alpha-1234567" || queries != 1 {
 		t.Fatalf("check=%+v queries=%d err=%v output=%s", check, queries, err, out.String())
@@ -72,17 +69,13 @@ func TestCoreUpgradeCLIRequiresConfirmationBeforeBackendAccess(t *testing.T) {
 
 func TestCoreCheckCLIReportsNetworkAndPreferenceFailures(t *testing.T) {
 	a, err := app.New(t.TempDir(), "lazyclash-cli-read-error")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) {
 		return "", errors.New("fixture query timed out")
 	}
 	for _, corrupted := range []bool{false, true} {
 		if corrupted {
-			if err := os.WriteFile(filepath.Join(a.SettingsDir, "settings.json"), []byte("invalid"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, os.WriteFile(filepath.Join(a.SettingsDir, "settings.json"), []byte("invalid"), 0600))
 		}
 		cmd := newUpgradeCommand(func() *app.App { return a })
 		cmd.SilenceUsage = true
@@ -108,9 +101,7 @@ func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 	var setup bytes.Buffer
 	install.SetOut(&setup)
 	install.SetErr(&setup)
-	if err := install.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, install.ExecuteContext(t.Context()))
 	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 		return "v1.21.0", ctx.Err()
 	}
@@ -152,9 +143,7 @@ func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&stderr)
 	cmd.SetArgs([]string{"--yes"})
-	if err := cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, cmd.ExecuteContext(t.Context()))
 	var upgraded app.CoreUpgradeResult
 	if err := json.Unmarshal(out.Bytes(), &upgraded); err != nil || upgraded.InstalledVersion != "v1.21.0" || upgraded.PreviousVersion != "v1.20.0" || upgraded.Restarted {
 		t.Fatalf("result=%+v err=%v", upgraded, err)
@@ -165,9 +154,7 @@ func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 	// Re-running the same upgrade is successful without another deployment.
 	out.Reset()
 	stderr.Reset()
-	if err := cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, cmd.ExecuteContext(t.Context()))
 	if err := json.Unmarshal(out.Bytes(), &upgraded); err != nil || upgraded.PreviousVersion != "v1.21.0" || upgraded.InstalledVersion != "v1.21.0" || upgraded.Restarted || svc.actions != 0 || strings.Contains(stderr.String(), "fixture download") {
 		t.Fatalf("repeated upgrade: result=%+v progress=%q err=%v", upgraded, stderr.String(), err)
 	}
@@ -175,20 +162,18 @@ func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 
 func TestUpgradeConfirmationAcceptsOnlyAffirmativeResponsesAndCanBeInterrupted(t *testing.T) {
 	for _, answer := range []string{"y\n", "YES\n"} {
-		if yes, err := confirmUpgrade(t.Context(), strings.NewReader(answer)); err != nil || !yes {
+		if yes, err := readConfirmation(t.Context(), strings.NewReader(answer)); err != nil || !yes {
 			t.Fatalf("answer=%q confirmed=%v err=%v", answer, yes, err)
 		}
 	}
 	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer reader.Close()
 	defer writer.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := confirmUpgrade(ctx, reader)
+		_, err := readConfirmation(ctx, reader)
 		done <- err
 	}()
 	cancel()

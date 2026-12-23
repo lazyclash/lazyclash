@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // A GET can sample an intermediate configuration, even if the generation
@@ -17,11 +17,8 @@ func TestRuntimeReadsRejectInPlaceRollbackByAnotherApp(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			a, svc := installedApp(t)
 			addFixtureProfile(t, a, "original")
-			path := filepath.Join(t.TempDir(), "temporary.yaml")
-			write(t, path, []byte("rules: ['MATCH,REJECT']\n"))
-			if err := addTestSubscription(t.Context(), a, "temporary", path); err != nil {
-				t.Fatal(err)
-			}
+			path := fixtureFile(t, "temporary.yaml", []byte("rules: ['MATCH,REJECT']\n"))
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "temporary", path))
 			svc.active = true
 			before, err := a.inspectConfigRuntime(t.Context())
 			if err != nil || before.State != "ready" {
@@ -54,7 +51,7 @@ func TestRuntimeReadsRejectInPlaceRollbackByAnotherApp(t *testing.T) {
 				return proxyTestResponse(req, `{"uploadTotal":100,"downloadTotal":0,"connections":[]}`), nil
 			})
 
-			var d *diagnostic.Error
+			var d *diag.Error
 			if endpoint == "rules" {
 				got, err := a.Rules(t.Context())
 				if err != nil || got.State != "unavailable" || got.Source != before.source || got.Rules != nil ||

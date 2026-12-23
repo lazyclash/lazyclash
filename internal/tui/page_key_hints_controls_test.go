@@ -9,7 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestProfilesHintsFollowInputAndDetailActions(t *testing.T) {
@@ -101,7 +101,7 @@ func TestSettingsHintsNameTheFocusedControl(t *testing.T) {
 			{"settings.language", "settings.chooseLanguage"}, {"mode.direct", "navigation.controls.applyMode"},
 			{"runtime-settings", "navigation.controls.editPorts"}, {"key-hints.toggle", "navigation.controls.hideHints"},
 			{"editor.configure", "settings.editEditor"},
-			{"install", "navigation.controls.manageCore"}, {settingspage.AutostartID, "dashboard.settings.enableAutostart"},
+			{"install", "navigation.controls.manageCore"}, {settings.AutostartID, "dashboard.settings.enableAutostart"},
 		} {
 			m.focus = test.focus
 			if m.contextHelp() != m.tr("settings.columnsActionHelp", m.tr(test.label)) {
@@ -121,8 +121,6 @@ func TestSettingsHintsNameTheFocusedControl(t *testing.T) {
 		}
 		m.width = 160
 		m, _ = update(m, special(tea.KeyLeft))
-		if m.focus != "nav.settings" {
-			t.Fatal("settings Back hint disagrees with horizontal-key navigation")
-		}
+		assertFocus(t, m, "nav.settings")
 	}
 }

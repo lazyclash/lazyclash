@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func coreFixture(t *testing.T) (*App, *fakeService) {
@@ -47,30 +48,22 @@ func coreFixture(t *testing.T) (*App, *fakeService) {
 
 func TestCoreUpdatePreservesRunningInodeConfigurationAndService(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	svc.active = true
 	oldManifest, _, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	bin, cfgPath, _ := a.paths()
 	beforeConfig := read(t, cfgPath)
 	beforeBin := read(t, bin)
 	oldProcess, err := os.Open(bin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	defer oldProcess.Close()
 	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0", Size: 128}, "", false)
 	if err != nil || plan.BlockedReason != "" || plan.Operation != "update" || plan.RunningVersion != testMihomoVersion {
 		t.Fatalf("plan=%+v err=%v", plan, err)
 	}
 	result, err := a.InstallCore(t.Context(), plan, download.Config{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if !result.RestartRequired || result.RunningVersion != testMihomoVersion || result.InstalledVersion != "v1.20.0" {
 		t.Fatalf("result=%+v", result)
 	}
@@ -97,9 +90,7 @@ func TestCoreUpdatePreservesRunningInodeConfigurationAndService(t *testing.T) {
 
 func TestCoreUpdateWithUnavailableRunningAPIStillRequiresRestart(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	svc.active = true
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("API unavailable")
@@ -118,9 +109,7 @@ func TestInstallationPlanIsBoundToItsReviewedNamespace(t *testing.T) {
 	a, _ := coreFixture(t)
 	b, _ := coreFixture(t)
 	p, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if _, err := b.InstallCore(t.Context(), p, download.Config{}, nil); err == nil {
 		t.Fatal("plan for another home was accepted")
 	}
@@ -129,9 +118,7 @@ func TestInstallationPlanIsBoundToItsReviewedNamespace(t *testing.T) {
 
 func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	downloads := 0
 	downloadFixture := a.DownloadRelease
 	a.DownloadRelease = func(ctx context.Context, dest string, r release.Info, cfg download.Config, p func(download.Progress)) error {
@@ -142,9 +129,7 @@ func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 	before, _ := os.Stat(bin)
 	for _, reinstall := range []bool{false, true} {
 		plan, err := a.PrepareInstall(t.Context(), release.Info{Version: testMihomoVersion}, "", reinstall)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, err)
 		want := "use existing"
 		if reinstall {
 			want = "reinstall"
@@ -167,31 +152,21 @@ func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 
 func TestCoreRejectsStaleAndEditedPlansAndChangedLocalBinary(t *testing.T) {
 	a, _ := coreFixture(t)
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited := plan
 	edited.Release.Version = "v9.9.9"
 	if _, err := a.InstallCore(t.Context(), edited, download.Config{}, nil); err == nil {
 		t.Fatal("edited plan accepted")
 	}
-	addFixtureProfile(t, a, "test")
-	if err := a.Apply(t.Context(), "test"); err != nil {
-		t.Fatal(err)
-	}
+	applyFixtureProfile(t, a, "test")
 	if _, err := a.InstallCore(t.Context(), plan, download.Config{}, nil); err == nil || !strings.Contains(err.Error(), "since preflight") {
 		t.Fatalf("stale plan accepted: %v", err)
 	}
-	local := filepath.Join(t.TempDir(), "mihomo")
-	write(t, local, []byte("version:v1.20.0"))
+	local := fixtureFile(t, "mihomo", []byte("version:v1.20.0"))
 	plan, err = a.PrepareInstall(t.Context(), release.Info{}, local, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	write(t, local, []byte("different executable with the same reported version"))
 	// Keep version constant to ensure the digest, rather than version, guards it.
 	a.Version = func(context.Context, string) (string, error) { return "v1.20.0", nil }
@@ -204,15 +179,11 @@ func TestCoreCancellationAndValidationFailurePreserveInstallation(t *testing.T) 
 	for _, fail := range []string{"cancel-download", "invalid-config", "wrong-version"} {
 		t.Run(fail, func(t *testing.T) {
 			a, svc := coreFixture(t)
-			if err := installTestCore(t.Context(), a, ""); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, installTestCore(t.Context(), a, ""))
 			bin, config, _ := a.paths()
 			beforeBin, beforeConfig := read(t, bin), read(t, config)
 			plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			switch fail {
@@ -248,38 +219,25 @@ func TestCoreCancellationAndValidationFailurePreserveInstallation(t *testing.T) 
 func stageCoreRecovery(t *testing.T, a *App, binarySwitched, pointerSwitched, committed bool) coreJournal {
 	t.Helper()
 	m, old, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	base := filepath.Join(a.Home, "installation")
 	bin, cfgPath, _ := a.paths()
 	cfg := read(t, cfgPath)
 	oldSHA := m.BinarySHA
-	newBin := filepath.Join(t.TempDir(), "new-core")
-	write(t, newBin, []byte("version:v1.20.0"))
+	newBin := fixtureFile(t, "new-core", []byte("version:v1.20.0"))
 	m.Version = "v1.20.0"
 	m.BinarySHA, _ = fileDigest(newBin)
 	next, err := a.writeGeneration(base, m, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	j := coreJournal{Old: old, New: next, Backup: "core-backup-" + randomID(), OldBinarySHA: oldSHA, NewBinarySHA: m.BinarySHA, OldManifestSHA: digest(read(t, filepath.Join(base, old, "manifest.json"))), NewManifestSHA: digest(read(t, filepath.Join(base, next, "manifest.json"))), ConfigSHA: digest(cfg), Service: a.Name, ID: m.ID, Committed: committed}
-	if err := os.Link(bin, filepath.Join(base, j.Backup)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Link(bin, filepath.Join(base, j.Backup)))
 	raw, _ := json.Marshal(j)
-	if err := store.Replace(filepath.Join(a.Home, "core-pending.json"), raw, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, store.Replace(filepath.Join(a.Home, "core-pending.json"), raw, nil, 0600))
 	if binarySwitched {
-		if err := os.Rename(newBin, bin); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, os.Rename(newBin, bin))
 	}
 	if pointerSwitched {
-		if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
-			t.Fatal(err)
-		}
+		testutil.NoError(t, store.Switch(filepath.Join(base, "current"), next, old))
 	}
 	return j
 }
@@ -296,15 +254,11 @@ func TestCoreInterruptedPublicationRecoversEveryBoundaryWithoutServiceAction(t *
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, svc := coreFixture(t)
-			if err := installTestCore(t.Context(), a, ""); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, installTestCore(t.Context(), a, ""))
 			svc.active = true
 			stageCoreRecovery(t, a, tc.binary, tc.pointer, tc.committed)
 			snapshot, err := a.Snapshot(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			want := testMihomoVersion
 			if tc.committed {
 				want = "v1.20.0"
@@ -319,9 +273,7 @@ func TestCoreInterruptedPublicationRecoversEveryBoundaryWithoutServiceAction(t *
 
 func TestCoreRecoveryProtectsUserChanges(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := installTestCore(t.Context(), a, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, installTestCore(t.Context(), a, ""))
 	j := stageCoreRecovery(t, a, true, true, false)
 	path := filepath.Join(a.Home, "installation", j.New, "config.yaml")
 	write(t, path, []byte("user-change-with-private-token"))
@@ -360,13 +312,9 @@ func TestPreflightDiskPermissionsAndUnsupportedPlatform(t *testing.T) {
 	a, _ = coreFixture(t)
 	// Leave the existing lock usable while denying new files in the home.
 	unlock, err := store.Lock(t.Context(), a.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	unlock()
-	if err := os.Chmod(a.Home, 0500); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, os.Chmod(a.Home, 0500))
 	defer os.Chmod(a.Home, 0700)
 	p, err = a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil || !strings.Contains(p.BlockedReason, "not writable") {
@@ -379,9 +327,7 @@ func TestPreflightReservesArchiveSpaceWhenHTTPSizeIsUnknown(t *testing.T) {
 		t.Run(map[bool]string{false: "first-install", true: "update"}[installed], func(t *testing.T) {
 			a, _ := coreFixture(t)
 			if installed {
-				if err := installTestCore(t.Context(), a, ""); err != nil {
-					t.Fatal(err)
-				}
+				testutil.NoError(t, installTestCore(t.Context(), a, ""))
 			}
 			available := uint64(280 << 20)
 			if installed {

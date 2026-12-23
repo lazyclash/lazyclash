@@ -9,7 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
@@ -28,9 +28,8 @@ func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
 			if !strings.Contains(footer, m.tr("dashboard.footer.hideHintsAfterClose")) || strings.Contains(footer, m.tr("dashboard.footer.quit")) {
 				t.Fatalf("%s advertised unavailable global shortcuts: %s", kind, footer)
 			}
-			m, _ = update(m, ctrlT())
-			m, _ = update(m, key("q"))
-			if m.keyHints.hidden || m.quitting || kind == "menu" && !m.menu.IsOpen() || kind == "confirmation" && !m.connections.confirming {
+			m, _ = update(m, ctrlT(), key("q"))
+			if m.keyHints.hidden || m.quitting || kind == "menu" && !m.menu.IsOpen() || kind == "confirmation" && !m.connections.Confirming {
 				t.Fatal("exclusive input did not retain Ctrl+T and q")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -45,7 +44,7 @@ func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
 
 func TestMenusWithoutEnabledActionsDoNotAdvertiseEnter(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m.menu.Show([]components.MenuItem{{ID: "disabled", DisabledReason: "unavailable"}}, 0, 0)
+	m.menu.Show([]widget.MenuItem{{ID: "disabled", DisabledReason: "unavailable"}}, 0, 0)
 	if strings.Contains(m.contextHelp(), "Enter") || m.menu.Key(special(tea.KeyEnter)).Action != "" {
 		t.Fatal("disabled menu advertised or activated an unavailable action")
 	}
@@ -101,10 +100,10 @@ func TestPortsHintsDistinguishCancelReviewAndApply(t *testing.T) {
 	if strings.Contains(m.contextHelp(), "Enter") {
 		t.Fatal("unchanged port fields should not advertise review")
 	}
-	m.ports.mixed.SetValue("8888")
+	m.network.Mixed.SetValue("8888")
 	m.layout()
 	for _, id := range []string{"ports.mixed", "ports.http", "ports.save", "ports.cancel"} {
-		m.ports.focus = id
+		m.network.Focus = id
 		label := m.tr("profile_settings.save")
 		if id == "ports.cancel" {
 			label = m.tr("ports.cancel")
@@ -114,16 +113,16 @@ func TestPortsHintsDistinguishCancelReviewAndApply(t *testing.T) {
 		}
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.ports.open || m.busy {
+	if m.network.Open || m.busy {
 		t.Fatal("Enter on cancel did not just close the port dialog")
 	}
 	m = reviewPorts(t, portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}}))
-	m.ports.focus = "ports.back"
+	m.network.Focus = "ports.back"
 	if !strings.HasPrefix(m.contextHelp(), "Enter "+m.tr("ports.back_edit")+" · ") {
 		t.Fatal("port review back button advertised applying changes")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.ports.step != "edit" || m.busy {
+	if m.network.Step != "edit" || m.busy {
 		t.Fatal("back button applied instead of returning to edit")
 	}
 }
@@ -135,16 +134,16 @@ func TestDialogHintsUseOneScreenRowAndRespectVisibility(t *testing.T) {
 			var button, hint string
 			switch kind {
 			case "terminal", "terminal-port":
-				load := m.openNetworkConfig("terminal")
+				load := m.openNetwork("terminal")
 				m, _ = update(m, actionCmd(t, load)())
 				button, hint = "ports.cancel", "Enter "+m.tr("access.proxyTitle")
 				if kind == "terminal-port" {
 					m.openTerminalPorts()
-					m.ports.mixed.SetValue("8888")
+					m.network.Mixed.SetValue("8888")
 					hint = "Enter " + m.tr("network.terminalConfig.confirm")
 				}
 			case "wizard":
-				m.openNetwork()
+				m.openDownloads()
 				button, hint = "back", "Esc"
 			case "providers":
 				m, _ = ruleProvidersModel(t, 2)

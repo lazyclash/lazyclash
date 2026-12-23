@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestModeRequiresObservedAPIState(t *testing.T) {
@@ -89,9 +90,7 @@ func TestSelectionSeparatesRejectionFromLostConfirmation(t *testing.T) {
 				return response, nil
 			})}}
 			prepared, err := client.PrepareSelection(ctx, "Choice", "REJECT")
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			if phase == "before" {
 				cancel()
 			}
@@ -100,7 +99,7 @@ func TestSelectionSeparatesRejectionFromLostConfirmation(t *testing.T) {
 				t.Fatal("expected a failed or unconfirmed request")
 			}
 			wantAttention := phase == "lost reply" || phase == "confirmation"
-			if diagnostic.RequiresAttention(err) != wantAttention || (phase == "before") != diagnostic.CancellationOnly(err) {
+			if diag.RequiresAttention(err) != wantAttention || (phase == "before") != diag.CancellationOnly(err) {
 				t.Fatalf("wrong outcome after %d PUT requests: %v", writes, err)
 			}
 			if phase == "before" && writes != 0 || phase != "before" && writes != 1 || (phase != "rejected") != errors.Is(err, context.Canceled) {

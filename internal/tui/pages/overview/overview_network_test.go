@@ -11,7 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestOverviewNetworkOnlyTitleIsBold(t *testing.T) {
@@ -111,7 +111,7 @@ func TestNetworkRowsAlignLabelsDetailsAndSwitches(t *testing.T) {
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "on", CanDisable: true, Desktop: "GNOME"}
 		o.Snapshot.TUNActual = new(false)
 		for _, width := range []int{36, 44, 46, 66, 100} {
-			for _, style := range []components.Shape{components.ShapeCapsule, components.ShapeFor(false)} {
+			for _, style := range []widget.Shape{widget.ShapeCapsule, widget.ShapeFor(false)} {
 				o.Shape = style
 				card := overviewNetworkCard(o, width)
 				view := ansi.Strip(strings.Join(card.Lines, "\n"))
@@ -133,7 +133,7 @@ func TestNetworkRowsAlignLabelsDetailsAndSwitches(t *testing.T) {
 						t.Fatalf("%s/%d: misplaced %s: %+v\n%s", language, width, tc.id, hit, view)
 					}
 					face := ansi.Cut(line, hit.X, hit.X+hit.W)
-					if hit.W != ansi.StringWidth((components.Switch{}).View(o.switchOptions(tc.id, ""))) || strings.ContainsAny(line, "○●") || !strings.ContainsAny(face, "░\ue0b6") {
+					if hit.W != ansi.StringWidth((widget.Switch{}).View(o.switchOptions(tc.id, ""))) || strings.ContainsAny(line, "○●") || !strings.ContainsAny(face, "░\ue0b6") {
 						t.Fatalf("duplicate marker or missing switch: %q", line)
 					}
 					if tc.id == "system.toggle" && hit.Tooltip.MessageKey != "system.disable" {
@@ -220,7 +220,7 @@ func TestNetworkWritesShowTransitionStatusInBasicMode(t *testing.T) {
 }
 
 func TestBusyNetworkKeepsConfigGearsAndRowGeometry(t *testing.T) {
-	o := View{Locale: i18n.New(i18n.English), Icons: components.NerdIcons, Snapshot: hostTUNSnapshot()}
+	o := View{Locale: i18n.New(i18n.English), Icons: widget.NerdIcons, Snapshot: hostTUNSnapshot()}
 	o.Snapshot.Service = service.Status{Active: true, State: "active"}
 	o.Snapshot.TerminalProxy.State = "off"
 	o.Snapshot.Capabilities.SystemProxy.Supported = true
@@ -236,7 +236,7 @@ func TestBusyNetworkKeepsConfigGearsAndRowGeometry(t *testing.T) {
 		t.Fatalf("busy network card changed height: idle=%d busy=%d", len(idle.Lines), len(locked.Lines))
 	}
 
-	gear := o.Icons.Glyph(components.IconAdjust)
+	gear := o.Icons.Glyph(widget.IconAdjust)
 	if got := strings.Count(ansi.Strip(strings.Join(locked.Lines, "\n")), gear); got != 3 {
 		t.Fatalf("busy network card rendered %d config gears, want 3:\n%s", got, ansi.Strip(strings.Join(locked.Lines, "\n")))
 	}

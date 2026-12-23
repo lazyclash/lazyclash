@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.T) {
@@ -25,9 +26,7 @@ func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.
 			addFixtureProfile(t, a, "existing")
 			svc.active = true
 			before, err := installationTree(filepath.Join(a.Home, "installation"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var requests atomic.Int64
 			body := []byte("rules: ['MATCH,DIRECT']\n")
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -41,9 +40,7 @@ func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.
 			imported, err := a.ImportProfile(t.Context(), ProfileDraft{
 				Name: tc.explicit, Description: "  日常\n路由\t说明  ", Address: address,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			profile := namedProfile(t, a, tc.want)
 			if imported != (ProfileImportResult{ID: profile.ID, Name: tc.want}) {
 				t.Fatal("unexpected import result", imported)
@@ -72,11 +69,9 @@ func TestCreateLocalProfileAutomaticallyNamesLiteralFileWithStoppedCore(t *testi
 	path := filepath.Join(t.TempDir(), "配置 #1? literal%20.yaml")
 	body := []byte("rules: ['MATCH,DIRECT']\n")
 	write(t, path, body)
-	if err := createTestProfile(t.Context(), a, ProfileDraft{
+	testutil.NoError(t, createTestProfile(t.Context(), a, ProfileDraft{
 		Description: "  本地\t配置  ", Address: path,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	info := namedProfile(t, a, "配置 #1? literal%20")
 	if info.NameSource != profile.NameURL || info.NameBase != info.Name || info.Description != "本地 配置" || info.Kind != "local" || !info.Validated {
 		t.Fatalf("local profile metadata is incorrect: %+v", info)
@@ -98,18 +93,13 @@ func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
 	for _, scenario := range []string{"download failure", "invalid configuration"} {
 		t.Run(scenario, func(t *testing.T) {
 			a, svc := installedApp(t)
-			original := filepath.Join(t.TempDir(), "original.yaml")
-			write(t, original, []byte("rules: ['MATCH,DIRECT']\n"))
-			if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "Original", Description: "Keep this note", Address: original}); err != nil {
-				t.Fatal(err)
-			}
+			original := fixtureFile(t, "original.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
+			testutil.NoError(t, createTestProfile(t.Context(), a, ProfileDraft{Name: "Original", Description: "Keep this note", Address: original}))
 			svc.active = true
 			indexPath := filepath.Join(a.Home, "profiles.json")
 			beforeIndex := read(t, indexPath)
 			beforeRuntime, err := installationTree(filepath.Join(a.Home, "installation"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			var requests atomic.Int64
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				requests.Add(1)
@@ -141,34 +131,21 @@ func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
 
 func TestClearingProfileDescriptionPreservesIdentityRecipeAndRunningGeneration(t *testing.T) {
 	a, svc := installedApp(t)
-	path := filepath.Join(t.TempDir(), "work.yaml")
-	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "Work", Description: "Office routing", Address: path}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(t.Context(), "Work"); err != nil {
-		t.Fatal(err)
-	}
+	path := fixtureFile(t, "work.yaml", []byte("rules: ['MATCH,DIRECT']\n"))
+	testutil.NoError(t, createTestProfile(t.Context(), a, ProfileDraft{Name: "Work", Description: "Office routing", Address: path}))
+	testutil.NoError(t, a.Apply(t.Context(), "Work"))
 	svc.active = true
 	beforeLibrary, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	beforeRuntime, err := installationTree(filepath.Join(a.Home, "installation"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	a.Validate = func(context.Context, string, string, string) error {
 		t.Fatal("clearing description regenerated or validated the runtime configuration")
 		return nil
 	}
-	if err := setTestProfileDescription(t.Context(), a, "Work", " \t\n "); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, setTestProfileDescription(t.Context(), a, "Work", " \t\n "))
 	afterLibrary, _, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	expected := beforeLibrary.Profiles[fixtureProfileID(beforeLibrary, "Work")]
 	expected.Description = ""
 	if len(afterLibrary.Profiles) != 1 || !reflect.DeepEqual(afterLibrary.Profiles[fixtureProfileID(afterLibrary, "Work")], expected) {

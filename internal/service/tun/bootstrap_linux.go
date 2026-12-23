@@ -11,9 +11,9 @@ import (
 	"runtime"
 	"strconv"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
+	"github.com/nelvko/lazyclash/internal/version"
 )
 
 //go:embed bootstrap.sh
@@ -41,9 +41,9 @@ func (c Client) bootstrapCommand(ctx context.Context, sudo string) (*exec.Cmd, e
 	if err != nil {
 		return nil, err
 	}
-	tag := buildinfo.Version
-	if !buildinfo.IsDev() && !buildinfo.IsReleaseTag(tag) {
-		return nil, diagnostic.New("diagnostic.runtime.tunVersion", "Unrecognized client version. Use an official release or have an administrator install the TUN helper.")
+	tag := version.Current
+	if !version.IsDev() && !version.IsReleaseTag(tag) {
+		return nil, diag.New("diagnostic.runtime.tunVersion", "Unrecognized client version. Use an official release or have an administrator install the TUN helper.")
 	}
 	digest, err := runningDigest()
 	if err != nil {

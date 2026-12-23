@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 const (
@@ -35,7 +35,7 @@ func (c *Config) UnmarshalJSON(raw []byte) error {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&decoded); err != nil || decoded == nil ||
 		(decoded.Method == "" && (decoded.Prefix != "" || decoded.ProxyURL != "")) {
-		return diagnostic.New("diagnostic.network.configJSON", "download settings contain unsupported fields or invalid JSON")
+		return diag.New("diagnostic.network.configJSON", "download settings contain unsupported fields or invalid JSON")
 	}
 	*c = Config(*decoded)
 	return nil
@@ -53,13 +53,19 @@ func (c Config) Normalized() Config {
 	return c
 }
 
-// WithMethod selects a download method, using the preset accelerator until
-// the user has supplied their own address.
+// ForInstall applies the online installer's one-time hint only to an
+// otherwise unconfigured route. Never inherit proxy or accelerator credentials.
+func (c Config) ForInstall(mirror string) Config {
+	c = c.Normalized()
+	if mirror != "" && c == (Config{Method: MethodDirect}) {
+		return Config{Method: MethodAccelerated, Prefix: mirror}.Normalized()
+	}
+	return c
+}
+
+// WithMethod keeps addresses supplied by the user when switching routes.
 func (c Config) WithMethod(method string) Config {
 	c.Method = method
-	if method == MethodAccelerated && c.Prefix == "" {
-		c.Prefix = "https://gh-proxy.org/"
-	}
 	return c
 }
 
@@ -80,19 +86,19 @@ func (c Config) WithRoute(selected Config) Config {
 func webURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Fragment != "" {
-		return nil, diagnostic.New("diagnostic.network.absoluteURL", "expected an absolute HTTP(S) URL without a fragment")
+		return nil, diag.New("diagnostic.network.absoluteURL", "expected an absolute HTTP(S) URL without a fragment")
 	}
 	if p := u.Port(); p != "" {
 		n, e := strconv.Atoi(p)
 		if e != nil || n < 1 || n > 65535 {
-			return nil, diagnostic.New("diagnostic.network.urlPort", "invalid URL port")
+			return nil, diag.New("diagnostic.network.urlPort", "invalid URL port")
 		}
 	}
 	return u, nil
 }
 func proxyURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	invalid := diagnostic.New("diagnostic.network.proxyURL", "use an HTTP, HTTPS, SOCKS5 or SOCKS5H proxy address without a path, query or fragment")
+	invalid := diag.New("diagnostic.network.proxyURL", "use an HTTP, HTTPS, SOCKS5 or SOCKS5H proxy address without a path, query or fragment")
 	if err != nil || u.Hostname() == "" || strings.ContainsAny(raw, "?#") {
 		return nil, invalid
 	}
@@ -107,7 +113,7 @@ func proxyURL(raw string) (*url.URL, error) {
 	if p := u.Port(); p != "" {
 		n, e := strconv.Atoi(p)
 		if e != nil || n < 1 || n > 65535 {
-			return nil, diagnostic.New("diagnostic.network.proxyPort", "invalid proxy port")
+			return nil, diag.New("diagnostic.network.proxyPort", "invalid proxy port")
 		}
 	}
 	return u, nil
@@ -128,7 +134,7 @@ func (c Config) validate(forSave bool) error {
 	switch c.Method {
 	case MethodDirect, MethodEnvironment, MethodAccelerated, MethodProxy:
 	default:
-		return diagnostic.New("diagnostic.network.method", "download method must be direct, accelerated, proxy or environment")
+		return diag.New("diagnostic.network.method", "download method must be direct, accelerated, proxy or environment")
 	}
 	if c.Method == MethodProxy || (forSave && c.ProxyURL != "") {
 		u, err := proxyURL(c.ProxyURL)
@@ -136,16 +142,16 @@ func (c Config) validate(forSave bool) error {
 			return err
 		}
 		if forSave && u.User != nil {
-			return diagnostic.New("diagnostic.preferences.proxyCredentials", "remove the username and password from the proxy address before saving")
+			return diag.New("diagnostic.preferences.proxyCredentials", "remove the username and password from the proxy address before saving")
 		}
 	}
 	if c.Method == MethodAccelerated || (forSave && c.Prefix != "") {
 		u, err := webURL(c.Prefix)
 		if err != nil {
-			return diagnostic.New("diagnostic.network.prefixURL", "invalid GitHub acceleration prefix URL")
+			return diag.New("diagnostic.network.prefixURL", "invalid GitHub acceleration prefix URL")
 		}
 		if u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(c.Prefix, "{}") {
-			return diagnostic.New("diagnostic.network.prefixPlain", "acceleration prefix must be a plain HTTP(S) URL without credentials, query parameters or placeholders")
+			return diag.New("diagnostic.network.prefixPlain", "acceleration prefix must be a plain HTTP(S) URL without credentials, query parameters or placeholders")
 		}
 		if forSave {
 			// Unknown path components can themselves be private tokens.
@@ -153,7 +159,7 @@ func (c Config) validate(forSave bool) error {
 				switch part {
 				case "", "proxy", "github", "github.com", "gh", "cache", "MetaCubeX", "mihomo", "releases", "release", "download", "downloads":
 				default:
-					return diagnostic.New("diagnostic.preferences.privatePath", "use a public acceleration prefix without private path components to save it")
+					return diag.New("diagnostic.preferences.privatePath", "use a public acceleration prefix without private path components to save it")
 				}
 			}
 		}
@@ -170,7 +176,7 @@ func (c Config) URL(original string) (string, error) {
 	c = c.Normalized()
 	u, err := webURL(original)
 	if err != nil {
-		return "", diagnostic.New("diagnostic.network.resultURL", "invalid download request URL")
+		return "", diag.New("diagnostic.network.resultURL", "invalid download request URL")
 	}
 	result := original
 	if c.Method == MethodAccelerated {
@@ -178,31 +184,12 @@ func (c Config) URL(original string) (string, error) {
 		// to public GitHub requests and never silently switch to direct.
 		if u.Scheme != "https" || (u.Host != "github.com" && u.Host != "api.github.com") ||
 			u.User != nil || u.RawQuery != "" || u.ForceQuery {
-			return "", diagnostic.New("diagnostic.network.resultURL", "invalid download request URL")
+			return "", diag.New("diagnostic.network.resultURL", "invalid download request URL")
 		}
 		result = c.Prefix + original
 	}
 	if _, err := webURL(result); err != nil {
-		return "", diagnostic.New("diagnostic.network.resultURL", "invalid download request URL")
+		return "", diag.New("diagnostic.network.resultURL", "invalid download request URL")
 	}
 	return result, nil
 }
-
-// RedactedURL omits credentials and paths, where subscription and proxy tokens
-// can also live. It is suitable for previews and ordinary diagnostics.
-func RedactedURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.Scheme == "" {
-		return "[URL withheld]"
-	}
-	result := u.Scheme + "://" + u.Host
-	if u.Path != "" && u.Path != "/" {
-		result += "/…"
-	}
-	if u.RawQuery != "" {
-		result += "?[redacted]"
-	}
-	return result
-}
-
-// Error carries a stable category without retaining a sensitive URL or body.

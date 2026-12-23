@@ -1,7 +1,8 @@
 package tui
 
 import (
-	"encoding/json"
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"fmt"
 	"os"
 	"strings"
@@ -12,9 +13,9 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // The fixture backend returns an observation after a delay. A failed operation
@@ -25,7 +26,7 @@ type switchObservation struct {
 }
 
 type switchFixture struct {
-	controls         [2]components.Switch
+	controls         [2]widget.Switch
 	generation       [2]int
 	calls            [2]int
 	focus, stale     int
@@ -34,13 +35,13 @@ type switchFixture struct {
 	width, height    int
 	profile          colorprofile.Profile
 	pending, unknown string
-	status           components.StatusControl
+	status           widget.StatusControl
 }
 
 func newSwitchFixture(english bool) switchFixture {
 	m := switchFixture{width: 80, height: 24, profile: colorprofile.TrueColor, pending: "切换中…", unknown: "状态未知"}
 	m.controls[1].On = true
-	m.status = components.StatusControl{OnLabel: "运行中", OffLabel: "已停止"}
+	m.status = widget.StatusControl{OnLabel: "运行中", OffLabel: "已停止"}
 	if english {
 		m.status.OnLabel, m.status.OffLabel = "Running", "Stopped"
 		m.pending, m.unknown = "Switching…", "Unknown"
@@ -65,7 +66,7 @@ func (m *switchFixture) request(index int, desired bool) tea.Cmd {
 }
 
 func (m switchFixture) face(index int) string {
-	opts := components.SwitchOptions{Surface: theme.Panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII}
+	opts := widget.SwitchOptions{Surface: theme.Panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII}
 	if index == 0 {
 		return m.controls[index].View(opts)
 	}
@@ -75,7 +76,9 @@ func (m switchFixture) face(index int) string {
 	} else if m.status.Toggle.Disabled {
 		m.status.Message = m.unknown
 	}
-	return m.status.View(opts)
+	label, ink := m.status.StatusFace()
+	return widget.Button(label, widget.ButtonOptions{Kind: widget.ButtonText, Surface: opts.Surface, TextColor: ink,
+		Focused: opts.Focused, Disabled: !m.status.Toggle.Enabled(), Plain: opts.Plain})
 }
 
 const switchFixtureFirstRow = 2
@@ -152,21 +155,10 @@ func (m switchFixture) View() tea.View {
 }
 
 func TestSwitchPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_SWITCH_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit switch PTY report path required")
-	}
+	report := ptyReportPath(t, "SWITCH")
 	m := newSwitchFixture(os.Getenv("LC_ALL") == "C")
 	result, err := tea.NewProgram(m, tea.WithoutSignalHandler()).Run()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	final := result.(switchFixture)
-	raw, err := json.Marshal(map[string]any{"calls": final.calls, "stale": final.stale, "failures": final.failures})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(report, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePTYReport(t, report, map[string]any{"calls": final.calls, "stale": final.stale, "failures": final.failures})
 }

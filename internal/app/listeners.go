@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/procfs"
+	"github.com/nelvko/lazyclash/internal/process"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -49,7 +49,7 @@ func (a *App) hasLiveListeners() bool {
 func (a *App) checkControlSocketLength() error {
 	const maxLinuxSocketPath = 107 // sockaddr_un.sun_path also holds the terminating NUL.
 	if a.hasLiveListeners() && len(a.controlSocket()) > maxLinuxSocketPath {
-		return diagnostic.New("diagnostic.runtime.socketPathLength", "Mihomo control socket path exceeds the Unix socket limit (%d bytes); choose a shorter data directory", maxLinuxSocketPath)
+		return diag.New("diagnostic.runtime.socketPathLength", "Mihomo control socket path exceeds the Unix socket limit (%d bytes); choose a shorter data directory", maxLinuxSocketPath)
 	}
 	return nil
 }
@@ -65,7 +65,7 @@ func (a *App) checkListenerFiles(ctx context.Context, next RuntimeSettings) erro
 			return err
 		}
 		if _, err := tls.X509KeyPair(cert, key); err != nil {
-			return diagnostic.New("diagnostic.settings.tlsKeyPair", "HTTPS requires a matching PEM certificate and private key")
+			return diag.New("diagnostic.settings.tlsKeyPair", "HTTPS requires a matching PEM certificate and private key")
 		}
 	}
 	return a.checkControlSocket(ctx)
@@ -81,7 +81,7 @@ func (a *App) controlSocketOwner(socket string) (int, error) {
 		}
 	}
 	dir, err := os.Lstat(filepath.Dir(socket))
-	private := diagnostic.New("diagnostic.settings.socketPrivate", "the Unix socket requires an existing private directory accessible only to the Mihomo account")
+	private := diag.New("diagnostic.settings.socketPrivate", "the Unix socket requires an existing private directory accessible only to the Mihomo account")
 	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0700 {
 		return 0, private
 	}
@@ -114,7 +114,7 @@ func (a *App) inspectSocketAt(ctx context.Context, socket string, allowRunning b
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	occupied := diagnostic.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
+	occupied := diag.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
 	if err != nil || info.Mode()&os.ModeSocket == 0 {
 		return nil, occupied
 	}
@@ -158,7 +158,7 @@ func (a *App) readControllerPEM(name string) ([]byte, error) {
 		_, _, data := a.paths()
 		relative, pathErr := filepath.Rel(data, path)
 		if pathErr != nil || !filepath.IsLocal(relative) {
-			return nil, diagnostic.New("diagnostic.settings.systemTLSPath", "put the system controller certificate and private key inside the Mihomo runtime directory")
+			return nil, diag.New("diagnostic.settings.systemTLSPath", "put the system controller certificate and private key inside the Mihomo runtime directory")
 		}
 		root, rootErr := os.OpenRoot(data)
 		if rootErr != nil {
@@ -170,17 +170,17 @@ func (a *App) readControllerPEM(name string) ([]byte, error) {
 		f, err = os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	}
 	if err != nil {
-		return nil, diagnostic.New("diagnostic.settings.tlsFile", "HTTPS certificate and private key must refer to existing regular files")
+		return nil, diag.New("diagnostic.settings.tlsFile", "HTTPS certificate and private key must refer to existing regular files")
 	}
 	defer f.Close()
 	const limit = 1 << 20
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, diagnostic.New("diagnostic.settings.tlsFile", "HTTPS certificate and private key must refer to existing regular files")
+		return nil, diag.New("diagnostic.settings.tlsFile", "HTTPS certificate and private key must refer to existing regular files")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || len(data) > limit {
-		return nil, diagnostic.New("diagnostic.settings.tlsFile", "HTTPS certificate and private key must refer to existing regular files")
+		return nil, diag.New("diagnostic.settings.tlsFile", "HTTPS certificate and private key must refer to existing regular files")
 	}
 	return data, nil
 }
@@ -194,17 +194,17 @@ func (a *App) listenersReady(ctx context.Context, m manifest, pid int) bool {
 	}
 	udpReady := a.ProbeUDP
 	if udpReady == nil {
-		udpReady = procfs.OwnsUDP
+		udpReady = process.OwnsUDP
 	}
 	if !udpReady(pid, []int{m.Port, m.Listeners.SOCKSPort, m.Listeners.TProxyPort}) {
 		return false
 	}
-	if a.hasLiveListeners() && m.Controller != "" && !procfs.OwnsTCP(pid, m.Controller) {
+	if a.hasLiveListeners() && m.Controller != "" && !process.OwnsTCP(pid, m.Controller) {
 		return false
 	}
 	d := net.Dialer{Timeout: 250 * time.Millisecond}
 	if address := m.Listeners.HTTPSAddress; address != "" {
-		if a.hasLiveListeners() && !procfs.OwnsTCP(pid, address) {
+		if a.hasLiveListeners() && !process.OwnsTCP(pid, address) {
 			return false
 		}
 		target, err := mihomo.ControllerTarget(address)
@@ -235,11 +235,11 @@ func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettin
 		// the new address separately before skipping occupied, owned ports.
 		host := next.ProxyListenHost()
 		if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() && slices.ContainsFunc(endpoints, func(ep mihomo.ListenerEndpoint) bool {
-			return !next.ExternalControlEnabled() || (ep.Address != next.controller() && ep.Address != next.HTTPSAddress)
+			return !next.ExternalControlEnabled() || (ep.Address != next.HTTPControllerAddress() && ep.Address != next.HTTPSAddress)
 		}) {
 			probe, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
 			if err != nil {
-				return diagnostic.New("diagnostic.settings.proxyBindLocal", "cannot bind the proxy to this local address")
+				return diag.New("diagnostic.settings.proxyBindLocal", "cannot bind the proxy to this local address")
 			}
 			if err := probe.Close(); err != nil {
 				return err
@@ -277,15 +277,15 @@ func probeListener(endpoint mihomo.ListenerEndpoint) error {
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
-			return diagnostic.New("diagnostic.settings.portPermission", "permission denied binding local %s listener %s", endpoint.Network, endpoint.Address)
+			return diag.New("diagnostic.settings.portPermission", "permission denied binding local %s listener %s", endpoint.Network, endpoint.Address)
 		}
 		if errors.Is(err, syscall.EADDRINUSE) {
-			return &occupiedListener{endpoint: endpoint, err: diagnostic.New("diagnostic.settings.portInUse", "local %s port %s is unavailable (address already in use)", endpoint.Network, endpoint.Address)}
+			return &occupiedListener{endpoint: endpoint, err: diag.New("diagnostic.settings.portInUse", "local %s port %s is unavailable (address already in use)", endpoint.Network, endpoint.Address)}
 		}
-		return diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", endpoint.Network, endpoint.Address)
+		return diag.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", endpoint.Network, endpoint.Address)
 	}
 	if err := closer.Close(); err != nil {
-		return diagnostic.New("diagnostic.settings.probeCleanup", "port check could not release its temporary socket")
+		return diag.New("diagnostic.settings.probeCleanup", "port check could not release its temporary socket")
 	}
 	return nil
 }

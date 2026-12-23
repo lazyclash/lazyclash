@@ -2,17 +2,16 @@ package settings
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-var coreLogLevelItems = []components.MenuItem{
+var coreLogLevelItems = []widget.MenuItem{
 	{ID: "debug", Label: "debug"},
 	{ID: "info", Label: "info"},
 	{ID: "warning", Label: "warning"},
@@ -38,15 +37,15 @@ var coreSettingsTabs = [...]string{"settings.tab.access", "settings.tab.network"
 func settingsTabs(o Options, width, inset int) layout.Block {
 	const minGap, maxGap = 2, 4
 	inner := width - 2*inset
-	tabs := components.Tabs{
-		Variant: components.LineTabs, Inset: inset,
+	tabs := widget.Tabs{
+		Variant: widget.LineTabs, Inset: inset,
 		Selected: o.Tab.ID(), Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
 	}
 	total := 0
 	for _, id := range coreSettingsTabs {
 		label := o.Locale.T(id)
 		total += ansi.StringWidth(label)
-		tabs.Items = append(tabs.Items, components.Tab{ID: id, Label: label})
+		tabs.Items = append(tabs.Items, widget.Tab{ID: id, Label: label})
 	}
 	gaps := len(tabs.Items) - 1
 	gap := minGap
@@ -85,25 +84,6 @@ func Mihomo(o Options, width int) Card {
 		selected.Lines = append(selected.Lines, selected.Lines[0])
 	}
 	return selected
-}
-
-func ControlListenerSummary(s app.RuntimeSettings, available int, locale i18n.Localizer) string {
-	if !s.ExternalControlEnabled() {
-		return locale.T("dashboard.status.disabled")
-	}
-	var addresses, protocols []string
-	if address := ControllerAddress(s); address != "" {
-		addresses = append(addresses, "http://"+address)
-		protocols = append(protocols, "HTTP")
-	}
-	if s.HTTPSAddress != "" {
-		addresses = append(addresses, "https://"+s.HTTPSAddress)
-		protocols = append(protocols, "HTTPS")
-	}
-	if value := strings.Join(addresses, " · "); ansi.StringWidth(value) <= available {
-		return value
-	}
-	return strings.Join(protocols, " + ")
 }
 
 func proxyPortSummary(runtime app.RuntimeSettings, locale i18n.Localizer) string {
@@ -154,10 +134,10 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 			label:        tr("settings.allowLAN"),
 			tip:          layout.Tooltip{Owner: "settings.allowLAN", Text: tr("settings.allowLAN.tooltip"), HasConfigKey: true},
 			control:      settingsSwitch,
-			switchValue:  components.Switch{On: runtime.AllowLAN, Disabled: !enabled},
+			switchValue:  widget.Switch{On: runtime.AllowLAN, Disabled: !enabled},
 			configAction: "settings.allowLAN",
 			actions: []action{
-				{id: "settings.allowLAN", label: o.Icons.Glyph(components.IconAdjust), enabled: enabled},
+				{id: "settings.allowLAN", label: o.Icons.Glyph(widget.IconAdjust), enabled: enabled},
 				{id: AllowLANToggleID, enabled: enabled},
 			},
 		}
@@ -182,17 +162,17 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 		if address := runtime.ProxyAddress(userinfo); address != "" {
 			rows = append(rows, settingsRow{
 				label: tr("settings.proxyAddress"), value: o.Locale.ProxyAddress(address), control: settingsAddress,
-				actions: []action{{id: "settings.copyProxyAddress", label: o.Icons.Glyph(components.IconCopy), enabled: enabled}},
+				actions: []action{{id: "settings.copyProxyAddress", label: o.Icons.Glyph(widget.IconCopy), enabled: enabled}},
 			})
 		}
 		externalControl := settingsRow{
 			label:        tr("settings.externalControl"),
 			tip:          layout.Tooltip{Owner: "settings.externalControl", Text: tr("settings.externalControl.tooltip"), HasConfigKey: true},
 			control:      settingsSwitch,
-			switchValue:  components.Switch{On: runtime.ExternalControlEnabled(), Disabled: !enabled},
+			switchValue:  widget.Switch{On: runtime.ExternalControlEnabled(), Disabled: !enabled},
 			configAction: "settings.externalControl",
 			actions: []action{
-				{id: "settings.externalControl", label: o.Icons.Glyph(components.IconAdjust), enabled: enabled},
+				{id: "settings.externalControl", label: o.Icons.Glyph(widget.IconAdjust), enabled: enabled},
 				{id: ExternalControlToggleID, enabled: enabled},
 			},
 		}
@@ -256,5 +236,3 @@ func CopyAddressHint(accounts int, plain string) string {
 	}
 	return plain
 }
-
-func TabIDs() [3]string { return coreSettingsTabs }

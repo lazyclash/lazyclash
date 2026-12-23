@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -22,7 +22,7 @@ type CoreSettingsEdit struct {
 type CoreRestartConfirmation struct{ guard string }
 
 func staleCoreEdit() error {
-	return diagnostic.New("diagnostic.settings.coreEditChanged", "The configuration or running core changed. Reopen the settings and try again.")
+	return diag.New("diagnostic.settings.coreEditChanged", "The configuration or running core changed. Reopen the settings and try again.")
 }
 
 // SaveCoreSettings publishes all fields together. A non-nil result means
@@ -30,14 +30,14 @@ func staleCoreEdit() error {
 func (a *App) SaveCoreSettings(ctx context.Context, edit CoreSettingsEdit, confirmation *CoreRestartConfirmation) (*CoreRestartConfirmation, error) {
 	var required *CoreRestartConfirmation
 	err := a.locked(ctx, func() error {
-		m, target, err := a.load()
+		m, base, err := a.loadCurrent()
 		if err != nil {
 			return err
 		}
-		if target != edit.Generation || (edit.KeepAlive == nil) == (edit.DNS == nil) {
+		if base.target != edit.Generation || (edit.KeepAlive == nil) == (edit.DNS == nil) {
 			return staleCoreEdit()
 		}
-		cfg, err := a.coreEditConfig(ctx, target, &m, edit)
+		cfg, err := a.coreEditConfig(ctx, base.raw, &m, edit)
 		if err != nil {
 			return err
 		}
@@ -60,7 +60,7 @@ func (a *App) SaveCoreSettings(ctx context.Context, edit CoreSettingsEdit, confi
 				}
 				return true, nil
 			}
-			generation, err := a.generationGuard(target)
+			generation, err := a.generationGuard(base.target)
 			if err != nil {
 				return false, err
 			}
@@ -81,19 +81,19 @@ func (a *App) SaveCoreSettings(ctx context.Context, edit CoreSettingsEdit, confi
 			}
 			return true, nil
 		}
-		return a.publishProfileRefreshUpdate(ctx, target, m, cfg, candidate, change)
+		return a.publishProfileRefreshUpdate(ctx, base.target, m, cfg, candidate, change)
 	})
 	return required, err
 }
 
-func (a *App) coreEditConfig(ctx context.Context, target string, m *manifest, edit CoreSettingsEdit) ([]byte, error) {
+func (a *App) coreEditConfig(ctx context.Context, raw []byte, m *manifest, edit CoreSettingsEdit) ([]byte, error) {
 	if edit.KeepAlive != nil {
 		next, err := m.CoreSettings.WithKeepAlive(*edit.KeepAlive)
 		if err != nil || next == m.CoreSettings {
 			return nil, err
 		}
 		m.CoreSettings = next
-		return a.generalSettingsConfig(target, *m)
+		return mihomo.WithGeneralSettings(raw, next, m.TUN)
 	}
 	next := *edit.DNS
 	if !next.Enabled {

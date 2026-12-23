@@ -9,20 +9,21 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T) {
 	for _, themeTest := range []struct{ name, ink, face, hover, neutral, cancel, primary string }{
-		{preferences.ThemeDark, theme.ModalButtonAccentForeground, theme.ModalButtonAccentBackground, theme.ModalButtonAccentHoverBackground, theme.Foreground, theme.ModalButtonSecondaryBackground, theme.PrimaryButtonBackground},
-		{preferences.ThemeLight, "#214973", "#d6e5f5", "#cbdff2", theme.MistBody, "#bac6cf", theme.MistBlue},
+		{prefs.ThemeDark, theme.ModalButtonAccentForeground, theme.ModalButtonAccentBackground, theme.ModalButtonAccentHoverBackground, theme.Foreground, theme.ModalButtonSecondaryBackground, theme.PrimaryButtonBackground},
+		{prefs.ThemeLight, "#214973", "#d6e5f5", "#cbdff2", theme.MistBody, "#bac6cf", theme.MistBlue},
 	} {
 		for _, tc := range []struct{ page, field, lastField, invalid, valid, errorText string }{
-			{"rules", incrementalRuleContent, incrementalPolicy, "bad,extra", "ready.example.invalid", "Enter a valid"},
-			{"proxies", incrementalLinks, incrementalLinks, "unsupported://secret-marker@example.invalid:80", "socks5://192.0.2.1:1080#ready", "Unsupported node link"},
-			{"groups", incrementalGroupName, incrementalMembers, "choice", "ready", "unique name"},
+			{"rules", overrides.RuleContentID, overrides.PolicyID, "bad,extra", "ready.example.invalid", "Enter a valid"},
+			{"proxies", overrides.LinksID, overrides.LinksID, "unsupported://secret-marker@example.invalid:80", "socks5://192.0.2.1:1080#ready", "Unsupported node link"},
+			{"groups", overrides.GroupNameID, overrides.MembersID, "choice", "ready", "unique name"},
 		} {
 			t.Run(themeTest.name+"/"+tc.page, func(t *testing.T) {
 				m, backend := customizationFixtureModel(t)
@@ -32,7 +33,7 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 
 				disabled := func() {
 					t.Helper()
-					for _, id := range []string{incrementalPrepend, incrementalAppend} {
+					for _, id := range []string{overrides.PrependID, overrides.AppendID} {
 						if hasAction(m.targets, id) || slices.Contains(m.incrementalFocusOrder(), id) {
 							t.Fatalf("missing required values should make %s unavailable", id)
 						}
@@ -50,26 +51,26 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 				disabled()
 				m.focusIncremental(tc.lastField)
 				m, _ = update(m, special(tea.KeyTab))
-				if got := m.profileDialogs.customization.Page.Focus; got != incrementalFilter {
+				if got := m.profileDialogs.customization.Page.Focus; got != overrides.FilterID {
 					t.Fatalf("Tab should skip incomplete actions, got %q", got)
 				}
 
-				m, _ = click(m, findTarget(t, m, tc.field))
-				m, _ = update(m, tea.PasteMsg{Content: "  "})
+				m, _ = clickTarget(t, m, tc.field)
+				m, _ = update(m, paste("  "))
 				disabled() // Whitespace cannot satisfy a required input.
-				m, _ = click(m, findTarget(t, m, tc.field))
+				m, _ = clickTarget(t, m, tc.field)
 				m, _ = update(m, tea.PasteMsg{Content: tc.invalid})
 				if tc.page == "groups" {
 					disabled() // A group name alone isn't enough.
-					m, _ = click(m, findTarget(t, m, incrementalMembers))
-					m, _ = update(m, tea.PasteMsg{Content: "first"})
-					m, _ = click(m, findTarget(t, m, incrementalMemberPrefix+"first"))
-					m, _ = click(m, findTarget(t, m, incrementalMemberDone))
+					m, _ = clickTarget(t, m, overrides.MembersID)
+					m, _ = update(m, paste("first"))
+					m, _ = clickTarget(t, m, overrides.MemberPrefix+"first")
+					m, _ = clickTarget(t, m, overrides.MemberDoneID)
 				}
 				if m.failure != "" || m.busy {
 					t.Fatal("typing must not validate or stage a populated input")
 				}
-				for _, id := range []string{incrementalPrepend, incrementalAppend} {
+				for _, id := range []string{overrides.PrependID, overrides.AppendID} {
 					hit := findTarget(t, m, id)
 					cell := themeViewCells(m).CellAt(hit.X+2, hit.Y)
 					expectThemeColor(t, "ready add accent", cell.Style.Fg, themeTest.ink)
@@ -82,35 +83,34 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 					m.layout()
 				}
 				request := m.id
-				m, _ = click(m, findTarget(t, m, incrementalPrepend))
+				m, _ = clickTarget(t, m, overrides.PrependID)
 				if m.id != request || m.busy || !strings.Contains(m.failure, tc.errorText) || strings.Contains(m.failure, "secret-marker") {
 					t.Fatalf("invalid populated input should still get a redacted submit error: %q", m.failure)
 				}
 
-				e := &m.profileDialogs.customization.incremental
-				if input := e.input(tc.field); input != nil {
+				e := &m.profileDialogs.customization.Editor
+				if input := e.Input(tc.field); input != nil {
 					input.SetValue(tc.valid)
 				} else {
-					e.links.SetValue(tc.valid)
+					e.Area(overrides.LinksID).SetValue(tc.valid)
 				}
 				m.layout()
-				m, cmd := click(m, findTarget(t, m, incrementalPrepend))
-				m = acceptCustomizationFixture(t, m, cmd)
+				m.clickCustomization(t, overrides.PrependID)
 				c := &m.profileDialogs.customization
-				if c.Page.Focus != customList || c.Page.Selected != 0 || !c.Dirty || backend.saveCount != 0 {
+				if c.Page.Focus != overrides.ListID || c.Page.Selected != 0 || !c.Dirty || backend.saveCount != 0 {
 					t.Fatal("a completed add should preview, select the new row, and not persist")
 				}
-				if tc.page == "proxies" && (c.incremental.links.Value() != "" || m.canAddIncremental()) {
+				if tc.page == "proxies" && (c.Editor.Area(overrides.LinksID).Value() != "" || m.overrideView().AddReady()) {
 					t.Fatal("a staged node batch should reset the link input and disable the actions")
 				}
-				footer := m.incrementalFooterButtons()
-				if footer[len(footer)-2].Options.Kind != components.ButtonModalSecondary ||
-					footer[len(footer)-1].Options.Kind != components.ButtonPrimary ||
+				footer := m.overrideView().Buttons()
+				if footer[len(footer)-2].Options.Kind != widget.ButtonModalSecondary ||
+					footer[len(footer)-1].Options.Kind != widget.ButtonPrimary ||
 					!strings.Contains(ansi.Strip(m.View().Content), "Save") {
 					t.Fatal("Cancel must remain neutral and Save must remain the only primary action")
 				}
 				canvas := themeViewCells(m)
-				cancel, save := findTarget(t, m, customBack), findTarget(t, m, customSave)
+				cancel, save := findTarget(t, m, overrides.BackID), findTarget(t, m, overrides.SaveID)
 				cancelFace, saveFace := canvas.CellAt(cancel.X+3, cancel.Y), canvas.CellAt(save.X+3, save.Y)
 				expectThemeColor(t, "Cancel ink stays neutral", cancelFace.Style.Fg, themeTest.neutral)
 				expectThemeColor(t, "Cancel uses standard secondary fill", cancelFace.Style.Bg, themeTest.cancel)
@@ -121,7 +121,7 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 }
 
 func TestIncrementalSecondaryFacesRemainReadableAcrossTerminalProfiles(t *testing.T) {
-	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+	for _, preference := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
 				m, _ := customizationFixtureModel(t)
@@ -129,7 +129,7 @@ func TestIncrementalSecondaryFacesRemainReadableAcrossTerminalProfiles(t *testin
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 				m = openWorkspaceEditorFromCard(t, m, "rules")
 				fillIncrementalAddLayoutFixture(&m, "rules")
-				for _, id := range []string{incrementalPrepend, incrementalAppend} {
+				for _, id := range []string{overrides.PrependID, overrides.AppendID} {
 					m.focusIncremental(id)
 					m.hover = ""
 					m.layout()
@@ -144,7 +144,7 @@ func TestIncrementalSecondaryFacesRemainReadableAcrossTerminalProfiles(t *testin
 						}
 						row := strings.Split(m.View().Content, "\n")[initial.Y]
 						button := ansi.Cut(row, initial.X, initial.X+initial.W)
-						if !strings.Contains(ansi.Strip(button), components.IconFocus) {
+						if !strings.Contains(ansi.Strip(button), widget.IconFocus) {
 							t.Fatalf("%s lost its focus marker: %q", id, button)
 						}
 						if profile == colorprofile.ASCII {

@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // Detail identifies a settings row and the dialog it opens. Being able to
@@ -21,19 +21,19 @@ const (
 	BypassDetails   = "network.bypassDetails"
 )
 
-func (o View) HasDesktop() bool {
+func (o State) HasDesktop() bool {
 	// A desktop may still need releasing after removal of the managed core.
 	return o.Snapshot.Capabilities.SystemProxy.Supported && (o.Snapshot.Installed || o.Snapshot.SystemProxy.CanDisable)
 }
 
-func (o View) Details() []Detail {
-	desktop := Detail{"network.systemDetails", "system"}
+func (o State) Details() []Detail {
+	desktop := Detail{SystemDetails, "system"}
 	if o.Snapshot.Installed {
 		return []Detail{
-			{"network.terminalDetails", "terminal"},
+			{TerminalDetails, "terminal"},
 			desktop,
-			{"network.tunDetails", "tun"},
-			{"network.bypassDetails", "bypass"},
+			{TUNDetails, "tun"},
+			{BypassDetails, "bypass"},
 		}
 	}
 	if o.HasDesktop() {
@@ -42,24 +42,24 @@ func (o View) Details() []Detail {
 	return nil
 }
 
-func (o View) FirstDetail() string {
+func (o State) FirstDetail() string {
 	if rows := o.Details(); len(rows) > 0 {
 		return rows[0].ID
 	}
 	return ""
 }
 
-func (o View) CanOpenSettings() bool { return o.FirstDetail() != "" }
+func (o State) CanOpenSettings() bool { return o.FirstDetail() != "" }
 
-func (o View) CanConfigure() bool {
+func (o State) CanConfigure() bool {
 	return !o.Busy && !o.StateUnavailable && o.CanOpenSettings()
 }
 
 // Paint the last saved choice during a write. The state text describes
 // whether that choice has taken effect in the shell, desktop or TUN.
-func (o View) SliderValue(id string) (bool, bool) {
+func (o State) SliderValue(id string) (bool, bool) {
 	o.Busy, o.PendingOperation = false, ""
-	var control components.StatusControl
+	var control widget.StatusControl
 	switch id {
 	case "terminal.toggle":
 		control = o.TerminalStatus()
@@ -75,7 +75,7 @@ func (o View) SliderValue(id string) (bool, bool) {
 
 // The desktop can be released without overwriting changes made externally.
 // The readback determines the direction; the switch never determines policy.
-func (o View) desktop() (on bool, action string) {
+func (o State) desktop() (on bool, action string) {
 	s := o.Snapshot.SystemProxy
 	switch s.State {
 	case "on":
@@ -102,14 +102,14 @@ func (o View) desktop() (on bool, action string) {
 	return on, action
 }
 
-func (o View) desktopPending() bool { return strings.HasPrefix(o.PendingOperation, "system-proxy:") }
+func (o State) desktopPending() bool { return strings.HasPrefix(o.PendingOperation, "system-proxy:") }
 
-func (o View) DesktopAction() string {
+func (o State) DesktopAction() string {
 	_, action := o.desktop()
 	return action
 }
 
-func (o View) HasAutomaticTerminal() bool {
+func (o State) HasAutomaticTerminal() bool {
 	state := o.Snapshot.TerminalProxy.State
 	return state != "" && state != "unsupported"
 }
@@ -122,7 +122,7 @@ func TerminalAuthMismatch(s app.Snapshot) bool {
 
 // The terminal switch edits the saved request, not the shell acknowledgment.
 // Turning it off must remain possible while waiting for a listener or credentials.
-func (o View) terminal() (on bool, action string) {
+func (o State) terminal() (on bool, action string) {
 	s := o.Snapshot
 	t := s.TerminalProxy
 	on = t.Desired
@@ -163,31 +163,31 @@ func (o View) terminal() (on bool, action string) {
 	return on, "terminal.toggle"
 }
 
-func (o View) TerminalAction() string {
+func (o State) TerminalAction() string {
 	_, action := o.terminal()
 	return action
 }
 
-func (o View) CanEditTUN() bool {
+func (o State) CanEditTUN() bool {
 	return !o.Busy && o.PendingOperation != "tun" && o.TUNIssue() == ""
 }
 
 // A route check failed after Mihomo reported an open listener. A missing
 // snapshot alone has no such diagnostic and retains the usual policy editor.
-func (o View) TUNRoutingUnknown() bool {
+func (o State) TUNRoutingUnknown() bool {
 	s := o.Snapshot
 	return s.Service.Active && s.TUNActual == nil && s.TUNError != ""
 }
 
 // Review uncertain routes and confirmed policy mismatches in settings.
-func (o View) CanReviewTUN() bool {
+func (o State) CanReviewTUN() bool {
 	s := o.Snapshot
 	mismatch := s.Service.Active && s.TUNActual != nil && *s.TUNActual != s.TUN
 	return (o.TUNRoutingUnknown() || mismatch) && o.CanEditTUN()
 }
 
 // TUNIssue guards editing and the final host confirmation, not read-only help.
-func (o View) TUNIssue() string {
+func (o State) TUNIssue() string {
 	if o.StateUnavailable {
 		return o.Locale.T("dashboard.status.unknown")
 	}

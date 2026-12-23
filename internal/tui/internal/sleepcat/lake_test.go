@@ -75,16 +75,14 @@ func TestLakeReflectsOnlySilhouettesAndLight(t *testing.T) {
 
 func TestLakeLightsFollowTheScene(t *testing.T) {
 	for _, tc := range []struct {
-		phase       Phase
 		daylight    int
 		window, sky bool
 	}{
-		{About, 0, true, true},
-		{Idle, 0, false, true},
-		{About, 5, false, false},
-		{About, 10, false, true},
+		{0, true, true},
+		{5, false, false},
+		{10, false, true},
 	} {
-		o := Options{Width: 120, Height: 21, Phase: tc.phase, Light: tc.daylight != 0, Transition: tc.daylight % 10}
+		o := Options{Width: 120, Height: 21, Light: tc.daylight != 0, Transition: tc.daylight % 10}
 		g := o.geometry()
 		water := canvas(o.Width, 10)
 		o.lake(water)

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,10 +23,7 @@ import (
 // TestLogsPTYFixture exercises the real terminal program with synthetic events.
 // It never opens managed storage, connects to a core or changes a service.
 func TestLogsPTYFixture(t *testing.T) {
-	report := os.Getenv("LAZYCLASH_LOGS_PTY_REPORT")
-	if report == "" {
-		t.Skip("explicit Logs PTY report path required")
-	}
+	report := ptyReportPath(t, "LOGS")
 	b := &logsPTYBackend{
 		fakeBackend: &fakeBackend{snapshot: app.Snapshot{
 			Installed: true, ConfigReady: true, HasRun: true, Version: "v1.19.33", RunningVersion: "v1.19.33",
@@ -35,13 +34,8 @@ func TestLogsPTYFixture(t *testing.T) {
 		}},
 		report: report,
 	}
-	language := os.Getenv("LAZYCLASH_LOGS_PTY_LANGUAGE")
-	if language == "" {
-		language = "en"
-	}
-	if err := Run(context.Background(), b, b, language); err != nil {
-		t.Fatal(err)
-	}
+	language := ptyLanguage("LOGS")
+	testutil.NoError(t, Run(context.Background(), b, b, language))
 	b.streamTasks.Wait()
 	b.writeReport()
 }

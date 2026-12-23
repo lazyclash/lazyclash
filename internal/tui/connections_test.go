@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -36,20 +37,20 @@ func TestConnectionsSearchAcceptsNormalInputAndOpensExactMatch(t *testing.T) {
 	for _, value := range []string{"q", "1", "2", "3", "4", "5"} {
 		m, _ = update(m, key(value))
 	}
-	if m.page != "connections" || m.quitting || m.connections.search.Value() != "q12345" {
+	if m.page != "connections" || m.quitting || m.connections.Search.Value() != "q12345" {
 		t.Fatal("search input triggered global navigation or quit")
 	}
-	m.connections.search.Reset()
-	m, _ = update(m, tea.PasteMsg{Content: "SECOND"})
+	m.connections.Search.Reset()
+	m, _ = update(m, paste("SECOND"))
 	if list := m.filteredConnections(); len(list) != 1 || list.At(0).ID != "second" {
 		t.Fatal("case-insensitive ID search did not select exact connection")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.connections.editing || m.focus != "connection.second" || m.connections.detail != nil {
+	if m.connections.Editing || m.focus != "connection.second" || m.connections.Detail != nil {
 		t.Fatal("search completion did not focus its matched connection")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.connections.detail == nil || m.connections.detail.ID != "second" || !strings.Contains(ansi.Strip(m.screen), "Connection details") {
+	if m.connections.Detail == nil || m.connections.Detail.ID != "second" || !strings.Contains(ansi.Strip(m.screen), "Connection details") {
 		t.Fatal("Enter did not open the selected connection details")
 	}
 }
@@ -64,13 +65,13 @@ func TestConnectionsCloseShortcutOnlyOpensInspector(t *testing.T) {
 		for _, input := range []string{"x", "x", "x", "y"} {
 			var cmd tea.Cmd
 			m, cmd = update(m, key(input))
-			if cmd != nil || m.busy || requests != 0 || m.connections.confirming || m.focus != "conn.back" || m.connections.detail == nil || m.connections.detail.ID != "first" {
+			if cmd != nil || m.busy || requests != 0 || m.connections.Confirming || m.focus != "conn.back" || m.connections.Detail == nil || m.connections.Detail.ID != "first" {
 				t.Fatalf("%q should only leave the inspector open with dismiss focused; requests=%d focus=%s", input, requests, m.focus)
 			}
 		}
 		var cmd tea.Cmd
 		m, cmd = update(m, dismiss)
-		if cmd != nil || m.busy || requests != 0 || m.connections.detail != nil || m.focus != "connection.first" {
+		if cmd != nil || m.busy || requests != 0 || m.connections.Detail != nil || m.focus != "connection.first" {
 			t.Fatal("dismissing the inspector should return to the selected row without disconnecting")
 		}
 	}
@@ -93,17 +94,15 @@ func TestConnectionInspectorExplicitActivationClosesExactTargetOnce(t *testing.T
 			fresh := liveRuntime()
 			fresh.Connections.Connections = append([]controller.Connection{fixtureConnection("newest", "new.example.invalid", 10)}, m.runtime.snapshot.Connections.Connections...)
 			m = acceptConnectionsSample(m, fresh)
-			if m.connections.detail.ID != "first" || m.connections.selected != "first" || m.focus != "conn.back" {
+			if m.connections.Detail.ID != "first" || m.connections.Selected != "first" || m.focus != "conn.back" {
 				t.Fatal("refresh moved the inspector or its default focus to the newly inserted row")
 			}
 			var cmd tea.Cmd
 			if method == "click" {
-				m, cmd = click(m, findTarget(t, m, "conn.close"))
+				m, cmd = clickTarget(t, m, "conn.close")
 			} else {
 				m, _ = update(m, special(tea.KeyTab))
-				if m.focus != "conn.close" {
-					t.Fatal("Tab did not focus the disconnect button")
-				}
+				assertFocus(t, m, "conn.close")
 				for _, input := range []string{"x", "y"} {
 					m, cmd = update(m, key(input))
 					if cmd != nil || m.busy || m.focus != "conn.close" || len(closed) != 0 {
@@ -116,7 +115,7 @@ func TestConnectionInspectorExplicitActivationClosesExactTargetOnce(t *testing.T
 				}
 				m, cmd = update(m, input)
 			}
-			if !m.busy || m.connections.confirming || hasAction(m.targets, "conn.close") {
+			if !m.busy || m.connections.Confirming || hasAction(m.targets, "conn.close") {
 				t.Fatal("activating the explicit button must start work directly and disable further clicks")
 			}
 			if duplicate := m.connectionActivate("conn.close"); duplicate != nil {
@@ -144,12 +143,11 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	snapshot.ObservedAt = time.Now().Add(-5 * time.Second)
 	m = acceptRuntimeFixture(m, snapshot)
 	m, _ = update(m, key("x"))
-	m, cmd := click(m, findTarget(t, m, "conn.close"))
+	m, cmd := clickTarget(t, m, "conn.close")
 	queued := time.Now()
 	m, _ = update(m, actionCmd(t, cmd)())
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEnter))
-	if m.connections.detail == nil || m.connectionActivate("conn.close") != nil || m.busy || len(closedStarts) != 1 {
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
+	if m.connections.Detail == nil || m.connectionActivate("conn.close") != nil || m.busy || len(closedStarts) != 1 {
 		t.Fatal("reopening the same cached row enabled a duplicate close")
 	}
 	for _, event := range []app.RuntimeEvent{
@@ -167,7 +165,7 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: m.runtime.instance, ObservedAt: time.Now(), Connections: snapshot.Connections})
 	m.layout()
-	m, cmd = click(m, findTarget(t, m, "conn.close"))
+	m, cmd = clickTarget(t, m, "conn.close")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if len(closedStarts) != 2 || !closedStarts[0].Equal(closedStarts[1]) {
 		t.Fatal("a deliberate retry failed after a fresh observation confirmed the same connection remained active")
@@ -181,9 +179,8 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	if hasAction(m.targets, "conn.close") {
 		t.Fatal("an old inspector exposed the replacement lifetime’s close button")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEnter))
-	m, cmd = click(m, findTarget(t, m, "conn.close"))
+	m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
+	m, cmd = clickTarget(t, m, "conn.close")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if len(closedStarts) != 3 || !closedStarts[2].Equal(replacement.Start) {
 		t.Fatal("a fresh inspector could not explicitly close the replacement lifetime")
@@ -197,12 +194,11 @@ func TestConnectionsGoneOrReusedDuringInspectionCannotCloseAnotherLifetime(t *te
 				t.Fatal("closed an uninspected connection lifetime")
 				return nil
 			}})
-			m, _ = update(m, key("x"))
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, key("x"), special(tea.KeyTab))
 			fresh := liveRuntime()
 			fresh.Connections.Connections = []controller.Connection{fixtureConnection(id, "replacement.example.invalid", 2)}
 			m = acceptConnectionsSample(m, fresh)
-			if m.connections.detail == nil || m.connections.detail.Metadata.Host != "one.example.invalid" || m.detailActive() || m.focus != "conn.back" || hasAction(m.targets, "conn.close") {
+			if m.connections.Detail == nil || m.connections.Detail.Metadata.Host != "one.example.invalid" || m.detailActive() || m.focus != "conn.back" || hasAction(m.targets, "conn.close") {
 				t.Fatal("ended or replaced target was not made read-only")
 			}
 			if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy {
@@ -227,13 +223,13 @@ func TestConnectionCloseFailurePreservesDetailsAndCanRetry(t *testing.T) {
 	m, _ = update(m, key("x"))
 	for attempt := 1; attempt <= 2; attempt++ {
 		var cmd tea.Cmd
-		m, cmd = click(m, findTarget(t, m, "conn.close"))
+		m, cmd = clickTarget(t, m, "conn.close")
 		m, _ = update(m, actionCmd(t, cmd)())
 		if m.busy || attempts != attempt {
 			t.Fatalf("explicit activation %d did not finish exactly once", attempt)
 		}
 		if attempt == 1 {
-			if m.connections.detail == nil || m.connections.detail.ID != "first" || !strings.Contains(m.failure, "controller unavailable") {
+			if m.connections.Detail == nil || m.connections.Detail.ID != "first" || !strings.Contains(m.failure, "controller unavailable") {
 				t.Fatal("close error was hidden or lost its target")
 			}
 			fresh := liveRuntime()
@@ -261,19 +257,16 @@ func TestConnectionsLayoutAndFocusedRowSurviveResize(t *testing.T) {
 			for i := 0; i < 25; i++ {
 				m, _ = update(m, special(tea.KeyDown))
 			}
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
-			if size[0] >= 20 && size[1] >= 8 && !hasAction(m.targets, "connection."+m.connections.selected) {
+			assertScreen(t, m, size[0], size[1])
+			if size[0] >= 20 && size[1] >= 8 && !hasAction(m.targets, "connection."+m.connections.Selected) {
 				t.Fatal("keyboard-selected row is outside the visible viewport")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			m, _ = update(m, key("x"))
-			assertCanvas(t, m.screen, size[0], size[1])
-			assertRegions(t, m.targets, size[0], size[1])
+			assertScreen(t, m, size[0], size[1])
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.connections.detail != nil || m.connections.confirming || m.busy {
+			if m.connections.Detail != nil || m.connections.Confirming || m.busy {
 				t.Fatal("Esc should dismiss details safely after resize")
 			}
 		})
@@ -309,11 +302,11 @@ func TestLiveConnectionsRefreshKeepsFocusVisibleAndRepairsRemovedSelection(t *te
 	m.runtime.pending = true
 	m = acceptRuntimeFixture(m, fresh)
 	m.layout()
-	if m.connections.selected != "second" || m.focus != "connection.second" || !hasAction(m.targets, m.focus) {
+	if m.connections.Selected != "second" || m.focus != "connection.second" || !hasAction(m.targets, m.focus) {
 		t.Fatal("removed connection left focus pointing to a dead row")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.connections.detail == nil || m.connections.detail.ID != "second" {
+	if m.connections.Detail == nil || m.connections.Detail.ID != "second" {
 		t.Fatal("repaired focus could not open the remaining connection")
 	}
 }

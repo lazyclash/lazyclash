@@ -8,18 +8,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
-
-// The caller holds the instance lock. m contains the updated recipe, and SHA
-// still identifies the previously published effective configuration.
-func (a *App) publishProfileRefresh(ctx context.Context, old string, m manifest, cfg []byte) error {
-	return a.publishProfileRefreshUpdate(ctx, old, m, cfg, nil, generationUpdate{apply: controller.Client.Reload})
-}
 
 func (a *App) publishProfileRefreshUpdate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate, update generationUpdate) error {
 	if err := ctx.Err(); err != nil {
@@ -80,7 +74,7 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 			return err
 		}
 		if !maps.Equal(currentFiles, candidate.Before) {
-			return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
+			return diag.New("diagnostic.geo.changed", "GEO data changed during validation")
 		}
 		change = planGeoTransition(m.GeoSources, candidate)
 		m.GeoSources = candidate.Sources
@@ -128,22 +122,22 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 		recoveryErr := tx.restore(cleanup)
 		if !hot {
 			if recoveryErr != nil {
-				return diagnostic.New("diagnostic.recovery.profileSwitch", "profile switch failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
+				return diag.New("diagnostic.recovery.profileSwitch", "profile switch failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
 			}
 			return cause
 		}
 		if recoveryErr != nil {
-			return diagnostic.New("diagnostic.profile.reloadRecovery", "reload failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
+			return diag.New("diagnostic.profile.reloadRecovery", "reload failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
 		}
 		if observed, err := a.Service.Inspect(cleanup); err == nil {
 			if !observed.Active {
-				return diagnostic.New("diagnostic.profile.reloadRestoredStopped", "previous configuration restored; service is stopped: %w", cause)
+				return diag.New("diagnostic.profile.reloadRestoredStopped", "previous configuration restored; service is stopped: %w", cause)
 			}
 			if profileProcess(observed) != profileProcess(status) {
-				return diagnostic.New("diagnostic.profile.reloadRestoredNewProcess", "previous configuration restored in a new service process: %w", cause)
+				return diag.New("diagnostic.profile.reloadRestoredNewProcess", "previous configuration restored in a new service process: %w", cause)
 			}
 		}
-		return diagnostic.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
+		return diag.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
 	}
 	if change != nil {
 		if err := a.installGeoCandidate(ctx, tx.current, &tx.pending, &tx.raw, candidate); err != nil {
@@ -172,16 +166,12 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 }
 
 func (a *App) checkProfileProcess(ctx context.Context, expected service.Status) error {
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-		return err
-	}
-	observed, err := a.Service.Inspect(ctx)
+	observed, err := a.verifiedStatus(ctx)
 	if err != nil {
 		return err
 	}
 	if observed.Active != expected.Active || observed.State != expected.State || profileProcess(observed) != profileProcess(expected) {
-		return diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
+		return diag.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 	}
 	return nil
 }
@@ -290,7 +280,7 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 		}
 	}
 	if stopRequested {
-		return diagnostic.New("diagnostic.profile.reloadAwaitStop", "previous configuration saved; waiting for the requested service stop before confirming recovery")
+		return diag.New("diagnostic.profile.reloadAwaitStop", "previous configuration saved; waiting for the requested service stop before confirming recovery")
 	}
 	if err := a.checkProfileProcess(ctx, status); err != nil {
 		return err
@@ -303,13 +293,13 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 		return err
 	}
 	if after.State == "failed" {
-		return diagnostic.New("diagnostic.runtime.serviceFailed", "Mihomo service failed (result=%s, exit=%d); inspect status before retrying", after.Result, after.ExitCode)
+		return diag.New("diagnostic.runtime.serviceFailed", "Mihomo service failed (result=%s, exit=%d); inspect status before retrying", after.Result, after.ExitCode)
 	}
 	if !after.Active {
 		return nil
 	}
 	if profileProcess(after) == profileProcess(status) {
-		return diagnostic.New("diagnostic.profile.reloadProcessUnconfirmed", "could not confirm the old reload process exited; recovery remains pending")
+		return diag.New("diagnostic.profile.reloadProcessUnconfirmed", "could not confirm the old reload process exited; recovery remains pending")
 	}
 	if err := a.waitReady(ctx, m); err != nil {
 		return err

@@ -29,7 +29,7 @@ func TestLogsRetainBoundedEventsWithFixedControlsAndScrollableHistory(t *testing
 	for n := 0; n < 300; n++ {
 		m.logs.Append(controller.LogEntry{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d", n)})
 	}
-	if m.logs.RetainedCount() != logs.RetainedLimit || m.logs.Entries()[0].Message != "event-100" {
+	if m.logs.Reading().Retained != logs.RetainedLimit || m.logs.Entries()[0].Message != "event-100" {
 		t.Fatal("log retention was unbounded or kept the oldest discarded entry")
 	}
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}} {
@@ -40,7 +40,7 @@ func TestLogsRetainBoundedEventsWithFixedControlsAndScrollableHistory(t *testing
 		if !strings.Contains(plain, "event-299") || strings.Contains(plain, "event-100") {
 			t.Fatalf("%v did not retain newest rows", size)
 		}
-		if len(strings.Split(body, "\n")) > dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).height {
+		if len(strings.Split(body, "\n")) > dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}).Height {
 			t.Fatalf("%v log viewport exceeded its available height", size)
 		}
 		assertRegions(t, hits, dashboardBodyWidth(dashboardOptions{Width: m.width, Height: m.height, Page: m.page}), m.height)
@@ -54,7 +54,7 @@ func TestLogsRetainBoundedEventsWithFixedControlsAndScrollableHistory(t *testing
 		m.logsBody(80)
 	}
 	body, _ := m.logsBody(80)
-	if !m.logs.Reading().Browsing || m.logs.Paused() || !strings.Contains(ansi.Strip(body), "event-100") {
+	if !m.logs.Reading().Browsing || m.logs.Reading().Paused || !strings.Contains(ansi.Strip(body), "event-100") {
 		t.Fatal("Home did not freeze the viewport and expose the oldest retained rows")
 	}
 }
@@ -79,7 +79,7 @@ func TestLogsStreamUsesTheSharedRuntimeAndRejectsLateMessages(t *testing.T) {
 		t.Fatal("shared stream did not start")
 	}
 	reader = m.acceptRuntime(readLogSessionMessage(t, reader))
-	if reader == nil || m.logs.RetainedCount() != 1 || m.logs.Entries()[0].Message != "captured event" {
+	if reader == nil || m.logs.Reading().Retained != 1 || m.logs.Entries()[0].Message != "captured event" {
 		t.Fatal("shared stream event did not enter the retained log view")
 	}
 	id, ctx := m.runtime.generation, m.runtime.ctx
@@ -90,16 +90,16 @@ func TestLogsStreamUsesTheSharedRuntimeAndRejectsLateMessages(t *testing.T) {
 	default:
 	}
 	m.acceptRuntime(runtimeResultMsg{generation: id, events: []app.RuntimeEvent{logSessionEvent("while paused")}})
-	if m.logs.RetainedCount() != 2 || m.logs.FrozenCount() != 1 || !m.runtime.active || ctx.Err() != nil {
+	if m.logs.Reading().Retained != 2 || m.logs.Reading().Frozen != 1 || !m.runtime.active || ctx.Err() != nil {
 		t.Fatal("paused display did not keep collecting into its independent live buffer")
 	}
-	if m.logsActivate("logs.latest") != nil || m.runtime.generation != id || m.logs.RetainedCount() != 2 {
+	if m.logsActivate("logs.latest") != nil || m.runtime.generation != id || m.logs.Reading().Retained != 2 {
 		t.Fatal("resuming display replaced capture or injected a synthetic record")
 	}
 	m.stopRuntime()
 	waitLogSessionExit(t, done)
 	m.acceptRuntime(runtimeResultMsg{generation: id, events: []app.RuntimeEvent{logSessionEvent("late event")}})
-	if m.logs.RetainedCount() != 2 || m.runtime.active {
+	if m.logs.Reading().Retained != 2 || m.runtime.active {
 		t.Fatal("late event changed a stopped shared session")
 	}
 }
@@ -111,12 +111,11 @@ func TestLogsSearchDigitsAndPasteStayWithinInput(t *testing.T) {
 	for _, value := range []string{"q", "1", "2", "3", "4", "5", "6", "7"} {
 		m, _ = update(m, key(value))
 	}
-	if m.page != "logs" || m.quitting || m.logs.Filters().Query != "q1234567" || m.logs.Paused() {
+	if m.page != "logs" || m.quitting || m.logs.Filters().Query != "q1234567" || m.logs.Reading().Paused {
 		t.Fatal("search input was stolen by global commands")
 	}
 	setLogQuery(&m, "")
-	m, _ = update(m, tea.PasteMsg{Content: "NEEDLE"})
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, paste("NEEDLE"), special(tea.KeyEnter))
 	if m.logs.Editing() || m.focus != "logs.list" {
 		t.Fatal("search did not return focus to the log viewport")
 	}
@@ -143,7 +142,7 @@ func TestLogsFailureKeepsSharedSessionAndOtherSourcesAvailable(t *testing.T) {
 		}
 	}
 	m.acceptRuntimeEvent(logSessionEvent("restored"))
-	if m.logs.Feed().Reconnecting || m.logs.Feed().Error != nil || m.logs.RetainedCount() != 2 {
+	if m.logs.Feed().Reconnecting || m.logs.Feed().Error != nil || m.logs.Reading().Retained != 2 {
 		t.Fatal("recovery did not clear only the log error or injected a synthetic record")
 	}
 }
@@ -156,18 +155,17 @@ func TestLogsResizeAndDepartureKeepTheSharedSessionAndHistory(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}} {
 		updated, _ := update(*m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		*m = updated
-		if m.runtime.generation != id || ctx.Err() != nil || m.logs.RetainedCount() != 1 {
+		if m.runtime.generation != id || ctx.Err() != nil || m.logs.Reading().Retained != 1 {
 			t.Fatal("resize replaced the shared task or its retained data")
 		}
-		assertCanvas(t, m.screen, size[0], size[1])
-		assertRegions(t, m.targets, size[0], size[1])
+		assertScreen(t, *m, size[0], size[1])
 	}
 	m.browsePage("overview")
 	if m.syncRuntime() != nil || ctx.Err() != nil || m.runtime.generation != id {
 		t.Fatal("page departure interrupted the shared session")
 	}
 	m.browsePage("logs")
-	if m.syncRuntime() != nil || m.logs.RetainedCount() != 1 || m.runtime.generation != id {
+	if m.syncRuntime() != nil || m.logs.Reading().Retained != 1 || m.runtime.generation != id {
 		t.Fatal("returning to logs restarted capture or inserted a synthetic entry")
 	}
 }

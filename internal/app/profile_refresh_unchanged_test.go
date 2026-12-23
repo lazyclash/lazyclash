@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestRefreshStagesOnlyChangedSource(t *testing.T) {
@@ -29,9 +30,7 @@ func TestRefreshStagesOnlyChangedSource(t *testing.T) {
 			addFixtureProfile(t, a, "current")
 			local := filepath.Join(t.TempDir(), "subscription.yaml")
 			write(t, local, []byte(initialSubscription))
-			if err := addTestSubscription(t.Context(), a, "saved", local); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", local))
 			source := savedSourcePath(t, a, "saved")
 			candidate := filepath.Join(filepath.Dir(source), ".source-candidate.yaml")
 			receipt := filepath.Join(filepath.Dir(source), ".source-candidate.json")
@@ -58,7 +57,7 @@ func TestRefreshStagesOnlyChangedSource(t *testing.T) {
 			assertMissing(t, candidate)
 			assertMissing(t, receipt)
 			if tc.editDuringValidation {
-				var conflict *diagnostic.Error
+				var conflict *diag.Error
 				if !errors.As(err, &conflict) || conflict.Code != "diagnostic.library.sourceChanged" {
 					t.Fatalf("expected a source conflict, got %v", err)
 				}
@@ -76,9 +75,7 @@ func TestRefreshStagesOnlyChangedSource(t *testing.T) {
 
 func TestLateUnchangedRefreshCannotReplaceNewerQuota(t *testing.T) {
 	a, peer, _, source := concurrentProfileApps(t, 2)
-	if err := addTestSubscription(t.Context(), a, "remote", source.url); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "remote", source.url))
 	// Keep the delayed transport's ordering, but vary only the quota header.
 	transport := a.HTTP.Transport
 	client := func(usage string) *http.Client {
@@ -97,10 +94,8 @@ func TestLateUnchangedRefreshCannotReplaceNewerQuota(t *testing.T) {
 	finish := source.pause(t, func(ctx context.Context) error { return a.Refresh(ctx, "remote") })
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err := peer.Refresh(ctx, "remote"); err != nil {
-		t.Fatal(err)
-	}
-	var conflict *diagnostic.Error
+	testutil.NoError(t, peer.Refresh(ctx, "remote"))
+	var conflict *diag.Error
 	if err := finish(); !errors.As(err, &conflict) || conflict.Code != "diagnostic.profile.downloadChanged" {
 		t.Fatalf("late quota refresh returned %v", err)
 	}

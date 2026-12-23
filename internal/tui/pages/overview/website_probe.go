@@ -7,13 +7,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const maxActiveWebsiteTests = 3
 
-func WebsiteActionID(site preferences.Website) string { return "website.site." + site.URL }
+func WebsiteActionID(site prefs.Website) string { return "website.site." + site.URL }
 
 type websiteTests struct {
 	rows    map[string]websiteTestRow // keyed by normalized URL
@@ -28,7 +28,7 @@ type websiteTestRow struct {
 	batch   bool // this pending probe belongs to the current test-all run
 	result  netprobe.WebsiteResult
 	err     error
-	history components.LatencyHistory
+	history widget.LatencyHistory
 }
 
 func (r websiteTestRow) pending() bool { return r.queued || r.cancel != nil }
@@ -44,7 +44,7 @@ type WebsiteTestResult struct {
 	err     error
 }
 
-func (s websiteTests) canTestAll(sites []preferences.Website) bool {
+func (s websiteTests) canTestAll(sites []prefs.Website) bool {
 	if !s.batchPending() {
 		for _, site := range sites {
 			if !s.rows[site.URL].pending() {
@@ -55,7 +55,7 @@ func (s websiteTests) canTestAll(sites []preferences.Website) bool {
 	return false
 }
 
-func (m *Model) SetSites(sites []preferences.Website) {
+func (m *Model) SetSites(sites []prefs.Website) {
 	kept := make(map[string]bool, len(sites))
 	for _, site := range sites {
 		kept[site.URL] = true
@@ -72,7 +72,7 @@ func (m *Model) SetSites(sites []preferences.Website) {
 	m.websites = sites
 }
 
-func (m *Model) TestWebsites(ctx context.Context, test func(context.Context, preferences.Website) (netprobe.WebsiteResult, error), target string) (tea.Cmd, bool) {
+func (m *Model) TestWebsites(ctx context.Context, test func(context.Context, prefs.Website) (netprobe.WebsiteResult, error), target string) (tea.Cmd, bool) {
 	s := &m.websiteTests
 	all := target == "website.all"
 	if ctx.Err() != nil || all && !s.canTestAll(m.websites) {
@@ -94,7 +94,7 @@ func (m *Model) TestWebsites(ctx context.Context, test func(context.Context, pre
 	return m.nextWebsiteTests(ctx, test), all
 }
 
-func (m *Model) nextWebsiteTests(ctx context.Context, test func(context.Context, preferences.Website) (netprobe.WebsiteResult, error)) tea.Cmd {
+func (m *Model) nextWebsiteTests(ctx context.Context, test func(context.Context, prefs.Website) (netprobe.WebsiteResult, error)) tea.Cmd {
 	s := &m.websiteTests
 	var commands []tea.Cmd
 	for _, site := range m.websites {
@@ -122,7 +122,7 @@ func (m *Model) nextWebsiteTests(ctx context.Context, test func(context.Context,
 	return tea.Batch(commands...)
 }
 
-func (m *Model) AcceptWebsiteTest(ctx context.Context, test func(context.Context, preferences.Website) (netprobe.WebsiteResult, error), msg WebsiteTestResult) tea.Cmd {
+func (m *Model) AcceptWebsiteTest(ctx context.Context, test func(context.Context, prefs.Website) (netprobe.WebsiteResult, error), msg WebsiteTestResult) tea.Cmd {
 	s := &m.websiteTests
 	delete(s.running, msg.request)
 	row := s.rows[msg.url]

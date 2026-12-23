@@ -1,126 +1,47 @@
 package tui
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-type customizationItem struct {
-	action string
-	label  string
-	note   string
-}
-
-func (m *Model) customizationItem(action string) customizationItem {
-	return customizationItem{action: action, label: m.tr("customization." + action)}
-}
-
-func (m *Model) customizationItems(actions ...string) []customizationItem {
-	items := make([]customizationItem, 0, len(actions))
-	for _, action := range actions {
-		items = append(items, m.customizationItem(action))
-	}
-	return items
-}
-
-func (m *Model) customizationRows() []customizationItem {
-	c := &m.profileDialogs.customization
-	items := m.customizationItems
-	switch c.Page.Name {
-	case "hub":
-		return m.customizationRail()
-	case "profile":
-		return nil
-	case "rules":
-		rows := make([]customizationItem, 0, len(c.Rules()))
-		for i, rule := range c.Rules() {
-			rows = append(rows, customizationItem{"rule-row", fmt.Sprintf("%d  %s", i+1, layout.Clean(rule.Text)), m.customizationSource(rule.Source)})
-		}
-		return rows
-	case "proxies", "groups":
-		rows := make([]customizationItem, 0, len(c.Outbounds()))
-		for _, row := range c.Outbounds() {
-			kind, _ := row.Fields["type"].(string)
-			rows = append(rows, customizationItem{"outbound-row", layout.Clean(row.Name), strings.TrimSpace(layout.Clean(kind) + " · " + m.customizationSource(row.Source))})
-		}
-		return rows
-	case "rule-placement":
-		return items("prepend", "append")
+func (c *customizationEditor) placements() []string {
+	if c.Page.Name == "rule-placement" {
+		return []string{"prepend", "append"}
 	}
 	return nil
-}
-
-func (m *Model) customizationSource(source mihomo.EditSource) string {
-	key := "base"
-	switch source {
-	case mihomo.EditSourceOverlay:
-		key = "profile"
-	case mihomo.EditSourceGlobalOverlay:
-		key = "global"
-	case mihomo.EditSourceCustom:
-		key = "custom"
-	}
-	return m.tr("customization.origin." + key)
-}
-
-func (m *Model) customizationOverrideStatus(present, enabled bool) string {
-	if !present {
-		return m.tr("customization.absent")
-	}
-	if enabled {
-		return m.tr("customization.enabled")
-	}
-	return m.tr("customization.disabled")
 }
 
 func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 	c := &m.profileDialogs.customization
-	rows := m.customizationRows()
+	if c.IncrementalPage() {
+		if index < 0 || index >= c.RowCount() {
+			return nil
+		}
+		c.Page.Selected = index
+		return m.focusIncremental(overrides.ListID)
+	}
+	if c.Page.Name == "hub" {
+		if index == overrides.GlobalItem {
+			return m.openWorkspaceGlobalOverride(overrides.RowID(index))
+		}
+		if c.SelectRail(index, m.customizationWide(), false) {
+			m.failure = ""
+		}
+		return nil
+	}
+	rows := c.placements()
 	if index < 0 || index >= len(rows) {
 		return nil
 	}
-	if c.IncrementalPage() {
-		c.Page.Selected = index
-		return m.focusIncremental(customList)
-	}
-	if c.Page.Name == "hub" {
-		if index == workspaceGlobalItem {
-			return m.openWorkspaceGlobalOverride(customizationAction(index))
-		}
-		m.selectWorkspaceDetail(index, false)
-		return nil
-	}
-	c.Page.Selected, c.Page.Focus = index, customList
-	m.failure = ""
-	action := rows[index].action
-	switch action {
-	case "prepend", "append":
-		return m.openCustomizationInput(action, "", m.tr("customization.rule_placeholder"))
-	}
-	return nil
-}
-
-// Move between peers by keeping exactly one workspace-list parent on the stack.
-func (m *Model) selectWorkspaceDetail(index int, followRail bool) {
-	c := &m.profileDialogs.customization
-	rows := m.customizationRail()
-	if index < 0 || index >= len(rows) || index == workspaceGlobalItem || c.Page.Name != "hub" && c.Depth() != 1 {
-		return
-	}
-	if c.SelectDetail(index, rows[index].action, customizationAction(index), customBack) {
-		m.failure = ""
-	}
-	if m.customizationWide() && (followRail || c.IncrementalPreview()) {
-		c.Page.Focus = customizationRailAction(false, index)
-	}
+	c.Page.Selected, c.Page.Focus = index, overrides.ListID
+	return m.openCustomizationInput(rows[index], m.tr("customization.rule_placeholder"))
 }
 
 func (m *Model) openWorkspaceGlobalOverride(trigger string) tea.Cmd {
@@ -133,7 +54,7 @@ func (m *Model) openWorkspaceGlobalOverride(trigger string) tea.Cmd {
 		return nil
 	}
 	c.Page.Focus = trigger
-	c.syncRailFocus()
+	c.SyncRailFocus()
 	return m.openGlobalOverride()
 }
 
@@ -161,87 +82,88 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 	if handled, cmd := m.incrementalClick(id); handled {
 		return cmd
 	}
-	if raw, ok := strings.CutPrefix(id, customizationRailPrefix); ok {
+	if raw, ok := strings.CutPrefix(id, overrides.RailPrefix); ok {
 		if index, err := strconv.Atoi(raw); err == nil && m.workspacePreviewInRail() && c.Depth() == 1 && m.targetVisible(id) {
-			if index == workspaceGlobalItem {
+			if index == overrides.GlobalItem {
 				return m.openWorkspaceGlobalOverride(id)
 			}
-			m.selectWorkspaceDetail(index, false)
+			if c.SelectRail(index, true, false) {
+				m.failure = ""
+			}
 		}
 		return nil
 	}
-	if row, ok := strings.CutPrefix(id, "customization.row."); ok {
-		i, err := strconv.Atoi(row)
-		if err == nil && (c.Page.Name != "hub" || m.targetVisible(id)) {
+	if i, ok := overrides.RowIndex(id); ok {
+		if c.Page.Name != "hub" || m.targetVisible(id) {
 			return m.activateCustomizationRow(i)
 		}
 		return nil
 	}
-	if tab, ok := strings.CutPrefix(id, customizationPreviewPrefix); ok && c.AggregatePreview(m.customizationWide()) && m.targetVisible(id) && slices.Contains(customizationPreviewTabs[:], tab) {
+	if tab, ok := strings.CutPrefix(id, overrides.PreviewPrefix); ok && c.AggregatePreview(m.customizationWide()) && m.targetVisible(id) && slices.Contains(overrides.PreviewTabs[:], tab) {
 		c.PreviewTab, c.Page.Focus = tab, id
 		return nil
 	}
 	switch id {
 	case customizationDiffLocal, customizationDiffAll:
-		if m.workspaceDiffShown() && m.targetVisible(id) {
-			c.fullDiff = id == customizationDiffAll
+		if m.overrideView().DiffShown() && m.targetVisible(id) {
+			c.FullDiff = id == customizationDiffAll
 			c.Page.Focus = id
 		}
-	case customizationRailPreview:
+	case overrides.RailPreview:
 		if c.Page.Name == "hub" && m.targetVisible(id) {
 			c.Page.Focus = id
 			if !m.customizationWide() {
 				c.Open("preview", c.PreviewFocus)
 				if c.Page.Focus == "" {
-					c.Page.Focus = customizationPreviewPrefix + c.PreviewTab
+					c.Page.Focus = overrides.PreviewPrefix + c.PreviewTab
 				}
 			}
 		}
-	case customIncrementalEdit:
+	case overrides.IncrementalEditID:
 		if kind := c.PreviewKind(); kind != "" && m.targetVisible(id) {
 			m.failure, m.message = "", ""
 			c.Page.Focus = id
-			c.Open(kind, customList)
-			return m.beginIncrementalEditor()
+			c.Open(kind, overrides.ListID)
+			return c.BeginEditor(m.locale)
 		}
-	case customDocument:
-		c.Page.Focus = customDocument
-	case customOpenDocument:
+	case overrides.DocumentID:
+		c.Page.Focus = overrides.DocumentID
+	case overrides.OpenDocumentID:
 		if cmd := m.openWorkspaceDocument(); cmd != nil {
-			c.Page.Focus = customOpenDocument
+			c.Page.Focus = overrides.OpenDocumentID
 			return cmd
 		}
-	case customOverrideToggle:
+	case overrides.ToggleID:
 		if c.Page.Name != globalOverridePage {
 			return nil
 		}
-		c.Page.Focus = customOverrideToggle
+		c.Page.Focus = overrides.ToggleID
 		return m.changeGlobalCustomizationOverride(false)
-	case customOverrideDelete:
-		if c.Page.Name != globalOverridePage || c.global == nil || len(c.global.Bytes) == 0 {
+	case overrides.DeleteID:
+		if c.Page.Name != globalOverridePage || c.Global == nil || len(c.Global.Bytes) == 0 {
 			return nil
 		}
 		if c.Dirty {
 			m.failure = m.tr("customization.finish_draft")
 			return nil
 		}
-		c.Page.Focus = customOverrideDelete
+		c.Page.Focus = overrides.DeleteID
 		c.Confirmation = "delete"
-		c.Open("confirm", customBack)
-	case customOverrideEdit:
+		c.Open("confirm", overrides.BackID)
+	case overrides.EditID:
 		return m.editCustomizationOverride()
 	case customText:
 		c.Page.Focus = customText
-		return c.text.Focus()
-	case incrementalReferences:
+		return c.Text.Focus()
+	case overrides.ReferencesID:
 		m.openIncrementalReferences()
-	case customBack:
+	case overrides.BackID:
 		return m.customizationBack()
-	case customClose:
+	case overrides.CloseID:
 		if c.WorkspacePage() && m.targetVisible(id) {
 			m.requestCustomizationClose()
 		}
-	case customSave:
+	case overrides.SaveID:
 		switch c.Page.Name {
 		case "confirm":
 			return m.customizationConfirm()
@@ -252,13 +174,13 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 	case customAdd:
 		switch c.Page.Name {
 		case "rules":
-			c.Open("rule-placement", customList)
+			c.Open("rule-placement", overrides.ListID)
 		case "proxies", "groups":
 			key := "proxy_placeholder"
 			if c.Page.Name == "groups" {
 				key = "group_placeholder"
 			}
-			return m.openCustomizationInput("add-outbound", "", m.tr("customization."+key))
+			return m.openCustomizationInput("add-outbound", m.tr("customization."+key))
 		}
 	}
 	return nil
@@ -283,20 +205,19 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 	if c.Page.Focus == customText && key.String() != "tab" && key.String() != "shift+tab" {
 		return m.customizationTextInput(key)
 	}
-	rows := m.customizationRows()
 	// A short workspace can still paint its return and edit actions
 	// when there is no room for a document or all its controls.
 	workspace := c.WorkspacePage()
-	if c.Page.Focus == customDocument {
+	if c.Page.Focus == overrides.DocumentID {
 		switch key.String() {
 		case "up", "down", "left", "right", "h", "j", "k", "l", "pgup", "pgdown", "home", "end":
-			if !workspace || m.targetVisible(customDocument) {
-				return c.inline.scroll(key)
+			if !workspace || m.targetVisible(overrides.DocumentID) {
+				return c.Inline.Scroll(key)
 			}
 			return nil
 		}
 	}
-	if m.workspaceDiffShown() && workspaceDiffScopeID(c.Page.Focus) &&
+	if m.overrideView().DiffShown() && workspaceDiffScopeID(c.Page.Focus) &&
 		(key.String() == "left" || key.String() == "right") {
 		step := 1
 		if key.String() == "left" {
@@ -312,40 +233,38 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 	}
 	switch key.String() {
 	case "tab", "shift+tab":
-		focus := m.customizationFocusOrder(len(rows) != 0)
+		focus := m.customizationFocusOrder()
 		if workspace {
-			rail := m.workspaceRailIDs()
+			rail := m.profileDialogs.customization.RailIDs(m.customizationWide())
 			focus = slices.DeleteFunc(focus, func(id string) bool { return !m.targetVisible(id) && !slices.Contains(rail, id) })
 			if len(focus) == 0 {
 				return nil
 			}
 		}
-		c.Page.Focus = components.NextFocus(focus, c.Page.Focus, key.String() == "shift+tab")
+		c.Page.Focus = widget.NextFocus(focus, c.Page.Focus, key.String() == "shift+tab")
 		if c.Page.Name == "hub" {
-			c.syncRailFocus()
+			c.SyncRailFocus()
 		}
 		if c.Page.Focus == customText {
-			return c.text.Focus()
+			return c.Text.Focus()
 		}
 		if c.Page.Name == "input" {
-			c.text.Blur()
+			c.Text.Blur()
 		}
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
-		if c.Page.Name != "hub" {
-			m.moveCustomizationRow(key.String(), len(rows))
-		}
+		c.movePlacement(key.String())
 	case "enter", "space":
 		// Navigation in a compact list opens a new screen only on Enter or click.
-		if key.String() == "space" && c.Page.Name == "hub" && !m.customizationWide() && slices.Contains(m.workspaceRailIDs(), c.Page.Focus) {
+		if key.String() == "space" && c.Page.Name == "hub" && !m.customizationWide() && slices.Contains(m.profileDialogs.customization.RailIDs(m.customizationWide()), c.Page.Focus) {
 			return nil
 		}
 		if workspace && !m.targetVisible(c.Page.Focus) {
 			return nil
 		}
-		if c.Page.Focus == customDocument {
+		if c.Page.Focus == overrides.DocumentID {
 			return m.openWorkspaceDocument()
 		}
-		if c.Page.Focus == customList {
+		if c.Page.Focus == overrides.ListID {
 			return m.activateCustomizationRow(c.Page.Selected)
 		}
 		return m.customizationClick(c.Page.Focus)
@@ -355,25 +274,15 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) moveCustomizationRow(key string, count int) {
-	c := &m.profileDialogs.customization
-	if count == 0 {
+func (c *customizationEditor) movePlacement(key string) {
+	if c.Page.Name != "rule-placement" {
 		return
 	}
 	switch key {
-	case "up", "k":
-		c.Page.Selected--
-	case "down", "j":
-		c.Page.Selected++
-	case "pgup":
-		c.Page.Selected -= 8
-	case "pgdown":
-		c.Page.Selected += 8
-	case "home":
+	case "up", "k", "pgup", "home":
 		c.Page.Selected = 0
-	case "end":
-		c.Page.Selected = count - 1
+	case "down", "j", "pgdown", "end":
+		c.Page.Selected = 1
 	}
-	c.Page.Selected = min(max(c.Page.Selected, 0), count-1)
-	c.Page.Focus = customList
+	c.Page.Focus = overrides.ListID
 }

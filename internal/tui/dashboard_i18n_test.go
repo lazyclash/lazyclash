@@ -10,9 +10,11 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestLocalizedDashboardPreservesCanvasAndActions(t *testing.T) {
@@ -28,7 +30,7 @@ func TestLocalizedDashboardPreservesCanvasAndActions(t *testing.T) {
 	for _, language := range []string{"en", "zh-Hans"} {
 		locale := i18n.New(language)
 		for _, size := range [][2]int{{160, 45}, {120, 32}, {100, 28}, {80, 24}, {60, 20}, {30, 12}, {20, 7}, {10, 4}, {1, 1}} {
-			for _, page := range navPages() {
+			for _, page := range prefs.StartPages() {
 				t.Run(fmt.Sprintf("%s/%dx%d/%s", language, size[0], size[1], page), func(t *testing.T) {
 					m := Model{locale: locale, page: page, snapshot: snapshot}
 					o := dashboardOptions{Locale: locale, Width: size[0], Height: size[1], Page: page, Snapshot: snapshot, Header: m.pageHeader()}
@@ -56,10 +58,10 @@ func TestCompactDashboardJoinsBrandAndLocalizedPageTitle(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		locale := i18n.New(language)
 		for _, height := range []int{24, 6} {
-			for _, page := range navPages() {
+			for _, page := range prefs.StartPages() {
 				o := dashboardOptions{Locale: locale, Width: 100, Height: height, Page: page}
 				screen, _, _ := renderDashboard(o)
-				header := ansi.Strip(strings.Split(screen, "\n")[dashboardGeometry(o).headerY])
+				header := ansi.Strip(strings.Split(screen, "\n")[dashboardGeometry(o).HeaderY])
 				want := "lazyClash ▎ " + pageTitle(page, locale)
 				if !strings.Contains(header, want) {
 					t.Errorf("%s/%s at height %d: expected %q in header, got %q", language, page, height, want, header)
@@ -72,10 +74,10 @@ func TestCompactDashboardJoinsBrandAndLocalizedPageTitle(t *testing.T) {
 func TestCompactNerdDashboardKeepsMarkerWithoutPageIcon(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		locale := i18n.New(language)
-		for _, page := range navPages() {
-			o := dashboardOptions{Locale: locale, Width: 100, Height: 24, Page: page, Icons: components.NerdIcons}
+		for _, page := range prefs.StartPages() {
+			o := dashboardOptions{Locale: locale, Width: 100, Height: 24, Page: page, Icons: widget.NerdIcons}
 			screen, _, _ := renderDashboard(o)
-			header := ansi.Strip(strings.Split(screen, "\n")[dashboardGeometry(o).headerY])
+			header := ansi.Strip(strings.Split(screen, "\n")[dashboardGeometry(o).HeaderY])
 			want := "lazyClash ▎ " + pageTitle(page, locale)
 			if !strings.Contains(header, want) || strings.Contains(header, o.Icons.Page(page, true)) {
 				t.Fatalf("%s/%s: compact Nerd header = %q, want marker title without page icon %q", language, page, header, want)
@@ -87,15 +89,15 @@ func TestCompactNerdDashboardKeepsMarkerWithoutPageIcon(t *testing.T) {
 func TestSidebarDashboardTitleKeepsInsetWithoutMarker(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		locale := i18n.New(language)
-		for _, page := range navPages() {
+		for _, page := range prefs.StartPages() {
 			o := dashboardOptions{Locale: locale, Width: 160, Height: 45, Page: page}
 			screen, _, _ := renderDashboard(o)
 			g := dashboardGeometry(o)
-			if !g.sidebar {
+			if !g.Sidebar {
 				t.Fatal("wide dashboard did not reserve the sidebar")
 			}
-			header := ansi.Strip(strings.Split(screen, "\n")[g.headerY])
-			content := ansi.Cut(header, g.headerX, g.headerX+2+ansi.StringWidth(pageTitle(page, locale)))
+			header := ansi.Strip(strings.Split(screen, "\n")[g.HeaderY])
+			content := ansi.Cut(header, g.HeaderX, g.HeaderX+2+ansi.StringWidth(pageTitle(page, locale)))
 			want := "  " + pageTitle(page, locale)
 			if content != want || strings.Contains(content, "▎") {
 				t.Fatalf("%s/%s: sidebar title = %q, want %q", language, page, content, want)
@@ -107,17 +109,17 @@ func TestSidebarDashboardTitleKeepsInsetWithoutMarker(t *testing.T) {
 func TestNerdSidebarDashboardTitleUsesSelectedPageIcon(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		locale := i18n.New(language)
-		for _, page := range navPages() {
-			o := dashboardOptions{Locale: locale, Width: 160, Height: 45, Page: page, Icons: components.NerdIcons}
+		for _, page := range prefs.StartPages() {
+			o := dashboardOptions{Locale: locale, Width: 160, Height: 45, Page: page, Icons: widget.NerdIcons}
 			screen, _, _ := renderDashboard(o)
 			g := dashboardGeometry(o)
 			icon := o.Icons.Page(page, true)
 			if icon == "" {
 				t.Fatalf("%s/%s: missing selected page icon", language, page)
 			}
-			header := ansi.Strip(strings.Split(screen, "\n")[g.headerY])
+			header := ansi.Strip(strings.Split(screen, "\n")[g.HeaderY])
 			want := "  " + icon + o.Icons.LeadingGap() + pageTitle(page, locale)
-			content := ansi.Cut(header, g.headerX, g.headerX+ansi.StringWidth(want))
+			content := ansi.Cut(header, g.HeaderX, g.HeaderX+ansi.StringWidth(want))
 			if content != want || strings.Contains(content, "▎") {
 				t.Fatalf("%s/%s: Nerd sidebar title = %q, want %q", language, page, content, want)
 			}
@@ -129,7 +131,7 @@ func TestLanguageSelectUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 	for language, label := range map[string]string{i18n.English: "English ▾", i18n.Chinese: "简体中文 ▾"} {
 		for _, width := range []int{20, 30, 56, 80} {
 			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, PlainButtons: true}
-			block := settingspage.Interface(o.settingsView(), width)
+			block := settings.Interface(o.settingsView(), width)
 			assertCanvas(t, strings.Join(block.Lines, "\n"), width, len(block.Lines))
 			assertRegions(t, block.Targets, width, len(block.Lines))
 			hit := findTarget(t, Model{targets: block.Targets}, "settings.language")
@@ -141,7 +143,7 @@ func TestLanguageSelectUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 				t.Fatalf("%s/%d: a hint occupies the row below the language control", language, width)
 			}
 			o.Busy = true
-			if hasAction(settingspage.Interface(o.settingsView(), width).Targets, "settings.language") {
+			if hasAction(settings.Interface(o.settingsView(), width).Targets, "settings.language") {
 				t.Fatal("language switching remains clickable during an operation")
 			}
 		}
@@ -156,7 +158,7 @@ func TestDashboardTransientMessagesDoNotDependOnTranslatedText(t *testing.T) {
 			t.Fatal("explicitly transient message remained visible")
 		}
 		o.Message, o.MessageTransient = "State refreshed", false
-		o.Notifications = []Notification{{ID: 1, Kind: "done", Message: o.Message}}
+		o.Notifications = []notice.Item{{ID: 1, Kind: "done", Message: o.Message}}
 		screen, _, _ = renderDashboard(o)
 		if !strings.Contains(ansi.Strip(screen), o.Message) {
 			t.Fatal("message was hidden because of English wording")

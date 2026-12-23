@@ -113,9 +113,7 @@ func TestProfileTabVisitsEachCardBeforeItsActionsInBothDirections(t *testing.T) 
 			m.adoptSnapshot(b.snapshot)
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			m, _ = update(m, special(tea.KeyEnd))
-			if m.focus != "profile.2" {
-				t.Fatalf("last card = %q", m.focus)
-			}
+			assertFocus(t, m, "profile.2")
 			for _, want := range []string{"profiles.refresh.2", "profiles.menu.2"} {
 				m, _ = update(m, special(tea.KeyTab))
 				if m.focus != want || !m.targetVisible(want) {
@@ -123,7 +121,7 @@ func TestProfileTabVisitsEachCardBeforeItsActionsInBothDirections(t *testing.T) 
 				}
 			}
 			for _, want := range []string{"profiles.refresh.2", "profile.2", "profiles.menu.1", "profiles.refresh.1", "profile.1", "profiles.menu.0"} {
-				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+				m, _ = update(m, shiftTab())
 				if m.focus != want || !m.targetVisible(want) {
 					t.Fatalf("Shift+Tab landed on %q, want %q", m.focus, want)
 				}

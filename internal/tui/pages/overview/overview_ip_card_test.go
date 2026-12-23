@@ -14,9 +14,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func ipCardView(lang string) View {
@@ -347,7 +347,7 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 				}
 				if tc.focused {
 					marker := screen.CellAt(iconX-2, 0)
-					if marker.Content != components.IconFocus {
+					if marker.Content != widget.IconFocus {
 						t.Fatalf("missing focus marker during request: %q", marker.Content)
 					}
 					expectThemeColor(t, "IP focus marker", marker.Style.Fg, theme.Focus)

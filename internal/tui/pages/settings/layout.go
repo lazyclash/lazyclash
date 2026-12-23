@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
@@ -18,11 +19,6 @@ type Page struct {
 	Sections []layout.Region
 	// Switches still need viewport clipping while input is locked.
 	Sliding []layout.Region
-}
-
-func (o Options) Content(width int) (string, []layout.Region) {
-	page := o.Layout(width)
-	return strings.Join(page.Lines, "\n"), page.Targets
 }
 
 // Layout places cards in reading order. Each row shares the height of its
@@ -121,7 +117,7 @@ func (page *Page) place(card Card, x, width, height int) {
 		return
 	}
 	page.Sections = append(page.Sections, layout.Region{ID: card.id, X: x, Y: len(page.Lines), W: width, H: height})
-	layout.ExtendHighlights(card.Lines, card.rows, theme.Panel)
+	widget.ExtendHighlights(card.Lines, card.rows, theme.Panel)
 	for _, hit := range card.Targets {
 		hit.X += x
 		hit.Y += len(page.Lines)

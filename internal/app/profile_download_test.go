@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"bytes"
 	"context"
 	"errors"
@@ -69,25 +71,17 @@ func TestProfileDownloadRoutes(t *testing.T) {
 	}))
 	proxyAddress := proxy.Listener.Addr().String()
 	port := proxy.Listener.Addr().(*net.TCPAddr).Port
-	if err := proxy.Listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, proxy.Listener.Close())
 
 	// Use a real non-default HTTP listener with mixed disabled. The fake
 	// manager/controller confirm ownership and the fixture actually proxies bytes.
 	next := availableSettings(t)
 	next.MixedPort, next.HTTPPort = 0, port
 	plan, err := a.PrepareRuntimeSettings(ctx, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
+	applyFixtureSettings(t, ctx, a, plan)
 	proxy.Listener, err = net.Listen("tcp4", proxyAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	proxy.Start()
 	defer proxy.Close()
 	control := a.HTTP.Transport
@@ -130,9 +124,7 @@ func TestProfileDownloadRoutes(t *testing.T) {
 		}
 	})}
 	saved, err := a.SaveProfile(ctx, ProfileDraft{Name: "source", Address: address, UserAgent: userAgent})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	svc.active = true
 	proxyBody.Store(true)
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
@@ -171,9 +163,7 @@ func TestProfileDownloadRoutes(t *testing.T) {
 			through.Store(0)
 			proxiedOrigin.Store(0)
 			metadata, err := a.GetProfileSettings(t.Context(), saved.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			metadata.ProxyUpdates = tc.proxyUpdates
 			if err := a.SaveProfileSettings(t.Context(), metadata); err != nil || direct.Load() != 0 || through.Load() != 0 {
 				t.Fatal("saving only the mode performed a download", err)
@@ -182,9 +172,7 @@ func TestProfileDownloadRoutes(t *testing.T) {
 				t.Fatal("proxy update setting did not persist", got.ProxyUpdates, err)
 			}
 			_, before, err := a.library().Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, err)
 			testCtx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			cancelRequest = cancel
@@ -209,23 +197,15 @@ func TestProfileDownloadRoutes(t *testing.T) {
 
 func TestProfileProxyUpdatesChangeRejectsInFlightRefresh(t *testing.T) {
 	a, peer, svc, source := concurrentProfileApps(t, 2)
-	if err := addTestSubscription(t.Context(), a, "remote", source.url); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "remote", source.url))
 	id := testProfileID(t, a, "remote")
 	finish := source.pause(t, func(ctx context.Context) error { return a.Refresh(ctx, id) })
 	edited, err := peer.GetProfileSettings(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited.ProxyUpdates = true
-	if err := peer.SaveProfileSettings(t.Context(), edited); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, peer.SaveProfileSettings(t.Context(), edited))
 	_, before, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	if err := finish(); err == nil || !strings.Contains(err.Error(), "source changed") {
 		t.Fatal("stale download committed", err)
 	}
@@ -237,22 +217,14 @@ func TestProfileProxyUpdatesChangeRejectsInFlightRefresh(t *testing.T) {
 
 func TestLocalProfileDoesNotRetainProxyUpdates(t *testing.T) {
 	a, _, _, original := concurrentProfileApps(t, 99)
-	if err := addTestSubscription(t.Context(), a, "remote", original.url); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, addTestSubscription(t.Context(), a, "remote", original.url))
 	id := testProfileID(t, a, "remote")
 	edited, err := a.GetProfileSettings(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited.ProxyUpdates = true
-	if err := a.SaveProfileSettings(t.Context(), edited); err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, a.SaveProfileSettings(t.Context(), edited))
 	edited, err = a.GetProfileSettings(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.NoError(t, err)
 	edited.Address = filepath.Join(t.TempDir(), "source.yaml")
 	write(t, edited.Address, []byte(initialSubscription))
 	if err := a.SaveProfileSettings(t.Context(), edited); err != nil {

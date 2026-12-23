@@ -1,5 +1,7 @@
 package tui
 
+import "github.com/nelvko/lazyclash/internal/tui/internal/notice"
+
 // notificationScope identifies the dialog instance that currently owns
 // scoped notifications. Scoped feedback, such as a confirmed save inside a
 // customization preview, belongs to that view alone: it is drawn above it
@@ -20,22 +22,22 @@ func (m *Model) publishScoped(message string) {
 	}
 	n := &m.notification
 	index := -1
-	for i, item := range n.items {
-		if item.scope == scope {
+	for i, item := range n.Items {
+		if item.Scope == scope {
 			index = i
 			break
 		}
 	}
 	op := n.operation
-	n.publish(Notification{
+	n.Publish(notice.Item{
 		Operation: op.ID, Key: op.Key, Page: op.Page, Message: message, Kind: "done",
-		scope: scope, remaining: notificationSuccessDuration,
+		Scope: scope, Remaining: notice.SuccessDuration,
 	}, index)
 }
 
 // dialogEmbeds reports an entry the active dialog draws inside its own
 // layout, next to the controls that retry it. The layer does not repeat it.
-func (m *Model) dialogEmbeds(item Notification) bool {
+func (m *Model) dialogEmbeds(item notice.Item) bool {
 	if !m.profileFieldsForm() {
 		return false
 	}
@@ -50,8 +52,8 @@ func (m *Model) discardScope() {
 	if scope == "" {
 		return
 	}
-	for i := len(m.notification.items) - 1; i >= 0; i-- {
-		if item := m.notification.items[i]; item.scope == scope {
+	for i := len(m.notification.Items) - 1; i >= 0; i-- {
+		if item := m.notification.Items[i]; item.Scope == scope {
 			m.dismissNotificationID(item.ID)
 		}
 	}
@@ -59,8 +61,8 @@ func (m *Model) discardScope() {
 
 func (m *Model) discardInactiveScopes() {
 	scope := m.notificationScope()
-	for i := len(m.notification.items) - 1; i >= 0; i-- {
-		if item := m.notification.items[i]; item.scope != "" && item.scope != scope {
+	for i := len(m.notification.Items) - 1; i >= 0; i-- {
+		if item := m.notification.Items[i]; item.Scope != "" && item.Scope != scope {
 			m.dismissNotificationID(item.ID)
 		}
 	}

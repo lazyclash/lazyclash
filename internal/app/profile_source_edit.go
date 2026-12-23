@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -60,7 +60,7 @@ func (a *App) recoverProfileSourceEdit() error {
 		return err
 	}
 	var edit profileSourceEdit
-	conflict := diagnostic.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
+	conflict := diag.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
 	if json.Unmarshal(raw, &edit) != nil || !profile.ValidID(edit.ID) || !filepath.IsAbs(edit.Path) ||
 		len(edit.Revision) != 64 || edit.Original == nil || len(edit.Original) > profile.MaxDocumentSize || edit.Mode != edit.Mode.Perm() {
 		return conflict

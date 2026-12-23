@@ -15,6 +15,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 )
 
 func TestCachedReleaseRemainsAvailableForIndependentFileTest(t *testing.T) {
@@ -36,38 +38,38 @@ func TestCachedReleaseRemainsAvailableForIndependentFileTest(t *testing.T) {
 			}}
 			m := ready(b)
 			m.openWizard(false)
-			m.wizard.step = stepVersion
+			m.wizard.Step = core.Source
 			m.abortLookup()
-			m.wizard.specific = true
-			m.wizard.version.SetValue("v1.19.33")
+			m.wizard.Specific = true
+			m.wizard.Version.SetValue("v1.19.33")
 			m, cmd := update(m, actionCmd(t, m.resolveVersion())())
-			if m.wizard.cachedRelease.Asset == "" {
+			if m.wizard.CachedRelease.Asset == "" {
 				t.Fatal("successful metadata did not preserve a cache")
 			}
 			if changedSelection {
-				m.wizard.specific = true
-				m.wizard.version.SetValue("v1.20.0")
+				m.wizard.Specific = true
+				m.wizard.Version.SetValue("v1.20.0")
 			}
 			m, cmd = update(m, actionCmd(t, m.resolveVersion())())
-			if m.wizard.release.Asset != "" || m.wizard.err == "" {
+			if m.wizard.Release.Asset != "" || m.wizard.Problem == "" {
 				t.Fatal("lookup did not fail as expected")
 			}
-			m.openNetwork()
+			m.openDownloads()
 			m, cmd = activateWizard(m, "test")
 			commands := commandBatch(t, cmd)
 			if changedSelection {
-				if len(commands) != 2 || m.wizard.fileTest.Status != "Not applicable" {
+				if len(commands) != 2 || m.downloads.File.Status != "Not applicable" {
 					t.Fatal("a different selection reused the old asset")
 				}
 				m.cancel()
 				return
 			}
-			if len(commands) != 3 || m.wizard.fileTest.Status != "Testing" {
+			if len(commands) != 3 || m.downloads.File.Status != "Testing" {
 				t.Fatal("same-selection metadata failure hid independent file test")
 			}
 			m, _ = update(m, commands[0]())
 			m, _ = update(m, commands[2]())
-			if files != 1 || m.wizard.versionTest.Status != "Failed" || m.wizard.fileTest.Status != "Passed" || m.busy {
+			if files != 1 || m.downloads.Version.Status != "Failed" || m.downloads.File.Status != "Passed" || m.busy {
 				t.Fatal("cached file result was coupled to metadata failure")
 			}
 		})
@@ -101,15 +103,15 @@ func TestNetworkTestPinsSharedStableVersionAndSelectedNetwork(t *testing.T) {
 		},
 	}
 	m := ready(b)
-	m.openNetwork()
-	m.wizard.draft = cfg
-	commands := commandBatch(t, m.testNetwork())
+	m.openDownloads()
+	m.downloads.Draft = cfg
+	commands := commandBatch(t, m.probeDownloads())
 	m, probe := update(m, commands[0]())
-	if probe == nil || strings.Join(calls, ",") != "check,resolve" || m.wizard.versionTest.Status != checkPassed {
+	if probe == nil || strings.Join(calls, ",") != "check,resolve" || m.downloads.Version.Status != downloads.Passed {
 		t.Fatal("version test did not prepare the pinned package connection test")
 	}
 	m, _ = update(m, probe())
-	if m.busy || m.wizard.fileTest.Status != checkPassed || strings.Join(calls, ",") != "check,resolve,file" {
+	if m.busy || m.downloads.File.Status != downloads.Passed || strings.Join(calls, ",") != "check,resolve,file" {
 		t.Fatal("network test did not complete both checks through the shared release flow")
 	}
 }
@@ -139,28 +141,28 @@ func TestChangedReleaseIdentityReprobesFileAndIgnoresOldResult(t *testing.T) {
 					return nil
 				}}
 				m := ready(b)
-				m.wizard.release = old
-				m.openNetwork()
+				m.wizard.Release = old
+				m.openDownloads()
 				m, cmd := activateWizard(m, "test")
 				commands := commandBatch(t, cmd)
 				m, reprobe := update(m, commands[0]())
-				if reprobe == nil || m.wizard.testRelease != current || m.wizard.fileTest.Status != "Testing" {
+				if reprobe == nil || m.downloads.Release != current || m.downloads.File.Status != "Testing" {
 					t.Fatal("changed release identity did not replace the file under test")
 				}
 				if oldFirst {
 					m, _ = update(m, commands[2]())
-					if m.wizard.fileTest.Status != "Testing" || !m.busy {
+					if m.downloads.File.Status != "Testing" || !m.busy {
 						t.Fatal("old result completed the new file test")
 					}
 					m, _ = update(m, reprobe())
 				} else {
 					m, _ = update(m, reprobe())
-					if m.wizard.fileTest.Status != "Passed" || !m.busy {
+					if m.downloads.File.Status != "Passed" || !m.busy {
 						t.Fatal("new result should still await old request cleanup")
 					}
 					m, _ = update(m, commands[2]())
 				}
-				if m.busy || m.wizard.fileTest.Status != "Passed" || !strings.Contains(m.wizard.fileTest.Detail, current.Asset) || strings.Contains(m.wizard.fileTest.Detail, "old file unavailable") || len(probes) != 2 {
+				if m.busy || m.downloads.File.Status != "Passed" || !strings.Contains(m.downloads.File.Detail, current.Asset) || strings.Contains(m.downloads.File.Detail, "old file unavailable") || len(probes) != 2 {
 					t.Fatal("late old-release status overwrote the actual file under test")
 				}
 			})
@@ -171,33 +173,31 @@ func TestChangedReleaseIdentityReprobesFileAndIgnoresOldResult(t *testing.T) {
 func TestNetworkSaveLocksDraftAgainstKeyboardPasteAndMouse(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 40})
-	m.openNetwork()
-	m.wizard.draft = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
-	m.wizard.prefix.SetValue(m.wizard.draft.Prefix)
-	m.wizard.focus = "method-accelerated"
-	m.wizard.reveal = true
+	m.openDownloads()
+	m.downloads.Draft = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
+	m.downloads.Prefix.SetValue(m.downloads.Draft.Prefix)
+	m.wizard.Focus = "method-accelerated"
+	m.wizard.Reveal = true
 	m.layout()
 	methodTarget := findTarget(t, m, "method-direct")
-	before := m.wizard.draft
-	prefix := m.wizard.prefix.Value()
+	before := m.downloads.Draft
+	prefix := m.downloads.Prefix.Value()
 	ctx := m.newJob("save-network")
 	id := m.id
-	m.wizard.focus = "prefix"
-	m, _ = update(m, key("q123"))
-	m, _ = update(m, tea.PasteMsg{Content: "https://different.example.invalid/"})
+	m.wizard.Focus = "prefix"
+	m, _ = update(m, key("q123"), paste("https://different.example.invalid/"))
 	for _, control := range []string{"method-accelerated", "method-proxy"} {
-		m.wizard.focus = control
-		m, _ = update(m, special(tea.KeyRight))
-		m, _ = update(m, special(tea.KeyEnter))
+		m.wizard.Focus = control
+		m, _ = update(m, special(tea.KeyRight), special(tea.KeyEnter))
 	}
-	m.wizard.focus = "method-accelerated"
-	m.wizard.reveal = true
+	m.wizard.Focus = "method-accelerated"
+	m.wizard.Reveal = true
 	m.layout()
 	if hasAction(m.targets, "method-accelerated") || hasAction(m.targets, "method-proxy") {
 		t.Fatal("preference save retained a clickable draft choice")
 	}
 	m, _ = click(m, methodTarget)
-	if m.wizard.draft != before || m.wizard.prefix.Value() != prefix || m.id != id || !m.busy || ctx.Err() != nil {
+	if m.downloads.Draft != before || m.downloads.Prefix.Value() != prefix || m.id != id || !m.busy || ctx.Err() != nil {
 		t.Fatal("input modified or canceled an in-flight preference save")
 	}
 	m.cancel()
@@ -249,14 +249,14 @@ func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 
 func TestResizeKeepsFocusedWizardBodyControlVisible(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m.openNetwork()
-	m.wizard.draft.Method = download.MethodAccelerated
-	m.wizard.focus = "url-preview"
-	m.wizard.reveal = true
+	m.openDownloads()
+	m.downloads.Draft.Method = download.MethodAccelerated
+	m.wizard.Focus = "url-preview"
+	m.wizard.Reveal = true
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 	for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {120, 18}, {100, 28}, {120, 32}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		if m.wizard.focus != "url-preview" {
+		if m.wizard.Focus != "url-preview" {
 			t.Fatal("resize changed focus")
 		}
 		target := findTarget(t, m, "url-preview")
@@ -282,11 +282,11 @@ func TestInstallResultCarriesFinalProgressBeforeErrorClassification(t *testing.T
 	// delivered later or dropped by the bounded progress channel.
 	result := actionCmd(t, cmd)()
 	m, _ = update(m, result)
-	if m.wizard.failedStage != "extract" || m.wizard.progress.Stage != "extract" || m.wizard.step != stepResult {
+	if m.wizard.FailedStage != "extract" || m.wizard.Progress.Stage != "extract" || m.wizard.Step != core.Result {
 		t.Fatal("result classified failure using stale deploy/download progress")
 	}
 	m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: id, progress: download.Progress{Stage: "download"}}})
-	if m.wizard.progress.Stage != "extract" || m.wizard.failedStage != "extract" {
+	if m.wizard.Progress.Stage != "extract" || m.wizard.FailedStage != "extract" {
 		t.Fatal("late progress overwrote final result stage")
 	}
 }
@@ -297,27 +297,26 @@ func TestV2ViewFlagsPasteMouseAndKeyboardReleaseSemantics(t *testing.T) {
 	if !view.AltScreen || view.MouseMode != tea.MouseModeAllMotion || view.DisableBracketedPasteMode || ansi.Strip(view.Content) != ansi.Strip(m.screen) {
 		t.Fatal("v2 View did not request terminal capabilities")
 	}
-	m, _ = update(m, tea.PasteMsg{Content: "q"})
+	m, _ = update(m, paste("q"))
 	if m.quitting || m.page != "overview" {
 		t.Fatal("dashboard paste acted as a shortcut")
 	}
 	m, _ = update(m, tea.KeyReleaseMsg{Code: 'i', Text: "i"})
-	if m.wizard.open {
+	if m.wizard.Open {
 		t.Fatal("key release activated a shortcut")
 	}
 	m.openManagementWizard(false)
-	m.wizard.step = stepVersion
-	m.wizard.specific = true
-	m.wizard.focus = "version-input"
+	m.wizard.Step = core.Source
+	m.wizard.Specific = true
+	m.wizard.Focus = "version-input"
 	m.layout()
-	m, _ = update(m, tea.PasteMsg{Content: "q1234"})
-	if m.wizard.version.Value() != "q1234" || m.quitting || m.page != "overview" || m.wizard.step != stepVersion {
+	m, _ = update(m, paste("q1234"))
+	if m.wizard.Version.Value() != "q1234" || m.quitting || m.page != "overview" || m.wizard.Step != core.Source {
 		t.Fatal("bracketed paste escaped wizard input")
 	}
-	m.wizard.open = false
+	m.wizard.Open = false
 	m.layout()
-	m, _ = update(m, key("a"))
-	m, _ = update(m, tea.PasteMsg{Content: "q1234"})
+	m, _ = update(m, key("a"), paste("q1234"))
 	if m.input.Value() != "q1234" || m.quitting || m.page != "overview" {
 		t.Fatal("bracketed paste escaped import input")
 	}
@@ -338,33 +337,33 @@ func TestV2ViewFlagsPasteMouseAndKeyboardReleaseSemantics(t *testing.T) {
 	}
 	m.focus = "network"
 	m, _ = update(m, key(" "))
-	if !m.wizard.networkOpen {
+	if !m.downloads.Open {
 		t.Fatal("v2 space key failed to activate focused control")
 	}
 }
 
 func TestNewWizardClearsPreviousFailureAndNetworkPreviewIsActual(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m.wizard.err = "old failure"
-	m.wizard.failedKind = "install"
-	m.wizard.failedStage = "Downloading"
+	m.wizard.Problem = "old failure"
+	m.wizard.FailedKind = "install"
+	m.wizard.FailedStage = "Downloading"
 	m.openManagementWizard(false)
-	if m.wizard.err != "" || m.wizard.failedKind != "" || m.wizard.failedStage != "" {
+	if m.wizard.Problem != "" || m.wizard.FailedKind != "" || m.wizard.FailedStage != "" {
 		t.Fatal("new flow retained previous retry state")
 	}
-	m.wizard.release = testRelease()
-	m.openNetwork()
-	m.wizard.draft = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
-	m.wizard.previewURL = true
+	m.wizard.Release = testRelease()
+	m.openDownloads()
+	m.downloads.Draft = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
+	m.downloads.PreviewURL = true
 	doc, _, _ := m.wizardDocument(300)
-	preview := ansi.Strip(strings.Join(doc.lines, "\n"))
+	preview := ansi.Strip(strings.Join(doc.Lines, "\n"))
 	actual := "https://accelerator.example.invalid/" + testRelease().URL
 	if !strings.Contains(preview, actual) {
 		t.Fatal("preview did not show exact nested official release URL")
 	}
-	m.wizard.release = release.Info{}
+	m.wizard.Release = release.Info{}
 	doc, _, _ = m.wizardDocument(300)
-	preview = ansi.Strip(strings.Join(doc.lines, "\n"))
+	preview = ansi.Strip(strings.Join(doc.Lines, "\n"))
 	if !strings.Contains(preview, "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt") || strings.Contains(preview, testRelease().Asset) {
 		t.Fatal("unresolved preview did not use the real version query URL")
 	}

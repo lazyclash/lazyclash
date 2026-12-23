@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the one-time sleepy logo entrance and click story in a real color PTY.
+"""Verify the static sidebar gradient and About shortcut in a real color PTY.
 
 Uses disposable homes with startup guidance dismissed and random service names.
 No core, service, or user configuration is installed or changed. Use --keep-artifacts with
@@ -133,56 +133,30 @@ def spawn(binary, size, home, profile):
     return terminal
 
 
-def letter_colors(terminal, origin, center):
-    """Follow the two prefix letters and the six fixed suffix letters."""
-    x, y = origin
-    left = x if center == "z" else x - 1
-    columns = (left, left + 1, *range(x + 3, x + len(LOGO)))
-    return tuple(terminal.screen.colors[y][column] for column in columns)
-
-
-def snapshot(terminal, origin, sidebar=True, entrance=False):
-    if terminal.screen.synchronized or terminal.screen.state != "text":
-        return None
-    x, y = origin
-    if sidebar:
-        state = DEMO.logo_state(terminal, origin)
-        if state is None:
-            return None
-        center, bubble, offset = state
-        allowed = ("z", "💤") if entrance else ("z",)
-        if center not in allowed or bubble or offset:
-            raise AssertionError("entrance or idle replay changed the fixed wordmark or added a dream bubble")
-    elif "".join(terminal.screen.cells[y][x:x + len(LOGO)]) != LOGO:
-        raise AssertionError("compact title changed its logo characters")
-    else:
-        center = "z"
-    colors = letter_colors(terminal, origin, center)
-    if None in colors and terminal.logo_profile != "no-color":
-        return None  # Startup capability negotiation or an incomplete repaint.
-    return colors, center
-
-
-def observe(terminal, size, duration, phase, records, baseline=None, origin=None, sidebar=True):
-    origin = origin or DEMO.locate_logo(terminal, size[1])
-    started = time.monotonic()
+def observe(terminal, size, duration, phase, records, baseline=None, origin=None):
+    x, y = origin or DEMO.locate_logo(terminal, size[1])
+    deadline = time.monotonic() + duration
     previous = None
-    while time.monotonic() - started < duration:
-        sample = snapshot(terminal, origin, sidebar, phase == "entrance")
-        if sample is not None:
-            color, center = sample
-            if baseline is not None and color != baseline:
-                raise AssertionError(phase + " replayed the entrance color animation")
-            if sample != previous:
-                records.append({"phase": phase, "elapsed_ms": round((time.monotonic() - started) * 1000),
-                                "foreground": color, "center": center})
-                previous = sample
-        terminal.read(0.01)
+    while time.monotonic() < deadline:
+        terminal.read(0.02)
         if terminal.closed:
             raise AssertionError("TUI exited during " + phase)
+        if terminal.screen.synchronized or terminal.screen.state != "text":
+            continue
+        if "".join(terminal.screen.cells[y][x:x + len(LOGO)]) != LOGO:
+            raise AssertionError(phase + " changed the wordmark")
+        sample = tuple(terminal.screen.colors[y][x:x + len(LOGO)])
+        if None in sample and terminal.logo_profile != "no-color":
+            continue
+        if baseline is None:
+            baseline = sample
+        if baseline != sample:
+            raise AssertionError(phase + " changed the gradient")
+        previous = sample
     if previous is None:
-        raise AssertionError("no complete colored logo was rendered during " + phase)
-    return previous[0]
+        raise AssertionError("no complete logo was rendered during " + phase)
+    records.append({"phase": phase, "foreground": previous})
+    return previous
 
 
 def ready(terminal, size, page="Overview"):
@@ -191,35 +165,9 @@ def ready(terminal, size, page="Overview"):
         lines = terminal.screen.text().splitlines()
         header_y = 1 if rows >= 24 else 0
         return (len(lines) == rows and lines[-1].find("q Quit") == columns - 8
-                and "".join(terminal.screen.cells[header_y][DEMO.SIDEBAR_WIDTH:]).lstrip().startswith("▎ " + page)
+                and "".join(terminal.screen.cells[header_y][DEMO.SIDEBAR_WIDTH:]).lstrip().startswith(page)
                 and LOGO in lines[header_y])
     DEMO.wait_until(terminal, painted, "sidebar did not finish painting")
-
-
-def click_story(terminal, size, output, baseline):
-    origin = DEMO.locate_logo(terminal, size[1])
-    x, y = origin
-    terminal.send(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
-    terminal.wait("github.com/nelvko/lazyclash")
-    terminal.send(b"q")
-    started = time.monotonic()
-    frames = []
-    for index, (phase, center, bubble, offset) in enumerate(DEMO.FRAMES if y else DEMO.FRAMES[:5], 1):
-        DEMO.wait_until(terminal, lambda: DEMO.logo_state(terminal, origin) == (center, bubble, offset),
-                        "click story missed " + phase, timeout=2)
-        (output / ("click-%02d.txt" % index)).write_text(terminal.screen.text() + "\n")
-        colors = letter_colors(terminal, origin, center)
-        warm = {"truecolor": (2, 249, 174, 88), "ansi256": (5, 215), "no-color": None}[terminal.logo_profile]
-        expected = (warm,) * 8 if phase == "wake" else baseline
-        if colors != expected:
-            raise AssertionError("click story changed the warm wake or restored gradient: " + phase)
-        frames.append({"phase": phase, "elapsed_ms": round((time.monotonic() - started) * 1000),
-                       "foreground": colors})
-    while time.monotonic() - started < 1.9:
-        terminal.read(0.01)
-    if DEMO.logo_state(terminal, origin) != ("z", "", 0):
-        raise AssertionError("click story did not settle")
-    return frames
 
 
 def color_rgb(color):
@@ -270,63 +218,16 @@ def png_logo(screen, y, path):
 def verify(binary, output, size, profile, png):
     output.mkdir()
     records = []
-    frames = []
     with tempfile.TemporaryDirectory(prefix="lazyclash-logo-intro-") as temporary:
         terminal = spawn(binary, size, Path(temporary) / "home", profile)
         try:
             ready(terminal, size, "Profiles")
-            baseline = observe(terminal, size, 1.9, "entrance", records)
-            entrance = [record for record in records if record["phase"] == "entrance"]
-            vectors = [tuple(tuple(color) if color is not None else None for color in record["foreground"])
-                       for record in entrance]
-            centers = []
-            for record in entrance:
-                if not centers or centers[-1]["center"] != record["center"]:
-                    centers.append({"center": record["center"], "elapsed_ms": record["elapsed_ms"]})
-            expected_centers = ["z"] if profile == "no-color" else ["z", "💤", "z"]
-            if [record["center"] for record in centers] != expected_centers:
-                raise AssertionError("entrance center did not follow its profile's one-time sequence")
+            baseline = observe(terminal, size, 1.3, "startup", records)
             assert_gradient(baseline, profile)
-            if vectors[0] != baseline or vectors[-1] != baseline:
-                raise AssertionError("entrance did not restore its original gradient")
-            if profile == "no-color":
-                if len(set(vectors)) != 1:
-                    raise AssertionError("NO_COLOR played a brightness animation")
-            else:
-                if len(set(vectors)) < 3:
-                    raise AssertionError("entrance did not brighten the gradient gradually")
-                for column in range(8):
-                    colors = [vector[column] for vector in vectors]
-                    levels = [sum(weight * channel for weight, channel in zip((.2126, .7152, .0722), color_rgb(color)))
-                              for color in colors]
-                    peak = levels.index(max(levels))
-                    if levels[peak] <= levels[0] + 1:
-                        raise AssertionError("entrance never brightened logo column " + str(column))
-                    if (any(a > b for a, b in zip(levels[:peak], levels[1:peak + 1]))
-                            or any(a < b for a, b in zip(levels[peak:], levels[peak + 1:]))):
-                        raise AssertionError("entrance reversed its gradual breath at column " + str(column))
-                if profile == "truecolor":
-                    if (2, 197, 239, 255) not in [vector[0] for vector in vectors] or (2, 234, 215, 255) not in [vector[-1] for vector in vectors]:
-                        raise AssertionError("entrance did not reach both approved gradient highlights")
-                first_change = entrance[1]["elapsed_ms"]
-                asleep, awake = (record["elapsed_ms"] for record in centers[1:])
-                settled = entrance[-1]["elapsed_ms"]
-                if not 100 <= first_change <= 700:
-                    raise AssertionError(f"unexpected startup delay: {first_change} ms")
-                if not 330 <= awake - asleep <= 480:
-                    raise AssertionError(f"expected about 400 ms displaying 💤, observed {awake - asleep} ms")
-                # True Color reveals each gradient change. The final 50 ms
-                # already uses the resting color, and ANSI256 merges more frames.
-                if profile == "truecolor":
-                    visible = settled - first_change
-                    if not 860 <= visible <= 1150:
-                        raise AssertionError(f"expected a one-second entrance, observed {visible} ms of changes")
-                    if abs((asleep - first_change) - (settled - awake)) > 140:
-                        raise AssertionError("the sleep emoji was not centered within the entrance")
             if png:
                 _, y = DEMO.locate_logo(terminal, size[1])
                 png_logo(terminal.screen, y, output / "logo-gradient.png")
-            (output / "entrance-settled.txt").write_text(terminal.screen.text() + "\n")
+            (output / "sidebar.txt").write_text(terminal.screen.text() + "\n")
             for key, page in ((b"2", "Proxies"), (b"1", "Overview")):
                 terminal.send(key)
                 ready(terminal, size, page)
@@ -341,14 +242,14 @@ def verify(binary, output, size, profile, png):
             terminal.send(b"\x14")
             ready(terminal, size)
             observe(terminal, size, 1.2, "restore-hints", records, baseline)
-            frames = click_story(terminal, size, output, baseline)
+            DEMO.open_and_close_about(terminal, DEMO.locate_logo(terminal, size[1]))
+            ready(terminal, size)
             observe(terminal, size, .25, "after-click", records, baseline)
             terminal.exit()
             return baseline
         finally:
             try:
-                (output / "observations.json").write_text(json.dumps({"size": size, "profile": profile, "colors": records,
-                                                                      "click_frames": frames}, indent=2) + "\n")
+                (output / "observations.json").write_text(json.dumps({"size": size, "profile": profile, "colors": records}, indent=2) + "\n")
                 (output / "terminal.ansi").write_bytes(terminal.raw)
             finally:
                 terminal.cleanup()
@@ -367,7 +268,7 @@ def verify_compact_start(binary, output, baseline, profile):
             origin = next((x, y) for y, row in enumerate(terminal.screen.cells[:2])
                           for x in range(terminal.screen.columns - len(LOGO) + 1)
                           if "".join(row[x:x + len(LOGO)]) == LOGO)
-            observe(terminal, (80, 24), 1.3, "compact-start", records, baseline, origin, False)
+            observe(terminal, (80, 24), 1.3, "compact-start", records, baseline, origin)
             terminal.resize(160, 45)
             ready(terminal, (160, 45), "Profiles")
             observe(terminal, (160, 45), 1.4, "compact-start-then-expand", records, baseline)
@@ -405,9 +306,9 @@ def run_suite(args, parser):
         baseline = None
         for size in args.size or [(160, 45), (120, 24), (115, 20)]:
             baseline = verify(binary, profile_output / ("%dx%d" % size), size, profile, args.png)
-            print("verified %s %dx%d gradient, entrance, no replay, and click story" % (profile, *size), flush=True)
+            print("verified %s %dx%d static gradient and About shortcut" % (profile, *size), flush=True)
         verify_compact_start(binary, profile_output / "80x24-start", baseline, profile)
-        print("verified %s 80x24 startup skips entrance and expanding does not replay" % profile, flush=True)
+        print("verified %s 80x24 static logo before and after expansion" % profile, flush=True)
 
 
 if __name__ == "__main__":

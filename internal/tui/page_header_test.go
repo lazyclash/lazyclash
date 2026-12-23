@@ -14,10 +14,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type headerProviderBackend struct{ *fakeBackend }
@@ -72,22 +72,21 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 					m := headerModel(page, size[0], size[1])
 					m.focus = focused
 					m.layout()
-					assertCanvas(t, m.screen, size[0], size[1])
-					assertRegions(t, m.targets, size[0], size[1])
+					assertScreen(t, m, size[0], size[1])
 					if page == "logs" && (hasAction(m.targets, "logs.retry") || hasAction(m.focusTargets(), "logs.retry")) {
 						t.Fatal("logs retained a visible or tabbable reconnect button")
 					}
 					g := dashboardGeometry(m.dashboardOptions())
 					lines := strings.Split(m.screen, "\n")
-					if strings.Contains(ansi.Strip(strings.Join(lines[:g.y], "\n")), "Mihomo ·") {
+					if strings.Contains(ansi.Strip(strings.Join(lines[:g.Y], "\n")), "Mihomo ·") {
 						t.Fatal("page retained the repeated core summary")
 					}
-					if size[0] >= 30 && !strings.Contains(ansi.Strip(lines[g.headerY]), pageTitle(page)) {
+					if size[0] >= 30 && !strings.Contains(ansi.Strip(lines[g.HeaderY]), pageTitle(page)) {
 						t.Fatal("header actions overwrote the page title")
 					}
 					for _, id := range actions {
 						target := findTarget(t, m, id)
-						if target.H != 1 || target.Y >= g.headerHeight {
+						if target.H != 1 || target.Y >= g.HeaderHeight {
 							t.Fatalf("%s must occupy a single header action row: %+v", id, target)
 						}
 						painted := ansi.Strip(ansi.Cut(lines[target.Y], target.X, target.X+target.W))
@@ -122,14 +121,14 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 
 func TestProviderCollectionHeaderButtonsIncludeCollectionIcon(t *testing.T) {
 	for _, page := range []string{"proxies", "rules"} {
-		for _, icons := range []components.Icons{components.BasicIcons, components.NerdIcons} {
-			t.Run(page+fmt.Sprintf("/%v", icons == components.NerdIcons), func(t *testing.T) {
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
+			t.Run(page+fmt.Sprintf("/%v", icons == widget.NerdIcons), func(t *testing.T) {
 				m := headerModel(page, 160, 45)
-				m.iconOverride = map[bool]string{false: preferences.IconsBasic, true: preferences.IconsNerd}[icons == components.NerdIcons]
+				m.iconOverride = map[bool]string{false: prefs.IconsBasic, true: prefs.IconsNerd}[icons == widget.NerdIcons]
 				m.layout()
 				hit := findTarget(t, m, page+".providers")
 				line := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[hit.Y], hit.X, hit.X+hit.W))
-				want := icons.Glyph(components.IconCollection)
+				want := icons.Glyph(widget.IconCollection)
 				if !strings.Contains(line, want+" "+m.tr("providers.title."+page)) {
 					t.Fatalf("provider collection header omitted %q: %q", want, line)
 				}
@@ -140,24 +139,24 @@ func TestProviderCollectionHeaderButtonsIncludeCollectionIcon(t *testing.T) {
 
 func TestPageHeaderSpacingAndBoundsStayConsistentAcrossPages(t *testing.T) {
 	for _, size := range [][2]int{{30, 12}, {60, 20}, {80, 24}, {120, 18}, {120, 32}, {160, 45}, {216, 55}} {
-		for _, page := range navPages() {
+		for _, page := range prefs.StartPages() {
 			t.Run(fmt.Sprintf("%s/%dx%d", page, size[0], size[1]), func(t *testing.T) {
 				m := headerModel(page, size[0], size[1])
 				g := dashboardGeometry(m.dashboardOptions())
 				lines := strings.Split(m.screen, "\n")
 				right := size[0]
-				if strings.Contains(ansi.Strip(strings.Join(lines[:g.headerHeight+1], "\n")), "▔") {
+				if strings.Contains(ansi.Strip(strings.Join(lines[:g.HeaderHeight+1], "\n")), "▔") {
 					t.Fatal("header retained a horizontal divider")
 				}
-				bodyStart := g.y - m.dashboardOptions().BodyTopRows
+				bodyStart := g.Y - m.dashboardOptions().BodyTopRows
 				gap := 0
 				if size[1] < 24 {
 					gap = 1
 				}
-				if bodyStart != g.headerHeight+gap {
+				if bodyStart != g.HeaderHeight+gap {
 					t.Fatal("body has incorrect spacing below the header")
 				}
-				for y := 0; y < g.headerHeight; y++ {
+				for y := 0; y < g.HeaderHeight; y++ {
 					if padding := ansi.Cut(lines[y], right-1, right); !strings.Contains(padding, theme.Render(" ", theme.Foreground, theme.Background, false)) {
 						t.Fatalf("header background does not reach the right edge: %q", padding)
 					}
@@ -166,7 +165,7 @@ func TestPageHeaderSpacingAndBoundsStayConsistentAcrossPages(t *testing.T) {
 					if !action.enabled {
 						continue
 					}
-					if hit := findTarget(t, m, action.id); hit.X+hit.W > g.headerX+g.headerWidth {
+					if hit := findTarget(t, m, action.id); hit.X+hit.W > g.HeaderX+g.HeaderWidth {
 						t.Fatalf("header action exceeds the shared right edge: %+v", hit)
 					}
 				}
@@ -206,7 +205,7 @@ func TestProfilesHeaderUpdateUsesSharedUseCaseWithoutApplying(t *testing.T) {
 		return app.ProfileRefreshSummary{Updated: 1}, nil
 	}}}
 	m.backend = b
-	m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
+	m, cmd := clickTarget(t, m, "profiles.update-all")
 	m = finishProfileJob(t, m, cmd)
 	if updates != 1 || b.applied != 0 || m.snapshot.Applied != "default" {
 		t.Fatal("header Update all bypassed profile refresh or applied a profile")
@@ -321,7 +320,7 @@ func TestPageCountsRequireAvailableObservations(t *testing.T) {
 
 func headerText(m Model) string {
 	g := dashboardGeometry(m.dashboardOptions())
-	return ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.headerHeight], "\n"))
+	return ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.HeaderHeight], "\n"))
 }
 
 func TestNarrowOverviewShowsFirstInstallStatusOnce(t *testing.T) {
@@ -334,11 +333,11 @@ func TestNarrowOverviewShowsFirstInstallStatusOnce(t *testing.T) {
 			if strings.Contains(headerText(m), status) || strings.Count(ansi.Strip(m.screen), status) != 1 {
 				t.Fatalf("expected the first-install card to own %q:\n%s", status, ansi.Strip(m.screen))
 			}
-			m, _ = click(m, findTarget(t, m, "menu"))
+			m, _ = clickTarget(t, m, "menu")
 			if !m.sidebarOpen || !hasAction(m.targets, "nav.settings") {
 				t.Fatal("narrow menu did not open")
 			}
-			m, _ = click(m, findTarget(t, m, "nav.settings"))
+			m, _ = clickTarget(t, m, "nav.settings")
 			if !strings.Contains(headerText(m), status) {
 				t.Fatal("settings lost the compact header state")
 			}
@@ -366,7 +365,7 @@ func TestRulesFailureRetryUsesExistingReader(t *testing.T) {
 	}}
 	m.rules.Snapshot.State = "unavailable"
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "rules.retry"))
+	m, cmd := clickTarget(t, m, "rules.retry")
 	if cmd == nil || m.busy {
 		t.Fatal("rules retry did not start an independent page reader")
 	}
@@ -387,7 +386,7 @@ func TestRulesReadyHeaderOmitsRefreshAndFailureOffersRetry(t *testing.T) {
 	m.rules.Snapshot = app.RuleSnapshot{State: "unavailable", Error: "fixture unavailable"}
 	m.layout()
 	target := findTarget(t, m, "rules.retry")
-	if target.Y < dashboardGeometry(m.dashboardOptions()).y {
+	if target.Y < dashboardGeometry(m.dashboardOptions()).Y {
 		t.Fatal("failed rules placed retry in the permanent header")
 	}
 }
@@ -396,14 +395,14 @@ func TestLogsHeaderPauseResumeEndsSearchAndKeepsCapture(t *testing.T) {
 	m := headerModel("logs", 120, 32)
 	m.logsActivate("logs.search")
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, "logs.follow"))
-	if cmd != nil || !m.runtime.active || m.logs.Paused() || m.logs.Editing() || m.logs.Input().Focused() {
+	m, cmd := clickTarget(t, m, "logs.follow")
+	if cmd != nil || !m.runtime.active || m.logs.Reading().Paused || m.logs.Editing() || m.logs.Input().Focused() {
 		t.Fatal("Resume did not leave search and preserve the existing capture")
 	}
 	defer m.stopRuntime()
 	defer m.stopCoreStatus()
-	m, _ = click(m, findTarget(t, m, "logs.follow"))
-	if !m.runtime.active || !m.logs.Paused() {
+	m, _ = clickTarget(t, m, "logs.follow")
+	if !m.runtime.active || !m.logs.Reading().Paused {
 		t.Fatal("Pause interrupted capture instead of freezing display")
 	}
 }

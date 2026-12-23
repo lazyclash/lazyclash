@@ -6,7 +6,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // A document is private to a single build or edit. Apply all changes to its
@@ -38,17 +38,17 @@ func decodeConfigWithNode(raw []byte) (configDocument, *yaml.Node, error) {
 		return nil, nil, invalidConfigMapping()
 	}
 	if err := d.Decode(&yaml.Node{}); err != io.EOF {
-		return nil, nil, diagnostic.New("diagnostic.config.yamlDocuments", "invalid Mihomo YAML: multiple documents are not supported")
+		return nil, nil, diag.New("diagnostic.config.yamlDocuments", "invalid Mihomo YAML: multiple documents are not supported")
 	}
 	return cfg, &doc, nil
 }
 
 func configSizeError() error {
-	return diagnostic.New("diagnostic.config.yamlSize", "Mihomo YAML must be nonempty and at most 8 MiB")
+	return diag.New("diagnostic.config.yamlSize", "Mihomo YAML must be nonempty and at most 8 MiB")
 }
 
 func invalidConfigMapping() error {
-	return diagnostic.New("diagnostic.config.yamlMapping", "invalid Mihomo YAML: expected one mapping with unique keys")
+	return diag.New("diagnostic.config.yamlMapping", "invalid Mihomo YAML: expected one mapping with unique keys")
 }
 
 // yaml.v3 chooses the map type from key tags before decoding the keys.
@@ -107,7 +107,7 @@ func encodeConfigYAML(value any) ([]byte, error) {
 		if out.overflow {
 			return nil, configSizeError()
 		}
-		return nil, diagnostic.New("diagnostic.config.encode", "cannot encode Mihomo YAML")
+		return nil, diag.New("diagnostic.config.encode", "cannot encode Mihomo YAML")
 	}
 	return out.Bytes(), nil
 }

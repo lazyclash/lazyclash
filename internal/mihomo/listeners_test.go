@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"github.com/nelvko/lazyclash/internal/testutil"
+
 	"slices"
 	"testing"
 )
@@ -21,9 +23,7 @@ func TestProxyPortRangeAndPlatformValidation(t *testing.T) {
 		t.Run(platform.os, func(t *testing.T) {
 			const controller = "127.0.0.1:19097"
 			opts := ListenerOptions{CoreOS: platform.os, RedirPort: 81, TProxyPort: 82}
-			if err := opts.Validate(controller, "fixture", 80); err != nil {
-				t.Fatal(err)
-			}
+			testutil.NoError(t, opts.Validate(controller, "fixture", 80))
 			endpoints := opts.Endpoints(controller, 80)
 			if slices.Contains(endpoints, ListenerEndpoint{"tcp", "127.0.0.1:81"}) != platform.redirect ||
 				slices.Contains(endpoints, ListenerEndpoint{"udp", "127.0.0.1:82"}) != platform.tproxy {

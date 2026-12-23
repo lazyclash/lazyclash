@@ -5,14 +5,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // Clicks and keyboard activation share the same exceptions during a write.
 func (m *Model) pageActionAvailable(id string) bool {
-	return !m.busy || id == "menu" || id == settingspage.GeoID || id == "key-hints.toggle" ||
-		id == "profiles.install" || id == profilepage.CancelImportID || settingspage.IsTabID(id)
+	return !m.busy || id == "menu" || id == settings.GeoID || id == "key-hints.toggle" ||
+		id == "profiles.install" || id == profiles.CancelImportID || settings.IsTabID(id)
 }
 
 func (m *Model) activate(id string) tea.Cmd {
@@ -28,7 +28,7 @@ func (m *Model) livePage() bool {
 }
 
 func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
-	if id == settingspage.GeoID && m.busy {
+	if id == settings.GeoID && m.busy {
 		return m.manageGeo()
 	}
 	if handled, cmd := m.activateSwitch(id, key); handled {
@@ -47,7 +47,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if strings.HasPrefix(id, "overview.card.") {
-		m.enterOverviewCard()
+		m.overviewCardKey("enter")
 		return nil
 	}
 	if m.notificationAction(id) {
@@ -115,7 +115,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case id == "install":
 		return m.openWizard(false)
 	case id == "network":
-		m.openNetwork()
+		m.openDownloads()
 	case id == "import" || id == "add":
 		return m.openForm()
 	case id == "start" || id == "stop" || id == "restart":

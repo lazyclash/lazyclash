@@ -128,6 +128,13 @@ fi
 # Check the exact copy that will be published, before replacing any working client.
 "$stage" --help </dev/null >/dev/null
 mv -fT -- "$stage" "$dest_dir/lazyclash"
+if [ "${LAZYCLASH_INSTALL_MIRROR+x}" = x ]; then
+    # Only the installed client knows the instance and its existing preferences.
+    if ! "$dest_dir/lazyclash" __install-mirror </dev/null; then
+        message 'Could not remember the download source. Choose it when installing Mihomo.' \
+            '未能记录下载来源，请在安装 Mihomo 时选择下载方式。' >&2
+    fi
+fi
 message "Installed $dest_dir/lazyclash" "已安装到 $dest_dir/lazyclash"
 if [ "$uid" = 0 ]; then
     message 'System-wide install. Run /usr/local/bin/lazyclash as the user who will manage the instance.' '已为所有用户安装。请使用管理该实例的账号运行 /usr/local/bin/lazyclash。'

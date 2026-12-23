@@ -3,7 +3,7 @@ package mihomo
 import (
 	"os"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // SafeExecutable rejects privilege-bearing binaries before version checks or
@@ -13,13 +13,13 @@ import (
 func SafeExecutable(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return diagnostic.New("diagnostic.executable.inspect", "cannot inspect Mihomo executable")
+		return diag.New("diagnostic.executable.inspect", "cannot inspect Mihomo executable")
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
-		return diagnostic.New("diagnostic.executable.regular", "Mihomo must be a regular executable file")
+		return diag.New("diagnostic.executable.regular", "Mihomo must be a regular executable file")
 	}
 	if info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
-		return diagnostic.New("diagnostic.executable.setuid", "refusing a setuid or setgid Mihomo executable; install an unprivileged binary")
+		return diag.New("diagnostic.executable.setuid", "refusing a setuid or setgid Mihomo executable; install an unprivileged binary")
 	}
 	return checkFileCapabilities(path)
 }

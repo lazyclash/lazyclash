@@ -1,4 +1,4 @@
-// Package sleepcat draws the first-run and About landscapes in terminal cells.
+// Package sleepcat draws the About page in terminal cells.
 // Frames are pure functions of the caller's presentation state.
 package sleepcat
 
@@ -9,19 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
-)
-
-type Phase uint8
-
-const (
-	Idle Phase = iota
-	Download
-	Verify
-	Geo
-	Interrupted
-	Installed
-	Awake
-	About
 )
 
 // Reverse starts a sky transition, or mirrors the current step so changing
@@ -48,17 +35,11 @@ func AdvanceGestures(pet, transition int) (int, int) {
 type Options struct {
 	Width, Height int  // Terminal cells.
 	Light         bool // Daytime, or the destination during a transition.
-	Roomy         bool // Reserve sky around the full-screen installation artwork.
 	Indexed       bool // Increase colour separation before ANSI256 conversion.
-	Phase         Phase
-	Frame         int    // Local animation clock, independent of the backdrop.
-	Pet           int    // 1..8 briefly turns the eyelids up.
-	Transition    int    // 1..9 approaches Light, zero is the final scene.
-	Fade          int    // First-start exit progress, from 0 to FadeSteps.
-	ExitTo        string // On first start the foreground follows the scenery into the dashboard.
+	Frame         int  // Local animation clock, independent of the backdrop.
+	Pet           int  // 1..8 briefly turns the eyelids up.
+	Transition    int  // 1..9 approaches Light, zero is the final scene.
 }
-
-func (o Options) graph() bool { return o.Phase == Download || o.Phase == Interrupted }
 
 func (o Options) valid() bool { return o.Width >= 40 && o.Height >= 5 }
 
@@ -72,31 +53,14 @@ type geometry struct {
 	stack              bool
 }
 
-// A full 40×20 cat and 57-pixel wordmark share a single integer scale.
-const roomyRows = 18
-
-func roomyZoom(width, height int) int {
-	return max(1, min(width/100, height/roomyRows))
-}
-
-// SpareRows returns the rows a roomy landscape can give to the lake
-// without shrinking the cat or wordmark.
-func SpareRows(width, height int) int {
-	return max(0, height-roomyRows*roomyZoom(width, height))
-}
-
 func (o Options) geometry() geometry {
 	w, h := o.Width, o.Height*2
 	// At 128 × 62 the compact lettering and a 32 × 16 cat fit at 2x.
 	// Each additional scale step needs a full 84 × 36 composition.
 	z := 1 + max(0, min((w-44)/84, (h-26)/36))
-	if o.Roomy {
-		z = roomyZoom(w, o.Height)
-	}
-	// The short first-start banner needs the wider side-by-side portrait.
-	stack := h >= 26 && (w >= 64 || o.Phase == About && w >= 56) || h >= 48 && w >= 46
-	g := geometry{zoom: z, stack: !o.graph() && stack}
-	if g.stack || o.graph() && w >= 64 && h > 36 {
+	stack := h >= 26 && w >= 56 || h >= 48 && w >= 46
+	g := geometry{zoom: z, stack: stack}
+	if g.stack {
 		overhead := 16
 		if z > 1 {
 			overhead-- // The two-pixel outline provides separation from the title.
@@ -105,9 +69,6 @@ func (o Options) geometry() geometry {
 		}
 		g.size = min(2*len(fur), (h/z-overhead)*2) * z
 		g.x = (w - g.size) / 2
-		if o.graph() {
-			g.x = w - g.size - min(g.x/2, w/16)
-		}
 	} else {
 		g.size = min(36, max(14, (h-4)*2))
 		switch {
@@ -126,15 +87,13 @@ func (o Options) geometry() geometry {
 			g.x -= 3
 		}
 		// In a short, wide terminal center the side-by-side pair as one
-		// unit, except during a transfer, which uses this space for data.
-		if !o.graph() {
-			g.originX = max(0, (w-100)/2)
-			g.x -= g.originX
-		}
+		// unit.
+		g.originX = max(0, (w-100)/2)
+		g.x -= g.originX
 	}
 	g.y = h - 2*z - g.size/2
 	switch {
-	case o.Phase == About && g.stack && w < 64:
+	case g.stack && w < 64:
 		g.sunX, g.sunY, g.radius = w-5, 5, 2
 	case h >= 28 && w >= 64 || g.stack:
 		g.sunX = w - min(w*15/100, max(6*z, (w-56*z)/4))
@@ -146,14 +105,8 @@ func (o Options) geometry() geometry {
 	default:
 		g.sunX, g.sunY, g.radius = w-4, 1, 1
 	}
-	if o.graph() {
-		g.sunX = max(g.sunX, g.x+g.radius)
-	}
 	if g.stack {
 		g.originY = max(0, h-36*z) * 2 / 3
-		if w < 64 && o.Phase != About {
-			g.originY = max(g.originY, g.sunY+g.radius+1)
-		}
 	}
 	return g
 }
@@ -172,30 +125,8 @@ func Regions(o Options) (cat, sky layout.Region) {
 	return
 }
 
-// Chart reserves unobstructed cells at the left of the sleeping cat. The
-// corresponding backgrounds are indexed from zero relative to the rectangle.
-func Chart(o Options) (rect layout.Region, backgrounds []string) {
-	if !o.valid() || !o.graph() {
-		return
-	}
-	g := o.geometry()
-	rect = layout.Region{X: 2, Y: 1, W: g.x - 4, H: o.Height - 2}
-	if o.Height > 18 {
-		rect.X = max(2, g.x/18)
-		rect.W = g.x - 2*rect.X
-		rect.Y = o.Height / 8
-		rect.H = o.Height - rect.Y - o.Height/4
-	}
-	colors := o.palette()
-	backgrounds = make([]string, rect.H)
-	for y := range backgrounds {
-		backgrounds[y] = o.skyColor(colors, 2*(rect.Y+y))
-	}
-	return
-}
-
 // Render returns independent, full-width rows. The caller applies
-// theme.Adapt to the composed screen, including any overlaid chart.
+// theme.Adapt to the composed screen.
 func Render(o Options) []string {
 	if o.Width <= 0 || o.Height <= 0 {
 		return nil
@@ -214,9 +145,6 @@ func Render(o Options) []string {
 	o.sky(p, g, colors)
 	o.wordmark(p, g, colors)
 	o.cat(p, g, colors)
-	if o.ExitTo != "" && o.Fade > FadeSteps/2 {
-		p.fade(o.ExitTo, 2*o.Fade-FadeSteps)
-	}
 	rows := p.lines()
 	o.labels(rows, p, g, colors)
 	return rows
@@ -227,31 +155,19 @@ func (o Options) labels(rows []string, p pixels, g geometry, colors scenery) {
 	if colors.day {
 		ink, color = "#081a3a", "#015dec"
 	}
-	if !o.graph() && o.Height < 7 && g.x < 43 {
+	if o.Height < 7 && g.x < 43 {
 		x, y := (g.x-9)/2, (o.Height-1)/2
 		bg := p[2*y][x]
-		if o.ExitTo != "" {
-			ink = mix(ink, o.ExitTo, 2*o.Fade-FadeSteps)
-			color = mix(color, o.ExitTo, 2*o.Fade-FadeSteps)
-		}
 		logo := theme.Render("la", ink, bg, false) + theme.Render("Z", color, bg, false) + theme.Render("yclash", ink, bg, false)
 		layout.PutRows(rows, x, y, logo, o.Width)
 	}
 	var symbol string
 	switch {
-	case o.Phase == Interrupted:
-		symbol = "?"
-		color = "#ffbf7a"
-		if colors.day {
-			color = "#8f4000"
-		}
 	case o.Pet > 0 && g.stack:
 		return // The pixel heart fits above the paws.
 	case o.Pet > 0:
 		symbol, color = "♥", heartColor
-	case o.Phase == Download:
-		symbol = "Z"
-	case o.Phase != Awake && !g.stack && (o.Height < 10 || g.x < 43):
+	case !g.stack && (o.Height < 10 || g.x < 43):
 		symbol = "z"
 	}
 	if symbol != "" {

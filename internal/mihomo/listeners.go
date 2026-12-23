@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 // ListenerOptions contains only non-secret, instance-owned settings. AllowedOrigins
@@ -107,7 +107,7 @@ func (o ListenerOptions) applyTLS(cfg map[string]any) {
 func ResolveController(ctx context.Context, address string) (string, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || host == "" || !validPort(port) {
-		return "", diagnostic.New("diagnostic.settings.controllerAddress", "controller requires a local address and a port between 1024 and 65535")
+		return "", diag.New("diagnostic.settings.controllerAddress", "controller requires a local address and a port between 1024 and 65535")
 	}
 	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
 		host = "127.0.0.1"
@@ -123,7 +123,7 @@ func ResolveController(ctx context.Context, address string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	return "", diagnostic.New("diagnostic.settings.controllerLocal", "controller address must belong to this machine")
+	return "", diag.New("diagnostic.settings.controllerLocal", "controller address must belong to this machine")
 }
 
 func isLocalIP(ip net.IP) bool {
@@ -153,7 +153,7 @@ func ControllerTarget(address string) (string, error) {
 	host, port, err := net.SplitHostPort(address)
 	ip := net.ParseIP(host)
 	if err != nil || ip == nil || !validPort(port) {
-		return "", diagnostic.New("diagnostic.api.controllerURL", "invalid local controller URL")
+		return "", diag.New("diagnostic.api.controllerURL", "invalid local controller URL")
 	}
 	if ip.IsUnspecified() {
 		host = "::1"
@@ -161,7 +161,7 @@ func ControllerTarget(address string) (string, error) {
 			host = "127.0.0.1"
 		}
 	} else if !isLocalIP(ip) {
-		return "", diagnostic.New("diagnostic.settings.controllerLocal", "controller address must belong to this machine")
+		return "", diag.New("diagnostic.settings.controllerLocal", "controller address must belong to this machine")
 	}
 	return net.JoinHostPort(host, port), nil
 }
@@ -179,7 +179,7 @@ func NormalizeBindAddress(value string) (string, error) {
 	}
 	ip, err := netip.ParseAddr(value)
 	if err != nil || ip.Zone() != "" || bracketed && !ip.Is6() {
-		return "", diagnostic.New("diagnostic.settings.bindAddress", "enter *, an IPv4 address, or an IPv6 address")
+		return "", diag.New("diagnostic.settings.bindAddress", "enter *, an IPv4 address, or an IPv6 address")
 	}
 	if ip.Is6() {
 		return "[" + ip.String() + "]", nil
@@ -260,7 +260,7 @@ func (o ListenerOptions) Validate(controller, secret string, mixedPort int) erro
 		return err
 	}
 	if secret == "" || strings.IndexFunc(secret, unicode.IsControl) >= 0 {
-		return diagnostic.New("diagnostic.config.controllerSecret", "controller secret must be nonempty and contain no control characters")
+		return diag.New("diagnostic.config.controllerSecret", "controller secret must be nonempty and contain no control characters")
 	}
 	for _, address := range []string{controller, o.HTTPSAddress} {
 		if address == "" {
@@ -268,33 +268,33 @@ func (o ListenerOptions) Validate(controller, secret string, mixedPort int) erro
 		}
 		host, port, err := net.SplitHostPort(address)
 		if err != nil || net.ParseIP(host) == nil || !validPort(port) {
-			return diagnostic.New("diagnostic.settings.controllerAddress", "controller requires a local address and a port between 1024 and 65535")
+			return diag.New("diagnostic.settings.controllerAddress", "controller requires a local address and a port between 1024 and 65535")
 		}
 	}
 	o = o.SupportedListeners()
 	for _, port := range []int{mixedPort, o.HTTPPort, o.SOCKSPort, o.RedirPort, o.TProxyPort} {
 		if port < 0 || port > 65535 {
-			return diagnostic.New("diagnostic.settings.proxyPortRange", "proxy ports must be between 0 and 65535")
+			return diag.New("diagnostic.settings.proxyPortRange", "proxy ports must be between 0 and 65535")
 		}
 	}
 	endpoints := o.Endpoints(controller, mixedPort)
 	for i, ep := range endpoints {
 		for _, other := range endpoints[:i] {
 			if ep.Conflicts(other) {
-				return diagnostic.New("diagnostic.config.portConflict", "two managed listeners use the same address and port")
+				return diag.New("diagnostic.config.portConflict", "two managed listeners use the same address and port")
 			}
 		}
 	}
 	for _, path := range []string{o.CertificatePath, o.PrivateKeyPath} {
 		if strings.IndexFunc(path, unicode.IsControl) >= 0 || strings.Contains(strings.ToUpper(path), "-----BEGIN") {
-			return diagnostic.New("diagnostic.settings.listenerPath", "enter a file path without control characters or inline credentials")
+			return diag.New("diagnostic.settings.listenerPath", "enter a file path without control characters or inline credentials")
 		}
 	}
 	if o.HTTPSAddress != "" && (o.CertificatePath == "" || o.PrivateKeyPath == "") {
-		return diagnostic.New("diagnostic.settings.controllerTLS", "HTTPS requires both a certificate path and a private key path")
+		return diag.New("diagnostic.settings.controllerTLS", "HTTPS requires both a certificate path and a private key path")
 	}
 	if path := o.DoHPath; path != "" && (!strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "?#\\") || strings.IndexFunc(path, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0) {
-		return diagnostic.New("diagnostic.settings.dohPath", "DoH requires an absolute URL path without spaces, query or fragment")
+		return diag.New("diagnostic.settings.dohPath", "DoH requires an absolute URL path without spaces, query or fragment")
 	}
 	for _, origin := range strings.Split(o.AllowedOrigins, "\n") {
 		origin = strings.TrimSpace(origin)
@@ -307,7 +307,7 @@ func (o ListenerOptions) Validate(controller, secret string, mixedPort int) erro
 		}
 		u, err := url.Parse(sample)
 		if err != nil || strings.Count(origin, "*") > 1 || u.Scheme == "" || u.Hostname() == "" || u.User != nil || u.Path != "" || strings.ContainsAny(sample, "?#\\") {
-			return diagnostic.New("diagnostic.settings.corsOrigin", "CORS requires one valid origin per line")
+			return diag.New("diagnostic.settings.corsOrigin", "CORS requires one valid origin per line")
 		}
 	}
 	return nil

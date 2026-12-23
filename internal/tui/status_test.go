@@ -13,8 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
-
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesObservedStopUpdatesSharedStateAndPageStatus(t *testing.T) {
@@ -25,9 +24,9 @@ func TestRulesObservedStopUpdatesSharedStateAndPageStatus(t *testing.T) {
 	b.snapshot.Service = service.Status{State: "inactive"}
 	m.width, m.height, m.page = 120, 32, "rules"
 	m.rules.Active, m.rules.Pending, m.rules.Generation = true, true, 4
-	m.rules.Source = rulepage.SourceOf(m.snapshot)
+	m.rules.Source = rules.SourceOf(m.snapshot)
 	var cmd tea.Cmd
-	m, cmd = update(m, rulepage.ReadResult{Generation: 4, Snapshot: app.RuleSnapshot{State: "stopped"}})
+	m, cmd = update(m, rules.ReadResult{Generation: 4, Snapshot: app.RuleSnapshot{State: "stopped"}})
 	if cmd == nil {
 		t.Fatal("stopped rules observation did not request shared core status")
 	}
@@ -72,9 +71,9 @@ func TestBufferedLogEventsCannotInventOrReplaceSystemdState(t *testing.T) {
 	if !m.snapshot.Service.Active || m.snapshot.Service.State != "active" || m.snapshot.Service.PID != 4243 {
 		t.Fatal("confirmed central state kept the old Stopped process")
 	}
-	before := m.logs.RetainedCount()
+	before := m.logs.Reading().Retained
 	m.acceptRuntimeEvent(logSessionEvent("Old process buffered event"))
-	if m.logs.RetainedCount() != before || m.snapshot.Service.PID != 4243 {
+	if m.logs.Reading().Retained != before || m.snapshot.Service.PID != 4243 {
 		t.Fatal("old-instance log event entered the new process or changed systemd state")
 	}
 }
@@ -86,7 +85,7 @@ func TestQuietSharedStatusUpdatesTheHeaderWithoutWaitingForLogEvents(t *testing.
 	generation := m.runtime.generation
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 4242}}})
 	m.layout()
-	if !m.snapshot.Service.Active || !m.runtime.active || m.runtime.generation != generation || m.logs.RetainedCount() != 0 {
+	if !m.snapshot.Service.Active || !m.runtime.active || m.runtime.generation != generation || m.logs.Reading().Retained != 0 {
 		t.Fatal("quiet central status needed log data, replaced the session, or invented a record")
 	}
 }

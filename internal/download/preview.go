@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/diag"
 )
 
 var displayVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -43,7 +43,7 @@ func (c Config) Preview(original string) (string, error) {
 	var version, asset string
 	u, err := webURL(original)
 	if err != nil {
-		return "", diagnostic.New("diagnostic.network.previewURL", "cannot preview an invalid download URL")
+		return "", diag.New("diagnostic.network.previewURL", "cannot preview an invalid download URL")
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if u.Hostname() == "github.com" && len(parts) == 6 && parts[0] == "MetaCubeX" && parts[1] == "mihomo" && parts[2] == "releases" && parts[3] == "download" {
@@ -55,7 +55,7 @@ func (c Config) Preview(original string) (string, error) {
 func previewURL(raw, version, asset string) (string, error) {
 	u, err := webURL(raw)
 	if err != nil {
-		return "", diagnostic.New("diagnostic.network.previewURL", "cannot preview an invalid download URL")
+		return "", diag.New("diagnostic.network.previewURL", "cannot preview an invalid download URL")
 	}
 	parts := strings.Split(u.EscapedPath(), "/")
 	for i, part := range parts {

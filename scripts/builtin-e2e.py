@@ -162,7 +162,7 @@ class Instance:
         if not self.data.exists():
             return
         self.cli("core", "stop")
-        self.cli("core", "uninstall")
+        self.cli("core", "uninstall", "--yes")
         assert not self.data.exists()
         shutil.rmtree(self.home)
 

@@ -25,12 +25,12 @@ func TestConnectionsCompactDashboard(t *testing.T) {
 				row.Chains = []string{"HK 01", "PROXY"}
 				snapshot.Connections.Connections = append(snapshot.Connections.Connections, row)
 			}
-			m.connections.capture.Observe(*snapshot, snapshot.ObservedAt, "fixture")
+			m.connections.Capture.Observe(*snapshot, snapshot.ObservedAt, "fixture")
 			snapshot.ObservedAt = snapshot.ObservedAt.Add(time.Second)
 			for i := range snapshot.Connections.Connections {
 				snapshot.Connections.Connections[i].Download += 4096
 			}
-			m.connections.capture.Observe(*snapshot, snapshot.ObservedAt, "fixture")
+			m.connections.Capture.Observe(*snapshot, snapshot.ObservedAt, "fixture")
 			m.reconcileConnections()
 			m.layout()
 
@@ -51,15 +51,12 @@ func TestConnectionsCompactDashboard(t *testing.T) {
 				}
 			}
 			m, _ = click(m, search)
-			if !m.connections.editing || findTarget(t, m, "conn.search").H != 3 || !hasAction(m.targets, "conn.regex") {
+			if !m.connections.Editing || findTarget(t, m, "conn.search").H != 3 || !hasAction(m.targets, "conn.regex") {
 				t.Fatal("click did not open the complete search editor")
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if m.focus != "conn.case" {
-				t.Fatalf("empty editor did not lead to matching controls: %q", m.focus)
-			}
-			m, _ = update(m, key("/"))
-			m, _ = update(m, special(tea.KeyEscape))
+			assertFocus(t, m, "conn.case")
+			m, _ = update(m, key("/"), special(tea.KeyEscape))
 			if findTarget(t, m, "conn.search") != search || !hasAction(m.targets, "connection.row-4") {
 				t.Fatal("leaving an empty editor did not reclaim space for five rows")
 			}

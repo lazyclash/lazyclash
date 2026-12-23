@@ -3,8 +3,8 @@ package proxies
 import (
 	"charm.land/bubbles/v2/textinput"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const LocatePrefix = "proxies.locate."
@@ -51,7 +51,7 @@ type DirectReturn struct {
 }
 
 func New() Model {
-	search := components.NewSearchInput("", 512, theme.InputBackground)
+	search := widget.NewSearchInput("", 512, theme.InputBackground)
 	return Model{Search: search, Expanded: make(map[string]bool), Sorts: make(map[string]string), Order: make(map[string][]string)}
 }
 

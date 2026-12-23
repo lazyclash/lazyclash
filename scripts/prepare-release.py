@@ -24,13 +24,14 @@ if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", version):
 
 ref = version if re.fullmatch(r"v\d+\.\d+\.\d+(?:-.*)?", version) else "HEAD"
 readme = Path("README.md").read_text(encoding="utf-8")
-raw = f"https://raw.githubusercontent.com/nelvko/lazyclash/{ref}"
+raw = f"https://raw.githubusercontent.com/lazyclash/lazyclash/{ref}"
 for folder in ("docs/images/", ".github/assets/"):
     for prefix in ("](", 'src="'):
         readme = readme.replace(prefix + folder, f"{prefix}{raw}/{folder}")
-repo = f"https://github.com/nelvko/lazyclash/blob/{ref}"
+repo = f"https://github.com/lazyclash/lazyclash/blob/{ref}"
 readme = readme.replace("](docs/", f"]({repo}/docs/")
-readme = readme.replace('href="README.zh-CN.md"', f'href="{repo}/README.zh-CN.md"')
+for page in ("README.en.md", "CHANGELOG.md"):
+    readme = readme.replace(f'href="{page}"', f'href="{repo}/{page}"')
 
 (output / "README.md").write_text(readme, encoding="utf-8")
 (output / "version.txt").write_text(version + "\n", encoding="ascii")

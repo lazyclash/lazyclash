@@ -6,8 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type Request uint8
@@ -29,11 +29,11 @@ type Result struct {
 type Filters struct {
 	Query string
 	Level int
-	components.MatchOptions
+	widget.MatchOptions
 }
 
-func (s *Model) matchOptions() components.MatchOptions {
-	return components.MatchOptions{CaseSensitive: s.caseSensitive, WholeWord: s.wholeWord, Regex: s.regex}
+func (s *Model) matchOptions() widget.MatchOptions {
+	return widget.MatchOptions{CaseSensitive: s.caseSensitive, WholeWord: s.wholeWord, Regex: s.regex}
 }
 
 func (s *Model) Filters() Filters {
@@ -144,7 +144,7 @@ func (s *Model) UpdateInput(msg tea.Msg, focus string) Result {
 }
 
 func (s *Model) SearchKey(k tea.KeyPressMsg, focus string) Result {
-	if step, done := components.InputExit(k); done {
+	if step, done := widget.InputExit(k); done {
 		s.Blur()
 		if step != 0 {
 			return Result{Focus: "logs.search", MoveFocus: step}

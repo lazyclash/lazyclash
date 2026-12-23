@@ -12,13 +12,13 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/netprobe"
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 	calls := make(map[string]int)
-	test := func(_ context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {
+	test := func(_ context.Context, site prefs.Website) (netprobe.WebsiteResult, error) {
 		calls[site.Name]++
 		if site.Name == "Cloudflare" {
 			return netprobe.WebsiteResult{}, context.DeadlineExceeded
@@ -26,7 +26,7 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 		return netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
 	}
 	var m Model
-	sites := preferences.DefaultWebsites()
+	sites := prefs.DefaultWebsites()
 	m.SetSites(sites)
 	testTarget := func(id string) tea.Cmd {
 		cmd, _ := m.TestWebsites(t.Context(), test, id)
@@ -82,30 +82,30 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 }
 
 func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
-	test := func(ctx context.Context, _ preferences.Website) (netprobe.WebsiteResult, error) {
+	test := func(ctx context.Context, _ prefs.Website) (netprobe.WebsiteResult, error) {
 		return netprobe.WebsiteResult{StatusCode: 200}, ctx.Err()
 	}
 	var m Model
 	s := app.Snapshot{Installed: true, MixedPort: 17890, Service: service.Status{State: "active", Active: true, PID: 42},
 		Mode: app.ModeStatus{Actual: "rule"}}
-	m.SetSites(preferences.DefaultWebsites())
+	m.SetSites(prefs.DefaultWebsites())
 	testTarget := func(id string) tea.Cmd {
 		cmd, _ := m.TestWebsites(t.Context(), test, id)
 		return cmd
 	}
 	accept := func(result WebsiteTestResult) tea.Cmd { return m.AcceptWebsiteTest(t.Context(), test, result) }
 	m.ObserveRoute(s)
-	old := testTarget(WebsiteActionID(preferences.DefaultWebsites()[1]))
+	old := testTarget(WebsiteActionID(prefs.DefaultWebsites()[1]))
 	s.Mode.Actual = "global"
 	m.ObserveRoute(s)
 	canceled := old().(WebsiteTestResult)
 	if !errors.Is(canceled.err, context.Canceled) || len(m.websiteTests.rows) != 0 {
 		t.Fatal("a route change should cancel and invalidate the previous route's tests")
 	}
-	current := testTarget(WebsiteActionID(preferences.DefaultWebsites()[1]))
+	current := testTarget(WebsiteActionID(prefs.DefaultWebsites()[1]))
 	canceled.err = nil // A completion can race with cancellation.
 	accept(canceled)
-	if !m.websiteTests.rows[preferences.DefaultWebsites()[1].URL].pending() {
+	if !m.websiteTests.rows[prefs.DefaultWebsites()[1].URL].pending() {
 		t.Fatal("late completion replaced the newer test")
 	}
 	accept(current().(WebsiteTestResult))
@@ -114,7 +114,7 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	if len(m.websiteTests.rows) != 0 {
 		t.Fatal("a restarted process inherited website results")
 	}
-	pending := testTarget(WebsiteActionID(preferences.DefaultWebsites()[1]))
+	pending := testTarget(WebsiteActionID(prefs.DefaultWebsites()[1]))
 	s.Service.State, s.Service.Active = "inactive", false
 	m.ObserveRoute(s)
 	if !errors.Is(pending().(WebsiteTestResult).err, context.Canceled) || m.WebsiteTestsPending() || (View{Snapshot: s}).WebsiteTestsAvailable() {
@@ -122,7 +122,7 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	}
 	s.Service.State, s.Service.Active = "active", true
 	m.ObserveRoute(s)
-	pending = testTarget(WebsiteActionID(preferences.DefaultWebsites()[1]))
+	pending = testTarget(WebsiteActionID(prefs.DefaultWebsites()[1]))
 	m.Stop()
 	if !errors.Is(pending().(WebsiteTestResult).err, context.Canceled) || len(m.websiteTests.rows) != 0 {
 		t.Fatal("quit should cancel remaining website requests")
@@ -130,13 +130,13 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 }
 
 func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
-	sites := preferences.DefaultWebsites()
+	sites := prefs.DefaultWebsites()
 	for i := 4; i <= 8; i++ {
-		sites = append(sites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://s%d.example/", i)})
+		sites = append(sites, prefs.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://s%d.example/", i)})
 	}
 	sites[4].Name = "all"
 	calls := make(map[string]int)
-	test := func(_ context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {
+	test := func(_ context.Context, site prefs.Website) (netprobe.WebsiteResult, error) {
 		calls[site.URL]++
 		return netprobe.WebsiteResult{StatusCode: 204}, nil
 	}
@@ -197,20 +197,20 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 		t.Fatal("site named all launched a batch")
 	}
 	accept(single().(WebsiteTestResult))
-	m.SetSites([]preferences.Website{})
+	m.SetSites([]prefs.Website{})
 	if testTarget("website.all") != nil {
 		t.Fatal("empty list must only offer management")
 	}
 }
 
 func TestWebsiteResultsFollowURLAcrossEditsAndReordering(t *testing.T) {
-	sites := preferences.DefaultWebsites()
+	sites := prefs.DefaultWebsites()
 	m := Model{websites: sites}
 	result := netprobe.WebsiteResult{StatusCode: 200, Duration: 42 * time.Millisecond}
 	row := websiteTestRow{result: result}
 	row.history.Add(42)
 	m.websiteTests.rows = map[string]websiteTestRow{sites[0].URL: row}
-	moved := []preferences.Website{sites[1], {Name: "New name", URL: sites[0].URL}, sites[2]}
+	moved := []prefs.Website{sites[1], {Name: "New name", URL: sites[0].URL}, sites[2]}
 	m.SetSites(moved)
 	if got := m.websiteTests.rows[moved[1].URL]; got.result != result || got.history != row.history {
 		t.Fatal("renaming or moving a site lost the result for its URL")
@@ -226,10 +226,10 @@ func TestWebsiteResultsFollowURLAcrossEditsAndReordering(t *testing.T) {
 func TestWebsiteHistoryOnlyCountsCompletedProbes(t *testing.T) {
 	var m Model
 	defer m.Stop()
-	site := preferences.DefaultWebsites()[0]
-	m.SetSites([]preferences.Website{site})
+	site := prefs.DefaultWebsites()[0]
+	m.SetSites([]prefs.Website{site})
 	for i := 1; i <= 11; i++ {
-		test := func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
+		test := func(context.Context, prefs.Website) (netprobe.WebsiteResult, error) {
 			if i == 11 {
 				return netprobe.WebsiteResult{}, context.Canceled
 			}

@@ -12,8 +12,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
 func startListRuntime(m *Model) {
@@ -42,7 +42,7 @@ func TestRuntimeListsRejectQueuedRulesThroughTwoReloads(t *testing.T) {
 	b.rules = func(ctx context.Context) (app.RuleSnapshot, error) {
 		return app.RuleSnapshot{Source: b.snapshot.Source, State: "ready", Rules: sampleRules()}, ctx.Err()
 	}
-	a := m.syncRules()().(rulepage.ReadResult)
+	a := m.syncRules()().(rules.ReadResult)
 	first := m.snapshot
 	pinListSource(&first, "B")
 	at := time.Now().Add(-3 * time.Second)
@@ -70,7 +70,7 @@ func TestRuntimeListsRejectQueuedRulesThroughTwoReloads(t *testing.T) {
 		t.Fatal("latest full snapshot did not restart the visible list")
 	}
 	result, _ := b.Rules(t.Context())
-	m, _ = update(m, rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: result})
+	m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: result})
 	m, _ = update(m, a)
 	if !m.rules.Received || len(m.rules.Snapshot.Rules) == 0 || m.rules.Snapshot.Source != latest.Source {
 		t.Fatal("C did not remain visible after replaying a queued A result")
@@ -102,9 +102,7 @@ func TestRuntimeListsBlockSelectionUntilSuccessfulRetry(t *testing.T) {
 	}
 	next.ServiceObservedAt = time.Now()
 	b.snapshot = next
-	if m.focus != "snapshot.retry" {
-		t.Fatalf("failed directory left keyboard focus on %q", m.focus)
-	}
+	assertFocus(t, m, "snapshot.retry")
 	m, cmd := update(m, special(tea.KeyEnter))
 	if !m.busy || m.job != "refresh" || cmd == nil {
 		t.Fatal("retry did not start a read-only refresh")
@@ -343,7 +341,7 @@ func TestRuntimeListsDoNotRefetchOnRepeatedIdleHeartbeats(t *testing.T) {
 	if request != m.rules.Generation {
 		t.Fatal("an identical idle heartbeat canceled an in-flight rules read")
 	}
-	m, _ = update(m, rulepage.ReadResult{Generation: request, Snapshot: app.RuleSnapshot{State: "stopped"}})
+	m, _ = update(m, rules.ReadResult{Generation: request, Snapshot: app.RuleSnapshot{State: "stopped"}})
 	m, _ = update(m, idle())
 	if !m.rules.Received || m.rules.Pending || request != m.rules.Generation {
 		t.Fatal("an identical idle heartbeat refetched a settled list")

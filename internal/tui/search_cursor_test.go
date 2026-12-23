@@ -11,8 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestOnlyPaintedSearchUsesTheAvailableCells(t *testing.T) {
@@ -20,7 +20,7 @@ func TestOnlyPaintedSearchUsesTheAvailableCells(t *testing.T) {
 	m.focusProxySearch()
 	m.proxies.Search.SetValue(strings.Repeat("汉a", 40))
 	m.proxies.Search.SetCursor(24)
-	m.connections.search.SetWidth(9)
+	m.connections.Search.SetWidth(9)
 	m.rules.Search.SetWidth(11)
 	for _, width := range []int{40, 80, 115, 160} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
@@ -28,7 +28,7 @@ func TestOnlyPaintedSearchUsesTheAvailableCells(t *testing.T) {
 		if m.proxies.Search.Width() != hit.InputWidth || m.proxies.Search.Position() != 24 {
 			t.Fatalf("width %d: input %d / visible %d, position %d", width, m.proxies.Search.Width(), hit.InputWidth, m.proxies.Search.Position())
 		}
-		if m.connections.search.Width() != 9 || m.rules.Search.Width() != 11 {
+		if m.connections.Search.Width() != 9 || m.rules.Search.Width() != 11 {
 			t.Fatal("painting a proxy search resized another page's editor")
 		}
 	}
@@ -101,8 +101,8 @@ func TestSearchCursorTracksChineseAndScrolledMiddleEditing(t *testing.T) {
 	for _, page := range []string{"connections", "rules", "logs", "providers"} {
 		t.Run(page, func(t *testing.T) {
 			m, id := cursorSearchModel(t, page)
-			m, _ = click(m, findTarget(t, m, id))
-			m, _ = update(m, tea.PasteMsg{Content: "中文"})
+			m, _ = clickTarget(t, m, id)
+			m, _ = update(m, paste("中文"))
 			field := findTarget(t, m, id)
 			cursor := m.View().Cursor
 			if cursor == nil || cursor.X != field.X+2+4 || cursor.Y != field.Y+1 {
@@ -136,7 +136,7 @@ func TestSearchCursorTracksChineseAndScrolledMiddleEditing(t *testing.T) {
 
 func TestSearchCursorHidesBehindOverlaysAndClippedFields(t *testing.T) {
 	m, id := cursorSearchModel(t, "rules")
-	m, _ = click(m, findTarget(t, m, id))
+	m, _ = clickTarget(t, m, id)
 	if m.View().Cursor == nil {
 		t.Fatal("fixture has no focused cursor")
 	}
@@ -145,13 +145,13 @@ func TestSearchCursorHidesBehindOverlaysAndClippedFields(t *testing.T) {
 		set  func(*Model)
 	}{
 		{"busy", func(m *Model) { m.busy = true }},
-		{"menu", func(m *Model) { m.menu.Show([]components.MenuItem{{ID: "fixture", Label: "Fixture"}}, 0, 0) }},
+		{"menu", func(m *Model) { m.menu.Show([]widget.MenuItem{{ID: "fixture", Label: "Fixture"}}, 0, 0) }},
 		{"sidebar", func(m *Model) { m.sidebarOpen = true }},
-		{"ports", func(m *Model) { m.ports.open = true }},
-		{"wizard", func(m *Model) { m.wizard.open = true }},
-		{"network wizard", func(m *Model) { m.wizard.networkOpen = true }},
+		{"ports", func(m *Model) { m.network.Open = true }},
+		{"wizard", func(m *Model) { m.wizard.Open = true }},
+		{"network wizard", func(m *Model) { m.downloads.Open = true }},
 		{"form", func(m *Model) { m.form = "source" }},
-		{"notifications", func(m *Model) { m.notification.panel.open = true }},
+		{"notifications", func(m *Model) { m.notification.Panel.Open = true }},
 		{"unfocused", func(m *Model) { m.focus = "content" }},
 		{"covered field", func(m *Model) { m.targets = nil }},
 		{"partial field", func(m *Model) {
@@ -183,7 +183,7 @@ func TestSearchCursorRespectsColorCapability(t *testing.T) {
 			t.Run(fmt.Sprint(profile, "/", noColor), func(t *testing.T) {
 				m, id := cursorSearchModel(t, "logs")
 				m.colorProfile, m.noColor = profile, noColor
-				m, _ = click(m, findTarget(t, m, id))
+				m, _ = clickTarget(t, m, id)
 				view := m.View()
 				if view.Cursor == nil || view.Cursor.Shape != tea.CursorBar {
 					t.Fatal("color capability removed the real search cursor")
@@ -215,7 +215,7 @@ func TestProxySearchCursorAndClearAcrossResize(t *testing.T) {
 				clear := findTarget(t, m, "proxies.clear")
 				cursor := m.View().Cursor
 				textRow := field.Y + field.H/2
-				if field.W > components.MaxInputWidth || field.InputWidth != components.SearchInputWidth(field.W) || clear.Y != textRow || cursor == nil || cursor.Y != textRow || cursor.X < field.X+2 || cursor.X > field.X+2+field.InputWidth {
+				if field.W > widget.MaxInputWidth || field.InputWidth != widget.SearchInputWidth(field.W) || clear.Y != textRow || cursor == nil || cursor.Y != textRow || cursor.X < field.X+2 || cursor.X > field.X+2+field.InputWidth {
 					t.Fatalf("input or cursor moved out of the text row at %v: field=%+v clear=%+v cursor=%+v", size, field, clear, cursor)
 				}
 				assertSearchCursorCell(t, m, "A")
@@ -223,14 +223,14 @@ func TestProxySearchCursorAndClearAcrossResize(t *testing.T) {
 				assertRegions(t, m.targets, size[0], size[1])
 			}
 			field := findTarget(t, m, "proxies.search")
-			m, _ = click(m, findTarget(t, m, "proxies.clear"))
+			m, _ = clickTarget(t, m, "proxies.clear")
 			if m.proxies.Search.Value() != "" || !m.proxies.Search.Focused() || !m.proxies.Editing || m.focus != "proxies.search" || hasAction(m.targets, "proxies.clear") || m.View().Cursor == nil {
 				t.Fatal("clear action lost the editable input or retained its query")
 			}
 			if got := findTarget(t, m, "proxies.search"); got != field {
 				t.Fatalf("clearing search changed its geometry: before=%+v after=%+v", field, got)
 			}
-			m.notification.panel.open = true
+			m.notification.Panel.Open = true
 			if cursor := m.View().Cursor; cursor != nil {
 				t.Fatalf("notification panel retained the search cursor: %+v", cursor)
 			}

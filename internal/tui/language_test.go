@@ -11,8 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func languageModel(t *testing.T, b *fakeBackend) Model {
@@ -26,9 +26,7 @@ func languageModel(t *testing.T, b *fakeBackend) Model {
 }
 
 func chooseChineseLanguage(m Model) (Model, tea.Cmd) {
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyDown), special(tea.KeyDown))
 	return update(m, special(tea.KeyEnter))
 }
 
@@ -66,7 +64,7 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 	if m.logs.Input().Placeholder == "Message or level" || !strings.Contains(m.profilesUI.URL.Placeholder, "订阅") {
 		t.Fatal("input placeholders did not follow locale")
 	}
-	m, _ = click(m, findTarget(t, m, "settings.language"))
+	m, _ = clickTarget(t, m, "settings.language")
 	if !m.menu.IsOpen() || m.menu.SelectedIndex() != 2 || !m.menu.Items()[2].Checked {
 		t.Fatal("reopening the language menu did not select the saved Chinese preference")
 	}
@@ -78,11 +76,11 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 }
 
 func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
-	b := &fakeBackend{prefs: preferences.Values{Language: i18n.English}}
+	b := &fakeBackend{prefs: prefs.Values{Language: i18n.English}}
 	m := languageModel(t, b)
 	id := m.id
 	m, _ = update(m, special(tea.KeyEnter))
-	want := []components.MenuItem{{ID: i18n.Auto, Label: "Auto"}, {ID: i18n.English, Label: "English", Checked: true}, {ID: i18n.Chinese, Label: "简体中文"}}
+	want := []widget.MenuItem{{ID: i18n.Auto, Label: "Auto"}, {ID: i18n.English, Label: "English", Checked: true}, {ID: i18n.Chinese, Label: "简体中文"}}
 	if !m.menu.IsOpen() || !slices.Equal(m.menu.Items(), want) {
 		t.Fatalf("unexpected options for English locale: %+v", m.menu.Items())
 	}
@@ -94,15 +92,14 @@ func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
 	if m.menu.IsOpen() || m.busy || m.id != id || m.focus != "settings.language" {
 		t.Fatal("cancelling the language dropdown started a save or lost focus")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyEnter))
 	if m.menu.IsOpen() || m.busy || m.id != id || m.locale.Language() != i18n.English {
 		t.Fatal("reselecting the saved language started a redundant save")
 	}
 }
 
 func TestLanguageMenuCanPersistDisplayedLanguageOverride(t *testing.T) {
-	b := &fakeBackend{prefs: preferences.Values{Language: i18n.Chinese}}
+	b := &fakeBackend{prefs: prefs.Values{Language: i18n.Chinese}}
 	m := languageModel(t, b) // ready starts the model with an explicit English override.
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyUp)) // Select English in place of the saved Chinese preference.
@@ -128,8 +125,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	m = newTestModel(t.Context(), b)
 	m.busy, m.page, m.focus = false, "settings", "settings.language"
 	m.layout()
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyUp))
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyUp))
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, languageSaveResult(t, cmd))
 	if m.locale.Language() != i18n.Chinese || b.prefs.Language != i18n.Auto {
@@ -161,7 +157,7 @@ func TestSavedLanguageLoadsAndExplicitLanguageOverridesIt(t *testing.T) {
 	for _, explicit := range []string{"", "en"} {
 		t.Run("explicit="+explicit, func(t *testing.T) {
 			t.Setenv("LC_ALL", "C")
-			b := &fakeBackend{prefs: preferences.Values{Language: i18n.Chinese}}
+			b := &fakeBackend{prefs: prefs.Values{Language: i18n.Chinese}}
 			m := newTestModel(t.Context(), b, explicit)
 			msg := m.snapshotCmd(m.id, m.opCtx, true)()
 			m, _ = update(m, msg)
