@@ -206,7 +206,7 @@ func (m *Model) contextHints() shortcuts.Hints {
 		return m.connectionHints()
 	}
 	if layer == layerPage && m.inlineInstallFocused() {
-		return m.sceneHints(m.inlineInstallHint())
+		return shortcuts.Legend(m.inlineInstallHint())
 	}
 	if text := m.contextOverride(layer); text != "" {
 		return shortcuts.Legend(text)
@@ -253,6 +253,8 @@ func (m *Model) contextOverride(layer inputLayer) string {
 		return m.tr("navigation.actionMenu")
 	case layerNetwork:
 		return m.networkEditor().Help(m.canConfigureTUN())
+	case layerMirrorGuide:
+		return m.tr("wizard.help")
 	case layerWizard:
 		switch {
 		case m.job == "save-network":

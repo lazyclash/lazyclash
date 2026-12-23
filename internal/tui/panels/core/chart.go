@@ -5,10 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -56,18 +53,17 @@ func (h Rates) observe(p download.Progress, now time.Time) Rates {
 
 // Map timestamps to horizontal distance. A resumed byte offset is only a
 // baseline. Draw neither an initial spike nor a line across missing samples.
-func (h Rates) plot(width, height int) (cells []byte, tip int) {
-	cells = make([]byte, width*height)
-	tip = -1
+func (h Rates) plot(width, height int) []byte {
+	cells := make([]byte, width*height)
 	if len(h) == 0 || width == 0 || height == 0 {
-		return
+		return cells
 	}
 	var peak float64
 	for _, p := range h {
 		peak = max(peak, p.rate)
 	}
 	if peak <= 0 {
-		return
+		return cells
 	}
 	end := h[len(h)-1].At
 	span := max(time.Second, end.Sub(h[0].At))
@@ -77,76 +73,47 @@ func (h Rates) plot(width, height int) (cells []byte, tip int) {
 	var prevX, prevY int
 	for i, p := range h {
 		if p.rate <= 0 {
-			tip = -1
 			continue
 		}
 		x := int(math.Round((1 - float64(end.Sub(p.At))/float64(span)) * float64(width*2-1)))
 		y := int(math.Round((1 - 0.92*p.rate/peak) * float64(height*4-1)))
-		if i > 0 && tip >= 0 {
+		if i > 0 && h[i-1].rate > 0 {
 			layout.RasterLine(prevX, prevY, x, y, plot)
 		} else {
 			plot(x, y)
 		}
-		prevX, prevY, tip = x, y, y/4
+		prevX, prevY = x, y
 	}
-	return
+	return cells
 }
 
-// The chart and label share the sky's row colours. Group adjacent glyphs
-// with the same ink to keep the amount of terminal output small.
-func (h Rates) Chart(locale i18n.Localizer, width int, sky []string, day, frozen bool) string {
-	if width < 3 || len(sky) < 2 {
+func chartInk(day bool) string {
+	if day {
+		return "#0a438d"
+	}
+	return "#c4cfff"
+}
+
+func (h Rates) chart(width, height int, day bool) string {
+	if width < 3 || height <= 0 {
 		return ""
 	}
-	ink, grid, marker := "#c4cfff", "#526c97", "#56e4ff"
-	if day {
-		ink, grid, marker = "#0a438d", "#78accb", "#005f9b"
-	}
-	label := locale.T("dashboard.setup.speed")
-	if len(h) > 1 && !frozen {
-		elapsed := h[len(h)-1].At.Sub(h[0].At)
-		full := label + "  ·  " + locale.T("dashboard.setup.speedWindow", elapsed.Seconds())
-		if ansi.StringWidth(full) <= width {
-			label = full
-		}
-	}
+	ink := chartInk(day)
 	var chart strings.Builder
-	chart.WriteString(theme.Render(layout.Pad(label, width), ink, sky[0], false))
-	cols, rows := width-1, len(sky)-1
-	cells, tip := h.plot(cols, rows)
-	for y, bg := range sky[1:] {
-		chart.WriteByte('\n')
-		var line strings.Builder
-		color := ink
-		flush := func() {
-			if line.Len() > 0 {
-				chart.WriteString(theme.Render(line.String(), color, bg, false))
-				line.Reset()
-			}
+	cells := h.plot(width, height)
+	for y := range height {
+		if y > 0 {
+			chart.WriteByte('\n')
 		}
-		for x, bits := range cells[y*cols : (y+1)*cols] {
-			if bits == 0 && (y == rows-1 || y == rows/2 && x%2 == 0) {
-				bits = 0xc0
-				if color != grid {
-					flush()
-					color = grid
-				}
-			} else if bits != 0 && color != ink {
-				flush()
-				color = ink
-			}
+		var line strings.Builder
+		for _, bits := range cells[y*width : (y+1)*width] {
 			if bits == 0 {
 				line.WriteByte(' ')
 			} else {
 				line.WriteRune(0x2800 + rune(bits))
 			}
 		}
-		flush()
-		z := " "
-		if y == tip && !frozen {
-			z = "Z"
-		}
-		chart.WriteString(theme.Render(z, marker, bg, false))
+		chart.WriteString(theme.Render(line.String(), ink, theme.Panel, false))
 	}
 	return chart.String()
 }

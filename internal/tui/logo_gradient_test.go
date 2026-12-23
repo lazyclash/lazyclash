@@ -2,7 +2,6 @@ package tui
 
 import (
 	"image/color"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestSidebarLogoGradientKeepsLetterColorsAcrossClickFrames(t *testing.T) {
+func TestSidebarLogoGradient(t *testing.T) {
 	baseline := logoText(theme.SidebarBackground, false)
 	colors := logoForegroundCells(baseline)
 	if ansi.Strip(baseline) != "lazyClash" || len(colors) != 9 {
@@ -31,49 +30,6 @@ func TestSidebarLogoGradientKeepsLetterColorsAcrossClickFrames(t *testing.T) {
 	}
 	if len(seen) < 4 {
 		t.Fatal("wordmark did not render a gradual gradient")
-	}
-	letters := logoOuterLetterColors(colors)
-	for index := 1; index < len(logoFrames); index++ {
-		frame := logoTextFrame(index, 0, theme.SidebarBackground, false)
-		actual := logoOuterLetterColors(logoForegroundCells(frame))
-		for letter, want := range letters {
-			if logoFrameAt(index).wake {
-				want = logoRGB(lipgloss.Color(theme.Focus))
-			}
-			if actual[letter] != want {
-				t.Fatalf("click frame %d changed the color of letter %d", index, letter)
-			}
-		}
-	}
-}
-
-// Match the letters on either side of the animated one- or two-cell center.
-func logoOuterLetterColors(cells [][3]uint32) [][3]uint32 {
-	return slices.Concat(cells[:2], cells[len(cells)-len("yClash"):])
-}
-
-func TestSidebarLogoGradientIntroBrightensAndRestoresEachLetter(t *testing.T) {
-	baseline := logoOuterLetterColors(logoForegroundCells(logoText(theme.SidebarBackground, false)))
-	previous := baseline
-	for frame := 1; frame <= theme.WordmarkIntroFrames; frame++ {
-		current := logoOuterLetterColors(logoForegroundCells(logoTextFrame(0, frame, theme.SidebarBackground, false)))
-		for column := range baseline {
-			brightness := func(c [3]uint32) uint32 { return c[0] + c[1] + c[2] }
-			before, after := brightness(previous[column]), brightness(current[column])
-			if frame <= theme.WordmarkIntroFrames/2 && after < before || frame > theme.WordmarkIntroFrames/2 && after > before {
-				t.Fatalf("intro reversed brightness at frame %d column %d", frame, column)
-			}
-			if frame == theme.WordmarkIntroFrames/2 && after <= brightness(baseline[column]) {
-				t.Fatalf("intro did not brighten column %d", column)
-			}
-			if frame == theme.WordmarkIntroFrames && current[column] != baseline[column] {
-				t.Fatalf("intro did not restore column %d", column)
-			}
-		}
-		if current[0] == current[len(current)-1] {
-			t.Fatalf("intro frame %d lost the gradient", frame)
-		}
-		previous = current
 	}
 }
 

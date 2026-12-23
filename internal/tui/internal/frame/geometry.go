@@ -25,7 +25,7 @@ type Window struct {
 	Width, Height                                                         int
 	Page                                                                  string
 	InstallOnly, InlineInstall, HasHeaderActions, HideKeyHints, BodyRange bool
-	BodyTopRows, FirstStartRows                                           int
+	BodyTopRows                                                           int
 }
 
 func (o Window) Measure() Geometry {
@@ -60,7 +60,7 @@ func (o Window) Measure() Geometry {
 	if o.Height < 24 && o.HasHeaderActions && narrowHeader {
 		headerHeight++
 	}
-	contentY := headerHeight + o.FirstStartRows
+	contentY := headerHeight
 	if o.Height < 24 {
 		// Short headers have no lower padding, so retain one separating row.
 		contentY++

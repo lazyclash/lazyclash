@@ -66,7 +66,7 @@ func TestInstallLanguageDuringLookup(t *testing.T) {
 }
 
 func TestInstallLanguageAfterLookupFailure(t *testing.T) {
-	m := newLogoIntroModel(t)
+	m := newInstallTestModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 	m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
@@ -76,7 +76,7 @@ func TestInstallLanguageAfterLookupFailure(t *testing.T) {
 		checkInstallLanguageFooter(t, m, destination)
 		retry := findTarget(t, m, "setup.resolve")
 		panel := m.inlineInstallCard(m.navigationOptions(), m.width).Panel
-		if m.scene.cache != nil || dashboardGeometry(m.dashboardOptions()).Y != 0 ||
+		if dashboardGeometry(m.dashboardOptions()).Y != 0 ||
 			retry.Y+retry.H != panel.Y+panel.H-2 || m.focus != retry.ID || m.inlineVersionCtx != nil {
 			t.Fatal("the retry form should keep its focus and the visible form until an explicit retry")
 		}
@@ -177,7 +177,7 @@ func TestInstallLanguageFooterOnlyShowsAvailableShortcuts(t *testing.T) {
 			checkInstallLanguageFooter(t, m, destination)
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
 			last := rows[m.height-1]
-			if m.busy || m.locale.Language() != lang || m.scene.inverted || m.scene.pet != 0 ||
+			if m.busy || m.locale.Language() != lang ||
 				strings.Contains(last, "S ") || strings.Contains(last, "Z ") || m.focus != "setup.install" {
 				t.Fatalf("retired scene controls still active: %s", last)
 			}
@@ -195,7 +195,7 @@ func TestInstallLanguageYieldsToNavigation(t *testing.T) {
 	assertFocus(t, m, "nav.overview")
 	checkInstallLanguageFooter(t, m, "")
 	m, _ = update(m, key("l"))
-	if m.busy || !m.inlineInstallFocused() || m.locale.Language() != i18n.English || m.scene.inverted {
+	if m.busy || !m.inlineInstallFocused() || m.locale.Language() != i18n.English {
 		t.Fatal("l must enter the form without switching language or sky")
 	}
 	checkInstallLanguageFooter(t, m, i18n.ChineseName)
@@ -247,11 +247,11 @@ func TestInstallLanguageKeepsLocalEditor(t *testing.T) {
 	m, cmd = clickTarget(t, m, frame.InstallLanguageID)
 	m, _ = update(m, languageSaveResult(t, cmd))
 	checkEditor(i18n.English)
-	const letters = "lLsSmMzZdD"
+	const letters = "lLsSzZ"
 	for _, r := range letters {
 		m, _ = update(m, key(string(r)))
 	}
-	if m.wizard.Local.Value() != "/tmp/"+letters+"mihomo" || m.busy || m.scene.inverted || m.scene.simple || m.scene.pet != 0 {
+	if m.wizard.Local.Value() != "/tmp/"+letters+"mihomo" || m.busy {
 		t.Fatal("shortcut letters must edit the path")
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 32, Height: 12})
@@ -279,14 +279,14 @@ func TestInstallLanguageFailureKeepsDraft(t *testing.T) {
 }
 
 func TestInstallLanguageOnlyBeforeFirstInstall(t *testing.T) {
-	m := readyInstallScene()
+	m := readyInstallGuide()
 	for _, step := range []core.Step{core.Installing, core.Result, core.Confirm, core.Source} {
 		m.wizard.Step, m.snapshot.HasRun = step, step == core.Source
 		m.layout()
 		id := m.id
 		m, _ = update(m, key("l"))
 		checkInstallLanguageFooter(t, m, "")
-		if m.id != id || m.scene.inverted {
+		if m.id != id {
 			t.Fatalf("language shortcut leaked into %s", step)
 		}
 	}

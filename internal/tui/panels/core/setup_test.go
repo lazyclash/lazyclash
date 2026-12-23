@@ -30,6 +30,46 @@ func setupCard(language string, step Step) SetupView {
 	}
 }
 
+func TestSetupEnvironmentPanel(t *testing.T) {
+	const inset, height = 3, 17
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		v := setupCard(lang, Source)
+		v.Snapshot.Capabilities = app.Capabilities{Backend: "builtin", Scope: "user", Runtime: app.Capability{Supported: true}}
+		d := builder{SetupView: &v}
+		tr := v.Locale.T
+		manager := tr("dashboard.setup.userManager", tr("runtime.backend.builtin"))
+		for _, width := range []int{36, 60} {
+			lines := d.sidePanel(width, height, inset)
+			for i, line := range lines {
+				lines[i] = strings.TrimRight(ansi.Strip(line), " ")
+			}
+			pad := strings.Repeat(" ", inset)
+			pair := func(key, value string) string {
+				return pad + layout.Pair(tr(key), value, width-2*inset)
+			}
+			profileRow := 9
+			if lang == i18n.English && width == 36 {
+				if lines[6] != pad+tr("dashboard.setup.manager") || lines[7] != pad+manager {
+					t.Fatalf("long service manager should wrap: %q", lines[6:8])
+				}
+				profileRow++
+			} else if lines[6] != pair("dashboard.setup.manager", manager) {
+				t.Fatalf("misaligned service manager: %q", lines[6])
+			}
+			if len(lines) != height || lines[2] != pad+tr("dashboard.setup.environment") ||
+				lines[4] != pair("wizard.platform", platformName()) ||
+				lines[profileRow-2] != "" || lines[profileRow-1] != "" ||
+				lines[profileRow] != pad+tr("dashboard.setup.profilesTitle") || lines[profileRow+1] != "" {
+				t.Fatalf("%s, width %d: unexpected environment layout:\n%s", lang, width, strings.Join(lines, "\n"))
+			}
+			hint := strings.Join(strings.Fields(strings.Join(lines[profileRow+2:], " ")), " ")
+			if hint != tr("dashboard.setup.profilesHint") {
+				t.Fatalf("%s, width %d: incomplete hint %q", lang, width, hint)
+			}
+		}
+	}
+}
+
 // Entry focus must name a visible action, even if the old page remembered
 // a control that disappeared while the installer was in the background.
 func (v SetupView) checkEntry(t *testing.T, saved, want string, extra ...string) InstallCard {
@@ -90,7 +130,7 @@ func TestSetupSourceRecoveryAndReplacement(t *testing.T) {
 
 func TestSetupResultActionsUseCurrentServiceObservation(t *testing.T) {
 	v := setupCard(i18n.English, Result)
-	v.GuideAvailable, v.Guided = true, true
+	v.Guided = true
 	w := v.Model
 	w.Problem = "interrupted"
 	v.checkEntry(t, "setup.cancel", "setup.retry", "setup.done", "setup.job-route")
@@ -100,16 +140,16 @@ func TestSetupResultActionsUseCurrentServiceObservation(t *testing.T) {
 	v.Fresh = false
 	v.checkEntry(t, "setup.retry", "setup.refresh", "setup.done")
 	v.Fresh = true
-	ready := v.checkEntry(t, "setup.retry", "setup.import", "setup.start", "setup.done")
+	ready := v.checkEntry(t, "setup.retry", "setup.start", "setup.import")
 	if !strings.Contains(ansi.Strip(strings.Join(ready.Lines, "\n")), v.Locale.T("dashboard.setup.nextStep")) {
 		t.Fatal("the completed installation did not explain the next actions")
 	}
 	v.Snapshot.Service.State, v.Snapshot.Service.Active = "active", true
-	card := v.checkEntry(t, "setup.start", "setup.import", "setup.done")
+	card := v.checkEntry(t, "setup.start", "setup.done", "setup.import")
 	if _, ok := layout.Find(card.Targets, "setup.start"); ok || !Running(*v.Snapshot) ||
 		strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), v.Locale.T("dashboard.setup.nextStep")) {
 		t.Fatal("running service still offered start")
 	}
 	v.Snapshot.ServiceError = "cannot read status"
-	v.checkEntry(t, "setup.done", "setup.import", "setup.refresh")
+	v.checkEntry(t, "setup.done", "setup.refresh", "setup.import")
 }

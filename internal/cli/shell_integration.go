@@ -142,19 +142,22 @@ func newShellCommand(home, name string) *cobra.Command {
 }
 
 func shellActivationNotice(cmd *cobra.Command, activation string) string {
-	return commandLocale(cmd).T("cli.shell.activationNotice", safe(activation))
+	tr := commandLocale(cmd).T
+	return tr("terminal.activateTitle") + "\n" + tr("cli.shell.activationNotice", safe(activation))
 }
 
 // Bubble Tea has restored the terminal before this runs, including on a
 // handled interrupt. A crash cannot delete the durable pending request.
-func printShellActivationNotice(cmd *cobra.Command) {
-	m, err := shellproxy.New()
-	if err != nil {
-		return
+func printShellActivationNotice(cmd *cobra.Command, pasteCommand string) {
+	// Consume the one-time reminder even when Copy and quit supplies its own
+	// fallback. An explicit copy still needs that fallback on a later attempt.
+	var activation string
+	if m, err := shellproxy.New(); err == nil {
+		activation, _ = m.TakeNotice()
 	}
-	activation, err := m.TakeNotice()
-	if err != nil || activation == "" {
-		return
+	if pasteCommand != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), commandLocale(cmd).T("cli.shell.pasteNotice", safe(pasteCommand)))
+	} else if activation != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), shellActivationNotice(cmd, activation))
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), shellActivationNotice(cmd, activation))
 }

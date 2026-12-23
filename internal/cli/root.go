@@ -43,8 +43,8 @@ func newCommand(home, name string, args []string) *cobra.Command {
 			return err
 		}
 		websites := prefs.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}
-		runErr := tui.Run(cmd.Context(), backend, websites, language)
-		printShellActivationNotice(cmd)
+		result, runErr := tui.RunWithResult(cmd.Context(), backend, websites, language)
+		printShellActivationNotice(cmd, result.ActivationToPaste)
 		return runErr
 	}
 	root.AddGroup(

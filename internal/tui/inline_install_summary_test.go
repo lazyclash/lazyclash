@@ -230,15 +230,14 @@ func TestInstallJobFooterKeepsReturnAndRetryAtOppositeEdges(t *testing.T) {
 		m.snapshot = onboardingDefaultSnapshot()
 		m.wizard.Result.InstalledVersion = m.snapshot.Version
 		body, targets = m.inlineInstallBody(width)
-		if len(targets) != 3 || targets[0].ID != "setup.done" || targets[1].ID != "setup.start" || targets[2].ID != "setup.import" {
+		if len(targets) != 2 || targets[0].ID != "setup.import" || targets[1].ID != "setup.start" {
 			t.Fatalf("%d columns: unexpected result actions %+v", width, targets)
 		}
-		view, start, add := targets[0], targets[1], targets[2]
-		if view.X != 2 || add.X+add.W != width-2 || start.Y < view.Y || start.Y == view.Y && start.X < view.X+view.W ||
-			add.Y < start.Y || add.Y == start.Y && add.X < start.X+start.W {
+		add, start := targets[0], targets[1]
+		if start.X+start.W != width-2 || add.Y != start.Y || add.X+add.W != start.X {
 			t.Fatalf("%d columns: misplaced result actions %+v", width, targets)
 		}
-		if !strings.Contains(ansi.Strip(body), "查看概览") || !strings.Contains(ansi.Strip(body), "启动内核") {
+		if !strings.Contains(ansi.Strip(body), "导入订阅") || !strings.Contains(ansi.Strip(body), "启动内核") {
 			t.Fatalf("%d columns: missing result actions:\n%s", width, ansi.Strip(body))
 		}
 	}

@@ -59,7 +59,7 @@ func ruleProvidersModel(t *testing.T, count int) (Model, *ruleProvidersTestBacke
 	// tests execute only the finite provider commands, not background readers.
 	m.syncRuntime()
 	m.width, m.height, m.scroll = 160, 45, 0
-	m.logoIntro.used, m.message = true, ""
+	m.message = ""
 	m.notification.Items = nil
 	m.notification.source = m.notificationSource()
 	request := m.openProviders(providers.Rules)

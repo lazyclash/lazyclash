@@ -11,7 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
-func TestInstallSceneModalBackdrop(t *testing.T) {
+func TestInstallGuideModalBackdrop(t *testing.T) {
 	const w, h = 160, 45
 	for _, mode := range []string{prefs.ThemeDark, prefs.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
@@ -20,23 +20,24 @@ func TestInstallSceneModalBackdrop(t *testing.T) {
 				m.theme, m.colorProfile = mode, profile
 				m.layout()
 				button := findTarget(t, m, "setup.install")
-				bx, by := installTextPosition(t, ansi.Strip(m.screen), logo)
+				title := m.tr("dashboard.setup.coreTitle")
+				bx, by := installTextPosition(t, ansi.Strip(m.screen), title)
 				before := uv.NewScreenBuffer(w, h)
 				uv.NewStyledString(m.View().Content).Draw(before, before.Bounds())
 
 				m.openDownloads()
 				m.layout()
-				if m.inputLayer() != layerWizard || m.targetVisible(installCat) || m.targetVisible(button.ID) {
+				if m.inputLayer() != layerWizard || m.targetVisible(button.ID) {
 					t.Fatal("dialog left background controls active")
 				}
 				covered := uv.NewScreenBuffer(w, h)
 				uv.NewStyledString(m.View().Content).Draw(covered, covered.Bounds())
-				// The text wordmark remains visible beside the dialog.
+				// The card title remains visible beside the dialog.
 				changed := false
-				for x := bx; x < bx+len(logo); x++ {
+				for x := bx; x < bx+ansi.StringWidth(title); x++ {
 					a, b := before.CellAt(x, by), covered.CellAt(x, by)
 					if a.Content != b.Content {
-						t.Fatalf("wordmark moved at (%d, %d)", x, by)
+						t.Fatalf("card title moved at (%d, %d)", x, by)
 					}
 					changed = changed || !a.Style.Equal(&b.Style)
 				}
@@ -66,7 +67,7 @@ func TestInstallFormRemainsStaticAcrossMenuAndDialog(t *testing.T) {
 	method := findTarget(t, m, "setup.method")
 	install := findTarget(t, m, "setup.install")
 	m, _ = click(m, method)
-	if m.inputLayer() != layerMenu || m.scene.armed {
+	if m.inputLayer() != layerMenu {
 		t.Fatal("the menu did not take focus")
 	}
 	// The button remains visible. A click outside the selector only closes it.
@@ -75,12 +76,12 @@ func TestInstallFormRemainsStaticAcrossMenuAndDialog(t *testing.T) {
 		t.Fatal("the menu let a click through to the install button")
 	}
 	m, _ = click(m, method)
-	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter), installSceneTick(m.scene.generation))
-	if m.inputLayer() != layerWizard || m.scene.armed || m.targetVisible(install.ID) {
+	m, _ = update(m, special(tea.KeyEnd), special(tea.KeyEnter))
+	if m.inputLayer() != layerWizard || m.targetVisible(install.ID) {
 		t.Fatal("dialog left the install button active")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.inputLayer() != layerPage || m.scene.cache != nil || findTarget(t, m, method.ID) != method || findTarget(t, m, install.ID) != install {
+	if m.inputLayer() != layerPage || findTarget(t, m, method.ID) != method || findTarget(t, m, install.ID) != install {
 		t.Fatal("returning from the dialog moved a form control")
 	}
 }
@@ -90,7 +91,7 @@ func TestInstallFormResizeBehindModal(t *testing.T) {
 	m.openDownloads()
 	for _, size := range [][2]int{{160, 45}, {40, 16}, {60, 20}, {120, 32}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		if m.inputLayer() != layerWizard || m.targetVisible("setup.install") || m.scene.cache != nil || m.scene.armed {
+		if m.inputLayer() != layerWizard || m.targetVisible("setup.install") {
 			t.Fatalf("resizing to %v exposed background controls or animation", size)
 		}
 	}

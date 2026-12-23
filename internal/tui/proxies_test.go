@@ -37,7 +37,6 @@ func proxiesModel(t *testing.T, width, height int) (Model, *proxiesPTYBackend) {
 	m := newTestModel(t.Context(), b, "en")
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	m.logoIntro.used = true
 	m.width, m.height = width, height
 	m.navigate("proxies")
 	setProxyTestGroup(&m, "PROXY")

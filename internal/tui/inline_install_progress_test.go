@@ -30,24 +30,24 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 				progress           download.Progress
 				badge, card, group string
 			}{
-				{download.Progress{Stage: "query"}, "◌ Installing", "· Connecting", "Ready 0/4"},
-				{download.Progress{Stage: "download"}, "◌ Downloading", "· Downloading", "Ready 0/4"},
-				{download.Progress{Stage: "extract"}, "◌ Installing", "· Extracting and checking archive", "Ready 0/4"},
-				{download.Progress{Stage: "done"}, "◌ Installing", "· Installing", "Ready 0/4"},
-				{download.Progress{Stage: "verify"}, "◌ Installing", "· Checking executable", "Ready 0/4"},
-				{download.Progress{Stage: "deploy"}, "◌ Installing", "· Installing", "Ready 0/4"},
-				{download.Progress{Stage: "geodata"}, "○ Stopped", "Installed", "Ready 0/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 30, Total: 100}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileStaged}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 1/4"},
-				{download.Progress{Stage: "geodata", Detail: "ASN.mmdb", FileStatus: download.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 2/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 100}, "○ Stopped", "Installed", "Ready 2/4"},
-				{download.Progress{Stage: "done"}, "○ Stopped", "Installed", "Ready 2/4"},
+				{download.Progress{Stage: "query"}, "◌ Installing", "Connecting", "Ready 0/4"},
+				{download.Progress{Stage: "download"}, "◌ Downloading", "Downloading Mihomo", "Ready 0/4"},
+				{download.Progress{Stage: "extract"}, "◌ Installing", "Extracting and checking archive", "Ready 0/4"},
+				{download.Progress{Stage: "done"}, "◌ Installing", "Installing Mihomo", "Ready 0/4"},
+				{download.Progress{Stage: "verify"}, "◌ Installing", "Checking executable", "Ready 0/4"},
+				{download.Progress{Stage: "deploy"}, "◌ Installing", "Installing Mihomo", "Ready 0/4"},
+				{download.Progress{Stage: "geodata"}, "○ Stopped", "Downloading GeoData", "Ready 0/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 30, Total: 100}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 0/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileStaged}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 0/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileComplete}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 1/4"},
+				{download.Progress{Stage: "geodata", Detail: "ASN.mmdb", FileStatus: download.FileComplete}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 2/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 100}, "○ Stopped", "Downloading GeoData", "Ready 2/4"},
+				{download.Progress{Stage: "done"}, "○ Stopped", "Downloading GeoData", "Ready 2/4"},
 			} {
 				p := tc.progress
 				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
 				screen := ansi.Strip(m.View().Content)
-				if !strings.Contains(screen, tc.badge) || !strings.Contains(screen, "Core Status  "+tc.card) ||
+				if !strings.Contains(screen, tc.badge) || !strings.Contains(screen, tc.card) ||
 					!strings.Contains(screen, "GeoData  "+tc.group) || strings.Contains(screen, "Not installed") {
 					t.Fatalf("wrong sidebar or job status at %+v:\n%s", p, screen)
 				}
@@ -59,12 +59,12 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 				t.Fatalf("completed job should show observed status beside its pending result, got %s", status)
 			}
 			body, _ := m.inlineInstallBody(width)
-			title := m.tr("dashboard.overview.service") + "  " + status
+			title := m.tr("dashboard.setup.complete") + "  ✓  " + status
 			if !strings.Contains(ansi.Strip(body), title) {
 				t.Fatalf("expected observed status beside the title:\n%s", ansi.Strip(body))
 			}
 			local := core.Model{Step: core.Installing, Plan: app.InstallPlan{Local: "/tmp/mihomo"}, Progress: download.Progress{Stage: "download"}}
-			for _, tc := range []struct{ lang, downloading, copying string }{{"en", "Downloading", "Copying core"}, {"zh-Hans", "下载中", "正在复制内核"}} {
+			for _, tc := range []struct{ lang, downloading, copying string }{{"en", "Downloading Mihomo", "Copying core"}, {"zh-Hans", "正在下载 Mihomo", "正在复制内核"}} {
 				m.locale = i18n.New(tc.lang)
 				if got := m.installStatus().TransferView.Phase(&local); got != tc.copying {
 					t.Fatalf("local copy phase = %q, want %q", got, tc.copying)
@@ -344,11 +344,19 @@ func TestInstallTotalTimeRemainsVisibleWhileScrolling(t *testing.T) {
 			if end := ansi.StringWidth(left) + ansi.StringWidth(label); end != g.X+g.Width-2 {
 				t.Fatalf("clock ends in column %d, want %d:\n%s", end, g.X+g.Width-2, screen)
 			}
-			if atTop {
-				if core := strings.Index(screen, "Mihomo"); m.scroll != 0 || core < 0 || timer >= core || !strings.Contains(left, "内核状态") {
+			if m.completedInstall == nil {
+				if atTop {
+					if m.scroll != 0 || row != g.ContentY-1 || strings.Contains(left, "安装完成") {
+						t.Fatalf("offscreen action row should pin the clock above the files:\n%s", screen)
+					}
+				} else if m.scroll == 0 || !strings.Contains(left, "取消安装") {
+					t.Fatalf("clock should follow the visible cancel button:\n%s", screen)
+				}
+			} else if atTop {
+				if core := strings.Index(screen, "Mihomo"); m.scroll != 0 || core < 0 || timer >= core || !strings.Contains(left, "安装完成") {
 					t.Fatalf("expected the clock at the right of the visible job heading:\n%s", screen)
 				}
-			} else if last := strings.Index(screen, "ASN.mmdb"); m.scroll == 0 || last < 0 || timer >= last || row != g.ContentY-1 || strings.Contains(left, "内核状态") {
+			} else if last := strings.Index(screen, "ASN.mmdb"); m.scroll == 0 || last < 0 || timer >= last || row != g.ContentY-1 || strings.Contains(left, "安装完成") {
 				t.Fatalf("only the clock should stay pinned above the scrolled files:\n%s", screen)
 			}
 		}
@@ -389,9 +397,9 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 
 	screen := ansi.Strip(m.View().Content)
 	rows := strings.Split(screen, "\n")
-	if m.focus != "setup.import" || !strings.Contains(rows[len(rows)-1], "Enter 导入订阅") ||
+	if m.focus != "setup.start" || !strings.Contains(rows[len(rows)-1], "Enter 启动内核") ||
 		!strings.Contains(screen, "▸ GeoData 已就绪 4/4") {
-		t.Fatalf("completed install did not show its summary and focused import hint:\n%s", screen)
+		t.Fatalf("completed install did not show its summary and focused start hint:\n%s", screen)
 	}
 	checkFiles := func(expanded bool) {
 		t.Helper()
@@ -403,7 +411,7 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 		}
 	}
 	checkFiles(false)
-	for _, id := range []string{"setup.start", "setup.done", "setup.geo-details"} {
+	for _, id := range []string{"setup.import", "setup.geo-details"} {
 		m, _ = update(m, shiftTab())
 		assertFocus(t, m, id)
 	}
@@ -414,10 +422,8 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 	}
 	m, _ = clickTarget(t, m, "setup.geo-details")
 	checkFiles(false)
-	for _, id := range []string{"setup.done", "setup.start", "setup.import"} {
-		m, _ = update(m, special(tea.KeyTab))
-		assertFocus(t, m, id)
-	}
+	m, _ = update(m, special(tea.KeyTab))
+	assertFocus(t, m, "setup.import")
 	m.locale = i18n.New(i18n.English)
 	m.layout()
 	rows = strings.Split(ansi.Strip(m.View().Content), "\n")
@@ -435,20 +441,24 @@ func TestInstallEscapeHintMatchesCurrentCancellationScope(t *testing.T) {
 		{"en", "Cancel installation", "Cancel GeoData download"},
 		{"zh-Hans", "取消安装", "取消 GeoData 下载"},
 	} {
-		m := ready(&fakeBackend{})
+		m := readyInstallGuide()
 		m.locale = i18n.New(tc.lang)
 		m.wizard.Step = core.Installing
-		m.focus = "setup.cancel"
 		for _, geo := range []bool{false, true} {
 			m.wizard.Transfers.GeoStarted = geo
 			scope := tc.core
 			if geo {
 				scope = tc.geo
 			}
-			hint := m.inlineInstallHint()
-			body, _ := m.inlineInstallBody(120)
-			if !strings.Contains(hint, "Esc "+scope) || !strings.Contains(ansi.Strip(body), scope) {
-				t.Fatalf("%s, GEO %v: inconsistent cancellation scope in footer %q and card:\n%s", tc.lang, geo, hint, ansi.Strip(body))
+			for _, plain := range []bool{false, true} {
+				m.noColor = plain
+				for _, focus := range []string{"content", "setup.cancel"} {
+					m.focus = focus
+					body, hits := m.inlineInstallBody(120)
+					if !hasAction(hits, "setup.cancel") || !strings.Contains(ansi.Strip(body), "Esc  "+scope) {
+						t.Fatalf("%s, GEO %v: missing cancellation shortcut in card:\n%s", tc.lang, geo, ansi.Strip(body))
+					}
+				}
 			}
 		}
 	}

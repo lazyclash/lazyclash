@@ -279,7 +279,7 @@ def run_suite(args, parser):
             finally:
                 subprocess.run(argv+['core', 'stop'],env=env,capture_output=True,timeout=30)
                 subprocess.run(['systemctl','--user','stop',name+'.service'],capture_output=True,timeout=30)
-                subprocess.run(argv+['core', 'uninstall'],env=env,capture_output=True,timeout=30)
+                subprocess.run(argv+['core', 'uninstall', '--yes'],env=env,capture_output=True,timeout=30)
                 if unit.exists():
                     if unit_bytes is None or unit.read_bytes()!=unit_bytes:
                         raise AssertionError('test unit changed externally; preserving it for inspection')

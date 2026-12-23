@@ -28,7 +28,7 @@ func rulesMouseModel(t testing.TB, count, width, height int) Model {
 	m := newTestModel(context.Background(), backend, "zh-Hans")
 	t.Cleanup(m.cancel)
 	m.snapshot, m.snapshotReady = backend.snapshot, true
-	m.busy, m.job, m.logoIntro.used = false, "", true
+	m.busy, m.job = false, ""
 	m.width, m.height, m.page, m.focus = width, height, "rules", "rule.0"
 	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	m.rules.Active, m.rules.Received = true, true

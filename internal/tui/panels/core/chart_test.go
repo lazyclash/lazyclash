@@ -11,7 +11,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func TestInstallChartUsesOnlyBytesReceivedInThisAttempt(t *testing.T) {
@@ -31,14 +30,14 @@ func TestInstallChartUsesOnlyBytesReceivedInThisAttempt(t *testing.T) {
 	}
 	sample(3100, 100090)
 	sample(3200, 100100)
-	dots, tip := s.Rates.plot(16, 2)
+	dots := s.Rates.plot(16, 2)
 	for _, column := range []int{3, 4, 5, 6, 7, 8, 9, 10, 11, 12} {
 		if dots[column]|dots[column+16] != 0 {
 			t.Fatalf("graph connected a gap: %v", dots)
 		}
 	}
-	if tip < 0 || dots[tip*16+15] == 0 {
-		t.Fatalf("missing tip after the gap: %d, %v", tip, dots)
+	if dots[15]|dots[31] == 0 {
+		t.Fatalf("missing last sample after the gap: %v", dots)
 	}
 	if !slices.Equal(before.Rates, s.Rates[:2]) || len(before.Rates) != 2 {
 		t.Fatal("earlier progress snapshot changed")
@@ -62,17 +61,16 @@ func TestInstallChartUsesOnlyBytesReceivedInThisAttempt(t *testing.T) {
 	}
 }
 
-func TestInstallChartRendersRealSamplesAndFreezesOnInterruption(t *testing.T) {
-	locale := i18n.New("zh-Hans")
-	sky := []string{"#112255", "#223366", "#334477"}
+func TestInstallChartDrawsOnlySampledCurve(t *testing.T) {
+	const height = 3
 	h := Rates{{At: time.Unix(0, 0)}, {At: time.Unix(2, 0), rate: 100}}
 	for _, width := range []int{12, 46} {
-		for _, interrupted := range []bool{false, true} {
-			view := ansi.Strip(h.Chart(locale, width, sky, !interrupted, interrupted))
+		for _, day := range []bool{false, true} {
+			view := ansi.Strip(h.chart(width, height, day))
 			lines := strings.Split(view, "\n")
-			if len(lines) != len(sky) || !strings.Contains(view, "下载速度") ||
-				strings.Contains(view, "最近 2.0 秒") != (width > 12 && !interrupted) || strings.Contains(view, "Z") == interrupted {
-				t.Fatalf("width %d, interrupted %v:\n%s", width, interrupted, view)
+			// Only the last sample has a rate. All other cells must stay blank.
+			if len(lines) != height || strings.TrimSpace(view) != "⠐" || !strings.HasSuffix(lines[0], "⠐") {
+				t.Fatalf("width %d, day %v:\n%s", width, day, view)
 			}
 			for _, line := range lines {
 				if ansi.StringWidth(line) != width {
@@ -81,12 +79,14 @@ func TestInstallChartRendersRealSamplesAndFreezesOnInterruption(t *testing.T) {
 			}
 		}
 	}
-	if strings.Contains(h[:1].Chart(locale, 42, sky, false, false), "Z") {
-		t.Fatal("a resumed offset was plotted as a sample")
+	for _, samples := range []Rates{nil, h[:1]} {
+		if view := ansi.Strip(samples.chart(42, height, false)); strings.TrimSpace(view) != "" {
+			t.Fatalf("expected a blank chart before the first rate, got %q", view)
+		}
 	}
 	for _, rate := range []float64{math.NaN(), math.Inf(1), -1} {
 		invalid := Rates(nil).observe(download.Progress{BytesPerSecond: rate}, time.Unix(1, 0))
-		if _, tip := invalid.plot(8, 3); tip >= 0 {
+		if slices.ContainsFunc(invalid.plot(8, 3), func(bits byte) bool { return bits != 0 }) {
 			t.Fatal("an invalid initial speed was plotted")
 		}
 	}

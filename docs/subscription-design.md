@@ -4,7 +4,7 @@ Linux 上的 Mihomo 实例由 systemd 或内置监护进程托管。两种后端
 
 ## 产品模型
 
-用户在订阅页管理 Profile，从订阅 URL 下载或导入本地完整配置。每个 Profile 独立保存名称、描述、更新时间、内容版本、用户覆写和增量编辑。资料库保存订阅链接或本地文件路径。远程订阅还可以指定 User-Agent。
+用户在订阅页管理 Profile，从订阅 URL 下载或导入本地完整配置。每个 Profile 独立保存名称、描述、更新时间、内容版本、用户覆写和增量编辑。资料库保存订阅链接或配置文件路径。远程订阅还可以指定 User-Agent。
 
 远程订阅可以直接返回 Mihomo YAML，也可以用一层 Base64 包装。资料库保存校验后的 YAML 字节，供后续编辑和构建使用。包含 `proxies` 的 YAML 可以导入。逐行节点分享链接（明文或 Base64）不支持导入。本地配置文件使用原生 Mihomo YAML。
 
@@ -93,7 +93,7 @@ $XDG_DATA_HOME/lazyclash/        # 默认 ~/.local/share/lazyclash
 
 | 操作 | 名称行为 |
 | --- | --- |
-| 导入 / Import | 输入订阅链接或本地文件路径后启用，自动解析名称 |
+| 导入 / Import | 输入订阅链接或配置文件路径后启用，自动解析名称 |
 | 新建 / New | 可指定名称、描述及远程订阅的 User-Agent |
 | 新建时指定名称或在订阅设置中改名 | 标记 custom，刷新保留用户名称 |
 | 刷新有有效名称头 | 非 custom 名称同步，可由 URL/fallback 升级为 provider |

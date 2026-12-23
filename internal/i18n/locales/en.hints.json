@@ -13,6 +13,7 @@
   "navigation.ctrl_c.exit": "Press Ctrl+C again to quit",
   "navigation.ctrl_c.discard": "Press Ctrl+C again to discard changes and quit",
   "navigation.ctrl_c.waiting": "Waiting for the current operation to finish before quitting",
+  "navigation.ctrl_c.install_wait": "Quitting after installation · Esc %s and quit",
   "navigation.ctrl_c.retained": "Changes weren’t saved. The draft was kept.",
   "navigation.ctrl_c.enlarge": "Enlarge the terminal to confirm",
   "navigation.hints.quit": "Ctrl+C twice to quit",

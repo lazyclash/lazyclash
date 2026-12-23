@@ -37,13 +37,18 @@ func (m *Model) reconcileInstallResult() {
 	if !m.snapshotStale && core.Running(m.snapshot) {
 		m.completedInstall.StartError = ""
 	}
-	if focused && m.focus == "setup.import" && !m.installStatus().CanImport() {
-		m.focus = m.installStatus().ResultFocus()
-		m.revealContentFocus()
-	}
-	if focused && (m.focus == "setup.start" || m.focus == "setup.refresh") {
-		action := "setup." + m.installStatus().ResultAction()
-		if m.focus != action {
+	if focused {
+		status := m.installStatus()
+		switch m.focus {
+		case "setup.import":
+			if status.CanImport() {
+				return
+			}
+		case "setup.start", "setup.refresh", "setup.done":
+		default:
+			return
+		}
+		if action := status.ResultFocus(); m.focus != action {
 			m.focus = action
 			m.revealContentFocus()
 		}
@@ -147,7 +152,7 @@ func (m *Model) advanceInstallProgress(v nextProgressMsg) tea.Cmd {
 		m.wizard.Transfers = v.transfers
 		if m.wizard.ReadingStatus() {
 			m.message = m.tr("dashboard.setup.readingStatus")
-			if m.page == "overview" && (m.focus == "setup.cancel" || m.focus == "setup.details") {
+			if m.page == "overview" && m.focus == "setup.cancel" {
 				m.focus = "content"
 			}
 		} else {

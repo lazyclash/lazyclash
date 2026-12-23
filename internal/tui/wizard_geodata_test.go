@@ -30,7 +30,7 @@ func TestInstallResultShowsCommittedCoreAfterPartialGeoCancellation(t *testing.T
 			}
 		}
 		screen := ansi.Strip(inline)
-		for _, want := range []string{"GeoSite.dat", "✓", m.tr("dashboard.setup.geoReady", 1, 4), m.tr("dashboard.setup.geoIncomplete"), m.tr("dashboard.setup.viewOverview"), m.tr("dashboard.action.start")} {
+		for _, want := range []string{"GeoSite.dat", "✓", m.tr("dashboard.setup.geoReady", 1, 4), m.tr("dashboard.setup.geoIncomplete"), m.tr("dashboard.setup.importSubscription"), m.tr("dashboard.action.start")} {
 			if !strings.Contains(screen, want) {
 				t.Fatalf("%s omitted %q from the inline result: %s", lang, want, screen)
 			}

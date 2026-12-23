@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 )
@@ -33,6 +34,7 @@ func (m *Model) openDownloads() {
 	}
 	w.InstallRequested = false
 	m.downloads.Open = true
+	m.downloads.EditingSettings = m.page == "settings" && !w.Open
 	m.downloads.ReturnFocus, m.downloads.ReturnProblem, m.downloads.ReturnFailure = w.Focus, w.Problem, w.FailedKind
 	m.downloads.Prefix.Placeholder = m.tr("wizard.network.prefix_placeholder")
 	if !(w.Inline && w.Step == core.Source && m.page == "overview") {
@@ -98,6 +100,8 @@ func (m *Model) activateDownloadControl(id string) tea.Cmd {
 		return nil
 	}
 	switch id {
+	case networkview.MirrorGuide, networkview.CopyMirrorGuide:
+		return m.mirrorGuideAction(id)
 	case "url-preview":
 		if err := m.downloads.Draft.Validate(); err != nil {
 			m.downloadFieldError(err)

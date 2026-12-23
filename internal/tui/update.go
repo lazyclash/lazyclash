@@ -18,7 +18,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
-	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
@@ -36,19 +35,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	}
+	if m.arrival.phase == arrivalPending {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.BlurMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg:
+			m.arrival.phase = arrivalOff
+		}
+	}
 	if tick, ok := msg.(switchTick); ok {
 		cmd := m.advanceSwitchMotion(tick)
-		return m, cmd
-	}
-	if tick, ok := msg.(arrivalTick); ok {
-		cmd := m.advanceArrival(tick)
-		return m, cmd
-	}
-	if m.arrivalInput(msg) {
-		return m, nil
-	}
-	if tick, ok := msg.(installSceneTick); ok {
-		cmd := m.advanceInstallScene(tick)
 		return m, cmd
 	}
 	if batch, ok := msg.(runtimeResultMsg); ok && m.backgroundLogBatch(batch) {
@@ -71,6 +65,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.ctrlQuit.waiting {
 		switch msg.(type) {
 		case tea.KeyPressMsg, tea.MouseMsg, tea.PasteMsg:
+			if m.isInstallCancelOnExit(msg) {
+				m.cancelTask(false)
+				m.layout()
+			}
 			return m, nil
 		}
 	} else if m.ctrlQuit.hint != "" {
@@ -90,12 +88,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if mouse, ok := msg.(tea.MouseMsg); ok && m.page == "overview" && (m.form == "" || m.form == "website-list") {
 		wasDragging := m.overview.Dragging()
 		handled, cmd := m.overviewWebsiteDragMouse(mouse)
-		_, motion := mouse.(tea.MouseMotionMsg)
-		if (handled || motion) && wasDragging && !m.overview.Dragging() && m.scene.waking {
-			// The drop has now been resolved against the original coordinates.
-			m.scene.waking = false
-			m.syncInstallScene()
-		}
 		if handled {
 			m.layout()
 			return m, cmd
@@ -134,9 +126,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.renderLayout()
 		return m, m.syncNotificationTimers(time.Now())
 	case tea.FocusMsg:
-		m.scene.blurred = false
+		m.blurred = false
 	case tea.BlurMsg:
-		m.scene.blurred = true
+		m.blurred = true
 		m.switchMotion = switchMotion{}
 		m.overview.CancelDrag()
 		m.cancelProfileDrag()
@@ -147,6 +139,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.acceptWebsiteList(v)
 	case websiteChangeMsg:
 		cmd = m.acceptWebsiteChange(v)
+	case mirrorOpenFailedMsg:
+		if !m.quitting && m.targetVisible(v.target) {
+			m.showMirrorGuideURL()
+		}
 	case manualCommandViewedMsg:
 		if v.err != nil && m.network.Open {
 			m.network.Problem = layout.Clean(m.localizeError(v.err))
@@ -215,7 +211,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.acceptCoreStatus(v)
 	case tea.ColorProfileMsg:
 		m.colorProfile = v.Profile
-		m.logoIntro.colored = true
+		m.arrival.colored = true
 	case tea.ImageSupportMsg, tea.ModeReportMsg, tea.EnvMsg, uv.UnknownOscEvent, uv.UnknownApcEvent, uv.PrimaryDeviceAttributesEvent:
 		cmd = m.updateSwitchCapabilities(v)
 		return m, cmd
@@ -314,10 +310,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.busy {
 			m.spinner, cmd = m.spinner.Update(v)
 		}
-	case logoPulseMsg:
-		cmd = m.advanceLogoPulse(v)
-	case logoIntroMsg:
-		cmd = m.advanceLogoIntro(v)
 	case profiles.PathMatchesMsg:
 		if m.pathForm() {
 			m.paths.Accept(v)
@@ -402,19 +394,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.page != previousPage {
 		m.cancelClientUpdate()
-		m.stopLogoIntro()
 		m.tooltip.dismiss()
-	}
-	if m.scene.waking {
-		// Route input against the geometry actually displayed, then dismiss
-		// the stretch without consuming the user's gesture.
-		switch msg.(type) {
-		case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg, tea.BlurMsg, tea.ColorProfileMsg:
-			m.scene.waking = false
-		}
-		if m.page != previousPage || m.inputLayer() != layerPage || m.snapshotStale || !core.Running(m.snapshot) {
-			m.scene.waking = false
-		}
 	}
 	if m.overview.Dragging() && (!m.websiteInteractionsAvailable() || m.menu.IsOpen()) {
 		m.overview.CancelDrag()
@@ -447,12 +427,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if animation := m.syncSwitchMotion(); animation != nil {
 		cmd = tea.Batch(cmd, animation)
 	}
-	arrival := m.syncArrival()
-	intro := m.syncLogoIntro()
-	scene := m.syncInstallScene()
 	timers := m.syncNotificationTimers(time.Now())
-	if inline != nil || timers != nil || completion != nil || next != nil || nextRules != nil || nextProviders != nil || intro != nil || nextProxies != nil || scene != nil || arrival != nil {
-		return m, tea.Batch(cmd, inline, timers, completion, next, nextRules, nextProviders, intro, nextProxies, scene, arrival)
+	if inline != nil || timers != nil || completion != nil || next != nil || nextRules != nil || nextProviders != nil || nextProxies != nil {
+		return m, tea.Batch(cmd, inline, timers, completion, next, nextRules, nextProviders, nextProxies)
 	}
 	return m, cmd
 }

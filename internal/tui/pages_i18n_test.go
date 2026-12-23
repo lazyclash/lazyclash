@@ -115,7 +115,7 @@ func TestProfileUpdateFormattingAndInputsUseSelectedLanguage(t *testing.T) {
 	if got := profileview.Age(now.Add(-2*time.Hour), now, i18n.New(i18n.English)); got != "2h ago" {
 		t.Fatalf("English formatter changed: %s", got)
 	}
-	if got := profiles.New(i18n.New(i18n.Chinese)).URL.Placeholder; got != "订阅链接或本地文件路径" {
+	if got := profiles.New(i18n.New(i18n.Chinese)).URL.Placeholder; got != "订阅链接或配置文件路径" {
 		t.Fatalf("unexpected subscription placeholder: %s", got)
 	}
 	if got := localizedLogInput(i18n.New(i18n.Chinese)); got != "搜索日志" {

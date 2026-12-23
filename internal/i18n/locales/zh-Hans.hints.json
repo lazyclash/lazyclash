@@ -13,6 +13,7 @@
   "navigation.ctrl_c.exit": "再按 Ctrl+C 退出",
   "navigation.ctrl_c.discard": "再按 Ctrl+C 放弃改动并退出",
   "navigation.ctrl_c.waiting": "等待当前操作完成后退出",
+  "navigation.ctrl_c.install_wait": "安装结束后退出 · Esc %s并退出",
   "navigation.ctrl_c.retained": "改动未保存，已保留草稿",
   "navigation.ctrl_c.enlarge": "放大终端后确认退出",
   "navigation.hints.quit": "Ctrl+C 两次退出",

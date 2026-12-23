@@ -448,13 +448,9 @@ class Terminal:
                         "Missing settings gear beside " + label)
         self.click(*self.screen.setting_control(label, "⚙"))
 
-    def replace_default_acceleration_url(self, address):
-        default = "https://gh-proxy.org/"
-        self.wait(default)
-        self.key(b"\t")  # Move from the selected method to its address.
-        self.key(b"\x05x")  # Appending confirms the URL is an editable value.
-        self.wait(default + "x")
-        self.key(b"\x15" + address.encode("ascii"))
+    def enter_acceleration_url(self, address):
+        self.key(b"\t")  # Move from the selected method to its empty address.
+        self.key(address.encode("ascii"))
         self.wait(address)
 
     def local_ready(self, source):

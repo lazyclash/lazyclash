@@ -142,5 +142,5 @@ func (w *Model) ShowSummary() bool {
 		(geo.Cancelled || geo.Warning != "" || len(geo.Failed) > 0 || len(geo.Skipped) > 0) {
 		return false
 	}
-	return !(w.Step == Installing && w.Details) && w.Step != Confirm
+	return w.Step != Confirm || w.Plan.BlockedReason != ""
 }

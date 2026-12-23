@@ -93,13 +93,41 @@ func (m *Model) ctrlCWorkSettled() tea.Cmd {
 	return m.requestQuit()
 }
 
+// Confirming exit leaves the installation running. Only an explicit cancel
+// may interrupt it, and exit still waits for the install result and cleanup.
+func (m *Model) canCancelInstallOnExit() bool {
+	return m.busy && m.job == "install" && m.wizard.Inline && m.wizard.Step == core.Installing &&
+		!m.wizard.Cancelling && !m.wizard.ReadingStatus() && m.page == "overview" && m.inputLayer() == layerPage
+}
+
+func (m *Model) isInstallCancelOnExit(msg tea.Msg) bool {
+	if !m.canCancelInstallOnExit() {
+		return false
+	}
+	switch v := msg.(type) {
+	case tea.KeyPressMsg:
+		return !v.IsRepeat && v.String() == "esc"
+	case tea.MouseClickMsg:
+		if v.Button != tea.MouseLeft || m.tooltip.covers(v.X, v.Y) || m.notification.Covers(v.X, v.Y) {
+			return false
+		}
+		hit, ok := layout.Find(m.targets, "setup.cancel")
+		return ok && hit.Contains(v.X, v.Y) && v.Y < m.height-len(m.ctrlCHintLines(ctrlCWaitingHint))
+	}
+	return false
+}
+
 func (m *Model) ctrlCHintLines(hint string) []string {
 	if hint == "" || m.width <= 0 {
 		return nil
 	}
 	// A sufficiently narrow terminal wraps the warning rather than hiding
 	// the text that distinguishes a normal exit from discarding changes.
-	return strings.Split(layout.Wrap(m.tr(hint), m.width-m.ctrlCHintInset()), "\n")
+	text := m.tr(hint)
+	if hint == ctrlCWaitingHint && m.canCancelInstallOnExit() {
+		text = m.tr("navigation.ctrl_c.install_wait", m.wizard.CancelLabel(m.locale))
+	}
+	return strings.Split(layout.Wrap(text, m.width-m.ctrlCHintInset()), "\n")
 }
 
 func (m *Model) ctrlCHintInset() int {

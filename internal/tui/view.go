@@ -29,10 +29,7 @@ func (m *Model) resize(v tea.WindowSizeMsg) tea.Cmd {
 	if m.page == "proxies" {
 		m.proxyFrame().PrepareResize(max(1, v.Width))
 	}
-	if m.logoIntro.sized && (m.width != max(1, v.Width) || m.height != max(1, v.Height)) {
-		m.stopLogoIntro()
-	}
-	m.logoIntro.sized = true
+	m.arrival.sized = true
 	m.sidebar.reveal = true
 	wasWide := m.customizationWide()
 	m.width, m.height = max(1, v.Width), max(1, v.Height)
@@ -65,12 +62,8 @@ func (m *Model) resize(v tea.WindowSizeMsg) tea.Cmd {
 
 func (m *Model) populatePageBody(o *dashboardOptions) frame.Geometry {
 	g := dashboardGeometry(*o)
-	if o.firstStartRows > 0 {
-		o.firstStartLines = m.firstStartBanner(g.Width, o.firstStartRows, o.Now)
-	}
 	if o.InlineInstall {
 		card := m.inlineInstallCard(*o, g.Width)
-		m.paintLandscape(&card, o, g.Width)
 		o.Body.Block = card.Block
 		o.installClock = card.Clock
 		if m.inlineInstallState().Step == core.Source && !core.CompactSetup(g.Width, m.width, g.Height) {
@@ -113,10 +106,7 @@ func (m *Model) populatePageBody(o *dashboardOptions) frame.Geometry {
 		grid := profiles.Grid(g.Width)
 		start := max(0, min(m.scroll, grid.Total-g.Height))
 		o.Body.Block = profiles.Paint(grid, start, min(grid.Total, start+g.Height))
-		if start == 0 {
-			m.firstImportScene(g, grid, &o.Body.Block, o.Now)
-		}
-		o.Body.Start, o.Body.Total = start, max(grid.Total, len(o.Body.Lines))
+		o.Body.Start, o.Body.Total = start, grid.Total
 	case "proxies":
 		widget.ResizeInput(&m.proxies.Search, proxies.SearchInputWidth(g.Width))
 		proxies := m.proxyFrameFor(*o)
@@ -157,13 +147,11 @@ func (m *Model) renderFrame(repairFocus bool) {
 	o.Header = m.pageHeader()
 	// The overview uses foreground and background colors as pixels. Render
 	// its complete layer before dimming, including the install card and chart.
-	if modal && !m.lowColor() && (o.Page == "overview" || o.firstStartRows > 0) {
+	if modal && !m.lowColor() && o.Page == "overview" {
 		o.Dim = false
 	}
 	g := m.populatePageBody(&o)
-	// A short setup card can make room for diagnostics by dropping the
-	// landscape. Derive shortcuts from this frame's visible controls.
-	if !modal && !o.HideKeyHints {
+	if !modal && !o.HideKeyHints && !o.suppressFooter {
 		o.Hints = m.contextHints()
 		if !o.OverlayOwnsKeys && !m.quitting && m.inlineInstallFocused() &&
 			m.installLanguageAvailable() && !core.CompactSetup(g.Width, m.width, g.Height) {
@@ -259,12 +247,6 @@ func (m *Model) prepareFrame() {
 	case layerPage, layerDrawer, layerNumber:
 		m.dialogPointer = ""
 	}
-	if !m.logoVisible() {
-		m.stopLogoPulse()
-		m.stopLogoIntro()
-	} else if m.noColor || m.colorProfile < colorprofile.ANSI256 {
-		m.stopLogoIntro()
-	}
 	if m.sidebarVisible() {
 		m.sidebarOpen = false
 		if m.focus == "menu" {
@@ -289,6 +271,12 @@ func (m *Model) renderOverlay(base string, o *dashboardOptions) {
 		m.screen, m.targets = m.renderNetwork(base)
 	case layerWizard:
 		m.screen, m.targets = m.renderWizard(base)
+	case layerMirrorGuide:
+		if m.downloads.Open {
+			base, _ = m.renderWizard(base)
+			base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
+		}
+		m.screen, m.targets = m.renderMirrorGuide(base)
 	case layerProviders:
 		m.screen, m.targets = m.renderProviders(base)
 	case layerConnection:
@@ -356,9 +344,7 @@ func (m Model) View() tea.View {
 	view.ReportFocus = true // Blurring disarms a pending Ctrl+C confirmation.
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeAllMotion
-	if !m.arrival.moving() {
-		view.Cursor = m.inputCursor()
-	}
+	view.Cursor = m.inputCursor()
 	if view.Cursor != nil {
 		if view.Cursor.Position.Y >= noticeY {
 			view.Cursor = nil

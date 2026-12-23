@@ -1,11 +1,13 @@
 package core
 
 import (
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -16,16 +18,16 @@ import (
 // a single frame's form, service observation and terminal capabilities.
 type SetupView struct {
 	SetupStatus
-	Model                                        *Model
-	Form                                         SourceForm
-	Controls                                     widget.ControlState
-	Now                                          time.Time
-	Bar                                          widget.Progress
-	Status, StatusColor                          string
-	Issue, Preparing, Method, Wordmark           string
-	Busy, CanInstall, RouteChanged               bool
-	Compact, GuideAvailable, Guided, Light, Tall bool
-	InstallWidth                                 int
+	Model                          *Model
+	Form                           SourceForm
+	Controls                       widget.ControlState
+	Now                            time.Time
+	Bar                            widget.Progress
+	Status, StatusColor            string
+	Issue, Preparing, Method       string
+	Busy, CanInstall, RouteChanged bool
+	Compact, Guided, Light         bool
+	InstallWidth                   int
 }
 
 // The chart shares the measured column with the rest of the download
@@ -48,7 +50,6 @@ type builder struct {
 	width        int
 	roomy, tight bool
 	wideRows     int // Inner height of each column on a wide first-run page.
-	headerGap    layout.Region
 }
 
 func (d *InstallCard) Floating() bool { return d.Panel.X > 0 }
@@ -65,11 +66,7 @@ func (d *builder) line(value, color string) {
 
 func (d *builder) control(action, label string) {
 	id := "setup." + action
-	kind := widget.ButtonSecondary
-	if action == "details" {
-		kind = widget.ButtonText
-	}
-	value := widget.ButtonWithin(d.width, label, widget.ButtonOptions{Kind: kind, Surface: theme.Panel,
+	value := widget.ButtonWithin(d.width, label, widget.ButtonOptions{Kind: widget.ButtonSecondary, Surface: theme.Panel,
 		Focused: d.Controls.KeyboardFocus() == id, Hovered: d.Controls.Hover == id, Plain: d.Controls.Plain})
 	row := len(d.Lines)
 	d.Lines = append(d.Lines, layout.Crop(value, d.width))
@@ -82,13 +79,14 @@ func (d *builder) buttons(buttons ...modal.Action) {
 
 func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block {
 	room := d.width
+	result := footer && d.Model.Step == Result && d.Model.Problem == ""
 	row := make([]widget.ButtonSpec, len(buttons))
 	for i, button := range buttons {
 		id := "setup." + button.ID
 		primary := false
 		if i == len(buttons)-1 {
 			switch button.ID {
-			case "install", "retry", "start", "refresh", "import":
+			case "install", "retry", "start", "refresh", "done":
 				primary = true
 			case "resolve":
 				// Error recovery uses this group; the ordinary Check again uses control.
@@ -98,12 +96,12 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 		kind := widget.ButtonSecondary
 		if primary {
 			kind = widget.ButtonPrimary
-		} else if footer {
+		} else if footer && !result {
 			kind = widget.ButtonText
 		}
 		blocked := button.ID == "install" && !d.CanInstall || d.Model.Cancelling && button.ID == "cancel" ||
 			(button.ID == "start" || button.ID == "refresh" || button.ID == "import") && d.Busy || button.ID == "done" && d.Starting
-		compact := button.ID == "change-route" || button.ID == "choose-file" || button.ID == "resolve"
+		compact := button.ID == "cancel" || button.ID == "change-route" || button.ID == "choose-file" || button.ID == "resolve"
 		options := widget.ButtonOptions{
 			Kind: kind, Surface: theme.Panel, Compact: compact, Focused: !blocked && d.Controls.KeyboardFocus() == id, Hovered: d.Controls.Hover == id,
 			Disabled: blocked && !d.Busy, Busy: blocked && d.Busy, Plain: d.Controls.Plain,
@@ -118,16 +116,30 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 		}
 		row[i] = widget.ButtonSpec{ID: id, Label: button.Label, Options: options}
 	}
+	if result {
+		return widget.FooterButtons(room, row...)
+	}
 	var group layout.Block
 	line := ""
 	for _, button := range widget.FitButtons(room, row...) {
-		label := layout.Crop(widget.Button(button.Label, button.Options), d.width)
+		label := widget.Button(button.Label, button.Options)
+		if button.ID == "setup.cancel" {
+			// The panel inset supplies the compact button's marker and left padding.
+			label = layout.Slice(label, 2, ansi.StringWidth(label))
+		}
+		label = layout.Crop(label, d.width)
 		width := ansi.StringWidth(label)
 		if line != "" && ansi.StringWidth(line)+width > d.width {
 			group.Lines = append(group.Lines, line)
 			line = ""
 		}
-		if footer && (button.Options.Kind == widget.ButtonPrimary || button.ID == "setup.details") {
+		if footer && button.Options.Kind == widget.ButtonPrimary {
+			if button.ID == "setup.install" && d.Model.Step == Source {
+				note := d.Locale.T("dashboard.setup.manualStart")
+				if ansi.StringWidth(note)+width < d.width {
+					line = theme.Render(note, theme.Muted, theme.Panel, d.Controls.Dim)
+				}
+			}
 			line += strings.Repeat(" ", d.width-ansi.StringWidth(line)-width)
 		}
 		if !button.Options.Disabled && !button.Options.Busy {
@@ -146,13 +158,13 @@ func (v SetupView) Card(width, height, top int, full bool) InstallCard {
 	d.Guided = width >= 46 && v.Guided && v.Issue == ""
 	// Width and height already exclude the overview's sidebar and title.
 	available := height + top
-	wide := width >= 112 && d.Model.Step != Confirm
+	wide := width >= 112 && (d.Model.Step != Confirm || d.Model.Plan.BlockedReason != "")
 	standalone := full && width >= 96 && available >= 30
 	if d.Guided && (standalone || wide && available >= 34) {
 		page := d
 		page.roomy = available >= 38
 		if wide {
-			page.buildWide(width, available)
+			page.buildWide(width)
 		} else {
 			cols := width - 8
 			page.Panel.X = (width - cols) / 2
@@ -183,16 +195,22 @@ func (v SetupView) Card(width, height, top int, full bool) InstallCard {
 		d.Lines = lines
 		d.offsetControls(0, d.Panel.Y)
 	}
+	if d.Controls.KeyboardFocus() == "setup.cancel" {
+		if hit, ok := layout.Find(d.Targets, "setup.cancel"); ok {
+			marker := theme.Render(widget.IconFocus, theme.Focus, theme.Panel, d.Controls.Dim)
+			layout.PutRows(d.Lines, hit.X-2, hit.Y, marker, width)
+		}
+	}
+	if r := d.Chart; r.W > 0 {
+		layout.PutRows(d.Lines, r.X, r.Y, d.Model.Transfers.Rates.chart(r.W, r.H, d.Light), width)
+	}
 	return d.InstallCard
 }
 
 func (d *builder) buildPanel(width int) {
 	w := d.Model
-	title := d.Locale.T("dashboard.overview.service")
+	title := d.Locale.T("dashboard.setup.coreTitle")
 	inset := 2
-	if w.Step == Source {
-		title = d.Locale.T("dashboard.setup.coreTitle")
-	}
 	if d.Guided {
 		inset = PanelInset(width)
 	} else if w.Step == Source {
@@ -209,8 +227,8 @@ func (d *builder) buildPanel(width int) {
 			return
 		}
 		status, color := d.Status, d.StatusColor
-		if w.Installed() {
-			d.installHeader(title, theme.Background)
+		if w.Step == Installing || w.Step == Result {
+			d.installHeader(theme.Background)
 			row := d.TransferView.Row(w, "Mihomo", d.Now)
 			status, color = row.State, row.StateColor
 		} else {
@@ -220,10 +238,13 @@ func (d *builder) buildPanel(width int) {
 			layout.Crop(theme.Render("Mihomo   ", theme.Foreground, theme.Background, false)+theme.Render(status, color, theme.Background, false), width),
 			theme.Render(layout.Crop(d.Locale.T("wizard.enlarge"), width), theme.Foreground, theme.Background, false),
 		)
-		if w.ReadingStatus() {
-			d.Lines = append(d.Lines, theme.Render(layout.Crop(d.Locale.T("dashboard.setup.readingStatus"), width), theme.Muted, theme.Background, false))
-		} else if w.Step == Installing && !w.Installed() {
-			d.Lines = append(d.Lines, theme.Render(layout.Crop(d.TransferView.Phase(w), width), theme.Muted, theme.Background, false))
+		// The size notice has no interactive controls, but Esc still works.
+		if w.Step == Installing && !w.Cancelling && !w.ReadingStatus() {
+			hint := "Esc " + w.CancelLabel(d.Locale)
+			if ansi.StringWidth(hint) > width {
+				hint = "Esc " + d.Locale.T("wizard.cancel")
+			}
+			d.Lines = append(d.Lines, theme.Render(layout.Crop(hint, width), theme.Muted, theme.Background, false))
 		}
 		return
 	}
@@ -231,17 +252,9 @@ func (d *builder) buildPanel(width int) {
 	if d.roomy {
 		d.Blank()
 	}
-	if d.Guided {
-		if steps := d.setupSteps(d.width); steps != "" {
-			d.Lines = append(d.Lines, steps, "")
-			if d.roomy {
-				d.Blank()
-			}
-		}
-	}
 	d.StatusRow = len(d.Lines)
-	if w.Step != Source {
-		d.installHeader(title, theme.Panel)
+	if w.Step != Source && !(w.Step == Confirm && w.Plan.BlockedReason != "") {
+		d.installHeader(theme.Panel)
 		resultGap := w.Step == Result && (w.Problem != "" || w.Result.GeoData == nil && !d.Floating())
 		if d.roomy || !d.Guided || resultGap {
 			d.Blank()
@@ -251,19 +264,15 @@ func (d *builder) buildPanel(width int) {
 	case Installing, Result:
 		d.installJob()
 	case Confirm:
-		// An external installation can appear after the initial snapshot. Its
-		// replacement still requires the same reviewed plan as core management.
-		buttons := []modal.Action{{ID: "back", Label: d.Locale.T("wizard.back")}}
 		if w.Plan.BlockedReason != "" {
-			d.line(layout.Clean(d.Locale.Diagnostic(w.Plan.BlockedReason, w.Plan.BlockedDiagnostic)), theme.Error)
-		} else {
-			if w.Plan.ExistingVersion != "" {
-				d.line(d.Locale.T("wizard.replace_summary"), theme.Warning)
-				d.line(w.Plan.ExistingVersion+" → "+w.Plan.Release.Version, theme.Foreground)
-			}
-			buttons = append(buttons, modal.Action{ID: "install", Label: d.Locale.T("wizard.install")})
+			d.installBlocked()
+			break
 		}
-		d.buttons(buttons...)
+		if w.Plan.ExistingVersion != "" {
+			d.line(d.Locale.T("wizard.replace_summary"), theme.Warning)
+			d.line(w.Plan.ExistingVersion+" → "+w.Plan.Release.Version, theme.Foreground)
+		}
+		d.buttons(modal.Action{ID: "back", Label: d.Locale.T("wizard.back")}, modal.Action{ID: "install", Label: d.Locale.T("wizard.install")})
 	case Source:
 		d.installOptions(title)
 	}
@@ -273,6 +282,27 @@ func (d *builder) buildPanel(width int) {
 	d.Lines = widget.Panel(d.Lines, width, len(d.Lines)+2, inset, d.Controls.Dim)
 	d.Panel.W, d.Panel.H = width, len(d.Lines)
 	d.offsetControls(d.Panel.X+inset, 1)
+}
+
+func (d *builder) installBlocked() {
+	p := d.Model.Plan
+	d.line(d.Locale.T("wizard.install_blocked"), theme.PageTitleForeground)
+	d.Blank()
+	d.line(layout.Clean(d.Locale.Diagnostic(p.BlockedReason, p.BlockedDiagnostic)), theme.Error)
+	if issue, ok := errors.AsType[*diag.Error](p.BlockedDiagnostic); ok && issue.Code == "diagnostic.service.exists" {
+		d.Blank()
+		d.line(d.Locale.T("wizard.service_conflict"), theme.Foreground)
+		if d.Snapshot.Capabilities.Scope == "user" {
+			d.line("lazyclash core uninstall", theme.Accent)
+		}
+	}
+	back := []modal.Action{{ID: "back", Label: d.Locale.T("wizard.back")}}
+	if d.wideRows > 0 {
+		d.wideFooter(d.buttonGroup(back, true))
+	} else {
+		d.Blank()
+		d.buttons(back...)
+	}
 }
 
 func (d *builder) offsetControls(x, y int) {

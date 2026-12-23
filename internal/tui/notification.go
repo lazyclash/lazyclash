@@ -62,7 +62,7 @@ func (m *Model) notificationSource() notificationSource {
 }
 
 func (m *Model) feedbackDialogOpen() bool {
-	return m.network.Open || m.wizard.Open || m.downloads.Open || m.form != ""
+	return m.network.Open || m.wizard.Open || m.downloads.Open || m.mirrorGuideFocus != "" || m.form != ""
 }
 
 func (m *Model) prepareNotification(key, context string) {

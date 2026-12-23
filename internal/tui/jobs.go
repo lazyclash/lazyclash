@@ -21,7 +21,6 @@ type resultMsg struct {
 	// actionSucceeded tracks the mutation separately from the following read.
 	// A refresh failure must not leave a committed creation ready to submit again.
 	actionSucceeded   bool
-	firstStart        bool // A start was actually requested before any prior run.
 	savedProfile      *app.ProfileSaveResult
 	completedImport   *app.ProfileSaveResult
 	previousProfile   string
@@ -183,9 +182,9 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		m.stopCoreStatus()
 	}
 	if v.id == 1 {
-		m.logoIntro.loaded = true
+		m.arrival.loaded = true
 		if v.err != nil {
-			m.logoIntro.used = true
+			m.arrival.phase = arrivalOff
 		}
 	}
 	startCancelled := m.opCtx != nil && m.opCtx.Err() != nil
@@ -269,9 +268,7 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	m.finishImportFailure(v)
 	if !m.handleStartPortResult(v, startCancelled) {
 		m.finishInstallStart(v)
-		if v.firstStart && !startCancelled {
-			m.confirmFirstStart(v)
-		}
+
 	}
 	if !startCancelled && v.err == nil && v.actionSucceeded && v.hasSnapshot && m.notification.operation.Key == "terminal-proxy" {
 		m.offerTerminalActivation()

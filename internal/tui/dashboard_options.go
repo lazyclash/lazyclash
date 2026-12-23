@@ -34,12 +34,6 @@ func (m *Model) layoutOptions() dashboardOptions {
 		frame := m.proxyFrameFor(o)
 		o.BodyRange, o.BodyTopRows = frame.ShowRange(), frame.FixedRows()
 	}
-	if m.scene.waking {
-		g := dashboardGeometry(o)
-		if g.Width >= 46 && g.Height >= 15 {
-			o.firstStartRows = min(12, g.Height-10)
-		}
-	}
 	return o
 }
 
@@ -56,7 +50,6 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	o.settingsTab, o.Locale, o.Busy = m.settings.Tab, m.locale, m.busy
 	o.PlainButtons, o.Dim, o.SidebarOpen = m.lowColor(), m.dashboardDimmed(), m.sidebarOpen
 	o.Notifications, o.Spinner = items, m.spinner.View()
-	o.LogoFrame, o.LogoIntroFrame = m.logoFrame, m.logoIntro.frame
 	o.heldNotice = m.heldNotification()
 	o.NotificationStyle = m.notificationStyle()
 	o.CapsuleSwitches = m.switchGlyphs.capsule()
@@ -66,6 +59,8 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	}
 	o.KeyHintsPending = m.keyHints.pending
 	o.ShowKeyHintsPending = m.keyHints.showPending
+	// Suppress the footer without resizing the viewport and recentering the card.
+	o.suppressFooter = m.inlineInstallRunning()
 	if m.busy {
 		o.PendingOperation = m.notification.operation.Key
 	}

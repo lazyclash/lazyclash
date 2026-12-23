@@ -153,15 +153,8 @@ func (m *Model) startPortAction(id string) tea.Cmd {
 			// Never restart a core stopped by another client after this retry.
 			return m.startTerminalProxy(conflict, port)
 		}
-		first := !m.snapshot.HasRun
-		cmd := m.beginServiceCommand("start", func(ctx context.Context) (bool, error) {
-			// StartWithPort rechecks that the reviewed installation is still
-			// stopped. A different client may have run and stopped it meanwhile.
-			if first {
-				prefs, err := backend.ReadPreferences(ctx)
-				first = err == nil && !prefs.HasRun
-			}
-			return first, backend.StartWithPort(ctx, conflict, port)
+		cmd := m.beginServiceCommand("start", func(ctx context.Context) error {
+			return backend.StartWithPort(ctx, conflict, port)
 		})
 		if m.completedInstall != nil {
 			m.completedInstall.StartRequest = m.id

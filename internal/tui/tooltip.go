@@ -15,6 +15,9 @@ func (m *Model) tooltipFocus() string {
 	if p := &m.notification.Panel; p.Open && len(p.Targets) == 1 {
 		return p.Targets[0].ID
 	}
+	if m.mirrorGuideFocus != "" {
+		return m.mirrorGuideFocus
+	}
 	if m.network.Open {
 		return m.network.Focus
 	}

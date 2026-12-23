@@ -118,7 +118,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	m := newTestModel(context.Background(), f.backend, f.language)
 	m.snapshot, m.snapshotReady, m.busy, m.job = f.backend.snapshot, true, false, ""
 	m.message, m.failure, m.notification.Items = "", "", nil
-	m.logoIntro.used, m.width, m.height, m.page, m.focus = true, f.width, f.height, c.page, "content"
+	m.width, m.height, m.page, m.focus = f.width, f.height, c.page, "content"
 	m.wizard = core.New()
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.rules.Active, m.rules.Received = true, true

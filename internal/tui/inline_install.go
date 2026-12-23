@@ -12,7 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
-	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
@@ -28,6 +28,10 @@ func (m *Model) inlineInstallVisible() bool {
 	rechecking := m.wizard.FailedKind == "prepare" || m.wizard.Step == core.Confirm && m.wizard.Plan.ExistingVersion != ""
 	return m.completedInstall != nil || m.wizard.Inline && m.snapshotReady &&
 		(m.wizard.Step == core.Installing || m.wizard.Step == core.Result || !m.snapshotStale && (!m.snapshot.Installed || rechecking))
+}
+
+func (m *Model) inlineInstallRunning() bool {
+	return m.job == "install" && m.page == "overview" && m.inlineInstallVisible()
 }
 
 func (m *Model) inlineInstallFocused() bool {
@@ -46,6 +50,9 @@ func (m *Model) inlineInstallState() *core.Model {
 
 func (m *Model) syncInlineInstall() tea.Cmd {
 	m.reconcileInstallResult()
+	if m.snapshot.Installed {
+		m.downloads.FinishFirstInstall()
+	}
 	if m.inlineVersionCtx != nil && (!m.wizard.Inline || m.snapshot.Installed || m.snapshotStale || m.installPlatformUnavailable() || m.snapshot.ReleaseDownloadDiagnostic != nil) {
 		m.stopInlineVersionCheck()
 	}
@@ -70,9 +77,9 @@ func (m *Model) beginInlineInstall(local, takeFocus bool) tea.Cmd {
 		m.abortLookup()
 	}
 	if !m.wizard.Inline || m.wizard.Step == core.Result {
-		cfg := m.downloads.Saved
+		cfg, mirror := m.downloads.Saved, m.downloads.FirstInstallMirror
 		m.wizard, m.downloads = core.New(), downloads.New()
-		m.downloads.Saved = cfg
+		m.downloads.Saved, m.downloads.FirstInstallMirror = cfg, mirror
 		m.downloads.Reset()
 		m.downloads.Prefix.Placeholder = m.tr("wizard.network.prefix_placeholder")
 		m.wizard.Inline = true
@@ -192,6 +199,7 @@ func (m *Model) handleInlineWizardResult(v wizardMsg) tea.Cmd {
 		m.failure = ""
 	}
 	if v.kind == "install" && v.err == nil {
+		m.downloads.FinishFirstInstall()
 		w := &m.wizard
 		m.completedInstall = &core.Model{Step: core.Result, Result: v.result, LocalMode: w.LocalMode,
 			Transfers: w.Transfers, Progress: w.Progress, Plan: w.Plan}
@@ -263,12 +271,18 @@ func (m *Model) inlineCanInstall() bool {
 }
 
 func (m *Model) installReady() bool {
-	return !m.busy && !m.quitting && m.wizard.CanInstall(m.snapshot.ReleaseDownloadDiagnostic != nil, m.downloads.Route(), m.downloads.Saved)
+	return !m.busy && !m.quitting && m.wizard.CanInstall(m.snapshot.ReleaseDownloadDiagnostic != nil, m.downloads.Route(), m.downloads.Base())
 }
 
 func (m *Model) inlineInstallHint() string {
 	if m.inlineInstallCompact() && m.job != "install" {
 		return m.tr("navigation.hints.back")
+	}
+	switch m.focus {
+	case "setup." + networkview.MirrorGuide:
+		return m.controlActionHelp(m.tr("wizard.network.mirrors"))
+	case "setup." + networkview.CopyMirrorGuide:
+		return m.controlActionHelp(m.tr("wizard.network.copy_mirror_link"))
 	}
 	if m.inlineInputActive() {
 		if m.focus == "setup.prefix" || m.focus == "setup.proxy-url" {
@@ -282,31 +296,48 @@ func (m *Model) inlineInstallHint() string {
 		}
 		return m.tr("dashboard.setup.inputHint")
 	}
-	if m.focus == "setup.install" && !m.inlineCanInstall() {
-		return m.tr("navigation.hints.browse")
-	}
 	w := m.inlineInstallState()
+	if m.focus == "setup.install" {
+		if !m.inlineCanInstall() {
+			return m.tr("navigation.hints.browse")
+		}
+		if o := m.layoutOptions(); w.Step == core.Source && m.installGuideAvailable(o, dashboardGeometry(o)) {
+			hint := m.tr("dashboard.setup.installHint")
+			if m.arrival.active() {
+				hint += " · " + m.tr("navigation.hints.back")
+			}
+			return hint
+		}
+	}
 	if w.ReadingStatus() {
 		return m.tr("navigation.content")
 	}
 	if w.Step == core.Installing {
-		if m.focus == "content" {
-			return m.tr("dashboard.setup.progressBrowseHint", w.CancelLabel(m.locale))
-		}
-		return m.tr("dashboard.setup.progressHint", w.CancelLabel(m.locale))
+		return ""
 	}
-	if w.Step == core.Result {
+	if m.completedInstall != nil && !m.busy {
+		var label string
 		switch m.focus {
+		case "setup.start":
+			label = m.tr("dashboard.action.start")
 		case "setup.import":
-			if !m.busy && m.installStatus().CanImport() {
-				return m.controlActionHelp(m.tr("dashboard.setup.importSubscription"))
-			}
+			label = m.tr("dashboard.setup.importSubscription")
+		case "setup.refresh":
+			label = m.tr("header.refresh")
+		case "setup.done":
+			label = m.tr("dashboard.setup.viewOverview")
 		case "setup.geo-details":
 			if w.Details {
-				return m.controlActionHelp(m.tr("wizard.details_hide"))
+				label = m.tr("wizard.details_hide")
+			} else {
+				label = m.tr("wizard.details_show")
 			}
-			return m.controlActionHelp(m.tr("wizard.details_show"))
 		}
+		if label != "" {
+			return m.tr("dashboard.setup.resultActionHint", label)
+		}
+	}
+	if w.Step == core.Result {
 		return m.tr("dashboard.setup.resultHint")
 	}
 	return m.tr("dashboard.setup.hint")
@@ -317,6 +348,10 @@ func (m *Model) inlineInstallKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return false, nil
 	}
 	key := k.String()
+	if key == "esc" && m.completedInstall != nil && !m.busy {
+		m.dismissInstallResult()
+		return true, nil
+	}
 	if key == "esc" && m.wizard.ReadingStatus() {
 		m.returnToNavigation()
 		return true, nil
@@ -338,18 +373,16 @@ func (m *Model) inlineInstallKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	}
 	editing := m.completedInstall == nil && m.inlineInputActive()
-	if !editing {
-		if shortcuts.InstallLanguage.Matches(k) && m.installLanguageAvailable() {
-			if k.IsRepeat {
-				return true, nil
-			}
-			return true, m.switchInstallLanguage()
-		}
-		if m.sceneKey(k) {
+	if !editing && shortcuts.InstallLanguage.Matches(k) && m.installLanguageAvailable() {
+		if k.IsRepeat {
 			return true, nil
 		}
+		return true, m.switchInstallLanguage()
 	}
 	if key == "enter" || !editing && (key == "space" || key == " ") {
+		if k.IsRepeat && (m.completedInstall != nil || m.focus == "setup."+networkview.MirrorGuide || m.focus == "setup."+networkview.CopyMirrorGuide) {
+			return true, nil
+		}
 		if m.revealBeforeActivation(k) || !m.targetVisible(m.focus) {
 			return true, nil
 		}
@@ -445,7 +478,6 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 			if !m.busy && m.installStatus().CanImport() {
 				m.dismissInstallResult()
 				m.navigate("profiles")
-				m.scene.firstImport = !m.snapshot.HasRun && !profileview.HasSaved(m.snapshot.Profiles)
 				m.focusBodyControl("profiles.url")
 				_, cmd := m.profileAction("profiles.url")
 				return cmd
@@ -470,16 +502,14 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 		return nil
 	}
 	if m.job == "install" {
-		if action == "details" && !w.ReadingStatus() {
-			m.toggleTransferDetails()
-		} else if action == "cancel" {
+		if action == "cancel" {
 			return m.wizardActivate(action)
 		}
 		return nil
 	}
 	if m.busy {
 		switch action {
-		case "network", "version", "method":
+		case "network", "version", "method", networkview.MirrorGuide, networkview.CopyMirrorGuide:
 		case "local", "version-input", "prefix", "proxy-url":
 			if m.job != "resolve" && m.job != "prepare" && m.job != "check-update" {
 				return nil
@@ -490,6 +520,10 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 		}
 	}
 	switch action {
+	case networkview.MirrorGuide, networkview.CopyMirrorGuide:
+		if w.Step == core.Source && !w.LocalMode && (!m.busy || m.job == "check-update") {
+			return m.mirrorGuideAction(action)
+		}
 	case "version", "method":
 		if w.Step == core.Source {
 			m.openPageSelectionMenu("overview", id, m.installSelect(id))
@@ -531,7 +565,7 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 	case "local", "version-input", "prefix", "proxy-url":
 		m.focus = id
 		return m.updateInlineInput(nil)
-	case "install", "retry", "resolve", "details":
+	case "install", "retry", "resolve":
 		if action == "install" {
 			if !m.inlineCanInstall() {
 				return nil
@@ -553,18 +587,15 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) core.InstallCar
 	w := m.inlineInstallState()
 	g := dashboardGeometry(o)
 	status, _, color := headerCoreState(o)
-	scene := m.sceneAvailable(o, g)
+	guided := m.installGuideAvailable(o, g)
 	v := core.SetupView{
 		SetupStatus: m.installStatus(), Model: w, Now: o.Now,
 		Controls: widget.ControlState{Focus: m.focus, PointerFocus: m.pagePointer, Hover: m.hover, Plain: o.PlainButtons, Dim: o.Dim, Surface: theme.Panel},
 		Status:   status, StatusColor: color, Busy: m.busy,
-		Compact:        core.CompactSetup(width, m.width, g.Height),
-		GuideAvailable: scene, Guided: scene && !m.scene.simple && w.ShowSummary(),
-		Light: o.EffectiveTheme == prefs.ThemeLight, Tall: m.height >= 24,
-		Bar: m.downloadBar(0, theme.Panel, widget.ProgressStrip),
-	}
-	if o.installOnly && width >= 80 && v.Guided {
-		v.Wordmark = logoText(theme.Panel, o.Dim)
+		Compact: core.CompactSetup(width, m.width, g.Height),
+		Guided:  guided && w.ShowSummary(),
+		Light:   o.EffectiveTheme == prefs.ThemeLight,
+		Bar:     m.downloadBar(0, theme.Panel, widget.ProgressStrip),
 	}
 	switch w.Step {
 	case core.Source:
@@ -582,7 +613,7 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) core.InstallCar
 	case core.Confirm:
 		v.CanInstall = !v.Compact && !m.installPlatformUnavailable() && m.installReady()
 	case core.Installing, core.Result:
-		v.Method = m.downloads.Saved.Normalized().Method
+		v.Method = m.downloads.Base().Method
 	}
 	return v.Card(width, g.Height, o.BodyTopRows, o.installOnly)
 }

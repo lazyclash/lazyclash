@@ -150,7 +150,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 			}
 			for _, width := range []int{38, 20, tc.width} {
 				m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: tc.height})
-				if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.overview.service")) {
+				if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.setup.coreDownload")) {
 					t.Fatalf("%d-column transfer view obscured its heading:\n%s", width, ansi.Strip(m.screen))
 				}
 			}

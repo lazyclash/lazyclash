@@ -354,11 +354,17 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	var checks, resolves, prepares, installs, starts, imports atomic.Int32
 	scenario := os.Getenv("LAZYCLASH_INSTALL_PTY_SCENARIO")
 	b := &installFlowPTYBackend{fakeBackend: &fakeBackend{}}
+	if scenario == "mirror" {
+		b.prefs.FirstInstallMirror = "https://mirror.test/"
+	}
 	if os.Getenv("LAZYCLASH_INSTALL_PTY_THEME") == "light" {
 		b.prefs.Theme = prefs.ThemeLight
 	}
 	initial := app.Snapshot{
 		Capabilities: app.Capabilities{Scope: "user", Backend: service.BuiltinBackend, Runtime: app.Capability{Supported: true}},
+	}
+	if scenario == "service-conflict" {
+		initial.Capabilities.Backend = service.SystemdBackend
 	}
 	if scenario == "unsupported" {
 		initial.Capabilities.Runtime = app.Capability{Reason: "Core management requires Linux"}
@@ -484,6 +490,10 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	}
 	b.prepare = func(ctx context.Context, release release.Info, local string, _ bool) (app.InstallPlan, error) {
 		attempt := prepares.Add(1)
+		if scenario == "service-conflict" {
+			err := diag.New("diagnostic.service.exists", "service %s already exists; refusing to overwrite it", "lazyclash-mihomo.service")
+			return app.InstallPlan{Release: release, BlockedReason: err.Error(), BlockedDiagnostic: err}, nil
+		}
 		if scenario == "local-retry" {
 			if local != "/opt/mihomo" {
 				return app.InstallPlan{}, errors.New("fixture local path changed")
@@ -553,7 +563,9 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 				if err := waitForCapture(ctx, "sample"); err != nil {
 					return app.InstallResult{}, err
 				}
-				progress(download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 4 << 20, Total: 4 << 20, FileStatus: download.FileStaged})
+				for _, name := range []string{"geoip.metadb", "GeoIP.dat", "ASN.mmdb"} {
+					progress(download.Progress{Stage: "geodata", Detail: name, Downloaded: 4 << 20, Total: 4 << 20, FileStatus: download.FileStaged})
+				}
 				site := download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 16 << 10}
 				ticker := time.NewTicker(time.Second)
 				defer ticker.Stop()

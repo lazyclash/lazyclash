@@ -16,7 +16,6 @@ func TestWindowMeasuresFixedRowsBeforeScrolling(t *testing.T) {
 		sidebar             bool
 	}{
 		{"narrow setup", Window{Page: "overview", Width: 37, Height: 14, InlineInstall: true}, 0, 2, 37, 11, false},
-		{"landscape", Window{Page: "overview", Width: 115, Height: 24, FirstStartRows: 2}, 22, 5, 90, 18, true},
 		{"short proxies", Window{Page: "proxies", Width: 90, Height: 18, HasHeaderActions: true, BodyTopRows: 2, BodyRange: true}, 2, 5, 86, 11, false},
 		{"expanded transfer", Window{Width: 96, Height: 17, InstallOnly: true, HideKeyHints: true, BodyTopRows: 1}, 0, 1, 96, 16, false},
 	} {

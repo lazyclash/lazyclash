@@ -1,10 +1,6 @@
 package core
 
 import (
-	"strings"
-
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -12,8 +8,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
-	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 // SetupStatus describes the last service observation, independent of the
@@ -48,9 +42,6 @@ func (s SetupStatus) CanImport() bool {
 }
 
 func (s SetupStatus) ResultFocus() string {
-	if s.CanImport() {
-		return "setup.import"
-	}
 	return "setup." + s.ResultAction()
 }
 
@@ -75,32 +66,8 @@ func CompactSetup(width, columns, rows int) bool {
 	return width < 34 || columns < frame.MinInstallColumns || rows < 6
 }
 
-// These are milestones, not navigation controls. Import is optional. A
-// pre-existing configuration can already satisfy the middle milestone.
-func (s SetupStatus) Steps(width int, installed bool) string {
-	labels := []string{s.Locale.T("dashboard.setup.stepInstall"), s.Locale.T("dashboard.setup.stepProfile"), s.Locale.T("dashboard.setup.stepStart")}
-	configured := s.Fresh && profileview.HasSaved(s.Snapshot.Profiles)
-	running := installed && s.Fresh && Running(*s.Snapshot)
-	done := []bool{installed, configured, running}
-	active := !running
-	remaining := width
-	for i, label := range labels {
-		sign, color := s.Icons.Prefix(widget.IconOff), theme.Muted
-		if done[i] {
-			sign, color = s.Icons.Prefix(widget.IconCheck), theme.Success
-		} else if active {
-			sign, color, active = s.Icons.Prefix(widget.IconOn), theme.Accent, false
-		}
-		labels[i] = theme.Render(sign+label, color, theme.Panel, false)
-		remaining -= ansi.StringWidth(labels[i])
-	}
-	if remaining < 4 {
-		return ""
-	}
-	link := func(n int) string {
-		return " " + theme.Render(strings.Repeat("─", n-2), theme.Divider, theme.Panel, false) + " "
-	}
-	return labels[0] + link(remaining/2) + labels[1] + link(remaining-remaining/2) + labels[2]
+func (s SetupStatus) hasProfile() bool {
+	return s.Fresh && profileview.HasSaved(s.Snapshot.Profiles)
 }
 
 func (w *Model) CancelLabel(locale i18n.Localizer) string {

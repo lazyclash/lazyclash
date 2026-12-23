@@ -443,7 +443,7 @@ def run_suite(args, parser, preview):
             assert all(smoke.PROFILE_UPDATE_ICON not in "".join(row) for row in terminal.screen.cells[:3])
             (output / "profiles-empty.txt").write_text(terminal.screen.text())
             assert "Sources (" not in terminal.screen.text(), "source management remained in the Profiles header"
-            terminal.click_text("Subscription URL or local file path")
+            terminal.click_text("Subscription URL or config path")
             terminal.key(b"\r")
             assert not library().get("profiles"), "empty import created a profile"
             secret = "pty-private-token-q1234567"
@@ -807,7 +807,7 @@ def run_suite(args, parser, preview):
             terminal.key(b"7")
             terminal.wait("Resource Downloads")
             terminal.key(b"3")
-            terminal.click_text("Subscription URL or local file path")
+            terminal.click_text("Subscription URL or config path")
             terminal.wait("Esc Leave input")
             provider_name[0] = "My Airport"
             before = len(requests)
@@ -956,7 +956,7 @@ def run_activation_suite(binary, output, preview, args):
         new_position = terminal.screen.require_text("New")
 
         def import_from_page(name):
-            terminal.click_text("Subscription URL or local file path")
+            terminal.click_text("Subscription URL or config path")
             terminal.paste(f"{url}/{name}.yaml")
             terminal.wait("Enter Import")
             terminal.key(b"\r")
@@ -1000,7 +1000,7 @@ def run_activation_suite(binary, output, preview, args):
             dismiss_notifications(terminal)
             terminal.click_text(name + ".yaml")
             terminal.key(b"\x01\x0b")
-            terminal.wait("Subscription URL or local file path")
+            terminal.wait("Subscription URL or config path")
 
         def import_in_progress(validating=False):
             terminal.wait("Importing")

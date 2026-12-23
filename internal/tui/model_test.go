@@ -50,9 +50,9 @@ func TestInitialOverviewAndExplicitInstallFlow(t *testing.T) {
 	if m.wizard.Step != core.Result || m.wizard.Result.InstalledVersion != "v1.19.33" || m.busy {
 		t.Fatal("verified result not shown")
 	}
-	m, _ = clickTarget(t, m, "setup.done")
-	if m.wizard.Open || m.page != "overview" {
-		t.Fatal("Done did not return to Overview")
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.wizard.Open || m.page != "overview" || m.inlineInstallVisible() {
+		t.Fatal("Esc did not return to Overview")
 	}
 }
 

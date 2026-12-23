@@ -5,39 +5,8 @@ import (
 	"testing"
 )
 
-func TestFirstStartExitFadesSceneryBeforeCat(t *testing.T) {
-	for _, day := range []bool{false, true} {
-		for _, indexed := range []bool{false, true} {
-			o := Options{Width: 120, Height: 21, Phase: Awake, Light: day, Indexed: indexed, ExitTo: "#26303d"}
-			g, c := o.geometry(), o.palette()
-			full := Render(o)
-			o.Fade = FadeSteps / 2
-			half := Render(o)
-			p := canvas(o.Width, 2*o.Height)
-			o.sky(p, g, c)
-			o.wordmark(p, g, c)
-			o.cat(p, g, c)
-			if slices.Equal(full, half) || !slices.Equal(half, p.lines()) {
-				t.Fatal("only the scenery should fade during the first half of the exit")
-			}
-			o.Fade = FadeSteps
-			o.sky(p, g, c)
-			for _, row := range p {
-				for _, ink := range row {
-					if ink != o.ExitTo {
-						t.Fatalf("scenery still visible at exit: %+v", o)
-					}
-				}
-			}
-			if !slices.Equal(Render(o), p.lines()) {
-				t.Fatalf("foreground still visible at exit: %+v", o)
-			}
-		}
-	}
-}
-
 func TestStaggeredZs(t *testing.T) {
-	o := Options{Width: 96, Height: 18, Phase: About}
+	o := Options{Width: 96, Height: 18}
 	// The cyan top rows identify all three Zs independently of the lettering.
 	tops := func(frame int) []int {
 		o.Frame = frame

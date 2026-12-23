@@ -88,6 +88,7 @@ func (m *Model) terminalPromptAction(id string) tea.Cmd {
 		if m.snapshotStale || !m.snapshot.TerminalProxy.Desired || command != networkview.ActivationCommand(m.snapshot.TerminalProxy) {
 			return nil
 		}
+		m.exitResult.ActivationToPaste = command
 		return tea.Sequence(tea.SetClipboard(command), m.requestQuit())
 	}
 	if on, ok := m.navigationOptions().networkView().TerminalStatus().Toggle.Intent(); !ok || !on {

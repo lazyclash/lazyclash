@@ -315,9 +315,9 @@ func helpText(s, background string, dimmed bool) string {
 	keys := map[string]bool{
 		"Tab": true, "Enter": true, "Esc": true, "F1": true, "Ctrl+C": true,
 		shortcuts.HideHints.Help().Key: true, shortcuts.InstallLanguage.Help().Key: true,
-		shortcuts.ToggleSky.Help().Key: true, shortcuts.ToggleScene.Help().Key: true,
-		shortcuts.PetCat.Help().Key: true, shortcuts.TransferDetails.Help().Key: true,
-		"↑↓": true, "←→": true, "?": true, "q": true,
+		shortcuts.ToggleSky.Help().Key: true,
+		shortcuts.PetCat.Help().Key:    true,
+		"↑↓":                           true, "←→": true, "?": true, "q": true,
 	}
 	for i, word := range parts {
 		if word == "" {

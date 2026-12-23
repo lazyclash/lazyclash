@@ -71,7 +71,6 @@ func (m *Model) browsePage(page string) {
 	}
 	m.sidebar.reveal = true
 	if page != m.page {
-		m.scene.firstImport = false
 		m.proxies.StopTests()
 		if m.page == "proxies" {
 			m.closeProxySearches()
@@ -501,9 +500,6 @@ func (m *Model) repairPageFocus(cache *dashboardFrame) {
 	}
 	if m.page == "connections" && !m.canSortConnections() {
 		m.resizeConnectionSortFocus()
-	}
-	if m.focus == "setup.details" && !m.installSceneAvailable() {
-		m.focus = "content"
 	}
 	state := m.pageViews[m.page]
 	if state.profile != "" && state.focus == m.focus && m.restoredContentFocus(state) != m.focus {

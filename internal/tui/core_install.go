@@ -59,6 +59,9 @@ func (m *Model) resolveVersion(operation ...notificationOperation) tea.Cmd {
 		return m.checkInstallVersion(operation...)
 	}
 	cfg, selection := m.downloads.Saved, m.wizard.Selection()
+	if m.wizard.Inline {
+		cfg = m.downloads.Base()
+	}
 	if !m.wizard.Specific {
 		// Pin the shared version check, never look up mutable latest twice.
 		selection = m.wizard.UpdateCheck.LatestVersion
@@ -110,13 +113,13 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 	id := m.id
 	backend := m.backend
 	plan, cfg := m.wizard.Plan, m.downloads.Saved
+	if m.wizard.Inline && !m.wizard.LocalMode {
+		cfg = m.downloads.Base()
+	}
 	upgrading, check := m.wizard.Upgrading, m.wizard.UpgradeCheck
 	m.wizard.RefreshError = ""
 	m.wizard.UpgradeCancelled = false
 	m.wizard.Step = core.Installing
-	if m.wizard.Inline {
-		m.wizard.Details = false
-	}
 	if m.wizard.Inline && m.inlineInstallFocused() {
 		// Start at the active transfer. Tab reaches Cancel when the user chooses it.
 		m.focus, m.scroll = "content", 0
@@ -310,6 +313,8 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		}
 	case "save-network":
 		cfg := m.downloads.Saved.WithRoute(m.downloads.Draft)
+		previous := m.downloads.Saved.ForInstall(m.downloads.FirstInstallMirror)
+		m.downloads.FirstInstallMirror = ""
 		if w.Inline && !m.downloads.Open {
 			m.downloads.Saved = cfg
 			m.downloads.Reset()
@@ -324,8 +329,9 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 			return nil
 		}
 		failedLookup := m.downloads.ReturnFailure == "install-check" && m.downloads.ReturnProblem != ""
-		recheck := failedLookup || m.downloads.ReturnFocus == "method" && m.downloads.ReturnFailure == "" && !w.LocalMode && !w.Specific
-		if w.Inline && recheck && cfg.Normalized() != m.downloads.Saved.Normalized() {
+		editingSource := m.downloads.ReturnFocus == "method" || m.downloads.EditingSettings && w.Step == core.Source
+		recheck := failedLookup || editingSource && m.downloads.ReturnFailure == "" && !w.LocalMode && !w.Specific
+		if w.Inline && recheck && cfg.Normalized() != previous {
 			m.downloads.ResumeVersionCheck = true
 			if failedLookup && m.page == "overview" && m.focus == "setup.method" {
 				m.focus = "setup.resolve"

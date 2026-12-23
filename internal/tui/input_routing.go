@@ -11,6 +11,7 @@ const (
 	layerMenu
 	layerNetwork
 	layerWizard
+	layerMirrorGuide
 	layerNotice
 	layerForm
 	layerProviders
@@ -34,6 +35,8 @@ func (m *Model) inputLayer() inputLayer {
 // Keep the underlying dialog visible while that happens.
 func (m *Model) contentLayer() inputLayer {
 	switch {
+	case m.mirrorGuideFocus != "":
+		return layerMirrorGuide
 	case m.network.Open:
 		return layerNetwork
 	case m.wizard.Open || m.downloads.Open:
@@ -59,7 +62,7 @@ func (m *Model) hiddenDialog(layer inputLayer) bool {
 	if layer == layerNetwork {
 		return len(m.network.Controls) == 0
 	}
-	return (layer == layerWizard || layer == layerForm) && len(m.targets) == 0
+	return (layer == layerWizard || layer == layerForm || layer == layerMirrorGuide) && len(m.targets) == 0
 }
 
 // Bracketed paste is text, never a sequence of shortcuts.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -185,16 +186,25 @@ func (m TransferView) Phase(w *Model) string {
 	if w.Cancelling {
 		return m.Locale.T("wizard.cancelling_progress")
 	}
+	if w.Transfers.GeoStarted {
+		// A staged file still needs to be published before it is ready.
+		for _, name := range app.DefaultGeoFiles() {
+			if w.Transfers.File(name).FileStatus == "" {
+				return m.Locale.T("dashboard.setup.geoDownload")
+			}
+		}
+		return StageLabel(m.Locale, "geodata")
+	}
 	switch w.Progress.Stage {
 	case "query":
 		return m.Locale.T("header.connecting")
 	case "download":
 		if w.Downloading() {
-			return m.Locale.T("dashboard.setup.downloading")
+			return m.Locale.T("dashboard.setup.coreDownload")
 		}
 		return m.Locale.T("dashboard.setup.copyingCore")
 	case "extract", "verify":
 		return StageLabel(m.Locale, w.Progress.Stage)
 	}
-	return m.Locale.T("wizard.step.installing")
+	return m.Locale.T("dashboard.setup.installingCore")
 }

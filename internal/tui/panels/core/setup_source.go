@@ -119,16 +119,27 @@ func (d *builder) installIntro(heading, status string) {
 	} else {
 		d.Lines = append(d.Lines, heading, status)
 	}
-	if d.roomy || d.wideRows != 0 {
-		d.Blank()
-	}
-	d.line(d.Locale.T("dashboard.setup.purpose"), theme.Muted)
-	d.line(d.Locale.T("dashboard.setup.manualStart"), theme.Foreground)
 	if d.wideRows != 0 {
-		d.Blank()
-		d.line(strings.Repeat("─", d.width), theme.Divider)
+		return
+	}
+	if d.roomy {
 		d.Blank()
 	}
+	d.sourceHint()
+	if d.tight {
+		d.line(d.Locale.T("dashboard.setup.manualStart"), theme.Muted)
+	}
+}
+
+func (d *builder) sourceHint() {
+	hint := "dashboard.setup.sourceHelp"
+	switch {
+	case d.Model.LocalMode:
+		hint = "dashboard.setup.localHelp"
+	case d.Model.Specific:
+		hint = "dashboard.setup.pinnedHelp"
+	}
+	d.line(d.Locale.T(hint), theme.Muted)
 }
 
 func (d *builder) installButton() modal.Action {
@@ -148,9 +159,16 @@ func (d *builder) installFields(failed bool) {
 	form := d.Form
 	form.Width = d.width
 	form.Controls.Dim, form.Compact = d.Controls.Dim, d.Guided
+	showHint := d.wideRows != 0 && !failed && d.Preparing == "" && d.Model.Problem == "" && !d.Model.InstallCancelled
+	if showHint && !d.Model.LocalMode && !d.Model.Specific {
+		form.SourceHint = d.Locale.T("dashboard.setup.sourceHelp")
+	}
 	d.Append(form.render(action.Block))
-	if d.wideRows != 0 && !d.Model.Specific && !d.Model.LocalMode && d.Model.Problem == "" && d.Preparing == "" && !d.Model.InstallCancelled {
+	if showHint && form.SourceHint == "" {
 		d.Blank()
-		d.line(d.Locale.T("dashboard.setup.sourceHelp"), theme.Muted)
+		d.sourceHint()
+	}
+	if !d.tight && len(action.Lines) > 0 {
+		d.line(d.Locale.T("dashboard.setup.manualStart"), theme.Muted)
 	}
 }

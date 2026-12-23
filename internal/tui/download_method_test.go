@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/prefs"
 )
 
@@ -80,20 +81,29 @@ func TestSavedEnvironmentTabRemainsReachableWithoutProxy(t *testing.T) {
 	}
 }
 
-func TestOverviewSelectsPresetOrSavedAccelerator(t *testing.T) {
-	for _, tc := range []struct{ saved, want string }{
-		{"", "https://gh-proxy.org/"},
-		{"https://custom.example/", "https://custom.example/"},
-	} {
-		m := ready(&fakeBackend{prefs: prefs.Values{Network: download.Config{Method: download.MethodDirect, Prefix: tc.saved}}})
+func TestOverviewRequestsMissingAcceleratorAndReusesSavedAddress(t *testing.T) {
+	const prefix = "https://custom.example/"
+	for _, saved := range []string{"", prefix} {
+		m := ready(&fakeBackend{prefs: prefs.Values{Network: download.Config{Method: download.MethodDirect, Prefix: saved}}})
 		cmd := m.applyInstallChoice("setup.method", download.MethodAccelerated)
-		if m.job != "save-network" || m.downloads.Prefix.Value() != tc.want {
-			t.Fatalf("saved prefix %q: job=%q, editor=%q", tc.saved, m.job, m.downloads.Prefix.Value())
+		if m.downloads.Prefix.Value() != saved {
+			t.Fatalf("saved prefix %q: editor=%q", saved, m.downloads.Prefix.Value())
+		}
+		if saved == "" {
+			if m.busy || m.focus != "setup.prefix" || !m.downloads.Prefix.Focused() || m.inlineCanInstall() || m.downloads.Saved.Method != download.MethodDirect {
+				t.Fatal("an empty accelerator must prompt for an address before saving or downloading")
+			}
+			m.layout()
+			m, _ = update(m, paste(prefix), special(tea.KeyEnter))
+			m, cmd = update(m, special(tea.KeyEnter))
+		}
+		if m.job != "save-network" {
+			t.Fatalf("expected address to be saved, got job %q", m.job)
 		}
 		m, _ = update(m, inlineOperationMsg(t, cmd))
-		want := download.Config{Method: download.MethodAccelerated, Prefix: tc.want}
+		want := download.Config{Method: download.MethodAccelerated, Prefix: prefix}
 		if m.downloads.Open || m.downloads.Saved != want {
-			t.Fatalf("saved prefix %q: overview route=%+v", tc.saved, m.downloads.Saved)
+			t.Fatalf("saved prefix %q: overview route=%+v", saved, m.downloads.Saved)
 		}
 	}
 }
@@ -228,5 +238,89 @@ func TestEnvironmentProxyStatusNeverDisplaysCredentials(t *testing.T) {
 	plain := ansi.Strip(strings.Join(doc.Lines, "\n"))
 	if !strings.Contains(plain, "Environment proxy detected") || strings.Contains(plain, "secret-pass") || strings.Contains(plain, "sensitive-user") {
 		t.Fatalf("environment status is missing or exposes credentials: %s", plain)
+	}
+}
+
+func TestFirstInstallMirrorFollowsInlineChecksAndDownload(t *testing.T) {
+	const prefix = "https://mirror.example/"
+	want := download.Config{Method: download.MethodAccelerated, Prefix: prefix}
+	var calls []download.Config
+	b := &fakeBackend{prefs: prefs.Values{FirstInstallMirror: prefix}}
+	b.save = func(context.Context, download.Config) error {
+		t.Fatal("a default must not save the global download method")
+		return nil
+	}
+	b.checkUpdate = func(_ context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
+		calls = append(calls, cfg)
+		return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel}, nil
+	}
+	b.resolve = func(_ context.Context, _ string, cfg download.Config) (release.Info, error) {
+		calls = append(calls, cfg)
+		return testRelease(), nil
+	}
+	b.install = func(_ context.Context, p app.InstallPlan, cfg download.Config, _ func(download.Progress)) (app.InstallResult, error) {
+		calls = append(calls, cfg)
+		b.snapshot = onboardingDefaultSnapshot()
+		return app.InstallResult{InstalledVersion: p.Release.Version}, nil
+	}
+	m := newTestModel(t.Context(), b, "en")
+	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
+	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if m.downloads.Route() != want || m.downloads.Changed() || m.downloads.Prefix.Value() != prefix || !m.inlineCanInstall() {
+		t.Fatalf("unexpected initial route: %+v, prefix=%q", m.downloads.Route(), m.downloads.Prefix.Value())
+	}
+	m, _ = update(m, key("7"))
+	m.openDownloads()
+	if m.downloads.Route().Method != download.MethodDirect || m.downloads.Changed() {
+		t.Fatal("install hint leaked into settings")
+	}
+	m.closeDownloads()
+	m, _ = update(m, key("1"))
+	m, cmd = clickTarget(t, m, "setup.install")
+	for _, job := range []string{"resolve", "prepare", "install"} {
+		if m.job != job {
+			t.Fatalf("expected %s, got %q", job, m.job)
+		}
+		m, cmd = update(m, inlineOperationMsg(t, cmd))
+	}
+	if len(calls) != 3 || calls[0] != want || calls[1] != want || calls[2] != want {
+		t.Fatalf("unexpected check, resolution or download routes: %+v", calls)
+	}
+	if m.downloads.FirstInstallMirror != "" || m.downloads.Saved.Method != download.MethodDirect || m.downloads.Changed() {
+		t.Fatal("hint survived successful installation")
+	}
+}
+
+func TestFirstInstallMirrorFailureCanSwitchToDirect(t *testing.T) {
+	b := &fakeBackend{prefs: prefs.Values{FirstInstallMirror: "https://mirror.example/"}}
+	m := ready(b)
+	m.checkInstallVersion()
+	m, _ = update(m, inlineVersionMsg{ctx: m.inlineVersionCtx, err: errors.New("mirror unavailable")})
+	if m.inlineCanInstall() || m.downloads.Route().Method != download.MethodAccelerated {
+		t.Fatal("mirror failure silently changed source")
+	}
+	cmd := m.applyInstallChoice("setup.method", download.MethodDirect)
+	m, cmd = update(m, inlineOperationMsg(t, cmd))
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if !m.inlineCanInstall() || m.downloads.Route() != (download.Config{Method: download.MethodDirect}) || m.downloads.FirstInstallMirror != "" {
+		t.Fatalf("manual selection did not replace hint: %+v", m.downloads.Route())
+	}
+}
+
+func TestFirstInstallMirrorRechecksAfterSavingDirectInSettings(t *testing.T) {
+	b := &fakeBackend{prefs: prefs.Values{FirstInstallMirror: "https://mirror.example/"}}
+	var checked download.Config
+	b.checkUpdate = func(_ context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
+		checked = cfg
+		return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel}, nil
+	}
+	m := ready(b)
+	m, _ = update(m, key("7"))
+	m.openDownloads()
+	m, cmd := update(m, inlineOperationMsg(t, m.saveDownloads()))
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if checked.Method != download.MethodDirect || m.downloads.FirstInstallMirror != "" || m.downloads.Changed() {
+		t.Fatalf("saved direct route did not replace the initial mirror: %+v", checked)
 	}
 }

@@ -254,8 +254,38 @@ func TestTerminalStartsAfterConfirmationAndOffersActivation(t *testing.T) {
 	m.layout()
 	m.snapshot.TerminalProxy.State = "off"
 	m, _ = update(m, enter)
-	if m.quitting || m.form != "" {
+	if m.quitting || m.form != "" || m.exitResult.ActivationToPaste != "" {
 		t.Fatal("stale command was offered")
+	}
+}
+
+func TestTerminalActivationExitResult(t *testing.T) {
+	const command = "source '/home/a b/bash.sh'"
+	for _, tc := range []struct{ action, want string }{
+		{"enter", command}, {"click", command}, {"later", ""}, {"quit", ""},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			b := hostTUNBackend()
+			b.snapshot.TerminalProxy = shellproxy.Status{State: "pending", Pending: true, Desired: true, ActivationCommand: command}
+			m := ready(b)
+			defer m.stopRuntime()
+			m.form = terminalForm
+			m.terminalPrompt = terminalPrompt{command: command, focus: "terminalPrompt.confirm"}
+			m.layout()
+			switch tc.action {
+			case "enter":
+				m, _ = update(m, special(tea.KeyEnter))
+			case "click":
+				m, _ = clickTarget(t, m, "terminalPrompt.confirm")
+			case "later":
+				m, _ = update(m, special(tea.KeyEsc), key("q"))
+			case "quit":
+				m, _ = update(m, key("q"))
+			}
+			if !m.quitting || m.exitResult.ActivationToPaste != tc.want {
+				t.Fatalf("quitting=%t, activation to paste=%q, want %q", m.quitting, m.exitResult.ActivationToPaste, tc.want)
+			}
+		})
 	}
 }
 

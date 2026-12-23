@@ -13,6 +13,8 @@ type Model struct {
 	ReturnFocus, ReturnProblem, ReturnFailure string
 	ResumeVersionCheck                        bool
 	Saved, Draft                              download.Config
+	FirstInstallMirror                        string
+	EditingSettings                           bool
 	Prefix, Proxy                             textinput.Model
 	PreviewURL                                bool
 	Checks
@@ -26,10 +28,29 @@ func New() Model {
 	}
 }
 
+// Base is the route used by the current form before any edits. The settings
+// dialog must show the persistent choice even during an inline installation.
+func (m *Model) Base() download.Config {
+	if m.Open && m.EditingSettings {
+		return m.Saved.Normalized()
+	}
+	return m.Saved.ForInstall(m.FirstInstallMirror)
+}
+
 func (m *Model) Reset() {
-	m.Draft = m.Saved.Normalized()
+	m.Draft = m.Base()
 	m.Prefix.SetValue(m.Draft.Prefix)
 	m.Proxy.SetValue(m.Draft.ProxyURL)
+}
+
+func (m *Model) FinishFirstInstall() {
+	if m.FirstInstallMirror == "" {
+		return
+	}
+	m.FirstInstallMirror = ""
+	if !m.Open {
+		m.Reset()
+	}
 }
 
 func (m *Model) Field(id string) *textinput.Model {
@@ -44,12 +65,12 @@ func (m *Model) Field(id string) *textinput.Model {
 
 func (m *Model) Route() download.Config {
 	if m.Draft.Method == "" {
-		return m.Saved.Normalized()
+		return m.Base()
 	}
 	return m.Saved.WithRoute(m.Draft)
 }
 
-func (m *Model) Changed() bool { return m.Route() != m.Saved.Normalized() }
+func (m *Model) Changed() bool { return m.Route() != m.Base() }
 
 func (m *Model) Methods() []string {
 	methods := []string{download.MethodDirect, download.MethodAccelerated, download.MethodProxy}

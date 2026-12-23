@@ -77,11 +77,8 @@ type Model struct {
 	dialogBounds     layout.Region
 	tooltip          tooltipState
 	scroll, total    int
-	logoFrame        int
-	logoGeneration   uint64
 	arrival          installArrival
-	logoIntro        logoIntroState
-	scene            installScene
+	blurred          bool
 	about            *about.Model
 	sidebarOpen      bool
 	sidebar          sidebarState
@@ -95,6 +92,7 @@ type Model struct {
 	websiteList      *websiteListState
 	lingerFocus      string
 	terminalPrompt   terminalPrompt
+	exitResult       ExitResult
 	tunFocus         string
 	tunConfirm       tunConfirmation
 	settings         settings.Model
@@ -122,6 +120,7 @@ type Model struct {
 	statusCancel     context.CancelFunc
 	wizard           core.Model
 	downloads        downloads.Model
+	mirrorGuideFocus string
 	completedInstall *core.Model
 	runtime          runtimeState
 	connections      connections.Model
@@ -174,6 +173,7 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	m.editorPreference = saved.Editor
 	m.keyHints.hidden = saved.HideKeyHints
 	m.downloads.Saved = saved.Network.Normalized()
+	m.downloads.FirstInstallMirror = saved.FirstInstallMirror
 	m.downloads.Draft = m.downloads.Saved
 	m.profilesUI = profiles.New(m.locale)
 	m.message = m.tr("model.loading")
@@ -193,7 +193,18 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	return m
 }
 
+type ExitResult struct {
+	// ActivationToPaste is the command sent to the terminal on Copy and quit.
+	// The terminal may ignore the clipboard request.
+	ActivationToPaste string
+}
+
 func Run(ctx context.Context, backend Backend, websites websiteStore, languages ...string) error {
+	_, err := RunWithResult(ctx, backend, websites, languages...)
+	return err
+}
+
+func RunWithResult(ctx context.Context, backend Backend, websites websiteStore, languages ...string) (ExitResult, error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	last, err := terminal.NewProgram(New(runCtx, backend, websites, languages...), os.Stdout,
@@ -205,8 +216,9 @@ func Run(ctx context.Context, backend Backend, websites websiteStore, languages 
 		if m.profileDialogs.editor.tempDir != "" {
 			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", layout.Clean(m.profileDialogs.editor.path)))
 		}
+		return m.exitResult, err
 	}
-	return err
+	return ExitResult{}, err
 }
 
 func (m Model) Init() tea.Cmd {

@@ -96,7 +96,7 @@ func (m *Model) renderDialogNotifications(o dashboardOptions) []notice.Overlay {
 // dialogLayer reports an input owner drawn above the page.
 func dialogLayer(layer inputLayer) bool {
 	switch layer {
-	case layerNetwork, layerWizard, layerForm, layerProviders, layerConnection:
+	case layerNetwork, layerWizard, layerMirrorGuide, layerForm, layerProviders, layerConnection:
 		return true
 	}
 	return false

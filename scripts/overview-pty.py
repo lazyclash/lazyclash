@@ -1582,6 +1582,9 @@ def exercise_activation_command(preview, terminal, output, words, args):
 
     terminal.wait(words["dashboard.network.pending"])
     open_terminal_settings(terminal, words)
+    for line in words["network.terminalConfig.defaultHelp"].splitlines():
+        terminal.screen.require_text(line)
+    preview.capture(terminal, output, "terminal-default-160x45", args)
     terminal.resize(40, 24)
     terminal.settle()
     command = "source '/home/demo/.config/lazyclash/shell/bash.sh'"
@@ -1722,13 +1725,18 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             import base64
             terminal.wait(words["terminal.title"])
             focus_control(terminal, words["dashboard.overview.network"], heading_focused)
-            terminal.key(b"\t\r")
+            terminal.key(b"\t\t\r")  # Skip the settings gear and activate the switch.
             terminal.wait(words["terminal.startConfirm"])
             for title, stage in (("terminal.startConfirm", "start"), ("terminal.copyQuit", "activate")):
                 for width, height in ((120, 32), (80, 24), (40, 16)):
                     terminal.resize(width, height)
                     terminal.settle()
                     terminal.wait(words[title])
+                    if stage == "activate":
+                        x, top = terminal.screen.require_text(words["terminal.activateTitle"])
+                        _, end = terminal.screen.require_text("source '")
+                        body = "".join("".join(row[x:width-x]) for row in terminal.screen.cells[top+1:end])
+                        assert "".join(body.split()) == "".join(words["terminal.activateHelp"].split()), body
                     preview.capture(terminal, output, f"{stage}-{width}x{height}", args)
                 if stage == "start":
                     terminal.key(b"\t\r")

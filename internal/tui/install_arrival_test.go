@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,13 +18,19 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 )
 
+func newInstallTestModel(t *testing.T) Model {
+	t.Helper()
+	t.Setenv("NO_COLOR", "")
+	return newTestModel(t.Context(), &fakeBackend{}, "en")
+}
+
 func freshInstall(t *testing.T, width, height int) Model {
 	t.Helper()
-	m := newLogoIntroModel(t)
+	m := newInstallTestModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: height})
 	m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	if m.arrival.phase != arrivalCard || !m.arrival.start.IsZero() || m.inlineVersionCtx == nil || m.targetVisible("setup.install") {
+	if m.arrival.phase != arrivalCard || m.inlineVersionCtx == nil || m.targetVisible("setup.install") {
 		t.Fatalf("expected a stationary card with a pending lookup at %dx%d: %+v", width, height, m.arrival)
 	}
 	if !strings.Contains(ansi.Strip(m.View().Content), m.tr("dashboard.setup.checking")) {
@@ -33,14 +40,9 @@ func freshInstall(t *testing.T, width, height int) Model {
 	return m
 }
 
-func arrivalAt(m Model, elapsed time.Duration) Model {
-	m, _ = update(m, arrivalTick{start: m.arrival.start, now: m.arrival.start.Add(elapsed)})
-	return m
-}
-
 func TestInstallArrivalStartupOrder(t *testing.T) {
 	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
-		m := newLogoIntroModel(t)
+		m := newInstallTestModel(t)
 		events := []tea.Msg{tea.WindowSizeMsg{Width: 120, Height: 32}, tea.ColorProfileMsg{Profile: colorprofile.TrueColor}, m.snapshotCmd(m.id, m.opCtx, true)()}
 		for i, event := range order {
 			m, _ = update(m, events[event])
@@ -54,7 +56,7 @@ func TestInstallArrivalStartupOrder(t *testing.T) {
 				t.Fatalf("pending check offered download or blocked source selection: %v", order)
 			}
 		}
-		if m.arrival.phase != arrivalCard || m.logoIntro.waiting || !m.logoIntro.used || m.busy {
+		if m.arrival.phase != arrivalCard || m.busy {
 			t.Fatalf("wrong startup state after %v: %+v", order, m.arrival)
 		}
 		m.stopInlineVersionCheck()
@@ -72,7 +74,7 @@ func TestInstallArrivalFirstFrameIsStaticAndInteractive(t *testing.T) {
 			}
 			assertScreen(t, m, w, h)
 			view := ansi.Strip(m.View().Content)
-			for _, label := range []string{"Install Mihomo core", "Mihomo is a proxy core.", "Start manually once installed.", "v1.19.33", "Download and install", "Enter Install"} {
+			for _, label := range []string{"Install Mihomo core", m.tr("dashboard.setup.sourceHelp"), m.tr("dashboard.setup.manualStart"), "v1.19.33", "Download and install", "Enter Install"} {
 				if !strings.Contains(view, label) {
 					t.Fatalf("missing %q on the first frame:\n%s", label, view)
 				}
@@ -84,12 +86,16 @@ func TestInstallArrivalFirstFrameIsStaticAndInteractive(t *testing.T) {
 			}
 			right := panel.X + panel.W
 			if w >= 112 && h >= 31 {
-				if panel.W < w*3/4 || panel.H < h/2 {
-					t.Fatalf("wide setup wasted the viewport: %+v", panel)
+				if panel.W < w*3/4 || panel.H != 17 {
+					t.Fatalf("unexpected compact setup dimensions: %+v", panel)
 				}
-				right, _ = installTextPosition(t, view, m.tr("dashboard.setup.environment"))
+				var sideRow int
+				right, sideRow = installTextPosition(t, view, m.tr("dashboard.setup.environment"))
+				if sideRow != card.StatusRow {
+					t.Fatalf("misaligned setup headings: left %d, right %d", card.StatusRow, sideRow)
+				}
 			}
-			if (w >= 80) != strings.Contains(view, logo) || card.Chart.W != 0 {
+			if strings.Contains(view, logo) || strings.Contains(view, "First start") || card.Chart.W != 0 {
 				t.Fatalf("incorrect text header or premature chart: %s", view)
 			}
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
@@ -101,9 +107,8 @@ func TestInstallArrivalFirstFrameIsStaticAndInteractive(t *testing.T) {
 				}
 			}
 			before, action := m.screen, findTarget(t, m, "setup.install")
-			m, _ = update(m, installSceneTick(m.scene.generation), arrivalTick{})
-			if m.screen != before || m.scene.armed || m.scene.cache != nil || m.targetVisible(installCat) ||
-				m.targetVisible(installSky) || findTarget(t, m, action.ID) != action || m.focus != action.ID {
+			m.layout()
+			if m.screen != before || findTarget(t, m, action.ID) != action || m.focus != action.ID {
 				t.Fatal("the first-run page retained an animation or moved the primary action")
 			}
 			for _, id := range []string{"setup.version", "setup.method", "setup.install"} {
@@ -116,10 +121,59 @@ func TestInstallArrivalFirstFrameIsStaticAndInteractive(t *testing.T) {
 	}
 }
 
+func checkInstallGlobalHints(t *testing.T, m *Model, visible bool) {
+	t.Helper()
+	footer := ansi.Strip(m.screen[strings.LastIndexByte(m.screen, '\n')+1:])
+	if !visible && !m.keyHints.hidden && strings.TrimSpace(footer) != "" {
+		t.Fatalf("unexpected installation footer %q", footer)
+	}
+	if strings.Contains(footer, m.tr("dashboard.footer.quit")) != visible ||
+		strings.Contains(footer, "Ctrl+T") != visible {
+		t.Fatalf("expected quit and Ctrl+T hints visible=%v, got %q", visible, footer)
+	}
+}
+
+func TestInstallTransferPreservesFooterPreference(t *testing.T) {
+	for _, width := range []int{48, 80, 120} {
+		for _, hidden := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d/hidden=%v", width, hidden), func(t *testing.T) {
+				m := freshInstall(t, width, 24)
+				m.keyHints.hidden = hidden
+				m.layout()
+				m.wizard.Plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
+				_ = m.runCoreInstall()
+				defer m.cancel()
+				p := download.Progress{Stage: "download", Downloaded: 20, Total: 100}
+				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
+				checkInstallGlobalHints(t, &m, false)
+				m, _ = update(m, ctrlT())
+				if m.keyHints.hidden != hidden || m.keyHints.pending || m.job != "install" {
+					t.Fatal("Ctrl+T changed the footer preference during installation")
+				}
+				checkInstallGlobalHints(t, &m, false)
+				x, y := installTextPosition(t, ansi.Strip(m.screen), "Esc")
+				m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				if !m.wizard.Cancelling || !errors.Is(m.opCtx.Err(), context.Canceled) {
+					t.Fatal("clicking Esc did not cancel the download")
+				}
+				checkInstallGlobalHints(t, &m, false)
+				m, _ = update(m, wizardMsg{id: m.id, kind: "install", err: context.Canceled})
+				if m.keyHints.hidden != hidden {
+					t.Fatal("cancellation changed the saved footer preference")
+				}
+				if hidden || width >= 80 {
+					checkInstallGlobalHints(t, &m, !hidden)
+				}
+			})
+		}
+	}
+}
+
 func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 	for _, size := range [][2]int{{96, 31}, {112, 31}, {120, 32}, {160, 45}, {239, 54}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m := freshInstall(t, size[0], size[1])
+			checkInstallGlobalHints(t, &m, true)
 			panel := m.inlineInstallCard(m.navigationOptions(), m.width).Panel
 			button := findTarget(t, m, "setup.install")
 			right := button.X + button.W
@@ -131,7 +185,15 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 				}
 				if c := card.Clock; c.Label != "" {
 					x, y := installTextPosition(t, ansi.Strip(m.screen), c.Label)
-					if x != c.X || y != c.Y || y != card.StatusRow || x+ansi.StringWidth(c.Label) != right {
+					wantRow := card.StatusRow
+					if m.job == "install" {
+						cancel := findTarget(t, m, "setup.cancel")
+						wantRow = cancel.Y
+						if x <= cancel.X+cancel.W {
+							t.Fatalf("%s clock overlaps cancel: %+v, %+v", stage, c, cancel)
+						}
+					}
+					if x != c.X || y != c.Y || y != wantRow || x+ansi.StringWidth(c.Label) != right {
 						t.Fatalf("%s detached the elapsed time: (%d,%d), logical %+v", stage, x, y, c)
 					}
 				}
@@ -158,14 +220,16 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 				p := download.Progress{Stage: stage, Detail: "geoip.metadb", Total: 100, Downloaded: 25}
 				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
 				check(stage)
+				checkInstallGlobalHints(t, &m, false)
 			}
 			s := onboardingDefaultSnapshot()
 			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s,
 				result: app.InstallResult{InstalledVersion: s.Version, GeoData: &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}}})
 			check("result")
+			checkInstallGlobalHints(t, &m, true)
 			m, _ = clickTarget(t, m, "setup.geo-details")
 			expanded := m.inlineInstallCard(m.navigationOptions(), m.width)
-			if !expanded.Floating() || !strings.Contains(m.screen, "GeoSite.dat") || m.targetVisible(installCat) {
+			if !expanded.Floating() || !strings.Contains(m.screen, "GeoSite.dat") {
 				t.Fatal("file disclosure lost the panel or restored decoration")
 			}
 			m, _ = clickTarget(t, m, "setup.geo-details")
@@ -197,7 +261,7 @@ func TestInstallArrivalFirstInput(t *testing.T) {
 				m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 				m, _ = update(m, inlineOperationMsg(t, cmd))
 				hit := findTarget(t, m, "setup.install")
-				if m.arrival.phase != arrivalCard || m.arrival.moving() || m.busy || m.wizard.InstallRequested || m.targetVisible("nav.overview") {
+				if m.arrival.phase != arrivalCard || m.busy || m.wizard.InstallRequested || m.targetVisible("nav.overview") {
 					t.Fatal("the first card should offer installation without starting it")
 				}
 				switch event {
@@ -226,7 +290,7 @@ func TestInstallArrivalFirstInput(t *testing.T) {
 						t.Fatalf("Esc did not return to navigation: %s", m.focus)
 					}
 					m, _ = update(m, key("3"), key("1"))
-					if m.dashboardOptions().installOnly || m.arrival.moving() {
+					if m.dashboardOptions().installOnly {
 						t.Fatal("re-entering overview replayed setup")
 					}
 					return
@@ -240,17 +304,62 @@ func TestInstallArrivalFirstInput(t *testing.T) {
 	}
 }
 
-func TestInstallArrivalNarrowTogglesAndGeoData(t *testing.T) {
+func TestInstallArrivalCancelDuringDownload(t *testing.T) {
+	for _, action := range []string{"click", "quit-click", "quit-escape"} {
+		t.Run(action, func(t *testing.T) {
+			m := freshInstall(t, 183, 47)
+			m.wizard.Plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
+			_ = m.runCoreInstall()
+			defer m.cancel()
+			ctx := m.opCtx
+			p := download.Progress{Stage: "download", Downloaded: 8, Total: 100}
+			m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
+			clock := m.inlineInstallCard(m.navigationOptions(), m.width).Clock
+			m, _ = update(m, tea.MouseClickMsg{X: clock.X, Y: clock.Y, Button: tea.MouseLeft})
+			if ctx.Err() != nil || m.wizard.Cancelling {
+				t.Fatal("clicking elapsed time cancelled the installation")
+			}
+			exiting := action != "click"
+			if exiting {
+				m, _ = confirmCtrlCForTest(m)
+				if !strings.Contains(ansi.Strip(m.View().Content), "Esc "+m.wizard.CancelLabel(m.locale)) {
+					t.Fatal("waiting for exit hid the cancel shortcut")
+				}
+				m, _ = update(m, tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
+				if !m.ctrlQuit.waiting || ctx.Err() != nil {
+					t.Fatal("confirmed quit should wait without accepting unrelated actions")
+				}
+			}
+			if action == "quit-escape" {
+				m, _ = update(m, special(tea.KeyEscape))
+			} else {
+				x, y := installTextPosition(t, ansi.Strip(m.View().Content), m.wizard.CancelLabel(m.locale))
+				m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+			}
+			if !errors.Is(ctx.Err(), context.Canceled) || !m.wizard.Cancelling || !m.busy || m.quitting {
+				t.Fatal("cancel must stop the download and wait for cleanup")
+			}
+			if got := m.inlineInstallCard(m.navigationOptions(), m.width).Clock; got.Y != clock.Y || got.Label == "" {
+				t.Fatalf("clock moved during cancellation: %+v to %+v", clock, got)
+			}
+			if m.targetVisible("setup.cancel") || !strings.Contains(ansi.Strip(m.View().Content), m.tr("wizard.cancelling_progress")) {
+				t.Fatal("cancel did not replace the active control with cleanup feedback")
+			}
+			m, cmd := update(m, wizardMsg{id: m.id, kind: "install", err: context.Canceled})
+			if exiting {
+				expectQuit(t, cmd)
+			} else if m.quitting || !m.wizard.InstallCancelled {
+				t.Fatal("ordinary cancel should return to the install form")
+			} else {
+				checkInstallGlobalHints(t, &m, true)
+			}
+		})
+	}
+}
+
+func TestInstallArrivalGeoDataKeepsCancelInPlace(t *testing.T) {
 	for _, size := range [][2]int{{120, 16}, {120, 32}, {160, 45}, {239, 54}} {
 		m := freshInstall(t, size[0], size[1])
-		m, _ = update(m, key("M"))
-		if !m.scene.simple || m.arrival.moving() {
-			t.Fatal("M should leave the illustration")
-		}
-		m, _ = update(m, key("M"))
-		if m.scene.simple || m.targetVisible(installCat) || !strings.Contains(ansi.Strip(m.screen), "First start") {
-			t.Fatalf("M did not restore the guided setup at %v", size)
-		}
 		m.wizard.Plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
 		_ = m.runCoreInstall()
 		defer m.cancel()
@@ -260,59 +369,52 @@ func TestInstallArrivalNarrowTogglesAndGeoData(t *testing.T) {
 		}
 		progress("verify")
 		cancel := findTarget(t, m, "setup.cancel")
-		m, _ = update(m, key("D"))
-		if !m.wizard.Details || m.targetVisible("nav.overview") {
-			t.Fatal("file details changed navigation")
-		}
-		m, _ = update(m, key("D"))
-		if m.wizard.Details {
-			t.Fatal("D did not return to summary")
-		}
 		progress("geodata")
-		if m.arrival.phase != arrivalCard || m.scene.armed || m.targetVisible(installCat) || m.targetVisible(installSky) ||
-			findTarget(t, m, "setup.cancel").Y != cancel.Y || !m.targetVisible("setup.details") {
+		if m.arrival.phase != arrivalCard ||
+			findTarget(t, m, "setup.cancel").Y != cancel.Y || !strings.Contains(m.screen, "ASN.mmdb") {
 			t.Fatalf("GeoData displaced the controls or restored decoration at %v", size)
 		}
 	}
 }
 
 func TestInstallArrivalHandoff(t *testing.T) {
-	for _, action := range []string{"import", "paste", "start", "done", "plain", "small"} {
+	for _, action := range []string{"import", "paste", "start", "done", "small"} {
 		t.Run(action, func(t *testing.T) {
 			m := freshInstall(t, 120, 32)
 			m.wizard.Step, m.focus = core.Installing, "content"
 			s := onboardingDefaultSnapshot()
 			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s, result: app.InstallResult{InstalledVersion: s.Version}})
-			if !m.dashboardOptions().installOnly || m.focus != "setup.import" || m.arrival.phase != arrivalCard {
+			if !m.dashboardOptions().installOnly || m.focus != "setup.start" || m.arrival.phase != arrivalCard {
 				t.Fatal("the result revealed navigation prematurely")
 			}
 			switch action {
-			case "plain":
-				m, _ = update(m, key("M"))
 			case "small":
 				m, _ = update(m, tea.WindowSizeMsg{Width: 65, Height: 15})
-			case "done", "start":
-				m.focus = "setup." + action
+			case "import", "paste":
+				m, _ = update(m, shiftTab())
 			}
-			m, _ = update(m, special(tea.KeyEnter))
-			if action == "done" || action == "plain" || action == "small" {
+			if action == "done" || action == "small" {
+				m, _ = update(m, special(tea.KeyEscape))
+			} else {
+				m, _ = update(m, special(tea.KeyEnter))
+			}
+			if action == "done" || action == "small" {
 				if m.arrival.phase != arrivalOff {
 					t.Fatal("already visible navigation slid in again")
 				}
 				return
 			}
-			if m.arrival.phase != arrivalNavigation || m.dashboardOptions().installOnly || m.View().Cursor != nil {
-				t.Fatalf("invalid navigation reveal: %v", m.arrival)
+			if m.arrival.phase != arrivalOff || m.dashboardOptions().installOnly {
+				t.Fatalf("navigation did not return immediately: %v", m.arrival)
 			}
 			if action == "start" {
 				defer m.cancel()
-				if !m.startingInstalledCore() || m.scene.waking {
-					t.Fatal("unconfirmed start woke the cat")
+				if !m.startingInstalledCore() {
+					t.Fatal("start was not requested")
 				}
-			} else if m.page != "profiles" || !m.profilesUI.Editing || !m.scene.firstImport {
+			} else if m.page != "profiles" || !m.profilesUI.Editing || m.View().Cursor == nil {
 				t.Fatal("did not immediately open the subscription input")
 			}
-			m = arrivalAt(m, arrivalReveal/2)
 			assertCanvas(t, m.View().Content, m.width, m.height)
 			if action == "paste" {
 				const path = "/tmp/onboarding.yaml"
@@ -320,8 +422,6 @@ func TestInstallArrivalHandoff(t *testing.T) {
 				if m.profilesUI.URL.Value() != path || m.View().Cursor == nil {
 					t.Fatal("paste or cursor lost during handoff")
 				}
-			} else {
-				m = arrivalAt(m, arrivalReveal)
 			}
 			if m.arrival.phase != arrivalOff || !m.targetVisible("nav."+m.page) || m.arrivalScreen() != m.screen {
 				t.Fatal("transition did not settle on the destination")
@@ -331,15 +431,15 @@ func TestInstallArrivalHandoff(t *testing.T) {
 }
 
 func TestInstallArrivalLookupErrorAndRetryAreImmediate(t *testing.T) {
-	m := newLogoIntroModel(t)
+	m := newInstallTestModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32}, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m, _ = update(m, inlineVersionMsg{ctx: m.inlineVersionCtx, err: errors.New("offline")})
-	if m.arrival.moving() || !m.targetVisible("setup.resolve") || m.targetVisible("setup.install") {
+	if !m.targetVisible("setup.resolve") || m.targetVisible("setup.install") {
 		t.Fatal("failed check did not expose retry in place")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.arrival.moving() || m.inlineVersionCtx == nil || m.wizard.InstallRequested {
+	if m.inlineVersionCtx == nil || m.wizard.InstallRequested {
 		t.Fatal("retry did not start an independent check")
 	}
 	m.stopInlineVersionCheck()
@@ -395,7 +495,7 @@ func TestInstallArrivalShortAndLowColor(t *testing.T) {
 					m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 16}, tea.ColorProfileMsg{Profile: profile})
 					m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 					before := ansi.Strip(m.View().Content)
-					for _, key := range []string{"dashboard.setup.coreTitle", "dashboard.setup.purpose", "dashboard.setup.manualStart", "dashboard.setup.checking", "wizard.download_install"} {
+					for _, key := range []string{"dashboard.setup.coreTitle", "dashboard.setup.sourceHelp", "dashboard.setup.manualStart", "dashboard.setup.checking", "wizard.download_install"} {
 						if !strings.Contains(before, m.tr(key)) {
 							t.Fatalf("clipped %s:\n%s", key, before)
 						}

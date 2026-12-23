@@ -108,14 +108,8 @@ func TestIconActionsPreserveHitTargets(t *testing.T) {
 	check(&m, "website.add", "website.all", "ip.refresh", overview.WebsiteActionID(m.overview.Sites()[0]))
 }
 
-func TestIconInstallStepAndDisclosureSpacing(t *testing.T) {
+func TestIconInstallDisclosureSpacing(t *testing.T) {
 	m := Model{iconStyle: prefs.IconsNerd, locale: i18n.New(i18n.Chinese)}
-	steps := ansi.Strip(m.installStatus().Steps(80, true))
-	if ansi.StringWidth(steps) != 80 ||
-		!strings.Contains(steps, m.icons().Glyph(widget.IconCheck)+"  "+m.tr("dashboard.setup.stepInstall")) ||
-		!strings.Contains(steps, m.icons().Glyph(widget.IconOn)+"  "+m.tr("dashboard.setup.stepProfile")) {
-		t.Fatalf("milestone spacing changed: %q", steps)
-	}
 	m.downloads.File.Status = downloads.Passed
 	for _, open := range []bool{false, true} {
 		m.downloads.Details, m.wizard.Details = open, open

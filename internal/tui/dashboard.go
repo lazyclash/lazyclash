@@ -58,6 +58,7 @@ type dashboardOptions struct {
 	Help                            string
 	Hints                           shortcuts.Hints
 	installLanguageName             string
+	suppressFooter                  bool
 	EditingInput                    bool
 	OverlayOwnsKeys                 bool
 	tooltips                        *tooltipState
@@ -66,8 +67,6 @@ type dashboardOptions struct {
 	ShowKeyHintsPending             bool
 	SidebarOpen                     bool
 	Sidebar                         *sidebarState
-	LogoFrame                       int
-	LogoIntroFrame                  int
 	Busy                            bool
 	PendingOperation                string
 	CoreAction                      string
@@ -89,8 +88,6 @@ type dashboardOptions struct {
 	BodyTopRows                     int
 	BodyRange                       bool
 	installOnly, InlineInstall      bool
-	firstStartRows                  int
-	firstStartLines                 []string
 	installClock                    core.Clock
 }
 
@@ -101,8 +98,8 @@ func dashboardGeometry(o dashboardOptions) frame.Geometry {
 	}
 	return (frame.Window{
 		Width: o.Width, Height: o.Height, Page: o.Page, InstallOnly: o.installOnly, InlineInstall: o.InlineInstall,
-		FirstStartRows: o.firstStartRows, HasHeaderActions: hasHeaderActions,
-		BodyTopRows: o.BodyTopRows, BodyRange: o.BodyRange, HideKeyHints: o.HideKeyHints,
+		HasHeaderActions: hasHeaderActions,
+		BodyTopRows:      o.BodyTopRows, BodyRange: o.BodyRange, HideKeyHints: o.HideKeyHints,
 	}).Measure()
 }
 
@@ -250,9 +247,6 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 	if !o.installOnly {
 		headerTargets = drawDashboardHeader(o, g, pageText, put, add)
 	}
-	for i, line := range o.firstStartLines {
-		put(g.X, g.ContentY-o.firstStartRows+i, line)
-	}
 	if o.Page == "overview" && !o.InlineInstall || o.Page == "settings" {
 		o.Body.Block = cache.cardBody(o, g)
 		if !o.OverlayOwnsKeys {
@@ -262,7 +256,7 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 	}
 	scroll, total := o.Body.Viewport(o.Scroll, g.Height)
 	o.Scroll = scroll
-	// Pin just the clock when its card heading scrolls out of view.
+	// Pin the clock when its action row or result heading scrolls out of view.
 	if c := o.installClock; c.Label != "" && (c.Y < scroll || c.Y >= scroll+g.Height) {
 		put(g.X+c.X, g.Y-1, theme.Render(c.Label, theme.Muted, theme.Background, o.Dim))
 	}
@@ -328,7 +322,7 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 		targets = kept
 	}
 	o.tooltips.sync(targets, o.Focus, o.Hover, o.Locale)
-	if !o.HideKeyHints && !o.Dim {
+	if !o.HideKeyHints && !o.suppressFooter && !o.Dim {
 		if hint := o.visibilityHint(targets, notifications, total, g.Height); hint != "" {
 			o.Help = tr(hint)
 		}

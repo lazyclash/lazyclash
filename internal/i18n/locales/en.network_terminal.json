@@ -22,7 +22,7 @@
   "network.terminalConfig.savedPort": "Saved mixed port",
   "network.terminalConfig.defaultChanged": "The new-terminal preference changed while editing. Reopen these settings.",
   "network.terminalConfig.default": "Enable in new terminals",
-  "network.terminalConfig.defaultHelp": "Applies to new Bash, Zsh and Fish sessions with integration loaded. Waits for a working proxy.",
+  "network.terminalConfig.defaultHelp": "When on, new terminals use the proxy. If off, enable it manually.\nOpen terminals are unaffected.",
   "network.manualConfig.setup": "Manual setup",
   "network.manualConfig.address": "Proxy address",
   "network.manualConfig.noPort": "Port unknown",
@@ -53,8 +53,8 @@
   "terminal.startHelp": "Mihomo is stopped. Enabling the proxy in this terminal will start Mihomo and leave it running after you quit.",
   "terminal.startConfirm": "Start and enable",
   "terminal.starting": "Starting Mihomo and enabling Terminal Proxy",
-  "terminal.activateTitle": "Enable the Proxy in This Terminal",
-  "terminal.activateHelp": "On first use, copy the command and quit, then paste and run it.",
+  "terminal.activateTitle": "First-Time Terminal Proxy Setup",
+  "terminal.activateHelp": "Quit lazyclash, then paste and run this command in this terminal.",
   "terminal.later": "Later",
   "terminal.copyQuit": "Copy and quit"
 }

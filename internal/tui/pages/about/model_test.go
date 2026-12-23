@@ -180,7 +180,7 @@ func TestAboutLandscapeKeepsPlayingDuringPet(t *testing.T) {
 		}
 	}
 	cat := m.targets[0]
-	o := sleepcat.Options{Width: 120, Height: 21, Phase: sleepcat.About}
+	o := sleepcat.Options{Width: 120, Height: 21}
 	rows := strings.Split(m.screen, "\n")
 	for y, line := range append(sleepcat.Render(o), sleepcat.Lake(o, 5)...) {
 		if !strings.Contains(rows[y], strings.TrimSuffix(line, ansi.ResetStyle)) {

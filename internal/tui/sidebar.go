@@ -123,20 +123,9 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 		logoY = start
 	}
 	if g.width >= len("lazyClash")+2 {
-		wordmark := logoTextFrame(o.LogoFrame, o.LogoIntroFrame, theme.SidebarBackground, o.Dim)
-		// Round right for the nine-cell wordmark so yClash stays put in wider frames.
+		wordmark := logoText(theme.SidebarBackground, o.Dim)
 		logoX := (g.width - ansi.StringWidth(wordmark) + 1) / 2
 		layout.PutRows(rows, logoX, logoY, wordmark, o.Width)
-		frame := logoFrameAt(o.LogoFrame)
-		if !popup && header.HeaderY > 0 && frame.bubble != "" {
-			column := len(theme.WordmarkPrefix) + frame.offset
-			x := logoX + column
-			color := theme.WordmarkColor(column, 0)
-			if frame.dim {
-				color = theme.Disabled
-			}
-			layout.PutRows(rows, x, header.HeaderY-1, theme.Render(frame.bubble, color, theme.SidebarBackground, o.Dim), o.Width)
-		}
 		hit := layout.Region{ID: "logo", X: 0, Y: logoY, W: g.width, H: 1, Tooltip: layout.Tooltip{Owner: "logo", Text: o.Locale.T("about.title")}}
 		logoTarget = &hit
 	}

@@ -87,6 +87,8 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.networkKey(v), false
 	case layerWizard:
 		return m.wizardKey(v), false
+	case layerMirrorGuide:
+		return m.confirmationKey(v, &m.mirrorGuideFocus, "mirror", m.activateMirrorGuide), false
 	case layerNotice:
 		m.notificationAction(m.notification.Panel.Key(v))
 		return nil, false
@@ -150,7 +152,7 @@ func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	if shortcuts.HideHints.Matches(v) {
-		if !v.IsRepeat {
+		if !v.IsRepeat && !m.inlineInstallRunning() {
 			cmd = m.activate("key-hints.toggle")
 		}
 		return cmd, false

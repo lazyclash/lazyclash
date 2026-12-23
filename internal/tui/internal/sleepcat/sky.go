@@ -90,18 +90,7 @@ func (o Options) palette() scenery {
 
 func (o Options) skyColor(c scenery, y int) string {
 	if o.Height > 18 && !o.Indexed {
-		if o.graph() {
-			y -= y % 2
-		}
 		return tallSkies()[o.Daylight()][min(28, y*28/(o.Height*5/3))]
-	}
-	if o.graph() {
-		// A chart glyph occupies a whole cell. Keep both halves equal.
-		k := y / 2 * 5 / o.Height
-		if c.day {
-			k += 2
-		}
-		return c.sky[k]
 	}
 	if o.Height < 7 {
 		return c.sky[min(4, y/2*5/o.Height)]
@@ -113,14 +102,14 @@ func (o Options) skyColor(c scenery, y int) string {
 	return c.sky[k]
 }
 
-func (o Options) landscape(p pixels, g geometry, c scenery) {
+func (o Options) sky(p pixels, g geometry, c scenery) {
 	for y, row := range p {
 		color := o.skyColor(c, y)
 		for x := range row {
 			row[x] = color
 		}
 	}
-	if o.Phase == About && g.stack {
+	if g.stack {
 		o.halo(p, g, c)
 	}
 	o.orb(p, g, c)
@@ -129,12 +118,15 @@ func (o Options) landscape(p pixels, g geometry, c scenery) {
 	} else {
 		o.stars(p, g, c)
 	}
-	if o.Phase == About && g.stack {
+	if g.stack {
 		o.valley(p, g, c)
 	}
 	o.mountains(p, g, c)
-	if o.Phase == About && g.stack {
+	if g.stack {
 		o.meadow(p, g, c)
+		if o.Pet != 0 {
+			o.heart(p, g)
+		}
 	}
 }
 
@@ -182,13 +174,7 @@ func (o Options) orb(p pixels, g geometry, c scenery) {
 }
 
 func (o Options) clouds(p pixels, g geometry, c scenery) {
-	drift := min(o.Frame%32, 32-o.Frame%32) / 5
-	if o.Phase == About {
-		drift = min(o.Frame%112, 112-o.Frame%112) / 9
-	}
-	if o.Phase == Interrupted {
-		drift = 0
-	}
+	drift := min(o.Frame%112, 112-o.Frame%112) / 9
 	cloud := func(x, y int, large bool) {
 		brush := sprite{p, x, y, g.zoom}
 		rows := []string{"     @@", "   @@@@@@", " @@@@@@@@@@", "-------"}
@@ -197,7 +183,7 @@ func (o Options) clouds(p pixels, g geometry, c scenery) {
 		}
 		for v, row := range rows {
 			for u, k := range row {
-				if k == ' ' || o.graph() && x+u*g.zoom < g.x {
+				if k == ' ' {
 					continue
 				}
 				color := c.bright
@@ -214,35 +200,25 @@ func (o Options) clouds(p pixels, g geometry, c scenery) {
 	switch {
 	case o.panorama():
 		w, h, z := o.Width, len(p), g.zoom
-		if !o.graph() {
-			cloud(w/10-14*z-drift, h/6, true)
-			cloud(w/5-6*z+drift, h*2/5, false)
-		}
+		cloud(w/10-14*z-drift, h/6, true)
+		cloud(w/5-6*z+drift, h*2/5, false)
 		cloud(w-w/10-7*z+drift, h/3, true)
 		cloud(w-w/10+drift, h/3-2*z, false)
 	case g.stack || o.Height >= 14 && o.Width >= 64:
 		if o.Width < 90 {
-			if !o.graph() {
-				cloud(-4-drift, 5, false)
-			}
+			cloud(-4-drift, 5, false)
 			cloud(o.Width-10+drift, 10, false)
 			return
 		}
-		if !o.graph() {
-			cloud(-4-drift, 5, true)
-			cloud(11+drift, 14, false)
-		}
+		cloud(-4-drift, 5, true)
+		cloud(11+drift, 14, false)
 		cloud(o.Width-16+drift, 10, true)
 		cloud(o.Width-8+drift, 8, false)
 	case o.Height >= 10 && o.Width >= 72:
-		if !o.graph() {
-			cloud(-5-drift, len(p)-7, false)
-		}
+		cloud(-5-drift, len(p)-7, false)
 		cloud(g.x-4+drift, 0, false)
 	default:
-		if !o.graph() {
-			cloud(-8-drift, 0, false)
-		}
+		cloud(-8-drift, 0, false)
 	}
 }
 
@@ -261,9 +237,6 @@ func (o Options) stars(p pixels, g geometry, c scenery) {
 	star := func(x, y, light int) {
 		if g.stack && x >= g.x-10 && x <= g.x+9 && y >= 11 && y <= 22 {
 			return // Keep twinkling highlights away from the drifting Zs.
-		}
-		if o.graph() && (x < g.x+1 || y >= g.y-1) {
-			return
 		}
 		if abs(x-g.sunX) <= g.radius+g.zoom && abs(y-g.sunY) <= g.radius+g.zoom {
 			return
@@ -297,24 +270,13 @@ func (o Options) stars(p pixels, g geometry, c scenery) {
 				if u >= w-1 || v >= h*2/3 {
 					continue
 				}
-				if !o.graph() {
-					if !g.stack && u >= g.originX && u < g.x+g.size {
-						continue
-					}
-					if g.stack && v >= g.originY && abs(u-w/2) < min(30*g.zoom, w/2-5) {
-						continue
-					}
+				if !g.stack && u >= g.originX && u < g.x+g.size {
+					continue
+				}
+				if g.stack && v >= g.originY && abs(u-w/2) < min(30*g.zoom, w/2-5) {
+					continue
 				}
 				star(u, v, light)
-			}
-		}
-		if g.stack && w >= 82 && o.Phase != About {
-			x, y := w/11, h/3
-			for i, color := range []string{c.bright, c.soft, c.soft, c.dim, c.dim} {
-				for j := range g.zoom {
-					d := i*g.zoom + j
-					p.put(x+d, y-d/2, color)
-				}
 			}
 		}
 		return
@@ -345,12 +307,6 @@ func (o Options) stars(p pixels, g geometry, c scenery) {
 			star(s[0], s[1], s[2])
 		}
 	}
-	if w >= 82 && o.Phase != About {
-		dx := min(0, (w-92)/2)
-		for i, color := range []string{c.bright, c.soft, c.soft, c.dim, c.dim} {
-			p.put(11+dx+i, 13-(dx+i)/2, color)
-		}
-	}
 }
 
 func abs(n int) int {
@@ -374,7 +330,7 @@ func (o Options) mountains(p pixels, g geometry, c scenery) {
 		d := min(x, w-1-x)
 		a := 0
 		switch {
-		case o.graph() || o.Height < 10:
+		case o.Height < 10:
 		case g.stack:
 			a = max(9-abs(d-1)*2/3, 13-abs(d-w*15/100)*3/4, 8-abs(d-w*29/100)*3/5)
 			if x > w/2 {
@@ -412,12 +368,6 @@ func (o Options) mountains(p pixels, g geometry, c scenery) {
 			}
 		}
 	}
-	if o.Phase == About {
-		return
-	}
-	for _, v := range [][2]int{{3, 0}, {9, 1}, {17, 0}, {21, 2}, {24, 1}, {w - 23, 0}, {w - 18, 2}, {w - 16, 1}, {w - 10, 0}, {w - 5, 2}} {
-		p.put(v[0], base-v[1], c.firefly)
-	}
 }
 
 // The ridges span the available width independently of the sprite grid.
@@ -425,13 +375,6 @@ func (o Options) mountains(p pixels, g geometry, c scenery) {
 func (o Options) ridges(p pixels, g geometry, c scenery, base int) {
 	w := o.Width
 	depth := min(base*2/5, w/4)
-	if o.graph() {
-		// Keep the plot clear down to its bottom grid line.
-		depth = min(depth, 2*(o.Height/4-g.zoom))
-		if o.Height <= 18 {
-			depth = 0
-		}
-	}
 	for x := range w {
 		d := min(x, w-1-x)
 		u := d * 1000 / w
@@ -482,11 +425,5 @@ func (o Options) ridges(p pixels, g geometry, c scenery, base int) {
 			}
 			x += side * (height/3 + 1 + i%2)
 		}
-	}
-	if o.Phase == About {
-		return
-	}
-	for x := 3; x < w; x += 6 + x%7 {
-		p.put(x, base-(x*5)%max(2, depth/5), c.firefly)
 	}
 }

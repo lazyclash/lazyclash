@@ -64,7 +64,7 @@ func (o Options) valley(p pixels, g geometry, c scenery) {
 // Reserve four pixels of air by the cat, nine for the roof and fifteen
 // for the pines. The lake uses the same window position as the hillside.
 func (o Options) cabin(g geometry) (x, scale int) {
-	if o.Phase != About || !g.stack {
+	if !g.stack {
 		return o.Width, 0
 	}
 	scale = min(g.zoom, g.x/28)

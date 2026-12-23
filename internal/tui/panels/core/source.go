@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -41,6 +42,7 @@ type SourceForm struct {
 	Locale                i18n.Localizer
 	Method                widget.Select
 	MethodLabel           string
+	SourceHint            string
 	Address               *textinput.Model
 	Width, FileLabelWidth int
 	Inline, Compact       bool
@@ -123,6 +125,10 @@ func (f SourceForm) render(action layout.Block) layout.Block {
 		}
 		body.Append(widget.Join(gap, columns...))
 		address := f.routeAddress(f.Width - sourceWidth - gap)
+		if f.SourceHint != "" && len(tagField.Lines) == 0 {
+			hint := theme.Render(f.SourceHint, theme.Muted, f.Controls.Surface, f.Controls.Dim)
+			tagField.Lines = []string{layout.Pad(hint, sourceWidth)}
+		}
 		if len(address.Lines) > 0 || len(tagField.Lines) > 0 {
 			body.Blank()
 			if len(tagField.Lines) == 0 {
@@ -221,8 +227,10 @@ func (f SourceForm) routeAddress(width int) layout.Block {
 	input := *f.Address
 	switch f.Method.Value {
 	case download.MethodAccelerated:
-		input.Placeholder = "https://mirror.example/"
-		return f.labeled("wizard.network.prefix", width, f.Field("prefix", input, width))
+		input.Placeholder = f.Locale.T("wizard.network.prefix_placeholder")
+		address := f.labeled("wizard.network.prefix", width, f.Field("prefix", input, width))
+		address.Append(networkview.MirrorLinks(width, "setup.", f.Locale, f.Controls))
+		return address
 	case download.MethodProxy:
 		input.Placeholder = "http://127.0.0.1:7890"
 		return f.labeled("wizard.network.proxy_url", width, f.Field("proxy-url", input, width))

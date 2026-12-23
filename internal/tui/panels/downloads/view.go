@@ -7,6 +7,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -40,7 +41,6 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 			inputErr = layout.Clean(d.Locale.Error(input.Err))
 			d.Line(theme.Render(inputErr, theme.Error, theme.ModalBackground, false))
 		}
-		d.Blank()
 	}
 	switch method {
 	case download.MethodDirect:
@@ -53,6 +53,15 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 		d.Line(d.Locale.T("wizard.environment." + status))
 	case download.MethodAccelerated:
 		address("prefix", "wizard.network.prefix", "HTTP(S)", &v.Prefix)
+		links := networkview.MirrorLinks(d.Width, "", d.Locale, widget.ControlState{
+			Icons: d.Icons, PointerFocus: d.Pointer, Focus: v.Focus, Hover: d.Hover,
+			Plain: d.Plain, Surface: theme.ModalBackground, Disabled: v.Job == "save-network",
+		})
+		for _, hit := range links.Targets {
+			hit.Y += len(d.Lines)
+			d.Targets = append(d.Targets, hit)
+		}
+		d.Lines = append(d.Lines, links.Lines...)
 		label := d.Locale.T("wizard.network.preview_toggle")
 		if v.PreviewURL {
 			label = d.Locale.T("wizard.network.preview_hide")
@@ -71,6 +80,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 		}
 	case download.MethodProxy:
 		address("proxy-url", "wizard.network.proxy_url", d.Locale.T("wizard.network.proxy_protocols"), &v.Proxy)
+		d.Blank()
 	}
 
 	// Reserve the address editor's rows so switching methods leaves the

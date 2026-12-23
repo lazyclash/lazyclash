@@ -894,7 +894,7 @@ def check_download_settings(preview, terminal, words, output, args):
     preview.capture(terminal, output, "download-direct-160x45", args)
     terminal.click_text(words["wizard.method.accelerated"])
     terminal.wait(words["wizard.network.prefix"])
-    terminal.replace_default_acceleration_url("https://mirror.example/")
+    terminal.enter_acceleration_url("https://mirror.example/")
     terminal.click_text(words["wizard.network.preview_toggle"])
     terminal.wait("https://mirror.example/https://github.com/")
     preview.capture(terminal, output, "download-preview-160x45", args)
@@ -931,7 +931,12 @@ def check_icons(preview, terminal, words, output, args):
     key = "settings.iconStyle"
     basic, nerd = words[key + ".basic"], words[key + ".nerd"]
     arrow, settings = "\U000f035d", "\U000f0493"
-    rules_label = "\U000f00fb  " + words["dashboard.page.rules"]
+    # Shortcut, page, inactive sidebar icon, active sidebar and header icon.
+    page_icons = (
+        (b"2", "proxies", "\U000f059f", "\U000f059f"),
+        (b"5", "rules", "\U000f09be", "\U000f09bb"),
+        (b"6", "logs", "\U000f018d", "\U000f018d"),
+    )
     select_trigger(terminal, basic)
     assert settings not in terminal.screen.text()
     preview.capture(terminal, output, "basic-160x45", args)
@@ -970,9 +975,10 @@ def check_icons(preview, terminal, words, output, args):
     preview.capture(terminal, output, "nerd-80x24", args)
     terminal.resize(160, 45)
     terminal.wait(settings + "  " + words["dashboard.page.settings"])
+    for _, page, icon, _ in page_icons:
+        terminal.wait(icon + "  " + words["dashboard.page." + page])
     terminal.wait("\U000f1518  " + words["dashboard.page.profiles"])
     terminal.wait("\U000f04e1  " + words["dashboard.page.connections"])
-    terminal.wait(rules_label)
     terminal.wait(words[key] + " \U000f02fd")
     terminal.settle()
     preview.capture(terminal, output, "nerd-160x45", args)
@@ -991,12 +997,17 @@ def check_icons(preview, terminal, words, output, args):
         assert words["settings.bindAddress"] not in terminal.screen.text(), "help opened the LAN editor"
     terminal.key(b"3")
     terminal.wait("\U000f1517  " + words["dashboard.page.profiles"])
-    terminal.key(b"5")
+    for shortcut, page, _, active_icon in page_icons:
+        terminal.key(shortcut)
+        label = active_icon + "  " + words["dashboard.page." + page]
+        # The same glyph appears in the sidebar and the active page header.
+        terminal.wait_until(lambda: terminal.screen.text().count(label) == 2,
+                            f"missing {page} icon in the sidebar or header")
+        preview.capture(terminal, output, page + "-160x45", args)
+    terminal.wait("\U000f09be  " + words["dashboard.page.rules"])
     terminal.wait("\U000f1518  " + words["dashboard.page.profiles"])
-    terminal.wait(rules_label)
     terminal.key(b"1")
     terminal.wait("\U000f056e  " + words["dashboard.page.overview"])
-    terminal.wait(rules_label)
     for icon, label in (
         ("\U000f035b", "dashboard.overview.service"),
         ("\U000f1518", "dashboard.profile.active"),
@@ -1279,7 +1290,7 @@ def exercise(preview, binary, output, language, profile, args):
         client_version = row[len(words["about.title"]):-2].strip()
         assert client_version, row
         terminal.click_text(words["about.title"])
-        terminal.wait("github.com/nelvko/lazyclash")
+        terminal.wait("github.com/lazyclash/lazyclash")
         terminal.wait("lazyclash " + client_version)
         terminal.wait(words["about.update"])
         assert words["client_update.checking"] not in terminal.screen.text()

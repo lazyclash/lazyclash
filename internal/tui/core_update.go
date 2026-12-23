@@ -80,7 +80,7 @@ func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd 
 		w.Problem, w.FailedKind, w.RefreshError = "", "", ""
 		ctx, cancel := context.WithCancel(m.ctx)
 		m.inlineVersionCtx, m.inlineVersionCancel = ctx, cancel
-		backend, cfg := m.backend, m.downloads.Saved
+		backend, cfg := m.backend, m.downloads.Base()
 		return func() tea.Msg {
 			check, err := readCoreVersion(ctx, backend, mihomo.ChannelStable, cfg, "install-check")
 			return inlineVersionMsg{ctx: ctx, check: check, err: err}
@@ -97,6 +97,9 @@ func (m *Model) queryCoreVersion(kind string, channel mihomo.Channel, operation 
 	w.Problem, w.FailedKind, w.RefreshError = "", "", ""
 	ctx := m.newJob("check-update", operation...)
 	id, backend, cfg := m.id, m.backend, m.downloads.Saved
+	if kind == "install-check" && w.Inline {
+		cfg = m.downloads.Base()
+	}
 	m.message = m.tr("core_update.checking")
 	return tea.Batch(func() tea.Msg {
 		check, err := readCoreVersion(ctx, backend, channel, cfg, kind)

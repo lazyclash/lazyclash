@@ -246,11 +246,11 @@ func (icons Icons) CardLink(emphasized bool) string {
 // for the current page where the icon family has one.
 var pageGlyphs = map[string][2]rune{
 	"overview":    {0xf0a1d, 0xf056e}, // view-dashboard
-	"proxies":     {0xf048d, 0xf048d}, // server-network
+	"proxies":     {0xf059f, 0xf059f}, // web
 	"profiles":    {0xf1518, 0xf1517}, // file-document-multiple
 	"connections": {0xf04e1, 0xf0bcd}, // swap-horizontal
-	"rules":       {0xf00fb, 0xf00fb}, // call-split
-	"logs":        {0xf09ed, 0xf021a}, // text-box
+	"rules":       {0xf09be, 0xf09bb}, // arrow-decision-outline / arrow-decision
+	"logs":        {0xf018d, 0xf018d}, // console
 	"settings":    {0xf08bb, 0xf0493}, // cog
 }
 

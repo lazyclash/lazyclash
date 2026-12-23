@@ -109,6 +109,10 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		return m.applyMenuResult(m.menu.Mouse(event))
 	case layerNetwork:
 		return m.networkMouse(event)
+	case layerMirrorGuide:
+		if _, wheel := event.(tea.MouseWheelMsg); wheel {
+			return nil
+		}
 	case layerConnection:
 		return m.connectionDialogMouse(event)
 	case layerForm:
@@ -180,6 +184,8 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			}
 			if pressed && k.Button == tea.MouseLeft {
 				switch layer {
+				case layerMirrorGuide:
+					return m.activateMirrorGuide(r.ID)
 				case layerWizard, layerForm:
 					if handled, cmd := m.clearInputField(r.ID); handled {
 						return cmd
@@ -293,9 +299,6 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 	}
 	if id == frame.InstallLanguageID {
 		return m.switchInstallLanguage()
-	}
-	if m.sceneClick(id) {
-		return nil
 	}
 	if strings.HasPrefix(id, "setup.") {
 		m.focus = id

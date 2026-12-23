@@ -30,7 +30,7 @@ func proxyHoverModel(t testing.TB, count int) Model {
 	m := newTestModel(context.Background(), backend, "zh-Hans")
 	t.Cleanup(m.cancel)
 	m.snapshot = backend.snapshot
-	m.snapshotReady, m.busy, m.logoIntro.used = true, false, true
+	m.snapshotReady, m.busy = true, false
 	m.message = ""
 	m.width, m.height, m.page = 200, 45, "proxies"
 	m.syncProxies()
