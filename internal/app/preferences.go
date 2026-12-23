@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,12 +21,37 @@ func (a *App) ReadPreferences(ctx context.Context) (prefs.Values, error) {
 		return prefs.Values{}, err
 	}
 	p, _, err := prefs.Read(a.SettingsDir)
+	if p.FirstInstallMirror != "" && !errors.Is(existingDir(filepath.Join(a.Home, "installation")), os.ErrNotExist) {
+		// A committed installation takes precedence even after an interrupted cleanup.
+		p.FirstInstallMirror = ""
+	}
 	return p, err
+}
+
+// SetFirstInstallMirror is called by the online installer after publishing the client.
+func (a *App) SetFirstInstallMirror(ctx context.Context, prefix string) error {
+	if prefix == "" {
+		// A normal direct install need not create any instance files.
+		p, err := a.ReadPreferences(ctx)
+		if err != nil || p.FirstInstallMirror == "" {
+			return err
+		}
+	}
+	unlock, err := a.lockHome(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := existingDir(filepath.Join(a.Home, "installation")); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return prefs.SetFirstInstallMirror(ctx, a.SettingsDir, prefix)
 }
 
 func (a *App) SaveNetworkPreferences(ctx context.Context, cfg download.Config) error {
 	return prefs.Edit(ctx, a.Home, a.SettingsDir, func(p *prefs.Values) error {
 		p.Network = p.Network.WithRoute(cfg)
+		p.FirstInstallMirror = ""
 		return p.Network.ValidateForSave()
 	})
 }

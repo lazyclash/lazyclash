@@ -34,6 +34,9 @@ func configuredDownload(cmd *cobra.Command, cfg, overrides download.Config) (dow
 		cfg.ProxyURL = overrides.ProxyURL
 	}
 	cfg = (download.Config{}).WithRoute(cfg)
+	if cfg.Method == download.MethodAccelerated && cfg.Prefix == "" {
+		return download.Config{}, usageError{diag.New("diagnostic.cli.accelerationPrefixRequired", "provide a trusted mirror URL with --acceleration-prefix")}
+	}
 	if err := cfg.Validate(); err != nil {
 		return download.Config{}, usageError{err}
 	}

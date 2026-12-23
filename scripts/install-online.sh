@@ -722,7 +722,8 @@ main() {
     chmod 755 "$work/lazyclash"
     installed_version=$("$work/lazyclash" --version </dev/null 9<&-)
     [ "$installed_version" = "$version" ] || fail 'The binary does not match the requested version.' '程序版本与请求的版本不符。'
-    LAZYCLASH_INSTALL_LANG=$lang sh "$work/install.sh" </dev/null 9<&-
+    # Use the final choice, including a switch during a slow download.
+    LAZYCLASH_INSTALL_LANG=$lang LAZYCLASH_INSTALL_MIRROR=$mirror sh "$work/install.sh" </dev/null 9<&-
     prune_old_downloads
 }
 

@@ -42,12 +42,19 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		cfg, err := configuredDownload(cmd, prefs.Network, *overrides)
+		route := prefs.Network
+		if bin == "" {
+			route = route.ForInstall(prefs.FirstInstallMirror)
+		}
+		cfg, err := configuredDownload(cmd, route, *overrides)
 		if err != nil {
 			return err
 		}
 		var release release.Info
 		if bin == "" {
+			if prefs.FirstInstallMirror != "" && cfg.Prefix == prefs.FirstInstallMirror && !flags.Changed("acceleration-prefix") {
+				fmt.Fprintln(cmd.ErrOrStderr(), locale.T("cli.install.mirror", safe(cfg.Prefix)))
+			}
 			fmt.Fprintln(cmd.ErrOrStderr(), locale.T("cli.install.query"))
 			release, err = a.ResolveRelease(cmd.Context(), version, cfg)
 			if err != nil {

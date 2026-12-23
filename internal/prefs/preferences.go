@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
@@ -90,6 +91,9 @@ type Values struct {
 	Client          ClientSettings `json:",omitzero"`
 	HideKeyHints    bool           `json:",omitempty"`
 	Websites        []Website      `json:",omitzero"`
+
+	// FirstInstallMirror is discarded once Mihomo is installed or Network is saved.
+	FirstInstallMirror string `json:",omitempty"`
 }
 
 func defaults() Values {
@@ -138,7 +142,7 @@ func Read(dir string) (Values, []byte, error) {
 		return Values{}, nil, err
 	}
 	p.Network = p.Network.Normalized()
-	if err := p.Network.ValidateForSave(); err != nil {
+	if err := p.Network.ValidateForSave(); err != nil || validateInstallMirror(p.FirstInstallMirror) != nil {
 		return p, nil, diag.New("diagnostic.preferences.networkInvalid", "stored download settings are invalid or contain credentials; file preserved")
 	}
 	if p.BypassRules, _, err = p.BypassRules.Normalized(); err != nil {
@@ -155,6 +159,32 @@ func Read(dir string) (Values, []byte, error) {
 		p.Websites[i] = normalized
 	}
 	return p, raw, nil
+}
+
+func validateInstallMirror(prefix string) error {
+	if prefix == "" {
+		return nil
+	}
+	if !strings.HasPrefix(prefix, "https://") || strings.Contains(prefix, "#") {
+		return diag.New("diagnostic.network.prefixURL", "invalid GitHub acceleration prefix URL")
+	}
+	cfg := download.Config{Method: download.MethodAccelerated, Prefix: prefix}
+	return cfg.ValidateForSave()
+}
+
+// SetFirstInstallMirror records only a bootstrap choice. Any existing settings
+// without a pending hint may include a deliberate choice of direct downloads.
+// The caller holds the instance lock. An empty prefix consumes the hint.
+func SetFirstInstallMirror(ctx context.Context, dir, prefix string) error {
+	p, old, err := Read(dir)
+	if err != nil || (old != nil && p.FirstInstallMirror == "") || p.FirstInstallMirror == prefix {
+		return err
+	}
+	if err := validateInstallMirror(prefix); err != nil {
+		return err
+	}
+	p.FirstInstallMirror = prefix
+	return Write(ctx, dir, p, old)
 }
 
 // Write publishes an edit based on the previously read bytes. The caller must

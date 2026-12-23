@@ -79,6 +79,16 @@ func newCommand(home, name string, args []string) *cobra.Command {
 	}
 	add(core, "autostart", autostartCommand("enable", service), autostartCommand("disable", service))
 	add(core, "installation", newInstallCommand(current), newUpgradeCommand(current), newUninstallCommand(current))
+	root.AddCommand(&cobra.Command{
+		Use: "__install-mirror", Hidden: true, Args: noArgs, PreRunE: initialize,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			prefix, ok := os.LookupEnv("LAZYCLASH_INSTALL_MIRROR")
+			if !ok {
+				return nil
+			}
+			return backend.SetFirstInstallMirror(cmd.Context(), prefix)
+		},
+	})
 	root.AddCommand(newShellCommand(home, name), newLifecycleCommand())
 	// Like help, About must work without initializing or recovering an instance.
 	root.AddCommand(&cobra.Command{

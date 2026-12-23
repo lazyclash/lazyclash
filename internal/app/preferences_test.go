@@ -260,3 +260,39 @@ func TestUnsupportedNetworkPreferencesNeverSilentlyBecomeDirectOrGetOverwritten(
 		}
 	}
 }
+
+func TestFirstInstallMirrorHonorsSavedRoutesAndRejectsSecrets(t *testing.T) {
+	ctx := t.Context()
+	a, _ := testApp(t)
+	path := filepath.Join(a.SettingsDir, prefs.Filename)
+	testutil.NoError(t, a.SetFirstInstallMirror(ctx, ""))
+	for _, bad := range []string{"http://mirror.example/", "https://user:secret@example.org/", "https://example.org/secret/", "https://example.org/?token=secret"} {
+		if err := a.SetFirstInstallMirror(ctx, bad); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("unsafe mirror accepted or exposed: %v", err)
+		}
+	}
+	assertMissing(t, path)
+	const prefix = "https://mirror.example/"
+	testutil.NoError(t, a.SetFirstInstallMirror(ctx, "https://first.example/"))
+	testutil.NoError(t, a.SetFirstInstallMirror(ctx, prefix))
+	testutil.NoError(t, a.SaveLanguagePreference(ctx, "en"))
+	p, err := a.ReadPreferences(ctx)
+	testutil.NoError(t, err)
+	if p.FirstInstallMirror != prefix || p.Network.Method != download.MethodDirect {
+		t.Fatal("bootstrap mirror lost or persisted as global download method")
+	}
+	for _, saved := range []download.Config{
+		{Method: download.MethodDirect},
+		{Method: download.MethodProxy, ProxyURL: "http://localhost:7890"},
+		{Method: download.MethodAccelerated, Prefix: "https://saved.example/"},
+	} {
+		testutil.NoError(t, a.SaveNetworkPreferences(ctx, saved))
+		before := string(read(t, path))
+		testutil.NoError(t, a.SetFirstInstallMirror(ctx, prefix))
+		p, err := a.ReadPreferences(ctx)
+		testutil.NoError(t, err)
+		if string(read(t, path)) != before || (download.Config{}).WithRoute(p.Network) != saved || p.FirstInstallMirror != "" {
+			t.Fatal("installer overrode a saved download choice")
+		}
+	}
+}

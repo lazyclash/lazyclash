@@ -53,13 +53,19 @@ func (c Config) Normalized() Config {
 	return c
 }
 
-// WithMethod selects a download method, using the preset accelerator until
-// the user has supplied their own address.
+// ForInstall applies the online installer's one-time hint only to an
+// otherwise unconfigured route. Never inherit proxy or accelerator credentials.
+func (c Config) ForInstall(mirror string) Config {
+	c = c.Normalized()
+	if mirror != "" && c == (Config{Method: MethodDirect}) {
+		return Config{Method: MethodAccelerated, Prefix: mirror}.Normalized()
+	}
+	return c
+}
+
+// WithMethod keeps addresses supplied by the user when switching routes.
 func (c Config) WithMethod(method string) Config {
 	c.Method = method
-	if method == MethodAccelerated && c.Prefix == "" {
-		c.Prefix = "https://gh-proxy.org/"
-	}
 	return c
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -244,6 +245,10 @@ func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg download.Co
 			return errors.New(fresh.BlockedReason)
 		}
 		result, err = a.installCoreLocked(ctx, fresh, cfg, progress, false)
+		if err == nil && fresh.Operation == "install" {
+			// The core is committed. Hint cleanup must not turn success into failure.
+			_ = prefs.SetFirstInstallMirror(ctx, a.SettingsDir, "")
+		}
 		if err == nil && fresh.Operation == "install" && fresh.Local == "" {
 			// Core and unit are already committed. Optional resource failures
 			// have a distinct result, including cancellation after this point.

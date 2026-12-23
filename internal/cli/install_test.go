@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
@@ -140,7 +141,7 @@ func TestInstallCLILocalAndEnvironmentCredentialsAreNotLoggedOrSaved(t *testing.
 func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testing.T) {
 	a, _ := installBackend(t)
 	queries := 0
-	wantPrefix := "https://gh-proxy.org/"
+	const wantPrefix = "https://accelerator.example/proxy/"
 	a.Resolve = func(ctx context.Context, _ string, cfg download.Config) (release.Info, error) {
 		queries++
 		if cfg.Method != download.MethodAccelerated || cfg.Prefix != wantPrefix {
@@ -153,12 +154,11 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs([]string{"--download-method", "accelerated", "--dry-run"})
-	if err := cmd.ExecuteContext(t.Context()); err != nil || queries != 1 {
-		t.Fatalf("preset accelerated dry run failed: queries=%d err=%v", queries, err)
+	if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "--acceleration-prefix") || queries != 0 {
+		t.Fatalf("missing address should prompt for a prefix before querying: queries=%d err=%v", queries, err)
 	}
-	wantPrefix = "https://accelerator.example/proxy/"
 	cmd.SetArgs([]string{"--download-method", "accelerated", "--acceleration-prefix", "https://accelerator.example/proxy///", "--dry-run"})
-	if err := cmd.ExecuteContext(t.Context()); err != nil || queries != 2 {
+	if err := cmd.ExecuteContext(t.Context()); err != nil || queries != 1 {
 		t.Fatalf("accelerated dry run failed: queries=%d err=%v", queries, err)
 	}
 	for _, args := range [][]string{
@@ -184,7 +184,7 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 			t.Fatalf("unsupported flags were accepted or exposed: args=%q err=%v", args, err)
 		}
 	}
-	if queries != 2 {
+	if queries != 1 {
 		t.Fatal("invalid settings triggered network activity", queries)
 	}
 }
@@ -220,5 +220,70 @@ func TestInstallCLIUsesStoredProxyAndKeepsExplicitOverridesPrivate(t *testing.T)
 	prefs, err := a.ReadPreferences(t.Context())
 	if err != nil || prefs.Network != saved {
 		t.Fatal("command-line override changed saved preferences", err)
+	}
+}
+
+func TestFirstInstallMirrorIsScopedToBootstrap(t *testing.T) {
+	a, _ := installBackend(t)
+	const prefix = "https://mirror.example/proxy/"
+	t.Setenv("LAZYCLASH_INSTALL_MIRROR", prefix)
+	testutil.NoError(t, executeInstance(t.Context(), a.Home, a.Name, []string{"__install-mirror"}))
+	check := func(want string) {
+		t.Helper()
+		p, err := a.ReadPreferences(t.Context())
+		testutil.NoError(t, err)
+		if p.FirstInstallMirror != want || p.Network != (download.Config{Method: download.MethodDirect}) {
+			t.Fatalf("unexpected preferences: mirror=%q route=%v", p.FirstInstallMirror, p.Network)
+		}
+	}
+	check(prefix)
+	var got []download.Config
+	a.Resolve = func(_ context.Context, _ string, cfg download.Config) (release.Info, error) {
+		got = append(got, cfg)
+		return release.Info{Version: "v1.20.0"}, nil
+	}
+	var output bytes.Buffer
+	run := func(args ...string) error {
+		cmd := newInstallCommand(func() *app.App { return a })
+		cmd.SetArgs(args)
+		output.Reset()
+		cmd.SetOut(&output)
+		cmd.SetErr(&output)
+		return cmd.ExecuteContext(t.Context())
+	}
+	testutil.NoError(t, run("--dry-run", "--download-method", "direct"))
+	if strings.Contains(output.String(), prefix) {
+		t.Fatal("direct override still advertised a mirror")
+	}
+	check(prefix)
+	downloadRelease := a.DownloadRelease
+	a.DownloadRelease = func(ctx context.Context, dest string, info release.Info, cfg download.Config, progress func(download.Progress)) error {
+		got = append(got, cfg)
+		if len(got) == 3 {
+			return errors.New("mirror unavailable")
+		}
+		return downloadRelease(ctx, dest, info, cfg, progress)
+	}
+	if err := run("--core-version", "latest"); err == nil {
+		t.Fatal("failed download reported success")
+	}
+	if !strings.Contains(output.String(), prefix) || !strings.Contains(output.String(), "--download-method direct") {
+		t.Fatal("CLI did not identify the selected mirror and direct override")
+	}
+	check(prefix)
+	testutil.NoError(t, run("--download-method", "accelerated"))
+	if len(got) != 5 || got[0] != (download.Config{Method: download.MethodDirect}) {
+		t.Fatalf("unexpected routes: %+v", got)
+	}
+	for _, cfg := range got[1:] {
+		if cfg != (download.Config{Method: download.MethodAccelerated, Prefix: prefix}) {
+			t.Fatalf("mirror lost: %+v", got)
+		}
+	}
+	check("")
+	stored, _, err := prefs.Read(a.SettingsDir)
+	testutil.NoError(t, err)
+	if stored.FirstInstallMirror != "" {
+		t.Fatal("successful installation did not consume the stored hint")
 	}
 }
