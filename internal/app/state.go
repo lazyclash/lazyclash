@@ -235,55 +235,59 @@ func (a *App) LingerAuthorization(ctx context.Context) (*exec.Cmd, error) {
 // It never starts/stops Mihomo and never changes logind's authorization policy.
 func (a *App) SetAutostart(ctx context.Context, enabled bool) error {
 	return a.locked(ctx, func() error {
-		if err := a.requireService(); err != nil {
-			return err
-		}
-		if a.backendName() == service.BuiltinBackend {
-			return diag.New("diagnostic.capability.builtinAutostart", "The built-in supervisor does not configure startup at boot")
-		}
-		svc, ok := a.Service.(autostartService)
-		if !ok {
-			return diag.New("diagnostic.runtime.autostartUnsupported", "this runtime cannot configure autostart")
-		}
-		m, _, err := a.load()
-		if err != nil {
-			return err
-		}
-		if err := a.verifyService(ctx); err != nil {
-			return err
-		}
-		if enabled {
-			if err := a.checkPersistent(ctx); err != nil {
-				return err
-			}
-		}
-		s, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		r, old, err := a.loadRuntimeRecord(m)
-		if err != nil {
-			return err
-		}
-		if !r.Desired.Known {
-			r.Desired.Running = s.Active
-		}
-		r.Desired.Known, r.Desired.Autostart = true, enabled
-		r.Operation = OperationState{Action: "disable", State: "pending", UpdatedAt: time.Now().UTC()}
-		if enabled {
-			r.Operation.Action = "enable"
-		}
-		raw, err := a.saveRuntimeRecord(r, old)
-		if err != nil {
-			return err
-		}
-		if err := svc.SetEnabled(ctx, enabled); err != nil {
-			return a.finishOperation(r, raw, err)
-		}
-		s, err = a.Service.Inspect(ctx)
-		if err == nil && s.Enabled != enabled {
-			err = diag.New("diagnostic.state.autostartUnchanged", "the service manager did not change autostart to %t", enabled)
-		}
-		return a.finishOperation(r, raw, err)
+		return a.setAutostartLocked(ctx, enabled)
 	})
+}
+
+func (a *App) setAutostartLocked(ctx context.Context, enabled bool) error {
+	if err := a.requireService(); err != nil {
+		return err
+	}
+	if a.backendName() == service.BuiltinBackend {
+		return diag.New("diagnostic.capability.builtinAutostart", "The built-in supervisor does not configure startup at boot")
+	}
+	svc, ok := a.Service.(autostartService)
+	if !ok {
+		return diag.New("diagnostic.runtime.autostartUnsupported", "this runtime cannot configure autostart")
+	}
+	m, _, err := a.load()
+	if err != nil {
+		return err
+	}
+	if err := a.verifyService(ctx); err != nil {
+		return err
+	}
+	if enabled {
+		if err := a.checkPersistent(ctx); err != nil {
+			return err
+		}
+	}
+	s, err := a.Service.Inspect(ctx)
+	if err != nil {
+		return err
+	}
+	r, old, err := a.loadRuntimeRecord(m)
+	if err != nil {
+		return err
+	}
+	if !r.Desired.Known {
+		r.Desired.Running = s.Active
+	}
+	r.Desired.Known, r.Desired.Autostart = true, enabled
+	r.Operation = OperationState{Action: "disable", State: "pending", UpdatedAt: time.Now().UTC()}
+	if enabled {
+		r.Operation.Action = "enable"
+	}
+	raw, err := a.saveRuntimeRecord(r, old)
+	if err != nil {
+		return err
+	}
+	if err := svc.SetEnabled(ctx, enabled); err != nil {
+		return a.finishOperation(r, raw, err)
+	}
+	s, err = a.Service.Inspect(ctx)
+	if err == nil && s.Enabled != enabled {
+		err = diag.New("diagnostic.state.autostartUnchanged", "the service manager did not change autostart to %t", enabled)
+	}
+	return a.finishOperation(r, raw, err)
 }

@@ -436,6 +436,33 @@ func TestSetEnabledUsesUserScopeAndConfirmsResultWithoutStarting(t *testing.T) {
 	}
 }
 
+func TestSetEnabledClearsRuntimeActivationAndVerifiesResult(t *testing.T) {
+	for _, final := range []string{"disabled", "enabled-runtime"} {
+		t.Run(final, func(t *testing.T) {
+			s, _ := testManager(t)
+			state := "enabled-runtime"
+			runtimeDisable := false
+			s.run = func(_ context.Context, command string, args ...string) ([]byte, error) {
+				switch {
+				case strings.Join(args, " ") == "--user disable "+s.Name+".service":
+				case strings.Join(args, " ") == "--user --runtime disable "+s.Name+".service":
+					runtimeDisable = true
+					state = final
+				case strings.HasPrefix(strings.Join(args, " "), "--user show "):
+					return []byte("LoadState=loaded\nActiveState=inactive\nMainPID=0\nUnitFileState=" + state + "\n"), nil
+				default:
+					t.Fatalf("unexpected command %s %v", command, args)
+				}
+				return nil, nil
+			}
+			err := s.SetEnabled(t.Context(), false)
+			if !runtimeDisable || (err == nil) != (final == "disabled") {
+				t.Fatalf("runtime disable=%t, final state=%s, error=%v", runtimeDisable, final, err)
+			}
+		})
+	}
+}
+
 func TestRemoveOwnedClearsActivationBeforeDeletingUnit(t *testing.T) {
 	for _, disableFails := range []bool{false, true} {
 		t.Run(strconv.FormatBool(disableFails), func(t *testing.T) {

@@ -67,12 +67,61 @@ func TestOffOnlyStopsAfterSuccessfulDisableRequestAndExplicitFlag(t *testing.T) 
 	}
 }
 
-func TestUninstallUsesSharedRemovalWithoutStopping(t *testing.T) {
-	f := &lifecycleFixture{err: errors.New("stop the core first")}
-	cmd := uninstallCommand(func() removalBackend { return f })
-	cmd.SetErr(&bytes.Buffer{})
-	if err := cmd.Execute(); !errors.Is(err, f.err) || f.removed != 1 || f.action != "" {
-		t.Fatal("uninstall hid preconditions or changed lifecycle automatically", err)
+func TestUninstallRequiresExplicitNonInteractiveConfirmation(t *testing.T) {
+	for _, args := range [][]string{{}, {"--yes=false"}, {"-y=false"}, {"--yes", "extra"}} {
+		cmd := uninstallCommand(func() removalBackend {
+			t.Fatal("unconfirmed or invalid uninstall accessed the backend")
+			return nil
+		})
+		cmd.SetArgs(args)
+		cmd.SetIn(strings.NewReader("y\n"))
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		if err := cmd.ExecuteContext(t.Context()); ExitCode(err) != 2 || out.Len() != 0 {
+			t.Fatalf("%v: error=%v output=%q", args, err, out.String())
+		}
+	}
+}
+
+func TestUninstallConfirmationDefaultsToCancel(t *testing.T) {
+	for _, tc := range []struct {
+		answer    string
+		wantCalls int
+	}{
+		{"\n", 0}, {"n\n", 0}, {"", 0}, {"maybe\ny\n", 0},
+		{"y\n", 1}, {" YES \n", 1},
+	} {
+		f := &lifecycleFixture{}
+		cmd := uninstallCommand(func() removalBackend { return f })
+		cmd.SetContext(t.Context())
+		cmd.SetIn(strings.NewReader(tc.answer))
+		var out, stderr bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&stderr)
+		// Run the prompt after the terminal check, as in the upgrade tests.
+		err := cmd.RunE(cmd, nil)
+		if (err == nil) != (tc.wantCalls == 1) || f.removed != tc.wantCalls ||
+			out.Len() != 0 || strings.Count(stderr.String(), "[y/N]") != 1 {
+			t.Fatalf("answer=%q removed=%d err=%v stdout=%q stderr=%q", tc.answer, f.removed, err, out.String(), stderr.String())
+		}
+	}
+}
+
+func TestUninstallDelegatesLifecycleToSharedRemoval(t *testing.T) {
+	for _, flag := range []string{"-y", "--yes"} {
+		f := &lifecycleFixture{err: errors.New("stop failed")}
+		cmd := uninstallCommand(func() removalBackend { return f })
+		cmd.SetArgs([]string{flag})
+		cmd.SetIn(strings.NewReader("n\n"))
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		if err := cmd.ExecuteContext(t.Context()); !errors.Is(err, f.err) || f.removed != 1 || f.action != "" || out.Len() != 0 {
+			t.Fatalf("%s: unexpected uninstall %+v, error=%v output=%q", flag, f, err, out.String())
+		}
 	}
 }
 

@@ -1,13 +1,8 @@
 package cli
 
 import (
-	"bufio"
-	"context"
 	"fmt"
-	"io"
-	"strings"
 
-	"github.com/muesli/cancelreader"
 	"github.com/spf13/cobra"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -71,7 +66,7 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 		}
 		if !yes && check.Status == mihomo.UpdateAvailable && check.Channel == mihomo.ChannelStable {
 			fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.core_update.prompt"))
-			confirmed, err := confirmUpgrade(cmd.Context(), cmd.InOrStdin())
+			confirmed, err := readConfirmation(cmd.Context(), cmd.InOrStdin())
 			if err != nil {
 				return err
 			}
@@ -86,33 +81,4 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 		return writeJSON(cmd, result)
 	}
 	return cmd
-}
-
-func confirmUpgrade(ctx context.Context, in io.Reader) (bool, error) {
-	reader, err := cancelreader.NewReader(in)
-	if err != nil {
-		return false, err
-	}
-	defer reader.Close()
-	// Interrupt a blocked terminal read and finish cancellation before Close.
-	done := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		reader.Cancel()
-		close(done)
-	})
-	defer func() {
-		if !stop() {
-			<-done
-		}
-	}()
-	scanner := bufio.NewScanner(reader)
-	read := scanner.Scan()
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	if !read {
-		return false, scanner.Err()
-	}
-	answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
-	return answer == "y" || answer == "yes", nil
 }

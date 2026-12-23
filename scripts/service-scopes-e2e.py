@@ -227,7 +227,7 @@ class Instance:
             if not self.root and self.status()["Capabilities"]["tun_authorized"]:
                 self.use_case("tun", "off")
                 self.use_case("tun", "revoke")
-            self.cli("core", "uninstall")
+            self.cli("core", "uninstall", "--yes")
         assert self.ctl("show", self.name, "--property=LoadState", "--value").stdout.strip() == b"not-found"
         if self.root:
             run(["sudo", "-n", "rm", "-rf", "--", self.home])

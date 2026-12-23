@@ -72,13 +72,9 @@ func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
 		}
 	}
 	svc.active = true
-	if err := a.RemoveInstalledCore(ctx, current.RuntimeSettings); err == nil || svc.removes != 1 {
-		t.Fatal("uninstall removed a core started after the snapshot")
-	}
-	svc.active = false
 	testutil.NoError(t, a.RemoveInstalledCore(ctx, current.RuntimeSettings))
-	if svc.removes != 2 {
-		t.Fatal("uninstall missed the confirmed installation")
+	if svc.removes != 2 || svc.active || len(svc.actions) != 1 || svc.actions[0] != "stop" {
+		t.Fatal("uninstall did not stop and remove the confirmed installation")
 	}
 	assertMissing(t, filepath.Join(a.Home, "installation"))
 }
@@ -110,6 +106,42 @@ func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json")); err != nil {
 		t.Fatal("user preferences were removed", err)
+	}
+}
+
+func TestRemoveCoreStopsAndDisablesOwnedService(t *testing.T) {
+	for _, fail := range []string{"", "stop", "disable", "foreign"} {
+		t.Run(fail, func(t *testing.T) {
+			a, s := installedApp(t)
+			s.active = true
+			svc := &preferenceService{fakeService: s, enabled: true}
+			a.Service = svc
+			failure := errors.New("service rejected operation")
+			switch fail {
+			case "stop":
+				s.actionHook = func(context.Context, string) error { return failure }
+			case "disable":
+				svc.enableErr = failure
+			case "foreign":
+				s.verifyErr = failure
+			}
+			err := a.RemoveCore(t.Context())
+			if fail == "" {
+				testutil.NoError(t, err)
+				if svc.enabled || s.active || s.removes != 1 {
+					t.Fatal("service still registered or enabled")
+				}
+				for _, name := range []string{"installation", "runtime-state.json", "stop-intent.json", removalJournalName} {
+					assertMissing(t, filepath.Join(a.Home, name))
+				}
+				return
+			}
+			if !errors.Is(err, failure) || !svc.enabled || s.removes != 0 || fail == "foreign" && len(s.actions) != 0 {
+				t.Fatalf("uninstall continued after %s: %v", fail, err)
+			}
+			_, _, err = a.load()
+			testutil.NoError(t, err)
+		})
 	}
 }
 

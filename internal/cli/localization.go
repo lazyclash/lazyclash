@@ -113,17 +113,8 @@ func commandLocale(cmd *cobra.Command) i18n.Localizer {
 }
 
 func invocationError(locale i18n.Localizer, err error) string {
-	// The shared removal use case also serves the TUI. CLI users can meet
-	// both prerequisites directly, in the same instance as the failed call.
-	if issue, ok := err.(*diag.Error); ok {
-		switch issue.Code {
-		case "diagnostic.removal.stopFirst":
-			return locale.T("cli.error.stopFirst")
-		case "diagnostic.removal.disableFirst":
-			return locale.T("cli.error.disableFirst")
-		case "diagnostic.runtime.notInstalled":
-			return locale.T("cli.status.installHint")
-		}
+	if issue, ok := err.(*diag.Error); ok && issue.Code == "diagnostic.runtime.notInstalled" {
+		return locale.T("cli.status.installHint")
 	}
 	if locale.Language() == i18n.English {
 		return err.Error()

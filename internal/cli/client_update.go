@@ -84,7 +84,7 @@ func newClientUpgradeCommand(home, name string) *cobra.Command {
 		fmt.Fprintln(out, tr("client_update.impact"))
 		if !yes {
 			fmt.Fprint(out, tr("client_update.prompt"))
-			confirmed, err := confirmUpgrade(cmd.Context(), cmd.InOrStdin())
+			confirmed, err := readConfirmation(cmd.Context(), cmd.InOrStdin())
 			if err != nil {
 				return err
 			}

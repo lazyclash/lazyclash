@@ -621,7 +621,17 @@ func (s *Systemd) SetEnabled(ctx context.Context, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	if status.Enabled != enabled || status.EnableState == "" {
+	// A separate runtime-only wants link can survive a persistent disable.
+	if !enabled && status.EnableState == "enabled-runtime" {
+		if _, err := s.command(ctx, "systemctl", "--user", "--runtime", "disable", name); err != nil {
+			return diag.New("diagnostic.service.activation", "%s service activation: %w", action, err)
+		}
+		status, err = s.InspectProcess(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if status.Enabled != enabled || status.EnableState == "" || status.EnableState == "enabled-runtime" {
 		return diag.New("diagnostic.service.enableConfirm", "systemd did not confirm the requested service activation setting")
 	}
 	return nil

@@ -113,16 +113,27 @@ func TestCoreRemovalConfirmationNamesInstanceAndDefaultsToCancel(t *testing.T) {
 	}
 }
 
-func TestCoreRemovalUnavailableWithoutConfirmedStoppedService(t *testing.T) {
+func TestCoreRemovalAllowsRunningAutostartService(t *testing.T) {
+	for _, state := range []string{"enabled", "enabled-runtime"} {
+		m, b := coreRemovalDetails(t, i18n.Chinese, service.User)
+		m.snapshot.Service.Active, m.snapshot.Service.State = true, "active"
+		m.snapshot.Service.Enabled, m.snapshot.Service.EnableState = true, state
+		m.layout()
+		m, _ = clickTarget(t, m, "remove-core")
+		findTarget(t, m, "confirm-removal")
+		if m.wizard.Focus != "cancel" || len(b.observed) != 0 {
+			t.Fatal("uninstall bypassed confirmation")
+		}
+	}
+}
+
+func TestCoreRemovalUnavailableWithoutStableService(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string
 		change       func(*app.Snapshot)
 	}{
-		{"running", "settings.removeStop", func(s *app.Snapshot) { s.Service.State, s.Service.Active = "active", true }},
-		{"starting", "settings.removeStop", func(s *app.Snapshot) { s.Service.State = "activating" }},
-		{"remaining PID", "settings.removeStop", func(s *app.Snapshot) { s.Service.PID = 13 }},
-		{"autostart", "settings.removeDisable", func(s *app.Snapshot) { s.Service.Enabled, s.Service.EnableState = true, "enabled" }},
-		{"enabled at runtime", "settings.removeDisable", func(s *app.Snapshot) { s.Service.EnableState = "enabled-runtime" }},
+		{"starting", "settings.removeUnknown", func(s *app.Snapshot) { s.Service.State = "activating" }},
+		{"remaining PID", "settings.removeUnknown", func(s *app.Snapshot) { s.Service.PID = 13 }},
 		{"inspect error", "settings.removeUnknown", func(s *app.Snapshot) { s.ServiceError = "service unreachable" }},
 		{"unknown state", "settings.removeUnknown", func(s *app.Snapshot) { s.Service.State = "unknown" }},
 		{"unknown autostart", "settings.removeUnknown", func(s *app.Snapshot) { s.Service.EnableState = "" }},
@@ -201,7 +212,7 @@ func TestCoreRemovalRechecksServiceAndRetainsReviewedTarget(t *testing.T) {
 		name   string
 		change func(*app.Snapshot)
 	}{
-		{"service started", func(s *app.Snapshot) { s.Service.Active, s.Service.State = true, "active" }},
+		{"service changing", func(s *app.Snapshot) { s.Service.State = "activating" }},
 		{"instance changed", func(s *app.Snapshot) { s.ServiceName = "lazyclash-new" }},
 		{"scope changed", func(s *app.Snapshot) { s.Service.Scope, s.Capabilities.Scope = service.System, "system" }},
 	} {

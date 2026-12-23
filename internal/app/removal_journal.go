@@ -21,6 +21,7 @@ const (
 	removingService    = "service"
 	detachingFiles     = "detach"
 	removingFiles      = "files"
+	orphanRegistration = "registration-only" // never a valid installation ID
 )
 
 // The receipt contains hashes and file identities only. In particular it
@@ -112,6 +113,17 @@ func (a *App) saveRemoval(j removalJournal, old []byte) ([]byte, error) {
 	return raw, store.ReplaceWithLimit(filepath.Join(a.Home, removalJournalName), raw, old, 0600, store.MaxReadSize)
 }
 
+// Without a manifest no installation tree or runtime record can be attributed
+// to the unit. Only the independently verified stop marker may be retired.
+func (a *App) checkOrphanPaths(j removalJournal) error {
+	for _, path := range []string{filepath.Join(a.Home, "installation"), j.retiredPath(), filepath.Join(a.Home, "runtime-state.json")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(err, removalChanged())
+		}
+	}
+	return nil
+}
+
 func (a *App) pendingRemoval() (removalJournal, []byte, error) {
 	var j removalJournal
 	raw, err := store.Read(filepath.Join(a.Home, removalJournalName))
@@ -122,10 +134,21 @@ func (a *App) pendingRemoval() (removalJournal, []byte, error) {
 		return j, nil, err
 	}
 	if json.Unmarshal(raw, &j) != nil || !bytes.Equal(raw, j.encode()) ||
-		!service.ValidInstanceID(j.ID) || j.Home != a.Home || j.Service != a.Name ||
+		j.Home != a.Home || j.Service != a.Name ||
 		j.Scope != a.serviceCapabilities().Scope || j.Binding != a.userBinding ||
-		j.Root == "" || j.Registration.Identity == "" || j.Tree["."] != "directory" ||
+		j.Registration.Identity == "" ||
 		(j.Phase != removingService && j.Phase != detachingFiles && j.Phase != removingFiles) {
+		return j, nil, removalChanged()
+	}
+	if j.ID == orphanRegistration {
+		if j.Binding == "" || j.Scope != "user" || j.Backend != service.SystemdBackend || j.Backend != a.backendName() ||
+			j.Root != "" || j.Socket != "" || j.Tree != nil || j.RuntimeSHA != "" || j.Phase == detachingFiles {
+			return j, nil, removalChanged()
+		}
+		if err := a.checkOrphanPaths(j); err != nil {
+			return j, nil, err
+		}
+	} else if !service.ValidInstanceID(j.ID) || j.Root == "" || j.Tree["."] != "directory" {
 		return j, nil, removalChanged()
 	}
 	if pending, err := a.hasRecoveryJournalExcept(removalJournalName); err != nil || pending {
@@ -141,14 +164,16 @@ func (a *App) cancelRegisteredRemoval(j removalJournal, raw []byte) error {
 	if j.Phase != removingService || j.Backend != a.backendName() {
 		return removalChanged()
 	}
-	base := filepath.Join(a.Home, "installation")
-	info, err := os.Lstat(base)
-	if err != nil || !info.IsDir() || removalIdentity(info) != j.Root {
-		return errors.Join(err, removalChanged())
-	}
-	record, err := service.ReadInstance(base)
-	if err != nil || record.ID != j.ID || record.Backend != j.Backend {
-		return errors.Join(err, removalChanged())
+	if j.ID != orphanRegistration {
+		base := filepath.Join(a.Home, "installation")
+		info, err := os.Lstat(base)
+		if err != nil || !info.IsDir() || removalIdentity(info) != j.Root {
+			return errors.Join(err, removalChanged())
+		}
+		record, err := service.ReadInstance(base)
+		if err != nil || record.ID != j.ID || record.Backend != j.Backend {
+			return errors.Join(err, removalChanged())
+		}
 	}
 	if current, err := a.Service.Registration(); err != nil || current != j.Registration {
 		return errors.Join(err, removalChanged())
@@ -191,13 +216,15 @@ func (a *App) recoverRemovalLocked(ctx context.Context) (string, error) {
 		if registration.Identity != "" {
 			return "", a.cancelRegisteredRemoval(j, raw)
 		}
-		m, _, err := a.load()
-		if err != nil || m.ID != j.ID {
-			return "", errors.Join(err, removalFilesChanged())
-		}
-		observed, err := a.prepareRemoval(ctx, m, j.Registration)
-		if err != nil || !bytes.Equal(raw, observed.encode()) {
-			return "", errors.Join(err, removalFilesChanged())
+		if j.ID != orphanRegistration {
+			m, _, err := a.load()
+			if err != nil || m.ID != j.ID {
+				return "", errors.Join(err, removalFilesChanged())
+			}
+			observed, err := a.prepareRemoval(ctx, m, j.Registration)
+			if err != nil || !bytes.Equal(raw, observed.encode()) {
+				return "", errors.Join(err, removalFilesChanged())
+			}
 		}
 		if reloader, ok := a.Service.(interface{ ReloadRemoved(context.Context) error }); ok {
 			if err := reloader.ReloadRemoved(ctx); err != nil {
@@ -237,6 +264,9 @@ func (a *App) finishRemoval(ctx context.Context, j removalJournal, raw []byte) e
 	}
 	if j.Phase == removingService {
 		j.Phase = detachingFiles
+		if j.ID == orphanRegistration {
+			j.Phase = removingFiles
+		}
 		var err error
 		raw, err = a.saveRemoval(j, raw)
 		if err != nil {

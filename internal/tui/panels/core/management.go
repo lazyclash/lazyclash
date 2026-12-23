@@ -192,7 +192,7 @@ func (v View) replacementReview(d modal.Document) (modal.Document, []modal.Actio
 	return d, buttons, title
 }
 
-// The settings page can only offer removal for an observed, stopped instance.
+// Offer removal only for a stable, observed instance.
 // The backend checks the reviewed installation and service again under its lock.
 func (w *Model) RemovalIssue(s app.Snapshot, observed bool, locale i18n.Localizer) string {
 	switch {
@@ -204,13 +204,10 @@ func (w *Model) RemovalIssue(s app.Snapshot, observed bool, locale i18n.Localize
 		return locale.T("runtime.not_installed")
 	case !s.Capabilities.Runtime.Supported || (s.Capabilities.Scope != "system" && s.Capabilities.Scope != "user"):
 		return locale.T("runtime.management_unavailable")
-	case s.Service.Active || s.Service.PID != 0 || s.Service.State == "activating" || s.Service.State == "deactivating" || s.Service.State == "reloading":
-		return locale.T("settings.removeStop")
-	case s.Service.State != "inactive" && s.Service.State != "failed":
+	case !Running(s) && (s.Service.Active || s.Service.PID != 0 || s.Service.SupervisorPID != 0 ||
+		s.Service.State != "inactive" && s.Service.State != "failed"):
 		return locale.T("settings.removeUnknown")
-	case s.Service.Enabled || strings.HasPrefix(s.Service.EnableState, "enabled"):
-		return locale.T("settings.removeDisable")
-	case s.Capabilities.Autostart.Supported && !corestatus.AutostartKnown(s):
+	case s.Capabilities.Autostart.Supported && !corestatus.AutostartKnown(s) && s.Service.EnableState != "enabled-runtime":
 		return locale.T("settings.removeUnknown")
 	}
 	return ""

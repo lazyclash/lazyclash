@@ -162,7 +162,7 @@ func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 
 func TestUpgradeConfirmationAcceptsOnlyAffirmativeResponsesAndCanBeInterrupted(t *testing.T) {
 	for _, answer := range []string{"y\n", "YES\n"} {
-		if yes, err := confirmUpgrade(t.Context(), strings.NewReader(answer)); err != nil || !yes {
+		if yes, err := readConfirmation(t.Context(), strings.NewReader(answer)); err != nil || !yes {
 			t.Fatalf("answer=%q confirmed=%v err=%v", answer, yes, err)
 		}
 	}
@@ -173,7 +173,7 @@ func TestUpgradeConfirmationAcceptsOnlyAffirmativeResponsesAndCanBeInterrupted(t
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := confirmUpgrade(ctx, reader)
+		_, err := readConfirmation(ctx, reader)
 		done <- err
 	}()
 	cancel()
