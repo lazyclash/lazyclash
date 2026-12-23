@@ -8,7 +8,13 @@ import (
 	"sync"
 )
 
-const development = "dev"
+const (
+	development = "dev"
+
+	// Repository identifies the public release source independently of the Go module path.
+	Repository = "lazyclash/lazyclash"
+	ProjectURL = "https://github.com/" + Repository
+)
 
 // Current is the raw version used by upgrades and the TUN installer.
 // Release builds inject the full Git tag with -ldflags -X.

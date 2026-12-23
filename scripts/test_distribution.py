@@ -45,7 +45,9 @@ class DistributionTests(unittest.TestCase):
 
     @staticmethod
     def cask(version):
-        lines = ["  depends_on :linux"]
+        owner = "nelvko" if version == "0.1.0" else "lazyclash"
+        project = f"https://github.com/{owner}/lazyclash"
+        lines = [f'  homepage "{project}"', "  depends_on :linux"]
         if version != "0.1.0":
             config = (launcher.parents[2] / ".goreleaser.yaml").read_text()
             block = config.split("      depends_on :linux\n")[1].split("    binaries:")[0]
@@ -54,7 +56,7 @@ class DistributionTests(unittest.TestCase):
         for arch, block in (("arm64", "arm"), ("amd64", "intel")):
             digest = "0" * 64 if version == "0.1.0" else f"${arch}@"
             lines += [f"on_{block} do", f'sha256 "{digest}"',
-                      'url "https://github.com/nelvko/lazyclash/releases/download/v#{version}/'
+                      'url "' + project + '/releases/download/v#{version}/'
                       'lazyclash_v#{version}_linux_' + arch + '.tar.gz"', "end"]
         return "\n".join(lines)
 
@@ -62,6 +64,8 @@ class DistributionTests(unittest.TestCase):
         check("v0.2.0", self.base, self.current, self.candidate)
         generated = self.candidate.read_text()
         for invalid in (generated + "\nextra", generated.replace("github.com", "example.org"),
+                        generated.replace("github.com/lazyclash/", "github.com/nelvko/", 1),
+                        generated.replace("lazyclash/lazyclash/releases", "nelvko/lazyclash/releases"),
                         generated.replace("--check-homebrew", "--install"),
                         generated.replace("amd64", "arm64"), generated.replace("0.2.0", "0.3.0"),
                         generated.replace('sha256 "', 'sha256 "0')):
@@ -70,6 +74,13 @@ class DistributionTests(unittest.TestCase):
                 check("v0.2.0", self.base, self.current, self.candidate)
         with self.assertRaisesRegex(ValueError, "downgrade"):
             check("v0.0.1", self.base, self.current, self.candidate)
+
+    def test_cask_recheck_after_transfer_is_idempotent(self):
+        check("v0.2.0", self.base, self.candidate, self.candidate)
+        stale = self.candidate.read_text().replace("github.com/lazyclash/", "github.com/nelvko/")
+        self.current.write_text(stale)
+        with self.assertRaises(ValueError):
+            check("v0.2.0", self.base, self.current, self.candidate)
 
     def test_npm_rejects_prereleases_and_mismatched_binary_before_pack(self):
         with self.assertRaisesRegex(ValueError, "stable"):
@@ -89,6 +100,7 @@ class DistributionTests(unittest.TestCase):
             with tarfile.open(self.base / f"nelvko-lazyclash-linux-{cpu}-0.2.0.tgz") as tar:
                 manifest = json.load(tar.extractfile("package/package.json"))
                 self.assertEqual(manifest["name"], name)
+                self.assertEqual(manifest["repository"]["url"], "git+https://github.com/lazyclash/lazyclash.git")
                 self.assertEqual(manifest["version"], "0.2.0")
                 self.assertEqual(manifest["os"], ["linux"])
                 self.assertEqual(manifest["cpu"], [cpu])
@@ -99,6 +111,7 @@ class DistributionTests(unittest.TestCase):
         with tarfile.open(self.base / "lazyclash-0.2.0.tgz") as tar:
             manifest = json.load(tar.extractfile("package/package.json"))
             self.assertEqual(manifest["optionalDependencies"], dependencies)
+            self.assertEqual(manifest["repository"]["url"], "git+https://github.com/lazyclash/lazyclash.git")
             self.assertEqual(manifest["bin"], {"lazyclash": "bin/lazyclash"})
             self.assertEqual(manifest["scripts"], {"preinstall": "sh ./install.sh --check-npm"})
             self.assertEqual(tar.extractfile("package/install.sh").read(), Path(__file__).with_name("install.sh").read_bytes())

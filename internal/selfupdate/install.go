@@ -20,6 +20,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/version"
 	"golang.org/x/sys/unix"
 )
 
@@ -178,7 +179,7 @@ func fetch(ctx context.Context, client *http.Client, url string, maxSize int64, 
 }
 
 func stageRelease(ctx context.Context, client *http.Client, tag, stage string, report func(download.Progress)) error {
-	base := "https://github.com/nelvko/lazyclash/releases/download/" + tag + "/"
+	base := version.ProjectURL + "/releases/download/" + tag + "/"
 	prefix := "lazyclash_" + tag
 	name := prefix + "_linux_" + runtime.GOARCH + ".tar.gz"
 	var sums bytes.Buffer

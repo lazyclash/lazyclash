@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	project       = "https://github.com/nelvko/lazyclash"
+	project       = version.ProjectURL
 	frameInterval = time.Second / 8
 	closeID       = "close"
 	skyID         = "sky"

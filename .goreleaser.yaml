@@ -45,7 +45,7 @@ checksum:
 # Disabling the changelog stage would also skip loading that file.
 release:
   github:
-    owner: nelvko
+    owner: lazyclash
     name: lazyclash
   draft: true
   prerelease: auto
@@ -60,7 +60,7 @@ homebrew_casks:
   - repository:
       owner: nelvko
       name: homebrew-tap
-    homepage: https://github.com/nelvko/lazyclash
+    homepage: https://github.com/lazyclash/lazyclash
     description: Terminal client for Mihomo on Linux
     custom_block: |-
       depends_on :linux

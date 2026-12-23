@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	endpoint     = "https://api.github.com/repos/nelvko/lazyclash/releases/latest"
-	releasePage  = "https://github.com/nelvko/lazyclash/releases/tag/"
+	endpoint     = "https://api.github.com/repos/" + version.Repository + "/releases/latest"
+	releasePage  = version.ProjectURL + "/releases/tag/"
 	checkTimeout = 8 * time.Second
 	maxResponse  = 1 << 20
 	maxNoteLines = 8

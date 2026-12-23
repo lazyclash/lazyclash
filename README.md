@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://lazyclash.pages.dev/#demo">在线体验</a> ·
   <a href="https://lazyclash.pages.dev/guide/start/">快速开始</a> ·
+  <a href="CHANGELOG.md">更新日志</a> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -25,6 +26,8 @@
 curl -fsSL https://lazyclash.pages.dev/install.sh | sh
 ```
 
+**从 v0.1.0 升级** · 仓库迁移后，旧版可能无法检查更新。脚本安装的用户请用原账号重新运行上面的命令。通过 npm 或 Homebrew 安装的用户请用原包管理器升级。
+
 ## 加速安装
 
 ```sh
@@ -32,3 +35,5 @@ curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/lazyclash/lazy
 ```
 
 安装完成后运行 `lazyclash`。若提示找不到命令，请运行 `~/.local/bin/lazyclash`。
+
+首次安装 Mihomo 时，向导默认沿用加速安装时选定的镜像，可切回直连或更换镜像。已有的下载设置优先。

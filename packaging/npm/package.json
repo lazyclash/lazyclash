@@ -4,9 +4,9 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/nelvko/lazyclash.git"
+    "url": "git+https://github.com/lazyclash/lazyclash.git"
   },
-  "homepage": "https://lazyclash.github.io/",
+  "homepage": "https://lazyclash.pages.dev/",
   "os": ["linux"],
   "cpu": ["x64", "arm64"],
   "bin": { "lazyclash": "bin/lazyclash" },
