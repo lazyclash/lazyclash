@@ -88,6 +88,11 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 			}
 			return nil
 		}
+		tracker, _ := ctx.Value(sourceTrackerKey{}).(*sourceTracker)
+		if tracker != nil {
+			tracker.start()
+			defer tracker.finish()
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -107,7 +112,11 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 		if resp.StatusCode != 200 {
 			return Source{}, diag.New("diagnostic.source.http", "subscription download failed (HTTP %d)", resp.StatusCode)
 		}
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxDocumentSize+1))
+		body := io.LimitReader(resp.Body, MaxDocumentSize+1)
+		if tracker != nil {
+			body = tracker.body(body, resp.ContentLength)
+		}
+		raw, err := io.ReadAll(body)
 		if err != nil {
 			if ctx.Err() != nil {
 				return Source{}, ctx.Err()

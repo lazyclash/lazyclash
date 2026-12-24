@@ -199,26 +199,21 @@ func Validate(ctx context.Context, bin, config, data string) error {
 	if err := SafeExecutable(bin); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	cmd, err := executableCommand(ctx, bin, "-t", "-d", data, "-f", config)
-	if err != nil {
-		return err
-	}
-	// A configuration string takes precedence over the explicit -f path.
-	// Probes may only access assets in the managed -d directory, even if the
-	// calling shell configures a wider allowlist for its own Mihomo processes.
-	cmd.Env = append(cmd.Environ(), "CLASH_CONFIG_STRING=", "SKIP_SAFE_PATH_CHECK=", "SAFE_PATHS=")
-	out := &limitedOutput{limit: 64 << 10}
-	cmd.Stdout, cmd.Stderr = out, out
-	err = cmd.Run()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		return engineValidationError(out.String())
-	}
-	return nil
+	return runValidation(ctx, data, func(ctx context.Context, out *validationOutput) error {
+		cmd, err := executableCommand(ctx, bin, "-t", "-d", data, "-f", config)
+		if err != nil {
+			return err
+		}
+		// A configuration string takes precedence over the explicit -f path.
+		// Probes may only access assets in the managed -d directory, even if the
+		// calling shell configures a wider allowlist for its own Mihomo processes.
+		cmd.Env = append(cmd.Environ(), "CLASH_CONFIG_STRING=", "SKIP_SAFE_PATH_CHECK=", "SAFE_PATHS=")
+		cmd.Stdout, cmd.Stderr = out, out
+		if err := cmd.Run(); err != nil {
+			return engineValidationError(out.diagnostic.String())
+		}
+		return nil
+	})
 }
 
 var validationEntry = regexp.MustCompile(`level=(?:error|fatal) msg="(?:proxy ([0-9]{1,7}):|rules\[([0-9]{1,7})\])`)

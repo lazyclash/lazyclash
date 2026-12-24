@@ -90,7 +90,7 @@ func ValidMMDB(ctx context.Context, kind string, raw []byte) bool {
 		return false
 	}
 	defer db.Close()
-	// The official Meta-geoip0 can have empty description metadata, which
+	// Meta-geoip0 can have empty description metadata, which
 	// maxminddb.Verify rejects. Use the same record layouts as Mihomo's readers.
 	typ := db.Metadata.DatabaseType
 	asn := typ == "GeoLite2-ASN" || typ == "DBIP-ASN-Lite (compat=GeoLite2-ASN)" || typ == "ipinfo generic_asn_free.mmdb"
@@ -151,7 +151,7 @@ func validDefaultGeoDAT(ctx context.Context, kind string, raw []byte) bool {
 }
 
 // ValidDAT checks a possibly interrupted update of a custom database.
-// Its lists need not include the official sources' CN list.
+// Its lists need not include the default sources' CN list.
 func ValidDAT(ctx context.Context, kind string, raw []byte) bool {
 	return validGeoDAT(ctx, kind, raw, false)
 }

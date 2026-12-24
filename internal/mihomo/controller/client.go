@@ -319,6 +319,19 @@ func (c Client) Reload(ctx context.Context) (replied bool, err error) {
 	return c.applyConfigRequest(ctx, http.MethodPut, "/configs?force=true", []byte("{}"))
 }
 
+// ApplyPayload changes only the running configuration. This works even when
+// the managed -f path is fenced during a multi-file GEO transaction.
+func (c Client) ApplyPayload(ctx context.Context, config []byte) (bool, error) {
+	if len(config) == 0 {
+		return true, diag.New("diagnostic.api.request", "cannot construct local controller request")
+	}
+	payload, err := json.Marshal(map[string]string{"payload": string(config)})
+	if err != nil {
+		return true, err
+	}
+	return c.applyConfigRequest(ctx, http.MethodPut, "/configs?force=true", payload)
+}
+
 // A request can still be executing in Mihomo after the transport loses contact.
 func (c Client) applyConfigRequest(ctx context.Context, method, path string, payload []byte) (replied bool, err error) {
 	if err := ctx.Err(); err != nil {

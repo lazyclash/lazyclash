@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
 // ValidationConfig keeps -d-relative semantics in an isolated copy of the
@@ -14,11 +15,38 @@ import (
 // string used as a password, HTTP header or node name is still literal data.
 // The returned paths refer to the live instance, before rebasing.
 func ValidationConfig(raw []byte, live string) ([]byte, []string, error) {
+	return validationConfig(raw, live, nil, nil)
+}
+
+// CandidateConfig lets the core signal demand without racing a network
+// request. Only release a custom URL once local copies have been exhausted.
+// The deployed YAML is untouched.
+func CandidateConfig(raw []byte, live string, allowCustom map[string]bool) ([]byte, []string, map[string]geodata.Asset, error) {
+	managed := make(map[string]geodata.Asset)
+	out, paths, err := validationConfig(raw, live, managed, allowCustom)
+	return out, paths, managed, err
+}
+
+func validationConfig(raw []byte, live string, managed map[string]geodata.Asset, allowCustom map[string]bool) ([]byte, []string, error) {
 	cfg, err := decodeConfig(raw)
 	if err != nil {
 		return nil, nil, err
 	}
 	changed := false
+	if managed != nil {
+		if err := applyGeoDefaults(cfg); err != nil {
+			return nil, nil, err
+		}
+		urls := cfg["geox-url"].(map[string]any)
+		defaults := geodata.DefaultURLs()
+		for _, asset := range geodata.Defaults() {
+			if !allowCustom[asset.Kind] || urls[asset.Kind] == defaults[asset.Kind] {
+				urls[asset.Kind] = "lazyclash://geodata/" + asset.Kind
+				managed[asset.Filename] = asset
+				changed = true
+			}
+		}
+	}
 	var assets []string
 	paths := func(value any, fields ...string) {
 		obj, _ := value.(map[string]any)

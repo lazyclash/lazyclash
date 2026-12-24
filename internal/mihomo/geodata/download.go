@@ -18,7 +18,7 @@ import (
 
 const maxDefaultGeoSize = 64 << 20
 
-// Download verifies an official asset in a private staging directory.
+// Download verifies an asset from a built-in source in a private staging directory.
 // Publishing these bytes in a service-writable runtime is the caller's transaction.
 func Download(ctx context.Context, kind, dest string, cfg download.Config, progress func(download.Progress)) error {
 	asset, ok := defaultAsset(kind)
@@ -33,7 +33,7 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 		return err
 	}
 	defer client.CloseIdleConnections()
-	official := geoRelease + asset.upstream
+	upstreamURL := geoRelease + asset.upstream
 	label := asset.Filename
 	report := func(p download.Progress) {
 		if progress != nil {
@@ -41,7 +41,7 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 		}
 	}
 	report(download.Progress{Stage: "geodata", Detail: label})
-	sumResponse, err := fetchGeo(ctx, client, cfg, official+".sha256sum")
+	sumResponse, err := fetchGeo(ctx, client, cfg, upstreamURL+".sha256sum")
 	if err != nil {
 		return err
 	}
@@ -53,14 +53,14 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 	}
 	fields := strings.Fields(string(sum))
 	if len(sum) > maxChecksum || len(fields) != 2 || fields[1] != asset.upstream {
-		return diag.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
+		return diag.New("diagnostic.geo.seedChecksum", "invalid GEO checksum file from the built-in source")
 	}
 	want, err := hex.DecodeString(fields[0])
 	if err != nil || len(want) != sha256.Size {
-		return diag.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
+		return diag.New("diagnostic.geo.seedChecksum", "invalid GEO checksum file from the built-in source")
 	}
 
-	resp, err := fetchGeo(ctx, client, cfg, official)
+	resp, err := fetchGeo(ctx, client, cfg, upstreamURL)
 	if err != nil {
 		return err
 	}
@@ -77,9 +77,11 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 	h := sha256.New()
 	start := time.Now()
 	total := max(resp.ContentLength, 0)
-	initial := download.Progress{Stage: "geodata", Detail: label, Total: total}
-	writer := download.NewProgressWriter(io.MultiWriter(file, h), start, initial, report)
-	n, err := io.Copy(writer, io.LimitReader(resp.Body, maxDefaultGeoSize+1))
+	initial := download.Progress{Stage: "geodata", Detail: label, Total: total, Sample: true}
+	report(initial)
+	stop := download.WatchFile(ctx, initial, file.Stat, progress)
+	n, err := io.Copy(io.MultiWriter(file, h), io.LimitReader(resp.Body, maxDefaultGeoSize+1))
+	stop()
 	report(download.Progress{Stage: "geodata", Detail: label, Downloaded: n, Total: total, BytesPerSecond: float64(n) / time.Since(start).Seconds()})
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -91,7 +93,7 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 		return diag.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
 	}
 	if !bytes.Equal(want, h.Sum(nil)) {
-		return diag.New("diagnostic.geo.seedMismatch", "downloaded GEO data differs from the official checksum")
+		return diag.New("diagnostic.geo.seedMismatch", "downloaded GEO data does not match the checksum from the built-in source")
 	}
 	if err := file.Sync(); err != nil {
 		return err
@@ -109,8 +111,8 @@ func Download(ctx context.Context, kind, dest string, cfg download.Config, progr
 	return nil
 }
 
-func fetchGeo(ctx context.Context, client *http.Client, cfg download.Config, official string) (*http.Response, error) {
-	source, err := cfg.URL(official)
+func fetchGeo(ctx context.Context, client *http.Client, cfg download.Config, upstreamURL string) (*http.Response, error) {
+	source, err := cfg.URL(upstreamURL)
 	if err != nil {
 		return nil, err
 	}

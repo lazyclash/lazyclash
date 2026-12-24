@@ -246,6 +246,7 @@
   "diagnostic.config.validationGeoIP": "Mihomo could not load the GeoIP database",
   "diagnostic.config.validationProxy": "proxy %d has invalid or unsupported settings",
   "diagnostic.config.validationRule": "Mihomo could not parse rule %d",
+  "diagnostic.config.validationGeoTimeout": "GeoData download timed out during validation. Check the GEO source and retry.",
   "diagnostic.config.validationTimeout": "The configuration check timed out",
   "diagnostic.config.validationPermission": "Permission denied while reading validation files",
   "diagnostic.config.validationMissingFile": "A file required for validation is missing",

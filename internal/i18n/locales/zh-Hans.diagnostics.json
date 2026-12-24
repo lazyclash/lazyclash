@@ -246,6 +246,7 @@
   "diagnostic.config.validationGeoIP": "Mihomo 无法加载 GeoIP 数据库",
   "diagnostic.config.validationProxy": "第 %d 个代理节点的设置无效或不受支持",
   "diagnostic.config.validationRule": "Mihomo 无法解析第 %d 条规则",
+  "diagnostic.config.validationGeoTimeout": "校验配置时下载 GeoData 超时，请检查 GEO 数据源后重试。",
   "diagnostic.config.validationTimeout": "配置校验超时",
   "diagnostic.config.validationPermission": "读取校验文件时权限不足",
   "diagnostic.config.validationMissingFile": "缺少校验所需的文件",

@@ -83,7 +83,14 @@ func TestSubscriptionTransportFailureClassification(t *testing.T) {
 		{"/body-timeout", server.Client(), true},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			_, err := ReadSource(t.Context(), server.URL+tc.path+"?token=hidden-token", "", 200*time.Millisecond, tc.client)
+			// Loading the system trust store for the first TLS handshake can
+			// exceed 200 ms under -race. Only the two stalled handlers need
+			// a short deadline.
+			timeout := 10 * time.Second
+			if tc.path == "/timeout" || tc.path == "/body-timeout" {
+				timeout = 200 * time.Millisecond
+			}
+			_, err := ReadSource(t.Context(), server.URL+tc.path+"?token=hidden-token", "", timeout, tc.client)
 			if err == nil || EligibleForProxyRetry(err) != tc.retry {
 				t.Fatalf("retryable = %v, err = %v", EligibleForProxyRetry(err), err)
 			}

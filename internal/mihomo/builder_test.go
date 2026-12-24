@@ -313,3 +313,20 @@ func TestValidateSourceRejectsErrorResponsesAndForeignCoreDocuments(t *testing.T
 		t.Fatalf("profile replaced the new instance's mode: %v", cfg["mode"])
 	}
 }
+
+func TestGlobalOverrideCanShareBuiltInGeoData(t *testing.T) {
+	opts := buildOptions("geox-url: {geosite: https://a.invalid/custom, geoip: https://b.invalid/custom}\ngeodata-mode: true\nrules: ['MATCH,DIRECT']")
+	opts.GlobalOverride = []byte("geox-url: null\n")
+	cfg := builtConfig(t, opts)
+	urls := cfg["geox-url"].(map[string]any)
+	for kind, url := range geodata.DefaultURLs() {
+		if urls[kind] != url || cfg["geodata-mode"] != true {
+			t.Fatalf("global override did not reset %s or changed the database format", kind)
+		}
+	}
+	opts.Overrides = []byte("geox-url: {geosite: https://one.invalid/special}")
+	urls = builtConfig(t, opts)["geox-url"].(map[string]any)
+	if urls["geosite"] != "https://one.invalid/special" || urls["geoip"] != geodata.DefaultURLs()["geoip"] {
+		t.Fatal("a subscription-specific exception affected the wrong sources")
+	}
+}

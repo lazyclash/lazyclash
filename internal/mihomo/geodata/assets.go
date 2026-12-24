@@ -7,7 +7,7 @@ type Asset struct {
 	upstream       string
 }
 
-// Defaults lists the runtime filenames and their official assets in install display order.
+// Defaults lists the runtime filenames and their default upstream assets in install display order.
 func Defaults() []Asset {
 	return []Asset{
 		{"mmdb", "geoip.metadb", "geoip.metadb"},
