@@ -51,3 +51,11 @@ brew install --cask nelvko/tap/lazyclash
 1. 运行 `lazyclash`。若通过脚本安装后提示找不到命令，可直接运行 `~/.local/bin/lazyclash`。
 2. 按向导安装 Mihomo，然后导入订阅链接或本地 YAML 配置。
 3. 回到「概览」，在「内核状态」中选择「启动」。
+
+---
+
+<p align="center">
+  <a href="https://github.com/lazyclash/lazyclash/issues">问题反馈</a> ·
+  <a href="https://github.com/lazyclash/lazyclash/releases">版本发布</a> ·
+  <a href="https://linux.do/">LINUX DO</a>
+</p>
