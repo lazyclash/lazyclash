@@ -11,7 +11,7 @@ make build
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-`make check` 对主模块和项目固定的 Ultraviolet 依赖运行 Go 测试与 vet。`make race` 对同一组包运行竞态检测，每个包默认限时 40 分钟，慢速环境可以用 `make race RACE_TIMEOUT=60m` 调整。Python 测试覆盖在线安装、终端画面解析、下载请求审计、Go 构建缓存和测试产物保留。
+`make check` 对主模块和项目固定的 Ultraviolet 依赖运行 Go 测试与 vet。`make race` 对同一组包运行竞态检测，每个包默认限时 40 分钟，慢速环境可以用 `make race RACE_TIMEOUT=60m` 调整。Python 测试覆盖分发渠道、终端画面解析、下载请求审计、Go 构建缓存和测试产物保留。
 
 `./scripts/project-go test`（含 `test -c`）默认对 `internal/tui` 使用 `-dwarf=false`，减少反复编译测试时写入的调试信息。其他包和正常构建不受影响。需要用调试器时，可运行 `./scripts/project-go test -c -gcflags='all=-N -l' ./internal/tui`。命令行或环境变量 `GOFLAGS` 中显式设置的 `-gcflags` 优先。
 
@@ -39,6 +39,13 @@ LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
 ```sh
 LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
   ./scripts/project-go test ./internal/tui -run '^TestNodeShareLinkMihomoIntegration$' -count=1 -v
+```
+
+普通用户可用真实内核检查 GeoData 跨地址复用。测试只启动临时回环下载源并执行 `mihomo -t`，覆盖两种加载模式下的 GeoSite、GeoIP DAT、缺分类补库和部分文件损坏。还会检查 DNS 过滤条件，以及内核仅给出警告就跳过的内联规则。准备三个分类互不兼容的版本后，再尝试补一个不存在的分类。检查补库失败后，三个版本仍能跨地址反复复用且没有下载请求。
+
+```sh
+LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
+  ./scripts/project-go test ./internal/app -run '^TestRealGeoCandidateSharedDAT$' -count=1 -v
 ```
 
 ### macOS 外接构建盘（可选）
@@ -137,9 +144,13 @@ python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO
 
 `MIHOMO` 是这台 Linux 测试机上内核的绝对路径。订阅脚本会从订阅卡片的「⋯」进入「覆写」，在 160×40 终端依次保存、清空并修正无效 YAML。检查每次有效保存只发布一个配置代，错误输入留在原编辑器中，订阅原文、全局覆写和内核停用状态保持不变。加上 `--drag-only` 可单独验证卡片排序。各 PTY 脚本的 `--help` 列出可选的语言、颜色和场景。
 
+加上 `--activation-only` 可单独验证订阅导入、重试和选用。脚本用本地 HTTP 服务分别模拟从自定义来源下载和从内置默认源加速下载，在 64 KiB 处暂停响应，检查速度降为零、已知总量时显示百分比。首次校验失败时，在 80×24 终端检查右上角提示、卡片原因和「重试」。内置默认源的第二个文件请求返回 HTTP 503 后，检查错误码只在卡片上显示一次，保留通知并打开「更改下载方式」，删除上游订阅后重试，再选用订阅。请求记录应表明只有失败的文件需要重试，校验阶段未改动运行目录。
+
+最后让一张卡片保持在 GeoSite 下载中，再切换到需要另一份已缓存 GeoSite 的订阅。检查切换无需等待且没有新请求，并确认仍可新建、切换和编辑其他订阅。
+
 ## 客户端发行包
 
-打包需要 [GoReleaser OSS](https://goreleaser.com/install/) v2，CI 使用 v2.20.6。普通的 `make build` 不需要它。下面的命令会清空并重建 `bin/packages/`，只生成本地快照，跳过 Homebrew Cask 和发布步骤。
+打包需要 [GoReleaser OSS](https://goreleaser.com/install/) v2，CI 使用 v2.20.6。普通的 `make build` 不需要它。下面的命令会清空并重建 `bin/packages/`，只生成本地快照，不会发布或更新分发渠道。
 
 ```sh
 goreleaser check
@@ -147,21 +158,21 @@ make package
 (cd bin/packages && sha256sum -c lazyclash_dev_SHA256SUMS)
 ```
 
-macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install .` 和 `make package` 的默认版本均为 `dev`。默认快照的 `bin/release-meta/version.txt` 只包含 `dev`。用 `make package VERSION=v0.2.0` 在本地演练版本注入时，确认该文件和客户端的 `--version`、`-v` 均输出 `v0.2.0`。
+macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install .` 和 `make package` 的默认版本均为 `dev`。默认快照的 `bin/release-meta/version.txt` 只包含 `dev`。用 `make package VERSION=v0.3.0` 在本地演练版本注入时，确认该文件和客户端的 `--version`、`-v` 均输出 `v0.3.0`。
 
 在 Git 仓库中执行 `make build` 后，检查 `./bin/lazyclash --version` 和 `./bin/lazyclash -v` 输出相同，且与 `./bin/lazyclash about | head -n 1` 中的版本一致。开发版显示 `dev (提交号前八位)`，构建时有未提交改动应带 `-dirty`。使用 `-buildvcs=false` 构建开发版时，三处均回退为 `dev`。
 
-每个归档都带有项目的 `LICENSE` 和 `THIRD_PARTY_NOTICES.txt`。后者由打包脚本按两种 Linux 架构实际依赖的模块生成，包含 Go 标准库、替换后的 Ultraviolet 版本和依赖的许可声明。网站字体和图标的许可随站点构建为 `licenses.txt`。
+每个 `.gz` 只压缩一个 `lazyclash` 可执行文件。验证两种架构的文件时，应能用 `gzip -dN` 在独立空目录中恢复同名程序。对照 `bin/release-meta/lazyclash_linux_<arch>.sha256` 核验程序摘要。npm 主包的 `LICENSE` 应与对应提交中的原文一致。两个架构包均应只含 `package.json` 和 `bin/lazyclash`。
 
 正式[发行流程](settings.md#lazyclash-客户端更新与发布)还需从草稿重新下载附件并重复校验。标签工作流会对六份附件生成 [GitHub 构建来源证明](https://github.com/actions/attest)，这一步发生在草稿阶段，证明元数据可能早于正式发布公开。仅在标签工作流成功后，使用有草稿访问权限的账号在下载目录运行以下命令。核对签名工作流为 `.github/workflows/release.yml`、源码提交为已批准的提交。快照不生成证明。
 
 ```bash
-version=v0.2.0
+version=v0.3.0
 : "${approved_sha:?请设置已核准的完整提交 SHA}"
 test "$(cat version.txt)" = "$version" || exit 1
 sha256sum -c "lazyclash_${version}_SHA256SUMS" || exit 1
 for asset in version.txt "lazyclash_${version}_SHA256SUMS" \
-  lazyclash_linux_{amd64,arm64}.sha256 lazyclash_${version}_linux_{amd64,arm64}.tar.gz
+  lazyclash_linux_{amd64,arm64}.sha256 lazyclash_${version}_linux_{amd64,arm64}.gz
 do
   gh attestation verify "$asset" --repo lazyclash/lazyclash \
     --signer-workflow lazyclash/lazyclash/.github/workflows/release.yml \
@@ -169,28 +180,38 @@ do
 done
 ```
 
-分别在对应架构的 Linux 测试机上将归档解压到空目录，检查 GNU tar 无警告，`./lazyclash --version` 输出预期版本，`./lazyclash --help` 正常退出。确认 `README.md` 中的文档和图片指向相应版本。将解压目录的绝对路径赋给 `PACKAGE`，在同一台测试机的项目目录中验收 Bash、Zsh 和 Fish 的交互式安装。
+在各自架构的 Linux 测试机上检查解压出的程序。`./lazyclash --version` 应输出预期版本，`./lazyclash --help` 应正常退出。将解压目录的绝对路径赋给 `PACKAGE`，在同一台测试机的项目目录中验收 Bash、Zsh 和 Fish 下的安装与 Shell 集成。
 
 ```sh
-python3 scripts/shell-startup-pty.py --installer "$PACKAGE/install.sh"
+chmod 0755 "$PACKAGE/lazyclash"
+python3 scripts/shell-startup-pty.py --binary "$PACKAGE/lazyclash"
 ```
 
 Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu 的全局补全初始化，避免主机补全目录的权限询问抢占输入。测试等到用户 `.zshrc` 设置的提示符出现后，再检查会话和原有提示符钩子。
 
-在专用 Debian VM 中，传入带稳定版本号（例如 `v0.2.0`）的可信 Linux 客户端，额外验收系统安装。测试需要免密 sudo、挂载命名空间和 `/usr/bin/curl`。脚本在私有挂载中临时覆盖 `/usr/local`、`/root` 和 curl，使用本地构造的发行包，不下载外部文件。检查 root 与 sudo 的安装位置、所有权、权限、更新失败后的旧版本和不安全目标拒绝行为。
+在专用 Debian VM 的[官网仓库](https://github.com/lazyclash/lazyclash.github.io)中验收系统安装。传入可信的稳定版 `.gz`，同一目录需有对应版本的 SHA256SUMS。再用 v0.2.0 的 `.tar.gz` 验证发布前的过渡期。测试需要免密 sudo、挂载命名空间和 `/usr/bin/curl`。脚本在私有挂载中临时覆盖 `/usr/local`、`/root`、`/var/lib` 和 curl，使用本地文件，不下载外部文件。检查 root 与 sudo 的安装位置、所有权、权限、更新失败后的旧版本和不安全目标拒绝行为。系统安装成功时，标准输出只有一行，中文为「已安装到 /usr/local/bin/lazyclash」，英文为「Installed /usr/local/bin/lazyclash」。
 
 ```sh
-./scripts/verify-install-linux.sh "$PACKAGE/lazyclash"
+./scripts/verify-install-linux.sh /absolute/path/lazyclash_v0.3.0_linux_arm64.gz
 ```
 
-客户端手动升级可在不发布软件包的情况下验证。下列测试用本地归档检查校验失败、版本不符、取消、替换后回滚和弹窗确认。Linux 验证脚本还会用独立的临时 HOME 启动测试程序，覆盖真实运行文件的原子替换、旧进程拒绝再次发布、npm 和 Homebrew 路径识别及未知位置的保护。
+客户端手动升级可在不发布软件包的情况下验证。下列测试用本地归档检查校验失败、版本不符、取消、替换后回滚和弹窗确认。Linux 验证脚本还会用独立的临时 HOME 启动测试程序，覆盖真实运行文件的原子替换、旧进程拒绝再次发布、npm 和 Homebrew 路径识别及未知位置的保护。测试用本地 HTTPS 镜像处理版本查询、校验清单和安装包请求，检查损坏的安装包不会替换原程序、切换镜像后需要重新确认，HTTP 镜像只能检查更新。
 
 ```sh
 ./scripts/project-go test ./internal/selfupdate ./internal/cli ./internal/tui ./internal/proxy/shellproxy \
   -run 'Test(ClientReplacement|LinuxClientImage|InstallationSource|ClientUpgrade|ClientPackage|AboutClientUpdate|StablePackageEntry|MissingClientPath)' -count=1
 ```
 
-请按原安装渠道验证从 v0.1.0 升级到 v0.2.0 的流程。旧版直连旧仓库接口会收到 HTTP 301，预期检查失败。升级后应能从新仓库查到当前稳定版。后续版本发布后，分别从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。核对原 Mihomo 进程和用户配置保持不变。
+用 `TestClientUpgradePTY` 预览客户端升级弹窗。以下命令在当前终端启动隔离夹具，按 `U` 打开弹窗。检查 160×45、120×32、80×24 和 40×16 下的列表缩进、版本、镜像地址和按钮。使用 v0.2.0 的双语说明时，确认中文界面仅显示四条中文说明，英文界面仅显示四条英文说明。在 40×16 下按 End 滚到底部，确认只有发行说明移动。点「下载并升级」后按 Esc 取消模拟下载。加上 `LAZYCLASH_CLIENT_PREVIEW_LANG=en` 可检查英文界面。设置 `LAZYCLASH_CLIENT_PREVIEW_SUCCESS=1` 可模拟成功，确认升级标题只出现一次，正文只说明如何使用新版本。
+
+```sh
+./scripts/project-go test -c -o .test-artifacts/client-upgrade.test ./internal/tui
+LAZYCLASH_CLIENT_PREVIEW=accelerated \
+LAZYCLASH_CLIENT_PREVIEW_NOTES="$(python3 scripts/release-notes.py v0.2.0)" \
+  ./.test-artifacts/client-upgrade.test -test.run '^TestClientUpgradePTY$'
+```
+
+v0.2.0 的内置升级只识别 `.tar.gz`。先验证旧客户端无法自动安装 `.gz`，原程序保持不变。用原账号重新运行官网脚本，或按原渠道升级一次。对于已支持 `.gz` 的版本，从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。核对原 Mihomo 进程和用户配置保持不变。
 
 在干净的 Linux 测试账号中分别验证最新稳定版和指定版本。检查 `~/.local/bin/lazyclash --version` 与对应标签一致，Shell 启动文件未改变，且安装目录中没有临时文件。以下命令一次选用一条。
 
@@ -203,13 +224,29 @@ curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh
 # curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh -s -- v0.2.0
 ```
 
-用 `python3 -m unittest discover -s scripts -p test_install.py` 在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。检查发行包下载时的进度条、速度、用时和预计剩余时间。换源后重新采样，续传只估算剩余字节。检查超过一小时的显示、未知总大小及连续 5 秒未收到数据时的占位符，完成时应移除预计时间。彩色终端中已下载部分为绿色，剩余部分为灰色，下载速度的数值和单位均为青色，预计剩余时间的数值为黄色。百分比、文件大小、标签、已用时间和占位符保持原色。检查 UTF-8 终端的部分填充和下载完成时的全绿进度条，确认响应未提供文件大小时仍显示已下载量和速度。直连 GitHub 时，将发行包限速到 128 KiB/s 以下并保持 8 秒，检查平均速度、分行列出的下载源和默认选项。在支持光标定位的终端分别检查 80×24、60×24 和 40×8。确认换源菜单只有 5 行，黄色标出低速提示，青色标出编号与输入位置。设置 `NO_COLOR=1` 后，进度仍应刷新，进度条和提示均无颜色。确认进度条或百分比在选项上方，输入编号后等待进度刷新，数字和光标仍在最后一行。直接回车或下载完成后，菜单应自动收起。忽略提示时下载应继续，按回车换源后只请求同一版本发行包的剩余字节。检查 `206` 响应的 `Content-Range` 与已下载位置和文件总大小一致，续传再次中断后使用新的偏移量。服务器忽略范围请求、返回 `416` 或分段不匹配时，应提示并从头下载。重新下载再次失败时，检查下次运行从两次下载中较大的有效偏移量继续。拼接后的文件必须通过原有 SHA256 校验。已选加速站或下载进度达到 90% 时不应出现低速提示。分别在英文和中文系统中验证两个入口的默认语言，检查 `--lang zh-Hans` 与 `--lang en` 覆盖入口的默认语言，提示语言一直延续到发行包内的安装脚本。自动化运行可传 `--non-interactive` 禁止询问和动态进度。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.2.0`，只选择可信站点。
+在官网仓库运行 `npm run test:installer`，在临时目录模拟断网和损坏的发行包。测试将脚本通过标准输入交给 `sh`，用独立的伪终端验证选择、重试、取消及校验失败后保留原程序。
+
+使用支持光标定位的终端进行在线系统安装。查询版本和获取校验清单时显示当前步骤，成功后清除，失败时保留出错步骤。下载时，首行直连显示「lazyclash v0.2.0」，使用加速站时显示「lazyclash v0.2.0 · gh-proxy.org」，第二行独立显示进度。版本号和站点以实际值为准。从低速菜单切换加速站后，菜单应消失，首行更新站点，进度条位置和长度保持不变。命中完整缓存时临时提示使用已缓存的版本。上述交互提示均不显示自动识别的架构。
+
+进度达到 100% 后，校验和安装期间保留标题和进度。安装成功后清除这两行，在标题的位置显示「已安装到 /usr/local/bin/lazyclash」。没有额外警告时，首次下载、换源、跨次续传和命中缓存均应只留这一行。检查上方原有输出未被覆盖，前后没有多余空行。终端不支持光标移动时允许保留菜单。重试前的错误、下载来源保存失败等警告仍应可见。
+
+无论校验清单来自 GitHub 还是镜像，SHA256 校验成功时都不输出提示。校验或安装自检失败时，保留进度，在下一行显示错误，返回非零状态。旧程序应保持不变，不得显示安装成功。普通用户的安装路径未加入 PATH 或有同名命令优先时，仍须显示操作提示。重定向标准错误或传入 `--non-interactive` 时，日志应保留查版本、获取清单、下载、校验和安装等步骤，记录各请求的站点名、带架构的完整文件名和续传字节数（如有），不含进度条或终端控制符。
+
+只在官网仓库维护 `scripts/install.sh`。构建后检查 `/install.sh`、`/zh/install.sh` 和 `/en/install.sh` 仅默认语言不同。新版直接解压 gzip 数据，旧版只提取 `lazyclash`，两种格式都不得运行包内脚本。
+
+在 120、80、60 和 40 列终端检查直连和加速下载。至少 40 列、9 行且支持光标移动时，标题和进度分行显示，其他情况使用紧凑的单行布局。80 列时显示进度条、百分比、下载量、速度、用时和预计剩余时间。90 列及以上在空间足够时再显示文件总大小。空间不足时缩短进度条或只保留百分比，按可用宽度省略统计信息。自定义加速站名过长时，先省略端口，仍然过长再从左侧缩短域名。实际请求和非交互日志应保留完整域名及端口。换源后重新采样，续传只估算剩余字节。检查超过一小时的显示、未知总大小及连续 5 秒未收到数据时的占位符，完成时应移除预计时间。彩色终端中已下载部分为绿色，剩余部分为灰色，下载速度的数值和单位均为青色，预计剩余时间的数值为黄色。百分比、文件大小、标签、已用时间和占位符保持原色。检查 UTF-8 终端的部分填充和下载完成时的全绿进度条，确认响应未提供文件大小时显示 `[...]`，在空间足够时仍显示已下载量和速度。
+
+直连 GitHub 时，将发行包限速到 128 KB/s 以下并保持 8 秒。确认菜单首行显示「GitHub 直连较慢，可切换加速站」，第一项为「[1] 继续直连（默认）」，底部显示 `请选择：`，英文为 `Choice:`。中文界面中，输入的编号紧跟全角冒号。英文冒号后空一格。直接回车会继续直连。8 秒均速仅用于判断是否提示，进度行继续显示当前速度。低速菜单的选项 2 和 3 只显示站点域名。下载失败后的重试菜单将「（默认）」标在「重试直连 GitHub」后面，使用相同的输入提示。保留可信加速站提醒和「加速下载」前缀，英文为「Use mirror」。在支持光标定位的终端分别检查 80×24、60×24、40×24 和 40×8。确认换源菜单只有 5 行，黄色标出低速提示，青色标出编号与输入位置。设置 `NO_COLOR=1` 后，进度仍应刷新，进度条和提示均无颜色。确认进度条或百分比在选项上方，输入编号后等待进度刷新，数字和光标仍在最后一行。直接回车或下载完成后，菜单应自动收起。忽略提示时下载应继续，按回车换源后只请求同一版本发行包的剩余字节。
+
+检查 `206` 响应的 `Content-Range` 与已下载位置和文件总大小一致，续传再次中断后使用新的偏移量。服务器忽略范围请求、返回 `416` 或分段不匹配时，应提示并从头下载。重新下载再次失败时，检查下次运行从两次下载中较大的有效偏移量继续。拼接后的文件必须通过原有 SHA256 校验。已选加速站或下载进度达到 90% 时不应出现低速提示。
+
+分别在英文和中文系统中验证两个入口的默认语言，检查 `--lang zh-Hans` 与 `--lang en` 覆盖入口的默认语言，确认下载、校验和安装提示的语言一致。自动化运行可传 `--non-interactive` 禁止询问和动态进度。显式指定加速站时使用 `sh install.sh --mirror https://gh-proxy.org/ v0.2.0`，只选择可信站点。
 
 分别验证中英文 README 和官网的加速安装命令。README 从对应语言的官网入口下载脚本，官网首页和快速开始页则通过 gh-proxy.org 下载默认分支的脚本并显式传入 `--lang`。两种命令都应通过 `--mirror https://gh-proxy.org/` 下载发行包。核对 README 中的 npm 和 Homebrew 命令与官网一致。
 
 下载版本标记、校验清单的单次请求限时 30 秒，发行包限时 30 分钟。连接限时 8 秒，持续约 20 秒无数据时中止。版本标记最多 128 字节，校验清单最多 64 KiB，发行包最多 64 MiB。使用本地 HTTPS 夹具验证时，先返回带 512 字节正文的重定向，再返回短版本号，确认中间响应不会被误判为版本文件过大。也要检查超限的最终文件不会进入安装流程。
 
-跨进程续传使用同一测试账号和隔离的 `XDG_CACHE_HOME`。下载中按 `Ctrl+C`，记录 `lazyclash/installer/` 下的 `.part` 文件大小。重新运行安装命令，确认脚本重新获取校验清单，续传请求从已保存的字节数开始，成功后移除对应文件。版本、架构或校验值变化时不能复用旧文件。安装新版成功后，检查仅删除当前账号和架构下版本号更低的未完成下载。安装失败或缓存被占用时保留旧文件。缓存被其他进程锁定、路径不安全或没有 `flock` 时应使用临时目录。系统安装测试还会传入调用者的缓存目录，确认 root 只使用自己的缓存。
+跨进程续传使用同一测试账号和隔离的 `XDG_CACHE_HOME`。下载中按 `Ctrl+C`，记录 `lazyclash/installer/` 下的 `.part` 文件大小。重新运行安装命令，确认脚本重新获取校验清单，续传请求从已保存的字节数开始，成功后移除对应文件。交互终端的进度应从已保存的下载量继续，无需单独显示断点位置。非交互日志仍应记录准确的续传字节数。版本、架构或校验值变化时不能复用旧文件。安装新版成功后，检查仅删除当前账号和架构下版本号更低的未完成下载。安装失败或缓存被占用时保留旧文件。缓存被其他进程锁定、路径不安全或没有 `flock` 时应使用临时目录。系统安装测试还会传入调用者的缓存目录，确认 root 只使用自己的缓存。
 
 ## Linux 虚拟机
 
@@ -260,9 +297,9 @@ python3 scripts/core-toggle-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHO
 
 使用没有 lazyclash 配置和同名用户服务的专用虚拟机账号验证终端代理。将 `lazyclash-fixture` 放在产品二进制旁，`MIHOMO` 指向 VM 内已有的真实内核。在 systemd 上，脚本会使用真实的 `lazyclash-mihomo.service` 和用户配置目录。请使用没有现成 Fish 集成的测试账号。
 
-运行 `python3 scripts/overview-pty.py --scenario terminal-start --profile truecolor`，在 120×32、80×24、40×16 检查启动确认、首次激活弹窗以及退出前发送的剪贴板命令。这个场景使用内存后端。
+运行 `python3 scripts/overview-pty.py --scenario terminal-start --profile truecolor`，在 120×32、80×24、40×16 检查启动确认、首次激活弹窗以及退出前发送的剪贴板命令。这个场景使用内存后端。改用 `--scenario terminal-toggle` 可在 160×45、120×32 和 80×24 检查已加载集成时概览只更新开关，省略成功通知。
 
-`--cli` 在交互式 Bash、Zsh 和 Fish 中验证按需启动、重复开关、跨会话隔离、清除代理地址、保留手动修改、恢复绕过列表和 `off --stop`。它还会检查非交互调用不会启停服务，并通过本地 HTTP 服务检查用户验证和端口设置。这个场景也适用于没有 systemd 的 Alpine 测试机，会使用临时配置目录并检查内置监护进程拒绝开机自启。
+`--cli` 在交互式 Bash、Zsh 和 Fish 中验证按需启动、重复开关、跨会话隔离、清除代理地址、保留手动修改、恢复绕过列表和 `off --stop`。用本机 HTTP 请求保持一条活跃连接，验证停核会给出断连提醒，空闲和重复停核时静默。它还会检查非交互调用不会启停服务，并通过本地 HTTP 服务检查用户验证和端口设置。这个场景也适用于没有 systemd 的 Alpine 测试机，会使用临时配置目录并检查内置监护进程拒绝开机自启。
 
 ```sh
 python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --cli
@@ -293,13 +330,20 @@ python3 scripts/configuration-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin 
 
 用户与 root 实例并存、用户和整机 TUN 及故障恢复使用发行包验收。在宿主执行 `make package VERSION=dev`，解压与 VM 架构匹配的归档。传入宿主上解压出的 lazyclash 和 VM 内已有的 Mihomo，两者均使用绝对路径。此场景需要 VM 内的免密码 sudo 和空闲的测试资源。仅在一次性 VM 中运行。系统会部署受保护的辅助程序和激活模板，重新验收时应使用同一构建的辅助程序。
 
-在没有 `~/.local/bin/lazyclash` 的一次性账号下运行。首次验收应使用未安装系统 lazyclash 和网络辅助程序的干净 VM。脚本使用 `scripts/install.sh` 安装到用户目录，先测试普通用户，检查取消时未部署、确认后系统副本内容和权限正确，且没有遗留安装暂存目录。已有可信入口时走复用授权路径。
+在没有 `~/.local/bin/lazyclash` 的一次性账号下运行。首次验收应使用未安装系统 lazyclash 和网络辅助程序的干净 VM。脚本使用 `install -Dm 0755` 安装到用户目录，先测试普通用户，检查取消时未部署、确认后系统副本内容和权限正确，且没有遗留安装暂存目录。已有可信入口时走复用授权路径。
 
 用户用例还检查 UID 路由隔离、反复开关时原 PID 与已建立的 CONNECT 隧道、过滤表消失、工作进程被终止、重启和主动撤权。整机用例检查已有规则引用空路由表时拒绝接管、非 root 内核的权限、IPv4 HTTP 转发、DNS 劫持和停止后的资源清理。VM 有全局 IPv6 地址时，也验证 IPv6 HTTP 流量经过 TUN。验证 IPv4-only 启动时，使用没有全局 IPv6 地址的专用 VM。
 
 ```sh
 ./scripts/service-scopes-e2e.sh "$VM" /absolute/packaged/lazyclash /absolute/vm/mihomo
 ```
+
+在命令末尾加 `--geodata-only` 可单独验证用户和系统实例的 GeoData。此场景无需启用 TUN，仍须使用一次性 VM。脚本使用回环地址提供数据库和校验和，核对管理页的来源、就绪数、停机补齐、运行中更新和失败回滚。
+
+- 核对跨地址复用、缺分类时补库，以及校验未选中订阅时不改运行目录。使用兼容库时，选用订阅和增删全局覆写 `geox-url: null` 均保持原来的分流和内核 PID。
+- 撤掉互不兼容的两份 GeoSite 下载资源后，往返切换 7 次。再开启 Fake-IP，分别使用 `memconservative` 和 `standard` 同时切换 GeoSite 与 GeoIP DAT，各切换 4 次。检查原始下载源零请求、文件内容和权限、内核 PID，以及四个域名和四个 IP 的实际分流。
+- 已有 CONNECT 隧道持续收发，其中一条经过只在订阅 A 中定义的 HTTP 代理。切到 B 后检查新请求不再使用这个节点。另保留同一个 SOCKS5 UDP 会话，每次换库或原进程回滚后检查双向收发，以及目标端看到的出口地址和端口。
+- 让 GeoSite 写入成功而 GeoIP 写入失败，确认原进程和隧道保留，原库和原分流恢复。在加载正式配置期间改写文件，分别检查写入不同内容时的原进程回滚和写回旧内容时的重启恢复。强制终止管理程序后，检查下次调用可以离线恢复。需重启的场景单独验证就绪失败与中断恢复。
 
 ### 无 systemd 的内置托管
 
@@ -320,6 +364,8 @@ sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --evidence /
 ## 结果和证据
 
 经统一记录器运行的测试将最近一次摘要写入 `.test-artifacts/managed/summaries/`。失败材料保存在 `.test-artifacts/managed/failures/`，共用 2 GB 预算。支持截图的 PTY 脚本可加 `--png --keep-artifacts --output 目录` 导出画面。顶层导出目录自动保留 7 天，并共用 2 GB 预算。需要长期保留的导出目录可在目录根部放置 `.keep` 文件。也可以运行 `make clean-test-artifacts` 立即执行同一套清理。`scripts/project-go` 会在最后一个并发构建退出后将项目 Go 缓存限制在 2 GB 左右。向他人分享前应检查订阅地址、API 密钥和原始配置是否已脱敏。
+
+2026 年 12 月 25 日，在 Debian 12/arm64 的 systemd 用户和系统实例中，Mihomo v1.19.35、v1.19.36 分别通过上述 GeoData 验收。两份不兼容的库已缓存后，每组切换 15 次，合计 60 次。全程未访问原始下载源，PID 保持不变，原 TCP 隧道持续收发。双库切换还验证了 SOCKS5 UDP 会话保留、实际分流及故障回滚。此项测试未开启 TUN。
 
 2026 年 12 月 18 日，Debian 12/arm64 通过 Linux 测试、真实终端、系统安装、交互式 Shell 和 systemd 双实例验收。Debian 与 Alpine 3.22/arm64 均通过真实 Mihomo 的用户和整机 TUN 验收。Alpine 使用内置监护进程，管理员预装了相同构建的辅助程序。
 

@@ -74,6 +74,6 @@ CLI/TUI 直接调用共享应用用例，安装、更新、配置和 TUN 变更�
 
 ## 打包与验证
 
-[`make package`](verification.md#客户端发行包) 在 `bin/packages/` 生成 Linux/amd64、Linux/arm64 的快照归档与 SHA256SUMS。每个归档包含 lazyclash 程序、当前用户安装脚本 `install.sh` 和 README。Mihomo 由安装用例下载或从明确选择的本地文件安装。
+[`make package`](verification.md#客户端发行包) 在 `bin/packages/` 生成 Linux/amd64、Linux/arm64 的 `.gz` 文件与 SHA256SUMS。每份 `.gz` 直接压缩 `lazyclash` 可执行文件。离线安装时，校验并解压后用 `install` 复制到目标目录。Mihomo 由安装用例下载或从明确选择的本地文件安装。
 
 双作用域验收使用 `scripts/service-scopes-e2e.sh VM /absolute/packaged/lazyclash /absolute/vm/mihomo`。测试在专用 VM 中隔离目录、服务名和端口，验证真实 TUN 的 HTTP/DNS、异常恢复和停止清理。内置托管另有 Linux 验收入口。[验证说明](verification.md)

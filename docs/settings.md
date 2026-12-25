@@ -18,7 +18,7 @@
 普通用户的偏好保存在 `$XDG_CONFIG_HOME/lazyclash/settings.json`。未设置 XDG 路径或路径为相对路径时，使用 `~/.config/lazyclash/settings.json`。Linux 系统实例使用自己的 `/var/lib/lazyclash/<服务名>/settings.json`，不读取调用 sudo 的用户配置。
 
 - 语言、启动页面、主题和[图标样式](#图标样式)用下拉菜单选择。点击「外部编辑器」可指定命令。「快捷键提示」控制屏幕底部的提示栏。浏览页面时按 `Ctrl+T` 也可切换，开关状态会同步保存。
-- **资源下载方式**用于 Mihomo 安装与更新、补齐默认 GEO 数据和检查 lazyClash 客户端更新。行末显示当前方式，默认为「直连」。点击或按 Enter 打开与安装向导共用的弹窗。用 ← / → 切换「直连」「GitHub 加速」「指定代理」，配置了环境代理或沿用此偏好时还可选「环境代理」。手动选择「GitHub 加速」时，客户端会沿用已保存的地址。没有可用地址时，输入框留空，请填写可信的镜像地址。命令行可用 `--download-method accelerated --acceleration-prefix <URL>` 指定。「指定代理」直接显示完整 URL，包括输入或粘贴的用户名和密码。含账号密码的地址仅供本次测试连接。「取消」丢弃草稿，「保存」将选择应用到当前实例。「测试连接」只探测 Mihomo 版本信息和安装包。
+- **资源下载方式**用于 Mihomo 安装与更新、补齐默认 GEO 数据和检查、安装 lazyClash 客户端更新。行末显示当前方式，默认为「直连」。点击或按 Enter 打开与安装向导共用的弹窗。用 ← / → 切换「直连」「GitHub 加速」「指定代理」，配置了环境代理或沿用此偏好时还可选「环境代理」。手动选择「GitHub 加速」时，客户端会沿用已保存的地址。没有可用地址时，输入框留空，请填写可信的镜像地址。命令行可用 `--download-method accelerated --acceleration-prefix <URL>` 指定。「指定代理」直接显示完整 URL，包括输入或粘贴的用户名和密码。含账号密码的地址仅供本次测试连接。「取消」丢弃草稿，「保存」将选择应用到当前实例。「测试连接」只探测 Mihomo 版本信息和安装包。
   - 在首次安装向导或「资源下载方式」中选择「GitHub 加速」后，点击「查看候选镜像地址」，或用 Tab 选中后按 Enter，即可在浏览器中打开对应语言的镜像列表。使用 SSH、以 root 身份运行、Linux 没有图形桌面或浏览器打开失败时，LazyClash 会在当前界面弹出完整的文档网址。选择「复制链接」后，可在本地浏览器中打开。按 Esc 或选择「返回」即可继续编辑原加速地址。弹窗和加速地址下方的复制按钮都通过 OSC 52 请求终端复制文档链接。
   - 通过在线脚本加速安装 lazyClash 后，当前实例首次安装 Mihomo 时会用最后选定的镜像查询版本、下载内核和补齐默认 GEO 数据。已有的下载设置优先。可在向导中换源，或用 `lazyclash core install --download-method direct` 单次直连。取消或失败后重试仍可沿用镜像，安装成功或手动保存下载方式后清除这次选择。用户实例与系统实例各自独立。
 - **高级设置**包含「订阅下载」和「代理延迟测试」。点击后打开统一弹窗，四个字段按分组排列，名称在左侧，输入框在右侧。
@@ -112,9 +112,9 @@ lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决�
 
 按 `S` 切换昼夜，按 `Z` 或点击小猫摸摸它。按 `Q` 或 `Esc` 返回原来的页面和焦点，临时昼夜变化不会保存。
 
-**从 v0.1.0 升级** · 仓库迁移后，旧版会拒绝版本接口的重定向。脚本安装的用户请用原账号重新运行安装脚本，系统安装请联系管理员。npm 和 Homebrew 用户请使用下表中的命令。v0.2.0 起，客户端直接查询新仓库。
+**从 v0.2.0 或更早版本升级时，请按原安装渠道手动更新一次。** v0.2.0 只识别 `.tar.gz`，无法自行安装新版 `.gz`。用原账号重新运行[官网脚本](https://lazyclash.pages.dev/guide/start/)，或校验并解压后用 `install` 覆盖原路径。系统安装由管理员操作。npm 和 Homebrew 用户继续使用原包管理器。下表适用于已支持 `.gz` 的客户端。
 
-打开「关于」不会自动检查或安装更新。点击「检查更新」或按 `U` 才查询 [GitHub 最新稳定版](https://github.com/lazyclash/lazyclash/releases/latest)。有新版时先显示版本变化和简短发行说明，默认聚焦「关闭」。开发版和预发布版无法比较。「内核版本」和 `lazyclash core upgrade` 单独管理 [Mihomo 内核](core-updates.md)。
+打开「关于」不会自动检查或安装更新。点击「检查更新」或按 `U` 才查询 [GitHub 最新稳定版](https://github.com/lazyclash/lazyclash/releases/latest)。有新版时弹窗显示版本变化和简短发行说明，默认聚焦「关闭」。双语发行说明只显示当前界面对应的语言。若该版本只提供一种语言，弹窗保留原文。弹窗宽度随说明和终端尺寸调整。说明较长时，用 ↑ / ↓ 或滚轮阅读，按 Home / End 跳到开头或末尾。滚动时版本、下载来源提示和操作按钮保持可见。开发版和预发布版无法比较。「内核版本」和 `lazyclash core upgrade` 单独管理 [Mihomo 内核](core-updates.md)。
 
 | 当前客户端来源 | 手动升级 |
 | --- | --- |
@@ -126,31 +126,35 @@ lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决�
 
 客户端按正在运行的程序实际路径识别来源，不执行包管理器命令。npm 和 Homebrew 可能晚于 GitHub 发布，请用原安装渠道复查。升级后退出并重新打开客户端，执行 `command -v lazyclash` 和 `lazyclash --version` 核对路径与版本。若终端代理显示「待更新」，请[更新 Shell 集成](shell-integration.md)。
 
-`lazyclash upgrade --check` 只读查询，输出 JSON。检查 `status` 区分有新版（`available`）、当前版（`current`）、本地较新（`ahead`）、无法比较或查询失败。另有 `source`、`canInstall` 和可选的 `command`。非交互安装需要显式传入 `--yes`，同版本或本地版本较新时不会写入。检查沿用「通用设置 → 资源下载方式」。GitHub 加速站需要支持 `api.github.com`，也可能改变返回的信息。为避免由同一加速站提供程序和摘要，此方式只允许检查。可切换为直连、环境代理或指定代理后重新检查，也可以单次运行 `lazyclash upgrade --download-method direct`。
+`lazyclash upgrade --check` 只读查询，输出 JSON。检查 `status` 区分有新版（`available`）、当前版（`current`）、本地较新（`ahead`）、无法比较或查询失败。另有 `source`、`canInstall` 和可选的 `command`。交互升级完成后只显示客户端名称和新版本。同版本或本地版本较新时会简短说明，不会写入。非交互升级需要显式传入 `--yes`，结果仍为 JSON。检查和升级均沿用「通用设置 → 资源下载方式」。也可以单次运行 `lazyclash upgrade --download-method direct`。
 
-安装只支持 Linux amd64 和 arm64 的正式版。固定确认的标签，使用 HTTPS 下载该版本的 SHA256SUMS 和对应架构的压缩包，校验后只取出客户端并检查版本。下载时可按 Esc 取消。程序使用同目录临时文件和硬链接备份，替换前再次核对正在运行的文件身份，再原子替换并复查。替换后检查失败会尝试恢复旧文件。若恢复本身失败，请保留安装目录中的 `.lazyclash-upgrade-*/previous`。断电或强制终止可能留下临时目录，请先检查当前版本。没有后台升级任务。
+选择「GitHub 加速」时，请使用可信的 HTTPS 镜像。镜像需要支持 `api.github.com` 的版本查询和 `github.com` 的发行附件下载。在「关于」按 `U` 检查更新，确认镜像地址和版本后选择「下载并升级」。CLI 可用 `lazyclash upgrade --download-method accelerated --acceleration-prefix https://mirror.example/`，将示例地址换成实际镜像。HTTP 镜像仅支持检查。
+
+版本信息、SHA256SUMS 和安装包均经所选镜像获取，失败时不会自动切换为直连。校验可发现传输损坏，无法识别镜像同时篡改安装包和校验值的情况。可原地升级的安装在检查到新版时会通过 JSON 的 `mirror` 显示镜像协议和主机，省略路径。使用 `--yes` 前请先核对镜像。
+
+安装只支持 Linux amd64 和 arm64 的正式版。固定确认的标签，使用 HTTPS 下载该版本的 SHA256SUMS 和对应架构的 `.gz`，校验后解压并检查客户端版本。下载时可按 Esc 取消。程序使用同目录临时文件和硬链接备份，替换前再次核对正在运行的文件身份，再原子替换并复查。替换后检查失败会尝试恢复旧文件。若恢复本身失败，请保留安装目录中的 `.lazyclash-upgrade-*/previous`。断电或强制终止可能留下临时目录，请先检查当前版本。没有后台升级任务。
 
 升级不重启 Mihomo，不修改订阅或实例配置，也不替换实例的 `installation/lazyclash` 和系统共享的 `/usr/local/libexec/lazyclash-tun`。这些副本属于服务安装和管理员授权流程。涉及其协议或行为变化时，维护者需要在发行说明中单独给出操作步骤，参见[权限边界](permissions.md)。
 
 ### 准备发布
 
-普通分支推送不发布客户端。打标签前，在根目录的 [CHANGELOG.md](../CHANGELOG.md) 顶部添加中英文说明。每版使用独立的二级标题，如 `## v0.2.0` 或 `## v0.2.0 - YYYY-MM-DD`。版内小节使用三级或更低的标题。发布和预演工作流按完整标签提取正文，遇到下一个二级标题即停止。标题由 GoReleaser 生成。缺少该版本时可在草稿中手动补写，重复或空白的版本条目会报错。客户端最多显示前 8 个非空行、560 个字符，请把主要变化和升级提醒放在开头。
+普通分支推送不发布客户端。打标签前，在根目录的 [CHANGELOG.md](../CHANGELOG.md) 顶部添加中英文说明。每版使用独立的二级标题，如 `## v0.2.0` 或 `## v0.2.0 - YYYY-MM-DD`。版内小节使用三级或更低的标题。发行工作流按完整标签提取正文，遇到下一个二级标题即停止。标题由 GoReleaser 生成。缺少该版本时，提取脚本只会警告并输出空正文，草稿中仍可手动补写。重复或空白的版本条目会报错。分发预演不提取发行说明。打标签前，将 `TAG` 设为候选标签，执行 `notes=$(python3 scripts/release-notes.py "$TAG") && test -n "$notes"`，再核对两种语言的内容。建议用 `### 简体中文` 和 `### English` 分组，尤其是包含独立命令、链接或混合语言的说明。没有语言标记时，弹窗根据标题或列表项推断语言，独立的命令、链接和代码块随所在段落显示。无法区分语言的普通段落保留原文。弹窗分别取每种语言的前 8 个非空行、最多 560 个字符，请把主要变化和升级提醒放在各自开头。`lazyclash upgrade --check` 的 JSON 仍按原发布顺序提供摘要。
 
-1. 在干净的候选提交运行 `make check`、[快照包和 Linux 验收](verification.md#客户端发行包)。明确批准发布该提交后，才创建并推送 `vMAJOR.MINOR.PATCH` 标签。预发布标签可加 `-alpha.1`、`-beta.1` 或 `-rc.1` 等后缀。
-2. [发行工作流](../.github/workflows/release.yml) 复用 CI，通过后由 GoReleaser 创建 GitHub Release 草稿。下载草稿中的两份 Linux 归档、同版本的 SHA256SUMS、`version.txt` 和两份 `lazyclash_linux_<arch>.sha256`，核验归档和包内可执行文件。后两份摘要供用户首次开启 TUN 时核验辅助程序。客户端和 `version.txt` 均须与完整标签一致，包含开头的 `v`。
+1. 切换至 `.gz` 前，先部署[官网安装脚本](https://github.com/lazyclash/lazyclash.github.io/blob/master/scripts/install.sh)，验证它能安装 v0.2.0 的 `.tar.gz` 和候选版 `.gz`。在干净的候选提交运行 `make check`、[快照包和 Linux 验收](verification.md#客户端发行包)。明确批准发布该提交后，才创建并推送 `vMAJOR.MINOR.PATCH` 标签。预发布标签可加 `-alpha.1`、`-beta.1` 或 `-rc.1` 等后缀。
+2. [发行工作流](../.github/workflows/release.yml) 复用 CI，通过后由 GoReleaser 创建 GitHub Release 草稿。下载草稿中的两份 Linux `.gz`、同版本的 SHA256SUMS、`version.txt` 和两份 `lazyclash_linux_<arch>.sha256`，核验压缩文件及解压后的可执行文件。后两份摘要供用户首次开启 TUN 时核验辅助程序。客户端和 `version.txt` 均须与完整标签一致，包含开头的 `v`。
 3. 核对附件与说明并获得发布确认后，手动发布，关闭 Pre-release 并标记为 Latest。补发老版本时保留原 Latest，预发布版本不能成为 Latest。
 4. 从未登录会话复查公开页面、附件和在线安装流程。验证 Latest 安装、客户端更新检查和首次 TUN 授权。核对[官网](https://lazyclash.pages.dev/guide/start/)中英文首页与快速开始指南中的安装命令和发行包链接。
 
 ### 分发到 Homebrew 和 npm
 
-[分发工作流](../.github/workflows/distribute.yml)只在正式发布且版本为 Latest 时写入分发渠道。草稿、预发布版和旧版不会覆盖当前版本。手动从 master 运行仅预演，不推送或发布。Latest 仍为 v0.1.0 时，工作流从 master 构建 v0.2.0 候选包，对照现有 Tap 校验 Cask，并在两种架构上从临时 npm 仓库安装。旧版由迁移前的仓库签发，不使用旧版附件进行分发。后续预演使用已验签的当前 Latest。若发布时未设为 Latest，之后单独修改 Latest 不会再触发发布事件。
+[分发工作流](../.github/workflows/distribute.yml)只在正式发布且版本为 Latest 时写入分发渠道。草稿、预发布版和旧版不会覆盖当前版本。手动从 master 运行仅预演，不推送或发布。Latest 仍为 v0.1.0 或 v0.2.0 时，工作流从 master 构建单文件 `.gz` 测试包，对照现有 Tap 校验 Cask，并在两种架构上从临时 npm 仓库安装。后续预演使用已验签的当前 Latest。若发布时未设为 Latest，之后单独修改 Latest 不会再触发发布事件。
 
-- Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两个 Linux 归档、Cask 下载地址和 SHA256。从 v0.1.0 升级时允许把主页及两个归档地址迁到 `lazyclash/lazyclash`，并加入固定的安装检查。之后只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
-- npm 保留 `npm install -g lazyclash`。从 v0.2.0 起，主包用 `optionalDependencies` 精确锁定同版本的 `@nelvko/lazyclash-linux-x64` 和 `@nelvko/lazyclash-linux-arm64`。npm 只安装当前架构的二进制。禁用可选依赖时用 `npm install -g lazyclash --include=optional` 重装。v0.1.0 已发布，仍包含两种架构。
+- Homebrew 从该标签的成功构建中获取 `homebrew-<标签>`，核对 GitHub 来源证明、两份 `.gz`、Cask 下载地址和 SHA256。[校验脚本](../scripts/check-cask.py) 根据受审的[模板](../packaging/lazyclash.rb.in)和[冲突检查](../packaging/preflight.sh)生成 Cask。仅允许从已核对过摘要的 v0.2.0 Cask 切换到 `.gz`，之后只接受版本号和摘要变化。用仅授权 `nelvko/homebrew-tap` 的部署密钥 `HOMEBREW_TAP_KEY` 更新 `Casks/lazyclash.rb`。构建附件过期或模板变化时需要手动复核。
+- npm 保留 `npm install -g lazyclash`。从 v0.2.0 起，主包用 `optionalDependencies` 精确锁定同版本的 `@nelvko/lazyclash-linux-x64` 和 `@nelvko/lazyclash-linux-arm64`。npm 只安装当前架构的二进制。禁用可选依赖时用 `npm install -g lazyclash --include=optional` 重装。
 
-安装脚本、Homebrew 的 `preflight` 和 npm 全局安装的 `preinstall` 会检查 PATH 和常用安装目录。若发现已有命令，默认阻止新增副本。npm 禁用安装脚本时，仅在通过 npm 入口启动交互界面时提示。确需在不同路径并存时，可为安装进程设置 `LAZYCLASH_ALLOW_MULTIPLE=1`（管道安装时传给 `sh`）。脚本始终拒绝覆盖符号链接。
+安装脚本、Homebrew 的 `preflight_steps` 和 npm 全局安装的 `preinstall` 会检查 PATH 和常用安装目录。若发现已有命令，默认阻止新增副本。npm 禁用安装脚本时，仅在通过 npm 入口启动交互界面时提示。确需在不同路径并存时，可为安装进程设置 `LAZYCLASH_ALLOW_MULTIPLE=1`（管道安装时传给 `sh`）。官网脚本始终拒绝覆盖符号链接。手动使用 `install` 时请自行检查目标路径和安装渠道。
 
-首次发布分包时，用 `python3 scripts/pack-npm.py <标签> <已验签附件目录> <输出目录>` 生成三个包，输出目录需已存在。核对账号和作用域，先在两种 Linux 环境完成本地安装验收。正式发布时运行 `scripts/publish-npm.sh <标签> <输出目录>`，先发布两个公开架构包，逐一核验 npm 的 SHA-512，再发布主包。重试时只接受与本地包完整性一致的已发布版本。不能覆盖同名同版本的包。
+手动打包时，先用 `scripts/channel-assets.sh <标签> <附件目录> --npm` 下载并验签附件，提取对应提交的 `LICENSE` 供主包使用。再用 `python3 scripts/pack-npm.py <标签> <附件目录> <输出目录>` 生成三个包，输出目录需已存在。核对账号和作用域，先在两种 Linux 环境完成本地安装验收。正式发布时运行 `scripts/publish-npm.sh <标签> <输出目录>`，先发布两个公开架构包，逐一核验 npm 的 SHA-512，再发布主包。重试时只接受与本地包完整性一致的已发布版本。不能覆盖同名同版本的包。
 
 首次分包若还没有架构包或未配置发布权限，请保留手动发布流程。三个包都要在 npm 配置 [GitHub Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，仓库为 `lazyclash/lazyclash`，工作流为 `distribute.yml`，允许 `npm publish`。全部配置完成后再设置 Actions 变量 `NPM_TRUSTED_PUBLISHING=true`，后续正式版在本地包双架构测试通过后用 OIDC 发布。
 
@@ -230,9 +234,14 @@ lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决�
 | ETag 支持 | 开 | 使用服务器的 ETag 检查远程资源是否变化。 |
 | 自动更新 GEO | 关 | 开启后可设置更新间隔，默认为 24 小时。运行中调整计划后，「内核管理」会提示在下次启动时生效。 |
 | GEO 文件加载模式 | 节省内存 | 选择 `memconservative` 或 `standard`。完整重载会设置加载器。需要重建全部已缓存的匹配器时，可重启内核。 |
-| GEO 数据 | 按服务状态显示操作 | 运行时由 Mihomo 更新使用中的库，选择「停止等待」后，内核可能仍在下载。停机时可补齐使用默认来源的 GeoIP DAT、国家 MMDB、GeoSite 和 ASN 库，准备期间可取消。聚焦后，底栏显示按 Enter 将执行的操作。 |
+| GEO 数据 | 管理、按服务状态显示的快捷操作 | 选择「管理」查看已部署配置中四个库的来源、大小和可用状态。运行时可更新使用中的库，停止时可补齐默认库。 |
 
-手动更新使用当前配置的 GEO 来源，更新请求由 Mihomo 的路由规则决定如何出站。如果订阅拒绝到数据源的连接，运行中更新会失败。停机补齐使用「通用设置 → 资源下载方式」中的选择，逐项检查上表中的四种库。来源与官方默认值一致时补齐文件，采用自定义来源时跳过该项。
+「GEO 数据管理」检查已部署的国家 MMDB、GeoSite、GeoIP DAT 和 ASN 库。各库的下载地址与[内置默认地址](core-updates.md#在线首装的-geodata)完全一致时，来源显示为「内置默认源」，其他地址显示为「自定义」。未选用订阅的临时校验结果不计入就绪数。来源指当前配置用于补库和更新的地址，已复用的文件可能来自其他地址。就绪状态反映本地文件检查结果。
+
+- **停止时**可在管理页更改下载方式，选择「补齐默认 GEO 数据」后逐项显示进度。只从内置默认源补齐缺失、损坏或来源不符的文件，跳过自定义来源。没有来源记录的手工文件会先备份到实例主目录的私有 `geodata-backup-g-*` 目录。即使从默认源下载或从同源缓存校验得到的内容与原件相同，补齐成功后也会记录来源，再次补齐时直接复用。仅修改下载地址或校验订阅不会接管内容未变的手工文件。取消后已成功写入的文件仍可用。
+- **运行时**由 Mihomo 按当前配置的地址和路由规则更新正在使用的库。选择「停止等待」后，内核可能继续下载。若规则拒绝到数据源的连接，运行中更新会失败。
+- **校验订阅时**同一实例的所有订阅优先共用本地库，不限制来源和存放时间。缺失、损坏或无法满足规则时才[按需补齐 GeoData](subscription-design.md#校验时按需下载-geodata)。lazyClash 按「通用设置 → 资源下载方式」从内置默认源下载，失败时可直接从订阅卡片更改下载方式并重试。自定义来源由 Mihomo 按配置下载。
+- **切换订阅时**可离线复用已验证的不同版本。需要替换已有 GeoSite 或 GeoIP DAT 时优先[在原进程内换库](subscription-design.md#运行中切换-geodata)，期间新连接可能短暂被拒绝。自动更新计划独立于订阅切换。
 
 保存时会校验生成的配置。运行时，日志级别、TCP 并发和进程匹配模式优先逐项 PATCH 并读回确认。其他设置按需重载或重启。停止的内核在下次启动时读取新配置。订阅源文件保持原样。[Mihomo 通用配置文档](https://wiki.metacubex.one/config/general/)
 

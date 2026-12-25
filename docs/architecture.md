@@ -1,8 +1,8 @@
 # 代码结构与职责
 
-Linux 提供两种独立实例：普通用户使用 user scope，root 使用 system scope。`sudo lazyclash` 选择 root 实例，不复制或切换原用户配置。普通用户授权当前 UID 的 TUN，root 明确确认整机 TUN。同一网络命名空间内管理权独占。范围与权限见 [服务 scope](service-scopes.md)。项目未发行，不增加旧 unit、manifest、目录布局或命令的兼容层。
+Linux 提供两种独立实例：普通用户使用 user scope，root 使用 system scope。`sudo lazyclash` 选择 root 实例，不复制或切换原用户配置。普通用户授权当前 UID 的 TUN，root 明确确认整机 TUN。同一网络命名空间内管理权独占。范围与权限见 [服务 scope](service-scopes.md)。项目不为旧 unit、manifest、目录布局或命令增加兼容层。
 
-lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package` 通过 [GoReleaser](../.goreleaser.yaml) 生成 Linux amd64/arm64 快照归档和 SHA256SUMS。正式发行使用同一配置，将完整 Git 标签注入 `internal/version.Current`。`version` 统一处理发行标签校验和客户端稳定版比较。开发版展示使用 `Display()`，从 Go 嵌入的 Git 元数据读取提交号和工作区修改标记。升级、TUN 校验和订阅请求使用纯版本号。[在线安装器](https://github.com/lazyclash/lazyclash.github.io/blob/master/scripts/install.sh) 下载并校验指定版本的归档，再调用包内的[用户安装脚本](../scripts/install.sh)。归档还包含客户端和独立 README。Cobra 子命令集中在 `internal/cli`。
+lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package` 通过 [GoReleaser](../.goreleaser.yaml) 分别为 Linux amd64 和 arm64 生成单文件 `.gz` 和一份 SHA256SUMS。正式发行使用同一配置，将完整 Git 标签注入 `internal/version.Current`。`version` 统一处理发行标签校验和客户端稳定版比较。开发版展示使用 `Display()`，从 Go 嵌入的 Git 元数据读取提交号和工作区修改标记。升级、TUN 校验和订阅请求使用纯版本号。[在线安装器](https://github.com/lazyclash/lazyclash.github.io/blob/master/scripts/install.sh) 由官网仓库维护，下载并校验 `.gz` 后直接解压并安装 `lazyclash`。Cobra 子命令集中在 `internal/cli`。
 
 ```text
 main.go                  程序入口与退出码
@@ -39,7 +39,7 @@ internal/
   i18n/                  语言选择和中英文展示资源
   mihomo/                Mihomo 配置、内核执行身份与校验
     controller/          REST、WebSocket、代理和运行数据协议
-    geodata/             官方数据库、校验和、下载与格式核验
+    geodata/             内置默认源、数据库下载、校验和与格式核验、热加载时的临时回环服务
       geotest/           仅供测试和 scripts/fixture 使用的离线 GEO 数据
     release/             内核发行版本、设备变体、续传和可执行版本核验
     sharelink/           各协议节点链接的解析和归一化
@@ -79,7 +79,7 @@ TUI 的居中模态对话框共用底板和坐标转换，各页面保留自己�
 
 根 TUI 在 `runtime_lists.go` 协调实时心跳与完整快照。心跳发现安装、进程或配置代改变时，立即清空旧列表并取消排队的操作。若规则或集合先读到另一来源，也会重新读取完整快照。`internal/corestatus.ListSource` 同时记录列表的原始来源和界面当前显示的服务信息，提交命令只使用原始来源。读取失败后保留只读重试，流量和日志继续按进程订阅。
 
-TUI 和 Bubble Tea 通过 `go.mod` 共用固定提交的 Ultraviolet fork。宽字符行有变化时，渲染器先写新内容，再清理行尾。滚动将露出带背景色或反显的单元格时，渲染器在原位重绘，避免短暂露出终端底色。fork 也保留了跳过未变化宽字符行和恢复默认滚动边界的修复。`make test/check/race` 与 Linux 验证入口同时执行该依赖的测试。上游发布包含这些修复的版本后，可移除模块替换并运行中文滚动、右边界和缩放回归。[依赖源码](https://github.com/nelvko/ultraviolet/tree/9e1ad5955d41f8f226e974b02352f6478803e047) · [上游滚动修复 PR](https://github.com/charmbracelet/ultraviolet/pull/243)
+TUI 和 Bubble Tea 通过 `go.mod` 共用固定提交的 Ultraviolet fork。宽字符行有变化时，渲染器先写新内容，再清理行尾。滚动将露出带背景色或反显的单元格时，渲染器在原位重绘，避免短暂露出终端底色。fork 也保留了跳过未变化宽字符行和恢复默认滚动边界的修复。`make test/check/race` 与 Linux 验证入口同时执行该依赖的测试。上游发布包含这些修复的版本后，可移除模块替换并运行中文滚动、右边界和缩放回归。[依赖源码](https://github.com/nelvko/ultraviolet/tree/dd1245f28624ee2f6d01811eb62a9009a00df5d4) · [上游滚动修复 PR](https://github.com/charmbracelet/ultraviolet/pull/243)
 
 语言属于展示层。CLI 在帮助与参数解析前选择语言，TUI 保存偏好成功后原地重绘，不重新构造输入框或重启内核。`i18n.Localizer` 按实例传入，零值保持英文，不使用可变全局语言。资源放在 `internal/i18n/locales/` 的成对 JSON 文件中，以稳定词条 ID 查找，缺失译文回退英文。新增词条需同步两种语言，`make i18n-check` 检查键、格式参数和代码引用。
 
@@ -100,7 +100,8 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `recovery.go`：首次安装和配置应用的恢复日志与回滚。
 - `profile_query.go` 负责查询资料库，`profile_order.go` 调整顺序，`profile_delete.go` 协调删除和替换。`profile_selection.go` 与 `profile_generation.go` 负责选用、发布配置代际、热加载及失败恢复。
 - `profile_config.go` 固定构建配方，组合订阅源、全局及专属覆写与结构化编辑，并调用内核校验。
-- `profile_import.go` 调用 `profile.ReadSource` 读取远程订阅或本地文件，再执行格式归一化与验证。来源包负责请求头、重定向策略和响应大小限制。
+- `profile_import.go` 和 `profile_download.go` 读取远程订阅或本地文件，再执行格式归一化与验证。来源包负责请求头、重定向策略、进度和响应大小限制。
+- `profile_saved_validation.go` 在实例锁内准备独立校验目录，释放实例锁后运行 Mihomo，再加锁检查订阅版本、全局设置、内核和当前选择。目录持有独立文件锁，异常退出后由下次管理操作清理。`geo_cache.go` 按类型和来源复用已检查的数据库，`geo_demand.go` 逐库协调缺失的内置文件下载。TUI 在 `profile_checks.go` 按订阅 ID 管理进度、取消和结果通知。
 - `runtime.go` 负责端口检查、启动、停止、重启和 API 就绪检查。
 - `proxy_selection.go` 将所见组、节点身份、相关修订号与配置来源封装为 `ProxySelection`。在实例锁外查询成员关系与集合节点身份，写入前复核来源与控制器修订号，写入后核验选择与进程。
 - `monitor.go`：有超时的运行采样、活动连接列表与按 ID 关闭；网络采样期间不持有应用锁。
@@ -125,7 +126,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 
 ## 内核文件与服务注册
 
-`profile.Repository` 分配稳定的随机 ID，`profile.Library` 查询名称并消解重名。`profiles.json` 仅保存订阅索引和元数据；原文、三类增量及覆写用独立 YAML 文件保存。运行代固定自己的已应用输入，不依赖之后下载的新版。刷新选中的 Profile 时先校验候选并协调提交新原文和运行代，应用失败保留之前接受的原文与运行代。运行中的实例按配置或 GeoData 变化热加载或重启，已停止的实例使用新代准备下次启动。[配置设计](subscription-design.md) · [验证说明](verification.md)
+`profile.Repository` 分配稳定的随机 ID，`profile.Library` 查询名称并消解重名。`profiles.json` 仅保存订阅索引和元数据。原文、三类增量及覆写用独立 YAML 文件保存。运行代固定自己的已应用输入，不依赖之后下载的新版。刷新选中的 Profile 时先校验候选并协调提交新原文和运行代，应用失败保留之前接受的原文与运行代。同一实例按数据库类型共用 GeoData。替换已有的 GeoSite 或 GeoIP DAT 时，优先让内核从本地副本更新匹配缓存。无法安全热加载时受控重启。已停止的实例使用新代准备下次启动。[配置设计](subscription-design.md) · [验证说明](verification.md)
 
 安装与升级共用内核暂存和版本校验。首次安装继续准备文件、发布目录并注册服务。文件准备生成默认配置并完成 Mihomo 验证；系统实例先准备专用非 root 身份，将版本探测和校验降权执行，发布目录和程序仍由 root 持有，只有独立 runtime 缓存可写。应用用例在同一个进程锁和恢复日志保护下发布文件，再注册指向已发布路径的服务，最后提交安装记录。注册失败或取消时执行所属关系检查与恢复，不删除后来出现的外来文件。普通安装/重装继续原子发布并保持旧运行进程；独立升级用例则在原服务运行时重启，通过就绪和运行版本验证后才提交，否则恢复旧文件和运行状态。检查更新保持只读，详见 [内核更新](core-updates.md)。
 
