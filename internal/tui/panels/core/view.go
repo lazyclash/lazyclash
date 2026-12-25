@@ -1,10 +1,12 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"runtime"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -22,6 +24,7 @@ type View struct {
 	Form                     SourceForm
 	Bar                      widget.Progress
 	Spinner, Message, Method string
+	ValidationDownload       string
 }
 
 func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string) {
@@ -124,7 +127,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 				summary += d.Locale.T("wizard.total_unknown")
 			}
 			d.Line(summary)
-			d.Pair(d.Locale.T("wizard.speed"), byteSize(d.Locale, int64(w.Progress.BytesPerSecond))+"/s")
+			d.Pair(d.Locale.T("wizard.speed"), termtext.Rate(int64(w.Progress.BytesPerSecond)))
 			if w.Progress.Total > 0 {
 				bar := v.Bar
 				bar.EmptyColor = theme.Border
@@ -134,7 +137,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 			}
 		}
 		d.Blank()
-		d.Line(layout.Clean(d.Locale.Detail(w.Progress.Detail)))
+		d.Line(layout.Clean(cmp.Or(v.ValidationDownload, d.Locale.Detail(w.Progress.Detail))))
 		if w.Progress.Stage == "geodata" {
 			d.Line(d.Locale.T("geo.install.cancelHint"))
 		} else {

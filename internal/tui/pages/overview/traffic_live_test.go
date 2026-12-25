@@ -20,7 +20,7 @@ func TestOverviewWaitsForDataFromCurrentProcess(t *testing.T) {
 		Runtime: liveRuntime(), RuntimeReceived: true, TrafficNow: now, Height: 32}
 	o.Runtime.Service = status
 	o.TrafficHistory = []traffic.Point{{At: now, Up: 2048, Down: 4096, Valid: true}}
-	if down, up, ok := o.TrafficRates(); !ok || down != "4.0 KiB/s" || up != "2.0 KiB/s" {
+	if down, up, ok := o.TrafficRates(); !ok || down != "4.0 KB/s" || up != "2.0 KB/s" {
 		t.Fatalf("rates = (%s,%s,%v)", down, up, ok)
 	}
 	for _, tc := range []struct {
@@ -42,7 +42,7 @@ func TestOverviewWaitsForDataFromCurrentProcess(t *testing.T) {
 			for _, history := range [][]traffic.Point{nil, o.TrafficHistory} {
 				v.TrafficHistory = history
 				plain := ansi.Strip(strings.Join(overviewTrafficCard(v, 76).Lines, "\n"))
-				for _, stale := range []string{v.Locale.T("dashboard.traffic.startHint"), v.Locale.T("runtime.status.stopped"), "2.0 KiB/s", "4.0 KiB/s", "16.0 MiB"} {
+				for _, stale := range []string{v.Locale.T("dashboard.traffic.startHint"), v.Locale.T("runtime.status.stopped"), "2.0 KB/s", "4.0 KB/s", "16.0 MiB"} {
 					if strings.Contains(plain, stale) {
 						t.Fatalf("old data %q in %s", stale, plain)
 					}

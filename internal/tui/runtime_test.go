@@ -298,7 +298,7 @@ func TestRuntimeCardDistinguishesMissingValuesFromZero(t *testing.T) {
 	card := func() string {
 		return ansi.Strip(strings.Join(overviewFrame(o).Card("overview.card.dashboard.traffic.title", 72).Lines, "\n"))
 	}
-	if value := card(); !strings.Contains(value, o.Locale.T("dashboard.overview.totalUpload")) || !strings.Contains(value, "1.0 MiB") || !strings.Contains(value, "2.0 KiB/s") || !strings.Contains(value, "16.0 MiB") {
+	if value := card(); !strings.Contains(value, o.Locale.T("dashboard.overview.totalUpload")) || !strings.Contains(value, "1.0 MiB") || !strings.Contains(value, "2.0 KB/s") || !strings.Contains(value, "16.0 MiB") {
 		t.Fatalf("actual runtime metrics missing: %s", value)
 	}
 	o.Runtime.Traffic.Up, o.Runtime.Traffic.Down = 0, 0

@@ -63,10 +63,11 @@ def assert_status(terminal, words, state="running", drawer=False):
             if gap:
                 assert not sidebar_rows[y-1].strip(), "missing space above the service status"
             for row, arrow in zip(rates, "↑↓"):
-                assert row[:5] == "  " + arrow + "  " and row[11:13] == row[18:] == "  ", repr(row)
-                number, unit = row[5:11].lstrip(), row[13:18].rstrip()
+                number, unit = row[7:13].strip(), row[13:].strip()
+                unit_column = (" " * ((7 - len(unit)) // 2) + unit).ljust(7)
+                assert row == arrow.center(7) + number.center(6) + unit_column, repr(row)
                 assert (number == "—" and not unit) or (re.fullmatch(r"[0-9.]+", number)
-                        and re.fullmatch(r"(?:[KMGTPE]i)?B/s", unit)), repr(row)
+                        and re.fullmatch(r"[KMGTPE]?B/s", unit)), repr(row)
         else:
             assert not rates, "short terminals and inactive cores only need the status"
     else:
@@ -93,7 +94,7 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
     terminal = overview.fixture_terminal(preview, binary, report, language, profile, "running")
     try:
         terminal.wait("日常订阅 · 工作与生活.yaml")
-        terminal.wait_until(lambda: any(" ".join("".join(row[:20]).split()) == "↓ 2.2 MiB/s"
+        terminal.wait_until(lambda: any(" ".join("".join(row[:20]).split()) == "↓ 2.2 MB/s"
                                         for row in terminal.screen.cells),
                             "Sidebar did not receive the first traffic sample")
         baseline = None
@@ -106,9 +107,9 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
             if baseline is None:
                 baseline = status_y
             assert status_y == baseline, "changing pages moved the sidebar core status"
-            for offset, speed in ((-3, "12.0 KiB/s"), (-2, "2.2 MiB/s")):
+            for offset, speed in ((-3, "12.0 KB/s"), (-2, "2.2 MB/s")):
                 row = "".join(terminal.screen.cells[status_y + offset][:20])
-                assert " ".join(row[5:18].split()) == speed, f"{page} missing the live rate: {row!r}"
+                assert " ".join(row[7:].split()) == speed, f"{page} missing the live rate: {row!r}"
             preview.capture(terminal, output, "page-" + page, args)
 
         # A stationary pointer on another page should see a live clock without
@@ -121,7 +122,7 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
         terminal.wait_until(lambda: (match := clock.search(terminal.screen.text())) and match.group() != initial,
                             "Sidebar uptime did not advance during hover")
         for offset, arrow in ((-3, "↑"), (-2, "↓")):
-            assert terminal.screen.cells[status_y + offset][2] == arrow, "Uptime tooltip covered a traffic rate"
+            assert terminal.screen.cells[status_y + offset][3] == arrow, "Uptime tooltip covered a traffic rate"
         preview.capture(terminal, output, "uptime-hover", args)
         terminal.hover(0, status_y)
         terminal.wait_absent(prefix)

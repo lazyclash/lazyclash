@@ -61,7 +61,7 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 					if x := strings.Index(ansi.Strip(rows[y]), status); x != wantX {
 						t.Fatalf("%s: sidebar status at x=%d, want %d", page, x, wantX)
 					}
-					for i, want := range []string{"  ↑   128.0  KiB/s  ", "  ↓     4.0  KiB/s  "} {
+					for i, want := range []string{"   ↑   128.0  KB/s  ", "   ↓    4.0   KB/s  "} {
 						row := ansi.Strip(ansi.Cut(rows[y-3+i], 0, frame.SidebarWidth))
 						if row != want {
 							t.Fatalf("%s: sidebar rate %q, want %q", page, row, want)
@@ -84,26 +84,28 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 	o := dashboardOptions{Width: 120, Height: 32, Page: "settings", Now: now, Snapshot: app.Snapshot{Installed: true, Service: s},
 		RuntimeReceived: true, Runtime: app.RuntimeSnapshot{State: "ready", Service: s, Traffic: &controller.Traffic{}},
 		TrafficHistory: []traffic.Point{{At: now, Valid: true}}}
+	const idle = "  0     B/s  "
+	const missing = "  —          "
 	for _, tc := range []struct {
 		name, want string
 		change     func(*dashboardOptions)
 	}{
-		{"measured idle", "0 B/s", func(*dashboardOptions) {}},
-		{"rounded unit boundary", "1024.0 KiB/s", func(o *dashboardOptions) {
+		{"measured idle", idle, func(*dashboardOptions) {}},
+		{"rounded unit boundary", "1024.0 KB/s  ", func(o *dashboardOptions) {
 			const rate = (1 << 20) - 1
 			o.TrafficHistory = []traffic.Point{{At: now, Up: rate, Down: rate, Valid: true}}
 		}},
-		{"next unit", "1.0 MiB/s", func(o *dashboardOptions) {
+		{"next unit", " 1.0   MB/s  ", func(o *dashboardOptions) {
 			const rate = 1 << 20
 			o.TrafficHistory = []traffic.Point{{At: now, Up: rate, Down: rate, Valid: true}}
 		}},
-		{"no sample", "—", func(o *dashboardOptions) { o.TrafficHistory = nil }},
-		{"stale sample", "—", func(o *dashboardOptions) { o.Now = now.Add(traffic.MaxGap + time.Second) }},
-		{"new process", "—", func(o *dashboardOptions) { o.Snapshot.Service.PID++ }},
-		{"reused pid", "—", func(o *dashboardOptions) { o.Snapshot.Service.StartTimestampMonotonic++ }},
-		{"traffic stream failure", "—", func(o *dashboardOptions) { o.Runtime.TrafficError = "stream closed" }},
-		{"monitor unavailable", "—", func(o *dashboardOptions) { o.Runtime.State = "unavailable" }},
-		{"other endpoint failure", "0 B/s", func(o *dashboardOptions) { o.Runtime.MemoryError = "unavailable" }},
+		{"no sample", missing, func(o *dashboardOptions) { o.TrafficHistory = nil }},
+		{"stale sample", missing, func(o *dashboardOptions) { o.Now = now.Add(traffic.MaxGap + time.Second) }},
+		{"new process", missing, func(o *dashboardOptions) { o.Snapshot.Service.PID++ }},
+		{"reused pid", missing, func(o *dashboardOptions) { o.Snapshot.Service.StartTimestampMonotonic++ }},
+		{"traffic stream failure", missing, func(o *dashboardOptions) { o.Runtime.TrafficError = "stream closed" }},
+		{"monitor unavailable", missing, func(o *dashboardOptions) { o.Runtime.State = "unavailable" }},
+		{"other endpoint failure", idle, func(o *dashboardOptions) { o.Runtime.MemoryError = "unavailable" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opt := o
@@ -116,19 +118,17 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 			for i, arrow := range []string{"↑", "↓"} {
 				r := y - 3 + i
 				row := ansi.Strip(ansi.Cut(rows[r], 0, frame.SidebarWidth))
-				number, unit, _ := strings.Cut(tc.want, " ")
-				want := fmt.Sprintf("  %s  %6s  %-5s  ", arrow, number, unit)
+				want := "   " + arrow + "   " + tc.want
 				if row != want {
 					t.Fatalf("rate row %q, want %q", row, want)
 				}
-				numberX := 11 - ansi.StringWidth(number)
 				color := theme.Foreground
-				if tc.want == "0 B/s" {
+				if tc.want == idle {
 					color = theme.Muted
 				}
-				expectThemeColor(t, "rate number", view.CellAt(numberX, r).Style.Fg, color)
-				if unit != "" {
-					expectThemeColor(t, "rate unit", view.CellAt(13, r).Style.Fg, color)
+				expectThemeColor(t, "rate number", view.CellAt(9, r).Style.Fg, color)
+				if tc.want != missing {
+					expectThemeColor(t, "rate unit", view.CellAt(16, r).Style.Fg, color)
 				}
 			}
 		})

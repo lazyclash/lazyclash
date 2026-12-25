@@ -127,7 +127,7 @@ func TestOverviewTrafficSummaryRejectsStaleValuesForEachFailedSource(t *testing.
 			}
 			o := View{Locale: i18n.New(i18n.English), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, Runtime: runtime, RuntimeReceived: true, Height: 45}
 			plain := ansi.Strip(strings.Join(overviewTrafficCard(o, 100).Lines, "\n"))
-			for _, value := range []string{"7.0 KiB/s", "11.0 KiB/s", "3.0 MiB", "5.0 MiB"} {
+			for _, value := range []string{"7.0 KB/s", "11.0 KB/s", "3.0 MiB", "5.0 MiB"} {
 				if strings.Contains(plain, value) != (source != "traffic") {
 					t.Fatalf("%s availability did not control %q:\n%s", source, value, plain)
 				}
@@ -156,7 +156,7 @@ func TestOverviewTrafficSummaryKeepsRunningUnavailableMetricsUnknown(t *testing.
 			t.Fatalf("running unavailable summary omitted %q:\n%s", label, plain)
 		}
 	}
-	for _, stale := range []string{"2.0 KiB/s", "4.0 KiB/s", "1.0 MiB", "2.0 MiB", "16.0 MiB", o.Locale.T("dashboard.traffic.startHint"), o.Locale.T("dashboard.status.stopped")} {
+	for _, stale := range []string{"2.0 KB/s", "4.0 KB/s", "1.0 MiB", "2.0 MiB", "16.0 MiB", o.Locale.T("dashboard.traffic.startHint"), o.Locale.T("dashboard.status.stopped")} {
 		if strings.Contains(plain, stale) {
 			t.Fatalf("running unavailable summary retained %q:\n%s", stale, plain)
 		}
@@ -251,7 +251,7 @@ func TestTrafficMonitorLayout(t *testing.T) {
 				labels := []string{o.Locale.T("dashboard.overview.upload"), o.Locale.T("dashboard.overview.download"),
 					o.Locale.T("dashboard.overview.totalUpload"), o.Locale.T("dashboard.overview.totalDownload"),
 					o.Locale.T("dashboard.field.connections"), o.Locale.T("dashboard.field.coreMemory")}
-				values := []string{"2.0 KiB/s", "4.0 KiB/s", "1.0 MiB", "2.0 MiB", "37", "16.0 MiB"}
+				values := []string{"2.0 KB/s", "4.0 KB/s", "1.0 MiB", "2.0 MiB", "37", "16.0 MiB"}
 				cols := tc.zhCols
 				if language == i18n.English {
 					cols = tc.enCols
@@ -380,7 +380,7 @@ func TestOverviewTrafficKeepsMetricUnitsTogether(t *testing.T) {
 			o := View{Locale: i18n.New(language), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, Runtime: runtime, RuntimeReceived: true, Height: 24}
 			card := overviewTrafficCard(o, width)
 			plain := ansi.Strip(strings.Join(card.Lines, "\n"))
-			for _, metric := range []string{termtext.Bytes(runtime.Traffic.Up) + "/s", termtext.Bytes(runtime.Traffic.Down) + "/s", termtext.Bytes(runtime.Traffic.UpTotal), termtext.Bytes(runtime.Traffic.DownTotal), termtext.Bytes(int64(memory))} {
+			for _, metric := range []string{termtext.Rate(runtime.Traffic.Up), termtext.Rate(runtime.Traffic.Down), termtext.Bytes(runtime.Traffic.UpTotal), termtext.Bytes(runtime.Traffic.DownTotal), termtext.Bytes(int64(memory))} {
 				if !strings.Contains(plain, metric) {
 					t.Fatalf("%s width %d split metric %q:\n%s", language, width, metric, plain)
 				}

@@ -355,7 +355,7 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 	}
 	testutil.NoError(t, os.MkdirAll(output, 0700))
 	now := trafficChartTestNow()
-	scale := trafficChartScale{maximum: 2 << 20, top: "2 MiB/s", mid: "1 MiB/s"}
+	scale := trafficChartScale{maximum: 2 << 20, top: "2 MB/s", mid: "1 MB/s"}
 	var manifest []map[string]any
 	for _, scenario := range trafficExperimentScenarios(now) {
 		input, err := json.Marshal(scenario.points)
@@ -387,7 +387,7 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 					lines = append(lines, theme.Render(value+strings.Repeat(" ", max(0, width-ansi.StringWidth(value))), foreground, theme.Panel, false))
 				}
 				line(scenario.description, theme.Foreground)
-				line(fmt.Sprintf("Same data / 60s / %dx%d / shared Y 0-2 MiB/s", width, height), theme.Muted)
+				line(fmt.Sprintf("Same data / 60s / %dx%d / shared Y 0-2 MB/s", width, height), theme.Muted)
 				up := theme.Render(o.Locale.T("dashboard.overview.upload"), theme.TrafficUploadColor, theme.Panel, false)
 				down := theme.Render(o.Locale.T("dashboard.overview.download"), theme.TrafficDownloadColor, theme.Panel, false)
 				line(up+"   "+down, theme.Foreground)

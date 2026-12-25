@@ -47,7 +47,7 @@ func TestCompactOverviewFirstScreen(t *testing.T) {
 			}
 			first := ansi.Strip(strings.Join(p.Lines[:o.ViewportHeight], "\n"))
 			for _, text := range []string{tr("settings.userService"), tr("dashboard.status.running"), tr("dashboard.core.stop"),
-				profile, tr("terminal.title"), tr("dashboard.network.virtualNIC"), "↓ 4.0 KiB/s", "↑ 2.0 KiB/s"} {
+				profile, tr("terminal.title"), tr("dashboard.network.virtualNIC"), "↓ 4.0 KB/s", "↑ 2.0 KB/s"} {
 				if !strings.Contains(first, text) {
 					t.Fatalf("%s/%d: missing %q on first screen:\n%s", language, width, text, first)
 				}
@@ -103,7 +103,7 @@ func TestCompactCoreKeepsRatesAndControlsInPlaceAsHoursGrow(t *testing.T) {
 		o.Snapshot.Service.StartedAt = o.Now.Add(-1000 * time.Hour)
 		after := o.Page(76)
 		row := ansi.Strip(after.Lines[hit.Y])
-		for _, text := range []string{"1000:00:00", "↑ 2.0 KiB/s  ↓ 4.0 KiB/s"} {
+		for _, text := range []string{"1000:00:00", "↑ 2.0 KB/s  ↓ 4.0 KB/s"} {
 			if !strings.Contains(row, text) {
 				t.Fatalf("%s: long uptime displaced %q: %s", lang, text, row)
 			}
@@ -123,7 +123,7 @@ func TestCompactOverviewWarningsAndStaleRates(t *testing.T) {
 	p := o.Page(36)
 	first := ansi.Strip(strings.Join(p.Lines[:13], "\n"))
 	if !strings.Contains(first, o.Locale.T("profiles.refresh_failed")) || !strings.Contains(first, "↑ —  ↓ —") ||
-		!strings.Contains(first, o.Locale.T("dashboard.overview.mode", o.Locale.T("dashboard.status.unknown"))) || strings.Contains(first, "KiB/s") {
+		!strings.Contains(first, o.Locale.T("dashboard.overview.mode", o.Locale.T("dashboard.status.unknown"))) || strings.Contains(first, "KB/s") {
 		t.Fatalf("first screen lost warning or reported stale readings:\n%s", first)
 	}
 	for _, size := range [][2]int{{95, 20}, {76, 30}} {
@@ -187,7 +187,7 @@ func TestOverviewSummaryKeepsPathAndRatesAsViewportGrows(t *testing.T) {
 				if height == 18 && width < 90 && strings.Contains(head, info.Origin) {
 					t.Fatalf("expected the single row of detail to go to usage and expiry:\n%s", head)
 				}
-				for _, want := range []string{"Work ▾", "Berlin", "↓ 4.0 KiB/s", "↑ 2.0 KiB/s", "1.0 GiB / 3.0 GiB", expiry.Format("2006-01-02")} {
+				for _, want := range []string{"Work ▾", "Berlin", "↓ 4.0 KB/s", "↑ 2.0 KB/s", "1.0 GiB / 3.0 GiB", expiry.Format("2006-01-02")} {
 					if !strings.Contains(head, want) {
 						t.Fatalf("%s/%dx%d: missing %q:\n%s", language, width, height, want, head)
 					}

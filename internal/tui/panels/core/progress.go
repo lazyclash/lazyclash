@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -152,7 +153,7 @@ func (m TransferView) Row(w *Model, name string, now time.Time) TransferRow {
 		row.Detail = m.Locale.T("dashboard.setup.idleSeconds", int(idle/time.Second))
 		row.DetailColor = theme.Warning
 	} else if f.BytesPerSecond > 0 {
-		row.Rate = byteSize(m.Locale, int64(f.BytesPerSecond)) + "/s"
+		row.Rate = termtext.Rate(int64(f.BytesPerSecond))
 		if remaining := f.ETASeconds; remaining > 0 {
 			key, value := "dashboard.setup.etaSeconds", int(math.Ceil(remaining/10))*10
 			if remaining >= 60 {

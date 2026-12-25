@@ -235,7 +235,7 @@ func (o View) coreIdentity() string {
 }
 
 // Reserve the widest rounded values so samples cannot move click targets.
-const coreRatesWidth = 2*(2+len("1024.0 KiB/s")) + 2
+const coreRatesWidth = 2*(2+rateFieldWidth) + 2
 
 func (o View) coreRates(inner int) string {
 	if inner < coreRatesWidth {

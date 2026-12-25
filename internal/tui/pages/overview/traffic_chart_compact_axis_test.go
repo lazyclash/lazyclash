@@ -14,9 +14,9 @@ func TestTrafficChartCompactAxisShowsRateUnitOnce(t *testing.T) {
 		width, axis int
 		top, mid    string
 	}{
-		{72, 12, "1.25 MiB/s", "0.625 MiB/s"},
-		{71, 10, "1.25MiB/s", "0.625"},
-		{18, 10, "1.25MiB/s", "0.625"},
+		{72, 12, "1.25 MB/s", "0.625 MB/s"},
+		{71, 10, "1.25MB/s", "0.625"},
+		{18, 10, "1.25MB/s", "0.625"},
 	} {
 		g := newTrafficChartGeometry(test.width, 4, scale, trafficChartTestNow())
 		if g.axis != test.axis || g.columns != test.width-test.axis {

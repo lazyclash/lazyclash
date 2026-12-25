@@ -36,7 +36,7 @@ func trafficScaleRuntimeModel(t *testing.T) (Model, time.Time) {
 	for at := low.Add(2 * time.Second); !at.After(base); at = at.Add(2 * time.Second) {
 		m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &controller.Traffic{}})
 	}
-	if !strings.Contains(runtimeChart(&m), "125 KiB/s") {
+	if !strings.Contains(runtimeChart(&m), "125 KB/s") {
 		t.Fatal("the test fixture lost the previous chart range")
 	}
 	return m, base
@@ -58,19 +58,19 @@ func TestTrafficScaleRuntimeOnlyTrafficFramesAdvanceTheRange(t *testing.T) {
 	} {
 		event.Instance, event.ObservedAt = 1, base.Add(time.Second)
 		m.acceptRuntimeEvent(event)
-		if !strings.Contains(runtimeChart(&m), "125 KiB/s") || !slices.Equal(history, m.runtime.history.Points()) {
+		if !strings.Contains(runtimeChart(&m), "125 KB/s") || !slices.Equal(history, m.runtime.history.Points()) {
 			t.Fatalf("source %s advanced traffic presentation state", event.Source)
 		}
 	}
 	for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 16}, {120, 32}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		if !strings.Contains(runtimeChart(&m), "125 KiB/s") || !slices.Equal(history, m.runtime.history.Points()) {
+		if !strings.Contains(runtimeChart(&m), "125 KB/s") || !slices.Equal(history, m.runtime.history.Points()) {
 			t.Fatal("rendering or resizing advanced traffic presentation state")
 		}
 	}
 	at := base.Add(2 * time.Second)
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &controller.Traffic{}})
-	if !strings.Contains(runtimeChart(&m), "1 KiB/s") {
+	if !strings.Contains(runtimeChart(&m), "1 KB/s") {
 		t.Fatal("a real traffic frame did not complete the ten-second hold")
 	}
 }
@@ -94,7 +94,7 @@ func TestTrafficScaleRuntimeMissingSourcesInterruptTheLowPeakHold(t *testing.T) 
 					t.Fatal("unexpected session end did not schedule recovery")
 				}
 			}
-			if !strings.Contains(runtimeChart(&m), "125 KiB/s") {
+			if !strings.Contains(runtimeChart(&m), "125 KB/s") {
 				t.Fatal("missing observation changed the range")
 			}
 			if source == "session" {
@@ -103,7 +103,7 @@ func TestTrafficScaleRuntimeMissingSourcesInterruptTheLowPeakHold(t *testing.T) 
 			at := base.Add(2 * time.Second)
 			m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: at, Snapshot: app.RuntimeSnapshot{State: "ready", Service: m.snapshot.Service}})
 			m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &controller.Traffic{}})
-			if !strings.Contains(runtimeChart(&m), "125 KiB/s") {
+			if !strings.Contains(runtimeChart(&m), "125 KB/s") {
 				t.Fatal("brief missing interval counted toward contraction after recovery")
 			}
 		})
@@ -117,7 +117,7 @@ func TestTrafficScaleRuntimeNewCoreNeverInheritsThePreviousRange(t *testing.T) {
 			m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 2, ObservedAt: base.Add(time.Second), Snapshot: app.RuntimeSnapshot{
 				State: "ready", Service: service.Status{Active: true, State: "active", PID: 43},
 			}})
-			if len(m.runtime.history.Points()) != 0 || !strings.Contains(runtimeChart(&m), "1 KiB/s") {
+			if len(m.runtime.history.Points()) != 0 || !strings.Contains(runtimeChart(&m), "1 KB/s") {
 				t.Fatal("a new core's empty chart retained the previous scale")
 			}
 			at := base.Add(2 * time.Second)
@@ -129,7 +129,7 @@ func TestTrafficScaleRuntimeNewCoreNeverInheritsThePreviousRange(t *testing.T) {
 				at = at.Add(time.Second)
 			}
 			m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 2, ObservedAt: at, Traffic: &controller.Traffic{}})
-			if !strings.Contains(runtimeChart(&m), "1 KiB/s") {
+			if !strings.Contains(runtimeChart(&m), "1 KB/s") {
 				t.Fatal("new core's first valid observation inherited the old peak range")
 			}
 		})
@@ -148,7 +148,7 @@ func TestStoppedTrafficHistoryExpiresAndANewRunStartsFresh(t *testing.T) {
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at.Add(time.Millisecond), Traffic: &controller.Traffic{Down: 999}})
 	m.acceptRuntimeEvent(stop)
 	before := slices.Clone(m.runtime.history.Points())
-	if len(before) == 0 || before[len(before)-1].Down != 1024 || !strings.Contains(runtimeChart(&m), "125 KiB/s") {
+	if len(before) == 0 || before[len(before)-1].Down != 1024 || !strings.Contains(runtimeChart(&m), "125 KB/s") {
 		t.Fatal("stop lost recent history or its scale")
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: stop.ObservedAt.Add(time.Second), Traffic: &controller.Traffic{Down: 999}})
@@ -171,7 +171,7 @@ func TestStoppedTrafficHistoryExpiresAndANewRunStartsFresh(t *testing.T) {
 	})
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 3, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{
 		State: "ready", Service: service.Status{State: "active", Active: true, PID: 42}}})
-	if len(m.runtime.history.Points()) != 0 || !strings.Contains(runtimeChart(&m), "1 KiB/s") {
+	if len(m.runtime.history.Points()) != 0 || !strings.Contains(runtimeChart(&m), "1 KB/s") {
 		t.Fatal("reused PID inherited history across a confirmed stop")
 	}
 }

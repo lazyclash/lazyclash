@@ -1001,7 +1001,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     summary = summary_card(terminal.screen)
                     if summary:
                         screen = terminal.screen.text()
-                        for item in ("Mihomo", "12.0 / 20.0 MiB", "2.0 MiB/s", "下载速度" if language == "zh-Hans" else "Download speed"):
+                        for item in ("Mihomo", "12.0 / 20.0 MiB", "2.0 MB/s", "下载速度" if language == "zh-Hans" else "Download speed"):
                             assert item in screen, screen
                         assert "geoip.metadb" not in screen and "▀" not in screen, screen
                         assert "S " not in screen.splitlines()[-1] and "Z " not in screen.splitlines()[-1], screen
@@ -1010,7 +1010,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             assert body_edges(terminal.screen) == initial_body_edges, screen
                     else:
                         check_group_heading(terminal, labels, 0)
-                    check_transfer_metrics(terminal, "Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MiB/s")
+                    check_transfer_metrics(terminal, "Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MB/s")
                     download_heading = labels["download_title"]
                     terminal.wait(download_heading)
                     clock_row = check_clock_position(terminal, labels, "transfer")
@@ -1088,12 +1088,12 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             eta = "约剩" if language == "zh-Hans" else "min left"
                             idle = "秒未收到数据" if language == "zh-Hans" else "No data for"
                             terminal.wait(eta)
-                            terminal.wait("KiB/s")
-                            check_transfer_metrics(terminal, "GeoSite.dat", "25%", "/ 8.0 MiB", "KiB/s", eta)
+                            terminal.wait("KB/s")
+                            check_transfer_metrics(terminal, "GeoSite.dat", "25%", "/ 8.0 MiB", "KB/s", eta)
                             capture(terminal, output, name + "-slow", args)
                             terminal.wait(idle)
                             terminal.wait_absent(eta)
-                            terminal.wait_absent("KiB/s")
+                            terminal.wait_absent("KB/s")
                             capture(terminal, output, name + "-stalled", args)
                             # The backend is blocked on resume-data. Page and
                             # download state are fixed while the UI clock ticks.
@@ -1124,7 +1124,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                                 terminal.wait(labels["geo_title"])
                             reveal_install_text(terminal, "GeoSite.dat", rows_after=3 if columns <= 60 and not summary else 0)
                             Path(str(report) + ".resume-data").touch()
-                            terminal.wait("16.0 KiB/s")
+                            terminal.wait("16.0 KB/s")
                             terminal.wait_absent(idle)
                             terminal.wait_absent(eta)
                             capture(terminal, output, name + "-receiving-again", args)

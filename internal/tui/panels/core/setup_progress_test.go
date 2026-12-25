@@ -158,7 +158,7 @@ func TestInstallMetersFollowReferenceGrid(t *testing.T) {
 				return i
 			}
 			coreRow, group := findLine("Mihomo"), findLine("GeoData")
-			first, size, speed := findLine(file.Detail), findLine("2.0 / 8.0 MiB"), findLine("128.0 KiB/s")
+			first, size, speed := findLine(file.Detail), findLine("2.0 / 8.0 MiB"), findLine("128.0 KB/s")
 			if coreRow >= group || first != group+2 || strings.TrimSpace(lines[group+1]) != "" || strings.TrimRight(lines[group], " ") != "GeoData  下载中 · 已就绪 0/4" {
 				t.Fatalf("expected the GeoData heading, ready count and one blank line before the files:\n%s", ansi.Strip(raw))
 			}
@@ -182,7 +182,7 @@ func TestInstallMetersFollowReferenceGrid(t *testing.T) {
 				}
 			} else {
 				meterRow++
-				if size != meterRow+1 || speed != size+1 || eta != speed || !strings.HasPrefix(lines[size], "  2.0 / 8.0 MiB") || !strings.HasPrefix(lines[speed], "  128.0 KiB/s") ||
+				if size != meterRow+1 || speed != size+1 || eta != speed || !strings.HasPrefix(lines[size], "  2.0 / 8.0 MiB") || !strings.HasPrefix(lines[speed], "  128.0 KB/s") ||
 					strings.TrimSpace(lines[meterRow]) != strings.Repeat("▂", width-2) {
 					t.Fatalf("stacked progress should use the indented file width:\n%s", ansi.Strip(raw))
 				}
@@ -253,7 +253,7 @@ func TestInstallRateBesideChartTitle(t *testing.T) {
 				return layout.Slice(lines[y], chart.X, chart.X+chart.W)
 			}
 			if chart.H < 1 || !strings.HasPrefix(line(chart.Y-1), "Download speed ") ||
-				!strings.HasSuffix(line(chart.Y-1), " 128.0 KiB/s") || strings.Count(view, "128.0 KiB/s") != 1 {
+				!strings.HasSuffix(line(chart.Y-1), " 128.0 KB/s") || strings.Count(view, "128.0 KB/s") != 1 {
 				t.Fatalf("unexpected speed row:\n%s", view)
 			}
 			for y, row := range lines {

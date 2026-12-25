@@ -297,13 +297,15 @@ func (g sidebarLayout) drawFooter(rows []string, o dashboardOptions) layout.Regi
 	avoidAbove := 0
 	if control.Toggle.On && g.hasRates() {
 		up, down := sidebarRates(o)
-		// Reserve six cells for a rounded value such as 1024.0 and five for KiB/s.
-		const numberWidth, unitWidth = 6, 5
+		// Equal side columns keep even a rounded 1024.0 centered in the sidebar.
+		const numberWidth = 6
+		const sideWidth = (frame.SidebarWidth - numberWidth) / 2
 		idleRate := termtext.Rate(0)
 		row := func(arrow, value, color string) string {
 			number, unit, _ := strings.Cut(value, " ")
-			pad := strings.Repeat(" ", 2+numberWidth-ansi.StringWidth(number))
-			columns := pad + number + "  " + layout.Pad(unit, unitWidth)
+			arrow = lipgloss.PlaceHorizontal(sideWidth, lipgloss.Center, arrow)
+			columns := lipgloss.PlaceHorizontal(numberWidth, lipgloss.Center, number) +
+				lipgloss.PlaceHorizontal(sideWidth, lipgloss.Center, unit)
 			valueColor := theme.Foreground
 			if value == idleRate {
 				valueColor = theme.Muted

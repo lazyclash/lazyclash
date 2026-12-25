@@ -140,7 +140,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 			}
 			transfer(12 << 20)
 			screen := ansi.Strip(m.View().Content)
-			for _, want := range []string{"Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MiB/s"} {
+			for _, want := range []string{"Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MB/s"} {
 				if !strings.Contains(screen, want) {
 					t.Fatalf("default viewport lacks %q:\n%s", want, screen)
 				}

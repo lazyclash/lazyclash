@@ -97,7 +97,7 @@ def value_pattern(key, scenario):
     if scenario == "waiting":
         return "—"
     if key in RATE_KEYS:
-        return "0 B/s" if scenario == "zero" else r"[\d.]+ (?:[KMGTPE]i)?B/s"
+        return "0 B/s" if scenario == "zero" else r"[\d.]+ [KMGTPE]?B/s"
     if key == "dashboard.field.connections":
         return r"\d+"
     return r"[\d.]+ (?:[KMGTPE]i)?B"
@@ -268,7 +268,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         if scenario == "restart":
             wait_until(terminal, lambda: progress(report).get("phase") == "restarted", "fixture did not observe its replacement process")
             show_traffic(terminal, words)
-            wait_until(terminal, lambda: bool(braille_cells(terminal)) and "MiB/s" not in terminal.screen.text(),
+            wait_until(terminal, lambda: bool(braille_cells(terminal)) and "MB/s" not in terminal.screen.text(),
                        "restarted process retained the previous traffic peak")
             preview.capture(terminal, output, "traffic-after-restart", args)
         for width, height in SIZES:

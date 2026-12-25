@@ -29,7 +29,7 @@ func (v TransferView) grid(width int, rows []TransferRow, remote bool, bar widge
 	// cell contents, never the track width or the choice of stacked layout.
 	g := transferGrid{
 		width:     width,
-		nameWidth: 12, sizeWidth: len("1023.9 KiB / 1023.9 MiB"), rateWidth: len("1023.9 KiB/s"),
+		nameWidth: 12, sizeWidth: len("1023.9 KiB / 1023.9 MiB"), rateWidth: 12,
 		stateWidth: v.stateWidth(), remote: remote,
 	}
 	for _, r := range rows {

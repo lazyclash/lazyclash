@@ -33,7 +33,7 @@ func TestConnectionTableNumbersAlignWithTheirHeaders(t *testing.T) {
 				v.Rates = history.Observe(historySnapshot(at, c), at, "installation")
 				columns, _, numericColumn := columns(width, v.Locale)
 				lines := v.Table([]controller.Connection{c}, width).Lines
-				values := []string{"2.0 KiB/s", "0 B/s"}
+				values := []string{"2.0 KB/s", "0 B/s"}
 				if width >= 155 {
 					values = append(values, termtext.Bytes(c.Download), termtext.Bytes(c.Upload))
 				}

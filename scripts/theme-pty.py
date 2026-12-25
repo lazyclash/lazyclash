@@ -9,6 +9,7 @@ Pass --notifications-only to exercise feedback, compact layouts and cancellation
 Pass --colors-only to check the startup palette on the Overview screen.
 """
 import argparse
+from itertools import takewhile
 import json
 import os
 from pathlib import Path
@@ -93,12 +94,12 @@ def check_card_hints(terminal):
         raise AssertionError("An Escape hint still occupies a card row\n" + terminal.screen.text())
 
 
-def error_corner(terminal):
+def error_corner(terminal, first_row=0):
     """Read wrapped lines from the marked error, excluding the underlying page and close icon."""
     settle(terminal)
     check_card_hints(terminal)
     screen = terminal.screen
-    for y, row in enumerate(screen.cells[:screen.rows // 2]):
+    for y, row in enumerate(screen.cells[first_row:screen.rows // 2], first_row):
         if "!" not in row or "×" not in row[-12:]:
             continue
         x = row.index("!")
@@ -162,13 +163,18 @@ def exercise_notifications(terminal, output, profile):
             if len(contexts) == 3:
                 break
     screen = terminal.screen.text()
-    if (len(contexts) != 3 or screen.count("subscription file") != 3 or
-            not all(label + " cannot read" in screen for label in contexts)):
+    if len(contexts) != 3 or screen.count("×") != 3:
         raise AssertionError("Missing subscription or error context\n" + screen)
     if "Error · Profiles" in screen or "Details" in screen:
         raise AssertionError("A complete error with a repeated cause added a title or details\n" + screen)
-    if sorted(contexts, key=screen.index) != contexts:
-        raise AssertionError("Newest error did not appear first")
+    # Read each toast down to its padding. The toolbar can leave just
+    # enough space for "cannot" before "read" wraps to the next row.
+    first_row = 0
+    for context in contexts:
+        (_, y), lines = error_corner(terminal, first_row)
+        if " ".join(takewhile(bool, lines)) != context + " cannot read subscription file":
+            raise AssertionError("Expected complete errors in newest-first order\n" + screen)
+        first_row = y + 1
     terminal.key(b"\x0e")
     settle(terminal)
     if "Expand" in terminal.screen.text() or "Notifications" in terminal.screen.text():
@@ -307,6 +313,9 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     # An installed core adds settings rows. Limit the viewport so the full
     # batch result must expand, even if the underlying settings page is tall.
     terminal.resize(160, 24)
+    # The old Details button may still be visible at its pre-resize position.
+    terminal.wait("Details")
+    settle(terminal)
     terminal.click_text("Details")
     terminal.wait_absent("Details")
     close, content = error_corner(terminal)

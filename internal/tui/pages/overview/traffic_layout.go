@@ -15,6 +15,9 @@ type trafficField struct {
 	reserve      int
 }
 
+// Keep a spare cell beside the widest rounded rate at column breakpoints.
+const rateFieldWidth = len("1024.0 KB/s") + 1
+
 // Choose columns using the widest formatted unit so new samples do not reflow.
 func (f trafficField) width() int {
 	return ansi.StringWidth(f.label) + 2 + f.reserve
@@ -44,7 +47,7 @@ type trafficFields struct {
 func (r trafficReadings) fields(o View) trafficFields {
 	tr := o.Locale.T
 	rate := func(label, color, value string) trafficField {
-		return trafficField{theme.Render(label, color, theme.Panel, o.Dim), overviewHeading(o, value), len("1024.0 KiB/s")}
+		return trafficField{theme.Render(label, color, theme.Panel, o.Dim), overviewHeading(o, value), rateFieldWidth}
 	}
 	detail := func(label, value string, reserve int) trafficField {
 		return trafficField{theme.Render(label, theme.Muted, theme.Panel, o.Dim), value, reserve}

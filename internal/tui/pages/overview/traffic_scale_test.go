@@ -74,10 +74,10 @@ func TestTrafficScaleHasFiniteHeadroomAndReasonableMinimum(t *testing.T) {
 		peak int64
 		top  string
 	}{
-		{0, "1 KiB/s"},
-		{1024, "1.25 KiB/s"},
-		{2 << 20, "2.5 MiB/s"},
-		{math.MaxInt64, "10 EiB/s"},
+		{0, "1 KB/s"},
+		{1024, "1.25 KB/s"},
+		{2 << 20, "2.5 MB/s"},
+		{math.MaxInt64, "10 EB/s"},
 	} {
 		if got := makeTrafficChartScale(sample.peak).top; got != sample.top {
 			t.Fatalf("peak %d tick=%q, want %q", sample.peak, got, sample.top)
@@ -238,14 +238,14 @@ func TestTrafficScaleUnitBoundaryDoesNotOscillateWithSmallPeaks(t *testing.T) {
 	var history []traffic.Point
 	appendTrafficScaleObservation(&state, &history, base, 900<<10, 0, true)
 	initial := state.current
-	if !strings.Contains(initial.top, "MiB/s") {
+	if !strings.Contains(initial.top, "MB/s") {
 		t.Fatal("fixture did not start beyond the binary unit boundary")
 	}
 	peaks := []int64{850 << 10, 875 << 10, 899 << 10, 860 << 10}
 	for second := 1; second <= 120; second++ {
 		appendTrafficScaleObservation(&state, &history, base.Add(time.Duration(second)*time.Second), peaks[second%len(peaks)], 0, true)
 		if state.current != initial {
-			t.Fatal("small fluctuations caused range or KiB/MiB label changes")
+			t.Fatal("small fluctuations caused range or KB/MB label changes")
 		}
 	}
 }

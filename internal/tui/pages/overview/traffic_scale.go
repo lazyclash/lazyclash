@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 )
 
@@ -83,7 +84,7 @@ func (s *trafficScaleState) observe(history []traffic.Point, at time.Time) {
 
 func makeTrafficChartScale(maximum int64) trafficChartScale {
 	value := max(trafficScaleMinimum, float64(maximum)*trafficScaleHeadroom)
-	units := [...]string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}
+	units := termtext.RateUnits()
 	divisor, unit := 1.0, 0
 	for value/divisor >= 1024 && unit < len(units)-1 {
 		divisor *= 1024
@@ -104,5 +105,5 @@ func makeTrafficChartScale(maximum int64) trafficChartScale {
 		unit++
 		top = ceiling(value / divisor)
 	}
-	return trafficChartScale{maximum: top * divisor, top: fmt.Sprintf("%g %s/s", top, units[unit]), mid: fmt.Sprintf("%g %s/s", top/2, units[unit])}
+	return trafficChartScale{maximum: top * divisor, top: fmt.Sprintf("%g %s", top, units[unit]), mid: fmt.Sprintf("%g %s", top/2, units[unit])}
 }

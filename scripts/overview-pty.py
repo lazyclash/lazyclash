@@ -555,7 +555,7 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
             bottom = "".join(terminal.screen.cells[y + outline["height"] - 2][x:x + outline["width"]])
             assert not re.search(r"\d+/\d+ ›", bottom), f"{name} card shows a page button: {bottom}"
         if name == "traffic" and scenario in ("running", "pending", "drift", "direct"):
-            for value in ("12.0 KiB/s", "2.2 MiB/s"):
+            for value in ("12.0 KB/s", "2.2 MB/s"):
                 assert value in terminal.screen.text(), "traffic card omitted a live rate: " + value
         if name == "network":
             inspect_network_card(terminal, outline, words, scenario)
@@ -1721,6 +1721,20 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         if scenario == "manual-credentials":
             exercise_manual_credentials(preview, terminal, output, words, args)
             return
+        if scenario == "terminal-toggle":
+            terminal.wait(words["terminal.title"])
+            focus_control(terminal, words["dashboard.overview.network"], heading_focused)
+            terminal.key(b"\t\t\r")
+            terminal.wait(words["dashboard.network.enabling"])
+            for width, height in ((160, 45), (120, 32), (80, 24)):
+                terminal.resize(width, height)
+                terminal.wait(words["dashboard.network.enabling"])
+                preview.capture(terminal, output, f"toggle-{width}x{height}", args)
+                assert words["terminal.saved"] not in terminal.screen.text()
+            terminal.exit()
+            assert json.loads(report.read_text())["terminal_changes"] == 1
+            print(f"PASS {language}/{profile} terminal toggle without duplicate notice", flush=True)
+            return
         if scenario == "terminal-start":
             import base64
             terminal.wait(words["terminal.title"])
@@ -1795,7 +1809,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             assert words["dashboard.overview.modeDirect"] in screen, "actual Direct omitted its explanation"
             assert "香港 01" not in screen, "Direct retained a stale selected node"
         else:
-            assert "12.0 KiB/s" not in screen, "unavailable observation retained live metrics"
+            assert "12.0 KB/s" not in screen, "unavailable observation retained live metrics"
         profile_title = text_point(terminal, words["dashboard.profile.active"])
         profile_name = text_point(terminal, PROFILE_NAME)
         source = text_point(terminal, "subscription.example")
@@ -1832,13 +1846,13 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             terminal.resize(120, 10)
             terminal.settle()
             assert_core_affordance(terminal, words, scenario, profile)
-            assert "12.0 KiB/s" in terminal.screen.text(), "short sidebar left the overview without rates"
+            assert "12.0 KB/s" in terminal.screen.text(), "short sidebar left the overview without rates"
             preview.capture(terminal, output, "short-sidebar-card-uptime", args)
             for width, height in ((93, 24), (94, 24), (80, 27), (80, 28)):
                 terminal.resize(width, height)
                 terminal.settle()
                 screen = terminal.screen.text()
-                for value in ("2.2 MiB/s", "12.0 KiB/s", "AUTO ▾ → 新加坡 02"):
+                for value in ("2.2 MB/s", "12.0 KB/s", "AUTO ▾ → 新加坡 02"):
                     assert value in screen, f"{width}x{height} lost {value!r}:\n{screen}"
                 assert subscription_usage(terminal) == expiry
                 preview.capture(terminal, output, f"overview-{width}x{height}", args)
@@ -1875,10 +1889,10 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             terminal.key(b"\x1b[H")
             terminal.settle()
             if scenario == "running" and width in (40, 80):
-                terminal.wait("12.0 KiB/s")
+                terminal.wait("12.0 KB/s")
                 screen = terminal.screen.text()
                 for text in (words["settings.userService"], words["dashboard.core.stop"],
-                             "日常订阅", words["terminal.title"], words["dashboard.network.virtualNIC"], "2.2 MiB/s"):
+                             "日常订阅", words["terminal.title"], words["dashboard.network.virtualNIC"], "2.2 MB/s"):
                     assert text in screen, f"compact overview lost {text!r}:\n{screen}"
                 if width == 80:
                     assert subscription_usage(terminal) == expiry
@@ -2031,7 +2045,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-start", *PROFILE_SCENARIOS], action="append")
+    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-toggle", "terminal-start", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)

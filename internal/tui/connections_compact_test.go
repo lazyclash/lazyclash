@@ -46,7 +46,7 @@ func TestConnectionsCompactDashboard(t *testing.T) {
 			for i := range 5 {
 				row := findTarget(t, m, fmt.Sprintf("connection.row-%d", i))
 				if row.H != 2 || !strings.Contains(lines[row.Y], "TCP") || !strings.Contains(lines[row.Y], fmt.Sprintf("test-%d.example.invalid:443", i)) ||
-					!strings.Contains(lines[row.Y+1], "PROXY → HK 01") || !strings.Contains(lines[row.Y+1], "↓4.0 KiB/s") {
+					!strings.Contains(lines[row.Y+1], "PROXY → HK 01") || !strings.Contains(lines[row.Y+1], "↓4.0 KB/s") {
 					t.Fatalf("incomplete compact record %d:\n%s", i, plain)
 				}
 			}

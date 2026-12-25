@@ -27,7 +27,7 @@ func newTrafficChartGeometry(width, height int, scale trafficChartScale, now tim
 	}
 	minAxis := 12
 	if width < 72 {
-		// The two ticks share a unit. Reserve room for "1.25MiB/s" and a gutter.
+		// The two ticks share a unit. Reserve room for "1.25MB/s" and a gutter.
 		minAxis = 10
 		scale.top = strings.Replace(scale.top, " ", "", 1)
 		scale.mid, _, _ = strings.Cut(scale.mid, " ")

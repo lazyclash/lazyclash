@@ -25,14 +25,17 @@ func formatBytes[T int64 | uint64](n T, units []string) string {
 		i++
 	}
 	if i == 0 {
-		return fmt.Sprintf("%d B", n)
+		return fmt.Sprintf("%d %s", n, units[i])
 	}
 	return fmt.Sprintf("%.1f %s", v, units[i])
 }
 
+// RateUnits uses short labels for 1024-based rates, including chart ticks.
+func RateUnits() [7]string {
+	return [...]string{"B/s", "KB/s", "MB/s", "GB/s", "TB/s", "PB/s", "EB/s"}
+}
+
 func Rate(n int64) string {
-	if n < 0 {
-		return "--"
-	}
-	return Bytes(n) + "/s"
+	units := RateUnits()
+	return formatBytes(n, units[:])
 }

@@ -309,6 +309,9 @@ func (b *overviewPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error)
 		s.TUN = b.tunOn.Load()
 		s.TUNActual = new(s.TUN)
 	}
+	if b.scenario == "terminal-toggle" && b.terminalChanges.Load() > 0 {
+		s.TerminalProxy.State, s.TerminalProxy.Desired = "enabling", true
+	}
 	if b.scenario == "terminal-start" && b.recovered.Load() {
 		s.Desired.Running = true
 		s.TerminalPort = s.MixedPort
