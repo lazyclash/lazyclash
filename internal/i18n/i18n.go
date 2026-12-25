@@ -140,6 +140,9 @@ func (l Localizer) Error(err error) string {
 		return l.Error(safe.Diagnostic())
 	}
 	if d, ok := err.(*diag.Error); ok {
+		if d.Code == "diagnostic.refresh_state" && len(d.Args) == 1 && d.Args[0] == context.DeadlineExceeded {
+			return l.T("diagnostic.refresh_timeout")
+		}
 		format := messages().english[d.Code]
 		if format == "" {
 			return l.Detail(err.Error())

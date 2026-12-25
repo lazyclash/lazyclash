@@ -127,22 +127,25 @@ func (m *Model) checkingProfile(id string) bool {
 	return m.profileChecks[id] != nil || m.busy && op == notificationKey("profile.apply", id)
 }
 
-// A stale receipt or a separate recovery error can coincide with an old
-// card failure. Only use the saved diagnostic for this check's own failure.
-func (m *Model) profileCheckReason(v profileCheckDone) string {
+// Only a validation failure can use the saved diagnostic. A newer foreground
+// job may have superseded the check's snapshot, so verify the current card
+// separately before allowing the toast to omit or expire its reason.
+func (m *Model) profileCheckReason(v resultMsg, id string) (reason string, onCard bool) {
 	if !v.hasSnapshot || v.err == nil {
-		return ""
+		return "", false
 	}
-	info := profileview.Find(&v.snapshot, v.check.id)
+	info := profileview.Find(&v.snapshot, id)
 	if info == nil || info.ValidationFailure.Code == "" {
-		return ""
+		return "", false
 	}
 	for cause := v.err; cause != nil; cause = errors.Unwrap(cause) {
 		if d, ok := cause.(*diag.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
-			return profileview.FailureReason(m.locale, info.ValidationFailure)
+			card := profileview.Find(&m.snapshot, id)
+			onCard = card != nil && card.ValidationFailure == info.ValidationFailure && slices.Contains(m.snapshot.Profiles, id)
+			return profileview.FailureReason(m.locale, info.ValidationFailure), onCard
 		}
 	}
-	return ""
+	return "", false
 }
 
 // Keep the saved outcome visible when the second phase fails.
@@ -186,6 +189,7 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 	stopped := !s.Service.Active && s.Service.State == "inactive"
 	runtimeKnown := s.Installed && s.ServiceError == "" && (stopped || running && s.APIError == "")
 	if result.err != nil {
+		_, m.notification.reasonOnPage = m.profileCheckReason(result, m.notification.operation.profileID)
 		if !targetConfirmed && s.Applied == result.previousProfile && runtimeKnown {
 			// Preserve the concrete failure in Details when its text does not fit a card.
 			withReason := current + "\n" + m.failure
@@ -226,6 +230,9 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 }
 
 func (m *Model) finishProfileInput(v resultMsg) {
+	if v.err != nil && m.notification.operation.profileImport && strings.HasPrefix(m.notification.operation.Key, "profile.add:") && !diag.CancellationOnly(v.err) {
+		m.notification.operation.Context = m.tr("profiles.import_failed")
+	}
 	if m.profilesUI.Importing {
 		if v.savedProfile != nil {
 			m.profilesUI.URL.Reset()

@@ -1,9 +1,8 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/testutil"
-
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -13,11 +12,60 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/testutil"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
+
+func TestRejectedProfileSourceKeepsDraftAndSkipsStateRefresh(t *testing.T) {
+	const address = "https://example.invalid/"
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
+		return app.ProfileSaveResult{SourceRejected: true}, diag.New("diagnostic.source.webPage", "This link returned a web page.")
+	}}
+	m := profileInteractionsModel(b, 160, 32)
+	m.locale = i18n.New(i18n.Chinese)
+	m.profilesUI.URL.SetValue(address)
+	b.snapshotErr = context.DeadlineExceeded
+	result := profileJobResult(t, m.beginProfileURLImport())
+	if result.hasSnapshot || result.snapshotErr != nil {
+		t.Fatal("source rejected before save triggered a state refresh")
+	}
+	m, _ = update(m, result)
+	if m.snapshotStale || m.profilesUI.URL.Value() != address || m.profilesUI.Importing || len(m.notification.Items) != 1 {
+		t.Fatal("rejected source changed the current state, discarded the draft or left the button busy")
+	}
+	n := m.notification.Items[0]
+	if n.Critical || n.Context != "导入失败" || n.Message != "链接返回了网页，请检查订阅地址" || strings.Contains(ansi.Strip(m.screen), "超时") {
+		t.Fatalf("unexpected source failure: %q %q", n.Context, n.Message)
+	}
+}
+
+func TestImportAndRefreshFailuresAppearOnceOnSeparateLines(t *testing.T) {
+	const reason, refresh = "保存订阅失败", "状态刷新超时，页面信息可能已过期。"
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, add: func(context.Context, string, string) error {
+		return errors.New(reason)
+	}}
+	m := profileInteractionsModel(b, 160, 32)
+	m.locale = i18n.New(i18n.Chinese)
+	m.profilesUI.URL.SetValue("https://example.invalid/")
+	b.snapshotErr = context.DeadlineExceeded
+	cmd := m.beginProfileURLImport()
+	m = finishProfileJob(t, m, cmd)
+	if len(m.notification.Items) != 1 || !m.notification.Items[0].Critical || !m.snapshotStale {
+		t.Fatal("missing warning about the failed refresh")
+	}
+	if len(m.notification.Overlays) != 1 {
+		t.Fatal("expected one notification for the operation")
+	}
+	screen := strings.Join(strings.Fields(ansi.Strip(m.notification.Overlays[0].Content)), "")
+	if m.notification.Items[0].Context != "导入失败" || m.notification.Items[0].Message != reason+"\n"+refresh ||
+		strings.Count(screen, reason) != 1 || strings.Count(screen, refresh) != 1 || strings.Contains(screen, "deadline") {
+		t.Fatalf("unexpected import notification:\n%s", screen)
+	}
+}
 
 func TestImportRequiresNonblankSource(t *testing.T) {
 	importButton := func(m Model) string {
@@ -59,6 +107,10 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 				m.layout()
 				add := findTarget(t, m, "profiles.add")
 				newButton := findTarget(t, m, "profiles.create")
+				const buttonWidth = 2 + 8 // Focus gutter and visible face.
+				if add.W != buttonWidth || newButton.W != buttonWidth {
+					t.Fatalf("expected eight-cell faces: import %+v, new %+v", add, newButton)
+				}
 				paste := findTarget(t, m, "profiles.url.paste")
 				cancelSlot := paste
 				cancelSlot.ID, cancelSlot.Tooltip = profiles.CancelImportID, layout.Tooltip{} // Cancel has a text label.
@@ -67,7 +119,7 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 					line := strings.Split(m.screen, "\n")[hit.Y]
 					return ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
 				}
-				if !strings.Contains(textAt(add), "⠋ "+m.tr("profiles.importing")) ||
+				if !strings.Contains(textAt(add), "⠋ "+m.tr("profiles.importing_short")) ||
 					!strings.Contains(textAt(newButton), m.tr("profiles.create")) {
 					t.Fatalf("busy labels moved: import %q, new %q", textAt(add), textAt(newButton))
 				}
@@ -84,7 +136,7 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 				m, _ = click(m, add)
 				m, _ = click(m, newButton)
 				m, _ = update(m, m.spinner.Tick())
-				if !strings.Contains(textAt(add), "⠙ "+m.tr("profiles.importing")) || m.id != job || m.opCtx.Err() != nil || m.form != "" {
+				if !strings.Contains(textAt(add), "⠙ "+m.tr("profiles.importing_short")) || m.id != job || m.opCtx.Err() != nil || m.form != "" {
 					t.Fatal("repeated clicks or the next spinner frame changed the running import")
 				}
 				if language == i18n.Chinese {

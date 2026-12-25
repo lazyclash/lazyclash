@@ -167,8 +167,6 @@ func (m View) buttonOptions(b button, surface string) widget.ButtonOptions {
 		Focused: m.Focus == b.ID && b.ID != "", Hovered: m.Hover == b.ID && b.ID != "",
 		Disabled: b.ID == "" || m.Busy || m.Quitting, Plain: b.ID != "" && m.Plain}
 	if b.ID == "profiles.add" {
-		// MiniDot occupies one cell, followed by a space before the label.
-		options.Width = max(ansi.StringWidth(m.Locale.T("profiles.add")), 2+ansi.StringWidth(m.Locale.T("profiles.importing")))
 		options.Busy = m.ImportActive
 		options.Disabled = m.Quitting || !options.Busy && (m.Busy || m.Source() == "")
 	}
@@ -176,26 +174,18 @@ func (m View) buttonOptions(b button, surface string) widget.ButtonOptions {
 }
 
 func (m View) toolbarButtons(width int) layout.Block {
+	const faceWidth = 8
 	importLabel := m.Locale.T("profiles.add")
 	if m.ImportActive {
-		importLabel = m.Spinner + " " + m.Locale.T("profiles.importing")
+		importLabel = m.Spinner + " " + m.Locale.T("profiles.importing_short")
 	}
 	buttons := []button{{"profiles.add", importLabel, true}, {"profiles.create", m.Locale.T("profiles.create"), false}}
-	row := make([]widget.ButtonSpec, len(buttons))
-	for i, b := range buttons {
-		options := m.buttonOptions(b, theme.Background)
-		options.Dim = m.Dim
-		row[i] = widget.ButtonSpec{ID: b.ID, Label: b.Label, Options: options}
-	}
-	room := width
-	if width >= 70 {
-		// Do not shrink the URL input just to pad the buttons.
-		room -= InputMaxWidth + 2
-	}
 	body := layout.Block{Lines: []string{""}}
 	x, y := 0, 0
-	for _, b := range widget.FitButtons(room, row...) {
-		options := b.Options
+	for _, b := range buttons {
+		options := m.buttonOptions(b, theme.Background)
+		options.Width = faceWidth - 2 // Button adds one cell of padding on each side.
+		options.Dim = m.Dim
 		value := widget.Button(b.Label, options)
 		w := min(width, ansi.StringWidth(value))
 		if x > 0 && x+w > width {
@@ -231,14 +221,15 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 	info := profileview.Info(&m.Snapshot, name)
 	suffix := strconv.Itoa(index)
 	id, dragID, gripID := "profile."+suffix, DragPrefix+suffix, GripPrefix+suffix
-	background := m.validation(name).Background
+	validation := m.validation(name)
+	background := validation.Background
 	controls := m.profileCardControls(index, width, len(reason) > 0, background)
 	selected := name == m.Snapshot.Applied
 	d := m.Drag
 	dragging := d.Active() && d.From == index
 	hovered := m.Hover == id || m.Hover == dragID || m.Hover == gripID
 	surface := theme.GridCardBackground
-	if hovered || m.Focus == id {
+	if hovered || m.Focus == id || background && m.Focus == CancelValidationPrefix+suffix {
 		surface = theme.Raised
 	}
 	for _, control := range controls {
@@ -280,7 +271,8 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 	detailInset := strings.Repeat(" ", nameStart)
 	lines := make([]string, titleRow, titleRow+profileCardContentRows)
 	lines = append(lines, title)
-	details, diagnostic := m.profileCardDetails(info, inner, nameStart, surface, len(reason) != 0, titleRow)
+	area := profileDetailArea(inner, nameStart, titleRow)
+	details, detailHit := m.profileCardDetails(info, area, surface, len(reason) != 0, index, validation)
 	for _, line := range details {
 		lines = append(lines, detailInset+line)
 	}
@@ -291,9 +283,9 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 		lines = append(lines, "")
 	}
 	picture := profileCardSurface(lines, width, surface, selected, titleRow > 0 && !m.Plain && !m.Dim)
-	if diagnostic.ID != "" && m.Focus == diagnostic.ID && diagnostic.X > 1 {
+	if detailHit.ID != "" && m.Focus == detailHit.ID && detailHit.X > 1 && !background {
 		marker := theme.Render(widget.IconFocus, theme.Focus, surface, false)
-		layout.PutRows(picture, diagnostic.X-1, diagnostic.Y, marker, width)
+		layout.PutRows(picture, detailHit.X-1, detailHit.Y, marker, width)
 	}
 	// Only the content and original top padding belong to the card's hit area.
 	parent := layout.Region{ID: id, W: width, H: len(picture), TitleRow: uint8(titleRow + 1)}
@@ -322,16 +314,20 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 			targets = append(targets, gripHit)
 		}
 	}
-	if diagnostic.ID != "" {
-		targets = append(targets, diagnostic)
+	if detailHit.ID != "" {
+		targets = append(targets, detailHit)
 	}
 	targets = m.appendProfileCardTargets(targets, parent, controls, widths)
 	return layout.Block{Lines: picture, Targets: targets}
 }
 
-func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface string, hasFailure bool, titleRow int) ([3]string, layout.Region) {
+// Keep keyboard targets relative to the same three rows used by the painter.
+func profileDetailArea(inner, inset, titleRow int) layout.Region {
+	return layout.Region{X: 1 + inset, Y: titleRow + 1, W: inner - inset, H: 3}
+}
+
+func (m View) profileCardDetails(info app.ProfileInfo, area layout.Region, surface string, hasFailure bool, index int, validation Validation) ([3]string, layout.Region) {
 	status, diagnostic := profileview.CardStatus(info, &m.Snapshot, m.Locale)
-	validation := m.validation(info.ID)
 	checking := validation.Active
 	if checking {
 		status, diagnostic = m.Locale.T("profiles.validation_running"), false
@@ -339,13 +335,32 @@ func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface
 			status = m.Locale.T("model.canceling")
 		}
 	}
-	width := inner - inset
+	width := area.W
 	details := profileview.Details(info, time.Now(), m.Locale, width, profileview.DetailOptions{
 		Surface: surface, Status: status, LabelExpiry: true,
 	})
-	// Reuse the three detail rows so action positions remain stable.
+	cancel := ""
+	var hit layout.Region
+	if validation.Background && !validation.Canceling {
+		id := CancelValidationPrefix + strconv.Itoa(index)
+		options := m.buttonOptions(button{ID: id}, surface)
+		options.Kind, options.Compact = widget.ButtonFlatLabel, true
+		cancel = widget.Button(m.Locale.T("profiles.create_cancel"), options)
+		w := ansi.StringWidth(cancel)
+		if w >= width {
+			cancel = ""
+		} else if !options.Disabled {
+			hit = layout.Region{ID: id, X: area.X + width - w, W: w, H: 1}.WithTooltip("profiles.cancel_validation")
+		}
+	}
+	// The third row is reserved for transfer statistics. Keep Cancel
+	// clear of the file name and the active download route.
 	if p := validation.Download; checking && p.Detail != "" {
 		label := m.Locale.T("profiles.validation_download", p.Detail)
+		progressWidth := width
+		if cancel != "" {
+			progressWidth -= ansi.StringWidth(cancel) + 1
+		}
 		route := m.Locale.T("geo.source.core")
 		if p.Method != "" {
 			route = m.Locale.T("geo.source.default") + " · " + m.Locale.T("wizard.method."+p.Method)
@@ -356,15 +371,21 @@ func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface
 		if p.Total > 0 {
 			ratio := min(1, float64(p.Downloaded)/float64(p.Total))
 			percent := fmt.Sprintf("%.0f%%", ratio*100)
-			if ansi.StringWidth(label)+ansi.StringWidth(route)+2 <= width {
+			row := 1
+			labelWidth, routeWidth := ansi.StringWidth(label), ansi.StringWidth(route)
+			if labelWidth+routeWidth+2 <= width {
 				details[0] = layout.Pair(details[0], details[1], width)
 				details[1] = ""
+			} else if routeWidth <= progressWidth && routeWidth+5 > progressWidth && labelWidth+5 <= width {
+				// The route fits beside Cancel by itself. Reserve space for
+				// " 100%" on the first line so progress never changes rows.
+				row, progressWidth = 0, width
 			}
-			if room := width - ansi.StringWidth(details[1]) - 6; room >= 10 {
+			if room := progressWidth - ansi.StringWidth(details[row]) - 6; room >= 10 {
 				bar := widget.Progress{Style: widget.ProgressThin, Width: room, Surface: surface, FullColor: theme.Accent, EmptyColor: theme.Border}
-				details[1] = layout.Pair(details[1], bar.ViewAs(ratio), width-5)
+				details[row] = layout.Pair(details[row], bar.ViewAs(ratio), progressWidth-5)
 			}
-			details[1] = layout.Pair(details[1], percent, width)
+			details[row] = layout.Pair(details[row], percent, progressWidth)
 		}
 		if p.Sample || p.Downloaded > 0 || validation.Idle >= 10*time.Second {
 			size, rate := termtext.Bytes(p.Downloaded), termtext.Rate(int64(p.BytesPerSecond))
@@ -380,7 +401,17 @@ func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface
 			}
 			details[2] = layout.Pair(theme.Render(received, theme.Muted, surface, false), theme.Render(rate, theme.Foreground, surface, false), width)
 		}
-		return details, layout.Region{}
+		if cancel != "" {
+			row := 1
+			// Without a progress bar, place Cancel beside the download
+			// label when doing so preserves the complete file name.
+			if p.Total <= 0 && ansi.StringWidth(label) <= progressWidth {
+				row = 0
+			}
+			details[row] = layout.Pair(details[row], cancel, width)
+			hit.Y = area.Y + row
+		}
+		return details, hit
 	}
 	if ManagedGeoFailure(info) && !checking && !m.Busy && !m.Quitting {
 		id := GeoMethodPrefix + info.ID
@@ -389,13 +420,20 @@ func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface
 		if w > 0 {
 			style := lipgloss.NewStyle().Underline(true).Bold(m.Focus == id || m.Hover == id)
 			details[2] = layout.Pair(theme.Render(layout.Crop(status, width-w-2), theme.Warning, surface, false), theme.Render(style.Render(link), theme.Accent, surface, false), width)
-			return details, layout.Region{ID: id, X: 1 + inset + width - w, Y: titleRow + 3, W: w, H: 1}
+			return details, layout.Region{ID: id, X: area.X + width - w, Y: area.Y + 2, W: w, H: 1}
 		}
 	}
 	row := 2
-	if titleRow > 0 && status != "" && !hasFailure && ansi.StringWidth(details[1]) == 0 {
+	if area.Y > 1 && status != "" && !hasFailure && ansi.StringWidth(details[1]) == 0 {
 		// A standalone warning shares the quota baseline with neighboring cards.
 		details[1], details[2], row = details[2], "", 1
+	}
+	if cancel != "" {
+		// A quota bar can fill the footer. Keep its numeric usage above
+		// and reserve this line for the check and its action.
+		details[row] = layout.Pair(theme.Render(status, theme.Warning, surface, false), cancel, width)
+		hit.Y = area.Y + row
+		return details, hit
 	}
 	if !diagnostic || m.Busy || m.Quitting {
 		return details, layout.Region{}
@@ -412,7 +450,7 @@ func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface
 		link = link.Bold(true)
 	}
 	details[row] = layout.Slice(details[row], 0, offset) + theme.Render(link.Render(label), theme.Warning, surface, false)
-	return details, layout.Region{ID: id, X: 1 + inset + offset, Y: titleRow + 1 + row, W: w, H: 1}
+	return details, layout.Region{ID: id, X: area.X + offset, Y: area.Y + row, W: w, H: 1}
 }
 
 // The inset reserves the focus marker and, when space allows, a drag grip.
@@ -451,10 +489,7 @@ const CancelValidationPrefix = "profiles.cancel-validation."
 func (m View) profileCardControls(index, width int, failed, background bool) []button {
 	suffix := strconv.Itoa(index)
 	if background {
-		if width < 12 {
-			return nil
-		}
-		return []button{{ID: CancelValidationPrefix + suffix, Label: m.Locale.T("profiles.create_cancel")}}
+		return nil
 	}
 	controls := make([]button, 0, 2)
 	if width >= 16 && !m.NeedsCore {
@@ -501,8 +536,6 @@ func (m View) appendProfileCardTargets(hits []layout.Region, card layout.Region,
 			w := widths[i]
 			hit := layout.Region{ID: control.ID, X: x, Y: y, W: w, H: 1}
 			switch {
-			case strings.HasPrefix(control.ID, CancelValidationPrefix):
-				hit = hit.WithTooltip("profiles.cancel_validation")
 			case strings.HasPrefix(control.ID, "profiles.refresh."):
 				hit = hit.WithTooltip("profiles.update")
 			case strings.HasPrefix(control.ID, "profiles.menu."):

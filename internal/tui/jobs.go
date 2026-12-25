@@ -74,11 +74,7 @@ func (m *Model) newJob(kind string, operations ...notificationOperation) context
 	// An automatic wizard phase gets its own cancellable request but keeps
 	// the foreground notification of the user action that started the chain.
 	if op.ID == 0 || op.ID != m.notification.operation.ID {
-		animation := spinner.Dot
-		if op.profileImport {
-			animation = spinner.MiniDot
-		}
-		m.spinner = spinner.New(spinner.WithSpinner(animation))
+		m.spinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 		m.startNotification(op)
 	}
 	m.failure = ""
@@ -247,6 +243,8 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	}
 	if v.actionSucceeded && v.err == nil && v.hasSnapshot {
 		v.success, m.notification.warning = m.controlCompletion(v)
+		// Control warnings require activation or an unconfirmed state to be checked.
+		m.notification.requiresAction = m.notification.warning
 	}
 	m.proxies.PendingGroup, m.proxies.PendingNode = "", ""
 	if v.hasSnapshot {
@@ -301,7 +299,7 @@ func (m *Model) actionFeedback(v resultMsg) {
 		m.notification.details = m.locale.Error(v.err)
 		m.notification.operation.standaloneFailure = v.standaloneFailure
 		m.notification.critical = diag.RequiresAttention(v.err)
-		m.failure = m.actionFailure(v)
+		m.failure, m.notification.reasonOnPage = m.actionFailure(v)
 		m.message = m.tr("model.failed")
 		if v.success != "" && !v.transient {
 			// The mutation may have committed even when the subsequent observation failed.

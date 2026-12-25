@@ -34,7 +34,12 @@ func (item Item) DetailsInline(page string) bool {
 	return item.InlineFallback != "" && item.Page == page
 }
 
-const SuccessDuration = 3 * time.Second
+const (
+	SuccessDuration = 3 * time.Second
+	InfoDuration    = 4 * time.Second
+	WarningDuration = 6 * time.Second
+	ErrorDuration   = 8 * time.Second
+)
 
 type Expired struct{ ID, Generation uint64 }
 
@@ -129,18 +134,19 @@ func (n *Queue) Remove(id uint64) (Item, bool) {
 // the notification panel, menus and the navigation drawer pause the timer
 // and retain the remaining display time. Dialogs never pause it: the
 // notification layer is drawn above them.
-func (n *Queue) SyncTimers(now time.Time, held *Overlay, obscured bool) tea.Cmd {
+func (n *Queue) SyncTimers(now time.Time, focus string, pointerID uint64, obscured bool) tea.Cmd {
 	if len(n.Items) == 0 {
 		return nil
 	}
 	visible := map[uint64]bool{}
 	for _, overlay := range n.Overlays {
+		// Layout anchors one card, but focus and hover can pause different cards.
+		if _, focused := layout.Find(overlay.Targets, focus); focused || overlay.ItemID == pointerID {
+			continue
+		}
 		for _, id := range overlay.IDs {
 			visible[id] = true
 		}
-	}
-	if held != nil {
-		delete(visible, held.ItemID)
 	}
 	var commands []tea.Cmd
 	for i := range n.Items {
@@ -148,7 +154,7 @@ func (n *Queue) SyncTimers(now time.Time, held *Overlay, obscured bool) tea.Cmd 
 		if item.Remaining <= 0 {
 			continue
 		}
-		running := visible[item.ID] || item.Silent && !obscured
+		running := !obscured && (visible[item.ID] || item.Silent)
 		if !running && !item.Started.IsZero() {
 			item.Remaining = max(time.Nanosecond, item.Remaining-now.Sub(item.Started))
 			item.Started = time.Time{}

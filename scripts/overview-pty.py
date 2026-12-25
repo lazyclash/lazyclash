@@ -628,16 +628,21 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
 
 
 def assert_fixture_ip(terminal, words):
+    assert_ip_card(terminal, words, "IPv4", (("203.0.113.17", "Japan · Tokyo"), ("", "")),
+                   "25% " + words["dashboard.ip.risk.neutral"],
+                   words["dashboard.ip.residential"] + " · " + words["dashboard.ip.native"])
+
+
+def assert_ip_card(terminal, words, family, address_rows, risk, ip_type):
     screen = terminal.screen.text()
-    x, title_y = text_point(terminal, words["dashboard.overview.ipInfo"])
-    for offset, left, right in (
-        (2, "IPv4", words["dashboard.ip.location"]),
-        (3, "203.0.113.17", "Japan · Tokyo"),
-        (5, words["dashboard.ip.riskScore"], words["dashboard.ip.type"]),
-        (6, "25% " + words["dashboard.ip.risk.neutral"], words["dashboard.ip.residential"] + " · " + words["dashboard.ip.native"]),
-    ):
-        row = "".join(terminal.screen.cells[title_y + offset][x:]).split("│")[0]
-        assert " ".join(row.split()) == left + " " + right, row
+    x, title_y = terminal.screen.require_text(words["dashboard.overview.ipInfo"])
+    rows = ((family, words["dashboard.ip.location"]), *address_rows,
+            (words["dashboard.ip.riskScore"], words["dashboard.ip.type"]), (risk, ip_type))
+    for offset, (left, right) in enumerate(rows, 2):
+        # The IP card is rightmost. Ignore its optional outline and the page scrollbar.
+        row = "".join(terminal.screen.cells[title_y + offset][x:]).rstrip(" │┃↑↓↕")
+        expected = (left + " " + right).strip()
+        assert " ".join(row.split()) == expected, f"IP row {offset}: expected {expected!r}, got {row!r}"
     age = re.escape(words["profiles.updated_minutes"]).replace("%d", r"\d+")
     stamp = rf"(?:{re.escape(words['profiles.just_updated'])}|{age})  ↻"
     assert any(re.search(stamp, row)
@@ -696,6 +701,8 @@ def inspect_route_picker(preview, terminal, output, words, args):
 
 def exercise_ip_route(preview, terminal, output, words, profile, report, args):
     terminal.wait("203.0.113.17")
+    terminal.settle()
+    assert_fixture_ip(terminal, words)
     terminal.key(b"2")
     terminal.wait(words["providers.title.proxies"])
     terminal.click_text(words["dashboard.mode.direct"])
@@ -709,42 +716,61 @@ def exercise_ip_route(preview, terminal, output, words, profile, report, args):
     terminal.wait(words["dashboard.ip.loading"])
     terminal.click_text(words["dashboard.mode.direct"])
     terminal.wait(words["dashboard.overview.modeDirect"])
-    ipv6 = "2001:db8:1020:3040:5060:7080:90ab:cdef"
     parts = ("2001:db8:1020:3040:", "5060:7080:90ab:cdef")
+    paired = ((parts[0], "United States"), (parts[1], "San Francisco"))
+    risk = "72% " + words["dashboard.ip.risk.veryHigh"]
+    ip_type = words["dashboard.ip.nonResidential"] + " · " + words["dashboard.ip.broadcast"]
+
+    def visible_type(width):
+        if cell_width(ip_type) <= width:
+            return ip_type
+        prefix = ip_type
+        while cell_width(prefix) >= width:
+            prefix = prefix[:-1]
+        return prefix + "…"
+
     terminal.wait(parts[1])
     terminal.settle()
-    assert all(part in terminal.screen.text() for part in parts), terminal.screen.text()
+    assert_ip_card(terminal, words, "IPv6", paired, risk, ip_type)
     assert "203.0.113.99" not in terminal.screen.text(), terminal.screen.text()
     preview.capture(terminal, output, "ip-latest-route", args)
     terminal.resize(120, 32)
     terminal.settle()
-    screen = terminal.screen.text()
-    for value in ("IPv6", *parts, "United States", "San Francisco", "Example Com", "…", "AS64496"):
-        assert value in screen, screen
+    compact_type = visible_type(20)
+    assert_ip_card(terminal, words, "IPv6", paired, risk, compact_type)
     preview.capture(terminal, output, "ip-route-120x32", args)
-    for visible, omitted in (("San Francisco", "California"), ("Example Com", "Communications Network")):
-        mouse_event(terminal, 35, text_point(terminal, visible), "M")
-        terminal.wait(omitted)
+    details = [("location", "San Francisco", "United States · California · San Francisco")]
+    if compact_type != ip_type:
+        details.append(("type", compact_type, ip_type))
+    for field, visible, full in details:
+        mouse_event(terminal, 35, terminal.screen.require_text(visible), "M")
+        terminal.wait(full)
         assert all(part in terminal.screen.text() for part in parts), "IP detail tooltip covered the address"
+        preview.capture(terminal, output, f"ip-route-{field}-hover", args)
         mouse_event(terminal, 35, (0, 0), "M")
-        terminal.settle()
-        assert omitted not in terminal.screen.text(), terminal.screen.text()
+        terminal.wait_absent(full)
     return_navigation(terminal, words)
-    terminal.resize(40, 16)
-    terminal.settle()
-    terminal.key(b"\t")
-    terminal.settle()
-    for _ in range(5):
-        terminal.key(b"\x1b[B")
+
+    # Stacked cards show the region as well. The full IPv6 address needs
+    # three lines at 40 columns and two at 80 columns.
+    for width, height, address, kind in (
+        (40, 16, ("2001:db8:1020:", "3040:5060:7080:", "90ab:cdef"), visible_type(15)),
+        (80, 24, (*parts, ""), ip_type),
+    ):
+        terminal.resize(width, height)
         terminal.settle()
-    outline = assert_card_outline(terminal, profile)
-    x, y = outline["x"], outline["y"]
-    lines = ["".join(row[x+1:x+outline["width"]-1]).strip()
-             for row in terminal.screen.cells[y+1:y+outline["height"]-1]]
-    assert words["dashboard.overview.ipInfo"] in lines[0] and "↻" in lines[0], lines
-    assert lines[2].startswith("IPv6") and "".join(line.split()[0] for line in lines[3:6]) == ipv6, lines
-    assert "California" in lines[4] and "AS64496" in lines[7], lines
-    preview.capture(terminal, output, "ip-route-40x16", args)
+        if width == 40:
+            terminal.key(b"\t")
+            terminal.settle()
+            for _ in range(5):
+                terminal.key(b"\x1b[B")
+                terminal.settle()
+        outline = assert_card_outline(terminal, profile)
+        x, y = terminal.screen.require_text(words["dashboard.overview.ipInfo"])
+        assert outline["y"] < y < outline["y"] + outline["height"] and outline["x"] < x, outline
+        rows = zip(address, ("United States", "California", "San Francisco"))
+        assert_ip_card(terminal, words, "IPv6", rows, risk, kind)
+        preview.capture(terminal, output, f"ip-route-{width}x{height}", args)
     terminal.exit()
     calls = json.loads(report.read_text())
     assert calls["ip_lookups"] == 3 and calls["modes"] == 3 and calls["selections"] == 0, calls
@@ -1699,8 +1725,13 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             terminal.click_text(words["dashboard.core.retry"])
             terminal.wait(words["dashboard.status.starting"])
             terminal.wait("fixture.service")
+            shown = time.monotonic()
             preview.capture(terminal, output, "retry", args)
-            terminal.key(b"\r")  # Retry is still focused. The error text can also contain its label.
+            terminal.wait_absent("fixture.service")
+            assert time.monotonic() - shown >= 7.7, "start-limit error disappeared too soon"
+            assert words["dashboard.core.startLimit"] in terminal.screen.text(), "lost the diagnosis with the notice"
+            preview.capture(terminal, output, "retry-after-notice", args)
+            terminal.key(b"\r")  # Retry is still focused.
             terminal.wait(words["model.service_start"])
             done = words["model.service_start_done"]
             terminal.wait(done)

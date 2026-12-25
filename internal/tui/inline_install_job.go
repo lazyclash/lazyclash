@@ -77,6 +77,7 @@ func (m *Model) finishInstallStart(v resultMsg) {
 	}
 	if v.err != nil {
 		w.StartError = m.localizeError(v.err)
+		m.notification.reasonOnPage = true
 		return
 	}
 	s := m.snapshot
@@ -89,6 +90,7 @@ func (m *Model) finishInstallStart(v resultMsg) {
 		w.StartError = m.locale.Diagnostic(s.ServiceError, s.ServiceDiagnostic)
 	}
 	m.message, m.notification.warning = w.StartError, true
+	m.notification.requiresAction = true
 }
 
 func (m *Model) returnToInstallForm() {
@@ -171,12 +173,15 @@ func (m *Model) acceptWizardResult(v wizardMsg) tea.Cmd {
 		m.adoptSnapshot(v.snapshot)
 	}
 	cmd := m.handleInlineWizardResult(v)
+	critical := diag.RequiresAttention(v.err)
+	m.notification.reasonOnPage = m.notification.operation.Inline && m.inlineInstallVisible() &&
+		m.wizard.Problem != "" && !critical
 	if v.kind == "install" || v.kind == "upgrade" {
 		m.notification.operation.Context = m.tr("notification.install")
 		if v.kind == "upgrade" {
 			m.notification.operation.Context = m.tr("core_update.title")
 		}
-		m.notification.critical = diag.RequiresAttention(v.err)
+		m.notification.critical = critical
 		if !v.hasSnapshot && m.snapshotReady {
 			m.markOperationStateUnknown()
 		}

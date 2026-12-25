@@ -38,7 +38,7 @@ func Wrap(body string, firstWidth, width int) []string {
 	limit := firstWidth
 	for paragraph := range strings.SplitSeq(body, "\n") {
 		for {
-			cut, cells, lastBreak := len(paragraph), 0, 0
+			cut, cells, lastBreak, clause := len(paragraph), 0, 0, 0
 			graphemes := uniseg.NewGraphemes(paragraph)
 			for graphemes.Next() {
 				start, end := graphemes.Positions()
@@ -49,6 +49,11 @@ func Wrap(body string, firstWidth, width int) []string {
 					if lastBreak > 0 && cluster != " " {
 						cut = lastBreak
 					}
+					// Keep a short Chinese instruction together when it fits
+					// on the next line without adding an extra row.
+					if clause > 0 && ansi.StringWidth(paragraph[clause:]) <= width {
+						cut = clause
+					}
 					if cut == 0 && limit == width {
 						cut = end // Always advance, even at a single-cell width.
 					}
@@ -56,6 +61,9 @@ func Wrap(body string, firstWidth, width int) []string {
 				}
 				if graphemes.LineBreak() != uniseg.LineDontBreak {
 					lastBreak = end
+					if cluster == "，" || cluster == "。" {
+						clause = end
+					}
 				}
 			}
 			lines = append(lines, strings.TrimRight(paragraph[:cut], " "))

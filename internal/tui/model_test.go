@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -18,6 +19,22 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 )
+
+func TestForegroundJobsUseMiniDot(t *testing.T) {
+	m := New(t.Context(), &fakeBackend{}, nil)
+	for _, job := range []string{"initial", "refresh", "action"} {
+		if job != "initial" {
+			m.newJob(job)
+		}
+		for _, want := range spinner.MiniDot.Frames {
+			if got := m.spinner.View(); got != want {
+				t.Fatalf("%s spinner rendered %q, want %q", job, got, want)
+			}
+			m.spinner, _ = m.spinner.Update(m.spinner.Tick())
+		}
+	}
+	m.cancel()
+}
 
 func TestInitialOverviewAndExplicitInstallFlow(t *testing.T) {
 	b := &fakeBackend{}

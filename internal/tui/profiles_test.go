@@ -177,10 +177,12 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 		importOperation := m.notification.operation.ID
 		m.syncNotification()
 		buttons := m.profileView().Toolbar(80)
+		status := m.tr("profiles.importing_short")
 		if form {
 			buttons = m.profileFormFooter(48)
+			status = m.tr("profiles.importing")
 		}
-		if len(m.notification.Items) != 0 || !strings.Contains(ansi.Strip(strings.Join(buttons.Lines, "\n")), m.tr("profiles.importing")) {
+		if len(m.notification.Items) != 0 || !strings.Contains(ansi.Strip(strings.Join(buttons.Lines, "\n")), status) {
 			t.Fatalf("form=%t: download status missing from its button or leaked into notifications", form)
 		}
 		result := profileJobResult(t, cmd)

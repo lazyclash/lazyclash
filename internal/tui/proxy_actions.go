@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -60,6 +59,7 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 	cmd := frame.Activate(id)
 	return tea.Batch(m.applyProxyFrame(frame), cmd)
 }
+
 func (m *Model) reportProxyDelayError(err error) {
 	n := &m.notification
 	key := "proxy.test.error"
@@ -67,7 +67,7 @@ func (m *Model) reportProxyDelayError(err error) {
 	n.nextOperation++
 	n.Publish(notice.Item{
 		Operation: n.nextOperation, Key: key, Page: "proxies", Kind: "error",
-		Message: m.localizeError(err), Remaining: 4 * time.Second,
+		Message: m.localizeError(err),
 	}, index)
 }
 
@@ -92,6 +92,6 @@ func (m *Model) notifyProxyTestIssues(group proxies.LatencyReport) {
 	n.Publish(notice.Item{
 		Operation: n.nextOperation, Key: key, Page: "proxies", Kind: "info", GroupTestIssues: true,
 		Message:   m.tr("proxies.test.no_latency", layout.Clean(group.Group)) + "\n" + strings.Join(issues, " · "),
-		Remaining: 4 * time.Second,
+		Remaining: notice.InfoDuration,
 	}, index)
 }

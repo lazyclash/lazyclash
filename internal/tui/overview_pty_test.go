@@ -222,7 +222,7 @@ func (b *overviewPTYBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo,
 	if b.scenario == "ip-route" && call == 3 {
 		return netprobe.IPInfo{
 			IP: "2001:db8:1020:3040:5060:7080:90ab:cdef", Country: "United States", Region: "California", City: "San Francisco",
-			ISP: "Example Communications Network", ASN: "AS64496",
+			RiskScore: 72, RiskScoreKnown: true, ResidentialKnown: true, Broadcast: true, BroadcastKnown: true,
 		}, ctx.Err()
 	}
 	if b.scenario == "running" && call == 2 {

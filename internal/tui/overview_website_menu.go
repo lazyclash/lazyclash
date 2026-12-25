@@ -156,6 +156,9 @@ func (m *Model) acceptWebsiteChange(msg websiteChangeMsg) tea.Cmd {
 	if msg.err != nil {
 		m.prepareNotification(job, m.tr("dashboard.website.title"))
 		m.message, m.notification.warning = m.localizeError(msg.err), true
+		// A changed site returns the current list. A failed write has no
+		// other diagnostic and needs a retry.
+		m.notification.requiresAction = msg.sites == nil
 	}
 	if m.quitting && !m.keyHints.pending {
 		return tea.Quit

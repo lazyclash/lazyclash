@@ -194,8 +194,10 @@ func (m *Model) finishProfileCheck(v profileCheckDone) {
 	// unrelated foreground job's notification, cancellation or input state.
 	feedback := Model{locale: m.locale, page: m.page, notification: notificationState{operation: op}}
 	feedback.actionFeedback(v.resultMsg)
+	reason, onCard := m.profileCheckReason(v.resultMsg, check.id)
+	feedback.notification.reasonOnPage = onCard
 	item := feedback.notificationItem(feedback.notificationSource(), -1)
-	if reason := m.profileCheckReason(v); item.Kind == "error" && reason != "" {
+	if item.Kind == "error" && reason != "" {
 		// A first import can wrap validation in firstImportNotApplied.
 		// Preserve its severity, but let a card retry replace the failure.
 		item.Key = notificationKey("profile.validate", check.id)
@@ -205,7 +207,9 @@ func (m *Model) finishProfileCheck(v profileCheckDone) {
 			item.Message = m.tr("profiles.retry_validation_failed", profileview.Name(&v.snapshot, check.id, m.locale))
 		}
 		item.StandaloneFailure, item.Details = true, reason
-		item.InlineFallback = m.tr("profiles.validation_failed")
+		if onCard {
+			item.InlineFallback = m.tr("profiles.validation_failed")
+		}
 	}
 	m.notification.Publish(item, m.notification.Index(op.ID, item.Key))
 }

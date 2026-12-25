@@ -29,6 +29,7 @@ type notificationOperation struct {
 	Dialog             bool
 	Inline             bool
 	profileImport      bool // Progress belongs to the import button and saved card.
+	profileID          string
 	standaloneFailure  bool
 }
 
@@ -38,7 +39,6 @@ type notificationSource struct {
 	busy             bool
 	transient        bool
 	informational    bool
-	inlineVisible    bool
 }
 
 type notificationState struct {
@@ -50,6 +50,8 @@ type notificationState struct {
 	details                   string
 	critical                  bool
 	warning                   bool
+	requiresAction            bool
+	reasonOnPage              bool
 	retainDialog              bool
 	pointerID                 uint64
 	layoutWidth, layoutHeight int
@@ -58,7 +60,7 @@ type notificationState struct {
 }
 
 func (m *Model) notificationSource() notificationSource {
-	return notificationSource{m.id, m.notification.operation.ID, m.progressLabel(m.message), m.failure, m.busy, m.messageTransient, m.messageInformational, m.page == "overview" && m.inlineInstallVisible()}
+	return notificationSource{m.id, m.notification.operation.ID, m.progressLabel(m.message), m.failure, m.busy, m.messageTransient, m.messageInformational}
 }
 
 func (m *Model) feedbackDialogOpen() bool {
@@ -79,6 +81,7 @@ func (m *Model) startNotification(op notificationOperation) {
 		n.operation.Inline = true
 	}
 	n.details, n.critical, n.warning = "", false, false
+	n.requiresAction, n.reasonOnPage = false, false
 	n.retainDialog = false
 	for _, item := range n.Items {
 		if item.Key == key && item.Critical {
@@ -97,20 +100,20 @@ func (m *Model) syncNotification() {
 	if source == n.source {
 		return
 	}
-	n.source = source
 	op := n.operation
 	index := n.Index(op.ID, op.Key)
+	// Leave unpublished feedback pending while the setup card owns it.
+	// Once published, changing pages only pauses or resumes the same timer.
+	if op.Inline && index < 0 && !n.critical && m.page == "overview" && m.inlineInstallVisible() {
+		return
+	}
+	n.source = source
 	if op.profileImport {
 		// The button and card own progress. Only publish the final result,
 		// including when another dialog is covering the subscriptions page.
 		if source.busy || op.ID == n.dismissedOperation || index >= 0 && n.Items[index].Operation == op.ID {
 			return
 		}
-	}
-	// An already published operation must reach its result even after its owner
-	// moves back into view. New ordinary feedback belongs to that owner.
-	if op.Inline && source.inlineVisible && !n.critical && index < 0 {
-		return
 	}
 	retain := op.profileImport || n.retainDialog || (n.critical && source.failure != "")
 	if ((m.feedbackDialogOpen() || n.operation.Dialog) && !retain) || (source.failure == "" && (source.message == "" || (source.transient && index < 0))) || (source.busy && m.job == "refresh" && index < 0) {
@@ -120,6 +123,7 @@ func (m *Model) syncNotification() {
 		return
 	}
 	n.Publish(m.notificationItem(source, index), index)
+	n.reasonOnPage = false // Only this result has a confirmed copy of its diagnosis.
 }
 
 func (m *Model) notificationItem(source notificationSource, index int) notice.Item {
@@ -151,21 +155,28 @@ func (m *Model) notificationItem(source notificationSource, index int) notice.It
 			item.ShowAfter = n.Items[index].ShowAfter
 		}
 	}
-	if kind == "error" {
-		item.StandaloneFailure = op.standaloneFailure
-		item.Details = n.details
-	}
 	switch kind {
 	case "done":
 		item.Remaining = notice.SuccessDuration
 	case "info":
-		item.Remaining = 4 * time.Second
+		item.Remaining = notice.InfoDuration
+	case "warning":
+		if !item.Critical && !n.requiresAction {
+			item.Remaining = notice.WarningDuration
+		}
+	case "error":
+		item.StandaloneFailure = op.standaloneFailure
+		item.Details = n.details
+		// There is no notification history. The page must keep the reason.
+		if !item.Critical && n.reasonOnPage {
+			item.Remaining = notice.ErrorDuration
+		}
 	}
 	return item
 }
 
 func (m *Model) syncNotificationTimers(now time.Time) tea.Cmd {
-	return m.notification.SyncTimers(now, m.heldNotification(), m.notificationsObscured())
+	return m.notification.SyncTimers(now, m.focus, m.notification.pointerID, m.notificationsObscured())
 }
 
 func (m *Model) expireNotification(msg notice.Expired) {
@@ -327,7 +338,7 @@ func (m *Model) heldNotification() *notice.Overlay {
 	}
 	for i := range n.Overlays {
 		card := &n.Overlays[i]
-		if slices.ContainsFunc(card.Targets, func(target layout.Region) bool { return target.ID == m.focus }) {
+		if _, focused := layout.Find(card.Targets, m.focus); focused {
 			return card
 		}
 	}

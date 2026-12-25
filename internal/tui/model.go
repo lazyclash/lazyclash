@@ -146,8 +146,7 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	input := textinput.New()
 	input.CharLimit = 8192
 	widget.StyleInput(&input, theme.InputBackground, false)
-	spin := spinner.New()
-	spin.Spinner = spinner.Dot
+	spin := spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	opCtx, cancel := context.WithCancel(ctx)
 	m := Model{ctx: ctx, backend: backend, websites: websites, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: core.New(), downloads: downloads.New(), proxies: proxies.New()}
 	m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))

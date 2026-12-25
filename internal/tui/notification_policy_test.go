@@ -7,7 +7,11 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 )
@@ -48,11 +52,12 @@ func TestStartLimitExplainsOnlyRejectedServiceCommands(t *testing.T) {
 		t.Fatal("failed core did not offer retry")
 	}
 	for _, tc := range []struct {
-		err  error
-		want string
+		err       error
+		want      string
+		remaining time.Duration
 	}{
-		{diag.New("diagnostic.service.control", "%s service %s: %w", "start", "fixture.service", errors.New("exit status 1")), m.tr("dashboard.core.startLimit")},
-		{errors.New("port conflict"), "port conflict"},
+		{diag.New("diagnostic.service.control", "%s service %s: %w", "start", "fixture.service", errors.New("exit status 1")), m.tr("dashboard.core.startLimit"), 8 * time.Second},
+		{errors.New("port conflict"), "port conflict", 0},
 	} {
 		b.control = func(context.Context, string) error { return tc.err }
 		cmd := m.activate("core.toggle")
@@ -61,7 +66,7 @@ func TestStartLimitExplainsOnlyRejectedServiceCommands(t *testing.T) {
 			t.Fatal("retry must update one visible error")
 		}
 		item := m.notification.Items[0]
-		if item.Kind != "error" || item.Message != tc.want || item.Details != m.locale.Error(tc.err) {
+		if item.Kind != "error" || item.Message != tc.want || item.Details != m.locale.Error(tc.err) || item.Remaining != tc.remaining {
 			t.Fatalf("unexpected retry error: %+v", item)
 		}
 	}
@@ -191,7 +196,7 @@ func TestControlNotificationReportsUnconfirmedModeAndShellActivation(t *testing.
 	snapshot.Mode.Desired, snapshot.Mode.Actual = "direct", "rule"
 	m, _ = update(m, resultMsg{id: m.id, success: "Mode saved", snapshot: snapshot, actionSucceeded: true, hasSnapshot: true})
 	item := m.notification.Items[0]
-	if item.Kind != "warning" || item.Silent || item.Message != m.tr("notification.modeUnconfirmed") {
+	if item.Kind != "warning" || item.Silent || item.Message != m.tr("notification.modeUnconfirmed") || item.Remaining != 0 {
 		t.Fatalf("unconfirmed mode: %+v", item)
 	}
 	m.begin("Updating shell", "Saved", func(context.Context) error { return nil }, notificationOperation{Key: "terminal-proxy"})
@@ -202,6 +207,126 @@ func TestControlNotificationReportsUnconfirmedModeAndShellActivation(t *testing.
 	item = m.notification.Items[len(m.notification.Items)-1]
 	if item.Kind != "warning" || item.Silent || item.Message != m.tr("terminal.savedActivation") || !item.Started.IsZero() {
 		t.Fatalf("pending shell activation: %+v", item)
+	}
+}
+
+func TestNotificationExpiryKeepsTheSavedProfileDiagnosis(t *testing.T) {
+	m, b := profileClickModel(t, true, false, false, false)
+	info := &b.snapshot.ProfileDetails[1]
+	info.Validated = false
+	info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 503}
+	b.err = diag.New("diagnostic.profile.validate", "profile %s failed core validation", info.ID)
+	m = finishProfileJob(t, m, m.applyProfile(info.ID))
+	item := m.notification.Items[0]
+	if item.Kind != "error" || item.Remaining != 8*time.Second || item.Started.IsZero() {
+		t.Fatalf("expected a timed selection failure: %+v", item)
+	}
+	m, _ = update(m, notice.Expired{ID: item.ID, Generation: item.Generation})
+	if len(m.notification.Items) != 0 || !strings.Contains(ansi.Strip(m.screen), "HTTP 503") || !m.targetVisible("profiles.validate.0") {
+		t.Fatal("expiry lost the saved failure or its retry action")
+	}
+
+	// A previous diagnostic on the same card cannot explain a new failure.
+	b.err = errors.New("could not open the subscription")
+	m = finishProfileJob(t, m, m.applyProfile(info.ID))
+	item = m.notification.Items[0]
+	if item.Critical || item.Remaining != 0 || !item.Started.IsZero() || !strings.Contains(item.Message, b.err.Error()) {
+		t.Fatalf("the only copy of a failure must remain available: %+v", item)
+	}
+}
+
+func TestNotificationInitialReadErrorExpiresOnlyWithAnIndependentDiagnosis(t *testing.T) {
+	for _, joined := range []bool{false, true} {
+		b := &fakeBackend{snapshotErr: errors.New("library unavailable")}
+		if joined {
+			b.prefsErr = errors.New("preference read failed")
+		}
+		m := newTestModel(t.Context(), b, "en")
+		m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)(), tea.WindowSizeMsg{Width: 120, Height: 32})
+		item := m.notification.Items[0]
+		if joined {
+			if item.Remaining != 0 || !item.Started.IsZero() {
+				t.Fatal("the empty state cannot show the additional preference error")
+			}
+			continue
+		}
+		if item.Remaining != 8*time.Second || item.Started.IsZero() {
+			t.Fatalf("initial diagnosis did not start its timer: %+v", item)
+		}
+		m, _ = update(m, notice.Expired{ID: item.ID, Generation: item.Generation}, key("2"))
+		if len(m.notification.Items) != 0 || !strings.Contains(ansi.Strip(m.screen), b.snapshotErr.Error()) {
+			t.Fatal("the original read error must remain on the page after expiry")
+		}
+	}
+}
+
+func TestNotificationDelayControllerErrorHasNoOtherDiagnosis(t *testing.T) {
+	m := noticeModel()
+	m.reportProxyDelayError(errors.New("controller unavailable"))
+	m, _ = update(m, tea.KeyReleaseMsg{})
+	item := m.notification.Items[0]
+	if item.Kind != "error" || item.Remaining != 0 || !item.Started.IsZero() {
+		t.Fatalf("a controller error is not a timed latency summary: %+v", item)
+	}
+}
+
+func TestBackgroundInstallNotificationLeavesTheProblemOnOverview(t *testing.T) {
+	m := noticeModel()
+	m, _ = activateWizard(m, "install")
+	m, _ = update(m, key("7"))
+	m, _ = update(m, wizardMsg{id: m.id, kind: m.job, err: errors.New("release lookup failed")})
+	item := m.notification.Items[0]
+	if item.Kind != "error" || item.Remaining != 8*time.Second || item.Started.IsZero() {
+		t.Fatalf("expected a timed background installation error: %+v", item)
+	}
+	problem := m.wizard.Problem
+	// The overview hides the toast while its own card describes the error.
+	m.notification.Items[0].Started = time.Now().Add(-2 * time.Second)
+	m, _ = update(m, key("1"))
+	hidden := noticeByID(t, m, item.ID)
+	if !hidden.Started.IsZero() || hidden.Remaining <= 0 || hidden.Remaining > 6*time.Second {
+		t.Fatalf("returning to the setup card reset the timer: %+v", hidden)
+	}
+	m, _ = update(m, key("7"))
+	item = noticeByID(t, m, item.ID)
+	if item.Started.IsZero() || item.Remaining != hidden.Remaining {
+		t.Fatalf("leaving overview should resume the remaining time: %+v", item)
+	}
+	m, _ = update(m, notice.Expired{ID: item.ID, Generation: item.Generation}, key("1"))
+	if len(m.notification.Items) != 0 || problem == "" || !strings.Contains(ansi.Strip(m.screen), problem) {
+		t.Fatal("returning to overview after expiry should still explain the installation failure")
+	}
+}
+
+func TestNotificationFocusAndHoverPauseDifferentCards(t *testing.T) {
+	m := noticeModel()
+	m.prepareNotification("website-editor", "Site")
+	m.message, m.messageTransient, m.notification.warning = "Site changed", false, true
+	m.syncNotification()
+	m.prepareNotification("service.start", "Start")
+	m.failure, m.notification.reasonOnPage = "Restart limit reached", true
+	m.syncNotification()
+	m.layout()
+	m.syncNotificationTimers(time.Now())
+	if len(m.notification.Items) != 2 {
+		t.Fatalf("expected two cards, got %+v", m.notification.Items)
+	}
+	warning, failure := m.notification.Items[0], m.notification.Items[1]
+	if warning.Started.IsZero() || failure.Started.IsZero() {
+		t.Fatal("both notifications should be timing before interaction")
+	}
+	m.focus = noticeCloseID(failure.ID)
+	closeWarning := noticeTarget(t, m, noticeCloseID(warning.ID))
+	m, _ = update(m, tea.MouseMotionMsg{X: closeWarning.X, Y: closeWarning.Y})
+	for _, item := range []notice.Item{warning, failure} {
+		if !noticeByID(t, m, item.ID).Started.IsZero() {
+			t.Fatalf("timer kept running on the %s being read", item.Kind)
+		}
+		m, _ = update(m, notice.Expired{ID: item.ID, Generation: item.Generation})
+	}
+	m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
+	if noticeByID(t, m, warning.ID).Started.IsZero() || !noticeByID(t, m, failure.ID).Started.IsZero() {
+		t.Fatal("moving the pointer away should resume only the warning")
 	}
 }
 

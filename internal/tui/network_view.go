@@ -43,11 +43,11 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 	switch p.Step {
 	case "loading":
 		subtitle = m.tr("ports.loading")
-		d.Line(m.spinner.View() + m.tr("ports.loading_current"))
+		d.Line(m.spinner.View() + " " + m.tr("ports.loading_current"))
 	case "preparing":
 		subtitle = m.tr("ports.checking")
 		d.Label(m.tr("ports.checking_title"))
-		d.Line(m.spinner.View() + m.progressLabel(m.tr("ports.checking_detail")))
+		d.Line(m.spinner.View() + " " + m.progressLabel(m.tr("ports.checking_detail")))
 	case "edit":
 		if p.Core != nil {
 			m.networkEditor().CoreFields(&d)
@@ -96,7 +96,7 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 		if p.Cancelling {
 			d.Line(theme.Render(m.tr("ports.restoring"), theme.Warning, modalBackground, false))
 		} else {
-			d.Line(m.spinner.View() + m.progressLabel(m.tr("ports.updating")))
+			d.Line(m.spinner.View() + " " + m.progressLabel(m.tr("ports.updating")))
 		}
 		d.Line(m.tr("ports.cancel_boundary"))
 	case "stale":

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -255,7 +256,7 @@ func (m View) targets(width int, only string) []layout.Region {
 		widths []int
 		inset  int
 	}
-	var normal, retry, cancel actionSize
+	var normal, retry, checking actionSize
 	inner := max(1, l.CardWidth-3)
 	for i := first; i < end; i++ {
 		card := l.Card(i)
@@ -265,11 +266,12 @@ func (m View) targets(width int, only string) []layout.Region {
 		}
 		name := l.Names[i]
 		failed := len(l.failures[name]) > 0
-		background := m.validation(name).Background
+		validation := m.validation(name)
+		background := validation.Background
 		controls := m.profileCardControls(i, card.W, failed, background)
 		size := &normal
 		if background {
-			size = &cancel
+			size = &checking
 		} else if failed {
 			size = &retry
 		}
@@ -278,8 +280,15 @@ func (m View) targets(width int, only string) []layout.Region {
 			size.widths = widths
 			_, size.inset = m.profileTitleSize(inner, actions, len(l.Names) > 1)
 		}
-		if detail, ok := notices[name]; ok {
-			_, hit := m.profileCardDetails(m.Snapshot.ProfileDetails[detail], inner, size.inset, theme.Panel, false, int(card.TitleRow)-1)
+		if detail, ok := notices[name]; ok || background {
+			var info app.ProfileInfo
+			if ok {
+				info = m.Snapshot.ProfileDetails[detail]
+			} else {
+				info = profileview.Info(&m.Snapshot, name)
+			}
+			area := profileDetailArea(inner, size.inset, int(card.TitleRow)-1)
+			_, hit := m.profileCardDetails(info, area, theme.Panel, failed, i, validation)
 			if hit.ID != "" {
 				hit.X, hit.Y = hit.X+card.X, hit.Y+card.Y
 				targets = append(targets, hit)

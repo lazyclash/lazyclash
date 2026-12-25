@@ -55,6 +55,10 @@ func TestNotificationLinesUseChineseAndEnglishBreaks(t *testing.T) {
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], "2 个配置无法") || strings.Join(lines, "") != body {
 		t.Fatalf("Chinese text should fill the space after the count: %q", lines)
 	}
+	lines = notice.Wrap("导入失败：链接返回了网页，请检查订阅地址", 30, 35)
+	if len(lines) != 2 || lines[0] != "导入失败：链接返回了网页，" || lines[1] != "请检查订阅地址" {
+		t.Fatalf("short action should fit on its own line: %q", lines)
+	}
 	lines = notice.Wrap("Mihomo API deadline exceeded\n\n  Try again", 12, 12)
 	if strings.Join(lines, "\n") != "Mihomo API\ndeadline\nexceeded\n\n  Try again" {
 		t.Fatalf("English words, explicit paragraphs or indentation changed: %q", lines)

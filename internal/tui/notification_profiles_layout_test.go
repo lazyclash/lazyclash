@@ -40,7 +40,7 @@ func TestSavedValidationFailureStaysInHeaderThroughRetry(t *testing.T) {
 			m.profilesUI.URL.SetValue("/tmp/Office.yaml")
 			cmd := m.beginProfileURLImport()
 			m = finishProfileJob(t, m, cmd)
-			if len(m.notification.Items) != 1 || !m.notification.Items[0].Critical {
+			if len(m.notification.Items) != 1 || !m.notification.Items[0].Critical || m.notification.Items[0].Remaining != 0 {
 				t.Fatal("first selection failure lost its severity")
 			}
 			check := func(message string) {
@@ -81,16 +81,41 @@ func TestSavedValidationFailureStaysInHeaderThroughRetry(t *testing.T) {
 			}
 			m = finishProfileJob(t, m, cmd)
 			check(m.tr("profiles.retry_validation_failed", saved.Name))
+			retry := m.notification.Items[0]
+			if retry.Critical || retry.Remaining != 8*time.Second || retry.Started.IsZero() {
+				t.Fatalf("ordinary retry with a saved reason did not start the error timer: %+v", retry)
+			}
 			b.validateSaved = func(context.Context, string) error {
 				b.snapshot.ProfileDetails = profileFixtures(saved.ID)
 				return nil
 			}
 			m, cmd = clickTarget(t, m, "profiles.validate.0")
 			m = finishProfileJob(t, m, cmd)
+			m, _ = update(m, notice.Expired{ID: retry.ID, Generation: retry.Generation})
 			if len(m.notification.Items) != 1 || m.notification.Items[0].Kind != "done" || strings.Contains(ansi.Strip(m.screen), "HTTP 503") {
 				t.Fatalf("retry left a stale error: %+v", m.notification.Items)
 			}
 		})
+	}
+}
+
+func TestLateValidationNoticeKeepsAReasonMissingFromTheCurrentCard(t *testing.T) {
+	info := app.ProfileInfo{ID: "office", Name: "Office",
+		ValidationFailure: profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 502}}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{info.ID}, ProfileDetails: []app.ProfileInfo{info}}}
+	m := profileInteractionsModel(b, 120, 32)
+	b.validateSaved = func(context.Context, string) error {
+		info.ValidationFailure.Entry = 503
+		b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+		return diag.New("diagnostic.profile.validate", "profile %s failed core validation", info.ID)
+	}
+	late := profileJobMessage(t, m.beginProfileValidation(info.ID))
+	m.stopCoreStatus() // A newer observation prevents adopting this check's snapshot.
+	m, _ = update(m, late)
+	item := m.notification.Items[0]
+	if item.Kind != "error" || item.Critical || item.Remaining != 0 || item.DetailsInline("profiles") ||
+		!strings.Contains(ansi.Strip(m.notification.Overlays[0].Content), "HTTP 503") {
+		t.Fatalf("the card's older diagnostic hid or expired the new cause: %+v", item)
 	}
 }
 

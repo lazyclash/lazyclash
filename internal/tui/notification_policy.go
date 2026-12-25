@@ -10,20 +10,28 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // A previous rate limit can outlive its window. Only explain a rejected
 // manager command this way, never a new preflight or snapshot error.
-func (m *Model) actionFailure(result resultMsg) string {
+func (m *Model) actionFailure(result resultMsg) (message string, reasonOnPage bool) {
 	key := m.notification.operation.Key
 	var cause *diag.Error
 	if (key == "service.start" || key == "service.restart" || key == "terminal-proxy") && result.hasSnapshot &&
 		corestatus.StartLimited(result.snapshot) && errors.As(result.err, &cause) && cause.Code == "diagnostic.service.control" {
-		return m.tr("dashboard.core.startLimit")
+		// The overview repeats the limit, but not any additional failures.
+		return m.tr("dashboard.core.startLimit"), result.err == cause && corestatus.StartLimited(m.snapshot)
 	}
-	return m.localizeError(result.err)
+	// The initial empty state keeps the snapshot diagnosis. A failed
+	// preferences read reported alongside it is only available in the toast.
+	reasonOnPage = key == "refresh" && !m.snapshotReady && result.snapshotErr != nil &&
+		(result.id != 1 || m.initialPreferencesErr == nil)
+	// Keep joined causes on separate lines so the notice can recognize
+	// when its details already appear in the message.
+	return layout.CleanMultiline(m.locale.Error(result.err)), reasonOnPage
 }
 
 // A resource suffix identifies the item to update on retry. Delivery depends

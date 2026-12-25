@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -179,10 +180,29 @@ func TestOverviewWebsiteMenuRemovesSelectedSiteImmediately(t *testing.T) {
 			if calls != 1 || m.busy || m.form != "" || m.focus != tc.focus || !slices.Equal(m.overview.Sites(), want) || m.overview.Sites() == nil {
 				t.Fatalf("after removal got calls %d, sites %v, focus %q", calls, m.overview.Sites(), m.focus)
 			}
-			if tc.err != nil && !slices.ContainsFunc(m.notification.Items, func(item notice.Item) bool {
-				return item.Kind == "warning" && item.Message == m.localizeError(tc.err)
-			}) {
-				t.Fatalf("missing removal error in %+v", m.notification.Items)
+			if tc.err == nil {
+				return
+			}
+			index := m.notification.Index(0, "website-remove")
+			if index < 0 {
+				t.Fatalf("missing removal warning in %+v", m.notification.Items)
+			}
+			item := m.notification.Items[index]
+			if item.Kind != "warning" || item.Message != m.localizeError(tc.err) {
+				t.Fatalf("unexpected removal warning: %+v", item)
+			}
+			if tc.saved == nil {
+				if item.Remaining != 0 || !item.Started.IsZero() {
+					t.Fatal("site save failure should remain available")
+				}
+				return
+			}
+			if item.Remaining != 6*time.Second || item.Started.IsZero() {
+				t.Fatalf("expected a timed stale-site warning: %+v", item)
+			}
+			m, _ = update(m, notice.Expired{ID: item.ID, Generation: item.Generation})
+			if m.notification.Index(0, "website-remove") >= 0 || m.focus != tc.focus || !slices.Equal(m.overview.Sites(), want) {
+				t.Fatal("expiry changed the refreshed site list or its focus")
 			}
 		})
 	}

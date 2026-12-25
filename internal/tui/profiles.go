@@ -429,8 +429,9 @@ func (m *Model) applyProfile(name string) tea.Cmd {
 
 func (m *Model) profileNotification(operation, label, name string) notificationOperation {
 	return notificationOperation{
-		Key:     notificationKey("profile."+operation, name),
-		Context: label + " · " + m.profileDisplayName(name),
+		Key:       notificationKey("profile."+operation, name),
+		Context:   label + " · " + m.profileDisplayName(name),
+		profileID: name,
 	}
 }
 
