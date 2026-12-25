@@ -21,6 +21,22 @@ Linux 提供两个独立作用域。普通用户管理自己的 `user` 实例，
 
 systemd 后端确认当前作用域的管理器可访问，并读取具名属性。`SystemState=degraded` 仍可安装，只有服务名明确返回 `LoadState=not-found` 时才视为空闲。
 
+### CentOS 7 与 systemd 219
+
+安装和状态查询会读取当前管理器的 `Version`。systemd 219 不提供 `NRestarts`，查询时省略重启计数，仍核对主进程 PID、启动时间和自启状态。安装后还会检查 `LoadState=loaded`，加载失败时撤回本次写入的服务文件。诊断信息包含管理器版本和服务名，不显示可能含敏感信息的命令原始输出。
+
+systemd 240 之前使用 `Type=simple`，启动限频写在 `[Service]` 中。服务路径不能包含 `$`，以防旧版管理器展开环境变量。普通用户仍需可用的 `systemctl --user` 会话。CentOS 7 默认的 3.10 内核缺少托管 TUN 所需的 `pidfd`，可使用普通 HTTP/SOCKS 代理。
+
+排查系统实例时可以运行以下命令。检查用户实例时给 `systemctl` 加上 `--user`，并使用对应用户的服务文件路径。
+
+```sh
+systemctl show -p Version -p SystemState
+systemctl show lazyclash-mihomo.service -p LoadState -p ActiveState -p MainPID -p UnitFileState
+systemd-analyze verify /etc/systemd/system/lazyclash-mihomo.service
+```
+
+### 实例路径
+
 每位普通用户使用自己的 `lazyclash-mihomo.service`。数据保存在 `$XDG_DATA_HOME/lazyclash`，未设置绝对 XDG 数据目录时使用 `$HOME/.local/share/lazyclash`。注册后，两个托管后端都通过 Linux 账号家目录里的 `~/.local/state/lazyclash/registry/instance-home` 核对数据路径。更改 XDG 前，应在原环境中停止并卸载内核，再切换目录。systemd 仍核对已加载 unit 和磁盘定义。更改 `XDG_CONFIG_HOME` 后如无法管理原服务，恢复安装时的值。
 
 root 使用系统 manager 和 `/var/lib/lazyclash/lazyclash-mihomo`，实例定位独立于调用者的 HOME、XDG 和 sudo 环境。系统路径及其祖先须受 root 保护，安装目录须可由服务账号遍历。内核运行时会隐藏 `/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user`。隔离系统测试使用 `/var/lib/lazyclash` 下单独的受保护目录。
@@ -50,7 +66,7 @@ sudo /usr/local/bin/lazyclash core start
 
 发布目录由 root 拥有，服务账号只获得所需的遍历、配置读取和二进制执行权限。`installation/runtime` 单独归该服务账号所有，是运行缓存的可写边界。原始 Profile、订阅、密钥和事务日志不对其他用户开放。版本探测与配置校验也降至专用账号，清理附加组与 root 环境，不因管理命令由 root 发起就以 root 执行候选 Mihomo。setuid/setgid 和带文件 capabilities 的内核会被拒绝。
 
-system unit 使用 `NoNewPrivileges=true`、`ProtectSystem=strict`、`ProtectHome=true` 和私有临时目录，写入路径限定为 runtime。Mihomo 的 capability bounding 和 ambient 集合始终为空。
+system unit 使用 `NoNewPrivileges=true`、`ProtectHome=true` 和私有临时目录。systemd 240 及以上使用 `ProtectSystem=strict` 和 `ReadWritePaths=`，旧版使用 `ReadOnlyDirectories=/` 和 `ReadWriteDirectories=`，仅开放 runtime 写入。旧版通过 `PermissionsStartOnly=true` 让固定的生命周期钩子以 root 执行，主进程仍以专用非 root 账号运行。Mihomo 的 capability bounding 和 ambient 集合始终为空。
 
 ## TUN 策略、冲突与清理
 

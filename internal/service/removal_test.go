@@ -16,7 +16,7 @@ func TestRemovalPreservesReplacedOrRestartingUnit(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			s, _ := testManager(t)
 			path := filepath.Join(s.UnitDir, s.Name+".service")
-			content, err := s.content("/mihomo", "/config", "/data")
+			content, err := s.content(t.Context(), "/mihomo", "/config", "/data")
 			testutil.NoError(t, err)
 			testutil.NoError(t, os.WriteFile(path, []byte(content), 0600))
 			registration, err := s.Registration()

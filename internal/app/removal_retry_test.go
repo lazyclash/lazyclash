@@ -57,6 +57,7 @@ case "$*" in
   *LoadState*) echo "LoadState=$load";;
   *Linger*) echo Linger=yes;;
   *SystemState*) echo SystemState=running;;
+  *--property=Version*) echo Version=252;;
   *daemon-reload*)
     echo reload >> "$TEST_CALLS"
     if [ "$FAIL_RELOAD" = yes ]; then exit 1; fi

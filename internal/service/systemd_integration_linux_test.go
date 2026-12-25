@@ -32,6 +32,18 @@ func TestSystemdManagerIntegration(t *testing.T) {
 		t.Fatalf("incorrect scope-specific linger state: %+v", status)
 	}
 	t.Logf("actual manager queries passed: scope=%s, state=%s, lingerKnown=%t, linger=%t", status.Scope, status.State, status.LingerKnown, status.Linger)
+	if s.Scope == System {
+		// Exercise the host parser without registering a service or creating
+		// a dedicated account. All executable paths must exist for verify.
+		s.Home = t.TempDir()
+		s.Lifecycle = "/usr/bin/true"
+		unit, err := s.content(ctx, "/usr/bin/true", "/etc/hosts", s.Home)
+		testutil.NoError(t, err)
+		path := filepath.Join(s.Home, s.Name+".service")
+		testutil.NoError(t, os.WriteFile(path, []byte(unit), 0600))
+		_, err = s.command(ctx, "systemd-analyze", "verify", path)
+		testutil.NoError(t, err)
+	}
 }
 
 // This opt-in experiment owns only a uniquely named, short-lived transient
@@ -47,7 +59,13 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 	sleep, err := exec.LookPath("sleep")
 	testutil.NoError(t, err)
 	name := s.Name + ".service"
-	args := []string{"--unit=" + name, "--collect", "--property=Type=exec", "--property=RuntimeMaxSec=45s", sleep, "45"}
+	version, err := s.managerVersion(ctx)
+	testutil.NoError(t, err)
+	args := []string{"--unit=" + name}
+	if version >= 240 {
+		args = append(args, "--collect", "--property=Type=exec", "--property=RuntimeMaxSec=45s")
+	}
+	args = append(args, sleep, "45")
 	if s.Scope != System {
 		args = append([]string{"--user"}, args...)
 	}

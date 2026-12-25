@@ -18,9 +18,13 @@ func testManager(t *testing.T) (*Systemd, *[]string) {
 	t.Helper()
 	calls := []string{}
 	s := &Systemd{Name: "lazyclash-test", UnitDir: t.TempDir()}
+	s.version.Store(252)
 	s.run = func(_ context.Context, cmd string, args ...string) ([]byte, error) {
 		calls = append(calls, cmd+" "+strings.Join(args, " "))
 		if strings.Contains(strings.Join(args, " "), "--property=LoadState") {
+			if _, err := os.Stat(filepath.Join(s.UnitDir, s.Name+".service")); err == nil {
+				return []byte("LoadState=loaded\n"), nil
+			}
 			return []byte("LoadState=not-found\n"), nil
 		}
 		if strings.Contains(strings.Join(args, " "), "--property=SystemState") {
@@ -80,6 +84,7 @@ func TestInstallIsAtomicAndDoesNotEnable(t *testing.T) {
 	want := []string{
 		"systemctl --user show lazyclash-test.service --property=LoadState",
 		"systemctl --user daemon-reload",
+		"systemctl --user show lazyclash-test.service --property=LoadState",
 	}
 	if !reflect.DeepEqual(*calls, want) {
 		t.Fatalf("unexpected side effects: %v", *calls)
@@ -548,5 +553,7 @@ func TestLingerAuthorizationOnlyPreparesCurrentUserCommand(t *testing.T) {
 }
 
 func unitContent(bin, config, data string) (string, error) {
-	return (&Systemd{}).content(bin, config, data)
+	s := &Systemd{}
+	s.version.Store(252)
+	return s.content(context.Background(), bin, config, data)
 }

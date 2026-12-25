@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diag"
@@ -27,6 +28,7 @@ type Systemd struct {
 	UnitDir          string
 	run              func(context.Context, string, ...string) ([]byte, error)
 	installedContent string
+	version          atomic.Int64
 }
 
 func NewSystemd(name string) (*Systemd, error) {
@@ -103,12 +105,39 @@ func (s *Systemd) Check(ctx context.Context) error {
 		err = diag.New("diagnostic.service.managerState", "systemd did not return a nonempty SystemState property")
 	}
 	if err != nil {
-		if s.Scope == System {
-			return diag.New("diagnostic.service.systemManager", "systemd system manager is unavailable: %w", err)
-		}
-		return diag.New("diagnostic.service.manager", "systemd user manager is unavailable (check your user session and XDG_RUNTIME_DIR): %w", err)
+		return s.managerError(err)
 	}
 	return nil
+}
+
+func (s *Systemd) managerError(err error) error {
+	if s.Scope == System {
+		return diag.New("diagnostic.service.systemManager", "systemd system manager is unavailable: %w", err)
+	}
+	return diag.New("diagnostic.service.manager", "systemd user manager is unavailable (check your user session and XDG_RUNTIME_DIR): %w", err)
+}
+
+// Ask the running manager, which may differ from the systemctl on disk.
+// Cache only successful probes. Concurrent snapshot readers share this adapter.
+func (s *Systemd) managerVersion(ctx context.Context) (int, error) {
+	if v := s.version.Load(); v > 0 {
+		return int(v), nil
+	}
+	out, err := s.command(ctx, "systemctl", "--user", "show", "--property=Version")
+	if err != nil {
+		return 0, s.managerError(err)
+	}
+	value := systemdProperty(out, "Version")
+	end := 0
+	for end < len(value) && value[end] >= '0' && value[end] <= '9' {
+		end++
+	}
+	v, err := strconv.Atoi(value[:end])
+	if err != nil || v <= 0 {
+		return 0, diag.New("diagnostic.service.managerVersion", "cannot determine the systemd manager version (systemctl show -p Version)")
+	}
+	s.version.Store(int64(v))
+	return v, nil
 }
 
 // Read the named property rather than relying on --value, which older systemd
@@ -223,9 +252,19 @@ func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState,ActiveState,SubState,MainPID,ExecMainPID,ExecMainStartTimestampMonotonic,Result,ExecMainStatus,NRestarts,UnitFileState")
+	version, err := s.managerVersion(ctx)
 	if err != nil {
-		return Status{}, diag.New("diagnostic.service.inspect", "inspect service: %w", err)
+		return Status{}, err
+	}
+	// systemctl 219 exits with status 1 for an unknown property, even if
+	// it successfully returned every other property in the request.
+	properties := "--property=LoadState,ActiveState,SubState,MainPID,ExecMainPID,ExecMainStartTimestampMonotonic,Result,ExecMainStatus"
+	if version >= 235 {
+		properties += ",NRestarts"
+	}
+	out, err := s.command(ctx, "systemctl", "--user", "show", name, properties+",UnitFileState")
+	if err != nil {
+		return Status{}, diag.New("diagnostic.service.inspect", "cannot query %s on systemd %d: %w", name, version, err)
 	}
 	status := Status{Scope: s.ServiceScope(), State: "unknown"}
 	load := ""
@@ -266,7 +305,12 @@ func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 			status.PID = pid
 		}
 	}
-	if load == "not-found" {
+	switch load {
+	case "error", "bad-setting":
+		return Status{}, unitLoadError(name, version)
+	case "masked":
+		return Status{}, diag.New("diagnostic.service.masked", "systemd has masked %s; check why it was masked before starting it", name)
+	case "not-found":
 		status.State = "not-found"
 	}
 	status.Active = status.State == "active"
@@ -289,6 +333,10 @@ func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 	return status, nil
 }
 
+func unitLoadError(name string, version int) error {
+	return diag.New("diagnostic.service.unitLoad", "systemd %d cannot load %s; check its syntax with systemd-analyze verify", version, name)
+}
+
 // quoteArg follows systemd.syntax(7), not shell quoting. Specifier expansion
 // also happens inside quotes, so literal percent signs must be doubled.
 func quoteArg(path string) (string, error) {
@@ -298,8 +346,6 @@ func quoteArg(path string) (string, error) {
 	path = strings.ReplaceAll(path, "\\", "\\\\")
 	path = strings.ReplaceAll(path, `"`, `\"`)
 	path = strings.ReplaceAll(path, "%", "%%")
-	// ExecStart expands environment variables unless the executable has the
-	// ':' prefix. This unit uses ':' so dollar signs remain literal.
 	return `"` + path + `"`, nil
 }
 
@@ -323,39 +369,63 @@ func (s *Systemd) PrepareIdentity(ctx context.Context) error {
 	return PrepareServiceIdentity(ctx, s.Name)
 }
 
-func (s *Systemd) content(bin, config, data string) (string, error) {
+func (s *Systemd) content(ctx context.Context, bin, config, data string) (string, error) {
+	version, err := s.managerVersion(ctx)
+	if err != nil {
+		return "", err
+	}
+	// Type=exec arrived in 240. On older managers use the 219 syntax for
+	// the entire unit, including start limits and privileged lifecycle hooks.
+	legacy := version < 240
+	quote := func(path string) (string, error) {
+		// 219 has no ':' prefix to disable environment expansion. Never
+		// allow a literal path to turn into a different command at launch.
+		if legacy && strings.Contains(path, "$") {
+			return "", diag.New("diagnostic.service.dollarPath", "systemd %d requires service paths without a dollar sign ($)", version)
+		}
+		return quoteArg(path)
+	}
 	paths := []string{bin, config, data}
 	for i := range paths {
-		var err error
-		paths[i], err = quoteArg(paths[i])
+		paths[i], err = quote(paths[i])
 		if err != nil {
 			return "", err
 		}
 	}
 	scope := s.ServiceScope()
-	content := managedHeader + "[Unit]\nDescription=lazyclash Mihomo " + string(scope) + " service\nAfter=network.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Service]\nType=exec\nExecStart=:" + paths[0] + " -d " + paths[2] + " -f " + paths[1] + "\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=15s\nKillMode=control-group\nStandardOutput=null\nStandardError=null\nUMask=0077\nNoNewPrivileges=true\n"
+	content := managedHeader + "[Unit]\nDescription=lazyclash Mihomo " + string(scope) + " service\nAfter=network.target\n"
+	prefix := ":"
+	if legacy {
+		content += "\n[Service]\nType=simple\nStartLimitInterval=60s\nStartLimitBurst=5\n"
+		prefix = ""
+	} else {
+		content += "StartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Service]\nType=exec\n"
+	}
+	content += "ExecStart=" + prefix + paths[0] + " -d " + paths[2] + " -f " + paths[1] + "\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=15s\nKillMode=control-group\nStandardOutput=null\nStandardError=null\nUMask=0077\nNoNewPrivileges=true\n"
 	// Mihomo's launch environment can otherwise override the generated YAML,
 	// including redirecting the authentication-free Unix listener.
 	content += "Environment=CLASH_CONFIG_STRING= CLASH_OVERRIDE_EXTERNAL_UI_DIR= CLASH_OVERRIDE_EXTERNAL_CONTROLLER= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_TLS= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_UNIX= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_PIPE= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_ROUTING_MARK= CLASH_OVERRIDE_SECRET=\n"
 	target := "default.target"
 	if scope == System {
 		target = "multi-user.target"
-		content += "User=" + s.Account() + "\nGroup=" + s.Account() + "\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\nReadWritePaths=" + paths[2] + "\nCapabilityBoundingSet=\nAmbientCapabilities=\n"
+		content += "User=" + s.Account() + "\nGroup=" + s.Account() + "\n"
+		// Only the fixed hooks run as root. The core always runs under the
+		// dedicated account, with no capabilities and a read-only system.
+		if legacy {
+			content += "PermissionsStartOnly=true\nReadOnlyDirectories=/\nProtectHome=true\nPrivateTmp=true\nReadWriteDirectories=" + paths[2] + "\nCapabilityBoundingSet=\n"
+		} else {
+			content += "ProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\nReadWritePaths=" + paths[2] + "\nCapabilityBoundingSet=\nAmbientCapabilities=\n"
+			prefix = "+:"
+		}
 	}
 	if s.Lifecycle != "" {
-		lifecycle, err := quoteArg(s.Lifecycle)
+		lifecycle, err := quote(s.Lifecycle)
 		if err != nil {
 			return "", err
 		}
-		home, err := quoteArg(s.Home)
+		home, err := quote(s.Home)
 		if err != nil {
 			return "", err
-		}
-		prefix := ":"
-		if scope == System {
-			// The hooks verify root-owned installation state. The core itself
-			// always runs as the dedicated account, including while TUN is on.
-			prefix = "+:"
 		}
 		for _, hook := range [][2]string{{"ExecStartPre", "prepare"}, {"ExecStartPost", "ready"}, {"ExecStopPost", "cleanup"}} {
 			content += hook[0] + "=" + prefix + lifecycle + " __service " + hook[1] + " --home " + home + " --service-name " + s.Name + "\n"
@@ -367,11 +437,11 @@ func (s *Systemd) content(bin, config, data string) (string, error) {
 // Install publishes a complete unit atomically without replacing any file.
 // It deliberately does not enable or start the service.
 func (s *Systemd) Install(ctx context.Context, bin, config, data string) error {
-	content, err := s.content(bin, config, data)
-	if err != nil {
+	if err := s.Available(ctx); err != nil {
 		return err
 	}
-	if err := s.Available(ctx); err != nil {
+	content, err := s.content(ctx, bin, config, data)
+	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -389,8 +459,9 @@ func (s *Systemd) Install(ctx context.Context, bin, config, data string) error {
 	if writeErr == nil {
 		writeErr = tmp.Sync()
 	}
+	staged, statErr := tmp.Stat()
 	closeErr := tmp.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
+	if err := errors.Join(writeErr, statErr, closeErr); err != nil {
 		return diag.New("diagnostic.service.writeUnit", "write service unit: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
@@ -401,8 +472,18 @@ func (s *Systemd) Install(ctx context.Context, bin, config, data string) error {
 		return diag.New("diagnostic.service.publishUnit", "publish service unit without overwriting: %w", err)
 	}
 	s.installedContent = content
-	if _, err := s.command(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
-		removeErr := os.Remove(path)
+	if err := s.reloadInstalled(ctx); err != nil {
+		// A replacement during reload is not ours, even if its text matches.
+		current, removeErr := os.Lstat(path)
+		if removeErr == nil && !os.SameFile(staged, current) {
+			removeErr = diag.New("diagnostic.service.modifiedUnit", "service unit differs from this installation; refusing to modify it")
+		}
+		if removeErr == nil {
+			removeErr = verifyFile(path, content)
+		}
+		if removeErr == nil {
+			removeErr = os.Remove(path)
+		}
 		if removeErr == nil {
 			s.installedContent = ""
 		}
@@ -411,7 +492,24 @@ func (s *Systemd) Install(ctx context.Context, bin, config, data string) error {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_, reloadErr := s.command(cleanupCtx, "systemctl", "--user", "daemon-reload")
-		return errors.Join(diag.New("diagnostic.service.reloadDefinitions", "reload user service definitions: %w", err), removeErr, reloadErr)
+		return errors.Join(err, removeErr, reloadErr)
+	}
+	return nil
+}
+
+// A successful daemon-reload does not mean this unit parsed.
+func (s *Systemd) reloadInstalled(ctx context.Context) error {
+	if _, err := s.command(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
+		return diag.New("diagnostic.service.reloadDefinitions", "reload service definitions: %w", err)
+	}
+	name := s.Name + ".service"
+	version := int(s.version.Load())
+	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState")
+	if err != nil {
+		return diag.New("diagnostic.service.inspect", "cannot query %s on systemd %d: %w", name, version, err)
+	}
+	if systemdProperty(out, "LoadState") != "loaded" {
+		return unitLoadError(name, version)
 	}
 	return nil
 }
@@ -423,7 +521,7 @@ func (s *Systemd) Verify(ctx context.Context, bin, config, data string) error {
 	if err != nil {
 		return err
 	}
-	expected, err := s.content(bin, config, data)
+	expected, err := s.content(ctx, bin, config, data)
 	if err != nil {
 		return err
 	}
@@ -495,7 +593,7 @@ func (s *Systemd) RemoveRegistered(ctx context.Context, bin, config, data string
 	if err := s.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
-	expected, err := s.content(bin, config, data)
+	expected, err := s.content(ctx, bin, config, data)
 	if err != nil {
 		return err
 	}

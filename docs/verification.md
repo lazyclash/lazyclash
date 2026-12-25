@@ -275,6 +275,14 @@ orb -m "$VM" systemctl --user is-active default.target
 
 ### systemd 和真实 Mihomo
 
+在专用 Linux VM 中可单独核对 systemd 属性和进程计时。CentOS 7 的 systemd 219 可在 root 系统实例运行以下测试。第一项查询独立服务名，系统实例还会用 `systemd-analyze verify` 检查临时生成的服务文件。第二项启动、重启并停止短时 `sleep` 服务。两项都不会启动 Mihomo。
+
+```sh
+LAZYCLASH_TEST_SYSTEMD=1 LAZYCLASH_TEST_SYSTEMD_UPTIME=1 \
+  ./scripts/project-go test ./internal/service -count=1 -v \
+  -run '^TestSystemd(Manager|ProcessUptime)Integration$'
+```
+
 使用用户 manager 可用、已启用 linger 的 systemd VM。用户服务验收通过独立的测试夹具注入随机服务名、临时数据目录和本机端口，检查安装、升级、配置应用、控制 API、终端交互及退出清理。默认直连下载官方内核。需要沿用 VM 的 HTTP(S) 代理环境时，使用第二条命令。
 
 ```sh
