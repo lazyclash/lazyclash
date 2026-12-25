@@ -235,9 +235,15 @@ func TestClientUpgradeConfirmationAndCancel(t *testing.T) {
 		m := clientUpdateTestModel(t, 80, 24)
 		m.openAbout()
 		r := selfupdate.Result{Status: selfupdate.Newer, CanInstall: true, Source: selfupdate.User, Latest: "v1.1.0", URL: "https://github.com/lazyclash/lazyclash/releases/tag/v1.1.0"}
+		route := m.downloads.Saved
+		if !cancel {
+			r.Mirror = "https://mirror.example"
+			route = download.Config{Method: download.MethodAccelerated, Prefix: r.Mirror + "/proxy/"}
+			m.downloads.Saved = route
+		}
 		m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result { return r }
 		m.clientUpdate.install = func(ctx context.Context, review selfupdate.Result, cfg download.Config, report func(download.Progress)) error {
-			if review != r || cancel != (ctx.Err() != nil) {
+			if review != r || cfg != route || cancel != (ctx.Err() != nil) {
 				t.Fatal("incorrect target or cancellation")
 			}
 			report(download.Progress{Stage: "download", Downloaded: 1 << 20})
@@ -245,7 +251,8 @@ func TestClientUpgradeConfirmationAndCancel(t *testing.T) {
 		}
 		check := m.beginClientUpdate()
 		m, _ = update(m, check())
-		if m.clientUpdate.focus != clientClose || !strings.Contains(ansi.Strip(m.screen), "下载并升级") {
+		if m.clientUpdate.focus != clientClose || !strings.Contains(ansi.Strip(m.screen), "下载并升级") ||
+			!strings.Contains(ansi.Strip(m.screen), r.Mirror) {
 			t.Fatal(ansi.Strip(m.screen))
 		}
 		m, _ = update(m, shiftTab())
@@ -277,6 +284,26 @@ func TestClientUpgradeConfirmationAndCancel(t *testing.T) {
 		if m.busy || m.clientUpdate.upgraded == cancel || m.clientUpdate.focus != clientClose {
 			t.Fatal("unexpected result")
 		}
+		if !cancel {
+			screen := ansi.Strip(m.screen)
+			if strings.Count(screen, m.tr("client_update.finished")) != 1 || !strings.Contains(screen, m.tr("client_update.reopen")) {
+				t.Fatal(screen)
+			}
+		}
+	}
+}
+
+func TestClientUpgradeHTTPMirrorCheckOnly(t *testing.T) {
+	m := clientUpdateTestModel(t, 80, 24)
+	m.openAbout()
+	m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+		return selfupdate.Result{Status: selfupdate.Newer, Source: selfupdate.User, Latest: "v1.1.0", Mirror: "http://mirror.example"}
+	}
+	check := m.beginClientUpdate()
+	m, _ = update(m, check())
+	screen := ansi.Strip(m.screen)
+	if !strings.Contains(screen, "HTTPS") || strings.Contains(screen, "下载并升级") || m.clientUpdateAction(clientInstall) != nil {
+		t.Fatal(screen)
 	}
 }
 
@@ -297,5 +324,71 @@ func TestClientPackageManagerCommand(t *testing.T) {
 		if copy == nil || copy() != tea.SetClipboard(command)() || m.busy {
 			t.Fatal("expected copy command only")
 		}
+	}
+}
+
+func TestClientUpgradeReleaseLayout(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		m := clientUpdateTestModel(t, 120, 32)
+		m.locale = i18n.New(lang)
+		m.openAbout()
+		const mirror = "https://mirror.example"
+		const zh = "- 简化首次安装，支持断点续传和重复安装检测。首次安装 Mihomo 可沿用安装脚本选定的镜像。"
+		const en = "- Resume downloads and reuse the same mirror for the initial Mihomo setup."
+		first, last, other := "• 简化", "最后一项", "Resume downloads"
+		if lang == i18n.English {
+			first, last, other = "• Resume", "Last change", "简化"
+		}
+		m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
+			r := selfupdate.Result{Status: selfupdate.Newer, CanInstall: true, Source: selfupdate.User,
+				Latest: "v1.1.0", Mirror: mirror}
+			r.SetNotes(strings.Repeat(zh+"\n", 7) + "- 最后一项\n\n" + strings.Repeat(en+"\n", 7) + "- Last change")
+			return r
+		}
+		check := m.beginClientUpdate()
+		m, _ = update(m, check())
+		m.clientUpdate.current = "v1.0.0"
+		for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {40, 16}, {120, 32}} {
+			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]}, special(tea.KeyHome))
+			screen := ansi.Strip(m.screen)
+			version := "v1.0.0 → v1.1.0"
+			if strings.Contains(screen, "仅替换客户端") || strings.Contains(screen, "Only the client changes") {
+				t.Fatalf("%s %v redundant upgrade explanation:\n%s", lang, size, screen)
+			}
+			if !strings.Contains(screen, version) || !strings.Contains(screen, mirror) ||
+				!strings.Contains(screen, m.tr("client_update.notes")) || !strings.Contains(screen, first) || strings.Contains(screen, other) {
+				t.Fatalf("%s %v missing review details:\n%s", lang, size, screen)
+			}
+			install := findTarget(t, m, clientInstall)
+			if size[0] >= 120 {
+				if m.clientUpdate.maxScroll != 0 || !strings.Contains(screen, last) || m.dialogBounds.W <= 72 {
+					t.Fatalf("%s %v unnecessary wrapping:\n%s", lang, size, screen)
+				}
+				continue
+			}
+			if m.clientUpdate.maxScroll == 0 || !strings.Contains(screen, "┃") {
+				t.Fatalf("%s %v missing scrollbar:\n%s", lang, size, screen)
+			}
+			m, _ = update(m, special(tea.KeyEnd))
+			screen = ansi.Strip(m.screen)
+			if !strings.Contains(screen, last) || !strings.Contains(screen, mirror) ||
+				!strings.Contains(screen, version) || findTarget(t, m, clientInstall).Y != install.Y || m.clientUpdate.focus != clientClose {
+				t.Fatalf("%s %v scrolling displaced review controls:\n%s", lang, size, screen)
+			}
+		}
+	}
+}
+
+func TestClientUpgradeListIndent(t *testing.T) {
+	const notes = "- 通过镜像下载客户端并校验安装包。\n* Check the release before installing.\nPlain text"
+	lines := clientReleaseLines(notes, 16)
+	for i, line := range lines {
+		lines[i] = ansi.Strip(line)
+		if ansi.StringWidth(line) > 16 {
+			t.Fatalf("overflow: %q", line)
+		}
+	}
+	if got := strings.Join(lines, "\n"); got != "• 通过镜像下载客\n  户端并校验安装\n  包。\n• Check the\n  release before\n  installing.\nPlain text" {
+		t.Fatal(got)
 	}
 }

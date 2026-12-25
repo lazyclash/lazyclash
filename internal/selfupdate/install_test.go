@@ -1,7 +1,6 @@
 package selfupdate
 
 import (
-	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -48,21 +47,29 @@ func TestInstallationSource(t *testing.T) {
 	}
 }
 
-func releaseFixture(t *testing.T, script, mode string) *http.Client {
+func releaseFiles(t *testing.T, script, mode string) map[string]string {
 	t.Helper()
 	var archive bytes.Buffer
 	gz := gzip.NewWriter(&archive)
-	tw := tar.NewWriter(gz)
-	for _, name := range []string{"install.sh", "lazyclash"} {
-		h := &tar.Header{Name: name, Mode: 0755, Size: int64(len(script))}
-		testutil.NoError(t, tw.WriteHeader(h))
-		if _, err := io.WriteString(tw, script); err != nil {
+	gz.Name = "lazyclash"
+	if mode != "empty" {
+		if _, err := io.WriteString(gz, script); err != nil {
 			t.Fatal(err)
 		}
 	}
-	testutil.NoError(t, tw.Close())
 	testutil.NoError(t, gz.Close())
-	filename := "lazyclash_v1.2.3_linux_" + runtime.GOARCH + ".tar.gz"
+	// Exercise decompression failures independently of the transport checksum.
+	switch mode {
+	case "truncated":
+		archive.Truncate(archive.Len() - 1)
+	case "bad-crc":
+		archive.Bytes()[archive.Len()-8] ^= 1
+	case "multiple":
+		archive.Write(archive.Bytes())
+	case "trailing":
+		archive.WriteByte(0)
+	}
+	filename := "lazyclash_v1.2.3_linux_" + runtime.GOARCH + ".gz"
 	sum := fmt.Sprintf("%x  %s\n", sha256.Sum256(archive.Bytes()), filename)
 	if mode == "duplicate" {
 		sum += sum
@@ -70,14 +77,19 @@ func releaseFixture(t *testing.T, script, mode string) *http.Client {
 	if mode == "corrupt" {
 		archive.WriteString("tampered")
 	}
+	const base = "https://github.com/lazyclash/lazyclash/releases/download/v1.2.3/"
+	return map[string]string{
+		base + "lazyclash_v1.2.3_SHA256SUMS": sum,
+		base + filename:                      archive.String(),
+	}
+}
+
+func releaseFixture(t *testing.T, script, mode string) *http.Client {
+	t.Helper()
+	files := releaseFiles(t, script, mode)
 	return &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
-		const base = "https://github.com/lazyclash/lazyclash/releases/download/v1.2.3/"
-		body := archive.String()
-		switch req.URL.String() {
-		case base + "lazyclash_v1.2.3_SHA256SUMS":
-			body = sum
-		case base + filename:
-		default:
+		body, ok := files[req.URL.String()]
+		if !ok {
 			t.Fatal("unexpected URL", req.URL)
 		}
 		return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -85,7 +97,10 @@ func releaseFixture(t *testing.T, script, mode string) *http.Client {
 }
 
 func TestClientReplacement(t *testing.T) {
-	for _, mode := range []string{"success", "stale", "duplicate", "corrupt", "wrong-version", "rollback", "cancel"} {
+	for _, mode := range []string{
+		"success", "stale", "duplicate", "corrupt", "wrong-version", "rollback", "cancel",
+		"empty", "truncated", "bad-crc", "multiple", "trailing",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "lazyclash")
 			testutil.NoError(t, os.WriteFile(path, []byte("old"), 0755))
@@ -99,7 +114,7 @@ func TestClientReplacement(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			progress := 0
-			err := install(ctx, path, "v1.2.3", releaseFixture(t, script, mode), func(p download.Progress) {
+			err := install(ctx, path, "v1.2.3", releaseFixture(t, script, mode), download.Config{}, func(p download.Progress) {
 				progress++
 				if mode == "cancel" {
 					cancel()

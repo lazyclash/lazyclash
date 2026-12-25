@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -92,7 +93,7 @@ func eligible(path, kind string) bool {
 func Plan(r Result, current string, cfg download.Config) Result {
 	path, kind := runningPath()
 	r.CurrentVersion, r.Source = current, kind
-	r.CanInstall, r.Command = false, ""
+	r.CanInstall, r.Command, r.Mirror = false, "", ""
 	if r.Status != Newer {
 		return r
 	}
@@ -109,7 +110,21 @@ func Plan(r Result, current string, cfg download.Config) Result {
 			return r
 		}
 	}
-	r.CanInstall = version.IsStableTag(current) && version.IsStableTag(r.Latest) && compareStable(current, r.Latest) == Newer &&
-		cfg.Normalized().Method != download.MethodAccelerated && eligible(path, kind)
+	if !version.IsStableTag(current) || !version.IsStableTag(r.Latest) || compareStable(current, r.Latest) != Newer ||
+		!eligible(path, kind) || cfg.Validate() != nil {
+		return r
+	}
+	// HTTP mirrors can still serve release notes, but never an executable.
+	if cfg.Method == download.MethodAccelerated {
+		mirror, err := url.Parse(cfg.Normalized().Prefix)
+		if err != nil {
+			return r
+		}
+		r.Mirror = (&url.URL{Scheme: mirror.Scheme, Host: mirror.Host}).String()
+		if mirror.Scheme != "https" {
+			return r
+		}
+	}
+	r.CanInstall = true
 	return r
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diag"
-	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/selfupdate"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -60,8 +59,10 @@ func newClientUpgradeCommand(home, name string) *cobra.Command {
 		locale := commandLocale(cmd)
 		tr := locale.T
 		switch r.Status {
-		case selfupdate.Current, selfupdate.Ahead:
-			return writeJSON(cmd, r)
+		case selfupdate.Current:
+			return writeUpgradeResult(cmd, tr("client_update.latest"), r)
+		case selfupdate.Ahead:
+			return writeUpgradeResult(cmd, tr("client_update.ahead"), r)
 		case selfupdate.Newer:
 		default:
 			key := map[selfupdate.Status]string{selfupdate.NoStableRelease: "no_stable", selfupdate.NotComparable: "unknown", selfupdate.Malformed: "bad_response", selfupdate.RateLimited: "rate_limit", selfupdate.Unavailable: "failed"}
@@ -76,12 +77,15 @@ func newClientUpgradeCommand(home, name string) *cobra.Command {
 				}
 				return errors.New(tr("client_update.managed") + "\n" + r.Command)
 			}
-			if cfg.Normalized().Method == download.MethodAccelerated {
-				return errors.New(tr("client_update.accelerated"))
+			if r.Mirror != "" {
+				return errors.New(tr("client_update.mirror_https"))
 			}
 			return errors.New(tr("client_update.manual") + "\n" + r.URL)
 		}
-		fmt.Fprintln(out, tr("client_update.impact"))
+		if r.Mirror != "" {
+			fmt.Fprintln(out, tr("client_update.accelerated", r.Mirror))
+			fmt.Fprintln(out, tr("client_update.trust"))
+		}
 		if !yes {
 			fmt.Fprint(out, tr("client_update.prompt"))
 			confirmed, err := readConfirmation(cmd.Context(), cmd.InOrStdin())
@@ -92,18 +96,13 @@ func newClientUpgradeCommand(home, name string) *cobra.Command {
 				return diag.New("diagnostic.cli.upgradeDeclined", "upgrade canceled")
 			}
 		}
-		err = app.UpgradeClient(cmd.Context(), r, cfg, func(p download.Progress) {
-			if p.Stage == "verify" {
-				fmt.Fprintln(out, tr("client_update.verify"))
-				return
-			}
-			fmt.Fprintln(out, tr("client_update.progress", float64(p.Downloaded)/(1<<20)))
-		})
+		progress := newDownloadProgress(cmd)
+		err = app.UpgradeClient(cmd.Context(), r, cfg, progress.client)
+		progress.finish()
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(out, tr("client_update.done"))
-		return writeJSON(cmd, map[string]string{"installedVersion": r.Latest, "previousVersion": r.CurrentVersion, "source": r.Source})
+		return writeUpgradeResult(cmd, "lazyclash "+safe(r.Latest), map[string]string{"installedVersion": r.Latest, "previousVersion": r.CurrentVersion, "source": r.Source})
 	}
 	return cmd
 }

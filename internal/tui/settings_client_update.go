@@ -4,15 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/selfupdate"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 	"github.com/nelvko/lazyclash/internal/version"
 )
@@ -149,8 +146,7 @@ func (m *Model) finishClientInstall(v clientInstalled) {
 	switch {
 	case v.err == nil:
 		s.upgraded = true
-		s.title, s.detail = "client_update.finished", m.tr("client_update.done")
-		m.about.SetUpdateStatus(s.detail)
+		s.title, s.detail = "client_update.finished", m.tr("client_update.reopen")
 	case errors.Is(v.err, context.Canceled) && !selfupdate.RecoveryFailed(v.err):
 		s.title, s.detail = "core_update.cancelled", m.tr("model.canceled")
 	default:
@@ -184,6 +180,9 @@ func (m *Model) clientUpdateAction(id string) tea.Cmd {
 			return nil
 		}
 		m.form, m.hover = "", ""
+		if s.upgraded {
+			m.about.SetUpdateStatus(m.tr("client_update.done"))
+		}
 		s.latest = selfupdate.Result{}
 	case clientCopyLink:
 		s.focus, s.copyRequested = id, true
@@ -246,98 +245,4 @@ func (m *Model) clientUpdateMouse(event tea.MouseMsg) tea.Cmd {
 		}
 	}
 	return nil
-}
-
-func (m *Model) renderClientUpdate(base string) (string, []layout.Region) {
-	s := &m.clientUpdate
-	width := min(72, m.width)
-	if width < 20 || m.modalHeight() < 7 {
-		s.focus = clientClose
-		return m.renderModalNotice(m.resizeDialogMessage())
-	}
-	pad := widget.DialogPadding
-	inner := width - 2*pad
-	closeLabel := m.tr("profiles.close")
-	if m.job == "client-install" {
-		closeLabel = m.tr("notification.cancel")
-	}
-	buttons := []widget.ButtonSpec{m.modalButton(clientClose, closeLabel, widget.ButtonSecondary, s.focus)}
-	notes, title := s.latest.Notes, "client_update.title"
-	if notes == "" {
-		notes = m.tr("client_update.empty_notes")
-	}
-	heading := s.current + " → " + s.latest.Latest
-	if s.title != "" {
-		title, notes = s.title, s.detail
-	} else {
-		if s.latest.Command != "" {
-			hint := m.tr("client_update.managed")
-			if s.latest.Source == selfupdate.System {
-				hint = m.tr("client_update.admin")
-			}
-			notes = hint + "\n" + s.latest.Command + "\n\n" + notes
-			buttons = append(buttons, m.modalButton(clientCopyLink, m.tr("client_update.copy"), widget.ButtonPrimary, s.focus))
-		} else {
-			if s.latest.CanInstall {
-				buttons = append(buttons, m.modalButton(clientCopyLink, m.tr("client_update.link"), widget.ButtonSecondary, s.focus))
-				heading += "\n" + m.tr("client_update.impact")
-				notes = "\n" + notes
-				buttons = append(buttons, m.modalButton(clientInstall, m.tr("client_update.install"), widget.ButtonPrimary, s.focus))
-			} else {
-				copy := m.modalButton(clientCopyLink, m.icons().Glyph(widget.IconCopy), widget.ButtonIcon, s.focus)
-				copy.Options.Compact = true
-				buttons = append(buttons, copy)
-				if s.cfg.Normalized().Method == download.MethodAccelerated {
-					notes = m.tr("client_update.accelerated") + "\n" + notes
-				} else if s.latest.Source != "" {
-					notes = m.tr("client_update.manual") + "\n" + notes
-				}
-			}
-		}
-	}
-	footer := widget.FooterButtons(inner, buttons...)
-	for i, hit := range footer.Targets {
-		if hit.ID == clientCopyLink && s.latest.Command == "" && !s.latest.CanInstall {
-			footer.Targets[i] = hit.WithTooltip("tooltip.copy")
-		}
-	}
-	versions := strings.Split(layout.Wrap(heading, inner), "\n")
-	if 6+len(versions)+len(footer.Lines) > m.modalHeight() {
-		s.focus = clientClose
-		return m.renderModalNotice(m.resizeDialogMessage())
-	}
-	lines := strings.Split(layout.Wrap(notes, inner), "\n")
-	height := min(m.modalHeight(), 5+len(versions)+len(lines)+len(footer.Lines))
-	surface := m.newModalSurface(width, height)
-	put := func(row int, value, ink string) {
-		surface.Put(pad, row, theme.Render(layout.Crop(value, inner), ink, modalBackground, false))
-	}
-	put(1, m.tr(title), theme.Foreground)
-	buttonY := height - 1 - len(footer.Lines)
-	y := 2
-	for _, line := range versions {
-		if y >= buttonY {
-			break
-		}
-		put(y, line, theme.Accent)
-		y++
-	}
-	labelY := buttonY - 1
-	if labelY >= y {
-		if s.copyRequested {
-			put(labelY, m.tr("notification.copyRequested"), theme.Muted)
-		} else if len(lines) > labelY-y {
-			put(labelY, m.tr("client_update.scroll"), theme.Muted)
-		}
-	}
-	s.maxScroll = max(0, len(lines)-max(0, labelY-y))
-	s.scroll = min(max(0, s.scroll), s.maxScroll)
-	for i, line := range lines[s.scroll:] {
-		if y+i >= labelY {
-			break
-		}
-		put(y+i, line, theme.Foreground)
-	}
-	hits := surface.PutBlock(pad, buttonY, footer)
-	return surface.Render(base), hits
 }

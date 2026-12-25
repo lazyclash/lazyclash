@@ -2,6 +2,8 @@ package selfupdate
 
 import (
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +26,10 @@ func TestLinuxClientImage(t *testing.T) {
 			t.Fatalf("wrong plan: %+v", plan)
 		}
 		if kind != User {
+			accelerated := download.Config{Method: download.MethodAccelerated, Prefix: "https://mirror.example/"}
+			if got := Plan(r, "v1.0.0", accelerated); got != plan {
+				t.Fatalf("mirror changed installation restrictions: %+v", got)
+			}
 			if (plan.Command != "") != (kind == Homebrew || kind == NPM) {
 				t.Fatal(plan)
 			}
@@ -36,7 +42,11 @@ func TestLinuxClientImage(t *testing.T) {
 		if Plan(r, "v1.2.3", cfg).CanInstall || Plan(r, "v2.0.0", cfg).CanInstall || Plan(r, "v1.0.0", download.Config{Method: download.MethodAccelerated}).CanInstall {
 			t.Fatal("allowed unsafe plan")
 		}
-		testutil.NoError(t, install(t.Context(), path, r.Latest, releaseFixture(t, "#!/bin/sh\necho v1.2.3\n", ""), nil, func() bool { return eligible(path, kind) }))
+		httpMirror := download.Config{Method: download.MethodAccelerated, Prefix: "http://mirror.example/proxy"}
+		if got := Plan(r, "v1.0.0", httpMirror); got.CanInstall || got.Mirror != "http://mirror.example" {
+			t.Fatalf("insecure mirror: %+v", got)
+		}
+		testMirrorUpgrade(t)
 		if eligible(path, kind) {
 			t.Fatal("old process can upgrade a replaced executable")
 		}
@@ -63,6 +73,48 @@ func TestLinuxClientImage(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("image: %v %s", err, out)
 			}
+		})
+	}
+}
+
+func testMirrorUpgrade(t *testing.T) {
+	const current = "v1.0.0"
+	const script = "#!/bin/sh\necho v1.2.3\n"
+	for _, mode := range []string{"corrupt", "success"} {
+		t.Run(mode, func(t *testing.T) {
+			files := releaseFiles(t, script, mode)
+			files[endpoint] = `{"tag_name":"v1.2.3","html_url":"https://other.invalid"}`
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				for target, body := range files {
+					if req.RequestURI == "/proxy/"+target {
+						_, _ = io.WriteString(w, body)
+						return
+					}
+				}
+				t.Error("unexpected mirror request", req.RequestURI)
+				http.NotFound(w, req)
+			}))
+			defer server.Close()
+			// Trust the local TLS fixture only in this isolated test process.
+			old := http.DefaultTransport
+			http.DefaultTransport = server.Client().Transport
+			defer func() { http.DefaultTransport = old }()
+			cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL + "/proxy"}
+			plan := Plan(Check(t.Context(), current, cfg), current, cfg)
+			if !plan.CanInstall || plan.Mirror != server.URL || plan.URL != releasePage+"v1.2.3" {
+				t.Fatalf("mirror plan: %+v", plan)
+			}
+			if err := Install(t.Context(), current, plan, download.Config{}, nil); err != errChanged {
+				t.Fatal("accepted changed download source", err)
+			}
+			err := Install(t.Context(), current, plan, cfg, nil)
+			if mode == "corrupt" {
+				if err != errInvalid {
+					t.Fatal("expected checksum rejection", err)
+				}
+				return
+			}
+			testutil.NoError(t, err)
 		})
 	}
 }

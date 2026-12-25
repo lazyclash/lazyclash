@@ -223,3 +223,48 @@ func TestCheckRespectsSelectedProxy(t *testing.T) {
 		})
 	}
 }
+
+func TestClientReleaseNotesByLanguage(t *testing.T) {
+	const command = "升级前请执行以下命令：\nlazyclash off --stop\n完成后重新打开客户端。"
+	const example = "- 升级步骤\nhttps://example.org/guide\n```sh\n# English\nlazyclash upgrade\n```"
+	for _, tc := range []struct{ name, body, zh, en string }{
+		{"unlabelled", "- 支持 Mihomo 和 Nerd Fonts。\r\n\r\n- Support Mihomo and Nerd Fonts.", "- 支持 Mihomo 和 Nerd Fonts。", "- Support Mihomo and Nerd Fonts."},
+		{"headings", "### 首次发布\n管理 Mihomo。\n### Initial release\nManage Mihomo.", "### 首次发布\n管理 Mihomo。", "### Initial release\nManage Mihomo."},
+		{"explicit sections", "### English\n- Rename 中文 to Chinese\n### 简体中文\n- 执行以下命令\nlazyclash upgrade", "- 执行以下命令\nlazyclash upgrade", "- Rename 中文 to Chinese"},
+		{"only Chinese", "修复代理设置。", "修复代理设置。", "修复代理设置。"},
+		{"only English", "### English\nFix downloads.", "Fix downloads.", "Fix downloads."},
+		{"command in Chinese prose", strings.ReplaceAll(command, "\n", "\n\n"), command, command},
+		{"unlabelled example", example, example, example},
+		{"example before translation", example + "\n- Upgrade instructions\nhttps://example.org/en", example, "- Upgrade instructions\nhttps://example.org/en"},
+		{"explicit section with code", "### 简体中文\n" + example + "\n### English\nUpgrade.", example, "Upgrade."},
+		{"ambiguous prose", "修复问题。\nMore details.", "修复问题。\nMore details.", "修复问题。\nMore details."},
+		{"links under headings", "### 首次发布\n[Docs](https://example.org)\n### Initial release\nRead this.", "### 首次发布\n[Docs](https://example.org)", "### Initial release\nRead this."},
+		{"empty", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var r Result
+			r.SetNotes(tc.body)
+			if zh, en := r.NotesFor("zh-Hans"), r.NotesFor("en"); zh != tc.zh || en != tc.en {
+				t.Fatalf("zh %q, en %q", zh, en)
+			}
+		})
+	}
+}
+
+func TestClientReleaseNotesSelectBeforeTruncation(t *testing.T) {
+	for _, prefix := range []string{strings.Repeat("- 更新\n", maxNoteLines+1), strings.Repeat("字", maxNoteRunes+1)} {
+		raw, err := json.Marshal(map[string]string{
+			"tag_name": "v1.1.0", "body": prefix + "\n\x1b[2J- Retry downloads\x1b]52;c;ZmFrZQ==\a\u202e",
+		})
+		testutil.NoError(t, err)
+		r := check(t.Context(), "v1.0.0", endpoint, fixtureClient(t, http.StatusOK, nil, string(raw)))
+		if !strings.HasSuffix(r.Notes, "…") || r.NotesFor("zh-Hans") != r.Notes || r.NotesFor("en") != "- Retry downloads" {
+			t.Fatalf("notes lost or not sanitized: %+v", r)
+		}
+		out, err := json.Marshal(r)
+		testutil.NoError(t, err)
+		if strings.Contains(string(out), "Retry downloads") {
+			t.Fatal("localized notes leaked into the CLI preview")
+		}
+	}
+}

@@ -2,6 +2,7 @@
 package selfupdate
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -47,7 +48,10 @@ type Result struct {
 	URL            string `json:"url,omitempty"`
 	Source         string `json:"source"`
 	Command        string `json:"command,omitempty"`
+	Mirror         string `json:"mirror,omitempty"` // Origin only, for the upgrade confirmation.
 	CanInstall     bool   `json:"canInstall"`
+
+	notesZH, notesEN string
 }
 
 // Check uses the selected download route for public release metadata only.
@@ -117,8 +121,9 @@ func check(ctx context.Context, current, source string, client *http.Client) Res
 	case NotComparable:
 		return Result{Status: Malformed}
 	case Newer:
-		return Result{Status: Newer, Latest: release.Tag, Notes: shortNotes(release.Body),
-			URL: releasePage + url.PathEscape(release.Tag)}
+		r := Result{Status: Newer, Latest: release.Tag, URL: releasePage + url.PathEscape(release.Tag)}
+		r.SetNotes(release.Body)
+		return r
 	case Ahead:
 		return Result{Status: Ahead, Latest: release.Tag}
 	default:
@@ -140,9 +145,9 @@ func compareStable(current, latest string) Status {
 	}
 }
 
-// Do not interpret Markdown or allow release metadata to emit terminal
-// escapes, control characters, bidi overrides, or invisible format controls.
-func shortNotes(body string) string {
+// SetNotes cleans the release once, then limits each translation independently.
+// Notes keeps the original bilingual preview for the CLI JSON output.
+func (r *Result) SetNotes(body string) {
 	body = ansi.Strip(strings.ReplaceAll(body, "\r\n", "\n"))
 	body = strings.Map(func(r rune) rune {
 		switch {
@@ -157,6 +162,80 @@ func shortNotes(body string) string {
 		}
 		return r
 	}, body)
+	r.Notes = shortNotes(body)
+	r.notesZH, r.notesEN = splitNotes(body)
+}
+
+// NotesFor falls back to the published text for single-language releases.
+func (r Result) NotesFor(language string) string {
+	// A result decoded from JSON only carries the public preview.
+	if r.notesZH == "" && r.notesEN == "" && r.Notes != "" {
+		r.SetNotes(r.Notes)
+	}
+	switch language {
+	case "zh-Hans":
+		return cmp.Or(r.notesZH, r.notesEN)
+	case "en":
+		return cmp.Or(r.notesEN, r.notesZH)
+	}
+	return r.Notes
+}
+
+// Older releases use translated headings or lists. Only start a new language
+// at those boundaries so commands, links and examples stay with their text.
+func splitNotes(body string) (string, string) {
+	var zh, en strings.Builder
+	target := &en
+	selectLanguage := func(text string) {
+		// Be conservative about switching to English. List items can also
+		// contain bare links, shell commands and inline code.
+		if strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+			target = &zh
+		} else if len(text) > 0 && text[0] >= 'A' && text[0] <= 'Z' {
+			target = &en
+		}
+	}
+	var explicit, headed bool
+	var fence string
+	for line := range strings.SplitSeq(body, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		switch {
+		case fence != "":
+			if line == fence {
+				fence = ""
+			}
+		case strings.HasPrefix(line, "```"), strings.HasPrefix(line, "~~~"):
+			fence = line[:3]
+		case strings.HasPrefix(line, "#"):
+			switch strings.ToLower(strings.Trim(line, "# ")) {
+			case "中文", "简体中文", "zh-hans":
+				target, explicit = &zh, true
+				continue
+			case "english", "en":
+				target, explicit = &en, true
+				continue
+			}
+			if !explicit {
+				headed = true
+				selectLanguage(strings.TrimLeft(line, "# "))
+			}
+		case explicit || headed:
+			// Keep the whole section, including mixed-language list items.
+		case strings.HasPrefix(line, "- "), strings.HasPrefix(line, "* "):
+			selectLanguage(strings.TrimSpace(line[2:]))
+		case zh.Len() == 0 && en.Len() == 0:
+			selectLanguage(line)
+		}
+		target.WriteString(line)
+		target.WriteByte('\n')
+	}
+	return shortNotes(zh.String()), shortNotes(en.String())
+}
+
+func shortNotes(body string) string {
 	lines := make([]string, 0, maxNoteLines)
 	count := 0
 	for line := range strings.SplitSeq(body, "\n") {

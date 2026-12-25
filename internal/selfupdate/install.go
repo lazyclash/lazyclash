@@ -1,7 +1,7 @@
 package selfupdate
 
 import (
-	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -40,20 +40,19 @@ func RecoveryFailed(err error) bool { return errors.Is(err, errRestore) }
 
 func Install(ctx context.Context, current string, review Result, cfg download.Config, report func(download.Progress)) error {
 	path, kind := runningPath()
-	if !review.CanInstall || review.CurrentVersion != current || review.Source != kind || !Plan(review, current, cfg).CanInstall {
+	plan := Plan(review, current, cfg)
+	if !review.CanInstall || review.CurrentVersion != current || review.Source != kind || !plan.CanInstall || review.Mirror != plan.Mirror {
 		return errChanged
 	}
-	// Never let a third-party accelerator supply both an executable and
-	// its checksum. Plan disables installation for that route.
 	client, err := download.NewClient(cfg, 5*time.Minute)
 	if err != nil {
 		return err
 	}
 	defer client.CloseIdleConnections()
-	return install(ctx, path, review.Latest, client, report, func() bool { return eligible(path, kind) })
+	return install(ctx, path, review.Latest, client, cfg, report, func() bool { return eligible(path, kind) })
 }
 
-func install(ctx context.Context, path, tag string, client *http.Client, report func(download.Progress), unchanged func() bool) error {
+func install(ctx context.Context, path, tag string, client *http.Client, cfg download.Config, report func(download.Progress), unchanged func() bool) error {
 	parent := filepath.Dir(path)
 	dir, err := os.Open(parent)
 	if err != nil {
@@ -74,7 +73,7 @@ func install(ctx context.Context, path, tag string, client *http.Client, report 
 		}
 	}()
 	stage := filepath.Join(work, "lazyclash")
-	if err := stageRelease(ctx, client, tag, stage, report); err != nil {
+	if err := stageRelease(ctx, client, cfg, tag, stage, report); err != nil {
 		return err
 	}
 	if err := verifyVersion(ctx, stage, tag); err != nil {
@@ -178,10 +177,14 @@ func fetch(ctx context.Context, client *http.Client, url string, maxSize int64, 
 	return nil
 }
 
-func stageRelease(ctx context.Context, client *http.Client, tag, stage string, report func(download.Progress)) error {
-	base := version.ProjectURL + "/releases/download/" + tag + "/"
+func stageRelease(ctx context.Context, client *http.Client, cfg download.Config, tag, stage string, report func(download.Progress)) error {
+	// Pin both files to the reviewed tag. Never use URLs from the release notes.
+	base, err := cfg.URL(version.ProjectURL + "/releases/download/" + tag + "/")
+	if err != nil {
+		return err
+	}
 	prefix := "lazyclash_" + tag
-	name := prefix + "_linux_" + runtime.GOARCH + ".tar.gz"
+	name := prefix + "_linux_" + runtime.GOARCH + ".gz"
 	var sums bytes.Buffer
 	if err := fetch(ctx, client, base+prefix+"_SHA256SUMS", 64<<10, &sums, nil); err != nil {
 		return err
@@ -220,48 +223,34 @@ func stageRelease(ctx context.Context, client *http.Client, tag, stage string, r
 	return extract(archive, stage)
 }
 
-// Never extract paths, permissions, symlinks or scripts from the archive.
+// A release is one gzip stream. Never derive a path from its optional name.
 func extract(archive io.Reader, stage string) error {
-	gz, err := gzip.NewReader(archive)
+	input := bufio.NewReader(archive)
+	gz, err := gzip.NewReader(input)
 	if err != nil {
 		return errInvalid
 	}
 	defer gz.Close()
-	bounded := &io.LimitedReader{R: gz, N: maxBinary + (8 << 20)}
-	tr := tar.NewReader(bounded)
-	found := false
-	for {
-		entry, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return errInvalid
-		}
-		if entry.Name != "lazyclash" {
-			continue
-		}
-		if found || entry.Typeflag != tar.TypeReg || entry.Size <= 0 || entry.Size > maxBinary {
-			return errInvalid
-		}
-		found = true
-		f, err := os.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(f, tr)
-		if err == nil {
-			err = f.Chmod(0755)
-		}
-		if err == nil {
-			err = f.Sync()
-		}
-		if err = errors.Join(err, f.Close()); err != nil {
-			return fmt.Errorf("lazyclash: %w", err)
+	gz.Multistream(false)
+	f, err := os.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(f, io.LimitReader(gz, maxBinary+1))
+	if err == nil {
+		// Reading to EOF validates the CRC. Reject extra members and trailing bytes.
+		if _, end := input.Peek(1); end != io.EOF || n == 0 || n > maxBinary {
+			err = errInvalid
 		}
 	}
-	if _, err = io.Copy(io.Discard, bounded); err != nil || bounded.N == 0 || !found {
-		return errInvalid
+	if err == nil {
+		err = f.Chmod(0755)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return fmt.Errorf("lazyclash: %w", err)
 	}
 	return nil
 }
