@@ -6,12 +6,17 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 )
 
 type lifecycleFixture struct {
 	action    string
 	autostart *bool
 	terminal  *bool
+	status    shellproxy.Status
+	active    bool
+	probed    bool
 	removed   int
 	err       error
 }
@@ -29,6 +34,13 @@ func (f *lifecycleFixture) SetTerminalProxy(_ context.Context, enabled bool) err
 	f.terminal = &enabled
 	return f.err
 }
+func (f *lifecycleFixture) EnsureTerminalProxy(context.Context) (shellproxy.Status, error) {
+	return f.status, f.err
+}
+func (f *lifecycleFixture) StopWouldDisconnect(context.Context) bool {
+	f.probed = true
+	return f.active
+}
 
 func TestAutostartSetsExplicitValueWithoutChangingProcess(t *testing.T) {
 	for _, action := range []string{"enable", "disable"} {
@@ -41,17 +53,45 @@ func TestAutostartSetsExplicitValueWithoutChangingProcess(t *testing.T) {
 	}
 }
 
+func TestOnOnlyPrintsRequiredActivation(t *testing.T) {
+	const source = "source '/home/a b/bash.sh'"
+	for _, status := range []shellproxy.Status{
+		{State: "enabling"},
+		{State: "enabling", Applied: true, RevisionOnly: true},
+		{State: "pending", Pending: true, ActivationCommand: source},
+	} {
+		f := &lifecycleFixture{status: status}
+		cmd := onCommand(func() terminalBackend { return f })
+		cmd.SetArgs([]string{})
+		var out, stderr bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&stderr)
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if status.Pending {
+			want = shellActivationNotice(cmd, source) + "\n"
+		}
+		if out.String() != want || stderr.Len() != 0 {
+			t.Fatalf("on %+v: stdout=%q stderr=%q", status, out.String(), stderr.String())
+		}
+	}
+}
+
 func TestOffOnlyStopsAfterSuccessfulDisableRequestAndExplicitFlag(t *testing.T) {
 	for _, tc := range []struct {
 		args   []string
 		err    error
+		active bool
 		action string
 	}{
-		{[]string{}, nil, ""},
-		{[]string{"--stop"}, nil, "stop"},
-		{[]string{"--stop"}, errors.New("unverified shell"), ""},
+		{args: []string{}},
+		{args: []string{"--stop"}, action: "stop"},
+		{args: []string{"--stop"}, action: "stop", active: true},
+		{args: []string{"--stop"}, err: errors.New("unverified shell")},
 	} {
-		f := &lifecycleFixture{err: tc.err}
+		f := &lifecycleFixture{err: tc.err, active: tc.active}
 		cmd := offCommand(func() terminalBackend { return f })
 		cmd.SetArgs(tc.args)
 		var out, stderr bytes.Buffer
@@ -61,7 +101,11 @@ func TestOffOnlyStopsAfterSuccessfulDisableRequestAndExplicitFlag(t *testing.T) 
 		if err := cmd.Execute(); !errors.Is(err, tc.err) || f.terminal == nil || *f.terminal || f.action != tc.action {
 			t.Fatalf("off %v: %+v, %v", tc.args, f, err)
 		}
-		if strings.Contains(stderr.String(), "Mihomo") != (tc.action == "stop") || (out.Len() != 0) != (tc.err == nil) {
+		wantWarning := ""
+		if tc.active {
+			wantWarning = commandLocale(cmd).T("cli.terminal.stopping") + "\n"
+		}
+		if f.probed != (tc.action == "stop") || out.Len() != 0 || stderr.String() != wantWarning {
 			t.Fatalf("off %v: stdout=%q stderr=%q", tc.args, out.String(), stderr.String())
 		}
 	}

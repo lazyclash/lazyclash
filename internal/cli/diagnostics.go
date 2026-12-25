@@ -130,11 +130,15 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 			fmt.Fprintln(&summary, safe(hint))
 		}
 	}
-	if s.ServiceError != "" || s.Service.State == "failed" || s.Service.Active && s.APIError != "" {
+	if needsDoctor(s) {
 		fmt.Fprintln(&summary, tr("cli.status.doctorHint"))
 	}
 	_, err := io.WriteString(w, summary.String())
 	return err
+}
+
+func needsDoctor(s app.Snapshot) bool {
+	return s.ServiceError != "" || s.Service.State == "failed" || s.Service.Active && s.APIError != ""
 }
 
 func statusProxyLine(label, address string, width int) string {

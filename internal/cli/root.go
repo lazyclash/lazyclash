@@ -59,7 +59,8 @@ func newCommand(home, name string, args []string) *cobra.Command {
 			parent.AddCommand(command)
 		}
 	}
-	add(root, "terminal", newOnCommand(current), newOffCommand(current))
+	terminal := func() terminalBackend { return backend }
+	add(root, "terminal", onCommand(terminal), offCommand(terminal))
 	add(root, "instance", newStatusCommand(current))
 	core := &cobra.Command{
 		Use: "core", Short: "Manage Mihomo and its service", GroupID: "instance",

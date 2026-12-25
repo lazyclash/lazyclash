@@ -39,8 +39,12 @@ func TestLinuxIdentityPTY(t *testing.T) {
 		if _, err := attachIdentity(os.Getenv("LAZYCLASH_IDENTITY_TEST_SHELL"), pid); err != nil {
 			report.AttachError = err.Error()
 		}
-		data, _ := json.Marshal(report)
-		testutil.NoError(t, os.WriteFile(os.Getenv("LAZYCLASH_IDENTITY_TEST_REPORT"), data, 0600))
+		data, err := json.Marshal(report)
+		testutil.NoError(t, err)
+		// The parent treats the report's appearance as completion.
+		path := os.Getenv("LAZYCLASH_IDENTITY_TEST_REPORT")
+		testutil.NoError(t, os.WriteFile(path+".tmp", data, 0600))
+		testutil.NoError(t, os.Rename(path+".tmp", path))
 		return
 	}
 	for _, name := range []string{"bash", "zsh", "fish"} {

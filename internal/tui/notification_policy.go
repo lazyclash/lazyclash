@@ -35,7 +35,7 @@ func (m *Model) announcesSuccess(op notificationOperation) bool {
 	case settings.GeoID, "core.remove", "profile.customization.save", "tun-auth":
 		return true
 	case "profile.apply", "profile.add", "profile.create", "profile.validate",
-		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart", "terminal-proxy":
+		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart":
 		return true
 	case "tun", "service.start", "service.stop":
 		// A stopped switch alone cannot show that the next-start policy was saved.
@@ -50,7 +50,7 @@ func (m *Model) announcesSuccess(op notificationOperation) bool {
 		return i >= 0 && n.Items[i].Kind == "working" && slices.ContainsFunc(n.Overlays, func(card notice.Overlay) bool {
 			return card.ItemID == n.Items[i].ID
 		})
-	case "system-proxy":
+	case "system-proxy", "terminal-proxy":
 		return page != "overview"
 	case "install", "upgrade", "ports-apply":
 		return page != op.Page

@@ -144,6 +144,11 @@ def check_terminal_cli(env, run, argv, port, instance):
     if os.path.lexists(config / 'fish/conf.d/lazyclash.fish'):
         raise RuntimeError('Use a disposable account without an existing Fish integration')
 
+    def quiet_toggle(shell, action):
+        output = Path(env['HOME']) / 'toggle-output'
+        shell.command(f'{command} {action} >{shlex.quote(str(output))} 2>&1')
+        assert output.stat().st_size == 0, f'{shell.name} {action} produced unexpected output'
+
     def status():
         state = json.loads(run(argv + ['status', '--json']))
         assert not state['TerminalDefault'], 'session request changed the new-terminal default'
@@ -179,14 +184,14 @@ def check_terminal_cli(env, run, argv, port, instance):
             assert pid > 1
             shell.command('test "$HTTPS_PROXY" = original')
             assert "source '" + str(script) + "'" in shell.command(command + ' on')
-            shell.command(command + ' off')  # Cancel a pending request before loading.
+            quiet_toggle(shell, 'off')  # Cancel a pending request before loading.
             shell.command('source ' + shlex.quote(str(script)))
             shell.command('test "$HTTPS_PROXY" = original')
-            shell.command(command + ' on')
+            quiet_toggle(shell, 'on')
             shell.command(f'test "$http_proxy" = http://127.0.0.1:{port}')
             shell.command(f'test "$ALL_PROXY" = socks5h://127.0.0.1:{port}')
-            assert 'On · applied in this terminal' in shell.command(command + ' status')
-            shell.command(command + ' on')
+            assert f'Terminal Proxy  On · 127.0.0.1:{port}' in shell.command(command + ' status')
+            quiet_toggle(shell, 'on')
             assert_no_shell('off', '--stop')
             assert status()['PID'] == pid, 'repeated enable or non-interactive off restarted/stopped Mihomo'
 
@@ -198,32 +203,40 @@ def check_terminal_cli(env, run, argv, port, instance):
             other.command(f'test "$HTTPS_PROXY" = http://127.0.0.1:{port}')
             shell.command('set -gx NO_PROXY edited; set -gx HTTP_PROXY manual' if name == 'fish'
                           else 'export NO_PROXY=edited HTTP_PROXY=manual')
-            shell.command(command + ' off')
-            shell.command(command + ' off')
+            quiet_toggle(shell, 'off')
+            quiet_toggle(shell, 'off')
             shell.command('not set -q HTTPS_PROXY' if name == 'fish' else 'test "${HTTPS_PROXY+x}" != x')
             shell.command('test "$HTTP_PROXY" = manual')
             shell.command('test "$NO_PROXY" = edited')
             shell.command('not set -q http_proxy' if name == 'fish' else 'test "${http_proxy+x}" != x')
             other.command(f'test "$HTTPS_PROXY" = http://127.0.0.1:{port}')
             assert status()['PID'] == pid, 'plain off stopped or replaced Mihomo'
-            shell.command(command + ' off --stop')  # This terminal is already off.
+            # Keep a real HTTP request in flight through the local mixed port.
+            with socket.create_server(('127.0.0.1', 0)) as origin, socket.create_connection(('127.0.0.1', port), timeout=5) as client:
+                origin.settimeout(5)
+                address = f'127.0.0.1:{origin.getsockname()[1]}'
+                client.sendall(f'GET http://{address}/ HTTP/1.1\r\nHost: {address}\r\n\r\n'.encode())
+                with origin.accept()[0] as upstream:
+                    upstream.settimeout(5)
+                    assert upstream.recv(1) == b'G'
+                    assert 'Stopping Mihomo' in shell.command(command + ' off --stop')
             assert not status()['Active']
             other.command(command + ' off')
             other.command('not set -q HTTPS_PROXY' if name == 'fish' else 'test "${HTTPS_PROXY+x}" != x')
             other.command('test "$NO_PROXY" = example.invalid')
 
-            shell.command(command + ' on')  # Start through an already loaded hook.
+            quiet_toggle(shell, 'on')  # Start through an already loaded hook.
             shell.command(f'test "$http_proxy" = http://127.0.0.1:{port}')
             if name == 'bash':
                 auth = instance.fixture('settings', 'proxy-auth')
                 run(auth, input=json.dumps({'fixture@user': os.urandom(12).hex() + " /:@%'"}))
-                shell.command(command + ' on')
+                quiet_toggle(shell, 'on')
                 check_authenticated_client(shell, port)
                 run(auth, input='{}')
-            shell.command(command + ' off --stop')
+            quiet_toggle(shell, 'off --stop')
             shell.command('not set -q HTTPS_PROXY' if name == 'fish' else 'test "${HTTPS_PROXY+x}" != x')
             assert not status()['Active']
-            shell.command(command + ' off --stop')
+            quiet_toggle(shell, 'off --stop')
             assert not status()['Active']
         assert not script.exists(), 'temporary integration was not removed'
         print(f'PASS {name} CLI startup, isolation, repeated on/off, address cleanup and bypass restoration and off --stop')

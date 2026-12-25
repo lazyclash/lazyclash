@@ -101,6 +101,9 @@ func TestRuntimeUnavailableStatesNeverContactController(t *testing.T) {
 		if _, err := a.Connections(t.Context()); err == nil {
 			t.Fatal("connections accepted an unavailable owned service")
 		}
+		if a.StopWouldDisconnect(t.Context()) {
+			t.Fatal("unavailable service reported active connections")
+		}
 		if err := a.CloseConnection(t.Context(), monitorConnectionID); err == nil {
 			t.Fatal("close accepted an unavailable owned service")
 		}
@@ -109,6 +112,26 @@ func TestRuntimeUnavailableStatesNeverContactController(t *testing.T) {
 		}
 
 	})
+}
+
+func TestStopWouldDisconnectRequiresActiveConnections(t *testing.T) {
+	a, _ := runningApp(t)
+	var calls atomic.Int32
+	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			monitorResponse(w, r, controller.ConnectionSnapshot{Connections: []controller.Connection{monitorConnection(monitorConnectionID)}})
+		case 2:
+			monitorResponse(w, r, controller.ConnectionSnapshot{Connections: []controller.Connection{}})
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	for _, want := range []bool{true, false, false} {
+		if got := a.StopWouldDisconnect(t.Context()); got != want {
+			t.Fatalf("connection probe %d returned %v", calls.Load(), got)
+		}
+	}
 }
 
 func TestRuntimeUsesCoreTotalsIncludingClosedConnectionsAndCounterReset(t *testing.T) {

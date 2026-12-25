@@ -185,3 +185,17 @@ func TestTerminalProxyStatusNextSteps(t *testing.T) {
 		check("on", l.T("cli.terminal.variables"), l.T("network.manualConfig.stopped"), "lazyclash off", "lazyclash on")
 	}
 }
+
+func TestStatusSuggestsDoctorOnce(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		s := app.Snapshot{Installed: true, ServiceError: "unavailable"}
+		for _, state := range []string{"on", "off", "uninstalled"} {
+			s.TerminalProxy.State = state
+			var out bytes.Buffer
+			testutil.NoError(t, printStatus(&out, i18n.New(lang), "test", s))
+			if strings.Count(out.String(), "lazyclash doctor") != 1 {
+				t.Fatalf("unexpected diagnostic hints: %s", out.String())
+			}
+		}
+	}
+}

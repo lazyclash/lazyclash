@@ -17,6 +17,14 @@ func writeJSON(cmd *cobra.Command, v any) error {
 	return e.Encode(v)
 }
 
+func writeUpgradeResult(cmd *cobra.Command, summary string, result any) error {
+	if !interactive(cmd) {
+		return writeJSON(cmd, result)
+	}
+	_, err := fmt.Fprintln(cmd.OutOrStdout(), summary)
+	return err
+}
+
 func reportedError(text string, cause error) error {
 	if cause != nil && cause.Error() == text {
 		return cause

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/testutil"
@@ -64,6 +66,64 @@ func TestCoreUpgradeCLIRequiresConfirmationBeforeBackendAccess(t *testing.T) {
 	cmd.SetErr(&out)
 	if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "--yes") {
 		t.Fatal("unconfirmed upgrade did not explain the explicit confirmation", err)
+	}
+}
+
+func TestCoreUpgradeCLIExplainsBlockedUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		status                  mihomo.UpdateStatus
+		latest, channel, en, zh string
+	}{
+		{mihomo.UpdateNotInstalled, "v1.21.0", "stable", "lazyclash core install", "lazyclash core install"},
+		{mihomo.UpdateAhead, "v1.19.0", "stable", "newer", "高于"},
+		{mihomo.UpdateUnavailable, "v1.21.0", "stable", "recovery is pending", "安装恢复尚未完成"},
+		{mihomo.UpdateIncomparable, "v1.custom", "stable", "cannot be established", "无法确定版本先后"},
+		{mihomo.UpdateIncomparable, "alpha-1234567", "alpha", "--check --channel alpha", "--check --channel alpha"},
+	} {
+		t.Run(string(tc.status)+"/"+tc.channel, func(t *testing.T) {
+			a, svc := installBackend(t)
+			if tc.status != mihomo.UpdateNotInstalled {
+				a.Resolve = func(context.Context, string, download.Config) (release.Info, error) {
+					return release.Info{Version: "v1.20.0"}, nil
+				}
+				install := newInstallCommand(func() *app.App { return a })
+				var setup bytes.Buffer
+				install.SetOut(&setup)
+				install.SetErr(&setup)
+				install.SetArgs([]string{})
+				testutil.NoError(t, install.ExecuteContext(t.Context()))
+			}
+			if tc.status == mihomo.UpdateUnavailable {
+				testutil.NoError(t, os.WriteFile(filepath.Join(a.Home, "install-pending.json"), []byte("{}"), 0600))
+			}
+			a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) {
+				return tc.latest, nil
+			}
+			a.Resolve = func(context.Context, string, download.Config) (release.Info, error) {
+				t.Fatal("blocked upgrade resolved an archive")
+				return release.Info{}, nil
+			}
+			for lang, want := range map[string]string{i18n.English: tc.en, i18n.Chinese: tc.zh} {
+				cmd := newUpgradeCommand(func() *app.App { return a })
+				cmd.Annotations = map[string]string{"i18n.explicit": lang}
+				cmd.SilenceErrors, cmd.SilenceUsage = true, true
+				var out, stderr bytes.Buffer
+				cmd.SetOut(&out)
+				cmd.SetErr(&stderr)
+				cmd.SetArgs([]string{"--yes", "--channel", tc.channel})
+				err := cmd.ExecuteContext(t.Context())
+				if ExitCode(err) != 1 || out.Len() != 0 || stderr.Len() != 0 || svc.actions != 0 {
+					t.Fatalf("unexpected upgrade result: %v, %q, %q, actions=%d", err, out.String(), stderr.String(), svc.actions)
+				}
+				printCommandError(cmd, err)
+				if got := stderr.String(); !strings.Contains(got, want) || tc.status == mihomo.UpdateAhead && (!strings.Contains(got, "v1.20.0") || !strings.Contains(got, tc.latest)) {
+					t.Errorf("%s: got %q, want %q", lang, got, want)
+				}
+				if tc.status == mihomo.UpdateUnavailable && !diag.RequiresAttention(err) {
+					t.Error("lost recovery diagnostic")
+				}
+			}
+		})
 	}
 }
 
@@ -155,7 +215,7 @@ func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 	out.Reset()
 	stderr.Reset()
 	testutil.NoError(t, cmd.ExecuteContext(t.Context()))
-	if err := json.Unmarshal(out.Bytes(), &upgraded); err != nil || upgraded.PreviousVersion != "v1.21.0" || upgraded.InstalledVersion != "v1.21.0" || upgraded.Restarted || svc.actions != 0 || strings.Contains(stderr.String(), "fixture download") {
+	if err := json.Unmarshal(out.Bytes(), &upgraded); err != nil || upgraded.PreviousVersion != "v1.21.0" || upgraded.InstalledVersion != "v1.21.0" || upgraded.Restarted || svc.actions != 0 || stderr.Len() != 0 {
 		t.Fatalf("repeated upgrade: result=%+v progress=%q err=%v", upgraded, stderr.String(), err)
 	}
 }

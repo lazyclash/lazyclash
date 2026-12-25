@@ -210,6 +210,24 @@ func runtimeChanged() error {
 	return diag.New("diagnostic.snapshot.changedRuntime", "Core changed while sampling; reconnecting on the next refresh")
 }
 
+// StopWouldDisconnect is a best-effort warning for an explicit stop. Unlike
+// normal observations, it must not run recovery before stop intent is saved.
+func (a *App) StopWouldDisconnect(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	unlock, err := a.lockHome(ctx)
+	if err != nil {
+		return false
+	}
+	s, client, _, err := a.inspectRuntimeLocked(ctx)
+	unlock()
+	if err != nil || s.State != "ready" {
+		return false
+	}
+	active, err := client.Connections(ctx)
+	return err == nil && len(active.Connections) > 0
+}
+
 func (a *App) Connections(ctx context.Context) (controller.ConnectionSnapshot, error) {
 	s, connections, err := readConfigRuntime(a, ctx, controller.Client.Connections, runtimeChanged())
 	if err != nil {

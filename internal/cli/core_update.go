@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -60,11 +61,29 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 			return writeJSON(cmd, check)
 		}
 		locale := commandLocale(cmd)
-		fmt.Fprintln(cmd.ErrOrStderr(), locale.T("cli.core_update.target", safe(check.InstalledVersion), safe(check.LatestVersion), safe(string(check.Status))))
-		if check.Channel == mihomo.ChannelStable && check.Status == mihomo.UpdateCurrent {
-			return writeJSON(cmd, app.CoreUpgradeResult{InstalledVersion: check.InstalledVersion, PreviousVersion: check.InstalledVersion})
+		switch {
+		case check.Status == mihomo.UpdateNotInstalled:
+			return errors.New(locale.T("cli.status.installHint"))
+		case check.Status == mihomo.UpdateUnavailable:
+			err := errors.New(locale.T("core_update.unavailable"))
+			if check.InstalledError != "" {
+				return errors.Join(err, reportedError(check.InstalledError, check.InstalledDiagnostic))
+			}
+			return err
+		case check.Status == mihomo.UpdateAhead:
+			return errors.New(locale.T("cli.core_update.ahead", safe(check.InstalledVersion), safe(check.LatestVersion)))
+		case check.Channel == mihomo.ChannelAlpha:
+			return errors.New(locale.T("cli.core_update.alpha"))
+		case check.Channel != mihomo.ChannelStable || check.Status == mihomo.UpdateIncomparable:
+			return errors.New(locale.T("core_update.incomparable"))
+		case check.Status == mihomo.UpdateCurrent:
+			return writeUpgradeResult(cmd, locale.T("core_update.current"), app.CoreUpgradeResult{InstalledVersion: check.InstalledVersion, PreviousVersion: check.InstalledVersion})
+		case check.Status == mihomo.UpdateAvailable:
+			fmt.Fprintln(cmd.ErrOrStderr(), locale.T("cli.core_update.target", safe(check.InstalledVersion), safe(check.LatestVersion)))
+		default:
+			return errors.New(locale.T("core_update.unavailable"))
 		}
-		if !yes && check.Status == mihomo.UpdateAvailable && check.Channel == mihomo.ChannelStable {
+		if !yes {
 			fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.core_update.prompt"))
 			confirmed, err := readConfirmation(cmd.Context(), cmd.InOrStdin())
 			if err != nil {
@@ -74,11 +93,13 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 				return diag.New("diagnostic.cli.upgradeDeclined", "upgrade canceled")
 			}
 		}
-		result, err := a.UpgradeCore(cmd.Context(), check, cfg, downloadProgress(cmd))
+		progress := newDownloadProgress(cmd)
+		result, err := a.UpgradeCore(progress.validationContext(cmd.Context()), check, cfg, progress.core)
+		progress.finish()
 		if err != nil {
 			return err
 		}
-		return writeJSON(cmd, result)
+		return writeUpgradeResult(cmd, "Mihomo "+safe(result.InstalledVersion), result)
 	}
 	return cmd
 }

@@ -14,7 +14,7 @@ type serviceBackend interface {
 
 func serviceCommand(action string, backend func() serviceBackend) *cobra.Command {
 	return &cobra.Command{Use: action, Short: strings.ToUpper(action[:1]) + action[1:] + " Mihomo", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		return backend().Control(cmd.Context(), action)
+		return backend().Control(newDownloadProgress(cmd).validationContext(cmd.Context()), action)
 	}}
 }
 

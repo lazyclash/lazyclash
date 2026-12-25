@@ -94,7 +94,9 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 				DiskKnown                                             bool
 			}{plan.Release.Version, plan.Operation, plan.ActualPath, plan.Backend, plan.ExistingVersion, plan.RunningVersion, plan.FreeBytes, plan.DiskKnown})
 		}
-		result, err := a.InstallCore(cmd.Context(), plan, cfg, downloadProgress(cmd))
+		progress := newDownloadProgress(cmd)
+		result, err := a.InstallCore(progress.validationContext(cmd.Context()), plan, cfg, progress.core)
+		progress.finish()
 		if err != nil {
 			return err
 		}
