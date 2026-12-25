@@ -16,21 +16,55 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
 type geoCandidate struct {
 	Data          string
-	Before, After map[string]string // Runtime filenames, including case and MMDB aliases, to content hashes.
-	Sources       map[string]string // Logical database type to source identity.
+	Before, After map[string]string          // Runtime filenames, including case and MMDB aliases, to content hashes.
+	Sources       map[string]string          // Configured download addresses, independent of installed bytes.
+	takeover      map[string]bool            // Verified default files to publish even when the bytes match.
+	inherited     map[string]string          // Local files already supplied to this probe.
+	tried         map[string]map[string]bool // Content hashes already tested per database.
+	downloadKind  string
+	endDownload   func(context.Context, bool)
 	stage         string
+	release       func() // Keeps recovery from removing a live, unlocked validation.
 	assetFreeSHA  string // For the exact validation input, never a list of private paths.
+}
+
+func (c *geoCandidate) filesChanged() bool {
+	return len(c.takeover) != 0 || !maps.Equal(c.Before, c.After)
+}
+
+// Recording a source for a manual file and backing up the original must
+// agree, including when an explicit default download matched it exactly.
+func (c *geoCandidate) replaces(name string) bool {
+	return c.takeover[name] || c.Before[name] != c.After[name]
+}
+
+// A URL-only change must not turn an untracked local file into a managed
+// download. Its first actual replacement still needs a permanent backup.
+func (c *geoCandidate) recordedSources(previous map[string]string) map[string]string {
+	sources := maps.Clone(c.Sources)
+	for name := range c.Before {
+		if kind := geoFileKind(name); previous[kind] == "" && !c.replaces(name) {
+			delete(sources, kind)
+		}
+	}
+	return sources
 }
 
 func (c *geoCandidate) Close() {
 	if c != nil {
+		c.finishDownload(context.Background(), false)
 		_ = os.RemoveAll(c.stage)
+		if c.release != nil {
+			c.release()
+			c.release = nil
+		}
 	}
 }
 
@@ -51,8 +85,8 @@ func geoFileKind(name string) string {
 const geoStagePrefix = ".validate-geo-"
 const geoStageOwner = "lazyclash isolated validation v1\n"
 
-// The management lock excludes ongoing candidate preparation. An interrupted
-// validator's data never participates in recovery of a published generation.
+// Staging is serialized by the management lock. Background checks hold a
+// separate lock on the owner marker which the OS drops on process exit.
 func (a *App) cleanGeoCandidates() error {
 	items, err := os.ReadDir(a.Home)
 	if err != nil {
@@ -72,6 +106,10 @@ func (a *App) cleanGeoCandidates() error {
 			f.Close()
 			continue
 		}
+		if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+			f.Close()
+			continue
+		}
 		raw, err := io.ReadAll(io.LimitReader(f, int64(len(geoStageOwner))+1))
 		f.Close()
 		if err == nil && string(raw) == geoStageOwner {
@@ -83,9 +121,21 @@ func (a *App) cleanGeoCandidates() error {
 	return nil
 }
 
-// prepareGeoCandidate validates once against private bytes. Its caller either
+// prepareGeoCandidate validates against private bytes. Its caller either
 // discards them (for a preview) or publishes precisely the files -t used.
-func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, cfg []byte) (*geoCandidate, error) {
+func (a *App) prepareGeoCandidate(ctx context.Context, bin string, cfg []byte) (*geoCandidate, error) {
+	c, err := a.stageGeoCandidate(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.validateGeoCandidate(ctx, bin, cfg, c); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (a *App) stageGeoCandidate(ctx context.Context, cfg []byte) (*geoCandidate, error) {
 	sources, err := mihomo.GeoSources(cfg)
 	if err != nil {
 		return nil, err
@@ -123,15 +173,8 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 		return nil, err
 	}
 	var paths []string
-	inherited := make(map[string]string)
 	for _, entry := range entries {
 		name := entry.Name()
-		if kind := geoFileKind(name); kind != "" {
-			if m.GeoSources[kind] != sources[kind] {
-				continue
-			}
-			inherited[name] = before[name]
-		}
 		// The profile cache is process-owned and may be mid-write. Sockets and
 		// other device nodes are not inputs to a configuration parse.
 		if name == "cache.db" || name == ".cache" || !(entry.Type().IsRegular() || entry.IsDir() || entry.Type() == os.ModeSymlink) {
@@ -153,7 +196,7 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 	if err != nil {
 		return nil, err
 	}
-	if !maps.Equal(copied, inherited) {
+	if !maps.Equal(copied, before) {
 		return nil, diag.New("diagnostic.geo.changed", "GEO data changed during validation")
 	}
 	// A corrupt unused database must not block MATCH-only profiles. Let -t
@@ -163,28 +206,38 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 			_, err := inspectGeoFile(ctx, c.Data, name, true)
 			if errors.Is(err, errInvalidGeoMMDB) {
 				err = os.Remove(filepath.Join(c.Data, name))
+				delete(copied, name)
 			}
 			if err != nil {
 				return nil, err
 			}
 		}
 	}
-	if err := a.validateGeoCandidateConfig(ctx, bin, cfg, c); err != nil {
-		return nil, err
-	}
-	c.After, err = inspectGeoFiles(ctx, c.Data, true)
-	if err != nil {
-		return nil, err
-	}
+	c.inherited = copied
 	ready = true
 	return c, nil
+}
+
+func (a *App) validateGeoCandidate(ctx context.Context, bin string, cfg []byte, c *geoCandidate) error {
+	defer c.finishDownload(ctx, false) // Even on failure, release before taking the instance lock again.
+	if err := a.validateGeoCandidateConfig(ctx, bin, cfg, c); err != nil {
+		return err
+	}
+	var err error
+	c.After, err = inspectGeoFiles(ctx, c.Data, true)
+	if err == nil {
+		a.rememberCustomGeo(ctx, c)
+		c.finishDownload(ctx, true)
+	}
+	return err
 }
 
 // Use the same candidate-relative configuration for the incoming core and
 // any second pass that checks whether rollback can use these exact files.
 func (a *App) validateGeoCandidateConfig(ctx context.Context, bin string, cfg []byte, c *geoCandidate) error {
 	_, _, live := a.paths()
-	raw, assets, err := mihomo.ValidationConfig(cfg, live)
+	allowed := make(map[string]bool)
+	raw, assets, managed, err := mihomo.CandidateConfig(cfg, live, allowed)
 	if err != nil {
 		return err
 	}
@@ -199,6 +252,22 @@ func (a *App) validateGeoCandidateConfig(ctx context.Context, bin string, cfg []
 	if err := a.systemFile(config, 0640); err != nil {
 		return err
 	}
+	c.tried = nil
+	ctx = mihomo.WithCandidateGeo(ctx, managed, func(ctx context.Context, asset geodata.Asset, report func(download.Progress)) (bool, error) {
+		reused, err := a.prepareCandidateAsset(ctx, c, asset, report)
+		if err != nil || reused || c.Sources[asset.Kind] == builtinGeoSources[asset.Kind] {
+			return reused, err
+		}
+		// No local copy could satisfy this rule. Let Mihomo fetch just this
+		// custom file, with its original URL and its own download semantics.
+		allowed[asset.Kind] = true
+		delete(managed, asset.Filename)
+		raw, _, _, err := mihomo.CandidateConfig(cfg, live, allowed)
+		if err != nil {
+			return false, err
+		}
+		return false, os.WriteFile(config, raw, 0600)
+	})
 	return a.validateBinaryConfig(ctx, bin, config, c.Data)
 }
 

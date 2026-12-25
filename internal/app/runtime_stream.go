@@ -86,8 +86,6 @@ func (a *App) StreamRuntime(ctx context.Context, emit func(RuntimeEvent)) error 
 	watcherDone := make(chan struct{})
 	go func() {
 		defer close(watcherDone)
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
 		for watchCtx.Err() == nil {
 			snapshot, client, identity := a.inspectRuntimeSession(watchCtx)
 			select {
@@ -95,8 +93,10 @@ func (a *App) StreamRuntime(ctx context.Context, emit func(RuntimeEvent)) error 
 			case <-watchCtx.Done():
 				return
 			}
+			// A slow binary verification may outlast a tick. Wait from completion
+			// so foreground actions can acquire the instance lock between checks.
 			select {
-			case <-ticker.C:
+			case <-time.After(time.Second):
 			case <-watchCtx.Done():
 				return
 			}

@@ -193,7 +193,9 @@ func TestGeoBackupSurvivesStopDuringCoreUpdate(t *testing.T) {
 			before, err := hashGeoFiles(t.Context(), live)
 			testutil.NoError(t, err)
 			c := &geoCandidate{Data: t.TempDir(), Before: before, After: maps.Clone(before), Sources: maps.Clone(m.GeoSources)}
-			c.Sources["geosite"] = digest([]byte("other source"))
+			replacement := bytes.Repeat(site, 2)
+			c.After["GeoSite.dat"] = digest(replacement)
+			write(t, filepath.Join(c.Data, "GeoSite.dat"), replacement)
 			status, _ := svc.Inspect(t.Context())
 			stops := 0
 			svc.actionHook = func(_ context.Context, action string) error {
@@ -243,5 +245,24 @@ func TestGeoBackupSurvivesStopDuringCoreUpdate(t *testing.T) {
 			}
 			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 		})
+	}
+}
+
+func TestGeoAddressChangeAlonePreservesFilesAndUntrackedStatus(t *testing.T) {
+	before := map[string]string{"GeoSite.dat": digest(geotest.GeoSite()), "GeoIP.dat": digest(geotest.GeoIP())}
+	old := map[string]string{"geosite": digest([]byte("old"))}
+	next := map[string]string{"geosite": digest([]byte("next")), "geoip": digest([]byte("next IP"))}
+	c := &geoCandidate{Before: before, After: maps.Clone(before), Sources: next}
+	if c.filesChanged() || planGeoTransition(old, c) != nil {
+		t.Fatal("URL-only change scheduled a database replacement")
+	}
+	saved := c.recordedSources(old)
+	if saved["geosite"] != next["geosite"] || saved["geoip"] != "" || next["geoip"] == "" {
+		t.Fatal("lost new configured source or adopted an untracked file")
+	}
+	c.After["GeoIP.dat"] = digest([]byte("verified replacement"))
+	g := planGeoTransition(saved, c)
+	if g == nil || len(g.Kinds) != 1 || !g.Untracked["geoip"] || c.recordedSources(saved)["geoip"] != next["geoip"] {
+		t.Fatal("real change did not protect the untracked file")
 	}
 }

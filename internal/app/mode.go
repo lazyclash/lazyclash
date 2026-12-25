@@ -41,12 +41,12 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 		if err != nil {
 			return err
 		}
-		candidate, err := a.prepareGeoCandidate(ctx, bin, m, nextConfig)
+		candidate, err := a.prepareGeoCandidate(ctx, bin, nextConfig)
 		if err != nil {
 			return err
 		}
 		defer candidate.Close()
-		if geoCandidateNeedsPublication(candidate, m) {
+		if candidate.filesChanged() {
 			return a.publishPreparedGeo(ctx, base.target, m, nextConfig, status, candidate)
 		}
 		if previous == m.Mode && bytes.Equal(base.raw, nextConfig) {

@@ -372,12 +372,12 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 	}
 	base := filepath.Join(a.Home, "installation")
 	old, cfg := deployed.target, deployed.raw
-	candidate, err := a.prepareGeoCandidate(ctx, newBin, m, cfg)
+	candidate, err := a.prepareGeoCandidate(ctx, newBin, cfg)
 	if err != nil {
 		return err
 	}
 	defer candidate.Close()
-	if geoCandidateNeedsPublication(candidate, m) {
+	if candidate.filesChanged() {
 		status, err := a.profileServiceStatus(ctx)
 		if err != nil {
 			return err

@@ -137,12 +137,12 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 		if err != nil {
 			return err
 		}
-		candidate, err := a.prepareGeoCandidate(ctx, bin, m, nextConfig)
+		candidate, err := a.prepareGeoCandidate(ctx, bin, nextConfig)
 		if err != nil {
 			return err
 		}
 		defer candidate.Close()
-		if geoCandidateNeedsPublication(candidate, m) {
+		if candidate.filesChanged() {
 			// Repair the old configuration first. A rejected TUN permission change
 			// can then restore that generation without downloading its GEO inputs.
 			sources, err := mihomo.GeoSources(base.raw)

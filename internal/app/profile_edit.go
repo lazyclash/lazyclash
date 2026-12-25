@@ -107,7 +107,7 @@ func (a *App) commitCustomizationWithReload(ctx context.Context, lib profile.Lib
 	}
 	var candidate *geoCandidate
 	if target != "" && (!selected || digest(built.config) != m.SHA) {
-		candidate, err = a.prepareProfileCandidate(ctx, id, m, built.config)
+		candidate, err = a.prepareProfileCandidate(ctx, id, built.config)
 		if err != nil {
 			return err
 		}
@@ -134,7 +134,7 @@ func (a *App) commitCustomizationWithReload(ctx context.Context, lib profile.Lib
 			return err
 		}
 		if activeChange {
-			update := generationUpdate{apply: reload, published: &published}
+			update := generationUpdate{apply: reload, reloadGeo: true, published: &published}
 			return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate, update)
 		}
 		return a.library().Save(lib, old)

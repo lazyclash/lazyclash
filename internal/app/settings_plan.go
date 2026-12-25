@@ -196,11 +196,11 @@ func (a *App) checkRuntimeSettings(ctx context.Context, m manifest, deployed dep
 		if err := checkRuntimePorts(ctx, m, proposed, status); err != nil {
 			return plan, nil, err
 		}
-		checked.geo, err = a.prepareGeoCandidate(ctx, bin, m, effective)
+		checked.geo, err = a.prepareGeoCandidate(ctx, bin, effective)
 		if err != nil {
 			return plan, nil, err
 		}
-		if status.Active && geoCandidateNeedsPublication(checked.geo, m) {
+		if status.Active && checked.geo.filesChanged() {
 			plan.RestartRequired = true
 		}
 	}

@@ -68,7 +68,9 @@ func TestGeoRecoveryRestoresRequiredCategoryWhenDATTruncatesBetweenEntries(t *te
 	before, err := hashGeoFiles(t.Context(), live)
 	testutil.NoError(t, err)
 	c := &geoCandidate{Data: t.TempDir(), Before: before, After: maps.Clone(before), Sources: maps.Clone(m.GeoSources)}
-	c.Sources["mmdb"] = digest([]byte("different country source"))
+	country := geotest.CountryMMDB()
+	c.After["geoip.metadb"] = digest(country)
+	write(t, filepath.Join(c.Data, "geoip.metadb"), country)
 	svc.active = true
 	status, _ := svc.Inspect(t.Context())
 	interrupted := errors.New("management interrupted after signaling stop")

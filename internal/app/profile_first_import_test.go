@@ -217,11 +217,13 @@ func TestFirstImportRestartsForChangedGeoData(t *testing.T) {
 	_, _, liveData := a.paths()
 	write(t, filepath.Join(liveData, "GeoSite.dat"), []byte("previous GEO data"))
 	a.Validate = func(_ context.Context, _, _, data string) error {
-		assertMissing(t, filepath.Join(data, "GeoSite.dat"))
+		if string(read(t, filepath.Join(data, "GeoSite.dat"))) != "previous GEO data" {
+			t.Fatal("first import did not try the previous local copy")
+		}
 		write(t, filepath.Join(data, "GeoSite.dat"), []byte("new GEO data"))
 		return nil
 	}
-	source := fixtureFile(t, "geo.yaml", []byte("geox-url: {geosite: https://example.invalid/custom.dat}\nrules: ['MATCH,DIRECT']"))
+	source := fixtureFile(t, "geo.yaml", []byte("geox-url: {geosite: https://example.invalid/custom.dat}\nrules: ['GEOSITE,us,DIRECT']"))
 	got, err := a.ImportProfile(t.Context(), ProfileDraft{Address: source})
 	if err != nil || !got.Selected || *reloads != 0 || !slices.Equal(svc.actions, []string{"stop", "restart"}) || !svc.active {
 		t.Fatalf("GEO switch: result=%+v, reloads=%d, actions=%v, active=%v, err=%v", got, *reloads, svc.actions, svc.active, err)

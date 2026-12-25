@@ -58,7 +58,7 @@ func (a *App) applyProfileLocked(ctx context.Context, lib profile.Library, old [
 	if err != nil {
 		return a.recordProfileValidation(ctx, lib, old, name, m, built.notices, err)
 	}
-	candidate, err := a.prepareProfileCandidate(ctx, name, m, built.config)
+	candidate, err := a.prepareProfileCandidate(ctx, name, built.config)
 	if err != nil {
 		return a.recordProfileValidation(ctx, lib, old, name, m, built.notices, err)
 	}
@@ -77,7 +77,7 @@ func (a *App) applyProfileLocked(ctx context.Context, lib profile.Library, old [
 // previous one. The publisher chooses how to apply it to a running service.
 func (a *App) publishProfileSelection(ctx context.Context, old string, m manifest, built profileBuild, status service.Status, candidate *geoCandidate) error {
 	m.Applied, m.Build, m.EditNotices = built.recipe.Profile, &built.recipe, built.notices
-	return a.publishProfileGeneration(ctx, old, m, built.config, status, generationUpdate{apply: controller.Client.Reload}, candidate)
+	return a.publishProfileGeneration(ctx, old, m, built.config, status, generationUpdate{apply: controller.Client.Reload, reloadGeo: true}, candidate)
 }
 
 func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) {

@@ -139,7 +139,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 	if err != nil {
 		return err
 	}
-	if p.Geo != nil && (!p.Geo.valid() || p.HotReload || p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
+	if p.Geo != nil && !p.validGeoTransition() {
 		return errors.New("invalid GEO recovery journal")
 	}
 	barrier := p.Geo != nil && target == geoBarrier(p.Old)
@@ -224,7 +224,34 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 				}
 			}
 		}
-		if err := a.restoreGeo(ctx, p, current, target, false); err != nil {
+		// Only the live publisher can confirm the outcome of its requests.
+		// Crash recovery or a lost reply always takes the stopped-core path.
+		if expected != nil && p.HotReload && p.Geo.Ready && p.Reloading == nil && target != p.Old {
+			published := target == p.New
+			if published {
+				if err := store.Switch(current, geoBarrier(p.Old), target); err != nil {
+					return err
+				}
+				target = geoBarrier(p.Old)
+			}
+			hotErr := a.restoreHotGeo(ctx, &p, &raw, published)
+			if _, err := readRecoveryJournal(path, raw); err != nil {
+				return errors.Join(hotErr, err)
+			}
+			if err := a.checkGenerationOwner(target, applyJournalName); err != nil {
+				return errors.Join(hotErr, err)
+			}
+			if guard, err := a.generationGuard(p.Old); err != nil || guard != p.OldGuard {
+				return errors.Join(hotErr, err, generationChanged())
+			}
+			if hotErr == nil {
+				if err := store.Switch(current, p.Old, target); err != nil {
+					return err
+				}
+				return a.finishGeoJournal(p, raw)
+			}
+		}
+		if err := a.restoreGeo(ctx, p, current, target, p.HotReload); err != nil {
 			return err
 		}
 		target = p.Old
@@ -248,7 +275,7 @@ func (a *App) recoverGenerations(ctx context.Context, expected []byte) error {
 	if err != nil && stopped == nil {
 		return err
 	}
-	if p.HotReload {
+	if p.HotReload && p.Geo == nil {
 		if err := a.restoreHotProfile(ctx, m, &p, &raw, stopped != nil || (intent.Desired.Known && !intent.Desired.Running)); err != nil {
 			return err
 		}

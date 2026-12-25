@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"maps"
 	"net"
 	"strconv"
 	"time"
@@ -265,7 +264,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 			return a.suggestStartPort(ctx, m, deployed.target, m.Port, err)
 		}
 	}
-	candidate, err := a.prepareGeoCandidate(ctx, bin, m, deployed.raw)
+	candidate, err := a.prepareGeoCandidate(ctx, bin, deployed.raw)
 	if err != nil {
 		return err
 	}
@@ -274,7 +273,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	if err != nil {
 		return err
 	}
-	needsGeo := geoCandidateNeedsPublication(candidate, m)
+	needsGeo := candidate.filesChanged()
 	if status.State == "deactivating" || status.State == "reloading" || (needsGeo && !status.Active && !serviceStopped(status)) {
 		return diag.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
 	}
@@ -362,8 +361,4 @@ func (a *App) retryLimitedStart(ctx context.Context, action string, svc startLim
 		return errors.Join(err, resetErr)
 	}
 	return a.Service.Action(ctx, action)
-}
-
-func geoCandidateNeedsPublication(c *geoCandidate, m manifest) bool {
-	return !maps.Equal(c.Before, c.After) || !maps.Equal(c.Sources, m.GeoSources)
 }

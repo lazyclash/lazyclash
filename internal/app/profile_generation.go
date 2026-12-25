@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"path/filepath"
 	"time"
 
@@ -19,7 +18,7 @@ func (a *App) publishProfileRefreshUpdate(ctx context.Context, old string, m man
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if digest(cfg) == m.SHA && (candidate == nil || !geoCandidateNeedsPublication(candidate, m)) {
+	if digest(cfg) == m.SHA && (candidate == nil || !candidate.filesChanged()) {
 		// A new source revision can build to exactly the same YAML. Pin the
 		// revision on disk without contacting the service or its controller.
 		if update.authorize != nil {
@@ -43,6 +42,7 @@ func (a *App) publishProfileRefreshUpdate(ctx context.Context, old string, m man
 
 type generationUpdate struct {
 	apply     controller.ConfigUpdate
+	reloadGeo bool // Subscription switches and edits apply the full configuration.
 	modePatch bool // Only the routing mode can differ, so recovery can verify it in place.
 	// Check the actual service impact before creating a generation or journal.
 	authorize func(status service.Status, restart bool) (bool, error)
@@ -68,34 +68,40 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 	if candidate != nil {
 		// A candidate may have been checked by a replacement binary or seeded
 		// with specific assets. Do not silently rebuild it using the live core.
-		_, _, data := a.paths()
-		currentFiles, err := hashGeoFiles(ctx, data)
-		if err != nil {
+		if err := a.checkGeoSnapshot(ctx, candidate.Before); err != nil {
 			return err
 		}
-		if !maps.Equal(currentFiles, candidate.Before) {
-			return diag.New("diagnostic.geo.changed", "GEO data changed during validation")
-		}
 		change = planGeoTransition(m.GeoSources, candidate)
-		m.GeoSources = candidate.Sources
 		if change != nil {
-			hot = false
+			hot = hot && update.reloadGeo && status.Active
 		}
+		m.GeoSources = candidate.recordedSources(m.GeoSources)
 	}
 	// Only the managed mixed, HTTP and SOCKS listeners capture both Fast Open and
 	// keepalive on creation. Redir and TProxy ignore inbound-tfo and apply
 	// keepalive to each newly accepted connection.
 	hasManagedTCPListener := m.Port != 0 || m.Listeners.HTTPPort != 0 || m.Listeners.SOCKSPort != 0
-	if hot && status.Active && hasManagedTCPListener && digest(cfg) != m.SHA {
-		deployed, err := a.readGenerationConfig(old, m.SHA)
+	checkListeners := hot && status.Active && hasManagedTCPListener && digest(cfg) != m.SHA
+	var deployed []byte
+	if checkListeners || hot && change != nil {
+		var err error
+		deployed, err = a.readGenerationConfig(old, m.SHA)
 		if err != nil {
 			return err
 		}
+	}
+	if checkListeners {
 		changed, err := mihomo.ConfigTCPListenerPolicyChanged(deployed, cfg)
 		if err != nil {
 			return err
 		}
 		hot = !changed
+	}
+	if hot && change != nil {
+		hot = a.canReloadGeo(ctx, m, status, candidate, change)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	if update.authorize != nil {
 		if ok, err := update.authorize(status, status.Active && !hot); err != nil || !ok {
@@ -108,6 +114,10 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 	}
 	defer tx.discard()
 	tx.Active, tx.HotReload, tx.Geo = status.Active, hot, change
+	if hot && change != nil {
+		process := profileProcess(status)
+		change.Process = &process
+	}
 	tx.ModePatch = status.Active && hot && update.modePatch
 	if err := a.checkProfileProcess(ctx, status); err != nil {
 		return err
@@ -116,11 +126,16 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 		return err
 	}
 	rollback := func(cause error) error {
-		// A recovery can need a full controller request followed by readiness.
-		cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
+		// A GEO rollback may require a guard, a reverse update and a final
+		// reload. Leave time to stop and restore even after a lost response.
+		limit := time.Minute
+		if tx.HotReload && change != nil {
+			limit = 2 * time.Minute
+		}
+		cleanup, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		recoveryErr := tx.restore(cleanup)
-		if !hot {
+		if !tx.HotReload {
 			if recoveryErr != nil {
 				return diag.New("diagnostic.recovery.profileSwitch", "profile switch failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
 			}
@@ -140,7 +155,12 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 		return diag.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
 	}
 	if change != nil {
-		if err := a.installGeoCandidate(ctx, tx.current, &tx.pending, &tx.raw, candidate); err != nil {
+		if tx.HotReload {
+			err = tx.installHotGeo(ctx, m, status, deployed, candidate)
+		} else {
+			err = a.installGeoCandidate(ctx, tx.current, &tx.pending, &tx.raw, candidate)
+		}
+		if err != nil {
 			return rollback(err)
 		}
 	}
@@ -148,12 +168,15 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 		return rollback(err)
 	}
 	if status.Active {
-		if hot {
+		if tx.HotReload {
 			err = a.applyProfileReady(ctx, m, status, &tx.pending, &tx.raw, update.apply)
+			if err == nil && change != nil {
+				err = a.confirmGeoReload(ctx, m, status, candidate.Sources, candidate.After)
+			}
 		} else {
 			err = a.restartReady(ctx, m)
 		}
-	} else if hot {
+	} else if tx.HotReload {
 		err = a.checkProfileProcess(ctx, status)
 	}
 	if err != nil {

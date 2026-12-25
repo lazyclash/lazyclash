@@ -87,7 +87,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		fresh.Proposed.secretRevision = m.SecretRevision
 	}
 	change := planGeoTransition(m.GeoSources, checked.geo)
-	m.GeoSources = checked.geo.Sources
+	m.GeoSources = checked.geo.recordedSources(m.GeoSources)
 	tx, err := a.stageApply(checked.target, m, checked.config, checked.geo)
 	if err != nil {
 		return err

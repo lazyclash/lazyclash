@@ -176,7 +176,16 @@ func (tx *generationChange) finish(rollback func(error) error) error {
 		return err
 	}
 	if tx.Geo != nil {
-		return tx.app.commitGeoJournal(&tx.pending, &tx.raw)
+		tx.Geo.Committed = true
+		if err := tx.app.saveGeoJournal(&tx.pending, &tx.raw); err != nil {
+			// A rename can succeed before a sync fails. Only the original,
+			// uncommitted journal still authorizes rolling back the switch.
+			if _, readErr := readRecoveryJournal(tx.journal(), tx.raw); readErr == nil {
+				return rollback(err)
+			}
+			return err
+		}
+		return tx.app.finishGeoJournal(tx.pending, tx.raw)
 	}
 	if err := store.Remove(tx.journal(), tx.raw); err != nil {
 		// A failed sync after unlink has no undo record.

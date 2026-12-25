@@ -21,6 +21,7 @@ import (
 // Before includes unrelated active databases: stopping the core can interrupt its
 // in-place updater even for a family the candidate does not replace.
 type geoTransition struct {
+	Process     *reloadProcess    `json:"process,omitempty"`   // Only this process may roll back in place.
 	Untracked   map[string]bool   `json:"untracked,omitempty"` // Old resources with no source record.
 	Kinds       map[string]bool   `json:"kinds"`
 	Before      map[string]string `json:"before"`
@@ -31,13 +32,10 @@ type geoTransition struct {
 
 func planGeoTransition(oldSources map[string]string, c *geoCandidate) *geoTransition {
 	kinds := make(map[string]bool)
-	for kind, source := range c.Sources {
-		if source != oldSources[kind] {
-			kinds[kind] = true
-		}
-	}
-	for name, hash := range c.Before {
-		if hash != c.After[name] {
+	// URL changes alone do not replace files. Explicit takeovers use the
+	// same durable backup and rollback as a change in content.
+	for name := range c.Before {
+		if c.replaces(name) {
 			kinds[geoFileKind(name)] = true
 		}
 	}
@@ -95,6 +93,23 @@ func (g *geoTransition) valid() bool {
 	return true
 }
 
+func (p *pending) validGeoTransition() bool {
+	g := p.Geo
+	if !g.valid() || p.HotReload != (g.Process != nil) || p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "" {
+		return false
+	}
+	if !p.HotReload {
+		return true
+	}
+	if !p.Active || g.Process.PID <= 0 || p.ModePatch || p.ListenerPatch || p.PreviousTerminalDefault != nil {
+		return false
+	}
+	if g.Ready && !g.BackupReady || p.Reloading != nil && (!g.Ready || g.Committed || *p.Reloading != *g.Process) {
+		return false
+	}
+	return reloadableGeoFiles(g.Before, g.Before, g.Kinds)
+}
+
 // If current points to a regular file, current/config.yaml resolves to ENOTDIR.
 // This durably fences systemd restarts using the original, verified ExecStart
 // on both scopes, even if power fails between two database renames.
@@ -108,11 +123,15 @@ func (a *App) geoUndoDirectory(p pending) string {
 	return filepath.Join(a.Home, prefix+filepath.Base(p.New))
 }
 
-func (a *App) prepareProfileCandidate(ctx context.Context, profile string, m manifest, cfg []byte) (*geoCandidate, error) {
+func profileValidationError(profile string, err error) error {
+	return diag.New("diagnostic.profile.validate", "profile %s failed core validation: %w", profile, err)
+}
+
+func (a *App) prepareProfileCandidate(ctx context.Context, profile string, cfg []byte) (*geoCandidate, error) {
 	bin, _, _ := a.paths()
-	candidate, err := a.prepareGeoCandidate(ctx, bin, m, cfg)
+	candidate, err := a.prepareGeoCandidate(ctx, bin, cfg)
 	if err != nil {
-		return nil, diag.New("diagnostic.profile.validate", "profile %s failed core validation: %w", profile, err)
+		return nil, profileValidationError(profile, err)
 	}
 	return candidate, nil
 }
@@ -140,14 +159,6 @@ func (a *App) saveGeoJournal(p *pending, raw *[]byte) error {
 	}
 	*raw = next
 	return nil
-}
-
-func (a *App) commitGeoJournal(p *pending, raw *[]byte) error {
-	p.Geo.Committed = true
-	if err := a.saveGeoJournal(p, raw); err != nil {
-		return err
-	}
-	return a.finishGeoJournal(*p, *raw)
 }
 
 func (a *App) finishGeoJournal(p pending, raw []byte) error {
@@ -191,6 +202,13 @@ func (a *App) finishGeoJournal(p pending, raw []byte) error {
 }
 
 func (a *App) installGeoCandidate(ctx context.Context, current string, p *pending, raw *[]byte, c *geoCandidate) error {
+	if err := a.prepareGeoSwitch(ctx, current, p, raw, c); err != nil {
+		return err
+	}
+	return a.placeGeoFiles(ctx, a.geoUndoDirectory(*p), c.Data, selectedGeoFiles(c.After, p.Geo.Kinds), p.Geo.Kinds)
+}
+
+func (a *App) prepareGeoSwitch(ctx context.Context, current string, p *pending, raw *[]byte, c *geoCandidate) error {
 	_, _, runtime := a.paths()
 	undo := a.geoUndoDirectory(*p)
 	if err := os.Mkdir(undo, 0700); err != nil {
@@ -204,6 +222,7 @@ func (a *App) installGeoCandidate(ctx context.Context, current string, p *pendin
 			return err
 		}
 	}
+	a.cacheDisplacedGeo(ctx, undo, c)
 	if err := store.SyncDir(undo); err != nil {
 		return err
 	}
@@ -216,21 +235,28 @@ func (a *App) installGeoCandidate(ctx context.Context, current string, p *pendin
 	}
 	// A stop job also drains a start/automatic restart already queued before
 	// the barrier was published. It does not change the user's desired state.
-	if err := a.stopGeoService(ctx, p.Active); err != nil {
+	if !p.HotReload {
+		if err := a.stopGeoService(ctx, p.Active); err != nil {
+			return err
+		}
+	}
+	if err := a.checkGeoSnapshot(ctx, c.Before); err != nil {
 		return err
 	}
+	p.Geo.Ready = true
+	return a.saveGeoJournal(p, raw)
+}
+
+func (a *App) checkGeoSnapshot(ctx context.Context, expected map[string]string) error {
+	_, _, runtime := a.paths()
 	snapshot, err := hashGeoFiles(ctx, runtime)
 	if err != nil {
 		return err
 	}
-	if !maps.Equal(snapshot, c.Before) {
-		return errors.New("GEO data changed during configuration validation; retry with the updated files")
+	if !maps.Equal(snapshot, expected) {
+		return diag.New("diagnostic.geo.changed", "GEO data changed during validation")
 	}
-	p.Geo.Ready = true
-	if err := a.saveGeoJournal(p, raw); err != nil {
-		return err
-	}
-	return a.placeGeoFiles(ctx, undo, c.Data, selectedGeoFiles(c.After, p.Geo.Kinds), p.Geo.Kinds)
+	return nil
 }
 
 // This runs with current fenced and the service stopped. Staging files live in
@@ -281,7 +307,13 @@ func copyGeoForSwitch(ctx context.Context, srcDir, stageDir, dstDir, name, wantH
 	if geoFileKind(name) == "" {
 		return errors.New("unexpected GEO database filename")
 	}
-	src, err := os.OpenFile(filepath.Join(srcDir, name), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	return copyGeoFile(ctx, filepath.Join(srcDir, name), stageDir, filepath.Join(dstDir, name), wantHash, uid, gid)
+}
+
+// Both paths are constructed from known database names or private cache keys.
+// Always copy through a manager-owned temporary file, never a link to the cache.
+func copyGeoFile(ctx context.Context, source, stageDir, target, wantHash string, uid, gid int) error {
+	src, err := os.OpenFile(source, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
@@ -326,7 +358,7 @@ func copyGeoForSwitch(ctx context.Context, srcDir, stageDir, dstDir, name, wantH
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dstDir, name))
+	return os.Rename(tmp.Name(), target)
 }
 
 // Once the invalid -f pointer is durable, a future start cannot see the old
@@ -343,6 +375,26 @@ func (a *App) stopGeoService(ctx context.Context, allowStop bool) error {
 		return diag.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 	}
 	return a.Service.Action(ctx, "stop")
+}
+
+func (a *App) verifyGeoUndo(ctx context.Context, p pending) error {
+	undo := a.geoUndoDirectory(p)
+	if err := existingDir(undo); err != nil {
+		return err
+	}
+	if a.systemService() != nil {
+		if err := trustedRootAncestors(undo); err != nil {
+			return err
+		}
+	}
+	before, err := hashGeoFiles(ctx, undo)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(before, p.Geo.Before) {
+		return errors.New("GEO rollback backup changed; preserving files for inspection")
+	}
+	return nil
 }
 
 // Called only after both configuration generations and the loaded unit have
@@ -371,21 +423,10 @@ func (a *App) restoreGeo(ctx context.Context, p pending, current, target string,
 	}
 	if p.Geo.BackupReady || p.Geo.Ready {
 		undo := a.geoUndoDirectory(p)
-		if err := existingDir(undo); err != nil {
+		if err := a.verifyGeoUndo(ctx, p); err != nil {
 			return err
 		}
-		if a.systemService() != nil {
-			if err := trustedRootAncestors(undo); err != nil {
-				return err
-			}
-		}
-		before, err := hashGeoFiles(ctx, undo)
-		if err != nil {
-			return err
-		}
-		if !maps.Equal(before, p.Geo.Before) {
-			return errors.New("GEO rollback backup changed; preserving files for inspection")
-		}
+		before := p.Geo.Before
 		if p.Geo.Ready {
 			if err := a.placeGeoFiles(ctx, undo, undo, selectedGeoFiles(before, p.Geo.Kinds), p.Geo.Kinds); err != nil {
 				return err

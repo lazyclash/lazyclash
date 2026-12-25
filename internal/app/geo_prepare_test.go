@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -44,7 +45,7 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 		case <-time.After(2 * time.Second):
 			return errors.New("downloads did not run in parallel")
 		}
-		report(download.Progress{Stage: "geodata", Detail: kind, Downloaded: 15, Total: 30})
+		report(download.Progress{Stage: "geodata", Detail: kind, Downloaded: 15, Total: 30, Sample: true})
 		if kind == "mmdb" {
 			return errors.Join(context.DeadlineExceeded, errors.New("private fixture transport failure https://private.example/?token=secret"))
 		}
@@ -53,10 +54,17 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0", Size: 128}, "", false)
 	testutil.NoError(t, err)
 	var stages []string
+	var samples int
 	terminal := map[string]download.Progress{}
 	bin, _, live := a.paths()
 	installed, err := a.InstallCore(t.Context(), plan, cfg, func(p download.Progress) {
 		stages = append(stages, p.Stage)
+		if p.Sample {
+			samples++
+			if p.FileStatus != "" || p.Stage != "geodata" || geoFileKind(p.Detail) == "" {
+				t.Errorf("invalid GEO sample: %+v", p)
+			}
+		}
 		if p.FileStatus != "" {
 			switch p.FileStatus {
 			case download.FileStaged:
@@ -72,6 +80,9 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 			terminal[p.Detail] = p
 		}
 	})
+	if samples != len(data)+1 {
+		t.Fatalf("got %d GEO samples for four transfers", samples)
+	}
 	if file := terminal["geoip.metadb"]; file.FileStatus != download.FileTimedOut || file.Downloaded != 15 || file.Total != 30 {
 		t.Fatalf("incorrect terminal transfer samples: %+v", terminal)
 	}
@@ -126,6 +137,195 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 	if err != nil || !slices.Equal(again.Present, []string{"geoip.metadb", "GeoSite.dat", "GeoIP.dat", "ASN.mmdb"}) || calls.Load() != 1 || svc.active || len(svc.actions) != 0 {
 		t.Fatalf("repeat result=%+v, calls=%d, service=%+v, err=%v", again, calls.Load(), svc, err)
 	}
+}
+
+func installGeoFilesWithoutSources(t *testing.T, a *App, kinds ...string) string {
+	t.Helper()
+	m, target, err := a.load()
+	testutil.NoError(t, err)
+	for _, kind := range kinds {
+		delete(m.GeoSources, kind)
+	}
+	raw, err := json.Marshal(m)
+	testutil.NoError(t, err)
+	write(t, filepath.Join(a.Home, "installation", target, "manifest.json"), raw)
+	_, _, live := a.paths()
+	write(t, filepath.Join(live, "GeoSite.dat"), geotest.GeoSite())
+	write(t, filepath.Join(live, "GeoIP.dat"), geotest.GeoIP())
+	write(t, filepath.Join(live, "geoip.metadb"), geotest.CountryMMDB())
+	write(t, filepath.Join(live, "ASN.mmdb"), geotest.ASNMMDB())
+	return target
+}
+
+func TestPrepareDefaultGeoRecordsIdenticalVerifiedFile(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		source := "download"
+		if cached {
+			source = "verified-cache"
+		}
+		t.Run(source, func(t *testing.T) {
+			a, svc := installedApp(t)
+			old := installGeoFilesWithoutSources(t, a, "geosite")
+			const name = "GeoSite.dat"
+			_, _, live := a.paths()
+			site := geotest.GeoSite()
+			want := builtinGeoSources["geosite"]
+			if cached {
+				// A second spelling is also untracked and must survive in the backup.
+				write(t, filepath.Join(live, "geosite.dat"), []byte("manual alias"))
+				cache := filepath.Join(a.Home, ".geo-cache")
+				testutil.NoError(t, os.Mkdir(cache, 0700))
+				write(t, filepath.Join(cache, name), site)
+				write(t, filepath.Join(cache, name+".sha256"), []byte(want+digest(site)))
+			}
+			var downloads atomic.Int32
+			a.DownloadGeo = func(_ context.Context, kind, path string, _ download.Config, _ func(download.Progress)) error {
+				downloads.Add(1)
+				if cached || kind != "geosite" {
+					t.Errorf("unexpected download of %s", kind)
+				}
+				return os.WriteFile(path, site, 0600)
+			}
+			first, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
+			testutil.NoError(t, err)
+			m, target, err := a.load()
+			testutil.NoError(t, err)
+			if !slices.Equal(first.Prepared, []string{name}) || target == old || m.GeoSources["geosite"] != want {
+				t.Fatalf("verified source not published: %+v", first)
+			}
+			files, err := a.GeoInventory(t.Context())
+			testutil.NoError(t, err)
+			if !slices.ContainsFunc(files, func(f GeoFile) bool { return f.Filename == name && f.State == GeoReady }) {
+				t.Fatalf("verified GeoSite not ready: %+v", files)
+			}
+			archive := filepath.Join(a.Home, "geodata-backup-"+filepath.Base(target))
+			if !bytes.Equal(read(t, filepath.Join(archive, name)), site) {
+				t.Fatal("original file not protected on takeover")
+			}
+			assertMissing(t, filepath.Join(archive, "GeoIP.dat"))
+			again, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
+			testutil.NoError(t, err)
+			_, current, err := a.load()
+			testutil.NoError(t, err)
+			if !slices.Equal(again.Present, DefaultGeoFiles()) || len(again.Prepared) != 0 || current != target ||
+				!cached && downloads.Load() != 1 || len(svc.actions) != 0 {
+				t.Fatalf("repeat preparation: %+v, downloads=%d, service actions=%v", again, downloads.Load(), svc.actions)
+			}
+			if cached {
+				assertMissing(t, filepath.Join(live, "geosite.dat"))
+				if string(read(t, filepath.Join(archive, "geosite.dat"))) != "manual alias" {
+					t.Fatal("takeover lost the original alias")
+				}
+				return
+			}
+
+			// A later repair replaces a managed file, keeping only the first backup.
+			write(t, filepath.Join(live, name), []byte("interrupted update"))
+			updated := bytes.Repeat(site, 2)
+			a.DownloadGeo = func(_ context.Context, _ string, path string, _ download.Config, _ func(download.Progress)) error {
+				return os.WriteFile(path, updated, 0600)
+			}
+			_, err = a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
+			testutil.NoError(t, err)
+			backups, err := filepath.Glob(filepath.Join(a.Home, "geodata-backup-*"))
+			testutil.NoError(t, err)
+			if !slices.Equal(backups, []string{archive}) || !bytes.Equal(read(t, filepath.Join(archive, name)), site) ||
+				!bytes.Equal(read(t, filepath.Join(live, name)), updated) {
+				t.Fatal("repair did not preserve exactly the original manual file")
+			}
+		})
+	}
+}
+
+func TestPrepareDefaultGeoOnlyAdoptsCompletedFiles(t *testing.T) {
+	a, _ := installedApp(t)
+	installGeoFilesWithoutSources(t, a, "geosite", "geoip")
+	// An equally usable custom download is not evidence of a default source.
+	cache := filepath.Join(a.Home, ".geo-cache")
+	testutil.NoError(t, os.Mkdir(cache, 0700))
+	ip := geotest.GeoIP()
+	write(t, filepath.Join(cache, "GeoIP.dat"), ip)
+	write(t, filepath.Join(cache, "GeoIP.dat.sha256"), []byte(digest([]byte("custom"))+digest(ip)))
+	a.DownloadGeo = func(_ context.Context, kind, path string, _ download.Config, _ func(download.Progress)) error {
+		if kind == "geosite" {
+			return os.WriteFile(path, geotest.GeoSite(), 0600)
+		}
+		if err := os.WriteFile(path, ip, 0600); err != nil {
+			return err
+		}
+		return errors.New("checksum mismatch")
+	}
+	result, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
+	if err == nil || !slices.Equal(result.Prepared, []string{"GeoSite.dat"}) || !slices.Equal(result.Failed, []string{"GeoIP.dat"}) {
+		t.Fatalf("partial preparation: %+v, err=%v", result, err)
+	}
+	m, target, err := a.load()
+	testutil.NoError(t, err)
+	if m.GeoSources["geosite"] != builtinGeoSources["geosite"] || m.GeoSources["geoip"] != "" {
+		t.Fatal("failed download changed source records for the wrong files")
+	}
+	assertMissing(t, filepath.Join(a.Home, "geodata-backup-"+filepath.Base(target), "GeoIP.dat"))
+}
+
+func TestPrepareDefaultGeoRejectsInvalidTaggedCache(t *testing.T) {
+	a, _ := installedApp(t)
+	old := installGeoFilesWithoutSources(t, a, "geosite")
+	_, _, live := a.paths()
+	const name = "GeoSite.dat"
+	// A matching source tag and digest don't guarantee the current default
+	// format requirements (in particular, a usable CN list).
+	site := bytes.ReplaceAll(geotest.GeoSite(), []byte("CN"), []byte("US"))
+	write(t, filepath.Join(live, name), site)
+	cache := filepath.Join(a.Home, ".geo-cache")
+	testutil.NoError(t, os.Mkdir(cache, 0700))
+	write(t, filepath.Join(cache, name), site)
+	write(t, filepath.Join(cache, name+".sha256"), []byte(builtinGeoSources["geosite"]+digest(site)))
+	var attempts atomic.Int32
+	a.DownloadGeo = func(_ context.Context, kind, path string, _ download.Config, _ func(download.Progress)) error {
+		attempts.Add(1)
+		if _, err := os.Lstat(path); kind != "geosite" || !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("unexpected download destination for %s: %v", kind, err)
+		}
+		return errors.New("offline")
+	}
+	result, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
+	if err == nil || attempts.Load() != 1 || !slices.Equal(result.Failed, []string{name}) || len(result.Prepared) != 0 {
+		t.Fatalf("invalid cache accepted: %+v, attempts=%d err=%v", result, attempts.Load(), err)
+	}
+	m, current, err := a.load()
+	testutil.NoError(t, err)
+	if current != old || m.GeoSources["geosite"] != "" || !bytes.Equal(read(t, filepath.Join(live, name)), site) {
+		t.Fatal("failed cache repair took ownership of a manual file")
+	}
+}
+
+func TestPrepareDefaultGeoRollsBackIdenticalTakeover(t *testing.T) {
+	a, _ := installedApp(t)
+	old := installGeoFilesWithoutSources(t, a, "geosite")
+	site := geotest.GeoSite()
+	var staged string
+	a.DownloadGeo = func(_ context.Context, _ string, path string, _ download.Config, _ func(download.Progress)) error {
+		staged = path
+		return os.WriteFile(path, site, 0600)
+	}
+	result, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, func(p download.Progress) {
+		if p.FileStatus == download.FileStaged {
+			// Force the transaction to fail after the original has been backed up.
+			if err := os.WriteFile(staged, []byte("changed after verification"), 0600); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err == nil || len(result.Prepared) != 0 || !slices.Equal(result.Failed, []string{"GeoSite.dat"}) {
+		t.Fatalf("invalid publication: %+v, err=%v", result, err)
+	}
+	m, current, err := a.load()
+	testutil.NoError(t, err)
+	_, _, live := a.paths()
+	if current != old || m.GeoSources["geosite"] != "" || !bytes.Equal(read(t, filepath.Join(live, "GeoSite.dat")), site) {
+		t.Fatal("failed takeover changed the generation, source record or original file")
+	}
+	assertMissing(t, filepath.Join(a.Home, applyJournalName))
 }
 
 func TestPrepareDefaultGeoCancellationKeepsCompletedAsset(t *testing.T) {

@@ -70,5 +70,5 @@ func (a *App) checkCoreChange(ctx context.Context, m manifest, cfg []byte) (*geo
 		return nil, nil
 	}
 	bin, _, _ := a.paths()
-	return a.prepareGeoCandidate(ctx, bin, m, cfg)
+	return a.prepareGeoCandidate(ctx, bin, cfg)
 }

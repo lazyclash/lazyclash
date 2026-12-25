@@ -59,9 +59,9 @@ func (p *GeoPreparation) setWarning(err error) {
 	}
 }
 
-// PrepareDefaultGeo fills missing official assets only for a stopped instance.
+// PrepareDefaultGeo fills missing assets from default sources only for a stopped instance.
 // It uses the same transaction as profile changes, so a new service cannot
-// observe a partial replacement or consume a file validated under another URL.
+// observe a partial replacement. Reuse valid installed files across profiles.
 func (a *App) PrepareDefaultGeo(ctx context.Context, cfg download.Config, progress func(download.Progress)) (GeoPreparation, error) {
 	var result GeoPreparation
 	err := a.locked(ctx, func() error {
@@ -155,10 +155,13 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 		}
 		workers.Go(func() {
 			observe := func(p download.Progress) {
-				file.Downloaded, file.Total, file.BytesPerSecond = p.Downloaded, p.Total, p.BytesPerSecond
-				report(file)
+				file.Downloaded, file.Total = p.Downloaded, p.Total
+				update := file
+				update.BytesPerSecond, update.Sample = p.BytesPerSecond, p.Sample
+				report(update)
 			}
-			outcome := a.stageGeoSeed(ctx, asset.Kind, asset.Filename, live, stage, before, m.GeoSources[asset.Kind] == sources[asset.Kind], cfg, observe)
+			source := sources[asset.Kind]
+			outcome := a.stageGeoSeed(ctx, asset, live, stage, before, source, m.GeoSources[asset.Kind] == source, cfg, observe)
 			if outcome.err == nil && !outcome.present {
 				outcome.hash, outcome.err = fileDigest(filepath.Join(stage, outcome.name))
 			}
@@ -175,14 +178,16 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 			default:
 				file.FileStatus = download.FileStaged
 			}
-			file.BytesPerSecond = 0
 			outcome.file = file
 			outcomes[i] = outcome
 			report(file)
 		})
 	}
 	workers.Wait()
-	c := &geoCandidate{Data: stage, Before: before, After: maps.Clone(before), Sources: make(map[string]string)}
+	c := &geoCandidate{
+		Data: stage, Before: before, After: maps.Clone(before),
+		Sources: make(map[string]string), takeover: make(map[string]bool),
+	}
 	maps.Copy(c.Sources, m.GeoSources)
 	var completed []string
 	var failures []error
@@ -206,6 +211,11 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 			}
 			c.After[outcome.name] = outcome.hash
 			c.Sources[asset.Kind] = sources[asset.Kind]
+			// Untracked files reach here only via a verified download or a
+			// validated cache entry tagged with this default source.
+			if m.GeoSources[asset.Kind] == "" && before[outcome.name] == outcome.hash {
+				c.takeover[outcome.name] = true
+			}
 			completed = append(completed, outcome.name)
 		}
 	}
@@ -237,7 +247,8 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, 
 
 // Mihomo selects the first recognized alias in directory order. If an earlier
 // alias is broken, promote a later valid one and discard the obsolete aliases.
-func (a *App) stageGeoSeed(ctx context.Context, kind, canonical, live, stage string, before map[string]string, trusted bool, cfg download.Config, progress func(download.Progress)) geoSeedResult {
+func (a *App) stageGeoSeed(ctx context.Context, asset geodata.Asset, live, stage string, before map[string]string, source string, trusted bool, cfg download.Config, progress func(download.Progress)) geoSeedResult {
+	kind, canonical := asset.Kind, asset.Filename
 	if trusted {
 		var names []string
 		for name := range before {
@@ -257,6 +268,23 @@ func (a *App) stageGeoSeed(ctx context.Context, kind, canonical, live, stage str
 				return geoSeedResult{err: err}
 			}
 		}
+	}
+	cache := filepath.Join(a.Home, ".geo-cache")
+	if hash := cachedGeoHash(cache, canonical, source); hash != "" {
+		if err := copyGeoForSwitch(ctx, cache, stage, stage, canonical, hash, -1, -1); err == nil {
+			path := filepath.Join(stage, canonical)
+			if err := geodata.Validate(ctx, kind, path); err == nil {
+				return geoSeedResult{name: canonical}
+			}
+			// The downloader requires a fresh destination. Leave the private
+			// cache alone as another validation may be using it.
+			if err := os.Remove(path); err != nil {
+				return geoSeedResult{err: err}
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return geoSeedResult{err: err}
 	}
 	download := a.DownloadGeo
 	if download == nil {

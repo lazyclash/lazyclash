@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
@@ -107,7 +108,8 @@ func TestTUNEditKeepsValidatedGeoRepairAcrossPolicyFailure(t *testing.T) {
 			svc.active = tc.active
 
 			_, config, data := a.paths()
-			original := read(t, config)
+			original, _, _, err := mihomo.CandidateConfig(read(t, config), data, nil)
+			testutil.NoError(t, err)
 			asset := geotest.GeoSite()
 			validations := 0
 			a.Validate = func(_ context.Context, _, file, dir string) error {
@@ -132,7 +134,7 @@ func TestTUNEditKeepsValidatedGeoRepairAcrossPolicyFailure(t *testing.T) {
 				}
 				return nil
 			}
-			err := a.SetTUN(t.Context(), true)
+			err = a.SetTUN(t.Context(), true)
 			m, _, loadErr := a.load()
 			if (err != nil) != tc.reject || loadErr != nil || validations != 3 || m.TUN == tc.reject || manager.policy != (m.TUN && tc.active) || svc.active != tc.active {
 				t.Fatalf("repaired TUN transition: policy=%v validations=%d load=%v error=%v", manager.policy, validations, loadErr, err)

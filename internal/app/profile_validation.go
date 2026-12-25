@@ -85,7 +85,7 @@ func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, 
 }
 
 // Extract a localizable diagnostic without copying user-supplied strings or
-// engine output into the library. Only fixed configuration fields may persist.
+// engine output into the library. Only fixed fields and GEO labels may persist.
 func validationFailure(err error) profile.ValidationFailure {
 	if err == nil {
 		return profile.ValidationFailure{}
@@ -102,10 +102,14 @@ causes:
 			case string:
 				switch v {
 				case "rules", "proxies", "proxy-groups", "proxy-providers", "rule-providers":
-					failure.Field = v
+				case "GeoSite.dat", "GeoIP.dat", "geoip.metadb", "ASN.mmdb":
+					if !strings.HasPrefix(d.Code, "diagnostic.config.geo") {
+						continue causes
+					}
 				default:
 					continue causes
 				}
+				failure.Field = v
 			case int:
 				if failure.Entry != 0 {
 					continue causes

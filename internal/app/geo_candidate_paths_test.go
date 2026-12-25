@@ -17,8 +17,6 @@ import (
 
 func TestGeoCandidateIsolatesAbsoluteAssetsAndIgnoresUnusedDanglingLinks(t *testing.T) {
 	a, _ := installedApp(t)
-	m, _, err := a.load()
-	testutil.NoError(t, err)
 	bin, _, live := a.paths()
 	const original = "user's test fixture"
 	filename := filepath.Join(live, "key.pem")
@@ -38,7 +36,7 @@ func TestGeoCandidateIsolatesAbsoluteAssetsAndIgnoresUnusedDanglingLinks(t *test
 		}
 		return os.WriteFile(filepath.Join(data, "a-chain"), []byte("independent copy"), 0600)
 	}
-	c, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg)
+	c, err := a.prepareGeoCandidate(t.Context(), bin, cfg)
 	testutil.NoError(t, err)
 	defer c.Close()
 	if string(read(t, filename)) != original {
@@ -58,8 +56,6 @@ func TestRealGeoCandidateRebasesSSHKeyForEachValidation(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("this standalone probe uses the ordinary user scope")
 	}
-	m, _, err := a.load()
-	testutil.NoError(t, err)
 	_, _, live := a.paths()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	testutil.NoError(t, err)
@@ -69,7 +65,7 @@ func TestRealGeoCandidateRebasesSSHKeyForEachValidation(t *testing.T) {
 	write(t, name, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk}))
 	cfg := []byte(fmt.Sprintf("proxies: [{name: fixture, type: ssh, server: 127.0.0.1, port: 9999, username: test, private-key: %q}]\nrules: ['MATCH,DIRECT']\n", name))
 	a.Validate = mihomo.Validate
-	c, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg)
+	c, err := a.prepareGeoCandidate(t.Context(), bin, cfg)
 	testutil.NoError(t, err)
 	defer c.Close()
 	testutil.NoError(t, a.validateGeoCandidateConfig(t.Context(), bin, []byte("rules: ['MATCH,DIRECT']\n"), c))

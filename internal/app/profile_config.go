@@ -124,7 +124,7 @@ func (a *App) buildProfileRecipe(ctx context.Context, record buildRecord, m mani
 	cfg, _, view, err := a.buildRecipeView(record, m, true)
 	if err == nil && engine {
 		var candidate *geoCandidate
-		candidate, err = a.prepareProfileCandidate(ctx, record.Profile, m, cfg)
+		candidate, err = a.prepareProfileCandidate(ctx, record.Profile, cfg)
 		candidate.Close()
 	}
 	return profileBuild{config: cfg, recipe: record, notices: len(view.Notices) + len(view.Managed)}, err

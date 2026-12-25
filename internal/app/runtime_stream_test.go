@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -330,6 +331,30 @@ func TestStreamRuntimeProcessChangeJoinsOldReadersBeforeNewInstance(t *testing.T
 			cancel()
 		})
 	}
+}
+
+func TestStreamRuntimeSlowInspectionLeavesTimeForGeoActions(t *testing.T) {
+	a, svc := installedApp(t)
+	a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
+		// A slow binary verification can outlast the watcher interval.
+		time.Sleep(1500 * time.Millisecond)
+		return service.Status{State: "inactive"}, ctx.Err()
+	}}
+	synctest.Test(t, func(t *testing.T) {
+		events, _, _ := runRuntimeStream(t, a)
+		if event := readRuntimeEvent(t, events); event.Snapshot.State != "stopped" {
+			t.Fatalf("first inspection: %+v", event)
+		}
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		if _, err := a.GeoInventory(ctx); err != nil {
+			t.Fatalf("foreground GEO inventory blocked after a slow inspection: %v", err)
+		}
+		if event := readRuntimeEvent(t, events); event.Snapshot.State != "stopped" {
+			t.Fatalf("next inspection: %+v", event)
+		}
+	})
 }
 
 func TestStreamRuntimeQuietReadersReleaseTheServiceActionLock(t *testing.T) {
