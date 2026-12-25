@@ -93,13 +93,29 @@ func TestGuidedGeoDownloadSummary(t *testing.T) {
 		return ansi.Strip(strings.Join(v.Card(183, 47, 0, true).Lines, "\n"))
 	}
 	screen := view()
-	if !strings.Contains(screen, "已下载 1/4") || strings.Contains(screen, "已就绪") ||
-		!strings.Contains(screen, "约剩 1 分钟") || strings.Count(screen, "约剩") != 1 {
+	if !strings.Contains(screen, "已完成 1/4 · 约剩 1 分钟") || strings.Contains(screen, "已就绪") ||
+		strings.Count(screen, "约剩") != 1 ||
+		!strings.Contains(screen, "384 B/s · 已用时") {
 		t.Fatalf("expected a download count and only the longest estimate:\n%s", screen)
+	}
+	narrow := ansi.Strip(strings.Join(v.Card(80, 24, 0, true).Lines, "\n"))
+	if !strings.Contains(narrow, layout.Pair("Mihomo 已安装 ✓", "约剩 1 分钟", 76)) {
+		t.Fatalf("single-column card lost the installation status or ETA:\n%s", narrow)
 	}
 	for _, name := range app.DefaultGeoFiles() {
 		if strings.Count(screen, name) != 1 {
 			t.Fatalf("expected one row for %s:\n%s", name, screen)
+		}
+	}
+	// A staged file fades without changing the next active track's color.
+	raw := strings.Join(v.Card(183, 47, 0, true).Lines, "\n")
+	for name, color := range map[string]string{"geoip.metadb": theme.Disabled, "GeoSite.dat": theme.Info} {
+		_, tail, _ := strings.Cut(raw, name)
+		line, _, _ := strings.Cut(tail, "\n")
+		cell := lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render("━")
+		open, _, _ := strings.Cut(cell, "━")
+		if open == "" || !strings.Contains(line, open+"━") {
+			t.Fatalf("expected %s track color %s: %q", name, color, line)
 		}
 	}
 	_, staged, _ := strings.Cut(screen, "geoip.metadb")
@@ -108,22 +124,51 @@ func TestGuidedGeoDownloadSummary(t *testing.T) {
 	}
 	f := &w.Transfers.Files[2]
 	f.LastData = v.Now.Add(-StallTimeout)
-	if screen := view(); strings.Contains(screen, "约剩") || !strings.Contains(screen, "未收到数据") {
+	if screen := view(); strings.Contains(screen, "约剩") || !strings.Contains(screen, "未收到数据") ||
+		!strings.Contains(screen, "256 B/s · 已用时") {
 		t.Fatalf("a stalled file should hide the estimate:\n%s", screen)
 	}
 	f.LastData, f.Downloaded = v.Now, f.Total
-	if screen := view(); strings.Contains(screen, "约剩") || !strings.Contains(screen, "已下载 1/4") || !strings.Contains(screen, "100%") {
+	if screen := view(); strings.Contains(screen, "约剩") || !strings.Contains(screen, "已完成 1/4") || !strings.Contains(screen, "100%") {
 		t.Fatalf("the last byte alone should not count as a completed file:\n%s", screen)
 	}
 	for i := range w.Transfers.Files {
 		w.Transfers.Files[i].FileStatus = download.FileStaged
 	}
-	if screen := view(); !strings.Contains(screen, "正在准备 GeoData") || !strings.Contains(screen, "已下载 4/4") || strings.Contains(screen, "安装完成") {
+	if screen := view(); !strings.Contains(screen, "正在准备 GeoData") || !strings.Contains(screen, "已完成 4/4") ||
+		strings.Contains(screen, "安装完成") || strings.Contains(screen, "/s") {
 		t.Fatalf("staged files should wait for publication:\n%s", screen)
 	}
 	w.Cancelling = true
 	if screen := view(); !strings.Contains(screen, v.Locale.T("wizard.cancelling_progress")) {
 		t.Fatalf("file count obscured cancellation:\n%s", screen)
+	}
+}
+
+func TestGeoDataStatusInInstallationEnvironment(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		v := setupCard(lang, Installing)
+		v.Guided = true
+		v.Snapshot.Capabilities = app.Capabilities{Backend: "builtin", Scope: "user"}
+		v.Model.Transfers.GeoStarted = true
+		for _, size := range []struct{ columns, side int }{{112, 34}, {120, 36}, {170, 46}} {
+			card := v.Card(size.columns, 31, 0, true)
+			screen := ansi.Strip(strings.Join(card.Lines, "\n"))
+			end := card.Panel.X + card.Panel.W - 3
+			value := v.Locale.T("dashboard.sidebar.installed") + " ✓"
+			field := layout.Pair("Mihomo", value, size.side-6)
+			before, _, ok := strings.Cut(screen, field)
+			if !ok || strings.Count(screen, "Mihomo") != 1 || !strings.Contains(before, v.Locale.T("dashboard.setup.manager")) ||
+				ansi.StringWidth(before[strings.LastIndexByte(before, '\n')+1:]+field) != end {
+				t.Fatalf("%s, %d columns: expected one aligned Mihomo field below the manager:\n%s", lang, size.columns, screen)
+			}
+			start := card.Panel.X + 3
+			width := card.Panel.W - size.side - 2 - 6
+			divider := layout.Slice(ansi.Strip(card.Lines[card.Clock.Y-2]), start, start+width)
+			if divider != strings.Repeat("─", width) {
+				t.Fatalf("%s, %d columns: interrupted progress divider %q", lang, size.columns, divider)
+			}
+		}
 	}
 }
 
@@ -159,7 +204,7 @@ func TestInstallMetersFollowReferenceGrid(t *testing.T) {
 			}
 			coreRow, group := findLine("Mihomo"), findLine("GeoData")
 			first, size, speed := findLine(file.Detail), findLine("2.0 / 8.0 MiB"), findLine("128.0 KB/s")
-			if coreRow >= group || first != group+2 || strings.TrimSpace(lines[group+1]) != "" || strings.TrimRight(lines[group], " ") != "GeoData  下载中 · 已就绪 0/4" {
+			if coreRow >= group || first != group+2 || strings.TrimSpace(lines[group+1]) != "" || strings.TrimRight(lines[group], " ") != "GeoData  下载中 · 0/4 已就绪" {
 				t.Fatalf("expected the GeoData heading, ready count and one blank line before the files:\n%s", ansi.Strip(raw))
 			}
 			last := coreRow - 1

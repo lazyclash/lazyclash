@@ -133,7 +133,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 				bar.EmptyColor = theme.Border
 				d.Line(bar.ViewAs(float64(w.Progress.Downloaded) / float64(w.Progress.Total)))
 			} else {
-				d.Line(v.Spinner + d.Locale.T("wizard.download_unknown"))
+				d.Line(v.Spinner + " " + d.Locale.T("wizard.download_unknown"))
 			}
 		}
 		d.Blank()

@@ -124,7 +124,7 @@ func TestIconInstallDisclosureSpacing(t *testing.T) {
 		m.wizard.Plan.Operation = "install"
 		m.wizard.Result.GeoData = &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}
 		body, _ := m.inlineInstallBody(80)
-		if !strings.Contains(ansi.Strip(body), prefix+"GeoData "+m.tr("dashboard.setup.geoReady", 4, 4)) {
+		if !strings.Contains(ansi.Strip(body), "GeoData  "+m.tr("dashboard.setup.geoReady", 4, 4)+"  "+m.icons().Glyph(widget.DisclosureIcon(open))) {
 			t.Fatalf("GeoData disclosure: %q", body)
 		}
 	}

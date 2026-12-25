@@ -47,9 +47,10 @@ type Clock struct {
 type builder struct {
 	*SetupView
 	InstallCard
-	width        int
-	roomy, tight bool
-	wideRows     int // Inner height of each column on a wide first-run page.
+	width                   int
+	roomy, tight            bool
+	wideRows                int // Inner height of each column on a wide first-run page.
+	geoRate, installedLabel string
 }
 
 func (d *InstallCard) Floating() bool { return d.Panel.X > 0 }
@@ -106,6 +107,11 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 			Kind: kind, Surface: theme.Panel, Compact: compact, Focused: !blocked && d.Controls.KeyboardFocus() == id, Hovered: d.Controls.Hover == id,
 			Disabled: blocked && !d.Busy, Busy: blocked && d.Busy, Plain: d.Controls.Plain,
 		}
+		if result && options.Focused {
+			options.Kind = widget.ButtonPrimary
+		} else if primary && (result || button.ID == "install") && !options.Focused {
+			options.Kind, options.Bold = widget.ButtonModalAccent, true
+		}
 		if button.ID == "install" && d.Model.Step == Source {
 			options.Compact = true
 			options.Width = d.InstallWidth
@@ -133,7 +139,7 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 			group.Lines = append(group.Lines, line)
 			line = ""
 		}
-		if footer && button.Options.Kind == widget.ButtonPrimary {
+		if footer && (button.Options.Kind == widget.ButtonPrimary || button.Options.Kind == widget.ButtonModalAccent) {
 			if button.ID == "setup.install" && d.Model.Step == Source {
 				note := d.Locale.T("dashboard.setup.manualStart")
 				if ansi.StringWidth(note)+width < d.width {
@@ -154,6 +160,9 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 }
 
 func (v SetupView) Card(width, height, top int, full bool) InstallCard {
+	if v.firstStartPending() {
+		v.Status = v.Icons.Prefix(widget.IconOff) + v.Locale.T("dashboard.setup.neverStarted")
+	}
 	d := builder{SetupView: &v, tight: width < 76 && height < 16}
 	d.Guided = width >= 46 && v.Guided && v.Issue == ""
 	// Width and height already exclude the overview's sidebar and title.
@@ -195,8 +204,8 @@ func (v SetupView) Card(width, height, top int, full bool) InstallCard {
 		d.Lines = lines
 		d.offsetControls(0, d.Panel.Y)
 	}
-	if d.Controls.KeyboardFocus() == "setup.cancel" {
-		if hit, ok := layout.Find(d.Targets, "setup.cancel"); ok {
+	if focus := d.Controls.KeyboardFocus(); focus == "setup.cancel" || focus == "setup.geo-details" {
+		if hit, ok := layout.Find(d.Targets, focus); ok {
 			marker := theme.Render(widget.IconFocus, theme.Focus, theme.Panel, d.Controls.Dim)
 			layout.PutRows(d.Lines, hit.X-2, hit.Y, marker, width)
 		}
@@ -252,6 +261,9 @@ func (d *builder) buildPanel(width int) {
 	if d.roomy {
 		d.Blank()
 	}
+	if d.Guided && w.Step == Source {
+		d.Blank()
+	}
 	d.StatusRow = len(d.Lines)
 	if w.Step != Source && !(w.Step == Confirm && w.Plan.BlockedReason != "") {
 		d.installHeader(theme.Panel)
@@ -275,6 +287,9 @@ func (d *builder) buildPanel(width int) {
 		d.buttons(modal.Action{ID: "back", Label: d.Locale.T("wizard.back")}, modal.Action{ID: "install", Label: d.Locale.T("wizard.install")})
 	case Source:
 		d.installOptions(title)
+		if d.Guided {
+			d.Blank()
+		}
 	}
 	if d.roomy {
 		d.Blank()

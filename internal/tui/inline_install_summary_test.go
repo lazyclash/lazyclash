@@ -237,7 +237,7 @@ func TestInstallJobFooterKeepsReturnAndRetryAtOppositeEdges(t *testing.T) {
 		if start.X+start.W != width-2 || add.Y != start.Y || add.X+add.W != start.X {
 			t.Fatalf("%d columns: misplaced result actions %+v", width, targets)
 		}
-		if !strings.Contains(ansi.Strip(body), "导入订阅") || !strings.Contains(ansi.Strip(body), "启动内核") {
+		if !strings.Contains(ansi.Strip(body), "导入配置") || !strings.Contains(ansi.Strip(body), "启动内核") {
 			t.Fatalf("%d columns: missing result actions:\n%s", width, ansi.Strip(body))
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func newInstallTestModel(t *testing.T) Model {
@@ -82,16 +83,22 @@ func TestInstallArrivalFirstFrameIsStaticAndInteractive(t *testing.T) {
 			}
 			card := m.inlineInstallCard(m.navigationOptions(), w)
 			panel := card.Panel
+			if _, row := installTextPosition(t, view, m.tr("dashboard.setup.coreTitle")); row != card.StatusRow {
+				t.Fatalf("install heading is on row %d, status tracking uses %d", row, card.StatusRow)
+			}
 			if panel.X != (w-panel.W)/2 || panel.Y != (h-1-panel.H)/2 {
 				t.Fatalf("unbalanced setup page: %+v", panel)
 			}
 			right := panel.X + panel.W
 			if w >= 112 && h >= 31 {
-				if panel.W < w*3/4 || panel.H != 17 {
+				if panel.W < min(152, w*3/4) || panel.W > 152 || panel.H != 17 {
 					t.Fatalf("unexpected compact setup dimensions: %+v", panel)
 				}
 				var sideRow int
 				right, sideRow = installTextPosition(t, view, m.tr("dashboard.setup.environment"))
+				if panel.W == 152 && right != panel.X+104+2+3 {
+					t.Fatalf("expected a 104-column form, 2-column gap and 46-column environment: %d", right)
+				}
 				if sideRow != card.StatusRow {
 					t.Fatalf("misaligned setup headings: left %d, right %d", card.StatusRow, sideRow)
 				}
@@ -255,6 +262,36 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 			check("collapsed result")
 		}
 		t.Run(fmt.Sprint(size), func(t *testing.T) { synctest.Test(t, run) })
+	}
+}
+
+func TestInstallResultFocusAndDetails(t *testing.T) {
+	for _, size := range [][2]int{{46, 19}, {80, 24}, {120, 32}, {213, 51}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			m := freshInstall(t, size[0], size[1])
+			m.wizard.Plan = app.InstallPlan{Release: testRelease(), Operation: "install"}
+			_ = m.runCoreInstall()
+			defer m.cancel()
+			s := onboardingDefaultSnapshot()
+			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s,
+				result: app.InstallResult{InstalledVersion: s.Version, GeoData: &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}}})
+			start := findTarget(t, m, "setup.start")
+			expectActionFill(t, m, start.ID, "Start core", theme.PrimaryButtonBackground)
+			m, _ = update(m, shiftTab())
+			assertFocus(t, m, "setup.import")
+			expectActionFill(t, m, "setup.import", "Import config", theme.PrimaryButtonBackground)
+			expectActionFill(t, m, start.ID, "Start core", theme.ModalButtonAccentBackground)
+			m, _ = update(m, shiftTab(), special(tea.KeyEnter))
+			assertFocus(t, m, "setup.geo-details")
+			expectActionFill(t, m, start.ID, "Start core", theme.ModalButtonAccentBackground)
+			view := ansi.Strip(m.View().Content)
+			x, y := installTextPosition(t, view, "GeoData")
+			fileX, fileY := installTextPosition(t, view, "geoip.metadb")
+			if fileX <= x || fileY != y+1 || !strings.Contains(view, "› GeoData") ||
+				!strings.Contains(view, m.tr("dashboard.setup.nextStep")) || findTarget(t, m, start.ID) != start {
+				t.Fatalf("opening details changed the action row or lost guidance:\n%s", view)
+			}
+		})
 	}
 }
 

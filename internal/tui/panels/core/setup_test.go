@@ -38,7 +38,7 @@ func TestSetupEnvironmentPanel(t *testing.T) {
 		d := builder{SetupView: &v}
 		tr := v.Locale.T
 		manager := tr("dashboard.setup.userManager", tr("runtime.backend.builtin"))
-		for _, width := range []int{36, 60} {
+		for _, width := range []int{36, 46, 60} {
 			lines := d.sidePanel(width, height, inset)
 			for i, line := range lines {
 				lines[i] = strings.TrimRight(ansi.Strip(line), " ")
@@ -48,7 +48,7 @@ func TestSetupEnvironmentPanel(t *testing.T) {
 				return pad + layout.Pair(tr(key), value, width-2*inset)
 			}
 			profileRow := 9
-			if lang == i18n.English && width == 36 {
+			if lang == i18n.English && width <= 46 {
 				if lines[6] != pad+tr("dashboard.setup.manager") || lines[7] != pad+manager {
 					t.Fatalf("long service manager should wrap: %q", lines[6:8])
 				}
@@ -152,4 +152,32 @@ func TestSetupResultActionsUseCurrentServiceObservation(t *testing.T) {
 	}
 	v.Snapshot.ServiceError = "cannot read status"
 	v.checkEntry(t, "setup.done", "setup.refresh", "setup.import")
+}
+
+func TestSetupFirstStartStatus(t *testing.T) {
+	v := setupCard(i18n.Chinese, Result)
+	v.Guided, v.Snapshot.Installed, v.Snapshot.Service.State = true, true, "inactive"
+	v.Status, v.StatusColor = "○ 已停止", theme.Muted
+	v.Model.Result.GeoData = &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}
+	check := func(neverStarted, hint bool) {
+		t.Helper()
+		screen := ansi.Strip(strings.Join(v.Card(120, 32, 0, true).Lines, "\n"))
+		if strings.Contains(screen, "○ 尚未启动") != neverStarted ||
+			strings.Contains(screen, "默认直连") != hint {
+			t.Fatalf("never started=%t, direct hint=%t:\n%s", neverStarted, hint, screen)
+		}
+	}
+	check(true, true)
+	v.Model.Details = true
+	check(true, true)
+	v.Snapshot.Profiles = []string{"default", "saved"}
+	check(true, false)
+	v.Snapshot.HasRun = true
+	check(false, false)
+	v.Snapshot.HasRun = false
+	v.Model.StartError = "port unavailable"
+	check(false, false)
+	v.Model.StartError = ""
+	v.Fresh = false
+	check(false, false)
 }

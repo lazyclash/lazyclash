@@ -321,7 +321,7 @@ func (m *Model) inlineInstallHint() string {
 		case "setup.start":
 			label = m.tr("dashboard.action.start")
 		case "setup.import":
-			label = m.tr("dashboard.setup.importSubscription")
+			label = m.tr("dashboard.action.import")
 		case "setup.refresh":
 			label = m.tr("header.refresh")
 		case "setup.done":

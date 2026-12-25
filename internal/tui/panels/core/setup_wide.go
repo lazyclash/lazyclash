@@ -19,9 +19,9 @@ func (d *builder) buildWide(width int) {
 	// Keep the longest English phase and the elapsed clock together.
 	// At the breakpoint, the help column yields space before the controls do.
 	const minForm = 64 + 2*inset
-	d.Panel.W = min(188, max(minForm+gap+34, width-2*(width/20)))
+	d.Panel.W = min(152, max(minForm+gap+34, width-2*(width/20)))
 	d.Panel.X = (width - d.Panel.W) / 2
-	side := min(60, d.Panel.W*3/8, d.Panel.W-minForm-gap)
+	side := min(46, d.Panel.W*3/8, d.Panel.W-minForm-gap)
 	main := d.Panel.W - side - gap
 	d.width = main - 2*inset
 	d.wideRows = 15
@@ -53,8 +53,7 @@ func (d *builder) sidePanel(width, height, inset int) []string {
 	heading := func(key string) {
 		side.line(lipgloss.NewStyle().Bold(true).Render(d.Locale.T(key)), theme.PageTitleForeground)
 	}
-	field := func(key, value string) {
-		label := d.Locale.T(key)
+	field := func(label, value string) {
 		if ansi.StringWidth(label+value)+2 > side.width {
 			side.line(label, theme.Muted)
 			side.line(value, theme.Foreground)
@@ -66,9 +65,13 @@ func (d *builder) sidePanel(width, height, inset int) []string {
 	side.Blank()
 	heading("dashboard.setup.environment")
 	side.Blank()
-	field("wizard.platform", platformName())
+	field(d.Locale.T("wizard.platform"), platformName())
 	side.Blank()
-	field("dashboard.setup.manager", corestatus.ManagerLabel(d.Locale, d.Snapshot.Capabilities))
+	field(d.Locale.T("dashboard.setup.manager"), corestatus.ManagerLabel(d.Locale, d.Snapshot.Capabilities))
+	if d.installedLabel != "" {
+		side.Blank()
+		field("Mihomo", d.installedLabel)
+	}
 	side.Blank()
 	side.Blank()
 	title, hint := "dashboard.setup.profilesTitle", "dashboard.setup.profilesHint"

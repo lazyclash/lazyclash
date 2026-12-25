@@ -508,6 +508,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	b.install = func(ctx context.Context, plan app.InstallPlan, _ download.Config, progress func(download.Progress)) (app.InstallResult, error) {
 		attempt := installs.Add(1)
 		installed := onboardingDefaultSnapshot()
+		installed.Capabilities = initial.Capabilities
 		installed.Version = plan.Release.Version
 		if plan.Local != "" {
 			b.observation.Store(&installed)

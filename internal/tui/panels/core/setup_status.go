@@ -18,6 +18,15 @@ type SetupStatus struct {
 	Fresh, Starting bool
 }
 
+// Only the install result distinguishes a new, idle core from a stopped one.
+// Keep the observed status during operations and after a failed start.
+func (v SetupView) firstStartPending() bool {
+	w, s := v.Model, v.Snapshot
+	return w.Step == Result && w.Problem == "" && w.StartError == "" && w.Plan.ExistingVersion == "" &&
+		v.Fresh && !v.Busy && !v.Starting && s.Installed && !s.HasRun && s.ServiceError == "" &&
+		s.Service.State == "inactive" && !s.Service.Active
+}
+
 // Keep the completed transfer record, but choose the next action from the
 // latest service observation. Start rechecks the same switch before acting.
 func (s SetupStatus) ResultAction() string {

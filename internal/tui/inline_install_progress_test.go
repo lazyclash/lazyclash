@@ -30,19 +30,19 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 				progress           download.Progress
 				badge, card, group string
 			}{
-				{download.Progress{Stage: "query"}, "◌ Installing", "Connecting", "Ready 0/4"},
-				{download.Progress{Stage: "download"}, "◌ Downloading", "Downloading Mihomo", "Ready 0/4"},
-				{download.Progress{Stage: "extract"}, "◌ Installing", "Extracting and checking archive", "Ready 0/4"},
-				{download.Progress{Stage: "done"}, "◌ Installing", "Installing Mihomo", "Ready 0/4"},
-				{download.Progress{Stage: "verify"}, "◌ Installing", "Checking executable", "Ready 0/4"},
-				{download.Progress{Stage: "deploy"}, "◌ Installing", "Installing Mihomo", "Ready 0/4"},
-				{download.Progress{Stage: "geodata"}, "○ Stopped", "Downloading GeoData", "Ready 0/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 30, Total: 100}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 0/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileStaged}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 0/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileComplete}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 1/4"},
-				{download.Progress{Stage: "geodata", Detail: "ASN.mmdb", FileStatus: download.FileComplete}, "○ Stopped", "Downloading GeoData", "Downloading · Ready 2/4"},
-				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 100}, "○ Stopped", "Downloading GeoData", "Ready 2/4"},
-				{download.Progress{Stage: "done"}, "○ Stopped", "Downloading GeoData", "Ready 2/4"},
+				{download.Progress{Stage: "query"}, "◌ Installing", "Connecting", "0/4 ready"},
+				{download.Progress{Stage: "download"}, "◌ Downloading", "Downloading Mihomo", "0/4 ready"},
+				{download.Progress{Stage: "extract"}, "◌ Installing", "Extracting and checking archive", "0/4 ready"},
+				{download.Progress{Stage: "done"}, "◌ Installing", "Installing Mihomo", "0/4 ready"},
+				{download.Progress{Stage: "verify"}, "◌ Installing", "Checking executable", "0/4 ready"},
+				{download.Progress{Stage: "deploy"}, "◌ Installing", "Installing Mihomo", "0/4 ready"},
+				{download.Progress{Stage: "geodata"}, "○ Stopped", "Downloading GeoData", "0/4 ready"},
+				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 30, Total: 100}, "○ Stopped", "Downloading GeoData", "Downloading · 0/4 ready"},
+				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileStaged}, "○ Stopped", "Downloading GeoData", "Downloading · 0/4 ready"},
+				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileComplete}, "○ Stopped", "Downloading GeoData", "Downloading · 1/4 ready"},
+				{download.Progress{Stage: "geodata", Detail: "ASN.mmdb", FileStatus: download.FileComplete}, "○ Stopped", "Downloading GeoData", "Downloading · 2/4 ready"},
+				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 100}, "○ Stopped", "Downloading GeoData", "2/4 ready"},
+				{download.Progress{Stage: "done"}, "○ Stopped", "Downloading GeoData", "2/4 ready"},
 			} {
 				p := tc.progress
 				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
@@ -59,7 +59,7 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 				t.Fatalf("completed job should show observed status beside its pending result, got %s", status)
 			}
 			body, _ := m.inlineInstallBody(width)
-			title := m.tr("dashboard.setup.complete") + "  ✓  " + status
+			title := m.tr("dashboard.setup.complete") + "  ✓  ○ " + m.tr("dashboard.setup.neverStarted")
 			if !strings.Contains(ansi.Strip(body), title) {
 				t.Fatalf("expected observed status beside the title:\n%s", ansi.Strip(body))
 			}
@@ -398,7 +398,7 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 	screen := ansi.Strip(m.View().Content)
 	rows := strings.Split(screen, "\n")
 	if m.focus != "setup.start" || !strings.Contains(rows[len(rows)-1], "Enter 启动内核") ||
-		!strings.Contains(screen, "▸ GeoData 已就绪 4/4") {
+		!strings.Contains(screen, "GeoData  4/4 已就绪  ▸") {
 		t.Fatalf("completed install did not show its summary and focused start hint:\n%s", screen)
 	}
 	checkFiles := func(expanded bool) {
@@ -417,7 +417,7 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	checkFiles(true)
-	if m.focus != "setup.geo-details" || !strings.Contains(ansi.Strip(m.View().Content), "▾ GeoData 已就绪 4/4") {
+	if m.focus != "setup.geo-details" || !strings.Contains(ansi.Strip(m.View().Content), "GeoData  4/4 已就绪  ▾") {
 		t.Fatalf("opening the disclosure did not reveal its files at the focus:\n%s", ansi.Strip(m.screen))
 	}
 	m, _ = clickTarget(t, m, "setup.geo-details")
@@ -427,7 +427,7 @@ func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
 	m.locale = i18n.New(i18n.English)
 	m.layout()
 	rows = strings.Split(ansi.Strip(m.View().Content), "\n")
-	if footer := rows[len(rows)-1]; !strings.Contains(footer, "Enter Import subscription") {
+	if footer := rows[len(rows)-1]; !strings.Contains(footer, "Enter Import config") {
 		t.Fatalf("English import hint missing from narrow footer: %q", footer)
 	}
 	m, _ = update(m, special(tea.KeyEnter))

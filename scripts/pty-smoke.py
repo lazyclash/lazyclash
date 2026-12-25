@@ -214,14 +214,14 @@ def main():
             mark = len(terminal.text())
             terminal.key(b"\r")
             terminal.wait("is installed and verified", after=mark)
-            terminal.wait("Import subscription")
+            terminal.wait("Import config")
             terminal.wait("Start core")
             if args.conflict_port:
                 for unexpected in (f"127.0.0.1:{args.conflict_port} is unavailable", "Start port conflict", "Change port"):
                     if unexpected in terminal.text():
                         raise AssertionError("Installation reported a port issue before explicit Start: " + unexpected)
             terminal.key(b"3")
-            terminal.wait_absent("Import subscription")
+            terminal.wait_absent("Import config")
             terminal.key(b"1")
             terminal.wait("Start core")
             if args.mode == "install-local-start" and args.conflict_port:
@@ -244,7 +244,7 @@ def main():
             else:
                 terminal.key(b"\x1b")
                 terminal.wait("Stopped")
-            terminal.wait_absent("Import subscription")
+            terminal.wait_absent("Import config")
             terminal.exit()
         elif args.mode == "no-profile":
             terminal.wait("Running")

@@ -114,10 +114,9 @@ func (g transferGrid) append(lines []string, r TransferRow) []string {
 }
 
 func (r TransferRow) completedLine(width int) string {
-	width -= len(fileIndent)
 	status := theme.Render(r.State, r.StateColor, theme.Panel, false)
 	if r.Size != "" {
 		status = theme.Render(r.Size, theme.Muted, theme.Panel, false) + "  " + status
 	}
-	return fileIndent + layout.Crop(layout.Pair(r.Name, status, width), width)
+	return layout.Pair(r.Name, status, width)
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -19,6 +20,7 @@ func (d *builder) installHeader(surface string) {
 	w := d.Model
 	title := d.Locale.T("dashboard.setup.coreTitle")
 	status := ""
+	separateStatus := false
 	switch {
 	case w.ReadingStatus():
 		title = d.Locale.T("model.refreshing")
@@ -31,13 +33,19 @@ func (d *builder) installHeader(surface string) {
 		title = d.Locale.T("dashboard.setup.complete")
 		status = theme.Render(d.Icons.Glyph(widget.IconCheck), theme.Success, surface, false)
 		if !d.Guided && !d.Compact && d.Status != "" {
-			status += "  " + theme.Render(d.Status, theme.Muted, surface, false)
+			separateStatus = ansi.StringWidth(title+"  "+status+"  "+d.Status) > d.width
+			if !separateStatus {
+				status += "  " + theme.Render(d.Status, d.StatusColor, surface, false)
+			}
 		}
 	}
 	if d.Compact {
 		title = layout.Crop(title, d.width)
 	}
 	d.heading(lipgloss.NewStyle().Bold(true).Render(title), status, surface)
+	if separateStatus {
+		d.line(d.Status, d.StatusColor)
+	}
 }
 
 func (d *builder) heading(title, status, surface string) {
@@ -119,13 +127,15 @@ func (d *builder) transferRows() (missingGeo bool) {
 			d.archiveSummary(rows[0])
 			return false
 		case len(files) == 0 || ready == len(files):
-			archive := rows[0]
-			name := archive.Name + "  " + theme.Render(layout.Clean(w.Result.InstalledVersion), theme.Muted, theme.Panel, false)
-			status := theme.Render(archive.Size, theme.Muted, theme.Panel, false) + "  " + theme.Render(d.Status, d.StatusColor, theme.Panel, false)
-			d.Lines = append(d.Lines, layout.Pair(name, status, d.width))
+			status := d.Locale.T("dashboard.overview.service")
+			column := ansi.StringWidth(status) + 2
+			name := layout.Pad("Mihomo", column) + theme.Render(layout.Clean(w.Result.InstalledVersion), theme.Muted, theme.Panel, false)
+			size := theme.Render(rows[0].Size, theme.Muted, theme.Panel, false)
+			d.Lines = append(d.Lines, layout.Pair(name, size, d.width))
 			if len(files) > 0 {
-				d.completedGeoFiles(summary, files)
+				d.completedGeoFiles(summary, files, column)
 			}
+			d.line(layout.Pad(status, column)+theme.Render(d.Status, d.StatusColor, theme.Panel, false), theme.Foreground)
 			return false
 		}
 	}
@@ -138,7 +148,7 @@ func (d *builder) transferRows() (missingGeo bool) {
 
 	title := lipgloss.NewStyle().Bold(true).Render("GeoData")
 	if w.Step == Result && w.Problem == "" && w.Result.GeoData != nil && !w.Result.GeoData.Cancelled && ready == len(files) {
-		d.completedGeoFiles(summary, files)
+		d.completedGeoFiles(summary, files, len("GeoData  "))
 		return false
 	}
 	if w.Step == Installing && !w.Cancelling && slices.ContainsFunc(w.Transfers.Files, func(f File) bool {
@@ -158,19 +168,24 @@ func (d *builder) transferRows() (missingGeo bool) {
 }
 
 // At completion the name, final size and checkmark fit on a single row per file.
-func (d *builder) completedGeoFiles(summary string, files []TransferRow) {
-	w := d.Model
+func (d *builder) completedGeoFiles(summary string, files []TransferRow, column int) {
 	const id = "setup.geo-details"
-	marker := d.Icons.Prefix(widget.DisclosureIcon(w.Details))
-	label := widget.Button(marker+"GeoData "+summary, widget.ButtonOptions{
-		Kind: widget.ButtonText, Surface: theme.Panel, Compact: true, Plain: d.Controls.Plain,
-		Focused: d.Controls.KeyboardFocus() == id, Hovered: d.Controls.Hover == id,
-	})
+	ink := theme.Foreground
+	if d.Controls.KeyboardFocus() == id || d.Controls.Hover == id {
+		ink = theme.Accent
+	}
+	marker := d.Icons.Glyph(widget.DisclosureIcon(d.Model.Details))
+	label := layout.Pad("GeoData", column) + theme.Render(summary, theme.Success, theme.Panel, false) + "  " + marker
 	d.Targets = append(d.Targets, layout.Region{ID: id, Y: len(d.Lines), W: d.width, H: 1})
-	d.Lines = append(d.Lines, layout.Crop(label, d.width))
-	if w.Details {
+	d.line(layout.Crop(label, d.width), ink)
+	if d.Model.Details {
+		// On narrow screens give the file name, size and checkmark priority.
+		if d.width < 40 {
+			column = 4
+		}
+		indent := strings.Repeat(" ", column)
 		for _, file := range files {
-			d.line(file.completedLine(d.width), theme.Foreground)
+			d.line(indent+file.completedLine(d.width-column), theme.Muted)
 		}
 	}
 }
@@ -228,16 +243,18 @@ func (d *builder) installJob() {
 		}
 		overview := modal.Action{ID: "done", Label: d.Locale.T("dashboard.setup.viewOverview")}
 		if d.CanImport() {
-			actions = append(actions, modal.Action{ID: "import", Label: d.Locale.T("dashboard.setup.importSubscription")})
+			actions = append(actions, modal.Action{ID: "import", Label: d.Locale.T("dashboard.action.import")})
 		}
 		switch d.ResultAction() {
 		case "start":
 			label := d.Locale.T("dashboard.action.start")
 			if d.Starting {
 				label = d.Locale.T("dashboard.status.starting")
-			} else if d.Guided && d.CanImport() && !d.hasProfile() && !w.Details && w.StartError == "" {
-				d.Blank()
-				d.line(d.Locale.T("dashboard.setup.nextStep"), theme.Foreground)
+			} else if w.ShowSummary() && w.StartError == "" && !d.hasProfile() && d.Snapshot.Applied == "" {
+				if !w.Details {
+					d.Blank()
+				}
+				d.line(d.Locale.T("dashboard.setup.nextStep"), theme.Muted)
 			}
 			actions = append(actions, modal.Action{ID: "start", Label: label})
 		case "refresh":
@@ -284,6 +301,9 @@ func (d *builder) appendFooter(footer layout.Block) {
 		d.Clock = Clock{X: d.width - ansi.StringWidth(label), Y: row, Label: label}
 	}
 	clock := theme.Render(d.Clock.Label, theme.Muted, theme.Panel, false)
+	if d.geoRate != "" && d.Clock.Y == row && ansi.StringWidth(d.geoRate+" · "+d.Clock.Label) <= room {
+		clock = theme.Render(d.geoRate, theme.Accent, theme.Panel, false) + theme.Render(" · ", theme.Muted, theme.Panel, false) + clock
+	}
 	d.Lines[d.Clock.Y] = layout.Pair(d.Lines[d.Clock.Y], clock, d.width)
 }
 
@@ -292,7 +312,8 @@ func (d *builder) appendFooter(footer layout.Block) {
 func (d *builder) jobDivider(footerRows int) {
 	if d.Guided {
 		// Before the footer is laid out, Clock.Y is the last heading row.
-		rows := 9
+		// Reserve space for all four files, the service state and the next step.
+		rows := 11
 		if d.roomy {
 			rows += 2
 		}
@@ -381,6 +402,7 @@ func (d *builder) geoSummary(archive TransferRow, files []TransferRow) {
 
 	downloaded := 0
 	reliable := active
+	var rate float64
 	var longest float64
 	var eta string
 	for i, file := range files {
@@ -388,18 +410,23 @@ func (d *builder) geoSummary(archive TransferRow, files []TransferRow) {
 			d.Blank()
 		}
 		f := w.Transfers.File(file.Name)
+		bar.FullColor = file.MeterColor
 		switch {
 		case f.FileStatus == download.FileStaged || f.FileStatus == download.FileComplete:
 			// A staged file has downloaded but is not yet ready for use.
 			downloaded++
 			file.State, file.StateColor = d.Icons.Glyph(widget.IconCheck), theme.Success
+			bar.FullColor = theme.Disabled
 		case file.ETA == "":
 			reliable = false
 		case f.ETASeconds > longest:
 			// The files download in parallel.
 			longest, eta = f.ETASeconds, file.ETA
 		}
-		left := layout.Pad(file.Name, nameWidth) + " " + file.Progress(bar) + " "
+		if file.Rate != "" {
+			rate += f.BytesPerSecond
+		}
+		left := layout.Pad(file.Name, nameWidth) + " " + bar.ViewAs(file.Fraction) + " "
 		right := theme.Render(file.Rate, theme.Accent, theme.Panel, false)
 		state := transferState(file)
 		if file.Detail != "" {
@@ -416,16 +443,26 @@ func (d *builder) geoSummary(archive TransferRow, files []TransferRow) {
 		d.Lines = append(d.Lines, layout.Pair(left, right, d.width))
 	}
 
-	// Preserve the current phase title during cancellation and status refresh.
-	count := d.Locale.T("dashboard.setup.geoDownloaded", downloaded, len(files))
-	d.Lines[d.StatusRow] = layout.Pair(d.Lines[d.StatusRow], theme.Render(count, theme.Muted, theme.Panel, false), d.width)
-
-	if !spacious {
-		d.Blank()
+	if active && rate > 0 {
+		d.geoRate = termtext.Rate(int64(rate))
 	}
 	if !reliable {
 		eta = ""
 	}
-	label := archive.Name + " " + d.Locale.T("dashboard.sidebar.installed") + " " + transferState(archive)
-	d.Lines = append(d.Lines, layout.Pair(theme.Render(label, theme.Muted, theme.Panel, false), theme.Render(eta, theme.Muted, theme.Panel, false), d.width))
+	// Preserve the phase title and count when an estimate won't fit.
+	count := d.Locale.T("dashboard.setup.geoDownloaded", downloaded, len(files))
+	if d.wideRows != 0 && eta != "" && ansi.StringWidth(d.Lines[d.StatusRow]+"  "+count+" · "+eta) <= d.width {
+		count += " · " + eta
+	}
+	d.Lines[d.StatusRow] = layout.Pair(d.Lines[d.StatusRow], theme.Render(count, theme.Muted, theme.Panel, false), d.width)
+
+	installed := d.Locale.T("dashboard.sidebar.installed") + " " + transferState(archive)
+	if d.wideRows != 0 {
+		d.installedLabel = installed
+		return
+	}
+	// A single-column card has no environment panel.
+	label := theme.Render(archive.Name+" "+installed, theme.Muted, theme.Panel, false)
+	d.Blank()
+	d.Lines = append(d.Lines, layout.Pair(label, theme.Render(eta, theme.Muted, theme.Panel, false), d.width))
 }
