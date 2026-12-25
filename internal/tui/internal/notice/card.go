@@ -89,7 +89,16 @@ func Card(item Item, o View, maxWidth, maxHeight int, compact bool) Overlay {
 	close := paint.button(closeID, o.Icons.Glyph(widget.IconClose), widget.ButtonIcon, maxWidth, o)
 	closeWidth := ansi.StringWidth(close)
 	body := Body(item, o.Locale, o.Spinner)
-	if extra := Extra(item); extra != "" {
+	if item.DetailsInline(o.Page) {
+		maxHeight = 1
+		available := maxWidth - beforeBody - closeWidth - trailing
+		if ansi.StringWidth(body) > available {
+			body = item.InlineFallback
+		}
+		if item.Kind == "error" && ansi.StringWidth(body) > available {
+			body = o.Locale.T("notification.error")
+		}
+	} else if extra := Extra(item); extra != "" {
 		body += "\n" + extra
 	}
 	cancelID := fmt.Sprintf("notification.cancel.%d", item.ID)

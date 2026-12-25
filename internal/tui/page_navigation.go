@@ -475,6 +475,9 @@ func (m *Model) decorateContentFocus(g frame.Geometry, overlays []notice.Overlay
 }
 
 func (m *Model) requestQuit() tea.Cmd {
+	for _, check := range m.profileChecks {
+		check.cancel()
+	}
 	m.stopInlineVersionCheck()
 	m.dismissMenu()
 	m.overview.Stop()

@@ -319,7 +319,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 	}
 	lines := []string{theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false)}
 	if m.busy {
-		lines = append(lines, theme.Render(layout.Crop(m.message, inner), theme.Muted, modalBackground, false))
+		lines = append(lines, theme.Render(layout.Crop(m.progressLabel(m.message), inner), theme.Muted, modalBackground, false))
 	} else {
 		for _, line := range strings.Split(layout.Wrap(layout.Clean(m.failure), inner), "\n") {
 			lines = append(lines, theme.Render(layout.Crop(line, inner), theme.Error, modalBackground, false))

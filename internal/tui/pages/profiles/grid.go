@@ -36,7 +36,7 @@ type Grid struct {
 func CardAction(id string) (prefix string, index int, ok bool) {
 	prefix = id[:strings.LastIndexByte(id, '.')+1]
 	switch prefix {
-	case "profile.", "profiles.refresh.", "profiles.validate.", "profiles.menu.":
+	case "profile.", "profiles.refresh.", "profiles.validate.", "profiles.menu.", CancelValidationPrefix:
 		n, err := strconv.Atoi(id[len(prefix):])
 		return prefix, n, err == nil && n >= 0
 	}
@@ -116,6 +116,9 @@ func (m View) grid(width int, notices map[string]int) Grid {
 	}
 	if rows := l.RowCount(); rows > 0 {
 		for i, info := range m.Snapshot.ProfileDetails {
+			if notices != nil && ManagedGeoFailure(info) {
+				notices[info.ID] = i
+			}
 			if lines := m.failureLines(info, l.CardWidth, len(l.Names) > 1); len(lines) > 0 {
 				if l.failures == nil {
 					l.failures = make(map[string][]string)
@@ -223,9 +226,11 @@ func (l Grid) cardRange(id string) (int, int) {
 	if _, index, ok := CardAction(id); ok && index < len(l.Names) {
 		return index, index + 1
 	}
-	if name, ok := strings.CutPrefix(id, DiagnosticsPrefix); ok {
-		if index := slices.Index(l.Names, name); index >= 0 {
-			return index, index + 1
+	for _, prefix := range []string{DiagnosticsPrefix, GeoMethodPrefix} {
+		if name, ok := strings.CutPrefix(id, prefix); ok {
+			if index := slices.Index(l.Names, name); index >= 0 {
+				return index, index + 1
+			}
 		}
 	}
 	return 0, 0 // Toolbar, empty state or a stale target.
@@ -234,7 +239,7 @@ func (l Grid) cardRange(id string) (int, int) {
 func (m View) targets(width int, only string) []layout.Region {
 	active := !m.Busy && !m.Quitting
 	var notices map[string]int
-	if active && (only == "" || strings.HasPrefix(only, DiagnosticsPrefix)) {
+	if active && (only == "" || strings.HasPrefix(only, DiagnosticsPrefix) || strings.HasPrefix(only, GeoMethodPrefix)) {
 		notices = make(map[string]int)
 	}
 	l := m.grid(width, notices)
@@ -250,7 +255,7 @@ func (m View) targets(width int, only string) []layout.Region {
 		widths []int
 		inset  int
 	}
-	var normal, retry actionSize
+	var normal, retry, cancel actionSize
 	inner := max(1, l.CardWidth-3)
 	for i := first; i < end; i++ {
 		card := l.Card(i)
@@ -260,9 +265,12 @@ func (m View) targets(width int, only string) []layout.Region {
 		}
 		name := l.Names[i]
 		failed := len(l.failures[name]) > 0
-		controls := m.profileCardControls(i, card.W, failed)
+		background := m.validation(name).Background
+		controls := m.profileCardControls(i, card.W, failed, background)
 		size := &normal
-		if failed {
+		if background {
+			size = &cancel
+		} else if failed {
 			size = &retry
 		}
 		if size.widths == nil {

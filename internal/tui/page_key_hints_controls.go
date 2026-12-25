@@ -33,7 +33,7 @@ func (m *Model) profilesContextHelp() string {
 	if !ok {
 		index, ok = profiles.ActionIndex(m.hover, "profile.", len(ids))
 	}
-	if ok && ids[index] != m.snapshot.Applied {
+	if ok && ids[index] != m.snapshot.Applied && !m.checkingProfile(ids[index]) {
 		return m.tr("navigation.profiles.click") + " " + m.tr("profile_menu.use") + " · " + keys
 	}
 	return keys
@@ -80,8 +80,14 @@ func (m *Model) profilesKeyHelp(count int) string {
 	case "page.refresh":
 		return m.tr("navigation.refresh")
 	}
+	if m.focusedProfileCheck() != "" {
+		return m.tr("navigation.profiles.checking", m.tr("profiles.cancel_validation"))
+	}
 	if _, ok := profiles.ActionIndex(m.focus, "profile.", count); ok {
 		return m.tr("navigation.profiles")
+	}
+	if strings.HasPrefix(m.focus, profiles.GeoMethodPrefix) {
+		return m.controlActionHelp(m.tr("geo.method.change"))
 	}
 	for _, item := range []struct{ prefix, label string }{
 		{"profiles.validate.", "profiles.retry_validation"}, {"profiles.refresh.", "profiles.update"},

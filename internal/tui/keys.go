@@ -177,6 +177,12 @@ func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.showPageKeyboardFocus()
 		return cmd, false
 	}
+	if key == "esc" && m.profileMenuAvailable() && !m.profilesUI.Editing {
+		if id := m.focusedProfileCheck(); id != "" {
+			m.cancelProfileCheck(id)
+			return cmd, false
+		}
+	}
 	if key == "esc" && m.page == "profiles" && m.importingProfile() && !m.sidebarOpen &&
 		!strings.HasPrefix(m.focus, "notification.") && !strings.HasPrefix(m.focus, "nav.") && m.focus != "menu" {
 		m.cancelTask(false)

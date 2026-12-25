@@ -49,6 +49,7 @@
   "navigation.profiles.inputEmpty": "Tab Controls · Esc Leave input",
   "navigation.profiles.importing": "Enter Import · Tab Controls · Esc Leave input",
   "navigation.profiles.controls": "Tab Controls · ←/Esc Back",
+  "navigation.profiles.checking": "Esc %s · Tab Controls",
   "navigation.profiles.detailsBack": "Tab Controls · ↑↓ Scroll · Esc Close details",
   "navigation.overview.readOnlyCard": "↑↓ Cards · Tab Next · ←/Esc Back",
   "navigation.overview.modeChoice": "←→ Mode · Enter/Space Apply · Tab Next · Esc Back",

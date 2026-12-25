@@ -49,6 +49,7 @@
   "navigation.profiles.inputEmpty": "Tab 控件 · Esc 结束输入",
   "navigation.profiles.importing": "Enter 导入 · Tab 控件 · Esc 结束输入",
   "navigation.profiles.controls": "Tab 控件 · ←/Esc 返回",
+  "navigation.profiles.checking": "Esc %s · Tab 控件",
   "navigation.profiles.detailsBack": "Tab 控件 · ↑↓ 滚动 · Esc 关闭详情",
   "navigation.overview.readOnlyCard": "↑↓ 卡片 · Tab 下一项 · ←/Esc 返回",
   "navigation.overview.modeChoice": "←→ 模式 · Enter/空格 应用 · Tab 下一项 · Esc 返回",

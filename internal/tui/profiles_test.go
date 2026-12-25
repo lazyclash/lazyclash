@@ -11,9 +11,11 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 type profileBackend struct {
@@ -60,10 +62,10 @@ func profileJobResult(t *testing.T, cmd tea.Cmd) resultMsg {
 
 func finishProfileJob(t *testing.T, m Model, cmd tea.Cmd) Model {
 	t.Helper()
-	result := profileJobResult(t, cmd)
-	m, cmd = update(m, result)
-	if result.savedProfile != nil && m.busy {
-		m, _ = update(m, profileJobResult(t, cmd))
+	msg := profileJobMessage(t, cmd)
+	m, cmd = update(m, msg)
+	if result, ok := msg.(resultMsg); ok && result.savedProfile != nil && (m.busy || m.checkingProfile(result.savedProfile.ID)) {
+		m, _ = update(m, profileJobMessage(t, cmd))
 	}
 	return m
 }
@@ -184,7 +186,7 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 		result := profileJobResult(t, cmd)
 		oldGeneration := m.statusGeneration
 		m, cmd = update(m, result)
-		if calls != 0 || !m.busy || m.form != "" || m.profilesUI.URL.Value() != "" ||
+		if calls != 0 || m.busy || m.form != "" || m.profilesUI.URL.Value() != "" ||
 			len(m.snapshot.ProfileDetails) != 1 || m.snapshot.ProfileDetails[0] != saved.ProfileInfo || m.snapshot.Applied != "default" {
 			t.Fatalf("form=%t: saved card missing or activation shown prematurely", form)
 		}
@@ -200,7 +202,7 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 		}
 		m = finishProfileJob(t, m, cmd)
 		want := m.tr("profiles.imported_selected", saved.Name) + "\n" + m.tr("feedback.next_start")
-		if calls != 1 || m.busy || len(m.notification.Items) != 1 || m.notification.Items[0].Operation != importOperation || m.notification.Items[0].Kind != "done" || m.message != want {
+		if calls != 1 || m.busy || len(m.notification.Items) != 1 || m.notification.Items[0].Operation != importOperation || m.notification.Items[0].Kind != "done" || m.notification.Items[0].Message != want {
 			t.Fatalf("form=%t: first activation feedback = %q, notifications = %+v", form, m.message, m.notification.Items)
 		}
 	}
@@ -236,13 +238,14 @@ func TestAdditionalImportPublishesOnlyItsFinalResult(t *testing.T) {
 			t.Fatalf("validation did not stay on the saved card: %+v", m.notification.Items)
 		}
 		m = finishProfileJob(t, m, cmd)
-		kind, message := "done", m.tr("profiles.imported", saved.Name)
+		kind, message, details := "done", m.tr("profiles.imported", saved.Name), ""
 		if reject {
 			kind = "error"
-			message = m.tr("profiles.import_validation_failed", saved.Name) + "\n" + m.tr("diagnostic.config.validationRule", 2)
+			message = m.tr("profiles.import_validation_failed", saved.Name)
+			details = m.tr("diagnostic.config.validationRule", 2)
 		}
 		items := m.notification.Items
-		if len(items) != 1 || items[0].Kind != kind || items[0].Message != message || items[0].Details != "" {
+		if len(items) != 1 || items[0].Kind != kind || items[0].Message != message || items[0].Details != details {
 			t.Fatalf("reject=%t: unexpected import notices: %+v", reject, items)
 		}
 	}
@@ -365,10 +368,10 @@ func TestFailedFirstActivationKeepsSavedProfileAvailable(t *testing.T) {
 	m.profilesUI.URL.SetValue("/tmp/work.yaml")
 	cmd := m.beginProfileURLImport()
 	m, cmd = update(m, profileJobResult(t, cmd))
-	m.cancelTask(false)
+	m.cancelProfileCheck(saved.ID)
 	m = finishProfileJob(t, m, cmd)
 	if m.busy || m.snapshot.Applied != "default" || len(profileview.IDs(m.snapshot.Profiles)) != 1 || profileview.IDs(m.snapshot.Profiles)[0] != saved.ID ||
-		!m.notification.critical || !strings.Contains(m.failure, "subscription Work was saved, but automatic selection could not be confirmed") || len(m.notification.Items) != 1 || m.notification.Items[0].Kind != "error" {
+		len(m.notification.Items) != 1 || !m.notification.Items[0].Critical || !strings.Contains(m.notification.Items[0].Message, "subscription Work was saved, but automatic selection could not be confirmed") || m.notification.Items[0].Kind != "error" {
 		t.Fatalf("saved import or actionable activation failure was hidden: %q, %+v", m.failure, m.notification.Items)
 	}
 	failedID := m.notification.Items[0].ID
@@ -398,7 +401,7 @@ func TestFirstImportFeedbackObservesAConcurrentSelection(t *testing.T) {
 	cmd := m.beginProfileURLImport()
 	m, cmd = update(m, profileJobResult(t, cmd))
 	m = finishProfileJob(t, m, cmd)
-	if want := m.tr("feedback.selection_changed", m.tr("feedback.current", "Other")); m.failure != want || m.profilesUI.URL.Value() != "" {
+	if want := m.tr("feedback.selection_changed", m.tr("feedback.current", "Other")); len(m.notification.Items) != 1 || m.notification.Items[0].Message != want || m.profilesUI.URL.Value() != "" {
 		t.Fatalf("concurrent selection: failure = %q, source = %q", m.failure, m.profilesUI.URL.Value())
 	}
 }
@@ -518,5 +521,108 @@ func TestDeletingLastSavedProfileShowsEmptyLibrary(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.View().Content), m.tr("empty.profiles.none")) || hasAction(m.targets, "profile.0") ||
 		m.snapshot.Applied != "default" || !m.snapshot.Service.Active || len(b.calls) != 0 {
 		t.Fatal("deleting the last saved profile should leave an empty library and preserve the running default")
+	}
+}
+
+func TestValidationDownloadCard(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{
+		Installed: true, Profiles: []string{"office", "other"}, ProfileDetails: profileFixtures("office", "other"),
+	}})
+	m.page = "profiles"
+	m.applyProfile("office")
+	defer m.cancel()
+	p := download.Progress{Detail: "GeoSite.dat", Sample: true, Downloaded: 1 << 20, BytesPerSecond: 512 << 10}
+	m.validationProgress = func() download.Progress { return p }
+	card := func(i int) string { return ansi.Strip(strings.Join(m.profileView().Card(i, 44).Lines, "\n")) }
+	for _, want := range []string{"GeoSite.dat", "1.0 MiB", "512.0 KB/s"} {
+		if !strings.Contains(card(0), want) || strings.Contains(card(1), want) || !strings.Contains(m.progressLabel(""), want) {
+			t.Fatalf("expected %q only on active card and progress label:\n%s\n%s", want, card(0), card(1))
+		}
+	}
+	p.BytesPerSecond = 0
+	if !strings.Contains(card(0), "0 B/s") {
+		t.Fatalf("stalled transfer: %s", card(0))
+	}
+	p.Method, p.Total = download.MethodAccelerated, 4<<20
+	for _, want := range []string{"25%", "1.0 MiB / 4.0 MiB", m.tr("geo.source.default"), m.tr("wizard.method.accelerated")} {
+		if !strings.Contains(card(0), want) {
+			t.Fatalf("missing %q on default source download card: %s", want, card(0))
+		}
+	}
+	m.cancelTask(false)
+	if strings.Contains(card(0), "GeoSite.dat") {
+		t.Fatal("progress still visible after cancellation")
+	}
+}
+
+func TestValidationDownloadFollowsForegroundJob(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m.page = "profiles"
+	m.applyProfile("office")
+	file := "GeoSite.dat"
+	m.validationProgress = func() download.Progress { return download.Progress{Detail: file} }
+	for _, name := range []string{"GeoSite.dat", "GeoIP.dat", ""} {
+		file = name
+		m.syncNotification()
+		message := m.message
+		if name != "" {
+			message = m.tr("profiles.validation_download", name)
+		}
+		view := m.profileView()
+		if !view.Validation("office").Active || view.Validation("other").Active || view.Validation("office").Download.Detail != name ||
+			len(m.notification.Items) != 1 || m.notification.Items[0].Message != message {
+			t.Fatalf("file=%q, card=%q, notifications=%+v", name, view.Validation("office").Download.Detail, m.notification.Items)
+		}
+	}
+	file = "ASN.mmdb"
+	m.cancelTask(false)
+	if got := m.notificationSource().message; got != m.tr("model.canceling") {
+		t.Fatalf("stale progress after cancellation: %q", got)
+	}
+	m.newJob("action")
+	defer m.cancel()
+	if got := m.progressLabel("next"); got != "next" {
+		t.Fatalf("stale progress in new job: %q", got)
+	}
+}
+
+func TestGeoFailureOpensSavedDownloadMethodFromCard(t *testing.T) {
+	for _, keyboard := range []bool{true, false} {
+		m, b := profileClickModel(t, true, false, false, false)
+		info := &b.snapshot.ProfileDetails[1]
+		info.Validated = false
+		info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "ASN.mmdb", Entry: 503}
+		m.adoptSnapshot(b.snapshot)
+		m.layout()
+		link := profiles.GeoMethodPrefix + info.ID
+		if !strings.Contains(ansi.Strip(m.screen), "HTTP 503") || !m.targetVisible(link) {
+			t.Fatalf("missing error or method action: %s", ansi.Strip(m.screen))
+		}
+		if keyboard {
+			m.focus = "profile.0"
+			for range 12 {
+				m, _ = update(m, special(tea.KeyTab))
+				if m.focus == link {
+					break
+				}
+			}
+			assertFocus(t, m, link)
+			m, _ = update(m, special(tea.KeyEnter))
+		} else {
+			m, _ = clickTarget(t, m, link)
+		}
+		if !m.downloads.Open || m.busy || len(b.calls) > 0 {
+			t.Fatal("method action should only open the route editor")
+		}
+		m, _ = update(m, special(tea.KeyEsc))
+		if m.downloads.Open || !m.targetVisible("profiles.validate.0") {
+			t.Fatal("route editor did not return to the saved snapshot")
+		}
+		info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.validationGeoSite"}
+		m.adoptSnapshot(b.snapshot)
+		m.layout()
+		if m.targetVisible(link) {
+			t.Fatal("custom failures must not suggest changing the client route")
+		}
 	}
 }

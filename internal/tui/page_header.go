@@ -93,7 +93,7 @@ func (m *Model) pageHeader() pageHeader {
 			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.runtime_title"), m.icons().Glyph(profileRuntimeIcon), !m.quitting})
 		}
 		if profileview.HasSaved(m.snapshot.Profiles) && !m.profilesNeedCore() {
-			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), m.icons().Glyph(widget.IconRefresh), true})
+			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), m.icons().Glyph(widget.IconRefresh), m.canRefreshProfiles(profileview.IDs(m.snapshot.Profiles))})
 		}
 		if _, ok := m.backend.(customizationBackend); ok && m.snapshotReady {
 			h.actions = append(h.actions, headerAction{profileGlobalOverrideAction, tr("customization.global_menu"), tr("customization.scope.global"), !m.quitting})

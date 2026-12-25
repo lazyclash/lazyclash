@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -46,7 +47,20 @@ type View struct {
 	Height, ViewportHeight, BodyWidth                                         int
 	Ready, NeedsCore, Busy, Quitting, Plain, Dim, DragAvailable, ImportActive bool
 	Initial                                                                   widget.EmptyStateOptions
-	Checking                                                                  func(string) bool
+	Validation                                                                func(string) Validation
+}
+
+type Validation struct {
+	Active, Background, Canceling bool
+	Download                      download.Progress
+	Idle                          time.Duration
+}
+
+func (m View) validation(id string) Validation {
+	if m.Validation != nil {
+		return m.Validation(id)
+	}
+	return Validation{}
 }
 
 const InputMaxWidth = 72

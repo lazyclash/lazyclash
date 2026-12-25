@@ -23,10 +23,15 @@ type Item struct {
 	Silent            bool
 	StandaloneFailure bool
 	GroupTestIssues   bool
+	InlineFallback    string // Short result when Message is too wide on the page showing Details.
 	ShowAfter         time.Time
 	Generation        uint64
 	Remaining         time.Duration
 	Started           time.Time
+}
+
+func (item Item) DetailsInline(page string) bool {
+	return item.InlineFallback != "" && item.Page == page
 }
 
 const SuccessDuration = 3 * time.Second

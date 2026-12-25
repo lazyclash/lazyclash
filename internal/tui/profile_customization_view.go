@@ -75,7 +75,7 @@ func (m *Model) customizationStatus() (string, string) {
 	c := &m.profileDialogs.customization
 	switch {
 	case m.busy:
-		return m.message, theme.Muted
+		return m.progressLabel(m.message), theme.Muted
 	case m.failure != "":
 		return m.failure, theme.Error
 	case c.Page.Name == globalOverridePage && !c.Dirty:

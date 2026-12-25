@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -12,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 )
 
@@ -23,6 +25,31 @@ func (m *Model) profileDisplayName(id string) string {
 
 func (m *Model) importingProfile() bool {
 	return m.busy && m.notification.operation.profileImport
+}
+
+// Keep short imports quiet. The existing hint row can explain a slow
+// connection or a retry without moving any controls or adding a toast.
+func (m *Model) profileImportHelp() string {
+	hint := m.tr("profiles.import_cancel_keys")
+	if m.profileDialogs.sourceProgress == nil || m.opCtx == nil || m.opCtx.Err() != nil {
+		return hint
+	}
+	p := m.profileDialogs.sourceProgress()
+	seconds := int(time.Since(p.Started).Seconds())
+	if p.Started.IsZero() || p.Attempt == 1 && seconds < 2 {
+		return hint
+	}
+	label := m.tr("profiles.source_wait", seconds)
+	if p.Attempt > 1 {
+		label = m.tr("profiles.source_retry", seconds)
+	}
+	if p.Received > 0 {
+		label += " · " + termtext.Bytes(p.Received)
+		if p.Total > 0 {
+			label += " / " + termtext.Bytes(p.Total)
+		}
+	}
+	return hint + " · " + label
 }
 
 func (m *Model) beginProfileImport(draft app.ProfileDraft, operation string) tea.Cmd {
@@ -78,39 +105,47 @@ func (m *Model) finishProfileSave(saved app.ProfileSaveResult, canceled bool) te
 			return resultMsg{success: summary}
 		}, m.notification.operation)
 	}
-	// Keep the import's notification and associate retries with the saved
-	// profile now that it has an ID. Each phase still has its own cancellable job.
-	action, success := "profile.validate", "profiles.imported"
+	// Transfer the original notification to the card. The foreground is
+	// available for another import as soon as this receipt is visible.
+	m.stopCoreStatus()
+	m.message, m.failure = "", ""
+	op := m.notification.operation
+	op.Key = notificationKey("profile.validate", saved.ID)
 	if saved.AutoActivate {
-		action, success = "profile.apply", "profiles.imported_selected"
+		op.Key = notificationKey("profile.apply", saved.ID)
 	}
-	m.notification.operation.Key = notificationKey(action, saved.ID)
-	backend := m.backend
-	done := m.tr(success, profile.DisplayName(saved.Name, saved.ID))
-	return m.beginAction(m.tr("profiles.validation_running"), func(ctx context.Context) resultMsg {
-		result := resultMsg{completedImport: &saved, err: backend.CompleteProfileImport(ctx, saved)}
-		if result.err == nil {
-			result.success = done
-		}
-		return result
-	}, m.notification.operation)
+	return m.startProfileCheck(saved.ID, &saved, op)
 }
 
 func (m *Model) beginProfileValidation(id string) tea.Cmd {
-	name := m.profileDisplayName(id)
-	backend := m.backend
-	return m.begin(m.tr("profiles.validating", name), m.tr("profiles.validated", name), func(ctx context.Context) error {
-		return backend.ValidateSavedProfile(ctx, id)
-	}, m.profileNotification("validate", m.tr("profiles.validation"), id))
+	op := m.profileNotification("validate", m.tr("profiles.validation"), id)
+	return m.startProfileCheck(id, nil, op)
 }
 
 func (m *Model) checkingProfile(id string) bool {
 	op := m.notification.operation.Key
-	return m.busy && (op == notificationKey("profile.validate", id) || op == notificationKey("profile.apply", id))
+	return m.profileChecks[id] != nil || m.busy && op == notificationKey("profile.apply", id)
 }
 
-// Keep the saved outcome visible when the second phase fails. The card and
-// the notice use the same safe, localized cause from the checked snapshot.
+// A stale receipt or a separate recovery error can coincide with an old
+// card failure. Only use the saved diagnostic for this check's own failure.
+func (m *Model) profileCheckReason(v profileCheckDone) string {
+	if !v.hasSnapshot || v.err == nil {
+		return ""
+	}
+	info := profileview.Find(&v.snapshot, v.check.id)
+	if info == nil || info.ValidationFailure.Code == "" {
+		return ""
+	}
+	for cause := v.err; cause != nil; cause = errors.Unwrap(cause) {
+		if d, ok := cause.(*diag.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
+			return profileview.FailureReason(m.locale, info.ValidationFailure)
+		}
+	}
+	return ""
+}
+
+// Keep the saved outcome visible when the second phase fails.
 func (m *Model) finishImportFailure(result resultMsg) {
 	saved := result.completedImport
 	if saved == nil || result.err == nil {
@@ -124,20 +159,8 @@ func (m *Model) finishImportFailure(result resultMsg) {
 		return
 	}
 	if m.messageInformational {
-		m.message = savedMessage + "\n" + m.message
+		m.message = savedMessage + "\n" + m.tr("profiles.validation_canceled")
 		return
-	}
-	if info := profileview.Find(&result.snapshot, saved.ID); info != nil && info.ValidationFailure.Code != "" {
-		// A stale receipt or a separate recovery error can coincide with an old
-		// card failure. Only replace wrappers for this check's own diagnostic.
-		for cause := result.err; cause != nil; cause = errors.Unwrap(cause) {
-			if d, ok := cause.(*diag.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
-				m.failure = m.tr("profiles.import_validation_failed", name) + "\n" + profileview.FailureReason(m.locale, info.ValidationFailure)
-				m.notification.details = ""
-				m.notification.operation.standaloneFailure = true
-				return
-			}
-		}
 	}
 	if !saved.AutoActivate {
 		m.failure = savedMessage + "\n" + m.failure
@@ -181,6 +204,8 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 		m.failure = m.tr("feedback.selection_changed", current)
 		return
 	}
+	// Manual selection also validates the saved subscription.
+	m.resolveNotificationIssue(notificationKey("profile.validate", s.Applied))
 	if !runtimeKnown {
 		m.failure = m.tr("feedback.runtime_unconfirmed", result.success)
 		switch {

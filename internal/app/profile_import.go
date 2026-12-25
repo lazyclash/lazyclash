@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -43,7 +44,10 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (ProfileImp
 		return result, err
 	}
 	err = a.CompleteProfileImport(ctx, saved)
-	if err != nil && !saved.AutoActivate {
+	if errors.Is(err, ErrProfileAutoSelectionSkipped) {
+		return result, nil
+	}
+	if err != nil && (!saved.AutoActivate || diag.CancellationOnly(err)) {
 		return result, diag.New("diagnostic.profile.savedNotValidated", "subscription %s was saved; validation did not complete: %w", saved.Name, err)
 	}
 	result.Selected = saved.AutoActivate && err == nil
@@ -139,25 +143,11 @@ func (saved ProfileSaveResult) importGuard(installation, target string, entry pr
 // CompleteProfileImport validates the committed snapshot. Automatic selection
 // publishes its own validated candidate in a single pass.
 func (a *App) CompleteProfileImport(ctx context.Context, saved ProfileSaveResult) error {
-	err := a.locked(ctx, func() error {
-		m, target, err := a.profileImportTarget()
-		if err != nil {
-			return err
-		}
-		lib, old, err := a.library().Load()
-		if err != nil {
-			return err
-		}
-		entry, ok := lib.Profiles[saved.ID]
-		if !ok || (saved.AutoActivate && m.Applied != "default") || saved.guard != saved.importGuard(m.ID, target, entry) {
-			return diag.New("diagnostic.profile.activationChanged", "the selected configuration or saved subscription has changed")
-		}
-		if !saved.AutoActivate {
-			return a.checkSavedProfile(ctx, lib, old, saved.ID, m)
-		}
-		return a.applyProfileLocked(ctx, lib, old, saved.ID, m, target)
-	})
-	if err != nil && saved.AutoActivate {
+	check := savedValidation{id: saved.ID, auto: saved.AutoActivate}
+	err := check.run(ctx, a, &saved)
+	// Canceling a download cannot leave selection in doubt. Preserve the
+	// stronger warning once publication (and possible rollback) has begun.
+	if err != nil && saved.AutoActivate && (check.publishing || !diag.CancellationOnly(err)) {
 		return diag.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed: %w", saved.Name, err)
 	}
 	return err

@@ -21,6 +21,7 @@ type fakeBackend struct {
 	getDocument  func(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
 	saveDocument func(context.Context, app.ProfileDocument, []byte) error
 	updateGeo    func(context.Context) error
+	geoInventory func(context.Context) ([]app.GeoFile, error)
 	prepareGeo   func(context.Context, download.Config, func(download.Progress)) (app.GeoPreparation, error)
 
 	deleteAndSwitch     func(context.Context, string, string) error
@@ -84,6 +85,13 @@ type fakeBackend struct {
 
 func (f *fakeBackend) BindAddressOptions(context.Context) []app.BindAddressOption {
 	return f.bindAddresses
+}
+
+func (f *fakeBackend) GeoInventory(ctx context.Context) ([]app.GeoFile, error) {
+	if f.geoInventory != nil {
+		return f.geoInventory(ctx)
+	}
+	return nil, ctx.Err()
 }
 
 func (f *fakeBackend) UpdateActiveGeo(ctx context.Context) error {
@@ -439,7 +447,7 @@ func (f *fakeBackend) RefreshProfile(ctx context.Context, name string) (app.Prof
 	}
 	return app.ProfileRefreshResult{}, ctx.Err()
 }
-func (f *fakeBackend) RefreshAllProfiles(ctx context.Context) (app.ProfileRefreshSummary, error) {
+func (f *fakeBackend) RefreshAllProfiles(ctx context.Context, skip ...string) (app.ProfileRefreshSummary, error) {
 	if f.refreshAllProfiles != nil {
 		return f.refreshAllProfiles(ctx)
 	}

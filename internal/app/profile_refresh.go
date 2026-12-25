@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diag"
@@ -150,7 +151,8 @@ type ProfileRefreshSummary struct {
 
 // RefreshAllProfiles commits each profile independently, preserving successful
 // downloads if another fails. Cancellation stops the remaining downloads.
-func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, error) {
+// Cards that are validating their saved revision are excluded from the batch.
+func (a *App) RefreshAllProfiles(ctx context.Context, skip ...string) (ProfileRefreshSummary, error) {
 	var summary ProfileRefreshSummary
 	type item struct {
 		name   string
@@ -167,6 +169,9 @@ func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, er
 			return err
 		}
 		for _, id := range index.OrderedProfileIDs() {
+			if slices.Contains(skip, id) {
+				continue
+			}
 			record, _ := index.PrepareDownload(id)
 			batch = append(batch, item{record.Name, downloadTarget(m.ID, id, record)})
 		}

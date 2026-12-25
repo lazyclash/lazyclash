@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/terminal"
@@ -65,6 +66,10 @@ type Model struct {
 	id                    uint64
 	cancel                context.CancelFunc
 	opCtx                 context.Context
+	validationProgress    func() download.Progress
+	profileChecks         map[string]*profileCheck
+	profileCheckTick      uint64
+	profileRefreshPending bool
 	job, message, failure string
 	notification          notificationState
 	messageTransient      bool
@@ -212,6 +217,7 @@ func RunWithResult(ctx context.Context, backend Backend, websites websiteStore, 
 		tea.WithFPS(switchImageFPS), tea.WithoutSignalHandler()).Run()
 	cancel()
 	if m, ok := last.(Model); ok {
+		m.waitForProfileChecks()
 		m.proxies.WaitForTests()
 		if m.profileDialogs.editor.tempDir != "" {
 			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", layout.Clean(m.profileDialogs.editor.path)))

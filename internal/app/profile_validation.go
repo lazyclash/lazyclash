@@ -30,25 +30,8 @@ func (m manifest) validationStamp(global profile.Override) string {
 // ValidateSavedProfile retries the stored revision with the current instance
 // settings. It neither fetches the source nor publishes a runtime generation.
 func (a *App) ValidateSavedProfile(ctx context.Context, id string) error {
-	return a.locked(ctx, func() error {
-		m, _, err := a.profileImportTarget()
-		if err != nil {
-			return err
-		}
-		lib, old, err := a.library().Load()
-		if err != nil {
-			return err
-		}
-		if _, ok := lib.Profiles[id]; !ok {
-			return diag.New("diagnostic.profile.missing", "profile does not exist")
-		}
-		return a.checkSavedProfile(ctx, lib, old, id, m)
-	})
-}
-
-func (a *App) checkSavedProfile(ctx context.Context, lib profile.Library, old []byte, id string, m manifest) error {
-	built, err := a.buildProfile(ctx, lib, id, m, true)
-	return a.recordProfileValidation(ctx, lib, old, id, m, built.notices, err)
+	check := savedValidation{id: id}
+	return check.run(ctx, a, nil)
 }
 
 // Called under the management lock, only for the exact snapshot that was

@@ -190,6 +190,8 @@ def exercise_profile_drag(terminal, names, capture):
 def assert_settings_usage(terminal, quota, expiry):
     terminal.wait("Used / total")
     terminal.wait("Expiry date")
+    # The metadata can be visible before the PTY has delivered the footer.
+    terminal.wait_until(lambda: "Last updated · " in terminal.screen.text(), "missing settings footer")
     rows = terminal.screen.text().splitlines()
     for label, value in [("Used / total", quota), ("Expiry date", expiry)]:
         assert any(label + " " + value in row for row in rows), f"missing compact settings metadata: {label}"
@@ -930,7 +932,7 @@ def run_suite(args, parser, preview):
 
 
 def run_activation_suite(binary, output, preview, args):
-    from geodata_e2e import geosite, local_sources
+    from geodata_e2e import geosite, local_sources, default_asset
 
     with tempfile.TemporaryDirectory(prefix="lazyclash-activation-") as workspace, local_sources() as source, ExitStack() as cleanup:
         home = Path(workspace)
@@ -940,10 +942,11 @@ def run_activation_suite(binary, output, preview, args):
         instance = UserInstance(binary, home, "lazyclash-activation-" + uuid.uuid4().hex[:12])
         cleanup.enter_context(instance.stopped_core(args.mihomo_bin))
         url = f"http://127.0.0.1:{source.server_port}"
-        for name in ("Office", "Travel"):
+        subprocess.run(instance.fixture("settings", "download-prefix", url), check=True)
+        for name, category in (("Office", "cn"), ("Travel", "travel")):
             source.content[f"/{name}.yaml"] = (
                 f"geox-url: {{geosite: {url}/db-{name}}}\n"
-                "rules: ['GEOSITE,cn,DIRECT', 'MATCH,REJECT']\n"
+                f"rules: ['GEOSITE,{category},DIRECT', 'MATCH,REJECT']\n"
             ).encode()
         terminal = preview.Terminal(instance.product("--lang", "en"), columns=120, rows=32,
                                     screen_type=preview.StyledScreen,
@@ -1003,12 +1006,16 @@ def run_activation_suite(binary, output, preview, args):
             terminal.wait("Subscription URL or config path")
 
         def import_in_progress(validating=False):
-            terminal.wait("Importing")
-            assert terminal.screen.require_text("New") == new_position
-            terminal.screen.require_text("Cancel", first_row=paste_row, last_row=paste_row + 1)
-            assert terminal.screen.find_text("⎘") is None
             if validating:
-                terminal.wait("Validating configuration")
+                terminal.wait("Downloading GeoData · GeoSite.dat")
+                terminal.wait_absent("Importing")
+                terminal.screen.require_text("⎘", first_row=paste_row, last_row=paste_row + 1)
+                terminal.screen.require_text("Cancel", first_row=paste_row + 2)
+            else:
+                terminal.wait("Importing")
+                terminal.screen.require_text("Cancel", first_row=paste_row, last_row=paste_row + 1)
+                assert terminal.screen.find_text("⎘") is None
+            assert terminal.screen.require_text("New") == new_position
             # A regular slow job would publish a progress toast after 500 ms.
             deadline = time.monotonic() + 0.8
             while time.monotonic() < deadline:
@@ -1050,6 +1057,14 @@ def run_activation_suite(binary, output, preview, args):
         single_notice("Saved “Office”. Validation failed")
         terminal.wait("Retry")
         preview.capture(terminal, output, "profiles-import-failure-notice-120x32", args)
+        terminal.resize(80, 24)
+        single_notice("Saved “Office”. Validation failed")
+        terminal.screen.require_text("×", last_row=3)
+        terminal.screen.require_text("Retry", first_row=3)
+        wait_geosite_diagnostic()
+        preview.capture(terminal, output, "profiles-import-failure-notice-80x24", args)
+        terminal.resize(120, 32)
+        terminal.settle()
         assert not json.loads(subprocess.check_output(instance.product("status", "--json")))["Applied"]
         dismiss_notifications(terminal)
         terminal.wait("Validation failed")
@@ -1077,12 +1092,24 @@ def run_activation_suite(binary, output, preview, args):
         preview.capture(terminal, output, "profiles-retry-snapshot-48x24", args)
         terminal.resize(120, 32)
         terminal.wait("Global override")
-        dismiss_notifications(terminal)
+        terminal.settle()
+        terminal.screen.require_text("Saved “Travel”. Validation failed", last_row=3)
         wait_geosite_diagnostic()
-        source.content["/db-Travel"] = geosite("travel.fixture.invalid")
+        # Pause after a full chunk so even a local transfer spans several samples.
+        source.content["/db-Travel"] = geosite("travel.fixture.invalid") * 4096 + geosite("travel.fixture.invalid", "TRAVEL")
+        source.held = None
+        source.hold_after_prefix = "/db-Travel"
+        source.release.clear()
         del source.content["/Travel.yaml"]
         terminal.click_text("Retry")
+        terminal.wait("64.0 KiB")
+        terminal.wait_absent("Saved “Travel”. Validation failed")
+        terminal.wait("0 B/s")
+        terminal.screen.require_text("Downloading GeoData · GeoSite.dat")
+        preview.capture(terminal, output, "profiles-geodata-progress-120x32", args)
+        source.release.set()
         terminal.wait("Validated subscription “Travel”")
+        terminal.wait_absent("Downloading GeoData · GeoSite.dat")
         assert saved("Travel")[1]["validated"] and "validation_failure" not in saved("Travel")[1]
         assert source.requests.count("/Travel.yaml") == 1
         assert_still_stopped(instance, saved("Office")[0])
@@ -1090,8 +1117,96 @@ def run_activation_suite(binary, output, preview, args):
         use("Travel")
         assert source.requests.count("/Travel.yaml") == 1 and saved("Travel")[1]["validated"]
         preview.capture(terminal, output, "profiles-manual-selection-120x32", args)
+        dismiss_notifications(terminal)
+
+        # The active custom library lacks the category required by this profile.
+        # Hold the first response and fail the second database's checksum.
+        start = len(source.requests)
+        data = geosite("builtin.fixture.invalid") * 4096 + geosite("builtin.fixture.invalid", "BUILTIN")
+        site = default_asset(source, "geosite.dat", data)
+        source.content["/Builtin.yaml"] = (
+            b"geodata-mode: true\nrules: ['GEOSITE,builtin,DIRECT', 'GEOIP,cn,DIRECT', 'MATCH,DIRECT']\n"
+        )
+        source.hold_after_prefix = site
+        source.release.clear()
+        import_from_page("Builtin")
+        terminal.wait("64.0 KiB /")
+        terminal.wait("0 B/s")
+        terminal.screen.require_text("Built-in · GitHub acceleration")
+        terminal.screen.require_text("%")
+        preview.capture(terminal, output, "profiles-default-geo-progress-120x32", args)
+        source.release.set()
+        terminal.wait("Change download method")
+        single_notice("Saved “Builtin”. Validation failed")
+        terminal.screen.require_text("×", last_row=3)
+        terminal.wait("HTTP 503")
+        assert terminal.screen.text().count("HTTP 503") == 1, "the toast duplicated the saved card's diagnostic"
+        assert_still_stopped(instance, saved("Travel")[0])
+        runtime = home / "installation/runtime"
+        assert (runtime / "GeoSite.dat").read_bytes() == source.content["/db-Travel"]
+        terminal.click_text("Change download method")
+        terminal.wait("Resource Downloads")
+        terminal.key(b"\x1b")
+        terminal.wait("Change download method")
+        del source.content["/Builtin.yaml"]
+        ip = default_asset(source, "geoip.dat", subprocess.check_output(instance.fixture("geo-fixture", "geoip")))
+        terminal.click_text("Retry")
+        single_notice("Validated subscription “Builtin”")
+        terminal.wait_absent("HTTP 503")
+        assert_still_stopped(instance, saved("Travel")[0])
+        use("Builtin")
+        assert (runtime / "GeoSite.dat").read_bytes() == data
+        assert b"lazyclash://" not in (home / "installation/current/config.yaml").read_bytes()
+        assert source.requests[start:] == [
+            "/Builtin.yaml", site + ".sha256sum", site, ip + ".sha256sum", ip + ".sha256sum", ip,
+        ], "expected only the two required files and one retry, with no fetch on selection"
+        # Hold a real core download while using every unrelated foreground
+        # action. An old completion must leave the new editor and selection alone.
+        dismiss_notifications(terminal)
+        source.content["/Slow.yaml"] = (
+            f"geox-url: {{geosite: {url}/db-Slow}}\n"
+            "rules: ['GEOSITE,slow,DIRECT', 'MATCH,DIRECT']\n"
+        ).encode()
+        source.content["/db-Slow"] = geosite("slow.fixture.invalid") * 4096 + geosite("slow.fixture.invalid", "SLOW")
+        source.hold_after_prefix = "/db-Slow"
+        source.release.clear()
+        import_from_page("Slow")
+        terminal.wait("64.0 KiB")
+        terminal.wait_absent("Importing")
+        # The held download owns the GeoSite lock. Travel needs a different
+        # GeoSite than the live one, but its verified copy is already local.
+        offset = len(source.requests)
+        use("Travel")
+        assert source.requests[offset:] == [], "switch waited for or repeated an unrelated GeoSite download"
+        assert (runtime / "GeoSite.dat").read_bytes() == source.content["/db-Travel"]
+        assert not saved("Slow")[1]["validated"]
+        dismiss_notifications(terminal)
+        source.content["/Fast.yaml"] = b"rules: ['MATCH,REJECT']\n"
+        import_from_page("Fast")
+        terminal.wait("Imported “Fast”")
+        assert saved("Fast")[1]["validated"] and not saved("Slow")[1]["validated"]
+        use("Fast")
+        dismiss_notifications(terminal)
+        terminal.wait("64.0 KiB")
+        preview.capture(terminal, output, "profiles-independent-validation-120x32", args)
+        mouse_text(terminal, "Fast", button=2, first_row=4)
+        click_profile_menu_settings(terminal)
+        terminal.wait("Profile settings")
+        terminal.wait("Hidden · Enter to edit")
+        terminal.key(b"\t")
+        terminal.paste("Kept while checking")
+        terminal.wait("Kept while checking")
+        source.release.set()
+        wait_until(terminal, lambda: saved("Slow")[1]["validated"], "background validation did not finish")
+        terminal.settle()
+        terminal.screen.require_text("Kept while checking")
+        terminal.click_text("Save")
+        terminal.wait_absent("Profile settings")
+        assert saved("Fast")[1].get("description") == "Kept while checking"
+        assert_still_stopped(instance, saved("Fast")[0])
+        assert source.requests.count("/Slow.yaml") == source.requests.count("/Fast.yaml") == 1
         terminal.exit()
-    print("PASS first subscription activation, failed snapshot retry without downloading, and later manual selection")
+    print("PASS first activation, custom and built-in GeoData progress, retry and independent import, switch and edit")
 
 
 def run_drag_suite(binary, output, preview, args):

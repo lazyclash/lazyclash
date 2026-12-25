@@ -15,6 +15,7 @@ func (m *Model) profileView() profiles.View {
 		Height: m.height, ViewportHeight: viewport.Height, BodyWidth: viewport.Width,
 		Ready: m.snapshotReady, NeedsCore: m.profilesNeedCore(), Busy: m.busy, Quitting: m.quitting,
 		Plain: m.lowColor(), Dim: m.dashboardDimmed(), DragAvailable: m.profileDragAvailable(),
-		ImportActive: m.importingProfile(), Initial: m.initialSnapshotState(), Checking: m.checkingProfile,
+		ImportActive: m.importingProfile(), Initial: m.initialSnapshotState(),
+		Validation: m.profileValidation,
 	}
 }

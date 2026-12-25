@@ -39,7 +39,7 @@ func (m *Model) openProfileDelete(name string) {
 func (m *Model) profileReplacementSelect() widget.Select {
 	var items []widget.MenuItem
 	for _, id := range profileview.IDs(m.snapshot.Profiles) {
-		if id != m.name {
+		if id != m.name && !m.checkingProfile(id) {
 			items = append(items, widget.MenuItem{ID: id, Label: m.profileDisplayName(id)})
 		}
 	}

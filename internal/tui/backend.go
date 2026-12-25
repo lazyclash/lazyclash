@@ -35,6 +35,7 @@ type Backend interface {
 	SetCoreSetting(context.Context, string, string) error
 	SaveCoreSettings(context.Context, app.CoreSettingsEdit, *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error)
 	UpdateActiveGeo(context.Context) error
+	GeoInventory(context.Context) ([]app.GeoFile, error)
 	PrepareDefaultGeo(context.Context, download.Config, func(download.Progress)) (app.GeoPreparation, error)
 	SetMode(context.Context, string) error
 	ReapplySavedMode(context.Context) error
@@ -53,7 +54,7 @@ type Backend interface {
 	SaveProfileSettings(context.Context, app.ProfileSettings) error
 	RelocateProfile(context.Context, string, string, bool) error
 	RefreshProfile(context.Context, string) (app.ProfileRefreshResult, error)
-	RefreshAllProfiles(context.Context) (app.ProfileRefreshSummary, error)
+	RefreshAllProfiles(context.Context, ...string) (app.ProfileRefreshSummary, error)
 	DeleteProfileWithReplacement(context.Context, string, string) error
 	Apply(context.Context, string) error
 	Control(context.Context, string) error

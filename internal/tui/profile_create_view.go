@@ -220,7 +220,7 @@ func (m *Model) profileFormFooter(width int) layout.Block {
 	} else if m.failure != "" && m.profileDialogs.fields.invalid == "" {
 		footer.Lines = append(footer.Lines, theme.Render(layout.Crop(m.failure, width), theme.Error, modalBackground, false))
 	} else if m.busy && !m.importingProfile() {
-		footer.Lines = append(footer.Lines, theme.Render(layout.Crop(m.spinner.View()+" "+m.message, width), theme.Accent, modalBackground, false))
+		footer.Lines = append(footer.Lines, theme.Render(layout.Crop(m.spinner.View()+" "+m.progressLabel(m.message), width), theme.Accent, modalBackground, false))
 	}
 
 	var buttons []widget.ButtonSpec

@@ -21,6 +21,7 @@ import (
 )
 
 type profileDialogs struct {
+	sourceProgress    func() profile.SourceProgress
 	editor            profileEditorState
 	customization     customizationEditor
 	fields            profileCreateState
@@ -74,7 +75,7 @@ type profileExpiredMsg struct{}
 func (m *Model) syncProfileExpiry(msg tea.Msg, previousPage string) tea.Cmd {
 	if m.page == previousPage && !m.quitting {
 		switch msg.(type) {
-		case resultMsg, coreStatusMsg, profileExpiredMsg:
+		case resultMsg, coreStatusMsg, profileCheckDone, profileExpiredMsg:
 		default:
 			return nil
 		}
@@ -224,7 +225,7 @@ func (m *Model) profileCardClick(id string) (bool, tea.Cmd) {
 	if !card {
 		return false, nil
 	}
-	if m.busy || m.quitting {
+	if m.busy || m.quitting || m.checkingProfile(ids[index]) {
 		return true, nil
 	}
 	m.profilesUI.Blur()
@@ -270,8 +271,21 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	if m.busy || m.quitting {
 		return true, nil
 	}
+	if i, ok := profiles.ActionIndex(id, profiles.CancelValidationPrefix, len(ids)); ok {
+		m.cancelProfileCheck(ids[i])
+		return true, nil
+	}
+	if card && m.checkingProfile(ids[index]) {
+		return true, nil
+	}
 	if m.profilesNeedCore() && profileDownloadControl(id) {
 		m.focus = m.profileInstallFocus()
+		return true, nil
+	}
+	if profileID, ok := strings.CutPrefix(id, profiles.GeoMethodPrefix); ok {
+		if m.page == "profiles" && m.form == "" && slices.Contains(ids, profileID) && !m.checkingProfile(profileID) && profiles.ManagedGeoFailure(profileview.Info(&m.snapshot, profileID)) {
+			m.openDownloads()
+		}
 		return true, nil
 	}
 	if profileID, ok := strings.CutPrefix(id, profiles.DiagnosticsPrefix); ok {
@@ -323,13 +337,17 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case "profiles.update-all":
-		if len(ids) == 0 {
+		if !m.canRefreshProfiles(ids) {
 			return true, nil
+		}
+		var skip []string
+		for id := range m.profileChecks {
+			skip = append(skip, id)
 		}
 		label := m.tr("profiles.updating_all")
 		backend, locale := m.backend, m.locale
 		return true, m.beginAction(label, func(ctx context.Context) resultMsg {
-			summary, err := backend.RefreshAllProfiles(ctx)
+			summary, err := backend.RefreshAllProfiles(ctx, skip...)
 			result := resultMsg{err: err, standaloneFailure: summary.Failed > 0}
 			switch {
 			case summary.Failed > 0 && summary.Updated == 0:
@@ -355,6 +373,9 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 			continue
 		}
 		name := ids[i]
+		if m.checkingProfile(name) {
+			return true, nil
+		}
 		switch action.operation {
 		case "validate":
 			return true, m.beginProfileValidation(name)
@@ -370,7 +391,19 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	return true, nil
 }
 
+func (m *Model) canRefreshProfiles(ids []string) bool {
+	for _, id := range ids {
+		if m.profileChecks[id] == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) refreshProfile(name string) tea.Cmd {
+	if m.profileChecks[name] != nil {
+		return nil
+	}
 	locale, label, backend := m.locale, m.profileDisplayName(name), m.backend
 	return m.beginResult(m.tr("profiles.updating"), func(ctx context.Context) (string, error) {
 		result, err := backend.RefreshProfile(ctx, name)

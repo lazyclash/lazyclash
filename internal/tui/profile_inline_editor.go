@@ -285,7 +285,7 @@ func (m *Model) renderInlineProfileEditor(base string) (string, []layout.Region)
 	}
 	status, color := m.failure, theme.Error
 	if m.busy {
-		status, color = m.message, theme.Muted
+		status, color = m.progressLabel(m.message), theme.Muted
 	} else if status == "" && m.inlineOverrideEditor() && e.dirty {
 		status, color = m.tr("customization.dirty"), theme.Warning
 		if m.profileDialogs.editor.document.ID != "" && e.clearsOverride {

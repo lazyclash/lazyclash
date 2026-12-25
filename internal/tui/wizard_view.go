@@ -59,8 +59,9 @@ func (m *Model) wizardDocument(width int) (modal.Document, []modal.Action, strin
 	view := core.View{
 		Model: w, Snapshot: &m.snapshot, Observed: m.snapshotReady && !m.snapshotStale,
 		Rows: m.modalRows(), Spinner: m.spinner.View(), Message: m.message,
-		Method: m.wizardSourceName(m.downloads.Saved),
-		Bar:    m.downloadBar(min(36, max(1, width-4)), modalBackground, widget.ProgressThin),
+		ValidationDownload: m.progressLabel(""),
+		Method:             m.wizardSourceName(m.downloads.Saved),
+		Bar:                m.downloadBar(min(36, max(1, width-4)), modalBackground, widget.ProgressThin),
 	}
 	if w.Step == core.Source {
 		view.Form = m.installSourceForm(d.Width, false)

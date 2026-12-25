@@ -41,6 +41,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.arrival.phase = arrivalOff
 		}
 	}
+	if tick, ok := msg.(profileCheckTick); ok {
+		cmd := m.tickProfileChecks(tick)
+		return m, cmd
+	}
 	if tick, ok := msg.(switchTick); ok {
 		cmd := m.advanceSwitchMotion(tick)
 		return m, cmd
@@ -209,6 +213,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.acceptProxyCopy(v)
 	case coreStatusMsg:
 		m.acceptCoreStatus(v)
+	case profileCheckDone:
+		m.finishProfileCheck(v)
 	case tea.ColorProfileMsg:
 		m.colorProfile = v.Profile
 		m.arrival.colored = true

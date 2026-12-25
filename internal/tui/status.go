@@ -201,8 +201,10 @@ func (m *Model) acceptCoreStatus(v coreStatusMsg) {
 				}
 				return
 			}
+			m.profileRefreshPending = false
 			m.adoptSnapshot(v.snapshot)
 		} else if !errors.Is(v.err, context.Canceled) {
+			m.profileRefreshPending = false
 			clearTUNObservation(&m.snapshot)
 			if m.listsStale() {
 				m.listRefreshFailed(v.err)

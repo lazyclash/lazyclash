@@ -1,4 +1,7 @@
 {
+  "geo.method.change": "更改下载方式",
+  "geo.source.default": "内置默认源",
+  "geo.source.core": "自定义来源 · Mihomo",
   "diagnostic.config.geoRejected": "Mihomo 无法加载 %s。 请检查文件或下载地址。",
   "diagnostic.config.missingGeoSiteRule": "GeoSite.dat 缺少所需分类或属性。 请检查规则或更换下载地址。",
   "diagnostic.config.missingGeoIPRule": "GeoIP.dat 缺少所需地区分类。 请检查规则或更换下载地址。",

@@ -18,6 +18,9 @@ func (m *Model) profileMenuAvailable() bool {
 }
 
 func (m *Model) profileMenuItems(id string) []widget.MenuItem {
+	if m.checkingProfile(id) {
+		return nil
+	}
 	info := profileview.Info(&m.snapshot, id)
 	var items []widget.MenuItem
 	current := id == m.snapshot.Applied
@@ -49,7 +52,7 @@ func (m *Model) profileMenuItems(id string) []widget.MenuItem {
 
 func (m *Model) openProfileMenu(index, x, y int) {
 	ids := profileview.IDs(m.snapshot.Profiles)
-	if !m.profileMenuAvailable() || index < 0 || index >= len(ids) {
+	if !m.profileMenuAvailable() || index < 0 || index >= len(ids) || m.checkingProfile(ids[index]) {
 		return
 	}
 	id := ids[index]

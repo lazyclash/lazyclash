@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"fmt"
 	"image"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -216,6 +218,12 @@ func (m View) Card(index, width int) layout.Block {
 }
 
 const DiagnosticsPrefix = "profiles.diagnostics."
+const GeoMethodPrefix = "profiles.geo-method."
+
+func ManagedGeoFailure(info app.ProfileInfo) bool {
+	f := info.ValidationFailure
+	return f.Field != "" && strings.HasPrefix(f.Code, "diagnostic.config.geo")
+}
 
 func (m View) paintProfileCard(grid Grid, index, width, height int, reason []string) layout.Block {
 	name, reorderable := grid.Names[index], len(grid.Names) > 1
@@ -223,7 +231,8 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 	info := profileview.Info(&m.Snapshot, name)
 	suffix := strconv.Itoa(index)
 	id, dragID, gripID := "profile."+suffix, DragPrefix+suffix, GripPrefix+suffix
-	controls := m.profileCardControls(index, width, len(reason) > 0)
+	background := m.validation(name).Background
+	controls := m.profileCardControls(index, width, len(reason) > 0, background)
 	selected := name == m.Snapshot.Applied
 	d := m.Drag
 	dragging := d.Active() && d.From == index
@@ -238,7 +247,7 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 		}
 	}
 	inner := max(1, width-3) // One marker cell on the left and two padding cells on the right.
-	draggable := reorderable && m.DragAvailable
+	draggable := reorderable && m.DragAvailable && !background
 	actions, widths := m.profileCardActions(controls, surface)
 	titleWidth, nameStart := m.profileTitleSize(inner, actions, reorderable)
 	prefix, grip := "", ""
@@ -322,13 +331,67 @@ func (m View) paintProfileCard(grid Grid, index, width, height int, reason []str
 
 func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface string, hasFailure bool, titleRow int) ([3]string, layout.Region) {
 	status, diagnostic := profileview.CardStatus(info, &m.Snapshot, m.Locale)
-	if m.Checking != nil && m.Checking(info.ID) {
+	validation := m.validation(info.ID)
+	checking := validation.Active
+	if checking {
 		status, diagnostic = m.Locale.T("profiles.validation_running"), false
+		if validation.Canceling {
+			status = m.Locale.T("model.canceling")
+		}
 	}
 	width := inner - inset
 	details := profileview.Details(info, time.Now(), m.Locale, width, profileview.DetailOptions{
 		Surface: surface, Status: status, LabelExpiry: true,
 	})
+	// Reuse the three detail rows so action positions remain stable.
+	if p := validation.Download; checking && p.Detail != "" {
+		label := m.Locale.T("profiles.validation_download", p.Detail)
+		route := m.Locale.T("geo.source.core")
+		if p.Method != "" {
+			route = m.Locale.T("geo.source.default") + " · " + m.Locale.T("wizard.method."+p.Method)
+		}
+		details[0] = theme.Render(layout.Crop(label, width), theme.Accent, surface, false)
+		details[1] = theme.Render(layout.Crop(route, width), theme.Muted, surface, false)
+		details[2] = ""
+		if p.Total > 0 {
+			ratio := min(1, float64(p.Downloaded)/float64(p.Total))
+			percent := fmt.Sprintf("%.0f%%", ratio*100)
+			if ansi.StringWidth(label)+ansi.StringWidth(route)+2 <= width {
+				details[0] = layout.Pair(details[0], details[1], width)
+				details[1] = ""
+			}
+			if room := width - ansi.StringWidth(details[1]) - 6; room >= 10 {
+				bar := widget.Progress{Style: widget.ProgressThin, Width: room, Surface: surface, FullColor: theme.Accent, EmptyColor: theme.Border}
+				details[1] = layout.Pair(details[1], bar.ViewAs(ratio), width-5)
+			}
+			details[1] = layout.Pair(details[1], percent, width)
+		}
+		if p.Sample || p.Downloaded > 0 || validation.Idle >= 10*time.Second {
+			size, rate := termtext.Bytes(p.Downloaded), termtext.Rate(int64(p.BytesPerSecond))
+			if validation.Idle >= 10*time.Second {
+				rate = m.Locale.T("profiles.validation_wait", int(validation.Idle.Seconds()))
+			}
+			received := m.Locale.T("profiles.validation_received", size)
+			if p.Total > 0 {
+				received = size + " / " + termtext.Bytes(p.Total)
+			}
+			if ansi.StringWidth(received)+2+ansi.StringWidth(rate) > width {
+				received = size
+			}
+			details[2] = layout.Pair(theme.Render(received, theme.Muted, surface, false), theme.Render(rate, theme.Foreground, surface, false), width)
+		}
+		return details, layout.Region{}
+	}
+	if ManagedGeoFailure(info) && !checking && !m.Busy && !m.Quitting {
+		id := GeoMethodPrefix + info.ID
+		link := layout.Crop(m.Locale.T("geo.method.change"), width)
+		w := ansi.StringWidth(link)
+		if w > 0 {
+			style := lipgloss.NewStyle().Underline(true).Bold(m.Focus == id || m.Hover == id)
+			details[2] = layout.Pair(theme.Render(layout.Crop(status, width-w-2), theme.Warning, surface, false), theme.Render(style.Render(link), theme.Accent, surface, false), width)
+			return details, layout.Region{ID: id, X: 1 + inset + width - w, Y: titleRow + 3, W: w, H: 1}
+		}
+	}
 	row := 2
 	if titleRow > 0 && status != "" && !hasFailure && ansi.StringWidth(details[1]) == 0 {
 		// A standalone warning shares the quota baseline with neighboring cards.
@@ -372,6 +435,9 @@ func (m View) profileTitleSize(inner int, actions string, reorderable bool) (wid
 }
 
 func (m View) failureLines(info app.ProfileInfo, width int, reorderable bool) []string {
+	if info.ValidationFailure.Code != "" && m.validation(info.ID).Active {
+		return nil
+	}
 	// Match the name inset and keep the original wrap width for a single card.
 	inset := 2
 	if reorderable {
@@ -380,8 +446,16 @@ func (m View) failureLines(info app.ProfileInfo, width int, reorderable bool) []
 	return profileview.FailureLines(info, width-3-inset, m.Locale)
 }
 
-func (m View) profileCardControls(index, width int, failed bool) []button {
+const CancelValidationPrefix = "profiles.cancel-validation."
+
+func (m View) profileCardControls(index, width int, failed, background bool) []button {
 	suffix := strconv.Itoa(index)
+	if background {
+		if width < 12 {
+			return nil
+		}
+		return []button{{ID: CancelValidationPrefix + suffix, Label: m.Locale.T("profiles.create_cancel")}}
+	}
 	controls := make([]button, 0, 2)
 	if width >= 16 && !m.NeedsCore {
 		if failed {
@@ -427,6 +501,8 @@ func (m View) appendProfileCardTargets(hits []layout.Region, card layout.Region,
 			w := widths[i]
 			hit := layout.Region{ID: control.ID, X: x, Y: y, W: w, H: 1}
 			switch {
+			case strings.HasPrefix(control.ID, CancelValidationPrefix):
+				hit = hit.WithTooltip("profiles.cancel_validation")
 			case strings.HasPrefix(control.ID, "profiles.refresh."):
 				hit = hit.WithTooltip("profiles.update")
 			case strings.HasPrefix(control.ID, "profiles.menu."):

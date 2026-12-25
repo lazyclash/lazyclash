@@ -53,6 +53,19 @@ func notificationLayout(o dashboardOptions, headerActions ...layout.Region) []no
 		return cards
 	}
 	if o.Page == "profiles" {
+		// A saved check already has its diagnostic and retry actions on the
+		// card. Use the free header row before looking for a padded slot.
+		if items[0].DetailsInline(o.Page) {
+			top := 0
+			if g.HeaderY == 0 {
+				top = g.ContentY - 1
+			}
+			w := min(notice.MaxWidth, g.Width)
+			area := layout.Region{X: rightEdge - w, Y: top, W: w, H: g.ContentY - top}
+			if cards := notice.Place(o.noticeView(), area, true, protected); len(cards) > 0 {
+				return notice.Inset(o.noticeView(), area, true, cards, protected)
+			}
+		}
 		if !hasError {
 			headerActions = nil
 		}
@@ -196,7 +209,7 @@ func notificationInputs(o dashboardOptions, g frame.Geometry) []layout.Region {
 		case "profiles.url", "profiles.url.paste", "profiles.url.clear", "profiles.add", "profiles.create", profiles.CancelImportID,
 			"proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
 		default:
-			if !strings.HasPrefix(target.ID, "profiles.validate.") {
+			if !strings.HasPrefix(target.ID, "profiles.validate.") && !strings.HasPrefix(target.ID, profiles.CancelValidationPrefix) && !strings.HasPrefix(target.ID, profiles.GeoMethodPrefix) {
 				continue
 			}
 		}

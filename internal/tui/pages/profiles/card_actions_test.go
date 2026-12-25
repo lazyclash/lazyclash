@@ -14,7 +14,7 @@ func TestProfileCardTooltipsFollowActionsNotGlyphs(t *testing.T) {
 		{"profiles.refresh.3", "profiles.update"},
 		{"profiles.validate.3", ""},
 	} {
-		controls := v.profileCardControls(3, card.W, tc.id == "profiles.validate.3")
+		controls := v.profileCardControls(3, card.W, tc.id == "profiles.validate.3", false)
 		controls[0].Label = controls[1].Label
 		_, widths := v.profileCardActions(controls, theme.Panel)
 		hits := v.appendProfileCardTargets(nil, card, controls, widths)

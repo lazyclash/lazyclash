@@ -58,7 +58,7 @@ type notificationState struct {
 }
 
 func (m *Model) notificationSource() notificationSource {
-	return notificationSource{m.id, m.notification.operation.ID, m.message, m.failure, m.busy, m.messageTransient, m.messageInformational, m.page == "overview" && m.inlineInstallVisible()}
+	return notificationSource{m.id, m.notification.operation.ID, m.progressLabel(m.message), m.failure, m.busy, m.messageTransient, m.messageInformational, m.page == "overview" && m.inlineInstallVisible()}
 }
 
 func (m *Model) feedbackDialogOpen() bool {
@@ -116,6 +116,15 @@ func (m *Model) syncNotification() {
 	if ((m.feedbackDialogOpen() || n.operation.Dialog) && !retain) || (source.failure == "" && (source.message == "" || (source.transient && index < 0))) || (source.busy && m.job == "refresh" && index < 0) {
 		return
 	}
+	if source.busy && op.ID == n.dismissedOperation && op.ID != 0 {
+		return
+	}
+	n.Publish(m.notificationItem(source, index), index)
+}
+
+func (m *Model) notificationItem(source notificationSource, index int) notice.Item {
+	n := &m.notification
+	op := n.operation
 	kind, message := "done", source.message
 	if source.busy && m.wizard.ReadingStatus() {
 		kind = "info"
@@ -127,9 +136,6 @@ func (m *Model) syncNotification() {
 		kind = "warning"
 	} else if source.informational {
 		kind = "info"
-	}
-	if source.busy && op.ID == n.dismissedOperation && op.ID != 0 {
-		return
 	}
 	if op.Page == "" {
 		op.Page = m.page
@@ -155,7 +161,7 @@ func (m *Model) syncNotification() {
 	case "info":
 		item.Remaining = 4 * time.Second
 	}
-	n.Publish(item, index)
+	return item
 }
 
 func (m *Model) syncNotificationTimers(now time.Time) tea.Cmd {

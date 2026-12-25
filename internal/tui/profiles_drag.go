@@ -55,7 +55,7 @@ func (m *Model) profileDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 			prefix = profiles.GripPrefix
 		}
 		from, ok := profiles.ActionIndex(hit.ID, prefix, len(names))
-		if !ok || len(names) < 2 {
+		if !ok || len(names) < 2 || m.checkingProfile(names[from]) {
 			return false, nil
 		}
 		id := "profile." + strconv.Itoa(from)

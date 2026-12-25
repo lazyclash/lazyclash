@@ -88,7 +88,7 @@ func (m *Model) syncRuntime() tea.Cmd {
 		m.stopRuntime()
 		return nil
 	}
-	if m.runtime.refreshNeeded && !m.busy && m.statusCancel == nil {
+	if (m.runtime.refreshNeeded || m.profileRefreshPending) && !m.busy && m.statusCancel == nil {
 		return m.refreshCoreStatus()
 	}
 	if m.runtime.active {

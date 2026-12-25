@@ -68,7 +68,7 @@ func (m *Model) startPortDocument(d *modal.Document) []modal.Action {
 	buttons := []modal.Action{{ID: "ports.cancel", Label: m.tr("ports.cancel")}}
 	switch p.Step {
 	case "starting":
-		d.Line(m.spinner.View() + " " + m.message)
+		d.Line(m.spinner.View() + " " + m.progressLabel(m.message))
 	case "edit":
 		d.Field("ports.mixed", m.tr("network.terminalConfig.port"), "1–65535", &p.Mixed, p.Focus, widget.IconClear)
 		d.Blank()

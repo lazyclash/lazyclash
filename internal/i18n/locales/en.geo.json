@@ -1,4 +1,7 @@
 {
+  "geo.method.change": "Change download method",
+  "geo.source.default": "Built-in",
+  "geo.source.core": "Custom source · Mihomo",
   "diagnostic.config.geoRejected": "Mihomo could not load %s. Check the file or the download URL.",
   "diagnostic.config.missingGeoSiteRule": "GeoSite.dat lacks a required category or attribute. Check the rule or GeoSite source.",
   "diagnostic.config.missingGeoIPRule": "GeoIP.dat lacks a required country list. Check the rule or GeoIP source.",

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,10 +10,89 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
+
+func TestSavedValidationFailureStaysInHeaderThroughRetry(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		t.Run(lang, func(t *testing.T) {
+			saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "office-id", Name: "Office"}, AutoActivate: true}
+			b := &fakeBackend{snapshot: app.Snapshot{Installed: true},
+				saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) { return saved, nil }}
+			reject := func() error {
+				info := saved.ProfileInfo
+				info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 503}
+				b.snapshot.Profiles = []string{info.ID}
+				b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+				return diag.New("diagnostic.profile.validate", "profile %s failed core validation", info.ID)
+			}
+			b.completeImport = func(context.Context, app.ProfileSaveResult) error {
+				return diag.New("diagnostic.profile.firstImportNotApplied", "saved %s: %w", saved.Name, reject())
+			}
+			m := profileInteractionsModel(b, 80, 24)
+			m.locale = i18n.New(lang)
+			m.profilesUI.URL.SetValue("/tmp/Office.yaml")
+			cmd := m.beginProfileURLImport()
+			m = finishProfileJob(t, m, cmd)
+			if len(m.notification.Items) != 1 || !m.notification.Items[0].Critical {
+				t.Fatal("first selection failure lost its severity")
+			}
+			check := func(message string) {
+				t.Helper()
+				if len(m.notification.Items) != 1 || len(m.notification.Overlays) != 1 {
+					t.Fatalf("expected one visible failure: %+v", m.notification.Items)
+				}
+				card, g := m.notification.Overlays[0], dashboardGeometry(m.dashboardOptions())
+				if card.Bounds.Y >= g.ContentY || card.Bounds.H != 1 || card.Bounds.X+card.Bounds.W != g.X+g.Width ||
+					!strings.Contains(ansi.Strip(card.Content), message) || strings.Contains(ansi.Strip(card.Content), "503") {
+					t.Fatalf("%dx%d: expected a single-line result in the top right, got %+v\n%s", m.width, m.height, card.Bounds, ansi.Strip(m.screen))
+				}
+				if m.width >= 80 && (strings.Count(ansi.Strip(m.screen), "HTTP 503") != 1 || !m.targetVisible("profiles.validate.0") ||
+					!m.targetVisible(profiles.GeoMethodPrefix+saved.ID) || !m.targetVisible("profiles.update-all") || !m.targetVisible("profiles.url")) {
+					t.Fatalf("diagnostic or actions obscured on the card:\n%s", ansi.Strip(m.screen))
+				}
+			}
+			for _, size := range [][2]int{{160, 45}, {120, 32}, {48, 24}, {40, 16}, {20, 24}, {20, 12}, {80, 24}} {
+				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				want := m.tr("profiles.import_validation_failed", saved.Name)
+				if size[0] == 20 && lang == i18n.English {
+					want = m.tr("notification.error")
+				} else if size[0] <= 40 {
+					want = m.tr("profiles.validation_failed")
+				}
+				check(want)
+			}
+			// The saved diagnostic remains available away from the card.
+			o := dashboardOptions{Page: "overview", Width: 80, Height: 24, Locale: m.locale, Notifications: m.notification.Items}
+			other := notificationLayout(o)
+			if len(other) != 1 || !strings.Contains(ansi.Strip(other[0].Content), "HTTP 503") {
+				t.Fatal("leaving subscriptions lost the diagnostic")
+			}
+			b.validateSaved = func(context.Context, string) error { return reject() }
+			m, cmd = clickTarget(t, m, "profiles.validate.0")
+			if len(m.notification.Overlays) != 0 || !m.checkingProfile(saved.ID) {
+				t.Fatal("retry progress still shows the previous failure")
+			}
+			m = finishProfileJob(t, m, cmd)
+			check(m.tr("profiles.retry_validation_failed", saved.Name))
+			b.validateSaved = func(context.Context, string) error {
+				b.snapshot.ProfileDetails = profileFixtures(saved.ID)
+				return nil
+			}
+			m, cmd = clickTarget(t, m, "profiles.validate.0")
+			m = finishProfileJob(t, m, cmd)
+			if len(m.notification.Items) != 1 || m.notification.Items[0].Kind != "done" || strings.Contains(ansi.Strip(m.screen), "HTTP 503") {
+				t.Fatalf("retry left a stale error: %+v", m.notification.Items)
+			}
+		})
+	}
+}
 
 func TestSubscriptionToolbarLeavesRoomForUpdateNotifications(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {139, 38}, {120, 32}, {80, 24}, {40, 24}} {

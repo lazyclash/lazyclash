@@ -308,7 +308,7 @@ func (m *Model) contextOverride(layer inputLayer) string {
 		return hint
 	}
 	if m.importingProfile() && m.page == "profiles" {
-		return m.tr("profiles.import_cancel_keys")
+		return m.profileImportHelp()
 	}
 	if m.busy && !savingSettingsSwitch(m.page, m.notification.operation.Key) {
 		if m.page == "settings" && m.focus == settings.GeoID && m.notification.operation.Key == m.focus {
@@ -366,7 +366,7 @@ func (m *Model) formHelp() string {
 	}
 	if m.profileFieldsForm() {
 		if m.importingProfile() {
-			return m.tr("profiles.import_cancel_keys")
+			return m.profileImportHelp()
 		}
 		if strings.HasPrefix(m.focus, "notification.") {
 			return m.notificationContextHelp()

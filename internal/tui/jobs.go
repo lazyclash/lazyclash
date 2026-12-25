@@ -11,6 +11,10 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/termtext"
 )
 
 type resultMsg struct {
@@ -55,11 +59,16 @@ func (m *Model) newJob(kind string, operations ...notificationOperation) context
 	}
 	m.id++
 	m.opCtx, m.cancel = context.WithCancel(m.ctx)
+	m.opCtx, m.validationProgress = mihomo.TrackValidation(m.opCtx)
 	m.busy = true
 	m.job = kind
 	op := notificationOperation{Key: kind}
 	if len(operations) > 0 {
 		op = operations[0]
+	}
+	m.profileDialogs.sourceProgress = nil
+	if op.profileImport {
+		m.opCtx, m.profileDialogs.sourceProgress = profile.TrackSource(m.opCtx)
 	}
 	// An automatic wizard phase gets its own cancellable request but keeps
 	// the foreground notification of the user action that started the chain.
@@ -75,6 +84,31 @@ func (m *Model) newJob(kind string, operations ...notificationOperation) context
 	m.messageTransient = false
 	m.messageInformational = false
 	return m.opCtx
+}
+
+func (m *Model) validationDownload() download.Progress {
+	if m.busy && m.validationProgress != nil && m.opCtx.Err() == nil {
+		return m.validationProgress()
+	}
+	return download.Progress{}
+}
+
+// Keep the job's original label intact for subsequent validation,
+// publication and cancellation.
+func (m *Model) progressLabel(label string) string {
+	p := m.validationDownload()
+	if p.Detail == "" {
+		return label
+	}
+	label = m.tr("profiles.validation_download", p.Detail)
+	if p.Sample || p.Downloaded > 0 {
+		label += "  " + termtext.Bytes(p.Downloaded)
+		if p.Total > 0 {
+			label += " / " + termtext.Bytes(p.Total)
+		}
+		label += "  " + termtext.Rate(int64(p.BytesPerSecond))
+	}
+	return label
 }
 
 func (m *Model) abortLookup() {
@@ -176,11 +210,6 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	if v.id != m.id || !m.busy && (v.savedProfile != nil || m.notification.operation.profileImport) {
 		return nil, true
 	}
-	if v.completedImport != nil || strings.HasPrefix(m.notification.operation.Key, "profile.validate:") {
-		// Discard a background observation made before the validation
-		// result or selection was saved.
-		m.stopCoreStatus()
-	}
 	if v.id == 1 {
 		m.arrival.loaded = true
 		if v.err != nil {
@@ -227,14 +256,47 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		}
 	}
 	m.finishProfileInput(v)
+	if v.err != nil && !v.hasSnapshot && m.notification.operation.Key != "refresh" && m.snapshotReady {
+		m.markOperationStateUnknown()
+	}
+	m.actionFeedback(v)
+	if !m.handleStartPortResult(v, startCancelled) {
+		m.finishInstallStart(v)
+
+	}
+	if !startCancelled && v.err == nil && v.actionSucceeded && v.hasSnapshot && m.notification.operation.Key == "terminal-proxy" {
+		m.offerTerminalActivation()
+	}
+	if m.quitting && !m.keyHints.pending {
+		return tea.Quit, true
+	}
+	if v.savedProfile != nil {
+		return m.finishProfileSave(*v.savedProfile, startCancelled), false
+	}
+	if m.numberSave != nil {
+		return m.finishCoreNumber(v), false
+	}
+	return nil, false
+}
+
+func (m *Model) finishJob(id uint64) bool {
+	if id != m.id {
+		return false
+	}
+	if m.cancel != nil {
+		m.cancel()
+	}
+	m.busy, m.job = false, ""
+	return true
+}
+
+// Format a result independently of job ownership, input forms and navigation.
+func (m *Model) actionFeedback(v resultMsg) {
 	m.messageInformational = false
 	if v.err != nil {
 		m.notification.details = m.locale.Error(v.err)
 		m.notification.operation.standaloneFailure = v.standaloneFailure
 		m.notification.critical = diag.RequiresAttention(v.err)
-		if !v.hasSnapshot && m.notification.operation.Key != "refresh" && m.snapshotReady {
-			m.markOperationStateUnknown()
-		}
 		m.failure = m.actionFailure(v)
 		m.message = m.tr("model.failed")
 		if v.success != "" && !v.transient {
@@ -266,32 +328,4 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	}
 	m.finishProfileSelection(v)
 	m.finishImportFailure(v)
-	if !m.handleStartPortResult(v, startCancelled) {
-		m.finishInstallStart(v)
-
-	}
-	if !startCancelled && v.err == nil && v.actionSucceeded && v.hasSnapshot && m.notification.operation.Key == "terminal-proxy" {
-		m.offerTerminalActivation()
-	}
-	if m.quitting && !m.keyHints.pending {
-		return tea.Quit, true
-	}
-	if v.savedProfile != nil {
-		return m.finishProfileSave(*v.savedProfile, startCancelled), false
-	}
-	if m.numberSave != nil {
-		return m.finishCoreNumber(v), false
-	}
-	return nil, false
-}
-
-func (m *Model) finishJob(id uint64) bool {
-	if id != m.id {
-		return false
-	}
-	if m.cancel != nil {
-		m.cancel()
-	}
-	m.busy, m.job = false, ""
-	return true
 }
