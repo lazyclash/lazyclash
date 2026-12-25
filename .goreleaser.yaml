@@ -24,18 +24,10 @@ builds:
         - 'python3 scripts/prepare-release.py --digest "{{ .Arch }}" "{{ .Path }}"'
 
 archives:
-  - formats: [tar.gz]
+  - formats: [gz]
     name_template: '{{ .ProjectName }}_{{ if .IsSnapshot }}{{ .Version }}{{ else }}{{ .Tag }}{{ end }}_{{ .Os }}_{{ .Arch }}'
-    files:
-      - LICENSE
-      - src: bin/release-meta/THIRD_PARTY_NOTICES.txt
-        strip_parent: true
-      - src: scripts/install.sh
-        strip_parent: true
-        info:
-          mode: 0755
-      - src: bin/release-meta/README.md
-        strip_parent: true
+    # Disable GoReleaser's default README and license globs for a single gzip stream.
+    files: ["!*"]
 
 checksum:
   name_template: '{{ .ProjectName }}_{{ if .IsSnapshot }}{{ .Version }}{{ else }}{{ .Tag }}{{ end }}_SHA256SUMS'
@@ -54,19 +46,3 @@ release:
     - glob: bin/release-meta/version.txt
     - glob: bin/release-meta/lazyclash_linux_amd64.sha256
     - glob: bin/release-meta/lazyclash_linux_arm64.sha256
-
-# Generate locally. Never point the public tap at an unpublished draft.
-homebrew_casks:
-  - repository:
-      owner: nelvko
-      name: homebrew-tap
-    homepage: https://github.com/lazyclash/lazyclash
-    description: Terminal client for Mihomo on Linux
-    custom_block: |-
-      depends_on :linux
-
-      preflight do
-        system_command "/bin/sh", args: [staged_path/"install.sh", "--check-homebrew", HOMEBREW_PREFIX.to_s, ENV.fetch("HOMEBREW_PATH", ENV.fetch("PATH"))]
-      end
-    binaries: [lazyclash]
-    skip_upload: true

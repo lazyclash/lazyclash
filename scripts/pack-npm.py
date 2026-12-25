@@ -1,4 +1,5 @@
 """Pack a launcher and two platform packages from verified release archives."""
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -42,18 +43,17 @@ def pack(tag, assets, dest):
     launcher = json.loads((template / "package.json").read_text())
     launcher["version"] = tag[1:]
     binaries = {}
-    notices = {}
     for arch, cpu in platforms.items():
-        with tarfile.open(assets / f"lazyclash_{tag}_linux_{arch}.tar.gz") as archive:
-            binary = archive.extractfile("lazyclash").read()
-            digest = (assets / f"lazyclash_linux_{arch}.sha256").read_text().strip()
-            if hashlib.sha256(binary).hexdigest() != digest:
-                raise ValueError(f"{arch} binary digest mismatch")
-            binaries[cpu] = binary
-            for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
-                data = archive.extractfile(name).read()
-                if notices.setdefault(name, data) != data:
-                    raise ValueError(f"inconsistent {name}")
+        with gzip.open(assets / f"lazyclash_{tag}_linux_{arch}.gz", "rb") as archive:
+            binary = archive.read((128 << 20) + 1)
+        digest = (assets / f"lazyclash_linux_{arch}.sha256").read_text().strip()
+        if not 0 < len(binary) <= 128 << 20 or hashlib.sha256(binary).hexdigest() != digest:
+            raise ValueError(f"{arch} binary digest mismatch")
+        binaries[cpu] = binary
+
+    project_license = (assets / "LICENSE").read_bytes()
+    if not project_license.strip():
+        raise ValueError("missing license text")
 
     dependencies = {}
     for cpu, binary in binaries.items():
@@ -61,16 +61,16 @@ def pack(tag, assets, dest):
         dependencies[name] = launcher["version"]
         manifest = {**launcher, "name": name, "cpu": [cpu],
                     "description": f"Linux {cpu} binary for lazyclash",
-                    "files": ["bin/lazyclash", "THIRD_PARTY_NOTICES.txt"]}
+                    "files": ["bin/lazyclash"]}
         del manifest["bin"]  # Only the launcher should create a command on PATH.
-        pack_one(dest, manifest, {**notices, "bin/lazyclash": binary})
+        pack_one(dest, manifest, {"bin/lazyclash": binary})
 
     launcher["optionalDependencies"] = dependencies
     # Limit the read-only check to the launcher, never the CPU packages.
-    launcher["files"].append("install.sh")
-    launcher["scripts"] = {"preinstall": "sh ./install.sh --check-npm"}
-    pack_one(dest, launcher, {"LICENSE": notices["LICENSE"],
-                              "install.sh": Path(__file__).with_name("install.sh").read_bytes(),
+    launcher["files"].append("preflight.sh")
+    launcher["scripts"] = {"preinstall": "sh ./preflight.sh npm"}
+    pack_one(dest, launcher, {"LICENSE": project_license,
+                              "preflight.sh": (template.parent / "preflight.sh").read_bytes(),
                               "README.md": (template / "README.md").read_bytes(),
                               "bin/lazyclash": (template / "lazyclash").read_bytes()})
 

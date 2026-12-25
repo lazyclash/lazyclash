@@ -31,18 +31,18 @@ jobs:
         working-directory: bin/packages
         run: |
           test "$(cat ../release-meta/version.txt)" = dev
-          test -s lazyclash_dev_linux_arm64.tar.gz
           sha256sum -c lazyclash_dev_SHA256SUMS
+          test "$(wc -l < lazyclash_dev_SHA256SUMS)" -eq 2
           for arch in amd64 arm64; do
-            tar -xOzf "lazyclash_dev_linux_${arch}.tar.gz" LICENSE | cmp - ../../LICENSE
-            tar -xOzf "lazyclash_dev_linux_${arch}.tar.gz" THIRD_PARTY_NOTICES.txt | cmp - ../release-meta/THIRD_PARTY_NOTICES.txt
-            digest=$(tar -xOzf "lazyclash_dev_linux_${arch}.tar.gz" lazyclash | sha256sum)
-            test "${digest%% *}" = "$(cat "../release-meta/lazyclash_linux_${arch}.sha256")"
+            archive="lazyclash_dev_linux_${arch}.gz"
+            # Homebrew uses the name stored in the gzip header.
+            mkdir "$arch"
+            cp "$archive" "$arch/"
+            (cd "$arch" && gzip -dN "$archive")
+            test -s "$arch/lazyclash"
+            echo "$(cat "../release-meta/lazyclash_linux_${arch}.sha256")  $arch/lazyclash" | sha256sum -c -
           done
-          grep -Fq 'github.com/nelvko/ultraviolet@' ../release-meta/THIRD_PARTY_NOTICES.txt
-          tar -xzf lazyclash_dev_linux_amd64.tar.gz
-          cmp install.sh ../../scripts/install.sh
-          test -x install.sh
+          install -m 0755 amd64/lazyclash ./lazyclash
           revision=$(git rev-parse HEAD)
           expected="dev (${revision:0:8})"
           test "$(./lazyclash --version)" = "$expected"
@@ -52,4 +52,4 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fish zsh
-          python3 scripts/shell-startup-pty.py --installer "$PWD/bin/packages/install.sh"
+          python3 scripts/shell-startup-pty.py --binary "$PWD/bin/packages/lazyclash"

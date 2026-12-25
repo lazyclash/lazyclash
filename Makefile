@@ -21,4 +21,4 @@ clean-test-artifacts:
 
 package: export SNAPSHOT_VERSION := $(or $(VERSION),dev)
 package:
-	python3 scripts/build_storage.py goreleaser release --snapshot --clean --skip=homebrew
+	python3 scripts/build_storage.py goreleaser release --snapshot --clean

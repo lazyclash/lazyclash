@@ -1,5 +1,5 @@
 from hashlib import sha256
-import io
+import gzip
 import json
 import os
 import platform
@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
@@ -17,9 +18,13 @@ def load(filename):
     return runpy.run_path(str(Path(__file__).with_name(filename)))
 
 
-check = load("check-cask.py")["check"]
+casks = load("check-cask.py")
+check = casks["check"]
 pack = load("pack-npm.py")["pack"]
-launcher = Path(__file__).resolve().parents[1] / "packaging/npm/lazyclash"
+project = Path(__file__).resolve().parents[1]
+launcher = project / "packaging/npm/lazyclash"
+guard = project / "packaging/preflight.sh"
+ruby = shutil.which("ruby")
 
 
 class DistributionTests(unittest.TestCase):
@@ -29,113 +34,196 @@ class DistributionTests(unittest.TestCase):
         self.base = Path(temp.name)
         self.current = self.base / "tap.rb"
         self.candidate = self.base / "generated.rb"
-        self.current.write_text(self.cask("0.1.0"))
-        self.candidate.write_text(self.cask("0.2.0"))
         for arch in ("amd64", "arm64"):
-            with tarfile.open(self.base / f"lazyclash_v0.2.0_linux_{arch}.tar.gz", "w:gz") as tar:
-                for name, data in (("lazyclash", arch.encode()), ("LICENSE", b"MIT"),
-                                   ("THIRD_PARTY_NOTICES.txt", b"notices")):
-                    member = tarfile.TarInfo(name)
-                    member.size = len(data)
-                    tar.addfile(member, io.BytesIO(data))
-            digest = sha256((self.base / f"lazyclash_v0.2.0_linux_{arch}.tar.gz").read_bytes())
-            text = self.candidate.read_text().replace(f"${arch}@", digest.hexdigest())
-            self.candidate.write_text(text)
-            (self.base / f"lazyclash_linux_{arch}.sha256").write_text(sha256(arch.encode()).hexdigest())
+            data = arch.encode()
+            asset = self.base / f"lazyclash_v0.3.0_linux_{arch}.gz"
+            asset.write_bytes(gzip.compress(data))
+            (self.base / f"lazyclash_linux_{arch}.sha256").write_text(sha256(data).hexdigest())
+        shutil.copyfile(project / "LICENSE", self.base / "LICENSE")
+        generated = casks["render"]("v0.3.0", self.base)
+        self.candidate.write_text(generated)
+        self.current.write_text(generated.replace('version "0.3.0"', 'version "0.2.1"'))
 
-    @staticmethod
-    def cask(version):
-        owner = "nelvko" if version == "0.1.0" else "lazyclash"
-        project = f"https://github.com/{owner}/lazyclash"
-        lines = [f'  homepage "{project}"', "  depends_on :linux"]
-        if version != "0.1.0":
-            config = (launcher.parents[2] / ".goreleaser.yaml").read_text()
-            block = config.split("      depends_on :linux\n")[1].split("    binaries:")[0]
-            lines.extend(line[4:] for line in block.splitlines())
-        lines.append(f'  version "{version}"')
-        for arch, block in (("arm64", "arm"), ("amd64", "intel")):
-            digest = "0" * 64 if version == "0.1.0" else f"${arch}@"
-            lines += [f"on_{block} do", f'sha256 "{digest}"',
-                      'url "' + project + '/releases/download/v#{version}/'
-                      'lazyclash_v#{version}_linux_' + arch + '.tar.gz"', "end"]
-        return "\n".join(lines)
+    def test_release_metadata_contains_only_version_and_binary_digests(self):
+        prepare = [sys.executable, project / "scripts/prepare-release.py"]
+        subprocess.run([*prepare, "v0.3.0"], cwd=self.base, check=True)
+        expected = {"version.txt": "v0.3.0\n"}
+        for arch in ("amd64", "arm64"):
+            binary = self.base / arch
+            binary.write_bytes(arch.encode())
+            subprocess.run([*prepare, "--digest", arch, binary], cwd=self.base, check=True)
+            expected[f"lazyclash_linux_{arch}.sha256"] = sha256(arch.encode()).hexdigest() + "\n"
+        metadata = self.base / "bin/release-meta"
+        self.assertEqual({p.name: p.read_text() for p in metadata.iterdir()}, expected)
 
     def test_cask_permits_only_version_and_matching_archive_hashes(self):
-        check("v0.2.0", self.base, self.current, self.candidate)
+        check("v0.3.0", self.base, self.current, self.candidate)
         generated = self.candidate.read_text()
+        for arch in ("arm64", "amd64"):
+            asset = self.base / f"lazyclash_v0.3.0_linux_{arch}.gz"
+            self.assertIn(f'sha256 "{sha256(asset.read_bytes()).hexdigest()}"', generated)
+            self.assertIn("https://github.com/lazyclash/lazyclash/releases/download/v#{version}/"
+                          "lazyclash_v#{version}_linux_" + arch + '.gz"', generated)
+        self.assertNotIn("install.sh", generated)
+        self.assertNotIn("tar.gz", generated)
         for invalid in (generated + "\nextra", generated.replace("github.com", "example.org"),
                         generated.replace("github.com/lazyclash/", "github.com/nelvko/", 1),
-                        generated.replace("lazyclash/lazyclash/releases", "nelvko/lazyclash/releases"),
-                        generated.replace("--check-homebrew", "--install"),
-                        generated.replace("amd64", "arm64"), generated.replace("0.2.0", "0.3.0"),
+                        generated.replace("Homebrew", "npm"), generated.replace("set -eu", "exit 0"),
+                        generated.replace("amd64", "arm64"), generated.replace("0.3.0", "0.4.0"),
                         generated.replace('sha256 "', 'sha256 "0')):
             self.candidate.write_text(invalid)
             with self.assertRaises(ValueError):
-                check("v0.2.0", self.base, self.current, self.candidate)
-        with self.assertRaisesRegex(ValueError, "downgrade"):
-            check("v0.0.1", self.base, self.current, self.candidate)
+                check("v0.3.0", self.base, self.current, self.candidate)
 
-    def test_cask_recheck_after_transfer_is_idempotent(self):
-        check("v0.2.0", self.base, self.candidate, self.candidate)
-        stale = self.candidate.read_text().replace("github.com/lazyclash/", "github.com/nelvko/")
-        self.current.write_text(stale)
-        with self.assertRaises(ValueError):
-            check("v0.2.0", self.base, self.current, self.candidate)
+    def test_cask_rechecks_are_idempotent_and_reject_unreviewed_migrations(self):
+        check("v0.3.0", self.base, self.candidate, self.candidate)
+        self.current.write_text(self.candidate.read_text().replace("0.3.0", "0.4.0"))
+        with self.assertRaisesRegex(ValueError, "downgrade"):
+            check("v0.3.0", self.base, self.current, self.candidate)
+        self.current.write_text('  version "0.2.0"\n  preflight do\n    unexpected\n  end\n')
+        with self.assertRaisesRegex(ValueError, "review"):
+            check("v0.3.0", self.base, self.current, self.candidate)
+
+    @unittest.skipUnless(ruby, "requires Ruby")
+    def test_cask_executes_the_exact_read_only_guard(self):
+        previous, env = self.conflicting_install()
+        # Exercise Ruby heredoc quoting and the actual sh -c argument positions.
+        block = self.candidate.read_text().split("  preflight_steps do\n")[1].split("\n  end\n")[0]
+        stub = """
+def run(cmd, args:)
+  abort unless args[1] == File.read(ARGV[0]) && args.last == "{{HOMEBREW_PREFIX}}"
+  args[-1] = ENV.fetch("HOME") + "/brew"
+  exec cmd, *args
+end
+"""
+        # The guard runs with a restricted PATH, which may exclude the detected Ruby.
+        result = subprocess.run([ruby, "-e", stub + block, guard], env=env, capture_output=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(str(previous).encode(), result.stderr)
 
     def test_npm_rejects_prereleases_and_mismatched_binary_before_pack(self):
         with self.assertRaisesRegex(ValueError, "stable"):
-            pack("v0.2.0-rc.1", self.base, self.base)
+            pack("v0.3.0-rc.1", self.base, self.base)
         (self.base / "lazyclash_linux_arm64.sha256").write_text("0" * 64)
         with self.assertRaisesRegex(ValueError, "arm64 binary digest mismatch"):
-            pack("v0.2.0", self.base, self.base)
+            pack("v0.3.0", self.base, self.base)
+
+    def test_npm_rejects_empty_project_license_before_pack(self):
+        (self.base / "LICENSE").write_bytes(b" \n")
+        with self.assertRaisesRegex(ValueError, "missing license text"):
+            pack("v0.3.0", self.base, self.base)
+        self.assertFalse(list(self.base.glob("*.tgz")))
 
     @unittest.skipUnless(shutil.which("npm"), "requires npm")
     def test_npm_packages_pin_one_binary_per_platform(self):
-        pack("v0.2.0", self.base, self.base)
+        pack("v0.3.0", self.base, self.base)
         self.assertEqual(len(list(self.base.glob("*.tgz"))), 3)
         dependencies = {}
         for cpu, arch in (("x64", "amd64"), ("arm64", "arm64")):
             name = f"@nelvko/lazyclash-linux-{cpu}"
-            dependencies[name] = "0.2.0"
-            with tarfile.open(self.base / f"nelvko-lazyclash-linux-{cpu}-0.2.0.tgz") as tar:
+            dependencies[name] = "0.3.0"
+            with tarfile.open(self.base / f"nelvko-lazyclash-linux-{cpu}-0.3.0.tgz") as tar:
                 manifest = json.load(tar.extractfile("package/package.json"))
                 self.assertEqual(manifest["name"], name)
                 self.assertEqual(manifest["repository"]["url"], "git+https://github.com/lazyclash/lazyclash.git")
-                self.assertEqual(manifest["version"], "0.2.0")
+                self.assertEqual(manifest["version"], "0.3.0")
+                self.assertEqual(manifest["license"], "MIT")
                 self.assertEqual(manifest["os"], ["linux"])
                 self.assertEqual(manifest["cpu"], [cpu])
                 self.assertNotIn("bin", manifest)
                 self.assertNotIn("scripts", manifest)
+                self.assertCountEqual(tar.getnames(), ["package/package.json", "package/bin/lazyclash"])
+                self.assertEqual(manifest["files"], ["bin/lazyclash"])
                 self.assertEqual(tar.extractfile("package/bin/lazyclash").read(), arch.encode())
-                self.assertEqual(tar.extractfile("package/THIRD_PARTY_NOTICES.txt").read(), b"notices")
-        with tarfile.open(self.base / "lazyclash-0.2.0.tgz") as tar:
+        with tarfile.open(self.base / "lazyclash-0.3.0.tgz") as tar:
             manifest = json.load(tar.extractfile("package/package.json"))
+            self.assertCountEqual(tar.getnames(), [
+                "package/package.json", "package/LICENSE", "package/README.md",
+                "package/bin/lazyclash", "package/preflight.sh",
+            ])
+            self.assertEqual(tar.extractfile("package/LICENSE").read(), (self.base / "LICENSE").read_bytes())
+            self.assertEqual(manifest["license"], "MIT")
             self.assertEqual(manifest["optionalDependencies"], dependencies)
             self.assertEqual(manifest["repository"]["url"], "git+https://github.com/lazyclash/lazyclash.git")
             self.assertEqual(manifest["bin"], {"lazyclash": "bin/lazyclash"})
-            self.assertEqual(manifest["scripts"], {"preinstall": "sh ./install.sh --check-npm"})
-            self.assertEqual(tar.extractfile("package/install.sh").read(), Path(__file__).with_name("install.sh").read_bytes())
+            self.assertEqual(manifest["scripts"], {"preinstall": "sh ./preflight.sh npm"})
+            preflight = tar.extractfile("package/preflight.sh").read()
+            self.assertEqual(preflight, guard.read_bytes())
+            for unrelated in (b"protected()", b"install -m", b"__shell", b"curl "):
+                self.assertNotIn(unrelated, preflight)
             self.assertEqual(tar.extractfile("package/bin/lazyclash").read(), launcher.read_bytes())
+
+        (self.base / "preflight.sh").write_bytes(preflight)
+        previous, env = self.conflicting_install()
+        env["npm_config_global_prefix"] = str(self.base)
+        command = ["sh", "-c", manifest["scripts"]["preinstall"]]
+        subprocess.run(command, cwd=self.base, env=env, check=True)
+        result = subprocess.run(command, cwd=self.base, env=dict(env, npm_config_global="true"),
+                                capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(str(previous).encode(), result.stderr)
+
+    def conflicting_install(self):
+        previous = self.base / ".local/bin/lazyclash"
+        previous.parent.mkdir(parents=True)
+        previous.write_text("#!/bin/sh\nexit 99\n")
+        previous.chmod(0o755)
+        return previous, {"HOME": str(self.base), "PATH": "/usr/bin:/bin"}
+
+    def test_preflight_checks_common_paths_without_running_an_existing_client(self):
+        previous, env = self.conflicting_install()
+        previous.write_text('#!/bin/sh\ntouch "$HOME/invoked"\n')
+        prefix = self.base / "prefix [1]"
+        env["npm_config_global_prefix"] = str(prefix)
+        subprocess.run(["sh", guard, "npm"], env=env, check=True)  # Local npm install.
+        env["npm_config_global"] = "true"
+        for args in (["npm"], ["Homebrew", prefix]):
+            command = ["sh", guard, *args]
+            result = subprocess.run(command, capture_output=True, env=env)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(str(previous).encode(), result.stderr)
+            subprocess.run(command, env=dict(env, LAZYCLASH_ALLOW_MULTIPLE="1"), check=True)
+        self.assertFalse((self.base / "invoked").exists())
+
+    def test_preflight_allows_updates_but_rejects_a_different_channel_in_the_same_prefix(self):
+        prefix = self.base / "test prefix"
+        entry = prefix / "bin/lazyclash"
+        entry.parent.mkdir(parents=True)
+        env = dict(HOME=str(self.base), PATH="/usr/bin:/bin", npm_config_global="true",
+                   npm_config_global_prefix=str(prefix))
+        npm = ["sh", guard, "npm"]
+        brew = ["sh", guard, "Homebrew", prefix]
+        for package, channel, upgrade, other in (
+            ("lib/node_modules/lazyclash/bin", "npm", npm, brew),
+            ("Caskroom/lazyclash/0.3.0", "Homebrew", brew, npm),
+        ):
+            binary = prefix / package / "lazyclash"
+            binary.parent.mkdir(parents=True)
+            binary.write_text("#!/bin/sh\nexit 99\n")
+            binary.chmod(0o755)
+            entry.symlink_to(binary)
+            subprocess.run(upgrade, env=env, check=True)
+            result = subprocess.run(other, capture_output=True, env=env)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"Found lazyclash ({channel})".encode(), result.stderr)
+            self.assertTrue(entry.is_symlink())
+            entry.unlink()
 
     @unittest.skipUnless(shutil.which("npm") and platform.system() == "Linux", "requires Linux and npm")
     def test_npm_downloads_only_the_native_binary(self):
         cpu = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine())
         if not cpu:
             self.skipTest("unsupported Linux architecture")
-        pack("v0.2.0", self.base, self.base)
-        load("npm-local.py")["install"](self.base, "0.2.0", cpu, self.base / "npm prefix")
+        pack("v0.3.0", self.base, self.base)
+        load("npm-local.py")["install"](self.base, "0.3.0", cpu, self.base / "npm prefix")
 
     def test_global_launcher_warns_interactively_when_install_scripts_were_skipped(self):
         root = self.base / "prefix/lib/node_modules/lazyclash"
         command = root / "bin/lazyclash"
         command.parent.mkdir(parents=True)
         shutil.copy(launcher, command)
-        shutil.copy(Path(__file__).with_name("install.sh"), root)
-        previous = self.base / ".local/bin/lazyclash"
-        previous.parent.mkdir(parents=True)
-        previous.write_text("#!/bin/sh\nexit 99\n")
-        previous.chmod(0o755)
-        env = {"HOME": str(self.base), "PATH": "/usr/bin:/bin"}
+        shutil.copy(guard, root / "preflight.sh")
+        previous, env = self.conflicting_install()
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)

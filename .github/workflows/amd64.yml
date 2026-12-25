@@ -6,7 +6,9 @@ on:
     branches: [master]
     paths:
       - '.github/workflows/amd64.yml'
+      - '.goreleaser.yaml'
       - 'scripts/verify-amd64.sh'
+      - 'scripts/shell-startup-pty.py'
       - 'scripts/service-scopes-e2e.py'
 
 permissions:

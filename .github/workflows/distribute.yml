@@ -3,7 +3,7 @@ name: Distribute stable client
 on:
   release:
     types: [published]
-  workflow_dispatch: # Read-only. Rehearse the transfer while v0.1.0 is Latest.
+  workflow_dispatch: # Read-only. Rehearse gzip distribution while v0.2.0 is Latest.
 
 permissions:
   contents: read
@@ -32,9 +32,8 @@ jobs:
         run: |
           tag=$(gh api repos/lazyclash/lazyclash/releases/latest --jq .tag_name)
           [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          # The original release was signed under the previous repository identity.
-          # Never use its assets as inputs to the new distribution pipeline.
-          if [[ "$tag" == v0.1.0 ]]; then
+          # Old releases contain tarballs. Rehearse the new format locally.
+          if [[ "$tag" == v0.1.0 || "$tag" == v0.2.0 ]]; then
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
               echo 'migration=true' >> "$GITHUB_OUTPUT"
             fi
@@ -42,7 +41,7 @@ jobs:
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
 
-  rehearse-transfer:
+  rehearse-gzip:
     needs: latest
     if: github.event_name == 'workflow_dispatch' && needs.latest.outputs.migration == 'true'
     permissions:
@@ -74,17 +73,17 @@ jobs:
             base64 --decode > "$RUNNER_TEMP/current.rb"
       - name: Build local packages without creating a tag or publishing
         env:
-          GORELEASER_CURRENT_TAG: v0.2.0
+          TAG: v0.3.0
         run: |
           goreleaser check
-          python3 scripts/release-notes.py "$GORELEASER_CURRENT_TAG" > "$RUNNER_TEMP/release-notes.md"
-          goreleaser release --clean --skip=publish,validate,announce --release-notes "$RUNNER_TEMP/release-notes.md"
-          (cd bin/packages && sha256sum -c lazyclash_v0.2.0_SHA256SUMS)
-          python3 scripts/check-cask.py v0.2.0 bin/packages "$RUNNER_TEMP/current.rb" bin/packages/homebrew/Casks/lazyclash.rb
-          cp bin/release-meta/lazyclash_linux_*.sha256 bin/packages/
-          python3 scripts/pack-npm.py v0.2.0 bin/packages "$RUNNER_TEMP"
-          python3 scripts/npm-local.py "$RUNNER_TEMP" 0.2.0 "$(node -p process.arch)"
-          test "$("$RUNNER_TEMP/npm prefix/bin/lazyclash" --version)" = v0.2.0
+          make package VERSION="$TAG"
+          (cd bin/packages && sha256sum -c "lazyclash_${TAG}_SHA256SUMS")
+          python3 scripts/check-cask.py --generate "$TAG" bin/packages "$RUNNER_TEMP/lazyclash.rb"
+          python3 scripts/check-cask.py "$TAG" bin/packages "$RUNNER_TEMP/current.rb" "$RUNNER_TEMP/lazyclash.rb"
+          cp LICENSE bin/release-meta/lazyclash_linux_*.sha256 bin/packages/
+          python3 scripts/pack-npm.py "$TAG" bin/packages "$RUNNER_TEMP"
+          python3 scripts/npm-local.py "$RUNNER_TEMP" "${TAG#v}" "$(node -p process.arch)"
+          test "$("$RUNNER_TEMP/npm prefix/bin/lazyclash" --version)" = "$TAG"
 
   tap:
     needs: latest
@@ -165,7 +164,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/channel-assets.sh "$TAG" "$RUNNER_TEMP/release"
+          scripts/channel-assets.sh "$TAG" "$RUNNER_TEMP/release" --npm
           python3 scripts/pack-npm.py "$TAG" "$RUNNER_TEMP/release" "$RUNNER_TEMP"
           test "$(gh api repos/lazyclash/lazyclash/releases/latest --jq .tag_name)" = "$TAG"
       - name: Publish and verify both platform packages before the launcher
