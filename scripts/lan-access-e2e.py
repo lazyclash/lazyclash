@@ -124,10 +124,19 @@ def verify(instance, origin, output):
         def toggle(bind=None):
             terminal.click_settings_gear("Allow LAN")
             terminal.wait("Binding address")
-            terminal.key(b" ")
-            if bind is not None:
+            # Enabling the input moves Save. Wait for the new editor layout
+            # before sending keys or using the button's screen coordinates.
+            read_only = "Turn on Allow LAN to edit the binding address."
+            if bind is None:
+                terminal.key(b" ")
+                terminal.wait(read_only)
+            else:
+                terminal.wait(read_only)
+                terminal.key(b" ")
+                terminal.wait_absent(read_only)
                 terminal.key(b"\t")
                 terminal.key(b"\x05\x15" + bind.encode())
+                terminal.wait(f"New connections will use {bind}.")
             terminal.settle()
             terminal.click_text("Save")
 

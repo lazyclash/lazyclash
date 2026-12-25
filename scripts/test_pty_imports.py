@@ -27,6 +27,18 @@ class DriverImportTests(unittest.TestCase):
                 self.assertNotIn(name, env)
                 self.assertEqual(os.environ[name], paths[name])
 
+    def test_profile_import_notice_follows_only_its_own_wrapped_lines(self):
+        read_notice = runpy.run_path(str(SCRIPTS / 'profiles-pty.py'))['import_notice_text']
+        screen = pty_driver.Screen(60, 5)
+        screen.feed(("failed (HTTP 404) ▎ ! Import failed: download    ×\r\n"
+                     "another card      ▎   failed (HTTP 503)\r\n"
+                     "outside the notice\r\n"
+                     "                  ▎ unrelated").encode())
+        self.assertEqual(read_notice(screen), "! Import failed: download failed (HTTP 503)")
+        screen = pty_driver.Screen(60, 2)
+        screen.feed("download failed (HTTP 503)".encode())
+        self.assertEqual(read_notice(screen), "")
+
     def test_proxy_helpers_use_the_standalone_driver(self):
         proxies = runpy.run_path(str(SCRIPTS / 'proxies-pty.py'))
         color = proxies['terminal_color']

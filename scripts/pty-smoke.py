@@ -289,7 +289,7 @@ def main():
                 if json.loads(cli("settings", "show")) != before:
                     raise AssertionError("Settings changed before restart confirmation")
                 terminal.click_text("Apply & restart")
-                terminal.wait_absent("Edit External Control (API)")
+                terminal.wait_controller_saved()
 
             terminal.resize(160, 45)
             terminal.key(b"7")

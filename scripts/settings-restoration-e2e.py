@@ -167,7 +167,7 @@ def configure_controller(terminal, instance, tls_port):
     set_field(terminal, "Listener routing mark", "23")
     set_field(terminal, "DoH server path", "/fixture-dns")
     click_save(terminal)
-    terminal.wait_absent("Edit External Control (API)")
+    terminal.wait_controller_saved()
     expected = dict(initial, https_address=f"127.0.0.1:{tls_port}", certificate_path="test.crt",
                     private_key_path="test.key", allowed_origins=ORIGIN, allow_private_network=True,
                     routing_mark=23, doh_path="/fixture-dns")
@@ -182,7 +182,7 @@ def configure_controller(terminal, instance, tls_port):
     terminal.click_text("Routing mark and DoH")
     set_field(terminal, "Listener routing mark", "0")
     click_save(terminal)
-    terminal.wait_absent("Edit External Control (API)")
+    terminal.wait_controller_saved()
     del expected["routing_mark"]
     assert saved_settings(instance) == expected
     return expected
@@ -203,7 +203,7 @@ def toggle_controller(terminal, paused, *, running):
     if running:
         terminal.wait("Apply & restart")
         terminal.click_text("Apply & restart")
-    terminal.wait_absent("Edit External Control (API)", timeout=30)
+    terminal.wait_controller_saved()
 
 
 def check_controller(terminal, instance, settings, tls_port, certificate):

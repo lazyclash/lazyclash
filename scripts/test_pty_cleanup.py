@@ -20,6 +20,32 @@ shell = load("shell-tui-e2e")
 
 
 class ShellExitTests(unittest.TestCase):
+    def test_tui_does_not_click_the_previous_process_frame(self):
+        term = object.__new__(shell.Terminal)
+        term.fd = 42
+        term.screen = shell.VT.Screen(80, 4)
+        term.screen.feed("Terminal Proxy  Off  ██░░".encode())
+        term.start_command, term.wait_command = Mock(), Mock()
+        frames = iter([b"", "\x1b[?1049h\r\nTerminal Proxy  Off  ██░░".encode()])
+        term.read_for = Mock(side_effect=lambda _: term.screen.feed(next(frames)))
+        with patch.object(shell.os, "write"):
+            with term.tui("lazyclash"):
+                point = term.wait_terminal_state("Off", "██░░")
+                self.assertEqual(point[1], 1)
+                self.assertEqual(term.read_for.call_count, 2)
+
+    def test_terminal_switch_waits_for_the_activation_prompt_to_close(self):
+        term = object.__new__(shell.Terminal)
+        term.screen = shell.VT.Screen(80, 4)
+        term.screen.feed(("Terminal Proxy  ◌ Activation needed  ░░██\r\n"
+                          "First-Time Terminal Proxy Setup").encode())
+        # The dashboard can already show the saved switch behind the prompt.
+        frames = iter([b"", b"\r\x1b[2K"])
+        term.read_for = Mock(side_effect=lambda _: term.screen.feed(next(frames)))
+        point = term.wait_terminal_state("◌ Activation needed", "░░██")
+        self.assertEqual(term.read_for.call_count, 2)
+        self.assertEqual(point, term.screen.find_text("░░██"))
+
     def test_exit_waits_for_the_shell_status_even_after_the_screen_is_restored(self):
         term = object.__new__(shell.Terminal)
         term.name, term.fd = "bash", 42

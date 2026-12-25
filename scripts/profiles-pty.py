@@ -70,10 +70,37 @@ def dismiss_notifications(terminal):
     wait_until(terminal, notices_closed, "could not dismiss the completed subscription notifications")
 
 
+def import_notice_text(screen):
+    # Only join wrapped lines from this notice, excluding the other cards.
+    close = screen.find_text("×")
+    if close is None:
+        return ""
+    x, y = close
+    row = screen.cells[y]
+    left = next((i for i in range(x - 1, -1, -1) if row[i] == "▎"), None)
+    if left is None:
+        return ""
+    lines = []
+    for row in screen.cells[y:]:
+        if row[left] != "▎":
+            break
+        lines.append("".join(row[left + 1:x]).strip())
+    return " ".join(lines)
+
+
+def reset_profile_focus(terminal):
+    terminal.key(b"a")
+    terminal.wait("Esc Leave input")
+    terminal.key(b"\x1b")
+    terminal.wait_absent("Esc Leave input")
+
+
 def assert_saved_cards(terminal, count):
     terminal.settle()
+    # A saved card shows Cancel instead of its menu during background validation.
+    terminal.wait_until(lambda: terminal.screen.text().count("⋯") == count,
+                        f"expected {count} saved profile card menus", read_first=False)
     screen = terminal.screen.text()
-    assert screen.count("⋯") == count, "unexpected number of profile cards\n" + screen
     for label in ("Built-in default configuration", "1 built-in", "Configurations ·"):
         assert label not in screen, "unexpected default card or summary\n" + screen
 
@@ -200,7 +227,9 @@ def assert_settings_usage(terminal, quota, expiry):
 
 
 def assert_stacked_profile_fields(terminal):
-    terminal.wait("Description")
+    # Large modals can reach the PTY in several writes, even between labels.
+    terminal.wait("User-Agent")
+    terminal.settle()
     rows = terminal.screen.text().splitlines()
     first_frame = None
     previous = -1
@@ -524,8 +553,7 @@ def run_suite(args, parser, preview):
             wait_profile_menu(terminal, visible=False)
             assert len(requests) == before, "opening or dismissing a menu downloaded a subscription"
             assert_still_stopped(instance, primary_id[0])
-            terminal.key(b"a")
-            terminal.key(b"\x1b")
+            reset_profile_focus(terminal)
 
             # Enter on the card opens the same Settings panel as its menu.
             terminal.key(b"\x1b[B")
@@ -639,8 +667,7 @@ def run_suite(args, parser, preview):
             terminal.key(b"\x1b")
             wait_profile_menu(terminal, visible=False)
             terminal.resize(160, 40)
-            terminal.key(b"a")
-            terminal.key(b"\x1b")
+            reset_profile_focus(terminal)
             terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             payload[0] = b"rules: ['DOMAIN,example.invalid,REJECT', 'MATCH,DIRECT']\n"
             quota[0] = None
@@ -704,11 +731,14 @@ def run_suite(args, parser, preview):
             # order comes from the rendered grid, independent of generated IDs.
             terminal.wait("pty-local")
             card_row = next(line for line in terminal.screen.text().splitlines() if "pty-local" in line and "My Airport" in line)
-            right_name = max(("My Airport", "pty-local"), key=card_row.index)
-            terminal.key(b"a")
-            terminal.key(b"\x1b")
-            terminal.key(b"\x1b[B")
-            terminal.key(b"\x1b[C")
+            left_name, right_name = sorted(("My Airport", "pty-local"), key=card_row.index)
+            reset_profile_focus(terminal)
+            # A saved card can receive focus before its first check finishes.
+            for key, name in ((b"\x1b[B", left_name), (b"\x1b[C", right_name)):
+                terminal.key(key)
+                terminal.wait_until(lambda: "›" + name in terminal.screen.text() and
+                                    "Enter Settings" in terminal.screen.text().splitlines()[-1],
+                                    "profile settings did not become available: " + name, timeout=20)
             terminal.key(b"\r")
             terminal.wait("Profile settings")
             wait_until(terminal, lambda: any("│ " + right_name in line for line in terminal.screen.text().splitlines()),
@@ -718,6 +748,8 @@ def run_suite(args, parser, preview):
 
             before = len(requests)
             local.write_text("rules: ['DOMAIN,local.invalid,REJECT', 'MATCH,DIRECT']\n")
+            # The completed validation notice may repeat the card name.
+            dismiss_notifications(terminal)
             mouse_text(terminal, "pty-local", button=2)
             wait_profile_menu(terminal)
             mouse_text(terminal, "Update")
@@ -776,8 +808,7 @@ def run_suite(args, parser, preview):
             assert_still_stopped(instance, primary_id[0])
             preview.capture(terminal, output, "profiles-created", args)
 
-            terminal.key(b"a")
-            terminal.key(b"\x1b")
+            reset_profile_focus(terminal)
             # A short viewport scrolls the cards; Update all stays fixed above
             # it and mouse updates still commit drafts without Apply.
             terminal.resize(40, 16)
@@ -979,9 +1010,11 @@ def run_activation_suite(binary, output, preview, args):
             assert_still_stopped(instance, saved(name)[0])
 
         def single_notice(text):
-            terminal.wait(text)
+            terminal.wait_until(lambda: text in import_notice_text(terminal.screen),
+                                "missing import notification: " + text, timeout=20)
             terminal.settle()
             screen = terminal.screen.text()
+            assert text in import_notice_text(terminal.screen), "import notification changed: " + text
             assert screen.count("×") == 1, "expected one import notification\n" + screen
 
         def wait_geosite_diagnostic():

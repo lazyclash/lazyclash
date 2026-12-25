@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -171,7 +172,7 @@ func TestInstallTransferPreservesFooterPreference(t *testing.T) {
 
 func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 	for _, size := range [][2]int{{96, 31}, {112, 31}, {120, 32}, {160, 45}, {239, 54}} {
-		t.Run(fmt.Sprint(size), func(t *testing.T) {
+		run := func(t *testing.T) {
 			m := freshInstall(t, size[0], size[1])
 			checkInstallGlobalHints(t, &m, true)
 			panel := m.inlineInstallCard(m.navigationOptions(), m.width).Panel
@@ -216,15 +217,29 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 				m, cmd = update(m, inlineOperationMsg(t, cmd))
 			}
 			defer m.cancel()
-			for _, stage := range []string{"download", "verify", "geodata"} {
-				p := download.Progress{Stage: stage, Detail: "geoip.metadb", Total: 100, Downloaded: 25}
-				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.Transfers.Observe(p, time.Now())}})
+			// Let the install command publish the same stopped clock as a real download.
+			stages := []string{"download", "verify", "geodata"}
+			b := m.backend.(*fakeBackend)
+			b.install = func(_ context.Context, _ app.InstallPlan, _ download.Config, report func(download.Progress)) (app.InstallResult, error) {
+				for _, stage := range stages {
+					report(download.Progress{Stage: stage, Detail: "geoip.metadb", Total: 100, Downloaded: 25})
+				}
+				time.Sleep(time.Second)
+				b.snapshot = onboardingDefaultSnapshot()
+				return app.InstallResult{InstalledVersion: b.snapshot.Version, GeoData: &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}}, nil
+			}
+			cmds := commandBatch(t, cmd)
+			result := inlineOperationMsg(t, cmds[0])
+			wait := cmds[1]
+			for _, stage := range stages {
+				m, wait = update(m, inlineOperationMsg(t, wait))
+				if m.wizard.Progress.Stage != stage {
+					t.Fatalf("expected %s, got %s", stage, m.wizard.Progress.Stage)
+				}
 				check(stage)
 				checkInstallGlobalHints(t, &m, false)
 			}
-			s := onboardingDefaultSnapshot()
-			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: s,
-				result: app.InstallResult{InstalledVersion: s.Version, GeoData: &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}}})
+			m, _ = update(m, result)
 			check("result")
 			checkInstallGlobalHints(t, &m, true)
 			m, _ = clickTarget(t, m, "setup.geo-details")
@@ -233,8 +248,13 @@ func TestInstallArrivalKeepsFloatingPanelThroughInstallation(t *testing.T) {
 				t.Fatal("file disclosure lost the panel or restored decoration")
 			}
 			m, _ = clickTarget(t, m, "setup.geo-details")
+			time.Sleep(time.Second)
+			if elapsed := m.inlineInstallState().Transfers.Elapsed(time.Now()); elapsed != time.Second {
+				t.Fatalf("installation clock changed after completion: %v", elapsed)
+			}
 			check("collapsed result")
-		})
+		}
+		t.Run(fmt.Sprint(size), func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
 

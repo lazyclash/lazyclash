@@ -448,6 +448,15 @@ class Terminal:
                         "Missing settings gear beside " + label)
         self.click(*self.screen.setting_control(label, "⚙"))
 
+    def wait_controller_saved(self):
+        # The editor title can disappear while the save is still pending.
+        # Wait for the listener row's action to become available again.
+        def ready():
+            text = self.screen.text()
+            return "Edit External Control (API)" not in text and "Enter Edit HTTP(S) Listener" in text
+
+        self.wait_until(ready, "Controller settings did not return to the listener row", timeout=30)
+
     def enter_acceleration_url(self, address):
         self.key(b"\t")  # Move from the selected method to its empty address.
         self.key(address.encode("ascii"))

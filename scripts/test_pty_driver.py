@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -62,6 +63,26 @@ class PollingTests(unittest.TestCase):
         terminal.screen.text = lambda: "needle" if not terminal.closed else ""
         terminal.wait_absent("needle")
         self.assertEqual(terminal.intervals, [0.1])
+
+    def test_controller_save_waits_for_an_actionable_listener_row(self):
+        action = "Enter Edit HTTP(S) Listener"
+        terminal = PollingTerminal([{}, {}, {}])
+        terminal.screen.text = Mock(side_effect=["Saving", "Edit External Control (API)\n" + action, action])
+        terminal.wait_controller_saved()
+        self.assertEqual(len(terminal.intervals), 3)
+
+    def test_saved_profile_menus_wait_for_validation_and_keep_an_exact_count(self):
+        module = runpy.run_path(str(Path(__file__).with_name("profiles-pty.py")))
+        check = module["assert_saved_cards"]
+        terminal = PollingTerminal([{}, {}, {"data": b"done"}])
+        terminal.screen.text = lambda: "First ⋯\nSecond " + ("⋯" if terminal.raw else "Cancel")
+        check(terminal, 2)
+        self.assertTrue(terminal.raw)
+
+        extra = PollingTerminal([{}, {}, {"closed": True}])
+        extra.screen.text = lambda: "First ⋯\nSecond ⋯\nThird ⋯"
+        with self.assertRaisesRegex(AssertionError, "expected 2 saved profile card menus"):
+            check(extra, 2)
 
     def test_settle_needs_two_quiet_complete_reads(self):
         terminal = PollingTerminal([{}, {"state": "csi"}, {}, {"data": b"x"}, {}, {}])

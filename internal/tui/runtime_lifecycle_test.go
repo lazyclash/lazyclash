@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,7 +17,7 @@ import (
 
 func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(t *testing.T) {
 	for _, failure := range []error{errors.New("session failed"), nil} {
-		t.Run(map[bool]string{true: "error", false: "clean unexpected end"}[failure != nil], func(t *testing.T) {
+		run := func(t *testing.T) {
 			var calls atomic.Int64
 			b := &fakeBackend{streamRuntime: func(context.Context, func(app.RuntimeEvent)) error { calls.Add(1); return failure }}
 			m := runtimeModel(t, b)
@@ -38,6 +39,11 @@ func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(
 			if len(points) != 2 || points[1].Valid || m.logs.Reading().Retained != 1 || !m.logs.Feed().Reconnecting || m.logs.Feed().Error == nil {
 				t.Fatal("ended session fabricated zero, erased history, or lost its log diagnostic")
 			}
+			// Rendering these frames on a slow terminal must not advance the retry clock.
+			if delay := time.Until(m.runtime.retryAt); delay != time.Second {
+				t.Fatalf("retry delay = %v, want 1s", delay)
+			}
+			time.Sleep(time.Second - time.Nanosecond)
 			for range 8 {
 				m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 				if m.runtime.active || m.syncRuntime() != nil || calls.Load() != 1 {
@@ -45,8 +51,8 @@ func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(
 				}
 			}
 			retryMsg, ok := retry().(runtimeRetryMsg)
-			if !ok {
-				t.Fatal("recovery timer did not preserve its generation identity")
+			if !ok || time.Now().Before(m.runtime.retryAt) {
+				t.Fatal("recovery timer did not honor its deadline and generation")
 			}
 			m, _ = update(m, retryMsg)
 			if !m.runtime.active || !m.runtime.pending || m.runtime.generation == ended.generation {
@@ -57,7 +63,12 @@ func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(
 			if !m.runtime.active || m.runtime.generation != generation {
 				t.Fatal("old session-ended message interrupted its replacement")
 			}
-		})
+		}
+		name := "clean unexpected end"
+		if failure != nil {
+			name = "error"
+		}
+		t.Run(name, func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
 

@@ -42,11 +42,13 @@ ACTIVATION_NOTICE = 'Run the following command in this terminal to enable the pr
 
 
 class Terminal(HOOKS.Shell):
+    columns, rows = 160, 60
+
     def __init__(self, name, env, output):
         self.output = output
-        self.screen = VT.Screen(160, 60)
+        self.screen = VT.Screen(self.columns, self.rows)
         super().__init__(name, env)
-        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack('HHHH', 60, 160, 0, 0))
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack('HHHH', self.rows, self.columns, 0, 0))
         os.kill(self.pid, signal.SIGWINCH)
 
     def read_for(self, duration):
@@ -58,13 +60,22 @@ class Terminal(HOOKS.Shell):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self.read_for(.05)
-            if text in self.screen.text():
+            if not self.screen.synchronized and text in self.screen.text():
                 return
         raise AssertionError('missing '+text+'\n'+self.screen.text())
 
+    def start_tui(self, command):
+        # The VT parser retains the last frame after leaving the alternate screen.
+        # Never click a control from the previous process while this one starts.
+        self.screen = VT.Screen(self.columns, self.rows)
+        return self.start_command(command)
+
     @contextmanager
-    def tui(self, command):
-        marker = self.start_command(command)
+    def tui(self, command, *, labels=False):
+        # Only Nerd icons keep settled status text beside the overview switches.
+        if labels:
+            command = 'LAZYCLASH_ICONS=nerd ' + command
+        marker = self.start_tui(command)
         yield
         os.write(self.fd, b'q')
         # The TUI can still consume input after leaving the alternate screen.
@@ -76,7 +87,7 @@ class Terminal(HOOKS.Shell):
             x, y = point
             os.write(self.fd, f'\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m'.encode())
 
-        with self.tui(command):
+        with self.tui(command, labels=True):
             state = initial_state or ('On' if label == 'Disable' else 'Off')
             action = '░░██' if label == 'Disable' else '██░░'
             requested = '██░░' if label == 'Disable' else '░░██'
@@ -100,7 +111,8 @@ class Terminal(HOOKS.Shell):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             self.read_for(.05)
-            if self.screen.synchronized:
+            # The switched row can already be visible behind the activation prompt.
+            if self.screen.synchronized or 'First-Time Terminal Proxy Setup' in self.screen.text():
                 continue
             # Status is read-only. Only the control to its right accepts clicks.
             status = self.screen.setting_control('Terminal Proxy', state)
@@ -251,9 +263,7 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
     def default(term, old, new):
         with term.tui(command):
             term.wait('● Running')
-            click(term, term.screen.require_text('Proxy Settings'))
-            term.wait('Enter Terminal Proxy Settings')
-            os.write(term.fd, b'\r')
+            click(term, term.wait_terminal_state('⚙'))
             label = 'Enable in new terminals'
             term.wait(label)
             point = term.screen.setting_control(label, old)
@@ -279,7 +289,7 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
         return term
 
     def off(term, status):
-        with term.tui(command):
+        with term.tui(command, labels=True):
             click(term, term.wait_terminal_state(status, '░░██'))
             term.wait_terminal_state('◌ Off after exit')
 
@@ -393,7 +403,7 @@ def run_suite(args, parser):
                 shutil.rmtree(integration_dir)
 
         env.update(LANG='C.UTF-8', LC_ALL='C.UTF-8', TERM='xterm-256color', LAZYCLASH_SWITCH_STYLE='pixel',
-                   XDG_DATA_HOME=str(root/'data'))
+                   LAZYCLASH_ICONS='basic', XDG_DATA_HOME=str(root/'data'))
         name = 'lazyclash-mihomo'
         home = root/'data'/'lazyclash'
         instance = UserInstance(binary, home, name, product_paths=True)
@@ -484,8 +494,8 @@ def run_suite(args, parser):
             # A SIGKILL during a later TUI leaves the already applied shell state intact.
             shell.toggle(command, 'Enable')
             child_text = shell.command('printf "LC_OWNER:%s\\n" "$$"')
-            tui_before = len(shell.transcript)
-            os.write(shell.fd,(command+'\n').encode()); shell.wait('Terminal Proxy'); shell.read_for(.3)
+            shell.start_tui(command)
+            shell.wait('Terminal Proxy')
             children = Path(f'/proc/{shell.pid}/task/{shell.pid}/children').read_text().split()
             tui_pid = next(int(pid) for pid in children if Path(f'/proc/{pid}/exe').resolve()==Path(binary))
             os.kill(tui_pid,signal.SIGKILL)
