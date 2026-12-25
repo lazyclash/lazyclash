@@ -87,7 +87,11 @@ func TestRemoteProfileReportsSourceFailuresBeforeSaving(t *testing.T) {
 		{404, `{"error":"private subscription expired"}`, "diagnostic.source.http"},
 	} {
 		status, body = tc.status, tc.body
-		for _, err := range []error{addTestSubscription(ctx, a, "new", source), a.Refresh(ctx, "work")} {
+		saved, saveErr := a.SaveProfile(ctx, ProfileDraft{Name: "new", Address: source})
+		if !saved.SourceRejected || saved.ID != "" {
+			t.Fatalf("HTTP %d: rejected source did not report a pre-save failure", status)
+		}
+		for _, err := range []error{saveErr, a.Refresh(ctx, "work")} {
 			var message *diag.Error
 			if !errors.As(err, &message) || message.Code != tc.code {
 				t.Fatalf("expected the %s diagnostic, got %v", tc.code, err)

@@ -13,23 +13,25 @@ import (
 // ProfileSettings is read on demand by the editor. Private request details
 // stay out of ProfileInfo and Snapshot.
 type ProfileSettings struct {
-	ID           string
-	Name         string
-	Description  string
-	Address      string `json:"-"`
-	UserAgent    string `json:"-"`
-	ProxyUpdates bool
-	reviewed     string
+	ID             string
+	Name           string
+	Description    string
+	Address        string `json:"-"`
+	UserAgent      string `json:"-"`
+	ProxyUpdates   bool
+	TimeoutSeconds int
+	reviewed       string
 }
 
 func profileSettings(id string, record profile.Record) ProfileSettings {
 	// Quota, timestamps and recipe revisions can change while the form is
 	// open. They are never copied back from the form.
-	fields := [...]string{id, record.Name, record.NameSource, record.NameBase, record.Description, record.Address, record.UserAgent, strconv.FormatBool(record.ProxyUpdates)}
+	fields := [...]string{id, record.Name, record.NameSource, record.NameBase, record.Description, record.Address, record.UserAgent, strconv.FormatBool(record.ProxyUpdates), strconv.Itoa(record.TimeoutSeconds)}
 	reviewed, _ := json.Marshal(fields)
 	return ProfileSettings{
 		ID: id, Name: record.Name, Description: record.Description, Address: record.Address, UserAgent: record.UserAgent, ProxyUpdates: record.ProxyUpdates,
-		reviewed: digest(reviewed),
+		TimeoutSeconds: record.TimeoutSeconds,
+		reviewed:       digest(reviewed),
 	}
 }
 
@@ -54,9 +56,6 @@ func (a *App) GetProfileSettings(ctx context.Context, id string) (ProfileSetting
 // keeps its provenance, including when a replacement source provides a title.
 func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) error {
 	edited.Name = profile.CleanName(edited.Name)
-	if edited.Name == "" {
-		return diag.New("diagnostic.profile.emptyName", "profile name must not be empty")
-	}
 	edited.Description = profile.CleanDescription(edited.Description)
 	edited.Address = strings.TrimSpace(edited.Address)
 	userAgent, err := profile.SourceUserAgent(edited.Address, edited.UserAgent)
@@ -64,6 +63,10 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 		return err
 	}
 	edited.UserAgent = userAgent
+	edited.TimeoutSeconds, err = profile.SourceTimeoutSeconds(edited.Address, edited.TimeoutSeconds)
+	if err != nil {
+		return err
+	}
 	edited.ProxyUpdates = edited.ProxyUpdates && profile.IsRemoteSource(edited.Address)
 	var request *profileSourceUpdate
 	err = a.locked(ctx, func() error {
@@ -91,7 +94,7 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 			}
 			request = &profileSourceUpdate{
 				target: downloadTarget(m.ID, id, entry), address: edited.Address, userAgent: edited.UserAgent,
-				proxyUpdates: edited.ProxyUpdates, changeAddress: addressChanged, settings: &edited,
+				timeoutSeconds: edited.TimeoutSeconds, proxyUpdates: edited.ProxyUpdates, changeAddress: addressChanged, settings: &edited,
 			}
 			_, err = a.library().ReadSource(id, entry.Spec.Revision)
 			return err
@@ -112,8 +115,19 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 func (s ProfileSettings) applyMetadata(lib *profile.Library) {
 	entry := lib.Profiles[s.ID]
 	entry.Description, entry.ProxyUpdates = s.Description, s.ProxyUpdates
+	entry.TimeoutSeconds = s.TimeoutSeconds
+	// Preserve the last provider title even while a custom name is in use.
+	if entry.NameSource == profile.NameProvider {
+		entry.ProviderName = entry.NameBase
+	}
 	lib.Profiles[s.ID] = entry
-	if s.Name != entry.Name {
+	if s.Name == "" && entry.NameSource == profile.NameCustom {
+		auto := profile.ResolveName("", nil, s.Address)
+		if entry.ProviderName != "" {
+			auto = profile.NameCandidate{Name: entry.ProviderName, Source: profile.NameProvider}
+		}
+		lib.SetName(s.ID, auto)
+	} else if s.Name != "" && s.Name != entry.Name {
 		lib.SetName(s.ID, profile.NameCandidate{Name: s.Name, Source: profile.NameCustom})
 	}
 }

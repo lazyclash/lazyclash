@@ -81,6 +81,8 @@ func TestProfileSettingsSaveTogetherAndRetainFailedEdits(t *testing.T) {
 	assertFocus(t, m, "profile-create.user-agent")
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, paste("Updated/2.0"), special(tea.KeyTab))
+	assertFocus(t, m, "profile-create.timeout")
+	m, _ = update(m, special(tea.KeyTab))
 	if m.focus != profileProxyUpdatesID {
 		t.Fatal("remote settings skipped the proxy update switch")
 	}
@@ -105,7 +107,7 @@ func TestProfileSettingsKeyboardResizeAndExternalChanges(t *testing.T) {
 	m = openSettingsForTest(t, m, "gamma")
 	for _, size := range [][2]int{{80, 24}, {60, 20}, {40, 16}, {160, 40}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		for _, field := range []int{profileCreateDescription, profileCreateSource, profileCreateCancel, profileCreateSave, profileCreateName} {
+		for _, field := range []int{profileCreateDescription, profileCreateSource, profileCreateUserAgent, profileCreateTimeout, profileCreateProxyUpdates, profileCreateCancel, profileCreateSave, profileCreateName} {
 			m, _ = update(m, special(tea.KeyTab))
 			if m.focus != profileCreateFieldID(field) {
 				t.Fatalf("focus %s at %v", m.focus, size)

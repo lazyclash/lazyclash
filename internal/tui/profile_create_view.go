@@ -2,12 +2,13 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
@@ -67,72 +68,100 @@ func (m *Model) profileFormField(field, width, height int) layout.Block {
 	if field == profileCreateProxyUpdates {
 		return m.renderProfileProxyUpdates(width)
 	}
-	var label, rule, help string
+	var label, help string
 	switch field {
 	case profileCreateSource:
 		label = "profile_settings.address"
 		fields := &m.profileDialogs.fields
-		if !fields.privateDraft && !fields.remoteSource() && (m.form == "profile-settings" || strings.TrimSpace(fields.source.Value()) != "") {
+		if !fields.privateDraft && !fields.remoteSource() && strings.TrimSpace(fields.source.Value()) != "" {
 			label = "profile_settings.local_path"
 		} else {
-			rule, help = m.tr("profiles.source_rule"), m.tr("profiles.source_help")
+			help = m.tr("profiles.source_help")
 		}
 	case profileCreateUserAgent:
 		label = "profile_settings.user_agent"
-		rule, help = m.tr("profile_settings.agentRule"), m.tr("profile_settings.agentHelp")
+		help = m.tr("profile_settings.agentHelp")
+	case profileCreateTimeout:
+		label = "profile_settings.timeout"
+		help = m.tr("profile_settings.timeoutHelp", prefs.MaxSubscriptionSeconds)
 	case profileCreateName:
 		label = "profile_settings.name"
-		rule = m.tr("profile_settings.limit", profile.MaxNameRunes)
-		if m.form == "profile-settings" {
-			rule = m.tr("profile_settings.nameRequired", profile.MaxNameRunes)
-		}
 	case profileCreateDescription:
 		label = "profiles.description"
-		rule = m.tr("profile_settings.limit", profile.MaxDescriptionRunes)
 	}
 	id := profileCreateFieldID(field)
-	color := theme.Muted
-	if m.focus == id {
-		color = theme.Foreground
-	}
-	heading := theme.Render(m.tr(label), color, modalBackground, false)
-	block, below := m.modalFieldLabel(id, heading, rule, help, width)
 	invalid := m.profileFieldError(id)
-	// Keep the field and its feedback together even above a wrapped footer.
-	needed := len(block.Lines) + 3
-	if invalid || below != "" {
-		needed++
-	}
 	options := widget.InputOptions{
 		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Surface: modalBackground,
-		Compact: height < needed,
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: invalid,
 		Disabled: m.busy || m.quitting, ClearHovered: m.hover == id+".clear", ClearFocused: m.focus == id+".clear",
 	}
-	if m.profileSourceReadOnly(field) {
+	if field == profileCreateTimeout {
+		options.Trailing.Lines = []string{theme.Render(m.tr("profile_settings.seconds"), theme.Muted, modalBackground, false)}
+	}
+	readOnly := m.profileSourceReadOnly(field)
+	if readOnly {
 		options.ID, options.ClearID, options.Disabled = "", "", true
 	}
 	input := *m.profileDialogs.fields.input(field)
-	if field == profileCreateSource && m.privateProfileSource() && (!input.Focused() || options.Disabled || !options.Focused) {
-		options.ClearID = ""
-		// Reset the view copy only. The editor keeps the unmodified address.
-		input.Reset()
-		hint := "profile_settings.edit_address"
-		if options.Disabled {
-			hint = "profile_settings.hidden_address"
+	focused := options.Focused || input.Focused() || options.ClearFocused
+	marker := ""
+	if field == profileCreateSource && !readOnly {
+		marker = theme.Render(" *", theme.Error, modalBackground, false)
+	}
+	if !focused && !invalid && input.Value() == "" {
+		// Bubbles styles the entire placeholder as one string. Paint the
+		// label in the empty editor so its required marker keeps its color.
+		options.Compact = height < 3
+		block := widget.Input(input, options)
+		available := width - 4 - ansi.StringWidth(marker)
+		if field == profileCreateTimeout {
+			available -= ansi.StringWidth(options.Trailing.Lines[0]) + 1
 		}
-		input.Placeholder = layout.Crop(m.tr(hint), widget.InputTextWidth(width, 0, false))
+		text := layout.Crop(m.tr(label), available)
+		layout.PutRows(block.Lines, 2, len(block.Lines)/2, theme.Render(text, theme.Muted, modalBackground, false)+marker, width)
+		return block
+	}
+	if field == profileCreateTimeout && input.Value() == "" {
+		input.Placeholder = strconv.Itoa(m.snapshot.ClientSettings.TimeoutSeconds())
 	}
 	if field == profileCreateUserAgent && input.Value() == "" {
 		agent := layout.Clean(strings.ReplaceAll(m.snapshot.ClientSettings.UserAgent(), "\t", " "))
 		textWidth := widget.InputTextWidth(width, 0, options.ClearID != "")
 		input.Placeholder = layout.Crop(agent, textWidth)
 	}
-	block.Append(widget.Input(input, options))
+	color := theme.Muted
+	if invalid {
+		color = theme.Error
+	} else if focused {
+		color = theme.Accent
+	}
+	heading := theme.Render(m.tr(label), color, modalBackground, false) + marker
+	title, _ := m.modalFieldLabel(id, heading, "", help, width)
+	// Keep the corners and a short line on each side of the label.
+	const inset = 3
+	needed := 3
+	if invalid {
+		needed++
+	}
+	embedded := height >= needed && len(title.Lines) == 1 && ansi.StringWidth(title.Lines[0])+2*inset <= width
+	if !embedded {
+		options.Compact = height < needed+len(title.Lines)
+	}
+	block := widget.Input(input, options)
+	if embedded {
+		layout.PutRows(block.Lines, inset-1, 0, theme.Render(" "+title.Lines[0]+" ", color, modalBackground, false), width)
+		// Help on the frame takes precedence over the full input hit area.
+		for i := range title.Targets {
+			title.Targets[i].X += inset
+		}
+		block.Targets = append(title.Targets, block.Targets...)
+	} else {
+		title.Append(block)
+		block = title
+	}
 	if invalid {
 		block.Lines = append(block.Lines, modal.Feedback(m.failure, theme.Error, width, height-len(block.Lines))...)
-	} else if below != "" {
-		block.Lines = append(block.Lines, below)
 	}
 	return block
 }
@@ -180,11 +209,17 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 	if m.profileDialogs.fields.manualScroll {
 		active = len(rows) - 1
 	}
-	first, used := active, len(rows[active].Lines)
-	for first > 0 && used+gapBefore(first)+len(rows[first-1].Lines) <= height {
-		used += gapBefore(first) + len(rows[first-1].Lines)
-		first--
+	// Labels, feedback and completions give fields different heights. Page Up
+	// must fit the preceding fields, independently of the current page size.
+	pageStart := func(last int) int {
+		first, used := last, len(rows[last].Lines)
+		for first > 0 && used+gapBefore(first)+len(rows[first-1].Lines) <= height {
+			used += gapBefore(first) + len(rows[first-1].Lines)
+			first--
+		}
+		return first
 	}
+	first := pageStart(active)
 	if m.profileDialogs.fields.manualScroll {
 		// Stop at the first row of the last page, even after a resize.
 		first = min(m.profileDialogs.fields.firstRow, first)
@@ -204,7 +239,11 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 		body.Append(row)
 		visible++
 	}
-	m.profileDialogs.fields.firstRow, m.profileDialogs.fields.pageRows = first, visible
+	fields := &m.profileDialogs.fields
+	fields.firstRow, fields.pageRows, fields.rowsAbove = first, visible, 0
+	if first > 0 {
+		fields.rowsAbove = first - pageStart(first-1)
+	}
 	if visible == len(rows) && switchRow == len(rows)-1 && len(body.Lines) < height {
 		body.Blank()
 	}
@@ -236,20 +275,6 @@ func (m *Model) profileFormFooter(width int) layout.Block {
 		}
 		buttons = append(buttons, button)
 	}
-	actions := widget.FooterButtons(width, buttons...)
-	if m.form == "profile-settings" {
-		info := profileview.Info(&m.snapshot, m.name)
-		if status := m.profileSettingsLastUpdate(info, width); status != "" {
-			statusWidth := ansi.StringWidth(status)
-			// Use the blank space left by the existing trailing button group,
-			// without moving its hit areas. Otherwise give the date its own row.
-			if len(actions.Lines) == 1 && strings.HasPrefix(actions.Lines[0], strings.Repeat(" ", statusWidth+2)) {
-				actions.Lines[0] = theme.Render(status, theme.Muted, modalBackground, false) + actions.Lines[0][statusWidth:]
-			} else {
-				footer.Lines = append(footer.Lines, theme.Render(status, theme.Muted, modalBackground, false))
-			}
-		}
-	}
-	footer.Append(actions)
+	footer.Append(widget.FooterButtons(width, buttons...))
 	return footer
 }

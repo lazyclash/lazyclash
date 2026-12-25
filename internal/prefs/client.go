@@ -23,7 +23,7 @@ const (
 	ManualDelayTimeout         ClientSetting = "settings.app.delayTimeout"
 	DefaultSubscriptionSeconds               = 45
 	DefaultManualDelaySeconds                = int(controller.ProxyDelayTimeout / time.Second)
-	MaxSubscriptionSeconds                   = 300
+	MaxSubscriptionSeconds                   = profile.MaxDownloadTimeoutSeconds
 	MaxManualDelaySeconds                    = 60 // Keep milliseconds within Mihomo's uint16 delay range.
 	MaxDefaultUserAgentBytes                 = 512
 	MaxManualDelayURLBytes                   = 2048
@@ -127,7 +127,7 @@ func (p ClientSettings) With(key ClientSetting, value string) (ClientSettings, e
 	case SubscriptionUserAgent:
 		p.SubscriptionUserAgent = value
 	case SubscriptionTimeout:
-		p.SubscriptionTimeoutSeconds, err = parseTimeout(value, MaxSubscriptionSeconds)
+		p.SubscriptionTimeoutSeconds, err = ParseSubscriptionTimeout(value)
 	case ManualDelayEndpoint:
 		p.ManualDelayURL = value
 	case ManualDelayTimeout:
@@ -171,6 +171,12 @@ func (p ClientSettings) normalized() (ClientSettings, error) {
 		p.ManualDelayURL = ""
 	}
 	return p, nil
+}
+
+// ParseSubscriptionTimeout accepts a blank field for inheritance. Unlike a
+// global setting, an explicit subscription value of 45 must remain explicit.
+func ParseSubscriptionTimeout(value string) (int, error) {
+	return parseTimeout(value, MaxSubscriptionSeconds)
 }
 
 func parseTimeout(value string, limit int) (int, error) {

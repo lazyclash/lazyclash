@@ -371,8 +371,8 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 				t.Errorf("%s at width %d: missing pending status", lang.id, width)
 			}
 		}
-		if p := ansi.Strip(strings.Join(m.profileSettingsMetadata(*info, 72).Lines, "\n")); !strings.Contains(p, lang.expiry) || !strings.Contains(p, dateText) || !strings.Contains(p, lang.usage) || !strings.Contains(p, "25 B / 100 B") {
-			t.Fatal("detail lost quota metadata", p)
+		if p := ansi.Strip(strings.Join(m.profileSettingsMetadata(*info, 72).Lines, "\n")); !strings.Contains(p, lang.expiry) || !strings.Contains(p, dateText) || strings.Contains(p, lang.usage) || strings.Contains(p, "25 B / 100 B") {
+			t.Fatal("unexpected subscription settings metadata", p)
 		}
 	}
 }
@@ -405,7 +405,7 @@ func TestProfileSettingsMetadataFitsWideAndNarrowForms(t *testing.T) {
 		for _, width := range []int{72, 38, 22} {
 			block := m.profileSettingsMetadata(info, width)
 			actual := strings.Join(strings.Fields(ansi.Strip(strings.Join(block.Lines, " "))), " ")
-			for _, want := range []string{m.tr("profiles.used"), "50 B / 100 B", m.tr("profiles.expires"), "2026-10-30"} {
+			for _, want := range []string{m.tr("profiles.expires"), "2026-10-30"} {
 				if !strings.Contains(actual, want) {
 					t.Fatalf("%s at %d cells lost %q in metadata: %q", language, width, want, actual)
 				}

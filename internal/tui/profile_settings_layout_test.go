@@ -27,16 +27,17 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 			description := findTarget(t, m, "profile-create.description")
 			source := findTarget(t, m, "profile-create.source")
 			agent := findTarget(t, m, "profile-create.user-agent")
+			timeout := findTarget(t, m, "profile-create.timeout")
 			save := findTarget(t, m, "profile-create.save")
 			name, proxy := findTarget(t, m, "profile-create.name"), findTarget(t, m, profileProxyUpdatesID)
-			if name.Y >= description.Y || description.Y >= source.Y || source.Y >= agent.Y || agent.Y+agent.H >= proxy.Y {
+			if name.Y >= description.Y || description.Y >= source.Y || source.Y >= agent.Y || agent.Y >= timeout.Y || timeout.Y+timeout.H >= proxy.Y {
 				t.Fatal("settings are out of order or the wide switch is not separated from inputs")
 			}
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
-			if !strings.Contains(rows[source.Y-1], m.tr("profile_settings.address")) ||
-				!strings.Contains(rows[name.Y-1], m.tr("profile_settings.name")) ||
-				!strings.Contains(rows[save.Y], m.tr("profiles.updated_date")+" · 2026-12-11 17:56:00") {
-				t.Fatal("missing exact settings labels or the updated timestamp beside buttons")
+			if !strings.Contains(rows[source.Y], m.tr("profile_settings.address")) ||
+				!strings.Contains(rows[name.Y], m.tr("profile_settings.name")) ||
+				strings.Contains(rows[save.Y], "2026-12-11") {
+				t.Fatal("missing settings labels or unexpected update timestamp")
 			}
 			m, _ = click(m, description)
 			m, _ = update(m, special(tea.KeyLeft))
@@ -49,13 +50,13 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 			m.profileDialogs.fields.source.SetValue("/configs/home.yaml")
 			m.layout()
 			for _, hit := range m.targets {
-				if hit.ID == agent.ID {
+				if hit.ID == agent.ID || hit.ID == timeout.ID {
 					t.Fatal("local profile still exposes a User-Agent editor")
 				}
 			}
 			localSource, localSave := findTarget(t, m, source.ID), findTarget(t, m, save.ID)
 			rows = strings.Split(ansi.Strip(m.screen), "\n")
-			if !strings.Contains(rows[localSource.Y-1], m.tr("profile_settings.local_path")) || hasAction(m.targets, profileProxyUpdatesID) {
+			if !strings.Contains(rows[localSource.Y], m.tr("profile_settings.local_path")) || hasAction(m.targets, profileProxyUpdatesID) {
 				t.Fatal("local settings showed a remote control or the wrong path label")
 			}
 			if localSave.Y-localSource.Y >= save.Y-source.Y {
@@ -90,7 +91,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 	save := findTarget(t, m, "profile-create.save")
 	m, _ = update(m, special(tea.KeyPgDown))
 	view, _ := m.renderProfileForm("")
-	if !strings.Contains(ansi.Strip(view), "50 B / 100 B") || findTarget(t, m, save.ID).Y != save.Y {
+	if strings.Contains(ansi.Strip(view), "50 B / 100 B") || !strings.Contains(ansi.Strip(view), "到期日期") || findTarget(t, m, save.ID).Y != save.Y {
 		t.Fatal("paging through the form should expose subscription metadata and keep Save in place at 80×24")
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
@@ -105,11 +106,8 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		}
 		actions = append(actions, action)
 	}
-	// The timestamp sits above the actions when sharing their row would collide.
-	screen := strings.Split(ansi.Strip(m.screen), "\n")
-	footerRow := actions[0].Y
-	if !strings.Contains(screen[footerRow-1], "上次更新 · ") || strings.Contains(screen[footerRow], "上次更新") {
-		t.Fatal("narrow footer did not put the timestamp above the buttons")
+	if strings.Contains(ansi.Strip(m.screen), "上次更新") {
+		t.Fatal("narrow footer retained a timestamp")
 	}
 	// Page away from the first input, then type to bring it back.
 	m.profileCreateSetField(profileCreateName)
@@ -121,12 +119,12 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 	if m.View().Cursor == nil || !strings.Contains(m.profileDialogs.fields.name.Value(), "q") {
 		t.Fatal("typing into the focused editor should bring it back into view")
 	}
-	for _, id := range []string{name.ID, description.ID, "profile-create.source", "profile-create.user-agent", profileProxyUpdatesID} {
+	for _, id := range []string{name.ID, description.ID, "profile-create.source", "profile-create.user-agent", "profile-create.timeout", profileProxyUpdatesID} {
 		field := findTarget(t, m, id)
 		cursor := m.View().Cursor
 		cursorCorrect := cursor != nil && cursor.X >= field.X && cursor.X < field.X+field.W &&
 			cursor.Y >= field.Y && cursor.Y < field.Y+field.H
-		if id == profileProxyUpdatesID || id == "profile-create.source" {
+		if id == profileProxyUpdatesID {
 			cursorCorrect = cursor == nil
 		}
 		if m.focus != id || !cursorCorrect {

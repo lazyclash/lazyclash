@@ -172,7 +172,7 @@ func (m *Model) ctrlCHasDraft() bool {
 		return m.profileSettingsDirty()
 	case "profile-create":
 		f := &m.profileDialogs.fields
-		return f.source.Value() != "" || f.name.Value() != "" || f.description.Value() != "" || f.userAgent.Value() != ""
+		return f.source.Value() != "" || f.name.Value() != "" || f.description.Value() != "" || f.userAgent.Value() != "" || f.timeout.Value() != "" || f.proxyUpdates
 	case "source":
 		return m.input.Value() != ""
 	case "editor-preference":

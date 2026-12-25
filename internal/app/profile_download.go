@@ -44,8 +44,12 @@ func (a *App) fetchProfileSource(ctx context.Context, request profileSourceUpdat
 	if ua == "" {
 		ua = saved.Client.UserAgent()
 	}
+	timeout := saved.Client.Timeout()
+	if request.timeoutSeconds > 0 {
+		timeout = time.Duration(request.timeoutSeconds) * time.Second
+	}
 	read := func(client *http.Client) (profile.Source, error) {
-		return profile.ReadSource(ctx, request.address, ua, saved.Client.Timeout(), client)
+		return profile.ReadSource(ctx, request.address, ua, timeout, client)
 	}
 	var result profileDownload
 	if !request.proxyUpdates {

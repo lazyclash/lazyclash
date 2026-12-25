@@ -14,10 +14,12 @@ import (
 // ProfileDraft contains the user-facing metadata for a new complete profile.
 // Address may be an HTTP(S) URL or an absolute local file path. The address is saved for refresh.
 type ProfileDraft struct {
-	Name        string
-	Description string
-	Address     string
-	UserAgent   string
+	Name           string
+	Description    string
+	Address        string
+	UserAgent      string
+	TimeoutSeconds int
+	ProxyUpdates   bool
 }
 
 // ProfileImportResult describes what committed, including when selection failed.
@@ -32,7 +34,10 @@ type ProfileImportResult struct {
 type ProfileSaveResult struct {
 	ProfileInfo
 	AutoActivate bool
-	guard        string
+	// SourceRejected means reading or validating the source failed before
+	// any write was attempted. The caller can keep its current observation.
+	SourceRejected bool
+	guard          string
 }
 
 // ImportProfile validates the downloaded snapshot with the current settings.
@@ -67,6 +72,11 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 	if err != nil {
 		return result, err
 	}
+	timeout, err := profile.SourceTimeoutSeconds(draft.Address, draft.TimeoutSeconds)
+	if err != nil {
+		return result, err
+	}
+	proxy := draft.ProxyUpdates && profile.IsRemoteSource(draft.Address)
 	var installation string
 	err = a.locked(ctx, func() error {
 		m, _, err := a.profileImportTarget()
@@ -80,8 +90,12 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 	if err != nil {
 		return result, err
 	}
-	download, err := a.fetchProfileSource(ctx, profileSourceUpdate{target: profileDownloadTarget{installation: installation}, address: draft.Address, userAgent: userAgent})
+	download, err := a.fetchProfileSource(ctx, profileSourceUpdate{
+		target: profileDownloadTarget{installation: installation}, address: draft.Address,
+		userAgent: userAgent, timeoutSeconds: timeout, proxyUpdates: proxy,
+	})
 	if err != nil {
+		result.SourceRejected = !diag.RequiresAttention(err)
 		return result, err
 	}
 	err = a.locked(ctx, func() error {
@@ -103,12 +117,15 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 		selectFirst := len(lib.Profiles) == 0 && m.Applied == "default"
 		revision := profile.Hash(download.source.Raw)
 		entry := profile.Record{
-			Spec:        profile.Spec{Core: "mihomo", Revision: revision, Source: string(download.source.Raw)},
-			Description: draft.Description,
-			Address:     draft.Address,
-			UserAgent:   userAgent,
-			UpdatedAt:   time.Now().UTC(),
-			Quota:       profile.ParseQuota(download.source.Headers),
+			Spec:           profile.Spec{Core: "mihomo", Revision: revision, Source: string(download.source.Raw)},
+			ProviderName:   profile.ProviderName(download.source.Headers),
+			Description:    draft.Description,
+			Address:        draft.Address,
+			UserAgent:      userAgent,
+			TimeoutSeconds: timeout,
+			ProxyUpdates:   proxy,
+			UpdatedAt:      time.Now().UTC(),
+			Quota:          profile.ParseQuota(download.source.Headers),
 		}
 		lib.Profiles[id] = entry
 		lib.SetName(id, profile.ResolveName(draft.Name, download.source.Headers, draft.Address))

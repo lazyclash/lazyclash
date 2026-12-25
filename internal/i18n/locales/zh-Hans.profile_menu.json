@@ -37,15 +37,13 @@
   "profile_editor.recovery_file": "已保留编辑器工作文件：%s",
   "profile_settings.name": "名称",
   "profile_settings.address": "订阅地址",
-  "profile_settings.hidden_address": "已隐藏",
-  "profile_settings.edit_address": "已隐藏 · Enter 编辑",
   "profile_settings.partial_address": "请补全订阅地址，或先清空地址再输入本地路径。",
   "profile_settings.local_path": "本地路径",
   "profile_settings.user_agent": "User-Agent",
-  "profile_settings.proxy_updates": "使用代理更新",
-  "profile_settings.limit": "最多 %d 个字符",
-  "profile_settings.nameRequired": "必填 · 最多 %d 字",
-  "profile_settings.agentRule": "留空使用默认值",
+  "profile_settings.timeout": "下载超时",
+  "profile_settings.seconds": "秒",
+  "profile_settings.timeoutHelp": "每次下载尝试的超时为 1–%d 秒。留空继承全局设置。",
+  "profile_settings.proxy_updates": "使用代理下载",
   "profile_settings.agentHelp": "仅对这条远程订阅生效。留空使用「设置 → 通用设置 → 高级设置 → 订阅下载」中的默认 User-Agent。",
-  "profile_settings.proxyHelp": "开启后只通过本机 Mihomo 更新。\n关闭时先直连，连接失败时可能通过 Mihomo 重试。"
+  "profile_settings.proxyHelp": "首次下载和后续更新均生效。开启后只通过本机 Mihomo 下载。关闭时先直连，连接失败时可能通过 Mihomo 重试。"
 }

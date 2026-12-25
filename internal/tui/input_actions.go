@@ -61,6 +61,8 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 				selected = profileCreateSource
 			case "profile-create.user-agent":
 				selected = profileCreateUserAgent
+			case "profile-create.timeout":
+				selected = profileCreateTimeout
 			default:
 				return false, nil
 			}

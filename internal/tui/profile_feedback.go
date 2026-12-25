@@ -63,7 +63,7 @@ func (m *Model) beginProfileImport(draft app.ProfileDraft, operation string) tea
 	return m.beginAction(m.tr("profiles.importing"), func(ctx context.Context) resultMsg {
 		saved, err := backend.SaveProfile(ctx, draft)
 		if err != nil {
-			return resultMsg{err: err}
+			return resultMsg{err: err, sourceRejected: saved.SourceRejected}
 		}
 		return resultMsg{savedProfile: &saved, success: locale.T("feedback.profile_created", profile.DisplayName(saved.Name, saved.ID))}
 	}, notificationOperation{Key: key, Context: title, profileImport: true})

@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/profile"
@@ -71,21 +71,28 @@ func (m *Model) acceptProfileSettings(msg profileSettingsLoadedMsg) tea.Cmd {
 	source.SetValue(msg.values.Address)
 	m.profileDialogs.fields.privateDraft = m.profileDialogs.fields.remoteSource()
 	m.profileDialogs.fields.userAgent.SetValue(msg.values.UserAgent)
+	if msg.values.TimeoutSeconds > 0 {
+		m.profileDialogs.fields.timeout.SetValue(strconv.Itoa(msg.values.TimeoutSeconds))
+	}
 	m.profileDialogs.fields.proxyUpdates = msg.values.ProxyUpdates
 	return textinput.Blink
 }
 
 func (m *Model) profileSettingsDirty() bool {
 	record := m.profileDialogs.fields.settings
-	return record != nil && (m.profileDialogs.fields.name.Value() != record.Name ||
+	if record == nil {
+		return false
+	}
+	timeout, err := m.profileDialogs.fields.effectiveTimeout()
+	return err != nil || timeout != record.TimeoutSeconds || m.profileDialogs.fields.name.Value() != record.Name ||
 		m.profileDialogs.fields.description.Value() != record.Description ||
 		m.profileDialogs.fields.source.Value() != record.Address ||
 		m.profileDialogs.fields.effectiveUserAgent() != record.UserAgent ||
-		m.profileDialogs.fields.effectiveProxyUpdates() != record.ProxyUpdates)
+		m.profileDialogs.fields.effectiveProxyUpdates() != record.ProxyUpdates
 }
 
 func (m *Model) profileSourceReadOnly(field int) bool {
-	return m.form == "profile-settings" && (field == profileCreateSource || field == profileCreateUserAgent || field == profileCreateProxyUpdates) && m.profilesNeedCore()
+	return m.form == "profile-settings" && (field == profileCreateSource || field == profileCreateUserAgent || field == profileCreateTimeout || field == profileCreateProxyUpdates) && m.profilesNeedCore()
 }
 
 func (m *Model) privateProfileSource() bool {
@@ -123,6 +130,11 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 		}
 		address = normalized
 	}
+	timeout, ok := m.profileDownloadTimeout()
+	if !ok {
+		return nil
+	}
+	values.TimeoutSeconds = timeout
 	values.Address = address
 	m.profileDialogs.fields.submitting = true
 	label := m.tr("profile_settings.saving")
@@ -141,40 +153,13 @@ func (m *Model) focusProfileByID(id string) {
 }
 
 func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) layout.Block {
-	quota, expiresAt := profileview.Quota(info)
-	var fields []string
-	if quota != "" {
-		fields = append(fields, m.tr("profiles.used")+" "+quota)
-	}
-	if expiresAt > 0 {
-		fields = append(fields, m.tr("profiles.expires")+" "+time.Unix(expiresAt, 0).Format(time.DateOnly))
-	}
-	if len(fields) == 0 {
-		return layout.Block{}
-	}
-	combined := strings.Join(fields, " · ")
-	if ansi.StringWidth(combined) <= width {
-		fields = []string{combined}
-	}
+	_, expiresAt := profileview.Quota(info)
 	var block layout.Block
-	for _, field := range fields {
-		for _, line := range strings.Split(layout.Wrap(field, width), "\n") {
+	if expiresAt > 0 {
+		expiry := m.tr("profiles.expires") + " " + time.Unix(expiresAt, 0).Format(time.DateOnly)
+		for _, line := range strings.Split(layout.Wrap(expiry, width), "\n") {
 			block.Lines = append(block.Lines, theme.Render(line, theme.Muted, modalBackground, false))
 		}
 	}
 	return block
-}
-
-func (m *Model) profileSettingsLastUpdate(info app.ProfileInfo, width int) string {
-	if info.UpdatedAt.IsZero() {
-		return ""
-	}
-	prefix := m.tr("profiles.updated_date") + " · "
-	value := info.UpdatedAt.Local()
-	for _, format := range []string{time.DateTime, "2006-01-02 15:04", "01-02 15:04", "01-02"} {
-		if text := prefix + value.Format(format); ansi.StringWidth(text) <= width {
-			return text
-		}
-	}
-	return layout.Crop(prefix+value.Format("01-02"), width)
 }

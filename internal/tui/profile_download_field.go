@@ -1,14 +1,35 @@
 package tui
 
 import (
+	"strings"
+
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const profileProxyUpdatesID = "profile-settings.proxy-updates"
 
-func (m *Model) profileProxyUpdatesVisible() bool {
-	return m.form == "profile-settings" && m.profileDialogs.fields.remoteSource()
+func (m *Model) profileDownloadFieldsVisible() bool {
+	fields := &m.profileDialogs.fields
+	return fields.remoteSource() || strings.TrimSpace(fields.source.Value()) == ""
+}
+
+func (p *profileCreateState) effectiveTimeout() (int, error) {
+	if !p.remoteSource() {
+		return 0, nil
+	}
+	return prefs.ParseSubscriptionTimeout(p.timeout.Value())
+}
+
+func (m *Model) profileDownloadTimeout() (int, bool) {
+	seconds, err := m.profileDialogs.fields.effectiveTimeout()
+	if err != nil {
+		m.profileCreateSetField(profileCreateTimeout)
+		m.failure, m.profileDialogs.fields.invalid = m.localizeError(err), m.focus
+		return 0, false
+	}
+	return seconds, true
 }
 
 func (p *profileCreateState) effectiveProxyUpdates() bool {
@@ -17,8 +38,8 @@ func (p *profileCreateState) effectiveProxyUpdates() bool {
 
 func (m *Model) profileProxyUpdateSwitch() widget.Switch {
 	return widget.Switch{
-		On:       m.profileDialogs.fields.effectiveProxyUpdates(),
-		Disabled: !m.profileProxyUpdatesVisible() || m.profilesNeedCore() || m.busy || m.quitting,
+		On:       m.profileDownloadFieldsVisible() && m.profileDialogs.fields.proxyUpdates,
+		Disabled: !m.profileDownloadFieldsVisible() || m.profilesNeedCore() || m.busy || m.quitting,
 	}
 }
 

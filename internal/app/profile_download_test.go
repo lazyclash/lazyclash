@@ -125,7 +125,20 @@ func TestProfileDownloadRoutes(t *testing.T) {
 	})}
 	saved, err := a.SaveProfile(ctx, ProfileDraft{Name: "source", Address: address, UserAgent: userAgent})
 	testutil.NoError(t, err)
+	direct.Store(0)
+	draft := ProfileDraft{Name: "via proxy", Address: address, UserAgent: userAgent, ProxyUpdates: true, TimeoutSeconds: 14}
+	if _, err := a.SaveProfile(ctx, draft); !errors.Is(err, errSubscriptionProxyUnavailable) || direct.Load() != 0 {
+		t.Fatalf("unavailable proxy must block the initial download without direct fallback: %v", err)
+	}
 	svc.active = true
+	via, err := a.SaveProfile(ctx, draft)
+	testutil.NoError(t, err)
+	got, err := a.GetProfileSettings(ctx, via.ID)
+	testutil.NoError(t, err)
+	testutil.NoError(t, a.Refresh(ctx, via.ID))
+	if !got.ProxyUpdates || got.TimeoutSeconds != 14 || direct.Load() != 0 || through.Load() != 2 {
+		t.Fatal("initial download and refresh did not both honor proxy-only mode")
+	}
 	proxyBody.Store(true)
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
@@ -222,6 +235,7 @@ func TestLocalProfileDoesNotRetainProxyUpdates(t *testing.T) {
 	edited, err := a.GetProfileSettings(t.Context(), id)
 	testutil.NoError(t, err)
 	edited.ProxyUpdates = true
+	edited.TimeoutSeconds = 12
 	testutil.NoError(t, a.SaveProfileSettings(t.Context(), edited))
 	edited, err = a.GetProfileSettings(t.Context(), id)
 	testutil.NoError(t, err)
@@ -231,7 +245,7 @@ func TestLocalProfileDoesNotRetainProxyUpdates(t *testing.T) {
 		t.Fatal("local file should be applied without requiring Mihomo proxy", err)
 	}
 	got, err := a.GetProfileSettings(t.Context(), id)
-	if err != nil || got.ProxyUpdates {
+	if err != nil || got.ProxyUpdates || got.TimeoutSeconds != 0 {
 		t.Fatal("local file has a stale proxy update setting", got.ProxyUpdates, err)
 	}
 }

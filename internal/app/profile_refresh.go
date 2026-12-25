@@ -19,6 +19,7 @@ func profileDownloadChanged() error {
 type profileDownloadTarget struct {
 	installation, id, address, userAgent, revision string
 	updatedAt                                      time.Time
+	timeoutSeconds                                 int
 	proxyUpdates                                   bool
 }
 
@@ -26,6 +27,7 @@ func downloadTarget(installation, id string, record profile.Record) profileDownl
 	return profileDownloadTarget{
 		installation: installation, id: id, address: record.Address,
 		userAgent: record.UserAgent, revision: record.Spec.Revision, updatedAt: record.UpdatedAt.UTC(), proxyUpdates: record.ProxyUpdates,
+		timeoutSeconds: record.TimeoutSeconds,
 	}
 }
 
@@ -33,6 +35,7 @@ type profileSourceUpdate struct {
 	target             profileDownloadTarget
 	address, userAgent string
 	proxyUpdates       bool
+	timeoutSeconds     int
 	changeAddress      bool
 	settings           *ProfileSettings
 }
@@ -83,7 +86,10 @@ func (a *App) refreshProfile(ctx context.Context, reference string, batchTarget 
 		if !profile.IsRemoteSource(entry.Address) {
 			userAgent = ""
 		}
-		request = profileSourceUpdate{target: target, address: entry.Address, userAgent: userAgent, proxyUpdates: entry.ProxyUpdates}
+		request = profileSourceUpdate{
+			target: target, address: entry.Address, userAgent: userAgent,
+			proxyUpdates: entry.ProxyUpdates, timeoutSeconds: entry.TimeoutSeconds,
+		}
 		_, err = a.library().ReadSource(id, entry.Spec.Revision)
 		return err
 	})
@@ -128,12 +134,16 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 		entry.Spec.Source = string(download.source.Raw)
 		entry.Quota = profile.ParseQuota(download.source.Headers)
 		entry.Address, entry.UserAgent = request.address, request.userAgent
+		provider := profile.ProviderName(download.source.Headers)
+		if request.changeAddress || provider != "" {
+			entry.ProviderName = provider
+		}
 		lib.Profiles[id] = entry
 		if entry.NameSource != profile.NameCustom {
 			if request.changeAddress {
 				lib.SetName(id, profile.ResolveName("", download.source.Headers, request.address))
-			} else if name := profile.ProviderName(download.source.Headers); name != "" {
-				lib.SetName(id, profile.NameCandidate{Name: name, Source: profile.NameProvider})
+			} else if provider != "" {
+				lib.SetName(id, profile.NameCandidate{Name: provider, Source: profile.NameProvider})
 			}
 		}
 		// Validate the candidate against the latest saved edits. Publishing

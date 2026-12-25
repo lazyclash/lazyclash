@@ -214,16 +214,12 @@ def exercise_profile_drag(terminal, names, capture):
     return order
 
 
-def assert_settings_usage(terminal, quota, expiry):
-    terminal.wait("Used / total")
-    terminal.wait("Expiry date")
-    # The metadata can be visible before the PTY has delivered the footer.
-    terminal.wait_until(lambda: "Last updated · " in terminal.screen.text(), "missing settings footer")
-    rows = terminal.screen.text().splitlines()
-    for label, value in [("Used / total", quota), ("Expiry date", expiry)]:
-        assert any(label + " " + value in row for row in rows), f"missing compact settings metadata: {label}"
-    footer = next(row for row in rows if "Last updated · " in row)
-    assert "Save" in footer and "Cancel" in footer and "Deactivate" not in footer, "unexpected settings footer"
+def assert_settings_expiry(terminal, expiry):
+    terminal.wait("Expiry date " + expiry)
+    terminal.wait("Save")
+    screen = terminal.screen.text()
+    assert "Used / total" not in screen and "Last updated · " not in screen, "unexpected settings metadata"
+    assert any("Cancel" in row and "Save" in row for row in screen.splitlines()), "unexpected settings footer"
 
 
 def assert_stacked_profile_fields(terminal):
@@ -233,13 +229,18 @@ def assert_stacked_profile_fields(terminal):
     rows = terminal.screen.text().splitlines()
     first_frame = None
     previous = -1
-    labels = ("Name", "Description", "Subscription URL", "User-Agent")
+    labels = ("Name", "Description", "Subscription URL", "User-Agent", "Download timeout")
     for label in labels:
-        pattern = re.compile(r"(?<!\S)" + re.escape(label) + r"(?: ⓘ)?(?=\s{2,}|$)")
-        y, match = next((i, match) for i, row in enumerate(rows) if (match := pattern.search(row)))
-        x = match.start()
-        frame = (x, rows[y + 1].index("╮", x))
-        assert y > previous and rows[y + 1][x] == "╭", f"field did not stack below its label: {label}"
+        floating = label == "Subscription URL" or (label == "Name" and "Profile settings" in terminal.screen.text())
+        suffix = " *" if label == "Subscription URL" else ""
+        prefix = f"╭─ {label}{suffix} " if floating else f"│ {label} "
+        line = next(i for i, row in enumerate(rows) if prefix in row)
+        x = rows[line].index(prefix)
+        y = line if floating else line - 1
+        if not floating:
+            assert rows[y].startswith("╭───", x), f"unexpected label on empty field: {label}"
+        frame = (x, rows[y].index("╮", x))
+        assert y > previous and rows[y + 1][x] == "│" and rows[y + 2][x] == "╰", f"invalid input frame: {label}"
         if first_frame is None:
             first_frame = frame
         assert frame == first_frame, f"field edges differ from the source field: {label}"
@@ -544,7 +545,7 @@ def run_suite(args, parser, preview):
             wait_profile_menu(terminal)
             assert "menu-owned-paste" not in terminal.screen.text(), "menu paste escaped to a page input"
             # Clicking outside dismisses the menu without opening the creation form.
-            mouse_text(terminal, "[New]")
+            mouse_text(terminal, "[ New  ]")
             wait_profile_menu(terminal, visible=False)
             assert "New profile" not in terminal.screen.text(), "outside menu click reached its underlying control"
             terminal.key(b"m")
@@ -559,24 +560,19 @@ def run_suite(args, parser, preview):
             terminal.key(b"\x1b[B")
             terminal.key(b"\r")
             terminal.wait("Profile settings")
-            assert_settings_usage(terminal, "3.0 GiB / 10.0 GiB", future_date)
-            terminal.wait("Hidden")
-            assert secret not in terminal.screen.text(), "settings revealed the saved URL"
+            assert_settings_expiry(terminal, future_date)
+            terminal.wait(secret)
             assert_stacked_profile_fields(terminal)
-            preview.capture(terminal, output, "profiles-settings-private-160x40", args)
+            preview.capture(terminal, output, "profiles-settings-address-160x40", args)
             assert_still_stopped(instance, primary_id[0])
             memo = "Description only"
             terminal.key(b"\t")  # display name -> description
             paste(terminal, memo)
             terminal.key(b"\t")
-            terminal.wait("Hidden · Enter to edit")
-            assert secret not in terminal.screen.text(), "Tab revealed the saved URL"
-            terminal.key(b"\r")
             terminal.wait(secret)
             terminal.key(b"\t")  # address → UA
-            terminal.wait("Hidden")
-            assert secret not in terminal.screen.text(), "leaving the address kept it visible"
-            terminal.key(b"\t\t")  # proxy update → Cancel
+            terminal.wait(secret)
+            terminal.key(b"\t\t\t")  # timeout → proxy download → Cancel
             terminal.wait("›[Cancel]")
             terminal.key(b"\t")
             terminal.wait("›[Save]")
@@ -614,7 +610,7 @@ def run_suite(args, parser, preview):
             mouse_text(terminal, "pty-updated", button=2)
             click_profile_menu_settings(terminal)
             terminal.wait("Profile settings")
-            assert_settings_usage(terminal, "6.0 GiB / 10.0 GiB", cutoff_date)
+            assert_settings_expiry(terminal, cutoff_date)
             terminal.wait("│ " + memo)
             # A malformed replacement must preserve both the record and the draft.
             prior = primary_profile()
@@ -625,8 +621,6 @@ def run_suite(args, parser, preview):
             terminal.key(b"\t\x15")
             paste(terminal, new_memo)
             terminal.key(b"\t")  # description → subscription address
-            terminal.wait("Hidden · Enter to edit")
-            terminal.key(b"\r")
             terminal.wait(secret)
             terminal.key(b"\x15")
             paste(terminal, invalid_address)
@@ -689,7 +683,7 @@ def run_suite(args, parser, preview):
             local = local_dir / "pty-local"
             local.write_text("rules: ['MATCH,DIRECT']\n")
             (local_dir / "pty-other.yaml").write_text("rules: ['MATCH,DIRECT']\n")
-            terminal.click_text("[New]")
+            terminal.click_text("[ New  ]")
             terminal.wait("New profile")
             paste(terminal, str(base) + "/配")
             terminal.wait_absent("User-Agent")
@@ -768,14 +762,16 @@ def run_suite(args, parser, preview):
             remote_description = "Remote metadata from New profile"
             remote_agent = "PTY-Subscription/1.0"
             remote_address = "http://127.0.0.1:%d/new-profile" % server.server_port
-            terminal.click_text("[New]")
+            terminal.click_text("[ New  ]")
             terminal.wait("New profile")
             paste(terminal, remote_address)
             terminal.wait("User-Agent")
             assert_stacked_profile_fields(terminal)
             terminal.key(b"\t")
             paste(terminal, remote_agent)
-            terminal.key(b"\x1b[Z" * 3)  # UA → address → description → name
+            terminal.key(b"\t")
+            paste(terminal, "27")
+            terminal.key(b"\x1b[Z" * 4)  # timeout → UA → address → description → name
             paste(terminal, remote_name)
             terminal.key(b"\t")
             paste(terminal, remote_description)
@@ -801,6 +797,7 @@ def run_suite(args, parser, preview):
             assert len(requests) == before + 1, "New profile downloaded the remote source more than once"
             assert remote_agents == [remote_agent], "new remote profile used the wrong User-Agent"
             assert remote_record["name_source"] == "custom" and remote_record["name_base"] == remote_name
+            assert remote_record["timeout_seconds"] == 27, "New profile lost its download timeout"
             assert remote_record["description"] == remote_description, "New profile lost the description"
             assert remote_record["address"] == remote_address, "New profile lost its remote refresh source"
             assert remote_record["spec"]["revision"] == hashlib.sha256(payload[0]).hexdigest()
@@ -944,7 +941,7 @@ def run_suite(args, parser, preview):
                     "correct and save in place without changing the subscription source",
                 ],
                 "usage_scenarios": ["labeled usage and future expiry", "card becomes Expired at cutoff without input", "Settings labels the usage and expiry date", "missing header clears old usage and expiry"],
-                "scenarios": ["empty library has no built-in card or count summary", "first card is the first saved profile", "visible URL bracketed paste", "saved URL remains hidden until edited and hides again on blur", "first import selected for the next start", "two-column arrows", "Enter opens Settings", "provider name update retains ID", "Settings protects provider names on description-only edits", "failed source validation retains all settings and form input", "changing the source and manual name together retains the stable ID", "menu Update", "Update all", "New profile local file with optional metadata omitted", "live directory and file matches", "arrow selection and Tab completion without creating", "Unicode and spaced directories with an extensionless configuration", "New remote profile with a custom name, description and User-Agent reused on refresh", "Tab and Shift+Tab reach Create and Cancel", "busy form ignores editing and duplicate submission", "one download per new remote profile", "retained local source refresh", "60x20 resize and Escape", "fixed header while scrolled", "header mouse update without Apply", "20x12 compact header", "page-specific controls", "duplicate imports retain distinct IDs", "repeated updates preserve duplicate suffix", "exit and reopen metadata and source persistence"],
+                "scenarios": ["empty library has no built-in card or count summary", "first card is the first saved profile", "visible URL bracketed paste", "saved URL stays visible and Tab edits it directly", "first import selected for the next start", "two-column arrows", "Enter opens Settings", "provider name update retains ID", "Settings protects provider names on description-only edits", "failed source validation retains all settings and form input", "changing the source and manual name together retains the stable ID", "menu Update", "Update all", "New profile local file with optional metadata omitted", "live directory and file matches", "arrow selection and Tab completion without creating", "Unicode and spaced directories with an extensionless configuration", "New remote profile with a custom name, description and User-Agent reused on refresh", "Tab and Shift+Tab reach Create and Cancel", "busy form ignores editing and duplicate submission", "one download per new remote profile", "retained local source refresh", "60x20 resize and Escape", "fixed header while scrolled", "header mouse update without Apply", "20x12 compact header", "page-specific controls", "duplicate imports retain distinct IDs", "repeated updates preserve duplicate suffix", "exit and reopen metadata and source persistence"],
                 "menu_scenarios": ["right-click card without Apply", "right-click update icon opens containing card menu", "left-click menu button", "menu owns q, page digits and pasted text", "outside click closes without opening the underlying creation form", "keyboard m and Escape focus restoration", "menu Settings edits metadata atomically", "menu edge avoidance through resize", "retained local file Update rereads the source without HTTP", "local reload available after reopening"],
                 "menu_dimensions": [[160, 40], [60, 20], [40, 16], [20, 12]],
                 "delete_scenarios": ["default Enter cancels", "no name input or validation", "confirmation owns typed and pasted text", "confirmation stays visible from 120x32 to 24x7", "explicit mouse confirmation deletes once"],
@@ -1041,11 +1038,11 @@ def run_activation_suite(binary, output, preview, args):
         def import_in_progress(validating=False):
             if validating:
                 terminal.wait("Downloading GeoData · GeoSite.dat")
-                terminal.wait_absent("Importing")
+                terminal.wait_absent("Wait")
                 terminal.screen.require_text("⎘", first_row=paste_row, last_row=paste_row + 1)
                 terminal.screen.require_text("Cancel", first_row=paste_row + 2)
             else:
-                terminal.wait("Importing")
+                terminal.wait("Wait")
                 terminal.screen.require_text("Cancel", first_row=paste_row, last_row=paste_row + 1)
                 assert terminal.screen.find_text("⎘") is None
             assert terminal.screen.require_text("New") == new_position
@@ -1205,7 +1202,7 @@ def run_activation_suite(binary, output, preview, args):
         source.release.clear()
         import_from_page("Slow")
         terminal.wait("64.0 KiB")
-        terminal.wait_absent("Importing")
+        terminal.wait_absent("Wait")
         # The held download owns the GeoSite lock. Travel needs a different
         # GeoSite than the live one, but its verified copy is already local.
         offset = len(source.requests)
@@ -1225,7 +1222,7 @@ def run_activation_suite(binary, output, preview, args):
         mouse_text(terminal, "Fast", button=2, first_row=4)
         click_profile_menu_settings(terminal)
         terminal.wait("Profile settings")
-        terminal.wait("Hidden · Enter to edit")
+        terminal.wait("/Fast.yaml")
         terminal.key(b"\t")
         terminal.paste("Kept while checking")
         terminal.wait("Kept while checking")

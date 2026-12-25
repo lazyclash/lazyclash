@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -236,5 +237,61 @@ func TestClientSettingsCommitTogether(t *testing.T) {
 	}
 	if p, err := a.ReadPreferences(t.Context()); err != nil || p.Client.SubscriptionUserAgent != agent.Value || p.Client.TimeoutSeconds() != 60 {
 		t.Fatal("pair not persisted", err)
+	}
+}
+
+func TestProfileDownloadTimeoutOverrideAndInheritance(t *testing.T) {
+	a, _ := installedApp(t)
+	ctx := t.Context()
+	var attempts []int
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		deadline, ok := r.Context().Deadline()
+		if !ok {
+			t.Fatal("subscription request has no deadline")
+		}
+		attempts = append(attempts, int(time.Until(deadline).Round(time.Second)/time.Second))
+		return proxyTestResponse(r, "rules: ['MATCH,DIRECT']"), nil
+	})}
+	setDefault := func(value string) {
+		t.Helper()
+		_, err := a.SaveClientSettings(ctx, prefs.ClientEdit{Key: prefs.SubscriptionTimeout, Value: value})
+		testutil.NoError(t, err)
+	}
+	setDefault("11")
+	draft := ProfileDraft{Name: "Custom", Address: "https://example.invalid/test", TimeoutSeconds: 45}
+	saved, err := a.SaveProfile(ctx, draft)
+	testutil.NoError(t, err)
+	load := func() ProfileSettings {
+		t.Helper()
+		got, err := a.GetProfileSettings(ctx, saved.ID)
+		testutil.NoError(t, err)
+		return got
+	}
+	testutil.NoError(t, a.Refresh(ctx, saved.ID))
+	edited := load()
+	edited.TimeoutSeconds = 7
+	testutil.NoError(t, a.SaveProfileSettings(ctx, edited))
+	_, err = a.RefreshAllProfiles(ctx)
+	testutil.NoError(t, err)
+	edited = load()
+	edited.Address += "-new"
+	edited.TimeoutSeconds = 16
+	testutil.NoError(t, a.SaveProfileSettings(ctx, edited))
+	edited = load()
+	edited.TimeoutSeconds = 0
+	testutil.NoError(t, a.SaveProfileSettings(ctx, edited))
+	testutil.NoError(t, a.Refresh(ctx, saved.ID))
+	setDefault("21")
+	testutil.NoError(t, a.Refresh(ctx, saved.ID))
+	if !slices.Equal(attempts, []int{45, 45, 7, 16, 11, 21}) || load().TimeoutSeconds != 0 {
+		t.Fatalf("unexpected download deadlines or persisted default: %v", attempts)
+	}
+	for _, invalid := range []int{-1, 301} {
+		draft.TimeoutSeconds = invalid
+		edited = load()
+		edited.TimeoutSeconds = invalid
+		if _, err := a.SaveProfile(ctx, draft); err == nil || a.SaveProfileSettings(ctx, edited) == nil || len(attempts) != 6 {
+			t.Fatal("invalid timeout accepted or sent a request")
+		}
 	}
 }

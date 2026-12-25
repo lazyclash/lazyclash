@@ -25,6 +25,7 @@ type resultMsg struct {
 	// actionSucceeded tracks the mutation separately from the following read.
 	// A refresh failure must not leave a committed creation ready to submit again.
 	actionSucceeded   bool
+	sourceRejected    bool // Import stopped before attempting a write.
 	savedProfile      *app.ProfileSaveResult
 	completedImport   *app.ProfileSaveResult
 	previousProfile   string
@@ -164,6 +165,9 @@ func (m *Model) beginAction(label string, work func(context.Context) resultMsg, 
 		result := work(ctx)
 		result.id, result.previousProfile = id, previousProfile
 		result.actionSucceeded = result.err == nil
+		if result.sourceRejected {
+			return result
+		}
 		if result.savedProfile != nil {
 			// The receipt contains the committed card. Publish it before activation
 			// or a full state refresh can hold up the import feedback.
@@ -256,7 +260,7 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		}
 	}
 	m.finishProfileInput(v)
-	if v.err != nil && !v.hasSnapshot && m.notification.operation.Key != "refresh" && m.snapshotReady {
+	if v.err != nil && !v.hasSnapshot && !v.sourceRejected && m.notification.operation.Key != "refresh" && m.snapshotReady {
 		m.markOperationStateUnknown()
 	}
 	m.actionFeedback(v)

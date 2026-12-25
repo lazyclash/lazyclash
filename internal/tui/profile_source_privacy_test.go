@@ -78,7 +78,7 @@ func TestProfileImportUsesSafeNameWithoutChangingReceipt(t *testing.T) {
 	}
 }
 
-func TestProfileSettingsRevealAddressOnlyWhileEditing(t *testing.T) {
+func TestProfileSettingsAddressVisibleAndDirectlyEditable(t *testing.T) {
 	initial := app.ProfileSettings{ID: "p", Name: "Example", Address: "https://example.org/private?token=secret"}
 	var saved app.ProfileSettings
 	b := &fakeBackend{
@@ -88,49 +88,28 @@ func TestProfileSettingsRevealAddressOnlyWhileEditing(t *testing.T) {
 	}
 	m := openSettingsForTest(t, profileInteractionsModel(b, 120, 32), initial.ID)
 	const source = "profile-create.source"
-	checkHidden := func() {
+	checkVisible := func(address string) {
 		t.Helper()
-		view := ansi.Strip(m.View().Content)
-		if strings.Contains(view, "private") || strings.Contains(view, "secret") || hasAction(m.targets, source+".clear") {
-			t.Fatal("a concealed address exposed credentials or a clear button")
+		if !strings.Contains(ansi.Strip(m.View().Content), address) || !hasAction(m.targets, source+".clear") {
+			t.Fatal("missing address or clear action")
 		}
 	}
-	checkHidden()
-	for range 2 {
-		m, _ = update(m, special(tea.KeyTab))
+	checkVisible(initial.Address)
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyTab))
+	if m.focus != source || m.View().Cursor == nil || m.profileSettingsDirty() {
+		t.Fatal("Tab should directly focus the unchanged address")
 	}
-	m, _ = update(m, paste("unexpected"))
-	checkHidden()
-	if m.focus != source || m.View().Cursor != nil || m.profileSettingsDirty() ||
-		!strings.Contains(ansi.Strip(m.View().Content), m.tr("profile_settings.edit_address")) {
-		t.Fatal("Tab should select the reveal action without opening or editing the address")
-	}
-	m, _ = update(m, special(tea.KeyEnter))
-	if m.View().Cursor == nil || !strings.Contains(ansi.Strip(m.View().Content), initial.Address) {
-		t.Fatal("Enter did not open the full original address for editing")
-	}
-	m.profileDialogs.fields.source.SetValue("private?token=secret")
-	m, _ = update(m, special(tea.KeyTab), shiftTab())
-	checkHidden()
-	if m.focus != source || m.paths.Active {
-		t.Fatal("a partial hidden address started path completion")
-	}
-	m, _ = update(m, special(tea.KeySpace))
-	if !strings.Contains(ansi.Strip(m.View().Content), "token=secret") {
-		t.Fatal("Space did not restore the partial draft")
-	}
-	m.profileDialogs.fields.source.SetValue(initial.Address)
-	m.profileDialogs.fields.source.CursorEnd()
 	m, _ = update(m, paste("-new"), special(tea.KeyTab))
-	checkHidden()
+	checkVisible(initial.Address + "-new")
 	m, _ = clickTarget(t, m, source)
-	if !strings.Contains(ansi.Strip(m.View().Content), "secret-new") {
-		t.Fatal("clicking the address did not restore the draft")
+	if m.focus != source || m.View().Cursor == nil {
+		t.Fatal("click did not focus the address")
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
-	checkHidden()
 	m = finishProfileJob(t, m, cmd)
-	checkHidden()
+	if strings.Contains(ansi.Strip(m.View().Content), "secret") {
+		t.Fatal("the subscription list exposed the URL after saving")
+	}
 	if saved.Address != initial.Address+"-new" {
 		t.Fatal("saving discarded the edited address")
 	}
@@ -146,9 +125,9 @@ func TestProfileSettingsRenameRetainsPrivateAddress(t *testing.T) {
 	}
 	m := openSettingsForTest(t, profileInteractionsModel(b, 120, 32), initial.ID)
 	view := ansi.Strip(m.View().Content)
-	if strings.Contains(view, "secret") || !strings.Contains(view, m.tr("profile_settings.hidden_address")) ||
+	if !strings.Contains(view, "secret") || strings.Contains(view, m.tr("profile_settings.address")+" *") ||
 		hasAction(m.targets, "profile-create.source") || m.profileSettingsDirty() {
-		t.Fatal("the read-only address was exposed, actionable, or changed on load")
+		t.Fatal("the read-only address was hidden, actionable, or changed on load")
 	}
 	m, _ = update(m, paste("-renamed"))
 	m, cmd := clickTarget(t, m, "profile-create.save")
@@ -179,8 +158,8 @@ func TestProfileSettingsProtectChangedSourceUntilCleared(t *testing.T) {
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = clickTarget(t, m, "profile-create.save")
 	if m.busy || m.failure != m.tr("profile_settings.partial_address") ||
-		strings.Contains(ansi.Strip(m.View().Content), "secret") {
-		t.Fatal("a partial address was saved as a path or became visible after leaving its field")
+		!strings.Contains(ansi.Strip(m.View().Content), "secret") {
+		t.Fatal("a partial address should stay visible for correction without being saved as a path")
 	}
 	m, _ = clickTarget(t, m, source)
 	m, _ = clickTarget(t, m, source+".clear")
@@ -195,13 +174,14 @@ func TestProfileSettingsProtectChangedSourceUntilCleared(t *testing.T) {
 	}
 }
 
-func TestProfileSettingsRequireVisibleRevealAndFreshEnter(t *testing.T) {
+func TestProfileSettingsRequireVisibleFieldAndFreshEnter(t *testing.T) {
 	initial := app.ProfileSettings{ID: "p", Name: "Example", Address: "https://example.org/private?token=secret"}
 	b := &fakeBackend{
 		snapshot:           app.Snapshot{Installed: true, Profiles: []string{initial.ID}},
 		getProfileSettings: func(context.Context, string) (app.ProfileSettings, error) { return initial, nil },
 	}
-	m := openSettingsForTest(t, profileInteractionsModel(b, 40, 16), initial.ID)
+	// Leave room for only two framed inputs so Page Up hides the address.
+	m := openSettingsForTest(t, profileInteractionsModel(b, 40, 14), initial.ID)
 	for range 2 {
 		m, _ = update(m, special(tea.KeyTab))
 	}
@@ -210,19 +190,15 @@ func TestProfileSettingsRequireVisibleRevealAndFreshEnter(t *testing.T) {
 		t.Fatal("expected the address to have scrolled out of view")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if !hasAction(m.targets, m.focus) || m.View().Cursor != nil || strings.Contains(ansi.Strip(m.View().Content), "secret") {
-		t.Fatal("the first press should scroll the concealed address into view")
-	}
-	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
-	if m.form != "profile-settings" || m.View().Cursor == nil || !strings.Contains(ansi.Strip(m.View().Content), "secret") {
-		t.Fatal("holding Enter should open the editor without submitting it")
+	if m.form != "profile-settings" || !hasAction(m.targets, m.focus) || m.View().Cursor == nil || !strings.Contains(ansi.Strip(m.View().Content), "secret") {
+		t.Fatal("Enter should return to the editor without submitting the form on repeat")
 	}
 	m, _ = update(m, paste("-edited"), special(tea.KeyPgUp), special(tea.KeyEnter))
-	if m.busy || m.form != "profile-settings" || !hasAction(m.targets, m.focus) || m.View().Cursor != nil {
-		t.Fatal("an offscreen edited address was submitted or revealed")
+	if m.busy || m.form != "profile-settings" || !hasAction(m.targets, m.focus) || m.View().Cursor == nil {
+		t.Fatal("Enter should restore focus to the offscreen draft without submitting")
 	}
-	for _, field := range []int{profileCreateUserAgent, profileCreateProxyUpdates} {
+	for _, field := range []int{profileCreateUserAgent, profileCreateTimeout, profileCreateProxyUpdates} {
 		m, _ = update(m, special(tea.KeyTab), special(tea.KeyPgUp))
 		id := profileCreateFieldID(field)
 		if m.focus != id || hasAction(m.targets, id) {

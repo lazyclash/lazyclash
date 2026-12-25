@@ -17,6 +17,19 @@ func IsRemoteSource(address string) bool {
 	return strings.HasPrefix(address, "https://") || strings.HasPrefix(address, "http://")
 }
 
+const MaxDownloadTimeoutSeconds = 300
+
+// SourceTimeoutSeconds keeps zero as a reference to the current client default.
+func SourceTimeoutSeconds(address string, seconds int) (int, error) {
+	if !IsRemoteSource(address) {
+		return 0, nil
+	}
+	if seconds < 0 || seconds > MaxDownloadTimeoutSeconds {
+		return 0, diag.New("settings.app.invalidTimeout", "Enter a whole number of seconds from 1 to %d", MaxDownloadTimeoutSeconds)
+	}
+	return seconds, nil
+}
+
 func DefaultSourceUserAgent() string { return "lazyclash/" + version.Current + " (clash.meta)" }
 
 // SourceUserAgent returns the optional request header for a remote source.

@@ -24,13 +24,13 @@ func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing
 	if m.focus != "profile-create.source" || !m.profileDialogs.fields.source.Focused() {
 		t.Fatalf("initial focus = %s, want editable source", m.focus)
 	}
-	for _, want := range []int{profileCreateUserAgent, profileCreateCancel, profileCreateSave, profileCreateName, profileCreateDescription, profileCreateSource, profileCreateUserAgent, profileCreateCancel} {
+	for _, want := range []int{profileCreateUserAgent, profileCreateTimeout, profileCreateProxyUpdates, profileCreateCancel, profileCreateSave, profileCreateName, profileCreateDescription, profileCreateSource, profileCreateUserAgent, profileCreateTimeout, profileCreateProxyUpdates, profileCreateCancel} {
 		m, _ = update(m, special(tea.KeyTab))
 		if m.profileDialogs.fields.field != want || m.focus != profileCreateFieldID(want) {
 			t.Fatalf("Tab focus = %s, want %s", m.focus, profileCreateFieldID(want))
 		}
 	}
-	for _, want := range []int{profileCreateUserAgent, profileCreateSource, profileCreateDescription} {
+	for _, want := range []int{profileCreateProxyUpdates, profileCreateTimeout, profileCreateUserAgent, profileCreateSource, profileCreateDescription} {
 		m, _ = update(m, shiftTab())
 		if m.profileDialogs.fields.field != want {
 			t.Fatalf("Shift+Tab focus = %s, want %s", m.focus, profileCreateFieldID(want))

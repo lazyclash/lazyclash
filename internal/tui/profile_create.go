@@ -19,13 +19,14 @@ const (
 	profileCreateDescription
 	profileCreateSource
 	profileCreateUserAgent
+	profileCreateTimeout
 	profileCreateProxyUpdates
 	profileCreateSave
 	profileCreateCancel
 )
 
 type profileInputs struct {
-	name, description, source, userAgent textinput.Model
+	name, description, source, userAgent, timeout textinput.Model
 }
 
 type profileCreateState struct {
@@ -39,6 +40,7 @@ type profileCreateState struct {
 	settings        *app.ProfileSettings
 	firstRow        int
 	pageRows        int
+	rowsAbove       int
 	manualScroll    bool
 	scrollable      bool
 }
@@ -48,14 +50,15 @@ func newProfileCreateState() profileCreateState {
 	description := textinput.New()
 	source := textinput.New()
 	userAgent := textinput.New()
+	timeout := textinput.New()
 	name.CharLimit = profile.MaxNameRunes
 	description.CharLimit = profile.MaxDescriptionRunes
 	source.CharLimit = 8192
-	for _, input := range []*textinput.Model{&name, &description, &source, &userAgent} {
+	for _, input := range []*textinput.Model{&name, &description, &source, &userAgent, &timeout} {
 		input.Prompt = ""
 		input.SetVirtualCursor(false)
 	}
-	return profileCreateState{profileInputs: &profileInputs{name: name, description: description, source: source, userAgent: userAgent}}
+	return profileCreateState{profileInputs: &profileInputs{name: name, description: description, source: source, userAgent: userAgent, timeout: timeout}}
 }
 
 func (p *profileCreateState) remoteSource() bool {
@@ -74,7 +77,6 @@ func (m *Model) openProfileCreate() tea.Cmd {
 		return nil
 	}
 	m.openProfileFields("profile-create", profileCreateSource)
-	m.profileDialogs.fields.name.Placeholder = m.tr("profiles.create_name_placeholder")
 	return textinput.Blink
 }
 
@@ -82,11 +84,11 @@ func (m *Model) openProfileFields(form string, initialField int) {
 	m.form = form
 	m.failure = ""
 	m.profileDialogs.fields = newProfileCreateState()
-	m.profileDialogs.fields.source.Placeholder = m.tr("profiles.create_source_placeholder")
 	widget.StyleInput(&m.profileDialogs.fields.name, theme.InputBackground, false)
 	widget.StyleInput(&m.profileDialogs.fields.description, theme.InputBackground, false)
 	widget.StyleInput(&m.profileDialogs.fields.source, theme.InputBackground, false)
 	widget.StyleInput(&m.profileDialogs.fields.userAgent, theme.InputBackground, false)
+	widget.StyleInput(&m.profileDialogs.fields.timeout, theme.InputBackground, false)
 	m.profileCreateSetField(initialField)
 }
 
@@ -128,6 +130,8 @@ func (p *profileCreateState) input(field int) *textinput.Model {
 		return &p.source
 	case profileCreateUserAgent:
 		return &p.userAgent
+	case profileCreateTimeout:
+		return &p.timeout
 	case profileCreateName:
 		return &p.name
 	}
@@ -136,11 +140,8 @@ func (p *profileCreateState) input(field int) *textinput.Model {
 
 func (m *Model) profileFieldOrder() []int {
 	order := []int{profileCreateName, profileCreateDescription, profileCreateSource}
-	if m.profileDialogs.fields.remoteSource() || (m.form == "profile-create" && strings.TrimSpace(m.profileDialogs.fields.source.Value()) == "") {
-		order = append(order, profileCreateUserAgent)
-	}
-	if m.profileProxyUpdatesVisible() {
-		order = append(order, profileCreateProxyUpdates)
+	if m.profileDownloadFieldsVisible() {
+		order = append(order, profileCreateUserAgent, profileCreateTimeout, profileCreateProxyUpdates)
 	}
 	for _, action := range m.profileFormActions() {
 		order = append(order, action.field)
@@ -195,10 +196,6 @@ func (m *Model) moveProfileField(delta int) {
 	}
 	next := controls[widget.NextFocusIndex(i, len(controls), delta < 0)]
 	m.profileCreateSetField(next.field)
-	if next.field == profileCreateSource && m.privateProfileSource() {
-		// Keep the field selected, but only activate the editor on explicit intent.
-		m.profileDialogs.fields.source.Blur()
-	}
 	if next.id != m.focus {
 		m.notification.restoreFocus = m.focus
 		m.focus = next.id
@@ -214,6 +211,7 @@ func (m *Model) profileCreateSetField(field int) {
 	m.profileDialogs.fields.description.Blur()
 	m.profileDialogs.fields.source.Blur()
 	m.profileDialogs.fields.userAgent.Blur()
+	m.profileDialogs.fields.timeout.Blur()
 	m.profileDialogs.fields.field = field
 	if input := m.profileCreateActive(); input != nil {
 		input.Focus()
@@ -233,6 +231,8 @@ func profileCreateFieldID(field int) string {
 		return "profile-create.source"
 	case profileCreateUserAgent:
 		return "profile-create.user-agent"
+	case profileCreateTimeout:
+		return "profile-create.timeout"
 	case profileCreateProxyUpdates:
 		return profileProxyUpdatesID
 	case profileCreateSave:
@@ -265,9 +265,6 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		fields := &m.profileDialogs.fields
 		if fields.manualScroll && !m.targetVisible(m.focus) {
 			fields.manualScroll = false
-			if fields.field == profileCreateSource && m.privateProfileSource() {
-				fields.source.Blur()
-			}
 			return true, nil
 		}
 	}
@@ -290,18 +287,11 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			return true, nil
 		}
 	}
-	if m.profileDialogs.fields.field == profileCreateSource && !m.profileDialogs.fields.source.Focused() {
-		switch k.String() {
-		case "enter", "space", " ":
-			m.profileCreateSetField(profileCreateSource)
-			return true, textinput.Blink
-		}
-	}
 	switch k.String() {
 	case "pgup", "pgdown":
 		step := max(1, m.profileDialogs.fields.pageRows)
 		if k.String() == "pgup" {
-			step = -step
+			step = -max(1, m.profileDialogs.fields.rowsAbove)
 		}
 		m.profileDialogs.fields.scrollBy(step)
 		return true, nil
@@ -347,13 +337,7 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		case profileCreateDescription:
 			m.profileCreateSetField(profileCreateSave)
 			return true, nil
-		case profileCreateUserAgent:
-			if m.form == "profile-create" {
-				m.profileCreateSetField(profileCreateSave)
-				return true, nil
-			}
-			fallthrough
-		case profileCreateName:
+		case profileCreateName, profileCreateUserAgent, profileCreateTimeout:
 			m.moveProfileField(1)
 			return true, textinput.Blink
 		}
@@ -394,12 +378,7 @@ func (m *Model) profileFieldError(id string) bool {
 }
 
 func (m *Model) profileSourceError(message string) {
-	// Returning focus after Save must not reveal a hidden URL.
-	private := m.privateProfileSource() && !m.profileDialogs.fields.source.Focused()
 	m.profileCreateSetField(profileCreateSource)
-	if private {
-		m.profileDialogs.fields.source.Blur()
-	}
 	m.failure, m.profileDialogs.fields.invalid = message, profileCreateFieldID(profileCreateSource)
 }
 
@@ -424,11 +403,17 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 		m.profileSourceError(m.localizeError(err))
 		return nil
 	}
+	timeout, ok := m.profileDownloadTimeout()
+	if !ok {
+		return nil
+	}
 	draft := app.ProfileDraft{
-		Name:        strings.TrimSpace(m.profileDialogs.fields.name.Value()),
-		Description: strings.TrimSpace(m.profileDialogs.fields.description.Value()),
-		Address:     source,
-		UserAgent:   m.profileDialogs.fields.effectiveUserAgent(),
+		Name:           strings.TrimSpace(m.profileDialogs.fields.name.Value()),
+		Description:    strings.TrimSpace(m.profileDialogs.fields.description.Value()),
+		Address:        source,
+		UserAgent:      m.profileDialogs.fields.effectiveUserAgent(),
+		TimeoutSeconds: timeout,
+		ProxyUpdates:   m.profileDialogs.fields.effectiveProxyUpdates(),
 	}
 	m.failure = ""
 	m.profileDialogs.fields.submitting = true
@@ -455,6 +440,8 @@ func (m *Model) profileCreateMouse(id string) tea.Cmd {
 		m.profileCreateSetField(profileCreateSource)
 	case "profile-create.user-agent":
 		m.profileCreateSetField(profileCreateUserAgent)
+	case "profile-create.timeout":
+		m.profileCreateSetField(profileCreateTimeout)
 	case profileProxyUpdatesID:
 		if on, ok := m.profileProxyUpdateSwitch().Intent(); ok {
 			m.setProfileProxyUpdates(on)

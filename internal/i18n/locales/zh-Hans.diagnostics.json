@@ -114,7 +114,7 @@
   "diagnostic.source.httpsDowngrade": "订阅重定向会将 HTTPS 降级",
   "diagnostic.source.download": "订阅下载失败",
   "diagnostic.source.http": "订阅下载失败（HTTP %d）",
-  "diagnostic.source.webPage": "该链接返回的是网页",
+  "diagnostic.source.webPage": "链接返回了网页，请检查订阅地址",
   "diagnostic.source.emptyResponse": "订阅链接返回了空内容",
   "diagnostic.source.unrecognized": "返回的内容无法识别为订阅",
   "diagnostic.source.readResponse": "订阅下载失败，读取响应时出错",

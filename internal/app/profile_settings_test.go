@@ -57,6 +57,24 @@ func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) 
 	if got := load(); got.Address != edited.Address || got.Description != "" || requests.Load() != 4 {
 		t.Fatal("source, description or request count incorrect")
 	}
+	edited = load()
+	edited.Name = ""
+	testutil.NoError(t, a.SaveProfileSettings(t.Context(), edited))
+	requireProfileName(t, a, id, "Other provider", profile.NameProvider, "Other provider")
+	if requests.Load() != 4 {
+		t.Fatal("restoring the provider title should not cause another download")
+	}
+	response(namingResponse{title: "Renamed", body: valid})
+	testutil.NoError(t, a.Refresh(t.Context(), id))
+	requireProfileName(t, a, id, "Renamed", profile.NameProvider, "Renamed")
+	edited = load()
+	edited.Name, edited.Address = "Custom", server.URL+"/folder/feed.yaml?token=fixture"
+	response(namingResponse{body: valid})
+	testutil.NoError(t, a.SaveProfileSettings(t.Context(), edited))
+	edited = load()
+	edited.Name = ""
+	testutil.NoError(t, a.SaveProfileSettings(t.Context(), edited))
+	requireProfileName(t, a, id, "feed", profile.NameURL, "feed")
 }
 
 func TestProfileSettingsInvalidSourcePreservesAllFieldsAndAllowsRetry(t *testing.T) {
