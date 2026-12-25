@@ -349,6 +349,12 @@ func (m *Model) contextOverride(layer inputLayer) string {
 }
 
 func (m *Model) formHelp() string {
+	if m.form == geoForm {
+		if m.busy {
+			return "Esc " + m.tr(settings.GeoAction(m.geo.running, true))
+		}
+		return m.tr("geo.keys")
+	}
 	if m.form == "website-list" {
 		if m.overview.Dragging() || m.overview.WebsiteIndex(m.hover) >= 0 || m.hover == "" && m.overview.WebsiteIndex(m.focus) >= 0 {
 			return m.overviewFrame().WebsiteHelp()

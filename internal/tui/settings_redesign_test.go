@@ -224,7 +224,11 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			want := [][]string{
 				{"runtime-settings", "settings.allowLAN", settings.AllowLANToggleID, "settings.accessRules", "settings.proxyAuth", "settings.copyProxyAddress", "settings.externalControl", settings.ExternalControlToggleID},
 				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.dnsOverride", "settings.storeFakeIP"},
-				{"settings.logLevel", "settings.findProcessMode", "settings.etagSupport", "settings.geoAutoUpdate", "settings.geodataLoader", settings.GeoID},
+				{"settings.logLevel", "settings.findProcessMode", "settings.etagSupport", "settings.geoAutoUpdate", "settings.geodataLoader", settings.GeoManagerID},
+			}
+			// Narrow cards keep the manager and omit the duplicate shortcut.
+			if width >= 40 || language == i18n.Chinese && width >= 35 {
+				want[settings.Resources] = append(want[settings.Resources], settings.GeoID)
 			}
 			height := 0
 			for tab, id := range settingsTabs {

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -23,6 +24,11 @@ func (m *Model) manageGeo() tea.Cmd {
 	backend, locale, network := m.backend, m.locale, m.downloads.Saved
 	running := m.snapshot.Service.Active
 	label := locale.T(settings.GeoAction(running, false))
+	var report func(download.Progress)
+	if m.geo != nil {
+		m.geo.running, m.geo.result, m.geo.failed = running, "", false
+		report = m.geo.start()
+	}
 	return m.beginResult(label, func(ctx context.Context) (string, error) {
 		if running {
 			if err := backend.UpdateActiveGeo(ctx); err != nil {
@@ -34,7 +40,7 @@ func (m *Model) manageGeo() tea.Cmd {
 			}
 			return locale.T("geo.result.checked"), nil
 		}
-		result, err := backend.PrepareDefaultGeo(ctx, network, nil)
+		result, err := backend.PrepareDefaultGeo(ctx, network, report)
 		return result.Summary(locale), err
 	}, notificationOperation{Key: settings.GeoID, Context: label})
 }

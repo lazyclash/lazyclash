@@ -105,10 +105,17 @@ class OrbStackServiceDefaults:
         if present.returncode != 0:
             return
         content = run(["sudo", "-n", "cat", self.path]).stdout
+        # OrbStack's LXC generator adds these two lines in this order on
+        # systemd 254–255 (including Ubuntu 24.04). Match the whole file.
+        version = int(run(["systemctl", "--version"]).stdout.split()[1])
         expected = (b"[Service]\nProcSubset=all\nProtectProc=default\nProtectControlGroups=no\n"
-                    b"ProtectKernelTunables=no\nNoNewPrivileges=no\nLoadCredential=\n"
-                    b"ProtectHome=no\nProtectSystem=no\nPrivateDevices=no\nPrivateTmp=no\n"
-                    b"ProtectKernelLogs=no\nProtectKernelModules=no\nReadWritePaths=\nReadOnlyPaths=\n")
+                    b"ProtectKernelTunables=no\nNoNewPrivileges=no\nLoadCredential=\n")
+        if 254 <= version < 256:
+            expected += b"PrivateNetwork=no\n"
+        expected += (b"ProtectHome=no\nProtectSystem=no\nPrivateDevices=no\nPrivateTmp=no\n"
+                     b"ProtectKernelLogs=no\nProtectKernelModules=no\nReadWritePaths=\nReadOnlyPaths=\n")
+        if 254 <= version < 256:
+            expected += b"ImportCredential=\n"
         assert content == expected, "Unknown global service drop-in; test environment was not changed"
         self.digest = hashlib.sha256(content).hexdigest()
         generator = run(["sudo", "-n", "cat", self.generator]).stdout
@@ -398,11 +405,11 @@ def assert_worker_privileges(uid):
 
 @contextmanager
 def user_install(work):
-    """Exercise the shipped installer in the disposable user's real home."""
+    """Exercise the documented offline install in the disposable user's real home."""
     binary = Path.home() / ".local/bin/lazyclash"
     if binary.is_symlink() or binary.exists():
         raise RuntimeError("Use a disposable VM account without an existing user installation")
-    subprocess.run(["sh", work / "install.sh"], check=True, stdin=subprocess.DEVNULL)
+    subprocess.run(["install", "-Dm", "0755", "--", work / "lazyclash", binary], check=True)
     original = binary.lstat()
     try:
         assert original.st_uid == os.getuid()

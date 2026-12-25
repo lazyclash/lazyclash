@@ -101,6 +101,7 @@ type Model struct {
 	tunFocus         string
 	tunConfirm       tunConfirmation
 	settings         settings.Model
+	geo              *geoManager
 	numberSave       *pendingNumberSave
 	clientSetting    clientPreferenceDraft
 	clientUpdate     clientUpdateState

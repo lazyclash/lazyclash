@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
@@ -259,12 +260,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.WindowSizeMsg:
 		cmd = tea.Batch(cmd, m.resize(v))
+	case geoInventoryMsg:
+		if m.geo != v.owner {
+			return m, nil
+		}
+		m.geo.accept(v)
 	case resultMsg:
 		customDocumentSaved := m.form == "profile-document" && m.profileDialogs.customization.returnFromDoc && v.actionSucceeded && v.id == m.id
 		var done bool
 		cmd, done = m.acceptActionResult(v)
 		if done {
 			return m, cmd
+		}
+		if m.geo != nil && m.notification.operation.Key == settings.GeoID {
+			m.geo.result, m.geo.failed = m.message, m.failure != ""
+			if m.geo.failed {
+				m.geo.result = m.failure
+			}
+			cmd = tea.Batch(cmd, m.readGeoInventory())
 		}
 		if customDocumentSaved {
 			cmd = tea.Batch(cmd, m.refreshCustomizationDocument(v.err))

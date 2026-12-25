@@ -105,3 +105,113 @@ func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) 
 		}
 	}
 }
+
+func TestGeoManagerShowsSourcesAndRespectsServiceState(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		b := &fakeBackend{snapshot: settingsTestSnapshot()}
+		b.snapshot.Service.Active = running
+		if running {
+			b.snapshot.Service.State = "active"
+		}
+		b.geoInventory = func(ctx context.Context) ([]app.GeoFile, error) {
+			return []app.GeoFile{
+				{Filename: "geoip.metadb", DefaultSource: true, State: app.GeoMissing},
+				{Filename: "GeoSite.dat", Size: 4 << 20, State: app.GeoReady},
+				{Filename: "GeoIP.dat", DefaultSource: true, State: app.GeoInvalid},
+				{Filename: "ASN.mmdb", DefaultSource: true, State: app.GeoUntracked},
+			}, ctx.Err()
+		}
+		var ran bool
+		b.updateGeo = func(ctx context.Context) error {
+			if !running {
+				t.Fatal("asked a stopped service to update")
+			}
+			ran = true
+			return ctx.Err()
+		}
+		b.prepareGeo = func(ctx context.Context, cfg download.Config, p func(download.Progress)) (app.GeoPreparation, error) {
+			if running || p == nil {
+				t.Fatal("invalid prepare action")
+			}
+			ran = true
+			p(download.Progress{Detail: "geoip.metadb", Total: 4096, Downloaded: 1024, BytesPerSecond: 512})
+			return app.GeoPreparation{Prepared: []string{"geoip.metadb"}}, ctx.Err()
+		}
+		m := ready(b)
+		directionCleanup(t, &m)
+		m.width, m.height = 120, 32
+		m.page, m.settings.Tab = "settings", settings.Resources
+		focusControl(&m, settings.GeoManagerID)
+		m, read := clickTarget(t, m, settings.GeoManagerID)
+		if m.form != geoForm || m.targetVisible("geo.run") {
+			t.Fatal("inventory should open before preparing files")
+		}
+		m, _ = update(m, inlineOperationMsg(t, read))
+		for _, lang := range []string{i18n.English, i18n.Chinese} {
+			m.locale = i18n.New(lang)
+			for _, size := range [][2]int{{40, 16}, {52, 24}, {80, 24}, {120, 32}, {160, 45}} {
+				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				assertScreen(t, m, size[0], size[1])
+				plain := ansi.Strip(m.screen)
+				for _, want := range []string{m.tr("geo.title"), "GeoSite.dat", "geoip.metadb", "GeoIP.dat", "ASN.mmdb", m.tr("geo.source.default"), m.tr("geo.source.custom")} {
+					if !strings.Contains(plain, want) {
+						t.Fatalf("missing %q at %v: %s", want, size, plain)
+					}
+				}
+				if m.targetVisible("geo.method") == running || !m.targetVisible("geo.run") {
+					t.Fatalf("incorrect controls for active=%t at %v", running, size)
+				}
+			}
+		}
+		if !running {
+			m, _ = clickTarget(t, m, "geo.method")
+			if !m.downloads.Open {
+				t.Fatal("missing download editor")
+			}
+			m, _ = update(m, special(tea.KeyEsc))
+			if m.form != geoForm || m.downloads.Open {
+				t.Fatal("closing route editor discarded the manager")
+			}
+		}
+		m, run := clickTarget(t, m, "geo.run")
+		if !m.busy || m.targetVisible("geo.method") || m.targetVisible("geo.close") {
+			t.Fatal("incorrect controls during update")
+		}
+		result := inlineOperationMsg(t, run)
+		m.layout()
+		if !running && (!strings.Contains(ansi.Strip(m.screen), "25%") || !strings.Contains(ansi.Strip(m.screen), "512 B/s")) {
+			t.Fatalf("no transfer progress: %s", ansi.Strip(m.screen))
+		}
+		m, _ = update(m, result)
+		if !ran || m.busy || m.geo.readCancel == nil {
+			t.Fatal("inventory was not refreshed after action")
+		}
+		m, _ = update(m, special(tea.KeyEsc))
+		if m.form != "" || m.geo != nil || m.focus != settings.GeoManagerID {
+			t.Fatal("did not restore GEO manager focus")
+		}
+	}
+}
+
+func TestGeoManagerDiscardsLateReadsAndHiddenActions(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	directionCleanup(t, &m)
+	m.page, m.settings.Tab = "settings", settings.Resources
+	first := m.openGeoManager()
+	m.geoAction("geo.close")
+	second := m.openGeoManager()
+	m, _ = update(m, first())
+	if m.geo.readCancel == nil || m.geo.err != nil {
+		t.Fatal("stale read changed new dialog")
+	}
+	m, _ = update(m, second())
+	m, _ = update(m, tea.WindowSizeMsg{Width: 28, Height: 10})
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.busy || m.targetVisible("geo.run") {
+		t.Fatal("invisible button started a download")
+	}
+	m, _ = update(m, special(tea.KeyEsc))
+	if m.geo != nil {
+		t.Fatal("could not exit small dialog")
+	}
+}

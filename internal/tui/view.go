@@ -288,6 +288,8 @@ func (m *Model) renderOverlay(base string, o *dashboardOptions) {
 		}
 	case layerForm:
 		switch m.form {
+		case geoForm:
+			m.screen, m.targets = m.renderGeoManager(base)
 		case "website-list":
 			m.screen, m.targets = m.renderWebsiteList(base)
 			if m.menu.IsOpen() {

@@ -44,6 +44,8 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.openCoreNumber(id)
 	case settings.GeoID:
 		return true, m.manageGeo()
+	case settings.GeoManagerID:
+		return true, m.openGeoManager()
 	case "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "settings.logLevel",
 		"settings.findProcessMode", "settings.geodataLoader":
 		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsView().Select(id))

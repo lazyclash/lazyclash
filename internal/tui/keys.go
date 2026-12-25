@@ -346,6 +346,11 @@ func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 
 func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	switch m.form {
+	case geoForm:
+		if !k.IsRepeat || !shortcuts.Activate.Matches(k) {
+			return m.geoKey(k.String())
+		}
+		return nil
 	case clientUpdateForm:
 		if k.IsRepeat && shortcuts.Activate.Matches(k) {
 			return nil

@@ -184,6 +184,8 @@ func (m *Model) settingsContextHelp() string {
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	}
 	switch m.focus {
+	case settings.GeoManagerID:
+		label = "geo.title"
 	case settings.GeoID:
 		label = settings.GeoAction(m.snapshot.Service.Active, false)
 	case "settings.copyProxyAddress":

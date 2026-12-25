@@ -239,6 +239,8 @@ func (m *Model) formWheel(wheel tea.MouseWheelMsg) tea.Cmd {
 
 func (m *Model) formClick(id string) tea.Cmd {
 	switch m.form {
+	case geoForm:
+		return m.geoAction(id)
 	case "runtime-config":
 		return m.runtimeConfigClick(id)
 	case "website-list":
