@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -136,5 +137,55 @@ func TestValidationCancelStaysNextToTextWithoutFocus(t *testing.T) {
 				t.Fatalf("focus moved cancel: %+v -> %+v", hit, again)
 			}
 		}
+	}
+}
+
+func TestUnknownLengthGeoDownloadPreservesRoute(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		locale := i18n.New(lang)
+		model := New(locale)
+		v := View{Model: &model, Locale: locale, Ready: true}
+		id := CancelValidationPrefix + "0"
+		label := locale.T("profiles.validation_download", "GeoSite.dat")
+		route := locale.T("geo.source.default") + " · " + locale.T("wizard.method.accelerated")
+		w := max(ansi.StringWidth(label), ansi.StringWidth(route))
+		area := layout.Region{X: 3, Y: 2, W: w, H: 3}
+		t.Run(lang, func(t *testing.T) {
+			var old layout.Region
+			for _, sample := range []bool{false, true} {
+				for _, idle := range []time.Duration{0, 11 * time.Second} {
+					for _, focus := range []string{"", id} {
+						v.Focus = focus
+						p := download.Progress{Detail: "GeoSite.dat", Method: "accelerated", Sample: sample}
+						if sample {
+							p.Downloaded = 7 << 20
+							p.BytesPerSecond = 2 << 20
+						}
+						check := Validation{Active: true, Background: true, Download: p, Idle: idle}
+						lines, hit := v.profileCardDetails(app.ProfileInfo{}, area, "", false, 0, check)
+						text := ansi.Strip(strings.Join(lines[:], "\n"))
+						if !strings.Contains(text, route) || !strings.Contains(text, label) {
+							t.Fatalf("width=%d: missing source or filename in %q", w, text)
+						}
+						for _, line := range lines {
+							if ansi.StringWidth(line) > w {
+								t.Fatalf("overflow at width %d: %q", w, text)
+							}
+						}
+						if hit.ID != id || hit.Y < area.Y || hit.Y >= area.Y+area.H || hit.X < area.X || hit.X+hit.W > area.X+w {
+							t.Fatalf("target: %+v", hit)
+						}
+						if old.ID != "" && old != hit {
+							t.Fatalf("target moved: %+v -> %+v", old, hit)
+						}
+						old = hit
+						face := ansi.Strip(ansi.Cut(lines[hit.Y-area.Y], hit.X-area.X, hit.X-area.X+hit.W))
+						if !strings.Contains(face, locale.T("profiles.create_cancel")) || (focus == id) != strings.Contains(face, "›") {
+							t.Fatalf("misaligned Cancel: %q", face)
+						}
+					}
+				}
+			}
+		})
 	}
 }

@@ -434,6 +434,11 @@ func (m View) validationDownload(validation Validation, surface string, width, p
 	case p.Total <= 0:
 		if labelWidth <= progressWidth {
 			row = 0
+		} else if routeWidth > progressWidth {
+			// Keep the file and route intact. Reserve Cancel's column
+			// before the first transfer sample arrives.
+			row, statsWidth = 2, progressWidth
+			details[2] = layout.Pad("", statsWidth)
 		}
 	case labelWidth+routeWidth+2 <= width:
 		details[0] = layout.Pair(details[0], details[1], width)
