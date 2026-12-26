@@ -44,10 +44,7 @@ fi
 test "$(type -aP lazyclash | sort -u | wc -l)" -eq 1
 echo "$(cat "$assets/lazyclash_linux_$arch.sha256")  $image" | sha256sum -c -
 test "$(lazyclash --version)" = "$tag"
-lazyclash upgrade --check | tee "$work/update.json"
-jq -e --arg tag "$tag" --arg channel "$channel" '
-  .source == $channel and .status == "current" and .canInstall == false and
-  .installedVersion == $tag and .latestVersion == $tag' "$work/update.json"
+bash scripts/check-channel-update.sh "$tag" "$channel"
 PYTHONPATH=scripts python3 - <<'PY'
 from pty_driver import Terminal
 

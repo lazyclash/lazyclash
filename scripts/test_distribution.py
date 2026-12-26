@@ -310,3 +310,29 @@ end
             self.assertEqual(result.returncode == 0, success, (scenario, result.stderr))
             events = [line for line in result.stdout.splitlines() if line.startswith(("publish ", "wait "))]
             self.assertEqual(events, expected, scenario)
+
+    @unittest.skipUnless(shutil.which("jq"), "requires jq")
+    def test_channel_update_retries_only_rate_limits(self):
+        script = project / "scripts/check-channel-update.sh"
+        harness = """
+        sleep() { echo "wait $1"; }
+        lazyclash() { test "$*" = "upgrade --check" && read -r response && echo "$response"; }
+        source "$1" v0.3.0 homebrew
+        """
+        base = dict(source="homebrew", installedVersion="v0.3.0", canInstall=False)
+        limited = dict(base, status="rate-limited")
+        current = dict(base, status="current", latestVersion="v0.3.0")
+        for responses, success, waits in (
+            ([current], True, []),
+            ([limited, limited, current], True, [60, 120]),
+            ([limited] * 4, False, [60, 120, 240]),
+            ([dict(base, status="unavailable")], False, []),
+            ([dict(limited, source="npm")], False, []),
+            ([dict(current, latestVersion="v0.2.0")], False, []),
+        ):
+            result = subprocess.run(["bash", "-c", harness, "test", script], cwd=self.base,
+                                    input="".join(json.dumps(r) + "\n" for r in responses),
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, success, (responses, result.stderr))
+            events = [line for line in result.stdout.splitlines() if line.startswith("wait ")]
+            self.assertEqual(events, [f"wait {delay}" for delay in waits], responses)
