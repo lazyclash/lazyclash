@@ -27,6 +27,7 @@ type manifest struct {
 	PausedController   *savedController       `json:"paused_controller,omitempty"` // Settings to restore when the network listeners are enabled again.
 	Secret             string                 `json:"secret"`
 	Port               int                    `json:"mixed_port"`
+	PausedPorts        PausedProxyPorts       `json:"paused_proxy_ports,omitzero"`
 	Applied            string                 `json:"applied"`
 	Mode               string                 `json:"mode"`
 	SecretRevision     string                 `json:"secret_revision,omitempty"`

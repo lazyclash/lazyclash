@@ -165,6 +165,7 @@
   "diagnostic.settings.serviceChanging": "service is changing state; wait and review the port settings again",
   "diagnostic.settings.portInUse": "local %s port %s is unavailable (address already in use)",
   "diagnostic.settings.portUnavailable": "local %s port %s is unavailable; no other service was stopped",
+  "diagnostic.settings.noFreePort": "No available proxy port found. Try again or enter a port manually.",
   "diagnostic.settings.coreUnconfirmed": "Mihomo did not confirm setting %s",
   "diagnostic.settings.listenerUnconfirmed": "Mihomo did not confirm listener setting %s",
   "diagnostic.settings.listenerSocketMissing": "the managed Mihomo process does not own the expected %s listener at %s",

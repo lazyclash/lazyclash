@@ -120,7 +120,7 @@ func (a *App) checkRuntimeSettings(ctx context.Context, m manifest, deployed dep
 		proposed.BindAddress = ""
 	}
 	proposed.ProxyUserCount = len(m.proxyUsers)
-	proposed.preserveHiddenPorts(m.Listeners)
+	proposed.preserveHiddenPorts(current)
 	bin, _, _ := a.paths()
 	status, err := a.verifiedStatus(ctx)
 	if err != nil {

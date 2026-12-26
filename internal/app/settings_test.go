@@ -472,7 +472,7 @@ func TestDisablingProxyPortRequiresExplicitZeroFromRunningCore(t *testing.T) {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Request: r}, nil
 			})}
 			next := manifestSettings(before)
-			next.MixedPort = 0
+			next.SetProxyPort(ProxyMixed, uint16(before.Port), false)
 			plan, err := a.PrepareRuntimeSettingsEdit(t.Context(), manifestSettings(before), next)
 			testutil.NoError(t, err)
 			result, err := a.ApplyRuntimeSettings(t.Context(), plan)
@@ -488,13 +488,13 @@ func TestDisablingProxyPortRequiresExplicitZeroFromRunningCore(t *testing.T) {
 				t.Fatalf("apply: %v, load: %v, active: %v", err, loadErr, svc.active)
 			}
 			if !tc.applied {
-				if current != old || after.Port != before.Port || !strings.Contains(err.Error(), "did not confirm mixed-port = 0") {
+				if current != old || after.Port != before.Port || after.PausedPorts != before.PausedPorts || !strings.Contains(err.Error(), "did not confirm mixed-port = 0") {
 					t.Fatal("expected rollback for unconfirmed core response", err)
 				}
 				return
 			}
 			var cfg map[string]any
-			if current == old || after.Port != 0 || yaml.Unmarshal(read(t, filepath.Join(a.Home, "installation", current, "config.yaml")), &cfg) != nil || cfg["mixed-port"] != 0 {
+			if current == old || after.Port != 0 || int(after.PausedPorts.Mixed) != before.Port || yaml.Unmarshal(read(t, filepath.Join(a.Home, "installation", current, "config.yaml")), &cfg) != nil || cfg["mixed-port"] != 0 {
 				t.Fatal("new effective configuration did not explicitly disable the mixed listener")
 			}
 		})
@@ -550,7 +550,7 @@ func TestSettingsKeepHiddenPortsOutOfChangesAndPreserveTheirValues(t *testing.T)
 		t.Run(tc.platform, func(t *testing.T) {
 			installed := mihomo.ListenerOptions{CoreOS: tc.platform, RedirPort: 8210, TProxyPort: 8211}
 			draft := RuntimeSettings{ListenerOptions: mihomo.ListenerOptions{CoreOS: "linux", HTTPPort: 80}}
-			draft.preserveHiddenPorts(installed)
+			draft.preserveHiddenPorts(RuntimeSettings{ListenerOptions: installed})
 			if draft.CoreOS != tc.platform || draft.RedirPort != tc.wantRedir || draft.TProxyPort != tc.wantTProxy {
 				t.Fatalf("draft changed hidden ports: %+v", draft.ListenerOptions)
 			}

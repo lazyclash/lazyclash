@@ -165,6 +165,7 @@
   "diagnostic.settings.serviceChanging": "服务正在切换状态；请等待后重新审阅端口设置",
   "diagnostic.settings.portInUse": "本地 %s 监听地址 %s 已被占用",
   "diagnostic.settings.portUnavailable": "本地 %s 端口 %s 不可用；未停止其他服务",
+  "diagnostic.settings.noFreePort": "未找到可用的代理端口，请重试或手动填写。",
   "diagnostic.settings.coreUnconfirmed": "Mihomo 未确认设置 %s",
   "diagnostic.settings.listenerUnconfirmed": "Mihomo 未确认监听设置 %s",
   "diagnostic.settings.listenerSocketMissing": "受管 Mihomo 进程尚未在预期的 %s 地址 %s 监听",

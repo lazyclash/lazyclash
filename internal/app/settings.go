@@ -12,14 +12,15 @@ import (
 type RuntimeSettings struct {
 	mihomo.ListenerOptions
 	mihomo.AccessRules
-	installationID        string // Bind explicit credential copies to the saved installation.
-	secretRevision        string // Detect concurrent rotations without exposing credentials.
-	ControllerHost        string `json:"controller_host,omitempty"` // Empty selects 127.0.0.1.
-	ExternalControlPaused bool   `json:"external_control_paused,omitempty"`
-	NewSecret             string `json:"-"` // Write-only. Empty preserves the existing credential.
-	MixedPort             int    `json:"mixed_port"`
-	ControllerPort        int    `json:"controller_port"`
-	ProxyUserCount        int    `json:"proxy_user_count,omitempty"`
+	installationID        string           // Bind explicit credential copies to the saved installation.
+	secretRevision        string           // Detect concurrent rotations without exposing credentials.
+	ControllerHost        string           `json:"controller_host,omitempty"` // Empty selects 127.0.0.1.
+	ExternalControlPaused bool             `json:"external_control_paused,omitempty"`
+	NewSecret             string           `json:"-"` // Write-only. Empty preserves the existing credential.
+	MixedPort             int              `json:"mixed_port"`
+	PausedPorts           PausedProxyPorts `json:"paused_proxy_ports,omitzero"`
+	ControllerPort        int              `json:"controller_port"`
+	ProxyUserCount        int              `json:"proxy_user_count,omitempty"`
 }
 
 type savedController struct {
@@ -40,6 +41,7 @@ func (s RuntimeSettings) ListenerEndpoints() []mihomo.ListenerEndpoint {
 }
 
 func (s RuntimeSettings) activeListeners() RuntimeSettings {
+	s.PausedPorts = PausedProxyPorts{}
 	if s.ExternalControlPaused {
 		s.ExternalControlPaused = false
 		s.ControllerHost, s.ControllerPort = "", 0
@@ -85,7 +87,7 @@ func manifestSettings(m manifest) RuntimeSettings {
 		installationID: m.ID, secretRevision: m.SecretRevision,
 		ListenerOptions: m.Listeners, AccessRules: m.accessRules,
 		ControllerHost: host, ControllerPort: controllerPort, ExternalControlPaused: m.PausedController != nil,
-		MixedPort: m.Port, ProxyUserCount: len(m.proxyUsers),
+		MixedPort: m.Port, PausedPorts: m.PausedPorts, ProxyUserCount: len(m.proxyUsers),
 	}
 }
 
@@ -115,15 +117,15 @@ func (s RuntimeSettings) HTTPControllerAddress() string {
 	return net.JoinHostPort(host, strconv.Itoa(s.ControllerPort))
 }
 
-// Only the reviewed plan retains a write-only replacement. Ordinary formatting
-// of the public plan and its JSON representation cannot reveal it.
-func (s *RuntimeSettings) preserveHiddenPorts(installed mihomo.ListenerOptions) {
+func (s *RuntimeSettings) preserveHiddenPorts(installed RuntimeSettings) {
 	s.CoreOS = installed.CoreOS
 	if !installed.SupportsRedirect() {
 		s.RedirPort = installed.RedirPort
+		s.PausedPorts.Redir = installed.PausedPorts.Redir
 	}
 	if !installed.SupportsTProxy() {
 		s.TProxyPort = installed.TProxyPort
+		s.PausedPorts.TProxy = installed.PausedPorts.TProxy
 	}
 }
 

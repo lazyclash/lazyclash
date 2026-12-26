@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -56,7 +55,6 @@ func nextMixedPort(ctx context.Context, m manifest, current int) (int, error) {
 	const minPort, maxPort = 1024, 65535
 	reserved := m.Listeners.Endpoints(m.Controller, 0)
 	port := max(current, minPort-1)
-next:
 	for range maxPort - minPort + 1 {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -68,21 +66,13 @@ next:
 		if port == current {
 			break
 		}
-		address := m.Listeners.ProxyListenAddress(port)
-		for _, network := range []string{"tcp", "udp"} {
-			endpoint := mihomo.ListenerEndpoint{Network: network, Address: address}
-			if slices.ContainsFunc(reserved, endpoint.Conflicts) {
-				continue next
-			}
-			if err := probeListener(endpoint); err != nil {
-				var busy *occupiedListener
-				if errors.As(err, &busy) {
-					continue next
-				}
-				return 0, err
-			}
+		ok, err := proxyPortAvailable(m.Listeners, ProxyMixed, port, reserved)
+		if err != nil {
+			return 0, err
 		}
-		return port, nil
+		if ok {
+			return port, nil
+		}
 	}
 	return 0, nil
 }

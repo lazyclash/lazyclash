@@ -77,6 +77,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	m := checked.before
 	m.accessRules, m.proxyUsers = fresh.Proposed.AccessRules, checked.users
 	m.Controller, m.Port, m.Listeners = controllerAddress, active.MixedPort, active.ListenerOptions
+	m.PausedPorts = fresh.Proposed.PausedPorts
 	m.PausedController = nil
 	if fresh.Proposed.ExternalControlPaused {
 		m.PausedController = &savedController{Address: fresh.Proposed.HTTPControllerAddress(), ControllerOptions: fresh.Proposed.ControllerOptions}
