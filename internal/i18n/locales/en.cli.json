@@ -94,7 +94,8 @@
   "cli.shell.status": "Shell: %s\nInstalled: %t\nLoaded: %t\nHook acknowledged: %t\nProxy state: %s\nPending activation: %t",
   "cli.shell.uninstallPending": "Uninstall pending. After this command returns, the shell restores its original environment; owned integration references are then removed.",
   "cli.shell.activationNotice": "Run the following command in this terminal to enable the proxy.\n\n%s",
-  "cli.shell.pasteNotice": "Paste and press Enter to enable the proxy.\n\n%s",
+  "cli.shell.subshell": "Type exit to return to your original shell with its proxy settings unchanged.",
+  "cli.shell.subshellFailed": "Could not open a new shell. Returning to the original session.",
   "cli.command.core.start.short": "Start Mihomo",
   "cli.command.core.stop.short": "Stop Mihomo",
   "cli.command.core.restart.short": "Restart Mihomo",
@@ -137,6 +138,7 @@
   "cli.terminal.syncing": "Proxy settings will sync at the next prompt.",
   "cli.terminal.settings": "Open Settings → Proxy Settings → Terminal Proxy for details.",
   "cli.terminal.manual": "Run lazyclash on in interactive Bash, Zsh or Fish, or see Settings → Proxy Settings → Terminal Proxy for manual setup.",
+  "cli.terminal.temporary": "Run lazyclash, turn on Terminal Proxy and choose Enable now to open Bash with the proxy enabled.",
   "cli.terminal.update": "Choose Update integration in Settings → Proxy Settings → Terminal Proxy, then reopen your terminal.",
   "cli.terminal.setup": "Run lazyclash on to set up shell integration and enable the proxy.",
   "cli.terminal.stopped": "Run lazyclash on to start Mihomo and apply the proxy, or lazyclash off to disable it in this terminal."

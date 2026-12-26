@@ -37,7 +37,7 @@ func (o State) TerminalIssue() TerminalIssue {
 		if s.TerminalBypassesAll() {
 			return TerminalIssue{"terminal.allBypassed", "terminal.allBypassed", "bypass.all"}
 		}
-	case s.Service.Active && s.ServiceError == "" && (!o.HasAutomaticTerminal() && s.TerminalPort <= 0 ||
+	case s.Service.Active && s.ServiceError == "" && (!o.HasAutomaticTerminal() && s.TerminalListenerIssue() != 0 ||
 		(t.State == "off" || t.State == "uninstalled" || t.State == "incomplete") && s.TerminalPortIssue != 0):
 		return o.portIssue()
 	}

@@ -41,18 +41,7 @@ func NetworkCard(o Options, width int) Card {
 		}
 		if toggleID != "" {
 			control.Toggle.Disabled = control.Toggle.Disabled || !enabled
-			note, noteColor := "", ""
-			showNote := control.Toggle.Pending || control.Waiting || control.Color == theme.Warning || control.Color == theme.Error
-			switch detail.Kind {
-			case "terminal":
-				issue := network.TerminalIssue()
-				showNote = showNote || issue.Reason != "" && issue.Reason != "network.manualConfig.noPort"
-			case "tun":
-				showNote = showNote || network.TUNRoutingUnknown()
-			}
-			if control.Message != "" && showNote {
-				note, noteColor = control.Label(), control.Color
-			}
+			note, noteColor := control.Summary()
 			rows = append(rows, settingsRow{
 				label: label, middle: note, middleColor: noteColor, control: settingsSwitch, switchValue: control.Toggle, rightAlign: true,
 				configAction: detail.ID,

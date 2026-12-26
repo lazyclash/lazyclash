@@ -130,6 +130,11 @@ func (o State) terminal() (on bool, action string) {
 		return on, ""
 	}
 	switch t.State {
+	case "unsupported":
+		if !s.TerminalCanOpenBash() {
+			return false, ""
+		}
+		on = false
 	case "off", "disabling":
 		on = false
 	case "on", "enabling":

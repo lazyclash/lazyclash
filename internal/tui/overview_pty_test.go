@@ -39,7 +39,11 @@ func TestOverviewPTYFixture(t *testing.T) {
 		websites = prefs.WebsiteList{Home: b.websiteHome, SettingsDir: b.websiteHome}
 	}
 	language := ptyLanguage("OVERVIEW")
-	testutil.NoError(t, Run(context.Background(), b, websites, language))
+	result, err := RunWithResult(context.Background(), b, websites, language)
+	testutil.NoError(t, err)
+	if scenario == "temporary-bash" && result != (ExitResult{TemporaryBash: true}) {
+		t.Fatalf("unexpected terminal handoff: %+v", result)
+	}
 	writePTYReport(t, report, map[string]int64{
 		"service_changes": b.controls.Load(), "modes": b.modes.Load(), "reapplications": b.reapplications.Load(),
 		"selections": b.selections.Load(), "runtime_queries": b.runtimeQueries.Load(),
@@ -126,6 +130,9 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	case "activation-command":
 		s.TerminalProxy = shellproxy.Status{Shell: "bash", State: "pending", Pending: true, Desired: true,
 			ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
+	case "temporary-bash":
+		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash", CanStartBash: true}
+		s.TerminalPort = s.MixedPort
 	case "manual-dash", "manual-nu":
 		s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: scenario[len("manual-"):]}
 		s.TerminalPort = s.MixedPort
@@ -315,7 +322,10 @@ func (b *overviewPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error)
 	if b.scenario == "terminal-start" && b.recovered.Load() {
 		s.Desired.Running = true
 		s.TerminalPort = s.MixedPort
-		s.TerminalProxy = shellproxy.Status{State: "pending", Shell: "bash", Pending: true, Desired: true, ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
+		s.TerminalProxy = shellproxy.Status{State: "pending", Shell: "bash", Pending: true, Desired: true, Revision: 1, ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
+		if b.terminalChanges.Load() > 1 {
+			s.TerminalProxy = shellproxy.Status{State: "off", Installed: true, Shell: "bash"}
+		}
 	}
 	if b.recovered.Load() {
 		s.Service, s.RunningVersion = recoveredCore(), s.Version

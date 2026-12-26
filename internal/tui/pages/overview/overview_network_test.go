@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
@@ -168,8 +169,51 @@ func TestOverviewNetworkShortTerminalLabels(t *testing.T) {
 			card := overviewNetworkCard(o, 36)
 			row := ansi.Strip(card.Lines[3])
 			status := o.Locale.T("dashboard.network." + tc.key)
-			if (tc.waiting && !strings.Contains(row, status)) || (!tc.waiting && strings.Contains(row, status)) || strings.Contains(row, "◌") || !strings.Contains(row, o.Locale.T("terminal.title")) || len(card.Lines) != 9 {
-				t.Fatalf("%s/%s: status text remained in the compact row: %q", lang, tc.state, row)
+			if !strings.Contains(row, status) || strings.Contains(row, "◌") != tc.waiting || !strings.Contains(row, o.Locale.T("dashboard.network.terminalShort")) || len(card.Lines) != 9 {
+				t.Fatalf("%s/%s: expected %q in the compact row: %q", lang, tc.state, status, row)
+			}
+		}
+	}
+}
+
+func TestNetworkStatusAndHelpUseTheSameColumnsWithEitherIconSet(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		o := View{Locale: i18n.New(language), Snapshot: hostTUNSnapshot(), Tooltips: true}
+		s := &o.Snapshot
+		s.Service = service.Status{Active: true, State: "active"}
+		s.TerminalProxy.State, s.TerminalPort = "unsupported", 17891
+		s.TUNActual = new(false)
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
+			o.Icons = icons
+			for _, width := range []int{16, 29, 36, 66, 100} {
+				for _, temporary := range []bool{false, true} {
+					s.TerminalProxy.CanStartBash = temporary
+					key := "dashboard.network.manual"
+					if temporary {
+						key = "dashboard.network.temporary"
+					}
+					c := overviewNetworkCard(o, width)
+					text := ansi.Strip(strings.Join(c.Lines, "\n"))
+					assertCanvas(t, text, width, len(c.Lines))
+					assertRegions(t, c.Targets, width, len(c.Lines))
+					gear := findTarget(t, c.Targets, "network.terminalDetails")
+					state := findTarget(t, c.Targets, layout.TooltipPrefix+gear.ID)
+					if state.Tooltip.MessageKey != key+"Help" || !gear.Tooltip.OnFocus || gear.Tooltip.MessageKey != state.Tooltip.MessageKey ||
+						hasAction(overviewFocusRegions(nil, c.Targets), state.ID) || hasAction(c.Targets, "terminal.toggle") != temporary {
+						t.Fatalf("wrong help or action for %s at %d: %+v", key, width, c.Targets)
+					}
+					if got := ansi.Cut(ansi.Strip(c.Lines[state.Y]), state.X, state.X+state.W); got != o.Locale.T(key) {
+						t.Fatalf("tooltip covers %q, want %q:\n%s", got, o.Locale.T(key), text)
+					}
+					if width >= 36 {
+						for i, k := range []string{key, "dashboard.status.unavailable", "dashboard.network.off"} {
+							line := ansi.Strip(c.Lines[gear.Y+2*i])
+							if labelColumn(t, line, o.Locale.T(k)) != state.X {
+								t.Fatalf("misaligned status at width %d:\n%s", width, text)
+							}
+						}
+					}
+				}
 			}
 		}
 	}
@@ -186,8 +230,8 @@ func TestNetworkWritesShowTransitionStatusInBasicMode(t *testing.T) {
 		idle := overviewNetworkCard(o, 80)
 		for _, id := range []string{"terminal.toggle", "system.toggle", "tun.toggle"} {
 			line := ansi.Strip(idle.Lines[findTarget(t, idle.Targets, id).Y])
-			if strings.Contains(line, o.Locale.T("dashboard.network.off")) || strings.Contains(line, o.Locale.T("dashboard.network.on")) {
-				t.Fatalf("idle basic row exposed settled status %q", line)
+			if strings.Count(line, o.Locale.T("dashboard.network.off")) != 1 || strings.Contains(line, o.Locale.T("dashboard.network.on")) {
+				t.Fatalf("wrong idle status %q", line)
 			}
 		}
 		for _, width := range []int{36, 46, 66} {
@@ -207,11 +251,10 @@ func TestNetworkWritesShowTransitionStatusInBasicMode(t *testing.T) {
 				}
 				for _, y := range []int{3, 5, 7} {
 					line := ansi.Strip(card.Lines[y])
-					if strings.Contains(line, o.Locale.T("dashboard.network.off")) {
-						t.Fatalf("%s/%d: %s exposed settled status: %q", language, width, tc.op, line)
-					}
-					if y == 3+2*rowIndex && !strings.Contains(line, o.Locale.T("dashboard.network.updating")) {
-						t.Fatalf("%s/%d: %s omitted its transition status: %q", language, width, tc.op, line)
+					writing := y == 3+2*rowIndex
+					if strings.Contains(line, o.Locale.T("dashboard.network.off")) == writing ||
+						strings.Contains(line, "◌ "+o.Locale.T("dashboard.network.updating")) != writing {
+						t.Fatalf("%s/%d: %s wrong row status: %q", language, width, tc.op, line)
 					}
 				}
 			}
@@ -281,8 +324,9 @@ func TestNarrowNetworkCardKeepsTUNSummaryReadable(t *testing.T) {
 			// The 40-column PTY gives this card 36 cells, shared with the terminal proxy.
 			card := overviewNetworkCard(o, 36)
 			shown := ansi.Strip(strings.Join(card.Lines, "\n"))
-			if !strings.Contains(shown, o.Locale.T("dashboard.network.tun")) || strings.Contains(shown, state.label) {
-				t.Fatalf("TUN status text remained on a narrow %s terminal:\n%s", tc.lang, shown)
+			y := findAuxiliaryLine(card.Lines, o.Locale.T("dashboard.network.tun"))
+			if y < 0 || !strings.Contains(ansi.Strip(card.Lines[y]), state.label) {
+				t.Fatalf("missing TUN status %q on a narrow %s terminal:\n%s", state.label, tc.lang, shown)
 			}
 		}
 	}
@@ -298,7 +342,7 @@ func TestNetworkStoppedKeepsSeparateObservationsAndNoFalseSwitches(t *testing.T)
 		tr := o.Locale.T
 		c := overviewNetworkCard(o, 70)
 		text := ansi.Strip(strings.Join(c.Lines, "\n"))
-		if strings.Count(text, tr("runtime.status.stopped")) != 1 || strings.Contains(text, tr("dashboard.network.off")) || strings.Contains(text, tr("tun.onNextStart")) || !hasAction(c.Targets, "terminal.toggle") || hasAction(c.Targets, "system.toggle") || !hasAction(c.Targets, "tun.toggle") {
+		if strings.Count(text, tr("runtime.status.stopped")) != 1 || strings.Count(text, tr("dashboard.network.off")) != 2 || !strings.Contains(text, tr("tun.onNextStart")) || !hasAction(c.Targets, "terminal.toggle") || hasAction(c.Targets, "system.toggle") || !hasAction(c.Targets, "tun.toggle") {
 			t.Fatalf("stopped core lost independent settings:\n%s", text)
 		}
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "on", CanDisable: true}
@@ -376,11 +420,11 @@ func TestNetworkTerminalShowsExitTimingUntilShellAcknowledges(t *testing.T) {
 				t.Errorf("wrong control for %s: %s", tc.state, card.Lines[hit.Y])
 			}
 			switching := tc.state == "enabling" || tc.state == "syncing" || tc.state == "disabling"
-			if want, ok := sw.Intent(); !ok || want == tc.desired || switching != strings.Contains(line, o.Locale.T(tc.label)) {
+			if want, ok := sw.Intent(); !ok || want == tc.desired || !strings.Contains(line, o.Locale.T(tc.label)) {
 				t.Errorf("%s: incorrect switch row %q for saved choice %t", tc.state, line, tc.desired)
 			}
-			if strings.Contains(line, "◌ ") {
-				t.Errorf("%s: transient marker leaked into the row %q", tc.state, line)
+			if strings.Contains(line, "◌ ") != switching {
+				t.Errorf("%s: wrong transition marker in %q", tc.state, line)
 			}
 		}
 	}

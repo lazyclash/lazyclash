@@ -169,6 +169,14 @@ func TestTerminalProxyStatusNextSteps(t *testing.T) {
 			}
 		}
 		check("unsupported", l.T("cli.terminal.manual"))
+		s.TerminalProxy.CanStartBash = true
+		check("unsupported", l.T("dashboard.network.temporary"), l.T("cli.terminal.temporary"))
+		s.TerminalPortIssue = app.TerminalProbeFailed
+		check("unsupported", l.T("network.manualConfig.probeFailed"))
+		if status, hint := terminalStatus(l, s); strings.Contains(status, l.T("dashboard.network.temporary")) || hint == l.T("cli.terminal.temporary") {
+			t.Fatalf("offered a new session after probe failed: %q %q", status, hint)
+		}
+		s.TerminalProxy.CanStartBash, s.TerminalPortIssue = false, 0
 		check("outdated", l.T("cli.terminal.update"))
 		s.TerminalProxy.Pending = true
 		check("pending", s.TerminalProxy.ActivationCommand)

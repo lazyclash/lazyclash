@@ -65,16 +65,19 @@ func identity(pid int) (Identity, error) {
 		}
 		return result, fmt.Errorf("%w: %s", errUnsupportedShell, shell)
 	}
+	return shellIdentity(pid, shell, proc)
+}
+
+func shellIdentity(pid int, shell string, proc process.Stat) (Identity, error) {
 	boot, err := process.BootID()
 	if err != nil {
-		return result, err
+		return Identity{}, err
 	}
 	namespace, err := process.NamespaceID(pid, process.PIDNamespace)
 	if err != nil {
-		return result, err
+		return Identity{}, err
 	}
-	result = Identity{UID: os.Getuid(), PID: pid, Start: strconv.FormatUint(proc.StartTicks, 10), BootID: boot, TTY: uint64(proc.TTY), Shell: shell, PIDNamespace: namespace}
-	return result, nil
+	return Identity{UID: os.Getuid(), PID: pid, Start: strconv.FormatUint(proc.StartTicks, 10), BootID: boot, TTY: uint64(proc.TTY), Shell: shell, PIDNamespace: namespace}, nil
 }
 
 func interactiveInvocation(shell string, args []string) bool {
@@ -139,43 +142,66 @@ func interactiveInvocation(shell string, args []string) bool {
 }
 
 func callerIdentity() (Identity, error) {
-	pid, tty := goRunShell()
+	pid, tty, _ := launcherShell()
 	if pid == 0 {
 		return identity(os.Getppid())
 	}
 	owner, err := identity(pid)
 	if err == nil && owner.TTY != tty {
-		return Identity{}, fmt.Errorf("go run and its shell have different controlling terminals")
+		return Identity{}, fmt.Errorf("launcher and its shell have different controlling terminals")
 	}
 	return owner, err
 }
 
-// Only skip the immediate Go launcher. Never walk past sudo, scripts or
-// other wrappers, or reinterpret a PID supplied to attachIdentity.
-func goRunShell() (int, uint64) {
+// Only skip one recognized development launcher. Never walk past sudo,
+// scripts or other wrappers, or reinterpret a PID supplied to attachIdentity.
+// Go's build is temporary. The project's make run target uses bin/lazyclash.
+func launcherShell() (shellPID int, tty uint64, temporary bool) {
 	pid := os.Getppid()
 	base := "/proc/" + strconv.Itoa(pid)
 	exe, err := os.Readlink(base + "/exe")
-	if err != nil || filepath.Base(exe) != "go" {
-		return 0, 0
+	name := filepath.Base(exe)
+	if err != nil || name != "go" && name != "make" {
+		return 0, 0, false
 	}
 	cmd, err := os.ReadFile(base + "/cmdline")
-	if err != nil || !goRunInvocation(strings.Split(string(cmd), "\x00")) {
-		return 0, 0
+	if err != nil {
+		return 0, 0, false
+	}
+	args := strings.Split(strings.TrimSuffix(string(cmd), "\x00"), "\x00")
+	if name == "make" {
+		dir, err := os.Readlink(base + "/cwd")
+		self, exeErr := os.Executable()
+		if err != nil || exeErr != nil || len(args) != 2 || args[1] != "run" || self != filepath.Join(dir, "bin", "lazyclash") {
+			return 0, 0, false
+		}
+	} else if !goRunInvocation(args) {
+		return 0, 0, false
 	}
 	info, err := os.Stat(base)
 	if err != nil || !owned(info) {
-		return 0, 0
+		return 0, 0, false
 	}
 	proc, err := process.ReadStat(pid)
 	if err != nil || proc.TTY == 0 || proc.ParentPID <= 1 {
-		return 0, 0
+		return 0, 0, false
 	}
-	return proc.ParentPID, uint64(proc.TTY)
+	return proc.ParentPID, uint64(proc.TTY), name == "go"
 }
 
 func goRunInvocation(args []string) bool {
-	return len(args) >= 3 && args[1] == "run" && args[2] == "."
+	if len(args) < 3 || args[1] != "run" {
+		return false
+	}
+	for _, arg := range args[2:] {
+		switch arg {
+		case "-race", "-trimpath", "-v", "-work":
+			continue
+		default:
+			return arg == "." || arg == "./" || arg == "main.go" || arg == "./main.go"
+		}
+	}
+	return false
 }
 
 func attachIdentity(shell string, pid int) (Identity, error) {

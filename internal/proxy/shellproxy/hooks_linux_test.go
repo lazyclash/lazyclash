@@ -46,6 +46,13 @@ func TestShellPTYDriver(t *testing.T) {
 		err = m.Install(status.Shell)
 	case "enable":
 		err = m.Set(true, endpoint)
+	case "subshell":
+		err = m.StartSubshell(t.Context(), endpoint.Namespace, status.Revision)
+	case "temporary":
+		if status.State != "unsupported" || !status.CanStartBash {
+			t.Fatalf("temporary Bash not offered for %q (%s)", status.Shell, status.State)
+		}
+		err = m.StartTemporaryBash(t.Context(), endpoint)
 	case "disable":
 		err = m.Set(false, endpoint)
 	case "bypass":

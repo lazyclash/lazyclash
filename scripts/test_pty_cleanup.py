@@ -61,7 +61,8 @@ class ShellExitTests(unittest.TestCase):
 
 class ShellServiceTests(unittest.TestCase):
     def exercise(self, root, runner):
-        args = SimpleNamespace(binary=root / "lazyclash", output=root / "out", mihomo=root / "core", cli=False)
+        args = SimpleNamespace(binary=root / "lazyclash", output=root / "out", mihomo=root / "core",
+                               cli=False, temporary_bash=False)
         with patch.dict(shell.os.environ, {"XDG_CONFIG_HOME": str(root)}), patch.object(shell, "UserInstance"):
             with patch.object(shell.subprocess, "run", side_effect=runner):
                 shell.run_suite(args, None)

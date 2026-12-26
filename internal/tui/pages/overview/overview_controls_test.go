@@ -21,8 +21,8 @@ func TestOverviewControlStatesRemainExplicit(t *testing.T) {
 	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
 	if hasAction(block.Targets, "tun.toggle") || hasAction(block.Targets, "system.toggle") ||
 		hasAction(block.Targets, "tun.help") || hasAction(block.Targets, "system.bypass") ||
-		strings.Contains(plain, o.Locale.T("dashboard.status.unavailable")) || !hasAction(block.Targets, "network.configure") {
-		t.Fatalf("headless summary must keep details in settings:\n%s", plain)
+		strings.Count(plain, o.Locale.T("dashboard.status.unavailable")) != 2 || !hasAction(block.Targets, "network.configure") {
+		t.Fatalf("headless summary must mark system proxy and TUN unavailable:\n%s", plain)
 	}
 	o.Busy = true
 	core := overviewCoreCard(o, 56)

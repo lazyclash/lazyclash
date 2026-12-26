@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/charmbracelet/x/term"
@@ -44,7 +45,21 @@ func newCommand(home, name string, args []string) *cobra.Command {
 		}
 		websites := prefs.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}
 		result, runErr := tui.RunWithResult(cmd.Context(), backend, websites, language)
-		printShellActivationNotice(cmd, result.ActivationToPaste)
+		if (result.SubshellRevision != 0 || result.TemporaryBash) && runErr == nil && cmd.Context().Err() == nil {
+			tr := commandLocale(cmd).T
+			fmt.Fprintln(cmd.OutOrStdout(), tr("cli.shell.subshell"))
+			var err error
+			if result.TemporaryBash {
+				err = backend.StartTemporaryBash(cmd.Context())
+			} else {
+				err = backend.StartTerminalSubshell(cmd.Context(), result.SubshellRevision)
+			}
+			if err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), tr("cli.shell.subshellFailed"))
+				return err
+			}
+			return nil
+		}
 		return runErr
 	}
 	root.AddGroup(

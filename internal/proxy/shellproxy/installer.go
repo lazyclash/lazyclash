@@ -211,8 +211,8 @@ func (m *Manager) install(shell string, outdatedOnly bool) error {
 	if err != nil {
 		return err
 	}
-	shellPID, _ := goRunShell()
-	if shellPID != 0 {
+	_, _, temporary := launcherShell()
+	if temporary {
 		executable = m.goRunExecutable(shell)
 	}
 	journal, err := m.planInstall(shell, executable)
@@ -221,7 +221,7 @@ func (m *Manager) install(shell string, outdatedOnly bool) error {
 	}
 	// go run may delete the build before the first source command. Publish
 	// the running image before committing any startup references to it.
-	if shellPID != 0 {
+	if temporary {
 		src, err := os.Open("/proc/self/exe")
 		if err != nil {
 			return err

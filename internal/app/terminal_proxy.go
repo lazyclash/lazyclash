@@ -22,6 +22,31 @@ func (a *App) terminalEndpoint(port int) shellproxy.Endpoint {
 	return shellproxy.Endpoint{Namespace: a.proxyNamespace(), Host: proxy.Host, Port: port}
 }
 
+// StartTerminalSubshell is called only after the TUI releases the terminal.
+func (a *App) StartTerminalSubshell(ctx context.Context, revision uint64) error {
+	m, err := shellproxy.New()
+	if err != nil {
+		return err
+	}
+	return m.StartSubshell(ctx, a.proxyNamespace(), revision)
+}
+
+// StartTemporaryBash runs after terminal restoration. Re-probe under the
+// instance lock instead of passing an address or credentials through the UI.
+func (a *App) StartTemporaryBash(ctx context.Context) error {
+	m, err := shellproxy.New()
+	if err != nil {
+		return err
+	}
+	return a.locked(ctx, func() error {
+		endpoint, err := a.terminalEndpointLocked(ctx, false)
+		if err != nil {
+			return err
+		}
+		return m.StartTemporaryBash(ctx, endpoint)
+	})
+}
+
 func (a *App) terminalProxyStatus() shellproxy.Status {
 	m, err := shellproxy.New()
 	if err != nil {
@@ -63,6 +88,9 @@ func (a *App) setTerminalProxy(ctx context.Context, enabled, startIfStopped bool
 		return err
 	}
 	if s.State == "unsupported" {
+		if enabled && s.CanStartBash {
+			return diag.New("diagnostic.shell.temporary", "This shell cannot switch the proxy automatically. Run lazyclash, turn on Terminal Proxy and choose Enable now to open Bash with the proxy enabled.")
+		}
 		return diag.New("diagnostic.shell.interactive", "Terminal proxy requires an interactive Bash, Zsh or Fish session on Linux")
 	}
 	if !enabled {

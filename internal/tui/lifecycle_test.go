@@ -151,7 +151,7 @@ func TestCoreSummaryPreservesSystemdTransitionsAndFailure(t *testing.T) {
 		t.Fatal("failed core did not show concise status and recovery")
 	}
 	access := ansi.Strip(strings.Join(overviewFrame(dashboardOptions{Snapshot: s}).Card("overview.card.dashboard.overview.network", 72).Lines, "\n"))
-	if strings.Contains(access, (i18n.Localizer{}).T("dashboard.status.unavailable")) {
-		t.Fatal("an instance without network capabilities should keep the compact network rows free of state text")
+	if strings.Count(access, (i18n.Localizer{}).T("dashboard.status.unavailable")) != 2 {
+		t.Fatal("missing system proxy and TUN capabilities must both be visible")
 	}
 }

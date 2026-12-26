@@ -336,9 +336,8 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 					t.Fatalf("expected a TUN switch on every row: %q", line)
 				}
 				prefix := strings.TrimSpace(strings.TrimSuffix(line, slider))
-				statusShown := strings.Contains(prefix, o.Locale.T(tc.label))
-				if !strings.Contains(prefix, o.network().TUNLabel()) || statusShown != tc.pending {
-					t.Fatalf("network row leaked the state text %q: %q", o.Locale.T(tc.label), prefix)
+				if !strings.Contains(prefix, o.network().TUNLabel()) || strings.Count(prefix, o.Locale.T(tc.label)) != 1 {
+					t.Fatalf("expected a single status %q: %q", o.Locale.T(tc.label), prefix)
 				}
 
 				if tc.label == "tun.notApplied" {

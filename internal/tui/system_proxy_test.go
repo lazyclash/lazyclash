@@ -147,8 +147,8 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 				o.Snapshot.SystemProxy.State = state
 				card := overviewFrame(o).Card("overview.card.dashboard.overview.network", width)
 				assertRegions(t, card.Targets, width, len(card.Lines))
-				if hasAction(card.Targets, "system.toggle") || hasAction(card.Targets, "system.details") || !hasAction(card.Targets, "network.configure") || strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("system.summary."+state)) {
-					t.Fatalf("%s, width %d: desktop %q leaked state text or an unavailable switch", lang, width, state)
+				if hasAction(card.Targets, "system.toggle") || hasAction(card.Targets, "system.details") || !hasAction(card.Targets, "network.configure") || !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("system.summary."+state)) {
+					t.Fatalf("%s, width %d: desktop %q needs a visible status and a disabled switch", lang, width, state)
 				}
 			}
 			o.Snapshot.SystemProxy.State = "error"

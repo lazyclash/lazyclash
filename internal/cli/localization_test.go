@@ -48,31 +48,6 @@ func TestShellActivationNotice(t *testing.T) {
 	}
 }
 
-func TestCopyAndQuitPrintsPasteHintAndFullCommand(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("SUDO_UID", "")
-	const command = "source '/home/a b/bash.sh'"
-	for _, tc := range []struct{ lang, hint string }{
-		{i18n.Chinese, "粘贴并按回车即可启用代理。"},
-		{i18n.English, "Paste and press Enter to enable the proxy."},
-	} {
-		root := newCommand(t.TempDir(), "", []string{"--lang", tc.lang})
-		var out bytes.Buffer
-		root.SetOut(&out)
-		printShellActivationNotice(root, command)
-		if want := tc.hint + "\n\n" + command + "\n"; out.String() != want {
-			t.Errorf("%s: got %q, want %q", tc.lang, out.String(), want)
-		}
-		out.Reset()
-		printShellActivationNotice(root, "")
-		if out.Len() != 0 {
-			t.Errorf("ordinary exit repeated the paste hint: %q", out.String())
-		}
-	}
-}
-
 func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	for _, test := range []struct{ language, usage, description string }{

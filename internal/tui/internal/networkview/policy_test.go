@@ -47,6 +47,50 @@ func TestTerminalIssuesSeparateOverviewFromReason(t *testing.T) {
 	}
 }
 
+func TestTemporaryBashRequiresVerifiedListenerOrStoppedCore(t *testing.T) {
+	v := State{Locale: i18n.New(i18n.Chinese)}
+	s := &v.Snapshot
+	s.Installed, s.Service.Active, s.TerminalPort = true, true, 17891
+	s.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash", CanStartBash: true}
+	check := func(label, hint string, enabled bool, port int) {
+		t.Helper()
+		c := v.TerminalStatus()
+		if c.Label() != v.Locale.T(label) || c.HintKey != hint || c.Toggle.Enabled() != enabled ||
+			c.Toggle.On || ManualPort(*s) != port {
+			t.Fatalf("expected %s, enabled=%v, port=%d, got %+v, port=%d", label, enabled, port, c, ManualPort(*s))
+		}
+	}
+	for _, overview := range []bool{true, false} {
+		v.Overview = overview
+		check("dashboard.network.temporary", "dashboard.network.temporaryHelp", true, 17891)
+		v.Busy = true
+		check("dashboard.network.temporary", "dashboard.network.temporaryHelp", false, 17891)
+		v.Busy = false
+		s.TerminalProxy.CanStartBash = false
+		check("dashboard.network.manual", "dashboard.network.manualHelp", false, 17891)
+		s.TerminalProxy.CanStartBash = true
+	}
+	v.Overview = true
+	v.StateUnavailable = true
+	check("dashboard.status.unknown", "", false, 17891)
+	v.StateUnavailable = false
+	s.Service.State = "reloading"
+	check("dashboard.status.unknown", "", false, 17891)
+	s.Service.State = "active"
+	s.TerminalPortIssue = app.TerminalPortDisabled
+	check("dashboard.status.unavailable", "", false, 0)
+	s.TerminalPortIssue = app.TerminalProbeFailed
+	check("dashboard.status.unknown", "", false, 0)
+	s.TerminalPortIssue, s.TerminalAuthRequired = 0, true
+	check("dashboard.network.error", "", false, 0)
+	s.TerminalAuthRequired, s.TerminalPort = false, 0
+	check("dashboard.status.unknown", "", false, 0)
+	s.Service.Active, s.Service.State = false, "inactive"
+	check("dashboard.network.temporary", "dashboard.network.temporaryHelp", true, 0)
+	s.Installed = false
+	check("network.manualConfig.stopped", "", false, 0)
+}
+
 func TestTerminalDiagnosticKeepsPathsAndRejectsStaleDetails(t *testing.T) {
 	v := State{Locale: i18n.New(i18n.Chinese)}
 	path := &fs.PathError{Op: "open", Path: "/home/demo/.bashrc", Err: fs.ErrPermission}

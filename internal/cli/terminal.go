@@ -73,7 +73,18 @@ func terminalStatus(locale i18n.Localizer, s app.Snapshot) (string, string) {
 	case "":
 		return "", ""
 	case "unsupported":
-		label, hint = tr("dashboard.network.manual"), tr("cli.terminal.manual")
+		switch {
+		case s.TerminalCanOpenBash():
+			label, hint = tr("dashboard.network.temporary"), tr("cli.terminal.temporary")
+		case t.CanStartBash:
+			label = tr("dashboard.status.unavailable")
+			switch s.TerminalListenerIssue() {
+			case app.TerminalProbeFailed, app.TerminalListenerUnknown, 0:
+				label = tr("dashboard.status.unknown")
+			}
+		default:
+			label, hint = tr("dashboard.network.manual"), tr("cli.terminal.manual")
+		}
 	case "error", "conflict":
 		label = tr("dashboard.status.unavailable")
 		if t.Detail != "" {

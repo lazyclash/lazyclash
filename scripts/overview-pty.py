@@ -1629,8 +1629,45 @@ def exercise_activation_command(preview, terminal, output, words, args):
     print("PASS 40x24 activation command, two-cell gap and immediate Enter to copy", flush=True)
 
 
+def check_terminal_hint(preview, terminal, output, words, args, key):
+    label = words["dashboard.network." + key]
+    terminal.wait(label)
+    terminal.settle()
+    preview.capture(terminal, output, "status-160x45", args)
+    point = terminal.screen.require_text(label)
+    mouse_event(terminal, 35, point, "M")
+    first_words = words["dashboard.network." + key + "Help"][:18]
+    terminal.wait(first_words)
+    preview.capture(terminal, output, "hint-160x45", args)
+    mouse_event(terminal, 35, (0, 0), "M")
+    terminal.wait_absent(first_words)
+
+
+def exercise_temporary_bash(preview, terminal, output, words, report, args):
+    check_terminal_hint(preview, terminal, output, words, args, "temporary")
+    focus_control(terminal, words["dashboard.overview.network"], heading_focused)
+    terminal.key(b"\t\t\r")
+    terminal.wait(words["terminal.useNow"])
+    terminal.key(b"\t\r")
+    terminal.wait_absent(words["terminal.temporaryTitle"])
+    assert words["network.manualConfig.viewApply"] not in terminal.screen.text()
+    terminal.key(b"\r")
+    for width, height in ((120, 32), (80, 24), (40, 16)):
+        terminal.resize(width, height)
+        terminal.settle()
+        terminal.wait(words["terminal.useNow"])
+        terminal.screen.require_text(words["wizard.cancel"])
+        terminal.screen.require_text("exit")
+        preview.capture(terminal, output, f"temporary-{width}x{height}", args)
+    terminal.exit(b"\r")
+    assert b"\x1b]52;" not in terminal.raw
+    assert json.loads(report.read_text())["terminal_changes"] == 0
+    print("PASS temporary Bash choice without writing to the original shell or clipboard", flush=True)
+
+
 def exercise_manual_commands(preview, terminal, output, words, args):
     terminal.wait(words["terminal.title"])
+    check_terminal_hint(preview, terminal, output, words, args, "manual")
     open_terminal_settings(terminal, words)
     terminal.wait(words["network.manualConfig.setup"])
     terminal.wait(words["network.manualConfig.viewRestore"])
@@ -1752,6 +1789,9 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         if scenario == "manual-credentials":
             exercise_manual_credentials(preview, terminal, output, words, args)
             return
+        if scenario == "temporary-bash":
+            exercise_temporary_bash(preview, terminal, output, words, report, args)
+            return
         if scenario == "terminal-toggle":
             terminal.wait(words["terminal.title"])
             focus_control(terminal, words["dashboard.overview.network"], heading_focused)
@@ -1767,31 +1807,33 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             print(f"PASS {language}/{profile} terminal toggle without duplicate notice", flush=True)
             return
         if scenario == "terminal-start":
-            import base64
             terminal.wait(words["terminal.title"])
             focus_control(terminal, words["dashboard.overview.network"], heading_focused)
             terminal.key(b"\t\t\r")  # Skip the settings gear and activate the switch.
             terminal.wait(words["terminal.startConfirm"])
-            for title, stage in (("terminal.startConfirm", "start"), ("terminal.copyQuit", "activate")):
+            for title, stage in (("terminal.startConfirm", "start"), ("terminal.useNow", "activate")):
                 for width, height in ((120, 32), (80, 24), (40, 16)):
                     terminal.resize(width, height)
                     terminal.settle()
                     terminal.wait(words[title])
                     if stage == "activate":
-                        x, top = terminal.screen.require_text(words["terminal.activateTitle"])
-                        _, end = terminal.screen.require_text("source '")
-                        body = "".join("".join(row[x:width-x]) for row in terminal.screen.cells[top+1:end])
-                        assert "".join(body.split()) == "".join(words["terminal.activateHelp"].split()), body
+                        terminal.screen.require_text(words["terminal.activateTitle"])
+                        terminal.screen.require_text(words["wizard.cancel"])
+                        terminal.screen.require_text("exit")
                     preview.capture(terminal, output, f"{stage}-{width}x{height}", args)
                 if stage == "start":
                     terminal.key(b"\t\r")
-                    terminal.wait(words["terminal.copyQuit"])
-            offset = len(terminal.raw)
-            terminal.exit(b"\r")
-            command = b"source '/home/demo/.config/lazyclash/shell/bash.sh'"
-            assert b"\x1b]52;c;" + base64.b64encode(command) in terminal.raw[offset:]
-            assert json.loads(report.read_text())["terminal_changes"] == 1
-            print(f"PASS {language}/{profile} confirmed startup, activation, copy and quit", flush=True)
+                    terminal.wait(words["terminal.useNow"])
+            terminal.key(b"\t\r")
+            terminal.wait_absent(words["terminal.activateTitle"])
+            terminal.resize(120, 32)
+            terminal.settle()
+            assert terminal.screen.setting_control(words["terminal.title"], words["dashboard.network.off"])
+            preview.capture(terminal, output, "cancel-120x32", args)
+            terminal.exit()
+            assert b"\x1b]52;" not in terminal.raw
+            assert json.loads(report.read_text())["terminal_changes"] == 2
+            print(f"PASS {language}/{profile} cancel disables terminal proxy without copying", flush=True)
             return
         if scenario == "activation-command":
             exercise_activation_command(preview, terminal, output, words, args)
@@ -2076,7 +2118,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-toggle", "terminal-start", *PROFILE_SCENARIOS], action="append")
+    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-toggle", "terminal-start", "temporary-bash", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)

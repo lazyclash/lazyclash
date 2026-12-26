@@ -113,7 +113,9 @@ func validEndpoint(endpoint Endpoint, enabled bool) error {
 func (m *Manager) Current() (Status, error) {
 	owner, err := m.currentOwner()
 	if err != nil {
-		return Status{Shell: owner.Shell, State: "unsupported", Detail: err.Error()}, nil
+		s := Status{Shell: owner.Shell, State: "unsupported", Detail: err.Error()}
+		s.CanStartBash = canStartBash(owner.Shell)
+		return s, nil
 	}
 	status := Status{Shell: owner.Shell, State: "off"}
 	if ticket, err := m.findUninstallTicket(owner); err == nil && ticket.SessionID != "" {
@@ -124,21 +126,26 @@ func (m *Manager) Current() (Status, error) {
 	} else if err != nil && !os.IsNotExist(err) {
 		return status, err
 	}
-	installation, err := m.installationState(owner.Shell)
-	if err != nil && installation != "conflict" {
-		return status, err
-	}
-	status.Installed = installation == "installed"
-	if !status.Installed {
-		status.State = installation
-		if err != nil {
-			status.Detail, status.Diagnostic = err.Error(), err
+	record, loaded, loadErr := m.checkedLoadedSession(owner)
+	// A temporary Bash uses the embedded hook. An old or interrupted install
+	// in the user's normal Bash startup files has no bearing on this session.
+	if !loaded || !record.Temporary {
+		installation, err := m.installationState(owner.Shell)
+		if err != nil && installation != "conflict" {
+			return status, err
+		}
+		status.Installed = installation == "installed"
+		if !status.Installed {
+			status.State = installation
+			if err != nil {
+				status.Detail, status.Diagnostic = err.Error(), err
+			}
+		}
+		if installation == "outdated" {
+			return status, nil
 		}
 	}
-	if installation == "outdated" {
-		return status, nil
-	}
-	if record, loaded, loadErr := m.checkedLoadedSession(owner); loadErr != nil {
+	if loadErr != nil {
 		status.State = "error"
 		status.Diagnostic = diag.New("diagnostic.shell.sessionRead", "Could not verify the current shell session: %w", loadErr)
 		status.Detail = status.Diagnostic.Error()
@@ -223,7 +230,7 @@ func (m *Manager) Current() (Status, error) {
 		}
 		return status, nil
 	}
-	if installation == "incomplete" || installation == "conflict" {
+	if status.State == "incomplete" || status.State == "conflict" {
 		return status, nil
 	}
 	pending, err := m.readPending(owner)
@@ -235,6 +242,8 @@ func (m *Manager) Current() (Status, error) {
 		if pending.Enabled {
 			status.State = "pending"
 			status.ActivationCommand = m.ActivationCommand(owner.Shell)
+		} else if status.Installed {
+			status.LoadCommand = m.ActivationCommand(owner.Shell)
 		}
 		return status, nil
 	}
@@ -363,6 +372,7 @@ func (m *Manager) Set(enabled bool, endpoint Endpoint) error {
 		return err
 	}
 	pending.Owner = owner
+	pending.Origin = nil
 	pending.Enabled = enabled
 	pending.Endpoint = endpoint
 	pending.Revision++
@@ -406,7 +416,7 @@ func (m *Manager) Attach(shell string, pid int, namespace string) (Attachment, e
 	if revision == 0 {
 		revision = 1
 	}
-	record := ownerRecord{SessionID: id, Owner: owner, Namespace: endpoint.Namespace, UpdatedAt: time.Now().UTC()}
+	record := ownerRecord{SessionID: id, Owner: owner, Temporary: pending.Temporary, Namespace: endpoint.Namespace, UpdatedAt: time.Now().UTC()}
 	dir := m.sessionDir(id)
 	if err = secureDir(dir); err != nil {
 		return Attachment{}, err
@@ -478,47 +488,25 @@ func (m *Manager) FinalizeAttach(id string) error {
 	if pending.Revision != ack.Revision || pending.Enabled != ack.Enabled {
 		return nil
 	}
-	return os.Remove(m.pendingPath(record.Owner))
+	return m.clearAcknowledged(pending)
 }
 
-func (m *Manager) TakeNotice() (string, error) {
-	owner, err := m.currentOwner()
-	if err != nil {
-		return "", nil
+// A first-use subshell shares its initial request with the original shell
+// until the hook succeeds. Never consume a later request from that shell.
+func (m *Manager) clearAcknowledged(p pendingRecord) error {
+	if p.Origin != nil {
+		original, err := m.readPending(*p.Origin)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err == nil && original.Revision == p.Revision && original.UpdatedAt.Equal(p.UpdatedAt) &&
+			original.Enabled == p.Enabled && original.Endpoint == p.Endpoint {
+			if err := os.Remove(m.pendingPath(original.Owner)); err != nil {
+				return err
+			}
+		}
 	}
-	if _, loaded, err := m.checkedLoadedSession(owner); loaded || err != nil {
-		return "", nil
-	}
-	pending, err := m.readPending(owner)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if pending.NoticeAttempted || !pending.Enabled {
-		return "", nil
-	}
-	unlock, err := m.stateLock()
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	pending, err = m.readPending(owner)
-	if err != nil {
-		return "", err
-	}
-	if pending.NoticeAttempted || !pending.Enabled {
-		return "", nil
-	}
-	if installed, err := m.Installation(owner.Shell); err != nil || !installed {
-		return "", err
-	}
-	pending.NoticeAttempted = true
-	if err = jsonFile(m.pendingPath(owner), pending); err != nil {
-		return "", err
-	}
-	return m.ActivationCommand(owner.Shell), nil
+	return os.Remove(m.pendingPath(p.Owner))
 }
 
 // PublishEndpoint changes port information for existing sessions in this scope;
@@ -680,7 +668,7 @@ func (m *Manager) gcLocked() {
 		if err == nil && ack.Error == 0 {
 			pending, err := m.readPending(owner.Owner)
 			if err == nil && ack.Revision == pending.Revision && ack.Enabled == pending.Enabled {
-				_ = os.Remove(m.pendingPath(owner.Owner))
+				_ = m.clearAcknowledged(pending)
 			}
 		}
 	}

@@ -71,10 +71,7 @@ class Terminal(HOOKS.Shell):
         return self.start_command(command)
 
     @contextmanager
-    def tui(self, command, *, labels=False):
-        # Only Nerd icons keep settled status text beside the overview switches.
-        if labels:
-            command = 'LAZYCLASH_ICONS=nerd ' + command
+    def tui(self, command):
         marker = self.start_tui(command)
         yield
         os.write(self.fd, b'q')
@@ -87,7 +84,7 @@ class Terminal(HOOKS.Shell):
             x, y = point
             os.write(self.fd, f'\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m'.encode())
 
-        with self.tui(command, labels=True):
+        with self.tui(command):
             state = initial_state or ('On' if label == 'Disable' else 'Off')
             action = '░░██' if label == 'Disable' else '██░░'
             requested = '██░░' if label == 'Disable' else '░░██'
@@ -97,9 +94,10 @@ class Terminal(HOOKS.Shell):
             if initial_state:
                 self.wait('Start and enable')
                 os.write(self.fd, b'\t\r')
-                self.wait('Copy and quit')
+                self.wait('Enable now')
                 os.write(self.fd, b'\x1b')
-                self.wait_terminal_state('◌ Activation needed', requested)
+                click(self.wait_terminal_state('Off', action))
+                self.wait('Enable now')
                 return
             saved = '◌ Off after exit' if label == 'Disable' else '◌ On after exit'
             # Until the next prompt, reversing the switch cancels the request.
@@ -148,6 +146,57 @@ def check_authenticated_client(term, port):
         finally:
             origin.shutdown()
             thread.join()
+
+
+def check_temporary_bash(env, run, argv, port, instance, output):
+    command = shlex.join(argv)
+
+    def enter(term, *, start):
+        marker = term.start_tui(command)
+        x, y = term.wait_terminal_state("New session", "██░░")
+        os.write(term.fd, f'\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m'.encode())
+        if start:
+            term.wait("Start and enable")
+            os.write(term.fd, b"\t\r")
+        term.wait("Enable now")
+        term.wait("Cancel")
+        os.write(term.fd, b"\r")
+        term.wait("Type exit to return to your original shell")
+        return marker
+
+    def leave(term, marker):
+        os.write(term.fd, b"exit 0\n")
+        term.wait_command(command, marker)
+        term.command('test "$HTTPS_PROXY" = original && test "$NO_PROXY" = office.test && test -z "$LAZYCLASH_SHELL_SESSION"')
+
+    with closing(Terminal("dash", dict(env, HTTPS_PROXY="original", NO_PROXY="office.test"), output)) as term:
+        assert "Enable now" in term.command(command + " on", expected=1)
+        assert "New session" in term.command(command + " status")
+        marker = enter(term, start=True)
+        term.command(f'test -n "$BASH_VERSION" && test "$http_proxy" = http://127.0.0.1:{port}')
+        check_authenticated_client(term, port)
+        with term.tui("LAZYCLASH_ICONS=nerd " + command):
+            term.wait_terminal_state("On", "░░██")
+        auth = instance.fixture("settings", "proxy-auth")
+        run(auth, input=json.dumps({"temporary": os.urandom(12).hex()}))
+        term.command("true")  # Give the hook a prompt after the core restart.
+        check_authenticated_client(term, port)
+        term.command(command + " off")
+        term.command('test -z "$HTTPS_PROXY" && test "$NO_PROXY" = office.test')
+        term.command(command + " on")
+        check_authenticated_client(term, port)
+        leave(term, marker)
+        # Opening another session must reuse the authenticated core.
+        pid = json.loads(run(argv + ['status', '--json']))['Service']['PID']
+        assert pid > 1
+        marker = enter(term, start=False)
+        check_authenticated_client(term, port)
+        leave(term, marker)
+        assert json.loads(run(argv + ['status', '--json']))['Service']['PID'] == pid
+        assert not (Path(env["HOME"])/".bashrc").exists()
+        assert not (Path(env["XDG_CONFIG_HOME"])/"lazyclash/shell/bash.sh").exists()
+        assert b"\x1b]52;" not in term.transcript
+        print("PASS Dash to temporary Bash, HTTP, SOCKS, authenticated restart, off/on and original session")
 
 
 def check_terminal_cli(env, run, argv, port, instance):
@@ -289,7 +338,7 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
         return term
 
     def off(term, status):
-        with term.tui(command, labels=True):
+        with term.tui(command):
             click(term, term.wait_terminal_state(status, '░░██'))
             term.wait_terminal_state('◌ Off after exit')
 
@@ -371,6 +420,7 @@ def main():
     parser.add_argument('--mihomo', required=True)
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument('--cli', action='store_true', help='Exercise on and off in Bash, Zsh and Fish with a local HTTP server')
+    cases.add_argument('--temporary-bash', action='store_true', help='Enable the proxy from Dash in an isolated Bash session')
     cases.add_argument('--new-terminal-default', action='store_true', help='Exercise default-on startup, override, delayed listener and proxy cleanup')
     cases.add_argument('--missing-reference', action='store_true', help='Start with a valid Bash hook and a missing .bashrc loading block')
     test_artifacts.run_pty(parser, run_suite)
@@ -384,7 +434,7 @@ def run_suite(args, parser):
     with tempfile.TemporaryDirectory(prefix='lazyclash-shell-tui-') as root, ExitStack() as resources:
         root = Path(root)
         env = HOOKS.env_for(root, binary)
-        builtin = args.cli and not Path('/run/systemd/system').is_dir()
+        builtin = (args.cli or args.temporary_bash) and not Path('/run/systemd/system').is_dir()
         if builtin:
             actual_config = Path(env['XDG_CONFIG_HOME'])
             (actual_config / 'lazyclash').mkdir(mode=0o700, parents=True)
@@ -435,6 +485,9 @@ def run_suite(args, parser):
             cleanup.callback(run, argv+['core', 'stop'])
             mixed = port()
             run(instance.fixture('settings', 'ports', '--mixed-port', str(mixed)))
+            if args.temporary_bash:
+                check_temporary_bash(env, run, argv, mixed, instance, output)
+                return
             if args.cli:
                 check_terminal_cli(env, run, argv, mixed, instance)
                 return
@@ -470,8 +523,7 @@ def run_suite(args, parser):
                 result['missing_reference_repaired'] = True
             first_exit = bytes(shell.transcript[start:])
             activation_notice = ACTIVATION_NOTICE.encode()
-            assert activation_notice in first_exit, first_exit[-3000:]
-            assert first_exit.rfind(activation_notice) > first_exit.rfind(b'\x1b[?1049l'), 'notice printed before alternate screen restored'
+            assert activation_notice not in first_exit and b"\x1b]52;" not in first_exit
             script = Path(env['XDG_CONFIG_HOME'])/'lazyclash/shell/bash.sh'
             assert "source '" + str(script) + "'" in shell.command(command + ' status')
             shell.command('source '+shlex.quote(str(script))+f'; test "$http_proxy" = http://127.0.0.1:{mixed} && test "$HTTP_PROXY" = "$http_proxy" && test "$all_proxy" = socks5h://127.0.0.1:{mixed}')
@@ -503,7 +555,7 @@ def run_suite(args, parser):
             shell.read_for(.2); os.write(shell.fd,b'stty sane\n'); shell.read_for(.2)
             shell.command(f'test "$http_proxy" = http://127.0.0.1:{newer}')
             result['tui_sigkill_retains_applied_proxy'] = True
-            assert bytes(shell.transcript[start:]).count(activation_notice) == 1, 'first activation notice repeated'
+            assert activation_notice not in bytes(shell.transcript[start:]), 'first activation notice repeated'
             # Uninstall must return, allowing the shell prompt to restore before cleanup.
             shell.command(shlex.quote(binary)+' __shell uninstall')
             shell.read_for(.7)

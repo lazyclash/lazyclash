@@ -26,6 +26,7 @@ type Endpoint struct {
 
 type Status struct {
 	Shell             string `json:"shell"`
+	CanStartBash      bool   `json:"can_start_bash,omitempty"`
 	SessionID         string `json:"session_id,omitempty"`
 	State             string `json:"state"`
 	Installed         bool   `json:"installed"`
@@ -34,6 +35,7 @@ type Status struct {
 	Desired           bool   `json:"desired"`
 	Applied           bool   `json:"applied"`
 	Pending           bool   `json:"pending"`
+	LoadCommand       string `json:"-"`
 	ActivationCommand string `json:"activation_command,omitempty"`
 	Detail            string `json:"detail,omitempty"`
 	Diagnostic        error  `json:"-"`
@@ -63,17 +65,19 @@ type Identity struct {
 type ownerRecord struct {
 	SessionID string    `json:"session_id"`
 	Owner     Identity  `json:"owner"`
+	Temporary bool      `json:"temporary,omitempty"`
 	Namespace string    `json:"namespace,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type pendingRecord struct {
-	Owner           Identity  `json:"owner"`
-	Enabled         bool      `json:"enabled"`
-	Endpoint        Endpoint  `json:"endpoint"`
-	Revision        uint64    `json:"revision"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	NoticeAttempted bool      `json:"notice_attempted"`
+	Owner     Identity  `json:"owner"`
+	Origin    *Identity `json:"origin,omitempty"`
+	Temporary bool      `json:"temporary,omitempty"`
+	Enabled   bool      `json:"enabled"`
+	Endpoint  Endpoint  `json:"endpoint"`
+	Revision  uint64    `json:"revision"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type Request struct {

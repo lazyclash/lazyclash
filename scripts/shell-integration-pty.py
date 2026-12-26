@@ -28,6 +28,7 @@ class Shell:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             argv = {"bash": ["bash", "--noprofile", "--norc", "-i"],
+                    "dash": ["dash", "-i"],
                     "zsh": ["zsh", "-f", "-i"],
                     "fish": ["fish", "--no-config", "--interactive"]}[name]
             os.execvpe(name, argv, env)
@@ -115,9 +116,52 @@ def main():
     test_artifacts.run_pty(parser, run_suite)
 
 
+def temporary_bash(binary, helper):
+    with tempfile.TemporaryDirectory(prefix="lazyclash-temporary-") as directory:
+        root = pathlib.Path(directory)
+        q = shlex.quote
+        startup = root / ".bashrc"
+        original = "export LAZYCLASH_TEST_RC_LOADED=yes\n"
+        startup.write_text(original)
+        shell = Shell("dash", env_for(root, binary))
+        action = "LAZYCLASH_SHELL_PTY_ACTION={} " + q(str(helper)) + " -test.run='^TestShellPTYDriver$'"
+        status = q(str(binary)) + " __shell status --json"
+        try:
+            shell.command("export http_proxy=original no_proxy=intranet")
+            assert '"can_start_bash":true' in shell.command(status)
+            assert '"can_start_bash":true' not in shell.command("SUDO_UID=1000 " + status)
+            if os.geteuid() != 0:
+                # A script launched on this TTY cannot claim the original shell.
+                wrapped = shell.command("bash -c " + q(status + "; :"))
+                assert '"state":"unsupported"' in wrapped and '"can_start_bash":true' in wrapped
+            launch = action.format("temporary")
+            marker = shell.start_command(launch)
+            shell.command('test -n "$BASH_VERSION" && test -z "$LAZYCLASH_TEST_RC_LOADED" && '
+                          'test "$http_proxy" = http://127.0.0.1:17891 && '
+                          'test "$ALL_PROXY" = socks5h://127.0.0.1:17891 && test "$no_proxy" = intranet,localhost,127.0.0.1,::1')
+            report = shell.command(status)
+            assert '"state":"on"' in report and '"loaded":true' in report, report
+            shell.command(action.format("disable"))
+            shell.command('test -z "$http_proxy" && test "$no_proxy" = intranet')
+            shell.command(action.format("enable"))
+            shell.command('test "$HTTPS_PROXY" = http://127.0.0.1:17891')
+            os.write(shell.fd, b"exit 0\n")
+            shell.wait_command(launch, marker)
+            shell.command('test "$http_proxy" = original && test "$no_proxy" = intranet && test -z "$LAZYCLASH_SHELL_SESSION"')
+            assert startup.read_text() == original
+            assert not (root/"config"/"lazyclash"/"shell"/"bash.sh").exists()
+            for subdir in ("pending", "sessions"):
+                assert not list((root/"cache"/"lazyclash"/"shell"/subdir).iterdir())
+        finally:
+            shell.close()
+
+
 def run_suite(args, parser):
     binary, helper = args.binary.resolve(), args.helper.resolve()
     results = []
+    if shutil.which("dash") and pathlib.Path("/bin/bash").is_file():
+        temporary_bash(binary, helper)
+        results.append({"shell": "dash", "temporary_bash": True, "parent_preserved": True})
     for name in ("bash", "zsh", "fish"):
         if not shutil.which(name):
             raise RuntimeError(name+" is required for this acceptance matrix")
@@ -154,11 +198,32 @@ def run_suite(args, parser):
                     assert entry.is_file() and entry.stat().st_mode & 0o777 == 0o700, entry
                     assert str(entry) in script.read_text(), script
                     if name == "bash":
+                        for invocation in ("go run ./", "go run main.go"):
+                            status = first.command(invocation + " __shell status --json", timeout=180)
+                            assert '"state":"off"' in status and '"shell":"bash"' in status, status
+                        if shutil.which("make"):
+                            (root/"bin").mkdir()
+                            shutil.copy2(binary, root/"bin"/"lazyclash")
+                            (root/"Makefile").write_text("run:\n\t@./bin/lazyclash __shell status --json\n")
+                            status = first.command("cd " + q(str(root)) + " && make run && cd -")
+                            assert '"state":"off"' in status and '"shell":"bash"' in status, status
                         # Keep the noninteractive wrapper alive as Go's parent.
                         status = first.command("bash -c 'go run . __shell status --json; :'")
                         assert '"state":"unsupported"' in status, status
                 else:
                     action(first, "install")
+                action(first, "enable")
+                # The same PTY must return to the original, unchanged session on exit.
+                launch = f"LAZYCLASH_SHELL_PTY_ACTION=subshell {q(str(helper))} -test.run='^TestShellPTYDriver$'"
+                marker = first.start_command(launch)
+                first.command(assert_cmd('"$http_proxy" = http://127.0.0.1:17891')+join+assert_cmd('"$all_proxy" = socks5h://127.0.0.1:17891'))
+                status = first.command(q(str(binary))+" __shell status --json")
+                assert '"state":"on"' in status and '"loaded":true' in status, status
+                os.write(first.fd, b"exit 0\n")
+                first.wait_command(launch, marker)
+                first.command(assert_cmd('"$HTTP_PROXY" = "UPPER original"'))
+                status = first.command(q(str(binary))+" __shell status --json")
+                assert '"pending":false' in status and '"loaded":false' in status, status
                 action(first, "enable")
                 # The check is in the same command as first source: no next prompt
                 # and no second TUI/enable request may be needed.

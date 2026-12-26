@@ -24,6 +24,7 @@
   "network.terminalConfig.default": "新终端默认启用",
   "network.terminalConfig.defaultHelp": "开启后，新终端自动使用代理。关闭后需手动启用。\n不影响已打开的终端。",
   "network.manualConfig.setup": "手动设置",
+  "network.manualConfig.direct": "请在交互式 Bash、Zsh 或 Fish 中直接启动 lazyclash。使用 sudo 时，程序无法为原用户开启代理。",
   "network.manualConfig.address": "代理地址",
   "network.manualConfig.noPort": "端口未知",
   "network.manualConfig.portDisabled": "内核已关闭混合端口。可在「代理端口」中重新开启。",
@@ -51,10 +52,12 @@
   "terminal.state.syncing": "退出后同步代理配置",
   "terminal.startTitle": "开启终端代理",
   "terminal.startHelp": "开启当前终端代理会启动 Mihomo。退出界面后，内核会继续运行。",
+  "terminal.temporaryStartHelp": "启动 Mihomo 后，可选择是否进入已启用代理的临时 Bash。退出 Bash 后，内核仍会运行。",
   "terminal.startConfirm": "启动并开启",
   "terminal.starting": "正在启动 Mihomo 并开启终端代理",
   "terminal.activateTitle": "首次启用终端代理",
-  "terminal.activateHelp": "退出 lazyclash 后，在当前终端粘贴执行以下命令即可生效。",
-  "terminal.later": "稍后处理",
-  "terminal.copyQuit": "复制并退出"
+  "terminal.temporaryTitle": "在新会话中开启代理",
+  "terminal.temporaryHelp": "当前终端无法自动切换代理。\n「立即启用」会打开临时 Bash 并开启代理，不改启动文件。\n输入 exit 返回原会话。",
+  "terminal.useNow": "立即启用",
+  "terminal.useNowHelp": "首次启用会打开已开启代理的新 Shell。输入 exit 可返回原会话。"
 }

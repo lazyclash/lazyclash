@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 )
 
@@ -27,6 +28,10 @@ func (b *terminalBackend) SetTerminalProxy(_ context.Context, enabled bool) erro
 		return errors.New("installation failed")
 	}
 	b.snapshot.TerminalProxy.Desired = enabled
+	if !enabled && b.snapshot.TerminalProxy.State == "pending" {
+		b.snapshot.TerminalProxy.State = "off"
+		b.snapshot.TerminalProxy.ActivationCommand = ""
+	}
 	if enabled && !b.snapshot.TerminalProxy.Loaded {
 		b.snapshot.TerminalProxy.Installed = true
 		b.snapshot.TerminalProxy.State = "pending"
@@ -120,7 +125,7 @@ func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
 		"pending":     "dashboard.network.pending",
 		"enabling":    "dashboard.network.enabling",
 		"disabling":   "dashboard.network.disabling",
-		"unsupported": "",
+		"unsupported": "dashboard.network.manual",
 	} {
 		o := dashboardOptions{Snapshot: hostTUNBackend().snapshot}
 		o.Snapshot.Service.Active, o.Snapshot.Service.State, o.Snapshot.TerminalPort = true, "active", 7897
@@ -133,13 +138,11 @@ func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
 				if hasAction(card.Targets, "terminal.toggle") || width >= 40 && !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("terminal.title")) {
 					t.Fatal("unsupported shell exposed a terminal proxy control")
 				}
-				continue
 			}
 			if width >= 100 {
 				row := ansi.Strip(card.Lines[3])
-				switching := state == "pending" || state == "enabling" || state == "disabling"
-				if !strings.Contains(row, o.Locale.T("terminal.title")) || switching != strings.Contains(row, o.Locale.T(want)) {
-					t.Fatalf("terminal row leaked %s state", state)
+				if !strings.Contains(row, o.Locale.T("terminal.title")) || !strings.Contains(row, o.Locale.T(want)) {
+					t.Fatalf("missing terminal status %s in %q", state, row)
 				}
 			}
 			if state == "customized" {
@@ -241,51 +244,193 @@ func TestTerminalStartsAfterConfirmationAndOffersActivation(t *testing.T) {
 	}
 	m, cmd := update(m, enter)
 	b.snapshot.TerminalProxy.Pending = true
+	b.snapshot.TerminalProxy.Revision = 1
 	b.snapshot.TerminalProxy.ActivationCommand = "source '/home/a b/bash.sh'"
 	m, _ = update(m, actionCmd(t, cmd)())
-	if b.starts != 1 || b.calls != 1 || m.form != terminalForm || !strings.Contains(ansi.Strip(m.screen), "source '/home/a b/bash.sh'") {
+	if b.starts != 1 || b.calls != 1 || m.form != terminalForm || !strings.Contains(ansi.Strip(m.screen), m.tr("wizard.cancel")) || !strings.Contains(ansi.Strip(m.screen), m.tr("terminal.useNow")) {
 		t.Fatal(m.form, ansi.Strip(m.screen))
 	}
-	m, _ = update(m, special(tea.KeyEsc))
-	if m.form != "" || m.quitting || !m.snapshot.TerminalProxy.Desired {
-		t.Fatal("later should retain the request")
+	m, cmd = update(m, special(tea.KeyEsc))
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.form != "" || m.quitting || m.snapshot.TerminalProxy.Desired || m.snapshot.TerminalProxy.State != "off" || b.calls != 2 {
+		t.Fatal("escape should cancel activation")
 	}
-	m.offerTerminalActivation()
-	m.layout()
+	cmd = m.terminalProxyAction(true)
+	b.snapshot.TerminalProxy.ActivationCommand = "source '/home/a b/bash.sh'"
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.form != terminalForm {
+		t.Fatal("retry should offer activation")
+	}
 	m.snapshot.TerminalProxy.State = "off"
 	m, _ = update(m, enter)
-	if m.quitting || m.form != "" || m.exitResult.ActivationToPaste != "" {
+	if m.quitting || m.form != "" || m.exitResult != (ExitResult{}) {
 		t.Fatal("stale command was offered")
 	}
 }
 
 func TestTerminalActivationExitResult(t *testing.T) {
 	const command = "source '/home/a b/bash.sh'"
-	for _, tc := range []struct{ action, want string }{
-		{"enter", command}, {"click", command}, {"later", ""}, {"quit", ""},
+	for _, tc := range []struct {
+		action string
+		want   ExitResult
+	}{
+		{"enter", ExitResult{SubshellRevision: 7}},
+		{"click", ExitResult{SubshellRevision: 7}},
+		{"cancel", ExitResult{}},
+		{"click-cancel", ExitResult{}},
+		{"quit", ExitResult{}},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			b := hostTUNBackend()
-			b.snapshot.TerminalProxy = shellproxy.Status{State: "pending", Pending: true, Desired: true, ActivationCommand: command}
+			b.snapshot.TerminalProxy = shellproxy.Status{State: "pending", Pending: true, Desired: true, Revision: 7, ActivationCommand: command}
 			m := ready(b)
 			defer m.stopRuntime()
-			m.form = terminalForm
-			m.terminalPrompt = terminalPrompt{command: command, focus: "terminalPrompt.confirm"}
+			m.notification.operation.Page = m.page
+			m.offerTerminalActivation()
 			m.layout()
+			backend := &terminalBackend{fakeBackend: b}
+			m.backend = backend
+			var cmd tea.Cmd
+			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
+			if m.quitting || m.terminalPrompt.focus != "terminalPrompt.confirm" {
+				t.Fatal("repeat activated or moved the default choice")
+			}
 			switch tc.action {
 			case "enter":
 				m, _ = update(m, special(tea.KeyEnter))
 			case "click":
 				m, _ = clickTarget(t, m, "terminalPrompt.confirm")
-			case "later":
-				m, _ = update(m, special(tea.KeyEsc), key("q"))
+			case "cancel":
+				m, cmd = update(m, special(tea.KeyTab), special(tea.KeyEnter))
+			case "click-cancel":
+				m, cmd = clickTarget(t, m, "terminalPrompt.cancel")
 			case "quit":
 				m, _ = update(m, key("q"))
 			}
-			if !m.quitting || m.exitResult.ActivationToPaste != tc.want {
-				t.Fatalf("quitting=%t, activation to paste=%q, want %q", m.quitting, m.exitResult.ActivationToPaste, tc.want)
+			if strings.Contains(tc.action, "cancel") {
+				m, _ = update(m, actionCmd(t, cmd)())
+				if backend.calls != 1 || m.snapshot.TerminalProxy.Desired || m.snapshot.TerminalProxy.State != "off" {
+					t.Fatal("cancel should turn the proxy off")
+				}
+			}
+			if m.quitting == strings.Contains(tc.action, "cancel") || m.exitResult != tc.want {
+				t.Fatalf("quitting=%t, exit result=%+v, want %+v", m.quitting, m.exitResult, tc.want)
 			}
 		})
+	}
+}
+
+func TestTerminalTemporaryBashChoices(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, choice := range []string{"enter", "click", "cancel", "escape", "stale", "stopped", "unavailable"} {
+			t.Run(language+"/"+choice, func(t *testing.T) {
+				b := &terminalBackend{fakeBackend: hostTUNBackend()}
+				b.snapshot.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash", CanStartBash: true}
+				b.snapshot.Service.Active, b.snapshot.Service.State, b.snapshot.TerminalPort = true, "active", 17891
+				m := ready(b.fakeBackend)
+				defer m.stopRuntime()
+				m.backend, m.locale, m.focus = b, i18n.New(language), "terminal.toggle"
+				m.width, m.height = 40, 16
+				m.layout()
+				enter := special(tea.KeyEnter)
+				m, _ = update(m, enter)
+				plain := ansi.Strip(m.screen)
+				if !m.terminalPrompt.temporary || m.terminalPrompt.focus != "terminalPrompt.confirm" ||
+					!strings.Contains(plain, "exit") || !strings.Contains(plain, m.tr("terminal.useNow")) ||
+					!strings.Contains(plain, m.tr("wizard.cancel")) {
+					t.Fatalf("missing temporary shell choice:\n%s", plain)
+				}
+				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
+				if m.form != terminalForm || m.quitting {
+					t.Fatal("repeated key launched a shell")
+				}
+				switch choice {
+				case "click":
+					m, _ = clickTarget(t, m, "terminalPrompt.confirm")
+				case "cancel":
+					m, _ = update(m, special(tea.KeyTab), enter)
+					if m.network.Open {
+						t.Fatal("cancel opened settings")
+					}
+				case "escape":
+					m, _ = update(m, special(tea.KeyEscape))
+					if m.network.Open {
+						t.Fatal("Escape opened settings")
+					}
+				default:
+					switch choice {
+					case "stale":
+						m.snapshotStale = true
+					case "stopped":
+						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
+					case "unavailable":
+						m.snapshot.TerminalProxy.CanStartBash = false
+					}
+					m, _ = update(m, enter)
+				}
+				start := choice == "enter" || choice == "click"
+				if m.form != "" || m.quitting != start || m.exitResult != (ExitResult{TemporaryBash: start}) || b.calls != 0 || b.starts != 0 {
+					t.Fatalf("unexpected shell handoff: %+v, quitting=%t, requests=%d", m.exitResult, m.quitting, b.calls)
+				}
+			})
+		}
+	}
+}
+
+func TestTerminalTemporaryBashStartsCoreOnlyAfterConfirmation(t *testing.T) {
+	b := &terminalBackend{fakeBackend: hostTUNBackend()}
+	b.snapshot.TerminalProxy = shellproxy.Status{State: "unsupported", CanStartBash: true}
+	b.control = func(_ context.Context, action string) error {
+		if action != "start" {
+			return errors.New("unexpected core action")
+		}
+		b.starts++
+		b.snapshot.Service.Active, b.snapshot.Service.State, b.snapshot.TerminalPort = true, "active", 17891
+		return nil
+	}
+	m := ready(b.fakeBackend)
+	defer m.stopRuntime()
+	m.backend, m.focus = b, "terminal.toggle"
+	m.layout()
+	enter := special(tea.KeyEnter)
+	m, _ = update(m, enter)
+	if m.form != terminalForm || m.terminalPrompt.focus != "terminalPrompt.cancel" || b.starts != 0 {
+		t.Fatal("starting the core must default to cancel")
+	}
+	m, cmd := update(m, special(tea.KeyTab), enter)
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.terminalPrompt.temporary || m.quitting || b.starts != 1 || b.calls != 0 {
+		t.Fatalf("core start skipped the temporary shell choice: %s", ansi.Strip(m.screen))
+	}
+}
+
+func TestTerminalTemporaryBashRetryAfterUnconfirmedStart(t *testing.T) {
+	b := &terminalBackend{fakeBackend: hostTUNBackend()}
+	b.snapshot.TerminalProxy = shellproxy.Status{State: "unsupported", Shell: "dash", CanStartBash: true}
+	b.control = func(context.Context, string) error {
+		b.starts++
+		b.snapshot.Service.Active, b.snapshot.Service.State = true, "active"
+		b.snapshot.TerminalPortIssue = app.TerminalProbeFailed
+		return errors.New("could not confirm startup")
+	}
+	m := ready(b.fakeBackend)
+	defer m.stopRuntime()
+	m.backend, m.focus = b, "terminal.toggle"
+	m.layout()
+	enter := special(tea.KeyEnter)
+	m, cmd := update(m, enter, special(tea.KeyTab), enter)
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.form != "" || m.quitting || m.exitResult.TemporaryBash || hasAction(m.targets, "terminal.toggle") {
+		t.Fatal("unverified startup offered a shell")
+	}
+	// Only a new, verified observation and another user action can proceed.
+	b.snapshot.TerminalPortIssue, b.snapshot.TerminalPort = 0, 17891
+	m.adoptSnapshot(b.snapshot)
+	m.focus = "terminal.toggle"
+	m.layout()
+	m, _ = update(m, enter)
+	if !m.terminalPrompt.temporary || m.quitting || b.starts != 1 || b.calls != 0 {
+		t.Fatalf("retry did not reuse the running core: %s", ansi.Strip(m.screen))
 	}
 }
 

@@ -90,7 +90,7 @@ func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 			if p.Kind == "terminal" {
 				p.Terminal.MixedPort = p.Current.MixedPort
 				switch {
-				case networkview.ActivationCommand(m.snapshot.TerminalProxy) != "":
+				case networkview.IntegrationCommand(m.snapshot.TerminalProxy) != "":
 					p.Focus = "terminal.copyActivation"
 				case m.canUpdateTerminalIntegration():
 					p.Focus = "terminal.updateIntegration"
@@ -290,7 +290,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		}
 	case "terminal.copyActivation":
 		if p.Open && p.Kind == "terminal" && p.Step == "edit" {
-			if command := networkview.ActivationCommand(m.snapshot.TerminalProxy); command != "" {
+			if command := networkview.IntegrationCommand(m.snapshot.TerminalProxy); command != "" {
 				return m.notifyCopyRequest(tea.SetClipboard(command), false)
 			}
 		}

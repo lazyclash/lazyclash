@@ -515,6 +515,9 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 			}
 		}
 		if !configSwitchPlaced {
+			if row.middle != "" {
+				note, noteColor = cmp.Or(note, row.middle), cmp.Or(noteColor, row.middleColor)
+			}
 			if x == 0 {
 				b.Blank()
 				if row.rightAlign {

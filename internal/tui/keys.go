@@ -371,8 +371,13 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	case "tun-confirm":
 		return m.confirmationKey(k, &m.tunFocus, "tun", m.tunConfirmationAction)
 	case terminalForm:
-		if m.terminalPrompt.command != "" && k.String() == "q" && !k.IsRepeat {
-			return m.requestQuit()
+		if m.terminalPrompt.activation() && !k.IsRepeat {
+			switch k.String() {
+			case "q":
+				return m.requestQuit()
+			case "esc":
+				return m.terminalPromptAction("terminalPrompt.cancel")
+			}
 		}
 		return m.confirmationKey(k, &m.terminalPrompt.focus, "terminalPrompt", m.terminalPromptAction)
 	case iconPreviewForm:

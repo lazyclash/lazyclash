@@ -155,7 +155,7 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 	w, h := m.width, m.modalHeight()
 	floating := p.Kind != "" || m.canFloatDocument()
 	if p.Kind != "" {
-		w, h = p.DialogWidth(w, networkview.ActivationCommand(m.snapshot.TerminalProxy), m.icons()), m.height-2
+		w, h = p.DialogWidth(w, networkview.IntegrationCommand(m.snapshot.TerminalProxy), m.icons()), m.height-2
 	} else if floating {
 		w, h = min(78, w-12), h-4
 	}

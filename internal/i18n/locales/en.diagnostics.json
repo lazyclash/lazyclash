@@ -29,6 +29,7 @@
   "diagnostic.settings.socketPrivate": "the Unix socket requires an existing private directory accessible only to the Mihomo account",
   "diagnostic.settings.tlsFile": "HTTPS certificate and private key must refer to existing regular files",
   "diagnostic.shell.interactive": "Terminal proxy requires an interactive Bash, Zsh or Fish session on Linux",
+  "diagnostic.shell.temporary": "This shell cannot switch the proxy automatically. Run lazyclash, turn on Terminal Proxy and choose Enable now to open Bash with the proxy enabled.",
   "diagnostic.shell.referenceConflict": "check the existing lazyclash startup reference in %s for edits or duplicates, then retry",
   "diagnostic.shell.scriptConflict": "the integration script %s has local changes; move it to a backup location and retry",
   "diagnostic.shell.startupMoved": "the recorded startup file %s is no longer selected by this shell; check the startup files before reinstalling",

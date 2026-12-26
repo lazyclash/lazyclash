@@ -30,12 +30,14 @@ func overviewNetworkCard(o View, width int) cardBlock {
 		o.networkRow("system.toggle", networkview.SystemDetails, tr("dashboard.field.systemProxy"), network.DesktopStatus()),
 		o.networkRow("tun.toggle", networkview.TUNDetails, network.TUNLabel(), network.TUNStatus()),
 	}
-	for i, key := range []string{"dashboard.network.terminalShort", "dashboard.network.desktopShort"} {
-		if !rows[i].fits(inner) {
-			rows[i].name = tr(key)
-		}
+	// All three rows share the gear column. A long status on one row can
+	// require a shorter name on another.
+	available := availableNetworkNameWidth(rows, inner)
+	if max(rows[0].labelWidth(), rows[1].labelWidth()) > available {
+		rows[0].name = tr("dashboard.network.terminalShort")
+		rows[1].name = tr("dashboard.network.desktopShort")
 	}
-	if !rows[0].fits(inner) && terminal.Waiting && !terminal.Toggle.Pending && o.Snapshot.TerminalProxy.State == "pending" {
+	if rows[0].labelWidth() > available && terminal.Waiting && !terminal.Toggle.Pending && o.Snapshot.TerminalProxy.State == "pending" {
 		terminal.Message = tr("dashboard.network.pendingShort")
 		rows[0] = o.networkRow("terminal.toggle", networkview.TerminalDetails, rows[0].name, terminal)
 	}
@@ -47,7 +49,7 @@ func overviewNetworkCard(o View, width int) cardBlock {
 // without adding a focus stop or a pointer target.
 type networkRow struct {
 	name, state, slider string
-	hideState           bool
+	stateHint           string
 	detail              string
 	detailWidth         int
 	id, hint            string
@@ -57,21 +59,10 @@ type networkRow struct {
 func (o View) networkRow(id, detail, name string, c widget.StatusControl) networkRow {
 	o.Focus = o.PointerFocus.Keyboard(o.Focus)
 	text, color := c.Summary()
-	switching := c.Toggle.Pending || c.Waiting
-	if o.Icons == widget.BasicIcons {
-		// Basic mode keeps settled on/off labels out of the compact row. A
-		// transition remains useful feedback and belongs in the shared state
-		// column just like it does on the settings page.
-		if switching {
-			text = c.Label()
-		} else {
-			text = ""
-		}
-	}
 	// Keep the last observed position while a write uses its own pending
 	// marker.
 	track := widget.Switch{On: c.Toggle.On, Disabled: !c.Toggle.Enabled(), Pending: c.Toggle.Pending}
-	row := networkRow{name: name, surface: theme.Panel, hideState: text == ""}
+	row := networkRow{name: name, surface: theme.Panel, stateHint: c.HintKey}
 	// Keep the detail icon and its column while an operation is running. The
 	// action is removed separately below so the card does not reflow when the
 	// page enters its busy state.

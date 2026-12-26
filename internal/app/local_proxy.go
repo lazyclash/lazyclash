@@ -60,6 +60,13 @@ func (s Snapshot) TerminalCanStart() bool {
 	return s.Installed && s.ServiceError == "" && serviceStopped(s.Service)
 }
 
+// TerminalCanOpenBash also covers the flow that asks to start Mihomo first.
+// A previously observed port is not sufficient after a failed probe.
+func (s Snapshot) TerminalCanOpenBash() bool {
+	return s.Installed && !serviceChanging(s.Service) && s.TerminalProxy.State == "unsupported" && s.TerminalProxy.CanStartBash &&
+		(s.TerminalCanStart() || s.TerminalListenerIssue() == 0)
+}
+
 func (s Snapshot) TerminalBypassesAll() bool {
 	return slices.Contains(strings.Split(s.TerminalBypass.Current, ","), "*")
 }

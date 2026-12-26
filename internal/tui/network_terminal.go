@@ -129,6 +129,11 @@ func (m *Model) terminalConfigFields(d *modal.Document) {
 		}
 	case state == "unsupported":
 		d.Value(m.tr("network.terminalConfig.state"), m.tr(view.ManualStatusKey()))
+		if m.snapshot.TerminalCanOpenBash() {
+			d.Hint(m.tr("dashboard.network.temporaryHelp"))
+		} else {
+			d.Hint(m.tr("network.manualConfig.direct"))
+		}
 	case status.RevisionOnly:
 		label := m.terminalDefaultLabel(status.Desired)
 		d.Value(m.tr("network.terminalConfig.state"), m.tr("terminal.state.unchanged", label))
@@ -141,10 +146,14 @@ func (m *Model) terminalConfigFields(d *modal.Document) {
 	if detail := view.TerminalDiagnostic(); detail != "" {
 		d.Line(layout.Clean(detail))
 	}
-	if command := networkview.ActivationCommand(status); command != "" {
+	if command := networkview.IntegrationCommand(status); command != "" {
 		d.Blank()
 		m.activationCommand(d, command)
-		d.Hint(m.tr("terminal.activation"))
+		if status.State == "off" {
+			d.Hint(m.tr("terminal.loadOnly"))
+		} else {
+			d.Hint(m.tr("terminal.activation"))
+		}
 		d.Blank()
 	}
 	p := &m.network

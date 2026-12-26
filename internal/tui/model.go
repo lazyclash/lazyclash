@@ -199,9 +199,10 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 }
 
 type ExitResult struct {
-	// ActivationToPaste is the command sent to the terminal on Copy and quit.
-	// The terminal may ignore the clipboard request.
-	ActivationToPaste string
+	// An unsupported caller can use a session-only Bash hook.
+	TemporaryBash bool
+	// A nonzero revision requests a subshell after terminal restoration.
+	SubshellRevision uint64
 }
 
 func Run(ctx context.Context, backend Backend, websites websiteStore, languages ...string) error {

@@ -42,12 +42,14 @@ func TestCompactOverviewFirstScreen(t *testing.T) {
 			p := o.Page(width)
 			tr := o.Locale.T
 			profile := tr("dashboard.profile.active") + "  Daily projects"
+			terminal := tr("terminal.title")
 			if language == i18n.English && width == 36 {
 				profile = tr("dashboard.profile.active") + " Daily projects"
+				terminal = tr("dashboard.network.terminalShort")
 			}
 			first := ansi.Strip(strings.Join(p.Lines[:o.ViewportHeight], "\n"))
 			for _, text := range []string{tr("settings.userService"), tr("dashboard.status.running"), tr("dashboard.core.stop"),
-				profile, tr("terminal.title"), tr("dashboard.network.virtualNIC"), "↓ 4.0 KB/s", "↑ 2.0 KB/s"} {
+				profile, terminal, tr("dashboard.network.virtualNIC"), "↓ 4.0 KB/s", "↑ 2.0 KB/s"} {
 				if !strings.Contains(first, text) {
 					t.Fatalf("%s/%d: missing %q on first screen:\n%s", language, width, text, first)
 				}

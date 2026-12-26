@@ -11,6 +11,11 @@ func TestGoRunInvocation(t *testing.T) {
 	}{
 		{[]string{"go", "run", "."}, true},
 		{[]string{"/usr/local/go/bin/go", "run", ".", "status"}, true},
+		{[]string{"go", "run", "-race", "-trimpath", "./"}, true},
+		{[]string{"go", "run", "main.go"}, true},
+		{[]string{"go", "run", "-exec", "wrapper", "."}, false},
+		{[]string{"go", "run", "-v", "./other", "."}, false},
+		{[]string{"go", "run", "-race"}, false},
 		{[]string{"go", "test", "."}, false},
 		{[]string{"go", "run", "./other", "run", "."}, false},
 		{[]string{"go", "run"}, false},

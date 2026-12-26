@@ -15,6 +15,7 @@ import (
 type StatusControl struct {
 	Icons                             Icons
 	MessageIcon                       string
+	HintKey                           string
 	Toggle                            Switch
 	OnLabel, OffLabel, Message, Color string
 	Waiting                           bool

@@ -110,7 +110,15 @@ func (o State) TerminalStatus() widget.StatusControl {
 	case "customized":
 		control.Message = o.statusText("dashboard.network.customized", "settings.network.customized")
 	case "", "unsupported":
-		control.Message = tr(o.ManualStatusKey())
+		key := o.ManualStatusKey()
+		switch key {
+		case "dashboard.network.temporary":
+			control.HintKey, control.Color = "dashboard.network.temporaryHelp", theme.Accent
+		case "dashboard.network.manual", "network.manualConfig.setup", "network.manualConfig.address":
+			key = "dashboard.network.manual"
+			control.HintKey = "dashboard.network.manualHelp"
+		}
+		control.Message = tr(key)
 	default:
 		control.Message = tr("dashboard.status.unknown")
 	}
@@ -150,14 +158,18 @@ func (o State) ManualStatusKey() string {
 	switch {
 	case o.StateUnavailable || o.Snapshot.ServiceError != "":
 		return "dashboard.status.unknown"
+	case o.Snapshot.TerminalCanOpenBash():
+		return "dashboard.network.temporary"
 	case !o.Snapshot.Service.Active:
 		return "network.manualConfig.stopped"
-	case o.Snapshot.TerminalPort <= 0:
+	case o.Snapshot.TerminalListenerIssue() != 0:
 		issue := o.portIssue()
 		if o.Overview {
 			return issue.Summary
 		}
 		return issue.Reason
+	case o.Snapshot.TerminalProxy.CanStartBash:
+		return "dashboard.status.unknown"
 	case o.Overview:
 		return "dashboard.network.manual"
 	case shellproxy.ManualShell(o.Snapshot.TerminalProxy.Shell):
@@ -168,10 +180,17 @@ func (o State) ManualStatusKey() string {
 }
 
 func ManualPort(s app.Snapshot) int {
-	if !s.Service.Active || s.ServiceError != "" || TerminalAuthMismatch(s) {
+	if s.TerminalListenerIssue() != 0 {
 		return 0
 	}
 	return s.TerminalPort
+}
+
+func IntegrationCommand(status shellproxy.Status) string {
+	if status.State == "off" && status.Installed && !status.Loaded {
+		return status.LoadCommand
+	}
+	return ActivationCommand(status)
 }
 
 func ActivationCommand(status shellproxy.Status) string {

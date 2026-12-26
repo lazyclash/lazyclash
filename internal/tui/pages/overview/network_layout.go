@@ -16,17 +16,15 @@ func (r networkRow) actionWidth() int {
 	return ansi.StringWidth(r.slider)
 }
 
-func (r networkRow) fits(width int) bool {
-	// The switch includes its own focus gutter.
-	stateWidth := ansi.StringWidth(r.state)
-	if r.hideState {
-		stateWidth = 0
+func availableNetworkNameWidth(rows []networkRow, width int) int {
+	remaining, detail := width, 0
+	for _, r := range rows {
+		remaining = min(remaining, width-ansi.StringWidth(r.state)-r.actionWidth())
+		if r.detailWidth > 0 {
+			detail = max(detail, r.detailWidth+1)
+		}
 	}
-	leading := r.labelWidth() + 1
-	if r.detailWidth > 0 {
-		leading += r.detailWidth + 1
-	}
-	return leading+stateWidth+r.actionWidth() <= width
+	return remaining - detail - 1
 }
 
 func overviewNetworkBody(o View, rows []networkRow, width, pairedHeight int) (layout.Block, []widget.RowArea) {
@@ -43,18 +41,11 @@ func overviewNetworkBody(o View, rows []networkRow, width, pairedHeight int) (la
 	if detailWidth > 0 {
 		leadingWidth += detailWidth + 1
 	}
-	// Use the same one-cell minimum gap as fits and render. A second
-	// mandatory space would displace the column during a narrow write.
 	stateX := max(leadingWidth, (width+leadingWidth-stateWidth-actionWidth)/2)
-	for _, r := range rows {
-		if r.fits(width) {
-			stateX = min(stateX, width-r.actionWidth()-ansi.StringWidth(r.state))
-		}
-	}
 	var lines []layout.Block
 	height := 0
 	for _, r := range rows {
-		b := r.render(o, width, max(stateX, leadingWidth), nameWidth, detailWidth)
+		b := r.render(o, width, stateX, nameWidth, detailWidth)
 		lines = append(lines, b)
 		height += len(b.Lines)
 	}
@@ -112,22 +103,30 @@ func (r networkRow) render(o View, width, stateX, nameWidth, detailWidth int) la
 		if detail != "" {
 			b.Lines[0] += detail
 			if o.networkDetailAvailable(r.detail) {
-				b.Targets = append(b.Targets, layout.Region{ID: r.detail, X: detailColumn, Y: 0, W: r.detailWidth, H: 1})
+				hit := layout.Region{ID: r.detail, X: detailColumn, W: r.detailWidth, H: 1}
+				if o.Tooltips && r.stateHint != "" {
+					hit = hit.WithTooltip(r.stateHint)
+					hit.Tooltip.KeepKeyHints = true
+				}
+				b.Targets = append(b.Targets, hit)
 			}
 		} else {
 			b.Lines[0] += layout.Pad("", detailWidth)
 		}
 		b.Lines[0] = layout.Pad(b.Lines[0], leadingEnd)
 	}
-	// Preserve long translations by moving the switch to the next line.
+	// A narrow card can put the state and switch together below the name.
 	n := ansi.StringWidth(r.state)
-	if r.hideState {
-		// Basic icon mode keeps the row to its label, settings icon and switch.
-	} else if n+ansi.StringWidth(r.name)+1 <= width {
-		x := max(leadingEnd, min(stateX, width-n))
-		b.Lines[0] = layout.Pad(b.Lines[0], x) + r.state
+	stateY := 0
+	if leadingEnd+n+r.actionWidth() <= width {
+		b.Lines[0] = layout.Pad(b.Lines[0], stateX) + r.state
 	} else {
+		stateX, stateY = 0, len(b.Lines)
 		b.Append(overviewTextBlock([]string{r.state}, width))
+	}
+	if o.Tooltips && r.stateHint != "" && o.networkDetailAvailable(r.detail) {
+		tip := layout.Tooltip{Owner: r.detail, MessageKey: r.stateHint, KeepKeyHints: true}
+		b.Targets = append(b.Targets, layout.Region{ID: tip.ID(), X: stateX, Y: stateY, W: min(n, width), H: len(b.Lines) - stateY, Tooltip: tip})
 	}
 	face := layout.Crop(r.slider, width)
 	w, gutter := ansi.StringWidth(face), 2

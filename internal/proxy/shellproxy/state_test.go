@@ -89,26 +89,16 @@ func TestPendingFirstSourceUsesLatestIntentAndRequiresApplicationACK(t *testing.
 	if err != nil || status.State != "pending" || status.Applied || !status.Desired || status.ActivationCommand == "" {
 		t.Fatalf("pending = %+v, %v", status, err)
 	}
-	notice, err := m.TakeNotice()
-	if err != nil || notice == "" {
-		t.Fatalf("first notice %q %v", notice, err)
-	}
-	if notice, err = m.TakeNotice(); err != nil || notice != "" {
-		t.Fatalf("duplicate notice %q %v", notice, err)
-	}
 	if err = m.Set(false, endpoint); err != nil {
 		t.Fatal(err)
 	}
 	status, err = m.Current()
-	if err != nil || status.ActivationCommand != "" {
+	if err != nil || status.State != "off" || status.Desired || status.ActivationCommand != "" || status.LoadCommand != m.ActivationCommand(owner.Shell) {
 		t.Fatalf("canceled request still suggests sourcing the hook: %+v, %v", status, err)
 	}
 	endpoint.Port = 8899
 	if err = m.Set(true, endpoint); err != nil {
 		t.Fatal(err)
-	}
-	if notice, err = m.TakeNotice(); err != nil || notice != "" {
-		t.Fatalf("updated intent repeated notice %q %v", notice, err)
 	}
 	attachment, err := m.Attach("bash", owner.PID, "")
 	testutil.NoError(t, err)

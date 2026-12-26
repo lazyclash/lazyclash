@@ -15,6 +15,10 @@ func (m *Model) terminalProxyAction(enabled bool) tea.Cmd {
 		m.form, m.terminalPrompt = terminalForm, terminalPrompt{focus: "terminalPrompt.cancel"}
 		return nil
 	}
+	if enabled && m.snapshot.TerminalProxy.CanStartBash {
+		m.offerTemporaryBash()
+		return nil
+	}
 	backend, ok := m.backend.(terminalProxyBackend)
 	if !ok {
 		return nil

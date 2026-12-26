@@ -372,6 +372,19 @@ func TestTerminalActivationShowsAndCopiesThePendingShellCommand(t *testing.T) {
 	}
 }
 
+func TestTerminalActivationCommandAfterCancel(t *testing.T) {
+	b := hostTUNBackend()
+	const command = "source '/home/test/bash.sh'"
+	b.snapshot.TerminalProxy = shellproxy.Status{State: "off", Installed: true, LoadCommand: command}
+	m := ready(b)
+	defer m.stopRuntime()
+	m.width, m.height = 120, 32
+	m = openTerminalSettingsForTest(t, m)
+	if !hasAction(m.targets, "terminal.copyActivation") || !strings.Contains(ansi.Strip(m.screen), command) {
+		t.Fatal("missing manual load command after cancellation")
+	}
+}
+
 func TestTerminalActivationDropsACommandThatIsNoLongerPending(t *testing.T) {
 	b := hostTUNBackend()
 	b.snapshot.TerminalProxy = shellproxy.Status{State: "pending", Pending: true, ActivationCommand: "source '/home/test/bash.sh'"}

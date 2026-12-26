@@ -117,7 +117,7 @@ func TestNetworkCardShowsQuickSwitchesAndConfigGears(t *testing.T) {
 	}
 }
 
-func TestNetworkCardBasicModeHidesIdleStateText(t *testing.T) {
+func TestNetworkCardShowsIdleStateWithEitherIconSet(t *testing.T) {
 	o := Options{Locale: i18n.New(i18n.English)}
 	s := &o.Snapshot
 	s.Installed, s.Service.Active = true, true
@@ -127,16 +127,17 @@ func TestNetworkCardBasicModeHidesIdleStateText(t *testing.T) {
 	s.Capabilities.TUN.Supported = true
 	s.TUNActual = new(false)
 
-	card := NetworkCard(o, 80)
-	for _, id := range []string{"network.terminalDetails", "network.systemDetails", "network.tunDetails"} {
-		target, ok := networkTarget(card, id)
-		if !ok {
-			t.Fatalf("missing network config target %s", id)
-		}
-		line := ansi.Strip(card.Lines[target.Y])
-		for _, key := range []string{"dashboard.network.on", "dashboard.network.off", "dashboard.network.updating"} {
-			if strings.Contains(line, o.Locale.T(key)) {
-				t.Fatalf("idle basic row %s exposed %q: %q", id, key, line)
+	for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
+		o.Icons = icons
+		card := NetworkCard(o, 80)
+		for _, id := range []string{"network.terminalDetails", "network.systemDetails", "network.tunDetails"} {
+			target, ok := networkTarget(card, id)
+			if !ok {
+				t.Fatalf("missing network config target %s", id)
+			}
+			line := ansi.Strip(card.Lines[target.Y])
+			if strings.Count(line, o.Locale.T("dashboard.network.off")) != 1 || strings.Contains(line, "◌") {
+				t.Fatalf("wrong settled state for %s: %q", id, line)
 			}
 		}
 	}

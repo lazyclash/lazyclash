@@ -51,10 +51,13 @@
   "terminal.state.syncing": "Proxy settings will sync on exit",
   "terminal.startTitle": "Enable Terminal Proxy",
   "terminal.startHelp": "Mihomo is stopped. Enabling the proxy in this terminal will start Mihomo and leave it running after you quit.",
+  "terminal.temporaryStartHelp": "Start Mihomo, then choose whether to open Bash with the proxy enabled. Mihomo will keep running after you exit Bash.",
   "terminal.startConfirm": "Start and enable",
   "terminal.starting": "Starting Mihomo and enabling Terminal Proxy",
   "terminal.activateTitle": "First-Time Terminal Proxy Setup",
-  "terminal.activateHelp": "Quit lazyclash, then paste and run this command in this terminal.",
-  "terminal.later": "Later",
-  "terminal.copyQuit": "Copy and quit"
+  "terminal.temporaryTitle": "Enable the proxy in a new session",
+  "terminal.temporaryHelp": "This shell cannot switch the proxy automatically.\nEnable now opens Bash with the proxy enabled. Your startup files stay unchanged. Type exit to return.",
+  "network.manualConfig.direct": "Start lazyclash directly from interactive Bash, Zsh or Fish. Running it with sudo cannot enable the proxy for the original user.",
+  "terminal.useNow": "Enable now",
+  "terminal.useNowHelp": "Enable now opens a new shell with the proxy on. Type exit to return."
 }

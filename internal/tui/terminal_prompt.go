@@ -2,10 +2,8 @@ package tui
 
 import (
 	"context"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
@@ -19,27 +17,46 @@ import (
 const terminalForm = "terminal-prompt"
 
 type terminalPrompt struct {
-	focus   string
-	command string // Empty while confirming a core start.
+	focus     string
+	command   string
+	revision  uint64
+	temporary bool
 }
 
+func (p terminalPrompt) activation() bool { return p.temporary || p.command != "" }
+
 func (p terminalPrompt) labels() (string, string) {
-	if p.command != "" {
-		return "terminal.later", "terminal.copyQuit"
+	if p.activation() {
+		return "wizard.cancel", "terminal.useNow"
 	}
 	return "wizard.cancel", "terminal.startConfirm"
+}
+
+func (m *Model) offerTemporaryBash() {
+	view := m.navigationOptions().networkView()
+	if !m.quitting && m.inputLayer() == layerPage && m.snapshot.TerminalProxy.CanStartBash &&
+		m.snapshot.Service.Active && view.TerminalStatus().Toggle.Enabled() {
+		m.form, m.terminalPrompt = terminalForm, terminalPrompt{focus: "terminalPrompt.confirm", temporary: true}
+	}
 }
 
 func (m *Model) offerTerminalActivation() {
 	op := m.notification.operation
 	command := networkview.ActivationCommand(m.snapshot.TerminalProxy)
-	if command == "" || !m.snapshot.TerminalProxy.Desired || m.quitting || op.Page != m.page || m.inputLayer() != layerPage {
+	if m.quitting || op.Page != m.page || m.inputLayer() != layerPage {
+		return
+	}
+	if m.snapshot.TerminalProxy.CanStartBash {
+		m.offerTemporaryBash()
+		return
+	}
+	if command == "" || !m.snapshot.TerminalProxy.Desired {
 		return
 	}
 	if i := m.notification.Index(op.ID, op.Key); i >= 0 && m.notification.Items[i].Kind == "working" {
 		m.dismissNotificationID(m.notification.Items[i].ID)
 	}
-	m.form, m.terminalPrompt = terminalForm, terminalPrompt{focus: "terminalPrompt.confirm", command: command}
+	m.form, m.terminalPrompt = terminalForm, terminalPrompt{focus: "terminalPrompt.confirm", command: command, revision: m.snapshot.TerminalProxy.Revision}
 }
 
 func (m *Model) renderTerminalPrompt(base string) (string, []layout.Region) {
@@ -47,19 +64,14 @@ func (m *Model) renderTerminalPrompt(base string) (string, []layout.Region) {
 	title := m.tr("terminal.startTitle")
 	details := []string{m.tr("terminal.startHelp")}
 	width := min(m.width, 72)
-	if p.command != "" {
+	if p.temporary {
+		title = m.tr("terminal.temporaryTitle")
+		details = []string{m.tr("terminal.temporaryHelp")}
+	} else if p.command != "" {
 		title = m.tr("terminal.activateTitle")
-		inner := max(1, width-2*widget.DialogPadding)
-		help := m.tr("terminal.activateHelp")
-		if ansi.StringWidth(help) > inner {
-			// Break between steps so the final punctuation never wraps alone.
-			help = strings.Replace(help, "，", "，\n", 1)
-		}
-		details = []string{help, ""}
-		// Preserve whitespace in quoted paths across soft line breaks.
-		for line := range strings.SplitSeq(ansi.Hardwrap(layout.Clean(p.command), inner, true), "\n") {
-			details = append(details, theme.Render(line, theme.Info, modalBackground, false))
-		}
+		details = []string{m.tr("terminal.useNowHelp")}
+	} else if m.snapshot.TerminalCanOpenBash() {
+		details = []string{m.tr("terminal.temporaryStartHelp")}
 	}
 	cancel, confirm := p.labels()
 	b := modal.Confirmation(width, m.modalHeight(), theme.Render(title, theme.Foreground, modalBackground, false), details,
@@ -79,17 +91,29 @@ func (m *Model) terminalPromptAction(id string) tea.Cmd {
 	if id != "terminalPrompt.cancel" && (id != "terminalPrompt.confirm" || !m.targetVisible(id)) {
 		return nil
 	}
-	command := m.terminalPrompt.command
+	p := m.terminalPrompt
 	m.form, m.terminalPrompt = "", terminalPrompt{}
+	if p.command != "" {
+		status := m.snapshot.TerminalProxy
+		if m.snapshotStale || !status.Desired || p.revision != status.Revision || p.command != networkview.ActivationCommand(status) {
+			return nil
+		}
+		if id == "terminalPrompt.cancel" {
+			return m.terminalProxyAction(false)
+		}
+		m.exitResult.SubshellRevision = p.revision
+		return m.requestQuit()
+	}
 	if id == "terminalPrompt.cancel" {
 		return nil
 	}
-	if command != "" {
-		if m.snapshotStale || !m.snapshot.TerminalProxy.Desired || command != networkview.ActivationCommand(m.snapshot.TerminalProxy) {
+	if p.temporary {
+		if m.snapshotStale || !m.snapshot.TerminalProxy.CanStartBash || !m.snapshot.Service.Active ||
+			!m.navigationOptions().networkView().TerminalStatus().Toggle.Enabled() {
 			return nil
 		}
-		m.exitResult.ActivationToPaste = command
-		return tea.Sequence(tea.SetClipboard(command), m.requestQuit())
+		m.exitResult.TemporaryBash = true
+		return m.requestQuit()
 	}
 	if on, ok := m.navigationOptions().networkView().TerminalStatus().Toggle.Intent(); !ok || !on {
 		return nil
@@ -98,6 +122,16 @@ func (m *Model) terminalPromptAction(id string) tea.Cmd {
 }
 
 func (m *Model) startTerminalProxy(conflict *app.StartPortConflict, port int) tea.Cmd {
+	op := notificationOperation{Key: "terminal-proxy", Context: m.tr("terminal.title")}
+	if m.snapshot.TerminalProxy.CanStartBash {
+		backend := m.backend
+		return m.begin(m.tr("terminal.starting"), "", func(ctx context.Context) error {
+			if conflict != nil {
+				return backend.StartWithPort(ctx, conflict, port)
+			}
+			return backend.Control(ctx, "start")
+		}, op)
+	}
 	backend, ok := m.backend.(interface {
 		terminalProxyBackend
 		EnsureTerminalProxy(context.Context) (shellproxy.Status, error)
@@ -115,5 +149,5 @@ func (m *Model) startTerminalProxy(conflict *app.StartPortConflict, port int) te
 		}
 		_, err := backend.EnsureTerminalProxy(ctx)
 		return err
-	}, notificationOperation{Key: "terminal-proxy", Context: m.tr("terminal.title")})
+	}, op)
 }
