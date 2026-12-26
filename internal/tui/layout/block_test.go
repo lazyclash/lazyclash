@@ -6,6 +6,21 @@ import (
 	"testing"
 )
 
+func TestRevealScrollKeepsStackedLabelWithEditor(t *testing.T) {
+	field := Region{Y: 8, W: 24, H: 3, InputLabel: image.Rect(0, -1, 12, 0)}
+	for _, tc := range []struct{ scroll, height, inset, want int }{
+		{8, 4, 0, 7}, // Label just above the viewport.
+		{9, 5, 1, 6}, // A pinned heading occupies the first row.
+		{8, 3, 0, 8}, // Only the editor fits.
+		{1, 4, 0, 7}, // Moving down reveals the entire field.
+		{4, 9, 0, 4}, // Already visible.
+	} {
+		if got := RevealScroll(tc.scroll, tc.height, tc.inset, field); got != tc.want {
+			t.Errorf("RevealScroll(%d, %d, %d) = %d, want %d", tc.scroll, tc.height, tc.inset, got, tc.want)
+		}
+	}
+}
+
 func TestClipRowsKeepsVisibleHitsInLogicalOrder(t *testing.T) {
 	b := Block{
 		Lines: []string{"title", "top", "field", "bottom", "status"},

@@ -11,9 +11,13 @@ type Region struct {
 	ID         string
 	X, Y, W, H int
 	Tooltip    Tooltip `json:"-"`
-	// Nonzero only for a complete shared input frame. The editor starts two
-	// cells from its left edge and one row below its top edge.
-	InputWidth int
+	// InputWidth is the single-line viewport width excluding the cursor.
+	// InputOffset records a custom inset or a clipped multiline origin.
+	InputWidth  int
+	InputOffset image.Point `json:"-"`
+	// InputLabel is relative to the editor. Clicking it focuses the same
+	// editor without enlarging the clickable text area.
+	InputLabel image.Rectangle `json:"-"`
 	// A trailing dropdown grows a wider popup to the left of its face.
 	SelectRight bool
 	// The final line contains a switch, sometimes after a wrapped caption.
@@ -28,13 +32,31 @@ type Region struct {
 	PointerOnly bool  `json:"-"`
 }
 
+func (r Region) InputOrigin() image.Point {
+	inset := r.InputOffset
+	if inset == (image.Point{}) && r.InputWidth > 0 {
+		inset = image.Pt(2, r.H/2)
+	}
+	return image.Pt(r.X, r.Y).Add(inset)
+}
+
 func Clip(r Region, x, y, w, h int) (Region, bool) {
 	original := r
 	right, bottom := min(r.X+r.W, x+w), min(r.Y+r.H, y+h)
 	r.X, r.Y = max(r.X, x), max(r.Y, y)
 	r.W, r.H = right-r.X, bottom-r.Y
+	if !r.InputLabel.Empty() {
+		label := original.InputLabel.Add(image.Pt(original.X, original.Y)).Intersect(image.Rect(x, y, x+w, y+h))
+		r.InputLabel = label
+		if !label.Empty() {
+			r.InputLabel = label.Sub(image.Pt(r.X, r.Y))
+		}
+	}
 	if r.X != original.X || r.Y != original.Y || r.W != original.W || r.H != original.H {
 		r.InputWidth = 0
+		if r.InputOffset != (image.Point{}) {
+			r.InputOffset = r.InputOffset.Sub(image.Pt(r.X-original.X, r.Y-original.Y))
+		}
 		r.HoverInset = uint8(max(0, int(r.HoverInset)-(r.X-original.X)))
 		if r.TitleRow != 0 {
 			title := original.Anchor().Y

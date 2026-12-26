@@ -24,7 +24,8 @@ type Tooltip struct {
 func (b Tooltip) ID() string { return TooltipPrefix + b.Owner }
 
 func (r Region) Contains(x, y int) bool {
-	return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+	return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H ||
+		image.Pt(x-r.X, y-r.Y).In(r.InputLabel)
 }
 
 func (r Region) WithTooltip(key string) Region {
@@ -52,9 +53,10 @@ func RevealScroll(scroll, height, inset int, hit Region) int {
 	if hit.H > height-inset {
 		hit = hit.Anchor()
 	}
-	if hit.Y-inset < scroll {
-		scroll = max(0, hit.Y-inset)
-	}
+	// Reveal a stacked label with its field. If both cannot fit, the
+	// bottom edge of the editor takes priority.
+	top := hit.Y + min(0, hit.InputLabel.Min.Y)
+	scroll = max(0, min(scroll, top-inset))
 	if hit.Y+hit.H > scroll+height {
 		scroll = max(0, hit.Y+hit.H-height)
 	}

@@ -16,20 +16,31 @@ func (icons Icons) TooltipLabel(b layout.Tooltip, label, surface string, width i
 	width = max(1, width)
 	icon := ansi.Truncate(icons.Slot(TooltipIcon), width, "")
 	iconWidth := ansi.StringWidth(icon)
-	// Keep the right padding attached to the glyph during wrapping.
-	// Replace the temporary non-breaking space when painting the slot.
-	token := strings.ReplaceAll(icon, " ", "\u00a0")
-	lines := strings.Split(lipgloss.Wrap(label+" "+token, width, "/"), "\n")
+	// Reflow only the final line if its label and help slot cannot fit
+	// together. Earlier lines can still use the full width.
+	lines := strings.Split(lipgloss.Wrap(label, width, "/"), "\n")
 	last := len(lines) - 1
-	x := ansi.StringWidth(lines[last]) - iconWidth
+	if room := width - 1 - iconWidth; ansi.StringWidth(lines[last]) > room {
+		if room >= 2 {
+			tail := lipgloss.Wrap(lines[last], room, "/")
+			lines = append(lines[:last], strings.Split(tail, "\n")...)
+		} else {
+			// A wide character, space and icon cannot share this line.
+			lines = append(lines, "")
+		}
+		last = len(lines) - 1
+	}
+	x := ansi.StringWidth(lines[last])
+	if x > 0 {
+		lines[last] += " "
+		x++
+	}
 	iconColor := theme.Muted
 	if hover == b.ID() {
 		iconColor = theme.Accent
 	}
+	lines[last] += theme.Render(icon, iconColor, surface, dim)
 	for y, line := range lines {
-		if y == last {
-			line = ansi.Cut(line, 0, x) + theme.Render(icon, iconColor, surface, dim)
-		}
 		lines[y] = theme.Render(line, theme.Foreground, surface, dim)
 	}
 	block := layout.Block{Lines: lines}

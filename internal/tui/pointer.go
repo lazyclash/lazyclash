@@ -73,7 +73,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		if click, ok := event.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
 			var tab string
 			for _, target := range m.targets {
-				if click.X < target.X || click.X >= target.X+target.W || click.Y < target.Y || click.Y >= target.Y+target.H {
+				if !target.Contains(click.X, click.Y) {
 					continue
 				}
 				if target.ID == m.settings.Number.ID || m.notificationAction(target.ID) {

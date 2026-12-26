@@ -115,6 +115,10 @@ func InputBorder(focused, hovered, invalid bool) string {
 }
 
 func Input(input textinput.Model, o InputOptions) layout.Block {
+	return renderInput(&input, o)
+}
+
+func renderInput(input *textinput.Model, o InputOptions) layout.Block {
 	width, surface := max(1, o.Width), o.Surface
 	if surface == "" {
 		surface = theme.Background
@@ -129,11 +133,16 @@ func Input(input textinput.Model, o InputOptions) layout.Block {
 	trailingWidth := ansi.StringWidth(trailing)
 	inline := inputFieldInlineTrailing(width, trailingWidth, o.ClearID != "")
 	textWidth := InputTextWidth(width, trailingWidth, o.ClearID != "")
-	input = PrepareInput(input, textWidth, surface, o.Invalid)
-	value := theme.Render(layout.Pad(strings.ReplaceAll(input.View(), "\x00", ""), textWidth+1), theme.Foreground, surface, false)
+	*input = PrepareInput(*input, textWidth, surface, o.Invalid)
+	clearWidth := inputFieldClearWidth(width, o.ClearID != "")
+	// Bubbles cuts placeholders by rune count. Crop a view copy in cells so
+	// long hints show an ellipsis and recover their full text after a resize.
+	view := *input
+	view.Placeholder = layout.Crop(view.Placeholder, textWidth)
+	text := strings.ReplaceAll(view.View(), "\x00", "")
+	value := theme.Render(layout.Pad(text, textWidth+1), theme.Foreground, surface, false)
 	content := value
 	var targets []layout.Region
-	clearWidth := inputFieldClearWidth(width, o.ClearID != "")
 
 	if clearWidth > 0 {
 		clear := strings.Repeat(" ", clearWidth)
