@@ -284,7 +284,7 @@ func (p Model) Kind() Kind { return p.kind }
 
 func (p Model) Controls() []layout.Region { return p.controls }
 
-func (p Model) Input() (textinput.Model, bool) { return p.search, p.editing }
+func (p *Model) Input() (*textinput.Model, bool) { return &p.search, p.editing }
 
 // FloatingHeight keeps the provider viewport aligned to complete records.
 // Record heights come from the collection data, and adjacent records share

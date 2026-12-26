@@ -222,7 +222,7 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 			m.width, m.height = 120, 32
 			m.logsActivate("logs.search")
 			return m
-		}, func(m *Model) *textinput.Model { input := m.logs.Input(); return &input }},
+		}, func(m *Model) *textinput.Model { return m.logs.Input() }},
 		{"generic form", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.openForm(); return m }, func(m *Model) *textinput.Model { return &m.input }},
 		{"profile create", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.openProfileCreate(); return m }, func(m *Model) *textinput.Model { return m.profileCreateActive() }},
 		{"wizard local", func(*testing.T) Model { m := pageNavigationModel(); m.openWizard(true); return m }, func(m *Model) *textinput.Model { return &m.wizard.Local }},

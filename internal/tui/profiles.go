@@ -28,7 +28,6 @@ type profileDialogs struct {
 	expiryAt          int64
 	cancelExpiry      context.CancelFunc
 	menuProfile       string
-	textareaSelection string
 	yamlPaste         yamlPasteRequest
 	urlPastePending   bool
 	deleteFocus       string

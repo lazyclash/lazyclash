@@ -63,6 +63,7 @@ type Model struct {
 	snapshotStale         bool // A mutation finished without a new full observation.
 	busy, quitting        bool
 	ctrlQuit              ctrlCState
+	textareaDrag          string
 	id                    uint64
 	cancel                context.CancelFunc
 	opCtx                 context.Context

@@ -60,7 +60,7 @@ func newInlineProfileEditor(raw []byte) *inlineProfileEditor {
 
 func (m *Model) focusInlineProfileEditor(id string) tea.Cmd {
 	e := m.profileDialogs.editor.inline
-	m.endProfileTextareaSelection()
+	m.endTextareaDrag()
 	e.focus = id
 	if e.area == nil {
 		return nil

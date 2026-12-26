@@ -220,7 +220,7 @@ func (m *Model) saveProfileEditor(raw []byte) tea.Cmd {
 
 func (m *Model) closeProfileEditor() {
 	id := m.name
-	m.endProfileTextareaSelection()
+	m.endTextareaDrag()
 	m.profileDialogs.editor.cleanup()
 	m.profileDialogs.editor = profileEditorState{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""

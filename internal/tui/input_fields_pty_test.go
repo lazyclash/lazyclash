@@ -181,11 +181,10 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 	case "search-rules":
 		return &m.model.rules.Search
 	case "search-logs":
-		input := m.model.logs.Input()
-		return &input
+		return m.model.logs.Input()
 	case "search-providers":
 		input, _ := m.model.providers.Input()
-		return &input
+		return input
 	case "profile-url":
 		return &m.model.profilesUI.URL
 	case "generic-form", "masked-form", "editor-command":

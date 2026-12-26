@@ -41,7 +41,7 @@ func (m *Model) incrementalFocusOrder() []string {
 func (m *Model) focusIncremental(id string) tea.Cmd {
 	c := &m.profileDialogs.customization
 	if c.Editor.Area(c.Page.Focus) != nil {
-		m.endProfileTextareaSelection()
+		m.endTextareaDrag()
 	}
 	return c.FocusEditor(id)
 }

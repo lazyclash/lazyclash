@@ -42,8 +42,7 @@ func pageSearchInput(m *Model) *textinput.Model {
 	case "rules":
 		return &m.rules.Search
 	case "logs":
-		input := m.logs.Input()
-		return &input
+		return m.logs.Input()
 	}
 	panic("page has no search input")
 }
@@ -339,8 +338,7 @@ func TestSearchFieldClearClickReturnsToEditableInput(t *testing.T) {
 				m, _ = click(m, clear)
 				var input *textinput.Model
 				if page == "providers" {
-					value, _ := m.providers.Input()
-					input = &value
+					input, _ = m.providers.Input()
 				} else {
 					input = pageSearchInput(&m)
 				}

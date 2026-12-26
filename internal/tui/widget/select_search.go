@@ -82,9 +82,9 @@ func (s *selectSearch) row(width, x, y int) string {
 		theme.Render(layout.Pad(s.input.View(), width-2), theme.Foreground, theme.Raised, false)
 }
 
-func (m Menu) SearchField() (textinput.Model, layout.Region, bool) {
+func (m Menu) SearchField() (*textinput.Model, layout.Region, bool) {
 	if !m.open || m.search == nil || m.search.region.InputWidth == 0 {
-		return textinput.Model{}, layout.Region{}, false
+		return nil, layout.Region{}, false
 	}
-	return m.search.input, m.search.region, true
+	return &m.search.input, m.search.region, true
 }

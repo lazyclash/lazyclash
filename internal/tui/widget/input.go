@@ -278,7 +278,7 @@ func Join(gap int, fields ...layout.Block) layout.Block {
 // or two rows fit. The caller owns focus, selection and input validation.
 func ModalTextarea(v *textarea.Model, width, height int, edge string) []string {
 	base := lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Foreground)).Background(lipgloss.Color(theme.ModalBackground))
-	state := textarea.StyleState{Base: base, Text: base, CursorLine: base, Placeholder: base.Foreground(lipgloss.Color(theme.Muted))}
+	state := textarea.StyleState{Base: base, Text: base, CursorLine: base, Placeholder: base.Foreground(lipgloss.Color(theme.Muted)), Selection: lipgloss.NewStyle().Background(lipgloss.Color(theme.SelectionBackground))}
 	v.SetStyles(textarea.Styles{Focused: state, Blurred: state, Cursor: textarea.CursorStyle{Color: lipgloss.Color(theme.Focus)}})
 	border := 0
 	if height >= 3 {
@@ -296,6 +296,8 @@ func ModalTextarea(v *textarea.Model, width, height int, edge string) []string {
 // NewTextarea creates a multiline editor and reports incomplete loads in Err.
 func NewTextarea(value, placeholder string, height int) *textarea.Model {
 	v := textarea.New()
+	// Keep selections for editing, without writing to the host clipboard.
+	v.KeyMap.CopySelection.Unbind()
 	v.ShowLineNumbers, v.Prompt, v.MaxHeight, v.MaxWidth = false, "", 0, 0
 	v.CharLimit = 0
 	v.EndOfBufferCharacter, v.Placeholder = ' ', placeholder

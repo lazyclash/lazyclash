@@ -185,6 +185,10 @@ func TestProfileCustomizationYAMLClickAndDrag(t *testing.T) {
 			if got := m.profileDialogs.customization.Editor.YAML.SelectedText(); got != "X亚太" {
 				t.Fatalf("released drag selected %q, want X亚太", got)
 			}
+			m = assertCtrlCOnlyWarns(t, m)
+			if m.ctrlQuit.hint != ctrlCDiscardHint || m.profileDialogs.customization.Editor.YAML.SelectedText() != "X亚太" {
+				t.Fatal("Ctrl+C did not warn about the draft and preserve the mouse selection")
+			}
 			m, _ = update(m, paste("office"))
 			if got, want := m.profileDialogs.customization.Editor.YAML.Value(), strings.Replace(value, "亚太", "office", 1); got != want {
 				t.Fatalf("paste did not replace exactly the selected text: %q", got)

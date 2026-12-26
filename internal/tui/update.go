@@ -56,8 +56,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(next, m.syncNotificationTimers(time.Now()))
 	}
 	m.profileDialogs.detachEditors()
-	// The terminal owns copying. Handle only Ctrl+C that reaches LazyClash,
-	// before ordinary input can end a selection or a clipboard request.
+	// Handle Ctrl+C before ordinary input can end a selection or a pending paste.
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+c" {
 		cmd := m.pressCtrlC(key, time.Now())
 		return m, cmd
@@ -88,8 +87,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.profileDialogs.yamlPaste.abandon()
 	}
 	switch msg.(type) {
-	case tea.BlurMsg, tea.WindowSizeMsg, tea.KeyPressMsg, tea.PasteMsg:
-		m.endProfileTextareaSelection()
+	case tea.BlurMsg, tea.WindowSizeMsg, tea.MouseWheelMsg, tea.KeyPressMsg, tea.PasteMsg:
+		m.endTextareaDrag()
 	}
 	if mouse, ok := msg.(tea.MouseMsg); ok && m.page == "overview" && (m.form == "" || m.form == "website-list") {
 		wasDragging := m.overview.Dragging()
@@ -348,7 +347,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseMsg:
 		previousScroll := m.scroll
-		cmd = m.mouse(v)
+		cmd = m.inputMouse(v)
 		if _, wheel := v.(tea.MouseWheelMsg); wheel && m.page == "rules" && m.scroll != previousScroll {
 			g := m.viewport()
 			m.scroll = min(m.scroll, max(0, m.total-g.Height))

@@ -18,6 +18,7 @@ from pty_checks import check_color_profile, load_labels
 SIZES = ((160, 45), (80, 24), (60, 20), (40, 16))
 SCENARIOS = (
     "search-connections", "search-rules", "search-logs", "search-providers",
+    "website-address", "advanced-agent", "editor-command",
     "profile-url", "generic-form", "masked-form", "rename-form", "create-name", "create-description", "create-source", "create-user-agent",
     "ports-mixed", "ports-controller", "wizard-local", "wizard-version", "wizard-prefix",
     "inline-local", "inline-version",
@@ -64,7 +65,7 @@ def target(state, identity):
 
 
 def clear_glyph(state):
-    return "×" if state["scenario"] in ("ports-mixed", "wizard-prefix") else "x"
+    return "×" if state["scenario"] == "wizard-prefix" else "x"
 
 
 def hover_clear(terminal, report, state, profile):
@@ -77,11 +78,15 @@ def hover_clear(terminal, report, state, profile):
     assert state["value_hash"] == value_hash and state.get("matching") == matching, "clear hover changed the query or matching selection"
     y = region["Y"]
     x = next(x for x in range(region["X"], region["X"] + region["W"]) if terminal.screen.cells[y][x] == clear_glyph(state))
+    if profile == "truecolor":
+        # Bubble Tea can flush the color change after the fixture reports hover.
+        accent = tuple(bytes.fromhex("85b3e0"))
+        terminal.wait_until(lambda: terminal.screen.styles[y][x][0] == accent,
+                            "clear hover did not accent the symbol", read_first=False)
     assert not terminal.screen.styles[y][x][2], "clear symbol became bold on hover"
     assert terminal.screen.styles[y][x][3] == 0, "clear hover added an underline"
     if profile == "truecolor":
         styles = terminal.screen.styles[y]
-        assert styles[x][0] == tuple(bytes.fromhex("85b3e0")), "clear hover did not accent the symbol"
         assert styles[x-1][1] == styles[x][1] == styles[x-2][1], "clear hover added a fill"
     assert_clear_layout(terminal, state)
     return state
@@ -93,6 +98,12 @@ def assert_clear_layout(terminal, state):
         return
     clear = target(state, state["clear_id"])
     y = field["Y"] + field["H"] // 2
+    if state["scenario"] == "ports-mixed":
+        shuffle, switch = target(state, "ports.mixed.random"), target(state, "ports.mixed.toggle")
+        assert not clear and shuffle and switch, "port row must offer shuffle and switch without a clear icon"
+        assert y == shuffle["Y"] == switch["Y"]
+        assert field["X"] + field["W"] <= shuffle["X"] < shuffle["X"] + shuffle["W"] <= switch["X"]
+        return
     clear_x = field["X"] + 2 + field["InputWidth"] + 1
     right = clear_x + 1
     inline = clear_x + 2 < field["X"] + field["W"] - 2
@@ -135,7 +146,7 @@ def assert_geometry(terminal, state, profile, allow_hidden=False):
     assert 0 <= cursor["x"] < width and 0 <= cursor["y"] < height, cursor
     rows, styles = terminal.screen.cells, terminal.screen.styles
     y, x = field["Y"] + field["H"] // 2, field["X"]
-    if state["scenario"] in ("inline-local", "inline-version", "wizard-local", "wizard-version"):
+    if state["scenario"] in ("inline-local", "inline-version"):
         assert field["H"] == 1, "installation field is not a single row"
         field_styles = styles[y][x:x + field["W"]]
         if profile == "truecolor":
@@ -172,6 +183,22 @@ def assert_cursor_cell(terminal, state, expected):
         assert terminal.screen.styles[y][x][0] == terminal.screen.styles[y][x - 1][0], "glyph under the native cursor inherited the frame color"
 
 
+def resized_field(terminal, state, width, height):
+    # The fixture writes its layout before Bubble Tea flushes the next frame.
+    # Window-size queries can arrive while the old screen is still clipped.
+    if (state["width"], state["height"]) != (width, height):
+        return False
+    field = state.get("field")
+    if not field or not field.get("InputWidth"):
+        return True
+    cells = terminal.screen.cells[field["Y"] + field["H"] // 2]
+    if state["scenario"].startswith("inline-"):
+        # Inline fields have a focus marker instead of side borders.
+        x = field["X"]
+        return cells[x:x + 2] in (["›", " "], ["[", "›"])
+    return cells[field["X"]] == cells[field["X"] + field["W"] - 1] == "│"
+
+
 def fixture_terminal(preview, binary, report, language, profile, scenario):
     environment = {"LAZYCLASH_INPUT_FIELDS_PTY_REPORT": str(report),
                    "LAZYCLASH_INPUT_FIELDS_PTY_LANGUAGE": language,
@@ -181,24 +208,103 @@ def fixture_terminal(preview, binary, report, language, profile, scenario):
         profile=profile, screen_type=preview.StyledScreen)
 
 
+def check_input_pointer(terminal, report, state, language):
+    # The cursor starts after "a中b". Press the second cell of 中 and
+    # release over 文. Only the initial press should move the caret.
+    field = state["field"]
+    x, y = field["X"] + 2, field["Y"] + field["H"] // 2
+    start = len(terminal.raw)
+    terminal.mouse_event(0, x + 2, y)
+    terminal.mouse_event(32, x + 4, y)
+    terminal.mouse_event(0, x + 4, y, "m")
+    clicked = wait_state(terminal, report, lambda s: s["position"] == 1 and s.get("cursor"),
+                         "mouse press did not place the caret before the wide character")
+    assert clicked["position"] == 1 and clicked["cursor"]["x"] == x + 1
+    assert clicked["value_hash"] == state["value_hash"] and not clicked["writes"]
+    if state["scenario"] == "masked-form":
+        assert "a中b文" not in terminal.text(), "clicking exposed masked text"
+
+    if state["scenario"] == "ports-mixed":
+        terminal.key(b"\x03")
+        terminal.wait(load_labels(language)["navigation.ctrl_c.discard"])
+    terminal.click(x + 1, y, button=2)
+    terminal.click(x + 4, y)
+    restored = wait_state(terminal, report, lambda s: s["position"] == 3 and s.get("cursor"),
+                          "right click interrupted normal input")
+    assert b"\x1b[?1003l" not in terminal.raw[start:], "mouse reporting was disabled"
+    assert b"\x1b]52;" not in terminal.raw[start:], "input gestures accessed the clipboard"
+    for key in ("field", "position", "cursor", "value_hash", "writes"):
+        assert restored[key] == state[key], "mouse input changed " + key
+
+
+def check_field_label(terminal, state, language):
+    labels = {
+        "website-address": ("websiteEditor.address", "* "),
+        "advanced-agent": ("settings.app.userAgent", ""),
+        "editor-command": ("settings.editorCommand", ""),
+    }
+    if state["scenario"] not in labels:
+        return
+    key, prefix = labels[state["scenario"]]
+    name = prefix + load_labels(language)[key]
+    field = state["field"]
+    x, y = field["X"], field["Y"]
+    rows = terminal.screen.cells
+    if field["H"] == 3:
+        frame = "".join(rows[y][x:x + field["W"]])
+        assert frame == "╭" + "─" * (field["W"] - 2) + "╮", frame
+    left = "".join(rows[y + field["H"] // 2][:x])
+    above = "".join(rows[y - 1][x:x + field["W"]])
+    side = name in left
+    if state["width"] >= 80:
+        assert side, (name, left)
+    if state["width"] <= 40 or state["width"] == 60 and state["scenario"] == "advanced-agent":
+        assert not side, (name, left)
+    caption = left if side else above
+    assert name + " ⓘ" in caption, (name, caption)
+    return caption
+
+
+def check_label_focus(terminal, report, state, language):
+    caption = check_field_label(terminal, state, language)
+    if not caption:
+        return
+    terminal.key(b"\t")
+    blurred = wait_state(terminal, report, lambda s: not s["focused"], "Tab did not leave the field")
+    assert blurred["field"] == state["field"], blurred
+    assert check_field_label(terminal, blurred, language) == caption
+    terminal.key(b"\x1b[Z")
+    focused = wait_state(terminal, report, lambda s: s["focused"], "Shift+Tab did not return to the field")
+    assert focused["field"] == state["field"], focused
+    assert check_field_label(terminal, focused, language) == caption
+
+
 def exercise(preview, args, output, language, profile, scenario):
     output.mkdir(parents=True)
     report = output / "state.json"
     terminal = fixture_terminal(preview, args.binary, report, language, profile, scenario)
     hidden = []
     try:
-        state = wait_state(terminal, report, lambda s: s["width"] == 160 and s.get("cursor"), "initial input did not focus")
+        # The model can report focus while the PTY has only received terminal
+        # capability queries. Wait for visible output before settling the frame.
+        state = wait_state(terminal, report,
+                           lambda s: s["width"] == 160 and s.get("cursor") and terminal.screen.text().strip(),
+                           "initial input did not render with focus")
         assert_geometry(terminal, state, profile)
         if scenario == "search-rules" and profile == "truecolor":
             region = target(state, "rules.word")
             y = region["Y"]
             x = next(x for x in range(region["X"], region["X"] + region["W"]) if "".join(terminal.screen.cells[y][x:]).startswith("ab"))
             assert terminal.screen.styles[y][x][3], "unselected whole-word icon has no underline"
+        check_label_focus(terminal, report, state, language)
         preview.capture(terminal, output, "initial", args)
         terminal.key(b"\x01\x0b")  # Bubbles Home, then kill to the end.
         value = "a中b文"
         paste(terminal, value)
-        state = wait_state(terminal, report, lambda s: s["value_hash"] == hashed(value), "Unicode paste was not retained")
+        visible_value = "••••••" if scenario == "masked-form" else value
+        state = wait_state(terminal, report,
+                           lambda s: s["value_hash"] == hashed(value) and visible_value in terminal.screen.text(),
+                           "Unicode paste was not retained and rendered")
         assert_geometry(terminal, state, profile)
         if scenario != "masked-form":
             assert state["cursor"]["x"] == state["field"]["X"] + 2 + 6, state
@@ -206,6 +312,7 @@ def exercise(preview, args, output, language, profile, scenario):
         state = wait_state(terminal, report, lambda s: s["position"] == 3, "left arrow did not move the editor")
         assert_cursor_cell(terminal, state, "•" if scenario == "masked-form" else "文")
         preview.capture(terminal, output, "unicode-middle", args)
+        check_input_pointer(terminal, report, state, language)
 
         if scenario in ("ports-mixed", "ports-controller"):
             terminal.resize(20, 8)
@@ -234,17 +341,19 @@ def exercise(preview, args, output, language, profile, scenario):
         assert_cursor_cell(terminal, state, expected_cell)
         for width, height in args.sizes:
             terminal.resize(width, height)
-            state = wait_state(terminal, report, lambda s: (s["width"], s["height"]) == (width, height), "resize did not reach the model")
+            state = wait_state(terminal, report, lambda s: resized_field(terminal, s, width, height),
+                               "input did not render at %dx%d" % (width, height))
             assert state["value_hash"] == hashed(long_value), "resize changed the input value"
             assert state["position"] == len(long_value) - 3, "resize changed the logical cursor"
             visible = assert_geometry(terminal, state, profile, allow_hidden=width <= 40)
             if visible:
+                check_field_label(terminal, state, language)
                 assert_cursor_cell(terminal, state, expected_cell)
             else:
                 hidden.append((width, height))
             preview.capture(terminal, output, "long-%dx%d" % (width, height), args)
         terminal.resize(160, 45)
-        state = wait_state(terminal, report, lambda s: s["width"] == 160 and s["height"] == 45 and s.get("cursor"), "wide resize did not restore the cursor")
+        state = wait_state(terminal, report, lambda s: resized_field(terminal, s, 160, 45) and s.get("cursor"), "wide resize did not restore the cursor")
         assert_geometry(terminal, state, profile)
 
         if scenario == "search-rules":
@@ -287,10 +396,17 @@ def exercise(preview, args, output, language, profile, scenario):
                             assert terminal.screen.styles[y][col][1] == surface, "matching option hover added a fill"
                 preview.capture(terminal, output, "hover-" + identity.removeprefix("rules."), args)
 
-        state = hover_clear(terminal, report, state, profile)
-        preview.capture(terminal, output, "hover-clear", args)
-        click(terminal, target(state, state["clear_id"]))
-        state = wait_state(terminal, report, lambda s: s["runes"] == 0, "clear symbol did not empty the value")
+        if scenario == "ports-mixed":
+            hover(terminal, target(state, "ports.mixed.random"))
+            state = wait_state(terminal, report, lambda s: s["hover"] == "ports.mixed.random", "shuffle hover missed")
+            assert state["value_hash"] == hashed(long_value), "hovering the shuffle changed the port"
+            preview.capture(terminal, output, "hover-shuffle", args)
+            terminal.key(b"\x05\x15")
+        else:
+            state = hover_clear(terminal, report, state, profile)
+            preview.capture(terminal, output, "hover-clear", args)
+            click(terminal, target(state, state["clear_id"]))
+        state = wait_state(terminal, report, lambda s: s["runes"] == 0, "could not empty the value")
         assert_geometry(terminal, state, profile)
         assert target(state, state["clear_id"]) is None, "empty input retained an active clear target"
         if scenario == "search-rules":

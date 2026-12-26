@@ -146,7 +146,6 @@ func (c *Workspace) BeginEditor(locale i18n.Localizer) tea.Cmd {
 	input := func(placeholder string) textinput.Model {
 		v := widget.NewSearchInput(placeholder, 0, theme.ModalBackground)
 		v.Prompt = ""
-		v.SetVirtualCursor(true)
 		return v
 	}
 	hint := "customization.editor.outbound_filter_hint"
@@ -162,7 +161,6 @@ func (c *Workspace) BeginEditor(locale i18n.Localizer) tea.Cmd {
 		Mode:         FormMode,
 	}
 
-	c.Editor.filter.SetVirtualCursor(false)
 	return c.FocusEditor(c.bodyControls(false)[0])
 }
 

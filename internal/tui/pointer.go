@@ -17,7 +17,7 @@ import (
 // Proxy cards and tooltips use the current frame's hit regions for hover.
 // Repaint when the hovered target or displayed tooltip changes.
 func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
-	if m.profilesUI.Drag.Active() || m.profileDialogs.textareaSelection != "" {
+	if m.profilesUI.Drag.Active() || m.textareaDrag != "" {
 		return false, nil
 	}
 	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
@@ -108,6 +108,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	case layerMenu:
 		return m.applyMenuResult(m.menu.Mouse(event))
 	case layerNetwork:
+		if handled, cmd := m.textareaMouse(event); handled {
+			return cmd
+		}
 		return m.networkMouse(event)
 	case layerMirrorGuide:
 		if _, wheel := event.(tea.MouseWheelMsg); wheel {
@@ -120,7 +123,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		case clientUpdateForm:
 			return m.clientUpdateMouse(event)
 		case customizationForm, "profile-document":
-			if handled, cmd := m.profileTextareaMouse(event); handled {
+			if handled, cmd := m.textareaMouse(event); handled {
 				return cmd
 			}
 		}

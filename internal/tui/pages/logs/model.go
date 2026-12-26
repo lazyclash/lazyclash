@@ -89,7 +89,7 @@ func (s *Model) Feed() FeedStatus {
 func (s *Model) CanPause(available bool) bool { return s.paused || available && s.live }
 func (s *Model) CanClear() bool               { return len(s.entries) > 0 || len(s.frozen) > 0 }
 func (s *Model) Editing() bool                { return s.editing }
-func (s *Model) Input() textinput.Model       { return s.search }
+func (s *Model) Input() *textinput.Model      { return &s.search }
 
 // Entries returns a snapshot for readers independent of future ring eviction.
 func (s *Model) Entries() []controller.LogEntry { return slices.Clone(s.entries) }
