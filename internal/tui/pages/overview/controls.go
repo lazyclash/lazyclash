@@ -142,6 +142,12 @@ func (card *cardBlock) highlightBodyRows(o View, width, top int, body layout.Blo
 		row := &rows[i]
 		row.Y += top
 		row.W = width
+		if row.ID != "" {
+			card.hoverRows = append(card.hoverRows, row.Region)
+		}
+		if row.Surface == theme.Panel {
+			continue
+		}
 		for y := row.Y; y < row.Y+row.H; y++ {
 			card.Lines[y] = theme.Render("  "+body.Lines[y-top]+"  ", theme.Foreground, row.Surface, false)
 		}

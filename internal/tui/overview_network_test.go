@@ -17,12 +17,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-func TestOverviewNetworkHoverOnlyChangesSwitchTrack(t *testing.T) {
+func TestOverviewNetworkHoverSeparatesRowGearAndSwitch(t *testing.T) {
 	// Freeze the uptime tooltip so only pointer motion can change the frame.
 	synctest.Test(t, checkOverviewNetworkHover)
 }
@@ -42,33 +43,99 @@ func checkOverviewNetworkHover(t *testing.T) {
 	left := ansi.StringWidth(before)
 	targets := slices.Clone(m.targets)
 	idle := themeViewCells(m)
-	for _, id := range []string{"terminal.toggle", "system.toggle", "tun.toggle"} {
-		hit := findTarget(t, m, id)
-		check := func(x int, hover string) {
+	for _, name := range []string{"terminal", "system", "tun"} {
+		hit := findTarget(t, m, name+".toggle")
+		gear := findTarget(t, m, "network."+name+"Details")
+		check := func(x int, control string) {
 			t.Helper()
 			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
-			if m.hover != hover || m.focus != header.ID || !slices.Equal(m.targets, targets) {
-				t.Fatalf("%s at x=%d: hover=%q, want %q, focus=%q", id, x, m.hover, hover, m.focus)
+			if m.focus != header.ID || !slices.Equal(m.targets, targets) {
+				t.Fatalf("%s at x=%d: hover changed focus or targets", name, x)
 			}
 			cells := themeViewCells(m)
 			for _, col := range []int{left - 2, left, hit.X - 1, hit.X + hit.W} {
 				cell := cells.CellAt(col, hit.Y)
-				if !cell.Equal(idle.CellAt(col, hit.Y)) {
-					t.Fatalf("%s at x=%d: hover changed row cell (%d, %d)", id, x, col, hit.Y)
+				if cell.Content != idle.CellAt(col, hit.Y).Content {
+					t.Fatalf("%s at x=%d: hover changed text at (%d, %d)", name, x, col, hit.Y)
 				}
-				expectThemeColor(t, id+" row", cell.Style.Bg, theme.Panel)
+				expectThemeColor(t, name+" row", cell.Style.Bg, theme.SettingsRowHover)
 			}
+			gearColor := theme.Muted
+			if control == gear.ID {
+				gearColor = theme.Accent
+			}
+			expectThemeColor(t, gear.ID, cells.CellAt(gear.X, gear.Y).Style.Fg, gearColor)
 			rail := hit.X + hit.W - 3
-			if changed := !cells.CellAt(rail, hit.Y).Equal(idle.CellAt(rail, hit.Y)); changed != (hover == id) {
-				t.Fatalf("%s at x=%d: rail changed=%t, hover=%q", id, x, changed, hover)
+			if changed := !cells.CellAt(rail, hit.Y).Equal(idle.CellAt(rail, hit.Y)); changed != (control == hit.ID) {
+				t.Fatalf("%s at x=%d: rail changed=%t, hover=%q", hit.ID, x, changed, m.hover)
 			}
 		}
+		check(gear.X, gear.ID)
 		// The four visible cells include both ends of the track and the thumb.
 		for x := hit.X + hit.W - 4; x < hit.X+hit.W; x++ {
-			check(x, id)
+			check(x, hit.ID)
 		}
-		for _, x := range []int{hit.X + 1, hit.X, hit.X - 1, left, (left + hit.X) / 2, hit.X + hit.W} {
+		for _, x := range []int{hit.X + 1, hit.X, hit.X - 1, left - 2, left, (left + hit.X) / 2, hit.X + hit.W + 1} {
 			check(x, "")
+		}
+		for _, x := range []int{left, gear.X - 1, hit.X - 1, hit.X + hit.W} {
+			m, _ = update(m, tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
+			if m.busy || m.focus != header.ID || m.network.Open || m.form != "" {
+				t.Fatalf("%s at x=%d: clicking outside the controls activated the row", name, x)
+			}
+		}
+		m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W + 2, Y: hit.Y})
+		expectThemeColor(t, name+" outside card", themeViewCells(m).CellAt(left, hit.Y).Style.Bg, theme.Panel)
+	}
+}
+
+func TestOverviewNetworkStatusHoverKeepsItsTooltip(t *testing.T) {
+	m := ready(newOverviewPTYBackend("manual-dash").fakeBackend)
+	directionCleanup(t, &m)
+	m.focus, m.width, m.height = "network.configure", 160, 45
+	m.noColor, m.colorProfile = false, colorprofile.TrueColor
+	m.layout()
+	gear := findTarget(t, m, "network.terminalDetails")
+	status := findTarget(t, m, layout.TooltipPrefix+gear.ID)
+	m, _ = update(m, tea.MouseMotionMsg{X: status.X, Y: status.Y})
+	cells := themeViewCells(m)
+	expectThemeColor(t, "status", cells.CellAt(status.X, status.Y).Style.Bg, theme.SettingsRowHover)
+	expectThemeColor(t, "idle gear", cells.CellAt(gear.X, gear.Y).Style.Fg, theme.Muted)
+	m, _ = update(m, m.tooltip.generation)
+	if m.tooltip.open != status.ID {
+		t.Fatalf("hovering the status opened %q, want %q", m.tooltip.open, status.ID)
+	}
+	m, _ = update(m, tea.MouseClickMsg{X: status.X, Y: status.Y, Button: tea.MouseLeft})
+	if m.network.Open || m.busy || m.focus != "network.configure" {
+		t.Fatal("clicking the status triggered an action")
+	}
+}
+
+func TestOverviewNetworkWrappedHoverFollowsBothLines(t *testing.T) {
+	m := ready(newOverviewPTYBackend("desktop").fakeBackend)
+	directionCleanup(t, &m)
+	m.focus, m.width, m.height = "network.configure", 26, 38
+	m.locale, m.noColor, m.colorProfile = i18n.New(i18n.Chinese), false, colorprofile.TrueColor
+	for _, tc := range []struct{ theme, hover string }{{prefs.ThemeDark, theme.SettingsRowHover}, {prefs.ThemeLight, "#d5dee6"}} {
+		m.theme, m.hover = tc.theme, ""
+		m.layout()
+		g := m.viewport()
+		gear, track := findTarget(t, m, "network.systemDetails"), findTarget(t, m, "system.toggle")
+		if track.Y != gear.Y+1 {
+			t.Fatal("expected the status and switch below their label")
+		}
+		for _, y := range []int{gear.Y, track.Y} {
+			m, _ = update(m, tea.MouseMotionMsg{X: g.X + 2, Y: y})
+			cells := themeViewCells(m)
+			for _, row := range []int{gear.Y, track.Y} {
+				for _, x := range []int{g.X, g.X + g.Width - 1} {
+					expectThemeColor(t, "wrapped proxy row", cells.CellAt(x, row).Style.Bg, tc.hover)
+				}
+			}
+			m, _ = update(m, tea.MouseClickMsg{X: g.X + 2, Y: y, Button: tea.MouseLeft})
+			if m.focus != "network.configure" || m.busy || m.network.Open || m.form != "" {
+				t.Fatal("clicking wrapped text activated a control")
+			}
 		}
 	}
 }
@@ -93,10 +160,11 @@ func TestOverviewTUNClickKeepsKeyboardFocusHiddenAfterConfirmation(t *testing.T)
 		t.Fatalf("after confirmation: TUN=%t, focus=%q", m.snapshot.TUN, m.focus)
 	}
 	hit = findTarget(t, m, hit.ID)
+	expectThemeColor(t, "after confirmation", themeViewCells(m).CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
 	for _, x := range []int{hit.X + hit.W - 3, hit.X - 1} {
 		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
 		cells := themeViewCells(m)
-		expectThemeColor(t, "clicked TUN row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
+		expectThemeColor(t, "hovered TUN row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.SettingsRowHover)
 		if cells.CellAt(hit.X, hit.Y).Content == widget.IconFocus {
 			t.Fatal("mouse activation left a keyboard marker on the switch")
 		}
@@ -134,26 +202,27 @@ func TestOverviewNetworkRowHoverIsVisualOnly(t *testing.T) {
 	cells := themeViewCells(m)
 	expectThemeColor(t, "focused switch row", cells.CellAt(x, first.Y).Style.Bg, theme.SettingsRowHighlight)
 	edge := cells.CellAt(x, second.Y-1)
-	if edge.Content != "▀" {
-		t.Fatal("switch hover changed the focused row's half-line")
+	if edge.Content != "▄" {
+		t.Fatal("focus and hover should share the blank line")
 	}
-	expectThemeColor(t, "upper half", edge.Style.Fg, theme.SettingsRowHighlight)
-	expectThemeColor(t, "lower half", edge.Style.Bg, theme.Panel)
-	expectThemeColor(t, "hovered switch row", cells.CellAt(x, second.Y).Style.Bg, theme.Panel)
+	expectThemeColor(t, "upper half", edge.Style.Bg, theme.SettingsRowHighlight)
+	expectThemeColor(t, "lower half", edge.Style.Fg, theme.SettingsRowHover)
+	expectThemeColor(t, "hovered switch row", cells.CellAt(x, second.Y).Style.Bg, theme.SettingsRowHover)
 	m, _ = update(m, tea.MouseMotionMsg{X: x, Y: second.Y})
 	cells = themeViewCells(m)
-	expectThemeColor(t, "label", cells.CellAt(x, second.Y).Style.Bg, theme.Panel)
-	edge = cells.CellAt(x, second.Y-1)
-	if edge.Content != "▀" || m.focus != first.ID {
-		t.Fatal("leaving the switch changed the focused row's edge")
+	expectThemeColor(t, "label", cells.CellAt(x, second.Y).Style.Bg, theme.SettingsRowHover)
+	if !edge.Equal(cells.CellAt(x, second.Y-1)) || m.focus != first.ID {
+		t.Fatal("moving to the label changed the shared edge or keyboard focus")
 	}
-	expectThemeColor(t, "focused edge", edge.Style.Fg, theme.SettingsRowHighlight)
-	expectThemeColor(t, "cleared edge", edge.Style.Bg, theme.Panel)
 	m, _ = update(m, tea.MouseClickMsg{X: x, Y: second.Y, Button: tea.MouseLeft})
 	if m.busy || m.focus != first.ID || m.network.Open {
 		t.Fatal("clicking the label activated a switch")
 	}
-	m, _ = update(m, track)
+	m, _ = update(m, tea.MouseMotionMsg{X: x, Y: second.Y - 1})
+	cells = themeViewCells(m)
+	expectThemeColor(t, "gap clears hover", cells.CellAt(x, second.Y).Style.Bg, theme.Panel)
+	expectThemeColor(t, "focused edge", cells.CellAt(x, second.Y-1).Style.Fg, theme.SettingsRowHighlight)
+	m, _ = update(m, tea.MouseMotionMsg{X: x, Y: second.Y})
 	m, _ = update(m, tea.MouseWheelMsg{X: x, Y: second.Y, Button: tea.MouseWheelDown})
 	if m.hover != "" || m.scroll == 0 {
 		t.Fatal("scrolling retained the old hover row")
@@ -226,10 +295,11 @@ func TestNetworkDisabledSwitchesKeepGrayThumbWithoutAcceptingInput(t *testing.T)
 			t.Fatalf("%s lost its disabled thumb at position %.0f", id, pos)
 		}
 		m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W/2, Y: hit.Y})
-		if m.hover != "" {
-			t.Fatalf("disabled %s triggered hover %q", id, m.hover)
+		if m.hover == id || !slices.Contains(m.View().Images, want) {
+			t.Fatalf("row hover changed disabled %s", id)
 		}
-		expectThemeColor(t, id+" disabled row", themeViewCells(m).CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
+		// The gear is still available even though the track is disabled.
+		expectThemeColor(t, id+" row with gear", themeViewCells(m).CellAt(hit.X-1, hit.Y).Style.Bg, theme.SettingsRowHover)
 		m, _ = click(m, hit)
 		if m.busy || m.network.Open || m.form != "" || m.focus == id {
 			t.Fatalf("clicking %s changed the disabled control", id)

@@ -1576,7 +1576,41 @@ def exercise_manual_credentials(preview, terminal, output, words, args):
     print("PASS account selection, cancellation, focus and credential-only OSC 52 at 160x45, 40x24 and 40x16", flush=True)
 
 
-def exercise_desktop(preview, terminal, output, words, report, args):
+def check_network_hover(preview, terminal, output, words, profile, args):
+    screen = terminal.screen
+    label = words["dashboard.field.systemProxy"]
+    x, y = screen.require_text(label)
+    gear, _ = screen.setting_control(label, "⚙")
+    row = screen.cells[y]
+    track = next(i for i in range(gear, len(row)) if row[i] in ("░", "█", "\ue0b6"))
+    status = next(i for i in range(gear + 1, track - 2) if row[i].strip())
+    left, right = x - 2, track + 6
+    original, styles = row[left:right], screen.styles[y][:]
+    for col in (x, gear, status, track, track - 1, track - 3, right - 1):
+        terminal.hover(col, y)
+        terminal.settle()
+        current = screen.styles[y]
+        assert screen.cells[y][left:right] == original, "hover changed the proxy row text"
+        if profile == "no-color":
+            assert current[left:right] == styles[left:right], "monochrome hover changed the row"
+        else:
+            fill = current[left][1]
+            assert fill != styles[left][1] and all(current[i][1] == fill for i in range(left, track))
+            assert current[right - 1][1] == fill, "partial proxy row highlight"
+            assert (current[gear][0] != styles[gear][0]) == (col == gear), "unexpected gear hover"
+            assert (current[track+1] != styles[track+1]) == (col == track), "unexpected track hover"
+        if col == x:
+            preview.capture(terminal, output, "proxy-row-hover-160x45", args)
+        if col in (x, status, track - 3):
+            terminal.click(col, y)
+            terminal.settle()
+            assert screen.cells[y][left:right] == original, "a text or gap click activated a proxy action"
+    terminal.hover(left - 1, y)
+    terminal.settle()
+    assert screen.styles[y][left:right] == styles[left:right], "hover remained outside the card"
+
+
+def exercise_desktop(preview, terminal, output, words, report, profile, args):
     terminal.wait("subscription.example")
     for width, height in SIZES:
         terminal.resize(width, height)
@@ -1589,6 +1623,7 @@ def exercise_desktop(preview, terminal, output, words, report, args):
         for y in (terminal_y, desktop_y, tun_y):
             check_network_switch("".join(cells[y]), on=y == desktop_y)
         preview.capture(terminal, output, f"desktop-{width}x{height}", args)
+    check_network_hover(preview, terminal, output, words, profile, args)
     focus_control(terminal, words["dashboard.overview.network"], heading_focused)
     # Each gear precedes its switch in keyboard order.
     terminal.key(b"\t")
@@ -1784,7 +1819,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             print(f"PASS {language}/{profile}: start limit and retry", flush=True)
             return
         if scenario == "desktop":
-            exercise_desktop(preview, terminal, output, words, report, args)
+            exercise_desktop(preview, terminal, output, words, report, profile, args)
             return
         if scenario == "manual-credentials":
             exercise_manual_credentials(preview, terminal, output, words, args)

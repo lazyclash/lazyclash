@@ -934,13 +934,17 @@ func TestSettingsRowHoverPreservesTextFocusAndClickTargets(t *testing.T) {
 		}
 	}
 	copyHit := findTarget(t, m, "settings.copyProxyAddress")
-	checkMotion("proxy address", copyHit.X-1, copyHit.Y, false)
+	checkMotion("proxy address", copyHit.X-1, copyHit.Y, true)
+	m, cmd := update(m, tea.MouseClickMsg{X: copyHit.X - 1, Y: copyHit.Y, Button: tea.MouseLeft})
+	if cmd != nil || m.focus != "settings.language" {
+		t.Fatal("clicking the address triggered a copy or moved keyboard focus")
+	}
 	m, _ = update(m, tea.MouseMotionMsg{X: copyHit.X + copyHit.W - 2, Y: copyHit.Y})
 	cells := themeViewCells(m)
 	expectThemeColor(t, "copy icon", cells.CellAt(copyHit.X+copyHit.W-2, copyHit.Y).Style.Fg, theme.Accent)
-	expectThemeColor(t, "copy row", cells.CellAt(copyHit.X-1, copyHit.Y).Style.Bg, theme.Panel)
+	expectThemeColor(t, "copy row", cells.CellAt(copyHit.X-1, copyHit.Y).Style.Bg, theme.SettingsRowHover)
 	switchHit := findTarget(t, m, "key-hints.toggle")
-	checkMotion("space beside switch", switchHit.X-2, switchHit.Y, false)
+	checkMotion("space beside switch", switchHit.X-2, switchHit.Y, true)
 	m, _ = update(m, tea.MouseClickMsg{X: switchHit.X - 2, Y: switchHit.Y, Button: tea.MouseLeft})
 	if m.focus != "settings.language" || m.busy || m.network.Open {
 		t.Fatal("clicking beside the switch activated it or moved keyboard focus")

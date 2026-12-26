@@ -164,7 +164,7 @@ func TestProfileToolbarDimsWithoutMovingButtons(t *testing.T) {
 	}
 }
 
-func TestSettingsButtonIgnoresSwitchGlyphsAndKeepsRowAndFocus(t *testing.T) {
+func TestSettingsButtonHoverHighlightsRowWithoutMovingFocus(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	m.snapshot.Service.State, m.snapshot.Service.Active = "active", true
 	directionCleanup(t, &m)
@@ -174,7 +174,7 @@ func TestSettingsButtonIgnoresSwitchGlyphsAndKeepsRowAndFocus(t *testing.T) {
 	m.settings.Tab = settings.Resources
 	m.layout()
 	hit := findTarget(t, m, "restart")
-	check := func(background string) {
+	check := func(row, background string) {
 		t.Helper()
 		line := strings.Split(m.View().Content, "\n")[hit.Y]
 		face := ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
@@ -182,22 +182,28 @@ func TestSettingsButtonIgnoresSwitchGlyphsAndKeepsRowAndFocus(t *testing.T) {
 			t.Fatalf("unexpected button %q, focus %q", face, m.focus)
 		}
 		cells := themeViewCells(m)
-		expectThemeColor(t, "row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, theme.Panel)
+		expectThemeColor(t, "row", cells.CellAt(hit.X-1, hit.Y).Style.Bg, row)
 		for _, x := range []int{hit.X + 2, hit.X + 3, hit.X + hit.W - 1} {
 			expectThemeColor(t, "button", cells.CellAt(x, hit.Y).Style.Bg, background)
 		}
 	}
-	check(theme.ButtonSecondaryBackground)
-	m, _ = update(m, tea.MouseMotionMsg{X: hit.X + 3, Y: hit.Y})
-	check(theme.ButtonSecondaryHoverBackground)
-	for _, x := range []int{hit.X + 1, hit.X, hit.X - 1} {
+	check(theme.Panel, theme.ButtonSecondaryBackground)
+	for _, x := range []int{hit.X + 2, hit.X + 3, hit.X + hit.W - 1} {
 		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
-		check(theme.ButtonSecondaryBackground)
+		check(theme.SettingsRowHover, theme.ButtonSecondaryHoverBackground)
+	}
+	for _, x := range []int{hit.X + 1, hit.X, hit.X - 1, hit.X + hit.W} {
+		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
+		check(theme.SettingsRowHover, theme.ButtonSecondaryBackground)
+	}
+	for _, x := range []int{hit.X - 1, hit.X + hit.W} {
+		m, _ = update(m, tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
+		check(theme.SettingsRowHover, theme.ButtonSecondaryBackground)
 	}
 	m, _ = update(m, tea.MouseMotionMsg{})
 	m.switchGlyphs = switchGlyphs{}
 	m.layout()
-	check(theme.ButtonSecondaryBackground)
+	check(theme.Panel, theme.ButtonSecondaryBackground)
 }
 
 func TestBusyToolbarButtonsDoNotExposeMouseTargets(t *testing.T) {

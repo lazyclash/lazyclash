@@ -14,13 +14,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-// Proxy cards and tooltips use the current frame's hit regions for hover.
+// Proxy cards, settings rows and tooltips use the current frame's regions.
 // Repaint when the hovered target or displayed tooltip changes.
 func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	if m.profilesUI.Drag.Active() || m.textareaDrag != "" {
 		return false, nil
 	}
-	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
+	if m.page != "proxies" && len(m.hoverRows) == 0 && len(m.tooltip.anchors) == 0 {
 		return false, nil
 	}
 	if m.menu.IsOpen() {
@@ -206,6 +206,10 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			break
 		}
 	}
+	// Row backgrounds are a visual fallback after control and tooltip hits.
+	if m.hover == "" && layer == layerPage && len(m.hoverRows) > 0 && !m.notification.Covers(k.X, k.Y) {
+		m.hover = layout.RowHoverAt(m.hoverRows, k.X, k.Y)
+	}
 	return nil
 }
 
@@ -327,7 +331,7 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 	m.focus = id
 	m.pagePointer = widget.PointerFocus(id)
 	m.settings.PointerFocus = m.page == "settings"
-	if m.settings.PointerFocus {
+	if m.settings.PointerFocus || layout.RowHoverAt(m.hoverRows, hit.X, pointerY) != "" {
 		m.hover = ""
 	}
 	if handled, cmd := m.profileCardClick(id); handled {

@@ -177,6 +177,14 @@ func (m *Model) renderFrame(repairFocus bool) {
 	m.total = total
 	m.scroll = min(m.scroll, max(0, total-g.Height))
 	m.screen, m.targets = base, hits
+	m.hoverRows = m.hoverRows[:0]
+	if !o.OverlayOwnsKeys && !m.sidebarOpen {
+		for _, row := range cache.hoverRows() {
+			if visible, ok := o.Body.Project(g, m.scroll, row); ok {
+				m.hoverRows = append(m.hoverRows, visible)
+			}
+		}
+	}
 	if !modal && !m.sidebarOpen && !m.menu.IsOpen() {
 		cards := cache.overview.Cards
 		if overviewSetupVisible(o) {

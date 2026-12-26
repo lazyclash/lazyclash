@@ -303,11 +303,11 @@ def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=
         profile=profile, screen_type=preview.StyledScreen)
 
 
-def check_row_hover(terminal, y, left, right, points, profile, *, control_start=None, outside=()):
+def check_row_hover(terminal, y, left, right, points, profile, *, control_start=None, row_only=()):
     screen = terminal.screen
     hover(terminal, left - 1, y)
     cells, styles = screen.cells[y][left:right], screen.styles[y][left:right]
-    for x in points:
+    for x in (*points, *row_only):
         hover(terminal, x, y)
         assert screen.cells[y][left:right] == cells, ("hover changed row text", x, y)
         current = screen.styles[y][left:right]
@@ -319,12 +319,12 @@ def check_row_hover(terminal, y, left, right, points, profile, *, control_start=
         if control_start is not None:
             start = control_start - left
             assert all(style[1] == background for style in current[:start]), ("missing label hover", x, y)
-            assert current[start:-2] != styles[start:-2], ("missing control hover", x, y)
+            changed = current[start:-2] != styles[start:-2]
+            assert changed == (x in points), ("wrong control hover", x, y, changed)
             assert all(style[1] != background for style in current[start:-2]), ("control blended into row", x, y)
-    for x in (*outside, left - 1):
-        hover(terminal, x, y)
-        terminal.wait_until(lambda: screen.styles[y][left:right] == styles,
-                            f"hover persisted outside the target at {x}, {y}", read_first=False)
+    hover(terminal, left - 1, y)
+    terminal.wait_until(lambda: screen.styles[y][left:right] == styles,
+                        f"hover persisted outside the row at {left - 1}, {y}", read_first=False)
 
 
 def check_tab_hover(preview, terminal, names, starts, left, right, profile, output, args):
@@ -563,13 +563,18 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
         row_x, row_y = points[1]
         check_row_hover(terminal, row_y, left, right, (row_x, right-3), profile)
         lan_x, lan_y = points[2]
-        # The gear and the switch are independent controls. The label and
-        # the focus gutter are inert, including when the mouse leaves a control.
+        # The gear and switch share the row highlight but have separate actions.
         gear_x, gear_y = settings_gear(terminal, words["settings.allowLAN"])
         assert gear_y == lan_y
         assert "".join(terminal.screen.cells[lan_y][lan_x:gear_x]).rstrip(" ›[") == words["settings.allowLAN"] + " ⓘ"
         check_row_hover(terminal, lan_y, left, right, (gear_x, right-6, right-3), profile,
-                        outside=(lan_x, right-7))
+                        row_only=(left, lan_x, right-7, right-1))
+        if width == 157:
+            hover(terminal, lan_x, lan_y)
+            preview.capture(terminal, output, "settings-row-hover", args)
+            click(terminal, (lan_x, lan_y))
+            terminal.settle()
+            assert position(terminal, words["settings.allowLAN"]) == (lan_x, lan_y)
         # Keyboard focus stays on the selected tab as the mouse moves.
         for key, group in (("settings.ipv6", "networkGroup"), ("settings.geodataLoader", "runtimeGroup")):
             terminal.key(b"\x1b[C")
@@ -1644,7 +1649,7 @@ def exercise(preview, binary, output, language, profile, args):
         left, end = card_bounds(terminal.screen, label_x)
         track_x, _ = check_switch(terminal, words, "settings.etagSupport", True, profile)
         check_row_hover(terminal, label_y, left, end, (track_x, end-3), profile,
-                        control_start=track_x, outside=(track_x-1, label_x, end-1))
+                        control_start=track_x, row_only=(track_x-1, label_x, end-1))
         hover(terminal, track_x, label_y)
         preview.capture(terminal, output, "settings-switch-hover", args)
         click(terminal, (label_x, label_y))
@@ -1667,7 +1672,7 @@ def exercise(preview, binary, output, language, profile, args):
             assert terminal.screen.cells[y][trigger_x] not in (" ", ""), "dropdown values are misaligned"
         label_x, _ = position(terminal, words["dashboard.language.title"])
         check_row_hover(terminal, trigger_y, left, right, (trigger_x, right-3), profile,
-                        control_start=trigger_x-1, outside=(trigger_x-2, label_x, right-1))
+                        control_start=trigger_x-1, row_only=(trigger_x-2, label_x, right-1))
         hover(terminal, trigger_x, trigger_y)
         preview.capture(terminal, output, "settings-select-hover", args)
         click(terminal, (label_x, trigger_y))
@@ -1688,6 +1693,13 @@ def exercise(preview, binary, output, language, profile, args):
             "wrapped dropdown lost its right alignment below the label"
         preview.capture(terminal, output, "settings-wrapped-26x24", args)
         before = terminal.screen.styles[label_y][left][1]
+        field = terminal.screen.styles[trigger[1]][trigger[0]]
+        hover(terminal, label_x, label_y)
+        if profile != "no-color":
+            styles = terminal.screen.styles
+            assert styles[label_y][left][1] == styles[trigger[1]][left][1] != before, "partial row hover"
+            assert styles[trigger[1]][trigger[0]] == field, "label hover changed the dropdown"
+        preview.capture(terminal, output, "settings-wrapped-label-hover-26x24", args)
         hover(terminal, *trigger)
         if profile != "no-color":
             styles = terminal.screen.styles
@@ -1785,15 +1797,17 @@ def exercise(preview, binary, output, language, profile, args):
         x, y = position(terminal, light_trigger)
         left, right = card_bounds(terminal.screen, x)
         assert terminal.screen.cells[y][left] == "›", "theme lost its keyboard marker"
-        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1)
+        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1, row_only=(left, left+2))
         # In Mist, both the dropdown and the off rail must stand out from the row.
         x, y = position(terminal, process_trigger)
         left, right = card_bounds(terminal.screen, x)
-        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1)
+        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1, row_only=(left+4, right-1))
         hover(terminal, x, y)
         preview.capture(terminal, output, "settings-select-hover-light", args)
         x, y = check_switch(terminal, words, "settings.etagSupport", False, profile)
-        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x)
+        check_row_hover(terminal, y, left, right, (x,), profile, control_start=x, row_only=(left+4, right-1))
+        hover(terminal, *position(terminal, words["settings.etagSupport"]))
+        preview.capture(terminal, output, "settings-row-hover-light", args)
         terminal.click_text(light_trigger)
         checked_x, checked_y = position(terminal, select_option(terminal, light, checked=True))
         pending_x, pending_y = position(terminal, select_option(terminal, auto))

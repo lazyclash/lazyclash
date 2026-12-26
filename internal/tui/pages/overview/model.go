@@ -28,6 +28,7 @@ type Model struct {
 
 type View struct {
 	Icons          widget.Icons
+	EffectiveTheme string
 	PointerFocus   widget.PointerFocus
 	Shape          widget.Shape
 	PlainSwitches  bool

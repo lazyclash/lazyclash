@@ -68,8 +68,9 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(Background, 236, 0, MistCanvas, 255, 15)
 	add(ShellBackground, 236, 0, MistCanvas, 255, 15)
 	add(Panel, 235, 0, MistCard, 254, 7)
-	// Mist uses 253 for both hovered dropdowns and the off switch rail.
-	add(SettingsRowHover, 234, 0, "#d5dee6", 252, 7)
+	// Mist's off rail uses 252 at rest and 253 on hover. The color cube
+	// has a neutral gray between them, so both stand out on the same row.
+	add(SettingsRowHover, 234, 0, "#d5dee6", 188, 7)
 	add(YAMLEditorBackground, 236, 0, MistCard, 254, 7)
 	add(IncrementalRuleAddedBackground, 236, 0, "#d8ecdd", 194, 7)
 	add(IncrementalRuleRemovedBackground, 238, 0, "#f6dadd", 224, 7)

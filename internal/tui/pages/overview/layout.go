@@ -13,16 +13,29 @@ import (
 type cardBlock struct {
 	layout.Block
 	cards               []layout.Region
+	hoverRows           []layout.Region
 	footerY, emptyBodyY int
 }
 
 func (b *cardBlock) appendCards(block cardBlock) {
-	offset := len(b.Lines)
-	b.Append(block.Block)
-	for _, card := range block.cards {
-		card.Y += offset
-		b.cards = append(b.cards, card)
+	b.placeRegions(block, 0, len(b.Lines))
+	b.Lines = append(b.Lines, block.Lines...)
+}
+
+// Stacked and paired cards move every region together. Hover rows stay
+// separate from the targets used for clicks and keyboard navigation.
+func (b *cardBlock) placeRegions(block cardBlock, x, y int) {
+	place := func(dst, src []layout.Region) []layout.Region {
+		for _, region := range src {
+			region.X += x
+			region.Y += y
+			dst = append(dst, region)
+		}
+		return dst
 	}
+	b.Targets = place(b.Targets, block.Targets)
+	b.cards = place(b.cards, block.cards)
+	b.hoverRows = place(b.hoverRows, block.hoverRows)
 }
 
 const (
@@ -90,7 +103,7 @@ func (o View) Page(width int) PageLayout {
 			index++
 		}
 	}
-	page := PageLayout{Block: body.Block, Cards: body.cards}
+	page := PageLayout{Block: body.Block, Cards: body.cards, HoverRows: body.hoverRows}
 	if o.collectDisabledSwitches {
 		page.Targets = slices.DeleteFunc(page.Targets, func(hit layout.Region) bool {
 			if hit.Switch && hit.ID == "" {
@@ -146,6 +159,7 @@ func (o View) stackedSummary(width int) cardBlock {
 type PageLayout struct {
 	layout.Block
 	Cards            []layout.Region
+	HoverRows        []layout.Region
 	DisabledSwitches []layout.Region
 }
 
@@ -178,16 +192,8 @@ func (o View) pairedRow(index, width int) cardBlock {
 	for y := 0; y < height; y++ {
 		b.Lines = append(b.Lines, layout.Pad(left.Lines[y], width)+theme.Render("  ", theme.Foreground, theme.Background, o.Dim)+layout.Pad(right.Lines[y], width))
 	}
-	b.Targets = append(b.Targets, left.Targets...)
-	b.cards = append(b.cards, left.cards...)
-	for _, target := range right.Targets {
-		target.X += width + 2
-		b.Targets = append(b.Targets, target)
-	}
-	for _, card := range right.cards {
-		card.X += width + 2
-		b.cards = append(b.cards, card)
-	}
+	b.placeRegions(left, 0, 0)
+	b.placeRegions(right, width+2, 0)
 	return b
 }
 
@@ -216,11 +222,13 @@ func overviewCardHeight(o View, block cardBlock, width, height int) cardBlock {
 		lines = append(lines, blank)
 	}
 	block.Lines = append(lines, block.Lines[insert:]...)
-	for i := range block.Targets {
-		if block.Targets[i].Y >= insert {
-			block.Targets[i].Y += padding
-		} else if block.Targets[i].Y >= block.emptyBodyY {
-			block.Targets[i].Y += above
+	for _, regions := range [][]layout.Region{block.Targets, block.hoverRows} {
+		for i := range regions {
+			if regions[i].Y >= insert {
+				regions[i].Y += padding
+			} else if regions[i].Y >= block.emptyBodyY {
+				regions[i].Y += above
+			}
 		}
 	}
 	for i := range block.cards {

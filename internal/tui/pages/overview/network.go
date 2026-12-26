@@ -1,9 +1,13 @@
 package overview
 
 import (
+	"cmp"
+
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -52,7 +56,7 @@ type networkRow struct {
 	stateHint           string
 	detail              string
 	detailWidth         int
-	id, hint            string
+	id, hint, hoverID   string
 	surface             string
 }
 
@@ -76,9 +80,20 @@ func (o View) networkRow(id, detail, name string, c widget.StatusControl) networ
 			row.hint = "system.disable"
 		}
 	}
-	focused := o.Focus != "" && (o.Focus == row.id || o.Focus == row.detail)
-	if focused && !o.Dim && !o.PlainButtons && !o.Monochrome && o.OpenSelect == "" {
-		row.surface = theme.SettingsRowHighlight
+	if !o.Dim && !o.PlainButtons && !o.Monochrome && o.OpenSelect == "" {
+		// A disabled switch can still have a working settings gear.
+		if !o.Busy {
+			row.hoverID = cmp.Or(row.detail, row.id)
+		}
+		focused := o.Focus != "" && (o.Focus == row.id || o.Focus == row.detail)
+		hover := layout.HoverOwner(o.Hover)
+		hovered := row.hoverID != "" && hover != "" && (hover == row.id || hover == row.detail)
+		switch {
+		case hovered && (!focused || o.EffectiveTheme == prefs.ThemeLight):
+			row.surface = theme.SettingsRowHover
+		case focused:
+			row.surface = theme.SettingsRowHighlight
+		}
 	}
 	row.state = theme.Render(text, color, row.surface, o.Dim)
 	row.slider = track.View(o.switchOptions(id, row.surface))

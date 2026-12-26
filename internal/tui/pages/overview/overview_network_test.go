@@ -274,7 +274,11 @@ func TestBusyNetworkKeepsConfigGearsAndRowGeometry(t *testing.T) {
 	idle := overviewNetworkCard(o, width)
 	busy := o
 	busy.Busy = true
+	busy.Hover = "terminal.toggle"
 	locked := overviewNetworkCard(busy, width)
+	if len(idle.hoverRows) != 3 || len(locked.hoverRows) != 0 {
+		t.Fatalf("hoverable proxy rows: idle=%d busy=%d", len(idle.hoverRows), len(locked.hoverRows))
+	}
 	if len(locked.Lines) != len(idle.Lines) {
 		t.Fatalf("busy network card changed height: idle=%d busy=%d", len(idle.Lines), len(locked.Lines))
 	}

@@ -22,10 +22,16 @@ func TestRowHoverIsDarkerThanCardAndCanvas(t *testing.T) {
 			if hover >= card || card >= canvas {
 				t.Errorf("%s light=%t: want hover < card < canvas, got %d, %d, %d", profile, light, hover, card, canvas)
 			}
-			field := SelectSurface(SettingsRowHover, true, false)
-			offRail, _ := SwitchHoverColors(false, false)
-			if hover == gray(field) || hover == gray(offRail) {
-				t.Errorf("%s light=%t: hovered dropdown or off switch blends into the row", profile, light)
+			// Hovering a label leaves the controls in their resting colors.
+			offRail, _ := SwitchColors(false, 0)
+			hoverRail, _ := SwitchHoverColors(false, false)
+			for _, control := range []string{
+				Raised, SelectSurface(SettingsRowHover, true, false),
+				offRail, hoverRail, ButtonSelectedBackground, ButtonSecondaryBackground,
+			} {
+				if hover == gray(control) {
+					t.Errorf("%s light=%t: control %s blends into the row", profile, light, control)
+				}
 			}
 		}
 	}

@@ -138,6 +138,6 @@ func TestSettingsSelectHoverHighlightsRowAndKeepsKeyboardFocus(t *testing.T) {
 		t.Fatal("hover changed the focus or hit region")
 	}
 	m, _ = update(m, tea.MouseMotionMsg{X: other.X - 1, Y: other.Y})
-	check(other, theme.Panel, theme.Raised)
+	check(other, theme.SettingsRowHover, theme.Raised)
 	check(lang, theme.SettingsRowHighlight, theme.Raised)
 }

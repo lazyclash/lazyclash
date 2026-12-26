@@ -10,7 +10,7 @@ import (
 
 func (o dashboardOptions) overviewView(g frame.Geometry) overview.View {
 	return o.overview.View(overview.View{
-		Icons:        o.Icons,
+		Icons: o.Icons, EffectiveTheme: o.EffectiveTheme,
 		PointerFocus: o.pointerFocus, PlainSwitches: o.PlainSwitches, SwitchPosition: o.switchPosition(),
 		Snapshot: o.Snapshot, Runtime: o.Runtime, RuntimeReceived: o.RuntimeReceived, RuntimePending: o.RuntimePending,
 		Locale: o.Locale, Initial: o.initialSnapshot, SelectedGroup: o.SelectedGroup, Focus: o.Focus, Hover: o.Hover,

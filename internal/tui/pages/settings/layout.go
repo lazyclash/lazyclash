@@ -17,6 +17,8 @@ const (
 type Page struct {
 	layout.Block
 	Sections []layout.Region
+	// HoverRows follow the same spacing as the controls but never accept clicks.
+	HoverRows []layout.Region
 	// Switches still need viewport clipping while input is locked.
 	Sliding []layout.Region
 }
@@ -31,23 +33,29 @@ func (o Options) Layout(width int) Page {
 	}
 	// Keep the thumb visible until readback. Foreground jobs already have
 	// delayed progress notifications. Key hints save independently.
-	if saving {
-		if o.Hover != "key-hints.toggle" {
-			o.Hover = ""
+	locked := func(id string) bool {
+		if id == "key-hints.toggle" {
+			return savingHints
 		}
+		return saving && !IsTabID(id)
+	}
+	if locked(layout.HoverOwner(o.Hover)) {
+		o.Hover = ""
+	}
+	if saving {
 		o.Busy, o.PendingOperation = false, ""
 	}
 	o.KeyHintsPending = savingHints && o.ShowKeyHintsPending
 	page := o.layout(width)
+	page.HoverRows = slices.DeleteFunc(page.HoverRows, func(row layout.Region) bool { return locked(row.ID) })
 	page.Targets = slices.DeleteFunc(page.Targets, func(hit layout.Region) bool {
-		locked := saving && !hit.TooltipOnly() && !IsTabID(hit.ID)
-		if hit.ID == "key-hints.toggle" {
-			locked = savingHints
+		if hit.TooltipOnly() || !locked(hit.ID) {
+			return false
 		}
-		if locked && hit.Switch && o.SwitchPosition != nil {
+		if hit.Switch && o.SwitchPosition != nil {
 			page.Sliding = append(page.Sliding, hit)
 		}
-		return locked
+		return true
 	})
 	return page
 }
@@ -118,6 +126,13 @@ func (page *Page) place(card Card, x, width, height int) {
 	}
 	page.Sections = append(page.Sections, layout.Region{ID: card.id, X: x, Y: len(page.Lines), W: width, H: height})
 	widget.ExtendHighlights(card.Lines, card.rows, theme.Panel)
+	for _, row := range card.rows {
+		if row.ID != "" {
+			row.X += x
+			row.Y += len(page.Lines)
+			page.HoverRows = append(page.HoverRows, row.Region)
+		}
+	}
 	for _, hit := range card.Targets {
 		hit.X += x
 		hit.Y += len(page.Lines)

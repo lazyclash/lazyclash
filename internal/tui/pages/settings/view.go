@@ -146,17 +146,15 @@ func (o Options) settingsControlAppearance() Options {
 
 func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 	o = o.settingsControlAppearance()
-	// Keep capsule switch colors available for the final modal shade. Flattening
-	// each settings row first would erase the rail/thumb contrast.
-	renderDim := o.Dim && !o.CapsuleSwitches
+	hover := layout.HoverOwner(o.Hover)
 	inset := min(2, max(0, (width-1)/2))
 	inner := max(1, width-2*inset)
 	padding := strings.Repeat(" ", inset)
-	blank := theme.Render(strings.Repeat(" ", width), theme.Foreground, theme.Panel, renderDim)
+	blank := theme.Render(strings.Repeat(" ", width), theme.Foreground, theme.Panel, o.Dim)
 	b := Card{id: id, Block: layout.Block{Lines: []string{blank}}}
 	header := lipgloss.NewStyle().Bold(true).Render(o.Locale.T(id))
 	for _, line := range strings.Split(layout.Wrap(header, inner), "\n") {
-		b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Foreground, theme.Panel, renderDim))
+		b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Foreground, theme.Panel, o.Dim))
 	}
 
 	labelColumn := 0
@@ -195,15 +193,20 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 		}
 		if row.control == settingsGroup {
 			for _, line := range strings.Split(layout.Wrap(row.label, inner), "\n") {
-				b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Accent, theme.Panel, renderDim))
+				b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Accent, theme.Panel, o.Dim))
 			}
 			continue
 		}
+		var rowID string
 		focused, hovered := false, false
 		for _, action := range row.actions {
-			// Only links expand their hit area to match the row highlight below.
-			if action.enabled && o.Hover == action.id {
-				hovered = row.control == settingsLink || row.control == settingsSwitch || row.control == settingsSelect
+			if action.enabled {
+				// Links already have a full-row hit area. Use the first
+				// enabled action to identify other rows for hover only.
+				if row.control != settingsLink {
+					rowID = cmp.Or(rowID, action.id)
+				}
+				hovered = hovered || hover == action.id
 			}
 			if o.Focus == action.id && (action.enabled || row.switchValue.Pending) {
 				focused = true
@@ -223,11 +226,11 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
 				marker := widget.IconFocus
 				if o.EffectiveTheme == prefs.ThemeLight {
-					marker = theme.Render(marker, theme.Focus, surface, renderDim)
+					marker = theme.Render(marker, theme.Focus, surface, o.Dim)
 				}
 				prefix = marker + padding[1:]
 			}
-			item.Lines[y] = theme.Render(prefix+layout.Pad(strings.Repeat(" ", rowIndent)+line, inner)+padding, theme.Foreground, surface, renderDim)
+			item.Lines[y] = theme.Render(prefix+layout.Pad(strings.Repeat(" ", rowIndent)+line, inner)+padding, theme.Foreground, surface, o.Dim)
 		}
 		for j := range item.Targets {
 			hit := &item.Targets[j]
@@ -238,9 +241,9 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 				hit.X += inset + rowIndent
 			}
 		}
-		if !o.PlainButtons && !o.Monochrome && !o.Dim && surface != theme.Panel {
+		if !o.PlainButtons && !o.Monochrome && !o.Dim && (rowID != "" || surface != theme.Panel) {
 			b.rows = append(b.rows, widget.RowArea{
-				Region:  layout.Region{Y: len(b.Lines), W: width, H: len(item.Lines)},
+				Region:  layout.Region{ID: rowID, Y: len(b.Lines), W: width, H: len(item.Lines)},
 				Surface: surface,
 			})
 		}
@@ -377,6 +380,10 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 					face = row.switchValue.View(switchStyle)
 				}
 			default:
+				// Mist's normal button hover fill nearly matches the row highlight.
+				if o.EffectiveTheme == prefs.ThemeLight {
+					options.SecondaryHoverFill = theme.Raised
+				}
 				face = widget.Button(action.label, options)
 			}
 			value := layout.Crop(face, inner)

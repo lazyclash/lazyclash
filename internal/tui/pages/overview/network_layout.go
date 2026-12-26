@@ -62,9 +62,9 @@ func overviewNetworkBody(o View, rows []networkRow, width, pairedHeight int) (la
 		if i > 0 && i <= gaps {
 			body.Blank()
 		}
-		if r := rows[i]; r.surface != theme.Panel {
+		if r := rows[i]; r.hoverID != "" || r.surface != theme.Panel {
 			areas = append(areas, widget.RowArea{
-				Region:  layout.Region{Y: top + len(body.Lines), H: len(b.Lines)},
+				Region:  layout.Region{ID: r.hoverID, Y: top + len(body.Lines), H: len(b.Lines)},
 				Surface: r.surface,
 			})
 		}

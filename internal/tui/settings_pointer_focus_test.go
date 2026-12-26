@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -51,7 +52,7 @@ func TestSettingsHighlightsShareOnlyBlankRows(t *testing.T) {
 	}
 }
 
-func TestSettingsSwitchAndSelectHoverHighlightsRowOnlyOverControl(t *testing.T) {
+func TestSettingsSwitchAndSelectHoverSeparatesRowFromControl(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
 	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settings.Resources
@@ -60,24 +61,20 @@ func TestSettingsSwitchAndSelectHoverHighlightsRowOnlyOverControl(t *testing.T) 
 	idle := themeViewCells(m)
 	for _, id := range []string{"key-hints.toggle", "settings.findProcessMode", "settings.etagSupport", settings.AutostartID} {
 		hit := findTarget(t, m, id)
-		check := func(x int, wantHover string) {
+		check := func(x int, overControl bool) {
 			t.Helper()
 			m, _ = update(m, tea.MouseMotionMsg{X: x, Y: hit.Y})
-			if m.hover != wantHover || m.focus != "settings.language" || findTarget(t, m, id) != hit {
-				t.Fatalf("%s at x=%d: hover=%q, want %q, focus=%q", id, x, m.hover, wantHover, m.focus)
+			if (m.hover == id) != overControl || m.focus != "settings.language" || findTarget(t, m, id) != hit {
+				t.Fatalf("%s at x=%d: hover=%q, over control=%t, focus=%q", id, x, m.hover, overControl, m.focus)
 			}
 			cells := themeViewCells(m)
-			surface := theme.Panel
-			if wantHover == id {
-				surface = theme.SettingsRowHover
-			}
 			for _, sample := range []int{hit.X - 1, hit.X, hit.X + hit.W} {
-				expectThemeColor(t, id, cells.CellAt(sample, hit.Y).Style.Bg, surface)
+				expectThemeColor(t, id, cells.CellAt(sample, hit.Y).Style.Bg, theme.SettingsRowHover)
 			}
 			// This cell belongs to the rail or the dropdown fill in either state.
 			sample := hit.X + hit.W - 3
-			if changed := !cells.CellAt(sample, hit.Y).Equal(idle.CellAt(sample, hit.Y)); changed != (wantHover == id) {
-				t.Fatalf("%s at x=%d: control changed=%t, hover=%q", id, x, changed, wantHover)
+			if changed := !cells.CellAt(sample, hit.Y).Equal(idle.CellAt(sample, hit.Y)); changed != overControl {
+				t.Fatalf("%s at x=%d: control changed=%t, hover=%q", id, x, changed, m.hover)
 			}
 		}
 		start := hit.X + widget.SelectGutter
@@ -85,22 +82,88 @@ func TestSettingsSwitchAndSelectHoverHighlightsRowOnlyOverControl(t *testing.T) 
 			start = hit.X + hit.W - 4
 		}
 		for x := start; x < hit.X+hit.W; x++ {
-			check(x, id)
+			check(x, true)
 		}
 		for _, x := range []int{start - 1, hit.X, hit.X - 1, hit.X + hit.W} {
-			check(x, "")
+			check(x, false)
 		}
 		if id != settings.AutostartID {
 			icon := findTarget(t, m, layout.TooltipPrefix+id)
-			check(icon.X-2, "")
-			check(icon.X, icon.ID)
+			check(icon.X-2, false)
+			check(icon.X, false)
+			if m.hover != icon.ID {
+				t.Fatalf("row hover displaced %s", icon.ID)
+			}
 			expectThemeColor(t, "help icon", themeViewCells(m).CellAt(icon.X, icon.Y).Style.Fg, theme.Accent)
 		}
 		for _, x := range []int{hit.X - 1, hit.X + hit.W} {
-			check(start, id)
+			check(start, true)
 			m, _ = update(m, tea.MouseClickMsg{X: x, Y: hit.Y, Button: tea.MouseLeft})
 			if m.focus != "settings.language" || m.menu.IsOpen() || m.busy {
 				t.Fatalf("click outside %s at x=%d activated a control or moved focus", id, x)
+			}
+		}
+	}
+}
+
+func TestSettingsWrappedRowHoverFollowsViewport(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	directionCleanup(t, &m)
+	m.page, m.focus = "settings", "settings.startPage"
+	m.width, m.height, m.noColor, m.colorProfile = 26, 24, false, colorprofile.TrueColor
+	m.layout()
+	g := m.viewport()
+	field := findTarget(t, m, "settings.language")
+	labelX, labelY := g.X+2, field.Y-1
+	if !strings.Contains(strings.Split(m.screen, "\n")[labelY], m.tr("dashboard.language.title")) {
+		t.Fatal("expected the language label to wrap above its dropdown")
+	}
+	m, _ = update(m, tea.MouseMotionMsg{X: labelX, Y: labelY})
+	cells := themeViewCells(m)
+	for _, y := range []int{labelY, field.Y} {
+		for _, x := range []int{g.X, g.X + g.Width - 1} {
+			expectThemeColor(t, "wrapped row", cells.CellAt(x, y).Style.Bg, theme.SettingsRowHover)
+		}
+	}
+	expectThemeColor(t, "idle field", cells.CellAt(field.X+int(field.HoverInset), field.Y).Style.Bg, theme.Raised)
+	m, _ = update(m, tea.MouseClickMsg{X: labelX, Y: labelY, Button: tea.MouseLeft})
+	if m.menu.IsOpen() || m.focus != "settings.startPage" {
+		t.Fatal("clicking the wrapped label activated the dropdown or moved focus")
+	}
+
+	// Leave the control visible but scroll its label behind the page header.
+	m.hover, m.scroll = "", field.Y-g.Y
+	m.renderLayout()
+	m, _ = update(m, tea.MouseMotionMsg{X: g.X, Y: g.Y})
+	expectThemeColor(t, "visible part", themeViewCells(m).CellAt(g.X, g.Y).Style.Bg, theme.SettingsRowHover)
+	m, _ = update(m, tea.MouseMotionMsg{X: labelX, Y: g.Y - 1})
+	expectThemeColor(t, "header", themeViewCells(m).CellAt(g.X, g.Y).Style.Bg, theme.Panel)
+}
+
+func TestSettingsGeoButtonsShareRowHover(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	directionCleanup(t, &m)
+	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settings.Resources
+	m.width, m.height, m.noColor, m.colorProfile = 160, 45, false, colorprofile.TrueColor
+	for _, tc := range []struct{ name, row, button string }{
+		{prefs.ThemeDark, theme.SettingsRowHover, theme.ButtonSecondaryHoverBackground},
+		{prefs.ThemeLight, "#d5dee6", "#f8fafb"},
+	} {
+		m.theme, m.hover = tc.name, ""
+		m.layout()
+		idle := themeViewCells(m)
+		manage, maintain := findTarget(t, m, settings.GeoManagerID), findTarget(t, m, settings.GeoID)
+		if manage.Y != maintain.Y {
+			t.Fatal("expected both GEO actions on the same row")
+		}
+		for _, pair := range [][2]layout.Region{{manage, maintain}, {maintain, manage}} {
+			hit, other := pair[0], pair[1]
+			m, _ = update(m, tea.MouseMotionMsg{X: hit.X + 2, Y: hit.Y})
+			cells := themeViewCells(m)
+			expectThemeColor(t, "GEO row", cells.CellAt(manage.X-1, hit.Y).Style.Bg, tc.row)
+			expectThemeColor(t, hit.ID, cells.CellAt(hit.X+2, hit.Y).Style.Bg, tc.button)
+			if !cells.CellAt(other.X+2, other.Y).Equal(idle.CellAt(other.X+2, other.Y)) {
+				t.Fatalf("hovering %s recolored %s", hit.ID, other.ID)
 			}
 		}
 	}
@@ -152,6 +215,8 @@ func TestSettingsPointerFocus(t *testing.T) {
 		}
 		m, _ = update(m, special(tea.KeyEscape))
 		checkRow(t, m, id, false)
+		m, _ = update(m, special(tea.KeyTab))
+		checkRow(t, m, settings.ScrollbarsID, true)
 		m, _ = update(m, special(tea.KeyTab))
 		checkRow(t, m, "editor.configure", true)
 	})

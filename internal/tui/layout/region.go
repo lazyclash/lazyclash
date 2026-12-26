@@ -7,6 +7,23 @@ import (
 
 const TooltipPrefix = "tooltip:"
 
+// Row hover is visual only. Its ID must never look like a control hit.
+const rowHoverPrefix = "row:"
+
+func RowHoverAt(rows []Region, x, y int) string {
+	for _, row := range rows {
+		if row.Contains(x, y) {
+			return rowHoverPrefix + row.ID
+		}
+	}
+	return ""
+}
+
+// HoverOwner lets the label, tooltip and control share one row background.
+func HoverOwner(id string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(id, rowHoverPrefix), TooltipPrefix)
+}
+
 // The owner is the control's focus ID. A text anchor narrows both hover and placement.
 type Tooltip struct {
 	Owner, Text  string

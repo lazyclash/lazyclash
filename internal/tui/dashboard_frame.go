@@ -31,6 +31,13 @@ func (f *dashboardFrame) cardBody(o dashboardOptions, g frame.Geometry) layout.B
 	return f.overview.Block
 }
 
+func (f *dashboardFrame) hoverRows() []layout.Region {
+	if f.page == "settings" {
+		return f.settings.HoverRows
+	}
+	return f.overview.HoverRows
+}
+
 func (f *dashboardFrame) keyboardTargets(o dashboardOptions, g frame.Geometry) []layout.Region {
 	f.cardBody(o, g)
 	if o.Page == "settings" {

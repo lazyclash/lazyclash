@@ -27,6 +27,30 @@ func installedOptions(language string) Options {
 	return o
 }
 
+func TestSettingsHoverRowsRespectIndependentSwitchSaves(t *testing.T) {
+	for _, saving := range []bool{false, true} {
+		for _, hints := range []bool{false, true} {
+			o := installedOptions(i18n.English)
+			o.Busy, o.KeyHintsPending = saving, hints
+			if saving {
+				o.PendingOperation = ScrollbarsID
+			}
+			page := o.Layout(95)
+			for id, enabled := range map[string]bool{
+				"key-hints.toggle": !hints,
+				ScrollbarsID:       !saving,
+				"settings.theme":   !saving,
+			} {
+				_, hover := layout.Find(page.HoverRows, id)
+				_, click := layout.Find(page.Targets, id)
+				if hover != enabled || click != enabled {
+					t.Errorf("saving=%t hints=%t %s: hover=%t click=%t, want %t", saving, hints, id, hover, click, enabled)
+				}
+			}
+		}
+	}
+}
+
 func TestSettingsGridKeepsSectionsStableAcrossTabs(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		for _, size := range []struct{ width, height int }{{164, 49}, {164, 46}, {135, 45}, {135, 44}, {135, 40}, {135, 35}, {95, 32}, {80, 24}, {79, 24}, {36, 16}} {

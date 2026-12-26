@@ -118,6 +118,7 @@ type Model struct {
 	probeSpinner     spinner.Model
 	width, height    int
 	targets          []layout.Region
+	hoverRows        []layout.Region
 	screen           string
 	colorProfile     colorprofile.Profile
 	noColor          bool

@@ -31,6 +31,7 @@ type ButtonOptions struct {
 	Surface              string
 	TextColor            string // Optional foreground for modal secondary, text and icon actions.
 	IconHoverColor       string // Override the accent for destructive or surface-specific icons.
+	SecondaryHoverFill   string // Optional fill for secondary buttons on highlighted rows.
 	Focused, Hovered     bool
 	Disabled, Busy       bool
 	Selected, Selectable bool
@@ -113,7 +114,7 @@ func Button(label string, o ButtonOptions) string {
 		case selected:
 			background = theme.ButtonSelectedHoverBackground
 		case o.Kind == ButtonSecondary:
-			background = theme.ButtonSecondaryHoverBackground
+			background = cmp.Or(o.SecondaryHoverFill, theme.ButtonSecondaryHoverBackground)
 		case o.Kind == ButtonSubtle:
 			background = theme.ButtonSecondaryBackground
 		case o.Kind == ButtonModalSecondary:

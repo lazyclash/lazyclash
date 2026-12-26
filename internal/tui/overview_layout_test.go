@@ -423,10 +423,12 @@ func TestOverviewSwitchHoverPreservesHeadingFocusAndBackground(t *testing.T) {
 	m, _ = update(m, tea.MouseMotionMsg{X: first.X + first.W/2, Y: first.Y})
 	cells := themeViewCells(m)
 	edge := cells.CellAt(header.X, header.Y+1)
-	if first.Y != header.Y+2 || edge.Content != " " || m.focus != header.ID {
-		t.Fatal("hovering the first switch changed the spacer or displaced the heading focus")
+	if first.Y != header.Y+2 || edge.Content != "▄" || m.focus != header.ID {
+		t.Fatal("hovering the first switch lost the half-line or displaced the heading focus")
 	}
 	expectThemeColor(t, "focused arrow", cells.CellAt(header.X+1, header.Y).Style.Fg, theme.Focus)
+	expectThemeColor(t, "heading", cells.CellAt(header.X, header.Y).Style.Bg, theme.Panel)
 	expectThemeColor(t, "heading gap", edge.Style.Bg, theme.Panel)
-	expectThemeColor(t, "switch row", cells.CellAt(first.X-1, first.Y).Style.Bg, theme.Panel)
+	expectThemeColor(t, "lower half", edge.Style.Fg, theme.SettingsRowHover)
+	expectThemeColor(t, "switch row", cells.CellAt(first.X-1, first.Y).Style.Bg, theme.SettingsRowHover)
 }
