@@ -169,6 +169,7 @@ func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
 				t.Fatal("invalid range did not get a localized field error")
 			}
 			m.network.Mixed.SetValue("18080")
+			enablePortFields(t, &m, "ports.http")
 			m.network.Field("ports.http").SetValue("18080")
 			if cmd := m.prepareNetwork(); cmd != nil || !strings.Contains(m.network.ProxyFieldError("ports.http"), sample.sameError) {
 				t.Fatal("duplicate ports did not get a localized error")

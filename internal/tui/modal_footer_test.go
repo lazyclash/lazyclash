@@ -90,7 +90,7 @@ func TestPortReviewCanReturnToEditingAt24Columns(t *testing.T) {
 				t.Fatalf("unexpected confirmation order: %+v %+v, focus %s", back, apply, m.network.Focus)
 			}
 			m, _ = click(m, back)
-			if m.network.Step != "edit" || m.network.Mixed.Value() != "" || m.busy {
+			if m.network.Step != "edit" || m.network.Mixed.Value() != "7897" || m.network.Field("ports.mixed") != nil || m.busy {
 				t.Fatal("clicking Back to edit lost or submitted the draft")
 			}
 			findTarget(t, m, "ports.save")

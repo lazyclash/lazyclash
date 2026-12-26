@@ -37,8 +37,10 @@ func (p *Model) DialogWidth(w int, activation string, icons widget.Icons) int {
 	switch {
 	case p.Kind == "lan" && p.Step == "edit":
 		preferred = p.bindDialogWidth(icons)
-	case p.Kind == "auth" || p.Kind == "control":
-		preferred = 90
+	case p.Kind == "control":
+		preferred = 110
+	case p.Kind == "auth":
+		preferred = 100
 	case p.Kind == "copyProxy":
 		preferred = 48
 	case p.Kind == "proxy" || p.Kind == "rules" || p.Core != nil:
@@ -191,7 +193,7 @@ func (p *Model) setViewport(doc modal.Document, bodyH int) {
 					break
 				}
 				// Keep the field and any wrapped feedback visible together.
-				top, bottom := max(0, hit.Y-1), hit.Y+hit.H
+				top, bottom := max(0, hit.Y+min(-1, hit.InputLabel.Min.Y)), hit.Y+hit.H
 				bottom = max(bottom, min(doc.FocusedRowEnd, hit.Y+bodyH))
 				if hit.ID == BindAddressID && p.Access.BindMenu.Open {
 					// On very short screens prioritize the whole highlighted option.

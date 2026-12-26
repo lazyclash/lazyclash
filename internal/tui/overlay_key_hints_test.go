@@ -96,7 +96,7 @@ func TestNotificationHintsFollowTheFocusedAction(t *testing.T) {
 }
 
 func TestPortsHintsDistinguishCancelReviewAndApply(t *testing.T) {
-	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m := allPortsModel(t)
 	if strings.Contains(m.contextHelp(), "Enter") {
 		t.Fatal("unchanged port fields should not advertise review")
 	}

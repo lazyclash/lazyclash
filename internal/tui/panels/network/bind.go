@@ -42,7 +42,7 @@ func (m *bindMenuState) Dismiss() {
 
 func (p *Model) bindDialogWidth(icons widget.Icons) int {
 	// Leave room for a bracketed IPv6 address in the editor beside its controls.
-	width := 60
+	width := 78
 	for _, item := range p.Access.BindMenu.items {
 		width = max(width, ansi.StringWidth(item.Text())+icons.SelectOptionGutter()+2*widget.DialogInset)
 	}
@@ -137,7 +137,7 @@ func (p *Model) BindKey(key string) bool {
 	return true
 }
 
-func (m Editor) drawBindChoices(d *modal.Document) {
+func (m Editor) drawBindChoices(d *modal.Document, columns widget.FieldLayout) {
 	p := m.Panel
 	menu := &p.Access.BindMenu
 	if len(menu.items) == 0 {
@@ -151,7 +151,7 @@ func (m Editor) drawBindChoices(d *modal.Document) {
 	labels := make([][]string, len(menu.items))
 	total := 0
 	for i, item := range menu.items {
-		labels[i] = strings.Split(ansi.Wrap(item.Text(), d.Width-m.Rows.Icons.SelectOptionGutter(), ":"), "\n")
+		labels[i] = strings.Split(ansi.Wrap(item.Text(), columns.Width-m.Rows.Icons.SelectOptionGutter(), ":"), "\n")
 		total += len(labels[i])
 	}
 	room := max(2, min(5, m.Height-14))
@@ -163,7 +163,7 @@ func (m Editor) drawBindChoices(d *modal.Document) {
 	top := len(d.Lines)
 	frame := theme.Border
 	if fullFrame {
-		d.Lines = append(d.Lines, widget.MenuEdge(d.Width, true, false, frame))
+		d.Lines = append(d.Lines, widget.MenuEdge(columns.Width, true, false, frame))
 	}
 	edge := theme.Render("│", frame, theme.Raised, false)
 	firstRow := len(d.Lines)
@@ -171,10 +171,10 @@ func (m Editor) drawBindChoices(d *modal.Document) {
 	for i := menu.offset; i < end; i++ {
 		item := menu.items[i]
 		id := BindOptionPrefix + item.ID
-		d.Targets = append(d.Targets, layout.Region{ID: id, X: 1, Y: len(d.Lines), W: d.Width - 2, H: len(labels[i])})
+		d.Targets = append(d.Targets, layout.Region{ID: id, X: columns.Offset + 1, Y: len(d.Lines), W: columns.Width - 2, H: len(labels[i])})
 		for line, label := range labels[i] {
 			item.Label = label
-			row := m.Rows.Icons.SelectOptionRow(item, d.Width-2, i == menu.Selected, m.Rows.Hover == id, line)
+			row := m.Rows.Icons.SelectOptionRow(item, columns.Width-2, i == menu.Selected, m.Rows.Hover == id, line)
 			right := edge
 			if len(rail) > 0 {
 				right = rail[len(d.Lines)-firstRow]
@@ -186,9 +186,10 @@ func (m Editor) drawBindChoices(d *modal.Document) {
 		}
 	}
 	if fullFrame {
-		d.Lines = append(d.Lines, widget.MenuEdge(d.Width, false, false, frame))
+		d.Lines = append(d.Lines, widget.MenuEdge(columns.Width, false, false, frame))
 	}
-	d.OptionList = layout.Region{Y: top, W: d.Width, H: len(d.Lines) - top}
+	columns.Below(d.Lines[top:])
+	d.OptionList = layout.Region{X: columns.Offset, Y: top, W: columns.Width, H: len(d.Lines) - top}
 }
 
 // Scroll by whole options, counting wrapped lines against the available height.

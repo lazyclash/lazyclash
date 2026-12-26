@@ -20,6 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/rules"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
@@ -200,6 +201,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.acceptClientUpdate(v)
 	case notice.Expired:
 		m.expireNotification(v)
+	case network.RandomPortResult:
+		m.networkEditor().AcceptRandomPort(v)
 	case networkMsg:
 		if v.id != m.id || !m.network.Open {
 			return m, nil

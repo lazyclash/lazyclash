@@ -39,6 +39,7 @@ func TestIconMappingsAndWidth(t *testing.T) {
 func TestMaterialIconActions(t *testing.T) {
 	for basic, want := range map[string]string{
 		IconTest:         "\U000f0241",
+		IconShuffle:      "\U000f049d",
 		IconSort:         "\U000f04bf",
 		IconSortName:     "\U000f1148",
 		IconSortDelay:    "\U000f04c5",

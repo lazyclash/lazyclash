@@ -64,7 +64,7 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 			m.terminalConfigFields(&d)
 			subtitle = ""
 			d.Disabled = func(id string) bool {
-				return id == "ports.save" && !p.Terminal.Changed(p.Current.MixedPort)
+				return id == "ports.save" && !p.Terminal.Changed(p.Current)
 			}
 		}
 		buttons = append(buttons, modal.Action{ID: "ports.save", Label: m.networkEditor().SaveLabel()})

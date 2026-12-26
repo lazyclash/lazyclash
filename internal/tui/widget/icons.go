@@ -20,6 +20,7 @@ const (
 	IconLink         = "›"
 	IconTest         = "⚡︎"
 	IconRefresh      = "↻"
+	IconShuffle      = "⤨"
 	IconMore         = "⋯"
 	IconCopy         = "⧉"
 	IconPaste        = "⎘"
@@ -89,6 +90,7 @@ const (
 var nerdGlyphs = map[string]rune{
 	IconTest:             0xf0241, // flash
 	IconRefresh:          0xf0450,
+	IconShuffle:          0xf049d, // shuffle
 	IconMore:             0xf01d8,
 	IconCopy:             0xf018f,
 	IconPaste:            0xf0192,

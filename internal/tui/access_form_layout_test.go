@@ -90,7 +90,11 @@ func TestAccessHoverStaysInsideThePointedControl(t *testing.T) {
 					changed = true
 				}
 			}
-			if !changed {
+			if hit.Switch && !hit.ControlRow {
+				if changed {
+					t.Fatalf("hovering %s painted a background on the standalone switch", id)
+				}
+			} else if !changed {
 				t.Fatalf("missing hover feedback for %s", id)
 			}
 		}
@@ -98,7 +102,7 @@ func TestAccessHoverStaysInsideThePointedControl(t *testing.T) {
 
 	ports := portsModel(t, backend)
 	ports.network.Field("ports.mixed").SetValue("7898")
-	check(ports, "ports.mixed", "ports.mixed.clear", layout.TooltipPrefix+"ports.mixed", "ports.save", "ports.cancel")
+	check(ports, "ports.mixed", "ports.mixed.random", "ports.mixed.toggle", "ports.http.toggle", layout.TooltipPrefix+"ports.mixed", "ports.save", "ports.cancel")
 	lan := openNetworkAccessForm(t, "settings.allowLAN", saved, app.BindAddressOption{Address: "192.0.2.1", Interface: "eth0"})
 	check(lan, layout.TooltipPrefix+network.AllowLANID, network.BindAddressID, network.BindAddressID+".clear", network.BindMenuID)
 	check(openNetworkAccessForm(t, "settings.accessRules", saved), network.AllowedNetworksID, "ports.rulesReset")
@@ -110,11 +114,11 @@ func TestAccessHoverStaysInsideThePointedControl(t *testing.T) {
 }
 
 func TestAccessPortFormAlignsFiveRowsAtAllSizes(t *testing.T) {
-	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m := allPortsModel(t)
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m.locale = i18n.New(language)
 		for _, size := range []struct{ width, screenWidth, height, fieldRows int }{
-			{30, 38, 16, 1}, {30, 38, 45, 1}, {50, 160, 24, 1}, {54, 160, 45, 3}, {54, 200, 46, 3},
+			{30, 38, 16, 1}, {30, 38, 45, 1}, {50, 160, 24, 1}, {62, 120, 32, 3}, {54, 160, 45, 3}, {54, 200, 46, 3},
 		} {
 			m.width, m.height = size.screenWidth, size.height
 			d, _, _ := m.networkDocument(size.width)
@@ -132,14 +136,21 @@ func TestAccessPortFormAlignsFiveRowsAtAllSizes(t *testing.T) {
 				if i == 0 {
 					column = hit.X
 				}
-				if hit.X != column || hit.X+hit.W != size.width || hit.W > 20 || hit.InputWidth < 5 || hit.H != size.fieldRows {
-					t.Fatalf("%s %v: expected a short right-aligned %s field, got %+v", language, size, id, hit)
+				shuffle := findTarget(t, Model{targets: d.Targets}, id+".random")
+				toggle := findTarget(t, Model{targets: d.Targets}, id+".toggle")
+				if hit.X != column || hit.W > 12 || hit.InputWidth < 5 || hit.H != size.fieldRows ||
+					hit.X+hit.W > shuffle.X || shuffle.X+shuffle.W > toggle.X || toggle.X+toggle.W != size.width ||
+					shuffle.Y != hit.Y+hit.H/2 || toggle.Y != shuffle.Y || !toggle.Switch || hasAction(d.Targets, id+".clear") {
+					t.Fatalf("%s %v: expected input, shuffle, switch in order for %s, got %+v, %+v, %+v", language, size, id, hit, shuffle, toggle)
 				}
 				if hit.Y < previousEnd || (i < 3 && hit.Y+hit.H > transparent) || (i >= 3 && hit.Y <= transparent) {
 					t.Fatalf("%s %v: %s overlaps the previous row or falls outside its group: %+v", language, size, id, hit)
 				}
 				previousEnd = hit.Y + hit.H
 				label := m.tr(network.AccessKey(id))
+				if size.width == 30 {
+					label = m.tr(network.AccessKey(id) + ".short")
+				}
 				labelY := lineWith(label)
 				if labelY != hit.Y+hit.H/2 {
 					t.Fatalf("%s %v: %s does not sit beside its field", language, size, label)
@@ -337,9 +348,10 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 	if m.tooltip.open != "" || !m.network.HasFieldTooltips() {
 		t.Fatal("Escape should close only the explanation")
 	}
+	m, _ = clickTarget(t, m, "ports.http.toggle")
 	m, _ = clickTarget(t, m, "ports.http")
 	m, _ = update(m, special(tea.KeyF1))
-	if m.tooltip.open != "" || m.network.Field("ports.http").Value() != "" {
+	if m.tooltip.open != "" || m.network.Field("ports.http").Value() != "7890" {
 		t.Fatal("HTTP has no explanation and should not receive the shortcut as input")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
@@ -349,7 +361,7 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 }
 
 func TestProxyPortTooltipHidesCursorOverItsText(t *testing.T) {
-	m := portsModel(t, &fakeBackend{snapshot: settingsTestSnapshot()})
+	m := allPortsModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 24})
 	m, _ = clickTarget(t, m, "ports.http")
 	cursor := m.inputCursor()

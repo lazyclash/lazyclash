@@ -138,9 +138,12 @@ func (m Editor) CoreFields(d *modal.Document) {
 	if p.Kind == KeepAliveID {
 		m.ControlSwitch(d, CoreEnabledID, m.Locale.T("keepalive.enable"), c.Enabled)
 		d.Blank()
-		m.keepAliveInput(d, IdleID, "settings.keepAliveIdle", c.original.KeepAliveIdle)
+		idle := widget.InputLabel{Text: m.Locale.T("settings.keepAliveIdle"), Unit: m.Locale.T("keepalive.seconds")}
+		interval := widget.InputLabel{Text: m.Locale.T("settings.keepAliveInterval"), Unit: idle.Unit}
+		columns := widget.NewFieldLayout(d.Width, 16, m.Rows.Icons, idle, interval)
+		m.keepAliveInput(d, columns, IdleID, idle, c.original.KeepAliveIdle)
 		d.Blank()
-		m.keepAliveInput(d, IntervalID, "settings.keepAliveInterval", c.original.KeepAliveInterval)
+		m.keepAliveInput(d, columns, IntervalID, interval, c.original.KeepAliveInterval)
 		if c.Enabled {
 			d.Line(theme.Render(m.Locale.T("keepalive.description"), theme.Muted, theme.ModalBackground, false))
 			if p.Focus == IdleID || p.Focus == IntervalID {
@@ -190,32 +193,16 @@ func (m Editor) CoreFields(d *modal.Document) {
 	}
 }
 
-func (m Editor) keepAliveInput(d *modal.Document, id, key, saved string) {
-	label := m.Locale.T(key)
+func (m Editor) keepAliveInput(d *modal.Document, columns widget.FieldLayout, id string, label widget.InputLabel, saved string) {
 	if !m.Panel.Core.Enabled {
-		d.ReviewRow(label, m.Locale.T("settings.seconds", saved))
+		d.ReviewRow(label.Text, m.Locale.T("settings.seconds", saved))
 		return
 	}
-	p := m.Panel
-	v := p.Field(id)
-	if p.Focus == id {
-		v.Focus()
-	} else {
-		v.Blur()
-	}
-	unit := " " + m.Locale.T("keepalive.seconds")
-	width := min(16, d.Width-ansi.StringWidth(unit))
-	*v = widget.PrepareInput(*v, widget.InputTextWidth(width, 0, false), theme.ModalBackground, v.Err != nil)
-	field := widget.Input(*v, widget.InputOptions{
-		ID: id, Width: width, Compact: true, Surface: theme.ModalBackground,
-		Focused: p.Focus == id, Hovered: m.Rows.Hover == id, Invalid: v.Err != nil,
-	})
-	available := d.Width - width - ansi.StringWidth(unit)
-	if ansi.StringWidth(label)+1 > available {
-		d.Line(label)
-		label = ""
-	}
-	AppendAccessFields(d, 0, layout.Block{Lines: []string{layout.Pad(label, available)}}, field, layout.Block{Lines: []string{unit}})
+	options := m.accessInputOptions(id, d.Width)
+	options.ClearID = ""
+	options.Compact = m.Height < 20
+	field := columns.Input(m.Panel.Field(id), options, label)
+	AppendAccessFields(d, 0, field)
 }
 
 func (m Editor) CoreReview(d *modal.Document) {

@@ -51,7 +51,7 @@ func TestNerdClearIconOwnsBothCells(t *testing.T) {
 		{"search-rules", "rules.clear"}, {"search-connections", "conn.clear"},
 		{"search-logs", "logs.reset-search"}, {"search-providers", "providers.clear"},
 		{"profile-url", "profiles.url.clear"}, {"generic-form", "import-input.clear"},
-		{"ports-mixed", "ports.mixed.clear"}, {"inline-version", "setup.version-input.clear"},
+		{"ports-controller", "ports.address.clear"}, {"inline-version", "setup.version-input.clear"},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			m, _, writes := inputFieldsScenario(t, tc.scenario, i18n.Chinese)

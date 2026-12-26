@@ -23,6 +23,7 @@ func (p *Model) ResumeEditing() {
 }
 
 func (p *Model) BeginCheck() {
+	p.Access.randomPort = nil
 	p.Problem, p.Cancelling = "", false
 	p.clearReview()
 	p.Step, p.Focus = "preparing", "ports.cancel"
@@ -52,7 +53,7 @@ func (p *Model) Prepared(plan app.RuntimeSettingsPlan, locale i18n.Localizer) Pl
 		p.Problem = locale.T("diagnostic.settings.editChanged")
 		return WaitForEditor
 	}
-	if !plan.Changed && (p.Kind != "terminal" || !p.Terminal.Changed(p.Current.MixedPort)) {
+	if !plan.Changed && (p.Kind != "terminal" || !p.Terminal.Changed(p.Current)) {
 		return CloseEditor
 	}
 	p.Plan = plan

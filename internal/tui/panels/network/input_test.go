@@ -1,13 +1,13 @@
 package network
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -38,19 +38,75 @@ func TestPortsInputKeepsLineNavigationInsideAccessPolicy(t *testing.T) {
 	}
 }
 
-func TestPortsInputZeroBlurAndReverseFocusInOneEvent(t *testing.T) {
+func TestPortsInputReverseFocusKeepsInvalidDraft(t *testing.T) {
 	p := New()
 	p.Kind, p.Step = "proxy", "edit"
-	p.Controls = []string{"ports.mixed", "ports.mixed.clear", "ports.http", "ports.cancel", "ports.save"}
+	p.Controls = []string{"ports.mixed", "ports.mixed.random", "ports.mixed.toggle", "ports.http.toggle", "ports.cancel"}
 	p.Mixed.SetValue("000")
 	p.moveFocus(true)
-	if p.Focus != "ports.save" || p.Mixed.Value() != "" || slices.Contains(p.Controls, "ports.mixed.clear") {
-		t.Fatal("reverse traversal retained the clear button for a disabled listener")
+	if p.Focus != "ports.cancel" || p.Mixed.Value() != "000" {
+		t.Fatal("reverse traversal changed an invalid input or missed the safe exit")
 	}
 	p.moveFocus(false)
 	p.moveFocus(false)
-	if p.Focus != "ports.http" {
-		t.Fatalf("focus stopped on a removed control: %q", p.Focus)
+	if p.Focus != "ports.mixed.random" {
+		t.Fatalf("focus skipped the random control: %q", p.Focus)
+	}
+}
+
+func TestRandomPortResultBelongsToOneEdit(t *testing.T) {
+	p := New()
+	p.Open, p.Kind, p.Step = true, "proxy", "edit"
+	p.Current = app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+	m := Editor{Panel: &p, Locale: i18n.New(i18n.English)}
+	m.InitAccess()
+	animate := func(string, bool) {}
+	pick := func() RandomPortResult {
+		t.Helper()
+		handled, cmd := m.PortAction(t.Context(), "ports.mixed.random", animate)
+		if !handled || cmd == nil {
+			t.Fatal("enabled port did not start a picker")
+		}
+		return cmd().(RandomPortResult)
+	}
+	if _, cmd := m.PortAction(t.Context(), "ports.http.random", animate); cmd != nil || p.Changed() {
+		t.Fatal("inactive listener started a picker")
+	}
+	old, latest := pick(), pick()
+	m.AcceptRandomPort(old)
+	if p.Changed() || p.Access.randomPort != latest.request {
+		t.Fatal("a stale result replaced a newer request")
+	}
+	m.AcceptRandomPort(latest)
+	next, valid := m.PortProposal()
+	if !valid || next.MixedPort != int(latest.port) || next.MixedPort == 7897 || p.Focus != "ports.mixed.random" {
+		t.Fatal("picking a port did not just update the input", latest.err)
+	}
+	stale := pick()
+	if _, valid := m.PortProposal(); valid {
+		t.Fatal("old number was still submittable while choosing a new one")
+	}
+	p.Focus = "ports.mixed"
+	p.Mixed.Focus()
+	p.Mixed.SetValue("")
+	p.UpdateInput(tea.PasteMsg{Content: "12345"}, m.Locale)
+	m.AcceptRandomPort(stale)
+	if p.Mixed.Value() != "12345" {
+		t.Fatal("a late result overwrote typed text")
+	}
+	stale = pick()
+	m.PortAction(t.Context(), "ports.mixed.toggle", animate)
+	m.AcceptRandomPort(stale)
+	next, valid = m.PortProposal()
+	if !valid || next.MixedPort != 0 || next.PausedPorts.Mixed != 12345 {
+		t.Fatal("a late result overwrote the number on a disabled row")
+	}
+	m.PortAction(t.Context(), "ports.mixed.toggle", animate)
+	stale = pick()
+	m.InitAccess()
+	m.AcceptRandomPort(stale)
+	if p.Changed() {
+		t.Fatal("a reopened editor adopted an old result")
 	}
 }
 

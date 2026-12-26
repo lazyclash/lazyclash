@@ -86,8 +86,9 @@ func (m Editor) drawNetworkAccess(d *modal.Document) {
 	if p.Kind == "lan" {
 		m.ControlSwitch(d, AllowLANID, m.Locale.T("settings.allowLAN"), p.Access.AllowLAN)
 		d.Blank()
-		d.Label(m.Locale.T("settings.bindAddress"))
+		label := m.Locale.T("settings.bindAddress")
 		if !p.Access.AllowLAN {
+			d.Label(label)
 			d.Line(theme.Render(p.Current.ConfiguredBindAddress(), theme.Muted, theme.ModalBackground, false))
 			d.Blank()
 			d.Line(theme.Render(m.Locale.T("access.bindReadOnly"), theme.Muted, theme.ModalBackground, false))
@@ -95,8 +96,9 @@ func (m Editor) drawNetworkAccess(d *modal.Document) {
 		}
 		input := p.Field(BindAddressID)
 		input.Err = issues[BindAddressID]
-		AppendAccessFields(d, 0, m.accessInputBlock(BindAddressID, d.Width, m.Height < 22))
-		m.drawBindChoices(d)
+		columns := widget.NewFieldLayout(d.Width, widget.TextFieldWidth, m.Rows.Icons, widget.InputLabel{Text: label})
+		AppendAccessFields(d, 0, m.accessFieldBlock(BindAddressID, label, columns))
+		m.drawBindChoices(d, columns)
 		if input.Err != nil {
 			d.Line(theme.Render(layout.Clean(m.Locale.Error(input.Err)), theme.Error, theme.ModalBackground, false))
 		}

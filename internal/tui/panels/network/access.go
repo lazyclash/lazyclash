@@ -20,6 +20,11 @@ import (
 // Each ID appears in the editor and in the same order on the review screen.
 var ProxyFields = []string{"ports.mixed", "ports.http", "ports.socks", "ports.redir", "ports.tproxy"}
 
+var portKinds = map[string]app.ProxyPortKind{
+	"ports.mixed": app.ProxyMixed, "ports.http": app.ProxyHTTP, "ports.socks": app.ProxySOCKS,
+	"ports.redir": app.ProxyRedir, "ports.tproxy": app.ProxyTProxy,
+}
+
 const ControlEnabledID = "ports.controlEnabled"
 
 const RandomSecretID = "ports.randomSecret"
@@ -33,6 +38,8 @@ type accessDraft struct {
 	Areas                    map[string]*textarea.Model
 	Private                  bool
 	AllowLAN, ControlEnabled bool
+	portEnabled              map[string]bool
+	randomPort               *portRequest
 	Auth                     authDraft
 	BindMenu                 bindMenuState
 	bindField, bindMessage   string // Last socket probe failure, cleared when its field changes.
@@ -79,6 +86,9 @@ func (p *Model) FirstField() string {
 	if p.Kind == "control" {
 		return ControlEnabledID
 	}
+	if p.Kind == "proxy" && p.Access.portEnabled != nil && !p.Access.portEnabled["ports.mixed"] {
+		return "ports.mixed.toggle"
+	}
 	return "ports.mixed"
 }
 
@@ -90,6 +100,9 @@ func (p *Model) Field(id string) *textinput.Model {
 		return p.Access.Auth.field(id)
 	}
 	if id == BindAddressID && !p.Access.AllowLAN || p.Kind == "control" && !p.Access.ControlEnabled {
+		return nil
+	}
+	if p.Kind == "proxy" && p.Access.portEnabled != nil && !p.Access.portEnabled[id] {
 		return nil
 	}
 	if id == "ports.mixed" && (p.Kind == "proxy" || p.Kind == "startPort") {
@@ -131,22 +144,30 @@ func (m Editor) InitAccess() {
 		return
 	}
 	values := accessValues(p.Current)
+	if p.Kind == "proxy" {
+		p.Access.portEnabled = make(map[string]bool)
+	}
 	for _, id := range fields {
 		if id == ControlEnabledID || id == "ports.private" || id == "ports.origins" {
 			continue
 		}
-		input := p.Field(id)
-		if input == nil {
+		var input *textinput.Model
+		if id == "ports.mixed" {
+			input = &p.Mixed
+		} else {
 			v := textinput.New()
 			v.SetVirtualCursor(false)
 			input = &v
 			p.Access.Inputs[id] = input
 		}
-		input.SetValue(values[id])
 		if p.Kind == "proxy" {
+			port, enabled := p.Current.ProxyPort(portKinds[id])
+			p.Access.portEnabled[id] = enabled
 			input.CharLimit = 0 // Validate the complete pasted value.
-			input.Placeholder = m.Locale.T("access.disabled")
+			input.SetValue(strconv.Itoa(int(port)))
+			continue
 		}
+		input.SetValue(values[id])
 		if id == "ports.address" || id == "ports.https" {
 			input.Placeholder = m.Locale.T("access.disabled")
 		}
@@ -296,27 +317,23 @@ func (p *Model) ProxyFieldError(id string) string {
 func (m Editor) PortProposal() (app.RuntimeSettings, bool) {
 	p := m.Panel
 	next := p.Current
-	ports := map[string]*int{
-		"ports.mixed": &next.MixedPort, "ports.http": &next.HTTPPort, "ports.socks": &next.SOCKSPort,
-		"ports.redir": &next.RedirPort, "ports.tproxy": &next.TProxyPort,
-	}
 	used := make(map[int]string)
 	valid := true
 	for _, id := range p.visibleProxyFields() {
-		field := p.Field(id)
+		field := p.portInput(id)
 		field.Err = nil
-		raw := strings.TrimSpace(field.Value())
-		n, err := strconv.ParseUint(raw, 10, 16)
-		if raw != "" && err != nil {
+		n, err := strconv.ParseUint(strings.TrimSpace(field.Value()), 10, 16)
+		if err != nil || n == 0 {
 			field.Err = errors.New(m.Locale.T("access.portRange"))
 			valid = false
 			continue
 		}
-		port := int(n)
-		*ports[id] = port
-		if port == 0 {
+		enabled := p.Access.portEnabled[id]
+		next.SetProxyPort(portKinds[id], uint16(n), enabled)
+		if !enabled {
 			continue
 		}
+		port := int(n)
 		if other := used[port]; other != "" {
 			field.Err = errors.New(m.Locale.T("access.portConflict", port))
 			p.Field(other).Err = field.Err
@@ -335,7 +352,7 @@ func (m Editor) PortProposal() (app.RuntimeSettings, bool) {
 		}
 		valid = valid && field.Err == nil
 	}
-	return next, valid && next != p.Current
+	return next, valid && p.Access.randomPort == nil && next != p.Current
 }
 
 func (m Editor) RevealProxyBindError(err error) bool {
@@ -349,7 +366,11 @@ func (m Editor) RevealProxyBindError(err error) bool {
 	}
 	address, _ := de.Args[1].(string)
 	for _, id := range p.visibleProxyFields() {
-		n, parseErr := strconv.ParseUint(strings.TrimSpace(p.Field(id).Value()), 10, 16)
+		field := p.Field(id)
+		if field == nil {
+			continue
+		}
+		n, parseErr := strconv.ParseUint(strings.TrimSpace(field.Value()), 10, 16)
 		if parseErr == nil && n != 0 && p.Current.ProxyListenAddress(int(n)) == address {
 			p.Access.bindField, p.Access.bindMessage = id, layout.Clean(m.Locale.Error(err))
 			p.Problem, p.Step, p.Focus, p.Reveal = "", "edit", id, true

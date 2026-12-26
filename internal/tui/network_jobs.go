@@ -62,7 +62,7 @@ func (m *Model) prepareNetwork() tea.Cmd {
 		return m.saveBypass()
 	}
 	if p.Kind == "terminal" {
-		if !p.Terminal.Changed(p.Current.MixedPort) {
+		if !p.Terminal.Changed(p.Current) {
 			return nil
 		}
 		original, settings := p.Current, p.TerminalProposal()
@@ -96,11 +96,10 @@ func (m *Model) prepareNetwork() tea.Cmd {
 	if !valid || settings == p.Current {
 		return nil
 	}
-	if p.StageTerminalPort(settings.MixedPort) {
+	if p.StageTerminalPort(settings) {
 		m.closeNetwork()
 		return nil
 	}
-	p.NormalizeProxyZero()
 	original := p.Current
 	return m.checkNetwork(func(ctx context.Context) (app.RuntimeSettingsPlan, error) {
 		return backend.PrepareRuntimeSettingsEdit(ctx, original, settings)

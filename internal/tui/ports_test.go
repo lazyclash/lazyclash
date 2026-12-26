@@ -42,6 +42,30 @@ func portsModel(t *testing.T, backend *fakeBackend) Model {
 	return m
 }
 
+func enablePortFields(t *testing.T, m *Model, ids ...string) {
+	t.Helper()
+	focus := m.network.Focus
+	for _, id := range ids {
+		if m.network.Field(id) == nil {
+			m.activateNetwork(id + ".toggle")
+		}
+		if m.network.Field(id) == nil {
+			t.Fatalf("failed to enable %s", id)
+		}
+	}
+	m.network.Focus = focus
+	m.layout()
+}
+
+func allPortsModel(t *testing.T) Model {
+	t.Helper()
+	return portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) {
+		s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
+		s.HTTPPort, s.SOCKSPort, s.RedirPort, s.TProxyPort = 7890, 7891, 7892, 7893
+		return s, nil
+	}})
+}
+
 func TestSettingsOpensProxyPortEditorWithoutApplying(t *testing.T) {
 	reads, writes := 0, 0
 	backend := &fakeBackend{snapshot: onboardingDefaultSnapshot()}
@@ -89,6 +113,7 @@ func TestSettingsOpensProxyPortEditorWithoutApplying(t *testing.T) {
 // saveOrdinaryPorts stops after preflight so tests can exercise the pending write.
 func saveOrdinaryPorts(t *testing.T, m Model) (Model, tea.Cmd) {
 	t.Helper()
+	enablePortFields(t, &m, "ports.http")
 	m.network.Mixed.SetValue("18080")
 	m.network.Field("ports.http").SetValue("19090")
 	m.layout()
@@ -117,8 +142,11 @@ func finishDirectSave(t *testing.T, m Model, prepare tea.Cmd) Model {
 func reviewPorts(t *testing.T, m Model) Model {
 	t.Helper()
 	// Closing the last standard listener always requires confirmation.
-	m.network.Mixed.SetValue("")
-	m.network.Field("ports.http").SetValue("")
+	for _, id := range []string{"ports.mixed", "ports.http", "ports.socks"} {
+		if m.network.Field(id) != nil {
+			m.activateNetwork(id + ".toggle")
+		}
+	}
 	m.layout()
 	m, cmd := clickTarget(t, m, "ports.save")
 	m, _ = update(m, actionCmd(t, cmd)())
@@ -158,6 +186,7 @@ func TestRuntimePortsSaveOnceAndRefreshDashboard(t *testing.T) {
 
 func TestRuntimePortsInputOwnsDigitsPasteAndNormalCharacters(t *testing.T) {
 	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	enablePortFields(t, &m, "ports.http")
 	m.network.Mixed.SetValue("")
 	for _, char := range "1234567q" {
 		m, _ = update(m, key(string(char)))
@@ -191,6 +220,7 @@ func TestRuntimePortsInputOwnsDigitsPasteAndNormalCharacters(t *testing.T) {
 
 func TestRuntimePortsResizePreservesDraftAndKeepsActionsAccessible(t *testing.T) {
 	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	enablePortFields(t, &m, "ports.http")
 	m.network.Mixed.SetValue("18080")
 	m.network.Field("ports.http").SetValue("19090")
 	id := m.id
@@ -323,6 +353,7 @@ func TestRuntimePortsConflictPreservesDraftAndAllowsCorrectionBeforeReview(t *te
 		return app.RuntimeSettingsResult{}, nil
 	}
 	m := portsModel(t, b)
+	enablePortFields(t, &m, "ports.http")
 	m.network.Mixed.SetValue("18080")
 	m.network.Field("ports.http").SetValue("19090")
 	m.network.Focus = "ports.http"
@@ -351,11 +382,11 @@ func TestProxyPortConflictDuringApplyReopensOffendingField(t *testing.T) {
 	if m.network.Step != "edit" || m.network.Focus != "ports.http" || m.network.Applied || !strings.Contains(m.network.ProxyFieldError("ports.http"), "19090") || hasAction(m.targets, "ports.save") {
 		t.Fatal("late bind conflict did not return to the failed input")
 	}
-	m, _ = clickTarget(t, m, "ports.mixed.clear")
+	m, _ = clickTarget(t, m, "ports.mixed.toggle")
 	if m.network.ProxyFieldError("ports.http") == "" || hasAction(m.targets, "ports.save") {
 		t.Fatal("editing an unrelated field cleared the failed port")
 	}
-	m, _ = clickTarget(t, m, "ports.http.clear")
+	m, _ = clickTarget(t, m, "ports.http.toggle")
 	if m.network.ProxyFieldError("ports.http") != "" || !hasAction(m.targets, "ports.save") {
 		t.Fatal("correcting the failed port did not restore review")
 	}
@@ -363,6 +394,7 @@ func TestProxyPortConflictDuringApplyReopensOffendingField(t *testing.T) {
 
 func TestProxyPortBindPermissionErrorAppearsAtTheField(t *testing.T) {
 	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	enablePortFields(t, &m, "ports.http")
 	m.network.Field("ports.http").SetValue("80")
 	m.network.Step = "preparing"
 	m.acceptNetwork(networkMsg{id: m.id, kind: "prepare", err: diag.New("diagnostic.settings.portPermission", "binding %s %s is not permitted", "tcp", "127.0.0.1:80")})
@@ -376,7 +408,7 @@ func TestRuntimePortsShortWindowKeepsValidationAndFocusedFieldsVisible(t *testin
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{80, 24}, {60, 18}, {40, 16}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
-				m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+				m := allPortsModel(t)
 				m.locale = i18n.New(language)
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				m.network.Mixed.SetValue("18080")
@@ -413,7 +445,7 @@ func TestRuntimePortsShortWindowKeepsValidationAndFocusedFieldsVisible(t *testin
 }
 
 func TestRuntimePortsHeightFitsContentAndShowsAllFiveEditorsAt80Columns(t *testing.T) {
-	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m := allPortsModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 60})
 	if m.network.Viewport.TotalLineCount() > m.network.Viewport.Height() {
 		t.Fatal("the dialog kept an unnecessary fixed height in a tall terminal")
@@ -430,7 +462,7 @@ func TestRuntimePortsHeightFitsContentAndShowsAllFiveEditorsAt80Columns(t *testi
 }
 
 func TestRuntimePortsLongFailureCanBeScrolledWithoutHidingActions(t *testing.T) {
-	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m := allPortsModel(t)
 	m.network.Mixed.SetValue("18080")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 18})
 	m.network.Step = "preparing"
@@ -812,7 +844,8 @@ func TestProxyPortEditorCanDisableMixedAndPreservesExternalControl(t *testing.T)
 	s.AllowLAN, s.HTTPSAddress = true, "127.0.0.1:9443"
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) { return s, nil }}
 	m := portsModel(t, b)
-	m.network.Mixed.SetValue("")
+	m, _ = clickTarget(t, m, "ports.mixed.toggle")
+	enablePortFields(t, &m, "ports.http", "ports.socks", "ports.redir", "ports.tproxy")
 	m.network.Field("ports.http").SetValue("8080")
 	m.network.Field("ports.socks").SetValue("1080")
 	m.network.Field("ports.redir").SetValue("7892")
@@ -821,25 +854,25 @@ func TestProxyPortEditorCanDisableMixedAndPreservesExternalControl(t *testing.T)
 	m, cmd := clickTarget(t, m, "ports.save")
 	m = finishDirectSave(t, m, cmd)
 	p := m.network.Result.Settings
-	if p.MixedPort != 0 || p.HTTPPort != 8080 || p.SOCKSPort != 1080 || p.RedirPort != 7892 || p.TProxyPort != 7893 || !p.AllowLAN || p.ControllerPort != 9097 || p.HTTPSAddress != s.HTTPSAddress {
+	if p.MixedPort != 0 || p.PausedPorts.Mixed != 7897 || p.HTTPPort != 8080 || p.SOCKSPort != 1080 || p.RedirPort != 7892 || p.TProxyPort != 7893 || !p.AllowLAN || p.ControllerPort != 9097 || p.HTTPSAddress != s.HTTPSAddress {
 		t.Fatal("proxy port editing did not isolate its five settings")
 	}
 }
 
 func TestProxyPortReviewRequiresAnActualValidChange(t *testing.T) {
-	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m := allPortsModel(t)
 	for _, test := range []struct {
 		value   string
 		port    int
 		invalid bool
 	}{
-		{"", 0, false}, {"0", 0, false}, {"000", 0, false}, {"1", 1, false}, {"80", 80, false},
+		{"", 0, true}, {"0", 0, true}, {"000", 0, true}, {"1", 1, false}, {"80", 80, false}, {"7890", 7890, false},
 		{"65535", 65535, false}, {"65536", 0, true}, {"-1", 0, true}, {"+1", 0, true}, {"3.5", 0, true}, {"port", 0, true},
 	} {
 		m.network.Field("ports.http").SetValue(test.value)
 		m.layout()
 		runtimeSettings, reviewable := m.networkEditor().PortProposal()
-		wantReview := !test.invalid && test.port != 0
+		wantReview := !test.invalid && test.port != m.network.Current.HTTPPort
 		if reviewable != wantReview || hasAction(m.targets, "ports.save") != wantReview || slices.Contains(m.network.Controls, "ports.save") != wantReview {
 			t.Fatalf("input %q: reviewable=%v, controls=%v", test.value, reviewable, m.network.Controls)
 		}
@@ -855,27 +888,65 @@ func TestProxyPortReviewRequiresAnActualValidChange(t *testing.T) {
 	}
 }
 
-func TestProxyPortZeroNormalizesOnKeyboardAndMouseBlur(t *testing.T) {
+func TestProxyPortOnlySwitchDisablesAndRetainsNumberThroughReview(t *testing.T) {
 	for _, mouse := range []bool{false, true} {
 		m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
-		m, _ = clickTarget(t, m, "ports.mixed.clear")
-		m, _ = update(m, key("0"))
-		if m.network.Mixed.Value() != "0" || !hasAction(m.targets, "ports.save") {
-			t.Fatal("zero did not disable the enabled mixed port")
+		m.network.Mixed.SetValue("0")
+		m, _ = update(m, special(tea.KeyTab))
+		if m.network.Focus != "ports.mixed.random" || m.network.Mixed.Value() != "0" || hasAction(m.targets, "ports.save") {
+			t.Fatal("moving focus silently disabled an invalid port")
 		}
 		if mouse {
-			m, _ = clickTarget(t, m, "ports.http")
+			m, _ = clickTarget(t, m, "ports.mixed.toggle")
 		} else {
-			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, special(tea.KeyTab), special(tea.KeySpace))
 		}
-		if m.network.Focus != "ports.http" || m.network.Mixed.Value() != "" || hasAction(m.targets, "ports.mixed.clear") {
-			t.Fatalf("mouse=%v: zero field failed to normalize on blur", mouse)
+		if m.network.Focus != "ports.mixed.toggle" || m.network.Mixed.Value() != "7897" || hasAction(m.targets, "ports.mixed") || hasAction(m.targets, "ports.mixed.random") {
+			t.Fatalf("mouse=%v: switch did not restore the saved number and disable editing", mouse)
 		}
 		m, cmd := clickTarget(t, m, "ports.save")
 		m, _ = update(m, actionCmd(t, cmd)())
-		if m.network.Step != "review" || m.network.Plan.Proposed.MixedPort != 0 {
+		if m.network.Step != "review" || m.network.Focus != "ports.back" || m.network.Plan.Proposed.MixedPort != 0 || m.network.Plan.Proposed.PausedPorts.Mixed != 7897 {
 			t.Fatal("disabled port did not reach review as 0")
 		}
+		m, _ = update(m, special(tea.KeyEnter))
+		if m.network.Focus != "ports.mixed.toggle" || !hasAction(m.targets, "ports.save") {
+			t.Fatal("return from review lost the disabled port's switch or draft")
+		}
+		m, _ = update(m, special(tea.KeyEnter))
+		if !hasAction(m.targets, "ports.mixed") || m.network.Mixed.Value() != "7897" || m.ctrlCHasDraft() || hasAction(m.targets, "ports.save") {
+			t.Fatal("restoring the listener did not return to the original draft")
+		}
+	}
+}
+
+func TestProxyPortKeyboardStartsAtFirstSwitchAndFitsFiveDigits(t *testing.T) {
+	saved := app.RuntimeSettings{PausedPorts: app.PausedProxyPorts{Mixed: 65535}}
+	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) { return saved, nil }})
+	defer m.cancel()
+	m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 24})
+	if m.network.Focus != "ports.mixed.toggle" || m.ctrlCHasDraft() || !strings.Contains(ansi.Strip(m.screen), "65535") {
+		t.Fatal("disabled mixed listener lost its focus, retained number or clean state")
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	if m.network.Focus != "ports.http.toggle" {
+		t.Fatal("Tab did not skip disabled fields")
+	}
+	m, _ = update(m, shiftTab(), special(tea.KeySpace), shiftTab(), shiftTab())
+	if hit := findTarget(t, m, "ports.mixed"); m.network.Focus != hit.ID || hit.InputWidth < 5 || !strings.Contains(ansi.Strip(m.screen), "65535") {
+		t.Fatalf("narrow input cropped the five-digit value: %+v", hit)
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	if m.network.Focus != "ports.mixed.random" {
+		t.Fatal("expected shuffle after the input")
+	}
+	m, cmd := update(m, special(tea.KeySpace))
+	if cmd == nil {
+		t.Fatal("Space did not start the picker")
+	}
+	m, _ = update(m, cmd())
+	if m.network.Mixed.Value() == "65535" || m.busy || m.network.Step != "edit" || m.network.Current != saved {
+		t.Fatal("keyboard shuffle should only change the draft")
 	}
 }
 
@@ -885,6 +956,7 @@ func TestProxyPortDetectsControllerAddressConflicts(t *testing.T) {
 	for _, lan := range []bool{false, true} {
 		current.AllowLAN = lan
 		m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil }})
+		enablePortFields(t, &m, "ports.socks")
 		for _, tc := range []struct {
 			value    string
 			conflict bool
@@ -939,10 +1011,11 @@ func TestProxyPortPlatformControlsEditingAndReview(t *testing.T) {
 			m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil }})
 			for i, id := range network.ProxyFields {
 				visible := i < test.visible
-				if (m.network.Field(id) != nil) != visible || slices.Contains(m.network.Controls, id) != visible || hasAction(m.targets, id) != visible {
+				if slices.Contains(m.network.Controls, id+".toggle") != visible || hasAction(m.targets, id+".toggle") != visible {
 					t.Fatalf("platform %q incorrectly exposed %s; controls=%v", test.os, id, m.network.Controls)
 				}
 			}
+			enablePortFields(t, &m, "ports.http")
 			m.network.Field("ports.http").SetValue("80")
 			m.layout()
 			m, cmd := clickTarget(t, m, "ports.save")

@@ -89,6 +89,7 @@ func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 			p.Current = msg.settings
 			if p.Kind == "terminal" {
 				p.Terminal.MixedPort = p.Current.MixedPort
+				p.Terminal.PausedMixed = p.Current.PausedPorts.Mixed
 				switch {
 				case networkview.IntegrationCommand(m.snapshot.TerminalProxy) != "":
 					p.Focus = "terminal.copyActivation"
@@ -252,6 +253,11 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		}
 	}
 	if p.EditingAccess() && p.Step == "edit" {
+		if p.Kind == "proxy" {
+			if handled, cmd := m.networkEditor().PortAction(m.ctx, id, m.animateSwitch); handled {
+				return cmd
+			}
+		}
 		if p.CopyCredentialField(id) != "" || id == "ports.copyHTTPControl" || id == "ports.copyHTTPSControl" {
 			return m.requestAccessCopy(id)
 		}
@@ -355,9 +361,6 @@ func (m *Model) networkMouse(event tea.MouseMsg) tea.Cmd {
 	m.hover = id
 	if !activate {
 		return nil
-	}
-	if id != m.network.Focus {
-		m.network.NormalizeProxyZero()
 	}
 	if handled, cmd := m.clearInputField(id); handled {
 		return cmd

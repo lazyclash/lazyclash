@@ -2,6 +2,7 @@ package network
 
 import (
 	"cmp"
+	"image"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -17,20 +18,40 @@ import (
 func (m Editor) accessInputBlock(id string, width int, compact bool) layout.Block {
 	p := m.Panel
 	input := p.Field(id)
+	if p.Kind == "proxy" && input == nil {
+		saved := p.portInput(id)
+		saved.Blur()
+		lines := widget.InputFrame([]string{saved.Value()}, width, theme.Disabled, theme.ModalBackground)
+		if compact {
+			lines = lines[1:2]
+		}
+		return layout.Block{Lines: lines}
+	}
+	options := m.accessInputOptions(id, width)
+	options.ClearID, options.Compact = "", compact
+	*input = widget.PrepareInput(*input, widget.InputTextWidth(width, 0, false), theme.ModalBackground, input.Err != nil)
+	return widget.Input(*input, options)
+}
+
+func (m Editor) accessInputOptions(id string, width int) widget.InputOptions {
+	p := m.Panel
+	input := p.Field(id)
 	if p.Focus == id {
 		input.Focus()
 	} else {
 		input.Blur()
 	}
-	options := widget.InputOptions{
-		ID: id, Icons: m.Rows.Icons, ClearID: id + ".clear", Width: width, Compact: compact, Surface: theme.ModalBackground,
+	return widget.InputOptions{
+		ID: id, Icons: m.Rows.Icons, ClearID: id + ".clear", Width: width, Surface: theme.ModalBackground,
 		Focused: p.Focus == id, Hovered: m.Rows.Hover == id, Invalid: input.Err != nil,
 		ClearFocused: p.Focus == id+".clear", ClearHovered: m.Rows.Hover == id+".clear",
 	}
-	if p.Kind == "proxy" {
-		options.ClearGlyph = widget.IconClose
-	}
-	trailingWidth := 0
+}
+
+func (m Editor) accessFieldBlock(id, label string, columns widget.FieldLayout) layout.Block {
+	p := m.Panel
+	options := m.accessInputOptions(id, columns.Width)
+	options.Compact = id == BindAddressID && m.Height < 22
 	if id == BindAddressID && len(p.Access.BindMenu.items) > 0 {
 		arrow := m.Rows.Icons.SelectGlyph(widget.SelectIcon(p.Access.BindMenu.Open))
 		trigger := widget.Button(arrow, widget.ButtonOptions{
@@ -38,20 +59,15 @@ func (m Editor) accessInputBlock(id string, width int, compact bool) layout.Bloc
 			Focused: p.PointerFocus.Keyboard(p.Focus) == BindMenuID, Hovered: m.Rows.Hover == BindMenuID,
 			Compact: true, Surface: theme.ModalBackground, Plain: m.Rows.Plain,
 		})
-		trailingWidth = ansi.StringWidth(trigger)
+		trailingWidth := ansi.StringWidth(trigger)
 		options.Trailing = layout.Block{
 			Lines:   []string{trigger},
 			Targets: []layout.Region{layout.Region{ID: BindMenuID, W: trailingWidth, H: 1}.WithTooltip("access.bindChoose")},
 		}
 	}
-	*input = widget.PrepareInput(*input, widget.InputTextWidth(width, trailingWidth, true), theme.ModalBackground, input.Err != nil)
-	return widget.Input(*input, options)
-}
-
-func (m Editor) accessFieldBlock(id, label string, width int) layout.Block {
-	field := m.accessFieldLabel(id, label, width)
-	field.Append(m.accessInputBlock(id, width, false))
-	return field
+	return columns.Input(p.Field(id), options, widget.InputLabel{
+		Text: label, Tooltip: m.accessFieldTip(id), Hover: m.Rows.Hover,
+	})
 }
 
 var ControllerYAMLKeys = map[string]string{
@@ -99,7 +115,7 @@ func (m Editor) AccessFields(d *modal.Document) {
 		d.Line(theme.Render(m.Locale.T("access.proxyHint"), theme.Muted, theme.ModalBackground, false))
 		d.Blank()
 		fields := m.Panel.visibleProxyFields()
-		framed := d.Width >= 48 && m.Height >= 36
+		framed := d.Width >= 48 && m.Height >= 32
 		if m.Panel.StagingTerminalPort() {
 			// Keep all saved listeners in conflict checks; only expose the mixed port.
 			m.accessPortGroup(d, m.Locale.T("access.standard"), fields[:1], framed)
@@ -110,7 +126,7 @@ func (m Editor) AccessFields(d *modal.Document) {
 		m.accessPortGroup(d, m.Locale.T("access.standard"), fields[:3], framed)
 		if len(fields) > 3 {
 			d.Blank()
-			if framed {
+			if framed && m.Height >= 33 {
 				d.Blank()
 			}
 			m.accessPortGroup(d, m.Locale.T("access.transparent"), fields[3:], framed)
@@ -146,48 +162,15 @@ func (m Editor) accessPortGroup(d *modal.Document, title string, ids []string, f
 	if m.Height >= 22 {
 		d.Blank()
 	}
-	const gap = 1
-	inputWidth := min(15, d.Width/2-1)
-	if framed {
-		inputWidth = 18
-	}
-	captionWidth := d.Width - inputWidth - gap
-	original := accessValues(m.Panel.Current)
 	for i, id := range ids {
-		label := m.Locale.T(AccessKey(id))
-		if framed {
-			label = "  " + label
-		}
-		var caption layout.Block
-		if tip := m.proxyPortTooltip(id); tip.Text != "" {
-			caption = m.Rows.Icons.TooltipLabel(tip, label, theme.ModalBackground, captionWidth, m.Rows.Hover, false, true)
-		} else {
-			caption.Lines = strings.Split(layout.Wrap(label, captionWidth), "\n")
-		}
-		caption.Lines[0] = layout.Pad(caption.Lines[0], captionWidth)
-		var aligned layout.Block
-		if framed {
-			aligned.Blank() // Align the label and tooltip with the value inside the frame.
-		}
-		aligned.Append(caption)
-		AppendAccessFields(d, gap, aligned, m.accessInputBlock(id, inputWidth, !framed))
+		m.portRow(d, id, framed)
 		if message := m.Panel.ProxyFieldError(id); message != "" {
 			d.Lines = append(d.Lines, strings.Split(lipgloss.NewStyle().Width(d.Width).Align(lipgloss.Right).Foreground(lipgloss.Color(theme.Error)).Render(message), "\n")...)
-		} else if next := strings.TrimSpace(m.Panel.Field(id).Value()); next != original[id] {
-			showPort := func(port string) string {
-				if port == "" || port == "0" {
-					return m.Locale.T("access.disabled")
-				}
-				return port
-			}
-			if from, to := showPort(original[id]), showPort(next); from != to {
-				d.Line(theme.Render(from+" → "+to, theme.Muted, theme.ModalBackground, false))
-			}
 		}
-		if id == strings.TrimSuffix(m.Panel.Focus, ".clear") {
+		if id == m.Panel.Focus || strings.HasPrefix(m.Panel.Focus, id+".") {
 			d.FocusedRowEnd = len(d.Lines)
 		}
-		if !framed && m.Height >= 26 && i+1 < len(ids) {
+		if !framed && m.Height >= 24 && i+1 < len(ids) {
 			d.Blank()
 		}
 	}
@@ -223,36 +206,46 @@ func (m Editor) accessControlFields(d *modal.Document) {
 		}
 		return saved[id]
 	}
-	field := func(id string, width int) layout.Block {
+	// Expanding a section must not shift the other editors. Leave space for a
+	// 48-character key even if its actions need to move below the frame.
+	var labels []widget.InputLabel
+	for _, id := range []string{"ports.address", "ports.secret", "ports.https", "ports.cert", "ports.key", "ports.mark", "ports.doh"} {
+		labels = append(labels, widget.InputLabel{Text: m.Locale.T(AccessKey(id)), Tooltip: m.accessFieldTip(id)})
+	}
+	columns := widget.NewFieldLayout(d.Width, 48+7, m.Rows.Icons, labels...)
+	var keyActions layout.Block
+	if p.Access.ControlEnabled {
+		random := m.TextAction(RandomSecretID, m.Locale.T("access.random"), theme.Accent, !m.Busy)
+		keyActions = widget.Join(1, random, m.accessCopyButton("ports.copyControlSecret"))
+		// Reserve the same action column for all editors, including file paths.
+		if available := columns.Width - 1 - ansi.StringWidth(keyActions.Lines[0]); available >= 24 {
+			columns.Width = available
+		}
+	}
+	field := func(id string) layout.Block {
 		label := m.Locale.T(AccessKey(id))
 		if p.Access.ControlEnabled {
-			return m.accessFieldBlock(id, label, width)
+			return m.accessFieldBlock(id, label, columns)
 		}
-		block := m.accessFieldLabel(id, label, width)
+		block := m.accessFieldLabel(id, label, d.Width)
 		display := cmp.Or(saved[id], m.Locale.T("access.unset"))
 		for line := range strings.SplitSeq(display, "\n") {
-			block.Lines = append(block.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(line), theme.Muted, theme.ModalBackground, false), width), "\n")...)
+			block.Lines = append(block.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(line), theme.Muted, theme.ModalBackground, false), d.Width), "\n")...)
 		}
 		return block
 	}
 	copyField := func(id, copyID string) {
 		if p.Access.ControlEnabled {
-			m.accessControlCopyField(d, id, copyID)
+			action := keyActions
+			if id != "ports.secret" {
+				action = m.accessCopyButton(copyID)
+			}
+			m.accessControlCopyField(d, id, columns, action)
 			return
 		}
-		AppendAccessFields(d, 0, field(id, d.Width))
+		AppendAccessFields(d, 0, field(id))
 		if p.CanCopyAccessValue(copyID) {
 			AppendAccessFields(d, 0, m.accessCopyButton(copyID))
-		}
-	}
-	pair := func(left, right string) {
-		const gap = 2
-		if d.Width >= 58 {
-			width := (d.Width - gap) / 2
-			AppendAccessFields(d, gap, field(left, width), field(right, d.Width-width-gap))
-		} else {
-			AppendAccessFields(d, 0, field(left, d.Width))
-			AppendAccessFields(d, 0, field(right, d.Width))
 		}
 	}
 	section := func(id, summary string) bool {
@@ -273,8 +266,8 @@ func (m Editor) accessControlFields(d *modal.Document) {
 	copyField("ports.secret", "ports.copyControlSecret")
 	if section("ports.tlsSection", cmp.Or(strings.TrimSpace(value("ports.https")), m.Locale.T("access.unset"))) {
 		copyField("ports.https", "ports.copyHTTPSControl")
-		AppendAccessFields(d, 0, field("ports.cert", d.Width))
-		AppendAccessFields(d, 0, field("ports.key", d.Width))
+		AppendAccessFields(d, 0, field("ports.cert"))
+		AppendAccessFields(d, 0, field("ports.key"))
 	}
 	origins := 0
 	allOrigins := false
@@ -299,8 +292,8 @@ func (m Editor) accessControlFields(d *modal.Document) {
 			m.Textarea(d, "ports.origins", false)
 			m.ControlSwitch(d, "ports.private", m.Locale.T("access.private"), p.Access.Private)
 		} else {
-			AppendAccessFields(d, 0, field("ports.origins", d.Width))
-			AppendAccessFields(d, 0, field("ports.private", d.Width))
+			AppendAccessFields(d, 0, field("ports.origins"))
+			AppendAccessFields(d, 0, field("ports.private"))
 		}
 	}
 	var advanced []string
@@ -311,32 +304,29 @@ func (m Editor) accessControlFields(d *modal.Document) {
 		advanced = append(advanced, "DoH "+path)
 	}
 	if section("ports.advancedSection", cmp.Or(strings.Join(advanced, " · "), m.Locale.T("access.unset"))) {
-		pair("ports.mark", "ports.doh")
+		AppendAccessFields(d, 0, field("ports.mark"))
+		AppendAccessFields(d, 0, field("ports.doh"))
 		d.Line(theme.Render(m.Locale.T("access.localHint"), theme.Muted, theme.ModalBackground, false))
 	}
 }
 
-func (m Editor) accessControlCopyField(d *modal.Document, fieldID, copyID string) {
-	AppendAccessFields(d, 0, m.accessFieldLabel(fieldID, m.Locale.T(AccessKey(fieldID)), d.Width))
-	action := m.accessCopyButton(copyID)
-	const gap = 1
-	var keyWidth int
-	if fieldID == "ports.secret" {
-		keyWidth = ansi.StringWidth(m.Panel.Field(fieldID).Value())
-		random := m.TextAction(RandomSecretID, m.Locale.T("access.random"), theme.Accent, !m.Busy)
-		action = widget.Join(gap, random, action)
-	}
-	inputWidth := d.Width - gap - ansi.StringWidth(action.Lines[0])
+func (m Editor) accessControlCopyField(d *modal.Document, fieldID string, columns widget.FieldLayout, action layout.Block) {
+	label := m.Locale.T(AccessKey(fieldID))
 	// Keep the actions below the key if they would clip its current value.
-	if inputWidth >= 24 && widget.InputTextWidth(inputWidth, 0, true) >= keyWidth {
-		var centered layout.Block
-		centered.Blank()
-		centered.Append(action)
-		AppendAccessFields(d, gap, m.accessInputBlock(fieldID, inputWidth, false), centered)
-	} else {
-		AppendAccessFields(d, 0, m.accessInputBlock(fieldID, d.Width, false))
-		AppendAccessFields(d, 0, action)
+	if fieldID == "ports.secret" && ansi.StringWidth(m.Panel.Field(fieldID).Value()) > widget.InputTextWidth(columns.Width, 0, true) {
+		columns.Width = d.Width - columns.Offset
 	}
+	field := m.accessFieldBlock(fieldID, label, columns)
+	gap := d.Width - columns.Offset - columns.Width - ansi.StringWidth(action.Lines[0])
+	if gap < 1 {
+		AppendAccessFields(d, 0, field)
+		AppendAccessFields(d, columns.Offset, layout.Block{}, action)
+		return
+	}
+	editor, _ := layout.Find(field.Targets, fieldID)
+	centered := layout.Block{Lines: make([]string, editor.Y+editor.H/2)}
+	centered.Append(action)
+	AppendAccessFields(d, gap, field, centered)
 }
 
 func (m Editor) accessCopyButton(id string) layout.Block {
@@ -383,6 +373,6 @@ func (m Editor) Textarea(d *modal.Document, id string, invalid bool) {
 		v.Blur()
 	}
 	lines := widget.ModalTextarea(v, d.Width, v.Height()+2, edge)
-	d.Targets = append(d.Targets, layout.Region{ID: id, Y: len(d.Lines), W: d.Width, H: len(lines)})
+	d.Targets = append(d.Targets, layout.Region{ID: id, Y: len(d.Lines), W: d.Width, H: len(lines), InputOffset: image.Pt(2, 1)})
 	d.Lines = append(d.Lines, lines...)
 }

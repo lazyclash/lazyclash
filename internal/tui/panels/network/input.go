@@ -1,7 +1,6 @@
 package network
 
 import (
-	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -54,13 +53,18 @@ func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 		if p.Focus == BindAddressID {
 			p.Access.BindMenu.Dismiss()
 		}
-		input.Err, p.Problem, p.Plan = nil, "", app.RuntimeSettingsPlan{}
-		if p.Focus == p.Access.bindField {
-			p.Access.bindField, p.Access.bindMessage = "", ""
-		}
-		p.Reveal = true
+		p.fieldEdited(p.Focus, input)
 	}
 	return cmd
+}
+
+func (p *Model) fieldEdited(id string, input *textinput.Model) {
+	input.Err, p.Problem, p.Plan = nil, "", app.RuntimeSettingsPlan{}
+	if id == p.Access.bindField {
+		p.Access.bindField, p.Access.bindMessage = "", ""
+	}
+	p.Access.randomPort = nil
+	p.Reveal = true
 }
 
 func (p *Model) HasFieldTooltips() bool {
@@ -72,7 +76,6 @@ func (p *Model) EditingText() bool {
 }
 
 func (p *Model) moveFocus(reverse bool) {
-	p.NormalizeProxyZero()
 	if next := widget.NextFocus(p.Controls, p.Focus, reverse); next != "" {
 		p.Focus, p.Reveal = next, true
 	}
@@ -91,6 +94,10 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 		}
 	}
 	key := k.String()
+	if p.Kind == "proxy" && p.Step == "edit" && (strings.HasSuffix(p.Focus, ".toggle") || strings.HasSuffix(p.Focus, ".random")) &&
+		(key == "space" || key == " ") && !k.IsRepeat {
+		return p.Focus, nil
+	}
 	if choices.Contains(p.Focus) {
 		switch key {
 		case "left", "right":
@@ -157,10 +164,9 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover string, activate bool) {
 	k := event.Mouse()
 	menu := &p.Access.BindMenu
-	pointer := layout.Region{X: k.X, Y: k.Y, W: 1, H: 1}
 	if _, wheel := event.(tea.MouseWheelMsg); wheel {
 		vertical := k.Button == tea.MouseWheelUp || k.Button == tea.MouseWheelDown
-		if menu.Open && vertical && layout.Overlap(pointer, menu.Bounds) {
+		if menu.Open && vertical && menu.Bounds.Contains(k.X, k.Y) {
 			step := 1
 			if k.Button == tea.MouseWheelUp {
 				step = -1
@@ -173,13 +179,13 @@ func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover stri
 		return "", false
 	}
 	_, clicked := event.(tea.MouseClickMsg)
-	if menu.Open && clicked && (k.Button == tea.MouseRight || k.Button == tea.MouseLeft && !layout.Overlap(pointer, menu.Bounds)) {
+	if menu.Open && clicked && (k.Button == tea.MouseRight || k.Button == tea.MouseLeft && !menu.Bounds.Contains(k.X, k.Y)) {
 		menu.Dismiss()
 		p.Reveal = true
 		return "", false
 	}
 	for _, hit := range targets {
-		if !layout.Overlap(pointer, hit) {
+		if !hit.Contains(k.X, k.Y) {
 			continue
 		}
 		if menu.Open && !strings.HasPrefix(hit.ID, BindOptionPrefix) {
@@ -188,21 +194,6 @@ func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover stri
 		return hit.ID, !hit.TooltipOnly() && clicked && k.Button == tea.MouseLeft
 	}
 	return "", false
-}
-
-// If Tab would have reached the zero's clear button, that control disappears
-// along with the value. Skip it in this same navigation event.
-func (p *Model) NormalizeProxyZero() {
-	if p.Kind != "proxy" || p.Step != "edit" {
-		return
-	}
-	if input := p.Field(p.Focus); input != nil {
-		raw := strings.TrimSpace(input.Value())
-		if raw != "" && strings.Trim(raw, "0") == "" {
-			input.SetValue("")
-			p.Controls = slices.DeleteFunc(p.Controls, func(id string) bool { return id == p.Focus+".clear" })
-		}
-	}
 }
 
 func IsDisclosure(id string) bool {

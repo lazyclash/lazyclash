@@ -13,7 +13,7 @@ import (
 )
 
 func TestInputClearMouseEditsWithoutSubmitting(t *testing.T) {
-	for _, scenario := range []string{"profile-url", "generic-form", "create-name", "create-description", "create-source", "create-user-agent", "ports-mixed", "ports-controller", "wizard-local", "wizard-prefix", "inline-local", "inline-version"} {
+	for _, scenario := range []string{"profile-url", "generic-form", "create-name", "create-description", "create-source", "create-user-agent", "ports-controller", "wizard-local", "wizard-prefix", "inline-local", "inline-version"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, id, writes := inputFieldsScenario(t, scenario, "en")
 			input := inputForClearTest(&m, id)
@@ -34,7 +34,7 @@ func TestInputClearMouseEditsWithoutSubmitting(t *testing.T) {
 }
 
 func TestInputClearTabAndEnter(t *testing.T) {
-	for _, scenario := range []string{"profile-url", "ports-mixed", "wizard-local", "wizard-prefix", "inline-version"} {
+	for _, scenario := range []string{"profile-url", "ports-controller", "wizard-local", "wizard-prefix", "inline-version"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, id, writes := inputFieldsScenario(t, scenario, "en")
 			inputForClearTest(&m, id).SetValue("draft")

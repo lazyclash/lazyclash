@@ -96,6 +96,12 @@ func (m Editor) Help(canConfigureTUN bool) string {
 	case "ports.retry":
 		label = m.Locale.T("ports.retry")
 	default:
+		if p.Kind == "proxy" && strings.HasSuffix(p.Focus, ".random") {
+			label = m.Locale.T("access.randomPort")
+		}
+		if p.Kind == "proxy" && strings.HasSuffix(p.Focus, ".toggle") {
+			label = m.Locale.T("network.tunConfig.toggle")
+		}
 		if strings.HasPrefix(p.Focus, ModePrefix) || strings.HasPrefix(p.Focus, IPv6Prefix) {
 			return m.Locale.T("dns.choiceKeys")
 		}

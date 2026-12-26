@@ -220,22 +220,26 @@ func (m Editor) proxyAuthAccount(d *modal.Document, i int) {
 	actions := widget.Join(1, copyButton, removeButton)
 	actionWidth := ansi.StringWidth(actions.Lines[0])
 	fieldsWidth := d.Width - actionWidth - 2*gap
-	nameWidth, passwordWidth := d.Width, d.Width
-	columns := fieldsWidth >= 36
-	if columns {
-		nameWidth = max(14, fieldsWidth/3)
-		passwordWidth = fieldsWidth - nameWidth
+	username := widget.InputLabel{Text: m.Locale.T("access.authUsername")}
+	passwordLabel := widget.InputLabel{Text: m.Locale.T("access.authPassword")}
+	left := widget.NewFieldLayout(d.Width, 24, m.Rows.Icons, username, passwordLabel)
+	right := left
+	available := fieldsWidth - 2*left.Offset
+	pair := left.Offset > 0 && available >= 34
+	if pair {
+		left.Width = max(14, available/3)
+		right.Width = available - left.Width
 	}
-	name := m.accessFieldBlock(AuthRowID("username", i), m.Locale.T("access.authUsername"), nameWidth)
-	password := m.accessFieldBlock(AuthRowID("password", i), m.Locale.T("access.authPassword"), passwordWidth)
-	if columns {
+	name := m.accessFieldBlock(AuthRowID("username", i), username.Text, left)
+	password := m.accessFieldBlock(AuthRowID("password", i), passwordLabel.Text, right)
+	if pair {
 		var aligned layout.Block
-		aligned.Blank()
 		aligned.Blank()
 		aligned.Append(actions)
 		AppendAccessFields(d, gap, name, password, aligned)
 	} else {
 		AppendAccessFields(d, 0, name)
+		d.Blank()
 		AppendAccessFields(d, 0, password)
 		if actionWidth <= d.Width {
 			AppendAccessFields(d, 0, actions)

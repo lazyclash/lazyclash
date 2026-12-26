@@ -263,6 +263,28 @@ func TestTerminalPortRestartReviewDefaultsToBack(t *testing.T) {
 	}
 }
 
+func TestTerminalPortShortcutStagesDisabledNumberAndRestoresIt(t *testing.T) {
+	m := terminalConfigModel(t, hostTUNBackend())
+	defer m.stopRuntime()
+	m, _ = update(m, special(tea.KeyEnter))
+	m.network.Mixed.SetValue("18080")
+	m, _ = clickTarget(t, m, "ports.mixed.toggle")
+	m, _ = clickTarget(t, m, "ports.save")
+	if m.network.Kind != "terminal" || m.busy || m.network.Current.MixedPort != 7897 ||
+		m.network.Terminal.MixedPort != 0 || m.network.Terminal.PausedMixed != 18080 || !m.ctrlCHasDraft() {
+		t.Fatal("closing the port editor lost or directly applied the disabled draft")
+	}
+	m, _ = clickTarget(t, m, "terminal.ports")
+	if m.network.Focus != "ports.mixed.toggle" || m.network.Mixed.Value() != "18080" || hasAction(m.targets, "ports.mixed.random") {
+		t.Fatal("reopening the staged listener lost its disabled number")
+	}
+	m, _ = update(m, special(tea.KeySpace))
+	m, _ = clickTarget(t, m, "ports.save")
+	if m.network.Kind != "terminal" || m.network.Terminal.MixedPort != 18080 || m.network.Terminal.PausedMixed != 0 || m.network.Current.MixedPort != 7897 {
+		t.Fatal("re-enabling did not restore the staged number")
+	}
+}
+
 func TestTerminalSettingsShowShellSyncDiagnostic(t *testing.T) {
 	m := terminalConfigModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.snapshot.TerminalProxy.State = "error"

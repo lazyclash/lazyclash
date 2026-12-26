@@ -47,7 +47,8 @@ func TestAccessEditorsReviewNewAnonymousLANExposure(t *testing.T) {
 			}},
 		{"add first HTTP listener", "runtime-settings", "access.lanNoAccounts",
 			func(s *app.RuntimeSettings) { s.MixedPort, s.RedirPort = 0, 17892 },
-			func(_ *testing.T, m Model) Model {
+			func(t *testing.T, m Model) Model {
+				enablePortFields(t, &m, "ports.http")
 				m.network.Field("ports.http").SetValue("18080")
 				return m
 			}},

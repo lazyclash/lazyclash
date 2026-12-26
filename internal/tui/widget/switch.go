@@ -51,7 +51,10 @@ func (s Switch) View(o SwitchOptions) string {
 	if o.Focused && !s.Disabled {
 		marker = IconFocus
 	}
-	face := theme.Render(marker+" ", theme.Focus, o.Surface, o.Dim) + s.sliderFace(o)
+	if o.Width != switchTrackWidth+1 {
+		marker += " "
+	}
+	face := theme.Render(marker, theme.Focus, o.Surface, o.Dim) + s.sliderFace(o)
 	if o.Width > 0 {
 		face = layout.Pad(face, o.Width)
 	}

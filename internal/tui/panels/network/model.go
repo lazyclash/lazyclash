@@ -83,7 +83,7 @@ func (d TUNDraft) Changed() bool {
 func (p *Model) Changed() bool {
 	switch p.Kind {
 	case "terminal":
-		return p.Terminal.Changed(p.Current.MixedPort)
+		return p.Terminal.Changed(p.Current)
 	case "bypass":
 		values, _, err := p.BypassValues()
 		return err != nil || values != p.BypassOriginal
@@ -99,16 +99,21 @@ func (p *Model) Changed() bool {
 		allowed, denied := p.Textarea(AllowedNetworksID), p.Textarea(DeniedNetworksID)
 		return allowed != nil && allowed.Value() != p.Current.LANAllowedIPs ||
 			denied != nil && denied.Value() != p.Current.LANDisallowedIPs
-	case "proxy", "control":
+	case "proxy":
+		for id, enabled := range p.Access.portEnabled {
+			port, on := p.Current.ProxyPort(portKinds[id])
+			if enabled != on || p.portInput(id).Value() != optionalPort(int(port)) {
+				return true
+			}
+		}
+		return false
+	case "control":
 		values := accessValues(p.Current)
 		values["ports.secret"] = p.Access.SavedSecret
 		for id, field := range p.Access.Inputs {
 			if field.Value() != values[id] {
 				return true
 			}
-		}
-		if p.Kind == "proxy" {
-			return p.Access.Inputs != nil && p.Mixed.Value() != optionalPort(p.Current.MixedPort)
 		}
 		origins := p.Textarea("ports.origins")
 		return origins != nil && (origins.Value() != p.Current.AllowedOrigins || p.Access.Private != p.Current.AllowPrivateNetwork ||

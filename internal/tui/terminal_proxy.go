@@ -32,7 +32,7 @@ func (m *Model) terminalProxyAction(enabled bool) tea.Cmd {
 // must be saved or cancelled first so closing the editor cannot discard it.
 func (m *Model) canUpdateTerminalIntegration() bool {
 	p := &m.network
-	return p.Open && p.Kind == "terminal" && p.Step == "edit" && !p.Terminal.Changed(p.Current.MixedPort) &&
+	return p.Open && p.Kind == "terminal" && p.Step == "edit" && !p.Terminal.Changed(p.Current) &&
 		m.navigationOptions().networkView().TerminalAction() == "terminal.updateIntegration"
 }
 

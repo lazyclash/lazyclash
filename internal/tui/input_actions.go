@@ -21,6 +21,9 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 		input.CursorEnd()
 	}
 	if m.network.Open {
+		if m.network.Kind == "proxy" {
+			return true, nil
+		}
 		input := m.network.Field(field)
 		if input == nil {
 			return false, nil

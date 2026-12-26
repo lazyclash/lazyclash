@@ -59,11 +59,12 @@ func (m Editor) CopyButton(id string, enabled bool) layout.Block {
 
 type TerminalDraft struct {
 	MixedPort                       int
+	PausedMixed                     uint16
 	OriginalDefault, DefaultEnabled bool
 }
 
-func (t *TerminalDraft) Changed(savedPort int) bool {
-	return t.MixedPort != savedPort || t.OriginalDefault != t.DefaultEnabled
+func (t *TerminalDraft) Changed(saved app.RuntimeSettings) bool {
+	return t.MixedPort != saved.MixedPort || t.PausedMixed != saved.PausedPorts.Mixed || t.OriginalDefault != t.DefaultEnabled
 }
 
 func (t *TerminalDraft) Preferences() (app.TerminalPreferences, app.TerminalPreferences) {
@@ -74,6 +75,7 @@ func (t *TerminalDraft) Preferences() (app.TerminalPreferences, app.TerminalPref
 func (p *Model) TerminalProposal() app.RuntimeSettings {
 	next := p.Current
 	next.MixedPort = p.Terminal.MixedPort
+	next.PausedPorts.Mixed = p.Terminal.PausedMixed
 	return next
 }
 
@@ -81,10 +83,11 @@ func (p *Model) StagingTerminalPort() bool {
 	return p.Kind == "proxy" && p.Parent != nil
 }
 
-func (p *Model) StageTerminalPort(port int) bool {
+func (p *Model) StageTerminalPort(settings app.RuntimeSettings) bool {
 	if !p.StagingTerminalPort() {
 		return false
 	}
-	p.Parent.Terminal.MixedPort, p.Parent.Problem = port, ""
+	p.Parent.Terminal.MixedPort, p.Parent.Problem = settings.MixedPort, ""
+	p.Parent.Terminal.PausedMixed = settings.PausedPorts.Mixed
 	return true
 }

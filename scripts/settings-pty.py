@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify Settings in a real controlling PTY with an opt-in memory backend.
 
-No core, network, managed files or service is used. Optional PNGs redraw actual
+The port picker only probes local sockets. No core, managed files or service is used. Optional PNGs redraw actual
 PTY cells and colors; they are not native terminal-app screenshots.
 """
 import argparse
@@ -46,19 +46,28 @@ def check_dialog_heading(terminal, words, title, body):
     assert terminal.screen.cells[y+1][x] == "─", "missing divider below title"
 
 
-def check_port_row(terminal, words, key):
-    x, y = position(terminal, words["access." + key])
+def port_controls(terminal, field):
+    _, right, y = field
+    shuffle = terminal.screen.cells[y].index("⤨", right + 1)
+    return (shuffle, y), (shuffle + 4, y)
+
+
+def check_port_row(terminal, words, key, *, value=None, enabled=None):
+    label = words["access." + key + (".short" if terminal.screen.columns <= 40 else "")]
+    x, y = position(terminal, label)
     row = terminal.screen.cells[y]
     left = row.index("│", x)
     right = row.index("│", left + 1)
-    value = "7897" if key == "mixed" else words["access.disabled"]
-    assert "".join(row[left+1:right]).strip().startswith(value), (key, y, row[left:right+1])
+    value = value or dict(mixed="7897", http="7890", socks="7891", redir="7892", tproxy="7893")[key]
+    assert "".join(row[left+1:right]).strip() == value, (key, y, row[left:right+1])
     caption = "".join(row[x:left]).strip()
-    expected = words["access." + key] + ("" if key == "http" else " ⓘ")
+    expected = label + ("" if key == "http" else " ⓘ")
     assert caption == expected, (key, caption)
-    if key == "mixed":
-        assert "×" in row[left:right], "clear action must use ×"
-    return left, right, y
+    assert "×" not in row[left:right], "port fields must not offer a clear action"
+    field = left, right, y
+    _, (switch, _) = port_controls(terminal, field)
+    assert "".join(row[switch:switch+4]) == switch_track(key == "mixed" if enabled is None else enabled)
+    return field
 
 
 def check_port_frames(terminal, fields, *, framed):
@@ -154,7 +163,7 @@ def check_card_stacks(terminal, words, columns):
                 if prev_heading == "interface" and len(columns) == 2:
                     # The flat list shares the tallest core tab's reserved height.
                     last = position(terminal, words["about.title"])[1]
-                    assert last == prev_y + 18 and last <= y - 4
+                    assert last == prev_y + 20 and last <= y - 4
                 elif prev_heading != "mihomo":
                     assert "".join(screen.cells[y-4][left:end]).strip(), heading + " has trailing blank rows"
             previous = heading, x, y
@@ -1210,6 +1219,135 @@ def check_dns_override(preview, terminal, words, output, args):
     terminal.wait_absent(words["dns.enable"])
 
 
+def check_proxy_ports(preview, terminal, words, output, args, *, controller_port):
+    click(terminal, position(terminal, words["settings.proxyPorts"]))
+    terminal.wait(words["access.proxyTitle"])
+    terminal.wait(words["access.tproxy"])
+    terminal.settle()
+    keys = ("mixed", "http", "socks", "redir", "tproxy")
+    check_dialog_heading(terminal, words, "access.proxyTitle", "access.standard")
+    fields = [check_port_row(terminal, words, key) for key in keys]
+    assert len({(left, right) for left, right, _ in fields}) == 1, fields
+    ys = [y for _, _, y in fields]
+    assert ys == sorted(set(ys)), fields
+    assert position(terminal, words["access.standard"])[1] < ys[0]
+    assert ys[2] < position(terminal, words["access.transparent"])[1] < ys[3]
+    check_wide_port_spacing(terminal, words, fields)
+    preview.capture(terminal, output, "proxy-ports-wide", args)
+    shuffle, switch = port_controls(terminal, fields[0])
+    sx, sy = switch
+    resting = terminal.screen.styles[sy][sx-2:sx+4]
+    hover(terminal, *switch)
+    assert terminal.screen.styles[sy][sx-2:sx+4] == resting, "switch hover changed the background"
+    preview.capture(terminal, output, "proxy-ports-hover", args)
+    hover(terminal, *shuffle)
+    terminal.wait(words["access.randomPort"])
+    preview.capture(terminal, output, "proxy-ports-shuffle", args)
+    hover(terminal, fields[0][0], fields[0][2])
+    terminal.wait_absent(words["access.randomPort"])
+    tip_text = words["access.mixed.tooltip"][:12]
+    label_x, label_y = position(terminal, words["access.mixed"])
+    icon_x = terminal.screen.cells[label_y].index("ⓘ", label_x)
+    hover(terminal, icon_x, label_y)
+    terminal.wait(tip_text)
+    preview.capture(terminal, output, "proxy-ports-tooltip", args)
+    hover(terminal, label_x, label_y)
+    terminal.wait_absent(tip_text)
+    terminal.key(b"\x1bOP")  # F1 shows the focused field's explanation.
+    terminal.wait(tip_text)
+    terminal.key(b"\x1b")
+    terminal.wait_absent(tip_text)
+    terminal.wait(words["access.proxyTitle"])
+    terminal.resize(200, 46)
+    terminal.settle()
+    wider = [check_port_row(terminal, words, key) for key in keys]
+    assert len({(left, right) for left, right, _ in wider}) == 1, wider
+    check_wide_port_spacing(terminal, words, wider)
+    preview.capture(terminal, output, "proxy-ports-200x46", args)
+    terminal.resize(120, 32)
+    terminal.settle()
+    check_port_frames(terminal, [check_port_row(terminal, words, key) for key in keys], framed=True)
+    preview.capture(terminal, output, "proxy-ports-120x32", args)
+    terminal.resize(80, 24)
+    terminal.settle()
+    compact = [check_port_row(terminal, words, key) for key in keys]
+    check_port_frames(terminal, compact, framed=False)
+    assert all(b[2] - a[2] >= 2 for a, b in zip(compact, compact[1:])), "adjacent switches touch"
+    preview.capture(terminal, output, "proxy-ports-80x24", args)
+    terminal.resize(40, 24)
+    terminal.settle()
+    mixed = check_port_row(terminal, words, "mixed")
+    check_port_frames(terminal, [mixed], framed=False)
+    left, right, _ = mixed
+    terminal.wait(words["profile_settings.save"])
+    preview.capture(terminal, output, "proxy-ports-40x24", args)
+    for key in keys[1:]:
+        # Only the mixed listener is enabled. Its shuffle and switch
+        # precede the other rows' switches in keyboard order.
+        terminal.key(b"\t\t\t" if key == "http" else b"\t")
+        terminal.settle()
+        field = check_port_row(terminal, words, key)
+        check_port_frames(terminal, [field], framed=False)
+        assert field[:2] == (left, right), (key, field)
+    terminal.resize(40, 16)
+    terminal.settle()
+    check_port_frames(terminal, [check_port_row(terminal, words, "tproxy")], framed=False)
+    terminal.wait(words["profile_settings.save"])
+    preview.capture(terminal, output, "proxy-ports-40x16", args)
+    terminal.resize(160, 45)
+    terminal.settle()
+    shuffle, switch = port_controls(terminal, fields[1])
+    click(terminal, shuffle)
+    terminal.settle()
+    check_port_row(terminal, words, "http")
+    click(terminal, switch)
+    wait_switch_slide(terminal, switch, True, False)
+    assert check_port_row(terminal, words, "http", enabled=True) == fields[1]
+    http_left, http_right, http_y = fields[1]
+
+    def http_value():
+        return "".join(terminal.screen.cells[http_y][http_left+1:http_right]).strip()
+
+    picked = "7890"
+    for _ in range(3):
+        click(terminal, shuffle)
+        terminal.wait_until(lambda: http_value().isdigit() and http_value() != picked, "random port did not change")
+        terminal.settle()
+        picked = http_value()
+        assert 1024 <= int(picked) <= 65535 and picked not in ("7897", controller_port)
+        assert check_port_row(terminal, words, "http", value=picked, enabled=True) == fields[1]
+        assert check_port_row(terminal, words, "socks") == fields[2], "next port moved after shuffle"
+        check_wide_port_spacing(terminal, words, fields)
+    preview.capture(terminal, output, "proxy-ports-random", args)
+    click(terminal, switch)
+    wait_switch_slide(terminal, switch, False, False)
+    check_port_row(terminal, words, "http", value=picked, enabled=False)
+    click(terminal, switch)
+    wait_switch_slide(terminal, switch, True, False)
+    check_port_row(terminal, words, "http", value=picked, enabled=True)
+    click(terminal, ((http_left+http_right)//2, http_y))
+    terminal.key(b"\x05\x1565536\r")
+    terminal.wait(words["access.portRange"])
+    _, error_y = position(terminal, words["access.portRange"])
+    # A full-height field has a bottom border below the label/value row.
+    assert error_y == position(terminal, words["access.http"])[1] + 2
+    preview.capture(terminal, output, "proxy-ports-invalid", args)
+    # An enabled port must be nonzero even after leaving the field.
+    terminal.key(b"\x05\x150\t")
+    terminal.settle()
+    terminal.wait(words["access.portRange"])
+    terminal.key(b"\x1b[Z\x05\x158880")
+    terminal.wait_absent(words["access.portRange"])
+    terminal.settle()
+    terminal.wait("8880")
+    preview.capture(terminal, output, "proxy-ports-save", args)
+    terminal.key(b"\r")
+    terminal.wait_absent(words["access.proxyTitle"])
+    terminal.settle()
+    port_summary = "7897 ❯"
+    terminal.wait(port_summary)
+
+
 def exercise(preview, binary, output, language, profile, args):
     if args.bind_only:
         for no_ips in (False, True):
@@ -1227,6 +1365,13 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"7")
         terminal.wait(words["settings.interface"])
         terminal.settle()
+        if args.ports_only:
+            check_proxy_ports(preview, terminal, words, output, args, controller_port="9097")
+            terminal.exit()
+            calls = json.loads(report.read_text())
+            assert calls["port_applies"] == 1, calls
+            print(f"PASS {language}/{profile}: proxy switches, random port, responsive layout and save", flush=True)
+            return
         if args.icons_only:
             check_icons(preview, terminal, words, output, args)
             terminal.exit()
@@ -1260,11 +1405,12 @@ def exercise(preview, binary, output, language, profile, args):
             assert calls["hint_saves"] == 3 and not calls["hints_hidden"], calls
             assert calls["core_changes"] == [["ipv6", "off"], ["ipv6", "on"]], calls
             assert calls["port_applies"] == 2, calls
-            print(f"PASS {language}/{profile}: preference retry, LAN confirmation at 40x24, direct disable, and IPv6 controls", flush=True)
+            print(f"PASS {language}/{profile}: preference retry, LAN confirmation at 40x24, IPv6 controls and scrollbars at 80x24", flush=True)
             return
         for heading in ("settings.interface", "settings.mihomo", "settings.core"):
             terminal.wait(words[heading])
-        terminal.wait("7897 ❯")
+        port_summary = "7897 ❯"
+        terminal.wait(port_summary)
         download = words["settings.downloadSettings"]
         method = words["wizard.method.direct"] + " ❯"
         version_x, version_y = position(terminal, words["settings.coreVersion"])
@@ -1288,6 +1434,13 @@ def exercise(preview, binary, output, language, profile, args):
         assert "lazyclash doctor" not in terminal.screen.text()
         check_card_stacks(terminal, words, (("interface", "network"), ("mihomo", "core")))
         preview.capture(terminal, output, "settings-wide", args)
+        left, right = card_bounds(terminal.screen, status_x)
+        restart_x, restart_y = position(terminal, words["dashboard.action.restart"])
+        assert restart_y == status_y
+        check_row_hover(terminal, status_y, left, right, (restart_x, right-3), profile,
+                        control_start=restart_x-1, row_only=(status_x, restart_x-2))
+        hover(terminal, restart_x, status_y)
+        preview.capture(terminal, output, "settings-restart-hover", args)
         logo = position(terminal, "lazyClash")
         about_x, about_y = position(terminal, words["about.title"])
         _, end = card_bounds(terminal.screen, about_x)
@@ -1347,24 +1500,27 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.settle()
             assert position(terminal, words["settings.core"])[1] == tab_y, "tab switch moved the next card"
 
+        def wait_controller_switch(enabled):
+            # The field group changes height before the switch finishes sliding.
+            x, y = position(terminal, words["access.controlEnabled"])
+            track = switch_track(enabled)
+            terminal.wait_until(lambda: track in "".join(terminal.screen.cells[y][x:]),
+                                "controller switch did not reach " + track, read_first=False)
+
         click(terminal, settings_gear(terminal, words["settings.externalControl"]))
         terminal.wait(words["access.controlTitle"])
         terminal.wait(words["access.controlEnabled"])
         check_dialog_heading(terminal, words, "access.controlTitle", "access.controlEnabled")
         terminal.wait("example-api-key")
         terminal.key(b" ")
-        terminal.settle()
-        switch_x, switch_y = position(terminal, words["access.controlEnabled"])
-        assert switch_track(False) in "".join(terminal.screen.cells[switch_y][switch_x:])
         terminal.wait(words["access.controlReadOnly"])
+        wait_controller_switch(False)
         terminal.wait_absent(words["access.random"])
         terminal.wait("127.0.0.1:9097")
         preview.capture(terminal, output, "external-control-paused-draft", args)
         terminal.key(b" ")
         terminal.wait(words["access.random"])
-        terminal.settle()
-        switch_x, switch_y = position(terminal, words["access.controlEnabled"])
-        assert switch_track(True) in "".join(terminal.screen.cells[switch_y][switch_x:])
+        wait_controller_switch(True)
         preview.capture(terminal, output, "external-control-wide", args)
         random_x, key_y = position(terminal, words["access.random"])
         copy_x, _ = terminal.screen.require_text("⧉", first_row=key_y, last_row=key_y+1)
@@ -1392,8 +1548,7 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "external-control-40x24", args)
         terminal.resize(160, 45)
         terminal.settle()
-        address_x, address_y = position(terminal, words["access.address"])
-        click(terminal, (address_x + 4, address_y + 2))
+        terminal.click_text(words["access.address"])
         terminal.key(b"\x05\x15127.0.0.1:9098")
         terminal.wait("127.0.0.1:9098")
         terminal.key(b"\r")
@@ -1404,84 +1559,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.click_text(words["ports.apply_restart"])
         terminal.wait_absent(words["access.controlTitle"])
         dismiss_toasts(terminal)
-        click(terminal, position(terminal, words["settings.proxyPorts"]))
-        terminal.wait(words["access.proxyTitle"])
-        terminal.wait(words["access.tproxy"])
-        terminal.settle()
-        keys = ("mixed", "http", "socks", "redir", "tproxy")
-        check_dialog_heading(terminal, words, "access.proxyTitle", "access.standard")
-        fields = [check_port_row(terminal, words, key) for key in keys]
-        assert len({(left, right) for left, right, _ in fields}) == 1, fields
-        ys = [y for _, _, y in fields]
-        assert ys == sorted(set(ys)), fields
-        assert position(terminal, words["access.standard"])[1] < ys[0]
-        assert ys[2] < position(terminal, words["access.transparent"])[1] < ys[3]
-        check_wide_port_spacing(terminal, words, fields)
-        preview.capture(terminal, output, "proxy-ports-wide", args)
-        tip_text = words["access.mixed.tooltip"][:12]
-        label_x, label_y = position(terminal, words["access.mixed"])
-        icon_x = terminal.screen.cells[label_y].index("ⓘ", label_x)
-        hover(terminal, icon_x, label_y)
-        terminal.wait(tip_text)
-        preview.capture(terminal, output, "proxy-ports-tooltip", args)
-        hover(terminal, label_x, label_y)
-        terminal.wait_absent(tip_text)
-        terminal.key(b"\x1bOP")  # F1 shows the focused field's explanation.
-        terminal.wait(tip_text)
-        terminal.key(b"\x1b")
-        terminal.wait_absent(tip_text)
-        terminal.wait(words["access.proxyTitle"])
-        terminal.resize(200, 46)
-        terminal.settle()
-        wider = [check_port_row(terminal, words, key) for key in keys]
-        assert len({(left, right) for left, right, _ in wider}) == 1, wider
-        check_wide_port_spacing(terminal, words, wider)
-        preview.capture(terminal, output, "proxy-ports-200x46", args)
-        terminal.resize(40, 24)
-        terminal.settle()
-        mixed = check_port_row(terminal, words, "mixed")
-        check_port_frames(terminal, [mixed], framed=False)
-        left, right, _ = mixed
-        terminal.wait(words["profile_settings.save"])
-        preview.capture(terminal, output, "proxy-ports-40x24", args)
-        for key in keys[1:]:
-            terminal.key(b"\t")
-            terminal.settle()
-            field = check_port_row(terminal, words, key)
-            check_port_frames(terminal, [field], framed=False)
-            assert field[:2] == (left, right), (key, field)
-        terminal.resize(40, 16)
-        terminal.settle()
-        check_port_frames(terminal, [check_port_row(terminal, words, "tproxy")], framed=False)
-        terminal.wait(words["profile_settings.save"])
-        preview.capture(terminal, output, "proxy-ports-40x16", args)
-        terminal.resize(160, 45)
-        terminal.settle()
-        http_left, http_right, http_y = fields[1]
-        click(terminal, ((http_left+http_right)//2, http_y))
-        terminal.key(b"65536\r")
-        terminal.wait(words["access.portRange"])
-        _, error_y = position(terminal, words["access.portRange"])
-        # A full-height field has a bottom border below the label/value row.
-        assert error_y == position(terminal, words["access.http"])[1] + 2
-        preview.capture(terminal, output, "proxy-ports-invalid", args)
-        # Zero normalizes to the disabled placeholder when a field loses focus.
-        terminal.key(b"\x05\x150")
-        terminal.wait_absent(words["access.portRange"])
-        mixed_left, _, mixed_y = check_port_row(terminal, words, "mixed")
-        click(terminal, (mixed_left + 2, mixed_y))
-        terminal.settle()
-        check_port_row(terminal, words, "http")
-        click(terminal, ((http_left+http_right)//2, http_y))
-        terminal.key(b"8880")
-        terminal.settle()
-        terminal.wait("8880")
-        preview.capture(terminal, output, "proxy-ports-save", args)
-        terminal.key(b"\r")
-        terminal.wait_absent(words["access.proxyTitle"])
-        terminal.settle()
-        port_summary = "7897 ❯"
-        terminal.wait(port_summary)
+        check_proxy_ports(preview, terminal, words, output, args, controller_port="9098")
         if args.modals_only:
             terminal.exit()
             calls = json.loads(report.read_text())
@@ -1944,6 +2022,7 @@ def main():
     scenario.add_argument("--tabs-only", action="store_true", help="Verify and capture tab spacing, row spacing, focus and hover")
     scenario.add_argument("--auth-only", action="store_true", help="Verify and capture the proxy authentication editor")
     scenario.add_argument("--bind-only", action="store_true", help="Verify bind address choices, manual fallback and access rule summaries")
+    scenario.add_argument("--ports-only", action="store_true", help="Verify proxy input, random port and listener switch rows")
     scenario.add_argument("--modals-only", action="store_true", help="Verify and capture all three port and access dialogs")
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
