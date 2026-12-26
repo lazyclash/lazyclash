@@ -264,8 +264,10 @@ end
         for name in ("nelvko-lazyclash-linux-x64", "nelvko-lazyclash-linux-arm64", "lazyclash"):
             (self.base / f"{name}-0.2.0.tgz").write_text(name)
         harness = """
-        npm() { echo "publish ${2##*/}"; }
-        sleep() { :; }
+        elapsed=0
+        published=
+        npm() { published=${2##*/}; echo "publish $published"; }
+        sleep() { elapsed=$((elapsed + $1)); echo "wait $1"; }
         curl() {
           case "${!#}" in
             */@nelvko%2flazyclash-linux-x64/0.2.0) name=nelvko-lazyclash-linux-x64 ;;
@@ -273,27 +275,38 @@ end
             */lazyclash/0.2.0) name=lazyclash ;;
             *) return 1 ;;
           esac
-          if [[ $name == *arm64 && $scenario == mismatch ]] ||
-             [[ $name == lazyclash && $scenario == conflict ]]; then name=wrong; fi
-          data=$(printf '{"dist":{"integrity":"sha512-%s"}}' "$(printf %s "$name" | openssl dgst -sha512 -binary | openssl base64 -A)")
-          if [[ $1 != -sS ]]; then echo "$data"; return; fi
-          if [[ $scenario == complete || ($scenario == conflict && $name == wrong) ||
-                ($scenario != new && $name == *x64) ]]; then
-            echo "$data" > "$5"
-            echo 200
-          else
+          if [[ $published == "$name-0.2.0.tgz" ]]; then
+            case "$scenario" in
+              delayed) if ((elapsed < 135)); then echo 404; return; fi ;;
+              timeout) echo 404; return ;;
+              forbidden) echo 403; return ;;
+              mismatch) name=wrong ;;
+            esac
+          elif [[ $scenario == conflict && $name == lazyclash ]]; then
+            name=wrong
+          elif [[ $scenario != complete && ($scenario == new || $name != *x64) ]]; then
             echo 404
+            return
           fi
+          data=$(printf '{"dist":{"integrity":"sha512-%s"}}' "$(printf %s "$name" | openssl dgst -sha512 -binary | openssl base64 -A)")
+          while [[ $1 != -o ]]; do shift; done
+          echo "$data" > "$2"
+          echo 200
         }
         source "$1" v0.2.0 "$PWD"
         """
         x64 = "publish nelvko-lazyclash-linux-x64-0.2.0.tgz"
         arm64 = "publish nelvko-lazyclash-linux-arm64-0.2.0.tgz"
         main = "publish lazyclash-0.2.0.tgz"
-        for scenario, expected in (("new", [x64, arm64, main]), ("resume", [arm64, main]),
-                                   ("complete", []), ("conflict", []), ("mismatch", [arm64])):
+        for scenario, success, expected in (
+            ("new", True, [x64, arm64, main]), ("resume", True, [arm64, main]),
+            ("complete", True, []), ("conflict", False, []), ("mismatch", False, [arm64]),
+            ("delayed", True, [arm64] + ["wait 15"] * 9 + [main]),
+            ("timeout", False, [arm64] + ["wait 15"] * 20),
+            ("forbidden", False, [arm64]),
+        ):
             result = subprocess.run(["bash", "-c", harness, "test", script], cwd=self.base,
                                     env=dict(os.environ, scenario=scenario), capture_output=True, text=True)
-            self.assertEqual(result.returncode == 0, scenario not in ("conflict", "mismatch"), result.stderr)
-            published = [line for line in result.stdout.splitlines() if line.startswith("publish ")]
-            self.assertEqual(published, expected, scenario)
+            self.assertEqual(result.returncode == 0, success, (scenario, result.stderr))
+            events = [line for line in result.stdout.splitlines() if line.startswith(("publish ", "wait "))]
+            self.assertEqual(events, expected, scenario)

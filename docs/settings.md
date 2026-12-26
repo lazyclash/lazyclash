@@ -155,7 +155,9 @@ lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决�
 
 安装脚本、Homebrew 的 `preflight_steps` 和 npm 全局安装的 `preinstall` 会检查 PATH 和常用安装目录。若发现已有命令，默认阻止新增副本。npm 禁用安装脚本时，仅在通过 npm 入口启动交互界面时提示。确需在不同路径并存时，可为安装进程设置 `LAZYCLASH_ALLOW_MULTIPLE=1`（管道安装时传给 `sh`）。官网脚本始终拒绝覆盖符号链接。手动使用 `install` 时请自行检查目标路径和安装渠道。
 
-手动打包时，先用 `scripts/channel-assets.sh <标签> <附件目录> --npm` 下载并验签附件，提取对应提交的 `LICENSE` 供主包使用。再用 `python3 scripts/pack-npm.py <标签> <附件目录> <输出目录>` 生成三个包，输出目录需已存在。核对账号和作用域，先在两种 Linux 环境完成本地安装验收。正式发布时运行 `scripts/publish-npm.sh <标签> <输出目录>`，先发布两个公开架构包，逐一核验 npm 的 SHA-512，再发布主包。重试时只接受与本地包完整性一致的已发布版本。不能覆盖同名同版本的包。
+手动打包时，先用 `scripts/channel-assets.sh <标签> <附件目录> --npm` 下载并验签附件，提取对应提交的 `LICENSE` 供主包使用。再用 `python3 scripts/pack-npm.py <标签> <附件目录> <输出目录>` 生成三个包，输出目录需已存在。核对账号和作用域，先在两种 Linux 环境完成本地安装验收。
+
+正式发布时运行 `scripts/publish-npm.sh <标签> <输出目录>`，先发布两个公开架构包，逐一核验 npm 的 SHA-512，再发布主包。每个包上传成功后立即查询 npm。若版本暂不可见或遇到临时网络错误，每隔 15 秒重查一次，最多重试 20 次，期间不会重复上传。摘要不符时立即停止。重新运行时会跳过摘要一致的已发布版本，不能覆盖同名同版本的包。
 
 首次分包若还没有架构包或未配置发布权限，请保留手动发布流程。三个包都要在 npm 配置 [GitHub Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，仓库为 `lazyclash/lazyclash`，工作流为 `distribute.yml`，允许 `npm publish`。全部配置完成后再设置 Actions 变量 `NPM_TRUSTED_PUBLISHING=true`，后续正式版在本地包双架构测试通过后用 OIDC 发布。
 
