@@ -34,7 +34,9 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		m := settingsNavigation(t, 160, 45, "key-hints.toggle")
 		m, _ = clickTarget(t, m, "editor.configure")
 		m, _ = update(m, special(tea.KeyEscape))
+		m = moveSettingsFocus(t, m, special(tea.KeyUp), settings.ScrollbarsID)
 		m = moveSettingsFocus(t, m, special(tea.KeyUp), "key-hints.toggle")
+		m = moveSettingsFocus(t, m, key("j"), settings.ScrollbarsID)
 		m = moveSettingsFocus(t, m, key("j"), "editor.configure")
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("keyboard navigation did not restore the editor row's focus arrow: %q", row)

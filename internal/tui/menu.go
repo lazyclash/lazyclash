@@ -202,5 +202,6 @@ func (m *Model) reanchorMenu(targets []layout.Region) {
 
 func (m *Model) renderMenu(base string, contentBottom int) string {
 	m.menu.Icons = m.icons()
+	m.menu.HideScrollbars = m.hideScrollbars
 	return m.menu.View(base, m.width, m.height, contentBottom, m.monochrome() || m.effectiveTheme() == prefs.ThemeLight)
 }

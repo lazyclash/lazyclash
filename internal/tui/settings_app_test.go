@@ -38,15 +38,15 @@ func TestGeneralSettingsRowsWithoutTabs(t *testing.T) {
 				if strings.Join(strings.Fields(row), " ") != want {
 					t.Fatalf("download preference = %q, want %q", row, want)
 				}
-				if len(card.Targets) != 9 || card.Targets[8].ID != settings.AboutID {
-					t.Fatalf("expected About after the eight preferences, got %v", card.Targets)
+				if len(card.Targets) != 10 || card.Targets[9].ID != settings.AboutID {
+					t.Fatalf("expected About after the nine preferences, got %v", card.Targets)
 				}
 				row = settingsPaintedTarget(t, body, card.Targets, settings.AboutID)
 				want = o.Locale.T("about.title") + " " + version.Display() + " ❯"
 				if strings.Join(strings.Fields(row), " ") != want {
 					t.Fatalf("About row = %q, want %q", row, want)
 				}
-				for _, id := range []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure", "network", settings.AdvancedID} {
+				for _, id := range []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", settings.ScrollbarsID, "editor.configure", "network", settings.AdvancedID} {
 					if !hasAction(card.Targets, id) {
 						t.Fatalf("missing preference %s", id)
 					}

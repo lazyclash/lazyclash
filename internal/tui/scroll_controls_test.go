@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestContentScrollbarClicksMoveByPageAndRailPosition(t *testing.T) {
@@ -82,5 +85,79 @@ func TestSidebarScrollbarButtonsMoveCompactDrawer(t *testing.T) {
 	m, _ = update(m, tea.MouseClickMsg{X: rail.X, Y: rail.Y + rail.H - 1, Button: tea.MouseLeft})
 	if !m.sidebar.viewport.AtBottom() {
 		t.Fatal("drawer rail did not jump to its last item")
+	}
+}
+
+func TestScrollbarsPreferenceControlsContentWithoutDisablingScroll(t *testing.T) {
+	b := &fakeBackend{snapshot: settingsTestSnapshot()}
+	m := ready(b)
+	m.page, m.width, m.height = "settings", 80, 24
+	focusControl(&m, settings.ScrollbarsID)
+	rail := findTarget(t, m, contentScrollRailID)
+	m, cmd := update(m, special(tea.KeySpace))
+	if !m.busy || m.hideScrollbars {
+		t.Fatal("visibility changed before saving")
+	}
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.hideScrollbars || !b.prefs.HideScrollbars || m.focus != settings.ScrollbarsID {
+		t.Fatal("saving did not hide the scrollbar and keep focus")
+	}
+	for _, target := range m.targets {
+		if isScrollControlID(target.ID) {
+			t.Fatalf("invisible scrollbar still handles clicks: %s", target.ID)
+		}
+	}
+	m, _ = click(m, rail)
+	if m.scroll != 0 {
+		t.Fatal("clicking a hidden scrollbar moved the page")
+	}
+	m, _ = update(m, tea.MouseWheelMsg{X: rail.X, Y: rail.Y, Button: tea.MouseWheelDown})
+	if m.scroll == 0 {
+		t.Fatal("wheel scrolling stopped when the scrollbar was hidden")
+	}
+	m, _ = update(m, special(tea.KeyPgUp))
+	if m.scroll != 0 {
+		t.Fatal("Page Up did not return to the top")
+	}
+
+	m = ready(b)
+	m.page, m.width, m.height = "settings", 80, 24
+	m.layout()
+	if !m.hideScrollbars || hasAction(m.targets, contentScrollRailID) {
+		t.Fatal("reopening ignored the saved preference")
+	}
+	m, cmd = clickTarget(t, m, settings.ScrollbarsID)
+	m, _ = update(m, actionCmd(t, cmd)())
+	if b.prefs.HideScrollbars || !hasAction(m.targets, contentScrollRailID) {
+		t.Fatal("clicking the switch did not restore the scrollbar")
+	}
+}
+
+func TestScrollbarsFailedSaveKeepsVisibility(t *testing.T) {
+	m := settingsNavigation(t, 80, 24, settings.ScrollbarsID)
+	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, scrollbarsSavedMsg{id: m.id, hidden: true, err: errors.New("disk full")})
+	if m.busy || m.hideScrollbars || !hasAction(m.targets, contentScrollRailID) || !strings.Contains(m.failure, "disk full") {
+		t.Fatalf("failed save left busy=%v hidden=%v error=%q", m.busy, m.hideScrollbars, m.failure)
+	}
+}
+
+func TestHiddenSidebarScrollbarKeepsDrawerScrollable(t *testing.T) {
+	m := proxyHoverModel(t, 48)
+	m.width, m.height, m.sidebarOpen = 80, 9, true
+	before := sidebarGeometry(m.dashboardOptions(), true)
+	m.hideScrollbars = true
+	m.layout()
+	g := sidebarGeometry(m.dashboardOptions(), true)
+	if g.height != before.height+1 {
+		t.Fatal("hidden scrollbar still reserves the bottom arrow row")
+	}
+	if hasAction(m.targets, sidebarScrollRailID) || hasAction(m.targets, sidebarScrollDownID) ||
+		strings.Contains(ansi.Strip(m.screen), "┃") {
+		t.Fatal("compact drawer still shows a scrollbar or offers a scrollbar action")
+	}
+	m, _ = update(m, tea.MouseWheelMsg{X: 2, Y: g.menuY, Button: tea.MouseWheelDown})
+	if m.sidebar.viewport.AtTop() || hasAction(m.targets, sidebarScrollUpID) {
+		t.Fatal("drawer should scroll without exposing the up arrow")
 	}
 }

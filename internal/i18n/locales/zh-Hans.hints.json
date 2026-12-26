@@ -33,6 +33,8 @@
   "navigation.controls.editDescription": "编辑描述",
   "navigation.controls.editAddress": "编辑地址",
   "navigation.controls.reviewDelete": "审阅删除",
+  "navigation.controls.hideScrollbars": "隐藏滚动条",
+  "navigation.controls.showScrollbars": "显示滚动条",
   "navigation.controls.hideHints": "隐藏底栏",
   "navigation.controls.showHints": "显示底栏",
   "navigation.controls.editPorts": "编辑端口",

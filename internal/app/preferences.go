@@ -118,6 +118,10 @@ func (a *App) SaveKeyHintsPreference(ctx context.Context, hidden bool) error {
 	return prefs.Edit(ctx, a.Home, a.SettingsDir, func(p *prefs.Values) error { p.HideKeyHints = hidden; return nil })
 }
 
+func (a *App) SaveScrollbarsPreference(ctx context.Context, hidden bool) error {
+	return prefs.Edit(ctx, a.Home, a.SettingsDir, func(p *prefs.Values) error { p.HideScrollbars = hidden; return nil })
+}
+
 func (a *App) markHasRunLocked(ctx context.Context) error {
 	p, old, err := prefs.Read(a.SettingsDir)
 	if err != nil || p.HasRun {

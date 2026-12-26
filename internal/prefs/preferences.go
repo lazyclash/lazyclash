@@ -90,6 +90,7 @@ type Values struct {
 	Editor          string         `json:",omitempty"`
 	Client          ClientSettings `json:",omitzero"`
 	HideKeyHints    bool           `json:",omitempty"`
+	HideScrollbars  bool           `json:",omitempty"`
 	Websites        []Website      `json:",omitzero"`
 
 	// FirstInstallMirror is discarded once Mihomo is installed or Network is saved.

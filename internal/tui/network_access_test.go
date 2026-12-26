@@ -402,6 +402,11 @@ func TestBindPickerScrollbarAndTabOrder(t *testing.T) {
 		if ansi.Strip(ansi.Cut(line, x, x+1)) != "┃" {
 			t.Fatal("overflowing list has no thumb on its final row")
 		}
+		m.hideScrollbars = true
+		m.layout()
+		if line := strings.Split(m.screen, "\n")[last.Y]; ansi.Strip(ansi.Cut(line, x, x+1)) != "│" {
+			t.Fatal("hiding the scrollbar did not restore the picker border")
+		}
 		m, _ = update(m, tea.MouseClickMsg{X: x, Y: last.Y, Button: tea.MouseLeft})
 		m, _ = update(m, tea.MouseWheelMsg{X: x, Y: last.Y, Button: tea.MouseWheelDown})
 		if !m.network.Access.BindMenu.Open || m.network.Access.BindMenu.Selected != len(options) {

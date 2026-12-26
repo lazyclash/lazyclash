@@ -256,6 +256,14 @@ func (f *fakeBackend) ReadPreferences(context.Context) (prefs.Values, error) {
 	return f.prefs, f.prefsErr
 }
 func (f *fakeBackend) SetGuideDismissed(context.Context, bool) error { return nil }
+func (f *fakeBackend) SaveScrollbarsPreference(ctx context.Context, hidden bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.prefs.HideScrollbars = hidden
+	return nil
+}
+
 func (f *fakeBackend) SaveKeyHintsPreference(_ context.Context, hidden bool) error {
 	f.prefs.HideKeyHints = hidden
 	return nil

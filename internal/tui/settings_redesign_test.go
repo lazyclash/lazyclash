@@ -627,7 +627,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 160, Height: 45}
 	body, hits := bodyText(o.settingsView().Layout(120).Block)
-	actions := []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure",
+	actions := []string{"settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "key-hints.toggle", settings.ScrollbarsID, "editor.configure",
 		"network", settings.AdvancedID, settings.AboutID, "install"}
 	for _, id := range actions {
 		if !hasAction(hits, id) {
@@ -742,7 +742,7 @@ func TestSettingsThemeExplainsAutoChoiceWithoutMovingControls(t *testing.T) {
 				if baseline == nil {
 					baseline = coords
 				}
-				for _, id := range []string{"settings.theme", "settings.iconStyle", "key-hints.toggle", "editor.configure"} {
+				for _, id := range []string{"settings.theme", "settings.iconStyle", "key-hints.toggle", settings.ScrollbarsID, "editor.configure"} {
 					if coords[id].W == 0 || coords[id] != baseline[id] {
 						t.Fatalf("%s/%d/%s: %s moved from %+v to %+v", tc.language, width, want.theme, id, baseline[id], coords[id])
 					}

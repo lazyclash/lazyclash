@@ -100,7 +100,7 @@ func TestSettingsHintsNameTheFocusedControl(t *testing.T) {
 		for _, test := range []struct{ focus, label string }{
 			{"settings.language", "settings.chooseLanguage"}, {"mode.direct", "navigation.controls.applyMode"},
 			{"runtime-settings", "navigation.controls.editPorts"}, {"key-hints.toggle", "navigation.controls.hideHints"},
-			{"editor.configure", "settings.editEditor"},
+			{settings.ScrollbarsID, "navigation.controls.hideScrollbars"}, {"editor.configure", "settings.editEditor"},
 			{"install", "navigation.controls.manageCore"}, {settings.AutostartID, "dashboard.settings.enableAutostart"},
 		} {
 			m.focus = test.focus

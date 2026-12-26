@@ -26,7 +26,7 @@ func (m *Model) observedSettingsSwitch(id string) (on, known bool) {
 		return false, false
 	}
 	o := settings.Options{
-		Snapshot: m.snapshot, Locale: m.locale, HideKeyHints: m.keyHints.hidden,
+		Snapshot: m.snapshot, Locale: m.locale, HideKeyHints: m.keyHints.hidden, HideScrollbars: m.hideScrollbars,
 		StateUnavailable: !m.snapshotReady || m.snapshotStale,
 	}
 	control, ok := o.Switch(id)
@@ -43,6 +43,8 @@ func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 		return m.openExternalControlSettingsToggle(on)
 	case "terminal.toggle", "system.toggle", "tun.toggle":
 		return m.applyOverviewSwitch(id, on)
+	case settings.ScrollbarsID:
+		return m.saveScrollbars(!on)
 	case "key-hints.toggle":
 		save := m.saveKeyHints(!on)
 		if save == nil || m.page != "settings" {

@@ -32,11 +32,14 @@ func coreBool(s mihomo.GeneralSettings, id string) coreBoolSetting {
 // IsSwitchSave identifies switches that hold the foreground job while saving.
 // The key hints preference has its own independent pending state.
 func IsSwitchSave(id string) bool {
-	return id == AutostartID || coreBool(mihomo.GeneralSettings{}, id).key != ""
+	return id == ScrollbarsID || id == AutostartID || coreBool(mihomo.GeneralSettings{}, id).key != ""
 }
 
 func (o Options) Switch(id string) (widget.Switch, bool) {
-	if id == "key-hints.toggle" {
+	switch id {
+	case ScrollbarsID:
+		return widget.Switch{On: !o.HideScrollbars, Disabled: o.Busy, Pending: o.PendingOperation == id}, true
+	case "key-hints.toggle":
 		return widget.Switch{On: !o.HideKeyHints, Pending: o.KeyHintsPending}, true
 	}
 	s := o.Snapshot

@@ -48,6 +48,7 @@ type Model struct {
 	initialPreferencesErr error
 	editorPreference      string
 	theme                 string
+	hideScrollbars        bool
 	iconStyle             string
 	iconOverride          string
 	iconPreviewFocus      string
@@ -178,6 +179,7 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	}
 	m.editorPreference = saved.Editor
 	m.keyHints.hidden = saved.HideKeyHints
+	m.hideScrollbars = saved.HideScrollbars
 	m.downloads.Saved = saved.Network.Normalized()
 	m.downloads.FirstInstallMirror = saved.FirstInstallMirror
 	m.downloads.Draft = m.downloads.Saved

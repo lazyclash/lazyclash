@@ -16,6 +16,7 @@ func TestSettingsSwitchSaveKeepsAllCellsStable(t *testing.T) {
 		pointer   bool
 	}{
 		{"settings.ipv6", "capsule", true},
+		{settings.ScrollbarsID, "capsule", false},
 		{settings.AutostartID, "pixel", false},
 	} {
 		t.Run(tc.id, func(t *testing.T) {

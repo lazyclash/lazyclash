@@ -13,7 +13,7 @@ import (
 // It must not build the status bar, notifications or traffic chart.
 func (m *Model) layoutOptions() dashboardOptions {
 	o := dashboardOptions{
-		Width: m.width, Height: m.height, Page: m.page, HideKeyHints: m.keyHints.hidden,
+		Width: m.width, Height: m.height, Page: m.page, HideKeyHints: m.keyHints.hidden, HideScrollbars: m.hideScrollbars,
 		Snapshot: m.snapshot, StateUnavailable: m.page == "profiles" && (!m.snapshotReady || m.snapshotStale),
 		InlineInstall: m.page == "overview" && m.inlineInstallVisible(),
 	}

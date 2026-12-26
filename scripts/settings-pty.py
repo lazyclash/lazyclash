@@ -512,7 +512,7 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
             assert gaps[0] == gaps[1] and min(gaps) >= 1, gaps
         if (width, height) == (157, 40):
             controls = ("dashboard.language.title", "settings.startPage", "settings.theme", "settings.iconStyle",
-                        "dashboard.interface.keyHints", "settings.editor", "settings.downloadSettings",
+                        "dashboard.interface.keyHints", "settings.scrollbars", "settings.editor", "settings.downloadSettings",
                         "settings.advanced", "about.title")
             ys = [position(terminal, words[key])[1] for key in controls]
             assert all(b - a == 2 for a, b in zip(ys, ys[1:])), ys
@@ -1126,6 +1126,15 @@ def check_switch_interactions(preview, terminal, words, profile, output, args):
     terminal.wait(words[hints])
     before = check_hints(True)
     preview.capture(terminal, output, "settings-switches-80x24", args)
+    # The settings card overflows at this width. The two outer columns
+    # stay outside the card even when the scrollbar is hidden.
+    rail_x = terminal.screen.columns - 2
+    assert "┃" in [row[rail_x] for row in terminal.screen.cells]
+    toggle_setting(terminal, words, "settings.scrollbars", True, profile, capsule=capsule)
+    assert all(row[rail_x] == " " for row in terminal.screen.cells[3:-1])
+    preview.capture(terminal, output, "scrollbars-hidden-80x24", args)
+    toggle_setting(terminal, words, "settings.scrollbars", False, profile, capsule=capsule)
+    assert "┃" in [row[rail_x] for row in terminal.screen.cells]
     if profile == "truecolor":
         # A late OSC 7771 response with an empty right slot must switch
         # to pixels without moving the target, even on a known client.
@@ -1403,6 +1412,7 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.exit()
             calls = json.loads(report.read_text())
             assert calls["hint_saves"] == 3 and not calls["hints_hidden"], calls
+            assert calls["scrollbar_saves"] == 2 and not calls["scrollbars_hidden"], calls
             assert calls["core_changes"] == [["ipv6", "off"], ["ipv6", "on"]], calls
             assert calls["port_applies"] == 2, calls
             print(f"PASS {language}/{profile}: preference retry, LAN confirmation at 40x24, IPv6 controls and scrollbars at 80x24", flush=True)
@@ -1600,7 +1610,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent(words["keepalive.enable"])
         dismiss_toasts(terminal)
         switch_defaults = {
-            "dashboard.interface.keyHints": True, "settings.autostart": True,
+            "dashboard.interface.keyHints": True, "settings.scrollbars": True, "settings.autostart": True,
             "settings.ipv6": True, "settings.unifiedDelay": False,
             "settings.tcpConcurrent": False, "settings.storeFakeIP": False,
         }

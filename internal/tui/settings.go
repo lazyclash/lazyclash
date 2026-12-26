@@ -92,7 +92,7 @@ func (o dashboardOptions) settingsView() settings.Options {
 		StartPage: o.StartPage, EditorCommand: o.EditorCommand, EffectiveEditorCommand: o.EffectiveEditorCommand, DownloadMethod: o.DownloadMethod,
 		Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,
 		CapsuleSwitches: o.CapsuleSwitches, PlainSwitches: o.PlainSwitches, SwitchPosition: o.switchPosition(),
-		HideKeyHints: o.HideKeyHints, KeyHintsPending: o.KeyHintsPending, StateUnavailable: o.StateUnavailable,
+		HideKeyHints: o.HideKeyHints, HideScrollbars: o.HideScrollbars, KeyHintsPending: o.KeyHintsPending, StateUnavailable: o.StateUnavailable,
 		ShowKeyHintsPending: o.ShowKeyHintsPending,
 		PointerFocus:        o.settingsPointerFocus,
 		Tooltips:            o.tooltips != nil,

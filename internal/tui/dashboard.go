@@ -63,6 +63,7 @@ type dashboardOptions struct {
 	OverlayOwnsKeys                 bool
 	tooltips                        *tooltipState
 	HideKeyHints                    bool
+	HideScrollbars                  bool
 	KeyHintsPending                 bool
 	ShowKeyHintsPending             bool
 	SidebarOpen                     bool
@@ -265,7 +266,7 @@ func drawDashboardFrame(o dashboardOptions, cache *dashboardFrame) (string, []la
 		focus = o.Focus
 	}
 	o.tooltips.offscreen = o.Body.Paint(g, scroll, focus, put, add)
-	if total > g.Height && g.Height > 0 {
+	if !o.HideScrollbars && total > g.Height && g.Height > 0 {
 		targets = drawContentScroll(&o, g, total, targets, put)
 	}
 	if o.BodyRange && g.Y+g.Height < dashboardContentBottom(o) {

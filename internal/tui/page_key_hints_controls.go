@@ -214,6 +214,11 @@ func (m *Model) settingsContextHelp() string {
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
 	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader":
 		return m.controlActionHelp(m.tr("settings.chooseCoreSetting", m.tr(m.focus)))
+	case settings.ScrollbarsID:
+		label = "navigation.controls.hideScrollbars"
+		if m.hideScrollbars {
+			label = "navigation.controls.showScrollbars"
+		}
 	case "key-hints.toggle":
 		if m.keyHints.showPending {
 			return m.tr("settings.coreSaving", m.tr("dashboard.interface.keyHints"))

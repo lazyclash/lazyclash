@@ -175,7 +175,7 @@ func TestSettingsUseOneRowSpacingWhenRoomy(t *testing.T) {
 			}
 			check(gridCard(o, 2), 1, 4)
 			check(gridCard(o, 3), 1, 4)
-			check(gridCard(o, 0), 1, 9)
+			check(gridCard(o, 0), 1, 10)
 			check(gridCard(o, 1), 4, 5, 1)
 			o.Tab = Network
 			check(gridCard(o, 1), 4, 4, 2)
@@ -210,7 +210,8 @@ func TestSpacingGrowsWithViewport(t *testing.T) {
 			}
 			for _, pair := range [][2]string{
 				{"settings.language", "settings.startPage"}, {"settings.startPage", "settings.theme"},
-				{"settings.theme", "settings.iconStyle"}, {"settings.iconStyle", "key-hints.toggle"}, {"settings.logLevel", "settings.findProcessMode"},
+				{"settings.theme", "settings.iconStyle"}, {"settings.iconStyle", "key-hints.toggle"},
+				{"key-hints.toggle", ScrollbarsID}, {"settings.logLevel", "settings.findProcessMode"},
 				{"settings.etagSupport", "settings.geoAutoUpdate"},
 			} {
 				if y(pair[1])-y(pair[0]) != 2 {

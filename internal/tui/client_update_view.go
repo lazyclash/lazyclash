@@ -132,14 +132,18 @@ func (m *Model) renderClientUpdate(base string) (string, []layout.Region) {
 	heading := m.clientUpdateHeading(inner)
 	advice := m.clientUpdateAdvice(inner)
 	footer := m.clientUpdateFooter(inner)
+	textWidth := inner
+	if !m.hideScrollbars {
+		textWidth -= 2 // Leave a gap before the scrollbar.
+	}
 	var lines []string
 	if s.title == "" {
 		if notes == "" {
 			notes = m.tr("client_update.empty_notes")
 		}
-		lines = clientReleaseLines(notes, inner-2)
+		lines = clientReleaseLines(notes, textWidth)
 	} else {
-		lines = notice.Wrap(s.detail, inner-2, inner-2)
+		lines = notice.Wrap(s.detail, textWidth, textWidth)
 	}
 
 	// Reserve the header, dividers and footer before allocating the viewport.
@@ -173,8 +177,10 @@ func (m *Model) renderClientUpdate(base string) (string, []layout.Region) {
 		surface.Put(pad, bodyY-1, layout.Pair(label, theme.Render(hint, theme.Muted, modalBackground, false), inner))
 	}
 	surface.PutBlock(pad, bodyY, layout.Block{Lines: lines[s.scroll : s.scroll+visible]})
-	for i, cell := range widget.Scrollbar(visible, s.scroll, visible, len(lines), modalBackground) {
-		surface.Put(width-pad-1, bodyY+i, cell)
+	if !m.hideScrollbars {
+		for i, cell := range widget.Scrollbar(visible, s.scroll, visible, len(lines), modalBackground) {
+			surface.Put(width-pad-1, bodyY+i, cell)
+		}
 	}
 	surface.Divider(bodyY + visible)
 	surface.PutBlock(pad, bodyY+visible+1, layout.Block{Lines: advice})

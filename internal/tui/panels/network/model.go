@@ -63,12 +63,13 @@ func New() Model {
 // The editor uses the current language, terminal dimensions and controls.
 // A saved or suspended model does not retain presentation state from an old frame.
 type Editor struct {
-	Panel     *Model
-	Rows      modal.Rows
-	Locale    i18n.Localizer
-	Height    int
-	Shape     widget.Shape
-	TUN, Busy bool
+	Panel          *Model
+	Rows           modal.Rows
+	Locale         i18n.Localizer
+	Height         int
+	Shape          widget.Shape
+	TUN, Busy      bool
+	HideScrollbars bool
 }
 
 type TUNDraft struct {

@@ -103,6 +103,22 @@ func TestThemePreferenceDefaultsAndPersists(t *testing.T) {
 	}
 }
 
+func TestScrollbarsPreferenceIsIndependentOfKeyHints(t *testing.T) {
+	a, _ := testApp(t)
+	ctx := t.Context()
+	testutil.NoError(t, a.SaveKeyHintsPreference(ctx, true))
+	for i, hidden := range []bool{false, true, false} {
+		if i > 0 {
+			testutil.NoError(t, a.SaveScrollbarsPreference(ctx, hidden))
+		}
+		saved, err := a.ReadPreferences(ctx)
+		testutil.NoError(t, err)
+		if saved.HideScrollbars != hidden || !saved.HideKeyHints {
+			t.Fatalf("wanted hidden=%t, got scrollbars=%t hints=%t", hidden, saved.HideScrollbars, saved.HideKeyHints)
+		}
+	}
+}
+
 func TestIconStylePreferenceDefaultsAndPersists(t *testing.T) {
 	a, _ := testApp(t)
 	path := filepath.Join(a.SettingsDir, "settings.json")

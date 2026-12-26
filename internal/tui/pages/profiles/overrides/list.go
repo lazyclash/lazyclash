@@ -14,11 +14,12 @@ import (
 
 // listView renders the filtered rules, proxies or groups below the search bar.
 type listView struct {
-	Focus, Hover string
-	Icons        widget.Icons
-	Plain, Roomy bool
-	Actions      RowActions
-	Fallback     string
+	Focus, Hover   string
+	Icons          widget.Icons
+	Plain, Roomy   bool
+	HideScrollbars bool
+	Actions        RowActions
+	Fallback       string
 }
 
 // render keeps the selection and viewport in sync with the filtered indices.
@@ -47,7 +48,7 @@ func (v listView) render(w *Workspace, block layout.Block, filtered matches, wid
 	titleIndent := 2 + numberWidth + 2
 	rowsStart := len(block.Lines)
 	rowWidth := width
-	if filtered.count > maxItems && width >= 2 {
+	if !v.HideScrollbars && filtered.count > maxItems && width >= 2 {
 		rowWidth--
 	}
 	var areas []widget.RowArea

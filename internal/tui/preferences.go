@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/nelvko/lazyclash/internal/prefs"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func (m *Model) applyThemePreference(theme string) tea.Cmd {
@@ -106,6 +107,35 @@ func (v choiceSavedMsg) applyPreference(m *Model) tea.Cmd {
 		m.startPage = v.value
 		m.message = m.tr("settings.startPageSaved")
 	}
+	return nil
+}
+
+type scrollbarsSavedMsg struct {
+	id     uint64
+	hidden bool
+	err    error
+}
+
+func (m *Model) saveScrollbars(hidden bool) tea.Cmd {
+	label := m.tr(settings.ScrollbarsID)
+	ctx := m.newJob(settings.ScrollbarsID, notificationOperation{Key: settings.ScrollbarsID, Context: label})
+	id, backend := m.id, m.backend
+	m.message = m.tr("settings.coreSaving", label)
+	return tea.Batch(func() tea.Msg {
+		return scrollbarsSavedMsg{id, hidden, backend.SaveScrollbarsPreference(ctx, hidden)}
+	}, m.spinner.Tick)
+}
+
+func (v scrollbarsSavedMsg) preferenceJobID() uint64 { return v.id }
+
+func (v scrollbarsSavedMsg) applyPreference(m *Model) tea.Cmd {
+	if v.err != nil {
+		m.failure, m.message = m.localizeError(v.err), ""
+		return nil
+	}
+	m.hideScrollbars = v.hidden
+	m.animateSwitch(settings.ScrollbarsID, !v.hidden)
+	m.message = m.tr("settings.coreSaved", m.tr(settings.ScrollbarsID))
 	return nil
 }
 

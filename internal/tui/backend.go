@@ -30,6 +30,7 @@ type Backend interface {
 	SaveEditorPreference(context.Context, string) error
 	SaveClientSettings(context.Context, ...prefs.ClientEdit) (prefs.ClientSettings, error)
 	SaveKeyHintsPreference(context.Context, bool) error
+	SaveScrollbarsPreference(context.Context, bool) error
 	SetAutostart(context.Context, bool) error
 	RemoveInstalledCore(context.Context, app.RuntimeSettings) error
 	SetCoreSetting(context.Context, string, string) error

@@ -45,6 +45,17 @@ func TestSelectScrollbarTracksOptionsAndUsesSharedClickMapping(t *testing.T) {
 	}
 	m.Key(menuSpecial(tea.KeyHome))
 	check("┃┃┃│││", 0)
+	m.HideScrollbars = true
+	check("││││││", 0)
+	m.Mouse(tea.MouseClickMsg{X: m.bounds.X + m.bounds.W - 1, Y: m.optionY + m.optionCount - 1, Button: tea.MouseLeft})
+	if !m.open || m.selected != 0 || m.offset != 0 {
+		t.Fatal("clicking the plain border scrolled or selected an option")
+	}
+	m.Key(menuSpecial(tea.KeyEnd))
+	check("││││││", 6)
+	m.Key(menuSpecial(tea.KeyHome))
+	m.HideScrollbars = false
+	check("┃┃┃│││", 0)
 	for range 7 {
 		m.Key(menuSpecial(tea.KeyDown))
 	}

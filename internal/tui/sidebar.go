@@ -51,13 +51,13 @@ func sidebarGeometry(o dashboardOptions, popup bool) sidebarLayout {
 	// Keep all seven destinations visible before spending rows on padding.
 	s.itemHeight = max(1, min(3, available/len(prefs.StartPages())))
 	total := len(prefs.StartPages()) * s.itemHeight
-	if total > available {
+	if !o.HideScrollbars && total > available {
 		available = max(0, available-1)
 	}
 	s.height = min(total, available/s.itemHeight*s.itemHeight)
 	if g.Sidebar && !popup {
 		s.footerHeight = s.end - s.menuY - s.height
-		if s.height < total {
+		if !o.HideScrollbars && s.height < total {
 			s.footerHeight-- // The scroll indicator owns the row below the menu.
 		}
 	}
@@ -225,13 +225,21 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 	// The last column remains a dedicated rail hit area even when the menu
 	// labels fill the viewport. The arrows above and below it stay visible.
 	totalLines := len(lines)
-	if totalLines > g.height && g.height > 0 {
+	if !o.HideScrollbars && totalLines > g.height && g.height > 0 {
 		arrowX, railX := g.width-2, g.width-1
+		arrow := func(id, icon string, y int) {
+			color := theme.Muted
+			if o.Hover == id {
+				color = theme.Focus
+			}
+			layout.PutRows(rows, arrowX, y, theme.Render(o.Icons.Glyph(icon), color, theme.SidebarBackground, o.Dim), o.Width)
+			scrollHits = append(scrollHits, scrollArrowHit(id, arrowX, y))
+		}
 		if !s.viewport.AtTop() {
-			scrollHits = append(scrollHits, scrollArrowHit(sidebarScrollUpID, arrowX, max(0, g.menuY-1)))
+			arrow(sidebarScrollUpID, widget.IconScrollUp, max(0, g.menuY-1))
 		}
 		if !s.viewport.AtBottom() && g.menuY+g.height < o.Height {
-			scrollHits = append(scrollHits, scrollArrowHit(sidebarScrollDownID, arrowX, g.menuY+g.height))
+			arrow(sidebarScrollDownID, widget.IconScrollDown, g.menuY+g.height)
 		}
 		scrollHits = append(scrollHits, scrollRailHit(sidebarScrollRailID, railX, g.menuY, g.height))
 		for row, cell := range widget.Scrollbar(g.height, s.viewport.YOffset(), g.height, totalLines, theme.SidebarBackground) {
@@ -247,20 +255,6 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 	// Scroll controls take precedence over the logo and navigation labels when
 	// their one-cell gutter happens to share the same row.
 	visible = append(scrollHits, visible...)
-	if !s.viewport.AtTop() {
-		color := theme.Muted
-		if o.Hover == sidebarScrollUpID {
-			color = theme.Focus
-		}
-		layout.PutRows(rows, g.width-2, max(0, g.menuY-1), theme.Render(o.Icons.Glyph(widget.IconScrollUp), color, theme.SidebarBackground, o.Dim), o.Width)
-	}
-	if !s.viewport.AtBottom() && g.menuY+g.height < o.Height {
-		color := theme.Muted
-		if o.Hover == sidebarScrollDownID {
-			color = theme.Focus
-		}
-		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render(o.Icons.Glyph(widget.IconScrollDown), color, theme.SidebarBackground, o.Dim), o.Width)
-	}
 	if !popup {
 		if tip := g.drawFooter(rows, o); tip.ID != "" {
 			visible = append(visible, tip)

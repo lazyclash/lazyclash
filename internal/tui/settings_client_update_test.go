@@ -369,8 +369,13 @@ func TestClientUpgradeReleaseLayout(t *testing.T) {
 			if m.clientUpdate.maxScroll == 0 || !strings.Contains(screen, "┃") {
 				t.Fatalf("%s %v missing scrollbar:\n%s", lang, size, screen)
 			}
+			m.hideScrollbars = true
 			m, _ = update(m, special(tea.KeyEnd))
 			screen = ansi.Strip(m.screen)
+			if strings.Contains(screen, "┃") {
+				t.Fatalf("%s %v scrollbar remained visible", lang, size)
+			}
+			m.hideScrollbars = false
 			if !strings.Contains(screen, last) || !strings.Contains(screen, mirror) ||
 				!strings.Contains(screen, version) || findTarget(t, m, clientInstall).Y != install.Y || m.clientUpdate.focus != clientClose {
 				t.Fatalf("%s %v scrolling displaced review controls:\n%s", lang, size, screen)

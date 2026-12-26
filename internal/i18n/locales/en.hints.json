@@ -33,6 +33,8 @@
   "navigation.controls.editDescription": "Edit description",
   "navigation.controls.editAddress": "Edit address",
   "navigation.controls.reviewDelete": "Review deletion",
+  "navigation.controls.hideScrollbars": "Hide scrollbars",
+  "navigation.controls.showScrollbars": "Show scrollbars",
   "navigation.controls.hideHints": "Hide bar",
   "navigation.controls.showHints": "Show bar",
   "navigation.controls.editPorts": "Edit ports",

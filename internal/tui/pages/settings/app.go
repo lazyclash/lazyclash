@@ -13,6 +13,7 @@ import (
 const (
 	SubscriptionsID = "settings.subscriptionsGroup"
 	DelayID         = "settings.delayGroup"
+	ScrollbarsID    = "settings.scrollbars"
 	AdvancedID      = "settings.advanced"
 	AboutID         = "settings.about"
 )
@@ -28,6 +29,8 @@ func Interface(o Options, width int) Card {
 
 	hints := o.switchRow("key-hints.toggle", tr("dashboard.interface.keyHints"))
 	hints.tip = layout.Tooltip{Owner: "key-hints.toggle", Text: tr("settings.keyHints.tooltip")}
+	scrollbars := o.switchRow(ScrollbarsID, tr(ScrollbarsID))
+	scrollbars.tip = layout.Tooltip{Owner: ScrollbarsID, Text: tr("settings.scrollbars.tooltip")}
 	theme := settingsSelectRow(o, "settings.theme", tr("settings.theme"))
 	if o.Theme == prefs.ThemeAuto {
 		effective := widget.Select{Items: ThemeItems(o.Locale), Value: o.EffectiveTheme}
@@ -40,7 +43,7 @@ func Interface(o Options, width int) Card {
 	return settingsSection(o, width, "settings.interface", []settingsRow{
 		settingsSelectRow(o, "settings.language", tr("dashboard.language.title")),
 		settingsSelectRow(o, "settings.startPage", tr("settings.startPage")),
-		theme, icons, hints,
+		theme, icons, hints, scrollbars,
 		link("editor.configure", "settings.editor", cmp.Or(o.EditorCommand, o.EffectiveEditorCommand, tr("editor.none"))),
 		link("network", "settings.downloadSettings", tr("wizard.method."+cmp.Or(o.DownloadMethod, download.MethodDirect))),
 		link(AdvancedID, AdvancedID, ""),

@@ -54,6 +54,7 @@ func TestSettingsPTYFixture(t *testing.T) {
 		"service_changes": b.controls.Load(), "mode_changes": b.modes.Load(), "port_applies": b.portApplies.Load(),
 		"log_streams": b.logStreams.Load(),
 		"language":    saved.Language, "hints_hidden": saved.HideKeyHints,
+		"scrollbar_saves": b.scrollbars.Load(), "scrollbars_hidden": saved.HideScrollbars,
 		"theme_saves": b.themes.Load(), "theme": saved.Theme,
 		"icon_saves": b.icons.Load(), "icon_style": saved.IconStyle,
 		"core_changes": coreChanges,
@@ -73,7 +74,7 @@ type settingsPTYBackend struct {
 	authUsers, pendingAuthUsers                             []app.ProxyAuthUser
 	authCounts                                              []int
 	languages, hints, themes, icons, portReads, portApplies atomic.Int64
-	controls, modes                                         atomic.Int64
+	controls, modes, scrollbars                             atomic.Int64
 	logStreams                                              atomic.Int64
 }
 
@@ -177,6 +178,14 @@ func (b *settingsPTYBackend) SaveKeyHintsPreference(ctx context.Context, hidden 
 	b.mu.Lock()
 	b.preferences.HideKeyHints = hidden
 	b.mu.Unlock()
+	return ctx.Err()
+}
+
+func (b *settingsPTYBackend) SaveScrollbarsPreference(ctx context.Context, hidden bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.preferences.HideScrollbars = hidden
+	b.scrollbars.Add(1)
 	return ctx.Err()
 }
 

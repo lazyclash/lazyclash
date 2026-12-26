@@ -167,7 +167,10 @@ func (m Editor) drawBindChoices(d *modal.Document, columns widget.FieldLayout) {
 	}
 	edge := theme.Render("│", frame, theme.Raised, false)
 	firstRow := len(d.Lines)
-	rail := widget.SelectScrollbar(rows, menu.offset, end-menu.offset, len(menu.items))
+	var rail []string
+	if !m.HideScrollbars {
+		rail = widget.SelectScrollbar(rows, menu.offset, end-menu.offset, len(menu.items))
+	}
 	for i := menu.offset; i < end; i++ {
 		item := menu.items[i]
 		id := BindOptionPrefix + item.ID

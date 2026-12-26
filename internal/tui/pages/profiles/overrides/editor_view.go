@@ -17,11 +17,12 @@ import (
 type View struct {
 	*Workspace
 	widget.ControlState
-	Locale    i18n.Localizer
-	Expanded  string
-	LocalDiff LocalDiff
-	Wide      bool
-	Saving    bool
+	Locale         i18n.Localizer
+	Expanded       string
+	LocalDiff      LocalDiff
+	Wide           bool
+	Saving         bool
+	HideScrollbars bool
 }
 
 func (v View) label(key string, args ...any) string {
@@ -238,7 +239,10 @@ func (v View) searchBar(width, count, total int, matchErr error) layout.Block {
 func (v View) List(width, limit int, roomy bool) layout.Block {
 	filtered := v.matches()
 	block := v.searchBar(width, filtered.count, filtered.total, filtered.err)
-	list := listView{Focus: v.KeyboardFocus(), Hover: v.Hover, Icons: v.Icons, Plain: v.Plain, Roomy: roomy, Actions: v.Actions(), Fallback: v.label("fallback")}
+	list := listView{
+		Focus: v.KeyboardFocus(), Hover: v.Hover, Icons: v.Icons, Plain: v.Plain, Roomy: roomy,
+		Actions: v.Actions(), Fallback: v.label("fallback"), HideScrollbars: v.HideScrollbars,
+	}
 	return list.render(v.Workspace, block, filtered, width, limit)
 }
 

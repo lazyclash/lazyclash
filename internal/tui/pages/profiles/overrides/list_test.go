@@ -249,6 +249,13 @@ func TestIncrementalRuleScrollbarOnlyOccupiesOverflowGutter(t *testing.T) {
 	if first, last := cell(block, rows[0].Y), cell(block, lastRow.Y+1); first != "│" || last != "┃" {
 		t.Fatalf("bottom position should end with the thumb: %q / %q", first, last)
 	}
+	v.HideScrollbars = true
+	block = v.List(width, height, true)
+	rows = listRows(block)
+	if rows[0].W != width || cell(block, rows[len(rows)-1].Y+1) != " " {
+		t.Fatal("hidden scrollbar did not return the last column to the list")
+	}
+	v.HideScrollbars = false
 	c.Editor.Input(FilterID).SetValue("rule-01.example.invalid")
 	block = v.List(width, height, true)
 	rows = listRows(block)

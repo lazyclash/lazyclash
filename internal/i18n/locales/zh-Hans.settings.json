@@ -26,6 +26,8 @@
   "settings.startPageSaving": "正在保存启动页面…",
   "settings.startPageSaved": "已保存启动页面",
   "startPage.unsupported": "未知的启动页面",
+  "settings.scrollbars": "滚动条",
+  "settings.scrollbars.tooltip": "内容超出可见范围时显示滚动条。隐藏后仍可用键盘或鼠标滚轮滚动。",
   "settings.keyHints.tooltip": "在屏幕底部显示当前控件可用的快捷键。浏览页面时按 Ctrl+T 可隐藏或显示提示。",
   "settings.theme": "主题",
   "settings.theme.light": "浅色",

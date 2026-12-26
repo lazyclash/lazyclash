@@ -194,7 +194,7 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 
 func (m *Model) networkEditor() network.Editor {
 	return network.Editor{
-		Panel: &m.network, Rows: m.modalRows(), Locale: m.locale,
+		Panel: &m.network, Rows: m.modalRows(), Locale: m.locale, HideScrollbars: m.hideScrollbars,
 		Height: m.height, Shape: m.controlShape(), TUN: m.snapshot.TUN, Busy: m.busy,
 	}
 }

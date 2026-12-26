@@ -29,6 +29,7 @@ type MenuResult struct {
 // against the current application state before committing a value or action.
 type Menu struct {
 	Icons                Icons
+	HideScrollbars       bool
 	open                 bool
 	items                []MenuItem
 	selected, offset     int
@@ -284,7 +285,7 @@ func (m *Menu) Mouse(msg tea.MouseMsg) MenuResult {
 // page and sidebar rails. The border is outside OptionRegion, so it must be
 // handled before ordinary option hit testing.
 func (m *Menu) scrollbarClick(x, y int) bool {
-	if !m.framed || m.selector == nil || m.optionCount < 1 || len(m.items) <= m.optionCount {
+	if m.HideScrollbars || !m.framed || m.selector == nil || m.optionCount < 1 || len(m.items) <= m.optionCount {
 		return false
 	}
 	railX := m.bounds.X + m.bounds.W - 1
@@ -489,14 +490,14 @@ func (m *Menu) View(base string, width, height, contentBottom int, strongIconFra
 		edge = theme.Divider
 	}
 	var rail []string
-	if m.framed && m.selector != nil {
+	if !m.HideScrollbars && m.framed && m.selector != nil {
 		// Use the existing non-interactive frame cell. Unframed fallbacks
 		// already need the full width for the cursor, name and checkmark.
 		rail = SelectScrollbar(visible, m.offset, visible, len(m.items))
 	}
 	optionStart := m.optionY - m.bounds.Y - capRows
 	if capRows > 0 {
-		lines = append(lines, MenuEdge(menuWidth, true, len(rail) == 0 && m.offset > 0, edge))
+		lines = append(lines, MenuEdge(menuWidth, true, m.selector == nil && m.offset > 0, edge))
 	}
 	frame := theme.Render("│", edge, theme.Raised, false)
 	for i, line := range body {
@@ -510,7 +511,7 @@ func (m *Menu) View(base string, width, height, contentBottom int, strongIconFra
 		lines = append(lines, line)
 	}
 	if capRows > 0 {
-		lines = append(lines, MenuEdge(menuWidth, false, len(rail) == 0 && m.offset+visible < len(m.items), edge))
+		lines = append(lines, MenuEdge(menuWidth, false, m.selector == nil && m.offset+visible < len(m.items), edge))
 	}
 	drawY := m.bounds.Y
 	if capRows > 0 && m.selector != nil && m.search == nil {

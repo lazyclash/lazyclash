@@ -26,6 +26,8 @@
   "settings.startPageSaving": "Saving Start Page…",
   "settings.startPageSaved": "Start Page saved",
   "startPage.unsupported": "Unknown start page",
+  "settings.scrollbars": "Scrollbars",
+  "settings.scrollbars.tooltip": "Show scrollbars when content overflows. You can still scroll with the keyboard or mouse wheel when they’re hidden.",
   "settings.keyHints.tooltip": "Show shortcuts for the focused control at the bottom of the screen. Press Ctrl+T while browsing to toggle them.",
   "settings.theme": "Theme",
   "settings.theme.light": "Light",

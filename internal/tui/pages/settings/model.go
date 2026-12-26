@@ -59,7 +59,7 @@ type Options struct {
 	Focus, Hover, OpenSelect, PendingOperation, CoreAction                                                      string
 	LanguagePreference, Theme, EffectiveTheme, StartPage, EditorCommand, EffectiveEditorCommand, DownloadMethod string
 	Busy, Dim, PlainButtons, Monochrome, HideKeyHints, KeyHintsPending, StateUnavailable, PointerFocus          bool
-	Tooltips, CapsuleSwitches, PlainSwitches, ShowKeyHintsPending                                               bool
+	Tooltips, CapsuleSwitches, PlainSwitches, ShowKeyHintsPending, HideScrollbars                               bool
 	SwitchPosition                                                                                              func(string) *float64
 }
 
