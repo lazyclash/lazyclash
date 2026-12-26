@@ -140,8 +140,15 @@ func (l Localizer) Error(err error) string {
 		return l.Error(safe.Diagnostic())
 	}
 	if d, ok := err.(*diag.Error); ok {
-		if d.Code == "diagnostic.refresh_state" && len(d.Args) == 1 && d.Args[0] == context.DeadlineExceeded {
-			return l.T("diagnostic.refresh_timeout")
+		if d.Code == "diagnostic.refresh_state" && len(d.Args) == 1 {
+			if d.Args[0] == context.DeadlineExceeded {
+				return l.T("diagnostic.refresh_timeout")
+			}
+			if cause, ok := d.Args[0].(*diag.Error); ok && cause.Code == "diagnostic.snapshot.timeout" && len(cause.Args) == 2 {
+				if phase, ok := cause.Args[1].(error); ok {
+					return l.T("diagnostic.refresh_timeout_phase", l.Error(phase))
+				}
+			}
 		}
 		format := messages().english[d.Code]
 		if format == "" {

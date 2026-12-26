@@ -88,12 +88,18 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 	for attempts := 0; ; attempts++ {
 		var query *snapshotObservation
 		var client controller.Client
+		phase := snapshotInstance
 		err := a.locked(ctx, func() error {
+			phase = snapshotService
 			out = Snapshot{}
 			m, err := a.inspectSnapshotLocked(ctx, &out)
 			if err != nil {
 				return err
 			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			phase = snapshotLocal
 			if out.Installed && out.ServiceError == "" && out.Service.Active {
 				out.Source = processIdentity(m.ID, out.Service).config(out.Generation)
 				revision, err := a.controllerRevisionLocked()
@@ -137,25 +143,28 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			case out.Installed:
 				out.APIError = "Start the service to view proxy groups"
 			}
+			phase = snapshotProxy
 			terminalPublicationError, err = a.publishSnapshotLocked(ctx, &out, m, observed, read != nil && read.versionErr == nil)
 			return err
 		})
 		if err != nil {
-			return Snapshot{}, err
+			return Snapshot{}, snapshotReadError(err, phase)
 		}
 		if query == nil {
 			break
 		}
-		query.fetch(ctx, client)
+		readCtx, stop := snapshotReadContext(ctx, 2*time.Second)
+		query.fetch(readCtx, client)
 		if query.configErr == nil && query.config.TUN {
 			n, err := a.networkFor(query.source.Installation, "")
 			if err == nil {
-				query.routed, err = n.Active(ctx, query.source.PID)
+				query.routed, err = n.Active(readCtx, query.source.PID)
 			}
 			query.routingErr = err
 		}
+		stop()
 		if err := ctx.Err(); err != nil {
-			return Snapshot{}, err
+			return Snapshot{}, snapshotReadError(err, snapshotController)
 		}
 		read = query
 	}

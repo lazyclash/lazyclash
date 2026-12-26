@@ -86,17 +86,35 @@ func (r *snapshotObservation) matches(source ConfigSource, m manifest, revision 
 		r.controllerRevision == string(revision) && maps.Equal(r.revisions, revisions)
 }
 
+// Controller reads are best effort. Leave the caller time for mandatory
+// source verification and publication, even with a shorter caller deadline.
+func snapshotReadContext(ctx context.Context, reserve time.Duration) (context.Context, context.CancelFunc) {
+	limit := 8 * time.Second
+	if end, ok := ctx.Deadline(); ok {
+		remaining := time.Until(end)
+		limit = min(limit, remaining-min(remaining/4, reserve))
+	}
+	return context.WithTimeout(ctx, limit)
+}
+
 func (r *snapshotObservation) fetch(ctx context.Context, client controller.Client) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
 	client, closeReads := client.ReadSession()
 	defer closeReads()
-	r.version, r.versionErr = client.Version(ctx)
-	r.proxies, r.proxyErr = client.Proxies(ctx)
+	// The proxy directory can stall independently of /configs. A successful
+	// configuration read still confirms the running mode and listeners.
+	directory, stop := snapshotReadContext(ctx, time.Second)
+	defer stop()
+	r.version, r.versionErr = client.Version(directory)
+	if err := directory.Err(); err != nil {
+		// The directory was never requested. Do not blame it for a stalled version read.
+		r.proxyErr = snapshotReadError(err, snapshotController)
+	} else {
+		r.proxies, r.proxyErr = client.Proxies(directory)
+	}
 	if r.proxyErr == nil {
 		r.groups = controller.ProxyGroups(r.proxies)
 		if len(r.groups) > 0 {
-			r.members, r.membersErr = readProxyMembers(ctx, client, r.proxies)
+			r.members, r.membersErr = readProxyMembers(directory, client, r.proxies)
 		}
 	}
 	r.config, r.configErr = client.Configuration(ctx)
@@ -108,20 +126,20 @@ func (r *snapshotObservation) fetch(ctx context.Context, client controller.Clien
 
 func (r *snapshotObservation) apply(a *App, out *Snapshot) {
 	out.RunningVersion = r.version
-	if err := r.versionErr; err != nil {
+	if err := snapshotReadError(r.versionErr, snapshotController); err != nil {
 		out.APIError, out.APIDiagnostic = err.Error(), err
 	}
-	if err := r.proxyErr; err != nil {
+	if err := snapshotReadError(r.proxyErr, snapshotDirectory); err != nil {
 		out.APIError, out.APIDiagnostic = err.Error(), err
 	} else {
 		out.Proxies, out.Groups = r.proxies, r.groups
 		// Keep the group directory usable if only metadata is missing.
-		out.ProxyMembers, out.ProxyMembersDiagnostic = r.members, r.membersErr
+		out.ProxyMembers, out.ProxyMembersDiagnostic = r.members, snapshotReadError(r.membersErr, snapshotDirectory)
 		out.proxyRevisions = r.revisions
 		out.proxyDelayPartial = !maps.Equal(r.revisions, a.proxyRevisions())
 	}
 	out.Mode.Running = true
-	if err := r.configErr; err != nil {
+	if err := snapshotReadError(r.configErr, snapshotConfig); err != nil {
 		out.Mode.Error, out.Mode.ErrorDiagnostic = err.Error(), err
 		return
 	}

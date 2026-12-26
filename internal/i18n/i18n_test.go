@@ -1,6 +1,7 @@
 package i18n
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -248,5 +249,25 @@ func TestLocaleResolution(t *testing.T) {
 	}
 	if _, ok := Normalize("invalid-language"); ok {
 		t.Fatal("unsupported locale accepted")
+	}
+}
+
+func TestSnapshotTimeoutKeepsTheFailingPhase(t *testing.T) {
+	phase := diag.New("diagnostic.snapshot.waitInstance", "waiting for the instance to become available")
+	deadline := diag.New("diagnostic.snapshot.timeout", "%w while %s", context.DeadlineExceeded, phase)
+	refresh := diag.New("diagnostic.refresh_state", "refresh current state: %w", deadline)
+	l := New(Chinese)
+	if got := l.Error(refresh); got != "等待实例就绪超时，页面信息可能已过期。" {
+		t.Fatal(got)
+	}
+	if got := l.Error(deadline); got != "操作超时（等待实例就绪）" {
+		t.Fatal(got)
+	}
+	if got := New(English).Error(refresh); got != refresh.Error() || !strings.Contains(got, phase.Error()) {
+		t.Fatal(got)
+	}
+	joined := diag.New("diagnostic.refresh_state", "refresh current state: %w", errors.Join(deadline, errors.New("other failure")))
+	if got := l.Error(joined); !strings.Contains(got, "等待实例就绪") || !strings.Contains(got, "other failure") {
+		t.Fatalf("lost a joined failure: %q", got)
 	}
 }

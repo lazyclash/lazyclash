@@ -53,6 +53,7 @@
   "diagnostic.directory_missing": "目录不存在",
   "diagnostic.directory_unreadable": "无法读取此目录",
   "diagnostic.refresh_timeout": "状态刷新超时，页面信息可能已过期。",
+  "diagnostic.refresh_timeout_phase": "%s超时，页面信息可能已过期。",
   "diagnostic.refresh_state": "刷新当前状态：%w",
   "diagnostic.wizard_refresh": "刷新概览：%w",
   "runtime.status.not_installed": "尚未安装内核",

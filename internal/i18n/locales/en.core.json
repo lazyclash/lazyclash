@@ -53,6 +53,7 @@
   "diagnostic.directory_missing": "Directory not found",
   "diagnostic.directory_unreadable": "Cannot read this directory",
   "diagnostic.refresh_timeout": "State refresh timed out. The displayed information may be out of date.",
+  "diagnostic.refresh_timeout_phase": "Timed out while %s. The displayed information may be out of date.",
   "diagnostic.refresh_state": "refresh current state: %w",
   "diagnostic.wizard_refresh": "refresh dashboard: %w",
   "runtime.status.not_installed": "Core not installed",

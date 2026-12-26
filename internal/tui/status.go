@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -52,7 +51,7 @@ func (m *Model) refreshCoreStatus() tea.Cmd {
 	}
 	m.stopCoreStatus()
 	m.runtime.refreshNeeded = false
-	ctx, cancel := context.WithTimeout(m.ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(m.ctx, stateRefreshTimeout)
 	m.statusCancel = cancel
 	id, backend := m.statusGeneration, m.backend
 	return func() tea.Msg {
