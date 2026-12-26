@@ -50,6 +50,8 @@ func TestCancelSharesValidationRowAndKeyboardTarget(t *testing.T) {
 				status := locale.T("profiles.validation_running")
 				if width == 24 {
 					status = string([]rune(status)[:3])
+				} else {
+					status += " ›"
 				}
 				verify(status)
 				v.Snapshot.ProfileDetails[1].Quota = &profile.Quota{UsedBytes: 20, TotalBytes: 80}
@@ -80,6 +82,7 @@ func TestNarrowValidationKeepsCompleteGeoRouteAndFile(t *testing.T) {
 	v := View{Model: &model, Locale: locale, Ready: true, Focus: CancelValidationPrefix + "0"}
 	// A two-column grid at 120×32 leaves 41 cells inside each card.
 	area := layout.Region{W: 41, H: 3}
+	var previous layout.Region
 	for _, n := range []int64{9, 46, 100} {
 		p := download.Progress{Detail: "GeoSite.dat", Method: "accelerated", Downloaded: n, Total: 100}
 		check := Validation{Active: true, Background: true, Download: p}
@@ -95,8 +98,43 @@ func TestNarrowValidationKeepsCompleteGeoRouteAndFile(t *testing.T) {
 				t.Fatalf("missing %q in %q", want, text)
 			}
 		}
-		if hit.ID != v.Focus || !strings.Contains(ansi.Strip(ansi.Cut(details[hit.Y], hit.X, hit.X+hit.W)), "Cancel") {
+		if n != 9 && hit != previous {
+			t.Fatalf("cancel moved when the percentage changed: %+v -> %+v", previous, hit)
+		}
+		previous = hit
+		if hit.ID != v.Focus || !strings.Contains(ansi.Strip(details[hit.Y]), fmt.Sprintf("%d%% › Cancel", n)) ||
+			!strings.Contains(ansi.Strip(ansi.Cut(details[hit.Y], hit.X, hit.X+hit.W)), "Cancel") {
 			t.Fatalf("cancel target does not match %q: %+v", text, hit)
+		}
+	}
+}
+
+func TestValidationCancelStaysNextToTextWithoutFocus(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		locale := i18n.New(lang)
+		model := New(locale)
+		v := View{Model: &model, Locale: locale, Ready: true}
+		area := layout.Region{X: 3, Y: 2, W: 82, H: 3}
+		check := Validation{Active: true, Background: true}
+		for _, file := range []string{"", "GeoSite.dat"} {
+			v.Focus = ""
+			check.Download = download.Progress{Detail: file}
+			status := locale.T("profiles.validation_running")
+			if file != "" {
+				status = locale.T("profiles.validation_download", file)
+			}
+			lines, hit := v.profileCardDetails(app.ProfileInfo{}, area, "", false, 0, check)
+			if hit.ID == "" || hit.X != area.X+ansi.StringWidth(status)+1 {
+				t.Fatalf("%s: cancel not adjacent to %q: %+v", lang, status, hit)
+			}
+			if got := ansi.Strip(lines[hit.Y-area.Y]); !strings.HasPrefix(got, status+"   "+locale.T("profiles.create_cancel")) {
+				t.Fatalf("idle cancel: %q", got)
+			}
+			v.Focus = hit.ID
+			focused, again := v.profileCardDetails(app.ProfileInfo{}, area, "", false, 0, check)
+			if again != hit || !strings.HasPrefix(ansi.Strip(focused[hit.Y-area.Y]), status+" › "+locale.T("profiles.create_cancel")) {
+				t.Fatalf("focus moved cancel: %+v -> %+v", hit, again)
+			}
 		}
 	}
 }

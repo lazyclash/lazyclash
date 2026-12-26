@@ -340,77 +340,38 @@ func (m View) profileCardDetails(info app.ProfileInfo, area layout.Region, surfa
 		Surface: surface, Status: status, LabelExpiry: true,
 	})
 	cancel := ""
+	progressWidth := width
 	var hit layout.Region
 	if validation.Background && !validation.Canceling {
 		id := CancelValidationPrefix + strconv.Itoa(index)
 		options := m.buttonOptions(button{ID: id}, surface)
 		options.Kind, options.Compact = widget.ButtonFlatLabel, true
 		cancel = widget.Button(m.Locale.T("profiles.create_cancel"), options)
-		w := ansi.StringWidth(cancel)
-		if w >= width {
+		if w := ansi.StringWidth(cancel); w < width {
+			progressWidth -= w + 1
+			if !options.Disabled {
+				hit = layout.Region{ID: id, W: w, H: 1}.WithTooltip("profiles.cancel_validation")
+			}
+		} else {
 			cancel = ""
-		} else if !options.Disabled {
-			hit = layout.Region{ID: id, X: area.X + width - w, W: w, H: 1}.WithTooltip("profiles.cancel_validation")
 		}
 	}
-	// The third row is reserved for transfer statistics. Keep Cancel
-	// clear of the file name and the active download route.
-	if p := validation.Download; checking && p.Detail != "" {
-		label := m.Locale.T("profiles.validation_download", p.Detail)
-		progressWidth := width
-		if cancel != "" {
-			progressWidth -= ansi.StringWidth(cancel) + 1
+	// The button owns its focus gutter. Measure the visible prefix after
+	// cropping so mouse and keyboard follow the same inline action.
+	placeCancel := func(row int) {
+		if cancel == "" {
+			return
 		}
-		route := m.Locale.T("geo.source.core")
-		if p.Method != "" {
-			route = m.Locale.T("geo.source.default") + " · " + m.Locale.T("wizard.method."+p.Method)
+		prefix := layout.Crop(details[row], progressWidth) + " "
+		details[row] = prefix + cancel
+		if hit.ID != "" {
+			hit.X, hit.Y = area.X+ansi.StringWidth(prefix), area.Y+row
 		}
-		details[0] = theme.Render(layout.Crop(label, width), theme.Accent, surface, false)
-		details[1] = theme.Render(layout.Crop(route, width), theme.Muted, surface, false)
-		details[2] = ""
-		if p.Total > 0 {
-			ratio := min(1, float64(p.Downloaded)/float64(p.Total))
-			percent := fmt.Sprintf("%.0f%%", ratio*100)
-			row := 1
-			labelWidth, routeWidth := ansi.StringWidth(label), ansi.StringWidth(route)
-			if labelWidth+routeWidth+2 <= width {
-				details[0] = layout.Pair(details[0], details[1], width)
-				details[1] = ""
-			} else if routeWidth <= progressWidth && routeWidth+5 > progressWidth && labelWidth+5 <= width {
-				// The route fits beside Cancel by itself. Reserve space for
-				// " 100%" on the first line so progress never changes rows.
-				row, progressWidth = 0, width
-			}
-			if room := progressWidth - ansi.StringWidth(details[row]) - 6; room >= 10 {
-				bar := widget.Progress{Style: widget.ProgressThin, Width: room, Surface: surface, FullColor: theme.Accent, EmptyColor: theme.Border}
-				details[row] = layout.Pair(details[row], bar.ViewAs(ratio), progressWidth-5)
-			}
-			details[row] = layout.Pair(details[row], percent, progressWidth)
-		}
-		if p.Sample || p.Downloaded > 0 || validation.Idle >= 10*time.Second {
-			size, rate := termtext.Bytes(p.Downloaded), termtext.Rate(int64(p.BytesPerSecond))
-			if validation.Idle >= 10*time.Second {
-				rate = m.Locale.T("profiles.validation_wait", int(validation.Idle.Seconds()))
-			}
-			received := m.Locale.T("profiles.validation_received", size)
-			if p.Total > 0 {
-				received = size + " / " + termtext.Bytes(p.Total)
-			}
-			if ansi.StringWidth(received)+2+ansi.StringWidth(rate) > width {
-				received = size
-			}
-			details[2] = layout.Pair(theme.Render(received, theme.Muted, surface, false), theme.Render(rate, theme.Foreground, surface, false), width)
-		}
-		if cancel != "" {
-			row := 1
-			// Without a progress bar, place Cancel beside the download
-			// label when doing so preserves the complete file name.
-			if p.Total <= 0 && ansi.StringWidth(label) <= progressWidth {
-				row = 0
-			}
-			details[row] = layout.Pair(details[row], cancel, width)
-			hit.Y = area.Y + row
-		}
+	}
+	if checking && validation.Download.Detail != "" {
+		var row int
+		details, row = m.validationDownload(validation, surface, width, progressWidth)
+		placeCancel(row)
 		return details, hit
 	}
 	if ManagedGeoFailure(info) && !checking && !m.Busy && !m.Quitting {
@@ -431,8 +392,8 @@ func (m View) profileCardDetails(info app.ProfileInfo, area layout.Region, surfa
 	if cancel != "" {
 		// A quota bar can fill the footer. Keep its numeric usage above
 		// and reserve this line for the check and its action.
-		details[row] = layout.Pair(theme.Render(status, theme.Warning, surface, false), cancel, width)
-		hit.Y = area.Y + row
+		details[row] = theme.Render(status, theme.Warning, surface, false)
+		placeCancel(row)
 		return details, hit
 	}
 	if !diagnostic || m.Busy || m.Quitting {
@@ -451,6 +412,70 @@ func (m View) profileCardDetails(info app.ProfileInfo, area layout.Region, surfa
 	}
 	details[row] = layout.Slice(details[row], 0, offset) + theme.Render(link.Render(label), theme.Warning, surface, false)
 	return details, layout.Region{ID: id, X: area.X + offset, Y: area.Y + row, W: w, H: 1}
+}
+
+// validationDownload returns the row where Cancel follows the progress.
+// Choose the row for " 100%" up front so the button stays put as the count grows.
+func (m View) validationDownload(validation Validation, surface string, width, progressWidth int) ([3]string, int) {
+	p := validation.Download
+	label := m.Locale.T("profiles.validation_download", p.Detail)
+	route := m.Locale.T("geo.source.core")
+	if p.Method != "" {
+		route = m.Locale.T("geo.source.default") + " · " + m.Locale.T("wizard.method."+p.Method)
+	}
+	details := [3]string{
+		theme.Render(layout.Crop(label, width), theme.Accent, surface, false),
+		theme.Render(layout.Crop(route, width), theme.Muted, surface, false),
+	}
+	const percentWidth = len(" 100%")
+	row, statsWidth := 1, width
+	labelWidth, routeWidth := ansi.StringWidth(label), ansi.StringWidth(route)
+	switch {
+	case p.Total <= 0:
+		if labelWidth <= progressWidth {
+			row = 0
+		}
+	case labelWidth+routeWidth+2 <= width:
+		details[0] = layout.Pair(details[0], details[1], width)
+		details[1] = ""
+	case routeWidth+percentWidth > progressWidth:
+		if labelWidth+percentWidth <= progressWidth {
+			row = 0
+		} else {
+			// Keep both the file and the route. Shorten the statistics
+			// before splitting the percentage from Cancel.
+			row, statsWidth = 2, max(0, progressWidth-percentWidth)
+		}
+	}
+	if p.Sample || p.Downloaded > 0 || validation.Idle >= 10*time.Second {
+		size, rate := termtext.Bytes(p.Downloaded), termtext.Rate(int64(p.BytesPerSecond))
+		if validation.Idle >= 10*time.Second {
+			rate = m.Locale.T("profiles.validation_wait", int(validation.Idle.Seconds()))
+		}
+		received := m.Locale.T("profiles.validation_received", size)
+		if p.Total > 0 {
+			received = size + " / " + termtext.Bytes(p.Total)
+		}
+		if ansi.StringWidth(received)+2+ansi.StringWidth(rate) > statsWidth {
+			received = size
+		}
+		if ansi.StringWidth(received)+1+ansi.StringWidth(rate) > statsWidth {
+			received = ""
+		}
+		if ansi.StringWidth(rate) <= statsWidth {
+			details[2] = layout.Pair(theme.Render(received, theme.Muted, surface, false), theme.Render(rate, theme.Foreground, surface, false), statsWidth)
+		}
+	}
+	if p.Total > 0 {
+		ratio := min(1, float64(p.Downloaded)/float64(p.Total))
+		percent := fmt.Sprintf("%.0f%%", ratio*100)
+		if room := progressWidth - ansi.StringWidth(details[row]) - percentWidth - 1; room >= 10 {
+			bar := widget.Progress{Style: widget.ProgressThin, Width: room, Surface: surface, FullColor: theme.Accent, EmptyColor: theme.Border}
+			details[row] = layout.Pair(details[row], bar.ViewAs(ratio), progressWidth-percentWidth)
+		}
+		details[row] = layout.Pair(details[row], percent, progressWidth)
+	}
+	return details, row
 }
 
 // The inset reserves the focus marker and, when space allows, a drag grip.
