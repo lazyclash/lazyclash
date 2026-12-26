@@ -145,10 +145,13 @@ func (m *Model) renderFrame(repairFocus bool) {
 	modal := o.Dim
 	o.OverlayOwnsKeys = modal || p.Open || m.menu.IsOpen() || m.connections.Detail != nil
 	o.Header = m.pageHeader()
-	// The overview uses foreground and background colors as pixels. Render
-	// its complete layer before dimming, including the install card and chart.
-	if modal && !m.lowColor() && o.Page == "overview" {
-		o.Dim = false
+	// Switches and charts need both cell colors. Shade the complete page
+	// once so nested labels and gaps keep the same background as their card.
+	shade := modal && !m.lowColor() && (o.Page == "overview" || o.Page == "settings")
+	o.Dim = modal && !shade
+	if modal && o.Page == "settings" {
+		// Hide row highlights without changing the focus restored on dismissal.
+		o.Focus, o.Hover = "", ""
 	}
 	g := m.populatePageBody(&o)
 	if !modal && !o.HideKeyHints && !o.suppressFooter {
@@ -166,13 +169,10 @@ func (m *Model) renderFrame(repairFocus bool) {
 	}
 	base, hits, total, notifications := drawDashboardFrame(o, cache)
 	m.notification.layoutWidth, m.notification.layoutHeight, m.notification.layoutPage = m.width, m.height, m.page
-	if modal {
-		// Keep contrast for pixel graphics and capsule ends while dimming.
-		if !o.Dim || o.CapsuleSwitches && !o.PlainSwitches {
-			base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
-		} else {
-			base = theme.Backdrop(base)
-		}
+	if shade {
+		base = theme.ShadeBackdrop(base, m.colorProfile, o.EffectiveTheme == prefs.ThemeLight)
+	} else if modal {
+		base = theme.Backdrop(base)
 	}
 	m.total = total
 	m.scroll = min(m.scroll, max(0, total-g.Height))
