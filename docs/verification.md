@@ -62,15 +62,27 @@ LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
 
 ## 真实终端
 
+在装有 Go、Bash、Zsh 和 Fish 的 Linux 上，从仓库根目录运行以下命令，检查 `go run .`、`go run ./`、`go run main.go` 和有 Make 时的 `make run` 能否识别启动它们的 Shell。测试使用临时家目录，通过真实终端检查子 Shell 自动激活、退出后原会话的代理变量、手动加载、跨进程会话识别、代理开关和卸载清理，不启动 Mihomo。装有 Dash 和 `/bin/bash` 时还会检查临时 Bash 能否跳过已有的 `.bashrc`，并拒绝在 `sudo` 环境中提供临时会话。
+
+```sh
+mkdir -p .test-artifacts/shell
+go build -o .test-artifacts/shell/lazyclash .
+go test -c -o .test-artifacts/shell/shell.test ./internal/proxy/shellproxy
+python3 scripts/shell-integration-pty.py --go-run \
+  --binary .test-artifacts/shell/lazyclash --helper .test-artifacts/shell/shell.test
+```
+
 概览、设置、代理、连接、规则和日志都有独立的 PTY 脚本。以下示例在终端中运行概览测试夹具，检查中文界面在不同尺寸下的渲染与交互。
 
 ```sh
 python3 scripts/overview-pty.py --lang zh-Hans --profile truecolor --scenario running
 ```
 
-用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，依次模拟启动被拒和重试成功，检查错误提示和成功通知的显示时间。改用 `--scenario tun-notices` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景使用模拟授权，不执行 sudo 或修改路由。
+用 `python3 scripts/overview-pty.py --scenario desktop` 检查概览「代理设置」的整行悬停高亮。脚本在 160×45 下依次指向名称、齿轮、状态文字、开关和行内空白，核对控件配色与点击范围，并检查移出卡片后底色是否恢复。
 
-「站点延迟」的四个场景覆盖默认四站的两行两列布局、闪电按钮的悬停与聚焦提示、单站和批量测试、超时与失败、增删改、拖动排序和「全部站点」列表。另用 `ip-route` 检查切换路由后仅显示最新的出口 IP、长 IPv6 换行及归属地、风险系数和 IP 类型。默认检查中英文、真彩、256 色和无色终端，使用内存后端模拟响应。结果截图包含 160×45、120×32、80×24 和 40×16。
+用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，模拟启动被拒，检查错误通知约 8 秒后消失，内核状态卡仍保留限频原因。再次重试成功后，成功通知保留约 3 秒。改用 `--scenario tun-notices` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景使用模拟授权，不执行 sudo 或修改路由。
+
+「站点延迟」的四个场景覆盖默认四站的两行两列布局、闪电按钮的悬停与聚焦提示、单站和批量测试、超时与失败、增删改、拖动排序和「全部站点」列表。另用 `ip-route` 检查切换路由后，出口地址、归属地、风险系数和 IP 类型都来自最新一次查询。120×32 下悬停可查看完整归属地和被截短的英文 IP 类型，提示需避开地址。80×24 和 40×16 下检查长 IPv6 分别分成两行和三行，归属地保留州名。默认检查中英文、真彩、256 色和无色终端，使用内存后端模拟响应。结果截图包含 160×45、120×32、80×24 和 40×16。
 
 ```sh
 python3 scripts/overview-pty.py --scenario websites --scenario manage-websites \
@@ -90,6 +102,8 @@ python3 scripts/traffic-pty.py --lang zh-Hans --profile truecolor \
 
 彩色终端的 `phases` 场景检查首帧直接出现表单，版本查询期间可以展开来源菜单。160×45 和 120×32 检查双栏，80×24 检查单栏。从 160×45 依次调整到 239×54、80×24、60×20 再恢复原尺寸，检查单栏和双栏布局切换后安装按钮的位置与焦点。
 
+GeoData 下载期间，双栏布局检查「Mihomo」在右侧「安装环境」中与「服务管理」左对齐，行末显示「已安装 ✓」，左栏操作区上方保留完整分隔线。单栏布局检查安装状态仍在最后一个文件下方。用 `slow-stall` 检查剩余时间在双栏紧跟已完成数量，在单栏与内核安装状态同排。
+
 用 `--scenario options` 切换内核来源，核对版本号、「本地内核」的可执行文件路径和加速地址。确认「导入配置」单独说明订阅链接和本地配置文件。全屏首装直接显示居中的卡片，顶部没有品牌标识和步骤栏。默认双栏表单高 17 行，上下各留两行，手动启动提示与安装按钮同排。已有非默认配置时，右侧提示到「订阅」页管理配置。
 
 用 `--scenario service-conflict` 检查同名服务阻止安装时的界面。确认安装向导保留进度和错误提示，按返回后没有开始安装。
@@ -98,7 +112,7 @@ python3 scripts/traffic-pty.py --lang zh-Hans --profile truecolor \
 
 `--scenario mirror` 和 `--scenario options` 模拟 SSH 会话，分别用鼠标和键盘打开候选镜像弹窗。检查完整网址指向当前语言的快速开始文档，打开和关闭弹窗期间始终留在全屏界面，按 Esc 或 Enter 返回后保留原加速地址。`mirror` 检查弹窗内的复制按钮，`options` 检查地址下方的复制按钮，两者发出的 OSC 52 请求都应包含文档链接。`options` 还验证返回后仍能预览下载 URL。桌面环境可用普通用户手动检查默认浏览器能否定位到候选镜像列表。
 
-`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。检查卡片标题随 Mihomo 下载、解压、校验、安装和 GeoData 下载切换。安装完成后标题旁显示绿色 ✓。下载期间检查底栏已隐藏、取消按钮带有 `Esc` 提示且「已用时」与按钮同排靠右，进入 GeoData 阶段后核对已下载数量、四行进度和速率，安装结束后核对标题区的总用时。用 `success` 检查暂存完成后的 ✓ 和就绪数量，用 `slow-stall` 检查整体剩余时间在下载停滞时消失。`-download` 和 `-geodata` 分别记录这两个阶段。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-first` 显示版本查询期间的首帧，`-initial` 显示版本就绪后的表单，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。`-result` 显示仍在首装页的安装结果，`-success` 显示返回概览后的界面。
+`phases` 还会点击底栏中的目标语言，检查 `L` 的位置和已查询的版本。随后按 `Ctrl+T` 隐藏底栏，用 `l` 或 `L` 切回，确认两种语言下画面都没有额外入口，再恢复底栏。检查卡片标题随 Mihomo 下载、解压、校验、安装和 GeoData 下载切换。安装完成后标题旁显示绿色 ✓。下载期间检查底栏已隐藏、取消按钮带有 `Esc` 提示且「已用时」与按钮同排靠右，进入 GeoData 阶段后核对已完成数量、四行进度和合计速率。安装结束后核对标题区的总用时、「尚未启动」及默认直连提示。用 Shift+Tab 从「启动内核」移到「导入配置」和 GeoData，确认橙色焦点跟随控件，展开详情后默认直连提示仍在，按钮位置不变。用 `success` 检查暂存完成后的 ✓ 和就绪数量，用 `slow-stall` 检查整体剩余时间在下载停滞时消失。`-download` 和 `-geodata` 分别记录这两个阶段。安装 Pillow 后可追加 `--png --keep-artifacts --output .test-artifacts/onboarding`，根据终端单元格生成截图。`-first` 显示版本查询期间的首帧，`-initial` 显示版本就绪后的表单，`-language` 和 `-hidden` 分别显示切换语言和隐藏底栏后的界面。`-result` 显示仍在首装页的安装结果，`-success` 显示返回概览后的界面。
 
 ```sh
 mkdir -p .test-artifacts/onboarding
@@ -110,6 +124,16 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
 
 跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
 
+`input-fields-pty.py` 检查输入框在 160×45、80×24、60×20、40×16 下的光标位置、清空按钮与草稿保留。在初始窗口按下中文字符的第二格并拖动，光标应停在该字符前。右键单击后仍能直接左键定位，鼠标上报保持开启。修改混合端口后，按一次 Ctrl+C 应提示再次按键将放弃改动并退出。这些输入操作都不应发出 OSC 52 剪贴板请求。
+
+用下面的三个场景检查字段名。160×45 和 80×24 时，字段名应在输入框左侧并对齐文字行。高级设置在 60×20 和 40×16 时整组改为上方标签。两种布局中，说明图标与对应字段名都只隔一格。按 Tab 失焦、按 Shift+Tab 返回及清空内容后，标签和说明图标应保持原位，三行输入框的上边线保持完整。
+
+```sh
+python3 scripts/input-fields-pty.py --scenario website-address --scenario advanced-agent --scenario editor-command
+```
+
+`settings-pty.py --ports-only` 检查代理端口的分组和对齐、随机选号、开关悬停、停用后的端口保留、键盘焦点及保存。连续点击随机图标时，输入框、下一行和底部按钮应保持原位。测试仅短暂探测本机端口，使用内存后端。
+
 `settings-pty.py --icons-only` 检查默认基础样式、预览取消与保存、预览和侧栏的两格间距、说明图标前的一格间距、说明图标两格都只显示提示且不触发整行设置、切回基础样式，以及切换图标时不发起字形查询。
 
 截图脚本按伪终端的字符和颜色重绘画面，英文和图标共用 `--font` 指定的字体。下例使用完整的 JetBrainsMono Nerd Font Mono。检查中英文预览里的图标是否清晰，40×16 下补充字体名是否完整显示在同一行。要验证[补充字体](settings.md#图标缺失或显示为方框)的实际效果，请在本地终端打开图标预览。
@@ -119,6 +143,7 @@ python3 scripts/empty-states-pty.py --profile truecolor
 python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
 python3 scripts/settings-pty.py --profile truecolor --tabs-only
+python3 scripts/settings-pty.py --ports-only
 python3 scripts/settings-pty.py --icons-only
 # 保留中英文图标截图，检查图标是否显示成空方块
 python3 scripts/settings-pty.py --icons-only --png --keep-artifacts \
@@ -305,12 +330,15 @@ python3 scripts/core-toggle-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHO
 
 使用没有 lazyclash 配置和同名用户服务的专用虚拟机账号验证终端代理。将 `lazyclash-fixture` 放在产品二进制旁，`MIHOMO` 指向 VM 内已有的真实内核。在 systemd 上，脚本会使用真实的 `lazyclash-mihomo.service` 和用户配置目录。请使用没有现成 Fish 集成的测试账号。
 
-运行 `python3 scripts/overview-pty.py --scenario terminal-start --profile truecolor`，在 120×32、80×24、40×16 检查启动确认、首次激活弹窗以及退出前发送的剪贴板命令。这个场景使用内存后端。改用 `--scenario terminal-toggle` 可在 160×45、120×32 和 80×24 检查已加载集成时概览只更新开关，省略成功通知。
+运行 `python3 scripts/overview-pty.py --scenario terminal-start --profile truecolor`，在 120×32、80×24、40×16 检查启动确认、首次激活的两个选项以及取消后恢复「已关闭」且未写入剪贴板。这个场景使用内存后端。改用 `--scenario terminal-toggle` 可在 160×45、120×32 和 80×24 检查已加载集成时概览只更新开关，省略成功通知。
+
+用 `--scenario temporary-bash --scenario manual-dash` 检查临时 Bash 选项、悬停说明和手动配置入口。真实内核用例 `--temporary-bash` 从 Dash 打开临时 Bash，验证启停、HTTP 和 SOCKS 访问、启用验证后的同步、退出后原环境和启动文件保持不变。
 
 `--cli` 在交互式 Bash、Zsh 和 Fish 中验证按需启动、重复开关、跨会话隔离、清除代理地址、保留手动修改、恢复绕过列表和 `off --stop`。用本机 HTTP 请求保持一条活跃连接，验证停核会给出断连提醒，空闲和重复停核时静默。它还会检查非交互调用不会启停服务，并通过本地 HTTP 服务检查用户验证和端口设置。这个场景也适用于没有 systemd 的 Alpine 测试机，会使用临时配置目录并检查内置监护进程拒绝开机自启。
 
 ```sh
 python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --cli
+python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --temporary-bash
 ```
 
 下面的 TUI 验收需要 systemd。前两项通过代理请求 GitHub，最后一项使用本地 HTTP 服务。
