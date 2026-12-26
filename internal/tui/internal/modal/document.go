@@ -60,22 +60,12 @@ func (d *Document) Control(id, label, focused string, kind widget.ButtonKind) {
 	}
 }
 
-func (d *Document) Field(id, label, rule string, input *textinput.Model, focus, clearGlyph string) {
-	labelColor := theme.Muted
-	if input.Err != nil {
-		labelColor = theme.Error
-		label += d.Locale.T("wizard.invalid_suffix")
-	}
+func (d *Document) Field(id string, label widget.InputLabel, input *textinput.Model, focus, clearGlyph string, minControl int) {
 	if len(d.Lines) > 0 && d.Lines[len(d.Lines)-1] != "" {
 		d.Blank()
 	}
-	width := min(d.Width, widget.MaxInputWidth)
-	heading := theme.Render(label, labelColor, theme.ModalBackground, false)
-	var below string
-	if rule != "" {
-		heading, below = FieldRule(heading, rule, width)
-	}
-	d.Line(heading)
+	columns := widget.NewFieldLayout(d.Width, minControl, d.Icons, label)
+	columns.Width = min(columns.Width, widget.MaxInputWidth)
 	if id == focus {
 		if !input.Focused() {
 			input.Focus()
@@ -83,18 +73,18 @@ func (d *Document) Field(id, label, rule string, input *textinput.Model, focus, 
 	} else if input.Focused() {
 		input.Blur()
 	}
-	*input = widget.PrepareInput(*input, widget.InputTextWidth(width, 0, true), theme.ModalBackground, input.Err != nil)
 	blocked := d.Disabled != nil && d.Disabled(id)
-	field := widget.Input(*input, widget.InputOptions{ID: id, ClearID: id + ".clear", Icons: d.Icons, ClearGlyph: clearGlyph, ClearHovered: d.Hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: theme.ModalBackground,
-		Focused: id == focus, Hovered: id == d.Hover, Invalid: input.Err != nil, Disabled: blocked})
+	label.Hover = d.Hover
+	field := columns.Input(input, widget.InputOptions{
+		ID: id, ClearID: id + ".clear", ClearGlyph: clearGlyph,
+		ClearHovered: d.Hover == id+".clear", ClearFocused: focus == id+".clear",
+		Focused: id == focus, Hovered: id == d.Hover, Invalid: input.Err != nil, Disabled: blocked,
+	}, label)
 	for _, hit := range field.Targets {
 		hit.Y += len(d.Lines)
 		d.Targets = append(d.Targets, hit)
 	}
 	d.Lines = append(d.Lines, field.Lines...)
-	if below != "" && input.Err == nil {
-		d.Line(below)
-	}
 }
 
 func (d *Document) Pair(label, value string) {

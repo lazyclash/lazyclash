@@ -75,9 +75,28 @@ func TestAdvancedSettingsOpensCombinedClientPreferences(t *testing.T) {
 			}
 			firstField := findTarget(t, m, string(prefs.SubscriptionUserAgent))
 			secondField := findTarget(t, m, string(prefs.SubscriptionTimeout))
-			if firstField.H != 3 || secondField.Y != firstField.Y+2 {
-				t.Fatalf("wide advanced fields should use shared search-frame edges: %+v / %+v", firstField, secondField)
+			checkLabels := func() {
+				t.Helper()
+				rows := strings.Split(ansi.Strip(m.screen), "\n")
+				for _, key := range m.clientSetting.keys {
+					id := string(key)
+					field := findTarget(t, m, id)
+					help := findTarget(t, m, layout.TooltipPrefix+id)
+					caption := ansi.Cut(rows[help.Y], 0, help.X)
+					if field.X != firstField.X || field.W != firstField.W || field.H != 3 ||
+						help.Y != field.Y+1 || help.X+help.W+2 > field.X || !strings.HasSuffix(caption, m.tr(id)+" ") ||
+						ansi.Cut(rows[help.Y], help.X, help.X+help.W) != "ⓘ" {
+						t.Fatalf("help should follow the label and leave the frames aligned: %+v / %+v, %q", field, help, caption)
+					}
+				}
 			}
+			checkLabels()
+			m, _ = update(m, special(tea.KeyTab))
+			checkLabels()
+			if findTarget(t, m, secondField.ID) != secondField || secondField.Y != firstField.Y+firstField.H {
+				t.Fatal("focusing the timeout moved the input")
+			}
+			m, _ = update(m, shiftTab())
 			m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 			if m.form != clientPreferenceForm || m.clientSetting.id != settings.AdvancedID {
 				t.Fatal("advanced form was lost on resize")
@@ -96,6 +115,45 @@ func TestAdvancedSettingsOpensCombinedClientPreferences(t *testing.T) {
 				t.Fatalf("cancel did not restore advanced settings: form=%q focus=%q", m.form, m.focus)
 			}
 		})
+	}
+}
+
+func TestAdvancedSettingsCaptionClickAfterResize(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+		m.locale, m.page = i18n.New(language), "settings"
+		m.openAdvancedSettings()
+		for _, tc := range []struct {
+			w, h, rows int
+			stacked    bool
+		}{{80, 24, 3, false}, {60, 30, 3, true}, {60, 20, 1, true}, {40, 16, 1, true}, {100, 16, 1, false}} {
+			m, _ = update(m, tea.WindowSizeMsg{Width: tc.w, Height: tc.h})
+			first := findTarget(t, m, string(prefs.SubscriptionUserAgent))
+			for _, key := range m.clientSetting.keys {
+				id := string(key)
+				field := findTarget(t, m, id)
+				icon := findTarget(t, m, layout.TooltipPrefix+id)
+				label := field.InputLabel.Min
+				x, y := field.X+label.X, field.Y+label.Y
+				if field.X != first.X || field.W != first.W || field.H != tc.rows ||
+					tc.stacked != (x == field.X && y+1 == field.Y) || icon.Y != y {
+					t.Fatalf("%s %dx%d: %s caption not aligned with group: %+v / %+v", language, tc.w, tc.h, id, field, icon)
+				}
+				line := ansi.Strip(strings.Split(m.screen, "\n")[y])
+				if ansi.Cut(line, x, icon.X+icon.W) != m.tr(id)+" ⓘ" {
+					t.Fatalf("help should follow %q by one cell after resize: %q", m.tr(id), line)
+				}
+				before := m.inputFocus
+				m, _ = click(m, icon)
+				if m.inputFocus != before {
+					t.Fatal("clicking help moved the input focus")
+				}
+				m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				if m.inputFocus != id || m.View().Cursor == nil || findTarget(t, m, id) != field {
+					t.Fatalf("%s %dx%d: clicking %q did not focus its editor in place", language, tc.w, tc.h, id)
+				}
+			}
+		}
 	}
 }
 
@@ -295,7 +353,7 @@ func TestPreferenceHelpUsesEditingFocus(t *testing.T) {
 	}
 }
 
-func TestPreferenceRulesAndErrorsStayWithFields(t *testing.T) {
+func TestPreferenceRangesStayInHelpAndErrorsStayWithFields(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		for id, keys := range clientSettings {
 			m := settingsTooltipModel()
@@ -306,18 +364,16 @@ func TestPreferenceRulesAndErrorsStayWithFields(t *testing.T) {
 				maximum, fallback = 60, 5
 			}
 			rule := m.tr("settings.app.timeoutRange", maximum, fallback)
+			m.focusFormInput(string(keys[1]))
 			for _, size := range [][2]int{{120, 32}, {80, 24}, {40, 16}, {32, 14}, {24, 11}} {
 				m.width, m.height = size[0], size[1]
 				m.failure = ""
 				m.layout()
 				assertCanvas(t, m.screen, m.width, m.height)
 				second := findTarget(t, m, string(keys[1]))
-				row := second.Y - 1
-				if ansi.StringWidth(m.tr(second.ID))+2+ansi.StringWidth(rule) > second.W {
-					row = second.Y + second.H
-				}
-				if !strings.Contains(ansi.Strip(strings.Split(m.screen, "\n")[row]), rule) {
-					t.Fatalf("%s %s %v missing %q on row %d:\n%s", lang, id, size, rule, row, ansi.Strip(m.screen))
+				help := findTarget(t, m, layout.TooltipPrefix+second.ID)
+				if help.Tooltip.Text != rule || strings.Contains(ansi.Strip(m.screen), "1–") {
+					t.Fatalf("%s %s %v: ranges belong in the field's help: %q\n%s", lang, id, size, help.Tooltip.Text, ansi.Strip(m.screen))
 				}
 				for _, key := range keys {
 					m.clientSetting.invalid, m.failure = string(key), "Check value"
@@ -328,6 +384,36 @@ func TestPreferenceRulesAndErrorsStayWithFields(t *testing.T) {
 						t.Fatalf("error detached from %s:\n%s", key, ansi.Strip(m.screen))
 					}
 				}
+			}
+		}
+	}
+}
+
+func TestAdvancedSettingsKeepUnitsAndFeedbackVisible(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		m := settingsTooltipModel()
+		m.page, m.focus, m.locale = "settings", settings.AdvancedID, i18n.New(lang)
+		m.openAdvancedSettings()
+		id := string(prefs.SubscriptionTimeout)
+		m.focusFormInput(id)
+		m.textFormInput(id).SetValue("301")
+		m.saveClientSetting()
+		if m.clientSetting.invalid != id || m.failure == "" {
+			t.Fatal("invalid timeout was accepted")
+		}
+		for _, size := range [][2]int{{120, 32}, {80, 24}, {40, 16}, {36, 14}, {24, 14}, {120, 14}, {80, 24}} {
+			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			hit := findTarget(t, m, id)
+			rows := strings.Split(ansi.Strip(m.screen), "\n")
+			value := ansi.Cut(rows[hit.Y+hit.H/2], hit.X, hit.X+hit.W)
+			if !strings.Contains(value, "301") || !strings.HasSuffix(value, m.tr("profile_settings.seconds")+" │") {
+				t.Fatalf("%s %v: timeout or unit displaced: %q", lang, size, value)
+			}
+			y := hit.Y + hit.H
+			feedback := strings.TrimSpace(ansi.Cut(rows[y], hit.X, hit.X+hit.W))
+			if feedback == "" || !strings.HasPrefix(m.failure, strings.TrimSuffix(feedback, "…")) ||
+				findTarget(t, m, string(prefs.ManualDelayEndpoint)).Y <= y || findTarget(t, m, formSubmitID).Y <= y {
+				t.Fatalf("%s %v: feedback or actions overlapped: %s", lang, size, ansi.Strip(m.screen))
 			}
 		}
 	}

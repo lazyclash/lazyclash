@@ -158,7 +158,7 @@ func TestProfileUserAgentPlaceholderFitsShortNarrowDialogs(t *testing.T) {
 			m.snapshot.ClientSettings.SubscriptionUserAgent = "App\t" + strings.Repeat("用户代理🙂", 20)
 			m.layout()
 			view := m.View().Content
-			row := strings.Split(ansi.Strip(view), "\n")[input.Y+1]
+			row := strings.Split(ansi.Strip(view), "\n")[input.InputOrigin().Y]
 			frame := ansi.Cut(row, input.X, input.X+input.W)
 			if !strings.HasPrefix(frame, "│ App 用户代理") || !strings.HasSuffix(frame, " │") || !strings.Contains(frame, "…") {
 				t.Fatalf("placeholder split the input frame: %q", frame)

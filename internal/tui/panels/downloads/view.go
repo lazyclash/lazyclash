@@ -35,8 +35,10 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 	panelStart := len(d.Lines)
 
 	var inputErr string
-	address := func(id, label, rule string, input *textinput.Model) {
-		d.Field(id, d.Locale.T(label), rule, input, v.Focus, widget.IconClose)
+	address := func(id, label, help string, input *textinput.Model) {
+		d.Field(id, widget.InputLabel{
+			Text: d.Locale.T(label), Required: true, Tooltip: layout.Tooltip{MessageKey: help},
+		}, input, v.Focus, widget.IconClose, widget.TextFieldWidth)
 		if input.Err != nil {
 			inputErr = layout.Clean(d.Locale.Error(input.Err))
 			d.Line(theme.Render(inputErr, theme.Error, theme.ModalBackground, false))
@@ -52,7 +54,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 		}
 		d.Line(d.Locale.T("wizard.environment." + status))
 	case download.MethodAccelerated:
-		address("prefix", "wizard.network.prefix", "HTTP(S)", &v.Prefix)
+		address("prefix", "wizard.network.prefix", "wizard.network.prefixHelp", &v.Prefix)
 		links := networkview.MirrorLinks(d.Width, "", d.Locale, widget.ControlState{
 			Icons: d.Icons, PointerFocus: d.Pointer, Focus: v.Focus, Hover: d.Hover,
 			Plain: d.Plain, Surface: theme.ModalBackground, Disabled: v.Job == "save-network",
@@ -79,7 +81,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 			}
 		}
 	case download.MethodProxy:
-		address("proxy-url", "wizard.network.proxy_url", d.Locale.T("wizard.network.proxy_protocols"), &v.Proxy)
+		address("proxy-url", "wizard.network.proxy_url", "wizard.network.proxy_protocols", &v.Proxy)
 		d.Blank()
 	}
 

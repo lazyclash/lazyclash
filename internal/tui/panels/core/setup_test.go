@@ -30,6 +30,39 @@ func setupCard(language string, step Step) SetupView {
 	}
 }
 
+func TestInlineRouteKeepsMethodAndAddressVisible(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		f := setupCard(lang, Source).Form
+		for _, method := range []string{download.MethodAccelerated, download.MethodProxy} {
+			id, hint := "setup.prefix", f.Locale.T("wizard.network.prefix_placeholder")
+			if method == download.MethodProxy {
+				id, hint = "setup.proxy-url", proxyURLExample
+			}
+			name := f.Locale.T("wizard.method." + method)
+			f.Method = widget.Select{Value: method, Layout: widget.SelectField, Items: []widget.MenuItem{{ID: method, Label: name}}}
+			input := widget.NewTextInput("")
+			f.Address = &input
+			for _, width := range []int{90, 52, 34, 90} {
+				f.Width = width
+				for _, value := range []string{"", "https://mirror.test/"} {
+					input.SetValue(value)
+					body := f.render(layout.Block{})
+					screen := ansi.Strip(strings.Join(body.Lines, "\n"))
+					want := value
+					if value == "" {
+						want = hint
+					}
+					route, hasRoute := layout.Find(body.Targets, "setup.method")
+					address, hasAddress := layout.Find(body.Targets, id)
+					if !hasRoute || !hasAddress || address.X != route.X || !strings.Contains(screen, name) || !strings.Contains(screen, want) {
+						t.Fatalf("%s/%d: method or address does not fit: %+v\n%s", lang, width, body.Targets, screen)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestSetupEnvironmentPanel(t *testing.T) {
 	const inset, height = 3, 17
 	for _, lang := range []string{i18n.Chinese, i18n.English} {

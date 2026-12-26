@@ -122,20 +122,20 @@ func TestProfileDownloadFieldsCreateAndEdit(t *testing.T) {
 				m, _ = clickTarget(t, m, "profile-create.name.clear")
 			}
 			const id = "profile-create.timeout"
-			check := func(floating bool, content string) {
+			check := func(content string) {
 				t.Helper()
 				m.layout()
 				target := findTarget(t, m, id)
 				rows := strings.Split(ansi.Strip(m.screen), "\n")
-				header := ansi.Cut(rows[target.Y], target.X, target.X+target.W)
+				header := ansi.Cut(rows[target.Y+1], 0, target.X)
 				line := ansi.Cut(rows[target.Y+1], target.X, target.X+target.W)
-				if strings.Contains(header, "下载超时") != floating || !strings.Contains(line, content) || !strings.HasSuffix(line, "秒 │") {
+				if !strings.Contains(header, "下载超时") || !strings.Contains(line, content) || !strings.HasSuffix(line, "秒 │") {
 					t.Fatalf("unexpected timeout label or unit: %q / %q", header, line)
 				}
 			}
-			check(false, "下载超时")
+			check("37")
 			m, _ = clickTarget(t, m, id)
-			check(true, "37")
+			check("37")
 			if hasAction(m.targets, id+".clear") || m.profileDialogs.fields.timeout.Value() != "" {
 				t.Fatal("inherited timeout treated as draft data")
 			}
@@ -151,7 +151,7 @@ func TestProfileDownloadFieldsCreateAndEdit(t *testing.T) {
 			if m.focus != profileProxyUpdatesID || !m.profileProxyUpdateSwitch().On {
 				t.Fatal("Tab and Space did not enable the proxy")
 			}
-			check(true, "45")
+			check("45")
 			m, cmd := clickTarget(t, m, "profile-create.save")
 			m = finishProfileJob(t, m, cmd)
 			if form == "profile-create" {

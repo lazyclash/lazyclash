@@ -5,11 +5,9 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
@@ -27,28 +25,17 @@ func NumberSetting(id string, s mihomo.GeneralSettings) (key, value string, enab
 	return "", "", false
 }
 
-func (e *NumberEditor) row(label string, width int, surface string, dim bool) layout.Block {
-	fieldWidth := min(15, width)
-	field := widget.Input(e.Input, widget.InputOptions{ID: e.ID, Width: fieldWidth, Surface: surface, Compact: true, Focused: true, Invalid: e.Invalid})
-	var b layout.Block
-	lines := strings.Split(layout.Wrap(label, width), "\n")
-	for _, line := range lines {
-		b.Lines = append(b.Lines, theme.Render(line, theme.Foreground, surface, dim))
+func (e *NumberEditor) row(label string, width int, surface string) layout.Block {
+	const numberWidth = 15
+	caption := widget.InputLabel{Text: label}
+	fields := widget.NewFieldLayout(width, numberWidth, widget.BasicIcons, caption)
+	if fields.Offset > 0 {
+		// Match the value column of the surrounding settings rows.
+		fields.Offset, fields.Width = width-numberWidth, numberWidth
 	}
-	last := len(b.Lines) - 1
-	gap := width - fieldWidth - ansi.StringWidth(b.Lines[last])
-	if gap < 1 {
-		b.Blank()
-		last++
-		gap = width - fieldWidth
-	}
-	b.Lines[last] += theme.Render(strings.Repeat(" ", gap), theme.Foreground, surface, dim) + field.Lines[0]
-	for _, hit := range field.Targets {
-		hit.X += width - fieldWidth
-		hit.Y += last
-		b.Targets = append(b.Targets, hit)
-	}
-	return b
+	return fields.Input(&e.Input, widget.InputOptions{
+		ID: e.ID, Surface: surface, Compact: true, Focused: true, Invalid: e.Invalid,
+	}, caption)
 }
 
 func (e *NumberEditor) Open(id, value string) tea.Cmd {

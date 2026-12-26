@@ -222,29 +222,30 @@ def assert_settings_expiry(terminal, expiry):
     assert any("Cancel" in row and "Save" in row for row in screen.splitlines()), "unexpected settings footer"
 
 
-def assert_stacked_profile_fields(terminal):
+def assert_aligned_profile_fields(terminal):
     # Large modals can reach the PTY in several writes, even between labels.
     terminal.wait("User-Agent")
     terminal.settle()
-    rows = terminal.screen.text().splitlines()
+    rows = terminal.screen.cells
     first_frame = None
+    label_x = None
     previous = -1
     labels = ("Name", "Description", "Subscription URL", "User-Agent", "Download timeout")
     for label in labels:
-        floating = label == "Subscription URL" or (label == "Name" and "Profile settings" in terminal.screen.text())
-        suffix = " *" if label == "Subscription URL" else ""
-        prefix = f"╭─ {label}{suffix} " if floating else f"│ {label} "
-        line = next(i for i, row in enumerate(rows) if prefix in row)
-        x = rows[line].index(prefix)
-        y = line if floating else line - 1
-        if not floating:
-            assert rows[y].startswith("╭───", x), f"unexpected label on empty field: {label}"
+        marker = "* " if label == "Subscription URL" else ""
+        start, line = terminal.screen.require_text(marker + label, first_row=previous + 1)
+        if label_x is None:
+            label_x = start
+        assert start + len(marker) == label_x, f"misaligned caption: {label}"
+        x = rows[line].index("│", start)
+        y = line - 1
         frame = (x, rows[y].index("╮", x))
-        assert y > previous and rows[y + 1][x] == "│" and rows[y + 2][x] == "╰", f"invalid input frame: {label}"
+        assert y > previous and rows[y][x] == "╭" and rows[y + 2][x] == "╰", f"invalid input frame: {label}"
+        assert set(rows[y][x + 1:frame[1]]) == {"─"}, f"interrupted frame: {label}"
         if first_frame is None:
             first_frame = frame
         assert frame == first_frame, f"field edges differ from the source field: {label}"
-        previous = y
+        previous = y + 2
 
 
 def header_row(terminal, label, *, enabled=True):
@@ -562,7 +563,7 @@ def run_suite(args, parser, preview):
             terminal.wait("Profile settings")
             assert_settings_expiry(terminal, future_date)
             terminal.wait(secret)
-            assert_stacked_profile_fields(terminal)
+            assert_aligned_profile_fields(terminal)
             preview.capture(terminal, output, "profiles-settings-address-160x40", args)
             assert_still_stopped(instance, primary_id[0])
             memo = "Description only"
@@ -766,7 +767,7 @@ def run_suite(args, parser, preview):
             terminal.wait("New profile")
             paste(terminal, remote_address)
             terminal.wait("User-Agent")
-            assert_stacked_profile_fields(terminal)
+            assert_aligned_profile_fields(terminal)
             terminal.key(b"\t")
             paste(terminal, remote_agent)
             terminal.key(b"\t")

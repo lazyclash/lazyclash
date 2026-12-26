@@ -80,7 +80,10 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	if floating {
 		boxW = min(86, m.width-12)
 		boxH = min(33, m.height-4)
-		if coreManagement {
+		if m.downloads.Open {
+			// Keep a full address editor beside the translated URL label.
+			boxW = min(96, m.width-12)
+		} else if coreManagement {
 			boxW = min(boxW, 60)
 		} else if replacementForm {
 			boxW = min(boxW, 66)
@@ -152,6 +155,9 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	bodyH := max(1, boxH-bodyY-footerH-2)
 	w.Controls = nil
 	for _, r := range doc.Targets {
+		if r.TooltipOnly() {
+			continue
+		}
 		if m.downloads.Open && strings.HasPrefix(r.ID, "method-") && r.ID != "method-"+m.downloads.Draft.Normalized().Method {
 			continue // The arrow keys navigate the tab strip as one focus stop.
 		}
@@ -169,12 +175,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	if w.Reveal {
 		for _, r := range doc.Targets {
 			if r.ID == w.Focus {
-				if r.Y < w.Scroll {
-					w.Scroll = r.Y
-				}
-				if r.Y+r.H > w.Scroll+bodyH {
-					w.Scroll = r.Y + r.H - bodyH
-				}
+				w.Scroll = layout.RevealScroll(w.Scroll, bodyH, 0, r)
 			}
 		}
 		w.Reveal = false

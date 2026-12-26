@@ -38,6 +38,45 @@ func editorSurface(width, height int) widget.Surface {
 	return widget.NewSurface(layout.Region{W: width, H: height}, width, height, theme.ModalBackground, false)
 }
 
+func TestEditorCaptionsMoveTogetherOnResize(t *testing.T) {
+	for _, tc := range []struct {
+		page string
+		ids  []string
+	}{
+		{"rules", []string{RuleTypeID, RuleContentID, PolicyID}},
+		{"groups", []string{GroupTypeID, GroupNameID, MembersID, memberQueryID}},
+	} {
+		t.Run(tc.page, func(t *testing.T) {
+			v := editorView(t, tc.page, editorSource, mihomo.ConfigEdits{})
+			v.Editor.Picking = tc.page == "groups"
+			for _, locale := range []i18n.Localizer{i18n.New(i18n.English), i18n.New(i18n.Chinese)} {
+				v.Locale = locale
+				for _, width := range []int{52, 24, 52} {
+					body := v.FormBlock(width, 20, false)
+					x := -1
+					for _, id := range tc.ids {
+						hit, ok := layout.Find(body.Targets, id)
+						if !ok || hit.InputLabel.Empty() || (x >= 0 && hit.X != x) || hit.X+hit.W != width {
+							t.Fatalf("width %d, field %s is misaligned: %+v", width, id, body.Targets)
+						}
+						x = hit.X
+						y := hit.Y
+						if width == 24 {
+							y--
+						}
+						if (x == 0) != (width == 24) || !hit.Contains(2, y) {
+							t.Fatalf("width %d, caption does not point to %s: %+v", width, id, hit)
+						}
+						if input := v.Editor.Input(id); input != nil && (hit.InputOrigin().X != x+1 || hit.InputWidth != input.Width()) {
+							t.Fatalf("width %d, wrong input viewport for %s: %+v", width, id, hit)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestEditorPreviewCommitsOnlyTheAcceptedAddition(t *testing.T) {
 	for _, tc := range []struct{ page, field, input string }{
 		{"rules", RuleContentID, "new.example.invalid"},

@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -70,7 +71,9 @@ func (m *Model) startPortDocument(d *modal.Document) []modal.Action {
 	case "starting":
 		d.Line(m.spinner.View() + " " + m.progressLabel(m.message))
 	case "edit":
-		d.Field("ports.mixed", m.tr("network.terminalConfig.port"), "1–65535", &p.Mixed, p.Focus, widget.IconClear)
+		d.Field("ports.mixed", widget.InputLabel{
+			Text: m.tr("network.terminalConfig.port"), Required: true, Tooltip: layout.Tooltip{MessageKey: "access.portRange"},
+		}, &p.Mixed, p.Focus, widget.IconClear, 16)
 		d.Blank()
 		buttons = []modal.Action{{ID: "ports.back", Label: m.tr("ports.back")}, {ID: "ports.start", Label: m.networkEditor().StartPortLabel()}}
 	case "choose":

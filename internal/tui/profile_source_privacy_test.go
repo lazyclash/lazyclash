@@ -125,7 +125,7 @@ func TestProfileSettingsRenameRetainsPrivateAddress(t *testing.T) {
 	}
 	m := openSettingsForTest(t, profileInteractionsModel(b, 120, 32), initial.ID)
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "secret") || strings.Contains(view, m.tr("profile_settings.address")+" *") ||
+	if !strings.Contains(view, "secret") || !strings.Contains(view, m.tr("profile_settings.address")) || !hasAction(m.targets, "tooltip:profile-create.source") ||
 		hasAction(m.targets, "profile-create.source") || m.profileSettingsDirty() {
 		t.Fatal("the read-only address was hidden, actionable, or changed on load")
 	}
@@ -181,7 +181,7 @@ func TestProfileSettingsRequireVisibleFieldAndFreshEnter(t *testing.T) {
 		getProfileSettings: func(context.Context, string) (app.ProfileSettings, error) { return initial, nil },
 	}
 	// Leave room for only two framed inputs so Page Up hides the address.
-	m := openSettingsForTest(t, profileInteractionsModel(b, 40, 14), initial.ID)
+	m := openSettingsForTest(t, profileInteractionsModel(b, 80, 15), initial.ID)
 	for range 2 {
 		m, _ = update(m, special(tea.KeyTab))
 	}

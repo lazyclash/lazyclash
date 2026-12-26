@@ -25,6 +25,32 @@ func settingsTooltipModel() Model {
 	return m
 }
 
+func TestSettingsHelpPrecedesGearEvenWhenControlsWrap(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
+			o := settings.Options{Snapshot: settingsTestSnapshot(), Locale: i18n.New(lang), Icons: icons, Tooltips: true}
+			for _, width := range []int{24, 28, 40, 80} {
+				card := settings.Mihomo(o, width)
+				for _, id := range []string{"settings.allowLAN", "settings.externalControl"} {
+					help, ok := layout.Find(card.Targets, layout.TooltipPrefix+id)
+					if !ok {
+						t.Fatalf("%s/%d: missing help for %s", lang, width, id)
+					}
+					line := ansi.Strip(card.Lines[help.Y])
+					if !strings.HasSuffix(ansi.Cut(line, 0, help.X), o.Locale.T(id)+" ") ||
+						ansi.Cut(line, help.X, help.X+help.W) != icons.Slot(widget.TooltipIcon) {
+						t.Fatalf("%s/%d: help for %s should immediately follow its label: %q", lang, width, id, line)
+					}
+					gear, ok := layout.Find(card.Targets, id)
+					if !ok || gear.Y < help.Y || gear.Y == help.Y && gear.X <= help.X+help.W {
+						t.Fatalf("%s/%d: gear overlaps help or its gap: %+v / %+v", lang, width, gear, help)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestCoreSettingsTooltipsKeepYAMLKeysIntact(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		for _, tc := range []struct {

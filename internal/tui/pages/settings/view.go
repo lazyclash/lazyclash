@@ -253,7 +253,7 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 
 func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surface string) layout.Block {
 	if o.Number != nil && len(row.actions) == 1 && row.actions[0].id == o.Number.ID {
-		return o.Number.row(row.label, inner, surface, o.Dim)
+		return o.Number.row(row.label, inner, surface)
 	}
 	var b layout.Block
 	note, noteColor := row.note, row.noteColor
@@ -276,8 +276,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 	if color == "" {
 		color = theme.Muted
 	}
-	configTip := row.control == settingsSwitch && row.configAction != "" && row.tip.Text != "" && ansi.StringWidth(row.label)+o.Icons.SlotWidth(widget.TooltipIcon)+4 <= inner
-	if row.tip.Text != "" && !configTip {
+	if row.tip.Text != "" {
 		hover := o.Hover
 		if row.control == settingsReadOnly {
 			hover = ""
@@ -466,22 +465,15 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 				}
 			}
 			if gearIndex >= 0 && switchIndex >= 0 {
-				used := ansi.StringWidth(b.Lines[len(b.Lines)-1]) + ansi.StringWidth(prefix)
-				gearWidth, switchWidth := ansi.StringWidth(values[gearIndex]), ansi.StringWidth(values[switchIndex])
-				info := ""
-				infoWidth := 0
-				if configTip {
-					icon := o.Icons.Slot(widget.TooltipIcon)
-					iconColor := theme.Muted
-					if o.Hover == row.tip.ID() {
-						iconColor = theme.Accent
-					}
-					info = style(" "+theme.Render(icon, iconColor, surface, o.Dim), theme.Foreground)
-					infoWidth = 1 + ansi.StringWidth(icon)
+				// Leave one inert cell between the help target and the gear.
+				caption := b.Lines[0] + prefix
+				if row.tip.Text != "" {
+					caption += " "
 				}
-				gearX, switchX := used, inner-switchWidth
-				if gearX+gearWidth+infoWidth+1 <= switchX {
-					leftEnd := gearX + gearWidth + infoWidth + 1
+				gearX := ansi.StringWidth(caption)
+				gearWidth, switchWidth := ansi.StringWidth(values[gearIndex]), ansi.StringWidth(values[switchIndex])
+				leftEnd, switchX := gearX+gearWidth, inner-switchWidth
+				if leftEnd < switchX {
 					middle := ""
 					middleWidth := 0
 					if row.middle != "" {
@@ -499,16 +491,13 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 						middle = ""
 						middleWidth = 0
 					}
-					b.Lines[len(b.Lines)-1] += prefix + values[gearIndex] + info
+					b.Lines[0] = caption + values[gearIndex]
 					if middleWidth > 0 {
-						b.Lines[len(b.Lines)-1] += style(strings.Repeat(" ", middleX-leftEnd), theme.Foreground) + middle
+						b.Lines[0] += style(strings.Repeat(" ", middleX-leftEnd), theme.Foreground) + middle
 						leftEnd = middleX + middleWidth
 					}
-					b.Lines[len(b.Lines)-1] += style(strings.Repeat(" ", switchX-leftEnd), theme.Foreground) + values[switchIndex]
+					b.Lines[0] += style(strings.Repeat(" ", switchX-leftEnd), theme.Foreground) + values[switchIndex]
 					appendHit(row.actions[gearIndex], gearX, gearWidth)
-					if configTip && o.Tooltips {
-						b.Targets = append(b.Targets, layout.Region{ID: row.tip.ID(), X: gearX + gearWidth, Y: len(b.Lines) - 1, W: infoWidth, H: 1, Tooltip: row.tip})
-					}
 					appendHit(row.actions[switchIndex], switchX, switchWidth)
 					configSwitchPlaced = true
 				}

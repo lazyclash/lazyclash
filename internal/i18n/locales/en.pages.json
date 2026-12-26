@@ -210,6 +210,5 @@
   "profiles.refresh_failed": "Update not loaded",
   "feedback.refreshed_through_mihomo": "Updated “%s” after retrying through Mihomo",
   "feedback.refreshed_through_mihomo_count": "%d retried through Mihomo",
-  "profiles.source_rule": "HTTP(S) or YAML",
   "profiles.source_help": "Enter an HTTP(S) URL or a local YAML path. Absolute paths, relative paths and ~/ are supported."
 }

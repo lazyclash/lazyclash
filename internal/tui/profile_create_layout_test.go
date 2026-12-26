@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
@@ -79,20 +80,22 @@ func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
 				}{
 					{name, nameLabel},
 					{description, descriptionLabel},
-					{source, m.tr("profile_settings.address") + " * ⓘ"},
-					{agent, agentLabel + " ⓘ"},
+					{source, "* " + m.tr("profile_settings.address")},
+					{agent, agentLabel},
 				} {
 					top := strings.TrimSpace(rows[tc.hit.Y])
-					left := "╭─ " + tc.label + " "
-					want := left + strings.Repeat("─", tc.hit.W-ansi.StringWidth(left)-1) + "╮"
-					if tc.hit.H != 3 || top != want {
-						t.Fatalf("unexpected %s field heading for %s: %q", form, tc.hit.ID, top)
+					caption := ansi.Cut(rows[tc.hit.Y+1], 0, tc.hit.X)
+					want := "╭" + strings.Repeat("─", tc.hit.W-2) + "╮"
+					if tc.hit.H != 3 || top != want || !strings.HasPrefix(strings.TrimSpace(caption), tc.label) {
+						t.Fatalf("unexpected %s field heading for %s: %q, %q", form, tc.hit.ID, top, caption)
 					}
 				}
-				for _, hit := range []layout.Region{source, agent} {
+				timeout := findTarget(t, m, "profile-create.timeout")
+				for _, hit := range []layout.Region{source, agent, timeout} {
 					icon := findTarget(t, m, layout.TooltipPrefix+hit.ID)
-					if icon.Y != hit.Y || ansi.Cut(rows[icon.Y], icon.X, icon.X+icon.W) != "ⓘ" {
-						t.Fatalf("help target missed the embedded icon for %s", hit.ID)
+					if icon.Y != hit.Y+1 || icon.X != hit.X+hit.InputLabel.Max.X+1 || icon.X+icon.W+2 > hit.X ||
+						ansi.Cut(rows[icon.Y], icon.X-1, icon.X+icon.W) != " ⓘ" {
+						t.Fatalf("help target missed the label icon for %s", hit.ID)
 					}
 				}
 				if strings.Contains(view, "Tab") || strings.Contains(view, "Esc") {
@@ -128,7 +131,7 @@ func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
 	}
 }
 
-func TestProfileFloatingLabels(t *testing.T) {
+func TestProfileLabelsAndHintsStayVisible(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, form := range []string{"profile-create", "profile-settings"} {
 			t.Run(language+"/"+form, func(t *testing.T) {
@@ -153,38 +156,49 @@ func TestProfileFloatingLabels(t *testing.T) {
 					input.Reset()
 					label := m.tr(tc.key)
 					if tc.field == profileCreateSource {
-						label += " *"
+						label = "* " + label
 					}
-					check := func(floating bool, hint string) {
-						t.Helper()
-						block := m.profileFormField(tc.field, 60, 12)
-						top := ansi.Strip(block.Lines[0])
-						row := strings.TrimSpace(strings.Trim(ansi.Strip(block.Lines[1]), "│"))
-						if len(block.Lines) != 3 || strings.Contains(top, label) != floating || row != hint {
-							t.Fatalf("%s floating=%t, want hint %q, got %q / %q", label, floating, hint, top, row)
-						}
-						if strings.HasSuffix(label, " *") {
-							screen := uv.NewScreenBuffer(60, 3)
-							uv.NewStyledString(strings.Join(block.Lines, "\n")).Draw(screen, screen.Bounds())
-							x, y := 2, 1
-							if floating {
-								x, y = 3, 0
+					for _, size := range []struct{ width, height, rows int }{{72, 20, 3}, {36, 20, 3}, {36, 12, 1}} {
+						width := size.width
+						columns := m.profileFieldLayout(width)
+						check := func() {
+							t.Helper()
+							block := m.profileFormField(tc.field, columns, size.height)
+							hit, ok := layout.Find(block.Targets, profileCreateFieldID(tc.field))
+							if !ok || hit.H != size.rows || hit.X != columns.Offset || hit.Y+hit.H != len(block.Lines) {
+								t.Fatalf("%s at width %d has invalid geometry: %+v", label, width, hit)
 							}
-							star := screen.CellAt(x+ansi.StringWidth(label)-1, y)
-							if star.Content != "*" || star.Style.Fg != lipgloss.Color(theme.Error) {
-								t.Fatalf("missing red marker for %s, floating=%v", label, floating)
+							x, y := 0, hit.Y+hit.H/2
+							if columns.Offset == 0 {
+								y = hit.Y - 1
+							}
+							caption := ansi.Strip(block.Lines[y])
+							content := ansi.Cut(ansi.Strip(block.Lines[hit.Y+hit.H/2]), hit.X+1, hit.X+hit.W-1)
+							if !strings.HasPrefix(strings.TrimSpace(caption), label) || strings.TrimSpace(content) != tc.hint {
+								t.Fatalf("%s at width %d: got %q / %q, want hint %q", label, width, caption, content, tc.hint)
+							}
+							if tc.field == profileCreateSource {
+								screen := uv.NewScreenBuffer(width, len(block.Lines))
+								uv.NewStyledString(strings.Join(block.Lines, "\n")).Draw(screen, screen.Bounds())
+								star := screen.CellAt(x, y)
+								if star.Content != "*" || star.Style.Fg != lipgloss.Color(theme.Error) {
+									t.Fatalf("missing red marker for %s", label)
+								}
+							}
+							if tc.field == profileCreateSource || tc.field == profileCreateUserAgent {
+								icon, ok := layout.Find(block.Targets, layout.TooltipPrefix+hit.ID)
+								if !ok || icon.Y != y || !strings.HasSuffix(ansi.Cut(caption, 0, icon.X+icon.W), label+" ⓘ") {
+									t.Fatalf("missing help for %s", label)
+								}
 							}
 						}
-						if !floating && (top != "╭"+strings.Repeat("─", 58)+"╮" || hasAction(block.Targets, layout.TooltipPrefix+profileCreateFieldID(tc.field))) {
-							t.Fatalf("%s retained a heading or help target", label)
-						}
+						m.profileCreateSetField(profileCreateSave)
+						check()
+						m.profileCreateSetField(tc.field)
+						check()
+						m.profileCreateSetField(profileCreateSave)
+						check()
 					}
-					m.profileCreateSetField(profileCreateSave)
-					check(false, label)
-					m.profileCreateSetField(tc.field)
-					check(true, tc.hint)
-					m.profileCreateSetField(profileCreateSave)
-					check(false, label)
 					if input.Value() != "" {
 						t.Fatal("placeholder became a value")
 					}
@@ -204,7 +218,11 @@ func TestProfileInputLabelFollowsFocusAndValidation(t *testing.T) {
 		hit := findTarget(t, m, "profile-create.source")
 		screen := uv.NewScreenBuffer(m.width, m.height)
 		uv.NewStyledString(m.View().Content).Draw(screen, screen.Bounds())
-		corner, title := screen.CellAt(hit.X, hit.Y), screen.CellAt(hit.X+3, hit.Y)
+		left := hit.X - m.profileFieldLayout(m.width-2*widget.DialogPadding).Offset
+		corner, title := screen.CellAt(hit.X, hit.Y), screen.CellAt(left+2, hit.Y+1)
+		if star := screen.CellAt(left, hit.Y+1); star.Content != "*" || star.Style.Fg != lipgloss.Color(theme.Error) {
+			t.Fatalf("missing red marker before the source label: %v", star)
+		}
 		if corner.Content != "╭" || title.Content != "订" || corner.Style.Fg != lipgloss.Color(edge) || title.Style.Fg != lipgloss.Color(label) {
 			t.Fatalf("unexpected source frame: %v / %v", corner, title)
 		}
@@ -229,7 +247,7 @@ func TestProfileCreateShortWindowPlacesMatchesBelowSource(t *testing.T) {
 	save := findTarget(t, m, "profile-create.save")
 	rows := strings.Split(ansi.Strip(m.screen), "\n")
 	firstMatch := source.Y + source.H
-	if !strings.HasPrefix(strings.TrimSpace(rows[source.Y]), "╭─ "+m.tr("profile_settings.local_path")+" * ") {
+	if !strings.HasPrefix(strings.TrimSpace(rows[source.Y-1]), "* "+m.tr("profile_settings.local_path")) {
 		t.Fatal("New local subscription has the wrong source label")
 	}
 	if firstMatch >= save.Y || !strings.Contains(rows[firstMatch], ".yaml") || !strings.Contains(strings.Join(rows[firstMatch:save.Y], "\n"), "› sub-b.yaml") {
@@ -301,16 +319,16 @@ func TestProfilePageUpFitsPreviousFields(t *testing.T) {
 	m.openProfileCreate()
 	m.profileDialogs.fields.source.SetValue("https://example.invalid/sub")
 	m.profileCreateSetField(profileCreateName)
-	// At this width the address needs a separate label. The first page
-	// fits two editors, but the second can only show the address.
-	m.profileFormBody(20, 6)
+	// With five rows the first page fits two compact editors. The second
+	// page starts at the address, even when its label wraps.
+	m.profileFormBody(m.profileFieldLayout(20), 5)
 	m.profileCreateKey(special(tea.KeyPgDown))
-	body, _ := m.profileFormBody(20, 6)
+	body, _ := m.profileFormBody(m.profileFieldLayout(20), 5)
 	if !hasAction(body.Targets, "profile-create.source") || hasAction(body.Targets, "profile-create.description") {
 		t.Fatal("Page Down should start at the address")
 	}
 	m.profileCreateKey(special(tea.KeyPgUp))
-	body, _ = m.profileFormBody(20, 6)
+	body, _ = m.profileFormBody(m.profileFieldLayout(20), 5)
 	if !hasAction(body.Targets, "profile-create.name") || !hasAction(body.Targets, "profile-create.description") {
 		t.Fatal("Page Up did not return to both preceding fields")
 	}
@@ -325,10 +343,10 @@ func TestProfileModalShortFieldKeepsLabelAndError(t *testing.T) {
 			if invalid {
 				m.profileSourceError("Invalid")
 			}
-			field := m.profileFormField(profileCreateSource, 20, 4)
+			field := m.profileFormField(profileCreateSource, m.profileFieldLayout(20), 4)
 			text := ansi.Strip(strings.Join(field.Lines, "\n"))
-			if len(field.Lines) > 4 || !strings.Contains(text, m.tr("profile_settings.address")) ||
-				strings.Contains(text, m.tr("profiles.source_rule")) || strings.HasSuffix(text, "Invalid") != invalid {
+			if len(field.Lines) > 4 || !strings.Contains(text, "* "+m.tr("profile_settings.address")) ||
+				strings.Contains(text, "HTTP(S)") || strings.HasSuffix(text, "Invalid") != invalid {
 				t.Fatalf("unexpected narrow subscription input: %q", text)
 			}
 		}

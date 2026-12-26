@@ -34,8 +34,8 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 				t.Fatal("settings are out of order or the wide switch is not separated from inputs")
 			}
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
-			if !strings.Contains(rows[source.Y], m.tr("profile_settings.address")) ||
-				!strings.Contains(rows[name.Y], m.tr("profile_settings.name")) ||
+			if !strings.Contains(rows[source.Y+1], "* "+m.tr("profile_settings.address")) ||
+				!strings.Contains(rows[name.Y+1], m.tr("profile_settings.name")) ||
 				strings.Contains(rows[save.Y], "2026-12-11") {
 				t.Fatal("missing settings labels or unexpected update timestamp")
 			}
@@ -56,7 +56,7 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 			}
 			localSource, localSave := findTarget(t, m, source.ID), findTarget(t, m, save.ID)
 			rows = strings.Split(ansi.Strip(m.screen), "\n")
-			if !strings.Contains(rows[localSource.Y], m.tr("profile_settings.local_path")) || hasAction(m.targets, profileProxyUpdatesID) {
+			if !strings.Contains(rows[localSource.Y+1], "* "+m.tr("profile_settings.local_path")) || hasAction(m.targets, profileProxyUpdatesID) {
 				t.Fatal("local settings showed a remote control or the wrong path label")
 			}
 			if localSave.Y-localSource.Y >= save.Y-source.Y {

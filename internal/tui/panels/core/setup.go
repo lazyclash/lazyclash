@@ -116,7 +116,7 @@ func (d *builder) buttonGroup(buttons []modal.Action, footer bool) layout.Block 
 			options.Compact = true
 			options.Width = d.InstallWidth
 			if !footer {
-				source, route := d.Model.sourceWidths(d.Form.FileLabelWidth)
+				source, route := d.Form.sourceWidths()
 				room -= source + route + 2 // Keep both fields and their gaps on the same line.
 			}
 		}

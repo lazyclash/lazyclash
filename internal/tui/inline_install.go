@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
@@ -247,6 +248,11 @@ func (m *Model) updateInlineInput(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if !m.inputVisible(m.focus) {
+		// Revealing a stacked label must not scroll a covered editor out
+		// from under a notice and let the next Enter submit it.
+		if notice.Covering(m.notification.Overlays, m.focus) != "" {
+			return nil
+		}
 		// A wheel event can move the focused field offscreen. Discard
 		// hidden edits and only scroll back on an explicit user gesture.
 		switch msg.(type) {

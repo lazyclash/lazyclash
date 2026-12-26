@@ -125,7 +125,12 @@ func TestInlineInstallCoveredEditorRespectsNotice(t *testing.T) {
 	if m.targetVisible(id) || notice.Covering(m.notification.Overlays, id) == "" {
 		t.Fatal("expected a notice covering the input")
 	}
-	m, _ = update(m, paste("hidden"), special(tea.KeyEnter))
+	scroll := m.scroll
+	m, _ = update(m, paste("hidden"))
+	if m.scroll != scroll || m.inputVisible(id) || m.wizard.Version.Value() != draft {
+		t.Fatal("paste revealed or edited the field behind the notice")
+	}
+	m, _ = update(m, special(tea.KeyEnter))
 	if m.focus != "notification.close.1" || m.busy || m.wizard.InstallRequested || m.wizard.Version.Value() != draft {
 		t.Fatal("editing or activation reached through the notice")
 	}

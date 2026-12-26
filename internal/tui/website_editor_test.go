@@ -254,7 +254,7 @@ func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 	}
 }
 
-func TestWebsiteEditorKeepsRulesAndFieldErrorsLocal(t *testing.T) {
+func TestWebsiteEditorShowsHintsOnDemandAndErrorsBelowFields(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 		m.locale, m.width, m.height = i18n.New(lang), 80, 24
@@ -269,14 +269,16 @@ func TestWebsiteEditorKeepsRulesAndFieldErrorsLocal(t *testing.T) {
 		if row := strings.Split(ansi.Strip(m.screen), "\n")[field.Y+field.H]; !strings.Contains(row, m.tr("websiteEditor.required")) {
 			t.Fatalf("missing address error: %s", row)
 		}
-		m, _ = update(m, paste("example.invalid"), special(tea.KeyEnter), paste("Example"))
+		m, _ = update(m, paste("example.invalid"), special(tea.KeyEnter))
+		if !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.hostname")) || m.websiteEditor.name.Value() != "" {
+			t.Fatal("empty site name should hint at the default without changing the draft")
+		}
+		m, _ = update(m, paste("Example"))
 		for _, size := range [][2]int{{80, 24}, {32, 14}, {24, 11}} {
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			assertCanvas(t, m.screen, m.width, m.height)
-			for _, key := range []string{"websiteEditor.format", "websiteEditor.hostname"} {
-				if !strings.Contains(ansi.Strip(m.screen), m.tr(key)) {
-					t.Fatalf("%v missing %s after typing", size, key)
-				}
+			if text := ansi.Strip(m.screen); !strings.Contains(text, "Example") || strings.Contains(text, m.tr("websiteEditor.hostname")) {
+				t.Fatalf("%v: name should replace the placeholder: %s", size, text)
 			}
 			findTarget(t, m, "websiteEditor.save")
 		}

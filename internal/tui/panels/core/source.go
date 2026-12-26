@@ -49,13 +49,23 @@ type SourceForm struct {
 	Checking, LocalOnly   bool
 }
 
-const localPathExample = "/usr/local/bin/mihomo"
+const (
+	localPathExample = "/usr/local/bin/mihomo"
+	proxyURLExample  = "http://127.0.0.1:7890"
+)
 
-func (w *Model) sourceWidths(fileLabelWidth int) (int, int) {
-	if w.LocalMode {
-		return fileLabelWidth + 3, ansi.StringWidth(localPathExample) + 7
+func (f SourceForm) sourceWidths() (int, int) {
+	if f.Model.LocalMode {
+		return f.FileLabelWidth + 3, ansi.StringWidth(localPathExample) + 7
 	}
-	return 21, 19
+	route := 19
+	if f.Address != nil {
+		// Use the same minimum for mirror and proxy URLs so switching
+		// between them keeps a useful editor even with a short hint.
+		hint := max(ansi.StringWidth(f.Locale.T("wizard.network.prefix_placeholder")), ansi.StringWidth(proxyURLExample))
+		route = max(ansi.StringWidth(f.Method.Label())+4, hint+7)
+	}
+	return 21, route
 }
 
 func (f SourceForm) render(action layout.Block) layout.Block {
@@ -70,36 +80,62 @@ func (f SourceForm) render(action layout.Block) layout.Block {
 	if len(action.Lines) > 0 {
 		space -= ansi.StringWidth(action.Lines[0]) + gap
 	}
-	minSource, minRoute := w.sourceWidths(f.FileLabelWidth)
+	minSource, minRoute := f.sourceWidths()
 	wrapAction := f.Compact && space < minSource+minRoute && f.Width-gap >= minSource+minRoute
 	if wrapAction {
 		space = f.Width - gap
 	}
-	stack := space < minSource+minRoute
-	sourceWidth, routeWidth := f.Width, f.Width
-	if !stack {
-		sourceWidth = max(minSource, min(space*4/7, space-minRoute))
-		routeWidth = space - sourceWidth
-	}
 
-	sourceFace := f.selector(SourceID, source, sourceWidth)
-	if f.LocalOnly {
-		sourceFace = layout.Block{Lines: []string{f.Locale.T("dashboard.setup.file")}}
+	labels := []widget.InputLabel{{Text: f.Locale.T("dashboard.setup.source")}}
+	if w.LocalMode {
+		labels = append(labels, f.inputLabel("dashboard.setup.coreFile"))
+	} else {
+		labels = append(labels, widget.InputLabel{Text: f.Locale.T("dashboard.setup.downloadMethod")})
+		if w.Specific {
+			labels = append(labels, f.inputLabel("dashboard.setup.tag"))
+		}
+		if f.Address != nil {
+			key := "wizard.network.prefix"
+			if f.Method.Value == download.MethodProxy {
+				key = "wizard.network.proxy_url"
+			}
+			labels = append(labels, f.inputLabel(key))
+		}
 	}
-	sourceField := f.labeled("dashboard.setup.source", sourceWidth, sourceFace)
+	// Budget both captions before dividing the row. The preferred 4:3 split
+	// must leave room for the selected method and its address hint.
+	left := widget.NewFieldLayout(f.Width, max(minSource, minRoute), f.Controls.Icons, labels...)
+	stack := space < minSource+minRoute
+	if !stack && space < minSource+minRoute+2*left.Offset {
+		if f.Inline {
+			left.Offset = 0
+		} else {
+			stack = true
+		}
+	}
+	right, sourceWidth := left, f.Width
+	if !stack {
+		sourceWidth = max(minSource+left.Offset, min(space*4/7, space-minRoute-right.Offset))
+		left.Width, right.Width = sourceWidth-left.Offset, space-sourceWidth-right.Offset
+	}
+	sourceFace := f.selector(SourceID, source, left.Width)
+	if f.LocalOnly {
+		sourceFace = layout.Block{Lines: []string{layout.Pad(f.Locale.T("dashboard.setup.file"), left.Width)}}
+	}
+	sourceField := f.labeled("dashboard.setup.source", left, sourceFace)
 	var tagField, routeField layout.Block
 	if w.LocalMode {
 		input := w.Local
 		input.Placeholder = localPathExample
-		routeField = f.labeled("dashboard.setup.coreFile", routeWidth, f.Field("local", input, routeWidth))
+		routeField = f.Field("local", "dashboard.setup.coreFile", input, right)
 	} else {
-		routeField = f.labeled("dashboard.setup.downloadMethod", routeWidth, f.downloadMethod(routeWidth))
+		routeField = f.labeled("dashboard.setup.downloadMethod", right, f.downloadMethod(right.Width))
 		if w.Specific {
 			input := w.Version
 			if w.UpdateCheck.LatestVersion != "" {
 				input.Placeholder = layout.Clean(w.UpdateCheck.LatestVersion)
 			}
-			tagField = f.labeled("dashboard.setup.tag", sourceWidth, f.Field("version-input", input, sourceWidth))
+			tagField = f.Field("version-input", "dashboard.setup.tag", input, left)
 		}
 	}
 
@@ -112,19 +148,23 @@ func (f SourceForm) render(action layout.Block) layout.Block {
 		}
 		body.Blank()
 		body.Append(routeField)
-		body.Append(f.routeAddress(f.Width))
+		body.Append(f.routeAddress(right))
 	} else {
 		if f.Inline && !wrapAction {
 			body.Blank()
 		}
 		columns := []layout.Block{sourceField, routeField}
 		if len(action.Lines) > 0 && !wrapAction {
-			button := layout.Block{Lines: []string{""}}
+			var button layout.Block
+			if left.Offset == 0 {
+				button.Blank()
+			}
 			button.Append(action)
 			columns = append(columns, button)
 		}
 		body.Append(widget.Join(gap, columns...))
-		address := f.routeAddress(f.Width - sourceWidth - gap)
+		right.Width = f.Width - sourceWidth - gap - right.Offset
+		address := f.routeAddress(right)
 		if f.SourceHint != "" && len(tagField.Lines) == 0 {
 			hint := theme.Render(f.SourceHint, theme.Muted, f.Controls.Surface, f.Controls.Dim)
 			tagField.Lines = []string{layout.Pad(hint, sourceWidth)}
@@ -175,11 +215,14 @@ func (f SourceForm) selector(action string, choice widget.Select, width int) lay
 	return block
 }
 
-func (f SourceForm) labeled(label string, width int, control layout.Block) layout.Block {
-	heading := theme.Render(f.Locale.T(label), theme.Muted, f.Controls.Surface, f.Controls.Dim)
-	b := layout.Block{Lines: []string{layout.Pad(heading, width)}}
-	b.Append(control)
-	return b
+func (f SourceForm) labeled(label string, fields widget.FieldLayout, control layout.Block) layout.Block {
+	color := theme.Muted
+	if len(control.Targets) > 0 && control.Targets[0].ID == f.Controls.KeyboardFocus() {
+		color = theme.Accent
+	}
+	heading := fields.Caption(widget.InputLabel{Text: f.Locale.T(label)}, color, f.Controls.Surface, f.Controls.Dim)
+	control.Lines[0] = layout.Pad(control.Lines[0], fields.Width)
+	return fields.Place(heading, control, 0)
 }
 
 func (f SourceForm) downloadMethod(width int) layout.Block {
@@ -197,7 +240,11 @@ func (f SourceForm) downloadMethod(width int) layout.Block {
 	return b
 }
 
-func (f SourceForm) Field(action string, input textinput.Model, width int) layout.Block {
+func (f SourceForm) inputLabel(key string) widget.InputLabel {
+	return widget.InputLabel{Text: f.Locale.T(key), Required: !f.Inline}
+}
+
+func (f SourceForm) Field(action, label string, input textinput.Model, fields widget.FieldLayout) layout.Block {
 	id := f.id(action)
 	options := f.buttonOptions(id)
 	focus := f.Controls.Focus
@@ -207,19 +254,20 @@ func (f SourceForm) Field(action string, input textinput.Model, width int) layou
 	} else {
 		input.Blur()
 	}
-	surface := theme.FilledFieldSurface(options.Hovered, options.Disabled)
-	b := widget.Input(input, widget.InputOptions{
-		ID: id, Icons: f.Controls.Icons, ClearID: id + ".clear", ClearHovered: f.Controls.Hover == id+".clear", ClearFocused: focus == id+".clear",
-		Width: min(width, widget.MaxInputWidth), Surface: surface, Focused: options.Focused,
-		Hovered: options.Hovered, FieldFace: true, Plain: options.Plain, Invalid: input.Err != nil, Disabled: options.Disabled,
-	})
-	if options.Disabled && !f.Inline {
+	field := widget.InputOptions{
+		ID: id, ClearID: id + ".clear", ClearHovered: f.Controls.Hover == id+".clear", ClearFocused: focus == id+".clear",
+		Focused: options.Focused, Hovered: options.Hovered,
+		Plain: options.Plain, Invalid: input.Err != nil, Disabled: options.Disabled,
+	}
+	field.FieldFace = f.Inline
+	b := fields.Input(&input, field, f.inputLabel(label))
+	if options.Disabled {
 		b.Targets = nil
 	}
 	return b
 }
 
-func (f SourceForm) routeAddress(width int) layout.Block {
+func (f SourceForm) routeAddress(fields widget.FieldLayout) layout.Block {
 	w := f.Model
 	if !f.Inline || w.LocalMode || f.Address == nil {
 		return layout.Block{}
@@ -228,12 +276,12 @@ func (f SourceForm) routeAddress(width int) layout.Block {
 	switch f.Method.Value {
 	case download.MethodAccelerated:
 		input.Placeholder = f.Locale.T("wizard.network.prefix_placeholder")
-		address := f.labeled("wizard.network.prefix", width, f.Field("prefix", input, width))
-		address.Append(networkview.MirrorLinks(width, "setup.", f.Locale, f.Controls))
+		address := f.Field("prefix", "wizard.network.prefix", input, fields)
+		address.Append(networkview.MirrorLinks(fields.Width+fields.Offset, "setup.", f.Locale, f.Controls))
 		return address
 	case download.MethodProxy:
-		input.Placeholder = "http://127.0.0.1:7890"
-		return f.labeled("wizard.network.proxy_url", width, f.Field("proxy-url", input, width))
+		input.Placeholder = proxyURLExample
+		return f.Field("proxy-url", "wizard.network.proxy_url", input, fields)
 	default:
 		return layout.Block{}
 	}

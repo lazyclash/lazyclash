@@ -172,7 +172,7 @@ def check_switch(terminal, words, key, enabled, profile, *, capsule=False):
     track_x = track_end - len(track)
     assert "".join(row[track_x:right]) == track + "  ", (key, row[track_x:right])
     before_track = "".join(row[label_x:track_x])
-    annotated = key in ("dashboard.interface.keyHints", "settings.ipv6", "settings.unifiedDelay", "settings.tcpConcurrent",
+    annotated = key in ("dashboard.interface.keyHints", "settings.scrollbars", "settings.ipv6", "settings.unifiedDelay", "settings.tcpConcurrent",
                         "settings.etagSupport", "settings.storeFakeIP", "settings.geoAutoUpdate")
     label = words[key] + (" ⓘ" if annotated else "")
     assert before_track.startswith(label) and before_track[len(label):].strip(" ›") == "", (key, before_track)
@@ -396,7 +396,7 @@ def check_request_preferences(preview, terminal, words, output, args):
 
     terminal.click_text(words["settings.editor"])
     terminal.wait(words["settings.editorCommand"] + " ⓘ")
-    terminal.wait(words["settings.editorBlank"])
+    assert "$VISUAL" not in terminal.screen.text()
     preview.capture(terminal, output, "settings-editor", args)
     terminal.key(b"\x1bOP")
     terminal.wait("$VISUAL")
@@ -414,11 +414,11 @@ def check_request_preferences(preview, terminal, words, output, args):
         terminal.wait(words["settings.delayGroup"])
 
     def focus_input(label):
+        terminal.click_text(label)
+        terminal.settle()
         x, y = position(terminal, label)
         row = terminal.screen.cells[y]
-        left = next(i for i in range(x, len(row)) if row[i] in ("│", "\ue0b6", "╭"))
-        terminal.click(left + 2, y)
-        terminal.settle()
+        assert "".join(row[x:row.index("│", x)]).rstrip() == label + " ⓘ", "misplaced help beside " + label
 
     for first, second, value, seconds in (
         ("userAgent", "timeout", "Preview/1", "75"),
@@ -428,7 +428,7 @@ def check_request_preferences(preview, terminal, words, output, args):
         field = words["settings.app." + first]
         timeout = words["settings.app." + second]
         open_advanced()
-        terminal.wait(field + (" ⓘ" if first in ("userAgent", "delayURL") else ""))
+        terminal.wait(field)
         terminal.wait(timeout)
         preview.capture(terminal, output, "settings-" + first, args)
         prefix = words["settings.app." + first + ".hint"][:12]
@@ -448,6 +448,10 @@ def check_request_preferences(preview, terminal, words, output, args):
         focus_input(field)
         terminal.key(b"\x15" + value.encode())
         focus_input(timeout)
+        terminal.key(b"\x1bOP")
+        terminal.wait("1–")
+        terminal.key(b"\x1b")
+        terminal.wait_absent("1–")
         terminal.key(b"\x15" + seconds.encode())
         terminal.click_text(words["profile_settings.save"])
         terminal.wait_absent(field)
@@ -457,9 +461,9 @@ def check_request_preferences(preview, terminal, words, output, args):
         terminal.wait(value)
         terminal.wait(seconds)
         focus_input(field)
-        terminal.key(b"\x15")
+        terminal.key(b"\x05\x15")
         focus_input(timeout)
-        terminal.key(b"\x15")
+        terminal.key(b"\x05\x15")
         terminal.click_text(words["profile_settings.save"])
         terminal.wait_absent(field)
         terminal.settle()
@@ -554,6 +558,7 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
         # the focus gutter are inert, including when the mouse leaves a control.
         gear_x, gear_y = settings_gear(terminal, words["settings.allowLAN"])
         assert gear_y == lan_y
+        assert "".join(terminal.screen.cells[lan_y][lan_x:gear_x]).rstrip(" ›[") == words["settings.allowLAN"] + " ⓘ"
         check_row_hover(terminal, lan_y, left, right, (gear_x, right-6, right-3), profile,
                         outside=(lan_x, right-7))
         # Keyboard focus stays on the selected tab as the mouse moves.
@@ -985,6 +990,7 @@ def check_icons(preview, terminal, words, output, args):
     # Help sits over a clickable settings row. Neither half should open it.
     label_x, y = position(terminal, words["settings.allowLAN"])
     help_x = terminal.screen.cells[y].index("\U000f02fd", label_x)
+    assert help_x == label_x + preview.cell_width(words["settings.allowLAN"]) + 1
     hint = words["settings.allowLAN.tooltip"][:12]
     for x in (help_x, help_x + 1):
         terminal.hover(x, y)

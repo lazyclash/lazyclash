@@ -19,7 +19,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
@@ -90,6 +92,15 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 			// harness checks EchoPassword through the real generic form view.
 			m.input.EchoMode, m.input.EchoCharacter = textinput.EchoPassword, '•'
 		}
+	case "website-address":
+		m.page, id = "overview", "websiteEditor.address"
+		m.beginWebsiteEdit(prefs.Website{})
+	case "advanced-agent":
+		m.page, m.focus, id = "settings", settings.AdvancedID, string(prefs.SubscriptionUserAgent)
+		m.openAdvancedSettings()
+	case "editor-command":
+		m.page, m.focus, id = "settings", "editor.configure", formInputID
+		m.openEditorPreference()
 	case "rename-form":
 		read := m.openProfileSettings("input-fixture")
 		m.acceptProfileSettings(read().(profileSettingsLoadedMsg))
@@ -177,8 +188,12 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 		return &input
 	case "profile-url":
 		return &m.model.profilesUI.URL
-	case "generic-form", "masked-form":
+	case "generic-form", "masked-form", "editor-command":
 		return &m.model.input
+	case "website-address":
+		return &m.model.websiteEditor.address
+	case "advanced-agent":
+		return &m.model.clientSetting.inputs[0]
 	case "create-name", "rename-form":
 		return &m.model.profileDialogs.fields.name
 	case "create-description":

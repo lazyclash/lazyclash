@@ -11,6 +11,5 @@
   "websiteEditor.cancelSave": "Esc Cancel save",
   "websiteEditor.notSaved": "Save canceled.",
   "websiteEditor.keys": "Tab Move · Enter Confirm · Esc Cancel",
-  "websiteEditor.format": "Host or HTTP(S) URL",
-  "websiteEditor.addressHelp": "Without a scheme, HTTPS is used. Omit credentials, query parameters and fragments."
+  "websiteEditor.addressHelp": "Enter a hostname or HTTP(S) URL. HTTPS is the default. Omit credentials, query parameters and fragments."
 }

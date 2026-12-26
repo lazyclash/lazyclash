@@ -1,103 +1,140 @@
 package tui
 
 import (
+	"strings"
+
 	"charm.land/bubbles/v2/textinput"
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type modalTextField struct {
-	id    string
-	input *textinput.Model
-	label layout.Block
-	below string
-}
-
-func (m *Model) newModalTextField(id string, input *textinput.Model, name, rule, help string, width int) modalTextField {
-	label, below := m.modalFieldLabel(id, name, rule, help, width)
-	return modalTextField{id, input, label, below}
-}
-
-func (m *Model) modalFieldLabel(id, name, rule, help string, width int) (layout.Block, string) {
-	label := layout.Block{Lines: []string{name}}
-	if help != "" {
-		label = m.icons().TooltipLabel(layout.Tooltip{Owner: id, Text: help}, name, modalBackground, width, m.hover, false, true)
-	}
-	if rule == "" {
-		return label, ""
-	}
-	line, below := modal.FieldRule(label.Lines[0], rule, width)
-	label.Lines[0] = line
-	return label, below
+	id, group string
+	input     *textinput.Model
+	label     widget.InputLabel
 }
 
 type modalTextForm struct {
-	title, footer                  layout.Block
+	title, note                    string
+	footer                         layout.Block
 	fields                         []modalTextField
 	invalid, message, messageColor string
 	paths                          *profiles.Completion
 }
 
-func (m *Model) renderTextForm(base string, width int, form modalTextForm) (string, []layout.Region) {
-	available, inner := m.modalHeight(), width-2*widget.DialogPadding
-	fields, footer, invalid := form.fields, form.footer, form.invalid
-	// Top padding, heading, compact inputs, actions and bottom padding.
-	spare := available - 3 - len(footer.Lines) - len(fields)
-	for i, field := range fields {
-		spare -= len(field.label.Lines)
-		if field.id == invalid && form.message != "" {
-			fields[i].below = ""
-		} else if field.below != "" {
-			spare--
+func (m *Model) textFormFields(form modalTextForm, fields widget.FieldLayout, compact bool) ([]layout.Block, int) {
+	focus := m.inputFocus
+	if m.form == "website-editor" {
+		focus = m.focus
+	}
+	blocks := make([]layout.Block, len(form.fields))
+	rows := 0
+	for i, field := range form.fields {
+		id, label := field.id, field.label
+		label.Hover = m.hover
+		blocks[i] = fields.Input(field.input, widget.InputOptions{
+			ID: id, ClearID: id + ".clear", Compact: compact,
+			ClearHovered: m.hover == id+".clear", ClearFocused: focus == id+".clear",
+			Focused: field.input.Focused(), Hovered: m.hover == id, Disabled: m.busy || m.quitting,
+			Invalid: form.message != "" && form.invalid == id,
+		}, label)
+		rows += len(blocks[i].Lines)
+		if field.group != "" {
+			rows++
 		}
 	}
-	// A save failure belongs above the actions. On the shortest terminals
-	// let it take the place of a secondary rule before hiding the form.
-	if form.message != "" && spare == 0 && fields[0].below != "" {
-		fields[0].below = ""
-		spare++
+	return blocks, rows
+}
+
+func (m *Model) renderTextForm(base string, width int, form modalTextForm) (string, []layout.Region) {
+	inner := width - 2*widget.DialogPadding
+	labels := make([]widget.InputLabel, len(form.fields))
+	for i, field := range form.fields {
+		labels[i] = field.label
 	}
-	if spare < 0 || spare == 0 && form.message != "" {
+	fields := widget.NewFieldLayout(inner, widget.TextFieldWidth, m.icons(), labels...)
+	// Reserve padding, the title, the footer and at least one row for errors.
+	room := m.modalHeight() - 3 - len(form.footer.Lines)
+	if form.message != "" {
+		room--
+	}
+	blocks, used := m.textFormFields(form, fields, false)
+	if used > room {
+		blocks, used = m.textFormFields(form, fields, true)
+	}
+	if used > room && len(blocks) == 1 {
+		// In a very short single-field dialog the compact label doubles as the title.
+		form.title = ""
+		room++
+	}
+	// Fill very short screens so the outline can give way to fields and
+	// feedback. Keep the content centered at its normal reading width.
+	surfaceWidth, top, bottom := width, 1, 1
+	if used > room {
+		surfaceWidth = m.width
+		bottom = 0
+		room++
+		if used > room {
+			top = 0
+			room++
+		}
+	}
+	if used > room {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	feedback := modal.Feedback(form.message, form.messageColor, inner, spare)
+	spare := room - used
+	if form.message != "" {
+		spare++
+	}
+	feedbackWidth := inner
+	if form.invalid != "" {
+		feedbackWidth = fields.Width
+	}
+	feedback := modal.Feedback(form.message, form.messageColor, feedbackWidth, spare)
 	spare -= len(feedback)
-	headerDivider := spare > 0
+	headerDivider := form.title != "" && spare > 0
 	if headerDivider {
 		spare--
 	}
-	compact := spare < 2*len(fields)
-	if !compact {
-		spare -= 2 * len(fields)
-	}
 	var body layout.Block
-	for i, field := range fields {
-		if i > 0 && spare > 1 {
+	if form.note != "" {
+		lines := strings.Split(layout.Wrap(form.note, inner), "\n")
+		if len(lines) <= spare {
+			for _, line := range lines {
+				body.Lines = append(body.Lines, theme.Render(line, theme.Muted, modalBackground, false))
+			}
+			spare -= len(lines)
+		}
+	}
+	for i, field := range form.fields {
+		if i > 0 && spare > 1 && (len(blocks) == 2 || field.group != "") {
 			body.Blank()
 			spare--
 		}
-		body.Append(field.label)
-		failed := form.message != "" && field.id == invalid
-		body.Append(m.textFormField(field.id, field.input, inner, compact, failed))
-		if field.below != "" {
-			body.Lines = append(body.Lines, field.below)
+		if field.group != "" {
+			body.Lines = append(body.Lines, theme.Render(field.group, theme.Accent, modalBackground, false))
 		}
-		if failed {
-			body.Lines = append(body.Lines, feedback...)
+		body.Append(blocks[i])
+		if field.id == form.invalid {
+			body.Lines = append(body.Lines, fields.Below(feedback)...)
 		}
 	}
-	if invalid == "" {
+	if form.invalid == "" {
 		body.Lines = append(body.Lines, feedback...)
 	}
 	if form.paths != nil && spare > 0 {
-		matches := form.paths.View(inner, min(8, max(1, spare-1)), m.locale)
-		body.Lines = append(body.Lines, matches...)
+		matches := form.paths.View(fields.Width, min(8, max(1, spare-1)), m.locale)
+		body.Lines = append(body.Lines, fields.Below(matches)...)
 		spare -= len(matches)
 	}
-	bodyY := 2
+	bodyY := top
+	if form.title != "" {
+		bodyY++
+	}
 	if headerDivider {
 		bodyY++
 	}
@@ -105,15 +142,18 @@ func (m *Model) renderTextForm(base string, width int, form modalTextForm) (stri
 		body.Blank()
 	}
 	y := bodyY + len(body.Lines)
-	surface := m.newModalSurface(width, y+len(footer.Lines)+1)
-	hits := surface.PutBlock(widget.DialogPadding, 1, form.title)
-	if headerDivider {
-		surface.Divider(2)
+	surface := m.newModalSurface(surfaceWidth, y+len(form.footer.Lines)+bottom)
+	x := (surfaceWidth - inner) / 2
+	if form.title != "" {
+		surface.PutBlock(x, top, modal.Title(form.title, inner))
 	}
-	hits = append(hits, surface.PutBlock(widget.DialogPadding, bodyY, body)...)
+	if headerDivider {
+		surface.Divider(bodyY - 1)
+	}
+	hits := surface.PutBlock(x, bodyY, body)
 	if spare > 0 {
 		surface.Divider(y - 1)
 	}
-	hits = append(hits, surface.PutBlock(widget.DialogPadding, y, footer)...)
+	hits = append(hits, surface.PutBlock(x, y, form.footer)...)
 	return surface.Render(base), hits
 }

@@ -62,7 +62,9 @@ func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
 					{m.tr("dashboard.setup.source"), source}, {m.tr("dashboard.setup.downloadMethod"), route},
 				} {
 					x, y := installTextPosition(t, screen, field.label)
-					if y != field.target.Y-1 || x != field.target.X {
+					side := y == field.target.Y && x+ansi.StringWidth(field.label)+2 <= field.target.X
+					above := y == field.target.Y-1 && x == field.target.X
+					if !side && !above {
 						t.Fatalf("%s label is detached from its selector: %+v\n%s", field.label, field.target, screen)
 					}
 				}
@@ -73,8 +75,8 @@ func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
 				} else if source.Y != route.Y || route.Y != install.Y || route.X < source.X+source.W || install.X < route.X+route.W {
 					t.Fatalf("wide controls should share a row in reading order: %+v", targets)
 				}
-				if source.X != titleX {
-					t.Fatalf("source begins at %d, title begins at %d", source.X, titleX)
+				if sourceLabelX, _ := installTextPosition(t, screen, m.tr("dashboard.setup.source")); sourceLabelX != titleX {
+					t.Fatalf("source label begins at %d, title begins at %d", sourceLabelX, titleX)
 				}
 				if width > 42 {
 					m.wizard.Specific = true

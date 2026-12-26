@@ -30,6 +30,7 @@ type websiteListSavedMsg struct {
 func (m *Model) beginWebsiteEdit(original prefs.Website) tea.Cmd {
 	e := websiteEditorState{original: original, address: textinput.New(), name: textinput.New()}
 	e.address.Placeholder = "example.com"
+	e.name.Placeholder = m.tr("websiteEditor.hostname")
 	e.address.SetValue(original.URL)
 	e.name.SetValue(original.Name)
 	m.websiteEditor, m.form, m.hover = e, "website-editor", ""

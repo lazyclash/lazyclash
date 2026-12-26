@@ -233,9 +233,12 @@ func TestInstallLanguageKeepsLocalEditor(t *testing.T) {
 	field := findTarget(t, m, "setup.local")
 	checkEditor := func(language string) {
 		t.Helper()
+		// The translated caption has its own hit area above the unchanged editor.
+		want := field
+		want.InputLabel.Max.X = want.InputLabel.Min.X + ansi.StringWidth(m.tr("dashboard.setup.coreFile"))
 		if m.locale.Language() != language || m.focus != "setup.local" || !m.wizard.Local.Focused() ||
 			m.wizard.Local.Value() != path || m.wizard.Local.Position() != 5 ||
-			button.X != findTarget(t, m, frame.InstallLanguageID).X || field != findTarget(t, m, "setup.local") {
+			button.X != findTarget(t, m, frame.InstallLanguageID).X || want != findTarget(t, m, "setup.local") {
 			t.Fatalf("language change disturbed the local file editor\n%s", ansi.Strip(m.screen))
 		}
 	}

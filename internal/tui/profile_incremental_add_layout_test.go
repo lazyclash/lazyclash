@@ -94,7 +94,10 @@ func TestVisualAddButtonsStayBelowInputsAndInTabOrder(t *testing.T) {
 			input := findTarget(t, m, tc.fullWidthField)
 			last := findTarget(t, m, tc.lastField)
 			prepend, appendHit := findTarget(t, m, overrides.PrependID), findTarget(t, m, overrides.AppendID)
-			if prepend.X != input.X || prepend.Y != last.Y+last.H+1 ||
+			// The selectable text starts after the caption. Measure the
+			// full row when checking the alignment of the actions below it.
+			rowLeft := input.X + min(0, input.InputLabel.Min.X)
+			if prepend.X != rowLeft || prepend.Y != last.Y+last.H+1 ||
 				appendHit.X != prepend.X+prepend.W+1 || appendHit.Y != prepend.Y {
 				t.Fatalf("wide buttons should start at the left just after inputs: %+v %+v vs %+v", prepend, appendHit, last)
 			}

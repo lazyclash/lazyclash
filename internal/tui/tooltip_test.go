@@ -51,6 +51,30 @@ func TestNerdTooltipWrapsBothCellsTogether(t *testing.T) {
 	}
 }
 
+func TestTooltipLabelKeepsHelpWithWrappedText(t *testing.T) {
+	tip := layout.Tooltip{Owner: "setting", Text: "Help"}
+	for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
+		slot := icons.Slot(widget.TooltipIcon)
+		for _, label := range []string{"Default User-Agent", "允许局域网", "启用 HTTP(S) API 监听"} {
+			full := ansi.StringWidth(label + " " + slot)
+			for width := ansi.StringWidth(label); width <= full; width++ {
+				styled := theme.Render(label, theme.Accent, theme.Panel, false)
+				block := icons.TooltipLabel(tip, styled, theme.Panel, width, "", false, true)
+				hit := block.Targets[0]
+				line := ansi.Strip(block.Lines[hit.Y])
+				before := ansi.Cut(line, 0, hit.X)
+				if strings.TrimSpace(before) == "" || strings.TrimRight(before, " ")+" " != before ||
+					ansi.Cut(line, hit.X, hit.X+hit.W) != slot || hit.X+hit.W > width {
+					t.Fatalf("width %d: help should follow text by one cell: %q / %+v", width, line, hit)
+				}
+				if (len(block.Lines) == 1) != (width == full) {
+					t.Fatalf("width %d: unexpected wrapping of %q: %q", width, label, block.Lines)
+				}
+			}
+		}
+	}
+}
+
 func TestTooltipHoverDelayAndKeyboardOwnership(t *testing.T) {
 	first := layout.Tooltip{Owner: "first", Text: "A"}
 	second := layout.Tooltip{Owner: "second", Text: "B"}

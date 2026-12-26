@@ -210,6 +210,5 @@
   "profiles.refresh_failed": "更新未生效",
   "feedback.refreshed_through_mihomo": "已更新「%s」 · 已通过 Mihomo 重试",
   "feedback.refreshed_through_mihomo_count": "%d 项经 Mihomo 重试",
-  "profiles.source_rule": "HTTP(S) 或 YAML",
   "profiles.source_help": "可填写 HTTP(S) 订阅地址或本地 YAML 文件路径。\n支持绝对路径、相对路径和 ~/。"
 }

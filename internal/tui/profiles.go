@@ -11,7 +11,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/profile"
-	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
@@ -476,25 +475,13 @@ func (m *Model) renderSourceForm(base string) (string, []layout.Region) {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := width - 2*widget.DialogPadding
-	field := m.newModalTextField(formInputID, &m.input, m.tr("profiles.source_label"), m.tr("profiles.source_rule"), m.tr("profiles.source_help"), inner)
-	footer := m.textFormFooter(inner)
-	room := m.modalHeight() - 4 - len(footer.Lines)
-	// Keep a row for feedback even when only the title and input fit.
-	if room < 2 {
-		field.label, field.below = layout.Block{}, ""
-	}
-	notice := strings.Split(layout.Wrap(m.tr("profiles.source_hint"), inner), "\n")
-	if len(notice)+len(field.label.Lines) < room {
-		var heading layout.Block
-		for _, line := range notice {
-			heading.Lines = append(heading.Lines, theme.Render(line, theme.Muted, modalBackground, false))
-		}
-		heading.Append(field.label)
-		field.label = heading
-	}
 	form := modalTextForm{
-		title:  modal.Title(m.tr("profiles.add_subscription"), inner),
-		footer: footer, fields: []modalTextField{field},
+		title: m.tr("profiles.add_subscription"), note: m.tr("profiles.source_hint"),
+		footer: m.textFormFooter(inner),
+		fields: []modalTextField{{id: formInputID, input: &m.input, label: widget.InputLabel{
+			Text: m.tr("profiles.source_label"), Required: true,
+			Tooltip: layout.Tooltip{Text: m.tr("profiles.source_help")},
+		}}},
 		invalid: formInputID, message: m.failure, messageColor: theme.Error,
 	}
 	if m.input.Focused() {

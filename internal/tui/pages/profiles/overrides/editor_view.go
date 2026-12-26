@@ -1,6 +1,7 @@
 package overrides
 
 import (
+	"image"
 	"slices"
 	"strings"
 
@@ -48,9 +49,10 @@ func (v View) FormBlock(width, depth int, roomy bool) layout.Block {
 	}
 	switch c.Page.Name {
 	case "rules":
-		addField(v.field(RuleTypeID, "rule_type", "", width))
-		addField(v.field(RuleContentID, "rule_content", "", width))
-		addField(v.field(PolicyID, "policy", "", width))
+		fields := v.fieldLayout(width, "rule_type", "rule_content", "policy")
+		addField(v.field(RuleTypeID, "rule_type", "", fields))
+		addField(v.field(RuleContentID, "rule_content", "", fields))
+		addField(v.field(PolicyID, "policy", "", fields))
 	case "proxies":
 		rows := 3
 		if roomy {
@@ -62,15 +64,16 @@ func (v View) FormBlock(width, depth int, roomy bool) layout.Block {
 			Targets: []layout.Region{{ID: LinksID, W: width, H: len(lines)}},
 		})
 	case "groups":
-		addField(v.field(GroupTypeID, "group_type", "", width))
-		addField(v.field(GroupNameID, "group_name", "", width))
+		fields := v.fieldLayout(width, "group_type", "group_name", "members", "filter")
+		addField(v.field(GroupTypeID, "group_type", "", fields))
+		addField(v.field(GroupNameID, "group_name", "", fields))
 		members := strings.Join(e.Members, "、")
 		if members == "" {
 			members = v.label("choose_members")
 		}
-		addField(v.field(MembersID, "members", members, width))
+		addField(v.field(MembersID, "members", members, fields))
 		if e.Picking {
-			form.Append(v.picker(width))
+			form.Append(v.picker(fields))
 			return form
 		}
 	}
@@ -85,12 +88,19 @@ func (v View) FormBlock(width, depth int, roomy bool) layout.Block {
 	return form
 }
 
-func (v View) field(id, key, value string, width int) layout.Block {
+func (v View) fieldLayout(width int, keys ...string) widget.FieldLayout {
+	labels := make([]widget.InputLabel, len(keys))
+	for i, key := range keys {
+		labels[i].Text = "  " + v.label(key) // Reserve the keyboard focus marker.
+	}
+	return widget.NewFieldLayout(width, 20, v.Icons, labels...)
+}
+
+func (v View) field(id, key, value string, fields widget.FieldLayout) layout.Block {
 	c := v.Workspace
 	e := &c.Editor
 	label := v.label(key)
-	labelWidth := min(16, max(10, width/3), width/2)
-	fieldWidth := max(1, width-labelWidth)
+	fieldWidth := fields.Width
 	marker, bg := "  ", theme.Panel
 	focus := c.Page.Focus
 	if e.Input(id) == nil {
@@ -100,7 +110,7 @@ func (v View) field(id, key, value string, width int) layout.Block {
 		marker = theme.Render(widget.IconFocus+" ", theme.Focus, theme.ModalBackground, false)
 		bg = theme.SelectionBackground
 	}
-	head := layout.Pad(marker+label, labelWidth)
+	head := layout.Block{Lines: strings.Split(layout.Wrap(marker+label, fields.Offset+fieldWidth), "\n")}
 	if choice, choices := c.choice(id); choice != nil || id == MembersID {
 		expanded := v.Expanded == id
 		options := widget.ButtonOptions{
@@ -115,24 +125,22 @@ func (v View) field(id, key, value string, width int) layout.Block {
 		}
 		selector := widget.Select{Icons: v.Icons, Value: value, Layout: widget.SelectField}
 		face, hit := selector.Render(id, options, expanded, fieldWidth)
-		block := layout.Block{Lines: []string{head + face}}
+		block := layout.Block{Lines: []string{face}}
 		if hit.H > 0 {
-			if id == MembersID {
-				hit.W = width
-			} else {
-				hit.X += labelWidth
-			}
 			block.Targets = []layout.Region{hit}
 		}
-		return block
+		return fields.Place(head, block, 0)
 	}
+	hit := layout.Region{ID: id, W: fieldWidth, H: 1}
 	if input := e.Input(id); input != nil {
-		input.SetWidth(max(1, fieldWidth-3))
+		hit.InputWidth = max(1, fieldWidth-3)
+		hit.InputOffset = image.Pt(1, 0)
+		widget.ResizeInput(input, hit.InputWidth)
 		widget.StyleInput(input, bg, false)
 		value = input.View()
 	}
 	face := theme.Render(layout.Pad(" "+value, fieldWidth), theme.Foreground, bg, false)
-	return layout.Block{Lines: []string{head + face}, Targets: []layout.Region{{ID: id, W: width, H: 1}}}
+	return fields.Place(head, layout.Block{Lines: []string{face}, Targets: []layout.Region{hit}}, 0)
 }
 
 func (v View) AddButtons(width int) layout.Block {
@@ -157,10 +165,11 @@ func (v View) AddButtons(width int) layout.Block {
 	return block
 }
 
-func (v View) picker(width int) layout.Block {
+func (v View) picker(fields widget.FieldLayout) layout.Block {
 	c := v.Workspace
 	e := &c.Editor
-	block := v.field(memberQueryID, "filter", "", width)
+	width := fields.Offset + fields.Width
+	block := v.field(memberQueryID, "filter", "", fields)
 	names := c.Candidates()
 	if len(names) == 0 {
 		block.Lines = append(block.Lines, v.Locale.T("customization.empty"))
@@ -315,7 +324,7 @@ func (v View) revealFocus(block layout.Block, height int) {
 	}
 	for _, target := range block.Targets {
 		if target.ID == id {
-			e.scroll = min(e.scrollMax, max(0, min(e.scroll, target.Y), target.Y+target.H-height))
+			e.scroll = min(e.scrollMax, layout.RevealScroll(e.scroll, height, 0, target))
 			return
 		}
 	}

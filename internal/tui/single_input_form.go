@@ -9,7 +9,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
@@ -42,36 +41,6 @@ func (m *Model) focusFormInput(id string) tea.Cmd {
 		return input.Focus()
 	}
 	return nil
-}
-
-func (m *Model) textFormField(id string, input *textinput.Model, width int, compact, invalid bool) layout.Block {
-	return m.textFormFieldWithStyle(id, input, width, compact, invalid, false)
-}
-
-func (m *Model) textFormFieldRounded(id string, input *textinput.Model, width int, invalid bool) layout.Block {
-	return m.textFormFieldWithStyle(id, input, width, true, invalid, true)
-}
-
-func (m *Model) textFormFieldFramed(id string, input *textinput.Model, width int, invalid bool) layout.Block {
-	return m.textFormFieldWithStyle(id, input, width, false, invalid, false)
-}
-
-func (m *Model) textFormFieldWithStyle(id string, input *textinput.Model, width int, compact, invalid, rounded bool) layout.Block {
-	surface := modalBackground
-	if rounded {
-		disabled := m.busy || m.quitting
-		surface = theme.FilledFieldSurface(m.hover == id, disabled)
-		focused := m.inputFocus == id || m.inputFocus == id+".clear" || input.Focused()
-		if focused && !disabled {
-			surface = theme.ButtonSelectedBackground
-		}
-	}
-	*input = widget.PrepareInput(*input, widget.InputTextWidth(width, 0, true), surface, invalid)
-	return widget.Input(*input, widget.InputOptions{
-		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Surface: surface, Compact: compact, Rounded: rounded,
-		ClearHovered: m.hover == id+".clear", ClearFocused: m.inputFocus == id+".clear",
-		Focused: input.Focused(), Hovered: m.hover == id, Invalid: invalid, Disabled: m.busy || m.quitting,
-	})
 }
 
 func (m *Model) formSubmitLabel() string {

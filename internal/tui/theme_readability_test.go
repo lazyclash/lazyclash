@@ -109,7 +109,8 @@ func TestMistInstallPathUsesReadableStateSurfaces(t *testing.T) {
 						input.SetValue(state.value)
 						label = state.value
 					}
-					field := form.Field("local", input, m.width)
+					columns := widget.NewFieldLayout(m.width, widget.TextFieldWidth, form.Controls.Icons, widget.InputLabel{Text: form.Locale.T("dashboard.setup.coreFile")})
+					field := form.Field("local", "dashboard.setup.coreFile", input, columns)
 					m.screen, m.height = strings.Join(field.Lines, "\n"), len(field.Lines)
 					cells := themeViewCells(m)
 					for row, line := range field.Lines {

@@ -82,6 +82,24 @@ func TestCoreNumberRequiresVisibleField(t *testing.T) {
 	}
 }
 
+func TestCoreNumberClickingCaptionKeepsDraft(t *testing.T) {
+	m, _ := numberEditorModel(t)
+	m, _ = update(m, paste("33"))
+	id := m.settings.Number.ID
+	for _, width := range []int{160, 26, 160} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
+		hit := findTarget(t, m, id)
+		if hit.InputLabel.Empty() || (hit.InputLabel.Min.Y < 0) != (width == 26) {
+			t.Fatalf("width %d: expected a visible caption beside or above the editor: %+v", width, hit)
+		}
+		point := hit.InputLabel.Min
+		m, _ = update(m, tea.MouseClickMsg{X: hit.X + point.X, Y: hit.Y + point.Y, Button: tea.MouseLeft})
+		if m.busy || m.settings.Number.ID != id || m.settings.Number.Input.Value() != "33" || m.View().Cursor == nil {
+			t.Fatalf("width %d: clicking the caption committed or lost the draft", width)
+		}
+	}
+}
+
 func TestCoreNumberSaveKeysInFooter(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		m, _ := numberEditorModel(t)

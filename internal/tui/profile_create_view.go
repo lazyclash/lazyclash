@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
@@ -19,11 +18,13 @@ import (
 )
 
 func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
-	width, height := min(profiles.InputMaxWidth+2*widget.DialogPadding, m.width), m.height-2
+	columns := m.profileFieldLayout(m.width - 2*widget.DialogPadding)
+	columns.Width = min(columns.Width, profiles.InputMaxWidth)
+	inner := columns.Offset + columns.Width
+	width, height := inner+2*widget.DialogPadding, m.height-2
 	if width < 24 || height < 12 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*widget.DialogPadding
 	title := m.tr("profiles.create_title")
 	if m.form == "profile-settings" {
 		title = m.tr("profile_settings.title")
@@ -35,7 +36,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 	}
 	footer := m.profileFormFooter(inner)
 	bodyH := height - bodyY - len(footer.Lines) - 2
-	body, overflow := m.profileFormBody(inner, bodyH)
+	body, overflow := m.profileFormBody(columns, bodyH)
 	m.profileDialogs.fields.scrollable = overflow
 	if !overflow {
 		bodyH = len(body.Lines)
@@ -64,20 +65,12 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 	return surface.Render(base), targets
 }
 
-func (m *Model) profileFormField(field, width, height int) layout.Block {
-	if field == profileCreateProxyUpdates {
-		return m.renderProfileProxyUpdates(width)
-	}
+func (m *Model) profileFieldLabel(field int) widget.InputLabel {
 	var label, help string
 	switch field {
 	case profileCreateSource:
 		label = "profile_settings.address"
-		fields := &m.profileDialogs.fields
-		if !fields.privateDraft && !fields.remoteSource() && strings.TrimSpace(fields.source.Value()) != "" {
-			label = "profile_settings.local_path"
-		} else {
-			help = m.tr("profiles.source_help")
-		}
+		help = m.tr("profiles.source_help")
 	case profileCreateUserAgent:
 		label = "profile_settings.user_agent"
 		help = m.tr("profile_settings.agentHelp")
@@ -89,84 +82,76 @@ func (m *Model) profileFormField(field, width, height int) layout.Block {
 	case profileCreateDescription:
 		label = "profiles.description"
 	}
+	heading := widget.InputLabel{
+		Text: m.tr(label), Required: field == profileCreateSource && !m.profileSourceReadOnly(field),
+		Tooltip: layout.Tooltip{Owner: profileCreateFieldID(field), Text: help}, Hover: m.hover,
+	}
+	if field == profileCreateTimeout {
+		heading.Unit = m.tr("profile_settings.seconds")
+	}
+	return heading
+}
+
+func (m *Model) profileFieldLayout(width int) widget.FieldLayout {
+	// Typing a path can replace the URL caption and hide download settings.
+	// Measure both states so this never moves the source editor horizontally.
+	return widget.NewFieldLayout(width, widget.TextFieldWidth, m.icons(),
+		m.profileFieldLabel(profileCreateName), m.profileFieldLabel(profileCreateDescription),
+		m.profileFieldLabel(profileCreateSource), widget.InputLabel{Text: m.tr("profile_settings.local_path")},
+		m.profileFieldLabel(profileCreateUserAgent), m.profileFieldLabel(profileCreateTimeout))
+}
+
+func (m *Model) profileFormField(field int, columns widget.FieldLayout, height int) layout.Block {
+	if field == profileCreateProxyUpdates {
+		return m.renderProfileProxyUpdates(columns.Offset + columns.Width)
+	}
 	id := profileCreateFieldID(field)
 	invalid := m.profileFieldError(id)
 	options := widget.InputOptions{
-		ID: id, Icons: m.icons(), ClearID: id + ".clear", Width: width, Surface: modalBackground,
+		ID: id, ClearID: id + ".clear", Surface: modalBackground,
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: invalid,
 		Disabled: m.busy || m.quitting, ClearHovered: m.hover == id+".clear", ClearFocused: m.focus == id+".clear",
-	}
-	if field == profileCreateTimeout {
-		options.Trailing.Lines = []string{theme.Render(m.tr("profile_settings.seconds"), theme.Muted, modalBackground, false)}
 	}
 	readOnly := m.profileSourceReadOnly(field)
 	if readOnly {
 		options.ID, options.ClearID, options.Disabled = "", "", true
 	}
-	input := *m.profileDialogs.fields.input(field)
-	focused := options.Focused || input.Focused() || options.ClearFocused
-	marker := ""
-	if field == profileCreateSource && !readOnly {
-		marker = theme.Render(" *", theme.Error, modalBackground, false)
-	}
-	if !focused && !invalid && input.Value() == "" {
-		// Bubbles styles the entire placeholder as one string. Paint the
-		// label in the empty editor so its required marker keeps its color.
-		options.Compact = height < 3
-		block := widget.Input(input, options)
-		available := width - 4 - ansi.StringWidth(marker)
-		if field == profileCreateTimeout {
-			available -= ansi.StringWidth(options.Trailing.Lines[0]) + 1
-		}
-		text := layout.Crop(m.tr(label), available)
-		layout.PutRows(block.Lines, 2, len(block.Lines)/2, theme.Render(text, theme.Muted, modalBackground, false)+marker, width)
-		return block
-	}
+	fields := &m.profileDialogs.fields
+	input := *fields.input(field)
 	if field == profileCreateTimeout && input.Value() == "" {
 		input.Placeholder = strconv.Itoa(m.snapshot.ClientSettings.TimeoutSeconds())
 	}
 	if field == profileCreateUserAgent && input.Value() == "" {
-		agent := layout.Clean(strings.ReplaceAll(m.snapshot.ClientSettings.UserAgent(), "\t", " "))
-		textWidth := widget.InputTextWidth(width, 0, options.ClearID != "")
-		input.Placeholder = layout.Crop(agent, textWidth)
+		input.Placeholder = layout.Clean(strings.ReplaceAll(m.snapshot.ClientSettings.UserAgent(), "\t", " "))
 	}
-	color := theme.Muted
+	heading := m.profileFieldLabel(field)
+	if field == profileCreateSource && !fields.privateDraft && !fields.remoteSource() && strings.TrimSpace(fields.source.Value()) != "" {
+		heading.Text, heading.Tooltip = m.tr("profile_settings.local_path"), layout.Tooltip{}
+	}
+	room := height
 	if invalid {
-		color = theme.Error
-	} else if focused {
-		color = theme.Accent
+		room--
 	}
-	heading := theme.Render(m.tr(label), color, modalBackground, false) + marker
-	title, _ := m.modalFieldLabel(id, heading, "", help, width)
-	// Keep the corners and a short line on each side of the label.
-	const inset = 3
-	needed := 3
+	// A stacked caption and frame occupy four rows. In a short viewport
+	// prefer the compact editors so more than a couple of fields stay visible.
+	options.Compact = height < 8 || columns.Offset == 0 && height < 4*4
+	block := columns.Input(&input, options, heading)
+	if !options.Compact && len(block.Lines) > room {
+		options.Compact = true
+		block = columns.Input(&input, options, heading)
+	}
 	if invalid {
-		needed++
-	}
-	embedded := height >= needed && len(title.Lines) == 1 && ansi.StringWidth(title.Lines[0])+2*inset <= width
-	if !embedded {
-		options.Compact = height < needed+len(title.Lines)
-	}
-	block := widget.Input(input, options)
-	if embedded {
-		layout.PutRows(block.Lines, inset-1, 0, theme.Render(" "+title.Lines[0]+" ", color, modalBackground, false), width)
-		// Help on the frame takes precedence over the full input hit area.
-		for i := range title.Targets {
-			title.Targets[i].X += inset
+		if lipgloss.Width(m.failure) > columns.Width {
+			block.Lines = append(block.Lines, modal.Feedback(m.failure, theme.Error, columns.Width+columns.Offset, height-len(block.Lines))...)
+		} else {
+			feedback := modal.Feedback(m.failure, theme.Error, columns.Width, height-len(block.Lines))
+			block.Lines = append(block.Lines, columns.Below(feedback)...)
 		}
-		block.Targets = append(title.Targets, block.Targets...)
-	} else {
-		title.Append(block)
-		block = title
-	}
-	if invalid {
-		block.Lines = append(block.Lines, modal.Feedback(m.failure, theme.Error, width, height-len(block.Lines))...)
 	}
 	return block
 }
 
-func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
+func (m *Model) profileFormBody(columns widget.FieldLayout, height int) (layout.Block, bool) {
 	var rows []layout.Block
 	switchRow := -1
 	for _, field := range m.profileFieldOrder() {
@@ -176,14 +161,15 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 		if field == profileCreateProxyUpdates {
 			switchRow = len(rows)
 		}
-		row := m.profileFormField(field, width, height)
+		row := m.profileFormField(field, columns, height)
 		if field == profileCreateSource && m.profileDialogs.fields.field == field {
-			row.Lines = append(row.Lines, m.paths.View(width, min(4, height-len(row.Lines)), m.locale)...)
+			matches := m.paths.View(columns.Width, min(4, height-len(row.Lines)), m.locale)
+			row.Lines = append(row.Lines, columns.Below(matches)...)
 		}
 		rows = append(rows, row)
 	}
 	if m.form == "profile-settings" {
-		meta := m.profileSettingsMetadata(profileview.Info(&m.snapshot, m.name), width)
+		meta := m.profileSettingsMetadata(profileview.Info(&m.snapshot, m.name), columns.Width+columns.Offset)
 		for lines := range slices.Chunk(meta.Lines, height) {
 			rows = append(rows, layout.Block{Lines: lines})
 		}

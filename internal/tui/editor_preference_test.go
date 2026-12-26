@@ -124,23 +124,29 @@ func TestEditorDialogKeepsFeedbackAboveActionButtons(t *testing.T) {
 				assertCanvas(t, view, m.width, m.height)
 				field := findTarget(t, Model{targets: hits}, "import-input")
 				lines := strings.Split(ansi.Strip(view), "\n")
+				icon := findTarget(t, Model{targets: hits}, layout.TooltipPrefix+formInputID)
+				caption := ansi.Cut(lines[icon.Y], 0, icon.X+icon.W)
 				for i, line := range lines {
 					lines[i] = strings.TrimSpace(ansi.Cut(line, field.X, field.X+field.W))
 				}
-				icon := findTarget(t, Model{targets: hits}, layout.TooltipPrefix+formInputID)
-				if !strings.HasPrefix(lines[icon.Y], m.tr("settings.editorCommand")+" ⓘ") || icon.Tooltip.Text != m.tr("settings.editorHint") {
-					t.Fatalf("%s %v: missing editor help: %q", language, size, lines)
+				side := icon.X < field.X
+				if side && icon.Y != field.Y+field.H/2 || !side && icon.Y != field.Y-1 {
+					t.Fatalf("%s %v: detached editor help: %+v / %+v", language, size, icon, field)
 				}
-				if failure == "" {
-					if !strings.Contains(strings.Join(lines, "\n"), m.tr("settings.editorBlank")) || strings.Contains(ansi.Strip(view), "$VISUAL") {
-						t.Fatalf("%s %v: expected only the short editor rule: %q", language, size, lines)
+				if !strings.HasSuffix(caption, m.tr("settings.editorCommand")+" ⓘ") || icon.Tooltip.Text != m.tr("settings.editorHint") || strings.Contains(ansi.Strip(view), "$VISUAL") {
+					t.Fatalf("%s %v: unexpected editor help: %q", language, size, caption)
+				}
+				afterField := field.Y + field.H
+				if failure != "" {
+					feedback := lines[afterField]
+					if feedback == "" || !strings.HasPrefix(failure, strings.TrimSuffix(feedback, "…")) {
+						t.Fatalf("%s %v: missing error below field: %q", language, size, feedback)
 					}
-				} else if feedback := lines[field.Y+field.H]; feedback == "" || !strings.HasPrefix(failure, strings.TrimSuffix(feedback, "…")) {
-					t.Fatalf("%s %v: missing error below field: %q", language, size, feedback)
+					afterField++
 				}
 				cancel := findTarget(t, Model{targets: hits}, formCancelID)
 				save := findTarget(t, Model{targets: hits}, formSubmitID)
-				if cancel.Y <= field.Y+field.H || save.Y < cancel.Y || save.Y == cancel.Y && save.X <= cancel.X {
+				if cancel.Y < afterField || save.Y < cancel.Y || save.Y == cancel.Y && save.X <= cancel.X {
 					t.Fatalf("%s %v: misplaced dialog actions: %v %v", language, size, cancel, save)
 				}
 				if strings.Contains(ansi.Strip(view), "Enter") {
