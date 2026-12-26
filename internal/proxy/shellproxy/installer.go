@@ -211,11 +211,34 @@ func (m *Manager) install(shell string, outdatedOnly bool) error {
 	if err != nil {
 		return err
 	}
+	shellPID, _ := goRunShell()
+	if shellPID != 0 {
+		executable = m.goRunExecutable(shell)
+	}
 	journal, err := m.planInstall(shell, executable)
-	if err != nil || len(journal.Changes) == 0 {
+	if err != nil {
 		return err
 	}
+	// go run may delete the build before the first source command. Publish
+	// the running image before committing any startup references to it.
+	if shellPID != 0 {
+		src, err := os.Open("/proc/self/exe")
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		if err := writePrivateFile(executable, src, 0700); err != nil {
+			return err
+		}
+	}
+	if len(journal.Changes) == 0 {
+		return nil
+	}
 	return m.commitInstall(journal)
+}
+
+func (m *Manager) goRunExecutable(shell string) string {
+	return filepath.Join(m.installMetadata(), "go-run-"+shell)
 }
 
 func (m *Manager) lockInstaller() (func(), error) {
@@ -619,9 +642,16 @@ func (m *Manager) finishInstall(journal installJournal, raw, receipt []byte) err
 		}
 	}
 	path := m.installReceiptPath(journal.Shell)
-	_, old, err := m.readInstallReceipt(journal.Shell)
+	previous, old, err := m.readInstallReceipt(journal.Shell)
 	if !errors.Is(err, os.ErrNotExist) && err != nil {
 		return err
+	}
+	// The old hook is gone or now points at a regular installation.
+	target := m.goRunExecutable(journal.Shell)
+	if previous.Executable == target && (journal.Uninstall || journal.Receipt.Executable != target) {
+		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	if journal.Uninstall {
 		if old != nil {

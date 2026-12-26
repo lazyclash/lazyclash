@@ -673,6 +673,23 @@ func TestStablePackageEntry(t *testing.T) {
 	}
 }
 
+func TestGoRunHookReplacedByRegularInstallation(t *testing.T) {
+	m := installerManager(t)
+	testutil.NoError(t, m.prepareInstallDirs())
+	entry := m.goRunExecutable("bash")
+	testutil.NoError(t, os.WriteFile(entry, []byte("development build"), 0700))
+	j, err := m.planInstall("bash", entry)
+	testutil.NoError(t, err)
+	testutil.NoError(t, m.commitInstall(j))
+	testutil.NoError(t, m.Install("bash"))
+	if _, err := os.Stat(entry); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("replaced development executable still present: %v", err)
+	}
+	if ok, err := m.Installation("bash"); err != nil || !ok {
+		t.Fatalf("replacement hook unavailable: %v", err)
+	}
+}
+
 func TestMissingClientPathOffersHookRepair(t *testing.T) {
 	m := installerManager(t)
 	testutil.NoError(t, m.prepareInstallDirs())

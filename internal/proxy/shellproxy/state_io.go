@@ -1,6 +1,7 @@
 package shellproxy
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -112,6 +113,10 @@ func privateRead(path string) ([]byte, error) {
 }
 
 func atomicFile(path string, data []byte) error {
+	return writePrivateFile(path, bytes.NewReader(data), 0600)
+}
+
+func writePrivateFile(path string, src io.Reader, mode os.FileMode) error {
 	if err := secureDir(filepath.Dir(path)); err != nil {
 		return err
 	}
@@ -128,8 +133,8 @@ func atomicFile(path string, data []byte) error {
 	}
 	name := file.Name()
 	defer os.Remove(name)
-	if err = file.Chmod(0600); err == nil {
-		_, err = file.Write(data)
+	if _, err = io.Copy(file, src); err == nil {
+		err = file.Chmod(mode)
 	}
 	if err == nil {
 		err = file.Sync()

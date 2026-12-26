@@ -138,7 +138,45 @@ func interactiveInvocation(shell string, args []string) bool {
 	return interactive || !forceNoninteractive
 }
 
-func callerIdentity() (Identity, error) { return identity(os.Getppid()) }
+func callerIdentity() (Identity, error) {
+	pid, tty := goRunShell()
+	if pid == 0 {
+		return identity(os.Getppid())
+	}
+	owner, err := identity(pid)
+	if err == nil && owner.TTY != tty {
+		return Identity{}, fmt.Errorf("go run and its shell have different controlling terminals")
+	}
+	return owner, err
+}
+
+// Only skip the immediate Go launcher. Never walk past sudo, scripts or
+// other wrappers, or reinterpret a PID supplied to attachIdentity.
+func goRunShell() (int, uint64) {
+	pid := os.Getppid()
+	base := "/proc/" + strconv.Itoa(pid)
+	exe, err := os.Readlink(base + "/exe")
+	if err != nil || filepath.Base(exe) != "go" {
+		return 0, 0
+	}
+	cmd, err := os.ReadFile(base + "/cmdline")
+	if err != nil || !goRunInvocation(strings.Split(string(cmd), "\x00")) {
+		return 0, 0
+	}
+	info, err := os.Stat(base)
+	if err != nil || !owned(info) {
+		return 0, 0
+	}
+	proc, err := process.ReadStat(pid)
+	if err != nil || proc.TTY == 0 || proc.ParentPID <= 1 {
+		return 0, 0
+	}
+	return proc.ParentPID, uint64(proc.TTY)
+}
+
+func goRunInvocation(args []string) bool {
+	return len(args) >= 3 && args[1] == "run" && args[2] == "."
+}
 
 func attachIdentity(shell string, pid int) (Identity, error) {
 	wanted, err := identity(pid)

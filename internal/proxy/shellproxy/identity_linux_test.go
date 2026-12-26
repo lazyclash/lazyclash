@@ -4,6 +4,24 @@ package shellproxy
 
 import "testing"
 
+func TestGoRunInvocation(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"go", "run", "."}, true},
+		{[]string{"/usr/local/go/bin/go", "run", ".", "status"}, true},
+		{[]string{"go", "test", "."}, false},
+		{[]string{"go", "run", "./other", "run", "."}, false},
+		{[]string{"go", "run"}, false},
+		{nil, false},
+	} {
+		if got := goRunInvocation(tc.args); got != tc.want {
+			t.Errorf("goRunInvocation(%q) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
 func TestInteractiveInvocationRejectsNoninteractiveCommandAndScripts(t *testing.T) {
 	for _, test := range []struct {
 		args []string

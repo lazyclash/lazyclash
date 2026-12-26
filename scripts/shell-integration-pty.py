@@ -16,6 +16,7 @@ import select
 import shlex
 import shutil
 import signal
+import subprocess
 import tempfile
 import time
 
@@ -96,7 +97,7 @@ def env_for(root, binary):
            if key not in {"http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "no_proxy", "NO_PROXY"}
            and not key.startswith("LAZYCLASH_SHELL_")}
     # Redirected startup files and history must stay outside the host's real shell state.
-    for key in ("ZDOTDIR", "HISTFILE", "BASH_ENV", "ENV"):
+    for key in ("ZDOTDIR", "HISTFILE", "BASH_ENV", "ENV", "SUDO_UID"):
         env.pop(key, None)
     env.update(HOME=str(root), XDG_CONFIG_HOME=str(root/"config"), XDG_CACHE_HOME=str(root/"cache"),
                XDG_DATA_HOME=str(root/"data"), TERM="xterm-256color", PS1="LC> ",
@@ -110,6 +111,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", required=True, type=pathlib.Path)
     parser.add_argument("--helper", required=True, type=pathlib.Path)
+    parser.add_argument("--go-run", action="store_true", help="Install and check the hook via go run . from the repository root")
     test_artifacts.run_pty(parser, run_suite)
 
 
@@ -122,6 +124,12 @@ def run_suite(args, parser):
         with tempfile.TemporaryDirectory(prefix="lazyclash-shell-pty-") as directory:
             root = pathlib.Path(directory)
             env = env_for(root, binary)
+            if args.go_run:
+                # Keep the build caches when isolating the shell's HOME.
+                env.update(json.loads(subprocess.check_output(["go", "env", "-json", "GOCACHE", "GOMODCACHE"])))
+            if name == "fish":
+                # Avoid racing Fish's background man-page indexer at cleanup.
+                (root/"data"/"fish"/"generated_completions").mkdir(parents=True)
             first = Shell(name, env)
             second = None
             q = shlex.quote
@@ -140,14 +148,25 @@ def run_suite(args, parser):
                     first.command("PROMPT_COMMAND=': existing_prompt'; http_proxy='original\nquote\"value'; export -n http_proxy; export HTTP_PROXY='UPPER original' https_proxy=''; unset all_proxy ALL_PROXY; export no_proxy='old, localhost' NO_PROXY='UPPER,old'")
                 else:
                     first.command("existing_hits=0; existing_precmd() { (( existing_hits++ )); return 0; }; precmd_functions=(existing_precmd); http_proxy='original\nquote\"value'; typeset +x http_proxy; export HTTP_PROXY='UPPER original' https_proxy=''; unset all_proxy ALL_PROXY; export no_proxy='old, localhost' NO_PROXY='UPPER,old'")
-                action(first, "install")
+                if args.go_run:
+                    first.command("go run . __shell install", timeout=180)
+                    entry = script.parent/"metadata"/("go-run-"+name)
+                    assert entry.is_file() and entry.stat().st_mode & 0o777 == 0o700, entry
+                    assert str(entry) in script.read_text(), script
+                    if name == "bash":
+                        # Keep the noninteractive wrapper alive as Go's parent.
+                        status = first.command("bash -c 'go run . __shell status --json; :'")
+                        assert '"state":"unsupported"' in status, status
+                else:
+                    action(first, "install")
                 action(first, "enable")
                 # The check is in the same command as first source: no next prompt
                 # and no second TUI/enable request may be needed.
                 first.command("source "+q(str(script))+join+assert_cmd('"$http_proxy" = http://127.0.0.1:17891')+join+assert_cmd('"$all_proxy" = socks5h://127.0.0.1:17891'))
                 first.command(q(str(binary))+" __shell status")
                 first.command("source "+q(str(script))+join+assert_cmd('"$no_proxy" = old,localhost,UPPER,127.0.0.1,::1'))
-                status = first.command(q(str(binary))+" __shell status --json")
+                launcher = "go run ." if args.go_run else q(str(binary))
+                status = first.command(launcher+" __shell status --json")
                 assert '"state":"on"' in status and '"loaded":true' in status, status
                 # A second independent terminal shares installation and cache,
                 # but must neither inherit nor claim terminal A's enabled intent.
@@ -182,6 +201,12 @@ def run_suite(args, parser):
                 action(second, "disable", 17892)
                 if name == "fish": second.command("not set -q http_proxy")
                 else: second.command('[ "${http_proxy+x}" != x ]')
+                if args.go_run:
+                    first.command("go run . __shell uninstall")
+                    deadline = time.monotonic()+5
+                    while entry.exists() and time.monotonic() < deadline:
+                        first.read_for(.1)
+                    assert not entry.exists(), entry
                 results.append({"shell": name, "first_source_immediate": True, "addresses_cleared": True, "bypass_preserved": True,
                                 "isolated_terminals": True, "port_update": True, "repeat_source": True})
             finally:
