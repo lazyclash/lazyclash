@@ -61,11 +61,20 @@ def click_profile_menu_settings(terminal):
 
 
 def dismiss_notifications(terminal):
+    # A slow redraw can still show the dismissed toast. A second click at
+    # the old position can open the Global override button beneath it.
+    pending = None
+
     def notices_closed():
+        nonlocal pending
         close = terminal.screen.find_text("×")
-        if close:
+        if close is None:
+            return True
+        notice = close, import_notice_text(terminal.screen)
+        if notice != pending:
+            pending = notice
             terminal.click(*close)
-        return close is None
+        return False
 
     wait_until(terminal, notices_closed, "could not dismiss the completed subscription notifications")
 
@@ -1122,7 +1131,12 @@ def run_activation_suite(binary, output, preview, args):
         terminal.wait("GeoSite")
         preview.capture(terminal, output, "profiles-retry-snapshot-48x24", args)
         terminal.resize(120, 32)
-        terminal.wait("Global override")
+        # The previous 48-column frame also contains this heading. Wait for
+        # the wide frame before using the new card hit targets.
+        terminal.wait_until(
+            lambda: any(x >= 48 for x, _ in terminal.screen.text_positions("Global override")),
+            "120-column profile layout was not restored", timeout=20,
+        )
         terminal.settle()
         terminal.screen.require_text("Saved “Travel”. Validation failed", last_row=3)
         wait_geosite_diagnostic()
@@ -1161,10 +1175,13 @@ def run_activation_suite(binary, output, preview, args):
         source.hold_after_prefix = site
         source.release.clear()
         import_from_page("Builtin")
-        terminal.wait("64.0 KiB /")
+        # A 120-column grid can omit the total to keep the source, rate,
+        # percentage and Cancel visible. Verify the actual held fraction.
+        terminal.wait("64.0 KiB")
         terminal.wait("0 B/s")
         terminal.screen.require_text("Built-in · GitHub acceleration")
-        terminal.screen.require_text("%")
+        terminal.screen.require_text(f"{65536 / len(data):.0%}")
+        terminal.screen.require_text("Cancel")
         preview.capture(terminal, output, "profiles-default-geo-progress-120x32", args)
         source.release.set()
         terminal.wait("Change download method")
