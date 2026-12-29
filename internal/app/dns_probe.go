@@ -83,8 +83,13 @@ func (a *App) probeCoreIPv4(ctx context.Context, name string, source ConfigSourc
 }
 
 func probeIPv4(ctx context.Context, name string, lookup func(context.Context, string, string) ([]netip.Addr, error)) DNSProbeResult {
+	// Go's hosts lookup distinguishes single-label names like "localhost"
+	// from "localhost.". Keep dotted names absolute to avoid search suffixes.
+	if strings.Contains(name, ".") {
+		name += "."
+	}
 	start := time.Now()
-	ips, err := lookup(ctx, "ip4", name+".")
+	ips, err := lookup(ctx, "ip4", name)
 	return ipv4Answer(ctx, start, ips, err)
 }
 

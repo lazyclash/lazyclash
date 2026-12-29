@@ -512,13 +512,16 @@ def check_dns_probe(instance, active):
     # Hosts resolves localhost to loopback. Mihomo must query our fixture
     # independently, even with a non-default virtual network.
     result = json.loads(instance.use_case("dns-probe", "localhost").stdout)
-    assert result["System"]["Status"] == "ok"
-    assert "127.0.0.1" in result["System"]["Answer"].split(", ")
+    system, core = result["System"], result["Core"]
+    context = f"system={instance.root}, TUN={active}"
+    assert system["Status"] == "ok", f"System localhost lookup returned {system['Status']} ({context})"
+    assert "127.0.0.1" in system["Answer"].split(", "), f"Missing loopback hosts entry ({context})"
     if active:
-        assert result["Core"]["Status"] == "ok" and result["Core"]["Answer"] == "203.0.113.77"
+        assert core["Status"] == "ok", f"Mihomo lookup returned {core['Status']} ({context})"
+        assert core["Answer"] == "203.0.113.77", f"Unexpected Mihomo DNS fixture answer ({context})"
     else:
-        assert result["Core"]["Status"] == "skipped" and not result["Core"]["Answer"]
-    print(f"Independent hosts and Mihomo DNS results verified (system={instance.root}, TUN={active})", flush=True)
+        assert core["Status"] == "skipped" and not core["Answer"], f"Unexpected core lookup ({context})"
+    print(f"Independent hosts and Mihomo DNS results verified ({context})", flush=True)
 
 
 def has_ipv6_route():

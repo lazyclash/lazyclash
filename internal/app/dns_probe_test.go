@@ -35,6 +35,20 @@ func TestDNSProbeIPv4(t *testing.T) {
 	}
 }
 
+func TestDNSProbePreservesSingleLabelHosts(t *testing.T) {
+	for _, name := range []string{"localhost", "intranet-gateway"} {
+		result := probeIPv4(t.Context(), name, func(_ context.Context, network, host string) ([]netip.Addr, error) {
+			if network != "ip4" || host != name {
+				t.Fatalf("system lookup for %q used %q %q", name, network, host)
+			}
+			return []netip.Addr{netip.MustParseAddr("::ffff:192.0.2.39")}, nil
+		})
+		if result.Status != "ok" || result.Answer != "192.0.2.39" {
+			t.Fatal(result)
+		}
+	}
+}
+
 func TestDNSInterfaces(t *testing.T) {
 	if len(DNSInterfaces(0)) != 0 {
 		t.Fatal("missing process")
