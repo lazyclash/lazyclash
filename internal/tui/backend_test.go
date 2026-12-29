@@ -344,6 +344,11 @@ func (f *fakeBackend) ReapplySavedMode(ctx context.Context) error {
 	}
 	return ctx.Err()
 }
+func (f *fakeBackend) SetObservedSystemDNS(_ context.Context, enabled bool, _ app.TUNReview) error {
+	f.snapshot.SystemDNS = enabled
+	return nil
+}
+
 func (f *fakeBackend) SetObservedTUN(ctx context.Context, enabled bool, _ app.TUNReview) error {
 	if f.tun != nil {
 		return f.tun(ctx, enabled)

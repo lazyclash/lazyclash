@@ -41,6 +41,7 @@ type Backend interface {
 	SetMode(context.Context, string) error
 	ReapplySavedMode(context.Context) error
 	SetObservedTUN(context.Context, bool, app.TUNReview) error
+	SetObservedSystemDNS(context.Context, bool, app.TUNReview) error
 	UpgradeCore(context.Context, app.CoreUpdateCheck, download.Config, func(download.Progress)) (app.CoreUpgradeResult, error)
 	PrepareInstall(context.Context, release.Info, string, bool) (app.InstallPlan, error)
 	InstallCore(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error)

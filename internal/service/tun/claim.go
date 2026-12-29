@@ -25,6 +25,8 @@ type tunClaim struct {
 	Zone                          int
 	Filter                        string
 	Ready                         bool
+	ResolvedUID                   int
+	DNSPending                    bool // durable before the first per-link write, until withdrawal
 	Routes4, Routes6              []json.RawMessage
 }
 
@@ -33,6 +35,8 @@ func (c tunClaim) valid() bool {
 	return err == nil && c.Resources == r && validID.MatchString(c.Instance) &&
 		validInvocation.MatchString(c.Invocation) && c.Zone >= 1024 && c.Zone < 65535 &&
 		c.OwnerUID >= 0 && c.CoreUID > 0 && (c.OwnerUID == 0 || c.CoreUID == c.OwnerUID) &&
+		(c.ResolvedUID == 0 || c.OwnerUID == 0 && c.ResolvedUID > 0 && c.ResolvedUID != c.CoreUID) &&
+		(!c.DNSPending || c.ResolvedUID > 0 && c.IfIndex > 0) && (!c.Ready || c.DNSPending == (c.ResolvedUID > 0)) &&
 		c.IfIndex >= 0 && c.Alias == "lazyclash:"+c.Instance+":"+c.Invocation &&
 		(!c.Ready || (c.IfIndex != 0 && c.Filter != ""))
 }
@@ -69,6 +73,9 @@ func protectedTUNDir(path string) error {
 }
 
 func (t Lifecycle) validate() error {
+	if t.systemDNS && t.ownerUID != 0 {
+		return fmt.Errorf("system DNS requires host TUN")
+	}
 	privileged := canManage()
 	if t.privileged != nil {
 		privileged = t.privileged()

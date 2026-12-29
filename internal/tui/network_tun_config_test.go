@@ -11,6 +11,46 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
+func TestSystemDNSConfirmation(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		b := hostTUNBackend()
+		b.snapshot.Capabilities.TUNScope, b.snapshot.Capabilities.TUNAuthorized = "host", true
+		actual := true
+		b.snapshot.Service.Active, b.snapshot.Service.State, b.snapshot.TUN, b.snapshot.TUNActual = true, "active", true, &actual
+		m := ready(b)
+		defer m.stopRuntime()
+		m.width, m.height, m.locale = 80, 24, i18n.New(lang)
+		m.openNetwork("tun")
+		m.layout()
+		if !hasAction(m.targets, "tun.dns") {
+			t.Fatal(ansi.Strip(m.screen))
+		}
+		m.activateNetwork("tun.dns")
+		m.layout()
+		if m.tunFocus != "tun.cancel" || !strings.Contains(ansi.Strip(m.screen), "systemd-resolved") {
+			t.Fatal(ansi.Strip(m.screen))
+		}
+		m, _ = update(m, key("enter"))
+		if b.snapshot.SystemDNS || m.busy {
+			t.Fatal("default action granted consent")
+		}
+		m.openNetwork("tun")
+		m.activateNetwork("tun.dns")
+		m, _ = update(m, key("tab"))
+		m, cmd := update(m, key("enter"))
+		m, _ = update(m, actionCmd(t, cmd)())
+		if !m.snapshot.SystemDNS || !m.snapshot.TUN {
+			t.Fatal("DNS consent did not preserve host TUN")
+		}
+		m.snapshot.Capabilities.TUNScope = "uid"
+		m.openNetwork("tun")
+		m.activateNetwork("tun.dns")
+		if m.form == "tun-confirm" {
+			t.Fatal("user scope exposed DNS approval")
+		}
+	}
+}
+
 func TestChineseTUNSettingsShowScopeWithSharedTitle(t *testing.T) {
 	for _, tc := range []struct{ scope, label string }{{"uid", "仅当前用户"}, {"host", "整台主机"}} {
 		b := hostTUNBackend()

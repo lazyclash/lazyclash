@@ -70,6 +70,23 @@ func (m *Model) networkTUNDocument(width int) (modal.Document, []modal.Action, s
 	d.Line(m.tunImpact(s.Service.Active))
 	d.Hint(m.tr("network.tunConfig.preset"))
 	buttons = []modal.Action{{ID: "ports.cancel", Label: m.tr("ports.cancel")}}
+	if s.Capabilities.HostDNS() {
+		d.Blank()
+		d.Value(m.tr("tun.dnsPolicy"), m.tr(map[bool]string{true: "dashboard.control.on", false: "dashboard.control.off"}[s.SystemDNS]))
+		state := "dashboard.status.unknown"
+		if s.SystemDNSActual != nil && s.SystemDNSError == "" {
+			state = map[bool]string{true: "tun.dnsActive", false: "tun.dnsInactive"}[*s.SystemDNSActual]
+		}
+		d.Value(m.tr("tun.dnsRuntime"), m.tr(state))
+		if s.SystemDNSError != "" && s.SystemDNSError != s.TUNError {
+			d.Line(layout.Clean(s.SystemDNSError))
+		}
+		if s.CanChangeSystemDNS() {
+			buttons = append(buttons, modal.Action{ID: "tun.dns", Label: m.tr(systemDNSAction(!s.SystemDNS))})
+		} else {
+			d.Hint(m.tr("diagnostic.runtime.systemDNSInactive"))
+		}
+	}
 	if user && s.Capabilities.TUNAuthorized && !s.TUN && !m.network.TUN.Enabled {
 		buttons = append(buttons, modal.Action{ID: "tun.revoke", Label: m.tr("tun.revoke")})
 	}
@@ -91,6 +108,15 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		return nil
 	}
 	switch id {
+	case "tun.dns":
+		if !m.snapshot.CanChangeSystemDNS() {
+			return nil
+		}
+		m.closeNetwork()
+		change := m.newTUNConfirmation(!m.snapshot.SystemDNS)
+		change.systemDNS = true
+		m.form, m.tunFocus, m.tunConfirm = "tun-confirm", "tun.cancel", change
+		m.input.Blur()
 	case "tun.revoke":
 		if m.snapshot.Capabilities.TUNScope != "uid" || !m.snapshot.Capabilities.TUNAuthorized || m.snapshot.TUN || m.network.TUN.Enabled {
 			return nil

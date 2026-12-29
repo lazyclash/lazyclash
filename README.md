@@ -24,9 +24,15 @@
 
 ### 在线安装
 
+仅供当前用户使用（包括用户级 TUN）时，以普通用户安装到 `~/.local/bin/lazyclash`：
+
 ```sh
 curl -fsSL https://lazyclash.pages.dev/install.sh | sh
 ```
+
+如果还要管理全机 TUN 或接管系统 DNS，建议改用系统级安装。下载并检查[安装脚本](https://lazyclash.pages.dev/install.sh)后，在脚本所在目录运行 `sudo sh ./install.sh`，安装到 `/usr/local/bin/lazyclash`。两种方式选一种即可。
+
+同一份客户端可管理两个独立实例：`lazyclash` 管理个人实例，`sudo lazyclash` 管理系统实例。两者不共享订阅和配置。已有个人安装？请先看[切换安装位置](docs/service-scopes.md#切换安装位置)。
 
 ### 加速安装
 
@@ -48,7 +54,7 @@ brew install --cask nelvko/tap/lazyclash
 
 ## 首次启动
 
-1. 运行 `lazyclash`。若通过脚本安装后提示找不到命令，可直接运行 `~/.local/bin/lazyclash`。
+1. 个人实例运行 `lazyclash`，系统实例运行 `sudo lazyclash`。若找不到命令，个人安装可用 `~/.local/bin/lazyclash`，系统级安装管理整机时可用 `sudo /usr/local/bin/lazyclash`。
 2. 按向导安装 Mihomo，然后导入订阅链接或本地 YAML 配置。
 3. 回到「概览」，在「内核状态」中选择「启动」。
 

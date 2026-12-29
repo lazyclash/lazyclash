@@ -27,6 +27,8 @@ type Lifecycle struct {
 	run               func(context.Context, ...string) ([]byte, error)
 	filter            func(context.Context, string, ...string) ([]byte, error)
 	open              func(string, int) (func() error, func(), error)
+	systemDNS         bool
+	resolver          resolvedBackend
 }
 
 var families = [...]string{"-4", "-6"}
@@ -40,7 +42,7 @@ func (t Lifecycle) CheckConflict(ctx context.Context) error {
 	c, _, err := t.claim()
 	if err == nil {
 		if t.ownsInstallation(c) {
-			return nil
+			return t.checkDNS(ctx, c)
 		}
 		return conflict(c)
 	}
@@ -48,7 +50,10 @@ func (t Lifecycle) CheckConflict(ctx context.Context) error {
 		return err
 	}
 	r, _ := mihomo.ManagedTUN(t.Name)
-	return t.checkAvailable(ctx, r)
+	if err := t.checkAvailable(ctx, r); err != nil {
+		return err
+	}
+	return t.checkDNS(ctx, tunClaim{})
 }
 
 // Refuse a missing firewall or conflicting zone assignment even when the
@@ -103,6 +108,12 @@ func (t Lifecycle) Prepare(ctx context.Context) error {
 	}
 	c = tunClaim{Service: t.Name, Instance: t.InstanceID, OwnerUID: t.ownerUID, CoreUID: t.coreUID, Grant: t.grant,
 		Resources: r, Invocation: t.invocation, Alias: "lazyclash:" + t.InstanceID + ":" + t.invocation, Zone: 1024 + int(zone.Int64())}
+	if t.systemDNS {
+		c.ResolvedUID, err = t.preflightDNS(ctx, c)
+		if err != nil {
+			return err
+		}
+	}
 	if err := t.save(c, nil); err != nil {
 		return err
 	}
@@ -226,6 +237,9 @@ func (t Lifecycle) routesReady(ctx context.Context, publish bool) error {
 	if !publish && !c.Ready {
 		return errors.New("TUN routing is not active")
 	}
+	if t.systemDNS != (c.ResolvedUID != 0) {
+		return errors.New("system DNS authorization changed")
+	}
 	if err := t.attached(ctx, c); err != nil {
 		return err
 	}
@@ -247,7 +261,12 @@ func (t Lifecycle) routesReady(ctx context.Context, publish bool) error {
 		return err
 	}
 	if c.Ready {
-		return nil
+		return t.checkDNS(ctx, c)
+	}
+	if t.systemDNS {
+		if err := t.publishDNS(ctx, &c); err != nil {
+			return err
+		}
 	}
 	c.Ready = true
 	return t.update(c)
@@ -309,6 +328,9 @@ func (t Lifecycle) Cleanup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Deleting our link also drops per-link settings if resolved is down.
+	// Still report failures and retain the record for cache cleanup on retry.
+	dnsErr := t.restoreDNS(ctx, c, link)
 	// If a firewall reload altered only our guard, still remove the
 	// verified queue. Leave the modified table and the ownership record
 	// for inspection rather than exposing an unprotected user queue.
@@ -327,12 +349,15 @@ func (t Lifecycle) Cleanup(ctx context.Context) error {
 		}
 	}
 	if filterErr != nil {
-		return filterErr
+		return errors.Join(dnsErr, filterErr)
 	}
 	if filter {
 		if _, err := t.nft(ctx, "", "delete", "table", "inet", c.filterTable()); err != nil {
 			return err
 		}
+	}
+	if dnsErr != nil {
+		return dnsErr
 	}
 	path, _ := t.path()
 	return store.Remove(path, old)
@@ -371,12 +396,17 @@ func (t Lifecycle) Withdraw(ctx context.Context) error {
 	if !t.owns(c) {
 		return conflict(c)
 	}
-	if _, err := t.ownedLink(ctx, c); err != nil {
+	link, err := t.ownedLink(ctx, c)
+	if err != nil {
 		return err
 	}
 	if err := t.inspectPolicy(ctx, &c, false); err != nil {
 		return err
 	}
+	if err := t.restoreDNS(ctx, c, link); err != nil {
+		return err
+	}
+	c.DNSPending = false
 	if err := t.removeRules(ctx, c); err != nil {
 		return err
 	}

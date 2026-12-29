@@ -24,9 +24,15 @@ Choose one of the following methods to install lazyclash on Linux (amd64 or arm6
 
 ### Online installation
 
+For personal use, including per-user TUN, install to `~/.local/bin/lazyclash` as your regular user:
+
 ```sh
 curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh
 ```
+
+To manage host-wide TUN or system DNS, consider a system-wide installation instead. Download and review the [installer](https://lazyclash.pages.dev/en/install.sh), then run `sudo sh ./install.sh` from its directory to install to `/usr/local/bin/lazyclash`. You only need one copy.
+
+Run `lazyclash` to manage your personal instance or `sudo lazyclash` to manage the system instance. Each has its own profiles and settings. When switching from a personal installation, check `command -v lazyclash` for an older copy that takes precedence. Upgrade the system-wide release with `sudo /usr/local/bin/lazyclash upgrade`.
 
 ### Install via a mirror
 
@@ -48,6 +54,6 @@ brew install --cask nelvko/tap/lazyclash
 
 ## First launch
 
-1. Run `lazyclash`. If you used the install script and your shell can't find the command, run `~/.local/bin/lazyclash`.
+1. Run `lazyclash` for your personal instance or `sudo lazyclash` for the system instance. If the command isn't found, use `~/.local/bin/lazyclash` for a personal installation or `sudo /usr/local/bin/lazyclash` for system administration after a system-wide installation.
 2. Follow the wizard to install Mihomo, then import a subscription URL or a local YAML file.
 3. Return to **Overview** and select **Start** under **Core Status**.

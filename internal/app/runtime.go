@@ -159,6 +159,19 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 			}
 			cfg, err := client.Configuration(ctx)
 			if err == nil && cfg.TUN {
+				if m.SystemDNS {
+					n, err := a.systemDNSNetwork(m.ID, true)
+					if err != nil {
+						return err
+					}
+					active, err := n.Active(ctx, status.PID)
+					if err != nil {
+						return err
+					}
+					if !active {
+						return diag.New("diagnostic.runtime.systemDNSInactive", "Start and verify host TUN before enabling system DNS")
+					}
+				}
 				return nil
 			}
 		}

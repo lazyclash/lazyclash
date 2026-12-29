@@ -19,9 +19,12 @@ import (
 )
 
 type Snapshot struct {
-	TUN       bool
-	TUNActual *bool // Listener and routing observed together. Nil when unknown.
-	TUNError  string
+	TUN             bool
+	TUNActual       *bool // Listener and routing observed together. Nil when unknown.
+	TUNError        string
+	SystemDNS       bool
+	SystemDNSActual *bool  // nil when the requested policy could not be verified.
+	SystemDNSError  string `json:",omitempty"`
 
 	TUNDiagnostic       error `json:"-"`
 	Installed           bool
@@ -157,7 +160,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		readCtx, stop := snapshotReadContext(ctx, 2*time.Second)
 		query.fetch(readCtx, client)
 		if query.configErr == nil && query.config.TUN {
-			n, err := a.networkFor(query.source.Installation, "")
+			n, err := a.systemDNSNetwork(query.source.Installation, out.SystemDNS)
 			if err == nil {
 				query.routed, err = n.Active(readCtx, query.source.PID)
 			}
@@ -169,6 +172,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		}
 		read = query
 	}
+	out.describeSystemDNS()
 	out.TerminalProxy = a.terminalProxyStatus()
 	out.TerminalBypass = terminalBypassPreview(out.TerminalBypass.Custom, out.TerminalProxy)
 	// Publishing also touches other sessions. Keep the current shell's
@@ -186,6 +190,7 @@ func (a *App) inspectSnapshotLocked(ctx context.Context, out *Snapshot) (manifes
 	}
 	if err == nil {
 		out.TUN = m.TUN
+		out.SystemDNS = m.SystemDNS
 		out.Installed = true
 		out.ConfigReady = true
 		out.Version = m.Version

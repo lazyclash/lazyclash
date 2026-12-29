@@ -40,6 +40,10 @@ func (c tunClaim) policy(family string) []policyRule {
 			// packets must never be steered into an unprivileged TUN queue.
 			args = append(args, "iif", "lo")
 			match["iif"] = "lo"
+			if uid == c.ResolvedUID && uid != 0 && table != 0 {
+				args = append(args, "to", dnsEndpoint)
+				match["dst"] = dnsEndpoint
+			}
 			if source != "" {
 				prefix := netip.MustParsePrefix(source)
 				args = append(args, "from", source)
@@ -70,19 +74,29 @@ func (c tunClaim) policy(family string) []policyRule {
 	if family == "-6" || c.OwnerUID == 0 {
 		add(10, "", 0, 0)
 	}
+	shift := 0
 	if c.OwnerUID == 0 {
 		// The dedicated proxy identity must follow the original policy, even
 		// when there is no default route in main.
 		add(0, "", c.CoreUID, 0)
+		if c.ResolvedUID != 0 {
+			// Only the dedicated endpoint belongs in Mihomo. Preserve the
+			// original route for split DNS, including physical port 53.
+			if family == "-4" {
+				add(1, "", c.ResolvedUID, r.Table)
+			}
+			add(2, "", c.ResolvedUID, 0)
+			shift = 2
+		}
 	}
 	if family == "-4" {
-		add(1, subnet4.Masked().String(), c.OwnerUID, r.Table)
-		add(2, "0.0.0.0/32", c.OwnerUID, r.Table)
+		add(shift+1, subnet4.Masked().String(), c.OwnerUID, r.Table)
+		add(shift+2, "0.0.0.0/32", c.OwnerUID, r.Table)
 	} else {
-		add(1, subnet6.Masked().String(), c.OwnerUID, r.Table)
-		add(2, "::/1", c.OwnerUID, 0)
-		add(3, "8000::/1", c.OwnerUID, 0)
-		add(4, "", c.OwnerUID, r.Table)
+		add(shift+1, subnet6.Masked().String(), c.OwnerUID, r.Table)
+		add(shift+2, "::/1", c.OwnerUID, 0)
+		add(shift+3, "8000::/1", c.OwnerUID, 0)
+		add(shift+4, "", c.OwnerUID, r.Table)
 	}
 	return rules
 }

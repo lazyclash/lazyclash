@@ -23,7 +23,7 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 		t.Fatal("unexpected release commands:", got)
 	}
 	core, _, _ := root.Find([]string{"core"})
-	if got := strings.Join(public(core), " "); got != "start stop restart enable disable install upgrade uninstall" {
+	if got := strings.Join(public(core), " "); got != "system-dns start stop restart enable disable install upgrade uninstall" {
 		t.Fatal("unexpected core commands:", got)
 	}
 	unit, _, _ := root.Find([]string{"__service"})

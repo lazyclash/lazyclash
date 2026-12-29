@@ -277,7 +277,7 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 	}
 	if p.Reloading == nil || *p.Reloading != profileProcess(status) {
 		if p.TUNChange != nil {
-			c, networkErr := a.networkFor(m.ID, p.TUNChange.Operation)
+			c, networkErr := a.policyNetwork(m.ID, p.TUNChange.Operation, m.SystemDNS)
 			if networkErr != nil {
 				return networkErr
 			}

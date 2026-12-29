@@ -25,6 +25,9 @@ type generationChange struct {
 }
 
 func (a *App) stageGeneration(old string, m manifest, cfg []byte, candidate *geoCandidate) (*generationChange, error) {
+	if err := validateSystemDNS(m, cfg); err != nil {
+		return nil, err
+	}
 	base := filepath.Join(a.Home, "installation")
 	files, err := a.createGeneration(base, m, cfg)
 	if err != nil {

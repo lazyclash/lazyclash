@@ -37,12 +37,16 @@ func (w *worker) identity(r request) (Lifecycle, error) {
 		return t, errors.New("invalid TUN request")
 	}
 	if w.uid == 0 {
+		t.systemDNS = r.SystemDNS
 		uid, _, err := service.ServiceIdentity(r.Service)
 		if err != nil {
 			return t, err
 		}
 		t.coreUID = uid
 	} else {
+		if r.SystemDNS {
+			return t, errors.New("system DNS requires host TUN")
+		}
 		g, err := readGrant(w.uid)
 		if err != nil || !g.matches(r) {
 			return t, errors.New("TUN authorization is missing or expired")
@@ -129,6 +133,9 @@ func (w *worker) handle(ctx context.Context, r request) (bool, error) {
 				return false, nil
 			}
 			return false, errors.New("TUN conflict: another installation owns the network session")
+		}
+		if r.Verb != "withdraw" && r.Verb != "release" && r.SystemDNS != w.lease.systemDNS {
+			return false, errors.New("system DNS setting differs from the current TUN session; restart TUN")
 		}
 		t = *w.lease
 	}

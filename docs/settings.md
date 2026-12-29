@@ -230,6 +230,18 @@ lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决�
 - 覆写不修改系统 DNS，也不开放独立的 DNS 监听端口。TUN 运行时仍要求内核 DNS 开启。设置卡片和状态 JSON 不展示上游地址。
 - 「缓存 Fake-IP 映射」单独控制 `profile.store-fake-ip`，默认关闭。需要跨重启复用映射时开启，适用于使用 Fake-IP 的配置。
 
+**整机 TUN 的系统 DNS 接管**默认关闭，与 DNS 增强模式和 DNS 覆写分别管理。仅 Linux 系统实例的管理员可以授权。建议使用[系统级安装](service-scopes.md#切换安装位置)的客户端，运行 `sudo lazyclash` 进入系统实例。先开启整机 TUN 并确认路由生效，再在虚拟网卡设置中选择「接管系统 DNS」并确认。更改会重启运行中的 Mihomo，现有连接会中断。也可以使用：
+
+```sh
+sudo lazyclash core system-dns on --yes
+sudo lazyclash status --json
+sudo lazyclash core system-dns off
+```
+
+`SystemDNS` 表示已保存的授权，`SystemDNSActual` 表示本实例是否已接管。值为 `null` 时检查 `SystemDNSError` 和 `TUNError`。停核期间保留授权，关闭整机 TUN 会取消授权。普通用户的 TUN 和订阅均无法开启接管。
+
+接管依赖 systemd-resolved、`resolvectl` 及指向 `127.0.0.53` 的系统解析配置。默认查询经 TUN 链路的 `~.` 交给 Mihomo，更具体的 VPN 路由域继续优先。已有其他默认解析域时应先检查冲突。应用自带的 DoH、DoT 不在接管范围内。为 VPN 入口配置例外时还要确认上游解析和实际出口，单独过滤 Fake-IP 无法保证连通。
+
 ### 运行与资源
 
 | 设置项 | 新实例默认值 | 用途 |

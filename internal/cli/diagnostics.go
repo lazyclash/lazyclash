@@ -36,6 +36,30 @@ func newStatusCommand(backend func() *app.App) *cobra.Command {
 	return cmd
 }
 
+func newSystemDNSCommand(backend func() *app.App) *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{Use: "system-dns on|off [--yes]", Short: "Manage host TUN system DNS", ValidArgs: []string{"on", "off"}}
+	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm host-wide DNS changes and restart")
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if err := exactArgs(1)(cmd, args); err != nil {
+			return err
+		}
+		if args[0] == "on" && !yes {
+			return usageError{diag.New("diagnostic.cli.systemDNSConfirmation", "Use --yes to confirm host-wide DNS changes and restart Mihomo")}
+		}
+		return onlyValidArgs(cmd, args)
+	}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		a := backend()
+		s, err := a.Snapshot(cmd.Context())
+		if err != nil {
+			return err
+		}
+		return a.SetObservedSystemDNS(cmd.Context(), args[0] == "on", s.TUNReview())
+	}
+	return cmd
+}
+
 func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot) error {
 	tr := locale.T
 	var summary strings.Builder
@@ -117,6 +141,16 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 			}
 			row(label, state)
 		}
+		if s.Capabilities.HostDNS() || s.SystemDNS {
+			row("tun.dnsPolicy", tr(map[bool]string{true: "dashboard.control.on", false: "dashboard.control.off"}[s.SystemDNS]))
+			actual := tr("dashboard.status.unknown")
+			if s.SystemDNSError != "" {
+				actual += " · " + locale.Diagnostic(s.SystemDNSError, s.TUNDiagnostic)
+			} else if s.SystemDNSActual != nil {
+				actual = tr(map[bool]string{true: "tun.dnsActive", false: "tun.dnsInactive"}[*s.SystemDNSActual])
+			}
+			row("tun.dnsRuntime", actual)
+		}
 		switch {
 		case s.Capabilities.Backend == service.BuiltinBackend:
 			row("cli.status.autostart", tr("dashboard.status.unsupported"))
@@ -188,6 +222,9 @@ func diagnose(w io.Writer, locale i18n.Localizer, s app.Snapshot) error {
 	}
 	if s.Service.Active && s.TUNError != "" {
 		return errors.New(safe(locale.Diagnostic(s.TUNError, s.TUNDiagnostic)))
+	}
+	if s.SystemDNSError != "" {
+		return errors.New(safe(s.SystemDNSError))
 	}
 	if s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user" && s.Installed {
 		switch {

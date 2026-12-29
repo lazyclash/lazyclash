@@ -18,6 +18,7 @@ import (
 // Freeze both the traffic scope and the expected process before leaving
 // the UI for sudo. Only the terminal handles the password.
 type tunConfirmation struct {
+	systemDNS                bool
 	enable, reviewedMismatch bool
 	user, authorize, revoke  bool
 	review                   app.TUNReview
@@ -74,12 +75,25 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 	}
 	change := m.tunConfirm
 	m.form, m.tunFocus, m.tunConfirm = "", "", tunConfirmation{}
-	if id == "tun.cancel" || !m.tunAvailable() || !change.revoke && change.enable == m.snapshot.TUN {
+	if id == "tun.cancel" || !m.tunAvailable() {
 		return nil
 	}
 	if change.review != m.snapshot.TUNReview() || change.revoke && m.snapshot.TUN {
 		m.prepareNotification("tun", m.tr("tun.title"))
 		m.failure = m.tr("tun.changed")
+		return nil
+	}
+	if change.systemDNS {
+		if !m.snapshot.CanChangeSystemDNS() || m.snapshot.SystemDNS == change.enable {
+			m.failure = m.tr("tun.changed")
+			return nil
+		}
+		backend := m.backend
+		return m.begin(m.tr("tun.applying"), m.tr("tun.dnsSaved"), func(ctx context.Context) error {
+			return backend.SetObservedSystemDNS(ctx, change.enable, change.review)
+		}, notificationOperation{Key: "tun", Context: m.tr("tun.dnsPolicy")})
+	}
+	if !change.revoke && change.enable == m.snapshot.TUN {
 		return nil
 	}
 	if change.revoke {
@@ -94,7 +108,17 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 	return m.applyTUN(change)
 }
 
+func systemDNSAction(enable bool) string {
+	if enable {
+		return "tun.dnsEnable"
+	}
+	return "tun.dnsDisable"
+}
+
 func (c tunConfirmation) action() string {
+	if c.systemDNS {
+		return systemDNSAction(c.enable)
+	}
 	if c.revoke {
 		return "tun.revoke"
 	}
@@ -134,6 +158,15 @@ func (m *Model) tunConfirmationBlock() (int, layout.Block) {
 	}
 	if m.tunConfirm.revoke {
 		title, scope, impact = "tun.revoke_title", "tun.revoke_scope", m.tr("tun.revoke_impact")
+	}
+	if m.tunConfirm.systemDNS {
+		title, scope = m.tunConfirm.action(), "tun.dnsScope"
+		if !m.tunConfirm.enable {
+			scope = "tun.dnsRestore"
+		}
+		if m.tunConfirm.review.Running {
+			impact = m.tr("tun.dnsRestart")
+		}
 	}
 	details := []string{theme.Render(m.tr(scope), theme.Warning, modalBackground, false)}
 	if m.tunConfirm.authorize {

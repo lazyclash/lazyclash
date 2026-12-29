@@ -4,6 +4,16 @@ Linux 提供两个独立作用域。普通用户管理自己的 `user` 实例，
 
 `sudo lazyclash` 选择 root 的独立实例，不复制、接管或切换原用户的配置与服务。普通用户在 TUN 首次授权和撤权时通过 sudo 确认，原用户实例和托管方式保持不变。内置托管后续用固定的免交互 sudo 命令唤起网络工作进程。项目尚未发行，不维护旧 unit、manifest、路径或命令的兼容层，不自动迁移旧安装。
 
+## 切换安装位置
+
+管理全机 TUN 和系统 DNS 接管时，建议使用由 root 管理的 `/usr/local/bin/lazyclash`。`sudo` 的命令搜索路径可能不含 `~/.local/bin`，也不一定包含 `/root/.local/bin`。不要把系统入口软链接到普通用户可改写的程序。
+
+1. 用 `command -v lazyclash` 确认当前入口，记下版本和安装方式。脚本安装的旧客户端可先移到 `PATH` 外备份；通过 npm 或 Homebrew 安装的客户端应由原渠道卸载。无需卸载 Mihomo 或删除实例数据。
+2. 下载并检查[安装脚本](https://lazyclash.pages.dev/install.sh)，在脚本所在目录运行 `sudo sh ./install.sh`。脚本默认下载官方稳定版；若要保留自定义构建，请由管理员核验并安装对应的二进制文件，不要用发行版覆盖。
+3. 新开终端，用 `command -v lazyclash` 和 `sudo sh -c 'command -v lazyclash'` 核对两者是否都指向 `/usr/local/bin/lazyclash`。若 `sudo` 找不到命令，可直接指定完整路径。
+
+官方系统级客户端使用 `sudo /usr/local/bin/lazyclash upgrade` 升级。更换客户端路径不会迁移个人订阅，也不会自动开启全机 TUN 或系统 DNS 接管。
+
 ## 作用域、路径与身份
 
 | 项目 | 普通用户 `user` | root `system` |

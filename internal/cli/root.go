@@ -88,6 +88,7 @@ func newCommand(home, name string, args []string) *cobra.Command {
 	)
 	root.AddCommand(core)
 	add(root, "instance", newDoctorCommand(current))
+	add(core, "runtime", newSystemDNSCommand(current))
 	root.AddCommand(newClientUpgradeCommand(home, name))
 	service := func() serviceBackend { return backend }
 	for _, action := range []string{"start", "stop", "restart"} {

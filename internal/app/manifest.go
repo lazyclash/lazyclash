@@ -17,6 +17,7 @@ import (
 type manifest struct {
 	Backend            string                 `json:"backend"`
 	TUN                bool                   `json:"tun"`
+	SystemDNS          bool                   `json:"system_dns,omitempty"`
 	LifecycleSHA       string                 `json:"lifecycle_sha256,omitempty"`
 	Build              *buildRecord           `json:"build,omitempty"`
 	EditNotices        int                    `json:"edit_notices,omitempty"`

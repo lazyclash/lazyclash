@@ -13,6 +13,7 @@ import (
 
 type Client struct {
 	Service, Instance, Key string
+	SystemDNS              bool
 	// A cold start uses the manager's invocation ID across pre/post hooks.
 	// An interactive transition gets a fresh operation ID.
 	Operation string
@@ -67,6 +68,7 @@ type request struct {
 	Verb, Service, Instance, Key, Operation string
 	PID                                     int
 	StartTicks                              uint64
+	SystemDNS                               bool `json:",omitempty"`
 }
 
 type response struct {
@@ -75,5 +77,5 @@ type response struct {
 }
 
 func (c Client) identity() request {
-	return request{Service: c.Service, Instance: c.Instance, Key: c.Key, Operation: c.Operation}
+	return request{Service: c.Service, Instance: c.Instance, Key: c.Key, Operation: c.Operation, SystemDNS: c.SystemDNS}
 }
