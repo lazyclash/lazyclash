@@ -91,6 +91,7 @@ type FieldOwnership struct {
 // ConfigEditView records the effective routes and their editable source anchors.
 // Fields may contain private configuration values and are only for inspection on demand.
 type ConfigEditView struct {
+	DNSOrigins       DNSOrigins `json:"-" yaml:"-"`
 	Rules            []RuleRow
 	RuleEditorRows   []RuleRow // Effective order including suppressed source rows at their anchors.
 	Proxies          []OutboundRow

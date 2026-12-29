@@ -202,7 +202,7 @@ func TestSettingsUseOneRowSpacingWhenRoomy(t *testing.T) {
 			check(gridCard(o, 0), 1, 10)
 			check(gridCard(o, 1), 4, 5, 1)
 			o.Tab = Network
-			check(gridCard(o, 1), 4, 4, 2)
+			check(gridCard(o, 1), 4, 4, 3)
 			o.Tab = Resources
 			check(gridCard(o, 1), 4, 2, 5)
 		}

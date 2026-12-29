@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/testutil"
-
 	"context"
 	"errors"
 	"net/url"
@@ -18,11 +16,22 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 // TestSettingsPTYFixture runs the real TUI using only an opt-in memory backend.
 // Setting writes and port reads are observed without storage or services.
 func TestSettingsPTYFixture(t *testing.T) {
+	runSettingsPTY(t, false)
+}
+
+// A separate entry point prevents older --binary fixtures without the fake
+// resolver from accepting the driver's lookup keystrokes.
+func TestSettingsDNSPTYFixture(t *testing.T) {
+	runSettingsPTY(t, true)
+}
+
+func runSettingsPTY(t *testing.T, dns bool) {
 	report := ptyReportPath(t, "SETTINGS")
 	b := &settingsPTYBackend{
 		coreSettings:    mihomo.DefaultGeneralSettings(),
@@ -37,6 +46,24 @@ func TestSettingsPTYFixture(t *testing.T) {
 			Capabilities: app.Capabilities{Backend: service.SystemdBackend, Autostart: app.Capability{Supported: true}, Scope: "user", Runtime: app.Capability{Supported: true}},
 		}},
 	}
+	if dns {
+		b.dnsOverride = mihomo.DNSOverride{
+			Enabled: true, EnhancedMode: "fake-ip", Nameservers: "192.0.2.53\n192.0.2.54",
+			Bootstrap: "192.0.2.1", ProxyDNS: "192.0.2.2",
+		}
+		testutil.NoError(t, b.dnsOverride.SetRoutes([]mihomo.DNSRoute{
+			{Domain: "lab.example", Real: true, Servers: "192.0.2.8", Interface: "wg0"},
+			{Domain: "+.dev.example", Servers: "https://resolver.example/dns-query?token=qa-canary"},
+			{Domain: "nas.example", Real: true},
+		}))
+		b.snapshot.DNSDomains = []string{"lab.example", "+.dev.example", "base.example"}
+		b.snapshot.DNSPolicies = []mihomo.DNSPolicySummary{
+			{Domain: "lab.example", Real: true, RealSource: "instance", ServerCount: 1, ServerSource: "instance"},
+			{Domain: "+.dev.example", ServerCount: 1, ServerSource: "instance"},
+			{Domain: "base.example", ServerCount: 2, ServerSource: "global"},
+			{Domain: "nas.example", Real: true, RealSource: "instance"},
+		}
+	}
 	if os.Getenv("LAZYCLASH_SETTINGS_PTY_TUN") == "1" {
 		b.snapshot.TUN, b.snapshot.TUNActual = true, new(true)
 		b.snapshot.Capabilities.TUNScope = "uid"
@@ -47,12 +74,26 @@ func TestSettingsPTYFixture(t *testing.T) {
 	}
 	language := ptyLanguage("SETTINGS")
 	b.preferences.Language = language
+	if dns {
+		b.probeDNSIPv4 = func(name string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if source != (app.ConfigSource{}) {
+				t.Error("unexpected TUN lookup in inactive fixture")
+			}
+			b.dnsLookups = append(b.dnsLookups, name)
+			return app.DNSProbeResult{Status: "ok", Answer: "192.0.2.11, 192.0.2.12", Elapsed: 17 * time.Millisecond},
+				app.DNSProbeResult{Status: "skipped"}
+		}
+	}
 	testutil.NoError(t, Run(context.Background(), b, b))
 	b.mu.Lock()
 	saved := b.preferences
 	coreChanges := b.coreChanges
 	authCounts := b.authCounts
 	bindAddress := b.runtimeSettings.BindAddress
+	dnsSaves := b.dnsSaves
+	dnsLookups := b.dnsLookups
 	b.mu.Unlock()
 	writePTYReport(t, report, map[string]any{
 		"language_saves": b.languages.Load(), "hint_saves": b.hints.Load(), "port_reads": b.portReads.Load(),
@@ -65,6 +106,8 @@ func TestSettingsPTYFixture(t *testing.T) {
 		"core_changes": coreChanges,
 		"auth_changes": authCounts,
 		"bind_address": bindAddress,
+		"dns_saves":    dnsSaves,
+		"dns_lookups":  dnsLookups,
 	})
 }
 
@@ -76,6 +119,8 @@ type settingsPTYBackend struct {
 	runtimeSettings                                         app.RuntimeSettings
 	coreChanges                                             [][2]string
 	dnsOverride                                             mihomo.DNSOverride
+	dnsSaves                                                []bool
+	dnsLookups                                              []string
 	authUsers, pendingAuthUsers                             []app.ProxyAuthUser
 	authCounts                                              []int
 	languages, hints, themes, icons, portReads, portApplies atomic.Int64
@@ -126,7 +171,12 @@ func (b *settingsPTYBackend) SaveCoreSettings(ctx context.Context, edit app.Core
 		return nil, err
 	}
 	if edit.DNS != nil {
-		b.dnsOverride = *edit.DNS
+		next, err := edit.DNS.Normalize()
+		if err != nil {
+			return nil, err
+		}
+		b.dnsOverride = next
+		b.dnsSaves = append(b.dnsSaves, next.Enabled)
 		return nil, nil
 	}
 	if os.Getenv("LAZYCLASH_SETTINGS_PTY_KEEPALIVE_RESTART") == "1" && confirm == nil {

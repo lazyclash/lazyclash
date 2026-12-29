@@ -508,6 +508,19 @@ def check_tun_dns(dns):
     assert dns.queries > previous
 
 
+def check_dns_probe(instance, active):
+    # Hosts resolves localhost to loopback. Mihomo must query our fixture
+    # independently, even with a non-default virtual network.
+    result = json.loads(instance.use_case("dns-probe", "localhost").stdout)
+    assert result["System"]["Status"] == "ok"
+    assert "127.0.0.1" in result["System"]["Answer"].split(", ")
+    if active:
+        assert result["Core"]["Status"] == "ok" and result["Core"]["Answer"] == "203.0.113.77"
+    else:
+        assert result["Core"]["Status"] == "skipped" and not result["Core"]["Answer"]
+    print(f"Independent hosts and Mihomo DNS results verified (system={instance.root}, TUN={active})", flush=True)
+
+
 def has_ipv6_route():
     # Check before the first managed device is created. No DNS or packet I/O.
     try:
@@ -929,7 +942,9 @@ def run_scopes(args, work, binary):
             "ipv6: true\n"
             "tun:\n  enable: true\n  mtu: 1450\n  auto-route: true\n  auto-detect-interface: true\n"
             "  dns-hijack: [any:53, tcp://any:53]\n"
-            "dns:\n  enable: true\n  ipv6: true\n  enhanced-mode: redir-host\n  nameserver: [udp://%s:%d]\n"
+            "dns:\n  enable: true\n  ipv6: true\n  enhanced-mode: redir-host\n"
+            "  use-hosts: false\n  use-system-hosts: false\n  fake-ip-range: 198.19.0.1/16\n"
+            "  nameserver: [udp://%s:%d]\n"
             "proxies:\n  - name: fixture\n    type: http\n    server: %s\n    port: %d\n"
             "proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [fixture]\n"
             'rules: ["IP-CIDR,127.0.0.0/8,DIRECT,no-resolve", "MATCH,PROXY"]\n' %
@@ -937,14 +952,17 @@ def run_scopes(args, work, binary):
         for instance in (user, root):
             profile_id = apply_fixture(instance, profile)
             assert not instance.status()["TUN"], "Subscription bypassed the saved switch"
+        check_dns_probe(user, False)
         grant_in_tui(user, module.Terminal, work)
         check_tun_family(user, fixture, dns, has_ipv6)
+        check_dns_probe(user, True)
         check_network_namespace(user)
         check_live_tun_observation(user)
         check_profile_address_family(user, fixture, dns, has_ipv6)
         user.use_case("tun", "off")
         grant_in_tui(root, module.Terminal, work)
         check_tun_family(root, fixture, dns, has_ipv6)
+        check_dns_probe(root, True)
         before = root.process()
         root.use_case("profile", "apply", profile_id)
         assert_subscription_generations(root)

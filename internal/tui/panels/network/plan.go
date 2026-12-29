@@ -112,6 +112,7 @@ func (p *Model) DiscardDraft() {
 	p.Viewport.SetContent("")
 	p.StartConflict = nil
 	p.Core = nil
+	p.query = dnsQuery{}
 	p.Access = accessDraft{}
 	p.Terminal, p.BypassOriginal, p.TUN = TerminalDraft{}, proxy.BypassRules{}, TUNDraft{}
 	p.clearReview()
@@ -125,6 +126,9 @@ func (p *Model) AcceptsAction(id string) bool {
 	}
 	if p.StartConflict != nil || id == "ports.cancel" {
 		return true
+	}
+	if p.Kind == DNSQueryID {
+		return id == queryID || id == testDNSID
 	}
 	switch p.Step {
 	case "review":

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
 func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
@@ -39,6 +40,11 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.openNetwork("auth")
 	case "settings.tcpKeepAlive", "settings.dnsOverride":
 		m.openCoreEditor(id)
+		return true, nil
+	case network.DNSQueryID:
+		if m.pageSelectionMenuAvailable("settings") && m.snapshot.Installed && !m.snapshotStale {
+			m.network = network.NewDNSQuery("", nil)
+		}
 		return true, nil
 	case "settings.geoUpdateInterval":
 		return true, m.openCoreNumber(id)

@@ -190,7 +190,7 @@ func (m *Model) settingsContextHelp() string {
 		label = settings.GeoAction(m.snapshot.Service.Active, false)
 	case "settings.copyProxyAddress":
 		return m.controlActionHelp(m.tr(settings.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount, "settings.copyPlainProxyAddress")))
-	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.tcpKeepAlive", "settings.dnsOverride":
+	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.tcpKeepAlive", "settings.dnsOverride", "settings.dnsQuery":
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	case "settings.language":
 		label = "settings.chooseLanguage"

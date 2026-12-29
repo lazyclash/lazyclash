@@ -3,7 +3,6 @@ package controller
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -91,13 +90,12 @@ dns:
 				rules, err := client.Rules(ctx)
 				return err == nil && len(rules) != 0 && client.ConfirmDNS(ctx) == nil
 			})
-			raw, err := client.request(ctx, http.MethodGet, "/dns/query?name=fixture.example&type=A", nil)
+			answers, err := client.QueryDNSIPv4(ctx, "fixture.example")
 			testutil.NoError(t, err)
-			var reply struct{ Answer []struct{ Data string } }
-			if json.Unmarshal(raw, &reply) != nil || len(reply.Answer) != 1 {
+			if len(answers) != 1 {
 				t.Fatal("expected one DNS answer from the local resolver")
 			}
-			if got := reply.Answer[0].Data; got != tc.want {
+			if got := answers[0].String(); got != tc.want {
 				t.Errorf("DNS answer = %q, want %q from the first matching policy", got, tc.want)
 			}
 			if _, err := client.TestProxyDelay(ctx, "local", proxy.URL, ProxyDelayTimeout); err != nil {

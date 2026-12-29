@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -246,6 +247,16 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		}
 		return nil
 	}
+	if p.Kind == network.DNSQueryID && id != "ports.cancel" {
+		var source app.ConfigSource
+		if !m.snapshotStale && m.snapshotReadError == nil {
+			source = m.snapshot.DNSProbeSource()
+		}
+		ctx, backend := m.ctx, m.backend
+		return m.networkEditor().DNSQueryAction(id, func(name string) (app.DNSProbeResult, app.DNSProbeResult) {
+			return backend.ProbeDNSIPv4(ctx, name, source)
+		})
+	}
 	if strings.HasPrefix(id, "bypass.") {
 		return m.bypassAction(id)
 	}
@@ -259,6 +270,11 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		return m.networkTUNActivate(id)
 	}
 	if p.Core != nil && p.Step == "edit" {
+		if domain, ok := p.DNSRouteQuery(id); ok {
+			parent := *p
+			*p = network.NewDNSQuery(domain, &parent)
+			return nil
+		}
 		if handled, cmd := m.networkEditor().ActivateCoreField(id); handled {
 			if id == network.CoreEnabledID {
 				m.animateSwitch(id, p.Core.Enabled)
@@ -365,6 +381,9 @@ func (m *Model) networkKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
+	if p.Kind == network.DNSOverrideID && (key == "shift+f10" || key == "menu") && !k.IsRepeat && p.DNSRuleMenu(p.Focus) {
+		return nil
+	}
 	action, cmd := p.HandleKey(k, m.locale)
 	if action != "" {
 		return m.activateNetwork(action)
@@ -375,6 +394,14 @@ func (m *Model) networkKey(k tea.KeyPressMsg) tea.Cmd {
 func (m *Model) networkMouse(event tea.MouseMsg) tea.Cmd {
 	id, activate := m.network.Pointer(event, m.targets)
 	m.hover = id
+	if m.network.Kind == network.DNSOverrideID && !m.busy {
+		if click, ok := event.(tea.MouseClickMsg); ok && click.Button == tea.MouseRight && m.network.DNSRuleMenu(id) {
+			return nil
+		}
+		if activate && m.network.SelectDNSRule(id) {
+			return nil
+		}
+	}
 	if !activate {
 		return nil
 	}

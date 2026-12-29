@@ -68,6 +68,9 @@ func (p *Model) EditingAccess() bool {
 }
 
 func (p *Model) FirstField() string {
+	if p.Kind == DNSOverrideID && p.Core.tab != basicID {
+		return p.Core.tab
+	}
 	if p.Kind == "tun" {
 		return "tun.field.device"
 	}

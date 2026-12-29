@@ -223,7 +223,7 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			o := dashboardOptions{Locale: i18n.New(language), Height: size.terminalHeight, Snapshot: settingsTestSnapshot()}
 			want := [][]string{
 				{"runtime-settings", "settings.allowLAN", settings.AllowLANToggleID, "settings.accessRules", "settings.proxyAuth", "settings.copyProxyAddress", "settings.externalControl", settings.ExternalControlToggleID},
-				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.dnsOverride", "settings.storeFakeIP"},
+				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.dnsOverride", "settings.dnsQuery", "settings.storeFakeIP"},
 				{"settings.logLevel", "settings.findProcessMode", "settings.etagSupport", "settings.geoAutoUpdate", "settings.geodataLoader", settings.GeoManagerID},
 			}
 			// Narrow cards keep the manager and omit the duplicate shortcut.
@@ -270,7 +270,7 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			o.settingsTab = settings.Network
 			o.Snapshot.CoreSettings.DisableKeepAlive = "on"
 			network := settings.Mihomo(o.settingsView(), width)
-			for _, id := range []string{"settings.tcpKeepAlive", "settings.dnsOverride"} {
+			for _, id := range []string{"settings.tcpKeepAlive", "settings.dnsOverride", "settings.dnsQuery"} {
 				hit := findTarget(t, Model{targets: network.Targets}, id)
 				if hit.X != 0 || hit.W != width {
 					t.Fatalf("%s is not a full-row detail action: %+v", id, hit)

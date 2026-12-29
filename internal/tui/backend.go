@@ -17,6 +17,7 @@ import (
 type Backend interface {
 	downloads.Backend
 	Snapshot(context.Context) (app.Snapshot, error)
+	ProbeDNSIPv4(context.Context, string, app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult)
 	LookupIPInfo(context.Context) (netprobe.IPInfo, error)
 	TestWebsite(context.Context, prefs.Website) (netprobe.WebsiteResult, error)
 	ReadPreferences(context.Context) (prefs.Values, error)

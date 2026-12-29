@@ -50,6 +50,9 @@ func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 		input.CursorEnd()
 	}
 	if input.Value() != before {
+		if p.Kind == DNSOverrideID && p.Focus == nameID {
+			p.syncSuffix()
+		}
 		if p.Focus == BindAddressID {
 			p.Access.BindMenu.Dismiss()
 		}
@@ -59,6 +62,9 @@ func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 }
 
 func (p *Model) fieldEdited(id string, input *textinput.Model) {
+	if p.Kind == DNSQueryID {
+		p.query.pending, p.query.result = nil, nil
+	}
 	input.Err, p.Problem, p.Plan = nil, "", app.RuntimeSettingsPlan{}
 	if id == p.Access.bindField {
 		p.Access.bindField, p.Access.bindMessage = "", ""
@@ -90,8 +96,11 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 		}
 	}
 	var choices widget.Segmented
-	if p.Kind == DNSOverrideID && p.Step == "edit" && p.Core.Enabled {
-		for _, prefix := range []string{ModePrefix, IPv6Prefix} {
+	if p.Kind == DNSOverrideID && p.Step == "edit" {
+		if id := p.dnsKey(k.String()); id != "" {
+			return id, nil
+		}
+		for _, prefix := range []string{ModePrefix, IPv6Prefix, scopePrefix} {
 			if strings.HasPrefix(p.Focus, prefix) {
 				choices = p.dnsChoices(prefix, locale)
 				break
@@ -153,6 +162,13 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 			return "ports.start", nil
 		}
 		if p.Step == "edit" && p.Field(p.Focus) != nil {
+			if p.Kind == DNSQueryID {
+				return testDNSID, nil
+			}
+			if p.Kind == DNSOverrideID {
+				p.moveFocus(false)
+				return "", nil
+			}
 			return "ports.save", nil
 		}
 		return p.Focus, nil
@@ -202,6 +218,9 @@ func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover stri
 }
 
 func IsDisclosure(id string) bool {
+	if id == routesID || id == advancedID || strings.HasPrefix(id, "ports.route.open.") {
+		return true
+	}
 	switch id {
 	case TerminalBypassSection, SystemBypassSection, AuthBypassID, "ports.tlsSection", "ports.corsSection", "ports.advancedSection":
 		return true

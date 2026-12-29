@@ -33,7 +33,8 @@ type Model struct {
 	Current                   app.RuntimeSettings
 	Plan                      app.RuntimeSettingsPlan
 	Result                    app.RuntimeSettingsResult
-	Parent                    *Model // Terminal dialog suspended by the account picker.
+	Parent                    *Model // Dialog suspended while a child is open.
+	query                     dnsQuery
 	CopyTarget                *CopyTarget
 	PendingLANToggle          *bool
 	PendingControlToggle      *bool
@@ -63,6 +64,7 @@ func New() Model {
 // The editor uses the current language, terminal dimensions and controls.
 // A saved or suspended model does not retain presentation state from an old frame.
 type Editor struct {
+	DNSInterfaces  func(int) []string
 	Panel          *Model
 	Rows           modal.Rows
 	Locale         i18n.Localizer
@@ -75,6 +77,16 @@ type Editor struct {
 // Changed compares pending input to the saved values, including invalid text.
 func (p *Model) Changed() bool {
 	switch p.Kind {
+	case DNSOverrideID:
+		c := p.Core
+		if c == nil || p.Step != "edit" {
+			return false
+		}
+		if !c.Enabled || c.Enabled != c.savedDNS.Enabled {
+			return c.Enabled != c.savedDNS.Enabled
+		}
+		return c.DNS != c.savedDNS || p.Textarea(NameserversID).Value() != c.savedDNS.Nameservers ||
+			p.Textarea(bootstrapID).Value() != c.savedDNS.Bootstrap || p.Textarea(proxyDNSID).Value() != c.savedDNS.ProxyDNS
 	case "terminal":
 		return p.Terminal.Changed()
 	case "bypass":

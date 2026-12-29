@@ -207,6 +207,8 @@ python3 scripts/input-fields-pty.py --scenario website-address --scenario advanc
 
 `settings-pty.py --ports-only` 检查代理端口的分组和对齐、随机选号、开关悬停、停用后的端口保留、键盘焦点及保存。连续点击随机图标时，输入框、下一行和底部按钮应保持原位。测试仅短暂探测本机端口，使用内存后端。
 
+`settings-pty.py --dns-only` 在中英文 40×24、80×24、120×36 和 160×45 终端中检查域名分流、标签切换、查询返回、草稿保留、保存和恢复。此处使用模拟解析器。测试会检查带凭据上游的主机名和参数未出现在列表或终端输出中。
+
 `settings-pty.py --ipv6-only` 模拟运行中的双栈虚拟网卡，后端报告修改 IPv6 需要重启。在 160×45、80×24、40×24 检查断连提示、默认返回编辑和明确确认只保存一次。单独修改全局 IPv6 时的热加载由真实内核验收覆盖。
 
 `settings-pty.py --icons-only` 检查默认选择自动且无图形回复时显示基础图标、Nerd Fonts 预览取消与保存、预览和页头的两格间距、侧栏图标位置和菜单名居中、说明图标前的一格间距、说明图标两格都只显示提示且不触发整行设置、切回基础样式，以及切换图标时不发起字形查询。
@@ -221,6 +223,7 @@ python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
 python3 scripts/settings-pty.py --profile truecolor --tabs-only
 python3 scripts/settings-pty.py --ports-only
+python3 scripts/settings-pty.py --dns-only
 python3 scripts/settings-pty.py --ipv6-only
 python3 scripts/settings-pty.py --icons-only
 # 保留中英文图标截图，检查图标是否显示成空方块
@@ -514,6 +517,8 @@ sudo env LAZYCLASH_TEST_TUN_IPV6=1 "$dir/tun.test" -test.run '^TestTUNAutoIPv6Ro
 检查两种作用域的热切换、连续 20 轮关闭再开启时的 PID、用户单元文件、既有 CONNECT 隧道和 SOCKS5 UDP 出站映射、普通用户及其他账号和 root 的 HTTP 流量、DNS 劫持、IPv6 出口、并发竞争、启动占用、交接与资源释放。外部规则占用原生路由表时应拒绝接管并保留其他网络设置。测试还会短暂修改活动测试设备的 MTU 并加入指向该表的额外策略规则，核对两次状态异常和原样恢复。应用需要保留外部规则。支持 `unshare --net` 时，还会从另一个网络命名空间通过原用户的 systemd 总线尝试关闭 TUN，核对请求被拒绝，原配置代、归属和监听都保持不变。订阅热加载和连续开关后，分别检查系统与用户实例只保留当前和上一代已提交的订阅副本。异常退出只清理能够证明归属的资源，未知残留应阻止后续接管。
 
 请分别在有 IPv6 出口和没有 IPv6 出口的专用 VM 上验证。有出口时检查 IPv6 HTTP 经过 TUN。没有出口时，即使其他接口有局域网 IPv6 地址，TUN 也不应分配 IPv6 地址或安装 IPv6 规则。保持全局 IPv6 与 DNS IPv6 开启，使用同时含 IPv6 和 IPv4 地址的域名验证默认请求能回退到 IPv4。切换网络后重启内核，复查网卡、路由和配置热加载。
+
+DNS 查询对照使用隔离环境的 `localhost` 映射。系统解析应返回 `127.0.0.1`。测试配置指定非默认的虚拟地址段，关闭 Mihomo 自身的 hosts 读取，并用回环 UDP 服务回答 `203.0.113.77`。用户实例开启 TUN 前仅查询系统。开启后分别在用户和系统实例验证两份结果，避免把 hosts 映射误认为内核回答。
 
 脚本在用户实例上分别使用显式 `inet6-address: []` 和自动地址，关闭再开启全局 IPv6。检查保存值、控制接口回读、进程身份、路由和 DNS 响应。全局关闭时 AAAA 应答为空。全局开启时，即使 TUN 只接管 IPv4，也应收到测试 DNS 的 AAAA 记录。
 

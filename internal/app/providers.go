@@ -54,12 +54,21 @@ func (a *App) observeConfigRuntime(ctx context.Context) (configRuntime, string, 
 }
 
 func readConfigRuntime[T any](a *App, ctx context.Context, query func(controller.Client, context.Context) (T, error), changed error) (configRuntime, T, error) {
+	return readConfigRuntimeFor(a, ctx, nil, query, changed)
+}
+
+// Check an optional snapshot identity before sending a user-supplied query.
+// The usual readback also rejects a reload or a rollback during the request.
+func readConfigRuntimeFor[T any](a *App, ctx context.Context, expected *ConfigSource, query func(controller.Client, context.Context) (T, error), changed error) (configRuntime, T, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var zero T
 	before, revision, err := a.observeConfigRuntime(ctx)
 	if err != nil || before.State != "ready" {
 		return before, zero, err
+	}
+	if expected != nil && before.source != *expected {
+		return before, zero, changed
 	}
 	items, queryErr := query(before.client, ctx)
 	if err := ctx.Err(); err != nil {

@@ -2,6 +2,8 @@ package mihomo
 
 // AppliedConfig contains just the fields needed to load a managed generation.
 type AppliedConfig struct {
+	DNSPolicies []DNSPolicySummary `json:"-" yaml:"-"`
+	DNSDomains  []string           `json:"-" yaml:"-"`
 	GroupOrder  []string
 	ProxyUsers  []string `json:"-" yaml:"-"`
 	AccessRules AccessRules
@@ -39,6 +41,10 @@ func ReadAppliedConfig(raw []byte, mode string, general GeneralSettings) (Applie
 		return AppliedConfig{}, err
 	}
 	applied := AppliedConfig{ProxyUsers: users, AccessRules: rules, Mode: mode, General: general, TUN: tun, TUNIPv4Only: ipv4Only, TUNImpact: tunImpact(stringMapping(cfg["tun"]))}
+	applied.DNSPolicies = appliedDNSPolicies(cfg)
+	for _, row := range applied.DNSPolicies {
+		applied.DNSDomains = append(applied.DNSDomains, row.Domain)
+	}
 	// Ordering is a display hint. Only the live controller determines membership.
 	groups, _ := configEntries(cfg, "proxy-groups")
 	for _, item := range groups {

@@ -1,6 +1,7 @@
 package network
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -31,6 +32,7 @@ const (
 
 // CoreDraft tracks a core settings edit against one installed generation.
 type CoreDraft struct {
+	dnsEditor
 	generation   string
 	original     mihomo.GeneralSettings
 	DNS          mihomo.DNSOverride
@@ -49,6 +51,14 @@ func (m Editor) coreChoices(prefix string) widget.Segmented {
 
 func (p *Model) dnsChoices(prefix string, locale i18n.Localizer) widget.Segmented {
 	options := widget.Segmented{Surface: theme.ModalBackground, Focused: p.Focus, Disabled: !p.Core.Enabled}
+	if prefix == scopePrefix {
+		options.Items = []widget.Segment{{ID: exactID, Label: locale.T("dns.exact")}, {ID: suffixID, Label: locale.T("dns.suffix")}}
+		options.Selected = exactID
+		if p.Core.suffix {
+			options.Selected = suffixID
+		}
+		return options
+	}
 	options.Items = []widget.Segment{{ID: prefix, Label: locale.T("dns.inherit")}}
 	dns := p.Core.DNS
 	if !p.Core.Enabled {
@@ -67,7 +77,10 @@ func (p *Model) dnsChoices(prefix string, locale i18n.Localizer) widget.Segmente
 // Tab moves between fields. Arrow keys move within a segmented choice.
 // Re-enter each group at its saved choice, even after wrapping on narrow screens.
 func (p *Model) dnsTabStop(id string, locale i18n.Localizer) bool {
-	for _, prefix := range []string{ModePrefix, IPv6Prefix} {
+	if slices.Contains(dnsTabs, id) {
+		return id == p.Core.tab
+	}
+	for _, prefix := range []string{ModePrefix, IPv6Prefix, scopePrefix} {
 		if strings.HasPrefix(id, prefix) {
 			options := p.dnsChoices(prefix, locale)
 			if options.Contains(options.Focused) {
@@ -91,19 +104,13 @@ func (m Editor) CoreProposal() (app.CoreSettingsEdit, bool) {
 		return edit, edit.IPv6 != c.original.IPv6
 	}
 	if p.Kind == DNSOverrideID {
+		if c.page != "" {
+			return edit, false
+		}
 		next := c.savedDNS
 		if c.Enabled {
-			area := p.Textarea(NameserversID)
-			if area.Err != nil {
-				p.Problem = m.Locale.T("access.listTooLong")
-				return edit, false
-			}
 			next = c.DNS
-			next.Nameservers = area.Value()
-			var err error
-			next, err = next.Normalize()
-			if err != nil {
-				p.Problem, p.Focus, p.Reveal = layout.Clean(m.Locale.Error(err)), NameserversID, true
+			if !m.readDNS(&next) {
 				return edit, false
 			}
 		}
@@ -165,13 +172,20 @@ func (m Editor) CoreFields(d *modal.Document) {
 		}
 		return
 	}
+	m.dnsFields(d)
+}
+
+func (m Editor) dnsBasic(d *modal.Document) {
+	p := m.Panel
+	c := p.Core
 	m.ControlSwitch(d, CoreEnabledID, m.Locale.T("dns.enable"), c.Enabled)
 	d.Line(theme.Render(m.Locale.T("dns.description"), theme.Muted, theme.ModalBackground, false))
 	if m.TUN {
 		d.Line(theme.Render(m.Locale.T("dns.tun"), theme.Warning, theme.ModalBackground, false))
 	}
+	d.Blank()
 	for _, pair := range [][2]string{{ModePrefix, "dns.mode"}, {IPv6Prefix, "dns.ipv6"}} {
-		d.Blank()
+		d.PreferGap()
 		options := m.coreChoices(pair[0])
 		label := m.Locale.T(pair[1])
 		if room := d.Width - ansi.StringWidth(label) - 2; options.Rows(room) == 1 {
@@ -183,8 +197,8 @@ func (m Editor) CoreFields(d *modal.Document) {
 			AppendAccessFields(d, 0, options.Layout(d.Width))
 		}
 	}
-	d.Blank()
 	if c.Enabled {
+		d.Blank()
 		label, below := modal.FieldRule(m.Locale.T("dns.upstreams"), m.Locale.T("dns.upstreamRule"), d.Width)
 		d.Line(label)
 		m.Textarea(d, NameserversID, p.Problem != "" && p.Focus == NameserversID)
@@ -196,14 +210,8 @@ func (m Editor) CoreFields(d *modal.Document) {
 		}
 		return
 	}
-	d.Line(m.Locale.T("dns.upstreams"))
-	if c.savedDNS.Nameservers == "" {
-		d.Line(theme.Render(m.Locale.T("dns.inherit"), theme.Muted, theme.ModalBackground, false))
-	} else {
-		for upstream := range strings.SplitSeq(c.savedDNS.Nameservers, "\n") {
-			d.Line(theme.Render(layout.Clean(upstream), theme.Muted, theme.ModalBackground, false))
-		}
-	}
+	d.Blank()
+	d.ReviewRow(m.Locale.T("dns.upstreams"), m.savedDNSCount(c.savedDNS.Nameservers))
 }
 
 func (m Editor) keepAliveInput(d *modal.Document, columns widget.FieldLayout, id string, label widget.InputLabel, saved string) {
@@ -248,6 +256,13 @@ func (m Editor) CoreReview(d *modal.Document) {
 				upstreams = m.Locale.T("dns.serverCount", strings.Count(v.Nameservers, "\n")+1)
 			}
 			d.ReviewRow(m.Locale.T("dns.upstreams"), upstreams)
+			rules, _ := v.RouteList()
+			d.ReviewRow(m.Locale.T("dns.routes"), m.Locale.T("dns.count", len(rules)))
+			for _, item := range [][2]string{{"dns.bootstrap", v.Bootstrap}, {"dns.proxy", v.ProxyDNS}} {
+				if item[1] != "" {
+					d.ReviewRow(m.Locale.T(item[0]), m.Locale.T("dns.serverCount", strings.Count(item[1], "\n")+1))
+				}
+			}
 		}
 	}
 }
@@ -273,6 +288,7 @@ func NewCoreEditor(id string, s app.Snapshot, locale i18n.Localizer) Model {
 		p.Core.savedDNS, p.Core.DNS = s.DNSOverride, s.DNSOverride
 		area := widget.NewTextarea(s.DNSOverride.Nameservers, "", 3)
 		p.Access.Areas = map[string]*textarea.Model{NameserversID: area}
+		p.initDNS(s)
 		if area.Err != nil {
 			p.Problem = locale.T("access.listTooLong")
 		}
@@ -292,6 +308,11 @@ func NewCoreEditor(id string, s app.Snapshot, locale i18n.Localizer) Model {
 
 func (m Editor) ActivateCoreField(id string) (bool, tea.Cmd) {
 	p := m.Panel
+	if p.Kind == DNSOverrideID {
+		if ok, cmd := m.dnsAction(id); ok {
+			return true, cmd
+		}
+	}
 	if id == CoreEnabledID {
 		p.Core.Enabled = !p.Core.Enabled
 	} else if p.Core.Enabled {

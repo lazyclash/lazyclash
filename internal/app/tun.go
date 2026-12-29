@@ -284,6 +284,7 @@ func (a *App) tunConfig(ctx context.Context, next *manifest, raw []byte) ([]byte
 		return built.config, nil
 	}
 	// Losing the original inputs must never prevent disabling host TUN.
+	next.DNSOrigins = mihomo.DNSOrigins{}
 	if next.TUN && next.Build != nil {
 		return nil, err
 	}

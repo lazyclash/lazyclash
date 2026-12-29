@@ -173,6 +173,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	if _, released := msg.(tea.MouseReleaseMsg); !released {
 		m.setupLanguageFrame = nil
 	}
+	if result, ok := msg.(network.DNSResult); ok {
+		if m.network.AcceptDNS(result) {
+			m.layout()
+		}
+		return nil
+	}
 	if _, tick := msg.(about.Tick); tick || m.about != nil {
 		if handled, cmd := m.updateAbout(msg); handled {
 			return cmd

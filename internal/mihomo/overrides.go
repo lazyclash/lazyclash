@@ -77,6 +77,11 @@ func applyOverrideLayers(cfg map[string]any, global, profile []byte, policy inst
 	if err != nil {
 		return diag.New("diagnostic.config.profileOverrideLayer", "profile YAML override: %w", err)
 	}
+	if report != nil {
+		report.DNSOrigins.record(cfg, "subscription")
+		report.DNSOrigins.record(instance, "global")
+		report.DNSOrigins.record(local, "profile")
+	}
 	mergeMapping(cfg, instance)
 	mergeMapping(cfg, local)
 	if report != nil {
@@ -163,6 +168,7 @@ func (p instancePolicy) describe(cfg, global, local map[string]any, report *Conf
 		effective["inet6-address"] = []string{}
 	}
 	report.TUNFields = effective
+	report.DNSOrigins.apply(p, effective)
 	keys := maps.Clone(effective)
 	for _, key := range TUNSettingKeys() {
 		if _, ok := keys[key]; !ok {
@@ -185,7 +191,7 @@ func (p instancePolicy) describe(cfg, global, local map[string]any, report *Conf
 		record(path, owner, !sameTUNOverride(input, key, v))
 	}
 	dns, _ := cfg["dns"].(map[string]any)
-	for _, key := range []string{dnsEnableKey, "enhanced-mode", ipv6Key, "nameserver", "default-nameserver"} {
+	for _, key := range []string{dnsEnableKey, "enhanced-mode", ipv6Key, "nameserver", "default-nameserver", "nameserver-policy", "fake-ip-filter", "proxy-server-nameserver"} {
 		var owner EditSource
 		if key == dnsEnableKey && p.tun && tunNeedsDNS(effective) {
 			owner = EditSourceTUN

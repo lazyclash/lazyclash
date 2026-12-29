@@ -79,6 +79,15 @@ func output[T any](v T, err error) error {
 
 func run(ctx context.Context, a *app.App, args []string) error {
 	switch args[0] {
+	case "dns-probe":
+		if len(args) == 2 {
+			s, err := a.Snapshot(ctx)
+			if err != nil {
+				return err
+			}
+			system, core := a.ProbeDNSIPv4(ctx, args[1], s.DNSProbeSource())
+			return output(struct{ System, Core app.DNSProbeResult }{system, core}, nil)
+		}
 	case "generation-stats":
 		if len(args) == 1 {
 			stats, err := a.GenerationStats(ctx)

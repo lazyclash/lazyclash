@@ -19,30 +19,60 @@ type DNSOverride struct {
 	EnhancedMode string `json:"enhanced_mode,omitempty"`
 	IPv6         string `json:"ipv6,omitempty"`
 	Nameservers  string `json:"nameservers,omitempty"`
+	Bootstrap    string `json:"bootstrap,omitempty"`
+	ProxyDNS     string `json:"proxy_dns,omitempty"`
+	Routes       string `json:"routes,omitempty"` // Canonical JSON; keep preferences comparable.
 }
 
 // Normalize validates the editable fields without disclosing upstream URLs
 // in diagnostics. The installed core checks protocol-specific options.
 func (d DNSOverride) Normalize() (DNSOverride, error) {
-	if (d.EnhancedMode != "" && d.EnhancedMode != "fake-ip" && d.EnhancedMode != "redir-host") ||
-		(d.IPv6 != "" && d.IPv6 != "on" && d.IPv6 != "off") {
-		return d, invalidGeneralSetting()
+	if d.EnhancedMode != "" && d.EnhancedMode != "fake-ip" && d.EnhancedMode != "redir-host" {
+		return d, &DNSFieldError{Field: "enhanced-mode", Reason: "mode", cause: invalidGeneralSetting()}
 	}
+	if d.IPv6 != "" && d.IPv6 != "on" && d.IPv6 != "off" {
+		return d, &DNSFieldError{Field: "ipv6", Reason: "ipv6", cause: invalidGeneralSetting()}
+	}
+	for _, field := range []struct {
+		key  string
+		dest *string
+	}{{"nameserver", &d.Nameservers}, {"default-nameserver", &d.Bootstrap}, {"proxy-server-nameserver", &d.ProxyDNS}} {
+		value, err := normalizeServers(*field.dest, field.key, 0, false)
+		if err != nil {
+			return d, err
+		}
+		*field.dest = value
+	}
+	rules, err := d.RouteList()
+	if err != nil {
+		return d, err
+	}
+	err = d.SetRoutes(rules)
+	return d, err
+}
+
+func NormalizeServers(value string) (string, error) {
+	return normalizeServers(value, "nameserver", 0, false)
+}
+
+func normalizeServers(value, field string, rule int, bound bool) (string, error) {
 	var servers []string
 	line := 0
-	for raw := range strings.SplitSeq(d.Nameservers, "\n") {
+	for raw := range strings.SplitSeq(value, "\n") {
 		line++
 		s := strings.TrimSpace(raw)
 		if s == "" {
 			continue
 		}
 		if !validNameserver(s) {
-			return d, diag.New("diagnostic.settings.nameserver", "Check the DNS server on line %d. Enter one address per line.", line)
+			return "", &DNSFieldError{field, "server", line, rule, diag.New("diagnostic.settings.nameserver", "Check the DNS server on line %d. Enter one address per line.", line)}
+		}
+		if bound && strings.Contains(s, "#") {
+			return "", &DNSFieldError{"interface", "interfaceConflict", line, rule, diag.New("diagnostic.settings.dnsInterfaceConflict", "Rule %d: remove the interface or the # option on line %d.", rule, line)}
 		}
 		servers = append(servers, s)
 	}
-	d.Nameservers = strings.Join(servers, "\n")
-	return d, nil
+	return strings.Join(servers, "\n"), nil
 }
 
 func validNameserver(s string) bool {
@@ -83,6 +113,37 @@ func (d DNSOverride) fields() (map[string]any, error) {
 	if d.Nameservers != "" {
 		fields["nameserver"] = strings.Split(d.Nameservers, "\n")
 	}
+	if d.Bootstrap != "" {
+		fields["default-nameserver"] = strings.Split(d.Bootstrap, "\n")
+	}
+	if d.ProxyDNS != "" {
+		fields["proxy-server-nameserver"] = strings.Split(d.ProxyDNS, "\n")
+	}
+	routes, _ := d.RouteList()
+	var policy dnsPolicy
+	var filters []any
+	for _, r := range routes {
+		if r.Real {
+			filters = append(filters, r.Domain)
+		}
+		if r.Servers == "" {
+			continue
+		}
+		var servers []any
+		for s := range strings.SplitSeq(r.Servers, "\n") {
+			if r.Interface != "" {
+				s += "#" + r.Interface
+			}
+			servers = append(servers, s)
+		}
+		policy = append(policy, dnsPolicyEntry{r.Domain, servers})
+	}
+	if len(filters) > 0 {
+		fields["fake-ip-filter"] = filters
+	}
+	if len(policy) > 0 {
+		fields["nameserver-policy"] = policy
+	}
 	return fields, nil
 }
 
@@ -97,6 +158,33 @@ func (cfg configDocument) applyDNSOverride(fields map[string]any) error {
 		}
 		dns = make(map[string]any)
 		cfg["dns"] = dns
+	}
+	fields = maps.Clone(fields)
+	if policy, ok := fields["nameserver-policy"].(dnsPolicy); ok {
+		base, valid := dns["nameserver-policy"].(dnsPolicy)
+		if !valid && dns["nameserver-policy"] != nil {
+			return invalidConfigMapping()
+		}
+		fields["nameserver-policy"] = base.merge(policy)
+	}
+	if extra, ok := fields["fake-ip-filter"].([]any); ok {
+		mode := dns["fake-ip-filter-mode"]
+		base, valid := dns["fake-ip-filter"].([]any)
+		if mode != nil && mode != "blacklist" || !valid && dns["fake-ip-filter"] != nil {
+			return diag.New("diagnostic.settings.filterMode", "Real IP exceptions require a blacklist. Check the inherited fake-ip-filter-mode and filter list.")
+		}
+		seen := map[string]bool{}
+		for _, v := range base {
+			if s, ok := v.(string); ok {
+				seen[s] = true
+			}
+		}
+		for _, v := range extra {
+			if !seen[v.(string)] {
+				base = append(base, v)
+			}
+		}
+		fields["fake-ip-filter"] = base
 	}
 	maps.Copy(dns, fields)
 	return nil

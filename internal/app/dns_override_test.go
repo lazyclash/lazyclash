@@ -22,6 +22,60 @@ func dnsEdit(t *testing.T, a *App, dns mihomo.DNSOverride) CoreSettingsEdit {
 	return CoreSettingsEdit{Generation: generation, DNS: &dns}
 }
 
+func TestDNSPolicyOriginsAndRedaction(t *testing.T) {
+	a, _ := installedApp(t)
+	ctx := t.Context()
+	path := fixtureFile(t, "source.yaml", []byte(`dns:
+  nameserver-policy: {z: 192.0.2.1, a: 192.0.2.2, b: 192.0.2.3}
+  nameserver: [192.0.2.1]
+  fake-ip-filter: [old]
+rules: ['MATCH,DIRECT']
+`))
+	testutil.NoError(t, addTestSubscription(ctx, a, "saved", path))
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("dns: {nameserver-policy: {a: 192.0.2.2}, fake-ip-filter: [a, inherited], ipv6: true}")))
+	testutil.NoError(t, editProfileOverrides(t, a, "saved", []byte("dns: {nameserver-policy: {b: 192.0.2.3}, enhanced-mode: fake-ip}")))
+	d := mihomo.DNSOverride{Enabled: true, ProxyDNS: "192.0.2.8"}
+	testutil.NoError(t, d.SetRoutes([]mihomo.DNSRoute{{Domain: "a", Servers: "https://example.test/private#token"}, {Domain: "b", Real: true}, {Domain: "real", Real: true}}))
+	saveDNS(t, a, d)
+	s, err := a.Snapshot(ctx)
+	testutil.NoError(t, err)
+	want := []mihomo.DNSPolicySummary{
+		{Domain: "z", ServerSource: "subscription", ServerSummary: "192.0.2.1", ServerCount: 1},
+		{Domain: "a", ServerSource: "instance", ServerSummary: "DoH", ServerCount: 1, Real: true, RealSource: "global"},
+		{Domain: "b", ServerSource: "profile", ServerSummary: "192.0.2.3", ServerCount: 1, Real: true, RealSource: "instance"},
+		{Domain: "inherited", Real: true, RealSource: "global"},
+		{Domain: "real", Real: true, RealSource: "instance"},
+	}
+	if !reflect.DeepEqual(s.DNSPolicies, want) || s.DNSSources["nameserver"] != "subscription" || s.DNSSources["ipv6"] != "global" || s.DNSSources["enhanced-mode"] != "profile" || s.DNSSources["proxy-server-nameserver"] != "instance" {
+		t.Fatal(s.DNSPolicies, s.DNSSources)
+	}
+	raw, err := json.Marshal(s)
+	if err != nil || bytes.Contains(raw, []byte("private")) || bytes.Contains(raw, []byte("DNSPolicies")) {
+		t.Fatal("snapshot leak")
+	}
+	m, _, err := a.load()
+	testutil.NoError(t, err)
+	raw, err = json.Marshal(m.DNSOrigins)
+	if err != nil || bytes.Contains(raw, []byte("private")) || bytes.Contains(raw, []byte("token")) {
+		t.Fatal("origin leak")
+	}
+	mihomo.DNSOrigins{}.Describe(s.DNSPolicies, false)
+	if s.DNSPolicies[1].RealSource != "unknown" || s.DNSPolicies[1].ServerSource != "unknown" {
+		t.Fatal("guessed source")
+	}
+	s.DNSPolicies[0].Domain, s.DNSDomains[0] = "draft", "draft"
+	again, err := a.Snapshot(ctx)
+	testutil.NoError(t, err)
+	if !reflect.DeepEqual(again.DNSPolicies, want) || again.DNSDomains[0] != "z" {
+		t.Fatal("mutating a snapshot changed the cached DNS policy")
+	}
+	saveDNS(t, a, mihomo.DNSOverride{})
+	s, err = a.Snapshot(ctx)
+	if err != nil || len(s.DNSPolicies) != 4 || s.DNSPolicies[1].ServerSource != "global" || s.DNSPolicies[2].Real {
+		t.Fatal("failed to restore", err, s.DNSPolicies)
+	}
+}
+
 func saveDNS(t *testing.T, a *App, dns mihomo.DNSOverride) {
 	t.Helper()
 	if confirmation, err := a.SaveCoreSettings(t.Context(), dnsEdit(t, a, dns), nil); err != nil || confirmation != nil {

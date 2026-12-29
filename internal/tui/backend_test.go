@@ -18,6 +18,7 @@ import (
 )
 
 type fakeBackend struct {
+	probeDNSIPv4 func(string, app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult)
 	getDocument  func(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
 	saveDocument func(context.Context, app.ProfileDocument, []byte) error
 	updateGeo    func(context.Context) error
@@ -81,6 +82,10 @@ type fakeBackend struct {
 	prepareProxyAuth    func(context.Context, app.ProxyAuthSettings, []app.ProxyAuthUser, string) (app.RuntimeSettingsPlan, error)
 	prepareSettings     func(context.Context, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
 	applySettings       func(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
+}
+
+func (f *fakeBackend) ProbeDNSIPv4(_ context.Context, name string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
+	return f.probeDNSIPv4(name, source)
 }
 
 func (f *fakeBackend) BindAddressOptions(context.Context) []app.BindAddressOption {

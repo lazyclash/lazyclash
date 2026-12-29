@@ -190,6 +190,7 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 			withTip(toggle("settings.unifiedDelay"), "settings.unifiedDelay.tooltip"),
 			o.group("settings.dnsGroup"),
 			detail("settings.dnsOverride", dnsSummary(o)),
+			detail("settings.dnsQuery", "IPv4"),
 			withTip(toggle("settings.storeFakeIP"), "settings.fakeIPHint"))
 	case Resources:
 		const interval = "settings.geoUpdateInterval"

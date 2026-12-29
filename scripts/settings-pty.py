@@ -3,6 +3,9 @@
 
 The port picker only probes local sockets. No core, managed files or service is used. Optional PNGs redraw actual
 PTY cells and colors; they are not native terminal-app screenshots.
+
+DNS acceptance (both languages, four sizes, synthetic rules, no live lookup):
+python3 scripts/settings-pty.py --dns-only --profile truecolor --png --keep-artifacts --output .test-artifacts/dns
 """
 import argparse
 import json
@@ -298,7 +301,7 @@ def dismiss_toasts(terminal):
     raise AssertionError("Toasts still cover the Settings cards")
 
 
-def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False, keepalive=False, tun=False):
+def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False, keepalive=False, dns=False, tun=False):
     environment = {"LAZYCLASH_SETTINGS_PTY_REPORT": str(report), "LAZYCLASH_SETTINGS_PTY_LANGUAGE": language}
     if switches:
         environment["LAZYCLASH_SETTINGS_PTY_SWITCHES"] = "1"
@@ -315,7 +318,8 @@ def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=
     if no_bind_ips:
         environment["LAZYCLASH_SETTINGS_PTY_NO_BIND_IPS"] = "1"
     return preview.Terminal.fixture(
-        binary, "TestSettingsPTYFixture", environment=environment, language=language,
+        binary, "TestSettingsDNSPTYFixture" if dns else "TestSettingsPTYFixture",
+        environment=environment, language=language,
         profile=profile, screen_type=preview.StyledScreen)
 
 
@@ -1275,45 +1279,213 @@ def check_keepalive_restart(preview, terminal, words, output, args):
 
 
 def check_dns_override(preview, terminal, words, output, args):
+    def capture(name, *expected):
+        terminal.settle()
+        text = re.sub(r"[\s│┃]", "", terminal.screen.text())
+        for removed in ("查看已应用配置", "Viewappliedsettings", "已应用（只读）", "Applied(read-only)", "base.example"):
+            assert removed not in text, terminal.screen.text()
+        for label in expected:
+            position(terminal, label)
+        for private in ("qa-canary", "resolver.example", "?token="):
+            assert private.encode() not in terminal.raw and private not in terminal.screen.text(), "DNS summary disclosed private resolver data"
+        screen = terminal.screen
+        preview.capture(terminal, output, f"dns-{name}-{screen.columns}x{screen.rows}", args)
+
+    def matrix(name, *expected, check=None):
+        for size in ((160, 45), (120, 36), (80, 24), (40, 24)):
+            terminal.resize(*size)
+            capture(name, *expected)
+            if check:
+                check()
+
+    def check_routes():
+        text = terminal.screen.text()
+        rows = [position(terminal, domain)[1] for domain in ("lab.example", "dev.example", "nas.example")]
+        max_lines = 2 if terminal.screen.columns == 40 else 1
+        assert all(1 <= b - a <= max_lines for a, b in zip(rows, rows[1:])), text
+        if terminal.screen.columns >= 80:
+            assert position(terminal, "wg0")[1] == rows[0], text
+            for key in ("dns.domain", "dns.realShort", "dns.interfaceShort"):
+                position(terminal, words[key])
+
+    def submit_lookup(name):
+        terminal.wait(name)
+        terminal.key(b"\r")
+        terminal.wait("192.0.2.11")
+        matrix("lookup-" + name, name, "192.0.2.11", "192.0.2.12", words["dns.probe.skipped"])
+        terminal.key(b"\x1b")
+        terminal.wait_absent("192.0.2.11")
+
+    def tab(name):
+        terminal.settle()
+        # The background Icon Style value is also named Basic. Match the tab strip.
+        for suffix in ("", ".compact"):
+            labels = {k: words["dns." + k + suffix] for k in ("basic", "routes", "advanced")}
+            for y, row in enumerate(terminal.screen.cells):
+                line = "".join(row)
+                if all(label in line for label in labels.values()):
+                    x = next(i for i in range(len(row)) if "".join(row[i:]).startswith(labels[name]))
+                    terminal.click(x, y)
+                    return
+        raise AssertionError("Missing DNS tab: " + name + "\n" + terminal.screen.text())
+
+    if args.dns_only:
+        terminal.click_text(words["settings.dnsQuery"])
+        terminal.wait(words["dns.test"])
+        matrix("lookup", words["dns.test"])
+        terminal.paste("qa.example")
+        submit_lookup("qa.example")
+        terminal.resize(160, 45)
+        terminal.settle()
     terminal.click_text(words["settings.dnsOverride"])
     terminal.wait(words["dns.enable"])
-    terminal.key(b" ")
-    terminal.wait(words["dns.upstreamRule"])
-    # Keyboard selection and multiline paste in the real Bubbles textarea.
-    terminal.key(b"\t\x1b[C\r")
-    terminal.key(b"\t\x1b[C\x1b[C\r\t")
-    terminal.paste("192.0.2.53\nhttps://resolver.example/dns-query")
-    terminal.wait("resolver.example")
-    preview.capture(terminal, output, "dns-override-160x45", args)
-    terminal.resize(40, 24)
-    preview.capture(terminal, output, "dns-override-40x24", args)
-    # In monochrome the dialog border separates the two halves of a wrapped hint.
-    assert "".join(words["dns.upstreamRule"].split()) in "".join(terminal.screen.text().replace("│", "").split())
-    terminal.key(b"\t\t\r")
-    terminal.wait_absent("resolver.example")
+    if args.dns_only:
+        terminal.wait("192.0.2.53")
+    else:
+        # The general Settings run starts with inherited settings.
+        terminal.key(b" ")
+        terminal.wait(words["dns.mode"])
+        terminal.key(b"\t\x1b[C\r\t\x1b[C\x1b[C\r\t")
+        terminal.paste("192.0.2.53\nhttps://resolver.example/dns-query")
+        terminal.wait("resolver.example")
+        terminal.key(b"\x1b")
+        terminal.wait_absent(words["dns.enable"])
+        terminal.wait(words["settings.dnsInherited"])
+        return
+
+    matrix("basic", words["dns.enable"])
+    tab("advanced")
+    matrix("advanced", "192.0.2.1")
+    tab("basic")
+    terminal.wait(words["dns.enable"])
+    terminal.key(b"\x1b[1;5C")  # Ctrl+Right, even when focus is in a field.
+    terminal.wait(words["dns.add"])
+    matrix("routes", words["dns.add"], check=check_routes)
+    terminal.click_text("lab.example")
+    terminal.key(b"\x1b[Bm")  # Select the suffix rule, then open its menu.
+    terminal.wait(words["dns.menu"])
+    terminal.key(b"\x1b[B\r")
+    terminal.wait(words["dns.test"])
+    capture("suffix-query", "dev.example")
+    terminal.paste("server.dev.example")
+    terminal.wait("server.dev.example")
+    terminal.key(b"\r")  # Enter performs the explicitly requested suffix lookup.
+    terminal.wait("192.0.2.11")
+    terminal.key(b"\x1b")
+    terminal.wait(words["dns.menu"])
+    terminal.key(b"\x1b")
+    terminal.wait(words["dns.add"])
+    terminal.key(b"\x1b[A\r")  # Edit the row before the restored selection.
+    terminal.wait(words["dns.suffix"])
+    matrix("edit", "lab.example", words["dns.suffix"])
+    terminal.key(b"\x05\x15")
+    terminal.paste("discard.example")
+    terminal.wait("discard.example")
+    terminal.key(b"\x1b")
+    terminal.wait(words["dns.add"])
+    capture("cancel", "lab.example")
+    assert "discard.example" not in terminal.screen.text()
+
+    terminal.click_text(words["dns.add"])
+    terminal.wait(words["dns.suffix"])
+    terminal.paste("bad..example")
+    terminal.wait("bad..example")
+    # Scroll a short editor by moving focus, then submit with the mouse.
+    for _ in range(9):
+        terminal.settle()
+        if terminal.screen.find_text(words["dns.done"]) is not None:
+            break
+        terminal.key(b"\t")
+    click(terminal, position(terminal, words["dns.done"]))
+    terminal.wait("bad..example")
+    capture("invalid", "bad..example")
+    error = words["diagnostic.settings.dnsDomain"] % 4
+    assert re.sub(r"\s", "", error) in re.sub(r"[\s│┃]", "", terminal.screen.text()), terminal.screen.text()
+    # No refocus: validation must return the cursor to the offending input.
+    terminal.key(b"\x05\x15")
+    terminal.paste("new.example")
+    terminal.wait("new.example")
     terminal.resize(160, 45)
-    terminal.wait("Fake-IP ❯")
+    terminal.settle()
+    terminal.click_text(words["dns.done"])
+    terminal.wait(words["dns.add"])
+    capture("draft", "new.example")
+    tab("basic")
+    terminal.wait("192.0.2.53")
+    tab("routes")
+    terminal.wait("new.example")
+    terminal.click(*position(terminal, "new.example"), button=2)
+    terminal.wait(words["dns.menu"])
+    terminal.key(b"\x1b[B\r")
+    terminal.wait(words["dns.test"])
+    submit_lookup("new.example")
+    terminal.wait(words["dns.menu"])
+    terminal.key(b"\x1b")
+    terminal.wait(words["dns.add"])
+    terminal.wait("new.example")
+    capture("return-draft", words["dns.add"], "new.example")
+    terminal.key(b"d")
+    terminal.wait(words["dns.deleteTitle"])
+    terminal.key(b"\r")  # Default action cancels deletion.
+    terminal.wait(words["dns.add"])
+    terminal.resize(160, 45)
+    terminal.settle()
+    terminal.wait("new.example")
+    save_core_editor(terminal, words)
+    terminal.wait_absent(words["dns.add"])
     wait_for_core_save(terminal, words)
-    assert "192.0.2.53" not in terminal.screen.text()
+    assert "192.0.2.53" not in terminal.screen.text() and "new.example" not in terminal.screen.text()
     terminal.click_text(words["settings.dnsOverride"])
-    terminal.wait("resolver.example")
-    # Disabling the override replaces the textarea with a read-only
-    # list of the same servers. Wait for the editor hint to disappear
-    # before locating Save, which moves up with the shorter dialog.
-    terminal.wait(words["dns.upstreamRule"])
-    terminal.key(b" ")
-    terminal.wait_absent(words["dns.upstreamRule"])
+    terminal.wait("192.0.2.53")
+    tab("routes")
+    terminal.wait("new.example")
+    tab("basic")
+    terminal.wait("192.0.2.53")
+    terminal.click_text(words["dns.enable"])
+    terminal.wait_absent("192.0.2.53")
+    tab("routes")
+    terminal.wait(words["dns.disabled"])
+    matrix("routes-disabled", words["dns.add"], "new.example", "DoH", check=check_routes)
+    terminal.click_text(words["dns.add"])
+    terminal.click_text("lab.example")
+    terminal.click(*position(terminal, "lab.example"), button=2)
+    terminal.key(b"amd")
+    capture("routes-inert", words["dns.add"], "new.example")
+    tab("advanced")
+    terminal.wait(words["dns.bootstrap"])
+    matrix("advanced-disabled", words["dns.bootstrap"], words["dns.proxy"], words["dns.serverCount"] % 1)
+    terminal.click_text(words["dns.serverCount"] % 1)
+    terminal.key(b"ignored")
+    terminal.settle()
+    assert "ignored" not in terminal.screen.text()
+    terminal.resize(160, 45)
+    terminal.settle()
+    tab("basic")
+    terminal.wait(words["dns.enable"])
     save_core_editor(terminal, words)
     terminal.wait_absent(words["dns.enable"])
     terminal.wait(words["settings.dnsInherited"] + " ❯")
     wait_for_core_save(terminal, words)
     terminal.click_text(words["settings.dnsOverride"])
     terminal.wait(words["dns.enable"])
-    terminal.key(b" ")
-    terminal.wait(words["dns.upstreamRule"])
-    terminal.wait("resolver.example")
+    tab("routes")
+    terminal.wait("new.example")
+    capture("routes-saved", words["dns.disabled"], "DoH")
+    tab("advanced")
+    terminal.wait(words["dns.proxy"])
+    capture("advanced-saved", words["dns.disabled"], words["dns.serverCount"] % 1)
+    tab("basic")
+    terminal.wait(words["dns.enable"])
+    terminal.click_text(words["dns.enable"])
+    terminal.wait("192.0.2.53")
+    tab("advanced")
+    terminal.wait("192.0.2.1")
+    terminal.wait("192.0.2.2")
+    tab("routes")
+    terminal.wait("new.example")
     terminal.key(b"\x1b")
-    terminal.wait_absent(words["dns.enable"])
+    terminal.wait_absent(words["dns.add"])
+    terminal.wait(words["settings.dnsInherited"])
 
 
 def check_proxy_ports(preview, terminal, words, output, args, *, controller_port):
@@ -1451,7 +1623,7 @@ def exercise(preview, binary, output, language, profile, args):
     words = labels(language)
     report = output / "calls.json"
     terminal = fixture_terminal(preview, binary, report, language, profile, switches=args.switches_only,
-                                keepalive=args.keepalive_only, tun=args.ipv6_only)
+                                keepalive=args.keepalive_only, dns=args.dns_only, tun=args.ipv6_only)
     try:
         terminal.wait("Settings preview")
         terminal.key(b"7")
@@ -1476,7 +1648,12 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.wait(words["settings.dnsOverride"])
             check_dns_override(preview, terminal, words, output, args)
             terminal.exit()
-            print(f"PASS {language}/{profile}: DNS modal, keyboard, paste, inherit and restore at 160x45 and 40x24", flush=True)
+            calls = json.loads(report.read_text())
+            assert calls["dns_saves"] == [True, False], calls
+            assert calls["dns_lookups"] == ["qa.example", "server.dev.example", "new.example"], calls
+            assert calls["service_changes"] == calls["mode_changes"] == calls["port_applies"] == 0, calls
+            assert b"qa-canary" not in terminal.raw and "qa-canary" not in report.read_text()
+            print(f"PASS {language}/{profile}: DNS routing, tab switching, three simulated lookups, draft, save, restore and redaction at 40x24, 80x24, 120x36 and 160x45", flush=True)
             return
         if args.ipv6_only:
             check_ipv6_restart(preview, terminal, words, profile, output, args)

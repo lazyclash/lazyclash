@@ -20,6 +20,29 @@ func (m Editor) Help(canConfigureTUN bool) string {
 	if m.Busy {
 		return m.Locale.T("ports.busy_help")
 	}
+	if p.Kind == DNSQueryID {
+		label := "dns.test"
+		if p.Focus == "ports.cancel" {
+			label = "profiles.close"
+		}
+		return m.Locale.T("navigation.hints.control", m.Locale.T(label))
+	}
+	if p.Kind == DNSOverrideID && p.Step == "edit" {
+		switch {
+		case strings.HasPrefix(p.Focus, rowPrefix):
+			return m.Locale.T("dns.routeKeys")
+		case p.Core.page == "dns.menu" || p.Core.page == "dns.pick":
+			return m.Locale.T("dns.menuKeys")
+		case strings.HasPrefix(p.Focus, scopePrefix):
+			return m.Locale.T("dns.choiceKeys")
+		case slices.Contains(dnsTabs, p.Focus) || p.Focus == CoreEnabledID:
+			return m.Locale.T("dns.tabKeys")
+		case p.Focus == addID:
+			return m.Locale.T("navigation.hints.control", m.Locale.T("dns.add"))
+		case p.Core.page != "" || p.Field(p.Focus) != nil:
+			return m.Locale.T("dns.nextKeys")
+		}
+	}
 	if p.Access.BindMenu.Open && p.Step == "edit" {
 		return m.Locale.T("access.bindMenuKeys")
 	}

@@ -111,6 +111,7 @@ type profileBuild struct {
 	recipe     buildRecord
 	notices    int
 	tunRestore mihomo.TUNRestore
+	dnsOrigins mihomo.DNSOrigins
 }
 
 // Store the ordinary DNS and address policy for this specific generation.
@@ -118,6 +119,7 @@ type profileBuild struct {
 func (m *manifest) useBuild(built profileBuild) {
 	m.Applied, m.Build = built.recipe.Profile, &built.recipe
 	m.EditNotices, m.TUNRestore = built.notices, built.tunRestore
+	m.DNSOrigins = built.dnsOrigins
 }
 
 func (a *App) buildProfile(ctx context.Context, lib profile.Library, name string, m manifest, engine bool) (profileBuild, error) {
@@ -137,7 +139,7 @@ func (a *App) buildProfileRecipe(ctx context.Context, record buildRecord, m mani
 	}
 	return profileBuild{
 		config: cfg, recipe: record, notices: len(view.Notices) + len(view.Managed),
-		tunRestore: view.TUNRestore,
+		tunRestore: view.TUNRestore, dnsOrigins: view.DNSOrigins,
 	}, err
 }
 
