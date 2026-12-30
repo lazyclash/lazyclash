@@ -73,7 +73,7 @@ func (m *Model) connectionInspector(active bool) connections.Inspector {
 	view := connections.Inspector{
 		State: &m.connections, Locale: m.locale, ObservedAt: m.connectionObservedAt(),
 		Active: active, CanClose: m.canCloseDetail(),
-		ControlState: widget.ControlState{Decorations: m.decorations, Icons: m.icons(), Focus: m.focus, Hover: m.hover,
+		ControlState: widget.ControlState{Decorations: m.decorations, Icons: m.icons(), Focus: *m.dialogFocus(), Hover: m.hover,
 			PointerFocus: m.dialogPointer, Plain: m.lowColor()},
 	}
 	if m.failure != "" && m.notification.operation.Key == notificationKey("connection.close", m.connections.Detail.ID) {

@@ -29,7 +29,8 @@ func (m *Model) connectionConfirmationKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) renderConnectionsCloseAll(base string) (string, []layout.Region) {
 	width := min(64, max(1, m.width-2))
-	focus := m.focus
+	current := m.dialogFocus()
+	focus := *current
 	if focus != "conn.confirm" {
 		focus = "conn.cancel"
 	}
@@ -39,13 +40,13 @@ func (m *Model) renderConnectionsCloseAll(base string) (string, []layout.Region)
 	b := modal.Confirmation(width, m.modalHeight(), m.tr("connections.confirm_all_title"), []string{m.tr("connections.confirm_all_hint")}, cancel, confirm)
 	if len(b.Targets) == 0 {
 		// A hidden confirmation cannot retain Enter, even after resizing back.
-		if m.focus == "conn.confirm" {
-			m.focus = ""
+		if *current == "conn.confirm" {
+			*current = ""
 		}
 		surface := m.newModalSurface(width, 1)
 		surface.Put(0, 0, layout.Crop(m.resizeDialogMessage(), width))
 		return surface.Render(base), nil
 	}
-	m.focus = focus
+	*current = focus
 	return m.paintConfirmation(base, width, b)
 }

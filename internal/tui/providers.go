@@ -20,7 +20,7 @@ func (m *Model) canOpenProviders(kind providers.Kind) bool {
 func (m *Model) providerFrame() *providers.Frame {
 	kind := m.providers.Kind()
 	visible := m.providersOpen && !m.listsStale() && m.page == string(kind) && !m.busy && !m.quitting && !m.sidebarOpen &&
-		!m.network.Open && !m.wizard.Open && !m.downloads.Open && m.form == "" && !m.notification.Panel.Open && m.ctx.Err() == nil
+		!m.network.Open && !m.wizard.Open && !m.downloads.Open && m.form == "" && m.ctx.Err() == nil
 	return &providers.Frame{
 		Decorations: m.decorations,
 		Icons:       m.icons(),
@@ -28,7 +28,7 @@ func (m *Model) providerFrame() *providers.Frame {
 		Source: providers.Source{
 			ListSource: corestatus.ListSourceOf(&m.snapshot), Profile: m.snapshot.Applied, Version: m.snapshot.RunningVersion,
 		},
-		PointerFocus: m.dialogPointer, Focus: m.focus, Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.lowColor(),
+		PointerFocus: m.dialogPointer, Focus: *m.dialogFocus(), Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.lowColor(),
 	}
 }
 
@@ -53,7 +53,7 @@ func (m *Model) closeProviders() {
 }
 
 func (m *Model) applyProviderFrame(frame *providers.Frame, cmd tea.Cmd) tea.Cmd {
-	m.focus, m.hover = frame.Focus, frame.Hover
+	*m.dialogFocus(), m.hover = frame.Focus, frame.Hover
 	if frame.CloseRequested {
 		m.closeProviders()
 	}
@@ -145,6 +145,6 @@ func (m *Model) providerSurface() widget.Surface {
 func (m *Model) renderProviders(base string) (string, []layout.Region) {
 	frame := m.providerFrame()
 	view, hits := frame.Render(base, m.providerSurface)
-	m.focus = frame.Focus
+	*m.dialogFocus() = frame.Focus
 	return view, hits
 }

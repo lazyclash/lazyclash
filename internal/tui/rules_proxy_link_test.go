@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -301,6 +302,74 @@ func TestRulesProxyReturnWhileSourceChanges(t *testing.T) {
 				t.Fatalf("return after source change: focus=%q saved=%q scroll=%d", m.focus, m.pageViews["rules"].focus, m.scroll)
 			}
 		})
+	}
+}
+
+func TestRulesProxyReturnChecksPrefetchedReplacement(t *testing.T) {
+	for _, when := range []string{"before return", "after return", "after moving"} {
+		t.Run(when, func(t *testing.T) {
+			m, _ := openFilteredRuleLink(t, 120, i18n.English)
+			defer func() { m.rules.Stop(); m.stopRuntime() }()
+			previous := m.rules.Snapshot
+			next := m.snapshot
+			pinListSource(&next, "replacement")
+			rows := slices.Clone(previous.Rules)
+			rows[23].Proxy = "replacement target"
+			next.InitialRules = &app.RuleSnapshot{State: "ready", Source: next.Source, Rules: rows, ObservedAt: time.Now()}
+			refresh := coreStatusMsg{generation: m.statusGeneration, snapshot: next}
+
+			if when == "before return" {
+				m, _ = update(m, refresh)
+				if m.ruleOrigin == nil || m.page != "proxies" {
+					t.Fatal("background prefetch removed the return link")
+				}
+			}
+			m, _ = update(m, special(tea.KeyBackspace))
+			if when != "before return" {
+				if !m.rules.Pending || m.focus != "rule.23" {
+					t.Fatal("missing return confirmation read")
+				}
+				late := rules.ReadResult{Generation: m.rules.Generation, Snapshot: previous}
+				if when == "after moving" {
+					m, _ = update(m, special(tea.KeyDown))
+				}
+				m, _ = update(m, refresh, late)
+			}
+			if m.page != "rules" || m.rules.Snapshot.Source != next.Source || m.rules.Pending ||
+				m.rules.Search.Value() != "example.invalid" || m.rules.Editing {
+				t.Fatal("lost the query, repeated the prefetch or accepted the retired read")
+			}
+			warned := slices.ContainsFunc(m.notification.Items, func(n notice.Item) bool { return n.Key == "rules.return_changed" })
+			if when == "after moving" {
+				if m.focus != "rule.24" || warned || m.ruleOrigin != nil {
+					t.Fatalf("prefetch overrode a new selection: focus=%s warning=%v linked=%v", m.focus, warned, m.ruleOrigin != nil)
+				}
+			} else if m.focus != "rules.search" || !warned || m.ruleOrigin != nil || m.scroll != 0 {
+				t.Fatalf("unverified return: focus=%s warning=%v linked=%v scroll=%d", m.focus, warned, m.ruleOrigin != nil, m.scroll)
+			}
+		})
+	}
+}
+
+func TestRulesProxyReturnWithNotificationDetails(t *testing.T) {
+	m, _ := openFilteredRuleLink(t, 80, i18n.English)
+	defer func() { m.rules.Stop(); m.stopRuntime() }()
+	m, _ = update(m, special(tea.KeyBackspace))
+	id := publishNotice(&m, "independent-operation", "error", strings.Repeat("Independent failure. ", 80))
+	m, _ = click(m, noticeTarget(t, m, fmt.Sprintf("notification.details.%d", id)))
+	if !m.notification.Panel.Open || m.notification.restoreFocus != "rule.23" || !m.rules.Pending {
+		t.Fatal("details did not cover the returning rule")
+	}
+	changed := m.rules.Snapshot
+	changed.Rules = slices.Clone(changed.Rules)
+	changed.Rules[23].Proxy = "replacement target"
+	m, _ = update(m, rules.ReadResult{Generation: m.rules.Generation, Snapshot: changed})
+	if !m.notification.Panel.Open || m.focus != "notification.panel" {
+		t.Fatal("refresh took focus from the notification")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.focus != "rules.search" || m.rules.Search.Value() != "example.invalid" || m.scroll != 0 || m.ruleOrigin != nil {
+		t.Fatalf("notification restored a reused rule index: focus=%s scroll=%d", m.focus, m.scroll)
 	}
 }
 

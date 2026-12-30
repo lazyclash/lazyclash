@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
@@ -41,6 +42,13 @@ func (m *Model) showTimedCtrlCHint(hint string, now time.Time) tea.Cmd {
 func (m *Model) pressCtrlC(key tea.KeyPressMsg, now time.Time) tea.Cmd {
 	if key.IsRepeat || m.quitting || m.ctrlQuit.waiting {
 		return nil
+	}
+	// Ctrl+C runs before handleKey. Cancel any pending click or drop now,
+	// since its release can arrive even after the hint has expired.
+	if m.profilesUI.Drag.Active() || m.overview.Dragging() {
+		m.cancelProfileDrag()
+		m.overview.CancelDrag()
+		m.renderLayout()
 	}
 	hint := ctrlCExitHint
 	if m.ctrlCHasDraft() {
@@ -115,6 +123,28 @@ func (m *Model) isInstallCancelOnExit(msg tea.Msg) bool {
 		return ok && hit.Contains(v.X, v.Y) && v.Y < m.height-len(m.ctrlCHintLines(ctrlCWaitingHint))
 	}
 	return false
+}
+
+// The hint overlays the current frame without moving its controls. Check
+// what it covers before dismissing it and dispatching the same input.
+func (m *Model) ctrlCNoticeIntercepts(msg tea.Msg) bool {
+	var row int
+	switch v := msg.(type) {
+	case tea.MouseClickMsg:
+		row = v.Y
+	case tea.KeyPressMsg:
+		if !shortcuts.Activate.Matches(v) || m.menu.IsOpen() {
+			return false
+		}
+		hit, ok := layout.Find(m.targets, m.activationFocus())
+		if !ok || hit.InputWidth > 0 || m.inputTextarea(hit.ID) != nil {
+			return false
+		}
+		row = hit.Y
+	default:
+		return false
+	}
+	return row >= m.height-len(m.ctrlCHintLines(m.ctrlQuit.hint))
 }
 
 func (m *Model) ctrlCHintLines(hint string) []string {

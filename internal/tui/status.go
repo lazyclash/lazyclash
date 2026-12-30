@@ -172,7 +172,9 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	var searchFocus pageViewState
 	if m.page == "proxies" && m.proxies.SearchReturn != nil {
 		// The temporary result list does not update the remembered page focus.
-		searchFocus = proxyPageView(m.proxyFrame().FocusIdentity())
+		frame := m.proxyFrame()
+		frame.Focus = *m.dialogFocus()
+		searchFocus = proxyPageView(frame.FocusIdentity())
 	}
 	if m.hasNewerRuntime(&snapshot) {
 		runtime := &m.runtime.snapshot
@@ -222,13 +224,13 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	}
 	m.reconcileRuntimeLists(obsolete, wasStale)
 	if !m.listsStale() && m.rules.Observe(rules.SourceOf(m.snapshot), initialRules) {
-		m.reconcileRules()
+		m.reconcileRuleRead()
 	}
 	if d := m.profilesUI.Drag; d.Active() && !slices.Equal(d.Order, profileview.IDs(m.snapshot.Profiles)) {
 		m.cancelProfileDrag()
 	}
 	if searchFocus.group != "" {
-		m.focus = cmp.Or(m.restoredContentFocus(searchFocus), "content")
+		*m.dialogFocus() = cmp.Or(m.restoredContentFocus(searchFocus), "content")
 	}
 	m.syncNetworkActionFocus()
 	if !m.runtime.active || !snapshot.ServiceObservedAt.IsZero() {

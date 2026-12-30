@@ -67,10 +67,18 @@ func (m *Model) acceptRules(result rules.ReadResult) bool {
 	if changed {
 		m.listSourceChanged()
 	} else if accepted {
-		m.checkRuleReturn(true)
-		m.reconcileRules()
+		m.reconcileRuleRead()
 	}
 	return accepted
+}
+
+// A prefetch can replace the first read after returning from Proxies.
+// While still on Proxies, keep the link for the eventual return.
+func (m *Model) reconcileRuleRead() {
+	if m.page == "rules" {
+		m.checkRuleReturn(true)
+	}
+	m.reconcileRules()
 }
 
 func (m *Model) reconcileRules() {

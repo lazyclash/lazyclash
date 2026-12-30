@@ -559,7 +559,9 @@ func (m *Model) repairPageFocus(cache *dashboardFrame) {
 			return
 		}
 	}
-	if state.focus != m.focus || state.group == "" {
+	// During search the page bookmark belongs to the directory restored
+	// by Escape. A reordered result can occupy the same numeric slot.
+	if state.focus != m.focus || state.group == "" || m.proxies.SearchReturn != nil {
 		return
 	}
 	restored := m.restoredContentFocus(state)

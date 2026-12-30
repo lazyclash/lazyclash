@@ -56,6 +56,30 @@ func (m *Model) contentLayer() inputLayer {
 	}
 }
 
+// Some dialogs keep the button that Enter or Space activates separately
+// from the page focus used for tooltips. Only consult the active layer.
+func (m *Model) activationFocus() string {
+	if m.inputLayer() == layerForm {
+		switch m.form {
+		case customizationForm:
+			return m.profileDialogs.customization.Page.Focus
+		case "profile-document":
+			if editor := &m.profileDialogs.editor; editor.inline == nil {
+				return profileEditorActions[editor.action].id
+			}
+		case terminalForm:
+			return m.terminalPrompt.focus
+		case iconPreviewForm:
+			return m.iconPreviewFocus
+		case lingerForm:
+			return m.lingerFocus
+		case geoForm:
+			return m.geo.focus
+		}
+	}
+	return m.tooltipFocus()
+}
+
 // A resize notice has replaced the form. There is no visible input until
 // the layout can expose its controls again.
 func (m *Model) hiddenDialog(layer inputLayer) bool {

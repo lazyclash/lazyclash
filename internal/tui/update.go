@@ -223,7 +223,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	} else if m.ctrlQuit.hint != "" {
 		switch msg.(type) {
 		case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg, tea.BlurMsg:
+			intercepted := m.ctrlCNoticeIntercepts(msg)
 			m.ctrlQuit = ctrlCState{}
+			if intercepted {
+				return nil
+			}
 		}
 	}
 	switch msg.(type) {
