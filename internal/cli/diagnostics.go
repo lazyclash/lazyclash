@@ -145,10 +145,21 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 			}
 			row("dashboard.network.tun", state)
 		}
+		autostartKnown := s.Capabilities.Autostart.Supported && s.ServiceError == "" &&
+			(s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled")
+		enabledUserUnit := autostartKnown && s.Service.EnableState == "enabled" &&
+			s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user"
 		switch {
 		case s.Capabilities.Backend == service.BuiltinBackend:
 			row("cli.status.autostart", tr("dashboard.status.unsupported"))
-		case s.Capabilities.Autostart.Supported && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled"):
+		case enabledUserUnit && (!s.Service.LingerKnown || !s.Service.Linger):
+			row("settings.automaticStart", tr("dashboard.status.enabled"))
+			if s.Service.LingerKnown {
+				fmt.Fprintln(&summary, tr("cli.status.lingerLogin"))
+			} else {
+				fmt.Fprintln(&summary, tr("cli.status.lingerUnknown"))
+			}
+		case autostartKnown:
 			row("cli.status.autostart", tr("dashboard.status."+s.Service.EnableState))
 		}
 	}

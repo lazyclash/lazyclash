@@ -358,7 +358,9 @@ func (a *App) describeSnapshotLocked(out *Snapshot, m manifest) error {
 
 func (a *App) publishSnapshotLocked(ctx context.Context, out *Snapshot, m manifest, observed controller.Configuration, ran bool) (endpointErr, err error) {
 	stopped := !out.Service.Active && out.Service.PID == 0 && (out.Service.State == "inactive" || out.Service.State == "failed" || out.Service.State == "not-found")
-	out.Drift = runtimeDrift(out.Desired, out.Service, out.APIError, out.Capabilities.Autostart.Supported)
+	// A fallback inspection may describe a unit whose ownership was not verified.
+	canCompareAutostart := out.Capabilities.Autostart.Supported && out.ServiceError == ""
+	out.Drift = runtimeDrift(out.Desired, out.Service, out.APIError, canCompareAutostart)
 	if out.Drift == "" && out.Mode.Actual != "" && out.Mode.Desired != out.Mode.Actual {
 		out.Drift = "The running mode differs from the saved configuration; apply the desired mode again"
 	}

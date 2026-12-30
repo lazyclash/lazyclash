@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -145,6 +146,63 @@ func TestHumanStatusDistinguishesInstalledAndRunningVersions(t *testing.T) {
 	for _, want := range []string{"系统 · lazyclash-test.service", "v2", "运行版本  v1", "http://127.0.0.1:7897", "控制 API  可用", "本地控制套接字  /run/user/1000/lazyclash/control.sock", "officeprofile"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("summary missing %q: %s", want, out.String())
+		}
+	}
+}
+
+func TestHumanStatusUserAutostartRequiresLingerForBoot(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		locale := i18n.New(lang)
+		tr := locale.T
+		boot := tr("cli.status.autostart") + "  " + tr("dashboard.status.enabled")
+		auto := tr("settings.automaticStart") + "  " + tr("dashboard.status.enabled")
+		for _, tc := range []struct {
+			scope, state  string
+			known, linger bool
+			want          string
+		}{
+			{"user", "enabled", true, true, boot},
+			{"user", "enabled", true, false, auto + "\n" + tr("cli.status.lingerLogin")},
+			{"user", "enabled", false, false, auto + "\n" + tr("cli.status.lingerUnknown")},
+			{"user", "disabled", false, false, tr("cli.status.autostart") + "  " + tr("dashboard.status.disabled")},
+			{"system", "enabled", false, false, boot},
+			{"user", "", false, false, ""},
+		} {
+			s := app.Snapshot{Installed: true,
+				Capabilities: app.Capabilities{Backend: service.SystemdBackend, Scope: tc.scope, Autostart: app.Capability{Supported: true}},
+				Service:      service.Status{State: "inactive", EnableState: tc.state, Enabled: tc.state == "enabled", LingerKnown: tc.known, Linger: tc.linger}}
+			var out bytes.Buffer
+			testutil.NoError(t, printStatus(&out, locale, "test", s))
+			_, tail, ok := strings.Cut(out.String(), tr("cli.status.api")+"  "+tr("cli.status.apiIdle")+"\n")
+			if !ok || strings.TrimSpace(tail) != tc.want {
+				t.Errorf("%s %s %q: expected %q, got %q", lang, tc.scope, tc.state, tc.want, tail)
+			}
+			for line := range strings.SplitSeq(tail, "\n") {
+				if ansi.StringWidth(line) > 40 {
+					t.Errorf("autostart text exceeds 40 columns: %q", line)
+				}
+			}
+		}
+	}
+}
+
+func TestStatusOmitsUnverifiedAutostart(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		locale := i18n.New(lang)
+		for _, state := range []string{"enabled", "disabled"} {
+			// The fallback inspection saw the unit, but ownership verification failed.
+			s := app.Snapshot{Installed: true, ServiceError: "unverified unit",
+				Capabilities: app.Capabilities{Backend: service.SystemdBackend, Scope: "user", Autostart: app.Capability{Supported: true}},
+				Service:      service.Status{State: "inactive", EnableState: state, Enabled: state == "enabled", LingerKnown: true}}
+			var out, doctor bytes.Buffer
+			testutil.NoError(t, printStatus(&out, locale, "test", s))
+			if strings.Contains(out.String(), locale.T("cli.status.autostart")) || strings.Contains(out.String(), locale.T("settings.automaticStart")) ||
+				strings.Count(out.String(), "lazyclash doctor") != 1 {
+				t.Errorf("%s %s: unexpected status for an unverified unit: %s", lang, state, out.String())
+			}
+			if err := diagnose(&doctor, locale, s); err == nil || err.Error() != s.ServiceError {
+				t.Errorf("missing ownership error: %v", err)
+			}
 		}
 	}
 }
