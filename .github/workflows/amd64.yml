@@ -2,6 +2,22 @@ name: Linux amd64 acceptance
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/amd64.yml'
+      - '.goreleaser.yaml'
+      - 'Makefile'
+      - 'go.*'
+      - 'main.go'
+      - 'internal/app/**'
+      - 'internal/cli/**'
+      - 'internal/service/**'
+      - 'internal/mihomo/**'
+      - 'internal/process/**'
+      - 'internal/store/**'
+      - 'packaging/**'
+      - 'scripts/**'
   push:
     branches: [master]
     paths:
@@ -16,7 +32,7 @@ permissions:
 
 jobs:
   debian:
-    if: github.repository == 'lazyclash/lazyclash' && github.ref == 'refs/heads/master'
+    if: github.repository == 'lazyclash/lazyclash' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

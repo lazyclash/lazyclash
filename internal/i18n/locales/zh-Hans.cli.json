@@ -1,4 +1,6 @@
 {
+  "cli.instanceUpgrade.tun": "此实例已开启旧版 TUN。升级会关闭 TUN 并保留普通代理。以后开启整机 TUN 需另行确认，影响其他用户和系统流量。关闭 TUN 并升级？[y/N] ",
+  "cli.instanceUpgrade.grant": "升级会将此实例切换到普通代理，并通过 sudo 撤销旧的单用户 TUN 授权。以后开启整机 TUN 需另行确认，影响其他用户和系统流量。撤销旧授权并升级？[y/N] ",
   "diagnostic.cli.supervisorExited": "内置监护进程已退出。请先运行 lazyclash core stop 确认清理完成，再重新启动。",
   "diagnostic.cli.cleanupFailed": "内置监护进程未能完成清理。请运行 lazyclash core stop 检查此实例。",
   "diagnostic.cli.systemd_failed": "Mihomo 服务失败：%s（退出状态 %d），请检查 systemd journal",

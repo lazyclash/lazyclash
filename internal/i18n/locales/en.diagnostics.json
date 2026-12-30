@@ -1,4 +1,8 @@
 {
+  "diagnostic.instanceUpgrade.pending": "An instance upgrade was interrupted. Run lazyclash under the original account to finish recovery.",
+  "diagnostic.instanceUpgrade.recovery": "Instance upgrade recovery could not finish. Keep the installation and its backup, check ownership and retry: %w",
+  "diagnostic.instanceUpgrade.check": "Cannot verify the previous installation. Keep the original files and check this instance with the previous client: %w",
+  "diagnostic.instanceUpgrade.deferred": "Previous TUN settings and permissions were kept. Run lazyclash in an interactive terminal to review the upgrade.",
   "diagnostic.capability.builtinAutostart": "The built-in supervisor does not configure startup at boot",
   "diagnostic.website.url": "Enter a hostname or HTTP(S) URL without credentials, query or fragment",
   "diagnostic.website.name": "Enter a site name without control characters",

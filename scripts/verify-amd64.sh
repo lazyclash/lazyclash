@@ -32,6 +32,14 @@ for version in dev v0.3.0; do
   test "$(sha256sum < "$dest/lazyclash" | cut -d' ' -f1)" = "$(cat bin/release-meta/lazyclash_linux_amd64.sha256)"
 done
 
+# Pin a real pre-native release. A version string injected into the current
+# source cannot reproduce its on-disk identity or systemd launcher.
+curl -fsSL --retry 3 --max-time 120 -o "$stage/previous.gz" \
+  https://github.com/lazyclash/lazyclash/releases/download/v0.3.0/lazyclash_v0.3.0_linux_amd64.gz
+echo "f1e646ddf60d4ca6f158f146c5f5f9ba0b075dd1ebc1e2bc712b2dc343434372  $stage/previous.gz" | sha256sum -c -
+gzip -dc "$stage/previous.gz" > "$payload/lazyclash-previous"
+chmod 755 "$payload/lazyclash-previous"
+
 curl -fsSL --retry 3 --max-time 120 -o "$stage/mihomo.gz" \
   https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v1-v1.19.34.gz
 echo "0c07340a01408d033dda4088ea2a4c1e4d82aeed7b2f84f7c046e93b6ff3290c  $stage/mihomo.gz" | sha256sum -c -
@@ -70,7 +78,7 @@ ExecStopPost=/bin/systemctl --no-block poweroff
 StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/ttyS0
-TimeoutStartSec=4min
+TimeoutStartSec=6min
 EOF
 sudo ln -s ../acceptance.service "$root/etc/systemd/system/multi-user.target.wants/acceptance.service"
 sudo tee "$root/opt/acceptance/scripts/verify-amd64.sh.guest" >/dev/null <<'GUEST'
@@ -99,7 +107,7 @@ test "$(stable/lazyclash --version)" = v0.3.0
 stable/lazyclash --help >/dev/null
 for shell in bash zsh fish; do command -v "$shell" >/dev/null; done
 python3 scripts/shell-startup-pty.py --binary "$work/stable/lazyclash"
-python3 -u scripts/service-scopes-e2e.py --work "$work" --other-name "$1"
+python3 -u scripts/service-scopes-e2e.py --work "$work" --other-name "$1" --check-upgrade
 test -e "$work/cleanup-complete"
 test ! -e "$HOME/.local/bin/lazyclash"
 TEST
@@ -111,7 +119,7 @@ sudo mkfs.ext4 -q -F -d "$root" "$stage/root.img"
 sudo cp "$root"/boot/vmlinuz-* "$stage/kernel"
 sudo cp "$root"/boot/initrd.img-* "$stage/initrd"
 sudo chmod 644 "$stage/kernel" "$stage/initrd"
-timeout 360 qemu-system-x86_64 -accel kvm -cpu host -smp 2 -m 2048 -nic none \
+timeout 480 qemu-system-x86_64 -accel kvm -cpu host -smp 2 -m 2048 -nic none \
   -display none -serial stdio -no-reboot -kernel "$stage/kernel" -initrd "$stage/initrd" \
   -drive "file=$stage/root.img,format=raw,if=virtio" \
   -append 'root=/dev/vda rw console=ttyS0 quiet systemd.mask=serial-getty@ttyS0.service' | tee "$stage/console"
