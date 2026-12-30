@@ -33,6 +33,7 @@ internal/
     layout/              终端单元格、命中区域、裁剪和组合
     theme/               色彩语义、ANSI 样式和终端调色板
     widget/              按钮、开关、菜单、输入框、面板和空态
+  dbusconn/              指定本地 Unix 套接字的 D-Bus 连接、认证和超时
   diag/                  稳定诊断标识、安全参数和错误链
   download/              下载路由、URL 脱敏和传输进度
   editor/                外部编辑器命令解析与执行
@@ -201,7 +202,7 @@ TUI 操作后的状态刷新默认限时 8 秒。在慢速设备上，节点读�
 
 实时订阅的网络读取不持有应用锁。等待前台操作的文件锁时，实时数据仍可交付。实例变化时先取消并等待旧读取者退出，再发布新身份并建立新连接。旧实例与旧会话的排队消息均被拒绝。来源失败只清除本来源的实时值。完整配置快照带服务观察时间，避免较迟返回的旧快照覆盖更晚的实时服务状态。连接关闭仍在应用锁内验证归属和精确 ID，仅关闭指定连接。
 
-systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `ExecMainStartTimestampMonotonic`。内置后端核对监护进程和内核身份，从本次启动记录取得单调时钟时间。概览和侧栏悬停提示复用 `corestatus.Uptime`，按同一帧的时间和后端提供的 `StartedAt` 计算运行时长。进程身份或启动时间缺失、服务状态不确定或正在切换时隐藏计时。
+systemd 后端通过 D-Bus 的 `Properties.GetAll` 从同一条回复读取 `MainPID`、`ExecMainPID` 和 `ExecMainStartTimestampMonotonic`。缺少标准总线入口时使用一次 `systemctl show`。内置后端核对监护进程和内核身份，从本次启动记录取得单调时钟时间。概览和侧栏悬停提示复用 `corestatus.Uptime`，按同一帧的时间和后端提供的 `StartedAt` 计算运行时长。进程身份或启动时间缺失、服务状态不确定或正在切换时隐藏计时。
 
 ## 页面与共享状态
 
@@ -267,6 +268,8 @@ systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `Exec
 根 TUI 按操作和资源归类通知，`notice.Queue` 管理更新、失效和计时。页面在最上层时按页头排布，弹窗打开时放在弹窗上方或右侧。新错误优先，正在查看的卡片保持原位。局部输入错误留在对应控件或弹窗内。[通知](notifications.md) · [模态对话框](tui-modals.md)
 
 ## 托管与安装
+
+[外部命令与替代方案](external-commands.md)按场景说明运行时依赖、权限边界和开发工具。
 
 每个实例独立安装和更新一份 Mihomo。systemd 和内置监护进程负责进程托管。明确批准后，普通用户通过 root 保护、按 UID 授权的可执行文件取得 `CAP_NET_ADMIN`，系统实例由服务管理器或降权入口提供该能力。前台 sudo 只运行[一次性安装入口](../internal/service/tun/approve.sh)，TUI 释放终端后由 sudo 自行处理密码。Mihomo 原生管理 TUN 网卡、地址、路由及 DNS。详见[内核托管与管理事务](service-scopes.md#内核托管与管理事务)。
 

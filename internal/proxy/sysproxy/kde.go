@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/dbusconn"
 	"github.com/nelvko/lazyclash/internal/proxy"
 )
 
@@ -39,7 +40,7 @@ func (s session) plasma(ctx context.Context, c *change) (snapshot, error) {
 
 // An empty protocol reloads all KIO workers. Qt/libproxy also watch the file.
 func (s session) notifyKIO(ctx context.Context) error {
-	bus, err := openBus(ctx, s.bus)
+	bus, err := dbusconn.OpenUser(ctx, s.bus)
 	if err == nil {
 		defer bus.Close()
 		err = bus.Emit("/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "")

@@ -96,20 +96,20 @@ func (s *Systemd) VerifyRemoved(ctx context.Context) error {
 }
 
 func (s *Systemd) checkStoppedForRemoval(ctx context.Context, name, load string) error {
-	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState,ActiveState,MainPID,UnitFileState")
+	out, err := s.show(ctx, name, "LoadState,ActiveState,MainPID,UnitFileState")
 	if err != nil {
 		return diag.New("diagnostic.service.checkRemoval", "check service before removal: %w", err)
 	}
 	// systemctl can omit an empty UnitFileState for an absent unit.
-	if systemdProperty(out, "LoadState") != load || strings.HasPrefix(systemdProperty(out, "UnitFileState"), "enabled") {
+	if out["LoadState"] != load || strings.HasPrefix(out["UnitFileState"], "enabled") {
 		return diag.New("diagnostic.service.unknownAvailability", "service %s already exists or its availability is unknown", name)
 	}
-	switch systemdProperty(out, "ActiveState") {
+	switch out["ActiveState"] {
 	case "inactive", "failed":
 	default:
 		return diag.New("diagnostic.service.activeRemoval", "service is running or changing state; refusing to remove its installation")
 	}
-	switch systemdProperty(out, "MainPID") {
+	switch out["MainPID"] {
 	case "0":
 		return ctx.Err()
 	case "":

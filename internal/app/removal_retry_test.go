@@ -30,6 +30,8 @@ func removalSystemd(t *testing.T) (*App, string, string) {
 	unit := filepath.Join(dir, a.Name+".service")
 	calls := filepath.Join(dir, "calls")
 	t.Setenv("PATH", dir)
+	// Use a short, private path with no user bus to exercise the command fallback.
+	t.Setenv("XDG_RUNTIME_DIR", home)
 	t.Setenv("TEST_UNIT", unit)
 	t.Setenv("TEST_CALLS", calls)
 	t.Setenv("FAIL_RELOAD", "")

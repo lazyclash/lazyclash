@@ -445,7 +445,7 @@ orb -m "$VM" systemctl --user is-active default.target
 
 ### systemd 和真实 Mihomo
 
-在专用 Linux VM 中可单独核对 systemd 属性和进程计时。CentOS 7 的 systemd 219 可在 root 系统实例运行以下测试。第一项查询独立服务名，系统实例还会用 `systemd-analyze verify` 检查临时生成的服务文件。第二项启动、重启并停止短时 `sleep` 服务。两项都不会启动 Mihomo。
+在 `lc-test system` 容器或专用 Linux VM 中可单独核对 systemd 属性和进程计时。用户实例需启用 linger 并提供标准用户总线和系统总线。用户管理器测试会清空命令搜索路径，并设置不可用的总线地址，验证标准 Unix 套接字足以查询管理器、服务和 logind。CentOS 7 的 systemd 219 可在 root 系统实例运行以下测试。第一项查询独立服务名，系统实例还会用 `systemd-analyze verify` 检查临时生成的服务文件。第二项启动、重启并停止短时 `sleep` 服务，对照 D-Bus 与命令行报告的 PID、启动时间戳、运行标识和自启状态。两项都不会启动 Mihomo。
 
 ```sh
 LAZYCLASH_TEST_SYSTEMD=1 LAZYCLASH_TEST_SYSTEMD_UPTIME=1 \
@@ -543,6 +543,8 @@ DNS 查询对照使用隔离环境的 `localhost` 映射。系统解析应返回
 - 让 GeoSite 写入成功而 GeoIP 写入失败，确认原进程和隧道保留，原库和原分流恢复。在加载正式配置期间改写文件，分别检查写入不同内容时的原进程回滚和写回旧内容时的重启恢复。强制终止管理程序后，检查下次调用可以离线恢复。需重启的场景单独验证就绪失败与中断恢复。
 
 ### 无 systemd 的内置托管
+
+在 `lc-test root` 容器中运行 `./mihomo.test -test.run '^Test(RootCopyValidationAssets|CopyValidationAssets)' -test.v`，检查校验副本的文件归属、权限、缓存过滤、符号链接与取消。确认进程切换到专用身份后无法读取仅 root 可读的文件，并检查父进程身份不变。
 
 在 `lc-test root` 或专用非 systemd VM 中，可先对编译好的 `internal/service` 测试程序运行 `LAZYCLASH_TEST_BUILTIN_SANDBOX=1 ./service.test -test.run '^Test(UserCoreDropsInheritedCapabilities|SystemCoreSandbox)$' -test.v`，检查用户内核清空继承能力和系统内核的文件隔离。
 

@@ -74,7 +74,7 @@ func (s *Systemd) SwitchLauncher(ctx context.Context, previous bool) error {
 		return err
 	}
 	if err := verifyFile(path, next); err == nil {
-		if systemdProperty(out, "NeedDaemonReload") != "yes" {
+		if out["NeedDaemonReload"] != "yes" {
 			return nil
 		}
 	} else if err := s.replaceDefinition(path, old, next); err != nil {

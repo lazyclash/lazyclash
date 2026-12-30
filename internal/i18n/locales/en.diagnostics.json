@@ -462,6 +462,8 @@
   "diagnostic.removal.foreignGeneration": "installation contains a changed or foreign configuration generation; files preserved",
   "diagnostic.removal.unexpectedFiles": "installation contains unexpected files; preserve them before uninstalling",
   "diagnostic.service.userConfigDirectory": "find user config directory: %w",
+  "diagnostic.service.bus": "cannot read systemd properties over D-Bus",
+  "diagnostic.service.duplicateProperty": "systemd returned a duplicate property",
   "diagnostic.service.commandFailed": "%s failed: %w",
   "diagnostic.service.invalidUnitDirectory": "invalid systemd service name or unit directory",
   "diagnostic.service.inspectUnit": "inspect unit path: %w",

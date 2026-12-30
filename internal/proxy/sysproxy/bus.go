@@ -3,46 +3,12 @@ package sysproxy
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
-	"strconv"
-	"time"
 
 	"github.com/godbus/dbus/v5"
-)
 
-// Use a private connection to a validated Unix socket. In particular, do not
-// let a caller-supplied DBUS_SYSTEM_BUS_ADDRESS answer login queries, start a
-// bus or inherit a shared connection to a previous desktop.
-func openBus(ctx context.Context, socket string) (*dbus.Conn, error) {
-	raw, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	if err != nil {
-		return nil, err
-	}
-	// Auth and Hello don't take contexts. Bound even a peer that accepts
-	// connections but stops reading during authentication.
-	deadline := time.Now().Add(3 * time.Second)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
-	if err := raw.SetDeadline(deadline); err != nil {
-		raw.Close()
-		return nil, err
-	}
-	conn, err := dbus.NewConn(raw, dbus.WithContext(ctx))
-	if err != nil {
-		raw.Close()
-		return nil, err
-	}
-	if err = conn.Auth([]dbus.Auth{dbus.AuthExternal(strconv.Itoa(os.Getuid()))}); err == nil {
-		err = conn.Hello()
-	}
-	if err != nil {
-		conn.Close()
-		return nil, err
-	}
-	return conn, nil
-}
+	"github.com/nelvko/lazyclash/internal/dbusconn"
+)
 
 func busNames(ctx context.Context, conn *dbus.Conn, method string) ([]string, error) {
 	var names []string
@@ -87,7 +53,7 @@ func readLogin(ctx context.Context, bus *dbus.Conn, path dbus.ObjectPath) (login
 // An empty result is reserved for systems without a login manager. A
 // negative decision by logind must never fall back to environment hints.
 func callerLogin(ctx context.Context, uid int) (login, error) {
-	bus, err := openBus(ctx, "/run/dbus/system_bus_socket")
+	bus, err := dbusconn.OpenSystem(ctx)
 	if errors.Is(err, os.ErrNotExist) {
 		return login{}, nil
 	}

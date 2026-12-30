@@ -12,6 +12,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/nelvko/lazyclash/internal/dbusconn"
 	"github.com/nelvko/lazyclash/internal/proxy"
 )
 
@@ -30,7 +31,7 @@ func (s session) dconf(ctx context.Context, c *change) (snapshot, error) {
 	if c == nil && s.family != "deepin" {
 		return s.readDconf()
 	}
-	bus, err := openBus(ctx, s.bus)
+	bus, err := dbusconn.OpenUser(ctx, s.bus)
 	if err != nil {
 		return nil, errBus
 	}
