@@ -21,7 +21,7 @@
 
 ## 快速开始
 
-在运行代理的 Linux 主机（amd64 或 arm64）上安装。远程使用时，先用 `ssh user@host` 登录服务器。
+在 Linux（amd64 或 arm64）上安装。远程使用时，先用 `ssh user@host` 登录服务器。
 
 ```sh
 curl -fsSL https://lazyclash.pages.dev/install.sh | sh
@@ -78,7 +78,7 @@ brew install --cask nelvko/tap/lazyclash
 </details>
 
 1. 运行 `lazyclash`，按向导安装 Mihomo。找不到命令时，试试 `~/.local/bin/lazyclash`。
-2. 选择「导入配置」，输入订阅链接或 YAML 文件路径，按 `Enter` 确认。
+2. 选择「导入配置」，输入订阅链接或 YAML 文件路径，按 `Enter` 确认。通过 SSH 导入时，用服务器上的路径。
 3. 按 `1` 回到「概览」，在「内核状态」中选择「启动」。
 4. 按 `2` 打开「代理」。在手动选择组里，点击节点卡片或按 `Enter` 切换节点，点击卡片右上角或按 `t` 测延迟。
 
@@ -92,19 +92,32 @@ brew install --cask nelvko/tap/lazyclash
 | [系统代理](docs/desktop-proxy.md) | 遵循桌面代理设置的应用（SSH 下不可用） | 开启时替换原代理，关闭后不自动恢复 |
 | [虚拟网卡（TUN）](docs/permissions.md) | 整台主机，包括其他用户和系统服务 | 首次开启需管理员授权。关闭后保留权限，可在设置中选择「撤销授权」 |
 
-在 Bash、Zsh 或 Fish 中，按 `q` 退出界面后也可以用 `lazyclash on` 开启终端代理。如有激活提示，在同一终端执行给出的 `source` 命令。
+按 `q` 退出界面后，也可以在 Bash、Zsh 或 Fish 中运行 `lazyclash on`。若提示激活，在同一终端执行给出的 `source` 命令。等提示符重新出现后再运行其他命令。
 
 `lazyclash off` 只关闭当前终端的代理，`lazyclash off --stop` 同时停止 Mihomo。
 
 ## 通过 SSH 管理服务器
 
-在服务器上装好 lazyclash 后，从 Windows、macOS 或 Linux 终端就能直接打开远端界面，无需开放 Mihomo 控制端口。
+本机（Windows、macOS 或 Linux）只需 SSH 客户端。lazyclash 和 Mihomo 都在服务器上运行，无需桌面环境，也无需开放控制端口。
 
 ```sh
 ssh -t user@host lazyclash
 ```
 
-按 `q` 返回本机。代理设置只在服务器上生效。[SSH 使用与排障](https://lazyclash.pages.dev/guide/ssh/)
+按 `q` 返回本机。要让服务器上的 `curl` 等命令走代理，用 `ssh user@host` 登录后在远端运行 `lazyclash on`。本机的代理设置不变。
+
+<details>
+<summary>远端找不到命令，或断开 SSH 后代理停止</summary>
+
+如果 lazyclash 装在 `~/.local/bin`，可以直接指定路径。
+
+```sh
+ssh -t user@host "~/.local/bin/lazyclash"
+```
+
+重新登录后运行 `lazyclash status`。如果 Mihomo 已停止，请[检查服务设置](https://lazyclash.pages.dev/guide/ssh/#断开后检查服务)。
+
+</details>
 
 ---
 

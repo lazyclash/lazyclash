@@ -21,7 +21,7 @@
 
 ## Quick start
 
-Install on the Linux machine (amd64 or arm64) that will run the proxy. For a remote server, sign in with `ssh user@host` first.
+Install on Linux (amd64 or arm64). For a remote server, sign in with `ssh user@host` first.
 
 ```sh
 curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh
@@ -78,7 +78,7 @@ If TUN is active or a per-user grant remains, confirm the switch back to ordinar
 </details>
 
 1. Run `lazyclash` and follow the wizard to install Mihomo. If the command isn't found, try `~/.local/bin/lazyclash`.
-2. Select **Import config**, enter a subscription URL or the path to a YAML file and press `Enter`.
+2. Select **Import config**, enter a subscription URL or the path to a YAML file and press `Enter`. Over SSH, use the path on the server.
 3. Press `1` to return to **Overview** and select **Start** under **Core Status**.
 4. Press `2` to open **Proxies**. In a **Selector** group, click a node card or press `Enter` to switch nodes. Click the card’s top right corner or press `t` to test latency.
 
@@ -92,19 +92,32 @@ Choose what to proxy under **Overview → Proxy Settings**. Only TUN requires ad
 | [System Proxy](docs/desktop-proxy.md) | Apps that follow desktop proxy settings (unavailable over SSH) | Replaces the previous proxy. Turning it off leaves that proxy disabled |
 | [Host TUN](docs/permissions.md) | The entire host, including other users and system services | Turning it off keeps the permission granted on first use. Select **Revoke access** in settings to remove it |
 
-In Bash, Zsh or Fish, you can also press `q` to exit the interface and run `lazyclash on`. If prompted, run the suggested `source` command in the same shell.
+You can also press `q` to exit the interface and run `lazyclash on` in Bash, Zsh or Fish. If prompted, run the suggested `source` command in the same shell. Wait for the next prompt before running other commands.
 
 `lazyclash off` disables the proxy in this shell. Use `lazyclash off --stop` to stop Mihomo as well.
 
 ## Manage a server over SSH
 
-After installing lazyclash on the server, open the remote interface from a Windows, macOS or Linux terminal. You can keep the Mihomo control port private.
+On Windows, macOS or Linux, all you need locally is an SSH client. Both lazyclash and Mihomo run on the server. You can leave the server headless and keep the control port private.
 
 ```sh
 ssh -t user@host lazyclash
 ```
 
-Press `q` to return to your local terminal. Proxy settings apply only on the server. [SSH guide and troubleshooting](https://lazyclash.pages.dev/en/guide/ssh/)
+Press `q` to return to your local terminal. To proxy commands like `curl` on the server, sign in with `ssh user@host` and run `lazyclash on` in the remote shell. Your local proxy settings stay unchanged.
+
+<details>
+<summary>Command not found or proxy stops after disconnecting</summary>
+
+If you installed lazyclash in `~/.local/bin`, specify the path on the server.
+
+```sh
+ssh -t user@host "~/.local/bin/lazyclash"
+```
+
+Run `lazyclash status` after you reconnect. If Mihomo has stopped, [check the service settings](https://lazyclash.pages.dev/en/guide/ssh/#check-the-service-after-disconnecting).
+
+</details>
 
 ---
 
