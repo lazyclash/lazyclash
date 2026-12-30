@@ -74,11 +74,22 @@ func (w *Workspace) PrepareAddition(f Form, value string, prepend bool) (Additio
 		if strings.ContainsRune(content, ',') || strings.ContainsFunc(content, unicode.IsControl) {
 			return Addition{}, diag.New("customization.rule_input_error", "Enter a valid, nonempty rule on each line.")
 		}
+		rule := f.RuleType + "," + content + "," + f.Target
+		// A menu choice must survive the same parsing used to track references.
+		if _, _, target := mihomo.RuleFields(rule); target != f.Target {
+			if strings.ContainsRune(f.Target, ',') {
+				return Addition{}, diag.New("customization.rule_policy_comma", "A comma (,) splits the policy name. Choose another policy.")
+			}
+			return Addition{}, diag.New("customization.rule_policy_space", "Rules trim leading and trailing whitespace. Choose another policy.")
+		}
+		if !mihomo.ValidEditLine(f.Target) {
+			return Addition{}, diag.New("customization.rule_policy_control", "The policy name contains a control character. Choose another policy.")
+		}
 		operation := "append"
 		if prepend {
 			operation = "prepend"
 		}
-		edits, _ := w.editRules(operation, mihomo.RuleRow{}, []string{f.RuleType + "," + content + "," + f.Target})
+		edits, _ := w.editRules(operation, mihomo.RuleRow{}, []string{rule})
 		return Addition{Edits: edits, Count: 1}, nil
 	case "proxies":
 		nodes, err := parseIncrementalLinks(value)
