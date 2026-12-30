@@ -71,13 +71,17 @@ func generationStamp(dir, id, target string) string {
 }
 
 func (h generationHistory) encode(owner service.InstanceRecord, name string) []byte {
-	// A checksum detects accidental edits to this private file, including a
-	// copy from a different installation. The receipts still need checking.
-	h.Checksum = ""
 	// Granting or revoking NET_ADMIN changes the launch policy of the same
 	// installation. Bind receipts only to its stable identity. canDetach
 	// still rechecks the full registration before removing any directory.
 	identity := service.InstanceRecord{ID: owner.ID, Backend: owner.Backend}
+	return h.encodeIdentity(identity, name)
+}
+
+func (h generationHistory) encodeIdentity(identity any, name string) []byte {
+	// A checksum detects accidental edits to this private file, including a
+	// copy from a different installation. The receipts still need checking.
+	h.Checksum = ""
 	payload, _ := json.Marshal([]any{identity, name, h})
 	h.Checksum = digest(payload)
 	raw, _ := json.Marshal(h)
@@ -85,6 +89,10 @@ func (h generationHistory) encode(owner service.InstanceRecord, name string) []b
 }
 
 func (a *App) readGenerationHistory(base string, owner service.InstanceRecord) (generationHistory, []byte, error) {
+	return readHistory(base, func(h generationHistory) []byte { return h.encode(owner, a.Name) })
+}
+
+func readHistory(base string, encode func(generationHistory) []byte) (generationHistory, []byte, error) {
 	path := filepath.Join(base, generationHistoryFile)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -99,7 +107,7 @@ func (a *App) readGenerationHistory(base string, owner service.InstanceRecord) (
 	}
 	raw, err := store.ReadObserved(path, info, store.MaxReadSize)
 	var saved generationHistory
-	if err != nil || json.Unmarshal(raw, &saved) != nil || saved.Entries[saved.Current].Stamp == "" || !bytes.Equal(raw, saved.encode(owner, a.Name)) {
+	if err != nil || json.Unmarshal(raw, &saved) != nil || saved.Entries[saved.Current].Stamp == "" || !bytes.Equal(raw, encode(saved)) {
 		return generationHistory{}, nil, generationChanged()
 	}
 	for target, receipt := range saved.Entries {

@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -24,14 +25,38 @@ func interactive(cmd *cobra.Command) bool {
 	return inOK && outOK && term.IsTerminal(in.Fd()) && term.IsTerminal(out.Fd())
 }
 
+// Limit the one-time prompt to a visible foreground terminal. Flags such as
+// core uninstall --yes never authorize changes to TUN permissions.
+func upgradeConfirmation(cmd *cobra.Command) app.ConfirmInstanceUpgrade {
+	asJSON, _ := cmd.Flags().GetBool("json")
+	errOut, ok := cmd.ErrOrStderr().(*os.File)
+	if asJSON || !interactive(cmd) || !ok || !term.IsTerminal(errOut.Fd()) {
+		return nil
+	}
+	return func(ctx context.Context, revoke bool) (bool, error) {
+		tr := commandLocale(cmd).T
+		prompt := tr("cli.instanceUpgrade.tun")
+		if revoke {
+			prompt = tr("cli.instanceUpgrade.grant")
+		}
+		if _, err := fmt.Fprint(errOut, prompt); err != nil {
+			return false, err
+		}
+		return readConfirmation(ctx, cmd.InOrStdin())
+	}
+}
+
 func newCommand(home, name string, args []string) *cobra.Command {
 	var language string
 	var backend *app.App
 	current := func() *app.App { return backend }
-	initialize := func(_ *cobra.Command, _ []string) error {
+	initialize := func(cmd *cobra.Command, _ []string) error {
 		var err error
 		backend, err = app.New(home, name)
-		return err
+		if err != nil || cmd.Hidden || cmd.Name() == "off" {
+			return err
+		}
+		return backend.UpgradeInstance(cmd.Context(), upgradeConfirmation(cmd))
 	}
 	root := &cobra.Command{Use: "lazyclash", Short: "Manage Mihomo from a terminal UI", SilenceUsage: true, Args: noArgs}
 	root.PersistentFlags().StringVar(&language, "lang", "", "Interface language: auto, en or zh-Hans")

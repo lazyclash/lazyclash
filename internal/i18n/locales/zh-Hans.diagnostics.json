@@ -1,4 +1,8 @@
 {
+  "diagnostic.instanceUpgrade.pending": "实例升级曾被中断。请用原账号运行 lazyclash 完成恢复。",
+  "diagnostic.instanceUpgrade.recovery": "实例升级尚未恢复。请保留安装目录和备份，检查归属后重试。%w",
+  "diagnostic.instanceUpgrade.check": "无法核实旧安装。请保留原文件，在原账号下使用旧客户端检查此实例。%w",
+  "diagnostic.instanceUpgrade.deferred": "已保留旧版 TUN 设置和权限。请在交互式终端运行 lazyclash，确认后再升级。",
   "diagnostic.capability.builtinAutostart": "内置托管不支持配置开机自启",
   "diagnostic.website.url": "请输入域名或 HTTP(S) 网址，不含账号密码、查询参数或片段",
   "diagnostic.website.name": "站点名称中不能包含控制字符",

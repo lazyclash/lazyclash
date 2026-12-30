@@ -1,4 +1,6 @@
 {
+  "cli.instanceUpgrade.tun": "This installation uses the previous TUN mode. Upgrading switches it to ordinary proxy mode. Enabling TUN again requires separate approval for the entire host, including other users and system traffic. Switch to ordinary proxy mode and upgrade? [y/N] ",
+  "cli.instanceUpgrade.grant": "Upgrading switches this instance to ordinary proxy mode and uses sudo to revoke its old per-user TUN grant. Enabling TUN again requires separate approval for the entire host, including other users and system traffic. Revoke the old grant and upgrade? [y/N] ",
   "diagnostic.cli.supervisorExited": "The built-in supervisor exited. Run lazyclash core stop to verify cleanup before restarting.",
   "diagnostic.cli.cleanupFailed": "The built-in supervisor could not finish cleanup. Run lazyclash core stop to inspect the instance.",
   "diagnostic.cli.systemd_failed": "Mihomo service failed: %s (exit %d); inspect the systemd journal",

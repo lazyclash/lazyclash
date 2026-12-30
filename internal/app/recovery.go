@@ -45,10 +45,11 @@ func cleanupContext() (context.Context, context.CancelFunc) {
 }
 
 const (
-	permissionJournalName = "permission-pending.json"
-	applyJournalName      = "apply-pending.json"
-	coreJournalName       = "core-pending.json"
-	installJournalName    = "install-pending.json"
+	instanceUpgradeJournalName = "instance-upgrade-pending.json"
+	permissionJournalName      = "permission-pending.json"
+	applyJournalName           = "apply-pending.json"
+	coreJournalName            = "core-pending.json"
+	installJournalName         = "install-pending.json"
 )
 
 // Read-only observers must leave interrupted transactions for a managing process.
@@ -64,7 +65,7 @@ func (a *App) hasRecoveryJournalExcept(owner string) (bool, error) {
 }
 
 func (a *App) hasGenerationJournalExcept(owner string) (bool, error) {
-	return a.journalExists(owner, permissionJournalName, coreJournalName, applyJournalName, installJournalName, removalJournalName)
+	return a.journalExists(owner, instanceUpgradeJournalName, permissionJournalName, coreJournalName, applyJournalName, installJournalName, removalJournalName)
 }
 
 func (a *App) journalExists(owner string, names ...string) (bool, error) {
@@ -93,6 +94,11 @@ func (a *App) recover(ctx context.Context) error {
 }
 
 func (a *App) recoverWithApply(ctx context.Context, expected []byte) error {
+	// Only UpgradeInstance may finish this transaction. It also holds the
+	// account registration lock and can ask for a fresh TUN decision.
+	if pending, err := a.journalExists("", instanceUpgradeJournalName); err != nil || pending {
+		return errors.Join(err, diag.New("diagnostic.instanceUpgrade.pending", "An instance upgrade was interrupted. Run lazyclash under the original account to finish recovery."))
+	}
 	if b, ok := a.Service.(interface{ Recover(context.Context) error }); ok {
 		if err := b.Recover(ctx); err != nil {
 			return err

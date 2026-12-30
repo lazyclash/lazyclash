@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -291,7 +292,7 @@ func launchGated(cmd *exec.Cmd, publish func(processIdentity) error) error {
 	return err
 }
 
-func (b *Builtin) startLocked(ctx context.Context, reg builtinRegistration) error {
+func (b *Builtin) startLocked(ctx context.Context, reg builtinRegistration, previousKey string) error {
 	previous, old, err := b.state(reg)
 	if err != nil {
 		return err
@@ -305,6 +306,13 @@ func (b *Builtin) startLocked(ctx context.Context, reg builtinRegistration) erro
 	}
 	s := builtinState{Instance: reg.Instance, Token: newToken(), Boot: boot, PIDNamespace: pidns, NetNamespace: netns, State: "activating"}
 	cmd := b.actionCmd("supervise")
+	if previousKey != "" {
+		id := tun.Identity{Instance: reg.Instance, Service: reg.Name}
+		cmd.Path, err = id.PreviousClient(previousKey)
+		if err != nil {
+			return err
+		}
+	}
 	cmd.Args[0] = "lazyclash-watch"
 	cmd.Env = append(cmd.Env, "LAZYCLASH_WATCH_ID="+s.Token)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -344,6 +352,20 @@ func (b *Builtin) stopLocked(ctx context.Context, reg builtinRegistration) error
 }
 
 func (b *Builtin) Action(ctx context.Context, action string) error {
+	return b.action(ctx, action, "")
+}
+
+// RestoreUserTUN reuses the old client as an unprivileged supervisor. The
+// new supervisor cannot restore a running, per-user tunnel. Never use sudo
+// to launch the supervisor or allow a caller to choose the executable.
+func (b *Builtin) RestoreUserTUN(ctx context.Context, key string) error {
+	if b.ServiceScope() != User || key == "" {
+		return errors.New("cannot restore a previous user TUN supervisor")
+	}
+	return b.action(ctx, "start", key)
+}
+
+func (b *Builtin) action(ctx context.Context, action, previousKey string) error {
 	if action != "start" && action != "stop" && action != "restart" && action != "try-restart" {
 		return errors.New("unknown builtin service action")
 	}
@@ -376,5 +398,5 @@ func (b *Builtin) Action(ctx context.Context, action string) error {
 	if action == "stop" {
 		return nil
 	}
-	return b.startLocked(ctx, reg)
+	return b.startLocked(ctx, reg, previousKey)
 }

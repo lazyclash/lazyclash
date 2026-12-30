@@ -413,6 +413,10 @@ func (s *Systemd) content(ctx context.Context, bin, config, data string) (string
 }
 
 func (s *Systemd) definition(ctx context.Context, bin, config, data string, network bool) (string, error) {
+	return s.renderDefinition(ctx, bin, config, data, network, false)
+}
+
+func (s *Systemd) renderDefinition(ctx context.Context, bin, config, data string, network, previous bool) (string, error) {
 	version, err := s.managerVersion(ctx)
 	if err != nil {
 		return "", err
@@ -475,7 +479,7 @@ func (s *Systemd) definition(ctx context.Context, bin, config, data string, netw
 		hookCommand = func(action string) string {
 			return lifecycle + " __service " + action + " --home " + home + " --service-name " + s.Name
 		}
-		if scope == User {
+		if scope == User && !previous {
 			// systemd --user can pass inheritable capabilities to every
 			// service. Drop them in the main process before execing Mihomo.
 			command = hookCommand("exec-core")
@@ -681,6 +685,10 @@ func (s *Systemd) verifyDefinition(ctx context.Context, bin, config, data string
 }
 
 func verifyLoadedDefinition(out []byte, path string) error {
+	return verifyUnitOwner(out, path, false)
+}
+
+func verifyUnitOwner(out []byte, path string, allowPendingReload bool) error {
 	fragment := ""
 	for line := range strings.SplitSeq(string(out), "\n") {
 		key, value, ok := strings.Cut(line, "=")
@@ -691,7 +699,7 @@ func verifyLoadedDefinition(out []byte, path string) error {
 		case "FragmentPath":
 			fragment = value
 		case "NeedDaemonReload":
-			if value == "yes" {
+			if value == "yes" && !allowPendingReload {
 				return diag.New("diagnostic.service.changedDefinition", "service definition changed without daemon-reload; refusing to control an unverified loaded unit")
 			}
 		case "DropInPaths":
@@ -904,13 +912,21 @@ func (s *Systemd) SetNetwork(ctx context.Context, network bool) error {
 		if err != nil {
 			return err
 		}
-		if err := verifyFile(path, old); err != nil {
-			return err
-		}
-		if err := store.Replace(path, []byte(next), []byte(old), 0600); err != nil {
+		if err := s.replaceDefinition(path, old, next); err != nil {
 			return err
 		}
 	}
+	return s.loadDefinition(ctx, name, path, next)
+}
+
+func (s *Systemd) replaceDefinition(path, old, next string) error {
+	if err := verifyFile(path, old); err != nil {
+		return err
+	}
+	return store.Replace(path, []byte(next), []byte(old), 0600)
+}
+
+func (s *Systemd) loadDefinition(ctx context.Context, name, path, next string) error {
 	s.installedContent = next
 	if err := s.reloadInstalled(ctx); err != nil {
 		return err
