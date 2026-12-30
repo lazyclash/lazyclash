@@ -22,6 +22,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/cli"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/profile"
@@ -29,7 +30,7 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "__core-permission" || os.Args[1] == "__service") {
+	if len(os.Args) > 1 && (os.Args[1] == "__core-permission" || os.Args[1] == "__service" || os.Args[1] == mihomo.ValidationCopyCommand) {
 		os.Exit(cli.Run("", "", os.Args[1:]))
 	}
 	home := flag.String("home", "", "Dedicated test data directory")

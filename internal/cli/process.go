@@ -7,12 +7,19 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/tui"
 )
 
 // Run handles process signals for the product and the isolated CLI fixture.
 func Run(home, name string, args []string) int {
+	if len(args) > 0 && args[0] == mihomo.ValidationCopyCommand {
+		if err := mihomo.RunValidationCopy(args[1:]); err != nil {
+			return 1
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "__core-permission" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
