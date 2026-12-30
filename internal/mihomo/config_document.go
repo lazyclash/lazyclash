@@ -73,16 +73,35 @@ func stringMapping(value any) map[string]any {
 
 func (cfg configDocument) encode() ([]byte, error) {
 	out, err := encodeConfigYAML(cfg)
-	if err != nil || !needsKeyCheck(map[string]any(cfg)) {
+	if err != nil {
 		return out, err
 	}
-	// Only unusual native mappings need the normalized key text. Aliases
-	// and real merge instructions have already been expanded by the decoder.
-	var doc yaml.Node
-	if yaml.Unmarshal(out, &doc) != nil || !checkMappingKeys(&doc) {
+	doc, ok := checkEncodedYAML(out, needsKeyCheck(map[string]any(cfg)))
+	if !ok {
 		return nil, invalidConfigMapping()
 	}
-	return encodeConfigYAML(&doc)
+	if doc != nil {
+		return encodeConfigYAML(doc)
+	}
+	return out, nil
+}
+
+// Only inspect generated YAML: the decoder has already expanded real merges.
+// yaml.v3 can emit the literal string "<<" as a merge token. Inspect syntax
+// before decoding any values, and re-encode only if a scalar needed quoting.
+func checkEncodedYAML(raw []byte, checkKeys bool) (*yaml.Node, bool) {
+	if !checkKeys && !bytes.Contains(raw, []byte("<<")) {
+		return nil, true
+	}
+	var doc yaml.Node
+	quoted := false
+	if yaml.Unmarshal(raw, &doc) != nil || !checkEncodedNode(&doc, &quoted) {
+		return nil, false
+	}
+	if !quoted {
+		return nil, true
+	}
+	return &doc, true
 }
 
 // Stop the encoder as soon as merged fields or expanded aliases exceed the
@@ -117,9 +136,6 @@ func needsKeyCheck(value any) bool {
 	case map[any]any:
 		return true
 	case map[string]any:
-		if _, exists := v["<<"]; exists {
-			return true
-		}
 		for _, child := range v {
 			if needsKeyCheck(child) {
 				return true
@@ -141,7 +157,11 @@ func needsKeyCheck(value any) bool {
 	return false
 }
 
-func checkMappingKeys(n *yaml.Node) bool {
+func checkEncodedNode(n *yaml.Node, quoted *bool) bool {
+	if n.Kind == yaml.ScalarNode && n.Value == "<<" && n.ShortTag() == "!!merge" {
+		n.Tag, n.Style = "!!str", yaml.DoubleQuotedStyle
+		*quoted = true
+	}
 	if n.Kind == yaml.MappingNode {
 		keys := make(map[string]bool, len(n.Content)/2)
 		for i := 0; i < len(n.Content); i += 2 {
@@ -150,13 +170,10 @@ func checkMappingKeys(n *yaml.Node) bool {
 				return false
 			}
 			keys[key.Value] = true
-			if key.Value == "<<" {
-				key.Tag, key.Style = "!!str", yaml.DoubleQuotedStyle
-			}
 		}
 	}
 	for _, child := range n.Content {
-		if !checkMappingKeys(child) {
+		if !checkEncodedNode(child, quoted) {
 			return false
 		}
 	}

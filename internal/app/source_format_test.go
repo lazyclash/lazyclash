@@ -5,6 +5,7 @@ import (
 
 	"bytes"
 	"context"
+	"encoding/base64"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -69,5 +70,70 @@ func TestSubscriptionErrorResponsesNeverReplacePublishedInputsOrRuntime(t *testi
 			assertLibraryEntryMissing(t, a, "rejected-profile")
 			assertLibraryEntryMissing(t, a, "rejected-subscription")
 		})
+	}
+}
+
+func TestRemoteErrorWithEmptyProfileCannotReplaceSubscription(t *testing.T) {
+	const address = "https://provider.invalid/sub"
+	const original = "rules: ['MATCH,REJECT']\n"
+	const response = `{"code":403,"error":"private","profile":null}`
+	t.Run("local", func(t *testing.T) {
+		a, _ := installedApp(t)
+		path := fixtureFile(t, "local.yaml", []byte(response))
+		testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", path))
+		if string(read(t, savedSourcePath(t, a, "saved"))) != response {
+			t.Fatal("remote error detection changed the local configuration")
+		}
+	})
+	for _, tc := range []struct{ name, body string }{
+		{"direct", response},
+		{"base64", base64.StdEncoding.EncodeToString([]byte(response))},
+	} {
+		for _, operation := range []string{"import", "refresh"} {
+			t.Run(tc.name+"/"+operation, func(t *testing.T) {
+				a, _ := installedApp(t)
+				body := original
+				a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+					return proxyTestResponse(r, body), nil
+				})}
+				ctx := t.Context()
+				if operation == "refresh" {
+					testutil.NoError(t, addTestSubscription(ctx, a, "saved", address))
+				}
+				_, index, err := a.library().Load()
+				testutil.NoError(t, err)
+				before, target, err := a.load()
+				testutil.NoError(t, err)
+				validations := 0
+				a.Validate = func(context.Context, string, string, string) error { validations++; return nil }
+				body = tc.body
+				if operation == "refresh" {
+					err = a.Refresh(ctx, "saved")
+				} else {
+					err = addTestSubscription(ctx, a, "saved", address)
+				}
+				customRulesDiagnostic(t, err, "diagnostic.source.unrecognized")
+				if strings.Contains(err.Error(), "private") {
+					t.Error("response text leaked through the import diagnostic")
+				}
+				lib, current, err := a.library().Load()
+				testutil.NoError(t, err)
+				if !bytes.Equal(index, current) || validations != 0 {
+					t.Errorf("format check failed to protect the index or reached validation (%d calls)", validations)
+				}
+				if operation == "refresh" {
+					if string(read(t, savedSourcePath(t, a, "saved"))) != original {
+						t.Error("refresh replaced the saved source")
+					}
+				} else if len(lib.Profiles) != 0 {
+					t.Error("import created a profile from an error object")
+				}
+				after, generation, err := a.load()
+				testutil.NoError(t, err)
+				if generation != target || after.Applied != before.Applied || after.SHA != before.SHA {
+					t.Error("error response replaced the current generation")
+				}
+			})
+		}
 	}
 }

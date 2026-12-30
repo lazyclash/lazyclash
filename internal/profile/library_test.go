@@ -135,7 +135,7 @@ func TestRepositoryStaleDocumentCannotOverwriteNewerYAMLWithUnchangedIndex(t *te
 	latest, base, err := r.Load()
 	testutil.NoError(t, err)
 	entry := latest.Profiles[primaryID]
-	entry.Spec.Rules = "# newest selection\nappend: [MATCH,DIRECT]\n"
+	entry.Spec.Rules = "# newest selection\nappend: ['MATCH,DIRECT']\n"
 	latest.Profiles[primaryID] = entry
 	testutil.NoError(t, r.Save(latest, base))
 	staleEntry := stale.Profiles[primaryID]

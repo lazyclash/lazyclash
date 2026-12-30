@@ -105,7 +105,7 @@ func TestGeoCandidateIsolatesValidationAndSharesAcrossSources(t *testing.T) {
 func TestGeoCandidateRejectsCorruptDownloadAndUnsafeLinks(t *testing.T) {
 	a, _ := installedApp(t)
 	bin, _, live := a.paths()
-	cfg := []byte("rules: [MATCH,DIRECT]\n")
+	cfg := []byte("rules: ['MATCH,DIRECT']\n")
 	write(t, filepath.Join(live, "country.mmdb"), []byte("old corrupt file"))
 	a.Validate = func(context.Context, string, string, string) error { return nil }
 	c, err := a.prepareGeoCandidate(t.Context(), bin, cfg)

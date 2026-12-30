@@ -434,7 +434,7 @@ func TestLocalProfileSourceCannotOverwriteSeparateSettings(t *testing.T) {
 			}
 		}
 	}
-	source := fixtureFile(t, "settings.json", []byte("rules: [MATCH,DIRECT]"))
+	source := fixtureFile(t, "settings.json", []byte("rules: ['MATCH,DIRECT']"))
 	if err := a.editableOriginal(source); err != nil {
 		t.Fatal("independent source with same name blocked", err)
 	}

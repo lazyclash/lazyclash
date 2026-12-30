@@ -178,6 +178,23 @@ func TestCustomRulesRenamePreservesStableIDAndIgnoresCallerMetadata(t *testing.T
 	}
 }
 
+func TestCustomRulesNullYAMLDoesNotReplaceSavedRules(t *testing.T) {
+	a, _, _ := customRulesApp(t, false)
+	testutil.NoError(t, saveTestPrependRules(t, a, "saved", "DOMAIN,kept.invalid,REJECT"))
+	id := testProfileID(t, a, "saved")
+	saved, err := a.GetProfileCustomization(t.Context(), id)
+	testutil.NoError(t, err)
+	draft := saved
+	draft.YAMLKind, draft.YAMLText = "rules", "prepend:\n  -\n"
+	_, saveErr := a.SaveProfileCustomization(t.Context(), draft)
+	after, err := a.GetProfileCustomization(t.Context(), id)
+	testutil.NoError(t, err)
+	if after.Documents.Rules != saved.Documents.Rules || !bytes.Equal(after.Effective, saved.Effective) {
+		t.Error("invalid YAML replaced the saved rule or changed the effective configuration")
+	}
+	customRulesDiagnostic(t, saveErr, "diagnostic.edits.encoding")
+}
+
 func TestCustomRulesInvalidSaveAndEngineRejectionLeaveLibraryUnchanged(t *testing.T) {
 	for _, failure := range []string{"empty", "newline", "missing-target", "missing-provider", "engine", "canceled", "already-canceled"} {
 		t.Run(failure, func(t *testing.T) {
