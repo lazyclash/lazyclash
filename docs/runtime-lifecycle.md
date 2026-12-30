@@ -24,6 +24,8 @@ sudo /usr/local/bin/lazyclash status
 
 用户级 systemd 开机自启需要 linger。在「设置 → 内核管理」打开「开机自启」，可在弹窗中授权启用 linger。授权后会再次检查状态，确认生效才会写入自启意图。即使后续自启设置失败，已启用的账号级 linger 也会保留。root 的系统服务通过系统 manager 操作，内置托管从停止状态手动启动。运行 `lazyclash core enable` 或 `lazyclash core disable` 设置 systemd 开机自启，运行 `lazyclash status` 查看结果。切换自启不会启动或停止内核。内置监护进程不支持开机自启。
 
+用户级 systemd 服务已启用时，`lazyclash status` 会结合 linger 状态说明启动时机。确认 linger 开启后显示「开机自启」已启用。否则显示「自动启动」已启用，并说明通常在登录后启动（linger 已关闭）或无法确认能否在登录前启动（linger 状态未知）。若服务查询或归属核验失败，`lazyclash status` 省略自启行。运行 `lazyclash doctor` 查看错误。
+
 `lazyclash core stop` 停止当前内核。之后执行 `lazyclash core start` 或 `lazyclash on` 可以重新启动它。若已开启自启，服务也会在下一次启动服务管理器时运行。用户实例使用 `$XDG_DATA_HOME/lazyclash` 或 `~/.local/share/lazyclash`，root 固定使用 `/var/lib/lazyclash/lazyclash-mihomo`。测试夹具显式隔离数据、unit 与端口。[loginctl](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 
 通过 lazyclash 手动启停、重启内核不必等待限频窗口。明确停止不会触发自动重启。内核就绪后异常退出，托管后端每隔两秒重试，60 秒内最多自动重启五次。达到上限后可以立即在概览点「重试」或运行 `lazyclash core start`。若反复失败，运行 `lazyclash doctor` 查看诊断。
@@ -45,7 +47,7 @@ v0.1.0 至 v0.3.0 即使从未使用 TUN，也会在安装记录中保存随机�
 TUI 每次完成实例状态检查后等待一秒再查。即使校验内核文件摘要耗时超过一秒，前台的 GEO 更新等操作仍有机会在两次检查之间取得实例锁。
 
 - **期望状态**：`runtime-state.json` 绑定安装 ID 与服务名，记录运行意图、自启动偏好及最近操作状态。缺少可信记录时为 unknown，不从一次观察伪造意图。
-- **实际状态**来自托管后端的进程状态、PID、退出结果和重启次数。内置后端另外报告监护 PID，systemd 报告自启状态。应用通过实例私有 Unix socket 核对内核 PID 后，读取运行版本、模式、TUN 和代理组。保存的策略和实际值不同时，界面显示对应差异。
+- **实际状态**来自托管后端的进程状态、PID、退出结果和重启次数。内置后端另外报告监护 PID，systemd 报告自启状态。仅在服务核验通过且自启状态明确时，`lazyclash status --json` 的 `Drift` 才报告自启设置差异。应用通过实例私有 Unix socket 核对内核 PID 后，读取运行版本、模式、TUN 和代理组。保存的策略和实际值不同时，界面显示对应差异。
 - **操作结果**：启动先检查归属、配置、端口和当前作用域条件，保存意图并提交 job，再等待进程、API 与代理监听就绪。job 被接受不代表业务成功；观察被取消不撤回已托管进程。
 
 Mihomo 可能先开放控制接口，再绑定混合端口。保存的混合端口为正时，若快照在进程启动后的 10 秒就绪窗口内开始读取，或无法确认进程启动时间，控制器报告的零端口暂按未知处理。此时保留[终端代理请求](shell-integration.md#会话与状态)和[当前系统代理设置](desktop-proxy.md#内核生命周期)。实际非零端口仍按正常流程核验，明确关闭混合端口及停止服务的行为不变。若外部程序在启动期间关闭混合端口，就绪窗口结束后的下一次快照确认端口仍为零时才自动撤回。若一直无法获取启动时间，可手动关闭代理，或在设置中将混合端口保存为零。

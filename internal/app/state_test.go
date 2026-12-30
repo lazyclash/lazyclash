@@ -73,13 +73,14 @@ func TestStopSupersedesInterruptedApplyRecovery(t *testing.T) {
 type preferenceService struct {
 	*fakeService
 	enabled                  bool
+	enableState              string
 	persistentErr, enableErr error
 }
 
 func (s *preferenceService) CheckPersistent(context.Context) error { return s.persistentErr }
 func (s *preferenceService) Inspect(ctx context.Context) (service.Status, error) {
 	out, err := s.fakeService.Inspect(ctx)
-	out.Enabled = s.enabled
+	out.Enabled, out.EnableState = s.enabled, s.enableState
 	return out, err
 }
 func (s *preferenceService) SetEnabled(_ context.Context, enabled bool) error {
@@ -106,6 +107,31 @@ func TestAutostartIsDurableIndependentOfCurrentProcess(t *testing.T) {
 	snap, err = a.Snapshot(t.Context())
 	if err != nil || snap.Desired.Autostart || !snap.Service.Enabled || snap.Drift == "" || snap.Operation.State != "failed" {
 		t.Fatalf("failed preference hidden: %+v %v", snap, err)
+	}
+}
+
+func TestAutostartDriftRequiresConfirmedState(t *testing.T) {
+	a, fake := installedApp(t)
+	svc := &preferenceService{fakeService: fake}
+	a.Service = svc
+	testutil.NoError(t, a.SetAutostart(t.Context(), true))
+	for _, tc := range []struct {
+		state     string
+		verifyErr error
+		drift     bool
+	}{
+		{"enabled", nil, false},
+		{"disabled", nil, true},
+		{"", nil, false},
+		{"disabled", errors.New("unverified unit"), false},
+		{"", errors.New("service unavailable"), false},
+	} {
+		svc.enableState, svc.enabled, svc.verifyErr = tc.state, tc.state == "enabled", tc.verifyErr
+		snap, err := a.Snapshot(t.Context())
+		testutil.NoError(t, err)
+		if (snap.ServiceError != "") != (tc.verifyErr != nil) || (snap.Drift != "") != tc.drift || !snap.Desired.Autostart {
+			t.Errorf("state=%q verify=%v: service error=%q drift=%q", tc.state, tc.verifyErr, snap.ServiceError, snap.Drift)
+		}
 	}
 }
 

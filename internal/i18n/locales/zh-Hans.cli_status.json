@@ -16,6 +16,8 @@
   "cli.status.profile": "当前配置",
   "cli.status.mode": "路由模式",
   "cli.status.autostart": "开机自启",
+  "cli.status.lingerLogin": "未启用 linger，通常在登录后启动。",
+  "cli.status.lingerUnknown": "linger 状态未知，无法确认登录前启动。",
   "cli.status.doctorHint": "运行 lazyclash doctor 查看故障详情。",
   "cli.status.healthy": "服务运行正常，控制 API 可用。",
   "cli.status.startHint": "Mihomo 已停止，可运行 lazyclash core start 启动。",

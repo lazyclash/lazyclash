@@ -16,6 +16,8 @@
   "cli.status.profile": "Profile",
   "cli.status.mode": "Routing mode",
   "cli.status.autostart": "Start on Boot",
+  "cli.status.lingerLogin": "Linger is off. Usually starts at login.",
+  "cli.status.lingerUnknown": "Linger unknown. Login may be required.",
   "cli.status.doctorHint": "Run lazyclash doctor for details.",
   "cli.status.healthy": "The service is running and the control API is available.",
   "cli.status.startHint": "Mihomo is stopped. Run lazyclash core start to start it.",

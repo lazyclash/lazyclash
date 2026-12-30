@@ -192,7 +192,7 @@ func (a *App) checkPersistent(ctx context.Context) error {
 	return nil
 }
 
-func runtimeDrift(d DesiredState, s service.Status, apiError string, supportsAutostart bool) string {
+func runtimeDrift(d DesiredState, s service.Status, apiError string, canCompareAutostart bool) string {
 	if !d.Known {
 		return ""
 	}
@@ -202,7 +202,9 @@ func runtimeDrift(d DesiredState, s service.Status, apiError string, supportsAut
 	if !d.Running && (s.Active || s.PID != 0 || s.SupervisorPID != 0 || s.State == "activating" || s.State == "deactivating") {
 		return "Stopped was requested, but the service is running or changing state; retry Stop"
 	}
-	if supportsAutostart && d.Autostart != s.Enabled {
+	// Enabled can confirm activation on its own. A missing UnitFileState
+	// leaves it false even when the manager did not report disabled.
+	if canCompareAutostart && (s.Enabled || s.EnableState == "disabled") && d.Autostart != s.Enabled {
 		return "The saved Start on Boot setting differs from the service manager. Turn it on or off again."
 	}
 	return ""
