@@ -57,6 +57,8 @@ func TestUserCoreDropsInheritedCapabilities(t *testing.T) {
 	testutil.NoError(t, os.Chmod(dir, 0755))
 	bin := filepath.Join(dir, "core")
 	testutil.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nwhile IFS= read -r line; do echo \"$line\"; done </proc/self/status\n"), 0755))
+	// The test runner's umask may remove read and execute access for nobody.
+	testutil.NoError(t, os.Chmod(bin, 0755))
 	for _, manager := range []string{"builtin", "systemd"} {
 		t.Run(manager, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestUserCoreDropsInheritedCapabilities$")
@@ -107,6 +109,7 @@ func TestSystemCoreSandbox(t *testing.T) {
 	bin := filepath.Join(base, "core")
 	script := fmt.Sprintf("#!/bin/sh\nset -eu\ntest ! -e '%s'\ntest \"$(stat -c %%a /root)\" = 0\nif (: >'%s/forbidden') 2>/dev/null; then exit 3; fi\nwhile IFS= read -r line; do echo \"$line\"; done </proc/self/status >'%s/status'\n", sentinel.Name(), outside, runtimeDir)
 	testutil.NoError(t, os.WriteFile(bin, []byte(script), 0755))
+	testutil.NoError(t, os.Chmod(bin, 0755))
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSystemCoreSandboxChild$")
 	cmd.Env = append(os.Environ(), "LAZYCLASH_TEST_SANDBOX_DIR="+base, fmt.Sprintf("LAZYCLASH_SUPERVISOR_PID=%d", os.Getpid()), "LAZYCLASH_RUN_ID="+strings.Repeat("a", 32))
 	runtime.LockOSThread()
