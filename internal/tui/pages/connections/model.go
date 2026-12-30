@@ -73,7 +73,17 @@ func (s *Model) FinishClose(job uint64, succeeded bool) {
 
 // Observe reports whether a visible confirmation must be dismissed.
 func (s *Model) Observe(snapshot app.RuntimeSnapshot, at time.Time, installation string) bool {
+	history := &s.Capture.history
+	var last *controller.Connection
+	if s.tracksDetail() {
+		last = history.activeLifetime(s.Detail)
+	}
 	if !s.Capture.Observe(snapshot, at, installation) {
+		// A single batch can exceed the archive limit. Only consecutive
+		// live samples can establish the end of the inspected lifetime.
+		if last != nil && history.active != nil && history.activeLifetime(last) == nil {
+			s.archiveDetail(Entry{Connection: *last, ClosedAt: history.at})
+		}
 		return false
 	}
 	clear(s.Pending)
@@ -168,10 +178,7 @@ func (s *Model) Inspect(list Matches, live *controller.ConnectionSnapshot) bool 
 // A paused row identifies the lifetime to inspect, but only live samples can
 // provide current counters or mark that lifetime as closed.
 func (state *Model) refreshDetail(snapshot *controller.ConnectionSnapshot) {
-	if state.Detail == nil || state.DetailHistorical || state.DetailGeneration != state.Capture.Generation() {
-		return
-	}
-	if snapshot == nil {
+	if snapshot == nil || !state.tracksDetail() {
 		return
 	}
 	if current := findConnectionLifetime(snapshot, *state.Detail); current != nil {
@@ -180,15 +187,23 @@ func (state *Model) refreshDetail(snapshot *controller.ConnectionSnapshot) {
 		return
 	}
 	if entry, ok := state.Capture.LiveArchive().Find(*state.Detail); ok {
-		state.DetailHistorical = true
-		state.Detail = &entry.Connection
-		state.DetailClosedAt = entry.ClosedAt
+		state.archiveDetail(entry)
 	}
 }
 
+func (s *Model) archiveDetail(entry Entry) {
+	s.DetailHistorical = true
+	s.Detail = &entry.Connection
+	s.DetailClosedAt = entry.ClosedAt
+}
+
 // The same ID can be reused. Only a matching start time and generation are live.
+func (s *Model) tracksDetail() bool {
+	return s.Detail != nil && !s.DetailHistorical && !s.Detail.Start.IsZero() && s.DetailGeneration == s.Capture.Generation()
+}
+
 func (s *Model) DetailActive(live *controller.ConnectionSnapshot) bool {
-	return s.Detail != nil && !s.DetailHistorical && s.DetailGeneration == s.Capture.Generation() && Active(live, *s.Detail)
+	return s.tracksDetail() && Active(live, *s.Detail)
 }
 
 func Active(snapshot *controller.ConnectionSnapshot, c controller.Connection) bool {

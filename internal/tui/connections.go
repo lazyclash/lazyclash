@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -310,7 +311,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		m.hover, m.focus = "", "conn.back"
 		cmd := m.beginConnectionClose(m.tr("connections.closing"), m.tr("connections.close_requested"), func(ctx context.Context) error {
 			return m.backend.CloseObservedConnection(ctx, id, start, source)
-		}, notificationOperation{Key: notificationKey("connection.close", id), Context: m.tr("connections.close") + " · " + id})
+		}, notificationOperation{Key: m.connectionCloseKey(), Context: m.tr("connections.close") + " · " + id})
 		m.connections.StartClose(id, start, m.id)
 		return cmd
 	case id == "conn.cancel":
@@ -329,13 +330,22 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		}
 		// The operation affects the live core, including connections hidden by
 		// filtering or pause. Resume the live view to observe its result.
-		m.connections.Capture.Resume()
+		if m.connections.Capture.Paused() {
+			m.connections.Capture.Resume()
+			m.reconcileConnections()
+			m.revealConnection()
+		}
 		source := m.runtime.source
 		return m.beginConnectionClose(m.tr("connections.closing_all"), m.tr("connections.close_all_requested"), func(ctx context.Context) error {
 			return m.backend.CloseAllConnections(ctx, source)
 		}, notificationOperation{Key: "connections.close-all", Context: m.tr("connections.close_all")})
 	}
 	return nil
+}
+
+func (m *Model) connectionCloseKey() string {
+	c := m.connections.Detail
+	return notificationKey("connection.close", fmt.Sprintf("%d/%s/%s", m.connections.DetailGeneration, c.ID, c.Start.UTC().Format(time.RFC3339Nano)))
 }
 
 // A full settings snapshot contains no connection rows. Leave successful

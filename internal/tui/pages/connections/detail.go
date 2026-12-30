@@ -34,6 +34,8 @@ func (m Inspector) Lines(width int) []string {
 	if m.State.DetailHistorical {
 		status = tr("connections.archived")
 		now = m.State.DetailClosedAt
+	} else if c.Start.IsZero() {
+		status = tr("connections.start_unavailable")
 	} else if m.Active {
 		status, statusColor = tr("connections.live")+" · "+tr("connections.active"), theme.Success
 		rate = m.State.Capture.LiveRate(c.ID)

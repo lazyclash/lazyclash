@@ -82,6 +82,33 @@ func TestConnectionsCloseAllUsesLiveScopeOutsideSearchAndPause(t *testing.T) {
 	}
 }
 
+func TestConnectionsCloseAllResumesSelectionBeforeNextSample(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{closeAllConnections: func(context.Context) error {
+		return errors.New("close all rejected")
+	}})
+	m.connections.Search.SetValue("example.invalid")
+	initial := liveRuntime()
+	initial.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 1)}
+	m = acceptConnectionsSample(m, initial)
+	m, _ = update(m, key("p"))
+	fresh := liveRuntime()
+	fresh.Connections.Connections = []controller.Connection{fixtureConnection("second", "two.example.invalid", 2)}
+	m = acceptConnectionsSample(m, fresh)
+	if !m.connections.Capture.Paused() || m.connections.Selected != "first" {
+		t.Fatal("paused selection changed with the background sample")
+	}
+	m, _ = clickTarget(t, m, "conn.close-all")
+	m, cmd := update(m, key("y"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.connections.Capture.Paused() || m.connections.Search.Value() != "example.invalid" || !strings.Contains(m.failure, "close all rejected") {
+		t.Fatal("the failed batch must return to the live filtered list with an error")
+	}
+	m, _ = update(m, key("x"))
+	if !m.canCloseDetail() || m.connections.Detail.ID != "second" || m.focus != "conn.back" {
+		t.Fatal("could not inspect the live selection immediately after the failed batch")
+	}
+}
+
 func TestConnectionsCloseAllUnavailableAndEmptyAreDisabled(t *testing.T) {
 	for _, state := range []string{"empty", "unavailable", "unreceived", "nil-snapshot", "frozen-only"} {
 		t.Run(state, func(t *testing.T) {

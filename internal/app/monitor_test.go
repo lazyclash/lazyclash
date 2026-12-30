@@ -494,6 +494,7 @@ func TestCloseObservedConnectionRechecksStartBeforeDeleting(t *testing.T) {
 		{"reused ID", current.Start, current.Start.Add(time.Nanosecond), false},
 		{"unknown observed start", time.Time{}, current.Start, false},
 		{"unknown live start", current.Start, time.Time{}, false},
+		{"both starts unknown", time.Time{}, time.Time{}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			a, _ := runningApp(t)

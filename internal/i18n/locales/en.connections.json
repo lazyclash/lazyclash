@@ -29,6 +29,7 @@
   "connections.tab_active": "Active",
   "connections.tab_closed": "Closed",
   "connections.archived": "Closed · read only",
+  "connections.start_unavailable": "Start time unavailable · read only",
   "connections.archived_hint": "Traffic totals reflect the last sample.",
   "connections.clear_history": "Clear all local history (%d)",
   "connections.clear_history_short": "Clear %d",
