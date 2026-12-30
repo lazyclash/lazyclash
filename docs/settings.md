@@ -101,32 +101,32 @@ lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决�
 
 在「概览 → 代理设置」使用二态开关，点击齿轮查看已保存策略、实际状态、授权和网络归属。普通用户与 root 的默认范围均为**整台主机**。首次授权需管理员批准，确认框默认选中取消。正常开关通过控制 API 热切换。关闭时，使用 TUN 的连接可能中断，普通代理继续运行。关闭保留 `CAP_NET_ADMIN`，如需移除该权限请在设置窗口选择「撤销授权」。详细边界见[权限说明](permissions.md)。
 
-设置页按字段管理。优先级为实例设置、订阅专属 YAML 覆写、全局 YAML 覆写、订阅原文、Mihomo 原生默认值。打开窗口只读取。选择字段后按 Enter 编辑，可选择「跟随配置」释放单项，或在字段上按 `r`。选择「全部恢复为跟随配置」会移除实例固定值。保存前先检查变更和 DNS、路由提示。任何参数操作都保留已确认的开关。
+在「设置 → 代理设置 → 虚拟网卡」或概览的齿轮中直接修改下表十项。**每个实例各自保存一份，所有订阅共用。** 即使从未编辑过，订阅原文、全局覆写和订阅覆写中的同名字段也不会生效。选择「自动」时由 Mihomo 决定该值。IP 模式显示检测结果，只读。
 
-| 字段 | 用法 |
-| --- | --- |
-| `enable` | 只使用 lazyclash 开关。订阅和两种 YAML 覆写均不能改变它 |
-| `device` | 未指定时由 Mihomo 命名。启动后显示实际接口及索引。Linux 接口名称最多 15 字节 |
-| `stack`、`mtu` | 支持 Mips、Mixed、System 和 gVisor。未接管时沿用配置或内核默认值 |
-| `auto-route`、`auto-redirect` | 没有自动路由时需自行配置路由，设置页禁用自动重定向。先关闭自动重定向再关闭自动路由 |
-| `auto-detect-interface`、`strict-route` | 自动选择出口和严格路由分别设置 |
-| `dns-mode`、`dns-hijack` | 可选择内核 DNS 模式、输入逗号分隔的拦截地址，例如 `any:53,tcp://any:53`。原生系统 DNS 模式可能更改系统 DNS |
-| `route-exclude-address` | 输入逗号分隔的 CIDR。排除路由和 DNS 劫持留空后确认会写入显式空数组，选择跟随配置才删除该项 |
+查看 [160×45 终端](../.github/assets/tun-settings-160x45.png)和 [80×24 终端](../.github/assets/tun-settings-80x24.png)中的设置窗口。示例将 MTU 设为 1500，其余九项保留默认值。
 
-高级参数如 `route-address`、`include-uid`、`exclude-uid`、出入接口、路由表及规则优先级通过 YAML 设置。默认不写入任何 UID 限制。合法的未知字段和显式的 `false`、`[]` 都会保留。不能通过额外 TUN listener 或外部文件描述符绕开授权。
+| 设置项 | 默认值 | 修改方法 |
+| --- | --- | --- |
+| 网卡名称 `device` | 自动 | 输入 Linux 接口名，最多 15 字节。清空后由内核命名 |
+| 协议栈 `stack` | Mips | 用分段器选择 Mips、Mixed、System 或 gVisor |
+| MTU `mtu` | 自动 | 输入 68 至 65535 的整数，清空恢复自动 |
+| 自动路由 `auto-route` | 开 | 关闭后需自行配置路由，同时关闭自动重定向 |
+| 自动重定向 `auto-redirect` | 关 | 开启自动路由后可选 |
+| 自动检测出口接口 `auto-detect-interface` | 开 | 选择是否自动检测出口 |
+| 严格路由 `strict-route` | 关 | 选择是否启用严格路由 |
+| DNS 模式 `dns-mode` | 自动 | 下拉选择自动、禁用、劫持或原生系统 DNS |
+| DNS 劫持 `dns-hijack` | `any:53` | 输入地址和端口，如 `any:53`、`tcp://any:53` |
+| 排除路由 `route-exclude-address` | 无 | 输入 IPv4 或 IPv6 CIDR，如 `192.0.2.0/24` |
 
-例如，订阅设置 `stack: system`、`mtu: 1400` 和 `auto-route: true`。全局覆写设置 `enable: true`、`stack: mixed` 和 `device: MyTun`。用户关闭开关并在设置中将 MTU 固定为 1500 时，预览与部署的相关字段如下。
+按 Tab 或 Shift+Tab 切换控件。输入框可直接键入。协议栈可直接点击选项，或用左右键移动焦点后按 Enter 或空格选定。DNS 模式下拉框按 Enter 展开，按上下键选择，再按 Enter 确认。点击开关所在行或聚焦后按 Enter、空格即可切换。DNS 劫持和排除路由可每行填一项，也可用逗号分隔。清空列表会写入 `[]`，清空 DNS 劫持与恢复默认的 `any:53` 含义不同。
 
-```yaml
-tun:
-  enable: false
-  stack: mixed
-  device: MyTun
-  mtu: 1500
-  auto-route: true
-```
+「恢复默认设置」只修改这十项的草稿。选择「保存」后核对改动和 DNS、路由提示，再确认保存。返回编辑会保留草稿，取消则放弃修改。开关 `tun.enable` 和网络授权独立管理，编辑参数、恢复默认或切换订阅都不会改变它们。
 
-预览显示生效值和来源。编辑提示说明哪些值被开关或实例设置覆盖。用户的原始 YAML 保留，值相同不会提示冲突。协议栈名称的大小写、等价的 IPv6 前缀写法和相同地址列表的排列顺序均不会单独触发冲突。网卡名区分大小写。
+**高级参数仍可通过 YAML 配置。** 订阅覆写优先于全局覆写和订阅原文。可设置 `route-address`、`route-exclude-address-set`、`include-uid`、`exclude-uid`、出入接口、路由表和规则优先级等。保留合法的未知字段、显式的 `false` 和 `[]`。旧写法 `inet4-route-exclude-address` 和 `inet6-route-exclude-address` 会向同一份排除路由追加地址，因此也由设置页管理。默认不限制 UID。禁止额外的 TUN listener 和非零 `tun.file-descriptor`。
+
+例如，设置页保留默认协议栈和自动网卡名称，把 MTU 设为 1500。订阅覆写写了 `stack: mixed`、`device: MyTun`、`mtu: 9000`、`include-uid: [1001]`。生成的配置使用 `stack: mips` 和 `mtu: 1500`，省略 `device`，保留 `include-uid: [1001]`。恢复默认并保存后，生成的配置也会省略 `mtu`。
+
+预览显示生效值和来源。配置诊断列出与开关或设置项冲突的覆写，保留原始 YAML。协议栈名称的大小写、等价的 IPv6 前缀写法和相同地址列表的排列顺序均不会单独触发冲突。网卡名区分大小写。
 
 **IPv6** 在建卡前检测系统出口，探测不发送数据包。全局 IPv6 关闭或缺少可用的源地址与路由时，自动地址只接管 IPv4。显式 `inet6-address: []` 只限制当前生效的配置。移除该项或换到没有指定它的订阅后，恢复自动检测。显式非空 IPv6 地址需要匹配系统出口。探测无法确认上游实际可达。运行中更换网络后可关闭并重新开启以重新检测。仅接管 IPv4 时，IPv6 仍可能沿系统路由直连。全局 `ipv6` 和 `dns.ipv6` 保留原设置。
 

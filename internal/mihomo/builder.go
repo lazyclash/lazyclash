@@ -58,12 +58,12 @@ func build(opts BuildOptions, report *ConfigEditView) ([]byte, error) {
 		return nil, err
 	}
 	policy := instancePolicy{
-		general:   opts.General.fields(),
-		dns:       dns,
-		listeners: opts.listenerFields(),
-		tun:       opts.TUN,
-		tunFields: opts.TUNSettings.Fields(),
-		ipv4Only:  opts.TUNIPv4Only || opts.General.IPv6 == "off",
+		general:     opts.General.fields(),
+		dns:         dns,
+		listeners:   opts.listenerFields(),
+		tun:         opts.TUN,
+		tunSettings: opts.TUNSettings,
+		ipv4Only:    opts.TUNIPv4Only || opts.General.IPv6 == "off",
 	}
 	policy.general["mode"] = mode
 	if err := applyOverrideLayers(cfg, opts.GlobalOverride, opts.Overrides, policy, report); err != nil {

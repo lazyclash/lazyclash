@@ -345,7 +345,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         point = terminal.screen.setting_control(heading, "⚙")
         assert point, "missing settings detail: " + heading
         click_point(terminal, point)
-        cancel = words["profiles.close" if section == "system" else "ports.cancel"]
+        cancel = words["ports.back" if section == "system" else "ports.cancel"]
         terminal.wait(title)
         terminal.wait(cancel)
         if section == "system":
@@ -393,8 +393,8 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             # The backdrop can contain the same Chinese word in a status label.
             left, top, right, bottom = check_network_modal(terminal, title, profile)
             point = next((x, y) for x, y in text_points(terminal, cancel) if left < x < right and top < y < bottom)
-            # Saving an unchanged editor must leave every field inherited.
-            terminal.wait(words["tun.settings.pinned"])
+            # Wait for the editable form before closing without saving.
+            terminal.wait(words["tun.field.device"])
             click_point(terminal, point)
         else:
             terminal.key(b"\x1b")
@@ -548,9 +548,11 @@ def inspect_network_card(terminal, outline, words, scenario):
         assert hidden not in card_text, "network summary retained " + hidden
 
 
-def check_network_switch(row, on):
+def check_network_switch(row, on, *, gear=True):
     tracks = ("░░██", "\ue0b6 \ue0b6\ue0b4") if on else ("██░░", "\ue0b6\ue0b4 \ue0b4")
-    assert "⚙" in row and any(track in row for track in tracks), row
+    if gear:
+        assert "⚙" in row, row
+    assert any(track in row for track in tracks), row
 
 
 def route_mode_titles(preview, terminal, words, x, y, right, bottom):
@@ -1926,24 +1928,61 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             terminal.wait("17897 ❯")
             terminal.settle()
             click_point(terminal, terminal.screen.setting_control(words["dashboard.network.tun"], "⚙"))
-            terminal.wait(words["tun.settings.pinned"])
+            terminal.wait(words["tun.field.device"])
             terminal.wait("1500")
             terminal.wait("Mips")
             terminal.settle()
-            for w, h in ((160,45), (80,24), (120,32), (160,45)):
+            for w, h in ((160, 45), (80, 24), (120, 32), (160, 45)):
                 terminal.resize(w, h)
                 terminal.settle()
                 terminal.wait(words["network.tunConfig.title"])
+                for key in ("device", "stack", "mtu", "auto-route", "auto-redirect", "auto-detect-interface",
+                            "strict-route", "dns-mode", "dns-hijack", "route-exclude-address"):
+                    terminal.wait(words["tun.field." + key])
+                stack_y = terminal.screen.require_text(words["tun.field.stack"])[1]
+                titles = {label: (next(x for x, y in text_points(terminal, label) if y == stack_y),
+                                  stack_y, cell_width(label)) for label in ("Mips", "Mixed", "System", "gVisor")}
+                check_segmented_selection(terminal, titles, "Mips", profile)
+                for key, on in (("auto-route", True), ("auto-redirect", False),
+                                ("auto-detect-interface", True), ("strict-route", False)):
+                    x, y = terminal.screen.require_text(words["tun.field." + key])
+                    check_network_switch("".join(terminal.screen.cells[y][x:]), on, gear=False)
                 preview.capture(terminal, output, f"settings-{w}x{h}", args)
-            terminal.key(b"\x1b[B")
+            terminal.key(b"TestTun")
+            terminal.wait("TestTun")
+            terminal.key(b"\t\x1b[C")
             terminal.settle()
+            check_segmented_selection(terminal, titles, "Mips", profile, focused="Mixed")
             terminal.key(b"\r")
-            terminal.wait("gVisor")
-            terminal.wait("Mixed")
             terminal.settle()
+            check_segmented_selection(terminal, titles, "Mixed", profile, focused="Mixed")
             preview.capture(terminal, output, "stack-160x45", args)
+            terminal.click_text(words["tun.field.dns-mode"])
+            terminal.wait(words["tun.dns.native"])
             terminal.key(b"\x1b")
-            terminal.wait_absent("gVisor")
+            terminal.wait_absent(words["tun.dns.native"])
+            terminal.wait("TestTun")
+            terminal.click_text(words["tun.field.auto-route"])
+            terminal.wait(words["tun.settings.manual"].split(".")[0])
+            terminal.click_text("any:53")
+            terminal.key(b"\x05\x15")  # Move to end of line, then clear the DNS list.
+            terminal.wait_absent("any:53")
+            terminal.key(b"\t192.0.2.0/24")
+            terminal.wait("192.0.2.0/24")
+            # The English text 'Saved switch' also contains 'Save'.
+            click_point(terminal, list(text_points(terminal, words["profile_settings.save"]))[-1])
+            terminal.wait(words["tun.settings.review"])
+            terminal.wait("Mips → Mixed")
+            terminal.wait("any:53 → " + words["tun.settings.none"])
+            terminal.wait(words["ports.back_edit"])
+            preview.capture(terminal, output, "review-160x45", args)
+            terminal.key(b"\x1b")
+            terminal.wait_absent(words["tun.settings.review"])
+            terminal.wait("192.0.2.0/24")
+            terminal.click_text(words["tun.settings.reset"])
+            terminal.wait("any:53")
+            for value in ("TestTun", "192.0.2.0/24", "1500"):
+                terminal.wait_absent(value)
             terminal.key(b"\x1b")
             terminal.wait_absent(words["network.tunConfig.policy"])
             terminal.exit()

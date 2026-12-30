@@ -85,7 +85,7 @@ func (p *Model) HasPendingDraft() bool {
 
 func (p *Model) InvalidateStaleDraft(installed bool, generation string, locale i18n.Localizer) bool {
 	if p.Kind == "tun" && p.TUN.Generation != "" && (!installed || p.TUN.Generation != generation) {
-		p.TUN = TUNDraft{}
+		p.TUN, p.Access = TUNDraft{}, accessDraft{}
 		p.Step, p.Focus, p.Problem = "load-error", "ports.retry", locale.T("diagnostic.settings.editChanged")
 		return true
 	}

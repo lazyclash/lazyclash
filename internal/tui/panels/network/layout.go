@@ -86,6 +86,12 @@ func (p *Model) collectControls(doc modal.Document, buttons []modal.Action) {
 		})
 	}
 	for _, hit := range keyboardTargets {
+		if strings.HasPrefix(hit.ID, tunStackPrefix) && !segmentTabStop(p.tunStack(), hit.ID) {
+			continue
+		}
+		if p.Kind == "tun" && strings.HasSuffix(hit.ID, ".clear") && p.Field(strings.TrimSuffix(hit.ID, ".clear")) != nil {
+			continue
+		}
 		if p.Kind == DNSOverrideID && !p.dnsTabStop(hit.ID, doc.Locale) {
 			continue
 		}

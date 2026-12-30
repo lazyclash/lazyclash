@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -161,14 +162,7 @@ func tunEditorModel(t *testing.T, initial mihomo.TUNSettings) (Model, *tunEditor
 	b := &tunEditorBackend{fakeBackend: hostTUNBackend()}
 	b.snapshot.Generation = "selected-profile"
 	b.snapshot.TUN = true
-	b.editor = app.TUNEditor{
-		Generation: b.snapshot.Generation, Settings: initial,
-		Inherited: map[string]app.TUNField{
-			"stack":    {Text: "mixed", Source: mihomo.EditSourceBase},
-			"dns-mode": {Text: "native", Source: mihomo.EditSourceBase},
-			"mtu":      {Text: "1400", Source: mihomo.EditSourceBase},
-		},
-	}
+	b.editor = app.TUNEditor{Generation: b.snapshot.Generation, Settings: initial}
 	m := ready(b.fakeBackend)
 	m.backend, m.width, m.height = b, 160, 45
 	cmd := m.openNetwork("tun")
@@ -180,51 +174,85 @@ func tunEditorModel(t *testing.T, initial mihomo.TUNSettings) (Model, *tunEditor
 	return m, b
 }
 
-func TestTUNSettingsEditByKeyboardAndSaveReviewedFieldsOnly(t *testing.T) {
+func TestTUNSettingsEditInlineAndSaveReviewedFieldsOnly(t *testing.T) {
 	m, b := tunEditorModel(t, mihomo.TUNSettings{})
 	defer m.stopRuntime()
-	if m.network.TUN.Changed() || slices.Contains(m.network.Controls, "ports.save") || len(b.saved) != 0 {
-		t.Fatal("viewing settings must leave all native defaults inherited")
+	if m.network.Changed() || slices.Contains(m.network.Controls, "ports.save") || len(b.saved) != 0 {
+		t.Fatal("opening the editor changed instance defaults")
 	}
-	m, _ = update(m, key("enter"), key("V"), key("p"), key("n"), key("1"), key("enter"))
-	if got := m.network.TUN.Settings.Device; got != "Vpn1" || m.network.TUN.Editing != "" {
-		t.Fatalf("device %q, editing %q, problem %q", got, m.network.TUN.Editing, m.network.Problem)
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		m.locale = i18n.New(lang)
+		m.layout()
+		text := ansi.Strip(m.screen)
+		for _, hidden := range []string{"Follow config", "跟随配置", "已固定", "tun.follow", "tun.choose.", m.tr("tun.settings.source")} {
+			if strings.Contains(text, hidden) {
+				t.Errorf("form still shows %q", hidden)
+			}
+		}
+		for _, k := range mihomo.TUNSettingKeys() {
+			if !strings.Contains(text, m.tr("tun.field."+k)) {
+				t.Fatalf("%s is missing in %s:\n%s", k, lang, text)
+			}
+		}
 	}
-	m, _ = update(m, key("tab"), key("enter"))
-	if m.network.Focus != "tun.follow" || !slices.Contains(m.network.Controls, "tun.choose.gvisor") {
-		t.Fatalf("stack options %q, focus %q", m.network.Controls, m.network.Focus)
+	m, _ = update(m, key("V"), key("p"), key("n"), key("1"), special(tea.KeyEnter))
+	if m.network.Field("tun.field.device").Value() != "Vpn1" || m.network.Focus != "tun.field.stack.mips" || m.network.Step != "edit" {
+		t.Fatalf("direct input did not advance to stack: %q, %q", m.network.Focus, m.network.Problem)
 	}
-	m, _ = update(m, key("tab"), key("enter"))
-	if m.network.TUN.Settings.Stack != "mips" {
-		t.Fatalf("explicit stack %q", m.network.TUN.Settings.Stack)
+	m, _ = update(m, special(tea.KeyRight))
+	if m.menu.IsOpen() || m.network.Focus != "tun.field.stack.mixed" || m.network.TUN.Settings.Stack != "" {
+		t.Fatal("moving focus should leave the current stack selected")
 	}
-	m, _ = update(m, key("r"))
-	if got := m.network.TUN.Field("stack"); got != b.editor.Inherited["stack"] {
-		t.Fatalf("restore inherited stack %+v", got)
+	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab), paste("1500"), special(tea.KeyTab))
+	if m.network.TUN.Settings.Stack != "mixed" || m.network.Focus != "tun.field.auto-route" {
+		t.Fatalf("unexpected stack or focus: %q, %q", m.network.TUN.Settings.Stack, m.network.Focus)
 	}
+	m, _ = update(m, special(tea.KeyTab))
+	if m.network.Focus != "tun.field.auto-redirect" {
+		t.Fatal("Tab must visit each switch once")
+	}
+	m, _ = clickTarget(t, m, "tun.field.strict-route")
+	m, _ = clickTarget(t, m, "tun.field.dns-mode")
+	if !m.menu.SelectOpen("tun.field.dns-mode") || m.menu.SelectedItem().ID != "auto" {
+		t.Fatal("DNS menu did not open on Auto")
+	}
+	m, _ = update(m, menuMouse(m.menu, 3, tea.MouseLeft))
+	m, _ = clickTarget(t, m, "tun.field.route-exclude-address")
+	m, _ = update(m, paste("192.0.2.0/24\nfd00::/8"))
 	m, _ = clickTarget(t, m, "ports.save")
 	if m.network.Step != "review" || m.network.Focus != "ports.back" || len(b.saved) != 0 ||
 		!strings.Contains(ansi.Strip(m.screen), m.tr("tun.settings.nativeDNS")) {
-		t.Fatal("review should describe DNS impact before saving, with safe default focus")
+		t.Fatalf("review should describe DNS impact before saving, with safe default focus:\n%s", ansi.Strip(m.screen))
 	}
-	m, _ = update(m, key("esc"))
-	if m.network.Step != "edit" || m.network.TUN.Settings.Device != "Vpn1" {
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.network.Step != "edit" || m.network.Field("tun.field.device").Value() != "Vpn1" {
 		t.Fatal("going back lost the draft")
 	}
 	m, _ = clickTarget(t, m, "ports.save")
 	_, cmd := clickTarget(t, m, "ports.apply")
 	actionCmd(t, cmd)()
-	if len(b.saved) != 1 || len(b.saved[0].Fields()) != 1 || b.saved[0].Device != "Vpn1" || !b.snapshot.TUN {
+	want := mihomo.TUNSettings{Device: "Vpn1", Stack: "mixed", MTU: 1500, StrictRoute: new(true), DNSMode: "native",
+		RouteExcludeAddress: new([]string{"192.0.2.0/24", "fd00::/8"})}
+	if len(b.saved) != 1 || !b.saved[0].Equal(want) || !b.snapshot.TUN {
 		t.Fatalf("saved %+v, switch %t", b.saved, b.snapshot.TUN)
 	}
 }
 
 func TestTUNSettingsRestoreAllAndCheckGeneration(t *testing.T) {
-	m, b := tunEditorModel(t, mihomo.TUNSettings{Device: "Native", MTU: 1500})
+	m, b := tunEditorModel(t, mihomo.TUNSettings{Device: "Native", MTU: 1500, Stack: "system", DNSHijack: new([]string{})})
 	defer m.stopRuntime()
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}, key("r"))
+	if m.network.Field("tun.field.device").Value() != "r" || m.network.Field("tun.field.mtu").Value() != "1500" {
+		t.Fatal("editing a saved name triggered an old shortcut or changed another field")
+	}
+	m, _ = clickTarget(t, m, "tun.field.mtu.clear")
+	if m.network.Field("tun.field.mtu").Value() != "" || m.network.Focus != "tun.field.mtu" {
+		t.Fatal("clear should return MTU to automatic and focus its input")
+	}
 	m, _ = clickTarget(t, m, "tun.reset")
-	if len(m.network.TUN.Settings.Fields()) != 0 || m.network.TUN.Field("mtu").Text != "1400" || !m.snapshot.TUN {
-		t.Fatal("restoring parameters must leave the switch unchanged")
+	if m.network.TUN.Settings != (mihomo.TUNSettings{}) || m.network.Field("tun.field.mtu").Value() != "" ||
+		m.network.Textarea("tun.field.dns-hijack").Value() != "any:53" || !m.snapshot.TUN {
+		t.Fatal("restoring defaults must leave the switch unchanged")
 	}
 	m, _ = clickTarget(t, m, "ports.save")
 	m.snapshot.Generation = "another-profile"
@@ -233,22 +261,122 @@ func TestTUNSettingsRestoreAllAndCheckGeneration(t *testing.T) {
 	}
 }
 
-func TestTUNSettingsDisableAutoRedirectAndCancelExplicitList(t *testing.T) {
-	off := false
-	m, b := tunEditorModel(t, mihomo.TUNSettings{AutoRoute: &off})
+func TestTUNStackOneTabStopAcrossResizes(t *testing.T) {
+	m, _ := tunEditorModel(t, mihomo.TUNSettings{Stack: "system"})
 	defer m.stopRuntime()
-	if slices.Contains(m.network.Controls, "tun.field.auto-redirect") || !strings.Contains(ansi.Strip(m.screen), strings.Split(m.tr("tun.settings.manual"), ".")[0]) {
+	m, _ = update(m, special(tea.KeyTab))
+	if m.network.Focus != "tun.field.stack.system" {
+		t.Fatal("Tab did not land on the saved stack")
+	}
+	m, _ = update(m, special(tea.KeyRight))
+	for _, size := range [][2]int{{80, 24}, {40, 16}, {24, 16}, {120, 32}, {160, 45}} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		assertScreen(t, m, size[0], size[1])
+		if m.network.Focus != "tun.field.stack.gvisor" || m.network.Changed() || !hasAction(m.targets, m.network.Focus) {
+			t.Fatalf("lost focused option or changed stack at %v", size)
+		}
+	}
+	m, _ = update(m, special(tea.KeyTab), shiftTab())
+	if m.network.Focus != "tun.field.stack.system" {
+		t.Fatal("re-entering an unconfirmed group must focus the saved stack")
+	}
+	m, _ = update(m, special(tea.KeyRight), special(tea.KeySpace))
+	if m.network.TUN.Settings.Stack != "gvisor" {
+		t.Fatal("Space did not apply the focused stack")
+	}
+	m, _ = clickTarget(t, m, "tun.field.stack.mips")
+	if m.network.TUN.Settings.Stack != "mips" || m.menu.IsOpen() {
+		t.Fatal("click did not directly select Mips")
+	}
+	m, _ = clickTarget(t, m, "ports.save")
+	if !strings.Contains(ansi.Strip(m.screen), "System → Mips") {
+		t.Fatal("review did not show the changed stack")
+	}
+}
+
+func TestTUNSettingsUseModalSwitches(t *testing.T) {
+	m, b := tunEditorModel(t, mihomo.TUNSettings{})
+	defer m.stopRuntime()
+	for _, k := range []string{"auto-route", "auto-redirect", "auto-detect-interface", "strict-route"} {
+		id := "tun.field." + k
+		if hit := findTarget(t, m, id); !hit.Switch || !hit.ControlRow {
+			t.Fatalf("%s must use the shared modal switch row", id)
+		}
+		initial := m.network.TUN.Settings.Value(k)
+		m, _ = clickTarget(t, m, id)
+		if m.network.Focus != id || m.network.TUN.Settings.Value(k) == initial || !m.network.Changed() {
+			t.Fatalf("click did not toggle %s", id)
+		}
+		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeySpace, IsRepeat: true}, special(tea.KeySpace))
+		if m.network.Changed() {
+			t.Fatalf("Space must toggle %s exactly once", id)
+		}
+		m, _ = update(m, special(tea.KeyEnter), tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
+		if !m.network.Changed() || m.network.TUN.Settings.Value(k) == initial {
+			t.Fatalf("Enter must toggle %s exactly once", id)
+		}
+		m, _ = update(m, special(tea.KeyEnter))
+	}
+	if m.network.Changed() || m.network.Step != "edit" || len(b.saved) > 0 {
+		t.Fatal("switch edits must stay in the draft")
+	}
+}
+
+func TestTUNSettingsDisableAutoRedirectAndCancelExplicitList(t *testing.T) {
+	m, b := tunEditorModel(t, mihomo.TUNSettings{AutoRedirect: new(true)})
+	defer m.stopRuntime()
+	m, _ = clickTarget(t, m, "tun.field.auto-route")
+	if hasAction(m.targets, "tun.field.auto-redirect") || slices.Contains(m.network.Controls, "tun.field.auto-redirect") ||
+		!strings.Contains(ansi.Strip(m.screen), strings.Split(m.tr("tun.settings.manual"), ".")[0]) {
 		t.Fatal("manual routing must disable automatic redirection and show a warning")
 	}
-	m, _ = clickTarget(t, m, "tun.field.dns-hijack")
-	m, _ = update(m, key("enter"))
-	list := m.network.TUN.Settings.DNSHijack
-	if list == nil || *list == nil || len(*list) != 0 {
-		t.Fatal("clearing a list must set it explicitly to []")
+	m, _ = update(m, special(tea.KeyTab))
+	if m.network.Focus != "tun.field.auto-detect-interface" {
+		t.Fatal("Tab focused a disabled switch")
 	}
+	m, _ = clickTarget(t, m, "tun.field.dns-hijack")
+	m, _ = update(m, special(tea.KeyEnd), tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	m, _ = clickTarget(t, m, "ports.save")
+	list := m.network.TUN.Settings.DNSHijack
+	if list == nil || *list == nil || len(*list) != 0 || m.network.TUN.Settings.Value("auto-redirect") != false ||
+		!strings.Contains(ansi.Strip(m.screen), m.tr("tun.field.auto-redirect")) {
+		t.Fatalf("review omitted redirect or empty DNS list:\n%s", ansi.Strip(m.screen))
+	}
+	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = clickTarget(t, m, "ports.cancel")
 	if m.network.Open || len(b.saved) > 0 {
 		t.Fatal("cancelled settings were not discarded")
+	}
+}
+
+func TestTUNInlineValidationAndResize(t *testing.T) {
+	m, b := tunEditorModel(t, mihomo.TUNSettings{})
+	defer m.stopRuntime()
+	m, _ = update(m, paste("vpn1"))
+	m, _ = clickTarget(t, m, "tun.field.dns-mode")
+	m, _ = update(m, special(tea.KeyDown), tea.WindowSizeMsg{Width: 80, Height: 24}, special(tea.KeyEscape))
+	if m.menu.IsOpen() || !m.network.Open || m.network.Focus != "tun.field.dns-mode" || m.network.TUN.Settings.DNSMode != "" {
+		t.Fatal("cancelling a resized menu changed the draft or closed the editor")
+	}
+	m, _ = clickTarget(t, m, "tun.field.mtu")
+	m, _ = update(m, paste("42"))
+	m, _ = clickTarget(t, m, "ports.save")
+	if m.network.Step != "edit" || m.network.Focus != "tun.field.mtu" || m.network.Problem == "" {
+		t.Fatal("invalid MTU was not reported at its input")
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}, paste("1480"))
+	for _, size := range [][2]int{{40, 16}, {80, 24}, {120, 32}, {160, 45}} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		assertScreen(t, m, size[0], size[1])
+		if m.network.Field("tun.field.mtu").Value() != "1480" || m.network.Field("tun.field.device").Value() != "vpn1" {
+			t.Fatal("resize lost an inline edit")
+		}
+	}
+	m, _ = clickTarget(t, m, "tun.field.route-exclude-address")
+	m, _ = update(m, paste("192.0.2.0/24, bad"))
+	m, _ = clickTarget(t, m, "ports.save")
+	if m.network.Step != "edit" || m.network.Focus != "tun.field.route-exclude-address" || m.network.Problem == "" || len(b.saved) != 0 {
+		t.Fatal("invalid prefix accepted")
 	}
 }
 

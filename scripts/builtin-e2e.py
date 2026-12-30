@@ -458,7 +458,7 @@ def authorize_user_tun(user, database, *, cancel):
 
 def edit_tun_device(user, name):
     # Exercise a real editor and its confirmation. Read back the persisted
-    # overrides separately so defaults copied from the preview fail the test.
+    # instance settings separately so the form cannot silently save unrelated fields.
     before = user.assert_identity()
     generation = os.readlink(user.data / "current")
     terminal = Terminal(user.command(tty=True), columns=160, rows=45)
@@ -481,16 +481,11 @@ def edit_tun_device(user, name):
         terminal.wait("Saved switch", timeout=120)
         terminal.wait("Device name", timeout=120)
         terminal.settle()
+        # The device input is the first focus stop. Clear it to restore
+        # automatic naming without changing the saved switch.
+        terminal.key(b"\x15" + (name or "").encode())
         if name:
-            terminal.key(b"\r")
-            terminal.wait("Use value", timeout=60)
-            terminal.key(b"\x15" + name.encode() + b"\r")
-            terminal.wait_absent("Use value", timeout=60)
             terminal.wait(name)
-        else:
-            assert terminal.screen.setting_control("Device name", "Instance setting")
-            terminal.key(b"r")
-            terminal.wait_absent("Follow config for all fields", timeout=60)
         terminal.settle()
         terminal.click_text("[Save]")
         terminal.wait("Review network changes", timeout=60)
@@ -751,10 +746,11 @@ def check_native_handoff(temp, stack, binaries, first, root, fixture):
         assert len(set(ports)) == len(ports)
         profile = temp / f"handoff-{i}.yaml"
         profile.write_text(
-            f"tun: {{enable: true, device: Handoff{i}, dns-hijack: [], dns-mode: disabled}}\n"
+            "tun: {enable: true, device: Foreign, dns-mode: native}\n"
             f"proxies: [{{name: fixture, type: http, server: 127.0.0.1, port: {fixture.server_address[1]}}}]\n"
             f'rules: ["IP-CIDR,203.0.113.{71+i}/32,fixture,no-resolve", "MATCH,DIRECT"]\n')
         profile.chmod(0o644)
+        instance.use_case("tun", "set", f"device=Handoff{i}", "dns-hijack=", "dns-mode=disabled")
         apply_profile(instance, profile)
         before = instance.status()
         assert not before["TUN"] and not before["Capabilities"]["tun_authorized"]
@@ -854,7 +850,7 @@ def exercise(args, temp, stack):
     profile = temp / "fixture.yaml"
     source = stack.enter_context(local_sources())
     source.content["/geosite"] = geosite("unused.fixture.invalid")
-    shared = (f"tun:\n  dns-hijack: [any:53, tcp://any:53]\ndns:\n  enable: true\n  enhanced-mode: redir-host\n  nameserver: [udp://{addr}:{dns.server_address[1]}]\n"
+    shared = (f"tun:\n  dns-hijack: []\ndns:\n  enable: true\n  enhanced-mode: redir-host\n  nameserver: [udp://{addr}:{dns.server_address[1]}]\n"
               f"proxies:\n  - name: fixture\n    type: http\n    server: {addr}\n    port: {fixture.server_address[1]}\n"
               'proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [fixture, DIRECT]\n')
     profile.write_text(shared + 'rules: ["MATCH,PROXY"]\n')

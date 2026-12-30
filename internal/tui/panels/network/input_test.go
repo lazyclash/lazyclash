@@ -1,6 +1,7 @@
 package network
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,9 +10,30 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
+
+func TestTUNLongListsRemainEditableWithoutYAML(t *testing.T) {
+	p := New()
+	p.Kind = "tun"
+	p.InitTUN(app.TUNEditor{})
+	p.Focus = tunFieldPrefix + "dns-hijack"
+	area := p.Textarea(p.Focus)
+	area.Focus()
+	locale := i18n.New(i18n.English)
+	p.UpdateInput(tea.PasteMsg{Content: strings.Repeat("any:53\n", textareaLineLimit)}, locale)
+	if area.Value() != "any:53" || p.Problem != locale.T("tun.settings.listLimit", textareaLineLimit) {
+		t.Fatal("large paste changed the draft or suggested editing YAML")
+	}
+	items := strings.Split(strings.Repeat("any:53,", textareaLineLimit)+"tcp://any:53", ",")
+	text := tunListText(items)
+	parsed, err := (mihomo.TUNSettings{}).With("dns-hijack", text)
+	if err != nil || strings.Count(text, "\n") >= textareaLineLimit || !slices.Equal(*parsed.DNSHijack, items) {
+		t.Fatal("reopening a comma-separated list would truncate it")
+	}
+}
 
 func TestPortsInputKeepsLineNavigationInsideAccessPolicy(t *testing.T) {
 	p := New()

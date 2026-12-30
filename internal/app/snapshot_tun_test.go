@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service/tun"
 )
 
@@ -110,9 +111,7 @@ func TestColdTUNFailureDoesNotRetainPeerOrControllerText(t *testing.T) {
 
 func TestTUNActivationFailureUsesOnlyMatchingVerifiedDevice(t *testing.T) {
 	a, _ := installedApp(t)
-	if err := editProfileOverrides(t, a, "", []byte("tun: {device: TakenByVPN}\n")); err != nil {
-		t.Fatal(err)
-	}
+	saveTestTUNSettings(t, a, mihomo.TUNSettings{Device: "TakenByVPN"})
 	m, generation, err := a.load()
 	if err != nil {
 		t.Fatal(err)

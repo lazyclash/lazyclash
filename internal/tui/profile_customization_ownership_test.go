@@ -58,3 +58,39 @@ func TestCustomizationDiagnosticsShowSourceAndPolicyWithoutValues(t *testing.T) 
 		}
 	}
 }
+
+func TestCustomizationDiagnosticsTUNAutomaticAndAdvancedValues(t *testing.T) {
+	_, report, err := mihomo.BuildWithReport(mihomo.BuildOptions{
+		Base:           []byte("mode: rule"),
+		Secret:         "fixture",
+		GlobalOverride: []byte("tun: {mtu: 9182, stack: Mips, inet4-route-exclude-address: [192.0.2.0/24]}"),
+		Overrides:      []byte("tun: {device: IgnoredDevice, dns-mode: native, strict-route: false, iproute2-table-index: 2541}"),
+	})
+	testutil.NoError(t, err)
+	m, _ := customizationFixtureModel(t)
+	defer m.stopRuntime()
+	m.profileDialogs.customization.Draft.View = report
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		m.locale = i18n.New(lang)
+		v := m.overrideView()
+		preview, diagnostics := v.TUNPreview(), v.Diagnostics()
+		for _, path := range []string{"tun.device", "tun.mtu", "tun.dns-mode"} {
+			if !strings.Contains(preview, path+" = "+m.tr("dns.auto")+"  ·  "+m.tr("tun.settings.source")) ||
+				!strings.Contains(diagnostics, path+" · ") || !strings.Contains(diagnostics, "("+m.tr("dns.auto")+")") {
+				t.Fatalf("missing automatic value for %s in %s:\n%s\n%s", path, lang, preview, diagnostics)
+			}
+		}
+		if !strings.Contains(preview, "tun.iproute2-table-index = 2541  ·  "+m.tr("customization.origin.profile")) ||
+			!strings.Contains(diagnostics, m.tr("customization.managed_tun_exclude", "tun.inet4-route-exclude-address", m.tr("customization.origin.global"))) {
+			t.Fatalf("missing advanced value or ignored legacy route in %s:\n%s\n%s", lang, preview, diagnostics)
+		}
+		for _, hidden := range []string{"IgnoredDevice", "9182", "192.0.2.0/24"} {
+			if strings.Contains(preview+diagnostics, hidden) {
+				t.Errorf("%s exposed an ignored setting: %s", lang, hidden)
+			}
+		}
+		if strings.Contains(diagnostics, "tun.stack") || strings.Contains(diagnostics, "tun.strict-route") {
+			t.Errorf("%s warned about settings matching the defaults: %s", lang, diagnostics)
+		}
+	}
+}
