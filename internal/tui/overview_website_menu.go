@@ -89,17 +89,18 @@ func (m *Model) websiteMenuResult(result widget.MenuResult) tea.Cmd {
 }
 
 func (m *Model) focusWebsiteAt(index int) {
+	focus := m.dialogFocus()
 	if len(m.overview.Sites()) == 0 || index < 0 {
-		m.focus = "website.add"
+		*focus = "website.add"
 		if m.form == "website-list" {
-			m.focus = "website.back"
+			*focus = "website.back"
 		}
 	} else {
 		index = min(index, len(m.overview.Sites())-1)
-		if m.form == "" && index >= overview.WebsiteCapacity(m.websiteCardInnerWidth(), m.icons()) {
-			m.openWebsiteList()
+		if m.form == "" && !m.quitting && index >= overview.WebsiteCapacity(m.websiteCardInnerWidth(), m.icons()) {
+			m.showWebsiteList()
 		}
-		m.focus = overview.WebsiteActionID(m.overview.Sites()[index])
+		*focus = overview.WebsiteActionID(m.overview.Sites()[index])
 	}
 	if m.form == "website-list" {
 		m.websiteList.reveal = true
@@ -149,7 +150,10 @@ func (m *Model) acceptWebsiteChange(msg websiteChangeMsg) tea.Cmd {
 			index = slices.Index(m.overview.Sites(), msg.site)
 		}
 		m.overview.SetSites(msg.sites)
-		if m.websiteInteractionsAvailable() {
+		// Keep the new order even when the user has navigated away.
+		// Only the original site's focus should follow a move or removal.
+		if m.page == "overview" && !m.quitting && (m.form == "website-list" || m.contentLayer() == layerPage) &&
+			*m.dialogFocus() == overview.WebsiteActionID(msg.site) {
 			m.focusWebsiteAt(index)
 		}
 	}

@@ -51,7 +51,7 @@ func (e *websiteEditorState) draft() prefs.Website {
 
 func (m *Model) websiteEditorInput() *textinput.Model {
 	if m.form == "website-editor" {
-		switch m.focus {
+		switch *m.dialogFocus() {
 		case "websiteEditor.address":
 			return &m.websiteEditor.address
 		case "websiteEditor.name":
@@ -65,7 +65,7 @@ func (m *Model) focusWebsiteEditor(id string) tea.Cmd {
 	if field := m.websiteEditorInput(); field != nil {
 		field.Blur()
 	}
-	m.focus = id
+	*m.dialogFocus() = id
 	if field := m.websiteEditorInput(); field != nil {
 		return field.Focus()
 	}

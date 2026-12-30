@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -188,6 +189,72 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 				t.Fatal("edit did not focus the published website at its current position")
 			}
 		}
+	}
+}
+
+func TestWebsiteWriteBehindNotificationDetails(t *testing.T) {
+	for _, action := range []string{"add", "edit", "remove", "invalid"} {
+		t.Run(action, func(t *testing.T) {
+			m, b := overviewWebsiteDragModel(t, 60)
+			defer func() { m.stopRuntime(); m.overview.Stop() }()
+			id := publishNotice(&m, "independent", "error", strings.Repeat("Independent failure. ", 80))
+			sites := m.overview.Sites()
+			saved := prefs.Website{Name: "Work", URL: "https://work.example/"}
+			if action == "invalid" {
+				saved.URL = "https://work.example/?draft"
+			}
+			expected := overview.WebsiteActionID(saved)
+			var cmd tea.Cmd
+			switch action {
+			case "add":
+				b.addWebsite = func(context.Context, prefs.Website) ([]prefs.Website, error) {
+					return append(slices.Clone(sites), saved), nil
+				}
+				m, _ = clickTarget(t, m, "website.add")
+			case "remove":
+				b.removeWebsite = func(context.Context, prefs.Website) ([]prefs.Website, error) {
+					return slices.Clone(sites[1:]), nil
+				}
+				m, _ = clickTarget(t, m, "website.viewAll")
+				m, cmd = update(m, special(tea.KeyHome), key("m"), special(tea.KeyDown), special(tea.KeyEnter))
+				expected = overview.WebsiteActionID(sites[1])
+			default:
+				b.updateWebsite = func(context.Context, prefs.Website, prefs.Website) ([]prefs.Website, error) {
+					if action == "invalid" {
+						return nil, diag.New("diagnostic.website.url", "invalid website")
+					}
+					return append(slices.Clone(sites[1:]), saved), nil
+				}
+				m, _ = clickTarget(t, m, "website.viewAll")
+				m, _ = update(m, special(tea.KeyHome), key("m"), special(tea.KeyEnter))
+			}
+			if action != "remove" {
+				m.websiteEditor.address.SetValue(saved.URL)
+				m.websiteEditor.name.SetValue(saved.Name)
+				m, cmd = update(m, special(tea.KeyEnter), special(tea.KeyEnter))
+			}
+			if cmd == nil || !m.busy {
+				t.Fatal("website change did not start")
+			}
+			m, _ = click(m, noticeTarget(t, m, fmt.Sprintf("notification.details.%d", id)))
+			if !m.notification.Panel.Open {
+				t.Fatal("notification details did not open")
+			}
+			m = finishWebsiteAction(t, m, cmd)
+			assertFocus(t, m, "notification.panel")
+			m, _ = update(m, paste("ignored"), special(tea.KeyEscape))
+			if action == "invalid" {
+				assertFocus(t, m, "websiteEditor.address")
+				if m.form != "website-editor" || m.websiteEditor.err == "" || m.websiteEditor.draft() != saved || m.inputCursor() == nil {
+					t.Fatal("validation failed to restore the editable draft and its error")
+				}
+				return
+			}
+			assertFocus(t, m, expected)
+			if m.form != "website-list" || !hasAction(m.targets, expected) || m.overview.WebsiteTestsPending() {
+				t.Fatal("the saved list did not reveal the expected site after closing details")
+			}
+		})
 	}
 }
 
