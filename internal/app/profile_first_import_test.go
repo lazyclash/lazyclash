@@ -15,6 +15,19 @@ import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
+func TestImportFailureUsesSafeProfileName(t *testing.T) {
+	a, _ := installedApp(t)
+	a.Validate = func(context.Context, string, string, string) error { return errors.New("validation failed") }
+	path := fixtureFile(t, "example.yaml", []byte("rules: ['MATCH,REJECT']"))
+	for _, name := range []string{"Feed https://example.org/private-title", "/tmp/private-file.yaml"} {
+		saved, err := a.ImportProfile(t.Context(), ProfileDraft{Name: name, Address: path})
+		if saved.ID == "" || saved.Name != name || err == nil ||
+			strings.Contains(err.Error(), "private-") || !strings.Contains(err.Error(), saved.ID) {
+			t.Error("failed import must keep the name editable but identify the saved profile by ID in diagnostics")
+		}
+	}
+}
+
 func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing.T) {
 	for _, state := range []string{"stopped", "running"} {
 		t.Run(state, func(t *testing.T) {

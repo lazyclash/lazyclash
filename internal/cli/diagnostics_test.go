@@ -2,15 +2,80 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
+
+func TestStatusOmitsAddressesInProfileMetadata(t *testing.T) {
+	a, _ := installBackend(t)
+	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
+	testutil.NoError(t, err)
+	_, err = a.InstallCore(t.Context(), plan, download.Config{}, nil)
+	testutil.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "private-source.yaml")
+	testutil.NoError(t, os.WriteFile(path, []byte("rules: ['MATCH,DIRECT']"), 0600))
+	draft := app.ProfileDraft{Name: "Feed https://example.org/private-title", Description: "Local ~/private-notes", Address: path}
+	first, err := a.ImportProfile(t.Context(), draft)
+	testutil.NoError(t, err)
+	description := strings.Repeat("A", 200)
+	second, err := a.ImportProfile(t.Context(), app.ProfileDraft{Name: "Office / HK", Description: description, Address: path})
+	testutil.NoError(t, err)
+	local := app.ProfileDraft{Name: "来源：/Users/demo/private-profile.yaml", Description: "Local (~/private-notes)", Address: path}
+	third, err := a.ImportProfile(t.Context(), local)
+	testutil.NoError(t, err)
+	piped := app.ProfileDraft{Name: "来源|/home/demo/private-profile.yaml", Description: "备注｜~/private-notes", Address: path}
+	fourth, err := a.ImportProfile(t.Context(), piped)
+	testutil.NoError(t, err)
+	private := map[string]app.ProfileDraft{first.ID: draft, third.ID: local, fourth.ID: piped}
+
+	for _, args := range [][]string{{}, {"--json"}} {
+		cmd := newStatusCommand(func() *app.App { return a })
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetArgs(args)
+		testutil.NoError(t, cmd.ExecuteContext(t.Context()))
+		if strings.Contains(out.String(), "private-") || !strings.Contains(out.String(), first.ID) {
+			t.Errorf("status %v leaked profile metadata or omitted the active profile ID", args)
+		}
+		if len(args) != 0 {
+			var got app.Snapshot
+			testutil.NoError(t, json.Unmarshal(out.Bytes(), &got))
+			if got.AppliedName != first.ID || len(got.ProfileDetails) != 4 {
+				t.Error("missing applied profile in JSON")
+			}
+			seen := map[string]bool{}
+			for _, info := range got.ProfileDetails {
+				seen[info.ID] = true
+				if _, ok := private[info.ID]; ok && (info.Name != info.ID || info.NameBase != info.ID || info.Description != "") {
+					t.Error("unsafe metadata was exposed by status --json")
+				}
+				if info.ID == second.ID && (info.Name != "Office / HK" || info.Description != description) {
+					t.Error("ordinary metadata was changed")
+				}
+			}
+			if !seen[first.ID] || !seen[second.ID] || !seen[third.ID] || !seen[fourth.ID] {
+				t.Error("status --json omitted a profile when masking metadata")
+			}
+		}
+	}
+	for id, original := range private {
+		saved, err := a.ProfileDetails(t.Context(), id)
+		if err != nil || saved.Name != original.Name || saved.Description != original.Description {
+			t.Fatal("status changed the editable metadata", err)
+		}
+	}
+}
 
 func TestHumanStatusProxyAuthenticationAndHostPlaceholders(t *testing.T) {
 	const auth = "<用户名>:<密码>@"

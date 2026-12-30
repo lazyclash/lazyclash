@@ -17,7 +17,7 @@ import (
 )
 
 func Subtitle(info app.ProfileInfo, locale i18n.Localizer) string {
-	if description := strings.TrimSpace(layout.Clean(info.Description)); description != "" {
+	if description := profile.DisplayDescription(info.Description); description != "" {
 		return description
 	}
 	return Origin(info, locale)
@@ -208,6 +208,10 @@ func Age(updated, now time.Time, locale i18n.Localizer) string {
 func Origin(info app.ProfileInfo, locale i18n.Localizer) string {
 	if info.Kind == "local" {
 		return locale.T("profiles.create_local")
+	}
+	// A remote origin is a hostname. Never fall back to a full source.
+	if strings.ContainsAny(info.Origin, `/\?#@`) {
+		return ""
 	}
 	return strings.TrimSpace(layout.Clean(info.Origin))
 }
