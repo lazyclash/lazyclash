@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
@@ -56,6 +57,96 @@ func TestDNSQueryFromSettings(t *testing.T) {
 	m, _ = clickTarget(t, m, "ports.cancel")
 	if m.network.Open || m.focus != network.DNSQueryID || b.requests != 0 || calls != 1 {
 		t.Fatal("lookup modified settings or lost focus")
+	}
+}
+
+func TestDNSQueryRechecksCoreWhenDeliveringAnswer(t *testing.T) {
+	for _, change := range []string{"pid", "reused pid", "generation", "installation", "stale lists", "inactive tun"} {
+		t.Run(change, func(t *testing.T) {
+			m, b := coreEditorModel(t, network.DNSOverrideID, false)
+			m.network = network.NewDNSQuery("test.example", nil)
+			m.width, m.height = 80, 24
+			s := &m.snapshot
+			s.Service.Active, s.Service.PID, s.Service.StartTimestampMonotonic = true, 4242, 1
+			s.TUN, s.TUNActual = true, new(true)
+			s.Source = app.ConfigSource{Installation: "test", Generation: s.Generation, PID: 4242, Started: 1}
+			m.layout()
+			calls := 0
+			b.probeDNSIPv4 = func(name string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
+				calls++
+				if name != "test.example" || source != s.Source {
+					t.Fatal("query did not use the current core")
+				}
+				return app.DNSProbeResult{Status: "ok", Answer: "192.0.2.1"}, app.DNSProbeResult{Status: "ok", Answer: "192.0.2.2"}
+			}
+			// The backend finished before the change, but the UI has a newer observation.
+			answer := m.networkKey(special(tea.KeyEnter))()
+			switch change {
+			case "pid":
+				s.Service.PID++
+				s.Source.PID = s.Service.PID
+			case "reused pid":
+				s.Service.StartTimestampMonotonic++
+				s.Source.Started = s.Service.StartTimestampMonotonic
+			case "generation":
+				s.Generation, s.Source.Generation = "new", "new"
+			case "installation":
+				s.Source.Installation = "replacement"
+			case "stale lists":
+				m.runtime.listsStale = true
+			case "inactive tun":
+				s.TUNActual = new(false)
+			}
+			m, _ = update(m, answer)
+			screen := ansi.Strip(m.screen)
+			if strings.Contains(screen, "192.0.2.2") || !strings.Contains(screen, "192.0.2.1") || !strings.Contains(screen, m.tr("dns.probe.discarded")) || strings.Contains(screen, m.tr("dns.probe.skipped")) {
+				t.Fatal("lookup displayed a stale core answer or lost the system result")
+			}
+			m.runtime.listsStale, s.TUNActual = false, new(true)
+			retry := m.networkKey(special(tea.KeyEnter))
+			if retry == nil || calls != 1 {
+				t.Fatal("stale answer blocked retry or triggered an automatic query")
+			}
+			m, _ = update(m, retry())
+			if calls != 2 || !strings.Contains(ansi.Strip(m.screen), "192.0.2.2") {
+				t.Fatal("retry did not display the new answer")
+			}
+		})
+	}
+}
+
+func TestDNSQueryUnconfirmedResults(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, status := range []string{"discarded", "skipped"} {
+			t.Run(language+"/"+status, func(t *testing.T) {
+				m, b := coreEditorModel(t, network.DNSOverrideID, true)
+				m.locale = i18n.New(language)
+				m.network = network.NewDNSQuery("test.example", nil)
+				m.width, m.height = 80, 24
+				s := &m.snapshot
+				s.Service.StartTimestampMonotonic = 1
+				s.TUN, s.TUNActual = true, new(true)
+				s.Source = app.ConfigSource{Installation: "test", Generation: s.Generation, PID: s.Service.PID, Started: 1}
+				m.layout()
+				b.probeDNSIPv4 = func(_ string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
+					if source != s.Source {
+						t.Fatal("missing core source")
+					}
+					return app.DNSProbeResult{Status: "ok", Answer: "192.0.2.1"}, app.DNSProbeResult{Status: status, Elapsed: 99 * time.Millisecond}
+				}
+				answer := m.networkKey(special(tea.KeyEnter))()
+				if status == "skipped" {
+					// A later status change cannot turn an unissued request into a discarded reply.
+					s.TUNActual = nil
+				}
+				m, _ = update(m, answer)
+				screen := ansi.Strip(m.screen)
+				if !strings.Contains(screen, "192.0.2.1") || !strings.Contains(screen, m.tr("dns.probe."+status)) ||
+					strings.Contains(screen, m.tr("dns.elapsed", 99)) || strings.Contains(screen, m.tr("dns.probe.skipped")) != (status == "skipped") {
+					t.Fatal(screen)
+				}
+			})
+		}
 	}
 }
 

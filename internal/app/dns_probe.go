@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -34,29 +35,56 @@ func (s *Snapshot) DNSProbeSource() ConfigSource {
 // ProbeDNSIPv4 is an explicit read of the system resolver and, if confirmed,
 // the running core. The editor never passes draft servers into this path.
 func (a *App) ProbeDNSIPv4(ctx context.Context, name string, source ConfigSource) (DNSProbeResult, DNSProbeResult) {
+	return a.probeDNSIPv4(ctx, name, source, net.DefaultResolver.LookupNetIP)
+}
+
+type dnsLookup func(ctx context.Context, network, name string) ([]netip.Addr, error)
+
+// Wait at most until the lookup deadline, even if the system resolver is
+// slow to cancel. A result already buffered while Mihomo was busy wins.
+func startSystemProbe(ctx context.Context, name string, lookup dnsLookup) func() DNSProbeResult {
+	start := time.Now()
+	result := make(chan DNSProbeResult, 1)
+	go func() { result <- probeIPv4(ctx, name, lookup) }()
+	return sync.OnceValue(func() DNSProbeResult {
+		select {
+		case answer := <-result:
+			return answer
+		case <-ctx.Done():
+		}
+		select {
+		case answer := <-result:
+			return answer
+		default:
+			return ipv4Answer(ctx, start, nil, ctx.Err())
+		}
+	})
+}
+
+func (a *App) probeDNSIPv4(ctx context.Context, name string, source ConfigSource, lookup dnsLookup) (DNSProbeResult, DNSProbeResult) {
 	skipped := DNSProbeResult{Status: "skipped"}
 	if !mihomo.ValidDNSName(name) {
 		return DNSProbeResult{Status: "failed"}, skipped
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	const budget = 3 * time.Second
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	system := func() DNSProbeResult { return probeIPv4(ctx, name, net.DefaultResolver.LookupNetIP) }
-	if source.Installation == "" || source.Generation == "" || source.PID <= 0 || source.Started == 0 {
-		return system(), skipped
+	queries := ctx
+	canQuery := source.Installation != "" && source.Generation != "" && source.PID > 0 && source.Started != 0
+	if canQuery {
+		// Leave time for route and source checks even when either resolver times out.
+		var stop context.CancelFunc
+		queries, stop = context.WithTimeout(ctx, budget-250*time.Millisecond)
+		defer stop()
 	}
-	result := make(chan DNSProbeResult, 1)
-	go func() { result <- system() }()
-	core := a.probeCoreIPv4(ctx, name, source)
-	return <-result, core
-}
+	waitSystem := startSystemProbe(queries, name, lookup)
+	if !canQuery {
+		return waitSystem(), skipped
+	}
 
-func (a *App) probeCoreIPv4(ctx context.Context, name string, source ConfigSource) DNSProbeResult {
-	skipped := DNSProbeResult{Status: "skipped"}
-	// Check the live native listener and its routes. The private controller
-	// verifies the peer PID before sending a request. It also avoids the
-	// system hosts file and any guess about the virtual DNS address.
-	query := func(c controller.Client, ctx context.Context) (DNSProbeResult, error) {
-		cfg, err := c.Configuration(ctx)
+	unconfirmed := skipped
+	query := func(c controller.Client, verify context.Context) (DNSProbeResult, error) {
+		cfg, err := c.Configuration(queries)
 		if err != nil || !cfg.TUN || !cfg.TUNConfig.NeedsDNS() {
 			return skipped, nil
 		}
@@ -64,25 +92,36 @@ func (a *App) probeCoreIPv4(ctx context.Context, name string, source ConfigSourc
 		if err != nil {
 			return skipped, nil
 		}
-		if active, err := network.Active(ctx, source.PID, cfg.TUNConfig); err != nil || !active || c.ConfirmDNS(ctx) != nil {
+		if active, err := network.Active(queries, source.PID, cfg.TUNConfig); err != nil || !active {
 			return skipped, nil
 		}
+		if c.ConfirmDNS(queries) != nil || queries.Err() != nil {
+			return skipped, nil
+		}
+		// After dispatch, a failed readback must not imply that no query ran.
+		unconfirmed = DNSProbeResult{Status: "discarded"}
 		start := time.Now()
-		ips, err := c.QueryDNSIPv4(ctx, name)
-		return ipv4Answer(ctx, start, ips, err), nil
+		ips, err := c.QueryDNSIPv4(queries, name)
+		answer := ipv4Answer(queries, start, ips, err)
+		// The slower resolver can outlive a route change or a restart. Join
+		// outside the instance lock, before both the route and source checks.
+		waitSystem()
+		if err := verify.Err(); err != nil {
+			return unconfirmed, err
+		}
+		if active, err := network.Active(verify, source.PID, cfg.TUNConfig); err != nil || !active {
+			return unconfirmed, nil
+		}
+		return answer, nil
 	}
-	start := time.Now()
 	runtime, answer, err := readConfigRuntimeFor(a, ctx, &source, query, generationChanged())
-	if errors.Is(err, context.DeadlineExceeded) {
-		return DNSProbeResult{Status: "timeout", Elapsed: time.Since(start)}
-	}
 	if err != nil || runtime.State != "ready" {
-		return skipped
+		return waitSystem(), unconfirmed
 	}
-	return answer
+	return waitSystem(), answer
 }
 
-func probeIPv4(ctx context.Context, name string, lookup func(context.Context, string, string) ([]netip.Addr, error)) DNSProbeResult {
+func probeIPv4(ctx context.Context, name string, lookup dnsLookup) DNSProbeResult {
 	// Go's hosts lookup distinguishes single-label names like "localhost"
 	// from "localhost.". Keep dotted names absolute to avoid search suffixes.
 	if strings.Contains(name, ".") {

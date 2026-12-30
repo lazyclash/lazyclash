@@ -75,15 +75,27 @@ func runSettingsPTY(t *testing.T, dns bool) {
 	language := ptyLanguage("SETTINGS")
 	b.preferences.Language = language
 	if dns {
+		if b.snapshot.TUN {
+			b.snapshot.Service.StartTimestampMonotonic = 1
+			b.snapshot.Source = app.ConfigSource{
+				Installation: "settings-pty", Generation: b.snapshot.Generation,
+				PID: b.snapshot.Service.PID, Started: 1,
+			}
+		}
+		want := b.snapshot.Source
 		b.probeDNSIPv4 = func(name string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
-			if source != (app.ConfigSource{}) {
-				t.Error("unexpected TUN lookup in inactive fixture")
+			if source != want {
+				t.Error("DNS lookup used the wrong core snapshot")
 			}
 			b.dnsLookups = append(b.dnsLookups, name)
-			return app.DNSProbeResult{Status: "ok", Answer: "192.0.2.11, 192.0.2.12", Elapsed: 17 * time.Millisecond},
-				app.DNSProbeResult{Status: "skipped"}
+			system := app.DNSProbeResult{Status: "ok", Answer: "192.0.2.11, 192.0.2.12", Elapsed: 17 * time.Millisecond}
+			if want != (app.ConfigSource{}) {
+				// A withdrawn answer must never reach the terminal, even briefly.
+				return system, app.DNSProbeResult{Status: "discarded", Answer: "198.51.100.99", Elapsed: 987 * time.Millisecond}
+			}
+			return system, app.DNSProbeResult{Status: "skipped"}
 		}
 	}
 	testutil.NoError(t, Run(context.Background(), b, b))
@@ -272,7 +284,8 @@ func (b *settingsPTYBackend) SaveIconStylePreference(ctx context.Context, style 
 }
 
 func (b *settingsPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, error) {
-	return app.RuntimeSnapshot{State: "ready", Service: b.snapshot.Service, RunningVersion: b.snapshot.RunningVersion}, ctx.Err()
+	return app.RuntimeSnapshot{State: "ready", Service: b.snapshot.Service, RunningVersion: b.snapshot.RunningVersion,
+		Generation: b.snapshot.Source.Generation}, ctx.Err()
 }
 
 func (b *settingsPTYBackend) BindAddressOptions(context.Context) []app.BindAddressOption {
@@ -411,5 +424,9 @@ func (b *settingsPTYBackend) StreamLogs(ctx context.Context, emit func(controlle
 }
 
 func (b *settingsPTYBackend) StreamRuntime(ctx context.Context, emit func(app.RuntimeEvent)) error {
-	return streamRuntimeFixture(ctx, b, emit)
+	// Heartbeats identify the same installation as the DNS snapshot.
+	return streamRuntimeFixture(ctx, b, func(event app.RuntimeEvent) {
+		event.Installation = b.snapshot.Source.Installation
+		emit(event)
+	})
 }

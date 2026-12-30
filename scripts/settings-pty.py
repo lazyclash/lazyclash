@@ -1278,6 +1278,40 @@ def check_keepalive_restart(preview, terminal, words, output, args):
     terminal.wait_absent(words["keepalive.enable"])
 
 
+def check_discarded_dns(preview, binary, report, words, output, language, profile, args):
+    # Use a second memory backend with a live source. An inactive core
+    # cannot have dispatched a query and must still report "skipped".
+    terminal = fixture_terminal(preview, binary, report, language, profile, dns=True, tun=True)
+    try:
+        terminal.wait("Settings preview")
+        terminal.key(b"7")
+        terminal.wait(words["settings.interface"])
+        terminal.click_text(words["settings.tab.network"])
+        terminal.wait(words["settings.dnsQuery"])
+        terminal.click_text(words["settings.dnsQuery"])
+        terminal.wait(words["dns.test"])
+        terminal.paste("live.example")
+        terminal.wait("live.example")
+        terminal.key(b"\r")
+        terminal.wait("192.0.2.11")
+        for width, height in ((160, 45), (120, 36), (80, 24), (40, 24)):
+            terminal.resize(width, height)
+            terminal.settle()
+            for value in ("live.example", "192.0.2.11", "Mihomo", words["dns.probe.discarded"]):
+                position(terminal, value)
+            assert words["dns.probe.skipped"] not in terminal.screen.text()
+            assert b"198.51.100.99" not in terminal.raw and (words["dns.elapsed"] % 987).encode() not in terminal.raw
+            preview.capture(terminal, output, f"dns-discarded-{width}x{height}", args)
+        terminal.key(b"\x1b")
+        terminal.wait_absent("192.0.2.11")
+        terminal.exit()
+        calls = json.loads(report.read_text())
+        assert calls["dns_lookups"] == ["live.example"] and not calls["dns_saves"], calls
+        assert calls["service_changes"] == calls["mode_changes"] == calls["port_applies"] == 0, calls
+    finally:
+        terminal.cleanup()
+
+
 def check_dns_override(preview, terminal, words, output, args):
     def capture(name, *expected):
         terminal.settle()
@@ -1622,6 +1656,8 @@ def exercise(preview, binary, output, language, profile, args):
     output.mkdir(parents=True)
     words = labels(language)
     report = output / "calls.json"
+    if args.dns_only:
+        check_discarded_dns(preview, binary, output / "discarded.json", words, output, language, profile, args)
     terminal = fixture_terminal(preview, binary, report, language, profile, switches=args.switches_only,
                                 keepalive=args.keepalive_only, dns=args.dns_only, tun=args.ipv6_only)
     try:
@@ -1653,7 +1689,7 @@ def exercise(preview, binary, output, language, profile, args):
             assert calls["dns_lookups"] == ["qa.example", "server.dev.example", "new.example"], calls
             assert calls["service_changes"] == calls["mode_changes"] == calls["port_applies"] == 0, calls
             assert b"qa-canary" not in terminal.raw and "qa-canary" not in report.read_text()
-            print(f"PASS {language}/{profile}: DNS routing, tab switching, three simulated lookups, draft, save, restore and redaction at 40x24, 80x24, 120x36 and 160x45", flush=True)
+            print(f"PASS {language}/{profile}: DNS routing, tab switching, skipped and discarded queries, draft, save, restore and redaction at 40x24, 80x24, 120x36 and 160x45", flush=True)
             return
         if args.ipv6_only:
             check_ipv6_restart(preview, terminal, words, profile, output, args)
