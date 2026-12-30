@@ -31,6 +31,7 @@ type Model struct {
 	err                             error
 	reconnecting                    bool
 	recoveryUntil                   time.Time
+	clearedAt                       time.Time
 	frozen                          []controller.LogEntry
 	frozenFirst                     uint64
 	caseSensitive, wholeWord, regex bool
@@ -155,11 +156,15 @@ func (s *Model) ObserveCore(changed, idle, ready bool) {
 	}
 }
 
-func (s *Model) Observe(entry *controller.LogEntry, err error, now time.Time) {
+func (s *Model) Observe(entry *controller.LogEntry, err error, observedAt, now time.Time) {
 	if err != nil {
 		s.StartReconnect(err)
 	} else if entry != nil {
-		s.Append(*entry)
+		// A clear can overtake either a queued runtime batch or a frame
+		// still being sanitized. Only the record is subject to the cutoff.
+		if observedAt.After(s.clearedAt) && (entry.Time.IsZero() || entry.Time.After(s.clearedAt)) {
+			s.Append(*entry)
+		}
 		s.Connected(now)
 	}
 }

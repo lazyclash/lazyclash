@@ -486,3 +486,166 @@ func TestLogsSessionQuitAndParentCancellationReleaseQuietSharedStreams(t *testin
 		})
 	}
 }
+
+func TestLogsQuietHandshakeWaitsForCurrentHeartbeat(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mutate    func(*app.RuntimeEvent)
+		interrupt func(*Model, *app.RuntimeEvent)
+	}{
+		{name: "confirmed"},
+		{name: "installation changed", mutate: func(e *app.RuntimeEvent) { e.Installation = "other" }},
+		{name: "process changed", mutate: func(e *app.RuntimeEvent) { e.Snapshot.Service.PID++ }},
+		{name: "PID reused", mutate: func(e *app.RuntimeEvent) { e.Snapshot.Service.StartTimestampMonotonic++ }},
+		{name: "restart", mutate: func(e *app.RuntimeEvent) { e.Snapshot.Service.Restarts++ }},
+		{name: "reload", mutate: func(e *app.RuntimeEvent) { e.Snapshot.Generation = "B" }},
+		{name: "wrong instance", mutate: func(e *app.RuntimeEvent) { e.Instance++ }},
+		{name: "old handshake", mutate: func(e *app.RuntimeEvent) { e.ObservedAt = e.ObservedAt.Add(-2 * time.Second) }},
+		{name: "disconnect", interrupt: func(m *Model, status *app.RuntimeEvent) {
+			m.acceptRuntimeEvent(app.RuntimeEvent{Instance: status.Instance, Source: app.RuntimeLogs, Err: errors.New("closed")})
+		}},
+		{name: "replaced snapshot", interrupt: func(m *Model, e *app.RuntimeEvent) {
+			m.snapshot.ServiceObservedAt = e.ObservedAt.Add(-time.Second)
+		}},
+		{name: "new session", interrupt: func(m *Model, _ *app.RuntimeEvent) { m.retryRuntime() }},
+		{name: "different confirmation", interrupt: func(_ *Model, e *app.RuntimeEvent) {
+			e.Snapshot.Service.StartTimestampMonotonic++
+		}},
+		{name: "stop", interrupt: func(_ *Model, e *app.RuntimeEvent) {
+			e.Snapshot.State, e.Snapshot.Service.Active = "stopped", false
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sessionLogsModel(t, &fakeBackend{})
+			pinListSource(&m.snapshot, "A")
+			m.snapshot.RunningVersion = "fixture"
+			m.syncRuntime()
+			// Ctrl+R schedules an independent full read alongside the new
+			// listener. Deliver its reply before the listener's first batch.
+			*m, _ = update(*m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+			base := time.Now().Add(-time.Minute)
+			s := m.snapshot
+			s.ServiceObservedAt = base.Add(time.Second)
+			s.Service.Enabled = true
+			*m, _ = update(*m, coreStatusMsg{generation: m.statusGeneration, snapshot: s})
+			status := heartbeatFor(*m, s, base).events[0]
+			status.Instance = 1
+			status.Snapshot.Service.Enabled = false
+			handshake := status
+			handshake.Source, handshake.Connected = app.RuntimeLogs, true
+			handshake.ObservedAt = base.Add(2 * time.Second)
+			if tc.mutate != nil {
+				tc.mutate(&handshake)
+			}
+			deliver := func(events ...app.RuntimeEvent) {
+				*m, _ = update(*m, runtimeResultMsg{generation: m.runtime.generation, events: events})
+			}
+			deliver(status, handshake)
+			if tc.mutate != nil {
+				early := logSessionEvent("unconfirmed")
+				early.Installation, early.Snapshot = status.Installation, status.Snapshot
+				deliver(early)
+			}
+			if m.runtime.instance != 0 || !m.snapshot.Service.Enabled || m.logs.Feed().Live || m.logs.CanClear() {
+				t.Fatal("unconfirmed stream replaced the newer service read or published data")
+			}
+			status.ObservedAt, status.Snapshot.Service = time.Now(), s.Service
+			if tc.interrupt != nil {
+				tc.interrupt(m, &status)
+			}
+			deliver(status)
+			confirmed := tc.mutate == nil && tc.interrupt == nil
+			if m.runtime.instance != 1 || m.logs.CanClear() || m.logs.Feed().Live != confirmed {
+				t.Fatal("quiet handshake did not follow the confirmed process identity")
+			}
+			if confirmed && (!m.pageHeader().enabled("logs.follow") || m.logs.EmptyState(m.logViewport()).Title != m.tr("logs.waiting")) {
+				t.Fatal("confirmed quiet connection still appeared to be opening")
+			}
+		})
+	}
+}
+
+func TestLogsQuietHandshakeAcrossOverlappingChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		queued   bool
+		retryAt  int
+		after    func(*Model, *app.RuntimeEvent)
+		wantLive bool
+	}{
+		{name: "slow check", wantLive: true},
+		{name: "older queued check", queued: true, wantLive: true},
+		{name: "retry before check ends", retryAt: 7, wantLive: true},
+		{name: "handshake older than failure", retryAt: 4},
+		{name: "disconnect", after: func(m *Model, e *app.RuntimeEvent) {
+			failure := *e
+			failure.Source, failure.Err = app.RuntimeLogs, errors.New("interrupted")
+			failure.ObservedAt = e.ObservedAt.Add(-time.Second)
+			failure.Snapshot.ObservedAt = failure.ObservedAt
+			m.acceptRuntimeEvent(failure)
+		}},
+		{name: "new session", after: func(m *Model, _ *app.RuntimeEvent) { m.retryRuntime() }},
+		{name: "reload", after: func(_ *Model, e *app.RuntimeEvent) { e.Snapshot.Generation = "B" }},
+		{name: "new instance", after: func(_ *Model, e *app.RuntimeEvent) { e.Instance++ }},
+		{name: "reinstall", after: func(_ *Model, e *app.RuntimeEvent) { e.Instance++; e.Installation = "other" }},
+		{name: "PID reuse", after: func(_ *Model, e *app.RuntimeEvent) {
+			e.Instance++
+			e.Snapshot.Service.StartTimestampMonotonic++
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sessionLogsModel(t, &fakeBackend{})
+			pinListSource(&m.snapshot, "A")
+			m.snapshot.RunningVersion = "fixture"
+			m.syncRuntime()
+			*m, _ = update(*m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+			base := time.Now().Add(-time.Minute)
+			s := m.snapshot
+			s.ServiceObservedAt = base.Add(2 * time.Second)
+			*m, _ = update(*m, coreStatusMsg{generation: m.statusGeneration, snapshot: s})
+			event := func(source app.RuntimeSource, second int) app.RuntimeEvent {
+				at := base.Add(time.Duration(second) * time.Second)
+				e := heartbeatFor(*m, s, at).events[0]
+				e.Source, e.Instance, e.Snapshot.ObservedAt = source, 1, at
+				e.Connected = source == app.RuntimeLogs || source == app.RuntimeTraffic
+				if source == app.RuntimeVersion {
+					e.Snapshot.RunningVersion = s.RunningVersion
+				}
+				return e
+			}
+			deliver := func(events ...app.RuntimeEvent) {
+				*m, _ = update(*m, runtimeResultMsg{generation: m.runtime.generation, events: events})
+			}
+			// Status timestamps record when inspection began. The version
+			// worker's ownership check may complete after the /logs handshake.
+			check := event(app.RuntimeStatus, 3)
+			if tc.queued {
+				check = event(app.RuntimeStatus, 1)
+			}
+			deliver(event(app.RuntimeStatus, 0), event(app.RuntimeTraffic, 3), event(app.RuntimeLogs, 4))
+			if tc.retryAt != 0 {
+				failure := event(app.RuntimeLogs, 5)
+				failure.Connected, failure.Err = false, errors.New("closed")
+				deliver(failure, event(app.RuntimeLogs, tc.retryAt))
+			}
+			deliver(check, event(app.RuntimeVersion, 8))
+			if m.logs.Feed().Live || m.logs.CanClear() {
+				t.Fatal("an inspection started before the handshake confirmed it")
+			}
+			next := event(app.RuntimeStatus, 10)
+			if tc.after != nil {
+				tc.after(m, &next)
+			}
+			deliver(next)
+			if m.logs.Feed().Live != tc.wantLive || m.logs.CanClear() {
+				t.Fatal("quiet stream did not follow the first inspection started after the handshake")
+			}
+			if m.runtime.logHandshake != (deferredLogHandshake{}) {
+				t.Fatal("kept a handshake after confirmation or invalidation")
+			}
+			if tc.wantLive && (m.listsStale() || m.statusCancel != nil || !m.pageHeader().enabled("logs.follow")) {
+				t.Fatal("quiet recovery disturbed the directory or failed to enable pause")
+			}
+		})
+	}
+}

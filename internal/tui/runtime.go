@@ -18,6 +18,7 @@ type runtimeState struct {
 	snapshot                  app.RuntimeSnapshot
 	history                   traffic.History
 	generation, instance      uint64
+	logHandshake              deferredLogHandshake
 	source                    app.ConfigSource // Last ready heartbeat, independent of the full snapshot.
 	sourceAt                  time.Time
 	listsStale                bool
@@ -77,6 +78,7 @@ func (m *Model) stopRuntime() {
 		task.finish()
 	}
 	m.runtime.active, m.runtime.pending = false, false
+	m.runtime.logHandshake = deferredLogHandshake{}
 	m.logs.StopFeed()
 }
 
@@ -311,6 +313,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 	if at.After(now) {
 		return false
 	}
+	confirmedLog := m.confirmDeferredLogHandshake(event)
 	if event.Source == app.RuntimeStatus {
 		// The foreground action can finish its service read while an older
 		// heartbeat is still queued in the runtime stream.
@@ -405,6 +408,9 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			m.snapshot.Installed, m.snapshot.ConfigReady, m.snapshot.Service.Active = false, false, false
 		}
 		m.logs.ObserveCore(changed, idle, current.State == "ready")
+		if confirmedLog {
+			m.logs.Connected(now)
+		}
 		if current.State != "ready" {
 			m.overview.PauseTraffic()
 		}
@@ -469,7 +475,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		s.ObservedAt = at
 		m.observeConnections(at)
 	case app.RuntimeLogs:
-		m.logs.Observe(event.Log, event.Err, now)
+		m.logs.Observe(event.Log, event.Err, at, now)
 	}
 	return false
 }
