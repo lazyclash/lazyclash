@@ -25,10 +25,34 @@ type LogEntry struct {
 	Message string    `json:"message"`
 }
 
-var logURL = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"']+`)
-var logCredential = regexp.MustCompile(`(?i)\b(?:authorization|proxy-authorization|password|passwd|token|secret|api[-_]?key|access[-_]?token|client[-_]?secret)["']?\s*(?::|=|\s)\s*.+`)
-var logAuthorization = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+[a-z0-9._~+/=-]+`)
+const logCredentialName = `(?:authorization|proxy-authorization|password|passwd|token|secret|api[-_]?key|access[-_]?token|client[-_]?secret)`
+const logAuthToken = `\b(?:bearer|basic)\s+[a-z0-9._~+/=-]+`
+
+var logURL = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"\x00]+`)
+var logURLField = regexp.MustCompile(`(?i)(?:[?&]|\b)` + logCredentialName + `["']?(?:=[\s<>"']?|[:\s])|` + logAuthToken)
+var logCredential = regexp.MustCompile(`(?i)\b` + logCredentialName + `["']?\s*(?::|=|\s)\s*.+`)
+var logAuthorization = regexp.MustCompile(`(?i)` + logAuthToken)
 var logUserinfo = regexp.MustCompile(`[^\s:]+:[^\s@]+@[^\s]+`)
+
+// Keep a query like ?token=value inside the URL. Separate adjacent fields
+// like ',password= or ,Bearer followed by a value so the URL cannot swallow
+// their names. NUL cannot occur after control character normalization.
+func separateLogField(raw string) string {
+	if (raw[0] == '?' || raw[0] == '&') && strings.HasSuffix(raw, "=") {
+		return raw
+	}
+	return "\x00" + raw
+}
+
+// An apostrophe can be part of a path or query. Preserve a closing quote
+// only when the rest of the token consists entirely of delimiters.
+func redactLogURL(raw string) string {
+	const hidden = "[URL redacted]"
+	if i := strings.LastIndexByte(raw, '\''); i >= 0 && strings.TrimRight(raw[i+1:], ",;)}]") == "" {
+		return hidden + raw[i:]
+	}
+	return hidden
+}
 
 // SafeLogMessage conservatively hides complete URLs and credential-bearing
 // fields, including unknown token query names and private URL path segments.
@@ -50,7 +74,12 @@ func SafeLogMessage(message, controllerSecret string) string {
 	if controllerSecret != "" {
 		message = strings.ReplaceAll(message, controllerSecret, "[redacted]")
 	}
-	message = logURL.ReplaceAllString(message, "[URL redacted]")
+	// Mask URLs before an authorization token can consume the scheme.
+	if strings.Contains(message, "://") {
+		message = logURLField.ReplaceAllStringFunc(message, separateLogField)
+		message = logURL.ReplaceAllStringFunc(message, redactLogURL)
+		message = strings.ReplaceAll(message, "\x00", "")
+	}
 	message = logCredential.ReplaceAllString(message, "[credentials redacted]")
 	message = logAuthorization.ReplaceAllString(message, "[authorization redacted]")
 	message = logUserinfo.ReplaceAllString(message, "[userinfo redacted]")
