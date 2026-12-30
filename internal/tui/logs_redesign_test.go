@@ -93,6 +93,73 @@ func TestLogsClearOnlyRemovesRetainedEntriesAndPreservesStreamAndFilters(t *test
 	}
 }
 
+func TestLogsClearRejectsQueuedRecordsWithoutDroppingStreamState(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		mouse, paused bool
+	}{
+		{"keyboard", false, false}, {"mouse", true, false},
+		{"paused keyboard", false, true}, {"paused mouse", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := redesignedLogsModel(120, 32, 4)
+			defer m.stopRuntime()
+			setLogQuery(&m, "event")
+			setLogLevel(&m, 1)
+			m, _ = update(m, key("v"))
+			if tc.paused {
+				m, _ = update(m, key("f"))
+			}
+			filters, generation, ctx := m.logs.Filters(), m.runtime.generation, m.runtime.ctx
+			deliver := func(events ...app.RuntimeEvent) {
+				m, _ = update(m, runtimeResultMsg{generation: generation, events: events})
+			}
+			queued := logSessionEvent("event queued")
+			queued.Log.Time = time.Time{} // Only the runtime observation is available.
+			failure := app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("interrupted")}
+			handshake := app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Connected: true}
+			hidden := logSessionEvent("hidden")
+			inFlight := logSessionEvent("event in flight")
+
+			if tc.mouse {
+				m, _ = clickTarget(t, m, "logs.clear")
+			} else {
+				m, _ = update(m, tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+			}
+			deliver(queued, failure)
+			if m.logs.CanClear() || m.logs.Reading().Unread != 0 || m.logs.Feed().Error != failure.Err {
+				t.Error("clear replayed a queued record or suppressed a pending stream error")
+			}
+			deliver(handshake)
+			if !m.logs.Feed().Live || m.logs.Feed().Error != nil {
+				t.Error("clear suppressed a pending handshake")
+			}
+			// The controller timestamps a frame before sanitizing it. The
+			// runtime can finish publishing that frame after the clear.
+			inFlight.ObservedAt = time.Now()
+			deliver(hidden, inFlight, logSessionEvent("event new"), queued, logSessionEvent("other"))
+			entries := m.logs.Entries()
+			if len(entries) != 2 || entries[0].Message != "event new" || entries[1].Message != "other" {
+				t.Fatal("expected only new records, including the one hidden by the filter")
+			}
+			r := m.logs.Reading()
+			if ctx.Err() != nil || generation != m.runtime.generation || r.Paused != tc.paused || !r.SingleLine || m.logs.Filters() != filters {
+				t.Fatal("clear changed capture or display settings")
+			}
+			if tc.paused {
+				if r.Unread != 2 || r.Frozen != 0 || len(m.logs.Displayed()) != 0 {
+					t.Fatal("queued records changed the paused view or the new-event count")
+				}
+				m, _ = update(m, special(tea.KeyEnd))
+			}
+			if view := logReadingView(m); !strings.Contains(view, "event new") || strings.Contains(view, "other") || m.logs.Reading().Unread != 0 {
+				t.Fatal("clear lost the current filtered tail")
+			}
+			assertScreen(t, m, 120, 32)
+		})
+	}
+}
+
 func TestLogsIdleFilteringAndFailureHaveDistinctStates(t *testing.T) {
 	m := redesignedLogsModel(120, 32, 0)
 	defer m.stopRuntime()

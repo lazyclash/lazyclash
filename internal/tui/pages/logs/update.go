@@ -87,6 +87,7 @@ func (s *Model) Activate(id string, v ViewOptions) Result {
 		f.Toggle("logs", id)
 		return s.SetFilters(f, v.Focus)
 	case "logs.clear":
+		s.clearedAt = time.Now()
 		if s.CanClear() {
 			s.first += uint64(len(s.entries))
 			s.entries, s.frozen, s.document = nil, nil, nil
