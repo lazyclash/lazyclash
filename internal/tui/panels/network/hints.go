@@ -107,15 +107,22 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		label = m.Locale.T(p.Focus)
 	case "tun.reset":
 		label = m.Locale.T("tun.settings.reset")
-	case "tun.follow":
-		label = m.Locale.T("tun.settings.follow")
 	case "ports.apply":
 		label = m.Locale.T(p.ApplyLabelKey())
 	case "ports.retry":
 		label = m.Locale.T("ports.retry")
 	default:
-		if p.Kind == "tun" && strings.HasPrefix(p.Focus, "tun.field.") {
-			return m.Locale.T("tun.settings.shortcut")
+		if p.Kind == "tun" && strings.HasPrefix(p.Focus, tunFieldPrefix) {
+			if strings.HasPrefix(p.Focus, tunStackPrefix) {
+				return m.Locale.T("dns.choiceKeys")
+			}
+			if p.Focus == TUNDNSModeID {
+				return m.Locale.T("navigation.hints.control", m.Locale.T(p.Focus))
+			}
+			if p.Field(p.Focus) != nil {
+				return m.Locale.T("tun.settings.inputKeys")
+			}
+			label = m.Locale.T("network.tunConfig.toggle")
 		}
 		if p.Kind == "proxy" && strings.HasSuffix(p.Focus, ".random") {
 			label = m.Locale.T("access.randomPort")

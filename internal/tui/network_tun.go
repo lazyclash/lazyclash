@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
-	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 type tunSettingsBackend interface {
@@ -47,22 +45,11 @@ func (m *Model) networkTUNDocument(width int) (modal.Document, []modal.Action, s
 		return d, closeOnly, subtitle
 	}
 	if p.Step == "review" {
-		d.Label(m.tr("tun.settings.review"))
-		for _, key := range p.TUN.Changes() {
-			text := m.tunFieldValue(key, p.TUN.Field(key))
-			if p.TUN.Field(key).Source != mihomo.EditSourceSettings {
-				text = m.tr("tun.settings.follow") + " · " + text
-			}
-			d.ReviewRow(m.tr("tun.field."+key), text)
-		}
+		m.networkEditor().TUNReview(&d)
 		d.Blank()
 		d.Line(m.tunImpact(s.Service.Active))
-		m.tunNetworkWarnings(&d)
+		m.networkEditor().TUNWarnings(&d)
 		return d, []modal.Action{{ID: "ports.back", Label: m.tr("ports.back_edit")}, {ID: "ports.apply", Label: m.tr("profile_settings.save")}}, subtitle
-	}
-	if p.TUN.Editing != "" {
-		buttons := m.tunFieldDocument(&d)
-		return d, buttons, subtitle
 	}
 	actual := "dashboard.status.unknown"
 	switch {
@@ -87,7 +74,11 @@ func (m *Model) networkTUNDocument(width int) (modal.Document, []modal.Action, s
 		auth = "tun.repair"
 	}
 	d.Value(m.tr("tun.authorization"), m.tr(auth))
-	d.Value(m.tr("network.tunConfig.policy"), m.tunValue(strconv.FormatBool(s.TUN)))
+	policy := "dashboard.control.off"
+	if s.TUN {
+		policy = "dashboard.control.on"
+	}
+	d.Value(m.tr("network.tunConfig.policy"), m.tr(policy))
 	if o := s.TUNOwner; o != nil {
 		if s.TUNOccupied {
 			d.Value(m.tr("tun.owner"), layout.Clean(o.Account()))
@@ -126,193 +117,30 @@ func (m *Model) networkTUNDocument(width int) (modal.Document, []modal.Action, s
 		}
 		return d, append(closeOnly, modal.Action{ID: "ports.retry", Label: m.tr("ports.retry")}), subtitle
 	}
+	editor := m.networkEditor()
 	if p.TUN.Generation != "" {
+		family := m.tr("tun.auto")
+		if s.Service.Active && s.TUNActual != nil && *s.TUNActual {
+			family = m.tr("network.tunConfig.dualStack")
+			if s.TUNIPv4Only {
+				family = m.tr("network.tunConfig.ipv4Only")
+			}
+		}
+		editor.TUNFields(&d, family, &m.menu)
 		d.Blank()
-		fields := mihomo.TUNSettingKeys()
-		labelWidth := 0
-		for _, key := range fields {
-			labelWidth = max(labelWidth, ansi.StringWidth(m.tr("tun.field."+key)))
-		}
-		for _, key := range fields {
-			if key == "auto-route" || key == "dns-mode" {
-				d.Blank()
-			}
-			field := p.TUN.Field(key)
-			source := m.tunFieldSource(field.Source)
-			value := m.tunFieldValue(key, field)
-			if key == "dns-hijack" || key == "route-exclude-address" {
-				if field.Text != "" || field.Source != mihomo.EditSourceNative {
-					count := 0
-					if field.Text != "" {
-						count = len(strings.Split(field.Text, ","))
-					}
-					value = m.tr("tun.settings.count", count)
-				}
-			}
-			name := m.tr("tun.field." + key)
-			space := width - 9 - ansi.StringWidth(source)
-			col := max(ansi.StringWidth(name), min(labelWidth, space-8))
-			room := max(8, space-col)
-			label := layout.Pad(name, col+2) + layout.Pad(layout.Crop(value, room), room) + "  " + source
-			if key == "auto-redirect" && !p.TUN.AutoRoute() {
-				d.Line(theme.Render("  "+label, theme.Disabled, modalBackground, false))
-			} else {
-				rows.Choice(&d, "tun.field."+key, label, p.Focus, "", " ›")
-			}
-			if key == "mtu" {
-				family := m.tr("tun.auto")
-				if s.Service.Active && s.TUNActual != nil && *s.TUNActual {
-					family = m.tr("network.tunConfig.dualStack")
-					if s.TUNIPv4Only {
-						family = m.tr("network.tunConfig.ipv4Only")
-					}
-				}
-				d.Value(m.tr("tun.ip_family"), family)
-			}
-		}
-		d.Blank()
-		m.tunNetworkWarnings(&d)
-		if len(p.TUN.Settings.Fields()) != 0 {
-			rows.Choice(&d, "tun.reset", m.tr("tun.settings.reset"), p.Focus, "", "")
-		}
+		editor.TUNWarnings(&d)
 	}
 	d.Hint(m.tunImpact(s.Service.Active))
-	buttons := []modal.Action{}
+	buttons := []modal.Action{{ID: "ports.cancel", Label: m.tr("ports.cancel")}}
 	if s.Capabilities.TUNAuthorized || s.Capabilities.TUNNeedsRepair {
 		buttons = append(buttons, modal.Action{ID: "tun.revoke", Label: m.tr("tun.revoke")})
 	}
-	buttons = append(buttons, modal.Action{ID: "ports.cancel", Label: m.tr("ports.cancel")})
 	if p.TUN.Generation != "" {
-		d.Disabled = func(id string) bool { return id == "ports.save" && !p.TUN.Changed() }
-		buttons = append(buttons, modal.Action{ID: "ports.save", Label: m.tr("profile_settings.save")})
+		d.Disabled = func(id string) bool { return id == "ports.save" && !p.Changed() }
+		buttons = append(buttons, modal.Action{ID: "tun.reset", Label: m.tr("tun.settings.reset")},
+			modal.Action{ID: "ports.save", Label: m.tr("profile_settings.save")})
 	}
 	return d, buttons, subtitle
-}
-
-func (m *Model) tunNetworkWarnings(d *modal.Document) {
-	p := &m.network.TUN
-	if !p.AutoRoute() {
-		d.Line(theme.Render(m.tr("tun.settings.manual"), theme.Warning, modalBackground, false))
-	}
-	impact := mihomo.NativeTUNImpact(p.AutoRoute(), p.Field("dns-mode").Text)
-	if impact.SystemDNS {
-		d.Line(theme.Render(m.tr("tun.settings.nativeDNS"), theme.Warning, modalBackground, false))
-	}
-	if impact.SystemDNS || p.Field("dns-hijack").Text != "" || p.Field("dns-hijack").Source == mihomo.EditSourceNative {
-		d.Hint(m.tr("tun.settings.dnsImpact"))
-	}
-}
-
-func (m *Model) tunFieldSource(source mihomo.EditSource) string {
-	switch source {
-	case mihomo.EditSourceSettings:
-		return m.tr("tun.settings.pinned")
-	case mihomo.EditSourceBase:
-		return m.tr("tun.settings.profile")
-	case mihomo.EditSourceGlobalOverlay:
-		return m.tr("tun.settings.global")
-	case mihomo.EditSourceOverlay:
-		return m.tr("tun.settings.overlay")
-	default:
-		return m.tr("tun.settings.follow")
-	}
-}
-
-func (m *Model) tunValue(v string) string {
-	switch strings.ToLower(v) {
-	case "true":
-		return m.tr("dashboard.control.on")
-	case "false":
-		return m.tr("dashboard.control.off")
-	case "mips":
-		return "Mips"
-	case "gvisor":
-		return "gVisor"
-	case "mixed":
-		return "Mixed"
-	case "system":
-		return "System"
-	}
-	return layout.Clean(v)
-}
-
-func (m *Model) tunFieldValue(key string, field app.TUNField) string {
-	if field.Text != "" {
-		if key == "device" {
-			return layout.Clean(field.Text)
-		}
-		if key == "dns-mode" {
-			switch field.Text {
-			case "native", "disabled", "hijack":
-				return m.tr("tun.dns." + field.Text)
-			}
-		}
-		return m.tunValue(field.Text)
-	}
-	if (key == "dns-hijack" || key == "route-exclude-address") && field.Source != mihomo.EditSourceNative {
-		return "[]"
-	}
-	// A readback is only a display hint for fields that were not pinned.
-	if _, wasPinned := m.network.TUN.Original.Fields()[key]; !wasPinned && m.snapshot.Service.Active && m.snapshot.TUNActual != nil {
-		runtime := m.snapshot.TUNRuntime
-		switch key {
-		case "device":
-			if runtime.Device != "" {
-				return layout.Clean(runtime.Device)
-			}
-		case "stack":
-			if runtime.Stack != "" {
-				return m.tunValue(runtime.Stack)
-			}
-		case "mtu":
-			if runtime.MTU > 0 {
-				return strconv.Itoa(runtime.MTU)
-			}
-		case "dns-hijack":
-			if len(runtime.DNSHijack) > 0 {
-				return m.tr("tun.settings.count", len(runtime.DNSHijack))
-			}
-		}
-	}
-	switch key {
-	case "auto-route", "auto-detect-interface":
-		return m.tunValue("true")
-	case "strict-route", "auto-redirect":
-		return m.tunValue("false")
-	}
-	return m.tr("tun.settings.native")
-}
-
-func (m *Model) tunFieldDocument(d *modal.Document) []modal.Action {
-	p := &m.network
-	draft := &p.TUN
-	key := draft.Editing
-	d.Label(m.tr("tun.field." + key))
-	d.Hint("tun." + key)
-	d.Blank()
-	rows := m.modalRows()
-	inherited := draft.Inherited[key]
-	rows.Choice(d, "tun.follow", m.tr("tun.settings.follow")+" · "+m.tunFieldValue(key, inherited), p.Focus, "", "")
-	buttons := []modal.Action{{ID: "ports.cancel", Label: m.tr("ports.cancel")}}
-	if choices := draft.Choices(); len(choices) > 0 {
-		for _, v := range choices {
-			label := m.tunValue(v)
-			if key == "dns-mode" {
-				label = m.tr("tun.dns." + v)
-			}
-			if current := draft.Field(key); current.Source == mihomo.EditSourceSettings && current.Text == v {
-				label += "  ✓"
-			}
-			rows.Choice(d, "tun.choose."+v, label, p.Focus, "", "")
-		}
-	} else {
-		d.Field(network.TUNInput, widget.InputLabel{Text: m.tr("tun.settings.pinned")}, &draft.Input, p.Focus, "", 12)
-		if key == "dns-hijack" || key == "route-exclude-address" {
-			d.Hint(m.tr("tun.settings.list"))
-		}
-		buttons = append(buttons, modal.Action{ID: "ports.save", Label: m.tr("tun.settings.use")})
-	}
-	return buttons
 }
 
 func (m *Model) tunImpact(running bool) string {
@@ -398,60 +226,19 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		p.Problem = m.tr("diagnostic.settings.editChanged")
 		return nil
 	}
-	if draft.Editing != "" {
-		if id == "ports.cancel" {
-			p.CloseTUNField()
-			return nil
-		}
-		if id == network.TUNInput {
-			p.Focus = id
-			return draft.Input.Focus()
-		}
-		var value *string
-		switch {
-		case id == "tun.follow":
-		case id == "ports.save" && len(draft.Choices()) == 0:
-			v := draft.Input.Value()
-			value = &v
-		case strings.HasPrefix(id, "tun.choose."):
-			v := strings.TrimPrefix(id, "tun.choose.")
-			if !slices.Contains(draft.Choices(), v) {
-				return nil
-			}
-			value = &v
-		default:
-			return nil
-		}
-		next, err := draft.Settings.With(draft.Editing, value)
-		if err != nil {
-			p.Problem = m.localizeError(err)
-			return nil
-		}
-		draft.Settings = next
-		p.CloseTUNField()
-		return nil
-	}
 	switch {
-	case strings.HasPrefix(id, "tun.field."):
-		p.EditTUNField(strings.TrimPrefix(id, "tun.field."))
-	case strings.HasPrefix(id, "tun.release."):
-		next, err := draft.Settings.With(strings.TrimPrefix(id, "tun.release."), nil)
-		if err == nil {
-			draft.Settings = next
+	case id == network.TUNDNSModeID:
+		if anchor, ok := layout.Find(m.targets, id); ok && m.canChooseTUNDNSMode() && !m.menu.IsOpen() {
+			m.hover, p.Focus, p.Reveal = "", id, true
+			m.networkEditor().TUNDNSMode().Show(&m.menu, anchor)
 		}
-	case id == "tun.reset":
-		draft.Settings = mihomo.TUNSettings{}
-		p.Focus = "tun.field.device"
-	case id == "ports.save" && draft.Changed():
-		if !draft.AutoRoute() && draft.Field("auto-redirect").Text == "true" {
-			p.Problem = m.tr("diagnostic.tun.redirect")
-			return nil
-		}
-		p.Problem = ""
-		p.Review(nil)
+	case strings.HasPrefix(id, "tun."):
+		return p.ActivateTUNField(id, m.animateSwitch)
+	case id == "ports.save":
+		m.networkEditor().ReviewTUN()
 	case id == "ports.back":
 		p.ResumeEditing()
-	case id == "ports.apply" && p.Step == "review" && draft.Changed():
+	case id == "ports.apply" && p.Step == "review" && !draft.Settings.Equal(draft.Original):
 		backend, ok := m.backend.(tunSettingsBackend)
 		if !ok {
 			return nil
@@ -468,4 +255,10 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		}, notificationOperation{Key: "tun-settings", Context: m.tr("network.tunConfig.title")})
 	}
 	return nil
+}
+
+func (m *Model) canChooseTUNDNSMode() bool {
+	p := &m.network
+	return p.Open && p.Kind == "tun" && p.Step == "edit" && !m.busy && !m.quitting && m.canConfigureTUN() &&
+		p.TUN.Generation != "" && p.TUN.Generation == m.snapshot.Generation
 }

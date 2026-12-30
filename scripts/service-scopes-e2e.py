@@ -998,8 +998,7 @@ def run_scopes(args, work, binary):
         profile = work / "fixture.yaml"
         profile.write_text(
             "ipv6: true\n"
-            "tun:\n  enable: true\n  mtu: 1450\n  auto-route: true\n  auto-detect-interface: true\n"
-            "  dns-hijack: [any:53, tcp://any:53]\n"
+            "tun: {enable: true, mtu: 1400, auto-route: false, dns-hijack: []}\n"
             "dns:\n  enable: true\n  ipv6: true\n  enhanced-mode: redir-host\n"
             "  use-hosts: false\n  use-system-hosts: false\n  fake-ip-range: 198.19.0.1/16\n"
             "  nameserver: [udp://%s:%d]\n"
@@ -1008,6 +1007,7 @@ def run_scopes(args, work, binary):
             'rules: ["IP-CIDR,127.0.0.0/8,DIRECT,no-resolve", "MATCH,PROXY"]\n' %
             (address, dns.server_address[1], address, fixture.server_address[1]))
         for instance in (user, root):
+            instance.use_case("tun", "set", "mtu=1450", "dns-hijack=any:53,tcp://any:53")
             profile_id = apply_fixture(instance, profile)
             assert not instance.status()["TUN"], "Subscription bypassed the saved switch"
         check_dns_probe(user, False)
@@ -1036,7 +1036,7 @@ def run_scopes(args, work, binary):
         foreign_owned = False
         enable_tun(root)
         assert root.status()["TUNOwner"]["device"] == foreign_tun
-        root.use_case("tun", "set", "device")
+        root.use_case("tun", "set", "device=")
         assert root.status()["TUNOwner"]["device"] == "Meta"
         assert root.process() == before
         root.use_case("tun", "off")

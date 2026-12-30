@@ -157,11 +157,10 @@ func run(ctx context.Context, a *app.App, args []string) error {
 			}
 			for _, entry := range args[2:] {
 				key, value, present := strings.Cut(entry, "=")
-				var pin *string
-				if present {
-					pin = &value
+				if !present {
+					return errors.New("TUN settings require key=value")
 				}
-				editor.Settings, err = editor.Settings.With(key, pin)
+				editor.Settings, err = editor.Settings.With(key, value)
 				if err != nil {
 					return err
 				}

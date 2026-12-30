@@ -82,11 +82,7 @@ func (p *Model) dnsTabStop(id string, locale i18n.Localizer) bool {
 	}
 	for _, prefix := range []string{ModePrefix, IPv6Prefix, scopePrefix} {
 		if strings.HasPrefix(id, prefix) {
-			options := p.dnsChoices(prefix, locale)
-			if options.Contains(options.Focused) {
-				return id == options.Focused
-			}
-			return id == options.Selected
+			return segmentTabStop(p.dnsChoices(prefix, locale), id)
 		}
 	}
 	return true

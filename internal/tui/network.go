@@ -269,7 +269,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 	if p.Kind == "copyProxy" && strings.HasPrefix(id, network.CopyAccountPrefix) {
 		return m.chooseProxyCopyAccount(id)
 	}
-	if p.Kind == "tun" && (strings.HasPrefix(id, "tun.") || id == "ports.save" || id == "ports.apply" || id == "ports.back" || id == "ports.cancel" && p.TUN.Editing != "") {
+	if p.Kind == "tun" && (strings.HasPrefix(id, "tun.") || id == "ports.save" || id == "ports.apply" || id == "ports.back") {
 		return m.networkTUNActivate(id)
 	}
 	if p.Core != nil && p.Step == "edit" {

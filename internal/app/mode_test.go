@@ -329,7 +329,7 @@ func TestUnsupportedManagerTUNBoundary(t *testing.T) {
 	testutil.NoError(t, a.Apply(t.Context(), "tun"))
 	_, config, _ := a.paths()
 	raw := read(t, config)
-	if applied, err := mihomo.ReadAppliedConfig(raw, "", mihomo.GeneralSettings{}); err != nil || applied.TUN || !strings.Contains(string(raw), "foreign") {
+	if applied, err := mihomo.ReadAppliedConfig(raw, "", mihomo.GeneralSettings{}); err != nil || applied.TUN || strings.Contains(string(raw), "foreign") {
 		t.Fatal("applying the profile imported its TUN policy", err)
 	}
 	if strings.Contains(string(raw), "mixed-port: 7899") || len(svc.actions) != 0 {

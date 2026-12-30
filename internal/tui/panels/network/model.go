@@ -45,6 +45,9 @@ type Model struct {
 }
 
 func (p *Model) ApplyLabelKey() string {
+	if p.Kind == "tun" {
+		return "profile_settings.save"
+	}
 	if p.Core != nil || p.Plan.RestartRequired {
 		return "ports.apply_restart"
 	}
@@ -99,8 +102,8 @@ func (p *Model) Changed() bool {
 		values, _, err := p.BypassValues()
 		return err != nil || values != p.BypassOriginal
 	case "tun":
-		d := &p.TUN
-		return d.Changed() || d.Editing != "" && d.Choices() == nil && d.Input.Value() != d.Field(d.Editing).Text
+		next, _, err := p.tunProposal()
+		return err != nil || !next.Equal(p.TUN.Original)
 	case "auth":
 		// Re-adding an account restores the hidden draft even though Save ignores it.
 		prefixes, err := p.authPrefixes(p.Access.Areas[SkipAuthPrefixesID])

@@ -12,15 +12,19 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
+const textareaLineLimit = 10000 // Bubbles textarea's maximum line count.
+
 func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 	if p.Step != "edit" {
 		return nil
 	}
 	if area := p.Textarea(p.Focus); area != nil {
-		// Bubbles clamps pasted text to 10,000 lines. Decline the whole
-		// paste instead of applying a silently truncated access policy.
-		if paste, ok := msg.(tea.PasteMsg); ok && area.LineCount()-strings.Count(area.SelectedText(), "\n")+strings.Count(paste.Content, "\n") > 10000 {
+		// Decline the whole paste to avoid silently truncating a policy.
+		if paste, ok := msg.(tea.PasteMsg); ok && area.LineCount()-strings.Count(area.SelectedText(), "\n")+strings.Count(paste.Content, "\n") > textareaLineLimit {
 			p.Problem = locale.T("access.listTooLong")
+			if p.Kind == "tun" {
+				p.Problem = locale.T("tun.settings.listLimit", textareaLineLimit)
+			}
 			return nil
 		}
 		before := area.Value()
@@ -81,6 +85,14 @@ func (p *Model) EditingText() bool {
 	return p.Step == "edit" && (p.Field(p.Focus) != nil || p.Textarea(p.Focus) != nil)
 }
 
+// A segmented field is one Tab stop. Re-enter it at the selected item.
+func segmentTabStop(group widget.Segmented, id string) bool {
+	if group.Contains(group.Focused) {
+		return id == group.Focused
+	}
+	return id == group.Selected
+}
+
 func (p *Model) moveFocus(reverse bool) {
 	if next := widget.NextFocus(p.Controls, p.Focus, reverse); next != "" {
 		p.Focus, p.Reveal = next, true
@@ -90,12 +102,14 @@ func (p *Model) moveFocus(reverse bool) {
 // A field may produce a Bubbles command. A dialog action is dispatched by
 // the root, exactly like a click on the corresponding button.
 func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea.Cmd) {
-	if p.Kind == "tun" && !k.IsRepeat {
-		if id, ok := p.TUNKey(k.String()); ok {
-			return id, nil
+	var choices widget.Segmented
+	if p.Kind == "tun" && p.Step == "edit" && !p.EditingText() {
+		if strings.HasPrefix(p.Focus, tunStackPrefix) {
+			choices = p.tunStack()
+		} else if _, ok := p.tunSwitch(p.Focus).KeyIntent(k, true); ok {
+			return p.Focus, nil
 		}
 	}
-	var choices widget.Segmented
 	if p.Kind == DNSOverrideID && p.Step == "edit" {
 		if id := p.dnsKey(k.String()); id != "" {
 			return id, nil
@@ -165,7 +179,7 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 			if p.Kind == DNSQueryID {
 				return testDNSID, nil
 			}
-			if p.Kind == DNSOverrideID {
+			if p.Kind == DNSOverrideID || p.Kind == "tun" {
 				p.moveFocus(false)
 				return "", nil
 			}

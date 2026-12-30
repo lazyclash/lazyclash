@@ -75,7 +75,7 @@ func (r *TUNRestore) Reapply(opts BuildOptions) ([]byte, error) {
 		err = opts.applyListeners(cfg, opts.listenerFields(), &next)
 	} else {
 		// Disabling must remain possible without rebuilding other settings.
-		err = (BuildOptions{}).applyTUN(cfg, nil)
+		err = opts.applyTUN(cfg, nil)
 	}
 	if err != nil {
 		return nil, err

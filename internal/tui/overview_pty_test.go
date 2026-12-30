@@ -369,14 +369,7 @@ func (b *overviewPTYBackend) SelectObserved(ctx context.Context, _ app.ProxySele
 }
 
 func (b *overviewPTYBackend) GetTUNSettings(ctx context.Context) (app.TUNEditor, error) {
-	entries := map[string]app.TUNField{}
-	for _, k := range mihomo.TUNSettingKeys() {
-		entries[k] = app.TUNField{Source: mihomo.EditSourceNative}
-	}
-	entries["device"] = app.TUNField{Text: "Meta", Source: mihomo.EditSourceGlobalOverlay}
-	entries["stack"] = app.TUNField{Text: "mips", Source: mihomo.EditSourceBase}
-	entries["dns-hijack"] = app.TUNField{Text: "any:53, tcp://any:53", Source: mihomo.EditSourceOverlay}
-	return app.TUNEditor{Settings: mihomo.TUNSettings{MTU: 1500}, Generation: "fixture", Inherited: entries}, ctx.Err()
+	return app.TUNEditor{Settings: mihomo.TUNSettings{MTU: 1500}, Generation: "fixture"}, ctx.Err()
 }
 func (b *overviewPTYBackend) SaveTUNSettings(ctx context.Context, _ string, _ mihomo.TUNSettings) error {
 	b.settingsWrites.Add(1)
