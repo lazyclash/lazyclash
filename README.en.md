@@ -28,13 +28,9 @@ Open **Proxies** and hover over a node card. Click the lightning bolt or latency
 
 Choose one of the following methods to install lazyclash on Linux (amd64 or arm64).
 
-**Before upgrading to v0.4.0, uninstall Mihomo with the old client.** This interrupts the proxy but keeps profiles and general settings. Have the packages or a direct connection ready.
+**Upgrading from v0.1.0 through v0.3.0?** Update the client and run `lazyclash` as the original user. The first run verifies and reuses the installed Mihomo. Ordinary proxies retain profiles, settings, selected nodes, system proxy, autostart and running state. A running built-in supervisor restarts briefly. Administrators can upgrade a separate system instance with `sudo lazyclash`.
 
-1. Turn off System Proxy and TUN. Revoke any per-user grant under **Settings → Proxy Settings → TUN Mode**. On v0.1.0, run `lazyclash core stop` and disable autostart with `lazyclash core disable` if enabled.
-2. Run `lazyclash core uninstall` with the old client for each installed user and system instance, even if you never used TUN.
-3. Update the client, reinstall Mihomo and check profiles, ports and autostart. **TUN now affects the whole host.** Previous grants do not carry over. Desktop apps can use System Proxy without TUN.
-
-**Already updated from v0.3.0?** If the original core is still installed, you never used TUN and v0.4.0 reports a service unit or registration mismatch, run `core uninstall` with a verified copy of the [v0.3.0 client](https://github.com/lazyclash/lazyclash/releases/tag/v0.3.0) under the original account. Keep the new client in place and use it to reinstall Mihomo. If you granted TUN access or replaced the core, check service ownership and permissions before proceeding. Do not delete the installation records by hand.
+**Old TUN grants never become host-wide grants.** If TUN is enabled or a per-user grant remains, confirm the switch to ordinary proxy mode in a terminal. Revocation requires sudo. Canceling or running without a terminal preserves the previous state. Enabling TUN later requires separate approval and affects other users and system services. If verification fails, keep the installation and backups, check service ownership with the previous client and retry.
 
 If you use **v0.2.0 or earlier**, update once through your [original installation channel](https://lazyclash.pages.dev/en/guide/updates/). Older clients cannot install single-file `.gz` releases themselves.
 

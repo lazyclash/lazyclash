@@ -312,7 +312,7 @@ Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu �
   -run 'Test(ClientReplacement|LinuxClientImage|InstallationSource|ClientUpgrade|ClientPackage|AboutClientUpdate|StablePackageEntry|MissingClientPath)' -count=1
 ```
 
-用 `TestClientUpgradePTY` 预览客户端升级弹窗。以下命令在当前终端启动隔离夹具，按 `U` 打开弹窗。检查 160×45、120×32、80×24 和 40×16 下的列表缩进、版本、镜像地址和按钮。使用 v0.4.0 的双语说明时，确认界面只显示对应语言，最小尺寸的首屏也能看到用旧版关闭 TUN、撤销授权、卸载内核的提醒。在 40×16 下按 End 滚到底部，确认只有发行说明移动。点「下载并升级」后按 Esc 取消模拟下载。加上 `LAZYCLASH_CLIENT_PREVIEW_LANG=en` 可检查英文界面。设置 `LAZYCLASH_CLIENT_PREVIEW_SUCCESS=1` 可模拟成功，确认升级标题只出现一次，正文只说明如何使用新版本。
+用 `TestClientUpgradePTY` 预览客户端升级弹窗。以下命令在当前终端启动隔离夹具，按 `U` 打开弹窗。检查 160×45、120×32、80×24 和 40×16 下的列表缩进、版本、镜像地址和按钮。使用 v0.4.0 的双语说明时，确认界面只显示对应语言，最小尺寸的首屏也能看到普通代理原地升级和 TUN 需要另行授权的提醒。在 40×16 下按 End 滚到底部，确认只有发行说明移动。点「下载并升级」后按 Esc 取消模拟下载。加上 `LAZYCLASH_CLIENT_PREVIEW_LANG=en` 可检查英文界面。设置 `LAZYCLASH_CLIENT_PREVIEW_SUCCESS=1` 可模拟成功，确认升级标题只出现一次，正文只说明如何使用新版本。
 
 ```sh
 ./scripts/project-go test -c -ldflags='-X github.com/nelvko/lazyclash/internal/version.Current=v0.3.0' \
@@ -324,7 +324,9 @@ LAZYCLASH_CLIENT_PREVIEW_NOTES="$(python3 scripts/release-notes.py v0.4.0)" \
 
 v0.2.0 的内置升级只识别 `.tar.gz`。先验证旧客户端无法自动安装 `.gz`，原程序保持不变。用原账号重新运行官网脚本，或按原渠道升级一次。对于已支持 `.gz` 的版本，从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。仅替换客户端的测试应核对原 Mihomo 进程和用户配置保持不变。
 
-从 v0.1.0、v0.2.0、v0.3.0 升至 v0.4.0 时，另按[升级步骤](permissions.md#升级到-v040)验证用户和系统实例。先用旧版关闭 TUN、撤销单用户授权并卸载内核，再升级客户端。重新安装后核对订阅可用、服务可启动、TUN 默认关闭且没有继承授权。另测未卸载内核就替换 v0.3.0 的情况，只在未授权、未更换内核的测试实例上用原版客户端清理。
+按[升级步骤](permissions.md#升级到-v040)用官方 v0.1.0、v0.2.0、v0.3.0 分别安装用户和系统实例。用本地 Mihomo 导入测试订阅，选定节点，分别保留运行、停止、自启或禁用状态，直接替换客户端。核对内核 inode 和摘要、配置、选择、自启和服务状态。普通 systemd 实例保留 PID，内置监护只重启原本运行的实例。重复运行、重启和卸载应正常。Linux amd64 验收使用校验过的官方 v0.3.0 程序覆盖两个作用域。
+
+另测已授权但未启用的单用户 TUN、正在运行的单用户及系统 TUN。拒绝、取消、无终端、JSON 输出和 sudo 失败时核对旧状态。确认后核实普通代理可用、旧授权已撤销、新整机权限未授予。篡改摘要、替换服务、打断切换后重试，检查是否恢复原状态或保留冲突现场。只在隔离环境运行这些测试。
 
 在干净的 Linux 测试账号中分别验证最新稳定版和指定版本。检查 `~/.local/bin/lazyclash --version` 与对应标签一致，Shell 启动文件未改变，且安装目录中没有临时文件。以下命令一次选用一条。
 
@@ -618,7 +620,13 @@ sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --handoff-on
 
 经统一记录器运行的测试将最近一次摘要写入 `.test-artifacts/managed/summaries/`。失败材料保存在 `.test-artifacts/managed/failures/`，共用 2 GB 预算。支持截图的 PTY 脚本可加 `--png --keep-artifacts --output 目录` 导出画面。顶层导出目录自动保留 7 天，并共用 2 GB 预算。需要长期保留的导出目录可在目录根部放置 `.keep` 文件。也可以运行 `make clean-test-artifacts` 立即执行同一套清理。`scripts/project-go` 会在最后一个并发构建退出后将项目 Go 缓存限制在 2 GB 左右。向他人分享前应检查订阅地址、API 密钥和原始配置是否已脱敏。
 
-2026 年 12 月 30 日，在 Debian 13.8/amd64 上验证 v0.4.0 候选版本。
+2026 年 12 月 30 日，在 Debian 13/amd64 隔离容器中验证原地升级。
+
+- 用官方 v0.1.0、v0.2.0、v0.3.0 分别创建用户和系统实例。systemd 与内置监护下的普通代理均复用原内核，配置内容、订阅和节点选择保持一致。另测了关闭自启、服务已停止、重复调用、并发首次运行，以及升级后的重启和卸载。
+- 单用户 TUN 和系统 TUN 均验证了拒绝、取消、无交互调用和确认。单用户授权还验证了 sudo 失败后恢复原服务，以及撤权成功但客户端未收到回复时重新运行。整个过程未授予整机 TUN。容器的 systemd 额外继承了 `CAP_NET_ADMIN`，启动旧版 TUN 辅助程序时先清空其可继承和 ambient 集，保留原版权限检查。
+- 在写入恢复记录、更换实例身份、切换配置和更换启动单元后分别强制结束客户端。重试时能恢复并完成升级。外部修改的服务单元和带有额外硬链接的 Mihomo 会阻止升级。
+
+以下为同日在 Debian 13.8/amd64 上对早期候选提交 `97a95872` 的历史验收。该提交尚未包含原地升级。当前升级操作见[升级与恢复](permissions.md#升级到-v040)。
 
 - 从官方 v0.1.0、v0.2.0、v0.3.0 分别升级用户和系统实例。v0.1.0、v0.2.0 使用官网安装脚本，v0.3.0 使用内置更新。通过隔离 HTTPS 测试源提供候选包，验证错误校验值不会替换客户端，旧版卸载内核后订阅保留，重装可用。另测了 v0.3.0 单用户 TUN 关闭和撤权、系统 TUN 关闭，以及未授权实例直接升级后的旧版清理。
 - Plasma 6.3.6 Wayland 本地图形终端验证系统代理开关。Qt 和 KIO 应用通过真实 Mihomo 连接记录核对端口切换、订阅重载、例外和关闭后的直连。首次创建 `kioslaverc` 时，已在文件缺失期间联网的应用可能仍直连，重开后恢复跟随。相关限制见[桌面验收](desktop-proxy.md#重跑验收)。
