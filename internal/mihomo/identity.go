@@ -9,6 +9,11 @@ import (
 type executionIdentity struct{ uid, gid int }
 type executionIdentityKey struct{}
 
+// The all-ones ID means "leave unchanged" to Linux credential syscalls.
+func (id executionIdentity) valid() bool {
+	return id.uid > 0 && id.gid > 0 && uint64(id.uid) < uint64(^uint32(0)) && uint64(id.gid) < uint64(^uint32(0))
+}
+
 // WithIdentity runs version and configuration probes as the dedicated service
 // account. Callers must make the probe's input files accessible to this account.
 func WithIdentity(ctx context.Context, uid, gid int) context.Context {

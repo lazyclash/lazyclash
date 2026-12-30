@@ -168,25 +168,11 @@ func (a *App) stageGeoCandidate(ctx context.Context, cfg []byte) (*geoCandidate,
 	if err := a.systemDirectory(stage); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(live)
-	if err != nil {
-		return nil, err
-	}
-	var paths []string
-	for _, entry := range entries {
-		name := entry.Name()
-		// The profile cache is process-owned and may be mid-write. Sockets and
-		// other device nodes are not inputs to a configuration parse.
-		if name == "cache.db" || name == ".cache" || !(entry.Type().IsRegular() || entry.IsDir() || entry.Type() == os.ModeSymlink) {
-			continue
-		}
-		paths = append(paths, filepath.Join(live, name))
-	}
 	probe, err := a.executionContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := mihomo.CopyValidationAssets(probe, paths, c.Data); err != nil {
+	if err := mihomo.CopyValidationAssets(probe, live, c.Data); err != nil {
 		return nil, err
 	}
 	if err := prepareValidationLinks(live, c.Data); err != nil {
@@ -268,8 +254,8 @@ func (a *App) validateGeoCandidateConfig(ctx context.Context, bin string, cfg []
 	return a.validateBinaryConfig(ctx, bin, config, c.Data)
 }
 
-// cp -P preserves links without following them. Rebase links to the original
-// runtime before checking chains, since an earlier link can refer to a later one.
+// Rebase links to the original runtime before checking chains, since an
+// earlier link can refer to a later one.
 func prepareValidationLinks(live, dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {

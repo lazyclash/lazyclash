@@ -14,7 +14,7 @@ func setExecutionIdentity(cmd *exec.Cmd, identity executionIdentity, set bool) e
 	if os.Geteuid() != 0 {
 		return nil
 	}
-	if !set || identity.uid <= 0 || identity.gid <= 0 || uint64(identity.uid) > uint64(^uint32(0)) || uint64(identity.gid) > uint64(^uint32(0)) {
+	if !set || !identity.valid() {
 		return diag.New("diagnostic.executable.rootIdentity", "refusing to execute Mihomo as root; a dedicated service account is required")
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(identity.uid), Gid: uint32(identity.gid), Groups: []uint32{}}}
@@ -22,4 +22,16 @@ func setExecutionIdentity(cmd *exec.Cmd, identity executionIdentity, set bool) e
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/nonexistent", "LANG=C"}
 	cmd.Dir = "/"
 	return nil
+}
+
+// Use syscall's process-wide credential changes so every Go thread loses
+// root and supplementary groups before any runtime file is opened.
+func (id executionIdentity) dropPrivileges() error {
+	if err := syscall.Setgroups(nil); err != nil {
+		return err
+	}
+	if err := syscall.Setresgid(id.gid, id.gid, id.gid); err != nil {
+		return err
+	}
+	return syscall.Setresuid(id.uid, id.uid, id.uid)
 }
