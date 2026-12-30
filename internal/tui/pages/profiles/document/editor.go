@@ -3,6 +3,7 @@ package document
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
@@ -164,6 +165,11 @@ func (e *Editor) Handle(msg tea.Msg, before string) (tea.Cmd, string) {
 	// position after the insertion, not at the intermediate deletion.
 	replaceTop := -1
 	if paste, ok := msg.(tea.PasteMsg); ok {
+		// Stripping NUL, NEL or malformed UTF-8 can join lines and turn
+		// edits into a comment. Reject the paste before touching the selection.
+		if strings.IndexByte(paste.Content, 0) >= 0 || strings.ContainsRune(paste.Content, '\u0085') || !utf8.ValidString(paste.Content) {
+			return nil, "yaml_editor.paste_invalid"
+		}
 		paste.Content = strings.ReplaceAll(strings.ReplaceAll(paste.Content, "\r\n", "\n"), "\r", "\n")
 		selected := e.SelectedText()
 		// Bubbles expands every tab to four spaces when inserting.
@@ -172,16 +178,23 @@ func (e *Editor) Handle(msg tea.Msg, before string) (tea.Cmd, string) {
 			e.LineCount()-strings.Count(selected, "\n")+breaks > MaxLines {
 			return nil, "profile_editor.inline_paste_limit"
 		}
+		// Native bracketed paste can be empty, including after Bubbles
+		// strips control characters. Don't turn it into a deletion.
+		if strings.IndexFunc(paste.Content, func(r rune) bool {
+			return r == '\n' || r == '\t' || r != utf8.RuneError && !unicode.IsControl(r)
+		}) < 0 {
+			return nil, ""
+		}
 		msg = paste
-		if (e.wholeSelection || e.lineAnchor != nil) && e.Focused() {
-			if e.lineAnchor != nil {
-				replaceTop = e.ScrollYOffset()
-			}
+		if e.wholeSelection && e.Focused() {
 			// A paste can replace the file with text identical to the
 			// local block. Remove the hidden parts even in that case.
 			e.DeleteSelection()
 		}
-		if e.Focused() && !e.dragging && (len(paste.Content) >= longLineSize || breaks > windowMargin(e.Height())) {
+		if e.Focused() && !e.dragging && (e.HasSelection() || len(paste.Content) >= longLineSize || breaks > windowMargin(e.Height())) {
+			if e.HasSelection() {
+				replaceTop = e.ScrollYOffset()
+			}
 			e.pasteBlock(paste.Content)
 			msg = nil
 		}
@@ -193,7 +206,8 @@ func (e *Editor) Handle(msg tea.Msg, before string) (tea.Cmd, string) {
 		}
 		// The local buffer might still have space when the complete draft
 		// reaches Bubbles' line limit.
-		if key.Matches(k, e.KeyMap.InsertNewline) {
+		newline := key.Matches(k, e.KeyMap.InsertNewline)
+		if newline {
 			if e.LineCount() >= MaxLines && !strings.Contains(e.SelectedText(), "\n") {
 				return nil, ""
 			}
@@ -207,14 +221,22 @@ func (e *Editor) Handle(msg tea.Msg, before string) (tea.Cmd, string) {
 				e.DeleteSelection()
 			}
 		}
-		if e.lineAnchor != nil {
+		if !e.wholeSelection && !e.dragging && e.HasSelection() && (newline || k.Text != "" && k.Mod&^tea.ModShift == 0) {
+			text := k.Text
+			if newline {
+				text = "\n"
+			}
+			replaceTop = e.ScrollYOffset()
+			e.pasteBlock(text)
+			msg, pressed = nil, false
+		} else if e.lineAnchor != nil {
 			switch {
 			case key.Matches(k, e.KeyMap.DeleteAfterCursor, e.KeyMap.DeleteBeforeCursor,
 				e.KeyMap.DeleteWordForward, e.KeyMap.DeleteWordBackward,
 				e.KeyMap.DeleteCharacterBackward, e.KeyMap.DeleteCharacterForward):
 				e.DeleteSelection()
 				msg, pressed = nil, false
-			case k.Text != "" || key.Matches(k, e.KeyMap.InsertNewline, e.KeyMap.Paste):
+			case k.Text != "" || newline || key.Matches(k, e.KeyMap.Paste):
 				replaceTop = e.ScrollYOffset()
 				e.DeleteSelection()
 			}

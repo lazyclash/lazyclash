@@ -40,6 +40,110 @@ func TestEditorLargePasteAtClippedLineKeepsTheGutterAndText(t *testing.T) {
 	}
 }
 
+func TestEditorReplacementKeepsGraphemeBoundary(t *testing.T) {
+	const left, right = "🇨", "🇳"
+	for _, tc := range []struct {
+		name string
+		msg  tea.Msg
+		want string
+	}{
+		{"paste", tea.PasteMsg{Content: "中"}, "中"},
+		{"block", tea.PasteMsg{Content: "文\r\n\te\u0301"}, "文\n    e\u0301"},
+		{"tab", tea.PasteMsg{Content: "\t"}, "    "},
+		{"break", tea.PasteMsg{Content: "\r\n"}, "\n"},
+		{"type", tea.KeyPressMsg{Code: '中', Text: "中"}, "中"},
+		{"newline", tea.KeyPressMsg{Code: tea.KeyEnter}, "\n"},
+	} {
+		for _, span := range []struct {
+			name, text string
+			clipped    bool
+		}{
+			{"local", "abcd ", false},
+			{"clipped", strings.Repeat("a", 20<<10) + "\n", true},
+		} {
+			t.Run(span.name+"/"+tc.name, func(t *testing.T) {
+				src := left + span.text + right
+				e := NewEditor(src)
+				e.Focus()
+				e.Lines(72, 12)
+				for _, mod := range []tea.KeyMod{0, tea.ModCtrl | tea.ModShift, tea.ModShift} {
+					e.Handle(tea.KeyPressMsg{Code: tea.KeyRight, Mod: mod}, src)
+					e.Lines(72, 12)
+				}
+				e.Lines(120, 33)
+				if (e.lineAnchor != nil) != span.clipped || e.SelectedText() != span.text {
+					t.Fatal("expected a selection between two regional indicators")
+				}
+				e.Handle(tc.msg, src)
+				e.Lines(72, 12)
+				if e.Value() != left+tc.want+right || e.HasSelection() {
+					t.Fatalf("replacement moved across the unselected prefix at %d:%d", e.Line(), e.Column())
+				}
+				e.Handle(tea.KeyPressMsg{Code: '!', Text: "!"}, e.Value())
+				if e.Value() != left+tc.want+"!"+right {
+					t.Fatal("typing after replacement missed the original boundary")
+				}
+			})
+		}
+	}
+}
+
+func TestEditorEmptyPasteKeepsSelectionAndUndo(t *testing.T) {
+	long := strings.Repeat("x", 20<<10)
+	for _, tc := range []struct {
+		name, word string
+		all        bool
+	}{
+		{"local", "word", false},
+		{"clipped", long, false},
+		{"all", long, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "key: " + tc.word + "\nend: 1"
+			e := NewEditor(src)
+			e.Focus()
+			e.Lines(72, 12)
+			if changed, problem := e.Format(); !changed || problem != "" {
+				t.Fatalf("could not format draft: %q", problem)
+			}
+			before := e.Value()
+			e.Lines(72, 12)
+			want := tc.word + "\n"
+			if tc.all {
+				e.SelectAll()
+				want = before
+			} else {
+				e.SetCursorColumn(5)
+				for _, mod := range []tea.KeyMod{tea.ModCtrl | tea.ModShift, tea.ModShift} {
+					e.Handle(tea.KeyPressMsg{Code: tea.KeyRight, Mod: mod}, before)
+					e.Lines(72, 12)
+				}
+			}
+			if e.SelectedText() != want {
+				t.Fatal("expected a selection through the newline")
+			}
+			selection := e.SelectionState()
+			for _, paste := range []struct{ content, problem string }{
+				{"", ""},
+				{"\x01\ufffd", ""},
+				{"\x00\x01\ufffd", "yaml_editor.paste_invalid"},
+				{"#\x00 note\r\nappend: []", "yaml_editor.paste_invalid"},
+				{"# note\xffappend: []", "yaml_editor.paste_invalid"},
+				{"# note\u0085append: []", "yaml_editor.paste_invalid"},
+			} {
+				if _, problem := e.Handle(tea.PasteMsg{Content: paste.content}, before); problem != paste.problem ||
+					e.Value() != before || e.SelectionState() != selection {
+					t.Errorf("paste %q: got %q, want %q with the original selection and draft", paste.content, problem, paste.problem)
+				}
+			}
+			e.Handle(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}, before)
+			if e.Value() != src {
+				t.Fatal("empty paste discarded the format undo")
+			}
+		})
+	}
+}
+
 func TestEditorLargePasteReplacesDraftAndHonorsLimits(t *testing.T) {
 	e := NewEditor(strings.Repeat("# hidden\n", 1000))
 	e.Focus()

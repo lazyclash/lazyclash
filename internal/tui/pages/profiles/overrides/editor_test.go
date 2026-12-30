@@ -199,6 +199,33 @@ func TestReferencedOutboundIsReadOnlyDuringDeletion(t *testing.T) {
 	}
 }
 
+func TestEditorYAMLUnicodeCommentBreaks(t *testing.T) {
+	v := editorView(t, "rules", editorSource, mihomo.ConfigEdits{})
+	id, err := v.SwitchMode(YAMLMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.FocusEditor(id)
+	e := &v.Editor.YAML
+	const rule = "prepend: ['DOMAIN,one.invalid,REJECT']"
+	for _, sep := range []string{"\u2028", "\u2029"} {
+		text := "# note" + sep + rule
+		e.SelectAll()
+		pasteField(t, &v, id, text)
+		draft, err := v.SubmitYAML(false)
+		if err != nil || draft.YAMLText != text || !slices.Equal(draft.Edits.Rules.Prepend, []string{"DOMAIN,one.invalid,REJECT"}) {
+			t.Fatalf("lost authored YAML or rule after %q: %v", sep, err)
+		}
+	}
+
+	e.SelectAll()
+	before, selection := e.Value(), e.SelectionState()
+	_, changed, problem := v.EditInput(tea.PasteMsg{Content: "# note\u0085" + rule})
+	if changed || problem != "yaml_editor.paste_invalid" || e.Value() != before || e.SelectionState() != selection {
+		t.Fatal("a paste containing NEL must not silently join lines or consume the selection")
+	}
+}
+
 func TestEditorYAMLRetainsLineEndingsAndPendingMode(t *testing.T) {
 	v := editorView(t, "rules", editorSource, mihomo.ConfigEdits{})
 	v.Draft.Documents.Rules = "# mine\r\nprepend: []\r\n"
