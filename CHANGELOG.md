@@ -1,5 +1,48 @@
 # Changelog
 
+## v0.4.0
+
+### 简体中文
+
+升级前请用旧版关闭 TUN、撤销单用户授权，再卸载 Mihomo。新版 TUN 会影响整台主机。
+
+即使没用过 TUN，直接覆盖客户端也可能导致新版无法卸载旧内核。卸载会中断代理，保留订阅和通用设置。请提前准备好安装包或直连网络。
+
+1. 关闭系统代理和虚拟网卡。授权过单用户 TUN 的账号还需在「设置 → 代理设置 → 虚拟网卡」撤销授权。
+2. 用旧版运行 `lazyclash core uninstall`。用户实例和系统实例需分别处理。v0.1.0 需先停止内核并关闭自启。
+3. 更新客户端后重新安装 Mihomo，检查订阅、端口和自启。v0.2.0 及更早版本请通过原安装渠道更新。
+
+旧授权不会迁移。开启 TUN 后，其他用户和系统服务的流量也会经过 Mihomo。只想代理桌面应用时，使用「系统代理」即可。
+
+- Linux 使用 Mihomo 原生 TUN。首次开启需管理员确认，之后可以热切换。关闭仍保留授权。修复部分 systemd 用户会话继承额外权限导致 TUN 启动失败的问题，以及缺少 IPv6 出口时的连接问题。
+- KDE Plasma 和 GNOME 等桌面无需 Python 或 Qt 绑定即可设置系统代理。开启会替换现用代理，关闭后保持关闭。KDE 首次开启后，仍直连的应用请重开。
+- 支持按域名指定 DNS 上游，并可分别查询系统和 Mihomo 的解析结果。
+- 可复制多种 Shell 的代理命令。已安装 Shell 集成的用户请在「终端代理」中更新集成并重开终端。`lazyclash off` 会清除当前终端的代理地址，包括手动设置的地址。
+- 节点卡片右上角可单独测速，点击卡片主体切换节点。改善图形终端的流量图和 SSH 下的鼠标操作。
+
+已先更新客户端的用户请看[旧内核清理步骤](https://github.com/lazyclash/lazyclash/blob/v0.4.0/docs/permissions.md#升级到-v040)。感谢 [jeffusion 贡献 DNS 设置和查询功能](https://github.com/lazyclash/lazyclash/pull/10)。
+
+### English
+
+Before updating, use the old client to turn off TUN, revoke user grants and uninstall Mihomo.
+
+TUN now affects the whole host. Old grants do not carry over.
+Uninstalling stops the proxy but keeps profiles and settings.
+Have the packages or a direct connection ready.
+
+1. Turn off System Proxy and TUN. Revoke access in Settings → Proxy Settings → TUN Mode.
+2. On v0.1.0, stop the core and disable autostart first.
+3. Run `lazyclash core uninstall` for each user and system instance.
+4. Update the client, reinstall Mihomo and check ports and autostart.
+
+Uninstall Mihomo even if you never used TUN. On v0.2.0 or earlier, update through your original installation channel. If you already replaced the client, see the [recovery instructions](https://github.com/lazyclash/lazyclash/blob/v0.4.0/README.en.md#installation).
+
+- Linux uses Mihomo’s native TUN. An administrator must approve the first activation. Later toggles take effect without a restart. Turning TUN off retains the grant. Fixed TUN startup when the systemd user manager passes on extra capabilities. Fixed connectivity on hosts without an IPv6 route.
+- Set the system proxy on KDE Plasma, GNOME and other supported desktops without Python or Qt bindings. Enabling it replaces the current proxy. Disabling it leaves the proxy off. On KDE, reopen apps that still connect directly after first use.
+- Choose DNS upstreams by domain and query the system and Mihomo resolvers separately. Thanks to [jeffusion for the contribution](https://github.com/lazyclash/lazyclash/pull/10).
+- Copy proxy commands for several shells. If you use shell integration, update it under Terminal proxy and reopen the terminal. `lazyclash off` clears proxy addresses in the current shell, including ones you set manually.
+- Click the top right of a node card to test latency or the card body to switch nodes. Improved traffic charts in graphics-capable terminals and mouse input over SSH.
+
 ## v0.3.0
 
 ### 简体中文

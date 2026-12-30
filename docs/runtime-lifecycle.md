@@ -2,7 +2,7 @@
 
 用户实例和系统实例各自授权原生整机 TUN。root 的内核以专用非 root 账号运行。使用 `sudo lazyclash` 管理 root 自己的实例。参见[服务作用域](service-scopes.md)和[权限边界](permissions.md)。
 
-systemd 主机使用独立的服务单元，无 systemd 的主机在启动内核时运行每实例监护进程 `lazyclash-watch`。监护进程与 TUI 分离。停止内核时监护进程也退出。系统代理由本地图形登录中的客户端管理。退出、停机及恢复行为见[系统代理](desktop-proxy.md)。项目未发行，不读取或迁移旧 unit、manifest 和部署布局。
+systemd 主机使用独立的服务单元，无 systemd 的主机在启动内核时运行每实例监护进程 `lazyclash-watch`。监护进程与 TUI 分离。停止内核时监护进程也退出。系统代理由本地图形登录中的客户端管理。退出、停机及恢复行为见[系统代理](desktop-proxy.md)。旧版服务和安装布局不会自动迁移。升级到 v0.4.0 前，请先完成[旧版清理](permissions.md#升级到-v040)。
 
 ## 安装、启动与自启动
 
@@ -19,6 +19,8 @@ sudo /usr/local/bin/lazyclash status
 ```
 
 首次安装发布内核、默认配置和托管定义，内核保持停止。只要 systemd 用户管理器可用，就能手动启动、重启内核或升级运行中的内核。未启用 linger 时，退出最后一个登录会话后，内核可能停止。
+
+用户级 systemd 服务先启动安装目录中的 lazyclash。它检查服务定义和主进程 PID，清空继承的 Linux 能力后，在同一 PID 下执行 Mihomo。systemd 继续直接管理 Mihomo。系统级服务仍以专用账号启动内核。
 
 用户级 systemd 开机自启需要 linger。在「设置 → 内核管理」打开「开机自启」，可在弹窗中授权启用 linger。授权后会再次检查状态，确认生效才会写入自启意图。即使后续自启设置失败，已启用的账号级 linger 也会保留。root 的系统服务通过系统 manager 操作，内置托管从停止状态手动启动。运行 `lazyclash core enable` 或 `lazyclash core disable` 设置 systemd 开机自启，运行 `lazyclash status` 查看结果。切换自启不会启动或停止内核。内置监护进程不支持开机自启。
 

@@ -264,7 +264,7 @@ make package
 (cd bin/packages && sha256sum -c lazyclash_dev_SHA256SUMS)
 ```
 
-macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install .` 和 `make package` 的默认版本均为 `dev`。默认快照的 `bin/release-meta/version.txt` 只包含 `dev`。用 `make package VERSION=v0.3.0` 在本地演练版本注入时，确认该文件和客户端的 `--version`、`-v` 均输出 `v0.3.0`。
+macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install .` 和 `make package` 的默认版本均为 `dev`。默认快照的 `bin/release-meta/version.txt` 只包含 `dev`。用 `make package VERSION=v0.4.0` 在本地演练版本注入时，确认该文件和客户端的 `--version`、`-v` 均输出 `v0.4.0`。
 
 在 Git 仓库中执行 `make build` 后，检查 `./bin/lazyclash --version` 和 `./bin/lazyclash -v` 输出相同，且与 `./bin/lazyclash about | head -n 1` 中的版本一致。开发版显示 `dev (提交号前八位)`，构建时有未提交改动应带 `-dirty`。使用 `-buildvcs=false` 构建开发版时，三处均回退为 `dev`。
 
@@ -275,7 +275,7 @@ macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install 
 标签工作流成功后，可用有草稿访问权限的账号重新下载附件，在下载目录运行以下命令，通过 GitHub 独立复核来源。将 `approved_sha` 设为已核准的完整提交 SHA，版本号保留开头的 `v`。
 
 ```bash
-version=v0.3.0
+version=v0.4.0
 : "${approved_sha:?请设置已核准的完整提交 SHA}"
 test "$(cat version.txt)" = "$version" || exit 1
 sha256sum -c "lazyclash_${version}_SHA256SUMS" || exit 1
@@ -300,7 +300,7 @@ Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu �
 在专用 Debian VM 的[官网仓库](https://github.com/lazyclash/lazyclash.github.io)中验收系统安装。传入可信的稳定版 `.gz`，同一目录需有对应版本的 SHA256SUMS。再用 v0.2.0 的 `.tar.gz` 验证发布前的过渡期。测试需要免密 sudo、挂载命名空间和 `/usr/bin/curl`。脚本在私有挂载中临时覆盖 `/usr/local`、`/root`、`/var/lib` 和 curl，使用本地文件，不下载外部文件。检查 root 与 sudo 的安装位置、所有权、权限、更新失败后的旧版本和不安全目标拒绝行为。系统安装成功时，标准输出只有一行，中文为「已安装到 /usr/local/bin/lazyclash」，英文为「Installed /usr/local/bin/lazyclash」。
 
 ```sh
-./scripts/verify-install-linux.sh /absolute/path/lazyclash_v0.3.0_linux_arm64.gz
+./scripts/verify-install-linux.sh /absolute/path/lazyclash_v0.4.0_linux_arm64.gz
 ```
 
 客户端手动升级可在不发布软件包的情况下验证。下列测试用本地归档检查校验失败、版本不符、取消、替换后回滚和弹窗确认。Linux 验证脚本还会用独立的临时 HOME 启动测试程序，覆盖真实运行文件的原子替换、旧进程拒绝再次发布、npm 和 Homebrew 路径识别及未知位置的保护。测试用本地 HTTPS 镜像处理版本查询、校验清单和安装包请求，检查损坏的安装包不会替换原程序、切换镜像后需要重新确认，HTTP 镜像只能检查更新。
@@ -310,16 +310,19 @@ Zsh 场景使用临时 `ZDOTDIR`，在测试进程中跳过 Debian 和 Ubuntu �
   -run 'Test(ClientReplacement|LinuxClientImage|InstallationSource|ClientUpgrade|ClientPackage|AboutClientUpdate|StablePackageEntry|MissingClientPath)' -count=1
 ```
 
-用 `TestClientUpgradePTY` 预览客户端升级弹窗。以下命令在当前终端启动隔离夹具，按 `U` 打开弹窗。检查 160×45、120×32、80×24 和 40×16 下的列表缩进、版本、镜像地址和按钮。使用 v0.2.0 的双语说明时，确认中文界面仅显示四条中文说明，英文界面仅显示四条英文说明。在 40×16 下按 End 滚到底部，确认只有发行说明移动。点「下载并升级」后按 Esc 取消模拟下载。加上 `LAZYCLASH_CLIENT_PREVIEW_LANG=en` 可检查英文界面。设置 `LAZYCLASH_CLIENT_PREVIEW_SUCCESS=1` 可模拟成功，确认升级标题只出现一次，正文只说明如何使用新版本。
+用 `TestClientUpgradePTY` 预览客户端升级弹窗。以下命令在当前终端启动隔离夹具，按 `U` 打开弹窗。检查 160×45、120×32、80×24 和 40×16 下的列表缩进、版本、镜像地址和按钮。使用 v0.4.0 的双语说明时，确认界面只显示对应语言，最小尺寸的首屏也能看到用旧版关闭 TUN、撤销授权、卸载内核的提醒。在 40×16 下按 End 滚到底部，确认只有发行说明移动。点「下载并升级」后按 Esc 取消模拟下载。加上 `LAZYCLASH_CLIENT_PREVIEW_LANG=en` 可检查英文界面。设置 `LAZYCLASH_CLIENT_PREVIEW_SUCCESS=1` 可模拟成功，确认升级标题只出现一次，正文只说明如何使用新版本。
 
 ```sh
-./scripts/project-go test -c -o .test-artifacts/client-upgrade.test ./internal/tui
+./scripts/project-go test -c -ldflags='-X github.com/nelvko/lazyclash/internal/version.Current=v0.3.0' \
+  -o .test-artifacts/client-upgrade.test ./internal/tui
 LAZYCLASH_CLIENT_PREVIEW=accelerated \
-LAZYCLASH_CLIENT_PREVIEW_NOTES="$(python3 scripts/release-notes.py v0.2.0)" \
+LAZYCLASH_CLIENT_PREVIEW_NOTES="$(python3 scripts/release-notes.py v0.4.0)" \
   ./.test-artifacts/client-upgrade.test -test.run '^TestClientUpgradePTY$'
 ```
 
-v0.2.0 的内置升级只识别 `.tar.gz`。先验证旧客户端无法自动安装 `.gz`，原程序保持不变。用原账号重新运行官网脚本，或按原渠道升级一次。对于已支持 `.gz` 的版本，从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。核对原 Mihomo 进程和用户配置保持不变。
+v0.2.0 的内置升级只识别 `.tar.gz`。先验证旧客户端无法自动安装 `.gz`，原程序保持不变。用原账号重新运行官网脚本，或按原渠道升级一次。对于已支持 `.gz` 的版本，从上一正式版执行 `lazyclash upgrade --check`。核对 `source`、`installedVersion`、`latestVersion` 和 `canInstall`。用户标准路径安装应先测试取消，然后确认升级，重新启动后核对版本，并再次检查同版本不替换。npm 和 Homebrew 安装应只显示命令，分别用原包管理器完成升级。清理旧版本后新开 Bash、Zsh 和 Fish，验证终端代理仍可开关。仅替换客户端的测试应核对原 Mihomo 进程和用户配置保持不变。
+
+从 v0.1.0、v0.2.0、v0.3.0 升至 v0.4.0 时，另按[升级步骤](permissions.md#升级到-v040)验证用户和系统实例。先用旧版关闭 TUN、撤销单用户授权并卸载内核，再升级客户端。重新安装后核对订阅可用、服务可启动、TUN 默认关闭且没有继承授权。另测未卸载内核就替换 v0.3.0 的情况，只在未授权、未更换内核的测试实例上用原版客户端清理。
 
 在干净的 Linux 测试账号中分别验证最新稳定版和指定版本。检查 `~/.local/bin/lazyclash --version` 与对应标签一致，Shell 启动文件未改变，且安装目录中没有临时文件。以下命令一次选用一条。
 
@@ -420,7 +423,7 @@ VM=lazyclash
 orb create debian:12 "$VM"
 orb -m "$VM" sh -ec '
   sudo apt-get update
-  sudo apt-get install -y --no-install-recommends bash zsh fish python3 curl ca-certificates openssl iproute2 procps acl libcap2-bin dbus-user-session nftables unzip jq
+  sudo apt-get install -y --no-install-recommends bash zsh fish vim-tiny python3 curl ca-certificates openssl iproute2 procps acl libcap2-bin dbus-user-session nftables unzip jq
   sudo loginctl enable-linger "$(id -un)"
 '
 orb -m "$VM" systemctl --user is-active default.target
@@ -428,7 +431,7 @@ orb -m "$VM" systemctl --user is-active default.target
 
 手动测试时，在 macOS 终端运行 `./scripts/dev.sh "$VM"`，进入虚拟机后输入 `lazyclash`。每次调用都会通过 OrbStack 的 `mac` 命令在宿主运行 `go build`，再在 Linux 中启动。Go 检查 `bin/linux-<架构>/lazyclash` 的构建 ID，匹配时复用已有程序，跳过重新链接。此入口需要共享项目目录，使用虚拟机内的默认实例。输入 `exit` 返回 macOS。只有一台名称为 `lazyclash` 或以 `lazyclash-` 开头的虚拟机时，可以省略参数。
 
-通用 Linux 检查需要普通用户和 Python 3。在 macOS 上运行以下脚本，宿主构建对应架构的测试程序，再到 VM 中按包执行。
+通用 Linux 检查需要普通用户、Python 3 和可通过 `vi` 调用的编辑器。在 macOS 上运行以下脚本，宿主构建对应架构的测试程序，再到 VM 中按包执行。
 
 ```sh
 ./scripts/verify-linux.sh "$VM"
@@ -514,7 +517,7 @@ sudo env LAZYCLASH_TEST_TUN_IPV6=1 "$dir/tun.test" -test.run '^TestTUNAutoIPv6Ro
 
 用户与 root 实例并存、整机 TUN 和故障恢复使用发行包验收。执行 `make package VERSION=dev`，解压与 VM 架构匹配的归档。传入宿主上解压出的 lazyclash 和 VM 内已有的 Mihomo，两者均使用绝对路径。使用一次性 VM 中已具备非交互 sudo 的测试账号。测试机需要 Linux TUN、ACL 和文件能力支持。测试只可使用隔离数据和受控流量。
 
-使用未安装 `~/.local/bin/lazyclash`、没有现存用户内核、系统实例、受保护内核或 TUN 归属的干净账号。用已内置摘要的官方 Mihomo，避免自定义内核的额外审批。脚本验证用户与系统实例的普通代理、真实终端授权、取消、服务类型不变、受保护的执行路径、实际进程身份和 `CAP_NET_ADMIN`。不要在日常账号或生产主机运行。
+使用未安装 `~/.local/bin/lazyclash`、没有现存用户内核、系统实例、受保护内核或 TUN 归属的干净账号。用已内置摘要的官方 Mihomo，避免自定义内核的额外审批。脚本验证用户与系统实例的普通代理、真实终端授权、取消、服务类型不变、受保护的执行路径、实际进程身份和 `CAP_NET_ADMIN`。对 systemd 用户服务，在运行中确认 `/proc/<MainPID>/exe` 与获批文件相同。普通代理的许可和有效能力均为空，授权后两者仅含 `CAP_NET_ADMIN`，两个阶段的可继承和环境能力集均为空。不要在日常账号或生产主机运行。
 
 检查两种作用域的热切换、连续 20 轮关闭再开启时的 PID、用户单元文件、既有 CONNECT 隧道和 SOCKS5 UDP 出站映射、普通用户及其他账号和 root 的 HTTP 流量、DNS 劫持、IPv6 出口、并发竞争、启动占用、交接与资源释放。外部规则占用原生路由表时应拒绝接管并保留其他网络设置。测试还会短暂修改活动测试设备的 MTU 并加入指向该表的额外策略规则，核对两次状态异常和原样恢复。应用需要保留外部规则。支持 `unshare --net` 时，还会从另一个网络命名空间通过原用户的 systemd 总线尝试关闭 TUN，核对请求被拒绝，原配置代、归属和监听都保持不变。订阅热加载和连续开关后，分别检查系统与用户实例只保留当前和上一代已提交的订阅副本。异常退出只清理能够证明归属的资源，未知残留应阻止后续接管。
 
@@ -612,6 +615,12 @@ sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --handoff-on
 以下历史结果对应各自日期的代码。旧版单 UID 和网络辅助程序的验收不适用于当前原生整机 TUN。
 
 经统一记录器运行的测试将最近一次摘要写入 `.test-artifacts/managed/summaries/`。失败材料保存在 `.test-artifacts/managed/failures/`，共用 2 GB 预算。支持截图的 PTY 脚本可加 `--png --keep-artifacts --output 目录` 导出画面。顶层导出目录自动保留 7 天，并共用 2 GB 预算。需要长期保留的导出目录可在目录根部放置 `.keep` 文件。也可以运行 `make clean-test-artifacts` 立即执行同一套清理。`scripts/project-go` 会在最后一个并发构建退出后将项目 Go 缓存限制在 2 GB 左右。向他人分享前应检查订阅地址、API 密钥和原始配置是否已脱敏。
+
+2026 年 12 月 30 日，在 Debian 13.8/amd64 上验证 v0.4.0 候选版本。
+
+- 从官方 v0.1.0、v0.2.0、v0.3.0 分别升级用户和系统实例。v0.1.0、v0.2.0 使用官网安装脚本，v0.3.0 使用内置更新。通过隔离 HTTPS 测试源提供候选包，验证错误校验值不会替换客户端，旧版卸载内核后订阅保留，重装可用。另测了 v0.3.0 单用户 TUN 关闭和撤权、系统 TUN 关闭，以及未授权实例直接升级后的旧版清理。
+- Plasma 6.3.6 Wayland 本地图形终端验证系统代理开关。Qt 和 KIO 应用通过真实 Mihomo 连接记录核对端口切换、订阅重载、例外和关闭后的直连。首次创建 `kioslaverc` 时，已在文件缺失期间联网的应用可能仍直连，重开后恢复跟随。相关限制见[桌面验收](desktop-proxy.md#重跑验收)。
+- 在 systemd 257 用户管理器带有额外可继承能力的环境中，验证普通代理、首次 TUN 授权和撤权后的实际进程权限。用户和系统服务均通过 IPv4 单栈、双栈、跨实例交接和连续 20 轮热切换检查，使用隔离网络和本地测试流量。
 
 2026 年 12 月 25 日，在 Debian 12/arm64 的 systemd 用户和系统实例中，Mihomo v1.19.35、v1.19.36 分别通过上述 GeoData 验收。两份不兼容的库已缓存后，每组切换 15 次，合计 60 次。全程未访问原始下载源，PID 保持不变，原 TCP 隧道持续收发。双库切换还验证了 SOCKS5 UDP 会话保留、实际分流及故障回滚。此项测试未开启 TUN。
 

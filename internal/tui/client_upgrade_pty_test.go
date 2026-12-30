@@ -26,7 +26,7 @@ func TestClientUpgradePTY(t *testing.T) {
 	}
 	m.openAbout()
 	m.clientUpdate.check = func(context.Context, string, download.Config) selfupdate.Result {
-		r := selfupdate.Result{Source: source, Status: selfupdate.Newer, Latest: "v0.2.0", Notes: "支持手动升级客户端。\n修复 Homebrew 升级后终端代理可能失效的问题。"}
+		r := selfupdate.Result{Source: source, Status: selfupdate.Newer, Latest: "v0.4.0", Notes: "支持手动升级客户端。\n修复 Homebrew 升级后终端代理可能失效的问题。"}
 		if notes := os.Getenv("LAZYCLASH_CLIENT_PREVIEW_NOTES"); notes != "" {
 			r.SetNotes(notes)
 		}
