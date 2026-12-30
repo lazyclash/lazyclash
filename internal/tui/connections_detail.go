@@ -76,7 +76,7 @@ func (m *Model) connectionInspector(active bool) connections.Inspector {
 		ControlState: widget.ControlState{Decorations: m.decorations, Icons: m.icons(), Focus: *m.dialogFocus(), Hover: m.hover,
 			PointerFocus: m.dialogPointer, Plain: m.lowColor()},
 	}
-	if m.failure != "" && m.notification.operation.Key == notificationKey("connection.close", m.connections.Detail.ID) {
+	if m.failure != "" && m.notification.operation.Key == m.connectionCloseKey() {
 		view.Failure = m.failure
 	}
 	return view

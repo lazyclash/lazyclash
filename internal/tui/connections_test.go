@@ -187,6 +187,34 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	}
 }
 
+func TestConnectionWithoutStartIsReadOnly(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{})
+	row := controller.Connection{ID: "first", Metadata: controller.ConnectionMetadata{Host: "one.example.invalid"}}
+	observe := func(c controller.Connection) {
+		s := liveRuntime()
+		s.Connections.Connections = []controller.Connection{c}
+		m = acceptConnectionsSample(m, s)
+	}
+	observe(row)
+	m, _ = update(m, key("x"), special(tea.KeyTab))
+	if m.connections.Detail == nil || hasAction(m.targets, "conn.close") || m.connectionActivate("conn.close") != nil {
+		t.Fatal("a connection without a start time must be inspectable but read-only")
+	}
+	if !strings.Contains(ansi.Strip(m.screen), m.tr("connections.start_unavailable")) {
+		t.Fatal("inspector did not explain why disconnect is unavailable")
+	}
+	reused := row
+	reused.Metadata.Host = "two.example.invalid"
+	observe(reused)
+	if m.connections.Detail.Metadata.Host != row.Metadata.Host || m.canCloseDetail() || m.focus != "conn.back" {
+		t.Fatal("an unknown lifetime took over the inspected connection")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if !hasAction(m.targets, "conn.close-all") {
+		t.Fatal("missing timestamps blocked the separate bulk operation")
+	}
+}
+
 func TestConnectionsGoneOrReusedDuringInspectionCannotCloseAnotherLifetime(t *testing.T) {
 	for _, id := range []string{"other", "first"} {
 		t.Run(id, func(t *testing.T) {
@@ -203,6 +231,51 @@ func TestConnectionsGoneOrReusedDuringInspectionCannotCloseAnotherLifetime(t *te
 			}
 			if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy {
 				t.Fatal("stale button activation scheduled a close for another connection")
+			}
+		})
+	}
+}
+
+func TestConnectionCloseFailureBelongsToInspectedLifetime(t *testing.T) {
+	for _, change := range []string{"start", "start before reply", "process"} {
+		t.Run(change, func(t *testing.T) {
+			m := connectionsModel(t, &fakeBackend{closeConnection: func(context.Context, string, time.Time) error {
+				return errors.New("close rejected")
+			}})
+			row := fixtureConnection("first", "one.example.invalid", 1)
+			observe := func(pid int) {
+				s := liveRuntime()
+				s.Service.PID = pid
+				s.Connections.Connections = []controller.Connection{row}
+				m = acceptConnectionsSample(m, s)
+			}
+			observe(101)
+			m, _ = update(m, key("x"))
+			m, cmd := clickTarget(t, m, "conn.close")
+			reply := actionCmd(t, cmd)()
+			row.Metadata.Host = "replacement.example.invalid"
+			if change != "process" {
+				row.Start = row.Start.Add(time.Nanosecond)
+			}
+			if change == "start before reply" {
+				observe(101)
+			}
+			m, _ = update(m, reply)
+			if !strings.Contains(m.connectionInspector(m.detailActive()).Failure, "close rejected") {
+				t.Fatal("the original inspector lost its close failure")
+			}
+			switch change {
+			case "start":
+				observe(101)
+			case "process":
+				observe(102)
+			}
+			m, _ = update(m, special(tea.KeyEscape), key("x"))
+			if !m.canCloseDetail() || m.connections.Detail.Metadata.Host != row.Metadata.Host {
+				t.Fatal("replacement was not independently actionable")
+			}
+			if m.connectionInspector(true).Failure != "" {
+				t.Fatal("replacement inherited a close failure for the same ID")
 			}
 		})
 	}

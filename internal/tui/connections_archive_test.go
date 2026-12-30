@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -195,6 +196,58 @@ func TestConnectionsArchiveEndedActiveDetailStaysReadonly(t *testing.T) {
 	}
 }
 
+func TestConnectionsOpenDetailSurvivesArchiveLimit(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{})
+	rows := make([]controller.Connection, 501)
+	for i := range rows {
+		rows[i] = fixtureConnection(fmt.Sprintf("row%03d", i), "fixture.invalid", i)
+	}
+	at := time.Now().Add(-3 * time.Second)
+	archiveObserve(&m, rows, at)
+	m, _ = update(m, special(tea.KeyHome), key("x"))
+	last := rows[500]
+	if !m.canCloseDetail() || m.connections.Detail.ID != last.ID {
+		t.Fatal("fixture did not inspect the last ID before the batch ended")
+	}
+	last.Download += 1024
+	latest := append([]controller.Connection(nil), rows...)
+	latest[500] = last
+	archiveObserve(&m, latest, at.Add(time.Second))
+	closedAt := at.Add(2 * time.Second)
+	archiveObserve(&m, nil, closedAt)
+	archive := m.connections.Capture.LiveArchive()
+	if _, found := archive.Find(last); found || len(archive) != 500 {
+		t.Fatal("open detail must not change the bounded archive")
+	}
+	if !m.connections.DetailHistorical || !m.connections.DetailClosedAt.Equal(closedAt) ||
+		m.connections.Detail.ID != last.ID || m.connections.Detail.Download != last.Download {
+		t.Fatal("archive truncation lost the observed end or final sample of the inspected connection")
+	}
+	archiveObserve(&m, []controller.Connection{last}, closedAt.Add(time.Second))
+	if m.canCloseDetail() || !m.connections.DetailClosedAt.Equal(closedAt) {
+		t.Fatal("a repeated sample reopened an already ended connection")
+	}
+}
+
+func TestConnectionsOpenDetailDoesNotInferEndAcrossGap(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{})
+	at := time.Now().Add(-3 * time.Second)
+	initial := m.runtime.snapshot.Connections
+	archiveObserve(&m, initial.Connections, at)
+	m, _ = update(m, key("x"))
+	if !m.canCloseDetail() {
+		t.Fatal("fixture did not inspect a live row")
+	}
+	m.runtime.snapshot.Connections = nil
+	m.runtime.snapshot.ObservedAt = at.Add(time.Second)
+	m.observeConnections(m.runtime.snapshot.ObservedAt)
+	m.runtime.snapshot.Connections = initial
+	archiveObserve(&m, nil, at.Add(2*time.Second))
+	if m.connections.DetailHistorical || !m.connections.DetailClosedAt.IsZero() || m.canCloseDetail() {
+		t.Fatal("the gap cannot establish a closing time or a live target")
+	}
+}
+
 func TestConnectionsArchiveRowsCannotCloseAndUseDistinctKeys(t *testing.T) {
 	closes := 0
 	m, first := archiveFixture(t, &fakeBackend{closeConnection: func(context.Context, string, time.Time) error { closes++; return nil }})
@@ -288,6 +341,9 @@ func TestConnectionsArchiveCoreChangeMakesInspectedConnectionReadonly(t *testing
 	archiveObserve(&m, m.runtime.snapshot.Connections.Connections, time.Now().Add(-time.Second))
 	if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy || closes != 0 || m.detailActive() || hasAction(m.targets, "conn.close") {
 		t.Fatal("a previous core’s inspector could close a connection on the replacement core")
+	}
+	if m.connections.DetailHistorical || !m.connections.DetailClosedAt.IsZero() {
+		t.Fatal("a different core cannot establish when the inspected connection ended")
 	}
 }
 

@@ -78,6 +78,13 @@ func (s *History) Observe(snapshot app.RuntimeSnapshot, receivedAt time.Time, in
 	return s.observeRows(snapshot.Connections.Connections, at)
 }
 
+func (s *History) activeLifetime(c *controller.Connection) *controller.Connection {
+	if row := s.active[c.ID]; row != nil && row.Start.Equal(c.Start) {
+		return row
+	}
+	return nil
+}
+
 // Own the live rows in a single allocation. Only reuse a chain from an
 // earlier owned sample, never a mutable slice from the controller.
 func (s *History) observeRows(sample []controller.Connection, at time.Time) Rates {
@@ -94,7 +101,7 @@ func (s *History) observeRows(sample []controller.Connection, at time.Time) Rate
 			continue
 		}
 		next[c.ID] = c
-		if prev := s.active[c.ID]; prev != nil && prev.Start.Equal(c.Start) {
+		if prev := s.activeLifetime(c); prev != nil {
 			kept++
 			if !s.at.IsZero() {
 				rates.record(prev, c, elapsed)
