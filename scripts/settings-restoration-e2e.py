@@ -457,9 +457,15 @@ def check_dns_override(instance, upstream):
         assert probe("return", PROFILE_DNS) == pid, "disabling DNS override restarted the core"
         terminal.click(*control)
         terminal.wait("Enable instance override")
-        terminal.wait(upstream)  # Disabled options are retained for the next activation.
+        # The disabled view shows only the count. Reopen the saved value in
+        # an unsaved draft to verify retention without changing live DNS.
+        terminal.wait("Addresses: 1")
+        assert upstream not in terminal.screen.text(), "disabled override exposed the resolver address"
+        terminal.click_text("Enable instance override")
+        terminal.wait(upstream)
         terminal.key(b"\x1b")
         terminal.wait_absent("Enable instance override")
+        wait_setting_control(terminal, "DNS Override", inherited)
     print("DNS override switched upstream and restored profile answers without restarting the core", flush=True)
 
 
