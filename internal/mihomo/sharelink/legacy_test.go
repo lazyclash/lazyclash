@@ -54,6 +54,43 @@ func TestParseShadowsocksRWithEncodedParameters(t *testing.T) {
 	}
 }
 
+func TestParseSSRPreservesBase64Delimiters(t *testing.T) {
+	const prefix = "[2001:db8::1]:443:auth_sha1_v4:aes-128-cfb:tls1.2_ticket_auth:"
+	// Standard Base64 ends in '/' for the password and '+' for both query values.
+	const password, name, param = "a#?", "SSR+#>", "1:>"
+	standard := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	for _, tc := range []struct {
+		label, auth, remarks, protocol string
+	}{
+		{"standard", standard(password), standard(name), standard(param)},
+		{"standard query only", legacyTestEncode(password), standard(name), standard(param)},
+		{"escaped", standard(password), url.QueryEscape(standard(name)), url.QueryEscape(standard(param))},
+		{"URL-safe", legacyTestEncode(password), legacyTestEncode(name), legacyTestEncode(param)},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			blob := prefix + tc.auth + "/?remarks=" + tc.remarks + "&protoparam=" + tc.protocol
+			batch := "ss://aes-128-gcm:a%23%3F@node.invalid:8388#SS+%23\nssr://" + legacyTestEncode(blob)
+			for _, input := range []string{batch, legacyTestEncode(batch)} {
+				got, err := Parse(input)
+				if err != nil || len(got) != 2 || got[0]["password"] != password || got[0]["name"] != "SS+#" {
+					t.Fatalf("invalid SIP002 and SSR batch: %v", err)
+				}
+				for key, want := range map[string]string{"password": password, "name": name, "protocol-param": param, "server": "2001:db8::1"} {
+					if got[1][key] != want {
+						t.Errorf("SSR %s changed during import", key)
+					}
+				}
+			}
+		})
+	}
+	for _, suffix := range []string{"", "/"} {
+		got, err := Parse("ssr://" + legacyTestEncode(prefix+legacyTestEncode(password)+suffix))
+		if err != nil || len(got) != 1 || got[0]["password"] != password || got[0]["name"] != "[2001:db8::1]:443" {
+			t.Fatalf("SSR without a query: %v", err)
+		}
+	}
+}
+
 func TestParseVMessVariants(t *testing.T) {
 	const uuid = "00112233-4455-4677-8899-aabbccddeeff"
 	json := `{"v":"2","ps":"VMess JSON","add":"[2001:db8::2]","port":443,"id":"` + uuid + `","aid":"0","scy":"auto","net":"ws","type":"none","host":"front.invalid","path":"/test","tls":"tls","sni":"sni.invalid","alpn":"h2,http/1.1","packetEncoding":"packet","fp":"chrome","allowInsecure":false}`
@@ -80,6 +117,7 @@ func TestParseLegacyRejectsPartialBatchAndRedactsSecrets(t *testing.T) {
 		{"ss://aes-128-gcm:" + secret + "@node.invalid:8388?udp=true&udp=false", "invalid"},
 		{"ss://aes-128-gcm:" + secret + "@node.invalid:65536", "invalid"},
 		{"ssr://" + legacyTestEncode("node.invalid:8388:origin:aes-128-cfb:plain:"+legacyTestEncode(secret)+"/?obfsparam=!!"), "invalid"},
+		{"ssr://" + legacyTestEncode("node.invalid:8388:origin:aes-128-cfb:plain:"+legacyTestEncode(secret)+"/?remarks=U1NSKyM+&unknown="+secret), "option"},
 		{"vmess://" + legacyTestEncode(`{"add":"node.invalid","port":"8443","id":"`+uuid+`","net":"made-up","ps":"`+secret+`"}`), "option"},
 		{"vmess://" + legacyTestEncode(`{"add":"node.invalid","port":"8443","id":"`+uuid+`","id":"`+secret+`"}`), "invalid"},
 		{"vmess://" + legacyTestEncode(`{"add":"node.invalid","port":443,"id":"`+uuid+`","unknown":"`+secret+`"}`), "option"},
