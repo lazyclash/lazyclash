@@ -188,7 +188,7 @@ tun:
 普通分支推送不发布客户端。打标签前，在根目录的 [CHANGELOG.md](../CHANGELOG.md) 顶部添加中英文说明。每版使用独立的二级标题，如 `## v0.2.0` 或 `## v0.2.0 - YYYY-MM-DD`。版内小节使用三级或更低的标题。发行工作流按完整标签提取正文，遇到下一个二级标题即停止。标题由 GoReleaser 生成。缺少该版本时，提取脚本只会警告并输出空正文，草稿中仍可手动补写。重复或空白的版本条目会报错。分发预演不提取发行说明。打标签前，将 `TAG` 设为候选标签，执行 `notes=$(python3 scripts/release-notes.py "$TAG") && test -n "$notes"`，再核对两种语言的内容。建议用 `### 简体中文` 和 `### English` 分组，尤其是包含独立命令、链接或混合语言的说明。没有语言标记时，弹窗根据标题或列表项推断语言，独立的命令、链接和代码块随所在段落显示。无法区分语言的普通段落保留原文。弹窗分别取每种语言的前 8 个非空行、最多 560 个字符，请把主要变化和升级提醒放在各自开头。`lazyclash upgrade --check` 的 JSON 仍按原发布顺序提供摘要。
 
 1. 切换至 `.gz` 前，先部署[官网安装脚本](https://github.com/lazyclash/lazyclash.github.io/blob/master/scripts/install.sh)，验证它能安装 v0.2.0 的 `.tar.gz` 和候选版 `.gz`。在干净的候选提交运行 `make check`、[快照包和 Linux 验收](verification.md#客户端发行包)。明确批准发布该提交后，才创建并推送 `vMAJOR.MINOR.PATCH` 标签。预发布标签可加 `-alpha.1`、`-beta.1` 或 `-rc.1` 等后缀。
-2. [发行工作流](../.github/workflows/release.yml) 复用 CI，通过后由 GoReleaser 创建 GitHub Release 草稿。下载草稿中的两份 Linux `.gz`、同版本的 SHA256SUMS、`version.txt` 和两份 `lazyclash_linux_<arch>.sha256`，核验压缩文件及解压后的可执行文件。后两份摘要供一次性授权入口核验正在执行的客户端。客户端和 `version.txt` 均须与完整标签一致，包含开头的 `v`。
+2. [发行工作流](../.github/workflows/release.yml) 复用 CI，通过后由 GoReleaser 创建 GitHub Release 草稿。工作流确认该标签只有一份草稿，核对发行说明，再从 GitHub 下载全部六份附件，逐一比对构建产物并验证来源证明。最后核对 `version.txt`、两份 Linux `.gz` 的 SHA256SUMS 和解压后的程序摘要。两份 `lazyclash_linux_<arch>.sha256` 供首次 TUN 授权核验客户端。草稿验证失败时先检查已有草稿与工作流日志，不要重推标签。
 3. 核对附件与说明并获得发布确认后，手动发布，关闭 Pre-release 并标记为 Latest。补发老版本时保留原 Latest，预发布版本不能成为 Latest。
 4. 从未登录会话复查公开页面、附件和在线安装流程。验证 Latest 安装、客户端更新检查和首次 TUN 授权。核对[官网](https://lazyclash.pages.dev/guide/start/)中英文首页与快速开始指南中的安装命令和发行包链接。
 

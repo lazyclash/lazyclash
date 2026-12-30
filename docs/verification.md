@@ -270,7 +270,9 @@ macOS 上可将 `sha256sum` 换成 `shasum -a 256`。`make build`、`go install 
 
 每个 `.gz` 只压缩一个 `lazyclash` 可执行文件。验证两种架构的文件时，应能用 `gzip -dN` 在独立空目录中恢复同名程序。对照 `bin/release-meta/lazyclash_linux_<arch>.sha256` 核验程序摘要。npm 主包的 `LICENSE` 应与对应提交中的原文一致。两个架构包均应只含 `package.json` 和 `bin/lazyclash`。
 
-正式[发行流程](settings.md#lazyclash-客户端更新与发布)还需从草稿重新下载附件并重复校验。标签工作流会对六份附件生成 [GitHub 构建来源证明](https://github.com/actions/attest)，这一步发生在草稿阶段，证明元数据可能早于正式发布公开。仅在标签工作流成功后，使用有草稿访问权限的账号在下载目录运行以下命令。核对签名工作流为 `.github/workflows/release.yml`、源码提交为已批准的提交。快照不生成证明。
+正式[发行流程](settings.md#lazyclash-客户端更新与发布)会在草稿阶段为六份附件生成 [GitHub 构建来源证明](https://github.com/actions/attest)，证明元数据可能早于正式发布公开。标签工作流会重新下载附件，与构建产物逐一比对，用本次构建的签名证明验证工作流、标签和源码提交。快照不生成证明。
+
+标签工作流成功后，可用有草稿访问权限的账号重新下载附件，在下载目录运行以下命令，通过 GitHub 独立复核来源。将 `approved_sha` 设为已核准的完整提交 SHA，版本号保留开头的 `v`。
 
 ```bash
 version=v0.3.0

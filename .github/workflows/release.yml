@@ -43,6 +43,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
       - name: Attest the six client release assets
+        id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           create-storage-record: false
@@ -53,6 +54,41 @@ jobs:
             bin/release-meta/version.txt
             bin/release-meta/lazyclash_linux_amd64.sha256
             bin/release-meta/lazyclash_linux_arm64.sha256
+      - name: Verify the draft, release notes and six uploaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          dir=$(mktemp -d)
+          # The public tag endpoint does not return unpublished releases.
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -e --arg tag "$tag" --rawfile notes "$RUNNER_TEMP/release-notes.md" '
+              [.[][] | select(.tag_name == $tag)] |
+              select(length == 1) | .[0] |
+              select(.draft and (.assets | length == 6)) |
+              select((.body // "" | gsub("\r"; "")) | contains($notes | rtrimstr("\n"))) |
+              .assets' > "$dir/assets.json"
+          for file in "bin/packages/lazyclash_${tag}_linux_"{amd64,arm64}.gz \
+            "bin/packages/lazyclash_${tag}_SHA256SUMS" bin/release-meta/version.txt \
+            bin/release-meta/lazyclash_linux_{amd64,arm64}.sha256
+          do
+            name=${file##*/}
+            id=$(jq -er --arg name "$name" '.[] | select(.name == $name and .state == "uploaded") | .id' "$dir/assets.json")
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$dir/$name"
+            cmp "$file" "$dir/$name"
+            gh attestation verify "$dir/$name" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "$GITHUB_REF" --source-digest "$(git rev-parse HEAD)" --deny-self-hosted-runners
+          done
+          cd "$dir"
+          test "$(cat version.txt)" = "$tag"
+          sha256sum -c "lazyclash_${tag}_SHA256SUMS"
+          for arch in amd64 arm64; do
+            digest=$(gzip -dc "lazyclash_${tag}_linux_$arch.gz" | sha256sum | cut -d' ' -f1)
+            test "$digest" = "$(cat "lazyclash_linux_$arch.sha256")"
+          done
       - name: Generate a Linux Cask for the single-file gzip downloads
         if: "!contains(github.ref_name, '-')"
         run: python3 scripts/check-cask.py --generate "$GITHUB_REF_NAME" bin/packages "$RUNNER_TEMP/lazyclash.rb"
