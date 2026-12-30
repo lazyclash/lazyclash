@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"strconv"
+	"strings"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -130,8 +131,24 @@ func (s *RuntimeSettings) preserveHiddenPorts(installed RuntimeSettings) {
 	}
 }
 
+// NormalizeControllerOrigins mirrors the ordered allow-origins list written
+// by Mihomo's listener settings. Only blank lines and outer spaces are ignored.
+func NormalizeControllerOrigins(raw string) string {
+	var origins []string
+	for line := range strings.SplitSeq(raw, "\n") {
+		if origin := strings.TrimSpace(line); origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	return strings.Join(origins, "\n")
+}
+
 // Only fields owned by Mihomo's external control server require its lifecycle.
 func (s RuntimeSettings) controlSettingsChanged(next RuntimeSettings) bool {
 	s, next = s.activeListeners(), next.activeListeners()
+	if s.AllowedOrigins != next.AllowedOrigins {
+		s.AllowedOrigins = NormalizeControllerOrigins(s.AllowedOrigins)
+		next.AllowedOrigins = NormalizeControllerOrigins(next.AllowedOrigins)
+	}
 	return s.HTTPControllerAddress() != next.HTTPControllerAddress() || s.ControllerOptions != next.ControllerOptions
 }

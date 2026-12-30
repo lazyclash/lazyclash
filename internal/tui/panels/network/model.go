@@ -121,7 +121,7 @@ func (p *Model) Changed() bool {
 			}
 		}
 		origins := p.Textarea("ports.origins")
-		return origins != nil && (origins.Value() != p.Current.AllowedOrigins || p.Access.Private != p.Current.AllowPrivateNetwork ||
+		return origins != nil && (p.editedOrigins() != p.Current.AllowedOrigins || p.Access.Private != p.Current.AllowPrivateNetwork ||
 			p.Access.ControlEnabled != p.Current.ExternalControlEnabled())
 	}
 	return false

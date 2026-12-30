@@ -678,6 +678,61 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	}
 }
 
+func TestExternalControlReviewsEffectiveOrigins(t *testing.T) {
+	const first, second = "https://one.example", "https://two.example"
+	current := app.RuntimeSettings{ControllerPort: 9097}
+	current.AllowedOrigins = first + "\n\n " + second + " "
+	b := &fakeBackend{snapshot: settingsTestSnapshot()}
+	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
+	b.prepareSettings = func(_ context.Context, next app.RuntimeSettings) (app.RuntimeSettingsPlan, error) {
+		return app.RuntimeSettingsPlan{Current: current, Proposed: next, Active: true, Changed: true, RestartRequired: true}, nil
+	}
+	m := openControlCopyTest(t, b)
+	defer m.cancel()
+	m, _ = clickTarget(t, m, "ports.corsSection")
+	origins := m.network.Textarea("ports.origins")
+	origins.SetValue(first + "\n" + second + "\n")
+	m.layout()
+	if hasAction(m.targets, "ports.save") || m.ctrlCHasDraft() {
+		t.Error("formatting alone should not request a save or discard warning")
+	}
+	m.network.Access.Private = true
+	if next, ok := m.networkEditor().AccessProposal(); !ok || next.AllowedOrigins != current.AllowedOrigins {
+		t.Fatal("an unrelated edit rewrote the original origins")
+	}
+	m.network.Access.Private = false
+	origins.SetValue(first + " " + second)
+	if next, ok := m.networkEditor().AccessProposal(); !ok || next.AllowedOrigins != origins.Value() {
+		t.Fatal("an invalid line must reach validation intact")
+	}
+	for _, tc := range []struct{ draft, want string }{
+		{" \n ", ""},
+		{" " + second + "\n\n" + first + "\n" + first, second + "\n" + first + "\n" + first},
+	} {
+		origins.SetValue(tc.draft)
+		m.layout()
+		var cmd tea.Cmd
+		m, cmd = clickTarget(t, m, "ports.save")
+		m, _ = update(m, actionCmd(t, cmd)())
+		if m.network.Step != "review" || m.network.Plan.Proposed.AllowedOrigins != tc.want {
+			t.Error("proposal lost the effective origin list")
+		}
+		doc, _, _ := m.networkDocument(160)
+		body := ansi.Strip(strings.Join(doc.Lines, "\n"))
+		want := strings.ReplaceAll(tc.want, "\n", ", ")
+		if want == "" {
+			want = m.tr("access.unset")
+		}
+		if !strings.Contains(body, first+", "+second+" → "+want) {
+			t.Errorf("review did not show the effective origin change to %q: %s", want, body)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.network.Step != "edit" || m.network.Textarea("ports.origins").Value() != tc.draft {
+			t.Fatal("back discarded the original draft")
+		}
+	}
+}
+
 func TestExternalControlCanDisableHTTPWhileKeepingLocalSocketAndHTTPS(t *testing.T) {
 	const socket = "/run/user/1000/lazyclash/control.sock"
 	current := app.RuntimeSettings{MixedPort: 7897, ControllerHost: "::1", ControllerPort: 9097}
