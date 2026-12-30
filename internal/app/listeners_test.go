@@ -16,6 +16,41 @@ import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
+func TestControllerOriginsRestartMatchesEffectiveList(t *testing.T) {
+	const first, second = "https://one.example", "https://two.example"
+	effective := func(s RuntimeSettings) string {
+		t.Helper()
+		raw, err := mihomo.EffectiveListeners(mihomo.BuildOptions{
+			Base: []byte("rules: ['MATCH,DIRECT']\n"), Controller: s.HTTPControllerAddress(),
+			Listeners: s.ListenerOptions, Secret: "fixture",
+		})
+		testutil.NoError(t, err)
+		return string(raw)
+	}
+	for _, tc := range []struct {
+		before, after string
+		changed       bool
+	}{
+		{"", " \n\t", false},
+		{first, first + "\n", false},
+		{" " + first + "\n\n" + second, first + "\n" + second, false},
+		{first, "\n", true},
+		{first + "\n" + second, second + "\n" + first, true},
+		{first, first + "\n" + first, true},
+	} {
+		before := RuntimeSettings{ControllerPort: 9097}
+		before.AllowedOrigins = tc.before
+		after := before
+		after.AllowedOrigins = tc.after
+		if (effective(before) != effective(after)) != tc.changed {
+			t.Errorf("unexpected effective listener change for %q → %q", tc.before, tc.after)
+		}
+		if before.controlSettingsChanged(after) != tc.changed {
+			t.Errorf("unexpected restart decision for %q → %q", tc.before, tc.after)
+		}
+	}
+}
+
 func TestReviewedListenersPersistWithInstanceACLAndWriteOnlySecret(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()

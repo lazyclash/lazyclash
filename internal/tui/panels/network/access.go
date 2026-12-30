@@ -233,6 +233,20 @@ func (p *Model) RevealControlError(err error) {
 	}
 }
 
+// Keep the stored text for equivalent edits, including when another field
+// changes. The textarea itself always retains the draft for Back.
+func (p *Model) editedOrigins() string {
+	raw := p.Textarea("ports.origins").Value()
+	if raw == p.Current.AllowedOrigins {
+		return raw
+	}
+	origins := app.NormalizeControllerOrigins(raw)
+	if origins == app.NormalizeControllerOrigins(p.Current.AllowedOrigins) {
+		return p.Current.AllowedOrigins
+	}
+	return origins
+}
+
 func (p *Model) controlDraftChanged() bool {
 	if p.Access.ControlEnabled != p.Current.ExternalControlEnabled() {
 		return true
@@ -240,7 +254,7 @@ func (p *Model) controlDraftChanged() bool {
 	if !p.Access.ControlEnabled {
 		return false
 	}
-	if p.Access.Private != p.Current.AllowPrivateNetwork || p.Textarea("ports.origins").Value() != p.Current.AllowedOrigins {
+	if p.Access.Private != p.Current.AllowPrivateNetwork || p.editedOrigins() != p.Current.AllowedOrigins {
 		return true
 	}
 	values := accessValues(p.Current)
@@ -294,7 +308,7 @@ func (m Editor) AccessProposal() (app.RuntimeSettings, bool) {
 	if s.ControllerPort == 0 && s.HTTPSAddress == "" {
 		return m.Panel.InvalidPortField("ports.address", m.Locale.T("access.listenerRequired"))
 	}
-	s.AllowedOrigins, s.AllowPrivateNetwork = p.Textarea("ports.origins").Value(), p.Access.Private
+	s.AllowedOrigins, s.AllowPrivateNetwork = p.editedOrigins(), p.Access.Private
 	s.DoHPath = value("ports.doh")
 	mark := value("ports.mark")
 	base := 10
@@ -403,6 +417,8 @@ func (m Editor) AccessReview(d *modal.Document) {
 	fields := p.visibleProxyFields()
 	if p.Kind == "control" {
 		fields = ControllerFields
+		old["ports.origins"] = app.NormalizeControllerOrigins(old["ports.origins"])
+		next["ports.origins"] = app.NormalizeControllerOrigins(next["ports.origins"])
 	}
 	renderValue := func(id, v string) string {
 		if id == "ports.private" || id == ControlEnabledID {
