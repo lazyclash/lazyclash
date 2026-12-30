@@ -355,7 +355,7 @@ func (a *App) confirmPermission(ctx context.Context, m manifest, generation stri
 	}
 	client := a.controllerClient(m, status.PID)
 	version, err := client.Version(ctx)
-	if err != nil || mihomo.CompareVersions(version, m.Version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
+	if err != nil || !mihomo.MatchesInstalledVersion(version, m.Version) {
 		return errors.Join(err, errors.New("cannot confirm the authorized core version"))
 	}
 	cfg, err := client.Configuration(ctx)

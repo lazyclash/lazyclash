@@ -2,6 +2,27 @@ package mihomo
 
 import "testing"
 
+func TestMatchesInstalledVersion(t *testing.T) {
+	for _, tc := range []struct {
+		reported, installed string
+		match               bool
+	}{
+		{"1.19.36", "v1.19.36", true},
+		{"v1.19.35", "v1.19.36", false},
+		{"alpha-69c1631", "alpha-69c1631", true},
+		{"alpha-69c1631", "alpha-69c1632", false},
+		{"alpha-69c1631", "v1.19.36", false},
+		{"v1.2.3.4", "v1.2.3.4", true},
+		{"v1.2.3.4", "1.2.3.4", false},
+		{"", "", false},
+		{"v1.2 dev", "v1.2 dev", false},
+	} {
+		if MatchesInstalledVersion(tc.reported, tc.installed) != tc.match {
+			t.Errorf("reported %q, installed %q: want match %t", tc.reported, tc.installed, tc.match)
+		}
+	}
+}
+
 func TestCompareVersions(t *testing.T) {
 	for _, test := range []struct {
 		name, installed, latest string

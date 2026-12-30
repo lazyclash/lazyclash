@@ -179,14 +179,27 @@ func TestCheckUpdateUnreadableVersionCannotReportCurrent(t *testing.T) {
 }
 
 func TestCheckUpdateUnknownChannelDoesNotAssumeStable(t *testing.T) {
-	a, _ := updateFixture(t, "custom-development-build")
-	a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) {
-		t.Fatal("unknown local channel triggered a stable query")
-		return "", nil
-	}
-	check, err := a.CheckUpdate(t.Context(), "", download.Config{})
-	if err != nil || check.Status != mihomo.UpdateIncomparable || check.Channel != mihomo.ChannelUnknown {
-		t.Fatalf("check=%+v error=%v", check, err)
+	for _, installed := range []string{"custom-development-build", "v1.2.3.4"} {
+		t.Run(installed, func(t *testing.T) {
+			a, _ := updateFixture(t, installed)
+			query := a.QueryLatest
+			a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) {
+				t.Fatal("unknown local channel triggered a stable query")
+				return "", nil
+			}
+			check, err := a.CheckUpdate(t.Context(), "", download.Config{})
+			if err != nil || check.InstalledVersion != installed || check.InstalledError != "" ||
+				check.Status != mihomo.UpdateIncomparable || check.Channel != mihomo.ChannelUnknown {
+				t.Fatalf("check=%+v error=%v", check, err)
+			}
+			a.QueryLatest = query
+			a.Version = func(context.Context, string) (string, error) { return installed + ".1", nil }
+			check, err = a.CheckUpdate(t.Context(), mihomo.ChannelStable, download.Config{})
+			testutil.NoError(t, err)
+			if check.Status != mihomo.UpdateUnavailable || check.InstalledError == "" || check.guard != "" {
+				t.Fatal("accepted a local build that differs from the installation")
+			}
+		})
 	}
 }
 
@@ -455,16 +468,18 @@ func TestUpgradeCoreWrongRunningVersionRollsBack(t *testing.T) {
 
 func TestInterruptedRestartingUpgradeRecoversEachPublicationBoundary(t *testing.T) {
 	for _, tc := range []struct {
-		name                       string
+		name, previous             string
 		binary, pointer, committed bool
 	}{
-		{"before-binary", false, false, false},
-		{"after-binary", true, false, false},
-		{"after-generation", true, true, false},
-		{"committed", true, true, true},
+		{"before-binary", "v1.19.33", false, false, false},
+		{"after-binary", "v1.19.33", true, false, false},
+		{"after-generation", "v1.19.33", true, true, false},
+		{"committed", "v1.19.33", true, true, true},
+		{"previous-alpha", "alpha-69c1631", true, true, false},
+		{"previous-local", "v1.19.33.1", true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, svc := updateFixture(t, "v1.19.33")
+			a, svc := updateFixture(t, tc.previous)
 			bin, _, _ := a.paths()
 			beforeBin := read(t, bin)
 			j := stageCoreRecovery(t, a, tc.binary, tc.pointer, tc.committed)
@@ -480,7 +495,7 @@ func TestInterruptedRestartingUpgradeRecoversEachPublicationBoundary(t *testing.
 				if generation != j.New || m.Version != "v1.20.0" || len(svc.actions) != 0 {
 					t.Fatalf("committed upgrade was rolled back: manifest=%+v generation=%q actions=%v", m, generation, svc.actions)
 				}
-			} else if generation != j.Old || m.Version != "v1.19.33" || !bytes.Equal(beforeBin, read(t, bin)) || !svc.active || len(svc.actions) == 0 {
+			} else if generation != j.Old || m.Version != tc.previous || !bytes.Equal(beforeBin, read(t, bin)) || !svc.active || len(svc.actions) == 0 {
 				t.Fatalf("interrupted upgrade failed to restore old running service: manifest=%+v generation=%q actions=%v", m, generation, svc.actions)
 			}
 			assertMissing(t, filepath.Join(a.Home, "core-pending.json"))

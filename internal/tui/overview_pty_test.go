@@ -31,6 +31,10 @@ func TestOverviewPTYFixture(t *testing.T) {
 		scenario = "running"
 	}
 	b := newOverviewPTYBackend(scenario)
+	if scenario == "running" {
+		// The controller may omit the installed release's v prefix.
+		b.snapshot.RunningVersion = "1.19.33"
+	}
 	var websites websiteStore = b.fakeBackend
 	if scenario == "manage-websites" || scenario == "website-list" {
 		b.websiteHome = filepath.Join(filepath.Dir(report), "settings")

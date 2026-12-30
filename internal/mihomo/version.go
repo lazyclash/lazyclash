@@ -65,6 +65,15 @@ func ChannelForVersion(version string) Channel {
 	return ChannelUnknown
 }
 
+// MatchesInstalledVersion checks a reported version against an installed
+// build. Alpha and other local builds can match without being orderable.
+func MatchesInstalledVersion(reported, installed string) bool {
+	if reported == installed {
+		return ValidVersionToken(reported)
+	}
+	return CompareVersions(reported, installed, ChannelStable) == UpdateCurrent
+}
+
 // CompareVersions orders only semantic stable versions. Alpha hashes identify
 // builds but carry no chronological ordering; equal identifiers are all that
 // can be established without querying commit history.

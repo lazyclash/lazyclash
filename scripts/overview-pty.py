@@ -106,6 +106,8 @@ def assert_core_affordance(terminal, words, scenario, profile, expect_focus=Fals
     if scenario in ("drift", "unavailable") and terminal.screen.rows >= 24:
         key = "dashboard.core.restartVersion" if scenario == "drift" else "dashboard.core.doctorHint"
         assert any(words[key] in row for row in body), "missing core diagnostic: " + words[key]
+    if scenario == "running":
+        assert words["dashboard.core.restartVersion"] not in terminal.screen.text(), "equivalent versions prompted a restart"
     return action
 
 
