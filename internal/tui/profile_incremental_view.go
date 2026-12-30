@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -72,12 +73,21 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 			status, statusColor = warning, theme.Warning
 		}
 	}
-	// Keep the editor viewport stable while a preview starts or finishes.
-	reserveStatus := status != "" || showList
-	if reserveStatus {
-		footerRow--
-	}
 	bodyHeight := footerRow - bodyTop
+	var feedback []string
+	if status != "" {
+		text := layout.Clean(status)
+		// Wrap errors above the fixed buttons, keeping at least two editor rows.
+		if statusColor == theme.Error && bodyHeight >= 4 {
+			feedback = modal.Feedback(text, statusColor, inner, 2)
+		} else {
+			feedback = []string{theme.Render(layout.Crop(text, inner), statusColor, modalBackground, false)}
+		}
+		bodyHeight -= len(feedback)
+	} else if showList {
+		// Keep the list stable while a preview starts or finishes.
+		bodyHeight--
+	}
 	if bodyHeight < 2 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
@@ -96,11 +106,8 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	if c.Draft.Token != "" {
 		hits = append(hits, m.overrideView().PaintEditor(surface, pad, bodyTop, inner, bodyHeight, wide)...)
 	}
-	if status != "" {
-		surface.Put(pad, footerRow, theme.Render(layout.Crop(layout.Clean(status), inner), statusColor, modalBackground, false))
-	}
-	if reserveStatus {
-		footerRow++
+	for i, line := range feedback {
+		surface.Put(pad, footerRow-len(feedback)+i, line)
 	}
 	hits = append(hits, surface.PutBlock(pad, footerRow, actions)...)
 	if m.busy {

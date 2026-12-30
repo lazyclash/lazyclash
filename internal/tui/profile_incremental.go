@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
@@ -85,7 +87,12 @@ func (m *Model) applyIncrementalChoice(result widget.MenuResult) {
 	}
 	m.hover = ""
 	if result.Action != "" && m.form == customizationForm && !m.busy && !m.quitting {
-		m.profileDialogs.customization.ApplyChoice(m.menu.Anchor().ID, result.Action)
+		c := &m.profileDialogs.customization
+		previous := c.Editor.Target
+		c.ApplyChoice(m.menu.Anchor().ID, result.Action)
+		if c.Editor.Target != previous {
+			m.failure = ""
+		}
 	}
 }
 
@@ -268,6 +275,9 @@ func (m *Model) addIncremental(prepend bool) tea.Cmd {
 	}
 	edits, changed, err := m.profileDialogs.customization.Add(value, prepend)
 	if err != nil {
+		if issue, ok := errors.AsType[*diag.Error](err); ok && strings.HasPrefix(issue.Code, "customization.rule_policy_") {
+			field = overrides.PolicyID
+		}
 		m.failure = m.localizeError(err)
 		return m.focusIncremental(field)
 	}

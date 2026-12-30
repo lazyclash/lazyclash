@@ -9,6 +9,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -117,6 +119,65 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 				expectThemeColor(t, "Save uses primary fill", saveFace.Style.Bg, themeTest.primary)
 			})
 		}
+	}
+}
+
+func TestRuleFormRejectsAmbiguousPolicySelection(t *testing.T) {
+	for _, tc := range []struct {
+		lang, policy, reason string
+		width, height        int
+	}{
+		{i18n.English, "DIRECT,no-resolve", "comma", 80, 24},
+		{i18n.Chinese, " DIRECT", "首尾空白", 128, 36},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			m, backend := customizationFixtureModel(t)
+			m.locale = i18n.New(tc.lang)
+			backend.saved.Edits.Proxies = []mihomo.OutboundEdit{{
+				Name: tc.policy, Action: mihomo.OutboundAdd,
+				Fields: map[string]any{"type": "socks5", "server": "192.0.2.1", "port": 1080},
+			}}
+			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			m = openWorkspaceEditorFromCard(t, m, "rules")
+			choose := func(field, value string) {
+				t.Helper()
+				m, _ = clickTarget(t, m, field)
+				m, _ = update(m, special(tea.KeyHome))
+				m, _ = chooseProfileMenuItem(t, m, value)
+			}
+			choose(overrides.RuleTypeID, "IP-CIDR")
+			const cidr = "192.0.2.0/24"
+			m, _ = clickTarget(t, m, overrides.RuleContentID)
+			m, _ = update(m, paste(cidr))
+			choose(overrides.PolicyID, tc.policy)
+			c := &m.profileDialogs.customization
+			if c.Editor.RuleType != "IP-CIDR" || c.Editor.Target != tc.policy || !m.overrideView().AddReady() {
+				t.Fatal("the policy menu lost the original name or disabled submission")
+			}
+			request := m.id
+			for _, action := range []string{overrides.PrependID, overrides.AppendID} {
+				m, _ = clickTarget(t, m, action)
+				if m.busy || m.id != request || c.Dirty || c.Draft.Edits.Rules.Count() != 0 || backend.saveCount != 0 {
+					t.Fatal("an ambiguous policy reached preview or changed the draft")
+				}
+				if c.Page.Focus != overrides.PolicyID || c.Editor.Target != tc.policy || c.Editor.Input(overrides.RuleContentID).Value() != cidr {
+					t.Fatal("policy validation lost the selection, content or focus")
+				}
+				assertScreen(t, m, tc.width, tc.height)
+				if !strings.Contains(m.failure, tc.reason) || !strings.Contains(ansi.Strip(m.View().Content), m.failure) {
+					t.Fatal("the policy error was missing, untranslated or truncated")
+				}
+			}
+			choose(overrides.PolicyID, "choice")
+			if m.failure != "" {
+				t.Fatal("changing the selected policy left a stale warning")
+			}
+			m.clickCustomization(t, overrides.PrependID)
+			if m.failure != "" || !slices.Equal(c.Draft.Edits.Rules.Prepend, []string{"IP-CIDR," + cidr + ",choice"}) ||
+				len(c.Draft.View.ReferencesToOutbound("choice")) != 1 || backend.saveCount != 0 {
+				t.Fatal("choosing a representable policy did not produce exactly one draft reference")
+			}
+		})
 	}
 }
 
