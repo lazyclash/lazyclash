@@ -30,8 +30,17 @@ func TestRootAppSelectsIndependentSystemDefaults(t *testing.T) {
 		if a.Name != wantName || a.Home != filepath.Join("/var/lib/lazyclash", wantName) {
 			t.Fatalf("name/home inherited user environment: %q / %q", a.Name, a.Home)
 		}
+		if _, err := os.Stat("/run/systemd/system"); errors.Is(err, os.ErrNotExist) {
+			s, ok := a.Service.(*service.Builtin)
+			if !ok || s.ServiceScope() != service.System || s.Home != a.Home || s.Name != wantName {
+				t.Fatalf("incorrect built-in system service configuration: %+v", a.Service)
+			}
+			continue
+		} else if err != nil {
+			t.Fatal(err)
+		}
 		s, ok := a.Service.(*service.Systemd)
-		if !ok || s.Scope != service.System || s.Lifecycle != filepath.Join(a.Home, "installation", "lazyclash") || s.Home != a.Home {
+		if !ok || s.Scope != service.System || s.Lifecycle != filepath.Join(a.Home, "installation", "lazyclash") || s.Home != a.Home || s.Name != wantName {
 			t.Fatalf("incorrect system service configuration: %+v", a.Service)
 		}
 	}
