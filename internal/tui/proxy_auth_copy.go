@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -40,12 +41,13 @@ func (m *Model) currentCopyTarget(target *network.CopyTarget, dialog *network.Mo
 // Only the clipboard command captures the URL. The model and its feedback
 // retain no credentials.
 type proxyCopyMsg struct {
-	terminal *network.CopyTarget
-	id       uint64
-	accounts app.ProxyAuthSettings
-	write    tea.Cmd
-	template bool
-	err      error
+	terminal   *network.CopyTarget
+	id         uint64
+	accounts   app.ProxyAuthSettings
+	generation string
+	write      tea.Cmd
+	template   bool
+	err        error
 }
 
 func (m *Model) proxyCopyAccounts(d *modal.Document) {
@@ -74,7 +76,25 @@ func proxyAddressClipboard(address string, locale i18n.Localizer) (tea.Cmd, bool
 	return tea.SetClipboard(locale.ProxyAddress(address)), strings.Contains(address, "<LAN ")
 }
 
+func (m *Model) discardStaleProxyCopy() bool {
+	p := &m.network
+	// Terminal copies belong to the open dialog. A settings lookup must
+	// not reopen its account picker after leaving and returning to Access.
+	if m.job == "settings.copyProxyAddress" && !p.Open && (m.page != "settings" || m.settings.Tab != settings.Access) {
+		m.abortLookup()
+		return true
+	}
+	if p.Open && p.Kind == "copyProxy" && p.CopyTarget == nil && !m.savedAddressCurrent(p.Access.Generation) {
+		m.closeNetwork()
+		return true
+	}
+	return false
+}
+
 func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
+	if m.discardStaleProxyCopy() {
+		return nil
+	}
 	index, err := strconv.Atoi(strings.TrimPrefix(id, network.CopyAccountPrefix))
 	accounts := m.network.Access.Auth.Current
 	if err != nil || index < 0 || index >= len(accounts.Usernames) {
@@ -90,9 +110,9 @@ func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
 
 func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, terminal *network.CopyTarget) tea.Cmd {
 	ctx := m.newJob("settings.copyProxyAddress", notificationOperation{Key: "settings.copyProxyAddress", Context: m.tr("access.copyAddress")})
-	id, backend, locale := m.id, m.backend, m.locale
+	id, backend, locale, generation := m.id, m.backend, m.locale, m.snapshot.Generation
 	return func() tea.Msg {
-		reply := proxyCopyMsg{id: id, terminal: terminal}
+		reply := proxyCopyMsg{id: id, terminal: terminal, generation: generation}
 		copyError := func(err error) proxyCopyMsg {
 			if terminal != nil {
 				// Backend errors can quote a URL. The clipboard is the only
@@ -152,7 +172,7 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		if !m.currentCopyTarget(msg.terminal, &m.network) {
 			return nil
 		}
-	} else if m.page != "settings" || m.network.Open {
+	} else if m.page != "settings" || m.network.Open || !m.savedAddressCurrent(msg.generation) {
 		return nil
 	}
 	if cancelled {
@@ -179,7 +199,7 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 	p := network.New()
 	p.Kind, p.Open, p.Step = "copyProxy", true, "choose"
 	p.ReturnFocus, p.Focus, p.Reveal = "settings.copyProxyAddress", network.CopyAccountID(0), true
-	p.Access.Auth.Current = msg.accounts
+	p.Access.Auth.Current, p.Access.Generation = msg.accounts, msg.generation
 	if msg.terminal != nil {
 		// Keep the editor, including unsaved fields and scroll position,
 		// while the shared account picker is on top.

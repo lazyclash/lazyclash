@@ -553,6 +553,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		cmd = tea.Batch(cmd, exit)
 	}
 	m.reconcileStartPort()
+	m.discardStaleProxyCopy()
 	m.syncNotification()
 	inline := m.syncInlineInstall()
 	m.reconcileProfiles()
