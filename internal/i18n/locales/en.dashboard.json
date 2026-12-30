@@ -295,6 +295,7 @@
   "dashboard.ip.nonResidential": "Non-residential",
   "dashboard.ip.native": "Native",
   "dashboard.ip.broadcast": "Broadcast",
+  "dashboard.ip.refreshRequired": "Refresh to check the exit IP",
   "dashboard.ip.waiting": "Waiting for exit IP lookup…",
   "dashboard.ip.loading": "Looking up exit IP…",
   "dashboard.ip.afterStart": "Start the core to see the exit IP",

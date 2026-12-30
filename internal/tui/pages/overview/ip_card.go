@@ -21,6 +21,7 @@ func overviewIPCard(o View, width int) cardBlock {
 	inner := overviewInnerWidth(width)
 	available := !o.StateUnavailable && ProxyAvailable(o.Snapshot)
 	state := o.ipInfo
+	current := state.generation == o.route.unverified
 	var updated, notice string
 	switch {
 	case !available:
@@ -29,14 +30,16 @@ func overviewIPCard(o View, width int) cardBlock {
 			message = tr("dashboard.ip.afterStart")
 		}
 		notice = theme.Render(message, theme.Muted, theme.Panel, o.Dim)
-	case state.failed && !state.loading:
+	case current && state.failed && !state.loading:
 		notice = theme.Render(tr("dashboard.ip.failed"), theme.Warning, theme.Panel, o.Dim)
-	case state.info.IP != "":
+	case current && state.info.IP != "":
 		if !state.failed {
 			updated = profileview.Age(state.checkedAt, o.Now, o.Locale)
 		}
 	case state.loading:
 		notice = theme.Render(tr("dashboard.ip.loading"), theme.Muted, theme.Panel, o.Dim)
+	case state.refreshRequired || !current:
+		notice = theme.Render(tr("dashboard.ip.refreshRequired"), theme.Muted, theme.Panel, o.Dim)
 	default:
 		notice = theme.Render(tr("dashboard.ip.waiting"), theme.Muted, theme.Panel, o.Dim)
 	}

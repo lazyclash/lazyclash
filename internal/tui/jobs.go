@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 type resultMsg struct {
@@ -285,7 +286,19 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	if m.proxies.PendingGroup != "" && !v.hasSnapshot {
 		v.success = ""
 	}
+	if m.proxies.PendingGroup != "" && v.hasSnapshot && v.snapshot.Groups == nil {
+		if issue, ok := errors.AsType[*diag.Error](v.err); ok &&
+			(issue.Code == "diagnostic.api.selectConfirm" || issue.Code == "diagnostic.api.selectUncertain") {
+			m.overview.NodeUnconfirmed(&m.snapshot, m.proxies.PendingGroup)
+		}
+	}
 	if v.actionSucceeded && v.err == nil && v.hasSnapshot {
+		switch {
+		case m.proxies.PendingGroup != "" && v.snapshot.Groups == nil:
+			m.overview.NodeSelected(m.proxies.PendingGroup, m.proxies.PendingNode)
+		case switchID == overview.ReapplyModeID || strings.HasPrefix(switchID, "mode.") && (v.snapshot.Mode.Actual == "" || v.snapshot.Mode.Error != ""):
+			m.overview.ModeApplied(v.snapshot.Mode.Desired)
+		}
 		v.success, m.notification.warning = m.controlCompletion(v)
 		// Control warnings require activation or an unconfirmed state to be checked.
 		m.notification.requiresAction = m.notification.warning

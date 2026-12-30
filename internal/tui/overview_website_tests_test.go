@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -297,5 +300,225 @@ func TestWebsiteHistorySharedByOverviewAndList(t *testing.T) {
 		} else {
 			m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: 0})
 		}
+	}
+}
+
+func TestOverviewProbesAfterRouteWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name, action  string
+		partial, keep bool
+	}{
+		{"node without groups", "node", true, false},
+		{"node confirmed", "node", false, false},
+		{"mode without configuration", "mode.global", true, false},
+		{"mode confirmed", "mode.global", false, false},
+		{"reapply without configuration", overview.ReapplyModeID, true, false},
+		{"reapply confirmed", overview.ReapplyModeID, false, false},
+		{"background read", "", true, true},
+		{"failed write", "mode.direct", true, true},
+		{"canceled write", "cancel", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newProxiesPTYBackend().snapshot
+			s.MixedPort = 7890
+			if tc.action == overview.ReapplyModeID {
+				s.Mode.Actual, s.Mode.Error = "", "unknown"
+			}
+			result := netprobe.WebsiteResult{StatusCode: 200, Duration: 237 * time.Millisecond}
+			ip := "203.0.113.47"
+			b := &fakeBackend{
+				lookupIPInfo: func(ctx context.Context) (netprobe.IPInfo, error) { return netprobe.IPInfo{IP: ip}, ctx.Err() },
+				testWebsite:  func(ctx context.Context, _ prefs.Website) (netprobe.WebsiteResult, error) { return result, ctx.Err() },
+			}
+			m := newTestModel(t.Context(), b, "en")
+			defer m.overview.Stop()
+			m.busy, m.width, m.height = false, 160, 45
+			m.adoptSnapshot(s)
+			m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
+			sites := m.overview.Sites()
+			setWebsiteResult(&m, sites[0], result)
+			m.layout()
+
+			// Responses already queued when a confirmed write takes effect.
+			oldIP := m.syncIPInfo(true)().(overview.IPResult)
+			oldSite := m.testWebsites(overview.WebsiteActionID(sites[1]))().(overview.WebsiteTestResult)
+			next := s
+			switch tc.action {
+			case "node":
+				next.Groups = slices.Clone(s.Groups)
+				next.Groups[0].Now = "HK 01"
+			case "mode.global":
+				next.Mode.Desired, next.Mode.Actual = "global", "global"
+			case overview.ReapplyModeID:
+				next.Mode.Actual, next.Mode.Error = s.Mode.Desired, ""
+			case "mode.direct":
+				b.mode = func(context.Context, string) error { return errors.New("rejected") }
+			}
+			b.snapshot = next
+			if tc.partial {
+				if tc.action == "node" || tc.action == "" {
+					b.snapshot.Groups, b.snapshot.Proxies, b.snapshot.APIError = nil, nil, "unavailable"
+				}
+				if tc.action != "node" {
+					b.snapshot.Mode.Actual, b.snapshot.Mode.Error = "", "unavailable"
+				}
+			}
+			if tc.action == "" {
+				m.acceptCoreStatus(coreStatusMsg{generation: m.statusGeneration, snapshot: b.snapshot})
+			} else {
+				var cmd tea.Cmd
+				if tc.action == "node" {
+					cmd = m.submitProxyMember(s.Groups[0], next.Groups[0].Now)
+				} else if tc.action == "cancel" {
+					cmd = m.activate("mode.direct")
+					m.cancelTask(false)
+				} else {
+					cmd = m.activate(tc.action)
+				}
+				m.acceptActionResult(actionCmd(t, cmd)().(resultMsg))
+			}
+			lookup := m.syncIPInfo(false)
+			m.overview.AcceptIP(oldIP)
+			m.overview.AcceptWebsiteTest(t.Context(), b.TestWebsite, oldSite)
+			m.layout()
+			view := ansi.Strip(m.screen)
+			wantSites := 0
+			if tc.keep {
+				wantSites = 2
+			}
+			if strings.Contains(view, ip) != tc.keep || strings.Count(view, "237 ms") != wantSites {
+				t.Fatal("cached or queued probes did not follow the effective route")
+			}
+			if (lookup == nil) != tc.keep || m.overview.WebsiteTestsPending() {
+				t.Fatal("wrong automatic probes after readback")
+			}
+			if lookup != nil {
+				ip = "203.0.113.48"
+				m.overview.AcceptIP(lookup().(overview.IPResult))
+			}
+			// Filling the missing fields must not start a second lookup.
+			m.acceptCoreStatus(coreStatusMsg{generation: m.statusGeneration, snapshot: next})
+			m.layout()
+			if !strings.Contains(ansi.Strip(m.screen), ip) || m.syncIPInfo(false) != nil {
+				t.Fatal("follow-up observation lost the current IP or repeated the query")
+			}
+		})
+	}
+}
+
+type nodeReplyBackend struct {
+	*fakeBackend
+	err error
+}
+
+func (b *nodeReplyBackend) SelectObserved(context.Context, app.ProxySelection) error {
+	return b.err
+}
+
+func TestOverviewProbesAfterUnconfirmedSelection(t *testing.T) {
+	accepted := diag.New("diagnostic.api.selectConfirm", "node selection was accepted but could not be confirmed: %w", context.DeadlineExceeded)
+	uncertain := diag.New("diagnostic.api.selectUncertain", "The selection may have taken effect. Check the proxy list. %w", context.Canceled)
+	for _, tc := range []struct {
+		name, mode, global, observed string
+		err                          error
+		keep                         bool
+	}{
+		{"accepted", "rule", "", "", accepted, false},
+		{"lost reply", "rule", "", "", uncertain, false},
+		{"rejected", "rule", "", "", errors.New("rejected"), true},
+		{"unapplied", "rule", "", "", diag.New("diagnostic.api.selectUnapplied", "Mihomo did not apply the requested node selection"), true},
+		{"canceled before write", "rule", "", "", context.Canceled, true},
+		{"old choice confirmed", "rule", "", "AUTO", uncertain, true},
+		{"new choice confirmed", "rule", "", "JP 01", accepted, false},
+		{"nested global choice", "global", "PROXY", "", accepted, false},
+		{"unrelated global choice", "global", "Japan", "", uncertain, true},
+		{"direct", "direct", "", "", accepted, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newProxiesPTYBackend().snapshot
+			pinListSource(&s, "A")
+			s.MixedPort, s.Mode.Desired, s.Mode.Actual = 7890, tc.mode, tc.mode
+			for i, group := range s.Groups {
+				if group.Name == "GLOBAL" && tc.global != "" {
+					s.Groups[i].Now = tc.global
+				}
+			}
+			ip := "203.0.113.47"
+			latency := netprobe.WebsiteResult{StatusCode: 200, Duration: 237 * time.Millisecond}
+			b := &nodeReplyBackend{fakeBackend: &fakeBackend{
+				snapshot:     s,
+				lookupIPInfo: func(ctx context.Context) (netprobe.IPInfo, error) { return netprobe.IPInfo{IP: ip}, ctx.Err() },
+				testWebsite:  func(ctx context.Context, _ prefs.Website) (netprobe.WebsiteResult, error) { return latency, ctx.Err() },
+			}, err: tc.err}
+			m := newTestModel(t.Context(), b, "en")
+			defer func() {
+				m.stopRuntime()
+				m.overview.Stop()
+			}()
+			m.busy, m.width, m.height = false, 160, 45
+			m.noColor, m.colorProfile = false, colorprofile.TrueColor
+			m.adoptSnapshot(s)
+			startListRuntime(&m)
+			m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
+			sites := m.overview.Sites()
+			setWebsiteResult(&m, sites[0], latency)
+			m.layout()
+
+			// Hold the replies until the node write and dashboard read finish.
+			ip = "203.0.113.48"
+			m, refresh := clickTarget(t, m, "ip.refresh")
+			oldIP := profileJobMessage(t, refresh).(overview.IPResult)
+			oldSite := m.testWebsites(overview.WebsiteActionID(sites[1]))().(overview.WebsiteTestResult)
+			var cmd tea.Cmd
+			if tc.mode == "rule" {
+				m, _ = clickTarget(t, m, overview.RouteMemberID)
+				m, cmd = update(m, key("j"), key("p"), special(tea.KeyEnter))
+			} else {
+				m, _ = update(m, key("2"))
+				cmd = m.submitProxyMember(s.Groups[0], "JP 01")
+			}
+			if !m.busy || m.proxies.PendingGroup != "PROXY" || m.proxies.PendingNode != "JP 01" {
+				t.Fatalf("selection missing: busy=%t menu=%t focus=%s", m.busy, m.menu.IsOpen(), m.focus)
+			}
+			if tc.observed == "" {
+				b.snapshot.Groups, b.snapshot.Proxies, b.snapshot.APIError = nil, nil, "directory unavailable"
+			} else {
+				b.snapshot.Groups = slices.Clone(s.Groups)
+				b.snapshot.Groups[0].Now = tc.observed
+			}
+			m, _ = update(m, profileJobMessage(t, cmd))
+			if m.busy || m.message == m.tr("model.node_selected") || tc.err != context.Canceled && m.failure != tc.err.Error() {
+				t.Fatal("original selection outcome lost")
+			}
+			if tc.mode == "rule" && strings.Contains(ansi.Strip(m.screen), "203.0.113.47") != tc.keep {
+				t.Error("wrong cached IP after selection")
+			}
+			m, _ = update(m, oldIP, oldSite)
+			if m.page == "proxies" {
+				m, _ = update(m, key("1"))
+			}
+			view := ansi.Strip(m.screen)
+			wantSites := 0
+			if tc.keep {
+				wantSites = 2
+			}
+			if strings.Contains(view, "203.0.113.") != tc.keep || strings.Count(view, "237 ms") != wantSites {
+				t.Fatalf("wrong results after selection: cached IP=%t, late IP=%t, timings=%d", strings.Contains(view, "203.0.113.47"), strings.Contains(view, ip), strings.Count(view, "237 ms"))
+			}
+			if m.overview.WebsiteTestsPending() || m.overview.ProbesPending() != (tc.observed == "JP 01") {
+				t.Fatal("unexpected automatic probes")
+			}
+			if !tc.keep && tc.observed == "" {
+				if !strings.Contains(view, m.tr("dashboard.ip.refreshRequired")) {
+					t.Fatal("missing manual refresh prompt")
+				}
+				ip = "203.0.113.49"
+				m, cmd = clickTarget(t, m, "ip.refresh")
+				m, _ = update(m, profileJobMessage(t, cmd))
+				if !strings.Contains(ansi.Strip(m.screen), ip) || m.overview.ProbesPending() {
+					t.Fatal("manual lookup did not recover")
+				}
+			}
+		})
 	}
 }

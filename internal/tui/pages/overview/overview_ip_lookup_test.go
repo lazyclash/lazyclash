@@ -102,6 +102,53 @@ func TestOverviewOnlyInvalidatesProbesOnRouteChange(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedGroupDoesNotMatchProviderEndpoint(t *testing.T) {
+	// GLOBAL selects a provider node that happens to share a group's name.
+	s := app.Snapshot{
+		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active", PID: 10},
+		Mode: app.ModeStatus{Actual: "global"},
+		Groups: []controller.Group{
+			{Name: "GLOBAL", Type: "Selector", Now: "Office", All: []string{"Office", "DIRECT"}},
+			{Name: "Office", Type: "Selector", Now: "Tokyo", All: []string{"Tokyo", "Berlin"}},
+		},
+		ProxyMembers: controller.ProxyMembers{"GLOBAL": {"Office": {Provider: "feed", Proxy: controller.Proxy{Name: "Office", Type: "Socks5"}}}},
+	}
+	var m Model
+	m.ObserveRoute(s)
+	m.ipInfo.info.IP = "203.0.113.1"
+	m.NodeUnconfirmed(&s, "Office")
+	if m.ipInfo.info.IP == "" {
+		t.Fatal("a same-named provider endpoint is not the edited group")
+	}
+	m.NodeUnconfirmed(&s, "GLOBAL")
+	if m.ipInfo.info.IP != "" {
+		t.Fatal("a change to GLOBAL must invalidate its route")
+	}
+}
+
+func TestOverviewDelayedInitialLookupAfterRollback(t *testing.T) {
+	s := app.Snapshot{
+		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active", PID: 10, StartTimestampMonotonic: 100},
+		Source: app.ConfigSource{Installation: "fixture", Generation: "A", PID: 10, Started: 100},
+	}
+	changed := s.Source
+	changed.Generation = "B"
+	var m Model
+	defer m.Stop()
+	m.ObserveRoute(s)
+	m.ObserveProbeSource(s.Source, changed, true, true)
+	lookup := func(ctx context.Context) (netprobe.IPInfo, error) {
+		return netprobe.IPInfo{IP: "203.0.113.14"}, ctx.Err()
+	}
+	query := func(force bool) tea.Cmd { return m.SyncIP(t.Context(), lookup, s, true, true, false, force) }
+	late := query(false)().(IPResult)
+	m.ObserveProbeSource(s.Source, s.Source, false, false)
+	m.AcceptIP(late)
+	if m.ipInfo.info.IP != "" || query(false) != nil || query(true) == nil {
+		t.Fatal("rollback should discard the unverified IP and leave a manual retry without another automatic lookup")
+	}
+}
+
 func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	info := netprobe.IPInfo{IP: "203.0.113.1"}
 	var lookupErr error
