@@ -4,33 +4,51 @@
 
 ### 简体中文
 
-普通代理自动原地升级。旧 TUN 授权不会转为整机授权。
+**升级提醒**
 
-- 从 v0.1.0 至 v0.3.0 升级时，直接更新客户端，再用原账号运行 lazyclash。普通代理保留原内核、订阅、设置、节点选择、系统代理和自启。运行中的内置监护服务会短暂重启。系统实例需由管理员单独运行一次。
-- 已开启旧版 TUN 或仍有单用户授权时，请在终端确认切回普通代理。撤销旧授权需要 sudo。取消或无法交互时保留原状。以后开启整机 TUN 需另行授权，影响其他用户和系统服务。
-- v0.2.0 及更早版本请通过原安装渠道更新客户端。核验失败时请保留原文件，用原账号检查安装和服务归属。
+- 撤销旧 TUN 授权需确认，开启整机 TUN 需另行授权。
+- v0.2.0 及更早版本请通过原安装渠道更新。
 
-- Linux 使用 Mihomo 原生 TUN。首次开启需管理员确认，之后可以热切换。关闭仍保留授权。修复部分 systemd 用户会话继承额外权限导致 TUN 启动失败的问题，以及缺少 IPv6 出口时的连接问题。
-- KDE Plasma 和 GNOME 等桌面无需 Python 或 Qt 绑定即可设置系统代理。开启会替换现用代理，关闭后保持关闭。KDE 首次开启后，仍直连的应用请重开。
-- 支持按域名指定 DNS 上游，并可分别查询系统和 Mihomo 的解析结果。
-- 可复制多种 Shell 的代理命令。已安装 Shell 集成的用户请在「终端代理」中更新集成并重开终端。`lazyclash off` 会清除当前终端的代理地址，包括手动设置的地址。
-- 节点卡片右上角可单独测速，点击卡片主体切换节点。改善图形终端的流量图和 SSH 下的鼠标操作。
+**新增功能**
 
-详见[原地升级与中断恢复](https://github.com/lazyclash/lazyclash/blob/v0.4.0/docs/permissions.md#升级到-v040)。感谢 [jeffusion 贡献 DNS 设置和查询功能](https://github.com/lazyclash/lazyclash/pull/10)。
+- 支持 Mihomo 原生 TUN，首次授权后可热切换，无需重启内核。
+- 支持 KDE Plasma、GNOME 等桌面的系统代理，无需 Python 或 Qt 绑定。KDE 首次启用后，仍然直连的应用需重新打开。
+- 支持按域名配置 DNS 上游，分别查询系统和 Mihomo 的解析结果。[#10](https://github.com/lazyclash/lazyclash/pull/10) by [**@jeffusion**](https://github.com/jeffusion)
+- 支持自动原地升级，保留原有内核、配置和运行状态，支持失败回滚和中断恢复。用户实例和系统实例独立升级。[#12](https://github.com/lazyclash/lazyclash/pull/12)
+- 支持复制多种 Shell 的代理命令。已安装 Shell 集成的用户，请在「终端代理」中更新集成并重开终端。
+- 支持点击节点卡片右上角单独测速，点击卡片主体切换节点。
+
+**优化与修复**
+
+- 优化图形终端的流量图展示。
+- 改善 SSH 环境下的鼠标操作体验。
+- 修复部分 systemd 用户会话中 TUN 启动失败的问题。
+- 修复缺少 IPv6 出口时的 TUN 连接问题。
+- `lazyclash off` 现在会清除当前终端的代理地址，包括手动设置的地址。
 
 ### English
 
-Ordinary proxies upgrade in place. TUN needs separate host-wide approval.
+**Upgrade notes**
 
-- Update the client and run lazyclash under the original account. Installations from v0.1.0 through v0.3.0 keep Mihomo, profiles, settings, node selection, system proxy and autostart. Running built-in supervisors restart briefly. Run the system instance separately as administrator.
-- If TUN was enabled or a per-user grant remains, review the switch to ordinary proxy mode in a terminal. Revocation uses sudo. Canceling or running without a terminal leaves the old state intact. Enabling TUN later affects other users and system services.
-- On v0.2.0 or earlier, update the client through your original installation channel. If verification fails, keep the files and check service ownership under the original account.
+- Revoking existing TUN grants requires confirmation. Host-wide TUN requires separate approval.
+- On v0.2.0 or earlier, update through your original installation channel.
 
-- Linux uses Mihomo’s native TUN. An administrator must approve the first activation. Later toggles take effect without a restart. Turning TUN off retains the grant. Fixed TUN startup when the systemd user manager passes on extra capabilities. Fixed connectivity on hosts without an IPv6 route.
-- Set the system proxy on KDE Plasma, GNOME and other supported desktops without Python or Qt bindings. Enabling it replaces the current proxy. Disabling it leaves the proxy off. On KDE, reopen apps that still connect directly after first use.
-- Choose DNS upstreams by domain and query the system and Mihomo resolvers separately. Thanks to [jeffusion for the contribution](https://github.com/lazyclash/lazyclash/pull/10).
-- Copy proxy commands for several shells. If you use shell integration, update it under Terminal proxy and reopen the terminal. `lazyclash off` clears proxy addresses in the current shell, including ones you set manually.
-- Click the top right of a node card to test latency or the card body to switch nodes. Improved traffic charts in graphics-capable terminals and mouse input over SSH.
+**New features**
+
+- Added native Mihomo TUN with live switching after initial authorization, without restarting the core.
+- Added system proxy support for KDE Plasma, GNOME and other desktops without Python or Qt bindings. On KDE, reopen applications that still connect directly after first use.
+- Added domain-specific DNS upstreams and independent queries through system and Mihomo resolvers. [#10](https://github.com/lazyclash/lazyclash/pull/10) by [**@jeffusion**](https://github.com/jeffusion)
+- Added automatic in-place upgrades with rollback and interruption recovery, preserving the existing core, configuration and service state. User and system instances upgrade independently. [#12](https://github.com/lazyclash/lazyclash/pull/12)
+- Added support for copying proxy commands for multiple shells. If you use shell integration, update it under Terminal proxy and reopen your terminal.
+- Added individual node latency testing. Click the top-right corner of a node card to test latency or the card body to switch nodes.
+
+**Improvements and fixes**
+
+- Improved traffic charts in graphics-capable terminals.
+- Improved mouse handling over SSH.
+- Fixed TUN startup failures in some systemd user sessions.
+- Fixed TUN connectivity on hosts without an IPv6 route.
+- `lazyclash off` now clears proxy addresses in the current shell, including manually configured ones.
 
 ## v0.3.0
 
