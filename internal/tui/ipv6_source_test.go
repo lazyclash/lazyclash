@@ -100,3 +100,99 @@ func TestIPv6SwitchReviewsTUNRestart(t *testing.T) {
 		})
 	}
 }
+
+func ipv6SwitchModel(t *testing.T, from string) (Model, *coreEditBackend) {
+	t.Helper()
+	s := settingsTestSnapshot()
+	s.Generation, s.CoreSettings.IPv6 = "before", from
+	s.Service.State, s.Service.Active = "active", true
+	b := &coreEditBackend{fakeBackend: &fakeBackend{snapshot: s}, restart: true}
+	m := ready(b.fakeBackend)
+	directionCleanup(t, &m)
+	m.backend = b
+	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, network.IPv6ID, 160, 45
+	m.layout()
+	return m, b
+}
+
+func TestIPv6SwitchReviewsGeoRestartWithoutTUN(t *testing.T) {
+	for _, from := range []string{"on", "off"} {
+		t.Run(from, func(t *testing.T) {
+			m, b := ipv6SwitchModel(t, from)
+			to := "off"
+			var cmd tea.Cmd
+			if from == "on" {
+				m, cmd = clickTarget(t, m, network.IPv6ID)
+			} else {
+				to = "on"
+				m, cmd = update(m, special(tea.KeySpace))
+			}
+			if m.network.Open || !m.busy {
+				t.Fatal("the initial save should stay on the settings page")
+			}
+			msg := profileJobResult(t, cmd)
+			m, _ = update(m, msg)
+			if !m.network.Open || m.network.Step != "review" || m.network.Focus != "ports.back" ||
+				b.requests != 1 || b.commits != 0 || m.snapshot.CoreSettings.IPv6 != from {
+				t.Fatal("a GEO restart without TUN bypassed confirmation")
+			}
+			if m.busy || msg.actionSucceeded || msg.hasSnapshot || len(m.notification.Items) != 0 {
+				t.Fatal("an uncommitted review kept progress or reported a save")
+			}
+			core := m.network.Core
+			if core.Confirmation == nil || core.Edit.Generation != b.snapshot.Generation || core.Edit.IPv6 != to || core.Enabled != (to == "on") {
+				t.Fatal("review lost the requested IPv6 edit")
+			}
+			view := ansi.Strip(m.screen)
+			if !strings.Contains(view, m.tr("ports.restart_warning")) || !strings.Contains(view, m.tr("ports.apply_restart")) ||
+				strings.Contains(view, m.tr("settings.ipv6TUN")) {
+				t.Fatal("review should warn about interruption without claiming to rebuild a TUN interface")
+			}
+			if from == "off" {
+				m, _ = update(m, special(tea.KeyEnter))
+				m, _ = update(m, msg) // A duplicate result must not reopen review.
+				if m.network.Step != "edit" || m.network.Core.Confirmation != nil || strings.Contains(ansi.Strip(m.screen), m.tr("settings.ipv6TUN")) {
+					t.Fatal("returning to the draft retained approval or TUN advice")
+				}
+				m, _ = update(m, special(tea.KeyEscape))
+				if m.network.Open || b.commits != 0 || m.snapshot.CoreSettings.IPv6 != from || m.focus != network.IPv6ID {
+					t.Fatal("cancel changed the unconfirmed IPv6 preference")
+				}
+				return
+			}
+			m = submitCoreEdit(t, m, "ports.apply")
+			if m.network.Open || b.requests != 2 || b.commits != 1 || m.snapshot.CoreSettings.IPv6 != to || m.focus != network.IPv6ID {
+				t.Fatal("confirmation did not commit exactly once and return to IPv6")
+			}
+		})
+	}
+}
+
+func TestIPv6SwitchDropsObsoleteRestartReview(t *testing.T) {
+	for _, change := range []string{"cancel", "tab", "generation"} {
+		t.Run(change, func(t *testing.T) {
+			m, b := ipv6SwitchModel(t, "on")
+			m, cmd := update(m, special(tea.KeyEnter))
+			msg := profileJobResult(t, cmd)
+			switch change {
+			case "cancel":
+				m.cancelTask(false)
+			case "tab":
+				m, _ = clickTarget(t, m, settings.Resources.ID())
+			case "generation":
+				m.snapshot.Generation = "other"
+			}
+			m, _ = update(m, msg)
+			if m.busy || m.network.Open || b.requests != 1 || b.commits != 0 || m.snapshot.CoreSettings.IPv6 != "on" {
+				t.Fatal("a late review interrupted the new state or applied the switch")
+			}
+			if change == "generation" {
+				if m.failure != m.tr("diagnostic.settings.coreEditChanged") {
+					t.Fatal("lost the stale settings warning")
+				}
+			} else if m.message != m.tr("model.canceled") {
+				t.Fatal("the obsolete preview did not report cancellation")
+			}
+		})
+	}
+}

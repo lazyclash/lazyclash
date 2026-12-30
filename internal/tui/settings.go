@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
@@ -143,7 +144,46 @@ func (m *Model) saveCoreSetting(id, key, current, value string) tea.Cmd {
 	saved := m.tr("settings.coreSaved", m.tr(id))
 	backend := m.backend
 	op := notificationOperation{Key: id, Context: m.tr(id)}
+	if id == network.IPv6ID {
+		// Without TUN the switch usually reloads in place, but validation
+		// can still stage new GEO data and require a restart.
+		edit := app.CoreSettingsEdit{Generation: m.snapshot.Generation, IPv6: value}
+		return m.beginAction(label, func(ctx context.Context) resultMsg {
+			review, err := backend.SaveCoreSettings(ctx, edit, nil)
+			if err != nil {
+				return resultMsg{err: err}
+			}
+			if review != nil {
+				return resultMsg{keepSnapshot: true, ipv6Review: &ipv6Review{edit, review}}
+			}
+			return resultMsg{success: saved}
+		}, op)
+	}
 	return m.begin(label, saved, func(ctx context.Context) error {
 		return backend.SetCoreSetting(ctx, key, value)
 	}, op)
+}
+
+type ipv6Review struct {
+	edit         app.CoreSettingsEdit
+	confirmation *app.CoreRestartConfirmation
+}
+
+func (m *Model) reviewIPv6Switch(r *ipv6Review, cancelled bool) {
+	if cancelled || m.quitting || m.focus != network.IPv6ID || m.inputLayer() != layerPage {
+		m.message, m.messageInformational = m.tr("model.canceled"), true
+		return
+	}
+	if m.snapshot.Generation != r.edit.Generation || m.snapshot.TUN || !m.openCoreEditor(network.IPv6ID) {
+		m.failure = m.tr("diagnostic.settings.coreEditChanged")
+		return
+	}
+	// The confirmation takes over from the switch's progress notification.
+	n := &m.notification
+	if i := n.Index(n.operation.ID, ""); i >= 0 {
+		m.dismissNotificationID(n.Items[i].ID)
+	}
+	c := m.network.Core
+	c.Enabled, c.Edit, c.Confirmation = r.edit.IPv6 == "on", r.edit, r.confirmation
+	m.network.Review([]string{"ports.restart_warning"})
 }

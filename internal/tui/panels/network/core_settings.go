@@ -162,7 +162,9 @@ func (m Editor) CoreFields(d *modal.Document) {
 	c := p.Core
 	if p.Kind == IPv6ID {
 		m.ControlSwitch(d, CoreEnabledID, m.Locale.T(IPv6ID), c.Enabled)
-		d.Line(theme.Render(m.Locale.T("settings.ipv6TUN"), theme.Muted, theme.ModalBackground, false))
+		if m.TUN {
+			d.Line(theme.Render(m.Locale.T("settings.ipv6TUN"), theme.Muted, theme.ModalBackground, false))
+		}
 		return
 	}
 	if p.Kind == KeepAliveID {
@@ -245,7 +247,9 @@ func (m Editor) CoreReview(d *modal.Document) {
 			from, to = to, from
 		}
 		d.ReviewRow(m.Locale.T(IPv6ID), from+" → "+to)
-		d.Line(m.Locale.T("settings.ipv6TUN"))
+		if m.TUN {
+			d.Line(m.Locale.T("settings.ipv6TUN"))
+		}
 	} else if k := edit.KeepAlive; k != nil {
 		if k.Enabled {
 			state = m.Locale.T("dashboard.control.on")
