@@ -43,6 +43,36 @@ func ConfigureCoreLauncher(cmd *exec.Cmd, scope Scope) error {
 	return nil
 }
 
+// ExecSystemdUserCore replaces the user unit's main process, preserving its
+// PID and systemd's supervision. Only the approved file may confer NET_ADMIN.
+func ExecSystemdUserCore(bin, config, data string, network bool) error {
+	if err := prepareUserCore(bin, network); err != nil {
+		return err
+	}
+	return unix.Exec(bin, []string{bin, "-d", data, "-f", config}, os.Environ())
+}
+
+// Keep the calling goroutine on the same OS thread through exec. Both user
+// managers can inherit capabilities that survive an ordinary execve.
+func prepareUserCore(bin string, network bool) error {
+	uid := os.Geteuid()
+	if uid == 0 || uid != os.Getuid() {
+		return errors.New("user core requires an ordinary login identity")
+	}
+	if network {
+		if err := mihomo.CheckApprovedExecutable(bin, uid); err != nil {
+			return err
+		}
+	} else if err := mihomo.SafeExecutable(bin); err != nil {
+		return err
+	}
+	runtime.LockOSThread()
+	if err := setCoreCapabilities(false); err != nil {
+		return fmt.Errorf("clear inherited core capabilities: %w", err)
+	}
+	return nil
+}
+
 // ExecSupervisedCore is called in the disposable launch process. Linux mount,
 // capability and parent-death settings are per thread, so this goroutine must
 // stay on its OS thread through exec. On error that thread exits with it.
@@ -61,30 +91,24 @@ func ExecSupervisedCore(scope Scope, uid, gid int, bin, config, data string, net
 	if scope == User && (uid != os.Geteuid() || gid != os.Getegid()) {
 		return errors.New("user proxy requires the current identity")
 	}
-	if scope == User && network {
-		if err := mihomo.CheckApprovedExecutable(bin, uid); err != nil {
-			return err
-		}
-	} else if err := mihomo.SafeExecutable(bin); err != nil {
-		return err
-	}
 	env, err := coreEnvironment(scope)
 	if err != nil {
 		return err
 	}
 	env = append(env, "LAZYCLASH_RUN_ID="+invocation)
-	runtime.LockOSThread()
 	if scope == System {
+		if err := mihomo.SafeExecutable(bin); err != nil {
+			return err
+		}
+		runtime.LockOSThread()
 		if err := isolateCoreFilesystem(data); err != nil {
 			return fmt.Errorf("protect the core filesystem in a private mount namespace: %w", err)
 		}
 		if err := dropCorePrivileges(uid, gid, network); err != nil {
 			return fmt.Errorf("enter the dedicated core identity: %w", err)
 		}
-	} else if err := setCoreCapabilities(false); err != nil {
-		// User TUN gets its grant only from the approved file at exec.
-		// Never carry capabilities from the login or supervisor into it.
-		return fmt.Errorf("clear inherited core capabilities: %w", err)
+	} else if err := prepareUserCore(bin, network); err != nil {
+		return err
 	}
 	if scope == System || !network {
 		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {

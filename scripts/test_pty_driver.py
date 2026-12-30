@@ -32,6 +32,19 @@ class PollingTerminal(smoke.Terminal):
 
 
 class PollingTests(unittest.TestCase):
+    def test_user_unit_requires_the_exact_main_command(self):
+        from e2e_instance import matches_user_unit
+
+        home, name = Path("/tmp/test home"), "lazyclash-e2e-123456abcdef"
+        command = f'"{home}/installation/lazyclash" __service exec-core --home "{home}" --service-name {name}'
+        for prefix in ("", ":"):
+            unit = f"[Service]\nExecStart={prefix}{command}\n"
+            self.assertTrue(matches_user_unit(unit, home, name))
+            self.assertFalse(matches_user_unit(unit, home / "other", name))
+            self.assertFalse(matches_user_unit(unit, home, name[:-1]))
+            self.assertFalse(matches_user_unit(unit.replace("ExecStart=", "ExecStartPre="), home, name))
+            self.assertFalse(matches_user_unit(unit.replace("exec-core", "ready"), home, name))
+
     def test_only_service_transitions_use_the_longer_process_timeout(self):
         from e2e_instance import UserInstance
 

@@ -14,26 +14,43 @@ import (
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
-func (a *App) execSupervisedCore(ctx context.Context) error {
-	backend, ok := a.Service.(*service.Builtin)
-	if !ok {
-		return errors.New("the core launcher requires a builtin installation")
-	}
-	if err := service.AwaitCoreLaunch(); err != nil {
-		return err
+func (a *App) execCore(ctx context.Context) error {
+	supervisor, builtin := a.Service.(*service.Builtin)
+	if builtin {
+		if err := service.AwaitCoreLaunch(); err != nil {
+			return err
+		}
+		if err := a.verifyService(ctx); err != nil {
+			return err
+		}
+	} else {
+		manager, ok := a.Service.(*service.Systemd)
+		if !ok || manager.ServiceScope() != service.User || os.Geteuid() == 0 {
+			return errors.New("the core launcher requires a builtin or systemd user service")
+		}
+		status, err := a.verifiedProcess(ctx)
+		if err != nil {
+			return err
+		}
+		if status.PID != os.Getpid() {
+			return errors.New("the core launcher is not the systemd main process")
+		}
 	}
 	m, _, err := a.load()
 	if err != nil {
-		return err
-	}
-	bin, config, data := a.paths()
-	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
 	// A crash can leave the owned socket name behind. Mihomo replaces an
 	// unconnected socket, but must never unlink a live or unrelated endpoint.
 	if _, err := a.inspectControlSocket(ctx, false); err != nil {
 		return err
+	}
+	bin, config, data := a.paths()
+	if m.networkAdmin {
+		config = service.BootPath(filepath.Join(a.Home, "installation"))
+	}
+	if !builtin {
+		return service.ExecSystemdUserCore(bin, config, data, m.networkAdmin)
 	}
 	uid, gid := os.Geteuid(), os.Getegid()
 	if s := a.systemService(); s != nil {
@@ -42,17 +59,14 @@ func (a *App) execSupervisedCore(ctx context.Context) error {
 			return err
 		}
 	}
-	if m.networkAdmin {
-		config = service.BootPath(filepath.Join(a.Home, "installation"))
-	}
-	return service.ExecSupervisedCore(backend.ServiceScope(), uid, gid, bin, config, data, m.networkAdmin)
+	return service.ExecSupervisedCore(supervisor.ServiceScope(), uid, gid, bin, config, data, m.networkAdmin)
 }
 
 // Both managers call these hooks independently of an interactive client.
 // They must not acquire the application lock held by a start/restart command.
 func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 	if action == "exec-core" {
-		return a.execSupervisedCore(ctx)
+		return a.execCore(ctx)
 	}
 	if err := a.requireService(); err != nil {
 		return err

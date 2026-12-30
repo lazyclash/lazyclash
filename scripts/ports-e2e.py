@@ -18,7 +18,7 @@ import subprocess
 import time
 from http.client import HTTPConnection
 
-from e2e_instance import UnixHTTPConnection, UserInstance
+from e2e_instance import UnixHTTPConnection, UserInstance, matches_user_unit
 
 SETTINGS_TIMEOUT = 60
 
@@ -72,7 +72,7 @@ def main():
         parser.error("requires the temporary home and resource marker created by e2e.sh")
     if not re.fullmatch(r"lazyclash-e2e-[a-f0-9]{12}", args.service_name):
         parser.error("requires e2e.sh's randomized dedicated service namespace")
-    if args.unit.is_symlink() or str(args.home / "installation" / "mihomo") not in args.unit.read_text():
+    if args.unit.is_symlink() or not matches_user_unit(args.unit.read_text(), args.home, args.service_name):
         parser.error("dedicated test service ownership could not be established")
     instance = UserInstance(args.binary, args.home, args.service_name)
 

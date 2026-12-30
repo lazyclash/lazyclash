@@ -77,20 +77,24 @@ func TestSystemd219UnitAndOwnership(t *testing.T) {
 			s.version.Store(219)
 			s.Scope, s.Home, s.Lifecycle = scope, "/managed", "/managed/lazyclash"
 			bin, config, data := "/managed/mihomo", "/managed/config.yaml", "/managed/runtime"
+			if scope == User {
+				bin, config, data = "/managed/installation/mihomo", "/managed/installation/current/config.yaml", "/managed/installation/runtime"
+			}
 			testutil.NoError(t, s.Install(t.Context(), bin, config, data))
 			path := filepath.Join(s.UnitDir, s.Name+".service")
 			raw, err := os.ReadFile(path)
 			testutil.NoError(t, err)
 			unit := string(raw)
 			required := []string{"[Service]\nType=simple\nStartLimitInterval=60s\nStartLimitBurst=5", "NoNewPrivileges=true",
-				`ExecStart="/managed/mihomo" -d "/managed/runtime" -f "/managed/config.yaml"`,
 				`ExecStartPre="/managed/lazyclash" __service prepare`, `ExecStartPost="/managed/lazyclash" __service ready`,
 				`ExecStopPost="/managed/lazyclash" __service cleanup`}
 			forbidden := []string{"Type=exec", "StartLimitIntervalSec", "ProtectSystem=strict", "ReadWritePaths=", "AmbientCapabilities=", "CAP_NET_"}
 			if scope == System {
-				required = append(required, "User="+s.Account(), "Group="+s.Account(), "PermissionsStartOnly=true",
+				required = append(required, `ExecStart="/managed/mihomo" -d "/managed/runtime" -f "/managed/config.yaml"`,
+					"User="+s.Account(), "Group="+s.Account(), "PermissionsStartOnly=true",
 					"ReadOnlyDirectories=/\n", `ReadWriteDirectories="/managed/runtime"`, "ProtectHome=true", "PrivateTmp=true", "CapabilityBoundingSet=\n")
 			} else {
+				required = append(required, `ExecStart="/managed/lazyclash" __service exec-core --home "/managed" --service-name `+s.Name)
 				forbidden = append(forbidden, "User=", "PermissionsStartOnly=", "ReadOnlyDirectories=")
 			}
 			for _, want := range required {

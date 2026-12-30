@@ -39,6 +39,9 @@ func TestUserCoreDropsInheritedCapabilities(t *testing.T) {
 		t.Skip("run explicitly as root on a dedicated Linux VM")
 	}
 	if bin := os.Getenv("LAZYCLASH_TEST_USER_CORE"); bin != "" {
+		if os.Getenv("LAZYCLASH_TEST_USER_MANAGER") == "systemd" {
+			t.Fatal(ExecSystemdUserCore(bin, "/unused-config", filepath.Dir(bin), false))
+		}
 		t.Fatal(ExecSupervisedCore(User, os.Geteuid(), os.Getegid(), bin, "/unused-config", filepath.Dir(bin), false))
 	}
 	if os.Geteuid() != 0 {
@@ -54,20 +57,24 @@ func TestUserCoreDropsInheritedCapabilities(t *testing.T) {
 	testutil.NoError(t, os.Chmod(dir, 0755))
 	bin := filepath.Join(dir, "core")
 	testutil.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nwhile IFS= read -r line; do echo \"$line\"; done </proc/self/status\n"), 0755))
-	cmd := exec.Command(os.Args[0], "-test.run=^TestUserCoreDropsInheritedCapabilities$")
-	cmd.Env = append(os.Environ(), "LAZYCLASH_TEST_USER_CORE="+bin, fmt.Sprintf("LAZYCLASH_SUPERVISOR_PID=%d", os.Getpid()), "LAZYCLASH_RUN_ID="+strings.Repeat("a", 32))
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Credential:  &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)},
-		AmbientCaps: []uintptr{unix.CAP_NET_BIND_SERVICE},
-	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("launch failed: %v\n%s", err, out)
-	}
-	for _, key := range []string{"CapInh", "CapPrm", "CapEff", "CapAmb"} {
-		if !strings.Contains(string(out), key+":\t0000000000000000\n") {
-			t.Errorf("user core did not start with an empty %s", key)
-		}
+	for _, manager := range []string{"builtin", "systemd"} {
+		t.Run(manager, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestUserCoreDropsInheritedCapabilities$")
+			cmd.Env = append(os.Environ(), "LAZYCLASH_TEST_USER_CORE="+bin, "LAZYCLASH_TEST_USER_MANAGER="+manager, fmt.Sprintf("LAZYCLASH_SUPERVISOR_PID=%d", os.Getpid()), "LAZYCLASH_RUN_ID="+strings.Repeat("a", 32))
+			cmd.SysProcAttr = &syscall.SysProcAttr{
+				Credential:  &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)},
+				AmbientCaps: []uintptr{unix.CAP_NET_BIND_SERVICE},
+			}
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("launch failed: %v\n%s", err, out)
+			}
+			for _, key := range []string{"CapInh", "CapPrm", "CapEff", "CapAmb"} {
+				if !strings.Contains(string(out), key+":\t0000000000000000\n") {
+					t.Errorf("user core did not start with an empty %s", key)
+				}
+			}
+		})
 	}
 }
 

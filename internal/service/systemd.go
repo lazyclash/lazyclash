@@ -428,6 +428,15 @@ func (s *Systemd) definition(ctx context.Context, bin, config, data string, netw
 		}
 		return quoteArg(path)
 	}
+	scope := s.ServiceScope()
+	if scope == User && s.Lifecycle != "" {
+		// The user launcher derives these paths from Home. Reject any other
+		// layout at registration and verification, even for a stopped unit.
+		base := filepath.Join(s.Home, "installation")
+		if bin != BinaryPath(base, network) || config != filepath.Join(base, "current", "config.yaml") || data != filepath.Join(base, "runtime") {
+			return "", errors.New("user core paths do not match the installation")
+		}
+	}
 	if network {
 		if s.Home == "" || s.Lifecycle == "" {
 			return "", errors.New("network authorization requires verified service lifecycle hooks")
@@ -444,7 +453,6 @@ func (s *Systemd) definition(ctx context.Context, bin, config, data string, netw
 			return "", err
 		}
 	}
-	scope := s.ServiceScope()
 	content := managedHeader + "[Unit]\nDescription=lazyclash Mihomo " + string(scope) + " service\nAfter=network.target\n"
 	prefix := ":"
 	if legacy {
@@ -453,7 +461,27 @@ func (s *Systemd) definition(ctx context.Context, bin, config, data string, netw
 	} else {
 		content += "StartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Service]\nType=exec\n"
 	}
-	content += "ExecStart=" + prefix + paths[0] + " -d " + paths[2] + " -f " + paths[1] + "\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=15s\nKillMode=control-group\nStandardOutput=null\nStandardError=null\nUMask=0077\n"
+	command := paths[0] + " -d " + paths[2] + " -f " + paths[1]
+	var hookCommand func(string) string
+	if s.Lifecycle != "" {
+		lifecycle, err := quote(s.Lifecycle)
+		if err != nil {
+			return "", err
+		}
+		home, err := quote(s.Home)
+		if err != nil {
+			return "", err
+		}
+		hookCommand = func(action string) string {
+			return lifecycle + " __service " + action + " --home " + home + " --service-name " + s.Name
+		}
+		if scope == User {
+			// systemd --user can pass inheritable capabilities to every
+			// service. Drop them in the main process before execing Mihomo.
+			command = hookCommand("exec-core")
+		}
+	}
+	content += "ExecStart=" + prefix + command + "\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=15s\nKillMode=control-group\nStandardOutput=null\nStandardError=null\nUMask=0077\n"
 	if network && scope == User {
 		content += "NoNewPrivileges=false\n"
 	} else {
@@ -499,17 +527,9 @@ func (s *Systemd) definition(ctx context.Context, bin, config, data string, netw
 			}
 		}
 	}
-	if s.Lifecycle != "" {
-		lifecycle, err := quote(s.Lifecycle)
-		if err != nil {
-			return "", err
-		}
-		home, err := quote(s.Home)
-		if err != nil {
-			return "", err
-		}
+	if hookCommand != nil {
 		for _, hook := range [][2]string{{"ExecStartPre", "prepare"}, {"ExecStartPost", "ready"}, {"ExecStopPost", "cleanup"}} {
-			content += hook[0] + "=" + prefix + lifecycle + " __service " + hook[1] + " --home " + home + " --service-name " + s.Name + "\n"
+			content += hook[0] + "=" + prefix + hookCommand(hook[1]) + "\n"
 		}
 	}
 	return content + "\n[Install]\nWantedBy=" + target + "\n", nil

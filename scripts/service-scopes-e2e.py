@@ -24,6 +24,8 @@ import threading
 import time
 import uuid
 
+from e2e_instance import matches_user_unit
+
 
 # Keep the literal HTTP targets distinct from the DNS fixture's answers.
 # redir-host can turn an address back into the queried name across reloads.
@@ -247,7 +249,12 @@ class Instance:
         pid = int(self.ctl("show", self.name, "--property=MainPID", "--value").stdout)
         raw = run(["sudo", "-n", "cat", "/proc/%d/status" % pid]).stdout.decode()
         values = dict(line.split(":", 1) for line in raw.splitlines() if ":" in line)
-        return pid, int(values["Uid"].split()[0]), int(values["CapEff"].strip(), 16)
+        effective = int(values["CapEff"], 16)
+        if not self.root:
+            assert int(values["CapPrm"], 16) == effective, "Unexpected permitted user core capabilities"
+            assert int(values["CapInh"], 16) == 0, "User core inherited manager capabilities"
+            assert int(values["CapAmb"], 16) == 0, "Unexpected ambient user core capabilities"
+        return pid, int(values["Uid"].split()[0]), effective
 
     def cleanup(self):
         if not self.owned:
@@ -255,7 +262,10 @@ class Instance:
         present = run(["sudo", "-n", "test", "-f", self.unit], success=None).returncode == 0
         if present:
             unit = run(["sudo", "-n", "cat", self.unit]).stdout.decode()
-            assert str(self.home / "installation/runtime") in unit, "Dedicated unit ownership changed"
+            if self.root:
+                assert str(self.home / "installation/runtime") in unit, "Dedicated system unit ownership changed"
+            else:
+                assert matches_user_unit(unit, self.home, self.name), "Dedicated user unit ownership changed"
             authorized = not self.root and protected_core().exists()
             # The uninstall transaction must stop even an active TUN and retire
             # the privileged image, with no preceding standalone revocation.
@@ -682,7 +692,9 @@ def grant_in_tui(instance, terminal_class, work):
         assert b"AmbientCapabilities=CAP_NET_ADMIN" in unit and b"NoNewPrivileges=true" in unit
     else:
         core = protected_core()
-        assert core.stat().st_uid == 0 and str(core).encode() in unit
+        assert matches_user_unit(unit.decode(), instance.home, instance.name)
+        assert b"NoNewPrivileges=false" in unit and core.stat().st_uid == 0
+        run(["sudo", "-n", "test", f"/proc/{process[0]}/exe", "-ef", core])
         assert not (instance.home / "installation/mihomo").exists()
         assert run(["sudo", "-n", "getcap", core]).stdout.split()[-1] == b"cap_net_admin=ep"
         run(["sudo", "-n", "-u", "nobody", "test", "-x", core], success=False)

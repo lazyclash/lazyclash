@@ -84,6 +84,11 @@ owned=no
 local_owned=no
 local_home=
 local_unit=
+owns_user_unit() {
+  local path=$1 home=$2 name=$3 launcher
+  launcher="\"$home/installation/lazyclash\" __service exec-core --home \"$home\" --service-name $name"
+  [[ -f "$path" && ! -L "$path" ]] && grep -Fxq -e "ExecStart=:$launcher" -e "ExecStart=$launcher" "$path"
+}
 cleanup_linux() {
   result=$?
   trap - EXIT
@@ -98,7 +103,7 @@ cleanup_linux() {
   fi
   # Preflight proves absence, then the unit must refer to this run's private
   # temporary installation. Never touch a pre-existing or replaced unit.
-  if [[ $owned == yes && -f "$unit" && ! -L "$unit" ]] && grep -Fq "$e2e_home/installation/mihomo" "$unit"; then
+  if [[ $owned == yes ]] && owns_user_unit "$unit" "$e2e_home" "$service_name"; then
     systemctl --user stop "$service_name.service" || cleanup_failed=1
     systemctl --user disable "$service_name.service" || cleanup_failed=1
     systemctl --user show "$service_name.service" --property=LoadState,ActiveState,SubState,Result,ExecMainStatus > "$work/cleanup.txt" || true
@@ -116,7 +121,7 @@ cleanup_linux() {
   elif [[ $owned == yes ]]; then
     [[ $(systemctl --user show "$service_name.service" --property=LoadState --value) == not-found ]] || cleanup_failed=1
   fi
-  if [[ $local_owned == yes && -f "$local_unit" && ! -L "$local_unit" ]] && grep -Fq "$local_home/installation/mihomo" "$local_unit"; then
+  if [[ $local_owned == yes ]] && owns_user_unit "$local_unit" "$local_home" "$local_name"; then
     systemctl --user stop "$service_name-local.service" || cleanup_failed=1
     systemctl --user disable "$service_name-local.service" || cleanup_failed=1
     state=$(systemctl --user show "$service_name-local.service" --property=ActiveState --value) || cleanup_failed=1

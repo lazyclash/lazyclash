@@ -10,6 +10,12 @@ import subprocess
 import sys
 
 
+def matches_user_unit(unit, home, name):
+    """Match the exact launcher, private home and randomized service name."""
+    launcher = f'"{home}/installation/lazyclash" __service exec-core --home "{home}" --service-name {name}'
+    return any(f"ExecStart={prefix}{launcher}" in unit.splitlines() for prefix in ("", ":"))
+
+
 @contextmanager
 def disposable_product_settings():
     """Real user systemd requires its actual unit directory. Reserve only a fresh

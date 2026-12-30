@@ -36,7 +36,8 @@ func TestBothManagersRunUnprivilegedAndKeepFixedLifecycleHooks(t *testing.T) {
 		s.Scope = scope
 		s.Home = "/var/lib/lazyclash/test"
 		s.Lifecycle = s.Home + "/installation/lazyclash"
-		bin, config, data := "/managed/mihomo", "/managed/current/config.yaml", "/managed/runtime"
+		base := filepath.Dir(s.Lifecycle)
+		bin, config, data := filepath.Join(base, "mihomo"), filepath.Join(base, "current/config.yaml"), filepath.Join(base, "runtime")
 		testutil.NoError(t, s.Install(t.Context(), bin, config, data))
 		path := filepath.Join(s.UnitDir, s.Name+".service")
 		raw, err := os.ReadFile(path)
@@ -48,6 +49,8 @@ func TestBothManagersRunUnprivilegedAndKeepFixedLifecycleHooks(t *testing.T) {
 			if !strings.Contains(unit, "User="+s.Account()) || !strings.Contains(unit, "WantedBy=multi-user.target") || !strings.Contains(unit, "CapabilityBoundingSet=\nAmbientCapabilities=\n") {
 				t.Fatal("missing dedicated system account or capability boundary")
 			}
+		} else if !strings.Contains(unit, `ExecStart=:"`+s.Lifecycle+`" __service exec-core --home "`+s.Home+`" --service-name `+s.Name+"\n") {
+			t.Fatal("user core must clear inherited capabilities before exec")
 		}
 		for _, hook := range []string{"ExecStartPre", "ExecStartPost", "ExecStopPost"} {
 			if !strings.Contains(unit, hook+"="+prefix) {
@@ -68,19 +71,39 @@ func TestBothManagersRunUnprivilegedAndKeepFixedLifecycleHooks(t *testing.T) {
 	}
 }
 
+func TestSystemdUserLauncherRejectsUnexpectedPaths(t *testing.T) {
+	s, _ := testManager(t)
+	s.Scope, s.Home, s.Lifecycle = User, "/managed", "/managed/installation/lazyclash"
+	for _, network := range []bool{false, true} {
+		base := filepath.Dir(s.Lifecycle)
+		want := [3]string{BinaryPath(base, network), filepath.Join(base, "current/config.yaml"), filepath.Join(base, "runtime")}
+		for i := range want {
+			paths := want
+			paths[i] = "/unrelated"
+			if _, err := s.definition(t.Context(), paths[0], paths[1], paths[2], network); err == nil {
+				t.Errorf("accepted unrelated path %d (network=%t)", i, network)
+			}
+		}
+	}
+}
+
 func TestAuthorizedSystemdUnitsKeepManagerAndUseOrdinaryBootFile(t *testing.T) {
 	for _, scope := range []Scope{User, System} {
 		s, _ := testManager(t)
 		s.Scope = scope
 		s.Home = "/var/lib/lazyclash/test"
 		s.Lifecycle = filepath.Join(s.Home, "installation", "lazyclash")
-		bin := "/var/lib/lazyclash/cores/1000/mihomo"
-		if scope == System {
-			bin = filepath.Join(s.Home, "installation", "mihomo")
-		}
-		raw, err := s.definition(t.Context(), bin, "/managed/current/config.yaml", "/managed/runtime", true)
+		base := filepath.Dir(s.Lifecycle)
+		bin := BinaryPath(base, scope == User)
+		raw, err := s.definition(t.Context(), bin, filepath.Join(base, "current/config.yaml"), filepath.Join(base, "runtime"), true)
 		testutil.NoError(t, err)
-		for _, want := range []string{bin, BootPath(filepath.Join(s.Home, "installation")), "ExecStartPre=", "ExecStartPost=", "ExecStopPost="} {
+		required := []string{"ExecStartPre=", "ExecStartPost=", "ExecStopPost="}
+		if scope == System {
+			required = append(required, bin, BootPath(base))
+		} else {
+			required = append(required, `ExecStart=:"`+s.Lifecycle+`" __service exec-core`)
+		}
+		for _, want := range required {
 			if !strings.Contains(raw, want) {
 				t.Errorf("missing %s in %s unit", want, scope)
 			}
@@ -124,7 +147,8 @@ func TestTUNLegacySystemdWritablePaths(t *testing.T) {
 		s, _ := testManager(t)
 		s.Scope, s.Home, s.Lifecycle = tc.scope, home, home+"/installation/lazyclash"
 		s.version.Store(tc.version)
-		unit, err := s.definition(t.Context(), home+"/installation/mihomo", home+"/installation/current/config.yaml", runtimePath, tc.grant)
+		bin := BinaryPath(home+"/installation", tc.scope == User && tc.grant)
+		unit, err := s.definition(t.Context(), bin, home+"/installation/current/config.yaml", runtimePath, tc.grant)
 		testutil.NoError(t, err)
 		if tc.scope == User {
 			if strings.Contains(unit, "ReadWrite") || strings.Contains(unit, "PermissionsStartOnly") {
