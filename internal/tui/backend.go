@@ -55,10 +55,10 @@ type Backend interface {
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
 	SaveProfileSettings(context.Context, app.ProfileSettings) error
 	RelocateProfile(context.Context, string, string, bool) error
-	RefreshProfile(context.Context, string) (app.ProfileRefreshResult, error)
+	RefreshProfileByID(context.Context, string) (app.ProfileRefreshResult, error)
 	RefreshAllProfiles(context.Context, ...string) (app.ProfileRefreshSummary, error)
 	DeleteProfileWithReplacement(context.Context, string, string) error
-	Apply(context.Context, string) error
+	ApplyProfileByID(context.Context, string) error
 	Control(context.Context, string) error
 	StartWithPort(context.Context, *app.StartPortConflict, int) error
 	SelectObserved(context.Context, app.ProxySelection) error

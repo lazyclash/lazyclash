@@ -9,15 +9,29 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
-func (a *App) Apply(ctx context.Context, name string) error {
+func (a *App) Apply(ctx context.Context, reference string) error {
+	return a.applyProfile(ctx, reference, false)
+}
+
+// ApplyProfileByID keeps a card action bound to its original subscription.
+func (a *App) ApplyProfileByID(ctx context.Context, id string) error {
+	return a.applyProfile(ctx, id, true)
+}
+
+func (a *App) applyProfile(ctx context.Context, reference string, byID bool) error {
 	return a.locked(ctx, func() error {
 		lib, old, err := a.library().Load()
 		if err != nil {
 			return err
 		}
-		id, err := lib.ResolveID(name)
-		if err != nil {
-			return err
+		id := reference
+		if !byID {
+			id, err = lib.ResolveID(reference)
+			if err != nil {
+				return err
+			}
+		} else if _, ok := lib.Profiles[id]; !ok {
+			return diag.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		if err := a.requireService(); err != nil {
 			return err

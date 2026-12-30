@@ -20,6 +20,7 @@ type ProfileSettings struct {
 	UserAgent      string `json:"-"`
 	ProxyUpdates   bool
 	TimeoutSeconds int
+	ExpiresAt      int64 `json:"-"` // Read-only Unix seconds from the saved source.
 	reviewed       string
 }
 
@@ -31,6 +32,7 @@ func profileSettings(id string, record profile.Record) ProfileSettings {
 	return ProfileSettings{
 		ID: id, Name: record.Name, Description: record.Description, Address: record.Address, UserAgent: record.UserAgent, ProxyUpdates: record.ProxyUpdates,
 		TimeoutSeconds: record.TimeoutSeconds,
+		ExpiresAt:      record.Quota.ExpiresAt,
 		reviewed:       digest(reviewed),
 	}
 }
@@ -83,6 +85,7 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 		if current.reviewed != edited.reviewed {
 			return profileSettingsChanged()
 		}
+		edited.ExpiresAt = current.ExpiresAt // Ignore the read-only date even for the no-op check.
 		if current == edited {
 			return nil
 		}

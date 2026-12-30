@@ -20,7 +20,7 @@ type profileClickBackend struct {
 	err   error
 }
 
-func (b *profileClickBackend) Apply(_ context.Context, id string) error {
+func (b *profileClickBackend) ApplyProfileByID(_ context.Context, id string) error {
 	b.calls = append(b.calls, id)
 	if b.err == nil {
 		b.snapshot.Applied = id

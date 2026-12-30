@@ -91,8 +91,17 @@ func (m *Model) profileSettingsDirty() bool {
 		m.profileDialogs.fields.effectiveProxyUpdates() != record.ProxyUpdates
 }
 
-func (m *Model) profileSourceReadOnly(field int) bool {
-	return m.form == "profile-settings" && (field == profileCreateSource || field == profileCreateUserAgent || field == profileCreateTimeout || field == profileCreateProxyUpdates) && m.profilesNeedCore()
+func (m *Model) profileFieldDisabled(field int) bool {
+	if m.form != "profile-settings" {
+		return false
+	}
+	switch field {
+	case profileCreateSave:
+		return m.profileDialogs.fields.settingsRemoved
+	case profileCreateSource, profileCreateUserAgent, profileCreateTimeout, profileCreateProxyUpdates:
+		return m.profilesNeedCore()
+	}
+	return false
 }
 
 func (m *Model) privateProfileSource() bool {
@@ -101,7 +110,7 @@ func (m *Model) privateProfileSource() bool {
 }
 
 func (m *Model) saveProfileSettings() tea.Cmd {
-	if m.profileDialogs.fields.settings == nil {
+	if m.profileDialogs.fields.settings == nil || m.profileFieldDisabled(profileCreateSave) {
 		return nil
 	}
 	if !m.profileSettingsDirty() {
@@ -152,8 +161,7 @@ func (m *Model) focusProfileByID(id string) {
 	}
 }
 
-func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) layout.Block {
-	_, expiresAt := profileview.Quota(info)
+func (m *Model) profileSettingsMetadata(expiresAt int64, width int) layout.Block {
 	var block layout.Block
 	if expiresAt > 0 {
 		expiry := m.tr("profiles.expires") + " " + time.Unix(expiresAt, 0).Format(time.DateOnly)

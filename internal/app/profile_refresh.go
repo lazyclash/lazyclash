@@ -50,13 +50,22 @@ func (a *App) Refresh(ctx context.Context, reference string) error {
 	return err
 }
 
-// RefreshProfile checks selection and overrides again when the source is ready;
-// they may have changed during the download.
 func (a *App) RefreshProfile(ctx context.Context, reference string) (ProfileRefreshResult, error) {
-	return a.refreshProfile(ctx, reference, nil)
+	return a.refreshProfileSource(ctx, reference, false, nil)
 }
 
-func (a *App) refreshProfile(ctx context.Context, reference string, batchTarget *profileDownloadTarget) (ProfileRefreshResult, error) {
+// RefreshProfileByID never treats a deleted card's ID as a display name.
+func (a *App) RefreshProfileByID(ctx context.Context, id string) (ProfileRefreshResult, error) {
+	return a.refreshProfile(ctx, id, nil)
+}
+
+func (a *App) refreshProfile(ctx context.Context, id string, batchTarget *profileDownloadTarget) (ProfileRefreshResult, error) {
+	return a.refreshProfileSource(ctx, id, true, batchTarget)
+}
+
+// Recheck selection and overrides when the source is ready; they may have
+// changed during the download.
+func (a *App) refreshProfileSource(ctx context.Context, reference string, byID bool, batchTarget *profileDownloadTarget) (ProfileRefreshResult, error) {
 	var request profileSourceUpdate
 	err := a.locked(ctx, func() error {
 		m, _, err := a.profileImportTarget()
@@ -68,7 +77,7 @@ func (a *App) refreshProfile(ctx context.Context, reference string, batchTarget 
 			return err
 		}
 		id := reference
-		if batchTarget == nil {
+		if !byID {
 			id, err = index.ResolveID(reference)
 			if err != nil {
 				return err

@@ -257,11 +257,14 @@ func (m *Model) finishProfileInput(v resultMsg) {
 			m.profileDialogs.fields.resultOperation = m.notification.operation.ID
 		} else if issue, ok := errors.AsType[*diag.Error](v.err); ok {
 			switch issue.Code {
+			case "diagnostic.profile.missing":
+				// The save can confirm removal even if the follow-up snapshot fails.
+				m.profileDialogs.fields.settingsRemoved = true
 			case "diagnostic.profile.emptyName":
 				m.profileCreateSetField(profileCreateName)
 				m.profileDialogs.fields.invalid = m.focus
 			case "diagnostic.source.invalidUserAgent":
-				if !m.profileSourceReadOnly(profileCreateUserAgent) && m.profileDialogs.fields.remoteSource() {
+				if !m.profileFieldDisabled(profileCreateUserAgent) && m.profileDialogs.fields.remoteSource() {
 					m.profileCreateSetField(profileCreateUserAgent)
 					m.profileDialogs.fields.invalid = m.focus
 				}

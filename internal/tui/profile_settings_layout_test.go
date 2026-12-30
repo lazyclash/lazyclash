@@ -75,7 +75,9 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T) {
 	m := profilesPreview(true)
 	m.width, m.height, m.locale = 40, 36, i18n.New(i18n.Chinese)
-	m.profileDialogs.fields.source.SetValue("https://example.invalid/sub")
+	settings := m.profileDialogs.fields.settings
+	settings.Address = "https://example.invalid/sub"
+	m.profileDialogs.fields.source.SetValue(settings.Address)
 	m.layout()
 	name, description := findTarget(t, m, "profile-create.name"), findTarget(t, m, "profile-create.description")
 	if name.X != description.X || name.W != description.W || description.Y < name.Y+name.H {
@@ -84,6 +86,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 
 	m.snapshot.ProfileDetails[1].UpdatedAt = time.Date(2026, 12, 11, 17, 56, 0, 0, time.Local)
 	m.snapshot.ProfileDetails[1].Quota = &profile.Quota{TotalBytes: 100, UsedBytes: 50, ExpiresAt: 1800000000}
+	settings.ExpiresAt = m.snapshot.ProfileDetails[1].Quota.ExpiresAt
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	if !hasAction(m.targets, profileProxyUpdatesID) {
 		t.Fatal("the inputs and switch should both fit at 80×24")

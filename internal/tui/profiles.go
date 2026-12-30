@@ -194,7 +194,15 @@ func (m *Model) reconcileProfiles() {
 			m.enterContent()
 		}
 	}
-	if m.profileSourceReadOnly(m.profileDialogs.fields.field) {
+	fields := &m.profileDialogs.fields
+	if m.form == "profile-settings" && fields.settings != nil && !fields.settingsRemoved && !slices.Contains(m.snapshot.Profiles, fields.settings.ID) {
+		if m.profileSettingsDirty() {
+			fields.settingsRemoved = true
+		} else {
+			m.closeProfileCreate()
+		}
+	}
+	if m.profileFieldDisabled(fields.field) {
 		m.profileCreateSetField(profileCreateName)
 	}
 	if m.profilesUI.Source() == "" {
@@ -207,9 +215,6 @@ func (m *Model) reconcileProfiles() {
 	}
 	if m.page != "profiles" {
 		m.profilesUI.PasteUnavailable = false
-	}
-	if m.form == "profile-settings" && !slices.Contains(profileview.IDs(m.snapshot.Profiles), m.name) {
-		m.closeProfileCreate()
 	}
 }
 
@@ -404,7 +409,7 @@ func (m *Model) refreshProfile(name string) tea.Cmd {
 	}
 	locale, label, backend := m.locale, m.profileDisplayName(name), m.backend
 	return m.beginResult(m.tr("profiles.updating"), func(ctx context.Context) (string, error) {
-		result, err := backend.RefreshProfile(ctx, name)
+		result, err := backend.RefreshProfileByID(ctx, name)
 		if err != nil {
 			return "", err
 		}
@@ -421,7 +426,7 @@ func (m *Model) canUseDefaultFrom(name string) bool {
 
 func (m *Model) applyProfile(name string) tea.Cmd {
 	label := m.tr("profiles.applying")
-	return m.begin(label, m.tr("feedback.selected", m.profileDisplayName(name)), func(ctx context.Context) error { return m.backend.Apply(ctx, name) },
+	return m.begin(label, m.tr("feedback.selected", m.profileDisplayName(name)), func(ctx context.Context) error { return m.backend.ApplyProfileByID(ctx, name) },
 		m.profileNotification("apply", m.tr("profiles.use"), name))
 }
 
