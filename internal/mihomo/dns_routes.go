@@ -37,7 +37,7 @@ func ValidateDNSRoute(r DNSRoute, list []DNSRoute, index int) error {
 	seen := make(map[string]bool, len(list))
 	for i, other := range list {
 		if i != index {
-			seen[strings.ToLower(strings.TrimSpace(other.Domain))] = true
+			seen[dnsRouteKey(strings.TrimSpace(other.Domain))] = true
 		}
 	}
 	if index < 0 {
@@ -47,11 +47,17 @@ func ValidateDNSRoute(r DNSRoute, list []DNSRoute, index int) error {
 	return err
 }
 
+// Validate the original spelling first. Unicode lowercasing can turn a
+// non-ASCII label into a different ASCII name (e.g. İ into i).
+func dnsRouteKey(domain any) string {
+	return strings.ToLower(plainDomain(domain))
+}
+
 func normalizeDNSRoute(r DNSRoute, seen map[string]bool, rule int) (DNSRoute, error) {
-	r.Domain = strings.ToLower(strings.TrimSpace(r.Domain))
+	r.Domain = dnsRouteKey(strings.TrimSpace(r.Domain))
 	r.Interface = strings.TrimSpace(r.Interface)
 	switch {
-	case !ValidDNSName(strings.TrimPrefix(r.Domain, "+.")):
+	case r.Domain == "":
 		return r, &DNSFieldError{"domain", "domain", 0, rule, diag.New("diagnostic.settings.dnsDomain", "Rule %d: enter a valid domain.", rule)}
 	case seen[r.Domain]:
 		return r, &DNSFieldError{"domain", "duplicate", 0, rule, diag.New("diagnostic.settings.dnsDuplicate", "Rule %d: this domain already has a rule.", rule)}

@@ -1,9 +1,14 @@
 package mihomo
 
 import (
+	"bytes"
 	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestDNSRouteFieldErrors(t *testing.T) {
@@ -37,6 +42,29 @@ func TestDNSRouteFieldErrors(t *testing.T) {
 	}
 }
 
+func TestDNSRouteValidatesBeforeLowercasing(t *testing.T) {
+	var d DNSOverride
+	if err := d.SetRoutes([]DNSRoute{{Domain: " Host.Example ", Real: true}, {Domain: "+.XN--BCHER-KVA.Example", Real: true}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := d.RouteList()
+	if err != nil || len(list) != 2 || list[0].Domain != "host.example" || list[1].Domain != "+.xn--bcher-kva.example" {
+		t.Fatal(list, err)
+	}
+	for _, domain := range []string{"İ.example", "+.K.example", "bücher.example", "host.example."} {
+		rule := DNSRoute{Domain: domain, Real: true, Servers: "192.0.2.53"}
+		var issue *DNSFieldError
+		err := ValidateDNSRoute(rule, list, -1)
+		if !errors.As(err, &issue) || issue.Field != "domain" || issue.Reason != "domain" || issue.Rule != 3 {
+			t.Errorf("unexpected validation result for %q: %v", domain, err)
+		}
+		before := d
+		if err := d.SetRoutes([]DNSRoute{rule}); err == nil || d != before {
+			t.Errorf("invalid domain %q changed saved routes", domain)
+		}
+	}
+}
+
 func TestDNSRoutesMerge(t *testing.T) {
 	o := buildOptions(`dns:
   fake-ip-filter: ['+.old', '+.lan']
@@ -67,6 +95,72 @@ func TestDNSRoutesMerge(t *testing.T) {
 	o.DNSOverride.Enabled = false
 	if raw, err = Build(o); err != nil || strings.Contains(string(raw), "#wg0") {
 		t.Fatal("failed to restore", err)
+	}
+}
+
+func TestDNSRouteReplacesInheritedCaseVariants(t *testing.T) {
+	o := buildOptions(`dns:
+  nameserver-policy:
+    first.example: 192.0.2.1
+    '+.OFFICE.Example': 192.0.2.2
+    office.example: 192.0.2.3
+    Host.Example: 192.0.2.4
+    '+.office.EXAMPLE': 192.0.2.5
+  fake-ip-filter: [first.example, '+.OFFICE.Example', office.example, Host.Example]
+`)
+	before, err := Build(o)
+	testutil.NoError(t, err)
+	o.DNSOverride.Enabled = true
+	testutil.NoError(t, o.DNSOverride.SetRoutes([]DNSRoute{
+		{Domain: "new.example", Servers: "192.0.2.51", Real: true},
+		{Domain: "HOST.example", Servers: "192.0.2.52", Real: true},
+		{Domain: "+.Office.example", Servers: "192.0.2.53", Real: true},
+		{Domain: "last.example", Servers: "192.0.2.54", Real: true},
+	}))
+	raw, report, err := BuildWithReport(o)
+	testutil.NoError(t, err)
+	checkDNSPolicy(t, raw, "nameserver-policy", "first.example", "+.office.example", "office.example", "host.example", "new.example", "last.example")
+	cfg, err := decodeConfig(raw)
+	testutil.NoError(t, err)
+	filters := cfg["dns"].(map[string]any)["fake-ip-filter"]
+	want := []any{"first.example", "+.office.example", "office.example", "host.example", "new.example", "last.example"}
+	if !reflect.DeepEqual(filters, want) {
+		t.Fatalf("filters = %v, want %v", filters, want)
+	}
+	rows := appliedDNSPolicies(cfg)
+	report.DNSOrigins.Describe(rows, false)
+	if len(rows) != len(want) || rows[1].ServerSource != "instance" || rows[1].ServerSummary != "192.0.2.53" ||
+		rows[2].ServerSource != "subscription" || rows[2].ServerSummary != "192.0.2.3" || rows[3].ServerSummary != "192.0.2.52" {
+		t.Fatalf("wrong source or resolver: %+v", rows)
+	}
+	o.DNSOverride.Enabled = false
+	off, err := Build(o)
+	testutil.NoError(t, err)
+	o.DNSOverride.Enabled = true
+	on, err := Build(o)
+	testutil.NoError(t, err)
+	if !bytes.Equal(off, before) || !bytes.Equal(on, raw) {
+		t.Fatal("toggling the override changed the inherited or instance policies")
+	}
+}
+
+func TestDNSRoutePreservesUnrelatedKeys(t *testing.T) {
+	keys := []any{"Other.example", "other.example", "+.I.example", "İ.example", "I.example.", "*.EXAMPLE", "*.example",
+		"rule-set:Office", "rule-set:office", "geosite:US", "geosite:us", "regexp:^A", "regexp:^a", "ext:A", "ext:a", 123}
+	var policy dnsPolicy
+	for _, key := range keys {
+		policy = append(policy, dnsPolicyEntry{key, "192.0.2.1"})
+	}
+	dns := map[string]any{"nameserver-policy": policy, "fake-ip-filter": keys}
+	d := DNSOverride{Enabled: true}
+	testutil.NoError(t, d.SetRoutes([]DNSRoute{{Domain: "i.example", Real: true, Servers: "192.0.2.53"}}))
+	fields, err := d.fields()
+	testutil.NoError(t, err)
+	wantPolicy := append(slices.Clone(policy), dnsPolicyEntry{"i.example", []any{"192.0.2.53"}})
+	wantFilters := append(slices.Clone(keys), "i.example")
+	testutil.NoError(t, (configDocument{"dns": dns}).applyDNSOverride(fields))
+	if !reflect.DeepEqual(dns["nameserver-policy"], wantPolicy) || !reflect.DeepEqual(dns["fake-ip-filter"], wantFilters) {
+		t.Fatal("an unrelated inherited policy or filter was modified")
 	}
 }
 

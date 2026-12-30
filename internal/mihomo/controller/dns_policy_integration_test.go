@@ -45,8 +45,13 @@ dns:
   nameserver: [%s]
   proxy-server-nameserver: [%s]
 `, proxy.Listener.Addr().(*net.TCPAddr).Port, fallback, fallback)
-	z := "    rule-set:z: [" + resolver(10) + "]\n"
+	first := resolver(10)
+	z := "    rule-set:z: [" + first + "]\n"
 	a := "    rule-set:a: [" + resolver(20) + "]\n"
+	// An instance route must retain the mixed-case key's priority over
+	// the overlapping rule set, for both a host and a suffix.
+	host := "    Fixture.Example: [" + first + "]\n"
+	suffix := "    '+.Example': [" + first + "]\n"
 	override := fmt.Sprintf(`dns:
   nameserver-policy:
     rule-set:z: [%s]
@@ -56,10 +61,13 @@ dns:
 	for _, tc := range []struct {
 		name, policy, proxyPolicy, override, want string
 		wantProxyResolver                         uint32
+		route                                     string
 	}{
-		{"declared order", z + a, a + z, "", "192.0.2.10", 20},
-		{"reversed order", a + z, z + a, "", "192.0.2.20", 10},
-		{"preview replaces first value in place", z + a, a + z, override, "192.0.2.30", 40},
+		{"declared order", z + a, a + z, "", "192.0.2.10", 20, ""},
+		{"reversed order", a + z, z + a, "", "192.0.2.20", 10, ""},
+		{"preview replaces first value in place", z + a, a + z, override, "192.0.2.30", 40, ""},
+		{"instance replaces mixed case host", host + a, a + z, "", "192.0.2.50", 20, "fixture.example"},
+		{"instance replaces mixed case suffix", suffix + a, a + z, "", "192.0.2.50", 20, "+.example"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Keep the private controller socket short, including on macOS.
@@ -68,6 +76,10 @@ dns:
 			t.Cleanup(func() { _ = os.RemoveAll(home) })
 			base := source + "  nameserver-policy:\n" + tc.policy + "  proxy-server-nameserver-policy:\n" + tc.proxyPolicy
 			opts := mihomo.BuildOptions{Base: []byte(base), Secret: "synthetic-dns-secret"}
+			if tc.route != "" {
+				opts.DNSOverride.Enabled = true
+				testutil.NoError(t, opts.DNSOverride.SetRoutes([]mihomo.DNSRoute{{Domain: tc.route, Servers: resolver(50)}}))
+			}
 			var config []byte
 			if tc.override == "" {
 				config, err = mihomo.Build(opts)

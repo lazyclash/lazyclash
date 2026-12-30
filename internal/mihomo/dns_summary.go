@@ -92,13 +92,14 @@ func (o *DNSOrigins) record(layer map[string]any, source string) {
 		}
 	}
 	if v, has := dns["fake-ip-filter"]; has {
-		// YAML replaces a list. Instance exceptions only append missing items.
+		// YAML replaces the list. Keep the source of an existing exception
+		// when the instance requests it using a different spelling.
 		if source != "instance" || o.Real == nil {
 			o.Real = make(map[string]string)
 		}
 		filters, _ := v.([]any)
 		for _, item := range filters {
-			if key := plainDomain(item); key != "" && o.Real[key] == "" {
+			if key := dnsRouteKey(item); key != "" && o.Real[key] == "" {
 				o.Real[key] = source
 			}
 		}
@@ -121,7 +122,9 @@ func appliedDNSPolicies(cfg configDocument) []DNSPolicySummary {
 	dns, _ := cfg["dns"].(map[string]any)
 	policy, _ := dns["nameserver-policy"].(dnsPolicy)
 	var rows []DNSPolicySummary
-	index := make(map[string]int)
+	// Keep every ordered server policy, including inherited case variants.
+	// A real-IP exception applies to all spellings of the same plain name.
+	real := make(map[string]bool)
 	for _, entry := range policy {
 		name := plainDomain(entry.key)
 		if name == "" {
@@ -141,26 +144,29 @@ func appliedDNSPolicies(cfg configDocument) []DNSPolicySummary {
 				row.ServerSummary = DNSServerSummary(server)
 			}
 		}
-		index[name] = len(rows)
+		real[strings.ToLower(name)] = false
 		rows = append(rows, row)
 	}
-	if mode := dns["fake-ip-filter-mode"]; mode != nil && mode != "blacklist" {
+	filters, _ := dns["fake-ip-filter"].([]any)
+	if mode := dns["fake-ip-filter-mode"]; len(filters) == 0 || mode != nil && mode != "blacklist" {
 		return rows
 	}
-	filters, _ := dns["fake-ip-filter"].([]any)
 	for _, item := range filters {
 		name := plainDomain(item)
 		if name == "" {
 			continue
 		}
-		i, ok := index[name]
-		if !ok {
-			i = len(rows)
-			index[name] = i
+		key := strings.ToLower(name)
+		if _, ok := real[key]; !ok {
 			rows = append(rows, DNSPolicySummary{Domain: name})
 		}
-		rows[i].Real = true
-		rows[i].RealSource = "unknown"
+		real[key] = true
+	}
+	for i := range rows {
+		if real[strings.ToLower(rows[i].Domain)] {
+			rows[i].Real = true
+			rows[i].RealSource = "unknown"
+		}
 	}
 	return rows
 }
@@ -187,7 +193,11 @@ func (o DNSOrigins) Describe(rows []DNSPolicySummary, builtin bool) map[string]s
 			r.ServerSource = source(o.Servers[r.Domain])
 		}
 		if r.Real {
-			r.RealSource = source(o.Real[r.Domain])
+			label := o.Real[r.Domain]
+			if label == "" {
+				label = o.Real[dnsRouteKey(r.Domain)]
+			}
+			r.RealSource = source(label)
 		}
 	}
 	fields := make(map[string]string, len(o.Fields))

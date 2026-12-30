@@ -147,6 +147,34 @@ func (d DNSOverride) fields() (map[string]any, error) {
 	return fields, nil
 }
 
+// Only names explicitly set by the instance participate in case-insensitive
+// matching. Replace at the first inherited position, skipping later variants
+// of that same name so no older resolver can win. Leave other keys untouched.
+func mergeDNSRoutes[S ~[]E, E any](base, routes S, key func(E) string) S {
+	pending := make(map[string]int, len(routes))
+	for i, route := range routes {
+		pending[key(route)] = i
+	}
+	out := base[:0]
+	for _, entry := range base {
+		name := key(entry)
+		if i, ok := pending[name]; ok {
+			if i < 0 {
+				continue
+			}
+			entry = routes[i]
+			pending[name] = -1
+		}
+		out = append(out, entry)
+	}
+	for _, route := range routes {
+		if pending[key(route)] >= 0 {
+			out = append(out, route)
+		}
+	}
+	return out
+}
+
 func (cfg configDocument) applyDNSOverride(fields map[string]any) error {
 	if len(fields) == 0 {
 		return nil
@@ -165,7 +193,9 @@ func (cfg configDocument) applyDNSOverride(fields map[string]any) error {
 		if !valid && dns["nameserver-policy"] != nil {
 			return invalidConfigMapping()
 		}
-		fields["nameserver-policy"] = base.merge(policy)
+		fields["nameserver-policy"] = mergeDNSRoutes(base, policy, func(e dnsPolicyEntry) string {
+			return dnsRouteKey(e.key)
+		})
 	}
 	if extra, ok := fields["fake-ip-filter"].([]any); ok {
 		mode := dns["fake-ip-filter-mode"]
@@ -173,18 +203,7 @@ func (cfg configDocument) applyDNSOverride(fields map[string]any) error {
 		if mode != nil && mode != "blacklist" || !valid && dns["fake-ip-filter"] != nil {
 			return diag.New("diagnostic.settings.filterMode", "Real IP exceptions require a blacklist. Check the inherited fake-ip-filter-mode and filter list.")
 		}
-		seen := map[string]bool{}
-		for _, v := range base {
-			if s, ok := v.(string); ok {
-				seen[s] = true
-			}
-		}
-		for _, v := range extra {
-			if !seen[v.(string)] {
-				base = append(base, v)
-			}
-		}
-		fields["fake-ip-filter"] = base
+		fields["fake-ip-filter"] = mergeDNSRoutes(base, extra, dnsRouteKey)
 	}
 	maps.Copy(dns, fields)
 	return nil
