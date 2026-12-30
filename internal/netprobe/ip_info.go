@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -48,6 +49,14 @@ func LookupIPInfo(ctx context.Context, client *http.Client) (IPInfo, error) {
 }
 
 func lookupIPPure(ctx context.Context, client *http.Client) (IPInfo, error) {
+	// Proxy setup has already used part of the caller's deadline. Give
+	// ipwho.is up to two seconds even if IPPure never sends headers.
+	if end, ok := ctx.Deadline(); ok {
+		reserve := min(2*time.Second, time.Until(end)/4)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, end.Add(-reserve))
+		defer cancel()
+	}
 	raw, err := fetchJSON(ctx, client, ipPureEndpoint)
 	if err != nil {
 		return IPInfo{}, err
@@ -143,16 +152,30 @@ func fetchJSON(ctx context.Context, client *http.Client, endpoint string) ([]byt
 }
 
 func parseIP(value string) (netip.Addr, error) {
-	ip, err := netip.ParseAddr(cleanField(value))
+	ip, err := netip.ParseAddr(trimField(value))
 	if err != nil || ip.Zone() != "" {
 		return netip.Addr{}, errors.New("invalid IP lookup address")
 	}
 	return ip, nil
 }
 
-func cleanField(value string) string {
+func trimField(value string) string {
 	if strings.IndexFunc(value, unicode.IsControl) >= 0 {
 		return ""
 	}
 	return strings.TrimSpace(value)
+}
+
+// Normalize only display labels. Formatting inside an address must still
+// fail parsing. Keep joiners used by scripts and emoji sequences.
+func cleanField(value string) string {
+	return trimField(strings.Map(func(r rune) rune {
+		switch {
+		case unicode.Is(unicode.Bidi_Control, r):
+			return -1
+		case r == '\u2028' || r == '\u2029':
+			return ' '
+		}
+		return r
+	}, value))
 }
