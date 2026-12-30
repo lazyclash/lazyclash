@@ -80,6 +80,7 @@
   "access.doh": "DoH server path",
   "access.localHint": "DoH requests bypass API secret authentication.",
   "access.disabled": "Disabled",
+  "access.pausedPort": "Disabled (%d)",
   "access.unset": "Unset",
   "access.unchanged": "No settings have changed.",
   "access.portRange": "Enter a whole number from 1 to 65535.",

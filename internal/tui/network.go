@@ -225,6 +225,13 @@ func (m *Model) closeNetwork() {
 	}
 }
 
+func (m *Model) dnsProbeSource() app.ConfigSource {
+	if !m.snapshotReady || !m.snapshot.Installed || m.listsStale() || m.snapshotReadError != nil {
+		return app.ConfigSource{}
+	}
+	return m.snapshot.DNSProbeSource()
+}
+
 func (m *Model) activateNetwork(id string) tea.Cmd {
 	p := &m.network
 	if !p.AcceptsAction(id) {
@@ -248,12 +255,8 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		return nil
 	}
 	if p.Kind == network.DNSQueryID && id != "ports.cancel" {
-		var source app.ConfigSource
-		if !m.snapshotStale && m.snapshotReadError == nil {
-			source = m.snapshot.DNSProbeSource()
-		}
 		ctx, backend := m.ctx, m.backend
-		return m.networkEditor().DNSQueryAction(id, func(name string) (app.DNSProbeResult, app.DNSProbeResult) {
+		return m.networkEditor().DNSQueryAction(id, m.dnsProbeSource(), func(name string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
 			return backend.ProbeDNSIPv4(ctx, name, source)
 		})
 	}
@@ -363,6 +366,10 @@ func (m *Model) updateNetworkInput(msg tea.Msg) tea.Cmd {
 func (m *Model) networkKey(k tea.KeyPressMsg) tea.Cmd {
 	p := &m.network
 	key := k.String()
+	// Holding Escape across a child dialog must not discard the parent draft.
+	if key == "esc" && k.IsRepeat {
+		return nil
+	}
 	if m.busy {
 		if key == "esc" {
 			m.cancelTask(false)

@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
@@ -24,6 +25,9 @@ func (f *fakeBackend) SaveCoreSettings(ctx context.Context, edit app.CoreSetting
 		return nil, errors.New("the settings changed")
 	}
 	if edit.IPv6 != "" {
+		if f.setCoreSetting != nil {
+			return nil, f.setCoreSetting(ctx, "ipv6", edit.IPv6)
+		}
 		next, err := f.snapshot.CoreSettings.With("ipv6", edit.IPv6)
 		f.snapshot.CoreSettings = next
 		return nil, err
@@ -88,6 +92,163 @@ func submitCoreEdit(t *testing.T, m Model, button string) Model {
 	}
 	m, _ = update(m, profileJobMessage(t, cmd))
 	return m
+}
+
+func TestCtrlCNetworkDraftWarnings(t *testing.T) {
+	check := func(t *testing.T, m Model, hint string) {
+		t.Helper()
+		if got := assertCtrlCOnlyWarns(t, m).ctrlQuit.hint; got != hint {
+			t.Errorf("%s/%s/%s: got %q, want %q", m.network.Kind, m.network.Step, m.network.Focus, got, hint)
+		}
+	}
+	t.Run("timers", func(t *testing.T) {
+		m, _ := coreEditorModel(t, network.KeepAliveID, true)
+		check(t, m, ctrlCExitHint)
+		m.network.Field(network.IdleID).SetValue("0015")
+		m.network.Field(network.IntervalID).SetValue("")
+		check(t, m, ctrlCExitHint)
+		m.network.Field(network.IdleID).SetValue("0")
+		check(t, m, ctrlCDiscardHint)
+		if m.network.Problem != "" || m.network.Field(network.IdleID).Err != nil {
+			t.Fatal("checking for a draft must not validate the form in place")
+		}
+		m.network.Field(network.IdleID).SetValue("17")
+		check(t, m, ctrlCDiscardHint)
+		m = submitCoreEdit(t, m, "ports.save")
+		check(t, m, ctrlCDiscardHint)
+		m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEscape))
+		check(t, m, ctrlCExitHint)
+	})
+	for _, id := range []string{network.KeepAliveID, network.DNSOverrideID} {
+		t.Run(id, func(t *testing.T) {
+			m, b := coreEditorModel(t, id, true)
+			check(t, m, ctrlCExitHint)
+			m, _ = update(m, special(tea.KeyEnter))
+			check(t, m, ctrlCDiscardHint)
+			m, _ = update(m, special(tea.KeyEnter))
+			check(t, m, ctrlCExitHint)
+			m, _ = update(m, special(tea.KeyEnter))
+			m = submitCoreEdit(t, m, "ports.save")
+			check(t, m, ctrlCDiscardHint)
+			b.snapshotErr = errors.New("readback failed")
+			m = submitCoreEdit(t, m, "ports.apply")
+			if !m.network.Applied || b.commits != 1 {
+				t.Fatal("expected a committed result")
+			}
+			check(t, m, ctrlCExitHint)
+		})
+	}
+	t.Run("tun", func(t *testing.T) {
+		m, _ := tunEditorModel(t, mihomo.TUNSettings{})
+		defer m.stopRuntime()
+		m, _ = clickTarget(t, m, "tun.field.mtu")
+		check(t, m, ctrlCExitHint)
+		m, _ = update(m, key("5"))
+		check(t, m, ctrlCDiscardHint)
+		m, _ = update(m, special(tea.KeyBackspace))
+		check(t, m, ctrlCExitHint)
+		m, _ = update(m, key("5"), special(tea.KeyEscape))
+		check(t, m, ctrlCExitHint)
+	})
+	t.Run("dns route and query", func(t *testing.T) {
+		m, _ := coreEditorModel(t, network.DNSOverrideID, false)
+		m.snapshot.DNSOverride.Enabled = true
+		if err := m.snapshot.DNSOverride.SetRoutes([]mihomo.DNSRoute{{Domain: "test.example", Real: true}}); err != nil {
+			t.Fatal(err)
+		}
+		m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
+		m.activateNetwork("ports.dnsRoutes")
+		m.layout()
+		m, _ = clickTarget(t, m, "ports.dnsAdd")
+		check(t, m, ctrlCExitHint)
+		m, _ = update(m, paste("draft.example"))
+		check(t, m, ctrlCDiscardHint)
+		m, _ = update(m, special(tea.KeyEscape))
+		m, _ = clickTarget(t, m, "ports.route.row.0")
+		m, _ = update(m, key("m"))
+		m, _ = clickTarget(t, m, "ports.route.query")
+		m, _ = update(m, paste("x"))
+		check(t, m, ctrlCExitHint)
+		m.network.Parent.Textarea(network.NameserversID).SetValue("192.0.2.1")
+		check(t, m, ctrlCDiscardHint)
+		m.snapshot.Generation = "replacement"
+		m.layout()
+		check(t, m, ctrlCExitHint)
+	})
+}
+
+func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, field, value string
+		edited                   bool
+	}{
+		{"upstreams", network.DNSOverrideID, network.NameserversID, "192.0.2.1", true},
+		{"mode", network.DNSOverrideID, network.ModePrefix, "fake-ip", true},
+		{"canceled route", network.DNSOverrideID, "ports.dnsAdd", "draft.example", false},
+		{"idle", network.KeepAliveID, network.IdleID, "17", true},
+		{"invalid interval", network.KeepAliveID, network.IntervalID, "0", true},
+		{"normalized interval", network.KeepAliveID, network.IntervalID, "0015", false},
+		{"blank idle", network.KeepAliveID, network.IdleID, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, b := coreEditorModel(t, tc.kind, false)
+			if tc.kind == network.KeepAliveID {
+				m.snapshot.CoreSettings.DisableKeepAlive = "on"
+				b.snapshot = m.snapshot
+				m.network = network.NewCoreEditor(tc.kind, m.snapshot, m.locale)
+				m.layout()
+			}
+			m, _ = update(m, key("enter"), key("enter"))
+			if m.network.Core.Enabled || assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCExitHint {
+				t.Fatal("toggling an untouched switch created a draft")
+			}
+			m, _ = update(m, key("enter"))
+			switch tc.field {
+			case network.NameserversID:
+				m, _ = clickTarget(t, m, tc.field)
+				m, _ = update(m, paste(tc.value))
+			case network.ModePrefix:
+				m, _ = clickTarget(t, m, tc.field+tc.value)
+			case "ports.dnsAdd":
+				m, _ = clickTarget(t, m, "ports.dnsRoutes")
+				m, _ = clickTarget(t, m, tc.field)
+				m, _ = update(m, paste(tc.value), special(tea.KeyEscape))
+				m, _ = clickTarget(t, m, "ports.dnsBasic")
+			default:
+				m.network.Field(tc.field).SetValue(tc.value)
+			}
+			m, _ = clickTarget(t, m, network.CoreEnabledID)
+			want := ctrlCExitHint
+			if tc.edited {
+				want = ctrlCDiscardHint
+			}
+			if got := assertCtrlCOnlyWarns(t, m).ctrlQuit.hint; got != want {
+				t.Errorf("hidden input warning %q, want %q", got, want)
+			}
+			m, _ = clickTarget(t, m, network.CoreEnabledID)
+			if tc.edited {
+				switch tc.field {
+				case network.NameserversID:
+					if m.network.Textarea(tc.field).Value() != tc.value {
+						t.Fatal("missing upstream draft")
+					}
+				case network.ModePrefix:
+					if m.network.Core.DNS.EnhancedMode != tc.value {
+						t.Fatal("missing DNS mode draft")
+					}
+				default:
+					if field := m.network.Field(tc.field); field.Value() != tc.value || field.Err != nil {
+						t.Fatal("draft check modified or validated the hidden timer")
+					}
+				}
+			}
+			m, _ = clickTarget(t, m, network.CoreEnabledID)
+			m, _ = clickTarget(t, m, "ports.save")
+			if m.busy || m.network.Open || b.requests != 0 || m.ctrlCHasDraft() {
+				t.Fatal("saving while disabled must close without applying the hidden inputs")
+			}
+		})
+	}
 }
 
 func TestKeepAliveRestartReviewFromSettings(t *testing.T) {
@@ -220,6 +381,10 @@ func TestDNSOverrideReviewRequiresExplicitConfirmation(t *testing.T) {
 	if m.network.Step != "review" || m.network.Focus != "ports.back" || strings.Contains(m.screen, "private-path") || b.commits != 0 {
 		t.Fatal("restart confirmation was unsafe or disclosed a private server path")
 	}
+	text := ansi.Strip(m.screen)
+	if strings.Contains(text, m.tr("dns.bootstrap")) || strings.Contains(text, m.tr("dns.proxy")) {
+		t.Fatal("review included advanced servers that were never set")
+	}
 	m, _ = update(m, shiftTab())
 	if m.network.Focus != "ports.apply" {
 		t.Fatal("reverse footer traversal broke")
@@ -227,6 +392,44 @@ func TestDNSOverrideReviewRequiresExplicitConfirmation(t *testing.T) {
 	m = submitCoreEdit(t, m, "ports.apply")
 	if m.network.Open || !m.snapshot.DNSOverride.Enabled || b.commits != 1 {
 		t.Fatal("confirmed DNS edit failed")
+	}
+}
+
+func TestDNSOverrideReviewClearedAdvancedServers(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		t.Run(language, func(t *testing.T) {
+			m, b := coreEditorModel(t, network.DNSOverrideID, true)
+			m.locale = i18n.New(language)
+			saved := mihomo.DNSOverride{
+				Enabled: true, EnhancedMode: "fake-ip", IPv6: "off", Nameservers: "192.0.2.1",
+				Bootstrap: "192.0.2.2", ProxyDNS: "192.0.2.3",
+			}
+			m.snapshot.DNSOverride, b.snapshot.DNSOverride = saved, saved
+			m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
+			m.width, m.height = 40, 24
+			m.layout()
+			m, _ = clickTarget(t, m, "ports.dnsAdvanced")
+			m.network.Textarea("ports.dnsBootstrap").SetValue("")
+			m.network.Textarea("ports.dnsProxy").SetValue("")
+			m = submitCoreEdit(t, m, "ports.save")
+			m, _ = update(m, special(tea.KeyPgDown))
+			assertScreen(t, m, 40, 24)
+			text := ansi.Strip(m.screen)
+			if !strings.Contains(text, m.tr("dns.bootstrap")) || !strings.Contains(text, m.tr("dns.proxy")) ||
+				strings.Count(text, m.tr("dns.inherit")) != 2 || strings.Contains(text, "192.0.2.") {
+				t.Fatal("review must show both released DNS settings without exposing addresses")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.network.Step != "edit" || b.commits != 0 || b.snapshot.DNSOverride != saved {
+				t.Fatal("returning to edit changed the saved DNS settings")
+			}
+			m = submitCoreEdit(t, m, "ports.save")
+			m = submitCoreEdit(t, m, "ports.apply")
+			saved.Bootstrap, saved.ProxyDNS = "", ""
+			if m.network.Open || b.commits != 1 || m.snapshot.DNSOverride != saved {
+				t.Fatal("confirmation did not release exactly the two advanced DNS settings")
+			}
+		})
 	}
 }
 

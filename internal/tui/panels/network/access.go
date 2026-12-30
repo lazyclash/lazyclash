@@ -439,6 +439,18 @@ func (m Editor) AccessReview(d *modal.Document) {
 			}
 			continue
 		}
+		if p.Kind == "proxy" && next[id] == "" {
+			// A disabled listener still saves the number shown on its next activation.
+			kind := portKinds[id]
+			from, enabled := p.Plan.Current.ProxyPort(kind)
+			to, _ := p.Plan.Proposed.ProxyPort(kind)
+			if from != to {
+				if !enabled {
+					old[id] = m.Locale.T("access.pausedPort", from)
+				}
+				next[id] = m.Locale.T("access.pausedPort", to)
+			}
+		}
 		if old[id] != next[id] {
 			d.ReviewRow(m.Locale.T(AccessKey(id)), renderValue(id, old[id])+" → "+renderValue(id, next[id]))
 		}

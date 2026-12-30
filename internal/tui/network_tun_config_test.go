@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -140,9 +141,10 @@ func TestNetworkTUNShowsObservedStateWithoutEditingPolicy(t *testing.T) {
 
 type tunEditorBackend struct {
 	*fakeBackend
-	editor  app.TUNEditor
-	saved   []mihomo.TUNSettings
-	loadErr error
+	editor           app.TUNEditor
+	saved            []mihomo.TUNSettings
+	attempts         int
+	loadErr, saveErr error
 }
 
 func (b *tunEditorBackend) GetTUNSettings(context.Context) (app.TUNEditor, error) {
@@ -150,8 +152,12 @@ func (b *tunEditorBackend) GetTUNSettings(context.Context) (app.TUNEditor, error
 }
 
 func (b *tunEditorBackend) SaveTUNSettings(_ context.Context, generation string, v mihomo.TUNSettings) error {
+	b.attempts++
 	if generation != b.editor.Generation {
 		return errors.New("stale TUN generation")
+	}
+	if b.saveErr != nil {
+		return b.saveErr
 	}
 	b.saved = append(b.saved, v)
 	return nil
@@ -235,6 +241,281 @@ func TestTUNSettingsEditInlineAndSaveReviewedFieldsOnly(t *testing.T) {
 		RouteExcludeAddress: new([]string{"192.0.2.0/24", "fd00::/8"})}
 	if len(b.saved) != 1 || !b.saved[0].Equal(want) || !b.snapshot.TUN {
 		t.Fatalf("saved %+v, switch %t", b.saved, b.snapshot.TUN)
+	}
+}
+
+func TestTUNRevokeCancelPreservesCurrentDraft(t *testing.T) {
+	for _, action := range []string{"enter", "escape", "click", "replacement"} {
+		t.Run(action, func(t *testing.T) {
+			m, b := tunEditorModel(t, mihomo.TUNSettings{})
+			defer m.stopRuntime()
+			m, _ = update(m, paste("Vpn1"))
+			m, _ = clickTarget(t, m, "tun.revoke")
+			checkConfirmationFocus(t, m, "tun", "cancel")
+			if assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCDiscardHint {
+				t.Error("revocation confirmation hid a pending draft from Ctrl+C")
+			}
+			switch action {
+			case "click":
+				m, _ = clickTarget(t, m, "tun.cancel")
+			case "escape":
+				m, _ = update(m, special(tea.KeyEscape), tea.KeyPressMsg{Code: tea.KeyEscape, IsRepeat: true})
+			default:
+				if action == "replacement" {
+					m.snapshot.Generation = "replacement"
+					m.layout()
+					if m.ctrlCHasDraft() {
+						t.Fatal("revocation kept a stale draft")
+					}
+				}
+				m, _ = update(m, special(tea.KeyEnter))
+			}
+			if m.busy || m.form != "" || !m.snapshot.Capabilities.TUNAuthorized || !m.snapshot.TUN || len(b.saved) != 0 {
+				t.Fatal("cancel started an operation or changed the grant or policy")
+			}
+			if action == "replacement" {
+				if m.ctrlCHasDraft() || m.network.TUN.Generation != "" || hasAction(m.targets, "ports.save") {
+					t.Fatal("cancel restored a draft from an obsolete generation")
+				}
+				return
+			}
+			if !m.network.Open || m.network.Step != "edit" || m.network.Field("tun.field.device").Value() != "Vpn1" || !m.ctrlCHasDraft() {
+				t.Fatal("cancel did not return to the pending TUN settings")
+			}
+			m, _ = clickTarget(t, m, "ports.save")
+			if m.network.Step != "review" || m.network.Focus != "ports.back" || len(b.saved) != 0 {
+				t.Fatal("restored draft bypassed review")
+			}
+		})
+	}
+}
+
+func TestTUNPolicyCancelPreservesCurrentDraft(t *testing.T) {
+	for _, id := range []string{"tun.retry", "tun.clear", "tun.reauthorize"} {
+		for _, action := range []string{"escape", "cancel", "replacement", "unchanged"} {
+			t.Run(id+"/"+action, func(t *testing.T) {
+				m, b := tunEditorModel(t, mihomo.TUNSettings{})
+				defer m.stopRuntime()
+				on := id == "tun.reauthorize"
+				m.snapshot.Service.Active, m.snapshot.Service.State, m.snapshot.TUNActual = true, "active", &on
+				m.snapshot.Capabilities.TUNAuthorized, m.snapshot.Capabilities.TUNNeedsRepair = !on, on
+				m.layout()
+				if action != "unchanged" {
+					m, _ = update(m, paste("Vpn1"))
+				}
+				job := m.id
+				m, _ = clickTarget(t, m, id)
+				checkConfirmationFocus(t, m, "tun", "cancel")
+				if m.tunConfirm.authorize != on || m.tunConfirm.enable != (id != "tun.clear") {
+					t.Fatal("unexpected switch or authorization request")
+				}
+				if action == "replacement" {
+					m.snapshot.Generation = "replacement"
+					m.layout()
+				}
+				keep := action == "escape" || action == "cancel"
+				if m.ctrlCHasDraft() != keep {
+					t.Error("exit warning disagrees with the suspended draft")
+				}
+				if action == "escape" {
+					m, _ = update(m, special(tea.KeyEscape), tea.KeyPressMsg{Code: tea.KeyEscape, IsRepeat: true})
+				} else {
+					m, _ = clickTarget(t, m, "tun.cancel")
+				}
+				if m.busy || m.id != job || m.form != "" || b.attempts != 0 || !m.snapshot.TUN ||
+					m.snapshot.Capabilities.TUNAuthorized != !on || m.snapshot.Capabilities.TUNNeedsRepair != on {
+					t.Fatal("cancel submitted a job or changed the switch or permission")
+				}
+				if !keep {
+					if m.ctrlCHasDraft() || m.network.TUN.Generation != "" || hasAction(m.targets, "ports.save") ||
+						action == "unchanged" && m.network.Open {
+						t.Fatal("cancel revived an obsolete or unchanged draft")
+					}
+					return
+				}
+				if !m.network.Open || m.network.Step != "edit" || m.network.Field("tun.field.device").Value() != "Vpn1" || !m.ctrlCHasDraft() {
+					t.Fatal("cancel discarded the pending TUN settings")
+				}
+				m, _ = clickTarget(t, m, "ports.save")
+				if m.network.Step != "review" || m.network.Focus != "ports.back" || b.attempts != 0 {
+					t.Fatal("restored draft bypassed review")
+				}
+			})
+		}
+	}
+}
+
+func TestTUNRepeatedEscapeStopsAtParentEditor(t *testing.T) {
+	m, b := tunEditorModel(t, mihomo.TUNSettings{})
+	defer m.stopRuntime()
+	m, _ = update(m, paste("Vpn1"))
+	for _, id := range []string{"tun.field.dns-mode", "ports.save"} {
+		m, _ = clickTarget(t, m, id)
+		if id == "ports.save" && m.network.Step != "review" || id != "ports.save" && !m.menu.SelectOpen(id) {
+			t.Fatalf("%s did not open", id)
+		}
+		m, _ = update(m, special(tea.KeyEscape), tea.KeyPressMsg{Code: tea.KeyEscape, IsRepeat: true})
+		if !m.network.Open || m.menu.IsOpen() || m.network.Step != "edit" || m.network.Field("tun.field.device").Value() != "Vpn1" {
+			t.Fatalf("held Escape discarded the draft after leaving %s", id)
+		}
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.network.Open || m.ctrlCHasDraft() || len(b.saved) != 0 {
+		t.Fatal("a new Escape should close the editor without saving")
+	}
+}
+
+func pendingTUNSettingsSave(t *testing.T, settings bool) (Model, *tunEditorBackend, tea.Cmd) {
+	t.Helper()
+	return pendingTUNSettingsSaveWithActual(t, settings, nil)
+}
+
+func pendingTUNSettingsSaveWithActual(t *testing.T, settings bool, actual *bool) (Model, *tunEditorBackend, tea.Cmd) {
+	t.Helper()
+	m, b := tunEditorModel(t, mihomo.TUNSettings{})
+	if actual != nil {
+		m.snapshot.Service.Active, m.snapshot.Service.State = true, "active"
+		pinListSource(&m.snapshot, b.editor.Generation)
+		m.snapshot.TUNActual = actual
+		if !*actual {
+			m.snapshot.TUNError = "saved switch is not active"
+		}
+		b.snapshot = m.snapshot
+	}
+	m.closeNetwork()
+	m.layout()
+	if settings {
+		m, _ = clickTarget(t, m, "network.configure")
+	}
+	m, cmd := clickTarget(t, m, "network.tunDetails")
+	m, _ = update(m, profileJobMessage(t, cmd))
+	m, _ = update(m, paste("Vpn1"))
+	m, _ = clickTarget(t, m, "ports.save")
+	m, cmd = clickTarget(t, m, "ports.apply")
+	if !m.busy || m.network.Open || b.attempts != 0 {
+		t.Fatal("saving should leave the originating page available")
+	}
+	b.saveErr = errors.New("fixture rejected settings")
+	return m, b, cmd
+}
+
+func TestRejectedTUNSettingsRequireVerifiedLiveState(t *testing.T) {
+	for _, outcome := range []string{"unknown", "routing error", "known mismatch", "running"} {
+		t.Run(outcome, func(t *testing.T) {
+			actual := outcome != "known mismatch"
+			m, b, cmd := pendingTUNSettingsSaveWithActual(t, false, &actual)
+			defer m.stopRuntime()
+			switch outcome {
+			case "unknown":
+				b.snapshot.TUNActual = nil
+			case "routing error":
+				b.snapshot.TUNActual = nil
+				b.snapshot.TUNNetworkError = true
+				b.snapshot.TUNError = "route check failed"
+			}
+			m, _ = update(m, profileJobMessage(t, cmd))
+			if m.busy || b.attempts != 1 || len(b.saved) != 0 || m.snapshot.TUNReview() != b.snapshot.TUNReview() {
+				t.Fatal("rejected save did not settle on its original process and generation")
+			}
+			if b.snapshot.TUNActual != nil {
+				if !m.network.Open || m.network.TUN.Settings.Device != "Vpn1" || m.network.Problem == "" {
+					t.Fatal("a known runtime state lost the rejected edit")
+				}
+				return
+			}
+			if m.network.Open || m.ctrlCHasDraft() || hasAction(m.targets, "ports.apply") {
+				t.Error("unverified live state restored a rejected edit")
+			}
+			if m.notification.Index(m.notification.operation.ID, "") < 0 || !strings.Contains(m.failure, b.saveErr.Error()) {
+				t.Fatal("missing save error after an inconclusive readback")
+			}
+		})
+	}
+}
+
+func TestTUNRejectedSettingsReturnToEdit(t *testing.T) {
+	for _, settings := range []bool{false, true} {
+		m, b, cmd := pendingTUNSettingsSave(t, settings)
+		defer m.stopRuntime()
+		result := profileJobMessage(t, cmd)
+		m, _ = update(m, result)
+		if m.busy || !m.network.Open || m.network.Step != "edit" || m.network.TUN.Settings.Device != "Vpn1" ||
+			m.network.Problem == "" || !m.ctrlCHasDraft() || hasAction(m.targets, "ports.apply") || b.attempts != 1 || len(b.saved) != 0 {
+			t.Fatalf("rejected edit was not safely restored on %s, focus=%q", m.page, m.focus)
+		}
+		if m.notification.Index(m.notification.operation.ID, "") >= 0 || !strings.Contains(ansi.Strip(m.screen), b.saveErr.Error()) {
+			t.Fatal("rejected write left a pending notification or hid the reason")
+		}
+		m, _ = clickTarget(t, m, "tun.field.device")
+		m, _ = update(m, special(tea.KeyEnd), key("2"))
+		m, _ = clickTarget(t, m, "ports.save")
+		if m.network.Step != "review" || m.network.Focus != "ports.back" || b.attempts != 1 {
+			t.Fatal("retry skipped review")
+		}
+		b.saveErr = nil
+		m, cmd = clickTarget(t, m, "ports.apply")
+		m, _ = update(m, result)
+		if !m.busy || m.network.Open {
+			t.Fatal("an earlier rejection interrupted the new save")
+		}
+		m, _ = update(m, profileJobMessage(t, cmd))
+		if m.busy || m.network.Open || m.ctrlCHasDraft() || b.attempts != 2 || len(b.saved) != 1 || b.saved[0].Device != "Vpn12" {
+			t.Fatal("corrected settings did not commit exactly once")
+		}
+	}
+}
+
+func TestTUNSettingsRejectionNeedsFreshQuitConsent(t *testing.T) {
+	m, _, cmd := pendingTUNSettingsSave(t, false)
+	defer m.stopRuntime()
+	m, _ = confirmCtrlCForTest(m)
+	if !m.ctrlQuit.waiting || m.quitting {
+		t.Fatal("exit did not wait for the save")
+	}
+	m, _ = update(m, profileJobMessage(t, cmd))
+	if m.quitting || m.ctrlQuit.waiting || m.ctrlQuit.hint != ctrlCRetained || !m.network.Open || !m.ctrlCHasDraft() {
+		t.Fatal("exit confirmation from before the rejection discarded the restored settings")
+	}
+}
+
+func TestTUNSettingsSaveDoesNotRestoreUnverifiedOrAbandonedDraft(t *testing.T) {
+	for _, outcome := range []string{"committed-read-error", "read-error", "replacement", "uninstalled", "recovery", "navigation", "focus", "canceled"} {
+		t.Run(outcome, func(t *testing.T) {
+			m, b, cmd := pendingTUNSettingsSave(t, false)
+			defer m.stopRuntime()
+			switch outcome {
+			case "committed-read-error":
+				b.saveErr, b.snapshotErr = nil, errors.New("read failed")
+			case "read-error":
+				b.snapshotErr = errors.New("read failed")
+			case "replacement":
+				b.snapshot.Generation = "replacement"
+			case "uninstalled":
+				b.snapshot.Installed = false
+			case "recovery":
+				b.saveErr = diag.New("diagnostic.profile.reloadRecovery", "recovery required")
+			case "navigation":
+				m, _ = update(m, key("2"))
+				if m.page == "overview" {
+					t.Fatal("save blocked page navigation")
+				}
+			case "focus":
+				m, _ = update(m, special(tea.KeyTab))
+				if m.focus == "network.tunDetails" {
+					t.Fatal("save blocked keyboard navigation")
+				}
+			case "canceled":
+				m.cancelTask(false)
+			}
+			page := m.page
+			m, _ = update(m, profileJobMessage(t, cmd))
+			if m.page != page || m.busy || m.network.Open || m.ctrlCHasDraft() || m.activateNetwork("ports.apply") != nil || b.attempts != 1 {
+				t.Fatal("completion reopened an unsafe draft, changed page or enabled a duplicate write")
+			}
+			if outcome == "committed-read-error" && (len(b.saved) != 1 || !m.snapshotStale || !strings.Contains(m.failure, m.tr("tun.settings.saved"))) {
+				t.Fatal("lost the successful commit receipt on refresh failure")
+			}
+		})
 	}
 }
 

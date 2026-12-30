@@ -365,6 +365,43 @@ func TestProxyAuthExceptionsFollowDraftCredentials(t *testing.T) {
 	check(false)
 }
 
+func TestProxyAuthHiddenExceptionDraftWarnsOnExit(t *testing.T) {
+	const saved = "192.0.2.0/24"
+	b := &fakeBackend{snapshot: settingsTestSnapshot()}
+	b.getProxyAuth = func(context.Context) (app.ProxyAuthSettings, error) {
+		return app.ProxyAuthSettings{SkipAuthPrefixes: saved}, nil
+	}
+	m := openProxyAuthFixture(t, b, 160, 45)
+	defer m.cancel()
+	m, _ = clickTarget(t, m, network.AuthBypassID)
+	fill := func() {
+		for _, field := range []string{"username", "password"} {
+			m, _ = clickTarget(t, m, network.AuthRowID(field, 0))
+			m, _ = update(m, paste("fixture"))
+		}
+	}
+	fill()
+	for _, tc := range []struct{ draft, hint string }{
+		{"192.0.2.1/24", ctrlCExitHint},
+		{"", ctrlCDiscardHint},
+		{"invalid", ctrlCDiscardHint},
+	} {
+		m.network.Textarea(network.SkipAuthPrefixesID).SetValue(tc.draft)
+		m, _ = clickTarget(t, m, network.AuthRowID("remove", 0))
+		if prefixes, err := m.network.AuthPrefixes(); err != nil || prefixes != saved || hasAction(m.targets, "ports.save") {
+			t.Fatal("a hidden exemption draft became savable without an account")
+		}
+		if assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != tc.hint {
+			t.Errorf("unexpected exit warning for hidden draft %q", tc.draft)
+		}
+		m, _ = clickTarget(t, m, network.AuthAddID)
+		fill()
+		if got := m.network.Textarea(network.SkipAuthPrefixesID).Value(); got != tc.draft {
+			t.Fatal("re-adding an account lost the exemption draft")
+		}
+	}
+}
+
 func TestRemovingLastAccountKeepsSavedExceptions(t *testing.T) {
 	const saved = "127.0.0.0/8\n::1/128"
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}

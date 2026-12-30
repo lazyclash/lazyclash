@@ -18,6 +18,8 @@ func (p *Model) SuspendLayout() {
 	p.Controls = nil
 	if p.Step == "review" && p.Focus == "ports.apply" {
 		p.Focus = "ports.back"
+	} else if p.Kind == DNSOverrideID && p.Focus == confirmID {
+		p.Focus = cancelID
 	}
 }
 

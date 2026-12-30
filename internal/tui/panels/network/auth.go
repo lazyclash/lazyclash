@@ -189,7 +189,11 @@ func (m Editor) proxyAuthEdit(d *modal.Document) {
 }
 
 func (m *Model) AuthPrefixes() (string, error) {
-	if area := m.Textarea(SkipAuthPrefixesID); area != nil {
+	return m.authPrefixes(m.Textarea(SkipAuthPrefixesID))
+}
+
+func (m *Model) authPrefixes(area *textarea.Model) (string, error) {
+	if area != nil {
 		return mihomo.NormalizePrefixes(area.Value())
 	}
 	return m.Access.Auth.Current.SkipAuthPrefixes, nil

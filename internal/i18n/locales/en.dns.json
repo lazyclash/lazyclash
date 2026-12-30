@@ -42,6 +42,8 @@
   "dns.probe.failed": "Lookup failed",
   "dns.probe.empty": "No IPv4 records",
   "dns.probe.skipped": "Skipped",
+  "dns.probe.discarded": "Result discarded",
+  "dns.unconfirmed": "The query ran, but the instance, configuration or TUN state changed or could not be verified. Try again.",
   "dns.help.enable": "Enable core DNS for all profiles in this instance. Turn off and save to restore the original configuration and keep your last saved options.\ndns.enable",
   "dns.help.mode": "Fake-IP returns virtual addresses. Redir-Host returns real addresses. Inherit keeps the original mode.\ndns.enhanced-mode",
   "dns.help.ipv6": "Allow DNS to return IPv6 addresses. IPv6 connectivity is configured separately.\ndns.ipv6",

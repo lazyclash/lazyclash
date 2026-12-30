@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -149,6 +150,49 @@ func (m *Model) tunImpact(running bool) string {
 	return m.tr("network.tunConfig.nextStart")
 }
 
+type rejectedTUNSettings struct {
+	editor network.Model
+	review app.TUNReview
+}
+
+// A failed write can still have published a generation. Only return to an
+// unchanged editor when the follow-up snapshot confirms the original target.
+func (m *Model) restoreRejectedTUNSettings(v resultMsg) {
+	save := v.failedTUN
+	if v.actionSucceeded || v.err == nil || diag.RequiresAttention(v.err) || errors.Is(v.err, context.Canceled) ||
+		!v.hasSnapshot || v.snapshotErr != nil || m.listsStale() || !m.snapshot.Installed ||
+		m.snapshot.TUNReview() != save.review || !m.canConfigureTUN() {
+		return
+	}
+	// A running core needs a verified listener and route observation. A
+	// known policy mismatch can still be the reason for editing the settings.
+	if m.snapshot.Service.Active && m.snapshot.TUNActual == nil {
+		return
+	}
+	if m.quitting || m.page != m.notification.operation.Page || m.focus != save.editor.ReturnFocus || m.inputLayer() != layerPage {
+		return
+	}
+	m.network = save.editor
+	m.network.ResumeEditing()
+	m.network.Problem = m.failure
+	// The editor now shows the failure. Retire its global progress card.
+	n := &m.notification
+	if i := n.Index(n.operation.ID, ""); i >= 0 {
+		m.dismissNotificationID(n.Items[i].ID)
+	}
+}
+
+// Only a pending edit needs a return path from the policy confirmation.
+func (m *Model) suspendTUNEditor() *network.Model {
+	var draft *network.Model
+	if m.network.Changed() {
+		editor := m.network
+		draft = &editor
+	}
+	m.closeNetwork()
+	return draft
+}
+
 func (m *Model) networkTUNActivate(id string) tea.Cmd {
 	p := &m.network
 	if !p.Open || p.Kind != "tun" || m.busy || m.quitting || !m.canConfigureTUN() {
@@ -160,9 +204,9 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		if !s.Capabilities.TUNAuthorized && !s.Capabilities.TUNNeedsRepair {
 			return nil
 		}
-		m.closeNetwork()
 		change := m.newTUNConfirmation(false)
 		change.revoke = true
+		change.draft = m.suspendTUNEditor()
 		m.form, m.tunFocus, m.tunConfirm = "tun-confirm", "tun.cancel", change
 		m.input.Blur()
 		return nil
@@ -171,8 +215,12 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		return nil
 	}
 	if id == "tun.retry" || id == "tun.clear" || id == "tun.reauthorize" {
-		m.closeNetwork()
-		return m.tunAction(id != "tun.clear")
+		draft := m.suspendTUNEditor()
+		cmd := m.tunAction(id != "tun.clear")
+		if m.form == "tun-confirm" {
+			m.tunConfirm.draft = draft
+		}
+		return cmd
 	}
 	if draft.Generation == "" || draft.Generation != s.Generation {
 		p.Problem = m.tr("diagnostic.settings.editChanged")
@@ -195,10 +243,15 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		if !ok {
 			return nil
 		}
-		gen, settings := draft.Generation, draft.Settings
+		save := &rejectedTUNSettings{editor: *p, review: s.TUNReview()}
+		success := m.tr("tun.settings.saved")
 		m.closeNetwork()
-		return m.begin(m.tr("tun.applying"), m.tr("tun.settings.saved"), func(ctx context.Context) error {
-			return backend.SaveTUNSettings(ctx, gen, settings)
+		return m.beginAction(m.tr("tun.applying"), func(ctx context.Context) resultMsg {
+			draft := save.editor.TUN
+			if err := backend.SaveTUNSettings(ctx, draft.Generation, draft.Settings); err != nil {
+				return resultMsg{err: err, failedTUN: save}
+			}
+			return resultMsg{success: success}
 		}, notificationOperation{Key: "tun-settings", Context: m.tr("network.tunConfig.title")})
 	}
 	return nil

@@ -9,6 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 	"github.com/nelvko/lazyclash/internal/version"
@@ -21,6 +22,7 @@ type tunConfirmation struct {
 	user, authorize, revoke  bool
 	review                   app.TUNReview
 	impact                   mihomo.TUNImpact
+	draft                    *network.Model // Suspended while reviewing a policy or permission change.
 }
 
 func (m *Model) newTUNConfirmation(enabled bool) tunConfirmation {
@@ -83,7 +85,13 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 	}
 	change := m.tunConfirm
 	m.form, m.tunFocus, m.tunConfirm = "", "", tunConfirmation{}
-	if id == "tun.cancel" || !m.tunAvailable() || !change.revoke && change.enable == m.snapshot.TUN && !m.canRetryTUN(change.enable) {
+	if id == "tun.cancel" {
+		if change.draft != nil {
+			m.network = *change.draft
+		}
+		return nil
+	}
+	if !m.tunAvailable() || !change.revoke && change.enable == m.snapshot.TUN && !m.canRetryTUN(change.enable) {
 		return nil
 	}
 	if change.review != m.snapshot.TUNReview() {
@@ -166,6 +174,9 @@ func (m *Model) tunConfirmationBlock() (int, layout.Block) {
 }
 
 func (m *Model) renderTUNConfirmation(base string) (string, []layout.Region) {
+	if p := m.tunConfirm.draft; p != nil {
+		p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale)
+	}
 	width, b := m.tunConfirmationBlock()
 	if len(b.Targets) == 0 {
 		m.tunFocus = "tun.cancel"

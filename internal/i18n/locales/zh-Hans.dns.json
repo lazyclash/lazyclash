@@ -42,6 +42,8 @@
   "dns.probe.failed": "查询失败",
   "dns.probe.empty": "无 IPv4 记录",
   "dns.probe.skipped": "未查询",
+  "dns.probe.discarded": "结果未采用",
+  "dns.unconfirmed": "已发起查询，但实例、配置或 TUN 状态有变或无法核实。请重试。",
   "dns.help.enable": "为本实例的所有订阅开启内核 DNS。关闭并保存后恢复原配置，保留上次保存的选项。\ndns.enable",
   "dns.help.mode": "Fake-IP 返回虚拟地址，Redir-Host 返回真实地址。沿用配置时保留原模式。\ndns.enhanced-mode",
   "dns.help.ipv6": "控制 DNS 是否返回 IPv6 地址。网络连接的 IPv6 开关单独设置。\ndns.ipv6",
