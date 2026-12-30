@@ -817,6 +817,45 @@ def check_recovery(root, fixture, dns, has_ipv6):
     print("Corrupt-config stop, permission retention and explicit system revocation passed", flush=True)
 
 
+def check_previous_installation(work, binary, root):
+    """Exercise a real old release in the same disposable guest as the new package."""
+    name = "lazyclash-mihomo"
+    home = None if root else work / "user-data/lazyclash"
+    previous = Instance(work, name, root, home, "lazyclash-previous")
+    current = Instance(work, name, root, home, "lazyclash" if root else binary)
+    assert previous.cli("--version").stdout.strip() == b"v0.3.0"
+    previous.install(work / "mihomo")
+    current.owned = previous.owned
+    try:
+        previous.cli("core", "enable")
+        previous.cli("core", "start")
+        before = previous.status()["Service"]
+        base = current.home / "installation"
+
+        def file_id(path):
+            return run(["sudo", "-n", "stat", "-Lc", "%d:%i", path]).stdout
+
+        core = file_id(base / "mihomo")
+        config = run(["sudo", "-n", "sha256sum", base / "current/config.yaml"]).stdout
+        registration = base / "instance.json"
+        old = json.loads(run(["sudo", "-n", "cat", registration]).stdout)
+        assert old.pop("tun_key")
+        after = current.status()
+        assert after["Installed"] and not after["TUN"] and not after["Capabilities"]["tun_authorized"]
+        assert before["Active"] and after["Service"]["Active"] and after["Service"]["Enabled"]
+        assert before["PID"] == after["Service"]["PID"] != 0
+        assert file_id(base / "mihomo") == core
+        assert run(["sudo", "-n", "sha256sum", base / "current/config.yaml"]).stdout == config
+        assert json.loads(run(["sudo", "-n", "cat", registration]).stdout) == old
+        generation = file_id(base / "current")
+        current.cli("core", "restart")
+        assert current.status()["Service"]["Active"] and file_id(base / "current") == generation
+        assert current.process()[2] == 0
+    finally:
+        current.cleanup()
+    print("Verified v0.3.0 in-place upgrade in %s scope" % ("system" if root else "user"), flush=True)
+
+
 def main():
     def interrupted(_signum, _frame):
         raise KeyboardInterrupt("Scope test interrupted; restoring dedicated resources")
@@ -827,12 +866,16 @@ def main():
     parser.add_argument("--proxy-only", action="store_true")
     parser.add_argument("--ui-tun-only", action="store_true")
     parser.add_argument("--geodata-only", action="store_true")
+    parser.add_argument("--check-upgrade", action="store_true")
     args = parser.parse_args()
     work = args.work
     assert os.geteuid() != 0 and work.is_absolute() and re.fullmatch(r"lazyclash-scopes\.[A-Za-z0-9]+", work.name)
     run(["sudo", "-n", "true"])
     from e2e_instance import disposable_product_settings
     with disposable_product_settings(), user_install(work) as binary:
+        if args.check_upgrade:
+            for root in (False, True):
+                check_previous_installation(work, binary, root)
         run_scopes(args, work, binary)
 
 
