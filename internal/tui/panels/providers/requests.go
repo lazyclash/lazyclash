@@ -153,6 +153,7 @@ func (m *Frame) dispatch() tea.Cmd {
 
 func (m *Frame) acceptUpdate(result UpdateResult) tea.Cmd {
 	p := m.Model
+	m.UpdateAccepted = false
 	update, exists := p.updates[result.name]
 	if !p.active || result.Kind != p.kind || result.Source != p.source || p.source != m.Source || result.generation != p.generation || !exists || update.id != result.update || update.state != "updating" {
 		// A closing panel or hot reload retires row state. A dispatched
@@ -165,6 +166,7 @@ func (m *Frame) acceptUpdate(result UpdateResult) tea.Cmd {
 	if update.cancel != nil {
 		update.cancel()
 	}
+	m.UpdateAccepted = true
 	update.cancel, update.err, update.state = nil, result.err, "success"
 	if diag.RequiresAttention(result.err) {
 		update.state = "unconfirmed"

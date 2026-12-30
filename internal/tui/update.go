@@ -576,10 +576,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		cmd = tea.Batch(cmd, lookup)
 	}
 	nextRules := m.syncRules()
-	var nextProviders tea.Cmd
-	if m.providersOpen {
-		nextProviders = m.providerFrame().Sync()
-	}
+	nextProviders := m.syncProviders()
 	if expiry := m.syncProfileExpiry(msg, previousPage); expiry != nil {
 		cmd = tea.Batch(cmd, expiry)
 	}

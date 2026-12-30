@@ -2,13 +2,11 @@ package overview
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/netprobe"
 )
 
@@ -33,10 +31,48 @@ func ProxyAvailable(s app.Snapshot) bool {
 
 type proxyRoute struct {
 	pid                   int
-	started               uint64
+	started, restarts     uint64
 	profile, recipe, mode string
-	groups                []controller.Group
-	groupsKnown           bool
+	groups                []groupRoute
+}
+
+// A provider can replace a selected adapter without changing its name.
+// Static adapters are already covered by the pinned recipe.
+type groupRoute struct {
+	group, node  string
+	resolved     bool
+	provider, id string
+	updated      time.Time
+}
+
+func (r *proxyRoute) observeGroups(s *app.Snapshot) bool {
+	next := make([]groupRoute, len(s.Groups))
+	changed := r.groups != nil && len(r.groups) != len(next)
+	for i, g := range s.Groups {
+		member, ok := s.ProxyMembers.Lookup(s.Proxies, g.Name, g.Now)
+		choice := groupRoute{group: g.Name, node: g.Now, resolved: ok && s.ProxyMembersDiagnostic == nil}
+		if choice.resolved && member.Provider != "" {
+			choice.provider, choice.id = member.Provider, member.Proxy.ID
+			if choice.id == "" {
+				choice.updated = member.ProviderUpdatedAt.UTC()
+			}
+		}
+		if i < len(r.groups) {
+			old := r.groups[i]
+			switch {
+			case old.group != choice.group || old.node != choice.node:
+				changed = true
+			case !choice.resolved:
+				// Preserve the last observation across a partial provider read.
+				choice = old
+			case old.resolved && old != choice:
+				changed = true
+			}
+		}
+		next[i] = choice
+	}
+	r.groups = next
+	return changed
 }
 
 // The pinned profile, mode and proxy groups come from independent reads.
@@ -47,19 +83,14 @@ func (r *proxyRoute) observeRoute(snapshot app.Snapshot) bool {
 	changed := r.profile != snapshot.Applied || r.recipe != snapshot.AppliedRecipeHash
 	if changed {
 		r.profile, r.recipe = snapshot.Applied, snapshot.AppliedRecipeHash
-		r.mode, r.groups, r.groupsKnown = "", nil, false
+		r.mode, r.groups = "", nil
 	}
 	if mode := snapshot.Mode.Actual; mode != "" && snapshot.Mode.Error == "" {
 		changed = changed || (r.mode != "" && r.mode != mode)
 		r.mode = mode
 	}
 	if snapshot.APIError == "" || snapshot.Groups != nil {
-		if r.groupsKnown && !slices.EqualFunc(r.groups, snapshot.Groups, func(a, b controller.Group) bool {
-			return a.Name == b.Name && a.Now == b.Now
-		}) {
-			changed = true
-		}
-		r.groups, r.groupsKnown = snapshot.Groups, true
+		changed = r.observeGroups(&snapshot) || changed
 	}
 	return changed
 }
@@ -82,11 +113,32 @@ func (m *Model) clearLookups() {
 	m.websiteTests.clear()
 }
 
+// A provider update can take effect even if its reply or the following
+// member read is lost. The regular service heartbeat does not read members.
+func (m *Model) ProviderUpdated(name string) {
+	if name == "" {
+		return
+	}
+	// A failed first directory read leaves the selected source unknown.
+	// A successful read with no groups records a non-nil empty slice.
+	if m.route.groups == nil {
+		m.clearLookups()
+		return
+	}
+	for _, choice := range m.route.groups {
+		if choice.provider == name || !choice.resolved && choice.node != "" {
+			m.clearLookups()
+			return
+		}
+	}
+}
+
 func (m *Model) ObserveCore(snapshot app.Snapshot) {
 	service := snapshot.Service
-	if !ProxyAvailable(snapshot) || m.route.pid != service.PID || m.route.started != service.StartTimestampMonotonic {
+	if !ProxyAvailable(snapshot) || m.route.pid != service.PID ||
+		m.route.started != service.StartTimestampMonotonic || m.route.restarts != service.Restarts {
 		m.clearLookups()
-		m.route = proxyRoute{pid: service.PID, started: service.StartTimestampMonotonic}
+		m.route = proxyRoute{pid: service.PID, started: service.StartTimestampMonotonic, restarts: service.Restarts}
 	}
 }
 
