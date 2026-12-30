@@ -17,6 +17,23 @@ func (m *Model) canOpenProviders(kind providers.Kind) bool {
 		providers.AccessFor(m.backend, kind).Available()
 }
 
+func (m *Model) providerSource() providers.Source {
+	return m.providers.ObserveSource(corestatus.ListSourceOf(&m.snapshot), m.snapshot.Applied, m.snapshot.RunningVersion)
+}
+
+func (m *Model) syncProviders() tea.Cmd {
+	if !m.providersOpen {
+		// A write can still return after closing the panel.
+		m.providerSource()
+		return nil
+	}
+	cmd := m.providerFrame().Sync()
+	if m.providerBatch.operation != 0 && !m.providers.HasActiveUpdates() {
+		m.providerBatch = providerBatch{}
+	}
+	return cmd
+}
+
 func (m *Model) providerFrame() *providers.Frame {
 	kind := m.providers.Kind()
 	visible := m.providersOpen && !m.listsStale() && m.page == string(kind) && !m.busy && !m.quitting && !m.sidebarOpen &&
@@ -25,9 +42,7 @@ func (m *Model) providerFrame() *providers.Frame {
 		Decorations: m.decorations,
 		Icons:       m.icons(),
 		Model:       &m.providers, Context: m.ctx, Access: providers.AccessFor(m.backend, kind), Locale: m.locale,
-		Source: providers.Source{
-			ListSource: corestatus.ListSourceOf(&m.snapshot), Profile: m.snapshot.Applied, Version: m.snapshot.RunningVersion,
-		},
+		Source:       m.providerSource(),
 		PointerFocus: m.dialogPointer, Focus: *m.dialogFocus(), Hover: m.hover, Visible: visible, Disabled: m.busy || m.quitting, Plain: m.lowColor(),
 	}
 }
@@ -70,7 +85,7 @@ func (m *Model) updateProviders(msg tea.Msg) tea.Cmd {
 	// changed the current core before returning an error or being canceled.
 	cmd := frame.Update(msg)
 	if result, ok := msg.(providers.UpdateResult); ok {
-		if result.Err() == nil && frame.UpdateSucceeded(result.ProviderName()) {
+		if frame.UpdateAccepted && result.Err() == nil {
 			m.publishProviderSuccess(result.Kind, result.ProviderName())
 		}
 		if frame.DetachedWarning != nil {
@@ -87,6 +102,7 @@ func (m *Model) updateProviders(msg tea.Msg) tea.Cmd {
 			case providers.Rules:
 				m.rules.ResetRead()
 			case providers.Proxies:
+				m.overview.ProviderUpdated(result.ProviderName())
 				refresh = m.requestCoreRefresh()
 			}
 		}

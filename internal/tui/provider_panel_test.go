@@ -15,6 +15,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/panels/providers"
 )
 
@@ -359,6 +361,238 @@ func TestProxyProviderRefreshAfterCloseFollowsAnEarlierRead(t *testing.T) {
 				t.Fatalf("closed provider result did not reach the main list: reads=%d groups=%v", b.snapshotReads, m.snapshot.Groups)
 			}
 		})
+	}
+}
+
+func TestProviderUpdateFollowedByPartialDirectoryRead(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		selected bool
+		err      error
+	}{
+		{"selected", true, nil},
+		{"lost reply", true, errors.New("reply lost")},
+		{"unselected", false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, b := proxyProviderPanelModel(t)
+			defer m.stopCoreStatus()
+			defer m.overview.Stop()
+			feed := b.proxies[0].Name
+			b.snapshot.MixedPort = 7890
+			b.snapshot.Groups = []controller.Group{{Name: "FINAL", Type: "Selector", All: []string{"Tokyo"}, Now: "Tokyo"}}
+			b.snapshot.ProxyMembers = controller.ProxyMembers{"FINAL": {"Tokyo": {
+				Provider: feed, Proxy: controller.Proxy{Name: "Tokyo", Type: "Socks5", ID: "original"},
+			}}}
+			m.adoptSnapshot(b.snapshot)
+			b.lookupIPInfo = func(context.Context) (netprobe.IPInfo, error) {
+				return netprobe.IPInfo{IP: "203.0.113.10"}, nil
+			}
+			lookup := m.overview.SyncIP(t.Context(), b.LookupIPInfo, m.snapshot, true, true, false, true)
+			if lookup == nil {
+				t.Fatal("initial lookup did not start")
+			}
+			m.overview.AcceptIP(lookup().(overview.IPResult))
+			if !tc.selected {
+				feed = b.proxies[1].Name
+			}
+			b.update = func(context.Context, string) error {
+				b.snapshot.ProxyMembers = nil
+				b.snapshot.ProxyMembersDiagnostic = errors.New("temporarily unavailable")
+				return tc.err
+			}
+			m.focus = "provider.update." + feed
+			write, _ := m.handleKey(special(tea.KeyEnter))
+			result := write()
+			m.closeProviders()
+			refresh := m.updateProviders(result)
+			if refresh == nil {
+				t.Fatal("provider completion missed its directory refresh")
+			}
+			m.acceptCoreStatus(refresh().(coreStatusMsg))
+			m.page = "overview"
+			if got := m.syncIPInfo(false) != nil; got != tc.selected {
+				t.Fatalf("automatic lookup=%v, updated selected provider=%v", got, tc.selected)
+			}
+		})
+	}
+}
+
+func TestProviderUpdateBeforeFirstGroupRead(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		missing    bool
+		recovering bool
+	}{
+		{"directory unavailable", true, false},
+		{"directory recovers after return", true, true},
+		{"confirmed empty", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, b := proxyProviderPanelModel(t)
+			defer m.stopCoreStatus()
+			defer m.overview.Stop()
+			m.closeProviders()
+			b.snapshot.AppliedRecipeHash = "new-profile"
+			b.snapshot.MixedPort = 7890
+			b.snapshot.Groups, b.snapshot.Proxies, b.snapshot.ProxyMembers = nil, nil, nil
+			if tc.missing {
+				b.snapshot.APIError = "proxy directory unavailable"
+			}
+			m.adoptSnapshot(b.snapshot)
+			queries := 0
+			b.lookupIPInfo = func(ctx context.Context) (netprobe.IPInfo, error) {
+				queries++
+				return netprobe.IPInfo{IP: "203.0.113.10"}, ctx.Err()
+			}
+			m.handleKey(key("1"))
+			m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
+			site := m.overview.Sites()[0]
+			setWebsiteResult(&m, site, netprobe.WebsiteResult{StatusCode: 200, Duration: 37 * time.Millisecond})
+			m.layout()
+			if visibleLatencyLabel(t, m, overview.WebsiteActionID(site)) != "37 ms" || queries != 1 {
+				t.Fatal("initial probes did not publish")
+			}
+			m.handleKey(key("2"))
+			m.syncIPInfo(false)
+			read := m.activate("proxies.providers")
+			m.updateProviders(read())
+			feed := b.proxies[0].Name
+			m.focus = "provider.update." + feed
+			m.layout()
+			write, _ := m.handleKey(special(tea.KeyEnter))
+			result := write()
+			m.handleKey(special(tea.KeyEscape))
+			refresh := m.updateProviders(result)
+			if m.providersOpen || refresh == nil || m.syncIPInfo(false) != nil {
+				t.Fatal("expected only a directory read on the proxies page")
+			}
+			if tc.recovering {
+				b.snapshot.APIError = ""
+				b.snapshot.Groups = []controller.Group{{Name: "FINAL", Type: "Selector", Now: "Tokyo", All: []string{"Tokyo"}}}
+			}
+			m.handleKey(key("1"))
+			lookup := m.syncIPInfo(false)
+			if (lookup != nil) != tc.missing {
+				t.Fatalf("lookup requested=%v, missing directory=%v", lookup != nil, tc.missing)
+			}
+			m.layout()
+			if kept := visibleLatencyLabel(t, m, overview.WebsiteActionID(site)) == "37 ms"; kept == tc.missing {
+				t.Fatalf("kept previous website latency=%v, missing directory=%v", kept, tc.missing)
+			}
+			if lookup != nil {
+				m.overview.AcceptIP(lookup().(overview.IPResult))
+			}
+			m.acceptCoreStatus(refresh().(coreStatusMsg))
+			m.handleKey(key("2"))
+			m.syncIPInfo(false)
+			m.handleKey(key("1"))
+			if m.syncIPInfo(false) != nil || (queries == 2) != tc.missing {
+				t.Fatalf("unexpected repeat lookup after directory read, queries=%d", queries)
+			}
+		})
+	}
+}
+
+func TestProviderVersionArrivesDuringUpdate(t *testing.T) {
+	for _, scenario := range []string{"batch", "closed", "changed", "closed then changed"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, b := proxyProviderPanelModel(t)
+			defer func() { m.providers.Stop(); m.stopRuntime(); m.stopCoreStatus(); m.overview.Stop() }()
+			m.closeProviders()
+			startListRuntime(&m)
+			m.snapshot.RunningVersion, m.snapshot.MixedPort = "", 7890
+			feed := b.proxies[0].Name
+			m.snapshot.Groups = []controller.Group{{Name: "FINAL", Type: "Selector", All: []string{"Tokyo"}, Now: "Tokyo"}}
+			m.snapshot.ProxyMembers = controller.ProxyMembers{"FINAL": {"Tokyo": {
+				Provider: feed, Proxy: controller.Proxy{Name: "Tokyo", Type: "Socks5", ID: "original"},
+			}}}
+			b.snapshot = m.snapshot
+			m.adoptSnapshot(b.snapshot)
+			b.lookupIPInfo = func(ctx context.Context) (netprobe.IPInfo, error) {
+				return netprobe.IPInfo{IP: "203.0.113.10"}, ctx.Err()
+			}
+			m.handleKey(key("1"))
+			m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
+			m.handleKey(key("2"))
+			m.updateProviders(m.openProviders(providers.Proxies)())
+			m.focus = "providers.all"
+			m.layout()
+			cmd, _ := m.handleKey(special(tea.KeyEnter))
+			pending := providerMessages(cmd)
+			if len(pending) != 3 {
+				t.Fatal("expected three running updates and two queued")
+			}
+			closed := strings.HasPrefix(scenario, "closed")
+			if closed {
+				m.handleKey(special(tea.KeyEscape))
+			}
+			b.snapshot.RunningVersion = "v1"
+			m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: []app.RuntimeEvent{{
+				Source: app.RuntimeVersion, Instance: m.runtime.instance, Snapshot: app.RuntimeSnapshot{RunningVersion: "v1"},
+			}}})
+			if m.snapshot.RunningVersion != "v1" || m.providersOpen == closed {
+				t.Fatal("version event did not reach the original panel state")
+			}
+			if strings.HasSuffix(scenario, "changed") {
+				if !closed {
+					m.updateProviders(pending[1])
+					if m.providerBatch.operation == 0 {
+						t.Fatal("missing partial batch summary")
+					}
+				}
+				b.snapshot.RunningVersion = "v2"
+				m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: b.snapshot})
+				if m.snapshot.RunningVersion != "v2" || m.providers.HasActiveUpdates() || m.providerBatch.operation != 0 {
+					t.Fatal("a different known version inherited the update queue")
+				}
+				if m.updateProviders(pending[0]) != nil || m.statusCancel != nil || m.runtime.refreshNeeded {
+					t.Fatal("an update started before v1 was known refreshed v2")
+				}
+				return
+			}
+			for _, result := range pending {
+				drainProviderUpdates(t, &m, m.updateProviders(result))
+			}
+			if b.snapshotReads != 1 || m.providers.HasActiveUpdates() {
+				t.Fatalf("version discovery lost the directory refresh or queue, reads=%d", b.snapshotReads)
+			}
+			if closed {
+				if len(b.updates) != 3 || m.providersOpen || len(m.notification.Items) != 0 {
+					t.Fatal("closed panel resumed its queue or announced a detached success")
+				}
+			} else if len(b.updates) != 5 || len(m.notification.Items) != 1 || m.notification.Items[0].Message != m.tr("providers.success_count.proxies", 5) {
+				t.Fatal("version discovery interrupted the batch or split its summary")
+			}
+			m.closeProviders()
+			m.handleKey(key("1"))
+			if m.syncIPInfo(false) == nil {
+				t.Fatal("the selected provider retained the previous exit IP")
+			}
+		})
+	}
+}
+
+func TestProviderLateSuccessDoesNotBorrowReopenedRow(t *testing.T) {
+	m, b := proxyProviderPanelModel(t)
+	defer func() { m.providers.Stop(); m.stopCoreStatus() }()
+	start := func() tea.Msg {
+		m.focus = "provider.update." + b.proxies[0].Name
+		cmd, _ := m.handleKey(special(tea.KeyEnter))
+		return cmd()
+	}
+	old := start()
+	m.closeProviders()
+	m.updateProviders(m.openProviders(providers.Proxies)())
+	m.layout()
+	m.updateProviders(start())
+	if len(m.notification.Items) != 1 {
+		t.Fatal("reopened panel did not report its successful update")
+	}
+	operation := m.notification.Items[0].Operation
+	m.updateProviders(old)
+	if len(m.notification.Items) != 1 || m.notification.Items[0].Operation != operation {
+		t.Fatal("late success from a closed panel replaced the new notification")
 	}
 }
 

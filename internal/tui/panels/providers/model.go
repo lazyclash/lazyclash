@@ -39,7 +39,8 @@ type proxyProviderBackend interface {
 // Source identifies the core state that supplied the panel's data.
 type Source struct {
 	corestatus.ListSource
-	Profile, Version string
+	Profile  string
+	revision uint64
 }
 
 // Access contains the use cases available for one provider kind.
@@ -142,7 +143,8 @@ type rowUpdate struct {
 
 type Model struct {
 	kind                        Kind
-	source                      Source
+	source, observed            Source
+	version                     string
 	snapshot                    snapshot
 	search                      textinput.Model
 	selected                    string
@@ -251,10 +253,16 @@ func (p Model) HasActiveUpdates() bool {
 	return false
 }
 
-// UpdateSucceeded is true only after the matching row accepted a successful
-// completion. It prevents a late result from a closed panel becoming a toast.
-func (p Model) UpdateSucceeded(name string) bool {
-	return name != "" && p.updates[name].state == "success"
+// ObserveSource keeps request identities stable when the version handshake
+// finishes after the directory read. Once known, a change (including loss of
+// the version) retires even requests dispatched before that first handshake.
+func (p *Model) ObserveSource(list corestatus.ListSource, profile, version string) Source {
+	s := &p.observed
+	if s.ListSource != list || s.Profile != profile || p.version != "" && p.version != version {
+		s.revision++
+	}
+	s.ListSource, s.Profile, p.version = list, profile, version
+	return *s
 }
 
 // Open retains the previous query and selection when reopening the same kind.
@@ -333,6 +341,7 @@ type Frame struct {
 
 	CloseRequested  bool
 	SourceChanged   bool
+	UpdateAccepted  bool
 	DetachedWarning error
 }
 

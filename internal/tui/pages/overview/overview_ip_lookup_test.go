@@ -11,8 +11,96 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/service"
 )
+
+func TestOverviewSameNameProviderReplacementDiscardsProbes(t *testing.T) {
+	for _, tc := range []struct {
+		name, id string
+		change   func(*controller.ProxyMember)
+	}{
+		{"adapter ID", "original", func(m *controller.ProxyMember) { m.Proxy.ID = "other" }},
+		{"provider", "same", func(m *controller.ProxyMember) { m.Provider = "other" }},
+		{"older core", "", func(m *controller.ProxyMember) { m.ProviderUpdatedAt = time.Unix(500, 0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var m Model
+			defer m.Stop()
+			node := controller.ProxyMember{
+				Provider: "feed", ProviderUpdatedAt: time.Unix(100, 0),
+				Proxy: controller.Proxy{Name: "Tokyo", Type: "Socks5", ID: tc.id},
+			}
+			s := app.Snapshot{
+				Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active", PID: 10},
+				Groups:       []controller.Group{{Name: "Route", Now: "Tokyo"}},
+				ProxyMembers: controller.ProxyMembers{"Route": {"Tokyo": node}},
+			}
+			m.ObserveRoute(s)
+			ip := m.SyncIP(t.Context(), func(ctx context.Context) (netprobe.IPInfo, error) {
+				return netprobe.IPInfo{IP: "203.0.113.1"}, ctx.Err()
+			}, s, true, true, false, false)
+			site := prefs.DefaultWebsites()[0]
+			m.SetSites([]prefs.Website{site})
+			test := func(ctx context.Context, _ prefs.Website) (netprobe.WebsiteResult, error) {
+				return netprobe.WebsiteResult{StatusCode: 200}, ctx.Err()
+			}
+			probe, _ := m.TestWebsites(t.Context(), test, WebsiteActionID(site))
+
+			partial := s
+			partial.ProxyMembers, partial.ProxyMembersDiagnostic = nil, errors.New("not available")
+			m.ObserveRoute(partial)
+			if !m.ipInfo.loading || !m.WebsiteTestsPending() {
+				t.Fatal("temporary metadata failure interrupted probes")
+			}
+			tc.change(&node)
+			s.ProxyMembers["Route"]["Tokyo"] = node
+			m.ObserveRoute(s)
+			ipMsg, siteMsg := ip().(IPResult), probe().(WebsiteTestResult)
+			if !errors.Is(ipMsg.err, context.Canceled) || !errors.Is(siteMsg.err, context.Canceled) {
+				t.Fatal("probes started on the replaced provider node were not canceled")
+			}
+			ipMsg.err, siteMsg.err = nil, nil
+			m.AcceptIP(ipMsg)
+			m.AcceptWebsiteTest(t.Context(), test, siteMsg)
+			if m.ipInfo.info.IP != "" || !m.ipInfo.checkedAt.IsZero() || len(m.websiteTests.rows) != 0 {
+				t.Fatal("late results from the old provider node were published")
+			}
+		})
+	}
+}
+
+func TestOverviewOnlyInvalidatesProbesOnRouteChange(t *testing.T) {
+	s := app.Snapshot{
+		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active", PID: 10},
+		Groups: []controller.Group{{Name: "Route", Now: "Tokyo"}},
+	}
+	var m Model
+	m.ObserveRoute(s)
+	m.ipInfo.info.IP = "203.0.113.1"
+	member := controller.ProxyMember{Provider: "feed", Proxy: controller.Proxy{Type: "Socks5", ID: "same"}}
+	s.ProxyMembers = controller.ProxyMembers{"Route": {"Tokyo": member}}
+	m.ObserveRoute(s)
+	member.Proxy.History = []controller.ProxyHistory{{Delay: 500}}
+	member.ProviderUpdatedAt = time.Unix(500, 0)
+	s.ProxyMembers["Route"]["Tokyo"] = member
+	s.ProxyMembers["Route"]["Paris"] = controller.ProxyMember{Provider: "other"}
+	m.ObserveRoute(s)
+	if m.ipInfo.info.IP == "" {
+		t.Fatal("metadata, health history or an unselected node caused a new lookup")
+	}
+	s.Groups[0].Now = "Paris"
+	m.ObserveRoute(s)
+	if m.ipInfo.info.IP != "" {
+		t.Fatal("reusing the group slice hid a route change")
+	}
+	m.ipInfo.info.IP = "203.0.113.2"
+	s.Service.Restarts++
+	m.ObserveCore(s)
+	if m.ipInfo.info.IP != "" {
+		t.Fatal("a new service inherited the IP from the previous process")
+	}
+}
 
 func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	info := netprobe.IPInfo{IP: "203.0.113.1"}
