@@ -223,7 +223,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	} else if m.ctrlQuit.hint != "" {
 		switch msg.(type) {
 		case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg, tea.BlurMsg:
+			intercepted := m.ctrlCNoticeIntercepts(msg)
 			m.ctrlQuit = ctrlCState{}
+			if intercepted {
+				return nil
+			}
 		}
 	}
 	switch msg.(type) {
@@ -549,6 +553,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		cmd = tea.Batch(cmd, exit)
 	}
 	m.reconcileStartPort()
+	m.discardStaleProxyCopy()
 	m.syncNotification()
 	inline := m.syncInlineInstall()
 	m.reconcileProfiles()

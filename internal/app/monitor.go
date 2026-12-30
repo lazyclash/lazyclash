@@ -323,7 +323,7 @@ func (a *App) closeConnection(ctx context.Context, id string, start *time.Time, 
 			return err
 		}
 		for _, connection := range connections.Connections {
-			if connection.ID == id && (start == nil || connection.Start.Equal(*start)) {
+			if connection.ID == id && (start == nil || !start.IsZero() && connection.Start.Equal(*start)) {
 				return client.CloseConnection(ctx, id)
 			}
 		}

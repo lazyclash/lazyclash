@@ -311,3 +311,22 @@ func TestWebsiteListDragAcrossScrolledRows(t *testing.T) {
 		t.Fatal("overview did not reflect saved order")
 	}
 }
+
+func TestCtrlCCancelsWebsiteDrag(t *testing.T) {
+	m, _ := overviewWebsiteDragModel(t, 3)
+	sites := slices.Clone(m.overview.Sites())
+	name := websitePointer(t, m, overview.WebsiteDragID(sites[0]))
+	drop := websitePointer(t, m, overview.WebsiteDragID(sites[1]))
+	m, _ = update(m, tea.MouseClickMsg(name), tea.MouseMotionMsg(drop))
+	if !m.overview.Dragging() || !hasAction(m.targets, "website.drop."+sites[1].URL) {
+		t.Fatal("missing drag preview")
+	}
+	m, _ = update(m, ctrlC())
+	if m.overview.Dragging() || hasAction(m.targets, "website.drop."+sites[1].URL) {
+		t.Fatal("Ctrl+C did not remove the website drag preview")
+	}
+	m, _ = update(m, tea.MouseReleaseMsg(drop))
+	if m.busy || m.overview.WebsiteTestsPending() || !slices.Equal(m.overview.Sites(), sites) {
+		t.Fatal("late release moved or tested a website")
+	}
+}

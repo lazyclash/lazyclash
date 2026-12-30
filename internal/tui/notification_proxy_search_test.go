@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
@@ -39,6 +41,40 @@ func TestNotificationLeavesProxySearchVisible(t *testing.T) {
 				if got := findTarget(t, m, "proxies.search"); got != search {
 					t.Fatalf("%s notification moved or removed proxy search: %+v", operation, got)
 				}
+			}
+		})
+	}
+}
+
+func TestProxySearchRefreshBehindNotificationDetails(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m, backend := proxiesModel(t, width, 28)
+			m, _ = update(m, key("/"), paste("HK"), special(tea.KeyEnter))
+			assertFocus(t, m, "node.0.1")
+
+			m.reportProxyDelayError(errors.New(strings.Repeat("Delay test failed. ", 60)))
+			m.layout()
+			read := m.requestCoreRefresh()
+			id := m.notification.Items[0].ID
+			m, _ = click(m, noticeTarget(t, m, fmt.Sprintf("notification.details.%d", id)))
+			if !m.notification.Panel.Open || m.notification.restoreFocus != "node.0.1" {
+				t.Fatal("notification did not cover the focused result")
+			}
+
+			members := backend.snapshot.Groups[0].All
+			members[1], members[2] = members[2], members[1]
+			m, _ = update(m, read())
+			if !m.notification.Panel.Open || m.focus != "notification.panel" || backend.selections != 0 {
+				t.Fatal("refresh interrupted notification details or selected a node")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.proxies.Search.Value() != "HK" || m.focus != "node.0.2" {
+				t.Errorf("after reorder: query %q, focus %q", m.proxies.Search.Value(), m.focus)
+			}
+			m, cmd := update(m, special(tea.KeyEnter))
+			if cmd == nil || m.proxies.PendingGroup != "PROXY" || m.proxies.PendingNode != "HK 01" {
+				t.Fatalf("Enter targeted %s/%s after reorder", m.proxies.PendingGroup, m.proxies.PendingNode)
 			}
 		})
 	}

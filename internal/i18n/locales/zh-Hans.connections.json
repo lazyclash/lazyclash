@@ -29,6 +29,7 @@
   "connections.tab_active": "活动中",
   "connections.tab_closed": "已关闭",
   "connections.archived": "已关闭 · 只读",
+  "connections.start_unavailable": "缺少开始时间 · 只读",
   "connections.archived_hint": "流量总量取自最后一次采样。",
   "connections.clear_history": "清空全部本地历史（%d）",
   "connections.clear_history_short": "清空 %d",

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -286,6 +287,76 @@ func TestProxiesSearchKeepsFocusedMemberWhenInventoryReorders(t *testing.T) {
 	actionCmd(t, cmd)()
 	if backend.snapshot.Groups[0].Now != "HK 01" {
 		t.Fatalf("Enter selected a different member after reorder: %s", backend.snapshot.Groups[0].Now)
+	}
+}
+
+func TestProxiesSearchResultMovesIntoPreSearchSlot(t *testing.T) {
+	for _, action := range []string{"enter", "exact", "click", "notification", "removed", "escape"} {
+		t.Run(action, func(t *testing.T) {
+			m, backend := proxiesModel(t, 160, 32)
+			defer m.stopRuntime()
+			pinListSource(&backend.snapshot, "search")
+			m, _ = update(m, m.requestCoreRefresh()())
+			setProxyTestGroup(&m, "PROXY")
+			m.focus = "group.0"
+			m.layout()
+			m, _ = update(m, special(tea.KeyDown), special(tea.KeyRight), special(tea.KeyRight))
+			assertFocus(t, m, "node.0.2") // HK 02
+			query := "HK"
+			if action == "exact" {
+				query = "HK 01"
+			}
+			m, _ = update(m, key("/"), paste(query), special(tea.KeyEnter))
+			assertFocus(t, m, "node.0.1") // HK 01
+			want := m.snapshot.ProxySelection("PROXY", "HK 01")
+
+			read := m.requestCoreRefresh()
+			if action == "notification" {
+				id := publishNotice(&m, "fixture", "error", strings.Repeat("Independent failure. ", 60))
+				m, _ = click(m, noticeTarget(t, m, fmt.Sprintf("notification.details.%d", id)))
+				if !m.notification.Panel.Open {
+					t.Fatal("notification did not cover the search")
+				}
+			}
+			members := backend.snapshot.Groups[0].All
+			members[1], members[2] = members[2], members[1]
+			if action == "removed" {
+				members[2] = "JP 02"
+			}
+			m, _ = update(m, read())
+			if action == "notification" {
+				m, _ = update(m, special(tea.KeyEscape))
+			}
+			if action == "removed" {
+				assertFocus(t, m, "group.0")
+				m, _ = update(m, special(tea.KeyEnter))
+				if m.busy || backend.selections != 0 {
+					t.Fatal("missing result activated a replacement")
+				}
+				return
+			}
+			if m.focus != "node.0.2" || !hasAction(m.targets, m.focus) || backend.selections != 0 {
+				t.Errorf("refreshed result lost focus or activated early: %s", m.focus)
+			}
+			if action == "escape" {
+				m, _ = update(m, special(tea.KeyEscape))
+				assertFocus(t, m, "node.0.1") // HK 02 moved too.
+				if m.proxies.SearchReturn != nil || backend.selections != 0 {
+					t.Fatal("Escape did not restore the original directory")
+				}
+				return
+			}
+			var cmd tea.Cmd
+			if action == "click" {
+				m, cmd = clickTarget(t, m, "node.0.2")
+			} else {
+				m, cmd = update(m, special(tea.KeyEnter))
+			}
+			m, _ = update(m, actionCmd(t, cmd)())
+			if backend.selections != 1 || backend.selection != want || m.snapshot.Groups[0].Now != "HK 01" {
+				t.Fatal("activation did not submit the searched member and its original source")
+			}
+		})
 	}
 }
 

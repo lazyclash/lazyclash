@@ -56,8 +56,9 @@ func (m *Model) checkRuleReturn(refreshed bool) {
 	m.pageViews["rules"] = pageViewState{focus: "rules.search"}
 	// A source change can clear the list before the new read finishes.
 	// In that gap focus repair falls back to the page, losing the row ID.
-	if refreshed && (m.focus == "content" || strings.HasPrefix(m.focus, "rule.")) {
-		m.focus = "rules.search"
+	focus := m.dialogFocus()
+	if refreshed && (*focus == "content" || strings.HasPrefix(*focus, "rule.")) {
+		*focus = "rules.search"
 	}
 	n := &m.notification
 	n.nextOperation++
