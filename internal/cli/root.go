@@ -3,6 +3,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -70,6 +71,9 @@ func newCommand(home, name string, args []string) *cobra.Command {
 		}
 		websites := prefs.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}
 		result, runErr := tui.RunWithResult(cmd.Context(), backend, websites, language)
+		if result.RemovalSession != "" {
+			return errors.Join(runErr, startShellRemoval(cmd, result.RemovalSession))
+		}
 		if (result.SubshellRevision != 0 || result.TemporaryBash) && runErr == nil && cmd.Context().Err() == nil {
 			tr := commandLocale(cmd).T
 			fmt.Fprintln(cmd.OutOrStdout(), tr("cli.shell.subshell"))

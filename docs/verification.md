@@ -479,12 +479,15 @@ python3 scripts/core-toggle-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHO
 
 用 `--scenario terminal-settings` 检查终端设置和新终端默认偏好的帮助。120×32 和 80×24 下，Shell、代理状态和代理地址之间各留一行空白。40×16 下三项紧凑排列，「代理环境变量」保留全称，宽度不足时格式选择框和复制图标一起在下一行靠右显示。悬停复制图标应只显示「复制」，此时按一次 `?` 应展开详细说明。用键盘取消选择，再用鼠标切换到 Fish，核对识别到的 Shell 仍为 Bash。检查 OSC 52 只在主动复制时发送，命令不含绕过变量。
 
+用 `--scenario terminal-integration` 检查「Shell 集成」一行在不同宽度下的状态、按钮和键盘焦点，确认移除时直接按 Enter 会返回设置。真实内核用例 `--integration-management` 依次在 Bash、Zsh 和 Fish 里安装、更新、修复和移除，检查启动文件的个人内容、其他 Shell 的集成、环境变量和内核进程。
+
 用 `--scenario temporary-bash --scenario manual-dash --scenario manual-nu --scenario manual-credentials` 检查临时 Bash 选项、手动配置入口和复制凭据时的账号选择与取消。内核重启或热加载后，完整快照核验前应禁用复制环境变量，手动关闭命令仍可用。真实内核用例 `--temporary-bash` 从 Dash 打开临时 Bash，验证启停、HTTP 和 SOCKS 访问、启用验证后的同步、退出后原环境和启动文件保持不变。
 
 `--cli` 在交互式 Bash、Zsh 和 Fish 中验证按需启动、重复开关、跨会话隔离、显式关闭清除继承和手改的地址、恢复未手改的绕过列表和 `off --stop`。用本机 HTTP 请求保持一条活跃连接，验证停核会给出断连提醒，空闲和重复停核时静默。它还会检查非交互调用不会启停服务，并通过本地 HTTP 服务检查用户验证和端口设置。这个场景也适用于没有 systemd 的 Alpine 测试机，会使用临时配置目录并检查内置监护进程拒绝开机自启。
 
 ```sh
 python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --cli
+python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --integration-management
 python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO" --temporary-bash
 ```
 

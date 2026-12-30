@@ -86,6 +86,8 @@ func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 		p.Problem = m.localizeError(msg.err)
 	}
 	switch msg.kind {
+	case "terminal-integration":
+		m.acceptTerminalIntegration(msg)
 	case "terminal-default":
 		if msg.err != nil {
 			p.Step, p.Focus = "edit", "terminal.default"
@@ -227,6 +229,9 @@ func (m *Model) closeNetwork() {
 
 func (m *Model) activateNetwork(id string) tea.Cmd {
 	p := &m.network
+	if p.Open && p.Kind == "terminal" && p.Step == "remove" {
+		return m.terminalRemovalAction(id)
+	}
 	if !p.AcceptsAction(id) {
 		return nil
 	}
@@ -295,14 +300,15 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 			return cmd
 		}
 	}
+	if action := network.IntegrationAction(id); action != "" {
+		return m.terminalIntegrationAction(action)
+	}
 	switch id {
 	case "system.enable", "system.disable":
 		if p.Open && p.Kind == "system" && id == m.navigationOptions().networkView().DesktopAction() {
 			m.closeNetwork()
 			return m.systemProxyAction(id == "system.enable")
 		}
-	case "terminal.updateIntegration":
-		return m.updateTerminalIntegration()
 	case network.TerminalFormatID:
 		if m.canChooseTerminalFormat() && !m.menu.IsOpen() {
 			if anchor, ok := layout.Find(m.targets, id); ok {
@@ -311,7 +317,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 			}
 		}
 	case "terminal.default":
-		if p.Open && p.Kind == "terminal" && p.Step == "edit" && m.navigationOptions().networkView().HasAutomaticTerminal() {
+		if p.Open && p.Kind == "terminal" && p.Step == "edit" && m.navigationOptions().networkView().CanEditTerminalDefault() {
 			p.Terminal.DefaultEnabled = !p.Terminal.DefaultEnabled
 			m.animateSwitch(id, p.Terminal.DefaultEnabled)
 		}
@@ -327,7 +333,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 			}
 		}
 	case "terminal.copyActivation":
-		if p.Open && p.Kind == "terminal" && p.Step == "edit" {
+		if p.Open && p.Kind == "terminal" && p.Step == "edit" && m.snapshotReady && !m.snapshotStale {
 			if command := networkview.IntegrationCommand(m.snapshot.TerminalProxy); command != "" {
 				return m.notifyCopyRequest(tea.SetClipboard(command), false)
 			}
@@ -362,6 +368,9 @@ func (m *Model) updateNetworkInput(msg tea.Msg) tea.Cmd {
 
 func (m *Model) networkKey(k tea.KeyPressMsg) tea.Cmd {
 	p := &m.network
+	if p.Kind == "terminal" && p.Step == "remove" {
+		return m.confirmationKey(k, &p.Focus, "terminalRemoval", m.terminalRemovalAction)
+	}
 	key := k.String()
 	if m.busy {
 		if key == "esc" {

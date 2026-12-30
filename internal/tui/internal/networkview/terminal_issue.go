@@ -58,7 +58,7 @@ func syncIssue(t shellproxy.Status) string {
 
 func (o State) TerminalDiagnostic() string {
 	t := o.Snapshot.TerminalProxy
-	if o.StateUnavailable || t.Detail == "" || t.State != "conflict" && t.State != "error" {
+	if o.StateUnavailable || t.Detail == "" || t.State != "conflict" && t.State != "error" && t.Integration != "conflict" {
 		return ""
 	}
 	if path, ok := errors.AsType[*fs.PathError](t.Diagnostic); ok && t.Diagnostic.Error() == t.Detail && errors.Is(path, fs.ErrPermission) {

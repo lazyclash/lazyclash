@@ -1612,6 +1612,54 @@ def terminal_dialog_text(terminal, words, profile):
     return "\n".join("".join(row[left:right]) for row in terminal.screen.cells[top:bottom])
 
 
+def exercise_terminal_integration(preview, terminal, output, words, report, args):
+    terminal.wait(words["terminal.title"])
+    open_terminal_settings(terminal, words)
+    install = words["dashboard.network.installIntegration"]
+    remove = words["dashboard.network.removeIntegration"]
+    repair = words["dashboard.network.repairIntegration"]
+    title = words["terminal.integration.removeTitle"] % "Bash"
+    for width, height in ((120, 32), (80, 24), (40, 16)):
+        terminal.resize(width, height)
+        terminal.settle()
+        terminal.wait(repair)
+        terminal.wait(remove)
+        preview.capture(terminal, output, f"repair-{width}x{height}", args)
+    terminal.resize(80, 24)
+    terminal.settle()
+    terminal.key(b"\r")
+    terminal.wait(words["terminal.integration.installed"])
+    terminal.wait_absent(repair)
+    terminal.wait(words["terminal.activationCopy"])
+    terminal.click_text(remove)
+    terminal.wait(title)
+    terminal.settle()
+    preview.capture(terminal, output, "confirm-80x24", args)
+    terminal.key(b"\r")
+    terminal.wait_absent(title)
+    terminal.wait(words["terminal.activationCopy"])
+    terminal.click_text(remove)
+    terminal.wait(title)
+    terminal.key(b"\t\r")
+    terminal.wait_absent(title)
+    terminal.wait(install)
+    terminal.settle()
+    preview.capture(terminal, output, "removed-80x24", args)
+    terminal.click_text(install)
+    terminal.wait(words["terminal.activationCopy"])
+    terminal.settle()
+    preview.capture(terminal, output, "installed-80x24", args)
+    assert clipboard_command(terminal, words) == b"source '/test/bash.sh'"
+    terminal.key(b"\x1b")
+    # The underlying settings footer can repeat the dialog title.
+    terminal.wait_absent(words["terminal.activationCopy"])
+    terminal.wait("17897 ❯")
+    terminal.exit()
+    calls = json.loads(report.read_text())
+    assert calls["terminal_changes"] == calls["settings_writes"] == calls["service_changes"] == 0, calls
+    print("PASS shell integration: repair, safe cancel, remove, reinstall, activation copy", flush=True)
+
+
 def exercise_terminal_settings(preview, terminal, output, words, profile, report, args):
     terminal.wait(words["terminal.title"])
     open_terminal_settings(terminal, words)
@@ -1629,7 +1677,8 @@ def exercise_terminal_settings(preview, terminal, output, words, profile, report
         assert action_row == label_row or (width == 40 and action_row == label_row + 1), text
         labels = (words["network.terminalConfig.shell"], words["network.terminalConfig.state"],
                   words["network.manualConfig.address"])
-        rows = [y for y, line in enumerate(lines) if any(label in line for label in labels)]
+        rows = [y for y, line in enumerate(lines) if any(label in line for label in labels)
+                and words["network.terminalConfig.integration"] not in line]
         step = 1 if height == 16 else 2
         assert len(rows) == 3 and rows[1] - rows[0] == rows[2] - rows[1] == step, text
         assert words["network.terminalConfig.default"] in text and help_text[:16] not in text
@@ -1843,7 +1892,10 @@ def exercise_temporary_bash(preview, terminal, output, words, report, args):
     for width, height in ((120, 32), (80, 24), (40, 16)):
         terminal.resize(width, height)
         terminal.settle()
-        terminal.wait(words["terminal.useNow"])
+        # "Enable now" also appears in the body before the buttons are drawn.
+        terminal.wait_until(lambda: terminal.screen.find_text(words["wizard.cancel"]),
+                            "Temporary Bash confirmation did not render its buttons")
+        terminal.screen.require_text(words["terminal.useNow"])
         terminal.screen.require_text(words["wizard.cancel"])
         terminal.screen.require_text("exit")
         preview.capture(terminal, output, f"temporary-{width}x{height}", args)
@@ -1988,6 +2040,9 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             return
         if scenario == "desktop":
             exercise_desktop(preview, terminal, output, words, report, profile, args)
+            return
+        if scenario == "terminal-integration":
+            exercise_terminal_integration(preview, terminal, output, words, report, args)
             return
         if scenario == "terminal-settings":
             exercise_terminal_settings(preview, terminal, output, words, profile, report, args)
@@ -2337,7 +2392,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-settings", "terminal-toggle", "terminal-start", "temporary-bash", *PROFILE_SCENARIOS], action="append")
+    parser.add_argument("--scenario", choices=["running", "desktop", "stopped", "start-limit", "tun-notices", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", "terminal-integration", "terminal-settings", "terminal-toggle", "terminal-start", "temporary-bash", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)

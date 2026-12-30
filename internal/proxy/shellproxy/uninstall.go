@@ -12,6 +12,7 @@ import (
 
 type uninstallTicket struct {
 	SessionID   string    `json:"session_id"`
+	ReceiptID   string    `json:"receipt_id,omitempty"`
 	Owner       Identity  `json:"owner"`
 	Revision    uint64    `json:"revision"`
 	RequestedAt time.Time `json:"requested_at"`
@@ -22,11 +23,11 @@ type uninstallTicket struct {
 // calling shell has no environment to restore. A returned session ID needs a
 // worker so the calling shell can reach its prompt and acknowledge restoration.
 func (m *Manager) RequestUninstall() (string, error) {
-	id, err := m.requestDetach()
-	if err != nil || id != "" {
-		return id, err
+	owner, err := m.currentOwner()
+	if err != nil {
+		return "", err
 	}
-	return "", m.removeInstallation()
+	return m.requestUninstall(owner)
 }
 
 // FinishUninstall waits for the shell's acknowledgement before removing the
@@ -54,26 +55,45 @@ func (m *Manager) FinishUninstall(ctx context.Context, id string) error {
 		case <-tick.C:
 		}
 	}
-	if err := m.removeInstallation(); err != nil {
+	if err := m.finishDetachedSession(id); err != nil {
 		_ = m.noteUninstallFailure(id, err)
 		return err
 	}
-	return m.finishDetachedSession(id)
+	return nil
 }
 
-// requestDetach only addresses this shell. An active shell must ACK restoration
-// before an uninstall worker may remove its on-disk initialization files.
-func (m *Manager) requestDetach() (string, error) {
-	owner, err := m.currentOwner()
-	if err != nil {
-		return "", err
+func (m *Manager) requestUninstall(owner Identity) (string, error) {
+	if !installerShell(owner.Shell) {
+		return "", errUnsupportedShell
 	}
-	unlock, err := m.stateLock()
+	unlock, err := m.lockUninstall()
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	if ticket, err := m.findUninstallTicket(owner); err == nil {
+	record, loaded, err := m.checkedLoadedSession(owner)
+	if err != nil {
+		return "", err
+	}
+	if loaded && record.Temporary {
+		return "", errIntegrationChanged
+	}
+	ticket, ticketErr := m.findUninstallTicket(owner)
+	if ticketErr != nil && !os.IsNotExist(ticketErr) {
+		return "", ticketErr
+	}
+	plan, err := m.removalPlan(owner)
+	if err != nil {
+		return "", err
+	}
+	// Catch a startup transaction that's too large before asking a working
+	// hook to detach. The worker will check the files again at the prompt.
+	if loaded {
+		if _, err := plan.preflight(); err != nil {
+			return "", err
+		}
+	}
+	if ticketErr == nil {
 		r, err := m.readRequest(ticket.SessionID)
 		if err != nil {
 			return "", err
@@ -85,20 +105,22 @@ func (m *Manager) requestDetach() (string, error) {
 				return "", err
 			}
 		}
+		if ticket.ReceiptID != plan.Receipt.ID {
+			ticket.ReceiptID = plan.Receipt.ID
+			if err := jsonFile(m.uninstallTicketPath(ticket.SessionID), ticket); err != nil {
+				return "", err
+			}
+		}
 		return ticket.SessionID, nil
-	} else if !os.IsNotExist(err) {
-		return "", err
 	}
-	if record, loaded, loadErr := m.checkedLoadedSession(owner); loadErr != nil {
-		return "", loadErr
-	} else if loaded {
+	if loaded {
 		r, err := m.readRequest(record.SessionID)
 		if err != nil {
 			return "", err
 		}
 		r.Revision = nextRevision(r.Revision)
 		r.Action, r.Port = requestDetach, 0
-		ticket := uninstallTicket{SessionID: record.SessionID, Owner: owner, Revision: r.Revision, RequestedAt: time.Now().UTC()}
+		ticket := uninstallTicket{SessionID: record.SessionID, ReceiptID: plan.Receipt.ID, Owner: owner, Revision: r.Revision, RequestedAt: time.Now().UTC()}
 		if err = jsonFile(m.uninstallTicketPath(record.SessionID), ticket); err != nil {
 			return "", err
 		}
@@ -109,6 +131,11 @@ func (m *Manager) requestDetach() (string, error) {
 			return "", err
 		}
 		return record.SessionID, nil
+	}
+	if plan.Shell != "" {
+		if err := m.commitInstall(plan); err != nil {
+			return "", err
+		}
 	}
 	if err = os.Remove(m.pendingPath(owner)); err != nil && !os.IsNotExist(err) {
 		return "", err
@@ -127,6 +154,11 @@ func (m *Manager) uninstallReady(id string) (bool, error) {
 	if err := m.checkUninstallTicket(id, ticket); err != nil {
 		return false, err
 	}
+	return m.detachAcknowledged(ticket)
+}
+
+func (m *Manager) detachAcknowledged(ticket uninstallTicket) (bool, error) {
+	id := ticket.SessionID
 	if m.ownerState(ticket.Owner) == ownerGone {
 		return true, nil
 	}
@@ -180,7 +212,7 @@ func (m *Manager) uninstallTicketPath(id string) string {
 // A retry can outlive the exported session marker. Check the ticket against
 // the original session before rewriting a request or accepting a dead owner.
 func (m *Manager) checkUninstallTicket(id string, ticket uninstallTicket) error {
-	if ticket.SessionID != id || !validRevision(ticket.Revision) {
+	if ticket.SessionID != id || !installerShell(ticket.Owner.Shell) || !validRevision(ticket.Revision) {
 		return fmt.Errorf("invalid uninstall ticket")
 	}
 	dir := m.sessionDir(id)
@@ -194,7 +226,7 @@ func (m *Manager) checkUninstallTicket(id string, ticket uninstallTicket) error 
 		}
 		return fmt.Errorf("cannot verify session for pending uninstall")
 	}
-	if record.SessionID != id || record.Owner != ticket.Owner {
+	if record.SessionID != id || record.Owner != ticket.Owner || record.Temporary {
 		return fmt.Errorf("invalid uninstall session owner")
 	}
 	return nil
@@ -224,28 +256,38 @@ func (m *Manager) findUninstallTicket(owner Identity) (uninstallTicket, error) {
 	return uninstallTicket{}, os.ErrNotExist
 }
 
-// finishDetachedSession is called only after owned integration files have been
-// removed. It cleans the acknowledged calling session without touching any
-// other live terminal. Failed/unfinished restoration keeps both ticket and state.
+// The worker has no interactive parent. Only the verified ticket identifies
+// which shell's startup files it may remove. Keep the ticket on failure.
 func (m *Manager) finishDetachedSession(id string) error {
-	ready, err := m.uninstallReady(id)
-	if err != nil {
-		return err
-	}
-	if !ready {
-		return fmt.Errorf("shell restoration is not acknowledged; uninstall remains pending")
-	}
-	unlock, err := m.stateLock()
+	unlock, err := m.lockUninstall()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	ready, err = m.uninstallReady(id)
+	var ticket uninstallTicket
+	if err := readJSON(m.uninstallTicketPath(id), &ticket); err != nil {
+		return err
+	}
+	if err := m.checkUninstallTicket(id, ticket); err != nil {
+		return err
+	}
+	ready, err := m.detachAcknowledged(ticket)
 	if err != nil {
 		return err
 	}
 	if !ready {
 		return fmt.Errorf("shell restoration changed; preserving uninstall ticket")
+	}
+	plan, err := m.removalPlan(ticket.Owner)
+	if err != nil {
+		return err
+	}
+	// Another terminal may have reinstalled or updated the integration
+	// before the prompt ran. In that case only retire the detached session.
+	if plan.Shell != "" && plan.Receipt.ID == ticket.ReceiptID {
+		if err := m.commitInstall(plan); err != nil {
+			return err
+		}
 	}
 	dir := m.sessionDir(id)
 	if err := removeSessionFiles(dir, false); err != nil {

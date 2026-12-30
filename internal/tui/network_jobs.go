@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
@@ -22,6 +23,8 @@ type networkMsg struct {
 	secret, generation string
 	savedBypass        proxy.BypassRules
 	terminalDefault    bool
+	integration        app.TerminalIntegrationResult
+	integrationAction  shellproxy.IntegrationAction
 	plan               app.RuntimeSettingsPlan
 	result             app.RuntimeSettingsResult
 	err                error

@@ -170,7 +170,7 @@ func TestChangingLoadedRequestSupersedesFailedFirstSource(t *testing.T) {
 			if _, err := m.readPending(owner); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("superseded activation can still be sourced or block uninstall: %v", err)
 			}
-			testutil.NoError(t, m.preservePendingActivation())
+			testutil.NoError(t, m.preservePendingActivation(testOwner(200)))
 		})
 	}
 }
@@ -272,7 +272,8 @@ func TestOutdatedInstallationKeepsLoadedSessionIdentity(t *testing.T) {
 		t.Fatalf("an outdated startup script hid the active session: %+v %v", s, err)
 	}
 	testutil.NoError(t, m.Set(false, Endpoint{Host: ep.Host}))
-	testutil.NoError(t, m.UpdateCurrent())
+	_, err = m.ManageCurrent("bash", UpdateIntegration)
+	testutil.NoError(t, err)
 	if s, err := m.Current(); err != nil || !s.Loaded || s.Desired || s.State != "disabling" {
 		t.Fatalf("updating the script lost the pending off: %+v %v", s, err)
 	}

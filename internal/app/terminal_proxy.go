@@ -231,16 +231,24 @@ func publishTerminalEndpoint(ctx context.Context, endpoint shellproxy.Endpoint) 
 	return m.PublishEndpoint(ctx, endpoint)
 }
 
-// UpdateTerminalIntegration refreshes managed startup files without toggling the session.
-func (a *App) UpdateTerminalIntegration(ctx context.Context) error {
+type TerminalIntegrationResult struct {
+	Status shellproxy.Status
+	// The CLI starts the cleanup worker after the TUI releases the terminal.
+	RemovalSession string
+}
+
+// ManageTerminalIntegration works even with a stopped core. Read the startup
+// state again after a failed write as well, so a retry uses the current files.
+func (a *App) ManageTerminalIntegration(ctx context.Context, shell string, action shellproxy.IntegrationAction) (TerminalIntegrationResult, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return TerminalIntegrationResult{}, err
 	}
 	manager, err := shellproxy.New()
 	if err != nil {
-		return err
+		return TerminalIntegrationResult{}, err
 	}
-	return manager.UpdateCurrent()
+	id, err := manager.ManageCurrent(shell, action)
+	return TerminalIntegrationResult{Status: a.terminalProxyStatus(), RemovalSession: id}, err
 }
 
 func prepareTerminalIntegration(ctx context.Context) error {

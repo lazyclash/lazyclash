@@ -95,7 +95,7 @@
   "cli.terminal.notLoaded": "Shell integration is not loaded. Any pending activation was canceled. Proxy variables in this shell are unchanged.",
   "cli.terminal.stopping": "Stopping Mihomo will disconnect active proxy connections.",
   "cli.shell.status": "Shell: %s\nInstalled: %t\nLoaded: %t\nHook acknowledged: %t\nProxy state: %s\nPending activation: %t",
-  "cli.shell.uninstallPending": "Uninstall pending. After this command returns, the shell restores its original environment; owned integration references are then removed.",
+  "cli.shell.uninstallPending": "Removal pending. At the next prompt, the shell will release managed proxy variables before the startup entries are removed.",
   "cli.shell.activationNotice": "Run the following command in this terminal to enable the proxy.\n\n%s",
   "cli.shell.subshell": "Type exit to return to your original shell with its proxy settings unchanged.",
   "cli.shell.subshellFailed": "Could not open a new shell. Returning to the original session.",

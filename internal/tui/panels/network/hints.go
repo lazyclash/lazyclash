@@ -49,6 +49,9 @@ func (m Editor) Help(canConfigureTUN bool) string {
 	if key := CopyHint(p.Focus); key != "" {
 		return m.Locale.T("navigation.hints.control", m.Locale.T(key))
 	}
+	if action := IntegrationAction(p.Focus); action != "" {
+		return m.Locale.T("navigation.hints.control", m.Locale.T(IntegrationLabel(action)))
+	}
 	if p.Step == "edit" && p.Textarea(p.Focus) != nil {
 		return m.Locale.T("navigation.hints.control", m.Locale.T("access.newLine"))
 	}
@@ -59,8 +62,10 @@ func (m Editor) Help(canConfigureTUN bool) string {
 	switch p.Focus {
 	case TerminalFormatID:
 		label = m.Locale.T("network.manualConfig.format")
-	case "terminal.updateIntegration":
-		return m.Locale.T("navigation.hints.control", m.Locale.T("dashboard.network.updateIntegration"))
+	case "terminalRemoval.cancel":
+		label = m.Locale.T("ports.cancel")
+	case "terminalRemoval.confirm":
+		label = m.Locale.T("dashboard.network.removeIntegration")
 	case "system.enable", "system.disable":
 		label = m.Locale.T(p.Focus)
 	case "ports.manual":

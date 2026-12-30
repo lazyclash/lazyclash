@@ -221,6 +221,8 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 }
 
 type ExitResult struct {
+	// A loaded shell must return to its prompt before cleanup can finish.
+	RemovalSession string
 	// An unsupported caller can use a session-only Bash hook.
 	TemporaryBash bool
 	// A nonzero revision requests a subshell after terminal restoration.
