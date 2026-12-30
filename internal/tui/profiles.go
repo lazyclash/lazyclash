@@ -142,7 +142,7 @@ func (m *Model) focusProfileURL() tea.Cmd {
 
 func (m *Model) profilePasteActive() bool {
 	_, id, active := m.activeInputField()
-	return active && id == "profiles.url" && m.inputVisible(id)
+	return active && id == "profiles.url" && m.inputVisible(id) && m.profilesUI.PasteTargetUnchanged()
 }
 
 func (m *Model) finishProfilePaste(content string) tea.Cmd {

@@ -151,6 +151,55 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 	}
 }
 
+func TestProfileEditorRecoveryDoesNotReuseDiscard(t *testing.T) {
+	for _, action := range []string{"retry", "edit", "hidden-escape"} {
+		t.Run(action, func(t *testing.T) {
+			m, b := profileClickModel(t, true, true, true, false)
+			b.getDocument = func(_ context.Context, id string, kind app.ProfileDocumentKind) (app.ProfileDocument, error) {
+				return app.ProfileDocument{ID: id, Kind: kind, Bytes: []byte("rules: []\n"), Remote: true}, nil
+			}
+			b.saveDocument = func(context.Context, app.ProfileDocument, []byte) error {
+				return errors.New("rejected")
+			}
+			m = openedEditorForTest(t, m, "p-stable-profile-id", app.ProfileConfiguration)
+			state := m.profileDialogs.editor
+			edited := []byte("rules: ['MATCH,DIRECT']\n")
+			testutil.NoError(t, os.WriteFile(state.path, edited, 0600))
+			save := m.finishProfileEditor(readEditorOutput(m.id, state.path))
+			m = finishProfileJob(t, m, save)
+			size := tea.WindowSizeMsg{Width: 120, Height: 32}
+			m, _ = update(m, size)
+			if action == "hidden-escape" {
+				m, _ = update(m, tea.WindowSizeMsg{Width: 8, Height: 4}, special(tea.KeyEscape), size)
+			} else {
+				m, _ = update(m, special(tea.KeyEscape))
+				if m.profileDialogs.editor.action != editorRecoveryClose {
+					t.Fatal("visible Escape did not select discard")
+				}
+				var cmd tea.Cmd
+				m, cmd = clickTarget(t, m, "profile-editor."+action)
+				if !m.busy || cmd == nil {
+					t.Fatal("recovery action did not start")
+				}
+				if action == "retry" {
+					m, cmd = update(m, profileJobMessage(t, cmd))
+					m = finishProfileJob(t, m, cmd)
+				} else {
+					m, _ = update(m, profileEditorExitedMsg{request: m.id, err: errors.New("editor failed")})
+				}
+			}
+			if m.busy || m.failure == "" || m.form != "profile-document" {
+				t.Fatal("expected a recovery prompt")
+			}
+			m, _ = update(m, special(tea.KeyEnter))
+			got, err := os.ReadFile(state.path)
+			if err != nil || !bytes.Equal(got, edited) || m.job != "profile.document.edit" {
+				t.Fatal("Enter must resume editing the same private copy")
+			}
+		})
+	}
+}
+
 func TestProfileEditorCloseOnlyRemovesItsPrivateWorkingDirectory(t *testing.T) {
 	m, b := profileClickModel(t, true, false, false, false)
 	b.getDocument = func(_ context.Context, id string, kind app.ProfileDocumentKind) (app.ProfileDocument, error) {

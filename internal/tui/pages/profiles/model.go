@@ -20,6 +20,7 @@ type Model struct {
 	URLError         string
 	URLErrorValue    string
 	PasteDeadline    time.Time
+	pasteTarget      pasteTarget
 	PasteUnavailable bool
 	Editing          bool
 	Importing        bool

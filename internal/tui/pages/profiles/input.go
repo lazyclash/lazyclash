@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"crypto/sha256"
 	"strings"
 	"time"
 
@@ -52,6 +53,20 @@ func (m *Model) ClearValidation() {
 	m.URLError, m.URLErrorValue = "", ""
 }
 
+// Remember the insertion point without retaining another copy of the URL.
+type pasteTarget struct {
+	position int
+	digest   [sha256.Size]byte
+}
+
+func (m *Model) currentPasteTarget() pasteTarget {
+	return pasteTarget{m.URL.Position(), sha256.Sum256([]byte(m.URL.Value()))}
+}
+
+func (m *Model) PasteTargetUnchanged() bool {
+	return m.pasteTarget == m.currentPasteTarget()
+}
+
 func (m *Model) RequestPaste() tea.Cmd {
 	focus := m.FocusURL()
 	if !m.PasteDeadline.IsZero() {
@@ -60,20 +75,23 @@ func (m *Model) RequestPaste() tea.Cmd {
 	m.PasteUnavailable = false
 	deadline := time.Now().Add(pasteTimeout)
 	m.PasteDeadline = deadline
-	return tea.Batch(focus, tea.ReadClipboard, tea.Tick(pasteTimeout, func(time.Time) tea.Msg {
+	m.pasteTarget = m.currentPasteTarget()
+	return tea.Batch(focus, tea.ReadClipboard, tea.Tick(time.Until(deadline), func(time.Time) tea.Msg {
 		return PasteTimeout{Deadline: deadline}
 	}))
 }
 
 func (m *Model) FinishPaste(content string, active bool) tea.Cmd {
-	if m.PasteDeadline.IsZero() {
+	deadline := m.PasteDeadline
+	if deadline.IsZero() {
 		return nil
 	}
 	m.PasteDeadline = time.Time{}
 	if !active {
 		return nil
 	}
-	if strings.TrimSpace(content) == "" {
+	// A reply can reach the update loop before its timeout message.
+	if time.Now().After(deadline) || strings.TrimSpace(content) == "" {
 		m.PasteUnavailable = true
 		return nil
 	}
