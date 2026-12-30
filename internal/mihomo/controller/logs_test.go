@@ -160,3 +160,47 @@ func TestSafeLogMessageConservativelyRedactsCredentialsAndBoundsUTF8(t *testing.
 		t.Fatal("display message was unbounded, invalid UTF-8 or retained controls")
 	}
 }
+
+func TestSafeLogMessageRedactsApostrophesInsideURLs(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"path", "GET https://example.invalid/item'one/index?mark=blue done", "GET [URL redacted] done"},
+		{"query", "value=https://example.invalid/?q=it's&mark=blue", "value=[URL redacted]"},
+		{"single quoted", "url='https://example.invalid/item'one?mark=blue', ok", "url='[URL redacted]', ok"},
+		{"double quoted", `{"url":"https://example.invalid/a'b?mark=blue","status":"ok"}`, `{"url":"[URL redacted]","status":"ok"}`},
+		{"adjacent", `["https://example.invalid/a'b","https://example.invalid/c'd?mark=blue"]`, `["[URL redacted]","[URL redacted]"]`},
+		{"query punctuation", "https://example.invalid/a'b?mark=,,", "[URL redacted]"},
+		{"adjacent field", "url='https://example.invalid/a'b?mark=blue',password= yellow", "url='[URL redacted]',[credentials redacted]"},
+		{"adjacent bearer", "url='https://example.invalid/a'b',Bearer yellow done", "url='[URL redacted]',[authorization redacted] done"},
+		{"plain text", "it's 'ready' for example.invalid", "it's 'ready' for example.invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SafeLogMessage(tc.input, ""); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSafeLogMessageRedactsURLsAfterAuthorization(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"basic", "Basic https://example.invalid/sub?mark=demo", "Basic [URL redacted]"},
+		{"bearer", "retry bEaReR custom+transport://example.invalid/a'b?next=https://other.invalid/x?mark=demo done", "retry bEaReR [URL redacted] done"},
+		{"nested token", "Basic https://example.invalid/?next=https://other.invalid/sub?token=blue retry complete", "Basic [URL redacted] retry complete"},
+		{"query and notes", "Bearer https://example.invalid/?mark=demo&api_key=blue saved notes for later", "Bearer [URL redacted] saved notes for later"},
+		{"spaced value", "Basic https://example.invalid/?token= yellow", "Basic [URL redacted]?[credentials redacted]"},
+		{"quoted", "Bearer 'https://example.invalid/a'b?mark=demo' done", "Bearer '[URL redacted]' done"},
+		{"adjacent authorization", "Basic https://example.invalid/a'b,Bearer yellow done", "Basic [URL redacted][authorization redacted] done"},
+		{"adjacent password", "Bearer https://example.invalid/a'b,password= yellow", "Bearer [URL redacted][credentials redacted]"},
+		{"separate fields", "Bearer yellow url=https://example.invalid/a'b?mark=demo done", "[authorization redacted] url=[URL redacted] done"},
+		{"standalone", "Basic YWJjZA== and Bearer yellow done", "[authorization redacted] and [authorization redacted] done"},
+		{"controls", "Bea\x1b[32mrer\x1b[0m\thtt\x1b[31mps://example.invalid/path?mark=demo done", "Bearer [URL redacted] done"},
+		{"escaped JSON", `{\"event\":\"Basic https:\/\/example.invalid\/a'b?mark=demo\",\"status\":\"ok\"}`, `{"event":"Basic [URL redacted]","status":"ok"}`},
+		{"notes", "notes: it's ready, next check in five minutes", "notes: it's ready, next check in five minutes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SafeLogMessage(tc.input, ""); got != tc.want {
+				t.Error("redaction left part of a credential or URL, or dropped surrounding text")
+			}
+		})
+	}
+}

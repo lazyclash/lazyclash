@@ -83,7 +83,7 @@ func ReadSource(ctx context.Context, source, userAgent string, timeout time.Dura
 			if len(via) >= 10 {
 				return diag.New("diagnostic.source.redirectLimit", "too many subscription redirects")
 			}
-			if via[0].URL.Scheme == "https" && next.URL.Scheme != "https" {
+			if via[len(via)-1].URL.Scheme == "https" && next.URL.Scheme != "https" {
 				return diag.New("diagnostic.source.httpsDowngrade", "subscription redirect would downgrade HTTPS")
 			}
 			return nil

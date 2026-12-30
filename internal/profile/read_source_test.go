@@ -1,8 +1,7 @@
 package profile
 
 import (
-	"github.com/nelvko/lazyclash/internal/testutil"
-
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
 func TestLocalSourceIdentityUntilCommit(t *testing.T) {
@@ -41,6 +43,34 @@ func TestSubscriptionRedirectDoesNotForwardTokenInReferer(t *testing.T) {
 	download, err := ReadSource(t.Context(), source.URL+"/token-in-path?token=private", "", 45*time.Second, nil)
 	if err != nil || string(download.Raw) != "fixture" {
 		t.Fatal(string(download.Raw), err)
+	}
+}
+
+type redirectTransport func(*http.Request) (*http.Response, error)
+
+func (f redirectTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSubscriptionRedirectRejectsDowngradeAfterUpgrade(t *testing.T) {
+	var requests []string
+	client := &http.Client{Transport: redirectTransport(func(r *http.Request) (*http.Response, error) {
+		requests = append(requests, r.URL.Scheme)
+		if r.Referer() != "" {
+			t.Error("subscription redirect sent a Referer")
+		}
+		location := "https://feed.example/secure"
+		if r.URL.Scheme == "https" {
+			location = "http://feed.example/private-token"
+		}
+		if len(requests) > 2 {
+			t.Fatal("followed an HTTPS redirect to plaintext HTTP")
+		}
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {location}}, Body: http.NoBody}, nil
+	})}
+	_, err := ReadSource(t.Context(), "http://feed.example/start", "", time.Second, client)
+	var policy *diag.Error
+	if !errors.As(err, &policy) || policy.Code != "diagnostic.source.httpsDowngrade" ||
+		EligibleForProxyRetry(err) || strings.Contains(err.Error(), "private-token") || strings.Join(requests, ",") != "http,https" {
+		t.Fatalf("unexpected redirect decision after %v: %v", requests, err)
 	}
 }
 
