@@ -979,6 +979,55 @@ func TestProxyPortOnlySwitchDisablesAndRetainsNumberThroughReview(t *testing.T) 
 	}
 }
 
+func TestProxyPortReviewShowsEditedPausedNumbers(t *testing.T) {
+	for _, disableMixed := range []bool{false, true} {
+		current := app.RuntimeSettings{MixedPort: 7897}
+		current.PausedPorts.HTTP = 18080
+		b := &fakeBackend{snapshot: settingsTestSnapshot()}
+		b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
+		b.prepareSettings = func(_ context.Context, next app.RuntimeSettings) (app.RuntimeSettingsPlan, error) {
+			// A simultaneous GEO repair can require review even for a paused port alone.
+			return app.RuntimeSettingsPlan{Current: current, Proposed: next, Active: true, Changed: true, RestartRequired: !disableMixed}, nil
+		}
+		m := portsModel(t, b)
+		defer m.cancel()
+		m, _ = clickTarget(t, m, "ports.http.toggle")
+		m.network.Field("ports.http").SetValue("18081")
+		m, _ = clickTarget(t, m, "ports.http.toggle")
+		if disableMixed {
+			m.network.Mixed.SetValue("17997")
+			m, _ = clickTarget(t, m, "ports.mixed.toggle")
+		}
+		m, cmd := clickTarget(t, m, "ports.save")
+		m, _ = update(m, actionCmd(t, cmd)())
+		if m.network.Step != "review" || m.network.Focus != "ports.back" {
+			t.Fatal("port changes did not stop for confirmation")
+		}
+		doc, _, _ := m.networkDocument(96)
+		body := ansi.Strip(strings.Join(doc.Lines, "\n"))
+		http := m.tr("access.pausedPort", 18080) + " → " + m.tr("access.pausedPort", 18081)
+		if !strings.Contains(body, m.tr("access.http")) || !strings.Contains(body, http) {
+			t.Error("review omitted the paused HTTP port change")
+		}
+		mixed := "7897 → " + m.tr("access.pausedPort", 17997)
+		if strings.Contains(body, mixed) != disableMixed || strings.Contains(body, m.tr("access.socks")) {
+			t.Error("review did not isolate changes to the retained numbers")
+		}
+		m, _ = update(m, special(tea.KeyEnter))
+		if m.network.Step != "edit" || m.network.Access.Inputs["ports.http"].Value() != "18081" {
+			t.Fatal("back lost the paused port draft")
+		}
+		m, cmd = clickTarget(t, m, "ports.save")
+		m, _ = update(m, actionCmd(t, cmd)())
+		m, cmd = clickTarget(t, m, "ports.apply")
+		m = finishDirectSave(t, m, cmd)
+		got := m.network.Result.Settings
+		if got.HTTPPort != 0 || got.PausedPorts.HTTP != 18081 || disableMixed && (got.MixedPort != 0 || got.PausedPorts.Mixed != 17997) {
+			t.Fatal("the applied settings did not retain the reviewed ports")
+		}
+	}
+}
+
 func TestProxyPortKeyboardStartsAtFirstSwitchAndFitsFiveDigits(t *testing.T) {
 	saved := app.RuntimeSettings{PausedPorts: app.PausedProxyPorts{Mixed: 65535}}
 	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) { return saved, nil }})

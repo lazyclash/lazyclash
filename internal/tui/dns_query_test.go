@@ -91,6 +91,36 @@ func TestDNSQueryLateSameName(t *testing.T) {
 	}
 }
 
+func TestDNSDeleteResizeReturnsToCancel(t *testing.T) {
+	m, b := coreEditorModel(t, network.DNSOverrideID, false)
+	m.snapshot.DNSOverride.Enabled = true
+	if err := m.snapshot.DNSOverride.SetRoutes([]mihomo.DNSRoute{{Domain: "test.example", Real: true}}); err != nil {
+		t.Fatal(err)
+	}
+	m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
+	m.activateNetwork("ports.dnsRoutes")
+	size := tea.WindowSizeMsg{Width: 80, Height: 24}
+	m, _ = update(m, size)
+	const row = "ports.route.row.0"
+	m, _ = clickTarget(t, m, row)
+	m, _ = update(m, key("d"), special(tea.KeyTab))
+	if m.network.Focus != "ports.route.confirm" {
+		t.Fatal("could not select Delete")
+	}
+	m, _ = update(m, tea.WindowSizeMsg{Width: 16, Height: 5}, size)
+	if m.network.Focus != "ports.route.cancel" {
+		t.Fatal("a hidden delete confirmation kept destructive focus")
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.network.Focus != row || !hasAction(m.targets, row) || m.network.Changed() || b.requests != 0 {
+		t.Fatal("Enter after resize removed the rule or saved settings")
+	}
+	m, _ = update(m, key("d"), special(tea.KeyTab), special(tea.KeyEnter))
+	if hasAction(m.targets, row) || !m.network.Changed() || b.requests != 0 {
+		t.Fatal("explicit confirmation should remove the rule from the draft only")
+	}
+}
+
 func TestDNSQueryRuleReturnsToDraft(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, false)
 	var rules []mihomo.DNSRoute

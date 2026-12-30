@@ -149,6 +149,9 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 		m.network = *m.network.Parent
 	}
 	p := &m.network
+	if p.Kind == network.DNSQueryID && p.Parent != nil && p.Parent.HasPendingDraft() {
+		p.Parent.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale)
+	}
 	if p.HasPendingDraft() {
 		p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale)
 	}

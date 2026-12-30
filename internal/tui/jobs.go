@@ -28,6 +28,7 @@ type resultMsg struct {
 	// A rejected import or a change observed outside the settings
 	// snapshot can finish without reading or invalidating it.
 	keepSnapshot      bool
+	failedTUN         *rejectedTUNSettings
 	savedProfile      *app.ProfileSaveResult
 	completedImport   *app.ProfileSaveResult
 	previousProfile   string
@@ -244,7 +245,7 @@ func (m *Model) cancelTask(quit bool) {
 
 func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	m.connections.FinishClose(v.id, v.actionSucceeded)
-	if v.id != m.id || !m.busy && (v.savedProfile != nil || m.notification.operation.profileImport) {
+	if v.id != m.id || !m.busy && (v.failedTUN != nil || v.savedProfile != nil || m.notification.operation.profileImport) {
 		return nil, true
 	}
 	m.cancelActionRefresh = nil
@@ -255,6 +256,10 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		}
 	}
 	startCancelled := m.opCtx != nil && m.opCtx.Err() != nil
+	if v.failedTUN != nil && (startCancelled || m.job != "action" || m.notification.operation.Key != "tun-settings" ||
+		!m.snapshot.Installed || m.listsStale() || m.snapshot.TUNReview() != v.failedTUN.review) {
+		v.failedTUN = nil
+	}
 	if v.snapshotErr != nil && (!m.snapshotReady || m.listsStale() || m.notification.operation.Key != "refresh") {
 		m.listRefreshFailed(v.snapshotErr)
 	}
@@ -300,6 +305,9 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		m.markOperationStateUnknown()
 	}
 	m.actionFeedback(v)
+	if v.failedTUN != nil {
+		m.restoreRejectedTUNSettings(v)
+	}
 	if !m.handleStartPortResult(v, startCancelled) {
 		m.finishInstallStart(v)
 
