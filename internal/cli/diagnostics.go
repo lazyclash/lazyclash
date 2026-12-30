@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/termtext"
 )
@@ -28,7 +29,16 @@ func newStatusCommand(backend func() *app.App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if s.AppliedName != "" {
+			s.AppliedName = profile.DisplayName(s.AppliedName, s.Applied)
+		}
 		if asJSON {
+			for i := range s.ProfileDetails {
+				p := &s.ProfileDetails[i]
+				p.Name = profile.DisplayName(p.Name, p.ID)
+				p.NameBase = profile.DisplayName(p.NameBase, p.ID)
+				p.Description = profile.DisplayDescription(p.Description)
+			}
 			return writeJSON(cmd, s)
 		}
 		return printStatus(cmd.OutOrStdout(), commandLocale(cmd), a.Name, s)

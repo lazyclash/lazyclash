@@ -37,6 +37,29 @@ func TestResolveNameUsesProviderPrecedenceAndURLFallbacks(t *testing.T) {
 		{name: "extended Latin1", disposition: `attachment; filename*=ISO-8859-1''caf%E9.yaml`, want: "café.yaml", source: NameProvider},
 		{name: "provider filename path is label only", disposition: `attachment; filename="../../private/机场.yaml"`, want: "机场.yaml", source: NameProvider},
 		{name: "Windows filename path is label only", disposition: `attachment; filename="..\\..\\private\\机场.yaml"`, want: "机场.yaml", source: NameProvider},
+		{name: "URL filename to source", disposition: `attachment; filename="https://user:pass@example.invalid/sub.yaml?token=example#fragment"`, address: "https://example.com/fallback.yml", want: "fallback", source: NameURL},
+		{name: "extended URL filename to legacy", disposition: `attachment; filename*=UTF-8''https%3A%2F%2Fexample.invalid%2Fsub.yaml%3Ftoken%3Dexample; filename="香港.yaml"`, want: "香港.yaml", source: NameProvider},
+		{name: "wrapped URL filename", disposition: `attachment; filename="订阅（https://example.invalid/sub.yaml?token=example）"`, want: FallbackName, source: NameFallback},
+		{name: "network path with query", disposition: `attachment; filename=" //example.invalid/feed?tag=demo "`, address: "https://example.invalid/fallback.yml", want: "fallback", source: NameURL},
+		{name: "network authority with credentials", disposition: `attachment; filename="//user:demo@example.invalid"`, address: "https://example.invalid/fallback.yml", want: "fallback", source: NameURL},
+		{name: "wrapped network credentials", disposition: `attachment; filename="订阅（//user:demo@example.invalid/feed.yaml）"`, want: FallbackName, source: NameFallback},
+		{name: "wrapped network query", disposition: `attachment; filename="订阅（//example.invalid/feed?tag=demo）"`, want: FallbackName, source: NameFallback},
+		{name: "wrapped network fragment", disposition: `attachment; filename="See <//example.invalid/feed#demo>"`, want: FallbackName, source: NameFallback},
+		{name: "bracket before network query", disposition: `attachment; filename="[Feed]//example.invalid/feed?tag=demo"`, address: "https://example.invalid/daily.yaml", want: "daily", source: NameURL},
+		{name: "Chinese bracket before network query", disposition: `attachment; filename="【订阅】//example.invalid/feed?tag=demo"`, address: "https://example.invalid/daily.yaml", want: "daily", source: NameURL},
+		{name: "extended bracket before network fragment", disposition: `attachment; filename*=UTF-8''%5BFeed%5D%2F%2Fexample.invalid%2Ffeed%23demo; filename="HK.yaml"`, want: "HK.yaml", source: NameProvider},
+		{name: "pipe before network query", disposition: `attachment; filename="source|//example.invalid/feed?tag=sample"`, address: "https://example.invalid/fallback.yml", want: "fallback", source: NameURL},
+		{name: "fullwidth pipe before network fragment", disposition: `attachment; filename*=UTF-8''source%EF%BD%9C%2F%2Fexample.invalid%2Ffeed%23sample; filename="HK.yaml"`, want: "HK.yaml", source: NameProvider},
+		{name: "wrapped network authority after divider", disposition: `attachment; filename="（来源│//demo@example.invalid）"`, want: FallbackName, source: NameFallback},
+		{name: "extended authority to legacy", disposition: `attachment; filename*=UTF-8''%2F%2Fuser%3Ademo%40example.invalid; filename="Local.yaml"`, want: "Local.yaml", source: NameProvider},
+		{name: "normalize before extracting label", disposition: `attachment; filename*=UTF-8''https%3A%E2%80%8B%2F%2Fexample.invalid%2Ffeed%3Ftag%3Ddemo`, want: FallbackName, source: NameFallback},
+		{name: "at in network basename", disposition: `attachment; filename="//example.invalid/office@home.yaml"`, want: "office@home.yaml", source: NameProvider},
+		{name: "pipe in literal filename", disposition: `attachment; filename="HK|JP#1?.yaml"`, want: "HK|JP#1?.yaml", source: NameProvider},
+		{name: "repeated local separator", disposition: `attachment; filename="private//office#1.yaml"`, want: "office#1.yaml", source: NameProvider},
+		{name: "extended network path with fragment", disposition: `attachment; filename*=UTF-8''%2F%2Fexample.invalid%2Ffeed%23part; filename="HK.yaml"`, want: "HK.yaml", source: NameProvider},
+		{name: "network path without query or fragment", disposition: `attachment; filename="//example.invalid/office.yaml"`, want: "office.yaml", source: NameProvider},
+		{name: "Windows share with literal number sign", disposition: `attachment; filename="\\\\host\\share\\office#1.yaml"`, want: "office#1.yaml", source: NameProvider},
+		{name: "literal filename punctuation", disposition: `attachment; filename="机场 100%#1?.yaml"`, want: "机场 100%#1?.yaml", source: NameProvider},
 		{name: "provider title controls cleaned", title: "\x1b[31m  机场\u202e\t A \x1b[0m", want: "机场 A", source: NameProvider},
 		{name: "URL unicode path", address: "https://user:password@example.com/%E6%9C%BA%E5%9C%BA%20A.YAML?token=never-in-name#secret", want: "机场 A", source: NameURL},
 		{name: "URL trailing slashes", address: "https://example.com/subscription///?token=never-in-name#secret", want: "subscription", source: NameURL},
@@ -240,5 +263,75 @@ func TestDisplayNameProtectsSourceAddressesAndPaths(t *testing.T) {
 	}
 	if got := DisplayName("  香港 / HK  ", "id"); got != "香港 / HK" {
 		t.Fatalf("ordinary display name lost: %q", got)
+	}
+}
+
+func TestDisplayDescriptionProtectsAddressesBeyondNameLimit(t *testing.T) {
+	prefix := strings.Repeat("备注", MaxNameRunes)
+	if got := DisplayDescription(prefix); got != prefix {
+		t.Fatal("ordinary description was truncated to the name limit")
+	}
+	for _, suffix := range []string{" https://example.invalid/feed", " /tmp/source.yaml", " ~/source.yaml"} {
+		description := prefix + suffix
+		if DisplayDescription(description) != "" || CleanDescription(description) != description {
+			t.Fatal("address was exposed or removed from editable metadata")
+		}
+	}
+}
+
+func TestDisplayMetadataProtectsPathsAfterPunctuation(t *testing.T) {
+	for _, value := range []string{
+		"来源：/Users/example/private.yaml",
+		"来源|/home/example/config.yaml",
+		"备注｜~/config.yaml",
+		"（来源│/home/example/config.yaml）",
+		"来源·/tmp/config.yaml",
+		"Notes•~/config.yaml",
+		"来源：|//example.invalid/feed?tag=sample",
+		"[本地]~/config.yaml",
+		"【本地】/home/example/config.yaml",
+		"[Feed]//example.invalid/feed?tag=demo",
+		"【订阅】//example.invalid/feed#demo",
+		"[HK]/[JP]/config.yaml",
+		"【香港】/【东京】~/config.yaml",
+		"备注(~/private.yaml)",
+		"订阅（/home/example/private.yaml）",
+		"备份『~/配置.yaml』",
+		"来源“/tmp/private.yaml”",
+		"“名称”/a/b",
+		"“香港”/“东京”/a/b",
+		"“香港”/“a/b”",
+		"“香港”/“~/a”",
+		"“香港”/“东京",
+		"“香港”/“东京」",
+		"“香港”/「东京」",
+		"“”/“东京”",
+		`"HK"/"feed?tag=demo"`,
+		"配置，/tmp/private.yaml",
+		"文件在哪？~/配置.yaml",
+		"来源：/【中文】/配置.yaml",
+		`file="/tmp/private.yaml"`,
+		"notes='~/private.yaml'",
+		"ref:~/private.yaml",
+		"地址（https://example.invalid/sub?token=example）",
+	} {
+		if DisplayName(value, "p-stable") != "p-stable" || DisplayDescription(value) != "" {
+			t.Errorf("private metadata exposed for %q", value)
+		}
+		if CleanName(value) != value || CleanDescription(value) != value {
+			t.Errorf("editable metadata changed for %q", value)
+		}
+	}
+	for _, value := range []string{
+		"Office / HK", "香港/东京", "西区（中文）", "配置#1?%20",
+		"香港/东京｜大阪/名古屋", "Office|HK/JP", "来源|../配置.yaml", "Office (HK)/Tokyo",
+		"目录：./配置.yaml", "备注(../sub/file.yaml)", "Office/HK.yaml",
+		"[HK]/[JP]", "【香港】/【东京】", "[本地]../config.yaml", "【本地】./config.yaml",
+		"“香港”/“东京”", "「香港」/「东京」 (1)", `"HK1"/"JP2"`,
+		"‘伦敦’/‘巴黎’", "『东京』/『大阪』", "'UK'/'FR'",
+	} {
+		if DisplayName(value, "p-stable") != value || DisplayDescription(value) != value {
+			t.Errorf("ordinary metadata changed for %q", value)
+		}
 	}
 }

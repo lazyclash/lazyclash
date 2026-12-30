@@ -55,7 +55,7 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (ProfileImp
 		return result, nil
 	}
 	if err != nil && (!saved.AutoActivate || diag.CancellationOnly(err)) {
-		return result, diag.New("diagnostic.profile.savedNotValidated", "subscription %s was saved; validation did not complete: %w", saved.Name, err)
+		return result, diag.New("diagnostic.profile.savedNotValidated", "subscription %s was saved; validation did not complete: %w", profile.DisplayName(saved.Name, saved.ID), err)
 	}
 	result.Selected = saved.AutoActivate && err == nil
 	return result, err
@@ -171,7 +171,7 @@ func (a *App) CompleteProfileImport(ctx context.Context, saved ProfileSaveResult
 	// Canceling a download cannot leave selection in doubt. Preserve the
 	// stronger warning once publication (and possible rollback) has begun.
 	if err != nil && saved.AutoActivate && (check.publishing || !diag.CancellationOnly(err)) {
-		return diag.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed: %w", saved.Name, err)
+		return diag.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed: %w", profile.DisplayName(saved.Name, saved.ID), err)
 	}
 	return err
 }

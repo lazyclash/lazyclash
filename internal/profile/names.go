@@ -42,16 +42,74 @@ func CleanName(value string) string {
 // DisplayName omits addresses and filesystem paths even when a user or a
 // provider supplied one as the title. The stable profile ID is safe to show.
 func DisplayName(name, id string) string {
-	name = CleanName(name)
-	for _, word := range strings.Fields(name) {
-		if strings.Contains(word, "://") || (len(word) > 1 && strings.HasPrefix(word, "/")) || strings.HasPrefix(word, "~/") {
-			return id
+	return displayMetadata(CleanName(name), id)
+}
+
+// DisplayDescription keeps the description's own length limit and omits
+// private addresses from public diagnostics.
+func DisplayDescription(description string) string {
+	return displayMetadata(CleanDescription(description), "")
+}
+
+func displayMetadata(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	if !strings.ContainsRune(value, '/') {
+		return value
+	}
+	for word := range strings.FieldsSeq(value) {
+		if strings.Contains(word, "://") || hasPrivatePath(word) {
+			return fallback
 		}
 	}
-	if name == "" {
-		return id
+	return value
+}
+
+// A path can start just after punctuation, even without whitespace. Keep
+// standalone separators ("Office / HK") and relative paths ("../HK").
+func hasPrivatePath(word string) bool {
+	start := true
+	for i, r := range word {
+		if start && ((r == '/' && i+1 < len(word)) || strings.HasPrefix(word[i:], "~/")) {
+			return !quotedLabelPair(word)
+		}
+		start = pathBoundary(r)
 	}
-	return name
+	return false
+}
+
+func pathBoundary(r rune) bool {
+	return unicode.IsSpace(r) || unicode.In(r, unicode.Ps, unicode.Quotation_Mark) || strings.ContainsRune("]】:：=＝,，;；、。！？|｜│·•<＜`", r)
+}
+
+// A closing quote or bracket can precede a separator or a real path.
+// Only exempt two complete, matching labels such as “香港”/“东京” or [HK]/[JP].
+func quotedLabelPair(word string) bool {
+	left, right, _ := strings.Cut(word, "/")
+	for _, marks := range [...][2]string{
+		{"“", "”"}, {"‘", "’"}, {"「", "」"}, {"『", "』"}, {`"`, `"`}, {"'", "'"},
+		{"[", "]"}, {"【", "】"},
+	} {
+		if quotedLabel(left, marks) && quotedLabel(right, marks) {
+			return true
+		}
+	}
+	return false
+}
+
+func quotedLabel(value string, marks [2]string) bool {
+	text, opened := strings.CutPrefix(value, marks[0])
+	text, closed := strings.CutSuffix(text, marks[1])
+	if !opened || !closed || text == "" {
+		return false
+	}
+	for _, r := range text {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // CleanDescription keeps profile metadata safe to render in a single-line
@@ -61,6 +119,10 @@ func CleanDescription(value string) string {
 }
 
 func cleanMetadata(value string, limit int) string {
+	return truncateRunes(normalizeMetadata(value), limit)
+}
+
+func normalizeMetadata(value string) string {
 	value = strings.ToValidUTF8(ansi.Strip(value), "")
 	value = strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {
@@ -71,8 +133,7 @@ func cleanMetadata(value string, limit int) string {
 		}
 		return r
 	}, value)
-	value = norm.NFC.String(strings.Join(strings.Fields(value), " "))
-	return truncateRunes(value, limit)
+	return norm.NFC.String(strings.Join(strings.Fields(value), " "))
 }
 
 func truncateRunes(value string, limit int) string {
@@ -242,13 +303,42 @@ func decodeExtendedFilename(value string) string {
 }
 
 func filenameLabel(value string) string {
+	// Check the whole normalized header before basename extraction or
+	// truncation can separate a private label from its URL.
+	value = normalizeMetadata(value)
+	if privateNetworkPath(value) {
+		return ""
+	}
 	value = strings.ReplaceAll(value, "\\", "/")
+	if strings.Contains(value, "://") {
+		return ""
+	}
 	value = value[strings.LastIndex(value, "/")+1:]
-	value = CleanName(value)
+	value = truncateRunes(value, MaxNameRunes)
 	if value == "." || value == ".." {
 		return ""
 	}
 	return value
+}
+
+// A network reference can be wrapped in a label. Check only its authority
+// for userinfo and keep literal punctuation in Windows share filenames.
+func privateNetworkPath(value string) bool {
+	if !strings.Contains(value, "//") {
+		return false
+	}
+	lastSuffix := strings.LastIndexAny(value, "?#")
+	start := true
+	for i, r := range value {
+		if start && strings.HasPrefix(value[i:], "//") {
+			authority, _, _ := strings.Cut(value[i+2:], "/")
+			if i < lastSuffix || strings.ContainsRune(authority, '@') {
+				return true
+			}
+		}
+		start = pathBoundary(r)
+	}
+	return false
 }
 
 // nameKey defines display-name equality independently of stable profile IDs.

@@ -139,6 +139,20 @@ func TestCompactOverviewWarningsAndStaleRates(t *testing.T) {
 	}
 }
 
+func TestOverviewProfileHidesPrivateDescription(t *testing.T) {
+	o := compactOverviewFixture()
+	o.Locale = i18n.New(i18n.Chinese)
+	info := &o.Snapshot.ProfileDetails[0]
+	info.Kind, info.Origin = "local", "/tmp/example.yaml"
+	info.Description = "备注(~/example.yaml)"
+	before := *info
+	card := overviewProfileCard(o, 56)
+	body := ansi.Strip(strings.Join(card.Lines, "\n"))
+	if strings.Contains(body, "example.yaml") || !strings.Contains(body, o.Locale.T("profiles.create_local")) || *info != before {
+		t.Fatal("overview exposed a path, missed the local label or changed editable metadata")
+	}
+}
+
 func TestOverviewSummaryPreservesExpiryAndWarnings(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		o := compactOverviewFixture()

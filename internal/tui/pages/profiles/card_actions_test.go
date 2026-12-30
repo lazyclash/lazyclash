@@ -1,8 +1,13 @@
 package profiles
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -22,6 +27,27 @@ func TestProfileCardTooltipsFollowActionsNotGlyphs(t *testing.T) {
 			hits[1].ID != "profiles.menu.3" || hits[1].Tooltip.MessageKey != "tooltip.profileMenu" ||
 			hits[0].X+hits[0].W != hits[1].X || hits[2].ID != card.ID {
 			t.Fatalf("%s: duplicate glyph mixed up card actions: %+v", tc.id, hits)
+		}
+	}
+}
+
+func TestProfileCardSubtitleHidesPrivateSources(t *testing.T) {
+	locale := i18n.New(i18n.English)
+	model := New(locale)
+	v := View{Model: &model, Locale: locale, BodyWidth: 48, ViewportHeight: 20, Ready: true,
+		Snapshot: app.Snapshot{Profiles: []string{"one"}, ProfileDetails: []app.ProfileInfo{{ID: "one", Name: "Daily", Kind: "remote", Validated: true}}}}
+	for i, tc := range []struct{ description, origin, want string }{
+		{"Office / HK", "example.invalid", "Office / HK"},
+		{"https://example.invalid/private", "example.invalid", "example.invalid"},
+		{strings.Repeat("x", 160) + " ~/private", "example.invalid", "example.invalid"},
+		{"~/private", "/tmp/private", ""},
+		{"", "example.invalid/private", ""},
+	} {
+		info := &v.Snapshot.ProfileDetails[0]
+		info.Description, info.Origin = tc.description, tc.origin
+		card := v.Card(0, 48)
+		if strings.TrimSpace(ansi.Strip(card.Lines[2])) != tc.want || info.Description != tc.description || info.Origin != tc.origin {
+			t.Errorf("case %d: incorrect subtitle or changed editable metadata", i)
 		}
 	}
 }
