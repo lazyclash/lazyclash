@@ -26,6 +26,7 @@ type dnsQuery struct {
 
 type DNSResult struct {
 	request      *string
+	source       app.ConfigSource
 	system, core app.DNSProbeResult
 }
 
@@ -41,7 +42,7 @@ func NewDNSQuery(domain string, parent *Model) Model {
 	return p
 }
 
-func (m Editor) DNSQueryAction(id string, probe func(string) (app.DNSProbeResult, app.DNSProbeResult)) tea.Cmd {
+func (m Editor) DNSQueryAction(id string, source app.ConfigSource, probe func(string, app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult)) tea.Cmd {
 	p := m.Panel
 	if id == queryID {
 		p.Focus, p.Reveal = id, true
@@ -60,17 +61,24 @@ func (m Editor) DNSQueryAction(id string, probe func(string) (app.DNSProbeResult
 	p.Viewport.GotoTop()
 	p.query.pending, p.query.result = &name, nil
 	return func() tea.Msg {
-		system, core := probe(name)
-		return DNSResult{&name, system, core}
+		system, core := probe(name, source)
+		return DNSResult{request: &name, source: source, system: system, core: core}
 	}
 }
 
-func (p *Model) AcceptDNS(result DNSResult) bool {
+func (p *Model) AcceptDNS(result DNSResult, current app.ConfigSource) bool {
 	if !p.Open || p.Kind != DNSQueryID || p.query.pending == nil || p.query.pending != result.request {
 		return false
 	}
 	p.query.pending = nil
 	if *result.request == strings.TrimSpace(p.Field(queryID).Value()) {
+		// A newer observation can arrive between the backend check and delivery.
+		// Only the Mihomo answer depends on the queried core and configuration.
+		if result.source == (app.ConfigSource{}) {
+			result.core = app.DNSProbeResult{Status: "skipped"}
+		} else if current != result.source && result.core.Status != "skipped" {
+			result.core = app.DNSProbeResult{Status: "discarded"}
+		}
 		p.query.result = &result
 	}
 	return true
@@ -100,9 +108,14 @@ func (m Editor) DNSQueryFields(d *modal.Document) []modal.Action {
 
 func (m Editor) dnsAnswer(d *modal.Document, label string, result app.DNSProbeResult) {
 	t := m.Locale.T
-	if result.Status == "skipped" {
+	switch result.Status {
+	case "skipped":
 		d.Pair(label, t("dns.probe.skipped"))
 		dnsDetail(d, t("dns.noTun"))
+		return
+	case "discarded":
+		d.Pair(label, t("dns.probe.discarded"))
+		dnsDetail(d, t("dns.unconfirmed"))
 		return
 	}
 	elapsed := t("dns.elapsed", result.Elapsed.Milliseconds())

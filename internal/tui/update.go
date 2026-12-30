@@ -174,7 +174,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.setupLanguageFrame = nil
 	}
 	if result, ok := msg.(network.DNSResult); ok {
-		if m.network.AcceptDNS(result) {
+		if m.network.AcceptDNS(result, m.dnsProbeSource()) {
 			m.layout()
 		}
 		return nil
