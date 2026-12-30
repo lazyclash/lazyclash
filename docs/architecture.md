@@ -148,7 +148,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`prefs` 包维护 `settings.json` 的数据、校验和原子更新。CLI、TUI 和终端代理读取同一设置文件；概览编辑站点列表时通过 `prefs.WebsiteList` 写入该文件，站点探测仍由应用用例核验运行中的代理。
 - `settings.go` 定义运行设置和审阅结果。`RuntimeSettingsPlan.Warnings` 根据已准备的变更给出警告类型，`tui/panels/network` 负责选择文案。`settings_plan.go` 在实例锁内准备并验证修改。`loadCurrent` 返回同一次验证的清单、运行代、配置字节和清单摘要。准备修改时复用这些字节，审阅身份仍对照磁盘上的文件树。
 - `settings_apply.go` 管理热更新或重启、发布与回滚。代理端口、局域网和来源规则编辑调用 `SaveRuntimeSettingsEdit`。没有警告时，准备和提交共用一次持锁期间验证的候选目录，提交前复核安装、配置代际、服务、监听文件与端口。出现任何警告时释放候选目录并返回计划，确认后由 `ApplyRuntimeSettings` 重新准备并核对计划。外部控制和认证保留各自的审阅流程。终端代理设置单独保存新终端默认值，不参与内核配置的审阅、事务或回滚。
-- `core_settings_edit.go` 按配置代际提交 DNS 或 TCP Keep Alive 弹窗中的完整改动。DNS 从已部署代固定的输入重新构建，保活时间与开关一起保存。重启确认绑定已审阅的修改、配置代际、进程和 GEO 文件。
+- `core_settings_edit.go` 按配置代际提交设置页的 IPv6 开关、DNS 或 TCP Keep Alive 改动。DNS 从已部署代固定的输入重新构建，保活时间与开关一起保存。重启确认绑定已审阅的修改、配置代际、进程和 GEO 文件。
 - `listeners.go` 决定哪些监听地址可由当前操作复用。`process` 读取实际监听及进程归属，`manifest.go` 和 `installation_tree.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。

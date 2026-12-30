@@ -28,6 +28,7 @@ type resultMsg struct {
 	// A rejected import or a change observed outside the settings
 	// snapshot can finish without reading or invalidating it.
 	keepSnapshot      bool
+	ipv6Review        *ipv6Review
 	failedTUN         *rejectedTUNSettings
 	savedProfile      *app.ProfileSaveResult
 	completedImport   *app.ProfileSaveResult
@@ -183,7 +184,7 @@ func (m *Model) beginAction(label string, work func(context.Context) resultMsg, 
 		defer stop()
 		result := work(ctx)
 		result.id, result.previousProfile = id, previousProfile
-		result.actionSucceeded = result.err == nil
+		result.actionSucceeded = result.err == nil && result.ipv6Review == nil
 		if result.keepSnapshot || refresh.Err() != nil {
 			return result
 		}
@@ -245,7 +246,7 @@ func (m *Model) cancelTask(quit bool) {
 
 func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	m.connections.FinishClose(v.id, v.actionSucceeded)
-	if v.id != m.id || !m.busy && (v.failedTUN != nil || v.savedProfile != nil || m.notification.operation.profileImport) {
+	if v.id != m.id || !m.busy && (v.ipv6Review != nil || v.failedTUN != nil || v.savedProfile != nil || m.notification.operation.profileImport) {
 		return nil, true
 	}
 	m.cancelActionRefresh = nil
@@ -305,6 +306,9 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 		m.markOperationStateUnknown()
 	}
 	m.actionFeedback(v)
+	if v.ipv6Review != nil {
+		m.reviewIPv6Switch(v.ipv6Review, startCancelled)
+	}
 	if v.failedTUN != nil {
 		m.restoreRejectedTUNSettings(v)
 	}

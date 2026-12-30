@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata/geotest"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
@@ -137,6 +138,56 @@ func TestCoreSettingsChangeOnRunningServiceCommitsOnlyAfterReload(t *testing.T) 
 		} else if err != nil || current == old || m.CoreSettings.IPv6 != "off" || requests != 1 {
 			t.Fatal("successful hot reload failed to commit the new generation", err, requests)
 		}
+	}
+}
+
+func TestIPv6ReviewIncludesGeoRestartWithoutTUN(t *testing.T) {
+	for _, to := range []string{"off", "on"} {
+		t.Run(to, func(t *testing.T) {
+			ctx := t.Context()
+			a, svc := installedApp(t)
+			if to == "on" {
+				testutil.NoError(t, a.SetCoreSetting(ctx, "ipv6", "off"))
+			}
+			svc.active = true
+			before, old, err := a.load()
+			testutil.NoError(t, err)
+			if before.TUN || before.CoreSettings.IPv6 == to {
+				t.Fatal("expected an IPv6 change without TUN")
+			}
+			_, _, data := a.paths()
+			live := filepath.Join(data, "GeoSite.dat")
+			original := geotest.GeoSite()
+			write(t, live, original)
+			updated := bytes.ReplaceAll(original, []byte("example.com"), []byte("example.org"))
+			validated := updated
+			a.Validate = func(_ context.Context, _, _, dir string) error {
+				return os.WriteFile(filepath.Join(dir, "GeoSite.dat"), validated, 0600)
+			}
+			edit := CoreSettingsEdit{Generation: old, IPv6: to}
+			review, err := a.SaveCoreSettings(ctx, edit, nil)
+			testutil.NoError(t, err)
+			if review == nil {
+				t.Fatal("GEO replacement did not require a restart review")
+			}
+			validated = bytes.ReplaceAll(original, []byte("example.com"), []byte("example.net"))
+			if _, err := a.SaveCoreSettings(ctx, edit, review); err == nil {
+				t.Fatal("accepted confirmation for different GEO contents")
+			}
+			if _, target, err := a.load(); err != nil || target != old || !bytes.Equal(read(t, live), original) || !svc.active || len(svc.actions) != 0 {
+				t.Fatalf("preview or stale review changed the live state: %v, %v", svc.actions, err)
+			}
+			assertMissing(t, filepath.Join(a.Home, applyJournalName))
+			validated = updated
+			next, err := a.SaveCoreSettings(ctx, edit, review)
+			testutil.NoError(t, err)
+			m, target, err := a.load()
+			testutil.NoError(t, err)
+			if next != nil || target == old || m.TUN || m.CoreSettings.IPv6 != to || !bytes.Equal(read(t, live), updated) ||
+				!svc.active || !slices.Equal(svc.actions, []string{"stop", "restart"}) {
+				t.Fatalf("confirmed IPv6 change did not commit with the reviewed GEO data: %v", svc.actions)
+			}
+		})
 	}
 }
 

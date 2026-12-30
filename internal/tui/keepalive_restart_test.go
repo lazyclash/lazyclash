@@ -25,6 +25,9 @@ func (f *fakeBackend) SaveCoreSettings(ctx context.Context, edit app.CoreSetting
 		return nil, errors.New("the settings changed")
 	}
 	if edit.IPv6 != "" {
+		if f.setCoreSetting != nil {
+			return nil, f.setCoreSetting(ctx, "ipv6", edit.IPv6)
+		}
 		next, err := f.snapshot.CoreSettings.With("ipv6", edit.IPv6)
 		f.snapshot.CoreSettings = next
 		return nil, err
