@@ -127,6 +127,14 @@ func TestAdvancedYAMLCommentOnlyDocumentAndExplicitClear(t *testing.T) {
 		t.Fatal("opening explicit comment-only YAML replaced it with a template")
 	}
 	replace("")
+	if got := m.profileDialogs.customization.Editor.YAML.Value(); got != note {
+		t.Fatal("empty terminal paste silently cleared the comment-only document")
+	}
+	// Only an explicit delete should clear the preserved selection.
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if got := m.profileDialogs.customization.Editor.YAML.Value(); got != "" {
+		t.Fatal("backspace did not clear the selected document after an empty paste")
+	}
 	save()
 	if got := backend.saved.Documents; got.Rules != "" || got.Proxies != unchanged {
 		t.Fatal("empty YAML did not clear just the category document")

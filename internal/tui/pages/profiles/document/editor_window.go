@@ -203,7 +203,19 @@ func (e *Editor) DeleteSelection() {
 // Let Bubbles edit and sanitize the text, then paint only the destination.
 func (e *Editor) pasteBlock(text string) {
 	e.preview, e.browsing = nil, false
-	e.Model.DeleteSelection()
+	if a, b, selected := e.Selection(); selected {
+		// Removing the selection first can join its neighbors into a single
+		// grapheme (e.g. two regional indicators). Keep both sides outside
+		// the textarea until it has inserted and sanitized the replacement.
+		lo, hi := e.rangeBounds(a, b)
+		source := e.Value()
+		e.window = editorWindow{
+			value: source, local: source[lo:hi], prefix: source[:lo], suffix: source[hi:],
+			first: a.Row, column: a.Col, trailing: e.LineCount() - b.Row - 1,
+		}
+		e.lineAnchor = nil
+		e.Model.Reset()
+	}
 	if len(text) >= largeScalarSize && !e.window.clipped() && e.Model.Value() == "" {
 		// Opening a document and replacing an empty draft have the same
 		// sanitizer constraints. Only the desired cursor position differs.
