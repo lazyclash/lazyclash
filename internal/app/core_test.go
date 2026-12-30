@@ -150,6 +150,35 @@ func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 	}
 }
 
+func TestCoreReuseChecksRunningVersionBeforeSuggestingRestart(t *testing.T) {
+	// The controller fixture reports v1.19.33. A local build can omit
+	// the prefix, while an actual reinstall must still load the new inode.
+	for _, tc := range []struct {
+		name, version string
+		reinstall     bool
+		restart       bool
+	}{
+		{"same", testMihomoVersion, false, false},
+		{"optional prefix", "1.19.33", false, false},
+		{"different version", "v1.19.34", false, true},
+		{"replace binary", "1.19.33", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, svc := coreFixture(t)
+			testutil.NoError(t, installTestRelease(t.Context(), a, tc.version, ""))
+			svc.active = true
+			plan, err := a.PrepareInstall(t.Context(), release.Info{Version: tc.version}, "", tc.reinstall)
+			testutil.NoError(t, err)
+			result, err := a.InstallCore(t.Context(), plan, download.Config{}, nil)
+			testutil.NoError(t, err)
+			if result.RestartRequired != tc.restart || result.RunningVersion != testMihomoVersion ||
+				result.InstalledVersion != tc.version || len(svc.actions) != 0 {
+				t.Fatalf("unexpected install result %+v, service actions %v", result, svc.actions)
+			}
+		})
+	}
+}
+
 func TestCoreRejectsStaleAndEditedPlansAndChangedLocalBinary(t *testing.T) {
 	a, _ := coreFixture(t)
 	testutil.NoError(t, installTestCore(t.Context(), a, ""))

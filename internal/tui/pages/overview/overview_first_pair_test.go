@@ -75,6 +75,41 @@ func TestOverviewFirstPairFitsThreeRowsOfCards(t *testing.T) {
 	}
 }
 
+func TestOverviewCoreVersionRestartHint(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		for _, tc := range []struct {
+			name, installed, running string
+			restart                  bool
+		}{
+			{"prefix", "v1.19.36", "1.19.36", false},
+			{"build", "1.19.36+official", "v1.19.36+local.01", false},
+			{"unknown running", "v1.19.36", "", false},
+			{"unknown installed", "", "v1.19.36", false},
+			{"same label", "custom", "custom", false},
+			{"release", "v1.19.36", "1.19.35", true},
+			{"prerelease", "v1.19.36", "1.19.36-rc.1", true},
+			{"channel", "v1.19.36", "alpha-69c1631", true},
+			{"alpha", "alpha-69c1631", "alpha-69c1632", true},
+			{"local", "v1.2.3.4", "1.2.3.4", true},
+			{"platform", "v1.19.36-linux-arm64", "v1.19.36-linux-amd64", true},
+		} {
+			t.Run(lang+"/"+tc.name, func(t *testing.T) {
+				o := compactOverviewFixture()
+				o.Locale, o.ViewportHeight, o.SidebarRates = i18n.New(lang), 29, true
+				o.Snapshot.Version, o.Snapshot.RunningVersion = tc.installed, tc.running
+				o.Runtime.RunningVersion = tc.running
+				first := ansi.Strip(strings.Join(o.Page(136).Lines[:9], "\n"))
+				for _, text := range []string{o.Locale.T("dashboard.core.restartVersion"),
+					o.Locale.T("dashboard.kernel.installed", tc.installed), o.Locale.T("dashboard.kernel.running", tc.running)} {
+					if strings.Contains(first, text) != tc.restart {
+						t.Fatalf("installed %q, running %q, want %q visible=%t:\n%s", tc.installed, tc.running, text, tc.restart, first)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestOverviewFirstPairPreservesDiagnosticsAndMissingData(t *testing.T) {
 	o := compactOverviewFixture()
 	o.Locale, o.ViewportHeight, o.SidebarRates = i18n.New(i18n.English), 29, true

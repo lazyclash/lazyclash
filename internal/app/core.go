@@ -277,8 +277,15 @@ func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg download.Co
 // installCoreLocked shares staging and validation between installation and upgrade.
 func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg download.Config, progress func(download.Progress), upgrading bool) (InstallResult, error) {
 	restart := (upgrading || fresh.NetworkAuthorized) && fresh.ServiceActive
-	result := InstallResult{InstalledVersion: fresh.Release.Version, RunningVersion: fresh.RunningVersion, Operation: fresh.Operation, ActualPath: fresh.ActualPath, RestartRequired: fresh.ServiceActive && fresh.RunningVersion != fresh.Release.Version}
+	result := InstallResult{
+		InstalledVersion: fresh.Release.Version, RunningVersion: fresh.RunningVersion,
+		Operation: fresh.Operation, ActualPath: fresh.ActualPath,
+	}
 	if fresh.Operation == "use existing" {
+		// Only reuse can infer restart needs from version labels. Even a
+		// same-version reinstall replaces the file behind a running core.
+		result.RestartRequired = fresh.ServiceActive && fresh.RunningVersion != fresh.Release.Version &&
+			!mihomo.MatchesInstalledVersion(fresh.RunningVersion, fresh.Release.Version)
 		return result, nil
 	}
 	report := func(stage, detail string) {
@@ -511,7 +518,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version, asset stri
 			if err != nil {
 				return err
 			}
-			if mihomo.CompareVersions(running, version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
+			if !mihomo.MatchesInstalledVersion(running, version) {
 				return diag.New("diagnostic.upgrade.runningVersion", "running Mihomo does not match the upgraded version; attempting rollback")
 			}
 		}
@@ -667,7 +674,7 @@ func (a *App) recoverCore(ctx context.Context, expected []byte) error {
 			if err != nil {
 				return err
 			}
-			if mihomo.CompareVersions(running, old.Version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
+			if !mihomo.MatchesInstalledVersion(running, old.Version) {
 				return diag.New("diagnostic.upgrade.rollbackVersion", "previous Mihomo files restored, but the running version is incorrect; rollback journal retained")
 			}
 		}

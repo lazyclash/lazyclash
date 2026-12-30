@@ -109,11 +109,11 @@ func (a *App) observeCoreVersion(ctx context.Context) CoreUpdateCheck {
 		bin, _, _ := a.paths()
 		check.InstalledVersion, err = a.binaryVersion(ctx, bin)
 	}
-	if err == nil && check.InstalledVersion != m.Version {
-		// Normalize a harmless v prefix while retaining the actual -v output.
-		if mihomo.CompareVersions(check.InstalledVersion, m.Version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
-			err = diag.New("diagnostic.upgrade.localVersion", "installed Mihomo version differs from its installation metadata")
-		}
+	// The local probe can identify a build without identifying its release
+	// channel. Exact agreement must not trigger a fallback stable query.
+	if err == nil && check.InstalledVersion != m.Version &&
+		mihomo.CompareVersions(check.InstalledVersion, m.Version, mihomo.ChannelStable) != mihomo.UpdateCurrent {
+		err = diag.New("diagnostic.upgrade.localVersion", "installed Mihomo version differs from its installation metadata")
 	}
 	if err != nil {
 		check.InstalledError = err.Error()

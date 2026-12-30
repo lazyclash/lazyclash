@@ -5,6 +5,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -53,7 +54,9 @@ func overviewCoreCard(o View, width int) cardBlock {
 		return overviewPanel(o, width, heading, content, &footer)
 	}
 	running := !o.StateUnavailable && s.Service.Active && s.ServiceError == ""
-	if running && s.RunningVersion != "" && s.Version != "" && s.RunningVersion != s.Version {
+	// Identical display labels may not be valid version tokens.
+	if running && s.RunningVersion != "" && s.Version != "" && s.RunningVersion != s.Version &&
+		!mihomo.MatchesInstalledVersion(s.RunningVersion, s.Version) {
 		diagnostics = append(diagnostics, style(tr("dashboard.kernel.running", layout.Clean(s.RunningVersion)), theme.Warning),
 			style(tr("dashboard.kernel.installed", layout.Clean(s.Version)), theme.Warning), style(tr("dashboard.core.restartVersion"), theme.Warning))
 	}
