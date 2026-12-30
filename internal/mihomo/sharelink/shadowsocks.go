@@ -187,8 +187,11 @@ func parseSSR(raw string) (map[string]any, string) {
 	if !ok || !validText(string(decoded)) {
 		return nil, "invalid"
 	}
-	line, query, _ := strings.Cut(string(decoded), "/?")
-	line = strings.TrimSuffix(line, "/")
+	line, query, hasQuery := strings.Cut(string(decoded), "/?")
+	// Once /? is consumed, a preceding slash belongs to the Base64 password.
+	if !hasQuery {
+		line = strings.TrimSuffix(line, "/")
+	}
 	parts := [5]string{} // port, protocol, cipher, obfs, password; host may contain colons.
 	for i := len(parts) - 1; i >= 0; i-- {
 		cut := strings.LastIndexByte(line, ':')
@@ -203,7 +206,8 @@ func parseSSR(raw string) (map[string]any, string) {
 	if !ok || !validHost(host) || !validName(parts[1]) || !validName(parts[2]) || !validName(parts[3]) || !decodedOK || len(password) == 0 || !validText(string(password)) {
 		return nil, "invalid"
 	}
-	f, ok := strictQuery(query)
+	// Preserve literal '+' in standard Base64 before form-style query decoding.
+	f, ok := strictQuery(strings.ReplaceAll(query, "+", "%2B"))
 	if !ok {
 		return nil, "invalid"
 	}
