@@ -55,11 +55,19 @@ func applyFixtureSettings(t *testing.T, ctx context.Context, a *App, plan Runtim
 
 func availableSettings(t *testing.T) RuntimeSettings {
 	t.Helper()
-	settings := RuntimeSettings{AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}}
+	return RuntimeSettings{
+		AccessRules:    mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs},
+		MixedPort:      availableTCPUDPPort(t, "127.0.0.1"),
+		ControllerPort: availableTCPUDPPort(t, "127.0.0.1"),
+	}
+}
+
+func availableTCPUDPPort(t *testing.T, host string) int {
+	t.Helper()
 	for range 64 {
 		const span = 1 << 14
 		port := span + int((settingsPortStart+settingsPortOffset.Add(1))%span)
-		addr := fmt.Sprintf("127.0.0.1:%d", port)
+		addr := net.JoinHostPort(host, fmt.Sprint(port))
 		tcp, err := net.Listen("tcp", addr)
 		if errors.Is(err, syscall.EADDRINUSE) {
 			continue
@@ -75,15 +83,10 @@ func availableSettings(t *testing.T) RuntimeSettings {
 		}
 		defer tcp.Close()
 		defer udp.Close()
-		if settings.MixedPort == 0 {
-			settings.MixedPort = port
-			continue
-		}
-		settings.ControllerPort = port
-		return settings
+		return port
 	}
-	t.Fatal("could not find two free TCP and UDP loopback ports")
-	return RuntimeSettings{}
+	t.Fatalf("could not find a free TCP and UDP port on %q", host)
+	return 0
 }
 
 func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {

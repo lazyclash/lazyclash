@@ -77,9 +77,9 @@ func TestPatchedDesktopRejectsStaleEvidence(t *testing.T) {
 }
 
 func TestCheckRuntimePortsTransfersOnlyOwnedRedirUDP(t *testing.T) {
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	port := availableTCPUDPPort(t, "")
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
 	testutil.NoError(t, err)
-	port := udp.LocalAddr().(*net.UDPAddr).Port
 	fd, err := udp.File()
 	_ = udp.Close()
 	testutil.NoError(t, err)
@@ -133,15 +133,15 @@ func TestCheckRuntimePortsTransfersOnlyOwnedRedirUDP(t *testing.T) {
 
 func TestConfirmListenerSocketsIncludesScopeUDPAndStaleBindings(t *testing.T) {
 	a := &App{Service: &service.Systemd{}}
-	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	m := manifest{Port: availableTCPUDPPort(t, "")}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(m.Port))
+	tcp, err := net.Listen("tcp4", addr)
 	testutil.NoError(t, err)
 	defer tcp.Close()
-	addr := tcp.Addr().(*net.TCPAddr)
-	m := manifest{Port: addr.Port}
 	if err := a.confirmListenerSockets(os.Getpid(), manifest{}, m); err == nil || !strings.Contains(err.Error(), "udp") {
 		t.Fatalf("missing UDP listener accepted: %v", err)
 	}
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: addr.IP, Port: addr.Port})
+	udp, err := net.ListenPacket("udp4", addr)
 	testutil.NoError(t, err)
 	defer udp.Close()
 	testutil.NoError(t, a.confirmListenerSockets(os.Getpid(), manifest{}, m))
@@ -167,7 +167,7 @@ func TestConfirmListenerSocketsIncludesScopeUDPAndStaleBindings(t *testing.T) {
 		t.Fatalf("obsolete UDP listener accepted: %v", err)
 	}
 	redir := manifest{}
-	redir.Listeners.RedirPort = addr.Port
+	redir.Listeners.RedirPort = m.Port
 	if err := a.confirmListenerSockets(os.Getpid(), redir, manifest{}); err == nil || !strings.Contains(err.Error(), "udp") {
 		t.Fatalf("obsolete optional redir UDP listener accepted: %v", err)
 	}
@@ -208,7 +208,8 @@ func TestConfirmListenerSocketsDiagnosesOverlappingForeignBinds(t *testing.T) {
 		{"IPv6-only wildcard leaves IPv4 free", "tcp6", "::", "127.0.0.1", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			foreign, err := net.Listen(tt.network, net.JoinHostPort(tt.occupied, "0"))
+			port := availableTCPUDPPort(t, "")
+			foreign, err := net.Listen(tt.network, net.JoinHostPort(tt.occupied, strconv.Itoa(port)))
 			if err != nil {
 				if tt.network == "tcp6" {
 					t.Skipf("IPv6 unavailable: %v", err)
@@ -217,7 +218,7 @@ func TestConfirmListenerSocketsDiagnosesOverlappingForeignBinds(t *testing.T) {
 			}
 			defer foreign.Close()
 			var next manifest
-			next.Listeners.HTTPPort = foreign.Addr().(*net.TCPAddr).Port
+			next.Listeners.HTTPPort = port
 			next.Listeners.AllowLAN = true
 			next.Listeners.BindAddress = tt.wanted
 			err = a.confirmListenerSockets(other.Process.Pid, manifest{}, next)
@@ -228,13 +229,15 @@ func TestConfirmListenerSocketsDiagnosesOverlappingForeignBinds(t *testing.T) {
 		})
 	}
 	t.Run("missing mixed listener reports conflict on UDP", func(t *testing.T) {
-		foreign, err := net.ListenPacket("udp6", "[::]:0")
+		// An ephemeral UDP6 port may already be in use by TCP or IPv4.
+		// Probe the full wildcard before occupying just its IPv6 UDP side.
+		mixed := manifest{Port: availableTCPUDPPort(t, "")}
+		foreign, err := net.ListenPacket("udp6", net.JoinHostPort("::", strconv.Itoa(mixed.Port)))
 		if errors.Is(err, syscall.EAFNOSUPPORT) {
 			t.Skip("IPv6 unavailable")
 		}
 		testutil.NoError(t, err)
 		defer foreign.Close()
-		mixed := manifest{Port: foreign.LocalAddr().(*net.UDPAddr).Port}
 		// With both endpoints missing, IPv4 is still free and a dual-stack UDP
 		// wildcard is occupied. Only the latter should report a bind conflict.
 		err = a.confirmListenerSockets(other.Process.Pid, manifest{}, mixed)
