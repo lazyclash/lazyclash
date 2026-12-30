@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
@@ -198,11 +199,10 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					if handled, cmd := m.clearInputField(r.ID); handled {
 						return cmd
 					}
-					m.dialogPointer = widget.PointerFocus(r.ID)
 					if layer == layerWizard {
-						m.wizard.Focus = r.ID
-						return m.wizardActivate(r.ID)
+						return m.wizardClick(r.ID, image.Pt(k.X, k.Y), time.Now())
 					}
+					m.dialogPointer = widget.PointerFocus(r.ID)
 					return m.formClick(r.ID)
 				case layerPage, layerDrawer:
 					return m.pageClick(r, k.Y)
@@ -216,6 +216,31 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		m.hover = layout.RowHoverAt(m.hoverRows, k.X, k.Y)
 	}
 	return nil
+}
+
+type preflightClick struct {
+	point image.Point
+	at    time.Time
+}
+
+func (m *Model) wizardClick(id string, point image.Point, now time.Time) tea.Cmd {
+	w := &m.wizard
+	replace := w.Replacing && !m.downloads.Open && !m.busy
+	// A fast preflight can put Confirm under the second press of a double-click.
+	// Leave Back focused so Enter still exits the review.
+	if last := m.preflightClick; replace && w.Step == core.Confirm && id == "install" &&
+		last.point == point && now.Sub(last.at) < 500*time.Millisecond {
+		return nil
+	}
+	// Retry checks the selected source again, so the candidate may have changed.
+	check := replace && (w.Step == core.Source && id == "install" || w.Step == core.Result && id == "retry")
+	m.dialogPointer = widget.PointerFocus(id)
+	w.Focus = id
+	cmd := m.wizardActivate(id)
+	if check && m.busy {
+		m.preflightClick = preflightClick{point: point, at: now}
+	}
+	return cmd
 }
 
 func (m *Model) formWheel(wheel tea.MouseWheelMsg) tea.Cmd {

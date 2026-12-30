@@ -18,6 +18,7 @@ import (
 )
 
 func (m *Model) requestInstall() tea.Cmd {
+	m.preflightClick = preflightClick{}
 	m.wizard.InstallCancelled = false
 	m.wizard.InstallRequested = true
 	return m.resolveVersion(notificationOperation{Key: "install", Context: m.tr("notification.install")})

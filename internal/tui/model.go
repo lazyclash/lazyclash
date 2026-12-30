@@ -143,6 +143,7 @@ type Model struct {
 	statusGeneration uint64
 	statusCancel     context.CancelFunc
 	wizard           core.Model
+	preflightClick   preflightClick
 	downloads        downloads.Model
 	mirrorGuideFocus string
 	completedInstall *core.Model

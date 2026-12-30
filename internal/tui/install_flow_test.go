@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/prefs"
@@ -310,6 +311,165 @@ func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 	m, _ = update(m, actionCmd(t, cmd)())
 	if installs != 1 || m.wizard.Step != core.Result {
 		t.Fatal("explicit confirmation did not replace the core")
+	}
+}
+
+func TestManualReplacementDoubleClickCannotConfirm(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		active        bool
+	}{
+		{"stopped", 80, 24, false},
+		{"running", 80, 25, true},
+		{"wide", 120, 33, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := settingsTestSnapshot()
+			s.Version, s.Capabilities.TUNAuthorized = "v1.19.32", true
+			s.Service = service.Status{State: "inactive"}
+			if tc.active {
+				s.Service = service.Status{State: "active", Active: true, PID: 512}
+			}
+			b := &fakeBackend{snapshot: s}
+			b.prepare = func(ctx context.Context, _ release.Info, path string, _ bool) (app.InstallPlan, error) {
+				return app.InstallPlan{Release: testRelease(), Local: path, ExistingVersion: s.Version,
+					Operation: "update", NetworkAuthorized: true, ServiceActive: tc.active}, ctx.Err()
+			}
+			m := ready(b)
+			defer m.stopRuntime()
+			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height}, key("b"), paste("/simulated/core"))
+			check := findTarget(t, m, "install")
+			up := tea.MouseReleaseMsg{X: check.X + check.W/2, Y: check.Y + check.H/2, Button: tea.MouseLeft}
+			m, cmd := click(m, check)
+			m, _ = update(m, up, profileJobMessage(t, cmd))
+			confirm := findTarget(t, m, "install")
+			if !confirm.Contains(up.X, up.Y) {
+				t.Fatal("fixture no longer overlaps the preflight and confirmation buttons")
+			}
+			m, _ = click(m, check)
+			m, _ = update(m, up)
+			if m.busy || m.wizard.Step != core.Confirm || m.wizard.Focus != "back" {
+				t.Fatal("second press on the preflight button activated or focused confirmation")
+			}
+			if tc.name == "wide" {
+				// A later single click can use the same cell, without moving the mouse.
+				m.preflightClick.at = m.preflightClick.at.Add(-time.Second)
+				confirm = check
+			}
+			m, _ = click(m, confirm)
+			if !m.busy || m.job != "install" {
+				t.Fatal("explicit click on the new button did not start replacement")
+			}
+		})
+	}
+}
+
+func TestManualReplacementRetryDoubleClickCannotConfirmNewVersion(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		t.Run(language, func(t *testing.T) {
+			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.19.32"}}
+			candidate := "v1.19.33"
+			b.prepare = func(ctx context.Context, _ release.Info, path string, _ bool) (app.InstallPlan, error) {
+				r := testRelease()
+				r.Version = candidate
+				return app.InstallPlan{Release: r, Local: path, ExistingVersion: b.snapshot.Version, Operation: "update"}, ctx.Err()
+			}
+			var attempts []string
+			b.install = func(_ context.Context, plan app.InstallPlan, _ download.Config, _ func(download.Progress)) (app.InstallResult, error) {
+				attempts = append(attempts, plan.Release.Version)
+				return app.InstallResult{}, errors.New("simulated failure")
+			}
+			m := ready(b)
+			defer m.stopRuntime()
+			m.locale = i18n.New(language)
+			m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 18}, key("b"), paste("/simulated/core"))
+			for range 2 {
+				var cmd tea.Cmd
+				m, cmd = activateWizard(m, "install")
+				m, _ = update(m, profileJobMessage(t, cmd))
+			}
+			if m.wizard.Step != core.Result || len(attempts) != 1 || attempts[0] != candidate {
+				t.Fatal("fixture did not fail the original installation")
+			}
+			candidate = "v1.19.34"
+			retry := findTarget(t, m, "retry")
+			up := tea.MouseReleaseMsg{X: retry.X + retry.W/2, Y: retry.Y + retry.H/2, Button: tea.MouseLeft}
+			m, cmd := click(m, retry)
+			m, _ = update(m, up, profileJobMessage(t, cmd))
+			if m.wizard.Plan.Release.Version != candidate || !findTarget(t, m, "install").Contains(up.X, up.Y) {
+				t.Fatal("retry did not put the changed candidate's confirmation under the pointer")
+			}
+			m, _ = click(m, retry)
+			if m.busy || m.wizard.Step != core.Confirm || m.wizard.Focus != "back" {
+				t.Fatal("second press on Retry accepted or focused the new version")
+			}
+			m, cmd = update(m, up, special(tea.KeyTab), special(tea.KeyEnter))
+			m, _ = update(m, profileJobMessage(t, cmd))
+			if len(attempts) != 2 || attempts[1] != candidate {
+				t.Fatal("explicit confirmation did not submit the reviewed version")
+			}
+		})
+	}
+}
+
+func TestManualReplacementReviewExplainsAuthorization(t *testing.T) {
+	compact := func(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), "") }
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, tc := range []struct {
+			name, operation, impact string
+			authorized, active      bool
+			blocked                 bool
+		}{
+			{"running", "update", "core_update.impact_running", true, true, false},
+			{"stopped", "update", "core_update.stopped", true, false, false},
+			{"reinstall", "reinstall", "core_update.impact_running", true, true, false},
+			{"reuse", "use existing", "wizard.replace_same_version", true, true, false},
+			{"blocked", "update", "", true, true, true},
+			{"ordinary running", "update", "wizard.replace_after_restart", false, true, false},
+			{"ordinary stopped", "update", "wizard.replace_on_start", false, false, false},
+		} {
+			t.Run(language+"/"+tc.name, func(t *testing.T) {
+				m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
+				m.locale = i18n.New(language)
+				m.openManagementWizard(true)
+				p := app.InstallPlan{Release: testRelease(), ExistingVersion: "v1.19.32", Operation: tc.operation,
+					NetworkAuthorized: tc.authorized, ServiceActive: tc.active}
+				if tc.operation != "update" {
+					p.ExistingVersion = p.Release.Version
+				}
+				if tc.blocked {
+					p.BlockedReason = "review blocked"
+				}
+				m.wizard.Reinstall = tc.operation == "reinstall"
+				m.handleWizardResult(wizardMsg{kind: "prepare", plan: p})
+				allowed := !tc.blocked && tc.operation != "use existing"
+				for _, size := range [][2]int{{40, 18}, {80, 24}} {
+					m.width, m.height = size[0], size[1]
+					screen, hits := m.renderWizard("")
+					assertCanvas(t, screen, m.width, m.height)
+					assertRegions(t, hits, m.width, m.height)
+					if m.wizard.Focus != "back" || !hasAction(hits, "back") || hasAction(hits, "install") != allowed {
+						t.Fatalf("%v: wrong default or available actions", size)
+					}
+					// Join wrapped text across the floating dialog's side borders.
+					body := compact(strings.ReplaceAll(screen, "│", ""))
+					has := func(key string) bool { return strings.Contains(body, compact(m.tr(key))) }
+					if has("wizard.permissions_authorized") != (tc.authorized && allowed) ||
+						tc.blocked && !strings.Contains(body, compact(p.BlockedReason)) {
+						t.Fatalf("%v: wrong authorization or block: %s", size, ansi.Strip(screen))
+					}
+					for _, key := range []string{
+						"core_update.impact_running", "core_update.stopped", "wizard.replace_after_restart",
+						"wizard.replace_on_start", "wizard.replace_same_version",
+					} {
+						if has(key) != (key == tc.impact) {
+							t.Fatalf("%v: wrong impact for %s: %s", size, key, ansi.Strip(screen))
+						}
+					}
+				}
+			})
+		}
 	}
 }
 
