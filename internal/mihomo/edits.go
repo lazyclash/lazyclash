@@ -142,6 +142,21 @@ func DecodeConfigEdits(raw []byte) (ConfigEdits, error) {
 }
 
 func encodeEditsYAML(wire any) ([]byte, error) {
+	raw, err := marshalEditsYAML(wire)
+	if err != nil {
+		return nil, err
+	}
+	doc, ok := checkEncodedYAML(raw, false)
+	if !ok {
+		return nil, invalidConfigEditsEncoding()
+	}
+	if doc != nil {
+		return marshalEditsYAML(doc)
+	}
+	return raw, nil
+}
+
+func marshalEditsYAML(wire any) ([]byte, error) {
 	raw, err := yaml.Marshal(wire)
 	if err != nil {
 		return nil, invalidConfigEditsEncoding()

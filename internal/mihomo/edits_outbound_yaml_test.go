@@ -58,6 +58,77 @@ func TestOutboundEditorYAMLUsesFlatOperationsAndPreservesNativeDefinitions(t *te
 	}
 }
 
+func TestOutboundEditsPreserveLiteralMergeKeys(t *testing.T) {
+	edits, err := DecodeOutboundEditorYAML([]byte(`append:
+  - &first {name: A, type: http, server: 192.0.2.1, port: 8080, username: fixture, password: marker}
+  - {name: B, type: http, server: 192.0.2.2, port: 8080, '<<': *first, extra: [{'<<': {nested: true}}]}
+  - {name: C, server: 192.0.2.3, <<: *first}
+`))
+	testutil.NoError(t, err)
+	if len(edits) != 3 || !reflect.DeepEqual(edits[1].Fields["<<"], edits[0].Fields) {
+		t.Fatal("quoted merge key must remain a literal field")
+	}
+	// A form addition regenerates the outbound document. A subsequent build
+	// decodes the separately encoded aggregate recipe.
+	edits = append(edits, OutboundEdit{Name: "D", Action: OutboundAdd, Fields: map[string]any{"name": "D", "type": "direct"}})
+	display, err := EncodeOutboundEditorYAML(edits)
+	testutil.NoError(t, err)
+	fromDisplay, err := DecodeOutboundEditorYAML(display)
+	testutil.NoError(t, err)
+	recipe, err := EncodeConfigEdits(ConfigEdits{Proxies: edits})
+	testutil.NoError(t, err)
+	fromRecipe, err := DecodeConfigEdits(recipe)
+	testutil.NoError(t, err)
+	for _, tc := range []struct {
+		name string
+		rows []OutboundEdit
+	}{{"original", edits}, {"editor", fromDisplay}, {"recipe", fromRecipe.Proxies}} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := buildOptions("rules: ['MATCH,B']")
+			o.Edits.Proxies = tc.rows
+			raw, view, err := BuildWithReport(o)
+			testutil.NoError(t, err)
+			var cfg struct{ Proxies []map[string]any }
+			testutil.NoError(t, yaml.Unmarshal(raw, &cfg))
+			if len(cfg.Proxies) != 4 || len(view.Proxies) != 4 ||
+				cfg.Proxies[1]["username"] != nil || cfg.Proxies[1]["password"] != nil ||
+				view.Proxies[1].Fields["password"] != nil || cfg.Proxies[2]["password"] != "marker" {
+				t.Fatal("credentials must be inherited only through an actual YAML merge")
+			}
+			if !reflect.DeepEqual(tc.rows, edits) || !reflect.DeepEqual(cfg.Proxies[1], edits[1].Fields) {
+				t.Fatal("literal mapping keys or nested fields changed")
+			}
+		})
+	}
+}
+
+func TestOutboundEditsPreserveLiteralMergeStrings(t *testing.T) {
+	add, err := DecodeOutboundEditorYAML([]byte("append: [{name: '<<', type: http, server: 192.0.2.1, port: 8080, username: a << b, password: '<<'}]"))
+	testutil.NoError(t, err)
+	remove, err := DecodeOutboundEditorYAML([]byte("remove: ['<<']"))
+	testutil.NoError(t, err)
+	for _, edits := range [][]OutboundEdit{add, remove} {
+		raw, err := EncodeOutboundEditorYAML(edits)
+		testutil.NoError(t, err)
+		got, err := DecodeOutboundEditorYAML(raw)
+		if err != nil || len(got) != 1 || got[0].Name != "<<" || !reflect.DeepEqual(got, edits) {
+			t.Errorf("outbound edits lost a literal string: %v", err)
+		}
+	}
+	o := buildOptions("rules: ['MATCH,<<']")
+	o.Edits.Proxies = add
+	raw, err := Build(o)
+	testutil.NoError(t, err)
+	var cfg struct{ Proxies []map[string]yaml.Node }
+	testutil.NoError(t, yaml.Unmarshal(raw, &cfg))
+	for _, field := range []string{"name", "password"} {
+		n := cfg.Proxies[0][field]
+		if n.Value != "<<" || n.ShortTag() != "!!str" {
+			t.Errorf("%s is not a literal string", field)
+		}
+	}
+}
+
 func TestOutboundEditorYAMLRejectsUnscopedOrInconsistentOperations(t *testing.T) {
 	for _, tc := range []struct{ name, raw string }{
 		{"aggregate nodes", "proxies: [{name: private-value, action: add, fields: {type: direct}}]"},
@@ -79,6 +150,64 @@ func TestOutboundEditorYAMLRejectsUnscopedOrInconsistentOperations(t *testing.T)
 				t.Fatalf("expected a redacted error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestOutboundEditorYAMLValidatesMergedOperations(t *testing.T) {
+	for _, tc := range []struct{ name, raw string }{
+		{"mapping", "<<: {remove: [12]}"},
+		{"number", "<<: [{remove: [12]}]"},
+		{"null item", "<<: [{remove: [private-value, null]}]"},
+		{"null field", "<<: [{remove: null}]"},
+		{"nested", "<<: [{<<: [{remove: [false]}]}]"},
+		{"first wins", "<<: [{remove: [12]}, {remove: ['12']}]"},
+		{"explicit wins", "<<: [{remove: ['12']}]\nremove: [12]"},
+		{"item alias", "<<: [{remove: [&n 12]}]\nremove: [*n]"},
+		{"mapping alias", "append: [{name: A, type: direct, defaults: &d {remove: [12]}}]\n<<: [*d]"},
+		{"null addition", "<<: [{prepend: null}]"},
+		{"unknown operation", "<<: [{changes: []}]"},
+		{"quoted key", "'<<': [{remove: ['12']}]"},
+		{"cycle", "<<: &loop {<<: *loop}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := DecodeOutboundEditorYAML([]byte(tc.raw)); err == nil || len(got) != 0 || strings.Contains(err.Error(), "private-value") {
+				t.Fatalf("expected a redacted error without edits, got %v", err)
+			}
+		})
+	}
+}
+
+func TestOutboundEditorYAMLUsesEffectiveMergedRemovals(t *testing.T) {
+	for _, tc := range []struct{ name, raw string }{
+		{"mapping", "<<: {remove: ['12']}"},
+		{"nested", "<<: {<<: [{remove: ['12']}]}"},
+		{"first wins", "<<: [{remove: ['12']}, {remove: [99]}]"},
+		{"explicit before", "remove: ['12']\n<<: [{remove: [99]}]"},
+		{"explicit after", "<<: [{remove: [99]}]\nremove: ['12']"},
+		{"list alias", "<<: [{remove: &names ['12']}]\nremove: *names"},
+		{"item alias", "<<: [{remove: [&id '12']}]\nremove: [*id]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecodeOutboundEditorYAML([]byte(tc.raw))
+			testutil.NoError(t, err)
+			if !reflect.DeepEqual(got, []OutboundEdit{{Name: "12", Action: OutboundRemove}}) {
+				t.Fatal("expected exactly the effective string removal")
+			}
+		})
+	}
+}
+
+func TestOutboundEditorYAMLBuildsMergedAlias(t *testing.T) {
+	edits, err := DecodeOutboundEditorYAML([]byte(`append: [{name: A, type: direct, defaults: &d {remove: ['12']}}]
+<<: [*d, {remove: [99]}]
+`))
+	testutil.NoError(t, err)
+	o := buildOptions("proxies: [{name: '12', type: direct}, {name: '99', type: direct}]")
+	o.Edits.Proxies = edits
+	_, view, err := BuildWithReport(o)
+	testutil.NoError(t, err)
+	if !slices.Equal(outboundRowNames(view.Proxies), []string{"99", "A"}) {
+		t.Fatal("merged removal suppressed the wrong outbound or lost the addition")
 	}
 }
 

@@ -27,7 +27,7 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 	}
 	cache := filepath.Join(a.Home, "installation", "runtime", "cache.db")
 	write(t, cache, []byte("engine-owned-persistent-cache"))
-	profile := fixtureFile(t, "subscription.yaml", []byte("mode: direct\nproxies: []\nrules: [MATCH,DIRECT]\n"))
+	profile := fixtureFile(t, "subscription.yaml", []byte("mode: direct\nproxies: []\nrules: ['MATCH,DIRECT']\n"))
 	testutil.NoError(t, addTestSubscription(t.Context(), a, "saved", profile))
 	testutil.NoError(t, a.Apply(t.Context(), "saved"))
 	again, err := New(a.Home, a.Name)

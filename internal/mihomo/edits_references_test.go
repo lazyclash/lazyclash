@@ -3,7 +3,9 @@ package mihomo
 import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -68,6 +70,43 @@ rules:
 	}
 }
 
+func TestConfigEditsReportInlineProviderDialers(t *testing.T) {
+	opts := buildOptions(`
+proxies: [{name: hop, type: direct}]
+proxy-providers:
+  west:
+    type: inline
+    payload: [{name: child, type: direct, dialer-proxy: hop}]
+  east:
+    type: inline
+    payload:
+      - {name: child, type: direct, dialer-proxy: hop}
+      - {name: other, type: direct, dialer-proxy: dynamic}
+      - {name: last, type: direct, dialer-proxy: hop}
+  remote:
+    type: http
+    url: https://example.invalid/provider
+    payload: [{name: cached, type: direct, dialer-proxy: hop}]
+proxy-groups: [{name: route, type: select, use: [east, west], filter: '^child$'}]
+rules: ['MATCH,route']
+`)
+	want := []OutboundReference{
+		{Kind: OutboundReferenceDialer, Name: "east / child"},
+		{Kind: OutboundReferenceDialer, Name: "east / last"},
+		{Kind: OutboundReferenceDialer, Name: "west / child"},
+	}
+	for _, removed := range []bool{false, true} {
+		if removed {
+			opts.Edits.Proxies = []OutboundEdit{{Name: "hop", Action: OutboundRemove}}
+		}
+		_, view, err := BuildWithReport(opts)
+		testutil.NoError(t, err)
+		if got := view.ReferencesToOutbound("hop"); !slices.Equal(got, want) || len(view.ReferencesToOutbound("dynamic")) != 0 {
+			t.Errorf("removed=%v: unexpected inline dialer references: %+v", removed, got)
+		}
+	}
+}
+
 func TestConfigEditsReportIgnoresReferencesOwnedByTheRemovedEntry(t *testing.T) {
 	opts := buildOptions(`
 proxies: [{name: self-node, type: direct, dialer-proxy: self-node}]
@@ -80,5 +119,28 @@ rules: ['MATCH,DIRECT']
 	}
 	if len(view.ReferencesToOutbound("self-node")) != 0 || len(view.ReferencesToOutbound("self-group")) != 0 {
 		t.Fatal("removing an invalid self-referencing definition should not be blocked")
+	}
+}
+
+func BenchmarkInlineProviderDialers(b *testing.B) {
+	for _, dialer := range []string{"DIRECT", "hop"} {
+		b.Run(dialer, func(b *testing.B) {
+			var base strings.Builder
+			base.WriteString("proxies: [{name: hop, type: direct}]\nproxy-providers:\n")
+			fmt.Fprintf(&base, "  %s:\n    type: inline\n    payload:\n", strings.Repeat("x", 128))
+			for i := range 512 {
+				fmt.Fprintf(&base, "      - {name: n%04d, type: direct, dialer-proxy: %s}\n", i, dialer)
+			}
+			base.WriteString("rules: ['MATCH,DIRECT']\n")
+			opts := buildOptions(base.String())
+			_, view, err := BuildWithReport(opts)
+			testutil.NoError(b, err)
+			cfg, err := decodeConfig(opts.Base)
+			testutil.NoError(b, err)
+			b.ReportAllocs()
+			for b.Loop() {
+				collectOutboundReferences(cfg, &view)
+			}
+		})
 	}
 }

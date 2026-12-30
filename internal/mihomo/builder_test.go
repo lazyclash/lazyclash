@@ -2,12 +2,14 @@ package mihomo
 
 import (
 	"bytes"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
@@ -202,6 +204,46 @@ func TestBuildDetectsReferencesAfterAllInputsAreAssembled(t *testing.T) {
 	opts := buildOptions("proxy-groups: [{name: PROXY, type: select, proxies: [new]}]\nrules: [\"MATCH,PROXY\"]")
 	opts.Overrides = []byte("proxies: [{name: new, type: direct}]")
 	builtConfig(t, opts)
+}
+
+func TestBuildEmptyFallbackDialerCycle(t *testing.T) {
+	opts := buildOptions(`
+proxy-providers:
+  source:
+    type: inline
+    payload: [{name: other, type: socks5, server: 192.0.2.1, port: 1080}]
+rules: ['MATCH,private-node']
+`)
+	opts.Edits.Proxies = []OutboundEdit{{
+		Name: "private-node", Action: OutboundAdd,
+		Fields: map[string]any{"type": "socks5", "server": "192.0.2.2", "port": 1080, "dialer-proxy": "route"},
+	}}
+	for _, tc := range []struct{ name, groups, code string }{
+		{"filtered provider", `
+  - {name: route, type: select, use: [source], filter: '^missing$', empty-fallback: private-node}`, "dialerCycle"},
+		{"nested group", `
+  - {name: route, type: select, proxies: [inner]}
+  - {name: inner, type: select, proxies: [], use: [source], filter: '^missing$', empty-fallback: private-node}`, "dialerCycle"},
+		{"independent fallback", `
+  - {name: route, type: select, use: [source], filter: '^missing$', empty-fallback: DIRECT}`, ""},
+		{"explicit member", `
+  - {name: route, type: select, proxies: [DIRECT], empty-fallback: private-node}`, ""},
+		{"fallback must still be concrete", `
+  - {name: route, type: select, proxies: [DIRECT], empty-fallback: route}`, "groupFallback"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts.Overrides = []byte("proxy-groups:" + tc.groups)
+			_, _, err := BuildWithReport(opts)
+			if tc.code == "" {
+				testutil.NoError(t, err)
+				return
+			}
+			var d *diag.Error
+			if !errors.As(err, &d) || d.Code != "diagnostic.config."+tc.code || strings.Contains(err.Error(), "private-node") {
+				t.Fatalf("expected redacted %s diagnostic, got %v", tc.code, err)
+			}
+		})
+	}
 }
 
 func TestBuildProviderReferencesAndExplicitGlobalGroup(t *testing.T) {

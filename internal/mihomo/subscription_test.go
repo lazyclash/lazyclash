@@ -92,3 +92,40 @@ func TestNormalizeSubscriptionChecksSizeBeforeUnwrapping(t *testing.T) {
 		t.Fatalf("oversized encoded subscription returned %v", err)
 	}
 }
+
+func TestNormalizeSubscriptionDistinguishesErrorsFromExtensions(t *testing.T) {
+	for i, response := range []string{
+		`{"code":403,"error":"private","profile":null}`,
+		`{"code":401,"error":"private","dns":{},"rules":[]}`,
+		"code: 503\nerror: private\nproxies: null\n",
+	} {
+		raw := []byte(response)
+		if err := ValidateSource(raw); err != nil {
+			t.Fatalf("local source %d failed validation: %v", i, err)
+		}
+		var issue *diag.Error
+		got, err := NormalizeSubscription(raw, "text/plain")
+		if got != nil || !errors.As(err, &issue) || issue.Code != "diagnostic.source.unrecognized" || strings.Contains(err.Error(), "private") {
+			t.Errorf("response %d: expected a safe remote error diagnostic, got %v", i, err)
+		}
+	}
+	for i, config := range []string{
+		"rules: null", "profile: {}", "dns: {}", "proxies: []",
+		`{"error":"extension","rules":null}`,
+		`{"code":403,"message":"extension","profile":{}}`,
+		`{"code":200,"error":"extension","rules":[]}`,
+		`{"code":600,"error":"extension","dns":{}}`,
+		`{"code":"403","error":"extension","rules":[]}`,
+		`{"code":403,"error":false,"profile":null}`,
+		`{"code":403,"error":"   ","rules":null}`,
+		`{"code":403,"error":"extension","rules":["MATCH,REJECT"]}`,
+		`{"code":403,"error":"extension","dns":{"enable":false}}`,
+		`{"code":403,"error":"extension","mode":"rule"}`,
+		`{"code":403,"error":"extension","rules":null,"custom-extension":true}`,
+	} {
+		got, err := NormalizeSubscription([]byte(config), "application/json")
+		if err != nil || string(got) != config {
+			t.Errorf("valid subscription %d was changed or rejected: %v", i, err)
+		}
+	}
+}

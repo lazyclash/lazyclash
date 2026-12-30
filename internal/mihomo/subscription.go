@@ -41,7 +41,7 @@ func NormalizeSubscription(raw []byte, contentType string) ([]byte, error) {
 	if isNodeLinkList(raw) {
 		return nil, diag.New("diagnostic.config.nodeLinks", "The subscription returned node sharing links.")
 	}
-	if err := ValidateSource(raw); err != nil {
+	if err := validateSource(raw, true); err != nil {
 		// Some providers serve valid subscriptions as text/html. Only diagnose
 		// a web page after checking the subscription itself.
 		if isWebPage(raw, contentType) {
@@ -55,6 +55,40 @@ func NormalizeSubscription(raw []byte, contentType string) ([]byte, error) {
 	return raw, nil
 }
 
+func isSourceField(field string) bool {
+	return slices.Contains(sourceRoutingFields, field) || slices.Contains(sourceSettingsFields, field)
+}
+
+// A provider can send an HTTP error object with null or empty configuration
+// placeholders under HTTP 200. Keep ambiguous extensions and any actual
+// settings, even when the document also carries error metadata.
+func isSubscriptionError(cfg configDocument) bool {
+	code, _ := cfg["code"].(int)
+	message, _ := cfg["error"].(string)
+	if code < 400 || code > 599 || strings.TrimSpace(message) == "" {
+		return false
+	}
+	for key, value := range cfg {
+		if key == "code" || key == "error" {
+			continue
+		}
+		if !isSourceField(key) {
+			return false
+		}
+		if value == nil {
+			continue
+		}
+		if items, ok := value.([]any); ok && len(items) == 0 {
+			continue
+		}
+		if fields, ok := value.(map[string]any); ok && len(fields) == 0 {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func unrecognizedSubscription(raw []byte, err error) bool {
 	issue, ok := errors.AsType[*diag.Error](err)
 	if !ok {
@@ -66,9 +100,6 @@ func unrecognizedSubscription(raw []byte, err error) bool {
 	case "diagnostic.config.yamlMapping":
 		if bytes.IndexByte(raw, ':') < 0 {
 			return true
-		}
-		isSourceField := func(field string) bool {
-			return slices.Contains(sourceRoutingFields, field) || slices.Contains(sourceSettingsFields, field)
 		}
 		// A YAML node preserves duplicate keys even when decoding into a Go
 		// map failed. Check every root key, including JSON written on one line.

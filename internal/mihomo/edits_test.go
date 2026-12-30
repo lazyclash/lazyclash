@@ -92,6 +92,25 @@ func TestSubRuleReferencesIncludeNestedOutbounds(t *testing.T) {
 	}
 }
 
+func TestEmptyCatchAllTargetsRejected(t *testing.T) {
+	for _, rule := range []string{"MATCH", "MATCH,", "match,   ", "MATCH,,", "FINAL", "FINAL,", "final,   ", "FINAL, , "} {
+		opts := buildOptions("rules: []")
+		opts.Edits.Rules.Append = []string{rule}
+		if _, _, err := BuildWithReport(opts); err == nil || !strings.Contains(err.Error(), "rule 1 references an unknown outbound") {
+			t.Errorf("unexpected result for appended rule %q: %v", rule, err)
+		}
+		nested := buildOptions("sub-rules:\n  dispatch: ['" + rule + "']")
+		if _, err := Build(nested); err == nil || !strings.Contains(err.Error(), "sub-rules entry 1 rule 1 references an unknown outbound") {
+			t.Errorf("unexpected result for nested rule %q: %v", rule, err)
+		}
+	}
+	for _, rule := range []string{"MATCH,DIRECT", "match,PASS", "MATCH,PASS-RULE", "FINAL,DIRECT"} {
+		if _, err := Build(buildOptions("rules: ['" + rule + "']")); err != nil {
+			t.Errorf("nonempty catch-all %q rejected: %v", rule, err)
+		}
+	}
+}
+
 func TestConfigEditsEncodingRejectsUnknownFieldsAndExtraDocuments(t *testing.T) {
 	for _, raw := range []string{
 		"null", "[]", "{}\n---\n{}", "rules: {}\nrules: {}", "rules: {invalid-field: private-value}",

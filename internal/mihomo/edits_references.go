@@ -29,18 +29,20 @@ func (v ConfigEditView) ReferencesToOutbound(name string) []OutboundReference {
 }
 
 func collectOutboundReferences(cfg map[string]any, view *ConfigEditView) {
-	existing := make(map[string]struct{}, len(view.Proxies)+len(view.Groups))
-	for _, rows := range [][]OutboundRow{view.Proxies, view.Groups} {
+	// A suppressed target can still have incoming references. Only surviving
+	// rows can own a reference, but keep all editor rows as lookup targets.
+	targets := make(map[string]struct{}, len(view.ProxyEditorRows)+len(view.GroupEditorRows))
+	for _, rows := range [][]OutboundRow{view.ProxyEditorRows, view.GroupEditorRows} {
 		for _, row := range rows {
-			existing[row.Name] = struct{}{}
+			targets[row.Name] = struct{}{}
 		}
 	}
-	if len(existing) == 0 {
+	if len(targets) == 0 {
 		return
 	}
 	refs := make(map[string][]OutboundReference)
 	add := func(target string, ref OutboundReference) {
-		if _, ok := existing[target]; ok {
+		if _, ok := targets[target]; ok {
 			refs[target] = append(refs[target], ref)
 		}
 	}
@@ -76,6 +78,29 @@ func collectOutboundReferences(cfg map[string]any, view *ConfigEditView) {
 	for _, node := range view.Proxies {
 		if dialer, _ := node.Fields["dialer-proxy"].(string); dialer != "" && dialer != node.Name {
 			add(dialer, OutboundReference{Kind: OutboundReferenceDialer, Name: node.Name})
+		}
+	}
+	// Report literal inline declarations. Mihomo resolves provider filters
+	// and dynamic members, so they do not extend the static validation graph.
+	providers, _ := cfg["proxy-providers"].(map[string]any)
+	for _, provider := range slices.Sorted(maps.Keys(providers)) {
+		fields, _ := providers[provider].(map[string]any)
+		if fields["type"] != "inline" {
+			continue
+		}
+		payload, _ := fields["payload"].([]any)
+		for _, item := range payload {
+			node, _ := item.(map[string]any)
+			name, _ := node["name"].(string)
+			dialer, _ := node["dialer-proxy"].(string)
+			if name == "" || dialer == "" {
+				continue
+			}
+			// Check the target before allocating the provider-qualified name.
+			if _, ok := targets[dialer]; ok {
+				ref := OutboundReference{Kind: OutboundReferenceDialer, Name: provider + " / " + name}
+				refs[dialer] = append(refs[dialer], ref)
+			}
 		}
 	}
 	view.outboundReferences = refs

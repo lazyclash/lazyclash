@@ -19,10 +19,10 @@ import (
 func TestReviewedListenersPersistWithInstanceACLAndWriteOnlySecret(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()
-	source := fixtureFile(t, "acl.yaml", []byte("rules: [MATCH,DIRECT]\nauthentication: [fixture:original]\nlan-allowed-ips: [192.0.2.0/24]\nlan-disallowed-ips: [192.0.2.1/32]\n"))
+	source := fixtureFile(t, "acl.yaml", []byte("rules: ['MATCH,DIRECT']\nauthentication: [fixture:original]\nlan-allowed-ips: [192.0.2.0/24]\nlan-disallowed-ips: [192.0.2.1/32]\n"))
 	testutil.NoError(t, addTestSubscription(ctx, a, "acl", source))
 	testutil.NoError(t, a.Apply(ctx, "acl"))
-	write(t, source, []byte("rules: [MATCH,DIRECT]\nauthentication: [fixture:new]\n"))
+	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: [fixture:new]\n"))
 	seedDeployedAccess(t, a, []string{"fixture:original"}, mihomo.AccessRules{LANAllowedIPs: "192.0.2.0/24", LANDisallowedIPs: "192.0.2.1/32"})
 	original, err := a.GetRuntimeSettings(ctx)
 	testutil.NoError(t, err)

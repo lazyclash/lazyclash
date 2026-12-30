@@ -1,8 +1,8 @@
 package mihomo
 
 import (
+	"bytes"
 	"slices"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -16,8 +16,8 @@ type configEditsWire struct {
 }
 
 type ruleEditsWire struct {
-	Prepend []string  `yaml:"prepend,omitempty"`
-	Append  []string  `yaml:"append,omitempty"`
+	Prepend yaml.Node `yaml:"prepend,omitempty"`
+	Append  yaml.Node `yaml:"append,omitempty"`
 	Remove  yaml.Node `yaml:"remove,omitempty"`
 }
 
@@ -83,8 +83,12 @@ func DecodeRuleEditorYAML(raw []byte) (RuleEdits, error) {
 
 // Blank and comment-only source files have no incremental operations.
 func isEmptyEditorYAML(raw []byte) bool {
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+	raw = bytes.TrimPrefix(raw, []byte("\ufeff"))
+	// Match yaml.v3's line breaks so a leading comment cannot hide edits.
+	for line := range bytes.FieldsFuncSeq(raw, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == '\u0085' || r == '\u2028' || r == '\u2029'
+	}) {
+		if line = bytes.TrimSpace(line); len(line) != 0 && line[0] != '#' {
 			return false
 		}
 	}
@@ -92,12 +96,19 @@ func isEmptyEditorYAML(raw []byte) bool {
 }
 
 func newRuleEditsWire(edits RuleEdits) (ruleEditsWire, error) {
-	wire := ruleEditsWire{Prepend: edits.Prepend, Append: edits.Append}
 	if _, err := ruleTextRemovals(edits.Remove); err != nil {
 		return ruleEditsWire{}, err
 	}
-	if len(edits.Remove) > 0 {
-		if err := wire.Remove.Encode(slices.Sorted(slices.Values(edits.Remove))); err != nil {
+	var wire ruleEditsWire
+	for _, field := range []struct {
+		node  *yaml.Node
+		texts []string
+	}{
+		{&wire.Prepend, edits.Prepend},
+		{&wire.Append, edits.Append},
+		{&wire.Remove, slices.Sorted(slices.Values(edits.Remove))},
+	} {
+		if len(field.texts) > 0 && field.node.Encode(field.texts) != nil {
 			return ruleEditsWire{}, invalidConfigEditsEncoding()
 		}
 	}
@@ -105,13 +116,25 @@ func newRuleEditsWire(edits RuleEdits) (ruleEditsWire, error) {
 }
 
 func (wire ruleEditsWire) ruleEdits() (RuleEdits, error) {
-	remove, err := decodeRuleTextRemovals(&wire.Remove)
+	prependRules, err := decodeRuleTexts(&wire.Prepend)
 	if err != nil {
 		return RuleEdits{}, err
 	}
-	return RuleEdits{Prepend: wire.Prepend, Append: wire.Append, Remove: remove}, nil
+	appendRules, err := decodeRuleTexts(&wire.Append)
+	if err != nil {
+		return RuleEdits{}, err
+	}
+	remove, err := decodeRuleTexts(&wire.Remove)
+	if err != nil {
+		return RuleEdits{}, err
+	}
+	if _, err := ruleTextRemovals(remove); err != nil {
+		return RuleEdits{}, err
+	}
+	return RuleEdits{Prepend: prependRules, Append: appendRules, Remove: remove}, nil
 }
-func decodeRuleTextRemovals(node *yaml.Node) ([]string, error) {
+
+func decodeRuleTexts(node *yaml.Node) ([]string, error) {
 	if node.Kind == 0 {
 		return nil, nil
 	}
@@ -123,7 +146,7 @@ func decodeRuleTextRemovals(node *yaml.Node) ([]string, error) {
 	}
 	// Decode the nodes directly: YAML's []string decoder otherwise skips null
 	// items and can coerce unquoted numbers or booleans into rule text.
-	var texts []string
+	texts := make([]string, 0, len(node.Content))
 	for _, item := range node.Content {
 		if item.Kind == yaml.AliasNode {
 			item = item.Alias
@@ -132,9 +155,6 @@ func decodeRuleTextRemovals(node *yaml.Node) ([]string, error) {
 			return nil, invalidConfigEditsEncoding()
 		}
 		texts = append(texts, item.Value)
-	}
-	if _, err := ruleTextRemovals(texts); err != nil {
-		return nil, err
 	}
 	return texts, nil
 }

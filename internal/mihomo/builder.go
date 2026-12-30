@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
@@ -137,9 +138,13 @@ func applyGeoDefaults(cfg map[string]any) error {
 var sourceRoutingFields = []string{"proxies", "proxy-groups", "proxy-providers", "rules", "rule-providers"}
 var sourceSettingsFields = []string{"mode", "dns", "hosts", "sniffer", "profile", "tun"}
 
-// ValidateSource checks that a downloaded document contains Mihomo fields.
+// ValidateSource checks that a document contains Mihomo fields.
 // Build checks its complete routing and the application's runtime constraints.
 func ValidateSource(raw []byte) error {
+	return validateSource(raw, false)
+}
+
+func validateSource(raw []byte, remote bool) error {
 	cfg, err := decodeConfig(raw)
 	if err != nil {
 		return err
@@ -166,7 +171,7 @@ func ValidateSource(raw []byte) error {
 			break
 		}
 	}
-	if !hasField {
+	if !hasField || remote && isSubscriptionError(cfg) {
 		return diag.New("diagnostic.config.noFields", "subscription contains no recognized Mihomo configuration fields")
 	}
 	return validateContainers(cfg)
@@ -329,6 +334,11 @@ func validateReferences(cfg map[string]any) error {
 			if !ok || !concrete[fallback] {
 				return diag.New("diagnostic.config.groupFallback", "proxy-groups[%d].empty-fallback must reference a concrete outbound", i+1)
 			}
+			// Dynamic sources can return no members. When explicit members
+			// exist, only Mihomo knows whether filtering will remove them all.
+			if len(refs) == 0 {
+				edges[name] = append(edges[name], fallback)
+			}
 		}
 	}
 	if hasReferenceCycle(edges) {
@@ -368,7 +378,7 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 			if _, exists := subRules[target]; !exists {
 				return diag.New("diagnostic.config.ruleSubRule", "rules[%d] references an unknown sub-rule", i+1)
 			}
-		} else if target != "" && !outbounds[target] {
+		} else if invalidRuleOutbound(rule, kind, target, outbounds) {
 			return diag.New("diagnostic.config.ruleOutbound", "rule %d references an unknown outbound", i+1)
 		}
 		if kind == "RULE-SET" && target != "" {
@@ -391,7 +401,7 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 					return diag.New("diagnostic.config.nestedSubRule", "sub-rules entry %d rule %d references an unknown sub-rule", i+1, j+1)
 				}
 				edges[name] = append(edges[name], target)
-			case target != "" && !outbounds[target]:
+			case invalidRuleOutbound(rule, kind, target, outbounds):
 				return diag.New("diagnostic.config.nestedRuleOutbound", "sub-rules entry %d rule %d references an unknown outbound", i+1, j+1)
 			}
 			if kind == "RULE-SET" && target != "" {
@@ -405,6 +415,16 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 		return diag.New("diagnostic.config.subRuleCycle", "sub-rules contains a reference cycle")
 	}
 	return nil
+}
+
+func invalidRuleOutbound(rule, kind, target string, outbounds map[string]bool) bool {
+	if target == "" && (kind == "MATCH" || kind == "FINAL") {
+		// FINAL has no special split in RuleFields. Reject only an empty
+		// argument list without reinterpreting nonempty fields.
+		_, argument, _ := strings.Cut(rule, ",")
+		return strings.TrimFunc(argument, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) == ""
+	}
+	return target != "" && !outbounds[target]
 }
 
 // RuleFields separates the type, payload and outbound (or sub-rule) target of

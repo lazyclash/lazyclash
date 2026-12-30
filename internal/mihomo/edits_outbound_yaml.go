@@ -124,15 +124,14 @@ func DecodeOutboundEditorYAML(raw []byte) ([]OutboundEdit, error) {
 }
 
 func validOutboundEditorSequences(raw []byte) bool {
-	// yaml.v3 can skip null sequence entries and coerce unquoted scalars into
-	// []string. Check the source nodes before accepting the typed decode.
-	var doc yaml.Node
-	if yaml.Unmarshal(raw, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+	// Resolve merges with the same decoder as the typed pass, but keep the
+	// effective lists as nodes: []string drops nulls and coerces scalars.
+	var fields map[string]yaml.Node
+	if yaml.Unmarshal(raw, &fields) != nil || fields == nil {
 		return false
 	}
-	for i := 0; i < len(doc.Content[0].Content); i += 2 {
-		field, value := doc.Content[0].Content[i], doc.Content[0].Content[i+1]
-		value = outboundYAMLValue(value)
+	for field, node := range fields {
+		value := outboundYAMLValue(&node)
 		if value == nil || value.Kind != yaml.SequenceNode {
 			return false
 		}
@@ -141,7 +140,7 @@ func validOutboundEditorSequences(raw []byte) bool {
 			if row == nil {
 				return false
 			}
-			if field.Value == "remove" {
+			if field == "remove" {
 				if row.Kind != yaml.ScalarNode || row.ShortTag() != "!!str" {
 					return false
 				}
