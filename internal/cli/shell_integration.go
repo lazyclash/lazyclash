@@ -54,19 +54,7 @@ func newShellCommand(home, name string) *cobra.Command {
 		if err != nil || id == "" {
 			return err
 		}
-		binary, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		worker := exec.Command(binary, "__shell", "_uninstall-finish", "--session", id)
-		// A bounded worker waits independently so the parent shell can reach
-		// its prompt and acknowledge restoration. It never writes to the TTY.
-		if err := worker.Start(); err != nil {
-			return err
-		}
-		_ = worker.Process.Release()
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), commandLocale(cmd).T("cli.shell.uninstallPending"))
-		return err
+		return startShellRemoval(cmd, id)
 	}}
 	var shell string
 	var pid int
@@ -135,6 +123,22 @@ func newShellCommand(home, name string) *cobra.Command {
 	}}
 	cmd.AddCommand(install, status, uninstall, attach, finalize, finish, ready, userinfo)
 	return cmd
+}
+
+// Only start the bounded wait once the terminal is about to return to the
+// shell. The user may keep the TUI open for much longer than the timeout.
+func startShellRemoval(cmd *cobra.Command, id string) error {
+	binary, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	worker := exec.Command(binary, "__shell", "_uninstall-finish", "--session", id)
+	if err := worker.Start(); err != nil {
+		return err
+	}
+	_ = worker.Process.Release()
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), commandLocale(cmd).T("cli.shell.uninstallPending"))
+	return err
 }
 
 func shellActivationNotice(cmd *cobra.Command, activation string) string {

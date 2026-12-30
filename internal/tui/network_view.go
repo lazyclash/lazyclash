@@ -153,6 +153,9 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 		p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale)
 	}
 	p.ResetBounds()
+	if p.Kind == "terminal" && p.Step == "remove" {
+		return m.renderTerminalRemoval(base)
+	}
 	w, h := m.width, m.modalHeight()
 	floating := p.Kind != "" || m.canFloatDocument()
 	if p.Kind != "" {

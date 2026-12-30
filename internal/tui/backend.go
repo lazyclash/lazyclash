@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/proxy"
+	"github.com/nelvko/lazyclash/internal/proxy/shellproxy"
 	"github.com/nelvko/lazyclash/internal/tui/panels/downloads"
 )
 
@@ -78,6 +79,7 @@ type Backend interface {
 	PrepareRuntimeSettingsEdit(context.Context, app.RuntimeSettings, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
 	SaveRuntimeSettingsEdit(context.Context, app.RuntimeSettings, app.RuntimeSettings) (app.RuntimeSettingsPlan, *app.RuntimeSettingsResult, error)
 	SaveTerminalDefault(context.Context, bool, bool) error
+	ManageTerminalIntegration(context.Context, string, shellproxy.IntegrationAction) (app.TerminalIntegrationResult, error)
 	ApplyRuntimeSettings(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
 }
 

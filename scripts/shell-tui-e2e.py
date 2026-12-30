@@ -312,6 +312,113 @@ def check_terminal_cli(env, run, argv, port, instance):
         print(f'PASS {name} CLI startup, isolation, repeated on/off, address cleanup and bypass restoration and off --stop')
 
 
+def check_integration_management(env, run, argv, port, output):
+    """Exercise the real settings controls with three installations in one home."""
+    command = shlex.join(argv)
+    root, config = Path(env['HOME']), Path(env['XDG_CONFIG_HOME'])
+    hooks = config / 'lazyclash/shell'
+    startup = {'bash': root / '.bashrc', 'zsh': root / '.zshrc',
+               'fish': config / 'fish/conf.d/lazyclash.fish'}
+    if os.path.lexists(startup['fish']):
+        raise RuntimeError('Use a disposable account without an existing Fish integration')
+
+    def click(term, point):
+        x, y = point
+        os.write(term.fd, f'\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m'.encode())
+
+    def manage(term, action, success, client=command):
+        with term.tui(client):
+            click(term, term.wait_terminal_state('⚙'))
+            term.wait('Terminal Proxy Settings')
+            term.wait(action)
+            click(term, term.screen.require_text(action))
+            if action == 'Remove integration':
+                title = f'Remove {term.name.capitalize()} integration?'
+                term.wait(title)
+                os.write(term.fd, b'\r')  # Default is Cancel.
+                term.wait('Terminal Proxy Settings')
+                term.wait(action)
+                click(term, term.screen.require_text(action))
+                term.wait(title)
+                os.write(term.fd, b'\t\r')
+            term.wait(success)
+            os.write(term.fd, b'\x1b')
+            term.wait('Enter Terminal Proxy Settings')
+
+    def status():
+        snapshot = json.loads(run(argv + ['status', '--json']))
+        assert not snapshot['TerminalDefault']
+        return snapshot['Service']
+
+    # Retire a real client path so the updater sees a stale, intact receipt.
+    old = root / 'previous-client'
+    shutil.copy2(argv[0], old)
+    installed = {}
+    for name, rc in startup.items():
+        with closing(Terminal(name, env, output)) as term:
+            manage(term, 'Install integration', 'Integration installed.', shlex.join([str(old), *argv[1:]]))
+            script = hooks / ('fish.fish' if name == 'fish' else name + '.sh')
+            receipt = hooks / 'metadata' / ('installed-' + name + '.json')
+            assert str(old) in script.read_text() and rc.is_file()
+            installed[name] = (rc, script, receipt)
+            info = term.command(command + ' __shell status --json')
+            assert '"loaded":false' in info and '"pending":false' in info and '"desired":false' in info
+    old.unlink()
+    assert not status()['Active'], 'install started the core'
+
+    for name, (rc, script, receipt) in installed.items():
+        others = {p: p.read_bytes() for other, paths in installed.items() if other != name for p in paths if p.exists()}
+        with closing(Terminal(name, dict(env, NO_PROXY='work.invalid'), output)) as term:
+            manage(term, 'Update integration', 'Shell integration updated')
+            assert str(argv[0]) in script.read_text()
+            personal = '# user edit after install\n'
+            if name == 'fish':
+                # On systemd the conf.d entry lives in the test account's
+                # actual config directory. Let removal delete it completely.
+                script.unlink()
+            else:
+                rc.write_text(personal)
+            manage(term, 'Repair integration', 'Integration repaired.')
+            assert script.is_file() and rc.read_text().count('# >>> lazyclash') == 1
+            if name != 'fish':
+                assert rc.read_text().startswith(personal)
+            assert not status()['Active'], 'management started the core'
+            if name == 'zsh':
+                manage(term, 'Remove integration', 'Integration removed.')
+                assert not script.exists() and not receipt.exists() and rc.read_text() == personal
+                notice = term.command(command + ' on')
+                assert ACTIVATION_NOTICE in notice.replace('\r\n', '\n') and script.is_file(), 'automatic reinstall failed'
+                pid = status()['PID']
+                manage(term, 'Remove integration', 'Integration removed.')
+                info = term.command(command + ' __shell status --json')
+                assert '"pending":false' in info and '"desired":false' in info
+                assert status()['PID'] == pid, 'canceling activation interrupted the running core'
+                run(argv + ['core', 'stop'])
+            else:
+                term.command('source ' + shlex.quote(str(script)))
+                term.command(command + ' on')
+                term.command(f'test "$http_proxy" = http://127.0.0.1:{port}')
+                term.command('set -gx all_proxy edited' if name == 'fish' else 'export all_proxy=edited')
+                pid = status()['PID']
+                manage(term, 'Remove integration', 'Exit lazyclash to finish')
+                term.read_for(.4)
+                term.command('not set -q http_proxy' if name == 'fish' else 'test "${http_proxy+x}" != x')
+                term.command('test "$all_proxy" = edited')
+                term.command('test "$NO_PROXY" = work.invalid')
+                assert status()['PID'] == pid, 'removal interrupted the running core'
+                run(argv + ['core', 'stop'])
+            deadline = time.monotonic() + 5
+            while receipt.exists() and time.monotonic() < deadline:
+                time.sleep(.1)
+            assert not script.exists() and not receipt.exists()
+            if name == 'fish':
+                assert not os.path.lexists(rc), 'left the test integration in conf.d'
+            else:
+                assert rc.read_text() == personal
+            assert all(p.read_bytes() == original for p, original in others.items()), 'modified another shell'
+        print(f'PASS {name} manual integration, update, repair, safe cancel and scoped removal', flush=True)
+
+
 def check_new_terminal_default(shell, env, command, run, argv, port, instance):
     def click(term, point):
         x, y = point
@@ -334,7 +441,10 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
                     break
             else:
                 raise AssertionError('Terminal default switch did not change\n'+term.screen.text())
-            click(term, term.screen.require_text('Save'))
+            # The draft hint above the switch can also contain "Save".
+            save = term.screen.setting_control('Cancel', 'Save')
+            assert save, term.screen.text()
+            click(term, save)
             term.wait('Enter Terminal Proxy Settings')
             os.write(term.fd, b'\x1b')
             term.read_for(.2)
@@ -435,6 +545,7 @@ def main():
     parser.add_argument('--binary', required=True)
     parser.add_argument('--mihomo', required=True)
     cases = parser.add_mutually_exclusive_group()
+    cases.add_argument('--integration-management', action='store_true', help='Manage per-shell startup files from Terminal Proxy Settings')
     cases.add_argument('--cli', action='store_true', help='Exercise on and off in Bash, Zsh and Fish with a local HTTP server')
     cases.add_argument('--temporary-bash', action='store_true', help='Enable the proxy from Dash in an isolated Bash session')
     cases.add_argument('--new-terminal-default', action='store_true', help='Exercise default-on startup, override, delayed listener and proxy cleanup')
@@ -450,7 +561,7 @@ def run_suite(args, parser):
     with tempfile.TemporaryDirectory(prefix='lazyclash-shell-tui-') as root, ExitStack() as resources:
         root = Path(root)
         env = HOOKS.env_for(root, binary)
-        builtin = (args.cli or args.temporary_bash) and not Path('/run/systemd/system').is_dir()
+        builtin = (args.cli or args.temporary_bash or args.integration_management) and not Path('/run/systemd/system').is_dir()
         if builtin:
             actual_config = Path(env['XDG_CONFIG_HOME'])
             (actual_config / 'lazyclash').mkdir(mode=0o700, parents=True)
@@ -501,6 +612,9 @@ def run_suite(args, parser):
             cleanup.callback(run, argv+['core', 'stop'])
             mixed = port()
             run(instance.fixture('settings', 'ports', '--mixed-port', str(mixed)))
+            if args.integration_management:
+                check_integration_management(env, run, argv, mixed, output)
+                return
             if args.temporary_bash:
                 check_temporary_bash(env, run, argv, mixed, instance, output)
                 return

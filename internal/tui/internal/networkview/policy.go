@@ -94,6 +94,10 @@ func (o State) HasAutomaticTerminal() bool {
 	return state != "" && state != "unsupported"
 }
 
+func (o State) CanEditTerminalDefault() bool {
+	return o.HasAutomaticTerminal() && o.Snapshot.TerminalProxy.Integration != "removing"
+}
+
 // The listener can require authentication even when the saved configuration
 // has no accounts. This observation alone cannot tell us which side changed.
 func TerminalAuthMismatch(s app.Snapshot) bool {
@@ -106,7 +110,7 @@ func (o State) terminal() (on bool, action string) {
 	s := o.Snapshot
 	t := s.TerminalProxy
 	on = t.Desired
-	if o.StateUnavailable {
+	if o.StateUnavailable || t.Integration == "removing" {
 		return on, ""
 	}
 	switch t.State {
@@ -115,11 +119,13 @@ func (o State) terminal() (on bool, action string) {
 			return false, ""
 		}
 		on = false
-	case "off", "disabling":
+	case "off", "disabling", "incomplete":
+		// Enabling must still repair a missing startup file, including
+		// when an earlier request is waiting for that file to be loaded.
 		on = false
 	case "on", "enabling":
 		on = true
-	case "uninstalled", "incomplete", "pending", "waiting", "syncing", "customized":
+	case "uninstalled", "pending", "waiting", "syncing", "customized":
 		// The saved request remains authoritative while the hook catches up.
 	case "error":
 		if t.Revision == 0 {
@@ -128,11 +134,6 @@ func (o State) terminal() (on bool, action string) {
 		// If off failed, the shell still owns the addresses. Offer another
 		// off even when the core has stopped since the failed attempt.
 		on = t.Desired || t.Managed
-	case "outdated":
-		if !o.Busy {
-			return on, "terminal.updateIntegration"
-		}
-		return on, ""
 	default:
 		return on, ""
 	}

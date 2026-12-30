@@ -25,7 +25,10 @@ type Endpoint struct {
 }
 
 type Status struct {
-	Shell             string `json:"shell"`
+	Shell string `json:"shell"`
+	// Startup files and the live prompt hook have independent lifetimes.
+	// An empty value means this session cannot manage startup files.
+	Integration       string `json:"-"`
 	CanStartBash      bool   `json:"can_start_bash,omitempty"`
 	SessionID         string `json:"session_id,omitempty"`
 	State             string `json:"state"`
