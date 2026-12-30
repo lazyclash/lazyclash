@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/testutil"
@@ -223,5 +224,43 @@ func TestPermissionRollbackStopsOnlyVerifiedReplacement(t *testing.T) {
 	testutil.NoError(t, err)
 	if len(svc.actions) != 1 {
 		t.Fatalf("recovery repeated the stop: %v", svc.actions)
+	}
+}
+
+func TestPermissionRecoveryFailureKeepsCauses(t *testing.T) {
+	api := diag.New("diagnostic.api.http", "Mihomo API returned HTTP %d", 503)
+	rollback := diag.New("diagnostic.upgrade.rollbackRestart", "previous Mihomo files restored, but service recovery failed; rollback journal retained: %w", api)
+	err := permissionRecoveryFailure(context.Canceled, rollback)
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, rollback) || !errors.Is(err, api) ||
+		!diag.RequiresAttention(err) || diag.CancellationOnly(err) {
+		t.Fatal("lost the original failure, recovery diagnosis or attention classification")
+	}
+	zh := i18n.New(i18n.Chinese)
+	if got := zh.Error(err); got != zh.Error(context.Canceled)+"\n网络授权恢复尚未完成："+zh.Error(rollback) || !strings.Contains(got, "Mihomo API 返回 HTTP 503") {
+		t.Error("incomplete translation of the joined rollback failure")
+	}
+	if got := i18n.New(i18n.English).Error(err); got != context.Canceled.Error()+"\nnetwork authorization recovery remains pending: "+rollback.Error() {
+		t.Error("English rollback diagnosis changed")
+	}
+}
+
+func TestPermissionVersionDiagnostic(t *testing.T) {
+	const installed = "v1.19.36"
+	testutil.NoError(t, checkPermissionVersion("1.19.36", installed, nil))
+	mismatch := checkPermissionVersion("untrusted version", installed, nil)
+	customRulesDiagnostic(t, mismatch, "diagnostic.tun.permissionVersion")
+	api := diag.New("diagnostic.api.version", "local listener did not return a Mihomo version")
+	err := checkPermissionVersion("", installed, api)
+	if !errors.Is(err, api) || diag.RequiresAttention(err) {
+		t.Fatal("version check lost its cause or reported a pending recovery")
+	}
+	for lang, want := range map[string]string{
+		i18n.English: "cannot confirm the running Mihomo version after a network permission change",
+		i18n.Chinese: "网络授权变更后，无法确认运行中的 Mihomo 版本。",
+	} {
+		l := i18n.New(lang)
+		if l.Error(mismatch) != want || l.Error(err) != l.Error(api)+"\n"+want {
+			t.Errorf("%s version check lost its diagnosis or exposed the reported version", lang)
+		}
 	}
 }

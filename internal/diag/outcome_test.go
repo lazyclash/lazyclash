@@ -8,7 +8,7 @@ import (
 )
 
 func TestRequiresAttentionTraversesJoinedDiagnostics(t *testing.T) {
-	for _, code := range []string{"diagnostic.recovery.serviceFailed", "diagnostic.install.recoveryPending", "diagnostic.upgrade.rollbackRestart", "diagnostic.upgrade.rollbackVersion", "diagnostic.upgrade.recoveryPending", "diagnostic.runtime.stopInspection", "diagnostic.runtime.providerUnconfirmed", "diagnostic.api.selectConfirm", "diagnostic.api.selectUncertain", "diagnostic.refresh_state", "diagnostic.wizard_refresh"} {
+	for _, code := range []string{"diagnostic.recovery.serviceFailed", "diagnostic.install.recoveryPending", "diagnostic.tun.permissionRecovery", "diagnostic.upgrade.rollbackRestart", "diagnostic.upgrade.rollbackVersion", "diagnostic.upgrade.recoveryPending", "diagnostic.runtime.stopInspection", "diagnostic.runtime.providerUnconfirmed", "diagnostic.api.selectConfirm", "diagnostic.api.selectUncertain", "diagnostic.refresh_state", "diagnostic.wizard_refresh"} {
 		t.Run(code, func(t *testing.T) {
 			err := errors.Join(
 				New("diagnostic.download.timeout", "download failed: %w", context.Canceled),
@@ -43,6 +43,7 @@ func TestCancellationOnlyRequiresEveryCauseToBeCancellation(t *testing.T) {
 		{"timeout", context.DeadlineExceeded, false},
 		{"ordinary error", errors.New("context canceled"), false},
 		{"cleanup failed", errors.Join(context.Canceled, errors.New("cleanup failed")), false},
+		{"network authorization recovery", errors.Join(context.Canceled, New("diagnostic.tun.permissionRecovery", "network authorization recovery remains pending: %w", context.Canceled)), false},
 		{"critical cancellation", New("diagnostic.recovery.serviceFailed", "recovery: %w", context.Canceled), false},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
