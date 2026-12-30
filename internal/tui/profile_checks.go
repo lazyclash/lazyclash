@@ -22,6 +22,7 @@ import (
 type profileCheck struct {
 	id         string
 	generation uint64
+	foreground uint64
 	operation  notificationOperation
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -55,7 +56,10 @@ func (m *Model) startProfileCheck(id string, saved *app.ProfileSaveResult, op no
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	ctx, progress := mihomo.TrackValidation(ctx)
-	check := &profileCheck{id: id, operation: op, generation: m.statusGeneration, ctx: ctx, cancel: cancel, progress: progress}
+	check := &profileCheck{
+		id: id, operation: op, generation: m.statusGeneration, foreground: m.id,
+		ctx: ctx, cancel: cancel, progress: progress,
+	}
 	m.profileChecks[id] = check
 	parent, backend, previous := m.ctx, m.backend, m.snapshot.Applied
 	snapshot := m.dashboardSnapshot()
@@ -149,6 +153,18 @@ func (m *Model) waitForProfileChecks() {
 	}
 }
 
+// The first stopped heartbeat can start a background read before automatic
+// selection commits. Its generation alone doesn't order the two reads. The
+// app observes the selection and service under the same instance lock.
+func (m *Model) newerFirstSelection(v profileCheckDone) bool {
+	saved := v.completedImport
+	return saved != nil && saved.AutoActivate && v.actionSucceeded && v.hasSnapshot &&
+		v.snapshot.Applied == saved.ID && v.check.foreground == m.id &&
+		m.snapshotReady && !m.listsStale() && m.snapshot.ServiceError == "" &&
+		m.snapshot.Applied == v.previousProfile &&
+		v.snapshot.ServiceObservedAt.After(m.snapshot.ServiceObservedAt)
+}
+
 func (m *Model) finishProfileCheck(v profileCheckDone) {
 	check := v.check
 	if m.profileChecks[check.id] != check {
@@ -161,7 +177,7 @@ func (m *Model) finishProfileCheck(v profileCheckDone) {
 	}
 	// Another job may have already saved, edited or selected a different
 	// profile. Never replace its state with a potentially older full read.
-	current := !m.busy && check.generation == m.statusGeneration
+	current := !m.busy && (check.generation == m.statusGeneration || m.newerFirstSelection(v))
 	m.stopCoreStatus()
 	if current && v.hasSnapshot {
 		m.adoptSnapshot(v.snapshot)
@@ -175,15 +191,18 @@ func (m *Model) finishProfileCheck(v profileCheckDone) {
 	op := check.operation
 	if saved := v.completedImport; saved != nil {
 		name := profile.DisplayName(saved.Name, saved.ID)
-		switch {
-		case errors.Is(v.err, app.ErrProfileAutoSelectionSkipped):
+		if errors.Is(v.err, app.ErrProfileAutoSelectionSkipped) {
 			op.Key = notificationKey("profile.validate", saved.ID)
 			v.err, v.actionSucceeded = nil, true
+		}
+		if v.err == nil {
 			v.success = m.tr("profiles.imported", name)
-		case v.err == nil && saved.AutoActivate:
-			v.success = m.tr("profiles.imported_selected", name)
-		case v.err == nil:
-			v.success = m.tr("profiles.imported", name)
+			// Only qualify a successful selection with the latest accepted
+			// state. A conflicting readback still needs its original warning.
+			if saved.AutoActivate && v.hasSnapshot && v.snapshot.Applied == saved.ID {
+				v.snapshot = m.snapshot
+				v.hasSnapshot = !m.busy && m.snapshotReady && !m.listsStale() && v.snapshot.Applied == saved.ID
+			}
 		}
 	} else if v.err == nil {
 		v.success = m.tr("profiles.validated", m.profileDisplayName(check.id))
@@ -198,10 +217,14 @@ func (m *Model) finishProfileCheck(v profileCheckDone) {
 	reason, onCard := m.profileCheckReason(v.resultMsg, check.id)
 	feedback.notification.reasonOnPage = onCard
 	item := feedback.notificationItem(feedback.notificationSource(), -1)
-	if item.Kind == "error" && reason != "" {
-		// A first import can wrap validation in firstImportNotApplied.
-		// Preserve its severity, but let a card retry replace the failure.
-		item.Key = notificationKey("profile.validate", check.id)
+	// Another session can change the card's reason before readback. The
+	// original validation still belongs to this card's next retry.
+	validationKey := notificationKey("profile.validate", check.id)
+	if saved := v.completedImport; item.Kind == "error" && saved != nil && saved.AutoActivate &&
+		importValidationFailure(v.err, check.id) {
+		item.Key = validationKey
+	}
+	if item.Kind == "error" && item.Key == validationKey && reason != "" {
 		if saved := v.completedImport; saved != nil {
 			item.Message = m.tr("profiles.import_validation_failed", profile.DisplayName(saved.Name, saved.ID))
 		} else {
@@ -209,8 +232,24 @@ func (m *Model) finishProfileCheck(v profileCheckDone) {
 		}
 		item.StandaloneFailure, item.Details = true, reason
 		if onCard {
+			item.InlineProfileID = check.id
 			item.InlineFallback = m.tr("profiles.validation_failed")
 		}
 	}
 	m.notification.Publish(item, m.notification.Index(op.ID, item.Key))
+}
+
+// Only unwrap the first-import context. A separate failure to select,
+// recover or save must stay visible when the user retries validation.
+func importValidationFailure(err error, id string) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		d, ok := err.(*diag.Error)
+		if !ok || d.Code == "diagnostic.profile.firstImportNotApplied" {
+			continue
+		}
+		var joined interface{ Unwrap() []error }
+		return (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") &&
+			len(d.Args) > 0 && d.Args[0] == id && !errors.As(d, &joined) && !diag.RequiresAttention(d)
+	}
+	return false
 }

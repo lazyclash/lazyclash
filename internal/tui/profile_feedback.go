@@ -138,17 +138,33 @@ func (m *Model) profileCheckReason(v resultMsg, id string) (reason string, onCar
 		return "", false
 	}
 	info := profileview.Find(&v.snapshot, id)
-	if info == nil || info.ValidationFailure.Code == "" {
+	if info == nil || !info.MatchesValidationFailure(v.err) {
 		return "", false
 	}
-	for cause := v.err; cause != nil; cause = errors.Unwrap(cause) {
-		if d, ok := cause.(*diag.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
-			card := profileview.Find(&m.snapshot, id)
-			onCard = card != nil && card.ValidationFailure == info.ValidationFailure && slices.Contains(m.snapshot.Profiles, id)
-			return profileview.FailureReason(m.locale, info.ValidationFailure), onCard
+	return profileview.FailureReason(m.locale, info.ValidationFailure), profileCardShowsFailure(&m.snapshot, info)
+}
+
+func profileCardShowsFailure(s *app.Snapshot, info *app.ProfileInfo) bool {
+	card := profileview.Find(s, info.ID)
+	return card != nil && !card.Validated && card.ValidationFailure == info.ValidationFailure && slices.Contains(s.Profiles, info.ID)
+}
+
+// An inline notice relies on the previous card for its diagnosis. A later
+// snapshot can replace that diagnosis while the notice is still visible.
+func (m *Model) reconcileProfileNotices(next *app.Snapshot) {
+	for i := range m.notification.Items {
+		item := &m.notification.Items[i]
+		if item.InlineProfileID == "" || item.InlineFallback == "" {
+			continue
 		}
+		info := profileview.Find(&m.snapshot, item.InlineProfileID)
+		if info == nil || profileCardShowsFailure(next, info) {
+			continue
+		}
+		item.InlineFallback = ""
+		// Also invalidate any expiry already queued for the old card.
+		item.Remaining, item.Started = 0, time.Time{}
 	}
-	return "", false
 }
 
 // Keep the saved outcome visible when the second phase fails.

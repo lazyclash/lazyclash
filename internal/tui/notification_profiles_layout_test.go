@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -19,6 +20,11 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
+func geoValidationError(id string, status int) error {
+	cause := diag.New("diagnostic.config.geoHTTP", "could not download %s (HTTP %d)", "GeoSite.dat", status)
+	return diag.New("diagnostic.profile.validate", "profile %s failed core validation: %w", id, cause)
+}
+
 func TestSavedValidationFailureStaysInHeaderThroughRetry(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		t.Run(lang, func(t *testing.T) {
@@ -30,7 +36,7 @@ func TestSavedValidationFailureStaysInHeaderThroughRetry(t *testing.T) {
 				info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 503}
 				b.snapshot.Profiles = []string{info.ID}
 				b.snapshot.ProfileDetails = []app.ProfileInfo{info}
-				return diag.New("diagnostic.profile.validate", "profile %s failed core validation", info.ID)
+				return geoValidationError(info.ID, 503)
 			}
 			b.completeImport = func(context.Context, app.ProfileSaveResult) error {
 				return diag.New("diagnostic.profile.firstImportNotApplied", "saved %s: %w", saved.Name, reject())
@@ -99,6 +105,218 @@ func TestSavedValidationFailureStaysInHeaderThroughRetry(t *testing.T) {
 	}
 }
 
+func TestFirstImportRetryAfterSavedReasonChanges(t *testing.T) {
+	for _, outcome := range []string{"success", "canceled", "failed"} {
+		t.Run(outcome, func(t *testing.T) {
+			saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "office-id", Name: "Office"}, AutoActivate: true}
+			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "default"}}
+			b.saveProfile = func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) { return saved, nil }
+			b.completeImport = func(context.Context, app.ProfileSaveResult) error {
+				// A second session updates this card before the first import reads it back.
+				info := saved.ProfileInfo
+				info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 404}
+				b.snapshot.Profiles = []string{info.ID}
+				b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+				return diag.New("diagnostic.profile.firstImportNotApplied",
+					"subscription %s was saved, but automatic selection could not be confirmed: %w", saved.Name, geoValidationError(info.ID, 503))
+			}
+			b.validateSaved = func(ctx context.Context, id string) error {
+				info := saved.ProfileInfo
+				switch outcome {
+				case "canceled":
+					return ctx.Err()
+				case "failed":
+					info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 502}
+					b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+					return geoValidationError(id, 502)
+				}
+				info.Validated = true
+				b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+				return nil
+			}
+			m := profileInteractionsModel(b, 120, 32)
+			defer m.stopRuntime()
+			m.profilesUI.URL.SetValue("/tmp/Office.yaml")
+			m = finishProfileJob(t, m, m.beginProfileURLImport())
+			if len(m.notification.Items) != 1 || m.snapshot.ProfileDetails[0].ValidationFailure.Entry != 404 {
+				t.Fatal("expected the first import failure and the newer card")
+			}
+			first := m.notification.Items[0]
+			if !first.Critical || !strings.Contains(first.Message+first.Details, "HTTP 503") || strings.Contains(first.Message+first.Details, "HTTP 404") {
+				t.Fatalf("lost the original import failure: %+v", first)
+			}
+			m, cmd := clickTarget(t, m, "profiles.validate.0")
+			if !m.checkingProfile(saved.ID) || len(m.notification.Items) != 0 {
+				t.Error("retry did not replace the old failure with progress")
+			}
+			if outcome == "canceled" {
+				m.cancelProfileCheck(saved.ID)
+			}
+			m = finishProfileJob(t, m, cmd)
+			if len(m.notification.Items) != 1 || strings.Contains(ansi.Strip(m.screen), "HTTP 503") {
+				t.Fatalf("retry left the first failure visible: %+v", m.notification.Items)
+			}
+			item := m.notification.Items[0]
+			switch outcome {
+			case "success":
+				if item.Kind != "done" || !m.snapshot.ProfileDetails[0].Validated {
+					t.Fatal("missing validation success")
+				}
+			case "canceled":
+				if item.Kind != "info" || !item.Silent || len(m.notification.Overlays) != 0 {
+					t.Fatal("cancellation was not silent")
+				}
+			case "failed":
+				if item.Kind != "error" || item.Critical || !strings.Contains(item.Details, "HTTP 502") {
+					t.Fatalf("wrong retry failure: %+v", item)
+				}
+			}
+		})
+	}
+}
+
+func TestFirstImportRetryKeepsIndependentWarnings(t *testing.T) {
+	saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "office-id", Name: "Office"}, AutoActivate: true}
+	validation := geoValidationError(saved.ID, 503)
+	rollback := diag.New("diagnostic.profile.reloadRecovery", "recovery failed: %w", validation)
+	permission := diag.New("diagnostic.tun.permissionRecovery", "authorization failed: %w", validation)
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"selection", diag.New("diagnostic.profile.serviceChanging", "service is changing state")},
+		{"rollback", rollback},
+		{"authorization", permission},
+		{"combined", errors.Join(validation, errors.New("save failed"))},
+		{"joined cause", diag.New("diagnostic.profile.validate", "check %s: %w", saved.ID, errors.Join(validation, errors.New("save failed")))},
+		{"recovery cause", diag.New("diagnostic.profile.build", "build %s: %w", saved.ID, permission)},
+		{"different ID", geoValidationError("another-office", 503)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := saved.ProfileInfo
+			info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 503}
+			other := app.ProfileInfo{ID: "another-office", Name: info.Name}
+			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{info.ID, other.ID}, ProfileDetails: []app.ProfileInfo{info, other}}}
+			b.completeImport = func(context.Context, app.ProfileSaveResult) error {
+				return diag.New("diagnostic.profile.firstImportNotApplied", "saved %s: %w", saved.Name, tc.err)
+			}
+			m := profileInteractionsModel(b, 120, 32)
+			defer m.stopRuntime()
+			m = finishProfileJob(t, m, m.finishProfileSave(saved, false))
+			b.validateSaved = func(context.Context, string) error { return geoValidationError(other.ID, 502) }
+			m = finishProfileJob(t, m, m.beginProfileValidation(other.ID))
+			cmd := m.beginProfileValidation(saved.ID)
+			defer m.cancelProfileCheck(saved.ID)
+			if cmd == nil || len(m.notification.Items) != 2 || !m.notification.Items[0].Critical ||
+				m.notification.Index(0, notificationKey("profile.apply", saved.ID)) < 0 ||
+				m.notification.Index(0, notificationKey("profile.validate", other.ID)) < 0 {
+				t.Fatal("retry cleared an independent import warning or a namesake's failure")
+			}
+		})
+	}
+}
+
+func TestProfileValidationNoticeAfterCardRefresh(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		for _, first := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/first=%t", lang, first), func(t *testing.T) {
+				info := app.ProfileInfo{ID: "office-id", Name: "Office"}
+				saved := app.ProfileSaveResult{ProfileInfo: info, AutoActivate: first}
+				b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "default"}}
+				if !first {
+					b.snapshot.Profiles = []string{info.ID}
+					b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+				}
+				b.validateSaved = func(context.Context, string) error {
+					info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 503}
+					b.snapshot.Profiles = []string{info.ID}
+					b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+					return geoValidationError(info.ID, 503)
+				}
+				b.saveProfile = func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) { return saved, nil }
+				b.completeImport = func(ctx context.Context, s app.ProfileSaveResult) error {
+					return diag.New("diagnostic.profile.firstImportNotApplied", "saved %s: %w", s.Name, b.validateSaved(ctx, s.ID))
+				}
+				m := profileInteractionsModel(b, 160, 40)
+				defer m.stopRuntime()
+				m.locale = i18n.New(lang)
+				if first {
+					m = finishProfileJob(t, m, m.beginProfileImport(app.ProfileDraft{Name: info.Name}, "profile.add"))
+				} else {
+					m = finishProfileJob(t, m, m.beginProfileValidation(info.ID))
+				}
+				// Adding a namesake with a different failure must not affect this card.
+				other := info
+				other.ID, other.ValidationFailure.Entry = "other-office", 502
+				b.snapshot.Profiles = []string{other.ID, info.ID}
+				b.snapshot.ProfileDetails = []app.ProfileInfo{other, info}
+				m, _ = update(m, m.refreshCoreStatus()())
+				if len(m.notification.Items) != 1 {
+					t.Fatal("expected a single validation notice")
+				}
+				item := m.notification.Items[0]
+				if !item.DetailsInline("profiles") || item.Critical != first || !first && (item.Started.IsZero() || item.Remaining != notice.ErrorDuration) {
+					t.Fatal("unchanged diagnosis lost its inline presentation or ordinary timer")
+				}
+
+				// The original notice is already visible when another session retries.
+				info.ValidationFailure.Entry = 404
+				other.ValidationFailure.Entry = 503
+				b.snapshot.ProfileDetails = []app.ProfileInfo{other, info}
+				m, _ = update(m, m.refreshCoreStatus()())
+				m, _ = update(m, notice.Expired{ID: item.ID, Generation: item.Generation})
+				if len(m.notification.Items) != 1 || m.notification.Items[0].Remaining != 0 || m.notification.Items[0].DetailsInline("profiles") {
+					t.Fatal("the new card diagnosis hid or expired the original failure")
+				}
+				if len(m.notification.Overlays) != 1 || !strings.Contains(ansi.Strip(m.notification.Overlays[0].Content), "HTTP 503") ||
+					!strings.Contains(ansi.Strip(m.screen), "HTTP 404") {
+					t.Fatal("expected the original notice and the newer card diagnosis together")
+				}
+				if m.beginProfileValidation(other.ID) == nil || len(m.notification.Items) != 1 {
+					t.Fatal("retrying the namesake cleared the original failure")
+				}
+				defer m.cancelProfileCheck(other.ID)
+				cmd := m.beginProfileValidation(info.ID)
+				defer m.cancelProfileCheck(info.ID)
+				if cmd == nil || len(m.notification.Items) != 0 {
+					t.Fatal("the original card's retry did not resolve its notice")
+				}
+			})
+		}
+	}
+}
+
+func TestRetryUsesItsOwnDiagnosticWhenAnotherCheckReplacesTheSavedReason(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		for _, size := range [][2]int{{80, 24}, {40, 16}} {
+			t.Run(fmt.Sprintf("%s/%dx%d", lang, size[0], size[1]), func(t *testing.T) {
+				info := app.ProfileInfo{ID: "office", Name: "Office",
+					ValidationFailure: profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 502}}
+				b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{info.ID}, ProfileDetails: []app.ProfileInfo{info}}}
+				m := profileInteractionsModel(b, size[0], size[1])
+				defer m.stopRuntime()
+				m.locale = i18n.New(lang)
+				b.validateSaved = func(context.Context, string) error {
+					// Another check commits before this check reads the profile back.
+					info.ValidationFailure.Entry = 404
+					b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+					return geoValidationError(info.ID, 503)
+				}
+				m = finishProfileJob(t, m, m.beginProfileValidation(info.ID))
+				if len(m.notification.Items) != 1 || m.snapshot.ProfileDetails[0].ValidationFailure.Entry != 404 {
+					t.Fatal("expected the retry notification and the latest saved card")
+				}
+				item := m.notification.Items[0]
+				text := item.Message + item.Details
+				if item.Kind != "error" || item.Remaining != 0 || item.DetailsInline("profiles") ||
+					!strings.Contains(text, "HTTP 503") || strings.Contains(text, "HTTP 404") {
+					t.Fatalf("retry failure was replaced by a later check: %+v", item)
+				}
+			})
+		}
+	}
+}
+
 func TestLateValidationNoticeKeepsAReasonMissingFromTheCurrentCard(t *testing.T) {
 	info := app.ProfileInfo{ID: "office", Name: "Office",
 		ValidationFailure: profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 502}}
@@ -107,7 +325,7 @@ func TestLateValidationNoticeKeepsAReasonMissingFromTheCurrentCard(t *testing.T)
 	b.validateSaved = func(context.Context, string) error {
 		info.ValidationFailure.Entry = 503
 		b.snapshot.ProfileDetails = []app.ProfileInfo{info}
-		return diag.New("diagnostic.profile.validate", "profile %s failed core validation", info.ID)
+		return geoValidationError(info.ID, 503)
 	}
 	late := profileJobMessage(t, m.beginProfileValidation(info.ID))
 	m.stopCoreStatus() // A newer observation prevents adopting this check's snapshot.

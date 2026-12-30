@@ -1,12 +1,15 @@
 package tui
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
@@ -215,6 +218,30 @@ func profileNotificationLayout(o dashboardOptions, g frame.Geometry, toolbar, he
 func notificationInputs(o dashboardOptions, g frame.Geometry) []layout.Region {
 	var targets []layout.Region
 	scroll, _ := o.Body.Viewport(o.Scroll, g.Height)
+	// When the original failure moves into the notice, keep it from
+	// covering the newer diagnosis on the same subscription card.
+	if o.Page == "profiles" {
+		var ids []string
+		for _, item := range o.Notifications {
+			if item.InlineProfileID == "" || item.DetailsInline(o.Page) {
+				continue
+			}
+			if ids == nil {
+				ids = profileview.IDs(o.Snapshot.Profiles)
+			}
+			index := slices.Index(ids, item.InlineProfileID)
+			if index < 0 {
+				continue
+			}
+			card, ok := layout.Find(o.Body.Targets, "profile."+strconv.Itoa(index))
+			if !ok {
+				continue
+			}
+			if target, visible := o.Body.Project(g, scroll, card); visible {
+				targets = append(targets, target)
+			}
+		}
+	}
 	for _, target := range o.Body.Top.Targets {
 		switch target.ID {
 		case "proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":

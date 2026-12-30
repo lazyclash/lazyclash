@@ -23,6 +23,7 @@ type Item struct {
 	Silent            bool
 	StandaloneFailure bool
 	GroupTestIssues   bool
+	InlineProfileID   string // Card that initially displayed this validation failure.
 	InlineFallback    string // Short result when Message is too wide on the page showing Details.
 	ShowAfter         time.Time
 	Generation        uint64

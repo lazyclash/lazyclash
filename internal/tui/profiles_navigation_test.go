@@ -410,11 +410,13 @@ func TestProfileRefreshBatchListsOnlyFailedSubscriptions(t *testing.T) {
 	for _, tt := range []struct {
 		language, heading string
 		updated           int
+		canceled          bool
 	}{
-		{i18n.Chinese, "1 项成功，2 项失败", 1},
-		{i18n.English, "1 succeeded, 2 failed", 1},
-		{i18n.Chinese, "2 项失败", 0},
-		{i18n.English, "2 failed", 0},
+		{i18n.Chinese, "1 项成功，2 项失败", 1, false},
+		{i18n.English, "1 succeeded, 2 failed", 1, false},
+		{i18n.Chinese, "2 项失败", 0, false},
+		{i18n.English, "2 failed", 0, false},
+		{i18n.English, "1 succeeded, 2 failed", 1, true},
 	} {
 		t.Run(tt.heading, func(t *testing.T) {
 			profiles := []string{"maruko", "office"}
@@ -422,6 +424,10 @@ func TestProfileRefreshBatchListsOnlyFailedSubscriptions(t *testing.T) {
 				profiles = append(profiles, "home")
 			}
 			failures := errors.Join(errors.New("Maruko: timeout"), errors.New("Office: HTTP 403"))
+			if tt.canceled {
+				profiles = append(profiles, "pending")
+				failures = errors.Join(failures, context.Canceled)
+			}
 			b := &fakeBackend{
 				snapshot: app.Snapshot{Installed: true, Profiles: profiles, ProfileDetails: profileFixtures(profiles...)},
 				refreshAllProfiles: func(context.Context) (app.ProfileRefreshSummary, error) {
@@ -436,10 +442,86 @@ func TestProfileRefreshBatchListsOnlyFailedSubscriptions(t *testing.T) {
 				t.Fatal("expected one batch result", m.notification.Items)
 			}
 			item := m.notification.Items[0]
-			if item.Kind != "error" || notice.Body(item, m.locale, "") != tt.heading || notice.Extra(item) != failures.Error() {
+			if item.Kind != "error" || item.Silent || len(m.notification.Overlays) != 1 ||
+				notice.Body(item, m.locale, "") != tt.heading || notice.Extra(item) != failures.Error() {
 				t.Fatalf("unexpected batch result: %+v", item)
 			}
 		})
+	}
+}
+
+func TestProfileRefreshBatchCancellationKeepsCommittedSummary(t *testing.T) {
+	for _, tc := range []struct {
+		language               string
+		width, height, retried int
+	}{
+		{i18n.Chinese, 80, 24, 0},
+		{i18n.English, 120, 32, 1},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			ids := []string{"home", "work"}
+			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: ids, ProfileDetails: profileFixtures(ids...)}}
+			m := profileInteractionsModel(b, tc.width, tc.height)
+			m.locale = i18n.New(tc.language)
+			m.layout()
+			m, cmd := clickTarget(t, m, "profiles.update-all")
+			b.refreshAllProfiles = func(ctx context.Context) (app.ProfileRefreshSummary, error) {
+				// The first profile committed before the user canceled the second.
+				summary := app.ProfileRefreshSummary{Updated: 1, RetriedThroughMihomo: tc.retried}
+				m.cancel()
+				return summary, errors.Join(ctx.Err())
+			}
+			result := profileJobResult(t, cmd)
+			if !errors.Is(result.err, context.Canceled) || !result.hasSnapshot {
+				t.Fatal("cancellation or the independent state read was lost")
+			}
+			m, _ = update(m, result)
+			if m.busy || m.failure != "" || len(m.notification.Items) != 1 || len(m.notification.Overlays) != 1 {
+				t.Fatalf("expected one visible batch summary, got %+v", m.notification.Items)
+			}
+			item := m.notification.Items[0]
+			updated := m.tr("feedback.refreshed_all", 1)
+			if item.Silent || item.Kind == "error" || !strings.Contains(item.Message, m.tr("model.canceled")) ||
+				!strings.Contains(item.Message, updated) || strings.Count(ansi.Strip(m.screen), updated) != 1 {
+				t.Fatalf("missing cancellation or committed count: %s", ansi.Strip(m.notification.Overlays[0].Content))
+			}
+			if tc.retried != 0 && !strings.Contains(item.Message, m.tr("feedback.refreshed_through_mihomo_count", tc.retried)) {
+				t.Fatal("lost the retry count", item)
+			}
+		})
+	}
+}
+
+func TestProfileRefreshBatchKeepsServiceFailureOnCancellation(t *testing.T) {
+	ids := []string{"home", "Work", "pending"}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "Work", Profiles: ids, ProfileDetails: profileFixtures(ids...)}}
+	m := profileInteractionsModel(b, 120, 32)
+	m, cmd := clickTarget(t, m, "profiles.update-all")
+	b.refreshAllProfiles = func(ctx context.Context) (app.ProfileRefreshSummary, error) {
+		// The service canceled Work independently before the user stopped the batch.
+		failure := diag.New("diagnostic.profile.namedError", "%s: %w", "Work", context.Canceled)
+		m.cancel()
+		return app.ProfileRefreshSummary{Updated: 1, Failed: 1}, errors.Join(failure, ctx.Err())
+	}
+	m = finishProfileJob(t, m, cmd)
+	if len(m.notification.Items) != 1 || len(m.notification.Overlays) != 1 {
+		t.Fatal("expected one visible batch failure")
+	}
+	item := m.notification.Items[0]
+	const heading, reason = "1 succeeded, 1 failed", "Work: context canceled"
+	card := ansi.Strip(m.notification.Overlays[0].Content)
+	if item.Kind != "error" || item.Silent || item.Remaining != 0 || !strings.Contains(card, heading) || !strings.Contains(card, reason) {
+		t.Fatalf("batch lost a reported failure: %+v\n%s", item, card)
+	}
+
+	// A shorter viewport folds the reasons into the details panel.
+	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 8})
+	m, _ = clickTarget(t, m, "notification.details."+strconv.FormatUint(item.ID, 10))
+	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	screen := ansi.Strip(m.screen)
+	if !m.notification.Panel.Open || m.notification.Panel.DetailID != item.ID ||
+		!strings.Contains(screen, heading) || !strings.Contains(screen, reason) {
+		t.Fatalf("missing failure in notification details:\n%s", screen)
 	}
 }
 
@@ -450,6 +532,7 @@ func TestProfileRefreshCancellationOnlySilencesUncommittedWork(t *testing.T) {
 		failed      int
 	}{
 		{"canceled validation", "info", diag.New("diagnostic.profile.validate", "validation: %w", context.Canceled), 0},
+		{"service canceled", "error", errors.Join(diag.New("diagnostic.profile.namedError", "%s: %w", "Work", context.Canceled)), 1},
 		{"saved but not applied", "error", diag.New("diagnostic.profile.refreshNotApplied", "source saved, runtime unchanged: %w", context.Canceled), 1},
 		{"recovery failed", "error", errors.Join(context.Canceled, errors.New("service recovery failed")), 1},
 	} {
@@ -465,7 +548,7 @@ func TestProfileRefreshCancellationOnlySilencesUncommittedWork(t *testing.T) {
 				t.Fatal(m.notification.Items)
 			}
 			item := m.notification.Items[0]
-			if item.Kind != tt.kind || item.Silent != (tt.failed == 0) {
+			if item.Kind != tt.kind || item.Silent != (tt.failed == 0) || (len(m.notification.Overlays) == 0) != (tt.failed == 0) {
 				t.Fatal("incorrect cancellation disposition", item)
 			}
 			if tt.failed != 0 && (item.Message != m.tr("feedback.refresh_all_failed", 1) || item.Details != tt.err.Error()) {
