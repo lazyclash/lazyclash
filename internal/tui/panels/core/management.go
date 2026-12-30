@@ -176,6 +176,13 @@ func (v View) replacementReview(d modal.Document) (modal.Document, []modal.Actio
 		d.Line(d.Locale.T("core_update.not_installed"))
 	case p.Operation == "use existing":
 		d.Line(d.Locale.T("wizard.replace_same_version"))
+	case p.NetworkAuthorized:
+		d.Line(theme.Render(d.Locale.T("wizard.permissions_authorized"), theme.Warning, theme.ModalBackground, false))
+		if p.ServiceActive {
+			d.Line(theme.Render(d.Locale.T("core_update.impact_running"), theme.Warning, theme.ModalBackground, false))
+		} else {
+			d.Line(d.Locale.T("core_update.stopped"))
+		}
 	case p.ServiceActive:
 		d.Line(theme.Render(d.Locale.T("wizard.replace_after_restart"), theme.Warning, theme.ModalBackground, false))
 	default:
