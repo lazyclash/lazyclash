@@ -405,6 +405,8 @@ func (o View) websiteTestStatus(site string) (label, foreground string, testIcon
 		return o.probeFrame(), theme.Muted, false
 	case row.pending():
 		return o.probeFrame(), theme.ProxyNodeEmphasizedBlue, false
+	case row.generation != o.route.unverified:
+		return o.Icons.Slot(widget.IconTest), theme.Muted, true
 	case row.result.StatusCode > 0:
 		ms := row.millis()
 		return fmt.Sprintf("%d ms", ms), websiteDelayColor(ms), false

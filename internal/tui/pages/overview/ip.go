@@ -2,20 +2,28 @@ package overview
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/tui/internal/proxyroute"
+	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 )
 
 type ipState struct {
 	info            netprobe.IPInfo
 	loading, failed bool
+	refreshRequired bool
 	checkedAt       time.Time
 	request         uint64
 	cancel          context.CancelFunc
+
+	// Empty for verified routes. A refresh leaves the previous IP visible
+	// until the new result arrives, so the two generations can differ.
+	generation, requestGeneration string
 }
 
 type IPResult struct {
@@ -34,6 +42,7 @@ type proxyRoute struct {
 	started, restarts     uint64
 	profile, recipe, mode string
 	groups                []groupRoute
+	unverified            string
 }
 
 // A provider can replace a selected adapter without changing its name.
@@ -106,11 +115,52 @@ func (s *ipState) stop() {
 func (s *ipState) clearResult() {
 	s.stop()
 	s.info, s.checkedAt, s.failed = netprobe.IPInfo{}, time.Time{}, false
+	s.generation, s.requestGeneration = "", ""
+	s.refreshRequired = false
 }
 
 func (m *Model) clearLookups() {
 	m.ipInfo.clearResult()
 	m.websiteTests.clear()
+}
+
+// A successful write confirms the new route even if the following dashboard
+// read is partial. Remember the confirmed choice so a later complete read
+// does not repeat the same lookup.
+func (m *Model) ModeApplied(mode string) {
+	m.route.mode = mode
+	m.clearLookups()
+}
+
+func (m *Model) NodeSelected(group, node string) {
+	for i, choice := range m.route.groups {
+		if choice.group == group {
+			m.route.groups[i] = groupRoute{group: group, node: node}
+			break
+		}
+	}
+	m.clearLookups()
+}
+
+// Neither the write response nor the directory proves which node is active.
+// Rules can send different probes to different groups. Only a known direct
+// route or an independent GLOBAL path rules out this change.
+func (m *Model) NodeUnconfirmed(previous *app.Snapshot, group string) {
+	switch routemode.Observed(*previous) {
+	case "direct":
+		return
+	case "global":
+		if _, root, ok := proxyroute.Group(previous, "GLOBAL"); ok && group != root.Name {
+			path := proxyroute.Selected(previous, root)
+			// The last name on a resolved path is an endpoint, even
+			// when a provider node shares its name with a group.
+			if n := len(path.Names); path.Issue == "" && n > 0 && !slices.Contains(path.Names[:n-1], group) {
+				return
+			}
+		}
+	}
+	m.clearLookups()
+	m.ipInfo.refreshRequired = true
 }
 
 // A provider update can take effect even if its reply or the following
@@ -129,6 +179,38 @@ func (m *Model) ProviderUpdated(name string) {
 		if choice.provider == name || !choice.resolved && choice.node != "" {
 			m.clearLookups()
 			return
+		}
+	}
+}
+
+// A heartbeat can identify a hot reload without knowing its route. Keep
+// the verified measurements for recovery, but distinguish probes the user
+// starts after the new generation's full read fails.
+func (m *Model) ObserveProbeSource(known, live app.ConfigSource, stale, failed bool) {
+	// Another reload clears the previous read error while its check runs.
+	if stale && (failed || m.route.unverified != "") &&
+		known.Generation != "" && live.Generation != "" && known.Generation != live.Generation &&
+		known.Installation != "" && known.Installation == live.Installation &&
+		known.PID > 0 && known.PID == live.PID && known.Started != 0 && known.Started == live.Started {
+		m.route.unverified = live.Generation
+		return
+	}
+	if m.route.unverified == "" {
+		return
+	}
+	m.route.unverified = ""
+	// ObserveRoute already cleared changed routes. Only promote measurements
+	// from the recovered generation, never those from a rolled-back one.
+	if m.ipInfo.generation == known.Generation {
+		m.ipInfo.generation = ""
+	}
+	if m.ipInfo.requestGeneration == known.Generation {
+		m.ipInfo.requestGeneration = ""
+	}
+	for url, row := range m.websiteTests.rows {
+		if row.generation == known.Generation {
+			row.generation = ""
+			m.websiteTests.rows[url] = row
 		}
 	}
 }
@@ -159,11 +241,12 @@ func (m *Model) SyncIP(ctx context.Context, lookup func(context.Context) (netpro
 		s.stop()
 		return nil
 	}
-	if busy || s.loading || (!force && !s.checkedAt.IsZero()) {
+	if busy || s.loading || (!force && (s.refreshRequired || !s.checkedAt.IsZero())) {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s.cancel, s.loading = cancel, true
+	s.requestGeneration = m.route.unverified
 	s.request++
 	id := s.request
 	return func() tea.Msg {
@@ -178,8 +261,15 @@ func (m *Model) AcceptIP(msg IPResult) {
 		return
 	}
 	s.stop()
+	// A rolled-back request cannot replace the last verified IP.
+	// Without a previous result, leave a manual retry instead of polling.
+	if s.requestGeneration != "" && s.requestGeneration != m.route.unverified {
+		s.refreshRequired = s.checkedAt.IsZero()
+		return
+	}
 	s.checkedAt, s.failed = time.Now(), msg.err != nil
-	s.info = msg.info
+	s.info, s.generation = msg.info, s.requestGeneration
+	s.refreshRequired = false
 }
 
 func (o View) IPRefreshAvailable() bool {

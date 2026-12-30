@@ -29,6 +29,9 @@ type websiteTestRow struct {
 	result  netprobe.WebsiteResult
 	err     error
 	history widget.LatencyHistory
+
+	// Nonempty only for tests started while a hot reload was unverified.
+	generation string
 }
 
 func (r websiteTestRow) pending() bool { return r.queued || r.cancel != nil }
@@ -85,7 +88,10 @@ func (m *Model) TestWebsites(ctx context.Context, test func(context.Context, pre
 		if all || target == WebsiteActionID(site) {
 			row := s.rows[site.URL]
 			if !row.pending() {
-				row = websiteTestRow{queued: true, history: row.history}
+				if row.generation != m.route.unverified {
+					row.history = widget.LatencyHistory{}
+				}
+				row = websiteTestRow{queued: true, history: row.history, generation: m.route.unverified}
 			}
 			row.batch = row.batch || all
 			s.rows[site.URL] = row
@@ -128,7 +134,7 @@ func (m *Model) AcceptWebsiteTest(ctx context.Context, test func(context.Context
 	row := s.rows[msg.url]
 	if row.cancel != nil && row.request == msg.request {
 		row.cancel()
-		row = websiteTestRow{result: msg.result, err: msg.err, history: row.history}
+		row = websiteTestRow{result: msg.result, err: msg.err, history: row.history, generation: row.generation}
 		switch {
 		case errors.Is(row.err, context.Canceled):
 			// A canceled request did not measure the site.

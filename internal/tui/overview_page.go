@@ -33,6 +33,7 @@ func (o dashboardOptions) networkView() networkview.State {
 }
 
 func (m *Model) syncIPInfo(force bool) tea.Cmd {
+	m.overview.ObserveProbeSource(m.snapshot.Source, m.runtime.source, m.runtime.listsStale, m.snapshotReadError != nil)
 	active := m.page == "overview" && !m.quitting && !m.inlineInstallVisible()
 	return m.overview.SyncIP(m.ctx, m.backend.LookupIPInfo, m.snapshot, m.snapshotReady, active, m.busy, force)
 }
