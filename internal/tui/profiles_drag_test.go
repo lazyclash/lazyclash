@@ -271,3 +271,63 @@ func TestProfileGripAndFocusKeepTitleInPlace(t *testing.T) {
 		})
 	}
 }
+
+func TestCtrlCCancelsProfileGesture(t *testing.T) {
+	fixture := func(t *testing.T) (Model, *profileClickBackend) {
+		m, b := profileClickModel(t, true, true, false, false)
+		b.snapshot.Profiles = append(b.snapshot.Profiles, "second")
+		m.adoptSnapshot(b.snapshot)
+		m.layout()
+		return m, b
+	}
+	t.Run("title click", func(t *testing.T) {
+		m, b := fixture(t)
+		m, _ = clickTarget(t, m, "profiles.url")
+		m, _ = update(m, paste("unfinished"), tea.WindowSizeMsg{Width: 24, Height: 11})
+		title := findTarget(t, m, profiles.DragPrefix+"0")
+		point := tea.Mouse{X: title.X, Y: title.Y, Button: tea.MouseLeft}
+		m, _ = update(m, tea.MouseClickMsg(point))
+		if !m.profilesUI.Drag.Active() {
+			t.Fatal("title press did not begin a gesture")
+		}
+		m, _ = update(m, ctrlC())
+		row := strings.Split(ansi.Strip(m.View().Content), "\n")[point.Y]
+		if !strings.Contains(row, "discard changes") || m.profilesUI.Drag.Active() {
+			t.Fatalf("expected the exit hint to cancel and cover the pressed title, got %q", row)
+		}
+		m, cmd := update(m, tea.MouseReleaseMsg(point))
+		if m.ctrlQuit.hint != ctrlCDiscardHint || m.busy || cmd != nil {
+			t.Fatal("late release dismissed the hint or applied the profile")
+		}
+		m, _ = update(m, ctrlCExpired{m.ctrlQuit.deadline})
+		m, cmd = update(m, tea.MouseClickMsg(point), tea.MouseReleaseMsg(point))
+		m = finishProfileJob(t, m, cmd)
+		if len(b.calls) != 1 {
+			t.Fatalf("fresh click applied %d times", len(b.calls))
+		}
+	})
+	t.Run("drag", func(t *testing.T) {
+		m, _ := fixture(t)
+		source := findTarget(t, m, profiles.DragPrefix+"0")
+		target := findTarget(t, m, profiles.DragPrefix+"1")
+		press := tea.MouseClickMsg{X: source.X, Y: source.Y, Button: tea.MouseLeft}
+		drop := tea.Mouse{X: target.X, Y: target.Y, Button: tea.MouseLeft}
+		m, _ = update(m, press, tea.MouseMotionMsg(drop))
+		if !m.profilesUI.Drag.Active() || m.profilesUI.Drag.To != 1 {
+			t.Fatal("drag did not preview the second profile")
+		}
+		m, _ = update(m, ctrlC())
+		if m.profilesUI.Drag.Active() || m.ctrlQuit.hint == "" {
+			t.Fatal("Ctrl+C should end the gesture and display the hint")
+		}
+		m, cmd := update(m, ctrlCExpired{m.ctrlQuit.deadline}, tea.MouseReleaseMsg(drop))
+		if m.busy || cmd != nil || m.profilesUI.Drag.Active() {
+			t.Fatal("release after the hint expired reordered profiles")
+		}
+		m, _ = update(m, press, tea.MouseMotionMsg(drop), tea.MouseReleaseMsg(drop))
+		if !m.busy || m.notification.operation.Key != "profile.reorder" {
+			t.Fatal("fresh drag did not reorder profiles")
+		}
+		m.cancel()
+	})
+}

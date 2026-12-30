@@ -249,6 +249,15 @@ func (m *Model) dismissFocusedNotification() {
 	m.restoreNotificationFocus()
 }
 
+// Dialogs that share the root focus still reconcile their controls while
+// notification details own input. Update the focus that will be restored.
+func (m *Model) dialogFocus() *string {
+	if m.notification.Panel.Open {
+		return &m.notification.restoreFocus
+	}
+	return &m.focus
+}
+
 func (m *Model) restoreNotificationFocus() {
 	m.focus = m.notification.restoreFocus
 	if m.focus == "" || strings.HasPrefix(m.focus, "notification.") {

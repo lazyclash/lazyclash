@@ -344,9 +344,10 @@ func (m *Model) prepareFrame() {
 	}
 	// The inspector shares the page footer. Repair its focus before deriving
 	// the active command so a resize or a closed connection takes effect now.
-	if m.page == "connections" && m.connections.Detail != nil && m.focus == "conn.close" &&
+	focus := m.dialogFocus()
+	if m.page == "connections" && m.connections.Detail != nil && *focus == "conn.close" &&
 		(connections.DismissOnly(m.width, m.height) || !m.canCloseDetail()) {
-		m.focus = "conn.back"
+		*focus = "conn.back"
 	}
 }
 

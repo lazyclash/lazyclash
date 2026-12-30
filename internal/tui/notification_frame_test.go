@@ -43,6 +43,49 @@ func TestActionableWarningPersistsAfterItsCardBecomesVisible(t *testing.T) {
 	}
 }
 
+func TestConnectionFocusBehindNotificationDetails(t *testing.T) {
+	for _, tc := range []struct{ name, danger, safe string }{
+		{"all", "conn.confirm", "conn.cancel"},
+		{"single", "conn.close", "conn.back"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := connectionsModel(t, &fakeBackend{})
+			size := tea.WindowSizeMsg{Width: 120, Height: 32}
+			m, _ = update(m, size)
+			id := publishNotice(&m, "independent-operation", "error", strings.Repeat("Independent failure. ", 80))
+			if tc.name == "all" {
+				m, _ = clickTarget(t, m, "conn.close-all")
+			} else {
+				m, _ = update(m, key("x"))
+			}
+			m, _ = update(m, special(tea.KeyTab))
+			assertFocus(t, m, tc.danger)
+			openDetails := func() {
+				t.Helper()
+				m, _ = click(m, noticeTarget(t, m, fmt.Sprintf("notification.details.%d", id)))
+				if !m.notification.Panel.Open {
+					t.Fatal("notification details did not open above the dialog")
+				}
+			}
+			openDetails()
+			m, _ = update(m, special(tea.KeyEscape))
+			assertFocus(t, m, tc.danger)
+
+			openDetails()
+			m, _ = update(m, tea.WindowSizeMsg{Width: 16, Height: 5}, size)
+			if !m.notification.Panel.Open {
+				t.Fatal("resize closed notification details")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			assertFocus(t, m, tc.safe)
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.busy || m.connections.Confirming || m.connections.Detail != nil {
+				t.Fatal("Enter should dismiss the dialog without disconnecting")
+			}
+		})
+	}
+}
+
 func TestConnectionInspectorKeepsGlobalFeedbackAboveIt(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	failure := publishNotice(&m, "independent-operation", "error", "Independent failure")

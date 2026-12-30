@@ -125,6 +125,83 @@ func TestProviderBatchPublishesOneSummary(t *testing.T) {
 	}
 }
 
+func openProviderNotice(t *testing.T, m Model) Model {
+	t.Helper()
+	id := publishNotice(&m, "independent-operation", "error", strings.Repeat("Independent failure. ", 80))
+	m, _ = click(m, noticeTarget(t, m, fmt.Sprintf("notification.details.%d", id)))
+	if !m.notification.Panel.Open {
+		t.Fatal("notification details did not open above the provider panel")
+	}
+	return m
+}
+
+func TestProviderBatchContinuesBehindNotificationDetails(t *testing.T) {
+	for _, kind := range []providers.Kind{providers.Rules, providers.Proxies} {
+		t.Run(string(kind), func(t *testing.T) {
+			var m Model
+			if kind == providers.Rules {
+				m, _ = ruleProvidersModel(t, 6)
+			} else {
+				m, _ = proxyProviderPanelModel(t)
+			}
+			defer m.providers.Stop()
+			defer m.stopRuntime()
+			defer m.stopCoreStatus()
+			m.focus = "providers.all"
+			cmd, _ := m.handleKey(special(tea.KeyEnter))
+			m = openProviderNotice(t, m)
+			if !m.providers.HasActiveUpdates() {
+				t.Fatal("viewing notification details canceled the batch")
+			}
+			// Both fixtures have three running requests and two waiting for a slot.
+			drainProviderUpdates(t, &m, cmd)
+			m.layout()
+			if !m.notification.Panel.Open || m.focus != "notification.panel" {
+				t.Fatalf("batch completion stole focus from notification details: %q", m.focus)
+			}
+			var summaries []string
+			for _, item := range m.notification.Items {
+				if item.Key == providerUpdateKey(string(kind)) {
+					summaries = append(summaries, item.Message)
+				}
+			}
+			if want := m.tr("providers.success_count."+string(kind), 5); len(summaries) != 1 || summaries[0] != want {
+				t.Fatalf("want one complete summary %q, got %q", want, summaries)
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if !m.providersOpen || m.providers.HasActiveUpdates() || m.providerBatch.operation != 0 {
+				t.Fatal("expected to return to the open panel with the batch finished")
+			}
+		})
+	}
+}
+
+func TestProviderSearchResumesAfterNotificationDetails(t *testing.T) {
+	m, _ := proxyProviderPanelModel(t)
+	m, _ = update(m, key("/"), key("p"))
+	m = openProviderNotice(t, m)
+	m, _ = update(m, paste("ignored"), special(tea.KeyEscape), key("r"))
+	input, editing := m.providers.Input()
+	if !editing || !input.Focused() || input.Value() != "pr" || m.focus != "providers.search" {
+		t.Fatalf("search lost focus or received covered input: focus=%q editing=%t query=%q", m.focus, editing, input.Value())
+	}
+}
+
+func TestProviderReadReconcilesSelectionBehindNotificationDetails(t *testing.T) {
+	m, b := ruleProvidersModel(t, 6)
+	defer m.providers.Stop()
+	defer m.stopRuntime()
+	read, _ := m.handleKey(key("g"))
+	m = openProviderNotice(t, m)
+	b.providers = b.providers[1:]
+	m, _ = update(m, read())
+	if !m.notification.Panel.Open || m.focus != "notification.panel" {
+		t.Fatalf("metadata refresh stole focus from notification details: %q", m.focus)
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	assertFocus(t, m, "provider.row."+b.providers[0].Name)
+}
+
 func TestDialogNotificationOwnsItsCells(t *testing.T) {
 	m, b := proxyProviderPanelModel(t)
 	m.focus = "provider.update." + b.proxies[0].Name

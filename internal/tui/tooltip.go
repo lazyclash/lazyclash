@@ -29,6 +29,8 @@ func (m *Model) tooltipFocus() string {
 		return m.inputFocus
 	case clientUpdateForm:
 		return m.clientUpdate.focus
+	case "tun-confirm":
+		return m.tunFocus
 	case "profile-delete":
 		return m.profileDialogs.deleteFocus
 	case "profile-document":
