@@ -264,8 +264,11 @@ func (m *Model) profileEditorActivate(id string) tea.Cmd {
 	}
 	switch id {
 	case "profile-editor.edit":
+		m.profileDialogs.editor.action = editorRecoveryEdit
 		return m.launchProfileEditor()
 	case "profile-editor.retry":
+		// A pointer retry may still have Discard selected from the previous prompt.
+		m.profileDialogs.editor.action = editorRecoveryEdit
 		m.newJob("profile.document.read-edit")
 		request, path := m.id, m.profileDialogs.editor.path
 		m.message = m.tr("profile_editor.saving")
@@ -292,9 +295,10 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 	case "shift+tab", "left", "up":
 		m.profileDialogs.editor.action = (m.profileDialogs.editor.action + len(profileEditorActions) - 1) % len(profileEditorActions)
 	case "esc":
-		// Select the explicit close/discard action; a stray Escape never
-		// deletes a private working copy after an unsuccessful save.
-		m.profileDialogs.editor.action = editorRecoveryClose
+		// A resize notice must not silently select Discard.
+		if m.targetVisible("profile-editor.close") {
+			m.profileDialogs.editor.action = editorRecoveryClose
+		}
 	case "enter":
 		if len(m.targets) == 0 {
 			return nil

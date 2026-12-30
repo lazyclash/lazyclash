@@ -169,6 +169,62 @@ func TestProfileCustomizationDirtySurvivesFailedJobsAndInvalidYAML(t *testing.T)
 	}
 }
 
+func TestProfileCustomizationBatchInputSurvivesFailedPreview(t *testing.T) {
+	const first = "DOMAIN,first.example.invalid,DIRECT"
+	const second = "DOMAIN,second.example.invalid,REJECT"
+	for _, tc := range []struct{ page, operation, raw string }{
+		{"rules", "prepend", first + "\n\n" + second},
+		{"groups", "add-outbound", "- {name: A, type: select, proxies: [first]}\n- {name: B, type: select, proxies: [second]}"},
+	} {
+		t.Run(tc.page, func(t *testing.T) {
+			m, fixture := customizationFixtureModel(t)
+			backend := &customizationDirtyFailureBackend{customizationFixtureBackend: fixture}
+			m.backend = backend
+			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
+			m = openWorkspaceEditorFromCard(t, m, tc.page)
+			c := &m.profileDialogs.customization
+			saved := c.Saved
+			m, _ = update(m, key("a"))
+			if tc.page == "rules" {
+				m, _ = update(m, special(tea.KeyEnter))
+			}
+			m, _ = update(m, paste(tc.raw))
+			if c.Page.Name != "input" || c.Text.Value() != tc.raw {
+				t.Fatal("batch shortcut did not accept the pasted text")
+			}
+
+			backend.previewErr = errors.New("fixture preview failed")
+			m, cmd := update(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+			result, ok := profileJobMessage(t, cmd).(customizationResult)
+			if !ok || result.operation != "preview" || result.err == nil {
+				t.Fatal("expected a failed batch preview")
+			}
+			m, _ = update(m, result)
+			if m.busy || m.failure == "" || c.Page.Name != "input" || c.Operation != tc.operation ||
+				c.Page.Focus != customText || !c.Text.Focused() || c.Text.Value() != tc.raw {
+				t.Fatal("failed preview lost the batch input, operation or focus")
+			}
+			if c.Saved != saved || c.Dirty || !c.Draft.Edits.Empty() || backend.saveCount != 0 {
+				t.Fatal("failed preview changed the accepted draft")
+			}
+
+			backend.previewErr = nil
+			m.clickCustomization(t, overrides.SaveID)
+			if c.Page.Name != tc.page || c.Operation != "" || !c.Dirty || c.Draft.BuildError != nil || backend.saveCount != 0 {
+				t.Fatal("retry should return to the editor with an unsaved preview")
+			}
+			if tc.page == "rules" {
+				if !slices.Equal(c.Draft.Edits.Rules.Prepend, []string{first, second}) {
+					t.Fatal("retry did not stage both rules exactly once and in order")
+				}
+			} else if groups := c.Draft.Edits.Groups; len(groups) != 2 || groups[0].Name != "A" || groups[1].Name != "B" ||
+				c.Outbounds()[c.Page.Selected].Name != "A" {
+				t.Fatal("retry did not stage both groups and select the first addition")
+			}
+		})
+	}
+}
+
 func TestProfileCustomizationLatePreviewCannotReplaceReopenedSession(t *testing.T) {
 	m, b := customizationFixtureModel(t)
 	open := func() {

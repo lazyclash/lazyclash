@@ -197,6 +197,10 @@ func (m *Model) acceptCustomization(msg customizationResult) tea.Cmd {
 		c.Session = msg.session
 		if msg.operation != "preview" {
 			c.resetWorkspaceLocalDiff()
+		} else if c.Page.Name == "input" {
+			// Keep the original batch editable until its preview is accepted.
+			c.Text = textarea.Model{}
+			c.BackToList()
 		}
 	}
 	if msg.operation != "preview" || !c.IncrementalPage() {
@@ -249,12 +253,7 @@ func (m *Model) updateCustomizationEdits(edits mihomo.ConfigEdits) tea.Cmd {
 }
 
 func (m *Model) previewCustomization(draft app.ProfileCustomization) tea.Cmd {
-	c := &m.profileDialogs.customization
-	if c.Page.Name == "input" {
-		c.Text = textarea.Model{}
-		c.BackToList()
-	}
-	session := c.Session
+	session := m.profileDialogs.customization.Session
 	return m.runCustomizationJob("preview", func(ctx context.Context) customizationResult {
 		next, err := session.Preview(ctx, draft)
 		return customizationResult{session: next, err: err}
