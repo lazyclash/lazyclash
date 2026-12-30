@@ -10,7 +10,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
-	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -83,7 +82,7 @@ func (m *Model) profileFieldLabel(field int) widget.InputLabel {
 		label = "profiles.description"
 	}
 	heading := widget.InputLabel{
-		Text: m.tr(label), Required: field == profileCreateSource && !m.profileSourceReadOnly(field),
+		Text: m.tr(label), Required: field == profileCreateSource && !m.profileFieldDisabled(field),
 		Tooltip: layout.Tooltip{Owner: profileCreateFieldID(field), Text: help}, Hover: m.hover,
 	}
 	if field == profileCreateTimeout {
@@ -112,7 +111,7 @@ func (m *Model) profileFormField(field int, columns widget.FieldLayout, height i
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: invalid,
 		Disabled: m.busy || m.quitting, ClearHovered: m.hover == id+".clear", ClearFocused: m.focus == id+".clear",
 	}
-	readOnly := m.profileSourceReadOnly(field)
+	readOnly := m.profileFieldDisabled(field)
 	if readOnly {
 		options.ID, options.ClearID, options.Disabled = "", "", true
 	}
@@ -168,8 +167,9 @@ func (m *Model) profileFormBody(columns widget.FieldLayout, height int) (layout.
 		}
 		rows = append(rows, row)
 	}
-	if m.form == "profile-settings" {
-		meta := m.profileSettingsMetadata(profileview.Info(&m.snapshot, m.name), columns.Width+columns.Offset)
+	fields := &m.profileDialogs.fields
+	if fields.settings != nil && strings.TrimSpace(fields.source.Value()) == fields.settings.Address {
+		meta := m.profileSettingsMetadata(fields.settings.ExpiresAt, columns.Width+columns.Offset)
 		for lines := range slices.Chunk(meta.Lines, height) {
 			rows = append(rows, layout.Block{Lines: lines})
 		}
@@ -225,7 +225,6 @@ func (m *Model) profileFormBody(columns widget.FieldLayout, height int) (layout.
 		body.Append(row)
 		visible++
 	}
-	fields := &m.profileDialogs.fields
 	fields.firstRow, fields.pageRows, fields.rowsAbove = first, visible, 0
 	if first > 0 {
 		fields.rowsAbove = first - pageStart(first-1)
@@ -242,6 +241,8 @@ func (m *Model) profileFormFooter(width int) layout.Block {
 		options := dashboardOptions{Locale: m.locale, Focus: m.focus, Hover: m.hover, PlainButtons: m.lowColor(), NotificationStyle: m.notificationStyle()}
 		card := notice.Card(*item, options.noticeView(), min(width, notice.MaxWidth), max(1, min(4, m.height-13)), true)
 		footer = layout.Block{Lines: strings.Split(card.Content, "\n"), Targets: card.Targets}
+	} else if m.profileDialogs.fields.settingsRemoved {
+		footer.Lines = modal.Feedback(m.tr("profile_settings.removed"), theme.Error, width, 2)
 	} else if m.failure != "" && m.profileDialogs.fields.invalid == "" {
 		footer.Lines = append(footer.Lines, theme.Render(layout.Crop(m.failure, width), theme.Error, modalBackground, false))
 	} else if m.busy && !m.importingProfile() {
@@ -256,7 +257,7 @@ func (m *Model) profileFormFooter(width int) layout.Block {
 		if action.field == profileCreateSave {
 			button.Options.Kind = widget.ButtonPrimary
 			button.Options.Busy = m.busy
-			button.Options.Disabled = m.quitting
+			button.Options.Disabled = m.quitting || m.profileFieldDisabled(action.field)
 		} else if action.field == profileCreateCancel && m.importingProfile() {
 			button.Options.Disabled = m.quitting
 		}

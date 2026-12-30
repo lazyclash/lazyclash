@@ -23,7 +23,7 @@ type profileBackend struct {
 	applied int
 }
 
-func (b *profileBackend) Apply(context.Context, string) error {
+func (b *profileBackend) ApplyProfileByID(context.Context, string) error {
 	b.applied++
 	return nil
 }

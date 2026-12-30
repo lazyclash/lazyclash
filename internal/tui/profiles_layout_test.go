@@ -371,7 +371,7 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 				t.Errorf("%s at width %d: missing pending status", lang.id, width)
 			}
 		}
-		if p := ansi.Strip(strings.Join(m.profileSettingsMetadata(*info, 72).Lines, "\n")); !strings.Contains(p, lang.expiry) || !strings.Contains(p, dateText) || strings.Contains(p, lang.usage) || strings.Contains(p, "25 B / 100 B") {
+		if p := ansi.Strip(strings.Join(m.profileSettingsMetadata(info.Quota.ExpiresAt, 72).Lines, "\n")); !strings.Contains(p, lang.expiry) || !strings.Contains(p, dateText) || strings.Contains(p, lang.usage) || strings.Contains(p, "25 B / 100 B") {
 			t.Fatal("unexpected subscription settings metadata", p)
 		}
 	}
@@ -403,7 +403,7 @@ func TestProfileSettingsMetadataFitsWideAndNarrowForms(t *testing.T) {
 		m := profilesPreview(false)
 		m.locale = i18n.New(language)
 		for _, width := range []int{72, 38, 22} {
-			block := m.profileSettingsMetadata(info, width)
+			block := m.profileSettingsMetadata(info.Quota.ExpiresAt, width)
 			actual := strings.Join(strings.Fields(ansi.Strip(strings.Join(block.Lines, " "))), " ")
 			for _, want := range []string{m.tr("profiles.expires"), "2026-10-30"} {
 				if !strings.Contains(actual, want) {
@@ -419,7 +419,7 @@ func TestProfileSettingsMetadataFitsWideAndNarrowForms(t *testing.T) {
 				t.Fatalf("%s: metadata should fit in one row: %q", language, actual)
 			}
 		}
-		if lines := m.profileSettingsMetadata(app.ProfileInfo{}, 72).Lines; len(lines) != 0 {
+		if lines := m.profileSettingsMetadata(0, 72).Lines; len(lines) != 0 {
 			t.Fatalf("empty metadata rendered %q", lines)
 		}
 	}
@@ -511,7 +511,7 @@ func TestExpiredProfileCardKeepsActualDateInDetails(t *testing.T) {
 		if !strings.Contains(card, language.expired) || strings.Contains(card, "2001-03-04") {
 			t.Errorf("%s card lost expired status: %s", language.name, card)
 		}
-		detail := ansi.Strip(strings.Join(m.profileSettingsMetadata(*info, 72).Lines, "\n"))
+		detail := ansi.Strip(strings.Join(m.profileSettingsMetadata(info.Quota.ExpiresAt, 72).Lines, "\n"))
 		if !strings.Contains(detail, language.label) || !strings.Contains(detail, "2001-03-04") {
 			t.Errorf("%s details lost actual expiry date: %s", language.name, detail)
 		}

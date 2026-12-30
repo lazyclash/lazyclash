@@ -38,6 +38,7 @@ type profileCreateState struct {
 	submitting      bool
 	resultOperation uint64
 	settings        *app.ProfileSettings
+	settingsRemoved bool
 	firstRow        int
 	pageRows        int
 	rowsAbove       int
@@ -173,7 +174,7 @@ func (p *profileCreateState) scrollBy(rows int) {
 
 func (m *Model) moveProfileField(delta int) {
 	order := m.profileFieldOrder()
-	order = slices.DeleteFunc(order, m.profileSourceReadOnly)
+	order = slices.DeleteFunc(order, m.profileFieldDisabled)
 	type control struct {
 		field int
 		id    string
@@ -203,7 +204,7 @@ func (m *Model) moveProfileField(delta int) {
 }
 
 func (m *Model) profileCreateSetField(field int) {
-	if m.profileSourceReadOnly(field) {
+	if m.profileFieldDisabled(field) {
 		return
 	}
 	m.profileDialogs.fields.manualScroll = false

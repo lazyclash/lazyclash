@@ -9,6 +9,7 @@
   "profile_settings.loading": "正在读取配置设置…",
   "profile_settings.saving": "正在保存配置设置…",
   "profile_settings.saved": "配置设置已保存",
+  "profile_settings.removed": "原订阅已删除，无法保存草稿。",
   "profile_menu.edit_config": "编辑",
   "profile_menu.edit_config_external": "外部编辑",
   "profile_menu.override": "覆写",

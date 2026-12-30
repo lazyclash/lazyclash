@@ -20,7 +20,7 @@ type profileDiagnosticsFixtureBackend struct {
 	applications int
 }
 
-func (b *profileDiagnosticsFixtureBackend) Apply(context.Context, string) error {
+func (b *profileDiagnosticsFixtureBackend) ApplyProfileByID(context.Context, string) error {
 	b.applications++
 	return nil
 }

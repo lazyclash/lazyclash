@@ -477,7 +477,7 @@ func (f *fakeBackend) SaveProfileSettings(ctx context.Context, s app.ProfileSett
 	}
 	return ctx.Err()
 }
-func (f *fakeBackend) RefreshProfile(ctx context.Context, name string) (app.ProfileRefreshResult, error) {
+func (f *fakeBackend) RefreshProfileByID(ctx context.Context, name string) (app.ProfileRefreshResult, error) {
 	if f.refreshProfile != nil {
 		return f.refreshProfile(ctx, name)
 	}
@@ -502,7 +502,7 @@ func (f *fakeBackend) DeleteProfileWithReplacement(ctx context.Context, name, re
 	}
 	return ctx.Err()
 }
-func (f *fakeBackend) Apply(context.Context, string) error { return nil }
+func (f *fakeBackend) ApplyProfileByID(context.Context, string) error { return nil }
 func (f *fakeBackend) Control(ctx context.Context, action string) error {
 	if f.control != nil {
 		return f.control(ctx, action)

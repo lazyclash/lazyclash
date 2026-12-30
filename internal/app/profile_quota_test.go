@@ -12,6 +12,57 @@ import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
+func TestProfileSettingsKeepRefreshedQuotaWhenSavingAnOlderForm(t *testing.T) {
+	ctx := t.Context()
+	a, _ := installedApp(t)
+	header := "upload=0;download=3;total=100;expire=1900000000"
+	requests := 0
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		requests++
+		resp := proxyTestResponse(r, "rules: ['MATCH,DIRECT']\n")
+		if header != "" {
+			resp.Header.Set("Subscription-Userinfo", header)
+		}
+		return resp, nil
+	})}
+	saved, err := a.ImportProfile(ctx, ProfileDraft{Name: "Work", Address: "https://provider.invalid/old"})
+	testutil.NoError(t, err)
+	draft, err := a.GetProfileSettings(ctx, saved.ID)
+	testutil.NoError(t, err)
+	if draft.ExpiresAt != 1900000000 {
+		t.Fatal("settings omitted the source expiry")
+	}
+
+	header = "upload=1;download=6;total=100;expire=2000000000"
+	_, err = a.RefreshProfileByID(ctx, saved.ID)
+	testutil.NoError(t, err)
+	fresh, err := a.GetProfileSettings(ctx, saved.ID)
+	testutil.NoError(t, err)
+	if fresh.ExpiresAt != 2000000000 || fresh.reviewed != draft.reviewed {
+		t.Fatal("quota-only refresh did not update expiry independently of editable fields")
+	}
+	testutil.NoError(t, a.SaveProfileSettings(ctx, draft))
+	draft.Name, draft.ExpiresAt = "Renamed", 123
+	testutil.NoError(t, a.SaveProfileSettings(ctx, draft))
+	info, err := a.ProfileDetails(ctx, saved.ID)
+	testutil.NoError(t, err)
+	want := profile.Quota{UsedBytes: 7, TotalBytes: 100, ExpiresAt: fresh.ExpiresAt}
+	if requests != 2 || info.Name != draft.Name || info.Quota == nil || *info.Quota != want {
+		t.Fatal("saving an older form replaced the refreshed quota or fetched the source again")
+	}
+
+	header = ""
+	edited, err := a.GetProfileSettings(ctx, saved.ID)
+	testutil.NoError(t, err)
+	edited.Address = "https://provider.invalid/new"
+	testutil.NoError(t, a.SaveProfileSettings(ctx, edited))
+	next, err := a.GetProfileSettings(ctx, saved.ID)
+	testutil.NoError(t, err)
+	if requests != 3 || next.Address != edited.Address || next.ExpiresAt != 0 {
+		t.Fatal("a source without quota inherited an old expiry")
+	}
+}
+
 func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *testing.T) {
 	a, svc := installedApp(t)
 	const valid = "rules: ['MATCH,DIRECT']\n"

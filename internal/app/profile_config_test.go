@@ -207,6 +207,64 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 	}
 }
 
+func TestProfileCardActionsNeverResolveDeletedIDAsName(t *testing.T) {
+	ctx := t.Context()
+	a, _ := installedApp(t)
+	var downloaded string
+	body := "rules: ['MATCH,DIRECT']\n"
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		downloaded = r.URL.Path
+		return proxyTestResponse(r, body), nil
+	})}
+	first, err := a.ImportProfile(ctx, ProfileDraft{Name: "First", Address: "https://fixture.invalid/first"})
+	testutil.NoError(t, err)
+	other, err := a.ImportProfile(ctx, ProfileDraft{Name: first.ID, Address: "https://fixture.invalid/other"})
+	testutil.NoError(t, err)
+
+	testutil.NoError(t, setTestProfileName(ctx, a, first.ID, "Renamed"))
+	testutil.NoError(t, a.DeactivateProfile(ctx, first.ID))
+	_, err = a.RefreshProfileByID(ctx, first.ID)
+	testutil.NoError(t, err)
+	if downloaded != "/first" {
+		t.Fatal("refresh lost the renamed profile")
+	}
+	testutil.NoError(t, a.ApplyProfileByID(ctx, first.ID))
+	testutil.NoError(t, a.DeleteProfileWithReplacement(ctx, first.ID, "default"))
+	_, generation, err := a.load()
+	testutil.NoError(t, err)
+	before, _, err := a.library().Load()
+	testutil.NoError(t, err)
+
+	downloaded, body = "", "rules: ['MATCH,REJECT']\n"
+	if _, err := a.RefreshProfileByID(ctx, first.ID); err == nil || downloaded != "" {
+		t.Errorf("stale refresh downloaded %q, error %v", downloaded, err)
+	}
+	if err := a.ApplyProfileByID(ctx, first.ID); err == nil {
+		t.Error("stale selection applied a different profile")
+	}
+	after, _, err := a.library().Load()
+	testutil.NoError(t, err)
+	m, target, err := a.load()
+	testutil.NoError(t, err)
+	if after.Profiles[other.ID] != before.Profiles[other.ID] || m.Applied != "default" || target != generation {
+		t.Error("stale card changed the remaining profile or runtime generation")
+	}
+
+	// An explicit user reference can still name the remaining profile.
+	info, err := a.ProfileDetails(ctx, first.ID)
+	testutil.NoError(t, err)
+	if info.ID != other.ID {
+		t.Fatal("name lookup did not find the remaining profile")
+	}
+	testutil.NoError(t, a.Refresh(ctx, first.ID))
+	testutil.NoError(t, a.Apply(ctx, first.ID))
+	m, _, err = a.load()
+	testutil.NoError(t, err)
+	if downloaded != "/other" || m.Applied != other.ID {
+		t.Fatal("explicit name lookup did not refresh and apply the remaining profile")
+	}
+}
+
 func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 	a, svc := installedApp(t)
 	for _, id := range []string{"current", "next", "other"} {

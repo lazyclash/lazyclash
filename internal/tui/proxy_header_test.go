@@ -30,7 +30,7 @@ func (b *proxyPageBackend) Control(context.Context, string) error {
 	return nil
 }
 
-func (b *proxyPageBackend) Apply(_ context.Context, id string) error {
+func (b *proxyPageBackend) ApplyProfileByID(_ context.Context, id string) error {
 	b.snapshot.Applied, b.snapshot.Generation = id, "next-generation"
 	b.snapshot.Groups = []controller.Group{{Name: "NEW", Type: "Selector", Now: "new-node", All: []string{"new-node"}}}
 	b.snapshot.Proxies = map[string]controller.Proxy{"new-node": {Name: "new-node", Type: "Shadowsocks"}}
