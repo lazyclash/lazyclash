@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -205,7 +204,7 @@ func (a *App) publishPermission(ctx context.Context, old, next manifest, base de
 			result = errors.Join(result, permission.Finish(false))
 		}
 		if err := a.recoverPermission(cleanup, tx.raw); err != nil {
-			result = errors.Join(result, fmt.Errorf("network authorization recovery remains pending: %w", err))
+			result = permissionRecoveryFailure(result, err)
 			return
 		}
 		tx.retain = false
@@ -338,6 +337,17 @@ func (a *App) foreignTUN(o tun.Owner, id string) bool {
 	return o.PID != 0 && (o.UID != os.Geteuid() || o.Instance != id || o.Service != a.Name)
 }
 
+func permissionRecoveryFailure(operation, recovery error) error {
+	return errors.Join(operation, diag.New("diagnostic.tun.permissionRecovery", "network authorization recovery remains pending: %w", recovery))
+}
+
+func checkPermissionVersion(reported, installed string, cause error) error {
+	if cause != nil || !mihomo.MatchesInstalledVersion(reported, installed) {
+		return errors.Join(cause, diag.New("diagnostic.tun.permissionVersion", "cannot confirm the running Mihomo version after a network permission change"))
+	}
+	return nil
+}
+
 func (a *App) confirmPermission(ctx context.Context, m manifest, generation string, allowOccupied bool) error {
 	if err := a.waitReady(ctx, m); err != nil {
 		return err
@@ -355,8 +365,8 @@ func (a *App) confirmPermission(ctx context.Context, m manifest, generation stri
 	}
 	client := a.controllerClient(m, status.PID)
 	version, err := client.Version(ctx)
-	if err != nil || !mihomo.MatchesInstalledVersion(version, m.Version) {
-		return errors.Join(err, errors.New("cannot confirm the authorized core version"))
+	if err := checkPermissionVersion(version, m.Version, err); err != nil {
+		return err
 	}
 	cfg, err := client.Configuration(ctx)
 	if err != nil {

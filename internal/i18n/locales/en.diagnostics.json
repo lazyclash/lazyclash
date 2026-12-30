@@ -576,6 +576,8 @@
   "diagnostic.tun.hijack": "Check DNS hijack entry %d. Use an IP and port or any:53, optionally with tcp:// or udp://.",
   "diagnostic.tun.descriptor": "A managed TUN must open its own interface. Remove tun.file-descriptor.",
   "diagnostic.tun.coreImage": "Cannot verify the authorized Mihomo binary. Have an administrator check the protected image and its ACL before authorizing TUN again. %w",
+  "diagnostic.tun.permissionRecovery": "network authorization recovery remains pending: %w",
+  "diagnostic.tun.permissionVersion": "cannot confirm the running Mihomo version after a network permission change",
   "diagnostic.tun.launchBounding": "The service capability bounding set excludes CAP_NET_ADMIN. Check the service manager and container limits.",
   "diagnostic.tun.launchPrivileges": "NoNewPrivileges prevents the user service from acquiring CAP_NET_ADMIN. Check the service manager and unit settings.",
   "diagnostic.tun.listener": "Mihomo did not change its TUN listener. Check device conflicts, permissions and the core log.",

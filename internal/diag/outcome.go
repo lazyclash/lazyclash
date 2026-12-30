@@ -63,7 +63,7 @@ func attentionDiagnostic(err error) bool {
 		return true
 	}
 	switch detail.Code {
-	case "diagnostic.install.recoveryPending", "diagnostic.upgrade.recoveryPending", "diagnostic.upgrade.rollbackRestart", "diagnostic.upgrade.rollbackVersion",
+	case "diagnostic.tun.permissionRecovery", "diagnostic.install.recoveryPending", "diagnostic.upgrade.recoveryPending", "diagnostic.upgrade.rollbackRestart", "diagnostic.upgrade.rollbackVersion",
 		"diagnostic.runtime.stopInspection", "diagnostic.runtime.providerUnconfirmed", "diagnostic.api.selectConfirm", "diagnostic.api.selectUncertain", "diagnostic.refresh_state", "diagnostic.wizard_refresh",
 		"diagnostic.profile.firstImportNotApplied", "diagnostic.profile.refreshNotApplied", "diagnostic.profile.reloadRecovery", "diagnostic.profile.deleteAfterSwitch":
 		return true

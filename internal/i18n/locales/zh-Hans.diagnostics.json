@@ -576,6 +576,8 @@
   "diagnostic.tun.hijack": "请检查第 %d 个 DNS 劫持地址。可使用 IP 和端口或 any:53，支持 tcp:// 和 udp://。",
   "diagnostic.tun.descriptor": "托管虚拟网卡需要独立打开设备，请移除 tun.file-descriptor。",
   "diagnostic.tun.coreImage": "无法核验已授权的 Mihomo。请先由管理员检查受保护的内核文件及其 ACL，再重新授权虚拟网卡。%w",
+  "diagnostic.tun.permissionRecovery": "网络授权恢复尚未完成：%w",
+  "diagnostic.tun.permissionVersion": "网络授权变更后，无法确认运行中的 Mihomo 版本。",
   "diagnostic.tun.launchBounding": "服务能力上界不包含 CAP_NET_ADMIN，请检查服务管理器和容器的能力限制。",
   "diagnostic.tun.launchPrivileges": "NoNewPrivileges 阻止用户服务获取 CAP_NET_ADMIN，请检查服务管理器和服务单元配置。",
   "diagnostic.tun.listener": "Mihomo 未能切换 TUN 监听，请检查网卡冲突、网络权限和内核日志。",
