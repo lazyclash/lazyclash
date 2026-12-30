@@ -80,6 +80,7 @@
   "access.doh": "DoH 服务器路径",
   "access.localHint": "DoH 路径不校验 API 密钥。",
   "access.disabled": "停用",
+  "access.pausedPort": "停用（%d）",
   "access.unset": "未设置",
   "access.unchanged": "当前配置没有变更。",
   "access.portRange": "请输入 1–65535 之间的整数。",

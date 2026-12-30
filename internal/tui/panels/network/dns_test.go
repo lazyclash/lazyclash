@@ -115,6 +115,42 @@ func TestDNSRouteEditor(t *testing.T) {
 	}
 }
 
+func TestDNSUnfinishedRuleTracksOnlyActiveEdits(t *testing.T) {
+	l := i18n.New(i18n.English)
+	s := app.Snapshot{DNSOverride: mihomo.DNSOverride{Enabled: true}}
+	if err := s.DNSOverride.SetRoutes([]mihomo.DNSRoute{{Domain: "+.lab.example", Real: true, Servers: "192.0.2.1", Interface: "wg0"}}); err != nil {
+		t.Fatal(err)
+	}
+	p := NewCoreEditor(DNSOverrideID, s, l)
+	m := Editor{Panel: &p, Locale: l, DNSInterfaces: func(int) []string { return []string{"wg0"} }}
+	check := func(want bool, ids ...string) {
+		t.Helper()
+		for _, id := range ids {
+			if ok, _ := m.ActivateCoreField(id); !ok {
+				t.Fatal(id)
+			}
+		}
+		if p.Changed() != want {
+			t.Fatalf("page %q, focus %q: want changed=%t", p.Core.page, p.Focus, want)
+		}
+	}
+	check(false, routesID, rowPrefix+"0")
+	check(true, exactID)
+	check(false, suffixID)
+	check(true, realID, pickID)
+	check(false, cancelID, realID)
+	p.Field(interfaceID).SetValue("")
+	check(true)
+	check(false, cancelID)
+	check(false, menuID, editID)
+	p.Textarea(serversID).SetValue("unfinished")
+	check(true)
+	check(false, cancelID)
+	check(false, cancelID, addID)
+	check(true, suffixID)
+	check(false, cancelID)
+}
+
 func TestDNSOverrideTabsOnlyShowDraft(t *testing.T) {
 	const oldID = "ports.dnsApplied"
 	for _, lang := range []string{i18n.English, i18n.Chinese} {

@@ -363,6 +363,10 @@ func (m *Model) updateNetworkInput(msg tea.Msg) tea.Cmd {
 func (m *Model) networkKey(k tea.KeyPressMsg) tea.Cmd {
 	p := &m.network
 	key := k.String()
+	// Holding Escape across a child dialog must not discard the parent draft.
+	if key == "esc" && k.IsRepeat {
+		return nil
+	}
 	if m.busy {
 		if key == "esc" {
 			m.cancelTask(false)

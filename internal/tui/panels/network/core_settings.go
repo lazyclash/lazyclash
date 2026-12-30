@@ -118,11 +118,23 @@ func (m Editor) CoreProposal() (app.CoreSettingsEdit, bool) {
 		edit.DNS = &next
 		return edit, next != c.savedDNS
 	}
+	k, id, err := p.keepAliveProposal(false)
+	if err != nil {
+		p.Problem, p.Focus, p.Reveal, p.Field(id).Err = m.Locale.T("keepalive.invalid"), id, true, err
+		return edit, false
+	}
+	edit.KeepAlive = &k
+	return edit, k != c.original.KeepAlive()
+}
+
+// Only the exit check includes timers that would reappear on re-enabling.
+func (p *Model) keepAliveProposal(includeHidden bool) (mihomo.KeepAliveSettings, string, error) {
+	c := p.Core
 	k := c.original.KeepAlive()
 	k.Enabled = c.Enabled
-	if k.Enabled {
+	if k.Enabled || includeHidden {
 		for _, id := range []string{IdleID, IntervalID} {
-			input := p.Field(id)
+			input := p.Access.Inputs[id]
 			v := strings.TrimSpace(input.Value())
 			if v == "" {
 				continue // Clearing a timer retains the saved interval.
@@ -133,8 +145,7 @@ func (m Editor) CoreProposal() (app.CoreSettingsEdit, bool) {
 			}
 			next, err := c.original.With(key, v)
 			if err != nil {
-				p.Problem, p.Focus, p.Reveal, input.Err = m.Locale.T("keepalive.invalid"), id, true, err
-				return edit, false
+				return k, id, err
 			}
 			if id == IdleID {
 				k.Idle = next.KeepAliveIdle
@@ -143,8 +154,7 @@ func (m Editor) CoreProposal() (app.CoreSettingsEdit, bool) {
 			}
 		}
 	}
-	edit.KeepAlive = &k
-	return edit, k != c.original.KeepAlive()
+	return k, "", nil
 }
 
 func (m Editor) CoreFields(d *modal.Document) {
@@ -251,16 +261,16 @@ func (m Editor) CoreReview(d *modal.Document) {
 		if v.Enabled {
 			d.ReviewRow(m.Locale.T("dns.mode"), m.coreChoiceLabel(ModePrefix))
 			d.ReviewRow(m.Locale.T("dns.ipv6"), m.coreChoiceLabel(IPv6Prefix))
-			upstreams := m.Locale.T("dns.inherit")
-			if v.Nameservers != "" {
-				upstreams = m.Locale.T("dns.serverCount", strings.Count(v.Nameservers, "\n")+1)
-			}
-			d.ReviewRow(m.Locale.T("dns.upstreams"), upstreams)
+			d.ReviewRow(m.Locale.T("dns.upstreams"), m.savedDNSCount(v.Nameservers))
 			rules, _ := v.RouteList()
 			d.ReviewRow(m.Locale.T("dns.routes"), m.Locale.T("dns.count", len(rules)))
-			for _, item := range [][2]string{{"dns.bootstrap", v.Bootstrap}, {"dns.proxy", v.ProxyDNS}} {
-				if item[1] != "" {
-					d.ReviewRow(m.Locale.T(item[0]), m.Locale.T("dns.serverCount", strings.Count(item[1], "\n")+1))
+			saved := m.Panel.Core.savedDNS
+			for _, field := range []struct{ label, before, after string }{
+				{"dns.bootstrap", saved.Bootstrap, v.Bootstrap},
+				{"dns.proxy", saved.ProxyDNS, v.ProxyDNS},
+			} {
+				if field.before != "" || field.after != "" {
+					d.ReviewRow(m.Locale.T(field.label), m.savedDNSCount(field.after))
 				}
 			}
 		}

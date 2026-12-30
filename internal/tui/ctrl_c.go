@@ -183,6 +183,9 @@ func (m *Model) ctrlCHasDraft() bool {
 		e := &m.websiteEditor
 		return e.address.Value() != e.original.URL || e.name.Value() != e.original.Name
 	}
+	if m.form == "tun-confirm" && m.tunConfirm.draft != nil && m.tunConfirm.draft.Changed() {
+		return true
+	}
 	if p := &m.network; p.Open {
 		if p.Parent != nil && p.Parent.Changed() {
 			return true

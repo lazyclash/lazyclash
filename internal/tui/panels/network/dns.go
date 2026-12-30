@@ -192,15 +192,33 @@ func (p *Model) DNSRouteQuery(id string) (string, bool) {
 	return c.rules[c.index].Domain, true
 }
 
+func (c *dnsEditor) currentRule() mihomo.DNSRoute {
+	if c.index < 0 {
+		return mihomo.DNSRoute{Real: true}
+	}
+	return c.rules[c.index]
+}
+
+func (p *Model) dnsRuleChanged() bool {
+	c := p.Core
+	if c.page != "dns.add" && c.page != "dns.edit" && c.page != "dns.pick" {
+		return false
+	}
+	rule := c.currentRule()
+	domain, suffix := strings.CutPrefix(rule.Domain, "+.")
+	return c.real != rule.Real || c.suffix != suffix || p.Field(nameID).Value() != domain ||
+		p.Field(interfaceID).Value() != rule.Interface || p.Textarea(serversID).Value() != rule.Servers
+}
+
 func (p *Model) editRule(index int) {
 	c := p.Core
 	if c.page == "" {
 		p.saveDNSParent()
 	}
 	c.tab, c.page, c.index = routesID, "dns.add", index
-	rule := mihomo.DNSRoute{Real: true}
+	rule := c.currentRule()
 	if index >= 0 {
-		c.page, rule = "dns.edit", c.rules[index]
+		c.page = "dns.edit"
 	}
 	c.real = rule.Real
 	domain, suffix := strings.CutPrefix(rule.Domain, "+.")

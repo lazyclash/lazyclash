@@ -70,6 +70,9 @@ func TestIPv6SwitchReviewsTUNRestart(t *testing.T) {
 				b.requests != 1 || b.commits != 0 || m.snapshot.CoreSettings.IPv6 != from {
 				t.Fatal("the switch did not wait for explicit confirmation")
 			}
+			if assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCDiscardHint {
+				t.Fatal("IPv6 restart review did not warn about the pending change")
+			}
 			if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.control."+from)+" → "+m.tr("dashboard.control."+to)) {
 				t.Fatal("review does not show the requested change")
 			}

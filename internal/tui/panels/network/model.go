@@ -77,25 +77,33 @@ type Editor struct {
 // Changed compares pending input to the saved values, including invalid text.
 func (p *Model) Changed() bool {
 	switch p.Kind {
-	case DNSOverrideID:
+	case IPv6ID, KeepAliveID, DNSOverrideID:
 		c := p.Core
-		if c == nil || p.Step != "edit" {
+		if c == nil || p.Step == "stale" || p.Applied {
 			return false
 		}
-		if !c.Enabled || c.Enabled != c.savedDNS.Enabled {
-			return c.Enabled != c.savedDNS.Enabled
+		switch p.Kind {
+		case IPv6ID:
+			return c.Enabled != (c.original.IPv6 == "on")
+		case KeepAliveID:
+			next, _, err := p.keepAliveProposal(true)
+			return err != nil || next != c.original.KeepAlive()
 		}
-		return c.DNS != c.savedDNS || p.Textarea(NameserversID).Value() != c.savedDNS.Nameservers ||
-			p.Textarea(bootstrapID).Value() != c.savedDNS.Bootstrap || p.Textarea(proxyDNSID).Value() != c.savedDNS.ProxyDNS
+		// Disabled controls hide the draft until the switch is turned back on.
+		return c.Enabled != c.savedDNS.Enabled || c.DNS != c.savedDNS || c.Enabled && p.dnsRuleChanged() ||
+			p.Access.Areas[NameserversID].Value() != c.savedDNS.Nameservers ||
+			p.Access.Areas[bootstrapID].Value() != c.savedDNS.Bootstrap || p.Access.Areas[proxyDNSID].Value() != c.savedDNS.ProxyDNS
 	case "terminal":
 		return p.Terminal.Changed()
 	case "bypass":
 		values, _, err := p.BypassValues()
 		return err != nil || values != p.BypassOriginal
 	case "tun":
-		return p.TUN.Changed()
+		d := &p.TUN
+		return d.Changed() || d.Editing != "" && d.Choices() == nil && d.Input.Value() != d.Field(d.Editing).Text
 	case "auth":
-		prefixes, err := p.AuthPrefixes()
+		// Re-adding an account restores the hidden draft even though Save ignores it.
+		prefixes, err := p.authPrefixes(p.Access.Areas[SkipAuthPrefixesID])
 		return err != nil || p.AuthChanged(prefixes)
 	case "lan":
 		address := p.Access.Inputs[BindAddressID]
