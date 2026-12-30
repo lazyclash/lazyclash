@@ -5,9 +5,12 @@ import (
 
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -20,8 +23,9 @@ func TestAuthorizedSystemdProcessRequiresLocalNetworkNamespace(t *testing.T) {
 	record := []byte(`{"id":"abcdefabcdefabcdefabcdef","backend":"systemd","network_admin":true}`)
 	testutil.NoError(t, os.WriteFile(filepath.Join(base, InstanceFile), record, 0600))
 	inspect := func(pid int, state string) (Status, error) {
-		reply := fmt.Sprintf("LoadState=loaded\nActiveState=%s\nMainPID=%d\n", state, pid)
-		return s.parseProcess(t.Context(), s.Name, 252, []byte(reply))
+		return s.parseProcess(t.Context(), s.Name, 252, systemdProperties{
+			"LoadState": "loaded", "ActiveState": state, "MainPID": strconv.Itoa(pid),
+		})
 	}
 	if _, err := inspect(2147483647, "active"); err == nil {
 		t.Fatal("trusted a running service without a verifiable network namespace")
@@ -35,6 +39,46 @@ func TestAuthorizedSystemdProcessRequiresLocalNetworkNamespace(t *testing.T) {
 	testutil.NoError(t, err)
 }
 
+func TestSystemdCommandFallbackRequiresMissingBus(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires a user manager")
+	}
+	dir, err := os.MkdirTemp("/tmp", "lc-bus-")
+	testutil.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("PATH", dir)
+	const script = `#!/bin/sh
+[ "$*" = "--user show --property=SystemState" ] || exit 1
+echo called >> "$XDG_RUNTIME_DIR/calls"
+echo SystemState=running
+`
+	testutil.NoError(t, os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0700))
+	s, err := NewSystemd("lazyclash-bus-test")
+	testutil.NoError(t, err)
+	testutil.NoError(t, s.Check(t.Context()))
+
+	// A present but untrusted or broken bus must not be silently bypassed.
+	listener, err := net.Listen("unix", filepath.Join(dir, "bus"))
+	testutil.NoError(t, err)
+	defer listener.Close()
+	go func() {
+		peer, err := listener.Accept()
+		if err == nil {
+			defer peer.Close()
+			_, _ = peer.Write([]byte("sensitive\r\n"))
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.Check(ctx); err == nil || strings.Contains(err.Error(), "sensitive") {
+		t.Fatalf("accepted or leaked a malformed bus reply: %v", err)
+	}
+	if calls, err := os.ReadFile(filepath.Join(dir, "calls")); err != nil || string(calls) != "called\n" {
+		t.Fatalf("unexpected fallback calls: %q, %v", calls, err)
+	}
+}
+
 // Explicitly opt in on a dedicated Linux VM. These queries use the real
 // manager and logind, without installing a unit or changing linger.
 func TestSystemdManagerIntegration(t *testing.T) {
@@ -45,8 +89,17 @@ func TestSystemdManagerIntegration(t *testing.T) {
 	defer cancel()
 	s, err := NewSystemd(fmt.Sprintf("lazyclash-property-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
 	testutil.NoError(t, err)
+	if s.Scope == User {
+		// The standard buses must suffice for status, including logind.
+		// Neither PATH nor alternate bus addresses may supply these answers.
+		empty := t.TempDir()
+		t.Setenv("PATH", empty)
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(empty, "missing"))
+		t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+filepath.Join(empty, "missing"))
+	}
 	testutil.NoError(t, s.CheckPersistent(ctx))
 	testutil.NoError(t, s.Available(ctx))
+	testutil.NoError(t, s.VerifyRemoved(ctx))
 	status, err := s.Inspect(ctx)
 	if err != nil || status.State != "not-found" || status.Active || status.PID != 0 || status.Scope != CurrentScope() {
 		t.Fatalf("unexpected absent service status: %+v, error: %v", status, err)
@@ -122,7 +175,23 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 			}
 		}
 	}
+	// Both transports must agree on the same running process, including
+	// the invocation ID used to release its TUN reservation. StartedAt is
+	// derived from two independent clock samples, so compare monotonic time.
+	commands, err := NewSystemd(s.Name)
+	testutil.NoError(t, err)
+	commands.run = s.command
+	checkCommands := func(status Status) {
+		t.Helper()
+		other, err := commands.Inspect(ctx)
+		testutil.NoError(t, err)
+		status.StartedAt, other.StartedAt = time.Time{}, time.Time{}
+		if status != other {
+			t.Fatalf("manager and command disagree: manager=%+v command=%+v", status, other)
+		}
+	}
 	initial := inspectRunning()
+	checkCommands(initial)
 	startUptime := time.Since(initial.StartedAt)
 	select {
 	case <-time.After(1200 * time.Millisecond):
@@ -140,6 +209,7 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 	beforeRestart := time.Now()
 	testutil.NoError(t, s.Action(ctx, "restart"))
 	restarted := inspectRunning()
+	checkCommands(restarted)
 	if restarted.PID == initial.PID || restarted.StartTimestampMonotonic <= initial.StartTimestampMonotonic ||
 		restarted.StartedAt.Before(beforeRestart.Add(-100*time.Millisecond)) {
 		t.Fatalf("real restart retained previous process timing: initial=%+v restarted=%+v", initial, restarted)

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/nelvko/lazyclash/internal/dbusconn"
 )
 
 func TestDesktopSelection(t *testing.T) {
@@ -222,7 +224,7 @@ func TestUserBusSocketAndTimeout(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if bus, err := openBus(ctx, socket); err == nil {
+	if bus, err := dbusconn.OpenUser(ctx, socket); err == nil {
 		bus.Close()
 		t.Fatal("accepted a hung bus")
 	}

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/dbusconn"
 )
 
 // These messages are safe to surface in CLI/JSON and to translate in the UI.
@@ -84,7 +86,7 @@ func detect(ctx context.Context) (session, error) {
 	if s.bus == "" {
 		return session{}, errBus
 	}
-	bus, err := openBus(ctx, s.bus)
+	bus, err := dbusconn.OpenUser(ctx, s.bus)
 	if err != nil {
 		return session{}, errBus
 	}

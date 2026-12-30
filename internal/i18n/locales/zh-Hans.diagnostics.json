@@ -462,6 +462,8 @@
   "diagnostic.removal.foreignGeneration": "安装包含变化过或来自其他安装的配置代际，已保留文件",
   "diagnostic.removal.unexpectedFiles": "安装包含非预期文件，请先保留这些文件再卸载",
   "diagnostic.service.userConfigDirectory": "查找用户配置目录：%w",
+  "diagnostic.service.bus": "无法通过 D-Bus 读取 systemd 属性",
+  "diagnostic.service.duplicateProperty": "systemd 返回了重复的属性",
   "diagnostic.service.commandFailed": "%s 执行失败：%w",
   "diagnostic.service.invalidUnitDirectory": "systemd 服务名称或单元目录无效",
   "diagnostic.service.inspectUnit": "检查服务单元路径：%w",

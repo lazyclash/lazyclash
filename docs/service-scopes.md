@@ -8,7 +8,7 @@
 
 | 项目 | 普通用户 `user` | root `system` |
 | --- | --- | --- |
-| systemd 托管 | 当前用户的 `systemctl --user` | 系统 `systemctl` |
+| systemd 托管 | 用户管理器，操作用 `systemctl --user` | 系统管理器，操作用 `systemctl` |
 | 默认数据目录 | `$XDG_DATA_HOME/lazyclash`，否则 `~/.local/share/lazyclash` | `/var/lib/lazyclash/lazyclash-mihomo` |
 | systemd unit 目录 | 用户配置目录的 `systemd/user/` | `/etc/systemd/system/` |
 | Mihomo 运行身份 | 当前普通用户 | 每个服务专用的非登录、非 root 账号 |
@@ -19,7 +19,9 @@
 
 默认服务名均为 `lazyclash-mihomo`。同名 user/system unit 属于不同 manager，各用自己的配置、密钥、安装记录和 `installation/runtime/control.sock`。运行目录由内核账户持有，权限为 `0700`。root 可进入系统实例的运行目录，同一 UID 的进程可进入对应的用户实例目录。CLI 和 TUI 会通过 Unix 对端凭据核对连接来自本实例的内核主进程。并存实例仍需为代理和显式启用的外部控制分配各自的监听端口。发现端口占用时会报告并保留其他实例。
 
-systemd 后端确认当前作用域的管理器可访问，并读取具名属性。`SystemState=degraded` 仍可安装，只有服务名明确返回 `LoadState=not-found` 时才视为空闲。
+systemd 后端优先通过 D-Bus 读取管理器和服务属性。用户实例连接 `$XDG_RUNTIME_DIR/bus` 并核对对端 UID。系统实例和 logind 查询使用 `/run/dbus/system_bus_socket`。缺少标准入口时，分别回退到 `systemctl show` 或 `loginctl show-user`。身份验证失败或响应异常时，服务状态查询报错，无法确定的 linger 状态保持未知。启停、重载和自启仍由 `systemctl` 执行，启用 linger 仍需明确确认。详见[外部命令与替代方案](external-commands.md)。
+
+`SystemState=degraded` 仍可安装，只有服务名明确返回 `LoadState=not-found` 时才视为空闲。
 
 ### CentOS 7 与 systemd 219
 
@@ -64,7 +66,7 @@ sudo /usr/local/bin/lazyclash core start
 
 系统安装在数据目录内分别保存 root 管理的内核、配置代际、manifest、事务记录和生命周期入口。安装时把当前 lazyclash 可执行程序复制为受保护的 `installation/lazyclash`，供系统实例执行生命周期命令及内置托管。摘要与所属关系检查会拒绝该副本被替换的安装。
 
-发布目录由 root 拥有，服务账号只获得所需的遍历、配置读取和二进制执行权限。`installation/runtime` 单独归该服务账号所有，是运行缓存的可写边界。原始 Profile、订阅、密钥和事务日志不对其他用户开放。版本探测与配置校验也降至专用账号，清理附加组与 root 环境，不因管理命令由 root 发起就以 root 执行候选 Mihomo。setuid/setgid 和带文件 capabilities 的内核会被拒绝。
+发布目录由 root 拥有，服务账号只获得所需的遍历、配置读取和二进制执行权限。`installation/runtime` 单独归该服务账号所有，是运行缓存的可写边界。原始 Profile、订阅、密钥和事务日志不对其他用户开放。版本探测与配置校验也降至专用账号，清理附加组与 root 环境。准备校验副本时，一次性进程先降权再遍历运行目录，拒绝复制服务账号无权读取的文件。setuid/setgid 和带文件 capabilities 的内核会被拒绝。
 
 系统 unit 使用 `NoNewPrivileges=true`、`ProtectHome=true` 和私有临时目录。systemd 240 及以上使用 `ProtectSystem=strict` 和 `ReadWritePaths=`，更早版本使用 `ReadOnlyDirectories=/` 和 `ReadWriteDirectories=`。系统服务授权后设置 `CapabilityBoundingSet=CAP_NET_ADMIN` 和 `AmbientCapabilities=CAP_NET_ADMIN`。生命周期管理和 Mihomo 执行身份分离。
 

@@ -101,8 +101,8 @@ func (s *Systemd) Check(ctx context.Context) error {
 	if _, err := s.unit(); err != nil {
 		return err
 	}
-	out, err := s.command(ctx, "systemctl", "--user", "show", "--property=SystemState")
-	if err == nil && systemdProperty(out, "SystemState") == "" {
+	out, err := s.show(ctx, "", "SystemState")
+	if err == nil && strings.TrimSpace(out["SystemState"]) == "" {
 		err = diag.New("diagnostic.service.managerState", "systemd did not return a nonempty SystemState property")
 	}
 	if err != nil {
@@ -124,11 +124,11 @@ func (s *Systemd) managerVersion(ctx context.Context) (int, error) {
 	if v := s.version.Load(); v > 0 {
 		return int(v), nil
 	}
-	out, err := s.command(ctx, "systemctl", "--user", "show", "--property=Version")
+	out, err := s.show(ctx, "", "Version")
 	if err != nil {
 		return 0, s.managerError(err)
 	}
-	value := systemdProperty(out, "Version")
+	value := strings.TrimSpace(out["Version"])
 	end := 0
 	for end < len(value) && value[end] >= '0' && value[end] <= '9' {
 		end++
@@ -139,18 +139,6 @@ func (s *Systemd) managerVersion(ctx context.Context) (int, error) {
 	}
 	s.version.Store(int64(v))
 	return v, nil
-}
-
-// Read the named property rather than relying on --value, which older systemd
-// tools do not support. Missing or empty values cannot confirm availability.
-func systemdProperty(out []byte, name string) string {
-	for line := range strings.SplitSeq(string(out), "\n") {
-		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if ok && key == name {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
 }
 
 // CheckPersistent refuses to promise logout independence until logind confirms
@@ -197,21 +185,6 @@ func (s *Systemd) LingerAuthorization(ctx context.Context) (*exec.Cmd, error) {
 	return exec.CommandContext(ctx, path, "enable-linger", strconv.Itoa(os.Getuid())), nil
 }
 
-func (s *Systemd) linger(ctx context.Context) (known, enabled bool) {
-	out, err := s.command(ctx, "loginctl", "show-user", strconv.Itoa(os.Getuid()), "--property=Linger")
-	if err != nil {
-		return false, false
-	}
-	switch systemdProperty(out, "Linger") {
-	case "yes":
-		return true, true
-	case "no":
-		return true, false
-	default:
-		return false, false
-	}
-}
-
 // Available rejects units in any user manager search directory, including
 // vendor-supplied user units, and local dangling symlinks.
 func (s *Systemd) Available(ctx context.Context) error {
@@ -224,11 +197,11 @@ func (s *Systemd) Available(ctx context.Context) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return diag.New("diagnostic.service.inspectUnit", "inspect unit path: %w", err)
 	}
-	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState")
+	out, err := s.show(ctx, name, "LoadState")
 	if err != nil {
 		return diag.New("diagnostic.service.checkAvailability", "check service availability: %w", err)
 	}
-	if systemdProperty(out, "LoadState") != "not-found" {
+	if strings.TrimSpace(out["LoadState"]) != "not-found" {
 		return diag.New("diagnostic.service.unknownAvailability", "service %s already exists or its availability is unknown", name)
 	}
 	return nil
@@ -251,13 +224,13 @@ func (s *Systemd) withLinger(ctx context.Context, status Status) (Status, error)
 }
 
 // InspectProcess observes the unit and its current main process in one
-// systemctl query. Inspect also reads the user manager's linger state.
+// manager reply. Inspect also reads the user manager's linger state.
 func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 	status, _, err := s.showProcess(ctx, false)
 	return status, err
 }
 
-func (s *Systemd) showProcess(ctx context.Context, ownership bool) (Status, []byte, error) {
+func (s *Systemd) showProcess(ctx context.Context, ownership bool) (Status, systemdProperties, error) {
 	name, err := s.unit()
 	if err != nil {
 		return Status{}, nil, err
@@ -268,7 +241,7 @@ func (s *Systemd) showProcess(ctx context.Context, ownership bool) (Status, []by
 	}
 	// systemctl 219 exits with status 1 for an unknown property, even if
 	// it successfully returned every other property in the request.
-	properties := "--property=LoadState,ActiveState,SubState,MainPID,ExecMainPID,ExecMainStartTimestampMonotonic,Result,ExecMainStatus"
+	properties := "LoadState,ActiveState,SubState,MainPID,ExecMainPID,ExecMainStartTimestampMonotonic,Result,ExecMainStatus"
 	if version >= 232 {
 		properties += ",InvocationID"
 	}
@@ -279,7 +252,7 @@ func (s *Systemd) showProcess(ctx context.Context, ownership bool) (Status, []by
 	if ownership {
 		properties += "," + unitOwnershipFields
 	}
-	out, err := s.command(ctx, "systemctl", "--user", "show", name, properties)
+	out, err := s.show(ctx, name, properties)
 	if err != nil {
 		return Status{}, nil, diag.New("diagnostic.service.inspect", "cannot query %s on systemd %d: %w", name, version, err)
 	}
@@ -287,49 +260,41 @@ func (s *Systemd) showProcess(ctx context.Context, ownership bool) (Status, []by
 	return status, out, err
 }
 
-func (s *Systemd) parseProcess(ctx context.Context, name string, version int, out []byte) (Status, error) {
-	status := Status{Scope: s.ServiceScope(), State: "unknown"}
-	load := ""
-	for line := range strings.SplitSeq(string(out), "\n") {
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		switch key {
-		case "LoadState":
-			load = value
-		case "ActiveState":
-			status.State = value
-		case "SubState":
-			status.SubState = value
-		case "Result":
-			status.Result = value
-		case "InvocationID":
-			status.Invocation = value
-		case "ExecMainStatus":
-			exit, err := strconv.Atoi(value)
-			if err != nil || exit < 0 {
-				return Status{}, diag.New("diagnostic.service.invalidExit", "systemd returned an invalid exit status")
-			}
-			status.ExitCode = exit
-		case "NRestarts":
-			restarts, err := strconv.ParseUint(value, 10, 64)
-			if err != nil {
-				return Status{}, diag.New("diagnostic.service.invalidRestarts", "systemd returned an invalid restart count")
-			}
-			status.Restarts = restarts
-		case "UnitFileState":
-			status.EnableState = value
-			status.Enabled = value == "enabled"
-		case "MainPID":
-			pid, err := strconv.Atoi(value)
-			if err != nil || pid < 0 {
-				return Status{}, diag.New("diagnostic.service.invalidPID", "systemd returned an invalid process ID")
-			}
-			status.PID = pid
-		}
+func (s *Systemd) parseProcess(ctx context.Context, name string, version int, out systemdProperties) (Status, error) {
+	status := Status{
+		Scope:       s.ServiceScope(),
+		State:       out["ActiveState"],
+		SubState:    out["SubState"],
+		Result:      out["Result"],
+		Invocation:  out["InvocationID"],
+		EnableState: out["UnitFileState"],
+		Enabled:     out["UnitFileState"] == "enabled",
 	}
-	switch load {
+	if status.State == "" {
+		status.State = "unknown"
+	}
+	if value, ok := out["MainPID"]; ok {
+		pid, err := strconv.Atoi(value)
+		if err != nil || pid < 0 {
+			return Status{}, diag.New("diagnostic.service.invalidPID", "systemd returned an invalid process ID")
+		}
+		status.PID = pid
+	}
+	if value, ok := out["ExecMainStatus"]; ok {
+		exit, err := strconv.Atoi(value)
+		if err != nil || exit < 0 {
+			return Status{}, diag.New("diagnostic.service.invalidExit", "systemd returned an invalid exit status")
+		}
+		status.ExitCode = exit
+	}
+	if value, ok := out["NRestarts"]; ok {
+		restarts, err := strconv.ParseUint(value, 10, 64)
+		if err != nil {
+			return Status{}, diag.New("diagnostic.service.invalidRestarts", "systemd returned an invalid restart count")
+		}
+		status.Restarts = restarts
+	}
+	switch out["LoadState"] {
 	case "error", "bad-setting":
 		return Status{}, unitLoadError(name, version)
 	case "masked":
@@ -351,8 +316,8 @@ func (s *Systemd) parseProcess(ctx context.Context, name string, version int, ou
 	}
 	// ExecMain* can describe the last run even after exit. Only associate its
 	// timestamp with an active, matching current MainPID.
-	mainPID, _ := strconv.Atoi(systemdProperty(out, "ExecMainPID"))
-	start, _ := strconv.ParseUint(systemdProperty(out, "ExecMainStartTimestampMonotonic"), 10, 64)
+	mainPID, _ := strconv.Atoi(strings.TrimSpace(out["ExecMainPID"]))
+	start, _ := strconv.ParseUint(strings.TrimSpace(out["ExecMainStartTimestampMonotonic"]), 10, 64)
 	if status.Active && status.PID > 0 && mainPID == status.PID && start > 0 {
 		now, monotonic, err := processClock()
 		if err == nil {
@@ -609,11 +574,11 @@ func (s *Systemd) reloadInstalled(ctx context.Context) error {
 	}
 	name := s.Name + ".service"
 	version := int(s.version.Load())
-	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property=LoadState")
+	out, err := s.show(ctx, name, "LoadState")
 	if err != nil {
 		return diag.New("diagnostic.service.inspect", "cannot query %s on systemd %d: %w", name, version, err)
 	}
-	if systemdProperty(out, "LoadState") != "loaded" {
+	if strings.TrimSpace(out["LoadState"]) != "loaded" {
 		return unitLoadError(name, version)
 	}
 	return nil
@@ -650,7 +615,7 @@ func (s *Systemd) inspectOwned(ctx context.Context, bin, config, data string, li
 			return Status{}, err
 		}
 	}
-	// The unit on disk may have changed while either command ran.
+	// The unit on disk may have changed during the manager or logind queries.
 	if _, _, err := s.verifyDefinition(ctx, bin, config, data); err != nil {
 		return Status{}, err
 	}
@@ -664,7 +629,7 @@ func (s *Systemd) Verify(ctx context.Context, bin, config, data string) error {
 	if err != nil {
 		return err
 	}
-	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property="+unitOwnershipFields)
+	out, err := s.show(ctx, name, unitOwnershipFields)
 	if err != nil {
 		return diag.New("diagnostic.service.verifyLoaded", "verify loaded service ownership: %w", err)
 	}
@@ -684,31 +649,18 @@ func (s *Systemd) verifyDefinition(ctx context.Context, bin, config, data string
 	return name, path, verifyFile(path, expected)
 }
 
-func verifyLoadedDefinition(out []byte, path string) error {
+func verifyLoadedDefinition(out systemdProperties, path string) error {
 	return verifyUnitOwner(out, path, false)
 }
 
-func verifyUnitOwner(out []byte, path string, allowPendingReload bool) error {
-	fragment := ""
-	for line := range strings.SplitSeq(string(out), "\n") {
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		switch key {
-		case "FragmentPath":
-			fragment = value
-		case "NeedDaemonReload":
-			if value == "yes" && !allowPendingReload {
-				return diag.New("diagnostic.service.changedDefinition", "service definition changed without daemon-reload; refusing to control an unverified loaded unit")
-			}
-		case "DropInPaths":
-			if value != "" {
-				return diag.New("diagnostic.service.dropins", "service has additional drop-ins; refusing to control a modified unit")
-			}
-		}
+func verifyUnitOwner(out systemdProperties, path string, allowPendingReload bool) error {
+	if out["NeedDaemonReload"] == "yes" && !allowPendingReload {
+		return diag.New("diagnostic.service.changedDefinition", "service definition changed without daemon-reload; refusing to control an unverified loaded unit")
 	}
-	if fragment != path {
+	if out["DropInPaths"] != "" {
+		return diag.New("diagnostic.service.dropins", "service has additional drop-ins; refusing to control a modified unit")
+	}
+	if out["FragmentPath"] != path {
 		return diag.New("diagnostic.service.foreignLoaded", "loaded service belongs to a different installation or is not loaded")
 	}
 	return nil
@@ -934,7 +886,7 @@ func (s *Systemd) loadDefinition(ctx context.Context, name, path, next string) e
 	if err := verifyFile(path, next); err != nil {
 		return err
 	}
-	out, err := s.command(ctx, "systemctl", "--user", "show", name, "--property="+unitOwnershipFields)
+	out, err := s.show(ctx, name, unitOwnershipFields)
 	if err != nil {
 		return err
 	}
