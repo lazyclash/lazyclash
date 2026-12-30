@@ -13,6 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
@@ -104,6 +105,113 @@ func TestDelayedCheckDoesNotRollBackSelectionOrInterruptAnEditor(t *testing.T) {
 	m, _ = update(m, stale)
 	if len(m.notification.Items) != checks {
 		t.Fatal("a stale completion published twice")
+	}
+}
+
+func delayedFirstImport(t *testing.T) (Model, *profileClickBackend, profileCheckDone) {
+	t.Helper()
+	b := &profileClickBackend{fakeBackend: &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "default"}}}
+	b.snapshot.Service.State = "inactive"
+	b.saveProfile = func(_ context.Context, draft app.ProfileDraft) (app.ProfileSaveResult, error) {
+		name := strings.TrimPrefix(draft.Address, "https://example.invalid/")
+		info := app.ProfileInfo{ID: name, Name: name}
+		position := len(b.snapshot.Profiles)
+		b.snapshot.Profiles = append(b.snapshot.Profiles, info.ID)
+		b.snapshot.ProfileDetails = append(b.snapshot.ProfileDetails, info)
+		return app.ProfileSaveResult{ProfileInfo: info, Position: position, AutoActivate: position == 0}, nil
+	}
+	b.completeImport = func(_ context.Context, saved app.ProfileSaveResult) error {
+		if saved.AutoActivate {
+			b.snapshot.Applied = saved.ID
+		}
+		return nil
+	}
+	m := profileInteractionsModel(b.fakeBackend, 160, 40)
+	m.backend, m.locale = b, i18n.New(i18n.Chinese)
+	submit := func(name string) tea.Cmd {
+		t.Helper()
+		m.activate("profiles.url")
+		m, _ = update(m, paste("https://example.invalid/"+name))
+		var cmd tea.Cmd
+		m, cmd = update(m, special(tea.KeyEnter))
+		m, cmd = update(m, profileJobResult(t, cmd))
+		return cmd
+	}
+	first := submit("Alpha")
+	second := submit("Beta")
+	// The first import selected Alpha and read it back, but its message
+	// hasn't reached Update. The second card is now free to select.
+	late := profileJobMessage(t, first).(profileCheckDone)
+	m = finishProfileJob(t, m, second)
+	if late.snapshot.Applied != "Alpha" || m.snapshot.Applied != "Alpha" || !m.checkingProfile("Alpha") {
+		t.Fatal("expected the first selection with only its completion still pending")
+	}
+	return m, b, late
+}
+
+func TestDelayedFirstImportAfterManualSelection(t *testing.T) {
+	for _, state := range []string{"selected", "switching", "read failed"} {
+		t.Run(state, func(t *testing.T) {
+			m, b, late := delayedFirstImport(t)
+			defer m.stopRuntime()
+			m, cmd := clickTarget(t, m, "profile.1")
+			op := m.notification.operation.ID
+			if state == "read failed" {
+				b.snapshotErr = errors.New("state unavailable")
+			}
+			if state != "switching" {
+				m = finishProfileJob(t, m, cmd)
+			}
+			m, _ = update(m, late)
+			want := m.tr("profiles.imported", "Alpha")
+			i := m.notification.Index(late.check.operation.ID, "")
+			if i < 0 || m.notification.Items[i].Kind != "done" || m.notification.Items[i].Message != want {
+				t.Fatalf("expected only %q for the delayed import", want)
+			}
+			if state == "read failed" {
+				i := m.notification.Index(op, "")
+				if !m.snapshotStale || i < 0 || m.notification.Items[i].Kind != "error" {
+					t.Fatal("late import hid the failed selection readback")
+				}
+				return
+			}
+			if state == "switching" {
+				m = finishProfileJob(t, m, cmd)
+			}
+			if m.snapshot.Applied != "Beta" || !slices.Equal(b.calls, []string{"Beta"}) {
+				t.Fatal("late check changed the manual selection")
+			}
+			screen := ansi.Strip(m.View().Content)
+			if !strings.Contains(screen, want) || !strings.Contains(screen, m.tr("feedback.selected", "Beta")) ||
+				strings.Contains(screen, m.tr("feedback.next_start")) {
+				t.Fatal("the visible notices conflict with the current selection")
+			}
+		})
+	}
+}
+
+func TestDelayedFirstImportUsesLatestCoreState(t *testing.T) {
+	for _, state := range []string{"inactive", "active", "unconfirmed"} {
+		t.Run(state, func(t *testing.T) {
+			m, b, late := delayedFirstImport(t)
+			defer m.stopRuntime()
+			kind, want := "done", m.tr("profiles.imported_selected", "Alpha")
+			switch state {
+			case "inactive":
+				want += "\n" + m.tr("feedback.next_start")
+			case "active":
+				b.snapshot.Service.Active, b.snapshot.Service.State = true, "active"
+			case "unconfirmed":
+				b.snapshot.ServiceError = "service unavailable"
+				kind, want = "error", m.tr("feedback.runtime_unconfirmed", m.tr("profiles.imported", "Alpha"))
+			}
+			read := m.refreshCoreStatus()
+			m, _ = update(m, read(), late)
+			i := m.notification.Index(late.check.operation.ID, "")
+			if i < 0 || m.notification.Items[i].Kind != kind || m.notification.Items[i].Message != want {
+				t.Fatalf("expected %s %q for the delayed import", kind, want)
+			}
+		})
 	}
 }
 

@@ -16,6 +16,38 @@ import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
+func TestProfileInfoMatchesValidationFailure(t *testing.T) {
+	downloadErr := func(file string, status int) error {
+		return diag.New("diagnostic.config.geoHTTP", "could not download %s (HTTP %d)", file, status)
+	}
+	cause := downloadErr("GeoSite.dat", 503)
+	err := profileValidationError("work", cause)
+	info := ProfileInfo{ID: "work", ValidationFailure: validationFailure(err)}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"same check", err, true},
+		{"first import", diag.New("diagnostic.profile.firstImportNotApplied", "saved %s: %w", "Example", err), true},
+		{"build", diag.New("diagnostic.profile.build", "profile %s could not be built: %w", "work", cause), true},
+		{"other profile", profileValidationError("other", cause), false},
+		{"other file", profileValidationError("work", downloadErr("GeoIP.dat", 503)), false},
+		{"other status", profileValidationError("work", downloadErr("GeoSite.dat", 404)), false},
+		{"diagnostic outside validation", cause, false},
+		{"failed to save", errors.Join(err, errors.New("could not save validation result")), false},
+		{"success", nil, false},
+	} {
+		if got := info.MatchesValidationFailure(tc.err); got != tc.want {
+			t.Errorf("%s: match = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	info.Validated = true
+	if info.MatchesValidationFailure(err) {
+		t.Fatal("a successful card cannot explain a failed check")
+	}
+}
+
 func TestSavedValidationAllowsIndependentProfileWork(t *testing.T) {
 	a, peer, _, _ := concurrentProfileApps(t, 0)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

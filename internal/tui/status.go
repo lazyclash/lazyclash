@@ -201,6 +201,7 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	m.overview.ObserveRoute(snapshot)
 	view := m.proxyFrame().ObserveDirectory(&snapshot)
 	m.refreshClickDirectory(&snapshot)
+	m.reconcileProfileNotices(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, obsolete && m.snapshotStale
 	if m.settings.Number.ID != "" {
 		if _, _, editable := settings.NumberSetting(m.settings.Number.ID, snapshot.CoreSettings); !editable || !snapshot.Installed {

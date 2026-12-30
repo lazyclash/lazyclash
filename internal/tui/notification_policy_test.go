@@ -215,7 +215,7 @@ func TestNotificationExpiryKeepsTheSavedProfileDiagnosis(t *testing.T) {
 	info := &b.snapshot.ProfileDetails[1]
 	info.Validated = false
 	info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.geoHTTP", Field: "GeoSite.dat", Entry: 503}
-	b.err = diag.New("diagnostic.profile.validate", "profile %s failed core validation", info.ID)
+	b.err = geoValidationError(info.ID, 503)
 	m = finishProfileJob(t, m, m.applyProfile(info.ID))
 	item := m.notification.Items[0]
 	if item.Kind != "error" || item.Remaining != 8*time.Second || item.Started.IsZero() {

@@ -353,12 +353,17 @@ func (m *Model) actionFeedback(v resultMsg) {
 				m.failure = v.success
 			}
 		}
-		if diag.CancellationOnly(v.err) {
+		// A service can cancel one update independently. Keep failures
+		// already counted by the batch even if every cause is cancellation.
+		if !v.standaloneFailure && diag.CancellationOnly(v.err) {
 			m.message = m.tr("model.canceled")
+			m.messageInformational = true
 			if !v.transient && v.success != "" {
 				m.message += " · " + v.success
+				// Update all commits each profile independently. Keep its
+				// summary visible when only the remaining work was canceled.
+				m.messageInformational = m.notification.operation.Key != "profile.refresh-all"
 			}
-			m.messageInformational = true
 			m.failure = ""
 		}
 	} else {

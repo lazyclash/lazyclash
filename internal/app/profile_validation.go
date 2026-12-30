@@ -67,6 +67,23 @@ func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, 
 	return checkErr
 }
 
+// MatchesValidationFailure reports whether this card can explain the failed
+// operation. Another check may have updated the card before it was read back.
+func (info ProfileInfo) MatchesValidationFailure(err error) bool {
+	if info.ValidationFailure.Code == "" || info.Validated {
+		return false
+	}
+	// Follow single wrappers (including first import), never discard another
+	// cause of a joined failure such as a failed save or snapshot refresh.
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		d, ok := cause.(*diag.Error)
+		if ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
+			return len(d.Args) > 0 && d.Args[0] == info.ID && validationFailure(d) == info.ValidationFailure
+		}
+	}
+	return false
+}
+
 // Extract a localizable diagnostic without copying user-supplied strings or
 // engine output into the library. Only fixed fields and GEO labels may persist.
 func validationFailure(err error) profile.ValidationFailure {
