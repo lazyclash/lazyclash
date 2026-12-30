@@ -212,6 +212,48 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 	}
 }
 
+func TestWebsiteWriteRespectsReturnToNavigation(t *testing.T) {
+	for _, action := range []string{"move", "remove"} {
+		t.Run(action, func(t *testing.T) {
+			m, b := overviewWebsiteDragModel(t, 4)
+			defer func() { m.stopRuntime(); m.overview.Stop() }()
+			sites := m.overview.Sites()
+			source, neighbor := sites[0], sites[1]
+			want := slices.Clone(sites[1:])
+			var cmd tea.Cmd
+			if action == "move" {
+				want = slices.Insert(want, 1, source)
+				b.relocateWebsite = func(context.Context, prefs.Website, prefs.Website, bool) ([]prefs.Website, error) {
+					return want, nil
+				}
+				m, _ = update(m, tea.MouseClickMsg(websitePointer(t, m, overview.WebsiteDragID(source))))
+				drop := websitePointer(t, m, overview.WebsiteDragID(neighbor))
+				m, cmd = update(m, tea.MouseMotionMsg(drop), tea.MouseReleaseMsg(drop))
+			} else {
+				b.removeWebsite = func(context.Context, prefs.Website) ([]prefs.Website, error) {
+					return want, nil
+				}
+				m.focus = overview.WebsiteActionID(source)
+				m, cmd = update(m, key("m"), special(tea.KeyDown), special(tea.KeyEnter))
+			}
+			if cmd == nil || !m.busy {
+				t.Fatal("website change did not start")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			assertFocus(t, m, "nav.overview")
+			m = finishWebsiteAction(t, m, cmd)
+			if !slices.Equal(m.overview.Sites(), want) || m.form != "" {
+				t.Fatal("the write result was lost or opened a list after leaving")
+			}
+			assertFocus(t, m, "nav.overview")
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.overview.WebsiteTestsPending() {
+				t.Fatal("entering the page started a probe")
+			}
+		})
+	}
+}
+
 func TestOverviewWebsiteDragCancellationKeepsMeasurementIdle(t *testing.T) {
 	for _, reason := range []string{"name click", "outside", "unmarked gutter", "escape", "resize", "blur", "open menu", "lost button", "new name press", "new arrow press"} {
 		t.Run(reason, func(t *testing.T) {

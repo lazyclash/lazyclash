@@ -1129,9 +1129,19 @@ def add_custom_website(terminal, words, address):
     terminal.settle()
 
 
-def website_order(terminal, names):
+def assert_website_order(terminal, names, *, after_move=False):
+    def order():
+        positions = {name: text_point(terminal, name) for name in names}
+        if None in positions.values():
+            return []
+        return sorted(names, key=lambda name: positions[name][::-1])
+
+    # The release clears the arrow before the asynchronous settings write
+    # returns the new order. A quiet frame can still show the old order.
+    if after_move:
+        terminal.wait_until(lambda: order() == names, "Website move did not produce " + repr(names))
     terminal.settle()
-    return sorted(names, key=lambda name: text_point(terminal, name)[::-1])
+    assert order() == names, terminal.screen.text()
 
 
 def assert_website_grip(terminal, name):
@@ -1277,7 +1287,7 @@ def exercise_overview_drag(preview, terminal, output, words, names, args):
         mouse_event(terminal, 0, arrow, "m")
         index = names.index(target)
         names.insert(index, names.pop(names.index(source)))
-        assert website_order(terminal, names) == names, terminal.screen.text()
+        assert_website_order(terminal, names, after_move=True)
         assert terminal.screen.cells[arrow[1]][arrow[0]] != direction, terminal.screen.text()
         for name in names:
             website_status_point(terminal, name, "91 ms" if name == "Status API" else test, columns=3)
@@ -1285,13 +1295,19 @@ def exercise_overview_drag(preview, terminal, output, words, names, args):
 
 def exercise_website_diagonal(preview, terminal, output, names, words, profile, args):
     terminal.wait("203.0.113.17")
-    assert website_order(terminal, names) == names
+    assert_website_order(terminal, names)
     hover_website_grip(preview, terminal, "YouTube")
     preview.capture(terminal, output, "youtube-hover-160x45", args)
     hover_website_lightning(preview, terminal, "YouTube", profile, words, columns=3)
     click_point(terminal, text_point(terminal, "YouTube"))
-    hover_website_grip(preview, terminal, "YouTube")
+    # A click sets logical focus without drawing the keyboard chevron.
+    mouse_event(terminal, 35, (0, 0), "M")
+    terminal.wait(words["dashboard.website.testSite"] % "YouTube")
+    hover_website_lightning(preview, terminal, "YouTube", profile, words, columns=3)
+    terminal.key(b"\t\x1b[Z")  # Tab and Shift+Tab restore the keyboard marker.
+    terminal.settle()
     hover_website_lightning(preview, terminal, "YouTube", profile, words, focused=True, columns=3)
+    hover_website_grip(preview, terminal, "YouTube")
     preview.capture(terminal, output, "youtube-result-160x45", args)
     for source_index, target_index, direction in ((2, 3, "↙"), (0, 4, "↘"), (3, 2, "↗"), (4, 0, "↖"),
                                                   (4, 1, "↑"), (1, 4, "↓"), (0, 1, "→"), (1, 0, "←")):
@@ -1309,7 +1325,7 @@ def exercise_website_diagonal(preview, terminal, output, names, words, profile, 
         assert website_drop_arrow(preview, terminal, source, target, direction) == arrow
         mouse_event(terminal, 0, arrow, "m")
         names.insert(target_index, names.pop(source_index))
-        assert website_order(terminal, names) == names, terminal.screen.text()
+        assert_website_order(terminal, names, after_move=True)
         assert terminal.screen.cells[arrow[1]][arrow[0]] != direction, terminal.screen.text()
     terminal.exit()
     print("PASS website hover grips and drag-to-arrow ordering in all eight directions", flush=True)
@@ -1332,8 +1348,14 @@ def prepare_custom_website(preview, terminal, output, words, report, args):
         terminal.wait(words["websiteEditor.name"])
         terminal.wait("https://status.example/health")
         terminal.settle()
-        x, y = text_point(terminal, words["websiteEditor.name"])
-        assert "status.example" in "".join(terminal.screen.cells[y + 2][x:x + 50]), "name field did not contain the saved hostname"
+        # At 160 columns the input sits beside its label. The address above
+        # and the dimmed website card below also contain this hostname.
+        x, y = terminal.screen.require_text(words["websiteEditor.name"])
+        row = terminal.screen.cells[y]
+        left = row.index("│", x)
+        right = row.index("│", left + 1)
+        field = "".join(row[left + 1:right]).split()
+        assert field == ["status.example", "x"], ("expected saved hostname and clear button", field)
         terminal.key(b"\x05\x15" + address.encode() + b"\r")
         terminal.key(b"\x05\x15" + name.encode())
         terminal.wait(address)
@@ -1349,7 +1371,7 @@ def prepare_custom_website(preview, terminal, output, words, report, args):
 
     # A site after the edited entry makes a delete-and-append implementation observable.
     names[-2] = "Status API"
-    assert website_order(terminal, names) == names, terminal.screen.text()
+    assert_website_order(terminal, names)
     choose_website_action(terminal, words, "tail.example", "dashboard.website.remove")
     terminal.wait_absent("tail.example")
     names.pop()
@@ -1359,7 +1381,7 @@ def prepare_custom_website(preview, terminal, output, words, report, args):
     preview.capture(terminal, output, "website-menu-160x45", args)
     terminal.key(b"\x1b[B\x1b")  # Escape the highlighted Remove action.
     terminal.wait_absent(words["dashboard.website.remove"])
-    assert website_order(terminal, names) == names, terminal.screen.text()
+    assert_website_order(terminal, names)
     exercise_overview_drag(preview, terminal, output, words, names, args)
     terminal.exit()
     calls = json.loads(report.read_text())
@@ -1369,7 +1391,7 @@ def prepare_custom_website(preview, terminal, output, words, report, args):
 def verify_custom_website(preview, terminal, output, words, report, args):
     names = ["GitHub", "Status API", "Cloudflare", "Bilibili", "Google"]
     terminal.wait("203.0.113.17")
-    assert website_order(terminal, names) == names, terminal.screen.text()
+    assert_website_order(terminal, names)
     assert "tail.example" not in terminal.screen.text(), terminal.screen.text()
     test = WEBSITE_TEST_ICON
     click_point(terminal, website_status_point(terminal, "Status API", test, columns=3))
@@ -1403,7 +1425,7 @@ def verify_custom_website(preview, terminal, output, words, report, args):
     terminal.key(b"\x1b[B\r")  # Select Remove and activate it directly.
     terminal.wait_absent("Status API")
     names.remove("Status API")
-    assert website_order(terminal, names) == names, terminal.screen.text()
+    assert_website_order(terminal, names)
     terminal.exit()
     calls = json.loads(report.read_text())
     assert [calls[key] for key in ("website_github", "website_google", "website_cloudflare", "website_bilibili", "website_custom")] == [1, 1, 1, 1, 2], calls
@@ -1491,7 +1513,7 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     terminal.key(b"\x1b")
     terminal.wait_absent(title)
     terminal.wait("Google")
-    assert website_order(terminal, ["Google", "GitHub"]) == ["Google", "GitHub"], terminal.screen.text()
+    assert_website_order(terminal, ["Google", "GitHub"], after_move=True)
     assert before_ip == text_point(terminal, "203.0.113.17")
     assert before_chart == text_point(terminal, words["dashboard.traffic.title"])
     terminal.exit()
@@ -1517,9 +1539,15 @@ def exercise_profile_state(preview, terminal, output, words, profile, scenario, 
             terminal.click_text(label)
         terminal.wait(words["profiles.create"])
         if empty:
-            terminal.key(b"\x15https://input.example/")
-            terminal.wait("input.example")
+            # Returning from the other page can show the previous draft
+            # before the PTY has processed this visit's input.
+            leave = words["navigation.profiles.inputEmpty"].rsplit(" · ", 1)[-1]
+            terminal.wait(leave)
+            source = f"https://input.example/{terminal.screen.columns}/{int(label == action)}"
+            terminal.key(b"\x15" + source.encode())
+            terminal.wait(source)
             terminal.key(b"\x1b")
+            terminal.wait_absent(leave)
             terminal.settle()
         elif not applied:
             terminal.wait(PROFILE_NAME)

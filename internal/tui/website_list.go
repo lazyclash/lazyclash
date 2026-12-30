@@ -32,8 +32,14 @@ func (m *Model) openWebsiteList() {
 	if !m.pageSelectionMenuAvailable("overview") || len(m.overview.Sites()) <= overview.WebsiteCapacity(m.websiteCardInnerWidth(), m.icons()) {
 		return
 	}
+	m.showWebsiteList()
+}
+
+// A completed edit can return to the list underneath notification details.
+func (m *Model) showWebsiteList() {
 	m.websiteList = &websiteListState{viewport: viewport.New()}
-	m.form, m.focus, m.hover = "website-list", "website.back", ""
+	m.form, m.hover = "website-list", ""
+	*m.dialogFocus() = "website.back"
 	m.tooltip.dismiss()
 }
 
@@ -172,8 +178,9 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	v.SetHeight(height - 6 - len(footer.Lines))
 	v.SetContentLines(body.Lines)
 	if list.reveal {
+		focus := *m.dialogFocus()
 		for _, hit := range body.Targets {
-			if hit.ID == m.focus {
+			if hit.ID == focus {
 				if hit.Y < v.YOffset() {
 					v.SetYOffset(hit.Y)
 				}
