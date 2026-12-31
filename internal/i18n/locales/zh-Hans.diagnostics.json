@@ -594,7 +594,7 @@
   "diagnostic.tun.mtuChanged": "虚拟网卡的实际 MTU 与 Mihomo 报告的值不符。",
   "diagnostic.tun.addrChanged": "虚拟网卡缺少 Mihomo 报告的地址。",
   "diagnostic.tun.policyConflict": "当前虚拟网卡的策略规则已变化，请先检查其他 VPN 是否占用了相关规则。",
-  "diagnostic.tun.redirect": "自动重定向需要开启自动路由。",
+  "diagnostic.tun.redirect": "开启「自动重定向 TCP 连接」前，请先开启「自动设置全局路由」。",
   "diagnostic.tun.ipv6": "请将 tun.inet6-address 设为有效的 IPv6 地址前缀列表。",
   "diagnostic.tun.ipv6Unavailable": "配置的 IPv6 网卡地址需要启用 IPv6 并具有可用的 IPv6 路由。",
   "diagnostic.tun.owner": "受保护内核的路径或所有者已变更，请检查 root 持有的安装文件。",
