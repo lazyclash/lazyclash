@@ -62,7 +62,7 @@ func TestSegmentPaddingTextUsesSpareCells(t *testing.T) {
 	for y, glyph := range map[int]string{0: "▁", 2: "▔"} {
 		for x := 4; x < 3+w-1; x++ {
 			c := cells.CellAt(x, y)
-			if c.Content != glyph || rgba64(c.Style.Fg) != track || rgba64(c.Style.Bg) != rgba64(lipgloss.Color(s.Surface)) {
+			if c.Content != glyph || rgba64(c.Style.Bg) != rgba64(lipgloss.Color(s.Surface)) {
 				t.Fatalf("broken track at (%d,%d): %+v", x, y, c)
 			}
 		}
@@ -72,6 +72,58 @@ func TestSegmentPaddingTextUsesSpareCells(t *testing.T) {
 		if rgba64(c.Style.Bg) != track || rgba64(c.Style.Fg) != rgba64(lipgloss.Color(theme.PrimaryButtonBackground)) {
 			t.Fatalf("selected cap at x=%d does not sit on the track: %+v", x, c)
 		}
+	}
+}
+
+func TestSegmentTextRimBlendsOnlyAtOuterEnds(t *testing.T) {
+	for _, surface := range []string{theme.Panel, theme.Background, theme.ModalBackground} {
+		for _, disabled := range []bool{false, true} {
+			d := new(Decorations)
+			s := paddingSegments(d, false)
+			s.Size, s.Surface, s.Disabled = SegmentedComfortable, surface, disabled
+			s.Selected = "a"
+			gap := theme.Render(strings.Repeat(" ", 36), theme.Foreground, surface, false)
+			clean, _ := d.Resolve(gap + "\n" + s.Layout(36).Lines[0] + "\n" + gap)
+			for _, light := range []bool{false, true} {
+				for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
+					checkSegmentRim(t, s, clean, profile, light)
+				}
+			}
+		}
+	}
+}
+
+func checkSegmentRim(t *testing.T, s Segmented, screen string, profile colorprofile.Profile, light bool) {
+	t.Helper()
+	cells := uv.NewScreenBuffer(36, 3)
+	uv.NewStyledString(theme.Adapt(screen, profile, light)).Draw(cells, cells.Bounds())
+	bg := func(token string) color.RGBA64 {
+		return rgba64(theme.BackgroundForProfile(lipgloss.Color(token), profile, light))
+	}
+	parent, track := bg(s.Surface), bg(theme.FilledFieldSurface(false, s.Disabled))
+	between := func(a, b, c uint16) bool {
+		return min(a, c) <= b && b <= max(a, c)
+	}
+	prev := parent
+	for x := 1; x < 18; x++ {
+		ink := rgba64(cells.CellAt(x, 0).Style.Fg)
+		for _, col := range []int{x, 35 - x} {
+			for _, y := range []int{0, 2} {
+				cell := cells.CellAt(col, y)
+				if rgba64(cell.Style.Fg) != ink || rgba64(cell.Style.Bg) != parent {
+					t.Fatalf("asymmetric rim at (%d,%d): %+v", col, y, cell)
+				}
+			}
+		}
+		if x >= 4 && ink != track {
+			t.Fatalf("rim interrupted at %d: %v, want %v", x, ink, track)
+		}
+		if !between(prev.R, ink.R, track.R) || !between(prev.G, ink.G, track.G) || !between(prev.B, ink.B, track.B) ||
+			x < 4 && profile == colorprofile.TrueColor && parent != track && (ink == prev || ink == track) {
+			t.Fatalf("surface=%s disabled=%v light=%v %v x=%d: uneven transition %v -> %v -> %v",
+				s.Surface, s.Disabled, light, profile, x, prev, ink, track)
+		}
+		prev = ink
 	}
 }
 
@@ -156,6 +208,11 @@ func TestSegmentPaddingImagesUseConcentricCapsules(t *testing.T) {
 			}
 			if pad < h/2 || rim < 2 || rim > h/8 || h-pad <= rim {
 				t.Fatalf("unexpected proportions at %v: margin %d rim %d", cell, h-pad, rim)
+			}
+			mid := 3 * h / 2
+			if first.At(rim-1, mid) != rail || first.At(rim, mid) == rail ||
+				last.At(w-rim, mid) != rail || last.At(w-rim-1, mid) == rail {
+				t.Fatalf("side insets differ from the %dpx vertical inset at %v", rim, cell)
 			}
 			middle := painted.Faces[1].AppendImages(nil, cell, colorprofile.TrueColor, light)
 			hover := painted.Faces[2].AppendImages(nil, cell, colorprofile.TrueColor, light)

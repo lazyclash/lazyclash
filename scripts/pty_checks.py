@@ -58,6 +58,29 @@ def segment_focused(terminal, titles, segment, profile, counts=None):
     return all(style[3] == 1 for style in terminal.screen.styles[y][x:x + width])
 
 
+def check_segment_rim(screen, positions, profile):
+    """The two thin rows fade at the ends of the group, never between segments."""
+    left, y, _ = positions[0]
+    last, last_y, width = positions[-1]
+    if y != last_y or not 0 < y < len(screen.cells) - 1:
+        return None
+    start, end = left + 1, last + width - 1
+    if "▁" not in screen.cells[y - 1][start:end] and "▔" not in screen.cells[y + 1][start:end]:
+        return None
+    track, surface = screen.styles[y][left][:2]
+    colors = [style[0] for style in screen.styles[y - 1][start:end]]
+    for row, glyph in ((y - 1, "▁"), (y + 1, "▔")):
+        assert screen.cells[row][start:end] == [glyph] * len(colors), "incomplete track rim"
+        for col, color in enumerate(colors, start):
+            assert screen.styles[row][col][:2] == (color, surface), "uneven track color"
+    assert colors == colors[::-1], "asymmetric track rim"
+    n = min(3, (len(colors) - 1) // 2)
+    assert all(c == track for c in colors[n:len(colors) - n]), "interrupted track rim"
+    if profile == "truecolor" and surface != track:
+        assert len(set(colors[:n] + [surface, track])) == n + 2, "abrupt track corner"
+    return track
+
+
 def check_segmented_selection(terminal, titles, selected, profile, counts=None, *, focused=None):
     """Check selection and keyboard focus independently, including wrapped rows."""
     segments = segmented_faces(titles, counts, screen=terminal.screen)
@@ -66,6 +89,7 @@ def check_segmented_selection(terminal, titles, selected, profile, counts=None, 
     for (x, y, width), (next_x, next_y, _) in zip(positions, positions[1:]):
         if y == next_y:
             assert x + width == next_x, "adjacent segments must touch without a divider"
+    track = None if profile == "no-color" else check_segment_rim(terminal.screen, positions, profile)
     for segment, (x, y, width) in titles.items():
         left, _, face_width = segments[segment]
         has_focus = segment_focused(terminal, titles, segment, profile, counts)
@@ -79,13 +103,8 @@ def check_segmented_selection(terminal, titles, selected, profile, counts=None, 
         background = styles[x][1]
         right = left + face_width - 1
         cells = terminal.screen.cells[y]
-        if 0 < y < len(terminal.screen.cells) - 1 and terminal.screen.cells[y - 1][x] == "▁":
+        if track is not None:
             first, last = left == positions[0][0], left == positions[-1][0]
-            track = terminal.screen.styles[y - 1][x][0]
-            for row, glyph in ((y - 1, "▁"), (y + 1, "▔")):
-                for col in range(left + int(first), right + 1 - int(last)):
-                    assert terminal.screen.cells[row][col] == glyph, "incomplete track rim"
-                    assert terminal.screen.styles[row][col][0] == track, "uneven track color"
             for col, outer in ((left, first), (right, last)):
                 assert styles[col][0 if outer else 1] == track, "inner capsule touches the parent"
             if segment == selected or cells[left + 1] == "\ue0b6":

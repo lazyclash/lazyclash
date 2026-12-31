@@ -1,11 +1,9 @@
 package theme
 
 import (
-	"fmt"
 	"image/color"
 	"math"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -45,31 +43,11 @@ func SwitchHoverColors(capsule, on bool) (string, string) {
 	return ButtonSelectedHoverBackground, SelectEmphasis
 }
 
-// Interpolate each palette independently. Only register intermediate colors,
-// leaving the carefully selected endpoint indices and all other roles intact.
 func addSwitchColors(swatches map[color.RGBA]themeSwatches) {
 	// Use the same nine hand-picked ANSI 256 stops at either resolution.
-	const last256 = 8
-	type indices [last256 + 1]ansi.IndexedColor
+	type indices [pixelSteps + 1]ansi.IndexedColor
 	add := func(ramp []string, dark256, light256 indices) {
-		last := len(ramp) - 1
-		from := swatches[rgba(lipgloss.Color(ramp[0]))]
-		to := swatches[rgba(lipgloss.Color(ramp[last]))]
-		dark := lipgloss.Blend1D(len(ramp), from.dark.rgb, to.dark.rgb)
-		light := lipgloss.Blend1D(len(ramp), from.light.rgb, to.light.rgb)
-		dark256[0], dark256[last256] = from.dark.indexed, to.dark.indexed
-		light256[0], light256[last256] = from.light.indexed, to.light.indexed
-		for i := 1; i < last; i++ {
-			j := (i*last256 + last/2) / last
-			d, l := rgba(dark[i]), rgba(light[i])
-			ramp[i] = fmt.Sprintf("#%02x%02x%02x", d.R, d.G, d.B)
-			if _, exists := swatches[d]; !exists {
-				swatches[d] = themeSwatches{
-					dark:  terminalSwatch{d, dark256[j], from.dark.basic},
-					light: terminalSwatch{l, light256[j], from.light.basic},
-				}
-			}
-		}
+		addRamp(swatches, ramp, dark256[:], light256[:])
 	}
 
 	// Directly quantizing near-neutral colors can flash saturated hues in

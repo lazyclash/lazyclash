@@ -107,8 +107,18 @@ func (r segmentRail) insetText(rows []string) {
 	put := func(x, y int, text string) {
 		layout.PutRows(rows, x, y, text, ansi.StringWidth(rows[y]))
 	}
+	// The end glyphs stop at the cell boundary. Ease the one-eighth blocks
+	// into that boundary at both ends, leaving a solid strip across seams.
+	span := r.width*len(r.segments) - 2
+	shades := theme.SegmentRimColors(r.surface, rail)
+	n := min(len(shades), (span-1)/2)
 	rim := func(glyph string) string {
-		return theme.Render(strings.Repeat(glyph, r.width*len(r.segments)-2), rail, r.surface, false)
+		line := theme.Render(strings.Repeat(glyph, span-2*n), rail, r.surface, false)
+		for i := n - 1; i >= 0; i-- {
+			end := theme.Render(glyph, shades[i], r.surface, false)
+			line = end + line + end
+		}
+		return line
 	}
 	put(r.x+1, r.y-1, rim("▁"))
 	put(r.x+1, r.y+1, rim("▔"))

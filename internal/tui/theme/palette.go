@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"fmt"
 	"image/color"
 
 	"charm.land/lipgloss/v2"
@@ -150,8 +151,60 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	addApproximate(SettingsRowHighlight, "#d9e4eb", 253, 7)
 	addApproximate(TrafficDownloadColor, MistBlue, 24, 4)
 	addSwitchColors(swatches)
+	addSegmentRims(swatches)
 	return swatches
 }()
+
+// Interpolate each palette independently. Only register intermediate colors,
+// leaving the carefully selected endpoint indices and all other roles intact.
+func addRamp(swatches map[color.RGBA]themeSwatches, ramp []string, dark256, light256 []ansi.IndexedColor) {
+	last256 := len(dark256) - 1
+	last := len(ramp) - 1
+	from := swatches[rgba(lipgloss.Color(ramp[0]))]
+	to := swatches[rgba(lipgloss.Color(ramp[last]))]
+	dark := lipgloss.Blend1D(len(ramp), from.dark.rgb, to.dark.rgb)
+	light := lipgloss.Blend1D(len(ramp), from.light.rgb, to.light.rgb)
+	dark256[0], dark256[last256] = from.dark.indexed, to.dark.indexed
+	light256[0], light256[last256] = from.light.indexed, to.light.indexed
+	for i := 1; i < last; i++ {
+		j := (i*last256 + last/2) / last
+		d, l := rgba(dark[i]), rgba(light[i])
+		ramp[i] = fmt.Sprintf("#%02x%02x%02x", d.R, d.G, d.B)
+		if _, exists := swatches[d]; !exists {
+			swatches[d] = themeSwatches{
+				dark:  terminalSwatch{d, dark256[j], from.dark.basic},
+				light: terminalSwatch{l, light256[j], from.light.basic},
+			}
+		}
+	}
+}
+
+var segmentRims = make(map[[2]string][3]string)
+
+// SegmentRimColors returns the three shades from the outer cap toward the
+// flat rim. An unknown surface keeps its original rail color.
+func SegmentRimColors(surface, rail string) [3]string {
+	if colors, ok := segmentRims[[2]string{surface, rail}]; ok {
+		return colors
+	}
+	return [3]string{rail, rail, rail}
+}
+
+func addSegmentRims(swatches map[color.RGBA]themeSwatches) {
+	// Use neutral steps in indexed palettes, where two adjacent surfaces
+	// can be just one gray apart. Disabled rails use Panel instead of Raised.
+	type stops [5]ansi.IndexedColor
+	add := func(surface, rail string, dark, light stops) {
+		ramp := [5]string{surface, 4: rail}
+		addRamp(swatches, ramp[:], dark[:], light[:])
+		segmentRims[[2]string{surface, rail}] = [3]string(ramp[1:4])
+	}
+	add(Panel, Raised, stops{1: 236, 236, 237}, stops{1: 255, 255, 231})
+	add(Background, Raised, stops{1: 236, 237, 237}, stops{1: 255, 231, 231})
+	add(ModalBackground, Raised, stops{1: 237, 237, 237}, stops{1: 231, 231, 231})
+	add(Background, Panel, stops{1: 236, 235, 235}, stops{1: 255, 254, 254})
+	add(ModalBackground, Panel, stops{1: 236, 236, 235}, stops{1: 255, 255, 254})
+}
 
 // Look up the wordmark gradient after semantic colors.
 var mistWordmark = func() map[color.RGBA]terminalSwatch {
