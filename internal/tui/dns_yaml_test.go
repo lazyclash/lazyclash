@@ -46,25 +46,25 @@ func TestDNSModeButtonStaysInHeader(t *testing.T) {
 				}
 			}
 		}
-		check("dns.yaml")
+		check("yaml_editor.yaml")
 		m, _ = update(m, special(tea.KeySpace), special(tea.KeyPgDown))
-		check("dns.yaml")
+		check("yaml_editor.yaml")
 		m, _ = update(m, shiftTab())
 		if m.network.Focus != network.DNSModeID {
 			t.Fatal("Shift+Tab from the first field did not reach the header")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
-		check("dns.visual")
-		if m.network.Focus != network.DNSYAMLID || !strings.Contains(ansi.Strip(m.screen), m.tr("dns.draft")) {
+		check("yaml_editor.form")
+		if m.network.Focus != network.DNSYAMLID || !strings.Contains(ansi.Strip(m.screen), m.tr("yaml_editor.draft")) {
 			t.Fatal("the document did not receive focus or the unsaved indicator was hidden")
 		}
 		m, _ = clickTarget(t, m, network.DNSModeID)
-		check("dns.yaml")
+		check("yaml_editor.yaml")
 		if m.network.Focus != network.CoreEnabledID || m.network.Core.Enabled {
 			t.Fatal("the header action did not restore the edited form")
 		}
 		m, _ = update(m, special(tea.KeySpace))
-		if m.network.Changed() || strings.Contains(ansi.Strip(m.screen), m.tr("dns.draft")) {
+		if m.network.Changed() || strings.Contains(ansi.Strip(m.screen), m.tr("yaml_editor.draft")) {
 			t.Fatal("reverting the form after a round trip left a stale unsaved indicator")
 		}
 	}

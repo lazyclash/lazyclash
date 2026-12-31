@@ -287,30 +287,8 @@ func patchDNSDocument(doc *yaml.Node, fields map[string]any, changed []string) (
 	if len(root.Content) != 2 || root.Content[0].Value != "dns" || root.Content[1].Kind != yaml.MappingNode {
 		return encodeDNSDocument(fields)
 	}
-	dns := root.Content[1]
-	for _, key := range changed {
-		i := 0
-		for i < len(dns.Content) && dns.Content[i].Value != key {
-			i += 2
-		}
-		v, ok := fields[key]
-		if !ok {
-			if i < len(dns.Content) {
-				dns.Content = slices.Delete(dns.Content, i, i+2)
-			}
-			continue
-		}
-		var value yaml.Node
-		if err := value.Encode(v); err != nil {
-			return "", invalidDNSValue(key)
-		}
-		if i == len(dns.Content) {
-			dns.Content = append(dns.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &value)
-		} else {
-			old := dns.Content[i+1]
-			value.HeadComment, value.LineComment, value.FootComment = old.HeadComment, old.LineComment, old.FootComment
-			dns.Content[i+1] = &value
-		}
+	if err := patchConfigFields(root.Content[1], fields, changed); err != nil {
+		return "", err
 	}
 	raw, err := encodeConfigYAML(doc)
 	if err != nil {

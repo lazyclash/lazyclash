@@ -4,29 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 )
-
-// The root supplies the same document editor used for profile YAML. Its
-// lifetime belongs to this draft, including when a DNS lookup suspends it.
-type DNSYAMLEditor interface {
-	Value() string
-	Handle(tea.Msg, string) (tea.Cmd, string)
-	Focus() tea.Cmd
-	Blur()
-	Lines(width, rows int) []string
-}
-
-func (p *Model) editingDNSYAML() bool {
-	return p.Kind == DNSOverrideID && p.Focus == DNSYAMLID && p.Core != nil && p.Core.YAML != nil
-}
-
-func (p *Model) DNSModeLabel() string {
-	if p.Core.YAML != nil {
-		return "dns.visual"
-	}
-	return "dns.yaml"
-}
 
 // Switching modes and saving validate the same candidate. An invalid input
 // keeps its original buffer, including any pasted text that failed to parse.
@@ -75,24 +53,10 @@ func (m Editor) switchDNSMode() tea.Cmd {
 		p.Problem = m.Locale.Error(err)
 		return nil
 	}
-	editor := m.NewYAML(text)
-	if editor.Value() != text {
-		p.Problem = m.Locale.T("access.listTooLong")
+	editor := m.openYAML(DNSYAMLID, text)
+	if editor == nil {
 		return nil
 	}
 	c.DNS, c.YAML, c.yamlOriginal = d, editor, text
-	p.dnsFocus(DNSYAMLID)
-	p.Viewport.GotoTop()
 	return editor.Focus()
-}
-
-func (p *Model) fitDNSYAML(doc *modal.Document, available int) {
-	hit := &doc.Targets[0]
-	hit.H = max(1, available-hit.Y)
-	if p.Focus == DNSYAMLID {
-		p.Core.YAML.Focus()
-	} else {
-		p.Core.YAML.Blur()
-	}
-	doc.Lines = append(doc.Lines[:hit.Y], p.Core.YAML.Lines(doc.Width, hit.H)...)
 }

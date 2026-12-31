@@ -42,6 +42,7 @@ type Model struct {
 	Problem, RefreshError     string
 	Viewport                  viewport.Model
 	BodyBounds                layout.Region
+	editBodyRows              int // Preferred height shared by the form and YAML.
 	Reveal                    bool
 }
 
@@ -81,7 +82,7 @@ func New() Model {
 // A saved or suspended model does not retain presentation state from an old frame.
 type Editor struct {
 	DNSInterfaces  func(int) []string
-	NewYAML        func(string) DNSYAMLEditor
+	NewYAML        func(string) YAMLEditor
 	Panel          *Model
 	Rows           modal.Rows
 	Locale         i18n.Localizer
@@ -122,6 +123,9 @@ func (p *Model) Changed() bool {
 		values, _, err := p.BypassValues()
 		return err != nil || values != p.BypassOriginal
 	case "tun":
+		if draft := &p.TUN; draft.YAML != nil {
+			return draft.YAML.Value() != draft.yamlSource || !draft.Settings.Equal(draft.Original)
+		}
 		next, _, err := p.tunProposal()
 		return err != nil || !next.Equal(p.TUN.Original)
 	case "auth":

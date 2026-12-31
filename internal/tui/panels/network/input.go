@@ -19,8 +19,7 @@ func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 	if p.Step != "edit" {
 		return nil
 	}
-	if p.editingDNSYAML() {
-		editor := p.Core.YAML
+	if editor := p.YAMLInput(p.Focus); editor != nil {
 		before := editor.Value()
 		cmd, problem := editor.Handle(msg, before)
 		if problem != "" {
@@ -130,7 +129,7 @@ func (p *Model) TooltipFocus() string {
 }
 
 func (p *Model) EditingText() bool {
-	return p.Step == "edit" && (p.Field(p.Focus) != nil || p.Textarea(p.Focus) != nil || p.editingDNSYAML())
+	return p.Step == "edit" && (p.Field(p.Focus) != nil || p.Textarea(p.Focus) != nil || p.YAMLInput(p.Focus) != nil)
 }
 
 // A segmented field is one Tab stop. Re-enter it at the selected item.
@@ -150,6 +149,24 @@ func (p *Model) moveFocus(reverse bool) {
 // A field may produce a Bubbles command. A dialog action is dispatched by
 // the root, exactly like a click on the corresponding button.
 func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea.Cmd) {
+	key := k.String()
+	if c := p.yamlControls(); c.modeID != "" {
+		if k.IsRepeat && (key == "f2" || key == "ctrl+s") {
+			return "", nil
+		}
+		switch key {
+		case "f2":
+			return c.modeID, nil
+		case "ctrl+s":
+			return "ports.save", nil
+		case "tab", "shift+tab", "esc":
+			// The dialog handles navigation and cancellation.
+		default:
+			if p.Focus == c.textID && c.editor != nil {
+				return "", p.UpdateInput(k, locale)
+			}
+		}
+	}
 	var choices widget.Segmented
 	if p.Kind == "tun" && p.Step == "edit" && !p.EditingText() {
 		choices = p.tunChoices(p.Focus)
@@ -158,14 +175,8 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 		}
 	}
 	if p.Kind == DNSOverrideID && p.Step == "edit" {
-		if k.IsRepeat && (k.String() == "f2" || k.String() == "ctrl+s") {
-			return "", nil
-		}
-		if id := p.dnsKey(k.String()); id != "" {
+		if id := p.dnsKey(key); id != "" {
 			return id, nil
-		}
-		if p.editingDNSYAML() && k.String() != "tab" && k.String() != "shift+tab" && k.String() != "esc" {
-			return "", p.UpdateInput(k, locale)
 		}
 		for _, prefix := range []string{ModePrefix, IPv6Prefix, scopePrefix} {
 			if strings.HasPrefix(p.Focus, prefix) {
@@ -174,7 +185,6 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 			}
 		}
 	}
-	key := k.String()
 	if p.Kind == "proxy" && p.Step == "edit" && (strings.HasSuffix(p.Focus, ".toggle") || strings.HasSuffix(p.Focus, ".random")) &&
 		(key == "space" || key == " ") && !k.IsRepeat {
 		return p.Focus, nil

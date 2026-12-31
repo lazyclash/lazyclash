@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"strconv"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -33,7 +32,7 @@ func (m *Model) networkTUNDocument(width int) (modal.Document, []modal.Action, s
 	view := m.navigationOptions().networkView()
 	subtitle := m.tr("network.tunConfig.scope")
 	closeOnly := []modal.Action{{ID: "ports.cancel", Label: m.tr("profiles.close")}}
-	if ansi.StringWidth(m.tr(view.TUNSettingsTitleKey()))+2+ansi.StringWidth(subtitle) > width {
+	if ansi.StringWidth(m.tr(view.TUNSettingsTitleKey()))+2+ansi.StringWidth(subtitle) > p.HeaderWidth(d) {
 		d.Hint(subtitle)
 		subtitle = ""
 	}
@@ -252,7 +251,7 @@ func (m *Model) networkTUNActivate(id string) tea.Cmd {
 		return nil
 	}
 	switch {
-	case strings.HasPrefix(id, "tun."):
+	case p.Step == "edit" && network.IsTUNField(id):
 		return m.networkEditor().ActivateTUNField(id, m.animateSwitch)
 	case id == "ports.save":
 		m.networkEditor().ReviewTUN()

@@ -1,4 +1,8 @@
 {
+  "yaml_editor.form": "Form",
+  "yaml_editor.yaml": "YAML",
+  "yaml_editor.draft": "Unsaved",
+  "yaml_editor.keys": "F2 Form · Ctrl+S Save · Tab Controls",
   "yaml_editor.zoom": "Expand",
   "yaml_editor.unzoom": "Restore",
   "yaml_editor.paste": "Paste",

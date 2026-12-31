@@ -1,4 +1,8 @@
 {
+  "yaml_editor.form": "表单",
+  "yaml_editor.yaml": "YAML",
+  "yaml_editor.draft": "未保存",
+  "yaml_editor.keys": "F2 表单 · Ctrl+S 保存 · Tab 控件",
   "yaml_editor.zoom": "放大",
   "yaml_editor.unzoom": "还原",
   "yaml_editor.paste": "粘贴",

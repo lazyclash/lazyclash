@@ -18,6 +18,8 @@ import (
 )
 
 const (
+	TUNModeID      = "tun.mode"
+	TUNYAMLID      = "tun.yaml"
 	tunFieldPrefix = "tun.field."
 	tunStackPrefix = tunFieldPrefix + "stack."
 	tunDNSPrefix   = tunFieldPrefix + "dns-mode."
@@ -29,6 +31,8 @@ const (
 type TUNDraft struct {
 	app.TUNEditor
 	Original    mihomo.TUNSettings
+	YAML        YAMLEditor
+	yamlSource  string // Last valid document, retained while editing the form.
 	invalidList string
 	editedLists map[string]bool
 }
@@ -39,6 +43,7 @@ func (p *Model) InitTUN(editor app.TUNEditor) {
 }
 
 func (p *Model) loadTUNInputs(settings mihomo.TUNSettings) {
+	p.TUN.YAML = nil
 	p.TUN.Settings = settings
 	p.TUN.invalidList = ""
 	p.TUN.editedLists = make(map[string]bool)
@@ -154,8 +159,20 @@ func (p *Model) tunProposal() (mihomo.TUNSettings, string, error) {
 	return next, "", nil
 }
 
-func (m Editor) ReviewTUN() {
+// Both switching views and reviewing validate the same draft. On failure
+// keep the active editor and focus the offending input.
+func (m Editor) readTUN() (mihomo.TUNSettings, bool) {
 	p := m.Panel
+	if editor := p.TUN.YAML; editor != nil {
+		text := editor.Value()
+		next, err := mihomo.ParseTUNSettingsYAML(text)
+		if err != nil {
+			p.Problem, p.Focus, p.Reveal = m.Locale.Error(err), TUNYAMLID, true
+			return next, false
+		}
+		p.TUN.yamlSource, p.Problem = text, ""
+		return next, true
+	}
 	next, id, err := p.tunProposal()
 	p.TUN.invalidList = ""
 	if err != nil {
@@ -177,12 +194,53 @@ func (m Editor) ReviewTUN() {
 				}
 			}
 		}
+		return next, false
+	}
+	return next, true
+}
+
+func (m Editor) ReviewTUN() {
+	p := m.Panel
+	next, ok := m.readTUN()
+	if !ok {
 		return
 	}
+	p.TUN.Settings, p.Problem = next, ""
 	if !next.Equal(p.TUN.Original) {
-		p.TUN.Settings, p.Problem = next, ""
 		p.Review(nil)
+	} else if p.TUN.YAML != nil {
+		p.Focus, p.Reveal = TUNYAMLID, true
 	}
+}
+
+func (m Editor) switchTUNMode() tea.Cmd {
+	p := m.Panel
+	next, ok := m.readTUN()
+	if !ok {
+		return nil
+	}
+	if p.TUN.YAML != nil {
+		p.loadTUNInputs(next)
+		p.Viewport.GotoTop()
+		return nil
+	}
+	return m.openTUNYAML(next, p.TUN.yamlSource)
+}
+
+func (m Editor) openTUNYAML(next mihomo.TUNSettings, source string) tea.Cmd {
+	p := m.Panel
+	text, err := next.YAMLText(source)
+	if err != nil {
+		p.Problem = m.Locale.Error(err)
+		return nil
+	}
+	editor := m.openYAML(TUNYAMLID, text)
+	if editor == nil {
+		return nil
+	}
+	p.Access = accessDraft{}
+	p.TUN.Settings, p.TUN.YAML, p.TUN.yamlSource = next, editor, text
+	return editor.Focus()
 }
 
 // Textarea positions are relative to the scrolled, soft-wrapped viewport.
@@ -241,10 +299,28 @@ func (p *Model) tunSwitch(id string) widget.Switch {
 	}
 }
 
+func IsTUNField(id string) bool {
+	return id == TUNModeID || id == TUNYAMLID || id == "tun.reset" || strings.HasPrefix(id, tunFieldPrefix)
+}
+
 func (m Editor) ActivateTUNField(id string, animate func(string, bool)) tea.Cmd {
 	p := m.Panel
-	if id == "tun.reset" {
+	switch id {
+	case TUNModeID:
+		return m.switchTUNMode()
+	case "tun.reset":
+		if p.TUN.YAML != nil {
+			return m.openTUNYAML(mihomo.TUNSettings{}, "")
+		}
+		p.TUN.yamlSource = ""
 		p.loadTUNInputs(mihomo.TUNSettings{})
+		return nil
+	}
+	if p.TUN.YAML != nil {
+		if id == TUNYAMLID {
+			p.Focus = TUNYAMLID
+			return p.TUN.YAML.Focus()
+		}
 		return nil
 	}
 	if p.Textarea(id) != nil || p.Field(id) != nil {

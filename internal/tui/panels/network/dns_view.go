@@ -4,8 +4,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -14,28 +12,6 @@ import (
 
 func (p *Model) dnsMain() bool {
 	return p.Kind == DNSOverrideID && p.Step == "edit" && p.Core != nil && p.Core.page == ""
-}
-
-// Keep the mode button in the same place when its label or the draft changes.
-func (p *Model) dnsHeader(doc modal.Document) layout.Block {
-	t := doc.Locale.T
-	labelWidth := max(ansi.StringWidth(t("dns.yaml")), ansi.StringWidth(t("dns.visual")))
-	button := widget.Button(t(p.DNSModeLabel()), widget.ButtonOptions{
-		Kind: widget.ButtonModalAccent, Surface: theme.ModalBackground, Width: labelWidth,
-		Decorations: doc.Decorations, Plain: doc.Plain, Disabled: doc.Busy,
-		Focused: doc.Pointer.Keyboard(p.Focus) == DNSModeID, Hovered: doc.Hover == DNSModeID,
-	})
-	x := doc.Width - ansi.StringWidth(button)
-	header := modal.Title(t(DNSOverrideID), x-1)
-	title := header.Lines[0]
-	if draft := t("dns.draft"); p.Changed() && ansi.StringWidth(title)+2+ansi.StringWidth(draft) <= x {
-		title += "  " + theme.Render(draft, theme.Muted, theme.ModalBackground, false)
-	}
-	header.Lines[0] = layout.Pad(title, x) + button
-	if !doc.Busy {
-		header.Targets = []layout.Region{{ID: DNSModeID, X: x, W: doc.Width - x, H: 1}}
-	}
-	return header
 }
 
 func (m Editor) savedDNSCount(value string) string {
@@ -93,9 +69,7 @@ func (m Editor) dnsFields(d *modal.Document) {
 			d.Line(theme.Render(m.Locale.T("dns.tun"), theme.Warning, theme.ModalBackground, false))
 		}
 		if c.YAML != nil {
-			d.Hint(t("dns.yamlHint"))
-			d.Targets = append(d.Targets, layout.Region{ID: DNSYAMLID, Y: len(d.Lines), W: d.Width, H: 1})
-			d.Blank() // Fill the remaining body after measuring the footer and errors.
+			yamlField(d, DNSYAMLID, t("dns.yamlHint"))
 			return
 		}
 		d.PreferGap()

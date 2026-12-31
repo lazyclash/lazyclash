@@ -95,8 +95,8 @@ func (v View) ModeTabs(shape widget.Shape) widget.Segmented {
 	}
 	return widget.Segmented{Shape: shape, Surface: v.Surface,
 		Items: []widget.Segment{
-			{ID: FormTabID, Label: v.label("form_tab")},
-			{ID: YAMLTabID, Label: v.label("yaml_tab")},
+			{ID: FormTabID, Label: v.Locale.T("yaml_editor.form")},
+			{ID: YAMLTabID, Label: v.Locale.T("yaml_editor.yaml")},
 		},
 		Selected: selected, PointerFocus: v.PointerFocus, Focused: c.Page.Focus, Hovered: v.Hover,
 		Disabled: v.Disabled || c.Draft.Token == "", Plain: v.Plain,

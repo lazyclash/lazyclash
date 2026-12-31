@@ -152,7 +152,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `listeners.go` 决定哪些监听地址可由当前操作复用。`process` 读取实际监听及进程归属，`manifest.go` 和 `installation_tree.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。
-- `tun.go`、`tun_apply.go` 和 `tun_start.go` 协调开关、热加载、验证和恢复。`tun_permission*.go` 管理首次授权、换版与撤权。`tun_settings.go` 把虚拟网卡的十项实例设置绑定到配置代。生成配置和覆写预览共用同一套默认值和字段替换逻辑。
+- `tun.go`、`tun_apply.go` 和 `tun_start.go` 协调开关、热加载、验证和恢复。`tun_permission*.go` 管理首次授权、换版与撤权。`tun_settings.go` 把虚拟网卡的十项实例设置绑定到配置代。`internal/mihomo/tun_yaml.go` 在十项显式参数与编辑草稿之间转换。表单和 YAML 通过同一个用例审阅、保存参数，开关和授权保持独立。生成配置和覆写预览共用同一套默认值和字段替换逻辑。
 - `profile_import.go` 负责导入，`profile_refresh.go` 负责刷新与来源变更，`profile_edit.go` 协调当前项编辑。首次导入先保存资料库，再发布已校验的配置。后续导入和非当前项更新只写资料库。手动选用与首次自动选用共用热加载和恢复流程。
 - `removal.go`：验证停止、禁用与所属关系后移除内核，保留用户数据。
 

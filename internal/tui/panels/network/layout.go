@@ -75,8 +75,8 @@ func (p *Model) collectControls(doc modal.Document, buttons []modal.Action) {
 		p.Focus = buttons[0].ID
 	}
 	p.Controls = nil
-	if p.dnsMain() && !doc.Busy {
-		p.Controls = append(p.Controls, DNSModeID)
+	if mode := p.yamlLayout(doc).modeID; mode != "" && !doc.Busy {
+		p.Controls = append(p.Controls, mode)
 	}
 	keyboardTargets := doc.Targets
 	if (p.Kind == "lan" || p.Kind == "terminal") && p.Step == "edit" {
@@ -163,16 +163,28 @@ func (p *Model) LayoutDialog(doc modal.Document, buttons []modal.Action, h int, 
 		errors = strings.Split(layout.Wrap(p.Problem, inner), "\n")
 	}
 	if floating {
-		// A short account picker has no blank line below the header divider.
-		fixed := bodyY + len(errors) + len(footer.Lines) + 2
-		if p.dnsMain() && p.Core.YAML != nil {
-			p.fitDNSYAML(&doc, h-fixed)
+		frame := bodyY + len(footer.Lines) + 2
+		fixed := frame + len(errors)
+		mode := p.yamlLayout(doc)
+		if mode.editor == nil {
+			doc.SpaceControls(h-fixed-len(doc.Lines), p.Kind == "copyProxy" && bodyY == 3)
 		}
-		doc.SpaceControls(h-fixed-len(doc.Lines), p.Kind == "copyProxy" && bodyY == 3)
-		if p.proxySettings() && len(doc.Lines) > 0 && fixed+len(doc.Lines) < h && doc.Lines[len(doc.Lines)-1] != "" {
-			doc.Blank()
+		if mode.modeID != "" {
+			// Measure the opening form once. Allow room for the standard
+			// form after a resize, and for longer lists already on screen.
+			if p.editBodyRows == 0 {
+				p.editBodyRows = max(34, len(doc.Lines)+1)
+			}
+			h = min(h, frame+p.editBodyRows)
+			if mode.editor != nil {
+				p.fitYAML(&doc, mode.editor, h-fixed)
+			}
+		} else {
+			if p.proxySettings() && len(doc.Lines) > 0 && fixed+len(doc.Lines) < h && doc.Lines[len(doc.Lines)-1] != "" {
+				doc.Blank()
+			}
+			h = min(h, fixed+len(doc.Lines))
 		}
-		h = min(h, fixed+len(doc.Lines))
 	}
 	footerY := h - len(footer.Lines) - 1
 	// Validation stays next to the fixed actions instead of disappearing below
@@ -250,8 +262,8 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 		title = "network." + p.Kind + "Config.title"
 	}
 	var hits []layout.Region
-	if p.dnsMain() {
-		hits = surface.PutBlock(inset, 1, p.dnsHeader(doc))
+	if p.yamlLayout(doc).modeID != "" {
+		hits = surface.PutBlock(inset, 1, p.yamlHeader(doc, doc.Locale.T(title), subtitle))
 		surface.Divider(2)
 	} else if access || p.proxySettings() {
 		if access && p.Step == "edit" {

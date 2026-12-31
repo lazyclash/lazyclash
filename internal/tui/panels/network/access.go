@@ -72,6 +72,9 @@ func (p *Model) FirstField() string {
 		return DNSYAMLID
 	}
 	if p.Kind == "tun" {
+		if p.TUN.YAML != nil {
+			return TUNYAMLID
+		}
 		return "tun.field.device"
 	}
 	if p.Core != nil {

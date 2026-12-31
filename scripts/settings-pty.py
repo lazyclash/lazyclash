@@ -1226,6 +1226,7 @@ def check_dns_header(terminal, words, mode):
     assert words["settings.dnsOverride"] in row and x > terminal.screen.columns // 2, terminal.screen.text()
     _, footer = position(terminal, words["ports.cancel"])
     assert y < footer and position(terminal, words["settings.dnsQuery"])[1] == footer, terminal.screen.text()
+    return x, y, footer
 
 
 def check_dns_preset(preview, binary, report, words, output, language, profile, args):
@@ -1238,37 +1239,43 @@ def check_dns_preset(preview, binary, report, words, output, language, profile, 
         terminal.wait(words["settings.interface"])
         terminal.click_settings_gear(label)
         terminal.wait(words["dns.enable"])
-        terminal.click_text(words["dns.yaml"])
+        terminal.click_text(words["yaml_editor.yaml"])
         terminal.wait("enable: true")
         terminal.key(b"\x07")  # Select the entire YAML buffer.
         terminal.paste("dns:\n  enable: false\n  enhanced-mode: redir-host\n  ipv6: false\n"
                        "  nameserver: [192.0.2.12]\n  prefer-h3: true\n  fallback: [192.0.2.13]\n")
         terminal.wait("prefer-h3")
-        terminal.click_text(words["dns.visual"])
+        terminal.click_text(words["yaml_editor.form"])
         terminal.wait("192.0.2.12")
         terminal.settle()
         assert terminal.screen.setting_control(words["dns.enable"], switch_track(False)), terminal.screen.text()
         terminal.click_text(words["dns.enable"])
         terminal.wait_until(lambda: terminal.screen.setting_control(words["dns.enable"], switch_track(True)),
                             "DNS resolver was not enabled")
-        terminal.click_text(words["dns.yaml"])
+        terminal.click_text(words["yaml_editor.yaml"])
         terminal.wait("enable: true")
         for size in ((160, 45), (120, 36), (80, 24), (40, 24)):
             terminal.resize(*size)
             terminal.settle()
-            for value in ("enable: true", "192.0.2.12", words["dns.visual"]):
+            for value in ("enable: true", "192.0.2.12", words["yaml_editor.form"]):
                 position(terminal, value)
-            check_dns_header(terminal, words, "dns.visual")
-            position(terminal, words["dns.draft"])
+            bounds = check_dns_header(terminal, words, "yaml_editor.form")
+            position(terminal, words["yaml_editor.draft"])
             if terminal.screen.find_text("192.0.2.13") is None:
                 terminal.key(b"\x1b[B" * 6)
                 terminal.wait("192.0.2.13")
             position(terminal, "prefer-h3")
             preview.capture(terminal, output, f"dns-yaml-{size[0]}x{size[1]}", args)
-        terminal.click_text(words["dns.visual"])
+            terminal.key(b"\x1bOQ")
+            terminal.wait(words["dns.enable"])
+            assert check_dns_header(terminal, words, "yaml_editor.yaml") == bounds
+            terminal.key(b"\x1bOQ")
+            terminal.wait("enable: true")
+            assert check_dns_header(terminal, words, "yaml_editor.form") == bounds
+        terminal.click_text(words["yaml_editor.form"])
         terminal.wait(words["dns.enable"])
-        check_dns_header(terminal, words, "dns.yaml")
-        terminal.click_text(words["dns.yaml"])
+        check_dns_header(terminal, words, "yaml_editor.yaml")
+        terminal.click_text(words["yaml_editor.yaml"])
         terminal.wait("192.0.2.13")
         terminal.resize(160, 45)
         terminal.settle()
@@ -1277,7 +1284,7 @@ def check_dns_preset(preview, binary, report, words, output, language, profile, 
         assert terminal.screen.setting_control(label, switch_track(False)), terminal.screen.text()
         terminal.click_settings_gear(label)
         terminal.wait("192.0.2.12")
-        terminal.click_text(words["dns.yaml"])
+        terminal.click_text(words["yaml_editor.yaml"])
         terminal.wait("192.0.2.13")
         terminal.key(b"\x1b")
         terminal.wait_absent("192.0.2.13")
@@ -1419,7 +1426,7 @@ def check_dns_override(preview, terminal, words, output, args):
         terminal.settle()
         return
 
-    matrix("form", words["dns.enable"], words["dns.mode"], check=lambda: check_dns_header(terminal, words, "dns.yaml"))
+    matrix("form", words["dns.enable"], words["dns.mode"], check=lambda: check_dns_header(terminal, words, "yaml_editor.yaml"))
     matrix("routes", words["dns.add"], check=check_routes)
     terminal.click_text("lab.example")
     terminal.key(b"\x1b[Bm")  # Select the suffix rule, then open its menu.

@@ -43,7 +43,7 @@ const (
 
 type dnsEditor struct {
 	page         string
-	YAML         DNSYAMLEditor
+	YAML         YAMLEditor
 	yamlOriginal string
 	rules        []mihomo.DNSRoute
 	index        int // -1 for a new rule. Inputs and switches are a private working copy.
@@ -104,12 +104,6 @@ func (p *Model) dnsKey(key string) string {
 			return realID
 		}
 		return ""
-	}
-	if key == "f2" {
-		return DNSModeID
-	}
-	if key == "ctrl+s" {
-		return "ports.save"
 	}
 	if p.Focus == addID || strings.HasPrefix(p.Focus, rowPrefix) {
 		if key == "a" {

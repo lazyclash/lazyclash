@@ -39,9 +39,9 @@ func (m *Model) inputTextarea(id string) *textarea.Model {
 
 func (m *Model) profileYAMLEditor(id string) *document.Editor {
 	switch id {
-	case network.DNSYAMLID:
-		if p := &m.network; p.Open && p.Step == "edit" && p.Core != nil {
-			editor, _ := p.Core.YAML.(*document.Editor)
+	case network.DNSYAMLID, network.TUNYAMLID:
+		if p := &m.network; p.Open {
+			editor, _ := p.YAMLInput(id).(*document.Editor)
 			return editor
 		}
 	case profileEditorText:
@@ -60,7 +60,7 @@ func (m *Model) profileYAMLEditor(id string) *document.Editor {
 }
 
 func (m *Model) textareaOrigin(hit layout.Region) image.Point {
-	if hit.ID == network.DNSYAMLID || hit.ID == profileEditorText {
+	if hit.ID == network.DNSYAMLID || hit.ID == network.TUNYAMLID || hit.ID == profileEditorText {
 		return image.Pt(hit.X+document.TextareaInset, hit.Y)
 	}
 	if m.network.Open {

@@ -216,7 +216,7 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 func (m *Model) networkEditor() network.Editor {
 	return network.Editor{
 		DNSInterfaces: app.DNSInterfaces,
-		NewYAML: func(text string) network.DNSYAMLEditor {
+		NewYAML: func(text string) network.YAMLEditor {
 			editor := document.NewEditor(text)
 			return &editor
 		},

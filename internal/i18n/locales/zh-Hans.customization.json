@@ -3,8 +3,6 @@
   "customization.editor.rules": "编辑规则",
   "customization.editor.proxies": "编辑节点",
   "customization.editor.groups": "编辑代理组",
-  "customization.editor.form_tab": "表单",
-  "customization.editor.yaml_tab": "YAML",
   "customization.editor.saved": "已保存",
   "customization.editor.saved_applied": "已保存并生效",
   "customization.editor.saving": "保存中…",

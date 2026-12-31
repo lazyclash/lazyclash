@@ -27,6 +27,14 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		}
 		return m.Locale.T("navigation.hints.control", m.Locale.T(label))
 	}
+	if c := p.yamlControls(); c.modeID != "" {
+		switch p.Focus {
+		case c.textID:
+			return m.Locale.T("yaml_editor.keys")
+		case c.modeID:
+			return m.Locale.T("navigation.hints.control", m.Locale.T(c.label()))
+		}
+	}
 	if p.Kind == DNSOverrideID && p.Step == "edit" {
 		switch {
 		case strings.HasPrefix(p.Focus, rowPrefix):
@@ -35,10 +43,6 @@ func (m Editor) Help(canConfigureTUN bool) string {
 			return m.Locale.T("dns.menuKeys")
 		case strings.HasPrefix(p.Focus, scopePrefix):
 			return m.Locale.T("dns.choiceKeys")
-		case p.Focus == DNSYAMLID:
-			return m.Locale.T("dns.yamlKeys")
-		case p.Focus == DNSModeID:
-			return m.Locale.T("navigation.hints.control", m.Locale.T(p.DNSModeLabel()))
 		case p.Focus == CoreEnabledID:
 			return m.Locale.T("dns.formKeys")
 		case p.Focus == addID:

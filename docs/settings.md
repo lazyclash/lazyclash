@@ -119,7 +119,7 @@ lazyClash 在前置图标后留两格空白，实际显示大小仍由终端决�
 
 十个字段的说明按 Mihomo [中文文档](https://wiki.metacubex.one/config/inbound/tun/)和[英文文档](https://wiki.metacubex.one/en/config/inbound/tun/)中的 Linux 行为整理。浮窗末行给出对应配置键，例如 `tun.dns-mode` 对应「系统 DNS」（DNS Mode）。分段器、保存确认和覆写预览都保留 Mihomo 配置值的拼写和大小写。开关在确认和预览中显示为 `true` 或 `false`，空列表显示为 `[]`。顶部开关与网络授权的说明介绍本实例的操作和影响。
 
-查看 [160×45 终端](../.github/assets/tun-settings-160x45.png)和 [80×24 终端](../.github/assets/tun-settings-80x24.png)中的默认设置。
+查看 [160×45 表单](../.github/assets/tun-settings-160x45.png)、[80×24 表单](../.github/assets/tun-settings-80x24.png)和 [80×24 YAML 编辑器](../.github/assets/tun-settings-yaml-80x24.png)。
 
 | 设置项 | 默认值 | 修改方法 |
 | --- | --- | --- |
@@ -142,13 +142,30 @@ DNS 劫持地址和排除自定义网段可直接在表单里编辑。按 Enter 
 
 明确选中与内核默认值相同的值后保存，配置也会保留该值，包括 `false` 和 `[]`。例如，选择 `mips` 并保存会写入 `stack: mips`。清空网卡名称或 MTU、把系统 DNS 设为 `auto` 则会省略对应字段。
 
+**表单 / YAML**
+
+点击右上角的「YAML」或按 `F2`，可编辑同一份草稿。点击同一位置的「表单」或再按 `F2` 返回。两种模式的窗口大小和位置相同。切换和保存时都会校验输入，有错误时保留当前草稿。
+
+YAML 只接受一份以 `tun` 为唯一顶层映射的文档，只列出上表中明确设置的参数。例如，下面的草稿将 MTU 设为 1500，关闭严格路由并清空 DNS 劫持地址。
+
+```yaml
+tun:
+  mtu: 1500
+  strict-route: false
+  dns-hijack: []
+```
+
+删除字段即可恢复该项默认值，例如删除 `dns-mode` 对应表单中的 `auto`。用 `tun: {}` 恢复全部十项的默认值。`tun.enable` 由开关控制，高级参数请使用全局覆写或订阅覆写。保存时只记录参数值，注释和排版仅供本次编辑使用。
+
+在任一模式下选择「保存」或按 `Ctrl+S` 进入变更确认。默认选中「返回编辑」，返回后继续编辑原来的草稿。
+
 「恢复默认设置」先重置这十项的草稿。选择「保存」后核对改动和 DNS、路由提示，再确认保存，生成的 YAML 将省略全部十项。返回编辑会保留草稿，取消则放弃修改。保存参数、恢复默认或切换订阅都不会改变启用开关和网络授权。
 
 切换虚拟网卡或管理授权要单独确认。有未保存的参数时，确认框会提醒继续操作将放弃修改。选择「取消」或按 Esc 可返回原草稿，权限与开关保持不变。期间若配置换代，原草稿失效，需重新加载设置。
 
 保存虚拟网卡参数期间可以继续浏览。写入被拒绝后，若回读确认配置代和运行状态未变、焦点仍在原入口，窗口会恢复待修改的参数并显示错误。内核运行时，必须能确认虚拟网卡的实际状态，包括路由核验结果。已确认实际状态与启用设置不一致时，仍可返回编辑。内核已停止时无需核验运行中的虚拟网卡。修改后需再次审阅才能保存。已切换页面或焦点、操作被取消、状态无法确认或需要恢复时，窗口不会自动打开。保存成功后回读失败也不会重新提交。
 
-**高级参数仍可通过 YAML 配置。** 订阅覆写优先于全局覆写和订阅原文。可设置 `route-address`、`route-exclude-address-set`、`include-uid`、`exclude-uid`、出入接口、路由表和规则优先级等。保留合法的未知字段、显式的 `false` 和 `[]`。旧写法 `inet4-route-exclude-address` 和 `inet6-route-exclude-address` 会向「排除自定义网段」追加地址，因此也由设置页管理。默认不限制 UID。禁止额外的 TUN listener 和非零 `tun.file-descriptor`。
+**高级参数请在全局覆写或订阅覆写中配置。** 订阅覆写优先于全局覆写和订阅原文。可设置 `route-address`、`route-exclude-address-set`、`include-uid`、`exclude-uid`、出入接口、路由表和规则优先级等。保留合法的未知字段、显式的 `false` 和 `[]`。旧写法 `inet4-route-exclude-address` 和 `inet6-route-exclude-address` 会向「排除自定义网段」追加地址，因此也由设置页管理。默认不限制 UID。禁止额外的 TUN listener 和非零 `tun.file-descriptor`。
 
 例如，只在设置页把 MTU 设为 1500。订阅覆写写了 `stack: mixed`、`device: MyTun`、`mtu: 9000`、`include-uid: [1001]`。生成的配置写入 `mtu: 1500`，省略 `stack` 和 `device`，保留高级参数 `include-uid: [1001]`。恢复默认并保存后，生成的配置也会省略 `mtu`，仍保留 `include-uid`。
 
@@ -316,7 +333,7 @@ DNS 劫持地址和排除自定义网段可直接在表单里编辑。按 Enter 
 
 #### 编辑覆写
 
-可视化表单把解析选项、上游服务器和域名分流放在同一个滚动页中。用 `PgUp` / `PgDn` 或滚轮浏览，按 `Tab` / `Shift+Tab` 在控件之间移动。选项组内用左右键移动，按 `Enter` 选中。聚焦设置项后按 `F1` 查看说明。
+表单把解析选项、上游服务器和域名分流放在同一个滚动页中。用 `PgUp` / `PgDn` 或滚轮浏览，按 `Tab` / `Shift+Tab` 在控件之间移动。选项组内用左右键移动，按 `Enter` 选中。聚焦设置项后按 `F1` 查看说明。
 
 | 设置项 | 写入字段 | 留空或沿用配置时 |
 | --- | --- | --- |
@@ -347,9 +364,9 @@ DNS 劫持地址和排除自定义网段可直接在表单里编辑。按 Enter 
 
 新策略按添加顺序追加。排在前面的宽泛策略可能先匹配。删除实例规则不会删除订阅或 YAML 中的规则。
 
-**YAML 编辑**
+**表单 / YAML**
 
-选择右上角的「YAML」或按 `F2` 打开同一份草稿的源码。只接受含一个顶层 `dns` 映射的 YAML 文档。这里显示实例预设，订阅内容不会自动复制进来。选择「可视化」或再按 `F2` 返回表单。格式错误时会保留当前输入，修正后可以继续切换或保存。
+选择右上角的「YAML」或按 `F2` 打开同一份草稿的源码。只接受含一个顶层 `dns` 映射的 YAML 文档。这里显示实例预设，订阅内容不会自动复制进来。选择同一位置的「表单」或再按 `F2` 返回，窗口大小和位置保持不变。格式错误时会保留当前输入，修正后可以继续切换或保存。
 
 例如，可以在预设中添加备用 DNS 并优先使用 HTTP/3。
 
@@ -488,7 +505,7 @@ profile:
 
 ## 验证入口
 
-运行 `python3 scripts/settings-pty.py --geo-only` 可复查 GEO 自动更新的 40×24 重启提示、默认返回编辑和显式确认。运行 `python3 scripts/settings-pty.py --dns-only` 可验证 DNS 覆写的单页滚动、可视化和 YAML 双向编辑、关闭时保存预设与恢复原配置。
+运行 `python3 scripts/settings-pty.py --geo-only` 可复查 GEO 自动更新的 40×24 重启提示、默认返回编辑和显式确认。运行 `python3 scripts/settings-pty.py --dns-only` 可验证 DNS 覆写的单页滚动、表单与 YAML 双向编辑、关闭时保存预设与恢复原配置。
 
 ```sh
 ./scripts/project-go test ./internal/tui -run 'TestSettings|TestSystemBypass|TestPreferenceSave|TestClientPreference|TestAppSettings|TestGroupPath|TestOverviewProxyLink|TestCoreSettings|TestCoreManagement|TestBuiltinSettings|TestGeo|TestOverrideRestart|TestRuntimePorts|TestAccess|TestProxyAuth' -count=1

@@ -18,6 +18,10 @@ import (
 
 func (m Editor) TUNFields(d *modal.Document, version string) {
 	p := m.Panel
+	if p.TUN.YAML != nil {
+		yamlField(d, TUNYAMLID, m.Locale.T("tun.settings.yamlHint"))
+		return
+	}
 	keys := mihomo.TUNSettingKeys()
 	labels := make([]widget.InputLabel, len(keys))
 	for i, key := range keys {

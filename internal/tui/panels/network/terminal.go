@@ -33,7 +33,7 @@ func (p *Model) ReconcileFocus(doc modal.Document, buttons []modal.Action) bool 
 		return slices.ContainsFunc(doc.Targets, func(h layout.Region) bool { return h.ID == id }) ||
 			slices.ContainsFunc(buttons, func(b modal.Action) bool { return b.ID == id })
 	}
-	if available(p.Focus) {
+	if available(p.Focus) || p.Focus == TUNModeID && p.yamlLayout(doc).modeID == TUNModeID {
 		return false
 	}
 	switch {

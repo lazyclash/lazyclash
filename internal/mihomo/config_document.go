@@ -3,6 +3,7 @@ package mihomo
 import (
 	"bytes"
 	"io"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 
@@ -84,6 +85,36 @@ func (cfg configDocument) encode() ([]byte, error) {
 		return encodeConfigYAML(doc)
 	}
 	return out, nil
+}
+
+// Patch only edited form fields. Leave other nodes, including comments and
+// ordering, intact when returning to a YAML draft.
+func patchConfigFields(section *yaml.Node, fields map[string]any, changed []string) error {
+	for _, key := range changed {
+		i := 0
+		for i < len(section.Content) && section.Content[i].Value != key {
+			i += 2
+		}
+		v, ok := fields[key]
+		if !ok {
+			if i < len(section.Content) {
+				section.Content = slices.Delete(section.Content, i, i+2)
+			}
+			continue
+		}
+		var value yaml.Node
+		if err := value.Encode(v); err != nil {
+			return diag.New("diagnostic.config.encode", "cannot encode Mihomo YAML")
+		}
+		if i == len(section.Content) {
+			section.Content = append(section.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &value)
+		} else {
+			old := section.Content[i+1]
+			value.HeadComment, value.LineComment, value.FootComment = old.HeadComment, old.LineComment, old.FootComment
+			section.Content[i+1] = &value
+		}
+	}
+	return nil
 }
 
 // Only inspect generated YAML: the decoder has already expanded real merges.

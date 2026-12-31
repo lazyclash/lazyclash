@@ -1627,6 +1627,54 @@ def open_tun_settings(terminal, words):
         assert words[key].strip() not in opening, "TUN settings flashed a loading dialog"
 
 
+def check_tun_yaml(preview, terminal, output, words, args):
+    def frame(mode):
+        terminal.settle()
+        screen = terminal.screen
+        header = screen.require_text(words["network.tunConfig.title"])
+        button = screen.require_text(words["yaml_editor." + mode])
+        assert header[1] == button[1] and button[0] > screen.columns // 2, screen.text()
+        return header, button, screen.require_text(words["tun.settings.reset"])
+
+    terminal.key(b"\x1bOQ")  # F2 in the device input.
+    terminal.wait("tun: {}")
+    terminal.key(b"\x07")
+    terminal.paste("tun:\n  enable: true\n")
+    terminal.key(b"\x13")
+    terminal.wait("tun.enable")
+    terminal.wait("enable: true")
+    assert words["tun.grant_title"] not in terminal.screen.text()
+    terminal.key(b"\x07")
+    terminal.paste("tun:\n  stack: mixed\n  mtu: 1500\n  strict-route: false\n  dns-hijack: []\n"
+                   "  route-exclude-address:\n    - 192.0.2.0/24\n    - 198.51.100.0/24\n")
+    terminal.wait("198.51.100.0/24")
+    for w, h in ((160, 45), (120, 32), (80, 24), (40, 24)):
+        terminal.resize(w, h)
+        bounds = frame("form")
+        terminal.wait("mtu: 1500")
+        terminal.wait("dns-hijack: []")
+        preview.capture(terminal, output, f"tun-yaml-{w}x{h}", args)
+        click_point(terminal, bounds[1])
+        terminal.wait(words["tun.field.device"])
+        assert frame("yaml") == bounds, "switching to the form moved the dialog"
+        terminal.wait("1500")
+        terminal.key(b"\x1bOQ")
+        terminal.wait("strict-route: false")
+        assert frame("form") == bounds, "switching to YAML moved the dialog"
+    terminal.resize(160, 45)
+    terminal.settle()
+    terminal.key(b"\x13")
+    terminal.wait(words["tun.settings.review"])
+    terminal.wait("198.51.100.0/24")
+    terminal.key(b"\r")  # The first action returns to the draft.
+    terminal.wait("mtu: 1500")
+    terminal.click_text(words["tun.settings.reset"])
+    terminal.wait("tun: {}")
+    terminal.click_text(words["yaml_editor.form"])
+    terminal.wait(words["tun.field.device"])
+    terminal.wait_absent("1500")
+
+
 def open_terminal_settings(terminal, words, *, manual=False):
     # The initial compact frame can show the same heading at a different position.
     terminal.wait_until(lambda: "".join(terminal.screen.cells[-1]).strip(), "Missing full-height overview footer")
@@ -2008,6 +2056,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             terminal.wait(words["tun.needs_grant"])
             terminal.wait("Meta")
             terminal.wait("9000")
+            check_tun_yaml(preview, terminal, output, words, args)
             for w, h in ((160, 45), (80, 24)):
                 terminal.resize(w, h)
                 terminal.settle()
@@ -2161,7 +2210,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             terminal.exit()
             report_data = json.loads(report.read_text())
             assert report_data["tun_changes"] == 3 and report_data["settings_writes"] == 0, report_data
-            print(f"PASS {language}/{profile}: TUN authorization, enable and disable notices", flush=True)
+            print(f"PASS {language}/{profile}: TUN form, YAML, review, authorization, enable and disable notices", flush=True)
             return
         if scenario == "start-limit":
             terminal.wait(words["dashboard.core.retry"])

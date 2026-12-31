@@ -3,8 +3,6 @@
   "customization.editor.rules": "Edit rules",
   "customization.editor.proxies": "Edit nodes",
   "customization.editor.groups": "Edit proxy groups",
-  "customization.editor.form_tab": "Form",
-  "customization.editor.yaml_tab": "YAML",
   "customization.editor.saved": "Saved",
   "customization.editor.saved_applied": "Saved and applied",
   "customization.editor.saving": "Saving…",
