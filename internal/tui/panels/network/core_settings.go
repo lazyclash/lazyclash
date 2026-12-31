@@ -174,7 +174,9 @@ func (m Editor) CoreFields(d *modal.Document) {
 		interval := widget.InputLabel{Text: m.Locale.T("settings.keepAliveInterval"), Unit: idle.Unit}
 		columns := widget.NewFieldLayout(d.Width, 16, m.Rows.Icons, idle, interval)
 		m.keepAliveInput(d, columns, IdleID, idle, c.original.KeepAliveIdle)
-		d.Blank()
+		if !c.Enabled {
+			d.Blank()
+		}
 		m.keepAliveInput(d, columns, IntervalID, interval, c.original.KeepAliveInterval)
 		if c.Enabled {
 			d.Line(theme.Render(m.Locale.T("keepalive.description"), theme.Muted, theme.ModalBackground, false))
