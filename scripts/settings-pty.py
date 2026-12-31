@@ -22,6 +22,7 @@ from pty_checks import check_color_profile, load_labels
 
 SIZES = ((240, 45), (200, 40), (160, 45), (120, 32), (105, 32), (104, 32),
          (100, 28), (99, 28), (84, 24), (83, 24), (80, 24), (60, 20), (40, 16), (240, 45))
+DOWNLOAD_PROXY = "http://demo:test@127.0.0.1:7890"
 
 
 def labels(language):
@@ -301,8 +302,13 @@ def dismiss_toasts(terminal):
     raise AssertionError("Toasts still cover the Settings cards")
 
 
-def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False, keepalive=False, dns=False, tun=False):
+def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False,
+                     keepalive=False, dns=False, tun=False, downloads=False):
     environment = {"LAZYCLASH_SETTINGS_PTY_REPORT": str(report), "LAZYCLASH_SETTINGS_PTY_LANGUAGE": language}
+    if downloads:
+        # Never capture the operator's proxy settings in PTY artifacts.
+        environment.update(HTTP_PROXY=None, http_proxy=None, HTTPS_PROXY=DOWNLOAD_PROXY, https_proxy=None,
+                           ALL_PROXY="socks5://fallback.invalid:1080", all_proxy=None, NO_PROXY=None, no_proxy=None)
     if switches:
         environment["LAZYCLASH_SETTINGS_PTY_SWITCHES"] = "1"
         environment["TERM_PROGRAM"] = "FutureTerm"
@@ -937,8 +943,18 @@ def check_download_settings(preview, terminal, words, output, args):
     terminal.click_text(words["settings.downloadSettings"])
     terminal.wait(words["wizard.network.direct_help"])
     preview.capture(terminal, output, "download-direct-160x45", args)
+    terminal.click_text(words["wizard.method.environment"])
+    for width, height in ((160, 45), (80, 24), (40, 24), (40, 16)):
+        terminal.resize_until(width, height,
+                              lambda: DOWNLOAD_PROXY in terminal.screen.text() and "HTTPS_PROXY" in terminal.screen.text(),
+                              "Missing full proxy address or source variable")
+        assert "fallback.invalid" not in terminal.screen.text()
+        preview.capture(terminal, output, f"download-environment-{width}x{height}", args)
+    terminal.resize(160, 45)
+    terminal.settle()
     terminal.click_text(words["wizard.method.accelerated"])
     terminal.wait(words["wizard.network.prefix"])
+    assert "demo:test" not in terminal.screen.text()
     terminal.enter_acceleration_url("https://mirror.example/")
     terminal.click_text(words["wizard.network.preview_toggle"])
     terminal.wait("https://mirror.example/https://github.com/")
@@ -1659,7 +1675,7 @@ def exercise(preview, binary, output, language, profile, args):
     if args.dns_only:
         check_discarded_dns(preview, binary, output / "discarded.json", words, output, language, profile, args)
     terminal = fixture_terminal(preview, binary, report, language, profile, switches=args.switches_only,
-                                keepalive=args.keepalive_only, dns=args.dns_only, tun=args.ipv6_only)
+                                keepalive=args.keepalive_only, dns=args.dns_only, tun=args.ipv6_only, downloads=args.download_only)
     try:
         terminal.wait("Settings preview")
         terminal.key(b"7")
@@ -1708,7 +1724,7 @@ def exercise(preview, binary, output, language, profile, args):
         if args.download_only:
             check_download_settings(preview, terminal, words, output, args)
             terminal.exit()
-            print(f"PASS {language}/{profile}: download tabs, URL preview, connection test, Save and Cancel at 160x45 and 40x24", flush=True)
+            print(f"PASS {language}/{profile}: download tabs, environment proxy, URL preview, connection test, Save and Cancel at 160x45, 80x24, 40x24 and 40x16", flush=True)
             return
         if args.switches_only:
             check_switch_interactions(preview, terminal, words, profile, output, args)

@@ -54,7 +54,7 @@ lazyclash core upgrade --yes --download-method environment
 
 ## 查询与比较
 
-检查从下列官方地址读取版本文本。下载设置支持直连、环境代理、指定代理和 GitHub 加速。CLI 可用 `--download-method proxy --download-proxy URL` 指定代理。GitHub 加速为版本文本和安装包的完整 URL 添加同一个 HTTP(S) 前缀。直连与加速均忽略环境代理，失败时报告当前方式的错误。
+检查从下列官方地址读取版本文本。下载设置支持直连、环境变量代理、指定代理和 GitHub 加速。CLI 可用 `--download-method proxy --download-proxy URL` 指定代理。GitHub 加速为版本文本和安装包的完整 URL 添加同一个 HTTP(S) 前缀。直连与加速均忽略环境变量代理，失败时报告当前方式的错误。
 
 - 正式版：<https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt>
 - Alpha：<https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/version.txt>
@@ -82,7 +82,7 @@ TUI 在当前弹窗保留查询结果。用户可手动重新检查，查询失�
 
 ## 官方包完整性
 
-版本查询和下载可以使用用户配置的网络路径。官方压缩包的预期 SHA-256 独立于该路径。`internal/mihomo/release/integrity.go` 为 v1.19.34、v1.19.35、v1.19.36 的 Linux amd64 v1/v2/v3 与 arm64 构建固定了压缩包和解压后二进制两种摘要。其他正式版本通过直连 HTTPS 获取 [GitHub Release API](https://docs.github.com/en/rest/releases/assets) 中对应资源的摘要，严格核对标签、文件名、下载地址、状态与大小。该查询不使用用户代理、环境代理或自定义加速前缀。无法核验时停止安装。摘要校验不包含独立签名验证。
+版本查询和下载可以使用用户配置的网络路径。官方压缩包的预期 SHA-256 独立于该路径。`internal/mihomo/release/integrity.go` 为 v1.19.34、v1.19.35、v1.19.36 的 Linux amd64 v1/v2/v3 与 arm64 构建固定了压缩包和解压后二进制两种摘要。其他正式版本通过直连 HTTPS 获取 [GitHub Release API](https://docs.github.com/en/rest/releases/assets) 中对应资源的摘要，严格核对标签、文件名、下载地址、状态与大小。该查询不使用用户代理、环境变量代理或自定义加速前缀。无法核验时停止安装。摘要校验不包含独立签名验证。
 
 管理员端独立核准目标二进制的 SHA-256。未内置双摘要的官方版本会独立重新下载并验证压缩包，比较解压后的文件摘要。本地文件与已固定的官方构建逐字节相同时，可用内置摘要确认。其他自定义文件须由管理员在终端明确批准其 SHA-256。普通用户的授权入口还会在 root 暂存区重新计算收到的二进制摘要。只读版本检查不会执行上述包下载。
 
