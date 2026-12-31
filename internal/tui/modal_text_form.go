@@ -111,7 +111,7 @@ func (m *Model) renderTextForm(base string, width int, form modalTextForm) (stri
 		}
 	}
 	for i, field := range form.fields {
-		if i > 0 && spare > 1 && (len(blocks) == 2 || field.group != "") {
+		if i > 0 && spare > 1 && field.group != "" {
 			body.Blank()
 			spare--
 		}

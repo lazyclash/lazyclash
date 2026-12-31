@@ -34,7 +34,7 @@ func TestProxyAuthLayoutKeepsFieldsAndRemoveWithTheirAccount(t *testing.T) {
 		return app.ProxyAuthSettings{Usernames: []string{"desktop", "tablet"}}, nil
 	}
 	m := openProxyAuthFixture(t, b, 160, 45)
-	for _, width := range []int{72, 30} {
+	for _, width := range []int{72, 44, 30} {
 		doc, _, _ := m.networkDocument(width)
 		previousBottom := 0
 		for i := range 2 {
@@ -50,7 +50,7 @@ func TestProxyAuthLayoutKeepsFieldsAndRemoveWithTheirAccount(t *testing.T) {
 				if name.Y != password.Y || password.X <= name.X+name.W || copyButton.X <= password.X+password.W || copyButton.Y != password.Y+1 {
 					t.Fatalf("wide form lost its side-by-side fields and password copy action: %v %v %v", name, password, copyButton)
 				}
-			} else if name.X != password.X || password.Y <= name.Y+name.H || copyButton.Y < password.Y+password.H {
+			} else if name.X != password.X || password.Y+min(0, password.InputLabel.Min.Y) != name.Y+name.H || copyButton.Y < password.Y+password.H {
 				t.Fatalf("narrow form lost its stacked fields or trailing actions: %v %v %v", name, password, copyButton)
 			}
 			if copyButton.W != 4 || copyButton.Tooltip.MessageKey != "tooltip.copy" || !copyButton.Tooltip.OnFocus {
