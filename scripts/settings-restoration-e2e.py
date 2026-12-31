@@ -425,14 +425,14 @@ def check_dns_override(instance, upstream):
                            and terminal.screen.setting_control("DNS Override", value),
                            "DNS Override did not return to the saved row", confirmation="DNS Override saved")
 
-    inherited, applied = "Inherited ❯", "Redir-Host ❯"
+    inherited, applied = "Inherited ❯", "redir-host ❯"
     with settings_page(instance) as terminal:
         terminal.click_text("Connections & DNS")
         terminal.click(*wait_setting_control(terminal, "DNS Override", inherited))
         terminal.wait("Enable instance override")
         terminal.key(b" ")
         terminal.wait("One address per line.")
-        terminal.click_text("Redir-Host")
+        terminal.click_text("redir-host")
         # The hint is outside the editor and can move below it on narrow screens.
         terminal.key(b"\t\t")  # Selected mode -> IPv6 group -> nameservers.
         terminal.paste(upstream)

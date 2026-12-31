@@ -62,6 +62,34 @@ func configKeyLines(keys string, width int) []string {
 	return lines
 }
 
+func (m *Model) tooltipLines(content string, width int, hasKeys bool) []string {
+	var keys string
+	if hasKeys {
+		if i := strings.LastIndexByte(content, '\n'); i >= 0 {
+			content, keys = content[:i], content[i+1:]
+		}
+	}
+	var lines []string
+	if strings.ContainsRune(content, '\x1b') {
+		// Pre-styled content such as latency history needs the ANSI pen
+		// state carried over to each subsequent row.
+		lines = strings.Split(lipgloss.Wrap(content, width, "/"), "\n")
+	} else {
+		lines = layout.WrapTokens(content, width)
+	}
+	// Configuration keys have their own rows and a secondary color. Split
+	// a single key only if even an empty row cannot accommodate it.
+	for _, row := range configKeyLines(keys, width) {
+		for line := range strings.SplitSeq(ansi.Hardwrap(row, width, false), "\n") {
+			if !m.lowColor() {
+				line = theme.Render(line, theme.Muted, theme.TooltipBackground, false)
+			}
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
 // renderTooltip leaves the anchor exposed so the pointer can stay on it.
 // Notifications keep their foreground.
 func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifications []notice.Overlay) (string, layout.Region) {
@@ -70,7 +98,7 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		edge, background = 1, theme.Raised
 	}
 	inset := 1 + edge // Always leave one padding cell between the text and either side.
-	contentWidth := min(lipgloss.Width(content), 48, area.W-2*inset)
+	limit := min(48, area.W-2*inset)
 	top, bottom := area.Y, area.Y+area.H
 	alignText := !anchor.Tooltip.TextAnchor.Empty()
 	if alignText {
@@ -88,7 +116,16 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 	}
 	avoidAbove := anchor.Tooltip.AvoidAbove
 	anchor, visible := layout.Clip(anchor, area.X, top, area.W, bottom-top)
-	if !visible || contentWidth < 1 {
+	if !visible || limit < 1 {
+		return m.screen, layout.Region{}
+	}
+	lines := m.tooltipLines(content, limit, anchor.Tooltip.HasConfigKey)
+	contentWidth := 0
+	for _, line := range lines {
+		contentWidth = max(contentWidth, ansi.StringWidth(line))
+	}
+	contentWidth = min(contentWidth, limit)
+	if contentWidth == 0 {
 		return m.screen, layout.Region{}
 	}
 
@@ -131,18 +168,6 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		}
 	}
 
-	if anchor.Tooltip.HasConfigKey {
-		if i := strings.LastIndexByte(content, '\n'); i >= 0 {
-			keys := configKeyLines(content[i+1:], contentWidth)
-			if !m.lowColor() {
-				for j, line := range keys {
-					keys[j] = theme.Render(line, theme.Muted, background, false)
-				}
-			}
-			content = content[:i+1] + strings.Join(keys, "\n")
-		}
-	}
-	lines := strings.Split(lipgloss.Wrap(content, contentWidth, "/"), "\n")
 	height := len(lines) + 2*edge
 	above := layout.Region{X: x, W: width, H: min(height, anchor.Y-top)}
 	above.Y = anchor.Y - above.H

@@ -89,6 +89,27 @@ func TestSettingsGridKeepsSectionsStableAcrossTabs(t *testing.T) {
 	}
 }
 
+func TestCoreSelectsDisplayTheConfigurationValues(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		o := installedOptions(lang)
+		for id, want := range map[string][]string{
+			"settings.logLevel":        {"debug", "info", "warning", "error", "silent"},
+			"settings.findProcessMode": {"strict", "always", "off"},
+			"settings.geodataLoader":   {"memconservative", "standard"},
+		} {
+			items := o.Select(id).Items
+			if len(items) != len(want) {
+				t.Fatalf("%s/%s: unexpected options %v", lang, id, items)
+			}
+			for i, item := range items {
+				if item.ID != want[i] || item.Label != want[i] {
+					t.Errorf("%s/%s: got %+v, want %q", lang, id, item, want[i])
+				}
+			}
+		}
+	}
+}
+
 func TestDNSOverrideSummaryOnlyReportsEnabledMode(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := installedOptions(lang)
@@ -99,8 +120,8 @@ func TestDNSOverrideSummaryOnlyReportsEnabledMode(t *testing.T) {
 		}{
 			{false, "fake-ip", o.Locale.T("settings.dnsInherited")},
 			{true, "", o.Locale.T("settings.dnsApplied")},
-			{true, "fake-ip", "Fake-IP"},
-			{true, "redir-host", "Redir-Host"},
+			{true, "fake-ip", "fake-ip"},
+			{true, "redir-host", "redir-host"},
 		} {
 			const upstream = "https://example.invalid/private-query"
 			o.Snapshot.DNSOverride = mihomo.DNSOverride{Enabled: tc.enabled, EnhancedMode: tc.mode, Nameservers: upstream}

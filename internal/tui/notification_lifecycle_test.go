@@ -152,7 +152,7 @@ func TestProfileReadFailuresResolveOnlyForTheirResource(t *testing.T) {
 	read := func(id string, kind app.ProfileDocumentKind) {
 		var cmd tea.Cmd
 		if kind == "" {
-			cmd = m.openProfileSettings(id)
+			cmd = actionCmd(t, m.openProfileSettings(id))
 		} else {
 			cmd = m.openProfileEditor(id, kind)
 		}

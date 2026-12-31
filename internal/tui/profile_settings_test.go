@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -41,6 +42,36 @@ func openSettingsForTest(t *testing.T, m Model, id string) Model {
 	t.Helper()
 	cmd := m.openProfileSettings(id)
 	return finishProfileSettingsLoad(t, m, cmd)
+}
+
+func TestProfileSettingsWaitForPrivateValuesWithoutFlashingAnEmptyForm(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		value := app.ProfileSettings{ID: "item", Name: "Example", Address: "https://example.invalid/private"}
+		b := &fakeBackend{snapshot: app.Snapshot{Profiles: []string{"item"}, ProfileDetails: profileFixtures("item")}}
+		b.getProfileSettings = func(context.Context, string) (app.ProfileSettings, error) { return value, nil }
+		m := profileInteractionsModel(b, 120, 36)
+		defer m.stopRuntime()
+		read := commandBatch(t, m.openProfileSettings("item"))
+		m.layout()
+		if m.dashboardDimmed() || len(m.targets) != 0 || strings.Contains(ansi.Strip(m.screen), m.tr("profile_settings.title")) {
+			t.Fatal("a short read showed an empty form or left the page clickable")
+		}
+		m, _ = update(m, read[0](), read[1]())
+		if m.busy || m.profileDialogs.fields.source.Value() != value.Address || m.message != "" || !m.dashboardDimmed() {
+			t.Fatal("delayed progress interrupted the loaded profile form")
+		}
+		m.closeProfileCreate()
+		read = commandBatch(t, m.openProfileSettings("item"))
+		m, _ = update(m, read[1]())
+		if !m.busy || !strings.Contains(ansi.Strip(m.screen), m.tr("profile_settings.loading")) {
+			t.Fatal("a slow profile read omitted progress")
+		}
+		late := read[0]()
+		m, _ = update(m, special(tea.KeyEscape), late)
+		if m.busy || m.form != "" || m.profileDialogs.fields.settings != nil || strings.Contains(m.screen, value.Address) {
+			t.Fatal("a canceled read restored private profile fields")
+		}
+	})
 }
 
 func TestProfileSettingsSaveTogetherAndRetainFailedEdits(t *testing.T) {

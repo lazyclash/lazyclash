@@ -93,9 +93,7 @@ func TestTUNSettingsReplaceAllTenFieldsInEveryYAMLLayer(t *testing.T) {
 		cfg, err := decodeConfig(raw)
 		testutil.NoError(t, err)
 		want := map[string]any{
-			"enable": false, "stack": "mips", "auto-route": true, "auto-redirect": false,
-			"auto-detect-interface": true, "strict-route": false,
-			"dns-hijack": []any{"any:53"}, "route-exclude-address": []any{},
+			"enable":                    false,
 			"route-exclude-address-set": []any{"private"}, "include-uid": []any{1001},
 			"iproute2-table-index": 2525, "future-option": map[string]any{"keep": 1},
 		}
@@ -112,7 +110,8 @@ func TestTUNSettingsReplaceAllTenFieldsInEveryYAMLLayer(t *testing.T) {
 			if got := report.Ownership[path]; got.Input != layer || got.Effective != source {
 				t.Errorf("%s: %s ownership %+v", layer, key, got)
 			}
-			if TUNFieldText(report.TUNFields[key]) != TUNFieldText(want[key]) {
+			_, present := report.TUNFields[key]
+			if present != (key == "enable") || TUNFieldText(report.TUNFields[key]) != TUNFieldText(want[key]) {
 				t.Errorf("%s: %s leaked into preview", layer, key)
 			}
 			if layer != EditSourceBase {
@@ -123,6 +122,53 @@ func TestTUNSettingsReplaceAllTenFieldsInEveryYAMLLayer(t *testing.T) {
 		if !slices.Equal(report.Managed, conflicts) || report.Ownership["tun.include-uid"].Effective != layer {
 			t.Fatalf("%s: wrong conflicts or advanced ownership: %v", layer, report.Managed)
 		}
+	}
+}
+
+func TestTUNWritesOnlyTheExplicitChoiceEvenWhenItMatchesTheDefault(t *testing.T) {
+	for _, tc := range []struct {
+		key, input string
+		want       any
+	}{
+		{"device", "Meta", "Meta"},
+		{"stack", "mips", "mips"},
+		{"mtu", "9000", 9000},
+		{"auto-route", "true", true},
+		{"auto-redirect", "false", false},
+		{"auto-detect-interface", "true", true},
+		{"strict-route", "false", false},
+		{"dns-mode", "disabled", "disabled"},
+		{"dns-hijack", "any:53", []any{"any:53"}},
+		{"dns-hijack", "", []any{}},
+		{"route-exclude-address", "", []any{}},
+	} {
+		t.Run(tc.key+"/"+tc.input, func(t *testing.T) {
+			opts := buildOptions("tun: {device: foreign, auto-route: false}")
+			opts.GlobalOverride = []byte("tun: {stack: system, dns-hijack: [], auto-redirect: true}")
+			opts.Overrides = []byte("tun: {inet4-route-exclude-address: [192.0.2.0/24], mtu: 1450, include-uid: [1001]}")
+			var empty TUNSettings
+			saved, err := empty.With(tc.key, tc.input)
+			testutil.NoError(t, err)
+			same, err := empty.With(tc.key, tc.input)
+			testutil.NoError(t, err)
+			if saved.Equal(empty) || !saved.Equal(same) {
+				t.Fatal("saved choice was confused with an omitted key or compared by pointer")
+			}
+			opts.TUNSettings = saved
+			raw, report, err := BuildWithReport(opts)
+			testutil.NoError(t, err)
+			cfg, err := decodeConfig(raw)
+			testutil.NoError(t, err)
+			want := map[string]any{"enable": false, "include-uid": []any{1001}, tc.key: tc.want}
+			if !reflect.DeepEqual(cfg["tun"], want) {
+				t.Fatalf("single edit yielded %#v", cfg["tun"])
+			}
+			for _, key := range TUNSettingKeys() {
+				if !reflect.DeepEqual(report.TUNFields[key], saved.SavedValue(key)) {
+					t.Fatalf("preview differs for %s", key)
+				}
+			}
+		})
 	}
 }
 
@@ -160,6 +206,27 @@ func TestTUNSettingsWinOverMergedYAMLAndPreserveAdvancedOptions(t *testing.T) {
 	}
 }
 
+func TestTUNClearingDNSModeOmitsKeyAfterMerge(t *testing.T) {
+	opts := buildOptions("tun: {dns-mode: disabled}")
+	opts.GlobalOverride = []byte("tun: {dns-mode: hijack}")
+	opts.Overrides = []byte("tun: {dns-mode: native}")
+	opts.TUN = true
+	opts.TUNSettings.DNSMode = "native"
+	cleared, err := opts.TUNSettings.With("dns-mode", "")
+	testutil.NoError(t, err)
+	if _, err := opts.TUNSettings.With("dns-mode", "auto"); err == nil {
+		t.Fatal("a display label must not be accepted as dns-mode")
+	}
+	opts.TUNSettings = cleared
+	for _, autoRoute := range []bool{true, false} {
+		opts.TUNSettings.AutoRoute = &autoRoute
+		tun := builtConfig(t, opts)["tun"].(map[string]any)
+		if value, present := tun["dns-mode"]; present {
+			t.Fatalf("auto-route=%t: clearing dns-mode wrote %v", autoRoute, value)
+		}
+	}
+}
+
 func TestTUNAutomaticValuesAndAdvancedAddressing(t *testing.T) {
 	opts := buildOptions("mode: rule")
 	opts.TUN = true
@@ -192,21 +259,27 @@ func TestTUNAutomaticValuesAndAdvancedAddressing(t *testing.T) {
 
 func TestTUNSwitchOnlyRequiresNoCoupledChanges(t *testing.T) {
 	for _, tc := range []struct {
-		src  string
-		only bool
+		src      string
+		settings TUNSettings
+		only     bool
 	}{
-		{"mode: rule", false},
-		{"dns: {enable: true, nameserver: [192.0.2.1]}", true},
-		{"tun: {dns-hijack: [], dns-mode: disabled}", false},
+		{"mode: rule", TUNSettings{}, false},
+		{"dns: {enable: true, nameserver: [192.0.2.1]}", TUNSettings{}, true},
+		{"tun: {dns-hijack: [], dns-mode: disabled}", TUNSettings{}, false},
+		{"tun: {dns-hijack: []}", TUNSettings{DNSMode: "disabled"}, false},
+		{"tun: {auto-route: true}", TUNSettings{AutoRoute: new(false)}, false},
+		{"mode: rule", TUNSettings{DNSMode: "disabled", DNSHijack: new([]string{})}, true},
+		{"mode: rule", TUNSettings{AutoRoute: new(false), DNSHijack: new([]string{})}, true},
 	} {
 		opts := buildOptions(tc.src)
+		opts.TUNSettings = tc.settings
 		off, err := Build(opts)
 		testutil.NoError(t, err)
 		opts.TUN = true
 		on, err := Build(opts)
 		testutil.NoError(t, err)
 		if TUNSwitchOnly(off, on) != tc.only || TUNSwitchOnly(on, off) != tc.only || TUNSwitchOnly(on, on) {
-			t.Errorf("patch decision for %s", tc.src)
+			t.Errorf("patch decision for %s with %+v", tc.src, tc.settings)
 		}
 		opts.TUNIPv4Only = true
 		v4, err := Build(opts)
@@ -218,6 +291,9 @@ func TestTUNSwitchOnlyRequiresNoCoupledChanges(t *testing.T) {
 }
 
 func TestTUNSettingInput(t *testing.T) {
+	if settings, err := (TUNSettings{}).With("dns-hijack", "any:53，tcp://any:53"); err != nil || len(*settings.DNSHijack) != 2 {
+		t.Fatal("full-width comma should separate DNS addresses")
+	}
 	for _, key := range TUNSettingKeys() {
 		value := map[string]string{"device": "UserTun", "mtu": "1500", "stack": "gVisor", "dns-mode": "native", "dns-hijack": "any:53, tcp://any:53", "route-exclude-address": "10.0.0.0/8\nfd00::/8"}[key]
 		if value == "" {
@@ -252,6 +328,8 @@ func TestTUNImpactPreviewAndReadbackUseTheSameDNSDefaults(t *testing.T) {
 		manual, system, resolver bool
 	}{
 		{"", false, true, true},
+		{"auto-route: false", true, false, true},
+		{"dns-mode: disabled", false, false, true},
 		{"dns-hijack: []", false, true, true},
 		{"auto-route: false, dns-hijack: []", true, false, false},
 		{"auto-route: false, dns-mode: native, dns-hijack: []", true, true, true},
@@ -269,6 +347,24 @@ func TestTUNImpactPreviewAndReadbackUseTheSameDNSDefaults(t *testing.T) {
 		if view.TUNImpact.ManualRoutes != tc.manual || view.TUNImpact.SystemDNS != tc.system || cfg.NeedsDNS() != tc.resolver {
 			t.Fatalf("%q: preview=%+v resolver=%v", tc.fields, view.TUNImpact, cfg.NeedsDNS())
 		}
+	}
+}
+
+func TestTUNReadbackDistinguishesDefaultHijackFromExplicitEmpty(t *testing.T) {
+	expected, err := ReadTUNConfig([]byte("tun: {enable: true}"))
+	testutil.NoError(t, err)
+	actual := TUNConfig{Stack: "Mips", AutoRoute: true, AutoDetectInterface: true, DNSHijack: []string{"any:53"}}
+	if !expected.Matches(actual) {
+		t.Fatal("core defaults must match either spelling of the wildcard DNS address")
+	}
+	actual.DNSHijack = nil
+	if expected.Matches(actual) {
+		t.Fatal("missing DNS interception matched the default")
+	}
+	explicit, err := ReadTUNConfig([]byte("tun: {enable: true, dns-hijack: []}"))
+	testutil.NoError(t, err)
+	if !explicit.Matches(actual) || explicit.Matches(expected) {
+		t.Fatal("explicit empty list did not disable DNS interception")
 	}
 }
 
@@ -296,7 +392,7 @@ func TestTUNEquivalentOverrideValuesDoNotWarn(t *testing.T) {
   stack: gVisor
   device: Meta
   route-exclude-address: ["fd00:0000::/8", "192.0.2.0/24"]
-  dns-hijack: ["tcp://any:53", "any:53"]
+  dns-hijack: ["tcp://0.0.0.0:53", "0.0.0.0:53"]
 `)
 	opts.TUNSettings = TUNSettings{
 		Stack: "gvisor", Device: "meta",

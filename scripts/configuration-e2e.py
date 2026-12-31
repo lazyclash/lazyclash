@@ -149,6 +149,7 @@ def check_configuration(instance):
     fixture_id = json.loads(cli('profile', 'show', 'fixture'))['id']
     assert initial['Applied'] == fixture_id, 'configuration checks require the fixture profile'
     initial_generation = generation()
+    default_device = live_config()['tun'].get('device')
 
     def record(profile_id):
         index = json.loads(library.read_bytes())
@@ -233,7 +234,12 @@ def check_configuration(instance):
         # Live general settings must preserve the independent routing mode.
         before = live_config()
         assert before['tun']['enable'] is False, 'a subscription enabled TUN on an ordinary proxy'
-        assert before['tun']['device'] == 'foreign', 'the managed switch discarded the native TUN device'
+        assert accepted_source(full_profile, full(1).encode()) == first_revision
+        # Only the switch is managed explicitly in this fixture. Mihomo may
+        # supply a device name in GET /configs even when YAML omits it.
+        tun = re.search(rb'(?m)^tun:\n((?:[ \t]+[^\n]*\n)+)', (current / 'config.yaml').read_bytes())
+        assert tun and tun[1].strip() == b'enable: false', 'unset TUN fields leaked into generated YAML'
+        assert before['tun'].get('device') == default_device != 'foreign', 'the subscription replaced the core default device'
         assert before['mode'] == applied['Mode']['desired']
         assert before['tcp-concurrent'] is False and before['find-process-mode'] == 'strict'
         temporary_mode = 'direct' if before['mode'] != 'direct' else 'rule'

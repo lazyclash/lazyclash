@@ -3,6 +3,7 @@ package network
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
@@ -19,19 +20,42 @@ func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 		return nil
 	}
 	if area := p.Textarea(p.Focus); area != nil {
+		if p.Kind == "tun" {
+			switch v := msg.(type) {
+			case tea.PasteMsg:
+				v.Content = tunListPaste(v.Content)
+				msg = v
+			case tea.KeyPressMsg:
+				// Bubbles also treats MaxHeight as a limit on Enter.
+				// Use the same insertion path as a multiline paste so the
+				// visible height never limits how many entries can be edited.
+				if key.Matches(v, area.KeyMap.InsertNewline) {
+					msg = tea.PasteMsg{Content: "\n"}
+				}
+			}
+		}
 		// Decline the whole paste to avoid silently truncating a policy.
 		if paste, ok := msg.(tea.PasteMsg); ok && area.LineCount()-strings.Count(area.SelectedText(), "\n")+strings.Count(paste.Content, "\n") > textareaLineLimit {
 			p.Problem = locale.T("access.listTooLong")
 			if p.Kind == "tun" {
 				p.Problem = locale.T("tun.settings.listLimit", textareaLineLimit)
+				p.TUN.invalidList, p.Reveal = p.Focus, true
 			}
 			return nil
 		}
 		before := area.Value()
 		var cmd tea.Cmd
 		*area, cmd = area.Update(msg)
-		if area.Value() != before {
+		changed := area.Value() != before
+		if p.Kind == "tun" {
+			paste, _ := msg.(tea.PasteMsg)
+			if changed || paste.Content != "" {
+				p.TUN.editedLists[p.Focus] = true
+			}
+		}
+		if changed {
 			p.Problem, p.Reveal = "", true
+			p.TUN.invalidList = ""
 		}
 		return cmd
 	}
@@ -70,6 +94,7 @@ func (p *Model) fieldEdited(id string, input *textinput.Model) {
 		p.query.pending, p.query.result = nil, nil
 	}
 	input.Err, p.Problem, p.Plan = nil, "", app.RuntimeSettingsPlan{}
+	p.TUN.invalidList = ""
 	if id == p.Access.bindField {
 		p.Access.bindField, p.Access.bindMessage = "", ""
 	}
@@ -78,7 +103,19 @@ func (p *Model) fieldEdited(id string, input *textinput.Model) {
 }
 
 func (p *Model) HasFieldTooltips() bool {
-	return p.Open && (p.Kind == "proxy" || p.Kind == "control" || p.Kind == "lan") && p.Step == "edit"
+	return p.Open && (p.Kind == "proxy" || p.Kind == "control" || p.Kind == "lan" || p.Kind == "tun") && p.Step == "edit"
+}
+
+// Each segmented field has one help icon shared by all its options.
+func (p *Model) TooltipFocus() string {
+	if p.Kind == "tun" {
+		for _, prefix := range []string{tunStackPrefix, tunDNSPrefix} {
+			if strings.HasPrefix(p.Focus, prefix) {
+				return strings.TrimSuffix(prefix, ".")
+			}
+		}
+	}
+	return p.Focus
 }
 
 func (p *Model) EditingText() bool {
@@ -104,9 +141,8 @@ func (p *Model) moveFocus(reverse bool) {
 func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea.Cmd) {
 	var choices widget.Segmented
 	if p.Kind == "tun" && p.Step == "edit" && !p.EditingText() {
-		if strings.HasPrefix(p.Focus, tunStackPrefix) {
-			choices = p.tunStack()
-		} else if _, ok := p.tunSwitch(p.Focus).KeyIntent(k, true); ok {
+		choices = p.tunChoices(p.Focus)
+		if _, ok := p.tunSwitch(p.Focus).KeyIntent(k, true); ok {
 			return p.Focus, nil
 		}
 	}
@@ -139,13 +175,14 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 			return p.Focus, nil
 		}
 	}
-	if (p.Focus == ControlEnabledID || p.Focus == AllowLANID || p.Focus == CoreEnabledID) && (key == "enter" || key == "space" || key == " ") {
+	if (p.Focus == ControlEnabledID || p.Focus == AllowLANID || p.Focus == CoreEnabledID || p.Focus == TUNEnableID) && (key == "enter" || key == "space" || key == " ") {
 		return p.Focus, nil
 	}
 	if p.Kind == "lan" && p.Step == "edit" && p.BindKey(key) {
 		return "", nil
 	}
-	if p.Step == "edit" && p.Textarea(p.Focus) != nil && (key == "enter" || key == "up" || key == "down") {
+	if p.Step == "edit" && p.Textarea(p.Focus) != nil && (key == "enter" || key == "up" || key == "down" ||
+		p.Kind == "tun" && (key == "pgup" || key == "pgdown")) {
 		return "", p.UpdateInput(k, locale)
 	}
 	if p.Kind != "" {
@@ -201,6 +238,9 @@ func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover stri
 	menu := &p.Access.BindMenu
 	if _, wheel := event.(tea.MouseWheelMsg); wheel {
 		vertical := k.Button == tea.MouseWheelUp || k.Button == tea.MouseWheelDown
+		if vertical && p.Kind == "tun" && p.Step == "edit" && p.scrollTUNList(k, targets) {
+			return p.Focus, false
+		}
 		if menu.Open && vertical && menu.Bounds.Contains(k.X, k.Y) {
 			step := 1
 			if k.Button == tea.MouseWheelUp {

@@ -171,14 +171,14 @@ func (d *Document) ReviewRow(label, value string) {
 	value = layout.Clean(value)
 	if d.Width < 48 {
 		d.Line(theme.Render(label, theme.Muted, theme.ModalBackground, false))
-		for _, line := range strings.Split(layout.Wrap(value, d.Width-2), "\n") {
+		for _, line := range layout.WrapTokens(value, d.Width-2) {
 			d.Lines = append(d.Lines, "  "+line)
 		}
 		return
 	}
 	labelWidth := min(27, d.Width/3)
 	labels := strings.Split(layout.Wrap(label, labelWidth), "\n")
-	values := strings.Split(layout.Wrap(value, d.Width-labelWidth-2), "\n")
+	values := layout.WrapTokens(value, d.Width-labelWidth-2)
 	for i := range max(len(labels), len(values)) {
 		var left, right string
 		if i < len(labels) {

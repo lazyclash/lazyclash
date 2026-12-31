@@ -478,8 +478,8 @@ def edit_tun_device(user, name):
             terminal.key(b"\x1b[B")
         terminal.wait("Enter TUN Settings", timeout=60)
         terminal.key(b"\r")
-        terminal.wait("Saved switch", timeout=120)
-        terminal.wait("Device name", timeout=120)
+        terminal.wait("Enable host TUN", timeout=120)
+        terminal.wait("Device Name", timeout=120)
         terminal.settle()
         # The device input is the first focus stop. Clear it to restore
         # automatic naming without changing the saved switch.

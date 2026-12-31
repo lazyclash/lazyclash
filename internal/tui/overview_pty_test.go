@@ -97,7 +97,10 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		Desired:      app.DesiredState{Known: true, Running: true},
 		Capabilities: app.Capabilities{Scope: "user", Backend: service.SystemdBackend, Runtime: app.Capability{Supported: true}},
 	}
-	s.RuntimeSettings.MixedPort = s.MixedPort
+	s.RuntimeSettings = app.RuntimeSettings{
+		MixedPort: s.MixedPort, ControllerPort: 19097,
+		AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs},
+	}
 	if scenario == "desktop" || scenario == "pending" {
 		s.TerminalBypass.Current = proxy.Bypass
 	}
@@ -188,6 +191,9 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	}
 	if s.Service.Active && s.ServiceError == "" {
 		s.TerminalPort = s.MixedPort
+	}
+	if s.Capabilities.TUN.Supported {
+		s.TUNEditor = &app.TUNEditor{Generation: s.Generation}
 	}
 	b := &overviewPTYBackend{fakeBackend: &fakeBackend{snapshot: s}, scenario: scenario}
 	if scenario == "manual-credentials" {
@@ -368,8 +374,8 @@ func (b *overviewPTYBackend) SelectObserved(ctx context.Context, _ app.ProxySele
 	return ctx.Err()
 }
 
-func (b *overviewPTYBackend) GetTUNSettings(ctx context.Context) (app.TUNEditor, error) {
-	return app.TUNEditor{Settings: mihomo.TUNSettings{MTU: 1500}, Generation: "fixture"}, ctx.Err()
+func (b *overviewPTYBackend) GetTUNSettings(context.Context) (app.TUNEditor, error) {
+	return app.TUNEditor{}, errors.New("unexpected second read of TUN settings")
 }
 func (b *overviewPTYBackend) SaveTUNSettings(ctx context.Context, _ string, _ mihomo.TUNSettings) error {
 	b.settingsWrites.Add(1)
@@ -416,10 +422,7 @@ func (b *overviewPTYBackend) SetTerminalProxy(ctx context.Context, _ bool) error
 
 func (b *overviewPTYBackend) GetRuntimeSettings(ctx context.Context) (app.RuntimeSettings, error) {
 	b.settingsReads.Add(1)
-	return app.RuntimeSettings{
-		MixedPort: b.snapshot.MixedPort, ControllerPort: 19097,
-		AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs},
-	}, ctx.Err()
+	return b.snapshot.RuntimeSettings, ctx.Err()
 }
 
 func (b *overviewPTYBackend) ApplyRuntimeSettings(ctx context.Context, _ app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {

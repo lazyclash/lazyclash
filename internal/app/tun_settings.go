@@ -14,6 +14,15 @@ type TUNEditor struct {
 	Settings   mihomo.TUNSettings
 }
 
+// An all-default form is editable. Only a missing build recipe prevents
+// reproducing the current configuration when the user saves.
+func (m *manifest) tunEditor(generation string) *TUNEditor {
+	if m.Build == nil {
+		return nil
+	}
+	return &TUNEditor{Generation: generation, Settings: m.TUNSettings}
+}
+
 func (a *App) GetTUNSettings(ctx context.Context) (TUNEditor, error) {
 	unlock, err := store.ReadLock(ctx, a.Home)
 	if err != nil {
@@ -24,10 +33,11 @@ func (a *App) GetTUNSettings(ctx context.Context) (TUNEditor, error) {
 	if err != nil {
 		return TUNEditor{}, err
 	}
-	if m.Build == nil {
+	editor := m.tunEditor(base.target)
+	if editor == nil {
 		return TUNEditor{}, missingPinnedRecipe()
 	}
-	return TUNEditor{Generation: base.target, Settings: m.TUNSettings}, nil
+	return *editor, nil
 }
 
 // SaveTUNSettings re-renders the same pinned subscription as the preview.

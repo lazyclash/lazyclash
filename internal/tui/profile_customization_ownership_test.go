@@ -74,9 +74,17 @@ func TestCustomizationDiagnosticsTUNAutomaticAndAdvancedValues(t *testing.T) {
 		m.locale = i18n.New(lang)
 		v := m.overrideView()
 		preview, diagnostics := v.TUNPreview(), v.Diagnostics()
-		for _, path := range []string{"tun.device", "tun.mtu", "tun.dns-mode"} {
-			if !strings.Contains(preview, path+" = "+m.tr("dns.auto")+"  ·  "+m.tr("tun.settings.source")) ||
-				!strings.Contains(diagnostics, path+" · ") || !strings.Contains(diagnostics, "("+m.tr("dns.auto")+")") {
+		if !strings.Contains(preview, "tun.stack = "+m.tr("tun.settings.coreDefault")+" (mips)") ||
+			!strings.Contains(preview, "tun.strict-route = "+m.tr("tun.settings.coreDefault")+" (false)") {
+			t.Fatalf("preview failed to identify omitted fields: %s", preview)
+		}
+		for path, item := range map[string]struct{ value, origin string }{
+			"tun.device":   {m.tr("tun.settings.coreDefault"), "customization.origin.profile"},
+			"tun.mtu":      {m.tr("tun.settings.coreDefault"), "customization.origin.global"},
+			"tun.dns-mode": {"auto", "customization.origin.profile"},
+		} {
+			if !strings.Contains(preview, path+" = "+item.value+"  ·  "+m.tr("tun.settings.source")) ||
+				!strings.Contains(diagnostics, m.tr("customization.managed_tun_field", path, m.tr(item.origin), item.value)) {
 				t.Fatalf("missing automatic value for %s in %s:\n%s\n%s", path, lang, preview, diagnostics)
 			}
 		}

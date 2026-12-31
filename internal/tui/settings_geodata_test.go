@@ -146,7 +146,19 @@ func TestGeoManagerShowsSourcesAndRespectsServiceState(t *testing.T) {
 		if m.form != geoForm || m.targetVisible("geo.run") {
 			t.Fatal("inventory should open before preparing files")
 		}
+		before := findTarget(t, m, "geo.close")
+		for _, name := range app.DefaultGeoFiles() {
+			if !strings.Contains(ansi.Strip(m.screen), name) {
+				t.Fatalf("first inventory frame omitted %s", name)
+			}
+		}
+		if strings.Contains(ansi.Strip(m.screen), m.tr("geo.state.missing")) {
+			t.Fatal("the form reported a missing database before checking the inventory")
+		}
 		m, _ = update(m, inlineOperationMsg(t, read))
+		if after := findTarget(t, m, "geo.close"); after != before {
+			t.Fatal("reading the catalog moved the dialog footer")
+		}
 		for _, lang := range []string{i18n.English, i18n.Chinese} {
 			m.locale = i18n.New(lang)
 			for _, size := range [][2]int{{40, 16}, {52, 24}, {80, 24}, {120, 32}, {160, 45}} {

@@ -28,16 +28,6 @@ func (m *Model) notifyCopyRequest(write tea.Cmd, template bool) tea.Cmd {
 	return write
 }
 
-func (m *Model) savedAddressCurrent(generation string) bool {
-	if !m.snapshot.Installed || m.snapshotStale || generation != m.snapshot.Generation {
-		return false
-	}
-	// A ready heartbeat can report a hot reload before the full settings
-	// refresh, which waits for the copy job. A restart alone is harmless.
-	observed := m.runtime.source.Generation
-	return observed == "" || observed == generation || !m.runtime.listsObsolete(&m.snapshot)
-}
-
 type controlCopyMsg struct {
 	id         uint64
 	action     string
@@ -80,7 +70,7 @@ func (m *Model) acceptControlCopy(msg controlCopyMsg) tea.Cmd {
 	if cancelled || !p.CanCopyAccessValue(msg.action) {
 		return nil
 	}
-	if msg.write == nil || !m.savedAddressCurrent(msg.generation) {
+	if msg.write == nil || !m.savedSettingsCurrent(msg.generation) {
 		p.Problem = m.tr("access.controlCopyFailed")
 		return nil
 	}

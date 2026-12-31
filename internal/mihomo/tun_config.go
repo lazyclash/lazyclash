@@ -38,8 +38,12 @@ func ReadTUNConfig(raw []byte) (TUNConfig, error) {
 	var cfg struct {
 		TUN TUNConfig `yaml:"tun"`
 	}
-	cfg.TUN.AutoRoute = true
-	cfg.TUN.AutoDetectInterface = true
+	// Mirror Mihomo's RawTun defaults only for runtime checks. In particular,
+	// an omitted dns-hijack still needs a resolver even with dns-mode disabled.
+	cfg.TUN = TUNConfig{
+		Stack: "mips", AutoRoute: true, AutoDetectInterface: true,
+		DNSHijack: []string{"0.0.0.0:53"}, RouteExcludeAddress: []string{},
+	}
 	if err := yaml.Unmarshal(raw, &cfg); err != nil {
 		return TUNConfig{}, diag.New("diagnostic.config.tun", "invalid Mihomo TUN configuration")
 	}
@@ -51,6 +55,20 @@ func sameTUNList(expected, actual []string) bool {
 		return true
 	}
 	return equalTUNEntries(slices.Clone(expected), slices.Clone(actual))
+}
+
+func sameTUNDNSHijack(expected, actual []string) bool {
+	if expected == nil {
+		return true
+	}
+	canonical := func(entries []string) []string {
+		out := slices.Clone(entries)
+		for i, entry := range out {
+			out[i] = strings.Replace(entry, "any:", "0.0.0.0:", 1)
+		}
+		return out
+	}
+	return equalTUNEntries(canonical(expected), canonical(actual))
 }
 
 // GET /configs serializes netip.Prefix values in canonical form. Do not
@@ -88,7 +106,7 @@ func (t TUNConfig) Matches(actual TUNConfig) bool {
 		(t.Table == 0 || t.Table == actual.Table) && (t.Rule == 0 || t.Rule == actual.Rule) &&
 		(t.Fallback == 0 || t.Fallback == actual.Fallback) &&
 		sameTUNList(t.RouteAddressSet, actual.RouteAddressSet) && sameTUNList(t.RouteExcludeAddressSet, actual.RouteExcludeAddressSet) &&
-		sameTUNList(t.DNSHijack, actual.DNSHijack) && sameTUNPrefixes(t.Inet6Address, actual.Inet6Address) &&
+		sameTUNDNSHijack(t.DNSHijack, actual.DNSHijack) && sameTUNPrefixes(t.Inet6Address, actual.Inet6Address) &&
 		sameTUNPrefixes(t.RouteAddress, actual.RouteAddress) && sameTUNPrefixes(t.RouteExcludeAddress, actual.RouteExcludeAddress)
 }
 

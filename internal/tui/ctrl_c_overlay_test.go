@@ -43,7 +43,7 @@ func TestCtrlCNoticeShieldsCoveredActions(t *testing.T) {
 		action string
 		height int
 	}{
-		{"tun.confirm", 21},
+		{"tun.confirm", 24},
 		{"ports.apply", 12},
 		{deleteConfirm, 14},
 	} {

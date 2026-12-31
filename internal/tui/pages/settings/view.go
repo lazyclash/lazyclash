@@ -81,16 +81,9 @@ func (o Options) Select(id string) widget.Select {
 	case "settings.logLevel":
 		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
 	case "settings.geodataLoader":
-		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []widget.MenuItem{
-			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
-			{ID: "standard", Label: o.Locale.T("settings.loaderStandard")},
-		}}
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.GeodataLoader, Items: coreLoaderItems}
 	case "settings.findProcessMode":
-		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []widget.MenuItem{
-			{ID: "strict", Label: o.Locale.T("settings.processAsNeeded")},
-			{ID: "always", Label: o.Locale.T("settings.processAlways")},
-			{ID: "off", Label: o.Locale.T("settings.processOff")},
-		}}
+		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.FindProcessMode, Items: coreProcessItems}
 	}
 	return widget.Select{}
 }

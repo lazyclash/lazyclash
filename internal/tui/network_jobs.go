@@ -16,7 +16,6 @@ type networkMsg struct {
 	kind               string
 	coreReview         *app.CoreRestartConfirmation
 	settings           app.RuntimeSettings
-	addresses          []app.BindAddressOption
 	auth               app.ProxyAuthSettings
 	passwords          map[string]string
 	secret, generation string
@@ -28,31 +27,83 @@ type networkMsg struct {
 	saveOutcome
 }
 
+func (m *Model) savedSettingsCurrent(generation string) bool {
+	if !m.snapshot.Installed || m.snapshotStale || generation != m.snapshot.Generation {
+		return false
+	}
+	// A ready heartbeat can report a hot reload before the full settings
+	// refresh, which waits for foreground reads. A restart alone is harmless.
+	observed := m.runtime.source.Generation
+	return observed == "" || observed == generation || !m.runtime.listsObsolete(&m.snapshot)
+}
+
 func (m *Model) loadNetwork() tea.Cmd {
+	p, s := &m.network, &m.snapshot
+	generation, settings := s.Generation, s.RuntimeSettings
+	current := m.snapshotReady && s.ConfigReady && m.snapshotReadError == nil && generation != "" && m.savedSettingsCurrent(generation)
+	switch p.Kind {
+	case "tun":
+		if editor := s.TUNEditor; current && editor != nil && editor.Generation == generation {
+			return m.showNetworkEditor(networkMsg{tun: *editor})
+		}
+	case "proxy", "rules", "lan":
+		if current {
+			return m.showNetworkEditor(networkMsg{settings: settings, generation: generation})
+		}
+	}
+
+	// Keep the page (or the previous error on retry) visible during short
+	// reads. Credentials are read only on demand, never from a snapshot.
 	ctx := m.newJob("ports-load")
-	id, backend, kind := m.id, m.backend, m.network.Kind
-	generation, snapshotSettings := m.snapshot.Generation, m.snapshot.RuntimeSettings
-	m.network.Step, m.network.Problem, m.network.Cancelling = "loading", "", false
-	m.message = m.tr("ports.loading_message")
-	return tea.Batch(func() tea.Msg {
-		if kind == "tun" {
-			editor, err := backend.(tunSettingsBackend).GetTUNSettings(ctx)
-			return networkMsg{id: id, kind: "load", tun: editor, generation: generation, err: err}
-		}
-		if kind == "auth" {
-			users, passwords, err := backend.GetProxyAuthEditor(ctx, snapshotSettings, generation)
-			return networkMsg{id: id, kind: "load", auth: users, passwords: passwords, generation: generation, err: err}
-		}
-		s, err := backend.GetRuntimeSettings(ctx)
-		result := networkMsg{id: id, kind: "load", settings: s, generation: generation, err: err}
-		if kind == "control" && err == nil {
-			result.secret, result.err = backend.GetControllerSecret(ctx, s, generation)
-		}
-		if kind == "lan" && err == nil {
-			result.addresses = backend.BindAddressOptions(ctx)
+	id, backend, kind := m.id, m.backend, p.Kind
+	if p.Step != "load-error" {
+		p.Step = "opening"
+	}
+	return m.readSettings(func() tea.Msg {
+		result := networkMsg{id: id, kind: "load", settings: settings, generation: generation}
+		switch kind {
+		case "tun":
+			result.tun, result.err = backend.(tunSettingsBackend).GetTUNSettings(ctx)
+		case "auth":
+			result.auth, result.passwords, result.err = backend.GetProxyAuthEditor(ctx, settings, generation)
+		default:
+			if !current {
+				result.settings, result.err = backend.GetRuntimeSettings(ctx)
+			}
+			if kind == "control" && result.err == nil {
+				result.secret, result.err = backend.GetControllerSecret(ctx, result.settings, generation)
+			}
 		}
 		return result
-	}, m.spinner.Tick)
+	})
+}
+
+func (m *Model) showNetworkEditor(msg networkMsg) tea.Cmd {
+	p := &m.network
+	generation := msg.generation
+	if p.Kind == "tun" {
+		generation = msg.tun.Generation
+	}
+	if !m.savedSettingsCurrent(generation) || p.Kind == "tun" && generation == "" {
+		p.Step, p.Focus, p.Problem = "load-error", "ports.retry", m.tr("diagnostic.settings.editChanged")
+		return nil
+	}
+	p.Step, p.Problem, p.Reveal = "edit", "", true
+	switch p.Kind {
+	case "tun":
+		p.InitTUN(msg.tun)
+	case "auth":
+		p.InitAuth(msg.auth, msg.passwords)
+		p.Access.Generation = generation
+	default:
+		p.Current = msg.settings
+		m.networkEditor().LoadAccess(generation, msg.secret)
+	}
+	p.CheckLoadedAreas(m.locale)
+	if p.Kind == "lan" && p.Step == "edit" && m.snapshot.Service.Active {
+		return m.networkEditor().LoadBindAddresses(m.ctx, m.backend.BindAddressOptions)
+	}
+	return nil
 }
 
 func (m *Model) prepareNetwork() tea.Cmd {

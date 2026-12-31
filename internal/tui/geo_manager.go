@@ -144,7 +144,7 @@ func (m *Model) renderGeoManager(base string) (string, []layout.Region) {
 		Method: m.downloads.Saved.Normalized().Method, Spinner: m.decorations.Spinner(m.spinner.View(), theme.Accent), Message: g.result, Failed: g.failed,
 		Auto: m.snapshot.CoreSettings.GeoAutoUpdate == "on", Interval: m.snapshot.CoreSettings.GeoUpdateInterval}
 	if g.readCancel != nil {
-		view.Message, view.Failed = m.tr("geo.reading"), false
+		view.Reading, view.Failed = true, false
 	} else if g.err != nil {
 		view.Message, view.Failed = m.localizeError(g.err), true
 	}
@@ -165,6 +165,10 @@ func (m *Model) renderGeoManager(base string) (string, []layout.Region) {
 		g.focus = ids[0]
 	}
 	var buttons []widget.ButtonSpec
+	if g.readCancel != nil && !m.busy && m.snapshot.Installed {
+		// Keep the footer in place without allowing an unverified operation.
+		ids = append(ids, "geo.run")
+	}
 	for _, id := range ids {
 		switch id {
 		case "geo.close":
@@ -172,7 +176,9 @@ func (m *Model) renderGeoManager(base string) (string, []layout.Region) {
 		case "geo.method":
 			buttons = append(buttons, m.modalButton(id, m.tr("geo.method"), widget.ButtonSecondary, g.focus))
 		case "geo.run":
-			buttons = append(buttons, m.modalButton(id, run, widget.ButtonPrimary, g.focus))
+			button := m.modalButton(id, run, widget.ButtonPrimary, g.focus)
+			button.Options.Disabled = g.readCancel != nil
+			buttons = append(buttons, button)
 		}
 	}
 	footer := widget.FooterButtons(inner, buttons...)

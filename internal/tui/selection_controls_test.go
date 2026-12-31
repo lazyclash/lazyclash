@@ -47,7 +47,10 @@ func TestOverviewModeSegmentsStayCenteredWhenWrapped(t *testing.T) {
 								t.Fatalf("choice %s has no hit region", id)
 							}
 							painted := settingsPaintedTarget(t, body, block.Targets, id)
-							label := o.Locale.T("dashboard." + id)
+							label := strings.TrimPrefix(id, "mode.")
+							if language == i18n.Chinese {
+								label = []string{"规则", "全局", "直连"}[i]
+							}
 							selected := id == "mode.rule"
 							marker := " "
 							if id == o.Focus {

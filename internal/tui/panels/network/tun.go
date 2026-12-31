@@ -1,8 +1,8 @@
 package network
 
 import (
-	"cmp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -12,18 +12,25 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 const (
 	tunFieldPrefix = "tun.field."
 	tunStackPrefix = tunFieldPrefix + "stack."
-	TUNDNSModeID   = tunFieldPrefix + "dns-mode"
+	tunDNSPrefix   = tunFieldPrefix + "dns-mode."
+	tunHijackID    = tunFieldPrefix + "dns-hijack"
+	tunExcludeID   = tunFieldPrefix + "route-exclude-address"
+	TUNEnableID    = "tun.enable"
 )
 
 type TUNDraft struct {
 	app.TUNEditor
-	Original mihomo.TUNSettings
+	Original    mihomo.TUNSettings
+	invalidList string
+	editedLists map[string]bool
 }
 
 func (p *Model) InitTUN(editor app.TUNEditor) {
@@ -33,6 +40,8 @@ func (p *Model) InitTUN(editor app.TUNEditor) {
 
 func (p *Model) loadTUNInputs(settings mihomo.TUNSettings) {
 	p.TUN.Settings = settings
+	p.TUN.invalidList = ""
+	p.TUN.editedLists = make(map[string]bool)
 	p.Step, p.Focus, p.Reveal, p.Problem = "edit", p.FirstField(), true, ""
 	p.Access.Inputs = make(map[string]*textinput.Model)
 	for _, key := range []string{"device", "mtu"} {
@@ -42,8 +51,14 @@ func (p *Model) loadTUNInputs(settings mihomo.TUNSettings) {
 		p.Access.Inputs[tunFieldPrefix+key] = &v
 	}
 	p.Access.Areas = make(map[string]*textarea.Model)
-	for _, key := range []string{"dns-hijack", "route-exclude-address"} {
-		p.Access.Areas[tunFieldPrefix+key] = widget.NewTextarea(tunListText(settings.Value(key).([]string)), "", 2)
+	for _, field := range []struct {
+		id               string
+		minRows, maxRows int
+	}{{tunHijackID, 1, 4}, {tunExcludeID, 3, 6}} {
+		items := settings.Value(strings.TrimPrefix(field.id, tunFieldPrefix)).([]string)
+		area := widget.NewTextarea(tunListText(items), "", field.minRows)
+		area.DynamicHeight, area.MinHeight, area.MaxHeight = true, field.minRows, field.maxRows
+		p.Access.Areas[field.id] = area
 	}
 }
 
@@ -60,6 +75,54 @@ func tunListText(items []string) string {
 	return strings.Join(lines, "\n")
 }
 
+func tunListPaste(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	if !strings.ContainsAny(text, ",，") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		items := strings.FieldsFunc(strings.TrimSpace(line), func(r rune) bool { return r == ',' || r == '，' })
+		for j := range items {
+			items[j] = strings.TrimSpace(items[j])
+		}
+		lines[i] = strings.Join(items, "\n")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Let the form scroll again when the focused list reaches its edge.
+func (p *Model) scrollTUNList(mouse tea.Mouse, targets []layout.Region) bool {
+	area := p.Textarea(p.Focus)
+	if area == nil {
+		return false
+	}
+	hit, ok := layout.Find(targets, p.Focus)
+	if !ok || !hit.Contains(mouse.X, mouse.Y) {
+		return false
+	}
+	before := area.ScrollYOffset()
+	if mouse.Button == tea.MouseWheelUp {
+		if before == 0 {
+			return false
+		}
+		area.PageUp()
+		if area.ScrollYOffset() == before {
+			area.PageUp()
+		}
+	} else {
+		if area.ScrollPercent() >= 1 {
+			return false
+		}
+		area.PageDown()
+		if area.ScrollYOffset() == before {
+			area.PageDown()
+		}
+	}
+	return area.ScrollYOffset() != before
+}
+
 // Keep partially entered text in the Bubbles editors until review. A bad
 // address must not discard edits in another field or change the saved policy.
 func (p *Model) tunProposal() (mihomo.TUNSettings, string, error) {
@@ -74,7 +137,9 @@ func (p *Model) tunProposal() (mihomo.TUNSettings, string, error) {
 			}
 		} else if area := p.Textarea(id); area != nil {
 			text = area.Value()
-			if text == tunListText(next.Value(key).([]string)) {
+			// Editing back to the displayed default (including an empty
+			// list) is an explicit choice. Unvisited lists remain omitted.
+			if !p.TUN.editedLists[id] && text == tunListText(next.Value(key).([]string)) {
 				continue
 			}
 		} else {
@@ -92,10 +157,25 @@ func (p *Model) tunProposal() (mihomo.TUNSettings, string, error) {
 func (m Editor) ReviewTUN() {
 	p := m.Panel
 	next, id, err := p.tunProposal()
+	p.TUN.invalidList = ""
 	if err != nil {
 		p.Problem, p.Focus, p.Reveal = m.Locale.Error(err), id, true
 		if input := p.Field(id); input != nil {
 			input.Err = err
+		} else if area := p.Textarea(id); area != nil {
+			// The core reports entry numbers. Empty lines and comma-separated
+			// entries make those differ from the line the user needs to edit.
+			key := strings.TrimPrefix(id, tunFieldPrefix)
+			line, content := 0, area.Value()
+			for text := range strings.SplitSeq(content, "\n") {
+				line++
+				if _, issue := (mihomo.TUNSettings{}).With(key, text); issue != nil {
+					p.TUN.invalidList = id
+					p.Problem = m.Locale.T(id+".invalid", line)
+					focusTUNLine(area, line-1, len(content))
+					break
+				}
+			}
 		}
 		return
 	}
@@ -105,51 +185,50 @@ func (m Editor) ReviewTUN() {
 	}
 }
 
-func (p *Model) tunStack() widget.Segmented {
-	return widget.Segmented{
-		Items: []widget.Segment{
-			{ID: tunStackPrefix + "mips", Label: "Mips"},
-			{ID: tunStackPrefix + "mixed", Label: "Mixed"},
-			{ID: tunStackPrefix + "system", Label: "System"},
-			{ID: tunStackPrefix + "gvisor", Label: "gVisor"},
-		},
-		Selected: tunStackPrefix + p.TUN.Settings.Value("stack").(string),
-		Focused:  p.Focus, PointerFocus: p.PointerFocus,
+// Textarea positions are relative to the scrolled, soft-wrapped viewport.
+// Seek the first display row of the invalid logical line without moving the
+// cursor one line at a time (each move recalculates the viewport).
+func focusTUNLine(area *textarea.Model, row, size int) {
+	offset := area.ScrollYOffset()
+	y := row
+	if area.PositionAt(0, y-offset).Row < row {
+		y = sort.Search(size+1, func(n int) bool { return area.PositionAt(0, n-offset).Row >= row })
 	}
+	area.BeginSelection(0, y-offset)
+	area.EndSelection()
 }
 
-func (m Editor) TUNDNSMode() widget.Select {
-	return widget.Select{
-		Icons: m.Rows.Icons, Layout: widget.SelectField, Value: cmp.Or(m.Panel.TUN.Settings.DNSMode, "auto"),
-		Items: []widget.MenuItem{
-			{ID: "auto", Label: m.Locale.T("dns.auto")},
-			{ID: "disabled", Label: m.Locale.T("tun.dns.disabled")},
-			{ID: "hijack", Label: m.Locale.T("tun.dns.hijack")},
-			{ID: "native", Label: m.Locale.T("tun.dns.native")},
-		},
+func (p *Model) tunChoices(id string) widget.Segmented {
+	group := widget.Segmented{Focused: p.Focus, PointerFocus: p.PointerFocus}
+	switch {
+	case strings.HasPrefix(id, tunStackPrefix):
+		group.Selected = tunStackPrefix + p.TUN.Settings.Value("stack").(string)
+		group.Items = []widget.Segment{
+			widget.ValueSegment(tunStackPrefix, "mips"),
+			widget.ValueSegment(tunStackPrefix, "mixed"),
+			widget.ValueSegment(tunStackPrefix, "system"),
+			widget.ValueSegment(tunStackPrefix, "gvisor"),
+		}
+	case strings.HasPrefix(id, tunDNSPrefix):
+		group.Selected = tunDNSPrefix + p.TUN.Settings.DNSMode
+		group.Items = []widget.Segment{
+			{ID: tunDNSPrefix, Label: networkview.UnsetDNSMode},
+			widget.ValueSegment(tunDNSPrefix, "disabled"),
+			widget.ValueSegment(tunDNSPrefix, "native"),
+			widget.ValueSegment(tunDNSPrefix, "hijack"),
+		}
 	}
-}
-
-func (m Editor) ChooseTUNDNSMode(value string) {
-	p := m.Panel
-	p.Focus, p.Reveal = TUNDNSModeID, true
-	if !slices.ContainsFunc(m.TUNDNSMode().Items, func(item widget.MenuItem) bool { return item.ID == value }) {
-		return
-	}
-	if value == "auto" {
-		value = ""
-	}
-	p.setTUNValue("dns-mode", value)
+	return group
 }
 
 func (p *Model) setTUNValue(key, value string) {
 	settings := p.TUN.Settings
-	if key == "auto-route" && value == "false" {
+	if key == "auto-route" && value == "false" && settings.Value("auto-redirect") == true {
 		// Redirection requires routing. Review shows both changes together.
 		settings.AutoRedirect = nil
 	}
 	if next, err := settings.With(key, value); err == nil {
-		p.TUN.Settings, p.Problem = next, ""
+		p.TUN.Settings, p.Problem, p.TUN.invalidList = next, "", ""
 	}
 }
 
@@ -162,7 +241,8 @@ func (p *Model) tunSwitch(id string) widget.Switch {
 	}
 }
 
-func (p *Model) ActivateTUNField(id string, animate func(string, bool)) tea.Cmd {
+func (m Editor) ActivateTUNField(id string, animate func(string, bool)) tea.Cmd {
+	p := m.Panel
 	if id == "tun.reset" {
 		p.loadTUNInputs(mihomo.TUNSettings{})
 		return nil
@@ -171,8 +251,9 @@ func (p *Model) ActivateTUNField(id string, animate func(string, bool)) tea.Cmd 
 		_, cmd := p.ActivateField(id, animate)
 		return cmd
 	}
-	if p.tunStack().Enabled(id) {
-		p.setTUNValue("stack", strings.TrimPrefix(id, tunStackPrefix))
+	if p.tunChoices(id).Enabled(id) {
+		key, value, _ := strings.Cut(strings.TrimPrefix(id, tunFieldPrefix), ".")
+		p.setTUNValue(key, value)
 		p.Focus, p.Reveal = id, true
 		return nil
 	}

@@ -3,30 +3,39 @@ package network
 import (
 	"image"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-func (m Editor) TUNFields(d *modal.Document, family string, menu *widget.Menu) {
+func (m Editor) TUNFields(d *modal.Document, version string) {
 	p := m.Panel
 	keys := mihomo.TUNSettingKeys()
 	labels := make([]widget.InputLabel, len(keys))
 	for i, key := range keys {
-		labels[i].Text = m.Locale.T(tunFieldPrefix + key)
+		id := tunFieldPrefix + key
+		labels[i] = widget.InputLabel{
+			Text: m.Locale.T(id), Hover: d.Hover,
+			Tooltip: layout.Tooltip{Owner: id, Text: m.Locale.T(id+".tooltip") + "\ntun." + key, HasConfigKey: true},
+		}
 	}
 	columns := widget.NewFieldLayout(d.Width, 22, d.Icons, labels...)
 	if columns.Offset > 0 && columns.Width > 40 {
 		columns.Offset, columns.Width = d.Width-40, 40
 	}
+	device, mtu := mihomo.LinuxTUNDefaults(version)
 	compact := m.Height < 36
-	d.Blank()
+	if m.Height >= 27 {
+		d.Blank()
+	}
 	for i, key := range keys {
 		id, label := tunFieldPrefix+key, labels[i]
 		switch key {
@@ -41,81 +50,98 @@ func (m Editor) TUNFields(d *modal.Document, family string, menu *widget.Menu) {
 		default:
 			d.PreferGap()
 		}
-		if input := p.Field(id); input != nil {
-			input.Placeholder = m.Locale.T("dns.auto")
+		switch {
+		case p.Field(id) != nil:
+			input := p.Field(id)
+			input.Placeholder = m.Locale.T("tun.settings.coreDefault")
+			if key == "device" && device != "" {
+				input.Placeholder = device
+			} else if key == "mtu" && mtu > 0 {
+				input.Placeholder = strconv.Itoa(mtu)
+			}
 			o := m.accessInputOptions(id, columns.Width)
 			o.Compact, o.Plain = compact, d.Plain
 			AppendAccessFields(d, 0, columns.Input(input, o, label))
-			if key == "mtu" {
-				d.Value(m.Locale.T("tun.ip_family"), family)
-			}
-			continue
-		}
-
-		ink, row := theme.Muted, 0
-		var control layout.Block
-		switch {
-		case key == "stack":
-			m.tunStackRow(d, columns, label)
-			continue
-		case id == TUNDNSModeID:
-			focused := d.Pointer.Keyboard(p.Focus) == id
-			face, hit := m.TUNDNSMode().Render(id, widget.ButtonOptions{
-				Decorations: d.Decorations, Surface: theme.ModalBackground, Plain: d.Plain,
-				Focused: focused, Hovered: d.Hover == id,
-			}, menu.SelectOpen(id), columns.Width)
-			control = layout.Block{Lines: []string{face}, Targets: []layout.Region{hit}}
-			if focused {
-				ink = theme.Accent
-			}
+		case key == "stack" || key == "dns-mode":
+			m.tunChoiceRow(d, columns, label, p.tunChoices(id+"."))
 		case p.Textarea(id) != nil:
-			area := p.Textarea(id)
-			area.Placeholder = m.Locale.T("tun.settings.none")
-			focused := p.Focus == id
-			if focused {
-				area.Focus()
-				ink = theme.Accent
-			} else {
-				area.Blur()
-			}
-			if focused && p.Problem != "" {
-				ink = theme.Error
-			}
-			edge := widget.InputBorder(focused, d.Hover == id, ink == theme.Error)
-			multiline := area.LineCount() > 1 || ansi.StringWidth(area.Value()) >= columns.Width-4
-			if compact && !multiline {
-				line := widget.ModalTextarea(area, columns.Width-4, 1, edge, nil)
-				control.Lines = widget.InputFrame(line, columns.Width, edge, theme.ModalBackground)[1:2]
-			} else {
-				height := 3
-				if multiline {
-					height = 4
-				}
-				control.Lines = widget.ModalTextarea(area, columns.Width, height, edge, d.Decorations)
-				row = 1
-			}
-			control.Targets = []layout.Region{{ID: id, W: columns.Width, H: len(control.Lines), InputOffset: image.Pt(2, row)}}
+			m.tunListRow(d, columns, label)
 		default:
-			row := m.Rows.Switch(id, label.Text, d.Width, p.tunSwitch(id), d.Pointer.Keyboard(p.Focus), layout.Tooltip{})
+			row := m.Rows.Switch(id, label.Text, d.Width, p.tunSwitch(id), d.Pointer.Keyboard(p.Focus), label.Tooltip)
 			AppendAccessFields(d, 0, row)
-			continue
 		}
-		caption := columns.Caption(label, ink, theme.ModalBackground, false, d.Decorations)
-		AppendAccessFields(d, 0, columns.Place(caption, control, row))
 	}
-	d.Hint(m.Locale.T("tun.settings.list"))
 }
 
-func (m Editor) tunStackRow(d *modal.Document, columns widget.FieldLayout, label widget.InputLabel) {
-	group := m.Panel.tunStack()
+func (p *Model) inlineTUNProblem() bool {
+	return p.Kind == "tun" && p.Step == "edit" && p.TUN.invalidList != "" && p.Problem != ""
+}
+
+func (m Editor) tunListRow(d *modal.Document, columns widget.FieldLayout, label widget.InputLabel) {
+	p, id := m.Panel, label.Tooltip.Owner
+	area := p.Textarea(id)
+	area.Placeholder = m.Locale.T(id + ".placeholder")
+	ink := theme.Muted
+	if p.Focus == id {
+		area.Focus()
+		ink = theme.Accent
+	} else {
+		area.Blur()
+	}
+	invalid := p.inlineTUNProblem() && p.TUN.invalidList == id
+	if invalid {
+		ink = theme.Error
+	}
+	edge := widget.InputBorder(p.Focus == id, d.Hover == id, invalid)
+	// Bubbles measures wrapped lines at the new content width before the
+	// frame is drawn. On short screens keep both sides but omit its caps.
+	if contentWidth := columns.Width - 4; area.Width() != contentWidth {
+		area.SetWidth(contentWidth)
+	}
+	decorations := d.Decorations
+	compact := m.Height < 27
+	if compact {
+		decorations = nil
+	}
+	lines := widget.ModalTextarea(area, columns.Width, area.Height()+2, edge, decorations)
+	row := 1
+	if compact {
+		lines, row = lines[1:len(lines)-1], 0
+		// Leave half a cell between adjacent fields even when the dialog
+		// cannot afford a full line of padding between them.
+		if len(lines) > 1 {
+			for _, end := range []struct {
+				y    int
+				mark string
+			}{{0, "╷"}, {len(lines) - 1, "╵"}} {
+				side := theme.Render(end.mark, edge, theme.ModalBackground, false)
+				lines[end.y] = side + ansi.Cut(lines[end.y], 1, columns.Width-1) + side
+			}
+		}
+	}
+	control := layout.Block{Lines: lines, Targets: []layout.Region{{ID: id, W: columns.Width, H: len(lines), InputOffset: image.Pt(2, row)}}}
+	caption := columns.Caption(label, ink, theme.ModalBackground, false, d.Decorations)
+	AppendAccessFields(d, 0, columns.Place(caption, control, row))
+	if invalid {
+		message := strings.Split(layout.Wrap(p.Problem, columns.Width), "\n")
+		for _, line := range columns.Below(message) {
+			d.Line(theme.Render(line, theme.Error, theme.ModalBackground, false))
+		}
+		if p.Focus == id {
+			d.FocusedRowEnd = len(d.Lines)
+		}
+	}
+}
+
+func (m Editor) tunChoiceRow(d *modal.Document, columns widget.FieldLayout, label widget.InputLabel, group widget.Segmented) {
 	group.Shape, group.Surface = m.Shape, theme.ModalBackground
 	group.Plain, group.Hovered = d.Plain, d.Hover
 	if group.Rows(columns.Width) > 1 {
-		// Four 8-cell segments fit in 32 cells. Give the stack its own
-		// row before wrapping into two even pairs on very small screens.
-		columns = widget.NewFieldLayout(d.Width, 32, d.Icons, label)
-		if columns.Width < 32 {
-			columns.Width = min(16, columns.Width)
+		// Give all four segments their own row before wrapping into pairs.
+		fullWidth := len(group.Items) * group.MinSegmentWidth()
+		columns = widget.NewFieldLayout(d.Width, fullWidth, d.Icons, label)
+		if columns.Width < fullWidth {
+			columns.Width = min(fullWidth/2, columns.Width)
 		}
 	}
 	control := group.Layout(columns.Width)
@@ -128,63 +154,28 @@ func (m Editor) tunStackRow(d *modal.Document, columns widget.FieldLayout, label
 	}
 	caption := columns.Caption(label, ink, theme.ModalBackground, false, d.Decorations)
 	block := columns.Place(caption, control, 0)
-	// A click on the caption must not select the first stack.
-	block.Targets[0].InputLabel = image.Rectangle{}
-	AppendAccessFields(d, 0, block)
-}
-
-func (m Editor) tunReviewValue(key string, v any) string {
-	switch value := v.(type) {
-	case bool:
-		if value {
-			return m.Locale.T("tun.settings.on")
-		}
-		return m.Locale.T("tun.settings.off")
-	case nil:
-		return m.Locale.T("dns.auto")
-	case []string:
-		if len(value) == 0 {
-			return m.Locale.T("tun.settings.none")
-		}
-	case string:
-		switch key {
-		case "stack":
-			for _, item := range m.Panel.tunStack().Items {
-				if item.ID == tunStackPrefix+value {
-					return item.Label
-				}
-			}
-		case "dns-mode":
-			choice := m.TUNDNSMode()
-			choice.Value = value
-			return choice.Label()
-		}
+	// The caption and its help icon must never select a segment.
+	for i := range block.Targets {
+		block.Targets[i].InputLabel = image.Rectangle{}
 	}
-	return mihomo.TUNFieldText(v)
+	AppendAccessFields(d, 0, block)
 }
 
 func (m Editor) TUNReview(d *modal.Document) {
 	d.Label(m.Locale.T("tun.settings.review"))
 	draft := &m.Panel.TUN
 	for _, key := range mihomo.TUNSettingKeys() {
-		before, after := draft.Original.Value(key), draft.Settings.Value(key)
+		before, after := draft.Original.SavedValue(key), draft.Settings.SavedValue(key)
 		if !reflect.DeepEqual(before, after) {
-			d.ReviewRow(m.Locale.T(tunFieldPrefix+key), m.tunReviewValue(key, before)+" → "+m.tunReviewValue(key, after))
+			d.ReviewRow(m.Locale.T(tunFieldPrefix+key), networkview.TUNValue(m.Locale, key, before)+" → "+networkview.TUNValue(m.Locale, key, after))
 		}
 	}
-}
-
-func (m Editor) TUNWarnings(d *modal.Document) {
-	p := m.Panel
-	s := p.TUN.Settings
-	impact := mihomo.NativeTUNImpact(s.Value("auto-route") == true, s.DNSMode)
-	if impact.ManualRoutes {
+	before := mihomo.NativeTUNImpact(draft.Original.Value("auto-route") == true, draft.Original.DNSMode)
+	after := mihomo.NativeTUNImpact(draft.Settings.Value("auto-route") == true, draft.Settings.DNSMode)
+	if after.ManualRoutes && !before.ManualRoutes {
 		d.Line(theme.Render(m.Locale.T("tun.settings.manual"), theme.Warning, theme.ModalBackground, false))
 	}
-	if impact.SystemDNS {
+	if m.TUN && (before.SystemDNS != after.SystemDNS || after.SystemDNS && draft.Original.DNSMode != draft.Settings.DNSMode) {
 		d.Line(theme.Render(m.Locale.T("tun.settings.nativeDNS"), theme.Warning, theme.ModalBackground, false))
-	}
-	if strings.Trim(p.Textarea(tunFieldPrefix+"dns-hijack").Value(), " ,\t\r\n") != "" {
-		d.Hint(m.Locale.T("tun.settings.dnsImpact"))
 	}
 }

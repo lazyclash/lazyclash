@@ -98,7 +98,15 @@ python3 scripts/overview-pty.py --lang zh-Hans --profile truecolor --scenario ru
 
 用 `python3 scripts/overview-pty.py --scenario desktop` 检查概览「代理设置」的整行悬停高亮。脚本在 160×45 下依次指向名称、齿轮、状态文字、开关和行内空白，核对控件配色与点击范围，并检查移出卡片后底色是否恢复。
 
-用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，模拟启动被拒，检查错误通知约 8 秒后消失，内核状态卡仍保留限频原因。再次重试成功后，成功通知保留约 3 秒。改用 `--scenario tun-notices` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景还会以 160×45、120×32 和 80×24 打开虚拟网卡设置，检查直接输入、协议栈分段选择、开关、DNS 模式下拉框和恢复默认设置。该场景使用模拟授权，不执行 sudo 或修改路由。
+用 `python3 scripts/overview-pty.py --scenario start-limit --profile truecolor` 在 239×54、80×24 和 160×45 检查 systemd 启动限频提示。脚本在 160×45 点击「重试」，模拟启动被拒，检查错误通知约 8 秒后消失，内核状态卡仍保留限频原因。再次重试成功后，成功通知保留约 3 秒。
+
+用 `./scripts/project-go test ./internal/tui -run '^TestTUNSettings(Gears|Fallback)'` 验证概览和设置页的齿轮在首帧显示全部十项参数。缺少当前配置的参数时，检查补读在 150 毫秒后才显示提示，取消或读取完成后迟到的提示不影响编辑。配置已更换时，旧结果应失效，重试会打开新配置。
+
+用 `python3 scripts/overview-pty.py --scenario tun-notices --profile truecolor` 可在 160×45 验证首次 TUN 授权提示由切换结果替换，启用和关闭成功通知各保留约 3 秒。该场景还会以 160×45、120×32 和 80×24 打开虚拟网卡设置，检查默认占位提示、用 `F1` 和悬停图标查看说明、协议栈与系统 DNS 分段选择（保留 `mips`、`native` 等原值，`auto` 表示省略 `dns-mode`）、开关、列表粘贴与自适应高度、变更审阅和恢复默认设置。确认「授权并开启」和顶部开关都进入整机确认，直接按 Enter 取消后保留草稿。该场景使用模拟授权，不执行 sudo 或修改路由。
+
+验证虚拟网卡默认值时，分别检查订阅原文、生成的 YAML 和 Mihomo 的 `GET /configs`。原文保持不变，生成的 YAML 只包含明确保存的受管字段，内核回读则可能补齐默认值。只改 MTU 后应保留高级覆写，其余九项均省略。再确认显式保存的 `false` 和 `[]` 能跨开关保留。在界面选择「恢复默认设置」并确认保存后，等待保存结束再读取当前配置，十项及两个旧网段别名都应省略，开关、授权和高级覆写保持不变。
+
+`proxies-pty.py` 和 `proxy-providers-pty.py` 在模拟终端中应答同步输出状态查询（DECRQM），让程序按真实终端的刷新顺序处理鼠标点击。两个脚本在中文界面按「规则」「全局」「直连」定位路由模式，在英文界面按 `rule`、`global`、`direct` 定位。
 
 「站点延迟」的四个场景覆盖默认四站的两行两列布局、闪电按钮的悬停与聚焦提示、单站和批量测试、超时与失败、增删改、拖动排序和「全部站点」列表。另用 `ip-route` 检查切换路由后，出口地址、归属地、风险系数和 IP 类型都来自最新一次查询。120×32 下悬停可查看完整归属地和被截短的英文 IP 类型，提示需避开地址。80×24 和 40×16 下检查长 IPv6 分别分成两行和三行，归属地保留州名。默认检查中英文、真彩、256 色和无色终端，使用内存后端模拟响应。结果截图包含 160×45、120×32、80×24 和 40×16。
 
@@ -204,6 +212,8 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
 ```sh
 python3 scripts/input-fields-pty.py --scenario website-address --scenario advanced-agent --scenario editor-command
 ```
+
+`settings-pty.py --modals-only` 和 `--bind-only` 检查代理端口、用户验证、HTTP(S) 监听、允许局域网及来源 IP 限制。回放核对所有终端输出和读取次数，确认已有快照时不再读取整套监听设置，快速打开时看不到加载窗口。用户验证和 HTTP(S) 监听仍按需读取凭据。单测另用模拟时钟验证 150 毫秒后的进度提示、取消与过期结果，并检查异步地址列表不会覆盖手动输入。
 
 `settings-pty.py --ports-only` 检查代理端口的分组和对齐、随机选号、开关悬停、停用后的端口保留、键盘焦点及保存。连续点击随机图标时，输入框、下一行和底部按钮应保持原位。测试仅短暂探测本机端口，使用内存后端。
 
@@ -511,6 +521,8 @@ python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO
 python3 scripts/configuration-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO"
 ```
 
+在独立的 Linux 测试实例中按服务名核对 `__service watch-tun` 进程。仅授权但 TUN 关闭时应为 0，重启服务或切网后仍为 0。热开启或启动时恢复 TUN 成功后应为 1，重复开启、修改 MTU 和自动切换地址族时监听 PID 保持不变。关闭 TUN 后检查进程退出，连续快速开关后仅保留最后一次开启的进程。让测试内核异常退出，确认旧监听进程退出。托管后端成功恢复 TUN 时应出现一个新的监听进程。若普通用户实例因残留策略路由仅恢复普通代理，监听进程数应保持为 0。
+
 可在专用 Linux VM 中使用 root 和 iproute2 单独验证 IPv6 自动检测。测试在独立的网络命名空间内运行。
 
 ```sh
@@ -525,7 +537,7 @@ sudo env LAZYCLASH_TEST_TUN_IPV6=1 "$dir/tun.test" -test.run '^TestTUNAutoIPv6Ro
 
 检查两种作用域的热切换、连续 20 轮关闭再开启时的 PID、用户单元文件、既有 CONNECT 隧道和 SOCKS5 UDP 出站映射、普通用户及其他账号和 root 的 HTTP 流量、DNS 劫持、IPv6 出口、并发竞争、启动占用、交接与资源释放。外部规则占用原生路由表时应拒绝接管并保留其他网络设置。测试还会短暂修改活动测试设备的 MTU 并加入指向该表的额外策略规则，核对两次状态异常和原样恢复。应用需要保留外部规则。支持 `unshare --net` 时，还会从另一个网络命名空间通过原用户的 systemd 总线尝试关闭 TUN，核对请求被拒绝，原配置代、归属和监听都保持不变。订阅热加载和连续开关后，分别检查系统与用户实例只保留当前和上一代已提交的订阅副本。异常退出只清理能够证明归属的资源，未知残留应阻止后续接管。
 
-请分别在有 IPv6 出口和没有 IPv6 出口的专用 VM 上验证。有出口时检查 IPv6 HTTP 经过 TUN。没有出口时，即使其他接口有局域网 IPv6 地址，TUN 也不应分配 IPv6 地址或安装 IPv6 规则。保持全局 IPv6 与 DNS IPv6 开启，使用同时含 IPv6 和 IPv4 地址的域名验证默认请求能回退到 IPv4。切换网络后重启内核，复查网卡、路由和配置热加载。
+在隔离环境中保持全局 IPv6 与 DNS IPv6 开启，使用同时含真实 AAAA 和 A 记录的受控 HTTPS 站点。先验证双栈出口下的 IPv6 请求经过 TUN。保持 TUN 开启，依次测试只撤销 IPv6 默认路由、切换至纯 IPv4 网卡、恢复双栈。失去出口后即使仍有局域网 IPv6 地址，TUN 也应撤下 IPv6 地址和策略路由，请求应回退到 IPv4。恢复后检查 IPv6 HTTPS 再次成功。检查全程 Mihomo PID、配置代和开关不变。短暂路由抖动后地址族未变时，网卡索引也应保持不变。最后关闭 TUN 并再次切网，确认不会自动开启，停止服务后核对监听进程已退出。
 
 DNS 查询对照使用隔离环境的 `localhost` 映射。系统解析应返回 `127.0.0.1`。测试配置指定非默认的虚拟地址段，关闭 Mihomo 自身的 hosts 读取，并用回环 UDP 服务回答 `203.0.113.77`。用户实例开启 TUN 前仅查询系统。开启后分别在用户和系统实例验证两份结果，避免把 hosts 映射误认为内核回答。
 

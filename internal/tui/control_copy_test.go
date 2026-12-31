@@ -228,7 +228,7 @@ func TestCredentialEditorDropsFailedDraftWhenGenerationChanges(t *testing.T) {
 			if m.network.Step != "load-error" || m.network.Access.Inputs != nil || m.network.Access.Auth.Rows != nil || m.network.Access.SavedSecret != "" {
 				t.Fatal("stale credentials survived on the failed result screen")
 			}
-			if cmd := m.activateNetwork("ports.retry"); cmd == nil || m.network.Step != "loading" || m.job != "ports-load" {
+			if cmd := m.activateNetwork("ports.retry"); cmd == nil || m.network.Step != "load-error" || m.job != "ports-load" {
 				t.Fatal("retry must reload the new generation before allowing an edit")
 			}
 			m.cancel()

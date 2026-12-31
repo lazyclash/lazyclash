@@ -11,7 +11,17 @@ import (
 // A background snapshot can remove the focused action while the modal is
 // open. Prefer the manual close action or the default switch if available.
 func (p *Model) ReconcileFocus(doc modal.Document, buttons []modal.Action) bool {
-	if strings.HasPrefix(p.Focus, "notification.close.") || p.Kind != "system" && !(p.Kind == "terminal" && p.Step == "edit" && strings.HasPrefix(p.Focus, "terminal.")) {
+	if strings.HasPrefix(p.Focus, "notification.close.") {
+		return false
+	}
+	switch p.Kind {
+	case "terminal":
+		if p.Step != "edit" || !strings.HasPrefix(p.Focus, "terminal.") {
+			return false
+		}
+	case "system", "tun":
+		// A permission or status change may have removed an action.
+	default:
 		return false
 	}
 	available := func(id string) bool {

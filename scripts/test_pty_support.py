@@ -14,6 +14,14 @@ import pty_driver
 
 
 class TerminalInputTests(unittest.TestCase):
+    def test_sync_reports_follow_the_paint_state_at_each_query(self):
+        screen = pty_driver.StyledScreen(80, 24)
+        replies = []
+        screen.report_sync = replies.append
+        screen.feed(b"\x1b[?2026$p\x1b[?2026h\x1b[?20")
+        screen.feed(b"26$p\x1b[?2026l\x1b[?2026$p")
+        self.assertEqual(replies, [b"\x1b[?2026;2$y", b"\x1b[?2026;1$y", b"\x1b[?2026;2$y"])
+
     def test_send_retries_short_writes_without_repeating_the_prefix(self):
         terminal = SimpleNamespace(fd=42)
         with patch("pty_driver.os.write", side_effect=[3, BlockingIOError(), 2]) as write, \

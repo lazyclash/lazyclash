@@ -350,6 +350,23 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.expireNotification(v)
 	case network.RandomPortResult:
 		m.networkEditor().AcceptRandomPort(v)
+	case network.BindAddressesResult:
+		m.networkEditor().AcceptBindAddresses(v)
+	case settingsLoadProgressMsg:
+		if uint64(v) != m.id || !m.busy || m.opCtx.Err() != nil {
+			return nil
+		}
+		switch {
+		case m.job == "ports-load" && m.network.Open && !m.network.Cancelling:
+			m.network.Step, m.network.Problem = "loading", ""
+			m.message = m.networkLoadingMessage()
+		case m.job == "profile.settings.load" && m.form == "profile-settings":
+			m.profileDialogs.fields.opening = false
+			m.message = m.tr("profile_settings.loading")
+		default:
+			return nil
+		}
+		cmd = m.spinner.Tick
 	case networkMsg:
 		if v.id != m.id || !m.network.Open {
 			return nil

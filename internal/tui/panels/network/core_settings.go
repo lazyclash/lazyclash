@@ -66,10 +66,10 @@ func (p *Model) dnsChoices(prefix string, locale i18n.Localizer) widget.Segmente
 	}
 	if prefix == ModePrefix {
 		options.Selected = prefix + dns.EnhancedMode
-		options.Items = append(options.Items, widget.Segment{ID: prefix + "fake-ip", Label: "Fake-IP"}, widget.Segment{ID: prefix + "redir-host", Label: "Redir-Host"})
+		options.Items = append(options.Items, widget.ValueSegment(prefix, "fake-ip"), widget.ValueSegment(prefix, "redir-host"))
 	} else {
 		options.Selected = prefix + dns.IPv6
-		options.Items = append(options.Items, widget.Segment{ID: prefix + "on", Label: locale.T("dashboard.control.on")}, widget.Segment{ID: prefix + "off", Label: locale.T("dashboard.control.off")})
+		options.Items = append(options.Items, widget.Segment{ID: prefix + "on", Label: "true"}, widget.Segment{ID: prefix + "off", Label: "false"})
 	}
 	return options
 }
@@ -238,11 +238,7 @@ func (m Editor) CoreReview(d *modal.Document) {
 	edit := m.Panel.Core.Edit
 	state := m.Locale.T("dashboard.control.off")
 	if edit.IPv6 != "" {
-		from, to := m.Locale.T("dashboard.control.on"), state
-		if edit.IPv6 == "on" {
-			from, to = to, from
-		}
-		d.ReviewRow(m.Locale.T(IPv6ID), from+" → "+to)
+		d.ReviewRow(m.Locale.T(IPv6ID), boolChange(m.Panel.Core.original.IPv6 == "on", edit.IPv6 == "on"))
 		if m.TUN {
 			d.Line(m.Locale.T("settings.ipv6TUN"))
 		}

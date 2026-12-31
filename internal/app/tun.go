@@ -242,18 +242,18 @@ func (a *App) setTUN(ctx context.Context, enabled bool, review *TUNReview) error
 		if status.Active {
 			cfg, err := mihomo.ReadTUNConfig(nextConfig)
 			if err != nil {
-				return errors.Join(err, tx.cancelBeforePublish())
+				return errors.Join(err, tx.finishUnpublished())
 			}
 			if err := c.Lock(ctx, status.PID, status.Invocation, cfg); err != nil {
-				return errors.Join(err, tx.cancelBeforePublish())
+				return errors.Join(err, tx.finishUnpublished())
 			}
 			if err := stageTUNNetwork(ctx, c, enabled); err != nil {
 				// The API has not been contacted. The old listener is intact.
-				return errors.Join(err, tx.cancelBeforePublish())
+				return errors.Join(err, tx.finishUnpublished())
 			}
 		} else if enabled {
 			if err := c.Check(ctx); err != nil {
-				return errors.Join(err, tx.cancelBeforePublish())
+				return errors.Join(err, tx.finishUnpublished())
 			}
 		}
 		if err := tx.publish(); err != nil {
@@ -316,8 +316,8 @@ func (a *App) readTUNFamily(id string) (ipv4Only, found bool) {
 	return tun.DeviceIPv4Only(o.Device)
 }
 
-// Never probe through a live queue. The network may have changed since
-// the generation was written while the service was stopped.
+// Foreground reloads follow the device. A cold start or a monitored network
+// change may have selected a different family from the published generation.
 func (a *App) activeTUNIPv4Only(m manifest) bool {
 	if only, found := a.readTUNFamily(m.ID); found {
 		return only
@@ -358,8 +358,7 @@ func (a *App) authoredTUNIPv6(ctx context.Context, m manifest) (bool, error) {
 	return fields.Inet6Address != nil, err
 }
 
-// A restart on a different network can select a different family from the
-// immutable generation. Keep that choice for subsequent reloads, including
+// Keep the current family's runtime selection for subsequent reloads, including
 // GEO guard payloads. A user-specified address list always wins.
 func (a *App) resolveTUNConfig(ctx context.Context, m manifest, payload []byte) ([]byte, error) {
 	only := a.activeTUNIPv4Only(m)
@@ -410,7 +409,10 @@ func (a *App) networkFor(id, operation string, ipv4Only bool) (tunControl, error
 	if err != nil {
 		return nil, err
 	}
-	c := &tun.Client{Approval: tun.Approval{Identity: tun.Identity{Service: a.Name, Instance: id}}, CoreUID: uid, Operation: operation, Granted: record.Network}
+	c := &tun.Client{
+		Approval: tun.Approval{Identity: tun.Identity{Service: a.Name, Instance: id}},
+		CoreUID:  uid, Operation: operation, Granted: record.Network, StartWatch: a.startTUNWatch,
+	}
 	if record.Network && os.Geteuid() != 0 {
 		// A damaged generation can still be stopped via its stable
 		// installation identity. It cannot authorize a new activation.

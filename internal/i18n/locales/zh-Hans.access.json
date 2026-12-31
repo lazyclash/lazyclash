@@ -102,6 +102,7 @@
   "access.rulesDenyAll": "拒绝全部来源",
   "access.denyAll": "禁止全部",
   "access.bindHint": "选择内核主机的地址，或直接输入 IPv4、IPv6。",
+  "access.bindInputHint": "可直接输入 IPv4 或 IPv6 地址。",
   "access.bindManualHint": "未获取到内核主机的网卡地址，可手动输入 IPv4 或 IPv6。",
   "access.allInterfaces": "所有接口（*）",
   "access.lanListenAddress": "监听地址",

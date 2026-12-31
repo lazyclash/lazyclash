@@ -2,10 +2,16 @@
 package network
 
 import (
+	"strconv"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/proxy"
 )
+
+func boolChange(before, after bool) string {
+	return strconv.FormatBool(before) + " → " + strconv.FormatBool(after)
+}
 
 // A prepared plan is valid for the draft that produced it. Returning to
 // editing drops both the plan and any approval tied to its contents.
@@ -71,7 +77,7 @@ func (p *Model) RecordApply(result app.RuntimeSettingsResult, committed bool) {
 	if committed {
 		p.Current = result.Settings
 		if p.EditingAccess() {
-			p.Access = accessDraft{}
+			p.clearAccess()
 		}
 	}
 	p.clearReview()
@@ -97,14 +103,18 @@ func (p *Model) InvalidateStaleDraft(installed bool, generation string, locale i
 		p.Viewport.GotoTop()
 		return true
 	}
-	if (p.Kind == "auth" || p.Kind == "control") &&
-		(!installed || p.Access.Generation != generation) {
-		p.Access = accessDraft{}
+	if p.EditingAccess() && (!installed || p.Access.Generation != generation) {
+		p.clearAccess()
 		p.clearReview()
 		p.Step, p.Focus, p.Problem = "load-error", "ports.retry", locale.T("diagnostic.settings.editChanged")
 		return true
 	}
 	return false
+}
+
+func (p *Model) clearAccess() {
+	p.Access.BindMenu.cancelRequest()
+	p.Access = accessDraft{}
 }
 
 func (p *Model) DiscardDraft() {
@@ -113,7 +123,7 @@ func (p *Model) DiscardDraft() {
 	p.StartConflict = nil
 	p.Core = nil
 	p.query = dnsQuery{}
-	p.Access = accessDraft{}
+	p.clearAccess()
 	p.Terminal, p.BypassOriginal, p.TUN = TerminalDraft{}, proxy.BypassRules{}, TUNDraft{}
 	p.clearReview()
 }

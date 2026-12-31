@@ -15,6 +15,64 @@ import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 )
 
+func TestSnapshotCarriesSavedTUNSettingsForItsGeneration(t *testing.T) {
+	ctx := t.Context()
+	a, _ := installedApp(t)
+	before, err := a.Snapshot(ctx)
+	testutil.NoError(t, err)
+	if before.Generation == "" || before.TUNEditor == nil || *before.TUNEditor != (TUNEditor{Generation: before.Generation}) {
+		t.Fatal("the all-default form must be available before the first edit")
+	}
+	saved := mihomo.TUNSettings{
+		Device: "ExampleTun", MTU: 1450, Stack: "mixed", DNSMode: "native",
+		AutoRoute: new(true), AutoRedirect: new(true), AutoDetectInterface: new(false), StrictRoute: new(false),
+		DNSHijack: new([]string{}), RouteExcludeAddress: new([]string{"192.0.2.0/24"}),
+	}
+	testutil.NoError(t, a.SaveTUNSettings(ctx, before.TUNEditor.Generation, saved))
+	after, err := a.Snapshot(ctx)
+	testutil.NoError(t, err)
+	editor, err := a.GetTUNSettings(ctx)
+	testutil.NoError(t, err)
+	if after.Generation == before.Generation || editor.Generation != after.Generation ||
+		!reflect.DeepEqual(after.TUNEditor, &editor) || !reflect.DeepEqual(editor.Settings, saved) {
+		t.Fatal("snapshot and direct read disagree on the saved TUN form")
+	}
+	raw, err := json.Marshal(after)
+	testutil.NoError(t, err)
+	if bytes.Contains(raw, []byte("TUNEditor")) || bytes.Contains(raw, []byte(saved.Device)) {
+		t.Fatal("the TUN form leaked into status JSON")
+	}
+	var unpinned manifest
+	if unpinned.tunEditor(after.Generation) != nil {
+		t.Fatal("a missing build recipe must not produce an editable default form")
+	}
+}
+
+func TestSavingAndResettingExplicitTUNDefaultsChangesTheGeneration(t *testing.T) {
+	ctx := t.Context()
+	a, _ := installedApp(t)
+	testutil.NoError(t, editProfileOverrides(t, a, "", []byte("tun: {stack: system, strict-route: true, include-uid: [1001]}")))
+	editor, err := a.GetTUNSettings(ctx)
+	testutil.NoError(t, err)
+	explicit := mihomo.TUNSettings{Stack: "mips", StrictRoute: new(false), RouteExcludeAddress: new([]string{})}
+	for _, next := range []mihomo.TUNSettings{explicit, {}} {
+		testutil.NoError(t, a.SaveTUNSettings(ctx, editor.Generation, next))
+		after, err := a.GetTUNSettings(ctx)
+		testutil.NoError(t, err)
+		if after.Generation == editor.Generation || !reflect.DeepEqual(after.Settings, next) {
+			t.Fatalf("lost a change between an explicit choice and a core default: %+v", after.Settings)
+		}
+		want := map[string]any{"enable": false, "include-uid": []any{1001}}
+		if next.Stack != "" {
+			want["stack"], want["strict-route"], want["route-exclude-address"] = "mips", false, []any{}
+		}
+		if got := appliedConfigFields(t, a)["tun"]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("unexpected deployed TUN fields: %#v", got)
+		}
+		editor = after
+	}
+}
+
 func TestTUNSettingsOwnDefaultsAndEditsAcrossProfiles(t *testing.T) {
 	ctx := t.Context()
 	a, service := installedApp(t)
@@ -84,7 +142,7 @@ func TestTUNSettingsOwnDefaultsAndEditsAcrossProfiles(t *testing.T) {
 	cfg, err = mihomo.ReadTUNConfig(base.raw)
 	testutil.NoError(t, err)
 	if !m.TUN || cfg.MTU != 0 || cfg.Stack != "mips" || cfg.StrictRoute || cfg.Table != 2323 ||
-		!reflect.DeepEqual(cfg.DNSHijack, []string{"any:53"}) || m.TUNSettings != (mihomo.TUNSettings{}) {
+		!reflect.DeepEqual(cfg.DNSHijack, []string{"0.0.0.0:53"}) || m.TUNSettings != (mihomo.TUNSettings{}) {
 		t.Fatal("reset lost instance defaults, switch or advanced YAML")
 	}
 }

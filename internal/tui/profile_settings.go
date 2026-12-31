@@ -34,25 +34,31 @@ func (m *Model) profileFieldsForm() bool {
 func (m *Model) openProfileSettings(id string) tea.Cmd {
 	m.name = id
 	m.openProfileFields("profile-settings", profileCreateName)
-	m.message = m.tr("profile_settings.loading")
+	m.profileDialogs.fields.opening = true
 	ctx := m.newJob("profile.settings.load", m.profileNotification("settings.load", m.tr("dashboard.page.settings"), id))
 	request, backend := m.id, m.backend
-	return func() tea.Msg {
+	return m.readSettings(func() tea.Msg {
 		values, err := backend.GetProfileSettings(ctx, id)
 		return profileSettingsLoadedMsg{request, values, err}
-	}
+	})
 }
 
 func (m *Model) acceptProfileSettings(msg profileSettingsLoadedMsg) tea.Cmd {
-	if msg.request != m.id {
+	if msg.request != m.id || !m.busy || m.job != "profile.settings.load" {
 		return nil
 	}
+	cancelled := m.opCtx.Err() != nil
 	m.cancel()
 	m.busy, m.job, m.message = false, "", ""
+	m.profileDialogs.fields.opening = false
 	if m.quitting {
 		return tea.Quit
 	}
 	if m.form != "profile-settings" {
+		return nil
+	}
+	if cancelled {
+		m.closeProfileCreate()
 		return nil
 	}
 	if msg.err != nil {

@@ -17,6 +17,9 @@ import (
 )
 
 func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
+	if m.profileDialogs.fields.opening {
+		return base, nil
+	}
 	columns := m.profileFieldLayout(m.width - 2*widget.DialogPadding)
 	columns.Width = min(columns.Width, profiles.InputMaxWidth)
 	inner := columns.Offset + columns.Width

@@ -103,7 +103,7 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 		m.openEditorPreference()
 	case "rename-form":
 		read := m.openProfileSettings("input-fixture")
-		m.acceptProfileSettings(read().(profileSettingsLoadedMsg))
+		m.acceptProfileSettings(actionCmd(t, read)().(profileSettingsLoadedMsg))
 		id = profileCreateFieldID(profileCreateName)
 	case "create-name", "create-description", "create-source", "create-user-agent":
 		m.openProfileCreate()

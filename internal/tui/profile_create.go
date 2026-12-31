@@ -38,6 +38,7 @@ type profileCreateState struct {
 	submitting      bool
 	resultOperation uint64
 	settings        *app.ProfileSettings
+	opening         bool
 	settingsRemoved bool
 	firstRow        int
 	pageRows        int

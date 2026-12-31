@@ -104,7 +104,9 @@ func (m Editor) drawNetworkAccess(d *modal.Document) {
 		}
 		d.Blank()
 		hint := "access.bindHint"
-		if len(p.Access.BindMenu.items) == 0 {
+		if p.Access.BindMenu.request != nil {
+			hint = "access.bindInputHint"
+		} else if len(p.Access.BindMenu.items) == 0 {
 			hint = "access.bindManualHint"
 		}
 		if address := next.ConfiguredBindAddress(); len(issues) == 0 && address != p.Current.ConfiguredBindAddress() {
@@ -152,11 +154,7 @@ func (m Editor) reviewNetworkAccess(d *modal.Document) {
 	before, after := p.Plan.Current, p.Plan.Proposed
 	if p.Kind == "lan" {
 		if before.AllowLAN != after.AllowLAN {
-			from, to := m.Locale.T("dashboard.control.off"), m.Locale.T("dashboard.control.on")
-			if !after.AllowLAN {
-				from, to = to, from
-			}
-			d.ReviewRow(m.Locale.T("settings.allowLAN"), from+" → "+to)
+			d.ReviewRow(m.Locale.T("settings.allowLAN"), boolChange(before.AllowLAN, after.AllowLAN))
 		}
 		old, next := before.ConfiguredBindAddress(), after.ConfiguredBindAddress()
 		if old != next {

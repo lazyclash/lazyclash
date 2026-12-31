@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -10,6 +11,18 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
+
+type settingsLoadProgressMsg uint64
+
+// Keep the current page visible for short reads. The request ID keeps
+// late progress events from interrupting an editor or a later operation.
+func (m *Model) readSettings(read tea.Cmd) tea.Cmd {
+	id := m.id
+	m.message = ""
+	return tea.Batch(read, tea.Tick(150*time.Millisecond, func(time.Time) tea.Msg {
+		return settingsLoadProgressMsg(id)
+	}))
+}
 
 func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 	if settings.IsTabID(id) {

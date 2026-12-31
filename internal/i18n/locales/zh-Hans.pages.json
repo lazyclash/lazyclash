@@ -151,7 +151,7 @@
   "rules.unavailable": "规则不可用",
   "rules.empty_payload": "（空）",
   "rules.entries": "条目：%d",
-  "rules.description": "由内核加载；在规则模式下按顺序匹配。仅供查看。",
+  "rules.description": "内核在规则模式下按顺序匹配已加载的规则。仅供查看。",
   "rules.title": "生效规则",
   "rules.return_label": "返回规则 #%d",
   "rules.return_changed": "规则 #%d 已变更或暂不可用，已保留筛选条件。",

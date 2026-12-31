@@ -224,6 +224,16 @@ def settings_gear(terminal, label):
     return point
 
 
+def finish_access_checks(terminal, words, report):
+    # Inspect every frame. A short-lived dialog has already disappeared by
+    # the time the editor is captured on the settled screen.
+    terminal.exit()
+    assert words["ports.loading_current"] not in terminal.text(), "Access settings flashed a loading dialog"
+    calls = json.loads(report.read_text())
+    assert calls["port_reads"] == 0, "Opening an editor re-read the saved listener settings"
+    return calls
+
+
 def open_lan_editor(terminal, words):
     click(terminal, settings_gear(terminal, words["settings.allowLAN"]))
     terminal.wait(words["settings.bindAddress"])
@@ -923,8 +933,7 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
                 terminal.settle()
                 commit_edit()
                 check_summary(words["access.rulesDefault"] + " ❯")
-        terminal.exit()
-        saved = json.loads(report.read_text())
+        saved = finish_access_checks(terminal, words, report)
         assert saved["port_applies"] == (2 if no_ips else 6)
         assert saved["bind_address"] == ("[fd00::71]" if no_ips else ipv6)
     finally:
@@ -1226,7 +1235,7 @@ def check_ipv6_restart(preview, terminal, words, profile, output, args):
             width, height, lambda: words["ports.apply_restart"] in terminal.screen.text(),
             "IPv6 restart actions did not fit the resized dialog")
         body = re.sub(r"[\s│┃]", "", terminal.screen.text())
-        assert words["dashboard.control.on"] + "→" + words["dashboard.control.off"] in body
+        assert "true→false" in body
         for key in ("ports.restart_warning", "settings.ipv6TUN", "ports.back_edit", "ports.apply_restart"):
             assert re.sub(r"\s", "", words[key]) in body, (key, terminal.screen.text())
         preview.capture(terminal, output, f"ipv6-restart-{width}x{height}", args)
@@ -1667,8 +1676,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         if args.ports_only:
             check_proxy_ports(preview, terminal, words, output, args, controller_port="9097")
-            terminal.exit()
-            calls = json.loads(report.read_text())
+            calls = finish_access_checks(terminal, words, report)
             assert calls["port_applies"] == 1, calls
             print(f"PASS {language}/{profile}: proxy switches, random port, responsive layout and save", flush=True)
             return
@@ -1792,8 +1800,8 @@ def exercise(preview, binary, output, language, profile, args):
             return
         check_proxy_auth(preview, terminal, words, output, args)
         if args.auth_only:
-            terminal.exit()
-            assert json.loads(report.read_text())["auth_changes"] == [2, 1, 0]
+            calls = finish_access_checks(terminal, words, report)
+            assert calls["auth_changes"] == [2, 1, 0]
             print("PASS %s/%s: proxy users, editable passwords, review, persistence, cancel, removal and compact viewport" % (language, profile), flush=True)
             return
         # A tall single column lets the same terminal frame expose the entire reading order.
@@ -1874,8 +1882,7 @@ def exercise(preview, binary, output, language, profile, args):
         dismiss_toasts(terminal)
         check_proxy_ports(preview, terminal, words, output, args, controller_port="9098")
         if args.modals_only:
-            terminal.exit()
-            calls = json.loads(report.read_text())
+            calls = finish_access_checks(terminal, words, report)
             assert calls["auth_changes"] == [2, 1, 0] and calls["port_applies"] == 2, calls
             print("PASS %s/%s: three access dialogs, TLS disclosure, responsive field layout, review, apply and cancel" % (language, profile), flush=True)
             return
@@ -1940,7 +1947,7 @@ def exercise(preview, binary, output, language, profile, args):
         dismiss_toasts(terminal)
         set_number("settings.geoUpdateInterval", "48", words["settings.hours"] % "48")
         open_setting_select(terminal, words, "settings.geodataLoader")
-        terminal.click_text(select_option(terminal, words["settings.loaderStandard"]))
+        terminal.click_text(select_option(terminal, "standard"))
         dismiss_toasts(terminal)
         assert words["settings.etagHint"] not in terminal.screen.text()
         label_x, label_y = position(terminal, words["settings.etagSupport"])
@@ -2060,10 +2067,10 @@ def exercise(preview, binary, output, language, profile, args):
         toggle_setting(terminal, words, "settings.etagSupport", True, profile)
 
         open_setting_select(terminal, words, "settings.findProcessMode")
-        select_option(terminal, words["settings.processAsNeeded"], checked=True)
-        select_option(terminal, words["settings.processOff"])
-        terminal.click_text(select_option(terminal, words["settings.processAlways"]))
-        process_trigger = select_trigger(terminal, words["settings.processAlways"])
+        select_option(terminal, "strict", checked=True)
+        select_option(terminal, "off")
+        terminal.click_text(select_option(terminal, "always"))
+        process_trigger = select_trigger(terminal, "always")
         dismiss_toasts(terminal)
 
         def check_canvas(rgb):
@@ -2265,7 +2272,7 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.settle()
                 focus(terminal, process_trigger, words["settings.findProcessMode"])
                 terminal.key(b"\r")
-                select_option(terminal, words["settings.processAlways"], checked=True)
+                select_option(terminal, "always", checked=True)
                 preview.capture(terminal, output, "process-menu-40x16", args)
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")
@@ -2303,8 +2310,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         preview.capture(terminal, output, "logs-return-settings", args)
 
-        terminal.exit()
-        calls = json.loads(report.read_text())
+        calls = finish_access_checks(terminal, words, report)
         assert calls["language_saves"] == 2 and calls["language"] == language, calls
         assert calls["hint_saves"] == 4 and not calls["hints_hidden"], calls
         assert calls["theme_saves"] == 3 and calls["theme"] == "dark", calls
@@ -2316,7 +2322,6 @@ def exercise(preview, binary, output, language, profile, args):
                                          ["tcp-concurrent", "on"], ["disable-keep-alive", "on"],
                                          ["etag-support", "off"], ["find-process-mode", "always"],
                                          ["ipv6", "on"]], calls
-        assert calls["port_reads"] == len(SIZES) + 5, calls  # Includes reopening external control after cancel.
         assert calls["auth_changes"] == [2, 1, 0], calls
         assert calls["log_streams"] == 1, calls
         assert calls["service_changes"] == calls["mode_changes"] == 0 and calls["port_applies"] == 4, calls

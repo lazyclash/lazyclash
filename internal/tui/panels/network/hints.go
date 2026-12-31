@@ -50,6 +50,13 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		return m.Locale.T("navigation.hints.control", m.Locale.T(key))
 	}
 	if p.Step == "edit" && p.Textarea(p.Focus) != nil {
+		if p.Kind == "tun" {
+			help := m.Locale.T("tun.settings.list")
+			if p.Focus == tunExcludeID && p.TUN.Settings.Value("auto-route") == false {
+				help += " · " + m.Locale.T("tun.settings.needsRoute")
+			}
+			return help
+		}
 		return m.Locale.T("navigation.hints.control", m.Locale.T("access.newLine"))
 	}
 	if (p.EditingAccess() || p.Kind == "terminal") && p.Step == "edit" && (p.Field(p.Focus) != nil || p.Focus == "ports.save") && !slices.Contains(p.Controls, "ports.save") {
@@ -84,7 +91,7 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		} else if p.Kind == "terminal" && !slices.Contains(p.Controls, "terminal.default") || p.Kind == "bypass" && p.Step != "edit" || p.Kind == "tun" && !canConfigureTUN {
 			label = m.Locale.T("profiles.close")
 		}
-	case "terminal.default", "ports.private", ControlEnabledID, AllowLANID, CoreEnabledID:
+	case "terminal.default", "ports.private", ControlEnabledID, AllowLANID, CoreEnabledID, TUNEnableID:
 		label = m.Locale.T("network.tunConfig.toggle")
 	case RandomSecretID:
 		label = m.Locale.T("access.generateSecret")
@@ -103,7 +110,7 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		}
 	case "bypass.lan", "bypass.refresh":
 		label = m.Locale.T(p.Focus)
-	case "tun.revoke", "tun.retry", "tun.clear", "tun.reauthorize":
+	case "tun.grant", "tun.revoke", "tun.retry", "tun.clear", "tun.reauthorize":
 		label = m.Locale.T(p.Focus)
 	case "tun.reset":
 		label = m.Locale.T("tun.settings.reset")
@@ -113,11 +120,8 @@ func (m Editor) Help(canConfigureTUN bool) string {
 		label = m.Locale.T("ports.retry")
 	default:
 		if p.Kind == "tun" && strings.HasPrefix(p.Focus, tunFieldPrefix) {
-			if strings.HasPrefix(p.Focus, tunStackPrefix) {
+			if p.tunChoices(p.Focus).Contains(p.Focus) {
 				return m.Locale.T("dns.choiceKeys")
-			}
-			if p.Focus == TUNDNSModeID {
-				return m.Locale.T("navigation.hints.control", m.Locale.T(p.Focus))
 			}
 			if p.Field(p.Focus) != nil {
 				return m.Locale.T("tun.settings.inputKeys")

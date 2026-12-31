@@ -552,7 +552,7 @@
   "diagnostic.install.lifecycleModified": "the protected service lifecycle executable was modified; refusing to operate",
   "diagnostic.snapshot.tunRouting": "Mihomo has opened TUN, but its routes could not be verified: %w",
   "diagnostic.snapshot.tunMissing": "Mihomo has opened TUN but its routes are inactive.",
-  "diagnostic.snapshot.tunMismatch": "Running TUN differs from the saved switch. Review TUN settings.",
+  "diagnostic.snapshot.tunMismatch": "TUN status differs from the configured state. Review TUN settings.",
   "diagnostic.core.toggleChanged": "core status is unavailable or changing; wait for a confirmed state before toggling",
   "diagnostic.profile.deleteSelectionChanged": "the profile is no longer selected; review the deletion again",
   "diagnostic.profile.deleteSame": "choose a different replacement profile",

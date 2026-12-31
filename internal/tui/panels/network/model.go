@@ -36,12 +36,23 @@ type Model struct {
 	Parent                    *Model // Dialog suspended while a child is open.
 	query                     dnsQuery
 	CopyTarget                *CopyTarget
-	PendingLANToggle          *bool
-	PendingControlToggle      *bool
+	PendingToggle             *bool
 	Problem, RefreshError     string
 	Viewport                  viewport.Model
 	BodyBounds                layout.Region
 	Reveal                    bool
+}
+
+// Opening holds input for a pending read before a dialog is visible.
+func (p *Model) Opening() bool { return p.Open && p.Step == "opening" }
+
+func (p *Model) CheckLoadedAreas(locale i18n.Localizer) {
+	for _, area := range p.Access.Areas {
+		if area.Err != nil {
+			p.Step, p.Focus, p.Problem = "load-error", "ports.retry", locale.T("access.listTooLong")
+			return
+		}
+	}
 }
 
 func (p *Model) ApplyLabelKey() string {

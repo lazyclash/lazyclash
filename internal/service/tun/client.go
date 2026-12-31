@@ -95,6 +95,9 @@ func (e *OccupiedError) Diagnostic() error {
 // conflict check through the API request, readback and durable publication.
 type Client struct {
 	Approval
+	// StartWatch runs under the namespace lock on a newly committed
+	// activation. The file reports the release of this specific session.
+	StartWatch     func(Owner, *os.File) error
 	Granted        bool
 	CoreUID        int
 	Operation      string

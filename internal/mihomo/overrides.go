@@ -124,7 +124,7 @@ func sameTUNOverride(input map[string]any, key string, effective any) bool {
 			if key == "route-exclude-address" {
 				return sameTUNPrefixes(raw, list)
 			}
-			return sameTUNList(raw, list)
+			return sameTUNDNSHijack(raw, list)
 		}
 	}
 	return reflect.DeepEqual(input[key], effective)
@@ -179,7 +179,9 @@ func (p instancePolicy) describe(cfg, global, local map[string]any, report *Conf
 	report.DNSOrigins.apply(p, effective)
 	managed := TUNSettingKeys()
 	for _, key := range managed {
-		record("tun."+key, EditSourceSettings, !sameTUNOverride(input, key, effective[key]))
+		// Preview the actual keys, but do not warn about an override that
+		// already agrees with the core's default.
+		record("tun."+key, EditSourceSettings, !sameTUNOverride(input, key, p.tunSettings.Value(key)))
 	}
 	for _, key := range tunExcludeAliases {
 		if _, ok := input[key]; ok {

@@ -151,6 +151,23 @@ func TestDNSUnfinishedRuleTracksOnlyActiveEdits(t *testing.T) {
 	check(false, cancelID)
 }
 
+func TestDNSOptionsKeepYAMLSpellingsAndSeparateInheritance(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		locale := i18n.New(lang)
+		p := NewCoreEditor(DNSOverrideID, app.Snapshot{}, locale)
+		for prefix, values := range map[string][]string{
+			ModePrefix: {"fake-ip", "redir-host"},
+			IPv6Prefix: {"true", "false"},
+		} {
+			items := p.dnsChoices(prefix, locale).Items
+			if len(items) != 3 || items[0].Label != locale.T("dns.inherit") ||
+				items[1].Label != values[0] || items[2].Label != values[1] {
+				t.Errorf("%s/%s: unexpected options %+v", lang, prefix, items)
+			}
+		}
+	}
+}
+
 func TestDNSOverrideTabsOnlyShowDraft(t *testing.T) {
 	const oldID = "ports.dnsApplied"
 	for _, lang := range []string{i18n.English, i18n.Chinese} {

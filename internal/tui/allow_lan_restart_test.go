@@ -79,6 +79,9 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 			t.Fatalf("preflight should await confirmation with Cancel focused: writes=%d focus=%q", *writes, m.network.Focus)
 		}
 		screen := ansi.Strip(m.screen)
+		if !strings.Contains(screen, "false → true") {
+			t.Fatal("LAN review omitted the allow-lan values")
+		}
 		for _, key := range []string{"ports.restart_warning", "ports.apply_restart"} {
 			if !strings.Contains(screen, m.tr(key)) {
 				t.Fatalf("LAN review did not present %q", m.tr(key))

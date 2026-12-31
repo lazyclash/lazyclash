@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -347,7 +348,7 @@ func (v View) Diagnostics() string {
 				key = "customization.managed_tun_exclude"
 				break
 			}
-			value := v.tunSetting(c.Draft.View.TUNFields[name])
+			value := networkview.TUNValue(v.Locale, name, c.Draft.View.TUNFields[name])
 			lines = append(lines, v.Locale.T("customization.managed_tun_field", path, v.source(field.Input), value))
 			continue
 		case field.Effective == mihomo.EditSourceAutomatic:
@@ -358,16 +359,6 @@ func (v View) Diagnostics() string {
 		lines = append(lines, v.Locale.T(key, path, v.source(field.Input)))
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (v View) tunSetting(value any) string {
-	if value == nil {
-		return v.Locale.T("dns.auto")
-	}
-	if text := layout.Clean(mihomo.TUNFieldText(value)); text != "" {
-		return text
-	}
-	return "[]"
 }
 
 // TUNPreview is separate from the YAML viewer. Copy, diff and deploy
@@ -392,7 +383,7 @@ func (v View) TUNPreview() string {
 		}
 		label := layout.Clean(path)
 		if field.Effective == mihomo.EditSourceSettings {
-			label += " = " + v.tunSetting(value)
+			label += " = " + networkview.TUNValue(v.Locale, key, value)
 		} else if present {
 			text := layout.Clean(mihomo.TUNFieldText(value))
 			if text == "" {

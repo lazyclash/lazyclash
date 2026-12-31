@@ -77,6 +77,9 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 	if err := a.verifyService(ctx); err != nil {
 		return err
 	}
+	if action == "watch-tun" {
+		return a.watchTUN(ctx)
+	}
 	operation := os.Getenv("INVOCATION_ID")
 	if action == "cleanup" {
 		id, err := a.lifecycleIdentity()

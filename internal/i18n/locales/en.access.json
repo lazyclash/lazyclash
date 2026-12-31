@@ -102,6 +102,7 @@
   "access.rulesDenyAll": "All sources denied",
   "access.denyAll": "Deny all",
   "access.bindHint": "Choose a core host address or enter an IPv4 or IPv6 address.",
+  "access.bindInputHint": "Enter an IPv4 or IPv6 address.",
   "access.bindManualHint": "Core host addresses are unavailable. Enter an IPv4 or IPv6 address.",
   "access.allInterfaces": "All interfaces (*)",
   "access.lanListenAddress": "Listen address",

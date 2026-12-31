@@ -151,7 +151,7 @@
   "rules.unavailable": "Rules unavailable",
   "rules.empty_payload": "(empty)",
   "rules.entries": "Entries: %d",
-  "rules.description": "Loaded by the core; matching order applies in Rule mode. Read only.",
+  "rules.description": "In rule mode, the core matches loaded rules in order. Read only.",
   "rules.title": "Effective rules",
   "rules.return_label": "Back to rule #%d",
   "rules.return_changed": "Rule #%d changed or is unavailable. Your filter is still active.",

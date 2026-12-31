@@ -266,3 +266,36 @@ func TestTooltipSurfaceRewrapsStyledGraphemesOnResize(t *testing.T) {
 		}
 	}
 }
+
+func TestTooltipWrapsChineseProseAtDisplayCells(t *testing.T) {
+	m := Model{width: 80, height: 24, colorProfile: colorprofile.TrueColor}
+	// This used to break immediately after "IP", leaving half the row empty.
+	const input = "Mips 是 Mihomo 自研的 IP 协议栈，也是推荐的默认选项。"
+	lines := m.tooltipLines(input+"\ntun.stack", 48, true)
+	if len(lines) != 3 || ansi.StringWidth(lines[0]) < 46 || lines[0]+lines[1] != input ||
+		ansi.Strip(lines[2]) != "tun.stack" {
+		t.Fatalf("uneven or lossy CJK wrapping: %q", lines)
+	}
+	for _, token := range []string{"tcp://any:53", "192.0.2.0/24", "tun.dns-hijack", "CAP_NET_ADMIN"} {
+		lines := m.tooltipLines("使用地址 "+token+" 进行测试。", 18, false)
+		if !strings.Contains(strings.Join(lines, "\n"), token) {
+			t.Errorf("split an identifier that fits on a row: %q", lines)
+		}
+	}
+	lines = m.tooltipLines("一二三四，下一句。", 8, false)
+	if lines[0] != "一二三" || !strings.HasPrefix(lines[1], "四，") {
+		t.Errorf("wrapped before punctuation: %q", lines)
+	}
+}
+
+func TestTooltipUsesLongestWrappedLineForPlacement(t *testing.T) {
+	m := Model{width: 80, height: 24, colorProfile: colorprofile.TrueColor}
+	area := layout.Region{W: 22, H: 20}
+	const text = "Network permission\nUse CAP_NET_ADMIN here"
+	anchor := layout.Region{X: 20, Y: 12, W: 1, H: 1}
+	_, bounds := m.renderTooltip(text, anchor, area, nil)
+	want := ansi.StringWidth("Network permission") + 2
+	if bounds.W != want || bounds.X+bounds.W != area.W || bounds.H != 3 {
+		t.Fatalf("expected a %d-cell box aligned to the right edge, got %+v", want, bounds)
+	}
+}

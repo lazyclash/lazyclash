@@ -11,12 +11,18 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
-var coreLogLevelItems = []widget.MenuItem{
-	{ID: "debug", Label: "debug"},
-	{ID: "info", Label: "info"},
-	{ID: "warning", Label: "warning"},
-	{ID: "error", Label: "error"},
-	{ID: "silent", Label: "silent"},
+var (
+	coreLogLevelItems = coreValueItems("debug", "info", "warning", "error", "silent")
+	coreLoaderItems   = coreValueItems("memconservative", "standard")
+	coreProcessItems  = coreValueItems("strict", "always", "off")
+)
+
+func coreValueItems(values ...string) []widget.MenuItem {
+	items := make([]widget.MenuItem, len(values))
+	for i, value := range values {
+		items[i] = widget.MenuItem{ID: value, Label: value}
+	}
+	return items
 }
 
 const AllowLANToggleID = "settings.allowLAN.toggle"
@@ -221,10 +227,8 @@ func dnsSummary(o Options) string {
 		return o.Locale.T("settings.dnsInherited")
 	}
 	switch dns.EnhancedMode {
-	case "fake-ip":
-		return "Fake-IP"
-	case "redir-host":
-		return "Redir-Host"
+	case "fake-ip", "redir-host":
+		return dns.EnhancedMode
 	}
 	return o.Locale.T("settings.dnsApplied")
 }

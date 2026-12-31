@@ -33,7 +33,7 @@ def fixture_terminal(preview, binary, report, language, profile):
                    "LAZYCLASH_PROXY_PROVIDERS_PTY_LANGUAGE": language}
     return preview.Terminal.fixture(
         binary, "TestProxyProvidersPTYFixture", environment=environment, language=language,
-        profile=profile, screen_type=preview.StyledScreen)
+        profile=profile, screen_type=preview.StyledScreen, report_sync=True)
 
 
 def calls(report):

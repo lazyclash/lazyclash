@@ -28,7 +28,8 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 			return cmd, false
 		}
 	}
-	if key == "esc" || key == "?" || key == "？" {
+	tunHelp := m.network.Open && m.network.Kind == "tun" && m.network.Step == "edit"
+	if key == "esc" || key == "?" || key == "？" || key == "f1" && tunHelp {
 		_, _, editing := m.activeInputField()
 		if m.tooltip.key(v, m.tooltipFocus(), editing || m.network.Open && m.network.EditingText()) {
 			if m.tooltip.open != "" && m.tooltip.open == m.tooltip.offscreen.ID {
@@ -40,7 +41,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 			}
 			return cmd, false
 		}
-	} else if shortcuts.Activate.Matches(v) {
+	} else if shortcuts.Activate.Matches(v) || tunHelp && m.network.EditingText() {
 		m.tooltip.dismiss()
 	}
 	layer := m.inputLayer()

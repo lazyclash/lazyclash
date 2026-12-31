@@ -36,10 +36,21 @@ func (m *Model) tunAction(enabled bool) tea.Cmd {
 		return nil
 	}
 	change := m.newTUNConfirmation(enabled)
-	if !change.enable && !change.review.Running {
+	if !change.enable && !change.review.Running && !m.network.Open {
 		return m.applyTUN(change)
 	}
+	return m.confirmTUN(change)
+}
+
+func (m *Model) confirmTUN(change tunConfirmation) tea.Cmd {
 	change.reviewedMismatch = m.navigationOptions().networkView().CanReviewTUN()
+	if m.network.Open && m.network.Kind == "tun" {
+		// Cancellation always returns to the same settings, including any
+		// pending input. Confirming only applies the reviewed host action.
+		editor := m.network
+		change.draft = &editor
+		m.closeNetwork()
+	}
 	m.form, m.tunFocus, m.tunConfirm = "tun-confirm", "tun.cancel", change
 	m.failure = ""
 	m.input.Blur()
@@ -137,20 +148,28 @@ func (m *Model) tunConfirmationBlock() (int, layout.Block) {
 	if m.tunConfirm.authorize {
 		title = "tun.grant_title"
 	}
-	impact := m.tunImpact(m.tunConfirm.review.Running)
-	if m.tunConfirm.enable && m.tunConfirm.review.Running {
+	impact := m.tr("network.tunConfig.nextStart")
+	if m.tunConfirm.review.Running {
 		impact = m.tr("tun.keep_running")
+		if !m.tunConfirm.enable && m.snapshot.TUNActual != nil && *m.snapshot.TUNActual {
+			impact = m.tr("network.tunConfig.live")
+		}
 	}
 	if m.tunConfirm.revoke {
 		title, scope, impact = "tun.revoke_title", "tun.revoke_scope", m.tr("tun.revoke_impact")
 	}
 	details := []string{theme.Render(m.tr(scope), theme.Warning, modalBackground, false)}
 	if m.tunConfirm.authorize {
-		permission := "tun.grant_root"
+		permission := m.tr("tun.grant_root")
 		if m.tunConfirm.user {
-			permission = "tun.confirm_grant"
+			permission = m.tr("tun.confirm_grant")
 		}
-		details = append(details, theme.Render(m.tr(permission), theme.Warning, modalBackground, false))
+		if m.tunConfirm.review.Running {
+			permission = m.tr("tun.grant_running", permission)
+		} else {
+			permission = m.tr("tun.grant_stopped", permission)
+		}
+		details = append(details, theme.Render(permission, theme.Foreground, modalBackground, false))
 		if m.tunConfirm.user && version.IsDev() {
 			details = append(details, theme.Render(m.tr("tun.trust_build"), theme.Warning, modalBackground, false))
 		}
@@ -158,11 +177,14 @@ func (m *Model) tunConfirmationBlock() (int, layout.Block) {
 	}
 	if m.tunConfirm.enable && !m.tunConfirm.revoke {
 		if m.tunConfirm.impact.ManualRoutes {
-			details = append(details, theme.Render(m.tr("tun.settings.manual"), theme.Warning, modalBackground, false))
+			details = append(details, theme.Render(m.tr("tun.settings.manual"), theme.Foreground, modalBackground, false))
 		}
 		if m.tunConfirm.impact.SystemDNS {
-			details = append(details, theme.Render(m.tr("tun.settings.nativeDNS"), theme.Warning, modalBackground, false))
+			impact = m.tr("tun.dns_impact", impact)
 		}
+	}
+	if draft := m.tunConfirm.draft; draft != nil && draft.Changed() {
+		details = append(details, theme.Render(m.tr("tun.settings.discard"), theme.Warning, modalBackground, false))
 	}
 	details = append(details, theme.Render(impact, theme.Foreground, modalBackground, false))
 	return width, modal.Confirmation(width, m.modalHeight(),

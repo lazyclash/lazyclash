@@ -32,8 +32,8 @@ func portsModel(t *testing.T, backend *fakeBackend) Model {
 	t.Helper()
 	m := focusedPortsEntry(backend, 120, 32)
 	m, cmd := clickTarget(t, m, "runtime-settings")
-	if !m.network.Open || !m.busy || m.network.Step != "loading" {
-		t.Fatal("runtime settings did not load asynchronously")
+	if !m.network.Opening() || !m.busy || m.dashboardDimmed() {
+		t.Fatal("the fallback read should keep the page visible")
 	}
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.busy || m.network.Step != "edit" || m.message != "" {
@@ -70,6 +70,8 @@ func TestSettingsOpensProxyPortEditorWithoutApplying(t *testing.T) {
 	reads, writes := 0, 0
 	backend := &fakeBackend{snapshot: onboardingDefaultSnapshot()}
 	backend.snapshot.MixedPort = 17890
+	backend.snapshot.Generation = "saved-ports"
+	backend.snapshot.RuntimeSettings = app.RuntimeSettings{MixedPort: 17890, ControllerPort: 19090}
 	backend.snapshot.Controller = "http://private-user:private-password@127.0.0.1:19090/private-path?token=private-token#private-fragment"
 	backend.getSettings = func(context.Context) (app.RuntimeSettings, error) {
 		reads++
@@ -81,11 +83,10 @@ func TestSettingsOpensProxyPortEditorWithoutApplying(t *testing.T) {
 	}
 	m := focusedPortsEntry(backend, 160, 60)
 	m, cmd := clickTarget(t, m, "runtime-settings")
-	if m.page != "settings" || !m.network.Open || !m.busy || m.network.Step != "loading" || reads != 0 || writes != 0 {
-		t.Fatal("settings action did not open the existing settings dialog with an asynchronous read")
+	if m.page != "settings" || !m.network.Open || m.busy || m.network.Step != "edit" || reads != 0 || writes != 0 || cmd != nil {
+		t.Fatal("the saved port form was not ready on the first frame")
 	}
-	m, _ = update(m, actionCmd(t, cmd)())
-	if m.busy || m.network.Step != "edit" || reads != 1 || writes != 0 || m.network.Mixed.Value() != "17890" || m.network.Current.ControllerPort != 19090 {
+	if m.network.Mixed.Value() != "17890" || m.network.Current.ControllerPort != 19090 {
 		t.Fatal("settings action applied settings or failed to show the current configured ports")
 	}
 	plain := ansi.Strip(m.screen)
@@ -654,7 +655,7 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 		t.Fatal("external control review needs a restart action and safe initial focus")
 	}
 	plain := ansi.Strip(strings.Join(doc.Lines, "\n"))
-	for _, want := range []string{"127.0.0.1:9097 → 127.0.0.1:9098", m.tr("access.secretChange"), "https://two.example", "[::1]:9443", "0 → 16", m.tr("ports.restart_warning")} {
+	for _, want := range []string{"127.0.0.1:9097 → 127.0.0.1:9098", "false → true", m.tr("access.secretChange"), "https://two.example", "[::1]:9443", "0 → 16", m.tr("ports.restart_warning")} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("review omitted %q", want)
 		}

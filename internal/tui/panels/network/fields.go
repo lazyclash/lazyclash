@@ -188,10 +188,6 @@ func (m Editor) accessControlFields(d *modal.Document) {
 		saved = accessValues(p.Current)
 		saved["ports.secret"] = p.Access.SavedSecret
 		private = p.Current.AllowPrivateNetwork
-		saved["ports.private"] = m.Locale.T("dashboard.control.off")
-		if private {
-			saved["ports.private"] = m.Locale.T("dashboard.control.on")
-		}
 	}
 	value := func(id string) string {
 		if input := p.Field(id); input != nil {

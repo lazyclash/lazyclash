@@ -12,6 +12,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+func (m *Model) networkLoadingMessage() string {
+	if m.network.Kind == "tun" {
+		return m.tr("network.tunConfig.loading")
+	}
+	return m.tr("ports.loading_current")
+}
+
 func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, string) {
 	p := &m.network
 	if p.Kind == "tun" {
@@ -51,7 +58,7 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 	switch p.Step {
 	case "loading":
 		subtitle = m.tr("ports.loading")
-		d.Working(m.spinner.View(), m.tr("ports.loading_current"))
+		d.Working(m.spinner.View(), m.networkLoadingMessage())
 	case "preparing":
 		subtitle = m.tr("ports.checking")
 		d.Label(m.tr("ports.checking_title"))
@@ -145,6 +152,9 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 }
 
 func (m *Model) renderNetwork(base string) (string, []layout.Region) {
+	if m.network.Opening() {
+		return base, nil
+	}
 	if m.network.CopyTarget != nil && !m.currentCopyTarget(m.network.CopyTarget, m.network.Parent) {
 		m.network = *m.network.Parent
 	}
@@ -167,7 +177,7 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 		p.SuspendLayout()
 		label := m.resizeDialogMessage()
 		if m.busy {
-			label = m.tr("ports.loading_message")
+			label = m.networkLoadingMessage()
 			if p.Cancelling {
 				label = m.tr("model.canceling")
 			}

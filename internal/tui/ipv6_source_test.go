@@ -73,7 +73,7 @@ func TestIPv6SwitchReviewsTUNRestart(t *testing.T) {
 			if assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCDiscardHint {
 				t.Fatal("IPv6 restart review did not warn about the pending change")
 			}
-			if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.control."+from)+" → "+m.tr("dashboard.control."+to)) {
+			if !strings.Contains(ansi.Strip(m.screen), strconv.FormatBool(from == "on")+" → "+strconv.FormatBool(to == "on")) {
 				t.Fatal("review does not show the requested change")
 			}
 			for _, label := range []string{"ports.restart_warning", "settings.ipv6TUN", "ports.apply_restart"} {

@@ -1,7 +1,6 @@
 package mihomo
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -14,8 +13,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/diag"
 )
 
-// TUNSettings belongs to the instance. Zero values select lazyclash defaults,
-// including automatic device, MTU and DNS mode. The switch is independent.
+// TUNSettings records only explicit instance choices. An unset field stays out
+// of YAML even if an upstream layer set it. The switch is independent.
 type TUNSettings struct {
 	Device              string    `json:"device,omitempty"`
 	Stack               string    `json:"stack,omitempty"`
@@ -35,6 +34,17 @@ func TUNSettingKeys() []string {
 		"auto-route", "auto-redirect", "auto-detect-interface", "strict-route",
 		"dns-mode", "dns-hijack", "route-exclude-address",
 	}
+}
+
+// LinuxTUNDefaults describes upstream fallbacks for the editor. These
+// values are hints only. Unset device and mtu still stay out of the YAML.
+func LinuxTUNDefaults(version string) (device string, mtu int) {
+	// MetaCubeX/mihomo listener/sing_tun/server.go (InterfaceName, New).
+	switch strings.TrimPrefix(version, "v") {
+	case "1.19.33", "1.19.34", "1.19.35", "1.19.36":
+		return "Meta", 9000
+	}
+	return "", 0
 }
 
 func ValidDevice(name string) bool {
@@ -84,42 +94,71 @@ func invalidHijack(i int) error {
 	return diag.New("diagnostic.tun.hijack", "Check DNS hijack entry %d. Use an IP and port or any:53, optionally with tcp:// or udp://.", i+1)
 }
 
-// Value resolves instance defaults for the form and generated YAML. A nil
-// value lets Mihomo choose the device, MTU or DNS mode at activation.
-func (s TUNSettings) Value(key string) any {
+// SavedValue distinguishes an omitted key from an explicit false, empty
+// sequence or other choice that happens to match the current core default.
+func (s TUNSettings) SavedValue(key string) any {
 	switch key {
 	case "device":
 		if s.Device != "" {
 			return s.Device
 		}
 	case "stack":
-		return cmp.Or(s.Stack, "mips")
+		if s.Stack != "" {
+			return s.Stack
+		}
 	case "mtu":
 		if s.MTU != 0 {
 			return s.MTU
 		}
 	case "auto-route":
-		return s.AutoRoute == nil || *s.AutoRoute
+		if s.AutoRoute != nil {
+			return *s.AutoRoute
+		}
 	case "auto-redirect":
-		return s.AutoRedirect != nil && *s.AutoRedirect
+		if s.AutoRedirect != nil {
+			return *s.AutoRedirect
+		}
 	case "auto-detect-interface":
-		return s.AutoDetectInterface == nil || *s.AutoDetectInterface
+		if s.AutoDetectInterface != nil {
+			return *s.AutoDetectInterface
+		}
 	case "strict-route":
-		return s.StrictRoute != nil && *s.StrictRoute
+		if s.StrictRoute != nil {
+			return *s.StrictRoute
+		}
 	case "dns-mode":
 		if s.DNSMode != "" {
 			return s.DNSMode
 		}
 	case "dns-hijack":
-		if s.DNSHijack == nil {
-			return []string{"any:53"}
+		if s.DNSHijack != nil {
+			return append([]string{}, (*s.DNSHijack)...)
 		}
-		return append([]string{}, (*s.DNSHijack)...)
 	case "route-exclude-address":
-		if s.RouteExcludeAddress == nil {
-			return []string{}
+		if s.RouteExcludeAddress != nil {
+			return append([]string{}, (*s.RouteExcludeAddress)...)
 		}
-		return append([]string{}, (*s.RouteExcludeAddress)...)
+	}
+	return nil
+}
+
+// Value resolves the core defaults for form controls and impact comparisons.
+// Never use these display values to populate a configuration or save a draft.
+func (s TUNSettings) Value(key string) any {
+	if v := s.SavedValue(key); v != nil {
+		return v
+	}
+	switch key {
+	case "stack":
+		return "mips"
+	case "auto-route", "auto-detect-interface":
+		return true
+	case "auto-redirect", "strict-route":
+		return false
+	case "dns-hijack":
+		return []string{"any:53"}
+	case "route-exclude-address":
+		return []string{}
 	}
 	return nil
 }
@@ -129,7 +168,7 @@ func (s TUNSettings) Equal(other TUNSettings) bool {
 		return true
 	}
 	for _, key := range TUNSettingKeys() {
-		if !reflect.DeepEqual(s.Value(key), other.Value(key)) {
+		if !reflect.DeepEqual(s.SavedValue(key), other.SavedValue(key)) {
 			return false
 		}
 	}
@@ -143,7 +182,7 @@ var tunExcludeAliases = [...]string{"inet4-route-exclude-address", "inet6-route-
 // Independent advanced options remain in the same mapping.
 func (s TUNSettings) apply(t map[string]any, enabled bool) {
 	for _, key := range TUNSettingKeys() {
-		if value := s.Value(key); value != nil {
+		if value := s.SavedValue(key); value != nil {
 			t[key] = value
 		} else {
 			delete(t, key)
@@ -191,7 +230,7 @@ func (s TUNSettings) With(key, value string) (TUNSettings, error) {
 		}
 	case "dns-hijack", "route-exclude-address":
 		items := []string{}
-		for _, item := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == '\n' }) {
+		for _, item := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == '，' || r == '\n' }) {
 			if item = strings.TrimSpace(item); item != "" {
 				items = append(items, item)
 			}

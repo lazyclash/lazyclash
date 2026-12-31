@@ -3,7 +3,6 @@ package tui
 import (
 	"github.com/nelvko/lazyclash/internal/testutil"
 
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -21,13 +20,18 @@ import (
 func openNetworkAccessForm(t *testing.T, id string, current app.RuntimeSettings, addresses ...app.BindAddressOption) Model {
 	t.Helper()
 	b := &fakeBackend{snapshot: settingsTestSnapshot(), bindAddresses: addresses}
-	b.snapshot.RuntimeSettings = current
-	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
+	b.snapshot.Generation, b.snapshot.RuntimeSettings = "access-preview", current
+	b.snapshot.Service.Active = len(addresses) > 0
 	m := focusedPortsEntry(b, 160, 45)
 	m.locale = i18n.New(i18n.Chinese)
 	m.layout()
 	m, cmd := clickTarget(t, m, id)
-	m, _ = update(m, actionCmd(t, cmd)())
+	if m.network.Step != "edit" || m.busy || m.network.Current != current {
+		t.Fatal("saved access settings were not available on the first frame")
+	}
+	if len(addresses) > 0 {
+		m, _ = update(m, cmd())
+	}
 	return m
 }
 

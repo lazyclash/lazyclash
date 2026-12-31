@@ -33,7 +33,7 @@ func profilesPreview(detail bool) Model {
 	m.page, m.focus = "profiles", "profile.0"
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	if detail {
-		read := m.openProfileSettings("Everyday")
+		read := m.openProfileSettings("Everyday")().(tea.BatchMsg)[0]
 		m.acceptProfileSettings(read().(profileSettingsLoadedMsg))
 	}
 	return m

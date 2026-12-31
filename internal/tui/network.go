@@ -15,6 +15,10 @@ import (
 )
 
 func (m *Model) openNetwork(kind string) tea.Cmd {
+	return m.openNetworkEditor(kind, nil)
+}
+
+func (m *Model) openNetworkEditor(kind string, toggle *bool) tea.Cmd {
 	if kind == "system" && !m.navigationOptions().networkView().CanOpenSettings() {
 		return nil
 	}
@@ -23,6 +27,7 @@ func (m *Model) openNetwork(kind string) tea.Cmd {
 		return nil
 	}
 	p := network.New()
+	p.PendingToggle = toggle
 	p.Kind, p.Open, p.ReturnFocus, p.Reveal = kind, true, m.focus, true
 	switch kind {
 	case "terminal":
@@ -55,6 +60,9 @@ func (m *Model) openNetwork(kind string) tea.Cmd {
 
 func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 	if msg.id != m.id || !m.network.Open || msg.kind == "prepare" && m.network.Step != "preparing" {
+		return nil
+	}
+	if msg.kind == "load" && (!m.busy || m.job != "ports-load") {
 		return nil
 	}
 	if msg.kind == "listener-check" {
@@ -98,33 +106,11 @@ func (m *Model) acceptNetwork(msg networkMsg) tea.Cmd {
 		p.Core.Confirmation = msg.coreReview
 		p.Review([]string{"ports.restart_warning"})
 	case "load":
-		if (p.Kind == "auth" || p.Kind == "control") && (!m.snapshot.Installed || msg.generation != m.snapshot.Generation || m.quitting || msg.err == nil && p.Step != "loading") {
-			p.Step, p.Focus, p.Problem = "load-error", "ports.retry", m.tr("diagnostic.settings.editChanged")
+		if msg.err != nil {
+			p.Step, p.Focus = "load-error", "ports.retry"
 			return nil
 		}
-		p.Step, p.Focus = "edit", p.FirstField()
-		if msg.err == nil && p.Kind == "tun" {
-			if msg.tun.Generation != m.snapshot.Generation {
-				p.Step, p.Focus, p.Problem = "load-error", "ports.retry", m.tr("diagnostic.settings.editChanged")
-				return nil
-			}
-			p.InitTUN(msg.tun)
-		} else if msg.err == nil && p.Kind == "auth" {
-			m.network.InitAuth(msg.auth, msg.passwords)
-			p.Access.Generation = msg.generation
-		} else if msg.err == nil {
-			p.Current = msg.settings
-			if p.EditingAccess() {
-				m.networkEditor().LoadAccess(msg.generation, msg.secret, msg.addresses)
-			}
-		} else {
-			p.Step, p.Focus = "load-error", "ports.retry"
-		}
-		for _, area := range p.Access.Areas {
-			if area.Err != nil {
-				p.Step, p.Focus, p.Problem = "load-error", "ports.retry", m.tr("access.listTooLong")
-			}
-		}
+		return m.showNetworkEditor(msg)
 	case "prepare":
 		if p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale) {
 			return nil
@@ -238,7 +224,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		return nil
 	}
 	// A command can arrive between snapshot adoption and the next layout.
-	if (id == "ports.apply" || id == "ports.save" || id == "ports.retry") &&
+	if (id == "ports.apply" || id == "ports.save" || id == "ports.retry" || p.Kind == "tun" && strings.HasPrefix(id, "tun.")) &&
 		p.HasPendingDraft() && p.InvalidateStaleDraft(m.snapshot.Installed, m.snapshot.Generation, m.locale) {
 		return nil
 	}

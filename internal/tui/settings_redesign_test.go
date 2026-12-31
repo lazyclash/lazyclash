@@ -581,7 +581,7 @@ func TestSettingsCoreSwitchesSaveMihomoValues(t *testing.T) {
 	}
 }
 
-func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
+func TestSettingsProcessMenuDisplaysAndSavesMihomoValues(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		t.Run(lang, func(t *testing.T) {
 			b := &fakeBackend{snapshot: settingsTestSnapshot()}
@@ -600,9 +600,9 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 			m.layout()
 			m, _ = clickTarget(t, m, m.focus)
 			want := []widget.MenuItem{
-				{ID: "strict", Label: m.tr("settings.processAsNeeded"), Checked: true},
-				{ID: "always", Label: m.tr("settings.processAlways")},
-				{ID: "off", Label: m.tr("settings.processOff")},
+				{ID: "strict", Label: "strict", Checked: true},
+				{ID: "always", Label: "always"},
+				{ID: "off", Label: "off"},
 			}
 			if !m.menu.IsOpen() || len(m.menu.Items()) != len(want) || m.menu.SelectedIndex() != 0 {
 				t.Fatalf("unexpected process menu: %+v", m.menu)
@@ -617,7 +617,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 			m, cmd = update(m, special(tea.KeyEnter))
 			m = finishProfileJob(t, m, cmd)
 			face := settingsPaintedTarget(t, m.screen, m.targets, m.focus)
-			if !strings.Contains(face, m.tr("settings.processAlways")) {
+			if !strings.Contains(face, "always") {
 				t.Fatalf("saved process mode missing from trigger %q", face)
 			}
 		})

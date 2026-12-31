@@ -124,7 +124,7 @@ class ProxyActionLookupTests(unittest.TestCase):
         for marker in ("*", "+"):
             with self.subTest(marker=marker):
                 screen = Screen(40, 4)
-                screen.feed(f"{marker} Rule   Global  Direct ".encode())
+                screen.feed(f"{marker} rule   global  direct ".encode())
                 terminal = SimpleNamespace(screen=screen, wait_until=lambda ready, *args, **kwargs: self.assertTrue(ready()))
                 self.assertEqual(helpers["proxy_mode_faces"](terminal, words), [(0, 0, 8), (8, 0, 8), (16, 0, 8)])
                 helpers["wait_mode"](terminal, words, "rule")

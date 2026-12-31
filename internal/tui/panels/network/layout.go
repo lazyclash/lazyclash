@@ -88,8 +88,10 @@ func (p *Model) collectControls(doc modal.Document, buttons []modal.Action) {
 		})
 	}
 	for _, hit := range keyboardTargets {
-		if strings.HasPrefix(hit.ID, tunStackPrefix) && !segmentTabStop(p.tunStack(), hit.ID) {
-			continue
+		if p.Kind == "tun" {
+			if group := p.tunChoices(hit.ID); group.Contains(hit.ID) && !segmentTabStop(group, hit.ID) {
+				continue
+			}
 		}
 		if p.Kind == "tun" && strings.HasSuffix(hit.ID, ".clear") && p.Field(strings.TrimSuffix(hit.ID, ".clear")) != nil {
 			continue
@@ -154,7 +156,7 @@ func (p *Model) LayoutDialog(doc modal.Document, buttons []modal.Action, h int, 
 		bodyY = 2
 	}
 	var errors []string
-	if p.Problem != "" {
+	if p.Problem != "" && !p.inlineTUNProblem() {
 		errors = strings.Split(layout.Wrap(p.Problem, inner), "\n")
 	}
 	if floating {
@@ -278,7 +280,7 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 	for _, hit := range doc.Targets {
 		if clipped, ok := screenBodyHit(hit); ok {
 			hits = append(hits, clipped)
-		} else if hit.Tooltip.Owner != "" && hit.Tooltip.Owner == p.Focus {
+		} else if hit.Tooltip.Owner != "" && hit.Tooltip.Owner == p.TooltipFocus() {
 			offscreen = hit
 		}
 	}

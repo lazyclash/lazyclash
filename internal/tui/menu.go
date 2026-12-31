@@ -30,12 +30,6 @@ func (m *Model) applyMenuResult(result widget.MenuResult) tea.Cmd {
 		return nil
 	case m.ownsLogMenu():
 		return m.logsLevelMenuResult(result)
-	case m.menu.Anchor().ID == network.TUNDNSModeID:
-		if result.Closed && m.canChooseTUNDNSMode() {
-			m.hover = ""
-			m.networkEditor().ChooseTUNDNSMode(result.Action)
-		}
-		return nil
 	case m.menu.Anchor().ID == network.TerminalFormatID:
 		m.applyTerminalFormat(result)
 		return nil
@@ -108,12 +102,6 @@ func (m *Model) reconcileMenu() {
 		}
 	case m.ownsLogMenu():
 		m.reconcileLogsLevelMenu()
-	case m.menu.SelectOpen(network.TUNDNSModeID):
-		if !m.canChooseTUNDNSMode() {
-			m.menu.Dismiss()
-		} else {
-			m.networkEditor().TUNDNSMode().Sync(&m.menu)
-		}
 	case m.menu.SelectOpen(network.TerminalFormatID):
 		if !m.canChooseTerminalFormat() {
 			m.menu.Dismiss()
@@ -170,7 +158,7 @@ func (m *Model) dismissMenu() {
 		m.hover = ""
 		return
 	}
-	if m.form == "profile-delete" || m.page == "settings" || m.routeMenuOpen() || m.menu.SelectOpen(core.SourceID) || m.menu.SelectOpen(network.TerminalFormatID) || m.menu.SelectOpen(network.TUNDNSModeID) {
+	if m.form == "profile-delete" || m.page == "settings" || m.routeMenuOpen() || m.menu.SelectOpen(core.SourceID) || m.menu.SelectOpen(network.TerminalFormatID) {
 		m.menu.Dismiss()
 		return
 	}

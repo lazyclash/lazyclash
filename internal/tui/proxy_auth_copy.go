@@ -84,7 +84,7 @@ func (m *Model) discardStaleProxyCopy() bool {
 		m.abortLookup()
 		return true
 	}
-	if p.Open && p.Kind == "copyProxy" && p.CopyTarget == nil && !m.savedAddressCurrent(p.Access.Generation) {
+	if p.Open && p.Kind == "copyProxy" && p.CopyTarget == nil && !m.savedSettingsCurrent(p.Access.Generation) {
 		m.closeNetwork()
 		return true
 	}
@@ -172,7 +172,7 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		if !m.currentCopyTarget(msg.terminal, &m.network) {
 			return nil
 		}
-	} else if m.page != "settings" || m.network.Open || !m.savedAddressCurrent(msg.generation) {
+	} else if m.page != "settings" || m.network.Open || !m.savedSettingsCurrent(msg.generation) {
 		return nil
 	}
 	if cancelled {

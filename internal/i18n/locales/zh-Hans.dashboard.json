@@ -222,7 +222,7 @@
   "tun.enable": "启用虚拟网卡",
   "tun.disable": "停用虚拟网卡",
   "tun.confirm_title": "为整台主机启用虚拟网卡？",
-  "tun.confirm_host": "Mihomo 可以接管整台主机的网络流量，包括其他用户和系统服务。",
+  "tun.confirm_host": "Mihomo 可接管整台主机的流量，包括其他用户和系统服务。",
   "tun.confirm_disable": "关闭整台主机的虚拟网卡？",
   "tun.enabling": "开启中…",
   "tun.disabling": "关闭中…",

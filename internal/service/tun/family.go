@@ -12,12 +12,17 @@ import (
 // An address alone (e.g. a LAN ULA) doesn't imply the host has a route.
 func IPv6Available(ctx context.Context) bool {
 	var d net.Dialer
+	source, err := ipv6Source(ctx, &d)
+	return err == nil && usableIPv6Source(source)
+}
+
+func ipv6Source(ctx context.Context, d *net.Dialer) (netip.Addr, error) {
 	conn, err := d.DialContext(ctx, "udp6", "[2606:4700:4700::1111]:443")
 	if err != nil {
-		return false
+		return netip.Addr{}, err
 	}
 	defer conn.Close()
-	return usableIPv6Source(conn.LocalAddr().(*net.UDPAddr).AddrPort().Addr())
+	return conn.LocalAddr().(*net.UDPAddr).AddrPort().Addr(), nil
 }
 
 func usableIPv6Source(addr netip.Addr) bool {
