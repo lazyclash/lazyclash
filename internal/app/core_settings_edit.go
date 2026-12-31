@@ -16,7 +16,7 @@ type CoreSettingsEdit struct {
 	Generation string
 	IPv6       string
 	Geo        *mihomo.GeoSchedule
-	DNS        *mihomo.DNSOverride
+	DNS        *mihomo.DNSOverride // Full preset, including when it is not applied.
 }
 
 func (e CoreSettingsEdit) singleSetting() bool {
@@ -145,15 +145,15 @@ func (a *App) coreEditConfig(ctx context.Context, raw []byte, m *manifest, edit 
 		m.CoreSettings = next
 		return mihomo.WithGeneralSettings(raw, next)
 	}
-	next := *edit.DNS
-	if !next.Enabled {
-		// Read-only fields retain their last saved values.
-		next = m.DNSOverride
-		next.Enabled = false
-	}
-	next, err := next.Normalize()
+	next, err := edit.DNS.Normalize()
 	if err != nil || next == m.DNSOverride {
 		return nil, err
+	}
+	if !next.Enabled && !m.DNSOverride.Enabled {
+		// Editing an inactive preset changes only the manifest. Keep the
+		// deployed bytes, including any temporary TUN adjustments, intact.
+		m.DNSOverride = next
+		return raw, nil
 	}
 	// Rebuild from the applied inputs, never the current library or the
 	// effective YAML. Clearing an option must recover the exact prior layer.

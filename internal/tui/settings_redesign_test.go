@@ -214,8 +214,8 @@ func TestSettingsCardsPreserveLocalRowsAndActionsInGridAndStack(t *testing.T) {
 }
 
 func TestCoreSettingsNineRows(t *testing.T) {
-	want := []string{"runtime-settings", "settings.allowLAN", settings.AllowLANToggleID, "settings.dnsOverride", "settings.ipv6",
-		"settings.unifiedDelay", "settings.logLevel", "settings.externalControl", settings.GeoManagerID, settings.GlobalOverrideID}
+	want := []string{"runtime-settings", "settings.allowLAN", settings.AllowLANToggleID, "settings.dnsOverride", settings.DNSOverrideToggleID,
+		"settings.ipv6", "settings.unifiedDelay", "settings.logLevel", "settings.externalControl", settings.GeoManagerID, settings.GlobalOverrideID}
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		for _, width := range []int{28, 36, 44, 60, 120} {
 			o := settings.Options{Locale: i18n.New(language), Snapshot: settingsTestSnapshot(), Tooltips: true}
@@ -225,7 +225,7 @@ func TestCoreSettingsNineRows(t *testing.T) {
 			last := -1
 			for _, hit := range o.KeyboardTargets(card.Targets) {
 				ids = append(ids, hit.ID)
-				if hit.ID != settings.AllowLANToggleID && hit.Y <= last {
+				if hit.ID != settings.AllowLANToggleID && hit.ID != settings.DNSOverrideToggleID && hit.Y <= last {
 					t.Fatalf("expected a separate row for %s at %d", hit.ID, width)
 				}
 				last = hit.Y

@@ -18,8 +18,9 @@ var coreLogLevelItems = []widget.MenuItem{
 }
 
 const (
-	AllowLANToggleID = "settings.allowLAN.toggle"
-	GlobalOverrideID = "settings.globalOverride"
+	AllowLANToggleID    = "settings.allowLAN.toggle"
+	DNSOverrideToggleID = "settings.dnsOverride.toggle"
+	GlobalOverrideID    = "settings.globalOverride"
 )
 
 func Mihomo(o Options, width int) Card {
@@ -61,17 +62,25 @@ func coreSettingsRows(o Options) []settingsRow {
 		row.tip = layout.Tooltip{Owner: row.actions[0].id, Text: tr(hint), HasConfigKey: true}
 		return row
 	}
-	lan := o.switchRow(AllowLANToggleID, tr("settings.allowLAN"))
-	lan.configAction = "settings.allowLAN"
-	lan.actions = append([]action{{id: lan.configAction, label: o.Icons.Glyph(widget.IconAdjust), enabled: enabled}}, lan.actions...)
+	configSwitch := func(id, toggleID string) settingsRow {
+		row := o.switchRow(toggleID, tr(id))
+		row.configAction = id
+		gear := action{id: id, label: o.Icons.Glyph(widget.IconAdjust), enabled: enabled}
+		row.actions = append([]action{gear}, row.actions...)
+		row = withTip(row, id+".tooltip")
+		if o.Focus == toggleID {
+			row.tip.Owner = toggleID
+		}
+		return row
+	}
 	external := tr("dashboard.control.off")
 	if s.RuntimeSettings.ExternalControlEnabled() {
 		external = tr("dashboard.control.on")
 	}
 	rows := []settingsRow{
 		link("runtime-settings", "settings.proxyPorts", proxyPortSummary(s.RuntimeSettings, o.Locale)),
-		withTip(lan, "settings.allowLAN.tooltip"),
-		withTip(link("settings.dnsOverride", "settings.dnsOverride", dnsSummary(o)), "settings.dnsOverride.tooltip"),
+		configSwitch("settings.allowLAN", AllowLANToggleID),
+		configSwitch("settings.dnsOverride", DNSOverrideToggleID),
 		withTip(o.switchRow("settings.ipv6", tr("settings.ipv6")), "settings.ipv6.tooltip"),
 		withTip(o.switchRow("settings.unifiedDelay", tr("settings.unifiedDelay")), "settings.unifiedDelay.tooltip"),
 		settingsSelectRow(o, "settings.logLevel", tr("settings.logLevel")),
@@ -86,18 +95,4 @@ func coreSettingsRows(o Options) []settingsRow {
 		rows[i].rightAlign = true
 	}
 	return rows
-}
-
-func dnsSummary(o Options) string {
-	dns := o.Snapshot.DNSOverride
-	if !dns.Enabled {
-		return o.Locale.T("settings.dnsInherited")
-	}
-	switch dns.EnhancedMode {
-	case "fake-ip":
-		return "Fake-IP"
-	case "redir-host":
-		return "Redir-Host"
-	}
-	return o.Locale.T("settings.dnsApplied")
 }

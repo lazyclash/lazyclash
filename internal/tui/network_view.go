@@ -8,6 +8,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -202,7 +203,11 @@ func (m *Model) renderNetwork(base string) (string, []layout.Region) {
 func (m *Model) networkEditor() network.Editor {
 	return network.Editor{
 		DNSInterfaces: app.DNSInterfaces,
-		Panel:         &m.network, Rows: m.modalRows(), Locale: m.locale, HideScrollbars: m.hideScrollbars,
+		NewYAML: func(text string) network.DNSYAMLEditor {
+			editor := document.NewEditor(text)
+			return &editor
+		},
+		Panel: &m.network, Rows: m.modalRows(), Locale: m.locale, HideScrollbars: m.hideScrollbars,
 		Height: m.height, Shape: m.controlShape(), TUN: m.snapshot.TUN, Busy: m.busy,
 	}
 }

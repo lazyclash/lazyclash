@@ -185,7 +185,7 @@ append:
 | --- | --- |
 | 路由模式和内核设置 | 实例管理路由模式、IPv6、统一延迟、日志级别和 GEO 更新计划。TCP 并发、保活、进程匹配、ETag 支持和 GEO 加载模式按[订阅原文与 YAML 覆写](settings.md#全局覆写)合并。 |
 | 监听、API 和权限 | 使用实例的代理端口、用户验证、「允许局域网」、绑定地址、外部控制和安全策略。CLI/TUI 经私有 `control.sock` 管理内核。外部 UI 等未支持的入口清除。 |
-| DNS | 默认沿用合并后的 DNS 配置。启用实例 DNS 覆写后，强制开启 `dns.enable`，并按选项替换 `dns.enhanced-mode`、`dns.ipv6` 和 `dns.nameserver`。留空的选项、分流策略和其他 DNS 字段仍由合并结果提供。`dns.listen` 始终清空。 |
+| DNS | 默认沿用合并后的 DNS 配置。开启[实例 DNS 覆写](settings.md#dns-覆写)后，按预设中的「启用 DNS」设置 `dns.enable`，应用可视化表单和 YAML 共用的参数与分流规则。未指定的字段沿用合并结果。关闭覆写后仍可修改预设。`dns.listen` 始终清空。 |
 | TUN | `tun.enable` 由实例开关独占。其他参数逐字段合并，优先级从高到低为实例显式设置、订阅覆写、全局覆写、原文和内核默认值。保留显式 `false` 和空数组。开启 DNS 劫持时保证 Mihomo 内部 DNS 可用，关闭后恢复原策略。保留全局 IPv6 和 DNS 的 IPv6 偏好。拒绝额外 TUN 监听器和非零 `tun.file-descriptor`。见[虚拟网卡](settings.md#虚拟网卡)。 |
 | 节点选择 | `profile.store-selected` 与 `profile.store-fake-ip` 均保留订阅原文与 YAML 覆写合并后的值，省略时使用 Mihomo 的默认值。 |
 | HTTP Provider | 按类别、名称及完整定义摘要隔离缓存。 |

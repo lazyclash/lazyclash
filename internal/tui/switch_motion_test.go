@@ -222,7 +222,7 @@ func TestSwitchMotionDraftReversesAndStopsOnClose(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, false)
 	m.noColor, m.colorProfile, m.capabilities = false, colorprofile.ANSI256, textCapabilities(false)
 	m, _ = update(m, special(tea.KeySpace))
-	if !m.network.Core.Enabled || m.switchMotion.due.IsZero() {
+	if m.network.Core.Enabled || m.switchMotion.due.IsZero() {
 		t.Fatal("draft did not start sliding immediately")
 	}
 	start := m.switchMotion.slides[0].start
@@ -236,13 +236,13 @@ func TestSwitchMotionDraftReversesAndStopsOnClose(t *testing.T) {
 	}
 	check("░██░")
 	m, _ = clickTarget(t, m, network.CoreEnabledID)
-	if m.network.Core.Enabled || b.requests != 0 || m.switchMotion.due.IsZero() {
+	if !m.network.Core.Enabled || b.requests != 0 || m.switchMotion.due.IsZero() {
 		t.Fatal("reversing the draft did not take effect immediately")
 	}
 	check("░██░")
 	start = m.switchMotion.slides[0].start
 	m, _ = update(m, switchTick{due: m.switchMotion.due, at: start.Add(switchDuration / 2)})
-	check("▌█▌░")
+	check("░▌█▌")
 	stale := switchTick{due: m.switchMotion.due, at: start.Add(switchDuration)}
 	m, _ = update(m, special(tea.KeyEsc))
 	if m.network.Open || !m.switchMotion.due.IsZero() || len(m.switchMotion.slides) != 0 {
@@ -327,12 +327,12 @@ func TestSwitchMotionSkipsPlainAndBlurredViews(t *testing.T) {
 	m, _ := coreEditorModel(t, network.DNSOverrideID, false)
 	m.noColor, m.colorProfile = true, colorprofile.TrueColor
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.network.Core.Enabled || !m.switchMotion.due.IsZero() {
+	if m.network.Core.Enabled || !m.switchMotion.due.IsZero() {
 		t.Fatal("NO_COLOR did not apply the new state immediately")
 	}
 	m.noColor, m.colorProfile = false, colorprofile.ANSI
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.network.Core.Enabled || !m.switchMotion.due.IsZero() {
+	if !m.network.Core.Enabled || !m.switchMotion.due.IsZero() {
 		t.Fatal("ANSI16 did not apply the new state immediately")
 	}
 	m.colorProfile = colorprofile.TrueColor
@@ -341,7 +341,7 @@ func TestSwitchMotionSkipsPlainAndBlurredViews(t *testing.T) {
 		t.Fatal("true color did not animate")
 	}
 	m, _ = update(m, tea.BlurMsg{})
-	if !m.switchMotion.due.IsZero() || !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, network.CoreEnabledID), "░░██") {
+	if !m.switchMotion.due.IsZero() || !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, network.CoreEnabledID), "██░░") {
 		t.Fatal("blur did not settle the slide")
 	}
 }

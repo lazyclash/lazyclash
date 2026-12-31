@@ -190,7 +190,12 @@ func (p instancePolicy) describe(cfg, global, local map[string]any, report *Conf
 		record(path, owner, !sameTUNOverride(input, key, v))
 	}
 	dns, _ := cfg["dns"].(map[string]any)
-	for _, key := range []string{dnsEnableKey, "enhanced-mode", ipv6Key, "nameserver", "default-nameserver", "nameserver-policy", "fake-ip-filter", "proxy-server-nameserver"} {
+	dnsKeys := map[string]bool{dnsEnableKey: true, "enhanced-mode": true, ipv6Key: true, "nameserver": true, "default-nameserver": true,
+		"nameserver-policy": true, "fake-ip-filter": true, "proxy-server-nameserver": true}
+	for key := range p.dns {
+		dnsKeys[key] = true
+	}
+	for key := range dnsKeys {
 		var owner EditSource
 		if key == dnsEnableKey && p.tun && tunNeedsDNS(effective) {
 			owner = EditSourceTUN

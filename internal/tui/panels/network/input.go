@@ -16,6 +16,17 @@ func (p *Model) UpdateInput(msg tea.Msg, locale i18n.Localizer) tea.Cmd {
 	if p.Step != "edit" {
 		return nil
 	}
+	if p.editingDNSYAML() {
+		editor := p.Core.YAML
+		before := editor.Value()
+		cmd, problem := editor.Handle(msg, before)
+		if problem != "" {
+			p.Problem = locale.T(problem)
+		} else if editor.Value() != before {
+			p.Problem, p.Reveal = "", true
+		}
+		return cmd
+	}
 	if area := p.Textarea(p.Focus); area != nil {
 		// Bubbles clamps pasted text to 10,000 lines. Decline the whole
 		// paste instead of applying a silently truncated access policy.
@@ -78,7 +89,7 @@ func (p *Model) HasFieldTooltips() bool {
 }
 
 func (p *Model) EditingText() bool {
-	return p.Step == "edit" && (p.Field(p.Focus) != nil || p.Textarea(p.Focus) != nil)
+	return p.Step == "edit" && (p.Field(p.Focus) != nil || p.Textarea(p.Focus) != nil || p.editingDNSYAML())
 }
 
 func (p *Model) moveFocus(reverse bool) {
@@ -97,8 +108,14 @@ func (p *Model) HandleKey(k tea.KeyPressMsg, locale i18n.Localizer) (string, tea
 	}
 	var choices widget.Segmented
 	if p.Kind == DNSOverrideID && p.Step == "edit" {
+		if k.IsRepeat && (k.String() == "f2" || k.String() == "ctrl+s") {
+			return "", nil
+		}
 		if id := p.dnsKey(k.String()); id != "" {
 			return id, nil
+		}
+		if p.editingDNSYAML() && k.String() != "tab" && k.String() != "shift+tab" && k.String() != "esc" {
+			return "", p.UpdateInput(k, locale)
 		}
 		for _, prefix := range []string{ModePrefix, IPv6Prefix, scopePrefix} {
 			if strings.HasPrefix(p.Focus, prefix) {
@@ -218,7 +235,7 @@ func (p *Model) Pointer(event tea.MouseMsg, targets []layout.Region) (hover stri
 }
 
 func IsDisclosure(id string) bool {
-	if id == routesID || id == advancedID || strings.HasPrefix(id, "ports.route.open.") {
+	if strings.HasPrefix(id, "ports.route.open.") {
 		return true
 	}
 	switch id {

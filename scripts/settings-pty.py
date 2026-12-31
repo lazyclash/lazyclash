@@ -482,6 +482,10 @@ def check_core_settings(preview, terminal, words, output, args):
             row_x, row_y = position(terminal, label)
             assert row_x == x and 1 <= row_y - y <= 2, (label, terminal.screen.text())
             y = row_y
+        for label in labels[1:3]:
+            gear_x, gear_y = settings_gear(terminal, label)
+            switch_x, switch_y = terminal.screen.setting_control(label, switch_track(False))
+            assert gear_y == switch_y and gear_x < switch_x, label
         assert "http://" not in terminal.screen.text()
         preview.capture(terminal, output, f"core-settings-{width}x{height}", args)
         terminal.click_text(labels[-1])
@@ -1188,6 +1192,75 @@ def check_geo_restart(preview, terminal, words, output, args):
     terminal.wait_absent("GeoSite.dat")
 
 
+def check_dns_header(terminal, words, mode):
+    x, y = position(terminal, words[mode])
+    row = "".join(terminal.screen.cells[y][:x])
+    assert words["settings.dnsOverride"] in row and x > terminal.screen.columns // 2, terminal.screen.text()
+    _, footer = position(terminal, words["ports.cancel"])
+    assert y < footer and position(terminal, words["settings.dnsQuery"])[1] == footer, terminal.screen.text()
+
+
+def check_dns_preset(preview, binary, report, words, output, language, profile, args):
+    # Use a separate preset without the private resolver from the routing fixture.
+    terminal = fixture_terminal(preview, binary, report, language, profile)
+    label = words["settings.dnsOverride"]
+    try:
+        terminal.wait("Settings preview")
+        terminal.key(b"7")
+        terminal.wait(words["settings.interface"])
+        terminal.click_settings_gear(label)
+        terminal.wait(words["dns.enable"])
+        terminal.click_text(words["dns.yaml"])
+        terminal.wait("enable: true")
+        terminal.key(b"\x07")  # Select the entire YAML buffer.
+        terminal.paste("dns:\n  enable: false\n  enhanced-mode: redir-host\n  ipv6: false\n"
+                       "  nameserver: [192.0.2.12]\n  prefer-h3: true\n  fallback: [192.0.2.13]\n")
+        terminal.wait("prefer-h3")
+        terminal.click_text(words["dns.visual"])
+        terminal.wait("192.0.2.12")
+        terminal.settle()
+        assert terminal.screen.setting_control(words["dns.enable"], switch_track(False)), terminal.screen.text()
+        terminal.click_text(words["dns.enable"])
+        terminal.wait_until(lambda: terminal.screen.setting_control(words["dns.enable"], switch_track(True)),
+                            "DNS resolver was not enabled")
+        terminal.click_text(words["dns.yaml"])
+        terminal.wait("enable: true")
+        for size in ((160, 45), (120, 36), (80, 24), (40, 24)):
+            terminal.resize(*size)
+            terminal.settle()
+            for value in ("enable: true", "192.0.2.12", words["dns.visual"]):
+                position(terminal, value)
+            check_dns_header(terminal, words, "dns.visual")
+            position(terminal, words["dns.draft"])
+            if terminal.screen.find_text("192.0.2.13") is None:
+                terminal.key(b"\x1b[B" * 6)
+                terminal.wait("192.0.2.13")
+            position(terminal, "prefer-h3")
+            preview.capture(terminal, output, f"dns-yaml-{size[0]}x{size[1]}", args)
+        terminal.click_text(words["dns.visual"])
+        terminal.wait(words["dns.enable"])
+        check_dns_header(terminal, words, "dns.yaml")
+        terminal.click_text(words["dns.yaml"])
+        terminal.wait("192.0.2.13")
+        terminal.resize(160, 45)
+        terminal.settle()
+        save_core_editor(terminal, words)
+        wait_for_core_save(terminal, words)
+        assert terminal.screen.setting_control(label, switch_track(False)), terminal.screen.text()
+        terminal.click_settings_gear(label)
+        terminal.wait("192.0.2.12")
+        terminal.click_text(words["dns.yaml"])
+        terminal.wait("192.0.2.13")
+        terminal.key(b"\x1b")
+        terminal.wait_absent("192.0.2.13")
+        terminal.exit()
+        calls = json.loads(report.read_text())
+        assert calls["dns_saves"] == [False] and not calls["dns_lookups"], calls
+        assert calls["service_changes"] == calls["mode_changes"] == calls["port_applies"] == 0, calls
+    finally:
+        terminal.cleanup()
+
+
 def check_discarded_dns(preview, binary, report, words, output, language, profile, args):
     # Use a second memory backend with a live source. An inactive core
     # cannot have dispatched a query and must still report "skipped".
@@ -1196,7 +1269,7 @@ def check_discarded_dns(preview, binary, report, words, output, language, profil
         terminal.wait("Settings preview")
         terminal.key(b"7")
         terminal.wait(words["settings.interface"])
-        terminal.click_text(words["settings.dnsOverride"])
+        terminal.click_settings_gear(words["settings.dnsOverride"])
         terminal.wait(words["settings.dnsQuery"])
         terminal.click_text(words["settings.dnsQuery"])
         terminal.wait(words["dns.test"])
@@ -1226,6 +1299,14 @@ def check_discarded_dns(preview, binary, report, words, output, language, profil
 
 
 def check_dns_override(preview, terminal, words, output, args):
+    label = words["settings.dnsOverride"]
+
+    def dns_switch(enabled):
+        track = switch_track(enabled)
+        terminal.wait_until(lambda: terminal.screen.setting_control(label, track),
+                            f"Missing {label} switch {track}")
+        return terminal.screen.setting_control(label, track)
+
     def capture(name, *expected):
         terminal.settle()
         text = re.sub(r"[\s│┃]", "", terminal.screen.text())
@@ -1241,6 +1322,8 @@ def check_dns_override(preview, terminal, words, output, args):
     def matrix(name, *expected, check=None):
         for size in ((160, 45), (120, 36), (80, 24), (40, 24)):
             terminal.resize(*size)
+            if check == check_routes:
+                reveal("nas.example")
             capture(name, *expected)
             if check:
                 check()
@@ -1263,22 +1346,29 @@ def check_dns_override(preview, terminal, words, output, args):
         terminal.key(b"\x1b")
         terminal.wait_absent("192.0.2.11")
 
-    def tab(name):
+    def reveal(text, *, up=False):
+        for _ in range(6):
+            terminal.settle()
+            if terminal.screen.find_text(text) is not None:
+                return
+            terminal.key(b"\x1b[5~" if up else b"\x1b[6~")
         terminal.settle()
-        # The background Icon Style value is also named Basic. Match the tab strip.
-        for suffix in ("", ".compact"):
-            labels = {k: words["dns." + k + suffix] for k in ("basic", "routes", "advanced")}
-            for y, row in enumerate(terminal.screen.cells):
-                line = "".join(row)
-                if all(label in line for label in labels.values()):
-                    x = next(i for i in range(len(row)) if "".join(row[i:]).startswith(labels[name]))
-                    terminal.click(x, y)
-                    return
-        raise AssertionError("Missing DNS tab: " + name + "\n" + terminal.screen.text())
+        position(terminal, text)
 
-    terminal.click_text(words["settings.dnsOverride"])
-    terminal.wait(words["dns.enable"])
+    def inner_switch(enabled):
+        terminal.wait_until(lambda: terminal.screen.setting_control(words["dns.enable"], switch_track(enabled)),
+                            "Missing DNS resolver switch")
+
     if args.dns_only:
+        click(terminal, dns_switch(True))
+        terminal.wait(words["dns.enable"])
+        inner_switch(True)
+        terminal.wait("192.0.2.53")
+        terminal.key(b"\x1b")
+        terminal.wait_absent(words["dns.enable"])
+        dns_switch(True)
+        terminal.click_settings_gear(label)
+        terminal.wait(words["dns.enable"])
         terminal.click_text(words["settings.dnsQuery"])
         terminal.wait(words["dns.test"])
         matrix("lookup", words["dns.test"])
@@ -1289,25 +1379,19 @@ def check_dns_override(preview, terminal, words, output, args):
         terminal.wait(words["dns.enable"])
         terminal.wait("192.0.2.53")
     else:
-        # The general Settings run starts with inherited settings.
-        terminal.key(b" ")
+        # The switch opens an enabled draft. Cancelling keeps the inherited settings.
+        click(terminal, dns_switch(False))
         terminal.wait(words["dns.mode"])
         terminal.key(b"\t\x1b[C\r\t\x1b[C\x1b[C\r\t")
         terminal.paste("192.0.2.53\nhttps://resolver.example/dns-query")
         terminal.wait("resolver.example")
         terminal.key(b"\x1b")
         terminal.wait_absent(words["ports.cancel"])
-        terminal.wait(words["settings.dnsInherited"])
+        dns_switch(False)
         terminal.settle()
         return
 
-    matrix("basic", words["dns.enable"])
-    tab("advanced")
-    matrix("advanced", "192.0.2.1")
-    tab("basic")
-    terminal.wait(words["dns.enable"])
-    terminal.key(b"\x1b[1;5C")  # Ctrl+Right, even when focus is in a field.
-    terminal.wait(words["dns.add"])
+    matrix("form", words["dns.enable"], words["dns.mode"], check=lambda: check_dns_header(terminal, words, "dns.yaml"))
     matrix("routes", words["dns.add"], check=check_routes)
     terminal.click_text("lab.example")
     terminal.key(b"\x1b[Bm")  # Select the suffix rule, then open its menu.
@@ -1358,10 +1442,8 @@ def check_dns_override(preview, terminal, words, output, args):
     terminal.click_text(words["dns.done"])
     terminal.wait(words["dns.add"])
     capture("draft", "new.example")
-    tab("basic")
-    terminal.wait("192.0.2.53")
-    tab("routes")
-    terminal.wait("new.example")
+    reveal("192.0.2.53", up=True)
+    reveal("new.example")
     terminal.click(*position(terminal, "new.example"), button=2)
     terminal.wait(words["dns.menu"])
     terminal.key(b"\x1b[B\r")
@@ -1383,57 +1465,35 @@ def check_dns_override(preview, terminal, words, output, args):
     terminal.wait_absent(words["dns.add"])
     wait_for_core_save(terminal, words)
     assert "192.0.2.53" not in terminal.screen.text() and "new.example" not in terminal.screen.text()
-    terminal.click_text(words["settings.dnsOverride"])
+    terminal.click_settings_gear(label)
     terminal.wait("192.0.2.53")
-    tab("routes")
-    terminal.wait("new.example")
-    tab("basic")
-    terminal.wait("192.0.2.53")
+    reveal("new.example")
+    reveal(words["dns.enable"], up=True)
+    # The resolver switch updates dns.enable only. All form fields stay editable.
     terminal.click_text(words["dns.enable"])
-    terminal.wait_absent("192.0.2.53")
-    tab("routes")
-    terminal.wait(words["dns.disabled"])
-    matrix("routes-disabled", words["dns.add"], "new.example", "DoH", check=check_routes)
-    terminal.click_text(words["dns.add"])
-    terminal.click_text("lab.example")
-    terminal.click(*position(terminal, "lab.example"), button=2)
-    terminal.key(b"amd")
-    capture("routes-inert", words["dns.add"], "new.example")
-    tab("advanced")
-    terminal.wait(words["dns.bootstrap"])
-    matrix("advanced-disabled", words["dns.bootstrap"], words["dns.proxy"], words["dns.serverCount"] % 1)
-    terminal.click_text(words["dns.serverCount"] % 1)
-    terminal.key(b"ignored")
-    terminal.settle()
-    assert "ignored" not in terminal.screen.text()
-    terminal.resize(160, 45)
-    terminal.settle()
-    tab("basic")
+    inner_switch(False)
+    terminal.wait("192.0.2.53")
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["dns.enable"])
+    click(terminal, dns_switch(True))
     terminal.wait(words["dns.enable"])
+    inner_switch(True)
     save_core_editor(terminal, words)
     terminal.wait_absent(words["dns.enable"])
-    terminal.wait(words["settings.dnsInherited"] + " ❯")
     wait_for_core_save(terminal, words)
-    terminal.click_text(words["settings.dnsOverride"])
+    dns_switch(False)
+    terminal.click_settings_gear(label)
     terminal.wait(words["dns.enable"])
-    tab("routes")
-    terminal.wait("new.example")
-    capture("routes-saved", words["dns.disabled"], "DoH")
-    tab("advanced")
-    terminal.wait(words["dns.proxy"])
-    capture("advanced-saved", words["dns.disabled"], words["dns.serverCount"] % 1)
-    tab("basic")
-    terminal.wait(words["dns.enable"])
-    terminal.click_text(words["dns.enable"])
-    terminal.wait("192.0.2.53")
-    tab("advanced")
-    terminal.wait("192.0.2.1")
-    terminal.wait("192.0.2.2")
-    tab("routes")
+    inner_switch(True)
+    capture("preset", "192.0.2.53", "192.0.2.1", "192.0.2.2")
+    matrix("routes-saved", words["dns.add"], "new.example", "DoH", check=check_routes)
+    terminal.click_text(words["dns.add"])
+    terminal.wait(words["dns.suffix"])
+    terminal.key(b"\x1b")
     terminal.wait("new.example")
     terminal.key(b"\x1b")
     terminal.wait_absent(words["dns.add"])
-    terminal.wait(words["settings.dnsInherited"])
+    dns_switch(False)
 
 
 def check_proxy_ports(preview, terminal, words, output, args, *, controller_port):
@@ -1571,6 +1631,7 @@ def exercise(preview, binary, output, language, profile, args):
     words = labels(language)
     report = output / "calls.json"
     if args.dns_only:
+        check_dns_preset(preview, binary, output / "preset.json", words, output, language, profile, args)
         check_discarded_dns(preview, binary, output / "discarded.json", words, output, language, profile, args)
     terminal = fixture_terminal(preview, binary, report, language, profile, switches=args.switches_only,
                                 geo=args.geo_only, dns=args.dns_only, tun=args.ipv6_only)
@@ -1609,7 +1670,7 @@ def exercise(preview, binary, output, language, profile, args):
             assert calls["dns_lookups"] == ["qa.example", "server.dev.example", "new.example"], calls
             assert calls["service_changes"] == calls["mode_changes"] == calls["port_applies"] == 0, calls
             assert b"qa-canary" not in terminal.raw and "qa-canary" not in report.read_text()
-            print(f"PASS {language}/{profile}: DNS routing, tab switching, skipped and discarded queries, draft, save, restore and redaction at 40x24, 80x24, 120x36 and 160x45", flush=True)
+            print(f"PASS {language}/{profile}: DNS YAML, single-page scrolling, routing, skipped and discarded queries, draft, save, restore and redaction at 40x24, 80x24, 120x36 and 160x45", flush=True)
             return
         if args.ipv6_only:
             check_ipv6_restart(preview, terminal, words, profile, output, args)

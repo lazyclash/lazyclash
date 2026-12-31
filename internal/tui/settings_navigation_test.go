@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
@@ -84,7 +85,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		for _, id := range order[1:] {
 			m = moveSettingsFocus(t, m, key("j"), id)
 		}
-		order[1] = settings.AllowLANToggleID
+		order[1], order[2] = settings.AllowLANToggleID, settings.DNSOverrideToggleID
 		for _, id := range slices.Backward(order[:len(order)-1]) {
 			m = moveSettingsFocus(t, m, key("k"), id)
 		}
@@ -137,7 +138,9 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 			t.Fatal("fixture needs two controls on the same screen row")
 		}
 		m = moveSettingsFocus(t, m, special(tea.KeyRight), "settings.dnsOverride")
-		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
+		gear := findTarget(t, m, m.focus)
+		row := ansi.Strip(strings.Split(m.screen, "\n")[gear.Y])
+		if ansi.Cut(row, gear.X-1, gear.X) != "›" {
 			t.Fatalf("crossing from a mouse-focused control did not show keyboard focus: %q", row)
 		}
 		m = moveSettingsFocus(t, m, key("l"), "settings.dnsOverride")

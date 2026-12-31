@@ -38,7 +38,7 @@ func TestSettingsSwitchSaveKeepsAllCellsStable(t *testing.T) {
 			if !m.busy || m.focus != tc.id || !control.Pending || control.Enabled() {
 				t.Fatal("save lost focus or left the switch enabled")
 			}
-			for _, id := range []string{tc.id, "settings.theme", "settings.dnsOverride", settingsSectionsID, "start", "restart"} {
+			for _, id := range []string{tc.id, "settings.theme", "settings.dnsOverride", settings.DNSOverrideToggleID, settingsSectionsID, "start", "restart"} {
 				if m.targetVisible(id) {
 					t.Fatalf("save left %q actionable", id)
 				}

@@ -190,10 +190,10 @@ func TestDNSDeleteResizeReturnsToCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
-	m.activateNetwork("ports.dnsRoutes")
 	size := tea.WindowSizeMsg{Width: 80, Height: 24}
-	m, _ = update(m, size)
 	const row = "ports.route.row.0"
+	m.network.Focus, m.network.Reveal = row, true
+	m, _ = update(m, size)
 	m, _ = clickTarget(t, m, row)
 	m, _ = update(m, key("d"), special(tea.KeyTab))
 	if m.network.Focus != "ports.route.confirm" {
@@ -230,7 +230,6 @@ func TestDNSQueryRuleReturnsToDraft(t *testing.T) {
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
 	m.network.Textarea(network.NameserversID).SetValue("unsaved")
-	m.activateNetwork("ports.dnsRoutes")
 	for i, want := range []string{"host18.example", ""} {
 		id := fmt.Sprintf("ports.route.row.%d", 18+i)
 		m.network.Focus, m.network.Reveal = id, true

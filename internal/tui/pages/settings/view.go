@@ -412,11 +412,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 				}
 			}
 			if gearIndex >= 0 && switchIndex >= 0 {
-				// Leave one inert cell between the help target and the gear.
 				caption := b.Lines[0] + prefix
-				if row.tip.Text != "" {
-					caption += " "
-				}
 				gearX := ansi.StringWidth(caption)
 				gearWidth, switchWidth := ansi.StringWidth(values[gearIndex]), ansi.StringWidth(values[switchIndex])
 				leftEnd, switchX := gearX+gearWidth, inner-switchWidth
@@ -444,6 +440,11 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 						leftEnd = middleX + middleWidth
 					}
 					b.Lines[0] += style(strings.Repeat(" ", switchX-leftEnd), theme.Foreground) + values[switchIndex]
+					if row.tip.Text != "" {
+						// The gear's focus cell doubles as the gap between the two pointer targets.
+						gearX++
+						gearWidth--
+					}
 					appendHit(row.actions[gearIndex], gearX, gearWidth)
 					appendHit(row.actions[switchIndex], switchX, switchWidth)
 					configSwitchPlaced = true

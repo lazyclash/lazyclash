@@ -48,6 +48,12 @@ func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 		}
 	case settings.AllowLANToggleID:
 		return m.openLANSettingsToggle(on)
+	case settings.DNSOverrideToggleID:
+		if m.openCoreEditor(network.DNSOverrideID) {
+			m.network.ReturnFocus = id
+			m.network.Core.DNS.Enabled = on
+		}
+		return nil
 	case "terminal.toggle", "system.toggle", "tun.toggle":
 		return m.applyOverviewSwitch(id, on)
 	case settings.ScrollbarsID:

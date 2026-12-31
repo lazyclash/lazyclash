@@ -436,15 +436,14 @@ def check_dns_override(instance, upstream):
 
     pid = probe("before", PROFILE_DNS)
     def wait_dns_saved(terminal, value):
-        wait_runtime_saved(terminal, lambda text, _: "Enable instance override" not in text
-                           and terminal.screen.setting_control("DNS Settings", value),
-                           "DNS Settings did not return to the saved row", confirmation="DNS Settings saved")
+        wait_runtime_saved(terminal, lambda text, _: "Enable DNS" not in text
+                           and terminal.screen.setting_control("DNS Override", value),
+                           "DNS Override did not return to the saved row", confirmation="DNS Override saved")
 
-    inherited, applied = "Inherited ❯", "Redir-Host ❯"
+    inherited, applied = "██░░", "░░██"
     with settings_page(instance) as terminal:
-        terminal.click(*wait_setting_control(terminal, "DNS Settings", inherited))
-        terminal.wait("Enable instance override")
-        terminal.key(b" ")
+        terminal.click(*wait_setting_control(terminal, "DNS Override", inherited))
+        terminal.wait("Enable DNS")
         terminal.wait("One address per line.")
         terminal.click_text("Redir-Host")
         # The hint is outside the editor and can move below it on narrow screens.
@@ -457,28 +456,25 @@ def check_dns_override(instance, upstream):
 
     # A new client must load the saved override independently of the draft.
     with settings_page(instance) as terminal:
-        control = wait_setting_control(terminal, "DNS Settings", applied)
+        wait_setting_control(terminal, "DNS Override", applied)
         assert upstream not in terminal.screen.text(), "settings summary exposed the resolver address"
-        terminal.click(*control)
-        terminal.wait(upstream)
-        terminal.key(b" ")
-        # The read-only view is shorter, so Save moves after the toggle.
-        wait_setting_control(terminal, "Enable instance override", "██░░")
-        click_save(terminal)
-        wait_dns_saved(terminal, inherited)
-        control = wait_setting_control(terminal, "DNS Settings", inherited)
-        assert probe("return", PROFILE_DNS) == pid, "disabling DNS override restarted the core"
-        terminal.click(*control)
-        terminal.wait("Enable instance override")
-        # The disabled view shows only the count. Reopen the saved value in
-        # an unsaved draft to verify retention without changing live DNS.
-        terminal.wait("Addresses: 1")
-        assert upstream not in terminal.screen.text(), "disabled override exposed the resolver address"
-        terminal.click_text("Enable instance override")
+        terminal.click_settings_gear("DNS Override")
         terminal.wait(upstream)
         terminal.key(b"\x1b")
-        terminal.wait_absent("Enable instance override")
-        wait_setting_control(terminal, "DNS Settings", inherited)
+        terminal.wait_absent("Enable DNS")
+        terminal.click(*wait_setting_control(terminal, "DNS Override", applied))
+        terminal.wait("Save to turn off the override")
+        wait_setting_control(terminal, "Enable DNS", "░░██")
+        click_save(terminal)
+        wait_dns_saved(terminal, inherited)
+        assert probe("return", PROFILE_DNS) == pid, "disabling DNS override restarted the core"
+        terminal.click_settings_gear("DNS Override")
+        terminal.wait("Enable DNS")
+        terminal.wait("Override off.")
+        terminal.wait(upstream)
+        terminal.key(b"\x1b")
+        terminal.wait_absent("Enable DNS")
+        wait_setting_control(terminal, "DNS Override", inherited)
     print("DNS override switched upstream and restored profile answers without restarting the core", flush=True)
 
 

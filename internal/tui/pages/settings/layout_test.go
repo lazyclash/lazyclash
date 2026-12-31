@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
 
 func installedOptions(language string) Options {
@@ -89,29 +90,29 @@ func TestSettingsGridKeepsSectionsStableAcrossServiceStates(t *testing.T) {
 	}
 }
 
-func TestDNSOverrideSummaryOnlyReportsEnabledMode(t *testing.T) {
+func TestDNSOverrideUsesSavedSwitchAndGear(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := installedOptions(lang)
-		for _, tc := range []struct {
-			enabled    bool
-			mode, want string
-		}{
-			{false, "fake-ip", o.Locale.T("settings.dnsInherited")},
-			{true, "", o.Locale.T("settings.dnsApplied")},
-			{true, "fake-ip", "Fake-IP"},
-			{true, "redir-host", "Redir-Host"},
-		} {
-			const upstream = "https://example.invalid/private-query"
-			o.Snapshot.DNSOverride = mihomo.DNSOverride{Enabled: tc.enabled, EnhancedMode: tc.mode, Nameservers: upstream}
-			card := Mihomo(o, 65)
-			idx := slices.IndexFunc(card.Targets, func(h layout.Region) bool { return h.ID == "settings.dnsOverride" })
-			if idx < 0 {
-				t.Fatal("missing DNS override action")
+		for _, enabled := range []bool{false, true} {
+			o.Snapshot.DNSOverride = mihomo.DNSOverride{Enabled: enabled, EnhancedMode: "fake-ip", Nameservers: "https://example.invalid/private-query"}
+			control, ok := o.Switch(DNSOverrideToggleID)
+			if !ok || !control.Enabled() || control.On != enabled {
+				t.Fatalf("DNS override enabled=%t: unexpected switch %+v", enabled, control)
 			}
-			hit := card.Targets[idx]
-			row := ansi.Strip(card.Lines[hit.Y])
-			if hit.X != 0 || hit.W != 65 || !strings.Contains(row, tc.want+" "+settingsDetailChevron) || strings.Contains(row, "example.invalid") {
-				t.Fatalf("%s/%+v: unexpected DNS action %+v %q", lang, tc, hit, row)
+			for _, width := range []int{36, 65} {
+				card := Mihomo(o, width)
+				gear, gearOK := layout.Find(card.Targets, "settings.dnsOverride")
+				toggle, toggleOK := layout.Find(card.Targets, DNSOverrideToggleID)
+				lan, lanOK := layout.Find(card.Targets, AllowLANToggleID)
+				if !gearOK || !toggleOK || !lanOK || gear.Switch || !toggle.Switch || gear.Y != toggle.Y ||
+					gear.X+gear.W >= toggle.X || toggle.X != lan.X || toggle.W != lan.W {
+					t.Fatalf("%s/%d: expected a gear and aligned switches: %+v / %+v / %+v", lang, width, gear, toggle, lan)
+				}
+				row := ansi.Strip(card.Lines[gear.Y])
+				if !strings.Contains(row, o.Locale.T(gear.ID)+" "+widget.TooltipIcon+" "+widget.IconAdjust) ||
+					strings.Contains(row, settingsDetailChevron) || strings.Contains(row, "Fake-IP") || strings.Contains(row, "example.invalid") {
+					t.Fatalf("%s/%d: unexpected DNS row %q", lang, width, row)
+				}
 			}
 		}
 	}

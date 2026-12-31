@@ -16,11 +16,9 @@ import (
 
 func TestDNSSpacing(t *testing.T) {
 	l := i18n.New(i18n.English)
-	render := func(tab string, width, height int) (*Model, func() modal.Document) {
+	render := func(width, height int) (*Model, func() modal.Document) {
 		p := NewCoreEditor(DNSOverrideID, app.Snapshot{}, l)
 		m := Editor{Panel: &p, Locale: l, Height: height}
-		m.ActivateCoreField(CoreEnabledID)
-		m.ActivateCoreField(tab)
 		for i := range 8 {
 			p.Core.rules = append(p.Core.rules, mihomo.DNSRoute{Domain: "r" + strconv.Itoa(i) + ".example", Real: true})
 		}
@@ -49,16 +47,16 @@ func TestDNSSpacing(t *testing.T) {
 		}
 	}
 	t.Run("routes", func(t *testing.T) {
-		p, draw := render(routesID, 60, 32)
+		p, draw := render(60, 32)
 		checkGap(t, draw(), addID, l.T("dns.count", len(p.Core.rules)))
 	})
 	t.Run("advanced", func(t *testing.T) {
-		_, draw := render(advancedID, 60, 32)
+		_, draw := render(60, 64)
 		checkGap(t, draw(), bootstrapID, l.T("dns.proxy"))
 	})
 	t.Run("table", func(t *testing.T) {
 		for _, width := range []int{30, 60} {
-			p, draw := render(routesID, width, 32)
+			p, draw := render(width, 32)
 			d := draw()
 			first := target(t, d, rowPrefix+"0").Y
 			for i, rule := range p.Core.rules {
@@ -70,11 +68,11 @@ func TestDNSSpacing(t *testing.T) {
 		}
 	})
 	t.Run("scroll", func(t *testing.T) {
-		for _, tc := range []struct{ tab, last, text string }{
-			{routesID, rowPrefix + "7", "r7.example"},
-			{advancedID, proxyDNSID, "192.0.2.1"},
+		for _, tc := range []struct{ last, text string }{
+			{rowPrefix + "7", "r7.example"},
+			{proxyDNSID, "192.0.2.1"},
 		} {
-			p, draw := render(tc.tab, 30, 12)
+			p, draw := render(30, 12)
 			p.Textarea(proxyDNSID).SetValue("192.0.2.1")
 			draw()
 			if strings.Contains(p.Viewport.View(), tc.text) {

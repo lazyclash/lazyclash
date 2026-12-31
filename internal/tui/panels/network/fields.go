@@ -369,7 +369,7 @@ func (p *Model) Textarea(id string) *textarea.Model {
 		id == SystemBypassField && !p.Access.Sections[SystemBypassSection]) {
 		return nil
 	}
-	if p.Kind == "control" && !p.Access.ControlEnabled || p.Core != nil && !p.Core.Enabled {
+	if p.Kind == "control" && !p.Access.ControlEnabled || p.Core != nil && p.Kind != DNSOverrideID && !p.Core.Enabled {
 		return nil
 	}
 	if id == SkipAuthPrefixesID && !p.Access.Auth.hasValidAccount() {

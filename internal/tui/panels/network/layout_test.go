@@ -47,7 +47,7 @@ func TestPortsLayoutUsesOneTabStopPerDNSChoice(t *testing.T) {
 		doc.Targets = append(doc.Targets, layout.Region{ID: id})
 	}
 	p.collectControls(doc, nil)
-	if !slices.Equal(p.Controls, []string{ModePrefix + "redir-host", IPv6Prefix + "off", NameserversID}) {
+	if !slices.Equal(p.Controls, []string{DNSModeID, ModePrefix + "redir-host", IPv6Prefix + "off", NameserversID}) {
 		t.Fatalf("wrong stops %v", p.Controls)
 	}
 	p.moveFocus(false)

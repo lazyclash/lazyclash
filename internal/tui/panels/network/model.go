@@ -66,6 +66,7 @@ func New() Model {
 // A saved or suspended model does not retain presentation state from an old frame.
 type Editor struct {
 	DNSInterfaces  func(int) []string
+	NewYAML        func(string) DNSYAMLEditor
 	Panel          *Model
 	Rows           modal.Rows
 	Locale         i18n.Localizer
@@ -90,10 +91,16 @@ func (p *Model) Changed() bool {
 			next, err := c.original.With("geo-update-interval", strings.TrimSpace(p.Access.Inputs[GeoIntervalID].Value()))
 			return err != nil || c.Enabled != (c.original.GeoAutoUpdate == "on") || next != c.original
 		}
-		// Disabled controls hide the draft until the switch is turned back on.
-		return c.Enabled != c.savedDNS.Enabled || c.DNS != c.savedDNS || c.Enabled && p.dnsRuleChanged() ||
-			p.Access.Areas[NameserversID].Value() != c.savedDNS.Nameservers ||
-			p.Access.Areas[bootstrapID].Value() != c.savedDNS.Bootstrap || p.Access.Areas[proxyDNSID].Value() != c.savedDNS.ProxyDNS
+		if c.YAML != nil {
+			return c.DNS != c.savedDNS || c.YAML.Value() != c.yamlOriginal
+		}
+		// The form owns these values again after returning from YAML.
+		draft := c.DNS
+		draft.DisableDNS = !c.Enabled
+		draft.Nameservers = p.Access.Areas[NameserversID].Value()
+		draft.Bootstrap = p.Access.Areas[bootstrapID].Value()
+		draft.ProxyDNS = p.Access.Areas[proxyDNSID].Value()
+		return draft != c.savedDNS || p.dnsRuleChanged()
 	case "terminal":
 		return p.Terminal.Changed()
 	case "bypass":

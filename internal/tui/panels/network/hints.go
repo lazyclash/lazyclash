@@ -35,8 +35,12 @@ func (m Editor) Help(canConfigureTUN bool) string {
 			return m.Locale.T("dns.menuKeys")
 		case strings.HasPrefix(p.Focus, scopePrefix):
 			return m.Locale.T("dns.choiceKeys")
-		case slices.Contains(dnsTabs, p.Focus) || p.Focus == CoreEnabledID:
-			return m.Locale.T("dns.tabKeys")
+		case p.Focus == DNSYAMLID:
+			return m.Locale.T("dns.yamlKeys")
+		case p.Focus == DNSModeID:
+			return m.Locale.T("navigation.hints.control", m.Locale.T(p.DNSModeLabel()))
+		case p.Focus == CoreEnabledID:
+			return m.Locale.T("dns.formKeys")
 		case p.Focus == addID:
 			return m.Locale.T("navigation.hints.control", m.Locale.T("dns.add"))
 		case p.Core.page != "" || p.Field(p.Focus) != nil:

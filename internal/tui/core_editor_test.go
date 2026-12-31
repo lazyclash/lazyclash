@@ -160,7 +160,6 @@ func TestCtrlCNetworkDraftWarnings(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
-		m.activateNetwork("ports.dnsRoutes")
 		m.layout()
 		m, _ = clickTarget(t, m, "ports.dnsAdd")
 		check(t, m, ctrlCExitHint)
@@ -195,8 +194,9 @@ func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, b := coreEditorModel(t, tc.kind, false)
+			initial := m.network.Core.Enabled
 			m, _ = update(m, key("enter"), key("enter"))
-			if m.network.Core.Enabled || assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCExitHint {
+			if m.network.Core.Enabled != initial || assertCtrlCOnlyWarns(t, m).ctrlQuit.hint != ctrlCExitHint {
 				t.Fatal("toggling an untouched switch created a draft")
 			}
 			m, _ = update(m, key("enter"))
@@ -207,10 +207,8 @@ func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
 			case network.ModePrefix:
 				m, _ = clickTarget(t, m, tc.field+tc.value)
 			case "ports.dnsAdd":
-				m, _ = clickTarget(t, m, "ports.dnsRoutes")
 				m, _ = clickTarget(t, m, tc.field)
 				m, _ = update(m, paste(tc.value), special(tea.KeyEscape))
-				m, _ = clickTarget(t, m, "ports.dnsBasic")
 			default:
 				m.network.Field(tc.field).SetValue(tc.value)
 			}
@@ -240,6 +238,13 @@ func TestCtrlCRespectsHiddenNetworkEdits(t *testing.T) {
 				}
 			}
 			m, _ = clickTarget(t, m, network.CoreEnabledID)
+			if tc.kind == network.DNSOverrideID && tc.edited {
+				m = submitCoreEdit(t, m, "ports.save")
+				if m.network.Open || b.commits != 1 || m.snapshot.DNSOverride.Enabled || m.ctrlCHasDraft() {
+					t.Fatal("saving a preset applied it or left a draft")
+				}
+				return
+			}
 			m, _ = clickTarget(t, m, "ports.save")
 			if m.busy || m.network.Open || b.requests != 0 || m.ctrlCHasDraft() {
 				t.Fatal("saving while disabled must close without applying the hidden inputs")
@@ -315,12 +320,49 @@ func TestGeoSchedulePreservesInterval(t *testing.T) {
 	}
 }
 
+func TestDNSOverrideTogglePreviewsBeforeSaving(t *testing.T) {
+	const toggle = settings.DNSOverrideToggleID
+	m, b := coreEditorModel(t, network.DNSOverrideID, false)
+	m, _ = update(m, special(tea.KeyEscape))
+	saved := mihomo.DNSOverride{EnhancedMode: "redir-host", Nameservers: "192.0.2.53", IPv6: "off"}
+	m.snapshot.DNSOverride, b.snapshot.DNSOverride = saved, saved
+	m.layout()
+	for _, on := range []bool{true, false} {
+		m, _ = clickTarget(t, m, network.DNSOverrideID)
+		if !m.network.Open || m.network.Core.DNS != saved || !m.network.Core.Enabled || m.network.Changed() {
+			t.Fatal("the gear should open the saved DNS override unchanged")
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		before := b.requests
+		m, _ = clickTarget(t, m, toggle)
+		preview := saved
+		preview.Enabled = on
+		if !m.network.Open || m.network.Kind != network.DNSOverrideID || m.network.Focus != network.CoreEnabledID ||
+			!m.network.Core.Enabled || !m.network.Changed() || m.network.Core.DNS != preview || !hasAction(m.targets, network.NameserversID) {
+			t.Fatalf("expected a populated DNS draft with enabled=%t", on)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.network.Open || m.focus != toggle || b.requests != before || m.snapshot.DNSOverride != saved {
+			t.Fatal("cancelling the toggle changed DNS or lost focus")
+		}
+		m, _ = update(m, special(tea.KeySpace))
+		if !m.network.Open || m.network.Core.DNS.Enabled != on || b.requests != before {
+			t.Fatal("Space should preview the change without saving")
+		}
+		m = submitCoreEdit(t, m, "ports.save")
+		saved.Enabled = on
+		if m.network.Open || m.focus != toggle || b.commits != before+1 || m.snapshot.DNSOverride != saved {
+			t.Fatal("saving should only update the DNS switch and return focus to it")
+		}
+	}
+}
+
 func TestDNSOverrideEditor(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, false)
-	if hasAction(m.targets, network.NameserversID) || hasAction(m.targets, network.ModePrefix+"fake-ip") {
-		t.Fatal("disabled settings exposed controls")
+	if !hasAction(m.targets, network.NameserversID) || !hasAction(m.targets, network.ModePrefix+"fake-ip") {
+		t.Fatal("the inactive preset must be editable")
 	}
-	m, _ = update(m, special(tea.KeyEnter), special(tea.KeyTab), special(tea.KeyRight))
+	m, _ = update(m, special(tea.KeyTab), special(tea.KeyRight))
 	if m.network.Focus != network.ModePrefix+"fake-ip" || m.network.Core.DNS.EnhancedMode != "" {
 		t.Fatal("arrow selected instead of moving focus")
 	}
@@ -352,14 +394,14 @@ func TestDNSOverrideEditor(t *testing.T) {
 	}
 	b.reject = nil
 	m = submitCoreEdit(t, m, "ports.save")
-	want := mihomo.DNSOverride{Enabled: true, EnhancedMode: "fake-ip", IPv6: "off", Nameservers: servers}
+	want := mihomo.DNSOverride{EnhancedMode: "fake-ip", IPv6: "off", Nameservers: servers}
 	if m.network.Open || m.focus != network.DNSOverrideID || b.commits != 1 || m.snapshot.DNSOverride != want || strings.Contains(m.screen, "dns.example") {
-		t.Fatal("DNS save did not return to its summary")
+		t.Fatal("DNS save did not return to its gear")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = clickTarget(t, m, network.CoreEnabledID)
 	m = submitCoreEdit(t, m, "ports.save")
-	want.Enabled = false
+	want.DisableDNS = true
 	if m.snapshot.DNSOverride != want || b.commits != 2 {
 		t.Fatal("disabling DNS lost the saved fields")
 	}
@@ -375,7 +417,8 @@ func TestDNSOverrideEditor(t *testing.T) {
 
 func TestDNSOverrideReviewRequiresExplicitConfirmation(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, true)
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = clickTarget(t, m, settings.DNSOverrideToggleID)
 	m.network.Textarea(network.NameserversID).SetValue("https://example.invalid/private-path")
 	m = submitCoreEdit(t, m, "ports.save")
 	if m.network.Step != "review" || m.network.Focus != "ports.back" || strings.Contains(m.screen, "private-path") || b.commits != 0 {
@@ -408,7 +451,6 @@ func TestDNSOverrideReviewClearedAdvancedServers(t *testing.T) {
 			m.network = network.NewCoreEditor(network.DNSOverrideID, m.snapshot, m.locale)
 			m.width, m.height = 40, 24
 			m.layout()
-			m, _ = clickTarget(t, m, "ports.dnsAdvanced")
 			m.network.Textarea("ports.dnsBootstrap").SetValue("")
 			m.network.Textarea("ports.dnsProxy").SetValue("")
 			m = submitCoreEdit(t, m, "ports.save")

@@ -198,8 +198,8 @@ func (m *Model) settingsContextHelp() string {
 		label = settings.AdvancedID
 	case "editor.configure":
 		label = "settings.editEditor"
-	case settings.AllowLANToggleID:
-		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr("settings.allowLAN")))
+	case settings.AllowLANToggleID, settings.DNSOverrideToggleID:
+		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(strings.TrimSuffix(m.focus, ".toggle"))))
 	case "settings.ipv6", "settings.unifiedDelay":
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
 	case "settings.logLevel":

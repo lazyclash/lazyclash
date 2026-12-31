@@ -75,6 +75,9 @@ func (p *Model) collectControls(doc modal.Document, buttons []modal.Action) {
 		p.Focus = buttons[0].ID
 	}
 	p.Controls = nil
+	if p.dnsMain() && !doc.Busy {
+		p.Controls = append(p.Controls, DNSModeID)
+	}
 	keyboardTargets := doc.Targets
 	if (p.Kind == "lan" || p.Kind == "terminal") && p.Step == "edit" {
 		// The input frame follows its nested clear and picker targets for mouse
@@ -154,6 +157,9 @@ func (p *Model) LayoutDialog(doc modal.Document, buttons []modal.Action, h int, 
 	if floating {
 		// A short account picker has no blank line below the header divider.
 		fixed := bodyY + len(errors) + len(footer.Lines) + 2
+		if p.dnsMain() && p.Core.YAML != nil {
+			p.fitDNSYAML(&doc, h-fixed)
+		}
 		doc.SpaceControls(h-fixed-len(doc.Lines), p.Kind == "copyProxy" && bodyY == 3)
 		if p.proxySettings() && len(doc.Lines) > 0 && fixed+len(doc.Lines) < h && doc.Lines[len(doc.Lines)-1] != "" {
 			doc.Blank()
@@ -235,12 +241,13 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 	} else if p.Kind != "" {
 		title = "network." + p.Kind + "Config.title"
 	}
-	if access || p.proxySettings() {
+	var hits []layout.Region
+	if p.dnsMain() {
+		hits = surface.PutBlock(inset, 1, p.dnsHeader(doc))
+		surface.Divider(2)
+	} else if access || p.proxySettings() {
 		if access && p.Step == "edit" {
 			subtitle = ""
-			if p.Kind == DNSOverrideID && p.Core.page == "" && p.Changed() {
-				subtitle = doc.Locale.T("dns.draft")
-			}
 		}
 		modal.Header(surface, doc.Locale.T(title), subtitle, inset)
 	} else {
@@ -251,7 +258,6 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 			surface.Divider(3)
 		}
 	}
-	var hits []layout.Region
 	bounds := layout.Region{X: inset, Y: bodyY, W: inner, H: bodyH}
 	lines := strings.Split(p.Viewport.View(), "\n")
 	rows.PutBody(surface, bounds, lines[:min(bodyH, len(lines))], doc.Targets, p.PointerFocus.Keyboard(p.Focus), p.Viewport.YOffset())

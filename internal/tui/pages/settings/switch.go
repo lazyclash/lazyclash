@@ -37,8 +37,6 @@ func (o Options) Switch(id string) (widget.Switch, bool) {
 	s := o.Snapshot
 	network := networkview.State{Snapshot: s, Locale: o.Locale, PendingOperation: o.PendingOperation, Busy: o.Busy, StateUnavailable: o.StateUnavailable}
 	switch id {
-	case AllowLANToggleID:
-		return widget.Switch{On: s.RuntimeSettings.AllowLAN, Disabled: o.Busy || o.StateUnavailable || !s.Installed}, true
 	case "terminal.toggle":
 		return network.TerminalStatus().Toggle, true
 	case "system.toggle":
@@ -48,6 +46,10 @@ func (o Options) Switch(id string) (widget.Switch, bool) {
 	}
 	control := widget.Switch{Disabled: o.Busy || o.StateUnavailable || !s.Installed, Pending: o.PendingOperation == id}
 	switch id {
+	case AllowLANToggleID:
+		control.On = s.RuntimeSettings.AllowLAN
+	case DNSOverrideToggleID:
+		control.On = s.DNSOverride.Enabled
 	case AutostartID:
 		control.On = s.Service.Enabled
 		control.Disabled = control.Disabled || corestatus.StopIssue(s, o.Locale) != "" || !corestatus.AutostartKnown(s)

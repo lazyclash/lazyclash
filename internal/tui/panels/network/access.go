@@ -68,8 +68,8 @@ func (p *Model) EditingAccess() bool {
 }
 
 func (p *Model) FirstField() string {
-	if p.Kind == DNSOverrideID && p.Core.tab != basicID {
-		return p.Core.tab
+	if p.Kind == DNSOverrideID && p.Core.YAML != nil {
+		return DNSYAMLID
 	}
 	if p.Kind == "tun" {
 		return "tun.field.device"
@@ -102,7 +102,7 @@ func (p *Model) Field(id string) *textinput.Model {
 	if p.Kind == "tun" && id == TUNInput && p.TUN.Editing != "" && len(p.TUN.Choices()) == 0 {
 		return &p.TUN.Input
 	}
-	if p.Core != nil && !p.Core.Enabled {
+	if p.Core != nil && p.Kind != DNSOverrideID && !p.Core.Enabled {
 		return nil
 	}
 	if p.Kind == "auth" {

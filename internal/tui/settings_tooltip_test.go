@@ -26,13 +26,14 @@ func settingsTooltipModel() Model {
 }
 
 func TestSettingsHelpPrecedesGearEvenWhenControlsWrap(t *testing.T) {
+	const id = "settings.allowLAN"
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
-		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons} {
+		for _, icons := range []widget.Icons{widget.BasicIcons, widget.NerdIcons, widget.GraphicIcons} {
 			o := settings.Options{Snapshot: settingsTestSnapshot(), Locale: i18n.New(lang), Icons: icons, Tooltips: true}
-			for _, width := range []int{24, 28, 40, 80} {
-				card := settings.Mihomo(o, width)
-				{
-					const id = "settings.allowLAN"
+			for _, width := range []int{24, 28, 32, 40, 80} {
+				for _, focus := range []string{"", id} {
+					o.Focus = focus
+					card := settings.Mihomo(o, width)
 					help, ok := layout.Find(card.Targets, layout.TooltipPrefix+id)
 					if !ok {
 						t.Fatalf("%s/%d: missing help for %s", lang, width, id)
@@ -43,8 +44,19 @@ func TestSettingsHelpPrecedesGearEvenWhenControlsWrap(t *testing.T) {
 						t.Fatalf("%s/%d: help for %s should immediately follow its label: %q", lang, width, id, line)
 					}
 					gear, ok := layout.Find(card.Targets, id)
-					if !ok || gear.Y < help.Y || gear.Y == help.Y && gear.X <= help.X+help.W {
-						t.Fatalf("%s/%d: gear overlaps help or its gap: %+v / %+v", lang, width, gear, help)
+					if !ok || gear.Y < help.Y {
+						t.Fatalf("%s/%d: missing or misplaced gear: %+v / %+v", lang, width, gear, help)
+					}
+					if gear.Y != help.Y {
+						continue
+					}
+					gap := " "
+					if focus == id {
+						gap = widget.IconFocus
+					}
+					end := help.X + help.W
+					if gear.X != end+1 || !strings.HasPrefix(ansi.Cut(line, end, gear.X+gear.W), gap+icons.Glyph(widget.IconAdjust)) {
+						t.Fatalf("%s/%d: expected one focus cell between help and gear: %q", lang, width, line)
 					}
 				}
 			}
@@ -58,11 +70,11 @@ func TestCoreSettingsTooltipsKeepYAMLKeysIntact(t *testing.T) {
 			id, keys string
 		}{
 			{"settings.allowLAN", "allow-lan"},
-
+			{settings.AllowLANToggleID, "allow-lan"},
+			{"settings.dnsOverride", "dns"},
+			{settings.DNSOverrideToggleID, "dns"},
 			{"settings.externalControl", "external-controller external-controller-tls"},
 			{"settings.ipv6", "ipv6"},
-
-			{"settings.dnsOverride", "dns"},
 		} {
 			m := settingsTooltipModel()
 			m.locale, m.focus = i18n.New(lang), tc.id
@@ -252,14 +264,16 @@ func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	}
 }
 
-func TestDNSHelpKeepsTheRowClickable(t *testing.T) {
+func TestDNSHelpAndLabelDoNotActivateTheGearOrSwitch(t *testing.T) {
 	m := settingsTooltipModel()
 	m.focus = "settings.dnsOverride"
 	m.layout()
 	icon := findTarget(t, m, layout.TooltipPrefix+m.focus)
-	m, _ = click(m, icon)
-	if m.network.Open || m.busy {
-		t.Fatal("the help icon opened the DNS editor")
+	for _, x := range []int{icon.X - 2, icon.X, icon.X + icon.W} {
+		m, _ = update(m, tea.MouseClickMsg{X: x, Y: icon.Y, Button: tea.MouseLeft})
+		if m.network.Open || m.busy {
+			t.Fatalf("click at %d opened the DNS editor", x)
+		}
 	}
 	m, _ = update(m, key("?"))
 	if m.tooltip.open != icon.ID || !strings.Contains(ansi.Strip(m.screen), "dns") {
@@ -268,6 +282,6 @@ func TestDNSHelpKeepsTheRowClickable(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = clickTarget(t, m, m.focus)
 	if !m.network.Open || m.network.Kind != "settings.dnsOverride" || m.tooltip.open != "" {
-		t.Fatal("clicking the row did not open the DNS editor")
+		t.Fatal("clicking the gear did not open the DNS editor")
 	}
 }

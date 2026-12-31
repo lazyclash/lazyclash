@@ -181,7 +181,7 @@ func TestCoreSettingsKeyboardRevealsScrolledCard(t *testing.T) {
 		m := settingsNavigation(t, 40, 12, "runtime-settings")
 		m.locale = i18n.New(lang)
 		m.layout()
-		for _, id := range []string{"settings.allowLAN", settings.AllowLANToggleID, "settings.dnsOverride",
+		for _, id := range []string{"settings.allowLAN", settings.AllowLANToggleID, "settings.dnsOverride", settings.DNSOverrideToggleID,
 			"settings.ipv6", "settings.unifiedDelay", "settings.logLevel", "settings.externalControl", settings.GeoManagerID, settings.GlobalOverrideID} {
 			m = moveSettingsFocus(t, m, special(tea.KeyTab), id)
 			findTarget(t, m, id)
