@@ -158,6 +158,39 @@ def check_keepalive(terminal, instance, port):
     print(f"YAML keepalive override: no timer while off, restored {IDLE}s idle and {INTERVAL}s probe interval", flush=True)
 
 
+def check_geo_schedule(terminal, instance, port):
+    pid = check_saved_keepalive(instance, True)["PID"]
+    terminal.click(*wait_setting_control(terminal, "GEO Data", "❯"))
+    terminal.wait("GEO Data Manager")
+    terminal.wait("GeoSite.dat")
+    for enabled in (True, False):
+        terminal.click(*wait_setting_control(terminal, "Close", "Auto Update"))
+        terminal.wait("Enable Auto Update")
+        terminal.wait("Update Interval")
+        if enabled:
+            terminal.key(b" \t\x05\x1552")
+        else:
+            terminal.wait("52")
+            terminal.key(b" ")
+        terminal.wait("52")
+        terminal.settle()
+        click_save(terminal)
+        terminal.wait_absent("Enable Auto Update")
+        wait_setting_control(terminal, "Auto Update GEO", "52 h" if enabled else "Off")
+        status = json.loads(subprocess.check_output(instance.product("status", "--json")))
+        settings = status["CoreSettings"]
+        assert settings["geo_auto_update"] == ("on" if enabled else "off")
+        assert settings["geo_update_interval"] == "52", "disabling GEO updates lost the saved interval"
+        assert status["GeoRestartPending"] is enabled, "pending schedule does not match the running core"
+        assert status["Service"]["PID"] == pid, "a schedule change restarted the core"
+    terminal.key(b"\x1b")
+    # The action hint on the Settings page can repeat the dialog title.
+    terminal.wait_absent("GeoSite.dat")
+    wait_setting_control(terminal, "GEO Data", "❯")
+    check_timers(port, True)
+    print("GEO schedule retained the interval, cleared the pending change and preserved the YAML timers", flush=True)
+
+
 def configure_controller(terminal, instance, tls_port):
     initial = saved_settings(instance)
     terminal.click_text("External Control")
@@ -480,6 +513,7 @@ def verify(instance, origin, profile_dns):
     with settings_page(instance) as terminal:
         check_controller(terminal, instance, settings, https, certificate)
         check_keepalive(terminal, instance, mixed)
+        check_geo_schedule(terminal, instance, mixed)
         check_auth(terminal, instance, mixed, origin)
     with dns_resolver(OVERRIDE_DNS) as upstream:
         check_dns_override(instance, upstream)

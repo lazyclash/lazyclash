@@ -1183,9 +1183,9 @@ def check_geo_restart(preview, terminal, words, output, args):
     edit_schedule()
     terminal.wait("52")
     terminal.key(b"\x1b")
-    terminal.wait(words["geo.title"])
+    terminal.wait("GeoSite.dat")
     terminal.key(b"\x1b")
-    terminal.wait_absent(words["geo.title"])
+    terminal.wait_absent("GeoSite.dat")
 
 
 def check_discarded_dns(preview, binary, report, words, output, language, profile, args):
