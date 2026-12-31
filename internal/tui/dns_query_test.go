@@ -17,7 +17,8 @@ import (
 
 func TestDNSQueryFromSettings(t *testing.T) {
 	m, b := coreEditorModel(t, network.DNSOverrideID, false)
-	m.closeNetwork()
+	m, _ = update(m, key("enter"))
+	m.network.Textarea(network.NameserversID).SetValue("192.0.2.17")
 	m.layout()
 	calls := 0
 	b.probeDNSIPv4 = func(name string, source app.ConfigSource) (app.DNSProbeResult, app.DNSProbeResult) {
@@ -55,7 +56,7 @@ func TestDNSQueryFromSettings(t *testing.T) {
 		t.Fatal("addresses not split")
 	}
 	m, _ = clickTarget(t, m, "ports.cancel")
-	if m.network.Open || m.focus != network.DNSQueryID || b.requests != 0 || calls != 1 {
+	if !m.network.Open || m.network.Kind != network.DNSOverrideID || m.network.Focus != network.DNSQueryID || m.network.Textarea(network.NameserversID).Value() != "192.0.2.17" || b.requests != 0 || calls != 1 {
 		t.Fatal("lookup modified settings or lost focus")
 	}
 }

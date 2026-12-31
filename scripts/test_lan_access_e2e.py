@@ -19,7 +19,7 @@ class SavedLANTests(unittest.TestCase):
             for text in ("Binding address", "Apply & restart", "Applying runtime settings"):
                 terminal.screen.text.return_value = text
                 self.assertFalse(ready())
-            terminal.screen.text.return_value = "Ports & Access"
+            terminal.screen.text.return_value = "Core Settings"
             self.assertTrue(ready())
             terminal.screen.setting_control.assert_called_once_with("Allow LAN", "░░██")
 
@@ -42,7 +42,7 @@ class SavedLANTests(unittest.TestCase):
                 self.assertTrue(ready())
             else:
                 self.assertFalse(ready())
-                terminal.screen.text.return_value = "Ports & Access"
+                terminal.screen.text.return_value = "Core Settings"
                 self.assertTrue(ready())
 
         terminal.wait_until.side_effect = wait_until
@@ -53,7 +53,7 @@ class SavedLANTests(unittest.TestCase):
 
     def test_hot_save_keeps_the_shorter_wait_and_requires_the_new_state(self):
         terminal = Mock()
-        terminal.screen.text.return_value = "Ports & Access"
+        terminal.screen.text.return_value = "Core Settings"
         terminal.screen.setting_control.side_effect = [None, (20, 12)]
 
         def wait_until(ready, description, *, timeout):

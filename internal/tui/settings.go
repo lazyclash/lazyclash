@@ -12,12 +12,6 @@ import (
 )
 
 func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
-	if settings.IsTabID(id) {
-		if m.settings.SelectTab(id) {
-			m.focusBodyControl(id)
-		}
-		return true, nil
-	}
 	if _, ok := clientSettings[id]; ok {
 		return true, m.openClientSetting(id)
 	}
@@ -31,30 +25,19 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.openNetwork("proxy")
 	case "settings.allowLAN":
 		return true, m.openNetwork("lan")
-	case "settings.accessRules":
-		return true, m.openNetwork("rules")
-	case "settings.copyProxyAddress":
-		return true, m.copyProxyAddress()
 	case "settings.externalControl":
 		return true, m.openNetwork("control")
-	case "settings.proxyAuth":
-		return true, m.openNetwork("auth")
-	case "settings.tcpKeepAlive", "settings.dnsOverride":
+	case network.DNSOverrideID:
 		m.openCoreEditor(id)
 		return true, nil
-	case network.DNSQueryID:
+	case settings.GlobalOverrideID:
 		if m.pageSelectionMenuAvailable("settings") && m.snapshot.Installed && !m.snapshotStale {
-			m.network = network.NewDNSQuery("", nil)
+			return true, m.openGlobalOverride()
 		}
 		return true, nil
-	case "settings.geoUpdateInterval":
-		return true, m.openCoreNumber(id)
-	case settings.GeoID:
-		return true, m.manageGeo()
 	case settings.GeoManagerID:
 		return true, m.openGeoManager()
-	case "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "settings.logLevel",
-		"settings.findProcessMode", "settings.geodataLoader":
+	case "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle", "settings.logLevel":
 		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsView().Select(id))
 		return true, nil
 	case settings.AboutID:
@@ -92,7 +75,7 @@ func (o dashboardOptions) switchPosition() func(string) *float64 {
 func (o dashboardOptions) settingsView() settings.Options {
 	return settings.Options{
 		Icons: o.Icons, IconStyle: o.IconStyle,
-		Snapshot: o.Snapshot, Locale: o.Locale, Tab: o.settingsTab, Number: o.coreNumber,
+		Snapshot: o.Snapshot, Locale: o.Locale,
 		InitialSnapshot: o.initialSnapshot, BodyHeight: dashboardGeometry(o).Height,
 		Focus: o.Focus, Hover: o.Hover, OpenSelect: o.OpenSelect, PendingOperation: o.PendingOperation, CoreAction: o.CoreAction,
 		LanguagePreference: o.LanguagePreference, Theme: o.Theme, EffectiveTheme: o.EffectiveTheme,
@@ -104,18 +87,6 @@ func (o dashboardOptions) settingsView() settings.Options {
 		PointerFocus:        o.settingsPointerFocus,
 		Tooltips:            o.tooltips != nil,
 	}
-}
-
-func (m *Model) settingsTabNavigation(key string) bool {
-	if m.page != "settings" || m.sidebarOpen {
-		return false
-	}
-	id := m.settings.MoveTab(key, m.focus)
-	if id == "" {
-		return false
-	}
-	m.focusBodyControl(id)
-	return true
 }
 
 func (m *Model) settingsDirectionKey(key string) bool {

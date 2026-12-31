@@ -73,7 +73,7 @@ func GeoReloadGuard(deployed []byte, source *geodata.LocalSource, changed map[st
 		}
 		guard["dns"] = refuse
 		if profile, ok := old["profile"].(map[string]any); ok {
-			guard["profile"] = map[string]any{storeFakeIPKey: profile[storeFakeIPKey] == true}
+			guard["profile"] = map[string]any{"store-fake-ip": profile["store-fake-ip"] == true}
 		}
 	}
 	guard["mode"] = "rule"

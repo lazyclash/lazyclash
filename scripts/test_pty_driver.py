@@ -314,7 +314,7 @@ class PollingTests(unittest.TestCase):
             terminal.key.assert_not_called()
 
     def test_controller_save_waits_for_an_actionable_listener_row(self):
-        action = "Enter Edit HTTP(S) Listener"
+        action = "Enter Edit External Control"
         terminal = PollingTerminal([{}, {}, {}])
         terminal.screen.text = Mock(side_effect=["Saving", "Edit External Control (API)\n" + action, action])
         terminal.wait_controller_saved()
@@ -322,7 +322,7 @@ class PollingTests(unittest.TestCase):
 
     def test_running_controller_restart_waits_for_the_new_actionable_row(self):
         terminal = PollingTerminal()
-        action = "Enter Edit HTTP(S) Listener"
+        action = "Enter Edit External Control"
 
         def observe(done, problem, *, timeout):
             self.assertEqual(timeout, 120)
@@ -351,50 +351,49 @@ class PollingTests(unittest.TestCase):
                 terminal.screen.text = lambda: "Enter Choose language"
                 self.assertFalse(done())
                 self.assertTrue(done())
-                terminal.screen.setting_control.assert_called_with("HTTP(S) Listener", "⚙")
+                terminal.screen.setting_control.assert_called_with("External Control", "❯")
 
         terminal.wait_until = observe
         terminal.wait_controller_saved()
         self.assertEqual(calls, [30, 120])
         self.assertEqual([c.args[0] for c in terminal.key.call_args_list], [b"\r", b"\x12"])
 
-    def test_keepalive_validates_its_own_commit_and_fresh_snapshot(self):
-        wait = runpy.run_path(str(Path(__file__).with_name("settings-restoration-e2e.py")))["wait_keepalive_saved"]
-        terminal = PollingTerminal()
-        terminal.key, terminal.wait_absent = Mock(), Mock()
-        terminal.screen.setting_control = Mock(side_effect=[None, (45, 12), (50, 20)])
-        suffix = "Could not refresh the dashboard\n[Back to Settings]"
-        terminal.screen.text = Mock(side_effect=[
-            "Runtime settings applied\n" + suffix, "TCP Keep Alive saved\nCould not publish\n" + suffix,
-            "TCP Keep Alive saved\n" + suffix, "Enter Choose language", "Enter Choose language",
-        ])
-        calls = []
+    def test_keepalive_waits_for_the_reloaded_override_preview(self):
+        module = runpy.run_path(str(Path(__file__).with_name("settings-restoration-e2e.py")))
+        terminal = Mock()
+        terminal.screen.setting_control.return_value = (33, 20)
+        preview = "Global override · Applies to all subscriptions\nEdit YAML Disable\n"
+        draft = module["keepalive_yaml"](True)
 
         def observe(done, problem, *, timeout):
-            calls.append(timeout)
-            if len(calls) == 1:
+            if timeout == 30:
+                self.assertTrue(done())
+                return
+            self.assertEqual(timeout, 120)
+            for frame in ("Global YAML override\n" + draft, "Apply & restart\n" + draft,
+                          preview + module["keepalive_yaml"](False), preview + draft.splitlines()[0]):
+                terminal.screen.text.return_value = frame
                 self.assertFalse(done())
-            self.assertFalse(done())
+            terminal.screen.text.return_value = preview + draft
             self.assertTrue(done())
 
-        terminal.wait_until = observe
-        wait(terminal, True)
-        self.assertEqual(calls, [30, 120])
-        terminal.screen.setting_control.assert_called_with("TCP Keep Alive", "On ❯")
-        self.assertEqual([c.args[0] for c in terminal.key.call_args_list], [b"\r", b"\x12"])
+        terminal.wait_until.side_effect = observe
+        module["wait_keepalive_saved"](terminal, True)
+        terminal.key.assert_called_once_with(b"\x1b")
+        terminal.screen.setting_control.assert_called_with("Global override", "❯")
 
     def test_auth_editor_opens_from_the_saved_row_even_when_the_title_is_repeated(self):
         open_auth = runpy.run_path(str(Path(__file__).with_name("settings-restoration-e2e.py")))["open_auth"]
-        for count, summary in ((0, "Not configured ❯"), (1, "1 user ❯")):
+        for count, summary in ((0, "Not configured"), (1, "1 user")):
             with self.subTest(count=count):
                 terminal = Mock()
                 terminal.screen = smoke.Screen(60, 5)
                 terminal.screen.feed(("User Authentication saved\r\n\r\n"
-                                      f"User Authentication    {summary}\r\n"
+                                      f"User Authentication  ·  {summary}     ❯\r\n"
                                       "Enter Edit User Authentication").encode())
                 terminal.wait_until.side_effect = lambda ready, *a, **kw: self.assertTrue(ready())
                 open_auth(terminal, count)
-                terminal.click.assert_called_once_with(23, 2)
+                terminal.click.assert_called_once_with(24, 2)
                 terminal.click_text.assert_not_called()
                 terminal.wait.assert_called_once_with("Add user", timeout=30)
 
@@ -417,25 +416,18 @@ class PollingTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in terminal.paste.call_args_list], ["replacement", value])
         terminal.key.assert_called_once_with(b"\t")
 
-    def test_connections_tab_only_dismisses_an_obscuring_dashboard_timeout(self):
+    def test_override_edits_select_all_before_replacing_saved_yaml(self):
         module = runpy.run_path(str(Path(__file__).with_name("settings-restoration-e2e.py")))
-        for tab, message, control, dismiss in (
-                ("", "context deadline exceeded", "⚙", True),
-                ("Connections & DNS", "context deadline exceeded", "⚙", False),
-                ("", "Could not publish", "⚙", False),
-                ("", "context deadline exceeded", "—", False)):
-            with self.subTest(tab=tab, message=message, control=control):
+        for create in (False, True):
+            with self.subTest(create=create):
                 terminal = Mock()
-                terminal.screen = smoke.Screen(180, 60)
-                terminal.screen.feed(("\x1b[3;174H×" + f"\x1b[6;130H{message}"
-                                      f"\x1b[7;103HPorts & Access    {tab}"
-                                      f"\x1b[23;105HHTTP(S) Listener   {control}").encode())
-                module["open_connections_after_controller"](terminal)
-                if dismiss:
-                    terminal.click.assert_called_once_with(173, 2)
-                else:
-                    terminal.click.assert_not_called()
-                terminal.click_text.assert_called_once_with("Connections & DNS")
+                terminal.screen.setting_control.return_value = (40, 20)
+                module["edit_keepalive"](terminal, False, create=create)
+                terminal.click.assert_called_once_with(40, 20)
+                terminal.click_text.assert_called_once_with("Create override" if create else "Edit YAML")
+                terminal.paste.assert_called_once_with(module["keepalive_yaml"](False))
+                self.assertEqual([c.args[0] for c in terminal.key.call_args_list],
+                                 [b"\x13"] if create else [b"\x07", b"\x13"])
 
     def test_controller_toggle_uses_the_restart_wait_only_for_a_running_core(self):
         toggle = runpy.run_path(str(Path(__file__).with_name("settings-restoration-e2e.py")))["toggle_controller"]
@@ -444,7 +436,7 @@ class PollingTests(unittest.TestCase):
             terminal.screen.setting_control.return_value = (20, 12)
             toggle(terminal, True, running=running)
             terminal.wait_controller_saved.assert_called_once_with(restart=running)
-            self.assertEqual(terminal.click_text.call_count, int(running))
+            self.assertEqual(terminal.click_text.call_count, 1 + int(running))
 
     def test_profile_card_age_tracks_fetch_and_can_cross_a_minute_during_save(self):
         module = runpy.run_path(str(Path(__file__).with_name("profiles-pty.py")))
@@ -799,10 +791,10 @@ class InputTests(unittest.TestCase):
     def test_settings_gear_click_uses_the_requested_row(self):
         terminal = PollingTerminal([{}])
         terminal.screen = smoke.Screen(40, 3)
-        terminal.screen.feed("Allow LAN ⓘ  ⚙︎    ██░░\r\nHTTP(S) Listener ⓘ  ⚙︎    ░░██".encode())
+        terminal.screen.feed("Allow LAN ⓘ  ⚙︎    ██░░\r\nTerminal Proxy  ⚙︎    ░░██".encode())
         terminal.click = Mock()
-        terminal.click_settings_gear("HTTP(S) Listener")
-        terminal.click.assert_called_once_with(20, 1)
+        terminal.click_settings_gear("Terminal Proxy")
+        terminal.click.assert_called_once_with(16, 1)
 
     def test_mouse_and_paste_keep_one_write_and_read_without_settling(self):
         terminal = object.__new__(smoke.Terminal)

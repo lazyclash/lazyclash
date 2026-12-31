@@ -17,7 +17,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
@@ -133,7 +132,14 @@ func finishDirectSave(t *testing.T, m Model, apply tea.Cmd) Model {
 	if !m.busy || m.network.Step != "applying" || apply == nil {
 		t.Fatalf("ordinary change stopped at %s: %s", m.network.Step, m.network.Problem)
 	}
+	parent := m.network.Parent
 	m, _ = update(m, actionCmd(t, apply)())
+	if parent != nil && parent.Kind == "lan" {
+		if m.busy || !m.network.Open || m.network.Kind != "lan" || m.network.Focus != parent.Focus {
+			t.Fatal("save did not return to the originating LAN control")
+		}
+		return m
+	}
 	if m.network.Open || m.busy || !m.network.Applied || m.focus != m.network.ReturnFocus {
 		t.Fatal("save did not return to its originating control")
 	}
@@ -771,8 +777,8 @@ func TestExternalControlCanEnableHTTPFromDisabled(t *testing.T) {
 		getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil },
 	}
 	m := focusedPortsEntry(b, 120, 60)
-	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !hasAction(m.targets, settings.ExternalControlToggleID) {
-		t.Fatalf("settings did not show the external controller switch: %s", plain)
+	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !hasAction(m.targets, "settings.externalControl") {
+		t.Fatalf("settings did not show the external controller link: %s", plain)
 	}
 	m, cmd := clickTarget(t, m, "settings.externalControl")
 	m, _ = update(m, actionCmd(t, cmd)())

@@ -16,7 +16,6 @@ const (
 	layerForm
 	layerProviders
 	layerConnection
-	layerNumber
 	layerDrawer
 )
 
@@ -47,8 +46,6 @@ func (m *Model) contentLayer() inputLayer {
 		return layerProviders
 	case m.page == "connections" && (m.connections.Detail != nil || m.connections.Confirming):
 		return layerConnection
-	case m.settings.Number.ID != "":
-		return layerNumber
 	case m.sidebarOpen:
 		return layerDrawer
 	default:
@@ -71,6 +68,8 @@ func (m *Model) activationFocus() string {
 			return m.terminalPrompt.focus
 		case iconPreviewForm:
 			return m.iconPreviewFocus
+		case overrideRestartForm:
+			return m.profileDialogs.restart.focus
 		case lingerForm:
 			return m.lingerFocus
 		case geoForm:
@@ -100,8 +99,7 @@ func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 	switch layer {
 	case layerMenu:
 		return m.menu.SearchInput(msg)
-	case layerNumber:
-		return m.updateCoreNumber(msg)
+
 	case layerProviders:
 		frame := m.providerFrame()
 		return m.applyProviderFrame(frame, frame.UpdateInput(msg))
@@ -149,7 +147,7 @@ func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 		return m.profileDialogs.runtimeConfig.UpdateInput(msg)
 	case "profile-document":
 		return m.inlineProfileEditorInput(msg)
-	case clientUpdateForm, "website-list", "tun-confirm", lingerForm, iconPreviewForm, terminalForm, "profile-delete":
+	case clientUpdateForm, "website-list", "tun-confirm", overrideRestartForm, lingerForm, iconPreviewForm, terminalForm, "profile-delete":
 		return nil
 	}
 	var cmd tea.Cmd

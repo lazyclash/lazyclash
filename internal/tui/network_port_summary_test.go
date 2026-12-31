@@ -95,12 +95,14 @@ func TestControlSummaryUsesSavedActiveProtocolsAtEachWidth(t *testing.T) {
 	} {
 		runtimeSettings.ExternalControlPaused = tc.paused
 		card := settings.Mihomo(o.settingsView(), tc.width)
-		if !hasAction(card.Targets, "settings.externalControl") || !hasAction(card.Targets, settings.ExternalControlToggleID) {
-			t.Fatalf("width %d, paused %t: external control lost gear or switch", tc.width, tc.paused)
+		link := findTarget(t, Model{targets: card.Targets}, "settings.externalControl")
+		row := ansi.Strip(card.Lines[link.Y])
+		state := "dashboard.control.on"
+		if tc.paused {
+			state = "dashboard.control.off"
 		}
-		toggle := findTarget(t, Model{targets: card.Targets}, settings.ExternalControlToggleID)
-		if !toggle.Switch || strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), "panel.example") || strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), "9443") {
-			t.Fatalf("width %d, paused %t: external control row exposed listener details or lost switch", tc.width, tc.paused)
+		if link.Switch || !strings.Contains(row, o.Locale.T(state)+" ❯") || strings.Contains(row, "panel.example") || strings.Contains(row, "9443") {
+			t.Fatalf("width %d, paused %t: invalid external control summary %q", tc.width, tc.paused, row)
 		}
 	}
 }

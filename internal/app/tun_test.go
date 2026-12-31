@@ -630,7 +630,7 @@ func TestTUNIPv6ReviewFollowsDeviceAndGeneration(t *testing.T) {
 	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 	for _, invalid := range []CoreSettingsEdit{
 		{Generation: original, IPv6: "on", DNS: &mihomo.DNSOverride{}},
-		{Generation: original, IPv6: "on", KeepAlive: &mihomo.KeepAliveSettings{}},
+		{Generation: original, IPv6: "on", Geo: &mihomo.GeoSchedule{}},
 		{Generation: original, IPv6: "off"},
 		{Generation: "changed", IPv6: "on"},
 	} {

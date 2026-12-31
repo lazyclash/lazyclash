@@ -13,7 +13,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/internal/notice"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -171,7 +170,6 @@ func TestSettingsButtonHoverHighlightsRowWithoutMovingFocus(t *testing.T) {
 	m.locale, m.noColor, m.colorProfile = i18n.New(i18n.Chinese), false, colorprofile.TrueColor
 	m.capabilities = textCapabilities(true)
 	m.page, m.focus, m.width, m.height = "settings", "network", 120, 32
-	m.settings.Tab = settings.Resources
 	m.layout()
 	hit := findTarget(t, m, "restart")
 	check := func(row, background string) {

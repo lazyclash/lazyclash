@@ -136,16 +136,41 @@ func documentConflict() error {
 }
 
 func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte) error {
-	return a.saveProfileDocument(ctx, doc, edited, false)
+	return a.saveProfileDocument(ctx, doc, edited, false, nil)
 }
 
 // WriteProfileDocument saves a draft held in memory. For a local subscription,
 // the source still contains the bytes that were read when the editor opened.
 func (a *App) WriteProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte) error {
-	return a.saveProfileDocument(ctx, doc, edited, true)
+	return a.saveProfileDocument(ctx, doc, edited, true, nil)
 }
 
-func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte, writeSource bool) error {
+// OverrideEdit replaces a YAML document (empty text removes it) or toggles
+// the saved document without changing its contents.
+type OverrideEdit struct {
+	Document ProfileDocument
+	Text     []byte
+	Toggle   bool
+}
+
+// SaveOverrideEdit never writes the override before an interactive restart
+// has been approved. The document token also protects toggles and removals.
+func (a *App) SaveOverrideEdit(ctx context.Context, edit OverrideEdit, confirmation *CoreRestartConfirmation) (*CoreRestartConfirmation, error) {
+	doc := edit.Document
+	if doc.Kind != ProfileOverrides || edit.Toggle && (len(edit.Text) != 0 || len(doc.Bytes) == 0) {
+		return nil, invalidDocumentKind()
+	}
+	review := &restartReview{confirmation: confirmation}
+	var err error
+	if edit.Toggle {
+		err = a.setProfileOverrideEnabled(ctx, doc.ID, !doc.OverrideEnabled, doc.reviewed, review)
+	} else {
+		err = a.saveProfileDocument(ctx, doc, edit.Text, false, review)
+	}
+	return review.required, err
+}
+
+func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte, writeSource bool, review *restartReview) error {
 	return a.locked(ctx, func() error {
 		lib, old, err := a.library().Load()
 		if err != nil {
@@ -160,7 +185,7 @@ func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 		}
 		previous := entry
 		if bytes.Equal(edited, doc.Bytes) {
-			return nil
+			return review.withoutRestart()
 		}
 		var source *profileSourceEdit
 		switch doc.Kind {
@@ -213,7 +238,7 @@ func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			if len(edited) == 0 {
 				override.OverridesDisabled = false
 			}
-			return a.saveOverride(ctx, lib, old, doc.ID, override)
+			return a.saveOverride(ctx, lib, old, doc.ID, override, review)
 		default:
 			return invalidDocumentKind()
 		}
@@ -240,6 +265,10 @@ func profileOverride(lib profile.Library, id string) profile.Override {
 }
 
 func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled bool) error {
+	return a.setProfileOverrideEnabled(ctx, id, enabled, "", nil)
+}
+
+func (a *App) setProfileOverrideEnabled(ctx context.Context, id string, enabled bool, token string, review *restartReview) error {
 	return a.locked(ctx, func() error {
 		lib, old, err := a.library().Load()
 		if err != nil {
@@ -252,8 +281,11 @@ func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled 
 			return err
 		}
 		override := profileOverride(lib, id)
+		if review != nil && token != documentToken(lib, id, ProfileOverrides) {
+			return documentConflict()
+		}
 		if override.Overrides == "" || enabled == !override.OverridesDisabled {
-			return nil
+			return review.withoutRestart()
 		}
 		if enabled {
 			if err := checkOverrideDocument(id, []byte(override.Overrides)); err != nil {
@@ -261,13 +293,13 @@ func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled 
 			}
 		}
 		override.OverridesDisabled = !enabled
-		return a.saveOverride(ctx, lib, old, id, override)
+		return a.saveOverride(ctx, lib, old, id, override, review)
 	})
 }
 
-func (a *App) saveOverride(ctx context.Context, lib profile.Library, old []byte, id string, override profile.Override) error {
+func (a *App) saveOverride(ctx context.Context, lib profile.Library, old []byte, id string, override profile.Override, review *restartReview) error {
 	if profileOverride(lib, id) == override {
-		return nil
+		return review.withoutRestart()
 	}
 	previous := editState(lib, id)
 	if id == "" {
@@ -281,5 +313,5 @@ func (a *App) saveOverride(ctx context.Context, lib profile.Library, old []byte,
 	if err != nil {
 		return err
 	}
-	return a.commitCustomization(ctx, lib, old, id, previous, m, target, nil)
+	return a.commitCustomization(ctx, lib, old, id, previous, m, target, profileEditOptions{review: review})
 }

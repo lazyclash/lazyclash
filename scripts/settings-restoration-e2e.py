@@ -87,102 +87,80 @@ def click_save(terminal):
     terminal.click(*wait_setting_control(terminal, "Cancel", "Save"))
 
 
-def wait_keepalive_control(terminal, enabled, *, editor=False):
-    if editor:
-        return wait_setting_control(terminal, "Enable TCP Keep Alive", "░░██" if enabled else "██░░")
-    return wait_setting_control(terminal, "TCP Keep Alive", "On ❯" if enabled else "Off ❯")
-
-
-def open_keepalive(terminal, enabled):
-    # A notification can name the same setting. Click the row's saved value.
-    terminal.click(*wait_keepalive_control(terminal, enabled))
-    terminal.wait("Enable TCP Keep Alive")
-    if enabled:
-        terminal.wait("Idle before first probe")
-        terminal.wait("Probe interval")
-    else:
-        # Read-only labels wrap; verify that both retained values are visible.
-        wait_setting_control(terminal, "Idle before first", f"{IDLE} s")
-        wait_setting_control(terminal, "Probe interval", f"{INTERVAL} s")
-    return wait_keepalive_control(terminal, enabled, editor=True)
+def keepalive_yaml(enabled):
+    return (f"disable-keep-alive: {str(not enabled).lower()}\n"
+            f"keep-alive-idle: {IDLE}\nkeep-alive-interval: {INTERVAL}")
 
 
 def check_saved_keepalive(instance, enabled):
     status = json.loads(subprocess.check_output(instance.product("status", "--json")))
-    current = status["CoreSettings"]
-    assert current["disable_keep_alive"] == ("off" if enabled else "on"), "saved keepalive switch mismatch"
-    assert (int(current["keep_alive_idle"]), int(current["keep_alive_interval"])) == (IDLE, INTERVAL)
+    assert "disable_keep_alive" not in status["CoreSettings"]
+    path = instance.home / "profiles/global/overrides/default.yaml"
+    assert path.read_text().strip() == keepalive_yaml(enabled)
     return status["Service"]
 
 
-def wait_keepalive_saved(terminal, enabled, *, restart=False):
-    def ready(text, refreshed):
-        # The initial timer edit leaves the switch unchanged. After a stale
-        # read wait for the core version to be available on this page too.
-        actionable = (terminal.screen.setting_control("Core Version", "Mihomo ") if refreshed
-                      else "Enter Edit TCP Keep Alive" in text)
-        return ("Enable TCP Keep Alive" not in text and "Change TCP Keep Alive?" not in text
-                and actionable
-                and terminal.screen.setting_control("TCP Keep Alive", "On ❯" if enabled else "Off ❯"))
+def wait_keepalive_saved(terminal, enabled):
+    # The editor, confirmation and preview can all show the draft. Require
+    # the reloaded, enabled override in its own workspace before closing it.
+    def saved():
+        text = terminal.screen.text()
+        return ("Global YAML override" not in text and "Apply & restart" not in text
+                and "Global override · Applies to all subscriptions" in text
+                and "Edit YAML" in text and "Disable" in text
+                and all(line in text for line in keepalive_yaml(enabled).splitlines()))
 
-    wait_runtime_saved(terminal, ready, "TCP Keep Alive did not return to the saved row",
-                       restart=restart, confirmation="TCP Keep Alive saved")
+    terminal.wait_until(saved, "Global override did not show the saved timers", timeout=120)
+    terminal.key(b"\x1b")
+    terminal.wait_absent("Edit YAML")
+    wait_setting_control(terminal, "Global override", "❯")
 
 
-def open_connections_after_controller(terminal):
-    # A previous save's dashboard timeout stays visible after the read-only
-    # refresh. Both callers have checked the restored controller first.
-    label = "Connections & DNS"
-    terminal.settle()
-    text = terminal.screen.text()
-    if (label not in text and "Ports & Access" in text
-            and terminal.screen.find_text("context deadline exceeded", last_row=7)
-            and terminal.screen.setting_control("HTTP(S) Listener", "⚙")):
-        close = terminal.screen.find_text("×", last_row=3)
-        if close is not None:
-            terminal.click(*close)
-    terminal.click_text(label)
+def edit_keepalive(terminal, enabled, *, create=False):
+    terminal.click(*wait_setting_control(terminal, "Global override", "❯"))
+    terminal.click_text("Create override" if create else "Edit YAML")
+    terminal.wait("Global YAML override")
+    terminal.wait("Ctrl+G Select all")
+    if not create:
+        terminal.key(b"\x07")
+    terminal.paste(keepalive_yaml(enabled))
+    terminal.wait(keepalive_yaml(enabled).splitlines()[0])
+    terminal.wait(f"keep-alive-interval: {INTERVAL}")
+    terminal.key(b"\x13")
 
 
 def configure_keepalive(terminal, instance):
-    open_connections_after_controller(terminal)
-    open_keepalive(terminal, True)
-    for value in (IDLE, INTERVAL):
-        terminal.key(b"\t\x05\x15" + str(value).encode("ascii"))
-    click_save(terminal)
-    wait_keepalive_saved(terminal, True)  # The summary stays On throughout validation.
+    edit_keepalive(terminal, True, create=True)
+    wait_keepalive_saved(terminal, True)
     assert not check_saved_keepalive(instance, True)["Active"], "saving both timers started the stopped service"
 
 
 def check_keepalive(terminal, instance, port):
-    open_connections_after_controller(terminal)
     check_timers(port, True)
     for enabled in (False, True):
         pid = check_saved_keepalive(instance, not enabled)["PID"]
-        switch = open_keepalive(terminal, not enabled)
-        terminal.click(*switch)
-        wait_keepalive_control(terminal, enabled, editor=True)
-        click_save(terminal)
-        wait_runtime_review(terminal, "Change TCP Keep Alive?")
-        terminal.wait("Back to edit")
+        edit_keepalive(terminal, enabled)
+        review = "Save YAML override and restart the core?"
+        terminal.wait(review, timeout=120)
         terminal.wait("Apply & restart")
         terminal.key(b"\r")  # Safe default returns to the same draft.
-        terminal.wait_absent("Change TCP Keep Alive?")
-        wait_keepalive_control(terminal, enabled, editor=True)
+        terminal.wait_absent(review)
+        terminal.wait("Global YAML override")
+        terminal.wait(keepalive_yaml(enabled).splitlines()[0])
         assert check_saved_keepalive(instance, not enabled)["PID"] == pid, "review restarted the core"
-        click_save(terminal)
-        wait_runtime_review(terminal, "Change TCP Keep Alive?")
+        terminal.key(b"\x13")
+        terminal.wait(review, timeout=120)
         terminal.click_text("Apply & restart")
-        wait_keepalive_saved(terminal, enabled, restart=True)
+        wait_keepalive_saved(terminal, enabled)
         service = check_saved_keepalive(instance, enabled)
         assert service["Active"] and service["PID"] != pid, "keepalive change did not restart the core"
         check_timers(port, enabled)
-    print(f"TCP Keep Alive off and on: no timer while off, restored {IDLE}s idle and {INTERVAL}s probe interval", flush=True)
+    print(f"YAML keepalive override: no timer while off, restored {IDLE}s idle and {INTERVAL}s probe interval", flush=True)
 
 
 def configure_controller(terminal, instance, tls_port):
     initial = saved_settings(instance)
-    terminal.click_settings_gear("HTTP(S) Listener")
+    terminal.click_text("External Control")
     terminal.wait("Enable HTTP(S) API listeners")
     terminal.click_text("HTTPS-API")
     set_field(terminal, "HTTPS-API listening address", f"127.0.0.1:{tls_port}")
@@ -206,7 +184,7 @@ def configure_controller(terminal, instance, tls_port):
     for paused in (True, False):
         toggle_controller(terminal, paused, running=False)
         assert saved_settings(instance) == (dict(expected, external_control_paused=True) if paused else expected)
-    terminal.click_settings_gear("HTTP(S) Listener")
+    terminal.click_text("External Control")
     terminal.wait("Enable HTTP(S) API listeners")
     terminal.click_text("Routing mark and DoH")
     set_field(terminal, "Listener routing mark", "0")
@@ -218,7 +196,7 @@ def configure_controller(terminal, instance, tls_port):
 
 
 def toggle_controller(terminal, paused, *, running):
-    terminal.click_settings_gear("HTTP(S) Listener")
+    terminal.click_text("External Control")
     terminal.wait("Enable HTTP(S) API listeners")
     terminal.key(b" ")
     # The editor changes height when the listeners are enabled. Wait for the
@@ -290,7 +268,7 @@ def check_controller(terminal, instance, settings, tls_port, certificate):
 
 
 def auth_summary(count):
-    return ("1 user" if count else "Not configured") + " ❯"
+    return "1 user" if count else "Not configured"
 
 
 def open_auth(terminal, count):
@@ -341,6 +319,8 @@ def check_auth(terminal, instance, port, origin):
         request("127.0.0.1", 407)
         request("127.0.0.1", 200, username)
 
+    terminal.click_settings_gear("Allow LAN")
+    terminal.wait("Binding address")
     open_auth(terminal, 0)
     enter_account(terminal, "first", password)
     terminal.click_text("Exceptions")
@@ -373,6 +353,8 @@ def check_auth(terminal, instance, port, origin):
     save_accounts("will need a username and password", 1)
     check_policy("replacement")
     request("127.0.0.1", 403, "first")
+    terminal.key(b"\x1b")
+    terminal.wait_absent("Binding address")
     print(f"Proxy auth retained {NETWORK}: exempt source HTTP 200, other source 407 or 200 with the replacement account", flush=True)
 
 
@@ -422,13 +404,12 @@ def check_dns_override(instance, upstream):
     pid = probe("before", PROFILE_DNS)
     def wait_dns_saved(terminal, value):
         wait_runtime_saved(terminal, lambda text, _: "Enable instance override" not in text
-                           and terminal.screen.setting_control("DNS Override", value),
-                           "DNS Override did not return to the saved row", confirmation="DNS Override saved")
+                           and terminal.screen.setting_control("DNS Settings", value),
+                           "DNS Settings did not return to the saved row", confirmation="DNS Settings saved")
 
     inherited, applied = "Inherited ❯", "Redir-Host ❯"
     with settings_page(instance) as terminal:
-        terminal.click_text("Connections & DNS")
-        terminal.click(*wait_setting_control(terminal, "DNS Override", inherited))
+        terminal.click(*wait_setting_control(terminal, "DNS Settings", inherited))
         terminal.wait("Enable instance override")
         terminal.key(b" ")
         terminal.wait("One address per line.")
@@ -443,8 +424,7 @@ def check_dns_override(instance, upstream):
 
     # A new client must load the saved override independently of the draft.
     with settings_page(instance) as terminal:
-        terminal.click_text("Connections & DNS")
-        control = wait_setting_control(terminal, "DNS Override", applied)
+        control = wait_setting_control(terminal, "DNS Settings", applied)
         assert upstream not in terminal.screen.text(), "settings summary exposed the resolver address"
         terminal.click(*control)
         terminal.wait(upstream)
@@ -453,7 +433,7 @@ def check_dns_override(instance, upstream):
         wait_setting_control(terminal, "Enable instance override", "██░░")
         click_save(terminal)
         wait_dns_saved(terminal, inherited)
-        control = wait_setting_control(terminal, "DNS Override", inherited)
+        control = wait_setting_control(terminal, "DNS Settings", inherited)
         assert probe("return", PROFILE_DNS) == pid, "disabling DNS override restarted the core"
         terminal.click(*control)
         terminal.wait("Enable instance override")
@@ -465,7 +445,7 @@ def check_dns_override(instance, upstream):
         terminal.wait(upstream)
         terminal.key(b"\x1b")
         terminal.wait_absent("Enable instance override")
-        wait_setting_control(terminal, "DNS Override", inherited)
+        wait_setting_control(terminal, "DNS Settings", inherited)
     print("DNS override switched upstream and restored profile answers without restarting the core", flush=True)
 
 
@@ -500,8 +480,6 @@ def verify(instance, origin, profile_dns):
     with settings_page(instance) as terminal:
         check_controller(terminal, instance, settings, https, certificate)
         check_keepalive(terminal, instance, mixed)
-        terminal.click_text("Ports & Access")
-        terminal.wait("HTTP(S) Listener")
         check_auth(terminal, instance, mixed, origin)
     with dns_resolver(OVERRIDE_DNS) as upstream:
         check_dns_override(instance, upstream)

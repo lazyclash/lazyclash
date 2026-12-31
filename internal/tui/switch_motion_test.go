@@ -41,7 +41,7 @@ func TestSwitchMotionFollowsReadback(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, id, 160, 45
+	m.page, m.focus, m.width, m.height = "settings", id, 160, 45
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m, _ = update(m, tea.EnvMsg{"TERM=xterm-kitty", "LAZYCLASH_SWITCH_STYLE=capsule"})
 	m, _ = update(m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 15, CellHeight: 30})
@@ -153,7 +153,7 @@ func TestSwitchMotionReversesFromVisiblePositionAfterReadback(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, id, 160, 45
+	m.page, m.focus, m.width, m.height = "settings", id, 160, 45
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m.layout()
 	hit := findTarget(t, m, id)
@@ -181,12 +181,12 @@ func TestSwitchMotionReversesFromVisiblePositionAfterReadback(t *testing.T) {
 }
 
 func TestSwitchMotionContinuesDuringAnotherSave(t *testing.T) {
-	const first, second = "settings.ipv6", "settings.tcpConcurrent"
+	const first, second = "settings.ipv6", "settings.unifiedDelay"
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	b.snapshot.CoreSettings.IPv6 = "on"
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, first, 160, 45
+	m.page, m.focus, m.width, m.height = "settings", first, 160, 45
 	m.noColor, m.colorProfile, m.capabilities = false, colorprofile.ANSI256, textCapabilities(false)
 	m.animateSwitch(first, true)
 	m.layout()
@@ -210,8 +210,10 @@ func TestSwitchMotionContinuesDuringAnotherSave(t *testing.T) {
 	if covered.syncSwitchMotion() != nil || !covered.switchMotion.due.IsZero() {
 		t.Fatal("the notification panel left an animation running underneath it")
 	}
-	m, _ = click(m, findTarget(t, m, settings.Resources.ID()))
-	if m.settings.Tab != settings.Resources || !m.switchMotion.due.IsZero() {
+	m.snapshot.Installed = false
+	m.layout()
+	m.syncSwitchMotion()
+	if !m.switchMotion.due.IsZero() {
 		t.Fatal("leaving the pane did not stop the now hidden slide")
 	}
 }

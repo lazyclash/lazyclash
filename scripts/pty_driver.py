@@ -535,8 +535,8 @@ class Terminal:
             if "Edit External Control (API)" in text:
                 return False
             if refreshed:
-                return self.screen.setting_control("HTTP(S) Listener", "⚙")
-            return "Enter Edit HTTP(S) Listener" in text
+                return self.screen.setting_control("External Control", "❯")
+            return "Enter Edit External Control" in text
 
         wait_runtime_saved(self, ready, "Controller settings did not return to the listener row", restart=restart)
 

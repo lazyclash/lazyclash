@@ -165,7 +165,7 @@ LAZYCLASH_INSTALL_PTY_REPORT="$report" LAZYCLASH_INSTALL_PTY_LANGUAGE=zh-Hans \
 - 加上 `--tui-binary` 后，会在 160×45 的概览夹具中检查 Kitty 上传的 PNG 尺寸、透明通道和图像占位符，确认只有自动模式发送矢量图标。图标可能先于第一条流量样本显示，因此从启动累计到首张图表所在帧结束。后续按帧比较稀疏更新时的图表上传像素数。打开「添加订阅」弹窗后，模拟字号变化，将字符格从 12×24 像素改为 11×23 像素，窗口改为 145×42 格。检查弹窗背后的压暗图标和关闭后恢复的图标均按新尺寸绘制。模拟 Kitty 图形探测超时后，确认程序只补发一次半圆字形查询，并在缺字时绘制像素开关。实际合成效果需在原生终端检查。
 - 在 80×24 下确认猫咪与 [README](images/logo.svg) 一致，点击猫和日月，检查爱心和昼夜过渡。放大到 160×49 后再点击，检查触发位置。切出窗口后应停止动画写入，切回后只能有一个动画计时器。用 tmux 复测半块字符画，用无色模式复测线条猫。
 - 在 160×49 下对照深浅主题，切换侧栏首项和末项。选中行左端平直，右端与正文相连，上下两处圆角随选中项移动。缩到 120×24 检查圆角和半行底色是否对齐，缩到 120×9 检查侧栏滚动条是否完整。用键盘和鼠标分别切页，确认焦点和点击位置不变。
-- 在 160×49 下按 `a` 打开添加订阅弹窗，确认侧栏圆角、曲线、开关和进度条随背景压暗。进入设置，用鼠标切换「内核配置」页签并快速反向切换，检查选中线、焦点和点击位置。缩到 80×24 后在概览定位流量图，打开抽屉，确认抽屉选区保留右边框，露出的图表保持原来的比例。用 `LAZYCLASH_REDUCE_MOTION=1` 复测即时切换和「关于」页静止状态。
+- 在 160×49 下按 `a` 打开添加订阅弹窗，确认侧栏圆角、曲线、开关和进度条随背景压暗。进入「设置 → 内核配置 → DNS 设置」，用鼠标切换页签并快速反向切换，检查选中线、焦点和点击位置。缩到 80×24 后在概览定位流量图，打开抽屉，确认抽屉选区保留右边框，露出的图表保持原来的比例。用 `LAZYCLASH_REDUCE_MOTION=1` 复测即时切换和「关于」页静止状态。
 - 安装夹具在 126×35 下应显示两张卡片。按 Enter 开始模拟下载，进度停在 60% 时截图，检查进度条、速度曲线和剩余留白。按 Esc 取消。重新运行时换用新的报告名。
 - `./scripts/project-go test ./internal/tui/... -run 'Test(Graphic|Icon|GridEdge|Kitty|SSHStartup|About|TrafficImage|Raster|ImageTiles|InstallChart|ScrollbarImage|Animation|PanelPieces|NavigationCorner|Meter|Plot|Spinner|.*Transition|.*Backdrop|.*Motion|MirrorGuide)'` 覆盖图形位置、裁剪、动画快照、采样间断和协议降级。PTY 脚本的文字截图只能验证文字层，图形外观需要原生终端截图。
 
@@ -195,7 +195,7 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
   --scenario phases --scenario resume --scenario import --scenario start-retry
 ```
 
-跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --tabs-only` 覆盖分区跳转和页签位置。
+跨页改动可用以下脚本回放中英文操作。它们使用内存后端和真实伪终端。`empty-states-pty.py` 在 40×16、80×24 检查代理、连接、规则、日志的空状态及操作计数。`rules-pty.py` 覆盖从规则跳到代理再返回。`settings-pty.py --core-only` 覆盖分区跳转、九项内核配置的顺序和全局覆写入口。
 
 `input-fields-pty.py` 检查输入框在 160×45、80×24、60×20、40×16 下的光标位置、清空按钮与草稿保留。在初始窗口按下中文字符的第二格并拖动，光标应停在该字符前。右键单击后仍能直接左键定位，鼠标上报保持开启。修改混合端口后，按一次 Ctrl+C 应提示再次按键将放弃改动并退出。这些输入操作都不应发出 OSC 52 剪贴板请求。
 
@@ -221,7 +221,8 @@ python3 scripts/input-fields-pty.py --scenario website-address --scenario advanc
 python3 scripts/empty-states-pty.py --profile truecolor
 python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
-python3 scripts/settings-pty.py --profile truecolor --tabs-only
+python3 scripts/settings-pty.py --profile truecolor --core-only
+python3 scripts/settings-pty.py --profile truecolor --geo-only
 python3 scripts/settings-pty.py --ports-only
 python3 scripts/settings-pty.py --dns-only
 python3 scripts/settings-pty.py --ipv6-only
@@ -501,7 +502,7 @@ python3 scripts/shell-tui-e2e.py --binary "$PWD/bin/lazyclash" --mihomo "$MIHOMO
 同一套件还会在独立的普通用户实例中通过设置页验证四种恢复行为。
 
 - **DNS 覆写**使用两个回环 UDP 上游和三个不同域名。经私有 Unix 套接字查询，验证开启前由订阅上游应答、开启后由实例上游应答。重新打开客户端，确认能读取已保存的覆写，关闭后恢复订阅上游。关闭时只显示保存的上游地址数量。重新开启草稿后应能看到原地址，按 Esc 放弃后仍显示继承。三次查询的服务 PID 保持一致，设置页摘要和状态 JSON 不显示覆写地址。
-- **TCP Keep Alive**关闭后，新建 SOCKS 连接的服务端没有保活计时器。重新开启后，从 Linux TCP 表读取首次探测前的 3 秒和发送探测后重新计时的 11 秒。
+- **TCP Keep Alive** 通过「内核配置 → 全局覆写」编辑 YAML。确认需要重启时按 Enter 返回草稿，核对文件与进程不变，再明确确认。关闭后，新建 SOCKS 连接的服务端没有保活计时器。重新开启后，从 Linux TCP 表读取首次探测前的 3 秒和发送探测后重新计时的 11 秒。
 - **外部控制**停用时，HTTP 和 HTTPS 均拒绝连接，私有 Unix 套接字仍可管理内核。重新开启后，测试使用 VM 内 `openssl` 生成的临时证书验证 TLS，并检查原 API 密钥、CORS 私有网络响应头和自定义 DoH 路径返回的本地 DNS 记录。普通用户实例在内核停止时验证保存的非零路由标记，运行时使用标记 0。
 - **免验证网段**配置为 `127.0.0.2/32`。删除最后一个账号后，两个测试来源都可匿名访问。添加新账号后，该网段仍可匿名访问，另一个来源匿名请求返回 HTTP 407，使用新账号返回 HTTP 200。
 

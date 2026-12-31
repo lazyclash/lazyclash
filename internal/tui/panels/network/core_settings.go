@@ -21,10 +21,9 @@ import (
 const (
 	IPv6ID        = "settings.ipv6"
 	DNSOverrideID = "settings.dnsOverride"
-	KeepAliveID   = "settings.tcpKeepAlive"
+	GeoScheduleID = "settings.geoAutoUpdate"
 	CoreEnabledID = "ports.coreEnabled"
-	IdleID        = "ports.keepAliveIdle"
-	IntervalID    = "ports.keepAliveInterval"
+	GeoIntervalID = "settings.geoUpdateInterval"
 	NameserversID = "ports.nameservers"
 	ModePrefix    = "ports.dnsMode."
 	IPv6Prefix    = "ports.dnsIPv6."
@@ -118,43 +117,23 @@ func (m Editor) CoreProposal() (app.CoreSettingsEdit, bool) {
 		edit.DNS = &next
 		return edit, next != c.savedDNS
 	}
-	k, id, err := p.keepAliveProposal(false)
-	if err != nil {
-		p.Problem, p.Focus, p.Reveal, p.Field(id).Err = m.Locale.T("keepalive.invalid"), id, true, err
+	if p.Kind != GeoScheduleID {
 		return edit, false
 	}
-	edit.KeepAlive = &k
-	return edit, k != c.original.KeepAlive()
-}
-
-// Only the exit check includes timers that would reappear on re-enabling.
-func (p *Model) keepAliveProposal(includeHidden bool) (mihomo.KeepAliveSettings, string, error) {
-	c := p.Core
-	k := c.original.KeepAlive()
-	k.Enabled = c.Enabled
-	if k.Enabled || includeHidden {
-		for _, id := range []string{IdleID, IntervalID} {
-			input := p.Access.Inputs[id]
-			v := strings.TrimSpace(input.Value())
-			if v == "" {
-				continue // Clearing a timer retains the saved interval.
-			}
-			key := "keep-alive-idle"
-			if id == IntervalID {
-				key = "keep-alive-interval"
-			}
-			next, err := c.original.With(key, v)
-			if err != nil {
-				return k, id, err
-			}
-			if id == IdleID {
-				k.Idle = next.KeepAliveIdle
-			} else {
-				k.Interval = next.KeepAliveInterval
-			}
+	schedule := c.original.GeoSchedule()
+	schedule.Enabled = c.Enabled
+	if c.Enabled {
+		field := p.Field(GeoIntervalID)
+		schedule.Interval = strings.TrimSpace(field.Value())
+		next, err := c.original.WithGeoSchedule(schedule)
+		if err != nil {
+			p.Problem, p.Focus, p.Reveal, field.Err = m.Locale.T("geo.invalidInterval"), GeoIntervalID, true, err
+			return edit, false
 		}
+		schedule = next.GeoSchedule()
 	}
-	return k, "", nil
+	edit.Geo = &schedule
+	return edit, schedule != c.original.GeoSchedule()
 }
 
 func (m Editor) CoreFields(d *modal.Document) {
@@ -167,21 +146,21 @@ func (m Editor) CoreFields(d *modal.Document) {
 		}
 		return
 	}
-	if p.Kind == KeepAliveID {
-		m.ControlSwitch(d, CoreEnabledID, m.Locale.T("keepalive.enable"), c.Enabled)
+	if p.Kind == GeoScheduleID {
+		m.ControlSwitch(d, CoreEnabledID, m.Locale.T("geo.enable"), c.Enabled)
 		d.Blank()
-		idle := widget.InputLabel{Text: m.Locale.T("settings.keepAliveIdle"), Unit: m.Locale.T("keepalive.seconds")}
-		interval := widget.InputLabel{Text: m.Locale.T("settings.keepAliveInterval"), Unit: idle.Unit}
-		columns := widget.NewFieldLayout(d.Width, 16, m.Rows.Icons, idle, interval)
-		m.keepAliveInput(d, columns, IdleID, idle, c.original.KeepAliveIdle)
-		d.Blank()
-		m.keepAliveInput(d, columns, IntervalID, interval, c.original.KeepAliveInterval)
+		label := widget.InputLabel{Text: m.Locale.T(GeoIntervalID), Unit: m.Locale.T("geo.hours")}
 		if c.Enabled {
-			d.Line(theme.Render(m.Locale.T("keepalive.description"), theme.Muted, theme.ModalBackground, false))
-			if p.Focus == IdleID || p.Focus == IntervalID {
-				d.FocusedRowEnd = len(d.Lines)
-			}
+			options := m.accessInputOptions(GeoIntervalID, d.Width)
+			options.ClearID, options.Compact = "", m.Height < 20
+			options.Invalid = p.Problem != "" && p.Focus == GeoIntervalID
+			columns := widget.NewFieldLayout(d.Width, 16, m.Rows.Icons, label)
+			AppendAccessFields(d, 0, columns.Input(p.Field(GeoIntervalID), options, label))
+		} else {
+			d.ReviewRow(label.Text, m.Locale.T("settings.hours", c.original.GeoUpdateInterval))
 		}
+		d.Blank()
+		d.Hint(m.Locale.T("settings.geoRestart"))
 		return
 	}
 	m.dnsFields(d)
@@ -226,18 +205,6 @@ func (m Editor) dnsBasic(d *modal.Document) {
 	d.ReviewRow(m.Locale.T("dns.upstreams"), m.savedDNSCount(c.savedDNS.Nameservers))
 }
 
-func (m Editor) keepAliveInput(d *modal.Document, columns widget.FieldLayout, id string, label widget.InputLabel, saved string) {
-	if !m.Panel.Core.Enabled {
-		d.ReviewRow(label.Text, m.Locale.T("settings.seconds", saved))
-		return
-	}
-	options := m.accessInputOptions(id, d.Width)
-	options.ClearID = ""
-	options.Compact = m.Height < 20
-	field := columns.Input(m.Panel.Field(id), options, label)
-	AppendAccessFields(d, 0, field)
-}
-
 func (m Editor) CoreReview(d *modal.Document) {
 	edit := m.Panel.Core.Edit
 	state := m.Locale.T("dashboard.control.off")
@@ -250,13 +217,12 @@ func (m Editor) CoreReview(d *modal.Document) {
 		if m.TUN {
 			d.Line(m.Locale.T("settings.ipv6TUN"))
 		}
-	} else if k := edit.KeepAlive; k != nil {
-		if k.Enabled {
+	} else if schedule := edit.Geo; schedule != nil {
+		if schedule.Enabled {
 			state = m.Locale.T("dashboard.control.on")
 		}
-		d.ReviewRow(m.Locale.T(KeepAliveID), state)
-		d.ReviewRow(m.Locale.T("settings.keepAliveIdle"), m.Locale.T("settings.seconds", k.Idle))
-		d.ReviewRow(m.Locale.T("settings.keepAliveInterval"), m.Locale.T("settings.seconds", k.Interval))
+		d.ReviewRow(m.Locale.T(GeoScheduleID), state)
+		d.ReviewRow(m.Locale.T(GeoIntervalID), m.Locale.T("settings.hours", schedule.Interval))
 	} else if v := edit.DNS; v != nil {
 		if v.Enabled {
 			state = m.Locale.T("dashboard.control.on")
@@ -306,16 +272,13 @@ func NewCoreEditor(id string, s app.Snapshot, locale i18n.Localizer) Model {
 		if area.Err != nil {
 			p.Problem = locale.T("access.listTooLong")
 		}
-	} else {
-		k := s.CoreSettings.KeepAlive()
-		p.Core.Enabled = k.Enabled
-		p.Access.Inputs = make(map[string]*textinput.Model)
-		for field, value := range map[string]string{IdleID: k.Idle, IntervalID: k.Interval} {
-			v := textinput.New()
-			v.SetValue(value)
-			v.Placeholder = value
-			p.Access.Inputs[field] = &v
-		}
+	} else if id == GeoScheduleID {
+		schedule := s.CoreSettings.GeoSchedule()
+		p.Core.Enabled = schedule.Enabled
+		field := textinput.New()
+		field.SetValue(schedule.Interval)
+		field.CursorEnd()
+		p.Access.Inputs = map[string]*textinput.Model{GeoIntervalID: &field}
 	}
 	return p
 }

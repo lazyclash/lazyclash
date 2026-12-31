@@ -18,7 +18,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/proxies"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -27,8 +26,6 @@ import (
 type dashboardOptions struct {
 	marks                *widget.Decorations
 	decorations          *widget.Decorations
-	coreNumber           *settings.NumberEditor
-	settingsTab          settings.Tab
 	switchMotion         *switchMotion
 	settingsPointerFocus bool
 	pointerFocus         widget.PointerFocus

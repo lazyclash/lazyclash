@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/nelvko/lazyclash/internal/diag"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -92,7 +93,11 @@ func (a *App) publishUpgrade(ctx context.Context, prev previousInstance, u upgra
 	var err error
 	if next.TUN {
 		next.TUN = false
-		cfg, err = a.tunConfig(ctx, &next, cfg)
+		ordinary, err := a.tunConfig(ctx, &next, cfg)
+		if err != nil {
+			return err
+		}
+		cfg, err = mihomo.DisableTUNForUpgrade(cfg, ordinary)
 		if err != nil {
 			return err
 		}

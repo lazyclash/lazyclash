@@ -564,3 +564,7 @@ func (f *fakeBackend) UpgradeCore(ctx context.Context, check app.CoreUpdateCheck
 	}
 	return app.CoreUpgradeResult{InstalledVersion: check.LatestVersion, PreviousVersion: check.InstalledVersion}, ctx.Err()
 }
+
+func (f *fakeBackend) SaveOverrideEdit(ctx context.Context, edit app.OverrideEdit, confirmation *app.CoreRestartConfirmation) (*app.CoreRestartConfirmation, error) {
+	return nil, f.SaveProfileDocument(ctx, edit.Document, edit.Text)
+}

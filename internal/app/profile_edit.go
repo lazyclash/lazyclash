@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diag"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -68,18 +69,20 @@ func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []by
 	if err != nil {
 		return err
 	}
-	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target, source)
+	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target, profileEditOptions{source: source})
 }
 
 func (a *App) commitProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record, m manifest, target string) error {
-	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target, nil)
+	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target, profileEditOptions{})
 }
 
-func (a *App) commitCustomization(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, source *profileSourceEdit) error {
-	return a.commitCustomizationWithReload(ctx, lib, old, scope, previous, m, target, source, controller.Client.Reload)
+type profileEditOptions struct {
+	source *profileSourceEdit
+	reload controller.ConfigUpdate
+	review *restartReview
 }
 
-func (a *App) commitCustomizationWithReload(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, source *profileSourceEdit, reload controller.ConfigUpdate) error {
+func (a *App) commitCustomization(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, opts profileEditOptions) error {
 	id := scope
 	selected := target != "" && (scope == "" || m.Applied == id)
 	var built profileBuild
@@ -128,23 +131,27 @@ func (a *App) commitCustomizationWithReload(ctx context.Context, lib profile.Lib
 	if activeChange && m.Build == nil {
 		return missingPinnedRecipe()
 	}
+	if !activeChange {
+		if err := opts.review.withoutRestart(); err != nil {
+			return err
+		}
+	}
 	var published generationFiles
 	commit := func() error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if activeChange {
-			update := generationUpdate{apply: reload, reloadGeo: true, published: &published}
-			return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate, update)
+			return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate, opts, &published)
 		}
 		return a.library().Save(lib, old)
 	}
-	if source != nil {
-		err = a.commitProfileSourceEdit(source, commit)
+	if opts.source != nil {
+		err = a.commitProfileSourceEdit(opts.source, commit)
 	} else {
 		err = commit()
 	}
-	if err == nil && activeChange {
+	if err == nil && activeChange && (opts.review == nil || opts.review.required == nil) {
 		a.retainGenerations(target, published)
 	}
 	return err
@@ -184,7 +191,7 @@ func missingPinnedRecipe() error {
 	return diag.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
 }
 
-func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate, update generationUpdate) error {
+func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate, opts profileEditOptions, published *generationFiles) error {
 	journal := profileEditJournal{
 		Installation: m.ID, Applied: m.Applied, Scope: scope,
 		// An incoming source can also change only metadata. In either case
@@ -208,14 +215,32 @@ func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old [
 		return diag.New("diagnostic.store.fileSize", "managed file exceeds size limit")
 	}
 	file := filepath.Join(a.Home, profileEditJournalName)
-	if err = store.Replace(file, raw, nil, 0600); err != nil {
-		return err
+	// Start the library transaction only after the generation planner knows
+	// whether the actual update is hot or needs a restart.
+	if opts.reload == nil {
+		opts.reload = controller.Client.Reload
 	}
-	if err = a.library().Save(lib, old); err != nil {
-		return errors.Join(err, a.recoverProfileEdit())
+	update := generationUpdate{apply: opts.reload, reloadGeo: true, published: published}
+	started := false
+	update.authorize = func(status service.Status, restart bool) (bool, error) {
+		if opts.review != nil {
+			identity := []string{scope, previous.fingerprint(), journal.NewState, journal.NewBuild}
+			if ok, err := opts.review.authorize(a, target, status, restart, identity, built.config, candidate); !ok || err != nil {
+				return false, err
+			}
+		}
+		if err := store.Replace(file, raw, nil, 0600); err != nil {
+			return false, err
+		}
+		started = true
+		return true, a.library().Save(lib, old)
 	}
 	m.useBuild(built)
-	if err = a.publishProfileRefreshUpdate(ctx, target, m, built.config, candidate, update); err != nil {
+	err = a.publishProfileRefreshUpdate(ctx, target, m, built.config, candidate, update)
+	if !started {
+		return err
+	}
+	if err != nil {
 		// Generation recovery must finish first while its journal exists.
 		if _, journalErr := os.Lstat(filepath.Join(a.Home, "apply-pending.json")); !errors.Is(journalErr, os.ErrNotExist) {
 			return err

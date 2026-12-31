@@ -10,7 +10,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/frame"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -70,32 +69,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	switch layer {
-	case layerNumber:
-		if click, ok := event.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
-			var tab string
-			for _, target := range m.targets {
-				if !target.Contains(click.X, click.Y) {
-					continue
-				}
-				if target.ID == m.settings.Number.ID || m.notificationAction(target.ID) {
-					return nil
-				}
-				if settings.IsTabID(target.ID) {
-					tab = target.ID
-				}
-			}
-			if cmd := m.updateCoreNumber(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil || m.settings.Number.ID != "" {
-				if tab != "" && m.settings.Number.ID == "" {
-					m.hover = tab
-					m.settings.PointerFocus = true
-					m.settingsAction(tab)
-				}
-				return cmd
-			}
-		} else {
-			return nil
-		}
-		layer = m.inputLayer()
+
 	case layerProviders:
 		frame := m.providerFrame()
 		cmd := frame.Mouse(event, m.targets)
@@ -288,6 +262,8 @@ func (m *Model) formClick(id string) tea.Cmd {
 		return m.terminalPromptAction(id)
 	case iconPreviewForm:
 		return m.iconPreviewAction(id)
+	case overrideRestartForm:
+		return m.overrideRestartAction(id)
 	case lingerForm:
 		return m.lingerConfirmationAction(id)
 	case "tun-confirm":
@@ -351,9 +327,6 @@ func (m *Model) pageClick(hit layout.Region, pointerY int) tea.Cmd {
 		// Keep the body focus for the menu's selection and Escape destination.
 		m.openSettingsSections()
 		return nil
-	}
-	if id == settings.GeoID && m.busy {
-		return m.activate(id)
 	}
 	if m.page == "proxies" && (id == "proxies.search" || id == "proxies.search-hint") {
 		return m.focusProxySearch()

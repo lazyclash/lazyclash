@@ -12,7 +12,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -56,17 +55,27 @@ func (m *Model) proxyCopyAccounts(d *modal.Document) {
 	}
 }
 
+func (m *Model) currentPortsDialog(p *network.Model) bool {
+	return p != nil && p.Open && p.Kind == "proxy" && p.Step == "edit" && m.page == "settings" &&
+		m.snapshotReady && m.savedAddressCurrent(p.Access.Generation) && p.Current == m.snapshot.RuntimeSettings
+}
+
 func (m *Model) copyProxyAddress() tea.Cmd {
-	if !m.pageSelectionMenuAvailable("settings") || !m.snapshotReady || m.snapshotStale || !m.snapshot.Installed {
+	p := &m.network
+	if m.busy || m.quitting || !m.currentPortsDialog(p) {
+		if p.Open && p.Kind == "proxy" && !m.busy {
+			p.Problem = m.tr("diagnostic.settings.editChanged")
+		}
 		return nil
 	}
-	saved := m.snapshot.RuntimeSettings
+	p.Focus, p.Reveal, p.Problem = network.CopyAddressID, true, ""
+	saved := p.Current
+	if saved.ProxyAddress("") == "" {
+		return nil
+	}
 	if saved.ProxyUserCount == 0 {
 		address := saved.ProxyAddress("")
-		if address == "" {
-			return nil
-		}
-		m.resolveNotificationIssue("settings.copyProxyAddress")
+		m.resolveNotificationIssue(network.CopyAddressID)
 		return m.notifyCopyRequest(proxyAddressClipboard(address, m.locale))
 	}
 	return m.requestProxyCopy(nil, "", nil)
@@ -78,13 +87,14 @@ func proxyAddressClipboard(address string, locale i18n.Localizer) (tea.Cmd, bool
 
 func (m *Model) discardStaleProxyCopy() bool {
 	p := &m.network
-	// Terminal copies belong to the open dialog. A settings lookup must
-	// not reopen its account picker after leaving and returning to Access.
-	if m.job == "settings.copyProxyAddress" && !p.Open && (m.page != "settings" || m.settings.Tab != settings.Access) {
+	// A late response must never reopen a dialog or select an account
+	// for a different generation.
+	if m.job == network.CopyAddressID && (!p.Open || p.Kind != "terminal" && !m.currentPortsDialog(p)) {
 		m.abortLookup()
+		p.Cancelling = false
 		return true
 	}
-	if p.Open && p.Kind == "copyProxy" && p.CopyTarget == nil && !m.savedAddressCurrent(p.Access.Generation) {
+	if p.Open && p.Kind == "copyProxy" && p.CopyTarget == nil && !m.currentPortsDialog(p.Parent) {
 		m.closeNetwork()
 		return true
 	}
@@ -109,7 +119,7 @@ func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
 }
 
 func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, terminal *network.CopyTarget) tea.Cmd {
-	ctx := m.newJob("settings.copyProxyAddress", notificationOperation{Key: "settings.copyProxyAddress", Context: m.tr("access.copyAddress")})
+	ctx := m.newJob(network.CopyAddressID, notificationOperation{Key: network.CopyAddressID, Context: m.tr("access.copyAddress")})
 	id, backend, locale, generation := m.id, m.backend, m.locale, m.snapshot.Generation
 	return func() tea.Msg {
 		reply := proxyCopyMsg{id: id, terminal: terminal, generation: generation}
@@ -159,7 +169,7 @@ func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, t
 }
 
 func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
-	if msg.id != m.id || m.job != "settings.copyProxyAddress" {
+	if msg.id != m.id || m.job != network.CopyAddressID {
 		return nil
 	}
 	cancelled := m.opCtx.Err() != nil
@@ -167,12 +177,12 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 	if m.quitting {
 		return tea.Quit
 	}
+	m.network.Cancelling = false
 	if msg.terminal != nil {
-		m.network.Cancelling = false
 		if !m.currentCopyTarget(msg.terminal, &m.network) {
 			return nil
 		}
-	} else if m.page != "settings" || m.network.Open || !m.savedAddressCurrent(msg.generation) {
+	} else if !m.currentPortsDialog(&m.network) || !m.savedAddressCurrent(msg.generation) {
 		return nil
 	}
 	if cancelled {
@@ -183,30 +193,26 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		if msg.err != nil {
 			message = m.localizeError(msg.err)
 		}
-		if msg.terminal != nil {
-			m.network.Problem = message
-		} else {
-			m.failure = message
-		}
+		m.network.Problem = message
 		return nil
 	}
 	if msg.write != nil {
 		if msg.terminal == nil {
-			m.resolveNotificationIssue("settings.copyProxyAddress")
+			m.resolveNotificationIssue(network.CopyAddressID)
 		}
 		return m.notifyCopyRequest(msg.write, msg.template)
 	}
 	p := network.New()
 	p.Kind, p.Open, p.Step = "copyProxy", true, "choose"
-	p.ReturnFocus, p.Focus, p.Reveal = "settings.copyProxyAddress", network.CopyAccountID(0), true
+	p.Focus, p.Reveal = network.CopyAccountID(0), true
 	p.Access.Auth.Current, p.Access.Generation = msg.accounts, msg.generation
+	// Suspend either editor, including the unsaved draft and scroll position.
+	parent := m.network
 	if msg.terminal != nil {
-		// Keep the editor, including unsaved fields and scroll position,
-		// while the shared account picker is on top.
-		parent := m.network
-		parent.Focus, parent.Reveal = msg.terminal.Action, true
-		p.Parent, p.CopyTarget = &parent, msg.terminal
+		parent.Focus = msg.terminal.Action
 	}
+	parent.Reveal = true
+	p.Parent, p.CopyTarget = &parent, msg.terminal
 	m.network = p
 	return nil
 }

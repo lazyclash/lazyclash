@@ -57,6 +57,10 @@ func (m Editor) Help(canConfigureTUN bool) string {
 	}
 	label := ""
 	switch p.Focus {
+	case DNSQueryID, AccessRulesID, ProxyAuthID:
+		label = m.Locale.T(p.Focus)
+	case CopyAddressID:
+		label = m.Locale.T(p.copyAddressHint())
 	case TerminalFormatID:
 		label = m.Locale.T("network.manualConfig.format")
 	case "terminal.updateIntegration":

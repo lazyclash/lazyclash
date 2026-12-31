@@ -51,14 +51,14 @@ func TestSettingsHoverRowsRespectIndependentSwitchSaves(t *testing.T) {
 	}
 }
 
-func TestSettingsGridKeepsSectionsStableAcrossTabs(t *testing.T) {
+func TestSettingsGridKeepsSectionsStableAcrossServiceStates(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		for _, size := range []struct{ width, height int }{{164, 49}, {164, 46}, {135, 45}, {135, 44}, {135, 40}, {135, 35}, {95, 32}, {80, 24}, {79, 24}, {36, 16}} {
 			o := installedOptions(lang)
 			o.BodyHeight = size.height - 4
 			var sections []layout.Region
-			for _, tab := range []Tab{Access, Network, Resources} {
-				o.Tab = tab
+			for _, active := range []bool{true, false} {
+				o.Snapshot.Service.Active = active
 				page := o.Layout(size.width)
 				if len(page.Sections) != 4 {
 					t.Fatalf("%s/%v: expected all four cards, got %+v", lang, size, page.Sections)
@@ -66,7 +66,7 @@ func TestSettingsGridKeepsSectionsStableAcrossTabs(t *testing.T) {
 				if sections == nil {
 					sections = page.Sections
 				} else if !slices.Equal(sections, page.Sections) {
-					t.Fatalf("%s/%v: changing to %s moved cards: %+v to %+v", lang, size, tab.ID(), sections, page.Sections)
+					t.Fatalf("%s/%v: active=%t moved cards: %+v to %+v", lang, size, active, sections, page.Sections)
 				}
 				if size.width >= ColumnsMinWidth {
 					for _, start := range []int{0, 2} {
@@ -92,7 +92,6 @@ func TestSettingsGridKeepsSectionsStableAcrossTabs(t *testing.T) {
 func TestDNSOverrideSummaryOnlyReportsEnabledMode(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		o := installedOptions(lang)
-		o.Tab = Network
 		for _, tc := range []struct {
 			enabled    bool
 			mode, want string
@@ -126,40 +125,6 @@ func gridCard(o Options, index int) Card {
 		card.Lines = append(card.Lines, ansi.Cut(line, section.X, section.X+section.W))
 	}
 	return card
-}
-
-func TestGroupHeadingsSeparateTheirFirstControl(t *testing.T) {
-	for _, lang := range []string{i18n.Chinese, i18n.English} {
-		for _, height := range []int{35, 40, 44, 45, 46, 49} {
-			o := installedOptions(lang)
-			o.BodyHeight = height - 4
-			check := func(card Card, headings ...string) {
-				t.Helper()
-				for i, id := range headings {
-					title := o.Locale.T("settings." + id)
-					y := slices.IndexFunc(card.Lines, func(line string) bool {
-						return strings.TrimSpace(ansi.Strip(line)) == title
-					})
-					text := func(line int) string { return strings.TrimSpace(ansi.Strip(card.Lines[line])) }
-					if y < 2 || y+2 >= len(card.Lines) || text(y-2) == "" || text(y+1) != "" || text(y+2) == "" {
-						t.Fatalf("%s/%d: expected text two rows above and below %q", lang, height, title)
-					}
-					if i == 0 && card.id == "settings.mihomo" {
-						if !strings.Contains(text(y-2), o.Locale.T(o.Tab.ID())) || !strings.Contains(text(y-1), "━") {
-							t.Fatalf("%s/%d: the tab divider should be the only row between tabs and %q", lang, height, title)
-						}
-					} else if text(y-1) != "" {
-						t.Fatalf("%s/%d: expected a blank line before %q", lang, height, title)
-					}
-				}
-			}
-			check(gridCard(o, 1), "proxyInbound", "controlAPI")
-			o.Tab = Network
-			check(gridCard(o, 1), "networkGroup", "dnsGroup")
-			o.Tab = Resources
-			check(gridCard(o, 1), "runtimeGroup", "resourceGroup")
-		}
-	}
 }
 
 func TestSettingsUseOneRowSpacingWhenRoomy(t *testing.T) {
@@ -200,11 +165,7 @@ func TestSettingsUseOneRowSpacingWhenRoomy(t *testing.T) {
 			check(gridCard(o, 2), 1, 4)
 			check(gridCard(o, 3), 1, 4)
 			check(gridCard(o, 0), 1, 10)
-			check(gridCard(o, 1), 4, 5, 1)
-			o.Tab = Network
-			check(gridCard(o, 1), 4, 4, 3)
-			o.Tab = Resources
-			check(gridCard(o, 1), 4, 2, 5)
+			check(gridCard(o, 1), 1, 9)
 		}
 	}
 }
@@ -212,7 +173,6 @@ func TestSettingsUseOneRowSpacingWhenRoomy(t *testing.T) {
 func TestSpacingGrowsWithViewport(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		o := installedOptions(language)
-		o.Tab = Resources
 		for height := 29; height <= 46; height++ {
 			o.BodyHeight = height - 4
 			page := o.Layout(132)
@@ -235,13 +195,20 @@ func TestSpacingGrowsWithViewport(t *testing.T) {
 			for _, pair := range [][2]string{
 				{"settings.language", "settings.startPage"}, {"settings.startPage", "settings.theme"},
 				{"settings.theme", "settings.iconStyle"}, {"settings.iconStyle", "key-hints.toggle"},
-				{"key-hints.toggle", ScrollbarsID}, {"settings.logLevel", "settings.findProcessMode"},
-				{"settings.etagSupport", "settings.geoAutoUpdate"},
+				{"key-hints.toggle", ScrollbarsID}, {"settings.ipv6", "settings.unifiedDelay"},
+				{"settings.unifiedDelay", "settings.logLevel"},
 			} {
 				if y(pair[1])-y(pair[0]) != 2 {
 					t.Fatalf("%s/%d: expected a blank row between %v", language, height, pair)
 				}
 			}
 		}
+	}
+}
+
+func TestNearestSettingsRowPrefersUpperOnTie(t *testing.T) {
+	candidates := []layout.Region{{Y: 2, H: 2}, {Y: 5, H: 1}}
+	if hit := nearestSettingsRow(layout.Region{Y: 4, H: 1}, candidates); hit != candidates[0] {
+		t.Fatalf("wrong row for equal distances: %+v", hit)
 	}
 }

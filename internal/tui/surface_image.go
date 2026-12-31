@@ -173,12 +173,10 @@ func (p *surfacePainter) page(g frame.Geometry, cards []layout.Region, controls 
 			outer = theme.Panel
 		}
 	}
-	if m.contentLayer() != layerNumber {
-		if g.Sidebar {
-			p.navigation(targets)
-		}
-		p.scrollbars(targets)
+	if g.Sidebar {
+		p.navigation(targets)
 	}
+	p.scrollbars(targets)
 	for _, corner := range controls.Corners {
 		box := image.Rect(corner.X, corner.Y, corner.X+corner.Width, corner.Y+1)
 		if box.In(bounds) && (!p.drawer || box.Min.X >= frame.SidebarWidth) {

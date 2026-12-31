@@ -375,7 +375,7 @@ def main():
                 raise AssertionError("The proxy-port-only edit replaced Mihomo")
 
             runtime_stage = "editing the HTTP listener"
-            terminal.click_settings_gear("HTTP(S) Listener")
+            terminal.click_text("External Control")
             terminal.wait("Edit External Control (API)")
             terminal.wait("API listening address")
             has_address = bool(initial["controller_port"] or initial.get("https_address"))
@@ -418,7 +418,7 @@ def main():
             paused = dict(expected, external_control_paused=True)
             for before, after in ((expected, paused), (paused, expected)):
                 runtime_stage = "pausing the listeners" if after.get("external_control_paused") else "resuming the listeners"
-                terminal.click_settings_gear("HTTP(S) Listener")
+                terminal.click_text("External Control")
                 terminal.wait("Edit External Control (API)")
                 terminal.wait("Enable HTTP(S) API listeners")
                 terminal.wait(address)
@@ -758,7 +758,7 @@ def main():
                       "Apply & restart", "reopen the editor", "unavailable", "API access key", "Back to Settings",
                       "Applying runtime settings", "Runtime settings applied", "Could not refresh the dashboard",
                       "Could not publish", "Edit Proxy Ports", "Proxy Ports", "Enter Edit ports", "Enter Choose language",
-                      "Edit External Control (API)", "Enter Edit HTTP(S) Listener", "Loading rules",
+                      "Edit External Control (API)", "Enter Edit External Control", "Loading rules",
                       "Could not load rules", "context deadline exceeded", "Retry", "All remaining traffic")
             visible = ", ".join(label for label in labels if terminal.screen.find_text(label))
             raise AssertionError(f"{runtime_stage}: {str(exc).splitlines()[0]} (visible: {visible})") from None

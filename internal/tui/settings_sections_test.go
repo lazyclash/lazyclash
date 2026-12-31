@@ -35,7 +35,6 @@ func TestSettingsSectionShortcuts(t *testing.T) {
 				directionCleanup(t, &m)
 				m.width, m.height, m.locale = size[0], size[1], i18n.New(lang)
 				m.navigate("settings")
-				m.settings.Tab = settings.Resources
 				m.layout()
 				before := m.id
 				narrow := size[0] < 84
@@ -44,7 +43,7 @@ func TestSettingsSectionShortcuts(t *testing.T) {
 				}
 				for i, tc := range []struct{ title, target string }{
 					{"settings.interface", "settings.language"},
-					{"settings.mihomo", settings.Resources.ID()},
+					{"settings.mihomo", "runtime-settings"},
 					{"settings.network", "network.terminalDetails"},
 					{"settings.core", "install"},
 				} {
@@ -71,7 +70,7 @@ func TestSettingsSectionShortcuts(t *testing.T) {
 					}
 					assertSettingsDestination(t, m, tc.title, tc.target, before)
 					m, _ = update(m, special(tea.KeyTab), shiftTab())
-					if m.focus != tc.target || m.settings.Tab != settings.Resources {
+					if m.focus != tc.target {
 						t.Fatalf("Tab lost jump destination %s", tc.target)
 					}
 				}
@@ -170,15 +169,6 @@ func TestSettingsSectionMenuRejectsMissingTargetsAndEditors(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m.snapshot = settingsTestSnapshot()
-	m.settings.Tab = settings.Resources
-	m.snapshot.CoreSettings.GeoAutoUpdate = "on"
-	m.openCoreNumber("settings.geoUpdateInterval")
-	m.layout()
-	m, _ = update(m, key("/"))
-	if m.menu.IsOpen() || m.settings.Number.ID == "" || !strings.Contains(m.settings.Number.Input.Value(), "/") {
-		t.Fatal("section shortcut intercepted numeric editor input")
-	}
-	m, _ = update(m, special(tea.KeyEscape))
 	m.openNetwork("system")
 	m, _ = update(m, key("/"))
 	if !m.network.Open || m.menu.IsOpen() {
@@ -186,47 +176,16 @@ func TestSettingsSectionMenuRejectsMissingTargetsAndEditors(t *testing.T) {
 	}
 }
 
-func TestSettingsTabSwitchPreservesScrolledCard(t *testing.T) {
-	for _, lang := range []string{i18n.English, i18n.Chinese} {
-		t.Run(lang, func(t *testing.T) {
-			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
-			directionCleanup(t, &m)
-			m.width, m.height, m.locale = 40, 24, i18n.New(lang)
-			m.navigate("settings")
-			m.jumpToSettingsSection("settings.mihomo")
-			// Scrolling past the card's top padding leaves both its heading
-			// and its tab strip visible. Switching tabs must not restore padding.
-			for _, link := range m.settingsSectionLinks() {
-				if link.Bounds.ID == "settings.mihomo" {
-					m.scroll = link.Bounds.Y + 1
-				}
-			}
-			m.layout()
-			scroll := m.scroll
-			tab := findTarget(t, m, settings.Access.ID())
-			check := func(want settings.Tab) {
-				t.Helper()
-				hit := findTarget(t, m, want.ID())
-				if m.settings.Tab != want || m.focus != want.ID() || m.scroll != scroll || hit.Y != tab.Y {
-					t.Fatalf("switching to %s moved the viewport: scroll %d -> %d, tab row %d -> %d", want.ID(), scroll, m.scroll, tab.Y, hit.Y)
-				}
-			}
-			m, _ = update(m, special(tea.KeyRight))
-			check(settings.Network)
-			m, _ = click(m, findTarget(t, m, settings.Resources.ID()))
-			check(settings.Resources)
-			m, _ = update(m, special(tea.KeyHome))
-			check(settings.Access)
-
-			// If the strip was scrolled away, keyboard navigation must still
-			// bring back the newly selected tab and its underline.
-			m.scroll = tab.Y + scroll - dashboardGeometry(m.navigationOptions()).Y + 1
-			m.layout()
-			m, _ = update(m, special(tea.KeyRight))
-			if hit := findTarget(t, m, settings.Network.ID()); hit.H != tab.H {
-				t.Fatalf("new tab is only partly visible: %+v", hit)
-			}
-		})
+func TestCoreSettingsKeyboardRevealsScrolledCard(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		m := settingsNavigation(t, 40, 12, "runtime-settings")
+		m.locale = i18n.New(lang)
+		m.layout()
+		for _, id := range []string{"settings.allowLAN", settings.AllowLANToggleID, "settings.dnsOverride",
+			"settings.ipv6", "settings.unifiedDelay", "settings.logLevel", "settings.externalControl", settings.GeoManagerID, settings.GlobalOverrideID} {
+			m = moveSettingsFocus(t, m, special(tea.KeyTab), id)
+			findTarget(t, m, id)
+		}
 	}
 }
 

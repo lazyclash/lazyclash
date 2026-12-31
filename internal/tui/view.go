@@ -329,7 +329,7 @@ func (m *Model) renderFrame(repairFocus bool) {
 func (m *Model) prepareFrame() {
 	m.dialogBounds = layout.Region{}
 	switch m.inputLayer() {
-	case layerPage, layerDrawer, layerNumber:
+	case layerPage, layerDrawer:
 		m.dialogPointer = ""
 	}
 	if m.sidebarVisible() {
@@ -395,6 +395,8 @@ func (m *Model) renderOverlay(base string, o *dashboardOptions) {
 			m.screen, m.targets = m.renderTerminalPrompt(base)
 		case iconPreviewForm:
 			m.screen, m.targets = m.renderIconPreview(base)
+		case overrideRestartForm:
+			m.screen, m.targets = m.renderOverrideRestart(base)
 		case lingerForm:
 			m.screen, m.targets = m.renderLingerConfirmation(base)
 		case "tun-confirm":

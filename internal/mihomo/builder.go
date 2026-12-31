@@ -213,6 +213,9 @@ var builtinOutbounds = map[string]bool{
 }
 
 func validateContainers(cfg map[string]any) error {
+	if _, ok := cfg["profile"].(map[string]any); !ok && cfg["profile"] != nil {
+		return diag.New("diagnostic.config.mapping", "Mihomo %s must be a mapping", "profile")
+	}
 	names := make(map[string]bool)
 	for _, key := range []string{"proxies", "proxy-groups"} {
 		entries, err := configEntries(cfg, key)

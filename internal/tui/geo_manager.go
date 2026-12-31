@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
 )
@@ -78,6 +79,9 @@ func (m *Model) geoControls() []string {
 	if !m.snapshot.Service.Active {
 		ids = append(ids, "geo.method")
 	}
+	if m.snapshot.Installed && !m.snapshotStale {
+		ids = append(ids, "geo.schedule")
+	}
 	if m.geo.readCancel == nil && m.snapshot.Installed {
 		ids = append(ids, "geo.run")
 	}
@@ -121,6 +125,9 @@ func (m *Model) geoAction(id string) tea.Cmd {
 		m.form, m.hover, m.geo = "", "", nil
 		m.focus = settings.GeoManagerID
 		m.revealContentFocus()
+	case "geo.schedule":
+		m.network = network.NewCoreEditor(network.GeoScheduleID, m.snapshot, m.locale)
+		m.hover = ""
 	case "geo.method":
 		m.openDownloads()
 	case "geo.run":
@@ -171,6 +178,8 @@ func (m *Model) renderGeoManager(base string) (string, []layout.Region) {
 			buttons = append(buttons, m.modalButton(id, m.tr("profiles.close"), widget.ButtonSecondary, g.focus))
 		case "geo.method":
 			buttons = append(buttons, m.modalButton(id, m.tr("geo.method"), widget.ButtonSecondary, g.focus))
+		case "geo.schedule":
+			buttons = append(buttons, m.modalButton(id, m.tr(id), widget.ButtonSecondary, g.focus))
 		case "geo.run":
 			buttons = append(buttons, m.modalButton(id, run, widget.ButtonPrimary, g.focus))
 		}

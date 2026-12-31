@@ -16,23 +16,15 @@ type ConfigUpdate func(Client, context.Context) (bool, error)
 
 // ConfigUpdateForSetting patches settings the core can observe without a reload.
 func ConfigUpdateForSetting(key string, cfg mihomo.GeneralSettings) ConfigUpdate {
-	var value any
-	switch key {
-	case "log-level":
-		value = cfg.LogLevel
-	case "tcp-concurrent":
-		value = cfg.TCPConcurrent == "on"
-	case "find-process-mode":
-		value = cfg.FindProcessMode
-	default:
+	if key != "log-level" {
 		return Client.Reload
 	}
 	return func(c Client, ctx context.Context) (bool, error) {
-		return c.patchCoreSetting(ctx, key, value)
+		return c.patchCoreSetting(ctx, key, cfg.LogLevel)
 	}
 }
 
-func (c Client) patchCoreSetting(ctx context.Context, key string, value any) (bool, error) {
+func (c Client) patchCoreSetting(ctx context.Context, key, value string) (bool, error) {
 	payload, err := json.Marshal(map[string]any{key: value})
 	if err != nil {
 		return true, err

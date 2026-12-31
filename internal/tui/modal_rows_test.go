@@ -41,10 +41,9 @@ func TestAccountChoiceWrapsAndKeepsHoverSeparateFromActivation(t *testing.T) {
 				reads = append(reads, name)
 				return "http://127.0.0.1:7897", nil
 			}
-			m := focusedPortsEntry(b, 40, 24)
+			m := openAddressCopy(t, b, 40, 24)
 			defer m.stopRuntime()
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
-			m.focus = "settings.copyProxyAddress"
 			open := m.copyProxyAddress()
 			if open == nil || m.acceptProxyCopy(open().(proxyCopyMsg)) != nil {
 				t.Fatal("expected an account picker before copying")
@@ -82,7 +81,7 @@ func TestAccountChoiceWrapsAndKeepsHoverSeparateFromActivation(t *testing.T) {
 			} else {
 				cmd = m.networkMouse(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			}
-			if cmd == nil || cmd().(proxyCopyMsg).write == nil || !slices.Equal(reads, []string{tc.want}) || m.network.Open {
+			if cmd == nil || cmd().(proxyCopyMsg).write == nil || !slices.Equal(reads, []string{tc.want}) || !m.network.Open || m.network.Kind != "proxy" {
 				t.Fatal("activation did not copy exactly the intended account")
 			}
 		})

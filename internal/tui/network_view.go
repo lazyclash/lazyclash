@@ -62,6 +62,9 @@ func (m *Model) networkDocument(width int) (modal.Document, []modal.Action, stri
 			if actions := m.networkEditor().DNSActions(); actions != nil {
 				return d, actions, ""
 			}
+			if p.Kind == network.DNSOverrideID {
+				buttons = append(buttons, modal.Action{ID: network.DNSQueryID, Label: m.tr(network.DNSQueryID)})
+			}
 		} else if p.EditingAccess() {
 			if p.Kind == "proxy" {
 				_, reviewable := m.networkEditor().PortProposal()

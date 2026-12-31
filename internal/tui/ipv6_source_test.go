@@ -10,7 +10,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/network"
 )
 
@@ -21,7 +20,7 @@ func TestIPv6SettingRemainsEditableWithTUN(t *testing.T) {
 				m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 				defer m.stopRuntime()
 				m.locale = i18n.New(lang)
-				m.page, m.settings.Tab, m.width, m.height = "settings", settings.Network, width, 45
+				m.page, m.width, m.height = "settings", width, 45
 				m.snapshot.CoreSettings.IPv6 = "off"
 				for _, tun := range []bool{false, true, false} {
 					m.snapshot.TUN = tun
@@ -51,7 +50,7 @@ func TestIPv6SwitchReviewsTUNRestart(t *testing.T) {
 			m := ready(b.fakeBackend)
 			defer m.stopRuntime()
 			m.backend = b
-			m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, network.IPv6ID, 160, 45
+			m.page, m.focus, m.width, m.height = "settings", network.IPv6ID, 160, 45
 			m.layout()
 			var cmd tea.Cmd
 			if method == "space" {
@@ -110,7 +109,7 @@ func ipv6SwitchModel(t *testing.T, from string) (Model, *coreEditBackend) {
 	m := ready(b.fakeBackend)
 	directionCleanup(t, &m)
 	m.backend = b
-	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settings.Network, network.IPv6ID, 160, 45
+	m.page, m.focus, m.width, m.height = "settings", network.IPv6ID, 160, 45
 	m.layout()
 	return m, b
 }
@@ -169,7 +168,7 @@ func TestIPv6SwitchReviewsGeoRestartWithoutTUN(t *testing.T) {
 }
 
 func TestIPv6SwitchDropsObsoleteRestartReview(t *testing.T) {
-	for _, change := range []string{"cancel", "tab", "generation"} {
+	for _, change := range []string{"cancel", "focus", "generation"} {
 		t.Run(change, func(t *testing.T) {
 			m, b := ipv6SwitchModel(t, "on")
 			m, cmd := update(m, special(tea.KeyEnter))
@@ -177,8 +176,8 @@ func TestIPv6SwitchDropsObsoleteRestartReview(t *testing.T) {
 			switch change {
 			case "cancel":
 				m.cancelTask(false)
-			case "tab":
-				m, _ = clickTarget(t, m, settings.Resources.ID())
+			case "focus":
+				m, _ = update(m, special(tea.KeyTab))
 			case "generation":
 				m.snapshot.Generation = "other"
 			}

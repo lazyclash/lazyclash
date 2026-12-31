@@ -105,7 +105,9 @@ def check_wide_port_spacing(terminal, words, fields):
     assert transparent_y == socks_bottom + 3, ("between groups", socks_bottom, transparent_y)
     last_bottom = fields[-1][2] + 1
     blank(last_bottom + 1)
-    assert rows[last_bottom+2][start] == "─", "missing footer separator after bottom margin"
+    address_x, address_y = position(terminal, "http://127.0.0.1:7897")
+    assert address_x == start and address_y > last_bottom + 2
+    assert "⧉" in rows[address_y]
 
 
 def hover(terminal, x, y):
@@ -169,7 +171,7 @@ def check_card_stacks(terminal, words, columns):
                 # Bottom padding, inter-card gap and top padding.
                 assert all(not "".join(row[left:end]).strip() for row in screen.cells[y-3:y]), heading
                 if prev_heading == "interface" and len(columns) == 2:
-                    # The flat list shares the tallest core tab's reserved height.
+                    # The two cards share the height of the longer list.
                     last = position(terminal, words["about.title"])[1]
                     assert last == prev_y + 20 and last <= y - 4
                 elif prev_heading != "mihomo":
@@ -189,8 +191,7 @@ def check_switch(terminal, words, key, enabled, profile, *, capsule=False):
     track_x = track_end - len(track)
     assert "".join(row[track_x:right]) == track + "  ", (key, row[track_x:right])
     before_track = "".join(row[label_x:track_x])
-    annotated = key in ("dashboard.interface.keyHints", "settings.scrollbars", "settings.ipv6", "settings.unifiedDelay", "settings.tcpConcurrent",
-                        "settings.etagSupport", "settings.storeFakeIP", "settings.geoAutoUpdate")
+    annotated = key in ("dashboard.interface.keyHints", "settings.scrollbars", "settings.ipv6", "settings.unifiedDelay")
     label = words[key] + (" ⓘ" if annotated else "")
     assert before_track.startswith(label) and before_track[len(label):].strip(" ›") == "", (key, before_track)
     if profile != "no-color":
@@ -301,7 +302,7 @@ def dismiss_toasts(terminal):
     raise AssertionError("Toasts still cover the Settings cards")
 
 
-def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False, keepalive=False, dns=False, tun=False):
+def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False, geo=False, dns=False, tun=False):
     environment = {"LAZYCLASH_SETTINGS_PTY_REPORT": str(report), "LAZYCLASH_SETTINGS_PTY_LANGUAGE": language}
     if switches:
         environment["LAZYCLASH_SETTINGS_PTY_SWITCHES"] = "1"
@@ -313,8 +314,8 @@ def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=
         environment["LAZYCLASH_SWITCH_STYLE"] = "pixel"
     if tun:
         environment["LAZYCLASH_SETTINGS_PTY_TUN"] = "1"
-    if keepalive:
-        environment["LAZYCLASH_SETTINGS_PTY_KEEPALIVE_RESTART"] = "1"
+    if geo:
+        environment["LAZYCLASH_SETTINGS_PTY_GEO_RESTART"] = "1"
     if no_bind_ips:
         environment["LAZYCLASH_SETTINGS_PTY_NO_BIND_IPS"] = "1"
     return preview.Terminal.fixture(
@@ -345,43 +346,6 @@ def check_row_hover(terminal, y, left, right, points, profile, *, control_start=
     hover(terminal, left - 1, y)
     terminal.wait_until(lambda: screen.styles[y][left:right] == styles,
                         f"hover persisted outside the row at {left - 1}, {y}", read_first=False)
-
-
-def check_tab_hover(preview, terminal, names, starts, left, right, profile, output, args):
-    screen = terminal.screen
-    x, y = position(terminal, names[0])
-    selected = starts[2]
-    widths = [preview.cell_width(name) for name in names]
-    rail = ["─"] * (selected - x) + ["━"] * widths[2] + ["─"] * (right - 2 - selected - widths[2])
-    hover(terminal, left, y)
-    panel = screen.styles[y][left][1]
-    labels = screen.cells[y][left:right]
-    idle = screen.styles[y][left:right]
-    rule = screen.styles[y+1][left:right]
-    accent = screen.styles[y][selected][0]
-    if profile != "no-color":
-        assert all(style[1] == panel for style in idle + rule), "pointer-away left a highlighted cell"
-        assert accent[2] > accent[0] and all(
-            style[0] == accent for style in screen.styles[y+1][selected:selected+widths[2]]
-        ), "the selected segment does not share the title accent"
-        assert all(style[0] != accent for style in
-                   screen.styles[y+1][x:selected] + screen.styles[y+1][selected+widths[2]:right-2]
-                   ), "the selected segment exceeds the title"
-        assert screen.styles[y][selected][2] and not screen.styles[y][x][2]
-
-    for tab, state in ((0, "access-hover"), (2, "current-hover"), (None, "pointer-away")):
-        if tab is None:
-            points = [left]
-        else:
-            start, end = starts[tab]-1, starts[tab]+widths[tab]
-            points = [start, end, starts[tab]]
-        for target in points:
-            hover(terminal, target, y)
-            assert screen.cells[y][left:right] == labels, ("hover changed tab text", state, target)
-            assert screen.cells[y+1][x:right-2] == rail, "hover moved the active underline"
-            assert screen.styles[y+1][left:right] == rule, "hover recolored the underline"
-            assert screen.styles[y][left:right] == idle, ("hover recolored a tab", state, target)
-        preview.capture(terminal, output, "resources-focused-%s-%dx%d" % (state, screen.columns, screen.rows), args)
 
 
 def check_section_shortcuts(preview, terminal, words, output, args):
@@ -499,123 +463,70 @@ def check_request_preferences(preview, terminal, words, output, args):
         check_row(advanced)
 
 
-def check_tab_strip(preview, terminal, words, profile, output, args):
-    def resize_tabs(width, height):
-        # The clipped old screen can still show Access at its previous x.
-        terminal.resize_until(
-            width, height,
-            lambda: any(x == card_bounds(terminal.screen, x)[0] + 2
-                        for key in ("settings.tab.access", "settings.tab.access.compact")
-                        for x, _ in terminal.screen.text_positions(words[key])),
-            "Access tab did not reach the resized card")
-
-    resize_tabs(200, 46)
-    click(terminal, position(terminal, words["settings.tab.access"]))
-    for width, height in ((200, 46), (189, 46), (157, 40), (40, 24)):
-        resize_tabs(width, height)
-        names = [words["settings.tab." + tab] for tab in ("access", "network", "resources")]
-        if names[0] not in terminal.screen.text():
-            names = [words["settings.tab." + tab + ".compact"] for tab in ("access", "network", "resources")]
-        # Reveal the complete Access pane in the single-column viewport.
-        if width == 40:
-            for _ in range(8):
-                if position(terminal, names[0])[1] <= 6:
-                    break
-                terminal.mouse_event(65, 36, 11)
-                terminal.settle()
-        x, y = position(terminal, names[0])
-        left, right = card_bounds(terminal.screen, x)
-        assert x == left + 2, "the first tab should start at the card inset"
-        strip = "".join(terminal.screen.cells[y][x:right])
-        starts = []
-        for name in names:
-            prefix, found, _ = strip.partition(name)
-            assert found, name
-            starts.append(x + preview.cell_width(prefix))
-        gaps = [b - a - preview.cell_width(name) for a, b, name in zip(starts, starts[1:], names)]
-        if width >= 189:
-            assert gaps == [4, 4], gaps
-        else:
-            assert gaps[0] == gaps[1] and min(gaps) >= 1, gaps
-        if (width, height) == (157, 40):
-            controls = ("dashboard.language.title", "settings.startPage", "settings.theme", "settings.iconStyle",
-                        "dashboard.interface.keyHints", "settings.scrollbars", "settings.editor", "settings.downloadSettings",
-                        "settings.advanced", "about.title")
-            ys = [position(terminal, words[key])[1] for key in controls]
-            assert all(b - a == 2 for a, b in zip(ys, ys[1:])), ys
-            position(terminal, words["settings.network"])
-        items = ["proxyInbound", "proxyPorts", "allowLAN", "accessRules",
-                 "proxyAuth", "proxyAddress", "controlAPI", "externalControl"]
-        points = [position(terminal, words["settings." + item]) for item in items]
-        offsets = [b[1]-a[1] for a, b in zip(points, points[1:])]
-        if width >= 189:
-            assert offsets == [2] * len(offsets), (points, offsets)
-        else:
-            assert all(delta >= 1 for delta in offsets), (points, offsets)
-
-        def check_first_group(key):
-            if width < 189:
-                return
-            rows = terminal.screen.cells
-            tab_y = position(terminal, names[0])[1]
-            assert "━" in rows[tab_y+1][x:right], "tab underline is missing"
-            assert "".join(rows[tab_y+2][x:right]).strip() == words["settings." + key], (width, height, key)
-            assert tab_y == position(terminal, words["settings.mihomo"])[1] + 2
-            assert tab_y == position(terminal, words["dashboard.language.title"])[1]
-
-        check_first_group("proxyInbound")
-        assert points[2][0] == points[3][0] == points[4][0], "LAN access, access rules and authentication should align"
-        address = "http://127.0.0.1:7897"
-        assert address in terminal.screen.text(), "missing local proxy address"
-        summary = words["settings.authNotConfigured"] + " ❯"
-        auth_x, auth_y = points[4]
-        wraps = preview.cell_width(words["settings.proxyAuth"] + " ⓘ  " + summary) > right-2-auth_x
-        assert position(terminal, summary) == (right-2-preview.cell_width(summary), auth_y+int(wraps))
-        # In the single column, the General card's height affects how many
-        # wheel steps are needed to reveal Proxy Settings.
-        def next_card_position():
-            steps = 0
-            while width == 40 and words["settings.network"] not in terminal.screen.text() and steps < height:
-                terminal.mouse_event(65, 36, 11)
-                terminal.settle()
-                steps += 1
-            row = position(terminal, words["settings.network"])[1]
-            for _ in range(steps):
-                terminal.mouse_event(64, 36, 11)
-                terminal.settle()
-            return steps, row
-
-        next_card_y = next_card_position()
-        preview.capture(terminal, output, "ports-access-%dx%d" % (width, height), args)
-        row_x, row_y = points[1]
-        check_row_hover(terminal, row_y, left, right, (row_x, right-3), profile)
-        lan_x, lan_y = points[2]
-        # The gear and switch share the row highlight but have separate actions.
-        gear_x, gear_y = settings_gear(terminal, words["settings.allowLAN"])
-        assert gear_y == lan_y
-        assert "".join(terminal.screen.cells[lan_y][lan_x:gear_x]).rstrip(" ›[") == words["settings.allowLAN"] + " ⓘ"
-        check_row_hover(terminal, lan_y, left, right, (gear_x, right-6, right-3), profile,
-                        row_only=(left, lan_x, right-7, right-1))
-        if width == 157:
-            hover(terminal, lan_x, lan_y)
-            preview.capture(terminal, output, "settings-row-hover", args)
-            click(terminal, (lan_x, lan_y))
-            terminal.settle()
-            assert position(terminal, words["settings.allowLAN"]) == (lan_x, lan_y)
-        # Keyboard focus stays on the selected tab as the mouse moves.
-        for key, group in (("settings.ipv6", "networkGroup"), ("settings.geodataLoader", "runtimeGroup")):
-            terminal.key(b"\x1b[C")
-            terminal.wait(words[key])
-            terminal.settle()
-            check_first_group(group)
-            assert next_card_position() == next_card_y, "tab switch moved the next card"
-        x, y = position(terminal, names[0])
-        check_tab_hover(preview, terminal, names, starts, left, right, profile, output, args)
-        click(terminal, (x, y))
+def check_core_settings(preview, terminal, words, output, args):
+    labels = [words[key] for key in (
+        "settings.proxyPorts", "settings.allowLAN", "settings.dnsOverride", "settings.ipv6",
+        "settings.unifiedDelay", "settings.logLevel", "settings.externalControl", "settings.geoGroup",
+        "customization.global_menu",
+    )]
+    for width, height in ((200, 46), (160, 45), (120, 32), (104, 32), (80, 24), (40, 24)):
+        terminal.resize(width, height)
         terminal.settle()
-    resize_tabs(160, 45)
-    click(terminal, position(terminal, words["settings.tab.access"]))
-    terminal.wait(words["settings.proxyPorts"])
+        terminal.key(b"/")
+        select_option(terminal, words["settings.network"])
+        terminal.key(b"\x1b[H\x1b[B\r")
+        terminal.wait("7897 ❯")
+        terminal.settle()
+        x, y = position(terminal, words["settings.mihomo"])
+        for label in labels:
+            row_x, row_y = position(terminal, label)
+            assert row_x == x and 1 <= row_y - y <= 2, (label, terminal.screen.text())
+            y = row_y
+        assert "http://" not in terminal.screen.text()
+        preview.capture(terminal, output, f"core-settings-{width}x{height}", args)
+        terminal.click_text(labels[-1])
+        terminal.wait("tcp-concurrent: true")
+        preview.capture(terminal, output, f"core-global-override-{width}x{height}", args)
+        terminal.key(b"\x1b")
+        terminal.wait_absent("tcp-concurrent: true")
+        terminal.wait(labels[-1])
+    terminal.resize(160, 45)
+    terminal.settle()
+
+
+def check_override_restart(preview, terminal, words, output, args):
+    terminal.click_text(words["customization.global_menu"])
+    terminal.click_text(words["customization.workspace.edit"])
+    terminal.wait(words["profile_editor.override_global_title"])
+    terminal.wait("tcp-concurrent: true")
+    terminal.key(b"\x07")  # Select all.
+    terminal.paste("tcp-concurrent: true\nkeep-alive-idle: 52")
+    terminal.wait("keep-alive-idle: 52")
+    terminal.key(b"\x13")
+    terminal.wait(words["ports.apply_restart"])
+    terminal.resize(40, 24)
+    terminal.settle()
+    terminal.wait(words["ports.apply_restart"])
+    preview.capture(terminal, output, "core-override-restart-40x24", args)
+    terminal.key(b"\r")
+    terminal.wait_absent(words["ports.apply_restart"])
+    terminal.wait("keep-alive-idle: 52")
+    terminal.key(b"\x13")
+    terminal.click_text(words["ports.apply_restart"])
+    terminal.wait(words["customization.workspace.edit"])
+    terminal.wait("keep-alive-idle: 52")
+    terminal.key(b"\x1b")
+    terminal.wait_absent("keep-alive-idle: 52")
+    terminal.wait(words["customization.global_menu"])
+
+
+def check_saved_address(terminal, words, address):
+    terminal.click_text(words["settings.proxyPorts"])
+    terminal.wait(words["access.proxyTitle"])
+    terminal.wait(address)
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["ports.cancel"])
+    terminal.settle()
 
 
 def check_proxy_auth(preview, terminal, words, output, args):
@@ -633,12 +544,11 @@ def check_proxy_auth(preview, terminal, words, output, args):
             label = words["settings.authOneUser"]
         else:
             label = words["settings.authUserCount"] % count
-        terminal.wait(label + " ❯")
-        title = words["settings.proxyAuth"] + " ⓘ"
+        terminal.wait(label)
+        title = words["settings.proxyAuth"]
         x, y = position(terminal, title)
-        _, end = card_bounds(terminal.screen, x)
-        row = "".join(terminal.screen.cells[y][x:end])
-        assert row[len(title):].strip() == label + " ❯", row
+        row = "".join(terminal.screen.cells[y][x:])
+        assert row.startswith(title + "  ·  " + label) and "❯" in row, row
         assert all(name not in row for name in usernames), "settings row exposed account details"
         check_summary_redaction()
 
@@ -660,15 +570,16 @@ def check_proxy_auth(preview, terminal, words, output, args):
         apply_settings_review(terminal, words)
         check_count(count)
 
+    open_lan_editor(terminal, words)
     check_count(0)
     preview.capture(terminal, output, "proxy-auth-not-configured", args)
     x, y = position(terminal, words["settings.proxyAuth"])
-    hover(terminal, terminal.screen.cells[y].index("ⓘ", x), y)
+    hover(terminal, x, y)
     hint = words["settings.proxyAuth.tooltip"][:12]
     terminal.wait(hint)
     terminal.wait("authentication")
     preview.capture(terminal, output, "proxy-auth-help", args)
-    hover(terminal, x, y)
+    hover(terminal, 0, 0)
     terminal.wait_absent(hint)
     open_editor()
     for index, (username, password) in enumerate(zip(usernames, passwords)):
@@ -783,6 +694,8 @@ def check_proxy_auth(preview, terminal, words, output, args):
     terminal.key(b"\x1b")
     terminal.wait_absent(words["access.authAdd"])
     check_summary_redaction()
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["settings.bindAddress"])
 
 
 def check_bind_address(preview, binary, output, language, profile, args, no_ips):
@@ -793,8 +706,9 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
     ipv6 = "[2001:db8:1234:5678:abcd:1234:5678:1979]"
 
     def commit_edit():
+        marker = "access.rulesReset" if words["access.rulesReset"] in terminal.screen.text() else "settings.bindAddress"
         terminal.click_text(words["profile_settings.save"])
-        terminal.wait_absent(words["ports.cancel"])
+        terminal.wait_absent(words[marker])
         dismiss_toasts(terminal)
 
     def reveal_rules():
@@ -805,13 +719,12 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
             terminal.settle()
 
     def check_summary(summary):
-        label = words["settings.accessRules"] + " ⓘ"
-        x, y = position(terminal, label)
-        right = card_bounds(terminal.screen, x)[1]
-        actual = "".join(terminal.screen.cells[y][x:right]).removeprefix(label).strip()
-        if not actual:
-            actual = "".join(terminal.screen.cells[y + 1][x:right]).strip()
-        assert actual == summary, (actual, summary, terminal.screen.text())
+        reveal_rules()
+        x, y = position(terminal, words["settings.accessRules"])
+        rows = terminal.screen.cells[y:y+2]
+        actual = "".join("".join(row[x:]) for row in rows)
+        assert "❯" in actual, actual
+        assert re.sub(r"\s", "", summary) in re.sub(r"[\s❯│┃]", "", actual), (summary, terminal.screen.text())
 
     def ipv6_hit_point():
         x, first = position(terminal, "[2001:")
@@ -838,12 +751,10 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
         for width, height in ((160, 45), (40, 24)):
             terminal.resize(160, 45)
             terminal.settle()
-            terminal.click_text(words["settings.tab.access"])
+            open_lan_editor(terminal, words)
             terminal.resize(width, height)
             terminal.settle()
-            reveal_rules()
-            check_summary(words["access.rulesDefault"] + " ❯")
-            open_lan_editor(terminal, words)
+            check_summary(words["access.rulesDefault"])
             if width == 40:
                 terminal.key(b" ")  # Inspect the disabled draft after the wide-screen save.
             terminal.wait("127.0.0.1")
@@ -906,6 +817,7 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
                 terminal.wait_absent(words["settings.bindAddress"])
                 terminal.settle()
             if not no_ips:
+                open_lan_editor(terminal, words)
                 reveal_rules()
                 terminal.click_text(words["settings.accessRules"])
                 terminal.wait("0.0.0.0/0")
@@ -915,14 +827,16 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
                 terminal.key(b"192.0.2.90/32")
                 terminal.settle()
                 commit_edit()
-                check_summary(words["access.rulesCounts"] % (2, 1) + " ❯")
+                check_summary(words["access.rulesCounts"] % (2, 1))
                 preview.capture(terminal, output, f"custom-{width}x{height}", args)
                 terminal.click_text(words["settings.accessRules"])
                 terminal.wait(words["access.rulesReset"])
                 terminal.click_text(words["access.rulesReset"])
                 terminal.settle()
                 commit_edit()
-                check_summary(words["access.rulesDefault"] + " ❯")
+                check_summary(words["access.rulesDefault"])
+                terminal.key(b"\x1b")
+                terminal.wait_absent(words["settings.bindAddress"])
         terminal.exit()
         saved = json.loads(report.read_text())
         assert saved["port_applies"] == (2 if no_ips else 6)
@@ -1159,12 +1073,10 @@ def check_switch_interactions(preview, terminal, words, profile, output, args):
     terminal.click_text(words["profile_settings.save"])
     terminal.wait(words["ports.confirmSave"])
     apply_settings_review(terminal, words)
-    terminal.wait("http://" + words["settings.lanIP"] + ":7897")
+    check_saved_address(terminal, words, "http://" + words["settings.lanIP"] + ":7897")
     save_lan_toggle(terminal, words)
     terminal.wait_absent(words["ports.cancel"])
-    terminal.wait("http://127.0.0.1:7897")
-    click(terminal, position(terminal, words["settings.tab.network"]))
-    terminal.wait(words["settings.tcpKeepAlive"])
+    check_saved_address(terminal, words, "http://127.0.0.1:7897")
     toggle_setting(terminal, words, "settings.ipv6", True, profile, capsule=capsule)
     toggle_setting(terminal, words, "settings.ipv6", False, profile, capsule=capsule)
     preview.capture(terminal, output, "settings-switches-160x45", args)
@@ -1202,23 +1114,11 @@ def save_core_editor(terminal, words):
 
 
 def wait_for_core_save(terminal, words):
-    # The editor can disappear before Apply finishes. Its progress dialog
-    # still consumes clicks until the Settings footer returns.
     terminal.wait(words["dashboard.footer.quit"])
     dismiss_toasts(terminal)
 
 
-def open_keepalive(terminal, words):
-    terminal.click_text(words["settings.tcpKeepAlive"])
-    terminal.wait(words["keepalive.enable"])
-    terminal.wait(words["settings.keepAliveIdle"])
-    terminal.settle()
-
-
 def check_ipv6_restart(preview, terminal, words, profile, output, args):
-    terminal.click_text(words["settings.tab.network"])
-    terminal.wait(words["settings.tcpKeepAlive"])
-    terminal.settle()
     click(terminal, check_switch(terminal, words, "settings.ipv6", True, profile))
     terminal.wait(words["ports.apply_restart"])
     for width, height in ((160, 45), (80, 24), (40, 24)):
@@ -1244,38 +1144,48 @@ def check_ipv6_restart(preview, terminal, words, profile, output, args):
     check_switch(terminal, words, "settings.ipv6", False, profile)
 
 
-def check_keepalive_restart(preview, terminal, words, output, args):
-    terminal.click_text(words["settings.tab.network"])
-    terminal.wait(words["settings.tcpKeepAlive"])
-    open_keepalive(terminal, words)
-    preview.capture(terminal, output, "keepalive-edit", args)
-    terminal.key(b"\t\x05\x1552")
+def check_geo_restart(preview, terminal, words, output, args):
+    def edit_schedule():
+        terminal.wait(words["geo.title"])
+        terminal.settle()
+        click(terminal, list(terminal.screen.text_positions(words["geo.schedule"]))[-1])
+        terminal.wait(words["geo.enable"])
+        terminal.wait(words["settings.geoUpdateInterval"])
+
+    terminal.click_text(words["settings.geoGroup"])
+    terminal.wait("GeoSite.dat")
+    preview.capture(terminal, output, "geo-manager", args)
+    edit_schedule()
+    terminal.key(b" \t\x05\x1552")
+    terminal.wait("52")
+    preview.capture(terminal, output, "geo-schedule", args)
     save_core_editor(terminal, words)
-    terminal.wait(words["settings.keepAliveRestartTitle"])
+    terminal.wait(words["ports.apply_restart"])
     terminal.resize(40, 24)
     terminal.settle()
     body = re.sub(r"[\s│┃]", "", terminal.screen.text())
-    for value in (words["settings.keepAliveIdle"], words["settings.seconds"] % "52",
+    for value in (words["settings.geoUpdateInterval"], words["settings.hours"] % "52",
                   words["ports.restart_warning"], words["ports.back_edit"], words["ports.apply_restart"]):
         assert re.sub(r"\s", "", value) in body, (value, terminal.screen.text())
     back_x, back_y = position(terminal, words["ports.back_edit"])
     apply_x, apply_y = position(terminal, words["ports.apply_restart"])
     assert (back_y, back_x) < (apply_y, apply_x)
-    preview.capture(terminal, output, "keepalive-restart-40x24", args)
+    preview.capture(terminal, output, "geo-restart-40x24", args)
     terminal.key(b"\r")
-    terminal.wait_absent(words["settings.keepAliveRestartTitle"])
+    terminal.wait_absent(words["ports.apply_restart"])
     restore_wide_editor(terminal, words)
-    terminal.wait(words["keepalive.enable"])
+    terminal.wait(words["geo.enable"])
     terminal.wait("52")
     save_core_editor(terminal, words)
     terminal.wait(words["ports.apply_restart"])
     terminal.click_text(words["ports.apply_restart"])
-    terminal.wait_absent(words["settings.keepAliveRestartTitle"])
-    wait_for_core_save(terminal, words)
-    open_keepalive(terminal, words)
+    terminal.wait_absent(words["ports.apply_restart"])
+    edit_schedule()
     terminal.wait("52")
     terminal.key(b"\x1b")
-    terminal.wait_absent(words["keepalive.enable"])
+    terminal.wait(words["geo.title"])
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["geo.title"])
 
 
 def check_discarded_dns(preview, binary, report, words, output, language, profile, args):
@@ -1286,7 +1196,7 @@ def check_discarded_dns(preview, binary, report, words, output, language, profil
         terminal.wait("Settings preview")
         terminal.key(b"7")
         terminal.wait(words["settings.interface"])
-        terminal.click_text(words["settings.tab.network"])
+        terminal.click_text(words["settings.dnsOverride"])
         terminal.wait(words["settings.dnsQuery"])
         terminal.click_text(words["settings.dnsQuery"])
         terminal.wait(words["dns.test"])
@@ -1304,6 +1214,9 @@ def check_discarded_dns(preview, binary, report, words, output, language, profil
             preview.capture(terminal, output, f"dns-discarded-{width}x{height}", args)
         terminal.key(b"\x1b")
         terminal.wait_absent("192.0.2.11")
+        terminal.wait(words["dns.enable"])
+        terminal.key(b"\x1b")
+        terminal.wait_absent(words["dns.enable"])
         terminal.exit()
         calls = json.loads(report.read_text())
         assert calls["dns_lookups"] == ["live.example"] and not calls["dns_saves"], calls
@@ -1363,6 +1276,8 @@ def check_dns_override(preview, terminal, words, output, args):
                     return
         raise AssertionError("Missing DNS tab: " + name + "\n" + terminal.screen.text())
 
+    terminal.click_text(words["settings.dnsOverride"])
+    terminal.wait(words["dns.enable"])
     if args.dns_only:
         terminal.click_text(words["settings.dnsQuery"])
         terminal.wait(words["dns.test"])
@@ -1371,9 +1286,7 @@ def check_dns_override(preview, terminal, words, output, args):
         submit_lookup("qa.example")
         terminal.resize(160, 45)
         terminal.settle()
-    terminal.click_text(words["settings.dnsOverride"])
-    terminal.wait(words["dns.enable"])
-    if args.dns_only:
+        terminal.wait(words["dns.enable"])
         terminal.wait("192.0.2.53")
     else:
         # The general Settings run starts with inherited settings.
@@ -1383,8 +1296,9 @@ def check_dns_override(preview, terminal, words, output, args):
         terminal.paste("192.0.2.53\nhttps://resolver.example/dns-query")
         terminal.wait("resolver.example")
         terminal.key(b"\x1b")
-        terminal.wait_absent(words["dns.enable"])
+        terminal.wait_absent(words["ports.cancel"])
         terminal.wait(words["settings.dnsInherited"])
+        terminal.settle()
         return
 
     matrix("basic", words["dns.enable"])
@@ -1659,12 +1573,19 @@ def exercise(preview, binary, output, language, profile, args):
     if args.dns_only:
         check_discarded_dns(preview, binary, output / "discarded.json", words, output, language, profile, args)
     terminal = fixture_terminal(preview, binary, report, language, profile, switches=args.switches_only,
-                                keepalive=args.keepalive_only, dns=args.dns_only, tun=args.ipv6_only)
+                                geo=args.geo_only, dns=args.dns_only, tun=args.ipv6_only)
     try:
         terminal.wait("Settings preview")
         terminal.key(b"7")
         terminal.wait(words["settings.interface"])
         terminal.settle()
+        if args.core_only:
+            check_core_settings(preview, terminal, words, output, args)
+            check_override_restart(preview, terminal, words, output, args)
+            terminal.exit()
+            assert json.loads(report.read_text())["override_writes"] == 1
+            print(f"PASS {language}/{profile}: nine core settings, section navigation and global override at six sizes", flush=True)
+            return
         if args.ports_only:
             check_proxy_ports(preview, terminal, words, output, args, controller_port="9097")
             terminal.exit()
@@ -1680,7 +1601,6 @@ def exercise(preview, binary, output, language, profile, args):
             print(f"PASS {language}/{profile}: icon preview, save, icon spacing and return to basic", flush=True)
             return
         if args.dns_only:
-            terminal.click_text(words["settings.tab.network"])
             terminal.wait(words["settings.dnsOverride"])
             check_dns_override(preview, terminal, words, output, args)
             terminal.exit()
@@ -1698,12 +1618,12 @@ def exercise(preview, binary, output, language, profile, args):
             assert calls["core_changes"] == [["ipv6", "off"]], calls
             print(f"PASS {language}/{profile}: IPv6 restart, default Back and explicit Apply", flush=True)
             return
-        if args.keepalive_only:
-            check_keepalive_restart(preview, terminal, words, output, args)
+        if args.geo_only:
+            check_geo_restart(preview, terminal, words, output, args)
             terminal.exit()
             calls = json.loads(report.read_text())
-            assert calls["core_changes"] == [["keep-alive-idle", "52"]], calls
-            print(f"PASS {language}/{profile}: keepalive restart, default Back and explicit Apply at 40x24", flush=True)
+            assert calls["core_changes"] == [["geo-auto-update", "on"], ["geo-update-interval", "52"]], calls
+            print(f"PASS {language}/{profile}: geo restart, default Back and explicit Apply at 40x24", flush=True)
             return
         if args.download_only:
             check_download_settings(preview, terminal, words, output, args)
@@ -1782,14 +1702,10 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "download-settings", args)
         terminal.key(b"\x1b")
         terminal.wait_absent(words["wizard.method.accelerated"])
-        terminal.wait(words["settings.proxyAuth"])
+        terminal.wait(words["settings.proxyPorts"])
         if not args.modals_only:
             check_section_shortcuts(preview, terminal, words, output, args)
-            check_tab_strip(preview, terminal, words, profile, output, args)
-        if args.tabs_only:
-            terminal.exit()
-            print("PASS %s/%s: row spacing, tab spacing, keyboard selection and pointer hover at 200x46, 189x46, 157x40 and 40x24" % (language, profile), flush=True)
-            return
+            check_core_settings(preview, terminal, words, output, args)
         check_proxy_auth(preview, terminal, words, output, args)
         if args.auth_only:
             terminal.exit()
@@ -1804,15 +1720,6 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(160, 45)
         terminal.settle()
 
-        tab_y = position(terminal, words["settings.core"])[1]
-
-        def select_tab(tab):
-            click(terminal, position(terminal, words["settings.tab." + tab]))
-            first_setting = {"access": "proxyPorts", "network": "ipv6", "resources": "geodataLoader"}
-            terminal.wait(words["settings." + first_setting[tab]])
-            terminal.settle()
-            assert position(terminal, words["settings.core"])[1] == tab_y, "tab switch moved the next card"
-
         def wait_controller_switch(enabled):
             # The field group changes height before the switch finishes sliding.
             x, y = position(terminal, words["access.controlEnabled"])
@@ -1820,7 +1727,7 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.wait_until(lambda: track in "".join(terminal.screen.cells[y][x:]),
                                 "controller switch did not reach " + track, read_first=False)
 
-        click(terminal, settings_gear(terminal, words["settings.externalControl"]))
+        click(terminal, position(terminal, words["settings.externalControl"]))
         terminal.wait(words["access.controlTitle"])
         terminal.wait(words["access.controlEnabled"])
         check_dialog_heading(terminal, words, "access.controlTitle", "access.controlEnabled")
@@ -1849,8 +1756,10 @@ def exercise(preview, binary, output, language, profile, args):
 
         terminal.wait_until(full_key_visible, "random key was not displayed in full")
         terminal.key(b"\x1b")
-        terminal.wait_absent(words["access.controlTitle"])
-        click(terminal, settings_gear(terminal, words["settings.externalControl"]))
+        terminal.wait_absent(words["ports.cancel"])
+        terminal.wait(words["settings.externalControl"])
+        terminal.settle()
+        click(terminal, position(terminal, words["settings.externalControl"]))
         terminal.wait("example-api-key")
         terminal.click_text(words["access.tlsSection"])
         terminal.wait(words["access.cert"])
@@ -1870,7 +1779,9 @@ def exercise(preview, binary, output, language, profile, args):
         assert "example-api-key" not in terminal.screen.text(), "review displayed the API access key"
         preview.capture(terminal, output, "external-control-review", args)
         terminal.click_text(words["ports.apply_restart"])
-        terminal.wait_absent(words["access.controlTitle"])
+        terminal.wait_absent(words["ports.cancel"])
+        terminal.wait(words["settings.externalControl"])
+        terminal.settle()
         dismiss_toasts(terminal)
         check_proxy_ports(preview, terminal, words, output, args, controller_port="9098")
         if args.modals_only:
@@ -1886,73 +1797,39 @@ def exercise(preview, binary, output, language, profile, args):
                 apply_settings_review(terminal, words)
             else:
                 terminal.wait_absent(words["ports.cancel"])
-            terminal.wait("http://" + host + ":7897")
-        select_tab("network")
-        terminal.wait(words["settings.tcpKeepAlive"])
-        preview.capture(terminal, output, "settings-connections", args)
-        tip_x, tip_y = position(terminal, words["settings.tcpConcurrent"])
+            check_saved_address(terminal, words, "http://" + host + ":7897")
+        tip_x, tip_y = position(terminal, words["settings.unifiedDelay"])
         icon_x = terminal.screen.cells[tip_y].index("ⓘ", tip_x)
-        tip_text = words["settings.tcpConcurrent.tooltip"][:8]
+        tip_text = words["settings.unifiedDelay.tooltip"][:8]
         hover(terminal, icon_x, tip_y)
         terminal.wait(tip_text)
         hover(terminal, tip_x, tip_y)
         terminal.wait_absent(tip_text)
 
-        def set_number(key, value, formatted):
-            click(terminal, position(terminal, words[key]))
-            terminal.key(b"\x05\x15" + value.encode() + b"\r")
-            terminal.wait(formatted)
-            dismiss_toasts(terminal)
-
         check_dns_override(preview, terminal, words, output, args)
-        open_keepalive(terminal, words)
-        terminal.key(b"\t\x05\x1557\t\x05\x159")
-        terminal.wait("57")
-        preview.capture(terminal, output, "keepalive-edit", args)
-        save_core_editor(terminal, words)
-        terminal.wait_absent(words["keepalive.enable"])
-        dismiss_toasts(terminal)
         switch_defaults = {
             "dashboard.interface.keyHints": True, "settings.scrollbars": True, "settings.autostart": True,
             "settings.ipv6": True, "settings.unifiedDelay": False,
-            "settings.tcpConcurrent": False, "settings.storeFakeIP": False,
         }
         for key in ("dashboard.language.title", "settings.startPage", "settings.theme", "settings.iconStyle", *switch_defaults):
             x, y = position(terminal, words[key])
             row = terminal.screen.cells[y]
             left, right = card_bounds(terminal.screen, x)
-            inset = 4 if key in ("settings.ipv6", "settings.unifiedDelay", "settings.tcpConcurrent", "settings.storeFakeIP") else 2
-            assert x == left + inset and row[right-2:right] == [" ", " "], key
+            assert x == left + 2 and row[right-2:right] == [" ", " "], key
             if key in switch_defaults:
                 check_switch(terminal, words, key, switch_defaults[key], profile)
             else:
                 assert any(aligned_dropdown(line, right, profile) for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
 
-        toggle_setting(terminal, words, "settings.storeFakeIP", False, profile)
-        select_tab("resources")
-        terminal.wait(words["settings.geodataLoader"])
-        for key in ("settings.logLevel", "settings.findProcessMode"):
-            x, y = position(terminal, words[key])
-            left, right = card_bounds(terminal.screen, x)
-            assert x == left + 4 and aligned_dropdown(terminal.screen.cells[y], right, profile), key
-        preview.capture(terminal, output, "settings-resources", args)
-        click(terminal, check_switch(terminal, words, "settings.geoAutoUpdate", False, profile))
-        dismiss_toasts(terminal)
-        set_number("settings.geoUpdateInterval", "48", words["settings.hours"] % "48")
-        open_setting_select(terminal, words, "settings.geodataLoader")
-        terminal.click_text(select_option(terminal, words["settings.loaderStandard"]))
-        dismiss_toasts(terminal)
-        assert words["settings.etagHint"] not in terminal.screen.text()
-        label_x, label_y = position(terminal, words["settings.etagSupport"])
+        label_x, label_y = position(terminal, words["settings.unifiedDelay"])
         left, end = card_bounds(terminal.screen, label_x)
-        track_x, _ = check_switch(terminal, words, "settings.etagSupport", True, profile)
+        track_x, _ = check_switch(terminal, words, "settings.unifiedDelay", False, profile)
         check_row_hover(terminal, label_y, left, end, (track_x, end-3), profile,
                         control_start=track_x, row_only=(track_x-1, label_x, end-1))
         hover(terminal, track_x, label_y)
         preview.capture(terminal, output, "settings-switch-hover", args)
         click(terminal, (label_x, label_y))
-        check_switch(terminal, words, "settings.etagSupport", True, profile)
-        select_tab("network")
+        check_switch(terminal, words, "settings.unifiedDelay", False, profile)
 
         native = {"en": "English", "zh-Hans": "简体中文"}
         current = select_trigger(terminal, native[language])
@@ -2036,7 +1913,6 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "mihomo-settings-wide", args)
         toggle_setting(terminal, words, "settings.unifiedDelay", True, profile)
 
-        select_tab("resources")
         terminal.click_text(select_trigger(terminal, "info"))
         select_option(terminal, "info", checked=True)
         for level in ("debug", "warning", "error", "silent"):
@@ -2044,26 +1920,6 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "log-level-menu-wide", args)
         terminal.click_text(select_option(terminal, "debug"))
         debug_trigger = select_trigger(terminal, "debug")
-        dismiss_toasts(terminal)
-
-        select_tab("network")
-        toggle_setting(terminal, words, "settings.tcpConcurrent", False, profile)
-        open_keepalive(terminal, words)
-        terminal.key(b" ")
-        terminal.wait(words["settings.seconds"] % "57")
-        terminal.wait(words["settings.seconds"] % "9")
-        save_core_editor(terminal, words)
-        terminal.wait_absent(words["keepalive.enable"])
-        dismiss_toasts(terminal)
-
-        select_tab("resources")
-        toggle_setting(terminal, words, "settings.etagSupport", True, profile)
-
-        open_setting_select(terminal, words, "settings.findProcessMode")
-        select_option(terminal, words["settings.processAsNeeded"], checked=True)
-        select_option(terminal, words["settings.processOff"])
-        terminal.click_text(select_option(terminal, words["settings.processAlways"]))
-        process_trigger = select_trigger(terminal, words["settings.processAlways"])
         dismiss_toasts(terminal)
 
         def check_canvas(rgb):
@@ -2097,14 +1953,14 @@ def exercise(preview, binary, output, language, profile, args):
         assert terminal.screen.cells[y][left] == "›", "theme lost its keyboard marker"
         check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1, row_only=(left, left+2))
         # In Mist, both the dropdown and the off rail must stand out from the row.
-        x, y = position(terminal, process_trigger)
+        x, y = position(terminal, debug_trigger)
         left, right = card_bounds(terminal.screen, x)
         check_row_hover(terminal, y, left, right, (x,), profile, control_start=x-1, row_only=(left+4, right-1))
         hover(terminal, x, y)
         preview.capture(terminal, output, "settings-select-hover-light", args)
-        x, y = check_switch(terminal, words, "settings.etagSupport", False, profile)
+        x, y = check_switch(terminal, words, "settings.unifiedDelay", False, profile)
         check_row_hover(terminal, y, left, right, (x,), profile, control_start=x, row_only=(left+4, right-1))
-        hover(terminal, *position(terminal, words["settings.etagSupport"]))
+        hover(terminal, *position(terminal, words["settings.unifiedDelay"]))
         preview.capture(terminal, output, "settings-row-hover-light", args)
         terminal.click_text(light_trigger)
         checked_x, checked_y = position(terminal, select_option(terminal, light, checked=True))
@@ -2203,7 +2059,6 @@ def exercise(preview, binary, output, language, profile, args):
         # Close them through their real mouse targets before measuring layout.
         dismiss_toasts(terminal)
 
-        select_tab("access")
         for width, height in SIZES:
             terminal.resize(width, height)
             terminal.settle()
@@ -2217,13 +2072,8 @@ def exercise(preview, binary, output, language, profile, args):
             assert title_x == left + 2
             headings = "".join(terminal.screen.cells[title_y][left:right+1])
             assert (words["settings.mihomo"] in headings) == (columns == 2)
-            tab_names = [words["settings.tab.access" + suffix] for suffix in ("", ".compact")]
-            for y, row in enumerate(terminal.screen.cells[title_y:-1], title_y):
-                cells = row[left:right+1]
-                assert "┌" not in cells and "┐" not in cells, "card decorations in settings body"
-                if "─" in cells or "━" in cells:
-                    labels_row = "".join(terminal.screen.cells[y-1][left:right+1])
-                    assert any(name in labels_row for name in tab_names), "unexpected separator outside the tab strip"
+            for row in terminal.screen.cells[title_y:-1]:
+                assert not set("┌┐─━").intersection(row[left:right+1]), "unexpected card decoration"
             preview.capture(terminal, output, "settings-%dx%d" % (width, height), args)
 
             # Scroll down and up in the body. The short view must reveal lower
@@ -2249,13 +2099,10 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")
                 focus(terminal, port_summary, words["settings.proxyPorts"], words["navigation.controls.editPorts"])
-                terminal.key(b"\x1b[Z")  # The active tab precedes its pane.
-                terminal.key(b"\x1b[C")
                 focus(terminal, switch_track(False), words["settings.ipv6"])
                 terminal.key(b"\r")
                 dismiss_toasts(terminal)
                 preview.capture(terminal, output, "mihomo-settings-40x16", args)
-                terminal.key(b"\x1b[Z\x1b[C")  # Return to the strip, then open Runtime.
                 focus(terminal, debug_trigger, words["settings.logLevel"])
                 terminal.key(b"\r")
                 select_option(terminal, "debug", checked=True)
@@ -2263,14 +2110,6 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")
                 terminal.settle()
-                focus(terminal, process_trigger, words["settings.findProcessMode"])
-                terminal.key(b"\r")
-                select_option(terminal, words["settings.processAlways"], checked=True)
-                preview.capture(terminal, output, "process-menu-40x16", args)
-                terminal.key(b"\x1b")
-                terminal.wait_absent("✓")
-                terminal.key(b"\x1b[Z\x1b[Z\x1b[D\x1b[D")
-                terminal.wait(port_summary)
             focus(terminal, method, download)
             preview.capture(terminal, output, "tab-download-%dx%d" % (width, height), args)
             if width == 40:
@@ -2308,22 +2147,18 @@ def exercise(preview, binary, output, language, profile, args):
         assert calls["language_saves"] == 2 and calls["language"] == language, calls
         assert calls["hint_saves"] == 4 and not calls["hints_hidden"], calls
         assert calls["theme_saves"] == 3 and calls["theme"] == "dark", calls
-        assert calls["core_changes"] == [["keep-alive-idle", "57"], ["keep-alive-interval", "9"],
-                                         ["profile.store-fake-ip", "on"], ["geo-auto-update", "on"],
-                                         ["geo-update-interval", "48"], ["geodata-loader", "standard"],
-                                         ["ipv6", "off"], ["unified-delay", "on"],
+        assert calls["core_changes"] == [["ipv6", "off"], ["unified-delay", "on"],
                                          ["unified-delay", "off"], ["log-level", "debug"],
-                                         ["tcp-concurrent", "on"], ["disable-keep-alive", "on"],
-                                         ["etag-support", "off"], ["find-process-mode", "always"],
                                          ["ipv6", "on"]], calls
-        assert calls["port_reads"] == len(SIZES) + 5, calls  # Includes reopening external control after cancel.
+        # Plus two controller opens, three LAN editors and three proxy port dialogs.
+        assert calls["port_reads"] == len(SIZES) + 8, calls
         assert calls["auth_changes"] == [2, 1, 0], calls
         assert calls["log_streams"] == 1, calls
         assert calls["service_changes"] == calls["mode_changes"] == 0 and calls["port_applies"] == 4, calls
         raw = bytes(terminal.raw)
         check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
-        print("PASS %s/%s: equal-height tabs, proxy review, controller apply, LAN access, numeric values, resource controls, preferences, resize, focus and logs; %s" % (language, profile, json.dumps(calls)), flush=True)
+        print("PASS %s/%s: nine core settings, proxy review, controller apply, LAN access, DNS and global override, preferences, resize, focus and logs; %s" % (language, profile, json.dumps(calls)), flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)
         raise
@@ -2340,9 +2175,9 @@ def main():
     scenario.add_argument("--switches-only", action="store_true", help="Verify pending, failed and confirmed slider actions")
     scenario.add_argument("--dns-only", action="store_true", help="Verify and capture the instance DNS override editor")
     scenario.add_argument("--ipv6-only", action="store_true", help="Verify restart confirmation when changing IPv6 with TUN")
-    scenario.add_argument("--keepalive-only", action="store_true", help="Verify the TCP keepalive restart confirmation")
+    scenario.add_argument("--geo-only", action="store_true", help="Verify the GEO schedule restart confirmation")
     scenario.add_argument("--download-only", action="store_true", help="Verify and capture download methods, tests and saved selections")
-    scenario.add_argument("--tabs-only", action="store_true", help="Verify and capture tab spacing, row spacing, focus and hover")
+    scenario.add_argument("--core-only", action="store_true", help="Verify and capture the nine core settings and global override")
     scenario.add_argument("--auth-only", action="store_true", help="Verify and capture the proxy authentication editor")
     scenario.add_argument("--bind-only", action="store_true", help="Verify bind address choices, manual fallback and access rule summaries")
     scenario.add_argument("--ports-only", action="store_true", help="Verify proxy input, random port and listener switch rows")

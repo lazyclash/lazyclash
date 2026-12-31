@@ -15,11 +15,9 @@ import (
 
 func openProxyAuthFixture(t *testing.T, b *fakeBackend, width, height int) Model {
 	t.Helper()
-	m := focusedPortsEntry(b, width, height)
-	m.focus = "settings.proxyAuth"
-	// Enter through the focused setting, including the single-column viewport.
-	m.revealContentFocus()
-	m.layout()
+	m := openLANEditor(t, focusedPortsEntry(b, 160, 45))
+	m.network.Focus, m.network.Reveal = network.ProxyAuthID, true
+	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: height})
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !m.network.Open || m.network.Kind != "auth" || m.network.Step != "edit" {
@@ -102,7 +100,8 @@ func TestProxyAuthModalReviewsAccountChangesAndPreservesPasswords(t *testing.T) 
 	applies := 0
 	b.applySettings = func(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 		applies++
-		return app.RuntimeSettingsResult{Changed: true, HotApplied: true}, nil
+		b.snapshot.RuntimeSettings.ProxyUserCount = len(users)
+		return app.RuntimeSettingsResult{Changed: true, HotApplied: true, Settings: b.snapshot.RuntimeSettings}, nil
 	}
 	m := openProxyAuthFixture(t, b, 120, 38)
 	m.network.Field(network.AuthRowID("username", 0)).SetValue("alice-work")
@@ -140,11 +139,11 @@ func TestProxyAuthModalReviewsAccountChangesAndPreservesPasswords(t *testing.T) 
 	}
 	m, cmd := clickTarget(t, m, "ports.apply")
 	m, _ = update(m, actionCmd(t, cmd)())
-	if applies != 1 || !m.network.Applied || len(m.network.Access.Auth.Rows) != 0 || strings.Contains(m.screen, newPassword) {
+	if applies != 1 || len(m.network.Access.Auth.Rows) != 0 || strings.Contains(m.screen, newPassword) {
 		t.Fatal("apply failed to clear the credential draft")
 	}
-	if m.network.Open || m.focus != "settings.proxyAuth" {
-		t.Fatal("did not return to the authentication row")
+	if !m.network.Open || m.network.Kind != "lan" || m.network.Focus != network.ProxyAuthID || m.network.Current.ProxyUserCount != len(users) {
+		t.Fatal("did not return to the updated authentication row")
 	}
 }
 
@@ -167,7 +166,7 @@ func TestProxyAuthNarrowModalRevealsInvalidAccountAndDiscardsDraft(t *testing.T)
 		t.Fatal("duplicate account did not reveal and focus its field on the narrow viewport")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.network.Open || len(m.network.Access.Auth.Rows) != 0 || m.focus != "settings.proxyAuth" {
+	if !m.network.Open || len(m.network.Access.Auth.Rows) != 0 || m.network.Focus != network.ProxyAuthID {
 		t.Fatal("cancelling retained an account draft or lost the setting focus")
 	}
 }
@@ -222,19 +221,18 @@ func TestCopyDisplayedProxyAddressWithoutAccounts(t *testing.T) {
 		b := &fakeBackend{snapshot: settingsTestSnapshot()}
 		saved := &b.snapshot.RuntimeSettings
 		saved.AllowLAN, saved.BindAddress = tc.bind != "", tc.bind
-		m := focusedPortsEntry(b, 120, 45)
-		focusControl(&m, "settings.copyProxyAddress")
-		hit := findTarget(t, m, m.focus)
-		if hit.W != 4 || !hit.Tooltip.OnFocus || hit.Tooltip.Text != m.tr("tooltip.copy") {
+		m := openAddressCopy(t, b, 120, 45)
+		hit := findTarget(t, m, network.CopyAddressID)
+		if hit.W != 4 || !hit.Tooltip.OnFocus || hit.Tooltip.MessageKey != "settings.copyPlainProxyAddress" {
 			t.Fatal("plain address has the wrong copy hint")
 		}
 		m, cmd := click(m, hit)
-		if actionCmd(t, cmd)() != tea.SetClipboard(m.locale.ProxyAddress(tc.address))() || m.network.Open {
+		if actionCmd(t, cmd)() != tea.SetClipboard(m.locale.ProxyAddress(tc.address))() || !m.network.Open || m.network.Kind != "proxy" {
 			t.Fatal("clicking Copy should copy the displayed address directly")
 		}
 		requireCopyNotification(t, m, m.tr(tc.notice))
-		m.snapshot.RuntimeSettings.MixedPort = 0
-		m.layout()
+		b.snapshot.RuntimeSettings.MixedPort = 0
+		m = portsModel(t, b)
 		if hasAction(m.targets, "settings.copyProxyAddress") || m.copyProxyAddress() != nil {
 			t.Fatal("copy offered without a proxy address")
 		}
@@ -261,15 +259,14 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 				}
 				return address, nil
 			}
-			m := focusedPortsEntry(b, size[0], size[1])
-			focusControl(&m, "settings.copyProxyAddress")
+			m := openAddressCopy(t, b, size[0], size[1])
 			if reads != 0 || strings.Contains(m.screen, credential) {
 				t.Fatal("render accessed a credential")
 			}
 			copyButton := findTarget(t, m, "settings.copyProxyAddress")
 			m, _ = update(m, tea.MouseMotionMsg{X: copyButton.X, Y: copyButton.Y})
 			m, _ = update(m, m.tooltip.generation)
-			if m.tooltip.open != copyButton.ID || m.tooltip.bounds.W == 0 || copyButton.W != 4 || !copyButton.Tooltip.OnFocus || copyButton.Tooltip.Text != m.tr("settings.copyProxyAddress") || reads != 0 {
+			if m.tooltip.open != copyButton.ID || m.tooltip.bounds.W == 0 || copyButton.W != 4 || !copyButton.Tooltip.OnFocus || copyButton.Tooltip.MessageKey != network.CopyAddressID || !strings.Contains(ansi.Strip(m.screen), m.tr(network.CopyAddressID)) && size[0] >= 80 || reads != 0 {
 				t.Fatal("hover must explain that credentials will be copied before accessing them")
 			}
 			m, _ = update(m, special(tea.KeyEscape), key("?"))
@@ -297,14 +294,14 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 				write = m.acceptProxyCopy(reply)
 			}
 			m.layout()
-			if m.network.Open || reads != 1 || write == nil || write() != tea.SetClipboard(m.locale.ProxyAddress(address))() || strings.Contains(m.screen, credential) {
+			if !m.network.Open || m.network.Kind != "proxy" || reads != 1 || write == nil || write() != tea.SetClipboard(m.locale.ProxyAddress(address))() || strings.Contains(m.screen, credential) {
 				t.Fatal("copy did not isolate the selected credential or report the wildcard host")
 			}
 			requireCopyNotification(t, m, m.tr("access.copyTemplateRequested"))
 			cmd = m.copyProxyAddress()
 			stale := cmd().(proxyCopyMsg)
 			m.abortLookup()
-			if m.acceptProxyCopy(stale) != nil || m.network.Open {
+			if m.acceptProxyCopy(stale) != nil || m.network.Kind != "proxy" {
 				t.Fatal("stale copy produced a write or reopened the picker")
 			}
 		}
@@ -448,7 +445,7 @@ func TestRemovingLastAccountKeepsSavedExceptions(t *testing.T) {
 	}
 	m, cmd = clickTarget(t, m, "ports.apply")
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.network.Open || m.focus != "settings.proxyAuth" || m.network.Result.Settings.SkipAuthPrefixes != saved {
+	if !m.network.Open || m.network.Kind != "lan" || m.network.Focus != network.ProxyAuthID || m.network.Current.SkipAuthPrefixes != saved {
 		t.Fatal("saving the account removal did not preserve the stored networks")
 	}
 }

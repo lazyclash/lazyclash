@@ -54,7 +54,7 @@ func TestSettingsModalKeepsDimmedCapsuleSwitchShape(t *testing.T) {
 	directionCleanup(t, &m)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m.capabilities = textCapabilities(true)
-	m.page, m.settings.Tab, m.focus = "settings", settings.Access, settings.AllowLANToggleID
+	m.page, m.focus = "settings", settings.AllowLANToggleID
 	m.width, m.height = 160, 45
 	m.layout()
 	hit := findTarget(t, m, settings.AllowLANToggleID)

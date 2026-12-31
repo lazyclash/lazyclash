@@ -221,57 +221,46 @@ def capture_controller(port):
         raise
 
 
-def resize_for_action(terminal, columns, rows):
-    # The old action can survive a resize at the wrong click coordinates.
-    terminal.resize_until(columns, rows, lambda: 'q Quit' in ''.join(terminal.screen.cells[-1]),
-                          f'GEO controls did not reflow at {columns}x{rows}')
-
-
 @contextmanager
 def resources_terminal(svc, terminal_class):
     terminal = terminal_class(svc.command)
     try:
         terminal.wait('Overview')
         terminal.wait_absent('Loading state')
-        resize_for_action(terminal, 160, 45)
+        terminal.resize_until(160, 45, lambda: 'q Quit' in ''.join(terminal.screen.cells[-1]),
+                              'Overview did not reflow at 160x45')
         terminal.key(b'7')
         terminal.wait('Core Settings')
-        terminal.click_text('Runtime & Resources')
+        terminal.click_text('GEO Data')
+        terminal.wait('GEO Data Manager')
+        terminal.wait('GeoSite.dat')
         yield terminal
+        terminal.key(b'\x1b')
+        terminal.wait_absent('GeoSite.dat')
         terminal.exit()
     finally:
         terminal.cleanup()
 
 
 def wait_for_action_row(terminal, label):
-    # Result notifications above the card can also contain its previous label.
-    terminal.wait_until(lambda: terminal.screen.setting_control('GEO Data', label),
-                        f'Action row did not return to {label}', timeout=15)
+    # The action is unavailable while the manager refreshes its inventory.
+    terminal.wait_until(lambda: terminal.screen.setting_control('Close', label),
+                        f'GEO manager did not restore {label}', timeout=15)
 
 
 def check_geo_manager(terminal, ready, method, source):
-    terminal.wait_until(lambda: terminal.screen.setting_control('GEO Data', 'Manage'),
-                        'GEO management action is missing')
-    terminal.click(*terminal.screen.setting_control('GEO Data', 'Manage'))
     terminal.wait('GEO Data Manager')
     terminal.wait(f'{ready}/4 ready')
     terminal.screen.require_text(method)
     _, row = terminal.screen.require_text('GeoSite.dat')
     terminal.screen.require_text(source, first_row=row, last_row=row + 1)
-    terminal.key(b'\x1b')
-    # Focus returns to Manage. The footer still names the dialog.
-    terminal.wait_absent(f'{ready}/4 ready')
 
 
 def capture_action(terminal, work, state, action):
     for columns, rows in ((160, 45), (80, 24), (160, 45)):
-        resize_for_action(terminal, columns, rows)
-        for _ in range(12):
-            if action in terminal.screen.text():
-                break
-            terminal.key(b'\t')
-            terminal.settle()
-        terminal.wait(action)
+        terminal.resize_until(columns, rows, lambda: action in terminal.screen.text(),
+                              f'GEO manager did not reflow at {columns}x{rows}')
+        terminal.screen.require_text('GEO Data Manager')
         (work / f'pty-geo-{state}-{columns}x{rows}.txt').write_text(terminal.screen.text())
 
 
@@ -448,8 +437,9 @@ def verify_two_databases(svc, source, url, hosts, read, mixed, generation, expec
         assert node.connects == before + 1, 'the long-lived connection bypassed the proxy'
         # 127.0.0.1 is permitted by A and denied for new connections in B.
         udp = stack.enter_context(established_udp(mixed))
+        override = svc.fixture + ['profile', 'edit-overrides', '']
         for loader in ('memconservative', 'standard'):
-            svc.use_case('settings', 'core', 'geodata-loader', loader)
+            subprocess.run(override, input=f'geodata-loader: {loader}\n'.encode(), capture_output=True, check=True, timeout=30)
             # Both requests arrive. The service may write GeoSite but cannot
             # write GeoIP. Reversing the successful half must also clear CN.
             old = generation()
@@ -471,6 +461,7 @@ def verify_two_databases(svc, source, url, hosts, read, mixed, generation, expec
                 udp()
             print(f'{scope}/{loader}: partial GeoIP failure reversed live, 4 offline GeoIP + GeoSite switches, '
                   'same PID, HTTP proxy tunnel, UDP mapping and exact routing', flush=True)
+        subprocess.run(override, input=b'', capture_output=True, check=True, timeout=30)
 
 
 def verify_final_reload_failure(svc, source, url, read, work, generation, expect_live, scope, yaml, fault):

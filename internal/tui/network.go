@@ -206,10 +206,25 @@ func (m *Model) closeNetwork() {
 		return
 	}
 	if parent := m.network.Parent; parent != nil {
+		// A child saves only its own fields. Rebase the LAN form on this
+		// verified commit without losing the pending switch or bind address.
+		if parent.Kind == "lan" && m.network.Applied {
+			saved := m.network.Result.Settings
+			parent.Current.AccessRules = saved.AccessRules
+			parent.Current.ProxyUserCount = saved.ProxyUserCount
+			if parent.Current == m.snapshot.RuntimeSettings && !m.snapshotStale {
+				parent.Access.Generation = m.snapshot.Generation
+			}
+		}
+		m.hover = ""
 		m.network = *parent
 		return
 	}
 	m.network.DiscardDraft()
+	if m.network.Kind == network.GeoScheduleID && m.form == geoForm && m.geo != nil {
+		m.geo.focus, m.hover = "geo.schedule", ""
+		return
+	}
 	m.focus = m.network.ReturnFocus
 	if m.network.Kind == "system" || m.network.Kind == "tun" || m.page == "overview" && m.network.Kind == "terminal" {
 		m.syncNetworkActionFocus()
@@ -273,7 +288,7 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		return m.networkTUNActivate(id)
 	}
 	if p.Core != nil && p.Step == "edit" {
-		if domain, ok := p.DNSRouteQuery(id); ok {
+		if domain, ok := p.DNSQueryDomain(id); ok {
 			parent := *p
 			*p = network.NewDNSQuery(domain, &parent)
 			return nil
@@ -286,7 +301,24 @@ func (m *Model) activateNetwork(id string) tea.Cmd {
 		}
 	}
 	if p.EditingAccess() && p.Step == "edit" {
+		if p.Kind == "lan" && (id == network.AccessRulesID || id == network.ProxyAuthID) {
+			kind := "rules"
+			if id == network.ProxyAuthID {
+				kind = "auth"
+			}
+			parent := *p
+			parent.Focus, parent.Reveal = id, true
+			cmd := m.openNetwork(kind)
+			if cmd != nil {
+				m.network.Parent = &parent
+				m.hover = ""
+			}
+			return cmd
+		}
 		if p.Kind == "proxy" {
+			if id == network.CopyAddressID {
+				return m.copyProxyAddress()
+			}
 			if handled, cmd := m.networkEditor().PortAction(m.ctx, id, m.animateSwitch); handled {
 				return cmd
 			}

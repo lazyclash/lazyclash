@@ -20,6 +20,7 @@ import (
 )
 
 type profileDialogs struct {
+	restart           overrideRestart
 	sourceProgress    func() profile.SourceProgress
 	editor            profileEditorState
 	customization     customizationEditor

@@ -61,13 +61,13 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		m = moveSettingsFocus(t, m, shiftTab(), "settings.language")
 		m.focus = advanced
 		m = moveSettingsFocus(t, m, special(tea.KeyTab), settings.AboutID)
-		tab := settings.Access.ID()
+		tab := "runtime-settings"
 		m = moveSettingsFocus(t, m, special(tea.KeyTab), tab)
 		m = moveSettingsFocus(t, m, special(tea.KeyUp), tab)
 		moveSettingsFocus(t, m, shiftTab(), settings.AboutID)
 	})
 	t.Run("wide Tab follows card reading order", func(t *testing.T) {
-		order := []string{"settings.externalControl", settings.ExternalControlToggleID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "tun.toggle", "network.bypassDetails",
+		order := []string{"settings.externalControl", settings.GeoManagerID, settings.GlobalOverrideID, "network.terminalDetails", "network.systemDetails", "network.tunDetails", "tun.toggle", "network.bypassDetails",
 			"install", settings.AutostartID, "start"}
 		m := settingsNavigation(t, 160, 45, order[0])
 		for _, id := range order[1:] {
@@ -77,22 +77,20 @@ func TestSettingsColumnNavigation(t *testing.T) {
 			m = moveSettingsFocus(t, m, shiftTab(), id)
 		}
 	})
-	t.Run("wide right column keeps TCP details and DNS together", func(t *testing.T) {
-		m := settingsNavigation(t, 160, 45, settings.Access.ID())
-		m.settings.Tab, m.focus = settings.Network, "settings.tcpKeepAlive"
-		m.snapshot.CoreSettings.DisableKeepAlive = "on"
-		m.layout()
-		m = moveSettingsFocus(t, m, key("j"), "settings.unifiedDelay")
-		m = moveSettingsFocus(t, m, key("j"), "settings.dnsOverride")
-		m = moveSettingsFocus(t, m, key("j"), "settings.dnsQuery")
-		m = moveSettingsFocus(t, m, key("j"), "settings.storeFakeIP")
-		m = moveSettingsFocus(t, m, key("k"), "settings.dnsQuery")
-		m = moveSettingsFocus(t, m, key("k"), "settings.dnsOverride")
-		m = moveSettingsFocus(t, m, key("k"), "settings.unifiedDelay")
-		moveSettingsFocus(t, m, key("k"), "settings.tcpKeepAlive")
+	t.Run("wide right column follows the nine rows", func(t *testing.T) {
+		order := []string{"runtime-settings", "settings.allowLAN", "settings.dnsOverride", "settings.ipv6", "settings.unifiedDelay",
+			"settings.logLevel", "settings.externalControl", settings.GeoManagerID, settings.GlobalOverrideID}
+		m := settingsNavigation(t, 160, 45, order[0])
+		for _, id := range order[1:] {
+			m = moveSettingsFocus(t, m, key("j"), id)
+		}
+		order[1] = settings.AllowLANToggleID
+		for _, id := range slices.Backward(order[:len(order)-1]) {
+			m = moveSettingsFocus(t, m, key("k"), id)
+		}
 	})
 	t.Run("wide right column stops at its boundary", func(t *testing.T) {
-		m := settingsNavigation(t, 160, 45, "settings.externalControl")
+		m := settingsNavigation(t, 160, 45, settings.GlobalOverrideID)
 		for _, id := range []string{"install", settings.AutostartID, "start", "start"} {
 			m = moveSettingsFocus(t, m, special(tea.KeyDown), id)
 		}
@@ -101,13 +99,13 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		m := settingsNavigation(t, 40, 10, advanced)
 		before := m.scroll
 		m = moveSettingsFocus(t, m, special(tea.KeyDown), settings.AboutID)
-		m = moveSettingsFocus(t, m, special(tea.KeyDown), settings.Access.ID())
-		m = moveSettingsFocus(t, m, key("j"), "runtime-settings")
-		findTarget(t, m, "runtime-settings")
+		m = moveSettingsFocus(t, m, special(tea.KeyDown), "runtime-settings")
+		m = moveSettingsFocus(t, m, key("j"), "settings.allowLAN")
+		findTarget(t, m, "settings.allowLAN")
 		if m.scroll <= before {
 			t.Fatalf("focus moved into the next card without scrolling in the short viewport: %d → %d", before, m.scroll)
 		}
-		m = moveSettingsFocus(t, m, key("k"), settings.Access.ID())
+		m = moveSettingsFocus(t, m, key("k"), "runtime-settings")
 		m = moveSettingsFocus(t, m, special(tea.KeyUp), settings.AboutID)
 		moveSettingsFocus(t, m, special(tea.KeyUp), advanced)
 	})
@@ -135,32 +133,16 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		m := settingsNavigation(t, 148, 22, "settings.language")
 		m, _ = clickTarget(t, m, "settings.theme")
 		m, _ = update(m, special(tea.KeyEscape))
-		if findTarget(t, m, "settings.theme").Y != findTarget(t, m, "runtime-settings").Y {
+		if findTarget(t, m, "settings.theme").Y != findTarget(t, m, "settings.dnsOverride").Y {
 			t.Fatal("fixture needs two controls on the same screen row")
 		}
-		m = moveSettingsFocus(t, m, special(tea.KeyRight), "runtime-settings")
+		m = moveSettingsFocus(t, m, special(tea.KeyRight), "settings.dnsOverride")
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("crossing from a mouse-focused control did not show keyboard focus: %q", row)
 		}
-		m = moveSettingsFocus(t, m, key("l"), "runtime-settings")
+		m = moveSettingsFocus(t, m, key("l"), "settings.dnsOverride")
 		m = moveSettingsFocus(t, m, key("h"), "settings.theme")
 		moveSettingsFocus(t, m, special(tea.KeyLeft), "nav.settings")
-	})
-
-	t.Run("nearest row and upper tie", func(t *testing.T) {
-		m := settingsNavigation(t, 148, 22, "settings.theme")
-		moveSettingsFocus(t, m, key("l"), "runtime-settings")
-
-		// Start page sits halfway between the tab strip and the first action.
-		m = settingsNavigation(t, 148, 22, "settings.startPage")
-		tab := findTarget(t, m, settings.Access.ID())
-		above := tab.Y + tab.H - 1
-		below := findTarget(t, m, "runtime-settings").Y
-		y := findTarget(t, m, m.focus).Y
-		if y <= above || y-above != below-y {
-			t.Fatalf("expected equidistant controls above and below %d, got %d and %d", y, above, below)
-		}
-		moveSettingsFocus(t, m, key("l"), settings.Access.ID())
 	})
 
 	t.Run("installation is visible and reachable in the right column", func(t *testing.T) {
@@ -198,15 +180,12 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		assertFocus(t, m, "key-hints.toggle")
 	})
 
-	t.Run("crossing into tab strip keeps tab navigation", func(t *testing.T) {
+	t.Run("crossing into core settings keeps the first control focused", func(t *testing.T) {
 		m := settingsNavigation(t, 160, 45, "settings.language")
-		m = moveSettingsFocus(t, m, key("l"), settings.Access.ID())
-		m = moveSettingsFocus(t, m, key("l"), settings.Network.ID())
-		if m.settings.Tab != settings.Network {
-			t.Fatal("second l did not switch the active settings pane")
-		}
-		m = moveSettingsFocus(t, m, special(tea.KeyTab), "settings.ipv6")
-		moveSettingsFocus(t, m, shiftTab(), settings.Network.ID())
+		m = moveSettingsFocus(t, m, key("l"), "runtime-settings")
+		m = moveSettingsFocus(t, m, key("l"), "runtime-settings")
+		m = moveSettingsFocus(t, m, special(tea.KeyTab), "settings.allowLAN")
+		moveSettingsFocus(t, m, shiftTab(), "runtime-settings")
 	})
 
 	t.Run("theme dropdown owns keys until dismissed", func(t *testing.T) {
@@ -229,7 +208,7 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 			}
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		m = moveSettingsFocus(t, m, key("l"), "runtime-settings")
+		m = moveSettingsFocus(t, m, key("l"), "settings.dnsOverride")
 		m = moveSettingsFocus(t, m, key("h"), "settings.theme")
 		moveSettingsFocus(t, m, key("h"), "nav.settings")
 	})
