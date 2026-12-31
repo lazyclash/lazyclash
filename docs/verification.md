@@ -4,6 +4,10 @@
 
 ## 本地检查
 
+日常开发和验证使用主工作树的 `dev-next`。开始前用 `git status --short --branch` 核对分支和本地改动，用 `git rev-parse HEAD` 记录提交。手动验证前重新运行 `make build`，用 `go version -m ./bin/lazyclash` 核对构建版本。旧工作树的 `bin/lazyclash` 可能来自另一份草稿。
+
+跨机器验证时使用同一份源码快照。若有未提交改动，快照也要包含相关新增文件。在两端核对传输包和复用的测试程序的 SHA-256，分别记录本机和容器的结果。对照界面时固定语言、终端尺寸、颜色模式和模拟场景。
+
 本机优先运行编译、`go vet`、纯单元测试及其竞态检查、脚本单测和使用模拟后端的 PTY 测试。使用临时工作区和独立的 HOME、XDG 目录。当前旧内核工作机缺少 `pidfd`，依赖进程身份、真实服务、权限和网络的验证用 `tx` 的隔离容器。范围不明时也用容器。
 
 ```sh
@@ -398,6 +402,8 @@ curl -fsSL https://lazyclash.pages.dev/en/install.sh | sh
 容器基础环境已预装 Go、Make、GCC、Git、Python、Pillow、Node.js、npm、Ruby、jq、`vi` 和 dconf 等工具，无需每次重装。部分工具及 Go 离线模块源通过 `/input/lc-test-tools-v1` 只读共享。单次容器内安装的软件随容器退出而丢弃。
 
 用 `go env GOPROXY` 和 `go mod verify` 核对依赖。更新依赖后如遇缺包，需维护离线模块源或在宿主机编译测试程序。不要修改容器网络或覆盖共享工具目录。
+
+安装和升级测试会检查暂存与恢复所需的磁盘空间。如果容器内提示可用空间不足，用 `df -h` 检查测试目录所在文件系统。可以逐包解压、核对摘要并运行测试程序，每包结束后释放该程序占用的空间，保留原有的安装检查。
 
 大型测试包可按 [Linux 验证脚本](../scripts/verify-linux.sh) 的方式分开编译和执行。宿主机普通账号用 `./scripts/project-go test -c -o "$out" "$package"` 逐包编译，另跑 `./scripts/project-go vet ./... github.com/charmbracelet/ultraviolet/...`。在容器内还原包目录、所需源码和 `testdata`，进入对应目录运行测试程序。用 `-test.v -test.count=1 -test.timeout=15m` 记录通过、失败和按条件跳过的用例。完整检查要覆盖主模块和固定的 Ultraviolet 依赖。
 
