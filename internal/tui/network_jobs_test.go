@@ -20,7 +20,7 @@ func TestPortsReviewInvalidatesApprovalWhenReturningToEdit(t *testing.T) {
 	if p.Plan.Changed || len(p.SaveWarnings) > 0 || p.AcceptsAction("ports.apply") || p.Mixed.Value() != "7899" {
 		t.Fatal("back retained approval or discarded the editable draft")
 	}
-	p.Kind = network.KeepAliveID
+	p.Kind = network.GeoScheduleID
 	p.Core = &network.CoreDraft{Enabled: true, Edit: app.CoreSettingsEdit{Generation: "old"}, Confirmation: &app.CoreRestartConfirmation{}}
 	p.Review([]string{"ports.restart_warning"})
 	p.ResumeEditing()

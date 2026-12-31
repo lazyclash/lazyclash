@@ -20,11 +20,11 @@ internal/
         overrides/       覆写工作区、增量编辑、预览与保存基准
       proxies/           代理组、节点网格、浏览栈和延迟测试会话
       rules/             规则读取、搜索、选中项和展开内容
-      settings/          设置卡片、页签、导航和行内编辑
+      settings/          设置卡片、分区导航和控件布局
     panels/
       core/              安装、替换、升级、移除与传输进度
       downloads/         下载方式、地址草稿与连通性探测
-      network/           监听、局域网、认证、绕过、DNS 与保活设置
+      network/           监听、局域网、认证、绕过、DNS 与 GEO 更新计划
       providers/         两类集合的读取、筛选、轮询与更新队列
     internal/            TUI 内部共用的界面与运行状态
       frame/             仪表盘可用区域和底栏提示
@@ -148,7 +148,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`prefs` 包维护 `settings.json` 的数据、校验和原子更新。CLI、TUI 和终端代理读取同一设置文件；概览编辑站点列表时通过 `prefs.WebsiteList` 写入该文件，站点探测仍由应用用例核验运行中的代理。
 - `settings.go` 定义运行设置和审阅结果。`RuntimeSettingsPlan.Warnings` 根据已准备的变更给出警告类型，`tui/panels/network` 负责选择文案。`settings_plan.go` 在实例锁内准备并验证修改。`loadCurrent` 返回同一次验证的清单、运行代、配置字节和清单摘要。准备修改时复用这些字节，审阅身份仍对照磁盘上的文件树。
 - `settings_apply.go` 管理热更新或重启、发布与回滚。代理端口、局域网和来源规则编辑调用 `SaveRuntimeSettingsEdit`。没有警告时，准备和提交共用一次持锁期间验证的候选目录，提交前复核安装、配置代际、服务、监听文件与端口。出现任何警告时释放候选目录并返回计划，确认后由 `ApplyRuntimeSettings` 重新准备并核对计划。外部控制和认证保留各自的审阅流程。终端代理设置单独保存新终端默认值，不参与内核配置的审阅、事务或回滚。
-- `core_settings_edit.go` 按配置代际提交设置页的 IPv6 开关、DNS 或 TCP Keep Alive 改动。DNS 从已部署代固定的输入重新构建，保活时间与开关一起保存。重启确认绑定已审阅的修改、配置代际、进程和 GEO 文件。
+- `core_settings_edit.go` 按配置代际提交 IPv6、DNS 或 GEO 更新计划。DNS 使用已部署代固定的输入重新构建，GEO 开关和间隔一起保存。全局与订阅 YAML 覆写通过 `SaveOverrideEdit` 复用重启确认。确认绑定已审阅的修改、配置代际、进程和 GEO 文件。需要确认时，授权前不写订阅库或事务日志。
 - `listeners.go` 决定哪些监听地址可由当前操作复用。`process` 读取实际监听及进程归属，`manifest.go` 和 `installation_tree.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。
@@ -226,7 +226,7 @@ systemd 后端通过 D-Bus 的 `Properties.GetAll` 从同一条回复读取 `Mai
 - `pages/connections` 管理当前采集、暂停快照、速率和最多 500 条关闭历史。按实例、进程身份和采样连续性判断能否沿用观测。同一帧的筛选和排序共用索引，单条记录按值读取。列表只为可见区域生成文本和鼠标区域，键盘导航、滚动位置和总高度仍基于全部匹配结果。根 Model 协调详情及关闭请求，应用层在执行前复核连接身份。
 - `pages/rules` 管理异步读取、搜索、展开和选择。根 Model 合并最新心跳后，将预读的规则交给页面。页面立即清除旧来源的列表，只接受与当前配置代和进程一致的结果。跳转代理组时，根 Model 记录来源、规则序号与内容身份。返回时对保留的列表和新读取的数据分别核对，避免复用序号指向另一条规则。
 - `pages/logs` 保留最多 200 条脱敏记录、暂停快照和阅读锚点。相同筛选和宽度下复用每条记录的匹配和换行结果。后台继续采集，不可见的日志批次无需重绘其他页面。
-- `pages/settings` 管理分区、页签、卡片导航与行内数字编辑，并向根 TUI 提交设置动作。
+- `pages/settings` 管理分区、卡片导航和控件布局，并向根 TUI 提交设置动作。
 
 ### 面板职责
 

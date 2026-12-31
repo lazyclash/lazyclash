@@ -6,13 +6,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // Clicks and keyboard activation share the same exceptions during a write.
 func (m *Model) pageActionAvailable(id string) bool {
-	return !m.busy || id == "menu" || id == settings.GeoID || id == "key-hints.toggle" ||
-		id == "profiles.install" || id == profiles.CancelImportID || settings.IsTabID(id)
+	return !m.busy || id == "menu" || id == "key-hints.toggle" ||
+		id == "profiles.install" || id == profiles.CancelImportID
 }
 
 func (m *Model) activate(id string) tea.Cmd {
@@ -28,9 +27,6 @@ func (m *Model) livePage() bool {
 }
 
 func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
-	if id == settings.GeoID && m.busy {
-		return m.manageGeo()
-	}
 	if handled, cmd := m.activateSwitch(id, key); handled {
 		return cmd
 	}

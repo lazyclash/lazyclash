@@ -57,9 +57,7 @@ func (m *Model) applyMenuResult(result widget.MenuResult) tea.Cmd {
 			if result.Action != "" && m.pageSelectionMenuAvailable("settings") {
 				switch m.menu.Anchor().ID {
 				case settingsSectionsID:
-					if m.settings.Number.ID == "" {
-						m.jumpToSettingsSection(result.Action)
-					}
+					m.jumpToSettingsSection(result.Action)
 				case "settings.language":
 					return m.changeLanguage(result.Action)
 				case "settings.startPage":
@@ -70,10 +68,7 @@ func (m *Model) applyMenuResult(result widget.MenuResult) tea.Cmd {
 					return m.chooseIconStyle(result.Action)
 				case "settings.logLevel":
 					return m.saveCoreSetting(m.menu.Anchor().ID, "log-level", m.snapshot.CoreSettings.LogLevel, result.Action)
-				case "settings.geodataLoader":
-					return m.saveCoreSetting(m.menu.Anchor().ID, "geodata-loader", m.snapshot.CoreSettings.GeodataLoader, result.Action)
-				case "settings.findProcessMode":
-					return m.saveCoreSetting(m.menu.Anchor().ID, "find-process-mode", m.snapshot.CoreSettings.FindProcessMode, result.Action)
+
 				}
 			}
 		}
@@ -129,7 +124,7 @@ func (m *Model) reconcileMenu() {
 	case m.menu.SelectOpen(overview.RouteGroupID):
 		m.reconcileOverviewGroupMenu()
 	case m.menu.SelectOpen(settingsSectionsID):
-		if !m.pageSelectionMenuAvailable("settings") || m.settings.Number.ID != "" {
+		if !m.pageSelectionMenuAvailable("settings") {
 			m.menu.Dismiss()
 		} else {
 			m.settingsSectionSelect().Sync(&m.menu)

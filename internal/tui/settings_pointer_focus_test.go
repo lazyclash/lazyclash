@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 
-	"github.com/nelvko/lazyclash/internal/prefs"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -55,11 +54,11 @@ func TestSettingsHighlightsShareOnlyBlankRows(t *testing.T) {
 func TestSettingsSwitchAndSelectHoverSeparatesRowFromControl(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	directionCleanup(t, &m)
-	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settings.Resources
+	m.page, m.focus = "settings", "settings.language"
 	m.width, m.height, m.noColor, m.colorProfile = 160, 45, false, colorprofile.TrueColor
 	m.layout()
 	idle := themeViewCells(m)
-	for _, id := range []string{"key-hints.toggle", "settings.findProcessMode", "settings.etagSupport", settings.AutostartID} {
+	for _, id := range []string{"key-hints.toggle", "settings.logLevel", "settings.unifiedDelay", settings.AutostartID} {
 		hit := findTarget(t, m, id)
 		check := func(x int, overControl bool) {
 			t.Helper()
@@ -87,7 +86,7 @@ func TestSettingsSwitchAndSelectHoverSeparatesRowFromControl(t *testing.T) {
 		for _, x := range []int{start - 1, hit.X, hit.X - 1, hit.X + hit.W} {
 			check(x, false)
 		}
-		if id != settings.AutostartID {
+		if id != settings.AutostartID && id != "settings.logLevel" {
 			icon := findTarget(t, m, layout.TooltipPrefix+id)
 			check(icon.X-2, false)
 			check(icon.X, false)
@@ -140,40 +139,10 @@ func TestSettingsWrappedRowHoverFollowsViewport(t *testing.T) {
 	expectThemeColor(t, "header", themeViewCells(m).CellAt(g.X, g.Y).Style.Bg, theme.Panel)
 }
 
-func TestSettingsGeoButtonsShareRowHover(t *testing.T) {
-	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
-	directionCleanup(t, &m)
-	m.page, m.focus, m.settings.Tab = "settings", "settings.language", settings.Resources
-	m.width, m.height, m.noColor, m.colorProfile = 160, 45, false, colorprofile.TrueColor
-	for _, tc := range []struct{ name, row, button string }{
-		{prefs.ThemeDark, theme.SettingsRowHover, theme.ButtonSecondaryHoverBackground},
-		{prefs.ThemeLight, "#d5dee6", "#f8fafb"},
-	} {
-		m.theme, m.hover = tc.name, ""
-		m.layout()
-		idle := themeViewCells(m)
-		manage, maintain := findTarget(t, m, settings.GeoManagerID), findTarget(t, m, settings.GeoID)
-		if manage.Y != maintain.Y {
-			t.Fatal("expected both GEO actions on the same row")
-		}
-		for _, pair := range [][2]layout.Region{{manage, maintain}, {maintain, manage}} {
-			hit, other := pair[0], pair[1]
-			m, _ = update(m, tea.MouseMotionMsg{X: hit.X + 2, Y: hit.Y})
-			cells := themeViewCells(m)
-			expectThemeColor(t, "GEO row", cells.CellAt(manage.X-1, hit.Y).Style.Bg, tc.row)
-			expectThemeColor(t, hit.ID, cells.CellAt(hit.X+2, hit.Y).Style.Bg, tc.button)
-			if !cells.CellAt(other.X+2, other.Y).Equal(idle.CellAt(other.X+2, other.Y)) {
-				t.Fatalf("hovering %s recolored %s", hit.ID, other.ID)
-			}
-		}
-	}
-}
-
 func TestSettingsPointerFocus(t *testing.T) {
 	newSettings := func(t *testing.T) Model {
 		t.Helper()
 		m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
-		m.snapshot.CoreSettings.GeoAutoUpdate = "on"
 		directionCleanup(t, &m)
 		m.page, m.focus = "settings", "nav.settings"
 		m.width, m.height = 160, 45
@@ -250,74 +219,5 @@ func TestSettingsPointerFocus(t *testing.T) {
 			t.Fatal("Esc did not close the port editor")
 		}
 		checkRow(t, m, id, false)
-	})
-	t.Run("tab strip", func(t *testing.T) {
-		m := newSettings(t)
-		m, _ = click(m, findTarget(t, m, settings.Network.ID()))
-		checkTab := func(tab settings.Tab, keyboard bool) {
-			t.Helper()
-			id := settings.Tab(tab).ID()
-			if m.settings.Tab != tab || m.focus != id {
-				t.Fatalf("expected active tab and focus on %s", id)
-			}
-			hit := findTarget(t, m, id)
-			screen := uv.NewScreenBuffer(m.width, m.height)
-			uv.NewStyledString(m.screen).Draw(screen, screen.Bounds())
-			label := screen.CellAt(hit.X+1, hit.Y)
-			underline := screen.CellAt(hit.X+1, hit.Y+1)
-			focusMarker := screen.CellAt(hit.X, hit.Y).Content
-			if underline.Content != "━" || underline.Style.Fg != lipgloss.Color(theme.Accent) || label.Style.Attrs&uv.AttrBold == 0 {
-				t.Errorf("%s did not retain its accent rail and bold title", id)
-			}
-			if (focusMarker == "›") != keyboard {
-				t.Errorf("%s focus marker = %q, want keyboard focus = %t", id, focusMarker, keyboard)
-			}
-			stops := m.contentTargets()
-			for _, other := range settingsTabs {
-				if hasAction(stops, other) != (other == id) {
-					t.Errorf("%s: expected only the open pane to participate in Tab navigation", other)
-				}
-				if other == id {
-					continue
-				}
-				hit := findTarget(t, m, other)
-				label := screen.CellAt(hit.X+1, hit.Y)
-				rail := screen.CellAt(hit.X+1, hit.Y+1)
-				if label.Style.Attrs&uv.AttrBold != 0 || rail.Content != "─" || rail.Style.Fg != lipgloss.Color(theme.TabDivider) {
-					t.Errorf("%s has active styling while %s is selected", other, id)
-				}
-			}
-		}
-		checkTab(settings.Network, false)
-		m, _ = update(m, special(tea.KeyRight))
-		checkTab(settings.Resources, true)
-		// Selecting a pane while a numeric edit is pending also commits the edit.
-		m, _ = clickTarget(t, m, "settings.geoUpdateInterval")
-		m, _ = update(m, special(tea.KeyEscape), special(tea.KeyEnter))
-		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-		m, _ = update(m, key("5"))
-		m, _ = click(m, findTarget(t, m, settings.Network.ID()))
-		if m.settings.Number.ID != "" || !m.busy {
-			t.Fatal("clicking another tab did not submit the pending edit")
-		}
-		checkTab(settings.Network, false)
-	})
-	t.Run("inline number", func(t *testing.T) {
-		m := newSettings(t)
-		m, _ = click(m, findTarget(t, m, settings.Resources.ID()))
-		const id = "settings.geoUpdateInterval"
-		m, _ = clickTarget(t, m, id)
-		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-		m, _ = update(m, key("5"))
-		if m.settings.Number.ID != id || m.settings.Number.Input.Value() != "5" {
-			t.Fatal("mouse-opened inline editor did not accept keyboard input")
-		}
-		m, _ = update(m, special(tea.KeyEscape))
-		if m.settings.Number.ID != "" {
-			t.Fatal("Esc did not close the inline editor")
-		}
-		checkRow(t, m, id, false)
-		m, _ = update(m, special(tea.KeyTab))
-		checkRow(t, m, "settings.geodataLoader", true)
 	})
 }

@@ -193,6 +193,12 @@ func TestCredentialEditorDisplaysAndCopiesCurrentField(t *testing.T) {
 				t.Fatal("the toast should expire while the editor stays open")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
+			if kind == "auth" {
+				if !m.network.Open || m.network.Kind != "lan" || m.network.Access.Auth.Rows != nil || strings.Contains(m.screen, replacement) {
+					t.Fatal("return to LAN retained credentials")
+				}
+				m, _ = update(m, special(tea.KeyEscape))
+			}
 			if m.network.Open || m.network.Access.Inputs != nil || m.network.Access.Auth.Rows != nil || strings.Contains(m.screen, replacement) {
 				t.Fatal("closing the editor retained credentials")
 			}

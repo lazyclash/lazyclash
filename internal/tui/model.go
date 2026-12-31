@@ -104,7 +104,6 @@ type Model struct {
 	tunConfirm       tunConfirmation
 	settings         settings.Model
 	geo              *geoManager
-	numberSave       *pendingNumberSave
 	clientSetting    clientPreferenceDraft
 	clientUpdate     clientUpdateState
 	profilesUI       profiles.Model

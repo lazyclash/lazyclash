@@ -82,9 +82,5 @@
   "dns.upstreamRule": "每行一条，留空沿用配置",
   "dns.tun": "TUN 接管 DNS 时，内核会启用 DNS。",
   "dns.serverCount": "%d 个地址",
-  "dns.choiceKeys": "←→ 移动 · Enter 选择 · Tab 下一项 · Esc 取消",
-  "keepalive.enable": "启用 TCP Keep Alive",
-  "keepalive.seconds": "秒",
-  "keepalive.description": "输入正整数秒数，留空保留原值",
-  "keepalive.invalid": "请输入有效的正整数秒数，或留空保留原值。"
+  "dns.choiceKeys": "←→ 移动 · Enter 选择 · Tab 下一项 · Esc 取消"
 }

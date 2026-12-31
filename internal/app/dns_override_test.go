@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -206,23 +205,6 @@ func TestDNSOverrideFailureAndMetadataOnlySave(t *testing.T) {
 	if m, generation, err := a.load(); err != nil || generation != edit.Generation || !m.DNSOverride.Enabled ||
 		m.DNSOverride.Nameservers != "" || m.EditNotices != 1 || len(svc.actions) > 0 {
 		t.Fatalf("metadata lost or failed candidate published: %v", err)
-	}
-}
-
-func TestKeepAliveDialogPublishesOneConfirmedEdit(t *testing.T) {
-	a, svc := runningApp(t)
-	edit := keepAliveEdit(t, a, "keep-alive-idle", "3")
-	edit.KeepAlive.Interval = "11"
-	confirmation, err := a.SaveCoreSettings(t.Context(), edit, nil)
-	if err != nil || confirmation == nil || len(svc.actions) != 0 {
-		t.Fatal("edit did not wait for confirmation", err)
-	}
-	if _, err := a.SaveCoreSettings(t.Context(), edit, confirmation); err != nil {
-		t.Fatal(err)
-	}
-	m, _, err := a.load()
-	if err != nil || m.CoreSettings.KeepAlive() != *edit.KeepAlive || !slices.Equal(svc.actions, []string{"restart"}) {
-		t.Fatalf("settings were not committed together: %v %v", svc.actions, err)
 	}
 }
 

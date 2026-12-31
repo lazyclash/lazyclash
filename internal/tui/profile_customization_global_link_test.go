@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type globalLinkFixtureBackend struct {
@@ -94,6 +95,27 @@ func TestWorkspaceGlobalOverrideIsDirectAndRestoresWorkspaceWithoutDuplicateRead
 				c.Inline.Viewport.YOffset() != yOffset || b.globalReads != 1 || b.profileReads != 1 {
 				t.Fatalf("width %d: closing an unchanged global manager lost the workspace state or refetched", width)
 			}
+		}
+	}
+}
+
+func TestSettingsGlobalOverrideOpensOnceAndRestoresItsRow(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {40, 24}} {
+		m, old := customizationFixtureModel(t)
+		b := &globalLinkFixtureBackend{customizationFixtureBackend: old}
+		m.backend, m.page = b, "settings"
+		m.snapshot, b.snapshot = settingsTestSnapshot(), settingsTestSnapshot()
+		m.width, m.height = size[0], size[1]
+		focusControl(&m, settings.GlobalOverrideID)
+		m, cmd := clickTarget(t, m, settings.GlobalOverrideID)
+		m.finishCustomization(t, cmd)
+		if c := m.profileDialogs.customization; c.Page.Name != globalOverridePage || c.origin != settings.GlobalOverrideID ||
+			b.globalReads != 1 || b.profileReads != 0 {
+			t.Fatalf("settings did not open the global manager directly at %v", size)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.page != "settings" || m.focus != settings.GlobalOverrideID || m.form != "" || !m.targetVisible(m.focus) {
+			t.Fatalf("close lost the settings row at %v", size)
 		}
 	}
 }

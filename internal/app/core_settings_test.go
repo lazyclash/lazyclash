@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -62,17 +61,25 @@ rules: ['MATCH,DIRECT']
 	assertInstanceSettings(t, a, wantDefaults)
 	for key, value := range map[string]string{
 		"ipv6": "off", "unified-delay": "on", "log-level": "debug",
-		"tcp-concurrent": "on", "disable-keep-alive": "on", "find-process-mode": "off", "etag-support": "off",
-		"keep-alive-idle": "45", "keep-alive-interval": "15", "geo-auto-update": "on", "geo-update-interval": "8", "geodata-loader": "standard", "profile.store-fake-ip": "on",
+		"geo-auto-update": "on", "geo-update-interval": "8",
 	} {
 		testutil.NoError(t, a.SetCoreSetting(ctx, key, value))
 	}
 	want := mihomo.GeneralSettings{
 		IPv6: "off", UnifiedDelay: "on", LogLevel: "debug",
-		TCPConcurrent: "on", DisableKeepAlive: "on", FindProcessMode: "off", ETagSupport: "off",
-		KeepAliveIdle: "45", KeepAliveInterval: "15", GeoAutoUpdate: "on", GeoUpdateInterval: "8", GeodataLoader: "standard", StoreFakeIP: "on",
+		GeoAutoUpdate: "on", GeoUpdateInterval: "8",
 	}
 	assertInstanceSettings(t, a, want)
+	checkSource := func() {
+		t.Helper()
+		cfg := appliedConfigFields(t, a)
+		if cfg["tcp-concurrent"] != true || cfg["disable-keep-alive"] != true || cfg["find-process-mode"] != "always" ||
+			cfg["etag-support"] != false || cfg["keep-alive-idle"] != 34 || cfg["keep-alive-interval"] != 9 ||
+			cfg["geodata-loader"] != "standard" || cfg["profile"].(map[string]any)["store-fake-ip"] != true {
+			t.Fatal("instance edit replaced profile-owned YAML")
+		}
+	}
+	checkSource()
 	otherInstance, _ := installedApp(t)
 	assertInstanceSettings(t, otherInstance, wantDefaults)
 	if !bytes.Equal(source, read(t, savedSourcePath(t, a, "one"))) {
@@ -86,6 +93,9 @@ rules: ['MATCH,DIRECT']
 	write(t, second, revision)
 	testutil.NoError(t, a.Refresh(ctx, "two"))
 	assertInstanceSettings(t, a, want)
+	if cfg := appliedConfigFields(t, a); cfg["tcp-concurrent"] != false || cfg["etag-support"] != true || cfg["keep-alive-idle"] != nil || cfg["profile"] != nil {
+		t.Fatal("refresh lost the profile override or kept fields from the previous profile")
+	}
 	if !bytes.Equal(revision, read(t, savedSourcePath(t, a, "two"))) {
 		t.Fatal("refresh overwrote source fields with instance overrides")
 	}
@@ -98,6 +108,8 @@ rules: ['MATCH,DIRECT']
 	}
 	testutil.NoError(t, reopened.DeactivateProfile(ctx, testProfileID(t, reopened, "two")))
 	assertInstanceSettings(t, reopened, want)
+	testutil.NoError(t, reopened.Apply(ctx, "one"))
+	checkSource()
 	testutil.NoError(t, reopened.SetMode(ctx, "global"))
 	plan, err := reopened.PrepareRuntimeSettings(ctx, availableSettings(t))
 	testutil.NoError(t, err)
@@ -198,8 +210,7 @@ func TestCoreSettingPatchConfirmsLiveValue(t *testing.T) {
 		want       any
 	}{
 		{"log-level", "debug", "debug"},
-		{"tcp-concurrent", "on", true}, {"tcp-concurrent", "off", false},
-		{"find-process-mode", "always", "always"}, {"find-process-mode", "strict", "strict"},
+		{"log-level", "warning", "warning"},
 	} {
 		t.Run(tc.key+"-"+tc.value, func(t *testing.T) {
 			var methods []string
@@ -227,19 +238,8 @@ func TestCoreSettingPatchConfirmsLiveValue(t *testing.T) {
 			}
 			m, _, err := a.load()
 			testutil.NoError(t, err)
-			switch tc.key {
-			case "log-level":
-				if m.CoreSettings.LogLevel != tc.value {
-					t.Fatal(m.CoreSettings)
-				}
-			case "tcp-concurrent":
-				if m.CoreSettings.TCPConcurrent != tc.value {
-					t.Fatal(m.CoreSettings)
-				}
-			case "find-process-mode":
-				if m.CoreSettings.FindProcessMode != tc.value {
-					t.Fatal(m.CoreSettings)
-				}
+			if m.CoreSettings.LogLevel != tc.value {
+				t.Fatal(m.CoreSettings)
 			}
 		})
 	}
@@ -300,13 +300,13 @@ func TestCoreSettingEditsDeployedConfigWithMissingProfileSource(t *testing.T) {
 	testutil.NoError(t, a.Apply(t.Context(), "source"))
 	testutil.NoError(t, os.Remove(savedSourcePath(t, a, "source")))
 	want := appliedConfigFields(t, a)
-	want["disable-keep-alive"] = true
-	testutil.NoError(t, a.SetCoreSetting(t.Context(), "disable-keep-alive", "on"))
+	want["unified-delay"] = true
+	testutil.NoError(t, a.SetCoreSetting(t.Context(), "unified-delay", "on"))
 	if !reflect.DeepEqual(appliedConfigFields(t, a), want) {
 		t.Fatal("setting edit changed unrelated deployed configuration")
 	}
 	settings := mihomo.DefaultGeneralSettings()
-	settings.DisableKeepAlive = "on"
+	settings.UnifiedDelay = "on"
 	assertInstanceSettings(t, a, settings)
 }
 
@@ -320,28 +320,15 @@ func assertInstanceSettings(t *testing.T, a *App, want mihomo.GeneralSettings) {
 		t.Fatalf("stored settings = %+v, want %+v", m.CoreSettings, want)
 	}
 	cfg := appliedConfigFields(t, a)
-	for key, value := range map[string]string{"keep-alive-idle": want.KeepAliveIdle, "keep-alive-interval": want.KeepAliveInterval} {
-		if fmt.Sprint(cfg[key]) != value {
-			t.Fatalf("applied %s = %v, want %v", key, cfg[key], value)
-		}
-	}
-	profile, _ := cfg["profile"].(map[string]any)
-	if _, selected := profile["store-selected"]; selected || profile["store-fake-ip"] != (want.StoreFakeIP == "on") {
-		t.Fatal("unexpected profile cache settings", profile)
-	}
-	if cfg["geodata-loader"] != want.GeodataLoader {
-		t.Fatalf("effective loader = %v, want %s", cfg["geodata-loader"], want.GeodataLoader)
-	}
 	interval, _ := strconv.Atoi(want.GeoUpdateInterval)
 	if cfg["geo-update-interval"] != interval {
 		t.Fatalf("geo-update-interval = %v, want %d", cfg["geo-update-interval"], interval)
 	}
 	for key, selection := range map[string]string{
 		"geo-auto-update": want.GeoAutoUpdate, "ipv6": want.IPv6, "unified-delay": want.UnifiedDelay, "log-level": want.LogLevel,
-		"tcp-concurrent": want.TCPConcurrent, "disable-keep-alive": want.DisableKeepAlive, "find-process-mode": want.FindProcessMode, "etag-support": want.ETagSupport,
 	} {
 		var value any = selection
-		if key != "find-process-mode" && (selection == "on" || selection == "off") {
+		if selection == "on" || selection == "off" {
 			value = selection == "on"
 		}
 		if cfg[key] != value {
@@ -355,8 +342,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 	omitted.LogLevel = "warning"
 	pinned := mihomo.GeneralSettings{
 		IPv6: "off", UnifiedDelay: "on", LogLevel: "debug",
-		TCPConcurrent: "on", DisableKeepAlive: "on", FindProcessMode: "always", ETagSupport: "off",
-		KeepAliveIdle: "55", KeepAliveInterval: "18", GeoAutoUpdate: "on", GeoUpdateInterval: "48", GeodataLoader: "standard", StoreFakeIP: "on",
+		GeoAutoUpdate: "on", GeoUpdateInterval: "48",
 	}
 	applied := map[string]any{
 		"ipv6": false, "unified-delay": true, "log-level": "debug",
@@ -429,8 +415,8 @@ func TestCoreSettingsValidationAndNoopPreserveGeneration(t *testing.T) {
 	testutil.NoError(t, err)
 	for key, value := range map[string]string{
 		"log-level": "verbose", "ipv6": "auto", "allow-lan": "on", "unified-delay": "invalid",
-		"tcp-concurrent": "true", "disable-keep-alive": "auto", "find-process-mode": "on", "etag-support": "true",
-		"keep-alive-idle": "0", "keep-alive-interval": "-2", "geo-update-interval": "999999999999999999", "geo-auto-update": "auto", "geodata-loader": "fast", "profile.store-fake-ip": "yes",
+		"tcp-concurrent": "on", "disable-keep-alive": "off", "find-process-mode": "strict", "etag-support": "on",
+		"keep-alive-idle": "9", "keep-alive-interval": "8", "geo-update-interval": "999999999999999999", "geo-auto-update": "auto", "geodata-loader": "standard", "profile.store-fake-ip": "on",
 	} {
 		if err := a.SetCoreSetting(t.Context(), key, value); err == nil {
 			t.Fatalf("accepted %s=%s", key, value)

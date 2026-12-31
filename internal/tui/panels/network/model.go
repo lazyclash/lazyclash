@@ -1,6 +1,8 @@
 package network
 
 import (
+	"strings"
+
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 
@@ -37,7 +39,6 @@ type Model struct {
 	query                     dnsQuery
 	CopyTarget                *CopyTarget
 	PendingLANToggle          *bool
-	PendingControlToggle      *bool
 	Problem, RefreshError     string
 	Viewport                  viewport.Model
 	BodyBounds                layout.Region
@@ -77,7 +78,7 @@ type Editor struct {
 // Changed compares pending input to the saved values, including invalid text.
 func (p *Model) Changed() bool {
 	switch p.Kind {
-	case IPv6ID, KeepAliveID, DNSOverrideID:
+	case IPv6ID, GeoScheduleID, DNSOverrideID:
 		c := p.Core
 		if c == nil || p.Step == "stale" || p.Applied {
 			return false
@@ -85,9 +86,9 @@ func (p *Model) Changed() bool {
 		switch p.Kind {
 		case IPv6ID:
 			return c.Enabled != (c.original.IPv6 == "on")
-		case KeepAliveID:
-			next, _, err := p.keepAliveProposal(true)
-			return err != nil || next != c.original.KeepAlive()
+		case GeoScheduleID:
+			next, err := c.original.With("geo-update-interval", strings.TrimSpace(p.Access.Inputs[GeoIntervalID].Value()))
+			return err != nil || c.Enabled != (c.original.GeoAutoUpdate == "on") || next != c.original
 		}
 		// Disabled controls hide the draft until the switch is turned back on.
 		return c.Enabled != c.savedDNS.Enabled || c.DNS != c.savedDNS || c.Enabled && p.dnsRuleChanged() ||

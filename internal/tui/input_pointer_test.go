@@ -162,10 +162,10 @@ func TestInputClickInCompactEditors(t *testing.T) {
 			t.Fatalf("caret was not placed in %s at %v", id, p)
 		}
 	}
-	t.Run("number", func(t *testing.T) {
-		m, _ := numberEditorModel(t)
-		m, _ = update(m, paste("123"))
-		check(t, m, m.settings.Number.ID)
+	t.Run("GEO interval", func(t *testing.T) {
+		m, _ := coreEditorModel(t, network.GeoScheduleID, false)
+		m, _ = update(m, key("enter"))
+		check(t, m, network.GeoIntervalID)
 	})
 	t.Run("proxies", func(t *testing.T) {
 		m, _ := proxiesModel(t, 120, 32)

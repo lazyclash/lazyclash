@@ -104,7 +104,7 @@ func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 	}
 }
 
-func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
+func TestLightSettingsGlobalOverrideMarksItsRowOnTab(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 		t.Run(profile.String(), func(t *testing.T) {
 			b := &fakeBackend{snapshot: settingsTestSnapshot()}
@@ -112,15 +112,15 @@ func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
 			b.snapshot.RuntimeSettings.MixedPort = 7897
 			m := focusedPortsEntry(b, 160, 45)
 			m.theme, m.colorProfile, m.noColor = prefs.ThemeLight, profile, profile == colorprofile.ASCII
-			focusControl(&m, "settings.copyProxyAddress")
+			focusControl(&m, "settings.globalOverride")
 			m, _ = update(m, shiftTab())
-			if m.focus == "settings.copyProxyAddress" {
-				t.Fatal("Shift+Tab did not leave the address action")
+			if m.focus == "settings.globalOverride" {
+				t.Fatal("Shift+Tab did not leave the override action")
 			}
 			m, _ = update(m, special(tea.KeyTab))
 			caption := strings.Join(strings.Fields(ansi.Strip(m.View().Content)), " ")
-			if m.focus != "settings.copyProxyAddress" || !strings.Contains(caption, "› "+m.tr("settings.proxyAddress")) {
-				t.Fatal("Tab returned to the address action without a visible row marker")
+			if m.focus != "settings.globalOverride" || !strings.Contains(caption, "› "+m.tr("customization.global_menu")) {
+				t.Fatal("Tab returned to the override action without a visible row marker")
 			}
 		})
 	}

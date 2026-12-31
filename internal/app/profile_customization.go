@@ -135,7 +135,7 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 				reloaded = replied && err == nil
 				return replied, err
 			}
-			if err := a.commitCustomizationWithReload(ctx, lib, old, id, previous, m, target, nil, reload); err != nil {
+			if err := a.commitCustomization(ctx, lib, old, id, previous, m, target, profileEditOptions{reload: reload}); err != nil {
 				return err
 			}
 			if err := a.readSavedCustomization(ctx, &out, id); err != nil {

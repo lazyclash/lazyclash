@@ -19,7 +19,7 @@ import (
 func settingsTooltipModel() Model {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	m.locale = i18n.New(i18n.Chinese)
-	m.page, m.settings.Tab, m.focus = "settings", settings.Network, "settings.tcpConcurrent"
+	m.page, m.focus = "settings", "settings.ipv6"
 	m.width, m.height = 160, 45
 	m.layout()
 	return m
@@ -31,7 +31,8 @@ func TestSettingsHelpPrecedesGearEvenWhenControlsWrap(t *testing.T) {
 			o := settings.Options{Snapshot: settingsTestSnapshot(), Locale: i18n.New(lang), Icons: icons, Tooltips: true}
 			for _, width := range []int{24, 28, 40, 80} {
 				card := settings.Mihomo(o, width)
-				for _, id := range []string{"settings.allowLAN", "settings.externalControl"} {
+				{
+					const id = "settings.allowLAN"
 					help, ok := layout.Find(card.Targets, layout.TooltipPrefix+id)
 					if !ok {
 						t.Fatalf("%s/%d: missing help for %s", lang, width, id)
@@ -54,18 +55,17 @@ func TestSettingsHelpPrecedesGearEvenWhenControlsWrap(t *testing.T) {
 func TestCoreSettingsTooltipsKeepYAMLKeysIntact(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		for _, tc := range []struct {
-			tab      settings.Tab
 			id, keys string
 		}{
-			{settings.Access, "settings.allowLAN", "allow-lan"},
-			{settings.Access, "settings.accessRules", "lan-allowed-ips lan-disallowed-ips"},
-			{settings.Access, "settings.externalControl", "external-controller external-controller-tls"},
-			{settings.Network, "settings.ipv6", "ipv6"},
-			{settings.Network, "settings.tcpKeepAlive", "disable-keep-alive keep-alive-idle keep-alive-interval"},
-			{settings.Network, "settings.dnsOverride", "dns"},
+			{"settings.allowLAN", "allow-lan"},
+
+			{"settings.externalControl", "external-controller external-controller-tls"},
+			{"settings.ipv6", "ipv6"},
+
+			{"settings.dnsOverride", "dns"},
 		} {
 			m := settingsTooltipModel()
-			m.locale, m.settings.Tab, m.focus = i18n.New(lang), tc.tab, tc.id
+			m.locale, m.focus = i18n.New(lang), tc.id
 			m.width, m.height = 40, 24
 			m.theme, m.colorProfile, m.noColor = prefs.ThemeDark, colorprofile.TrueColor, false
 			m.revealContentFocus()
@@ -111,7 +111,7 @@ func TestSettingsTooltipKeepsConfigKeySecondaryInsideItsColumn(t *testing.T) {
 			t.Fatalf("width %d: expected complete help within the right column, got %+v", tc.width, box)
 		}
 		last := box.Y + box.H - 1
-		if !strings.Contains(ansi.Strip(strings.Split(m.screen, "\n")[last]), "tcp-concurrent") {
+		if !strings.Contains(ansi.Strip(strings.Split(m.screen, "\n")[last]), "ipv6") {
 			t.Fatal("missing configuration key")
 		}
 		cells := themeViewCells(m)
@@ -123,7 +123,7 @@ func TestSettingsTooltipKeepsConfigKeySecondaryInsideItsColumn(t *testing.T) {
 func TestFooterShortcutAppearsInSettingTooltipOnly(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := settingsTooltipModel()
-		m.locale, m.settings.Tab, m.focus = i18n.New(language), settings.Access, "key-hints.toggle"
+		m.locale, m.focus = i18n.New(language), "key-hints.toggle"
 		m.layout()
 		icon := findTarget(t, m, layout.TooltipPrefix+m.focus)
 		row := ansi.Strip(strings.Split(m.screen, "\n")[icon.Y])
@@ -192,12 +192,12 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 		t.Fatal("Escape should dismiss just the explanation")
 	}
 	m, _ = update(m, key("?"), special(tea.KeyTab))
-	if m.focus != "settings.tcpKeepAlive" || m.tooltip.open != "" || !strings.Contains(footer(), info) {
+	if m.focus != "settings.unifiedDelay" || m.tooltip.open != "" || !strings.Contains(footer(), info) {
 		t.Fatal("Tab did not advance directly to the next control")
 	}
 	m, _ = update(m, key("？"))
 	if m.tooltip.open != layout.TooltipPrefix+m.focus || m.keyHints.pending || m.keyHints.hidden {
-		t.Fatal("the question mark should show TCP Keep Alive help")
+		t.Fatal("the question mark should show Unified Delay help")
 	}
 	m, _ = update(m, shiftTab(), key("?"))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
@@ -213,7 +213,7 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 
 func TestSettingWithoutHelpIgnoresQuestionMark(t *testing.T) {
 	m := settingsTooltipModel()
-	m.settings.Tab, m.focus = settings.Access, "runtime-settings"
+	m.focus = "runtime-settings"
 	m.layout()
 	m, _ = update(m, key("？"))
 	if m.tooltip.open != "" || m.keyHints.pending || m.keyHints.hidden || m.focus != "runtime-settings" {
@@ -238,7 +238,7 @@ func TestTooltipRevealsFocusedSettingAfterScrolling(t *testing.T) {
 
 func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	m := settingsTooltipModel()
-	m.snapshotStale, m.focus = true, settings.Network.ID()
+	m.snapshotStale, m.focus = true, "key-hints.toggle"
 	m.layout()
 	icon := findTarget(t, m, layout.TooltipPrefix+"settings.unifiedDelay")
 	before := strings.Split(m.screen, "\n")[icon.Y]
@@ -252,50 +252,22 @@ func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	}
 }
 
-func TestProxyAuthHelpKeepsTheRowClickable(t *testing.T) {
+func TestDNSHelpKeepsTheRowClickable(t *testing.T) {
 	m := settingsTooltipModel()
-	m.settings.Tab, m.focus = settings.Access, "settings.proxyAuth"
+	m.focus = "settings.dnsOverride"
 	m.layout()
 	icon := findTarget(t, m, layout.TooltipPrefix+m.focus)
 	m, _ = click(m, icon)
 	if m.network.Open || m.busy {
-		t.Fatal("the help icon opened the account editor")
+		t.Fatal("the help icon opened the DNS editor")
 	}
 	m, _ = update(m, key("?"))
-	if m.tooltip.open != icon.ID || !strings.Contains(ansi.Strip(m.screen), "authentication") {
-		t.Fatal("missing user verification YAML key")
+	if m.tooltip.open != icon.ID || !strings.Contains(ansi.Strip(m.screen), "dns") {
+		t.Fatal("missing DNS YAML key")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	m, cmd := clickTarget(t, m, "settings.proxyAuth")
-	m, _ = update(m, actionCmd(t, cmd)())
-	if !m.network.Open || m.network.Kind != "auth" {
-		t.Fatal("clicking the row did not open the account editor")
-	}
-}
-
-func TestSettingsHelpStaysWithTheActivePane(t *testing.T) {
-	for _, tc := range []struct {
-		tab      settings.Tab
-		id, hint string
-	}{
-		{settings.Network, "settings.storeFakeIP", "settings.fakeIPHint"},
-		{settings.Resources, "settings.findProcessMode", "settings.processHint"},
-		{settings.Resources, "settings.etagSupport", "settings.etagHint"},
-		{settings.Resources, "settings.geoAutoUpdate", "settings.geoAutoUpdate.tooltip"},
-		{settings.Resources, "settings.geodataLoader", "settings.geodataLoader.tooltip"},
-	} {
-		m := settingsTooltipModel()
-		m.settings.Tab, m.focus = tc.tab, tc.id
-		m.layout()
-		icon := findTarget(t, m, layout.TooltipPrefix+tc.id)
-		m, _ = update(m, key("?"))
-		if m.tooltip.open != icon.ID || m.focus != tc.id || icon.Tooltip.Text != m.tr(tc.hint) {
-			t.Fatalf("missing contextual help for %s: %+v", tc.id, icon)
-		}
-		m, _ = update(m, special(tea.KeyEscape))
-		m, _ = click(m, findTarget(t, m, settings.Access.ID()))
-		if m.tooltip.open != "" || hasAction(m.targets, icon.ID) || hasAction(m.targets, tc.id) {
-			t.Fatalf("inactive %s control or explanation is still visible", tc.id)
-		}
+	m, _ = clickTarget(t, m, m.focus)
+	if !m.network.Open || m.network.Kind != "settings.dnsOverride" || m.tooltip.open != "" {
+		t.Fatal("clicking the row did not open the DNS editor")
 	}
 }

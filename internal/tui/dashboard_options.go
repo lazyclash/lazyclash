@@ -52,7 +52,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		items = m.layerNotifications()
 	}
 	o := m.layoutOptions()
-	o.settingsTab, o.Locale, o.Busy = m.settings.Tab, m.locale, m.busy
+	o.Locale, o.Busy = m.locale, m.busy
 	o.PlainButtons, o.Dim, o.SidebarOpen = m.lowColor(), m.dashboardDimmed(), m.sidebarOpen
 	o.Notifications, o.Spinner = items, m.spinner.View()
 	o.heldNotice = m.heldNotification()
@@ -71,9 +71,6 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		o.PendingOperation = cmp.Or(m.notification.operation.pendingKey, m.notification.operation.Key)
 	}
 	o.Now = time.Now()
-	if m.settings.Number.ID != "" {
-		o.coreNumber = &m.settings.Number
-	}
 	o.SelectedGroup = cmp.Or(m.overview.Group, m.proxies.ActiveGroup)
 	o.LanguagePreference = m.savedLanguage
 	o.Theme, o.EffectiveTheme = m.theme, m.effectiveTheme()

@@ -228,9 +228,6 @@ func (p *Model) DrawDialog(surface widget.Surface, dialog Dialog, inset int, sub
 		if p.Kind == DNSOverrideID && p.Step == "edit" && p.Core.page != "" {
 			title = p.Core.page
 		}
-		if p.Step == "review" && p.Kind == KeepAliveID {
-			title = "settings.keepAliveRestartTitle"
-		}
 	} else if access {
 		title = "access." + p.Kind + "Title"
 	} else if p.Kind == "tun" {

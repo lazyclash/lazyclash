@@ -28,13 +28,13 @@ func TestDashboardFrameSeparatesKeyboardAndPaintedRegions(t *testing.T) {
 			if !hasAction(stops, m.focus) {
 				t.Fatalf("missing keyboard focus %q", m.focus)
 			}
-			if page == "settings" && (hasAction(stops, settings.Network.ID()) || !hasAction(stops, settings.Access.ID())) {
-				t.Fatal("only the active tab should be a keyboard stop")
+			if page == "settings" && (!hasAction(stops, settings.GlobalOverrideID) || !hasAction(stops, "runtime-settings")) {
+				t.Fatal("missing first or last core setting")
 			}
 			clear(stops) // Traversal may reorder or filter the keyboard slice.
 			_, hits, _, _ := drawDashboardFrame(o, &frame)
-			if page == "settings" && !hasAction(hits, settings.Network.ID()) {
-				t.Fatal("inactive settings tab is no longer clickable")
+			if page == "settings" && !hasAction(hits, settings.GlobalOverrideID) {
+				t.Fatal("global override is no longer clickable")
 			}
 			if page == "overview" && (hasAction(hits, m.focus) || !hasAction(hits, "core.manage")) {
 				t.Fatal("overview card must leave its inner controls clickable")
@@ -48,7 +48,7 @@ func TestDashboardFrameSeparatesKeyboardAndPaintedRegions(t *testing.T) {
 	}
 }
 
-func TestDashboardFrameRefreshesAfterFocusRepairAndTabChange(t *testing.T) {
+func TestDashboardFrameRefreshesAfterFocusRepairAndUninstall(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	defer m.stopRuntime()
 	m.page, m.width, m.height = "settings", 160, 45
@@ -63,10 +63,10 @@ func TestDashboardFrameRefreshesAfterFocusRepairAndTabChange(t *testing.T) {
 		t.Fatal("focus repair painted the previous focus")
 	}
 
-	m.settings.Tab = settings.Network
+	m.snapshot.Installed = false
 	m.renderLayout()
-	if hasAction(m.targets, "runtime-settings") || !hasAction(m.targets, "settings.dnsOverride") {
-		t.Fatal("render with unchanged focus retained the previous tab's controls")
+	if hasAction(m.targets, "runtime-settings") || hasAction(m.targets, "settings.dnsOverride") {
+		t.Fatal("render with unchanged focus retained the uninstalled core's controls")
 	}
 }
 

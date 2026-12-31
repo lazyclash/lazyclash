@@ -303,6 +303,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.showMirrorGuideURL()
 		}
 	case customizationResult:
+		if v.review != nil {
+			cmd = m.reviewOverride(v.id, v.review)
+			break
+		}
 		cmd = m.acceptCustomization(v)
 	case workspaceLocalDiff:
 		m.acceptWorkspaceLocalDiff(v)
@@ -419,6 +423,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.geo.accept(v)
 	case resultMsg:
+		if v.overrideReview != nil {
+			cmd = m.reviewOverride(v.id, v.overrideReview)
+			break
+		}
 		customDocumentSaved := m.form == "profile-document" && m.profileDialogs.customization.returnFromDoc && v.actionSucceeded && v.id == m.id
 		var done bool
 		cmd, done = m.acceptActionResult(v)

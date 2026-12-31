@@ -39,8 +39,7 @@ func (m *Model) activeInputField() (*textinput.Model, string, bool) {
 			}
 		}
 		return nil, "", false
-	case layerNumber:
-		return &m.settings.Number.Input, m.settings.Number.ID, true
+
 	case layerWizard:
 		if input := m.wizardInput(); input != nil {
 			return input, m.wizard.Focus, true
@@ -98,7 +97,7 @@ func (m *Model) activeFormInput() (*textinput.Model, string, bool) {
 		if input := m.profileCreateActive(); input != nil && input.Focused() {
 			return input, profileCreateFieldID(m.profileDialogs.fields.field), true
 		}
-	} else if m.form != "tun-confirm" && m.form != lingerForm && m.form != iconPreviewForm && m.form != terminalForm && m.form != "website-list" && m.input.Focused() {
+	} else if m.form != "tun-confirm" && m.form != overrideRestartForm && m.form != lingerForm && m.form != iconPreviewForm && m.form != terminalForm && m.form != "website-list" && m.input.Focused() {
 		return &m.input, "import-input", true
 	}
 	return nil, "", false

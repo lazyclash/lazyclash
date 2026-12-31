@@ -1,11 +1,6 @@
 package settings
 
 import (
-	"strings"
-
-	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -61,14 +56,4 @@ func NetworkCard(o Options, width int) Card {
 		return Card{}
 	}
 	return settingsSection(o, width, "settings.network", rows)
-}
-
-func AccessRulesSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
-	if s.LANAllowedIPs == mihomo.DefaultLANAllowedIPs && s.LANDisallowedIPs == "" {
-		return locale.T("access.rulesDefault")
-	}
-	if s.DeniesAllSources() {
-		return locale.T("access.rulesDenyAll")
-	}
-	return locale.T("access.rulesCounts", len(strings.Fields(s.LANAllowedIPs)), len(strings.Fields(s.LANDisallowedIPs)))
 }

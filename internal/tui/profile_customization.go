@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/document"
 	"github.com/nelvko/lazyclash/internal/tui/pages/profiles/overrides"
+	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 const (
@@ -31,7 +32,6 @@ const (
 
 type customizationBackend interface {
 	overrides.Store
-	SetProfileOverrideEnabled(context.Context, string, bool) error
 	BuildProfileLocalBaseline(context.Context, app.ProfileCustomization) ([]byte, error)
 }
 
@@ -48,6 +48,7 @@ type customizationResult struct {
 	id        uint64
 	operation string
 	session   overrides.Session
+	review    *overrideRestart
 	global    *app.ProfileDocument
 	err       error
 	saveOutcome
@@ -105,12 +106,15 @@ func (m *Model) openGlobalOverride() tea.Cmd {
 	}
 	c := &m.profileDialogs.customization
 	if m.form == customizationForm && c.WorkspacePage() {
-
 		c.Open(globalOverridePage, overrides.ListID)
 	} else {
 		m.profilesUI.Blur()
 		m.form, m.name = customizationForm, ""
-		c.start("", profileGlobalOverrideAction, overrides.NewWorkspace(nil, globalOverridePage, overrides.BackID))
+		origin := profileGlobalOverrideAction
+		if m.page == "settings" {
+			origin = settings.GlobalOverrideID
+		}
+		c.start("", origin, overrides.NewWorkspace(nil, globalOverridePage, overrides.BackID))
 	}
 	c.Global, c.refreshParent = nil, false
 	c.Page.Focus = overrides.BackID
@@ -134,7 +138,7 @@ func (m *Model) runCustomizationJob(operation string, work func(context.Context)
 	return tea.Batch(func() tea.Msg {
 		result := work(ctx)
 		result.id, result.operation = id, operation
-		if result.err == nil && (operation == "save" || operation == "override") {
+		if result.review == nil && result.err == nil && (operation == "save" || operation == "override") {
 			// The write has committed. Neither follow-up read can undo it.
 			ctx, cancel := afterActionContext(ctx)
 			defer cancel()
@@ -339,7 +343,10 @@ func (m *Model) closeCustomization() {
 	c := m.profileDialogs.customization
 	m.profileDialogs.customization = customizationEditor{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""
-	if c.origin == profileGlobalOverrideAction {
+	if c.origin == settings.GlobalOverrideID {
+		m.focus = c.origin
+		m.revealContentFocus()
+	} else if c.origin == profileGlobalOverrideAction {
 		m.focus = c.origin
 	} else {
 		m.focusProfileByID(c.id)
@@ -427,16 +434,7 @@ func (m *Model) changeGlobalCustomizationOverride(remove bool) tea.Cmd {
 	if remove {
 		c.Page.Focus = overrides.EditID
 	}
-	backend, documents, global := m.backend.(customizationBackend), m.backend, *c.Global
-	return m.runCustomizationJob("override", func(ctx context.Context) customizationResult {
-		var err error
-		if remove {
-			err = documents.SaveProfileDocument(ctx, global, nil)
-		} else {
-			err = backend.SetProfileOverrideEnabled(ctx, "", !global.OverrideEnabled)
-		}
-		return customizationResult{err: err}
-	})
+	return m.saveOverride(app.OverrideEdit{Document: *c.Global, Toggle: !remove}, nil)
 }
 
 func (m *Model) editCustomizationOverride() tea.Cmd {

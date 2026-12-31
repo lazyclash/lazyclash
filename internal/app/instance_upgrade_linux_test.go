@@ -75,6 +75,25 @@ func TestInstanceUpgradePreservesCoreAndConfiguration(t *testing.T) {
 	}
 }
 
+func TestInstanceUpgradeKeepsDeployedYAMLWhenDisablingTUN(t *testing.T) {
+	a, svc := installedApp(t)
+	attachTUN(t, a, svc)
+	testutil.NoError(t, a.SetTUN(t.Context(), true))
+	m, deployed, err := a.loadCurrent()
+	testutil.NoError(t, err)
+	// Prior releases wrote instance settings absent from the subscription.
+	raw := append(bytes.Clone(deployed.raw), []byte("tcp-concurrent: true\nkeep-alive-idle: 73\nprofile: {store-fake-ip: true}\n")...)
+	testutil.NoError(t, a.publishProfileRefresh(t.Context(), deployed.target, m, raw))
+	previousInstallation(t, a)
+	approve := func(context.Context, bool) (bool, error) { return true, nil }
+	testutil.NoError(t, a.UpgradeInstance(t.Context(), approve))
+	cfg := appliedConfigFields(t, a)
+	if cfg["tun"].(map[string]any)["enable"] != false || cfg["tcp-concurrent"] != true ||
+		cfg["keep-alive-idle"] != 73 || cfg["profile"].(map[string]any)["store-fake-ip"] != true {
+		t.Fatal("turning off the previous TUN lost the deployed settings")
+	}
+}
+
 func TestInstanceUpgradeRequiresConsentForPreviousTUN(t *testing.T) {
 	for _, decision := range []string{"no-tty", "no", "cancel", "yes", "configuration-changed", "validation-failed"} {
 		t.Run(decision, func(t *testing.T) {

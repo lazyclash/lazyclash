@@ -204,6 +204,9 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 
 func (m *Model) saveProfileEditor(raw []byte) tea.Cmd {
 	state := m.profileDialogs.editor
+	if state.document.Kind == app.ProfileOverrides {
+		return m.saveOverride(app.OverrideEdit{Document: state.document, Text: raw}, nil)
+	}
 	label := m.tr("profile_editor.saving")
 	success := m.tr("profile_editor.saved")
 	if state.document.Remote {

@@ -30,6 +30,7 @@ type resultMsg struct {
 	// snapshot can finish without reading or invalidating it.
 	keepSnapshot      bool
 	ipv6Review        *ipv6Review
+	overrideReview    *overrideRestart
 	failedTUN         *rejectedTUNSettings
 	savedProfile      *app.ProfileSaveResult
 	completedImport   *app.ProfileSaveResult
@@ -185,7 +186,7 @@ func (m *Model) beginAction(label string, work func(context.Context) resultMsg, 
 		defer stop()
 		result := work(ctx)
 		result.id, result.previousProfile = id, previousProfile
-		result.actionSucceeded = result.err == nil && result.ipv6Review == nil
+		result.actionSucceeded = result.err == nil && result.ipv6Review == nil && result.overrideReview == nil
 		if result.keepSnapshot || refresh.Err() != nil {
 			return result
 		}
@@ -327,7 +328,6 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	}
 	if !m.handleStartPortResult(v, startCancelled) {
 		m.finishInstallStart(v)
-
 	}
 	if !startCancelled && v.err == nil && v.actionSucceeded && v.hasSnapshot && m.notification.operation.Key == "terminal-proxy" {
 		m.offerTerminalActivation()
@@ -337,9 +337,6 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	}
 	if v.savedProfile != nil {
 		return m.finishProfileSave(*v.savedProfile, startCancelled), false
-	}
-	if m.numberSave != nil {
-		return m.finishCoreNumber(v), false
 	}
 	return nil, false
 }

@@ -78,8 +78,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.dialogPointer = ""
 	}
 	switch layer {
-	case layerNumber:
-		return m.updateCoreNumber(v), false
+
 	case layerProviders:
 		frame := m.providerFrame()
 		return m.applyProviderFrame(frame, frame.Key(v)), false
@@ -137,10 +136,6 @@ func (m *Model) showPageKeyboardFocus() {
 func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	var cmd tea.Cmd
 	key := v.String()
-	// A held Tab must not navigate past a pending save before its result arrives.
-	if v.IsRepeat && m.numberSave != nil && (shortcuts.Next.Matches(v) || shortcuts.Previous.Matches(v)) {
-		return nil, false
-	}
 	// Editors have already consumed typed text, including a held g.
 	if v.IsRepeat && shortcuts.Refresh.Matches(v) {
 		return nil, false
@@ -173,7 +168,7 @@ func (m *Model) pageKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.websiteMenuKey(key) {
 		return cmd, false
 	}
-	if m.settingsTabNavigation(key) || m.settingsDirectionKey(key) || m.segmentNavigation(key) {
+	if m.settingsDirectionKey(key) || m.segmentNavigation(key) {
 		m.showPageKeyboardFocus()
 		return cmd, false
 	}
@@ -374,6 +369,8 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.terminalPromptKey(k)
 	case iconPreviewForm:
 		return m.confirmationKey(k, &m.iconPreviewFocus, "icons", m.iconPreviewAction)
+	case overrideRestartForm:
+		return m.confirmationKey(k, &m.profileDialogs.restart.focus, "overrideRestart", m.overrideRestartAction)
 	case lingerForm:
 		return m.confirmationKey(k, &m.lingerFocus, "linger", m.lingerConfirmationAction)
 	case "editor-preference", "source", clientPreferenceForm:

@@ -26,6 +26,9 @@ func openNetworkAccessForm(t *testing.T, id string, current app.RuntimeSettings,
 	m := focusedPortsEntry(b, 160, 45)
 	m.locale = i18n.New(i18n.Chinese)
 	m.layout()
+	if id == network.AccessRulesID || id == network.ProxyAuthID {
+		m = openLANEditor(t, m)
+	}
 	m, cmd := clickTarget(t, m, id)
 	m, _ = update(m, actionCmd(t, cmd)())
 	return m
@@ -58,7 +61,7 @@ func TestAccessRulesSaveChangedNetworksAfterResize(t *testing.T) {
 	m = finishDirectSave(t, m, cmd)
 	want := s
 	want.LANDisallowedIPs = "192.168.1.7/32\nfd00::1/128"
-	if m.network.Result.Settings != want {
+	if m.network.Current != want {
 		t.Fatal("saving the normalized deny list modified another setting")
 	}
 }
@@ -103,14 +106,20 @@ func TestAccessRulesSummary(t *testing.T) {
 		_, rules, err := mihomo.ConfigProxyAccess([]byte(tc.config))
 		testutil.NoError(t, err)
 		for lang, value := range map[string]string{i18n.Chinese: tc.zh, i18n.English: tc.en} {
-			o := dashboardOptions{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot()}
-			o.Snapshot.RuntimeSettings.AccessRules = rules
-			want := o.Locale.T("settings.accessRules") + " ⓘ " + value
+			saved := settingsTestSnapshot().RuntimeSettings
+			saved.AccessRules = rules
+			m := openNetworkAccessForm(t, "settings.allowLAN", saved)
+			m.locale = i18n.New(lang)
 			for _, width := range []int{40, 160} {
-				body, hits := bodyText(o.settingsView().Layout(width).Block)
-				row := settingsPaintedTarget(t, body, hits, "settings.accessRules")
-				if got := strings.Join(strings.Fields(row), " "); got != want {
-					t.Errorf("%s/%d columns, %s: got %q, want %q", lang, width, tc.config, got, want)
+				m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
+				hit := findTarget(t, m, network.AccessRulesID)
+				var lines []string
+				for _, row := range strings.Split(m.screen, "\n")[hit.Y : hit.Y+hit.H] {
+					lines = append(lines, strings.TrimSpace(ansi.Strip(ansi.Cut(row, hit.X+2, hit.X+hit.W-2))))
+				}
+				if got := network.AccessRulesSummary(saved, m.locale); got != strings.TrimSuffix(value, " ❯") ||
+					!strings.Contains(strings.Join(strings.Fields(strings.Join(lines, " ")), " "), got) {
+					t.Errorf("%s/%d columns, %s: got %q, want %q", lang, width, tc.config, got, value)
 				}
 			}
 		}
@@ -147,14 +156,14 @@ func TestLANEditorSavesSwitchAndAddressTogether(t *testing.T) {
 	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
 	s.BindAddress = "10.0.0.8"
 	m := openNetworkAccessForm(t, "settings.allowLAN", s, app.BindAddressOption{Address: "[fd00::20]", Interface: "eth0"})
-	if m.network.Focus != network.AllowLANID || !slices.Equal(m.network.Controls, []string{network.AllowLANID, "ports.cancel"}) {
+	if m.network.Focus != network.AllowLANID || !slices.Equal(m.network.Controls, []string{network.AllowLANID, network.AccessRulesID, network.ProxyAuthID, "ports.cancel"}) {
 		t.Fatalf("unexpected controls with LAN disabled: %v", m.network.Controls)
 	}
 	if body := ansi.Strip(m.network.Viewport.View()); !strings.Contains(body, s.BindAddress) || !strings.Contains(strings.Join(strings.Fields(body), ""), strings.Join(strings.Fields(m.tr("access.bindReadOnly")), "")) {
 		t.Fatalf("read-only address or its explanation is missing: %s", body)
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.network.Focus != "ports.cancel" {
+	if m.network.Focus != network.AccessRulesID {
 		t.Fatal("Tab should skip the read-only bind address")
 	}
 	m, _ = update(m, shiftTab(), special(tea.KeySpace))
@@ -433,16 +442,38 @@ func TestAccessDialogReturnRevealsTheWholeWrappedSummary(t *testing.T) {
 	m := openNetworkAccessForm(t, id, s)
 	m.locale = i18n.New(i18n.English)
 	m.width, m.height = 40, 24
-	m.snapshot.RuntimeSettings.LANDisallowedIPs = "192.0.2.90/32"
-	// The short, pre-edit summary occupied the last row of the viewport.
-	hit := findTarget(t, Model{targets: m.contentTargets()}, id)
-	if hit.H != 2 {
-		t.Fatal("test requires the new summary to wrap")
-	}
-	m.scroll = hit.Y + 1 - dashboardGeometry(m.navigationOptions()).Height
+	m.network.Textarea(network.DeniedNetworksID).SetValue("192.0.2.90/32")
 	m.layout()
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.focus != id || !strings.Contains(ansi.Strip(m.screen), "2 allowed · 1 denied ❯") {
+	m, cmd := clickTarget(t, m, "ports.save")
+	m = finishDirectSave(t, m, cmd)
+	if m.network.Focus != id || !strings.Contains(ansi.Strip(m.screen), "2 allowed · 1 denied") {
 		t.Fatal("the footer hid the second line of the returned setting")
+	}
+}
+
+func TestLANChildSavesPreservePortBindingDraftAndRebaseRules(t *testing.T) {
+	current := settingsTestSnapshot().RuntimeSettings
+	current.LANAllowedIPs = mihomo.DefaultLANAllowedIPs
+	m := openNetworkAccessForm(t, "settings.allowLAN", current)
+	defer m.stopRuntime()
+	m, _ = clickTarget(t, m, network.AllowLANID)
+	m.network.Field(network.BindAddressID).SetValue("127.0.0.1")
+	m, open := clickTarget(t, m, network.AccessRulesID)
+	m, _ = update(m, actionCmd(t, open)())
+	m.network.Textarea(network.DeniedNetworksID).SetValue("192.0.2.4/32")
+	m.layout()
+	m, save := clickTarget(t, m, "ports.save")
+	m = finishDirectSave(t, m, save)
+	proposal, changed := m.networkEditor().AccessProposal()
+	if !changed || !proposal.AllowLAN || proposal.BindAddress != "127.0.0.1" ||
+		proposal.LANDisallowedIPs != "192.0.2.4/32" || m.network.Current.AllowLAN ||
+		m.network.Current.BindAddress != current.BindAddress {
+		t.Fatal("saving rules lost the LAN draft or published it early")
+	}
+	m, open = clickTarget(t, m, network.ProxyAuthID)
+	m, _ = update(m, actionCmd(t, open)(), special(tea.KeyEscape))
+	after, changed := m.networkEditor().AccessProposal()
+	if !changed || proposal != after || m.network.Focus != network.ProxyAuthID {
+		t.Fatal("closing the account editor lost the LAN draft or saved rules")
 	}
 }

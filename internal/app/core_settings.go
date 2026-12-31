@@ -57,22 +57,26 @@ func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
 			return err
 		}
 		defer candidate.Close()
-		if previous.GeoAutoUpdate != next.GeoAutoUpdate || previous.GeoUpdateInterval != next.GeoUpdateInterval {
-			status, err := a.profileServiceStatus(ctx)
-			if err != nil {
-				return err
-			}
-			if !m.GeoScheduleAtStart.pending(status, previous) {
-				m.GeoScheduleAtStart = &runningGeoSchedule{profileProcess(status), previous.GeoAutoUpdate, previous.GeoUpdateInterval}
-			}
-			if !m.GeoScheduleAtStart.pending(status, next) {
-				m.GeoScheduleAtStart = nil
-			}
-			return a.publishProfileGeneration(ctx, base.target, m, cfg, status, generationUpdate{apply: controller.Client.Reload}, candidate)
-		}
 		change := generationUpdate{apply: controller.ConfigUpdateForSetting(key, next)}
-		return a.publishProfileRefreshUpdate(ctx, base.target, m, cfg, candidate, change)
+		return a.publishCoreSettings(ctx, base.target, m, previous, cfg, candidate, change)
 	})
+}
+
+func (a *App) publishCoreSettings(ctx context.Context, target string, m manifest, previous mihomo.GeneralSettings, cfg []byte, candidate *geoCandidate, change generationUpdate) error {
+	if previous.GeoSchedule() != m.CoreSettings.GeoSchedule() {
+		status, err := a.profileServiceStatus(ctx)
+		if err != nil {
+			return err
+		}
+		if !m.GeoScheduleAtStart.pending(status, previous) {
+			m.GeoScheduleAtStart = &runningGeoSchedule{profileProcess(status), previous.GeoAutoUpdate, previous.GeoUpdateInterval}
+		}
+		if !m.GeoScheduleAtStart.pending(status, m.CoreSettings) {
+			m.GeoScheduleAtStart = nil
+		}
+		return a.publishProfileGeneration(ctx, target, m, cfg, status, change, candidate)
+	}
+	return a.publishProfileRefreshUpdate(ctx, target, m, cfg, candidate, change)
 }
 
 func (a *App) checkCoreChange(ctx context.Context, m manifest, cfg []byte) (*geoCandidate, error) {

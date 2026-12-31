@@ -62,7 +62,7 @@ func TestSettingsSelectKeepsSquareFieldAndProtectsPreviousControl(t *testing.T) 
 func TestSettingsSelectColumnsAlignByGroup(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		for _, width := range []int{22, 26, 40, 56, 120} {
-			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, Snapshot: settingsTestSnapshot(), settingsTab: settings.Resources}.settingsView()
+			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, Snapshot: settingsTestSnapshot()}.settingsView()
 			check := func(card settings.Card, ids ...string) {
 				t.Helper()
 				group := Model{targets: card.Targets}
@@ -85,10 +85,7 @@ func TestSettingsSelectColumnsAlignByGroup(t *testing.T) {
 			}
 			check(settings.Interface(o, width), "settings.language", "settings.startPage", "settings.theme", "settings.iconStyle")
 			card := settings.Mihomo(o, width)
-			check(card, "settings.logLevel", "settings.findProcessMode")
-			if width >= 40 {
-				check(card, "settings.geodataLoader")
-			}
+			check(card, "settings.logLevel")
 		}
 	}
 }

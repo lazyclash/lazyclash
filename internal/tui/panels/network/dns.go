@@ -184,9 +184,12 @@ func (p *Model) DNSRuleMenu(id string) bool {
 	return true
 }
 
-func (p *Model) DNSRouteQuery(id string) (string, bool) {
+func (p *Model) DNSQueryDomain(id string) (string, bool) {
 	c := p.Core
-	if id != routeQueryID || c == nil || c.page != "dns.menu" {
+	if p.Kind == DNSOverrideID && c != nil && c.page == "" && id == DNSQueryID {
+		return "", true
+	}
+	if p.Kind != DNSOverrideID || id != routeQueryID || c == nil || c.page != "dns.menu" {
 		return "", false
 	}
 	return c.rules[c.index].Domain, true

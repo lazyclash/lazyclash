@@ -82,9 +82,5 @@
   "dns.upstreamRule": "One address per line. Leave blank to inherit.",
   "dns.tun": "TUN enables core DNS when handling DNS traffic.",
   "dns.serverCount": "Addresses: %d",
-  "dns.choiceKeys": "←→ Move · Enter Select · Tab Next · Esc Cancel",
-  "keepalive.enable": "Enable TCP Keep Alive",
-  "keepalive.seconds": "s",
-  "keepalive.description": "Positive whole seconds. Leave blank to keep saved values.",
-  "keepalive.invalid": "Enter a positive whole number of seconds or leave blank to keep the saved value."
+  "dns.choiceKeys": "←→ Move · Enter Select · Tab Next · Esc Cancel"
 }

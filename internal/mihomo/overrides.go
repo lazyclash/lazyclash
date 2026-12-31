@@ -152,7 +152,6 @@ func (p instancePolicy) describe(cfg, global, local map[string]any, report *Conf
 		record(key, EditSourceSettings, true)
 	}
 	// These mappings are edited by key, not replaced wholesale.
-	record("profile."+storeFakeIPKey, EditSourceSettings, true)
 	record("dns."+dnsListenKey, EditSourceSettings, true)
 	for _, name := range controllerTLSFields {
 		record("tls."+name, EditSourceSettings, true)

@@ -8,7 +8,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/shortcuts"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/panels/core"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -195,7 +194,7 @@ func (m *Model) ctrlCHasDraft() bool {
 		}
 	}
 	switch m.form {
-	case "profile-document":
+	case "profile-document", overrideRestartForm:
 		// The original external editor's recovery file is kept on exit.
 		return m.profileDialogs.editor.inline != nil && m.profileDialogs.editor.inline.dirty
 	case "profile-settings":
@@ -223,10 +222,6 @@ func (m *Model) ctrlCHasDraft() bool {
 		if !p.Applied && p.Changed() {
 			return true
 		}
-	}
-	if id := m.settings.Number.ID; id != "" {
-		_, value, _ := settings.NumberSetting(id, m.snapshot.CoreSettings)
-		return m.settings.Number.Input.Value() != value
 	}
 	w := &m.wizard
 	if m.downloads.Open || w.Inline && m.inlineInstallVisible() {

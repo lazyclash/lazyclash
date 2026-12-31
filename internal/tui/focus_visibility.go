@@ -54,9 +54,6 @@ func (o dashboardOptions) visibilityHint(targets []layout.Region, notifications 
 		}
 	}
 	if o.EditingInput {
-		if o.coreNumber != nil && !visibleInput(targets, o.coreNumber.ID) {
-			return "navigation.hints.dialogBack"
-		}
 		if !o.InlineInstall && o.Focus != "profiles.url" {
 			return ""
 		}

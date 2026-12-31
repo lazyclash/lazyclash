@@ -112,6 +112,9 @@ func (m Editor) AccessFields(d *modal.Document) {
 	switch m.Panel.Kind {
 	case "lan", "rules":
 		m.drawNetworkAccess(d)
+		if m.Panel.Kind == "lan" {
+			m.accessLinks(d)
+		}
 	case "auth":
 		m.proxyAuthEdit(d)
 	case "proxy":
@@ -130,6 +133,7 @@ func (m Editor) AccessFields(d *modal.Document) {
 		if m.Height >= 22 {
 			d.Blank()
 		}
+		m.savedProxyAddress(d)
 	case "control":
 		m.accessControlFields(d)
 	}

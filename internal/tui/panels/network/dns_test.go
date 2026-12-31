@@ -92,7 +92,7 @@ func TestDNSRouteEditor(t *testing.T) {
 		t.Fatal("selection changed page")
 	}
 	action(p.dnsKey("m"))
-	if name, ok := p.DNSRouteQuery(routeQueryID); !ok || name != want.Domain {
+	if name, ok := p.DNSQueryDomain(routeQueryID); !ok || name != want.Domain {
 		t.Fatal(name, ok)
 	}
 	action(removeID)

@@ -24,7 +24,7 @@ type Page struct {
 }
 
 // Layout places cards in reading order. Each row shares the height of its
-// tallest card, so switching tabs does not move either card below it.
+// tallest card.
 func (o Options) Layout(width int) Page {
 	saving := o.Busy && IsSwitchSave(o.PendingOperation)
 	savingHints := o.KeyHintsPending
@@ -37,7 +37,7 @@ func (o Options) Layout(width int) Page {
 		if id == "key-hints.toggle" {
 			return savingHints
 		}
-		return saving && !IsTabID(id)
+		return saving
 	}
 	if locked(layout.HoverOwner(o.Hover)) {
 		o.Hover = ""

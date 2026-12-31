@@ -484,15 +484,11 @@ func (p *Model) setControlEnabled(enabled bool) {
 func (m Editor) LoadAccess(generation, secret string, addresses []app.BindAddressOption) {
 	p := m.Panel
 	m.InitAccess()
+	p.Access.Generation = generation
 	switch p.Kind {
 	case "control":
-		p.Access.Generation, p.Access.SavedSecret = generation, secret
+		p.Access.SavedSecret = secret
 		p.Access.Inputs["ports.secret"].SetValue(secret)
-		if p.PendingControlToggle != nil {
-			p.setControlEnabled(*p.PendingControlToggle)
-			p.PendingControlToggle = nil
-			p.Focus = ControlEnabledID
-		}
 	case "lan":
 		m.initBindMenu(addresses)
 		if p.PendingLANToggle != nil {

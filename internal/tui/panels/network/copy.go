@@ -4,7 +4,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (p *Model) CopyCredentialField(action string) string {
@@ -82,3 +88,43 @@ type CopyTarget struct {
 const CopyAccountPrefix = "ports.copyUser."
 
 func CopyAccountID(index int) string { return CopyAccountPrefix + strconv.Itoa(index) }
+
+const CopyAddressID = "settings.copyProxyAddress"
+
+func (p *Model) copyAddressHint() string {
+	if p.Current.ProxyUserCount > 0 {
+		return CopyAddressID
+	}
+	return "settings.copyPlainProxyAddress"
+}
+
+// Copy the published endpoint, never an unsaved port or an account password
+// from an editor. Keep the label explicit when a different port is drafted.
+func (m Editor) savedProxyAddress(d *modal.Document) {
+	p := m.Panel
+	user := ""
+	if p.Current.ProxyUserCount > 0 {
+		user = m.Locale.T("settings.proxyUserinfo")
+	}
+	address := p.Current.ProxyAddress(user)
+	if address == "" {
+		return
+	}
+	label := m.Locale.T("settings.proxyAddress")
+	if p.Changed() {
+		label = m.Locale.T("access.savedAddress")
+	}
+	d.Label(label)
+	lines := termtext.WrapProxyAddress(m.Locale.ProxyAddress(address), d.Width)
+	for _, line := range lines[:len(lines)-1] {
+		d.Line(line)
+	}
+	last := lines[len(lines)-1]
+	button := m.copyButton(CopyAddressID, p.copyAddressHint(), true)
+	if ansi.StringWidth(last)+ansi.StringWidth(button.Lines[0])+1 > d.Width {
+		d.Line(last)
+		AppendAccessFields(d, 0, button)
+	} else {
+		AppendAccessFields(d, 1, layout.Block{Lines: []string{theme.Render(last, theme.Foreground, theme.ModalBackground, false)}}, button)
+	}
+}

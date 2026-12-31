@@ -9,7 +9,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/prefs"
-	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 	"github.com/nelvko/lazyclash/internal/tui/widget"
@@ -26,9 +25,6 @@ const (
 	settingsSwitch
 	settingsLink
 	settingsReadOnly
-	settingsAddress
-	settingsGroup
-	settingsTabStrip
 )
 
 type settingsRow struct {
@@ -80,17 +76,6 @@ func (o Options) Select(id string) widget.Select {
 		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, prefs.ThemeDark)}
 	case "settings.logLevel":
 		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
-	case "settings.geodataLoader":
-		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []widget.MenuItem{
-			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
-			{ID: "standard", Label: o.Locale.T("settings.loaderStandard")},
-		}}
-	case "settings.findProcessMode":
-		return widget.Select{Icons: o.Icons, Layout: widget.SelectColumn, Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []widget.MenuItem{
-			{ID: "strict", Label: o.Locale.T("settings.processAsNeeded")},
-			{ID: "always", Label: o.Locale.T("settings.processAlways")},
-			{ID: "off", Label: o.Locale.T("settings.processOff")},
-		}}
 	}
 	return widget.Select{}
 }
@@ -106,8 +91,6 @@ func selectColumnWidth(rows []settingsRow) int {
 	width := 0
 	for _, row := range rows {
 		switch row.control {
-		case settingsGroup, settingsTabStrip:
-			return width
 		case settingsSelect:
 			width = max(width, row.selector.CompactWidth())
 		}
@@ -121,10 +104,6 @@ func (o Options) switchRow(id, label string) settingsRow {
 		actions: []action{{id: id, enabled: control.Enabled()}}}
 }
 
-func (o Options) group(id string) settingsRow {
-	return settingsRow{label: o.Locale.T(id), control: settingsGroup}
-}
-
 // Keep keyboard focus distinct from both the card and the inactive rail in ANSI 256.
 func (o Options) markSettingsRow() bool {
 	return o.Monochrome || o.EffectiveTheme == prefs.ThemeLight
@@ -133,7 +112,7 @@ func (o Options) markSettingsRow() bool {
 // Navigation, hints and tooltips use the logical focus even when the settings
 // control itself has no visible focus indicator.
 func (o Options) settingsControlAppearance() Options {
-	if o.PlainButtons || o.Monochrome || o.Dim || o.OpenSelect != "" || o.Number != nil {
+	if o.PlainButtons || o.Monochrome || o.Dim || o.OpenSelect != "" {
 		o.Hover = ""
 	}
 	if o.PointerFocus || o.OpenSelect == o.Focus {
@@ -159,41 +138,15 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 	for _, row := range rows {
 		labelColumn = max(labelColumn, ansi.StringWidth(row.label))
 	}
-	grouped := len(rows) > 0 && (rows[0].control == settingsGroup || rows[0].control == settingsTabStrip)
-	rowIndent := 0
-	if grouped && width >= 44 {
-		rowIndent = 2
-	}
-	selectWidth := 0
+	selectWidth := min(inner, selectColumnWidth(rows))
 	for i, row := range rows {
-		heading := row.control == settingsGroup || row.control == settingsTabStrip
-		if heading {
-			selectWidth = 0
-		} else if row.control == settingsSelect {
-			if selectWidth == 0 {
-				selectWidth = min(inner-rowIndent, selectColumnWidth(rows[i:]))
-			}
+		if row.control == settingsSelect {
 			row.selectWidth = selectWidth
 		}
-		if i == 0 && !grouped {
+		if i == 0 {
 			b.Lines = append(b.Lines, blank)
-		} else if i == 0 || rows[i-1].control != settingsTabStrip {
-			// The tab strip already ends with a full row for its divider.
-			priority := beforeHeading
-			if !heading {
-				priority = gapBetween(rows[i-1].control, row.control)
-			}
-			b.gaps = append(b.gaps, cardGap{len(b.Lines), priority})
-		}
-		if row.control == settingsTabStrip {
-			b.Append(settingsTabs(o, width, inset))
-			continue
-		}
-		if row.control == settingsGroup {
-			for _, line := range strings.Split(layout.Wrap(row.label, inner), "\n") {
-				b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Accent, theme.Panel, o.Dim))
-			}
-			continue
+		} else {
+			b.gaps = append(b.gaps, cardGap{len(b.Lines), gapBetween(rows[i-1].control, row.control)})
 		}
 		var rowID string
 		focused, hovered := false, false
@@ -218,7 +171,7 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 			// Mist keeps its keyboard marker visible over the hover background.
 			surface = theme.SettingsRowHover
 		}
-		item := renderSettingsRow(o, row, inner-rowIndent, min(28, labelColumn), surface)
+		item := renderSettingsRow(o, row, inner, min(28, labelColumn), surface)
 		for y, line := range item.Lines {
 			prefix := padding
 			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
@@ -228,7 +181,7 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 				}
 				prefix = marker + padding[1:]
 			}
-			item.Lines[y] = theme.Render(prefix+layout.Pad(strings.Repeat(" ", rowIndent)+line, inner)+padding, theme.Foreground, surface, o.Dim)
+			item.Lines[y] = theme.Render(prefix+layout.Pad(line, inner)+padding, theme.Foreground, surface, o.Dim)
 		}
 		for j := range item.Targets {
 			hit := &item.Targets[j]
@@ -236,7 +189,7 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 			if row.control == settingsLink && !hit.TooltipOnly() && hit.InputWidth == 0 {
 				*hit = layout.Region{ID: hit.ID, W: width, H: len(item.Lines)}
 			} else {
-				hit.X += inset + rowIndent
+				hit.X += inset
 			}
 		}
 		if !o.PlainButtons && !o.Monochrome && !o.Dim && (rowID != "" || surface != theme.Panel) {
@@ -253,9 +206,6 @@ func settingsSection(o Options, width int, id string, rows []settingsRow) Card {
 }
 
 func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surface string) layout.Block {
-	if o.Number != nil && len(row.actions) == 1 && row.actions[0].id == o.Number.ID {
-		return o.Number.row(row.label, inner, surface)
-	}
 	var b layout.Block
 	note, noteColor := row.note, row.noteColor
 	style := func(s, color string) string { return theme.Render(s, color, surface, o.Dim) }
@@ -300,7 +250,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 	}
 	// A shared label column keeps values close to their names on wide cards.
 	// Long labels, values and action groups flow below instead of truncating.
-	valueWithAction := (row.control == settingsTrailing || row.control == settingsAddress) && row.rightAlign && row.value != ""
+	valueWithAction := row.control == settingsTrailing && row.rightAlign && row.value != ""
 	if row.value != "" && row.control != settingsLink && !valueWithAction {
 		valueWidth := ansi.StringWidth(row.value)
 		column := labelColumn + 2
@@ -372,9 +322,6 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 					caption = o.Decorations.TrailingIcon(caption, settingsDetailChevron, ink)
 				}
 				face = style(caption, ink)
-			case settingsAddress:
-				options.Kind, options.Compact = widget.ButtonIcon, true
-				face = widget.Button(action.label, options)
 			case settingsSwitch:
 				if action.id == row.configAction {
 					options.Kind = widget.ButtonInlineIcon
@@ -399,13 +346,6 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 		prefix := ""
 		if valueWithAction {
 			value, gap := row.value, 1
-			if row.control == settingsAddress {
-				lines := termtext.WrapProxyAddress(value, inner)
-				for _, line := range lines[:len(lines)-1] {
-					addTrailingLine(line, color)
-				}
-				value, gap = lines[len(lines)-1], 0
-			}
 			if w := ansi.StringWidth(value) + gap; w+total <= inner {
 				prefix = style(value+strings.Repeat(" ", gap), color)
 				total += w
@@ -456,13 +396,8 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 			case settingsTrailing, settingsInline:
 				hit.HoverInset = 2
 			}
-			// Keep the credential warning available across the entire copy target.
-			if o.Tooltips {
-				if row.tip.Text == "" && row.inlineNote != "" && !inlineNoteShown {
-					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: row.inlineNote, OnFocus: true}
-				} else if action.id == "settings.copyProxyAddress" {
-					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(CopyAddressHint(o.Snapshot.RuntimeSettings.ProxyUserCount, "tooltip.copy")), OnFocus: true}
-				}
+			if o.Tooltips && row.tip.Text == "" && row.inlineNote != "" && !inlineNoteShown {
+				hit.Tooltip = layout.Tooltip{Owner: action.id, Text: row.inlineNote, OnFocus: true}
 			}
 			b.Targets = append(b.Targets, hit)
 		}
