@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/internal/modal"
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -26,6 +27,10 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 		Decorations: d.Decorations,
 		Variant:     widget.LineTabs, Surface: theme.ModalBackground, Inset: min(1, d.Width/3), Gap: 4,
 		Selected: "method-" + method, PointerFocus: d.Pointer, Focused: v.Focus, Hovered: d.Hover, Plain: v.Monochrome,
+	}
+	// Keep all four methods within two rows in a 40-column terminal.
+	if d.Width < 48 {
+		tabs.Gap = 2
 	}
 	for _, method := range v.Methods() {
 		tabs.Items = append(tabs.Items, widget.Tab{ID: "method-" + method, Label: d.Locale.T("wizard.method." + method)})
@@ -49,11 +54,7 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 	case download.MethodDirect:
 		d.Line(d.Locale.T("wizard.network.direct_help"))
 	case download.MethodEnvironment:
-		status, err := download.EnvironmentStatus()
-		if err != nil {
-			status = "invalid"
-		}
-		d.Line(d.Locale.T("wizard.environment." + status))
+		environmentDetails(&d)
 	case download.MethodAccelerated:
 		address("prefix", "wizard.network.prefix", "wizard.network.prefixHelp", &v.Prefix)
 		links := networkview.MirrorLinks(d.Width, "", d.Locale, widget.ControlState{
@@ -117,6 +118,34 @@ func (v View) Document(d modal.Document) (modal.Document, []modal.Action, string
 		{ID: "test", Label: testLabel},
 		{ID: "save-network", Label: d.Locale.T("wizard.network.save")},
 	}, d.Locale.T("wizard.network.title")
+}
+
+func environmentDetails(d *modal.Document) {
+	proxy, err := download.EnvironmentStatus()
+	switch {
+	case err != nil:
+		d.Line(d.Locale.T("wizard.environment.invalid", proxy.Source))
+	case proxy.Bypassed:
+		d.Line(d.Locale.T("wizard.environment.bypassed", proxy.Source))
+	case proxy.Source == "":
+		d.Line(d.Locale.T("wizard.environment.missing"))
+	default:
+		address := widget.InputLabel{Text: d.Locale.T("wizard.environment.address")}
+		source := widget.InputLabel{Text: d.Locale.T("wizard.environment.source")}
+		fields := widget.NewFieldLayout(d.Width, 36, d.Icons, address, source)
+		row := func(label widget.InputLabel, lines []string) {
+			caption := fields.Caption(label, theme.Muted, theme.ModalBackground, false, d.Decorations)
+			d.Lines = append(d.Lines, fields.Place(caption, layout.Block{Lines: lines}, 0).Lines...)
+		}
+		row(address, termtext.WrapProxyAddress(layout.Clean(proxy.Address), fields.Width))
+		if fields.Offset == 0 {
+			d.Value(source.Text, proxy.Source)
+		} else {
+			row(source, []string{proxy.Source})
+		}
+		d.Blank()
+		d.Hint(d.Locale.T("wizard.environment.help"))
+	}
 }
 
 func (m *Model) ShowChecks(d *modal.Document, focus string) {

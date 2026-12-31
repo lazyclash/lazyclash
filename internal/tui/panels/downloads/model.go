@@ -74,8 +74,7 @@ func (m *Model) Changed() bool { return m.Route() != m.Base() }
 
 func (m *Model) Methods() []string {
 	methods := []string{download.MethodDirect, download.MethodAccelerated, download.MethodProxy}
-	status, err := download.EnvironmentStatus()
-	if status != "missing" || err != nil || m.Saved.Method == download.MethodEnvironment || m.Draft.Method == download.MethodEnvironment {
+	if m.Saved.Method == download.MethodEnvironment || m.Draft.Method == download.MethodEnvironment || download.HasEnvironmentProxy() {
 		methods = append(methods, download.MethodEnvironment)
 	}
 	return methods

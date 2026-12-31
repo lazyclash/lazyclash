@@ -205,6 +205,8 @@ python3 scripts/onboarding-pty.py --binary .test-artifacts/onboarding/tui.test -
 python3 scripts/input-fields-pty.py --scenario website-address --scenario advanced-agent --scenario editor-command
 ```
 
+`settings-pty.py --download-only` 用虚构的代理账号和密码检查「环境变量代理」。在 160×45、80×24、40×24 和 40×16 下核对完整地址和变量名，确认切换标签后地址消失。测试还覆盖镜像预览、模拟连接测试、保存和取消。分享真实终端截图前，请检查是否包含代理凭据。
+
 `settings-pty.py --ports-only` 检查代理端口的分组和对齐、随机选号、开关悬停、停用后的端口保留、键盘焦点及保存。连续点击随机图标时，输入框、下一行和底部按钮应保持原位。测试仅短暂探测本机端口，使用内存后端。
 
 `settings-pty.py --dns-only` 在中英文 40×24、80×24、120×36 和 160×45 终端中检查域名分流、标签切换、查询返回、草稿保留、保存和恢复。模拟解析器分别覆盖「未查询」和「结果未采用」。后者仍显示系统解析结果，终端原始输出中不可出现已失效的 Mihomo 地址和耗时。测试还会检查带凭据上游的主机名和参数未出现在列表或终端输出中。
@@ -222,6 +224,7 @@ python3 scripts/empty-states-pty.py --profile truecolor
 python3 scripts/sidebar-status-pty.py --profile truecolor
 python3 scripts/rules-pty.py --profile truecolor
 python3 scripts/settings-pty.py --profile truecolor --tabs-only
+python3 scripts/settings-pty.py --download-only
 python3 scripts/settings-pty.py --ports-only
 python3 scripts/settings-pty.py --dns-only
 python3 scripts/settings-pty.py --ipv6-only
@@ -457,7 +460,7 @@ LAZYCLASH_TEST_SYSTEMD=1 LAZYCLASH_TEST_SYSTEMD_UPTIME=1 \
 
 ```sh
 ./scripts/e2e.sh "$VM"
-# 使用环境代理时运行
+# 使用环境变量代理时运行
 ./scripts/e2e.sh "$VM" --download-method environment
 ```
 

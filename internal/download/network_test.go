@@ -357,28 +357,52 @@ func TestProxyConnectAuthenticationAndOriginAuthenticationRemainDistinct(t *test
 	}
 }
 
-func TestEnvironmentStatusWithholdsProxyCredentials(t *testing.T) {
-	clearProxyEnvironment(t)
+func TestEnvironmentStatusMatchesHTTPSRoute(t *testing.T) {
+	const address = "socks5h://demo:p%40ss@proxy.example:1080"
+	const fallback = "http://fallback.example:8080"
 	for _, tc := range []struct {
-		proxy, bypass, want string
-		invalid             bool
+		name    string
+		env     map[string]string
+		want    EnvironmentInfo
+		invalid bool
 	}{
-		{want: "missing"},
-		{proxy: "http://private-user:private-pass@proxy.example:8080", want: "configured"},
-		{proxy: "socks5h://private-user:private-pass@proxy.example:1080", want: "configured"},
-		{proxy: "http://private-user:private-pass@proxy.example:8080", bypass: "github.com", want: "bypassed"},
-		{proxy: "ftp://private-user:private-pass@proxy.example", invalid: true},
+		{name: "HTTP only", env: map[string]string{"HTTP_PROXY": fallback}},
+		{name: "HTTPS first", env: map[string]string{"HTTPS_PROXY": address, "https_proxy": fallback, "ALL_PROXY": fallback},
+			want: EnvironmentInfo{Source: "HTTPS_PROXY", Address: address}},
+		{name: "lowercase HTTPS", env: map[string]string{"https_proxy": address, "ALL_PROXY": fallback},
+			want: EnvironmentInfo{Source: "https_proxy", Address: address}},
+		{name: "fallback", env: map[string]string{"ALL_PROXY": fallback, "all_proxy": address},
+			want: EnvironmentInfo{Source: "ALL_PROXY", Address: fallback}},
+		{name: "no scheme", env: map[string]string{"all_proxy": "proxy.example:7890"},
+			want: EnvironmentInfo{Source: "all_proxy", Address: "proxy.example:7890"}},
+		{name: "bypass", env: map[string]string{"HTTPS_PROXY": address, "NO_PROXY": "github.com:443"},
+			want: EnvironmentInfo{Source: "NO_PROXY", Bypassed: true}},
+		{name: "bypass before validation", env: map[string]string{"ALL_PROXY": "invalid://proxy.example", "no_proxy": "*"},
+			want: EnvironmentInfo{Source: "no_proxy", Bypassed: true}},
+		{name: "invalid", env: map[string]string{"HTTPS_PROXY": "ftp://private-user:private-pass@proxy.example", "ALL_PROXY": fallback},
+			want: EnvironmentInfo{Source: "HTTPS_PROXY"}, invalid: true},
 	} {
-		t.Setenv("HTTPS_PROXY", tc.proxy)
-		t.Setenv("NO_PROXY", tc.bypass)
-		status, err := EnvironmentStatus()
-		if tc.invalid {
-			if err == nil || strings.Contains(err.Error(), "private-") {
-				t.Fatalf("invalid proxy was accepted or exposed: %q %v", status, err)
+		t.Run(tc.name, func(t *testing.T) {
+			clearProxyEnvironment(t)
+			for key, value := range tc.env {
+				t.Setenv(key, value)
 			}
-		} else if err != nil || status != tc.want {
-			t.Fatalf("status=%q want=%q err=%v", status, tc.want, err)
-		}
+			got, err := EnvironmentStatus()
+			if got != tc.want || (err != nil) != tc.invalid || HasEnvironmentProxy() != (tc.want.Source != "") {
+				t.Fatalf("wrong environment details for %s: %v", tc.name, err)
+			}
+			if err != nil && strings.Contains(err.Error(), "private-") {
+				t.Fatal("invalid proxy credentials leaked into diagnostics")
+			}
+			req, _ := http.NewRequest(http.MethodGet, "https://github.com/", nil)
+			proxy, err := environmentProxy()(req)
+			if (err != nil) != tc.invalid || (proxy != nil) != (got.Address != "") {
+				t.Fatal("preview disagrees with the HTTPS route")
+			}
+			if proxy != nil && proxy.String() != got.Address && proxy.String() != "http://"+got.Address {
+				t.Fatal("preview shows a different proxy from the HTTPS route")
+			}
+		})
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/prefs"
@@ -78,6 +79,9 @@ func TestSavedEnvironmentTabRemainsReachableWithoutProxy(t *testing.T) {
 	doc, _, _ := m.wizardDocument(100)
 	if !hasAction(doc.Targets, "method-environment") || m.wizard.Focus != "method-environment" {
 		t.Fatal("saved environment tab is unavailable")
+	}
+	if !strings.Contains(ansi.Strip(strings.Join(doc.Lines, "\n")), m.tr("wizard.environment.missing")) {
+		t.Fatal("saved environment tab did not explain the direct connection")
 	}
 }
 
@@ -227,17 +231,62 @@ func TestAccelerationPreviewExpandsTheActualFullURL(t *testing.T) {
 	}
 }
 
-func TestEnvironmentProxyStatusNeverDisplaysCredentials(t *testing.T) {
-	t.Setenv("HTTPS_PROXY", "http://sensitive-user:secret-pass@proxy.example.invalid:7890")
-	t.Setenv("NO_PROXY", "")
-	t.Setenv("no_proxy", "")
+func TestEnvironmentProxyShowsFullValueOnlyInReadOnlyPreview(t *testing.T) {
+	clearDownloadProxyEnvironment(t)
+	const address = "socks5h://u%40test:%21@proxy.invalid:1080/"
+	t.Setenv("https_proxy", address)
+	t.Setenv("ALL_PROXY", "socks5://fallback.example:1080")
+	var saved download.Config
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot(), save: func(_ context.Context, cfg download.Config) error {
+		saved = cfg
+		return nil
+	}})
+	m.locale = i18n.New(i18n.Chinese)
+	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32}, key("n"), special(tea.KeyEnd))
+	plain := ansi.Strip(m.screen)
+	for _, want := range []string{"环境变量代理", "代理地址", address, "配置来源", "https_proxy"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("missing %q in environment proxy preview", want)
+		}
+	}
+	if hasAction(m.targets, "proxy-url") || strings.Contains(plain, "fallback.example") || strings.Contains(plain, "ALL_PROXY") {
+		t.Fatal("environment proxy preview offered an editor or showed an unused proxy")
+	}
+	// A trailing slash on a wrap boundary must not crop the preceding port.
+	for _, width := range []int{33, 34, 48} {
+		doc, _, _ := m.wizardDocument(width)
+		text := ansi.Strip(strings.Join(doc.Lines, "\n"))
+		if !strings.Contains(strings.Join(strings.Fields(text), ""), address) {
+			t.Fatalf("proxy address truncated at width %d", width)
+		}
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	if m.wizard.Focus != "back" {
+		t.Fatal("read-only proxy details took keyboard focus")
+	}
+	m, cmd := activateWizard(m, "save-network")
+	m, _ = update(m, actionCmd(t, cmd)())
+	if saved != (download.Config{Method: download.MethodEnvironment}) || m.downloads.Open || strings.Contains(ansi.Strip(m.screen), "u%40test") {
+		t.Fatal("environment proxy details escaped the download dialog")
+	}
+}
+
+func TestEnvironmentProxyReportsBypassAndInvalidVariable(t *testing.T) {
+	clearDownloadProxyEnvironment(t)
+	t.Setenv("ALL_PROXY", "ftp://demo:example@proxy.invalid")
 	m := ready(&fakeBackend{})
 	m.openDownloads()
-	m.downloads.Draft.Method = "environment"
-	doc, _, _ := m.wizardDocument(120)
-	plain := ansi.Strip(strings.Join(doc.Lines, "\n"))
-	if !strings.Contains(plain, "Environment proxy detected") || strings.Contains(plain, "secret-pass") || strings.Contains(plain, "sensitive-user") {
-		t.Fatalf("environment status is missing or exposes credentials: %s", plain)
+	m.selectDownloadMethod(download.MethodEnvironment)
+	for _, tc := range []struct{ bypass, want string }{
+		{"github.com", m.tr("wizard.environment.bypassed", "NO_PROXY")},
+		{"", m.tr("wizard.environment.invalid", "ALL_PROXY")},
+	} {
+		t.Setenv("NO_PROXY", tc.bypass)
+		doc, _, _ := m.wizardDocument(100)
+		plain := ansi.Strip(strings.Join(doc.Lines, "\n"))
+		if !strings.Contains(plain, tc.want) || strings.Contains(plain, "proxy.invalid") || strings.Contains(plain, m.tr("wizard.environment.address")) {
+			t.Fatal("environment status did not explain the bypass or invalid proxy")
+		}
 	}
 }
 
